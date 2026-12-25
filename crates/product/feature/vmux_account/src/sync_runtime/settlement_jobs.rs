@@ -8,7 +8,7 @@ use bevy_ecs::prelude::*;
 use rusqlite::{Connection, TransactionBehavior, params};
 use uuid::Uuid;
 use vmux_ecs::record::Record;
-use vmux_ecs::{JobWake, Operation, OperationState};
+use vmux_ecs::{Operation, OperationState, WakeOnAddPlugin};
 use vmux_job::{BlockingSubmit, BlockingTaskPlugin, BlockingTaskRunning, JobSet, Lane};
 #[cfg(test)]
 use vmux_test::TestAppExt;
@@ -24,9 +24,9 @@ impl bevy_app::Plugin for SettlementJobsPlugin {
         app.add_plugins((
             BlockingTaskPlugin::<AcknowledgeOutcome>::default(),
             BlockingTaskPlugin::<SaveConflictOutcome>::default(),
+            WakeOnAddPlugin::<PendingAcknowledge>::default(),
+            WakeOnAddPlugin::<PendingSaveConflict>::default(),
         ))
-        .add_observer(wake::<PendingAcknowledge>)
-        .add_observer(wake::<PendingSaveConflict>)
         .add_systems(
             Update,
             (
@@ -35,12 +35,6 @@ impl bevy_app::Plugin for SettlementJobsPlugin {
             )
                 .in_set(JobSet::Submit),
         );
-    }
-}
-
-fn wake<T: Component>(_input: On<Add<T>>, wake: Option<Res<JobWake>>) {
-    if let Some(wake) = wake {
-        wake.0.wake_by_ref();
     }
 }
 

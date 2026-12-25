@@ -1,11 +1,11 @@
 use crate::native_history::HistoryClaims;
 use bevy::prelude::{
-    App, Commands, Component, Entity, EntityEvent, IntoScheduleConfigs, MessageReader,
-    MessageWriter, NonSend, On, Or, Plugin, Query, Remove, Res, Update, With, Without,
+    App, Commands, Component, Entity, IntoScheduleConfigs, MessageReader, MessageWriter, NonSend,
+    Or, Plugin, Query, Res, Update, With, Without,
 };
 use bevy_cef::core::prelude::{HistorySwipeDirection, HistorySwipeRaw};
 use bevy_cef::prelude::{BinIpcBlocked, Browsers, HistorySwipeEventReceiver};
-use vmux_ecs::{DomainSet, PipelinePlugin};
+use vmux_ecs::{CascadeRemovePlugin, DomainSet, PipelinePlugin};
 use vmux_page::HistorySwipe;
 
 use crate::{NavigationOperation, NavigationRequest, WebviewLoadCompleted};
@@ -14,17 +14,19 @@ pub(crate) struct HistorySwipePlugin;
 
 impl Plugin for HistorySwipePlugin {
     fn build(&self, app: &mut App) {
-        app.add_plugins(PipelinePlugin)
-            .add_message::<HistorySwipeRaw>()
-            .add_observer(retire)
-            .add_systems(
-                Update,
-                (initialize, receive, invalidate, install, dispatch)
-                    .chain()
-                    .after(crate::BrowserLoadSet)
-                    .after(crate::native_history::NativeHistoryReceiveSet)
-                    .before(DomainSet::Domain),
-            );
+        app.add_plugins((
+            PipelinePlugin,
+            CascadeRemovePlugin::<vmux_layout::Browser, Installation>::default(),
+        ))
+        .add_message::<HistorySwipeRaw>()
+        .add_systems(
+            Update,
+            (initialize, receive, invalidate, install, dispatch)
+                .chain()
+                .after(crate::BrowserLoadSet)
+                .after(crate::native_history::NativeHistoryReceiveSet)
+                .before(DomainSet::Domain),
+        );
     }
 }
 
@@ -171,12 +173,6 @@ fn dispatch(
         }
         requests.write(NavigationRequest::surface(event.webview, operation));
     }
-}
-
-fn retire(removed: On<Remove<vmux_layout::Browser>>, mut commands: Commands) {
-    commands
-        .entity(removed.event_target())
-        .try_remove::<Installation>();
 }
 
 #[cfg(test)]

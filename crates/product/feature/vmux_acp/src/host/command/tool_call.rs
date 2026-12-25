@@ -17,18 +17,16 @@ pub(super) struct ToolCallPlugin;
 impl bevy_app::prelude::Plugin for ToolCallPlugin {
     fn build(&self, app: &mut App) {
         app.add_message::<ServiceRequest>()
+            .add_observer(forward_commands)
+            .add_observer(forward_queries)
+            .add_observer(report_errors)
+            .configure_sets(Update, ToolCallSet::Flush.before(CommandSet::Commands))
             .add_systems(
                 Update,
                 (handle_tool_calls, ApplyDeferred)
                     .chain()
                     .in_set(CommandSet::ToolCalls)
                     .before(ToolCallSet::Resolve),
-            )
-            .add_systems(
-                Update,
-                (forward_commands, forward_queries, report_errors)
-                    .after(ToolCallSet::Flush)
-                    .before(CommandSet::Commands),
             );
     }
 }
@@ -70,74 +68,83 @@ fn handle_tool_calls(
 }
 
 fn forward_commands(
+    trigger: On<Add<ToolCommand>>,
     mut commands: Commands,
-    calls: Query<(Entity, &PendingAgentToolCall, &ToolCommand), Added<ToolCommand>>,
+    calls: Query<(&PendingAgentToolCall, &ToolCommand)>,
     mut request_writer: MessageWriter<AgentRequestInput>,
     mut service_requests: MessageWriter<ServiceRequest>,
 ) {
-    for (entity, pending, result) in &calls {
-        match &result.0 {
-            Ok(request) => {
-                request_writer.write(AgentRequestInput {
-                    request_id: pending.request_id,
-                    origin: CommandOrigin::Agent {
-                        sid: Some(pending.sid.clone()),
-                        anchor: None,
-                    },
-                    request: request.clone(),
-                });
-            }
-            Err(message) => {
-                service_requests.write(ServiceRequest(ClientMessage::AgentToolResult {
-                    request_id: pending.request_id,
-                    content: message.clone(),
-                    is_error: true,
-                }));
-            }
+    let entity = trigger.event_target();
+    let Ok((pending, result)) = calls.get(entity) else {
+        return;
+    };
+    match &result.0 {
+        Ok(request) => {
+            request_writer.write(AgentRequestInput {
+                request_id: pending.request_id,
+                origin: CommandOrigin::Agent {
+                    sid: Some(pending.sid.clone()),
+                    anchor: None,
+                },
+                request: request.clone(),
+            });
         }
-        commands.entity(entity).despawn();
+        Err(message) => {
+            service_requests.write(ServiceRequest(ClientMessage::AgentToolResult {
+                request_id: pending.request_id,
+                content: message.clone(),
+                is_error: true,
+            }));
+        }
     }
+    commands.entity(entity).try_despawn();
 }
 
 fn forward_queries(
+    trigger: On<Add<ToolQuery>>,
     mut commands: Commands,
-    calls: Query<(Entity, &PendingAgentToolCall, &ToolQuery), Added<ToolQuery>>,
+    calls: Query<(&PendingAgentToolCall, &ToolQuery)>,
     mut query_writer: MessageWriter<ToolQueryRequest>,
     mut service_requests: MessageWriter<ServiceRequest>,
 ) {
-    for (entity, pending, result) in &calls {
-        match &result.0 {
-            Ok(query) => {
-                query_writer.write(ToolQueryRequest {
-                    request_id: pending.request_id,
-                    query: query.clone(),
-                });
-            }
-            Err(message) => {
-                service_requests.write(ServiceRequest(ClientMessage::AgentToolResult {
-                    request_id: pending.request_id,
-                    content: message.clone(),
-                    is_error: true,
-                }));
-            }
+    let entity = trigger.event_target();
+    let Ok((pending, result)) = calls.get(entity) else {
+        return;
+    };
+    match &result.0 {
+        Ok(query) => {
+            query_writer.write(ToolQueryRequest {
+                request_id: pending.request_id,
+                query: query.clone(),
+            });
         }
-        commands.entity(entity).despawn();
+        Err(message) => {
+            service_requests.write(ServiceRequest(ClientMessage::AgentToolResult {
+                request_id: pending.request_id,
+                content: message.clone(),
+                is_error: true,
+            }));
+        }
     }
+    commands.entity(entity).try_despawn();
 }
 
 fn report_errors(
+    trigger: On<Add<ToolDispatchError>>,
     mut commands: Commands,
-    calls: Query<(Entity, &PendingAgentToolCall, &ToolDispatchError), Added<ToolDispatchError>>,
+    calls: Query<(&PendingAgentToolCall, &ToolDispatchError)>,
     mut service_requests: MessageWriter<ServiceRequest>,
 ) {
-    for (entity, pending, error) in &calls {
-        service_requests.write(ServiceRequest(ClientMessage::AgentToolResult {
-            request_id: pending.request_id,
-            content: error.0.clone(),
-            is_error: true,
-        }));
-        commands.entity(entity).despawn();
-    }
+    let entity = trigger.event_target();
+    let Ok((pending, error)) = calls.get(entity) else {
+        return;
+    };
+    service_requests.write(ServiceRequest(ClientMessage::AgentToolResult {
+        request_id: pending.request_id,
+        content: error.0.clone(),
+        is_error: true,
+    }));
+    commands.entity(entity).try_despawn();
 }
 
 #[cfg(test)]

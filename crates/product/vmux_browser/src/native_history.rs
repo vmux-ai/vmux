@@ -3,7 +3,7 @@ use std::time::{Duration, Instant};
 use bevy::ecs::system::SystemParam;
 use bevy::prelude::*;
 use vmux_ecs::time::Clock;
-use vmux_ecs::{DomainSet, PipelinePlugin};
+use vmux_ecs::{CascadeRemovePlugin, DomainSet, PipelinePlugin};
 use vmux_input::{NativeWheelInput, WheelPhase};
 
 use crate::NavigationOperation;
@@ -16,24 +16,26 @@ pub(crate) struct NativeHistoryPlugin;
 
 impl Plugin for NativeHistoryPlugin {
     fn build(&self, app: &mut App) {
-        app.add_plugins(PipelinePlugin)
-            .init_resource::<Clock>()
-            .add_message::<NativeWheelInput>()
-            .add_systems(
-                Update,
-                (initialize, validate, receive)
-                    .chain()
-                    .in_set(NativeHistoryReceiveSet)
-                    .in_set(DomainSet::Command),
-            )
-            .add_systems(
-                PostUpdate,
-                publish
-                    .after(crate::BrowserSystemSet::SyncWindowedFrames)
-                    .after(crate::present::NativeSyncSet::WindowedFrames),
-            )
-            .add_observer(retire_surface)
-            .add_observer(retire_window);
+        app.add_plugins((
+            PipelinePlugin,
+            CascadeRemovePlugin::<Window, HistoryGesture>::default(),
+        ))
+        .init_resource::<Clock>()
+        .add_message::<NativeWheelInput>()
+        .add_systems(
+            Update,
+            (initialize, validate, receive)
+                .chain()
+                .in_set(NativeHistoryReceiveSet)
+                .in_set(DomainSet::Command),
+        )
+        .add_systems(
+            PostUpdate,
+            publish
+                .after(crate::BrowserSystemSet::SyncWindowedFrames)
+                .after(crate::present::NativeSyncSet::WindowedFrames),
+        )
+        .add_observer(retire_surface);
     }
 }
 
@@ -417,12 +419,6 @@ fn retire_surface(
             state.gesture = None;
         }
     }
-}
-
-fn retire_window(removed: On<Remove<Window>>, mut commands: Commands) {
-    commands
-        .entity(removed.event_target())
-        .try_remove::<HistoryGesture>();
 }
 
 #[cfg(test)]

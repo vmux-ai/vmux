@@ -36,13 +36,14 @@ impl Plugin for TuiWindowPlugin {
                 DeadlinePlugin::<TuiWindowTick>::default(),
                 TuiWindowInputPlugin,
             ))
+            .add_observer(on_remove)
             .add_systems(
                 Update,
                 (
                     open_from_agent.after(AgentRequestRouteSet),
                     open_windows,
                     tick,
-                    cleanup,
+                    cleanup.run_if(on_message::<WindowCloseRequested>),
                 )
                     .chain(),
             );
@@ -191,9 +192,12 @@ fn tick(
     }
 }
 
+fn on_remove(removed: On<Remove<Window>>, mut sessions: NonSendMut<TuiWindowSessions>) {
+    sessions.hosts.remove(&removed.event_target());
+}
+
 fn cleanup(
     mut close_requests: MessageReader<WindowCloseRequested>,
-    mut removed: RemovedComponents<Window>,
     mut sessions: NonSendMut<TuiWindowSessions>,
     mut commands: Commands,
 ) {
@@ -201,8 +205,5 @@ fn cleanup(
         if sessions.hosts.remove(&event.window).is_some() {
             commands.entity(event.window).despawn();
         }
-    }
-    for entity in removed.read() {
-        sessions.hosts.remove(&entity);
     }
 }

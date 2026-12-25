@@ -23,12 +23,15 @@ pub(super) struct WorkspaceCheckoutPlugin;
 
 impl Plugin for WorkspaceCheckoutPlugin {
     fn build(&self, app: &mut App) {
-        app.add_observer(pick).add_observer(apply).add_systems(
-            Update,
-            (retire, finish, commit, failed)
-                .chain()
-                .in_set(WorkspacePhase::Checkout),
-        );
+        app.add_observer(pick)
+            .add_observer(apply)
+            .add_observer(commit)
+            .add_systems(
+                Update,
+                (retire, finish, failed)
+                    .chain()
+                    .in_set(WorkspacePhase::Checkout),
+            );
     }
 }
 
@@ -240,10 +243,12 @@ fn finish(
 }
 
 fn commit(
-    selections: Query<(Entity, &Selection, &CheckoutTargetRevision), Added<Applied>>,
+    trigger: On<Add<Applied>>,
+    selections: Query<(&Selection, &CheckoutTargetRevision)>,
     mut commits: MessageWriter<CommitCheckout>,
 ) {
-    for (page, selection, revision) in &selections {
+    let page = trigger.event_target();
+    if let Ok((selection, revision)) = selections.get(page) {
         commits.write(CommitCheckout {
             operation: selection.operation,
             target: page,

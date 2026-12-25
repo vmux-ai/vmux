@@ -9,22 +9,20 @@ use bevy_ecs::prelude::*;
 use bevy_tasks::{IoTaskPool, Task};
 use std::collections::VecDeque;
 use std::io::Write;
-use vmux_ecs::{JobWake, TaskPoll};
+use vmux_ecs::{CascadeRemovePlugin, JobWake, TaskPoll};
 
 pub(super) struct CoreSimulatorPlugin;
 
 impl Plugin for CoreSimulatorPlugin {
     fn build(&self, app: &mut App) {
-        app.add_observer(clear_hardware_keyboard).add_systems(
-            PostUpdate,
-            (
-                initialize_hardware_keyboard.run_if(any_with_component::<SimulatorDevice>),
-                ApplyDeferred,
-                update_hardware_keyboard.run_if(any_with_component::<HardwareKeyboardState>),
-            )
-                .chain()
-                .in_set(SimulatorInputSet),
-        );
+        app.add_plugins(CascadeRemovePlugin::<SimulatorDevice, HardwareKeyboardState>::default())
+            .add_observer(initialize_hardware_keyboard)
+            .add_systems(
+                PostUpdate,
+                update_hardware_keyboard
+                    .run_if(any_with_component::<HardwareKeyboardState>)
+                    .in_set(SimulatorInputSet),
+            );
     }
 }
 
@@ -100,20 +98,16 @@ struct HardwareKeyboardTask {
     task: Task<Result<(), String>>,
 }
 
-fn clear_hardware_keyboard(trigger: On<Remove<SimulatorDevice>>, mut commands: Commands) {
-    commands
-        .entity(trigger.event_target())
-        .try_remove::<HardwareKeyboardState>();
-}
-
 fn initialize_hardware_keyboard(
-    devices: Query<Entity, (Added<SimulatorDevice>, Without<Attempt>)>,
+    trigger: On<Add<SimulatorDevice>>,
+    attempts: Query<(), With<Attempt>>,
     mut commands: Commands,
 ) {
-    for entity in &devices {
+    let entity = trigger.event_target();
+    if !attempts.contains(entity) {
         commands
             .entity(entity)
-            .insert(HardwareKeyboardState::disabling());
+            .try_insert(HardwareKeyboardState::disabling());
     }
 }
 
@@ -198,8 +192,8 @@ mod tests {
     #[test]
     fn reattaching_simulator_device_resets_hardware_keyboard_state() {
         let mut app = App::new();
-        app.add_observer(clear_hardware_keyboard)
-            .add_systems(Update, initialize_hardware_keyboard);
+        app.add_plugins(CascadeRemovePlugin::<SimulatorDevice, HardwareKeyboardState>::default())
+            .add_observer(initialize_hardware_keyboard);
         let view = app
             .world_mut()
             .spawn(SimulatorDevice {

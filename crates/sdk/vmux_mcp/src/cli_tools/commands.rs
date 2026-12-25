@@ -23,74 +23,72 @@ pub(super) struct CommandCliPlugin;
 
 impl Plugin for CommandCliPlugin {
     fn build(&self, app: &mut App) {
-        app.add_systems(
-            Update,
-            (
-                execute_apply,
-                execute_homebrew_import,
-                execute_npm_import,
-                execute_dotfile_import,
-                execute_adopt,
-                execute_unlink,
-            )
-                .in_set(Stage::Execute),
-        )
-        .add_systems(
-            Update,
-            (
-                complete_dotfiles,
-                complete_available,
-                complete_adoption,
-                complete_physical,
-                complete_imports,
-            )
-                .chain()
-                .in_set(Stage::CompleteCommands),
-        );
+        app.add_observer(execute_apply)
+            .add_observer(execute_homebrew_import)
+            .add_observer(execute_npm_import)
+            .add_observer(execute_dotfile_import)
+            .add_observer(execute_adopt)
+            .add_observer(execute_unlink)
+            .add_systems(
+                Update,
+                (
+                    complete_dotfiles,
+                    complete_available,
+                    complete_adoption,
+                    complete_physical,
+                    complete_imports,
+                )
+                    .chain()
+                    .in_set(Stage::CompleteCommands),
+            );
     }
 }
 
-fn execute_apply(requests: Query<Entity, Added<ToolApplyRequest>>, mut commands: Commands) {
-    for entity in &requests {
-        commands
-            .entity(entity)
-            .remove::<ToolApplyRequest>()
-            .insert((WaitingDotfiles, ApplyEnabledDotfiles));
-    }
+fn execute_apply(trigger: On<Add<ToolApplyRequest>>, mut commands: Commands) {
+    commands
+        .entity(trigger.event_target())
+        .try_remove::<ToolApplyRequest>()
+        .try_insert((WaitingDotfiles, ApplyEnabledDotfiles));
 }
 
 fn execute_homebrew_import(
-    requests: Query<(Entity, &HomebrewImportRequest, &ToolStore), Added<HomebrewImportRequest>>,
+    trigger: On<Add<HomebrewImportRequest>>,
+    requests: Query<(&HomebrewImportRequest, &ToolStore)>,
     mut commands: Commands,
 ) {
-    for (entity, request, store) in &requests {
-        let store = commands.spawn((store.clone(), ChildOf(entity))).id();
-        commands
-            .entity(entity)
-            .remove::<HomebrewImportRequest>()
-            .insert((
-                WaitingBrewfile,
-                ImportBrewfile::new(request.0.clone()),
-                ToolStoreTarget::new(store),
-            ));
-    }
+    let entity = trigger.event_target();
+    let Ok((request, store)) = requests.get(entity) else {
+        return;
+    };
+    let store = commands.spawn((store.clone(), ChildOf(entity))).id();
+    commands
+        .entity(entity)
+        .try_remove::<HomebrewImportRequest>()
+        .try_insert((
+            WaitingBrewfile,
+            ImportBrewfile::new(request.0.clone()),
+            ToolStoreTarget::new(store),
+        ));
 }
 
 fn execute_npm_import(
-    requests: Query<(Entity, &NpmImportRequest, &ToolStore), Added<NpmImportRequest>>,
+    trigger: On<Add<NpmImportRequest>>,
+    requests: Query<(&NpmImportRequest, &ToolStore)>,
     mut commands: Commands,
 ) {
-    for (entity, request, store) in &requests {
-        let store = commands.spawn((store.clone(), ChildOf(entity))).id();
-        commands
-            .entity(entity)
-            .remove::<NpmImportRequest>()
-            .insert((
-                WaitingNpm,
-                ImportNpmManifest::new(request.0.clone()),
-                ToolStoreTarget::new(store),
-            ));
-    }
+    let entity = trigger.event_target();
+    let Ok((request, store)) = requests.get(entity) else {
+        return;
+    };
+    let store = commands.spawn((store.clone(), ChildOf(entity))).id();
+    commands
+        .entity(entity)
+        .try_remove::<NpmImportRequest>()
+        .try_insert((
+            WaitingNpm,
+            ImportNpmManifest::new(request.0.clone()),
+            ToolStoreTarget::new(store),
+        ));
 }
 
 fn complete_imports(
@@ -138,22 +136,25 @@ fn complete_imports(
 }
 
 fn execute_dotfile_import(
-    requests: Query<(Entity, &DotfileImportRequest), Added<DotfileImportRequest>>,
+    trigger: On<Add<DotfileImportRequest>>,
+    requests: Query<&DotfileImportRequest>,
     mut commands: Commands,
 ) {
-    for (entity, request) in &requests {
-        let Some(path) = &request.0 else {
-            commands
-                .entity(entity)
-                .remove::<DotfileImportRequest>()
-                .insert((WaitingAvailable, ImportAvailableDotfiles));
-            continue;
-        };
+    let entity = trigger.event_target();
+    let Ok(request) = requests.get(entity) else {
+        return;
+    };
+    let Some(path) = &request.0 else {
         commands
             .entity(entity)
-            .remove::<DotfileImportRequest>()
-            .insert((WaitingPhysical, ImportDotfiles::new(path.clone())));
-    }
+            .try_remove::<DotfileImportRequest>()
+            .try_insert((WaitingAvailable, ImportAvailableDotfiles));
+        return;
+    };
+    commands
+        .entity(entity)
+        .try_remove::<DotfileImportRequest>()
+        .try_insert((WaitingPhysical, ImportDotfiles::new(path.clone())));
 }
 
 fn complete_physical(
@@ -194,18 +195,21 @@ fn complete_physical(
 }
 
 fn execute_adopt(
-    requests: Query<(Entity, &DotfileAdoptRequest), Added<DotfileAdoptRequest>>,
+    trigger: On<Add<DotfileAdoptRequest>>,
+    requests: Query<&DotfileAdoptRequest>,
     mut commands: Commands,
 ) {
-    for (entity, request) in &requests {
-        commands
-            .entity(entity)
-            .remove::<DotfileAdoptRequest>()
-            .insert((
-                WaitingAdoption,
-                AdoptDotfile::new(request.path.clone(), request.package.clone()),
-            ));
-    }
+    let entity = trigger.event_target();
+    let Ok(request) = requests.get(entity) else {
+        return;
+    };
+    commands
+        .entity(entity)
+        .try_remove::<DotfileAdoptRequest>()
+        .try_insert((
+            WaitingAdoption,
+            AdoptDotfile::new(request.path.clone(), request.package.clone()),
+        ));
 }
 
 fn complete_adoption(
@@ -246,18 +250,21 @@ fn complete_adoption(
 }
 
 fn execute_unlink(
-    requests: Query<(Entity, &DotfileUnlinkRequest), Added<DotfileUnlinkRequest>>,
+    trigger: On<Add<DotfileUnlinkRequest>>,
+    requests: Query<&DotfileUnlinkRequest>,
     mut commands: Commands,
 ) {
-    for (entity, request) in &requests {
-        commands
-            .entity(entity)
-            .remove::<DotfileUnlinkRequest>()
-            .insert((
-                WaitingDotfiles,
-                DisableDotfilePackage::new(request.0.clone()),
-            ));
-    }
+    let entity = trigger.event_target();
+    let Ok(request) = requests.get(entity) else {
+        return;
+    };
+    commands
+        .entity(entity)
+        .try_remove::<DotfileUnlinkRequest>()
+        .try_insert((
+            WaitingDotfiles,
+            DisableDotfilePackage::new(request.0.clone()),
+        ));
 }
 
 fn complete_dotfiles(

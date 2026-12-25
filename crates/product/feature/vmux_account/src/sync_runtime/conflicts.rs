@@ -6,7 +6,7 @@ use bevy_ecs::prelude::*;
 use rusqlite::{Connection, TransactionBehavior, params};
 use uuid::Uuid;
 use vmux_ecs::record::{Deleted, Record};
-use vmux_ecs::{JobWake, Operation, OperationState, Revision, Uuid as Id};
+use vmux_ecs::{JobWake, Operation, OperationState, Revision, Uuid as Id, WakeOnAddPlugin};
 use vmux_job::{
     BlockingSubmit, BlockingTaskFailed, BlockingTaskPlugin, BlockingTaskRunning, JobSet, Lane,
 };
@@ -24,31 +24,33 @@ pub(super) struct ConflictsPlugin;
 
 impl bevy_app::Plugin for ConflictsPlugin {
     fn build(&self, app: &mut App) {
-        app.add_plugins(BlockingTaskPlugin::<ReplaceOutcome>::default())
-            .add_observer(wake::<Replace>)
-            .add_systems(
-                Update,
-                submit_replace
-                    .in_set(JobSet::Submit)
-                    .run_if(any_with_component::<Replace>),
+        app.add_plugins((
+            BlockingTaskPlugin::<ReplaceOutcome>::default(),
+            WakeOnAddPlugin::<Replace>::default(),
+        ))
+        .add_systems(
+            Update,
+            submit_replace
+                .in_set(JobSet::Submit)
+                .run_if(any_with_component::<Replace>),
+        )
+        .add_systems(
+            Update,
+            (
+                resolve_local.run_if(on_message::<KeepLocalRequest>),
+                resolve_remote.run_if(on_message::<UseRemoteRequest>),
+                import_remote.run_if(on_message::<ImportRequest>),
+                receive_resolution.run_if(
+                    any_with_component::<ReplaceOutcome>
+                        .or_else(any_with_component::<BlockingTaskFailed<ReplaceOutcome>>),
+                ),
+                finish_adoption
+                    .run_if(on_message::<MutationCompleted>)
+                    .run_if(any_with_component::<Adopting>),
             )
-            .add_systems(
-                Update,
-                (
-                    resolve_local.run_if(on_message::<KeepLocalRequest>),
-                    resolve_remote.run_if(on_message::<UseRemoteRequest>),
-                    import_remote.run_if(on_message::<ImportRequest>),
-                    receive_resolution.run_if(
-                        any_with_component::<ReplaceOutcome>
-                            .or_else(any_with_component::<BlockingTaskFailed<ReplaceOutcome>>),
-                    ),
-                    finish_adoption
-                        .run_if(on_message::<MutationCompleted>)
-                        .run_if(any_with_component::<Adopting>),
-                )
-                    .chain()
-                    .in_set(SyncPhase::Conflicts),
-            );
+                .chain()
+                .in_set(SyncPhase::Conflicts),
+        );
     }
 }
 
@@ -158,12 +160,6 @@ fn submit_replace(
                     TaskOwner::<ReplaceOutcome>(parent.map(ChildOf::parent), PhantomData),
                 ));
         }
-    }
-}
-
-fn wake<T: Component>(_input: On<Add<T>>, wake: Option<Res<JobWake>>) {
-    if let Some(wake) = wake {
-        wake.0.wake_by_ref();
     }
 }
 

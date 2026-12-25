@@ -7,7 +7,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use bevy_app::{App, Plugin, PostUpdate, Update};
 use bevy_ecs::prelude::*;
 use bevy_ecs::system::SystemParam;
-use vmux_ecs::{JobWake, Operation, OperationState, OperationTarget};
+use vmux_ecs::{JobWake, Operation, OperationState, OperationTarget, WakeOnAddPlugin};
 
 use crate::blocking::{BlockingRuntime, BlockingTask, CancelToken, Lane, SpawnError};
 use crate::{JobSet, JobsPlugin};
@@ -236,8 +236,8 @@ impl<Out: Component> Plugin for BlockingTaskPlugin<Out> {
                         .after(JobSet::Collect)
                         .before(JobSet::Apply),
                 )
-                .add_systems(PostUpdate, retire_in_flight.in_set(JobSet::Cleanup))
-                .add_systems(PostUpdate, wake_in_flight.after(JobSet::Cleanup));
+                .add_observer(wake_on_remove::<BlockingTaskInFlight>)
+                .add_systems(PostUpdate, retire_in_flight.in_set(JobSet::Cleanup));
         }
         if app
             .world()
@@ -246,6 +246,11 @@ impl<Out: Component> Plugin for BlockingTaskPlugin<Out> {
             return;
         }
         app.insert_resource(RegisteredBlockingTask::<Out>(PhantomData))
+            .add_plugins((
+                WakeOnAddPlugin::<Out>::default(),
+                WakeOnAddPlugin::<BlockingTaskFailed<Out>>::default(),
+            ))
+            .add_observer(wake_on_remove::<BlockingTaskRunning<Out>>)
             .add_message::<CancelBlockingGroup>()
             .add_systems(Update, cancel::<Out>.in_set(JobSet::Submit))
             .add_systems(Update, collect::<Out>.in_set(JobSet::Collect))
@@ -254,8 +259,7 @@ impl<Out: Component> Plugin for BlockingTaskPlugin<Out> {
                 (cancel::<Out>, cleanup::<Out>)
                     .chain()
                     .in_set(JobSet::Cleanup),
-            )
-            .add_systems(PostUpdate, wake::<Out>.after(JobSet::Cleanup));
+            );
     }
 
     fn finish(&self, app: &mut App) {
@@ -375,18 +379,8 @@ fn cleanup<Out: Component>(
     }
 }
 
-fn wake<Out: Component>(
-    ready: Query<Entity, Or<(Added<Out>, Added<BlockingTaskFailed<Out>>)>>,
-    mut finished: RemovedComponents<BlockingTaskRunning<Out>>,
-    wake: Option<Res<JobWake>>,
-) {
-    let mut drained = false;
-    for _ in finished.read() {
-        drained = true;
-    }
-    if (!ready.is_empty() || drained)
-        && let Some(wake) = wake
-    {
+fn wake_on_remove<T: Component>(_: On<Remove<T>>, wake: Option<Res<JobWake>>) {
+    if let Some(wake) = wake {
         wake.0.wake_by_ref();
     }
 }
@@ -397,16 +391,5 @@ fn retire_in_flight(tasks: Query<(Entity, &BlockingTaskInFlight)>, mut commands:
         {
             commands.entity(entity).try_despawn();
         }
-    }
-}
-
-fn wake_in_flight(
-    mut retired: RemovedComponents<BlockingTaskInFlight>,
-    wake: Option<Res<JobWake>>,
-) {
-    if retired.read().next().is_some()
-        && let Some(wake) = wake
-    {
-        wake.0.wake_by_ref();
     }
 }

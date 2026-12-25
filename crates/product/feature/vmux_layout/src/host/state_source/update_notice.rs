@@ -1,5 +1,5 @@
 use bevy::prelude::*;
-use vmux_ecs::{UiStateWrite, UpdateStage, UpdateState};
+use vmux_ecs::{CascadeRemovePlugin, UiStateWrite, UpdateStage, UpdateState};
 
 use crate::cef::LayoutCef;
 use crate::event::{UpdateCleared, UpdateProgress, UpdateReady};
@@ -12,7 +12,7 @@ pub(super) struct UpdateNoticePlugin;
 
 impl Plugin for UpdateNoticePlugin {
     fn build(&self, app: &mut App) {
-        app.add_observer(retire)
+        app.add_plugins(CascadeRemovePlugin::<LayoutCef, UpdateNoticeReceipt>::default())
             .add_systems(PostUpdate, push.in_set(LayoutUiProjectionSet::Source));
     }
 }
@@ -34,12 +34,6 @@ impl UpdateNoticeReceipt {
             total: state.total,
         }
     }
-}
-
-fn retire(removed: On<Remove<LayoutCef>>, mut commands: Commands) {
-    commands
-        .entity(removed.event_target())
-        .try_remove::<UpdateNoticeReceipt>();
 }
 
 fn push(

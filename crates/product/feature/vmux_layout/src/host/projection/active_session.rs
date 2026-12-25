@@ -1,6 +1,7 @@
 use bevy::ecs::system::{Commands, SystemParam};
 use bevy::prelude::Changed;
 use bevy::prelude::*;
+use vmux_ecs::CascadeRemovePlugin;
 use vmux_ecs::event::team::{TeamMemberRow, TeamUiState};
 use vmux_ecs::page::ActiveTaskProjection;
 
@@ -20,7 +21,7 @@ pub(super) struct ActiveSessionPlugin;
 
 impl Plugin for ActiveSessionPlugin {
     fn build(&self, app: &mut App) {
-        app.add_observer(retire)
+        app.add_plugins(CascadeRemovePlugin::<LayoutCef, ActiveSessionProjection>::default())
             .add_systems(PostUpdate, publish.in_set(LayoutUiProjectionSet::Derive));
     }
 }
@@ -343,10 +344,4 @@ fn publish(
             entity, &event,
         ));
     }
-}
-
-fn retire(removed: On<Remove<LayoutCef>>, mut commands: Commands) {
-    commands
-        .entity(removed.event_target())
-        .try_remove::<ActiveSessionProjection>();
 }

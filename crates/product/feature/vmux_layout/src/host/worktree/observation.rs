@@ -2,6 +2,7 @@ use std::path::{Path, PathBuf};
 
 use bevy::ecs::system::SystemParam;
 use bevy::prelude::*;
+use vmux_ecs::CascadeRemovePlugin;
 use vmux_git::worktree::CheckoutInfo;
 
 use super::reconcile::ReconcileFinishSet;
@@ -11,17 +12,14 @@ use crate::tab::{Tab, TabWorkspace, TabWorktree, TabWorktreeUnavailable};
 
 pub(super) struct ObservationPlugin;
 
-#[derive(SystemSet, Clone, Copy, Debug, PartialEq, Eq, Hash)]
-pub(super) struct ObservationRetireSet;
-
 impl Plugin for ObservationPlugin {
     fn build(&self, app: &mut App) {
-        app.add_message::<TabDirectoryObserved>()
+        app.add_plugins(CascadeRemovePlugin::<Tab, CheckoutObservation>::default())
+            .add_message::<TabDirectoryObserved>()
             .configure_sets(
                 Update,
                 TabDirectoryRebindSet.in_set(vmux_ecs::LayoutSet::TabDirectoryRebind),
             )
-            .add_systems(Update, retire.in_set(ObservationRetireSet))
             .add_systems(
                 Update,
                 rebind_directories
@@ -107,24 +105,6 @@ impl CheckoutObservations<'_, '_> {
             Err(_) => {
                 self.commands.entity(tab).insert(CheckoutObservation(next));
             }
-        }
-    }
-}
-
-fn retire(
-    mut removed: RemovedComponents<Tab>,
-    tabs: Query<(), With<Tab>>,
-    mut observations: Query<&mut CheckoutObservation>,
-    mut commands: Commands,
-) {
-    for entity in removed.read() {
-        let Ok(mut observation) = observations.get_mut(entity) else {
-            continue;
-        };
-        if tabs.contains(entity) {
-            observation.0 = None;
-        } else {
-            commands.entity(entity).remove::<CheckoutObservation>();
         }
     }
 }

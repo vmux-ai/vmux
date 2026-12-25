@@ -7,7 +7,8 @@ use vmux_ecs::notify::AgentDoneUnseen;
 use vmux_ecs::page::{HostHistory, PageReady};
 use vmux_ecs::ui::UiIpcReady;
 use vmux_ecs::{
-    Active, Bookmark, BookmarkOrder, Collapsed, Folder, PageIdentity, PageMetadata, Pin, Uuid,
+    Active, Bookmark, BookmarkOrder, CascadeRemovePlugin, Collapsed, Folder, PageIdentity,
+    PageMetadata, Pin, Uuid,
 };
 use vmux_flex::prelude::*;
 use vmux_git::{GitDiffSource, RepoInfoCache};
@@ -32,14 +33,16 @@ pub(super) struct DirtyPlugin;
 
 impl Plugin for DirtyPlugin {
     fn build(&self, app: &mut App) {
-        app.add_observer(retire_window_geometry)
-            .add_observer(retire_window_focus)
-            .add_systems(
-                PostUpdate,
-                (detect_window_changes, detect_state_changes)
-                    .chain()
-                    .in_set(LayoutStateSourceSet::MarkDirty),
-            );
+        app.add_plugins((
+            CascadeRemovePlugin::<Window, WindowGeometryReceipt>::default(),
+            CascadeRemovePlugin::<StateRevision, WindowFocusReceipt>::default(),
+        ))
+        .add_systems(
+            PostUpdate,
+            (detect_window_changes, detect_state_changes)
+                .chain()
+                .in_set(LayoutStateSourceSet::MarkDirty),
+        );
     }
 }
 
@@ -99,18 +102,6 @@ struct WindowGeometryReceipt(WindowGeometryState);
 
 #[derive(Component)]
 struct WindowFocusReceipt(Option<Entity>);
-
-fn retire_window_geometry(removed: On<Remove<Window>>, mut commands: Commands) {
-    commands
-        .entity(removed.event_target())
-        .try_remove::<WindowGeometryReceipt>();
-}
-
-fn retire_window_focus(removed: On<Remove<StateRevision>>, mut commands: Commands) {
-    commands
-        .entity(removed.event_target())
-        .try_remove::<WindowFocusReceipt>();
-}
 
 type LayoutMarkerChanged = Or<(
     Changed<Browser>,

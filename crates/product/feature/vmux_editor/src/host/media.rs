@@ -38,10 +38,12 @@ impl Plugin for MediaPlugin {
                 send_initial
                     .after(EditorFileLoadedSet)
                     .after(sync_allowlist),
-                (detach_video_overlays, attach_video_overlays).chain(),
+                attach_video_overlays,
                 drain_thumb_tasks,
             ),
         )
+        .add_observer(detach_video_overlay::<FileMedia>)
+        .add_observer(detach_video_overlay::<FileDir>)
         .add_observer(file_preview_request)
         .add_observer(load_file_preview)
         .add_observer(project_preview)
@@ -178,14 +180,11 @@ fn file_video_rect(
     browsers.set_media_overlay(&entity, &rect.path, (rect.x, rect.y, rect.w, rect.h));
 }
 
-fn detach_video_overlays(
-    mut removed_media: RemovedComponents<FileMedia>,
-    mut removed_dir: RemovedComponents<FileDir>,
+fn detach_video_overlay<T: Component>(
+    removed: On<Remove<T>>,
     browsers: crate::host::delivery::Surface,
 ) {
-    for entity in removed_media.read().chain(removed_dir.read()) {
-        browsers.detach_media_overlay(&entity);
-    }
+    browsers.detach_media_overlay(&removed.event_target());
 }
 
 fn file_preview_request(trigger: On<UiEvent<FilePreviewRequest>>, mut commands: Commands) {

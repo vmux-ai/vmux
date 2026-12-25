@@ -6,7 +6,7 @@ use bevy_ecs::prelude::*;
 use serde::{Deserialize, Serialize};
 use vmux_api::protocol::AgentPromptEnvelope;
 use vmux_api::session::Message;
-use vmux_ecs::{Operation, OperationBundle, OperationState};
+use vmux_ecs::{CascadeRemovePlugin, Operation, OperationBundle, OperationState};
 use vmux_job::{
     BlockingSubmit, BlockingTaskFailed, BlockingTaskPlugin, BlockingTaskRunning, JobSet, Lane,
 };
@@ -25,9 +25,9 @@ impl Plugin for HandoffPlugin {
         app.add_plugins((
             BlockingTaskPlugin::<LoadHandoffOutcome>::default(),
             BlockingTaskPlugin::<SaveHandoffOutcome>::default(),
+            CascadeRemovePlugin::<AcpSessionId, HandoffSaved>::default(),
         ))
         .add_systems(Startup, spawn)
-        .add_observer(clear_saved_on_session_id_remove)
         .add_systems(
             Update,
             (
@@ -226,12 +226,6 @@ struct SaveHandoff;
 #[derive(Component)]
 #[component(storage = "SparseSet")]
 pub(crate) struct HandoffSaved;
-
-fn clear_saved_on_session_id_remove(trigger: On<Remove<AcpSessionId>>, mut commands: Commands) {
-    commands
-        .entity(trigger.event_target())
-        .try_remove::<HandoffSaved>();
-}
 
 fn spawn(existing: Query<(), With<HandoffRoot>>, mut commands: Commands) {
     if !existing.is_empty() {

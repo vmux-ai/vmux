@@ -5,7 +5,7 @@ use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
 use bevy_tasks::{IoTaskPool, Task};
 use vmux_ecs::time::{Clock, Deadline, DeadlinePlugin};
-use vmux_ecs::{JobWake, TaskPoll, UiEvent};
+use vmux_ecs::{CascadeRemovePlugin, JobWake, TaskPoll, UiEvent};
 use vmux_vm::{DockerClient, Settings};
 
 use crate::event::ContainerInspectRequest;
@@ -19,17 +19,18 @@ pub(super) struct ContainerLogsPlugin;
 
 impl Plugin for ContainerLogsPlugin {
     fn build(&self, app: &mut App) {
-        app.add_plugins(DeadlinePlugin::<LogPollDeadline>::default())
-            .add_observer(select)
-            .add_observer(clear_on_leave)
-            .add_systems(Update, (begin, poll).chain().in_set(InventorySet::Logs));
+        app.add_plugins(
+            (
+                DeadlinePlugin::<LogPollDeadline>::default(),
+                CascadeRemovePlugin::<
+                    PageView,
+                    (Selection, Output, LogTask, Deadline<LogPollDeadline>),
+                >::default(),
+            ),
+        )
+        .add_observer(select)
+        .add_systems(Update, (begin, poll).chain().in_set(InventorySet::Logs));
     }
-}
-
-fn clear_on_leave(trigger: On<Remove<PageView>>, mut commands: Commands) {
-    commands
-        .entity(trigger.event_target())
-        .try_remove::<(Selection, Output, LogTask, Deadline<LogPollDeadline>)>();
 }
 
 #[derive(Component)]

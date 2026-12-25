@@ -9,12 +9,16 @@ pub struct WindowViewportPlugin;
 
 impl Plugin for WindowViewportPlugin {
     fn build(&self, app: &mut App) {
-        app.add_systems(PostUpdate, sync.in_set(LayoutSystems::Viewport));
+        app.add_observer(on_remove)
+            .add_systems(PostUpdate, sync.in_set(LayoutSystems::Viewport));
     }
 }
 
-#[derive(Component)]
-struct Bound;
+fn on_remove(removed: On<Remove<Window>>, mut commands: Commands) {
+    commands
+        .entity(removed.event_target())
+        .try_remove::<(LayoutContext, PrimaryViewport)>();
+}
 
 impl From<&Window> for LayoutContext {
     fn from(window: &Window) -> Self {
@@ -35,27 +39,13 @@ fn sync(
         Option<&LayoutContext>,
         Has<PrimaryWindow>,
         Has<PrimaryViewport>,
-        Has<Bound>,
     )>,
-    bound: Query<(), With<Bound>>,
-    mut removed: RemovedComponents<Window>,
     mut commands: Commands,
 ) {
-    for entity in removed.read() {
-        if !windows.contains(entity)
-            && bound.contains(entity)
-            && let Ok(mut entity) = commands.get_entity(entity)
-        {
-            entity.remove::<(LayoutContext, PrimaryViewport, Bound)>();
-        }
-    }
-    for (entity, window, current, primary, marked, bound) in &windows {
+    for (entity, window, current, primary, marked) in &windows {
         let context = LayoutContext::from(window);
         if current != Some(&context) {
             commands.entity(entity).insert(context);
-        }
-        if !bound {
-            commands.entity(entity).insert(Bound);
         }
         if primary && !marked {
             commands.entity(entity).insert(PrimaryViewport);

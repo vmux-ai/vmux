@@ -6,8 +6,8 @@ use bevy_app::{App, Plugin, PostUpdate, Update};
 use bevy_ecs::prelude::*;
 use vmux_ecs::page::Activity;
 use vmux_ecs::{
-    KeyboardOwner, OperationBundle, OperationState, OperationTarget, PageMetadata, PageOpenRequest,
-    PageOpenSet, PageOpenTarget, UiStatePlugin, UiStateWrite,
+    CascadeRemovePlugin, KeyboardOwner, OperationBundle, OperationState, OperationTarget,
+    PageMetadata, PageOpenRequest, PageOpenSet, PageOpenTarget, UiStatePlugin, UiStateWrite,
 };
 use vmux_git::RepoInfoCache;
 use vmux_session::{CatalogSnapshot, CreateRequest, Created, Route, SessionId};
@@ -49,6 +49,8 @@ impl Plugin for CatalogPlugin {
                 super::manager::ManagerPlugin,
                 ActionsPlugin,
                 PublishPlugin,
+                CascadeRemovePlugin::<SessionManagerView, SessionCatalogUiStateComponent>::default(
+                ),
             ))
             .add_plugins(UiStatePlugin::<SessionCatalogUiState>::default())
             .add_plugins(UiStatePlugin::<SessionDetailUiState>::default())
@@ -74,7 +76,6 @@ impl Plugin for CatalogPlugin {
             .add_observer(create)
             .add_observer(choose_directory)
             .add_observer(open_created)
-            .add_observer(unpublish)
             .add_systems(Update, cleanup_inactive_views.in_set(CleanupViewsSet))
             .add_systems(
                 Update,
@@ -100,12 +101,6 @@ struct RepositoriesSet;
 
 #[derive(SystemSet, Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub(super) struct PublishSet;
-
-fn unpublish(trigger: On<Remove<SessionManagerView>>, mut commands: Commands) {
-    commands
-        .entity(trigger.event_target())
-        .try_remove::<SessionCatalogUiStateComponent>();
-}
 
 #[derive(Resource, Default)]
 struct PendingOpens(HashMap<SessionId, Entity>);

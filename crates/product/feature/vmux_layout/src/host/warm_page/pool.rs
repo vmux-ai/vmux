@@ -1,14 +1,13 @@
 use std::collections::{HashMap, HashSet};
 use std::time::Duration;
 
-use bevy::ecs::lifecycle::Remove;
 use bevy::ecs::system::SystemParam;
 use bevy::prelude::*;
 use bevy::time::Real;
 use bevy_cef::prelude::{CefSystems, HostWindow};
 use vmux_ecs::page::{PageManifest, PageManifestMetadata, PageReady, PrewarmPage, PrewarmedPage};
 use vmux_ecs::time::{Clock, Deadline, DeadlinePlugin};
-use vmux_ecs::{PageIdentity, PageNavigation, PageOpenSet, PageOpenTask};
+use vmux_ecs::{CascadeRemovePlugin, PageIdentity, PageNavigation, PageOpenSet, PageOpenTask};
 use vmux_flex::prelude::*;
 
 use crate::cef::{HostedPageBundle, LayoutCef};
@@ -25,15 +24,17 @@ struct PrewarmDelay;
 
 impl Plugin for PoolPlugin {
     fn build(&self, app: &mut App) {
-        app.add_plugins(DeadlinePlugin::<PrewarmDelay>::default())
-            .add_observer(cancel)
-            .add_systems(
-                Update,
-                reconcile
-                    .after(PageOpenSet::HandleKnownPages)
-                    .after(PrewarmPageOpenSet)
-                    .before(CefSystems::CreateAndResize),
-            );
+        app.add_plugins((
+            DeadlinePlugin::<PrewarmDelay>::default(),
+            CascadeRemovePlugin::<WarmPagePoolNode, Deadline<PrewarmDelay>>::default(),
+        ))
+        .add_systems(
+            Update,
+            reconcile
+                .after(PageOpenSet::HandleKnownPages)
+                .after(PrewarmPageOpenSet)
+                .before(CefSystems::CreateAndResize),
+        );
     }
 }
 
@@ -126,12 +127,6 @@ impl PoolWake<'_> {
     fn cancel(&self, commands: &mut Commands, pool: Entity) {
         commands.entity(pool).try_remove::<Deadline<PrewarmDelay>>();
     }
-}
-
-fn cancel(removed: On<Remove<WarmPagePoolNode>>, mut commands: Commands) {
-    commands
-        .entity(removed.entity)
-        .try_remove::<Deadline<PrewarmDelay>>();
 }
 
 #[derive(SystemParam)]

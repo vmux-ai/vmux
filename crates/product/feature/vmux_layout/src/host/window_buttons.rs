@@ -1,6 +1,7 @@
 use bevy::ecs::system::{Commands, NonSendMarker};
 use bevy::prelude::*;
 use bevy::window::Window;
+use vmux_ecs::CascadeRemovePlugin;
 
 use crate::platform::{Host, LayoutPlatform};
 
@@ -8,8 +9,8 @@ pub(super) struct WindowButtonsPlugin;
 
 impl Plugin for WindowButtonsPlugin {
     fn build(&self, app: &mut App) {
-        app.add_message::<WindowButtonsEffect>()
-            .add_observer(retire_applied_visibility)
+        app.add_plugins(CascadeRemovePlugin::<Window, WindowButtonsApplied>::default())
+            .add_message::<WindowButtonsEffect>()
             .add_systems(
                 PostUpdate,
                 (
@@ -63,12 +64,6 @@ fn project_visibility(
             visible,
         });
     }
-}
-
-fn retire_applied_visibility(removed: On<Remove<Window>>, mut commands: Commands) {
-    commands
-        .entity(removed.event_target())
-        .try_remove::<WindowButtonsApplied>();
 }
 
 fn apply_visibility(

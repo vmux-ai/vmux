@@ -6,7 +6,7 @@ use bevy_cef::prelude::Browsers;
 use vmux_api::bookmark::BookmarkStateEvent;
 use vmux_ecs::page::PageReady;
 use vmux_ecs::ui::UiIpcReady;
-use vmux_ecs::{PageIdentity, PageMetadata};
+use vmux_ecs::{CascadeRemovePlugin, PageIdentity, PageMetadata};
 
 use crate::cef::LayoutCef;
 use crate::event::{LayoutGeometry, PaneTreeState, StackNavigationState, TabListState};
@@ -41,8 +41,7 @@ pub struct LayoutStateSourcePlugin;
 
 impl Plugin for LayoutStateSourcePlugin {
     fn build(&self, app: &mut App) {
-        app.add_observer(retire_receipts)
-            .add_systems(Startup, spawn_revision)
+        app.add_systems(Startup, spawn_revision)
             .configure_sets(
                 PostUpdate,
                 LayoutStateSourceSet::MarkDirty
@@ -50,6 +49,16 @@ impl Plugin for LayoutStateSourcePlugin {
                     .before(vmux_ecs::LayoutProjectionSet::Source),
             )
             .add_plugins((
+                CascadeRemovePlugin::<
+                    LayoutCef,
+                    (
+                        ProjectionReceipt<LayoutGeometry>,
+                        ProjectionReceipt<StackNavigationState>,
+                        ProjectionReceipt<PaneTreeState>,
+                        ProjectionReceipt<BookmarkStateEvent>,
+                        ProjectionReceipt<TabListState>,
+                    ),
+                >::default(),
                 DirtyPlugin,
                 GeometryPlugin,
                 StacksPlugin,
@@ -232,16 +241,6 @@ impl<T: Send + Sync + 'static> LayoutProjection<'_, '_, T> {
             });
         changed
     }
-}
-
-fn retire_receipts(removed: On<Remove<LayoutCef>>, mut commands: Commands) {
-    commands.entity(removed.event_target()).try_remove::<(
-        ProjectionReceipt<LayoutGeometry>,
-        ProjectionReceipt<StackNavigationState>,
-        ProjectionReceipt<PaneTreeState>,
-        ProjectionReceipt<BookmarkStateEvent>,
-        ProjectionReceipt<TabListState>,
-    )>();
 }
 
 #[cfg(test)]

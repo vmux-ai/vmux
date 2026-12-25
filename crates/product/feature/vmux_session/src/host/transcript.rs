@@ -1,7 +1,7 @@
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
 use bevy_time::prelude::*;
-use vmux_ecs::{UiEvent, UiIpcEventPlugin};
+use vmux_ecs::{DespawnChildrenOnRemovePlugin, UiEvent, UiIpcEventPlugin};
 
 use super::group::ChatMessages;
 use super::presentation::ChatPresentation;
@@ -53,6 +53,8 @@ impl bevy_app::prelude::Plugin for TranscriptPlugin {
     fn build(&self, app: &mut App) {
         app.add_plugins((
             DeadlinePlugin::<StreamFlush>::default(),
+            DespawnChildrenOnRemovePlugin::<SessionView, With<Binding>>::default(),
+            DespawnChildrenOnRemovePlugin::<ImportedConversation, With<HandoffEvent>>::default(),
             UiIpcEventPlugin::<(
                 ChatHistoryMoreRequest,
                 ChatViewportChanged,
@@ -62,8 +64,6 @@ impl bevy_app::prelude::Plugin for TranscriptPlugin {
             HistoryPlugin,
         ))
         .add_observer(open_file)
-        .add_observer(unbind)
-        .add_observer(retire_handoff_events)
         .configure_sets(
             Update,
             (PushSet, ReadySet, HistorySet)
@@ -142,30 +142,6 @@ pub(super) struct Binding;
 fn attach(sessions: Query<Entity, (With<Session>, Without<PushState>)>, mut commands: Commands) {
     for session in &sessions {
         commands.entity(session).insert(PushState::default());
-    }
-}
-
-fn unbind(
-    event: On<Remove<SessionView>>,
-    bindings: Query<(Entity, &ChildOf), With<Binding>>,
-    mut commands: Commands,
-) {
-    for (binding, parent) in &bindings {
-        if parent.parent() == event.entity {
-            commands.entity(binding).try_despawn();
-        }
-    }
-}
-
-fn retire_handoff_events(
-    event: On<Remove<ImportedConversation>>,
-    handoffs: Query<(Entity, &ChildOf), With<HandoffEvent>>,
-    mut commands: Commands,
-) {
-    for (entity, parent) in &handoffs {
-        if parent.parent() == event.entity {
-            commands.entity(entity).try_despawn();
-        }
     }
 }
 

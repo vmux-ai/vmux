@@ -3,7 +3,7 @@ use bevy::prelude::*;
 use bevy_cef::prelude::BinIpcBlocked;
 use vmux_ecs::page::{HostsPage, PageReady};
 use vmux_ecs::time::{Deadline, DeadlinePlugin, TimeWake};
-use vmux_ecs::{PageMetadata, PageNavigation, PagePresented};
+use vmux_ecs::{CascadeRemovePlugin, PageMetadata, PageNavigation, PagePresented};
 use vmux_flex::prelude::Visibility;
 
 use crate::cef::Browser;
@@ -29,40 +29,45 @@ struct PageSlotTimeout;
 
 impl Plugin for PageSlotPlugin {
     fn build(&self, app: &mut App) {
-        app.add_plugins((DeadlinePlugin::<PageSlotTimeout>::default(), PreparePlugin))
-            .init_resource::<ReadinessWake>()
-            .add_message::<Ack>()
-            .add_observer(queue_wake::<PageReady>)
-            .add_observer(queue_wake::<SurfacePaintReady>)
-            .add_observer(queue_wake::<SurfacePresentationReady>)
-            .add_observer(queue_wake::<PagePresented>)
-            .add_observer(queue_wake::<SurfaceHandoffFailed>)
-            .configure_sets(
-                PostUpdate,
-                (SlotStep::Reconcile, SlotStep::Prepare, SlotStep::Advance)
-                    .chain()
-                    .in_set(PageSlotSet)
-                    .before(HandoffCommitSet),
+        app.add_plugins((
+            DeadlinePlugin::<PageSlotTimeout>::default(),
+            CascadeRemovePlugin::<Transition, Deadline<PageSlotTimeout>>::default(),
+            CascadeRemovePlugin::<PageNavigation, Transition>::default(),
+            PreparePlugin,
+        ))
+        .init_resource::<ReadinessWake>()
+        .add_message::<Ack>()
+        .add_observer(queue_wake::<PageReady>)
+        .add_observer(queue_wake::<SurfacePaintReady>)
+        .add_observer(queue_wake::<SurfacePresentationReady>)
+        .add_observer(queue_wake::<PagePresented>)
+        .add_observer(queue_wake::<SurfaceHandoffFailed>)
+        .configure_sets(
+            PostUpdate,
+            (SlotStep::Reconcile, SlotStep::Prepare, SlotStep::Advance)
+                .chain()
+                .in_set(PageSlotSet)
+                .before(HandoffCommitSet),
+        )
+        .add_systems(
+            PostUpdate,
+            (reconcile, discard_superseded)
+                .chain()
+                .in_set(SlotStep::Reconcile),
+        )
+        .add_systems(
+            PostUpdate,
+            (
+                refresh_pending,
+                collect,
+                apply,
+                expire,
+                schedule_deadline_wake,
             )
-            .add_systems(
-                PostUpdate,
-                (reconcile, discard_superseded)
-                    .chain()
-                    .in_set(SlotStep::Reconcile),
-            )
-            .add_systems(
-                PostUpdate,
-                (
-                    refresh_pending,
-                    collect,
-                    apply,
-                    expire,
-                    schedule_deadline_wake,
-                )
-                    .chain()
-                    .in_set(SlotStep::Advance),
-            )
-            .add_systems(Last, flush_wake);
+                .chain()
+                .in_set(SlotStep::Advance),
+        )
+        .add_systems(Last, flush_wake);
     }
 }
 
@@ -150,8 +155,6 @@ fn discard_superseded(
         (Entity, &Transition, Option<&PageNavigation>),
         Or<(Changed<Transition>, Changed<PageNavigation>)>,
     >,
-    transitions: Query<(), With<Transition>>,
-    mut removed: RemovedComponents<PageNavigation>,
     mut commands: Commands,
 ) {
     for (stack, transition, navigation) in &changed {
@@ -161,11 +164,6 @@ fn discard_superseded(
             continue;
         }
         commands.entity(stack).remove::<Transition>();
-    }
-    for stack in removed.read() {
-        if transitions.contains(stack) {
-            commands.entity(stack).remove::<Transition>();
-        }
     }
 }
 
@@ -318,17 +316,11 @@ fn schedule_deadline_wake(
         Or<(Changed<Transition>, Without<Deadline<PageSlotTimeout>>)>,
     >,
     clock: Option<Res<vmux_ecs::time::Clock>>,
-    mut removed: RemovedComponents<Transition>,
     mut commands: Commands,
 ) {
     let now = clock
         .as_deref()
         .map_or_else(std::time::Instant::now, |clock| clock.now());
-    for entity in removed.read() {
-        commands
-            .entity(entity)
-            .try_remove::<Deadline<PageSlotTimeout>>();
-    }
     for (entity, transition) in &changed {
         let timed_out = !transition.phase.is_terminal()
             && transition.deadline.is_some_and(|deadline| now >= deadline);

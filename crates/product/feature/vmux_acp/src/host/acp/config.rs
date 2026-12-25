@@ -1,7 +1,9 @@
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
 use vmux_ecs::agent::AgentRequestReady;
-use vmux_ecs::{SessionSet, UiEvent, UiIpcEventPlugin};
+use vmux_ecs::{
+    CascadeRemovePlugin, DespawnChildrenOnRemovePlugin, SessionSet, UiEvent, UiIpcEventPlugin,
+};
 
 use crate::host::event::AgentRequestInput;
 use crate::host::model_selection::{
@@ -34,6 +36,11 @@ impl bevy_app::prelude::Plugin for ConfigPlugin {
             crate::host::model_selection::ModelSelectionPlugin,
             catalog::CatalogPlugin,
             surface::SurfacePlugin,
+            CascadeRemovePlugin::<AcpSessionConfigState, AppliedPreference>::default(),
+            DespawnChildrenOnRemovePlugin::<
+                AcpSessionConfigState,
+                Or<(With<PendingAcpSessionConfig>, With<InitialAcpSessionConfig>)>,
+            >::default(),
         ));
         app.add_message::<AgentRequestInput>()
             .add_message::<ServiceRequest>()
@@ -49,7 +56,6 @@ impl bevy_app::prelude::Plugin for ConfigPlugin {
             .add_observer(select_model)
             .add_observer(select_mode)
             .add_observer(set_effort)
-            .add_observer(remove_preference)
             .add_systems(
                 Update,
                 (
@@ -476,24 +482,6 @@ fn apply_last_used_model(
             },
         ));
         state.set_changed();
-    }
-}
-
-fn remove_preference(
-    event: On<Remove<AcpSessionConfigState>>,
-    children: Query<
-        (Entity, &ChildOf),
-        Or<(With<PendingAcpSessionConfig>, With<InitialAcpSessionConfig>)>,
-    >,
-    mut commands: Commands,
-) {
-    commands
-        .entity(event.entity)
-        .try_remove::<AppliedPreference>();
-    for (child, parent) in &children {
-        if parent.parent() == event.entity {
-            commands.entity(child).try_despawn();
-        }
     }
 }
 

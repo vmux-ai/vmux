@@ -19,16 +19,15 @@ struct FadeStarted(Instant);
 impl Plugin for SplashPlugin {
     fn build(&self, app: &mut App) {
         app.add_plugins((DeadlinePlugin::<SplashFade>::default(), MacosSplashPlugin))
+            .add_observer(record_presented)
             .add_systems(PostStartup, show.before(MacosSplashSet::Sync))
-            .add_systems(PostStartup, record_presented.after(MacosSplashSet::Sync))
             .add_systems(
                 Last,
                 (update_text, dismiss, drain)
                     .chain()
                     .after(SplashRequestSet)
                     .before(MacosSplashSet::Sync),
-            )
-            .add_systems(Last, record_presented.after(MacosSplashSet::Sync));
+            );
     }
 }
 
@@ -49,12 +48,14 @@ fn show(
 }
 
 fn record_presented(
-    presented: Query<Entity, (Added<SplashPanelActive>, Without<PresentedAt>)>,
+    added: On<Add<SplashPanelActive>>,
+    presented: Query<(), With<PresentedAt>>,
     clock: Res<Clock>,
     mut commands: Commands,
 ) {
-    for owner in &presented {
-        commands.entity(owner).insert(PresentedAt(clock.now()));
+    let owner = added.event_target();
+    if !presented.contains(owner) {
+        commands.entity(owner).try_insert(PresentedAt(clock.now()));
     }
 }
 

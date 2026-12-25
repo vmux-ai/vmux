@@ -39,11 +39,9 @@ impl Plugin for LayoutRuntimePlugin {
                 crate::ui::ErrorPage::plugin(),
             ));
         }
-        app.add_systems(PreUpdate, (sync_annotation_space, sync_overlays))
-            .add_systems(
-                PostUpdate,
-                sync_header_visibility.before(LayoutSystems::Layout),
-            )
+        app.add_observer(on_header_open_added)
+            .add_observer(on_header_open_removed)
+            .add_systems(PreUpdate, (sync_annotation_space, sync_overlays))
             .add_plugins((
                 LayoutContractPlugin,
                 LayoutRequestPlugin,
@@ -143,24 +141,24 @@ fn sync_overlays(
     }
 }
 
-fn sync_header_visibility(
+fn on_header_open_added(
+    trigger: On<Add<Open>>,
     mut headers: Query<(&mut Visibility, &mut Node), With<Header>>,
-    added: Query<Entity, (With<Header>, Added<Open>)>,
-    mut removed: RemovedComponents<Open>,
 ) {
-    for entity in &added {
-        if let Ok((mut visibility, mut node)) = headers.get_mut(entity) {
-            *visibility = Visibility::Visible;
-            node.display = Display::Flex;
-        }
+    if let Ok((mut visibility, mut node)) = headers.get_mut(trigger.event_target()) {
+        *visibility = Visibility::Visible;
+        node.display = Display::Flex;
     }
+}
 
-    for entity in removed.read() {
-        if let Ok((mut visibility, mut node)) = headers.get_mut(entity) {
-            *visibility = Visibility::Hidden;
-            node.display = Display::None;
-            node.height = Val::Px(0.0);
-        }
+fn on_header_open_removed(
+    trigger: On<Remove<Open>>,
+    mut headers: Query<(&mut Visibility, &mut Node), With<Header>>,
+) {
+    if let Ok((mut visibility, mut node)) = headers.get_mut(trigger.event_target()) {
+        *visibility = Visibility::Hidden;
+        node.display = Display::None;
+        node.height = Val::Px(0.0);
     }
 }
 

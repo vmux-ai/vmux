@@ -40,7 +40,6 @@ impl Plugin for ToolCliPlugin {
                 Stage::Route,
                 Stage::RouteMcp,
                 Stage::Status,
-                Stage::Execute,
                 Stage::CompleteCommands,
                 Stage::CompleteMcp,
             )
@@ -55,7 +54,6 @@ enum Stage {
     Route,
     RouteMcp,
     Status,
-    Execute,
     CompleteCommands,
     CompleteMcp,
 }

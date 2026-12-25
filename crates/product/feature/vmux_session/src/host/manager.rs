@@ -1,7 +1,9 @@
 use bevy_app::{App, Plugin};
 use bevy_ecs::prelude::*;
-use vmux_ecs::UiIpcEventPlugin;
-use vmux_ecs::{EntityTarget, PageMetadata, UiState, UiStatePlugin};
+use vmux_ecs::{
+    CascadeRemovePlugin, DespawnChildrenOnRemovePlugin, EntityTarget, PageMetadata,
+    UiIpcEventPlugin, UiState, UiStatePlugin,
+};
 
 use input::InputPlugin;
 use projection::{Membership, ProjectionPlugin};
@@ -27,11 +29,26 @@ pub(super) struct ManagerPlugin;
 
 impl Plugin for ManagerPlugin {
     fn build(&self, app: &mut App) {
-        app.add_plugins((
-            super::manager_operations::ManagerOperationsPlugin,
-            InputPlugin,
-            ProjectionPlugin,
-        ))
+        app.add_plugins(
+            (
+                super::manager_operations::ManagerOperationsPlugin,
+                InputPlugin,
+                ProjectionPlugin,
+                DespawnChildrenOnRemovePlugin::<
+                    SessionManagerView,
+                    Or<(With<Membership>, With<Filter>)>,
+                >::default(),
+                CascadeRemovePlugin::<
+                    SessionManagerView,
+                    (
+                        ManagerQuery,
+                        ManagerFilters,
+                        ManagerDisplayMode,
+                        UiState<ManagerUiState>,
+                    ),
+                >::default(),
+            ),
+        )
         .add_plugins(UiStatePlugin::<ManagerUiState>::default())
         .add_plugins(UiIpcEventPlugin::<(
             ManagerQueryChanged,
@@ -44,8 +61,7 @@ impl Plugin for ManagerPlugin {
             ManagerDateFilterAdded,
             ManagerWithinFilterAdded,
         )>::default())
-        .add_observer(attach)
-        .add_observer(retire);
+        .add_observer(attach);
     }
 }
 
@@ -127,24 +143,6 @@ fn attach(
         });
     }
     commands.trigger(Project { entity });
-}
-
-fn retire(
-    event: On<Remove<SessionManagerView>>,
-    members: Query<(Entity, &ChildOf), Or<(With<Membership>, With<Filter>)>>,
-    mut commands: Commands,
-) {
-    for (entity, parent) in &members {
-        if parent.parent() == event.entity {
-            commands.entity(entity).try_despawn();
-        }
-    }
-    commands.entity(event.entity).try_remove::<(
-        ManagerQuery,
-        ManagerFilters,
-        ManagerDisplayMode,
-        UiState<ManagerUiState>,
-    )>();
 }
 
 #[derive(Clone, Copy)]

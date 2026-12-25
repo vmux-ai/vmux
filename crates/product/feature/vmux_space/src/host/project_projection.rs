@@ -4,7 +4,7 @@ use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
 use bevy_ecs::system::SystemParam;
 use vmux_api::space::{ProjectRow, ProjectRowKind};
-use vmux_ecs::{LayoutProjectionSet, UiStateWrite};
+use vmux_ecs::{CascadeRemovePlugin, LayoutProjectionSet, UiStateWrite};
 use vmux_git::RepoInfoCache;
 use vmux_git::worktree::RepoInfo;
 use vmux_layout::LayoutCef;
@@ -22,7 +22,10 @@ pub struct SpaceProjectProjectionPlugin;
 
 impl Plugin for SpaceProjectProjectionPlugin {
     fn build(&self, app: &mut App) {
-        app.add_observer(retire_receipt)
+        app.add_plugins(CascadeRemovePlugin::<
+            LayoutCef,
+            (ProjectionReceipt<TabBoundaryState>, ProjectSelectionReceipt),
+        >::default())
             .add_systems(PostUpdate, mark_dirty.before(LayoutProjectionSet::Source))
             .add_systems(
                 PostUpdate,
@@ -39,12 +42,6 @@ struct ProjectProjectionSelection {
 
 #[derive(Component)]
 struct ProjectSelectionReceipt(Option<ProjectProjectionSelection>);
-
-fn retire_receipt(removed: On<Remove<LayoutCef>>, mut commands: Commands) {
-    commands
-        .entity(removed.event_target())
-        .try_remove::<(ProjectionReceipt<TabBoundaryState>, ProjectSelectionReceipt)>();
-}
 
 fn mark_dirty(
     changed: Query<(), Changed<ExpandedProjectDirs>>,
