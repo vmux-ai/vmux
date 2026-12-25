@@ -5,20 +5,23 @@ use serde::Deserialize;
 use vmux_api::protocol::{AgentPayload, AgentRequest};
 use vmux_ecs::ToolCallSet;
 use vmux_feature::manifest::FeaturePlugin;
-use vmux_tool::{AddedTool, ToolCommand};
+use vmux_tool::{AddedTool, ToolCommand, ToolInputPlugin};
 
 pub struct ExtensionToolPlugin;
 
 impl Plugin for ExtensionToolPlugin {
     fn build(&self, app: &mut App) {
-        app.add_plugins(FeaturePlugin::<crate::Feature>::default())
-            .add_systems(
-                Update,
-                encode_install
-                    .pipe(apply_invocations)
-                    .in_set(ToolCallSet::Dispatch)
-                    .run_if(any_with_component::<BrowserInstallExtension>),
-            );
+        app.add_plugins((
+            FeaturePlugin::<crate::Feature>::default(),
+            ToolInputPlugin::<BrowserInstallExtension>::default(),
+        ))
+        .add_systems(
+            Update,
+            encode_install
+                .pipe(apply_invocations)
+                .in_set(ToolCallSet::Dispatch)
+                .run_if(any_with_component::<BrowserInstallExtension>),
+        );
     }
 }
 

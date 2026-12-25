@@ -26,6 +26,12 @@ impl Plugin for TogglePlugin {
         app.add_plugins((
             DeadlinePlugin::<LayoutAnimation>::default(),
             crate::zen_peek::ZenPeekPlugin,
+            vmux_command::CommandMessagePlugin {
+                registrations: &[
+                    ToggleLayoutRequest::COMMAND_MESSAGE,
+                    ToggleUrlBarRequest::COMMAND_MESSAGE,
+                ],
+            },
         ))
         .add_message::<ToggleLayoutRequest>()
         .add_message::<ToggleUrlBarRequest>()

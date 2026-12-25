@@ -478,6 +478,14 @@ fn command_invocations_dispatch_to_concrete_requests() {
         vmux_feature::RegistryPlugin,
         FeaturePlugin::<crate::Feature>::default(),
         vmux_command::CommandRuntimePlugin,
+        vmux_command::CommandMessagePlugin {
+            registrations: &[
+                NavigationRequest::COMMAND_MESSAGE,
+                OpenRequest::COMMAND_MESSAGE,
+                ZoomRequest::COMMAND_MESSAGE,
+                ShowDevToolsRequest::COMMAND_MESSAGE,
+            ],
+        },
     ))
     .add_message::<NavigationRequest>()
     .add_message::<OpenRequest>()

@@ -63,6 +63,18 @@ impl Plugin for TerminalPlugin {
             vmux_ecs::UiStatePlugin::<TerminalUiState>::default(),
             super::agent::AgentTerminalPlugin,
             crate::TerminalToolPlugin,
+            vmux_command::CommandMessagePlugin {
+                registrations: &[
+                    super::command::TerminalCloseRequest::COMMAND_MESSAGE,
+                    super::command::TerminalNextRequest::COMMAND_MESSAGE,
+                    super::command::TerminalPrevRequest::COMMAND_MESSAGE,
+                    super::command::TerminalClearRequest::COMMAND_MESSAGE,
+                    super::command::CopyModeRequest::COMMAND_MESSAGE,
+                    super::command::SendPrefixRequest::COMMAND_MESSAGE,
+                    super::command::RespawnPaneRequest::COMMAND_MESSAGE,
+                    super::command::PipePaneRequest::COMMAND_MESSAGE,
+                ],
+            },
         ))
         .add_plugins(crate::contract::TerminalContractPlugin)
         .add_plugins(TerminalCommandBarPlugin)

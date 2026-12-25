@@ -94,15 +94,18 @@ struct SampleToolPlugin;
 
 impl Plugin for SampleToolPlugin {
     fn build(&self, app: &mut App) {
-        app.add_plugins(FeaturePlugin::<SampleFeature>::default())
-            .init_resource::<CapturedCommands>()
-            .add_systems(Update, dispatch_simulator_tap.in_set(ToolDispatchSet))
-            .add_systems(
-                Update,
-                intercept_tool_command
-                    .after(ToolDispatchSet)
-                    .before(McpSet::PrepareTasks),
-            );
+        app.add_plugins((
+            FeaturePlugin::<SampleFeature>::default(),
+            vmux_tool::ToolInputPlugin::<SimulatorTapTool>::default(),
+        ))
+        .init_resource::<CapturedCommands>()
+        .add_systems(Update, dispatch_simulator_tap.in_set(ToolDispatchSet))
+        .add_systems(
+            Update,
+            intercept_tool_command
+                .after(ToolDispatchSet)
+                .before(McpSet::PrepareTasks),
+        );
     }
 }
 

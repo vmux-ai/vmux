@@ -8,7 +8,9 @@ use vmux_api::protocol::{AgentPayload, AgentRequest, ProcessId};
 use vmux_ecs::cli::{CliInvocation, CliResult, CliToolSet};
 use vmux_ecs::{ProcessAnchor, ToolCallSet};
 use vmux_feature::manifest::FeaturePlugin;
-use vmux_tool::{AddedTool, CliRenderedOutput, CliToolRequest, CompletedCliTool, ToolCommand};
+use vmux_tool::{
+    AddedTool, CliRenderedOutput, CliToolRequest, CompletedCliTool, ToolCommand, ToolInputPlugin,
+};
 
 use crate::cli_commands::BrowserOpen;
 
@@ -100,6 +102,10 @@ impl Plugin for BrowserToolPlugin {
             FeaturePlugin::<crate::Feature>::default(),
             observe::ObserveToolPlugin,
             interact::InteractToolPlugin,
+            ToolInputPlugin::<BrowserNavigateTool>::default(),
+            ToolInputPlugin::<BrowserGoBackTool>::default(),
+            ToolInputPlugin::<BrowserGoForwardTool>::default(),
+            ToolInputPlugin::<BrowserHistorySearchTool>::default(),
         ))
         .add_systems(Startup, register_agent_policy)
         .add_systems(

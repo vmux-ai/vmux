@@ -61,7 +61,6 @@ crates/sdk/vmux_store/src/track.rs::StoreAppExt
 crates/sdk/vmux_test/src/lib.rs::TestAppExt
 crates/sdk/vmux_tool/src/platform.rs::ToolPlatform
 crates/sdk/vmux_tool/src/query.rs::ToolQueryAppExt
-crates/sdk/vmux_tool/src/registry.rs::ToolInputDispatch
 crates/sdk/vmux_transport/src/platform.rs::TransportPlatform
 crates/sdk/vmux_transport/src/service.rs::RemoteDriver
 crates/sdk/vmux_transport/src/service.rs::RemoteOperationStore

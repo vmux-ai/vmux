@@ -12,7 +12,9 @@ use vmux_flag::{
     ClearLocalFlagOverrideRequest, FlagDefinition, FlagEnvOverrides, FlagIndex, FlagKey, FlagSet,
     FlagState, FlagType, FlagValue, SetLocalFlagOverrideRequest,
 };
-use vmux_tool::{AddedTool, ToolQuery, ToolQueryAppExt, ToolQueryMessage, ToolQueryRouteSet};
+use vmux_tool::{
+    AddedTool, ToolInputPlugin, ToolQuery, ToolQueryAppExt, ToolQueryMessage, ToolQueryRouteSet,
+};
 
 use crate::state::FlagRowSnapshot;
 
@@ -20,48 +22,53 @@ pub struct FlagToolPlugin;
 
 impl Plugin for FlagToolPlugin {
     fn build(&self, app: &mut App) {
-        app.add_tool_query::<AgentFlagsList>()
-            .add_tool_query::<AgentFlagsSet>()
-            .add_tool_query::<AgentFlagsReset>()
-            .add_systems(
-                Update,
-                (
-                    dispatch_list
-                        .pipe(apply_queries)
-                        .run_if(any_with_component::<FlagsListTool>),
-                    dispatch_set
-                        .pipe(apply_queries)
-                        .run_if(any_with_component::<FlagsSetTool>),
-                    dispatch_reset
-                        .pipe(apply_queries)
-                        .run_if(any_with_component::<FlagsResetTool>),
-                )
-                    .in_set(ToolCallSet::Dispatch),
+        app.add_plugins((
+            ToolInputPlugin::<FlagsListTool>::default(),
+            ToolInputPlugin::<FlagsSetTool>::default(),
+            ToolInputPlugin::<FlagsResetTool>::default(),
+        ))
+        .add_tool_query::<AgentFlagsList>()
+        .add_tool_query::<AgentFlagsSet>()
+        .add_tool_query::<AgentFlagsReset>()
+        .add_systems(
+            Update,
+            (
+                dispatch_list
+                    .pipe(apply_queries)
+                    .run_if(any_with_component::<FlagsListTool>),
+                dispatch_set
+                    .pipe(apply_queries)
+                    .run_if(any_with_component::<FlagsSetTool>),
+                dispatch_reset
+                    .pipe(apply_queries)
+                    .run_if(any_with_component::<FlagsResetTool>),
             )
-            .add_systems(
-                Update,
-                (
-                    handle_set
-                        .pipe(send_query_results)
-                        .run_if(on_message::<ToolQueryMessage<AgentFlagsSet>>),
-                    handle_reset
-                        .pipe(send_query_results)
-                        .run_if(on_message::<ToolQueryMessage<AgentFlagsReset>>),
-                )
-                    .after(ToolQueryRouteSet)
-                    .before(FlagSet::Register),
+                .in_set(ToolCallSet::Dispatch),
+        )
+        .add_systems(
+            Update,
+            (
+                handle_set
+                    .pipe(send_query_results)
+                    .run_if(on_message::<ToolQueryMessage<AgentFlagsSet>>),
+                handle_reset
+                    .pipe(send_query_results)
+                    .run_if(on_message::<ToolQueryMessage<AgentFlagsReset>>),
             )
-            .add_systems(
-                PostUpdate,
-                (
-                    answer_list
-                        .pipe(send_query_results)
-                        .run_if(on_message::<ToolQueryMessage<AgentFlagsList>>),
-                    finish_pending_replies
-                        .pipe(send_query_results)
-                        .run_if(any_with_component::<PendingFlagToolReply>),
-                ),
-            );
+                .after(ToolQueryRouteSet)
+                .before(FlagSet::Register),
+        )
+        .add_systems(
+            PostUpdate,
+            (
+                answer_list
+                    .pipe(send_query_results)
+                    .run_if(on_message::<ToolQueryMessage<AgentFlagsList>>),
+                finish_pending_replies
+                    .pipe(send_query_results)
+                    .run_if(any_with_component::<PendingFlagToolReply>),
+            ),
+        );
     }
 }
 

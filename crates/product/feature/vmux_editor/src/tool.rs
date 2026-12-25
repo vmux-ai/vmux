@@ -13,6 +13,7 @@ use vmux_ecs::{AgentOpenBeside, AgentPaneDirection, ProcessAnchor, ToolCallSet};
 use vmux_feature::manifest::FeaturePlugin;
 use vmux_tool::{
     AgentWorkingDirectory, ToolCommand, ToolCommandOutput, ToolExecutionContext, ToolExecutor,
+    ToolInputPlugin,
 };
 use vmux_transport::service::ServiceRpc;
 
@@ -20,8 +21,11 @@ pub struct FileToolPlugin;
 
 impl Plugin for FileToolPlugin {
     fn build(&self, app: &mut App) {
-        app.add_plugins(FeaturePlugin::<crate::Feature>::default())
-            .add_systems(Update, open_file.in_set(ToolCallSet::Dispatch));
+        app.add_plugins((
+            FeaturePlugin::<crate::Feature>::default(),
+            ToolInputPlugin::<OpenFileTool>::default(),
+        ))
+        .add_systems(Update, open_file.in_set(ToolCallSet::Dispatch));
     }
 }
 

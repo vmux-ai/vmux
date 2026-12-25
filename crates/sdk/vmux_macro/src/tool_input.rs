@@ -21,9 +21,26 @@ pub(crate) fn expand(input: DeriveInput) -> syn::Result<TokenStream> {
         impl #impl_generics ::vmux_tool::ToolInput for #ident #type_generics #where_clause {
             const NAME: &'static str = #name;
         }
-
-        ::vmux_tool::__private::inventory::submit! {
-            ::vmux_tool::ToolInputRegistration::of::<#ident #type_generics>()
-        }
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use syn::parse_quote;
+
+    #[test]
+    fn expands_tool_input_without_inventory() {
+        let input: DeriveInput = parse_quote! {
+            #[derive(Component, Deserialize)]
+            struct OpenPageTool {
+                url: String,
+            }
+        };
+        let output = expand(input).unwrap().to_string();
+
+        assert!(output.contains("impl :: vmux_tool :: ToolInput for OpenPageTool"));
+        assert!(output.contains("const NAME : & 'static str = \"open_page\""));
+        assert!(!output.contains("inventory"));
+    }
 }

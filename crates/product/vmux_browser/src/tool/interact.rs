@@ -3,13 +3,21 @@ use bevy_ecs::prelude::{Added, Commands, Component, Entity, IntoScheduleConfigs,
 use serde::Deserialize;
 use vmux_api::protocol::{AgentPayload, AgentRequest};
 use vmux_ecs::{ProcessAnchor, ToolCallSet};
-use vmux_tool::ToolQuery;
+use vmux_tool::{ToolInputPlugin, ToolQuery};
 
 pub(super) struct InteractToolPlugin;
 
 impl Plugin for InteractToolPlugin {
     fn build(&self, app: &mut App) {
-        app.add_systems(
+        app.add_plugins((
+            ToolInputPlugin::<BrowserScrollTool>::default(),
+            ToolInputPlugin::<BrowserClickTool>::default(),
+            ToolInputPlugin::<BrowserFillTool>::default(),
+            ToolInputPlugin::<BrowserPressKeyTool>::default(),
+            ToolInputPlugin::<BrowserHoverTool>::default(),
+            ToolInputPlugin::<BrowserSelectTool>::default(),
+        ))
+        .add_systems(
             Update,
             (scroll, click, fill, press_key, hover, select).in_set(ToolCallSet::Dispatch),
         );

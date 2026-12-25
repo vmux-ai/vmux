@@ -23,7 +23,6 @@ bevy = { workspace = true, optional = true }
 bevy_app = { workspace = true }
 bevy_ecs = { workspace = true }
 bevy_tasks = { workspace = true }
-inventory = "0.3"
 rkyv = { workspace = true }
 ron = { workspace = true }
 serde = { workspace = true }

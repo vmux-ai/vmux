@@ -18,21 +18,24 @@ pub(super) struct FocusPlugin;
 
 impl Plugin for FocusPlugin {
     fn build(&self, app: &mut App) {
-        app.add_message::<FocusRequest>()
-            .add_message::<MoveRequest>()
-            .add_message::<crate::presentation::FocusChanged>()
-            .add_systems(Update, focus.in_set(FocusPhase))
-            .add_systems(Update, shift.in_set(ShiftPhase))
-            .add_systems(
-                Update,
-                compute
-                    .in_set(ComputeFocusSet)
-                    .after(LayoutRequestSet::Handle)
-                    .after(crate::window::TabLayoutSpawnSet)
-                    .after(crate::active::ActiveSystemSet::Descendants)
-                    .after(crate::space::CurrentSpaceSet)
-                    .before(vmux_ecs::PageOpenSet::ResolveTarget),
-            );
+        app.add_plugins(vmux_command::CommandMessagePlugin {
+            registrations: &[FocusRequest::COMMAND_MESSAGE, MoveRequest::COMMAND_MESSAGE],
+        })
+        .add_message::<FocusRequest>()
+        .add_message::<MoveRequest>()
+        .add_message::<crate::presentation::FocusChanged>()
+        .add_systems(Update, focus.in_set(FocusPhase))
+        .add_systems(Update, shift.in_set(ShiftPhase))
+        .add_systems(
+            Update,
+            compute
+                .in_set(ComputeFocusSet)
+                .after(LayoutRequestSet::Handle)
+                .after(crate::window::TabLayoutSpawnSet)
+                .after(crate::active::ActiveSystemSet::Descendants)
+                .after(crate::space::CurrentSpaceSet)
+                .before(vmux_ecs::PageOpenSet::ResolveTarget),
+        );
     }
 }
 

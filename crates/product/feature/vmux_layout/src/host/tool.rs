@@ -12,8 +12,8 @@ use vmux_ecs::service::{ServiceMessageSet, ServiceRequest};
 use vmux_ecs::{AgentOpenBeside, AgentPaneDirection, ProcessAnchor, ToolCallSet, ToolQuerySet};
 use vmux_feature::manifest::FeaturePlugin;
 use vmux_tool::{
-    AddedTool, CliResponder, ToolCommand, ToolCommandFallback, ToolQuery, ToolQueryHandled,
-    ToolQueryRequest,
+    AddedTool, CliResponder, ToolCommand, ToolCommandFallback, ToolInputPlugin, ToolQuery,
+    ToolQueryHandled, ToolQueryRequest,
 };
 
 use super::agent::{AgentReadLayout, AgentSelectTab, AgentUpdateLayout};
@@ -25,34 +25,40 @@ pub struct LayoutToolPlugin;
 
 impl Plugin for LayoutToolPlugin {
     fn build(&self, app: &mut App) {
-        app.add_plugins(FeaturePlugin::<crate::Feature>::default())
-            .add_message::<ToolQueryRequest>()
-            .add_message::<ToolQueryHandled>()
-            .add_message::<ServiceRequest>()
-            .add_message::<LayoutSnapshotRequest>()
-            .add_message::<LayoutSnapshotResponse>()
-            .add_message::<LayoutApplyResponse>()
-            .add_systems(
-                Update,
-                (open_page, read, update, select_tab).in_set(ToolCallSet::Dispatch),
-            )
-            .add_systems(
-                Update,
-                route_queries
-                    .in_set(ToolQuerySet::Route)
-                    .after(ServiceMessageSet),
-            )
-            .add_systems(
-                Update,
-                (
-                    forward_apply_responses.after(crate::apply::Respond),
-                    forward_snapshots,
-                ),
-            )
-            .add_systems(
-                Update,
-                (route_read, route_select_tab, route_open_page).in_set(CliToolSet::Route),
-            );
+        app.add_plugins((
+            FeaturePlugin::<crate::Feature>::default(),
+            ToolInputPlugin::<OpenPageTool>::default(),
+            ToolInputPlugin::<ReadLayoutTool>::default(),
+            ToolInputPlugin::<SelectTabTool>::default(),
+            ToolInputPlugin::<UpdateLayoutTool>::default(),
+        ))
+        .add_message::<ToolQueryRequest>()
+        .add_message::<ToolQueryHandled>()
+        .add_message::<ServiceRequest>()
+        .add_message::<LayoutSnapshotRequest>()
+        .add_message::<LayoutSnapshotResponse>()
+        .add_message::<LayoutApplyResponse>()
+        .add_systems(
+            Update,
+            (open_page, read, update, select_tab).in_set(ToolCallSet::Dispatch),
+        )
+        .add_systems(
+            Update,
+            route_queries
+                .in_set(ToolQuerySet::Route)
+                .after(ServiceMessageSet),
+        )
+        .add_systems(
+            Update,
+            (
+                forward_apply_responses.after(crate::apply::Respond),
+                forward_snapshots,
+            ),
+        )
+        .add_systems(
+            Update,
+            (route_read, route_select_tab, route_open_page).in_set(CliToolSet::Route),
+        );
     }
 }
 

@@ -36,51 +36,54 @@ impl Plugin for StackPlugin {
     fn build(&self, app: &mut App) {
         #[cfg(test)]
         app.add_plugins(FeaturePlugin::<crate::Feature>::default());
-        app.add_message::<OpenRequest>()
-            .add_message::<OpenCommandRequest>()
-            .add_message::<PageOpenRequest>()
-            .register_stored::<Stack>()
-            .configure_sets(
-                Update,
-                (OpenPhase, ClosePhase, FocusPhase, ShiftPhase)
-                    .chain()
-                    .in_set(StackCommandSet)
-                    .in_set(LayoutRequestSet::Handle),
-            )
-            .configure_sets(
-                Update,
-                CloseStackSet
-                    .after(ClosePhase)
-                    .in_set(LayoutRequestSet::Handle),
-            )
-            .add_plugins((ClosePlugin, FocusPlugin))
-            .add_systems(
-                Startup,
-                open_startup_url_if_no_stacks
-                    .in_set(crate::LayoutStartupSet::Post)
-                    .in_set(OpenStartupPageSet),
-            )
-            .add_systems(
-                Update,
-                (forward_open_command, open).chain().in_set(OpenPhase),
-            )
-            .add_systems(
-                Update,
-                bevy::ecs::schedule::ApplyDeferred
-                    .after(LayoutRequestSet::Handle)
-                    .before(ComputeFocusSet),
-            )
-            .add_systems(
-                Update,
-                open_startup_url_if_no_stacks
-                    .in_set(OpenStartupPageSet)
-                    .after(crate::window::WindowShellSet)
-                    .after(crate::window::TabLayoutSpawnSet)
-                    .after(LayoutRequestSet::Handle)
-                    .before(crate::active::ActiveSystemSet::Descendants)
-                    .before(ComputeFocusSet)
-                    .before(vmux_ecs::PageOpenSet::ResolveTarget),
-            );
+        app.add_plugins(vmux_command::CommandMessagePlugin {
+            registrations: &[OpenCommandRequest::COMMAND_MESSAGE],
+        })
+        .add_message::<OpenRequest>()
+        .add_message::<OpenCommandRequest>()
+        .add_message::<PageOpenRequest>()
+        .register_stored::<Stack>()
+        .configure_sets(
+            Update,
+            (OpenPhase, ClosePhase, FocusPhase, ShiftPhase)
+                .chain()
+                .in_set(StackCommandSet)
+                .in_set(LayoutRequestSet::Handle),
+        )
+        .configure_sets(
+            Update,
+            CloseStackSet
+                .after(ClosePhase)
+                .in_set(LayoutRequestSet::Handle),
+        )
+        .add_plugins((ClosePlugin, FocusPlugin))
+        .add_systems(
+            Startup,
+            open_startup_url_if_no_stacks
+                .in_set(crate::LayoutStartupSet::Post)
+                .in_set(OpenStartupPageSet),
+        )
+        .add_systems(
+            Update,
+            (forward_open_command, open).chain().in_set(OpenPhase),
+        )
+        .add_systems(
+            Update,
+            bevy::ecs::schedule::ApplyDeferred
+                .after(LayoutRequestSet::Handle)
+                .before(ComputeFocusSet),
+        )
+        .add_systems(
+            Update,
+            open_startup_url_if_no_stacks
+                .in_set(OpenStartupPageSet)
+                .after(crate::window::WindowShellSet)
+                .after(crate::window::TabLayoutSpawnSet)
+                .after(LayoutRequestSet::Handle)
+                .before(crate::active::ActiveSystemSet::Descendants)
+                .before(ComputeFocusSet)
+                .before(vmux_ecs::PageOpenSet::ResolveTarget),
+        );
     }
 }
 

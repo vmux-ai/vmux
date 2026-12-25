@@ -49,30 +49,33 @@ impl Plugin for ProcessMonitorPlugin {
         app.add_plugins(crate::ui::monitor::ProcessMonitorPage::plugin());
         #[cfg(test)]
         app.add_plugins(FeaturePlugin::<crate::Feature>::default());
-        app.add_message::<ServiceProcessSnapshot>()
-            .add_message::<OpenServicesRequest>()
-            .add_systems(Startup, spawn)
-            .add_plugins(UiIpcEventPlugin::<(
-                ProcessNavigateEvent,
-                ProcessKillEvent,
-                ProcessKillAllEvent,
-                ProcessSearchRequest,
-            )>::default())
-            .add_plugins(UiStatePlugin::<ProcessesUiState>::default())
-            .add_systems(
-                Update,
-                reconcile_service_processes
-                    .in_set(MonitorReconcileSet)
-                    .after(ServiceMessageSet),
-            )
-            .add_systems(
-                Update,
-                open_services.before(vmux_ecs::workspace::StackCommandSet),
-            )
-            .add_plugins((MonitorPollingPlugin, MonitorInteractionPlugin))
-            .add_plugins(HostedUiPlugin::<ProcessMonitorView>::new(
-                ProcessMonitorPageManifest::manifest(),
-            ));
+        app.add_plugins(vmux_command::CommandMessagePlugin {
+            registrations: &[OpenServicesRequest::COMMAND_MESSAGE],
+        })
+        .add_message::<ServiceProcessSnapshot>()
+        .add_message::<OpenServicesRequest>()
+        .add_systems(Startup, spawn)
+        .add_plugins(UiIpcEventPlugin::<(
+            ProcessNavigateEvent,
+            ProcessKillEvent,
+            ProcessKillAllEvent,
+            ProcessSearchRequest,
+        )>::default())
+        .add_plugins(UiStatePlugin::<ProcessesUiState>::default())
+        .add_systems(
+            Update,
+            reconcile_service_processes
+                .in_set(MonitorReconcileSet)
+                .after(ServiceMessageSet),
+        )
+        .add_systems(
+            Update,
+            open_services.before(vmux_ecs::workspace::StackCommandSet),
+        )
+        .add_plugins((MonitorPollingPlugin, MonitorInteractionPlugin))
+        .add_plugins(HostedUiPlugin::<ProcessMonitorView>::new(
+            ProcessMonitorPageManifest::manifest(),
+        ));
     }
 }
 

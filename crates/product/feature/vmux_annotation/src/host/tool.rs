@@ -14,7 +14,7 @@ use vmux_api::protocol::{
 use vmux_ecs::ToolCallSet;
 use vmux_ecs::service::ServiceRequest;
 use vmux_feature::manifest::FeaturePlugin;
-use vmux_tool::{AddedTool, ToolQuery, ToolQueryAppExt, ToolQueryMessage};
+use vmux_tool::{AddedTool, ToolInputPlugin, ToolQuery, ToolQueryAppExt, ToolQueryMessage};
 
 use super::store::{AnnotationRecord, AnnotationRecords, AnnotationState, WallTimestamp};
 
@@ -22,41 +22,46 @@ pub struct AnnotationToolPlugin;
 
 impl Plugin for AnnotationToolPlugin {
     fn build(&self, app: &mut App) {
-        app.add_plugins(FeaturePlugin::<crate::Feature>::default())
-            .add_tool_query::<AgentAnnotationList>()
-            .add_tool_query::<AgentAnnotationAdd>()
-            .add_tool_query::<AgentAnnotationResolve>()
-            .add_message::<super::capture::AnnotationCaptureRequest>()
-            .add_message::<super::enrich::AnnotationDomEnrichRequest>()
-            .add_systems(
-                Update,
-                (
-                    dispatch_list
-                        .pipe(apply_queries)
-                        .run_if(any_with_component::<AnnotationListTool>),
-                    dispatch_add
-                        .pipe(apply_queries)
-                        .run_if(any_with_component::<AnnotationAddTool>),
-                    dispatch_resolve
-                        .pipe(apply_queries)
-                        .run_if(any_with_component::<AnnotationResolveTool>),
-                )
-                    .in_set(ToolCallSet::Dispatch),
+        app.add_plugins((
+            FeaturePlugin::<crate::Feature>::default(),
+            ToolInputPlugin::<AnnotationListTool>::default(),
+            ToolInputPlugin::<AnnotationAddTool>::default(),
+            ToolInputPlugin::<AnnotationResolveTool>::default(),
+        ))
+        .add_tool_query::<AgentAnnotationList>()
+        .add_tool_query::<AgentAnnotationAdd>()
+        .add_tool_query::<AgentAnnotationResolve>()
+        .add_message::<super::capture::AnnotationCaptureRequest>()
+        .add_message::<super::enrich::AnnotationDomEnrichRequest>()
+        .add_systems(
+            Update,
+            (
+                dispatch_list
+                    .pipe(apply_queries)
+                    .run_if(any_with_component::<AnnotationListTool>),
+                dispatch_add
+                    .pipe(apply_queries)
+                    .run_if(any_with_component::<AnnotationAddTool>),
+                dispatch_resolve
+                    .pipe(apply_queries)
+                    .run_if(any_with_component::<AnnotationResolveTool>),
             )
-            .add_systems(
-                PostUpdate,
-                (
-                    answer_list
-                        .pipe(send_query_results)
-                        .run_if(on_message::<ToolQueryMessage<AgentAnnotationList>>),
-                    answer_add
-                        .pipe(send_query_results)
-                        .run_if(on_message::<ToolQueryMessage<AgentAnnotationAdd>>),
-                    answer_resolve
-                        .pipe(send_query_results)
-                        .run_if(on_message::<ToolQueryMessage<AgentAnnotationResolve>>),
-                ),
-            );
+                .in_set(ToolCallSet::Dispatch),
+        )
+        .add_systems(
+            PostUpdate,
+            (
+                answer_list
+                    .pipe(send_query_results)
+                    .run_if(on_message::<ToolQueryMessage<AgentAnnotationList>>),
+                answer_add
+                    .pipe(send_query_results)
+                    .run_if(on_message::<ToolQueryMessage<AgentAnnotationAdd>>),
+                answer_resolve
+                    .pipe(send_query_results)
+                    .run_if(on_message::<ToolQueryMessage<AgentAnnotationResolve>>),
+            ),
+        );
     }
 }
 

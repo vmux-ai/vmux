@@ -82,6 +82,13 @@ impl Plugin for SpacePlugin {
             SpaceSettingsPolicyPlugin,
             SpaceToolPlugin,
             LayoutContractPlugin,
+            vmux_command::CommandMessagePlugin {
+                registrations: &[
+                    OpenRequest::COMMAND_MESSAGE,
+                    CommandBarSpaceOpenRequest::COMMAND_MESSAGE,
+                    ToggleOfflineRequest::COMMAND_MESSAGE,
+                ],
+            },
         ))
         .init_resource::<GlobalStartupUrl>()
         .add_plugins(UiStatePlugin::<SpacesUiState>::default())

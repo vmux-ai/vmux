@@ -13,7 +13,9 @@ use vmux_ecs::{Active, Order, ProcessAnchor, ToolCallSet, ToolQuerySet};
 use vmux_feature::manifest::FeaturePlugin;
 use vmux_layout::space::{Space, SpaceId};
 use vmux_layout::window::{FocusedWindow, WindowHierarchy};
-use vmux_tool::{AddedTool, ToolCommand, ToolQuery, ToolQueryHandled, ToolQueryRequest};
+use vmux_tool::{
+    AddedTool, ToolCommand, ToolInputPlugin, ToolQuery, ToolQueryHandled, ToolQueryRequest,
+};
 
 use super::cli::SpaceCliPlugin;
 use super::{
@@ -24,28 +26,37 @@ pub struct SpaceToolPlugin;
 
 impl Plugin for SpaceToolPlugin {
     fn build(&self, app: &mut App) {
-        app.add_plugins((FeaturePlugin::<crate::Feature>::default(), SpaceCliPlugin))
-            .add_message::<ToolQueryRequest>()
-            .add_message::<ToolQueryHandled>()
-            .add_message::<ServiceRequest>()
-            .add_systems(
-                Update,
-                (
-                    list_spaces,
-                    create,
-                    rename,
-                    delete,
-                    select_project,
-                    create_worktree,
-                )
-                    .in_set(ToolCallSet::Dispatch),
+        app.add_plugins((
+            FeaturePlugin::<crate::Feature>::default(),
+            SpaceCliPlugin,
+            ToolInputPlugin::<ListSpacesTool>::default(),
+            ToolInputPlugin::<CreateSpaceTool>::default(),
+            ToolInputPlugin::<RenameSpaceTool>::default(),
+            ToolInputPlugin::<DeleteSpaceTool>::default(),
+            ToolInputPlugin::<SelectProjectTool>::default(),
+            ToolInputPlugin::<CreateWorktreeTool>::default(),
+        ))
+        .add_message::<ToolQueryRequest>()
+        .add_message::<ToolQueryHandled>()
+        .add_message::<ServiceRequest>()
+        .add_systems(
+            Update,
+            (
+                list_spaces,
+                create,
+                rename,
+                delete,
+                select_project,
+                create_worktree,
             )
-            .add_systems(
-                Update,
-                answer_queries
-                    .in_set(ToolQuerySet::Route)
-                    .after(ServiceMessageSet),
-            );
+                .in_set(ToolCallSet::Dispatch),
+        )
+        .add_systems(
+            Update,
+            answer_queries
+                .in_set(ToolQuerySet::Route)
+                .after(ServiceMessageSet),
+        );
     }
 }
 

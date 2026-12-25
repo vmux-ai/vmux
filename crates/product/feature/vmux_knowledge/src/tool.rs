@@ -5,7 +5,7 @@ use serde::Deserialize;
 use vmux_api::protocol::{AgentPayload, AgentRequest};
 use vmux_ecs::{ProcessAnchor, ToolCallSet};
 use vmux_feature::manifest::FeaturePlugin;
-use vmux_tool::ToolCommand;
+use vmux_tool::{ToolCommand, ToolInputPlugin};
 
 use crate::host::{
     AgentListKnowledge, AgentOutlineKnowledge, AgentPatchKnowledge, AgentReadKnowledge,
@@ -16,29 +16,37 @@ pub struct KnowledgeToolPlugin;
 
 impl Plugin for KnowledgeToolPlugin {
     fn build(&self, app: &mut App) {
-        app.add_plugins(FeaturePlugin::<crate::Feature>::default())
-            .add_systems(
-                Update,
-                (
-                    list.pipe(apply_invocations)
-                        .run_if(any_with_component::<ListKnowledge>),
-                    outline
-                        .pipe(apply_invocations)
-                        .run_if(any_with_component::<OutlineKnowledge>),
-                    search
-                        .pipe(apply_invocations)
-                        .run_if(any_with_component::<SearchKnowledge>),
-                    read.pipe(apply_invocations)
-                        .run_if(any_with_component::<ReadKnowledge>),
-                    write
-                        .pipe(apply_invocations)
-                        .run_if(any_with_component::<WriteKnowledge>),
-                    patch
-                        .pipe(apply_invocations)
-                        .run_if(any_with_component::<PatchKnowledge>),
-                )
-                    .in_set(ToolCallSet::Dispatch),
-            );
+        app.add_plugins((
+            FeaturePlugin::<crate::Feature>::default(),
+            ToolInputPlugin::<ListKnowledge>::default(),
+            ToolInputPlugin::<OutlineKnowledge>::default(),
+            ToolInputPlugin::<SearchKnowledge>::default(),
+            ToolInputPlugin::<ReadKnowledge>::default(),
+            ToolInputPlugin::<WriteKnowledge>::default(),
+            ToolInputPlugin::<PatchKnowledge>::default(),
+        ))
+        .add_systems(
+            Update,
+            (
+                list.pipe(apply_invocations)
+                    .run_if(any_with_component::<ListKnowledge>),
+                outline
+                    .pipe(apply_invocations)
+                    .run_if(any_with_component::<OutlineKnowledge>),
+                search
+                    .pipe(apply_invocations)
+                    .run_if(any_with_component::<SearchKnowledge>),
+                read.pipe(apply_invocations)
+                    .run_if(any_with_component::<ReadKnowledge>),
+                write
+                    .pipe(apply_invocations)
+                    .run_if(any_with_component::<WriteKnowledge>),
+                patch
+                    .pipe(apply_invocations)
+                    .run_if(any_with_component::<PatchKnowledge>),
+            )
+                .in_set(ToolCallSet::Dispatch),
+        );
     }
 }
 

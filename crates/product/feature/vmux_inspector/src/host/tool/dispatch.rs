@@ -13,7 +13,7 @@ use vmux_inspect::{
     InspectRuntimesRequest, InspectSnapshotCaptureRequest, InspectSnapshotsListRequest,
     InspectTraceControlRequest, InspectTraceQueryRequest, InspectWorldRequest,
 };
-use vmux_tool::{AddedTool, ToolQuery, ToolQueryAppExt, ToolQueryMessage};
+use vmux_tool::{AddedTool, ToolInputPlugin, ToolQuery, ToolQueryAppExt, ToolQueryMessage};
 
 use super::super::InspectCorrelationSeq;
 use super::PendingToolReply;
@@ -22,30 +22,38 @@ pub(super) struct ToolDispatchPlugin;
 
 impl Plugin for ToolDispatchPlugin {
     fn build(&self, app: &mut App) {
-        app.add_tool_query::<AgentInspectRuntimes>()
-            .add_tool_query::<AgentInspectGraph>()
-            .add_tool_query::<AgentInspectWorld>()
-            .add_tool_query::<AgentInspectEntity>()
-            .add_tool_query::<AgentInspectSnapshot>()
-            .add_tool_query::<AgentInspectDiff>()
-            .add_tool_query::<AgentInspectTrace>()
-            .add_systems(
-                Update,
-                (runtimes, graph, world, entity, snapshot, diff, trace)
-                    .in_set(ToolCallSet::Dispatch),
-            )
-            .add_systems(
-                PostUpdate,
-                (
-                    route_runtimes_query,
-                    route_graph_query,
-                    route_world_query,
-                    route_entity_query,
-                    route_snapshot_query,
-                    route_diff_query,
-                    route_trace_query,
-                ),
-            );
+        app.add_plugins((
+            ToolInputPlugin::<InspectRuntimesTool>::default(),
+            ToolInputPlugin::<InspectGraphTool>::default(),
+            ToolInputPlugin::<InspectWorldTool>::default(),
+            ToolInputPlugin::<InspectEntityTool>::default(),
+            ToolInputPlugin::<InspectSnapshotTool>::default(),
+            ToolInputPlugin::<InspectDiffTool>::default(),
+            ToolInputPlugin::<InspectTraceTool>::default(),
+        ))
+        .add_tool_query::<AgentInspectRuntimes>()
+        .add_tool_query::<AgentInspectGraph>()
+        .add_tool_query::<AgentInspectWorld>()
+        .add_tool_query::<AgentInspectEntity>()
+        .add_tool_query::<AgentInspectSnapshot>()
+        .add_tool_query::<AgentInspectDiff>()
+        .add_tool_query::<AgentInspectTrace>()
+        .add_systems(
+            Update,
+            (runtimes, graph, world, entity, snapshot, diff, trace).in_set(ToolCallSet::Dispatch),
+        )
+        .add_systems(
+            PostUpdate,
+            (
+                route_runtimes_query,
+                route_graph_query,
+                route_world_query,
+                route_entity_query,
+                route_snapshot_query,
+                route_diff_query,
+                route_trace_query,
+            ),
+        );
     }
 }
 

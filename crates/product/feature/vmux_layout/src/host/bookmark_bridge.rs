@@ -22,15 +22,21 @@ impl Plugin for BookmarkBridgePlugin {
     fn build(&self, app: &mut App) {
         #[cfg(test)]
         app.add_plugins(FeaturePlugin::<crate::Feature>::default());
-        app.add_message::<BookmarkToggleActiveCommand>()
-            .add_message::<BookmarkPinActiveCommand>()
-            .add_message::<BookmarkToggleActiveRequest>()
-            .add_message::<ToggleForUrlRequest>()
-            .add_message::<PinUrlRequest>()
-            .add_systems(
-                Update,
-                (toggle_active, pin_active).in_set(LayoutRequestSet::Handle),
-            );
+        app.add_plugins(vmux_command::CommandMessagePlugin {
+            registrations: &[
+                BookmarkToggleActiveCommand::COMMAND_MESSAGE,
+                BookmarkPinActiveCommand::COMMAND_MESSAGE,
+            ],
+        })
+        .add_message::<BookmarkToggleActiveCommand>()
+        .add_message::<BookmarkPinActiveCommand>()
+        .add_message::<BookmarkToggleActiveRequest>()
+        .add_message::<ToggleForUrlRequest>()
+        .add_message::<PinUrlRequest>()
+        .add_systems(
+            Update,
+            (toggle_active, pin_active).in_set(LayoutRequestSet::Handle),
+        );
     }
 }
 
@@ -100,6 +106,9 @@ mod tests {
             MinimalPlugins,
             FeaturePlugin::<crate::Feature>::default(),
             vmux_command::CommandRuntimePlugin,
+            vmux_command::CommandMessagePlugin {
+                registrations: &[BookmarkToggleActiveCommand::COMMAND_MESSAGE],
+            },
         ))
         .add_message::<BookmarkToggleActiveCommand>();
         let caller = app.world_mut().spawn_empty().id();

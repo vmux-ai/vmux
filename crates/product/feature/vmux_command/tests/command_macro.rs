@@ -2,7 +2,7 @@ use bevy_app::prelude::*;
 use bevy_ecs::message::Messages;
 use bevy_ecs::prelude::*;
 use serde_json::json;
-use vmux_command::{CommandInvocation, CommandRuntimePlugin};
+use vmux_command::{CommandInvocation, CommandMessagePlugin, CommandRuntimePlugin};
 use vmux_feature::manifest::{FeatureManifestSource, FeaturePlugin};
 
 struct Feature;
@@ -160,6 +160,14 @@ fn runtime_binds_and_dispatches_generated_unit_required_arg_and_mapped_commands(
         vmux_feature::RegistryPlugin,
         FeaturePlugin::<Feature>::default(),
         CommandRuntimePlugin,
+        CommandMessagePlugin {
+            registrations: &[
+                UnitCommand::COMMAND_MESSAGE,
+                ArgsCommand::COMMAND_MESSAGE,
+                StepCommand::COMMAND_MESSAGE,
+                MoveCommand::COMMAND_MESSAGE,
+            ],
+        },
     ))
     .add_message::<UnitCommand>()
     .add_message::<ArgsCommand>()

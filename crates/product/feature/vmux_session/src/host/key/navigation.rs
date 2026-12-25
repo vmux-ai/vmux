@@ -1,6 +1,6 @@
 use bevy_app::{App, Plugin};
 use bevy_ecs::prelude::*;
-use vmux_command::CommandDispatch;
+use vmux_command::{CommandBindingPlugin, CommandDispatch};
 use vmux_ui::prompt_recall::PromptHistoryDirection;
 
 use super::super::composer::{ComposerEditor, ComposerState};
@@ -19,10 +19,16 @@ pub(super) struct NavigationPlugin;
 
 impl Plugin for NavigationPlugin {
     fn build(&self, app: &mut App) {
-        app.add_observer(move_list)
-            .add_observer(select_list)
-            .add_observer(composer_menu)
-            .add_observer(move_history);
+        app.add_plugins((
+            CommandBindingPlugin::<ChatListNextBinding>::default(),
+            CommandBindingPlugin::<ChatListPreviousBinding>::default(),
+            CommandBindingPlugin::<ChatHistoryOlderBinding>::default(),
+            CommandBindingPlugin::<ChatHistoryNewerBinding>::default(),
+        ))
+        .add_observer(move_list)
+        .add_observer(select_list)
+        .add_observer(composer_menu)
+        .add_observer(move_history);
     }
 }
 

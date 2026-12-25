@@ -6,8 +6,10 @@ use bevy_ecs::prelude::{
     Children, Commands, Entity, Message, MessageReader, MessageWriter, On, Query, Res, With,
 };
 use vmux_api::command_bar::{CommandBarPick, CommandBarPicker, PickRequest};
-use vmux_command::CommandDispatch;
-use vmux_command::{CommandBarDismiss, CommandBarOpenRequest, ResolvedLocale};
+use vmux_command::{
+    CommandBarDismiss, CommandBarOpenRequest, CommandBindingPlugin, CommandDispatch,
+    CommandMessagePlugin, ResolvedLocale,
+};
 use vmux_ecs::event::{
     ExplorerGoto, FileEncoding, FileEncodingReopenRequest, FileEncodingSaveRequest, FileIndent,
     FileLineEnding, FileShapeSet, FileStatusPickerOpen,
@@ -39,6 +41,17 @@ impl Plugin for KeyPlugin {
             PipelinePlugin,
             UiIpcEventPlugin::<(FileStatusPickerOpen,)>::default(),
             UiIpcEventPlugin::<(PickRequest,)>::default(),
+            CommandBindingPlugin::<FileToggleExplorerBinding>::default(),
+            CommandBindingPlugin::<FileRevealInExplorerBinding>::default(),
+            CommandBindingPlugin::<FileFindBinding>::default(),
+            CommandBindingPlugin::<FileFindInFilesBinding>::default(),
+            CommandBindingPlugin::<FilePanelNextBinding>::default(),
+            CommandBindingPlugin::<FilePanelPreviousBinding>::default(),
+            CommandBindingPlugin::<FilePanelChooseBinding>::default(),
+            CommandBindingPlugin::<FilePanelDismissBinding>::default(),
+            CommandMessagePlugin {
+                registrations: &[OpenStatusPickerRequest::COMMAND_MESSAGE],
+            },
         ))
         .add_message::<CommandBarOpenRequest>()
         .add_message::<FileStatusPicked>()

@@ -28,6 +28,14 @@ impl Plugin for CommandPlugin {
                 CommandDispatchPlugin,
                 HeaderCommandPlugin,
                 SideSheetCommandPlugin,
+                vmux_command::CommandMessagePlugin {
+                    registrations: &[
+                        NavigationRequest::COMMAND_MESSAGE,
+                        OpenRequest::COMMAND_MESSAGE,
+                        ZoomRequest::COMMAND_MESSAGE,
+                        ShowDevToolsRequest::COMMAND_MESSAGE,
+                    ],
+                },
             ));
     }
 }

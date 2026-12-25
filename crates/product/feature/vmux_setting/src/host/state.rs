@@ -1,7 +1,7 @@
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
 use std::collections::BTreeMap;
-use vmux_command::CommandDispatch;
+use vmux_command::{CommandBindingPlugin, CommandDispatch};
 use vmux_ecs::page::HostedUiPlugin;
 use vmux_ecs::page_open::{OpenPolicy, OpenRequest};
 use vmux_ecs::{UiEvent, UiIpcEventPlugin, UiState};
@@ -34,6 +34,7 @@ impl Plugin for StatePlugin {
             .add_observer(issue_open_settings)
             .add_message::<CheckForUpdatesRequest>()
             .add_plugins((
+                CommandBindingPlugin::<OpenSettingsBinding>::default(),
                 HostedUiPlugin::<Settings>::new(super::SettingsPlugin::manifest()),
                 UiIpcEventPlugin::<(
                     SettingsRequest,

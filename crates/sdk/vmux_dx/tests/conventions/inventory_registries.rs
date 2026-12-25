@@ -12,33 +12,9 @@ use syn::{
 
 use super::Workspace;
 
-const FROZEN_INVENTORY_MANIFESTS: &[&str] = &[
-    "crates/product/feature/vmux_command/Cargo.toml",
-    "crates/sdk/vmux_tool/Cargo.toml",
-];
+const FROZEN_INVENTORY_MANIFESTS: &[&str] = &[];
 
-const FROZEN_INVENTORY_SITES: &[(&str, InventoryCounts)] = &[
-    (
-        "crates/product/feature/vmux_command/src/core/definition.rs",
-        InventoryCounts::new(0, 2, 3),
-    ),
-    (
-        "crates/sdk/vmux_tool/src/registry.rs",
-        InventoryCounts::new(0, 1, 1),
-    ),
-    (
-        "crates/sdk/vmux_macro/src/command.rs",
-        InventoryCounts::new(2, 0, 0),
-    ),
-    (
-        "crates/sdk/vmux_macro/src/command/expand.rs",
-        InventoryCounts::new(2, 0, 0),
-    ),
-    (
-        "crates/sdk/vmux_macro/src/tool_input.rs",
-        InventoryCounts::new(1, 0, 0),
-    ),
-];
+const FROZEN_INVENTORY_SITES: &[(&str, InventoryCounts)] = &[];
 
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
 struct InventoryCounts {

@@ -49,7 +49,15 @@ impl Plugin for BookmarkRuntimePlugin {
                     .chain()
                     .in_set(BookmarkRequestSet),
             )
-            .add_plugins((EditorPlugin, InputPlugin, EntryPlugin, FolderPlugin))
+            .add_plugins((
+                EditorPlugin,
+                InputPlugin,
+                EntryPlugin,
+                FolderPlugin,
+                vmux_command::CommandMessagePlugin {
+                    registrations: &[CreateFolderRequest::COMMAND_MESSAGE],
+                },
+            ))
             .add_systems(
                 Update,
                 sync_metadata

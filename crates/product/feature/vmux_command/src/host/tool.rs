@@ -12,8 +12,8 @@ use vmux_ecs::{JsonArguments, ProcessAnchor, ToolCallSet};
 use vmux_feature::manifest::FeaturePlugin;
 use vmux_tool::{
     AddedTool, CliRenderedOutput, CliResponder, CliToolCompleted, CliToolRequest, CompletedCliTool,
-    ToolCommand, ToolCommandFallback, ToolQuery, ToolQueryAppExt, ToolQueryMessage,
-    UnclaimedToolInvocation,
+    ToolCommand, ToolCommandFallback, ToolInputPlugin, ToolQuery, ToolQueryAppExt,
+    ToolQueryMessage, UnclaimedToolInvocation,
 };
 
 use crate::cli_commands::{AgentUi, AgentUiList};
@@ -29,43 +29,47 @@ pub struct CommandToolPlugin;
 
 impl Plugin for CommandToolPlugin {
     fn build(&self, app: &mut App) {
-        app.add_plugins(FeaturePlugin::<crate::Feature>::default())
-            .add_tool_query::<AgentListCommands>()
-            .add_systems(
-                Update,
-                (
-                    open.pipe(apply_invocations)
-                        .run_if(any_with_component::<OpenCommandBarTool>),
-                    notify
-                        .pipe(apply_invocations)
-                        .run_if(any_with_component::<NotifyTool>),
-                    dispatch
-                        .pipe(apply_invocations)
-                        .run_if(any_with_component::<UnclaimedToolInvocation>),
-                )
-                    .in_set(ToolCallSet::Dispatch),
+        app.add_plugins((
+            FeaturePlugin::<crate::Feature>::default(),
+            ToolInputPlugin::<OpenCommandBarTool>::default(),
+            ToolInputPlugin::<NotifyTool>::default(),
+        ))
+        .add_tool_query::<AgentListCommands>()
+        .add_systems(
+            Update,
+            (
+                open.pipe(apply_invocations)
+                    .run_if(any_with_component::<OpenCommandBarTool>),
+                notify
+                    .pipe(apply_invocations)
+                    .run_if(any_with_component::<NotifyTool>),
+                dispatch
+                    .pipe(apply_invocations)
+                    .run_if(any_with_component::<UnclaimedToolInvocation>),
             )
-            .add_systems(
-                PostUpdate,
-                answer
-                    .pipe(send_query_results)
-                    .run_if(on_message::<ToolQueryMessage<AgentListCommands>>),
+                .in_set(ToolCallSet::Dispatch),
+        )
+        .add_systems(
+            PostUpdate,
+            answer
+                .pipe(send_query_results)
+                .run_if(on_message::<ToolQueryMessage<AgentListCommands>>),
+        )
+        .add_systems(
+            Update,
+            (
+                list_ui.run_if(any_with_component::<AgentUiList>),
+                invoke_ui.run_if(any_with_component::<AgentUi>),
             )
-            .add_systems(
-                Update,
-                (
-                    list_ui.run_if(any_with_component::<AgentUiList>),
-                    invoke_ui.run_if(any_with_component::<AgentUi>),
-                )
-                    .in_set(CliToolSet::Route),
-            )
-            .add_systems(
-                Update,
-                format_ui
-                    .pipe(apply_rendered_outputs)
-                    .in_set(CliToolSet::Format)
-                    .run_if(any_with_component::<CliToolCompleted>),
-            );
+                .in_set(CliToolSet::Route),
+        )
+        .add_systems(
+            Update,
+            format_ui
+                .pipe(apply_rendered_outputs)
+                .in_set(CliToolSet::Format)
+                .run_if(any_with_component::<CliToolCompleted>),
+        );
     }
 }
 

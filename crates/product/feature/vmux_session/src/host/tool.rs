@@ -11,7 +11,9 @@ use vmux_ecs::service::{ServiceMessageSet, ServiceRequest};
 use vmux_ecs::{ProcessAnchor, ToolCallSet, ToolQuerySet};
 use vmux_feature::manifest::FeaturePlugin;
 use vmux_session::{AgentId, RunApproval, RunError, RunState, Session, SessionId, Transcripts};
-use vmux_tool::{AddedTool, ToolCommand, ToolQuery, ToolQueryHandled, ToolQueryRequest};
+use vmux_tool::{
+    AddedTool, ToolCommand, ToolInputPlugin, ToolQuery, ToolQueryHandled, ToolQueryRequest,
+};
 
 use super::compare::{AgentCompareSessions, ComparePlan};
 use super::session::{
@@ -23,28 +25,36 @@ pub struct ChatToolPlugin;
 
 impl Plugin for ChatToolPlugin {
     fn build(&self, app: &mut App) {
-        app.add_plugins(FeaturePlugin::<crate::Feature>::default())
-            .add_message::<ToolQueryRequest>()
-            .add_message::<ToolQueryHandled>()
-            .add_message::<ServiceRequest>()
-            .add_systems(
-                Update,
-                (
-                    request_user_choice,
-                    set_title,
-                    start,
-                    compare,
-                    status,
-                    approve,
-                )
-                    .in_set(ToolCallSet::Dispatch),
+        app.add_plugins((
+            FeaturePlugin::<crate::Feature>::default(),
+            ToolInputPlugin::<RequestUserChoiceTool>::default(),
+            ToolInputPlugin::<SetSessionTitleTool>::default(),
+            ToolInputPlugin::<StartSessionTool>::default(),
+            ToolInputPlugin::<SessionStatusTool>::default(),
+            ToolInputPlugin::<SessionApproveTool>::default(),
+            ToolInputPlugin::<CompareSessionsTool>::default(),
+        ))
+        .add_message::<ToolQueryRequest>()
+        .add_message::<ToolQueryHandled>()
+        .add_message::<ServiceRequest>()
+        .add_systems(
+            Update,
+            (
+                request_user_choice,
+                set_title,
+                start,
+                compare,
+                status,
+                approve,
             )
-            .add_systems(
-                Update,
-                route_queries
-                    .in_set(ToolQuerySet::Route)
-                    .after(ServiceMessageSet),
-            );
+                .in_set(ToolCallSet::Dispatch),
+        )
+        .add_systems(
+            Update,
+            route_queries
+                .in_set(ToolQuerySet::Route)
+                .after(ServiceMessageSet),
+        );
     }
 }
 

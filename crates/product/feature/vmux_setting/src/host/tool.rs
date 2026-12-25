@@ -12,7 +12,7 @@ use vmux_ecs::service::ServiceRequest;
 use vmux_feature::manifest::FeaturePlugin;
 use vmux_tool::{
     AddedTool, CliRenderedOutput, CliToolCompleted, CliToolRequest, CompletedCliTool, ToolCommand,
-    ToolQuery, ToolQueryAppExt, ToolQueryMessage,
+    ToolInputPlugin, ToolQuery, ToolQueryAppExt, ToolQueryMessage,
 };
 
 use super::agent::{AgentGetSettings, AgentUpdateSettings};
@@ -24,6 +24,8 @@ impl Plugin for SettingToolPlugin {
         app.add_plugins((
             FeaturePlugin::<crate::Feature>::default(),
             super::flag_tool::FlagToolPlugin,
+            ToolInputPlugin::<GetSettingsTool>::default(),
+            ToolInputPlugin::<UpdateSettingsTool>::default(),
         ))
         .add_tool_query::<AgentGetSettings>()
         .add_systems(

@@ -10,6 +10,7 @@ pub use execution::{
 };
 #[cfg(feature = "host")]
 pub use homebrew::*;
+pub use input::ToolInputPlugin;
 #[cfg(feature = "host")]
 pub use manifest::*;
 #[cfg(feature = "host")]
@@ -27,11 +28,6 @@ pub use runtime::{
     ToolProviderTarget, ToolRuntimePlugin, ToolStoreOperation, ToolStoreTarget, ToolTaskSet,
 };
 pub use vmux_macro::input;
-
-#[doc(hidden)]
-pub mod __private {
-    pub use inventory;
-}
 
 extern crate self as vmux_tool;
 
@@ -78,6 +74,7 @@ mod execution;
 mod homebrew;
 #[cfg(feature = "host")]
 mod homebrew_inventory;
+mod input;
 #[cfg(feature = "host")]
 pub mod io;
 #[cfg(feature = "host")]

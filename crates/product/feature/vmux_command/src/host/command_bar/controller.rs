@@ -41,6 +41,14 @@ impl bevy_app::Plugin for ControllerPlugin {
                 PipelinePlugin,
                 super::work_snapshot::WorkSnapshotPlugin,
                 DeadlinePlugin::<CommandBarRevealTick>::default(),
+                crate::CommandMessagePlugin {
+                    registrations: &[
+                        CommandBarToggleRequest::COMMAND_MESSAGE,
+                        CommandBarEditPageRequest::COMMAND_MESSAGE,
+                        CommandBarPathRequest::COMMAND_MESSAGE,
+                        CommandBarCommandsRequest::COMMAND_MESSAGE,
+                    ],
+                },
             ))
             .add_message::<CommandBarEditPageRequest>()
             .add_message::<CommandBarPathRequest>()

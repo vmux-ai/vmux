@@ -29,30 +29,35 @@ pub(super) struct IntakePlugin;
 
 impl Plugin for IntakePlugin {
     fn build(&self, app: &mut App) {
-        app.add_plugins(PipelinePlugin)
-            .add_message::<AnnotateToggleRequest>()
-            .add_observer(on_mode_toggle)
-            .add_observer(on_tray_toggle)
-            .add_observer(on_drag_start)
-            .add_observer(on_pointer_move)
-            .add_observer(on_hover_clear)
-            .add_observer(on_drag_end)
-            .add_observer(on_draft_open)
-            .add_observer(on_draft_body)
-            .add_observer(on_draft_commit)
-            .add_observer(on_draft_cancel)
-            .add_observer(on_quick_note_body)
-            .add_observer(on_create)
-            .add_observer(on_update)
-            .add_observer(on_status)
-            .add_observer(on_delete)
-            .add_observer(on_clear_resolved)
-            .add_systems(
-                Update,
-                toggle_mode
-                    .in_set(DomainSet::Domain)
-                    .run_if(on_message::<AnnotateToggleRequest>),
-            );
+        app.add_plugins((
+            PipelinePlugin,
+            vmux_command::CommandMessagePlugin {
+                registrations: &[AnnotateToggleRequest::COMMAND_MESSAGE],
+            },
+        ))
+        .add_message::<AnnotateToggleRequest>()
+        .add_observer(on_mode_toggle)
+        .add_observer(on_tray_toggle)
+        .add_observer(on_drag_start)
+        .add_observer(on_pointer_move)
+        .add_observer(on_hover_clear)
+        .add_observer(on_drag_end)
+        .add_observer(on_draft_open)
+        .add_observer(on_draft_body)
+        .add_observer(on_draft_commit)
+        .add_observer(on_draft_cancel)
+        .add_observer(on_quick_note_body)
+        .add_observer(on_create)
+        .add_observer(on_update)
+        .add_observer(on_status)
+        .add_observer(on_delete)
+        .add_observer(on_clear_resolved)
+        .add_systems(
+            Update,
+            toggle_mode
+                .in_set(DomainSet::Domain)
+                .run_if(on_message::<AnnotateToggleRequest>),
+        );
     }
 }
 

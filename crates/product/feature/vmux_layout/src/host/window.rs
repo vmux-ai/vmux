@@ -36,43 +36,54 @@ impl Plugin for WindowLayoutPlugin {
     fn build(&self, app: &mut App) {
         #[cfg(test)]
         app.add_plugins(FeaturePlugin::<crate::Feature>::default());
-        app.add_plugins((LayoutSpawnPlugin, WindowShellPlugin))
-            .add_message::<MinimizeWindowRequest>()
-            .add_message::<NewWindowRequest>()
-            .add_message::<CloseFocusedWindowRequest>()
-            .add_message::<ToggleFullscreenRequest>()
-            .configure_sets(
-                Update,
-                vmux_ecs::CommandSet::ReadRequests.after(WindowFocusSet),
-            )
-            .register_stored::<WindowGeometry>()
-            .register_type::<Option<IVec2>>()
-            .register_type::<Option<Vec2>>()
-            .add_systems(
-                Startup,
-                (focused, ApplyDeferred)
-                    .chain()
-                    .in_set(LayoutStartupSet::Window),
-            )
-            .add_systems(
-                Startup,
-                request_default.in_set(LayoutStartupSet::DefaultTab),
-            )
-            .add_systems(
-                Startup,
-                fit_to_screen
-                    .in_set(LayoutStartupSet::Post)
-                    .after(crate::stack::OpenStartupPageSet),
-            )
-            .add_systems(
-                PostUpdate,
-                (fit_to_screen, persist, gap.before(LayoutSystems::Layout)),
-            )
-            .add_systems(
-                Update,
-                (focused, ApplyDeferred).chain().in_set(WindowFocusSet),
-            )
-            .add_systems(Update, minimize_focused.in_set(LayoutRequestSet::Handle));
+        app.add_plugins((
+            LayoutSpawnPlugin,
+            WindowShellPlugin,
+            vmux_command::CommandMessagePlugin {
+                registrations: &[
+                    MinimizeWindowRequest::COMMAND_MESSAGE,
+                    NewWindowRequest::COMMAND_MESSAGE,
+                    CloseFocusedWindowRequest::COMMAND_MESSAGE,
+                    ToggleFullscreenRequest::COMMAND_MESSAGE,
+                ],
+            },
+        ))
+        .add_message::<MinimizeWindowRequest>()
+        .add_message::<NewWindowRequest>()
+        .add_message::<CloseFocusedWindowRequest>()
+        .add_message::<ToggleFullscreenRequest>()
+        .configure_sets(
+            Update,
+            vmux_ecs::CommandSet::ReadRequests.after(WindowFocusSet),
+        )
+        .register_stored::<WindowGeometry>()
+        .register_type::<Option<IVec2>>()
+        .register_type::<Option<Vec2>>()
+        .add_systems(
+            Startup,
+            (focused, ApplyDeferred)
+                .chain()
+                .in_set(LayoutStartupSet::Window),
+        )
+        .add_systems(
+            Startup,
+            request_default.in_set(LayoutStartupSet::DefaultTab),
+        )
+        .add_systems(
+            Startup,
+            fit_to_screen
+                .in_set(LayoutStartupSet::Post)
+                .after(crate::stack::OpenStartupPageSet),
+        )
+        .add_systems(
+            PostUpdate,
+            (fit_to_screen, persist, gap.before(LayoutSystems::Layout)),
+        )
+        .add_systems(
+            Update,
+            (focused, ApplyDeferred).chain().in_set(WindowFocusSet),
+        )
+        .add_systems(Update, minimize_focused.in_set(LayoutRequestSet::Handle));
 
         app.init_resource::<Assets<WindowMaterial>>()
             .init_resource::<WindowBackground>();

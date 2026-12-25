@@ -146,7 +146,7 @@ mod tests {
     use serde::Deserialize;
     use vmux_api::protocol::AgentRequest;
     use vmux_feature::manifest::FeaturePlugin;
-    use vmux_tool::{AddedTool, ToolQuery, ToolRegistryPlugin};
+    use vmux_tool::{AddedTool, ToolInputPlugin, ToolQuery, ToolRegistryPlugin};
 
     #[vmux_tool::input]
     #[derive(Component, Deserialize)]
@@ -196,6 +196,7 @@ mod tests {
             (bevy_app::TaskPoolPlugin::default(), bevy_time::TimePlugin),
             FeaturePlugin::<TestFeature>::default(),
             ToolRegistryPlugin,
+            ToolInputPlugin::<TestQueryInput>::default(),
         ))
         .add_message::<AgentToolCallRequest>()
         .add_message::<AgentRequestInput>()

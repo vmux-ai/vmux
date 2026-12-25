@@ -41,7 +41,6 @@ bevy_transform = { workspace = true, optional = true }
 bevy_window = { workspace = true, optional = true }
 dioxus = { workspace = true, optional = true }
 ignore = { version = "0.4", optional = true }
-inventory = "0.3"
 rkyv = { workspace = true }
 serde = { workspace = true }
 serde_json = { workspace = true }

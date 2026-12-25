@@ -9,12 +9,22 @@ impl Plugin for PaneCommandPlugin {
     fn build(&self, app: &mut App) {
         #[cfg(test)]
         app.add_plugins(FeaturePlugin::<crate::Feature>::default());
-        app.add_message::<OpenRequest>()
-            .add_message::<CloseRequest>()
-            .add_message::<FocusRequest>()
-            .add_message::<ArrangeRequest>()
-            .add_message::<ResizeRequest>()
-            .add_message::<ToggleZoomRequest>();
+        app.add_plugins(vmux_command::CommandMessagePlugin {
+            registrations: &[
+                OpenRequest::COMMAND_MESSAGE,
+                CloseRequest::COMMAND_MESSAGE,
+                FocusRequest::COMMAND_MESSAGE,
+                ArrangeRequest::COMMAND_MESSAGE,
+                ResizeRequest::COMMAND_MESSAGE,
+                ToggleZoomRequest::COMMAND_MESSAGE,
+            ],
+        })
+        .add_message::<OpenRequest>()
+        .add_message::<CloseRequest>()
+        .add_message::<FocusRequest>()
+        .add_message::<ArrangeRequest>()
+        .add_message::<ResizeRequest>()
+        .add_message::<ToggleZoomRequest>();
     }
 }
 

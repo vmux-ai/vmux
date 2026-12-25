@@ -1,8 +1,8 @@
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
-use vmux_command::CommandDispatch;
 #[cfg(test)]
 use vmux_command::CommandRuntimePlugin;
+use vmux_command::{CommandBindingPlugin, CommandDispatch};
 use vmux_ecs::UiStateWrite;
 #[cfg(test)]
 use vmux_feature::manifest::FeaturePlugin;
@@ -17,10 +17,16 @@ impl Plugin for SpaceKeyPlugin {
     fn build(&self, app: &mut App) {
         #[cfg(test)]
         app.add_plugins(FeaturePlugin::<crate::Feature>::default());
-        app.add_observer(select_next)
-            .add_observer(select_previous)
-            .add_observer(attach_selected)
-            .add_observer(delete_selected);
+        app.add_plugins((
+            CommandBindingPlugin::<SpaceNextBinding>::default(),
+            CommandBindingPlugin::<SpacePreviousBinding>::default(),
+            CommandBindingPlugin::<SpaceAttachBinding>::default(),
+            CommandBindingPlugin::<SpaceDeleteBinding>::default(),
+        ))
+        .add_observer(select_next)
+        .add_observer(select_previous)
+        .add_observer(attach_selected)
+        .add_observer(delete_selected);
     }
 }
 

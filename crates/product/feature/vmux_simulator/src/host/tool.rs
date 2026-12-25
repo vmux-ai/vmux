@@ -10,47 +10,59 @@ use super::{
     AgentSimulatorRecordVideo, AgentSimulatorScreenshot, AgentSimulatorSwipe, AgentSimulatorTap,
     AgentSimulatorTypeText, AgentSimulatorUiConfig, AgentSimulatorVisualDiff, SimulatorButton,
 };
-use vmux_tool::{AddedTool, ToolQuery};
+use vmux_tool::{AddedTool, ToolInputPlugin, ToolQuery};
 
 pub struct SimulatorToolPlugin;
 
 impl Plugin for SimulatorToolPlugin {
     fn build(&self, app: &mut App) {
-        app.add_plugins(FeaturePlugin::<crate::Feature>::default())
-            .add_systems(
-                Update,
-                (
-                    screenshot
-                        .pipe(apply_queries)
-                        .run_if(any_with_component::<SimulatorScreenshot>),
-                    tap.pipe(apply_queries)
-                        .run_if(any_with_component::<SimulatorTap>),
-                    swipe
-                        .pipe(apply_queries)
-                        .run_if(any_with_component::<SimulatorSwipe>),
-                    type_text
-                        .pipe(apply_queries)
-                        .run_if(any_with_component::<SimulatorType>),
-                    key.pipe(apply_queries)
-                        .run_if(any_with_component::<SimulatorKey>),
-                    button
-                        .pipe(apply_queries)
-                        .run_if(any_with_component::<SimulatorButtonInput>),
-                    record_video
-                        .pipe(apply_queries)
-                        .run_if(any_with_component::<SimulatorRecordVideo>),
-                    visual_diff
-                        .pipe(apply_queries)
-                        .run_if(any_with_component::<SimulatorVisualDiff>),
-                    console_logs
-                        .pipe(apply_queries)
-                        .run_if(any_with_component::<SimulatorConsoleLogs>),
-                    ui_config
-                        .pipe(apply_queries)
-                        .run_if(any_with_component::<SimulatorUiConfig>),
-                )
-                    .in_set(ToolCallSet::Dispatch),
-            );
+        app.add_plugins((
+            FeaturePlugin::<crate::Feature>::default(),
+            ToolInputPlugin::<SimulatorScreenshot>::default(),
+            ToolInputPlugin::<SimulatorTap>::default(),
+            ToolInputPlugin::<SimulatorSwipe>::default(),
+            ToolInputPlugin::<SimulatorType>::default(),
+            ToolInputPlugin::<SimulatorKey>::default(),
+            ToolInputPlugin::<SimulatorButtonInput>::default(),
+            ToolInputPlugin::<SimulatorRecordVideo>::default(),
+            ToolInputPlugin::<SimulatorVisualDiff>::default(),
+            ToolInputPlugin::<SimulatorConsoleLogs>::default(),
+            ToolInputPlugin::<SimulatorUiConfig>::default(),
+        ))
+        .add_systems(
+            Update,
+            (
+                screenshot
+                    .pipe(apply_queries)
+                    .run_if(any_with_component::<SimulatorScreenshot>),
+                tap.pipe(apply_queries)
+                    .run_if(any_with_component::<SimulatorTap>),
+                swipe
+                    .pipe(apply_queries)
+                    .run_if(any_with_component::<SimulatorSwipe>),
+                type_text
+                    .pipe(apply_queries)
+                    .run_if(any_with_component::<SimulatorType>),
+                key.pipe(apply_queries)
+                    .run_if(any_with_component::<SimulatorKey>),
+                button
+                    .pipe(apply_queries)
+                    .run_if(any_with_component::<SimulatorButtonInput>),
+                record_video
+                    .pipe(apply_queries)
+                    .run_if(any_with_component::<SimulatorRecordVideo>),
+                visual_diff
+                    .pipe(apply_queries)
+                    .run_if(any_with_component::<SimulatorVisualDiff>),
+                console_logs
+                    .pipe(apply_queries)
+                    .run_if(any_with_component::<SimulatorConsoleLogs>),
+                ui_config
+                    .pipe(apply_queries)
+                    .run_if(any_with_component::<SimulatorUiConfig>),
+            )
+                .in_set(ToolCallSet::Dispatch),
+        );
     }
 }
 

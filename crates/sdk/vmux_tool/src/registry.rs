@@ -75,38 +75,28 @@ impl Plugin for ToolRegistryPlugin {
 
 #[derive(Clone, Copy)]
 pub struct ToolInputRegistration {
-    name: &'static str,
-    parse: fn(Entity, &Name, &JsonArguments, &mut Commands),
+    pub(crate) name: &'static str,
+    pub(crate) parse: fn(Entity, &Name, &JsonArguments, &mut Commands),
 }
 
 impl ToolInputRegistration {
     pub const fn of<T: ToolInput>() -> Self {
         Self {
             name: T::NAME,
-            parse: <T as ToolInputDispatch>::dispatch,
-        }
-    }
-}
-
-inventory::collect!(ToolInputRegistration);
-
-trait ToolInputDispatch {
-    fn dispatch(request: Entity, name: &Name, arguments: &JsonArguments, commands: &mut Commands);
-}
-
-impl<T: ToolInput> ToolInputDispatch for T {
-    fn dispatch(request: Entity, name: &Name, arguments: &JsonArguments, commands: &mut Commands) {
-        match serde_json::from_value::<T>(arguments.0.clone())
+            parse: |request, name, arguments, commands| match serde_json::from_value::<T>(
+                arguments.0.clone(),
+            )
             .map_err(|error| format!("{}: invalid arguments: {error}", name.as_str()))
-        {
-            Ok(arguments) => {
-                commands.entity(request).insert(arguments);
-            }
-            Err(message) => {
-                commands
-                    .entity(request)
-                    .insert(ToolDispatchError::new(message));
-            }
+            {
+                Ok(arguments) => {
+                    commands.entity(request).insert(arguments);
+                }
+                Err(message) => {
+                    commands
+                        .entity(request)
+                        .insert(ToolDispatchError::new(message));
+                }
+            },
         }
     }
 }
@@ -153,6 +143,7 @@ fn register(
 fn parse(
     calls: Query<(Entity, &Name, &JsonArguments, &ToolTarget), Added<ToolCall>>,
     tools: Query<&Name, With<RegisteredTool>>,
+    inputs: Query<&crate::input::RegisteredToolInput>,
     mut commands: Commands,
 ) {
     for (request, name, arguments, target) in &calls {
@@ -165,9 +156,9 @@ fn parse(
                 )));
             continue;
         };
-        let Some(binding) = inventory::iter::<ToolInputRegistration>
-            .into_iter()
-            .find(|input| input.name == tool_name.as_str())
+        let Some(binding) = inputs
+            .iter()
+            .find(|input| input.0.name == tool_name.as_str())
         else {
             commands
                 .entity(request)
@@ -177,7 +168,7 @@ fn parse(
                 )));
             continue;
         };
-        (binding.parse)(request, name, arguments, &mut commands);
+        (binding.0.parse)(request, name, arguments, &mut commands);
     }
 }
 

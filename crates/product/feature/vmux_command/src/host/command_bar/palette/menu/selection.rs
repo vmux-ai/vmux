@@ -11,25 +11,31 @@ use super::{
     AgentMenuOpen, BranchMenuOpen, ModelMenuOpen, PaletteDraftInput, PaletteMenuCursor,
     PaletteOpen, PaletteSnapshot, PermissionMenuOpen, ProjectMenuOpen,
 };
-use crate::CommandDispatch;
+use crate::{CommandBindingPlugin, CommandDispatch};
 
 pub(super) struct SelectionPlugin;
 
 impl Plugin for SelectionPlugin {
     fn build(&self, app: &mut App) {
-        app.add_plugins(vmux_ecs::UiIpcEventPlugin::<(
-            CommandPaletteMenuMoveRequest,
-            CommandPaletteMenuHighlightRequest,
-            CommandPaletteMenuActivateRequest,
-            CommandPaletteMenuDismissRequest,
-        )>::default())
-            .add_observer(navigate)
-            .add_observer(highlight)
-            .add_observer(activate)
-            .add_observer(dismiss_input)
-            .add_observer(move_cursor)
-            .add_observer(choose)
-            .add_observer(dismiss);
+        app.add_plugins((
+            vmux_ecs::UiIpcEventPlugin::<(
+                CommandPaletteMenuMoveRequest,
+                CommandPaletteMenuHighlightRequest,
+                CommandPaletteMenuActivateRequest,
+                CommandPaletteMenuDismissRequest,
+            )>::default(),
+            CommandBindingPlugin::<CommandBarMenuNextBinding>::default(),
+            CommandBindingPlugin::<CommandBarMenuPreviousBinding>::default(),
+            CommandBindingPlugin::<CommandBarMenuChooseBinding>::default(),
+            CommandBindingPlugin::<CommandBarMenuDismissBinding>::default(),
+        ))
+        .add_observer(navigate)
+        .add_observer(highlight)
+        .add_observer(activate)
+        .add_observer(dismiss_input)
+        .add_observer(move_cursor)
+        .add_observer(choose)
+        .add_observer(dismiss);
     }
 }
 
