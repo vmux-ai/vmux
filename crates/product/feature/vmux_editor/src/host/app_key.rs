@@ -36,19 +36,23 @@ pub(crate) struct KeyPlugin;
 impl Plugin for KeyPlugin {
     fn build(&self, app: &mut App) {
         #[cfg(test)]
-        app.add_plugins(FeaturePlugin::<crate::Feature>::default());
+        app.add_plugins(FeaturePlugin::new(crate::Feature::MANIFEST));
         app.add_plugins((
             PipelinePlugin,
             UiIpcEventPlugin::<(FileStatusPickerOpen,)>::default(),
             UiIpcEventPlugin::<(PickRequest,)>::default(),
-            CommandBindingPlugin::<FileToggleExplorerBinding>::default(),
-            CommandBindingPlugin::<FileRevealInExplorerBinding>::default(),
-            CommandBindingPlugin::<FileFindBinding>::default(),
-            CommandBindingPlugin::<FileFindInFilesBinding>::default(),
-            CommandBindingPlugin::<FilePanelNextBinding>::default(),
-            CommandBindingPlugin::<FilePanelPreviousBinding>::default(),
-            CommandBindingPlugin::<FilePanelChooseBinding>::default(),
-            CommandBindingPlugin::<FilePanelDismissBinding>::default(),
+            CommandBindingPlugin {
+                registrations: &[
+                    FileToggleExplorerBinding::COMMAND_BINDING,
+                    FileRevealInExplorerBinding::COMMAND_BINDING,
+                    FileFindBinding::COMMAND_BINDING,
+                    FileFindInFilesBinding::COMMAND_BINDING,
+                    FilePanelNextBinding::COMMAND_BINDING,
+                    FilePanelPreviousBinding::COMMAND_BINDING,
+                    FilePanelChooseBinding::COMMAND_BINDING,
+                    FilePanelDismissBinding::COMMAND_BINDING,
+                ],
+            },
             CommandMessagePlugin {
                 registrations: &[OpenStatusPickerRequest::COMMAND_MESSAGE],
             },

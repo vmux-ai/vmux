@@ -80,7 +80,7 @@ pub struct GitHostPlugin;
 
 impl Plugin for GitHostPlugin {
     fn build(&self, app: &mut App) {
-        app.add_plugins(FeaturePlugin::<crate::Feature>::default())
+        app.add_plugins(FeaturePlugin::new(crate::Feature::MANIFEST))
             .init_resource::<GitRuntime>()
             .add_observer(normalize)
             .add_message::<CheckUpdatesRequest>()

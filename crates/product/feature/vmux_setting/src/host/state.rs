@@ -28,13 +28,15 @@ pub(super) struct StatePlugin;
 impl Plugin for StatePlugin {
     fn build(&self, app: &mut App) {
         #[cfg(test)]
-        app.add_plugins(FeaturePlugin::<crate::Feature>::default());
+        app.add_plugins(FeaturePlugin::new(crate::Feature::MANIFEST));
         app.init_resource::<LocalEditApplied>()
             .add_message::<OpenRequest>()
             .add_observer(issue_open_settings)
             .add_message::<CheckForUpdatesRequest>()
             .add_plugins((
-                CommandBindingPlugin::<OpenSettingsBinding>::default(),
+                CommandBindingPlugin {
+                    registrations: &[OpenSettingsBinding::COMMAND_BINDING],
+                },
                 HostedUiPlugin::<Settings>::new(super::SettingsPlugin::manifest()),
                 UiIpcEventPlugin::<(
                     SettingsRequest,

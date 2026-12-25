@@ -12,8 +12,8 @@ use vmux_ecs::{JobWake, ProcessAnchor, ProcessId, TaskPoll};
 use vmux_feature::manifest::FeaturePlugin;
 
 use vmux_tool::{
-    AddedTool, ConnectorAccess, ToolDispatchSet, ToolInputPlugin, ToolQuery, ToolQueryAppExt,
-    ToolQueryMessage, ToolQueryRouteSet,
+    AddedTool, ConnectorAccess, ToolDispatchSet, ToolInputPlugin, ToolQuery, ToolQueryMessage,
+    ToolQueryPlugin, ToolQueryRouteSet,
 };
 
 use crate::connector_remote::ConnectorRemote;
@@ -23,15 +23,15 @@ pub struct ConnectorToolPlugin;
 impl Plugin for ConnectorToolPlugin {
     fn build(&self, app: &mut App) {
         app.add_plugins((
-            FeaturePlugin::<crate::Feature>::default(),
+            FeaturePlugin::new(crate::Feature::MANIFEST),
             ToolInputPlugin::<ConnectorToolsTool>::default(),
             ToolInputPlugin::<ConnectorCallTool>::default(),
+            ToolQueryPlugin::<AgentConnectorTools>::default(),
+            ToolQueryPlugin::<AgentConnectorCall>::default(),
         ))
         .add_systems(Update, (tools, call).in_set(ToolDispatchSet))
         .add_systems(Update, (list, invoke).after(ToolQueryRouteSet))
         .add_systems(Update, finish);
-        app.add_tool_query::<AgentConnectorTools>()
-            .add_tool_query::<AgentConnectorCall>();
     }
 }
 

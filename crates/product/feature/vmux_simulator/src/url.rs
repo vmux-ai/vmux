@@ -101,7 +101,7 @@ impl SimulatorRoute {
     }
 
     fn root_url() -> &'static str {
-        vmux_feature::FeaturePageBinding::<crate::Feature>::new(None)
+        vmux_feature::FeaturePageBinding::new(crate::Feature::MANIFEST, None)
             .declaration()
             .expect("valid page selector")
             .url

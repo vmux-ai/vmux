@@ -26,7 +26,7 @@ pub struct LayoutToolPlugin;
 impl Plugin for LayoutToolPlugin {
     fn build(&self, app: &mut App) {
         app.add_plugins((
-            FeaturePlugin::<crate::Feature>::default(),
+            FeaturePlugin::new(crate::Feature::MANIFEST),
             ToolInputPlugin::<OpenPageTool>::default(),
             ToolInputPlugin::<ReadLayoutTool>::default(),
             ToolInputPlugin::<SelectTabTool>::default(),

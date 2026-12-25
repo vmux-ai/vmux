@@ -222,7 +222,7 @@ impl bevy_app::Plugin for DxPlugin {
         app.init_resource::<environment::ProcessEnvironment>()
             .add_plugins((
                 (
-                    FeaturePlugin::<Feature>::default(),
+                    FeaturePlugin::new(Feature::MANIFEST),
                     CiPlugin,
                     updates::UpdatesPlugin,
                     workspace::WorkspacePlugin,

@@ -43,7 +43,7 @@ pub struct LspPlugin;
 impl Plugin for LspPlugin {
     fn build(&self, app: &mut App) {
         app.add_plugins((
-            FeaturePlugin::<crate::Feature>::default(),
+            FeaturePlugin::new(crate::Feature::MANIFEST),
             vmux_artifact::http::ArtifactHttpPlugin,
         ));
         app.add_plugins((

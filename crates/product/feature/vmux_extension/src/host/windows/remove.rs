@@ -7,7 +7,7 @@ use serde_json::Value;
 use crate::protocol::ExtensionApiError;
 
 use super::super::method::{
-    ExtensionApiSet, ExtensionMethodAppExt, ExtensionRequest, ExtensionResponse,
+    ExtensionApiSet, ExtensionMethodPlugin, ExtensionRequest, ExtensionResponse,
 };
 use super::super::model::{ExtensionModel, ExtensionModelEvent, VirtualWindowModelEvent};
 use super::read::WindowRead;
@@ -18,12 +18,13 @@ pub(super) struct RemovePlugin;
 
 impl Plugin for RemovePlugin {
     fn build(&self, app: &mut App) {
-        app.register_extension_method::<RemoveMethod>().add_systems(
-            Update,
-            remove
-                .in_set(ExtensionApiSet::Handle)
-                .run_if(any_with_component::<RemoveMethod>),
-        );
+        app.add_plugins(ExtensionMethodPlugin::<RemoveMethod>::default())
+            .add_systems(
+                Update,
+                remove
+                    .in_set(ExtensionApiSet::Handle)
+                    .run_if(any_with_component::<RemoveMethod>),
+            );
     }
 }
 

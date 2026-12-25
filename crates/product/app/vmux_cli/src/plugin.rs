@@ -16,7 +16,10 @@ impl Plugin for CliPlugin {
         if !app.world().contains_resource::<CliEnvConfig>() {
             app.insert_resource(Platform::read_env_config());
         }
-        app.add_plugins((FeaturePlugin::<Feature>::default(), vmux_app::CliAppPlugins));
+        app.add_plugins((
+            FeaturePlugin::new(Feature::MANIFEST),
+            vmux_app::CliAppPlugins,
+        ));
         #[cfg(feature = "dx")]
         app.add_plugins((vmux_dx::DxPlugin, crate::ProductDxPlugin));
         app.add_plugins((

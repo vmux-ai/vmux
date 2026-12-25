@@ -434,7 +434,7 @@ mod tests {
         app.add_plugins((
             MinimalPlugins,
             vmux_feature::RegistryPlugin,
-            FeaturePlugin::<crate::Feature>::default(),
+            FeaturePlugin::new(crate::Feature::MANIFEST),
             TerminalSettingsPlugin,
         ));
         app.update();

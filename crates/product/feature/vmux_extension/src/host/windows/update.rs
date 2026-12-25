@@ -4,7 +4,7 @@ use serde::Deserialize;
 use crate::protocol::ExtensionApiError;
 
 use super::super::method::{
-    ExtensionApiSet, ExtensionMethodAppExt, ExtensionRequest, ExtensionResponse,
+    ExtensionApiSet, ExtensionMethodPlugin, ExtensionRequest, ExtensionResponse,
 };
 use super::super::model::{
     ExtensionModel, ExtensionModelEvent, ExtensionWindowId, ExtensionWindowSnapshot,
@@ -21,13 +21,14 @@ pub(super) struct UpdatePlugin;
 
 impl Plugin for UpdatePlugin {
     fn build(&self, app: &mut App) {
-        app.register_extension_method::<UpdateMethod>().add_systems(
-            Update,
-            update
-                .pipe(apply_responses)
-                .in_set(ExtensionApiSet::Handle)
-                .run_if(any_with_component::<UpdateMethod>),
-        );
+        app.add_plugins(ExtensionMethodPlugin::<UpdateMethod>::default())
+            .add_systems(
+                Update,
+                update
+                    .pipe(apply_responses)
+                    .in_set(ExtensionApiSet::Handle)
+                    .run_if(any_with_component::<UpdateMethod>),
+            );
     }
 }
 

@@ -38,7 +38,7 @@ pub(super) struct CaptureLateSet;
 impl Plugin for ArchivePlugin {
     fn build(&self, app: &mut App) {
         #[cfg(test)]
-        app.add_plugins(FeaturePlugin::<crate::Feature>::default());
+        app.add_plugins(FeaturePlugin::new(crate::Feature::MANIFEST));
         app.register_stored::<ArchivedPage>()
             .register_stored::<ArchivedPagePosition>()
             .register_stored::<ArchivedTabPage>()

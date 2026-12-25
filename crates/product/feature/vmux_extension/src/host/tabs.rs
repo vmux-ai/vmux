@@ -6,7 +6,7 @@ use crate::match_pattern::ExtensionMatchPattern;
 use crate::protocol::{ApiRequest, ExtensionApiError};
 
 use super::bridge::BridgeAuthorization;
-use super::method::{ExtensionApiSet, ExtensionMethodAppExt, ExtensionRequest, ExtensionResponse};
+use super::method::{ExtensionApiSet, ExtensionMethodPlugin, ExtensionRequest, ExtensionResponse};
 use super::model::{ExtensionModel, ExtensionTabSnapshot};
 use super::windows::WINDOW_ID_CURRENT;
 
@@ -14,23 +14,25 @@ pub(crate) struct ExtensionTabsPlugin;
 
 impl Plugin for ExtensionTabsPlugin {
     fn build(&self, app: &mut App) {
-        app.register_extension_method::<QueryMethod>()
-            .register_extension_method::<GetMethod>()
-            .register_extension_method::<CreateMethod>()
-            .add_systems(
-                Update,
-                (
-                    query
-                        .pipe(apply_responses)
-                        .run_if(any_with_component::<QueryMethod>),
-                    get.pipe(apply_responses)
-                        .run_if(any_with_component::<GetMethod>),
-                    create
-                        .pipe(apply_responses)
-                        .run_if(any_with_component::<CreateMethod>),
-                )
-                    .in_set(ExtensionApiSet::Handle),
-            );
+        app.add_plugins((
+            ExtensionMethodPlugin::<QueryMethod>::default(),
+            ExtensionMethodPlugin::<GetMethod>::default(),
+            ExtensionMethodPlugin::<CreateMethod>::default(),
+        ))
+        .add_systems(
+            Update,
+            (
+                query
+                    .pipe(apply_responses)
+                    .run_if(any_with_component::<QueryMethod>),
+                get.pipe(apply_responses)
+                    .run_if(any_with_component::<GetMethod>),
+                create
+                    .pipe(apply_responses)
+                    .run_if(any_with_component::<CreateMethod>),
+            )
+                .in_set(ExtensionApiSet::Handle),
+        );
     }
 }
 
@@ -372,7 +374,7 @@ mod tests {
         fn new(model: ExtensionModel) -> Self {
             let mut app = App::new();
             app.add_plugins((
-                super::super::method::ExtensionMethodPlugin,
+                super::super::method::ExtensionMethodRuntimePlugin,
                 ExtensionTabsPlugin,
             ))
             .add_message::<vmux_layout::stack::OpenRequest>();

@@ -90,7 +90,8 @@ impl DisclosureCatalog<'_> {
             let list = groups.into_iter().collect::<Vec<_>>().join(", ");
             format!("Optional tool group filter (e.g. {list}).")
         });
-        <crate::Feature as vmux_feature::manifest::FeatureManifestSource>::manifest()
+        crate::Feature::MANIFEST
+            .manifest()
             .tools
             .iter()
             .filter(|tool| tool.group.as_deref() == Some("meta"))

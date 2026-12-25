@@ -17,7 +17,7 @@ pub(crate) struct CommandPlugin;
 impl Plugin for CommandPlugin {
     fn build(&self, app: &mut App) {
         #[cfg(test)]
-        app.add_plugins(FeaturePlugin::<crate::Feature>::default());
+        app.add_plugins(FeaturePlugin::new(crate::Feature::MANIFEST));
         app.add_message::<HostHistoryStep>()
             .add_message::<NavigationRequest>()
             .add_message::<OpenRequest>()

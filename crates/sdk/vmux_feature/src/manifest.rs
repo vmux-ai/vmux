@@ -1,5 +1,4 @@
 use std::any::TypeId;
-#[cfg(feature = "ecs")]
 use std::marker::PhantomData;
 use std::path::{Path, PathBuf};
 use std::sync::OnceLock;
@@ -13,8 +12,6 @@ use serde::Deserialize;
 use serde::de::DeserializeOwned;
 use vmux_api::address::{AddressIntent, AddressOption};
 
-#[cfg(feature = "ecs")]
-use crate::cli::CliCommandAppExt;
 use crate::cli::CliManifest;
 #[cfg(feature = "ecs")]
 pub use crate::composition::{CompositionPlugin, Profile};
@@ -294,29 +291,54 @@ pub struct AuthProvider {
     pub permissions: Vec<String>,
 }
 
-pub trait FeatureManifestSource: Send + Sync + 'static {
-    const SOURCE: &'static str;
-
+pub struct FeatureDeclaration<M> {
+    pub source: &'static str,
+    pub(crate) cache: fn() -> &'static OnceLock<FeatureManifest>,
     #[cfg(feature = "ecs")]
-    const CLI_COMMANDS: &'static [crate::cli::CliCommandRegistration] = &[];
+    pub cli_commands: &'static [crate::cli::CliCommandRegistration],
+    marker: PhantomData<fn() -> M>,
+}
 
-    fn cache() -> &'static OnceLock<FeatureManifest>;
+impl<M> Clone for FeatureDeclaration<M> {
+    fn clone(&self) -> Self {
+        *self
+    }
+}
 
-    fn manifest() -> &'static FeatureManifest
-    where
-        Self: Sized,
-    {
-        Self::cache().get_or_init(|| FeatureManifest::parse(Self::SOURCE))
+impl<M> Copy for FeatureDeclaration<M> {}
+
+impl<M: 'static> FeatureDeclaration<M> {
+    pub const fn new(
+        source: &'static str,
+        cache: fn() -> &'static OnceLock<FeatureManifest>,
+    ) -> Self {
+        Self {
+            source,
+            cache,
+            #[cfg(feature = "ecs")]
+            cli_commands: &[],
+            marker: PhantomData,
+        }
     }
 
     #[cfg(feature = "ecs")]
-    fn registered(registry: &Registry) -> Option<&FeatureManifest>
-    where
-        Self: Sized,
-    {
+    pub const fn with_cli_commands(
+        mut self,
+        cli_commands: &'static [crate::cli::CliCommandRegistration],
+    ) -> Self {
+        self.cli_commands = cli_commands;
+        self
+    }
+
+    pub fn manifest(&self) -> &'static FeatureManifest {
+        (self.cache)().get_or_init(|| FeatureManifest::parse(self.source))
+    }
+
+    #[cfg(feature = "ecs")]
+    pub fn registered<'a>(&self, registry: &'a Registry) -> Option<&'a FeatureManifest> {
         registry
             .0
-            .get(&FeatureId::of::<Self>())
+            .get(&FeatureId::of::<M>())
             .map(|entry| &entry.manifest)
     }
 }
@@ -326,7 +348,7 @@ pub trait FeatureManifestSource: Send + Sync + 'static {
 pub struct FeatureId(TypeId);
 
 impl FeatureId {
-    pub fn of<M: FeatureManifestSource>() -> Self {
+    pub fn of<M: 'static>() -> Self {
         Self(TypeId::of::<M>())
     }
 }
@@ -337,14 +359,36 @@ pub struct FeatureManifestOwner<M>(PhantomData<fn() -> M>);
 
 #[cfg(feature = "ecs")]
 pub struct FeaturePlugin<M> {
+    declaration: Option<FeatureDeclaration<M>>,
+    source: Option<&'static str>,
     manifest: Option<FeatureManifest>,
     marker: PhantomData<fn() -> M>,
 }
 
 #[cfg(feature = "ecs")]
-impl<M> FeaturePlugin<M> {
+impl<M: 'static> FeaturePlugin<M> {
+    pub const fn new(declaration: FeatureDeclaration<M>) -> Self {
+        Self {
+            declaration: Some(declaration),
+            source: None,
+            manifest: None,
+            marker: PhantomData,
+        }
+    }
+
+    pub const fn from_source(source: &'static str) -> Self {
+        Self {
+            declaration: None,
+            source: Some(source),
+            manifest: None,
+            marker: PhantomData,
+        }
+    }
+
     pub fn from_manifest(manifest: FeatureManifest) -> Self {
         Self {
+            declaration: None,
+            source: None,
             manifest: Some(manifest),
             marker: PhantomData,
         }
@@ -352,17 +396,7 @@ impl<M> FeaturePlugin<M> {
 }
 
 #[cfg(feature = "ecs")]
-impl<M> Default for FeaturePlugin<M> {
-    fn default() -> Self {
-        Self {
-            manifest: None,
-            marker: PhantomData,
-        }
-    }
-}
-
-#[cfg(feature = "ecs")]
-impl<M: FeatureManifestSource> Plugin for FeaturePlugin<M> {
+impl<M: 'static> Plugin for FeaturePlugin<M> {
     fn build(&self, app: &mut App) {
         assert!(
             !app.world().contains_resource::<Registry>(),
@@ -378,9 +412,14 @@ impl<M: FeatureManifestSource> Plugin for FeaturePlugin<M> {
             );
             return;
         }
-        let manifest = match &self.manifest {
-            Some(manifest) => manifest.clone(),
-            None => M::manifest().clone(),
+        let manifest = if let Some(manifest) = &self.manifest {
+            manifest.clone()
+        } else if let Some(declaration) = self.declaration {
+            declaration.manifest().clone()
+        } else if let Some(source) = self.source {
+            FeatureManifest::parse(source)
+        } else {
+            panic!("FeaturePlugin requires a manifest, declaration, or source");
         };
         ValidFeatureManifest::try_from(&manifest).expect("valid feature manifest");
         app.world_mut().spawn((
@@ -389,8 +428,12 @@ impl<M: FeatureManifestSource> Plugin for FeaturePlugin<M> {
             FeatureManifestOwner::<M>(PhantomData),
             manifest,
         ));
-        for registration in M::CLI_COMMANDS {
-            app.register_cli_command_entry(*registration);
+        if let Some(declaration) = self.declaration
+            && !declaration.cli_commands.is_empty()
+        {
+            app.add_plugins(crate::cli::CliCommandPlugin {
+                registrations: declaration.cli_commands,
+            });
         }
     }
 
@@ -459,31 +502,26 @@ mod tests {
     struct OtherFeature;
     struct InvalidFeature;
 
-    impl FeatureManifestSource for Feature {
-        const SOURCE: &'static str = SOURCE;
-
-        fn cache() -> &'static OnceLock<FeatureManifest> {
+    impl Feature {
+        const MANIFEST: FeatureDeclaration<Self> = FeatureDeclaration::new(SOURCE, || {
             static CACHE: OnceLock<FeatureManifest> = OnceLock::new();
             &CACHE
-        }
+        });
     }
 
-    impl FeatureManifestSource for OtherFeature {
-        const SOURCE: &'static str = SOURCE;
-
-        fn cache() -> &'static OnceLock<FeatureManifest> {
+    impl OtherFeature {
+        const MANIFEST: FeatureDeclaration<Self> = FeatureDeclaration::new(SOURCE, || {
             static CACHE: OnceLock<FeatureManifest> = OnceLock::new();
             &CACHE
-        }
+        });
     }
 
-    impl FeatureManifestSource for InvalidFeature {
-        const SOURCE: &'static str = "invalid manifest";
-
-        fn cache() -> &'static OnceLock<FeatureManifest> {
-            static CACHE: OnceLock<FeatureManifest> = OnceLock::new();
-            &CACHE
-        }
+    impl InvalidFeature {
+        const MANIFEST: FeatureDeclaration<Self> =
+            FeatureDeclaration::new("invalid manifest", || {
+                static CACHE: OnceLock<FeatureManifest> = OnceLock::new();
+                &CACHE
+            });
     }
 
     #[test]
@@ -549,11 +587,11 @@ mod tests {
 
     #[test]
     fn cached_declarations_keep_owner_identity_and_isolate_invalid_sources() {
-        let first = Feature::manifest();
-        assert!(std::panic::catch_unwind(InvalidFeature::manifest).is_err());
-        let repeated = Feature::manifest();
+        let first = Feature::MANIFEST.manifest();
+        assert!(std::panic::catch_unwind(|| InvalidFeature::MANIFEST.manifest()).is_err());
+        let repeated = Feature::MANIFEST.manifest();
         assert!(std::ptr::eq(first, repeated));
-        assert!(!std::ptr::eq(first, OtherFeature::manifest()));
+        assert!(!std::ptr::eq(first, OtherFeature::MANIFEST.manifest()));
         assert_eq!(first.pages[0].permissions, ["PageReady"]);
     }
 
@@ -561,7 +599,7 @@ mod tests {
     #[test]
     fn one_feature_entity_owns_all_parsed_sections() {
         let mut app = App::new();
-        app.add_plugins((RegistryPlugin, FeaturePlugin::<Feature>::default()));
+        app.add_plugins((RegistryPlugin, FeaturePlugin::new(Feature::MANIFEST)));
         app.update();
 
         let manifests = app
@@ -600,8 +638,8 @@ mod tests {
         let mut app = App::new();
         app.add_plugins((
             RegistryPlugin,
-            FeaturePlugin::<Feature>::default(),
-            FeaturePlugin::<OtherFeature>::default(),
+            FeaturePlugin::new(Feature::MANIFEST),
+            FeaturePlugin::new(OtherFeature::MANIFEST),
         ));
         app.update();
 
@@ -619,8 +657,8 @@ mod tests {
         let mut app = App::new();
         app.add_plugins((
             RegistryPlugin,
-            FeaturePlugin::<Feature>::default(),
-            FeaturePlugin::<Feature>::default(),
+            FeaturePlugin::new(Feature::MANIFEST),
+            FeaturePlugin::new(Feature::MANIFEST),
         ));
 
         let manifests = app

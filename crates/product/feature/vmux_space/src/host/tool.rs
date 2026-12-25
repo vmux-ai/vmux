@@ -27,7 +27,7 @@ pub struct SpaceToolPlugin;
 impl Plugin for SpaceToolPlugin {
     fn build(&self, app: &mut App) {
         app.add_plugins((
-            FeaturePlugin::<crate::Feature>::default(),
+            FeaturePlugin::new(crate::Feature::MANIFEST),
             SpaceCliPlugin,
             ToolInputPlugin::<ListSpacesTool>::default(),
             ToolInputPlugin::<CreateSpaceTool>::default(),

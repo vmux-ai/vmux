@@ -1,9 +1,9 @@
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
 use serde::Deserialize;
-use vmux_feature::manifest::{FeatureManifest, FeatureManifestOwner};
 #[cfg(test)]
-use vmux_feature::manifest::{FeatureManifestSource, FeaturePlugin};
+use vmux_feature::manifest::FeaturePlugin;
+use vmux_feature::manifest::{FeatureManifest, FeatureManifestOwner};
 
 pub(crate) struct PolicyPlugin;
 
@@ -39,7 +39,8 @@ pub(crate) struct AcpWorkspacePolicy {
 #[cfg(test)]
 impl AcpWorkspacePolicy {
     pub(crate) fn bundled() -> Self {
-        crate::Feature::manifest()
+        crate::Feature::MANIFEST
+            .manifest()
             .policies
             .parse::<AgentPolicies>()
             .unwrap()
@@ -76,14 +77,8 @@ mod tests {
 
     struct ForeignFeature;
 
-    impl FeatureManifestSource for ForeignFeature {
+    impl ForeignFeature {
         const SOURCE: &'static str = "(policies: Some((unrelated: true)))";
-
-        fn cache() -> &'static std::sync::OnceLock<vmux_feature::manifest::FeatureManifest> {
-            static CACHE: std::sync::OnceLock<vmux_feature::manifest::FeatureManifest> =
-                std::sync::OnceLock::new();
-            &CACHE
-        }
     }
 
     #[test]
@@ -91,8 +86,8 @@ mod tests {
         let mut app = App::new();
         app.add_plugins((
             bevy_app::TaskPoolPlugin::default(),
-            FeaturePlugin::<crate::Feature>::default(),
-            FeaturePlugin::<ForeignFeature>::default(),
+            FeaturePlugin::new(crate::Feature::MANIFEST),
+            FeaturePlugin::<ForeignFeature>::from_source(ForeignFeature::SOURCE),
             PolicyPlugin,
         ));
         app.update();

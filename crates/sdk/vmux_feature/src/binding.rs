@@ -1,9 +1,9 @@
 use std::fmt;
-use std::marker::PhantomData;
+use std::sync::OnceLock;
 #[cfg(all(not(target_os = "ios"), feature = "page-binding"))]
 use vmux_ecs::page::PageManifest;
 
-use crate::manifest::{FeatureId, FeatureManifest, FeatureManifestSource, Page};
+use crate::manifest::{FeatureDeclaration, FeatureId, FeatureManifest, Page};
 use crate::page_binding::ResolvedPage;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -67,20 +67,20 @@ impl fmt::Display for BindingError {
 impl std::error::Error for BindingError {}
 
 pub struct FeaturePageBinding<M> {
+    declaration: FeatureDeclaration<M>,
     selector: Option<&'static str>,
-    owner: PhantomData<fn() -> M>,
 }
 
-impl<M: FeatureManifestSource> FeaturePageBinding<M> {
-    pub const fn new(selector: Option<&'static str>) -> Self {
+impl<M: 'static> FeaturePageBinding<M> {
+    pub const fn new(declaration: FeatureDeclaration<M>, selector: Option<&'static str>) -> Self {
         Self {
+            declaration,
             selector,
-            owner: PhantomData,
         }
     }
 
     pub fn declaration(&self) -> Result<&'static Page, BindingError> {
-        let manifest = M::manifest();
+        let manifest = self.declaration.manifest();
         let Some(selector) = self.selector else {
             return manifest.pages.first().ok_or(BindingError::NoPages {
                 feature: std::any::type_name::<M>(),
@@ -154,40 +154,31 @@ impl<M: FeatureManifestSource> FeaturePageBinding<M> {
 #[derive(Clone, Copy)]
 pub struct PageBindingRegistration {
     owner: fn() -> FeatureId,
-    #[cfg(feature = "ecs")]
-    declaration: fn() -> &'static FeatureManifest,
-    #[cfg(feature = "ecs")]
+    source: &'static str,
+    cache: fn() -> &'static OnceLock<FeatureManifest>,
     type_name: fn() -> &'static str,
-    validate: fn(&FeatureManifest, &Self) -> Result<(), BindingError>,
     selector: Option<&'static str>,
     states: &'static [&'static str],
 }
 
 impl PageBindingRegistration {
-    pub const fn of<M: FeatureManifestSource>(
+    pub const fn of<M: 'static>(
+        declaration: FeatureDeclaration<M>,
         selector: Option<&'static str>,
         states: &'static [&'static str],
     ) -> Self {
         Self {
             owner: FeatureId::of::<M>,
-            #[cfg(feature = "ecs")]
-            declaration: M::manifest,
-            #[cfg(feature = "ecs")]
+            source: declaration.source,
+            cache: declaration.cache,
             type_name: std::any::type_name::<M>,
-            validate: Self::validate::<M>,
             selector,
             states,
         }
     }
 
-    fn validate<M: FeatureManifestSource>(
-        manifest: &FeatureManifest,
-        registration: &Self,
-    ) -> Result<(), BindingError> {
-        if manifest.pages != M::manifest().pages {
-            return Err(BindingError::StalePageBindings);
-        }
-        FeaturePageBinding::<M>::new(registration.selector).validate(registration.states)
+    pub fn declaration(&self) -> &'static FeatureManifest {
+        (self.cache)().get_or_init(|| FeatureManifest::parse(self.source))
     }
 
     pub fn validate_owner(
@@ -198,14 +189,55 @@ impl PageBindingRegistration {
         if (self.owner)() != owner {
             return Ok(());
         }
-        (self.validate)(manifest, self)
+        let cached = self.declaration();
+        if manifest.pages != cached.pages {
+            return Err(BindingError::StalePageBindings);
+        }
+        let page = match self.selector {
+            None => cached.pages.first().ok_or(BindingError::NoPages {
+                feature: (self.type_name)(),
+            })?,
+            Some(selector) => {
+                let mut selected = None;
+                for page in &cached.pages {
+                    if page.name != selector {
+                        continue;
+                    }
+                    if selected.is_some() {
+                        return Err(BindingError::DuplicatePage {
+                            feature: (self.type_name)(),
+                            selector,
+                        });
+                    }
+                    selected = Some(page);
+                }
+                selected.ok_or(BindingError::MissingPage {
+                    feature: (self.type_name)(),
+                    selector,
+                })?
+            }
+        };
+        for state in self.states {
+            if !page
+                .permissions
+                .iter()
+                .any(|permission| permission == state)
+            {
+                return Err(BindingError::UnpermittedUiState {
+                    page_url: page.url.clone(),
+                    state: (*state).to_string(),
+                });
+            }
+        }
+        Ok(())
     }
 }
 
 #[derive(Clone, Copy)]
 pub struct CommandBindingRegistration {
     owner: fn() -> FeatureId,
-    declaration: fn() -> &'static FeatureManifest,
+    source: &'static str,
+    cache: fn() -> &'static OnceLock<FeatureManifest>,
     selector: Option<&'static str>,
 }
 
@@ -214,16 +246,20 @@ impl CommandBindingRegistration {
         (self.owner)()
     }
 
-    pub const fn of<M: FeatureManifestSource>(selector: Option<&'static str>) -> Self {
+    pub const fn of<M: 'static>(
+        declaration: FeatureDeclaration<M>,
+        selector: Option<&'static str>,
+    ) -> Self {
         Self {
             owner: FeatureId::of::<M>,
-            declaration: M::manifest,
+            source: declaration.source,
+            cache: declaration.cache,
             selector,
         }
     }
 
     pub fn declaration(&self) -> &'static FeatureManifest {
-        (self.declaration)()
+        (self.cache)().get_or_init(|| FeatureManifest::parse(self.source))
     }
 
     pub fn validate(&self) -> Result<(), BindingError> {
@@ -257,10 +293,6 @@ impl CommandBindingRegistration {
     }
 }
 
-pub trait FeatureCommandBinding {
-    const REGISTRATION: CommandBindingRegistration;
-}
-
 #[cfg(feature = "ecs")]
 #[derive(bevy_ecs::prelude::Component, Clone, Copy)]
 pub struct RegisteredPageBinding {
@@ -280,66 +312,80 @@ pub struct RegisteredCommandBinding {
 }
 
 #[cfg(feature = "ecs")]
-pub trait FeatureBindingAppExt {
-    fn register_page_binding(&mut self, registration: PageBindingRegistration) -> &mut Self;
-    fn register_page_bindings(&mut self, registrations: &[PageBindingRegistration]) -> &mut Self;
-    fn register_command_binding(&mut self, registration: CommandBindingRegistration) -> &mut Self;
-    fn register_feature_command_binding<T: FeatureCommandBinding>(&mut self) -> &mut Self;
+pub struct FeatureBindingPlugin {
+    pages: Vec<PageBindingRegistration>,
+    commands: Vec<CommandBindingRegistration>,
 }
 
 #[cfg(feature = "ecs")]
-impl FeatureBindingAppExt for bevy_app::App {
-    fn register_page_binding(&mut self, registration: PageBindingRegistration) -> &mut Self {
-        let materialized = RegisteredPageBinding {
-            owner: (registration.owner)(),
-            manifest: (registration.declaration)(),
-            type_name: (registration.type_name)(),
-            selector: registration.selector,
-            states: registration.states,
-        };
-        let already_registered = self
-            .world_mut()
-            .query::<&RegisteredPageBinding>()
-            .iter(self.world())
-            .any(|entry| {
-                entry.owner == materialized.owner
-                    && entry.selector == materialized.selector
-                    && entry.states == materialized.states
-            });
-        if !already_registered {
-            self.world_mut().spawn(materialized);
+impl FeatureBindingPlugin {
+    pub fn page(registration: PageBindingRegistration) -> Self {
+        Self {
+            pages: vec![registration],
+            commands: Vec::new(),
         }
-        self
     }
 
-    fn register_page_bindings(&mut self, registrations: &[PageBindingRegistration]) -> &mut Self {
-        for registration in registrations {
-            self.register_page_binding(*registration);
+    pub fn pages(registrations: &[PageBindingRegistration]) -> Self {
+        Self {
+            pages: registrations.to_vec(),
+            commands: Vec::new(),
         }
-        self
     }
 
-    fn register_command_binding(&mut self, registration: CommandBindingRegistration) -> &mut Self {
-        let materialized = RegisteredCommandBinding {
-            owner: (registration.owner)(),
-            manifest: (registration.declaration)(),
-            selector: registration.selector,
-        };
-        let already_registered = self
-            .world_mut()
-            .query::<&RegisteredCommandBinding>()
-            .iter(self.world())
-            .any(|entry| {
-                entry.owner == materialized.owner && entry.selector == materialized.selector
-            });
-        if !already_registered {
-            self.world_mut().spawn(materialized);
+    pub fn command(registration: CommandBindingRegistration) -> Self {
+        Self {
+            pages: Vec::new(),
+            commands: vec![registration],
         }
-        self
+    }
+}
+
+#[cfg(feature = "ecs")]
+impl bevy_app::Plugin for FeatureBindingPlugin {
+    fn is_unique(&self) -> bool {
+        false
     }
 
-    fn register_feature_command_binding<T: FeatureCommandBinding>(&mut self) -> &mut Self {
-        self.register_command_binding(T::REGISTRATION)
+    fn build(&self, app: &mut bevy_app::App) {
+        for registration in &self.pages {
+            let materialized = RegisteredPageBinding {
+                owner: (registration.owner)(),
+                manifest: registration.declaration(),
+                type_name: (registration.type_name)(),
+                selector: registration.selector,
+                states: registration.states,
+            };
+            let already_registered = app
+                .world_mut()
+                .query::<&RegisteredPageBinding>()
+                .iter(app.world())
+                .any(|entry| {
+                    entry.owner == materialized.owner
+                        && entry.selector == materialized.selector
+                        && entry.states == materialized.states
+                });
+            if !already_registered {
+                app.world_mut().spawn(materialized);
+            }
+        }
+        for registration in &self.commands {
+            let materialized = RegisteredCommandBinding {
+                owner: (registration.owner)(),
+                manifest: registration.declaration(),
+                selector: registration.selector,
+            };
+            let already_registered = app
+                .world_mut()
+                .query::<&RegisteredCommandBinding>()
+                .iter(app.world())
+                .any(|entry| {
+                    entry.owner == materialized.owner && entry.selector == materialized.selector
+                });
+            if !already_registered {
+                app.world_mut().spawn(materialized);
+            }
+        }
     }
 }
 
@@ -350,46 +396,48 @@ mod tests {
     struct Feature;
     struct Ambiguous;
 
-    impl FeatureManifestSource for Feature {
-        const SOURCE: &'static str = r#"(pages: [
-            (name: "main", url: "vmux://example/", title: "Example", permissions: ["Allowed"]),
-            (name: "detail", url: "vmux://example/detail", title: "Detail", permissions: ["Detail"]),
-        ])"#;
-
-        fn cache() -> &'static std::sync::OnceLock<FeatureManifest> {
-            static CACHE: std::sync::OnceLock<FeatureManifest> = std::sync::OnceLock::new();
-            &CACHE
-        }
+    impl Feature {
+        const MANIFEST: FeatureDeclaration<Self> = FeatureDeclaration::new(
+            r#"(pages: [
+                (name: "main", url: "vmux://example/", title: "Example", permissions: ["Allowed"]),
+                (name: "detail", url: "vmux://example/detail", title: "Detail", permissions: ["Detail"]),
+            ])"#,
+            || {
+                static CACHE: OnceLock<FeatureManifest> = OnceLock::new();
+                &CACHE
+            },
+        );
     }
 
-    impl FeatureManifestSource for Ambiguous {
-        const SOURCE: &'static str = r#"(pages: [
-            (name: "main", url: "vmux://one/", title: "One"),
-            (name: "main", url: "vmux://two/", title: "Two"),
-        ])"#;
-
-        fn cache() -> &'static std::sync::OnceLock<FeatureManifest> {
-            static CACHE: std::sync::OnceLock<FeatureManifest> = std::sync::OnceLock::new();
-            &CACHE
-        }
+    impl Ambiguous {
+        const MANIFEST: FeatureDeclaration<Self> = FeatureDeclaration::new(
+            r#"(pages: [
+                (name: "main", url: "vmux://one/", title: "One"),
+                (name: "main", url: "vmux://two/", title: "Two"),
+            ])"#,
+            || {
+                static CACHE: OnceLock<FeatureManifest> = OnceLock::new();
+                &CACHE
+            },
+        );
     }
 
     #[test]
     fn selectors_share_cached_declarations_and_refuse_missing_ambiguous_or_unpermitted_bindings() {
-        let binding = FeaturePageBinding::<Feature>::new(Some("detail"));
+        let binding = FeaturePageBinding::new(Feature::MANIFEST, Some("detail"));
         binding.validate(&["Detail"]).unwrap();
         assert!(std::ptr::eq(
             binding.declaration().unwrap(),
-            &Feature::manifest().pages[1]
+            &Feature::MANIFEST.manifest().pages[1]
         ));
         assert!(binding.validate(&["Allowed"]).is_err());
         assert!(
-            FeaturePageBinding::<Feature>::new(Some("missing"))
+            FeaturePageBinding::new(Feature::MANIFEST, Some("missing"))
                 .declaration()
                 .is_err()
         );
         assert!(
-            FeaturePageBinding::<Ambiguous>::new(Some("main"))
+            FeaturePageBinding::new(Ambiguous::MANIFEST, Some("main"))
                 .declaration()
                 .is_err()
         );

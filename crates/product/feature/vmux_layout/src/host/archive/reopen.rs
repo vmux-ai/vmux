@@ -17,16 +17,18 @@ pub(super) struct ReopenPlugin;
 
 impl Plugin for ReopenPlugin {
     fn build(&self, app: &mut App) {
-        app.add_plugins(CommandBindingPlugin::<StackReopenBinding>::default())
-            .add_message::<ReopenClosedPage>()
-            .add_observer(issue)
-            .add_systems(
-                Update,
-                (start, ApplyDeferred, finish, ApplyDeferred)
-                    .chain()
-                    .in_set(RestoreAdmissionSet)
-                    .in_set(LayoutRequestSet::Handle),
-            );
+        app.add_plugins(CommandBindingPlugin {
+            registrations: &[StackReopenBinding::COMMAND_BINDING],
+        })
+        .add_message::<ReopenClosedPage>()
+        .add_observer(issue)
+        .add_systems(
+            Update,
+            (start, ApplyDeferred, finish, ApplyDeferred)
+                .chain()
+                .in_set(RestoreAdmissionSet)
+                .in_set(LayoutRequestSet::Handle),
+        );
     }
 }
 

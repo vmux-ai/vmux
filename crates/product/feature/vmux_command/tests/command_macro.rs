@@ -3,11 +3,11 @@ use bevy_ecs::message::Messages;
 use bevy_ecs::prelude::*;
 use serde_json::json;
 use vmux_command::{CommandInvocation, CommandMessagePlugin, CommandRuntimePlugin};
-use vmux_feature::manifest::{FeatureManifestSource, FeaturePlugin};
+use vmux_feature::manifest::FeaturePlugin;
 
 struct Feature;
 
-impl FeatureManifestSource for Feature {
+impl Feature {
     const SOURCE: &'static str = r#"(
         commands: [
             (id: "sample_unit", label: "Unit", group: "Test"),
@@ -18,12 +18,6 @@ impl FeatureManifestSource for Feature {
             (id: "sample_move_down", label: "Down", group: "Test"),
         ]
     )"#;
-
-    fn cache() -> &'static std::sync::OnceLock<vmux_feature::manifest::FeatureManifest> {
-        static CACHE: std::sync::OnceLock<vmux_feature::manifest::FeatureManifest> =
-            std::sync::OnceLock::new();
-        &CACHE
-    }
 }
 
 #[vmux_command::command("sample_unit")]
@@ -158,7 +152,7 @@ fn runtime_binds_and_dispatches_generated_unit_required_arg_and_mapped_commands(
     let mut app = App::new();
     app.add_plugins((
         vmux_feature::RegistryPlugin,
-        FeaturePlugin::<Feature>::default(),
+        FeaturePlugin::<Feature>::from_source(Feature::SOURCE),
         CommandRuntimePlugin,
         CommandMessagePlugin {
             registrations: &[

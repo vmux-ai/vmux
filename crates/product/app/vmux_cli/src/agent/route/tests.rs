@@ -5,7 +5,7 @@ use std::path::Path;
 use serde_json::{Value, json};
 use vmux_ecs::JsonArguments;
 use vmux_ecs::cli::{CliInvocation, CliResult};
-use vmux_feature::CliCommandAppExt;
+use vmux_feature::CliCommandPlugin;
 use vmux_tool::ToolCommandFallback;
 
 use super::*;
@@ -323,8 +323,14 @@ fn dispatch_typed(command: &str, pairs: &[(&str, &[&str])], register: bool) -> (
     let mut app = App::new();
     app.add_plugins(RoutePlugin);
     if register {
-        app.register_cli_command::<TypedSampleCommand>()
-            .register_cli_command::<TypedSampleCommand>();
+        app.add_plugins((
+            CliCommandPlugin {
+                registrations: &[TypedSampleCommand::REGISTRATION],
+            },
+            CliCommandPlugin {
+                registrations: &[TypedSampleCommand::REGISTRATION],
+            },
+        ));
     }
     let mut arguments = BTreeMap::new();
     for (key, values) in pairs {

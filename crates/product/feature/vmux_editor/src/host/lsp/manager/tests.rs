@@ -165,7 +165,7 @@ impl RestartFixture {
             vmux_test::TestCorePlugins,
             vmux_job::JobsPlugin,
             vmux_feature::RegistryPlugin,
-            vmux_feature::manifest::FeaturePlugin::<crate::Feature>::default(),
+            vmux_feature::manifest::FeaturePlugin::new(crate::Feature::MANIFEST),
             crate::lsp::server_request::ServerRequestPlugin,
             vmux_lsp::LspPlugin,
             ManagerPlugin,

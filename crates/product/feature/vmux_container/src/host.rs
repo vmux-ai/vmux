@@ -58,7 +58,7 @@ impl Plugin for ContainerPlugin {
             app.insert_resource(ContainerEnvConfig::from(ProcessContainerEnv));
         }
         app.init_resource::<Source>()
-            .add_plugins(FeaturePlugin::<crate::Feature>::default())
+            .add_plugins(FeaturePlugin::new(crate::Feature::MANIFEST))
             .add_plugins((
                 vmux_ecs::page::PageManifestPlugin::new(Self::manifest())
                     .hosted(HostedPage::page(Self::url(), "VM")),

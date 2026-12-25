@@ -56,7 +56,7 @@ impl Plugin for AnnotationPlugin {
                 .before(AnnotationSet::Persist),
         )
         .add_plugins((
-            FeaturePlugin::<crate::Feature>::default(),
+            FeaturePlugin::new(crate::Feature::MANIFEST),
             UiStatePlugin::<AnnotationUiState>::default(),
             UiIpcEventPlugin::<(
                 AnnotationModeToggleRequest,

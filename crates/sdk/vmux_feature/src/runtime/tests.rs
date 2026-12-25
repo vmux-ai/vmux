@@ -1,24 +1,25 @@
 use super::*;
 use crate::flag::{Attribute, Condition, Operator, Rule, Subject, SubjectKind};
-use crate::manifest::FeatureManifestSource;
+use crate::manifest::FeatureDeclaration;
 
 struct FixtureFeature;
 
-impl FeatureManifestSource for FixtureFeature {
-    const SOURCE: &'static str = r#"(flags: [
+impl FixtureFeature {
+    const MANIFEST: FeatureDeclaration<Self> = FeatureDeclaration::new(
+        r#"(flags: [
         (key: "account.cloud", default: false),
         (key: "remote.live", default: true, owner: "vmux", expiry: "2027-06-01T00:00:00Z", offline: RetainOff),
         (key: "typed.string", class: Config, default: "default"),
         (key: "typed.integer", class: Config, default: 0),
         (key: "typed.float", class: Config, default: 0.0),
         (key: "typed.json", type: Json, class: Config, default: {}),
-    ])"#;
-
-    fn cache() -> &'static std::sync::OnceLock<crate::manifest::FeatureManifest> {
-        static CACHE: std::sync::OnceLock<crate::manifest::FeatureManifest> =
-            std::sync::OnceLock::new();
-        &CACHE
-    }
+    ])"#,
+        || {
+            static CACHE: std::sync::OnceLock<crate::manifest::FeatureManifest> =
+                std::sync::OnceLock::new();
+            &CACHE
+        },
+    );
 }
 
 struct Fixture {
@@ -38,7 +39,7 @@ impl Fixture {
                 self.source,
                 index,
                 scope,
-                &FixtureFeature::manifest().flags[index],
+                &FixtureFeature::MANIFEST.manifest().flags[index],
             ))
             .id()
     }
@@ -47,7 +48,7 @@ impl Fixture {
         app.add_plugins((
             crate::RegistryPlugin,
             FeaturePlugin,
-            crate::manifest::FeaturePlugin::<FixtureFeature>::default(),
+            crate::manifest::FeaturePlugin::new(FixtureFeature::MANIFEST),
         ));
         let source = app
             .world_mut()
@@ -79,7 +80,7 @@ impl Fixture {
                 source,
                 0,
                 scope,
-                &FixtureFeature::manifest().flags[0],
+                &FixtureFeature::MANIFEST.manifest().flags[0],
             ))
             .id();
         app.world_mut().write_message(Tick(1000));
@@ -577,7 +578,7 @@ fn late_definitions_adopt_current_values_and_missing_keys_use_defaults() {
             fixture.source,
             0,
             fixture.scope,
-            &FixtureFeature::manifest().flags[0],
+            &FixtureFeature::MANIFEST.manifest().flags[0],
         ))
         .id();
     fixture.app.update();

@@ -17,7 +17,7 @@ pub struct KnowledgeToolPlugin;
 impl Plugin for KnowledgeToolPlugin {
     fn build(&self, app: &mut App) {
         app.add_plugins((
-            FeaturePlugin::<crate::Feature>::default(),
+            FeaturePlugin::new(crate::Feature::MANIFEST),
             ToolInputPlugin::<ListKnowledge>::default(),
             ToolInputPlugin::<OutlineKnowledge>::default(),
             ToolInputPlugin::<SearchKnowledge>::default(),

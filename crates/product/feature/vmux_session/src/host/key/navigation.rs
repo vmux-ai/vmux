@@ -19,12 +19,14 @@ pub(super) struct NavigationPlugin;
 
 impl Plugin for NavigationPlugin {
     fn build(&self, app: &mut App) {
-        app.add_plugins((
-            CommandBindingPlugin::<ChatListNextBinding>::default(),
-            CommandBindingPlugin::<ChatListPreviousBinding>::default(),
-            CommandBindingPlugin::<ChatHistoryOlderBinding>::default(),
-            CommandBindingPlugin::<ChatHistoryNewerBinding>::default(),
-        ))
+        app.add_plugins(CommandBindingPlugin {
+            registrations: &[
+                ChatListNextBinding::COMMAND_BINDING,
+                ChatListPreviousBinding::COMMAND_BINDING,
+                ChatHistoryOlderBinding::COMMAND_BINDING,
+                ChatHistoryNewerBinding::COMMAND_BINDING,
+            ],
+        })
         .add_observer(move_list)
         .add_observer(select_list)
         .add_observer(composer_menu)

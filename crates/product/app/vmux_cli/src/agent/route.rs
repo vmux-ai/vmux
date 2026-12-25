@@ -36,7 +36,7 @@ impl Plugin for RoutePlugin {
             )
                 .chain(),
         )
-        .add_plugins(FeaturePlugin::<crate::plugin::Feature>::default())
+        .add_plugins(FeaturePlugin::new(crate::plugin::Feature::MANIFEST))
         .add_observer(on_decode_error)
         .add_systems(
             Update,

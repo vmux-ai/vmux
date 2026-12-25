@@ -29,7 +29,7 @@ pub struct GalleryPlugin;
 impl Plugin for GalleryPlugin {
     fn build(&self, app: &mut App) {
         app.add_plugins((
-            FeaturePlugin::<crate::Feature>::default(),
+            FeaturePlugin::new(crate::Feature::MANIFEST),
             HostedUiPlugin::<Preview>::new(Self::manifest()),
             UiIpcEventPlugin::<(
                 GalleryDisabledRequest,

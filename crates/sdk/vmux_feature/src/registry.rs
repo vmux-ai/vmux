@@ -222,72 +222,76 @@ impl Claims<'_> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::FeatureBindingAppExt;
-    use crate::manifest::{FeatureManifestOwner, FeatureManifestSource, FeaturePlugin};
+    use crate::FeatureBindingPlugin;
+    use crate::manifest::{FeatureDeclaration, FeatureManifestOwner, FeaturePlugin};
 
     struct Feature;
     struct Conflict;
     struct MissingBinding;
     struct UnpermittedPage;
-    struct OpenCommandBinding;
 
-    impl FeatureManifestSource for Feature {
-        const SOURCE: &'static str = r#"(
-            commands: [(id: "example.open", aliases: ["open"], label: "Open", group: "File")],
-        )"#;
-
-        fn cache() -> &'static std::sync::OnceLock<FeatureManifest> {
-            static CACHE: std::sync::OnceLock<FeatureManifest> = std::sync::OnceLock::new();
-            &CACHE
-        }
+    impl Feature {
+        const MANIFEST: FeatureDeclaration<Self> = FeatureDeclaration::new(
+            r#"(
+                commands: [(id: "example.open", aliases: ["open"], label: "Open", group: "File")],
+            )"#,
+            || {
+                static CACHE: std::sync::OnceLock<FeatureManifest> = std::sync::OnceLock::new();
+                &CACHE
+            },
+        );
     }
 
-    impl FeatureManifestSource for Conflict {
-        const SOURCE: &'static str = r#"(
-            commands: [(id: "open", label: "Open", group: "File")],
-        )"#;
-
-        fn cache() -> &'static std::sync::OnceLock<FeatureManifest> {
-            static CACHE: std::sync::OnceLock<FeatureManifest> = std::sync::OnceLock::new();
-            &CACHE
-        }
+    impl Conflict {
+        const MANIFEST: FeatureDeclaration<Self> = FeatureDeclaration::new(
+            r#"(
+                commands: [(id: "open", label: "Open", group: "File")],
+            )"#,
+            || {
+                static CACHE: std::sync::OnceLock<FeatureManifest> = std::sync::OnceLock::new();
+                &CACHE
+            },
+        );
     }
 
-    impl FeatureManifestSource for MissingBinding {
-        const SOURCE: &'static str =
-            r#"(commands: [(id: "present", label: "Present", group: "File")])"#;
-
-        fn cache() -> &'static std::sync::OnceLock<FeatureManifest> {
-            static CACHE: std::sync::OnceLock<FeatureManifest> = std::sync::OnceLock::new();
-            &CACHE
-        }
+    impl MissingBinding {
+        const MANIFEST: FeatureDeclaration<Self> = FeatureDeclaration::new(
+            r#"(commands: [(id: "present", label: "Present", group: "File")])"#,
+            || {
+                static CACHE: std::sync::OnceLock<FeatureManifest> = std::sync::OnceLock::new();
+                &CACHE
+            },
+        );
     }
 
-    impl FeatureManifestSource for UnpermittedPage {
-        const SOURCE: &'static str = r#"(pages: [(
-            url: "vmux://restricted/", title: "Restricted", permissions: ["Allowed"],
-        )])"#;
-
-        fn cache() -> &'static std::sync::OnceLock<FeatureManifest> {
-            static CACHE: std::sync::OnceLock<FeatureManifest> = std::sync::OnceLock::new();
-            &CACHE
-        }
+    impl UnpermittedPage {
+        const MANIFEST: FeatureDeclaration<Self> = FeatureDeclaration::new(
+            r#"(pages: [(
+                url: "vmux://restricted/", title: "Restricted", permissions: ["Allowed"],
+            )])"#,
+            || {
+                static CACHE: std::sync::OnceLock<FeatureManifest> = std::sync::OnceLock::new();
+                &CACHE
+            },
+        );
     }
 
-    impl crate::FeatureCommandBinding for OpenCommandBinding {
-        const REGISTRATION: crate::CommandBindingRegistration =
-            crate::CommandBindingRegistration::of::<Feature>(Some("example.open"));
-    }
+    const OPEN_COMMAND_BINDING: crate::CommandBindingRegistration =
+        crate::CommandBindingRegistration::of(Feature::MANIFEST, Some("example.open"));
 
     #[test]
     #[should_panic(expected = "does not permit subscribed UI state Denied")]
     fn registry_finish_refuses_page_subscriptions_before_the_host_runs() {
         let mut app = App::new();
-        app.add_plugins((RegistryPlugin, FeaturePlugin::<UnpermittedPage>::default()))
-            .register_page_binding(crate::PageBindingRegistration::of::<UnpermittedPage>(
+        app.add_plugins((
+            RegistryPlugin,
+            FeaturePlugin::new(UnpermittedPage::MANIFEST),
+            FeatureBindingPlugin::page(crate::PageBindingRegistration::of(
+                UnpermittedPage::MANIFEST,
                 None,
                 &["Denied"],
-            ));
+            )),
+        ));
         app.finish();
     }
 
@@ -295,30 +299,42 @@ mod tests {
     #[should_panic(expected = "feature must declare command absent exactly once")]
     fn registry_finish_refuses_an_owned_command_selector_missing_from_its_declaration() {
         let mut app = App::new();
-        app.add_plugins((RegistryPlugin, FeaturePlugin::<MissingBinding>::default()))
-            .register_command_binding(crate::CommandBindingRegistration::of::<MissingBinding>(
+        app.add_plugins((
+            RegistryPlugin,
+            FeaturePlugin::new(MissingBinding::MANIFEST),
+            FeatureBindingPlugin::command(crate::CommandBindingRegistration::of(
+                MissingBinding::MANIFEST,
                 Some("absent"),
-            ));
+            )),
+        ));
         app.finish();
     }
 
     #[test]
     fn bindings_are_app_scoped_and_deduplicated() {
         let mut isolated = App::new();
-        isolated.add_plugins((RegistryPlugin, FeaturePlugin::<UnpermittedPage>::default()));
+        isolated.add_plugins((
+            RegistryPlugin,
+            FeaturePlugin::new(UnpermittedPage::MANIFEST),
+        ));
         isolated.finish();
-        assert!(UnpermittedPage::registered(isolated.world().resource::<Registry>()).is_some());
+        assert!(
+            UnpermittedPage::MANIFEST
+                .registered(isolated.world().resource::<Registry>())
+                .is_some()
+        );
 
         let mut app = App::new();
-        let page = crate::PageBindingRegistration::of::<UnpermittedPage>(None, &["Allowed"]);
+        let page =
+            crate::PageBindingRegistration::of(UnpermittedPage::MANIFEST, None, &["Allowed"]);
         app.add_plugins((
             RegistryPlugin,
-            FeaturePlugin::<Feature>::default(),
-            FeaturePlugin::<UnpermittedPage>::default(),
-        ))
-        .register_page_bindings(&[page, page])
-        .register_feature_command_binding::<OpenCommandBinding>()
-        .register_feature_command_binding::<OpenCommandBinding>();
+            FeaturePlugin::new(Feature::MANIFEST),
+            FeaturePlugin::new(UnpermittedPage::MANIFEST),
+            FeatureBindingPlugin::pages(&[page, page]),
+            FeatureBindingPlugin::command(OPEN_COMMAND_BINDING),
+            FeatureBindingPlugin::command(OPEN_COMMAND_BINDING),
+        ));
         app.finish();
         assert_eq!(
             app.world_mut()
@@ -341,13 +357,17 @@ mod tests {
         let mut app = App::new();
         app.add_plugins((
             RegistryPlugin,
-            FeaturePlugin::<Feature>::default(),
-            FeaturePlugin::<Feature>::default(),
-        ))
-        .register_feature_command_binding::<OpenCommandBinding>();
+            FeaturePlugin::new(Feature::MANIFEST),
+            FeaturePlugin::new(Feature::MANIFEST),
+            FeatureBindingPlugin::command(OPEN_COMMAND_BINDING),
+        ));
         app.finish();
         app.finish();
-        assert!(Feature::registered(app.world().resource::<Registry>()).is_some());
+        assert!(
+            Feature::MANIFEST
+                .registered(app.world().resource::<Registry>())
+                .is_some()
+        );
         assert_eq!(
             app.world_mut()
                 .query_filtered::<Entity, With<FeatureManifestOwner<Feature>>>()
@@ -363,8 +383,8 @@ mod tests {
         let mut app = App::new();
         app.add_plugins((
             RegistryPlugin,
-            FeaturePlugin::<Feature>::default(),
-            FeaturePlugin::<Conflict>::default(),
+            FeaturePlugin::new(Feature::MANIFEST),
+            FeaturePlugin::new(Conflict::MANIFEST),
         ));
         app.finish();
     }
@@ -398,24 +418,24 @@ mod tests {
 
     struct ExternalBindings;
 
-    impl FeatureManifestSource for ExternalBindings {
+    impl ExternalBindings {
         const SOURCE: &'static str = r#"(
             pages: [(url: "vmux://bound/", title: "Bound", permissions: ["Allowed"])],
             commands: [(id: "bound.open", label: "Open", group: "File")],
         )"#;
 
-        fn cache() -> &'static std::sync::OnceLock<FeatureManifest> {
+        const MANIFEST: FeatureDeclaration<Self> = FeatureDeclaration::new(Self::SOURCE, || {
             static CACHE: std::sync::OnceLock<FeatureManifest> = std::sync::OnceLock::new();
             &CACHE
-        }
+        });
     }
 
     #[test]
     fn external_registration_preserves_cached_bindings_and_refuses_changed_permissions_or_routes() {
         let page_binding =
-            crate::PageBindingRegistration::of::<ExternalBindings>(None, &["Allowed"]);
+            crate::PageBindingRegistration::of(ExternalBindings::MANIFEST, None, &["Allowed"]);
         let command_binding =
-            crate::CommandBindingRegistration::of::<ExternalBindings>(Some("bound.open"));
+            crate::CommandBindingRegistration::of(ExternalBindings::MANIFEST, Some("bound.open"));
         for source in [
             ExternalBindings::SOURCE.replace("Allowed", "Denied"),
             ExternalBindings::SOURCE.replace("vmux://bound/", "vmux://other/"),
@@ -427,9 +447,9 @@ mod tests {
                 FeaturePlugin::<ExternalBindings>::from_manifest(
                     FeatureManifest::try_parse(&source).unwrap(),
                 ),
-            ))
-            .register_page_binding(page_binding)
-            .register_command_binding(command_binding);
+                FeatureBindingPlugin::page(page_binding),
+                FeatureBindingPlugin::command(command_binding),
+            ));
             assert!(
                 std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| app.finish())).is_err()
             );
@@ -446,11 +466,15 @@ mod tests {
             FeaturePlugin::<ExternalBindings>::from_manifest(
                 FeatureManifest::try_parse(&source).unwrap(),
             ),
-        ))
-        .register_page_binding(page_binding)
-        .register_command_binding(command_binding);
+            FeatureBindingPlugin::page(page_binding),
+            FeatureBindingPlugin::command(command_binding),
+        ));
         app.finish();
         app.cleanup();
-        assert!(ExternalBindings::registered(app.world().resource::<Registry>()).is_some());
+        assert!(
+            ExternalBindings::MANIFEST
+                .registered(app.world().resource::<Registry>())
+                .is_some()
+        );
     }
 }

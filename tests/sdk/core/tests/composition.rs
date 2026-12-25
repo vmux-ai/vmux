@@ -5,13 +5,13 @@ use bevy_ecs::prelude::*;
 use sdk_core::{Document, DocumentId, DocumentsPlugin, RenameRequest};
 use vmux_app::ecs::{OperationBundle, OperationState, Revision};
 use vmux_app::manifest::{
-    CompositionPlugin, FeatureManifest, FeatureManifestSource, FeaturePlugin, Profile, Registry,
+    CompositionPlugin, FeatureDeclaration, FeatureManifest, FeaturePlugin, Profile, Registry,
     RegistryPlugin,
 };
 
 struct Notes;
 
-impl FeatureManifestSource for Notes {
+impl Notes {
     const SOURCE: &'static str = r#"(
         metadata: Some((
             id: "notes", version: "1.0.0",
@@ -27,23 +27,23 @@ impl FeatureManifestSource for Notes {
         mcp_servers: [(id: "notes", name: "Notes", url: "http://localhost:8080/mcp", scopes: ["notes"])],
     )"#;
 
-    fn cache() -> &'static OnceLock<FeatureManifest> {
+    const MANIFEST: FeatureDeclaration<Self> = FeatureDeclaration::new(Self::SOURCE, || {
         static CACHE: OnceLock<FeatureManifest> = OnceLock::new();
         &CACHE
-    }
+    });
 }
 
 struct Storage;
 
-impl FeatureManifestSource for Storage {
+impl Storage {
     const SOURCE: &'static str = r#"(
         metadata: Some((id: "storage", version: "1.2.0", provides: ["storage.files"])),
     )"#;
 
-    fn cache() -> &'static OnceLock<FeatureManifest> {
+    const MANIFEST: FeatureDeclaration<Self> = FeatureDeclaration::new(Self::SOURCE, || {
         static CACHE: OnceLock<FeatureManifest> = OnceLock::new();
         &CACHE
-    }
+    });
 }
 
 struct Consumer {
@@ -94,7 +94,9 @@ fn public_feature_contributions_compose_without_product_adapters_and_preserve_ty
         Some(Storage::SOURCE),
     );
     consumer.finish().unwrap();
-    let manifest = Notes::registered(consumer.app.world().resource::<Registry>()).unwrap();
+    let manifest = Notes::MANIFEST
+        .registered(consumer.app.world().resource::<Registry>())
+        .unwrap();
     assert_eq!(
         manifest
             .pages
@@ -244,7 +246,11 @@ fn host_capabilities_satisfy_explicit_requirements_without_an_extra_feature_regi
         Some(Storage::SOURCE),
     );
     consumer.finish().unwrap();
-    assert!(Storage::registered(consumer.app.world().resource::<Registry>()).is_some());
+    assert!(
+        Storage::MANIFEST
+            .registered(consumer.app.world().resource::<Registry>())
+            .is_some()
+    );
 }
 
 #[test]
@@ -284,7 +290,7 @@ fn external_manifest_decoding_refuses_malformed_contracts_and_keeps_legacy_sourc
     app.add_plugins((
         RegistryPlugin,
         CompositionPlugin::default(),
-        FeaturePlugin::<Storage>::default(),
+        FeaturePlugin::new(Storage::MANIFEST),
     ));
     app.finish();
     let world = app.world_mut();
@@ -301,7 +307,7 @@ fn external_manifest_registration_cannot_replace_an_existing_feature() {
     app.add_plugins((
         RegistryPlugin,
         CompositionPlugin::default(),
-        FeaturePlugin::<Storage>::default(),
+        FeaturePlugin::new(Storage::MANIFEST),
     ));
     let existing = app
         .world_mut()

@@ -20,6 +20,8 @@ pub use package::{Published as ToolPackagePublished, ToolPackageRequester};
 pub use provider::*;
 #[cfg(feature = "host")]
 pub use query::*;
+#[cfg(feature = "host")]
+pub use query_plugin::ToolQueryPlugin;
 pub use registry::*;
 #[cfg(feature = "host")]
 pub use runtime::{
@@ -94,6 +96,8 @@ mod process;
 mod provider;
 #[cfg(feature = "host")]
 mod query;
+#[cfg(feature = "host")]
+mod query_plugin;
 mod registry;
 #[cfg(feature = "host")]
 mod runtime;

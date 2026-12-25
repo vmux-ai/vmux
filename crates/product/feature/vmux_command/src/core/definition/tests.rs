@@ -4,32 +4,36 @@ use vmux_feature::manifest::FeatureManifestOwner;
 struct Owner;
 struct Foreign;
 
-impl manifest::FeatureManifestSource for Owner {
-    const SOURCE: &'static str =
-        r#"(commands: [(id: "ownership.owner", label: "Owner", group: "Test")])"#;
-
-    fn cache() -> &'static std::sync::OnceLock<manifest::FeatureManifest> {
-        static CACHE: std::sync::OnceLock<manifest::FeatureManifest> = std::sync::OnceLock::new();
-        &CACHE
-    }
+impl Owner {
+    const MANIFEST: manifest::FeatureDeclaration<Self> = manifest::FeatureDeclaration::new(
+        r#"(commands: [(id: "ownership.owner", label: "Owner", group: "Test")])"#,
+        || {
+            static CACHE: std::sync::OnceLock<manifest::FeatureManifest> =
+                std::sync::OnceLock::new();
+            &CACHE
+        },
+    );
 }
 
-impl manifest::FeatureManifestSource for Foreign {
-    const SOURCE: &'static str =
-        r#"(commands: [(id: "ownership.foreign", label: "Foreign", group: "Test")])"#;
-
-    fn cache() -> &'static std::sync::OnceLock<manifest::FeatureManifest> {
-        static CACHE: std::sync::OnceLock<manifest::FeatureManifest> = std::sync::OnceLock::new();
-        &CACHE
-    }
+impl Foreign {
+    const MANIFEST: manifest::FeatureDeclaration<Self> = manifest::FeatureDeclaration::new(
+        r#"(commands: [(id: "ownership.foreign", label: "Foreign", group: "Test")])"#,
+        || {
+            static CACHE: std::sync::OnceLock<manifest::FeatureManifest> =
+                std::sync::OnceLock::new();
+            &CACHE
+        },
+    );
 }
 
 #[derive(Component)]
 struct BroadBinding;
 
-impl CommandBinding for BroadBinding {
-    fn for_command(_id: &str) -> Option<Self> {
-        Some(Self)
+impl TryFrom<&str> for BroadBinding {
+    type Error = ();
+
+    fn try_from(_id: &str) -> Result<Self, Self::Error> {
+        Ok(Self)
     }
 }
 
@@ -44,10 +48,8 @@ impl TryFrom<&CommandInvocation> for BroadMessage {
     }
 }
 
-impl vmux_feature::FeatureCommandBinding for BroadBinding {
-    const REGISTRATION: vmux_feature::CommandBindingRegistration =
-        vmux_feature::CommandBindingRegistration::of::<Owner>(None);
-}
+const BROAD_BINDING: CommandBindingRegistration =
+    CommandBindingRegistration::of::<BroadBinding, Owner>(Owner::MANIFEST, None);
 
 #[test]
 fn registered_commands_bind_only_inside_their_source_lifetime() {
@@ -56,10 +58,11 @@ fn registered_commands_bind_only_inside_their_source_lifetime() {
     let mut app = CommandTestApp::empty();
     app.add_plugins((
         manifest::RegistryPlugin,
-        manifest::FeaturePlugin::<Owner>::default(),
-        manifest::FeaturePlugin::<Foreign>::default(),
-        crate::CommandBindingPlugin::<BroadBinding>::default(),
-        crate::CommandBindingPlugin::<BroadBinding>::default(),
+        manifest::FeaturePlugin::new(Owner::MANIFEST),
+        manifest::FeaturePlugin::new(Foreign::MANIFEST),
+        crate::CommandBindingPlugin {
+            registrations: &[BROAD_BINDING, BROAD_BINDING],
+        },
         crate::CommandMessagePlugin {
             registrations: &[BROAD_MESSAGE, BROAD_MESSAGE],
         },
@@ -130,8 +133,10 @@ fn separate_apps_only_bind_their_own_registered_commands() {
     bound_app
         .add_plugins((
             manifest::RegistryPlugin,
-            manifest::FeaturePlugin::<Owner>::default(),
-            crate::CommandBindingPlugin::<BroadBinding>::default(),
+            manifest::FeaturePlugin::new(Owner::MANIFEST),
+            crate::CommandBindingPlugin {
+                registrations: &[BROAD_BINDING],
+            },
             crate::CommandMessagePlugin {
                 registrations: &[BROAD_MESSAGE],
             },
@@ -144,7 +149,7 @@ fn separate_apps_only_bind_their_own_registered_commands() {
     plain_app
         .add_plugins((
             manifest::RegistryPlugin,
-            manifest::FeaturePlugin::<Owner>::default(),
+            manifest::FeaturePlugin::new(Owner::MANIFEST),
         ))
         .add_message::<BroadMessage>();
     plain_app.finish();

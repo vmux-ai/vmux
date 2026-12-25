@@ -26,7 +26,7 @@ pub struct ChatToolPlugin;
 impl Plugin for ChatToolPlugin {
     fn build(&self, app: &mut App) {
         app.add_plugins((
-            FeaturePlugin::<crate::Feature>::default(),
+            FeaturePlugin::new(crate::Feature::MANIFEST),
             ToolInputPlugin::<RequestUserChoiceTool>::default(),
             ToolInputPlugin::<SetSessionTitleTool>::default(),
             ToolInputPlugin::<StartSessionTool>::default(),

@@ -16,7 +16,7 @@ use vmux_ecs::service::ServiceRequest;
 use vmux_ecs::{EntityTarget, PageMetadata, PipelinePlugin};
 use vmux_ecs::{UiState, UiStatePlugin, UiStateWrite};
 use vmux_layout::stack::{ComputeFocusSet, FocusedStack};
-use vmux_tool::ToolQueryAppExt;
+use vmux_tool::ToolQueryPlugin;
 
 mod attachment;
 mod bridge;
@@ -128,16 +128,18 @@ impl Plugin for SimulatorPlugin {
         .add_message::<SimulatorControlResponse>()
         .add_message::<SimulatorScreenshotRequest>()
         .add_message::<SimulatorScreenshotResponse>()
-        .add_tool_query::<AgentSimulatorScreenshot>()
-        .add_tool_query::<AgentSimulatorTap>()
-        .add_tool_query::<AgentSimulatorSwipe>()
-        .add_tool_query::<AgentSimulatorTypeText>()
-        .add_tool_query::<AgentSimulatorKeyPress>()
-        .add_tool_query::<AgentSimulatorButtonPress>()
-        .add_tool_query::<AgentSimulatorRecordVideo>()
-        .add_tool_query::<AgentSimulatorVisualDiff>()
-        .add_tool_query::<AgentSimulatorConsoleLogs>()
-        .add_tool_query::<AgentSimulatorUiConfig>()
+        .add_plugins((
+            ToolQueryPlugin::<AgentSimulatorScreenshot>::default(),
+            ToolQueryPlugin::<AgentSimulatorTap>::default(),
+            ToolQueryPlugin::<AgentSimulatorSwipe>::default(),
+            ToolQueryPlugin::<AgentSimulatorTypeText>::default(),
+            ToolQueryPlugin::<AgentSimulatorKeyPress>::default(),
+            ToolQueryPlugin::<AgentSimulatorButtonPress>::default(),
+            ToolQueryPlugin::<AgentSimulatorRecordVideo>::default(),
+            ToolQueryPlugin::<AgentSimulatorVisualDiff>::default(),
+            ToolQueryPlugin::<AgentSimulatorConsoleLogs>::default(),
+            ToolQueryPlugin::<AgentSimulatorUiConfig>::default(),
+        ))
         .add_systems(
             PreUpdate,
             (sync_active_view, ApplyDeferred)

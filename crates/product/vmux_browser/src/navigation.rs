@@ -28,7 +28,7 @@ pub(crate) struct NavigationPlugin;
 impl Plugin for NavigationPlugin {
     fn build(&self, app: &mut App) {
         #[cfg(test)]
-        app.add_plugins(FeaturePlugin::<crate::Feature>::default());
+        app.add_plugins(FeaturePlugin::new(crate::Feature::MANIFEST));
         app.add_message::<vmux_ecs::service::ServiceRequest>()
             .add_message::<WebviewCommittedNavigationEvent>()
             .add_message::<HostHistoryStep>()
@@ -576,7 +576,7 @@ mod command_definition_tests {
     fn history_mcp_definition_dispatches_to_the_typed_request() {
         let mut app = App::new();
         app.add_plugins(MinimalPlugins)
-            .add_plugins(FeaturePlugin::<crate::Feature>::default())
+            .add_plugins(FeaturePlugin::new(crate::Feature::MANIFEST))
             .add_plugins(CommandRuntimePlugin)
             .add_plugins(vmux_command::CommandMessagePlugin {
                 registrations: &[OpenHistoryRequest::COMMAND_MESSAGE],

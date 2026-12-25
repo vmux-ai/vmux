@@ -22,9 +22,8 @@ fn connector_links_open_in_app_and_queue_external_opening_only_on_request() {
         crate::McpRegistryPlugin,
         super::McpConnectionPlugin,
     ));
-    app.world_mut().spawn(
-        <crate::Feature as vmux_feature::manifest::FeatureManifestSource>::manifest().clone(),
-    );
+    app.world_mut()
+        .spawn(crate::Feature::MANIFEST.manifest().clone());
     app.update();
     let url = "https://github.com/login/device";
     let target = app

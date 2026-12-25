@@ -76,21 +76,10 @@ impl Declaration {
                 }
             }
 
-            impl #crate_path::cli::CliCommandInput for #ident {
-                const COMMAND: &'static str = #command;
-                const REGISTRATION: #crate_path::cli::CliCommandRegistration =
-                    #crate_path::cli::CliCommandRegistration {
-                        command: #command,
-                        insert: <Self as #crate_path::cli::CliCommandInput>::insert_parsed,
-                    };
-
-                fn parse_invocation(
-                    invocation: &::vmux_ecs::cli::CliInvocation,
-                ) -> ::core::result::Result<Self, #crate_path::cli::CliCommandParseError> {
-                    <Self as ::core::convert::TryFrom<&::vmux_ecs::cli::CliInvocation>>::try_from(
-                        invocation,
-                    )
-                }
+            impl #ident {
+                pub const COMMAND: &'static str = #command;
+                pub const REGISTRATION: #crate_path::cli::CliCommandRegistration =
+                    #crate_path::cli::CliCommandRegistration::of::<Self>(#command);
             }
         })
     }
@@ -330,12 +319,14 @@ mod tests {
             .expand()
             .unwrap()
             .to_string();
-        assert!(unit_out.contains("const COMMAND : & 'static str = \"agent.bookmark.list\""));
+        assert!(unit_out.contains("pub const COMMAND : & 'static str = \"agent.bookmark.list\""));
         assert!(unit_out.contains("TryFrom < & :: vmux_ecs :: cli :: CliInvocation >"));
         assert!(
-            unit_out
-                .contains("const REGISTRATION : :: vmux_feature :: cli :: CliCommandRegistration")
+            unit_out.contains(
+                "pub const REGISTRATION : :: vmux_feature :: cli :: CliCommandRegistration"
+            )
         );
+        assert!(!unit_out.contains("CliCommandInput"));
         assert!(!unit_out.contains("inventory"));
 
         let named: DeriveInput = parse_quote! {

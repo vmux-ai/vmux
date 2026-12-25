@@ -8,7 +8,7 @@ use vmux_api::protocol::{
 use vmux_ecs::ToolCallSet;
 use vmux_ecs::service::ServiceRequest;
 use vmux_feature::manifest::FeaturePlugin;
-use vmux_tool::{AddedTool, ToolInputPlugin, ToolQuery, ToolQueryAppExt, ToolQueryMessage};
+use vmux_tool::{AddedTool, ToolInputPlugin, ToolQuery, ToolQueryMessage, ToolQueryPlugin};
 
 #[vmux_api::agent(Eq)]
 struct AgentScreenshot {
@@ -34,14 +34,14 @@ pub struct CapturePlugin;
 impl Plugin for CapturePlugin {
     fn build(&self, app: &mut App) {
         app.add_plugins((
-            FeaturePlugin::<crate::Feature>::default(),
+            FeaturePlugin::new(crate::Feature::MANIFEST),
             ToolInputPlugin::<ScreenshotTool>::default(),
             ToolInputPlugin::<RecordStartTool>::default(),
             ToolInputPlugin::<RecordStopTool>::default(),
+            ToolQueryPlugin::<AgentScreenshot>::default(),
+            ToolQueryPlugin::<AgentRecordStart>::default(),
+            ToolQueryPlugin::<AgentRecordStop>::default(),
         ))
-        .add_tool_query::<AgentScreenshot>()
-        .add_tool_query::<AgentRecordStart>()
-        .add_tool_query::<AgentRecordStop>()
         .add_message::<ScreenshotRequest>()
         .add_message::<ScreenshotResponse>()
         .add_message::<RecordStartRequest>()

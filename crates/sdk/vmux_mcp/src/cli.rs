@@ -18,7 +18,7 @@ pub struct McpCliPlugin;
 
 impl Plugin for McpCliPlugin {
     fn build(&self, app: &mut App) {
-        app.add_plugins((FeaturePlugin::<crate::Feature>::default(), McpPlugin))
+        app.add_plugins((FeaturePlugin::new(crate::Feature::MANIFEST), McpPlugin))
             .add_systems(PreStartup, spawn_runtime)
             .add_systems(
                 Update,

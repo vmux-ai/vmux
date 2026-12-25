@@ -25,11 +25,15 @@ impl Plugin for PaletteInputPlugin {
                 CommandPaletteHighlightRequest,
                 CommandPaletteHistoryMoveRequest,
             )>::default(),
-            CommandBindingPlugin::<CommandBarNextBinding>::default(),
-            CommandBindingPlugin::<CommandBarPreviousBinding>::default(),
-            CommandBindingPlugin::<CommandBarCompleteBinding>::default(),
-            CommandBindingPlugin::<CommandBarDismissBinding>::default(),
-            CommandBindingPlugin::<CommandBarSubmitBinding>::default(),
+            CommandBindingPlugin {
+                registrations: &[
+                    CommandBarNextBinding::COMMAND_BINDING,
+                    CommandBarPreviousBinding::COMMAND_BINDING,
+                    CommandBarCompleteBinding::COMMAND_BINDING,
+                    CommandBarDismissBinding::COMMAND_BINDING,
+                    CommandBarSubmitBinding::COMMAND_BINDING,
+                ],
+            },
         ))
         .add_observer(open)
         .add_observer(update)

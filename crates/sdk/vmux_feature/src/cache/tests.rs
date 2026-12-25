@@ -7,7 +7,7 @@ use super::*;
 use crate::flag::{Configuration, Decision, Source, Value};
 #[cfg(feature = "http")]
 use crate::http::{Credential, CredentialSource, Endpoint, HttpPlugin, RequireAuthorization};
-use crate::manifest::{FeatureManifestOwner, FeatureManifestSource};
+use crate::manifest::{FeatureDeclaration, FeatureManifestOwner};
 use crate::snapshot::Document;
 use crate::{Current, Definition, Receive, Tick};
 #[cfg(feature = "http")]
@@ -15,18 +15,19 @@ use io::{Write, WriteOutcome};
 
 struct FixtureFeature;
 
-impl FeatureManifestSource for FixtureFeature {
-    const SOURCE: &'static str = r#"(flags:[
+impl FixtureFeature {
+    const MANIFEST: FeatureDeclaration<Self> = FeatureDeclaration::new(
+        r#"(flags:[
         (key:"normal",default:false),
         (key:"remote.live",default:true,offline:RetainOff),
         (key:"retained.default-off",class:Operational,default:false,offline:RetainOff),
-    ])"#;
-
-    fn cache() -> &'static std::sync::OnceLock<crate::manifest::FeatureManifest> {
-        static CACHE: std::sync::OnceLock<crate::manifest::FeatureManifest> =
-            std::sync::OnceLock::new();
-        &CACHE
-    }
+    ])"#,
+        || {
+            static CACHE: std::sync::OnceLock<crate::manifest::FeatureManifest> =
+                std::sync::OnceLock::new();
+            &CACHE
+        },
+    );
 }
 
 struct Fixture {
@@ -96,7 +97,7 @@ impl Fixture {
             vmux_job::JobsPlugin,
             crate::FeaturePlugin,
             CachePlugin,
-            crate::manifest::FeaturePlugin::<FixtureFeature>::default(),
+            crate::manifest::FeaturePlugin::new(FixtureFeature::MANIFEST),
         ));
         let source = app
             .world_mut()
@@ -129,7 +130,7 @@ impl Fixture {
                 },
             ))
             .id();
-        let declarations = &FixtureFeature::manifest().flags;
+        let declarations = &FixtureFeature::MANIFEST.manifest().flags;
         let normal = app
             .world_mut()
             .spawn(Definition::bundle(
@@ -807,7 +808,7 @@ fn a_type_error_default_false_cannot_be_saved_as_a_cloud_disable() {
         .get::<Definition>(fixture.live)
         .unwrap()
         .scope;
-    let declaration = &FixtureFeature::manifest().flags[2];
+    let declaration = &FixtureFeature::MANIFEST.manifest().flags[2];
     let evaluation = fixture
         .app
         .world_mut()

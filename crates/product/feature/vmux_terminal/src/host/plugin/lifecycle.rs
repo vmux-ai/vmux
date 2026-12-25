@@ -186,11 +186,11 @@ fn respond_spawn(
         };
         if let Some(mut metadata) = req.metadata.clone() {
             if metadata.url.is_empty()
-                && let Some(url) =
-                    <crate::Feature as vmux_feature::manifest::FeatureManifestSource>::manifest()
-                        .pages
-                        .first()
-                        .map(|page| page.url.clone())
+                && let Some(url) = crate::Feature::MANIFEST
+                    .manifest()
+                    .pages
+                    .first()
+                    .map(|page| page.url.clone())
             {
                 metadata.url = url;
             }
@@ -522,13 +522,13 @@ mod tests {
         });
         app.update();
 
-        let expected =
-            <crate::Feature as vmux_feature::manifest::FeatureManifestSource>::manifest()
-                .pages
-                .first()
-                .expect("terminal feature declares a page")
-                .url
-                .clone();
+        let expected = crate::Feature::MANIFEST
+            .manifest()
+            .pages
+            .first()
+            .expect("terminal feature declares a page")
+            .url
+            .clone();
         let mut stacks = app
             .world_mut()
             .query_filtered::<&PageMetadata, With<Stack>>();

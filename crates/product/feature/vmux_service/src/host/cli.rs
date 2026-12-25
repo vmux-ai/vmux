@@ -19,7 +19,7 @@ pub struct ServiceCliPlugin;
 impl Plugin for ServiceCliPlugin {
     fn build(&self, app: &mut App) {
         app.add_plugins((
-            FeaturePlugin::<crate::Feature>::default(),
+            FeaturePlugin::new(crate::Feature::MANIFEST),
             session::SessionCliPlugin,
         ))
         .add_systems(Update, route)

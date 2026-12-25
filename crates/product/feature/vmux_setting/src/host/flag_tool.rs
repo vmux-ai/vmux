@@ -13,7 +13,7 @@ use vmux_flag::{
     FlagState, FlagType, FlagValue, SetLocalFlagOverrideRequest,
 };
 use vmux_tool::{
-    AddedTool, ToolInputPlugin, ToolQuery, ToolQueryAppExt, ToolQueryMessage, ToolQueryRouteSet,
+    AddedTool, ToolInputPlugin, ToolQuery, ToolQueryMessage, ToolQueryPlugin, ToolQueryRouteSet,
 };
 
 use crate::state::FlagRowSnapshot;
@@ -26,10 +26,10 @@ impl Plugin for FlagToolPlugin {
             ToolInputPlugin::<FlagsListTool>::default(),
             ToolInputPlugin::<FlagsSetTool>::default(),
             ToolInputPlugin::<FlagsResetTool>::default(),
+            ToolQueryPlugin::<AgentFlagsList>::default(),
+            ToolQueryPlugin::<AgentFlagsSet>::default(),
+            ToolQueryPlugin::<AgentFlagsReset>::default(),
         ))
-        .add_tool_query::<AgentFlagsList>()
-        .add_tool_query::<AgentFlagsSet>()
-        .add_tool_query::<AgentFlagsReset>()
         .add_systems(
             Update,
             (

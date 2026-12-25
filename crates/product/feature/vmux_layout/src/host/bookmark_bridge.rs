@@ -21,7 +21,7 @@ pub(super) struct BookmarkBridgePlugin;
 impl Plugin for BookmarkBridgePlugin {
     fn build(&self, app: &mut App) {
         #[cfg(test)]
-        app.add_plugins(FeaturePlugin::<crate::Feature>::default());
+        app.add_plugins(FeaturePlugin::new(crate::Feature::MANIFEST));
         app.add_plugins(vmux_command::CommandMessagePlugin {
             registrations: &[
                 BookmarkToggleActiveCommand::COMMAND_MESSAGE,
@@ -104,7 +104,7 @@ mod tests {
         let mut app = App::new();
         app.add_plugins((
             MinimalPlugins,
-            FeaturePlugin::<crate::Feature>::default(),
+            FeaturePlugin::new(crate::Feature::MANIFEST),
             vmux_command::CommandRuntimePlugin,
             vmux_command::CommandMessagePlugin {
                 registrations: &[BookmarkToggleActiveCommand::COMMAND_MESSAGE],

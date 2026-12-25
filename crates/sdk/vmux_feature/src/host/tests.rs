@@ -279,15 +279,16 @@ struct Fixture {
 
 struct DeclaredFeature;
 
-impl crate::manifest::FeatureManifestSource for DeclaredFeature {
-    const SOURCE: &'static str =
-        r#"(flags: [(key: "declared.flag", class: Config, default: false)])"#;
-
-    fn cache() -> &'static std::sync::OnceLock<crate::manifest::FeatureManifest> {
-        static CACHE: std::sync::OnceLock<crate::manifest::FeatureManifest> =
-            std::sync::OnceLock::new();
-        &CACHE
-    }
+impl DeclaredFeature {
+    const MANIFEST: crate::manifest::FeatureDeclaration<Self> =
+        crate::manifest::FeatureDeclaration::new(
+            r#"(flags: [(key: "declared.flag", class: Config, default: false)])"#,
+            || {
+                static CACHE: std::sync::OnceLock<crate::manifest::FeatureManifest> =
+                    std::sync::OnceLock::new();
+                &CACHE
+            },
+        );
 }
 
 impl Fixture {
@@ -415,7 +416,7 @@ fn inspector_includes_published_and_declared_flags_without_staging_defaults() {
     let mut fixture = Fixture::new(&server);
     fixture.app.add_plugins((
         crate::RegistryPlugin,
-        crate::manifest::FeaturePlugin::<DeclaredFeature>::default(),
+        crate::manifest::FeaturePlugin::new(DeclaredFeature::MANIFEST),
     ));
     let source = fixture
         .app
@@ -433,7 +434,7 @@ fn inspector_includes_published_and_declared_flags_without_staging_defaults() {
         source,
         0,
         scope,
-        &<DeclaredFeature as crate::manifest::FeatureManifestSource>::manifest().flags[0],
+        &DeclaredFeature::MANIFEST.manifest().flags[0],
     ));
     fixture.wait_for_request(&server);
     server.release.send(()).unwrap();

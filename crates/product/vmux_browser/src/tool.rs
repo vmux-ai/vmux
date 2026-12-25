@@ -99,7 +99,7 @@ impl Plugin for BrowserToolPlugin {
         app.world_mut()
             .get_resource_or_insert_with(|| BrowserToolEnvConfig::from(ProcessBrowserToolEnv));
         app.add_plugins((
-            FeaturePlugin::<crate::Feature>::default(),
+            FeaturePlugin::new(crate::Feature::MANIFEST),
             observe::ObserveToolPlugin,
             interact::InteractToolPlugin,
             ToolInputPlugin::<BrowserNavigateTool>::default(),

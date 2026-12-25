@@ -764,7 +764,11 @@ impl Inventory {
         }
         if call.args.len() == 1
             && method == "new"
-            && owner.key == "crates/sdk/vmux_ecs/src/search.rs||struct:SearchPlugin"
+            && matches!(
+                owner.key.as_str(),
+                "crates/sdk/vmux_ecs/src/search.rs||struct:SearchPlugin"
+                    | "crates/sdk/vmux_feature/src/manifest.rs||struct:FeaturePlugin"
+            )
             && matches!(&call.args[0], syn::Expr::Path(_))
         {
             return true;

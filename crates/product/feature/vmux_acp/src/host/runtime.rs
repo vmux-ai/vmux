@@ -29,7 +29,7 @@ pub(super) struct RuntimePlugin;
 impl bevy_app::prelude::Plugin for RuntimePlugin {
     fn build(&self, app: &mut App) {
         app.add_plugins((
-            FeaturePlugin::<crate::Feature>::default(),
+            FeaturePlugin::new(crate::Feature::MANIFEST),
             crate::policy::PolicyPlugin,
         ));
         app.add_plugins((

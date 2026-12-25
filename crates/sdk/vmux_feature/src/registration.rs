@@ -8,7 +8,7 @@ pub struct FeaturePagePlugin;
 impl Plugin for FeaturePagePlugin {
     fn build(&self, app: &mut App) {
         app.add_plugins((
-            crate::manifest::FeaturePlugin::<Feature>::default(),
+            crate::manifest::FeaturePlugin::new(Feature::MANIFEST),
             crate::ui::FeaturesPage::plugin(),
         ));
         #[cfg(not(target_os = "ios"))]

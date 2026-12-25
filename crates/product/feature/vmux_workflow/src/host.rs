@@ -19,7 +19,7 @@ pub struct WorkflowPagePlugin;
 impl Plugin for WorkflowPagePlugin {
     fn build(&self, app: &mut App) {
         app.add_plugins((
-            FeaturePlugin::<crate::Feature>::default(),
+            FeaturePlugin::new(crate::Feature::MANIFEST),
             HostedUiPlugin::<WorkflowSession>::new(Self::manifest()),
             UiIpcEventPlugin::<(
                 WorkflowRefreshRequest,

@@ -5,7 +5,7 @@ pub use crx::ChromeExtensionId;
 #[cfg(feature = "host")]
 pub use host::ExtensionPlugin as ExtensionHostPlugin;
 #[cfg(feature = "host")]
-pub use host::method::{ExtensionMethod, ExtensionMethodAppExt, ExtensionMethodRegistration};
+pub use host::method::{ExtensionMethod, ExtensionMethodPlugin, ExtensionMethodRegistration};
 #[cfg(feature = "host")]
 pub use install::{ExtensionInstallCompleted, ExtensionInstallRequest};
 #[cfg(feature = "host")]

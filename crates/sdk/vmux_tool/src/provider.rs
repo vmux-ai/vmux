@@ -1,7 +1,7 @@
 use crate::state::ToolProvider;
 use bevy_ecs::prelude::Component;
 
-use vmux_feature::manifest::{FeatureId, FeatureManifestSource};
+use vmux_feature::manifest::FeatureId;
 
 #[derive(Component, Clone, Debug, PartialEq, Eq)]
 pub struct ToolProviderId(pub ToolProvider);
@@ -13,7 +13,7 @@ pub struct ToolProviderBinding {
 }
 
 impl ToolProviderBinding {
-    pub fn new<M: FeatureManifestSource>(index: usize) -> Self {
+    pub fn new<M: 'static>(index: usize) -> Self {
         Self {
             feature: FeatureId::of::<M>(),
             index,

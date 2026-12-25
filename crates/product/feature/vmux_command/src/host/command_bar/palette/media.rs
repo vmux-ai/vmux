@@ -35,10 +35,14 @@ impl Plugin for PaletteMediaPlugin {
                 CommandPaletteMediaActivateRequest,
                 CommandPaletteMediaDismissRequest,
             )>::default(),
-            CommandBindingPlugin::<CommandBarMediaNextBinding>::default(),
-            CommandBindingPlugin::<CommandBarMediaPreviousBinding>::default(),
-            CommandBindingPlugin::<CommandBarMediaChooseBinding>::default(),
-            CommandBindingPlugin::<CommandBarMediaDismissBinding>::default(),
+            CommandBindingPlugin {
+                registrations: &[
+                    CommandBarMediaNextBinding::COMMAND_BINDING,
+                    CommandBarMediaPreviousBinding::COMMAND_BINDING,
+                    CommandBarMediaChooseBinding::COMMAND_BINDING,
+                    CommandBarMediaDismissBinding::COMMAND_BINDING,
+                ],
+            },
         ))
         .add_observer(update)
         .add_observer(remove_attachment)

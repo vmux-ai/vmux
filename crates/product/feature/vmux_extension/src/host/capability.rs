@@ -80,10 +80,8 @@ impl CapabilityMatrix {
 
     #[cfg(test)]
     pub fn embedded() -> Result<Self, String> {
-        Self::from_manifest(
-            <crate::Feature as vmux_feature::manifest::FeatureManifestSource>::manifest(),
-        )?
-        .ok_or_else(|| "browser feature manifest has no extension policy".to_string())
+        Self::from_manifest(crate::Feature::MANIFEST.manifest())?
+            .ok_or_else(|| "browser feature manifest has no extension policy".to_string())
     }
 }
 

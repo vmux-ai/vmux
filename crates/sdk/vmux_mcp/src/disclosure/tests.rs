@@ -11,7 +11,7 @@ use serde_json::{Value, json};
 use vmux_api::protocol::{AgentNotify, AgentPayload, AgentRequest, ProcessId};
 use vmux_ecs::ProcessAnchor;
 use vmux_ecs::cli::CliWake;
-use vmux_feature::manifest::{FeatureManifest, FeatureManifestSource, FeaturePlugin};
+use vmux_feature::manifest::{FeatureManifest, FeaturePlugin};
 use vmux_tool::{AddedTool, ToolCommand, ToolDispatchSet};
 
 use crate::disclosure::ToolDisclosureMode;
@@ -19,7 +19,7 @@ use crate::protocol::{McpConfig, McpInput, McpOutput, McpPlugin, McpRuntime, Mcp
 
 struct SampleFeature;
 
-impl FeatureManifestSource for SampleFeature {
+impl SampleFeature {
     const SOURCE: &'static str = r#"(
         tools: [
             (
@@ -72,11 +72,6 @@ impl FeatureManifestSource for SampleFeature {
             ),
         ],
     )"#;
-
-    fn cache() -> &'static std::sync::OnceLock<FeatureManifest> {
-        static CACHE: std::sync::OnceLock<FeatureManifest> = std::sync::OnceLock::new();
-        &CACHE
-    }
 }
 
 #[vmux_tool::input]
@@ -95,7 +90,7 @@ struct SampleToolPlugin;
 impl Plugin for SampleToolPlugin {
     fn build(&self, app: &mut App) {
         app.add_plugins((
-            FeaturePlugin::<SampleFeature>::default(),
+            FeaturePlugin::<SampleFeature>::from_source(SampleFeature::SOURCE),
             vmux_tool::ToolInputPlugin::<SimulatorTapTool>::default(),
         ))
         .init_resource::<CapturedCommands>()
@@ -154,7 +149,7 @@ impl McpHarness {
             .insert_resource(CliWake::current())
             .add_plugins((
                 vmux_feature::RegistryPlugin,
-                FeaturePlugin::<crate::Feature>::default(),
+                FeaturePlugin::new(crate::Feature::MANIFEST),
                 vmux_tool::ToolRegistryPlugin,
                 McpPlugin,
                 SampleToolPlugin,

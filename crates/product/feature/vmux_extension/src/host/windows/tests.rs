@@ -22,7 +22,7 @@ impl Fixture {
     fn new(model: ExtensionModel) -> Self {
         let mut app = App::new();
         app.add_plugins((
-            crate::host::method::ExtensionMethodPlugin,
+            crate::host::method::ExtensionMethodRuntimePlugin,
             ExtensionWindowsPlugin,
         ))
         .add_message::<popup::OpenRequest>()

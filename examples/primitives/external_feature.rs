@@ -1,7 +1,7 @@
 use bevy_ecs::prelude::*;
 use dioxus::prelude::*;
 use vmux_app::manifest::{
-    CompositionPlugin, FeatureManifest, FeatureManifestSource, FeaturePlugin, Profile, Registry,
+    CompositionPlugin, FeatureDeclaration, FeatureManifest, FeaturePlugin, Profile, Registry,
 };
 use vmux_app::prelude::*;
 
@@ -137,7 +137,8 @@ fn on_evaluate_manifest(
             eval.detail = format!("Parse error: {error}");
         }
         Ok(manifest) => {
-            let storage_id = StorageFeature::registered(&registry)
+            let storage_id = StorageFeature::MANIFEST
+                .registered(&registry)
                 .and_then(|m| m.metadata.as_ref())
                 .map(|m| m.id.as_str())
                 .unwrap_or("");
@@ -184,8 +185,8 @@ fn publish_state(
         .unwrap_or_else(|| "headless".into());
     let mut features = Vec::new();
     for manifest in [
-        StorageFeature::registered(&registry),
-        NotesFeature::registered(&registry),
+        StorageFeature::MANIFEST.registered(&registry),
+        NotesFeature::MANIFEST.registered(&registry),
     ]
     .into_iter()
     .flatten()
@@ -228,21 +229,21 @@ fn publish_state(
 // Provider feature declaring the `storage.files` capability.
 struct StorageFeature;
 
-impl FeatureManifestSource for StorageFeature {
+impl StorageFeature {
     const SOURCE: &'static str = r#"(
         metadata: Some((id: "example.storage", version: "1.2.0", provides: ["storage.files"])),
     )"#;
 
-    fn cache() -> &'static std::sync::OnceLock<FeatureManifest> {
+    const MANIFEST: FeatureDeclaration<Self> = FeatureDeclaration::new(Self::SOURCE, || {
         static CACHE: std::sync::OnceLock<FeatureManifest> = std::sync::OnceLock::new();
         &CACHE
-    }
+    });
 }
 
 // Consumer feature requiring `example.storage`, `storage.files`, and `data.write`.
 struct NotesFeature;
 
-impl FeatureManifestSource for NotesFeature {
+impl NotesFeature {
     const SOURCE: &'static str = r#"(
         metadata: Some((
             id: "example.notes",
@@ -258,10 +259,10 @@ impl FeatureManifestSource for NotesFeature {
         commands: [(id: "notes.create", label: "Create Note", group: "Notes")],
     )"#;
 
-    fn cache() -> &'static std::sync::OnceLock<FeatureManifest> {
+    const MANIFEST: FeatureDeclaration<Self> = FeatureDeclaration::new(Self::SOURCE, || {
         static CACHE: std::sync::OnceLock<FeatureManifest> = std::sync::OnceLock::new();
         &CACHE
-    }
+    });
 }
 
 const CANDIDATE_VALID: &str = r#"(

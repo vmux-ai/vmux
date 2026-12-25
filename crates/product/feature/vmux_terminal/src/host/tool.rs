@@ -20,7 +20,7 @@ pub struct TerminalToolPlugin;
 impl Plugin for TerminalToolPlugin {
     fn build(&self, app: &mut App) {
         app.add_plugins((
-            FeaturePlugin::<crate::Feature>::default(),
+            FeaturePlugin::new(crate::Feature::MANIFEST),
             TerminalCliPlugin,
             ToolInputPlugin::<Run>::default(),
             ToolInputPlugin::<ReadTerminal>::default(),

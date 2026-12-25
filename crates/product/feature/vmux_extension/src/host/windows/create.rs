@@ -8,7 +8,7 @@ use crate::platform::{ExtensionPlatform, Host};
 
 use super::super::manager_page::popup;
 use super::super::method::{
-    ExtensionApiSet, ExtensionMethodAppExt, ExtensionRequest, ExtensionResponse,
+    ExtensionApiSet, ExtensionMethodPlugin, ExtensionRequest, ExtensionResponse,
 };
 use super::super::model::{
     ExtensionModel, ExtensionModelEvent, ExtensionWindowId, VirtualWindowModelEvent,
@@ -24,12 +24,13 @@ pub(super) struct CreatePlugin;
 
 impl Plugin for CreatePlugin {
     fn build(&self, app: &mut App) {
-        app.register_extension_method::<CreateMethod>().add_systems(
-            Update,
-            create
-                .in_set(ExtensionApiSet::Handle)
-                .run_if(any_with_component::<CreateMethod>),
-        );
+        app.add_plugins(ExtensionMethodPlugin::<CreateMethod>::default())
+            .add_systems(
+                Update,
+                create
+                    .in_set(ExtensionApiSet::Handle)
+                    .run_if(any_with_component::<CreateMethod>),
+            );
     }
 }
 

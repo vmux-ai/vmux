@@ -3,7 +3,7 @@ use std::time::{SystemTime, UNIX_EPOCH};
 
 use super::*;
 use crate::flag::{Configuration, Context as FlagContext, Subject, SubjectKind};
-use crate::manifest::FeatureManifestSource;
+use crate::manifest::FeatureDeclaration;
 use crate::runtime::Lease;
 use crate::snapshot::Document;
 use crate::{Current, Definition, Tick};
@@ -11,14 +11,13 @@ use vmux_test::{MockHttpRequests, MockHttpServer, TestAppExt, TestJobWake};
 
 struct FixtureFeature;
 
-impl FeatureManifestSource for FixtureFeature {
-    const SOURCE: &'static str = r#"(flags:[(key:"account.cloud",default:false)])"#;
-
-    fn cache() -> &'static std::sync::OnceLock<crate::manifest::FeatureManifest> {
-        static CACHE: std::sync::OnceLock<crate::manifest::FeatureManifest> =
-            std::sync::OnceLock::new();
-        &CACHE
-    }
+impl FixtureFeature {
+    const MANIFEST: FeatureDeclaration<Self> =
+        FeatureDeclaration::new(r#"(flags:[(key:"account.cloud",default:false)])"#, || {
+            static CACHE: std::sync::OnceLock<crate::manifest::FeatureManifest> =
+                std::sync::OnceLock::new();
+            &CACHE
+        });
 }
 
 pub(crate) struct Server {
@@ -59,7 +58,7 @@ impl Fixture {
             crate::FeaturePlugin,
             crate::clock::ClockPlugin,
             HttpPlugin,
-            crate::manifest::FeaturePlugin::<FixtureFeature>::default(),
+            crate::manifest::FeaturePlugin::new(FixtureFeature::MANIFEST),
         ));
         let source = app
             .world_mut()
@@ -94,7 +93,7 @@ impl Fixture {
                 source,
                 0,
                 scope,
-                &FixtureFeature::manifest().flags[0],
+                &FixtureFeature::MANIFEST.manifest().flags[0],
             ))
             .id();
         Self {

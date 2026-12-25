@@ -5,11 +5,11 @@ use vmux_flag::{
 };
 
 use super::*;
-use crate::manifest::{FeatureManifest, FeatureManifestSource, FeaturePlugin};
+use crate::manifest::{FeatureManifest, FeaturePlugin};
 
 struct GatedFeature;
 
-impl FeatureManifestSource for GatedFeature {
+impl GatedFeature {
     const SOURCE: &'static str = r#"(
         name: "gated_demo",
         flag: Some("demo.root"),
@@ -73,11 +73,6 @@ impl FeatureManifestSource for GatedFeature {
             ),
         ],
     )"#;
-
-    fn cache() -> &'static std::sync::OnceLock<FeatureManifest> {
-        static CACHE: std::sync::OnceLock<FeatureManifest> = std::sync::OnceLock::new();
-        &CACHE
-    }
 }
 
 #[test]
@@ -115,7 +110,7 @@ fn manifest_flags_auto_register_and_reactively_gate_surfaces_without_restart() {
     let mut app = App::new();
     app.add_plugins((
         crate::RegistryPlugin,
-        FeaturePlugin::<GatedFeature>::default(),
+        FeaturePlugin::<GatedFeature>::from_source(GatedFeature::SOURCE),
         FlagPlugin,
         ManifestFlagGatePlugin,
     ));
@@ -227,7 +222,7 @@ fn manifest_flags_auto_register_and_reactively_gate_surfaces_without_restart() {
 
 struct ConciseManifestFeature;
 
-impl FeatureManifestSource for ConciseManifestFeature {
+impl ConciseManifestFeature {
     const SOURCE: &'static str = r#"(
         name: "concise_demo",
         flags: [
@@ -275,11 +270,6 @@ impl FeatureManifestSource for ConciseManifestFeature {
             ),
         ],
     )"#;
-
-    fn cache() -> &'static std::sync::OnceLock<FeatureManifest> {
-        static CACHE: std::sync::OnceLock<FeatureManifest> = std::sync::OnceLock::new();
-        &CACHE
-    }
 }
 
 #[test]
@@ -329,7 +319,7 @@ fn manifest_only_flag_registers_and_gates_surfaces() {
     let mut app = App::new();
     app.add_plugins((
         crate::RegistryPlugin,
-        FeaturePlugin::<ConciseManifestFeature>::default(),
+        FeaturePlugin::<ConciseManifestFeature>::from_source(ConciseManifestFeature::SOURCE),
         FlagPlugin,
         ManifestFlagGatePlugin,
     ));

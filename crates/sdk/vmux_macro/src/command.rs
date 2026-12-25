@@ -46,9 +46,12 @@ pub(crate) fn expand(args: TokenStream, input: DeriveInput) -> syn::Result<Token
             Ok(quote! {
                 #input
 
-                impl ::vmux_feature::FeatureCommandBinding for #ident {
-                    const REGISTRATION: ::vmux_feature::CommandBindingRegistration =
-                        ::vmux_feature::CommandBindingRegistration::of::<#owner>(::core::option::Option::None);
+                impl #ident {
+                    pub const COMMAND_BINDING: ::vmux_command::CommandBindingRegistration =
+                        ::vmux_command::CommandBindingRegistration::of::<#ident, #owner>(
+                            #owner::MANIFEST,
+                            ::core::option::Option::None,
+                        );
                 }
             })
         }
@@ -193,15 +196,19 @@ mod tests {
     }
 
     #[test]
-    fn binding_macros_emit_feature_command_binding_without_feature_inventory() {
+    fn binding_macros_emit_command_binding_registration_without_custom_traits_or_inventory() {
         let unit: DeriveInput = parse_quote! {
             struct OpenSettingsBinding;
         };
         let unit_output = expand(quote!(), unit).unwrap().to_string();
         assert!(
-            unit_output
-                .contains("impl :: vmux_feature :: FeatureCommandBinding for OpenSettingsBinding")
+            unit_output.contains(
+                "pub const COMMAND_BINDING : :: vmux_command :: CommandBindingRegistration"
+            )
         );
+        assert!(unit_output.contains("TryFrom < & str > for OpenSettingsBinding"));
+        assert!(!unit_output.contains("FeatureCommandBinding"));
+        assert!(!unit_output.contains("CommandBinding for"));
         assert!(!unit_output.contains("inventory"));
 
         let manual: DeriveInput = parse_quote! {
@@ -209,9 +216,11 @@ mod tests {
         };
         let manual_output = expand(quote!(binding), manual).unwrap().to_string();
         assert!(
-            manual_output
-                .contains("impl :: vmux_feature :: FeatureCommandBinding for ChoiceBinding")
+            manual_output.contains(
+                "pub const COMMAND_BINDING : :: vmux_command :: CommandBindingRegistration"
+            )
         );
+        assert!(!manual_output.contains("FeatureCommandBinding"));
         assert!(!manual_output.contains("inventory"));
     }
 }

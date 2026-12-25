@@ -4,25 +4,26 @@ use std::time::{Duration, Instant};
 use super::*;
 use crate::cache::{CachePlugin, Location, Store};
 use crate::flag::{Context, Source};
-use crate::manifest::{FeatureManifestOwner, FeatureManifestSource};
+use crate::manifest::{FeatureDeclaration, FeatureManifestOwner};
 use crate::{EvaluationFailure, Generation, Receive, Tick};
 
 struct Feature;
 
-impl FeatureManifestSource for Feature {
-    const SOURCE: &'static str = r#"(
+impl Feature {
+    const MANIFEST: FeatureDeclaration<Self> = FeatureDeclaration::new(
+        r#"(
         flags: [(key: "experiment.navigation", class: Experiment,
             default: "control", owner: "Navigation",
             expiry: "2027-06-01T00:00:00Z"),
             (key: "remote.live", default: true,
             owner: "Remote", expiry: "2027-06-01T00:00:00Z", offline: RetainOff)]
-    )"#;
-
-    fn cache() -> &'static std::sync::OnceLock<crate::manifest::FeatureManifest> {
-        static CACHE: std::sync::OnceLock<crate::manifest::FeatureManifest> =
-            std::sync::OnceLock::new();
-        &CACHE
-    }
+    )"#,
+        || {
+            static CACHE: std::sync::OnceLock<crate::manifest::FeatureManifest> =
+                std::sync::OnceLock::new();
+            &CACHE
+        },
+    );
 }
 
 struct Fixture {
@@ -43,7 +44,7 @@ impl Fixture {
             vmux_job::JobsPlugin,
             crate::FeaturePlugin,
             CachePlugin,
-            crate::manifest::FeaturePlugin::<Feature>::default(),
+            crate::manifest::FeaturePlugin::new(Feature::MANIFEST),
         ));
         let source = app
             .world_mut()
@@ -72,7 +73,7 @@ impl Fixture {
                 },
             ))
             .id();
-        let declaration = &Feature::manifest().flags[0];
+        let declaration = &Feature::MANIFEST.manifest().flags[0];
         let evaluation = app
             .world_mut()
             .spawn(Definition::bundle(provider, source, 0, scope, declaration))
@@ -84,7 +85,7 @@ impl Fixture {
                 source,
                 1,
                 scope,
-                &Feature::manifest().flags[1],
+                &Feature::MANIFEST.manifest().flags[1],
             ))
             .id();
         app.world_mut().write_message(Tick(1000));

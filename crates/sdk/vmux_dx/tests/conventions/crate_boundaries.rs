@@ -272,7 +272,7 @@ impl DisclosureCatalog<'_, '_> {
 
     let good = r#"
 fn meta_tools() -> Vec<ToolDefinition> {
-    <crate::Feature as vmux_feature::manifest::FeatureManifestSource>::manifest()
+    crate::Feature::MANIFEST.manifest()
         .tools
         .iter()
         .map(ToolDefinition::from)

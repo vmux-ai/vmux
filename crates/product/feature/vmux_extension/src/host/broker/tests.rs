@@ -34,7 +34,7 @@ impl Fixture {
     fn new(server: ExtensionBridgeServer, scheduler: Option<ConformanceWakeScheduler>) -> Self {
         let mut app = App::new();
         app.add_plugins((
-            crate::host::method::ExtensionMethodPlugin,
+            crate::host::method::ExtensionMethodRuntimePlugin,
             ExtensionWindowsPlugin,
             ExtensionTabsPlugin,
             ExtensionBrokerPlugin,
