@@ -1,5 +1,6 @@
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
+use bevy_ecs::query::QueryData;
 use vmux_api::protocol::{AgentQueryResult, ClientMessage};
 use vmux_ecs::service::ServiceRequest;
 use vmux_inspect::{
@@ -32,79 +33,85 @@ impl Plugin for ToolAnswerPlugin {
     }
 }
 
+#[derive(QueryData)]
+struct PendingReply {
+    entity: Entity,
+    reply: &'static PendingToolReply,
+}
+
 fn runtimes(
     mut responses: MessageReader<InspectRuntimesResponse>,
-    pending: Query<(Entity, &PendingToolReply)>,
+    pending: Query<PendingReply>,
     mut service_requests: MessageWriter<ServiceRequest>,
     mut commands: Commands,
 ) {
     for resp in responses.read() {
-        let Some((entity, reply)) = pending
+        let Some(row) = pending
             .iter()
-            .find(|(_, item)| item.correlation_id == resp.correlation_id)
+            .find(|item| item.reply.correlation_id == resp.correlation_id)
         else {
             continue;
         };
         let payload = serde_json::to_string(&resp.runtimes).map_err(|error| error.to_string());
         service_requests.write(ServiceRequest(ClientMessage::AgentQueryResult(
-            AgentQueryResult::text(reply.request_id, payload),
+            AgentQueryResult::text(row.reply.request_id, payload),
         )));
-        commands.entity(entity).try_despawn();
+        commands.entity(row.entity).try_despawn();
     }
 }
 
 fn graph(
     mut responses: MessageReader<InspectGraphResponse>,
-    pending: Query<(Entity, &PendingToolReply)>,
+    pending: Query<PendingReply>,
     mut service_requests: MessageWriter<ServiceRequest>,
     mut commands: Commands,
 ) {
     for resp in responses.read() {
-        let Some((entity, reply)) = pending
+        let Some(row) = pending
             .iter()
-            .find(|(_, item)| item.correlation_id == resp.correlation_id)
+            .find(|item| item.reply.correlation_id == resp.correlation_id)
         else {
             continue;
         };
         let payload = serde_json::to_string(&resp.graph).map_err(|error| error.to_string());
         service_requests.write(ServiceRequest(ClientMessage::AgentQueryResult(
-            AgentQueryResult::text(reply.request_id, payload),
+            AgentQueryResult::text(row.reply.request_id, payload),
         )));
-        commands.entity(entity).try_despawn();
+        commands.entity(row.entity).try_despawn();
     }
 }
 
 fn world(
     mut responses: MessageReader<InspectWorldResponse>,
-    pending: Query<(Entity, &PendingToolReply)>,
+    pending: Query<PendingReply>,
     mut service_requests: MessageWriter<ServiceRequest>,
     mut commands: Commands,
 ) {
     for resp in responses.read() {
-        let Some((entity, reply)) = pending
+        let Some(row) = pending
             .iter()
-            .find(|(_, item)| item.correlation_id == resp.correlation_id)
+            .find(|item| item.reply.correlation_id == resp.correlation_id)
         else {
             continue;
         };
         let payload = serde_json::to_string(&resp.page).map_err(|error| error.to_string());
         service_requests.write(ServiceRequest(ClientMessage::AgentQueryResult(
-            AgentQueryResult::text(reply.request_id, payload),
+            AgentQueryResult::text(row.reply.request_id, payload),
         )));
-        commands.entity(entity).try_despawn();
+        commands.entity(row.entity).try_despawn();
     }
 }
 
 fn entity(
     mut responses: MessageReader<InspectEntityResponse>,
-    pending: Query<(Entity, &PendingToolReply)>,
+    pending: Query<PendingReply>,
     mut service_requests: MessageWriter<ServiceRequest>,
     mut commands: Commands,
 ) {
     for resp in responses.read() {
-        let Some((entity, reply)) = pending
+        let Some(row) = pending
             .iter()
-            .find(|(_, item)| item.correlation_id == resp.correlation_id)
+            .find(|item| item.reply.correlation_id == resp.correlation_id)
         else {
             continue;
         };
@@ -114,22 +121,22 @@ fn entity(
             .ok_or_else(|| "entity not found".to_string())
             .and_then(|detail| serde_json::to_string(detail).map_err(|error| error.to_string()));
         service_requests.write(ServiceRequest(ClientMessage::AgentQueryResult(
-            AgentQueryResult::text(reply.request_id, payload),
+            AgentQueryResult::text(row.reply.request_id, payload),
         )));
-        commands.entity(entity).try_despawn();
+        commands.entity(row.entity).try_despawn();
     }
 }
 
 fn resource(
     mut responses: MessageReader<InspectResourceResponse>,
-    pending: Query<(Entity, &PendingToolReply)>,
+    pending: Query<PendingReply>,
     mut service_requests: MessageWriter<ServiceRequest>,
     mut commands: Commands,
 ) {
     for resp in responses.read() {
-        let Some((entity, reply)) = pending
+        let Some(row) = pending
             .iter()
-            .find(|(_, item)| item.correlation_id == resp.correlation_id)
+            .find(|item| item.reply.correlation_id == resp.correlation_id)
         else {
             continue;
         };
@@ -139,22 +146,22 @@ fn resource(
             .ok_or_else(|| "resource not found".to_string())
             .and_then(|detail| serde_json::to_string(detail).map_err(|error| error.to_string()));
         service_requests.write(ServiceRequest(ClientMessage::AgentQueryResult(
-            AgentQueryResult::text(reply.request_id, payload),
+            AgentQueryResult::text(row.reply.request_id, payload),
         )));
-        commands.entity(entity).try_despawn();
+        commands.entity(row.entity).try_despawn();
     }
 }
 
 fn snapshot_capture(
     mut responses: MessageReader<InspectSnapshotCaptured>,
-    pending: Query<(Entity, &PendingToolReply)>,
+    pending: Query<PendingReply>,
     mut service_requests: MessageWriter<ServiceRequest>,
     mut commands: Commands,
 ) {
     for resp in responses.read() {
-        let Some((entity, reply)) = pending
+        let Some(row) = pending
             .iter()
-            .find(|(_, item)| item.correlation_id == resp.correlation_id)
+            .find(|item| item.reply.correlation_id == resp.correlation_id)
         else {
             continue;
         };
@@ -164,43 +171,43 @@ fn snapshot_capture(
             .map_err(Clone::clone)
             .and_then(|summary| serde_json::to_string(summary).map_err(|error| error.to_string()));
         service_requests.write(ServiceRequest(ClientMessage::AgentQueryResult(
-            AgentQueryResult::text(reply.request_id, payload),
+            AgentQueryResult::text(row.reply.request_id, payload),
         )));
-        commands.entity(entity).try_despawn();
+        commands.entity(row.entity).try_despawn();
     }
 }
 
 fn snapshot_list(
     mut responses: MessageReader<InspectSnapshotsListed>,
-    pending: Query<(Entity, &PendingToolReply)>,
+    pending: Query<PendingReply>,
     mut service_requests: MessageWriter<ServiceRequest>,
     mut commands: Commands,
 ) {
     for resp in responses.read() {
-        let Some((entity, reply)) = pending
+        let Some(row) = pending
             .iter()
-            .find(|(_, item)| item.correlation_id == resp.correlation_id)
+            .find(|item| item.reply.correlation_id == resp.correlation_id)
         else {
             continue;
         };
         let payload = serde_json::to_string(&resp.snapshots).map_err(|error| error.to_string());
         service_requests.write(ServiceRequest(ClientMessage::AgentQueryResult(
-            AgentQueryResult::text(reply.request_id, payload),
+            AgentQueryResult::text(row.reply.request_id, payload),
         )));
-        commands.entity(entity).try_despawn();
+        commands.entity(row.entity).try_despawn();
     }
 }
 
 fn diff(
     mut responses: MessageReader<InspectDiffPrepared>,
-    pending: Query<(Entity, &PendingToolReply)>,
+    pending: Query<PendingReply>,
     mut service_requests: MessageWriter<ServiceRequest>,
     mut commands: Commands,
 ) {
     for resp in responses.read() {
-        let Some((entity, reply)) = pending
+        let Some(row) = pending
             .iter()
-            .find(|(_, item)| item.correlation_id == resp.correlation_id)
+            .find(|item| item.reply.correlation_id == resp.correlation_id)
         else {
             continue;
         };
@@ -213,29 +220,29 @@ fn diff(
                 serde_json::to_string(&result).map_err(|error| error.to_string())
             });
         service_requests.write(ServiceRequest(ClientMessage::AgentQueryResult(
-            AgentQueryResult::text(reply.request_id, payload),
+            AgentQueryResult::text(row.reply.request_id, payload),
         )));
-        commands.entity(entity).try_despawn();
+        commands.entity(row.entity).try_despawn();
     }
 }
 
 fn trace(
     mut responses: MessageReader<InspectTraceQueryResponse>,
-    pending: Query<(Entity, &PendingToolReply)>,
+    pending: Query<PendingReply>,
     mut service_requests: MessageWriter<ServiceRequest>,
     mut commands: Commands,
 ) {
     for resp in responses.read() {
-        let Some((entity, reply)) = pending
+        let Some(row) = pending
             .iter()
-            .find(|(_, item)| item.correlation_id == resp.correlation_id)
+            .find(|item| item.reply.correlation_id == resp.correlation_id)
         else {
             continue;
         };
         let payload = serde_json::to_string(&resp.page).map_err(|error| error.to_string());
         service_requests.write(ServiceRequest(ClientMessage::AgentQueryResult(
-            AgentQueryResult::text(reply.request_id, payload),
+            AgentQueryResult::text(row.reply.request_id, payload),
         )));
-        commands.entity(entity).try_despawn();
+        commands.entity(row.entity).try_despawn();
     }
 }

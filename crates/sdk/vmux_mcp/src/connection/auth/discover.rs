@@ -2,7 +2,7 @@ use bevy::prelude::*;
 use vmux_ecs::{IoTask, TaskError};
 
 use super::super::{CatalogServerRule, McpCatalogServer};
-use super::{Active, Idle, Phase, PhaseState, PrimaryFailure, Stage};
+use super::{ActiveIdle, Phase, PhaseState, PrimaryFailure, Stage};
 use crate::mcp_config::{McpConfigLoaded, McpConfigStore};
 use crate::oauth::{
     AuthorizationServer, ClientRegistration, OauthCallback as CallbackListener,
@@ -33,7 +33,7 @@ fn inspect(
             Option<&McpConfigLoaded>,
             Option<&TaskError<McpConfigLoaded>>,
         ),
-        (With<Active>, Idle),
+        ActiveIdle,
     >,
     mut commands: Commands,
 ) {
@@ -83,7 +83,7 @@ fn bind(
             Option<&CallbackListener>,
             Option<&TaskError<CallbackListener>>,
         ),
-        (With<Active>, Idle),
+        ActiveIdle,
     >,
     mut commands: Commands,
 ) {
@@ -107,10 +107,7 @@ fn bind(
 }
 
 fn client(
-    requests: Query<
-        (Entity, &PhaseState, Option<&Http>, Option<&TaskError<Http>>),
-        (With<Active>, Idle),
-    >,
+    requests: Query<(Entity, &PhaseState, Option<&Http>, Option<&TaskError<Http>>), ActiveIdle>,
     mut commands: Commands,
 ) {
     for (entity, phase, result, error) in &requests {
@@ -142,7 +139,7 @@ fn protected(
             Option<&ProtectedResource>,
             Option<&TaskError<ProtectedResource>>,
         ),
-        (With<Active>, Idle),
+        ActiveIdle,
     >,
     mut commands: Commands,
 ) {
@@ -179,7 +176,7 @@ fn authorization(
             Option<&AuthorizationServer>,
             Option<&TaskError<AuthorizationServer>>,
         ),
-        (With<Active>, Idle),
+        ActiveIdle,
     >,
     mut commands: Commands,
 ) {
@@ -229,7 +226,7 @@ fn register(
             Option<&ClientRegistration>,
             Option<&TaskError<ClientRegistration>>,
         ),
-        (With<Active>, Idle),
+        ActiveIdle,
     >,
     mut commands: Commands,
 ) {

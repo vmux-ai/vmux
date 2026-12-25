@@ -8,7 +8,7 @@ use vmux_job::{BlockingTaskFailed, JobSet};
 
 use crate::core::{
     CleanupCompleted, CleanupRequest, ExtensionSet, InstallOwner, InstallRequest, LoadCompleted,
-    LoadRequest, Root, Scope, WriteCompleted, WriteTaskRequest,
+    LoadRequest, RootScope, WriteCompleted, WriteTaskRequest,
 };
 
 use super::jobs::{
@@ -62,7 +62,7 @@ impl Plugin for QueuePlugin {
 
 fn receive_reads(
     mut requests: MessageReader<LoadRequest>,
-    roots: Query<(Entity, &Root, &Scope)>,
+    roots: Query<(Entity, RootScope)>,
     mut completed: MessageWriter<LoadCompleted>,
     mut clock: ResMut<Clock>,
     mut commands: Commands,
@@ -71,9 +71,9 @@ fn receive_reads(
         let ticket = &request.0;
         let directory =
             std::path::PathBuf::from(vmux_path::PathIdentity::resolve(&ticket.directory));
-        if roots.iter().any(|(owner, root, _)| {
+        if roots.iter().any(|(owner, row)| {
             owner != ticket.owner
-                && vmux_path::PathIdentity::resolve(&root.0).as_path() == directory
+                && vmux_path::PathIdentity::resolve(&row.root.0).as_path() == directory
         }) {
             completed.write(LoadCompleted {
                 ticket: ticket.clone(),
@@ -83,7 +83,7 @@ fn receive_reads(
         }
         if !roots
             .get(ticket.owner)
-            .is_ok_and(|(_, root, scope)| root.0 == ticket.directory && scope.0 == *ticket)
+            .is_ok_and(|(_, row)| row.root.0 == ticket.directory && row.scope.0 == *ticket)
         {
             continue;
         }
@@ -103,7 +103,7 @@ fn receive_reads(
 
 fn receive_cleanups(
     mut requests: MessageReader<CleanupRequest>,
-    roots: Query<(&Root, &Scope)>,
+    roots: Query<RootScope>,
     mut clock: ResMut<Clock>,
     mut commands: Commands,
 ) {
@@ -111,7 +111,7 @@ fn receive_cleanups(
         let ticket = &request.ticket;
         if !roots
             .get(ticket.owner)
-            .is_ok_and(|(root, scope)| root.0 == ticket.directory && scope.0 == *ticket)
+            .is_ok_and(|row| row.root.0 == ticket.directory && row.scope.0 == *ticket)
         {
             continue;
         }
@@ -133,7 +133,7 @@ fn receive_cleanups(
 
 fn receive_writes(
     mut requests: MessageReader<WriteTaskRequest>,
-    roots: Query<(&Root, &Scope)>,
+    roots: Query<RootScope>,
     mut clock: ResMut<Clock>,
     mut commands: Commands,
 ) {
@@ -141,7 +141,7 @@ fn receive_writes(
         let ticket = &request.ticket;
         if !roots
             .get(ticket.owner)
-            .is_ok_and(|(root, scope)| root.0 == ticket.directory && scope.0 == *ticket)
+            .is_ok_and(|row| row.root.0 == ticket.directory && row.scope.0 == *ticket)
         {
             continue;
         }
@@ -163,7 +163,7 @@ fn receive_writes(
 
 fn receive_materializations(
     mut requests: MessageReader<MaterializeRequest>,
-    roots: Query<(&Root, &Scope)>,
+    roots: Query<RootScope>,
     mut clock: ResMut<Clock>,
     mut commands: Commands,
 ) {
@@ -171,7 +171,7 @@ fn receive_materializations(
         let ticket = &request.ticket;
         if !roots
             .get(ticket.owner)
-            .is_ok_and(|(root, scope)| root.0 == ticket.directory && scope.0 == *ticket)
+            .is_ok_and(|row| row.root.0 == ticket.directory && row.scope.0 == *ticket)
         {
             continue;
         }
@@ -194,7 +194,7 @@ fn receive_materializations(
 fn start(
     queued: Query<(Entity, &Cwd, &Queued, &Lease, Option<&MaterializeJob>)>,
     active: Query<&Cwd, With<Executing>>,
-    roots: Query<(&Root, &Scope)>,
+    roots: Query<RootScope>,
     installs: Query<(&InstallRequest, &InstallOwner, &vmux_ecs::OperationState)>,
     wake: Option<Res<JobWake>>,
     mut commands: Commands,
@@ -211,7 +211,7 @@ fn start(
     for (_, entity, directory, ticket, materialize) in pending {
         if !roots
             .get(ticket.owner)
-            .is_ok_and(|(root, scope)| root.0 == ticket.directory && scope.0 == *ticket)
+            .is_ok_and(|row| row.root.0 == ticket.directory && row.scope.0 == *ticket)
         {
             commands.entity(entity).despawn();
             continue;

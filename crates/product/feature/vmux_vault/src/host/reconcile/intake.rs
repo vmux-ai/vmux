@@ -2,11 +2,12 @@ use super::super::key::KeyCanceled;
 use super::super::process::{VaultTasks, VaultWake};
 use super::{
     AutomaticMerge, AwaitingChildren, BaselineFile, CapturedLocal, FieldRoot, JsonMergeRequest,
-    KeepLocalEntry, LocalTextMergeRequest, OpaqueConflict, ParentField, ProposedMutation,
-    ReconcileApplying, ReconcileCanceling, ReconcileDone, ReconcileEntry, ReconcileInputs,
-    ReconcileMerging, ReconcilePhase, ReconcileSession, ReconcileSpawning, ReconcileValidating,
-    ReconcileVerifying, RelativePath, RemoteFile, RequireValidRon, ResolvedRon, RonField,
-    RonFieldKey, RonMergeRequest, TomlMergeRequest, UnclassifiedEntry, UnionTextMergeRequest,
+    KeepLocalEntry, LocalTextMergeRequest, MergingReconcileSession, OpaqueConflict, ParentField,
+    ProposedMutation, ReconcileApplying, ReconcileCanceling, ReconcileDone, ReconcileEntry,
+    ReconcileInputs, ReconcileMerging, ReconcilePhase, ReconcileSession, ReconcileSpawning,
+    ReconcileValidating, ReconcileVerifying, RelativePath, RemoteFile, RequireValidRon,
+    ResolvedRon, RonField, RonFieldKey, RonMergeRequest, TomlMergeRequest, UnclassifiedEntry,
+    UnionTextMergeRequest,
 };
 use crate::storage::{EntryKind, LocalEntry, RonMap};
 use bevy_app::prelude::*;
@@ -126,7 +127,7 @@ fn classify_entries(
         ),
         (With<ReconcileEntry>, With<UnclassifiedEntry>),
     >,
-    sessions: Query<&VaultWake, (With<ReconcileSession>, With<ReconcileMerging>)>,
+    sessions: Query<&VaultWake, MergingReconcileSession>,
     tasks: VaultTasks,
     mut commands: Commands,
 ) {
@@ -202,7 +203,7 @@ fn start_ron_merge(
         ),
         (With<ReconcileEntry>, With<RonMergeRequest>),
     >,
-    sessions: Query<&VaultWake, (With<ReconcileSession>, With<ReconcileMerging>)>,
+    sessions: Query<&VaultWake, MergingReconcileSession>,
     tasks: VaultTasks,
     mut commands: Commands,
 ) {

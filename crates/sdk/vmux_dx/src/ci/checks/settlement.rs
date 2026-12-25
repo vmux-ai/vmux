@@ -1,3 +1,4 @@
+use super::super::{ActiveRoot, CiStepInvocation, CiStepInvocationItem};
 use std::collections::BTreeSet;
 
 use bevy_app::{App, Update};
@@ -5,9 +6,7 @@ use bevy_ecs::prelude::*;
 use serde_json::Value;
 use vmux_ecs::cli::CliInvocation;
 
-use super::super::{
-    Completed, Context, EnvText, Io, LatestRead, ReadFilter, ReadRow, Root, Sequence,
-};
+use super::super::{Completed, Context, EnvText, Io, LatestRead, ReadFilter, ReadRow, Sequence};
 use super::{CheckStep, Matrix};
 use crate::Settings;
 use crate::ci::io::fs::{Publish, Written};
@@ -24,12 +23,6 @@ impl bevy_app::Plugin for SettlementPlugin {
                 .in_set(CheckStep::Settle),
         );
     }
-}
-
-#[derive(bevy_ecs::system::SystemParam)]
-struct Results<'w, 's> {
-    record_write_slot_written: Query<'w, 's, ReadRow<Written>, ReadFilter<RecordWriteSlot>>,
-    record_tree_slot_captured: Query<'w, 's, ReadRow<Captured>, ReadFilter<RecordTreeSlot>>,
 }
 
 #[derive(Component)]
@@ -81,21 +74,17 @@ struct RecordTreeSlot;
 #[derive(Component)]
 struct RecordWriteSlot;
 fn record_start(
-    mut requests: Query<
-        '_,
-        '_,
-        (
-            Entity,
-            &'static CliInvocation,
-            &'static Context,
-            &'static Settings,
-            &'static mut Sequence,
-        ),
-        (With<Root>, Without<Record>, Without<Completed>),
-    >,
+    mut requests: Query<'_, '_, CiStepInvocation, (ActiveRoot, Without<Record>)>,
     mut io: Io,
 ) {
-    for (entity, invocation, context, settings, mut sequence) in &mut requests {
+    for CiStepInvocationItem {
+        entity,
+        invocation,
+        context,
+        settings,
+        mut sequence,
+    } in &mut requests
+    {
         if !(invocation.command == "dx.ci.checks-record") {
             continue;
         }
@@ -167,13 +156,13 @@ fn record_write(
             &'static Record,
             &'static mut Sequence,
         ),
-        (With<Root>, Without<RecordWrite>, Without<Completed>),
+        (ActiveRoot, Without<RecordWrite>),
     >,
     mut io: Io,
-    results: Results,
+    record_tree_slot_captured: Query<ReadRow<Captured>, ReadFilter<RecordTreeSlot>>,
 ) {
     for (entity, context, record, mut sequence) in &mut requests {
-        let Some(actual) = LatestRead::from((&results.record_tree_slot_captured, entity))
+        let Some(actual) = LatestRead::from((&record_tree_slot_captured, entity))
             .0
             .map(|c| CapturedText::try_from(c).map(|text| text.0))
         else {
@@ -212,12 +201,12 @@ fn record_write(
     }
 }
 fn record_finish(
-    requests: Query<'_, '_, Entity, (With<Root>, With<RecordWrite>, Without<Completed>)>,
+    requests: Query<'_, '_, Entity, (ActiveRoot, With<RecordWrite>)>,
     mut io: Io,
-    results: Results,
+    record_write_slot_written: Query<ReadRow<Written>, ReadFilter<RecordWriteSlot>>,
 ) {
     for entity in &requests {
-        if LatestRead::from((&results.record_write_slot_written, entity))
+        if LatestRead::from((&record_write_slot_written, entity))
             .0
             .is_some()
         {
@@ -230,7 +219,7 @@ fn gate(
         '_,
         '_,
         (Entity, &'static CliInvocation, &'static Settings),
-        (With<Root>, Without<Verification>, Without<Completed>),
+        (ActiveRoot, Without<Verification>),
     >,
     mut io: Io,
 ) {
@@ -261,10 +250,7 @@ fn gate(
         });
     }
 }
-fn verify(
-    requests: Query<'_, '_, (Entity, &'static Verification), (With<Root>, Without<Completed>)>,
-    mut io: Io,
-) {
+fn verify(requests: Query<'_, '_, (Entity, &'static Verification), ActiveRoot>, mut io: Io) {
     for (entity, verification) in &requests {
         match VerificationCheck::try_from(verification) {
             Ok(_) => {

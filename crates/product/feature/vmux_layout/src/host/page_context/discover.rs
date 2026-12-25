@@ -7,8 +7,7 @@ use crate::host::checkout::{
     BlockingResultData, BlockingResultFilter, Canonicalize, CanonicalizeOutcome, Identify,
     IdentifyOutcome, Inspect, InspectOutcome,
 };
-use crate::presentation::Retiring;
-use crate::tab::Tab;
+use crate::tab::LiveTab;
 use crate::worktree::{CancelCheckout, ManagedWorktreeRoot, SelectBranchCheckout};
 
 use super::state::{
@@ -39,7 +38,7 @@ impl Plugin for DiscoverPlugin {
 
 fn retire(
     pending: Query<&PendingWorkspaceSelection>,
-    tabs: Query<(), (With<Tab>, Without<Retiring>)>,
+    tabs: Query<(), LiveTab>,
     operations: Query<
         (
             Entity,

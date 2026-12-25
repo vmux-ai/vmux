@@ -6,7 +6,7 @@ use vmux_ecs::CommandSet;
 use vmux_ecs::launcher::{HostsLauncher, StackInPaneChosen};
 
 use crate::{
-    pane::{Pane, PaneSplit},
+    pane::LeafPane,
     stack::{CloseStackRequest, Stack},
 };
 
@@ -39,7 +39,7 @@ impl Plugin for LayoutRequestPlugin {
 fn switch_tab(
     trigger: On<vmux_ecs::UiEvent<SwitchTabRequest>>,
     launcher_hosts: Query<&ChildOf, With<HostsLauncher>>,
-    leaf_panes: Query<(Entity, &Children), (With<Pane>, Without<PaneSplit>)>,
+    leaf_panes: Query<(Entity, &Children), LeafPane>,
     stacks: Query<(), (With<Stack>, Without<crate::presentation::Retiring>)>,
     scope: crate::window::WindowScope,
     mut chosen: MessageWriter<StackInPaneChosen>,

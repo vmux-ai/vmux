@@ -1,10 +1,10 @@
+use super::super::{ActiveRoot, CiStepInvocation, CiStepInvocationItem};
 use std::ffi::OsStr;
 
 use bevy_app::{App, Update};
 use bevy_ecs::prelude::*;
-use vmux_ecs::cli::CliInvocation;
 
-use super::super::{Completed, Context, Io, LatestRead, ReadFilter, ReadRow, Root, Sequence};
+use super::super::{Completed, Context, Io, LatestRead, ReadFilter, ReadRow, Sequence};
 use super::PlanStep;
 use crate::Settings;
 use crate::ci::io::fs::{Print, Written};
@@ -66,21 +66,17 @@ struct CheckoutSlot;
 #[derive(Component)]
 struct CheckoutPrintSlot;
 fn checkout_start(
-    mut requests: Query<
-        '_,
-        '_,
-        (
-            Entity,
-            &'static CliInvocation,
-            &'static Context,
-            &'static Settings,
-            &'static mut Sequence,
-        ),
-        (With<Root>, Without<Checkout>, Without<Completed>),
-    >,
+    mut requests: Query<'_, '_, CiStepInvocation, (ActiveRoot, Without<Checkout>)>,
     mut io: Io,
 ) {
-    for (entity, invocation, context, settings, mut sequence) in &mut requests {
+    for CiStepInvocationItem {
+        entity,
+        invocation,
+        context,
+        settings,
+        mut sequence,
+    } in &mut requests
+    {
         if !(invocation.command == "dx.ci.checkout") {
             continue;
         }
@@ -156,7 +152,7 @@ fn checkout_tree(
             &mut CheckoutPhase,
             &mut Sequence,
         ),
-        (With<Root>, Without<Completed>),
+        ActiveRoot,
     >,
     mut io: Io,
     results: Results,
@@ -205,7 +201,7 @@ fn checkout_date(
             &mut CheckoutPhase,
             &mut Sequence,
         ),
-        (With<Root>, Without<Completed>),
+        ActiveRoot,
     >,
     mut io: Io,
     results: Results,
@@ -264,7 +260,7 @@ fn checkout_commit(
             &mut CheckoutPhase,
             &mut Sequence,
         ),
-        (With<Root>, Without<Completed>),
+        ActiveRoot,
     >,
     mut io: Io,
     results: Results,
@@ -324,7 +320,7 @@ fn checkout_finish(
             &mut CheckoutPhase,
             &mut Sequence,
         ),
-        (With<Root>, Without<Completed>),
+        ActiveRoot,
     >,
     mut io: Io,
     results: Results,

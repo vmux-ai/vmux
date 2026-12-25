@@ -6,7 +6,7 @@ use crate::Header;
 use crate::active_pane::ActiveStack;
 use crate::cef::Browser;
 use crate::side_sheet::SideSheet;
-use crate::stack::{ComputeFocusSet, Stack};
+use crate::stack::{ComputeFocusSet, LiveStack, Stack};
 use crate::tab::Tab;
 
 use commit::CommitPlugin;
@@ -123,7 +123,7 @@ fn restore_keyboard_to_stack(
 
 fn focus_chosen_stack_in_pane(
     mut chosen: MessageReader<StackInPaneChosen>,
-    stacks: Query<(), (With<Stack>, Without<Retiring>)>,
+    stacks: Query<(), LiveStack>,
     mut commands: Commands,
 ) {
     for event in chosen.read() {

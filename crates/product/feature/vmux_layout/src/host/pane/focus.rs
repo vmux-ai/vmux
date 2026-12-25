@@ -6,7 +6,7 @@ use vmux_api::input::KeyModifiers;
 use vmux_ecs::LastActivatedAt;
 use vmux_flex::prelude::*;
 
-use super::{FocusRequest, Pane, PaneDrag, PaneSplit};
+use super::{FocusRequest, LeafPane, Pane, PaneDrag};
 use crate::{
     host::command::LayoutRequestSet,
     stack::{ActiveTabParam, LayoutFocus},
@@ -300,7 +300,7 @@ fn initialize_pointer(
 fn from_pointer(
     mut input: PointerFocusInput,
     hierarchy: crate::window::WindowHierarchy,
-    leaf_panes: Query<&ComputedNode, (With<Pane>, Without<PaneSplit>)>,
+    leaf_panes: Query<&ComputedNode, LeafPane>,
     pane_cooldowns: Query<&PaneHoverCooldown>,
     active_tab: ActiveTabParam,
     focus: LayoutFocus,
@@ -348,10 +348,7 @@ fn from_pointer(
 }
 
 fn warp_cursor_to_active(
-    pane_layout: Query<
-        (Entity, &ComputedNode),
-        (With<Pane>, Without<PaneSplit>, With<PendingCursorWarp>),
-    >,
+    pane_layout: Query<(Entity, &ComputedNode), (LeafPane, With<PendingCursorWarp>)>,
     hierarchy: crate::window::WindowHierarchy,
     mut windows: Query<&mut Window>,
     mut commands: Commands,

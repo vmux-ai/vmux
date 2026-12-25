@@ -4,7 +4,7 @@ use vmux_api::ProcessId;
 use vmux_api::protocol::ResolvedTarget;
 use vmux_api::target::TargetSpec;
 
-use crate::pane::{Pane, PaneSplit};
+use crate::pane::{LeafPane, Pane, PaneSplit};
 use crate::protocol::NodeKind;
 use crate::space::{FocusedSpace, Space, SpaceHierarchy, SpaceId};
 use crate::stack::{FocusedStack, Stack};
@@ -199,7 +199,7 @@ impl TabTargets<'_, '_> {
 #[derive(SystemParam)]
 struct PaneTargets<'w, 's> {
     splits: Query<'w, 's, (Entity, Option<&'static Children>), (With<Pane>, With<PaneSplit>)>,
-    leaves: Query<'w, 's, (Entity, Option<&'static Children>), (With<Pane>, Without<PaneSplit>)>,
+    leaves: Query<'w, 's, (Entity, Option<&'static Children>), LeafPane>,
     stacks: Query<'w, 's, (), With<Stack>>,
     process_ids: Query<'w, 's, (&'static ProcessId, &'static ChildOf)>,
     children: Query<'w, 's, &'static Children>,

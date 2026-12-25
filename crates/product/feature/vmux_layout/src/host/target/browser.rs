@@ -4,9 +4,8 @@ use vmux_ecs::terminal::{ProcessExited, Terminal};
 
 use crate::cef::Browser;
 use crate::hosted_page::StackSurface;
-use crate::pane::{Pane, PaneSplit};
-use crate::presentation::Retiring;
-use crate::stack::{LayoutFocus, Stack};
+use crate::pane::LeafPane;
+use crate::stack::{LayoutFocus, LiveStack};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum SiblingDirection {
@@ -52,8 +51,8 @@ impl BrowserTarget {
 
 #[derive(SystemParam)]
 pub struct BrowserTargets<'w, 's> {
-    panes: Query<'w, 's, Entity, (With<Pane>, Without<PaneSplit>)>,
-    stacks: Query<'w, 's, Entity, (With<Stack>, Without<Retiring>)>,
+    panes: Query<'w, 's, Entity, LeafPane>,
+    stacks: Query<'w, 's, Entity, LiveStack>,
     focus: LayoutFocus<'w, 's>,
     surfaces: StackSurface<'w, 's>,
     blocked: Query<
@@ -65,12 +64,7 @@ pub struct BrowserTargets<'w, 's> {
             With<vmux_ecs::PageTransition>,
         )>,
     >,
-    stack_activity: Query<
-        'w,
-        's,
-        (Entity, &'static vmux_ecs::LastActivatedAt),
-        (With<Stack>, Without<Retiring>),
-    >,
+    stack_activity: Query<'w, 's, (Entity, &'static vmux_ecs::LastActivatedAt), LiveStack>,
     browsers: Query<'w, 's, (Entity, &'static ChildOf), With<Browser>>,
     terminals: Query<'w, 's, (Entity, &'static ChildOf), (With<Terminal>, Without<ProcessExited>)>,
 }

@@ -1,5 +1,6 @@
 use bevy_app::{App, Plugin, Update};
 use bevy_ecs::prelude::*;
+use bevy_ecs::query::QueryFilter;
 use bevy_reflect::Reflect;
 use vmux_ecs::types::AppExt;
 
@@ -28,6 +29,12 @@ impl Plugin for LayoutPlugin {
 #[reflect(Component)]
 #[type_path = "vmux_desktop::layout::pane"]
 pub struct Pane;
+
+#[derive(QueryFilter)]
+pub struct LeafPane {
+    _pane: With<Pane>,
+    _not_split: Without<PaneSplit>,
+}
 
 #[derive(Component, Reflect, Default, Clone, Debug, PartialEq, Eq, Hash)]
 #[reflect(Component)]

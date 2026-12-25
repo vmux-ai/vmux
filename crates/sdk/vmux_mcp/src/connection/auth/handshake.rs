@@ -7,7 +7,7 @@ use vmux_ecs::{IoTask, TaskError};
 
 use super::super::{Cancellation, McpAuthorizationUrl, McpCatalogServer};
 use super::{
-    AccountLookup, Active, CallbackState, Code, DevicePollOutcome, DevicePolling, Idle, Phase,
+    AccountLookup, ActiveIdle, CallbackState, Code, DevicePollOutcome, DevicePolling, Phase,
     PhaseState, Pkce, PrimaryFailure, Source, Stage,
 };
 use crate::mcp_proxy::{McpEnvConfig, ProcessMcpEnv};
@@ -51,7 +51,7 @@ fn device_authorize(
             Option<&DeviceAuthorization>,
             Option<&TaskError<DeviceAuthorization>>,
         ),
-        (With<Active>, Idle),
+        ActiveIdle,
     >,
     clock: Res<Clock>,
     env: Res<McpEnvConfig>,
@@ -150,7 +150,7 @@ fn consent(
             &ClientRegistration,
             &CallbackListener,
         ),
-        (With<Active>, Idle),
+        ActiveIdle,
     >,
     clock: Res<Clock>,
     mut commands: Commands,
@@ -216,7 +216,7 @@ fn callback(
             Option<&Code>,
             Option<&TaskError<Code>>,
         ),
-        (With<Active>, Idle),
+        ActiveIdle,
     >,
     clock: Res<Clock>,
     mut commands: Commands,
@@ -289,7 +289,7 @@ fn device_poll(
             Option<&DevicePollOutcome>,
             Option<&TaskError<DevicePollOutcome>>,
         ),
-        (With<Active>, Idle),
+        ActiveIdle,
     >,
     clock: Res<Clock>,
     mut commands: Commands,
@@ -385,7 +385,7 @@ fn exchange(
             Option<&TokenResponse>,
             Option<&TaskError<TokenResponse>>,
         ),
-        (With<Active>, Idle),
+        ActiveIdle,
     >,
     mut commands: Commands,
 ) {
@@ -452,7 +452,7 @@ fn account(
             Option<&AccountLookup>,
             Option<&TaskError<AccountLookup>>,
         ),
-        (With<Active>, Idle),
+        ActiveIdle,
     >,
     mut commands: Commands,
 ) {

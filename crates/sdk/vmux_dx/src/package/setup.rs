@@ -19,6 +19,7 @@ use crate::platform::Host;
 use crate::repository::Checkout;
 use crate::storage_runtime::jobs::ReadFile;
 use crate::tooling::jobs::CreateDirectory;
+use crate::{CheckoutSettings, CheckoutSettingsItem};
 use bevy_app::App;
 use bevy_app::Update;
 use bevy_ecs::prelude::*;
@@ -41,7 +42,7 @@ fn prepare_desktop(
     mut requests: Query<super::queries::RequestRow, super::queries::ActiveRequest>,
     cargo: Query<&CargoPhase>,
     desktops: Query<&Desktop>,
-    contexts: Query<(&Checkout, &Settings)>,
+    contexts: Query<CheckoutSettings>,
     mut io: Writer,
 ) {
     for (entity, scope, mut phase) in &mut requests {
@@ -57,7 +58,7 @@ fn prepare_desktop(
         {
             continue;
         };
-        let Ok((checkout, settings)) = contexts.get(scope.context) else {
+        let Ok(CheckoutSettingsItem { checkout, settings }) = contexts.get(scope.context) else {
             continue;
         };
         if !Host::IS_MACOS {

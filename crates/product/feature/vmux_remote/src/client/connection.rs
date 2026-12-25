@@ -6,6 +6,7 @@ use bevy_ecs::entity::Entity;
 use bevy_ecs::event::Event;
 use bevy_ecs::message::Message;
 use bevy_ecs::observer::On;
+use bevy_ecs::query::QueryData;
 use bevy_ecs::schedule::SystemSet;
 use bevy_ecs::system::Commands;
 use vmux_ecs::time::{Deadline, DeadlinePlugin};
@@ -108,6 +109,13 @@ pub(crate) type RefreshDeadline = Deadline<CatalogRefresh>;
 
 #[derive(Component, Default)]
 pub(crate) struct ActiveConnectionHandle(pub(crate) Option<ConnectionHandle>);
+
+#[derive(QueryData)]
+pub(crate) struct ActiveConnectionSource {
+    pub(crate) entity: Entity,
+    pub(crate) epoch: &'static SourceEpoch,
+    pub(crate) handle: &'static ActiveConnectionHandle,
+}
 
 #[derive(Component, Default)]
 pub(crate) struct ScanGeneration(pub(crate) u64);

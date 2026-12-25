@@ -1,9 +1,10 @@
+use super::super::ActiveRoot;
 use bevy_app::{App, Update};
 use bevy_ecs::prelude::*;
 use serde_json::Value;
 use vmux_ecs::Order;
 
-use super::super::{Completed, Context, Io, LatestRead, ReadFilter, ReadRow, Root, Sequence};
+use super::super::{Completed, Context, Io, LatestRead, ReadFilter, ReadRow, Sequence};
 use super::{CheckStep, Checks, Evidence, Phase, Profile, ProfileOwner};
 use crate::Settings;
 use crate::ci::io::fs::{Print, Written};
@@ -54,7 +55,7 @@ fn jobs(
             &'static mut Phase,
             &'static mut Sequence,
         ),
-        (With<Root>, Without<Completed>),
+        ActiveRoot,
     >,
     mut profiles: Query<
         '_,
@@ -157,12 +158,7 @@ fn jobs(
     }
 }
 fn artifacts(
-    mut roots: Query<
-        '_,
-        '_,
-        (Entity, &'static mut Checks, &'static mut Phase),
-        (With<Root>, Without<Completed>),
-    >,
+    mut roots: Query<'_, '_, (Entity, &'static mut Checks, &'static mut Phase), ActiveRoot>,
     mut profiles: Query<
         '_,
         '_,
@@ -247,7 +243,7 @@ fn emit(
         '_,
         '_,
         (Entity, &'static mut Phase, &'static mut Sequence),
-        (With<Root>, With<Checks>, Without<Completed>),
+        (ActiveRoot, With<Checks>),
     >,
     profiles: Query<
         '_,
@@ -295,7 +291,7 @@ fn emit(
     }
 }
 fn printed(
-    roots: Query<'_, '_, (Entity, &'static Phase), (With<Root>, Without<Completed>)>,
+    roots: Query<'_, '_, (Entity, &'static Phase), ActiveRoot>,
     mut io: Io,
     results: Results,
 ) {

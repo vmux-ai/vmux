@@ -1,4 +1,4 @@
-use crate::pane::{Pane, PaneSplit};
+use crate::pane::LeafPane;
 use crate::stack::ComputeFocusSet;
 use bevy::ecs::system::Commands;
 use bevy::ecs::system::SystemParam;
@@ -172,7 +172,7 @@ fn apply_requests(
 
 fn prune_entities(
     mut profiles: Query<(Entity, &ProfileId, &mut ActiveStack)>,
-    panes: Query<(), (With<Pane>, Without<PaneSplit>)>,
+    panes: Query<(), LeafPane>,
     stacks: Query<
         &ChildOf,
         (
@@ -201,6 +201,7 @@ fn prune_entities(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::pane::Pane;
 
     #[test]
     fn apply_sets_per_profile_without_cross_contamination() {

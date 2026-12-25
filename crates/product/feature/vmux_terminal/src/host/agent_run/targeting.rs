@@ -10,7 +10,7 @@ use vmux_layout::tab::Tab;
 use vmux_space::WorkspaceCwd;
 
 use crate::launch::TerminalLaunch;
-use crate::{AgentRunTerminal, ProcessExited, Terminal};
+use crate::{AgentRunTerminal, LiveTerminal, Terminal};
 
 #[derive(Component, Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub(super) struct AgentTerminalRegion {
@@ -94,7 +94,7 @@ pub(super) struct RunTerminals<'w, 's> {
             &'static TerminalLaunch,
             Has<AgentRunTerminal>,
         ),
-        (With<Terminal>, Without<ProcessExited>),
+        LiveTerminal,
     >,
     terminals: Query<'w, 's, (Entity, &'static ProcessId), With<Terminal>>,
     launches: Query<'w, 's, &'static TerminalLaunch>,

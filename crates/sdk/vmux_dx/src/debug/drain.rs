@@ -1,6 +1,5 @@
 use bevy_app::{App, Update};
 use bevy_ecs::prelude::*;
-use bevy_ecs::system::SystemParam;
 use vmux_ecs::{JobWake, OperationState};
 
 use super::jobs::{
@@ -35,13 +34,6 @@ impl bevy_app::Plugin for DrainPlugin {
     }
 }
 
-#[derive(SystemParam)]
-struct Readiness<'w, 's> {
-    active: Query<'w, 's, &'static OperationState, With<Io>>,
-    owners: Query<'w, 's, (Option<&'static Failed>, Option<&'static Complete>), With<Request>>,
-    states: Query<'w, 's, &'static OperationState>,
-}
-
 fn admit(
     pending: Query<
         (Entity, &ChildOf, Option<&After>),
@@ -52,27 +44,24 @@ fn admit(
             Without<Admitted>,
         ),
     >,
-    readiness: Readiness,
+    active: Query<&OperationState, With<Io>>,
+    owners: Query<(Option<&Failed>, Option<&Complete>), With<Request>>,
+    states: Query<&OperationState>,
     scope: Scope,
     mut commands: Commands,
 ) {
-    if readiness
-        .active
-        .iter()
-        .any(|state| *state == OperationState::Running)
-    {
+    if active.iter().any(|state| *state == OperationState::Running) {
         return;
     }
     for (entity, parent, predecessor) in &pending {
-        let Ok((failed, complete)) = readiness.owners.get(parent.parent()) else {
+        let Ok((failed, complete)) = owners.get(parent.parent()) else {
             continue;
         };
         if !scope.live(parent.parent()) || failed.is_some() || complete.is_some() {
             continue;
         }
         if predecessor.is_some_and(|previous| {
-            !readiness
-                .states
+            !states
                 .get(previous.0)
                 .is_ok_and(|state| *state == OperationState::Succeeded)
         }) {

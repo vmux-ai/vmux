@@ -4,11 +4,11 @@ use bevy::prelude::*;
 use vmux_ecs::Active;
 use vmux_ecs::LastActivatedAt;
 
-use crate::pane::{Pane, PaneSplit};
+use crate::pane::{LeafPane, Pane, PaneSplit};
 use crate::presentation::Retiring;
 use crate::space::Space;
-use crate::stack::Stack;
-use crate::tab::Tab;
+use crate::stack::{LiveStack, Stack};
+use crate::tab::{LiveTab, Tab};
 
 use super::command::LayoutRequestSet;
 
@@ -136,7 +136,7 @@ fn ensure_space(
 
 fn ensure_tab(
     spaces: Query<&Children, With<Space>>,
-    tabs: Query<(&LastActivatedAt, Has<Active>), (With<Tab>, Without<Retiring>)>,
+    tabs: Query<(&LastActivatedAt, Has<Active>), LiveTab>,
     mut commands: Commands,
 ) {
     for children in &spaces {
@@ -160,8 +160,8 @@ fn ensure_tab(
 }
 
 fn ensure_stack(
-    leaves: Query<&Children, (With<Pane>, Without<PaneSplit>)>,
-    stacks: Query<(&LastActivatedAt, Has<Active>), (With<Stack>, Without<Retiring>)>,
+    leaves: Query<&Children, LeafPane>,
+    stacks: Query<(&LastActivatedAt, Has<Active>), LiveStack>,
     mut commands: Commands,
 ) {
     for children in &leaves {

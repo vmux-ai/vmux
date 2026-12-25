@@ -13,8 +13,8 @@ use vmux_layout::stack::FocusedStack;
 use super::input_queue::TerminalProcessIndex;
 use super::plugin::BracketedPaste;
 use super::service::TerminalClipboardWrite;
+use crate::LiveTerminal;
 use crate::settings::TerminalSettings;
-use crate::{ProcessExited, Terminal};
 
 pub const MAX_PASTE_BUFFERS: usize = 50;
 
@@ -163,11 +163,8 @@ fn apply_selected(
     mut entity_requests: MessageReader<PasteBufferEntityRequest>,
     buffers: Query<(Entity, &Order, &PasteBufferContent), With<PasteBuffer>>,
     focus: FocusedStack,
-    targeted: Query<
-        (&ProcessId, &ChildOf),
-        (With<Terminal>, With<KeyboardOwner>, Without<ProcessExited>),
-    >,
-    all: Query<(&ProcessId, &ChildOf), (With<Terminal>, Without<ProcessExited>)>,
+    targeted: Query<(&ProcessId, &ChildOf), (LiveTerminal, With<KeyboardOwner>)>,
+    all: Query<(&ProcessId, &ChildOf), LiveTerminal>,
     mut service_requests: MessageWriter<ServiceRequest>,
 ) {
     let top_count = top_requests.read().count();
@@ -354,6 +351,7 @@ fn apply_osc52_clipboard(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::Terminal;
     use bevy::ecs::message::Messages;
     use vmux_layout::stack::Stack;
 

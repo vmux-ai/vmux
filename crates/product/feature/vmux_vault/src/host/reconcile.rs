@@ -1,6 +1,7 @@
 use crate::storage::{LocalEntry, RonMap};
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
+use bevy_ecs::query::QueryFilter;
 use bevy_ecs::system::SystemParam;
 use bevy_tasks::Task;
 use std::collections::{BTreeMap, BTreeSet};
@@ -106,6 +107,12 @@ pub(super) struct ReconcileSpawning;
 
 #[derive(Component)]
 struct ReconcileMerging;
+
+#[derive(QueryFilter)]
+struct MergingReconcileSession {
+    _session: With<ReconcileSession>,
+    _merging: With<ReconcileMerging>,
+}
 
 #[derive(Component)]
 struct ReconcileValidating;

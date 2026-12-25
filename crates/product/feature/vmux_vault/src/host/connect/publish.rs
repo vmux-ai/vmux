@@ -1,14 +1,14 @@
 use super::super::VaultOperationOutput;
 use super::super::key::AcceptedStorage;
 use super::super::process::{
-    GitProcessTask, GitProcesses, ProcessOutcome, RepoClaim, VaultOperationOutcome, VaultTasks,
-    VaultWake,
+    GitProcessTask, GitProcesses, ProcessOutcome, RepoClaim, VaultOperationOutcome,
+    VaultStorageWake, VaultTasks, VaultWake,
 };
 use super::{
     ConnectActive, ConnectAfterInitGhCreate, ConnectAfterInitPush, ConnectCanceling,
     ConnectCheckCreateOrigin, ConnectCommitMessage, ConnectCreateMode, ConnectGhRepoCreate,
-    ConnectGitAdd, ConnectGitCommit, ConnectGitStatus, ConnectInitOnly, ConnectKeyLoan,
-    ConnectLocalBranch, ConnectPhase, ConnectPush, ConnectReadCurrentBranch,
+    ConnectGitAdd, ConnectGitCommit, ConnectGitStatus, ConnectGitTask, ConnectInitOnly,
+    ConnectKeyLoan, ConnectLocalBranch, ConnectPhase, ConnectPush, ConnectReadCurrentBranch,
     ConnectWriteLocalState, FailureRouter, OriginMutation,
 };
 use crate::storage::RepositoryVisibility;
@@ -43,7 +43,7 @@ impl Plugin for PublishPlugin {
 
 fn submit_git_add(
     ops: Query<
-        (Entity, &AcceptedStorage, &VaultWake),
+        VaultStorageWake,
         (
             With<ConnectGitAdd>,
             Without<GitProcessTask>,
@@ -53,7 +53,8 @@ fn submit_git_add(
     git: GitProcesses,
     mut commands: Commands,
 ) {
-    for (entity, storage, wake) in &ops {
+    for op in &ops {
+        let (entity, storage, wake) = (op.entity, op.storage, op.wake);
         let task = git.spawn(
             wake,
             storage.0.repository().to_path_buf(),
@@ -64,21 +65,13 @@ fn submit_git_add(
 }
 
 fn drain_git_add(
-    mut ops: Query<
-        (
-            Entity,
-            &VaultWake,
-            Has<OriginMutation>,
-            Has<ConnectCanceling>,
-            &mut GitProcessTask,
-        ),
-        With<ConnectGitAdd>,
-    >,
+    mut ops: Query<(ConnectGitTask, Has<OriginMutation>), With<ConnectGitAdd>>,
     mut failures: FailureRouter,
     mut commands: Commands,
     tasks: VaultTasks,
 ) {
-    for (entity, wake, has_origin, canceling, mut task) in &mut ops {
+    for (mut op, has_origin) in &mut ops {
+        let (entity, wake, canceling, task) = (op.entity, op.wake, op.canceling, &mut op.task);
         let Some(result) = tasks.poll(&mut task.0) else {
             continue;
         };
@@ -101,7 +94,7 @@ fn drain_git_add(
 
 fn submit_git_status(
     ops: Query<
-        (Entity, &AcceptedStorage, &VaultWake),
+        VaultStorageWake,
         (
             With<ConnectGitStatus>,
             Without<GitProcessTask>,
@@ -111,7 +104,8 @@ fn submit_git_status(
     git: GitProcesses,
     mut commands: Commands,
 ) {
-    for (entity, storage, wake) in &ops {
+    for op in &ops {
+        let (entity, storage, wake) = (op.entity, op.storage, op.wake);
         let task = git.spawn(
             wake,
             storage.0.repository().to_path_buf(),
@@ -256,7 +250,7 @@ fn drain_git_commit(
 
 fn submit_check_create_origin(
     ops: Query<
-        (Entity, &AcceptedStorage, &VaultWake),
+        VaultStorageWake,
         (
             With<ConnectCheckCreateOrigin>,
             Without<GitProcessTask>,
@@ -266,7 +260,8 @@ fn submit_check_create_origin(
     git: GitProcesses,
     mut commands: Commands,
 ) {
-    for (entity, storage, wake) in &ops {
+    for op in &ops {
+        let (entity, storage, wake) = (op.entity, op.storage, op.wake);
         let task = git.spawn(
             wake,
             storage.0.repository().to_path_buf(),
@@ -277,19 +272,12 @@ fn submit_check_create_origin(
 }
 
 fn drain_check_create_origin(
-    mut ops: Query<
-        (
-            Entity,
-            &VaultWake,
-            Has<ConnectCanceling>,
-            &mut GitProcessTask,
-        ),
-        With<ConnectCheckCreateOrigin>,
-    >,
+    mut ops: Query<ConnectGitTask, With<ConnectCheckCreateOrigin>>,
     mut commands: Commands,
     tasks: VaultTasks,
 ) {
-    for (entity, wake, canceling, mut task) in &mut ops {
+    for mut op in &mut ops {
+        let (entity, wake, canceling, task) = (op.entity, op.wake, op.canceling, &mut op.task);
         let Some(result) = tasks.poll(&mut task.0) else {
             continue;
         };
@@ -367,19 +355,12 @@ fn submit_gh_repo_create(
 }
 
 fn drain_gh_repo_create(
-    mut ops: Query<
-        (
-            Entity,
-            &VaultWake,
-            Has<ConnectCanceling>,
-            &mut GitProcessTask,
-        ),
-        With<ConnectGhRepoCreate>,
-    >,
+    mut ops: Query<ConnectGitTask, With<ConnectGhRepoCreate>>,
     mut commands: Commands,
     tasks: VaultTasks,
 ) {
-    for (entity, wake, canceling, mut task) in &mut ops {
+    for mut op in &mut ops {
+        let (entity, wake, canceling, task) = (op.entity, op.wake, op.canceling, &mut op.task);
         let Some(result) = tasks.poll(&mut task.0) else {
             continue;
         };
@@ -407,7 +388,7 @@ fn drain_gh_repo_create(
 
 fn submit_read_current_branch(
     ops: Query<
-        (Entity, &AcceptedStorage, &VaultWake),
+        VaultStorageWake,
         (
             With<ConnectReadCurrentBranch>,
             Without<GitProcessTask>,
@@ -417,7 +398,8 @@ fn submit_read_current_branch(
     git: GitProcesses,
     mut commands: Commands,
 ) {
-    for (entity, storage, wake) in &ops {
+    for op in &ops {
+        let (entity, storage, wake) = (op.entity, op.storage, op.wake);
         let task = git.spawn(
             wake,
             storage.0.repository().to_path_buf(),
@@ -428,21 +410,13 @@ fn submit_read_current_branch(
 }
 
 fn drain_read_current_branch(
-    mut ops: Query<
-        (
-            Entity,
-            &VaultWake,
-            Has<OriginMutation>,
-            Has<ConnectCanceling>,
-            &mut GitProcessTask,
-        ),
-        With<ConnectReadCurrentBranch>,
-    >,
+    mut ops: Query<(ConnectGitTask, Has<OriginMutation>), With<ConnectReadCurrentBranch>>,
     mut failures: FailureRouter,
     mut commands: Commands,
     tasks: VaultTasks,
 ) {
-    for (entity, wake, has_origin, canceling, mut task) in &mut ops {
+    for (mut op, has_origin) in &mut ops {
+        let (entity, wake, canceling, task) = (op.entity, op.wake, op.canceling, &mut op.task);
         let Some(result) = tasks.poll(&mut task.0) else {
             continue;
         };

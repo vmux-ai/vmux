@@ -231,18 +231,33 @@ impl Inventory {
     pub(super) fn generate_queries(&mut self) {
         self.clear_generated_queries();
         let mut parents = Vec::new();
+        let mut filters = Vec::new();
         for entry in self.entries.values() {
             if !matches!(entry.kind, Kind::Struct) {
                 continue;
             }
-            let derived = entry.derive_paths.iter().find(|path| {
-                self.framework_handle(&entry.namespace, path, &mut BTreeSet::new())
+            for path in &entry.derive_paths {
+                match self
+                    .framework_handle(&entry.namespace, path, &mut BTreeSet::new())
                     .as_deref()
-                    == Some("QueryData")
-            });
-            if let Some(path) = derived {
-                parents.push((entry.key.clone(), path.clone()));
+                {
+                    Some("QueryData") => {
+                        parents.push((entry.key.clone(), path.clone()));
+                        break;
+                    }
+                    Some("QueryFilter") => {
+                        filters.push((entry.key.clone(), path.clone()));
+                        break;
+                    }
+                    _ => {}
+                }
             }
+        }
+        for (key, path) in &filters {
+            let filter = self.entries.get_mut(key).unwrap();
+            filter.parameter = true;
+            filter.parameter_path = Some(path.clone());
+            filter.ecs = true;
         }
         for (key, path) in &parents {
             let parent = self.entries.get_mut(key).unwrap();

@@ -257,7 +257,7 @@ impl PureData {
                             "Component" | "Resource" | "Message" | "Event" | "EntityEvent" => {
                                 traits.data.push(*interface);
                             }
-                            "SystemParam" | "QueryData" | "Command" => {
+                            "SystemParam" | "QueryData" | "QueryFilter" | "Command" => {
                                 traits.excluded.push(*interface);
                             }
                             _ => {}

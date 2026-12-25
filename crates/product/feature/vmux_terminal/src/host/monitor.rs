@@ -9,7 +9,7 @@ use vmux_layout::tab::TabHierarchy;
 
 use super::input_queue::TerminalProcessIndex;
 use super::service::TerminalViewportUpdate;
-use crate::{ProcessExited, Terminal};
+use crate::LiveTerminal;
 
 pub(crate) struct TerminalMonitorPlugin;
 
@@ -87,7 +87,7 @@ fn track_activity(
             Option<&mut TerminalActivityState>,
             Option<&mut TerminalAlertUnseen>,
         ),
-        (With<Terminal>, Without<ProcessExited>),
+        LiveTerminal,
     >,
     mut commands: Commands,
 ) {
@@ -135,7 +135,7 @@ fn track_bell(
     mut bells: MessageReader<BellReceived>,
     process_index: Single<&TerminalProcessIndex>,
     tabs: MonitorTabs,
-    mut states: Query<Option<&mut TerminalAlertUnseen>, (With<Terminal>, Without<ProcessExited>)>,
+    mut states: Query<Option<&mut TerminalAlertUnseen>, LiveTerminal>,
     mut commands: Commands,
 ) {
     let current_tab = tabs.current();
@@ -170,7 +170,7 @@ fn check_silence(
             &mut TerminalActivityState,
             Option<&mut TerminalAlertUnseen>,
         ),
-        (With<Terminal>, Without<ProcessExited>),
+        LiveTerminal,
     >,
     mut commands: Commands,
 ) {
@@ -217,6 +217,8 @@ fn clear_alerts_on_focus(
 #[cfg(test)]
 mod tests {
     use std::time::Duration;
+
+    use crate::Terminal;
 
     use vmux_api::protocol::ProcessId;
     use vmux_api::terminal::{TermLine, TermSpan};

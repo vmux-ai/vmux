@@ -1,12 +1,13 @@
 use super::super::key::{
-    AcceptedStorage, EcsKeyRequest, KeyCanceled, KeyNamespace, KeyOutcome, KeyPermissions, KeyPort,
-    KeyPortAllocator, KeyRequester, StoreKey, StoreRequest, VaultId, VaultNamespace,
+    AcceptedStorage, EcsKeyRequest, KeyCanceled, KeyOutcome, KeyPermissions, KeyPort,
+    KeyPortAllocator, KeyRequester, StoreKey, StoreRequest, VaultId,
 };
 use super::super::process::{
     ActiveVaultOperation, RepoClaim, VaultOperationOutcome, VaultTasks, VaultWake,
 };
 use super::super::{
-    ReadyVaultOperation, VaultOperationRequest, VaultRegistry, VaultStatusProjection,
+    KeyNamespaceRegistry, ReadyVaultOperation, VaultKeyNamespace, VaultOperationRequest,
+    VaultStatusProjection,
 };
 use super::{
     RecoveryDecrypt, RecoveryDecryptTask, RecoveryStoreKey, RecoveryUnlockMode,
@@ -21,9 +22,7 @@ use bevy_ecs::prelude::*;
 use std::collections::BTreeMap;
 use std::sync::Arc;
 use std::sync::atomic::AtomicBool;
-use vmux_ecs::{
-    Generation, OperationBundle, OperationRetained, OperationTarget, OperationTargetRevision,
-};
+use vmux_ecs::{OperationBundle, OperationRetained, OperationTarget, OperationTargetRevision};
 use zeroize::Zeroizing;
 
 pub(super) struct IntakePlugin;
@@ -55,17 +54,15 @@ fn admit(
             Added<ReadyVaultOperation>,
         ),
     >,
-    namespaces: Query<
-        (Entity, &Generation<VaultNamespace>, &AcceptedStorage),
-        (With<VaultRegistry>, With<KeyNamespace>),
-    >,
+    namespaces: Query<VaultKeyNamespace, KeyNamespaceRegistry>,
     mut ports: KeyPortAllocator,
     tasks: VaultTasks,
     mut commands: Commands,
 ) {
-    let Ok((namespace, generation, captured)) = namespaces.single() else {
+    let Ok(ns) = namespaces.single() else {
         return;
     };
+    let (namespace, generation, captured) = (ns.entity, ns.generation, ns.storage);
     let wake = tasks.wake();
     for entity in &operations {
         let storage = captured.0.clone();
@@ -109,17 +106,15 @@ fn admit_recovery_unlock(
         ),
         Added<ReadyVaultOperation>,
     >,
-    namespaces: Query<
-        (Entity, &Generation<VaultNamespace>, &AcceptedStorage),
-        (With<VaultRegistry>, With<KeyNamespace>),
-    >,
+    namespaces: Query<VaultKeyNamespace, KeyNamespaceRegistry>,
     mut ports: KeyPortAllocator,
     tasks: VaultTasks,
     mut commands: Commands,
 ) {
-    let Ok((namespace, generation, captured)) = namespaces.single() else {
+    let Ok(ns) = namespaces.single() else {
         return;
     };
+    let (namespace, generation, captured) = (ns.entity, ns.generation, ns.storage);
     let wake = tasks.wake();
     for (entity, request) in &operations {
         let storage = captured.0.clone();

@@ -1,5 +1,6 @@
 use bevy_app::{App, Plugin, Update};
 use bevy_ecs::prelude::*;
+use bevy_ecs::query::QueryData;
 
 use crate::event::GitRepositorySnapshot;
 use crate::state::{
@@ -42,6 +43,13 @@ impl Plugin for ControllerPlugin {
 pub(super) enum ControllerSet {
     Reconcile,
     Operations,
+}
+
+#[derive(QueryData)]
+#[query_data(mutable)]
+pub(in crate::host) struct GitPageController {
+    pub(in crate::host) state: &'static GitState,
+    pub(in crate::host) controller: &'static mut GitPageControllerState,
 }
 
 #[derive(Component, Default)]

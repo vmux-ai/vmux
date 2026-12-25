@@ -5,10 +5,9 @@ use bevy_ecs::prelude::*;
 use vmux_ecs::{Cwd, OperationBundle, Ready};
 
 use super::{Failed, Opened, Owner, Phase, Pid, Read, Received, Request, Step, User};
-use crate::Settings;
 use crate::execution::Failure;
-use crate::repository::Checkout;
 use crate::storage_runtime::jobs::ToolOutput;
+use crate::{CheckoutSettings, CheckoutSettingsItem};
 
 pub(super) struct ObservePlugin;
 
@@ -27,11 +26,11 @@ fn parse(
         (Without<Failed>, Without<Ready>),
     >,
     results: Query<(Entity, &Owner, &ToolOutput), With<Received>>,
-    contexts: Query<(&Checkout, &Settings)>,
+    contexts: Query<CheckoutSettings>,
     mut commands: Commands,
 ) {
     for (entity, request, _, mut phase) in &mut requests {
-        let Ok((_checkout, _settings)) = contexts.get(request.context) else {
+        let Ok(_) = contexts.get(request.context) else {
             continue;
         };
         let mut _received = false;
@@ -117,11 +116,11 @@ fn parse_opened(
     >,
     results: Query<(Entity, &Owner, &ToolOutput), With<Received>>,
     existing: Query<(Entity, &Owner, &Pid)>,
-    contexts: Query<(&Checkout, &Settings)>,
+    contexts: Query<CheckoutSettings>,
     mut commands: Commands,
 ) {
     for (entity, request, _, phase) in &mut requests {
-        let Ok((_checkout, _settings)) = contexts.get(request.context) else {
+        let Ok(_) = contexts.get(request.context) else {
             continue;
         };
         let mut _received = false;
@@ -223,13 +222,13 @@ fn inspect(
         (Entity, &Request, &ChildOf, &mut Phase),
         (Without<Failed>, Without<Ready>),
     >,
-    contexts: Query<(&Checkout, &Settings)>,
+    contexts: Query<CheckoutSettings>,
     users: Query<&User>,
     pending: Query<&Owner, With<Read>>,
     mut commands: Commands,
 ) {
     for (entity, request, _, phase) in &mut requests {
-        let Ok((checkout, settings)) = contexts.get(request.context) else {
+        let Ok(CheckoutSettingsItem { checkout, settings }) = contexts.get(request.context) else {
             continue;
         };
 

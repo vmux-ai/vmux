@@ -1,8 +1,8 @@
 use super::super::VaultOperationOutput;
 use super::super::key::{AcceptedStorage, KeyCanceled};
 use super::super::process::{
-    GitProcessTask, GitProcesses, ProcessOutcome, RepoClaim, VaultOperationOutcome, VaultTasks,
-    VaultWake,
+    GitProcessTask, GitProcesses, ProcessOutcome, RepoClaim, VaultOperationOutcome,
+    VaultStorageWake, VaultTasks, VaultWake,
 };
 use super::{
     BaselineReadTask, CollectFilesTask, LocalStateWriteTask, ManifestReadTask, PushAttempt,
@@ -10,8 +10,8 @@ use super::{
     SnapshotLoadTask, SnapshotWriteTask, SyncAcquireKey, SyncActive, SyncAwaitReconcile,
     SyncBranch, SyncCanceling, SyncCheckBranch, SyncCheckMergeBase, SyncCheckOrigin, SyncCheckRepo,
     SyncCollectAfter, SyncCollectBefore, SyncDecodeRemote, SyncFetch, SyncGitAdd, SyncGitCommit,
-    SyncGitStatus, SyncKeyLoan, SyncKeyRequest, SyncListRemoteRefs, SyncLoadBaseline, SyncOutcome,
-    SyncPendingClaim, SyncPersistBaseline, SyncPhase, SyncPush, SyncResetRemote,
+    SyncGitStatus, SyncGitTask, SyncKeyLoan, SyncKeyRequest, SyncListRemoteRefs, SyncLoadBaseline,
+    SyncOutcome, SyncPendingClaim, SyncPersistBaseline, SyncPhase, SyncPush, SyncResetRemote,
     SyncResolveRemoteHead, SyncValidateLog, SyncValidateManifest, SyncValidity,
     SyncVerifyRemoteRef, SyncWriteLocalState, SyncWriteSnapshot,
 };
@@ -47,7 +47,7 @@ impl Plugin for PublishPlugin {
 
 fn submit_git_add(
     ops: Query<
-        (Entity, &AcceptedStorage, &VaultWake),
+        VaultStorageWake,
         (
             With<SyncGitAdd>,
             Without<GitProcessTask>,
@@ -57,7 +57,8 @@ fn submit_git_add(
     git: GitProcesses,
     mut commands: Commands,
 ) {
-    for (entity, storage, wake) in &ops {
+    for op in &ops {
+        let (entity, storage, wake) = (op.entity, op.storage, op.wake);
         let task = git.spawn(
             wake,
             storage.0.repository().to_path_buf(),
@@ -100,7 +101,7 @@ fn drain_git_add(
 
 fn submit_git_status(
     ops: Query<
-        (Entity, &AcceptedStorage, &VaultWake),
+        VaultStorageWake,
         (
             With<SyncGitStatus>,
             Without<GitProcessTask>,
@@ -110,7 +111,8 @@ fn submit_git_status(
     git: GitProcesses,
     mut commands: Commands,
 ) {
-    for (entity, storage, wake) in &ops {
+    for op in &ops {
+        let (entity, storage, wake) = (op.entity, op.storage, op.wake);
         let task = git.spawn(
             wake,
             storage.0.repository().to_path_buf(),
@@ -121,14 +123,12 @@ fn submit_git_status(
 }
 
 fn drain_git_status(
-    mut ops: Query<
-        (Entity, &VaultWake, Has<SyncCanceling>, &mut GitProcessTask),
-        With<SyncGitStatus>,
-    >,
+    mut ops: Query<SyncGitTask, With<SyncGitStatus>>,
     mut commands: Commands,
     tasks: VaultTasks,
 ) {
-    for (entity, wake, canceling, mut task) in &mut ops {
+    for mut op in &mut ops {
+        let (entity, wake, canceling, task) = (op.entity, op.wake, op.canceling, &mut op.task);
         let Some(result) = tasks.poll(&mut task.0) else {
             continue;
         };
@@ -159,7 +159,7 @@ fn drain_git_status(
 
 fn submit_git_commit(
     ops: Query<
-        (Entity, &AcceptedStorage, &VaultWake),
+        VaultStorageWake,
         (
             With<SyncGitCommit>,
             Without<GitProcessTask>,
@@ -169,7 +169,8 @@ fn submit_git_commit(
     git: GitProcesses,
     mut commands: Commands,
 ) {
-    for (entity, storage, wake) in &ops {
+    for op in &ops {
+        let (entity, storage, wake) = (op.entity, op.storage, op.wake);
         let task = git.spawn(
             wake,
             storage.0.repository().to_path_buf(),
@@ -186,14 +187,12 @@ fn submit_git_commit(
 }
 
 fn drain_git_commit(
-    mut ops: Query<
-        (Entity, &VaultWake, Has<SyncCanceling>, &mut GitProcessTask),
-        With<SyncGitCommit>,
-    >,
+    mut ops: Query<SyncGitTask, With<SyncGitCommit>>,
     mut commands: Commands,
     tasks: VaultTasks,
 ) {
-    for (entity, wake, canceling, mut task) in &mut ops {
+    for mut op in &mut ops {
+        let (entity, wake, canceling, task) = (op.entity, op.wake, op.canceling, &mut op.task);
         let Some(result) = tasks.poll(&mut task.0) else {
             continue;
         };
@@ -324,7 +323,7 @@ fn drain_push(
 
 fn submit_local_state(
     ops: Query<
-        (Entity, &AcceptedStorage, &VaultWake),
+        VaultStorageWake,
         (
             With<SyncWriteLocalState>,
             Without<LocalStateWriteTask>,
@@ -334,7 +333,8 @@ fn submit_local_state(
     tasks: VaultTasks,
     mut commands: Commands,
 ) {
-    for (entity, storage, wake) in &ops {
+    for op in &ops {
+        let (entity, storage, wake) = (op.entity, op.storage, op.wake);
         let root = storage.0.root().to_path_buf();
         let repository = storage.0.repository().to_path_buf();
         let task = tasks.spawn(wake, move || VaultLocalState(&repository).write(&root));

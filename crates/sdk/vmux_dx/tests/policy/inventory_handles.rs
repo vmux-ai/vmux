@@ -169,7 +169,8 @@ impl Inventory {
                         | "bevy::ecs::prelude"
                         | "bevy::prelude"
                 ),
-                "With" | "Without" | "Added" | "Changed" | "Or" | "Has" | "QueryData" => matches!(
+                "With" | "Without" | "Added" | "Changed" | "Or" | "Has" | "QueryData"
+                | "QueryFilter" => matches!(
                     prefix,
                     "bevy_ecs::query"
                         | "bevy_ecs::prelude"
@@ -342,6 +343,7 @@ impl Inventory {
                 | "Or"
                 | "Has"
                 | "QueryData"
+                | "QueryFilter"
                 | "Entity"
                 | "ChildOf"
                 | "Children"
@@ -483,7 +485,7 @@ impl Inventory {
                                 self.framework_handle(&entry.namespace, path, &mut BTreeSet::new())
                             })
                             .is_some_and(|kind| {
-                                matches!(kind.as_str(), "SystemParam" | "QueryData")
+                                matches!(kind.as_str(), "SystemParam" | "QueryData" | "QueryFilter")
                             });
                     if (parameter || matches!(entry.kind, Kind::Alias))
                         && self.used(entry)

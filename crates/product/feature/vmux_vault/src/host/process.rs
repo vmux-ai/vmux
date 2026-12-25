@@ -3,6 +3,7 @@ use std::process::Output;
 use std::task::Waker;
 
 use bevy_ecs::prelude::*;
+use bevy_ecs::query::QueryData;
 use bevy_ecs::system::SystemParam;
 use bevy_tasks::{IoTaskPool, Task};
 use vmux_ecs::{JobWake, TaskPoll};
@@ -18,6 +19,13 @@ pub(crate) struct RepoClaim {
 
 #[derive(Component, Clone)]
 pub(crate) struct VaultWake(pub(crate) Option<Waker>);
+
+#[derive(QueryData)]
+pub(super) struct VaultStorageWake {
+    pub(super) entity: Entity,
+    pub(super) storage: &'static super::key::AcceptedStorage,
+    pub(super) wake: &'static VaultWake,
+}
 
 #[derive(Component)]
 pub(crate) struct ActiveVaultOperation;

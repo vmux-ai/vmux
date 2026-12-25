@@ -18,7 +18,7 @@ use crate::host::command::{
 };
 use crate::host::input_queue::{QueueTerminalInput, TerminalProcessIndex};
 use crate::host::state::TerminalCopyMode;
-use crate::{ProcessExited, Terminal};
+use crate::{LiveTerminal, Terminal};
 
 pub(super) struct TerminalControlsPlugin;
 
@@ -46,19 +46,10 @@ impl Plugin for TerminalControlsPlugin {
 
 #[derive(SystemParam)]
 struct TerminalInputTargets<'w, 's> {
-    targeted_terminals: Query<
-        'w,
-        's,
-        (&'static ProcessId, &'static ChildOf),
-        (With<Terminal>, With<KeyboardOwner>, Without<ProcessExited>),
-    >,
+    targeted_terminals:
+        Query<'w, 's, (&'static ProcessId, &'static ChildOf), (LiveTerminal, With<KeyboardOwner>)>,
     keyboard_targets: Query<'w, 's, (), With<KeyboardOwner>>,
-    terminals: Query<
-        'w,
-        's,
-        (&'static ProcessId, &'static ChildOf),
-        (With<Terminal>, Without<ProcessExited>),
-    >,
+    terminals: Query<'w, 's, (&'static ProcessId, &'static ChildOf), LiveTerminal>,
 }
 
 impl TerminalInputTargets<'_, '_> {
@@ -188,7 +179,7 @@ fn focus_sibling(
 fn clear(
     mut requests: MessageReader<TerminalClearRequest>,
     focus: FocusedStack,
-    terminals: Query<(Entity, &ProcessId, &ChildOf), (With<Terminal>, Without<ProcessExited>)>,
+    terminals: Query<(Entity, &ProcessId, &ChildOf), LiveTerminal>,
     mut terminal_inputs: MessageWriter<QueueTerminalInput>,
 ) {
     let mut terminal = None;
@@ -380,6 +371,7 @@ fn clear_osc_title_on_exit(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::ProcessExited;
     use bevy::ecs::message::Messages;
 
     use super::super::tests::process_id;

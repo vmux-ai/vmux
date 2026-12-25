@@ -5,6 +5,7 @@ use crate::oauth::{
     AuthorizationServer, ClientRegistration, DeviceAuthorization, DeviceToken,
     OauthCallback as CallbackListener, OauthTransport as Http, ProtectedResource, TokenResponse,
 };
+use bevy::ecs::query::QueryFilter;
 use bevy::prelude::*;
 use std::time::Instant;
 use vmux_ecs::profile::McpCredentials;
@@ -120,31 +121,27 @@ enum Phase {
     Complete,
 }
 
-type Idle = (
-    (
-        Without<IoTask<CallbackListener>>,
-        Without<IoTask<Http>>,
-        Without<IoTask<ProtectedResource>>,
-        Without<IoTask<AuthorizationServer>>,
-        Without<IoTask<ClientRegistration>>,
-        Without<IoTask<Code>>,
-    ),
-    (
-        Without<IoTask<TokenResponse>>,
-        Without<IoTask<StoreLease>>,
-        Without<IoTask<CredentialLease>>,
-        Without<IoTask<OriginalCredential>>,
-        Without<IoTask<CredentialWritten>>,
-        Without<IoTask<CredentialRestored>>,
-    ),
-    (
-        Without<IoTask<DeviceAuthorization>>,
-        Without<IoTask<DevicePollOutcome>>,
-        Without<IoTask<AccountLookup>>,
-        Without<IoTask<McpConfigLoaded>>,
-        Without<IoTask<McpConfigWritten>>,
-    ),
-);
+#[derive(QueryFilter)]
+pub(super) struct ActiveIdle {
+    _active: With<Active>,
+    _callback: Without<IoTask<CallbackListener>>,
+    _http: Without<IoTask<Http>>,
+    _protected: Without<IoTask<ProtectedResource>>,
+    _auth_server: Without<IoTask<AuthorizationServer>>,
+    _registration: Without<IoTask<ClientRegistration>>,
+    _code: Without<IoTask<Code>>,
+    _token: Without<IoTask<TokenResponse>>,
+    _store_lease: Without<IoTask<StoreLease>>,
+    _cred_lease: Without<IoTask<CredentialLease>>,
+    _original_cred: Without<IoTask<OriginalCredential>>,
+    _cred_written: Without<IoTask<CredentialWritten>>,
+    _cred_restored: Without<IoTask<CredentialRestored>>,
+    _device_auth: Without<IoTask<DeviceAuthorization>>,
+    _device_poll: Without<IoTask<DevicePollOutcome>>,
+    _account: Without<IoTask<AccountLookup>>,
+    _config_loaded: Without<IoTask<McpConfigLoaded>>,
+    _config_written: Without<IoTask<McpConfigWritten>>,
+}
 
 #[derive(Component)]
 struct PrimaryFailure(String);
@@ -226,7 +223,7 @@ fn begin(
 }
 
 fn cancel_active(
-    requests: Query<(Entity, &PhaseState, &Cancellation), (With<Active>, Idle)>,
+    requests: Query<(Entity, &PhaseState, &Cancellation), ActiveIdle>,
     mut commands: Commands,
 ) {
     for (entity, phase, cancellation) in &requests {

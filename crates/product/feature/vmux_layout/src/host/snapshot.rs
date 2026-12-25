@@ -5,7 +5,7 @@ use vmux_ecs::PageMetadata;
 use vmux_ecs::page::{PageManifest, PagePlacement};
 
 use crate::active_pane::ActiveStack;
-use crate::pane::{Pane, PaneSize, PaneSplit, PaneSplitDirection, Zoomed};
+use crate::pane::{LeafPane, Pane, PaneSize, PaneSplit, PaneSplitDirection, Zoomed};
 use crate::protocol::{
     Focus, LayoutNode, LayoutSnapshot, NodeKind, SplitDirection, Stack as StackDto, Tab as TabDto,
 };
@@ -16,7 +16,7 @@ use crate::tab::Tab as LayoutTab;
 pub struct LayoutSnapshotQuery<'w, 's> {
     tabs: Query<'w, 's, (Entity, &'static LayoutTab, Option<&'static Children>)>,
     splits: Query<'w, 's, (Entity, &'static PaneSplit, Option<&'static Children>), With<Pane>>,
-    leaves: Query<'w, 's, (Entity, Option<&'static Children>), (With<Pane>, Without<PaneSplit>)>,
+    leaves: Query<'w, 's, (Entity, Option<&'static Children>), LeafPane>,
     stacks: Query<
         'w,
         's,

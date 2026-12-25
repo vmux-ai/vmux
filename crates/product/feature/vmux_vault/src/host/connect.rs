@@ -5,6 +5,7 @@ use super::sync::SyncSet;
 use crate::storage::{LocalEntry, RemoteManifest, RepositoryVisibility};
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
+use bevy_ecs::query::QueryData;
 use bevy_ecs::system::SystemParam;
 use bevy_tasks::Task;
 use std::collections::BTreeMap;
@@ -95,6 +96,15 @@ pub(super) struct ConnectPendingClaim;
 
 #[derive(Component)]
 struct ConnectCanceling;
+
+#[derive(QueryData)]
+#[query_data(mutable)]
+struct ConnectGitTask {
+    entity: Entity,
+    wake: &'static super::process::VaultWake,
+    canceling: Has<ConnectCanceling>,
+    task: &'static mut super::process::GitProcessTask,
+}
 
 #[derive(Component)]
 pub(super) struct ConnectCreateMode {

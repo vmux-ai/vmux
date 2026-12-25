@@ -6,7 +6,6 @@ use crate::ExecutionSet;
 use crate::InputRow;
 use crate::Lease;
 use crate::Mailbox;
-use crate::NativeSubmitted;
 use crate::Parallel;
 use crate::Predecessor;
 use crate::Predecessors;
@@ -16,6 +15,7 @@ use crate::Started;
 use crate::Step;
 use crate::cli_package;
 use crate::debug;
+use crate::host_steps::ReadyNativeStep;
 use crate::package;
 use crate::repository::Checkout;
 use crate::reset;
@@ -171,10 +171,7 @@ impl StorageDispatcher<'_, '_> {
 }
 
 fn dispatch_storage_check(
-    requests: Query<
-        (Entity, &StorageCheckStep, &Started, &Settings),
-        (With<Running>, Without<Assigned>, Without<NativeSubmitted>),
-    >,
+    requests: Query<(Entity, &StorageCheckStep, &Started, &Settings), ReadyNativeStep>,
     mut dispatcher: StorageDispatcher,
 ) {
     for (entity, _, started, _) in &requests {
@@ -187,10 +184,7 @@ fn dispatch_storage_check(
 }
 
 fn dispatch_storage_preflight(
-    requests: Query<
-        (Entity, &StoragePreflightStep, &Started, &Settings),
-        (With<Running>, Without<Assigned>, Without<NativeSubmitted>),
-    >,
+    requests: Query<(Entity, &StoragePreflightStep, &Started, &Settings), ReadyNativeStep>,
     mut dispatcher: StorageDispatcher,
 ) {
     for (entity, _, started, _) in &requests {
@@ -203,10 +197,7 @@ fn dispatch_storage_preflight(
 }
 
 fn dispatch_storage_finish(
-    requests: Query<
-        (Entity, &StorageFinishStep, &Started, &Settings),
-        (With<Running>, Without<Assigned>, Without<NativeSubmitted>),
-    >,
+    requests: Query<(Entity, &StorageFinishStep, &Started, &Settings), ReadyNativeStep>,
     mut dispatcher: StorageDispatcher,
 ) {
     for (entity, step, started, _) in &requests {
@@ -219,10 +210,7 @@ fn dispatch_storage_finish(
 }
 
 fn dispatch_storage_status(
-    requests: Query<
-        (Entity, &StorageStatusStep, &Started, &Settings),
-        (With<Running>, Without<Assigned>, Without<NativeSubmitted>),
-    >,
+    requests: Query<(Entity, &StorageStatusStep, &Started, &Settings), ReadyNativeStep>,
     mut dispatcher: StorageDispatcher,
 ) {
     for (entity, _, started, _) in &requests {
@@ -235,10 +223,7 @@ fn dispatch_storage_status(
 }
 
 fn dispatch_storage_clean(
-    requests: Query<
-        (Entity, &StorageCleanStep, &Started, &Settings),
-        (With<Running>, Without<Assigned>, Without<NativeSubmitted>),
-    >,
+    requests: Query<(Entity, &StorageCleanStep, &Started, &Settings), ReadyNativeStep>,
     mut dispatcher: StorageDispatcher,
 ) {
     for (entity, step, started, settings) in &requests {
@@ -256,10 +241,7 @@ fn dispatch_storage_clean(
 }
 
 fn dispatch_desktop_package(
-    requests: Query<
-        (Entity, &DesktopPackageStep, &Started, &Checkout, &Settings),
-        (With<Running>, Without<Assigned>, Without<NativeSubmitted>),
-    >,
+    requests: Query<(Entity, &DesktopPackageStep, &Started, &Checkout, &Settings), ReadyNativeStep>,
     mut commands: Commands,
 ) {
     for (entity, step, started, _, _) in &requests {
@@ -276,10 +258,7 @@ fn dispatch_desktop_package(
 }
 
 fn dispatch_cli_compile(
-    requests: Query<
-        (Entity, &CliCompileStep, &Started, &Checkout, &Settings),
-        (With<Running>, Without<Assigned>, Without<NativeSubmitted>),
-    >,
+    requests: Query<(Entity, &CliCompileStep, &Started, &Checkout, &Settings), ReadyNativeStep>,
     mut commands: Commands,
 ) {
     for (entity, _, started, _, _) in &requests {
@@ -294,10 +273,7 @@ fn dispatch_cli_compile(
 }
 
 fn dispatch_cli_package(
-    requests: Query<
-        (Entity, &CliPackageStep, &Started, &Checkout, &Settings),
-        (With<Running>, Without<Assigned>, Without<NativeSubmitted>),
-    >,
+    requests: Query<(Entity, &CliPackageStep, &Started, &Checkout, &Settings), ReadyNativeStep>,
     mut commands: Commands,
 ) {
     for (entity, step, started, _, _) in &requests {
@@ -312,10 +288,7 @@ fn dispatch_cli_package(
 }
 
 fn dispatch_reset_layout(
-    requests: Query<
-        (Entity, &ResetLayoutStep, &Started, &Checkout, &Settings),
-        (With<Running>, Without<Assigned>, Without<NativeSubmitted>),
-    >,
+    requests: Query<(Entity, &ResetLayoutStep, &Started, &Checkout, &Settings), ReadyNativeStep>,
     mut commands: Commands,
 ) {
     for (entity, _, started, _, _) in &requests {
@@ -329,10 +302,7 @@ fn dispatch_reset_layout(
 }
 
 fn dispatch_internal_package(
-    requests: Query<
-        (Entity, &InternalStep, &Started, &Checkout, &Settings),
-        (With<Running>, Without<Assigned>, Without<NativeSubmitted>),
-    >,
+    requests: Query<(Entity, &InternalStep, &Started, &Checkout, &Settings), ReadyNativeStep>,
     mut commands: Commands,
 ) {
     for (entity, step, started, checkout, settings) in &requests {

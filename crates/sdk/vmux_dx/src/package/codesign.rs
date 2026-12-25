@@ -10,12 +10,12 @@ use super::state::Phase;
 use super::state::Purpose;
 use super::state::PurposeKind;
 use super::state::Scanned;
-use crate::Settings;
 use crate::execution::Failure;
 use crate::repository::Checkout;
 use crate::storage_runtime::jobs::DirectoryEntries;
 use crate::storage_runtime::jobs::ReadDirectory;
 use crate::storage_runtime::jobs::ToolOutput;
+use crate::{CheckoutSettings, CheckoutSettingsItem};
 use bevy_app::App;
 use bevy_app::Update;
 use bevy_ecs::prelude::*;
@@ -127,7 +127,7 @@ struct SignaturesStarted;
 
 fn inspect_signatures(
     mut requests: Query<super::queries::RequestRow, super::queries::ActiveRequest>,
-    contexts: Query<(&Checkout, &Settings)>,
+    contexts: Query<CheckoutSettings>,
     bundles: Query<&Bundle>,
     files: Query<(Entity, &Cwd, &ChildOf), With<Mach>>,
     outputs: Query<super::queries::ReplyRow<ToolOutput>, With<super::state::Received>>,
@@ -138,7 +138,7 @@ fn inspect_signatures(
         if *phase != Phase::SignInspect || pending.iter().any(|owner| owner.0 == entity) {
             continue;
         };
-        let (Ok((checkout, settings)), Ok(bundle)) =
+        let (Ok(CheckoutSettingsItem { checkout, settings }), Ok(bundle)) =
             (contexts.get(scope.context), bundles.get(entity))
         else {
             continue;
@@ -230,7 +230,7 @@ fn inspect_signatures(
 
 fn sign(
     mut requests: Query<super::queries::RequestRow, super::queries::ActiveRequest>,
-    contexts: Query<(&Checkout, &Settings)>,
+    contexts: Query<CheckoutSettings>,
     targets: Query<
         (Entity, &Cwd, &Identifier, &Order, &ChildOf),
         (With<SignTarget>, Without<Signed>),
@@ -274,7 +274,7 @@ fn sign(
             *phase = Phase::Signature;
             continue;
         };
-        let Ok((checkout, settings)) = contexts.get(scope.context) else {
+        let Ok(CheckoutSettingsItem { checkout, settings }) = contexts.get(scope.context) else {
             continue;
         };
         let result = (|| -> crate::Result<Vec<OsString>> {

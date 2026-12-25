@@ -14,6 +14,7 @@ use crate::execution::Failure;
 use crate::publication;
 use crate::repository::Checkout;
 use crate::storage_runtime::jobs::{Capture, FileBytes, ReadFile};
+use crate::{CheckoutSettings, CheckoutSettingsItem};
 use crate::{Lease, Settings};
 
 pub(super) struct BundlePlugin;
@@ -45,14 +46,14 @@ fn archive(
         (Entity, &Scope, &Package, &mut Phase),
         (Without<Failed>, Without<Complete>),
     >,
-    contexts: Query<(&Checkout, &Settings)>,
+    contexts: Query<CheckoutSettings>,
     staging: Query<&Directory>,
     names: Query<&Name>,
     receipts: Receipts,
     mut commands: Commands,
 ) {
     for (entity, scope, _, mut phase) in &mut requests {
-        let Ok((checkout, _settings)) = contexts.get(scope.context) else {
+        let Ok(CheckoutSettingsItem { checkout, .. }) = contexts.get(scope.context) else {
             continue;
         };
         let Ok(directory) = staging.get(entity) else {
@@ -110,14 +111,14 @@ fn sign_archive(
         (Entity, &Scope, &Package, &mut Phase),
         (Without<Failed>, Without<Complete>),
     >,
-    contexts: Query<(&Checkout, &Settings)>,
+    contexts: Query<CheckoutSettings>,
     staging: Query<&Directory>,
     names: Query<&Name>,
     receipts: Receipts,
     mut commands: Commands,
 ) {
     for (entity, scope, _, mut phase) in &mut requests {
-        let Ok((checkout, settings)) = contexts.get(scope.context) else {
+        let Ok(CheckoutSettingsItem { checkout, settings }) = contexts.get(scope.context) else {
             continue;
         };
         let Ok(directory) = staging.get(entity) else {
@@ -178,14 +179,14 @@ fn sign_binary(
         (Entity, &Scope, &Package, &mut Phase),
         (Without<Failed>, Without<Complete>),
     >,
-    contexts: Query<(&Checkout, &Settings)>,
+    contexts: Query<CheckoutSettings>,
     staging: Query<&Directory>,
     names: Query<&Name>,
     receipts: Receipts,
     mut commands: Commands,
 ) {
     for (entity, scope, _, phase) in &mut requests {
-        let Ok((checkout, settings)) = contexts.get(scope.context) else {
+        let Ok(CheckoutSettingsItem { checkout, settings }) = contexts.get(scope.context) else {
             continue;
         };
         let Ok(directory) = staging.get(entity) else {

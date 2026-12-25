@@ -1,5 +1,9 @@
 use super::*;
-use crate::{pane::PaneSplitDirection, stack::Stack, tab::Tab};
+use crate::{
+    pane::{PaneSplit, PaneSplitDirection},
+    stack::Stack,
+    tab::Tab,
+};
 use bevy::{ecs::message::Messages, window::PrimaryWindow};
 use bevy_cef::prelude::HostWindow;
 use vmux_api::open_target::PaneDirection;

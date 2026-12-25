@@ -208,14 +208,6 @@ pub(super) struct Artifacts<'w, 's> {
     >,
 }
 
-#[derive(bevy_ecs::system::SystemParam)]
-struct Lifetimes<'w, 's> {
-    flights: Query<'w, 's, (&'static Owner, &'static Flight)>,
-    rows: Query<'w, 's, (Entity, &'static Owner)>,
-    publications: Query<'w, 's, (), With<publication::Drained>>,
-    destinations: Query<'w, 's, (&'static ChildOf, &'static publication::Destination), With<Ready>>,
-}
-
 fn accept<T: Component + Clone>(
     event: On<Requested<T>>,
     existing: Query<(), With<Scope>>,
@@ -327,32 +319,34 @@ fn finish(
         (Entity, &Scope, Option<&Failed>, Option<&Published>),
         Or<(With<Failed>, With<Complete>)>,
     >,
-    lifetimes: Lifetimes,
+    flights: Query<(&Owner, &Flight)>,
+    rows: Query<(Entity, &Owner)>,
+    publications: Query<(), With<publication::Drained>>,
+    destinations: Query<(&ChildOf, &publication::Destination), With<Ready>>,
     wake: Res<JobWake>,
     mut completions: MessageWriter<Completion>,
     mut commands: Commands,
 ) {
     for (entity, scope, error, published) in &requests {
-        if lifetimes
-            .flights
+        if flights
             .iter()
             .any(|(owner, flight)| owner.0 == entity && FlightPending::from(flight).0)
         {
             continue;
         }
-        if published.is_some_and(|published| !lifetimes.publications.contains(published.0)) {
+        if published.is_some_and(|published| !publications.contains(published.0)) {
             continue;
         }
         let mut artifacts = Vec::new();
         if let Some(published) = published {
-            for (parent, destination) in &lifetimes.destinations {
+            for (parent, destination) in &destinations {
                 if parent.parent() == published.0 {
                     artifacts.push(destination.0.clone());
                 }
             }
         }
         let mut remaining = false;
-        for (child, owner) in &lifetimes.rows {
+        for (child, owner) in &rows {
             if owner.0 == entity {
                 commands.entity(child).despawn();
                 remaining = true;

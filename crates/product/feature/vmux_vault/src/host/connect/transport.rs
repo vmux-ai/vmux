@@ -1,13 +1,13 @@
 use super::super::key::AcceptedStorage;
 use super::super::process::{
-    GitProcessTask, GitProcesses, ProcessOutcome, RepoClaim, VaultOperationOutcome, VaultTasks,
-    VaultWake,
+    GitProcessTask, GitProcesses, ProcessOutcome, RepoClaim, VaultOperationOutcome,
+    VaultStorageWake, VaultTasks, VaultWake,
 };
 use super::{
-    ConnectActive, ConnectCanceling, ConnectFetch, ConnectInstallOrigin, ConnectListRemoteRefs,
-    ConnectPhase, ConnectReadPreviousOrigin, ConnectRemoteBranch, ConnectRemoteUrl,
-    ConnectResolveRemoteHead, ConnectSetHead, ConnectValidateLog, ConnectVerifyRemoteRef,
-    FailureRouter, OriginMutation,
+    ConnectActive, ConnectCanceling, ConnectFetch, ConnectGitTask, ConnectInstallOrigin,
+    ConnectListRemoteRefs, ConnectPhase, ConnectReadPreviousOrigin, ConnectRemoteBranch,
+    ConnectRemoteUrl, ConnectResolveRemoteHead, ConnectSetHead, ConnectValidateLog,
+    ConnectVerifyRemoteRef, FailureRouter, OriginMutation,
 };
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
@@ -40,7 +40,7 @@ impl Plugin for TransportPlugin {
 
 fn submit_read_previous_origin(
     ops: Query<
-        (Entity, &AcceptedStorage, &VaultWake),
+        VaultStorageWake,
         (
             With<ConnectReadPreviousOrigin>,
             Without<GitProcessTask>,
@@ -50,7 +50,8 @@ fn submit_read_previous_origin(
     git: GitProcesses,
     mut commands: Commands,
 ) {
-    for (entity, storage, wake) in &ops {
+    for op in &ops {
+        let (entity, storage, wake) = (op.entity, op.storage, op.wake);
         let task = git.spawn(
             wake,
             storage.0.repository().to_path_buf(),
@@ -136,19 +137,12 @@ fn submit_install_origin(
 }
 
 fn drain_install_origin(
-    mut ops: Query<
-        (
-            Entity,
-            &VaultWake,
-            Has<ConnectCanceling>,
-            &mut GitProcessTask,
-        ),
-        With<ConnectInstallOrigin>,
-    >,
+    mut ops: Query<ConnectGitTask, With<ConnectInstallOrigin>>,
     mut commands: Commands,
     tasks: VaultTasks,
 ) {
-    for (entity, wake, canceling, mut task) in &mut ops {
+    for mut op in &mut ops {
+        let (entity, wake, canceling, task) = (op.entity, op.wake, op.canceling, &mut op.task);
         let Some(result) = tasks.poll(&mut task.0) else {
             continue;
         };
@@ -176,7 +170,7 @@ fn drain_install_origin(
 
 fn submit_fetch(
     ops: Query<
-        (Entity, &AcceptedStorage, &VaultWake),
+        VaultStorageWake,
         (
             With<ConnectFetch>,
             Without<GitProcessTask>,
@@ -186,7 +180,8 @@ fn submit_fetch(
     git: GitProcesses,
     mut commands: Commands,
 ) {
-    for (entity, storage, wake) in &ops {
+    for op in &ops {
+        let (entity, storage, wake) = (op.entity, op.storage, op.wake);
         let task = git.spawn(
             wake,
             storage.0.repository().to_path_buf(),
@@ -197,21 +192,13 @@ fn submit_fetch(
 }
 
 fn drain_fetch(
-    mut ops: Query<
-        (
-            Entity,
-            &VaultWake,
-            Has<OriginMutation>,
-            Has<ConnectCanceling>,
-            &mut GitProcessTask,
-        ),
-        With<ConnectFetch>,
-    >,
+    mut ops: Query<(ConnectGitTask, Has<OriginMutation>), With<ConnectFetch>>,
     mut failures: FailureRouter,
     mut commands: Commands,
     tasks: VaultTasks,
 ) {
-    for (entity, wake, has_origin, canceling, mut task) in &mut ops {
+    for (mut op, has_origin) in &mut ops {
+        let (entity, wake, canceling, task) = (op.entity, op.wake, op.canceling, &mut op.task);
         let Some(result) = tasks.poll(&mut task.0) else {
             continue;
         };
@@ -234,7 +221,7 @@ fn drain_fetch(
 
 fn submit_set_head(
     ops: Query<
-        (Entity, &AcceptedStorage, &VaultWake),
+        VaultStorageWake,
         (
             With<ConnectSetHead>,
             Without<GitProcessTask>,
@@ -244,7 +231,8 @@ fn submit_set_head(
     git: GitProcesses,
     mut commands: Commands,
 ) {
-    for (entity, storage, wake) in &ops {
+    for op in &ops {
+        let (entity, storage, wake) = (op.entity, op.storage, op.wake);
         let task = git.spawn(
             wake,
             storage.0.repository().to_path_buf(),
@@ -260,19 +248,12 @@ fn submit_set_head(
 }
 
 fn drain_set_head(
-    mut ops: Query<
-        (
-            Entity,
-            &VaultWake,
-            Has<ConnectCanceling>,
-            &mut GitProcessTask,
-        ),
-        With<ConnectSetHead>,
-    >,
+    mut ops: Query<ConnectGitTask, With<ConnectSetHead>>,
     mut commands: Commands,
     tasks: VaultTasks,
 ) {
-    for (entity, wake, canceling, mut task) in &mut ops {
+    for mut op in &mut ops {
+        let (entity, wake, canceling, task) = (op.entity, op.wake, op.canceling, &mut op.task);
         if tasks.poll(&mut task.0).is_none() {
             continue;
         };
@@ -288,7 +269,7 @@ fn drain_set_head(
 
 fn submit_remote_head(
     ops: Query<
-        (Entity, &AcceptedStorage, &VaultWake),
+        VaultStorageWake,
         (
             With<ConnectResolveRemoteHead>,
             Without<GitProcessTask>,
@@ -298,7 +279,8 @@ fn submit_remote_head(
     git: GitProcesses,
     mut commands: Commands,
 ) {
-    for (entity, storage, wake) in &ops {
+    for op in &ops {
+        let (entity, storage, wake) = (op.entity, op.storage, op.wake);
         let task = git.spawn(
             wake,
             storage.0.repository().to_path_buf(),
@@ -313,19 +295,12 @@ fn submit_remote_head(
 }
 
 fn drain_remote_head(
-    mut ops: Query<
-        (
-            Entity,
-            &VaultWake,
-            Has<ConnectCanceling>,
-            &mut GitProcessTask,
-        ),
-        With<ConnectResolveRemoteHead>,
-    >,
+    mut ops: Query<ConnectGitTask, With<ConnectResolveRemoteHead>>,
     mut commands: Commands,
     tasks: VaultTasks,
 ) {
-    for (entity, wake, canceling, mut task) in &mut ops {
+    for mut op in &mut ops {
+        let (entity, wake, canceling, task) = (op.entity, op.wake, op.canceling, &mut op.task);
         let Some(result) = tasks.poll(&mut task.0) else {
             continue;
         };

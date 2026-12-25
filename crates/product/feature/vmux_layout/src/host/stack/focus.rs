@@ -7,12 +7,11 @@ use crate::active_pane::{ActiveStack, ProfileId};
 use crate::host::command::LayoutRequestSet;
 use crate::host::swap::SiblingOrder;
 use crate::host::target::SiblingDirection;
-use crate::pane::{Pane, PaneSplit, PendingCursorWarp};
-use crate::presentation::Retiring;
-use crate::tab::Tab;
+use crate::pane::{LeafPane, Pane, PaneSplit, PendingCursorWarp};
+use crate::tab::LiveTab;
 
 use super::request::{FocusRequest, MoveRequest};
-use super::{ComputeFocusSet, FocusPhase, ShiftPhase, Stack};
+use super::{ComputeFocusSet, FocusPhase, LiveStack, ShiftPhase, Stack};
 
 pub(super) struct FocusPlugin;
 
@@ -41,8 +40,8 @@ impl Plugin for FocusPlugin {
 
 #[derive(SystemParam)]
 pub struct ActiveTabParam<'w, 's> {
-    tabs: Query<'w, 's, (Entity, &'static LastActivatedAt), (With<Tab>, Without<Retiring>)>,
-    active_tabs: Query<'w, 's, Entity, (With<Tab>, With<Active>, Without<Retiring>)>,
+    tabs: Query<'w, 's, (Entity, &'static LastActivatedAt), LiveTab>,
+    active_tabs: Query<'w, 's, Entity, (LiveTab, With<Active>)>,
     focused_space: crate::space::FocusedSpace<'w, 's>,
     spaces: Query<'w, 's, (), With<crate::space::Space>>,
     child_of: Query<'w, 's, &'static ChildOf>,
@@ -85,17 +84,16 @@ impl ActiveTabParam<'_, '_> {
 #[derive(SystemParam)]
 pub struct LayoutFocus<'w, 's> {
     pub(super) all_children: Query<'w, 's, &'static Children>,
-    leaf_panes: Query<'w, 's, Entity, (With<Pane>, Without<PaneSplit>)>,
+    leaf_panes: Query<'w, 's, Entity, LeafPane>,
     active_panes: Query<'w, 's, (), (With<Pane>, With<Active>)>,
     split_panes: Query<'w, 's, (), With<PaneSplit>>,
     pane_activity: Query<'w, 's, (Entity, &'static LastActivatedAt), With<Pane>>,
     pub(super) pane_children: Query<'w, 's, &'static Children, With<Pane>>,
-    active_stacks: Query<'w, 's, (), (With<Stack>, With<Active>, Without<Retiring>)>,
-    stack_activity:
-        Query<'w, 's, (Entity, &'static LastActivatedAt), (With<Stack>, Without<Retiring>)>,
+    active_stacks: Query<'w, 's, (), (LiveStack, With<Active>)>,
+    stack_activity: Query<'w, 's, (Entity, &'static LastActivatedAt), LiveStack>,
     stack_metadata: Query<'w, 's, &'static PageMetadata, With<Stack>>,
     parents: Query<'w, 's, &'static ChildOf>,
-    tabs: Query<'w, 's, (), (With<Tab>, Without<Retiring>)>,
+    tabs: Query<'w, 's, (), LiveTab>,
 }
 
 impl LayoutFocus<'_, '_> {
@@ -242,7 +240,7 @@ fn focus(
     mut reader: MessageReader<FocusRequest>,
     active_tab_param: ActiveTabParam,
     focus: LayoutFocus,
-    stack_q: Query<Entity, (With<Stack>, Without<Retiring>)>,
+    stack_q: Query<Entity, LiveStack>,
     mut commands: Commands,
 ) {
     let requests: Vec<_> = reader.read().copied().collect();
@@ -292,7 +290,7 @@ fn shift(
     mut reader: MessageReader<MoveRequest>,
     active_tab_param: ActiveTabParam,
     focus: LayoutFocus,
-    stack_q: Query<Entity, (With<Stack>, Without<Retiring>)>,
+    stack_q: Query<Entity, LiveStack>,
     mut order: SiblingOrder,
 ) {
     for request in reader.read() {

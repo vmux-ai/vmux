@@ -10,7 +10,7 @@ use vmux_flex::prelude::*;
 use crate::{
     active_pane::FocusedStack,
     host::store::LayoutRestoreCommitted,
-    pane::{Pane, PaneSplit},
+    pane::{LeafPane, Pane, PaneSplit},
 };
 
 use super::{PaneZoomAnimation, PaneZoomTransition, Zoomed};
@@ -97,7 +97,7 @@ fn clear_on_pane_removal(
 fn restore_on_commit(
     mut committed: MessageReader<LayoutRestoreCommitted>,
     zoomed: Query<(Entity, &Zoomed)>,
-    panes: Query<(), (With<Pane>, Without<PaneSplit>)>,
+    panes: Query<(), LeafPane>,
     children: Query<&Children>,
     mut visibility: ZoomVisibility,
     mut commands: Commands,

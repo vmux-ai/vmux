@@ -1,4 +1,5 @@
-use super::{Completed, Context, EnvText, ForwardArgs, Io, LatestRead, Root, Sequence, Stage};
+use super::{ActiveRoot, CiStepInvocation, CiStepInvocationItem};
+use super::{Completed, Context, EnvText, ForwardArgs, Io, LatestRead, Sequence, Stage};
 use crate::Settings;
 use crate::ci::io::fs::{Print, Written};
 use crate::ci::io::process::{Captured, CapturedText};
@@ -6,7 +7,6 @@ use bevy_app::{App, Update};
 use bevy_ecs::prelude::*;
 use serde::Deserialize;
 use std::collections::{BTreeMap, BTreeSet};
-use vmux_ecs::cli::CliInvocation;
 
 pub(super) struct CiRetentionPlugin;
 
@@ -93,21 +93,17 @@ struct DeleteSlot;
 struct PrintSlot;
 
 fn start(
-    mut requests: Query<
-        '_,
-        '_,
-        (
-            Entity,
-            &'static CliInvocation,
-            &'static Context,
-            &'static Settings,
-            &'static mut Sequence,
-        ),
-        (With<Root>, Without<Retention>, Without<Completed>),
-    >,
+    mut requests: Query<'_, '_, CiStepInvocation, (ActiveRoot, Without<Retention>)>,
     mut io: Io,
 ) {
-    for (entity, invocation, context, settings, mut sequence) in &mut requests {
+    for CiStepInvocationItem {
+        entity,
+        invocation,
+        context,
+        settings,
+        mut sequence,
+    } in &mut requests
+    {
         if !(invocation.command == "dx.ci.cache-prune") {
             continue;
         }
@@ -180,12 +176,7 @@ fn start(
 }
 
 fn verify_closed(
-    requests: Query<
-        '_,
-        '_,
-        (Entity, &'static Retention),
-        (With<Root>, Without<Ready>, Without<Completed>),
-    >,
+    requests: Query<'_, '_, (Entity, &'static Retention), (ActiveRoot, Without<Ready>)>,
     results: Query<super::ReadRow<Captured>, super::ReadFilter<PullSlot>>,
     mut io: Io,
 ) {
@@ -223,7 +214,7 @@ fn collect(
             &'static mut Retention,
             &'static mut Sequence,
         ),
-        (With<Root>, With<Ready>, Without<Listed>, Without<Completed>),
+        (ActiveRoot, With<Ready>, Without<Listed>),
     >,
     entries: Query<'_, '_, (&'static EntryOwner, &'static Entry)>,
     results: Query<super::ReadRow<Captured>, super::ReadFilter<ListSlot>>,
@@ -322,12 +313,7 @@ fn plan(
         '_,
         '_,
         (Entity, &'static Retention, &'static mut Sequence),
-        (
-            With<Root>,
-            With<Listed>,
-            Without<Planned>,
-            Without<Completed>,
-        ),
+        (ActiveRoot, With<Listed>, Without<Planned>),
     >,
     entries: Query<'_, '_, (Entity, &'static EntryOwner, &'static Entry)>,
     mut io: Io,
@@ -385,7 +371,7 @@ fn delete(
             &'static mut Retention,
             &'static mut Sequence,
         ),
-        (With<Root>, With<Planned>, Without<Completed>),
+        (ActiveRoot, With<Planned>),
     >,
     candidates: Query<
         '_,
@@ -440,12 +426,7 @@ fn delete(
 }
 
 fn finish(
-    requests: Query<
-        '_,
-        '_,
-        (Entity, &'static Retention),
-        (With<Root>, With<Planned>, Without<Completed>),
-    >,
+    requests: Query<'_, '_, (Entity, &'static Retention), (ActiveRoot, With<Planned>)>,
     candidates: Query<
         '_,
         '_,

@@ -4,8 +4,8 @@ use vmux_ecs::OperationState;
 use vmux_window::dialog::FolderPickResult;
 
 use super::super::process::{
-    GitProcessTask, GitProcesses, ProcessOutcome, RepoClaim, VaultOperationOutcome, VaultTasks,
-    VaultWake,
+    GitProcessTask, GitProcesses, ProcessOutcome, RepoClaim, VaultOperationOutcome,
+    VaultStorageWake, VaultTasks, VaultWake,
 };
 use crate::state::VaultChooseCloudFolderRequest;
 use crate::storage::{BareFolderInit, VaultRepositoryPath};
@@ -14,9 +14,10 @@ use super::super::{VaultOperationRequest, key::AcceptedStorage};
 use super::{
     ConnectActive, ConnectAfterInitGhCreate, ConnectCanceling, ConnectCommitMessage,
     ConnectCreateMode, ConnectEnsureRepo, ConnectFolderCheckBare, ConnectFolderInitBare,
-    ConnectFolderMode, ConnectFolderTarget, ConnectInitCheck, ConnectInitOnly, ConnectPendingClaim,
-    ConnectPhase, ConnectReadPreviousOrigin, ConnectRemoteMode, ConnectRemoteUrl,
-    ConnectResolveUrl, ConnectResultMessage, FolderDialogTask, FsUnitTask, RemoteRepositorySpec,
+    ConnectFolderMode, ConnectFolderTarget, ConnectGitTask, ConnectInitCheck, ConnectInitOnly,
+    ConnectPendingClaim, ConnectPhase, ConnectReadPreviousOrigin, ConnectRemoteMode,
+    ConnectRemoteUrl, ConnectResolveUrl, ConnectResultMessage, FolderDialogTask, FsUnitTask,
+    RemoteRepositorySpec,
 };
 
 pub(super) struct PreparePlugin;
@@ -342,7 +343,7 @@ fn drain_folder_init_bare(
 
 fn submit_ensure_repo(
     ops: Query<
-        (Entity, &AcceptedStorage, &VaultWake),
+        VaultStorageWake,
         (
             With<ConnectEnsureRepo>,
             Without<FsUnitTask>,
@@ -352,7 +353,8 @@ fn submit_ensure_repo(
     tasks: VaultTasks,
     mut commands: Commands,
 ) {
-    for (entity, storage, wake) in &ops {
+    for op in &ops {
+        let (entity, storage, wake) = (op.entity, op.storage, op.wake);
         let repository = storage.0.repository().to_path_buf();
         let task = tasks.spawn(wake, move || VaultRepositoryPath::at(&repository).ensure());
         commands.entity(entity).insert(FsUnitTask(task));
@@ -450,19 +452,12 @@ fn submit_resolve_url(
 }
 
 fn drain_resolve_url(
-    mut ops: Query<
-        (
-            Entity,
-            &VaultWake,
-            Has<ConnectCanceling>,
-            &mut GitProcessTask,
-        ),
-        With<ConnectResolveUrl>,
-    >,
+    mut ops: Query<ConnectGitTask, With<ConnectResolveUrl>>,
     mut commands: Commands,
     tasks: VaultTasks,
 ) {
-    for (entity, wake, canceling, mut task) in &mut ops {
+    for mut op in &mut ops {
+        let (entity, wake, canceling, task) = (op.entity, op.wake, op.canceling, &mut op.task);
         let Some(result) = tasks.poll(&mut task.0) else {
             continue;
         };

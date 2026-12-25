@@ -41,7 +41,7 @@ impl<'tcx> Ownership<'tcx> {
                 ("bevy_ecs", "Resource") => "resource",
                 ("bevy_ecs", "Message" | "Event" | "EntityEvent") => "message",
                 ("bevy_ecs", "SystemParam") => "parameter",
-                ("bevy_ecs", "QueryData") => "query",
+                ("bevy_ecs", "QueryData" | "QueryFilter") => "query",
                 ("bevy_ecs", "SystemSet" | "ScheduleLabel") => "system_set",
                 ("bevy_ecs", "Bundle") => "bundle",
                 ("bevy_ecs", "Command") => "command",
@@ -591,6 +591,11 @@ impl<'tcx> Ownership<'tcx> {
                             }
                         }
                         _ => {}
+                    }
+                } else if self.has_role(owner.did(), "query") {
+                    self.used.insert(owner.did());
+                    for field in owner.all_fields() {
+                        self.filter(cx, field.ty(cx.tcx, arguments).skip_norm_wip(), visiting);
                     }
                 }
             }

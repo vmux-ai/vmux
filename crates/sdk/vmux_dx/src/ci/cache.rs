@@ -1,5 +1,6 @@
+use super::ActiveRoot;
 use super::sources::Configuration;
-use super::{Completed, Context, ForwardArgs, Io, LatestRead, Root, Sequence, Stage};
+use super::{Completed, Context, ForwardArgs, Io, LatestRead, Sequence, Stage};
 use crate::ci::io::cache::{RestoreFiles, StageFiles};
 use crate::ci::io::fs::{
     Bytes, CapturedSources, DirectoryFact, DirectoryProbe, ReadFile, SourceFacts, Written,
@@ -117,7 +118,7 @@ fn start(
             &'static Context,
             &'static mut Sequence,
         ),
-        (With<Root>, Without<Transfer>, Without<Completed>),
+        (ActiveRoot, Without<Transfer>),
     >,
     mut io: Io,
 ) {
@@ -173,7 +174,7 @@ fn load(
             &'static mut Transfer,
             &'static mut Sequence,
         ),
-        (With<Root>, Without<Completed>),
+        ActiveRoot,
     >,
     configurations: Query<super::ReadRow<Bytes>, super::ReadFilter<ConfigurationSlot>>,
     mut io: Io,
@@ -241,7 +242,7 @@ fn probe(
             &'static Transfer,
             &'static mut Sequence,
         ),
-        (With<Root>, Without<Enumerating>, Without<Completed>),
+        (ActiveRoot, Without<Enumerating>),
     >,
     directories: Query<super::ReadRow<DirectoryFact>, super::ReadFilter<DirectorySlot>>,
     mut io: Io,
@@ -285,12 +286,7 @@ fn transfer(
             &'static Transfer,
             &'static mut Sequence,
         ),
-        (
-            With<Root>,
-            With<Enumerating>,
-            Without<Scheduled>,
-            Without<Completed>,
-        ),
+        (ActiveRoot, With<Enumerating>, Without<Scheduled>),
     >,
     facts: Query<super::ReadRow<CapturedSources>, super::ReadFilter<FactsSlot>>,
     mut io: Io,
@@ -341,17 +337,7 @@ fn transfer(
 }
 
 fn finish(
-    requests: Query<
-        '_,
-        '_,
-        Entity,
-        (
-            With<Root>,
-            With<Transfer>,
-            With<Scheduled>,
-            Without<Completed>,
-        ),
-    >,
+    requests: Query<'_, '_, Entity, (ActiveRoot, With<Transfer>, With<Scheduled>)>,
     writes: Query<super::ReadRow<Written>, super::ReadFilter<TransferSlot>>,
     mut io: Io,
 ) {

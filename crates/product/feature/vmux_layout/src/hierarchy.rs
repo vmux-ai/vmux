@@ -3,13 +3,13 @@ use std::collections::HashSet;
 use bevy_ecs::prelude::*;
 use bevy_ecs::system::SystemParam;
 
-use crate::{Pane, PaneSplit, PaneSplitDirection};
+use crate::{LeafPane, Pane, PaneSplit, PaneSplitDirection};
 
 #[derive(SystemParam)]
 pub struct Hierarchy<'w, 's> {
     children: Query<'w, 's, &'static Children>,
     panes: Query<'w, 's, (), With<Pane>>,
-    leaves: Query<'w, 's, (), (With<Pane>, Without<PaneSplit>)>,
+    leaves: Query<'w, 's, (), LeafPane>,
     parents: Query<'w, 's, &'static ChildOf>,
     splits: Query<'w, 's, &'static PaneSplit>,
     entities: Query<'w, 's, Entity>,

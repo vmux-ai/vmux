@@ -18,7 +18,7 @@ use crate::state::{
 };
 
 use super::super::state::GitState;
-use super::SelectionRevealRevision;
+use super::{GitPageController, GitPageControllerReadOnly, SelectionRevealRevision};
 
 pub(super) struct KeyboardPlugin;
 
@@ -173,18 +173,18 @@ struct DispatchHistoryKey {
 
 fn dispatch_file_key(
     trigger: On<DispatchFileKey>,
-    mut pages: Query<(&GitState, &mut GitPageControllerState)>,
+    mut pages: Query<GitPageController>,
     mut commands: Commands,
 ) {
     let webview = trigger.event().page;
-    let Ok((state, mut controller)) = pages.get_mut(webview) else {
+    let Ok(mut page) = pages.get_mut(webview) else {
         return;
     };
-    let Some(repository) = state.snapshot.repository.as_ref() else {
+    let Some(repository) = page.state.snapshot.repository.as_ref() else {
         return;
     };
-    let previous = controller.clone();
-    let current = controller.bypass_change_detection();
+    let previous = page.controller.clone();
+    let current = page.controller.bypass_change_detection();
     match trigger.event().key.as_str() {
         "a" if current.operations.stage_all => commands.trigger(UiEvent {
             page: webview,
@@ -262,25 +262,25 @@ fn dispatch_file_key(
         }
         _ => {}
     }
-    if *controller != previous {
-        controller.set_changed();
+    if *page.controller != previous {
+        page.controller.set_changed();
     }
 }
 
 fn dispatch_branch_key(
     trigger: On<DispatchBranchKey>,
-    mut pages: Query<(&GitState, &mut GitPageControllerState)>,
+    mut pages: Query<GitPageController>,
     mut commands: Commands,
 ) {
     let webview = trigger.event().page;
-    let Ok((state, mut controller)) = pages.get_mut(webview) else {
+    let Ok(mut page) = pages.get_mut(webview) else {
         return;
     };
-    let Some(repository) = state.snapshot.repository.as_ref() else {
+    let Some(repository) = page.state.snapshot.repository.as_ref() else {
         return;
     };
-    let previous = controller.clone();
-    let current = controller.bypass_change_detection();
+    let previous = page.controller.clone();
+    let current = page.controller.bypass_change_detection();
     match trigger.event().key.as_str() {
         "c" if current.operations.checkout_branch => {
             let Some(checkout) = current.operations.branch_checkout.clone() else {
@@ -340,66 +340,66 @@ fn dispatch_branch_key(
         }
         _ => {}
     }
-    if *controller != previous {
-        controller.set_changed();
+    if *page.controller != previous {
+        page.controller.set_changed();
     }
 }
 
 fn dispatch_history_key(
     trigger: On<DispatchHistoryKey>,
-    pages: Query<(&GitState, &GitPageControllerState)>,
+    pages: Query<GitPageControllerReadOnly>,
     mut commands: Commands,
 ) {
     let webview = trigger.event().page;
-    let Ok((state, controller)) = pages.get(webview) else {
+    let Ok(page) = pages.get(webview) else {
         return;
     };
-    let Some(repository) = state.snapshot.repository.as_ref() else {
+    let Some(repository) = page.state.snapshot.repository.as_ref() else {
         return;
     };
-    match (controller.focused_panel, trigger.event().key.as_str()) {
-        (GitPanel::Commits, " " | "Space") if controller.operations.checkout_commit => {
+    match (page.controller.focused_panel, trigger.event().key.as_str()) {
+        (GitPanel::Commits, " " | "Space") if page.controller.operations.checkout_commit => {
             commands.trigger(UiEvent {
                 page: webview,
                 payload: GitCheckoutCommitRequest {
                     repo_root: repository.repo_root.clone(),
-                    commit: controller.selected_commit.clone(),
+                    commit: page.controller.selected_commit.clone(),
                 },
             });
         }
-        (GitPanel::Commits, "C" | "V") if controller.operations.cherry_pick => {
+        (GitPanel::Commits, "C" | "V") if page.controller.operations.cherry_pick => {
             commands.trigger(UiEvent {
                 page: webview,
                 payload: GitCherryPickRequest {
                     repo_root: repository.repo_root.clone(),
-                    commit: controller.selected_commit.clone(),
+                    commit: page.controller.selected_commit.clone(),
                 },
             });
         }
-        (GitPanel::Commits, "t") if controller.operations.revert_commit => {
+        (GitPanel::Commits, "t") if page.controller.operations.revert_commit => {
             commands.trigger(UiEvent {
                 page: webview,
                 payload: GitRevertRequest {
                     repo_root: repository.repo_root.clone(),
-                    commit: controller.selected_commit.clone(),
+                    commit: page.controller.selected_commit.clone(),
                 },
             });
         }
-        (GitPanel::Stash, "g") if controller.operations.stash_pop => {
+        (GitPanel::Stash, "g") if page.controller.operations.stash_pop => {
             commands.trigger(UiEvent {
                 page: webview,
                 payload: GitStashPopRequest {
                     repo_root: repository.repo_root.clone(),
-                    reference: controller.selected_stash.clone(),
+                    reference: page.controller.selected_stash.clone(),
                 },
             });
         }
-        (GitPanel::Stash, "d") if controller.operations.stash_drop => {
+        (GitPanel::Stash, "d") if page.controller.operations.stash_drop => {
             commands.trigger(UiEvent {
                 page: webview,
                 payload: GitStashDropRequest {
                     repo_root: repository.repo_root.clone(),
-                    reference: controller.selected_stash.clone(),
+                    reference: page.controller.selected_stash.clone(),
                 },
             });
         }

@@ -13,8 +13,7 @@ use crate::event::{
 };
 use crate::state::{GitBranchCollection, GitBranchPrompt, GitPageControllerState, GitPanel};
 
-use super::super::state::GitState;
-use super::{ControllerBranchCatalog, SelectedBranchFile};
+use super::{ControllerBranchCatalog, GitPageController, SelectedBranchFile};
 
 pub(super) struct SelectionPlugin;
 
@@ -49,12 +48,12 @@ impl Plugin for SelectionPlugin {
 
 fn file_select_request(
     trigger: On<UiEvent<GitFileSelectRequest>>,
-    mut pages: Query<(&GitState, &mut GitPageControllerState)>,
+    mut pages: Query<GitPageController>,
 ) {
-    let Ok((state, mut controller)) = pages.get_mut(trigger.event().page) else {
+    let Ok(mut page) = pages.get_mut(trigger.event().page) else {
         return;
     };
-    let Some(repository) = state.snapshot.repository.as_ref() else {
+    let Some(repository) = page.state.snapshot.repository.as_ref() else {
         return;
     };
     let Some(entry) = repository
@@ -64,11 +63,13 @@ fn file_select_request(
     else {
         return;
     };
-    controller.focused_panel = GitPanel::Files;
-    controller.selected_commit.clear();
-    controller.selected_path.clone_from(&entry.path);
-    controller.selected_path_bytes.clone_from(&entry.path_bytes);
-    controller.selected_abs_path = Path::new(&repository.repo_root)
+    page.controller.focused_panel = GitPanel::Files;
+    page.controller.selected_commit.clear();
+    page.controller.selected_path.clone_from(&entry.path);
+    page.controller
+        .selected_path_bytes
+        .clone_from(&entry.path_bytes);
+    page.controller.selected_abs_path = Path::new(&repository.repo_root)
         .join(&entry.path)
         .to_string_lossy()
         .into_owned();
@@ -76,16 +77,16 @@ fn file_select_request(
 
 fn branch_file_select_request(
     trigger: On<UiEvent<GitBranchFileSelectRequest>>,
-    mut pages: Query<(&GitState, &mut GitPageControllerState)>,
+    mut pages: Query<GitPageController>,
 ) {
-    let Ok((state, mut controller)) = pages.get_mut(trigger.event().page) else {
+    let Ok(mut page) = pages.get_mut(trigger.event().page) else {
         return;
     };
     let _ = SelectedBranchFile::from((
-        &mut *controller,
+        &mut *page.controller,
         trigger.event().payload.path_bytes.as_slice(),
-        state.snapshot.branch_files.as_slice(),
-        state.snapshot.branch_diff_paths.as_slice(),
+        page.state.snapshot.branch_files.as_slice(),
+        page.state.snapshot.branch_diff_paths.as_slice(),
     ));
 }
 
@@ -101,73 +102,75 @@ fn select_branch_collection(
 
 fn branch_select_request(
     trigger: On<UiEvent<GitBranchSelectRequest>>,
-    mut pages: Query<(&GitState, &mut GitPageControllerState)>,
+    mut pages: Query<GitPageController>,
 ) {
-    let Ok((state, mut controller)) = pages.get_mut(trigger.event().page) else {
+    let Ok(mut page) = pages.get_mut(trigger.event().page) else {
         return;
     };
-    let Some(repository) = state.snapshot.repository.as_ref() else {
+    let Some(repository) = page.state.snapshot.repository.as_ref() else {
         return;
     };
     let reference = &trigger.event().payload.reference;
     if !ControllerBranchCatalog(repository)
-        .collection_contains(controller.branch_collection, reference)
+        .collection_contains(page.controller.branch_collection, reference)
     {
         return;
     }
-    controller.focused_panel = GitPanel::Branches;
-    controller.selected_commit.clear();
-    controller.selected_branch.clone_from(reference);
-    controller.selected_branch_collection = controller.branch_collection;
-    controller.selected_branch_path.clear();
-    controller.selected_branch_path_bytes.clear();
+    page.controller.focused_panel = GitPanel::Branches;
+    page.controller.selected_commit.clear();
+    page.controller.selected_branch.clone_from(reference);
+    page.controller.selected_branch_collection = page.controller.branch_collection;
+    page.controller.selected_branch_path.clear();
+    page.controller.selected_branch_path_bytes.clear();
 }
 
 fn branch_diff_select_request(
     trigger: On<UiEvent<GitBranchDiffSelectRequest>>,
-    mut pages: Query<(&GitState, &mut GitPageControllerState)>,
+    mut pages: Query<GitPageController>,
 ) {
-    let Ok((state, mut controller)) = pages.get_mut(trigger.event().page) else {
+    let Ok(mut page) = pages.get_mut(trigger.event().page) else {
         return;
     };
-    let Some(repository) = state.snapshot.repository.as_ref() else {
+    let Some(repository) = page.state.snapshot.repository.as_ref() else {
         return;
     };
-    controller.branch_collection = GitBranchCollection::Local;
-    controller.selected_branch_collection = GitBranchCollection::Local;
-    controller.selected_branch.clone_from(&repository.branch);
-    controller.selected_branch_path.clear();
-    controller.selected_branch_path_bytes.clear();
-    controller.focused_panel = GitPanel::Branches;
-    controller.selected_commit.clear();
+    page.controller.branch_collection = GitBranchCollection::Local;
+    page.controller.selected_branch_collection = GitBranchCollection::Local;
+    page.controller
+        .selected_branch
+        .clone_from(&repository.branch);
+    page.controller.selected_branch_path.clear();
+    page.controller.selected_branch_path_bytes.clear();
+    page.controller.focused_panel = GitPanel::Branches;
+    page.controller.selected_commit.clear();
 }
 
 fn commit_select_request(
     trigger: On<UiEvent<GitCommitSelectRequest>>,
-    mut pages: Query<(&GitState, &mut GitPageControllerState)>,
+    mut pages: Query<GitPageController>,
 ) {
-    let Ok((state, mut controller)) = pages.get_mut(trigger.event().page) else {
+    let Ok(mut page) = pages.get_mut(trigger.event().page) else {
         return;
     };
-    let Some(repository) = state.snapshot.repository.as_ref() else {
+    let Some(repository) = page.state.snapshot.repository.as_ref() else {
         return;
     };
     let commit = &trigger.event().payload.commit;
     if !repository.commits.iter().any(|entry| entry.sha == *commit) {
         return;
     }
-    controller.focused_panel = GitPanel::Commits;
-    controller.selected_commit.clone_from(commit);
+    page.controller.focused_panel = GitPanel::Commits;
+    page.controller.selected_commit.clone_from(commit);
 }
 
 fn stash_select_request(
     trigger: On<UiEvent<GitStashSelectRequest>>,
-    mut pages: Query<(&GitState, &mut GitPageControllerState)>,
+    mut pages: Query<GitPageController>,
 ) {
-    let Ok((state, mut controller)) = pages.get_mut(trigger.event().page) else {
+    let Ok(mut page) = pages.get_mut(trigger.event().page) else {
         return;
     };
-    let Some(repository) = state.snapshot.repository.as_ref() else {
+    let Some(repository) = page.state.snapshot.repository.as_ref() else {
         return;
     };
     let reference = &trigger.event().payload.reference;
@@ -178,21 +181,21 @@ fn stash_select_request(
     {
         return;
     }
-    controller.focused_panel = GitPanel::Stash;
-    controller.selected_commit.clear();
-    controller.selected_stash.clone_from(reference);
+    page.controller.focused_panel = GitPanel::Stash;
+    page.controller.selected_commit.clear();
+    page.controller.selected_stash.clone_from(reference);
 }
 
 fn discard_file_request(
     trigger: On<UiEvent<GitDiscardFileRequest>>,
-    mut pages: Query<(&GitState, &mut GitPageControllerState)>,
+    mut pages: Query<GitPageController>,
     mut commands: Commands,
 ) {
     let webview = trigger.event().page;
-    let Ok((state, mut controller)) = pages.get_mut(webview) else {
+    let Ok(mut page) = pages.get_mut(webview) else {
         return;
     };
-    let Some(repository) = state.snapshot.repository.as_ref() else {
+    let Some(repository) = page.state.snapshot.repository.as_ref() else {
         return;
     };
     let Some(entry) = repository.files.iter().find(|entry| {
@@ -200,9 +203,9 @@ fn discard_file_request(
     }) else {
         return;
     };
-    controller.focused_panel = GitPanel::Files;
-    if controller.confirm_discard == entry.path_bytes {
-        controller.confirm_discard.clear();
+    page.controller.focused_panel = GitPanel::Files;
+    if page.controller.confirm_discard == entry.path_bytes {
+        page.controller.confirm_discard.clear();
         commands.trigger(UiEvent {
             page: webview,
             payload: GitDiscardRequest {
@@ -215,7 +218,9 @@ fn discard_file_request(
             },
         });
     } else {
-        controller.confirm_discard.clone_from(&entry.path_bytes);
+        page.controller
+            .confirm_discard
+            .clone_from(&entry.path_bytes);
     }
 }
 
@@ -255,20 +260,20 @@ fn edit_branch_draft(
 
 fn submit_branch(
     trigger: On<UiEvent<GitBranchSubmitRequest>>,
-    mut pages: Query<(&GitState, &mut GitPageControllerState)>,
+    mut pages: Query<GitPageController>,
     mut commands: Commands,
 ) {
     let webview = trigger.event().page;
-    let Ok((state, mut controller)) = pages.get_mut(webview) else {
+    let Ok(mut page) = pages.get_mut(webview) else {
         return;
     };
-    let Some(prompt) = controller.branch_prompt.clone() else {
+    let Some(prompt) = page.controller.branch_prompt.clone() else {
         return;
     };
-    let repo_root = state.snapshot.workspace.clone();
+    let repo_root = page.state.snapshot.workspace.clone();
     match prompt {
         GitBranchPrompt::Create { base } => {
-            let branch = controller.branch_draft.trim().to_string();
+            let branch = page.controller.branch_draft.trim().to_string();
             if branch.is_empty() {
                 return;
             }
@@ -288,8 +293,8 @@ fn submit_branch(
             });
         }
     }
-    controller.branch_prompt = None;
-    controller.branch_draft.clear();
+    page.controller.branch_prompt = None;
+    page.controller.branch_draft.clear();
 }
 
 fn edit_commit_draft(
@@ -306,23 +311,25 @@ fn edit_commit_draft(
 
 fn submit_commit(
     trigger: On<UiEvent<GitCommitSubmitRequest>>,
-    mut pages: Query<(&GitState, &mut GitPageControllerState)>,
+    mut pages: Query<GitPageController>,
     mut commands: Commands,
 ) {
     let webview = trigger.event().page;
-    let Ok((state, mut controller)) = pages.get_mut(webview) else {
+    let Ok(mut page) = pages.get_mut(webview) else {
         return;
     };
-    let message = controller.commit_message.trim().to_string();
-    if message.is_empty() || !controller.operations.commit || !controller.commit_pending.is_empty()
+    let message = page.controller.commit_message.trim().to_string();
+    if message.is_empty()
+        || !page.controller.operations.commit
+        || !page.controller.commit_pending.is_empty()
     {
         return;
     }
-    controller.commit_pending.clone_from(&message);
+    page.controller.commit_pending.clone_from(&message);
     commands.trigger(UiEvent {
         page: webview,
         payload: GitCommitRequest {
-            path: state.snapshot.workspace.clone(),
+            path: page.state.snapshot.workspace.clone(),
             message,
         },
     });

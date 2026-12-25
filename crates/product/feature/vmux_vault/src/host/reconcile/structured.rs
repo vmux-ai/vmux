@@ -1,9 +1,9 @@
 use super::super::process::{VaultTasks, VaultWake};
 use super::{
     AutomaticMerge, AwaitingChildren, BaselineFile, CapturedLocal, FieldRoot, JsonField,
-    JsonFieldKey, JsonMergeRequest, OpaqueConflict, ParentField, ProposedMutation, ReconcileEntry,
-    ReconcileMerging, ReconcilePhase, ReconcileSession, RemoteFile, ResolvedJson, ResolvedToml,
-    TomlField, TomlFieldKey, TomlMergeRequest,
+    JsonFieldKey, JsonMergeRequest, MergingReconcileSession, OpaqueConflict, ParentField,
+    ProposedMutation, ReconcileEntry, ReconcilePhase, ReconcileSession, RemoteFile, ResolvedJson,
+    ResolvedToml, TomlField, TomlFieldKey, TomlMergeRequest,
 };
 use crate::storage::EntryKind;
 use bevy_app::prelude::*;
@@ -44,7 +44,7 @@ fn start_toml_merge(
         ),
         (With<ReconcileEntry>, With<TomlMergeRequest>),
     >,
-    sessions: Query<&VaultWake, (With<ReconcileSession>, With<ReconcileMerging>)>,
+    sessions: Query<&VaultWake, MergingReconcileSession>,
     tasks: VaultTasks,
     mut commands: Commands,
 ) {
@@ -257,7 +257,7 @@ fn start_json_merge(
         ),
         (With<ReconcileEntry>, With<JsonMergeRequest>),
     >,
-    sessions: Query<&VaultWake, (With<ReconcileSession>, With<ReconcileMerging>)>,
+    sessions: Query<&VaultWake, MergingReconcileSession>,
     tasks: VaultTasks,
     mut commands: Commands,
 ) {

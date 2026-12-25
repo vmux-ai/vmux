@@ -1,10 +1,10 @@
+use super::super::{ActiveRoot, CiStepInvocation, CiStepInvocationItem};
 use std::ffi::OsStr;
 
 use bevy_app::{App, Update};
 use bevy_ecs::prelude::*;
-use vmux_ecs::cli::CliInvocation;
 
-use super::super::{Completed, Context, Io, LatestRead, ReadFilter, ReadRow, Root, Sequence};
+use super::super::{Completed, Context, Io, LatestRead, ReadFilter, ReadRow, Sequence};
 use super::{ArtifactStep, Identity, Key, PrintSlot, ToolchainSlot, TreeSlot};
 use crate::Settings;
 use crate::ci::io::fs::{Bytes, CapturedSources, Print, Publish, ReadFile, SourceFacts, Written};
@@ -60,21 +60,17 @@ struct KeyFactsSlot;
 struct KeyWriteSlot;
 
 fn key_start(
-    mut requests: Query<
-        '_,
-        '_,
-        (
-            Entity,
-            &'static CliInvocation,
-            &'static Context,
-            &'static Settings,
-            &'static mut Sequence,
-        ),
-        (With<Root>, Without<Key>, Without<Completed>),
-    >,
+    mut requests: Query<'_, '_, CiStepInvocation, (ActiveRoot, Without<Key>)>,
     mut io: Io,
 ) {
-    for (entity, invocation, context, settings, mut sequence) in &mut requests {
+    for CiStepInvocationItem {
+        entity,
+        invocation,
+        context,
+        settings,
+        mut sequence,
+    } in &mut requests
+    {
         if !(invocation.command == "dx.ci.cli-key") {
             continue;
         }
@@ -125,7 +121,7 @@ fn key_capture(
             &'static mut KeyPhase,
             &'static mut Sequence,
         ),
-        (With<Root>, Without<Completed>),
+        ActiveRoot,
     >,
     mut io: Io,
     results: Results,
@@ -240,7 +236,7 @@ fn key_encode(
             &'static mut KeyPhase,
             &'static mut Sequence,
         ),
-        (With<Root>, Without<Completed>),
+        ActiveRoot,
     >,
     mut io: Io,
     results: Results,
@@ -328,12 +324,7 @@ fn key_encode(
     }
 }
 fn key_finish(
-    mut requests: Query<
-        '_,
-        '_,
-        (Entity, &'static mut KeyPhase),
-        (With<Root>, With<Key>, Without<Completed>),
-    >,
+    mut requests: Query<'_, '_, (Entity, &'static mut KeyPhase), (ActiveRoot, With<Key>)>,
     mut io: Io,
     results: Results,
 ) {

@@ -7,13 +7,12 @@ use super::{
     Compile, Complete, DecideStep, Failed, Io, IoBundle, Owner, Package, Phase, Purpose, Receipts,
     Received, Scope, Version,
 };
-use crate::Settings;
 use crate::cli_package::jobs::CreateTemporary;
 use crate::execution::Failure;
 use crate::platform::Host;
-use crate::repository::Checkout;
 use crate::storage_runtime::jobs::{Capture, ReadFile, ToolOutput};
 use crate::tooling::jobs::CreateDirectory;
+use crate::{CheckoutSettings, CheckoutSettingsItem};
 
 pub(super) struct StagePlugin;
 
@@ -31,7 +30,7 @@ impl bevy_app::Plugin for StagePlugin {
 fn compile(
     mut requests: Query<(Entity, &Scope, &mut Phase), (Without<Failed>, Without<Complete>)>,
     compilations: Query<(), With<Compile>>,
-    contexts: Query<(&Checkout, &Settings)>,
+    contexts: Query<CheckoutSettings>,
     outputs: Query<(Entity, &Owner, &Io, &ToolOutput), With<Received>>,
     mut commands: Commands,
 ) {
@@ -46,7 +45,8 @@ fn compile(
                 )));
                 continue;
             }
-            let Ok((checkout, settings)) = contexts.get(scope.context) else {
+            let Ok(CheckoutSettingsItem { checkout, settings }) = contexts.get(scope.context)
+            else {
                 continue;
             };
             if let Err(error) = settings.0.required("VMUX_UPDATE_PUBLIC_KEY") {
@@ -127,12 +127,12 @@ fn prepare(
         (Entity, &Scope, &Package, &mut Phase),
         (Without<Failed>, Without<Complete>),
     >,
-    contexts: Query<(&Checkout, &Settings)>,
+    contexts: Query<CheckoutSettings>,
     receipts: Receipts,
     mut commands: Commands,
 ) {
     for (entity, scope, package, mut phase) in &mut requests {
-        let Ok((checkout, settings)) = contexts.get(scope.context) else {
+        let Ok(CheckoutSettingsItem { checkout, settings }) = contexts.get(scope.context) else {
             continue;
         };
         if *phase == Phase::Start {
@@ -208,13 +208,13 @@ fn create_staging(
         (Entity, &Scope, &Package, &mut Phase),
         (Without<Failed>, Without<Complete>),
     >,
-    contexts: Query<(&Checkout, &Settings)>,
+    contexts: Query<CheckoutSettings>,
     receipts: Receipts,
     versions: Query<&Version>,
     mut commands: Commands,
 ) {
     for (entity, scope, _package, mut phase) in &mut requests {
-        let Ok((checkout, _settings)) = contexts.get(scope.context) else {
+        let Ok(CheckoutSettingsItem { checkout, .. }) = contexts.get(scope.context) else {
             continue;
         };
         for (receipt, owner, purpose, output) in &receipts.outputs {

@@ -17,6 +17,7 @@ use crate::repository::Checkout;
 use crate::storage_runtime::jobs::FileBytes;
 use crate::storage_runtime::jobs::Inspect;
 use crate::storage_runtime::jobs::ReadFile;
+use crate::{CheckoutSettings, CheckoutSettingsItem};
 use bevy_app::App;
 use bevy_app::Update;
 use bevy_ecs::prelude::*;
@@ -138,7 +139,7 @@ fn execute_packager(
 fn run_packager(
     mut requests: Query<super::queries::RequestRow, super::queries::ActiveRequest>,
     prepared: Query<&Arguments>,
-    contexts: Query<(&Checkout, &Settings)>,
+    contexts: Query<CheckoutSettings>,
     mut io: Writer,
 ) {
     for (entity, scope, mut phase) in &mut requests {
@@ -148,7 +149,7 @@ fn run_packager(
         let Ok(arguments) = prepared.get(entity) else {
             continue;
         };
-        let Ok((checkout, settings)) = contexts.get(scope.context) else {
+        let Ok(CheckoutSettingsItem { checkout, settings }) = contexts.get(scope.context) else {
             continue;
         };
         io.capture(
@@ -232,7 +233,7 @@ fn postprocess_desktop(
     mut requests: Query<super::queries::RequestRow, super::queries::ActiveRequest>,
     desktops: Query<&Desktop>,
     fast: Query<&Fast>,
-    contexts: Query<(&Checkout, &Settings)>,
+    contexts: Query<CheckoutSettings>,
     pending: Query<&super::state::Owner, super::queries::PendingFilter>,
     mut io: Writer,
 ) {
@@ -240,7 +241,7 @@ fn postprocess_desktop(
         if *phase != Phase::Postprocess || pending.iter().any(|owner| owner.0 == entity) {
             continue;
         };
-        let (Ok(desktop), Ok((checkout, settings))) =
+        let (Ok(desktop), Ok(CheckoutSettingsItem { checkout, settings })) =
             (desktops.get(entity), contexts.get(scope.context))
         else {
             continue;
@@ -268,7 +269,7 @@ fn postprocess_desktop(
 
 fn inspect_desktop(
     mut requests: Query<super::queries::RequestRow, super::queries::ActiveRequest>,
-    contexts: Query<(&Checkout, &Settings)>,
+    contexts: Query<CheckoutSettings>,
     bundles: Query<&Bundle>,
     pending: Query<&super::state::Owner, super::queries::PendingFilter>,
     mut io: Writer,
@@ -277,7 +278,7 @@ fn inspect_desktop(
         if *phase != Phase::InspectBundle || pending.iter().any(|owner| owner.0 == entity) {
             continue;
         };
-        let (Ok((checkout, settings)), Ok(bundle)) =
+        let (Ok(CheckoutSettingsItem { checkout, settings }), Ok(bundle)) =
             (contexts.get(scope.context), bundles.get(entity))
         else {
             continue;

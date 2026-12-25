@@ -5,12 +5,11 @@ use super::queries::Writer;
 use super::state::Phase;
 use super::state::Purpose;
 use super::state::PurposeKind;
-use crate::Settings;
 use crate::execution::Failure;
-use crate::repository::Checkout;
 use crate::storage_runtime::jobs::Inspect;
 use crate::storage_runtime::jobs::PathMetadata;
 use crate::storage_runtime::jobs::ReadFile;
+use crate::{CheckoutSettings, CheckoutSettingsItem};
 use bevy_app::App;
 use bevy_app::Update;
 use bevy_ecs::prelude::*;
@@ -32,7 +31,7 @@ impl bevy_app::Plugin for HelperAppPlugin {
 
 fn resources(
     mut requests: Query<super::queries::RequestRow, super::queries::ActiveRequest>,
-    contexts: Query<(&Checkout, &Settings)>,
+    contexts: Query<CheckoutSettings>,
     bundles: Query<&Bundle>,
     pending: Query<&super::state::Owner, super::queries::PendingFilter>,
     mut io: Writer,
@@ -41,7 +40,7 @@ fn resources(
         if *phase != Phase::Resources || pending.iter().any(|owner| owner.0 == entity) {
             continue;
         };
-        let (Ok((checkout, settings)), Ok(bundle)) =
+        let (Ok(CheckoutSettingsItem { checkout, settings }), Ok(bundle)) =
             (contexts.get(scope.context), bundles.get(entity))
         else {
             continue;
@@ -76,7 +75,7 @@ fn resources(
 
 fn embed_service(
     mut requests: Query<super::queries::RequestRow, super::queries::ActiveRequest>,
-    contexts: Query<(&Checkout, &Settings)>,
+    contexts: Query<CheckoutSettings>,
     bundles: Query<&Bundle>,
     pending: Query<&super::state::Owner, super::queries::PendingFilter>,
     mut io: Writer,
@@ -85,7 +84,7 @@ fn embed_service(
         if *phase != Phase::Service || pending.iter().any(|owner| owner.0 == entity) {
             continue;
         };
-        let (Ok((checkout, settings)), Ok(bundle)) =
+        let (Ok(CheckoutSettingsItem { checkout, settings }), Ok(bundle)) =
             (contexts.get(scope.context), bundles.get(entity))
         else {
             continue;
@@ -113,7 +112,7 @@ fn embed_service(
 
 fn remove_service(
     mut requests: Query<super::queries::RequestRow, super::queries::ActiveRequest>,
-    contexts: Query<(&Checkout, &Settings)>,
+    contexts: Query<CheckoutSettings>,
     bundles: Query<&Bundle>,
     metadata: Query<super::queries::ReplyRow<PathMetadata>, With<super::state::Received>>,
     pending: Query<&super::state::Owner, super::queries::PendingFilter>,
@@ -123,7 +122,7 @@ fn remove_service(
         if *phase != Phase::ServiceCopy || pending.iter().any(|owner| owner.0 == entity) {
             continue;
         };
-        let (Ok((checkout, settings)), Ok(bundle)) =
+        let (Ok(CheckoutSettingsItem { checkout, settings }), Ok(bundle)) =
             (contexts.get(scope.context), bundles.get(entity))
         else {
             continue;
@@ -181,7 +180,7 @@ struct RemoveService;
 fn configure_service(
     mut requests: Query<super::queries::RequestRow, super::queries::ActiveRequest>,
     receipts: Receipts,
-    contexts: Query<(&Checkout, &Settings)>,
+    contexts: Query<CheckoutSettings>,
     bundles: Query<&Bundle>,
     removal: Query<(), With<RemoveService>>,
     mut io: Writer,
@@ -196,7 +195,7 @@ fn configure_service(
         if *phase != Phase::ServiceConfig || pending.iter().any(|owner| owner.0 == entity) {
             continue;
         }
-        let (Ok((checkout, settings)), Ok(bundle)) =
+        let (Ok(CheckoutSettingsItem { checkout, settings }), Ok(bundle)) =
             (contexts.get(scope.context), bundles.get(entity))
         else {
             continue;

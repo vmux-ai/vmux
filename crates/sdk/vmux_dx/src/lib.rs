@@ -336,6 +336,13 @@ pub(crate) struct NativeSubmitted;
 #[cfg(feature = "ci-runtime")]
 pub(crate) struct Settings(pub(crate) Environment);
 
+#[derive(bevy_ecs::query::QueryData)]
+#[cfg(feature = "development")]
+pub(crate) struct CheckoutSettings {
+    pub(crate) checkout: &'static Checkout,
+    pub(crate) settings: &'static Settings,
+}
+
 #[derive(Component)]
 #[cfg(feature = "development")]
 pub(crate) struct Lease(pub(crate) Arc<TargetLock>);

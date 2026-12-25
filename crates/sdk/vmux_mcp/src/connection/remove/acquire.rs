@@ -4,9 +4,7 @@ use vmux_ecs::{IoTask, TaskError};
 
 use super::super::McpCatalogServer;
 use super::super::auth::{Credentials, Source};
-use super::{
-    Active, Credential, CredentialLease, Failure, Idle, Manifest, Phase, PhaseState, Stage,
-};
+use super::{ActiveIdle, Credential, CredentialLease, Failure, Manifest, Phase, PhaseState, Stage};
 use crate::mcp_config::{McpConfigLoaded, McpConfigStore};
 use vmux_tool::ToolStore;
 use vmux_tool::storage::StoreLease;
@@ -39,7 +37,7 @@ fn store_lock(
             Option<&StoreLease>,
             Option<&TaskError<StoreLease>>,
         ),
-        (With<Active>, Idle),
+        ActiveIdle,
     >,
     mut commands: Commands,
 ) {
@@ -75,7 +73,7 @@ fn credential_lock(
             Option<&CredentialLease>,
             Option<&TaskError<CredentialLease>>,
         ),
-        (With<Active>, Idle),
+        ActiveIdle,
     >,
     mut commands: Commands,
 ) {
@@ -111,7 +109,7 @@ fn read_manifest(
             Option<&McpConfigLoaded>,
             Option<&TaskError<McpConfigLoaded>>,
         ),
-        (With<Active>, Idle),
+        ActiveIdle,
     >,
     mut commands: Commands,
 ) {
@@ -148,7 +146,7 @@ fn read_credential(
             Option<&Credential>,
             Option<&TaskError<Credential>>,
         ),
-        (With<Active>, Idle),
+        ActiveIdle,
     >,
     mut commands: Commands,
 ) {
@@ -176,10 +174,7 @@ fn read_credential(
 }
 
 fn prepare(
-    requests: Query<
-        (Entity, &PhaseState, &Source, &McpCatalogServer, &Manifest),
-        (With<Active>, Idle),
-    >,
+    requests: Query<(Entity, &PhaseState, &Source, &McpCatalogServer, &Manifest), ActiveIdle>,
     current: Query<Entity, With<McpCredentials>>,
     mut commands: Commands,
 ) {

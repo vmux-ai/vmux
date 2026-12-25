@@ -14,7 +14,7 @@ use super::{
 };
 use crate::client::catalog::RemoteSessionItem;
 use crate::client::connection::{
-    ActiveConnectionHandle, ConnectionSource, MobileRoot, SourceEpoch, SourceUnauthorized,
+    ActiveConnectionSource, ConnectionSource, MobileRoot, SourceEpoch, SourceUnauthorized,
 };
 use crate::client::io::{
     ApiError, ApproveCallReceipt, CancelChatReceipt, ReadModelsJob, ReadModelsReceipt,
@@ -195,7 +195,7 @@ fn poll_models(
         With<MobileRoot>,
     >,
     sessions: Query<&SessionId, With<RemoteSessionItem>>,
-    sources: Query<(Entity, &SourceEpoch, &ActiveConnectionHandle), With<ConnectionSource>>,
+    sources: Query<ActiveConnectionSource, With<ConnectionSource>>,
     interests: Query<&MountInterest>,
     clock: Res<Clock>,
     mut commands: Commands,
@@ -221,10 +221,10 @@ fn poll_models(
     if deadline.is_some_and(|deadline| clock.now() < deadline.at) {
         return;
     }
-    let Ok((source, epoch, active_handle)) = sources.single() else {
+    let Ok(source) = sources.single() else {
         return;
     };
-    let Some(handle) = active_handle.0.clone() else {
+    let Some(handle) = source.handle.0.clone() else {
         return;
     };
     poll.attempts_remaining -= 1;
@@ -235,8 +235,8 @@ fn poll_models(
             .running(),
         OperationRetained,
         ModelsReadOp {
-            source,
-            source_epoch: epoch.0,
+            source: source.entity,
+            source_epoch: source.epoch.0,
             session_generation: generation.0,
         },
         ReadModelsJob {

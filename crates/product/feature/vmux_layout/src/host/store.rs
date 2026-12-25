@@ -8,7 +8,7 @@ use vmux_ecs::{CreatedAt, Order, PageMetadata, PageNavigation, PageOpenId, PageO
 use vmux_flex::prelude::*;
 
 use crate::event::PANE_GAP_PX;
-use crate::pane::{Pane, PaneSize, PaneSplit};
+use crate::pane::{LeafPane, PaneSize, PaneSplit};
 use crate::space::{Space, SpaceBundle};
 use crate::stack::Stack;
 use crate::tab::Tab;
@@ -106,7 +106,7 @@ struct PersistedLayout<'w, 's> {
     >,
     spaces: Query<'w, 's, Entity, (With<Space>, Without<Node>)>,
     splits: Query<'w, 's, (Entity, &'static PaneSplit), Without<Node>>,
-    panes: Query<'w, 's, Entity, (With<Pane>, Without<PaneSplit>, Without<Node>)>,
+    panes: Query<'w, 's, Entity, (LeafPane, Without<Node>)>,
     stacks: Query<'w, 's, (Entity, &'static PageMetadata), (With<Stack>, Without<Node>)>,
     pane_sizes: Query<'w, 's, &'static PaneSize>,
     parents: Query<'w, 's, &'static ChildOf>,
@@ -303,7 +303,7 @@ fn restore_views(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::pane::{PaneSplitDirection, Zoomed};
+    use crate::pane::{Pane, PaneSplitDirection, Zoomed};
 
     #[test]
     fn restored_tabs_are_ordered_before_legacy_tabs() {

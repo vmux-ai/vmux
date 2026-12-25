@@ -1,9 +1,10 @@
+use super::super::ActiveRoot;
 use bevy_app::{App, Update};
 use bevy_ecs::prelude::*;
 use vmux_ecs::cli::CliInvocation;
 
 use super::super::{
-    Completed, Context, ForwardArgs, Io, LatestRead, ReadFilter, ReadRow, Root, Sequence,
+    Completed, Context, ForwardArgs, Io, LatestRead, ReadFilter, ReadRow, Sequence,
 };
 use super::{
     ArtifactStep, BinarySlot, BinaryWriteSlot, CacheIdentity, CachedManifest, Identity,
@@ -73,7 +74,7 @@ fn reuse_start(
             &'static Context,
             &'static mut Sequence,
         ),
-        (With<Root>, Without<Reuse>, Without<Completed>),
+        (ActiveRoot, Without<Reuse>),
     >,
     mut io: Io,
 ) {
@@ -129,7 +130,7 @@ fn reuse_validate(
             &'static mut ReusePhase,
             &'static mut Sequence,
         ),
-        (With<Root>, Without<Completed>),
+        ActiveRoot,
     >,
     mut io: Io,
     results: Results,
@@ -198,7 +199,7 @@ fn reuse_finish(
         '_,
         '_,
         (Entity, &'static mut ReusePhase, &'static mut Sequence),
-        (With<Root>, With<Reuse>, Without<Completed>),
+        (ActiveRoot, With<Reuse>),
     >,
     mut io: Io,
     results: Results,
@@ -254,7 +255,7 @@ fn cache_publish_start(
             &'static Context,
             &'static mut Sequence,
         ),
-        (With<Root>, Without<CachePublisher>, Without<Completed>),
+        (ActiveRoot, Without<CachePublisher>),
     >,
     mut io: Io,
 ) {
@@ -309,7 +310,7 @@ fn cache_publish_repair(
             &'static mut CachePublishPhase,
             &'static mut Sequence,
         ),
-        (With<Root>, Without<Completed>),
+        ActiveRoot,
     >,
     mut io: Io,
     results: Results,
@@ -361,12 +362,7 @@ fn cache_publish_write(
             &'static CachePublishPhase,
             &'static mut Sequence,
         ),
-        (
-            With<Root>,
-            With<CachePublisher>,
-            Without<CachePublished>,
-            Without<Completed>,
-        ),
+        (ActiveRoot, With<CachePublisher>, Without<CachePublished>),
     >,
     mut io: Io,
     results: Results,
@@ -431,7 +427,7 @@ fn cache_publish_write(
     }
 }
 fn cache_publish_finish(
-    requests: Query<'_, '_, Entity, (With<Root>, With<CachePublished>, Without<Completed>)>,
+    requests: Query<'_, '_, Entity, (ActiveRoot, With<CachePublished>)>,
     mut io: Io,
     results: Results,
 ) {
