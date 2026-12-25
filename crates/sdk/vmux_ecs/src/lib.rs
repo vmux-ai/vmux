@@ -42,9 +42,21 @@ pub use component::{
 pub use component::{PendingPromptAttachments, ProcessAnchor, ProcessAnchorError};
 pub use despawn_children::DespawnChildrenOnRemovePlugin;
 pub use dirty::{Dirty, DirtyPlugin, DirtySet};
+pub use drag_drop::{
+    ActiveDrag, CancelDrag, CompleteDrop, DragCancelled, DragDropPlugin, DragDropSet, DragItem,
+    DragKind, DragPayload, DragSession, DragStarted, DragTarget, DropCompleted, StartDrag,
+    UpdateDragTarget,
+};
 pub use error_handler::ErrorHandlerPlugin;
 pub use external_identity::{
     ExternalIdentity, ExternalIdentityIndex, ExternalIdentityIndexPlugin, ExternalIdentityIndexSet,
+};
+pub use feedback::{
+    ConfirmPromptOpened, ConfirmPromptPlugin, ConfirmPromptResolved, ConfirmPromptSet,
+    ConfirmPromptState, ConfirmRequest, DismissAllToasts, DismissToast, FeedbackPlugin,
+    OpenConfirmPrompt, PushToast, ResolveConfirmPrompt, ToastActionTriggered, ToastConfig,
+    ToastEntry, ToastPlugin, ToastQueue, ToastSet, ToastSeverity, TriggerToastAction,
+    UndoToastBridgePlugin, UndoToastBridgeSet,
 };
 #[cfg(all(feature = "ui", feature = "headless-host"))]
 pub use file_ui_state::{FileUiStateUpdates, FileUiStateWrite};
@@ -64,6 +76,10 @@ pub use launcher::{
     StartInlineTransitionView, WorkspaceSelectionStateOps,
 };
 pub use lease::{LeaseGranted, LeaseMode, LeasePlugin, LeaseRequest, LeaseSet};
+pub use multi_select::{
+    ClearSelection, MultiSelectPlugin, MultiSelectSet, MultiSelection, MultiSelectionChanged,
+    PruneSelection, SelectAll, SelectRange, SelectSingle, ToggleSelection,
+};
 #[cfg(feature = "contracts")]
 pub use notify::{AgentAttention, AgentDoneUnseen, BellReceived, OsNotify, TerminalAlertUnseen};
 pub use operation::{
@@ -163,10 +179,12 @@ pub mod cli;
 mod component;
 mod despawn_children;
 mod dirty;
+pub mod drag_drop;
 mod error_handler;
 #[cfg(feature = "contracts")]
 pub mod event;
 mod external_identity;
+pub mod feedback;
 #[cfg(all(feature = "ui", feature = "headless-host"))]
 mod file_ui_state;
 mod generation;
@@ -182,6 +200,7 @@ pub mod launcher;
 #[cfg(all(host, feature = "host"))]
 pub mod layout;
 mod lease;
+pub mod multi_select;
 #[cfg(feature = "contracts")]
 pub mod notify;
 mod operation;
@@ -236,12 +255,14 @@ pub mod store {
         DocumentReloadRequest, DocumentSaved, DocumentStoreConfig, DocumentStoreError,
         DocumentStorePhase, DocumentStorePlugin, DocumentStoreSet, DocumentStoreState,
         DocumentWriteMode, FileLoadRequest, FileLoadResult, FileSaveRequest, FileSaveResult,
-        FileStoreCodec, FileStoreError, FileStorePlugin, FileStoreSet, Phase,
-        ReflectStoreValidator, RegisterDomainPlugin, RestoreValidationError, RestoreValidator,
-        RestoreValidatorKind, RestoreValidatorOps, Save, Schema, SchemaPlugin, State, StoreDomain,
-        StorePath, StoreScope, StoreTicket, StoreTicketClock, StoreValidator, StoreValidatorPlugin,
-        StoreValidators, StoreWriteRequest, StoreWriteResult, TrackDomainPlugin, TypeRegistry,
-        Types, With, WorldFilter,
+        FileStoreCodec, FileStoreError, FileStorePlugin, FileStoreSet, PageViewPrefs,
+        PageViewPrefsChanged, PageViewPrefsPlugin, PageViewPrefsSet, Phase, ReflectStoreValidator,
+        RegisterDomainPlugin, ResetViewPrefs, RestoreValidationError, RestoreValidator,
+        RestoreValidatorKind, RestoreValidatorOps, Save, Schema, SchemaPlugin, SetSortOrder,
+        SetSplitRatio, SetViewDensity, SetViewFilter, State, StoreDomain, StorePath, StoreScope,
+        StoreTicket, StoreTicketClock, StoreValidator, StoreValidatorPlugin, StoreValidators,
+        StoreWriteRequest, StoreWriteResult, ToggleColumnVisibility, TrackDomainPlugin,
+        TypeRegistry, Types, ViewDensity, ViewPreference, With, WorldFilter,
     };
 }
 #[cfg(feature = "contracts")]

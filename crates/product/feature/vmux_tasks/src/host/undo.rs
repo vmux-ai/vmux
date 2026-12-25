@@ -5,6 +5,7 @@ use bevy_ecs::prelude::{IntoScheduleConfigs, MessageReader, Query, on_message};
 use serde::{Deserialize, Serialize};
 use vmux_ecs::{
     ArchivePlugin, ArchiveRestored, ArchiveSet, RedoApplied, UndoApplied, UndoPlugin, UndoSet,
+    UndoToastBridgePlugin,
 };
 
 use crate::TaskItem;
@@ -26,6 +27,7 @@ impl Plugin for TasksUndoPlugin {
         let archive_set = ArchiveSet::of::<DeletedTask>();
         app.add_plugins((
             UndoPlugin::<DeletedTask>::default(),
+            UndoToastBridgePlugin::<DeletedTask>::default(),
             ArchivePlugin::<DeletedTask>::default(),
         ))
         .add_systems(
@@ -133,7 +135,8 @@ fn restore_archived(
 #[cfg(test)]
 mod tests {
     use vmux_ecs::{
-        ArchivedItems, RedoRequest, RestoreLatestArchived, UiEvent, UndoRequest, UndoToast,
+        ArchivedItems, RedoRequest, RestoreLatestArchived, ToastQueue, TriggerToastAction, UiEvent,
+        UndoRequest, UndoToast,
     };
     use vmux_test::{TestCorePlugins, TestTempDir};
 
@@ -232,6 +235,48 @@ mod tests {
         app.world_mut()
             .write_message(RestoreLatestArchived::<DeletedTask>::default());
         app.update();
+        let board = app.world().get::<TasksBoard>(entity).unwrap();
+        assert_eq!(board.tasks.len(), 1);
+        assert_eq!(board.tasks[0].id, "TSK-1");
+        assert_eq!(Host::list(dir.path()).len(), 1);
+    }
+
+    #[test]
+    fn delete_task_pushes_global_undo_toast_and_action_restores_task() {
+        let dir = TestTempDir::new("vmux-tasks-undo-toast").unwrap();
+        let (mut app, entity) = board_app(dir.path());
+
+        app.world_mut().trigger(UiEvent {
+            page: entity,
+            payload: TasksCreateRequest {
+                title: "Toast undo task".into(),
+                priority: TaskPriority::Medium,
+                cycle: "Sprint 5".into(),
+                description: "Bridge undo toast".into(),
+            },
+        });
+        app.update();
+
+        app.world_mut().trigger(UiEvent {
+            page: entity,
+            payload: TasksDeleteRequest {
+                task_id: "TSK-1".into(),
+            },
+        });
+        app.update();
+
+        let queue = app.world().resource::<ToastQueue>();
+        assert_eq!(queue.entries.len(), 1);
+        assert_eq!(queue.entries[0].title, "Toast undo task");
+        assert_eq!(queue.entries[0].action_label.as_deref(), Some("Undo"));
+        let toast_id = queue.entries[0].id;
+
+        app.world_mut()
+            .write_message(TriggerToastAction { id: toast_id });
+        app.update();
+        app.update();
+
+        assert!(app.world().resource::<ToastQueue>().entries.is_empty());
         let board = app.world().get::<TasksBoard>(entity).unwrap();
         assert_eq!(board.tasks.len(), 1);
         assert_eq!(board.tasks[0].id, "TSK-1");

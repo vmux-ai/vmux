@@ -1,4 +1,5 @@
 use std::collections::HashMap;
+use std::marker::PhantomData;
 use std::path::PathBuf;
 
 use bevy_app::prelude::{App, Plugin};
@@ -7,7 +8,11 @@ use bevy_ecs::prelude::{
 };
 use bevy_time::Time;
 use vmux_api::command_bar::PromptRequest;
-use vmux_ecs::{ArchiveItem, RecordUndo, UiEvent, UiState, UiStatePlugin};
+use vmux_ecs::store::{PageViewPrefsPlugin, SetViewFilter};
+use vmux_ecs::{
+    ArchiveItem, ClearSelection, MultiSelectPlugin, MultiSelection, RecordUndo, SelectSingle,
+    UiEvent, UiState, UiStatePlugin,
+};
 
 use crate::platform::{Host, TasksPlatform};
 use crate::{
@@ -23,26 +28,31 @@ pub(super) struct BoardPlugin;
 
 impl Plugin for BoardPlugin {
     fn build(&self, app: &mut App) {
-        app.add_plugins((UiStatePlugin::<TasksUiState>::default(), TasksUndoPlugin))
-            .add_observer(on_add)
-            .add_observer(on_refresh)
-            .add_observer(on_view_mode)
-            .add_observer(on_select)
-            .add_observer(on_filter_cycle)
-            .add_observer(on_form_open)
-            .add_observer(on_form_update)
-            .add_observer(on_form_close)
-            .add_observer(on_form_submit)
-            .add_observer(on_create)
-            .add_observer(on_update_status)
-            .add_observer(on_update_priority)
-            .add_observer(on_delete)
-            .add_observer(on_launch_session);
+        app.add_plugins((
+            UiStatePlugin::<TasksUiState>::default(),
+            MultiSelectPlugin::<String>::default(),
+            PageViewPrefsPlugin,
+            TasksUndoPlugin,
+        ))
+        .add_observer(on_add)
+        .add_observer(on_refresh)
+        .add_observer(on_view_mode)
+        .add_observer(on_select)
+        .add_observer(on_filter_cycle)
+        .add_observer(on_form_open)
+        .add_observer(on_form_update)
+        .add_observer(on_form_close)
+        .add_observer(on_form_submit)
+        .add_observer(on_create)
+        .add_observer(on_update_status)
+        .add_observer(on_update_priority)
+        .add_observer(on_delete)
+        .add_observer(on_launch_session);
     }
 }
 
 #[derive(Component)]
-#[require(UiState<TasksUiState>)]
+#[require(UiState<TasksUiState>, MultiSelection<String>)]
 pub(crate) struct TasksBoard {
     pub(super) root: PathBuf,
     pub(super) view_mode: TaskViewMode,
@@ -125,19 +135,40 @@ fn on_view_mode(trigger: On<UiEvent<TasksViewModeRequest>>, mut boards: Query<&m
     board.dirty = true;
 }
 
-fn on_select(trigger: On<UiEvent<TasksSelectRequest>>, mut boards: Query<&mut TasksBoard>) {
-    let Ok(mut board) = boards.get_mut(trigger.event_target()) else {
+fn on_select(
+    trigger: On<UiEvent<TasksSelectRequest>>,
+    mut boards: Query<&mut TasksBoard>,
+    mut select_single: MessageWriter<SelectSingle<String>>,
+    mut clear_selection: MessageWriter<ClearSelection<String>>,
+) {
+    let target = trigger.event_target();
+    let Ok(mut board) = boards.get_mut(target) else {
         return;
     };
     board
         .selected_id
         .clone_from(&trigger.event().payload.task_id);
+    match &board.selected_id {
+        Some(id) => {
+            select_single.write(SelectSingle {
+                target,
+                id: id.clone(),
+            });
+        }
+        None => {
+            clear_selection.write(ClearSelection {
+                target,
+                marker: PhantomData,
+            });
+        }
+    }
     board.dirty = true;
 }
 
 fn on_filter_cycle(
     trigger: On<UiEvent<TasksFilterCycleRequest>>,
     mut boards: Query<&mut TasksBoard>,
+    mut set_filter: MessageWriter<SetViewFilter>,
 ) {
     let Ok(mut board) = boards.get_mut(trigger.event_target()) else {
         return;
@@ -145,6 +176,10 @@ fn on_filter_cycle(
     board
         .active_cycle
         .clone_from(&trigger.event().payload.cycle);
+    set_filter.write(SetViewFilter {
+        view_id: "tasks".to_string(),
+        filter: board.active_cycle.clone(),
+    });
     board.dirty = true;
 }
 
@@ -529,5 +564,38 @@ mod tests {
         app.update();
         let board = app.world().get::<TasksBoard>(entity).unwrap();
         assert_eq!(board.selected_id.as_deref(), Some("VMX-401"));
+    }
+
+    #[test]
+    fn select_and_filter_sync_multi_selection_and_view_prefs() {
+        let dir = TestTempDir::new("vmux-tasks-prefs").unwrap();
+        let (mut app, entity) = board_app(dir.path());
+
+        app.world_mut().trigger(UiEvent {
+            page: entity,
+            payload: TasksSelectRequest {
+                task_id: Some("TSK-42".into()),
+            },
+        });
+        app.world_mut().trigger(UiEvent {
+            page: entity,
+            payload: TasksFilterCycleRequest {
+                cycle: Some("Sprint 9".into()),
+            },
+        });
+        app.update();
+
+        let selection = app.world().get::<MultiSelection<String>>(entity).unwrap();
+        assert!(selection.selected.contains("TSK-42"));
+        assert_eq!(selection.focus.as_deref(), Some("TSK-42"));
+
+        let prefs = app.world().resource::<vmux_ecs::store::PageViewPrefs>();
+        assert_eq!(
+            prefs
+                .views
+                .get("tasks")
+                .and_then(|view| view.active_filter.as_deref()),
+            Some("Sprint 9")
+        );
     }
 }

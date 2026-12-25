@@ -28,6 +28,11 @@ pub use validate::{
     ReflectStoreValidator, RestoreValidationError, RestoreValidator, RestoreValidatorKind,
     RestoreValidatorOps, StoreValidator, StoreValidatorPlugin, StoreValidators,
 };
+pub use view_prefs::{
+    PageViewPrefs, PageViewPrefsChanged, PageViewPrefsPlugin, PageViewPrefsSet, ResetViewPrefs,
+    SetSortOrder, SetSplitRatio, SetViewDensity, SetViewFilter, ToggleColumnVisibility,
+    ViewDensity, ViewPreference,
+};
 
 mod autosave;
 mod document;
@@ -40,3 +45,4 @@ mod storage;
 mod tests;
 mod track;
 mod validate;
+mod view_prefs;
