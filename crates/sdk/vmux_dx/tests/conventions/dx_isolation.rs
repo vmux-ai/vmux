@@ -31,6 +31,7 @@ const HEAVY_OPTIONAL_DX_DEPS: &[&str] = &[
     "plist",
     "semver",
     "tar",
+    "vmux_ci",
     "vmux_demo",
     "vmux_ecs",
     "vmux_job",
@@ -218,6 +219,67 @@ fn dx_stays_decoupled_from_extracted_vmux_package_workflows() {
     assert!(
         violations.is_empty(),
         "packaging, publication, update, version-bump, and bundle workflows must stay extracted in crates/sdk/vmux_package:\n{}",
+        violations.join("\n")
+    );
+}
+
+#[test]
+fn dx_stays_decoupled_from_extracted_vmux_ci_workflows() {
+    let root = Workspace::current().0;
+    let dx_manifest =
+        std::fs::read_to_string(root.join("crates/sdk/vmux_dx/Cargo.toml")).expect("read vmux_dx");
+    let mut violations = Vec::new();
+    for forbidden_path in [
+        "crates/sdk/vmux_dx/src/ci",
+        "crates/sdk/vmux_dx/src/ci.rs",
+        "crates/sdk/vmux_dx/src/ci_main.rs",
+        "crates/sdk/vmux_dx/src/ci_scope",
+        "crates/sdk/vmux_dx/src/ci_scope.rs",
+        "crates/sdk/vmux_dx/src/ci_changes",
+        "crates/sdk/vmux_dx/src/ci_changes.rs",
+        "crates/sdk/vmux_dx/src/architecture",
+        "crates/sdk/vmux_dx/src/architecture.rs",
+        "crates/sdk/vmux_dx/src/check",
+        "crates/sdk/vmux_dx/src/check.rs",
+        "crates/sdk/vmux_dx/src/compiler_lint",
+        "crates/sdk/vmux_dx/src/compiler_lint.rs",
+        "crates/sdk/vmux_dx/tests/architecture.rs",
+    ] {
+        if root.join(forbidden_path).exists() {
+            violations.push(format!(
+                "{forbidden_path} must remain extracted in crates/sdk/vmux_ci"
+            ));
+        }
+    }
+    if let Ok(dx) = toml::from_str::<toml::Table>(&dx_manifest) {
+        if let Some(deps) = dx.get("dependencies").and_then(toml::Value::as_table) {
+            for dep in [
+                "filetime",
+                "globset",
+                "proc-macro2",
+                "semver",
+                "syn",
+                "vmux_ci",
+            ] {
+                if deps.contains_key(dep) {
+                    violations.push(format!(
+                        "crates/sdk/vmux_dx/Cargo.toml must not depend on `{dep}`; CI/architecture/syntax deps live in crates/sdk/vmux_ci"
+                    ));
+                }
+            }
+        }
+        if let Some(features) = dx.get("features").and_then(toml::Value::as_table)
+            && features.contains_key("ci-syntax")
+        {
+            violations.push(
+                "crates/sdk/vmux_dx/Cargo.toml must not declare `ci-syntax`; syntax analysis lives in crates/sdk/vmux_ci"
+                    .into(),
+            );
+        }
+    }
+    assert!(
+        violations.is_empty(),
+        "CI runtime, scoping, architecture audit, check, and compiler-lint workflows must stay extracted in crates/sdk/vmux_ci:\n{}",
         violations.join("\n")
     );
 }

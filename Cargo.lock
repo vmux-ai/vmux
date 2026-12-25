@@ -10433,6 +10433,32 @@ dependencies = [
 ]
 
 [[package]]
+name = "vmux_ci"
+version = "0.0.35"
+dependencies = [
+ "bevy_app",
+ "bevy_ecs",
+ "filetime",
+ "globset",
+ "libc",
+ "proc-macro2",
+ "ron",
+ "semver",
+ "serde",
+ "serde_json",
+ "sha2",
+ "syn 2.0.117",
+ "tempfile",
+ "toml 1.2.3+spec-1.1.0",
+ "vmux_dx",
+ "vmux_ecs",
+ "vmux_feature",
+ "vmux_job",
+ "vmux_path",
+ "yaml-rust2",
+]
+
+[[package]]
 name = "vmux_cli"
 version = "0.0.35"
 dependencies = [
@@ -10451,6 +10477,7 @@ dependencies = [
  "toml 1.2.3+spec-1.1.0",
  "vmux_api",
  "vmux_app",
+ "vmux_ci",
  "vmux_dx",
  "vmux_ecs",
  "vmux_feature",
@@ -10650,14 +10677,11 @@ dependencies = [
  "bevy_ecs",
  "bevy_tasks",
  "dioxus-rsx",
- "filetime",
- "globset",
  "libc",
  "plist",
  "proc-macro2",
  "quote",
  "ron",
- "semver",
  "serde",
  "serde_json",
  "sha2",

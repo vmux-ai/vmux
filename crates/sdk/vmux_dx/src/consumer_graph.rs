@@ -4,10 +4,10 @@ use std::path::Path;
 use crate::Result;
 use crate::project_config::{ConsumerGraphRule, DxProjectConfig};
 
-pub(crate) struct Graph<'a>(&'a str);
+pub struct Graph<'a>(&'a str);
 
 impl<'a> Graph<'a> {
-    pub(crate) fn check_named(root: &Path, profile: &str, tree: &'a str) -> Result<()> {
+    pub fn check_named(root: &Path, profile: &str, tree: &'a str) -> Result<()> {
         let config = DxProjectConfig::load(root)?;
         let Some(rule) = config.ci.consumer_graphs.get(profile) else {
             return Err(format!(
@@ -19,7 +19,7 @@ impl<'a> Graph<'a> {
         Self::check_rule(tree, rule)
     }
 
-    pub(crate) fn check_rule(tree: &'a str, rule: &ConsumerGraphRule) -> Result<()> {
+    pub fn check_rule(tree: &'a str, rule: &ConsumerGraphRule) -> Result<()> {
         Self(tree).packages(&rule.required, &rule.forbidden)
     }
 

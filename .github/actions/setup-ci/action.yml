@@ -52,7 +52,7 @@ runs:
       uses: actions/cache/restore@v5
       with:
         path: .vmux/bootstrap
-        key: ci-runtime-v3-${{ runner.os }}-${{ runner.arch }}-${{ steps.rust.outputs.channel }}-${{ env.VMUX_CI_VALIDATION }}-${{ hashFiles('Cargo.toml', 'Cargo.lock', 'rust-toolchain.toml', 'tool-versions.env', '.cargo/**', '.env*', 'crates/sdk/vmux_dx/**', '!crates/sdk/vmux_dx/lints/**', '!crates/sdk/vmux_dx/tests/**', 'crates/sdk/vmux_feature/**', 'crates/sdk/vmux_api/**', 'crates/sdk/vmux_channel/**', 'crates/sdk/vmux_ecs/**', 'crates/sdk/vmux_job/**', 'crates/sdk/vmux_macro/**', 'crates/sdk/vmux_store/**', 'crates/sdk/vmux_task/**', 'crates/sdk/vmux_time/**', 'patches/**', '.github/actions/setup-ci/action.yml') }}
+        key: ci-runtime-v3-${{ runner.os }}-${{ runner.arch }}-${{ steps.rust.outputs.channel }}-${{ env.VMUX_CI_VALIDATION }}-${{ hashFiles('Cargo.toml', 'Cargo.lock', 'rust-toolchain.toml', 'tool-versions.env', '.cargo/**', '.env*', 'crates/sdk/vmux_ci/**', '!crates/sdk/vmux_ci/tests/**', 'crates/sdk/vmux_dx/**', '!crates/sdk/vmux_dx/lints/**', '!crates/sdk/vmux_dx/tests/**', 'crates/sdk/vmux_feature/**', 'crates/sdk/vmux_api/**', 'crates/sdk/vmux_channel/**', 'crates/sdk/vmux_ecs/**', 'crates/sdk/vmux_job/**', 'crates/sdk/vmux_macro/**', 'crates/sdk/vmux_store/**', 'crates/sdk/vmux_task/**', 'crates/sdk/vmux_time/**', 'patches/**', '.github/actions/setup-ci/action.yml') }}
     - name: Verify CI runtime checksum
       id: reuse
       if: env.VMUX_CI_RUNTIME_READY != '1'
@@ -94,7 +94,7 @@ runs:
       if: env.VMUX_CI_RUNTIME_READY != '1' && steps.reuse.outputs.reused != 'true'
       shell: bash
       run: |
-        env -u CARGO_BUILD_TARGET -u CARGO_ENCODED_RUSTFLAGS -u VMUX_UPDATE_PUBLIC_KEY RUSTFLAGS="-C opt-level=1 -C codegen-units=16" CARGO_PROFILE_DEV_LTO=off CARGO_PROFILE_DEV_DEBUG=0 cargo build --locked -p vmux_dx --bin vmux-ci --no-default-features --features ci-runtime --target-dir .vmux/ci-cargo
+        env -u CARGO_BUILD_TARGET -u CARGO_ENCODED_RUSTFLAGS -u VMUX_UPDATE_PUBLIC_KEY RUSTFLAGS="-C opt-level=1 -C codegen-units=16" CARGO_PROFILE_DEV_LTO=off CARGO_PROFILE_DEV_DEBUG=0 cargo build --locked -p vmux_ci --bin vmux-ci --no-default-features --features ci-runtime --target-dir .vmux/ci-cargo
         if [ -L .vmux/bootstrap ]; then
           rm .vmux/bootstrap
         fi

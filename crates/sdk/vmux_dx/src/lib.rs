@@ -1,5 +1,3 @@
-#[cfg(feature = "ci-runtime")]
-pub use ci::{CiPlugin, CiRun};
 #[cfg(feature = "development")]
 pub use manifest::ManifestPlugin;
 #[cfg(feature = "ci-runtime")]
@@ -42,24 +40,11 @@ use storage::Storage;
 use target_lock::TargetLock;
 
 #[cfg(feature = "development")]
-pub mod architecture;
-#[cfg(feature = "development")]
 mod cargo;
-#[cfg(feature = "development")]
-pub mod check;
-#[cfg(feature = "ci-runtime")]
-mod ci;
-#[cfg(feature = "ci-syntax")]
-#[cfg(feature = "development")]
-mod ci_changes;
-#[cfg(feature = "development")]
-mod ci_scope;
-#[cfg(feature = "development")]
-mod compiler_lint;
 #[cfg(feature = "development")]
 mod consumer;
 #[cfg(feature = "ci-runtime")]
-mod consumer_graph;
+pub mod consumer_graph;
 #[cfg(feature = "development")]
 pub mod debug;
 #[cfg(feature = "development")]
@@ -211,7 +196,6 @@ impl bevy_app::Plugin for DxPlugin {
             .add_plugins((
                 (
                     FeaturePlugin::new(Feature::MANIFEST),
-                    CiPlugin,
                     workspace::WorkspacePlugin,
                     repository_selection::RepositorySelectionPlugin,
                     debug::DebugPlugin,
@@ -222,7 +206,6 @@ impl bevy_app::Plugin for DxPlugin {
                     tui::TuiPlugin,
                 ),
                 ts_codegen::TsCodegenPlugin,
-                check::CheckPlugin,
                 demo_cli::DemoCliPlugin,
                 wt::WorktreePlugin,
                 new::ScaffoldPlugin,

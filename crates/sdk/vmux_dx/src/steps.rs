@@ -123,11 +123,18 @@ pub(crate) struct SetupHealthStep {
 
 #[derive(Component, Clone)]
 #[require(Step)]
-pub(crate) struct ScopeStep(pub Vec<OsString>);
+pub struct ScopeStep(pub Vec<OsString>);
 
 #[derive(Component, Clone)]
 #[require(Step)]
-pub(crate) struct NativeInputsStep(pub Vec<OsString>);
+pub struct NativeInputsStep(pub Vec<OsString>);
+
+#[derive(Component, Clone)]
+#[require(Step)]
+pub struct CompilerLintStep {
+    pub fixtures: bool,
+    pub arguments: Option<Vec<OsString>>,
+}
 
 #[derive(Component, Clone)]
 #[require(Step)]

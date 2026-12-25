@@ -9,8 +9,9 @@ on:
       - tool-versions.env
       - '**/Cargo.toml'
       - crates/sdk/vmux_dx/lints/**
-      - crates/sdk/vmux_dx/src/ci.rs
-      - crates/sdk/vmux_dx/src/ci/**
+      - crates/sdk/vmux_ci/src/ci.rs
+      - crates/sdk/vmux_ci/src/ci/**
+      - crates/sdk/vmux_ci/src/storage/**
       - .github/actions/setup-ci/**
       - .github/actions/setup-compiler-cache/**
       - .github/actions/setup-rust/**

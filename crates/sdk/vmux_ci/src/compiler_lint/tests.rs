@@ -1,0 +1,271 @@
+use std::fs;
+use std::os::unix::fs::PermissionsExt;
+use std::path::{Path, PathBuf};
+use std::time::{Duration, Instant};
+
+use bevy_app::App;
+use bevy_ecs::prelude::*;
+use vmux_dx::environment::Environment;
+use vmux_dx::policy::Policy;
+use vmux_dx::repository::Checkout;
+use vmux_dx::storage::Storage;
+use vmux_dx::{Accepted, Attempt, DxPlugin, Settings, target_lock};
+use vmux_ecs::OperationState;
+use vmux_ecs::cli::CliResult;
+
+use crate::CiWorkflowPlugin;
+
+struct Fixture {
+    _directory: tempfile::TempDir,
+    app: App,
+    root: PathBuf,
+    operation: Entity,
+}
+
+impl Fixture {
+    fn new() -> Self {
+        let directory = tempfile::tempdir().unwrap();
+        let root = directory.path().canonicalize().unwrap();
+        let target = root.join("target");
+        fs::create_dir_all(target.join("debug")).unwrap();
+        let repo_root = Path::new(env!("CARGO_MANIFEST_DIR"))
+            .ancestors()
+            .nth(3)
+            .unwrap();
+        fs::copy(repo_root.join("vmux.toml"), root.join("vmux.toml")).unwrap();
+        let bin = root.join("bin");
+        fs::create_dir_all(&bin).unwrap();
+        let checkout = Checkout {
+            root: root.clone(),
+            target: target.clone(),
+            build_target: None,
+        };
+        let mut environment = Environment::current();
+        environment.set("VMUX_BUILD_STORAGE_MIN_GIB", "0");
+        environment.set("VMUX_BUILD_STORAGE_WARN_GIB", "0");
+        environment.set("PATH", format!("{}:/usr/bin:/bin", bin.display()));
+        environment.set("TEST_ROOT", root.as_os_str());
+        let storage = Storage::new(Policy::configured(&environment).unwrap());
+        let mut app = App::new();
+        app.add_plugins((
+            vmux_ecs::time::TimePlugin,
+            vmux_ecs::OperationPlugin,
+            vmux_job::JobsPlugin,
+            vmux_feature::RegistryPlugin,
+            DxPlugin,
+            CiWorkflowPlugin,
+        ));
+        let operation = app
+            .world_mut()
+            .spawn((
+                Accepted,
+                checkout,
+                Settings(environment),
+                storage,
+                OperationState::Running,
+            ))
+            .id();
+        let mut fixture = Self {
+            _directory: directory,
+            app,
+            root,
+            operation,
+        };
+        fixture.compiler(repo_root);
+        fixture
+    }
+
+    fn compiler(&mut self, repo_root: &Path) {
+        let source = repo_root.join("crates/sdk/vmux_dx/lints");
+        let library = self.root.join("crates/sdk/vmux_dx/lints");
+        fs::create_dir_all(&library).unwrap();
+        for file in ["rust-toolchain.toml", "tool-versions.toml"] {
+            fs::copy(source.join(file), library.join(file)).unwrap();
+        }
+        for tool in ["cargo", "rustup"] {
+            let path = self.root.join("bin").join(tool);
+            fs::write(
+                &path,
+                r#"#!/bin/sh
+printf '%s|%s|%s|%s|%s|%s\n' "$*" "$PWD" "$CARGO_TARGET_DIR" "$CARGO_BUILD_TARGET" "$RUSTFLAGS" "$DYLINT_DRIVER_PATH" >> "$TEST_ROOT/compiler-events"
+if [ "$1" = +nightly-2026-08-20 ] && [ "$2" = install ] && [ "$COMPILER_FAIL_INSTALL" = 1 ]; then exit 23; fi
+"#,
+            )
+            .unwrap();
+            fs::set_permissions(path, fs::Permissions::from_mode(0o755)).unwrap();
+        }
+        let path = self.root.join("bin/df");
+        fs::write(
+            &path,
+            r#"#!/bin/sh
+if [ ! -f "$TEST_ROOT/compiler-capacity" ]; then
+  printf 1 > "$TEST_ROOT/compiler-capacity"
+  blocks="${COMPILER_FREE_FIRST:-104857600}"
+else
+  printf 2 > "$TEST_ROOT/compiler-capacity"
+  blocks="${COMPILER_FREE_SECOND:-104857600}"
+fi
+printf 'Filesystem 1024-blocks Used Available Capacity Mounted\nfixture 209715200 0 %s 0%% /\n' "$blocks"
+"#,
+        )
+        .unwrap();
+        fs::set_permissions(path, fs::Permissions::from_mode(0o755)).unwrap();
+        let mut settings = self
+            .app
+            .world_mut()
+            .get_mut::<Settings>(self.operation)
+            .unwrap();
+        settings.0.set("CARGO_BIN", self.root.join("bin/cargo"));
+        settings.0.set("RUSTUP_BIN", self.root.join("bin/rustup"));
+        settings
+            .0
+            .set("CARGO_BUILD_TARGET", "wasm32-unknown-unknown");
+        settings.0.set("RUSTFLAGS", "inherited flags");
+    }
+
+    fn run(&mut self, work: super::Run) -> u8 {
+        self.app
+            .world_mut()
+            .entity_mut(self.operation)
+            .remove::<CliResult>()
+            .insert(OperationState::Running);
+        self.app.world_mut().spawn((
+            work,
+            Attempt(1),
+            OperationState::Pending,
+            ChildOf(self.operation),
+        ));
+        let deadline = Instant::now() + Duration::from_secs(30);
+        loop {
+            self.app.update();
+            if let Some(result) = self.app.world().get::<CliResult>(self.operation) {
+                return result.0.as_ref().copied().unwrap_or(1);
+            }
+            assert!(
+                Instant::now() < deadline,
+                "compiler lint operation did not finish"
+            );
+            std::thread::park_timeout(Duration::from_millis(10));
+        }
+    }
+}
+
+#[test]
+fn compiler_request_sequences_tools_and_clears_product_compiler_context() {
+    let mut fixture = Fixture::new();
+    assert_eq!(
+        fixture.run(super::Run {
+            fixtures: true,
+            arguments: Some(vec![
+                "--locked".into(),
+                "--features".into(),
+                "headless".into()
+            ]),
+        }),
+        0
+    );
+    let events = fs::read_to_string(fixture.root.join("compiler-events")).unwrap();
+    let lines: Vec<_> = events.lines().collect();
+    assert_eq!(lines.len(), 4);
+    assert!(lines[0].starts_with("toolchain install nightly-2026-08-20 "));
+    assert!(lines[1].starts_with("+nightly-2026-08-20 install cargo-dylint dylint-link "));
+    assert!(lines[2].starts_with("+nightly-2026-08-20 test --locked --lib|"));
+    assert!(
+        lines[3]
+            .split('|')
+            .next()
+            .unwrap()
+            .ends_with("-- --locked --features headless")
+    );
+    for line in lines {
+        let fields: Vec<_> = line.split('|').collect();
+        assert_eq!(
+            fields[2],
+            fixture.root.join(".vmux/lints").to_str().unwrap()
+        );
+        assert_eq!(fields[3], "");
+        assert_eq!(fields[4], "");
+        assert_eq!(
+            fields[5],
+            fixture.root.join(".vmux/dylint-drivers").to_str().unwrap()
+        );
+    }
+}
+
+#[test]
+fn compiler_preparation_and_tool_failures_prevent_later_steps() {
+    for failure in ["metadata", "cache", "install"] {
+        let mut fixture = Fixture::new();
+        match failure {
+            "metadata" => fs::write(
+                fixture
+                    .root
+                    .join("crates/sdk/vmux_dx/lints/tool-versions.toml"),
+                vec![b'x'; 4097],
+            )
+            .unwrap(),
+            "cache" => {
+                let outside = fixture.root.join("outside");
+                fs::create_dir(&outside).unwrap();
+                std::os::unix::fs::symlink(&outside, fixture.root.join(".vmux")).unwrap();
+            }
+            "install" => fixture
+                .app
+                .world_mut()
+                .get_mut::<Settings>(fixture.operation)
+                .unwrap()
+                .0
+                .set("COMPILER_FAIL_INSTALL", "1"),
+            _ => unreachable!(),
+        }
+        assert_ne!(
+            fixture.run(super::Run {
+                fixtures: true,
+                arguments: Some(Vec::new())
+            }),
+            0
+        );
+        let log = fixture.root.join("compiler-events");
+        if failure == "install" {
+            let events = fs::read_to_string(log).unwrap();
+            assert_eq!(events.lines().count(), 2);
+            assert!(!events.contains(" test "));
+            assert!(!events.contains(" dylint "));
+        } else {
+            assert!(!log.exists());
+        }
+    }
+}
+
+#[test]
+fn compiler_capacity_refusals_before_and_after_lock_release_all_loans() {
+    for (before, after, checks) in [("0", "104857600", "1"), ("104857600", "0", "2")] {
+        let mut fixture = Fixture::new();
+        let mut settings = fixture
+            .app
+            .world_mut()
+            .get_mut::<Settings>(fixture.operation)
+            .unwrap();
+        settings.0.set("VMUX_BUILD_STORAGE_MIN_GIB", "1");
+        settings.0.set("VMUX_BUILD_STORAGE_WARN_GIB", "1");
+        settings.0.set("COMPILER_FREE_FIRST", before);
+        settings.0.set("COMPILER_FREE_SECOND", after);
+        assert_ne!(
+            fixture.run(super::Run {
+                fixtures: true,
+                arguments: Some(Vec::new())
+            }),
+            0
+        );
+        assert_eq!(
+            fs::read_to_string(fixture.root.join("compiler-capacity")).unwrap(),
+            checks
+        );
+        assert!(!fixture.root.join("compiler-events").exists());
+        assert!(
+            target_lock::TargetLock::try_acquire(&fixture.root, &fixture.root.join(".vmux/lints"))
+                .unwrap()
+                .is_some()
+        );
+    }
+}

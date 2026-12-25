@@ -1,8 +1,9 @@
 use bevy_app::{App, Update};
 use bevy_ecs::prelude::*;
 use bevy_ecs::system::SystemParam;
+pub use io_job::DebugIoJobPlugin;
 pub use publish::Publish;
-pub(crate) use queries::Facts;
+pub use queries::Facts;
 pub use requests::{
     Acquire, Bundle, Capacity, Clear, Compile, IdentityRequest, Invoke, Run, Sign, Snapshot, Stop,
     Tool,
@@ -23,6 +24,7 @@ mod drain;
 mod fingerprint;
 pub(crate) mod fs_jobs;
 mod io;
+mod io_job;
 pub mod jobs;
 mod launch;
 mod layout;
@@ -59,7 +61,6 @@ impl bevy_app::Plugin for DebugPlugin {
             .add_plugins((
                 (
                     crate::cargo::CargoPlugin,
-                    crate::compiler_lint::CompilerLintPlugin,
                     publish::PublishPlugin,
                     readiness::ReadinessPlugin,
                     io::DebugIoPlugin,
@@ -134,7 +135,7 @@ impl bevy_app::Plugin for DebugPlugin {
 }
 
 #[derive(SystemSet, Debug, Clone, Copy, PartialEq, Eq, Hash)]
-pub(crate) enum Stage {
+pub enum Stage {
     Collect,
     Decide,
     Admit,
@@ -168,7 +169,7 @@ pub(super) enum DecideStep {
 }
 
 #[derive(Component, Default)]
-pub(crate) struct Io;
+pub struct Io;
 
 #[derive(Component)]
 pub(super) struct Admitted;
@@ -178,7 +179,7 @@ pub(super) struct Queued;
 
 #[derive(Component, Default)]
 #[require(crate::Step)]
-pub(crate) struct Request;
+pub struct Request;
 
 #[derive(EntityEvent)]
 pub struct Requested<T: Component> {
@@ -196,16 +197,16 @@ pub struct Captured {
 pub struct Lease(pub Option<std::sync::Arc<crate::target_lock::TargetLock>>);
 
 #[derive(Component, Clone, Copy)]
-pub(crate) struct Root(pub(super) Entity);
+pub struct Root(pub(super) Entity);
 
 #[derive(Component, Clone, Copy)]
 pub(super) struct Owner(pub(super) Entity);
 
 #[derive(Component)]
-pub(crate) struct Sequence(pub(super) u32);
+pub struct Sequence(pub(super) u32);
 
 #[derive(SystemParam)]
-pub(crate) struct IoWriter<'w, 's> {
+pub struct IoWriter<'w, 's> {
     pub commands: Commands<'w, 's>,
     pub wake: Option<Res<'w, vmux_ecs::JobWake>>,
 }
@@ -243,10 +244,10 @@ impl IoWriter<'_, '_> {
 }
 
 #[derive(Component)]
-pub(crate) struct Complete;
+pub struct Complete;
 
 #[derive(Component, Clone)]
-pub(crate) struct Failed(pub Failure);
+pub struct Failed(pub Failure);
 
 #[cfg(test)]
 mod tests;

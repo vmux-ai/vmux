@@ -21,7 +21,7 @@ pub use super::process_jobs::{
     SpawnProcess,
 };
 
-pub(crate) struct Payload<T>(pub(crate) T);
+pub struct Payload<T>(pub T);
 
 pub struct Guard {
     pub(super) target: Option<Arc<TargetLock>>,

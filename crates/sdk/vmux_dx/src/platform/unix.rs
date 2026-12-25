@@ -15,16 +15,15 @@ use super::ExitStatusSignal;
 #[cfg(test)]
 use super::SignalTracked;
 use super::{
-    ChildExited, ChildrenTerminated, FilePermissionsModeSet, FileSourceStats, NofollowNonblock,
-    PermissionsModeSet, ProcessGroupConfigured, SignalHandlersInstalled, SignalHandlersRestored,
-    SignalInterruptRequested, SignalPending, SignalSlotDisarmed, SymlinkCreated,
-    TrackedSignalGroup,
+    ChildExited, FilePermissionsModeSet, FileSourceStats, NofollowNonblock, PermissionsModeSet,
+    ProcessGroupConfigured, SignalHandlersInstalled, SignalHandlersRestored, SignalPending,
+    SignalSlotDisarmed, SymlinkCreated, TrackedSignalGroup,
 };
 #[cfg(feature = "development")]
 use super::{
-    CreateMode, DownloadRlimits, EnteredRawTerminal, ExecReplaced, ExecutableFile, Nonblock,
-    NonblockCloexec, PermissionsMode, StdinNonblockingRead, StdinReadyPoll, SymlinkLoopError,
-    TerminalSize,
+    ChildrenTerminated, CreateMode, DownloadRlimits, EnteredRawTerminal, ExecReplaced,
+    ExecutableFile, Nonblock, NonblockCloexec, PermissionsMode, SignalInterruptRequested,
+    StdinNonblockingRead, StdinReadyPoll, SymlinkLoopError, TerminalSize,
 };
 use crate::Result;
 use crate::signals::Group;
@@ -252,6 +251,7 @@ impl From<([usize; 3], usize)> for SignalHandlersRestored {
     }
 }
 
+#[cfg(feature = "development")]
 impl From<()> for ChildrenTerminated {
     fn from((): ()) -> Self {
         for slot in &CHILD_GROUPS {
@@ -320,6 +320,7 @@ impl From<()> for SignalPending {
     }
 }
 
+#[cfg(feature = "development")]
 impl From<()> for SignalInterruptRequested {
     fn from((): ()) -> Self {
         forward(2);

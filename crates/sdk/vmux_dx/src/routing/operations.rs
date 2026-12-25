@@ -6,7 +6,6 @@ use super::PushRequest;
 use super::PushStep;
 use super::RouteStep;
 use crate::cargo;
-use crate::compiler_lint;
 use crate::debug;
 #[cfg(not(feature = "demo"))]
 use crate::demo::DemoDelegateStep;
@@ -17,6 +16,7 @@ use crate::serve::ServePlan;
 use crate::steps::BundleStep;
 use crate::steps::CliCompileStep;
 use crate::steps::CliPackageStep;
+use crate::steps::CompilerLintStep;
 use crate::steps::ConsumerStep;
 use crate::steps::ExampleStep;
 use crate::steps::InternalStep;
@@ -238,15 +238,14 @@ fn plan_checks(operations: Query<PlanRow, PlanFilter>, mut commands: Commands) {
                 arguments: Vec::new(),
             },
         )));
-        commands.queue(PushRequest {
-            owner: entity,
-            name: "Check compiler lint fixtures and source",
-            passthrough: false,
-            request: compiler_lint::Run {
+        commands.queue(PushStep::from((
+            entity,
+            "Check compiler lint fixtures and source",
+            CompilerLintStep {
                 fixtures: true,
                 arguments: Some(Vec::new()),
             },
-        });
+        )));
         commands.entity(entity).insert(Planned);
     }
 }
@@ -430,15 +429,14 @@ fn plan_internal(operations: Query<PlanRow, PlanFilter>, mut commands: Commands)
         match task {
             "ecs-lint" => {
                 let test = forwarded.as_slice() == [OsString::from("--test")];
-                commands.queue(PushRequest {
-                    owner: entity,
-                    name: "Run compiler ownership lints",
-                    passthrough: false,
-                    request: compiler_lint::Run {
+                commands.queue(PushStep::from((
+                    entity,
+                    "Run compiler ownership lints",
+                    CompilerLintStep {
                         fixtures: test,
                         arguments: if test { None } else { Some(forwarded) },
                     },
-                });
+                )));
             }
             "cargo" => {
                 commands.queue(PushRequest {

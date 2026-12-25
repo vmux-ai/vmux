@@ -30,7 +30,10 @@ fn main() -> AppExit {
     #[cfg(feature = "dx")]
     {
         let args = std::env::args_os().skip(1);
-        if vmux_dx::DxSelection::selected(args.collect()) {
+        if vmux_dx::DxSelection::selected_with(
+            args.collect(),
+            &[vmux_ci::CiFeature::MANIFEST.manifest().clone()],
+        ) {
             let mut app = App::new();
             app.add_plugins((
                 vmux_ecs::ErrorHandlerPlugin::default(),
@@ -40,6 +43,7 @@ fn main() -> AppExit {
                 vmux_feature::RegistryPlugin,
                 vmux_dx::DxPlugin,
                 vmux_package::PackageWorkflowPlugin,
+                vmux_ci::CiWorkflowPlugin,
                 vmux_cli::ProductDxPlugin,
                 vmux_cli::CliRuntimePlugin,
             ));
@@ -63,6 +67,7 @@ fn main() -> AppExit {
             vmux_feature::RegistryPlugin,
             vmux_dx::DxPlugin,
             vmux_package::PackageWorkflowPlugin,
+            vmux_ci::CiWorkflowPlugin,
             vmux_cli::ProductDxPlugin,
             vmux_cli::CliRuntimePlugin,
         ));

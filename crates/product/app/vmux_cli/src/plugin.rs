@@ -24,6 +24,7 @@ impl Plugin for CliPlugin {
         app.add_plugins((
             vmux_dx::DxPlugin,
             vmux_package::PackageWorkflowPlugin,
+            vmux_ci::CiWorkflowPlugin,
             crate::ProductDxPlugin,
         ));
         app.add_plugins((
