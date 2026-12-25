@@ -1,12 +1,13 @@
 use std::collections::BTreeSet;
-use std::fs;
 use std::path::Path;
-use std::process::Command;
 
 use syn::parse::Parser;
 use syn::punctuated::Punctuated;
 use syn::visit::{self, Visit};
-use syn::{Attribute, Expr, File, ImplItem, Item, ItemTrait, Meta, Stmt, Token, TraitItem};
+use syn::{
+    Arm, Attribute, Expr, ExprLit, Field, FieldValue, File, ImplItem, Item, ItemTrait, Lit, Meta,
+    Stmt, Token, TraitItem, Variant,
+};
 
 use super::{Workspace, walk_production_sources};
 
@@ -24,9 +25,17 @@ const ALLOWLISTED_TRAITS: &[(&str, &str)] = &[
     ("crates/sdk/vmux_api/src/bin_event.rs", "BinEvent"),
     ("crates/sdk/vmux_api/src/bin_event.rs", "HostEvent"),
     ("crates/sdk/vmux_api/src/bin_event.rs", "UiEvent"),
+    ("crates/sdk/vmux_api/src/bin_event.rs", "UiEventRegistrar"),
+    ("crates/sdk/vmux_api/src/bin_event.rs", "UiEventSet"),
+    (
+        "crates/sdk/vmux_api/src/service.rs",
+        "ServiceMessageVariant",
+    ),
     ("crates/sdk/vmux_api/src/ui_state.rs", "UiState"),
     ("crates/sdk/vmux_api/src/ui_state.rs", "UiStatePatch"),
     ("crates/sdk/vmux_api/src/ui_state.rs", "UiStateProjection"),
+    ("crates/sdk/vmux_api/src/ui_state.rs", "UiStateRegistrar"),
+    ("crates/sdk/vmux_api/src/ui_state.rs", "UiStateSet"),
     ("crates/sdk/vmux_ecs/src/types.rs", "Schema"),
     ("crates/sdk/vmux_feature/src/settings.rs", "SettingsSection"),
     (
@@ -38,29 +47,30 @@ const ALLOWLISTED_TRAITS: &[(&str, &str)] = &[
 ];
 
 #[test]
-fn production_sources_do_not_add_or_retain_stale_non_allowlisted_traits() {
+fn production_sources_have_zero_non_allowlisted_traits() {
     let root = Workspace::current().0;
     let baseline_path = root.join(BASELINE_REL_PATH);
-    let baseline_text = fs::read_to_string(&baseline_path)
-        .unwrap_or_else(|error| panic!("failed to read {}: {error}", baseline_path.display()));
-    let baseline = parse_baseline(&baseline_text).expect("valid trait_policy.baseline");
+    assert!(
+        !baseline_path.exists(),
+        "{} must remain deleted; non-allowlisted production traits are permanently locked at 0 (VMX-999)",
+        baseline_path.display()
+    );
     let current = collect_workspace_non_allowlisted_traits(&root);
-    let violations = evaluate_source_ratchet(&current, &baseline);
+    let violations: Vec<String> = current
+        .iter()
+        .map(|(rel, trait_name)| format!("{rel}::{trait_name}: non-allowlisted production trait"))
+        .collect();
 
     assert!(
         violations.is_empty(),
-        "production sources in crates/**/src/ must not add non-allowlisted `trait` declarations or retain stale entries in {BASELINE_REL_PATH} (VMX-999); use canonical ECS components, messages, and OS-gated plugins instead:\n{}",
+        "production sources in crates/**/src/ are permanently locked at 0 non-allowlisted `trait` declarations (VMX-999); only allowlisted open-world metadata/codec/tuple-arity traits and OS-gated `src/platform` boundary contracts are permitted — use canonical ECS components, messages, and OS-gated plugins instead:\n{}",
         violations.join("\n")
     );
 }
 
 #[test]
-fn trait_policy_baseline_is_sorted_valid_and_does_not_grow() {
+fn trait_policy_allowlist_is_sorted_disjoint_and_non_stale() {
     let root = Workspace::current().0;
-    let baseline_path = root.join(BASELINE_REL_PATH);
-    let current_text = fs::read_to_string(&baseline_path)
-        .unwrap_or_else(|error| panic!("failed to read {}: {error}", baseline_path.display()));
-    let current = parse_baseline(&current_text).expect("valid trait_policy.baseline");
 
     for pair in ALLOWLISTED_TRAITS.windows(2) {
         assert!(
@@ -74,24 +84,18 @@ fn trait_policy_baseline_is_sorted_valid_and_does_not_grow() {
     let all_workspace_traits = collect_workspace_all_traits(&root);
     for &(rel, trait_name) in ALLOWLISTED_TRAITS {
         assert!(
+            !is_platform_path(Path::new(rel)),
+            "ALLOWLISTED_TRAITS must not contain platform path `{rel}::{trait_name}`"
+        );
+        assert!(
             all_workspace_traits.contains(&(rel.to_string(), trait_name.to_string())),
             "stale allowlisted trait `{rel}::{trait_name}` no longer exists in workspace"
-        );
-    }
-
-    if let Some(base_text) = load_base_file(&root, BASELINE_REL_PATH) {
-        let base = parse_baseline(&base_text).expect("valid base trait_policy.baseline");
-        let added = evaluate_baseline_growth(&current, &base);
-        assert!(
-            added.is_empty(),
-            "do not add entries to {BASELINE_REL_PATH}; this baseline is shrink-only:\n{}",
-            added.join("\n")
         );
     }
 }
 
 #[test]
-fn trait_policy_allows_metadata_codecs_rejects_backend_ports_and_ignores_tests() {
+fn trait_policy_allows_metadata_codecs_and_os_platform_boundaries_and_rejects_others() {
     let allowlisted_bin = syn::parse_file(
         r#"
         pub trait BinEvent: 'static {
@@ -99,12 +103,44 @@ fn trait_policy_allows_metadata_codecs_rejects_backend_ports_and_ignores_tests()
         }
         pub trait HostEvent: BinEvent {}
         pub trait UiEvent: BinEvent {}
+        pub trait UiEventRegistrar {}
+        pub trait UiEventSet: 'static {}
         pub trait AgentRequestContract: BinEvent {}
         "#,
     )
     .expect("parse allowlisted bin_event");
     assert!(
         collect_non_allowlisted_traits("crates/sdk/vmux_api/src/bin_event.rs", &allowlisted_bin)
+            .is_empty()
+    );
+
+    let allowlisted_ui_state = syn::parse_file(
+        r#"
+        pub trait UiState: 'static {}
+        pub trait UiStateProjection<P>: Default {}
+        pub trait UiStatePatch<T>: 'static {}
+        pub trait UiStateRegistrar {}
+        pub trait UiStateSet: 'static {}
+        "#,
+    )
+    .expect("parse allowlisted ui_state");
+    assert!(
+        collect_non_allowlisted_traits(
+            "crates/sdk/vmux_api/src/ui_state.rs",
+            &allowlisted_ui_state
+        )
+        .is_empty()
+    );
+
+    let allowlisted_service = syn::parse_file(
+        r#"
+        #[cfg(feature = "bevy")]
+        pub trait ServiceMessageVariant: Sized {}
+        "#,
+    )
+    .expect("parse allowlisted service");
+    assert!(
+        collect_non_allowlisted_traits("crates/sdk/vmux_api/src/service.rs", &allowlisted_service)
             .is_empty()
     );
 
@@ -122,6 +158,75 @@ fn trait_policy_allows_metadata_codecs_rejects_backend_ports_and_ignores_tests()
             &allowlisted_codec
         )
         .is_empty()
+    );
+
+    let os_platform_root = syn::parse_file(
+        r#"
+        #[cfg(target_os = "macos")]
+        mod macos;
+        #[cfg(not(target_os = "macos"))]
+        mod fallback;
+
+        pub(crate) trait DemoPlatform {
+            fn supported() -> bool;
+        }
+        "#,
+    )
+    .expect("parse os platform root");
+    assert!(
+        collect_non_allowlisted_traits("crates/sdk/vmux_demo/src/platform.rs", &os_platform_root)
+            .is_empty()
+    );
+
+    let os_platform_child = syn::parse_file(
+        r#"
+        #[cfg(unix)]
+        mod unix;
+        #[cfg(windows)]
+        mod windows;
+
+        pub(crate) trait ClipboardPlatform {
+            fn read_text() -> Option<String>;
+        }
+        "#,
+    )
+    .expect("parse os platform child");
+    assert!(
+        collect_non_allowlisted_traits(
+            "crates/sdk/vmux_demo/src/platform/clipboard.rs",
+            &os_platform_child
+        )
+        .is_empty()
+    );
+
+    let non_os_platform = syn::parse_file(
+        r#"
+        pub(crate) trait FakePlatform {
+            fn run();
+        }
+
+        #[cfg(all(test, target_os = "macos"))]
+        mod tests {}
+        "#,
+    )
+    .expect("parse non-os platform");
+    assert_eq!(
+        collect_non_allowlisted_traits("crates/sdk/vmux_demo/src/platform.rs", &non_os_platform),
+        BTreeSet::from(["FakePlatform".to_string()])
+    );
+
+    let os_outside_platform = syn::parse_file(
+        r#"
+        #[cfg(target_os = "macos")]
+        pub trait MacosBackend {
+            fn run();
+        }
+        "#,
+    )
+    .expect("parse os outside platform");
+    assert_eq!(
+        collect_non_allowlisted_traits("crates/sdk/vmux_demo/src/backend.rs", &os_outside_platform),
+        BTreeSet::from(["MacosBackend".to_string()])
     );
 
     let flagged = syn::parse_file(
@@ -188,93 +293,6 @@ fn trait_policy_allows_metadata_codecs_rejects_backend_ports_and_ignores_tests()
     );
 }
 
-#[test]
-fn trait_policy_ratchet_rejects_new_stale_and_baseline_growth_and_allows_shrink_and_promotion() {
-    let baseline = parse_baseline(
-        "crates/product/vmux_a/src/backend.rs::StoragePort\n\
-         crates/sdk/vmux_b/src/platform.rs::DemoPlatform\n",
-    )
-    .expect("valid baseline");
-
-    assert!(evaluate_source_ratchet(&baseline, &baseline).is_empty());
-
-    let mut with_new = baseline.clone();
-    with_new.insert((
-        "crates/sdk/vmux_c/src/lib.rs".to_string(),
-        "NewBackend".to_string(),
-    ));
-    let new_violations = evaluate_source_ratchet(&with_new, &baseline);
-    assert_eq!(new_violations.len(), 1);
-    assert!(new_violations[0].contains("crates/sdk/vmux_c/src/lib.rs::NewBackend"));
-
-    let shrunk_source = BTreeSet::from([(
-        "crates/product/vmux_a/src/backend.rs".to_string(),
-        "StoragePort".to_string(),
-    )]);
-    let stale_violations = evaluate_source_ratchet(&shrunk_source, &baseline);
-    assert_eq!(stale_violations.len(), 1);
-    assert!(stale_violations[0].contains("stale"));
-    assert!(stale_violations[0].contains("crates/sdk/vmux_b/src/platform.rs::DemoPlatform"));
-
-    let shrunk_baseline = parse_baseline("crates/product/vmux_a/src/backend.rs::StoragePort\n")
-        .expect("valid shrunk baseline");
-    assert!(evaluate_source_ratchet(&shrunk_source, &shrunk_baseline).is_empty());
-    assert!(evaluate_baseline_growth(&shrunk_baseline, &baseline).is_empty());
-
-    let grown_baseline = parse_baseline(
-        "crates/product/vmux_a/src/backend.rs::StoragePort\n\
-         crates/sdk/vmux_b/src/platform.rs::DemoPlatform\n\
-         crates/sdk/vmux_c/src/lib.rs::NewBackend\n",
-    )
-    .expect("valid grown baseline");
-    assert_eq!(
-        evaluate_baseline_growth(&grown_baseline, &baseline).len(),
-        1
-    );
-
-    let promoted = parse_baseline(
-        "crates/sdk/vmux_a/src/backend.rs::StoragePort\n\
-         crates/sdk/vmux_b/src/platform.rs::DemoPlatform\n",
-    )
-    .expect("valid promoted");
-    assert!(evaluate_baseline_growth(&promoted, &baseline).is_empty());
-
-    let promoted_duplicated = parse_baseline(
-        "crates/product/vmux_a/src/backend.rs::StoragePort\n\
-         crates/sdk/vmux_a/src/backend.rs::StoragePort\n\
-         crates/sdk/vmux_b/src/platform.rs::DemoPlatform\n",
-    )
-    .expect("valid promoted duplicated");
-    assert_eq!(
-        evaluate_baseline_growth(&promoted_duplicated, &baseline).len(),
-        1
-    );
-}
-
-#[test]
-fn trait_policy_baseline_parser_rejects_invalid_unsorted_and_allowlisted_entries() {
-    assert!(
-        parse_baseline(
-            "crates/sdk/vmux_b/src/a.rs::Foo\n\
-             crates/sdk/vmux_a/src/a.rs::Foo\n"
-        )
-        .is_err()
-    );
-    assert!(
-        parse_baseline(
-            "crates/sdk/vmux_a/src/a.rs::Foo\n\
-             crates/sdk/vmux_a/src/a.rs::Foo\n"
-        )
-        .is_err()
-    );
-    assert!(parse_baseline("crates/sdk/vmux_api/src/bin_event.rs::BinEvent\n").is_err());
-    assert!(parse_baseline("website/src/a.rs::Foo\n").is_err());
-    assert!(parse_baseline("crates/sdk/vmux_a/tests/a.rs::Foo\n").is_err());
-    assert!(parse_baseline("crates/sdk/vmux_a/src/a.rs\n").is_err());
-    assert!(parse_baseline("crates/sdk/vmux_a/src/a.rs::Foo::Bar\n").is_err());
-    assert!(parse_baseline("crates/sdk/vmux_a/src/a.rs::123Bad\n").is_err());
-}
-
 fn collect_workspace_all_traits(root: &Path) -> BTreeSet<(String, String)> {
     let mut traits = BTreeSet::new();
     walk_production_sources(&root.join("crates"), root, &mut |rel_path, source| {
@@ -293,13 +311,26 @@ fn collect_workspace_all_traits(root: &Path) -> BTreeSet<(String, String)> {
 }
 
 fn collect_workspace_non_allowlisted_traits(root: &Path) -> BTreeSet<(String, String)> {
-    collect_workspace_all_traits(root)
-        .into_iter()
-        .filter(|(rel, trait_name)| !is_allowlisted_trait(rel, trait_name))
-        .collect()
+    let mut traits = BTreeSet::new();
+    walk_production_sources(&root.join("crates"), root, &mut |rel_path, source| {
+        if !has_src_component(rel_path) {
+            return;
+        }
+        let Ok(file) = syn::parse_file(source) else {
+            return;
+        };
+        let rel = rel_path.to_string_lossy().replace('\\', "/");
+        for trait_name in collect_non_allowlisted_traits(&rel, &file) {
+            traits.insert((rel.clone(), trait_name));
+        }
+    });
+    traits
 }
 
 fn collect_non_allowlisted_traits(rel: &str, file: &File) -> BTreeSet<String> {
+    if is_os_platform_boundary_file(rel, file) {
+        return BTreeSet::new();
+    }
     collect_file_traits(file)
         .into_iter()
         .filter(|trait_name| !is_allowlisted_trait(rel, trait_name))
@@ -315,6 +346,26 @@ fn collect_file_traits(file: &File) -> BTreeSet<String> {
 fn has_src_component(rel: &Path) -> bool {
     rel.components()
         .any(|component| component.as_os_str() == "src")
+}
+
+fn is_platform_path(rel: &Path) -> bool {
+    let mut components = rel.components().filter_map(|c| c.as_os_str().to_str());
+    while let Some(part) = components.next() {
+        if part == "src" {
+            return matches!(components.next(), Some("platform.rs" | "platform"));
+        }
+    }
+    false
+}
+
+fn is_os_platform_boundary_file(rel: &str, file: &File) -> bool {
+    is_platform_path(Path::new(rel)) && file_has_os_cfg(file)
+}
+
+fn file_has_os_cfg(file: &File) -> bool {
+    let mut visitor = OsCfgVisitor::default();
+    visitor.visit_file(file);
+    visitor.has_os_cfg
 }
 
 fn is_allowlisted_trait(rel: &str, trait_name: &str) -> bool {
@@ -387,140 +438,150 @@ impl<'ast> Visit<'ast> for TraitDeclVisitor {
     }
 }
 
-fn evaluate_source_ratchet(
-    current: &BTreeSet<(String, String)>,
-    baseline: &BTreeSet<(String, String)>,
-) -> Vec<String> {
-    let mut violations = Vec::new();
-    for entry in current {
-        if !baseline.contains(entry) {
-            violations.push(format!(
-                "{}::{}: new non-allowlisted production trait (not in {BASELINE_REL_PATH})",
-                entry.0, entry.1
-            ));
-        }
-    }
-    for entry in baseline {
-        if !current.contains(entry) {
-            violations.push(format!(
-                "{}::{}: stale baseline entry (trait removed from source); remove from {BASELINE_REL_PATH}",
-                entry.0, entry.1
-            ));
-        }
-    }
-    violations
+#[derive(Default)]
+struct OsCfgVisitor {
+    has_os_cfg: bool,
 }
 
-fn evaluate_baseline_growth(
-    current: &BTreeSet<(String, String)>,
-    base: &BTreeSet<(String, String)>,
-) -> Vec<String> {
-    let mut violations = Vec::new();
-    for entry in current {
-        if !lookup_base_entry(entry, current, base) {
-            violations.push(format!("{}::{}: new baseline entry", entry.0, entry.1));
+impl<'ast> Visit<'ast> for OsCfgVisitor {
+    fn visit_file(&mut self, file: &'ast File) {
+        if is_test_only_cfg(&file.attrs) {
+            return;
+        }
+        visit::visit_file(self, file);
+    }
+
+    fn visit_item(&mut self, item: &'ast Item) {
+        let attrs = item_attrs(item);
+        if is_test_only_cfg(attrs) || has_test_attr(attrs) {
+            return;
+        }
+        visit::visit_item(self, item);
+    }
+
+    fn visit_impl_item(&mut self, item: &'ast ImplItem) {
+        let attrs = impl_item_attrs(item);
+        if is_test_only_cfg(attrs) || has_test_attr(attrs) {
+            return;
+        }
+        visit::visit_impl_item(self, item);
+    }
+
+    fn visit_trait_item(&mut self, item: &'ast TraitItem) {
+        let attrs = trait_item_attrs(item);
+        if is_test_only_cfg(attrs) || has_test_attr(attrs) {
+            return;
+        }
+        visit::visit_trait_item(self, item);
+    }
+
+    fn visit_field(&mut self, field: &'ast Field) {
+        if is_test_only_cfg(&field.attrs) {
+            return;
+        }
+        visit::visit_field(self, field);
+    }
+
+    fn visit_variant(&mut self, variant: &'ast Variant) {
+        if is_test_only_cfg(&variant.attrs) {
+            return;
+        }
+        visit::visit_variant(self, variant);
+    }
+
+    fn visit_arm(&mut self, arm: &'ast Arm) {
+        if is_test_only_cfg(&arm.attrs) {
+            return;
+        }
+        visit::visit_arm(self, arm);
+    }
+
+    fn visit_field_value(&mut self, field_value: &'ast FieldValue) {
+        if is_test_only_cfg(&field_value.attrs) {
+            return;
+        }
+        visit::visit_field_value(self, field_value);
+    }
+
+    fn visit_stmt(&mut self, stmt: &'ast Stmt) {
+        let attrs = match stmt {
+            Stmt::Local(local) => local.attrs.as_slice(),
+            Stmt::Macro(stmt_macro) => stmt_macro.attrs.as_slice(),
+            Stmt::Expr(expr, _) => expr_attrs(expr),
+            Stmt::Item(_) => &[],
+        };
+        if is_test_only_cfg(attrs) {
+            return;
+        }
+        visit::visit_stmt(self, stmt);
+    }
+
+    fn visit_expr(&mut self, expr: &'ast Expr) {
+        if is_test_only_cfg(expr_attrs(expr)) {
+            return;
+        }
+        visit::visit_expr(self, expr);
+    }
+
+    fn visit_attribute(&mut self, attr: &'ast Attribute) {
+        if attr_meta_references_os(&attr.meta) {
+            self.has_os_cfg = true;
         }
     }
-    violations
 }
 
-fn lookup_base_entry(
-    key: &(String, String),
-    current: &BTreeSet<(String, String)>,
-    base: &BTreeSet<(String, String)>,
-) -> bool {
-    if base.contains(key) {
-        return true;
-    }
-    let Some(rest) = key.0.strip_prefix("crates/sdk/") else {
+fn attr_meta_references_os(meta: &Meta) -> bool {
+    let Meta::List(list) = meta else {
         return false;
     };
-    for old_prefix in ["crates/product/", "crates/product/feature/"] {
-        let old_key = (format!("{old_prefix}{rest}"), key.1.clone());
-        if !current.contains(&old_key) && base.contains(&old_key) {
-            return true;
+    let parser = Punctuated::<Meta, Token![,]>::parse_terminated;
+    let Ok(items) = parser.parse2(list.tokens.clone()) else {
+        return false;
+    };
+    if list.path.is_ident("cfg") {
+        if items.len() == 1 && cfg_requires_test(&items[0]) {
+            return false;
         }
+        return items.iter().any(meta_references_os);
+    }
+    if list.path.is_ident("cfg_attr") {
+        let Some(condition) = items.first() else {
+            return false;
+        };
+        if cfg_requires_test(condition) {
+            return false;
+        }
+        return meta_references_os(condition) || items.iter().skip(1).any(attr_meta_references_os);
     }
     false
 }
 
-fn parse_baseline(content: &str) -> Result<BTreeSet<(String, String)>, String> {
-    let mut entries = BTreeSet::new();
-    let mut previous: Option<(&str, &str)> = None;
-    for (index, raw_line) in content.lines().enumerate() {
-        let line = raw_line.trim();
-        if line.is_empty() {
-            continue;
+fn meta_references_os(meta: &Meta) -> bool {
+    match meta {
+        Meta::Path(path) => path.is_ident("unix") || path.is_ident("windows"),
+        Meta::NameValue(nv) => {
+            let Expr::Lit(ExprLit {
+                lit: Lit::Str(_), ..
+            }) = &nv.value
+            else {
+                return false;
+            };
+            nv.path.is_ident("target_os") || nv.path.is_ident("target_family")
         }
-        let line_no = index + 1;
-        let Some((path, trait_name)) = line.split_once("::") else {
-            return Err(format!(
-                "line {line_no}: invalid baseline entry `{line}` (expected `<crates/.../src/.../*.rs>::<TraitName>`)"
-            ));
-        };
-        if !path.starts_with("crates/")
-            || !path.contains("/src/")
-            || !path.ends_with(".rs")
-            || !is_valid_ident(trait_name)
-        {
-            return Err(format!(
-                "line {line_no}: invalid baseline entry `{line}` (expected `<crates/.../src/.../*.rs>::<TraitName>`)"
-            ));
+        Meta::List(list) => {
+            if !list.path.is_ident("all")
+                && !list.path.is_ident("any")
+                && !list.path.is_ident("not")
+            {
+                return false;
+            }
+            let parser = Punctuated::<Meta, Token![,]>::parse_terminated;
+            let Ok(items) = parser.parse2(list.tokens.clone()) else {
+                return false;
+            };
+            items.iter().any(meta_references_os)
         }
-        if is_allowlisted_trait(path, trait_name) {
-            return Err(format!(
-                "line {line_no}: allowlisted trait `{line}` must not appear in {BASELINE_REL_PATH}"
-            ));
-        }
-        let order_key = (path, trait_name);
-        if let Some(prev) = previous
-            && order_key <= prev
-        {
-            return Err(format!(
-                "line {line_no}: baseline must be strictly sorted and deduplicated (`{}::{}` after `{}::{}`)",
-                path, trait_name, prev.0, prev.1
-            ));
-        }
-        previous = Some(order_key);
-        entries.insert((path.to_string(), trait_name.to_string()));
     }
-    Ok(entries)
-}
-
-fn is_valid_ident(value: &str) -> bool {
-    let mut chars = value.chars();
-    let Some(first) = chars.next() else {
-        return false;
-    };
-    (first.is_ascii_alphabetic() || first == '_')
-        && chars.all(|ch| ch.is_ascii_alphanumeric() || ch == '_')
-}
-
-fn load_base_file(root: &Path, rel: &str) -> Option<String> {
-    let base_ref = resolve_base_ref(root);
-    let output = Command::new("git")
-        .args(["show", &format!("{base_ref}:{rel}")])
-        .current_dir(root)
-        .output()
-        .ok()?;
-    output
-        .status
-        .success()
-        .then(|| String::from_utf8(output.stdout).ok())
-        .flatten()
-}
-
-fn resolve_base_ref(root: &Path) -> String {
-    Command::new("git")
-        .args(["merge-base", "origin/main", "HEAD"])
-        .current_dir(root)
-        .output()
-        .ok()
-        .filter(|out| out.status.success())
-        .and_then(|out| String::from_utf8(out.stdout).ok())
-        .map(|s| s.trim().to_string())
-        .filter(|s| !s.is_empty())
-        .unwrap_or_else(|| String::from("origin/main"))
 }
 
 fn item_attrs(item: &Item) -> &[Attribute] {

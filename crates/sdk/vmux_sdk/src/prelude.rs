@@ -208,7 +208,7 @@ pub use vmux_typegen::{
     StructShape, TsType, TypeBody, TypeScriptModule, TypegenError, UiEventEntry, UiStateEntry,
 };
 #[cfg(feature = "ui")]
-pub use vmux_ui::hooks::{UiEventExt, send as send_ui_event, use_ui_state};
+pub use vmux_ui::hooks::{send as send_ui_event, use_ui_state};
 #[cfg(feature = "nav")]
 pub use vmux_ui::nav::{
     DeclareTab, DismissModal, GoBack, NavDepth, NavTab, NavigationPlugin, NavigationSet,
