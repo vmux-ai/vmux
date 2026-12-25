@@ -5,6 +5,7 @@ use vmux_ecs::event::{DiagSeverity, FileDiagnostic};
 
 use crate::lsp::registry::{LintFormat, LinterSpec};
 use crate::platform::{EditorPlatform, Host};
+use crate::storage::LocalFs;
 
 impl LintFormat {
     fn diag(
@@ -142,7 +143,7 @@ impl LinterSpec {
         program: &Path,
         path_env: &std::ffi::OsStr,
     ) -> Vec<FileDiagnostic> {
-        let mut command = std::process::Command::new(program);
+        let mut command = LocalFs::command(program);
         vmux_process::LoginShellEnvironment::apply_isolation(&mut command);
         command
             .args(&self.args)

@@ -1,4 +1,3 @@
-use std::process::Command;
 use std::time::Duration;
 
 use bevy::ecs::lifecycle::HookContext;
@@ -8,6 +7,8 @@ use bevy::prelude::{
 };
 use vmux_ecs::{JobWake, Operation, OperationState};
 use vmux_job::{BlockingSubmit, BlockingTaskPlugin, BlockingTaskRunning, JobSet, Lane};
+
+use crate::storage::LocalFs;
 
 pub(super) struct ContainersJobsPlugin;
 
@@ -66,8 +67,7 @@ fn submit_docker_list(
         }
         if submit.spawn(entity, Lane::Process, || {
             let result = (|| -> Result<Vec<(String, String, String, String)>, String> {
-                let mut command = Command::new("docker");
-                command.args([
+                let command = LocalFs::docker_command(&[
                     "ps",
                     "-a",
                     "--format",
@@ -128,8 +128,7 @@ fn submit_docker_logs(
         }
         let container_id = request.container_id.clone();
         if submit.spawn(entity, Lane::Process, move || {
-            let mut command = Command::new("docker");
-            command.args(["logs", "--tail", "80", &container_id]);
+            let command = LocalFs::docker_command(&["logs", "--tail", "80", &container_id]);
             let text = match vmux_job::process::BoundedProcess::run_output(
                 command,
                 Duration::from_secs(5),

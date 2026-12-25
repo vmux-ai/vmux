@@ -1,4 +1,4 @@
-use std::fs::{File, OpenOptions};
+use std::fs::File;
 use std::io::{BufReader, Write};
 use std::path::{Path, PathBuf};
 use std::time::{Duration, UNIX_EPOCH};
@@ -6,6 +6,7 @@ use std::time::{Duration, UNIX_EPOCH};
 use vmux_session::{ProviderSession, history::Received};
 
 use super::{BoundedLines, PromptText, Timestamp};
+use crate::storage::LocalFs;
 
 pub(super) struct Reader {
     sessions: PathBuf,
@@ -122,7 +123,7 @@ impl TryFrom<&Reader> for Vec<ProviderSession> {
             Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(Vec::new()),
             Err(error) => return Err(error.to_string()),
         };
-        let entries = match std::fs::read_dir(&root) {
+        let entries = match LocalFs::read_dir(&root) {
             Ok(entries) => entries,
             Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(Vec::new()),
             Err(error) => return Err(error.to_string()),
@@ -146,7 +147,7 @@ impl TryFrom<&Reader> for Vec<ProviderSession> {
             {
                 continue;
             }
-            let Ok(file) = OpenOptions::new().read(true).open(&path) else {
+            let Ok(file) = LocalFs::open_read(&path) else {
                 continue;
             };
             let Some(meta) = VibeMeta::read_file(file, &path) else {

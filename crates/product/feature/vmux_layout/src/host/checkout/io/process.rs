@@ -1,5 +1,4 @@
-use std::fs::{self, File, Metadata, OpenOptions};
-use std::io::{ErrorKind, Write};
+use std::fs::{File, Metadata};
 use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::Duration;
@@ -13,7 +12,7 @@ use vmux_git::worktree::{CheckoutInfo, WorktreeCommand};
 use vmux_job::process::{BoundedOutput, BoundedProcess, BoundedProcessOptions, ProcessError};
 use vmux_job::{BlockingSubmit, BlockingTaskPlugin, JobSet, Lane};
 
-use crate::platform::{Host, LayoutPlatform};
+use crate::storage::CheckoutStorage;
 
 use super::{PendingIoData, PendingIoFilter};
 
@@ -129,8 +128,7 @@ fn submit_references(
         }
         let job = job.clone();
         if submit.spawn_with_cancel(entity, Lane::Process, move |cancel| {
-            let mut command = std::process::Command::new("lsof");
-            command.current_dir(&job.directory).args(&job.arguments);
+            let command = CheckoutStorage::lsof_command(&job.directory, &job.arguments);
             let options = BoundedProcessOptions::new(Duration::from_secs(5), 2 * 1024 * 1024)
                 .with_grace(Duration::ZERO);
             let output = BoundedProcess::run(command, options, cancel.checker())
@@ -208,11 +206,7 @@ fn submit_create(
         if submit.spawn(entity, Lane::Process, move || {
             let guard = job.command.guard.clone();
             let command = job.command.run().map_err(|error| error.0);
-            let directory = OpenOptions::new()
-                .read(true)
-                .open(job.destination)
-                .and_then(|file| file.metadata().map(|metadata| (Arc::new(file), metadata)))
-                .map_err(|error| error.to_string());
+            let directory = CheckoutStorage::open_directory(&job.destination);
             drop(guard);
             CreateOutcome(Created { command, directory })
         }) {
@@ -235,21 +229,7 @@ fn submit_acquire(
         }
         let path = job.0.clone();
         if submit.spawn(entity, Lane::Short, move || {
-            let result = (|| -> Result<Option<Arc<File>>, String> {
-                let file = OpenOptions::new()
-                    .create(true)
-                    .read(true)
-                    .write(true)
-                    .truncate(false)
-                    .open(path.join("vmux-worktrees.lock"))
-                    .map_err(|error| error.to_string())?;
-                if Host::try_lock_exclusive(&file).map_err(|error| error.to_string())? {
-                    Ok(Some(Arc::new(file)))
-                } else {
-                    Ok(None)
-                }
-            })();
-            AcquireOutcome(result)
+            AcquireOutcome(CheckoutStorage::acquire_lock(&path))
         }) {
             commands
                 .entity(entity)
@@ -270,37 +250,8 @@ fn submit_write_journal(
         }
         let job = job.clone();
         if submit.spawn(entity, Lane::Short, move || {
-            let result = (|| -> Result<(), String> {
-                let mut file = OpenOptions::new()
-                    .write(true)
-                    .create_new(true)
-                    .open(&job.staging)
-                    .map_err(|error| error.to_string())?;
-                let result = match file.write_all(&job.bytes) {
-                    Ok(()) => file.sync_all(),
-                    Err(error) => Err(error),
-                };
-                drop(file);
-                if let Err(error) = result {
-                    let _ = fs::remove_file(&job.staging);
-                    return Err(error.to_string());
-                }
-                if let Err(error) = fs::rename(&job.staging, &job.path) {
-                    let _ = fs::remove_file(&job.staging);
-                    return Err(error.to_string());
-                }
-                let directory = job
-                    .path
-                    .parent()
-                    .ok_or_else(|| "journal has no parent directory".to_string())?;
-                OpenOptions::new()
-                    .read(true)
-                    .open(directory)
-                    .and_then(|directory| directory.sync_all())
-                    .map_err(|error| error.to_string())?;
-                drop(job.guard);
-                Ok(())
-            })();
+            let result = CheckoutStorage::write_journal(&job.path, &job.staging, &job.bytes);
+            drop(job.guard);
             WriteJournalOutcome(result)
         }) {
             commands
@@ -322,12 +273,7 @@ fn submit_remove_journal(
         }
         let path = job.0.clone();
         if submit.spawn(entity, Lane::Short, move || {
-            let result = match fs::remove_file(path) {
-                Ok(()) => Ok(()),
-                Err(error) if error.kind() == ErrorKind::NotFound => Ok(()),
-                Err(error) => Err(error.to_string()),
-            };
-            RemoveJournalOutcome(result)
+            RemoveJournalOutcome(CheckoutStorage::remove_file_if_exists(&path))
         }) {
             commands
                 .entity(entity)

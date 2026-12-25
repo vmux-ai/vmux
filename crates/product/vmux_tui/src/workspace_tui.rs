@@ -1,7 +1,8 @@
-use std::fs;
 use std::path::PathBuf;
 
 use bevy::prelude::{App, Plugin};
+
+use crate::storage::LocalFs;
 
 pub use contract::{
     CONTAINERS_PAGE_URL, ContainersTuiInitRequest, ContainersTuiUiState, EDITOR_PAGE_URL,
@@ -49,7 +50,7 @@ impl From<ListWorkspaceFiles> for Vec<String> {
             if depth > 4 || results.len() >= 200 {
                 continue;
             }
-            let Ok(entries) = fs::read_dir(&dir) else {
+            let Ok(entries) = LocalFs::read_dir(&dir) else {
                 continue;
             };
             for entry in entries.flatten() {

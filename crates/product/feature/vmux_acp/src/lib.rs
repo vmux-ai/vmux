@@ -37,6 +37,8 @@ mod service;
 mod session;
 #[cfg(any(feature = "app", feature = "service"))]
 pub mod settings;
+#[cfg(any(feature = "app", feature = "service"))]
+pub(crate) mod storage;
 
 #[cfg(all(test, any(feature = "app", feature = "service", feature = "approvals")))]
 mod tests {

@@ -1,9 +1,8 @@
-use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
 
-use crate::platform::{Host, TuiPlatform};
 use crate::render::SanitizedTerminalText;
+use crate::storage::LocalFs;
 
 use super::{DirRow, FileNavigator};
 
@@ -58,7 +57,7 @@ pub(super) struct DirCheck(pub(super) bool);
 
 impl From<&Path> for DirCheck {
     fn from(path: &Path) -> Self {
-        Self(fs::metadata(path).is_ok_and(|meta| meta.is_dir()))
+        Self(LocalFs::metadata(path).is_ok_and(|meta| meta.is_dir()))
     }
 }
 
@@ -66,7 +65,7 @@ struct DirListing(Vec<DirRow>);
 
 impl From<(&Path, bool)> for DirListing {
     fn from((path, show_hidden): (&Path, bool)) -> Self {
-        let Ok(read_dir) = fs::read_dir(path) else {
+        let Ok(read_dir) = LocalFs::read_dir(path) else {
             return Self(Vec::new());
         };
         let mut entries = Vec::new();
@@ -76,7 +75,7 @@ impl From<(&Path, bool)> for DirListing {
                 continue;
             }
             let entry_path = entry.path();
-            let is_dir = fs::metadata(&entry_path).is_ok_and(|meta| meta.is_dir());
+            let is_dir = LocalFs::metadata(&entry_path).is_ok_and(|meta| meta.is_dir());
             entries.push((name, entry_path, is_dir));
             if entries.len() >= 512 {
                 break;
@@ -94,13 +93,10 @@ struct PreviewLines(Vec<String>);
 
 impl From<(&Path, usize)> for PreviewLines {
     fn from((path, max_lines): (&Path, usize)) -> Self {
-        let mut options = fs::OpenOptions::new();
-        options.read(true);
-        if !Host::prepare_preview_open(path, &mut options) {
-            return Self(vec!["(special file)".to_owned()]);
-        }
-        let Ok(mut file) = options.open(path) else {
-            return Self(vec!["(unreadable)".to_owned()]);
+        let mut file = match LocalFs::open_preview(path) {
+            Ok(Some(file)) => file,
+            Ok(None) => return Self(vec!["(special file)".to_owned()]),
+            Err(_) => return Self(vec!["(unreadable)".to_owned()]),
         };
         let Ok(meta) = file.metadata() else {
             return Self(vec!["(unreadable)".to_owned()]);

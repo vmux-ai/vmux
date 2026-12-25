@@ -1,4 +1,3 @@
-use std::fs;
 use std::path::{Path, PathBuf};
 
 use bevy::prelude::*;
@@ -9,6 +8,7 @@ use super::contract::{
     ConfigOption, PendingApproval, RecentSessionEntry, RunStatusKind, StartInitRequest, StartPhase,
     TranscriptEntry, TranscriptKind,
 };
+use crate::storage::LocalFs;
 
 #[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub(crate) struct ConfiguredAgent {
@@ -165,7 +165,7 @@ impl From<GitBranchLookup> for Option<String> {
         let mut head_path = None;
         while let Some(dir) = current {
             let git_entry = dir.join(".git");
-            if let Ok(meta) = fs::symlink_metadata(&git_entry) {
+            if let Ok(meta) = LocalFs::symlink_metadata(&git_entry) {
                 if meta.is_dir() {
                     head_path = Some(git_entry.join("HEAD"));
                     break;

@@ -1,5 +1,4 @@
 use std::env;
-use std::fs;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicU64, Ordering};
 
@@ -9,6 +8,7 @@ use bevy::window::PrimaryWindow;
 use crate::grid::TuiGrid;
 use crate::render::RenderedFrame;
 use crate::session::{TuiDisplay, TuiInputQueue, TuiSessionPlugin};
+use crate::storage::LocalFs;
 use crate::theme::{Rgb, Theme, ThemePreset, ThemeStore};
 use crate::world::{DesktopConfig, TuiRuntimePlugin};
 
@@ -18,14 +18,14 @@ struct StoreDirGuard(PathBuf);
 
 impl From<PathBuf> for StoreDirGuard {
     fn from(path: PathBuf) -> Self {
-        let _ = fs::create_dir_all(&path);
+        let _ = LocalFs::create_dir_all(&path);
         Self(path)
     }
 }
 
 impl Drop for StoreDirGuard {
     fn drop(&mut self) {
-        let _ = fs::remove_dir_all(&self.0);
+        let _ = LocalFs::remove_dir_all(&self.0);
     }
 }
 
@@ -181,6 +181,7 @@ impl TuiWindowHostMut<'_> {
 
 #[cfg(test)]
 mod tests {
+    use std::fs;
     use std::time::{Duration, Instant};
 
     use crate::render::HitMap;

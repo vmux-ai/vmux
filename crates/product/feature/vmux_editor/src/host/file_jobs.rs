@@ -1,5 +1,4 @@
-use std::fs::OpenOptions;
-use std::io::{self, Read};
+use std::io;
 use std::path::PathBuf;
 
 use bevy_app::{App, Plugin, Update};
@@ -8,7 +7,7 @@ use vmux_ecs::event::FileDirEntry;
 use vmux_ecs::{Operation, OperationState};
 use vmux_job::{BlockingSubmit, BlockingTaskPlugin, BlockingTaskRunning, JobSet, Lane};
 
-use crate::platform::{EditorPlatform, Host};
+use crate::storage::LocalFs;
 
 pub(super) struct FileJobsPlugin;
 
@@ -68,7 +67,7 @@ fn submit_inspect(
         }
         let path = request.path.clone();
         if submit.spawn(entity, Lane::Short, move || {
-            InspectOutcome(std::fs::metadata(path))
+            InspectOutcome(LocalFs::metadata(path))
         }) {
             commands
                 .entity(entity)
@@ -96,7 +95,7 @@ fn submit_directory(
         let path = request.path.clone();
         if submit.spawn(entity, Lane::Short, move || {
             let result = (|| -> io::Result<Vec<FileDirEntry>> {
-                let directory = std::fs::read_dir(&path)?;
+                let directory = LocalFs::read_dir(&path)?;
                 let mut entries = Vec::new();
                 for entry in directory {
                     let Ok(entry) = entry else {
@@ -106,7 +105,7 @@ fn submit_directory(
                     let is_dir = match entry.file_type() {
                         Ok(kind) if kind.is_dir() => true,
                         Ok(kind) if kind.is_symlink() => {
-                            std::fs::metadata(&entry_path).is_ok_and(|metadata| metadata.is_dir())
+                            LocalFs::metadata(&entry_path).is_ok_and(|metadata| metadata.is_dir())
                         }
                         _ => false,
                     };
@@ -143,28 +142,7 @@ fn submit_bytes(
         let path = request.path.clone();
         let maximum = request.maximum;
         if submit.spawn(entity, Lane::Short, move || {
-            let result = (|| -> io::Result<Vec<u8>> {
-                let mut options = OpenOptions::new();
-                options.read(true);
-                Host::apply_nonblock(&mut options);
-                let file = options.open(&path)?;
-                if !file.metadata()?.file_type().is_file() {
-                    return Err(io::Error::new(
-                        io::ErrorKind::InvalidInput,
-                        "not a regular file",
-                    ));
-                }
-                let mut bytes = Vec::new();
-                file.take(maximum.saturating_add(1))
-                    .read_to_end(&mut bytes)?;
-                if bytes.len() as u64 > maximum {
-                    return Err(io::Error::other(format!(
-                        "file too large (max {maximum} bytes)"
-                    )));
-                }
-                Ok(bytes)
-            })();
-            BytesOutcome(result)
+            BytesOutcome(LocalFs::read_bounded_nonblock(&path, maximum))
         }) {
             commands
                 .entity(entity)

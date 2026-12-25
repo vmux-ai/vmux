@@ -15,6 +15,7 @@ use vmux_knowledge::{Frontmatter, MarkdownMetadata};
 use crate::host::editor::FileView;
 use crate::host::file_lifecycle::{EditorFileLoadedSet, FileDir};
 use crate::platform::{EditorPlatform, Host};
+use crate::storage::LocalFs;
 
 const KNOWN_STAGES: [&str; 12] = [
     "backlog",
@@ -203,10 +204,10 @@ fn move_card(
     if next_status.is_empty() {
         return;
     }
-    let Ok(canonical_folder) = std::fs::canonicalize(&view.path) else {
+    let Ok(canonical_folder) = LocalFs::canonicalize(&view.path) else {
         return;
     };
-    let Ok(canonical_target) = std::fs::canonicalize(&request.path) else {
+    let Ok(canonical_target) = LocalFs::canonicalize(&request.path) else {
         return;
     };
     if !canonical_target.starts_with(&canonical_folder) || !canonical_target.is_file() {

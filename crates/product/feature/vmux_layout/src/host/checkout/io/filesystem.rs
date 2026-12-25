@@ -1,5 +1,4 @@
-use std::fs::{self, Metadata, OpenOptions};
-use std::io::{ErrorKind, Read};
+use std::fs::Metadata;
 use std::path::PathBuf;
 
 use bevy::ecs::lifecycle::HookContext;
@@ -8,7 +7,7 @@ use bevy::prelude::*;
 use vmux_ecs::{JobWake, OperationState};
 use vmux_job::{BlockingSubmit, BlockingTaskPlugin, JobSet, Lane};
 
-use crate::platform::{Host, LayoutPlatform};
+use crate::storage::LocalFs;
 
 use super::{PendingIoData, PendingIoFilter};
 
@@ -124,16 +123,7 @@ fn submit_inspect(
         }
         let path = job.0.clone();
         if submit.spawn(entity, Lane::Short, move || {
-            let result = match fs::symlink_metadata(path) {
-                Ok(metadata) => Ok(Some(metadata)),
-                Err(error)
-                    if matches!(error.kind(), ErrorKind::NotFound | ErrorKind::NotADirectory) =>
-                {
-                    Ok(None)
-                }
-                Err(error) => Err(error.to_string()),
-            };
-            InspectOutcome(result)
+            InspectOutcome(LocalFs::inspect(&path))
         }) {
             commands
                 .entity(entity)
@@ -185,7 +175,7 @@ fn submit_create_directory(
         }
         let path = job.0.clone();
         if submit.spawn(entity, Lane::Short, move || {
-            CreateDirectoryOutcome(fs::create_dir_all(path).map_err(|error| error.to_string()))
+            CreateDirectoryOutcome(LocalFs::create_dir_all(&path))
         }) {
             commands
                 .entity(entity)
@@ -206,26 +196,7 @@ fn submit_directory_paths(
         }
         let path = job.0.clone();
         if submit.spawn(entity, Lane::Short, move || {
-            let result = (|| -> Result<Option<Vec<PathBuf>>, String> {
-                let entries = match fs::read_dir(path) {
-                    Ok(entries) => entries,
-                    Err(error)
-                        if matches!(
-                            error.kind(),
-                            ErrorKind::NotFound | ErrorKind::NotADirectory
-                        ) =>
-                    {
-                        return Ok(None);
-                    }
-                    Err(error) => return Err(error.to_string()),
-                };
-                let mut paths = Vec::new();
-                for entry in entries {
-                    paths.push(entry.map_err(|error| error.to_string())?.path());
-                }
-                Ok(Some(paths))
-            })();
-            DirectoryPathsOutcome(result)
+            DirectoryPathsOutcome(LocalFs::directory_paths(&path))
         }) {
             commands
                 .entity(entity)
@@ -247,26 +218,7 @@ fn submit_read_file(
         let path = job.path.clone();
         let max_bytes = job.max_bytes;
         if submit.spawn(entity, Lane::Short, move || {
-            let result = (|| -> Result<Vec<u8>, String> {
-                let metadata = fs::symlink_metadata(&path).map_err(|error| error.to_string())?;
-                if metadata.file_type().is_symlink() || !metadata.file_type().is_file() {
-                    return Err("checkout file must be a regular file".to_string());
-                }
-                let mut options = OpenOptions::new();
-                options.read(true);
-                Host::apply_regular_read_flags(&mut options);
-                let file = options.open(&path).map_err(|error| error.to_string())?;
-                let opened = file.metadata().map_err(|error| error.to_string())?;
-                if !opened.file_type().is_file() {
-                    return Err("checkout file must be a regular file".to_string());
-                }
-                let mut bytes = Vec::new();
-                file.take(max_bytes.saturating_add(1) as u64)
-                    .read_to_end(&mut bytes)
-                    .map_err(|error| error.to_string())?;
-                Ok(bytes)
-            })();
-            ReadFileOutcome(result)
+            ReadFileOutcome(LocalFs::read_regular_file(&path, max_bytes))
         }) {
             commands
                 .entity(entity)

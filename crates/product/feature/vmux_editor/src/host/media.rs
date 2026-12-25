@@ -20,6 +20,7 @@ use crate::host::highlight::HighlightScheme;
 use crate::host::preview::{PreviewImage, PreviewSource};
 use crate::host::status::FileInitialMetaSent;
 use crate::platform::{EditorPlatform, Host};
+use crate::storage::LocalFs;
 
 pub(crate) struct MediaPlugin;
 
@@ -231,7 +232,7 @@ fn load_file_preview(
         browsers.detach_media_overlay(&entity);
     }
     if request.thumb && PreviewSource(&path).is_image() {
-        let within_cap = std::fs::metadata(&path)
+        let within_cap = LocalFs::metadata(&path)
             .map(|metadata| metadata.is_file() && metadata.len() <= PreviewImage::BYTES_CAP)
             .unwrap_or(false);
         if !within_cap {

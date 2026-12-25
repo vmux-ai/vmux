@@ -69,6 +69,8 @@ mod service;
 mod session;
 #[cfg(feature = "runtime")]
 mod settings;
+#[cfg(feature = "runtime")]
+mod storage;
 #[cfg(feature = "framework")]
 mod terminal;
 #[cfg(feature = "framework")]

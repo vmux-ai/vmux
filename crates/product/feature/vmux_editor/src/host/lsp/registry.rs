@@ -98,7 +98,12 @@ impl From<(&LspRegistry, &str)> for ResolvedLinter {
             registry
                 .linters
                 .iter()
-                .find(|linter| linter.supports(extension))
+                .find(|linter| {
+                    linter
+                        .extensions
+                        .iter()
+                        .any(|candidate| candidate == extension)
+                })
                 .cloned(),
         )
     }
@@ -169,14 +174,6 @@ pub(crate) struct LinterSpec {
     #[serde(default)]
     pub(crate) args: Vec<String>,
     pub(crate) format: LintFormat,
-}
-
-impl LinterSpec {
-    fn supports(&self, extension: &str) -> bool {
-        self.extensions
-            .iter()
-            .any(|candidate| candidate == extension)
-    }
 }
 
 #[cfg(test)]
