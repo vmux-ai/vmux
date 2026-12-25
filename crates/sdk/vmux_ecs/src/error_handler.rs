@@ -34,7 +34,10 @@ impl ErrorHandlerPlugin {
     }
 
     #[cfg(any(feature = "clipboard", feature = "watch", feature = "headless-host"))]
-    fn log_error(error: BevyError, ctx: ErrorContext) {
+    fn log_error(mut error: BevyError, ctx: ErrorContext) {
+        if let Some(payload) = error.take_payload() {
+            std::panic::resume_unwind(payload);
+        }
         tracing::warn!(
             ecs_kind = ctx.kind(),
             ecs_name = %ctx.name(),
@@ -44,7 +47,10 @@ impl ErrorHandlerPlugin {
     }
 
     #[cfg(not(any(feature = "clipboard", feature = "watch", feature = "headless-host")))]
-    fn log_error(error: BevyError, ctx: ErrorContext) {
+    fn log_error(mut error: BevyError, ctx: ErrorContext) {
+        if let Some(payload) = error.take_payload() {
+            std::panic::resume_unwind(payload);
+        }
         bevy_ecs::error::warn(error, ctx);
     }
 }
@@ -90,6 +96,10 @@ mod tests {
         Err("boom".into())
     }
 
+    fn panic_update() {
+        panic!("system panic");
+    }
+
     #[test]
     fn custom_error_handler_receives_fallible_system_errors() {
         CUSTOM_CALLS.store(0, Ordering::SeqCst);
@@ -118,6 +128,15 @@ mod tests {
         app.update();
 
         assert!(app.world().contains_resource::<FallbackErrorHandler>());
+    }
+
+    #[test]
+    #[should_panic(expected = "system panic")]
+    fn default_warn_handler_resumes_system_panics() {
+        let mut app = App::new();
+        app.add_plugins(ErrorHandlerPlugin::default())
+            .add_systems(Update, panic_update);
+        app.update();
     }
 
     #[test]

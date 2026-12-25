@@ -62,7 +62,10 @@ impl Plugin for MobilePlugin {
         app.insert_resource(vmux_inspect::MobileInspectOptIn { enabled: false })
             .add_message::<InstallWindowWake>()
             .add_plugins((
-                vmux_ecs::ErrorHandlerPlugin::custom(|error, ctx| {
+                vmux_ecs::ErrorHandlerPlugin::custom(|mut error, ctx| {
+                    if let Some(payload) = error.take_payload() {
+                        std::panic::resume_unwind(payload);
+                    }
                     tracing::warn!(
                         ecs_kind = ctx.kind(),
                         ecs_name = %ctx.name(),
