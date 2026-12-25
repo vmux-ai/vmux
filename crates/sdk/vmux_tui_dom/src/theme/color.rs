@@ -1,6 +1,12 @@
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Rgb(pub u8, pub u8, pub u8);
 
+impl From<[u8; 3]> for Rgb {
+    fn from([r, g, b]: [u8; 3]) -> Self {
+        Self(r, g, b)
+    }
+}
+
 impl Rgb {
     pub fn lerp(self, other: Self, num: usize, den: usize) -> Self {
         if den == 0 {
@@ -122,6 +128,10 @@ impl Palette {
         }
     }
 
+    pub fn is_light(self) -> bool {
+        self.bg.relative_luminance() >= 0.5
+    }
+
     pub fn ansi(self, index: u8) -> Rgb {
         if let Some(table) = self.ansi16
             && usize::from(index) < table.len()
@@ -161,9 +171,115 @@ impl Palette {
     }
 }
 
+impl Default for Palette {
+    fn default() -> Self {
+        super::ThemePreset::default().palette()
+    }
+}
+
+impl From<super::ThemePreset> for Palette {
+    fn from(preset: super::ThemePreset) -> Self {
+        preset.palette()
+    }
+}
+
+#[cfg(feature = "dom")]
+impl From<vmux_ui::theme::UiThemeTokens> for Palette {
+    fn from(tokens: vmux_ui::theme::UiThemeTokens) -> Self {
+        let bg = Rgb::from(tokens.bg);
+        let fg = Rgb::from(tokens.fg);
+        Self {
+            bg,
+            fg,
+            muted: bg.lift(fg, 66),
+            header: bg.lift(fg, 7),
+            surface: Rgb::from(tokens.surface),
+            primary: Rgb::from(tokens.primary),
+            accent: Rgb::from(tokens.accent),
+            gold: Rgb::from(tokens.warning),
+            green: Rgb::from(tokens.success),
+            red: Rgb::from(tokens.destructive),
+            cyan: Rgb::from(tokens.info),
+            ansi16: None,
+        }
+    }
+}
+
+#[cfg(feature = "dom")]
+impl From<(vmux_ui::theme::ThemePreset, vmux_ui::theme::ThemeScheme)> for Palette {
+    fn from(pair: (vmux_ui::theme::ThemePreset, vmux_ui::theme::ThemeScheme)) -> Self {
+        Self::from(vmux_ui::theme::UiThemeTokens::from(pair))
+    }
+}
+
+#[cfg(feature = "dom")]
+impl From<&vmux_ui::theme::ThemeUiState> for Palette {
+    fn from(state: &vmux_ui::theme::ThemeUiState) -> Self {
+        Self::from(vmux_ui::theme::UiThemeTokens::from(state))
+    }
+}
+
+#[cfg(feature = "dom")]
+#[derive(bevy_ecs::prelude::Resource, Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct TuiPalette(pub Palette);
+
+#[cfg(feature = "dom")]
+#[derive(bevy_ecs::prelude::Component, Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct TuiThemeRef(pub Palette);
+
+#[cfg(feature = "dom")]
+impl From<TuiPalette> for TuiThemeRef {
+    fn from(palette: TuiPalette) -> Self {
+        Self(palette.0)
+    }
+}
+
+#[cfg(feature = "dom")]
+impl From<Palette> for TuiPalette {
+    fn from(palette: Palette) -> Self {
+        Self(palette)
+    }
+}
+
+#[cfg(feature = "dom")]
+impl From<super::ThemePreset> for TuiPalette {
+    fn from(preset: super::ThemePreset) -> Self {
+        Self(preset.palette())
+    }
+}
+
+#[cfg(feature = "dom")]
+impl From<vmux_ui::theme::UiThemeTokens> for TuiPalette {
+    fn from(tokens: vmux_ui::theme::UiThemeTokens) -> Self {
+        Self(Palette::from(tokens))
+    }
+}
+
+#[cfg(feature = "dom")]
+impl From<(vmux_ui::theme::ThemePreset, vmux_ui::theme::ThemeScheme)> for TuiPalette {
+    fn from(pair: (vmux_ui::theme::ThemePreset, vmux_ui::theme::ThemeScheme)) -> Self {
+        Self(Palette::from(pair))
+    }
+}
+
+#[cfg(feature = "dom")]
+impl From<&vmux_ui::theme::ThemeUiState> for TuiPalette {
+    fn from(state: &vmux_ui::theme::ThemeUiState) -> Self {
+        Self(Palette::from(state))
+    }
+}
+
+#[cfg(feature = "dom")]
+pub fn use_tui_palette() -> Palette {
+    dioxus::prelude::try_consume_context::<TuiPalette>()
+        .map_or_else(Palette::default, |palette| palette.0)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[cfg(feature = "dom")]
+    use vmux_ui::theme::{ThemePreset as UiPreset, ThemeScheme, ThemeUiState, UiThemeTokens};
 
     #[test]
     fn ensure_contrast_lifts_washed_out_fg_while_keeping_high_contrast_and_hidden_unchanged() {
@@ -177,5 +293,44 @@ mod tests {
         let bright = Rgb(230, 237, 243);
         assert_eq!(bright.ensure_contrast(bg, fg, 4.5), bright);
         assert_eq!(bg.ensure_contrast(bg, fg, 4.5), bg);
+    }
+
+    #[cfg(feature = "dom")]
+    #[test]
+    fn tui_palette_maps_from_shared_ui_theme() {
+        for preset in UiPreset::ALL {
+            let swatch = preset.swatch();
+            let light_state = ThemeUiState {
+                preset,
+                scheme: ThemeScheme::Light,
+                ..ThemeUiState::default()
+            };
+            let dark_state = ThemeUiState {
+                preset,
+                scheme: ThemeScheme::Dark,
+                ..ThemeUiState::default()
+            };
+            let light = TuiPalette::from(&light_state).0;
+            let dark = TuiPalette::from(&dark_state).0;
+            let light_tokens = UiThemeTokens::from((preset, ThemeScheme::Light));
+            let dark_tokens = UiThemeTokens::from((preset, ThemeScheme::Dark));
+
+            assert_eq!(light, Palette::from((preset, ThemeScheme::Light)));
+            assert_eq!(dark, Palette::from((preset, ThemeScheme::Dark)));
+            assert_eq!(light.bg, Rgb::from(swatch.light_bg));
+            assert_eq!(light.surface, Rgb::from(swatch.light_surface));
+            assert_eq!(light.fg, Rgb::from(swatch.light_fg));
+            assert_eq!(light.accent, Rgb::from(swatch.accent));
+            assert_eq!(light.green, Rgb::from(light_tokens.success));
+            assert_eq!(dark.bg, Rgb::from(swatch.dark_bg));
+            assert_eq!(dark.surface, Rgb::from(swatch.dark_surface));
+            assert_eq!(dark.fg, Rgb::from(swatch.dark_fg));
+            assert_eq!(dark.accent, Rgb::from(swatch.accent));
+            assert_eq!(dark.green, Rgb::from(dark_tokens.success));
+            assert!(light.is_light());
+            assert!(!dark.is_light());
+            assert!(light.fg.contrast_ratio(light.bg) >= 4.5);
+            assert!(dark.fg.contrast_ratio(dark.bg) >= 4.5);
+        }
     }
 }

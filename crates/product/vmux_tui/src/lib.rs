@@ -1,5 +1,5 @@
-pub(crate) use vmux_tui_dom::theme;
-pub use vmux_tui_dom::theme::{BarPosition, Palette, Rgb, Theme, ThemePreset, ThemeStore};
+pub use storage::theme::ThemeStore;
+pub use vmux_tui_dom::theme::{BarPosition, Palette, Rgb, Theme, ThemePreset};
 
 #[cfg(feature = "runtime")]
 pub use cli::TuiPlugin;
@@ -26,6 +26,16 @@ pub use window::{OpenTuiWindowRequest, TuiWindowPlugin};
 #[cfg(feature = "runtime")]
 pub use window_host::{TuiWindowHost, TuiWindowHostMut};
 
+pub(crate) mod theme {
+    #[cfg(feature = "framework")]
+    pub use crate::storage::theme::ThemeStore;
+    #[cfg(feature = "runtime")]
+    pub use vmux_tui_dom::theme::BarPosition;
+    #[cfg(any(feature = "framework", test))]
+    pub use vmux_tui_dom::theme::ThemePreset;
+    pub use vmux_tui_dom::theme::{Palette, Rgb, Theme};
+}
+
 #[cfg(feature = "framework")]
 pub mod prelude {
     pub use crate::frame::{TuiFrameMut, TuiFrameSnapshot};
@@ -34,11 +44,12 @@ pub mod prelude {
         TuiMouseEvent, TuiMouseOps, TuiRect, TuiResizeEvent, TuiScreen, TuiScreenOps,
     };
     pub use crate::grid::{TuiCell, TuiGrid};
+    pub use crate::storage::theme::ThemeStore;
     pub use crate::tty_session::{
         BoxDrawingMode, DegradedFrame, TerminalColorProfile, TtyEnvironment, TtySessionMode,
         TtySessionPlugin, TtySessionProfile,
     };
-    pub use vmux_tui_dom::theme::{BarPosition, Palette, Rgb, Theme, ThemePreset, ThemeStore};
+    pub use vmux_tui_dom::theme::{BarPosition, Palette, Rgb, Theme, ThemePreset};
 }
 
 #[cfg(feature = "runtime")]
@@ -59,7 +70,6 @@ mod input;
 mod navigator;
 #[cfg(feature = "runtime")]
 mod page_host;
-#[cfg(feature = "framework")]
 mod platform;
 #[cfg(feature = "runtime")]
 mod render;
@@ -69,7 +79,6 @@ mod service;
 mod session;
 #[cfg(feature = "runtime")]
 mod settings;
-#[cfg(feature = "runtime")]
 mod storage;
 #[cfg(feature = "framework")]
 mod terminal;

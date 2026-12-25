@@ -5,7 +5,7 @@ use bevy_app::{App, Update};
 use bevy_ecs::prelude::*;
 use vmux_ecs::cli::CliInvocation;
 use vmux_job::{BlockingTaskPlugin, JobSet};
-use vmux_tui_dom::{ThemePreset, ThemeStore};
+use vmux_tui_dom::ThemePreset;
 
 use crate::ExecutionSet;
 use crate::tui_render::{CockpitPlugin, CockpitSet, TerminalMode};
@@ -24,6 +24,7 @@ mod control;
 mod events;
 mod inspect;
 mod live;
+mod preferences;
 mod progress;
 pub(crate) mod progress_feed;
 mod prompt;
@@ -77,7 +78,7 @@ impl bevy_app::Plugin for TuiPlugin {
                 theme: probe.theme,
             })
             .insert_resource(LiveWriter::new())
-            .insert_resource(Hud::new(env_config))
+            .insert_resource(Hud::new(env_config, probe.theme))
             .insert_resource(TerminalSession::default())
             .add_message::<StorageReported>()
             .add_message::<Notice>()
@@ -176,7 +177,7 @@ pub(crate) struct Hud {
 }
 
 impl Hud {
-    pub(super) fn new(env_config: TuiEnvConfig) -> Self {
+    pub(super) fn new(env_config: TuiEnvConfig, saved_theme: ThemePreset) -> Self {
         Self {
             frame: 0,
             last_tick: Instant::now(),
@@ -193,7 +194,7 @@ impl Hud {
             log_scroll: 0,
             follow_logs: true,
             live_session_active: false,
-            saved_theme: ThemeStore::load(),
+            saved_theme,
         }
     }
 }

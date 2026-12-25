@@ -8,8 +8,8 @@ use vmux_api::BinEvent;
 use vmux_ecs::{UiEvent, UiPageReady, UiPlugin, UiStateWrite, UiSurface};
 use vmux_tui_dom::prelude::*;
 use vmux_tui_dom::{
-    Cell, CellGrid, FrameDiffEncoder, GridLayout, HitTest, InputParser, TuiAnimationActive,
-    TuiHitMap, TuiSession, TuiTerminalInput,
+    Cell, CellGrid, EncodedAnsiFrame, FrameDiffEncoder, GridLayout, HitTest, InputParser, Palette,
+    TuiAnimationActive, TuiHitMap, TuiSession, TuiTerminalInput,
 };
 use vmux_ui::hooks::{send, use_ui_state};
 
@@ -842,5 +842,68 @@ fn replacing_nested_subtree_with_flat_subtree_preserves_recycled_entities() {
     assert!(
         nested_again.contains("nested-child"),
         "grid:\n{nested_again}"
+    );
+}
+
+#[component]
+fn ThemedBannerPage() -> Element {
+    let palette = use_tui_palette();
+    rsx! {
+        View {
+            direction: FlexDirection::Column,
+            width: Val::Percent(100.0),
+            height: Val::Percent(100.0),
+            bg: Color::from(palette.bg),
+            fg: Color::from(palette.fg),
+            Text {
+                text: "THEMED".to_string(),
+                fg: Color::from(palette.primary),
+                bg: Color::from(palette.surface),
+            }
+        }
+    }
+}
+
+#[test]
+fn tui_dom_renders_without_app_theme_storage() {
+    let ui_theme = vmux_ui::theme::ThemeUiState {
+        preset: vmux_ui::theme::ThemePreset::Ocean,
+        scheme: vmux_ui::theme::ThemeScheme::Light,
+        ..vmux_ui::theme::ThemeUiState::default()
+    };
+    let palette = Palette::from(&ui_theme);
+
+    let mut app = App::new();
+    app.add_plugins(TuiDomPlugin::headless(24, 4).with_palette(palette));
+    app.world_mut().spawn((
+        UiSurface::new("vmux://themed/", "Themed", &[]),
+        TuiPage::new(ThemedBannerPage),
+    ));
+    app.update();
+    app.update();
+
+    let rendered = render_text(&mut app);
+    assert!(rendered.contains("THEMED"), "grid:\n{rendered}");
+
+    let world = app.world_mut();
+    let (grid, session_palette) = world
+        .query_filtered::<(&CellGrid, &TuiThemeRef), With<TuiSession>>()
+        .single(world)
+        .expect("tui session with palette");
+    assert_eq!(session_palette.0, palette);
+    let cell = GridLayout::for_grid(grid).cell(grid, 0, 0).expect("cell");
+    assert_eq!(cell.symbol, "T");
+    assert_eq!(cell.style.fg, Color::from(palette.primary));
+    assert_eq!(cell.style.bg, Color::from(palette.surface));
+
+    let ansi =
+        String::from_utf8(app.world().resource::<EncodedAnsiFrame>().0.clone()).expect("utf8 ansi");
+    let expected_fg = format!(
+        "38;2;{};{};{}",
+        palette.primary.0, palette.primary.1, palette.primary.2
+    );
+    assert!(
+        ansi.contains(&expected_fg),
+        "expected {expected_fg} in ANSI frame:\n{ansi}"
     );
 }

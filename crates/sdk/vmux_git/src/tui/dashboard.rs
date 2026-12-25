@@ -2,7 +2,6 @@
 
 use dioxus::prelude::*;
 use vmux_tui_dom::prelude::*;
-use vmux_tui_dom::theme::ThemeStore;
 use vmux_ui::hooks::send;
 use vmux_ui::i18n::{TranslationValue, translate, translate_with};
 
@@ -18,8 +17,7 @@ pub(super) fn GitDashboard(on_open_commit: EventHandler<()>) -> Element {
     let state = use_context::<GitPageState>();
     let mut sidebar_cols = use_signal(|| 28u16);
     let mut dragging = use_signal(|| false);
-    let preset = ThemeStore::load();
-    let p = preset.palette();
+    let p = use_tui_palette();
     let rule_fg = Color::from(p.bg.lift(p.fg, 22));
     let drag_fg = Color::from(p.primary);
 
@@ -160,9 +158,8 @@ fn GitHeader(on_open_commit: EventHandler<()>) -> Element {
 #[component]
 fn PanelTab(panel: GitPanel, index: u8, label: String, active: GitPanel) -> Element {
     let selected = panel == active;
-    let preset = ThemeStore::load();
-    let p = preset.palette();
-    let active_fg = if preset.is_light() {
+    let p = use_tui_palette();
+    let active_fg = if p.is_light() {
         Color::Rgb(255, 255, 255)
     } else {
         Color::from(p.bg)
@@ -188,7 +185,7 @@ fn PanelTab(panel: GitPanel, index: u8, label: String, active: GitPanel) -> Elem
 
 #[component]
 fn GitFooter() -> Element {
-    let p = ThemeStore::load().palette();
+    let p = use_tui_palette();
     let key_fg = Color::from(p.primary);
     let label_fg = Color::from(p.muted);
     rsx! {

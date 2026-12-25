@@ -7,6 +7,7 @@ use crate::grid::{CellGrid, TuiHitMap};
 use crate::input::TuiTerminalInput;
 use crate::style::ColorProfile;
 use crate::terminal::{TerminalDriver, TerminalOptions};
+use crate::theme::{TuiPalette, TuiThemeRef};
 
 #[vmux_ecs::system_set]
 pub enum TuiInputSet {
@@ -36,11 +37,14 @@ pub struct TuiViewport {
 #[derive(Resource, Default)]
 pub struct TuiAnimationActive(pub bool);
 
-pub struct TuiTerminalPlugin;
+pub struct TerminalSurfacePlugin;
 
-impl Plugin for TuiTerminalPlugin {
+pub type TuiTerminalPlugin = TerminalSurfacePlugin;
+
+impl Plugin for TerminalSurfacePlugin {
     fn build(&self, app: &mut App) {
         app.init_resource::<TuiConfig>()
+            .init_resource::<TuiPalette>()
             .init_resource::<TuiAnimationActive>()
             .add_message::<TuiTerminalInput>()
             .configure_sets(PreUpdate, (TuiInputSet::Drain, TuiInputSet::Route).chain())
@@ -59,6 +63,7 @@ impl Plugin for TuiTerminalPlugin {
 fn ensure_session(
     sessions: Query<(), With<TuiSession>>,
     config: Res<TuiConfig>,
+    palette: Res<TuiPalette>,
     driver: Option<NonSend<TerminalDriver>>,
     mut commands: Commands,
 ) {
@@ -89,6 +94,7 @@ fn ensure_session(
         },
         CellGrid::new(cols, rows),
         TuiHitMap::default(),
+        TuiThemeRef::from(*palette),
     ));
 }
 

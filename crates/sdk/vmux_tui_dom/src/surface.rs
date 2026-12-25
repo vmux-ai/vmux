@@ -16,6 +16,7 @@ use crate::elements::ScrollWheelEvent;
 use crate::grid::{HitTest, TuiHitMap};
 use crate::input::{TuiMouseKind, TuiTerminalInput};
 use crate::terminal_plugin::{TuiInputSet, TuiSession};
+use crate::theme::TuiPalette;
 
 #[derive(Component, Clone, Copy, Debug, PartialEq, Eq)]
 pub struct TuiPageRegistration {
@@ -179,6 +180,7 @@ impl Plugin for TuiSurfacePlugin {
 
 fn mount_pages(
     mut pages: Query<(Entity, &mut TuiPage, Option<&UiIpcNavigationRevision>), Added<TuiPage>>,
+    palette: Option<Res<TuiPalette>>,
     mut store: NonSendMut<TuiDomStore>,
     wake: Option<Res<JobWake>>,
     mut commands: Commands,
@@ -187,11 +189,16 @@ fn mount_pages(
         .as_deref()
         .map(|wake| wake.0.clone())
         .unwrap_or_else(|| Waker::noop().clone());
+    let active_palette = palette.as_deref().copied().unwrap_or_default();
     for (entity, mut page, revision) in &mut pages {
         let Some(component) = store.pending_mounts.remove(&entity) else {
             continue;
         };
-        let mut dom = TuiDom::mount(component, revision.map_or(1, |value| value.0));
+        let mut dom = TuiDom::mount_with_palette(
+            component,
+            revision.map_or(1, |value| value.0),
+            active_palette,
+        );
         TuiDomMut(&mut dom).rebuild(&waker);
         store.pages.insert(entity, dom);
         page.mounted = true;

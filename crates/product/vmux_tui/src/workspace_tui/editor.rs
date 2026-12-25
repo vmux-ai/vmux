@@ -8,7 +8,6 @@ use bevy::prelude::{
 use dioxus::prelude::*;
 use vmux_ecs::{UiEvent, UiPlugin, UiStateWriter};
 use vmux_tui_dom::prelude::*;
-use vmux_tui_dom::theme::ThemeStore;
 use vmux_ui::hooks::{send, use_theme, use_ui_state};
 
 use super::ListWorkspaceFiles;
@@ -295,8 +294,7 @@ impl EditorSyntaxLine<'_> {
 #[component]
 pub fn Page() -> Element {
     use_theme();
-    let preset = ThemeStore::load();
-    let palette = preset.palette();
+    let palette = use_tui_palette();
     let bg_surface = Color::from(palette.header);
     let bg_panel = Color::from(palette.bg);
     let bg_active = Color::from(palette.surface);
@@ -305,7 +303,7 @@ pub fn Page() -> Element {
     let fg_accent = Color::from(palette.primary);
     let fg_green = Color::from(palette.green);
     let fg_yellow = Color::from(palette.gold);
-    let badge_fg = if preset.is_light() {
+    let badge_fg = if palette.is_light() {
         Color::Rgb(255, 255, 255)
     } else {
         Color::from(palette.bg)

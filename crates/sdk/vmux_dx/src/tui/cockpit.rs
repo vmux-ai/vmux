@@ -9,9 +9,10 @@ use bevy_ecs::system::SystemParam;
 use vmux_ecs::cli::{CliArgOsValue, CliArgValue, CliFlag, CliInvocation, CliResult};
 use vmux_ecs::{OperationBundle, OperationState, Order};
 use vmux_job::{BlockingSubmit, BlockingTaskFailed, JobWake, Lane};
-use vmux_tui_dom::{ThemePreset, ThemeStore};
+use vmux_tui_dom::ThemePreset;
 
 use crate::debug::jobs::{Flight, FlightPending, Guard};
+use crate::environment::ProcessEnvironment;
 use crate::tui_render::{
     CleanPrompt, Cockpit, CockpitAction, CockpitDecided, CockpitFocus, CockpitFrame, CockpitLayout,
     CockpitPanel, CockpitProfile, CockpitSelection, CockpitStatus, CockpitStorage, CockpitViewport,
@@ -19,6 +20,7 @@ use crate::tui_render::{
 };
 
 use super::inspect::{CockpitFacts, InspectCockpit, InspectOutcome, InspectParent};
+use super::preferences::DxThemePrefs;
 use super::{
     CleanConfirming, CockpitActive, FailedDiagnostic, FlushSet, Hud, HudSession, InspectJob,
     PromptActive, TerminalIo, TuiSet,
@@ -54,6 +56,7 @@ fn start(
     mut mode: ResMut<TerminalMode>,
     mut hud: ResMut<Hud>,
     mut output: TerminalIo,
+    env: Res<ProcessEnvironment>,
     wake: Res<JobWake>,
     mut commands: Commands,
     mut submit: BlockingSubmit,
@@ -82,7 +85,7 @@ fn start(
             };
             mode.theme = preset;
             hud.saved_theme = preset;
-            if let Err(error) = ThemeStore::save(preset) {
+            if let Err(error) = DxThemePrefs::new(&env.0).save(preset) {
                 commands
                     .entity(entity)
                     .insert(CliResult(Err(format!("Failed to save TUI theme: {error}"))));
@@ -349,13 +352,14 @@ impl InteractivePanels<'_, '_> {
 fn persist_theme(
     mode: Res<TerminalMode>,
     mut hud: ResMut<Hud>,
+    env: Res<ProcessEnvironment>,
     mut statuses: Query<&mut CockpitStatus, With<Cockpit>>,
 ) {
     if statuses.is_empty() || mode.theme == hud.saved_theme {
         return;
     }
     hud.saved_theme = mode.theme;
-    let notice = match ThemeStore::save(mode.theme) {
+    let notice = match DxThemePrefs::new(&env.0).save(mode.theme) {
         Ok(()) => None,
         Err(error) => Some(format!("Theme preview only (save failed: {error})")),
     };

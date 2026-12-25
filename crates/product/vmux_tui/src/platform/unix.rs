@@ -1,26 +1,32 @@
 #[cfg(feature = "runtime")]
 use std::ffi::CStr;
-#[cfg(feature = "runtime")]
 use std::fs::OpenOptions;
 #[cfg(feature = "runtime")]
 use std::mem::MaybeUninit;
-#[cfg(feature = "runtime")]
 use std::os::unix::fs::OpenOptionsExt;
 #[cfg(feature = "runtime")]
 use std::path::Path;
+#[cfg(feature = "framework")]
 use std::ptr;
+#[cfg(feature = "framework")]
 use std::str;
+#[cfg(feature = "framework")]
 use std::sync::atomic::{AtomicI32, Ordering};
 
 use super::TuiHostOs;
 
+#[cfg(feature = "framework")]
 static TERMINATION_SIGNAL: AtomicI32 = AtomicI32::new(0);
 
+#[cfg(feature = "framework")]
 extern "C" fn handle_termination_signal(sig: libc::c_int) {
     TERMINATION_SIGNAL.store(sig, Ordering::SeqCst);
 }
 
 impl TuiHostOs for super::Host {
+    fn apply_regular_read_flags(options: &mut OpenOptions) {
+        options.custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK);
+    }
     #[cfg(feature = "runtime")]
     fn prepare_preview_open(_path: &Path, options: &mut OpenOptions) -> bool {
         options.custom_flags(libc::O_NONBLOCK | libc::O_CLOEXEC);
@@ -74,6 +80,7 @@ impl TuiHostOs for super::Host {
         None
     }
 
+    #[cfg(feature = "framework")]
     fn tty_device_path() -> Option<String> {
         let mut buf = [0u8; 256];
         let rc = unsafe {
@@ -91,6 +98,7 @@ impl TuiHostOs for super::Host {
         (!text.is_empty()).then(|| text.to_owned())
     }
 
+    #[cfg(feature = "framework")]
     fn install_termination_signals() {
         TERMINATION_SIGNAL.store(0, Ordering::SeqCst);
         let mut action: libc::sigaction = unsafe { std::mem::zeroed() };
@@ -103,6 +111,7 @@ impl TuiHostOs for super::Host {
         }
     }
 
+    #[cfg(feature = "framework")]
     fn take_termination_signal() -> Option<i32> {
         let sig = TERMINATION_SIGNAL.swap(0, Ordering::SeqCst);
         (sig != 0).then_some(sig)

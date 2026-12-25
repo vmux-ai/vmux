@@ -3,7 +3,9 @@ use std::io::{self, Write};
 use std::os::unix::fs::OpenOptionsExt;
 use std::os::unix::io::AsRawFd;
 
-use vmux_tui_dom::theme::{Rgb, Theme, ThemeStore};
+#[cfg(not(feature = "runtime"))]
+use vmux_tui_dom::theme::ThemePreset;
+use vmux_tui_dom::theme::{Rgb, Theme};
 
 use super::{CliEnvConfig, CliPlatform};
 
@@ -69,7 +71,11 @@ struct SelectorView<'a> {
 
 impl<'a> SelectorView<'a> {
     fn new(label: &'a str, values: &'a [String]) -> Self {
-        let palette = Theme::new(ThemeStore::load(), false).palette();
+        #[cfg(feature = "runtime")]
+        let preset = vmux_tui::ThemeStore::load();
+        #[cfg(not(feature = "runtime"))]
+        let preset = ThemePreset::default();
+        let palette = Theme::new(preset, false).palette();
         let ansi = |c: Rgb| format!("\x1b[38;2;{};{};{}m", c.0, c.1, c.2);
         Self {
             label,

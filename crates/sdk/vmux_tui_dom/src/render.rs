@@ -1,8 +1,7 @@
 use std::collections::{HashMap, HashSet};
-use std::io::{self, Write};
 use std::task::Waker;
 
-use bevy_app::{App, AppExit, Plugin, PostUpdate};
+use bevy_app::{App, Plugin, PostUpdate};
 use bevy_ecs::prelude::*;
 use bevy_ecs::schedule::ApplyDeferred;
 use dioxus_core::ElementId;
@@ -11,11 +10,9 @@ use vmux_flex::{FlexDirection, FlexViewport, LayoutSystems, Node, Val};
 
 use crate::dom::{TuiDomMut, TuiDomNode, TuiDomTree};
 use crate::elements::NodeKind;
-use crate::encoder::FrameDiffEncoder;
 use crate::grid::{Cell, CellGrid, CellRect, TextCells, TuiHitMap};
 use crate::style::{CellStyle, TextWrap};
-use crate::surface::{TuiDomStore, TuiPage};
-use crate::terminal::TerminalDriver;
+use crate::surface::{TuiDomStore, TuiPage, TuiSurfacePlugin};
 use crate::terminal_plugin::{TuiAnimationActive, TuiSession};
 
 mod effects;
@@ -43,11 +40,14 @@ struct TuiNodeIndex {
     last_cols: u16,
 }
 
-pub struct TuiRenderPlugin;
+pub struct VirtualDomGridPlugin;
 
-impl Plugin for TuiRenderPlugin {
+pub type TuiRenderPlugin = VirtualDomGridPlugin;
+
+impl Plugin for VirtualDomGridPlugin {
     fn build(&self, app: &mut App) {
         app.init_resource::<TuiNodeIndex>()
+            .add_plugins(TuiSurfacePlugin)
             .configure_sets(
                 PostUpdate,
                 TuiRenderSet::Reconcile
@@ -71,8 +71,7 @@ impl Plugin for TuiRenderPlugin {
                     .in_set(TuiRenderSet::Reconcile),
             )
             .add_systems(PostUpdate, apply_effects.in_set(TuiRenderSet::ApplyEffects))
-            .add_systems(PostUpdate, draw.in_set(TuiRenderSet::Paint))
-            .add_systems(PostUpdate, flush.in_set(TuiRenderSet::Flush));
+            .add_systems(PostUpdate, draw.in_set(TuiRenderSet::Paint));
     }
 }
 
@@ -383,38 +382,6 @@ fn draw(
         (&mut grid, &mut hits),
     );
     TuiDomMut(dom).tree_mut().clear_dirty();
-}
-
-fn flush(
-    driver: Option<NonSend<TerminalDriver>>,
-    mut grids: Query<&mut CellGrid, With<TuiSession>>,
-    mut exits: MessageWriter<AppExit>,
-) {
-    let Some(driver) = driver else {
-        return;
-    };
-    let Some(mut grid) = grids.iter_mut().next() else {
-        return;
-    };
-    let bytes = Vec::<u8>::from(FrameDiffEncoder {
-        profile: driver.options.color_profile,
-        grid: &grid,
-    });
-    if !bytes.is_empty() {
-        let mut stdout = io::stdout().lock();
-        if stdout
-            .write_all(&bytes)
-            .and_then(|()| stdout.flush())
-            .is_err()
-        {
-            exits.write(AppExit::error());
-            return;
-        }
-    }
-    let grid = &mut *grid;
-    grid.front.clone_from(&grid.back);
-    grid.committed_cursor = grid.cursor;
-    grid.full_redraw = false;
 }
 
 #[cfg(test)]

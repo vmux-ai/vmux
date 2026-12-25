@@ -2,7 +2,6 @@
 
 use dioxus::prelude::*;
 use vmux_tui_dom::prelude::*;
-use vmux_tui_dom::theme::ThemeStore;
 use vmux_ui::hooks::send;
 use vmux_ui::i18n::translate;
 
@@ -69,8 +68,7 @@ pub(super) fn ChangesPanel() -> Element {
                 };
                 let path = entry.path.clone();
                 let click_bytes = entry.path_bytes.clone();
-                let preset = ThemeStore::load();
-                let p = preset.palette();
+                let p = use_tui_palette();
                 let sel_bg = Color::from(p.surface);
                 let sel_fg = Color::from(p.fg);
                 rsx! {
@@ -191,7 +189,7 @@ pub(super) fn BranchesPanel() -> Element {
                     let is_selected = name == selected_branch;
                     let click_name = name.clone();
                     let prefix = if current { "* " } else { "  " };
-                    let p = ThemeStore::load().palette();
+                    let p = use_tui_palette();
                     let sel_bg = Color::from(p.surface);
                     let sel_fg = Color::from(p.fg);
                     let cur_fg = Color::from(p.green);
@@ -275,7 +273,7 @@ fn BranchFileRow(
         }
     };
     let click_bytes = path_bytes.clone();
-    let p = ThemeStore::load().palette();
+    let p = use_tui_palette();
     let sel_bg = Color::from(p.surface);
     let sel_fg = Color::from(p.fg);
     rsx! {
@@ -339,7 +337,7 @@ pub(super) fn CommitsPanel() -> Element {
                 let commit = commits[idx].clone();
                 let is_selected = commit.sha == selected;
                 let click_sha = commit.sha.clone();
-                let p = ThemeStore::load().palette();
+                let p = use_tui_palette();
                 let sel_bg = Color::from(p.surface);
                 let sel_fg = Color::from(p.fg);
                 rsx! {
@@ -409,7 +407,7 @@ pub(super) fn StashPanel() -> Element {
                 let stash = stashes[idx].clone();
                 let is_selected = stash.reference == selected;
                 let click_ref = stash.reference.clone();
-                let p = ThemeStore::load().palette();
+                let p = use_tui_palette();
                 let sel_bg = Color::from(p.surface);
                 let sel_fg = Color::from(p.fg);
                 rsx! {

@@ -1,7 +1,74 @@
 use std::fmt::Write as _;
+use std::io::{self, Write};
+
+use bevy_app::{App, AppExit, Plugin, PostUpdate};
+use bevy_ecs::prelude::*;
 
 use crate::grid::CellGrid;
+use crate::render::TuiRenderSet;
 use crate::style::{CellModifiers, CellStyle, Color, ColorProfile};
+use crate::terminal::TerminalDriver;
+use crate::terminal_plugin::{TuiSession, TuiViewport};
+
+#[derive(Resource, Clone, Debug, Default, PartialEq, Eq)]
+pub struct EncodedAnsiFrame(pub Vec<u8>);
+
+pub struct AnsiRenderPlugin;
+
+impl Plugin for AnsiRenderPlugin {
+    fn build(&self, app: &mut App) {
+        app.init_resource::<EncodedAnsiFrame>().add_systems(
+            PostUpdate,
+            (encode_frame, flush_terminal)
+                .chain()
+                .in_set(TuiRenderSet::Flush),
+        );
+    }
+}
+
+fn encode_frame(
+    driver: Option<NonSend<TerminalDriver>>,
+    sessions: Query<(&CellGrid, &TuiViewport), With<TuiSession>>,
+    mut encoded: ResMut<EncodedAnsiFrame>,
+) {
+    let Some((grid, viewport)) = sessions.iter().next() else {
+        encoded.0.clear();
+        return;
+    };
+    let profile = driver.as_ref().map_or(viewport.color_profile, |driver| {
+        driver.options.color_profile
+    });
+    encoded.0 = Vec::<u8>::from(FrameDiffEncoder { profile, grid });
+}
+
+fn flush_terminal(
+    driver: Option<NonSend<TerminalDriver>>,
+    encoded: Res<EncodedAnsiFrame>,
+    mut grids: Query<&mut CellGrid, With<TuiSession>>,
+    mut exits: MessageWriter<AppExit>,
+) {
+    if driver.is_none() {
+        return;
+    }
+    let Some(mut grid) = grids.iter_mut().next() else {
+        return;
+    };
+    if !encoded.0.is_empty() {
+        let mut stdout = io::stdout().lock();
+        if stdout
+            .write_all(&encoded.0)
+            .and_then(|()| stdout.flush())
+            .is_err()
+        {
+            exits.write(AppExit::error());
+            return;
+        }
+    }
+    let grid = &mut *grid;
+    grid.front.clone_from(&grid.back);
+    grid.committed_cursor = grid.cursor;
+    grid.full_redraw = false;
+}
 
 #[derive(Clone, Copy)]
 pub struct FrameDiffEncoder<'a> {

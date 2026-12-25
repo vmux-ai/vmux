@@ -1,7 +1,8 @@
 use serde::{Deserialize, Serialize};
 
-pub use crate::storage::theme::ThemeStore;
 pub use color::{Palette, Rgb};
+#[cfg(feature = "dom")]
+pub use color::{TuiPalette, TuiThemeRef, use_tui_palette};
 
 mod ansi;
 mod color;
@@ -9,7 +10,6 @@ mod frame;
 mod measure;
 mod palettes;
 mod pane;
-pub(crate) mod preferences;
 mod surface;
 mod title;
 mod truncate;
@@ -146,6 +146,17 @@ impl Theme {
 
     pub fn palette(self) -> Palette {
         self.palette
+    }
+}
+
+#[cfg(feature = "dom")]
+impl From<&vmux_ui::theme::ThemeUiState> for Theme {
+    fn from(state: &vmux_ui::theme::ThemeUiState) -> Self {
+        let preset = match state.scheme {
+            vmux_ui::theme::ThemeScheme::Light => ThemePreset::GithubLight,
+            vmux_ui::theme::ThemeScheme::Dark => ThemePreset::GithubDark,
+        };
+        Self::with_palette(preset, Palette::from(state), true)
     }
 }
 
