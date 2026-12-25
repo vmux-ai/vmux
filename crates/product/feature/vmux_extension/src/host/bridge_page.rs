@@ -269,7 +269,11 @@ mod tests {
         assert_eq!(size.0, Vec2::ONE);
         assert_eq!(frame_rate.0, 1);
         assert_eq!(*visibility, Visibility::Hidden);
-        assert!(app.world().get::<vmux_layout::Browser>(entity).is_none());
+        assert!(
+            app.world()
+                .get::<vmux_ecs::layout::surface::Browser>(entity)
+                .is_none()
+        );
         assert!(
             app.world()
                 .get::<vmux_browser::InfrastructureWebview>(entity)

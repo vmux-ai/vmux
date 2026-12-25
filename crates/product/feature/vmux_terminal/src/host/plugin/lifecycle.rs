@@ -3,14 +3,14 @@ use bevy::ecs::relationship::Relationship;
 use bevy::prelude::*;
 use vmux_api::protocol::{ClientMessage, ProcessId};
 use vmux_ecs::LastActivatedAt;
+use vmux_ecs::layout::pane::Pane;
+use vmux_ecs::layout::stack::Stack;
 use vmux_ecs::page::PaneRestartRequest;
 use vmux_ecs::service::{
     ServiceConnected, ServiceDetaching, ServiceMessageSet, ServicePersistent, ServiceRequest,
 };
 use vmux_ecs::terminal::{TerminalSpawnRequest, TerminalSpawnTarget};
 use vmux_ecs::{DomainSet, KeyboardOwner, PageMetadata, PipelinePlugin, PresentSet};
-use vmux_layout::pane::Pane;
-use vmux_layout::stack::Stack;
 
 use super::TerminalPlugin;
 use super::bundles::{
@@ -59,7 +59,7 @@ fn prewarm(settings: Res<TerminalSettings>, mut commands: Commands) {
 }
 
 fn seed_renderer(
-    added: On<Add<vmux_layout::warm_page::WarmPageSpare>>,
+    added: On<Add<vmux_ecs::layout::surface::WarmPageSpare>>,
     pages: Query<&PageMetadata, Without<Terminal>>,
     mut commands: Commands,
 ) {

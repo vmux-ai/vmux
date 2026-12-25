@@ -18,7 +18,7 @@ use vmux_ecs::store::WorkspaceStoredPlugin;
 
 impl Plugin for TabsPlugin {
     fn build(&self, app: &mut App) {
-        app.add_message::<vmux_layout::CloseStackRequest>()
+        app.add_message::<vmux_ecs::layout::stack::CloseStackRequest>()
             .add_plugins(WorkspaceStoredPlugin::<ArchivedEditorState>::default())
             .add_systems(Update, (sync_open_editors, emit_open_editors).chain())
             .add_observer(close)
@@ -450,7 +450,7 @@ fn emit_open_editors(
 struct EditorStacks<'w, 's> {
     views: Query<'w, 's, &'static FileView>,
     child_of: Query<'w, 's, &'static ChildOf>,
-    stacks: Query<'w, 's, (), With<vmux_layout::stack::Stack>>,
+    stacks: Query<'w, 's, (), With<vmux_ecs::layout::stack::Stack>>,
 }
 
 fn close(
@@ -458,7 +458,7 @@ fn close(
     owner: EditorStacks,
     mut states: Query<&mut ExplorerState>,
     mut closed: Query<&mut ClosedEditors>,
-    mut closing: MessageWriter<vmux_layout::CloseStackRequest>,
+    mut closing: MessageWriter<vmux_ecs::layout::stack::CloseStackRequest>,
     mut commands: Commands,
 ) {
     let entity = trigger.event().page;
@@ -493,7 +493,7 @@ fn close(
         let mut current = entity;
         for _ in 0..8 {
             if owner.stacks.contains(current) {
-                closing.write(vmux_layout::CloseStackRequest::by_user(current));
+                closing.write(vmux_ecs::layout::stack::CloseStackRequest::by_user(current));
                 break;
             }
             let Ok(parent) = owner.child_of.get(current) else {

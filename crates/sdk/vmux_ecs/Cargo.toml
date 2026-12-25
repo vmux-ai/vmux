@@ -19,6 +19,7 @@ contracts = ["dep:rkyv", "dep:vmux_api"]
 product = ["contracts", "vmux_api/product", "vmux_transport?/service"]
 ui = ["contracts"]
 store = ["dep:vmux_store"]
+flex = ["dep:vmux_flex"]
 headless-host = [
     "cli",
     "watch",
@@ -35,10 +36,11 @@ headless-host = [
 host = [
     "headless-host",
     "ui",
+    "flex",
     "dep:bevy_asset",
     "dep:bevy_input",
     "dep:bevy_math",
-    "dep:vmux_flex",
+    "dep:bevy_window",
 ]
 
 [dependencies]
@@ -49,6 +51,7 @@ bevy_input = { workspace = true, features = ["keyboard", "mouse"], optional = tr
 bevy_math = { workspace = true, optional = true }
 bevy_reflect = { workspace = true }
 bevy_tasks = { workspace = true, optional = true }
+bevy_window = { workspace = true, optional = true }
 notify = { workspace = true, optional = true }
 rkyv = { workspace = true, optional = true }
 serde = { workspace = true }

@@ -6,6 +6,7 @@ use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
 use uuid::Uuid;
 use vmux_api::protocol::AgentCommandResult;
+use vmux_ecs::OpenRequest;
 use vmux_ecs::account::{
     CreateRequest, FailureKind, MutationCompleted, RenameRequest, RetryRequest, Root,
 };
@@ -18,14 +19,14 @@ use vmux_ecs::event::team::{
     TeamProfileFormOpenRequest, TeamProfileSwitchRequest, TeamProfileUpdateRequest,
     TeamProfilesRetryRequest,
 };
+use vmux_ecs::layout::space::{CurrentSpace, SpaceHierarchy};
+use vmux_ecs::layout::stack::Stack;
 use vmux_ecs::profile::{ActiveProfile, Profile as StoredProfile, ProfileId, ProfileLabel};
 use vmux_ecs::team::Agent;
 use vmux_ecs::{
     ActivateRequest, Active, DomainSet, EntityTarget, PageMetadata, PipelinePlugin, UiEvent,
     UiIpcEventPlugin,
 };
-use vmux_layout::space::{CurrentSpace, SpaceHierarchy};
-use vmux_layout::stack::{OpenRequest, Stack};
 
 pub(super) struct IntentPlugin;
 
@@ -111,7 +112,7 @@ fn open_request(
 
     stack_requests.write(OpenRequest {
         url: Some(TeamPlugin::url().to_string()),
-        policy: vmux_layout::stack::OpenPolicy::ReplaceStartup,
+        policy: vmux_ecs::OpenPolicy::ReplaceStartup,
     });
 }
 
@@ -421,7 +422,7 @@ fn apply_agent_completions(
 mod tests {
     use super::*;
     use vmux_ecs::LastActivatedAt;
-    use vmux_layout::space::Space;
+    use vmux_ecs::layout::space::Space;
 
     struct TeamStackFixture(Entity);
 

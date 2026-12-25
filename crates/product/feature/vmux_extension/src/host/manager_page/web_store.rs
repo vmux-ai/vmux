@@ -142,11 +142,11 @@ impl WebStoreInjection<'_, '_> {
 
 fn browse_request(
     trigger: On<UiEvent<ExtBrowseStoreRequest>>,
-    mut requests: MessageWriter<vmux_layout::stack::OpenRequest>,
+    mut requests: MessageWriter<vmux_ecs::OpenRequest>,
 ) {
-    requests.write(vmux_layout::stack::OpenRequest {
+    requests.write(vmux_ecs::OpenRequest {
         url: Some(WebStoreUrl(trigger.event().payload.query.trim()).browse_url()),
-        policy: vmux_layout::stack::OpenPolicy::ReplaceStartup,
+        policy: vmux_ecs::OpenPolicy::ReplaceStartup,
     });
 }
 
@@ -199,7 +199,7 @@ fn inject_on_navigation(
 
 fn inject_on_load(
     mut events: MessageReader<vmux_browser::WebviewLoadCompleted>,
-    browser_meta: Query<&vmux_ecs::PageMetadata, With<vmux_layout::Browser>>,
+    browser_meta: Query<&vmux_ecs::PageMetadata, With<vmux_ecs::layout::surface::Browser>>,
     mut injection: WebStoreInjection,
 ) {
     let mut frame_injectors = std::collections::HashMap::new();

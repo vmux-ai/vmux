@@ -369,7 +369,11 @@ fn answer_working_directory(
         {
             vmux_api::target::TargetSpec::parse(raw_target)
                 .map_err(|error| error.to_string())
-                .and_then(|spec| targets.resolve(&spec, request.payload.anchor))
+                .and_then(|spec| {
+                    targets
+                        .resolve(&spec, request.payload.anchor)
+                        .map_err(String::from)
+                })
                 .and_then(|resolved| {
                     resolved
                         .pane

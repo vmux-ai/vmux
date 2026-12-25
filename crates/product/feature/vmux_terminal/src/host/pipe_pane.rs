@@ -6,10 +6,10 @@ use bevy::ecs::relationship::Relationship;
 use bevy::prelude::*;
 use tokio::sync::mpsc::{UnboundedSender, unbounded_channel};
 use vmux_api::protocol::ProcessId;
+use vmux_ecs::layout::stack::FocusedStack;
 use vmux_ecs::notify::OsNotify;
 use vmux_ecs::service::ServiceMessageSet;
 use vmux_ecs::{DomainSet, IoTask, IoTaskPlugin, PipelinePlugin, TaskError};
-use vmux_layout::stack::FocusedStack;
 
 use super::command::PipePaneRequest;
 use super::input_queue::TerminalProcessIndex;
@@ -244,7 +244,7 @@ mod tests {
 
     use super::*;
     use crate::host::input_queue::InputQueuePlugin;
-    use vmux_layout::active_pane::ActiveStack;
+    use vmux_ecs::layout::stack::ActiveStack;
     use vmux_test::{TestDriver, TestTempDir};
 
     fn pipe_pane_app() -> (App, Entity, ProcessId) {

@@ -1,5 +1,6 @@
 use bevy_ecs::prelude::*;
 use vmux_api::PageIcon;
+use vmux_ecs::layout::surface::{HostedPageBundle, SurfaceBlocked};
 use vmux_ecs::{EntityTarget, PageMetadata, PageOpenTask};
 use vmux_flex::Visibility;
 use vmux_i18n::{TranslationValue, translate_with};
@@ -40,13 +41,11 @@ impl PageOpener<'_, '_> {
         let view = transition_webview.unwrap_or_else(|| {
             let previous = self.previous_surfaces(stack, None);
             for surface in &previous {
-                self.commands
-                    .entity(*surface)
-                    .try_insert(vmux_layout::hosted_page::SurfaceBlocked);
+                self.commands.entity(*surface).try_insert(SurfaceBlocked);
             }
             self.commands
                 .spawn((
-                    vmux_layout::HostedPageBundle::new(&url, name),
+                    HostedPageBundle::new(&url, name),
                     self.new_handoff(previous, task.id),
                     SessionView,
                     ChildOf(stack),

@@ -1,9 +1,13 @@
 use bevy_app::prelude::*;
-use bevy_cef::prelude::HostWindow;
 use bevy_ecs::prelude::*;
 use vmux_ecs::LastActivatedAt;
 use vmux_ecs::UiIpcEventPlugin;
 use vmux_ecs::event::ProjectNavigation;
+use vmux_ecs::layout::space::{
+    EffectiveStartupDir, Space, SpaceBundle, SpaceId, SpaceOfflineMode, SpaceProfile as Profile,
+};
+use vmux_ecs::layout::window::{FocusedWindow, Main, WindowHierarchy, WindowHost};
+use vmux_ecs::layout::{LayoutContractPlugin, LayoutRestoreRequest};
 use vmux_ecs::page::HostedUiPlugin;
 use vmux_ecs::page::{PageManifest, SpacesPageSpawnRequest, StartupPage};
 use vmux_ecs::profile::ActiveProfileQuery;
@@ -15,10 +19,6 @@ use vmux_ecs::{
 #[cfg(test)]
 use vmux_feature::command::CommandInvocation;
 use vmux_feature::settings::SettingsSectionPlugin;
-use vmux_layout::profile::Profile;
-use vmux_layout::space::{EffectiveStartupDir, Space, SpaceBundle, SpaceId, SpaceOfflineMode};
-use vmux_layout::window::{FocusedWindow, Main, WindowHierarchy};
-use vmux_layout::{LayoutContractPlugin, LayoutRestoreRequest};
 
 use crate::settings::{GlobalStartupUrl, SpaceConfig, SpaceConfigRead, SpaceSettingsPolicyPlugin};
 
@@ -362,7 +362,7 @@ pub(super) struct SpaceListRow {
 #[derive(bevy_ecs::system::SystemParam)]
 struct SpaceWindow<'w, 's> {
     mains: Query<'w, 's, Entity, With<Main>>,
-    host_windows: Query<'w, 's, &'static HostWindow>,
+    host_windows: Query<'w, 's, &'static WindowHost>,
     focused: FocusedWindow<'w, 's>,
     hierarchy: WindowHierarchy<'w, 's>,
 }

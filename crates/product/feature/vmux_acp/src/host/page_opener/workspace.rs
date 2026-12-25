@@ -3,10 +3,10 @@ use std::path::{Path, PathBuf};
 use bevy_ecs::prelude::*;
 use bevy_ecs::system::SystemParam;
 use vmux_api::protocol::AgentAttachment;
+use vmux_ecs::layout::space::FocusedSpace;
+use vmux_ecs::layout::tab::TabWorkspace;
 use vmux_ecs::space::SpaceWorkspaceRead;
 use vmux_ecs::{PendingPrompt, PendingPromptAttachments};
-use vmux_layout::space::FocusedSpace;
-use vmux_layout::tab::TabWorkspace;
 use vmux_session::AgentConversationTitle;
 
 use super::PageOpener;
@@ -14,7 +14,7 @@ use super::PageOpener;
 #[derive(SystemParam)]
 pub(in crate::host) struct AgentPageOpenWorkspace<'w, 's> {
     active_space: FocusedSpace<'w, 's>,
-    hierarchy: vmux_layout::space::SpaceHierarchy<'w, 's>,
+    hierarchy: vmux_ecs::layout::space::SpaceHierarchy<'w, 's>,
     spaces: SpaceWorkspaceRead<'w>,
 }
 

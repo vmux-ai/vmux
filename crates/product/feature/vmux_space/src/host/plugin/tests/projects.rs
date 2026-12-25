@@ -1,7 +1,7 @@
 use crate::settings::{GlobalStartupUrl, SpaceConfig, SpaceKey, SpaceOverrides, SpaceProject};
-use vmux_layout::pane::Pane;
-use vmux_layout::space::CurrentSpace;
-use vmux_layout::tab::Tab;
+use vmux_ecs::layout::pane::Pane;
+use vmux_ecs::layout::space::CurrentSpace;
+use vmux_ecs::layout::tab::Tab;
 
 use super::super::*;
 use super::{IdentityFixture, test_settings};

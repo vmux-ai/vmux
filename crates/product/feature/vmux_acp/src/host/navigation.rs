@@ -6,12 +6,14 @@ use bevy_ecs::prelude::*;
 use bevy_ecs::system::SystemParam;
 use vmux_ecs::agent::SwapStackSession;
 use vmux_ecs::launcher::{StartInlineTransition, StartInlineTransitionView};
+use vmux_ecs::layout::space::FocusedSpace;
+use vmux_ecs::layout::tab::{
+    Tab, TabDirDecided, TabWorkspace, TabWorktree, TabWorktreeUnavailable,
+};
 use vmux_ecs::{
     Cwd, EntityTarget, PageMetadata, PageOpenDeferred, PageOpenError, PageOpenHandled, PageOpenSet,
     PageOpenTask, UiIpcEventPlugin, UiState, UiStateWriter,
 };
-use vmux_layout::space::FocusedSpace;
-use vmux_layout::tab::{Tab, TabDirDecided, TabWorkspace, TabWorktree, TabWorktreeUnavailable};
 use vmux_session::event::ChatRetrySession;
 use vmux_session::host::{ImportedConversation, SessionManagerView, SessionView};
 use vmux_session::state::{ChatUiState, SessionDetailUiState};
@@ -112,7 +114,7 @@ struct TabWorkspacePrep<'w, 's> {
     workspace_checks:
         Query<'w, 's, (), Or<(With<WorkspaceCheckRequest>, With<WorkspaceCheckTask>)>>,
     child_of: Query<'w, 's, &'static ChildOf>,
-    space_hierarchy: vmux_layout::space::SpaceHierarchy<'w, 's>,
+    space_hierarchy: vmux_ecs::layout::space::SpaceHierarchy<'w, 's>,
     tabs: Query<
         'w,
         's,

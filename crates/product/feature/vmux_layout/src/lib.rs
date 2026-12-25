@@ -48,7 +48,7 @@ pub use host::{
     workspace_snapshot_publish, worktree, zen_peek,
 };
 
-pub const PANE_GAP_PX: f32 = 4.0;
+pub use vmux_ecs::pane::PANE_GAP_PX;
 
 pub mod external_surface;
 #[cfg(feature = "geometry")]

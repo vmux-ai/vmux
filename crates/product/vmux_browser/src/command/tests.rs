@@ -587,8 +587,20 @@ fn header_origin_targets_its_own_window_stack() {
     app.add_plugins((MinimalPlugins, CommandDispatchPlugin));
     let first_window = app.world_mut().spawn_empty().id();
     let second_window = app.world_mut().spawn_empty().id();
-    let first_root = app.world_mut().spawn(HostWindow(first_window)).id();
-    let second_root = app.world_mut().spawn(HostWindow(second_window)).id();
+    let first_root = app
+        .world_mut()
+        .spawn((
+            HostWindow(first_window),
+            vmux_layout::window::WindowHost(first_window),
+        ))
+        .id();
+    let second_root = app
+        .world_mut()
+        .spawn((
+            HostWindow(second_window),
+            vmux_layout::window::WindowHost(second_window),
+        ))
+        .id();
     let first_space = app
         .world_mut()
         .spawn((

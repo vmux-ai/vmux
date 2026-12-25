@@ -11,6 +11,9 @@ use vmux_ecs::agent::{
     AgentCommandResponse, AgentRequestMessage, AgentRequestRoutePlugin, AgentRequestRouteSet,
 };
 use vmux_ecs::event::team::{ProfileRow, TeamMemberRow, TeamUiState};
+use vmux_ecs::layout::space::{CurrentSpace, Space, SpaceHierarchy, SpaceProfile};
+use vmux_ecs::layout::surface::LayoutCef;
+use vmux_ecs::layout::window::WindowHierarchy;
 use vmux_ecs::notify::AgentDoneUnseen;
 use vmux_ecs::profile::{ActiveProfile, ProfileId, ProfileLabel};
 use vmux_ecs::team::TeamProjection as LayoutTeamProjection;
@@ -19,10 +22,6 @@ use vmux_ecs::{
     Active, DomainSet, EntityTarget, PageMetadata, PipelinePlugin, UiPageReady, UiState,
     UiStatePlugin, UiStateWrite,
 };
-use vmux_layout::cef::LayoutCef;
-use vmux_layout::profile::Profile as SpaceProfile;
-use vmux_layout::space::{CurrentSpace, Space, SpaceHierarchy};
-use vmux_layout::window::WindowHierarchy;
 use vmux_session::{RunState, Session};
 
 pub(super) struct ProjectionPlugin;

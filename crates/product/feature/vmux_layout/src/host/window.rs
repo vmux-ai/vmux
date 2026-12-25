@@ -6,18 +6,21 @@ use crate::{
     tab::Tab,
 };
 use bevy::asset::{Asset, Assets};
-use bevy::ecs::system::{Commands, SystemParam};
+use bevy::ecs::system::Commands;
 use bevy::prelude::*;
 use bevy::window::{PrimaryWindow, Window};
 use bevy::winit::WINIT_WINDOWS;
 use bevy_cef::prelude::*;
-use moonshine_save::prelude::*;
 pub use shell::NewWindowWorkspace;
 use shell::WindowShellPlugin;
 #[cfg(test)]
 pub(super) use spawn::TabSpawner;
 pub(crate) use spawn::{LayoutSpawnPlugin, TabLayoutSpawnSet};
 use vmux_ecs::Active;
+pub use vmux_ecs::layout::window::{
+    FocusedWindow, Main, MainColumn, VmuxWindow, WindowGeometry, WindowHierarchy, WindowHost,
+    WindowScope,
+};
 use vmux_ecs::store::WorkspaceStoredPlugin;
 #[cfg(test)]
 use vmux_feature::manifest::FeaturePlugin;
@@ -83,6 +86,9 @@ impl Plugin for WindowLayoutPlugin {
             Update,
             (focused, ApplyDeferred).chain().in_set(WindowFocusSet),
         )
+        .add_observer(sync_host_on_insert)
+        .add_observer(clear_host_on_remove)
+        .add_systems(First, sync_host_changes)
         .add_systems(Update, minimize_focused.in_set(LayoutRequestSet::Handle));
 
         app.init_resource::<Assets<WindowMaterial>>()
@@ -90,24 +96,40 @@ impl Plugin for WindowLayoutPlugin {
     }
 }
 
-#[derive(SystemParam)]
-pub struct FocusedWindow<'w, 's> {
-    windows:
-        Query<'w, 's, (Entity, Ref<'static, Active>), (With<Window>, Without<vmux_ecs::TuiWindow>)>,
-    primary: Query<'w, 's, Entity, (With<PrimaryWindow>, Without<vmux_ecs::TuiWindow>)>,
+fn sync_host_on_insert(
+    trigger: On<Insert<HostWindow>>,
+    hosts: Query<(&HostWindow, Option<&WindowHost>)>,
+    mut commands: Commands,
+) {
+    let entity = trigger.entity;
+    let Ok((host, existing)) = hosts.get(entity) else {
+        return;
+    };
+    if existing.is_some_and(|existing| existing.0 == host.0) {
+        return;
+    }
+    commands.entity(entity).try_insert(WindowHost(host.0));
 }
 
-impl FocusedWindow<'_, '_> {
-    pub fn entity(&self) -> Option<Entity> {
-        self.windows.iter().next().map(|(entity, _)| entity)
-    }
+fn clear_host_on_remove(trigger: On<Remove<HostWindow>>, mut commands: Commands) {
+    commands.entity(trigger.entity).try_remove::<WindowHost>();
+}
 
-    pub fn primary(&self) -> Option<Entity> {
-        self.primary.iter().next()
-    }
-
-    pub fn is_changed(&self) -> bool {
-        self.windows.iter().any(|(_, active)| active.is_changed())
+fn sync_host_changes(
+    changed: Query<(Entity, &HostWindow, Option<&mut WindowHost>), Changed<HostWindow>>,
+    mut commands: Commands,
+) {
+    for (entity, host, existing) in changed {
+        match existing {
+            Some(mut existing) => {
+                if existing.0 != host.0 {
+                    existing.0 = host.0;
+                }
+            }
+            None => {
+                commands.entity(entity).try_insert(WindowHost(host.0));
+            }
+        }
     }
 }
 
@@ -164,19 +186,6 @@ fn minimize_focused(
     }
 }
 
-#[derive(Component)]
-pub struct VmuxWindow;
-
-impl VmuxWindow {
-    pub const PIXELS_PER_METER: f32 = 100.0;
-    pub const SIDE_SHEET_TOP_PADDING_PX: f32 = 22.0;
-    pub const WEBVIEW_Z_BASE: f32 = 0.01;
-    pub const WEBVIEW_Z_MAIN: f32 = 0.018;
-    pub const WEBVIEW_Z_HEADER: f32 = 0.022;
-    pub const WEBVIEW_Z_SIDE_SHEET: f32 = 0.022;
-    pub const WEBVIEW_Z_MODAL: f32 = 0.06;
-}
-
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct WindowMeters(pub Vec2);
 
@@ -184,22 +193,6 @@ impl From<&Window> for WindowMeters {
     fn from(window: &Window) -> Self {
         Self(Vec2::new(window.width(), window.height()) / VmuxWindow::PIXELS_PER_METER)
     }
-}
-
-#[derive(Component)]
-pub struct Main;
-
-#[derive(Component)]
-pub struct MainColumn;
-
-#[derive(Component, Reflect, Clone, Copy, Debug, Default, PartialEq)]
-#[reflect(Component)]
-#[type_path = "vmux_desktop::layout::window"]
-#[require(Save)]
-pub struct WindowGeometry {
-    pub fullscreen: bool,
-    pub position: Option<IVec2>,
-    pub size: Option<Vec2>,
 }
 
 fn focused(
@@ -234,88 +227,6 @@ fn focused(
         } else if next != Some(entity) && active {
             commands.entity(entity).remove::<Active>();
         }
-    }
-}
-
-#[derive(SystemParam)]
-pub struct WindowHierarchy<'w, 's> {
-    child_of: Query<'w, 's, &'static ChildOf>,
-    host_windows: Query<'w, 's, &'static HostWindow>,
-}
-
-impl WindowHierarchy<'_, '_> {
-    pub fn get(&self, entity: Entity) -> Option<Entity> {
-        let mut current = entity;
-        loop {
-            if let Ok(host) = self.host_windows.get(current) {
-                return Some(host.0);
-            }
-            current = self.child_of.get(current).ok()?.parent();
-        }
-    }
-
-    pub fn is_empty(&self) -> bool {
-        self.host_windows.is_empty()
-    }
-}
-
-#[derive(SystemParam)]
-pub struct WindowScope<'w, 's> {
-    hierarchy: WindowHierarchy<'w, 's>,
-    spaces: Query<
-        'w,
-        's,
-        (Entity, Has<crate::space::CurrentSpace>, Has<Active>),
-        With<crate::space::Space>,
-    >,
-    space_hierarchy: crate::space::SpaceHierarchy<'w, 's>,
-}
-
-impl WindowScope<'_, '_> {
-    fn has_scoped_space(&self) -> bool {
-        self.spaces
-            .iter()
-            .any(|(space, _, _)| self.hierarchy.get(space).is_some())
-    }
-
-    pub fn contains(&self, origin: Entity, candidate: Entity) -> bool {
-        match (self.hierarchy.get(origin), self.hierarchy.get(candidate)) {
-            (Some(origin), Some(candidate)) => origin == candidate,
-            (None, None) => self.hierarchy.is_empty() && !self.has_scoped_space(),
-            _ => false,
-        }
-    }
-
-    pub fn current_space(&self, origin: Entity) -> Option<Entity> {
-        if self.hierarchy.is_empty() && !self.has_scoped_space() {
-            return self
-                .spaces
-                .iter()
-                .find(|(_, current, _)| *current)
-                .or_else(|| self.spaces.iter().find(|(_, _, active)| *active))
-                .or_else(|| self.spaces.iter().next())
-                .map(|(space, _, _)| space);
-        }
-        let window = self.hierarchy.get(origin)?;
-        self.spaces
-            .iter()
-            .filter(|(space, _, _)| self.hierarchy.get(*space) == Some(window))
-            .find(|(_, current, _)| *current)
-            .or_else(|| {
-                self.spaces
-                    .iter()
-                    .filter(|(space, _, _)| self.hierarchy.get(*space) == Some(window))
-                    .find(|(_, _, active)| *active)
-            })
-            .map(|(space, _, _)| space)
-    }
-
-    pub fn contains_current_space(&self, origin: Entity, candidate: Entity) -> bool {
-        if !self.has_scoped_space() && self.spaces.is_empty() {
-            return self.contains(origin, candidate);
-        }
-        self.current_space(origin)
-            .is_some_and(|space| self.space_hierarchy.get(candidate) == Some(space))
     }
 }
 

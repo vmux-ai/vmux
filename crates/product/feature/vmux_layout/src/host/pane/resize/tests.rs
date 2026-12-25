@@ -179,6 +179,7 @@ impl ResizeFixture {
         let world = fixture.app.world_mut();
         world.entity_mut(fixture.split).insert((
             HostWindow(window),
+            crate::window::WindowHost(window),
             Node::default(),
             PaneSplit { direction },
             ComputedNode {
@@ -319,16 +320,15 @@ fn overlay_input_blocks_capture_and_cancels_an_existing_drag() {
                 .app
                 .world_mut()
                 .entity_mut(overlay)
-                .insert(HostWindow(window));
+                .insert((HostWindow(window), crate::window::WindowHost(window)));
         }
         fixture.pointer(true, Some(start));
         if scope == 2 {
             assert!(fixture.app.world().get::<PaneDrag>(fixture.split).is_some());
-            fixture
-                .app
-                .world_mut()
-                .entity_mut(overlay)
-                .insert(HostWindow(fixture.window.unwrap()));
+            fixture.app.world_mut().entity_mut(overlay).insert((
+                HostWindow(fixture.window.unwrap()),
+                crate::window::WindowHost(fixture.window.unwrap()),
+            ));
             fixture.pointer(true, Some(Vec2::new(600.0, 250.0)));
         } else {
             assert!(fixture.app.world().get::<PaneDrag>(fixture.split).is_none());
@@ -466,6 +466,7 @@ fn pointer_cannot_start_a_resize_in_another_window() {
                 ..default()
             },
             HostWindow(window),
+            crate::window::WindowHost(window),
         ))
         .id();
     let previous = spawn_pane(&mut fixture.app, split, 1.0, 1);

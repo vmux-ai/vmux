@@ -1,5 +1,5 @@
 pub use browser::{BrowserTarget, BrowserTargetKind, BrowserTargets, SiblingDirection};
-pub use layout::{LayoutTargets, ResolvedLayoutTarget};
+pub use layout::{LayoutTargetError, LayoutTargets, ResolvedLayoutTarget};
 
 mod browser;
 mod layout;

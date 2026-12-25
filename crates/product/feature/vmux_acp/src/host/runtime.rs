@@ -1,12 +1,14 @@
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
 use vmux_api::protocol::{AcpSessionConfig, ClientMessage, SharedMessage};
+use vmux_ecs::layout::tab::{
+    Tab, TabDirDecided, TabWorkspace, TabWorktree, TabWorktreeUnavailable,
+};
 use vmux_ecs::service::{ServiceMessageSet, ServiceRequest};
 use vmux_ecs::team::Profile;
 use vmux_ecs::{EntityTarget, PageMetadata, ProcessAnchor};
 use vmux_feature::manifest::FeaturePlugin;
 use vmux_git::worktree::ValidatedLinkedWorkspace;
-use vmux_layout::tab::{Tab, TabDirDecided, TabWorkspace, TabWorktree, TabWorktreeUnavailable};
 use vmux_worktree::TabWorktreeReady;
 
 use super::handoff::PendingHandoff;

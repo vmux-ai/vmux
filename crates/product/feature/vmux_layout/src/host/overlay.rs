@@ -96,9 +96,12 @@ fn adopt_window_overlays(
         {
             continue;
         }
-        commands
-            .entity(overlay)
-            .insert((Browser, HostWindow(window), ChildOf(root)));
+        commands.entity(overlay).insert((
+            Browser,
+            HostWindow(window),
+            crate::window::WindowHost(window),
+            ChildOf(root),
+        ));
     }
 }
 

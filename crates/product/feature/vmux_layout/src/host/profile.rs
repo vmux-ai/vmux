@@ -1,10 +1,1 @@
-use bevy::prelude::*;
-use moonshine_save::prelude::*;
-
-#[derive(Component, Reflect, Default)]
-#[reflect(Component)]
-#[type_path = "vmux_desktop::profile"]
-#[require(Save)]
-pub struct Profile {
-    pub name: String,
-}
+pub use vmux_ecs::layout::space::SpaceProfile as Profile;

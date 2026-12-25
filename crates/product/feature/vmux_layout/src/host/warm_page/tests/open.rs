@@ -32,8 +32,14 @@ fn renderer_pool_claims_ready_pages_once_inside_the_target_window() {
     app.add_plugins(MinimalPlugins);
     let window_a = app.world_mut().spawn_empty().id();
     let window_b = app.world_mut().spawn_empty().id();
-    let root_a = app.world_mut().spawn(HostWindow(window_a)).id();
-    let root_b = app.world_mut().spawn(HostWindow(window_b)).id();
+    let root_a = app
+        .world_mut()
+        .spawn((HostWindow(window_a), crate::window::WindowHost(window_a)))
+        .id();
+    let root_b = app
+        .world_mut()
+        .spawn((HostWindow(window_b), crate::window::WindowHost(window_b)))
+        .id();
     let stack_a = app.world_mut().spawn(ChildOf(root_a)).id();
     let stack_b = app.world_mut().spawn(ChildOf(root_b)).id();
     let ready_a = app

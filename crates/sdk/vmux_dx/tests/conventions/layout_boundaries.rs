@@ -3,22 +3,8 @@ use std::path::Path;
 
 use super::Workspace;
 
-const ALLOWED_LAYOUT_DEPENDENTS: &[&str] = &[
-    "vmux_acp",
-    "vmux_app",
-    "vmux_browser",
-    "vmux_desktop",
-    "vmux_editor",
-    "vmux_extension",
-    "vmux_knowledge",
-    "vmux_shortcut",
-    "vmux_simulator",
-    "vmux_space",
-    "vmux_start",
-    "vmux_team",
-    "vmux_terminal",
-    "vmux_tui_app",
-];
+const ALLOWED_LAYOUT_DEPENDENTS: &[&str] =
+    &["vmux_app", "vmux_browser", "vmux_desktop", "vmux_tui_app"];
 
 const ALLOWED_LAYOUT_SIBLING_FEATURE_DEPS: &[&str] = &[];
 
@@ -32,6 +18,13 @@ fn only_allowlisted_workspace_crates_may_depend_on_vmux_layout() {
         .collect();
     let report = evaluate_layout_dependents(&actual, &allowed);
     assert!(report.is_ok(), "{}", report.unwrap_err());
+    let sibling_features = collect_sibling_feature_crates(&root.join("crates/product/feature"));
+    let sibling_dependents: Vec<&String> = actual.intersection(&sibling_features).collect();
+    assert!(
+        sibling_dependents.is_empty(),
+        "sibling feature crates under crates/product/feature/* are permanently forbidden from depending on vmux_layout (VMX-1001 Wave C1): {:?}",
+        sibling_dependents
+    );
 }
 
 #[test]

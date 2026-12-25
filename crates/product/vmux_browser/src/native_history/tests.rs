@@ -66,7 +66,10 @@ impl HistoryFixture {
         let window = app.world_mut().spawn(Window::default()).id();
         let stack = app
             .world_mut()
-            .spawn(bevy_cef::prelude::HostWindow(window))
+            .spawn((
+                bevy_cef::prelude::HostWindow(window),
+                vmux_layout::window::WindowHost(window),
+            ))
             .id();
         let surface = app
             .world_mut()
@@ -255,7 +258,10 @@ fn interleaved_windows_have_independent_gestures_and_cancellation() {
     let second_stack = fixture
         .app
         .world_mut()
-        .spawn(bevy_cef::prelude::HostWindow(second_window))
+        .spawn((
+            bevy_cef::prelude::HostWindow(second_window),
+            vmux_layout::window::WindowHost(second_window),
+        ))
         .id();
     let second_surface = fixture
         .app
@@ -518,11 +524,10 @@ fn current_surface_window_and_blocking_changes_refuse_claims_before_publication(
             }
             1 => {
                 let other = fixture.app.world_mut().spawn(Window::default()).id();
-                fixture
-                    .app
-                    .world_mut()
-                    .entity_mut(stack)
-                    .insert(bevy_cef::prelude::HostWindow(other));
+                fixture.app.world_mut().entity_mut(stack).insert((
+                    bevy_cef::prelude::HostWindow(other),
+                    vmux_layout::window::WindowHost(other),
+                ));
             }
             2 => {
                 fixture
@@ -547,7 +552,10 @@ fn overlapping_current_surfaces_cannot_choose_a_history_owner() {
     let stack = fixture
         .app
         .world_mut()
-        .spawn(bevy_cef::prelude::HostWindow(fixture.window))
+        .spawn((
+            bevy_cef::prelude::HostWindow(fixture.window),
+            vmux_layout::window::WindowHost(fixture.window),
+        ))
         .id();
     let other = fixture
         .app

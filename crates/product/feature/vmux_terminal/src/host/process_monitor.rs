@@ -8,10 +8,10 @@ use vmux_api::service::{
 };
 use vmux_ecs::page::HostedUiPlugin;
 use vmux_ecs::service::ServiceMessageSet;
+use vmux_ecs::{OpenPolicy, OpenRequest};
 use vmux_ecs::{Order, UiIpcEventPlugin, UiState, UiStatePlugin};
 #[cfg(test)]
 use vmux_feature::manifest::FeaturePlugin;
-use vmux_layout::stack::{OpenPolicy, OpenRequest};
 #[cfg(test)]
 use vmux_ui::i18n::Locale;
 

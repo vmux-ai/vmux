@@ -125,9 +125,10 @@ impl Command for GroupAllocation {
                     .insert((crate::pane::PaneId(id), vmux_ecs::LastActivatedAt(0)));
                 Topology::apply_weight(world, live, weight);
                 if archive_parent == intent.root {
-                    world
-                        .entity_mut(live)
-                        .insert(bevy_cef::prelude::HostWindow(intent.window));
+                    world.entity_mut(live).insert((
+                        bevy_cef::prelude::HostWindow(intent.window),
+                        crate::window::WindowHost(intent.window),
+                    ));
                 }
                 world
                     .entity_mut(archive)
@@ -207,6 +208,7 @@ impl Command for SingleAllocation {
                                 crate::pane::PaneBundle::default(),
                                 ChildOf(tab),
                                 bevy_cef::prelude::HostWindow(intent.window),
+                                crate::window::WindowHost(intent.window),
                                 ScaffoldOwner(operation),
                             ))
                             .id()

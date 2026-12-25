@@ -27,14 +27,14 @@ pub(crate) struct CheckoutPreview(pub(crate) vmux_ecs::event::FileCheckoutState)
 #[derive(bevy_ecs::system::SystemParam)]
 pub(crate) struct CheckoutContext<'w, 's> {
     info: Query<'w, 's, &'static vmux_git::RepoInfoCache>,
-    hierarchy: vmux_layout::tab::TabHierarchy<'w, 's>,
+    hierarchy: vmux_ecs::layout::tab::TabHierarchy<'w, 's>,
     tabs: Query<
         'w,
         's,
         (
-            Ref<'static, vmux_layout::tab::Tab>,
-            Option<&'static vmux_layout::tab::TabWorktree>,
-            Option<&'static vmux_layout::tab::TabWorkspace>,
+            Ref<'static, vmux_ecs::layout::tab::Tab>,
+            Option<&'static vmux_ecs::layout::tab::TabWorktree>,
+            Option<&'static vmux_ecs::layout::tab::TabWorkspace>,
         ),
     >,
 }

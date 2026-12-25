@@ -3,6 +3,7 @@ use crate::platform::{Host, LayoutPlatform};
 #[cfg(test)]
 use crate::settings::LayoutSettings;
 use bevy::prelude::*;
+pub use vmux_ecs::layout::space::SideSheetSectionsExpanded;
 use vmux_ecs::store::WorkspaceStoredPlugin;
 use vmux_flex::prelude::*;
 
@@ -22,28 +23,6 @@ pub(crate) struct SideSheetLayoutPlugin;
 
 #[derive(Component)]
 pub struct SideSheet;
-
-#[derive(Component, Reflect, Clone, Copy, Debug, PartialEq, Eq)]
-#[reflect(Component)]
-#[type_path = "vmux_desktop::layout::side_sheet"]
-#[require(moonshine_save::prelude::Save)]
-pub struct SideSheetSectionsExpanded {
-    pub projects: bool,
-    pub bookmarks: bool,
-    pub knowledge: bool,
-    pub tools: bool,
-}
-
-impl Default for SideSheetSectionsExpanded {
-    fn default() -> Self {
-        Self {
-            projects: false,
-            bookmarks: true,
-            knowledge: false,
-            tools: false,
-        }
-    }
-}
 
 #[derive(bevy::ecs::system::SystemParam)]
 pub struct SideSheetSections<'w, 's> {

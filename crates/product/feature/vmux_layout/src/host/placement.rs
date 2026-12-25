@@ -1,6 +1,9 @@
 use bevy::ecs::system::Commands;
 use bevy::prelude::*;
 use vmux_api::open_target::PaneDirection;
+pub use vmux_ecs::layout::pane::{
+    PlaceStackRequest, PlacementAdmissionSet, PlacementCommitSet, PlacementStarting, StackPlaced,
+};
 use vmux_ecs::{EntityTarget, OperationBundle, OperationRetained, OperationState, Order};
 
 use crate::pane::{OpenBesideRequest, Pane};
@@ -40,39 +43,6 @@ fn ensure_counter(counters: Query<(), With<crate::pane::SpawnCounter>>, mut comm
             crate::pane::SpawnCounter::default(),
         ));
     }
-}
-
-#[derive(SystemSet, Clone, Copy, Debug, PartialEq, Eq, Hash)]
-pub struct PlacementAdmissionSet;
-
-#[derive(SystemSet, Clone, Copy, Debug, PartialEq, Eq, Hash)]
-pub struct PlacementCommitSet;
-
-#[derive(EntityEvent, Clone)]
-pub struct PlaceStackRequest {
-    #[event_target]
-    pub operation: Entity,
-    pub stack: Entity,
-    pub anchor: Entity,
-    pub url: String,
-    pub direction: Option<PaneDirection>,
-    pub automatic: bool,
-    pub primary_anchor: bool,
-    pub focus: bool,
-}
-
-#[derive(EntityEvent)]
-pub struct StackPlaced {
-    #[event_target]
-    pub operation: Entity,
-    pub stack: Entity,
-    pub result: Result<Entity, String>,
-}
-
-#[derive(EntityEvent)]
-pub struct PlacementStarting {
-    #[event_target]
-    pub operation: Entity,
 }
 
 #[derive(Component, Clone)]

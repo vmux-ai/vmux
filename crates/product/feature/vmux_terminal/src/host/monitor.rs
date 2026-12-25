@@ -2,10 +2,11 @@ use crate::settings::TerminalSettings;
 use bevy::ecs::system::SystemParam;
 use bevy::prelude::*;
 use bevy::time::Real;
+use vmux_ecs::ComputeFocusSet;
+use vmux_ecs::layout::stack::ActiveTabParam;
+use vmux_ecs::layout::tab::TabHierarchy;
 use vmux_ecs::notify::{BellReceived, TerminalAlertUnseen};
 use vmux_ecs::service::ServiceMessageSet;
-use vmux_layout::stack::{ActiveTabParam, ComputeFocusSet};
-use vmux_layout::tab::TabHierarchy;
 
 use super::input_queue::TerminalProcessIndex;
 use super::service::TerminalViewportUpdate;
@@ -224,9 +225,9 @@ mod tests {
     use vmux_api::terminal::{TermLine, TermSpan};
     use vmux_ecs::LastActivatedAt;
     use vmux_ecs::event::TermViewportPatch;
-    use vmux_layout::pane::Pane;
-    use vmux_layout::stack::Stack;
-    use vmux_layout::tab::Tab;
+    use vmux_ecs::layout::pane::Pane;
+    use vmux_ecs::layout::stack::Stack;
+    use vmux_ecs::layout::tab::Tab;
 
     use super::*;
     use crate::host::input_queue::InputQueuePlugin;

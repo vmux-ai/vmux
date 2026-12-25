@@ -4,9 +4,9 @@ use bevy_ecs::prelude::*;
 use bevy_ecs::system::SystemParam;
 use vmux_api::chat::ResumeSession;
 use vmux_api::open_target::{OpenTarget, PaneOpenMode};
+use vmux_ecs::layout::{TabLayoutSpawnContent, TabLayoutSpawnRequest};
 use vmux_ecs::page::PageReady;
 use vmux_ecs::{PageOpenRequest, PageOpenTarget, PipelinePlugin, PresentSet};
-use vmux_layout::{TabLayoutSpawnContent, TabLayoutSpawnRequest};
 use vmux_session::host::SessionView;
 use vmux_session::provider::{
     Destination as ResumeDestination, Entries as ProviderEntries, Import, ImportRequested,
@@ -95,9 +95,9 @@ impl ResumeOpener<'_> {
 #[derive(SystemParam)]
 struct DestinationLookup<'w, 's> {
     parents: Query<'w, 's, &'static ChildOf>,
-    panes: Query<'w, 's, (), With<vmux_layout::pane::Pane>>,
-    spaces: vmux_layout::space::SpaceHierarchy<'w, 's>,
-    windows: vmux_layout::window::WindowHierarchy<'w, 's>,
+    panes: Query<'w, 's, (), With<vmux_ecs::layout::pane::Pane>>,
+    spaces: vmux_ecs::layout::space::SpaceHierarchy<'w, 's>,
+    windows: vmux_ecs::layout::window::WindowHierarchy<'w, 's>,
 }
 
 impl DestinationLookup<'_, '_> {
@@ -198,7 +198,7 @@ fn resume_sources(
             With<SessionView>,
             With<PageReady>,
             With<vmux_ecs::KeyboardOwner>,
-            Without<vmux_layout::hosted_page::SurfaceBlocked>,
+            Without<vmux_ecs::layout::surface::SurfaceBlocked>,
         ),
     >,
     catalog: ProviderEntries,

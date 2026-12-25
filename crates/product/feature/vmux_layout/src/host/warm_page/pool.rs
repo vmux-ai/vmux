@@ -5,16 +5,15 @@ use bevy::ecs::system::SystemParam;
 use bevy::prelude::*;
 use bevy::time::Real;
 use bevy_cef::prelude::{CefSystems, HostWindow};
-use vmux_ecs::page::{PageManifest, PageManifestMetadata, PageReady, PrewarmPage, PrewarmedPage};
+pub use vmux_ecs::layout::surface::{RendererPool, WarmPageSpare};
+use vmux_ecs::page::{PageManifest, PageManifestMetadata, PageReady, PrewarmPage};
 use vmux_ecs::time::{Clock, Deadline, DeadlinePlugin};
-use vmux_ecs::{CascadeRemovePlugin, PageIdentity, PageNavigation, PageOpenSet, PageOpenTask};
+use vmux_ecs::{CascadeRemovePlugin, PageOpenSet};
 use vmux_flex::prelude::*;
 
 use crate::cef::{HostedPageBundle, LayoutCef};
-use crate::hosted_page::{
-    SurfaceHandoffFailed, SurfacePaintReady, SurfacePresentationReady, SurfaceTransitionReady,
-};
-use crate::window::{FocusedWindow, VmuxWindow, WindowHierarchy};
+use crate::hosted_page::SurfaceHandoffFailed;
+use crate::window::{FocusedWindow, VmuxWindow};
 
 use super::PrewarmPageOpenSet;
 
@@ -37,60 +36,6 @@ impl Plugin for PoolPlugin {
         );
     }
 }
-
-#[derive(Component)]
-#[require(PrewarmedPage, Reservation)]
-pub struct WarmPageSpare {
-    pub(super) url: &'static str,
-}
-
-#[derive(SystemParam)]
-pub struct RendererPool<'w, 's> {
-    spares: Query<
-        'w,
-        's,
-        (Entity, &'static WarmPageSpare, &'static mut Reservation),
-        (With<PageReady>, Without<SurfaceHandoffFailed>),
-    >,
-    windows: WindowHierarchy<'w, 's>,
-    requests: Query<'w, 's, &'static PageOpenTask>,
-    navigations: Query<'w, 's, &'static PageNavigation>,
-    commands: Commands<'w, 's>,
-}
-
-impl RendererPool<'_, '_> {
-    pub fn take(&mut self, url: &str, request: Entity) -> Option<Entity> {
-        let task = self.requests.get(request).ok()?;
-        if !self
-            .navigations
-            .get(task.stack)
-            .is_ok_and(|navigation| vmux_ecs::PageNavigationOps(*navigation).matches(task.id))
-        {
-            return None;
-        }
-        let window = self.windows.get(task.stack);
-        for (entity, spare, mut reservation) in &mut self.spares {
-            if spare.url != url || reservation.0.is_some() || self.windows.get(entity) != window {
-                continue;
-            }
-            reservation.0 = Some(request);
-            self.commands.entity(entity).remove::<(
-                WarmPageSpare,
-                Reservation,
-                PrewarmedPage,
-                SurfacePaintReady,
-                SurfacePresentationReady,
-                SurfaceTransitionReady,
-                PageIdentity,
-            )>();
-            return Some(entity);
-        }
-        None
-    }
-}
-
-#[derive(Component, Default)]
-struct Reservation(Option<Entity>);
 
 #[derive(Component)]
 #[require(PoolRetry)]

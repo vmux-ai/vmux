@@ -179,7 +179,13 @@ mod tests {
             .world_mut()
             .spawn(vmux_page::RegisteredLayoutOverlay { id: "annotation" })
             .id();
-        let layout = app.world_mut().spawn(crate::cef::LayoutCef).id();
+        let layout = app
+            .world_mut()
+            .spawn((
+                crate::cef::LayoutCef,
+                vmux_page::LayoutOverlaySlots::default(),
+            ))
+            .id();
 
         app.update();
         let slots = app

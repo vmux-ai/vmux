@@ -61,6 +61,7 @@ impl WindowShellSpawner<'_, '_> {
             .spawn((
                 VmuxWindow,
                 HostWindow(window_entity),
+                super::WindowHost(window_entity),
                 FlexViewport(window_entity),
                 Transform {
                     translation: Vec3::new(0.0, m.y * 0.5, 0.0),

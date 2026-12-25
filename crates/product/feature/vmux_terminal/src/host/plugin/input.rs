@@ -3,12 +3,12 @@ use std::time::{Duration, Instant};
 use bevy::{ecs::system::SystemParam, input::keyboard::Key, prelude::*};
 use vmux_api::input::KeyStroke;
 use vmux_api::protocol::{ClientMessage, CopyModeKey, ProcessId};
+use vmux_ecs::layout::pane::SynchronizePanes;
+use vmux_ecs::layout::tab::TabHierarchy;
 use vmux_ecs::service::ServiceRequest;
 use vmux_ecs::time::Clock;
 use vmux_ecs::{JobWake, PageMetadata};
 use vmux_feature::command::{ChordLookup, CommandInvocation, Keymap};
-use vmux_layout::pane::SynchronizePanes;
-use vmux_layout::tab::TabHierarchy;
 
 use super::TerminalPlugin;
 use super::input_codec::{BracketedPaste, KeyCodeParser, KeyStrokeCodec};
@@ -567,31 +567,34 @@ mod tests {
         app.world_mut().spawn(Keymap::default());
         let tab = app
             .world_mut()
-            .spawn((vmux_layout::tab::Tab::default(), SynchronizePanes))
+            .spawn((vmux_ecs::layout::tab::Tab::default(), SynchronizePanes))
             .id();
         let pane_a = app
             .world_mut()
-            .spawn((vmux_layout::pane::Pane, ChildOf(tab)))
+            .spawn((vmux_ecs::layout::pane::Pane, ChildOf(tab)))
             .id();
         let pane_b = app
             .world_mut()
-            .spawn((vmux_layout::pane::Pane, ChildOf(tab)))
+            .spawn((vmux_ecs::layout::pane::Pane, ChildOf(tab)))
             .id();
         let pane_exited = app
             .world_mut()
-            .spawn((vmux_layout::pane::Pane, ChildOf(tab)))
+            .spawn((vmux_ecs::layout::pane::Pane, ChildOf(tab)))
             .id();
         let stack_a = app
             .world_mut()
-            .spawn((vmux_layout::stack::Stack::default(), ChildOf(pane_a)))
+            .spawn((vmux_ecs::layout::stack::Stack::default(), ChildOf(pane_a)))
             .id();
         let stack_b = app
             .world_mut()
-            .spawn((vmux_layout::stack::Stack::default(), ChildOf(pane_b)))
+            .spawn((vmux_ecs::layout::stack::Stack::default(), ChildOf(pane_b)))
             .id();
         let stack_exited = app
             .world_mut()
-            .spawn((vmux_layout::stack::Stack::default(), ChildOf(pane_exited)))
+            .spawn((
+                vmux_ecs::layout::stack::Stack::default(),
+                ChildOf(pane_exited),
+            ))
             .id();
         let pid_a = ProcessId::new();
         let pid_b = ProcessId::new();

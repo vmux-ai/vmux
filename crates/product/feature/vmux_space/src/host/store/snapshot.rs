@@ -13,11 +13,11 @@ use bevy_window::PrimaryWindow;
 use bevy_world_serialization::{DynamicWorldBuilder, WorldFilter};
 use moonshine_save::prelude::*;
 use moonshine_save::save::{EntityFilter, SaveEvent};
+use vmux_ecs::layout::window::WindowHierarchy;
 #[cfg(test)]
 use vmux_ecs::store::WorkspaceStored;
 use vmux_ecs::store::{AutoSave, WorkspaceSaveRequest, WorkspaceStore};
 use vmux_ecs::{EntityTarget, JobWake, Uuid};
-use vmux_layout::window::WindowHierarchy;
 use vmux_path::AtomicFile;
 
 use super::commit::SnapshotCaptured;

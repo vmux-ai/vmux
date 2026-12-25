@@ -376,7 +376,9 @@ impl HoverFixture {
             let window = world
                 .spawn((Window::default(), PrimaryWindow, vmux_ecs::Active))
                 .id();
-            let root = world.spawn(HostWindow(window)).id();
+            let root = world
+                .spawn((HostWindow(window), crate::window::WindowHost(window)))
+                .id();
             let tab = world
                 .spawn((Tab::default(), LastActivatedAt(1), ChildOf(root)))
                 .id();
@@ -475,6 +477,7 @@ fn inline_command_bar_keeps_its_pane_until_closed() {
             vmux_ecs::WindowOverlay,
             vmux_ecs::OverlayShownInline,
             HostWindow(fixture.window),
+            crate::window::WindowHost(fixture.window),
             Node {
                 display: Display::Flex,
                 ..default()
@@ -521,7 +524,7 @@ fn overlay_input_preserves_selection_and_consumes_modal_clicks() {
                 .app
                 .world_mut()
                 .entity_mut(overlay)
-                .insert(HostWindow(owner));
+                .insert((HostWindow(owner), crate::window::WindowHost(owner)));
         }
         fixture.app.update();
         if scope >= 2 {

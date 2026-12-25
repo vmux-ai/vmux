@@ -318,8 +318,14 @@ fn registered_open_keeps_another_windows_ready_spare() {
     ));
     let a = app.world_mut().spawn_empty().id();
     let b = app.world_mut().spawn_empty().id();
-    let root_a = app.world_mut().spawn(HostWindow(a)).id();
-    let root_b = app.world_mut().spawn(HostWindow(b)).id();
+    let root_a = app
+        .world_mut()
+        .spawn((HostWindow(a), crate::window::WindowHost(a)))
+        .id();
+    let root_b = app
+        .world_mut()
+        .spawn((HostWindow(b), crate::window::WindowHost(b)))
+        .id();
     let id = PageOpenId::new();
     let stack = app
         .world_mut()
@@ -363,7 +369,7 @@ fn removing_an_empty_retry_pool_replenishes_in_the_remaining_window() {
     let root_b = fixture
         .app
         .world_mut()
-        .spawn((VmuxWindow, HostWindow(b)))
+        .spawn((VmuxWindow, HostWindow(b), crate::window::WindowHost(b)))
         .id();
     fixture.advance(0);
     fixture.fail();

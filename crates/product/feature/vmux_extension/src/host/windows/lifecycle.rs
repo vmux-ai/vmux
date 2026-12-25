@@ -2,8 +2,8 @@ use std::collections::HashSet;
 
 use bevy::prelude::*;
 use bevy::window::{MonitorSelection, WindowMode, WindowPosition};
+use vmux_ecs::layout::stack::{CloseStackRequest, Stack};
 use vmux_ecs::{LastActivatedAt, PageMetadata, PipelinePlugin, PresentSet};
-use vmux_layout::stack::{CloseStackRequest, Stack};
 
 use crate::platform::{ExtensionPlatform, Host};
 
@@ -56,7 +56,7 @@ fn spawn(mut commands: Commands) {
 fn open(
     mut requests: MessageReader<OpenExtensionWindowRequest>,
     mut popup_requests: MessageWriter<popup::OpenRequest>,
-    mut stack_requests: MessageWriter<vmux_layout::stack::OpenRequest>,
+    mut stack_requests: MessageWriter<vmux_ecs::OpenRequest>,
 ) {
     for request in requests.read() {
         let mut urls = request.urls.iter().cloned();
@@ -73,22 +73,22 @@ fn open(
                         host_window_id: request.host_window_id,
                     });
                 } else {
-                    stack_requests.write(vmux_layout::stack::OpenRequest {
+                    stack_requests.write(vmux_ecs::OpenRequest {
                         url: Some(url),
-                        policy: vmux_layout::stack::OpenPolicy::ReplaceStartup,
+                        policy: vmux_ecs::OpenPolicy::ReplaceStartup,
                     });
                 }
             } else {
-                stack_requests.write(vmux_layout::stack::OpenRequest {
+                stack_requests.write(vmux_ecs::OpenRequest {
                     url: None,
-                    policy: vmux_layout::stack::OpenPolicy::ReplaceStartup,
+                    policy: vmux_ecs::OpenPolicy::ReplaceStartup,
                 });
             }
         }
         for url in urls {
-            stack_requests.write(vmux_layout::stack::OpenRequest {
+            stack_requests.write(vmux_ecs::OpenRequest {
                 url,
-                policy: vmux_layout::stack::OpenPolicy::ReplaceStartup,
+                policy: vmux_ecs::OpenPolicy::ReplaceStartup,
             });
         }
     }

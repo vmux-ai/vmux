@@ -704,7 +704,10 @@ impl HistoryLifecycleFixture {
         let window = app.world_mut().spawn(bevy::window::Window::default()).id();
         let stack = app
             .world_mut()
-            .spawn(bevy_cef::prelude::HostWindow(window))
+            .spawn((
+                bevy_cef::prelude::HostWindow(window),
+                vmux_layout::window::WindowHost(window),
+            ))
             .id();
         let surface = app
             .world_mut()

@@ -4,23 +4,13 @@ use bevy_cef::prelude::*;
 use vmux_api::PageIcon;
 use vmux_api::VmuxRoute;
 use vmux_ecs::launcher::RendersLauncherPanel;
+pub use vmux_ecs::layout::surface::{
+    Browser, HostedPageBundle, HostedSurface, LayoutCef, Loading, NavigationState, ReloadRevision,
+};
+use vmux_ecs::layout::window::WindowHost;
 use vmux_ecs::page::{HostsPage, PageManifest, PagePlacement};
 use vmux_ecs::{PageMetadata, Url};
 use vmux_flex::prelude::*;
-
-#[derive(Component)]
-#[require(ZoomLevel)]
-pub struct Browser;
-
-#[derive(Component)]
-#[require(
-    crate::LayoutUiStateUpdates,
-    ReloadRevision,
-    crate::overlay::LayoutOverlayDismissRevision,
-    vmux_ecs::UiState<vmux_api::annotation::AnnotationUiState>,
-    vmux_page::LayoutOverlaySlots
-)]
-pub struct LayoutCef;
 
 #[derive(Bundle)]
 pub struct LayoutCefBundle {
@@ -29,6 +19,12 @@ pub struct LayoutCefBundle {
     pub renders_launcher: RendersLauncherPanel,
     pub metadata: PageMetadata,
     pub host_window: HostWindow,
+    pub window_host: WindowHost,
+    pub ui_state: crate::LayoutUiStateUpdates,
+    pub reload_revision: ReloadRevision,
+    pub dismiss_revision: crate::overlay::LayoutOverlayDismissRevision,
+    pub annotation_ui_state: vmux_ecs::UiState<vmux_api::annotation::AnnotationUiState>,
+    pub overlay_slots: vmux_page::LayoutOverlaySlots,
     pub node: Node,
     pub transform: Transform,
     pub visibility: Visibility,
@@ -46,6 +42,12 @@ impl LayoutCefBundle {
                 ..Default::default()
             },
             host_window: HostWindow(host_window),
+            window_host: WindowHost(host_window),
+            ui_state: crate::LayoutUiStateUpdates::default(),
+            reload_revision: ReloadRevision::default(),
+            dismiss_revision: crate::overlay::LayoutOverlayDismissRevision::default(),
+            annotation_ui_state: vmux_ecs::UiState::default(),
+            overlay_slots: vmux_page::LayoutOverlaySlots::default(),
             node: Node {
                 width: Val::Percent(100.0),
                 height: Val::Percent(100.0),
@@ -60,20 +62,6 @@ impl LayoutCefBundle {
     }
 }
 
-#[derive(Component, Default)]
-pub struct ReloadRevision(pub u64);
-
-#[derive(Component)]
-#[component(storage = "SparseSet")]
-pub struct Loading;
-
-#[derive(Component, Clone, Debug, Reflect, Default)]
-#[reflect(Component)]
-pub struct NavigationState {
-    pub can_go_back: bool,
-    pub can_go_forward: bool,
-}
-
 #[derive(SystemSet, Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum LayoutCefStateSet {
     Apply,
@@ -84,7 +72,16 @@ pub struct LayoutCefPlugin;
 
 impl Plugin for LayoutCefPlugin {
     fn build(&self, app: &mut App) {
-        app.configure_sets(
+        app.register_required_components::<Browser, ZoomLevel>()
+            .register_required_components::<LayoutCef, crate::LayoutUiStateUpdates>()
+            .register_required_components::<LayoutCef, ReloadRevision>()
+            .register_required_components::<LayoutCef, crate::overlay::LayoutOverlayDismissRevision>()
+            .register_required_components::<
+                LayoutCef,
+                vmux_ecs::UiState<vmux_api::annotation::AnnotationUiState>,
+            >()
+            .register_required_components::<LayoutCef, vmux_page::LayoutOverlaySlots>()
+            .configure_sets(
             Update,
             (
                 vmux_ecs::LayoutSet::CefStateApply,
@@ -217,53 +214,6 @@ impl BrowserBundle {
             },
             source: WebviewSource::new(url),
             resolved_uri: ResolvedWebviewUri(url.to_string()),
-            size: WebviewSize(Vec2::new(1280.0, 720.0)),
-            transform: Transform::default(),
-            node: Node {
-                position_type: PositionType::Absolute,
-                left: Val::Px(0.0),
-                right: Val::Px(0.0),
-                top: Val::Px(0.0),
-                bottom: Val::Px(0.0),
-                ..default()
-            },
-            visibility: Visibility::Visible,
-        }
-    }
-}
-
-#[derive(Bundle)]
-pub struct HostedPageBundle {
-    pub browser: Browser,
-    pub(crate) surface: crate::hosted_page::Surface,
-    pub windowed: WebviewWindowed,
-    pub opaque_background: WebviewOpaqueWindowedBackground,
-    pub hosts_page: HostsPage,
-    pub metadata: PageMetadata,
-    pub size: WebviewSize,
-    pub transform: Transform,
-    pub node: Node,
-    pub visibility: Visibility,
-}
-
-impl HostedPageBundle {
-    pub fn new(url: &str, title: &str) -> Self {
-        Self::with_icon(url, title, PageIcon::None)
-    }
-
-    pub fn with_icon(url: &str, title: &str, icon: PageIcon) -> Self {
-        Self {
-            browser: Browser,
-            surface: crate::hosted_page::Surface::new(url),
-            windowed: WebviewWindowed,
-            opaque_background: WebviewOpaqueWindowedBackground,
-            hosts_page: HostsPage,
-            metadata: PageMetadata {
-                title: title.to_string(),
-                url: url.to_string(),
-                icon,
-                bg_color: None,
-            },
             size: WebviewSize(Vec2::new(1280.0, 720.0)),
             transform: Transform::default(),
             node: Node {

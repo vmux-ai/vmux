@@ -1,17 +1,12 @@
 use bevy::ecs::system::SystemParam;
 use bevy::prelude::*;
+pub use vmux_ecs::layout::pane::SiblingDirection;
 use vmux_ecs::terminal::{ProcessExited, Terminal};
 
 use crate::cef::Browser;
 use crate::hosted_page::StackSurface;
 use crate::pane::LeafPane;
 use crate::stack::{LayoutFocus, LiveStack};
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum SiblingDirection {
-    Previous,
-    Next,
-}
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum BrowserTargetKind {

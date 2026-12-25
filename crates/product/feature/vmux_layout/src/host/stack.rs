@@ -1,19 +1,17 @@
-use bevy::ecs::query::QueryFilter;
 use bevy::ecs::system::{Commands, SystemParam};
 use bevy::prelude::*;
 use bevy::window::{ClosingWindow, PrimaryWindow};
-use moonshine_save::prelude::*;
 use vmux_ecs::LastActivatedAt;
+pub use vmux_ecs::layout::stack::{LiveStack, Stack};
 use vmux_ecs::page::{PageManifest, PageManifestMetadata, PagePlacement};
 use vmux_ecs::store::WorkspaceStoredPlugin;
 pub use vmux_ecs::workspace::{ComputeFocusSet, StackCommandSet};
 use vmux_ecs::{PageMetadata, PageOpenRequest, PageOpenTarget};
 #[cfg(test)]
 use vmux_feature::manifest::FeaturePlugin;
-use vmux_flex::prelude::*;
 
 pub use crate::active_pane::FocusedStack;
-use crate::presentation::{Projection, Retiring, Transition};
+use crate::presentation::{Projection, Transition};
 
 use super::command::LayoutRequestSet;
 use close::ClosePlugin;
@@ -37,54 +35,55 @@ impl Plugin for StackPlugin {
     fn build(&self, app: &mut App) {
         #[cfg(test)]
         app.add_plugins(FeaturePlugin::new(crate::Feature::MANIFEST));
-        app.add_plugins(vmux_feature::command::CommandMessagePlugin {
-            registrations: &[OpenCommandRequest::COMMAND_MESSAGE],
-        })
-        .add_message::<OpenRequest>()
-        .add_message::<OpenCommandRequest>()
-        .add_message::<PageOpenRequest>()
-        .add_plugins(WorkspaceStoredPlugin::<Stack>::default())
-        .configure_sets(
-            Update,
-            (OpenPhase, ClosePhase, FocusPhase, ShiftPhase)
-                .chain()
-                .in_set(StackCommandSet)
-                .in_set(LayoutRequestSet::Handle),
-        )
-        .configure_sets(
-            Update,
-            CloseStackSet
-                .after(ClosePhase)
-                .in_set(LayoutRequestSet::Handle),
-        )
-        .add_plugins((ClosePlugin, FocusPlugin))
-        .add_systems(
-            Startup,
-            open_startup_url_if_no_stacks
-                .in_set(crate::LayoutStartupSet::Post)
-                .in_set(OpenStartupPageSet),
-        )
-        .add_systems(
-            Update,
-            (forward_open_command, open).chain().in_set(OpenPhase),
-        )
-        .add_systems(
-            Update,
-            bevy::ecs::schedule::ApplyDeferred
-                .after(LayoutRequestSet::Handle)
-                .before(ComputeFocusSet),
-        )
-        .add_systems(
-            Update,
-            open_startup_url_if_no_stacks
-                .in_set(OpenStartupPageSet)
-                .after(crate::window::WindowShellSet)
-                .after(crate::window::TabLayoutSpawnSet)
-                .after(LayoutRequestSet::Handle)
-                .before(crate::active::ActiveSystemSet::Descendants)
-                .before(ComputeFocusSet)
-                .before(vmux_ecs::PageOpenSet::ResolveTarget),
-        );
+        app.register_required_components::<Stack, Transform>()
+            .add_plugins(vmux_feature::command::CommandMessagePlugin {
+                registrations: &[OpenCommandRequest::COMMAND_MESSAGE],
+            })
+            .add_message::<OpenRequest>()
+            .add_message::<OpenCommandRequest>()
+            .add_message::<PageOpenRequest>()
+            .add_plugins(WorkspaceStoredPlugin::<Stack>::default())
+            .configure_sets(
+                Update,
+                (OpenPhase, ClosePhase, FocusPhase, ShiftPhase)
+                    .chain()
+                    .in_set(StackCommandSet)
+                    .in_set(LayoutRequestSet::Handle),
+            )
+            .configure_sets(
+                Update,
+                CloseStackSet
+                    .after(ClosePhase)
+                    .in_set(LayoutRequestSet::Handle),
+            )
+            .add_plugins((ClosePlugin, FocusPlugin))
+            .add_systems(
+                Startup,
+                open_startup_url_if_no_stacks
+                    .in_set(crate::LayoutStartupSet::Post)
+                    .in_set(OpenStartupPageSet),
+            )
+            .add_systems(
+                Update,
+                (forward_open_command, open).chain().in_set(OpenPhase),
+            )
+            .add_systems(
+                Update,
+                bevy::ecs::schedule::ApplyDeferred
+                    .after(LayoutRequestSet::Handle)
+                    .before(ComputeFocusSet),
+            )
+            .add_systems(
+                Update,
+                open_startup_url_if_no_stacks
+                    .in_set(OpenStartupPageSet)
+                    .after(crate::window::WindowShellSet)
+                    .after(crate::window::TabLayoutSpawnSet)
+                    .after(LayoutRequestSet::Handle)
+                    .before(crate::active::ActiveSystemSet::Descendants)
+                    .before(ComputeFocusSet)
+                    .before(vmux_ecs::PageOpenSet::ResolveTarget),
+            );
     }
 }
 
@@ -105,45 +104,6 @@ pub(super) struct FocusPhase;
 
 #[derive(SystemSet, Debug, Clone, PartialEq, Eq, Hash)]
 pub(super) struct ShiftPhase;
-
-#[derive(Component, Reflect, Default)]
-#[reflect(Component)]
-#[type_path = "vmux_desktop::layout::stack"]
-#[require(
-    Save,
-    LastActivatedAt,
-    crate::presentation::Layer,
-    crate::page_slot::Current
-)]
-pub struct Stack {
-    pub scroll_x: f32,
-    pub scroll_y: f32,
-}
-
-#[derive(QueryFilter)]
-pub struct LiveStack {
-    _stack: With<Stack>,
-    _not_retiring: Without<Retiring>,
-}
-
-impl Stack {
-    pub fn bundle() -> impl Bundle {
-        (
-            Self::default(),
-            crate::page_slot::Current::default(),
-            PageMetadata::default(),
-            Transform::default(),
-            Node {
-                position_type: PositionType::Absolute,
-                left: Val::Px(0.0),
-                right: Val::Px(0.0),
-                top: Val::Px(0.0),
-                bottom: Val::Px(0.0),
-                ..default()
-            },
-        )
-    }
-}
 
 fn forward_open_command(
     mut commands: MessageReader<OpenCommandRequest>,

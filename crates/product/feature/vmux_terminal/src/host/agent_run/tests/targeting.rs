@@ -3,12 +3,13 @@ use std::path::PathBuf;
 use bevy::prelude::*;
 use vmux_api::open_target::PaneDirection;
 use vmux_api::protocol::ProcessId;
+use vmux_ecs::layout::LayoutContractPlugin;
+use vmux_ecs::layout::pane::{
+    Pane, PlaceStackRequest, PlacementCommitSet, SpawnCounter, SpawnSeq, StackPlaced,
+};
+use vmux_ecs::layout::stack::Stack;
+use vmux_ecs::layout::tab::Tab;
 use vmux_ecs::{LastActivatedAt, PageMetadata};
-use vmux_layout::LayoutContractPlugin;
-use vmux_layout::pane::{Pane, SpawnCounter, SpawnSeq};
-use vmux_layout::placement::{PlaceStackRequest, PlacementCommitSet, PlacementPlugin, StackPlaced};
-use vmux_layout::stack::Stack;
-use vmux_layout::tab::Tab;
 
 use super::super::targeting::{
     AgentPanes, AgentTerminalRegion, NextPaneSpawnSequence, RunTerminalCandidate, RunTerminals,
@@ -333,7 +334,7 @@ fn split_run_pane_becomes_newest_for_followup_placement() {
     let mut app = App::new();
     app.add_plugins((MinimalPlugins, LayoutContractPlugin))
         .init_resource::<SplitRunPaneOutput>()
-        .add_plugins(PlacementPlugin)
+        .add_plugins(crate::host::plugin::attach::test_placement::TestPlacementPlugin)
         .add_observer(split_run_placed)
         .add_systems(Update, split_run_pane.before(PlacementCommitSet));
 

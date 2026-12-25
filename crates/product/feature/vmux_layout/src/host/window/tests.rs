@@ -407,8 +407,14 @@ fn window_scope_rejects_unowned_and_foreign_entities() {
     let mut app = App::new();
     let first_window = app.world_mut().spawn_empty().id();
     let second_window = app.world_mut().spawn_empty().id();
-    let first_root = app.world_mut().spawn(HostWindow(first_window)).id();
-    let second_root = app.world_mut().spawn(HostWindow(second_window)).id();
+    let first_root = app
+        .world_mut()
+        .spawn((HostWindow(first_window), WindowHost(first_window)))
+        .id();
+    let second_root = app
+        .world_mut()
+        .spawn((HostWindow(second_window), WindowHost(second_window)))
+        .id();
     let first_space = app
         .world_mut()
         .spawn((
@@ -469,11 +475,19 @@ fn pane_gap_is_scoped_to_each_window() {
     let second_window = app.world_mut().spawn_empty().id();
     let first_root = app
         .world_mut()
-        .spawn((VmuxWindow, HostWindow(first_window)))
+        .spawn((
+            VmuxWindow,
+            HostWindow(first_window),
+            WindowHost(first_window),
+        ))
         .id();
     let second_root = app
         .world_mut()
-        .spawn((VmuxWindow, HostWindow(second_window)))
+        .spawn((
+            VmuxWindow,
+            HostWindow(second_window),
+            WindowHost(second_window),
+        ))
         .id();
     let first_column = app
         .world_mut()

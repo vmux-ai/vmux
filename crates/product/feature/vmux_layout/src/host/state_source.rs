@@ -1,9 +1,8 @@
-use std::marker::PhantomData;
-
 use bevy::ecs::system::SystemParam;
 use bevy::prelude::*;
 use bevy_cef::prelude::Browsers;
 use vmux_api::bookmark::BookmarkStateEvent;
+pub use vmux_ecs::layout::{LayoutGeometryRevision, ProjectionReceipt, StateRevision};
 use vmux_ecs::page::PageReady;
 use vmux_ecs::ui::UiIpcReady;
 use vmux_ecs::{CascadeRemovePlugin, PageIdentity, PageMetadata};
@@ -136,19 +135,6 @@ fn spawn_revision(mut commands: Commands) {
     ));
 }
 
-#[derive(Component, Default)]
-pub struct StateRevision(pub u64);
-
-#[derive(Component, Default)]
-pub struct LayoutGeometryRevision(pub u64);
-
-#[derive(Component)]
-pub struct ProjectionReceipt<T: Send + Sync + 'static> {
-    revision: u64,
-    body: String,
-    payload: PhantomData<fn() -> T>,
-}
-
 #[derive(SystemParam)]
 pub struct LayoutDelivery<'w, 's> {
     browsers: Option<NonSend<'w, Browsers>>,
@@ -234,11 +220,7 @@ impl<T: Send + Sync + 'static> LayoutProjection<'_, '_, T> {
             target.page_ready_changed || previous.is_none_or(|previous| previous.body != body);
         self.commands
             .entity(target.entity)
-            .insert(ProjectionReceipt::<T> {
-                revision: target.revision,
-                body,
-                payload: PhantomData,
-            });
+            .insert(ProjectionReceipt::<T>::new(target.revision, body));
         changed
     }
 }
@@ -276,7 +258,10 @@ mod tests {
                 },
             );
         let window = app.world_mut().spawn((Window::default(), Active)).id();
-        let root = app.world_mut().spawn(HostWindow(window)).id();
+        let root = app
+            .world_mut()
+            .spawn((HostWindow(window), crate::window::WindowHost(window)))
+            .id();
         app.world_mut()
             .spawn((LayoutCef, PageReady {}, UiIpcReady, ChildOf(root)));
         let tab = app

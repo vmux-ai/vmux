@@ -54,7 +54,7 @@ impl Plugin for ProjectPagePlugin {
             ProjectFormPlugin,
         ))
         .add_message::<vmux_ecs::NewTabRequest>()
-        .add_message::<vmux_layout::stack::OpenRequest>()
+        .add_message::<vmux_ecs::OpenRequest>()
         .add_plugins(UiIpcEventPlugin::<(
             ProjectCreateRequest,
             ProjectImportRequest,
@@ -211,8 +211,8 @@ struct ProjectSources<'w, 's> {
 
 #[derive(SystemParam)]
 struct ProjectCollectionViews<'w, 's> {
-    hierarchy: vmux_layout::space::SpaceHierarchy<'w, 's>,
-    values: Query<'w, 's, &'static vmux_ecs::CollectionView, With<vmux_layout::space::Space>>,
+    hierarchy: vmux_ecs::layout::space::SpaceHierarchy<'w, 's>,
+    values: Query<'w, 's, &'static vmux_ecs::CollectionView, With<vmux_ecs::layout::space::Space>>,
 }
 
 impl ProjectCollectionViews<'_, '_> {

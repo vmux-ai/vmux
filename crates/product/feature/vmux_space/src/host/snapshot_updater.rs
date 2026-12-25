@@ -1,14 +1,14 @@
 use bevy_app::prelude::*;
-#[cfg(test)]
-use bevy_cef::prelude::HostWindow;
 use bevy_ecs::prelude::*;
 #[cfg(test)]
 use bevy_window::Window;
+use vmux_ecs::layout::space::Space;
+#[cfg(test)]
+use vmux_ecs::layout::space::SpaceId;
+#[cfg(test)]
+use vmux_ecs::layout::window::WindowHost;
 use vmux_ecs::{DomainSet, PipelinePlugin};
 use vmux_feature::command::CommandBarContextSnapshot;
-use vmux_layout::space::Space;
-#[cfg(test)]
-use vmux_layout::space::SpaceId;
 
 pub struct SnapshotPlugin;
 
@@ -29,8 +29,8 @@ fn spawn(mut commands: Commands) {
 
 fn update(
     spaces: Query<(Entity, &Name, Has<vmux_ecs::Active>), With<Space>>,
-    focused_window: vmux_layout::window::FocusedWindow,
-    hierarchy: vmux_layout::window::WindowHierarchy,
+    focused_window: vmux_ecs::layout::window::FocusedWindow,
+    hierarchy: vmux_ecs::layout::window::WindowHierarchy,
     mut state: Single<&mut CommandBarContextSnapshot>,
 ) {
     let mut label = String::new();
@@ -65,7 +65,7 @@ mod tests {
                 .world_mut()
                 .spawn((Window::default(), vmux_ecs::Active))
                 .id();
-            let root = app.world_mut().spawn(HostWindow(window)).id();
+            let root = app.world_mut().spawn(WindowHost(window)).id();
             let main = app.world_mut().spawn(ChildOf(root)).id();
             app.world_mut().spawn((
                 Space,
@@ -148,7 +148,7 @@ mod tests {
             .id();
         let second_window = app.world_mut().spawn(Window::default()).id();
         for (window, id) in [(first_window, "first"), (second_window, "second")] {
-            let root = app.world_mut().spawn(HostWindow(window)).id();
+            let root = app.world_mut().spawn(WindowHost(window)).id();
             let main = app.world_mut().spawn(ChildOf(root)).id();
             app.world_mut().spawn((
                 Space,

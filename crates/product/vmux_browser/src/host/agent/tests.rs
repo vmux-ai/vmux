@@ -40,6 +40,7 @@ impl ModalFixture {
             .spawn((
                 vmux_layout::LayoutCef,
                 bevy_cef::prelude::HostWindow(window),
+                vmux_layout::window::WindowHost(window),
                 vmux_ecs::PageMetadata {
                     url: "vmux://layout/".into(),
                     ..Default::default()
@@ -73,6 +74,7 @@ impl ModalFixture {
                 vmux_ecs::browser::BrowserAuthTarget { source: session },
                 ChildOf(stack),
                 bevy_cef::prelude::HostWindow(window),
+                vmux_layout::window::WindowHost(window),
                 vmux_ecs::PageMetadata {
                     url: "vmux://start/onboarding/agent".into(),
                     title: "Setup Mistral Vibe".into(),

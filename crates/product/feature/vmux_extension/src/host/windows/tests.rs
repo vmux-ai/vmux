@@ -1,7 +1,7 @@
 use serde_json::{Value, json};
 use vmux_ecs::LastActivatedAt;
 use vmux_ecs::PageMetadata;
-use vmux_layout::stack::{CloseStackRequest, Stack};
+use vmux_ecs::layout::stack::{CloseStackRequest, Stack};
 
 use crate::host::bridge::BridgeAuthorization;
 use crate::host::manager_page::popup;
@@ -27,7 +27,7 @@ impl Fixture {
         ))
         .add_message::<popup::OpenRequest>()
         .add_message::<popup::CloseRequest>()
-        .add_message::<vmux_layout::stack::OpenRequest>()
+        .add_message::<vmux_ecs::OpenRequest>()
         .add_message::<CloseStackRequest>()
         .add_message::<ExtensionModelEvent>();
         app.world_mut().spawn(model);

@@ -8,8 +8,8 @@ use vmux_api::service::{
 };
 use vmux_ecs::LastActivatedAt;
 use vmux_ecs::UiEvent;
+use vmux_ecs::layout::stack::{ActiveTabParam, CloseStackRequest, LayoutFocus, Stack};
 use vmux_ecs::service::ServiceRequest;
-use vmux_layout::stack::{ActiveTabParam, CloseStackRequest, LayoutFocus, Stack};
 
 use super::process::ServiceProcess;
 use super::{ProcessMonitor, ProcessMonitorDirty, ProcessMonitorView, ProcessMonitorViewDirty};

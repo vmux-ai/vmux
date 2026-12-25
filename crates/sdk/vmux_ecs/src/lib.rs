@@ -179,6 +179,8 @@ mod job_wake;
 pub mod knowledge;
 #[cfg(feature = "contracts")]
 pub mod launcher;
+#[cfg(all(host, feature = "host"))]
+pub mod layout;
 mod lease;
 #[cfg(feature = "contracts")]
 pub mod notify;
@@ -194,6 +196,7 @@ pub mod page_location;
 pub mod page_metadata;
 #[cfg(all(host, feature = "headless-host"))]
 pub mod page_open;
+pub mod pane;
 pub mod pipeline;
 mod platform;
 mod primitives;
@@ -322,6 +325,18 @@ mod tests {
         {
             assert_sparse_set::<crate::OverlayShownInline>(&mut world);
             assert_sparse_set::<crate::page::PrewarmedPage>(&mut world);
+            assert_sparse_set::<crate::layout::CloseRequiresConfirmation>(&mut world);
+            assert_sparse_set::<crate::layout::Loading>(&mut world);
+            assert_sparse_set::<crate::layout::CurrentSpace>(&mut world);
+            assert_sparse_set::<crate::layout::SynchronizePanes>(&mut world);
+            assert_sparse_set::<crate::layout::Retiring>(&mut world);
+            assert_sparse_set::<crate::layout::SurfacePaintReady>(&mut world);
+            assert_sparse_set::<crate::layout::SurfacePresentationReady>(&mut world);
+            assert_sparse_set::<crate::layout::SurfaceTransitionReady>(&mut world);
+            assert_sparse_set::<crate::layout::SurfaceHandoffFailed>(&mut world);
+            assert_sparse_set::<crate::layout::SurfaceBlocked>(&mut world);
+            assert_sparse_set::<crate::layout::SurfaceInteractionRestore>(&mut world);
+            assert_sparse_set::<crate::layout::RetiredSurface>(&mut world);
         }
 
         #[cfg(feature = "ui")]

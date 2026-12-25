@@ -7,8 +7,9 @@ use vmux_api::extension::{
     ExtensionPopupEvent, ExtensionPopupOpenRequest,
 };
 use vmux_browser::PopupBounds as ExtensionPopupBounds;
-use vmux_ecs::{KeyboardOwner, UiIpcEventPlugin, UiStateWrite};
-use vmux_layout::{LayoutCef, state::LayoutUiState};
+use vmux_ecs::layout::projection::ExtensionPopupProjection;
+use vmux_ecs::layout::surface::LayoutCef;
+use vmux_ecs::{KeyboardOwner, UiIpcEventPlugin};
 
 use super::super::model::{ExtensionModel, ExtensionPopup, ExtensionWindowId};
 use super::super::windows::{PopupWindows, WindowRequestSet};
@@ -195,15 +196,13 @@ impl PopupHost<'_, '_> {
             return;
         }
         self.commands
-            .trigger(UiStateWrite::<LayoutUiState>::from_event(
-                owner,
-                &ExtensionPopupEvent {
-                    id: entry.id,
-                    name: entry.name,
-                    icon: entry.icon,
-                    anchor,
-                },
-            ));
+            .entity(owner)
+            .insert(ExtensionPopupProjection(ExtensionPopupEvent {
+                id: entry.id,
+                name: entry.name,
+                icon: entry.icon,
+                anchor,
+            }));
     }
 
     fn resolve_popup_window_id(
@@ -291,10 +290,8 @@ fn close(mut requests: MessageReader<CloseRequest>, mut host: PopupHost) {
         for (entity, owner) in targets {
             host.retire(entity, Some(request.window_id));
             host.commands
-                .trigger(UiStateWrite::<LayoutUiState>::from_event(
-                    owner,
-                    &ExtensionPopupEvent::default(),
-                ));
+                .entity(owner)
+                .insert(ExtensionPopupProjection(ExtensionPopupEvent::default()));
         }
     }
 }

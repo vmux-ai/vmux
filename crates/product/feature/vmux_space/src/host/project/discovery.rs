@@ -7,12 +7,12 @@ use bevy_ecs::prelude::*;
 use vmux_ecs::Cwd;
 #[cfg(test)]
 use vmux_ecs::event::ProjectRow;
+use vmux_ecs::layout::space::{Space, SpaceHierarchy, SpaceId};
+use vmux_ecs::layout::tab::{Tab, TabWorkspace, TabWorktree};
 use vmux_feature::command::CommandBarProjectRoots;
 use vmux_feature::settings::SettingsSaveRequest;
 use vmux_git::worktree::{CheckoutInfo, LinkedRepoRoot};
 use vmux_git::{GitRuntime, GitTask};
-use vmux_layout::space::{Space, SpaceHierarchy, SpaceId};
-use vmux_layout::tab::{Tab, TabWorkspace, TabWorktree};
 use vmux_project::Registered;
 
 use super::super::plugin::SpaceStartupSyncSet;

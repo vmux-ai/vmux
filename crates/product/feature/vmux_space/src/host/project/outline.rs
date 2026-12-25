@@ -6,13 +6,13 @@ use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
 use moonshine_save::prelude::Save;
 use vmux_ecs::event::{ProjectNavigation, ProjectRow, ProjectRowKind, ProjectTreeToggle};
+use vmux_ecs::layout::space::SpaceOfPane;
+use vmux_ecs::layout::window::WindowScope;
 use vmux_ecs::page::PageReady;
 use vmux_ecs::{DomainSet, PageMetadata, PipelinePlugin, UiStateWrite};
 use vmux_feature::command::CommandBarProjectRoots;
 use vmux_git::state::{GitProjects, GitUiState};
 use vmux_git::{GIT_PAGE_URL, GitPlugin};
-use vmux_layout::space::SpaceOfPane;
-use vmux_layout::window::WindowScope;
 
 use super::SpaceProjects;
 use super::discovery::ProjectScanSet;
@@ -41,7 +41,7 @@ fn tree_toggle(
     trigger: On<vmux_ecs::UiEvent<ProjectTreeToggle>>,
     space_of_pane: SpaceOfPane,
     scope: WindowScope,
-    space_ids: Query<&vmux_layout::space::SpaceId>,
+    space_ids: Query<&vmux_ecs::layout::space::SpaceId>,
     settings: crate::settings::SpaceConfigRead,
     mut expanded: Query<&mut ExpandedProjectDirs>,
     mut commands: Commands,

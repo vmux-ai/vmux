@@ -4,10 +4,10 @@ use bevy::ecs::relationship::Relationship;
 use bevy::prelude::*;
 use vmux_api::protocol::ProcessId;
 use vmux_ecs::PageMetadata;
+use vmux_ecs::layout::pane::{Pane, PaneSplit, SpawnCounter, SpawnSeq};
+use vmux_ecs::layout::stack::Stack;
+use vmux_ecs::layout::tab::Tab;
 use vmux_ecs::space::WorkspaceCwd;
-use vmux_layout::pane::{Pane, PaneSplit, SpawnCounter, SpawnSeq};
-use vmux_layout::stack::Stack;
-use vmux_layout::tab::Tab;
 
 use crate::launch::TerminalLaunch;
 use crate::{AgentRunTerminal, LiveTerminal, Terminal};

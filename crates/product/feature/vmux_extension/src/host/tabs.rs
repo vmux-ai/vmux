@@ -123,7 +123,7 @@ fn get(
 
 fn create(
     requests: Query<(Entity, &ExtensionRequest, &CreateMethod), Added<CreateMethod>>,
-    mut stack: MessageWriter<vmux_layout::stack::OpenRequest>,
+    mut stack: MessageWriter<vmux_ecs::OpenRequest>,
 ) -> Vec<(Entity, Result<Value, ExtensionApiError>)> {
     let mut outcomes = Vec::new();
     for (entity, pending, method) in &requests {
@@ -137,9 +137,9 @@ fn create(
             })
             .filter(|url| !url.is_empty());
         let open = match raw_url {
-            None => Ok(vmux_layout::stack::OpenRequest {
+            None => Ok(vmux_ecs::OpenRequest {
                 url: None,
-                policy: vmux_layout::stack::OpenPolicy::ReplaceStartup,
+                policy: vmux_ecs::OpenPolicy::ReplaceStartup,
             }),
             Some(url) => {
                 let extension_id = pending.request.caller_context.extension_id();
@@ -151,14 +151,14 @@ fn create(
                         ExtensionApiError::new("invalid_url", "extension page URL is invalid")
                     });
                 parsed.and_then(|parsed| match parsed.scheme() {
-                    "http" | "https" => Ok(vmux_layout::stack::OpenRequest {
+                    "http" | "https" => Ok(vmux_ecs::OpenRequest {
                         url: Some(parsed.to_string()),
-                        policy: vmux_layout::stack::OpenPolicy::ReplaceStartup,
+                        policy: vmux_ecs::OpenPolicy::ReplaceStartup,
                     }),
                     "chrome-extension" if parsed.host_str() == Some(extension_id) => {
-                        Ok(vmux_layout::stack::OpenRequest {
+                        Ok(vmux_ecs::OpenRequest {
                             url: Some(parsed.to_string()),
-                            policy: vmux_layout::stack::OpenPolicy::ReplaceStartup,
+                            policy: vmux_ecs::OpenPolicy::ReplaceStartup,
                         })
                     }
                     _ => Err(ExtensionApiError::new(
@@ -377,7 +377,7 @@ mod tests {
                 super::super::method::ExtensionMethodRuntimePlugin,
                 ExtensionTabsPlugin,
             ))
-            .add_message::<vmux_layout::stack::OpenRequest>();
+            .add_message::<vmux_ecs::OpenRequest>();
             app.world_mut().spawn(model);
             Self { app }
         }

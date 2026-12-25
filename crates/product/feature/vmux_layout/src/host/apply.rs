@@ -317,7 +317,7 @@ fn serve_snapshot_requests(
         {
             match TargetSpec::parse(raw_target)
                 .map_err(|error| error.to_string())
-                .and_then(|spec| targets.resolve(&spec, request.anchor))
+                .and_then(|spec| targets.resolve(&spec, request.anchor).map_err(String::from))
             {
                 Ok(resolved) => (resolved.space, Some(ResolvedTarget::from(&resolved))),
                 Err(error) => {

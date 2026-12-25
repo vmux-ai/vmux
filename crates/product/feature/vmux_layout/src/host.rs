@@ -11,6 +11,11 @@ pub use stack::{CloseStackReason, CloseStackRequest};
 pub use store::{LayoutRestoreCommitted, LayoutRestoreRequest, LayoutStoreSet};
 pub use vmux_ecs::ContributedCommandChosen;
 pub use vmux_ecs::launcher::LauncherDismissRequest;
+pub use vmux_ecs::layout::{
+    BrowserGoBackRequest, BrowserGoForwardRequest, BrowserNavigateRequest,
+    CloseRequiresConfirmation, OpenInNewStackRequest, TabLayoutSpawnContent, TabLayoutSpawnRequest,
+    TerminalLayoutSpawnRequest,
+};
 pub use webview_reveal::PendingWebviewReveal;
 
 pub mod active;
@@ -64,70 +69,6 @@ pub struct Open;
 
 #[derive(Component)]
 pub struct Header;
-
-#[derive(Component)]
-#[component(storage = "SparseSet")]
-pub struct CloseRequiresConfirmation;
-
-#[derive(Message, Clone, Debug)]
-pub struct TerminalLayoutSpawnRequest {
-    pub stack: Entity,
-}
-
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
-pub struct TabLayoutSpawnContent {
-    pub url: Option<String>,
-    pub pending_prompt: Option<String>,
-}
-
-impl TabLayoutSpawnContent {
-    pub fn startup_url_or_prompt() -> Self {
-        Self::default()
-    }
-
-    pub fn url(url: impl Into<String>, pending_prompt: Option<String>) -> Self {
-        Self {
-            url: Some(url.into()),
-            pending_prompt,
-        }
-    }
-}
-
-#[derive(Message, Clone, Debug)]
-pub struct TabLayoutSpawnRequest {
-    pub space: Entity,
-    pub primary_window: Entity,
-    pub name: Option<String>,
-    pub startup_dir: Option<std::path::PathBuf>,
-    pub content: TabLayoutSpawnContent,
-    pub clear_pending_stack: bool,
-    pub focus: bool,
-    pub retire_tab: Option<Entity>,
-}
-
-#[derive(Message, Clone)]
-pub struct BrowserNavigateRequest {
-    pub url: String,
-    pub pane: Option<String>,
-    pub request_id: Option<[u8; 16]>,
-    pub new_stack: bool,
-    pub profile: Option<String>,
-}
-
-#[derive(Message, Clone)]
-pub struct BrowserGoBackRequest {
-    pub pane: Option<String>,
-}
-
-#[derive(Message, Clone)]
-pub struct BrowserGoForwardRequest {
-    pub pane: Option<String>,
-}
-
-#[derive(Message, Clone)]
-pub struct OpenInNewStackRequest {
-    pub url: String,
-}
 
 #[cfg(test)]
 mod tests {

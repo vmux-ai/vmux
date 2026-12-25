@@ -2,8 +2,9 @@ use bevy::ecs::relationship::Relationship;
 use bevy::prelude::*;
 use bevy::window::PrimaryWindow;
 use vmux_api::protocol::{ClientMessage, ProcessId};
+use vmux_ecs::ComputeFocusSet;
+use vmux_ecs::layout::stack::FocusedStack;
 use vmux_ecs::service::ServiceRequest;
-use vmux_layout::stack::{ComputeFocusSet, FocusedStack};
 
 use super::state::TerminalMode;
 use crate::LiveTerminal;
@@ -63,8 +64,7 @@ mod tests {
     use super::*;
     use crate::Terminal;
     use bevy::ecs::message::Messages;
-    use vmux_layout::active_pane::ActiveStack;
-    use vmux_layout::stack::Stack;
+    use vmux_ecs::layout::stack::{ActiveStack, Stack};
 
     #[test]
     fn focus_reporting_sends_csi_i_and_csi_o_on_focus_transitions() {

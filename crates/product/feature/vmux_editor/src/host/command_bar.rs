@@ -74,7 +74,7 @@ fn open_path(
 fn run_ex(
     trigger: On<CommandBarContributionActivated>,
     contributions: Query<&CommandBarContribution>,
-    focus: vmux_layout::stack::FocusedStack,
+    focus: vmux_ecs::layout::stack::FocusedStack,
     mut submitted: MessageWriter<ExLineSubmitted>,
 ) {
     let Ok(contribution) = contributions.get(trigger.event().target) else {

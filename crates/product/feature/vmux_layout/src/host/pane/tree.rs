@@ -21,7 +21,9 @@ pub(super) struct TreePlugin;
 impl Plugin for TreePlugin {
     fn build(&self, app: &mut App) {
         app.register_required_components::<Pane, Save>()
+            .register_required_components::<Pane, Transform>()
             .register_required_components::<PaneSplit, Save>()
+            .register_required_components::<PaneSplit, Transform>()
             .add_plugins((
                 WorkspaceStoredPlugin::<Pane>::default(),
                 WorkspaceStoredPlugin::<PaneSplit>::default(),

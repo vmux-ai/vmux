@@ -384,8 +384,8 @@ fn read(
 fn write(
     mut requests: MessageReader<AgentRequestMessage<AgentWriteKnowledge>>,
     agents: AgentPaneQuery,
-    active_pane: vmux_layout::active_pane::FocusedStack,
-    mut open: MessageWriter<vmux_layout::OpenBesideRequest>,
+    active_pane: vmux_ecs::layout::stack::FocusedStack,
+    mut open: MessageWriter<vmux_ecs::layout::pane::OpenBesideRequest>,
 ) -> Vec<AgentCommandResponse> {
     let mut responses = Vec::new();
     for request in requests.read() {
@@ -401,7 +401,7 @@ fn write(
                 &command.content,
             ) {
                 Ok(path) => {
-                    open.write(vmux_layout::OpenBesideRequest {
+                    open.write(vmux_ecs::layout::pane::OpenBesideRequest {
                         pane,
                         direction: None,
                         url: vmux_path::FileUrl::from_path(&path, None, None, None),
@@ -421,8 +421,8 @@ fn write(
 fn patch(
     mut requests: MessageReader<AgentRequestMessage<AgentPatchKnowledge>>,
     agents: AgentPaneQuery,
-    active_pane: vmux_layout::active_pane::FocusedStack,
-    mut open: MessageWriter<vmux_layout::OpenBesideRequest>,
+    active_pane: vmux_ecs::layout::stack::FocusedStack,
+    mut open: MessageWriter<vmux_ecs::layout::pane::OpenBesideRequest>,
 ) -> Vec<AgentCommandResponse> {
     let mut responses = Vec::new();
     for request in requests.read() {
@@ -439,7 +439,7 @@ fn patch(
         ) {
             Ok(path) => {
                 if let Some(pane) = target_pane {
-                    open.write(vmux_layout::OpenBesideRequest {
+                    open.write(vmux_ecs::layout::pane::OpenBesideRequest {
                         pane,
                         direction: None,
                         url: vmux_path::FileUrl::from_path(&path, None, None, None),
@@ -486,7 +486,7 @@ mod tests {
             KnowledgeGraphPlugin,
             KnowledgeAgentPlugin,
         ))
-        .add_message::<vmux_layout::OpenBesideRequest>();
+        .add_message::<vmux_ecs::layout::pane::OpenBesideRequest>();
         let owner = app
             .world_mut()
             .spawn((KnowledgeIndex::default(), LiveKnowledge))

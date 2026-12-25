@@ -288,11 +288,11 @@ fn preview_mode_rejects_save_with_encoding_without_mutating_encoding() {
         .app
         .world_mut()
         .spawn((
-            vmux_layout::tab::Tab {
+            vmux_ecs::layout::tab::Tab {
                 name: "Task".to_string(),
                 startup_dir: Some(checkout.to_string_lossy().into_owned()),
             },
-            vmux_layout::tab::TabWorkspace {
+            vmux_ecs::layout::tab::TabWorkspace {
                 project_dir: session.dir.path().to_string_lossy().into_owned(),
             },
         ))
@@ -414,11 +414,11 @@ fn another_checkout_refuses_typing_and_save_until_it_is_the_spaces_checkout() {
         .app
         .world_mut()
         .spawn((
-            vmux_layout::tab::Tab {
+            vmux_ecs::layout::tab::Tab {
                 name: "Task".to_string(),
                 startup_dir: Some(checkout.to_string_lossy().into_owned()),
             },
-            vmux_layout::tab::TabWorkspace {
+            vmux_ecs::layout::tab::TabWorkspace {
                 project_dir: session.dir.path().to_string_lossy().into_owned(),
             },
         ))
@@ -438,7 +438,7 @@ fn another_checkout_refuses_typing_and_save_until_it_is_the_spaces_checkout() {
     session
         .app
         .world_mut()
-        .get_mut::<vmux_layout::tab::Tab>(tab)
+        .get_mut::<vmux_ecs::layout::tab::Tab>(tab)
         .unwrap()
         .startup_dir = Some(session.dir.path().to_string_lossy().into_owned());
     session.app.update();

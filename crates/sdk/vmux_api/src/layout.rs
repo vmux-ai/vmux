@@ -218,6 +218,39 @@ pub struct SidePanelResizeRequest {
     pub size: f32,
 }
 
+#[vmux_api::contract(Default)]
+pub struct TabBoundary {
+    pub effective_dir: String,
+    pub project_dir: String,
+    pub source: String,
+    pub repository: String,
+    pub is_git_repo: bool,
+    pub is_worktree: bool,
+    pub branch: String,
+    pub base_ref: String,
+    pub uncommitted: u32,
+    pub ahead: u32,
+    pub changed_files: u32,
+    pub insertions: u32,
+    pub deletions: u32,
+    pub pane_count: u32,
+}
+
+#[vmux_api::contract(Default)]
+pub struct TabBoundaryState {
+    pub boundary: Option<TabBoundary>,
+    pub projects: Vec<crate::ProjectRow>,
+    #[serde(default)]
+    pub branches: Vec<WorkspaceBranch>,
+}
+
+#[vmux_api::contract(Default, Eq)]
+pub struct WorkspaceBranch {
+    pub branch: String,
+    pub checkout: String,
+    pub label: String,
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

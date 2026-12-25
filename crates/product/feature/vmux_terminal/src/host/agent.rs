@@ -6,11 +6,11 @@ use vmux_api::target::TargetSpec;
 use vmux_ecs::agent::{
     AgentCommandResponse, AgentRequestMessage, AgentRequestRoutePlugin, AgentRequestRouteSet,
 };
+use vmux_ecs::layout::pane::{Pane, PaneSplit};
+use vmux_ecs::layout::stack::FocusedStack;
+use vmux_ecs::layout::target::LayoutTargets;
 use vmux_ecs::space::{SpaceWorkspaceRead, WorkspaceCwd};
 use vmux_ecs::{KeyboardOwner, LastActivatedAt, PageMetadata};
-use vmux_layout::pane::{Pane, PaneSplit};
-use vmux_layout::stack::FocusedStack;
-use vmux_layout::target::LayoutTargets;
 
 use crate::LiveTerminal;
 use crate::host::input_queue::TerminalProcessIndex;
@@ -77,7 +77,7 @@ fn open_tab(
     mut requests: MessageReader<AgentRequestMessage<AgentNewTerminalTab>>,
     focus: FocusedStack,
     panes: Query<Entity, (With<Pane>, Without<PaneSplit>)>,
-    active_space: vmux_layout::space::FocusedSpace,
+    active_space: vmux_ecs::layout::space::FocusedSpace,
     spaces: SpaceWorkspaceRead,
     mut terminal_spawn: MessageWriter<super::TerminalStackSpawnRequest>,
     mut process_spawn: MessageWriter<ProcessStackSpawnRequest>,
@@ -184,7 +184,7 @@ fn send_to(
         let resolved_pid = if let Some(raw_target) = explicit_target {
             match TargetSpec::parse(raw_target)
                 .map_err(|error| error.to_string())
-                .and_then(|spec| targets.resolve(&spec, None))
+                .and_then(|spec| targets.resolve(&spec, None).map_err(String::from))
                 .and_then(|resolved| {
                     resolved
                         .process_id
@@ -259,7 +259,7 @@ fn respond_process_stack_spawn(
         };
         let stack = commands
             .spawn((
-                vmux_layout::stack::Stack::bundle(),
+                vmux_ecs::layout::stack::Stack::bundle(),
                 stack_ts,
                 ChildOf(request.pane),
             ))
@@ -349,8 +349,8 @@ mod tests {
         let space = app
             .world_mut()
             .spawn((
-                vmux_layout::space::Space,
-                vmux_layout::space::SpaceId("work".into()),
+                vmux_ecs::layout::space::Space,
+                vmux_ecs::layout::space::SpaceId("work".into()),
                 Name::new("Work"),
                 vmux_ecs::Active,
             ))
@@ -358,7 +358,7 @@ mod tests {
         let tab = app
             .world_mut()
             .spawn((
-                vmux_layout::tab::Tab {
+                vmux_ecs::layout::tab::Tab {
                     name: "shell".into(),
                     startup_dir: None,
                 },
@@ -369,7 +369,7 @@ mod tests {
         let pane = app.world_mut().spawn((Pane, ChildOf(tab))).id();
         let stack = app
             .world_mut()
-            .spawn((vmux_layout::stack::Stack::default(), ChildOf(pane)))
+            .spawn((vmux_ecs::layout::stack::Stack::default(), ChildOf(pane)))
             .id();
         let pid = vmux_ecs::ProcessId::new();
         app.world_mut().spawn((Terminal, pid, ChildOf(stack)));

@@ -4,11 +4,12 @@ use vmux_api::extension::{
     ExtFilterRequest, ExtInstallPhase, ExtInstallProgress, ExtOpenManagerRequest, ExtPinRequest,
     ExtToggleRequest, ExtUninstallRequest, ExtensionsUiState,
 };
+use vmux_ecs::layout::projection::ExtensionLayoutProjection;
+use vmux_ecs::layout::surface::LayoutCef;
 use vmux_ecs::{
     OperationError, OperationState, PageMetadata, Revision, UiEvent, UiIpcEventPlugin, UiIpcSet,
     UiPageReady, UiStateWrite,
 };
-use vmux_layout::LayoutUiStateUpdates;
 
 use crate::host::{Binding, RuntimeIds};
 use crate::platform::{ExtensionPlatform, Host};
@@ -87,7 +88,7 @@ fn spawn(mut commands: Commands) {
 
 fn page_ready(
     trigger: On<UiPageReady>,
-    pages: Query<(Has<vmux_layout::LayoutCef>, Option<&PageMetadata>)>,
+    pages: Query<(Has<LayoutCef>, Option<&PageMetadata>)>,
     mut commands: Commands,
 ) {
     let webview = trigger.event().page;
@@ -270,12 +271,12 @@ fn filter(
 
 fn open_page(
     mut requests: MessageReader<OpenManagerRequest>,
-    mut pages: MessageWriter<vmux_layout::stack::OpenRequest>,
+    mut pages: MessageWriter<vmux_ecs::OpenRequest>,
 ) {
     for _ in requests.read() {
-        pages.write(vmux_layout::stack::OpenRequest {
+        pages.write(vmux_ecs::OpenRequest {
             url: Some(vmux_tool::EXTENSIONS_URL.to_string()),
-            policy: vmux_layout::stack::OpenPolicy::FocusReusable,
+            policy: vmux_ecs::OpenPolicy::FocusReusable,
         });
     }
 }
@@ -356,7 +357,7 @@ fn publish(
     catalog: Query<&ExtensionCatalog>,
     sources: PublishSources,
     mut subscribers: Query<(Entity, &mut ExtensionSubscriber)>,
-    layout_ui: Query<(), With<LayoutUiStateUpdates>>,
+    layout_ui: Query<(), With<LayoutCef>>,
     mut commands: Commands,
 ) {
     let Ok(catalog) = catalog.single() else {
@@ -390,9 +391,9 @@ fn publish(
             entity, &state,
         ));
         if layout_ui.contains(entity) {
-            commands.trigger(
-                UiStateWrite::<vmux_layout::state::LayoutUiState>::from_event(entity, base),
-            );
+            commands
+                .entity(entity)
+                .insert(ExtensionLayoutProjection(base.clone()));
         }
         subscriber.emitted_revision = subscriber.revision;
     }
@@ -419,7 +420,7 @@ mod scheduling_tests {
                 ExtensionCatalogPlugin,
             ))
             .insert_resource(PendingPin(false))
-            .add_message::<vmux_layout::stack::OpenRequest>()
+            .add_message::<vmux_ecs::OpenRequest>()
             .add_message::<crate::filesystem::MaterializeRequest>()
             .add_message::<crate::filesystem::MaterializeCompleted>()
             .add_systems(Update, emit.in_set(UiIpcSet::Dispatch));
@@ -494,7 +495,7 @@ mod tests {
                 ..default()
             })
             .id();
-        let layout = app.world_mut().spawn(vmux_layout::LayoutCef).id();
+        let layout = app.world_mut().spawn(LayoutCef).id();
         let unrelated = app
             .world_mut()
             .spawn(PageMetadata {

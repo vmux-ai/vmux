@@ -3,8 +3,6 @@ use bevy_ecs::message::Messages;
 use bevy_input::ButtonInput;
 use vmux_feature::command::{CommandInvocation, CommandRuntimePlugin};
 use vmux_feature::manifest::FeatureManifest;
-use vmux_layout::pane::PaneCommandPlugin;
-use vmux_layout::tab::TabCommandPlugin;
 
 use crate::settings::{KeyComboDef, ShortcutBindingConfig, ShortcutDef, ShortcutSettings};
 
@@ -20,8 +18,6 @@ impl ShortcutFixture {
             vmux_ecs::agent::AgentRequestDispatchPlugin,
             vmux_feature::RegistryPlugin,
             CommandRuntimePlugin,
-            PaneCommandPlugin,
-            TabCommandPlugin,
             ShortcutInputPlugin,
         ))
         .insert_resource(ButtonInput::<KeyCode>::default());

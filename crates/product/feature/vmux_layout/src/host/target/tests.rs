@@ -164,6 +164,7 @@ impl LayoutTargetFixture {
                 }
             })
             .unwrap()
+            .map_err(String::from)
     }
 }
 

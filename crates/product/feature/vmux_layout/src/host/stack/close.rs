@@ -14,7 +14,7 @@ use crate::tab::{CloseTabRequest, Tab};
 
 use self::last::{LastStackCloser, LastStackTarget};
 use super::focus::{ActiveTabParam, LayoutFocus};
-use super::request::{CloseRequest, CloseStackReason, CloseStackRequest};
+use super::request::{CloseCommandRequest, CloseRequest, CloseStackReason, CloseStackRequest};
 use super::{ClosePhase, CloseStackSet, Stack};
 
 mod collapse;
@@ -25,15 +25,25 @@ pub(super) struct ClosePlugin;
 impl Plugin for ClosePlugin {
     fn build(&self, app: &mut App) {
         app.add_plugins(vmux_feature::command::CommandMessagePlugin {
-            registrations: &[CloseRequest::COMMAND_MESSAGE],
+            registrations: &[CloseCommandRequest::COMMAND_MESSAGE],
         })
+        .add_message::<CloseCommandRequest>()
         .add_message::<CloseRequest>()
         .add_message::<CloseStackRequest>()
-        .add_systems(Update, close.in_set(ClosePhase))
+        .add_systems(Update, (forward_command, close).chain().in_set(ClosePhase))
         .add_systems(
             Update,
             drain_pending.after(ClosePhase).in_set(CloseStackSet),
         );
+    }
+}
+
+fn forward_command(
+    mut commands: MessageReader<CloseCommandRequest>,
+    mut requests: MessageWriter<CloseRequest>,
+) {
+    for _ in commands.read() {
+        requests.write(CloseRequest);
     }
 }
 

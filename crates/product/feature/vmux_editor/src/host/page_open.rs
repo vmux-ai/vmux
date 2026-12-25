@@ -8,12 +8,12 @@ use bevy_math::Vec2;
 use bevy_time::prelude::Time;
 use bevy_transform::components::Transform;
 use std::option::Option;
+use vmux_ecs::layout::surface::Browser;
 use vmux_ecs::page_open::{PageOpenError, PageOpenHandled, PageOpenSet, PageOpenTask};
 use vmux_ecs::profile::Projects;
 use vmux_ecs::store::PageRestore;
 use vmux_ecs::{LastVisitedAt, PageMetadata, PageNavigation, Url};
 use vmux_flex::prelude::*;
-use vmux_layout::Browser;
 
 use crate::project::ProjectRoute;
 
@@ -50,11 +50,11 @@ type PendingPageOpen = (Without<PageOpenHandled>, Without<PageOpenError>);
 #[derive(bevy_ecs::system::SystemParam)]
 struct FileOpenContext<'w, 's> {
     restored: Query<'w, 's, &'static super::explorer::ArchivedEditorState>,
-    workspace: vmux_layout::page_context::Context<'w, 's>,
+    workspace: vmux_ecs::layout::tab::Context<'w, 's>,
     navigations: Query<'w, 's, &'static PageNavigation>,
     children: Query<'w, 's, &'static Children>,
-    currents: Query<'w, 's, &'static vmux_layout::page_slot::Current>,
-    transitions: Query<'w, 's, (), With<vmux_layout::page_slot::Transition>>,
+    currents: Query<'w, 's, &'static vmux_ecs::layout::surface::Current>,
+    transitions: Query<'w, 's, (), With<vmux_ecs::layout::surface::Transition>>,
     views: Query<
         'w,
         's,
@@ -62,8 +62,8 @@ struct FileOpenContext<'w, 's> {
             &'static FileView,
             &'static mut PageMetadata,
             Option<&'static vmux_ecs::WorkspaceKind>,
-            Has<vmux_layout::hosted_page::SurfaceBlocked>,
-            Has<vmux_layout::hosted_page::SurfaceHandoff>,
+            Has<vmux_ecs::layout::surface::SurfaceBlocked>,
+            Has<vmux_ecs::layout::surface::SurfaceHandoff>,
             Has<vmux_ecs::PageTransition>,
         ),
     >,
@@ -267,7 +267,7 @@ impl FileViewBundle {
 #[derive(bevy_ecs::system::SystemParam)]
 struct FileViewPreparer<'w, 's> {
     time: Res<'w, Time>,
-    renderers: vmux_layout::warm_page::RendererPool<'w, 's>,
+    renderers: vmux_ecs::layout::surface::RendererPool<'w, 's>,
 }
 
 impl FileViewPreparer<'_, '_> {
@@ -312,7 +312,7 @@ impl FileViewPreparer<'_, '_> {
             context
                 .commands
                 .entity(*surface)
-                .try_insert(vmux_layout::hosted_page::SurfaceBlocked);
+                .try_insert(vmux_ecs::layout::surface::SurfaceBlocked);
         }
         let renderer = (workspace == vmux_ecs::WorkspaceKind::Editor)
             .then(|| self.renderers.take("file://", entity))
@@ -329,7 +329,7 @@ impl FileViewPreparer<'_, '_> {
             None => context.commands.spawn(bundle).id(),
         };
         context.commands.entity(view).insert((
-            vmux_layout::hosted_page::SurfaceHandoff::new(
+            vmux_ecs::layout::surface::SurfaceHandoff::new(
                 previous,
                 task.id,
                 0,

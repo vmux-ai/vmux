@@ -6,9 +6,10 @@ use bevy_cef::prelude::{WebviewSize, WebviewWindowed};
 use vmux_api::PageIcon;
 use vmux_api::protocol::{CommandLifecycleKind, ProcessId};
 use vmux_ecs::PageMetadata;
+use vmux_ecs::layout::CloseRequiresConfirmation;
+use vmux_ecs::layout::surface::Browser;
 use vmux_ecs::page::{BindsEditingChords, HostsPage};
 use vmux_flex::prelude::*;
-use vmux_layout::{Browser, CloseRequiresConfirmation};
 
 use super::TerminalPlugin;
 use crate::Terminal;
@@ -302,7 +303,7 @@ mod tests {
         let mut app = App::new();
         app.add_plugins((MinimalPlugins, crate::host::request::TerminalRequestPlugin));
         app.world_mut()
-            .spawn(vmux_layout::active_pane::ActiveStack::default().local_bundle());
+            .spawn(vmux_ecs::layout::stack::ActiveStack::default().local_bundle());
 
         let parent = app.world_mut().spawn_empty().id();
         let pid = process_id(7);

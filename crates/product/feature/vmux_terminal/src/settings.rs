@@ -95,14 +95,14 @@ fn sync_close_confirmation(
         (
             With<crate::Terminal>,
             Without<crate::ProcessExited>,
-            Without<vmux_layout::CloseRequiresConfirmation>,
+            Without<vmux_ecs::layout::CloseRequiresConfirmation>,
         ),
     >,
     confirmed: Query<
         Entity,
         (
             With<crate::Terminal>,
-            With<vmux_layout::CloseRequiresConfirmation>,
+            With<vmux_ecs::layout::CloseRequiresConfirmation>,
         ),
     >,
     mut commands: Commands,
@@ -118,13 +118,13 @@ fn sync_close_confirmation(
         for entity in &unconfirmed {
             commands
                 .entity(entity)
-                .insert(vmux_layout::CloseRequiresConfirmation);
+                .insert(vmux_ecs::layout::CloseRequiresConfirmation);
         }
     } else {
         for entity in &confirmed {
             commands
                 .entity(entity)
-                .remove::<vmux_layout::CloseRequiresConfirmation>();
+                .remove::<vmux_ecs::layout::CloseRequiresConfirmation>();
         }
     }
 }

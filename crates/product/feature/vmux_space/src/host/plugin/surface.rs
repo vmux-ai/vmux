@@ -4,17 +4,16 @@ use bevy_app::prelude::*;
 use bevy_cef::prelude::Browsers;
 use bevy_ecs::prelude::*;
 use bevy_ecs::system::SystemParam;
+use vmux_ecs::layout::projection::{SpaceFormProjection, SpacesProjection};
+use vmux_ecs::layout::space::{FocusedSpace, Space, SpaceId, SpaceOfPane};
+use vmux_ecs::layout::surface::LayoutCef;
+use vmux_ecs::layout::tab::Tab;
+use vmux_ecs::layout::window::WindowScope;
 use vmux_ecs::page::PageReady;
 use vmux_ecs::profile::ActiveProfileQuery;
 use vmux_ecs::ui::UiIpcReady;
 use vmux_ecs::{UiState, UiStateWrite};
 use vmux_feature::settings::SettingsSaveRequest;
-use vmux_layout::projection::SpacesProjection;
-use vmux_layout::space::{FocusedSpace, Space, SpaceId, SpaceOfPane};
-use vmux_layout::state::LayoutUiState;
-use vmux_layout::tab::Tab;
-use vmux_layout::window::WindowScope;
-use vmux_layout::{LayoutCef, LayoutUiStateUpdates};
 
 use crate::settings::{SpaceConfigRead, SpaceConfigWrite};
 
@@ -91,12 +90,8 @@ fn open_form(
     };
     commands
         .entity(trigger.event().page)
-        .insert(SpaceForm(form.clone()));
+        .insert((SpaceForm(form.clone()), SpaceFormProjection(form.clone())));
     commands.trigger(UiStateWrite::<SpacesUiState>::from_event(
-        trigger.event().page,
-        &form,
-    ));
-    commands.trigger(UiStateWrite::<LayoutUiState>::from_event(
         trigger.event().page,
         &form,
     ));
@@ -111,11 +106,10 @@ fn edit_form(
         return;
     };
     form.0.draft.clone_from(&trigger.event().payload.draft);
+    commands
+        .entity(trigger.event().page)
+        .insert(SpaceFormProjection(form.0.clone()));
     commands.trigger(UiStateWrite::<SpacesUiState>::from_event(
-        trigger.event().page,
-        &form.0,
-    ));
-    commands.trigger(UiStateWrite::<LayoutUiState>::from_event(
         trigger.event().page,
         &form.0,
     ));
@@ -133,23 +127,21 @@ fn regenerate_form(
     let suggestion = identity.suggested(&[&form.0.draft, &form.0.suggestion]);
     form.0.draft.clone_from(&suggestion);
     form.0.suggestion = suggestion;
+    commands
+        .entity(trigger.event().page)
+        .insert(SpaceFormProjection(form.0.clone()));
     commands.trigger(UiStateWrite::<SpacesUiState>::from_event(
-        trigger.event().page,
-        &form.0,
-    ));
-    commands.trigger(UiStateWrite::<LayoutUiState>::from_event(
         trigger.event().page,
         &form.0,
     ));
 }
 
 fn close_form(trigger: On<vmux_ecs::UiEvent<SpaceFormCloseRequest>>, mut commands: Commands) {
-    commands.entity(trigger.event().page).remove::<SpaceForm>();
+    commands
+        .entity(trigger.event().page)
+        .remove::<SpaceForm>()
+        .insert(SpaceFormProjection(SpaceFormState::default()));
     commands.trigger(UiStateWrite::<SpacesUiState>::from_event(
-        trigger.event().page,
-        &SpaceFormState::default(),
-    ));
-    commands.trigger(UiStateWrite::<LayoutUiState>::from_event(
         trigger.event().page,
         &SpaceFormState::default(),
     ));
@@ -253,7 +245,7 @@ fn broadcast_spaces_to_views(
     >,
     browsers: Option<NonSend<Browsers>>,
     space_window: SpaceWindow,
-    layout_ui: Query<(), With<LayoutUiStateUpdates>>,
+    layout_ui: Query<(), With<LayoutCef>>,
     spaces_ui: Query<(), With<UiState<SpacesUiState>>>,
     mut commands: Commands,
 ) {
@@ -294,7 +286,6 @@ fn broadcast_spaces_to_views(
             commands
                 .entity(entity)
                 .insert(SpacesProjection(payload.clone()));
-            commands.trigger(UiStateWrite::<LayoutUiState>::from_event(entity, &payload));
         }
         if spaces_ui.contains(entity) {
             commands.trigger(UiStateWrite::<SpacesUiState>::from_event(entity, &payload));

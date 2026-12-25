@@ -49,6 +49,16 @@ fn feature_crates_do_not_add_or_retain_stale_sibling_dependencies() {
         "required sibling feature dependencies under crates/product/feature/* are permanently forbidden (VMX-1001):\n{}",
         required_edges.join("\n")
     );
+    let layout_edges: Vec<String> = current
+        .iter()
+        .filter(|((_, target), _)| target == "vmux_layout")
+        .map(|((source, target), kind)| format!("{source} -> {target} ({})", kind.as_str()))
+        .collect();
+    assert!(
+        layout_edges.is_empty(),
+        "sibling feature dependencies targeting vmux_layout are permanently forbidden (VMX-1001 Wave C1):\n{}",
+        layout_edges.join("\n")
+    );
     let violations = evaluate_feature_sibling_ratchet(&current, &baseline);
 
     assert!(

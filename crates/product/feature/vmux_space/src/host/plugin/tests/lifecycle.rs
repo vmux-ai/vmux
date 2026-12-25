@@ -3,10 +3,10 @@ use bevy_cef::core::prelude::CefEmbeddedHosts;
 use bevy_ecs::system::RunSystemOnce;
 use bevy_window::PrimaryWindow;
 use vmux_ecs::LastActivatedAt;
+use vmux_ecs::layout::TabLayoutSpawnRequest;
+use vmux_ecs::layout::space::CurrentSpace;
+use vmux_ecs::layout::tab::Tab;
 use vmux_ecs::page::PageManifest;
-use vmux_layout::TabLayoutSpawnRequest;
-use vmux_layout::space::CurrentSpace;
-use vmux_layout::tab::Tab;
 
 use super::super::lifecycle::SpaceLifecyclePlugin;
 use super::super::surface::SpaceForm;
@@ -181,7 +181,7 @@ fn offline_mode_request_updates_space_component_and_persists_settings() {
     fixture.app.world_mut().run_schedule(Update);
     let world = fixture.app.world_mut();
     let offline = world
-        .query_filtered::<(&SpaceId, &vmux_layout::space::SpaceOfflineMode), With<Space>>()
+        .query_filtered::<(&SpaceId, &vmux_ecs::layout::space::SpaceOfflineMode), With<Space>>()
         .iter(world)
         .find(|(id, _)| id.0 == "vault")
         .map(|(_, mode)| mode.0)
@@ -245,7 +245,7 @@ fn form_regeneration_excludes_canonical_names_and_current_drafts() {
 fn main_for_window_walks_through_the_main_column() {
     let mut app = App::new();
     let window = app.world_mut().spawn_empty().id();
-    let root = app.world_mut().spawn(HostWindow(window)).id();
+    let root = app.world_mut().spawn(WindowHost(window)).id();
     let column = app.world_mut().spawn(ChildOf(root)).id();
     let main = app.world_mut().spawn((Main, ChildOf(column))).id();
 
@@ -268,8 +268,8 @@ fn attaching_a_shared_space_creates_a_window_local_view() {
     let first_window = app.world_mut().spawn_empty().id();
     let second_window = app.world_mut().spawn_empty().id();
     app.world_mut().entity_mut(second_window).insert(Active);
-    let first_root = app.world_mut().spawn(HostWindow(first_window)).id();
-    let second_root = app.world_mut().spawn(HostWindow(second_window)).id();
+    let first_root = app.world_mut().spawn(WindowHost(first_window)).id();
+    let second_root = app.world_mut().spawn(WindowHost(second_window)).id();
     let first_column = app.world_mut().spawn(ChildOf(first_root)).id();
     let second_column = app.world_mut().spawn(ChildOf(second_root)).id();
     let first_main = app.world_mut().spawn((Main, ChildOf(first_column))).id();
@@ -279,7 +279,7 @@ fn attaching_a_shared_space_creates_a_window_local_view() {
         Name::new("shared"),
         Order(0),
         Active,
-        vmux_layout::space::SpaceBundle::default(),
+        vmux_ecs::layout::space::SpaceBundle::default(),
         ChildOf(first_main),
     ));
     let previous = app
@@ -289,11 +289,11 @@ fn attaching_a_shared_space_creates_a_window_local_view() {
             Name::new("second"),
             Order(0),
             Active,
-            vmux_layout::space::SpaceBundle::default(),
+            vmux_ecs::layout::space::SpaceBundle::default(),
             ChildOf(second_main),
         ))
         .id();
-    let webview = app.world_mut().spawn(HostWindow(second_window)).id();
+    let webview = app.world_mut().spawn(WindowHost(second_window)).id();
 
     app.world_mut().trigger(vmux_ecs::UiEvent {
         page: webview,
@@ -337,8 +337,8 @@ fn deleting_a_shared_space_removes_every_view_and_activates_local_fallbacks() {
     let first_window = app.world_mut().spawn_empty().id();
     let second_window = app.world_mut().spawn_empty().id();
     app.world_mut().entity_mut(second_window).insert(Active);
-    let first_root = app.world_mut().spawn(HostWindow(first_window)).id();
-    let second_root = app.world_mut().spawn(HostWindow(second_window)).id();
+    let first_root = app.world_mut().spawn(WindowHost(first_window)).id();
+    let second_root = app.world_mut().spawn(WindowHost(second_window)).id();
     let first_main = app.world_mut().spawn((Main, ChildOf(first_root))).id();
     let second_main = app.world_mut().spawn((Main, ChildOf(second_root))).id();
     for main in [first_main, second_main] {
@@ -347,7 +347,7 @@ fn deleting_a_shared_space_removes_every_view_and_activates_local_fallbacks() {
             Name::new("shared"),
             Order(0),
             Active,
-            vmux_layout::space::SpaceBundle::default(),
+            vmux_ecs::layout::space::SpaceBundle::default(),
             ChildOf(main),
         ));
     }
@@ -355,10 +355,10 @@ fn deleting_a_shared_space_removes_every_view_and_activates_local_fallbacks() {
         SpaceId("fallback".to_string()),
         Name::new("fallback"),
         Order(1),
-        vmux_layout::space::SpaceBundle::default(),
+        vmux_ecs::layout::space::SpaceBundle::default(),
         ChildOf(first_main),
     ));
-    let webview = app.world_mut().spawn(HostWindow(second_window)).id();
+    let webview = app.world_mut().spawn(WindowHost(second_window)).id();
 
     app.world_mut().trigger(vmux_ecs::UiEvent {
         page: webview,
