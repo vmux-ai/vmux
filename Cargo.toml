@@ -210,4 +210,3 @@ codegen-units = 1
 
 [patch.crates-io]
 bevy_window = { path = "patches/bevy_window-0.20.1" }
-bevy_world_serialization = { path = "patches/bevy_world_serialization-0.20.1" }

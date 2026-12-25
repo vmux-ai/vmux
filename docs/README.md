@@ -27,6 +27,7 @@ Start with [Start with Vmux](ux/getting-things-done.md), written for someone com
 3. [Make a change](dx/feature-development.md): follow a screen into its callback and handler.
 4. [Design system & UI DX](dx/design-system.md): semantic tokens, form controls, overlays, i18n/IME, and `vmux://ui/`.
 5. [Test and share a build](dx/validation-and-release.md): check the result and share it.
+6. [Dependencies and vendored patches](dx/dependencies.md): `deny.toml` policy, `patches/` inventory, and upgrade checklist.
 
 [Keep your own version](dx/customization.md) covers a personal fork.
 

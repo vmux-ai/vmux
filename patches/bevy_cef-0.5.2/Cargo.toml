@@ -38,7 +38,6 @@ browser-process = [
     "dep:winit",
     "dep:zeroize",
     "cef/sandbox",
-    "dep:objc",
     "dep:libloading",
     "dep:objc2",
     "dep:objc2-app-kit",
@@ -107,19 +106,12 @@ optional = true
 version = "0.6"
 optional = true
 
-[dependencies.smallvec]
-version = "1"
-
 [dependencies.serde]
 version = "1"
 features = ["derive"]
 
 [dependencies.serde_json]
 version = "1"
-
-[dependencies.uuid]
-version = "1"
-features = ["v4"]
 
 [dependencies.vmux_api]
 version = "=0.0.35"
@@ -129,10 +121,6 @@ optional = true
 
 [dependencies.zeroize]
 version = "1"
-optional = true
-
-[target.'cfg(target_os = "macos")'.dependencies.objc]
-version = "0.2"
 optional = true
 
 [target.'cfg(target_os = "macos")'.dependencies.libloading]
@@ -166,7 +154,8 @@ optional = true
 
 [target.'cfg(target_os = "macos")'.dependencies.objc2-foundation]
 version = "0.3"
-features = ["NSGeometry", "NSString", "NSURL"]
+default-features = false
+features = ["std", "NSGeometry", "NSString", "NSURL"]
 optional = true
 
 [target.'cfg(target_os = "macos")'.dependencies.objc2-quartz-core]
