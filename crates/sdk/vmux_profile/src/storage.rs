@@ -97,7 +97,7 @@ pub const STORAGE_CATALOG: &[StorageEntry] = &[
         scope: StorageScope::Config,
         format: StorageFormat::Ron,
         vault_sync: VaultSyncPolicy::Synced,
-        owner_crate: "vmux_tui_dom",
+        owner_crate: "vmux_tui_app",
     },
     StorageEntry {
         id: "projects_manifest",

@@ -5,8 +5,9 @@ use std::time::{Duration, Instant};
 
 use bevy_ecs::prelude::Resource;
 use vmux_ecs::time::Clock;
-use vmux_tui_dom::{ThemePreset, ThemeStore};
+use vmux_tui_dom::ThemePreset;
 
+use super::preferences::DxThemePrefs;
 use crate::environment::Environment;
 use crate::platform::RawTerminal;
 use crate::tui_render::CockpitInput;
@@ -39,7 +40,7 @@ impl TerminalProbe {
         } else {
             80
         };
-        let theme = ThemeStore::load();
+        let theme = DxThemePrefs::new(env).load();
         Self {
             interactive,
             color,

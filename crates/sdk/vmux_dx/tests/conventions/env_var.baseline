@@ -48,7 +48,6 @@ crates/sdk/vmux_profile/src/platform/other.rs|1
 crates/sdk/vmux_profile/src/platform/windows.rs|1
 crates/sdk/vmux_tool/src/platform/windows.rs|1
 crates/sdk/vmux_transport/src/quic/endpoint.rs|1
-crates/sdk/vmux_tui_dom/src/storage/file.rs|1
 crates/sdk/vmux_vm/src/process.rs|1
 crates/sdk/vmux_window/src/notify.rs|1
 crates/sdk/vmux_window/src/platform/linux.rs|1

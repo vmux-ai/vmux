@@ -1,30 +1,15 @@
-#[cfg(feature = "theme")]
-use std::fs::OpenOptions;
-#[cfg(feature = "dom")]
 use std::io::{self, Read, Write};
-#[cfg(feature = "theme")]
-use std::os::unix::fs::OpenOptionsExt;
-#[cfg(feature = "dom")]
 use std::sync::Arc;
-#[cfg(feature = "dom")]
 use std::sync::atomic::{AtomicBool, Ordering};
-#[cfg(feature = "dom")]
 use std::task::Waker;
 
-#[cfg(feature = "dom")]
 use vmux_ecs::channel::ChannelSender;
 
-#[cfg(feature = "dom")]
-use super::OpenedTerminal;
-use super::TuiDomPlatform;
-#[cfg(feature = "dom")]
+use super::{OpenedTerminal, TuiDomPlatform};
 use crate::input::TuiTerminalInput;
-#[cfg(feature = "dom")]
 use crate::parser::InputParser;
-#[cfg(feature = "dom")]
 use crate::terminal::{TerminalError, TerminalOptions};
 
-#[cfg(feature = "dom")]
 pub(crate) struct TerminalRestore {
     termios: libc::termios,
     mouse_enabled: bool,
@@ -35,12 +20,6 @@ pub(crate) struct TerminalRestore {
 pub(crate) struct Host;
 
 impl TuiDomPlatform for Host {
-    #[cfg(feature = "theme")]
-    fn apply_regular_read_flags(options: &mut OpenOptions) {
-        options.custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK);
-    }
-
-    #[cfg(feature = "dom")]
     fn open_terminal(
         options: TerminalOptions,
         wake: Waker,
@@ -107,7 +86,6 @@ impl TuiDomPlatform for Host {
         Ok((rx, stop, size, restore))
     }
 
-    #[cfg(feature = "dom")]
     fn restore_terminal(restore: &TerminalRestore) {
         if restore.restored.swap(true, Ordering::AcqRel) {
             return;
@@ -129,14 +107,12 @@ impl TuiDomPlatform for Host {
     }
 }
 
-#[cfg(feature = "dom")]
 struct StdinReader {
     tx: ChannelSender<TuiTerminalInput>,
     stop: Arc<AtomicBool>,
     last_size: (u16, u16),
 }
 
-#[cfg(feature = "dom")]
 impl StdinReader {
     fn query_size() -> Option<(u16, u16)> {
         let mut winsize = std::mem::MaybeUninit::<libc::winsize>::zeroed();
@@ -212,7 +188,6 @@ impl StdinReader {
     }
 }
 
-#[cfg(feature = "dom")]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum StdinPollOutcome {
     Timeout,
@@ -222,7 +197,6 @@ enum StdinPollOutcome {
     Error,
 }
 
-#[cfg(feature = "dom")]
 impl StdinPollOutcome {
     fn classify(ready: libc::c_int, revents: libc::c_short, errno: Option<i32>) -> Self {
         if ready == 0 {
@@ -244,7 +218,7 @@ impl StdinPollOutcome {
     }
 }
 
-#[cfg(all(test, feature = "dom"))]
+#[cfg(test)]
 mod tests {
     use super::StdinPollOutcome;
 

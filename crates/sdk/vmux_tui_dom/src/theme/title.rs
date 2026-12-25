@@ -1,22 +1,8 @@
-use crate::storage::file::{ProcessTuiDomEnv, TuiDomEnvConfig};
-
 use super::Theme;
 
 impl Theme {
     pub fn shorten_path(text: &str) -> String {
-        let home = TuiDomEnvConfig::from(ProcessTuiDomEnv).home;
-        let trimmed = home
-            .as_deref()
-            .and_then(|h| h.to_str())
-            .map(|s| s.trim_end_matches('/'));
-        match trimmed
-            .filter(|s| !s.is_empty())
-            .and_then(|h| text.strip_prefix(h))
-        {
-            Some("") => "~".to_owned(),
-            Some(rest) if rest.starts_with('/') => format!("~{rest}"),
-            _ => text.to_owned(),
-        }
+        text.to_owned()
     }
 
     pub fn fit_title(text: &str, max_width: usize) -> String {

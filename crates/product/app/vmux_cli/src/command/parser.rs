@@ -7,7 +7,9 @@ use clap::error::ErrorKind;
 use clap::{Arg, ArgAction, ArgMatches, Command};
 use vmux_ecs::cli::CliInvocation;
 use vmux_feature::cli::{CliArgumentManifest, CliCommandManifest};
-use vmux_tui_dom::theme::{Rgb, Theme, ThemeStore};
+#[cfg(not(feature = "runtime"))]
+use vmux_tui_dom::theme::ThemePreset;
+use vmux_tui_dom::theme::{Rgb, Theme};
 
 use super::catalog::CliCatalog;
 
@@ -114,7 +116,11 @@ impl CliParser {
     }
 
     fn help_styles() -> Styles {
-        let palette = Theme::new(ThemeStore::load(), false).palette();
+        #[cfg(feature = "runtime")]
+        let preset = vmux_tui::ThemeStore::load();
+        #[cfg(not(feature = "runtime"))]
+        let preset = ThemePreset::default();
+        let palette = Theme::new(preset, false).palette();
         let rgb = |color: Rgb| Color::Rgb(RgbColor(color.0, color.1, color.2));
         Styles::styled()
             .header(Style::new().bold().fg_color(Some(rgb(palette.accent))))

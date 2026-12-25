@@ -60,6 +60,7 @@ window = [
 [dependencies]
 ab_glyph = { version = "0.2", optional = true }
 libc = "0.2"
+ron = { workspace = true }
 serde = { workspace = true }
 serde_json = { workspace = true }
 bevy = { workspace = true, optional = true }

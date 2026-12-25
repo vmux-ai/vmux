@@ -2,29 +2,33 @@ use bevy_app::{App, Plugin};
 use vmux_ecs::{ErrorHandlerPlugin, ScheduleExecutorPlugin, UiIpcPlugin};
 use vmux_flex::FlexPlugin;
 
-use crate::render::TuiRenderPlugin;
-use crate::storage::file::{ProcessTuiDomEnv, TuiDomEnvConfig};
-use crate::surface::TuiSurfacePlugin;
+use crate::encoder::AnsiRenderPlugin;
+use crate::render::VirtualDomGridPlugin;
 use crate::terminal::TerminalOptions;
-use crate::terminal_plugin::{TuiConfig, TuiTerminalPlugin};
+use crate::terminal_plugin::{TerminalSurfacePlugin, TuiConfig};
+use crate::theme::{Palette, TuiPalette};
 
-pub struct TuiPlugin {
+pub struct TuiDomPlugin {
     config: TuiConfig,
+    palette: Palette,
 }
 
-impl Default for TuiPlugin {
+pub type TuiPlugin = TuiDomPlugin;
+
+impl Default for TuiDomPlugin {
     fn default() -> Self {
         Self::interactive(TerminalOptions::default())
     }
 }
 
-impl TuiPlugin {
+impl TuiDomPlugin {
     pub fn interactive(options: TerminalOptions) -> Self {
         Self {
             config: TuiConfig {
                 headless_size: None,
                 options,
             },
+            palette: Palette::default(),
         }
     }
 
@@ -34,22 +38,28 @@ impl TuiPlugin {
                 headless_size: Some((cols, rows)),
                 options: TerminalOptions::default(),
             },
+            palette: Palette::default(),
         }
+    }
+
+    pub fn with_palette(mut self, palette: Palette) -> Self {
+        self.palette = palette;
+        self
     }
 }
 
-impl Plugin for TuiPlugin {
+impl Plugin for TuiDomPlugin {
     fn build(&self, app: &mut App) {
-        app.world_mut()
-            .get_resource_or_insert_with(|| TuiDomEnvConfig::from(ProcessTuiDomEnv));
-        app.insert_resource(self.config).add_plugins((
-            ErrorHandlerPlugin::default(),
-            ScheduleExecutorPlugin::default(),
-            FlexPlugin,
-            UiIpcPlugin,
-            TuiTerminalPlugin,
-            TuiSurfacePlugin,
-            TuiRenderPlugin,
-        ));
+        app.insert_resource(self.config)
+            .insert_resource(TuiPalette(self.palette))
+            .add_plugins((
+                ErrorHandlerPlugin::default(),
+                ScheduleExecutorPlugin::default(),
+                FlexPlugin,
+                UiIpcPlugin,
+                TerminalSurfacePlugin,
+                VirtualDomGridPlugin,
+                AnsiRenderPlugin,
+            ));
     }
 }

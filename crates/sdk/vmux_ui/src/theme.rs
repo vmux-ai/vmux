@@ -38,6 +38,68 @@ pub struct ThemeSwatch {
     pub accent: [u8; 3],
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct UiThemeTokens {
+    pub id: &'static str,
+    pub is_light: bool,
+    pub bg: [u8; 3],
+    pub surface: [u8; 3],
+    pub fg: [u8; 3],
+    pub primary: [u8; 3],
+    pub accent: [u8; 3],
+    pub warning: [u8; 3],
+    pub success: [u8; 3],
+    pub destructive: [u8; 3],
+    pub info: [u8; 3],
+}
+
+impl From<(ThemePreset, ThemeScheme)> for UiThemeTokens {
+    fn from((preset, scheme): (ThemePreset, ThemeScheme)) -> Self {
+        let swatch = preset.swatch();
+        let is_light = matches!(scheme, ThemeScheme::Light);
+        let (bg, surface, fg, warning, success, destructive, info) = if is_light {
+            (
+                swatch.light_bg,
+                swatch.light_surface,
+                swatch.light_fg,
+                [133, 86, 0],
+                [21, 108, 46],
+                [184, 28, 38],
+                [19, 105, 112],
+            )
+        } else {
+            (
+                swatch.dark_bg,
+                swatch.dark_surface,
+                swatch.dark_fg,
+                [227, 179, 65],
+                [86, 211, 100],
+                [255, 123, 114],
+                [86, 212, 221],
+            )
+        };
+        Self {
+            id: swatch.id,
+            is_light,
+            bg,
+            surface,
+            fg,
+            primary: swatch.accent,
+            accent: swatch.accent,
+            warning,
+            success,
+            destructive,
+            info,
+        }
+    }
+}
+
+impl From<&ThemeUiState> for UiThemeTokens {
+    fn from(state: &ThemeUiState) -> Self {
+        Self::from((state.preset, state.scheme))
+    }
+}
+
 impl ThemePreset {
     pub const ALL: [Self; 6] = [
         Self::Default,
@@ -409,6 +471,26 @@ mod tests {
                 "dark contrast too low for {}: bg={dark_bg_ratio:.2}, surface={dark_surface_ratio:.2}",
                 swatch.id
             );
+            for scheme in [ThemeScheme::Light, ThemeScheme::Dark] {
+                let tokens = UiThemeTokens::from((preset, scheme));
+                assert_eq!(tokens.id, swatch.id);
+                assert_eq!(tokens.is_light, matches!(scheme, ThemeScheme::Light));
+                assert!(contrast_ratio(tokens.fg, tokens.bg) >= 4.5);
+                assert!(contrast_ratio(tokens.fg, tokens.surface) >= 4.5);
+                for semantic in [
+                    tokens.warning,
+                    tokens.success,
+                    tokens.destructive,
+                    tokens.info,
+                ] {
+                    assert!(
+                        contrast_ratio(semantic, tokens.bg) >= 4.5
+                            && contrast_ratio(semantic, tokens.surface) >= 4.5,
+                        "semantic contrast too low for {} ({scheme:?})",
+                        tokens.id
+                    );
+                }
+            }
         }
     }
 }

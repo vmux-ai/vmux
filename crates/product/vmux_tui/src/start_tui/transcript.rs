@@ -3,8 +3,8 @@
 use std::path::Path;
 
 use dioxus::prelude::*;
+use vmux_tui_dom::Palette;
 use vmux_tui_dom::prelude::*;
-use vmux_tui_dom::theme::ThemeStore;
 use vmux_ui::hooks::send;
 use vmux_ui::i18n::translate;
 
@@ -28,10 +28,8 @@ pub(super) struct StartColors {
     pub(super) badge_fg: Color,
 }
 
-impl Default for StartColors {
-    fn default() -> Self {
-        let preset = ThemeStore::load();
-        let p = preset.palette();
+impl From<Palette> for StartColors {
+    fn from(p: Palette) -> Self {
         Self {
             bg_surface: Color::from(p.header),
             bg_panel: Color::from(p.bg),
@@ -43,12 +41,18 @@ impl Default for StartColors {
             fg_green: Color::from(p.green),
             fg_yellow: Color::from(p.gold),
             fg_red: Color::from(p.red),
-            badge_fg: if preset.is_light() {
+            badge_fg: if p.is_light() {
                 Color::Rgb(255, 255, 255)
             } else {
                 Color::from(p.bg)
             },
         }
+    }
+}
+
+impl Default for StartColors {
+    fn default() -> Self {
+        Self::from(use_tui_palette())
     }
 }
 

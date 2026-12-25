@@ -6,6 +6,8 @@ use dioxus_core::{Element, ElementId, VirtualDom};
 use vmux_ui::hooks::UiStateSnapshots;
 use vmux_ui::transport::HostBinding;
 
+use crate::theme::TuiPalette;
+
 pub use page_host::{TuiEffect, TuiHostBinding, TuiPageHost};
 pub use tree::{TuiDomNode, TuiDomTree, TuiDomTreeMut};
 
@@ -29,11 +31,20 @@ pub struct TuiDomMut<'a>(pub &'a mut TuiDom);
 
 impl TuiDom {
     pub fn mount(component: TuiPageComponent, navigation_revision: u64) -> Self {
+        Self::mount_with_palette(component, navigation_revision, TuiPalette::default())
+    }
+
+    pub fn mount_with_palette(
+        component: TuiPageComponent,
+        navigation_revision: u64,
+        palette: TuiPalette,
+    ) -> Self {
         let host = Rc::new(TuiPageHost::new(navigation_revision));
         let snapshots = UiStateSnapshots::default();
         let dom = VirtualDom::new(component);
         dom.provide_root_context(snapshots.clone());
         dom.provide_root_context(HostBinding::from(TuiHostBinding(host.clone())));
+        dom.provide_root_context(palette);
         Self {
             dom,
             tree: TuiDomTree::default(),

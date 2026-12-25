@@ -2,7 +2,6 @@
 
 use dioxus::prelude::*;
 use vmux_tui_dom::prelude::*;
-use vmux_tui_dom::theme::ThemeStore;
 use vmux_ui::hooks::send;
 
 use crate::event::{DiffKind, DiffLine, GitDiffNextRequest, GitHunkRequest};
@@ -119,9 +118,8 @@ fn DiffLineRow(
     path: String,
     path_bytes: Vec<u8>,
 ) -> Element {
-    let preset = ThemeStore::load();
-    let is_light = preset.is_light();
-    let p = preset.palette();
+    let p = use_tui_palette();
+    let is_light = p.is_light();
     let (prefix, row_bg, sign_fg) = if is_light {
         match line.kind {
             DiffKind::Add => ("+", Color::Rgb(226, 246, 231), Color::from(p.green)),
@@ -193,7 +191,7 @@ fn HunkControls(repo_root: String, path: String, path_bytes: Vec<u8>, hunk: u32)
     let accept_root = repo_root.clone();
     let accept_path = path.clone();
     let accept_bytes = path_bytes.clone();
-    let p = ThemeStore::load().palette();
+    let p = use_tui_palette();
     let stage_fg = Color::from(p.green);
     let revert_fg = Color::from(p.red);
     rsx! {

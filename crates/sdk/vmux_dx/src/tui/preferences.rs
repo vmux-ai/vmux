@@ -1,0 +1,76 @@
+use std::io;
+use std::path::PathBuf;
+
+use serde::{Deserialize, Serialize};
+use vmux_path::{AtomicFile, BoundedFile};
+use vmux_tui_dom::{BarPosition, ThemePreset};
+
+use crate::environment::Environment;
+
+const MAX_CONFIG_BYTES: u64 = 64 * 1024;
+
+#[derive(Default, Serialize, Deserialize)]
+struct StoredDxPreferences {
+    #[serde(default)]
+    theme: String,
+    #[serde(default)]
+    bar_position: BarPosition,
+    #[serde(default)]
+    sidebar_width: Option<u16>,
+}
+
+pub(super) struct DxThemePrefs<'a>(&'a Environment);
+
+impl<'a> DxThemePrefs<'a> {
+    pub(super) fn new(env: &'a Environment) -> Self {
+        Self(env)
+    }
+
+    pub(super) fn load(self) -> ThemePreset {
+        if let Some(name) = self.0.get("VMUX_TUI_THEME").and_then(|v| v.to_str())
+            && let Some(preset) = ThemePreset::parse(name)
+        {
+            return preset;
+        }
+        self.config_path()
+            .and_then(|path| {
+                BoundedFile::read_optional_regular_to_string(path, MAX_CONFIG_BYTES).ok()
+            })
+            .flatten()
+            .and_then(|text| ron::from_str::<StoredDxPreferences>(&text).ok())
+            .and_then(|stored| ThemePreset::parse(&stored.theme))
+            .unwrap_or_default()
+    }
+
+    pub(super) fn save(self, preset: ThemePreset) -> io::Result<()> {
+        let Some(path) = self.config_path() else {
+            return Ok(());
+        };
+        let mut prefs = BoundedFile::read_optional_regular_to_string(&path, MAX_CONFIG_BYTES)
+            .ok()
+            .flatten()
+            .and_then(|text| ron::from_str::<StoredDxPreferences>(&text).ok())
+            .unwrap_or_default();
+        prefs.theme = preset.id().to_owned();
+        let pretty = ron::ser::PrettyConfig::new()
+            .struct_names(false)
+            .separate_tuple_members(true);
+        let mut text = ron::ser::to_string_pretty(&prefs, pretty).map_err(io::Error::other)?;
+        text.push('\n');
+        AtomicFile::write(path, text.as_bytes())
+    }
+
+    fn config_path(self) -> Option<PathBuf> {
+        if let Some(path) = self
+            .0
+            .get("VMUX_CLI_TUI_CONFIG")
+            .filter(|value| !value.is_empty())
+        {
+            return Some(PathBuf::from(path));
+        }
+        self.0
+            .get("HOME")
+            .filter(|value| !value.is_empty())
+            .map(|home| PathBuf::from(home).join(".vmux/cli/tui.ron"))
+    }
+}

@@ -3,7 +3,7 @@ pub use dom::{TuiDom, TuiDomMut, TuiEffect, TuiPageComponent, TuiPageHost};
 #[cfg(feature = "dom")]
 pub use elements::{NodeKind, NodeSpec, ScrollWheelEvent, TextChangeEvent};
 #[cfg(feature = "dom")]
-pub use encoder::FrameDiffEncoder;
+pub use encoder::{AnsiRenderPlugin, EncodedAnsiFrame, FrameDiffEncoder};
 #[cfg(feature = "dom")]
 pub use grid::{Cell, CellGrid, CellRect, GridLayout, HitRegion, HitTest, TextCells, TuiHitMap};
 #[cfg(feature = "dom")]
@@ -12,9 +12,9 @@ pub use input::{
     TuiTerminalInput,
 };
 #[cfg(feature = "dom")]
-pub use plugin::TuiPlugin;
+pub use plugin::{TuiDomPlugin, TuiPlugin};
 #[cfg(feature = "dom")]
-pub use render::{TuiNode, TuiRenderPlugin, TuiRenderSet};
+pub use render::{TuiNode, TuiRenderPlugin, TuiRenderSet, VirtualDomGridPlugin};
 #[cfg(feature = "dom")]
 pub use runner::TuiRunner;
 #[cfg(feature = "dom")]
@@ -30,11 +30,13 @@ pub use svg::CellGridSvg;
 pub use terminal::{InputParser, TerminalDriver, TerminalError, TerminalOptions};
 #[cfg(feature = "dom")]
 pub use terminal_plugin::{
-    TuiAnimationActive, TuiConfig, TuiExitSet, TuiInputSet, TuiSession, TuiTerminalPlugin,
-    TuiViewport,
+    TerminalSurfacePlugin, TuiAnimationActive, TuiConfig, TuiExitSet, TuiInputSet, TuiSession,
+    TuiTerminalPlugin, TuiViewport,
 };
 #[cfg(feature = "theme")]
-pub use theme::{BarPosition, Palette, Rgb, Theme, ThemePreset, ThemeStore};
+pub use theme::{BarPosition, Palette, Rgb, Theme, ThemePreset};
+#[cfg(all(feature = "dom", feature = "theme"))]
+pub use theme::{TuiPalette, TuiThemeRef, use_tui_palette};
 
 #[cfg(feature = "dom")]
 pub mod components;
@@ -50,7 +52,7 @@ pub mod grid;
 pub mod input;
 #[cfg(feature = "dom")]
 pub mod parser;
-#[cfg(any(feature = "dom", feature = "theme"))]
+#[cfg(feature = "dom")]
 mod platform;
 #[cfg(feature = "dom")]
 pub mod plugin;
@@ -60,8 +62,6 @@ pub mod primitives;
 pub mod render;
 #[cfg(feature = "dom")]
 pub mod runner;
-#[cfg(any(feature = "dom", feature = "theme"))]
-mod storage;
 #[cfg(feature = "dom")]
 pub mod style;
 #[cfg(feature = "dom")]
@@ -86,7 +86,7 @@ pub mod prelude {
         TuiKeyCode, TuiKeyEvent, TuiKeyModifiers, TuiMouseButton, TuiMouseEvent, TuiMouseKind,
         TuiTerminalInput,
     };
-    pub use crate::plugin::TuiPlugin;
+    pub use crate::plugin::{TuiDomPlugin, TuiPlugin};
     pub use crate::primitives::{
         TuiAccordion, TuiAccordionSection, TuiProgress, TuiRadioGroup, TuiRadioOption,
         TuiSeparator, TuiTabItem, TuiTabs, TuiToastItem, TuiToastStack,
@@ -97,5 +97,7 @@ pub mod prelude {
         TuiStyle,
     };
     pub use crate::surface::{TuiPage, TuiPageRegistration};
+    #[cfg(feature = "theme")]
+    pub use crate::theme::{TuiPalette, TuiThemeRef, use_tui_palette};
     pub use vmux_flex::{AlignItems, Display, FlexDirection, JustifyContent, PositionType, Val};
 }

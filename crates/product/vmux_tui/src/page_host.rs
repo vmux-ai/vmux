@@ -12,12 +12,14 @@ use vmux_git::event::GitRepositoryRequest;
 use vmux_git::state::GitPanel;
 use vmux_git::{GitPageUrl, GitTuiPlugin, GitUrl};
 use vmux_tui_dom::{
-    TerminalOptions, TuiDomStore, TuiPage, TuiPageComponent, TuiPageRegistration, TuiPlugin,
-    TuiRunner,
+    ColorProfile, TerminalOptions, TuiDomPlugin, TuiDomStore, TuiPage, TuiPageComponent,
+    TuiPageRegistration, TuiRunner,
 };
 
+use crate::platform::{ProcessTuiEnv, TuiEnvConfig};
 use crate::service::ServiceBridgePlugin;
 use crate::start_tui::{SESSIONS_PAGE_URL, START_PAGE_URL, StartInitRequest, StartTuiPlugin};
+use crate::storage::theme::ThemeStore;
 use crate::workspace_tui::containers::ContainersTuiPlugin;
 use crate::workspace_tui::editor::EditorTuiPlugin;
 use crate::workspace_tui::knowledge::KnowledgeTuiPlugin;
@@ -130,16 +132,19 @@ impl PageLaunch {
     }
 
     pub(crate) fn run(self) -> CliResult {
+        let env = TuiEnvConfig::from(ProcessTuiEnv);
         let options = TerminalOptions {
             mouse_enabled: self.mouse_enabled,
+            color_profile: ColorProfile::from_env(env.colorterm.as_deref(), env.term.as_deref()),
             ..TerminalOptions::default()
         };
+        let palette = ThemeStore::load().palette();
         let mut app = App::new();
         app.add_plugins((
             vmux_ecs::time::TimePlugin,
             vmux_feature::RegistryPlugin,
             vmux_job::JobsPlugin,
-            TuiPlugin::interactive(options),
+            TuiDomPlugin::interactive(options).with_palette(palette),
         ));
         if let Err(error) = self.configure(&mut app) {
             return CliResult(Err(error));
