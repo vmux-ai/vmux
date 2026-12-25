@@ -6,7 +6,6 @@ use super::PushRequest;
 use super::PushStep;
 use super::RouteStep;
 use crate::cargo;
-use crate::compiler_lint;
 use crate::debug;
 use crate::project_config::DxProjectConfig;
 use crate::repository::Checkout;
@@ -15,6 +14,7 @@ use crate::setup::SetupOnboarding;
 use crate::steps::AutoTailwindStep;
 use crate::steps::BinaryenStep;
 use crate::steps::BundleStep;
+use crate::steps::CompilerLintStep;
 use crate::steps::CssStep;
 use crate::steps::DioxusStep;
 use crate::steps::DoctorStep;
@@ -341,11 +341,10 @@ fn plan_lint(
             .get(entity)
             .is_ok_and(|config| config.lint.dylint_path.is_some())
         {
-            commands.queue(PushRequest {
+            commands.queue(PushPassthroughStep {
                 owner: entity,
                 name: "Run compiler ownership lints",
-                passthrough: true,
-                request: compiler_lint::Run {
+                work: CompilerLintStep {
                     fixtures: false,
                     arguments: Some(compiler_arguments),
                 },

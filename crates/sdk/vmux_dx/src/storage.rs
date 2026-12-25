@@ -2,7 +2,7 @@ use crate::policy::Policy;
 
 #[derive(bevy_ecs::prelude::Component, Clone)]
 pub struct Storage {
-    pub(crate) policy: Policy,
+    pub policy: Policy,
 }
 
 impl Storage {

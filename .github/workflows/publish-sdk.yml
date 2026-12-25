@@ -4,7 +4,7 @@ on:
   workflow_dispatch:
     inputs:
       scope:
-        description: Which crates to publish (sdk = 57 MIT/Apache-2.0 SDK crates; all = all 91 workspace crates)
+        description: Which crates to publish (sdk = 58 MIT/Apache-2.0 SDK crates; all = all 92 workspace crates)
         type: choice
         default: sdk
         options:
@@ -83,6 +83,7 @@ jobs:
             vmux_demo
             vmux_dx
             vmux_package
+            vmux_ci
             vmux_git
             vmux_worktree
             vmux_sdk
@@ -97,7 +98,7 @@ jobs:
             vmux_acl vmux_power vmux_update vmux_job vmux_shell vmux_crash vmux_notify vmux_query vmux_runner vmux_http vmux_quic vmux_test vmux_flag vmux_autostart vmux_vm vmux_artifact vmux_lsp vmux_i18n vmux_ui vmux_widget
             vmux_page vmux_webview vmux_window vmux_capture
             vmux_process vmux_feature vmux_inspect vmux_project
-            vmux_account vmux_container vmux_tui_dom vmux_demo vmux_dx vmux_package vmux_git vmux_worktree vmux_sdk vmux_history vmux_service vmux_tool
+            vmux_account vmux_container vmux_tui_dom vmux_demo vmux_dx vmux_package vmux_ci vmux_git vmux_worktree vmux_sdk vmux_history vmux_service vmux_tool
             vmux_command vmux_annotation vmux_mcp vmux_input vmux_session vmux_layout
             vmux_gallery vmux_inspector vmux_knowledge vmux_setting vmux_simulator vmux_vault vmux_workflow vmux_tasks
             vmux_shortcut vmux_space vmux_bookmark vmux_editor vmux_start vmux_team

@@ -132,7 +132,17 @@ impl GitHooks {
                 .join(".vmux/cargo");
         self.0.env_set("CARGO_TARGET_DIR", target.as_os_str());
         for args in [
-            vec!["test", "-p", "vmux_dx", "--features", "ci-syntax", "--lib"],
+            vec!["test", "-p", "vmux_dx", "--lib"],
+            vec![
+                "test",
+                "-p",
+                "vmux_ci",
+                "--features",
+                "ci-syntax",
+                "--lib",
+                "--test",
+                "architecture",
+            ],
             vec![
                 "test",
                 "-p",

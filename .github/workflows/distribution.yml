@@ -90,6 +90,8 @@ jobs:
               - '.env.*'
               - 'crates/product/app/vmux_cli/**'
               - 'crates/sdk/vmux_dx/**'
+              - 'crates/sdk/vmux_package/**'
+              - 'crates/sdk/vmux_ci/**'
               - 'crates/sdk/vmux_profile/**'
               - 'crates/**/Cargo.toml'
               - 'crates/**/build.rs'
@@ -139,7 +141,9 @@ jobs:
           fast-rust: "true"
       - name: Test DX lifecycle and platform adapters
         if: needs.plan.outputs.macos_tooling == 'true'
-        run: cargo test --locked -p vmux_dx --features ci-syntax --lib --target-dir .vmux/cargo
+        run: |
+          cargo test --locked -p vmux_dx --lib --target-dir .vmux/cargo
+          cargo test --locked -p vmux_ci --features ci-syntax --lib --target-dir .vmux/cargo
       - name: Test native CLI resource and signing contracts
         if: needs.plan.outputs.macos_tooling == 'true'
         run: cargo test --locked -p vmux_cli --no-default-features --features dx,ci-syntax --test dx --target-dir .vmux/cargo

@@ -1,0 +1,61 @@
+[package]
+name = "vmux_ci"
+description = "CI planning, caching, change scoping, workspace architecture auditing, checks, and compiler-lint workflows for Vmux Framework apps"
+version.workspace = true
+edition.workspace = true
+license = "MIT OR Apache-2.0"
+homepage.workspace = true
+repository.workspace = true
+readme = "README.md"
+keywords = ["ci", "dx", "architecture", "bevy", "vmux"]
+categories = ["development-tools"]
+
+[features]
+default = ["development"]
+ci-runtime = ["vmux_dx/ci-runtime"]
+development = [
+    "ci-runtime",
+    "dep:ron",
+    "dep:semver",
+    "dep:vmux_path",
+    "vmux_dx/development",
+]
+ci-syntax = ["dep:proc-macro2", "dep:syn"]
+
+[dependencies]
+bevy_app = { workspace = true }
+bevy_ecs = { workspace = true }
+filetime = "0.2"
+globset = "0.4"
+proc-macro2 = { version = "1", features = ["span-locations"], optional = true }
+ron = { workspace = true, optional = true }
+semver = { version = "1", optional = true }
+serde = { workspace = true }
+serde_json = { workspace = true }
+sha2 = "0.10"
+syn = { version = "2", features = ["full", "visit"], optional = true }
+toml = { workspace = true }
+vmux_dx = { version = "=0.0.35", path = "../vmux_dx", default-features = false, features = ["ci-runtime"] }
+vmux_ecs = { version = "=0.0.35", path = "../vmux_ecs", features = ["cli"] }
+vmux_feature = { version = "=0.0.35", path = "../vmux_feature", default-features = false, features = ["ecs"] }
+vmux_job = { version = "=0.0.35", path = "../vmux_job" }
+vmux_path = { version = "=0.0.35", path = "../vmux_path", optional = true }
+yaml-rust2 = { version = "0.13", default-features = false }
+
+[[bin]]
+name = "vmux-ci"
+path = "src/ci_main.rs"
+required-features = ["ci-runtime"]
+
+[[test]]
+name = "architecture"
+required-features = ["development"]
+
+[dev-dependencies]
+libc = "0.2"
+proc-macro2 = { version = "1", features = ["span-locations"] }
+syn = { version = "2", features = ["full", "visit"] }
+tempfile = "3"
+
+[lints]
+workspace = true

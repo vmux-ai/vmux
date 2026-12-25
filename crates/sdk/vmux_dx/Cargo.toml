@@ -17,28 +17,22 @@ development = [
     "ci-runtime",
     "dep:bevy_tasks",
     "dep:plist",
-    "dep:semver",
     "dep:vmux_tui_dom",
+    "dep:yaml-rust2",
 ]
 demo = ["development", "dep:vmux_demo"]
 ci-runtime = [
     "dep:bevy_app",
     "dep:bevy_ecs",
-    "dep:filetime",
-    "dep:globset",
     "dep:libc",
     "dep:vmux_ecs",
     "dep:vmux_job",
-    "dep:yaml-rust2",
     "vmux_feature/ecs",
 ]
 runtime-cli = []
-ci-syntax = ["dep:proc-macro2", "dep:syn"]
 
 [dependencies]
 vmux_feature = { version = "=0.0.35", path = "../vmux_feature", default-features = false, features = ["manifest"] }
-proc-macro2 = { version = "1", features = ["span-locations"], optional = true }
-syn = { version = "2", features = ["full", "visit"], optional = true }
 plist = { version = "1", optional = true }
 bevy_app = { workspace = true, optional = true }
 bevy_ecs = { workspace = true, optional = true }
@@ -53,20 +47,8 @@ serde_json = { workspace = true }
 toml = { workspace = true }
 ron = { workspace = true }
 sha2 = "0.10"
-semver = { version = "1", optional = true }
 libc = { version = "0.2", optional = true }
-globset = { version = "0.4", optional = true }
 yaml-rust2 = { version = "0.13", default-features = false, optional = true }
-filetime = { version = "0.2", optional = true }
-
-[[bin]]
-name = "vmux-ci"
-path = "src/ci_main.rs"
-required-features = ["ci-runtime"]
-
-[[test]]
-name = "architecture"
-required-features = ["development"]
 
 [build-dependencies]
 libc = "0.2"

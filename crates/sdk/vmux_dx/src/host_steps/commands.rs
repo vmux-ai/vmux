@@ -12,8 +12,6 @@ use crate::steps::DoctorStep;
 use crate::steps::ExampleStep;
 use crate::steps::FlattenWebStep;
 use crate::steps::InternalStep;
-use crate::steps::NativeInputsStep;
-use crate::steps::ScopeStep;
 use crate::steps::ServeStep;
 use crate::steps::SimulatorStep;
 use crate::steps::VerifyIosStep;
@@ -33,8 +31,6 @@ impl bevy_app::Plugin for CommandsPlugin {
                 run_flatten_web,
                 run_simulator,
                 run_doctor,
-                run_ci_scope,
-                run_ci_native,
                 run_example,
                 run_serve,
                 run_sdk_consumer,
@@ -105,43 +101,6 @@ fn run_doctor(
         if runner.spawn(&target, "Inspect tools", |checkout, env, _, _, _| {
             Doctor(Native::new(checkout, env)).run()
         }) {
-            break;
-        }
-    }
-}
-
-fn run_ci_scope(steps: Query<(&ScopeStep, NativeStep), ReadyNativeStep>, mut runner: NativeRunner) {
-    for (step, target) in &steps {
-        let args = step.0.clone();
-        if runner.spawn(&target, "Select CI scope", move |checkout, _, _, _, _| {
-            crate::ci_scope::Scope::new(checkout.root.clone())?.run(&args)
-        }) {
-            break;
-        }
-    }
-}
-
-fn run_ci_native(
-    steps: Query<(&NativeInputsStep, NativeStep), ReadyNativeStep>,
-    mut runner: NativeRunner,
-) {
-    for (step, target) in &steps {
-        let args = step.0.clone();
-        if runner.spawn(
-            &target,
-            "Classify native CI inputs",
-            move |checkout, _, _, _, _| {
-                #[cfg(feature = "ci-syntax")]
-                {
-                    crate::ci_changes::Changes::new(checkout.root.clone())?.run(&args)
-                }
-                #[cfg(not(feature = "ci-syntax"))]
-                {
-                    let _ = (checkout, &args);
-                    Err("ci-native requires the ci-syntax CLI feature".into())
-                }
-            },
-        ) {
             break;
         }
     }

@@ -81,7 +81,7 @@ pub(super) struct Layout {
 }
 
 #[derive(SystemParam)]
-pub(crate) struct Facts<'w, 's> {
+pub struct Facts<'w, 's> {
     values: Query<
         'w,
         's,

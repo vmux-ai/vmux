@@ -27,7 +27,6 @@ impl bevy_app::Plugin for LifecyclePlugin {
             .add_observer(accept::<Acquire>)
             .add_observer(accept::<Tool>)
             .add_observer(accept::<crate::cargo::Run>)
-            .add_observer(accept::<crate::compiler_lint::Run>)
             .add_observer(accept::<IdentityRequest>)
             .add_observer(accept::<Clear>)
             .add_observer(accept::<Sign>)

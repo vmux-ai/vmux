@@ -15,7 +15,7 @@ impl TryFrom<PathBuf> for CreateDir {
     }
 }
 
-pub(crate) struct CreateDirAll(pub ());
+pub struct CreateDirAll(pub ());
 
 impl TryFrom<PathBuf> for CreateDirAll {
     type Error = io::Error;
@@ -97,7 +97,7 @@ impl TryFrom<PathBuf> for ReadSymlinkMetadata {
     }
 }
 
-pub(crate) struct ReadLink(pub PathBuf);
+pub struct ReadLink(pub PathBuf);
 
 impl TryFrom<PathBuf> for ReadLink {
     type Error = io::Error;
@@ -107,7 +107,7 @@ impl TryFrom<PathBuf> for ReadLink {
     }
 }
 
-pub(crate) struct HardLink(pub ());
+pub struct HardLink(pub ());
 
 impl TryFrom<(PathBuf, PathBuf)> for HardLink {
     type Error = io::Error;

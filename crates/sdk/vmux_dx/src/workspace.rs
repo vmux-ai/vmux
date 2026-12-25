@@ -35,6 +35,13 @@ pub struct Host(Vec<OsString>);
 
 impl Host {
     pub fn selected(arguments: Vec<OsString>) -> bool {
+        Self::selected_with(arguments, &[])
+    }
+
+    pub fn selected_with(
+        arguments: Vec<OsString>,
+        extra: &[vmux_feature::manifest::FeatureManifest],
+    ) -> bool {
         let host = Self(arguments);
         let mut app = App::new();
         app.insert_resource(Input(host.0))
@@ -42,8 +49,9 @@ impl Host {
             .add_plugins(WorkspacePlugin);
         app.world_mut()
             .spawn(crate::Feature::MANIFEST.manifest().clone());
-        app.world_mut()
-            .spawn(crate::ci::Feature::MANIFEST.manifest().clone());
+        for manifest in extra {
+            app.world_mut().spawn(manifest.clone());
+        }
         app.update();
         app.world().resource::<Admission>().0
     }

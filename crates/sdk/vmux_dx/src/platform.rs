@@ -49,7 +49,7 @@ pub(crate) struct QuarantineCleared(pub(crate) ());
 pub struct NofollowNonblock(pub ());
 
 #[cfg(feature = "development")]
-pub(crate) struct Nonblock(pub(crate) ());
+pub struct Nonblock(pub ());
 
 #[cfg(feature = "development")]
 pub(crate) struct NonblockCloexec(pub(crate) ());
@@ -59,7 +59,7 @@ pub struct CreateMode(pub ());
 
 pub struct PermissionsModeSet(pub ());
 
-pub(crate) struct FilePermissionsModeSet(pub(crate) ());
+pub struct FilePermissionsModeSet(pub ());
 
 #[cfg(feature = "development")]
 pub struct ExecutableFile(pub bool);
@@ -67,9 +67,9 @@ pub struct ExecutableFile(pub bool);
 #[cfg(feature = "development")]
 pub struct PermissionsMode(pub u32);
 
-pub(crate) struct FileSourceStats(pub(crate) (u32, i128, i128));
+pub struct FileSourceStats(pub (u32, i128, i128));
 
-pub(crate) struct SymlinkCreated(pub(crate) ());
+pub struct SymlinkCreated(pub ());
 
 #[cfg(feature = "development")]
 pub(crate) struct SymlinkLoopError(pub(crate) bool);
@@ -91,6 +91,7 @@ pub(crate) struct SignalHandlersInstalled(pub(crate) ([usize; 3], usize));
 
 pub(crate) struct SignalHandlersRestored(pub(crate) ());
 
+#[cfg(feature = "development")]
 pub(crate) struct ChildrenTerminated(pub(crate) ());
 
 pub(crate) struct TrackedSignalGroup(pub(crate) Group);
@@ -102,6 +103,7 @@ pub(crate) struct SignalTracked(pub(crate) bool);
 
 pub struct SignalPending(pub Option<i32>, pub bool);
 
+#[cfg(feature = "development")]
 pub(crate) struct SignalInterruptRequested(pub(crate) ());
 
 #[cfg(feature = "development")]
@@ -116,10 +118,8 @@ pub(crate) struct StdinNonblockingRead(pub(crate) Option<usize>);
 #[cfg(feature = "development")]
 pub(crate) struct StdinReadyPoll(pub(crate) bool);
 
-#[cfg(any(feature = "development", test))]
-pub(crate) struct SignalAlive(pub(crate) bool);
+pub struct SignalAlive(pub bool);
 
-#[cfg(any(feature = "development", test))]
 impl From<u32> for SignalAlive {
     fn from(pid: u32) -> Self {
         Self(i32::try_from(pid).is_ok_and(vmux_job::process::ProcessGroup::alive))
@@ -160,7 +160,7 @@ impl TryFrom<&Path> for OpenedReadNofollowNonblock {
     }
 }
 
-pub(crate) struct OpenedReadNofollowNonblockWithMetadata(pub(crate) (File, Metadata));
+pub struct OpenedReadNofollowNonblockWithMetadata(pub (File, Metadata));
 
 impl TryFrom<&Path> for OpenedReadNofollowNonblockWithMetadata {
     type Error = io::Error;

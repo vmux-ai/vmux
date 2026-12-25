@@ -238,6 +238,8 @@ jobs:
               - '.env.*'
               - 'crates/product/app/vmux_cli/**'
               - 'crates/sdk/vmux_dx/**'
+              - 'crates/sdk/vmux_package/**'
+              - 'crates/sdk/vmux_ci/**'
               - 'crates/sdk/vmux_profile/**'
               - 'crates/**/Cargo.toml'
               - 'crates/**/build.rs'
@@ -401,7 +403,7 @@ jobs:
 
       - name: Clippy CI syntax classifier
         if: needs.changes.outputs.code == 'true' && !needs.changes.outputs.reuse_lint && needs.changes.outputs.tooling == 'true'
-        run: cargo clippy --locked -p vmux_dx --features ci-syntax --all-targets -- -D warnings
+        run: cargo clippy --locked -p vmux_ci --features ci-syntax --all-targets -- -D warnings
 
       - name: Clippy lean desktop features
         if: github.event_name == 'schedule' && needs.changes.outputs.code == 'true' && !needs.changes.outputs.reuse_lint && needs.changes.outputs.desktop == 'true'
@@ -722,7 +724,9 @@ jobs:
           cargo test --locked -p vmux_dx --no-default-features --test policy --test conventions
       - name: CI tool lifecycle tests
         if: matrix.reuse == '' && matrix.key == 'test-tooling'
-        run: cargo test --locked -p vmux_dx --features ci-syntax --lib
+        run: |
+          cargo test --locked -p vmux_dx --lib
+          cargo test --locked -p vmux_ci --features ci-syntax --lib --test architecture
       - name: CLI command and packaging tests
         if: matrix.reuse == '' && matrix.key == 'test-tooling'
         run: cargo test --locked -p vmux_cli --no-default-features --features dx,ci-syntax --test dx
@@ -829,7 +833,9 @@ jobs:
           fast-rust: "true"
       - name: Test DX lifecycle and platform adapters
         if: needs.changes.outputs.macos_tooling == 'true'
-        run: cargo test --locked -p vmux_dx --features ci-syntax --lib --target-dir .vmux/cargo
+        run: |
+          cargo test --locked -p vmux_dx --lib --target-dir .vmux/cargo
+          cargo test --locked -p vmux_ci --features ci-syntax --lib --target-dir .vmux/cargo
       - name: Test native CLI resource and signing contracts
         if: needs.changes.outputs.macos_tooling == 'true'
         run: cargo test --locked -p vmux_cli --no-default-features --features dx,ci-syntax --test dx --target-dir .vmux/cargo
