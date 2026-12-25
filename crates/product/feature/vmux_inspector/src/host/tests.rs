@@ -838,3 +838,94 @@ fn stale_diff_generation_does_not_overwrite_newer_diff_and_prepare_error_clears_
     assert!(session.diff.is_none());
     assert_eq!(session.status_error.as_deref(), Some("snapshot missing"));
 }
+
+#[test]
+fn trace_and_entity_load_more_deduplicate_and_reset_on_filter_change() {
+    let mut app = build_inspector_app();
+    let page = app
+        .world_mut()
+        .spawn((
+            PageMetadata {
+                url: "vmux://debug/timeline".to_string(),
+                title: "Debug".to_string(),
+                ..Default::default()
+            },
+            InspectorSession::default(),
+        ))
+        .id();
+    app.update();
+
+    app.world_mut().trigger(UiEvent {
+        page,
+        payload: crate::InspectorTraceLoadMoreRequest,
+    });
+    app.world_mut().trigger(UiEvent {
+        page,
+        payload: crate::InspectorTraceLoadMoreRequest,
+    });
+    app.world_mut().flush();
+    {
+        let session = app.world().get::<InspectorSession>(page).unwrap();
+        assert_eq!(session.trace_limit, 300);
+        assert!(session.trace_loading_more);
+    }
+    app.update();
+    assert!(
+        !app.world()
+            .get::<InspectorSession>(page)
+            .unwrap()
+            .trace_loading_more
+    );
+
+    app.world_mut().trigger(UiEvent {
+        page,
+        payload: crate::InspectorTraceFilterRequest {
+            boundary: None,
+            search: "foo".into(),
+            entity: None,
+            from_seq: None,
+            to_seq: None,
+        },
+    });
+    app.world_mut().flush();
+    assert_eq!(
+        app.world()
+            .get::<InspectorSession>(page)
+            .unwrap()
+            .trace_limit,
+        200
+    );
+
+    app.world_mut()
+        .get_mut::<InspectorSession>(page)
+        .unwrap()
+        .world
+        .total_matching = 500;
+    app.world_mut().trigger(UiEvent {
+        page,
+        payload: crate::InspectorEntitiesLoadMoreRequest,
+    });
+    app.world_mut().trigger(UiEvent {
+        page,
+        payload: crate::InspectorEntitiesLoadMoreRequest,
+    });
+    app.world_mut().flush();
+    {
+        let session = app.world().get::<InspectorSession>(page).unwrap();
+        assert_eq!(session.entity_limit, 200);
+        assert!(session.entities_loading_more);
+    }
+    app.world_mut().trigger(UiEvent {
+        page,
+        payload: crate::InspectorFilterRequest {
+            search: "bar".into(),
+            component_filter: String::new(),
+            plugin_owner: String::new(),
+            offset: 0,
+        },
+    });
+    app.world_mut().flush();
+    let session = app.world().get::<InspectorSession>(page).unwrap();
+    assert_eq!(session.entity_limit, 100);
+    assert!(!session.entities_loading_more);
+}

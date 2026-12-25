@@ -23,6 +23,7 @@
                 "HistoryClearAllRequest",
                 "HistoryClearConfirmRequest",
                 "HistoryOpenRequest",
+                "HistorySelectRequest",
             ],
         ),
     ],

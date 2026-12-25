@@ -10932,6 +10932,7 @@ dependencies = [
  "bevy_app",
  "bevy_ecs",
  "dioxus",
+ "dioxus-ssr",
  "fluent-syntax",
  "rkyv",
  "ron",
@@ -10983,6 +10984,7 @@ dependencies = [
  "bevy_ecs",
  "bevy_reflect",
  "dioxus",
+ "dioxus-ssr",
  "moonshine-save",
  "rkyv",
  "ron",
@@ -10992,6 +10994,7 @@ dependencies = [
  "vmux_ecs",
  "vmux_feature",
  "vmux_page",
+ "vmux_query",
  "vmux_ui",
 ]
 

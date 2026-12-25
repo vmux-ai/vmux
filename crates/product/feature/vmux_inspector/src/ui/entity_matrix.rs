@@ -3,12 +3,16 @@ use std::collections::{HashMap, HashSet};
 use dioxus::prelude::component;
 use dioxus::prelude::*;
 use vmux_api::inspect::EntitySummaryRow;
+use vmux_ui::components::virtual_list::{VirtualList, VirtualListRow, VirtualScrollAlign};
 use vmux_ui::hooks::send;
 use vmux_ui::i18n::translate;
 
-use crate::{InspectorFilterRequest, InspectorSelectEntityRequest};
+use crate::{
+    InspectorEntitiesLoadMoreRequest, InspectorFilterRequest, InspectorSelectEntityRequest,
+};
 
 const MAX_MATRIX_COLUMNS: usize = 28;
+const ENTITY_ROW_HEIGHT: f64 = 34.0;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(super) struct MatrixColumn {
@@ -66,84 +70,128 @@ pub(super) fn EntityMatrixTable(
     search: String,
     component_filter: String,
     plugin_owner: String,
+    #[props(default)] has_more: bool,
+    #[props(default)] loading_more: bool,
+    #[props(default = 480.0)] viewport_height: f64,
 ) -> Element {
     let matrix = EntityMatrix::build(&entities, &component_filter);
     let col_names: Vec<String> = matrix.columns.iter().map(|c| c.name.clone()).collect();
+    let entity_count = entities.len();
+    let hidden_columns = matrix.hidden_column_count > 0;
+    let pinned_indices = selected_entity
+        .and_then(|bits| entities.iter().position(|row| row.entity == bits))
+        .into_iter()
+        .collect::<Vec<_>>();
+    let header = rsx! {
+        EntityMatrixHeader {
+            entity_count,
+            columns: matrix.columns,
+            hidden_column_count: matrix.hidden_column_count,
+            search,
+            plugin_owner,
+        }
+    };
 
     rsx! {
-        div { class: "max-h-[68vh] overflow-auto rounded-xl border border-border/60 bg-card/40",
-            table { class: "w-max min-w-full border-collapse text-left text-xs",
-                thead { class: "sticky top-0 z-20 bg-card/95 backdrop-blur-sm",
-                    tr { class: "border-b border-border/60",
-                        th { class: "sticky left-0 z-30 min-w-[8.5rem] max-w-[11rem] border-r border-border/50 bg-card/95 px-3 py-2 text-[10px] font-semibold uppercase tracking-wider text-muted-foreground",
-                            div { class: "flex items-center justify-between gap-2",
-                                span { {translate("inspector-mutation-entity")} }
-                                span { class: "font-mono tabular-nums text-muted-foreground/70",
-                                    "{entities.len()}"
-                                }
-                            }
+        div { class: "overflow-x-auto rounded-xl border border-border/60 bg-card/40",
+            VirtualList {
+                item_count: entity_count,
+                item_height: ENTITY_ROW_HEIGHT,
+                viewport_height,
+                overscan: 6,
+                pinned_indices,
+                scroll_align: VirtualScrollAlign::Auto,
+                has_more,
+                loading_more,
+                skeleton_tail_count: 3,
+                role: "grid".to_string(),
+                item_role: "row".to_string(),
+                header: Some(header),
+                class: "min-w-full w-max text-left text-xs",
+                on_load_more: move |_| {
+                    let _ = send(&InspectorEntitiesLoadMoreRequest);
+                },
+                render_row: move |vrow: VirtualListRow| {
+                    let Some(row) = entities.get(vrow.index) else {
+                        return rsx! {};
+                    };
+                    let is_selected = selected_entity == Some(row.entity);
+                    rsx! {
+                        EntityMatrixRow {
+                            row: row.clone(),
+                            columns: col_names.clone(),
+                            hidden_columns,
+                            selected: is_selected,
                         }
-                        for col in matrix.columns {
-                            {
-                                let comp = col.name.clone();
-                                let next_filter = if col.filtered {
-                                    String::new()
-                                } else {
-                                    col.name.clone()
-                                };
-                                let s = search.clone();
-                                let owner = plugin_owner.clone();
-                                let btn_class = if col.filtered {
-                                    "inline-flex max-w-[8.5rem] items-center gap-1 rounded bg-foreground px-1.5 py-0.5 font-mono text-[10px] font-medium text-background"
-                                } else {
-                                    "inline-flex max-w-[8.5rem] items-center gap-1 rounded px-1.5 py-0.5 font-mono text-[10px] font-medium text-muted-foreground hover:bg-foreground/[0.06] hover:text-foreground"
-                                };
-                                rsx! {
-                                    th {
-                                        key: "{col.name}",
-                                        class: "border-r border-border/30 px-1.5 py-2 text-center align-middle last:border-r-0",
-                                        button {
-                                            r#type: "button",
-                                            title: "{comp} ({col.count})",
-                                            class: "{btn_class}",
-                                            onclick: move |_| {
-                                                let _ = send(&InspectorFilterRequest {
-                                                    search: s.clone(),
-                                                    component_filter: next_filter.clone(),
-                                                    plugin_owner: owner.clone(),
-                                                    offset: 0,
-                                                });
-                                            },
-                                            span { class: "truncate", "{col.name}" }
-                                            span { class: "shrink-0 text-[9px] tabular-nums opacity-65", "{col.count}" }
-                                        }
-                                    }
-                                }
-                            }
-                        }
-                        if matrix.hidden_column_count > 0 {
-                            th { class: "px-2 py-2 text-center font-mono text-[10px] font-medium text-muted-foreground/70",
-                                "+{matrix.hidden_column_count}"
+                    }
+                },
+            }
+        }
+    }
+}
+
+#[component]
+fn EntityMatrixHeader(
+    entity_count: usize,
+    columns: Vec<MatrixColumn>,
+    hidden_column_count: usize,
+    search: String,
+    plugin_owner: String,
+) -> Element {
+    rsx! {
+        div {
+            role: "row",
+            class: "flex items-center border-b border-border/60 bg-card/95 backdrop-blur-sm",
+            div {
+                role: "columnheader",
+                class: "sticky left-0 z-30 flex w-44 shrink-0 items-center justify-between gap-2 border-r border-border/50 bg-card/95 px-3 py-2 text-[10px] font-semibold uppercase tracking-wider text-muted-foreground",
+                span { {translate("inspector-mutation-entity")} }
+                span { class: "font-mono tabular-nums text-muted-foreground/70", "{entity_count}" }
+            }
+            for col in columns {
+                {
+                    let comp = col.name.clone();
+                    let next_filter = if col.filtered {
+                        String::new()
+                    } else {
+                        col.name.clone()
+                    };
+                    let s = search.clone();
+                    let owner = plugin_owner.clone();
+                    let btn_class = if col.filtered {
+                        "inline-flex max-w-[7.5rem] items-center gap-1 rounded bg-foreground px-1.5 py-0.5 font-mono text-[10px] font-medium text-background"
+                    } else {
+                        "inline-flex max-w-[7.5rem] items-center gap-1 rounded px-1.5 py-0.5 font-mono text-[10px] font-medium text-muted-foreground hover:bg-foreground/[0.06] hover:text-foreground"
+                    };
+                    rsx! {
+                        div {
+                            key: "{col.name}",
+                            role: "columnheader",
+                            class: "flex w-28 shrink-0 items-center justify-center border-r border-border/30 px-1.5 py-2 last:border-r-0",
+                            button {
+                                r#type: "button",
+                                title: "{comp} ({col.count})",
+                                class: "{btn_class}",
+                                onclick: move |_| {
+                                    let _ = send(&InspectorFilterRequest {
+                                        search: s.clone(),
+                                        component_filter: next_filter.clone(),
+                                        plugin_owner: owner.clone(),
+                                        offset: 0,
+                                    });
+                                },
+                                span { class: "truncate", "{col.name}" }
+                                span { class: "shrink-0 text-[9px] tabular-nums opacity-65", "{col.count}" }
                             }
                         }
                     }
                 }
-                tbody { class: "divide-y divide-border/35",
-                    for row in entities {
-                        {
-                            let entity_bits = row.entity;
-                            let is_selected = selected_entity == Some(entity_bits);
-                            rsx! {
-                                EntityMatrixRow {
-                                    key: "{entity_bits}",
-                                    row,
-                                    columns: col_names.clone(),
-                                    hidden_columns: matrix.hidden_column_count > 0,
-                                    selected: is_selected,
-                                }
-                            }
-                        }
-                    }
+            }
+            if hidden_column_count > 0 {
+                div {
+                    role: "columnheader",
+                    class: "w-14 shrink-0 px-2 py-2 text-center font-mono text-[10px] font-medium text-muted-foreground/70",
+                    "+{hidden_column_count}"
                 }
             }
         }
@@ -178,19 +226,19 @@ fn EntityMatrixRow(
     };
 
     rsx! {
-        tr {
-            class: "group {row_class}",
+        div {
+            class: "group flex h-[34px] items-center border-b border-border/35 {row_class}",
             onclick: move |_| {
                 let _ = send(&InspectorSelectEntityRequest {
                     entity: Some(entity_bits),
                 });
             },
-            td { class: "sticky left-0 z-10 min-w-[8.5rem] max-w-[11rem] border-r border-border/50 px-3 py-1.5 {sticky_bg}",
-                div { class: "flex items-center justify-between gap-2",
-                    span { class: "truncate text-xs font-medium text-foreground", "{row.name}" }
-                    span { class: "shrink-0 rounded bg-foreground/[0.05] px-1 py-0.5 font-mono text-[9px] tabular-nums text-muted-foreground",
-                        "{row.component_count}"
-                    }
+            div {
+                role: "gridcell",
+                class: "sticky left-0 z-10 flex h-full w-44 shrink-0 items-center justify-between gap-2 border-r border-border/50 px-3 {sticky_bg}",
+                span { class: "truncate text-xs font-medium text-foreground", "{row.name}" }
+                span { class: "shrink-0 rounded bg-foreground/[0.05] px-1 py-0.5 font-mono text-[9px] tabular-nums text-muted-foreground",
+                    "{row.component_count}"
                 }
             }
             for col in columns.iter() {
@@ -202,10 +250,11 @@ fn EntityMatrixRow(
                         String::new()
                     };
                     rsx! {
-                        td {
+                        div {
                             key: "{col}",
+                            role: "gridcell",
                             title: "{cell_title}",
-                            class: "border-r border-border/25 px-2 py-1.5 text-center last:border-r-0",
+                            class: "flex h-full w-28 shrink-0 items-center justify-center border-r border-border/25 px-2 last:border-r-0",
                             if has_comp {
                                 span {
                                     class: if selected {
@@ -222,7 +271,9 @@ fn EntityMatrixRow(
                 }
             }
             if hidden_columns {
-                td { class: "px-2 py-1.5 text-center font-mono text-[10px] tabular-nums text-muted-foreground",
+                div {
+                    role: "gridcell",
+                    class: "w-14 shrink-0 px-2 text-center font-mono text-[10px] tabular-nums text-muted-foreground",
                     if extra > 0 {
                         "+{extra}"
                     }
@@ -270,13 +321,57 @@ mod tests {
                 search: String::new(),
                 component_filter: "Pane".into(),
                 plugin_owner: String::new(),
+                has_more: false,
+                loading_more: false,
+                viewport_height: 340.0,
             },
         );
         dom.rebuild_in_place();
         let html = dioxus_ssr::render(&dom);
-        assert!(html.contains("<table"), "{html}");
+        assert!(html.contains("role=\"grid\""), "{html}");
+        assert!(html.contains("data-vmux-virtual-list"), "{html}");
         assert!(html.contains("Tab 1"), "{html}");
         assert!(html.contains("Pane 1"), "{html}");
         assert!(html.contains("Tab 1 · Active"), "{html}");
+    }
+
+    #[test]
+    fn entity_matrix_bounds_dom_for_ten_thousand_entities_with_pinned_selection() {
+        let entities: Vec<EntitySummaryRow> = (0..10_000_u64)
+            .map(|idx| EntitySummaryRow {
+                entity: idx + 1,
+                name: format!("Entity-{idx}"),
+                component_count: 2,
+                components: vec!["Name".into(), "Active".into()],
+                parent: None,
+                child_count: 0,
+            })
+            .collect();
+        let mut dom = VirtualDom::new_with_props(
+            EntityMatrixTable,
+            EntityMatrixTableProps {
+                entities,
+                selected_entity: Some(7_501),
+                search: String::new(),
+                component_filter: String::new(),
+                plugin_owner: String::new(),
+                has_more: true,
+                loading_more: true,
+                viewport_height: 340.0,
+            },
+        );
+        dom.rebuild_in_place();
+        let html = dioxus_ssr::render(&dom);
+
+        let mounted_rows = html.matches("data-vmux-virtual-index=").count();
+        assert!(html.contains("data-vmux-virtual-total=\"10000\""), "{html}");
+        assert!(
+            mounted_rows > 0 && mounted_rows <= 24,
+            "expected O(viewport + overscan) mounted rows for 10k entities, got {mounted_rows}"
+        );
+        assert!(html.contains("data-vmux-virtual-pinned=\"true\""), "{html}");
+        assert!(html.contains("Entity-7500"), "{html}");
+        assert!(html.contains("data-vmux-virtual-skeleton"), "{html}");
+        assert!(!html.contains("Loading"), "{html}");
     }
 }

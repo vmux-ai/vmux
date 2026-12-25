@@ -6,13 +6,13 @@ use vmux_ecs::page::HostedUiPlugin;
 use vmux_feature::manifest::FeaturePlugin;
 
 use crate::{
-    InspectorAgentActionRequest, InspectorFilterRequest, InspectorLoadSnapshotFileRequest,
-    InspectorOpenSourceRequest, InspectorRefreshRequest, InspectorSelectEntityRequest,
-    InspectorSelectPluginRequest, InspectorSelectResourceRequest, InspectorSelectRuntimeRequest,
-    InspectorSelectSectionRequest, InspectorSelectTraceRequest, InspectorSelectViewRequest,
-    InspectorSnapshotCaptureRequest, InspectorSnapshotDeleteRequest, InspectorSnapshotDiffRequest,
-    InspectorSnapshotPinRequest, InspectorTraceClearRequest, InspectorTraceFilterRequest,
-    InspectorTraceToggleRequest,
+    InspectorAgentActionRequest, InspectorEntitiesLoadMoreRequest, InspectorFilterRequest,
+    InspectorLoadSnapshotFileRequest, InspectorOpenSourceRequest, InspectorRefreshRequest,
+    InspectorSelectEntityRequest, InspectorSelectPluginRequest, InspectorSelectResourceRequest,
+    InspectorSelectRuntimeRequest, InspectorSelectSectionRequest, InspectorSelectTraceRequest,
+    InspectorSelectViewRequest, InspectorSnapshotCaptureRequest, InspectorSnapshotDeleteRequest,
+    InspectorSnapshotDiffRequest, InspectorSnapshotPinRequest, InspectorTraceClearRequest,
+    InspectorTraceFilterRequest, InspectorTraceLoadMoreRequest, InspectorTraceToggleRequest,
 };
 #[cfg(debug_assertions)]
 use crate::{
@@ -23,6 +23,7 @@ use crate::{
 mod actions;
 mod mutation;
 mod offline_snapshot;
+mod projection;
 mod service_bridge;
 mod session;
 mod snapshot;
@@ -67,6 +68,8 @@ impl Plugin for InspectorPlugin {
                 InspectorTraceClearRequest,
                 InspectorTraceFilterRequest,
                 InspectorSelectTraceRequest,
+                InspectorTraceLoadMoreRequest,
+                InspectorEntitiesLoadMoreRequest,
                 InspectorLoadSnapshotFileRequest,
             )>::default(),
             session::SessionPlugin,

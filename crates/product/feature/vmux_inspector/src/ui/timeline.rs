@@ -6,14 +6,17 @@ use vmux_api::inspect::{TraceBoundary, TraceEntry};
 use vmux_ui::components::badge::Badge;
 use vmux_ui::components::button::{Button, ButtonSize, ButtonVariant};
 use vmux_ui::components::property_grid::{PropertyEntry, PropertyGrid};
+use vmux_ui::components::virtual_list::{VirtualList, VirtualListRow, VirtualScrollAlign};
 use vmux_ui::format::ByteSizeFormat;
 use vmux_ui::hooks::send;
 use vmux_ui::i18n::translate;
 
 use crate::{
     InspectorSelectTraceRequest, InspectorTraceClearRequest, InspectorTraceFilterRequest,
-    InspectorTraceToggleRequest, InspectorUiState,
+    InspectorTraceLoadMoreRequest, InspectorTraceToggleRequest, InspectorUiState,
 };
+
+const TRACE_ROW_HEIGHT: f64 = 36.0;
 
 #[component]
 pub(super) fn TimelineView(state: InspectorUiState) -> Element {
@@ -133,14 +136,12 @@ pub(super) fn TimelineView(state: InspectorUiState) -> Element {
                 }
             } else {
                 div { class: "grid gap-4 lg:grid-cols-[1.35fr_1fr]",
-                    div { class: "max-h-[34rem] divide-y divide-border/50 overflow-y-auto rounded-xl bg-foreground/[0.02]",
-                        for entry in state.trace.entries.iter() {
-                            TraceRow {
-                                key: "{entry.sequence}",
-                                entry: entry.clone(),
-                                selected: state.selected_trace_seq == Some(entry.sequence),
-                            }
-                        }
+                    TraceVirtualList {
+                        entries: state.trace.entries.clone(),
+                        selected_trace_seq: state.selected_trace_seq,
+                        has_more: state.trace_has_more,
+                        loading_more: state.trace_loading_more,
+                        viewport_height: 544.0,
                     }
                     div { class: "rounded-xl bg-foreground/[0.025] p-4 text-xs",
                         if let Some(entry) = selected {
@@ -158,6 +159,58 @@ pub(super) fn TimelineView(state: InspectorUiState) -> Element {
 }
 
 #[component]
+fn TraceVirtualList(
+    entries: Vec<TraceEntry>,
+    selected_trace_seq: Option<u64>,
+    has_more: bool,
+    loading_more: bool,
+    viewport_height: f64,
+) -> Element {
+    let item_count = entries.len();
+    let pinned_indices = selected_trace_seq
+        .and_then(|seq| entries.iter().position(|entry| entry.sequence == seq))
+        .into_iter()
+        .collect::<Vec<_>>();
+    let empty = rsx! {
+        div { class: "p-6 text-xs text-muted-foreground",
+            {translate("inspector-trace-empty")}
+        }
+    };
+
+    rsx! {
+        VirtualList {
+            item_count,
+            item_height: TRACE_ROW_HEIGHT,
+            viewport_height,
+            overscan: 6,
+            pinned_indices,
+            scroll_align: VirtualScrollAlign::Auto,
+            has_more,
+            loading_more,
+            skeleton_tail_count: 3,
+            role: "list".to_string(),
+            item_role: "listitem".to_string(),
+            empty: Some(empty),
+            class: "rounded-xl bg-foreground/[0.02]",
+            on_load_more: move |_| {
+                let _ = send(&InspectorTraceLoadMoreRequest);
+            },
+            render_row: move |vrow: VirtualListRow| {
+                let Some(entry) = entries.get(vrow.index) else {
+                    return rsx! {};
+                };
+                rsx! {
+                    TraceRow {
+                        entry: entry.clone(),
+                        selected: selected_trace_seq == Some(entry.sequence),
+                    }
+                }
+            },
+        }
+    }
+}
+
+#[component]
 fn TraceRow(entry: TraceEntry, selected: bool) -> Element {
     let seq = entry.sequence;
     let boundary_label = match entry.boundary {
@@ -169,9 +222,9 @@ fn TraceRow(entry: TraceEntry, selected: bool) -> Element {
         TraceBoundary::InspectorMutation => "Mutation",
     };
     let cls = if selected {
-        "flex w-full cursor-pointer items-center justify-between gap-2 bg-foreground/[0.08] px-3 py-2 text-left text-xs"
+        "flex h-9 w-full cursor-pointer items-center justify-between gap-2 border-b border-border/50 bg-foreground/[0.08] px-3 text-left text-xs"
     } else {
-        "flex w-full cursor-pointer items-center justify-between gap-2 px-3 py-2 text-left text-xs hover:bg-foreground/[0.04]"
+        "flex h-9 w-full cursor-pointer items-center justify-between gap-2 border-b border-border/50 px-3 text-left text-xs hover:bg-foreground/[0.04]"
     };
     rsx! {
         button {
@@ -253,5 +306,55 @@ fn TraceDetailPanel(entry: TraceEntry) -> Element {
                 "{entry.summary}"
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use dioxus::core::VirtualDom;
+
+    #[test]
+    fn trace_virtual_list_bounds_dom_for_ten_thousand_entries_with_pinned_row_and_skeletons() {
+        let entries: Vec<TraceEntry> = (0..10_000_u64)
+            .map(|seq| TraceEntry {
+                sequence: seq + 1,
+                timestamp_ms: 1_700_000_000_000 + seq as i64,
+                boundary: TraceBoundary::EcsMessage,
+                type_name: format!("vmux::Event{seq}"),
+                short_name: format!("Event{seq}"),
+                producer: "host".into(),
+                consumer: "ui".into(),
+                entity: Some(seq),
+                correlation_id: None,
+                byte_size: 64,
+                summary: format!("payload-{seq}"),
+                redacted: false,
+            })
+            .collect();
+        let mut dom = VirtualDom::new_with_props(
+            TraceVirtualList,
+            TraceVirtualListProps {
+                entries,
+                selected_trace_seq: Some(5_001),
+                has_more: true,
+                loading_more: true,
+                viewport_height: 360.0,
+            },
+        );
+        dom.rebuild_in_place();
+        let html = dioxus_ssr::render(&dom);
+
+        let mounted_rows = html.matches("data-vmux-virtual-index=").count();
+        assert!(html.contains("data-vmux-virtual-list"), "{html}");
+        assert!(html.contains("data-vmux-virtual-total=\"10000\""), "{html}");
+        assert!(
+            mounted_rows > 0 && mounted_rows <= 24,
+            "expected O(viewport + overscan) mounted rows for 10k trace entries, got {mounted_rows}"
+        );
+        assert!(html.contains("data-vmux-virtual-pinned=\"true\""), "{html}");
+        assert!(html.contains("Event5000"), "{html}");
+        assert!(html.contains("data-vmux-virtual-skeleton"), "{html}");
+        assert!(!html.contains("Loading"), "{html}");
     }
 }

@@ -28,3 +28,8 @@ pub struct HistoryOpenRequest {
     pub url: String,
     pub in_new_stack: bool,
 }
+
+#[vmux_api::ui_event]
+pub struct HistorySelectRequest {
+    pub url_entity_bits: Option<u64>,
+}

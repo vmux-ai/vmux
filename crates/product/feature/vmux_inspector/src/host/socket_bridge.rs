@@ -267,7 +267,7 @@ fn sync_external_sessions(
                 plugin_owner: (!session.plugin_owner.is_empty())
                     .then(|| session.plugin_owner.clone()),
                 offset: session.offset,
-                limit: 100,
+                limit: session.entity_limit.clamp(100, 250),
             },
             trace_query: TraceQuery {
                 boundary: session.trace_boundary,
@@ -275,7 +275,7 @@ fn sync_external_sessions(
                 entity: session.trace_entity,
                 from_seq: session.trace_from_seq,
                 to_seq: session.trace_to_seq,
-                limit: 200,
+                limit: session.trace_limit.clamp(200, 500),
             },
             selected_entity: session.selected_entity,
             selected_resource: session.selected_resource.clone(),

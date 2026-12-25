@@ -188,7 +188,7 @@ fn dispatch_remote_queries(
                 plugin_owner: (!session.plugin_owner.is_empty())
                     .then(|| session.plugin_owner.clone()),
                 offset: session.offset,
-                limit: 100,
+                limit: session.entity_limit.clamp(100, 250),
             }),
         );
         sender.send(
@@ -200,7 +200,7 @@ fn dispatch_remote_queries(
                 entity: session.trace_entity,
                 from_seq: session.trace_from_seq,
                 to_seq: session.trace_to_seq,
-                limit: 200,
+                limit: session.trace_limit.clamp(200, 500),
             }),
         );
         if let Some(entity) = session.selected_entity {

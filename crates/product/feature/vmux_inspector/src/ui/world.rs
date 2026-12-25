@@ -6,6 +6,7 @@ use vmux_api::inspect::{
 };
 use vmux_ui::components::badge::Badge;
 use vmux_ui::components::button::{Button, ButtonSize, ButtonVariant};
+use vmux_ui::components::virtual_list::{VirtualList, VirtualListRow, VirtualScrollAlign};
 use vmux_ui::hooks::send;
 use vmux_ui::i18n::translate;
 
@@ -107,6 +108,8 @@ fn EntitiesList(state: InspectorUiState) -> Element {
                     search: state.search.clone(),
                     component_filter: state.component_filter.clone(),
                     plugin_owner: state.plugin_owner.clone(),
+                    has_more: has_next && limit < 250,
+                    loading_more: state.entities_loading_more,
                 }
             }
             if has_prev || has_next {
@@ -156,48 +159,70 @@ fn EntitiesList(state: InspectorUiState) -> Element {
 
 #[component]
 fn ResourcesList(state: InspectorUiState) -> Element {
+    let resources = state.world.resources;
+    let selected_resource = state.selected_resource;
+    let item_count = resources.len();
+    let pinned_indices = selected_resource
+        .as_deref()
+        .and_then(|name| resources.iter().position(|res| res.name == name))
+        .into_iter()
+        .collect::<Vec<_>>();
+    let empty = rsx! {
+        div { class: "rounded-xl bg-foreground/[0.025] p-6 text-xs text-muted-foreground",
+            {translate("common-no-results")}
+        }
+    };
+
     rsx! {
-        div { class: "space-y-1",
-            for res in state.world.resources.iter().cloned() {
-                {
-                    let name = res.name.clone();
-                    let selected = state.selected_resource.as_deref() == Some(name.as_str());
-                    let class = if selected {
-                        "w-full rounded-lg bg-foreground/[0.08] px-3 py-2 text-left transition-colors"
-                    } else {
-                        "w-full rounded-lg bg-foreground/[0.025] px-3 py-2 text-left transition-colors hover:bg-foreground/[0.05]"
-                    };
-                    rsx! {
-                        button {
-                            key: "{res.id}",
-                            r#type: "button",
-                            class: "{class}",
-                            onclick: move |_| {
-                                let _ = send(&InspectorSelectResourceRequest {
-                                    resource_name: Some(name.clone()),
-                                });
-                            },
-                            div { class: "flex items-center justify-between gap-2",
-                                span { class: "truncate text-xs font-medium text-foreground", "{res.short_name}" }
-                                div { class: "flex items-center gap-1.5",
-                                    if res.redacted {
-                                        Badge { class: "rounded bg-destructive/15 px-1.5 py-0.5 font-mono text-[9px] text-destructive",
-                                            {translate("inspector-redacted")}
-                                        }
-                                    } else if !res.reflected {
-                                        Badge { class: "rounded bg-foreground/[0.05] px-1.5 py-0.5 font-mono text-[9px] text-muted-foreground",
-                                            {translate("inspector-opaque")}
-                                        }
-                                    }
-                                    span { class: "font-mono text-[10px] tabular-nums text-muted-foreground",
-                                        "{res.size_bytes}B"
-                                    }
+        VirtualList {
+            item_count,
+            item_height: 36.0,
+            viewport_height: 480.0,
+            overscan: 6,
+            pinned_indices,
+            scroll_align: VirtualScrollAlign::Auto,
+            role: "list".to_string(),
+            item_role: "listitem".to_string(),
+            empty: Some(empty),
+            class: "rounded-xl bg-foreground/[0.02]",
+            render_row: move |vrow: VirtualListRow| {
+                let Some(res) = resources.get(vrow.index) else {
+                    return rsx! {};
+                };
+                let name = res.name.clone();
+                let selected = selected_resource.as_deref() == Some(name.as_str());
+                let class = if selected {
+                    "flex h-9 w-full cursor-pointer items-center justify-between gap-2 border-b border-border/40 bg-foreground/[0.08] px-3 text-left transition-colors"
+                } else {
+                    "flex h-9 w-full cursor-pointer items-center justify-between gap-2 border-b border-border/40 px-3 text-left transition-colors hover:bg-foreground/[0.05]"
+                };
+                rsx! {
+                    button {
+                        r#type: "button",
+                        class: "{class}",
+                        onclick: move |_| {
+                            let _ = send(&InspectorSelectResourceRequest {
+                                resource_name: Some(name.clone()),
+                            });
+                        },
+                        span { class: "truncate text-xs font-medium text-foreground", "{res.short_name}" }
+                        div { class: "flex shrink-0 items-center gap-1.5",
+                            if res.redacted {
+                                Badge { class: "rounded bg-destructive/15 px-1.5 py-0.5 font-mono text-[9px] text-destructive",
+                                    {translate("inspector-redacted")}
                                 }
+                            } else if !res.reflected {
+                                Badge { class: "rounded bg-foreground/[0.05] px-1.5 py-0.5 font-mono text-[9px] text-muted-foreground",
+                                    {translate("inspector-opaque")}
+                                }
+                            }
+                            span { class: "font-mono text-[10px] tabular-nums text-muted-foreground",
+                                "{res.size_bytes}B"
                             }
                         }
                     }
                 }
-            }
+            },
         }
     }
 }
@@ -229,27 +254,47 @@ fn SchedulesList(state: InspectorUiState) -> Element {
 
 #[component]
 fn ObserversList(state: InspectorUiState) -> Element {
+    let observers = state.world.observers;
+    let item_count = observers.len();
+    let empty = rsx! {
+        div { class: "rounded-xl bg-foreground/[0.025] p-6 text-xs text-muted-foreground",
+            {translate("common-no-results")}
+        }
+    };
+
     rsx! {
-        div { class: "space-y-1",
-            for obs in state.world.observers.iter().cloned() {
-                div {
-                    key: "{obs.entity}",
-                    class: "flex items-center justify-between gap-2 rounded-lg bg-foreground/[0.025] px-3 py-2 text-xs",
-                    span { class: "truncate font-mono text-[11px] text-foreground", "{obs.name}" }
-                    if let Some(target) = obs.watch_target {
-                        Button {
-                            variant: ButtonVariant::Ghost,
-                            size: ButtonSize::Xs,
-                            onclick: move |_| {
-                                let _ = send(&InspectorSelectEntityRequest {
-                                    entity: Some(target),
-                                });
-                            },
-                            "#{target}"
+        VirtualList {
+            item_count,
+            item_height: 36.0,
+            viewport_height: 480.0,
+            overscan: 6,
+            role: "list".to_string(),
+            item_role: "listitem".to_string(),
+            empty: Some(empty),
+            class: "rounded-xl bg-foreground/[0.02]",
+            render_row: move |vrow: VirtualListRow| {
+                let Some(obs) = observers.get(vrow.index) else {
+                    return rsx! {};
+                };
+                let watch_target = obs.watch_target;
+                rsx! {
+                    div { class: "flex h-9 items-center justify-between gap-2 border-b border-border/40 px-3 text-xs",
+                        span { class: "truncate font-mono text-[11px] text-foreground", "{obs.name}" }
+                        if let Some(target) = watch_target {
+                            Button {
+                                variant: ButtonVariant::Ghost,
+                                size: ButtonSize::Xs,
+                                onclick: move |_| {
+                                    let _ = send(&InspectorSelectEntityRequest {
+                                        entity: Some(target),
+                                    });
+                                },
+                                "#{target}"
+                            }
                         }
                     }
                 }
-            }
+            },
         }
     }
 }
