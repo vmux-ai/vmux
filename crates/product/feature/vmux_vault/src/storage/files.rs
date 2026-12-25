@@ -27,6 +27,27 @@ impl VaultRoot<'_> {
         std::fs::create_dir_all(self.0).map_err(|error| error.to_string())
     }
 
+    pub(crate) fn read_entry(&self, relative: &str) -> Result<LocalEntry, String> {
+        SnapshotPath(relative).validate()?;
+        self.ensure_no_symlink_ancestors(relative)?;
+        let path = self.0.join(relative);
+        let metadata = std::fs::symlink_metadata(&path).map_err(|error| error.to_string())?;
+        if !metadata.file_type().is_file() {
+            return Err(format!("Vault entry is not a regular file: {relative}"));
+        }
+        let data = VaultFile(&path).read_regular_bounded()?;
+        let (modified_secs, modified_nanos) = FileTimestamp(&metadata).get();
+        Ok(LocalEntry {
+            kind: EntryKind::File,
+            mode: Platform::file_mode(&metadata),
+            size: data.len() as u64,
+            modified_secs,
+            modified_nanos,
+            data,
+            digest: String::new(),
+        })
+    }
+
     fn ensure_no_symlink_ancestors(&self, relative: &str) -> Result<(), String> {
         let mut cursor = self.0.to_path_buf();
         let components: Vec<_> = Path::new(relative).components().collect();

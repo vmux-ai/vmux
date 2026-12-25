@@ -96,6 +96,11 @@ pub use process_id::ProcessId;
 #[cfg(all(host, feature = "headless-host"))]
 pub use process_id::ProcessPresentationRequest;
 pub use profile_identity::{ProfileId, ProfileLabel};
+pub use recents::{
+    ArchiveConfig, ArchiveItem, ArchivePlugin, ArchiveRestored, ArchiveSet, ArchivedEntry,
+    ArchivedItems, ClearArchived, ClearRecents, PinRecent, RecentEntry, RecentsConfig, RecentsList,
+    RecentsPlugin, RecentsSet, RecordRecent, RemoveRecent, RestoreLatestArchived,
+};
 pub use rename::{Icon, RenamePlugin, RenameRequest, Renamed};
 pub use resource_path::{ContentDigest, ContentDigestError, FilePath};
 pub use revision::{BaseRevision, Revision};
@@ -127,6 +132,10 @@ pub use ui::{
 #[cfg(feature = "ui")]
 pub use ui_state::{
     UiPlugin, UiState, UiStateEmitSet, UiStateFlushSet, UiStatePlugin, UiStateWrite, UiStateWriter,
+};
+pub use undo::{
+    ClearUndo, DismissUndoToast, RecordUndo, RedoApplied, RedoRequest, UndoApplied, UndoConfig,
+    UndoEntry, UndoPlugin, UndoRequest, UndoSet, UndoStack, UndoToast,
 };
 pub use update::{UpdateStage, UpdateState};
 #[cfg(feature = "contracts")]
@@ -193,6 +202,7 @@ pub mod process_id;
 #[cfg(all(host, feature = "headless-host"))]
 pub mod profile;
 mod profile_identity;
+pub mod recents;
 #[cfg(feature = "records")]
 pub mod record;
 mod rename;
@@ -242,6 +252,7 @@ pub mod types;
 pub mod ui;
 #[cfg(feature = "ui")]
 mod ui_state;
+pub mod undo;
 pub mod update;
 #[cfg(feature = "clipboard")]
 pub mod clipboard {

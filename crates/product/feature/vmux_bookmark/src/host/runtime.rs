@@ -18,6 +18,7 @@ use super::request::{
     RemoveFolderRequest, RenameFolderRequest, RenameRequest, ReorderPinRequest,
     ShowBookmarkMenuRequest, ToggleFolderRequest, ToggleForUrlRequest, UnpinRequest,
 };
+use super::undo::BookmarkUndoPlugin;
 use super::{AddRequest, EntryPhase, FolderPhase, PinPhase, RemoveRequest, SyncPhase};
 
 pub(super) struct BookmarkRuntimePlugin;
@@ -54,6 +55,7 @@ impl Plugin for BookmarkRuntimePlugin {
                 InputPlugin,
                 EntryPlugin,
                 FolderPlugin,
+                BookmarkUndoPlugin,
                 vmux_feature::command::CommandMessagePlugin {
                     registrations: &[CreateFolderRequest::COMMAND_MESSAGE],
                 },
@@ -95,6 +97,10 @@ impl BookmarkEntities<'_, '_> {
             .iter()
             .find(|(_, id)| id.0 == target)
             .map(|(entity, _)| entity)
+    }
+
+    pub(super) fn uuid(&self, entity: Entity) -> Option<String> {
+        self.ids.get(entity).ok().map(|(_, id)| id.0.clone())
     }
 
     pub(super) fn parent(&self, entity: Entity) -> Option<Entity> {

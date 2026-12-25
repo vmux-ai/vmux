@@ -13,6 +13,8 @@ use crate::state::{
     VaultWorkflowState,
 };
 
+pub use undo::{DeleteVaultFileRequest, DeletedVaultFile, VaultRecentTarget};
+
 mod connect;
 pub(crate) mod key;
 mod operation;
@@ -20,6 +22,7 @@ pub(crate) mod process;
 mod reconcile;
 mod runtime;
 mod sync;
+mod undo;
 mod workflow;
 
 struct OperationPlugin;
@@ -63,6 +66,7 @@ impl Plugin for VaultPlugin {
             RuntimePlugin,
             OperationPlugin,
             WorkflowPlugin,
+            undo::VaultUndoPlugin,
         ));
     }
 }

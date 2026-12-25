@@ -1,12 +1,18 @@
+use std::marker::PhantomData;
+
 use bevy::ecs::entity::EntityHashSet;
 use bevy::ecs::system::Commands;
 use bevy::prelude::*;
-use vmux_ecs::{Bookmark, BookmarkOrder, Folder, PageMetadata, Pin, Uuid};
+use vmux_ecs::{
+    Bookmark, BookmarkOrder, Folder, PageMetadata, Pin, RecordRecent, RecordUndo, RemoveRecent,
+    Uuid,
+};
 
 use super::request::{
     MovePinRequest, MoveRequest, PinRequest, PinUrlRequest, RenameRequest, ReorderPinRequest,
     ToggleForUrlRequest, UnpinRequest,
 };
+use super::undo::DeletedBookmark;
 use super::{AddRequest, BookmarkEntities, EntryPhase, PinPhase, RemoveRequest};
 
 pub(super) struct EntryPlugin;
@@ -106,6 +112,7 @@ fn add(
     bookmarks: Query<(Entity, &PageMetadata), With<Bookmark>>,
     pinned: Query<(Entity, &PageMetadata), With<Pin>>,
     folders: Query<(), With<Folder>>,
+    mut recents: MessageWriter<RecordRecent<String, PageMetadata>>,
     mut commands: Commands,
 ) {
     for request in reader.read() {
@@ -119,6 +126,10 @@ fn add(
         if request.folder.is_some() && folder_entity.is_none() {
             continue;
         }
+        recents.write(RecordRecent {
+            key: request.metadata.url.clone(),
+            value: request.metadata.clone(),
+        });
         if let Some((entity, _)) = bookmarks
             .iter()
             .find(|(_, metadata)| metadata.url == request.metadata.url)
@@ -156,24 +167,50 @@ fn add(
 fn remove(
     mut reader: MessageReader<RemoveRequest>,
     entities: BookmarkEntities,
-    bookmarks: Query<(), With<Bookmark>>,
-    pinned: Query<(), With<Pin>>,
+    bookmarks: Query<(&PageMetadata, Option<&BookmarkOrder>), With<Bookmark>>,
+    pinned: Query<(&PageMetadata, Option<&BookmarkOrder>), With<Pin>>,
+    mut undo: MessageWriter<RecordUndo<DeletedBookmark>>,
+    mut recents: MessageWriter<RemoveRecent<String, PageMetadata>>,
     mut commands: Commands,
 ) {
     let mut despawned = EntityHashSet::new();
     for request in reader.read() {
-        if let Some(entity) = entities.find(&request.uuid)
-            && !despawned.contains(&entity)
-            && (bookmarks.get(entity).is_ok() || pinned.get(entity).is_ok())
-        {
-            if bookmarks.get(entity).is_ok() && pinned.get(entity).is_ok() {
-                commands
-                    .entity(entity)
-                    .remove::<Bookmark>()
-                    .remove::<ChildOf>();
-            } else if despawned.insert(entity) {
-                commands.entity(entity).despawn();
-            }
+        let Some(entity) = entities.find(&request.uuid) else {
+            continue;
+        };
+        if despawned.contains(&entity) {
+            continue;
+        }
+        let bookmark = bookmarks.get(entity).ok();
+        let pin = pinned.get(entity).ok();
+        let Some((metadata, order)) = bookmark.or(pin) else {
+            continue;
+        };
+        let folder_uuid = entities
+            .parent(entity)
+            .and_then(|parent| entities.uuid(parent));
+        undo.write(RecordUndo {
+            label: metadata.title.clone(),
+            payload: DeletedBookmark {
+                uuid: request.uuid.clone(),
+                metadata: metadata.clone(),
+                order: order.map_or(0, |order| order.0),
+                folder_uuid,
+                was_pinned: pin.is_some(),
+                was_bookmarked: bookmark.is_some(),
+            },
+        });
+        recents.write(RemoveRecent {
+            key: metadata.url.clone(),
+            marker: PhantomData,
+        });
+        if bookmark.is_some() && pin.is_some() {
+            commands
+                .entity(entity)
+                .remove::<Bookmark>()
+                .remove::<ChildOf>();
+        } else if despawned.insert(entity) {
+            commands.entity(entity).despawn();
         }
     }
 }

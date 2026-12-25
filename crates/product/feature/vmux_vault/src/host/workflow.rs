@@ -19,7 +19,7 @@ use super::{
 };
 
 mod actions;
-mod selection;
+pub(super) mod selection;
 
 impl Plugin for WorkflowPlugin {
     fn build(&self, app: &mut App) {

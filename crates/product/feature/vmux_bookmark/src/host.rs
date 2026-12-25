@@ -13,6 +13,7 @@ pub use request::{
 };
 use runtime::{BookmarkEntities, BookmarkRuntimePlugin};
 pub use tool::BookmarkToolPlugin;
+pub use undo::{DeletedBookmark, DeletedFolder};
 
 mod cli;
 mod editor;
@@ -25,6 +26,7 @@ mod runtime;
 #[cfg(test)]
 mod tests;
 mod tool;
+mod undo;
 
 #[derive(SystemSet, Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub(super) struct EntryPhase;

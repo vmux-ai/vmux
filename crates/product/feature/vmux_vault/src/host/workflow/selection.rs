@@ -1,6 +1,6 @@
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
-use vmux_ecs::UiEvent;
+use vmux_ecs::{RecordRecent, UiEvent};
 
 use crate::state::{
     VaultConnectCloudRequest, VaultConnectGithubRequest, VaultDestination,
@@ -8,9 +8,10 @@ use crate::state::{
     VaultProviderSelectRequest, VaultRepositoryNameRequest, VaultRepositorySelectRequest,
 };
 
+use super::super::undo::VaultRecentTarget;
 use super::{VaultSubscriber, VaultWorkflow};
 
-pub(super) struct SelectionPlugin;
+pub(in crate::host) struct SelectionPlugin;
 
 impl Plugin for SelectionPlugin {
     fn build(&self, app: &mut App) {
@@ -97,14 +98,27 @@ fn set_repository_name(
 fn select_repository(
     trigger: On<UiEvent<VaultRepositorySelectRequest>>,
     mut workflows: Query<&mut VaultWorkflow>,
+    mut recents: MessageWriter<RecordRecent<String, VaultRecentTarget>>,
 ) {
     let Ok(mut workflow) = workflows.get_mut(trigger.event_target()) else {
         return;
     };
-    workflow
-        .state
-        .selected_repository
-        .clone_from(&trigger.event().payload.repository);
+    let repository = &trigger.event().payload.repository;
+    workflow.state.selected_repository.clone_from(repository);
+    if !repository.trim().is_empty() {
+        let provider = workflow
+            .state
+            .provider
+            .map_or("vault", |provider| provider.name())
+            .to_string();
+        recents.write(RecordRecent {
+            key: repository.clone(),
+            value: VaultRecentTarget {
+                provider,
+                target: repository.clone(),
+            },
+        });
+    }
 }
 
 fn set_privacy(

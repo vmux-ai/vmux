@@ -10,8 +10,11 @@ use crate::{
     TasksUpdateStatusRequest, TasksViewModeRequest,
 };
 
+pub use undo::DeletedTask;
+
 mod board;
 mod sync;
+mod undo;
 
 #[vmux_page::page]
 pub struct TasksPagePlugin;
