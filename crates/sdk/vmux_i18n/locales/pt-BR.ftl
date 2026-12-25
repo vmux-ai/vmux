@@ -276,6 +276,16 @@ shortcuts-waiting = Aguardando a próxima tecla…
 shortcuts-triggered = Executa: { $action }
 shortcuts-no-match = Nenhum atalho corresponde a essas teclas
 shortcuts-clear = Redefinir
+shortcuts-rebind = Reatribuir
+shortcuts-recording = Pressione um atalho…
+shortcuts-cancel = Cancelar
+shortcuts-unbind = Limpar
+shortcuts-reset = Redefinir
+shortcuts-reset-all = Redefinir tudo
+shortcuts-unbound = Não atribuído
+shortcuts-default = Padrão: { $chord }
+shortcuts-conflict = Conflito com { $command }
+shortcuts-conflicts-count = { $count } conflitos
 
 team-title = Equipe
 simulator-title = Simulador

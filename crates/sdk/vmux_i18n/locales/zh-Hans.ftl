@@ -276,6 +276,16 @@ shortcuts-waiting = 正在等待下一个按键…
 shortcuts-triggered = 执行：{ $action }
 shortcuts-no-match = 没有快捷键匹配这些按键
 shortcuts-clear = 重置
+shortcuts-rebind = 重新绑定
+shortcuts-recording = 请按下快捷键…
+shortcuts-cancel = 取消
+shortcuts-unbind = 清除
+shortcuts-reset = 重置
+shortcuts-reset-all = 全部重置
+shortcuts-unbound = 未绑定
+shortcuts-default = 默认：{ $chord }
+shortcuts-conflict = 与 { $command } 冲突
+shortcuts-conflicts-count = { $count } 个冲突
 
 team-title = 团队
 simulator-title = 模拟器

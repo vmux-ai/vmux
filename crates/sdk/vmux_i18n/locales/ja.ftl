@@ -270,6 +270,16 @@ shortcuts-waiting = 次のキーを待っています…
 shortcuts-triggered = 実行: { $action }
 shortcuts-no-match = このキーに一致するショートカットはありません
 shortcuts-clear = リセット
+shortcuts-rebind = 再割り当て
+shortcuts-recording = ショートカットを押してください…
+shortcuts-cancel = キャンセル
+shortcuts-unbind = クリア
+shortcuts-reset = リセット
+shortcuts-reset-all = すべてリセット
+shortcuts-unbound = 未割り当て
+shortcuts-default = デフォルト: { $chord }
+shortcuts-conflict = { $command } と競合しています
+shortcuts-conflicts-count = { $count } 件の競合
 
 team-title = チーム
 simulator-title = シミュレータ

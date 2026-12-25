@@ -1,21 +1,25 @@
 #![allow(non_snake_case)]
 
 use crate::{
-    ShortcutCollectionViewRequest, ShortcutEntry, ShortcutProbeClearRequest,
-    ShortcutProbePressRequest, ShortcutProbeStatus, ShortcutStroke, ShortcutUiState,
+    RebindShortcutRequest, ResetAllShortcutsRequest, ShortcutCollectionViewRequest,
+    ShortcutProbePressRequest, ShortcutProbeStatus, ShortcutRebindTargetRequest, ShortcutStroke,
+    ShortcutUiState,
 };
 use dioxus::prelude::*;
-use vmux_api::BuiltinIcon;
+use probe::ShortcutProbeBar;
+use row::ShortcutEntryView;
 use vmux_ecs::CollectionView;
-use vmux_ui::components::kbd::KeySequence;
 use vmux_ui::components::manager::{
-    ManagerCollection, ManagerGridSize, ManagerList, ManagerRow, ManagerSection, ManagerView,
+    ManagerCollection, ManagerGridSize, ManagerList, ManagerSection, ManagerView,
 };
 use vmux_ui::components::page::PageShell;
 use vmux_ui::components::page_address::{PageToolbar, ToolbarControl};
 use vmux_ui::hooks::{send, use_theme, use_ui_state};
 use vmux_ui::i18n::{TranslationValue, translate, translate_with};
-use vmux_ui::icon::{BuiltinIconView, LineIcon, LineIconView};
+use vmux_ui::icon::LineIcon;
+
+mod probe;
+mod row;
 
 #[cfg(feature = "host")]
 #[vmux_page::page(
@@ -36,6 +40,8 @@ pub fn Page() -> Element {
     let probe_sequence = state.probe_sequence;
     let probe_status = state.probe_status;
     let groups = state.groups;
+    let recording_target = state.recording_target;
+    let keydown_target = recording_target.clone();
     let subtitle = translate_with(
         "shortcuts-count",
         &[(
@@ -44,6 +50,25 @@ pub fn Page() -> Element {
         )],
     );
     let mut toolbar = vec![ToolbarControl::badge(subtitle)];
+    if !state.conflicts.is_empty() {
+        let conflicts_label = translate_with(
+            "shortcuts-conflicts-count",
+            &[(
+                "count",
+                TranslationValue::Number(state.conflicts.len() as i64),
+            )],
+        );
+        toolbar.push(ToolbarControl::badge(conflicts_label));
+    }
+    if state.customized_count > 0 {
+        toolbar.push(
+            ToolbarControl::button(translate("shortcuts-reset-all"), move |_| {
+                let _ = send(&ResetAllShortcutsRequest);
+            })
+            .icon(LineIcon::RotateCcw)
+            .text(),
+        );
+    }
     toolbar.extend(ToolbarControl::view(
         view,
         translate("tools-view-list"),
@@ -77,48 +102,32 @@ pub fn Page() -> Element {
                 let Ok(stroke) = ShortcutStroke::try_from(&event) else {
                     return;
                 };
+                if let Some(target) = keydown_target.clone() {
+                    if stroke.code == "Escape"
+                        && !stroke.ctrl
+                        && !stroke.shift
+                        && !stroke.alt
+                        && !stroke.super_key
+                    {
+                        let _ = send(&ShortcutRebindTargetRequest { target: None });
+                        return;
+                    }
+                    let _ = send(&RebindShortcutRequest {
+                        command_id: target.command_id,
+                        strokes: vec![stroke],
+                        scope: target.scope,
+                    });
+                    return;
+                }
                 let _ = send(&ShortcutProbePressRequest { stroke });
             },
             PageToolbar {
                 controls: toolbar,
             }
             ManagerList {
-                div {
-                    class: "mb-3 flex min-h-12 w-full items-center gap-3 rounded-lg border border-border/60 bg-card/55 px-3 py-2",
-                    aria_label: translate("shortcuts-try-title"),
-                    span { class: "flex min-w-0 items-center gap-2 text-xs font-medium text-muted-foreground",
-                        span { class: "flex size-6 shrink-0 items-center justify-center text-muted-foreground/80",
-                            BuiltinIconView {
-                                icon: BuiltinIcon::Keyboard,
-                                class: "h-4 w-4".to_string(),
-                            }
-                        }
-                        span { class: "hidden sm:inline", {translate("shortcuts-try-title")} }
-                    }
-                    div { class: "flex min-w-0 flex-1 items-center justify-center gap-3",
-                        if probe_sequence.is_empty() {
-                            span { class: "truncate text-sm text-foreground/70", {translate("shortcuts-try-hint")} }
-                        } else {
-                            ShortcutSequence { strokes: probe_sequence.clone() }
-                        }
-                        if !probe_sequence.is_empty() {
-                            ShortcutProbeLabel { status: probe_status.clone() }
-                        }
-                    }
-                    if !probe_sequence.is_empty() {
-                        button {
-                            r#type: "button",
-                            tabindex: "-1",
-                            class: "inline-flex h-7 shrink-0 items-center gap-1.5 rounded-md border border-border/70 bg-card/80 px-2 text-[10px] font-medium text-muted-foreground transition-colors hover:border-foreground/25 hover:bg-foreground/[0.06] hover:text-foreground",
-                            onpointerdown: move |event| event.prevent_default(),
-                            onclick: move |event| {
-                                event.stop_propagation();
-                                let _ = send(&ShortcutProbeClearRequest);
-                            },
-                            LineIconView { icon: LineIcon::RotateCcw, class: "size-3".to_string() }
-                            {translate("shortcuts-clear")}
-                        }
-                    }
+                ShortcutProbeBar {
+                    probe_sequence,
+                    probe_status: probe_status.clone(),
                 }
                 if groups.is_empty() {
                     div { class: "flex min-h-40 items-center justify-center rounded-lg border border-border/60 bg-card/45 text-sm text-muted-foreground",
@@ -141,6 +150,7 @@ pub fn Page() -> Element {
                                     ShortcutEntryView {
                                         key: "{entry.id}",
                                         entry,
+                                        recording_target: recording_target.clone(),
                                     }
                                 }
                             }
@@ -190,118 +200,5 @@ impl TryFrom<&KeyboardEvent> for ShortcutStroke {
             alt: modifiers.alt(),
             super_key: modifiers.meta(),
         })
-    }
-}
-
-#[component]
-fn ShortcutProbeLabel(status: ShortcutProbeStatus) -> Element {
-    let (label, tone) = match status {
-        ShortcutProbeStatus::Idle => (translate("shortcuts-try-hint"), "text-muted-foreground"),
-        ShortcutProbeStatus::Pending => (translate("shortcuts-waiting"), "text-muted-foreground"),
-        ShortcutProbeStatus::Match(names) => {
-            let commands = names.join(", ");
-            (
-                translate_with(
-                    "shortcuts-triggered",
-                    &[("action", TranslationValue::String(&commands))],
-                ),
-                "text-foreground",
-            )
-        }
-        ShortcutProbeStatus::Contextual(labels) => (labels.join(", "), "text-foreground/80"),
-        ShortcutProbeStatus::Miss => (translate("shortcuts-no-match"), "text-destructive"),
-    };
-    rsx! {
-        span { class: "min-w-0 truncate text-xs font-medium {tone}", "{label}" }
-    }
-}
-
-#[component]
-fn ShortcutEntryView(entry: ShortcutEntry) -> Element {
-    let selected = entry.shortcuts.iter().any(|shortcut| shortcut.emphasized);
-    rsx! {
-        ManagerRow {
-            icon: rsx! {},
-            title: entry.name,
-            subtitle: String::new(),
-            meta: rsx! {},
-            show_icon: false,
-            selected,
-            actions: rsx! {
-                div { class: "flex max-w-full shrink-0 flex-col items-end gap-1",
-                for (shortcut_index, shortcut) in entry.shortcuts.iter().enumerate() {
-                    {
-                        rsx! {
-                            span { key: "{shortcut_index}", class: "flex flex-col items-end gap-1",
-                                span { class: "inline-flex items-center gap-1",
-                                    for (stroke_index, stroke) in shortcut.strokes.iter().enumerate() {
-                                        if stroke_index > 0 {
-                                            span { class: "px-0.5 text-[11px] text-muted-foreground/55", "›" }
-                                        }
-                                        ShortcutKeycaps {
-                                            stroke: stroke.clone(),
-                                            emphasized: shortcut.emphasized,
-                                        }
-                                    }
-                                }
-                                if !shortcut.contexts.is_empty() {
-                                    span { class: "font-mono text-[9px] text-muted-foreground/65",
-                                        {shortcut.contexts.join(" / ")}
-                                    }
-                                }
-                            }
-                        }
-                    }
-                }
-                }
-            }
-        }
-    }
-}
-
-#[component]
-fn ShortcutSequence(strokes: Vec<ShortcutStroke>) -> Element {
-    rsx! {
-        span { class: "inline-flex items-center gap-1.5",
-            for (stroke_index, stroke) in strokes.into_iter().enumerate() {
-                if stroke_index > 0 {
-                    span { class: "text-xs text-muted-foreground/55", "›" }
-                }
-                ShortcutKeycaps {
-                    stroke,
-                    emphasized: true,
-                }
-            }
-        }
-    }
-}
-
-#[component]
-fn ShortcutKeycaps(stroke: ShortcutStroke, emphasized: bool) -> Element {
-    let key_class = if emphasized {
-        "min-w-6 border border-foreground/25 bg-foreground/[0.08] px-1.5 py-1 text-[11px] text-foreground shadow-[0_1px_0_var(--border)]".to_string()
-    } else {
-        "min-w-6 border border-border/80 bg-card px-1.5 py-1 text-[11px] text-foreground/85 shadow-[0_1px_0_var(--border)]".to_string()
-    };
-    let mut keycaps = Vec::new();
-    if stroke.ctrl {
-        keycaps.push("⌃".to_string());
-    }
-    if stroke.alt {
-        keycaps.push("⌥".to_string());
-    }
-    if stroke.shift {
-        keycaps.push("⇧".to_string());
-    }
-    if stroke.super_key {
-        keycaps.push("⌘".to_string());
-    }
-    keycaps.push(stroke.label);
-    rsx! {
-        KeySequence {
-            keys: keycaps,
-            emphasized,
-            key_class,
-        }
     }
 }

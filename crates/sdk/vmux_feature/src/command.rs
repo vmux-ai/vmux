@@ -25,8 +25,8 @@ pub use runtime::{
     ReadCommandRequests, WriteCommandBarSnapshots, WriteCommandRequests,
 };
 pub use shortcut::{
-    Binding, ChordLookup, ChordMatch, KeyCombo, KeyContext, Keymap, KeymapTable, KeymapView,
-    Modifiers, ResolvedKey, Shortcut, Source, When,
+    Binding, ChordLookup, ChordMatch, KeyCombo, KeyContext, Keymap, KeymapConflict, KeymapTable,
+    KeymapView, Modifiers, ResolvedKey, Shortcut, Source, When,
 };
 #[cfg(not(target_os = "ios"))]
 pub use tab_gather::TabGather;

@@ -276,6 +276,16 @@ shortcuts-waiting = 다음 키를 기다리는 중…
 shortcuts-triggered = 실행: { $action }
 shortcuts-no-match = 이 키와 일치하는 단축키가 없습니다
 shortcuts-clear = 초기화
+shortcuts-rebind = 다시 지정
+shortcuts-recording = 단축키를 누르세요…
+shortcuts-cancel = 취소
+shortcuts-unbind = 지우기
+shortcuts-reset = 초기화
+shortcuts-reset-all = 모두 초기화
+shortcuts-unbound = 지정 안 됨
+shortcuts-default = 기본값: { $chord }
+shortcuts-conflict = { $command }과(와) 충돌
+shortcuts-conflicts-count = 충돌 { $count }개
 
 team-title = 팀
 simulator-title = 시뮬레이터

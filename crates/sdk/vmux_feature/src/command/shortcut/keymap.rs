@@ -114,6 +114,15 @@ impl From<(&Keymap, KeyCombo, KeyCombo)> for ChordLookup {
 pub enum Source {
     Default,
     Settings,
+    User,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]
+pub struct KeymapConflict {
+    pub command_id: String,
+    pub conflicting_command_id: String,
+    pub chord: String,
+    pub scope: Option<String>,
 }
 
 impl Keymap {
@@ -192,6 +201,48 @@ impl KeymapTable {
                 *prefix = *leader;
             }
         }
+    }
+
+    pub fn conflicts(&self) -> Vec<KeymapConflict> {
+        let mut found = std::collections::BTreeSet::new();
+        for (index, (_, left)) in self.bindings.iter().enumerate() {
+            if !self.recognizes(&left.command) {
+                continue;
+            }
+            let left_scope = left.when.as_ref().map(When::normalized);
+            for (_, right) in self.bindings.iter().skip(index + 1) {
+                if left.command == right.command || !self.recognizes(&right.command) {
+                    continue;
+                }
+                let right_scope = right.when.as_ref().map(When::normalized);
+                if left_scope != right_scope {
+                    continue;
+                }
+                let overlaps = left.shortcut == right.shortcut
+                    || matches!(
+                        (&left.shortcut, &right.shortcut),
+                        (Shortcut::Direct(combo), Shortcut::Chord(prefix, _))
+                            | (Shortcut::Chord(prefix, _), Shortcut::Direct(combo))
+                            if combo == prefix
+                    );
+                if !overlaps {
+                    continue;
+                }
+                found.insert(KeymapConflict {
+                    command_id: left.command.clone(),
+                    conflicting_command_id: right.command.clone(),
+                    chord: left.shortcut.display(),
+                    scope: left_scope.clone(),
+                });
+                found.insert(KeymapConflict {
+                    command_id: right.command.clone(),
+                    conflicting_command_id: left.command.clone(),
+                    chord: right.shortcut.display(),
+                    scope: right_scope,
+                });
+            }
+        }
+        found.into_iter().collect()
     }
 }
 

@@ -276,6 +276,16 @@ shortcuts-waiting = Wachten op de volgende toets…
 shortcuts-triggered = Voert uit: { $action }
 shortcuts-no-match = Geen sneltoets komt overeen met deze toetsen
 shortcuts-clear = Resetten
+shortcuts-rebind = Opnieuw toewijzen
+shortcuts-recording = Druk op een sneltoets…
+shortcuts-cancel = Annuleren
+shortcuts-unbind = Wissen
+shortcuts-reset = Resetten
+shortcuts-reset-all = Alles resetten
+shortcuts-unbound = Niet toegewezen
+shortcuts-default = Standaard: { $chord }
+shortcuts-conflict = Conflict met { $command }
+shortcuts-conflicts-count = { $count } conflicten
 
 team-title = Team
 simulator-title = Simulator

@@ -276,6 +276,16 @@ shortcuts-waiting = 正在等待下一個按鍵…
 shortcuts-triggered = 執行：{ $action }
 shortcuts-no-match = 沒有快速鍵符合這些按鍵
 shortcuts-clear = 重設
+shortcuts-rebind = 重新綁定
+shortcuts-recording = 請按下快捷鍵…
+shortcuts-cancel = 取消
+shortcuts-unbind = 清除
+shortcuts-reset = 重設
+shortcuts-reset-all = 全部重設
+shortcuts-unbound = 未綁定
+shortcuts-default = 預設：{ $chord }
+shortcuts-conflict = 與 { $command } 衝突
+shortcuts-conflicts-count = { $count } 個衝突
 
 team-title = 團隊
 simulator-title = 模擬器

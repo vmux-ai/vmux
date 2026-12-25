@@ -4,7 +4,9 @@ use bevy_input::keyboard::KeyCode;
 use vmux_api::input::{ClaimedKey, KeyModifiers};
 
 pub use context::{KeyContext, When};
-pub use keymap::{Binding, ChordLookup, ChordMatch, Keymap, KeymapTable, KeymapView, Source};
+pub use keymap::{
+    Binding, ChordLookup, ChordMatch, Keymap, KeymapConflict, KeymapTable, KeymapView, Source,
+};
 
 mod context;
 mod keymap;

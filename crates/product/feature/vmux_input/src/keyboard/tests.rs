@@ -561,3 +561,75 @@ fn native_chord_and_repeat_prefix_clear_when_active_window_loses_focus() {
     assert!(commands.is_empty());
     assert_eq!(effects, [true]);
 }
+
+#[test]
+fn keymap_override_supersedes_hardcoded_application_gestures_and_routes_function_keys() {
+    let mut keyboard = Keyboard::new();
+    keyboard
+        .app
+        .world_mut()
+        .entity_mut(keyboard.window)
+        .insert(WindowFullscreen(true));
+    let mut map = keyboard
+        .app
+        .world()
+        .get::<Keymap>(keyboard.keymap)
+        .unwrap()
+        .clone();
+    map.register(["custom_quit", "custom_escape", "custom_refresh"]);
+    map.extend(
+        Source::User,
+        [
+            Binding {
+                shortcut: Shortcut::Direct(Keyboard::combo(KeyCode::KeyQ, false, true)),
+                command: "custom_quit".into(),
+                when: None,
+                repeatable: false,
+            },
+            Binding {
+                shortcut: Shortcut::Direct(Keyboard::combo(KeyCode::Escape, false, false)),
+                command: "custom_escape".into(),
+                when: None,
+                repeatable: false,
+            },
+            Binding {
+                shortcut: Shortcut::Direct(Keyboard::combo(KeyCode::F5, false, false)),
+                command: "custom_refresh".into(),
+                when: None,
+                repeatable: false,
+            },
+        ],
+    );
+    keyboard
+        .app
+        .world_mut()
+        .entity_mut(keyboard.keymap)
+        .insert(map);
+    keyboard.update();
+
+    keyboard.press(Keyboard::combo(KeyCode::KeyQ, false, true), 10);
+    keyboard.press(Keyboard::combo(KeyCode::Escape, false, false), 20);
+    keyboard.press(Keyboard::combo(KeyCode::F5, false, false), 30);
+    let (commands, effects, _) = keyboard.update();
+
+    assert_eq!(commands, ["custom_quit", "custom_escape", "custom_refresh"]);
+    assert_eq!(effects, [false, false, false]);
+    assert_eq!(
+        keyboard
+            .app
+            .world_mut()
+            .resource_mut::<Messages<HideWindowsShortcut>>()
+            .drain()
+            .count(),
+        0
+    );
+    assert_eq!(
+        keyboard
+            .app
+            .world_mut()
+            .resource_mut::<Messages<ExitFullscreenShortcut>>()
+            .drain()
+            .count(),
+        0
+    );
+}

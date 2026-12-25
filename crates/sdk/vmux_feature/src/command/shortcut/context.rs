@@ -29,6 +29,23 @@ impl When {
         (!terms.is_empty()).then_some(Self(terms))
     }
 
+    pub fn normalized(&self) -> String {
+        let mut terms: Vec<String> = self
+            .0
+            .iter()
+            .map(|term| {
+                if term.negated {
+                    format!("!{}", term.key)
+                } else {
+                    term.key.clone()
+                }
+            })
+            .collect();
+        terms.sort();
+        terms.dedup();
+        terms.join(" && ")
+    }
+
     pub fn specificity(&self) -> usize {
         self.0.len()
     }
