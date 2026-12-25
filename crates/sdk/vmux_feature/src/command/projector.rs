@@ -11,15 +11,15 @@ use super::bar::{
     CommandBarWorkSnapshot, ContributedAgentModels, ContributedAgentModes, ContributedCommand,
     ContributedPage, SortedContributedPages,
 };
-use super::definition::CommandDefinition;
 use super::descriptor::LocalizedCommandName;
+use super::menu::{MenuResolver, MenuSurface, ResolvedMenuItemKind};
 use super::shortcut::Binding;
 
 #[derive(SystemParam)]
 pub struct CommandBarProjector<'w, 's> {
     pages: Query<'w, 's, &'static ContributedPage>,
     commands: Query<'w, 's, &'static ContributedCommand>,
-    definitions: Query<'w, 's, &'static CommandDefinition>,
+    menu: MenuResolver<'w, 's>,
     agent_models: Query<'w, 's, &'static ContributedAgentModels>,
     agent_modes: Query<'w, 's, &'static ContributedAgentModes>,
 }
@@ -39,21 +39,23 @@ pub struct CommandBarOpenProjection {
 
 impl CommandBarProjector<'_, '_> {
     fn entries(&self, locale: &Locale, superseded: &[&str]) -> Vec<CommandBarCommandEntry> {
-        let mut entries = Vec::new();
-        let mut seen = std::collections::HashSet::new();
-        for definition in &self.definitions {
-            if definition.hidden
-                || superseded.contains(&definition.id.as_str())
-                || !seen.insert(definition.id.as_str())
-            {
-                continue;
-            }
-            entries.push(CommandBarCommandEntry {
-                id: definition.id.clone(),
-                name: LocalizedCommandName::from((definition, locale.as_str())).0,
-                shortcut: Binding::shortcut_label(definition),
-            });
-        }
+        let resolved = self.menu.resolve_excluding(
+            MenuSurface::CommandPalette,
+            "",
+            superseded,
+            None,
+            Some(locale),
+        );
+        let mut entries: Vec<CommandBarCommandEntry> = resolved
+            .items
+            .into_iter()
+            .filter(|item| item.kind == ResolvedMenuItemKind::Command && item.enabled)
+            .map(|item| CommandBarCommandEntry {
+                id: item.command_id,
+                name: item.full_label,
+                shortcut: item.shortcut_label,
+            })
+            .collect();
         for command in &self.commands {
             let args: Vec<_> = command
                 .args
@@ -71,7 +73,7 @@ impl CommandBarProjector<'_, '_> {
 
     fn controls(&self, locale: &Locale) -> Vec<CommandBarControl> {
         let mut controls = Vec::new();
-        for definition in &self.definitions {
+        for definition in self.menu.definitions() {
             let Some(toolbar) = definition.toolbar else {
                 continue;
             };
@@ -105,8 +107,8 @@ impl CommandBarProjector<'_, '_> {
             }
             if let Some(command_id) = entry.replaces_command.as_deref() {
                 page.shortcut = self
-                    .definitions
-                    .iter()
+                    .menu
+                    .definitions()
                     .find(|d| d.id == command_id)
                     .map(Binding::shortcut_label)
                     .unwrap_or_default();

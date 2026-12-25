@@ -37,7 +37,7 @@ pub struct CommandRuntimePlugin;
 
 impl Plugin for CommandRuntimePlugin {
     fn build(&self, app: &mut App) {
-        app.add_plugins(PipelinePlugin)
+        app.add_plugins((PipelinePlugin, super::menu::CommandMenuPlugin))
             .add_message::<CommandInvocation>()
             .configure_sets(
                 Startup,

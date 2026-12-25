@@ -29,17 +29,17 @@ impl When {
         (!terms.is_empty()).then_some(Self(terms))
     }
 
-    pub(super) fn specificity(&self) -> usize {
+    pub fn specificity(&self) -> usize {
         self.0.len()
     }
 
-    pub(super) fn matches_keys(&self, keys: &std::collections::BTreeSet<String>) -> bool {
+    pub fn matches_keys(&self, keys: &std::collections::BTreeSet<String>) -> bool {
         self.0
             .iter()
             .all(|term| keys.contains(&term.key) != term.negated)
     }
 
-    pub(super) fn matches(&self, context: &KeyContext) -> bool {
+    pub fn matches(&self, context: &KeyContext) -> bool {
         self.matches_keys(&context.0)
     }
 }

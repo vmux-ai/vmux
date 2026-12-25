@@ -1,8 +1,9 @@
-use std::collections::HashMap;
-
 use bevy::prelude::*;
-use vmux_command::{BindCommands, CommandDefinition, LocalizedCommandName, ResolvedLocale};
-use vmux_i18n::{DEFAULT_LOCALE, Locale, TranslationValue};
+use vmux_command::{
+    BindCommands, CommandDefinition, LocalizedCommandName, MenuResolver, MenuSurface,
+    ResolvedLocale, ResolvedMenuItemKind,
+};
+use vmux_i18n::{Locale, TranslationValue};
 use vmux_menu::{About, Entry, MenuBar, Predefined, Separator, Submenu};
 use vmux_setting::SettingsLoadSet;
 
@@ -95,106 +96,51 @@ impl Command for SpawnApplicationMenu {
     }
 }
 
-fn setup(
-    mut commands: Commands,
-    definitions: Query<(Entity, &CommandDefinition)>,
-    resolved_locale: Option<Res<ResolvedLocale>>,
-    mut menu_state: Single<&mut OsMenuState>,
-) {
-    let locale = resolved_locale
-        .as_deref()
-        .map(|resolved| resolved.0.clone())
-        .unwrap_or_else(Locale::preferred);
-    let english = Locale::from(DEFAULT_LOCALE);
-    menu_state.locale = locale;
+fn setup(mut commands: Commands, resolver: MenuResolver, mut menu_state: Single<&mut OsMenuState>) {
+    let locale = resolver.resolved_locale();
+    menu_state.locale = locale.clone();
 
     let bar = commands
         .spawn((Name::new("Application menu bar"), MenuBar))
         .id();
     commands.queue(SpawnApplicationMenu {
         bar,
-        locale: menu_state.locale.clone(),
+        locale: locale.clone(),
     });
 
-    let mut submenus = HashMap::<(Entity, String), Entity>::new();
-    for (command_entity, definition) in &definitions {
-        if definition.hidden || !definition.native_menu {
-            continue;
-        }
-        let mut parent = bar;
-        let mut has_group = false;
-        for (index, segment) in definition.group.split(" > ").enumerate() {
-            if segment.is_empty() {
-                continue;
+    let resolved = resolver.resolve(MenuSurface::NativeBar, "", None, Some(&locale));
+    let mut entities: Vec<Entity> = Vec::with_capacity(resolved.items.len());
+    for item in &resolved.items {
+        let parent = item
+            .parent
+            .and_then(|index| entities.get(index).copied())
+            .unwrap_or(bar);
+        let entity = match item.kind {
+            ResolvedMenuItemKind::Separator => commands.spawn((Separator, ChildOf(parent))).id(),
+            ResolvedMenuItemKind::Submenu => {
+                let mut submenu = commands.spawn((Submenu::new(&item.label), ChildOf(parent)));
+                if let Some(id) = &item.message_id {
+                    submenu.insert(LocalizedSubmenu(id.clone()));
+                }
+                submenu.id()
             }
-            has_group = true;
-            let key = (parent, segment.to_string());
-            parent = if let Some(&existing) = submenus.get(&key) {
-                existing
-            } else {
-                let mut message_id = definition
-                    .group_message_ids
-                    .get(index)
-                    .map(|id| id.trim())
-                    .filter(|id| !id.is_empty())
-                    .map(str::to_string);
-                if message_id.is_none() {
-                    let kebab = segment
-                        .split_whitespace()
-                        .map(str::to_ascii_lowercase)
-                        .collect::<Vec<_>>()
-                        .join("-");
-                    let primary = if index == 0 {
-                        format!("menu-{kebab}")
-                    } else {
-                        format!("command-group-{kebab}")
-                    };
-                    if english.translate(&primary) != primary {
-                        message_id = Some(primary);
-                    } else if index > 0 {
-                        let fallback = format!("menu-{kebab}");
-                        if english.translate(&fallback) != fallback {
-                            message_id = Some(fallback);
-                        }
-                    }
+            ResolvedMenuItemKind::Command => {
+                let mut entry = Entry::new(&item.label, item.enabled).with_id(&item.command_id);
+                if let Some(accelerator) = &item.accelerator {
+                    entry = entry.with_accelerator(accelerator);
                 }
-                let title = match &message_id {
-                    Some(id) => menu_state.locale.translate(id),
-                    None => segment.to_string(),
-                };
-                let mut submenu = commands.spawn((Submenu::new(title), ChildOf(parent)));
-                if let Some(id) = message_id {
-                    submenu.insert(LocalizedSubmenu(id));
+                let mut spawned = commands.spawn((entry, ChildOf(parent)));
+                if let Some(command_entity) = resolver.command_entity(&item.command_id) {
+                    spawned.insert(CommandMenuEntry(command_entity));
                 }
-                let entity = submenu.id();
-                submenus.insert(key, entity);
-                entity
-            };
-        }
-        if !has_group {
-            continue;
-        }
-        let mut entry = Entry::new(
-            MenuLabels(&menu_state.locale).command_leaf(definition),
-            true,
-        )
-        .with_id(&definition.id);
-        let accelerator = definition.accelerator.as_deref().or_else(|| {
-            definition.shortcuts.iter().find_map(|shortcut| {
-                if shortcut.when.is_some() || shortcut.chord {
-                    return None;
-                }
-                Some(shortcut.key.as_str())
-            })
-        });
-        if let Some(accelerator) = accelerator {
-            entry = entry.with_accelerator(accelerator);
-        }
-        commands.spawn((entry, CommandMenuEntry(command_entity), ChildOf(parent)));
+                spawned.id()
+            }
+        };
+        entities.push(entity);
     }
 
     commands.spawn((
-        Submenu::standard_edit(menu_state.locale.translate("menu-edit")),
+        Submenu::standard_edit(locale.translate("menu-edit")),
         LocalizedSubmenu("menu-edit".to_string()),
         ChildOf(bar),
     ));
