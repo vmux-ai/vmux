@@ -2,9 +2,8 @@
 
 #[cfg(feature = "host")]
 pub use host::StartPlugin;
-
 #[cfg(feature = "host")]
-use bevy_ecs::prelude::{Component, Entity};
+pub use vmux_ecs::launcher::{StartInlineTransition, StartInlineTransitionView};
 
 #[cfg(feature = "host")]
 #[vmux_feature::manifest("vmux.ron")]
@@ -25,14 +24,3 @@ mod branches;
 mod workspace;
 
 pub mod roster;
-
-#[cfg(feature = "host")]
-#[derive(Component, Clone, Copy, Debug)]
-pub struct StartInlineTransition {
-    pub webview: Entity,
-    pub navigation: Option<vmux_ecs::PageOpenId>,
-}
-
-#[cfg(feature = "host")]
-#[derive(Component)]
-pub struct StartInlineTransitionView;

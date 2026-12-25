@@ -7,18 +7,13 @@ use ring::digest::{SHA256, digest};
 use serde::{Deserialize, Serialize};
 use tokio::sync::oneshot;
 use vmux_ecs::channel::SpawnSender;
+pub use vmux_ecs::service::AuthorizedDevice;
 use vmux_path::{BoundedFile, FileCodecError};
 use vmux_transport::{ClientCredential, DeviceId};
 
 use super::file::{PrivateFile, RemoteFs};
 use crate::RemotePaths;
 use crate::platform::{Host, ServicePlatform};
-
-#[derive(Clone, Debug, Eq, PartialEq)]
-pub struct AuthorizedDevice {
-    pub id: DeviceId,
-    pub authorized_at_unix: i64,
-}
 
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub enum AuthorizationOutcome {

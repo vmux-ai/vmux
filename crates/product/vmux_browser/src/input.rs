@@ -14,7 +14,7 @@ use bevy_cef::prelude::*;
 use vmux_ecs::overlay::{OverlayShownInline, OverlayState, WindowOverlay};
 use vmux_ecs::{KeyboardOwner, PointerSet};
 use vmux_flex::prelude::{ComputedNode, Node, Visibility};
-use vmux_input::{PointerCapture, PointerState, PointerUpdated};
+use vmux_input::{PointerButtons, PointerCapture, PointerState, PointerUpdated};
 use vmux_layout::overlay::{LayoutOverlayActive, LayoutOverlayDismissRevision};
 use vmux_layout::{Browser, LayoutCef};
 
@@ -58,7 +58,7 @@ pub(crate) struct CefHoverPosition {
 pub(crate) enum PointerEffect {
     Move {
         target: Entity,
-        buttons: bevy_cef::core::prelude::NativeMouseButtons,
+        buttons: PointerButtons,
         position: Vec2,
         leave: bool,
     },
@@ -253,7 +253,16 @@ fn send(mut effects: MessageReader<PointerDispatch>, browsers: NonSend<Browsers>
                 buttons,
                 position,
                 leave,
-            } => browsers.send_native_mouse_move(&target, buttons, position, leave),
+            } => browsers.send_native_mouse_move(
+                &target,
+                bevy_cef::core::prelude::NativeMouseButtons {
+                    left: buttons.left,
+                    right: buttons.right,
+                    middle: buttons.middle,
+                },
+                position,
+                leave,
+            ),
             PointerEffect::Button {
                 target,
                 position,
@@ -414,7 +423,6 @@ fn track_keyboard_interaction(
 #[cfg(all(test, target_os = "macos"))]
 mod tests {
     use super::*;
-    use bevy_cef::core::prelude::NativeMouseButtons;
     use vmux_input::PointerTransition;
     use vmux_layout::event::LayoutOverlayKind;
     use vmux_layout::state::LayoutUiState;
@@ -458,7 +466,7 @@ mod tests {
                     vmux_input::PointerInput::sample(
                         window,
                         Vec2::new(400.0, 300.0),
-                        NativeMouseButtons {
+                        PointerButtons {
                             left: pressed,
                             ..default()
                         },
@@ -523,7 +531,7 @@ mod tests {
                 vmux_input::PointerInput::sample(
                     window,
                     position,
-                    NativeMouseButtons {
+                    PointerButtons {
                         left: true,
                         ..default()
                     },
@@ -563,7 +571,7 @@ mod tests {
             vmux_input::PointerInput::sample(
                 window,
                 Vec2::new(600.0, 500.0),
-                NativeMouseButtons::default(),
+                PointerButtons::default(),
                 true,
             ),
         ));
@@ -578,7 +586,7 @@ mod tests {
             *app.world().get::<PointerState>(window).unwrap(),
             vmux_input::PointerInput {
                 cancelled: true,
-                ..vmux_input::PointerInput::buttons(window, NativeMouseButtons::default())
+                ..vmux_input::PointerInput::buttons(window, PointerButtons::default())
             },
         ));
         *app.world_mut().get_mut::<PointerState>(window).unwrap() = transition.state;
@@ -631,7 +639,7 @@ mod tests {
                 .write_message(vmux_input::PointerInput::sample(
                     window,
                     Vec2::new(400.0, 300.0),
-                    NativeMouseButtons::default(),
+                    PointerButtons::default(),
                     true,
                 ));
             app.update();
@@ -639,7 +647,7 @@ mod tests {
                 .write_message(vmux_input::PointerInput::sample(
                     window,
                     Vec2::new(400.0, 300.0),
-                    NativeMouseButtons {
+                    PointerButtons {
                         left: true,
                         ..Default::default()
                     },
@@ -652,7 +660,7 @@ mod tests {
             .write_message(vmux_input::PointerInput::sample(
                 window,
                 Vec2::new(400.0, 300.0),
-                NativeMouseButtons::default(),
+                PointerButtons::default(),
                 true,
             ));
     }

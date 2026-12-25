@@ -12,7 +12,6 @@ categories = ["gui"]
 default = ["host"]
 host = [
     "dep:bevy",
-    "dep:bevy_cef",
     "dep:block2",
     "dep:objc2",
     "dep:objc2-app-kit",
@@ -28,7 +27,6 @@ path = "src/lib.rs"
 [dependencies]
 vmux_feature = { version = "=0.0.35", path = "../../../sdk/vmux_feature", default-features = false, features = ["ecs"] }
 bevy = { workspace = true, optional = true }
-bevy_cef = { workspace = true, optional = true }
 rkyv = { workspace = true }
 serde = { workspace = true }
 vmux_api = { version = "=0.0.35", path = "../../../sdk/vmux_api", features = ["product"] }

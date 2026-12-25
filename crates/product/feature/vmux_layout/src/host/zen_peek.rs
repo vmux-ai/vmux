@@ -1,7 +1,7 @@
 use bevy::prelude::*;
 use bevy_cef::prelude::HostWindow;
+use vmux_ecs::input::PointerUpdated;
 use vmux_ecs::{CascadeRemovePlugin, PointerSet};
-use vmux_input::PointerUpdated;
 
 use crate::cef::LayoutCef;
 use crate::event::{HEADER_HEIGHT_PX, SideSheetResizeEvent};

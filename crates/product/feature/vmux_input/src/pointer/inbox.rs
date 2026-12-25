@@ -1,6 +1,5 @@
-use super::state::{PointerInput, PointerState};
+use super::state::{PointerButtons, PointerInput, PointerState};
 use bevy::prelude::*;
-use bevy_cef::core::prelude::NativeMouseButtons;
 use std::collections::VecDeque;
 use std::sync::{Arc, Mutex};
 
@@ -96,7 +95,7 @@ impl PointerMailbox {
             .and_then(|origin| origin.position)
     }
 
-    pub fn release_outside(&self, buttons: NativeMouseButtons) {
+    pub fn release_outside(&self, buttons: PointerButtons) {
         let mut mailbox = self.0.lock().unwrap_or_else(|error| error.into_inner());
         let origins = mailbox.origins.clone();
         for origin in origins {

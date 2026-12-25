@@ -7,9 +7,9 @@ use vmux_api::input::KeyModifiers;
 use vmux_api::{BinEvent, UiEventPermissions, UiState as UiStateContract, UiStateFrame};
 use vmux_command::{Binding, Source, When};
 use vmux_ecs::UnixMillis;
+use vmux_ecs::input::NativeKeyCapture;
 use vmux_ecs::{PageMetadata, PageNavigation, PageOpenId};
 use vmux_feature::manifest::FeatureManifest;
-use vmux_input::NativeKeyCapture;
 use vmux_layout::active_pane::ActiveStack;
 use vmux_layout::hosted_page::HostedPagePlugin;
 

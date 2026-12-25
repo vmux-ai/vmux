@@ -8,13 +8,14 @@ use super::{
 };
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
-use bevy_tasks::{IoTaskPool, Task};
 use vmux_api::remote::{Live, RemotePhase, RemoteRequest};
+use vmux_ecs::service::{
+    PrepareRemotePairing, QueryRemotePairing, RemoteExposureSaved, RemotePairingPrepared,
+    RemotePairingQueried, SetRemoteExposure,
+};
 use vmux_ecs::time::{Clock, Deadline, DeadlinePlugin};
-use vmux_ecs::{JobWake, Order, TaskPoll, UiEvent};
+use vmux_ecs::{JobWake, Order, UiEvent};
 use vmux_feature::flag::Decision;
-use vmux_service::pairing::PreparedPairing;
-use vmux_service::{RemoteAuthorizationStore, RemoteExposureIo};
 
 pub(super) struct RegistrationPollDeadline;
 
@@ -28,22 +29,17 @@ impl Plugin for RemoteLifecyclePlugin {
                 Update,
                 (
                     reconcile,
+                    apply_exposure_saved,
                     begin_enable,
                     disable,
-                    poll_enable,
+                    apply_prepared_pairing,
                     poll_registration,
+                    apply_queried_pairing,
                 )
                     .chain()
                     .in_set(RemoteUpdateSet::Lifecycle),
             );
     }
-}
-
-#[derive(Component)]
-struct EnableOperation {
-    target: Entity,
-    generation: u64,
-    task: Task<Result<RemotePairingRegistration, String>>,
 }
 
 fn reconcile(
@@ -56,11 +52,14 @@ fn reconcile(
     )>,
     decision: Query<&Decision<bool>, With<Live>>,
     account: AccountRelayAccess,
+    mut exposure: MessageWriter<SetRemoteExposure>,
     mut enable: MessageWriter<EnableRequest>,
     mut disable: MessageWriter<DisableRequest>,
+    wake: Option<Res<JobWake>>,
     mut commands: Commands,
 ) {
     let available = decision.single().is_ok_and(|decision| decision.value) && account.signed_in();
+    let mut wrote = false;
     for (entity, mut state, mut observed, mut visibility, service) in &mut states {
         if observed.0 == available {
             continue;
@@ -76,7 +75,12 @@ fn reconcile(
             visibility.0 = None;
             if !account.signed_in() && state.enabled {
                 state.enabled = false;
-                let _ = RemoteExposureIo::clear();
+                exposure.write(SetRemoteExposure {
+                    target: entity,
+                    generation: state.operation_generation,
+                    enabled: None,
+                });
+                wrote = true;
             }
             if !AccountRelayAccess::observation_known(service) {
                 state.phase = if !account.signed_in() {
@@ -110,6 +114,9 @@ fn reconcile(
             });
         }
     }
+    if wrote && let Some(wake) = wake.as_deref() {
+        wake.0.wake_by_ref();
+    }
 }
 
 fn request(
@@ -120,10 +127,12 @@ fn request(
         &mut PairingVisibility,
         Option<&ServiceObservation>,
     )>,
+    mut exposure: MessageWriter<SetRemoteExposure>,
     mut enable: MessageWriter<EnableRequest>,
     mut disable: MessageWriter<DisableRequest>,
     decision: Query<&Decision<bool>, With<Live>>,
     account: AccountRelayAccess,
+    wake: Option<Res<JobWake>>,
 ) {
     let Ok((entity, mut state, mut visibility, service)) = states.single_mut() else {
         return;
@@ -154,14 +163,12 @@ fn request(
     if !enabled {
         visibility.0 = None;
     }
-    if let Err(error) = RemoteExposureIo::set_enabled(enabled) {
-        state.error = error.to_string();
-        if enabled {
-            state.phase = RemotePhase::Error;
-            return;
-        }
-    }
     state.operation_generation = state.operation_generation.wrapping_add(1);
+    exposure.write(SetRemoteExposure {
+        target: entity,
+        generation: state.operation_generation,
+        enabled: Some(enabled),
+    });
     if enabled {
         enable.write(EnableRequest {
             target: entity,
@@ -173,18 +180,65 @@ fn request(
             generation: state.operation_generation,
         });
     }
+    if let Some(wake) = wake.as_deref() {
+        wake.0.wake_by_ref();
+    }
+}
+
+fn apply_exposure_saved(
+    mut results: MessageReader<RemoteExposureSaved>,
+    mut states: Query<(&mut RemoteState, Option<&ServiceObservation>)>,
+    mut commands: Commands,
+) {
+    for saved in results.read() {
+        let Ok((mut state, service)) = states.get_mut(saved.target) else {
+            continue;
+        };
+        if saved.generation != state.operation_generation {
+            continue;
+        }
+        match (saved.enabled, &saved.error) {
+            (Some(true), Some(error)) => {
+                state.operation_generation = state.operation_generation.wrapping_add(1);
+                state.error = error.clone();
+                state.phase = RemotePhase::Error;
+                commands.entity(saved.target).remove::<(
+                    RemotePairingInfo,
+                    RemotePairingRegistration,
+                    Deadline<RegistrationPollDeadline>,
+                )>();
+            }
+            (Some(false), Some(error)) => {
+                state.error = error.clone();
+            }
+            (None, Some(error)) => {
+                if !AccountRelayAccess::observation_known(service) {
+                    state.phase = RemotePhase::Error;
+                }
+                state.error = format!("Remote is off, but its state could not be saved: {error}");
+            }
+            (None, None) => {
+                if !AccountRelayAccess::observation_known(service) {
+                    state.phase = RemotePhase::Disabled;
+                }
+                state.error.clear();
+            }
+            (Some(_), None) => {}
+        }
+    }
 }
 
 fn begin_enable(
     mut requests: MessageReader<EnableRequest>,
-    states: Query<(&RemoteState, &RemoteAuthorizationStore)>,
+    states: Query<&RemoteState>,
     decision: Query<&Decision<bool>, With<Live>>,
     account: AccountRelayAccess,
+    mut prepare: MessageWriter<PrepareRemotePairing>,
     wake: Option<Res<JobWake>>,
-    mut commands: Commands,
 ) {
+    let mut wrote = false;
     for request in requests.read() {
-        let Ok((state, authorizations)) = states.get(request.target) else {
+        let Ok(state) = states.get(request.target) else {
             continue;
         };
         if !state.enabled
@@ -194,33 +248,14 @@ fn begin_enable(
         {
             continue;
         }
-        let authorizations = authorizations.clone();
-        let waker = wake.as_deref().map(|wake: &JobWake| wake.0.clone());
-        let task = IoTaskPool::get().spawn(async move {
-            let result = PreparedPairing::prepare(&authorizations, Duration::from_secs(5))
-                .map_err(|error| error.to_string())
-                .map(|prepared| {
-                    let now = Instant::now();
-                    RemotePairingRegistration {
-                        relay: prepared.relay,
-                        relay_token: String::new(),
-                        pairing_token: prepared.pairing_token,
-                        deadline: now + Duration::from_secs(20),
-                    }
-                });
-            if let Some(waker) = waker {
-                waker.wake();
-            }
-            result
+        prepare.write(PrepareRemotePairing {
+            target: request.target,
+            generation: request.generation,
         });
-        commands.spawn((
-            Name::new("Enable remote"),
-            EnableOperation {
-                target: request.target,
-                generation: request.generation,
-                task,
-            },
-        ));
+        wrote = true;
+    }
+    if wrote && let Some(wake) = wake.as_deref() {
+        wake.0.wake_by_ref();
     }
 }
 
@@ -231,8 +266,11 @@ fn disable(
         &mut PairingVisibility,
         Option<&ServiceObservation>,
     )>,
+    mut exposure: MessageWriter<SetRemoteExposure>,
+    wake: Option<Res<JobWake>>,
     mut commands: Commands,
 ) {
+    let mut wrote = false;
     for request in requests.read() {
         let Ok((mut state, mut visibility, service)) = states.get_mut(request.target) else {
             continue;
@@ -246,22 +284,24 @@ fn disable(
             Deadline<RegistrationPollDeadline>,
         )>();
         visibility.0 = None;
-        if let Err(error) = RemoteExposureIo::clear() {
-            if !AccountRelayAccess::observation_known(service) {
-                state.phase = RemotePhase::Error;
-            }
-            state.error = format!("Remote is off, but its state could not be saved: {error}");
-        } else {
-            if !AccountRelayAccess::observation_known(service) {
-                state.phase = RemotePhase::Disabled;
-            }
-            state.error.clear();
+        if !AccountRelayAccess::observation_known(service) {
+            state.phase = RemotePhase::Disabled;
         }
+        state.error.clear();
+        exposure.write(SetRemoteExposure {
+            target: request.target,
+            generation: request.generation,
+            enabled: None,
+        });
+        wrote = true;
+    }
+    if wrote && let Some(wake) = wake.as_deref() {
+        wake.0.wake_by_ref();
     }
 }
 
-fn poll_enable(
-    mut operations: Query<(Entity, &mut EnableOperation)>,
+fn apply_prepared_pairing(
+    mut results: MessageReader<RemotePairingPrepared>,
     mut states: Query<(&mut RemoteState, Option<&ServiceObservation>)>,
     decision: Query<&Decision<bool>, With<Live>>,
     account: AccountRelayAccess,
@@ -269,37 +309,38 @@ fn poll_enable(
     wake: Option<Res<JobWake>>,
     mut commands: Commands,
 ) {
-    for (operation_entity, mut operation) in &mut operations {
-        let Some(result) = TaskPoll(wake.as_deref()).poll(&mut operation.task) else {
+    for prepared in results.read() {
+        let Ok((mut state, service)) = states.get_mut(prepared.target) else {
             continue;
         };
-        commands.entity(operation_entity).despawn();
-        let Ok((mut state, service)) = states.get_mut(operation.target) else {
-            continue;
-        };
-        if operation.generation != state.operation_generation
+        if prepared.generation != state.operation_generation
             || !state.enabled
             || !decision.single().is_ok_and(|decision| decision.value)
             || !account.signed_in()
         {
             continue;
         }
-        match result {
-            Ok(mut registration) => {
+        match &prepared.result {
+            Ok(data) => {
                 let now = clock
                     .as_deref()
                     .map_or_else(Instant::now, |clock| clock.now());
-                registration.deadline = now + Duration::from_secs(20);
                 commands
-                    .entity(operation.target)
-                    .insert(registration)
+                    .entity(prepared.target)
+                    .insert(RemotePairingRegistration {
+                        relay_url: data.relay_url.clone(),
+                        relay_token: String::new(),
+                        pairing_token: data.pairing_token.clone(),
+                        deadline: now + Duration::from_secs(20),
+                        query_in_flight: false,
+                    })
                     .remove::<RemotePairingInfo>();
                 if let Some(wake) = wake.as_deref() {
                     wake.0.wake_by_ref();
                 }
             }
             Err(error) => {
-                commands.entity(operation.target).remove::<(
+                commands.entity(prepared.target).remove::<(
                     RemotePairingInfo,
                     RemotePairingRegistration,
                     Deadline<RegistrationPollDeadline>,
@@ -307,21 +348,55 @@ fn poll_enable(
                 if !AccountRelayAccess::observation_known(service) {
                     state.phase = RemotePhase::Error;
                 }
-                state.error = error;
+                state.error = error.clone();
             }
         }
     }
 }
 
 fn poll_registration(
+    mut states: Query<(
+        Entity,
+        &mut RemotePairingRegistration,
+        Option<&Deadline<RegistrationPollDeadline>>,
+    )>,
+    clock: Option<Res<Clock>>,
+    mut queries: MessageWriter<QueryRemotePairing>,
+    wake: Option<Res<JobWake>>,
+) {
+    let mut wrote = false;
+    for (entity, mut registration, poll_deadline) in &mut states {
+        if registration.query_in_flight {
+            continue;
+        }
+        if let Some(clock) = clock.as_deref()
+            && poll_deadline.is_some_and(|deadline| clock.now() < deadline.at)
+        {
+            continue;
+        }
+        registration.query_in_flight = true;
+        queries.write(QueryRemotePairing {
+            target: entity,
+            relay_url: Some(registration.relay_url.clone()),
+            relay_token: registration.relay_token.clone(),
+            pairing_token: registration.pairing_token.clone(),
+        });
+        wrote = true;
+    }
+    if wrote && let Some(wake) = wake.as_deref() {
+        wake.0.wake_by_ref();
+    }
+}
+
+fn apply_queried_pairing(
+    mut results: MessageReader<RemotePairingQueried>,
     devices: Query<(&Name, &ChildOf, &Order), With<Authorized>>,
     mut states: Query<(
         Entity,
         &mut RemoteState,
-        &RemotePairingRegistration,
+        &mut RemotePairingRegistration,
         &mut PairingVisibility,
         Option<&ServiceObservation>,
-        Option<&Deadline<RegistrationPollDeadline>>,
     )>,
     clock: Option<Res<Clock>>,
     mut commands: Commands,
@@ -329,16 +404,17 @@ fn poll_registration(
     let now = clock
         .as_deref()
         .map_or_else(Instant::now, |clock| clock.now());
-    for (entity, mut state, registration, mut visibility, service, poll_deadline) in &mut states {
-        if let Some(clock) = clock.as_deref()
-            && poll_deadline.is_some_and(|deadline| clock.now() < deadline.at)
-        {
+    for queried in results.read() {
+        let Ok((entity, mut state, mut registration, mut visibility, service)) =
+            states.get_mut(queried.target)
+        else {
+            continue;
+        };
+        if registration.pairing_token != queried.pairing_token {
             continue;
         }
-        match registration
-            .relay
-            .pairing(&registration.relay_token, &registration.pairing_token)
-        {
+        registration.query_in_flight = false;
+        match &queried.result {
             Ok(Some(pairing)) => {
                 if !AccountRelayAccess::observation_known(service) {
                     state.phase = RemotePhase::Enabled;
@@ -362,8 +438,8 @@ fn poll_registration(
                 commands
                     .entity(entity)
                     .insert(RemotePairingInfo {
-                        pairing_url: pairing.url,
-                        pairing_deep_link: pairing.deep_link,
+                        pairing_url: pairing.url.clone(),
+                        pairing_deep_link: pairing.deep_link.clone(),
                         relay_token: registration.relay_token.clone(),
                         pairing_token: registration.pairing_token.clone(),
                     })
@@ -378,7 +454,7 @@ fn poll_registration(
                 }
                 state.error = format!(
                     "{} has not allocated a port for this desktop yet",
-                    registration.relay.url()
+                    registration.relay_url
                 );
                 commands.entity(entity).remove::<(
                     RemotePairingRegistration,
@@ -399,7 +475,7 @@ fn poll_registration(
                 if !AccountRelayAccess::observation_known(service) {
                     state.phase = RemotePhase::Error;
                 }
-                state.error = error;
+                state.error = error.clone();
                 commands.entity(entity).remove::<(
                     RemotePairingRegistration,
                     Deadline<RegistrationPollDeadline>,

@@ -79,7 +79,15 @@ fn initialize(
 
 #[derive(SystemParam)]
 struct ResizeScene<'w, 's> {
-    windows: Query<'w, 's, (Entity, &'static Window, &'static vmux_input::PointerState)>,
+    windows: Query<
+        'w,
+        's,
+        (
+            Entity,
+            &'static Window,
+            &'static vmux_ecs::input::PointerState,
+        ),
+    >,
     overlays: OverlayInput<'w, 's>,
     windows_for: crate::window::WindowHierarchy<'w, 's>,
     active: ActiveTabParam<'w, 's>,
@@ -92,7 +100,7 @@ struct ResizeScene<'w, 's> {
 struct ResizeControl<'w, 's> {
     feedback: PointerCursors<'w, 's>,
     drags: Query<'w, 's, (Entity, &'static PaneDrag)>,
-    captures: Query<'w, 's, &'static mut vmux_input::PointerCapture, With<Window>>,
+    captures: Query<'w, 's, &'static mut vmux_ecs::input::PointerCapture, With<Window>>,
     cursors: Query<'w, 's, &'static mut PointerCursor, With<Window>>,
     commands: Commands<'w, 's>,
 }
@@ -123,7 +131,7 @@ impl ResizeScene<'_, '_> {
 
     fn preview(
         &self,
-        event: &vmux_input::PointerUpdated,
+        event: &vmux_ecs::input::PointerUpdated,
         tab: Entity,
         hit: Vec2,
         pressed: bool,
@@ -209,9 +217,9 @@ impl ResizeControl<'_, '_> {
 
     fn sample(
         &mut self,
-        input: Option<vmux_input::PointerUpdated>,
+        input: Option<vmux_ecs::input::PointerUpdated>,
         scene: &ResizeScene,
-    ) -> Option<vmux_input::PointerUpdated> {
+    ) -> Option<vmux_ecs::input::PointerUpdated> {
         if let Some(event) = input {
             let mut cursor = self.cursors.get_mut(event.window).ok()?;
             if event.sequence <= cursor.0 {
@@ -238,7 +246,7 @@ impl ResizeControl<'_, '_> {
             return None;
         };
         let (_, _, pointer) = scene.windows.get(window).ok()?;
-        Some(vmux_input::PointerUpdated {
+        Some(vmux_ecs::input::PointerUpdated {
             native_token: 0,
             capture_owner: None,
             window,
@@ -255,7 +263,12 @@ impl ResizeControl<'_, '_> {
         })
     }
 
-    fn release(&mut self, event: &vmux_input::PointerUpdated, explicit: bool, scene: &ResizeScene) {
+    fn release(
+        &mut self,
+        event: &vmux_ecs::input::PointerUpdated,
+        explicit: bool,
+        scene: &ResizeScene,
+    ) {
         let window = scene.overlays.focused.entity();
         let blocked = window.is_some_and(|window| scene.overlays.owns(window));
         let tab = scene.active.get();
@@ -394,9 +407,9 @@ impl ResizeSizes<'_, '_> {
 }
 
 #[derive(Event)]
-struct PointerResize(Option<vmux_input::PointerUpdated>);
+struct PointerResize(Option<vmux_ecs::input::PointerUpdated>);
 
-fn dispatch(messages: Res<Messages<vmux_input::PointerUpdated>>, mut commands: Commands) {
+fn dispatch(messages: Res<Messages<vmux_ecs::input::PointerUpdated>>, mut commands: Commands) {
     let mut cursor = messages.get_cursor();
     for event in cursor.read(&messages) {
         commands.trigger(PointerResize(Some(*event)));

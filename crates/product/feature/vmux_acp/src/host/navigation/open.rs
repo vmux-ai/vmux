@@ -1,5 +1,6 @@
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
+use vmux_ecs::launcher::StartInlineTransition;
 use vmux_ecs::profile::Projects;
 use vmux_ecs::store::PageRestore;
 use vmux_ecs::terminal::TerminalLaunch;
@@ -10,7 +11,6 @@ use vmux_ecs::{
 use vmux_session::event::ChatRetrySession;
 use vmux_session::host::{SessionManagerView, SessionView};
 use vmux_session::{Route, Session, SessionId};
-use vmux_start::StartInlineTransition;
 
 use super::transition::{
     AwaitingAgentTransitionPaint, InlineTransitionSnapshot, TransitionProjection,

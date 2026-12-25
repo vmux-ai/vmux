@@ -114,7 +114,7 @@ fn effects(
                     finished.write(WindowGestureFinished {
                         window: request.window,
                         token: request.token,
-                        buttons: bevy_cef::core::prelude::NativeMouseButtons {
+                        buttons: vmux_input::PointerButtons {
                             left: buttons & 1 != 0,
                             right: buttons & 2 != 0,
                             middle: buttons & 4 != 0,

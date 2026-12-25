@@ -5,6 +5,7 @@ use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
 use bevy_ecs::system::SystemParam;
 use vmux_ecs::agent::SwapStackSession;
+use vmux_ecs::launcher::{StartInlineTransition, StartInlineTransitionView};
 use vmux_ecs::{
     Cwd, EntityTarget, PageMetadata, PageOpenDeferred, PageOpenError, PageOpenHandled, PageOpenSet,
     PageOpenTask, UiIpcEventPlugin, UiState, UiStateWriter,
@@ -16,7 +17,6 @@ use vmux_session::event::ChatRetrySession;
 use vmux_session::host::{ImportedConversation, SessionManagerView, SessionView};
 use vmux_session::state::{ChatUiState, SessionDetailUiState};
 use vmux_session::{AgentId, Cleanup, PromptQueue, Route, Session, SessionId};
-use vmux_start::{StartInlineTransition, StartInlineTransitionView};
 
 pub(super) use self::transition::InlineTransitionSnapshot;
 use super::attach::AcpAgentAttachment;

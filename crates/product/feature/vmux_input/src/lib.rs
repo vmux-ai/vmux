@@ -16,11 +16,13 @@ pub use native_key::{
 pub use platform::{InputDisplayBackend, InputKeyboardLayout};
 #[cfg(feature = "host")]
 pub use pointer::{
-    PointerCapture, PointerClaim, PointerInbox, PointerInput, PointerMailbox, PointerPlugin,
-    PointerSet, PointerState, PointerTransition, PointerUpdated, WindowGesture,
+    PointerButtons, PointerCapture, PointerClaim, PointerInbox, PointerInput, PointerMailbox,
+    PointerPlugin, PointerSet, PointerState, PointerTransition, PointerUpdated, WindowGesture,
 };
 #[cfg(feature = "host")]
 pub use settings::RecordingSettings;
+#[cfg(feature = "host")]
+pub use vmux_ecs::input::KeyboardContext;
 #[cfg(feature = "host")]
 pub use wheel::{NativeWheelInput, WheelInbox, WheelInputSet, WheelPhase, WheelPlugin, WheelQueue};
 
@@ -89,13 +91,6 @@ pub struct ExitFullscreenShortcut;
 #[cfg(feature = "host")]
 #[derive(Message, Clone, Copy, Debug)]
 pub struct HideWindowsShortcut;
-
-#[cfg(feature = "host")]
-#[derive(Component, Default, Debug, Clone, Copy, PartialEq, Eq)]
-pub struct KeyboardContext {
-    pub page_owns_escape: bool,
-    pub text_entry_owns_keys: bool,
-}
 
 #[cfg(feature = "host")]
 #[derive(SystemSet, Clone, Copy, Debug, PartialEq, Eq, Hash)]

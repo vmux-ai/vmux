@@ -7,8 +7,8 @@ use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
 use bevy_input::keyboard::KeyCode;
 use vmux_api::input::KeyModifiers;
+use vmux_ecs::input::{ConsumesNativeKey, NativeKey, NativeKeyInput, PassesNativeKey};
 use vmux_ecs::{Active, DomainSet, PipelinePlugin};
-use vmux_input::{ConsumesNativeKey, NativeKey, NativeKeyInput, PassesNativeKey};
 
 pub(super) struct SimulatorNativeKeyPlugin;
 

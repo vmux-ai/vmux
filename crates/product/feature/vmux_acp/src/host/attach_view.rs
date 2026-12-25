@@ -1,13 +1,21 @@
 use bevy_ecs::prelude::*;
+use bevy_ecs::system::SystemParam;
+use bevy_time::prelude::*;
 use vmux_api::protocol::ProcessId;
 use vmux_ecs::{EntityTarget, PageMetadata, PageNavigation};
 use vmux_flex::Visibility;
 
-use super::attach::AttachWorld;
 use super::navigation::{InlineTransitionSnapshot, PreparingAgentChatView};
 
-impl AttachWorld<'_, '_> {
-    pub(super) fn attach_view(
+#[derive(SystemParam)]
+pub(super) struct AttachView<'w, 's> {
+    pub(super) children: Query<'w, 's, &'static Children>,
+    time: Res<'w, Time>,
+    pub(super) commands: Commands<'w, 's>,
+}
+
+impl AttachView<'_, '_> {
+    pub(super) fn attach(
         &mut self,
         stack: Entity,
         (url, session_name, icon, page_metadata): (&str, &str, &vmux_api::PageIcon, PageMetadata),
@@ -76,7 +84,7 @@ impl AttachWorld<'_, '_> {
             self.commands.entity(view).remove::<(
                 PreparingAgentChatView,
                 InlineTransitionSnapshot,
-                vmux_start::StartInlineTransitionView,
+                vmux_ecs::launcher::StartInlineTransitionView,
                 vmux_ecs::launcher::HostsLauncher,
                 vmux_ecs::page::PageReady,
             )>();

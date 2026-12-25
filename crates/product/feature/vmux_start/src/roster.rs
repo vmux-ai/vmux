@@ -6,7 +6,7 @@ use vmux_api::command_bar::{
 use vmux_api::page::UiStateEmit;
 
 use vmux_api::icon::PageIcon;
-use vmux_api::session::{RemoteAgent, RemoteSession};
+pub use vmux_ecs::launcher::{RepublishLauncher, Roster};
 
 pub struct RosterPlugin;
 
@@ -30,12 +30,6 @@ impl bevy_app::Plugin for RosterPlugin {
 #[derive(SystemSet, Clone, Copy, Debug, PartialEq, Eq, Hash)]
 struct Projection;
 
-#[derive(Component, Message, Clone, Default, PartialEq)]
-pub struct Roster {
-    pub sessions: Vec<RemoteSession>,
-    pub agents: Vec<RemoteAgent>,
-}
-
 #[derive(Component, Default)]
 pub struct Launcher {
     snapshot: CommandBarOpenEvent,
@@ -44,9 +38,6 @@ pub struct Launcher {
 
 #[derive(Component)]
 struct Runtime;
-
-#[derive(Message)]
-pub struct RepublishLauncher;
 
 fn spawn(mut commands: Commands) {
     commands.spawn((Runtime, Roster::default(), Launcher::default()));
@@ -144,11 +135,13 @@ fn emit(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use vmux_api::session::{RemoteStatus, SessionId};
+    use vmux_api::session::{RemoteAgent, RemoteSession, RemoteStatus, SessionId};
 
-    impl Roster {
-        fn one() -> Self {
-            Self {
+    struct Started(App);
+
+    impl Started {
+        fn one_roster() -> Roster {
+            Roster {
                 sessions: vec![Self::session("api")],
                 agents: vec![RemoteAgent {
                     id: "claude".into(),
@@ -159,8 +152,8 @@ mod tests {
             }
         }
 
-        fn with_sessions(names: &[&str]) -> Self {
-            Self {
+        fn roster_with_sessions(names: &[&str]) -> Roster {
+            Roster {
                 sessions: names.iter().map(|name| Self::session(name)).collect(),
                 agents: Vec::new(),
             }
@@ -180,11 +173,7 @@ mod tests {
                 created_at_ms: 0,
             }
         }
-    }
 
-    struct Started(App);
-
-    impl Started {
         fn with(roster: Roster) -> Self {
             let mut app = App::new();
             app.add_plugins(RosterPlugin);
@@ -212,7 +201,7 @@ mod tests {
 
     #[test]
     fn every_session_is_addressed_by_the_index_it_comes_back_as() {
-        let roster = Roster::with_sessions(&["alpha", "beta", "gamma"]);
+        let roster = Started::roster_with_sessions(&["alpha", "beta", "gamma"]);
         let names: Vec<String> = roster.sessions.iter().map(|s| s.name.clone()).collect();
         let started = Started::with(roster);
         let tabs = &started.launcher().tabs;
@@ -230,7 +219,7 @@ mod tests {
 
     #[test]
     fn a_session_row_says_where_the_session_is() {
-        let started = Started::with(Roster::one());
+        let started = Started::with(Started::one_roster());
         let tab = &started.launcher().tabs[0];
 
         assert_eq!(tab.url, "vmux://sessions/sid-api");
@@ -243,7 +232,7 @@ mod tests {
 
     #[test]
     fn an_agent_becomes_a_prompt_target() {
-        let started = Started::with(Roster::one());
+        let started = Started::with(Started::one_roster());
         let pages = &started.launcher().pages;
 
         assert_eq!(pages.len(), 1);
@@ -253,7 +242,7 @@ mod tests {
 
     #[test]
     fn a_refresh_does_not_read_as_a_reopen() {
-        let started = Started::with(Roster::one());
+        let started = Started::with(Started::one_roster());
         assert!(!started.launcher().open_id.is_open());
     }
 
@@ -262,7 +251,7 @@ mod tests {
         let mut started = Started::with(Roster::default());
         assert!(started.launcher().tabs.is_empty());
 
-        started.reroster(Roster::one());
+        started.reroster(Started::one_roster());
         assert_eq!(
             started.launcher().tabs.len(),
             1,

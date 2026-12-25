@@ -207,10 +207,11 @@ fn observed_unentitled_surfaces_in_ui_and_clears_pending_pairing() {
         .world_mut()
         .entity_mut(fixture.runtime)
         .insert(RemotePairingRegistration {
-            relay: vmux_service::pairing::Relay::from_env(),
+            relay_url: "https://relay.vmux.ai".into(),
             relay_token: String::new(),
             pairing_token: "pairing".into(),
             deadline: Instant::now() + Duration::from_secs(20),
+            query_in_flight: false,
         });
     let epoch = uuid::Uuid::new_v4();
     fixture.app.world_mut().write_message(ServiceInbound(
@@ -254,7 +255,6 @@ fn pairing_poll_rearms_on_early_wake_and_expires_on_fake_clock() {
             pairing_token: "token".into(),
         },
         PairingVisibility(None),
-        RemoteAuthorizationStore::current(),
     ));
     let webview = fixture.app.world_mut().spawn_empty().id();
     fixture.app.world_mut().trigger(UiEvent {

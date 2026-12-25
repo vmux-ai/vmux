@@ -9,8 +9,8 @@ use crate::platform::{Host, InputPlatform};
 
 pub use inbox::{PointerInbox, PointerMailbox};
 pub use state::{
-    PointerCapture, PointerClaim, PointerInput, PointerState, PointerTransition, PointerUpdated,
-    WindowGesture,
+    PointerButtons, PointerCapture, PointerClaim, PointerInput, PointerState, PointerTransition,
+    PointerUpdated, WindowGesture,
 };
 
 mod inbox;

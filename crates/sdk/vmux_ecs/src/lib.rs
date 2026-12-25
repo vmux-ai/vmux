@@ -60,7 +60,8 @@ pub use job_wake::{JobWake, TaskPoll, WakeOnAddPlugin};
 pub use launcher::{
     CommandBarContribution, CommandBarContributionActivated, CommandBarQueryChanged,
     ContributedCommandChosen, HostsLauncher, InlineTransitionRequested, LauncherDismissRequest,
-    RendersLauncherPanel, RestoreKeyboardToStack, StackInPaneChosen, WorkspaceSelectionStateOps,
+    RendersLauncherPanel, RestoreKeyboardToStack, StackInPaneChosen, StartInlineTransition,
+    StartInlineTransitionView, WorkspaceSelectionStateOps,
 };
 pub use lease::{LeaseGranted, LeaseMode, LeasePlugin, LeaseRequest, LeaseSet};
 #[cfg(feature = "contracts")]
@@ -161,8 +162,10 @@ mod generation;
 #[cfg(all(host, feature = "headless-host"))]
 pub mod host_spawn;
 mod identity;
+#[cfg(all(host, feature = "host"))]
+pub mod input;
 mod job_wake;
-#[cfg(all(host, feature = "headless-host"))]
+#[cfg(feature = "contracts")]
 pub mod launcher;
 mod lease;
 #[cfg(feature = "contracts")]

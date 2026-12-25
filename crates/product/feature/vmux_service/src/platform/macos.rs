@@ -6,7 +6,7 @@ use std::os::unix::fs::OpenOptionsExt;
 use std::os::unix::net::UnixStream;
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, ExitStatus};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use vmux_profile::{ServicePaths, SessionEnvironment};
 use vmux_transport::DeviceId;
@@ -18,6 +18,7 @@ use crate::bundle::{AppBundle, EMBEDDED_AGENT_PLIST};
 use crate::cleanup::LegacyRegistrations;
 use crate::pairing::PreparedPairing;
 use crate::registry::{Backend, RegistrationError, RegistrationStep};
+use crate::storage::pairing::RelayStorage;
 use crate::storage::service::ServiceFs;
 use crate::{
     DaemonBinary, LaunchAgent, RemoteAuthorizationStore, RemoteAuthorizationStoreIo,
@@ -354,11 +355,26 @@ impl ServicePlatform for Host {
             PreparedPairing::prepare(&RemoteAuthorizationStore::current(), Duration::from_secs(5))?;
         LaunchdAgent(&agent).ensure_running(&DaemonBinary::current()?.0)?;
         RemoteExposureIo::set_enabled(true)?;
-        let pairing_url = prepared.relay.wait_for_pairing(
-            "",
-            &prepared.pairing_token,
-            Duration::from_secs(20),
-        )?;
+        let relay_storage = RelayStorage(prepared.relay);
+        let deadline = Instant::now() + Duration::from_secs(20);
+        let pairing_url = loop {
+            if let Some(pairing) = relay_storage
+                .pairing("", &prepared.pairing_token)
+                .map_err(io::Error::other)?
+            {
+                break pairing.url;
+            }
+            if Instant::now() >= deadline {
+                return Err(io::Error::new(
+                    io::ErrorKind::TimedOut,
+                    format!(
+                        "{} has not registered this desktop yet",
+                        relay_storage.0.url()
+                    ),
+                ));
+            }
+            std::thread::sleep(Duration::from_millis(100));
+        };
         println!("paste into Vmux Remote: {pairing_url}");
         Ok(0)
     }

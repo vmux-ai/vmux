@@ -7,6 +7,80 @@ use crate::{
 use bevy::{ecs::message::Messages, window::PrimaryWindow};
 use bevy_cef::prelude::HostWindow;
 use vmux_api::open_target::PaneDirection;
+use vmux_ecs::PointerSet;
+use vmux_ecs::input::{
+    PointerButtons, PointerCapture, PointerInput, PointerState, PointerTransition, PointerUpdated,
+};
+
+struct TestPointerPlugin;
+
+impl Plugin for TestPointerPlugin {
+    fn build(&self, app: &mut App) {
+        app.add_message::<PointerInput>()
+            .add_message::<PointerUpdated>()
+            .configure_sets(
+                PreUpdate,
+                (PointerSet::Receive, PointerSet::Apply, PointerSet::Route).chain(),
+            )
+            .add_systems(
+                PreUpdate,
+                (init_test_pointer, ApplyDeferred, clear_test_capture)
+                    .chain()
+                    .in_set(PointerSet::Receive),
+            )
+            .add_systems(PreUpdate, apply_test_pointer.in_set(PointerSet::Apply));
+    }
+}
+
+fn init_test_pointer(
+    windows: Query<Entity, (With<Window>, Without<PointerState>)>,
+    mut commands: Commands,
+) {
+    for entity in &windows {
+        commands
+            .entity(entity)
+            .insert((PointerState::default(), PointerCapture::default()));
+    }
+}
+
+fn clear_test_capture(mut windows: Query<&mut PointerCapture, With<PointerState>>) {
+    for mut capture in &mut windows {
+        capture.consumed.clear();
+        capture.suppressed.clear();
+        capture.routed.clear();
+    }
+}
+
+fn apply_test_pointer(
+    mut inputs: MessageReader<PointerInput>,
+    mut windows: Query<(&mut PointerState, &mut PointerCapture), With<Window>>,
+    entities: Query<()>,
+    mut updated: MessageWriter<PointerUpdated>,
+) {
+    for input in inputs.read() {
+        let Ok((mut pointer, mut capture)) = windows.get_mut(input.window) else {
+            continue;
+        };
+        let capture_owner = capture.claim.owner;
+        if input.cancelled {
+            capture.claim.clear();
+        }
+        let transition = PointerTransition::from((*pointer, *input));
+        *pointer = transition.state;
+        let mut event = transition.updated;
+        event.capture_owner = capture_owner;
+        updated.write(event);
+    }
+    for (_, mut capture) in &mut windows {
+        if capture
+            .claim
+            .owner
+            .is_some_and(|owner| !entities.contains(owner))
+        {
+            capture.claim.clear();
+        }
+    }
+}
 
 fn pane_stack(app: &App, pane: Entity) -> Entity {
     app.world()
@@ -37,7 +111,7 @@ impl FocusFixture {
         app.add_plugins((
             MinimalPlugins,
             bevy::input::InputPlugin,
-            vmux_input::PointerPlugin,
+            TestPointerPlugin,
             crate::LayoutPlugin,
             crate::contract::LayoutContractPlugin,
             crate::host::command::LayoutRequestPlugin,
@@ -371,10 +445,10 @@ impl HoverFixture {
         pressed: bool,
         modifiers: Option<KeyModifiers>,
     ) {
-        let mut input = vmux_input::PointerInput::sample(
+        let mut input = PointerInput::sample(
             self.window,
             position,
-            bevy_cef::core::prelude::NativeMouseButtons {
+            PointerButtons {
                 left: pressed,
                 ..default()
             },

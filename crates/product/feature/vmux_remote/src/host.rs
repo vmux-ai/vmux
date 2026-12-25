@@ -6,9 +6,14 @@ use bevy_ecs::prelude::*;
 use lifecycle::RemoteLifecyclePlugin;
 use observe::RemoteObservePlugin;
 use vmux_api::remote::RemotePhase;
-use vmux_ecs::service::{ServiceInbound, ServiceMessageIngressSet, ServiceRequest};
+use vmux_ecs::service::{
+    PollRemoteAuthorizations, PrepareRemotePairing, QueryRemotePairing, RemoteAuthorizationsPolled,
+    RemoteDeviceRevoked, RemoteExposureSaved, RemoteHostBootstrap, RemotePairingPrepared,
+    RemotePairingQueried, RevokeRemoteDevice, ServiceInbound, ServiceMessageIngressSet,
+    ServiceRequest, SetRemoteExposure, SyncAccountRelayCredential,
+    SyncAccountRelayCredentialResult,
+};
 use vmux_ecs::time::Clock;
-use vmux_service::{RemoteAuthorizationStore, RemoteAuthorizationStoreIo, RemoteExposureIo};
 
 mod access;
 mod lifecycle;
@@ -25,6 +30,18 @@ impl Plugin for RemotePlugin {
             .add_message::<DisableRequest>()
             .add_message::<ServiceInbound>()
             .add_message::<ServiceRequest>()
+            .add_message::<SyncAccountRelayCredential>()
+            .add_message::<SyncAccountRelayCredentialResult>()
+            .add_message::<SetRemoteExposure>()
+            .add_message::<RemoteExposureSaved>()
+            .add_message::<PrepareRemotePairing>()
+            .add_message::<RemotePairingPrepared>()
+            .add_message::<QueryRemotePairing>()
+            .add_message::<RemotePairingQueried>()
+            .add_message::<RevokeRemoteDevice>()
+            .add_message::<RemoteDeviceRevoked>()
+            .add_message::<PollRemoteAuthorizations>()
+            .add_message::<RemoteAuthorizationsPolled>()
             .configure_sets(
                 Update,
                 (
@@ -72,10 +89,11 @@ pub(super) struct RemotePairingInfo {
 
 #[derive(Component)]
 pub(super) struct RemotePairingRegistration {
-    pub(super) relay: vmux_service::pairing::Relay,
+    pub(super) relay_url: String,
     pub(super) relay_token: String,
     pub(super) pairing_token: String,
     pub(super) deadline: Instant,
+    pub(super) query_in_flight: bool,
 }
 
 #[derive(Message, Clone, Copy)]
@@ -100,15 +118,21 @@ impl PairingVisibility {
 #[derive(Component)]
 pub(super) struct ObservedAvailability(pub(super) bool);
 
-fn spawn_runtime(clock: Option<Res<Clock>>, mut commands: Commands) {
+fn spawn_runtime(
+    clock: Option<Res<Clock>>,
+    bootstrap: Option<Res<RemoteHostBootstrap>>,
+    mut commands: Commands,
+) {
     let now = clock
         .as_deref()
         .map_or_else(Instant::now, |clock| clock.now());
-    let authorizations = RemoteAuthorizationStore::current();
-    let devices = RemoteAuthorizationStoreIo(&authorizations)
-        .devices()
+    let persisted = bootstrap
+        .as_deref()
+        .and_then(|bootstrap| bootstrap.persisted_enabled);
+    let devices = bootstrap
+        .as_deref()
+        .map(|bootstrap| bootstrap.devices.clone())
         .unwrap_or_default();
-    let persisted = RemoteExposureIo::persisted();
     let enabled = persisted == Some(true);
     let reconcile_on_startup = persisted.is_some();
     let entity = commands
@@ -129,7 +153,6 @@ fn spawn_runtime(clock: Option<Res<Clock>>, mut commands: Commands) {
             observe::ServiceObservation::default(),
             PairingVisibility::default(),
             ObservedAvailability(false),
-            authorizations,
         ))
         .id();
     commands.trigger(AuthorizedSnapshot { entity, devices });

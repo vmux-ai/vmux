@@ -2,7 +2,8 @@ use bevy_app::{App, Startup, Update};
 use bevy_ecs::prelude::*;
 use bevy_ecs::prelude::{Commands, Component};
 use vmux_api::page::UiStateEmit;
-use vmux_api::team::{TeamMemberRow, TeamUiState};
+use vmux_api::team::TeamUiState;
+pub use vmux_ecs::team::{Members, RepublishTeam};
 
 pub struct RosterPlugin;
 
@@ -20,18 +21,11 @@ impl bevy_app::Plugin for RosterPlugin {
     }
 }
 
-#[derive(Component, Message, Clone, Default, PartialEq)]
-#[component(immutable)]
-pub struct Members(pub Vec<TeamMemberRow>);
-
 #[derive(Component, Default)]
 pub struct Team(pub TeamUiState);
 
 #[derive(Component)]
 struct Runtime;
-
-#[derive(Message)]
-pub struct RepublishTeam;
 
 fn spawn(mut commands: Commands) {
     commands.spawn((Runtime, Members::default(), Team::default()));
@@ -87,6 +81,7 @@ fn emit(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use vmux_api::team::TeamMemberRow;
 
     struct Started(App);
 

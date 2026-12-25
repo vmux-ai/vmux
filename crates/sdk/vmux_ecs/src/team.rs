@@ -1,6 +1,13 @@
-use bevy_ecs::prelude::Component;
+use bevy_ecs::prelude::{Component, Message};
 
 pub use vmux_api::avatar::AvatarSpec;
+
+#[derive(Component, Message, Clone, Default, PartialEq)]
+#[component(immutable)]
+pub struct Members(pub Vec<vmux_api::team::TeamMemberRow>);
+
+#[derive(Message, Clone, Copy, Debug, Default)]
+pub struct RepublishTeam;
 
 #[derive(Component, Clone, Debug)]
 pub struct Profile {

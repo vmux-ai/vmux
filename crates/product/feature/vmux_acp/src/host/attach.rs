@@ -1,7 +1,6 @@
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
 use bevy_ecs::system::SystemParam;
-use bevy_time::prelude::*;
 use vmux_api::protocol::ProcessId;
 use vmux_ecs::{
     EntityTarget, PageMetadata, PageNavigation, PendingPrompt, PendingPromptAttachments,
@@ -13,6 +12,7 @@ use vmux_i18n::{TranslationValue, translate_with};
 use vmux_layout::tab::{Tab, TabWorkspace};
 use vmux_session::{AgentConversationTitle, PromptQueue, QueuedPrompts, SessionId, TitlePending};
 
+use super::attach_view::AttachView;
 pub(super) use super::attachment::AcpAgentAttachment;
 use super::attachment::{
     AcpAttachmentIcon, AcpId, AcpResume, AgentName, DeferredAttachmentPrompt,
@@ -35,7 +35,7 @@ impl bevy_app::prelude::Plugin for AttachPlugin {
 }
 
 #[derive(SystemParam)]
-pub(super) struct AttachWorld<'w, 's> {
+struct AttachWorld<'w, 's> {
     entities: Query<'w, 's, ()>,
     sessions: Query<'w, 's, (), With<vmux_session::Session>>,
     titles: Query<'w, 's, (), With<AgentConversationTitle>>,
@@ -43,12 +43,10 @@ pub(super) struct AttachWorld<'w, 's> {
     navigations: Query<'w, 's, &'static PageNavigation>,
     open_tasks: Query<'w, 's, &'static vmux_ecs::PageOpenTask>,
     child_of: Query<'w, 's, &'static ChildOf>,
-    pub(super) children: Query<'w, 's, &'static Children>,
     tabs: Query<'w, 's, &'static mut Tab>,
     workspaces: Query<'w, 's, &'static mut TabWorkspace>,
     queues: QueuedPrompts<'w, 's>,
-    pub(super) time: Res<'w, Time>,
-    pub(super) commands: Commands<'w, 's>,
+    commands: Commands<'w, 's>,
 }
 
 impl AttachWorld<'_, '_> {
@@ -152,89 +150,6 @@ impl AttachWorld<'_, '_> {
         }
         anchor
     }
-
-    fn apply_attachment(
-        &mut self,
-        (operation, session_entity, stack): (Entity, Entity, Entity),
-        (session_name, agent_name, agent_id, sid): (&str, &str, &str, &str),
-        cwd: &std::path::Path,
-        (icon, resume): (&vmux_api::PageIcon, Option<String>),
-        (open_task, webview, navigation, prompt): (
-            Option<&EntityTarget<vmux_ecs::PageOpenTask>>,
-            Option<&EntityTarget<vmux_session::host::SessionView>>,
-            Option<&PageNavigation>,
-            Option<&DeferredAttachmentPrompt>,
-        ),
-    ) {
-        if navigation.is_some_and(|n| self.navigations.get(stack).ok() != Some(n)) {
-            self.commands.entity(operation).despawn();
-            return;
-        }
-        let open_id = open_task.map(|t| vmux_ecs::EntityTargetOps(*t).entity());
-        let setup = open_id
-            .and_then(|id| self.open_tasks.get(id).ok())
-            .is_some_and(|task| {
-                vmux_session::Route::parse(&task.url) == Some(vmux_session::Route::Setup)
-            });
-        let url = if setup {
-            vmux_session::Route::Setup.url()
-        } else {
-            vmux_session::Route::Session(SessionId(sid.to_string())).url()
-        };
-        let title = if setup {
-            let args = [("agent", TranslationValue::String(agent_name))];
-            translate_with("onboarding-setup-agent", &args)
-        } else {
-            session_name.to_string()
-        };
-        let page_metadata = PageMetadata {
-            url: url.clone(),
-            title,
-            bg_color: None,
-            icon: icon.clone(),
-        };
-        let profile_icon = (!icon.favicon_url().is_empty()).then(|| icon.favicon_url().to_string());
-        self.sync_tab_workspace(stack, cwd);
-        self.commands
-            .entity(stack)
-            .insert(EntityTarget::<vmux_session::Session>::new(session_entity));
-        if navigation.is_none() {
-            self.commands.entity(stack).insert(page_metadata.clone());
-        }
-        let transition_view = webview.map(|webview| vmux_ecs::EntityTargetOps(*webview).entity());
-        if transition_view.is_some()
-            && let Ok(stack_children) = self.children.get(stack)
-        {
-            for child in stack_children.iter() {
-                if Some(child) != transition_view {
-                    self.commands.entity(child).despawn();
-                }
-            }
-        }
-        let anchor = self.attach_session(
-            (session_entity, stack),
-            (session_name, agent_name, agent_id, sid),
-            cwd,
-            (profile_icon, resume),
-            prompt,
-        );
-        self.attach_view(
-            stack,
-            (&url, session_name, icon, page_metadata),
-            (setup, anchor),
-            (webview, navigation),
-        );
-        self.commands
-            .entity(stack)
-            .remove::<vmux_start::StartInlineTransition>();
-        if let Some(id) = open_id
-            && let Ok(mut task) = self.commands.get_entity(id)
-        {
-            task.remove::<vmux_ecs::PageOpenDeferred>()
-                .insert(vmux_ecs::PageOpenHandled);
-        }
-        self.commands.entity(operation).despawn();
-    }
 }
 
 fn attach(
@@ -258,6 +173,7 @@ fn attach(
         Added<PendingAcpAgentAttachment>,
     >,
     mut world: AttachWorld,
+    mut view: AttachView,
 ) {
     for (
         operation,
@@ -276,23 +192,86 @@ fn attach(
         prompt,
     ) in &attachments
     {
-        if !world.sessions.contains(*session_entity) || !world.entities.contains(*stack) {
+        let (session_entity, stack) = (*session_entity, *stack);
+        if !world.sessions.contains(session_entity)
+            || !world.entities.contains(stack)
+            || navigation.is_some_and(|n| world.navigations.get(stack).ok() != Some(n))
+        {
             world.commands.entity(operation).despawn();
             continue;
         }
-        world.apply_attachment(
-            (operation, *session_entity, *stack),
+        let open_id = open_task.map(|t| vmux_ecs::EntityTargetOps(*t).entity());
+        let setup = open_id
+            .and_then(|id| world.open_tasks.get(id).ok())
+            .is_some_and(|task| {
+                vmux_session::Route::parse(&task.url) == Some(vmux_session::Route::Setup)
+            });
+        let url = if setup {
+            vmux_session::Route::Setup.url()
+        } else {
+            vmux_session::Route::Session(SessionId(sid.to_string())).url()
+        };
+        let title = if setup {
+            let args = [("agent", TranslationValue::String(agent_name))];
+            translate_with("onboarding-setup-agent", &args)
+        } else {
+            session_name.to_string()
+        };
+        let page_metadata = PageMetadata {
+            url: url.clone(),
+            title,
+            bg_color: None,
+            icon: icon.clone(),
+        };
+        let profile_icon = (!icon.favicon_url().is_empty()).then(|| icon.favicon_url().to_string());
+        world.sync_tab_workspace(stack, cwd);
+        world
+            .commands
+            .entity(stack)
+            .insert(EntityTarget::<vmux_session::Session>::new(session_entity));
+        if navigation.is_none() {
+            world.commands.entity(stack).insert(page_metadata.clone());
+        }
+        let transition_view = webview.map(|webview| vmux_ecs::EntityTargetOps(*webview).entity());
+        if transition_view.is_some()
+            && let Ok(stack_children) = view.children.get(stack)
+        {
+            for child in stack_children.iter() {
+                if Some(child) != transition_view {
+                    view.commands.entity(child).despawn();
+                }
+            }
+        }
+        let anchor = world.attach_session(
+            (session_entity, stack),
             (session_name, agent_name, agent_id, sid),
             cwd,
-            (icon, resume.clone()),
-            (open_task, webview, navigation, prompt),
+            (profile_icon, resume.clone()),
+            prompt,
         );
+        view.attach(
+            stack,
+            (&url, session_name, icon, page_metadata),
+            (setup, anchor),
+            (webview, navigation),
+        );
+        view.commands
+            .entity(stack)
+            .remove::<vmux_ecs::launcher::StartInlineTransition>();
+        if let Some(id) = open_id
+            && let Ok(mut task) = view.commands.get_entity(id)
+        {
+            task.remove::<vmux_ecs::PageOpenDeferred>()
+                .insert(vmux_ecs::PageOpenHandled);
+        }
+        view.commands.entity(operation).despawn();
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use bevy_time::Time;
 
     #[derive(Resource)]
     struct DeferredPrompt(Entity);

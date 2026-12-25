@@ -20,7 +20,7 @@ const ALLOWED_LAYOUT_DEPENDENTS: &[&str] = &[
     "vmux_tui_app",
 ];
 
-const ALLOWED_LAYOUT_SIBLING_FEATURE_DEPS: &[&str] = &["vmux_command", "vmux_input"];
+const ALLOWED_LAYOUT_SIBLING_FEATURE_DEPS: &[&str] = &["vmux_command"];
 
 #[test]
 fn only_allowlisted_workspace_crates_may_depend_on_vmux_layout() {
