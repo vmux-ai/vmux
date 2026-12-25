@@ -12,6 +12,11 @@ pub use definition::{
 };
 pub use descriptor::LocalizedCommandName;
 pub use locale::ResolvedLocale;
+pub use menu::{
+    CommandContext, CommandMenuPlugin, MenuCommandSelected, MenuContribution, MenuResolveInput,
+    MenuResolver, MenuSection, MenuSurface, MenuTarget, ResolvedMenu, ResolvedMenuItem,
+    ResolvedMenuItemKind,
+};
 pub use message_plugin::CommandMessagePlugin;
 pub use projector::{CommandBarOpenProjection, CommandBarProjector};
 pub use runtime::{
@@ -38,6 +43,7 @@ mod binding_plugin;
 mod definition;
 mod descriptor;
 mod locale;
+mod menu;
 mod message_plugin;
 mod projector;
 mod runtime;

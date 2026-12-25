@@ -1,0 +1,97 @@
+use super::contributions::{BookmarkMenuPlan, SCOPE_ENTRY, SCOPE_FOLDER, SCOPE_PIN};
+use super::*;
+use vmux_feature::command::CommandContext;
+
+#[test]
+fn root_entry_without_folders_collapses_empty_move_section_separator() {
+    let locale = Locale::from("en-US");
+    let context = CommandContext::default();
+    let resolved = BookmarkMenuPlan::resolve_scope(SCOPE_ENTRY, &[], &context, &locale);
+    assert_eq!(
+        resolved
+            .items
+            .iter()
+            .map(|item| (item.kind, item.command_id.as_str()))
+            .collect::<Vec<_>>(),
+        vec![
+            (ResolvedMenuItemKind::Command, "bookmark.open"),
+            (ResolvedMenuItemKind::Command, "bookmark.rename"),
+            (ResolvedMenuItemKind::Command, "bookmark.pin"),
+            (ResolvedMenuItemKind::Separator, ""),
+            (ResolvedMenuItemKind::Command, "bookmark.remove"),
+        ]
+    );
+}
+
+#[test]
+fn nested_pinned_entry_includes_unpin_and_move_section() {
+    let locale = Locale::from("en-US");
+    let context: CommandContext = ["bookmark.pinned", "bookmark.nested"].into_iter().collect();
+    let resolved = BookmarkMenuPlan::resolve_scope(SCOPE_ENTRY, &[], &context, &locale);
+    assert_eq!(
+        resolved
+            .items
+            .iter()
+            .map(|item| (item.kind, item.command_id.as_str()))
+            .collect::<Vec<_>>(),
+        vec![
+            (ResolvedMenuItemKind::Command, "bookmark.open"),
+            (ResolvedMenuItemKind::Command, "bookmark.rename"),
+            (ResolvedMenuItemKind::Command, "bookmark.unpin"),
+            (ResolvedMenuItemKind::Separator, ""),
+            (ResolvedMenuItemKind::Command, "bookmark.move_root"),
+            (ResolvedMenuItemKind::Separator, ""),
+            (ResolvedMenuItemKind::Command, "bookmark.remove"),
+        ]
+    );
+}
+
+#[test]
+fn folder_menu_toggles_expand_collapse_and_disables_add_without_active_page() {
+    let locale = Locale::from("en-US");
+    let collapsed_ctx: CommandContext = ["folder.collapsed"].into_iter().collect();
+    let collapsed = BookmarkMenuPlan::resolve_scope(SCOPE_FOLDER, &[], &collapsed_ctx, &locale);
+    assert_eq!(collapsed.items[0].command_id, "bookmark.toggle_folder");
+    assert_eq!(collapsed.items[0].label, locale.translate("common-expand"));
+    assert_eq!(collapsed.items[1].command_id, "bookmark.add_current");
+    assert!(!collapsed.items[1].enabled);
+
+    let active_ctx: CommandContext = ["page.active"].into_iter().collect();
+    let expanded = BookmarkMenuPlan::resolve_scope(SCOPE_FOLDER, &[], &active_ctx, &locale);
+    assert_eq!(expanded.items[0].label, locale.translate("common-collapse"));
+    assert!(expanded.items[1].enabled);
+}
+
+#[test]
+fn pin_menu_omits_remove_and_trailing_separator_when_not_bookmarked() {
+    let locale = Locale::from("en-US");
+    let pin_only =
+        BookmarkMenuPlan::resolve_scope(SCOPE_PIN, &[], &CommandContext::default(), &locale);
+    assert_eq!(
+        pin_only
+            .items
+            .iter()
+            .map(|item| (item.kind, item.command_id.as_str()))
+            .collect::<Vec<_>>(),
+        vec![
+            (ResolvedMenuItemKind::Command, "bookmark.open"),
+            (ResolvedMenuItemKind::Command, "bookmark.unpin"),
+        ]
+    );
+
+    let bookmarked_ctx: CommandContext = ["bookmark.bookmarked"].into_iter().collect();
+    let bookmarked = BookmarkMenuPlan::resolve_scope(SCOPE_PIN, &[], &bookmarked_ctx, &locale);
+    assert_eq!(
+        bookmarked
+            .items
+            .iter()
+            .map(|item| (item.kind, item.command_id.as_str()))
+            .collect::<Vec<_>>(),
+        vec![
+            (ResolvedMenuItemKind::Command, "bookmark.open"),
+            (ResolvedMenuItemKind::Command, "bookmark.unpin"),
+            (ResolvedMenuItemKind::Separator, ""),
+            (ResolvedMenuItemKind::Command, "bookmark.remove"),
+        ]
+    );
+}
