@@ -385,8 +385,8 @@ mod tests {
 
     #[test]
     fn tempdir_proc_tree_discovers_local_processes_and_samples_cpu_mem_children_and_cwd() {
-        let proc_root = tempfile::tempdir().unwrap();
-        let work_dir = tempfile::tempdir().unwrap();
+        let proc_root = vmux_test::TestTempDir::new("vmux-proc-root").unwrap();
+        let work_dir = vmux_test::TestTempDir::new("vmux-proc-work").unwrap();
         fs::write(proc_root.path().join("uptime"), "1000.50 4000.00\n").unwrap();
         fs::create_dir_all(proc_root.path().join("non_numeric")).unwrap();
 
@@ -540,7 +540,7 @@ mod tests {
 
     #[test]
     fn tree_limit_caps_descendant_expansion_and_oversized_stat_is_ignored() {
-        let proc_root = tempfile::tempdir().unwrap();
+        let proc_root = vmux_test::TestTempDir::new("vmux-proc-limit").unwrap();
         write_proc_entry(
             proc_root.path(),
             &FakeProcEntry {

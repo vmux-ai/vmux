@@ -332,7 +332,7 @@ fn recovery_rejects_an_unregistered_missing_path_outside_managed_storage() {
             .status
             .success()
     );
-    let outside = tempfile::tempdir().unwrap();
+    let outside = vmux_test::TestTempDir::new("vmux-layout-recovery").unwrap();
     let path = outside.path().join("foreign");
     fixture.restore(&TabWorktree {
         repo_root: fixture.repository.path().to_string_lossy().into_owned(),

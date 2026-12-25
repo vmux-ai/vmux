@@ -90,7 +90,7 @@ mod tests {
 
     #[test]
     fn rejects_oversized_file_on_disk() {
-        let dir = tempfile::tempdir().unwrap();
+        let dir = vmux_test::TestTempDir::new("vmux-session-thumb").unwrap();
         let path = dir.path().join("huge.png");
         let file = std::fs::File::create(&path).unwrap();
         file.set_len(MediaThumbnail::SOURCE_LIMIT + 4096).unwrap();
@@ -106,7 +106,7 @@ mod tests {
     #[cfg(unix)]
     #[test]
     fn rejects_fifo_and_symlink_without_blocking() {
-        let dir = tempfile::tempdir().unwrap();
+        let dir = vmux_test::TestTempDir::new("vmux-session-thumb").unwrap();
         let fifo = dir.path().join("pipe.png");
         let cname = std::ffi::CString::new(fifo.as_os_str().as_encoded_bytes()).unwrap();
         assert_eq!(unsafe { libc::mkfifo(cname.as_ptr(), 0o600) }, 0);

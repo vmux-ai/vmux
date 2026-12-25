@@ -271,14 +271,19 @@ mod tests {
         }
     }
 
-    #[test]
-    fn selecting_a_connected_account_only_changes_its_conversation() {
+    fn connector_app() -> App {
         let mut app = App::new();
         app.add_plugins((
             vmux_ecs::UiStatePlugin::<McpServersUiState>::default(),
             SessionConnectorsPlugin,
-        ))
-        .add_observer(record);
+        ));
+        app
+    }
+
+    #[test]
+    fn selecting_a_connected_account_only_changes_its_conversation() {
+        let mut app = connector_app();
+        app.add_observer(record);
         let first = Conversation::create(&mut app);
         let second = Conversation::create(&mut app);
         first.publish(&mut app, McpServerStatus::Connected, None);
@@ -311,11 +316,7 @@ mod tests {
 
     #[test]
     fn cancelled_setup_cannot_attach_on_an_unrelated_later_connection() {
-        let mut app = App::new();
-        app.add_plugins((
-            vmux_ecs::UiStatePlugin::<McpServersUiState>::default(),
-            SessionConnectorsPlugin,
-        ));
+        let mut app = connector_app();
         let chat = Conversation::create(&mut app);
         chat.publish(&mut app, McpServerStatus::Available, None);
         chat.select(&mut app);
@@ -334,21 +335,13 @@ mod tests {
 
     #[test]
     fn failed_sign_in_does_not_attach_and_successful_retry_does() {
-        let mut app = App::new();
-        app.add_plugins((
-            vmux_ecs::UiStatePlugin::<McpServersUiState>::default(),
-            SessionConnectorsPlugin,
-        ));
+        let mut app = connector_app();
         let chat = Conversation::create(&mut app);
         let other = Conversation::create(&mut app);
         other.publish(&mut app, McpServerStatus::Available, None);
         chat.publish(&mut app, McpServerStatus::Available, None);
         chat.select(&mut app);
-        let pages = app
-            .world_mut()
-            .resource_mut::<Messages<PageOpenRequest>>()
-            .drain()
-            .collect::<Vec<_>>();
+        let pages = vmux_test::TestAppExt::drain_messages::<PageOpenRequest>(&mut app);
         assert_eq!(pages.len(), 1);
         assert_eq!(pages[0].url, "vmux://tools/connectors/github/setup");
         chat.publish(

@@ -460,10 +460,11 @@ mod tests {
     use super::super::memories::ExternalMemories;
     use super::*;
     use crate::MarkdownMetadata;
+    use vmux_test::TestTempDir;
 
     #[test]
     fn writes_private_markdown_note_under_projects_by_default() {
-        let temp = tempfile::tempdir().unwrap();
+        let temp = TestTempDir::new("vmux-knowledge-vault").unwrap();
         let path = VaultIo(temp.path())
             .write_note(None, "YC Startup School", "Useful content")
             .unwrap();
@@ -482,7 +483,7 @@ mod tests {
 
     #[test]
     fn rejects_knowledge_path_escape_and_non_markdown_files() {
-        let temp = tempfile::tempdir().unwrap();
+        let temp = TestTempDir::new("vmux-knowledge-vault").unwrap();
         let vault = KnowledgeVault::at(temp.path());
 
         assert!(
@@ -500,9 +501,9 @@ mod tests {
     #[cfg(unix)]
     #[test]
     fn rejects_symlinks_inside_knowledge_root() {
-        let temp = tempfile::tempdir().unwrap();
-        let outside = tempfile::tempdir().unwrap();
-        std::fs::create_dir_all(temp.path().join("projects")).unwrap();
+        let temp = TestTempDir::new("vmux-knowledge-vault").unwrap();
+        let outside = TestTempDir::new("vmux-knowledge-outside").unwrap();
+        temp.create_dir("projects").unwrap();
         std::os::unix::fs::symlink(outside.path(), temp.path().join("projects/linked")).unwrap();
 
         assert!(
@@ -514,7 +515,7 @@ mod tests {
 
     #[test]
     fn loads_sorted_skill_bodies_without_file_catalog() {
-        let temp = tempfile::tempdir().unwrap();
+        let temp = TestTempDir::new("vmux-knowledge-vault").unwrap();
         let vault = KnowledgeVault::at(temp.path());
         let skills = VaultIo(&vault.root).skills().into_path();
         let beta = skills.join("beta");
@@ -535,23 +536,24 @@ mod tests {
 
     #[test]
     fn migrates_all_external_markdown_memories_without_overwriting_edits() {
-        let temp = tempfile::tempdir().unwrap();
-        let claude = temp.path().join("claude-projects");
-        let codex = temp.path().join("codex-memories");
-        let extensions = temp.path().join("codex-extensions");
-        let destination = temp.path().join("knowledge-memories");
-        std::fs::create_dir_all(claude.join("project-a/memory/nested")).unwrap();
-        std::fs::create_dir_all(&codex).unwrap();
-        std::fs::create_dir_all(extensions.join("chronicle")).unwrap();
-        std::fs::write(claude.join("project-a/memory/MEMORY.md"), "claude index").unwrap();
-        std::fs::write(
-            claude.join("project-a/memory/nested/topic.md"),
+        let temp = TestTempDir::new("vmux-knowledge-vault").unwrap();
+        let claude = temp.join("claude-projects");
+        let codex = temp.join("codex-memories");
+        let extensions = temp.join("codex-extensions");
+        let destination = temp.join("knowledge-memories");
+        temp.write_file("claude-projects/project-a/memory/MEMORY.md", "claude index")
+            .unwrap();
+        temp.write_file(
+            "claude-projects/project-a/memory/nested/topic.md",
             "claude topic",
         )
         .unwrap();
-        std::fs::write(claude.join("project-a/memory/ignored.json"), "ignored").unwrap();
-        std::fs::write(codex.join("durable.md"), "codex durable").unwrap();
-        std::fs::write(extensions.join("chronicle/recent.mdx"), "chronicle").unwrap();
+        temp.write_file("claude-projects/project-a/memory/ignored.json", "ignored")
+            .unwrap();
+        temp.write_file("codex-memories/durable.md", "codex durable")
+            .unwrap();
+        temp.write_file("codex-extensions/chronicle/recent.mdx", "chronicle")
+            .unwrap();
         let external = ExternalMemories {
             destination: destination.clone(),
             claude_projects: claude.clone(),
@@ -578,7 +580,7 @@ mod tests {
 
     #[test]
     fn embeds_every_migrated_memory_in_sorted_order() {
-        let temp = tempfile::tempdir().unwrap();
+        let temp = TestTempDir::new("vmux-knowledge-vault").unwrap();
         let vault = KnowledgeVault::at(temp.path());
         let memories = VaultIo(&vault.root).memories().into_path();
         std::fs::create_dir_all(memories.join("nested")).unwrap();
@@ -592,7 +594,7 @@ mod tests {
 
     #[test]
     fn patch_note_rejects_oversized_existing_file() {
-        let temp = tempfile::tempdir().unwrap();
+        let temp = TestTempDir::new("vmux-knowledge-vault").unwrap();
         let vault = KnowledgeVault::at(temp.path());
         VaultIo(&vault.root).ensure().unwrap();
         let path = vault.root.join("projects/big.md");
@@ -608,7 +610,7 @@ mod tests {
     #[cfg(unix)]
     #[test]
     fn skips_oversized_and_fifo_skills_memories_and_snapshots() {
-        let temp = tempfile::tempdir().unwrap();
+        let temp = TestTempDir::new("vmux-knowledge-vault").unwrap();
         let vault = KnowledgeVault::at(temp.path());
         let skills = VaultIo(&vault.root).skills().into_path();
         std::fs::create_dir_all(skills.join("huge")).unwrap();

@@ -127,6 +127,7 @@ libc = "0.2"
 [dev-dependencies]
 tokio = { workspace = true, features = ["rt", "macros"] }
 vmux_artifact = { version = "=0.0.35", path = "../../../sdk/vmux_artifact", features = ["test-loopback"] }
+vmux_test = { version = "=0.0.35", path = "../../../sdk/vmux_test" }
 
 [lints]
 workspace = true

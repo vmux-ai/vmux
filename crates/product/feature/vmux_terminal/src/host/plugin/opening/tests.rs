@@ -13,11 +13,37 @@ use super::super::tests::test_settings;
 use super::{handle_page_open, spawn_layout_requested_content};
 use crate::Terminal;
 use crate::launch::TerminalLaunch;
+use vmux_test::TestTempDir;
 
 struct PageOpenFixture;
 
 #[cfg(test)]
 impl PageOpenFixture {
+    fn app(spaces: Option<SpaceConfig>) -> App {
+        let mut app = App::new();
+        app.add_plugins(MinimalPlugins)
+            .insert_resource(test_settings())
+            .add_systems(Update, handle_page_open);
+        if let Some(spaces) = spaces {
+            app.insert_resource(spaces);
+        }
+        Self::active_space(&mut app);
+        app
+    }
+
+    fn space_with_dir(dir: &TestTempDir) -> SpaceConfig {
+        let mut spaces = SpaceConfig::default();
+        spaces.spaces.insert(
+            BOOTSTRAP_SPACE_ID.to_string(),
+            SpaceOverrides {
+                startup_url: None,
+                startup_dir: Some(dir.path().to_string_lossy().into()),
+                ..Default::default()
+            },
+        );
+        spaces
+    }
+
     fn active_space(app: &mut App) {
         app.world_mut().spawn((
             vmux_layout::space::Space,
@@ -48,11 +74,7 @@ impl PageOpenFixture {
 
 #[test]
 fn terminal_page_open_accepts_url_without_trailing_slash() {
-    let mut app = App::new();
-    app.add_plugins(MinimalPlugins)
-        .insert_resource(test_settings())
-        .add_systems(Update, handle_page_open);
-    PageOpenFixture::active_space(&mut app);
+    let mut app = PageOpenFixture::app(None);
 
     let stack = app.world_mut().spawn(Stack::bundle()).id();
     let task = PageOpenFixture::spawn(&mut app, stack, "vmux://terminal");
@@ -72,11 +94,7 @@ fn terminal_page_open_accepts_url_without_trailing_slash() {
 
 #[test]
 fn terminal_page_open_retains_the_previous_surface_until_commit() {
-    let mut app = App::new();
-    app.add_plugins(MinimalPlugins)
-        .insert_resource(test_settings())
-        .add_systems(Update, handle_page_open);
-    PageOpenFixture::active_space(&mut app);
+    let mut app = PageOpenFixture::app(None);
 
     let previous_metadata = PageMetadata {
         url: "vmux://projects/".into(),
@@ -119,23 +137,8 @@ fn terminal_page_open_retains_the_previous_surface_until_commit() {
 
 #[test]
 fn open_terminal_page_uses_per_space_startup_dir() {
-    let dir = tempfile::tempdir().unwrap();
-    let mut spaces = SpaceConfig::default();
-    spaces.spaces.insert(
-        BOOTSTRAP_SPACE_ID.to_string(),
-        SpaceOverrides {
-            startup_url: None,
-            startup_dir: Some(dir.path().to_string_lossy().into()),
-            ..Default::default()
-        },
-    );
-
-    let mut app = App::new();
-    app.add_plugins(MinimalPlugins)
-        .insert_resource(test_settings())
-        .insert_resource(spaces)
-        .add_systems(Update, handle_page_open);
-    PageOpenFixture::active_space(&mut app);
+    let dir = TestTempDir::new("vmux-term-space-dir").unwrap();
+    let mut app = PageOpenFixture::app(Some(PageOpenFixture::space_with_dir(&dir)));
 
     let stack = app.world_mut().spawn(Stack::bundle()).id();
     PageOpenFixture::spawn(&mut app, stack, "vmux://terminal");
@@ -151,11 +154,7 @@ fn open_terminal_page_uses_per_space_startup_dir() {
 
 #[test]
 fn open_terminal_page_without_workspace_uses_shell_default() {
-    let mut app = App::new();
-    app.add_plugins(MinimalPlugins)
-        .insert_resource(test_settings())
-        .add_systems(Update, handle_page_open);
-    PageOpenFixture::active_space(&mut app);
+    let mut app = PageOpenFixture::app(None);
 
     let stack = app.world_mut().spawn(Stack::bundle()).id();
     PageOpenFixture::spawn(&mut app, stack, "vmux://terminal");
@@ -171,24 +170,9 @@ fn open_terminal_page_without_workspace_uses_shell_default() {
 
 #[test]
 fn open_terminal_page_prefers_ancestor_tab_startup_dir() {
-    let space_dir = tempfile::tempdir().unwrap();
-    let tab_dir = tempfile::tempdir().unwrap();
-    let mut spaces = SpaceConfig::default();
-    spaces.spaces.insert(
-        BOOTSTRAP_SPACE_ID.to_string(),
-        SpaceOverrides {
-            startup_url: None,
-            startup_dir: Some(space_dir.path().to_string_lossy().into()),
-            ..Default::default()
-        },
-    );
-
-    let mut app = App::new();
-    app.add_plugins(MinimalPlugins)
-        .insert_resource(test_settings())
-        .insert_resource(spaces)
-        .add_systems(Update, handle_page_open);
-    PageOpenFixture::active_space(&mut app);
+    let space_dir = TestTempDir::new("vmux-term-space-dir").unwrap();
+    let tab_dir = TestTempDir::new("vmux-term-tab-dir").unwrap();
+    let mut app = PageOpenFixture::app(Some(PageOpenFixture::space_with_dir(&space_dir)));
 
     let tab = app
         .world_mut()
@@ -214,23 +198,8 @@ fn open_terminal_page_prefers_ancestor_tab_startup_dir() {
 
 #[test]
 fn open_terminal_page_rejects_invalid_ancestor_tab_startup_dir() {
-    let fallback_dir = tempfile::tempdir().unwrap();
-    let mut spaces = SpaceConfig::default();
-    spaces.spaces.insert(
-        BOOTSTRAP_SPACE_ID.to_string(),
-        SpaceOverrides {
-            startup_url: None,
-            startup_dir: Some(fallback_dir.path().to_string_lossy().into()),
-            ..Default::default()
-        },
-    );
-
-    let mut app = App::new();
-    app.add_plugins(MinimalPlugins)
-        .insert_resource(test_settings())
-        .insert_resource(spaces)
-        .add_systems(Update, handle_page_open);
-    PageOpenFixture::active_space(&mut app);
+    let fallback_dir = TestTempDir::new("vmux-term-fallback-dir").unwrap();
+    let mut app = PageOpenFixture::app(Some(PageOpenFixture::space_with_dir(&fallback_dir)));
 
     let tab = app
         .world_mut()
@@ -256,16 +225,8 @@ fn open_terminal_page_rejects_invalid_ancestor_tab_startup_dir() {
 
 #[test]
 fn layout_terminal_rejects_invalid_ancestor_tab_startup_dir() {
-    let fallback_dir = tempfile::tempdir().unwrap();
-    let mut spaces = SpaceConfig::default();
-    spaces.spaces.insert(
-        BOOTSTRAP_SPACE_ID.to_string(),
-        SpaceOverrides {
-            startup_url: None,
-            startup_dir: Some(fallback_dir.path().to_string_lossy().into()),
-            ..Default::default()
-        },
-    );
+    let fallback_dir = TestTempDir::new("vmux-term-layout-dir").unwrap();
+    let spaces = PageOpenFixture::space_with_dir(&fallback_dir);
 
     let mut app = App::new();
     app.add_plugins(MinimalPlugins)
@@ -300,11 +261,7 @@ fn layout_terminal_rejects_invalid_ancestor_tab_startup_dir() {
 
 #[test]
 fn restore_reattaches_saved_process_id_when_persistent_service_is_active() {
-    let mut app = App::new();
-    app.add_plugins(MinimalPlugins)
-        .insert_resource(test_settings())
-        .add_systems(Update, handle_page_open);
-    PageOpenFixture::active_space(&mut app);
+    let mut app = PageOpenFixture::app(None);
     app.world_mut().spawn(vmux_ecs::service::ServicePersistent);
 
     let saved_pid = vmux_api::protocol::ProcessId::new();

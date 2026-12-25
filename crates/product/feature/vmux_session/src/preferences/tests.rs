@@ -5,15 +5,16 @@ use std::time::{Duration, Instant};
 use vmux_api::protocol::AcpModeOption;
 use vmux_api::session::ModelOptionEntry;
 use vmux_ecs::OperationState;
+use vmux_test::TestTempDir;
 
 struct Fixture {
     app: App,
-    directory: tempfile::TempDir,
+    directory: TestTempDir,
 }
 
 impl Fixture {
     fn new(models: Option<&str>, modes: Option<&str>) -> Self {
-        let directory = tempfile::tempdir().unwrap();
+        let directory = TestTempDir::new("vmux-session-prefs").unwrap();
         if let Some(data) = models {
             std::fs::write(directory.path().join("agent-models.json"), data).unwrap();
         }
@@ -293,7 +294,7 @@ fn a_late_read_cannot_replace_the_new_profiles_preferences() {
         .unwrap();
     lock.lock().unwrap();
     fixture.app.update();
-    let directory = tempfile::tempdir().unwrap();
+    let directory = TestTempDir::new("vmux-session-prefs").unwrap();
     std::fs::write(
         directory.path().join("agent-models.json"),
         r#"{"one":{"url":"","selected":"new","models":[]}}"#,
@@ -420,7 +421,7 @@ fn switching_profiles_during_loading_retains_the_original_profiles_choices() {
         mode_id: "new".into(),
     });
     fixture.app.update();
-    let other = tempfile::tempdir().unwrap();
+    let other = TestTempDir::new("vmux-session-prefs").unwrap();
     std::fs::write(
         other.path().join("agent-modes.json"),
         r#"{"one":{"selected":"other","modes":[]}}"#,
@@ -516,7 +517,7 @@ fn an_inactive_profiles_locks_cannot_starve_the_current_profiles_exit_save() {
         mode_id: "new".into(),
     });
     fixture.app.update();
-    let other = tempfile::tempdir().unwrap();
+    let other = TestTempDir::new("vmux-session-prefs").unwrap();
     std::fs::write(other.path().join("agent-modes.json"), modes).unwrap();
     fixture.send(ProfileRequested(other.path().to_path_buf()));
     let deadline = Instant::now() + Duration::from_secs(5);
@@ -596,7 +597,7 @@ fn malformed_mode_data_reports_failure_and_explicit_retry_replays_retained_input
 
 #[test]
 fn legacy_models_modes_and_onboarding_migrate_into_single_session_preferences_ron() {
-    let directory = tempfile::tempdir().unwrap();
+    let directory = TestTempDir::new("vmux-session-prefs").unwrap();
     std::fs::write(
         directory.path().join("agent-models.json"),
         r#"{"one":{"url":"vmux://sessions/inbox?agent=one","selected":"m1","models":[{"id":"m1","name":"M1"}]}}"#,

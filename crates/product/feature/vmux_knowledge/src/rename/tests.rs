@@ -1,8 +1,9 @@
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 use super::*;
 use crate::graph::KnowledgeNote;
 use crate::{KnowledgeIndex, MaterializeKnowledge, RawSnapshot};
+use vmux_test::{TestAppExt, TestTempDir};
 
 #[derive(Resource, Default)]
 struct Completed(Option<Result<(), String>>);
@@ -14,7 +15,7 @@ impl Completed {
 }
 
 struct RenameFixture {
-    directory: tempfile::TempDir,
+    directory: TestTempDir,
     app: App,
     owner: Entity,
     old: PathBuf,
@@ -23,26 +24,28 @@ struct RenameFixture {
 
 impl RenameFixture {
     fn new() -> Self {
-        let directory = tempfile::tempdir().unwrap();
-        std::fs::create_dir_all(directory.path().join("projects")).unwrap();
+        let directory = TestTempDir::new("vmux-knowledge-rename").unwrap();
+        directory
+            .write_file(
+                "projects/alpha.md",
+                "---\ntitle: Alpha\n---\n# Overview\nSelf [[#Overview]]\n",
+            )
+            .unwrap();
+        directory
+            .write_file(
+                "projects/source-a.md",
+                "See [[Alpha#Overview|the overview]] and ![[Alpha#Overview|embed]].\n",
+            )
+            .unwrap();
+        directory
+            .write_file(
+                "projects/source-b.md",
+                "Other [[Alpha]] and [[Missing Note]].\n",
+            )
+            .unwrap();
         let root = directory.path().canonicalize().unwrap();
         let old = root.join("projects/alpha.md");
         let new = root.join("projects/renamed.md");
-        std::fs::write(
-            &old,
-            "---\ntitle: Alpha\n---\n# Overview\nSelf [[#Overview]]\n",
-        )
-        .unwrap();
-        std::fs::write(
-            root.join("projects/source-a.md"),
-            "See [[Alpha#Overview|the overview]] and ![[Alpha#Overview|embed]].\n",
-        )
-        .unwrap();
-        std::fs::write(
-            root.join("projects/source-b.md"),
-            "Other [[Alpha]] and [[Missing Note]].\n",
-        )
-        .unwrap();
         let mut app = App::new();
         app.add_plugins((
             bevy_app::TaskPoolPlugin::default(),
@@ -88,11 +91,9 @@ impl RenameFixture {
     }
 
     fn finish(&mut self) -> Result<(), String> {
-        let deadline = Instant::now() + Duration::from_secs(3);
-        while self.app.world().resource::<Completed>().0.is_none() && Instant::now() < deadline {
-            self.tick();
-            std::thread::yield_now();
-        }
+        let _ = self.app.drive_until(Duration::from_secs(3), |world| {
+            world.resource::<Completed>().0.is_some()
+        });
         assert_eq!(
             self.app
                 .world_mut()

@@ -258,20 +258,13 @@ fn staging_cleanup_waits_for_the_long_lane_and_keeps_the_package_lease() {
     started
         .recv_timeout(std::time::Duration::from_secs(3))
         .unwrap();
-    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
-    while fixture
+    let operation = fixture.operation;
+    fixture
         .app
-        .world()
-        .get::<Prepared>(fixture.operation)
-        .is_none()
-    {
-        fixture.app.update();
-        assert!(
-            std::time::Instant::now() < deadline,
-            "package did not reach cleanup"
-        );
-        std::thread::sleep(std::time::Duration::from_millis(1));
-    }
+        .drive_until(Duration::from_secs(5), |world| {
+            world.get::<Prepared>(operation).is_some()
+        })
+        .expect("package did not reach cleanup");
     server.join().unwrap();
     assert!(
         fixture
@@ -322,6 +315,7 @@ fn staging_cleanup_waits_for_the_long_lane_and_keeps_the_package_lease() {
         .resource::<vmux_job::BlockingRuntime>()
         .spawn(None, move || std::fs::write(output, b"available").unwrap())
         .unwrap();
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
     while !probe.is_finished() {
         assert!(
             std::time::Instant::now() < deadline,
@@ -378,17 +372,13 @@ fn failed_staging_cleanup_keeps_ownership_until_a_new_request_retries_it() {
     started
         .recv_timeout(std::time::Duration::from_secs(3))
         .unwrap();
-    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
-    while fixture
+    let operation = fixture.operation;
+    fixture
         .app
-        .world()
-        .get::<Prepared>(fixture.operation)
-        .is_none()
-    {
-        fixture.app.update();
-        assert!(std::time::Instant::now() < deadline);
-        std::thread::sleep(std::time::Duration::from_millis(1));
-    }
+        .drive_until(Duration::from_secs(5), |world| {
+            world.get::<Prepared>(operation).is_some()
+        })
+        .expect("package did not prepare");
     server.join().unwrap();
     let world = fixture.app.world_mut();
     let (custody, staging) = world
@@ -400,14 +390,13 @@ fn failed_staging_cleanup_keeps_ownership_until_a_new_request_retries_it() {
     std::fs::remove_dir_all(&staging).unwrap();
     std::fs::write(&staging, b"cleanup obstruction").unwrap();
     release.send(()).unwrap();
-    while fixture.app.world().get::<CleanupFailure>(custody).is_none() {
-        fixture.app.update();
-        assert!(std::time::Instant::now() < deadline);
-        std::thread::sleep(std::time::Duration::from_millis(1));
-    }
-    for _ in 0..3 {
-        fixture.app.update();
-    }
+    fixture
+        .app
+        .drive_until(Duration::from_secs(5), |world| {
+            world.get::<CleanupFailure>(custody).is_some()
+        })
+        .expect("cleanup failure was not recorded");
+    fixture.app.update_n(3);
     assert_eq!(std::fs::read(&staging).unwrap(), b"cleanup obstruction");
     assert!(
         fixture
@@ -445,14 +434,12 @@ fn failed_staging_cleanup_keeps_ownership_until_a_new_request_retries_it() {
             },
         ))
         .id();
-    while fixture.app.world().get::<Released>(removal).is_none() {
-        fixture.app.update();
-        assert!(
-            std::time::Instant::now() < deadline,
-            "accepted request did not retry owned cleanup"
-        );
-        std::thread::sleep(std::time::Duration::from_millis(1));
-    }
+    fixture
+        .app
+        .drive_until(Duration::from_secs(5), |world| {
+            world.get::<Released>(removal).is_some()
+        })
+        .expect("accepted request did not retry owned cleanup");
     assert!(fixture.app.world().get_entity(custody).is_err());
     assert!(
         fixture

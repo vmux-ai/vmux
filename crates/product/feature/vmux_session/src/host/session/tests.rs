@@ -5,10 +5,10 @@ use crate::state::ChatUiState;
 #[cfg(host)]
 use bevy_ecs::system::RunSystemOnce;
 use vmux_api::protocol::{AgentPayload, AgentRequest, AgentRequestId};
+use vmux_ecs::PendingPromptAttachments;
 use vmux_ecs::agent::{AgentRequestDispatchPlugin, AgentRequestInput, CommandOrigin};
-use vmux_ecs::time::TimePlugin as EcsTimePlugin;
-use vmux_ecs::{OperationPlugin, PendingPromptAttachments, UiIpcPlugin};
 use vmux_feature::RegistryPlugin;
+use vmux_test::{TestAppExt, TestCorePlugins};
 
 struct StartFixture(App);
 
@@ -17,14 +17,9 @@ impl StartFixture {
         let mut app = App::new();
         app.add_plugins((
             (bevy_app::TaskPoolPlugin::default(), bevy_time::TimePlugin),
-            (EcsTimePlugin, UiIpcPlugin, AgentRequestDispatchPlugin),
+            (TestCorePlugins, AgentRequestDispatchPlugin),
             (RegistryPlugin, vmux_command::CommandRuntimePlugin),
-            (
-                crate::QueuePlugin,
-                OperationPlugin,
-                vmux_job::JobsPlugin,
-                ChatHostPlugin,
-            ),
+            (crate::QueuePlugin, vmux_job::JobsPlugin, ChatHostPlugin),
         ))
         .add_message::<CreateRequest>()
         .add_message::<PageOpenRequest>();
@@ -76,31 +71,14 @@ fn accepted_starts_keep_independent_prompts_targets_and_one_completion() {
         id: first_id.clone(),
     });
     fixture.0.world_mut().flush();
-    let requests: Vec<_> = fixture
-        .0
-        .world_mut()
-        .resource_mut::<Messages<PageOpenRequest>>()
-        .drain()
-        .collect();
+    let requests = fixture.0.drain_messages::<PageOpenRequest>();
     assert_eq!(requests.len(), 2);
     assert!(
         matches!(&requests[0].target, PageOpenTarget::Stack(target) if *target == second_stack)
     );
     assert!(matches!(&requests[1].target, PageOpenTarget::Stack(target) if *target == first_stack));
-    assert_eq!(
-        fixture
-            .0
-            .world()
-            .get::<vmux_ecs::OperationState>(first_operation),
-        Some(&vmux_ecs::OperationState::Succeeded)
-    );
-    assert_eq!(
-        fixture
-            .0
-            .world()
-            .get::<vmux_ecs::OperationState>(second_operation),
-        Some(&vmux_ecs::OperationState::Succeeded)
-    );
+    fixture.0.assert_operation_succeeded(first_operation);
+    fixture.0.assert_operation_succeeded(second_operation);
     let prompts = fixture
         .0
         .world_mut()
@@ -406,7 +384,7 @@ fn created_session_publishes_the_initial_prompt_before_agent_attachment() {
     let mut app = App::new();
     app.add_plugins((
         (bevy_app::TaskPoolPlugin::default(), bevy_time::TimePlugin),
-        (EcsTimePlugin, UiIpcPlugin, OperationPlugin),
+        TestCorePlugins,
         (crate::history::HistoryPlugin, crate::QueuePlugin),
         (StartPlugin, crate::host::transcript::TranscriptPlugin),
         vmux_ecs::UiStatePlugin::<ChatUiState>::default(),

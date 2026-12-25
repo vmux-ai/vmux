@@ -89,6 +89,7 @@ wry = { version = "0.53", features = ["transparent"], optional = true }
 
 [dev-dependencies]
 async-channel = "2"
+vmux_test = { version = "=0.0.35", path = "../../sdk/vmux_test" }
 
 [lints]
 workspace = true

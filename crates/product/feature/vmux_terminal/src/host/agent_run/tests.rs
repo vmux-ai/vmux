@@ -12,6 +12,7 @@ use super::{AgentRun, AgentRunPlugin, PlacementMode};
 use crate::launch::TerminalLaunch;
 use crate::settings::TerminalSettings;
 use crate::{Terminal, TerminalReinputRequest, TerminalStackSpawnRequest};
+use vmux_test::TestTempDir;
 
 mod execution;
 mod targeting;
@@ -34,7 +35,7 @@ struct NativeSpawns(Vec<(Entity, TerminalStackSpawnRequest)>);
 
 struct PlacementFixture {
     app: App,
-    directory: tempfile::TempDir,
+    directory: TestTempDir,
     owner: Entity,
     process: ProcessId,
     pane: Entity,
@@ -42,7 +43,7 @@ struct PlacementFixture {
 
 impl PlacementFixture {
     fn new() -> Self {
-        let directory = tempfile::tempdir().unwrap();
+        let directory = TestTempDir::new("vmux-agent-run").unwrap();
         let mut app = App::new();
         let settings = TerminalSettings {
             default_theme: "default".into(),

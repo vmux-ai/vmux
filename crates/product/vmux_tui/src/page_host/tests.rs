@@ -31,7 +31,7 @@ fn sessions_route_registers_permissions_under_sessions_url() {
         .add_systems(Last, capture_requests);
     app.world_mut().spawn(ServiceConnected);
 
-    let workspace = tempfile::tempdir().unwrap();
+    let workspace = vmux_test::TestTempDir::new("vmux-tui-page-host").unwrap();
     let init = StartInitRequest {
         workspace: workspace.path().to_string_lossy().into_owned(),
         agent: Some("claude".to_string()),

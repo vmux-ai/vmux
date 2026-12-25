@@ -401,21 +401,22 @@ fn apply_save(
 
 #[cfg(test)]
 mod tests {
-    use std::time::{Duration, Instant};
+    use std::time::Duration;
 
     use bevy_ecs::system::RunSystemOnce;
     use vmux_api::session::{AssistantBlock, Message};
+    use vmux_test::{TestAppExt, TestTempDir};
 
     use super::*;
 
     struct HandoffFixture {
         app: App,
-        directory: tempfile::TempDir,
+        directory: TestTempDir,
     }
 
     impl HandoffFixture {
         fn new() -> Self {
-            let directory = tempfile::tempdir().unwrap();
+            let directory = TestTempDir::new("vmux-acp-handoff").unwrap();
             let mut app = App::new();
             app.add_plugins((
                 (
@@ -464,21 +465,13 @@ mod tests {
                     sid: sid.into(),
                     acp_session_id: acp_session_id.into(),
                 });
-            let deadline = Instant::now() + Duration::from_secs(5);
-            while Instant::now() < deadline {
-                self.app.update();
-                let pending = self
-                    .app
-                    .world_mut()
-                    .query_filtered::<Entity, With<SaveHandoff>>()
-                    .iter(self.app.world())
-                    .count();
-                if pending == 0 {
-                    return;
-                }
-                std::thread::sleep(Duration::from_millis(5));
-            }
-            panic!("timed out waiting for handoff save");
+            self.app
+                .drive_until(Duration::from_secs(5), |world| {
+                    world
+                        .try_query_filtered::<Entity, With<SaveHandoff>>()
+                        .is_none_or(|mut query| query.iter(world).next().is_none())
+                })
+                .expect("timed out waiting for handoff save");
         }
 
         fn load_and_wait(
@@ -494,38 +487,31 @@ mod tests {
                     AcpSessionId(acp_session_id.into()),
                 ))
                 .id();
-            let deadline = Instant::now() + Duration::from_secs(5);
-            while Instant::now() < deadline {
-                self.app.update();
-                let pending = self
-                    .app
-                    .world_mut()
-                    .query_filtered::<Entity, With<LoadHandoff>>()
-                    .iter(self.app.world())
-                    .count();
-                if pending == 0 {
-                    let imported = self
-                        .app
-                        .world()
-                        .get::<ImportedConversation>(session)
-                        .cloned();
-                    let messages = self
-                        .app
-                        .world_mut()
-                        .run_system_once(
-                            move |handoffs: Query<
-                                (&ChildOf, &vmux_ecs::Order, &vmux_session::MessageContent),
-                                With<HandoffEvent>,
-                            >| {
-                                SessionHandoffMessages::from((session, handoffs.iter())).0
-                            },
-                        )
-                        .unwrap();
-                    return (imported, messages);
-                }
-                std::thread::sleep(Duration::from_millis(5));
-            }
-            panic!("timed out waiting for handoff load");
+            self.app
+                .drive_until(Duration::from_secs(5), |world| {
+                    world
+                        .try_query_filtered::<Entity, With<LoadHandoff>>()
+                        .is_none_or(|mut query| query.iter(world).next().is_none())
+                })
+                .expect("timed out waiting for handoff load");
+            let imported = self
+                .app
+                .world()
+                .get::<ImportedConversation>(session)
+                .cloned();
+            let messages = self
+                .app
+                .world_mut()
+                .run_system_once(
+                    move |handoffs: Query<
+                        (&ChildOf, &vmux_ecs::Order, &vmux_session::MessageContent),
+                        With<HandoffEvent>,
+                    >| {
+                        SessionHandoffMessages::from((session, handoffs.iter())).0
+                    },
+                )
+                .unwrap();
+            (imported, messages)
         }
 
         fn user(text: &str) -> Message {

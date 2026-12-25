@@ -94,7 +94,7 @@ fn captured_canonical_tab_survives_store_reload_with_empty_leaves_weights_and_se
             pending.extend(children.iter());
         }
     }
-    let directory = tempfile::tempdir().unwrap();
+    let directory = vmux_test::TestTempDir::new("vmux-layout-archive").unwrap();
     let path = directory.path().join("archive.ron");
     let mut save = moonshine_save::save::SaveWorld::default_into_file(&path);
     save.entities = moonshine_save::save::EntityFilter::allow(entities);

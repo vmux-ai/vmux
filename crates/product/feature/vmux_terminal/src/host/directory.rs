@@ -267,9 +267,9 @@ fn publish(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use bevy::ecs::message::Messages;
     use vmux_api::protocol::ServiceMessage;
     use vmux_ecs::service::ServiceInbound;
+    use vmux_test::TestAppExt;
 
     struct TerminalFixture {
         app: App,
@@ -372,12 +372,7 @@ mod tests {
             .clone()
             .unwrap();
         fixture.request(intent);
-        let requests = fixture
-            .app
-            .world_mut()
-            .resource_mut::<Messages<ServiceRequest>>()
-            .drain()
-            .collect::<Vec<_>>();
+        let requests = fixture.app.drain_messages::<ServiceRequest>();
         assert!(requests.iter().any(|request| matches!(&request.0, ClientMessage::ChangeProcessDirectory { process_id, cwd, path } if *process_id == fixture.process_id && cwd == "/current" && path == "/current/next")));
         fixture.receive(ServiceMessage::ProcessDirectory {
             process_id: fixture.process_id,
@@ -424,12 +419,7 @@ mod tests {
         fixture.request(AddressIntent::TerminalDirectory {
             path: "/current/late".into(),
         });
-        let requests = fixture
-            .app
-            .world_mut()
-            .resource_mut::<Messages<ServiceRequest>>()
-            .drain()
-            .collect::<Vec<_>>();
+        let requests = fixture.app.drain_messages::<ServiceRequest>();
         assert!(
             !requests
                 .iter()

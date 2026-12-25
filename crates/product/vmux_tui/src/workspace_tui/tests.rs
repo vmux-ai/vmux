@@ -38,7 +38,7 @@ fn send_key(app: &mut App, code: TuiKeyCode, ctrl: bool) {
 
 #[test]
 fn editor_tui_edits_buffer_in_insert_mode_and_saves_to_disk() {
-    let dir = tempfile::tempdir().unwrap();
+    let dir = vmux_test::TestTempDir::new("vmux-tui-workspace").unwrap();
     let file_path = dir.path().join("main.rs");
     std::fs::write(&file_path, "fn main() {}\n").unwrap();
 
@@ -82,7 +82,7 @@ fn editor_tui_edits_buffer_in_insert_mode_and_saves_to_disk() {
 
 #[test]
 fn editor_tui_normalizes_absolute_file_path_syncs_selection_and_hides_sidebar() {
-    let dir = tempfile::tempdir().unwrap();
+    let dir = vmux_test::TestTempDir::new("vmux-tui-workspace").unwrap();
     let src_dir = dir.path().join("src");
     std::fs::create_dir_all(&src_dir).unwrap();
     std::fs::write(src_dir.join("cache.rs"), "pub struct Cache;\n").unwrap();
@@ -132,7 +132,7 @@ fn editor_tui_normalizes_absolute_file_path_syncs_selection_and_hides_sidebar() 
 
 #[test]
 fn knowledge_tasks_workflows_and_containers_pages_mount_and_render() {
-    let dir = tempfile::tempdir().unwrap();
+    let dir = vmux_test::TestTempDir::new("vmux-tui-workspace").unwrap();
     let notes_dir = dir.path().join("knowledge");
     std::fs::create_dir_all(&notes_dir).unwrap();
     std::fs::write(

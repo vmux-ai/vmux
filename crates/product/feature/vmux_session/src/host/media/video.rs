@@ -346,7 +346,7 @@ mod tests {
 
     #[test]
     fn registered_video_serves_seek_ranges_and_revokes_after_drop() {
-        let directory = tempfile::tempdir().unwrap();
+        let directory = vmux_test::TestTempDir::new("vmux-session-video").unwrap();
         let path = directory.path().join("clip.mov");
         std::fs::write(&path, b"0123456789").unwrap();
         let runtime = TokioRuntime::new();

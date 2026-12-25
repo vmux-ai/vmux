@@ -133,9 +133,7 @@ fn build_dogfood_app() -> App {
         .insert_resource(NotificationBackend::DryRun)
         .insert_resource(TrayBackend::Headless)
         .add_plugins((
-            vmux_ecs::time::TimePlugin,
-            vmux_ecs::PrimitivesPlugin,
-            vmux_ecs::OperationPlugin,
+            vmux_test::TestCorePlugins,
             vmux_job::JobsPlugin,
             FlagPlugin,
             DesktopSdkHostPlugin,
@@ -146,7 +144,7 @@ fn build_dogfood_app() -> App {
 #[test]
 fn desktop_sdk_host_installs_all_wave_a_plugins_and_processes_round_trips() {
     let mut app = build_dogfood_app();
-    let temp = tempfile::tempdir().expect("tempdir");
+    let temp = vmux_test::TestTempDir::new("vmux-desktop-dogfood").expect("tempdir");
     let state_path = temp.path().join("window-state.json");
     app.world_mut().resource_mut::<WindowStateStore>().path = state_path.clone();
 
@@ -451,7 +449,7 @@ const TEST_SHA256_HEX: &str = "9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd
 #[test]
 fn desktop_sdk_host_installs_all_wave_b_plugins_and_processes_round_trips() {
     let mut app = build_dogfood_app();
-    let temp = tempfile::tempdir().expect("tempdir");
+    let temp = vmux_test::TestTempDir::new("vmux-desktop-dogfood").expect("tempdir");
     let crash_dir = temp.path().join("crash-reports");
 
     app.update();

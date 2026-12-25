@@ -122,7 +122,7 @@ objc2-quartz-core = { workspace = true, features = [
 raw-window-handle = { version = "0.6", optional = true }
 
 [dev-dependencies]
-tempfile = "3"
+vmux_test = { version = "=0.0.35", path = "../../sdk/vmux_test" }
 
 [lints]
 workspace = true

@@ -2,6 +2,7 @@ use super::*;
 use vmux_ecs::page::HostsPage;
 use vmux_ecs::{EntityTarget, PageTransition};
 use vmux_session::{AgentId, ProviderSessionId, Session};
+use vmux_test::{TestAppExt, TestCorePlugins, TestTempDir};
 
 #[test]
 fn removing_manager_authority_revokes_catalog_state_without_navigation() {
@@ -30,11 +31,9 @@ fn removing_manager_authority_revokes_catalog_state_without_navigation() {
 fn selecting_another_session_requests_the_full_open_lifecycle_in_the_current_stack() {
     let mut app = App::new();
     app.add_plugins((
-        vmux_ecs::time::TimePlugin,
-        vmux_ecs::UiIpcPlugin,
+        TestCorePlugins,
         vmux_ecs::agent::AgentRequestDispatchPlugin,
         vmux_feature::RegistryPlugin,
-        vmux_ecs::OperationPlugin,
         crate::SessionHostPlugin,
         CatalogPlugin,
     ))
@@ -58,11 +57,7 @@ fn selecting_another_session_requests_the_full_open_lifecycle_in_the_current_sta
         payload: SessionsOpen { id: "new".into() },
     });
     app.world_mut().flush();
-    let opens = app
-        .world_mut()
-        .resource_mut::<Messages<PageOpenRequest>>()
-        .drain()
-        .collect::<Vec<_>>();
+    let opens = app.drain_messages::<PageOpenRequest>();
     assert_eq!(opens.len(), 1);
     assert_eq!(opens[0].url, Route::Session(SessionId("new".into())).url());
     assert!(matches!(opens[0].target, PageOpenTarget::Stack(parent) if parent == stack));
@@ -195,7 +190,7 @@ fn stage_changes_use_the_canonical_target_instead_of_client_identity_fields() {
         crate::DomainPlugin,
         CatalogPlugin,
     ));
-    let directory = tempfile::tempdir().unwrap();
+    let directory = TestTempDir::new("vmux-session-catalog").unwrap();
     let profile = vmux_ecs::profile::Profile::named("stage-fixture");
     app.world_mut().spawn((
         vmux_ecs::profile::ActiveProfile(profile.clone()),

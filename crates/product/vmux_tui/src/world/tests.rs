@@ -74,7 +74,7 @@ fn press_key(app: &mut App, bytes: &[u8]) {
 
 #[test]
 fn workspace_store_persists_and_restores_active_space_across_tui_sessions() {
-    let dir = tempfile::tempdir().unwrap();
+    let dir = vmux_test::TestTempDir::new("vmux-tui-world").unwrap();
     let store_root = dir.path().to_path_buf();
     let mut first = boot_test_app(
         120,
@@ -129,7 +129,7 @@ fn workspace_store_persists_and_restores_active_space_across_tui_sessions() {
 
 #[test]
 fn headless_desktop_plugins_project_ui_state_and_handle_shortcuts() {
-    let dir = tempfile::tempdir().unwrap();
+    let dir = vmux_test::TestTempDir::new("vmux-tui-world").unwrap();
     let mut app = boot_test_app(
         120,
         40,
@@ -230,7 +230,7 @@ fn headless_desktop_plugins_project_ui_state_and_handle_shortcuts() {
 
 #[test]
 fn exiting_sole_shell_process_requests_tui_exit() {
-    let dir = tempfile::tempdir().unwrap();
+    let dir = vmux_test::TestTempDir::new("vmux-tui-world").unwrap();
     let mut app = boot_test_app(
         100,
         30,
@@ -268,7 +268,7 @@ fn exiting_sole_shell_process_requests_tui_exit() {
 
 #[test]
 fn closing_one_of_two_panes_keeps_tui_open() {
-    let dir = tempfile::tempdir().unwrap();
+    let dir = vmux_test::TestTempDir::new("vmux-tui-world").unwrap();
     let mut app = boot_test_app(
         100,
         30,
@@ -354,7 +354,7 @@ fn closing_one_of_two_panes_keeps_tui_open() {
 
 #[test]
 fn loads_registered_projects_from_vmux_project_filesystem_plugin() {
-    let dir = tempfile::tempdir().unwrap();
+    let dir = vmux_test::TestTempDir::new("vmux-tui-world").unwrap();
     let root = dir.path().canonicalize().unwrap();
     let projects_dir = root.join("projects");
     let alpha_dir = projects_dir.join("alpha");
@@ -391,7 +391,7 @@ fn loads_registered_projects_from_vmux_project_filesystem_plugin() {
 
 #[test]
 fn closing_tab_removes_it_from_projected_tab_strip() {
-    let dir = tempfile::tempdir().unwrap();
+    let dir = vmux_test::TestTempDir::new("vmux-tui-world").unwrap();
     let mut app = boot_test_app(
         100,
         30,
@@ -454,7 +454,7 @@ fn closing_tab_removes_it_from_projected_tab_strip() {
 
 #[test]
 fn narrow_nested_vertical_split_does_not_panic_and_zoom_is_tab_scoped() {
-    let dir = tempfile::tempdir().unwrap();
+    let dir = vmux_test::TestTempDir::new("vmux-tui-world").unwrap();
     let mut app = boot_test_app(
         80,
         24,
@@ -514,7 +514,7 @@ fn narrow_nested_vertical_split_does_not_panic_and_zoom_is_tab_scoped() {
 
 #[test]
 fn headless_settings_ui_projects_sections_and_applies_live_updates() {
-    let dir = tempfile::tempdir().unwrap();
+    let dir = vmux_test::TestTempDir::new("vmux-tui-world").unwrap();
     let mut app = boot_test_app(
         100,
         30,
@@ -571,7 +571,7 @@ fn headless_settings_ui_projects_sections_and_applies_live_updates() {
 
 #[test]
 fn settings_spaces_seed_without_duplicating_bootstrap_space_and_survive_restore() {
-    let dir = tempfile::tempdir().unwrap();
+    let dir = vmux_test::TestTempDir::new("vmux-tui-world").unwrap();
     let store_root = dir.path().join("tui");
     fs::create_dir_all(&store_root).unwrap();
     let mut cfg = DesktopConfig::for_test(dir.path());
@@ -663,7 +663,7 @@ fn settings_spaces_seed_without_duplicating_bootstrap_space_and_survive_restore(
 
 #[test]
 fn tui_and_desktop_share_spaces_active_space_and_projects_via_settings() {
-    let dir = tempfile::tempdir().unwrap();
+    let dir = vmux_test::TestTempDir::new("vmux-tui-world").unwrap();
     let proj_dir = dir.path().join("dashboard");
     fs::create_dir_all(&proj_dir).unwrap();
     let desktop_store = dir.path().join("desktop-store");
@@ -798,7 +798,7 @@ fn tui_and_desktop_share_spaces_active_space_and_projects_via_settings() {
 
 #[test]
 fn detach_live_terminals_emits_detach_only_for_persistent_service_and_persists_process_id() {
-    let dir = tempfile::tempdir().unwrap();
+    let dir = vmux_test::TestTempDir::new("vmux-tui-world").unwrap();
     let store_root = dir.path().to_path_buf();
     let mut app = boot_test_app(
         100,

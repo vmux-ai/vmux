@@ -33,7 +33,7 @@ fn new_serve_and_bundle_help_describe_arguments() {
 
 #[test]
 fn vmux_new_scaffolds_desktop_project_outside_monorepo_and_rejects_non_empty_target() {
-    let dir = tempfile::tempdir().unwrap();
+    let dir = vmux_test::TestTempDir::new("vmux-cli-dx-builder").unwrap();
     let output = Command::new(env!("CARGO_BIN_EXE_vmux"))
         .current_dir(dir.path())
         .args(["new", "my_app", "--template", "desktop"])
@@ -84,7 +84,7 @@ fn vmux_new_scaffolds_desktop_project_outside_monorepo_and_rejects_non_empty_tar
 
 #[test]
 fn vmux_serve_runs_external_app_with_tailwind_watch_hot_reload_and_clean_teardown() {
-    let dir = tempfile::tempdir().unwrap();
+    let dir = vmux_test::TestTempDir::new("vmux-cli-dx-builder").unwrap();
     let app_parent = dir.path().join("projects");
     std::fs::create_dir_all(&app_parent).unwrap();
 
@@ -228,7 +228,7 @@ printf 'CARGO|%s|%s|%s|%s|%s\n' "$PWD" "${TAILWINDCSS:-}" "${TAILWINDCSS_BIN:-}"
 
 #[test]
 fn vmux_bundle_compiles_minified_tailwind_and_builds_release_binary() {
-    let dir = tempfile::tempdir().unwrap();
+    let dir = vmux_test::TestTempDir::new("vmux-cli-dx-builder").unwrap();
     let scaffold = Command::new(env!("CARGO_BIN_EXE_vmux"))
         .current_dir(dir.path())
         .args(["new", "release_app", "--template", "desktop"])
@@ -350,7 +350,7 @@ printf 'CARGO|%s|%s\n' "$PWD" "$*" >> "$TEST_LOG"
 
 #[test]
 fn external_scaffolded_app_runs_build_run_cache_and_lint_without_monorepo_or_cef() {
-    let dir = tempfile::tempdir().unwrap();
+    let dir = vmux_test::TestTempDir::new("vmux-cli-dx-builder").unwrap();
     let app_parent = dir.path().join("external");
     std::fs::create_dir_all(&app_parent).unwrap();
 
@@ -502,7 +502,7 @@ esac
 
 #[test]
 fn invalid_vmux_toml_fails_fast_with_actionable_diagnostic() {
-    let dir = tempfile::tempdir().unwrap();
+    let dir = vmux_test::TestTempDir::new("vmux-cli-dx-builder").unwrap();
     let root = dir.path().join("broken_app");
     std::fs::create_dir_all(&root).unwrap();
     std::fs::write(root.join("vmux.toml"), "[project]\nname = \"\"\n").unwrap();

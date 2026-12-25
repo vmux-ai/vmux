@@ -2,7 +2,7 @@ use super::*;
 
 #[test]
 fn example_auto_detects_and_compiles_tailwind_and_propagates_env_to_cargo() {
-    let directory = tempfile::tempdir().unwrap();
+    let directory = vmux_test::TestTempDir::new("vmux-cli-dx-tailwind").unwrap();
     let root = directory.path().join("workspace");
     std::fs::create_dir_all(root.join("crates/product/app/vmux_cli")).unwrap();
     std::fs::create_dir_all(root.join("examples/assets")).unwrap();
@@ -110,7 +110,7 @@ printf 'CARGO|%s|%s\n' "${TAILWINDCSS:-}" "${TAILWINDCSS_BIN:-}" >> "$TEST_ORDER
 
 #[test]
 fn example_skips_tailwind_when_no_tailwind_directive_or_config_exists() {
-    let directory = tempfile::tempdir().unwrap();
+    let directory = vmux_test::TestTempDir::new("vmux-cli-dx-tailwind").unwrap();
     let root = directory.path().join("workspace");
     std::fs::create_dir_all(root.join("crates/product/app/vmux_cli")).unwrap();
     std::fs::create_dir_all(root.join("examples/assets")).unwrap();

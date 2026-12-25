@@ -90,6 +90,6 @@ workspace = true
 [dev-dependencies]
 bevy_asset = { workspace = true }
 tokio = { workspace = true }
-tempfile = "3"
+vmux_test = { version = "=0.0.35", path = "../../../sdk/vmux_test" }
 dioxus-ssr = "=0.7.9"
 dioxus-html = { version = "=0.7.9", features = ["serialize"] }

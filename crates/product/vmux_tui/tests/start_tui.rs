@@ -94,7 +94,7 @@ fn drain_requests(app: &mut App) -> Vec<ClientMessage> {
 
 #[test]
 fn start_tui_welcome_prompt_stream_approval_cancel_and_exit_lifecycle() {
-    let workspace = tempfile::tempdir().unwrap();
+    let workspace = vmux_test::TestTempDir::new("vmux-tui-start").unwrap();
     fs::create_dir_all(workspace.path().join(".git")).unwrap();
     fs::write(
         workspace.path().join(".git/HEAD"),
@@ -385,7 +385,7 @@ fn start_tui_welcome_prompt_stream_approval_cancel_and_exit_lifecycle() {
 
 #[test]
 fn start_tui_slash_commands_resume_and_approval_deny() {
-    let workspace = tempfile::tempdir().unwrap();
+    let workspace = vmux_test::TestTempDir::new("vmux-tui-start").unwrap();
     let (mut app, _page) = spawn_start_app(workspace.path());
     let _ = drain_requests(&mut app);
 
@@ -446,7 +446,7 @@ fn start_tui_slash_commands_resume_and_approval_deny() {
 
 #[test]
 fn start_tui_respawns_fresh_agent_session_after_spawn_error() {
-    let workspace = tempfile::tempdir().unwrap();
+    let workspace = vmux_test::TestTempDir::new("vmux-tui-start").unwrap();
     let (mut app, _page) = spawn_start_app(workspace.path());
     let _ = drain_requests(&mut app);
 

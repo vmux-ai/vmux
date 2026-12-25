@@ -17,8 +17,8 @@ use vmux_layout::state::UpdateStatus;
 use vmux_layout::state_source::{StateRevision, UpdateNoticeReceipt};
 use vmux_layout::tab::Tab;
 use vmux_layout::{Browser, Header, LayoutCef, Loading, Open};
+use vmux_test::{RecordedUiState, UiStateRecorderPlugin};
 
-#[derive(Resource, Default)]
 struct ProjectionWrites(Vec<(Entity, vmux_layout::state::LayoutUiStatePatch)>);
 
 impl ProjectionWrites {
@@ -45,22 +45,6 @@ impl ProjectionWrites {
     }
 }
 
-fn record_projections(
-    write: On<UiStateWrite<LayoutUiState>>,
-    mut writes: ResMut<ProjectionWrites>,
-) {
-    let patch = &write.update;
-    if patch.bookmarks.is_some()
-        || patch.layout.is_some()
-        || patch.pane_tree.is_some()
-        || patch.projects.is_some()
-        || patch.stacks.is_some()
-        || patch.tabs.is_some()
-    {
-        writes.0.push((write.webview, patch.clone()));
-    }
-}
-
 struct ProjectionPage {
     window: Entity,
     layout: Entity,
@@ -77,11 +61,14 @@ struct ProjectionPages {
 impl ProjectionPages {
     fn new() -> Self {
         let mut app = App::new();
-        app.add_plugins((MinimalPlugins, LayoutStateSourcePlugin, StatePlugin))
-            .insert_resource(LayoutSettings::default())
-            .init_non_send::<Browsers>()
-            .init_resource::<ProjectionWrites>()
-            .add_observer(record_projections);
+        app.add_plugins((
+            MinimalPlugins,
+            LayoutStateSourcePlugin,
+            StatePlugin,
+            UiStateRecorderPlugin::<LayoutUiState>::default(),
+        ))
+        .insert_resource(LayoutSettings::default())
+        .init_non_send::<Browsers>();
         app.world_mut().spawn(UpdateState::idle());
         let focus = app
             .world_mut()
@@ -161,9 +148,26 @@ impl ProjectionPages {
 
     fn update(&mut self) -> ProjectionWrites {
         self.app.update();
-        ProjectionWrites(std::mem::take(
-            &mut self.app.world_mut().resource_mut::<ProjectionWrites>().0,
-        ))
+        let writes = std::mem::take(
+            &mut self
+                .app
+                .world_mut()
+                .resource_mut::<RecordedUiState<LayoutUiState>>()
+                .writes,
+        );
+        ProjectionWrites(
+            writes
+                .into_iter()
+                .filter(|(_, patch)| {
+                    patch.bookmarks.is_some()
+                        || patch.layout.is_some()
+                        || patch.pane_tree.is_some()
+                        || patch.projects.is_some()
+                        || patch.stacks.is_some()
+                        || patch.tabs.is_some()
+                })
+                .collect(),
+        )
     }
 
     fn available(&mut self, page: &ProjectionPage, available: bool) {

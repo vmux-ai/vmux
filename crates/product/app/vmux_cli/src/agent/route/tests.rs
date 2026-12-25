@@ -413,7 +413,7 @@ fn typed_cli_command_macro_inserts_component_and_reports_parse_errors() {
 
 #[test]
 fn declarative_transforms_handle_out_file_input_file_json_payload_and_timeout() {
-    let dir = tempfile::tempdir().unwrap();
+    let dir = vmux_test::TestTempDir::new("vmux-cli-route").unwrap();
     let note_file = dir.path().join("note.md");
     std::fs::write(&note_file, "hello from file").unwrap();
     let layout_file = dir.path().join("layout.json");

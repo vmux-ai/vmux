@@ -217,16 +217,8 @@ fn request_dismissal(
 mod tests {
     use super::*;
     use bevy::prelude::{App, ChildOf, Entity, Window, With};
-    use std::sync::{Arc, mpsc};
-    use std::task::{Wake, Waker};
-
-    struct WakeProbe(mpsc::SyncSender<()>);
-
-    impl Wake for WakeProbe {
-        fn wake(self: Arc<Self>) {
-            let _ = self.0.try_send(());
-        }
-    }
+    use std::sync::mpsc;
+    use vmux_test::TestJobWake;
 
     struct Fixture {
         app: App,
@@ -239,9 +231,8 @@ mod tests {
     impl Fixture {
         fn new() -> Self {
             let mut app = App::new();
-            app.add_plugins(BootStatusPlugin);
-            let (sender, wake) = mpsc::sync_channel(1);
-            app.insert_resource(vmux_ecs::JobWake(Waker::from(Arc::new(WakeProbe(sender)))));
+            let (job_wake, wake) = TestJobWake::channel(1);
+            app.add_plugins(BootStatusPlugin).insert_resource(job_wake);
             let restore = app.world_mut().spawn(WorkspaceRestore::default()).id();
             let window = app
                 .world_mut()

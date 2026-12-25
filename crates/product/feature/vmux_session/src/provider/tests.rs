@@ -101,7 +101,7 @@ fn queued_catalog_receipts_adopt_each_read_once() {
 
 #[test]
 fn queued_imports_share_one_operation_and_keep_the_last_destination() {
-    let cwd = tempfile::tempdir().unwrap();
+    let cwd = vmux_test::TestTempDir::new("vmux-session-provider").unwrap();
     let mut fixture = Fixture::with_domain();
     let read = fixture.read(1);
     fixture.receive(
@@ -293,7 +293,7 @@ fn native_import_requires_every_acp_source_to_be_unsupported() {
         Capability::Supported,
         Capability::Unsupported,
     ] {
-        let cwd = tempfile::tempdir().unwrap();
+        let cwd = vmux_test::TestTempDir::new("vmux-session-provider").unwrap();
         let mut fixture = Fixture::with_domain();
         let read = fixture.read(1);
         fixture.receive(
@@ -351,7 +351,7 @@ fn native_import_requires_every_acp_source_to_be_unsupported() {
 #[test]
 fn queued_import_creation_refuses_cancellation_and_invalidated_leases() {
     for interruption in ["cancel", "source", "generation", "destination"] {
-        let cwd = tempfile::tempdir().unwrap();
+        let cwd = vmux_test::TestTempDir::new("vmux-session-provider").unwrap();
         let mut fixture = Fixture::with_domain();
         let read = fixture.read(1);
         fixture.receive(

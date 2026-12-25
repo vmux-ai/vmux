@@ -1,7 +1,7 @@
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
-use vmux_ecs::UiStateWrite;
 use vmux_ecs::profile::{ActiveProfile, Profile, ProfileDirectories, ProfilePaths};
+use vmux_test::{RecordedUiState, TestCorePlugins, TestTempDir, UiStateRecorderPlugin};
 
 use crate::provider::{
     ArchiveObservedAt, Capability, ConversationTitle, Entry, Generation, LastPrompt, Origin, Source,
@@ -11,23 +11,22 @@ use crate::state::ManagerUiState;
 pub(crate) struct ManagerFixture {
     pub app: App,
     pub view: Entity,
-    pub directory: tempfile::TempDir,
+    pub directory: TestTempDir,
 }
 
 impl Default for ManagerFixture {
     fn default() -> Self {
-        let directory = tempfile::tempdir().unwrap();
+        let directory = TestTempDir::new("vmux-session-manager").unwrap();
         let mut app = App::new();
         app.add_plugins((
             bevy_app::TaskPoolPlugin::default(),
             bevy_time::TimePlugin,
-            vmux_ecs::time::TimePlugin,
-            vmux_ecs::UiIpcPlugin,
+            TestCorePlugins,
             vmux_ecs::agent::AgentRequestDispatchPlugin,
             vmux_feature::RegistryPlugin,
-            vmux_ecs::OperationPlugin,
             crate::SessionHostPlugin,
-            ManagerFixturePlugin,
+            super::catalog::CatalogPlugin,
+            UiStateRecorderPlugin::<ManagerUiState>::default(),
         ));
         let profile = Profile::named("manager-fixture");
         let paths = ProfilePaths::at(profile.clone(), directory.path().to_path_buf());
@@ -39,10 +38,7 @@ impl Default for ManagerFixture {
         app.update();
         let view = app
             .world_mut()
-            .spawn((
-                super::catalog::SessionManagerView,
-                CapturedProjection::default(),
-            ))
+            .spawn(super::catalog::SessionManagerView)
             .id();
         app.world_mut().flush();
         Self {
@@ -120,32 +116,17 @@ impl ManagerFixture {
     pub fn state(&self) -> ManagerUiState {
         self.app
             .world()
-            .get::<CapturedProjection>(self.view)
-            .unwrap()
-            .0
-            .clone()
+            .resource::<RecordedUiState<ManagerUiState>>()
+            .writes
+            .iter()
+            .rev()
+            .find(|(target, _)| *target == self.view)
+            .map(|(_, update)| update.clone())
+            .unwrap_or_default()
     }
 
     pub fn update(&mut self) -> ManagerUiState {
         self.app.update();
         self.state()
-    }
-}
-
-struct ManagerFixturePlugin;
-
-impl Plugin for ManagerFixturePlugin {
-    fn build(&self, app: &mut App) {
-        app.add_plugins(super::catalog::CatalogPlugin)
-            .add_observer(capture);
-    }
-}
-
-#[derive(Component, Default)]
-struct CapturedProjection(ManagerUiState);
-
-fn capture(event: On<UiStateWrite<ManagerUiState>>, mut views: Query<&mut CapturedProjection>) {
-    if let Ok(mut view) = views.get_mut(event.webview) {
-        view.0 = event.update.clone();
     }
 }

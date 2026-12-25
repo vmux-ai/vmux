@@ -6,14 +6,14 @@ use std::process::Output;
 
 #[cfg(feature = "demo")]
 struct ScreenshotWorkspace {
-    directory: tempfile::TempDir,
+    directory: vmux_test::TestTempDir,
     root: PathBuf,
 }
 
 #[cfg(feature = "demo")]
 impl ScreenshotWorkspace {
     fn new() -> Self {
-        let directory = tempfile::tempdir().unwrap();
+        let directory = vmux_test::TestTempDir::new("vmux-cli-dx-screenshot").unwrap();
         let root = directory.path().join("workspace");
         std::fs::create_dir_all(root.join("crates/product/app/vmux_cli")).unwrap();
         std::fs::create_dir_all(root.join("website")).unwrap();
