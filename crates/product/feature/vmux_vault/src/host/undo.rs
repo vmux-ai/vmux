@@ -5,7 +5,7 @@ use bevy_ecs::prelude::*;
 use serde::{Deserialize, Serialize};
 use vmux_ecs::{
     ArchiveItem, ArchivePlugin, ArchiveRestored, ArchiveSet, RecentsPlugin, RecordUndo,
-    RedoApplied, UndoApplied, UndoPlugin, UndoSet,
+    RedoApplied, UndoApplied, UndoPlugin, UndoSet, UndoToastBridgePlugin,
 };
 
 use crate::storage::{EntryKind, LocalEntry, VaultRoot};
@@ -40,6 +40,7 @@ impl Plugin for VaultUndoPlugin {
         let archive_set = ArchiveSet::of::<DeletedVaultFile>();
         app.add_plugins((
             UndoPlugin::<DeletedVaultFile>::default(),
+            UndoToastBridgePlugin::<DeletedVaultFile>::default(),
             ArchivePlugin::<DeletedVaultFile>::default(),
             RecentsPlugin::<String, VaultRecentTarget>::default(),
         ))
@@ -197,8 +198,8 @@ fn restore_archived(
 #[cfg(test)]
 mod tests {
     use vmux_ecs::{
-        ArchivedItems, RecentsList, RedoRequest, RestoreLatestArchived, UiEvent, UndoRequest,
-        UndoToast,
+        ArchivedItems, RecentsList, RedoRequest, RestoreLatestArchived, ToastQueue,
+        TriggerToastAction, UiEvent, UndoRequest, UndoToast,
     };
     use vmux_test::TestTempDir;
 
@@ -316,6 +317,41 @@ mod tests {
                 "https://github.com/jun/vault-a.git",
                 "https://github.com/jun/vault-b.git",
             ]
+        );
+    }
+
+    #[test]
+    fn delete_vault_file_pushes_undo_toast_and_action_restores_file() {
+        let dir = TestTempDir::new("vmux-vault-undo-toast").unwrap();
+        let secret_path = dir
+            .write_file("secrets/db.env", "DATABASE_URL=postgres://local\n")
+            .unwrap();
+
+        let mut app = App::new();
+        app.add_plugins(VaultUndoPlugin);
+        app.world_mut().spawn(VaultRegistry::default());
+
+        app.world_mut().write_message(DeleteVaultFileRequest {
+            root: dir.path().to_path_buf(),
+            relative_path: "secrets/db.env".into(),
+        });
+        app.update();
+
+        assert!(!secret_path.exists());
+        let queue = app.world().resource::<ToastQueue>();
+        assert_eq!(queue.entries.len(), 1);
+        assert_eq!(queue.entries[0].title, "secrets/db.env");
+        let toast_id = queue.entries[0].id;
+
+        app.world_mut()
+            .write_message(TriggerToastAction { id: toast_id });
+        app.update();
+        app.update();
+
+        assert!(app.world().resource::<ToastQueue>().entries.is_empty());
+        assert_eq!(
+            std::fs::read_to_string(&secret_path).unwrap(),
+            "DATABASE_URL=postgres://local\n"
         );
     }
 }
