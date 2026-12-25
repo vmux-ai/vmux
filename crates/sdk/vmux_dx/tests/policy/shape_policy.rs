@@ -407,6 +407,18 @@ impl<'ast> Visit<'ast> for Footprint {
         }
         if let syn::Expr::Path(path) = call.func.as_ref()
             && path.qself.is_none()
+            && path.path.segments.last().is_some_and(|segment| {
+                matches!(
+                    segment.ident.to_string().as_str(),
+                    "OnEnter" | "OnExit" | "in_state" | "state_changed" | "state_exists" | "not"
+                )
+            })
+        {
+            visit::visit_expr_call(self, call);
+            return;
+        }
+        if let syn::Expr::Path(path) = call.func.as_ref()
+            && path.qself.is_none()
             && path.path.segments.len() > 1
             && path
                 .path
@@ -511,6 +523,10 @@ impl<'ast> Visit<'ast> for Footprint {
                 | "init_resource"
                 | "init_non_send"
                 | "insert_non_send"
+                | "init_state"
+                | "insert_state"
+                | "add_sub_state"
+                | "add_computed_state"
                 | "register_type"
                 | "register_stored"
                 | "track_store"

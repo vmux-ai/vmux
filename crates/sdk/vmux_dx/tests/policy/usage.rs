@@ -433,6 +433,13 @@ impl<'ast> Visit<'ast> for Usage {
                     | "MessageReader"
                     | "MessageWriter"
                     | "On"
+                    | "State"
+                    | "NextState"
+                    | "PreviousState"
+                    | "StateTransitionEvent"
+                    | "DespawnOnExit"
+                    | "DespawnOnEnter"
+                    | "DespawnWhen"
             )
             && let syn::PathArguments::AngleBracketed(arguments) = &part.arguments
         {
@@ -450,7 +457,7 @@ impl<'ast> Visit<'ast> for Usage {
         if registering
             && matches!(
                 method.as_str(),
-                "configure_sets" | "in_set" | "before" | "after"
+                "configure_sets" | "in_set" | "before" | "after" | "run_if" | "distributive_run_if"
             )
         {
             for argument in &value.args {
@@ -514,7 +521,12 @@ impl<'ast> Visit<'ast> for Usage {
         if (registering || self.active)
             && matches!(
                 method.as_str(),
-                "spawn" | "insert" | "insert_resource" | "configure_sets"
+                "spawn"
+                    | "insert"
+                    | "insert_resource"
+                    | "configure_sets"
+                    | "insert_state"
+                    | "set_state"
             )
         {
             for argument in &value.args {
@@ -523,12 +535,20 @@ impl<'ast> Visit<'ast> for Usage {
                 if let Some(key) = &self.configure_owner {
                     let bucket = self.configure_references.entry(key.clone()).or_default();
                     for path in references.paths {
-                        bucket.insert((self.namespace.clone(), path));
+                        bucket.insert((self.namespace.clone(), path.clone()));
+                        if let Some((owner, _)) = path.rsplit_once("::") {
+                            bucket.insert((self.namespace.clone(), owner.to_string()));
+                        }
                     }
                 } else {
                     self.types.extend(references.names);
                     for path in references.paths {
-                        self.references.insert((self.namespace.clone(), path));
+                        self.references
+                            .insert((self.namespace.clone(), path.clone()));
+                        if let Some((owner, _)) = path.rsplit_once("::") {
+                            self.references
+                                .insert((self.namespace.clone(), owner.to_string()));
+                        }
                     }
                 }
             }
@@ -539,6 +559,10 @@ impl<'ast> Visit<'ast> for Usage {
                 "init_resource"
                     | "insert_resource"
                     | "init_non_send"
+                    | "init_state"
+                    | "insert_state"
+                    | "add_sub_state"
+                    | "add_computed_state"
                     | "add_message"
                     | "get"
                     | "get_mut"

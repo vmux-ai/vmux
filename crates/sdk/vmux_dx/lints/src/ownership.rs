@@ -46,6 +46,7 @@ impl<'tcx> Ownership<'tcx> {
                 ("bevy_ecs", "Bundle") => "bundle",
                 ("bevy_ecs", "Command") => "command",
                 ("bevy_ecs", "Relationship" | "RelationshipTarget") => "relationship",
+                ("bevy_state", "States" | "SubStates" | "ComputedStates") => "state",
                 ("bevy_app", "Plugin") => "plugin",
                 ("bevy_app", "PluginGroup") => "plugin_group",
                 ("bevy_reflect", "FromType" | "CreateTypeData") => "from_type",
@@ -227,7 +228,20 @@ impl<'tcx> Ownership<'tcx> {
                             .push((cx.typeck_results().expr_ty(arg), caller, false));
                     }
                 }
-                _ => {}
+                _ => match Self::state_registration_kind(krate.as_str(), name.as_str()) {
+                    Some(true) => {
+                        for ty in cx.typeck_results().node_args(expression.hir_id).types() {
+                            self.world_uses.push((ty, caller, false));
+                        }
+                    }
+                    Some(false) => {
+                        if let Some(arg) = arguments.first() {
+                            self.world_uses
+                                .push((cx.typeck_results().expr_ty(arg), caller, false));
+                        }
+                    }
+                    None => {}
+                },
             }
         } else if let ExprKind::Call(..) = expression.kind
             && cx.tcx.crate_name(function.krate).as_str() == "bevy_ecs"
@@ -615,15 +629,23 @@ impl<'tcx> Ownership<'tcx> {
     }
 
     fn root(&mut self, cx: &LateContext<'tcx>, ty: Ty<'tcx>) {
-        let TyKind::Adt(owner, _) = ty.kind() else {
+        let TyKind::Adt(owner, args) = ty.kind() else {
             return;
         };
         if !owner.did().is_local() {
+            let package = cx.tcx.crate_name(owner.did().krate);
+            let name = cx.tcx.item_name(owner.did());
+            if Self::is_bevy_state_wrapper(package.as_str(), name.as_str()) {
+                for inner in args.types() {
+                    self.root(cx, inner);
+                }
+            }
             return;
         }
         if !self.has_role(owner.did(), "component")
             && !self.has_role(owner.did(), "resource")
             && !self.has_role(owner.did(), "message")
+            && !self.has_role(owner.did(), "state")
         {
             return;
         }
@@ -637,7 +659,7 @@ impl<'tcx> Ownership<'tcx> {
                     .any(|role| {
                         matches!(
                             *role,
-                            "component" | "resource" | "bundle" | "query" | "parameter"
+                            "component" | "resource" | "state" | "bundle" | "query" | "parameter"
                         )
                     })
                     .then_some(*id)
@@ -761,7 +783,10 @@ impl<'tcx> Ownership<'tcx> {
             {
                 continue;
             }
-            if self.has_role(owner, "resource") || self.has_role(owner, "message") {
+            if self.has_role(owner, "resource")
+                || self.has_role(owner, "message")
+                || self.has_role(owner, "state")
+            {
                 self.report(
                     cx,
                     method,
@@ -974,6 +999,7 @@ impl<'tcx> Ownership<'tcx> {
         self.has_role(definition, "component")
             || self.has_role(definition, "resource")
             || self.has_role(definition, "message")
+            || self.has_role(definition, "state")
             || self.has_role(definition, "bundle")
             || self.has_role(definition, "query")
             || self.has_role(definition, "parameter")
@@ -1085,6 +1111,7 @@ impl<'tcx> Ownership<'tcx> {
             if self.has_role(definition, "component")
                 || self.has_role(definition, "resource")
                 || self.has_role(definition, "message")
+                || self.has_role(definition, "state")
             {
                 let ty = cx
                     .tcx
@@ -1118,6 +1145,13 @@ impl<'tcx> Ownership<'tcx> {
             }
             TyKind::Adt(owner, arguments) => {
                 if !owner.did().is_local() {
+                    let package = cx.tcx.crate_name(owner.did().krate);
+                    let name = cx.tcx.item_name(owner.did());
+                    if Self::is_bevy_state_scoped_component(package.as_str(), name.as_str()) {
+                        for inner in arguments.types() {
+                            self.root(cx, inner);
+                        }
+                    }
                     return;
                 }
                 if self.has_role(owner.did(), "component") {
@@ -1133,6 +1167,47 @@ impl<'tcx> Ownership<'tcx> {
             }
             _ => {}
         }
+    }
+
+    pub(crate) fn state_registration_kind(krate: &str, name: &str) -> Option<bool> {
+        if krate != "bevy_state" {
+            return None;
+        }
+        match name {
+            "init_state" | "add_sub_state" | "add_computed_state" => Some(true),
+            "insert_state" | "set_state" => Some(false),
+            _ => None,
+        }
+    }
+
+    pub(crate) fn is_bevy_state_wrapper(krate: &str, name: &str) -> bool {
+        krate == "bevy_state"
+            && matches!(
+                name,
+                "State"
+                    | "NextState"
+                    | "PreviousState"
+                    | "StateTransitionEvent"
+                    | "OnEnter"
+                    | "OnExit"
+                    | "OnTransition"
+            )
+    }
+
+    pub(crate) fn is_bevy_state_scoped_component(krate: &str, name: &str) -> bool {
+        krate == "bevy_state"
+            && matches!(
+                name,
+                "DespawnOnExit"
+                    | "DespawnOnEnter"
+                    | "DespawnWhen"
+                    | "DisableOnExit"
+                    | "DisableOnEnter"
+                    | "DisableWhen"
+                    | "EnableOnExit"
+                    | "EnableOnEnter"
+                    | "EnableWhen"
+            )
     }
 
     fn stateless_system_set(&self, cx: &LateContext<'tcx>, definition: DefId) -> bool {
@@ -1882,5 +1957,67 @@ mod tests {
                 "unexpected platform path match for {path}"
             );
         }
+    }
+
+    #[test]
+    fn bevy_state_matchers_cover_registrations_wrappers_and_scoped_components() {
+        assert_eq!(
+            Ownership::state_registration_kind("bevy_state", "init_state"),
+            Some(true)
+        );
+        assert_eq!(
+            Ownership::state_registration_kind("bevy_state", "add_sub_state"),
+            Some(true)
+        );
+        assert_eq!(
+            Ownership::state_registration_kind("bevy_state", "add_computed_state"),
+            Some(true)
+        );
+        assert_eq!(
+            Ownership::state_registration_kind("bevy_state", "insert_state"),
+            Some(false)
+        );
+        assert_eq!(
+            Ownership::state_registration_kind("bevy_state", "set_state"),
+            Some(false)
+        );
+        assert_eq!(
+            Ownership::state_registration_kind("bevy_ecs", "init_state"),
+            None
+        );
+
+        for name in [
+            "State",
+            "NextState",
+            "PreviousState",
+            "StateTransitionEvent",
+            "OnEnter",
+            "OnExit",
+            "OnTransition",
+        ] {
+            assert!(Ownership::is_bevy_state_wrapper("bevy_state", name));
+        }
+        assert!(!Ownership::is_bevy_state_wrapper("bevy_ecs", "State"));
+
+        for name in [
+            "DespawnOnExit",
+            "DespawnOnEnter",
+            "DespawnWhen",
+            "DisableOnExit",
+            "DisableOnEnter",
+            "DisableWhen",
+            "EnableOnExit",
+            "EnableOnEnter",
+            "EnableWhen",
+        ] {
+            assert!(Ownership::is_bevy_state_scoped_component(
+                "bevy_state",
+                name
+            ));
+        }
+        assert!(!Ownership::is_bevy_state_scoped_component(
+            "bevy_ecs",
+            "DespawnOnExit"
+        ));
     }
 }

@@ -33,6 +33,7 @@ bevy = { version = "0.20.1", default-features = false, features = [
     "async_executor",
     "bevy_asset",
     "bevy_log",
+    "bevy_state",
     "bevy_winit",
     "bevy_window",
     "reflect_auto_register",

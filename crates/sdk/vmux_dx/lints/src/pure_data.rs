@@ -274,6 +274,16 @@ impl PureData {
                         }
                     }
                 }
+                "bevy_state" => {
+                    for interface in cx.tcx.traits(package) {
+                        if matches!(
+                            cx.tcx.item_name(*interface).as_str(),
+                            "States" | "SubStates" | "ComputedStates"
+                        ) {
+                            traits.data.push(*interface);
+                        }
+                    }
+                }
                 "vmux_job" => {
                     for interface in cx.tcx.traits(package) {
                         if cx.tcx.item_name(*interface).as_str() == "Job" {
@@ -524,7 +534,8 @@ impl PureData {
     fn is_ecs_data_type(ownership: &Ownership<'_>, def_id: DefId) -> bool {
         let is_data = ownership.has_role(def_id, "component")
             || ownership.has_role(def_id, "resource")
-            || ownership.has_role(def_id, "message");
+            || ownership.has_role(def_id, "message")
+            || ownership.has_role(def_id, "state");
         let is_executable_or_trait_role = ownership.has_role(def_id, "parameter")
             || ownership.has_role(def_id, "plugin")
             || ownership.has_role(def_id, "plugin_group")
@@ -543,6 +554,7 @@ impl PureData {
             && !ownership.has_role(def_id, "component")
             && !ownership.has_role(def_id, "resource")
             && !ownership.has_role(def_id, "message")
+            && !ownership.has_role(def_id, "state")
             && !ownership.has_role(def_id, "parameter")
             && !ownership.has_role(def_id, "plugin")
             && !ownership.has_role(def_id, "plugin_group")

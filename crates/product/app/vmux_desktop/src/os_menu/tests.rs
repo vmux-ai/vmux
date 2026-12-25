@@ -416,6 +416,7 @@ fn quit_menu_selection_reaches_app_exit_in_the_same_frame_with_settings_flush() 
         .add_message::<vmux_input::PointerUpdated>()
         .add_plugins((
             MinimalPlugins,
+            bevy::state::app::StatesPlugin,
             vmux_app::VmuxEcsPlugin,
             vmux_ecs::UiIpcPlugin,
             vmux_ecs::agent::AgentRequestDispatchPlugin,
@@ -456,6 +457,7 @@ fn exit_guards_stop_power_mode_updates_on_app_exit() {
         .add_message::<vmux_input::PointerUpdated>()
         .add_plugins((
             MinimalPlugins,
+            bevy::state::app::StatesPlugin,
             vmux_ecs::TokioRuntimePlugin::default(),
             crate::runtime::RuntimePlugin,
         ));

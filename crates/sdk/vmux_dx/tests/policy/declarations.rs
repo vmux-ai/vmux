@@ -305,6 +305,9 @@ impl Declarations<'_> {
                                 | "SystemParam"
                                 | "QueryData"
                                 | "SystemSet"
+                                | "States"
+                                | "SubStates"
+                                | "ComputedStates"
                         )
                     }) {
                         ecs = true;

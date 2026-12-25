@@ -414,3 +414,103 @@ fn vmux_ecs_attribute_macros_prove_canonical_declarations_and_reject_shadowed_ma
         );
     }
 }
+
+#[test]
+fn bevy_state_types_and_transition_schedules_are_recognized_as_canonical() {
+    let mut inventory = Inventory::default();
+    inventory.source(
+        "crates/feature/demo/src/lib.rs",
+        r#"
+        use bevy::prelude::*;
+        use bevy::state::app::StatesPlugin;
+
+        #[derive(States, Default, Debug, Clone, Copy, PartialEq, Eq, Hash)]
+        pub enum AppPhase {
+            #[default]
+            Boot,
+            Ready,
+        }
+
+        #[derive(SubStates, Default, Debug, Clone, Copy, PartialEq, Eq, Hash)]
+        #[source(AppPhase = AppPhase::Ready)]
+        pub enum OverlayMode {
+            #[default]
+            Hidden,
+            Open,
+        }
+
+        #[derive(States, Default, Debug, Clone, Copy, PartialEq, Eq, Hash)]
+        enum UnusedState {
+            #[default]
+            Idle,
+        }
+
+        #[derive(Component)]
+        struct OverlayPanel;
+
+        pub struct DemoStatePlugin;
+
+        impl Plugin for DemoStatePlugin {
+            fn build(&self, app: &mut App) {
+                app.init_state::<AppPhase>()
+                    .add_sub_state::<OverlayMode>()
+                    .add_systems(OnEnter(AppPhase::Ready), enter_ready)
+                    .add_systems(OnExit(OverlayMode::Open), exit_overlay)
+                    .add_systems(Update, tick_ready.run_if(in_state(AppPhase::Ready)));
+            }
+
+            fn finish(&self, app: &mut App) {
+                assert!(
+                    app.is_plugin_added::<StatesPlugin>(),
+                    "DemoStatePlugin requires StatesPlugin"
+                );
+            }
+        }
+
+        fn enter_ready(mut commands: Commands) {
+            commands.spawn((OverlayPanel, DespawnOnExit(AppPhase::Ready)));
+        }
+
+        fn exit_overlay() {}
+
+        fn tick_ready(
+            phase: Res<State<AppPhase>>,
+            mut next: ResMut<NextState<OverlayMode>>,
+        ) {
+            if *phase.get() == AppPhase::Ready {
+                next.set(OverlayMode::Open);
+            }
+        }
+        "#,
+    );
+    inventory.resolve_usage();
+    let policy = Policy::default();
+    for key in [
+        "crates/feature/demo/src/lib.rs||enum:AppPhase",
+        "crates/feature/demo/src/lib.rs||enum:OverlayMode",
+        "crates/feature/demo/src/lib.rs||struct:OverlayPanel",
+        "crates/feature/demo/src/lib.rs||struct:DemoStatePlugin",
+        "crates/feature/demo/src/lib.rs||fn:enter_ready",
+        "crates/feature/demo/src/lib.rs||fn:exit_overlay",
+        "crates/feature/demo/src/lib.rs||fn:tick_ready",
+    ] {
+        assert!(
+            inventory.canonical(&inventory.entries[key], &policy, &mut BTreeSet::new()),
+            "expected canonical bevy_state declaration: {key}"
+        );
+        if key.contains("|enum:") {
+            assert!(
+                inventory.automatic_enum_purpose(&inventory.entries[key], &policy),
+                "expected automatic enum purpose for {key}"
+            );
+        }
+    }
+    assert!(
+        !inventory.canonical(
+            &inventory.entries["crates/feature/demo/src/lib.rs||enum:UnusedState"],
+            &policy,
+            &mut BTreeSet::new()
+        ),
+        "unused States enum must remain rejected"
+    );
+}

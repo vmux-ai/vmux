@@ -4,6 +4,7 @@ use std::net::TcpListener;
 use std::path::Path;
 use std::time::Duration;
 
+use bevy::state::app::{AppExtStates, StatesPlugin};
 use bevy_app::{App, Plugin, Update};
 use bevy_ecs::prelude::*;
 use serde::Deserialize;
@@ -145,15 +146,16 @@ impl McpHarness {
             .build()
             .unwrap();
         let mut app = App::new();
-        app.insert_resource(mode)
-            .insert_resource(CliWake::current())
+        app.insert_resource(CliWake::current())
             .add_plugins((
+                StatesPlugin,
                 vmux_feature::RegistryPlugin,
                 FeaturePlugin::new(crate::Feature::MANIFEST),
                 vmux_tool::ToolRegistryPlugin,
                 McpPlugin,
                 SampleToolPlugin,
-            ));
+            ))
+            .insert_state(mode);
         app.insert_resource(vmux_ecs::TokioRuntime::from_handle(
             runtime.handle().clone(),
         ));

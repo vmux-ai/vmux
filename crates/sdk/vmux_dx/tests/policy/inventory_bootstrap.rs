@@ -519,6 +519,9 @@ impl Inventory {
                             | "load_on"
                             | "save_on_default_event"
                             | "load_on_default_event"
+                            | "in_state"
+                            | "state_changed"
+                            | "state_exists"
                     )
                 ) {
                     return true;
@@ -577,6 +580,7 @@ impl Inventory {
                             | "bevy_app"
                             | "bevy_asset"
                             | "bevy_ecs"
+                            | "bevy_state"
                             | "bevy_tasks"
                             | "bevy_time"
                             | "bevy_window"

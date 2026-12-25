@@ -5,7 +5,8 @@ use vmux_ecs::time::{Clock, Deadline, DeadlinePlugin};
 use vmux_window::macos_glass::{MacosSplashPlugin, MacosSplashSet, SplashPanel, SplashPanelActive};
 
 use crate::boot_status::{
-    Closed, Dismissal, PageCounts, PresentedAt, SplashRequestSet, SplashStatus,
+    BootPhase, BootStatusText, Closed, Dismissal, PageCounts, PresentedAt, SplashRequestSet,
+    SplashStatus,
 };
 use crate::platform::{DesktopPlatform, Host};
 
@@ -32,17 +33,22 @@ impl Plugin for SplashPlugin {
 }
 
 fn show(
-    boot: Single<(Entity, &SplashStatus, &PageCounts), Without<SplashPanel>>,
+    boot: Single<(Entity, &PageCounts), (With<SplashStatus>, Without<SplashPanel>)>,
+    phase: Res<State<BootPhase>>,
     mut commands: Commands,
 ) {
-    let (owner, boot, pages) = *boot;
+    let (owner, pages) = *boot;
     if Host::background_enabled() {
         commands.entity(owner).insert(Closed);
         return;
     }
     commands.entity(owner).insert(SplashPanel {
         title: vmux_profile::Product::name().to_string(),
-        status: boot.phase.display(pages.ready, pages.total),
+        status: String::from(BootStatusText {
+            phase: *phase.get(),
+            ready: pages.ready,
+            total: pages.total,
+        }),
         dismissing: false,
     });
 }
@@ -97,13 +103,19 @@ fn drain(
 }
 
 fn update_text(
-    mut owners: Query<
-        (&SplashStatus, &PageCounts, &mut SplashPanel),
-        Or<(Changed<SplashStatus>, Changed<PageCounts>)>,
-    >,
+    phase: Res<State<BootPhase>>,
+    mut owners: Query<(&PageCounts, &mut SplashPanel), With<SplashStatus>>,
+    changed_pages: Query<(), (With<SplashStatus>, Changed<PageCounts>)>,
 ) {
-    for (status, pages, mut panel) in &mut owners {
-        let next = status.phase.display(pages.ready, pages.total);
+    if !phase.is_changed() && changed_pages.is_empty() {
+        return;
+    }
+    for (pages, mut panel) in &mut owners {
+        let next = String::from(BootStatusText {
+            phase: *phase.get(),
+            ready: pages.ready,
+            total: pages.total,
+        });
         if panel.status != next {
             panel.status = next;
         }

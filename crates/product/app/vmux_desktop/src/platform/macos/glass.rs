@@ -324,10 +324,8 @@ mod tests {
                 WindowGlassState::default(),
                 bevy::window::PrimaryWindow,
             ));
-            app.world_mut().spawn(crate::boot_status::SplashStatus {
-                phase: crate::boot_status::BootPhase::Starting,
-                reveal_ready,
-            });
+            app.world_mut()
+                .spawn(crate::boot_status::SplashStatus { reveal_ready });
             app
         }
 
