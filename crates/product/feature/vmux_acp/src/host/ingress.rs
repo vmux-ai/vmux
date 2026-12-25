@@ -10,7 +10,7 @@ use vmux_api::protocol::{AgentRunStatus, ClientMessage, JsonValue};
 use vmux_api::session::{AssistantBlock, Message};
 use vmux_ecs::agent::AgentCommandResponse;
 use vmux_ecs::service::{
-    ServiceConnected, ServiceMessageAppExt, ServiceMessageSet, ServiceRequest,
+    ServiceConnected, ServiceMessagePlugin, ServiceMessageSet, ServiceRequest,
 };
 use vmux_session::{PromptQueue, RunState, Session, SessionId, SnapshotReceived, Transcripts};
 
@@ -53,21 +53,23 @@ impl bevy_app::prelude::Plugin for IngressPlugin {
                 ),
             )
             .add_systems(Last, forward_command_responses)
-            .add_service_message::<InboundAgentRequest>()
-            .add_service_message::<AgentToolCallRequest>()
-            .add_service_message::<AgentDelta>()
-            .add_service_message::<AgentRunStatusChanged>()
-            .add_service_message::<InboundAgentAwaitingApproval>()
-            .add_service_message::<AgentApprovalResolved>()
-            .add_service_message::<AgentMessagesSnapshot>()
-            .add_service_message::<AcpAgentInfo>()
-            .add_service_message::<AcpWorkspaceChanged>()
-            .add_service_message::<AcpSessionConfigSnapshot>()
-            .add_service_message::<AcpSessionConfigSelectionResult>()
-            .add_service_message::<AcpSessionCreated>()
-            .add_service_message::<AcpSessionTitleUpdated>()
-            .add_service_message::<AcpSessionPlanUpdated>()
-            .add_service_message::<AcpTerminalCreated>();
+            .add_plugins((
+                ServiceMessagePlugin::<InboundAgentRequest>::default(),
+                ServiceMessagePlugin::<AgentToolCallRequest>::default(),
+                ServiceMessagePlugin::<AgentDelta>::default(),
+                ServiceMessagePlugin::<AgentRunStatusChanged>::default(),
+                ServiceMessagePlugin::<InboundAgentAwaitingApproval>::default(),
+                ServiceMessagePlugin::<AgentApprovalResolved>::default(),
+                ServiceMessagePlugin::<AgentMessagesSnapshot>::default(),
+                ServiceMessagePlugin::<AcpAgentInfo>::default(),
+                ServiceMessagePlugin::<AcpWorkspaceChanged>::default(),
+                ServiceMessagePlugin::<AcpSessionConfigSnapshot>::default(),
+                ServiceMessagePlugin::<AcpSessionConfigSelectionResult>::default(),
+                ServiceMessagePlugin::<AcpSessionCreated>::default(),
+                ServiceMessagePlugin::<AcpSessionTitleUpdated>::default(),
+                ServiceMessagePlugin::<AcpSessionPlanUpdated>::default(),
+                ServiceMessagePlugin::<AcpTerminalCreated>::default(),
+            ));
     }
 }
 

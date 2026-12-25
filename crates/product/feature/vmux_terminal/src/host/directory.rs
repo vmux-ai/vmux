@@ -6,7 +6,7 @@ use vmux_api::address::{
 use vmux_api::protocol::{ClientMessage, ProcessId};
 use vmux_ecs::page::{AddressContribution, AddressIntentRequest};
 use vmux_ecs::service::{
-    ServiceConnected, ServiceMessageAppExt, ServiceMessageSet, ServiceRequest,
+    ServiceConnected, ServiceMessagePlugin, ServiceMessageSet, ServiceRequest,
 };
 use vmux_ecs::{Cwd, PageMetadata, UiStateWrite};
 
@@ -18,15 +18,17 @@ pub(super) struct DirectoryPlugin;
 
 impl bevy::app::Plugin for DirectoryPlugin {
     fn build(&self, app: &mut App) {
-        app.add_service_message::<Received>()
-            .add_service_message::<Entries>()
-            .add_message::<ServiceRequest>()
-            .add_observer(request)
-            .add_systems(Update, (seed, receive).chain().after(ServiceMessageSet))
-            .add_systems(
-                PostUpdate,
-                publish.in_set(vmux_ecs::address::AddressProjectionSet),
-            );
+        app.add_plugins((
+            ServiceMessagePlugin::<Received>::default(),
+            ServiceMessagePlugin::<Entries>::default(),
+        ))
+        .add_message::<ServiceRequest>()
+        .add_observer(request)
+        .add_systems(Update, (seed, receive).chain().after(ServiceMessageSet))
+        .add_systems(
+            PostUpdate,
+            publish.in_set(vmux_ecs::address::AddressProjectionSet),
+        );
     }
 }
 
@@ -269,7 +271,7 @@ mod tests {
     use super::*;
     use vmux_api::protocol::ServiceMessage;
     use vmux_ecs::service::ServiceInbound;
-    use vmux_test::TestAppExt;
+    use vmux_test::TestDriver;
 
     struct TerminalFixture {
         app: App,
@@ -372,7 +374,7 @@ mod tests {
             .clone()
             .unwrap();
         fixture.request(intent);
-        let requests = fixture.app.drain_messages::<ServiceRequest>();
+        let requests = TestDriver(&mut fixture.app).drain_messages::<ServiceRequest>();
         assert!(requests.iter().any(|request| matches!(&request.0, ClientMessage::ChangeProcessDirectory { process_id, cwd, path } if *process_id == fixture.process_id && cwd == "/current" && path == "/current/next")));
         fixture.receive(ServiceMessage::ProcessDirectory {
             process_id: fixture.process_id,
@@ -419,7 +421,7 @@ mod tests {
         fixture.request(AddressIntent::TerminalDirectory {
             path: "/current/late".into(),
         });
-        let requests = fixture.app.drain_messages::<ServiceRequest>();
+        let requests = TestDriver(&mut fixture.app).drain_messages::<ServiceRequest>();
         assert!(
             !requests
                 .iter()

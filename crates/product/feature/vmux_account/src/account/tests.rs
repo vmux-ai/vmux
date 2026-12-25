@@ -23,7 +23,7 @@ use std::io::{Read, Write};
 use std::time::Duration;
 use uuid::Uuid;
 use vmux_ecs::{ProfileId, Ready, Revision, Uuid as Id};
-use vmux_test::{TestAppExt, TestCorePlugins, TestTempDir};
+use vmux_test::{TestCorePlugins, TestDriver, TestTempDir};
 
 mod lifecycle;
 mod sync;
@@ -63,7 +63,7 @@ impl Fixture {
 
     fn phase(&mut self, expected: Phase) -> Entity {
         let root = self.root;
-        self.app
+        TestDriver(&mut self.app)
             .drive_until(Duration::from_secs(12), |world| {
                 if let Some(error) = world.get::<crate::ConnectionError>(root) {
                     panic!("connection failed: {:?}", error.0);
@@ -204,14 +204,14 @@ impl Fixture {
 
     #[cfg(feature = "profile-sync")]
     fn upload(&mut self) -> crate::sync::UploadRequest {
-        self.app
+        TestDriver(&mut self.app)
             .drive_until(Duration::from_secs(8), |world| {
                 !world
                     .resource::<Messages<crate::sync::UploadRequest>>()
                     .is_empty()
             })
             .expect("selected Profile was not dispatched");
-        self.app
+        TestDriver(&mut self.app)
             .drain_messages::<crate::sync::UploadRequest>()
             .into_iter()
             .next()
@@ -225,15 +225,14 @@ impl Fixture {
 
     #[cfg(feature = "profile-sync")]
     fn page(&mut self, records: Vec<vmux_ecs::record::Record>, next: Option<Uuid>) {
-        self.app
+        TestDriver(&mut self.app)
             .drive_until(Duration::from_secs(8), |world| {
                 !world
                     .resource::<Messages<crate::sync::ListRequest>>()
                     .is_empty()
             })
             .expect("remote Profile enumeration did not start");
-        let request = self
-            .app
+        let request = TestDriver(&mut self.app)
             .drain_messages::<crate::sync::ListRequest>()
             .into_iter()
             .next()
@@ -308,7 +307,7 @@ impl Fixture {
     #[cfg(feature = "profile-sync")]
     fn synced(&mut self, profile: Uuid, remote_revision: u64) {
         let target = profile.to_string();
-        self.app
+        TestDriver(&mut self.app)
             .drive_until(Duration::from_secs(12), |world| {
                 world.iter_entities().any(|entity| {
                     entity.contains::<Profile>()
@@ -329,7 +328,7 @@ impl Fixture {
     #[cfg(feature = "profile-sync")]
     fn remote(&mut self, profile: Uuid, revision: u64) {
         let target = profile.to_string();
-        self.app
+        TestDriver(&mut self.app)
             .drive_until(Duration::from_secs(12), |world| {
                 world.iter_entities().any(|entity| {
                     entity.contains::<crate::RemoteProfile>()
@@ -392,7 +391,7 @@ impl Fixture {
     fn imported(&mut self, id: Uuid, name: &str) -> (Entity, String) {
         let target = id.to_string();
         let mut found = None;
-        self.app
+        TestDriver(&mut self.app)
             .drive_until(Duration::from_secs(8), |world| {
                 found = world.iter_entities().find_map(|entity| {
                     if !entity.contains::<Profile>()
@@ -414,7 +413,7 @@ impl Fixture {
 
     fn ready(&mut self) {
         let root = self.root;
-        self.app
+        TestDriver(&mut self.app)
             .drive_until(Duration::from_secs(5), |world| {
                 if let Some(error) = world.get::<Error>(root) {
                     panic!("account load failed: {:?}", error.0);
@@ -486,7 +485,7 @@ impl Fixture {
     }
 
     fn result(&mut self, id: Uuid) -> MutationCompleted {
-        self.app
+        TestDriver(&mut self.app)
             .drive_until(Duration::from_secs(5), |world| {
                 let messages = world.resource::<Messages<MutationCompleted>>();
                 messages
@@ -495,7 +494,7 @@ impl Fixture {
                     .any(|result| result.operation_id == id)
             })
             .expect("profile mutation timed out");
-        self.app
+        TestDriver(&mut self.app)
             .drain_messages::<MutationCompleted>()
             .into_iter()
             .find(|result| result.operation_id == id)

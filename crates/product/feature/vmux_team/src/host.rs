@@ -6,7 +6,7 @@ use intent::IntentPlugin;
 use projection::ProjectionPlugin;
 use uuid::Uuid;
 use vmux_ecs::Active;
-use vmux_ecs::agent::AgentRequestAppExt;
+use vmux_ecs::agent::AgentRequestRoutePlugin;
 use vmux_ecs::event::team::TeamProfileForm;
 use vmux_ecs::page::HostedUiPlugin;
 pub use vmux_ecs::profile::ProfileSwitchRequested;
@@ -29,8 +29,8 @@ impl Plugin for TeamPlugin {
             IntentPlugin,
             crate::TeamToolPlugin,
             crate::cloud::AccountLinkPlugin,
+            AgentRequestRoutePlugin::<AgentRenameProfile>::default(),
         ))
-        .add_agent_request::<AgentRenameProfile>()
         .add_systems(Startup, spawn_user_profile);
     }
 }

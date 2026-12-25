@@ -4,7 +4,7 @@ use crate::{AcpAgentConfig, AgentSettings};
 use bevy_ecs::system::RunSystemOnce;
 use bevy_time::Time;
 use vmux_ecs::UiEvent;
-use vmux_test::{TestAppExt, TestTempDir};
+use vmux_test::{TestDriver, TestTempDir};
 
 use super::transition::{TransitionProjection, TransitionTarget};
 use super::*;
@@ -238,10 +238,11 @@ fn workspace_check_runs_once_before_releasing_page_open() {
         ))
         .id();
 
-    app.drive_until(std::time::Duration::from_secs(2), |world| {
-        world.get::<PageOpenDeferred>(request).is_none()
-    })
-    .expect("workspace check should release PageOpenDeferred");
+    TestDriver(&mut app)
+        .drive_until(std::time::Duration::from_secs(2), |world| {
+            world.get::<PageOpenDeferred>(request).is_none()
+        })
+        .expect("workspace check should release PageOpenDeferred");
 
     assert!(app.world().get::<TabDirDecided>(tab).is_some());
     assert!(

@@ -8,7 +8,7 @@ use vmux_api::avatar::AvatarSpec;
 use vmux_api::protocol::{AgentCommandResult, AgentListTeam};
 use vmux_api::space::SpacesUiState;
 use vmux_ecs::agent::{
-    AgentCommandResponse, AgentRequestAppExt, AgentRequestMessage, AgentRequestRouteSet,
+    AgentCommandResponse, AgentRequestMessage, AgentRequestRoutePlugin, AgentRequestRouteSet,
 };
 use vmux_ecs::event::team::{ProfileRow, TeamMemberRow, TeamUiState};
 use vmux_ecs::notify::AgentDoneUnseen;
@@ -55,7 +55,7 @@ impl Plugin for ProjectionPlugin {
                     .after(AgentRequestRouteSet)
                     .run_if(on_message::<AgentRequestMessage<AgentListTeam>>),
             )
-            .add_agent_request::<AgentListTeam>();
+            .add_plugins(AgentRequestRoutePlugin::<AgentListTeam>::default());
     }
 }
 

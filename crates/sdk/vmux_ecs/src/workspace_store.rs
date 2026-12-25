@@ -1,10 +1,10 @@
+use std::marker::PhantomData;
 use std::path::PathBuf;
 
-use bevy_app::App;
+use bevy_app::{App, Plugin};
 use bevy_ecs::prelude::*;
-use bevy_ecs::query::QueryFilter;
 use bevy_reflect::{GetTypeRegistration, Reflect, TypePath};
-use vmux_store::{Save, StoreDomain};
+use vmux_store::{RegisterDomainPlugin, StoreDomain};
 
 use crate::Uuid;
 
@@ -56,70 +56,26 @@ pub type WorkspaceRestoreValidator = vmux_store::RestoreValidator;
 
 pub type WorkspaceStoreValidators<'w, 's> = vmux_store::StoreValidators<'w, 's>;
 
-pub trait StoreAppExt {
-    fn register_stored<T>(&mut self) -> &mut Self
-    where
-        T: Component + Reflect + TypePath + GetTypeRegistration;
+#[crate::phantom_default]
+pub struct WorkspaceStoredPlugin<T>(PhantomData<fn() -> T>);
 
-    fn track_store<T>(&mut self) -> &mut Self
-    where
-        T: Component;
-
-    fn track_domain<D, F, T>(&mut self) -> &mut Self
-    where
-        D: Send + Sync + 'static,
-        F: QueryFilter + 'static,
-        T: Component;
-
-    fn register_store_validator<T>(
-        &mut self,
-        name: &'static str,
-        rejects: fn(&str) -> bool,
-    ) -> &mut Self
-    where
-        T: Reflect + TypePath + GetTypeRegistration + 'static;
-}
-
-impl StoreAppExt for App {
-    fn register_stored<T>(&mut self) -> &mut Self
-    where
-        T: Component + Reflect + TypePath + GetTypeRegistration,
-    {
-        <Self as vmux_store::StoreAppExt>::register_domain::<WorkspaceStore, T>(self)
+impl<T> Plugin for WorkspaceStoredPlugin<T>
+where
+    T: Component + Reflect + TypePath + GetTypeRegistration,
+{
+    fn is_unique(&self) -> bool {
+        false
     }
 
-    fn track_store<T>(&mut self) -> &mut Self
-    where
-        T: Component,
-    {
-        <Self as vmux_store::StoreAppExt>::track_domain::<WorkspaceStore, With<Save>, T>(self)
-    }
-
-    fn track_domain<D, F, T>(&mut self) -> &mut Self
-    where
-        D: Send + Sync + 'static,
-        F: QueryFilter + 'static,
-        T: Component,
-    {
-        <Self as vmux_store::StoreAppExt>::track_domain::<D, F, T>(self)
-    }
-
-    fn register_store_validator<T>(
-        &mut self,
-        name: &'static str,
-        rejects: fn(&str) -> bool,
-    ) -> &mut Self
-    where
-        T: Reflect + TypePath + GetTypeRegistration + 'static,
-    {
-        <Self as vmux_store::StoreAppExt>::register_store_validator::<T>(self, name, rejects)
+    fn build(&self, app: &mut App) {
+        app.add_plugins(RegisterDomainPlugin::<WorkspaceStore, T>::default());
     }
 }
 
 #[cfg(test)]
 mod tests {
     use bevy_ecs::reflect::AppTypeRegistry;
-    use vmux_store::{Dirty, SchemaPlugin};
+    use vmux_store::{Dirty, Save, SchemaPlugin};
 
     use super::*;
 
@@ -160,7 +116,7 @@ mod tests {
         app.update();
         assert_eq!(app.world().resource::<DirtyCount>().0, 1);
 
-        app.register_stored::<Saved>();
+        app.add_plugins(WorkspaceStoredPlugin::<Saved>::default());
         app.world_mut().entity_mut(entity).insert(Saved);
         app.update();
         assert_eq!(app.world().resource::<DirtyCount>().0, 2);

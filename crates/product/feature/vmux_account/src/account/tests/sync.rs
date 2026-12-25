@@ -289,16 +289,14 @@ fn enabling_admission_again_restarts_remote_listing_on_the_same_connection() {
     fixture.gateway(Uuid::from_u128(99), true);
     fixture.connect();
     let connection = fixture.phase(Phase::Connected);
-    fixture
-        .app
+    TestDriver(&mut fixture.app)
         .drive_until(Duration::from_secs(5), |world| {
             !world
                 .resource::<Messages<crate::sync::ListRequest>>()
                 .is_empty()
         })
         .unwrap();
-    let request = fixture
-        .app
+    let request = TestDriver(&mut fixture.app)
         .drain_messages::<crate::sync::ListRequest>()
         .into_iter()
         .next()
@@ -363,8 +361,7 @@ fn development_approval_accepts_ipv6_loopback_and_refuses_remote_plaintext() {
             },
         ));
         let root = fixture.root;
-        fixture
-            .app
+        TestDriver(&mut fixture.app)
             .drive_until(Duration::from_secs(5), |world| {
                 world.get::<crate::ConnectionError>(root).is_some()
                     || world.get::<Phase>(connection) == Some(&Phase::AwaitingApproval)
@@ -521,8 +518,7 @@ fn remote_conflict_resolution_rejects_stale_intent_and_rolls_back_a_failed_check
             remote_revision: 4,
             conflict_id: conflict,
         });
-    fixture
-        .app
+    TestDriver(&mut fixture.app)
         .drive_until(Duration::from_secs(8), |world| {
             let messages = world.resource::<Messages<MutationCompleted>>();
             messages
@@ -531,7 +527,7 @@ fn remote_conflict_resolution_rejects_stale_intent_and_rolls_back_a_failed_check
                 .any(|result| result.result.is_err())
         })
         .expect("failed adoption was not reported");
-    let _ = fixture.app.drain_messages::<MutationCompleted>();
+    let _ = TestDriver(&mut fixture.app).drain_messages::<MutationCompleted>();
     assert_eq!(fixture.profile("personal"), current);
     assert_eq!(fixture.conflict(profile), conflict);
     let retained: Vec<String> = database
@@ -665,8 +661,7 @@ fn remote_import_updates_and_tombstones_preserve_local_account_identity_and_file
     fixture.listed(vec![fixture.received(profile, 2, Some("Changed remotely"))]);
     assert_eq!(fixture.imported(profile, "Changed remotely").1, directory);
     fixture.listed(vec![fixture.received(profile, 3, None)]);
-    fixture
-        .app
+    TestDriver(&mut fixture.app)
         .drive_until(Duration::from_secs(8), |world| {
             !world
                 .get::<SyncEnabled>(entity)

@@ -1,5 +1,7 @@
+use std::marker::PhantomData;
+
 use bevy_app::{App, Plugin, Update};
-use bevy_ecs::prelude::{IntoScheduleConfigs, Message, MessageReader, MessageWriter};
+use bevy_ecs::prelude::{IntoScheduleConfigs, Message, MessageReader, MessageWriter, Resource};
 use vmux_api::protocol::{AgentCommandResult, AgentPayload};
 
 use super::{
@@ -29,73 +31,42 @@ pub struct AgentRequestBlocked {
     pub reason: String,
 }
 
-pub trait AgentRequestAppExt {
-    fn add_agent_request<T>(&mut self) -> &mut Self
-    where
-        T: vmux_api::AgentRequestContract + serde::de::DeserializeOwned + Send + Sync;
-
-    fn add_agent_message<T>(&mut self) -> &mut Self
-    where
-        T: vmux_api::AgentRequestContract
-            + serde::de::DeserializeOwned
-            + Message
-            + Clone
-            + Send
-            + Sync;
-}
-
-impl AgentRequestAppExt for App {
-    fn add_agent_request<T>(&mut self) -> &mut Self
-    where
-        T: vmux_api::AgentRequestContract + serde::de::DeserializeOwned + Send + Sync,
-    {
-        if !self.is_plugin_added::<AgentRequestRoutePlugin<T>>() {
-            self.add_plugins(AgentRequestRoutePlugin::<T>(std::marker::PhantomData));
-        }
-        self
-    }
-
-    fn add_agent_message<T>(&mut self) -> &mut Self
-    where
-        T: vmux_api::AgentRequestContract
-            + serde::de::DeserializeOwned
-            + Message
-            + Clone
-            + Send
-            + Sync,
-    {
-        self.add_agent_request::<T>()
-            .add_message::<T>()
-            .add_systems(Update, forward_messages::<T>.in_set(AgentRequestApplySet))
-    }
-}
+#[derive(Resource)]
+struct AgentRouteInstalled<T>(PhantomData<fn() -> T>);
 
 #[crate::phantom_default]
-pub struct AgentRequestRoutePlugin<T>(std::marker::PhantomData<fn() -> T>);
+pub struct AgentRequestRoutePlugin<T>(PhantomData<fn() -> T>);
 
 impl<T> Plugin for AgentRequestRoutePlugin<T>
 where
     T: vmux_api::AgentRequestContract + serde::de::DeserializeOwned + Send + Sync,
 {
+    fn is_unique(&self) -> bool {
+        false
+    }
+
     fn build(&self, app: &mut App) {
-        app.add_message::<AgentRequestInput>()
-            .add_message::<AgentRequestMessage<T>>()
-            .add_message::<AgentCommandResponse>()
-            .add_message::<AgentRequestBlocked>()
-            .configure_sets(
-                Update,
-                AgentRequestRouteSet.after(crate::service::ServiceMessageSet),
-            )
-            .configure_sets(
-                Update,
-                (
-                    AgentRequestRouteSet,
-                    AgentRequestPrerequisiteSet,
-                    AgentRequestApplySet,
+        if !app.world().contains_resource::<AgentRouteInstalled<T>>() {
+            app.insert_resource(AgentRouteInstalled::<T>(PhantomData))
+                .add_message::<AgentRequestInput>()
+                .add_message::<AgentRequestMessage<T>>()
+                .add_message::<AgentCommandResponse>()
+                .add_message::<AgentRequestBlocked>()
+                .configure_sets(
+                    Update,
+                    AgentRequestRouteSet.after(crate::service::ServiceMessageSet),
                 )
-                    .chain(),
-            )
-            .add_systems(Update, route_requests::<T>.in_set(AgentRequestRouteSet));
+                .configure_sets(
+                    Update,
+                    (
+                        AgentRequestRouteSet,
+                        AgentRequestPrerequisiteSet,
+                        AgentRequestApplySet,
+                    )
+                        .chain(),
+                )
+                .add_systems(Update, route_requests::<T>.in_set(AgentRequestRouteSet));
+        }
     }
 
     fn finish(&self, app: &mut App) {
@@ -130,18 +101,5 @@ fn route_requests<T>(
                 );
             }
         }
-    }
-}
-
-fn forward_messages<T>(
-    mut requests: MessageReader<AgentRequestMessage<T>>,
-    mut messages: MessageWriter<T>,
-    mut responses: MessageWriter<AgentCommandResponse>,
-) where
-    T: Message + Clone,
-{
-    for request in requests.read() {
-        messages.write(request.payload.clone());
-        responses.write(request.reply.ok());
     }
 }

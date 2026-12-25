@@ -781,6 +781,20 @@ impl Inventory {
             return true;
         }
         if call.args.len() == 2
+            && method == "new"
+            && owner.key == "crates/sdk/vmux_store/src/validate.rs||struct:StoreValidatorPlugin"
+            && matches!(
+                &call.args[0],
+                syn::Expr::Lit(syn::ExprLit {
+                    lit: syn::Lit::Str(_),
+                    ..
+                })
+            )
+            && matches!(&call.args[1], syn::Expr::Path(_))
+        {
+            return true;
+        }
+        if call.args.len() == 2
             && matches!(method.as_str(), "page" | "subtree")
             && owner.key == "crates/sdk/vmux_ecs/src/page.rs||struct:HostedPage"
             && (matches!(

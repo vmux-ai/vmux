@@ -3,7 +3,7 @@ use std::task::{Poll, Waker};
 
 use super::*;
 use bevy_ecs::system::RunSystemOnce;
-use vmux_test::{TestAppExt, TestJobWake, TestTempDir};
+use vmux_test::{TestDriver, TestJobWake, TestTempDir};
 use vmux_vm::{Phase, Status};
 
 #[test]
@@ -31,12 +31,13 @@ fn offline_host_restores_saved_containers_and_fresh_inventory_replaces_the_cache
             }),
         ))
         .id();
-    app.drive_until(Duration::from_secs(3), |world| {
-        world
-            .get::<Inventory>(engine)
-            .is_some_and(|inventory| inventory.ready)
-    })
-    .unwrap();
+    TestDriver(&mut app)
+        .drive_until(Duration::from_secs(3), |world| {
+            world
+                .get::<Inventory>(engine)
+                .is_some_and(|inventory| inventory.ready)
+        })
+        .unwrap();
     let rows = app
         .world_mut()
         .run_system_once(move |entries: Query<EntryRow, With<Entry>>| {
@@ -63,12 +64,13 @@ fn offline_host_restores_saved_containers_and_fresh_inventory_replaces_the_cache
             task: IoTaskPool::get().spawn(async { Ok(Vec::new()) }),
         },
     ));
-    app.drive_until(Duration::from_secs(3), |world| {
-        world.get::<SnapshotTask>(engine).is_none()
-            && world.get::<SaveTask>(engine).is_none()
-            && world.get::<PendingSave>(engine).is_none()
-    })
-    .unwrap();
+    TestDriver(&mut app)
+        .drive_until(Duration::from_secs(3), |world| {
+            world.get::<SnapshotTask>(engine).is_none()
+                && world.get::<SaveTask>(engine).is_none()
+                && world.get::<PendingSave>(engine).is_none()
+        })
+        .unwrap();
     assert!(Host::load_inventory_cache(&settings).unwrap().is_empty());
     assert_eq!(
         app.world().get::<Inventory>(engine).unwrap().revision,
@@ -223,10 +225,11 @@ fn a_snapshot_started_before_completion_cannot_replace_current_entries() {
             ChildOf(engine),
         ))
         .id();
-    app.drive_until(Duration::from_secs(2), |world| {
-        world.get::<SnapshotTask>(engine).is_none()
-    })
-    .unwrap();
+    TestDriver(&mut app)
+        .drive_until(Duration::from_secs(2), |world| {
+            world.get::<SnapshotTask>(engine).is_none()
+        })
+        .unwrap();
     assert!(app.world().get::<Entry>(entry).is_some());
     assert_eq!(
         app.world().get::<Inventory>(engine).unwrap().revision,
@@ -237,10 +240,11 @@ fn a_snapshot_started_before_completion_cannot_replace_current_entries() {
         origin: Origin::Daemon,
         task: IoTaskPool::get().spawn(async { Ok(Vec::new()) }),
     });
-    app.drive_until(Duration::from_secs(2), |world| {
-        world.get::<SnapshotTask>(engine).is_none()
-    })
-    .unwrap();
+    TestDriver(&mut app)
+        .drive_until(Duration::from_secs(2), |world| {
+            world.get::<SnapshotTask>(engine).is_none()
+        })
+        .unwrap();
     assert!(app.world().get::<Entry>(entry).is_none());
     assert_eq!(
         app.world().get::<Inventory>(engine).unwrap().revision,

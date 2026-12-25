@@ -206,18 +206,19 @@ mod storage;
 #[cfg(feature = "store")]
 pub mod store {
     pub use crate::workspace_store::{
-        PageRestore, StoreAppExt, StoreDirty, WorkspaceCommitCompleted, WorkspaceCommitRequest,
+        PageRestore, StoreDirty, WorkspaceCommitCompleted, WorkspaceCommitRequest,
         WorkspaceRestore, WorkspaceRestoreValidator, WorkspaceSaveRequest, WorkspaceStore,
-        WorkspaceStoreValidator, WorkspaceStoreValidators, WorkspaceStored,
+        WorkspaceStoreValidator, WorkspaceStoreValidators, WorkspaceStored, WorkspaceStoredPlugin,
     };
     pub use vmux_store::{
         App, AutoSave, AutoSavePaused, AutoSavePlugin, AutoSavePolicy, AutoSaveSet, Dirty,
         FileLoadRequest, FileLoadResult, FileSaveRequest, FileSaveResult, FileStoreCodec,
         FileStoreError, FileStorePlugin, FileStoreSet, Phase, ReflectStoreValidator,
-        RestoreValidationError, RestoreValidator, RestoreValidatorKind, RestoreValidatorOps, Save,
-        Schema, SchemaPlugin, State, StoreDomain, StorePath, StoreScope, StoreTicket,
-        StoreTicketClock, StoreValidator, StoreValidators, StoreWriteRequest, StoreWriteResult,
-        TypeRegistry, Types, With, WorldFilter,
+        RegisterDomainPlugin, RestoreValidationError, RestoreValidator, RestoreValidatorKind,
+        RestoreValidatorOps, Save, Schema, SchemaPlugin, State, StoreDomain, StorePath, StoreScope,
+        StoreTicket, StoreTicketClock, StoreValidator, StoreValidatorPlugin, StoreValidators,
+        StoreWriteRequest, StoreWriteResult, TrackDomainPlugin, TypeRegistry, Types, With,
+        WorldFilter,
     };
 }
 #[cfg(feature = "contracts")]

@@ -259,8 +259,7 @@ fn staging_cleanup_waits_for_the_long_lane_and_keeps_the_package_lease() {
         .recv_timeout(std::time::Duration::from_secs(3))
         .unwrap();
     let operation = fixture.operation;
-    fixture
-        .app
+    TestDriver(&mut fixture.app)
         .drive_until(Duration::from_secs(5), |world| {
             world.get::<Prepared>(operation).is_some()
         })
@@ -373,8 +372,7 @@ fn failed_staging_cleanup_keeps_ownership_until_a_new_request_retries_it() {
         .recv_timeout(std::time::Duration::from_secs(3))
         .unwrap();
     let operation = fixture.operation;
-    fixture
-        .app
+    TestDriver(&mut fixture.app)
         .drive_until(Duration::from_secs(5), |world| {
             world.get::<Prepared>(operation).is_some()
         })
@@ -390,13 +388,12 @@ fn failed_staging_cleanup_keeps_ownership_until_a_new_request_retries_it() {
     std::fs::remove_dir_all(&staging).unwrap();
     std::fs::write(&staging, b"cleanup obstruction").unwrap();
     release.send(()).unwrap();
-    fixture
-        .app
+    TestDriver(&mut fixture.app)
         .drive_until(Duration::from_secs(5), |world| {
             world.get::<CleanupFailure>(custody).is_some()
         })
         .expect("cleanup failure was not recorded");
-    fixture.app.update_n(3);
+    TestDriver(&mut fixture.app).update_n(3);
     assert_eq!(std::fs::read(&staging).unwrap(), b"cleanup obstruction");
     assert!(
         fixture
@@ -434,8 +431,7 @@ fn failed_staging_cleanup_keeps_ownership_until_a_new_request_retries_it() {
             },
         ))
         .id();
-    fixture
-        .app
+    TestDriver(&mut fixture.app)
         .drive_until(Duration::from_secs(5), |world| {
             world.get::<Released>(removal).is_some()
         })

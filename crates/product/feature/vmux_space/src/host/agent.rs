@@ -4,7 +4,7 @@ use bevy_ecs::system::SystemParam;
 use vmux_api::protocol::{AgentCommandResult, ProcessId};
 use vmux_api::target::TargetSpec;
 use vmux_ecs::agent::{
-    AgentCommandResponse, AgentRequestAppExt, AgentRequestMessage, AgentRequestRouteSet,
+    AgentCommandResponse, AgentRequestMessage, AgentRequestRoutePlugin, AgentRequestRouteSet,
 };
 use vmux_layout::space::{Space, SpaceId};
 
@@ -74,10 +74,10 @@ impl Plugin for SpaceAgentPlugin {
         app.add_plugins((
             super::agent_workspace::AgentWorkspaceRequestPlugin,
             super::workspace::WorkspaceAgentPlugin,
+            AgentRequestRoutePlugin::<AgentSpaceCreate>::default(),
+            AgentRequestRoutePlugin::<AgentSpaceRename>::default(),
+            AgentRequestRoutePlugin::<AgentSpaceDelete>::default(),
         ))
-        .add_agent_request::<AgentSpaceCreate>()
-        .add_agent_request::<AgentSpaceRename>()
-        .add_agent_request::<AgentSpaceDelete>()
         .add_systems(Update, (create, rename, delete).after(AgentRequestRouteSet));
     }
 }

@@ -5,7 +5,7 @@ use vmux_api::open_target::PaneDirection;
 use vmux_api::protocol::AgentCommandResult;
 use vmux_ecs::LastActivatedAt;
 use vmux_ecs::agent::{
-    AgentCommandResponse, AgentRequestAppExt, AgentRequestMessage, AgentRequestRouteSet,
+    AgentCommandResponse, AgentRequestMessage, AgentRequestRoutePlugin, AgentRequestRouteSet,
     CommandOrigin,
 };
 use vmux_ecs::browser::{BrowserAuthTarget, BrowserOpenRequest, BrowserSource};
@@ -20,20 +20,22 @@ pub(in crate::host) struct BrowserOpenPlugin;
 
 impl Plugin for BrowserOpenPlugin {
     fn build(&self, app: &mut App) {
-        app.add_plugins(super::super::authentication::AuthenticationPlugin)
-            .add_agent_request::<AgentOpenBrowser>()
-            .add_message::<PageOpenRequest>()
-            .add_message::<BrowserOpenRequest>()
-            .add_message::<OpenBesideRequest>()
-            .add_message::<AgentCommandResponse>()
-            .add_plugins(UiIpcEventPlugin::<(OpenExternalBrowserRequest,)>::default())
-            .add_observer(on_external)
-            .add_systems(
-                Update,
-                (open, from_page)
-                    .in_set(vmux_ecs::agent::AgentRequestApplySet)
-                    .after(AgentRequestRouteSet),
-            );
+        app.add_plugins((
+            super::super::authentication::AuthenticationPlugin,
+            AgentRequestRoutePlugin::<AgentOpenBrowser>::default(),
+        ))
+        .add_message::<PageOpenRequest>()
+        .add_message::<BrowserOpenRequest>()
+        .add_message::<OpenBesideRequest>()
+        .add_message::<AgentCommandResponse>()
+        .add_plugins(UiIpcEventPlugin::<(OpenExternalBrowserRequest,)>::default())
+        .add_observer(on_external)
+        .add_systems(
+            Update,
+            (open, from_page)
+                .in_set(vmux_ecs::agent::AgentRequestApplySet)
+                .after(AgentRequestRouteSet),
+        );
     }
 }
 

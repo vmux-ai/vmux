@@ -7,11 +7,22 @@ use crate::{
     Uuid, WorkspaceKind,
 };
 
+#[derive(Resource)]
+struct PrimitivesInstalled;
+
 pub struct PrimitivesPlugin;
 
 impl Plugin for PrimitivesPlugin {
+    fn is_unique(&self) -> bool {
+        false
+    }
+
     fn build(&self, app: &mut App) {
-        app.add_plugins((TimestampPlugin, PipelinePlugin))
+        if app.world().contains_resource::<PrimitivesInstalled>() {
+            return;
+        }
+        app.insert_resource(PrimitivesInstalled)
+            .add_plugins((TimestampPlugin, PipelinePlugin))
             .register_type::<Cwd>()
             .register_type::<FilePath>()
             .register_type::<ContentDigest>()

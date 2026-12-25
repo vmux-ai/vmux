@@ -4,8 +4,8 @@ use vmux_api::protocol::{AgentCommandResult, ProcessId};
 use vmux_api::target::TargetSpec;
 use vmux_ecs::AgentOpenBeside;
 use vmux_ecs::agent::{
-    AgentCommandResponse, AgentRequestAppExt, AgentRequestApplySet, AgentRequestBlocked,
-    AgentRequestMessage, AgentRequestRouteSet,
+    AgentCommandResponse, AgentRequestApplySet, AgentRequestBlocked, AgentRequestMessage,
+    AgentRequestRoutePlugin, AgentRequestRouteSet,
 };
 
 use crate::stack::FocusedStack;
@@ -42,23 +42,25 @@ pub(super) struct LayoutAgentPlugin;
 
 impl Plugin for LayoutAgentPlugin {
     fn build(&self, app: &mut App) {
-        app.add_agent_request::<AgentFocusPane>()
-            .add_agent_request::<AgentUpdateLayout>()
-            .add_agent_request::<AgentOpenBeside>()
-            .add_agent_request::<AgentSelectTab>()
-            .add_message::<FocusPaneRequest>()
-            .add_systems(
-                Update,
-                (
-                    request_focus,
-                    focus_pane,
-                    select_tab,
-                    update.before(crate::apply::Accept),
-                )
-                    .chain()
-                    .after(AgentRequestRouteSet),
+        app.add_plugins((
+            AgentRequestRoutePlugin::<AgentFocusPane>::default(),
+            AgentRequestRoutePlugin::<AgentUpdateLayout>::default(),
+            AgentRequestRoutePlugin::<AgentOpenBeside>::default(),
+            AgentRequestRoutePlugin::<AgentSelectTab>::default(),
+        ))
+        .add_message::<FocusPaneRequest>()
+        .add_systems(
+            Update,
+            (
+                request_focus,
+                focus_pane,
+                select_tab,
+                update.before(crate::apply::Accept),
             )
-            .add_systems(Update, open_beside.in_set(AgentRequestApplySet));
+                .chain()
+                .after(AgentRequestRouteSet),
+        )
+        .add_systems(Update, open_beside.in_set(AgentRequestApplySet));
     }
 }
 

@@ -8,7 +8,7 @@ use vmux_api::protocol::{
 };
 use vmux_api::service::ServiceMessageVariant;
 use vmux_ecs::ToolQuerySet;
-use vmux_ecs::service::{ServiceMessageAppExt, ServiceMessageSet, ServiceRequest};
+use vmux_ecs::service::{ServiceMessagePlugin, ServiceMessageSet, ServiceRequest};
 
 #[vmux_api::agent(Eq)]
 pub struct AgentWorkingDirectory {
@@ -32,7 +32,7 @@ impl Plugin for ToolQueryRuntimePlugin {
         {
             return;
         }
-        app.add_service_message::<ToolQueryRequest>()
+        app.add_plugins(ServiceMessagePlugin::<ToolQueryRequest>::default())
             .add_message::<ToolQueryHandled>()
             .add_message::<ServiceRequest>()
             .configure_sets(

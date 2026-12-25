@@ -4,7 +4,7 @@ use serde_json::json;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 use vmux_ecs::Active;
-use vmux_test::{TestAppExt, TestTempDir};
+use vmux_test::{TestDriver, TestTempDir};
 
 struct Fixture {
     app: App,
@@ -30,8 +30,7 @@ impl Fixture {
         };
         value.install();
         let file_entity = value.file;
-        value
-            .app
+        TestDriver(&mut value.app)
             .drive_until(Duration::from_secs(8), |world| {
                 let file = world.get::<File>(file_entity).unwrap();
                 file.loaded || file.read_failed

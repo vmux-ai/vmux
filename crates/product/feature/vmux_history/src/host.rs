@@ -8,7 +8,7 @@ pub use vmux_ecs::event::HistoryOpenIntent;
 #[cfg(feature = "host")]
 use vmux_ecs::page::HostedPage;
 #[cfg(feature = "host")]
-use vmux_ecs::store::StoreAppExt;
+use vmux_ecs::store::WorkspaceStoredPlugin;
 #[cfg(feature = "host")]
 use vmux_ecs::{LastVisitedAt, TransitionType, Url, Visit, VisitCount, VisitedUrl};
 #[cfg(feature = "host")]
@@ -29,13 +29,15 @@ pub struct HistoryPlugin;
 #[cfg(feature = "host")]
 impl Plugin for HistoryPlugin {
     fn build(&self, app: &mut App) {
-        app.add_plugins(FeaturePlugin::new(crate::Feature::MANIFEST))
-            .register_stored::<Visit>()
-            .register_stored::<Url>()
-            .register_stored::<VisitCount>()
-            .register_stored::<LastVisitedAt>()
-            .register_stored::<VisitedUrl>()
-            .register_stored::<TransitionType>();
+        app.add_plugins((
+            FeaturePlugin::new(crate::Feature::MANIFEST),
+            WorkspaceStoredPlugin::<Visit>::default(),
+            WorkspaceStoredPlugin::<Url>::default(),
+            WorkspaceStoredPlugin::<VisitCount>::default(),
+            WorkspaceStoredPlugin::<LastVisitedAt>::default(),
+            WorkspaceStoredPlugin::<VisitedUrl>::default(),
+            WorkspaceStoredPlugin::<TransitionType>::default(),
+        ));
         #[cfg(feature = "ui")]
         app.add_plugins(crate::ui::HistoryPage::plugin());
         app.add_plugins(

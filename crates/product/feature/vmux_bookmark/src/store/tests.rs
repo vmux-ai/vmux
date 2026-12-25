@@ -2,7 +2,7 @@ use super::*;
 use bevy_app::{PostUpdate, Update};
 use vmux_api::PageIcon;
 use vmux_api::bookmark::BookmarkFolderSettings;
-use vmux_test::{TestAppExt, TestCorePlugins, TestTempDir};
+use vmux_test::{TestCorePlugins, TestDriver, TestTempDir};
 
 fn store_app() -> App {
     let mut app = App::new();
@@ -35,7 +35,7 @@ fn unsupported_icons_do_not_prevent_saved_bookmarks_from_loading() {
         .add_observer(load_on::<LoadWorld<BookmarkFilter>>);
     let load = BookmarkFile(&path).load().unwrap();
     app.world_mut().commands().trigger_load(load);
-    app.update_n(2);
+    TestDriver(&mut app).update_n(2);
     let mut pins = app
         .world_mut()
         .query_filtered::<(&Uuid, &PageMetadata), With<Pin>>();
@@ -51,7 +51,7 @@ fn failed_bookmark_write_retries_after_storage_recovers_without_a_new_edit() {
     let directory = TestTempDir::new("vmux-bm-retry").unwrap();
     let path = directory.create_dir("bookmarks.ron").unwrap();
     let mut app = App::new();
-    app.init_test_harness(1_700_000_000_000);
+    TestDriver(&mut app).init_harness(1_700_000_000_000);
     app.add_plugins((
         bevy_app::TaskPoolPlugin::default(),
         bevy_asset::AssetPlugin::default(),
@@ -88,7 +88,7 @@ fn failed_bookmark_write_retries_after_storage_recovers_without_a_new_edit() {
             .is_some()
     );
     std::fs::remove_dir(&path).unwrap();
-    app.advance(Duration::from_secs(60));
+    TestDriver(&mut app).advance(Duration::from_secs(60));
     assert!(path.is_file());
     let state = app.world().get::<State>(store).unwrap();
     assert!(state.dirty.is_none());
@@ -139,7 +139,7 @@ fn save_then_load_round_trips_bookmarks_and_excludes_save_entities() {
             c.trigger_save(s);
         },
     );
-    save_app.update_n(2);
+    TestDriver(&mut save_app).update_n(2);
 
     assert!(path.exists(), "bookmarks.ron written");
     let ron = std::fs::read_to_string(&path).unwrap();
@@ -156,7 +156,7 @@ fn save_then_load_round_trips_bookmarks_and_excludes_save_entities() {
     load_app.add_systems(Update, move |mut c: Commands| {
         c.trigger_load(LoadWorld::<BookmarkFilter>::from_file(p2.clone()));
     });
-    load_app.update_n(2);
+    TestDriver(&mut load_app).update_n(2);
 
     let bookmarks = load_app
         .world_mut()
@@ -469,7 +469,7 @@ fn existing_bookmark_store_receives_missing_defaults() {
             commands.trigger_save(save);
         },
     );
-    save_app.update_n(2);
+    TestDriver(&mut save_app).update_n(2);
 
     let defaults = BookmarkDefaults {
         urls: vec!["vmux://start/".into(), "vmux://terminal/".into()],
@@ -502,7 +502,7 @@ fn existing_bookmark_store_receives_missing_defaults() {
         .world_mut()
         .commands()
         .trigger_load(LoadWorld::<BookmarkFilter>::from_file(path));
-    load_app.update_n(2);
+    TestDriver(&mut load_app).update_n(2);
 
     assert!(load_app.world().get::<Ready>(store).is_some());
     assert!(load_app.world().get::<Loading>(store).is_none());

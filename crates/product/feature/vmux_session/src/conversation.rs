@@ -4,7 +4,7 @@ use bevy_app::{App, Plugin, PostUpdate, Update};
 use bevy_ecs::prelude::*;
 use vmux_api::service::ServiceMessageSet;
 use vmux_api::session::{MemberId, MemberKind, MemberRole};
-use vmux_ecs::store::StoreAppExt;
+use vmux_ecs::store::WorkspaceStoredPlugin;
 use vmux_ecs::{IdentityIndexPlugin, IdentityIndexSet, Order, SessionSet};
 
 use history_index::AcceptedReads;
@@ -68,26 +68,30 @@ impl Plugin for ConversationPlugin {
             .add_message::<ConversationAppendReceived>()
             .add_message::<OperationReceived>()
             .add_message::<OperationCommitted>()
-            .register_stored::<Document>()
-            .register_stored::<DocumentKind>()
-            .register_stored::<ConversationEvent>()
-            .register_stored::<EventIdentity>()
-            .register_stored::<MessageContent>()
-            .register_stored::<MaterializedEvent>()
-            .register_stored::<SnapshotEvent>()
+            .add_plugins((
+                WorkspaceStoredPlugin::<Document>::default(),
+                WorkspaceStoredPlugin::<DocumentKind>::default(),
+                WorkspaceStoredPlugin::<ConversationEvent>::default(),
+                WorkspaceStoredPlugin::<EventIdentity>::default(),
+                WorkspaceStoredPlugin::<MessageContent>::default(),
+                WorkspaceStoredPlugin::<MaterializedEvent>::default(),
+                WorkspaceStoredPlugin::<SnapshotEvent>::default(),
+            ))
             .register_type::<MessageDelivery>()
             .register_type::<NativeFileAlias>()
-            .register_stored::<NativeAlias>()
-            .register_stored::<FileHistory>()
-            .register_stored::<ReplayAlias>()
-            .register_stored::<SourceBlock>()
-            .register_stored::<TargetBlock>()
-            .register_stored::<ImportedEvent>()
-            .register_stored::<OperationEvent>()
-            .register_stored::<Retired>()
-            .register_stored::<ProviderKind>()
-            .register_stored::<ProviderSessionId>()
-            .register_stored::<Order>()
+            .add_plugins((
+                WorkspaceStoredPlugin::<NativeAlias>::default(),
+                WorkspaceStoredPlugin::<FileHistory>::default(),
+                WorkspaceStoredPlugin::<ReplayAlias>::default(),
+                WorkspaceStoredPlugin::<SourceBlock>::default(),
+                WorkspaceStoredPlugin::<TargetBlock>::default(),
+                WorkspaceStoredPlugin::<ImportedEvent>::default(),
+                WorkspaceStoredPlugin::<OperationEvent>::default(),
+                WorkspaceStoredPlugin::<Retired>::default(),
+                WorkspaceStoredPlugin::<ProviderKind>::default(),
+                WorkspaceStoredPlugin::<ProviderSessionId>::default(),
+                WorkspaceStoredPlugin::<Order>::default(),
+            ))
             .add_observer(sync_agent)
             .add_systems(
                 Update,

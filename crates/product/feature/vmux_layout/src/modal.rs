@@ -2,7 +2,7 @@ use bevy_app::{App, Plugin, PostUpdate, Update};
 use bevy_ecs::prelude::*;
 use bevy_math::Vec2;
 use bevy_reflect::Reflect;
-use vmux_ecs::types::AppExt;
+use vmux_ecs::types::TypesPlugin;
 
 use positioning::OverlayPositioningPlugin;
 use state::OverlayStatePlugin;
@@ -30,7 +30,7 @@ pub struct OverlayPlugin;
 
 impl Plugin for OverlayPlugin {
     fn build(&self, app: &mut App) {
-        app.register_types::<Self>()
+        app.add_plugins(TypesPlugin::<Self>::default())
             .add_message::<OpenOverlay>()
             .add_message::<CloseOverlay>()
             .add_message::<DismissTopOverlay>()

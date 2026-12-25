@@ -15,16 +15,18 @@ pub use file_store::{
     FileLoadRequest, FileLoadResult, FileSaveRequest, FileSaveResult, FileStoreCodec,
     FileStoreError, FileStorePlugin, FileStoreSet, StoreScope, StoreTicket, StoreTicketClock,
 };
+pub use register::RegisterDomainPlugin;
 pub use schema::{Schema, SchemaPlugin, StoreDomain, Types};
 pub use state::{Phase, State};
-pub use track::StoreAppExt;
+pub use track::TrackDomainPlugin;
 pub use validate::{
     ReflectStoreValidator, RestoreValidationError, RestoreValidator, RestoreValidatorKind,
-    RestoreValidatorOps, StoreValidator, StoreValidators,
+    RestoreValidatorOps, StoreValidator, StoreValidatorPlugin, StoreValidators,
 };
 
 mod autosave;
 mod file_store;
+mod register;
 mod schema;
 mod state;
 #[cfg(test)]

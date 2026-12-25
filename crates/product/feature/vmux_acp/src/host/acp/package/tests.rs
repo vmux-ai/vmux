@@ -13,7 +13,7 @@ use vmux_artifact::activation_io::{
 use vmux_artifact::http::{ArtifactHttpPlugin, Get, GetOutcome};
 use vmux_ecs::{OperationBundle, OperationRetained};
 use vmux_job::{BlockingSubmit, BlockingTaskPlugin, Lane};
-use vmux_test::{TestAppExt, TestJobWake, TestTempDir};
+use vmux_test::{TestDriver, TestJobWake, TestTempDir};
 
 use super::super::registry::{BinaryTarget, Distribution, PackageDist};
 use super::jobs::{Staging, StagingTransfer};
@@ -148,7 +148,7 @@ impl Fixture {
 
     fn finish(&mut self) {
         let operation = self.operation;
-        self.app
+        TestDriver(&mut self.app)
             .drive_until(Duration::from_secs(10), |world| {
                 world.get::<Released>(operation).is_some() || world.get_entity(operation).is_err()
             })

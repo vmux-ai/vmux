@@ -132,10 +132,10 @@ fn saved_history_is_available_before_replay_and_replaced_without_duplicates() {
             AssetPlugin::default(),
             vmux_ecs::PrimitivesPlugin,
             crate::history::HistoryPlugin,
+            WorkspaceStoredPlugin::<Session>::default(),
+            WorkspaceStoredPlugin::<SessionId>::default(),
+            WorkspaceStoredPlugin::<CreatedAt>::default(),
         ))
-        .register_stored::<Session>()
-        .register_stored::<SessionId>()
-        .register_stored::<CreatedAt>()
         .add_observer(moonshine_save::save::save_on_default_event);
     let session = source.world_mut().spawn((Session, id.clone())).id();
     source.world_mut().write_message(SnapshotReceived {
@@ -169,10 +169,10 @@ fn saved_history_is_available_before_replay_and_replaced_without_duplicates() {
             AssetPlugin::default(),
             vmux_ecs::PrimitivesPlugin,
             crate::history::HistoryPlugin,
+            WorkspaceStoredPlugin::<Session>::default(),
+            WorkspaceStoredPlugin::<SessionId>::default(),
+            WorkspaceStoredPlugin::<CreatedAt>::default(),
         ))
-        .register_stored::<Session>()
-        .register_stored::<SessionId>()
-        .register_stored::<CreatedAt>()
         .add_observer(moonshine_save::load::load_on_default_event);
     restored.update();
     restored

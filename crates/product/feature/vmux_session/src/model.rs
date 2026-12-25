@@ -8,7 +8,7 @@ use bevy_ecs::prelude::*;
 #[cfg(host)]
 use vmux_api::session::SessionId;
 #[cfg(host)]
-use vmux_ecs::store::StoreAppExt;
+use vmux_ecs::store::WorkspaceStoredPlugin;
 #[cfg(host)]
 use vmux_ecs::{
     ActivateRequest, ArchivedAt, EntityTarget, ExternalIdentityIndexPlugin,
@@ -91,22 +91,26 @@ impl Plugin for EntityPlugin {
                     .in_set(crate::mutation::ReceiveSet),
             ),
         )
-        .register_stored::<Session>()
-        .register_stored::<SetupPending>()
-        .register_stored::<SessionId>()
-        .register_stored::<AgentId>()
-        .register_stored::<ProviderStage>()
-        .register_stored::<ProviderArchive>()
-        .register_stored::<ProviderSessionTombstone>()
-        .register_stored::<SourceUpdatedAt>()
-        .register_stored::<ProviderKind>()
-        .register_stored::<ProviderSessionId>()
-        .register_stored::<AgentConversationTitle>()
-        .register_stored::<TitlePending>()
-        .register_stored::<InitialPromptSubmitted>()
-        .register_stored::<SessionMcpScope>()
-        .register_stored::<LiveViewPolicy>()
-        .register_stored::<LocalTask>()
+        .add_plugins((
+            WorkspaceStoredPlugin::<Session>::default(),
+            WorkspaceStoredPlugin::<SetupPending>::default(),
+            WorkspaceStoredPlugin::<SessionId>::default(),
+            WorkspaceStoredPlugin::<AgentId>::default(),
+            WorkspaceStoredPlugin::<ProviderStage>::default(),
+            WorkspaceStoredPlugin::<ProviderArchive>::default(),
+            WorkspaceStoredPlugin::<ProviderSessionTombstone>::default(),
+            WorkspaceStoredPlugin::<SourceUpdatedAt>::default(),
+        ))
+        .add_plugins((
+            WorkspaceStoredPlugin::<ProviderKind>::default(),
+            WorkspaceStoredPlugin::<ProviderSessionId>::default(),
+            WorkspaceStoredPlugin::<AgentConversationTitle>::default(),
+            WorkspaceStoredPlugin::<TitlePending>::default(),
+            WorkspaceStoredPlugin::<InitialPromptSubmitted>::default(),
+            WorkspaceStoredPlugin::<SessionMcpScope>::default(),
+            WorkspaceStoredPlugin::<LiveViewPolicy>::default(),
+            WorkspaceStoredPlugin::<LocalTask>::default(),
+        ))
         .add_message::<CreateRequest>()
         .add_observer(activate)
         .add_systems(Update, create.in_set(CreateSet))

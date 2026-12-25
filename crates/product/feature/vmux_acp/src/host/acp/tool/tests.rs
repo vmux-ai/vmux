@@ -9,7 +9,7 @@ use vmux_artifact::package_path::PackageName;
 use vmux_artifact::store::PackageStore;
 use vmux_ecs::profile::{ActiveProfile, Profile, ProfileDirectories, ProfilePaths};
 use vmux_ecs::{OperationBundle, OperationRetained};
-use vmux_test::{TestAppExt, TestJobWake, TestTempDir};
+use vmux_test::{TestDriver, TestJobWake, TestTempDir};
 use vmux_tool::state::ToolAdoptRequest;
 use vmux_tool::{ToolOperationFailed, ToolOperationSucceeded};
 
@@ -229,18 +229,18 @@ impl Fixture {
     }
 
     fn configured(&mut self) {
-        self.app
+        TestDriver(&mut self.app)
             .drive_until(Duration::from_secs(3), |world| {
                 !world.resource::<Effects>().configured.is_empty()
             })
             .expect("configuration was not requested");
-        self.app.update_n(3);
+        TestDriver(&mut self.app).update_n(3);
     }
 
     fn finish(&mut self) {
         self.gate.take();
         let operation = self.operation;
-        self.app
+        TestDriver(&mut self.app)
             .drive_until(Duration::from_secs(3), |world| {
                 world.get::<Selection>(operation).is_none()
             })

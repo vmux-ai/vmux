@@ -3,7 +3,7 @@ use std::time::Duration;
 use super::*;
 use crate::graph::KnowledgeNote;
 use crate::{KnowledgeIndex, MaterializeKnowledge, RawSnapshot};
-use vmux_test::{TestAppExt, TestTempDir};
+use vmux_test::{TestDriver, TestTempDir};
 
 #[derive(Resource, Default)]
 struct Completed(Option<Result<(), String>>);
@@ -91,7 +91,7 @@ impl RenameFixture {
     }
 
     fn finish(&mut self) -> Result<(), String> {
-        let _ = self.app.drive_until(Duration::from_secs(3), |world| {
+        let _ = TestDriver(&mut self.app).drive_until(Duration::from_secs(3), |world| {
             world.resource::<Completed>().0.is_some()
         });
         assert_eq!(

@@ -403,7 +403,7 @@ mod scheduling_tests {
     use super::*;
     use crate::snapshot::{ExtEntry, Index};
     use vmux_ecs::profile::{ActiveProfile, ProfileDirectories, ProfilePaths};
-    use vmux_test::{TestAppExt, TestCorePlugins};
+    use vmux_test::{TestCorePlugins, TestDriver};
 
     #[derive(Resource)]
     struct PendingPin(bool);
@@ -471,7 +471,7 @@ mod scheduling_tests {
         app.update();
         app.world_mut().resource_mut::<PendingPin>().0 = true;
         app.update();
-        let writes = app.drain_messages::<crate::WriteTaskRequest>();
+        let writes = TestDriver(&mut app).drain_messages::<crate::WriteTaskRequest>();
         assert_eq!(writes.len(), 1);
         assert!(
             writes[0].snapshot.entries[0].pinned_for(vmux_ecs::profile::Profile::current().id())

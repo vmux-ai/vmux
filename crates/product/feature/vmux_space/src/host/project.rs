@@ -2,7 +2,7 @@ use crate::settings::{SpaceConfig, SpaceKey, SpaceOverrides, SpaceProject};
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
 use vmux_ecs::event::{ProjectRow, ProjectRowKind};
-use vmux_ecs::store::StoreAppExt;
+use vmux_ecs::store::WorkspaceStoredPlugin;
 use vmux_layout::space::{FocusedSpace, Space, SpaceHierarchy, SpaceId};
 
 use super::project_projection::SpaceProjectProjectionPlugin;
@@ -21,14 +21,13 @@ pub struct SpaceProjectPlugin;
 
 impl Plugin for SpaceProjectPlugin {
     fn build(&self, app: &mut App) {
-        app.init_resource::<vmux_git::GitRuntime>()
-            .register_stored::<ExpandedProjectDirs>()
-            .add_plugins((
-                SpaceProjectProjectionPlugin,
-                ProjectCatalogPlugin,
-                ProjectOutlinePlugin,
-                ProjectDiscoveryPlugin,
-            ));
+        app.init_resource::<vmux_git::GitRuntime>().add_plugins((
+            WorkspaceStoredPlugin::<ExpandedProjectDirs>::default(),
+            SpaceProjectProjectionPlugin,
+            ProjectCatalogPlugin,
+            ProjectOutlinePlugin,
+            ProjectDiscoveryPlugin,
+        ));
     }
 }
 

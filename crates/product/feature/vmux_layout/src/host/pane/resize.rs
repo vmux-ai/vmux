@@ -6,7 +6,7 @@ use bevy::{
 use command::CommandResizePlugin;
 use moonshine_save::prelude::*;
 use pointer::PointerResizePlugin;
-use vmux_ecs::store::StoreAppExt;
+use vmux_ecs::store::WorkspaceStoredPlugin;
 use vmux_flex::prelude::*;
 
 use super::{OverlayInput, Pane, PaneSplit, PaneSplitDirection, ResizeRequest};
@@ -29,8 +29,11 @@ impl Plugin for ResizePlugin {
     fn build(&self, app: &mut App) {
         app.add_message::<ResizeRequest>()
             .register_required_components::<PaneSize, Save>()
-            .register_stored::<PaneSize>()
-            .add_plugins((CommandResizePlugin, PointerResizePlugin))
+            .add_plugins((
+                WorkspaceStoredPlugin::<PaneSize>::default(),
+                CommandResizePlugin,
+                PointerResizePlugin,
+            ))
             .add_systems(Last, publish_masks.in_set(vmux_ecs::PointerSet::Publish))
             .add_systems(PostUpdate, sync_split_gaps);
     }

@@ -3,7 +3,7 @@ use bevy_tasks::TaskPoolBuilder;
 use std::fs;
 use std::os::unix::fs::PermissionsExt;
 use std::time::{Duration, Instant};
-use vmux_test::{TestAppExt, TestTempDir};
+use vmux_test::{TestDriver, TestTempDir};
 
 struct Fixture {
     app: App,
@@ -93,7 +93,7 @@ exit 1
     }
 
     fn wait(&mut self, ready: impl FnMut(&World) -> bool) {
-        self.app
+        TestDriver(&mut self.app)
             .drive_until(Duration::from_secs(5), ready)
             .expect("attachment did not reach the expected observable state");
     }
@@ -233,10 +233,11 @@ done
             std::thread::sleep(Duration::from_millis(5));
         }
         self.directory.write_file("release-pixels", "").unwrap();
-        app.drive_until(Duration::from_secs(15), |world| {
-            world.get::<Pixels>(first).is_some() && world.get::<Pixels>(second).is_some()
-        })
-        .expect("pixel reads did not complete");
+        TestDriver(&mut app)
+            .drive_until(Duration::from_secs(15), |world| {
+                world.get::<Pixels>(first).is_some() && world.get::<Pixels>(second).is_some()
+            })
+            .expect("pixel reads did not complete");
         let results = [
             app.world().get::<Pixels>(first).unwrap().0,
             app.world().get::<Pixels>(second).unwrap().0,
@@ -368,7 +369,7 @@ fn replacing_a_route_retains_accepted_io_until_drain_and_rejects_its_result() {
         .get_mut::<PageMetadata>(page)
         .unwrap()
         .url = "vmux://simulator/ios/10.0".to_owned();
-    fixture.app.update_n(3);
+    TestDriver(&mut fixture.app).update_n(3);
     assert_eq!(fixture.operation(page), old);
     assert_eq!(
         fixture.app.world().get::<OperationState>(old),

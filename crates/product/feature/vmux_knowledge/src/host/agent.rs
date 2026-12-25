@@ -4,7 +4,7 @@ use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
 use vmux_api::protocol::{AgentCommandResult, ProcessId};
 use vmux_ecs::agent::{
-    AgentCommandResponse, AgentRequestAppExt, AgentRequestMessage, AgentRequestRouteSet,
+    AgentCommandResponse, AgentRequestMessage, AgentRequestRoutePlugin, AgentRequestRouteSet,
 };
 
 #[vmux_api::agent]
@@ -56,34 +56,36 @@ pub(super) struct KnowledgeAgentPlugin;
 
 impl Plugin for KnowledgeAgentPlugin {
     fn build(&self, app: &mut App) {
-        app.add_agent_request::<AgentListKnowledge>()
-            .add_agent_request::<AgentOutlineKnowledge>()
-            .add_agent_request::<AgentSearchKnowledge>()
-            .add_agent_request::<AgentReadKnowledge>()
-            .add_agent_request::<AgentWriteKnowledge>()
-            .add_agent_request::<AgentPatchKnowledge>()
-            .add_systems(
-                Update,
-                (
-                    list.pipe(send_responses)
-                        .run_if(on_message::<AgentRequestMessage<AgentListKnowledge>>),
-                    outline
-                        .pipe(send_responses)
-                        .run_if(on_message::<AgentRequestMessage<AgentOutlineKnowledge>>),
-                    search
-                        .pipe(send_responses)
-                        .run_if(on_message::<AgentRequestMessage<AgentSearchKnowledge>>),
-                    read.pipe(send_responses)
-                        .run_if(on_message::<AgentRequestMessage<AgentReadKnowledge>>),
-                    write
-                        .pipe(send_responses)
-                        .run_if(on_message::<AgentRequestMessage<AgentWriteKnowledge>>),
-                    patch
-                        .pipe(send_responses)
-                        .run_if(on_message::<AgentRequestMessage<AgentPatchKnowledge>>),
-                )
-                    .after(AgentRequestRouteSet),
-            );
+        app.add_plugins((
+            AgentRequestRoutePlugin::<AgentListKnowledge>::default(),
+            AgentRequestRoutePlugin::<AgentOutlineKnowledge>::default(),
+            AgentRequestRoutePlugin::<AgentSearchKnowledge>::default(),
+            AgentRequestRoutePlugin::<AgentReadKnowledge>::default(),
+            AgentRequestRoutePlugin::<AgentWriteKnowledge>::default(),
+            AgentRequestRoutePlugin::<AgentPatchKnowledge>::default(),
+        ))
+        .add_systems(
+            Update,
+            (
+                list.pipe(send_responses)
+                    .run_if(on_message::<AgentRequestMessage<AgentListKnowledge>>),
+                outline
+                    .pipe(send_responses)
+                    .run_if(on_message::<AgentRequestMessage<AgentOutlineKnowledge>>),
+                search
+                    .pipe(send_responses)
+                    .run_if(on_message::<AgentRequestMessage<AgentSearchKnowledge>>),
+                read.pipe(send_responses)
+                    .run_if(on_message::<AgentRequestMessage<AgentReadKnowledge>>),
+                write
+                    .pipe(send_responses)
+                    .run_if(on_message::<AgentRequestMessage<AgentWriteKnowledge>>),
+                patch
+                    .pipe(send_responses)
+                    .run_if(on_message::<AgentRequestMessage<AgentPatchKnowledge>>),
+            )
+                .after(AgentRequestRouteSet),
+        );
     }
 }
 
@@ -472,7 +474,7 @@ mod tests {
     };
     use vmux_api::protocol::AgentRequestId;
     use vmux_ecs::agent::{AgentReply, CommandOrigin};
-    use vmux_test::{TestAppExt, TestTempDir};
+    use vmux_test::{TestDriver, TestTempDir};
 
     #[test]
     fn read_knowledge_handles_empty_note_without_panicking() {
@@ -528,7 +530,7 @@ mod tests {
             });
         app.update();
 
-        let responses = app.drain_messages::<AgentCommandResponse>();
+        let responses = TestDriver(&mut app).drain_messages::<AgentCommandResponse>();
         assert_eq!(responses.len(), 2);
         assert!(matches!(
             &responses[0].result,

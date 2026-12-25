@@ -3,7 +3,7 @@ use std::time::Duration;
 
 use bevy_time::TimeUpdateStrategy;
 use vmux_ecs::Visit;
-use vmux_ecs::store::{State, StoreAppExt};
+use vmux_ecs::store::{State, WorkspaceStoredPlugin};
 use vmux_ecs::{ArchivedPage, CreatedAt, Cwd, Operation, Order, PrimitivesPlugin};
 use vmux_layout::tab::{Tab, TabWorkspace, TabWorktree};
 use vmux_path::AtomicFile;
@@ -463,7 +463,9 @@ fn background_serialization_keeps_input_available_and_preserves_edits_made_durin
     let mut fixture = WorkspaceSaveFixture::new("background-save");
     std::fs::write(&fixture.path, "previous complete snapshot").unwrap();
     let gate = Arc::new(SerializationGate::default());
-    fixture.app.register_stored::<BlockingValue>();
+    fixture
+        .app
+        .add_plugins(WorkspaceStoredPlugin::<BlockingValue>::default());
     {
         let mut filter = fixture
             .app
@@ -547,8 +549,10 @@ fn background_serialization_keeps_input_available_and_preserves_edits_made_durin
 #[test]
 fn adding_archived_page_marks_store_dirty() {
     let mut app = App::new();
-    app.add_plugins(AutoSavePlugin::<WorkspaceStore>::default())
-        .register_stored::<ArchivedPage>();
+    app.add_plugins((
+        AutoSavePlugin::<WorkspaceStore>::default(),
+        WorkspaceStoredPlugin::<ArchivedPage>::default(),
+    ));
     let auto_save = app
         .world_mut()
         .spawn(AutoSave::<WorkspaceStore>::default())
@@ -599,8 +603,10 @@ fn unchanged_saved_names_do_not_restart_autosave() {
 #[test]
 fn adding_visit_marks_store_dirty() {
     let mut app = App::new();
-    app.add_plugins(AutoSavePlugin::<WorkspaceStore>::default())
-        .register_stored::<Visit>();
+    app.add_plugins((
+        AutoSavePlugin::<WorkspaceStore>::default(),
+        WorkspaceStoredPlugin::<Visit>::default(),
+    ));
     let auto_save = app
         .world_mut()
         .spawn(AutoSave::<WorkspaceStore>::default())
@@ -618,8 +624,10 @@ fn adding_visit_marks_store_dirty() {
 #[test]
 fn changing_tab_startup_dir_marks_store_dirty() {
     let mut app = App::new();
-    app.add_plugins(AutoSavePlugin::<WorkspaceStore>::default())
-        .register_stored::<Tab>();
+    app.add_plugins((
+        AutoSavePlugin::<WorkspaceStore>::default(),
+        WorkspaceStoredPlugin::<Tab>::default(),
+    ));
     let auto_save = app
         .world_mut()
         .spawn(AutoSave::<WorkspaceStore>::default())
@@ -644,8 +652,10 @@ fn changing_tab_startup_dir_marks_store_dirty() {
 #[test]
 fn adding_tab_workspace_marks_store_dirty() {
     let mut app = App::new();
-    app.add_plugins(AutoSavePlugin::<WorkspaceStore>::default())
-        .register_stored::<TabWorkspace>();
+    app.add_plugins((
+        AutoSavePlugin::<WorkspaceStore>::default(),
+        WorkspaceStoredPlugin::<TabWorkspace>::default(),
+    ));
     let auto_save = app
         .world_mut()
         .spawn(AutoSave::<WorkspaceStore>::default())
@@ -668,9 +678,11 @@ fn adding_tab_workspace_marks_store_dirty() {
 #[test]
 fn removing_tab_worktree_marks_store_dirty() {
     let mut app = App::new();
-    app.add_plugins(AutoSavePlugin::<WorkspaceStore>::default())
-        .register_stored::<Tab>()
-        .register_stored::<TabWorktree>();
+    app.add_plugins((
+        AutoSavePlugin::<WorkspaceStore>::default(),
+        WorkspaceStoredPlugin::<Tab>::default(),
+        WorkspaceStoredPlugin::<TabWorktree>::default(),
+    ));
     let auto_save = app
         .world_mut()
         .spawn(AutoSave::<WorkspaceStore>::default())

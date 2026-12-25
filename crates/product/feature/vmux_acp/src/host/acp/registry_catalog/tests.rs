@@ -1,4 +1,4 @@
-use vmux_test::TestAppExt;
+use vmux_test::TestDriver;
 
 use super::*;
 use crate::host::acp::{
@@ -377,8 +377,7 @@ fn retired_install_keeps_native_ownership_until_completion() {
     );
     release.send(()).unwrap();
     let job = fixture.job;
-    fixture
-        .app
+    TestDriver(&mut fixture.app)
         .drive_until(std::time::Duration::from_secs(5), |world| {
             world.get::<AcpInstallJob>(job).is_none()
         })

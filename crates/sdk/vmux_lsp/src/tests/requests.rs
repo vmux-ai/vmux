@@ -1,5 +1,5 @@
 use lsp_types::ServerCapabilities;
-use vmux_test::{TestAppExt, TestCorePlugins};
+use vmux_test::{TestCorePlugins, TestDriver};
 
 use super::{Harness, Probe};
 use crate::*;
@@ -36,7 +36,7 @@ fn replacing_one_owner_binding_does_not_resurrect_pending_or_retained_requests()
         harness.app.update();
         assert!(harness.app.world().get::<Response>(previous).is_none());
         if !retained {
-            harness.app.assert_operation_canceled(previous);
+            TestDriver(&mut harness.app).assert_operation(previous, OperationState::Canceled);
             assert_eq!(harness.probes[0].canceled(), [1]);
         }
         assert_ne!(
@@ -71,8 +71,8 @@ fn removing_one_root_cancels_its_wire_work_and_preserves_another_root() {
         .despawn();
     harness.probes[1].reply(serde_json::json!({ "result": "other root" }));
     harness.app.update();
-    harness.app.assert_operation_canceled(first);
-    harness.app.assert_operation_succeeded(second);
+    TestDriver(&mut harness.app).assert_operation(first, OperationState::Canceled);
+    TestDriver(&mut harness.app).assert_operation(second, OperationState::Succeeded);
     assert_eq!(harness.probes[0].canceled(), vec![1]);
     assert!(harness.probes[1].canceled().is_empty());
     assert!(harness.app.world().get::<Response>(first).is_none());
@@ -100,7 +100,7 @@ fn server_start_completion_and_stop_use_current_launch_identity() {
         ))
         .id();
     app.update();
-    let launches = app.drain_messages::<LaunchServer>();
+    let launches = TestDriver(&mut app).drain_messages::<LaunchServer>();
     assert_eq!(launches.len(), 1);
     let launch = &launches[0];
     app.world_mut()
@@ -111,10 +111,14 @@ fn server_start_completion_and_stop_use_current_launch_identity() {
         ));
     app.update();
     assert!(app.world().get::<Transport>(server).is_some());
-    app.assert_operation_succeeded(launch.operation);
+    TestDriver(&mut app).assert_operation(launch.operation, OperationState::Succeeded);
     app.world_mut().entity_mut(server).insert(StartServer);
     app.update();
-    assert!(app.drain_messages::<LaunchServer>().is_empty());
+    assert!(
+        TestDriver(&mut app)
+            .drain_messages::<LaunchServer>()
+            .is_empty()
+    );
     let document = app
         .world_mut()
         .spawn((
@@ -128,7 +132,7 @@ fn server_start_completion_and_stop_use_current_launch_identity() {
     assert!(app.world().get::<Transport>(server).is_none());
     assert!(app.world().get::<Stopped>(server).is_some());
     assert!(app.world().get_entity(document).is_err());
-    app.assert_operation_succeeded(launch.operation);
+    TestDriver(&mut app).assert_operation(launch.operation, OperationState::Succeeded);
 }
 
 #[test]
@@ -141,7 +145,7 @@ fn root_change_discards_startup_and_keeps_another_root_running() {
         .remove::<Transport>()
         .insert(StartServer);
     harness.app.update();
-    let launches = harness.app.drain_messages::<LaunchServer>();
+    let launches = TestDriver(&mut harness.app).drain_messages::<LaunchServer>();
     assert_eq!(launches.len(), 1);
     harness
         .app
@@ -187,7 +191,10 @@ fn canceled_startup_can_retry_without_completion_and_cannot_replace_the_new_star
             ))
             .id();
         app.update();
-        let old = app.drain_messages::<LaunchServer>().pop().unwrap();
+        let old = TestDriver(&mut app)
+            .drain_messages::<LaunchServer>()
+            .pop()
+            .unwrap();
         if stopped {
             app.world_mut().write_message(StopServer { server });
         } else {
@@ -198,7 +205,10 @@ fn canceled_startup_can_retry_without_completion_and_cannot_replace_the_new_star
         app.update();
         app.world_mut().entity_mut(server).insert(StartServer);
         app.update();
-        let new = app.drain_messages::<LaunchServer>().pop().unwrap();
+        let new = TestDriver(&mut app)
+            .drain_messages::<LaunchServer>()
+            .pop()
+            .unwrap();
         let old_operation = old.operation;
         let new_operation = new.operation;
         app.world_mut()
@@ -210,7 +220,7 @@ fn canceled_startup_can_retry_without_completion_and_cannot_replace_the_new_star
         app.update();
         assert!(app.world().get::<Transport>(server).is_none());
         assert_eq!(
-            app.operation_state(new_operation),
+            TestDriver(&mut app).operation_state(new_operation),
             Some(OperationState::Pending)
         );
         let transport = Probe::default().transport();
@@ -226,8 +236,8 @@ fn canceled_startup_can_retry_without_completion_and_cannot_replace_the_new_star
             app.world().get::<Transport>(server).unwrap().identity,
             identity
         );
-        app.assert_operation_canceled(old_operation);
-        app.assert_operation_succeeded(new_operation);
+        TestDriver(&mut app).assert_operation(old_operation, OperationState::Canceled);
+        TestDriver(&mut app).assert_operation(new_operation, OperationState::Succeeded);
     }
 }
 
@@ -373,7 +383,7 @@ fn replacing_a_transport_invalidates_pending_and_retained_responses() {
         assert_eq!(calls[1].0, "textDocument/definition");
         replacement.reply(serde_json::json!({ "result": "replacement" }));
         harness.app.update();
-        harness.app.assert_operation_succeeded(new);
+        TestDriver(&mut harness.app).assert_operation(new, OperationState::Succeeded);
         assert_eq!(
             harness.app.world().get::<Response>(new).unwrap().0["result"],
             "replacement"
@@ -404,7 +414,7 @@ fn completed_responses_are_invalidated_when_the_requesting_owner_rebinds() {
         .insert(DocumentBinding::new(replacement));
     harness.app.update();
     assert!(harness.app.world().get::<Response>(request).is_none());
-    harness.app.assert_operation_succeeded(request);
+    TestDriver(&mut harness.app).assert_operation(request, OperationState::Succeeded);
 }
 
 #[test]
@@ -418,7 +428,7 @@ fn explicit_null_error_field_in_json_rpc_response_succeeds() {
         "error": null
     }));
     harness.app.update();
-    harness.app.assert_operation_succeeded(request);
+    TestDriver(&mut harness.app).assert_operation(request, OperationState::Succeeded);
     assert_eq!(
         harness.app.world().get::<Response>(request).unwrap().0["result"]["ok"],
         true
@@ -514,7 +524,7 @@ fn stalled_request_times_out_via_deadline_clock_without_wall_clock_sleep() {
     );
     assert!(harness.app.world().get::<Request>(request).is_some());
 
-    harness.app.advance(Duration::from_secs(5));
+    TestDriver(&mut harness.app).advance(Duration::from_secs(5));
     harness.app.update();
 
     assert!(harness.app.world().get::<Request>(request).is_none());
@@ -525,7 +535,7 @@ fn stalled_request_times_out_via_deadline_clock_without_wall_clock_sleep() {
             .get::<Deadline<RequestTimeout>>(request)
             .is_none()
     );
-    harness.app.assert_operation_failed(request);
+    TestDriver(&mut harness.app).assert_operation(request, OperationState::Failed);
 }
 
 #[test]
@@ -542,11 +552,11 @@ fn request_timeout_ignores_wall_clock_sleep_and_fires_on_single_update_when_fake
     harness.app.update();
     assert!(harness.app.world().get::<Request>(request).is_some());
     assert!(matches!(
-        harness.app.operation_state(request),
+        TestDriver(&mut harness.app).operation_state(request),
         Some(OperationState::Pending | OperationState::Running)
     ));
 
-    harness.app.advance(Duration::from_millis(5));
+    TestDriver(&mut harness.app).advance(Duration::from_millis(5));
     assert!(harness.app.world().get::<Request>(request).is_none());
     assert!(
         harness
@@ -555,5 +565,5 @@ fn request_timeout_ignores_wall_clock_sleep_and_fires_on_single_update_when_fake
             .get::<Deadline<RequestTimeout>>(request)
             .is_none()
     );
-    harness.app.assert_operation_failed(request);
+    TestDriver(&mut harness.app).assert_operation(request, OperationState::Failed);
 }

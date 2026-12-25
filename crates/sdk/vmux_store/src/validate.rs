@@ -3,12 +3,69 @@ use std::collections::hash_map::DefaultHasher;
 use std::collections::{HashMap, HashSet};
 use std::fmt;
 use std::hash::{Hash, Hasher};
+use std::marker::PhantomData;
 
+use bevy_app::{App, Plugin};
 use bevy_ecs::prelude::*;
 use bevy_ecs::reflect::AppTypeRegistry;
 use bevy_ecs::system::SystemParam;
-use bevy_reflect::{FromReflect, PartialReflect, ReflectFromReflect, ReflectRef, TypeRegistry};
+use bevy_reflect::{
+    FromReflect, GetTypeRegistration, PartialReflect, Reflect, ReflectFromReflect, ReflectRef,
+    TypePath, TypeRegistry,
+};
 use bevy_world_serialization::{DynamicEntity, DynamicWorld};
+
+pub struct StoreValidatorPlugin<T> {
+    name: &'static str,
+    rejects: fn(&str) -> bool,
+    marker: PhantomData<fn() -> T>,
+}
+
+impl<T> StoreValidatorPlugin<T> {
+    pub const fn new(name: &'static str, rejects: fn(&str) -> bool) -> Self {
+        Self {
+            name,
+            rejects,
+            marker: PhantomData,
+        }
+    }
+}
+
+impl<T> Plugin for StoreValidatorPlugin<T>
+where
+    T: Reflect + TypePath + GetTypeRegistration + 'static,
+{
+    fn is_unique(&self) -> bool {
+        false
+    }
+
+    fn build(&self, app: &mut App) {
+        app.register_type::<T>();
+        let rule = TypeId::of::<T>();
+        if let Some(registration) = app
+            .world()
+            .resource::<AppTypeRegistry>()
+            .write()
+            .get_mut(rule)
+        {
+            registration.insert(ReflectStoreValidator::new(self.rejects));
+        }
+        let already_registered = app
+            .world_mut()
+            .query::<&StoreValidator>()
+            .iter(app.world())
+            .any(|validator| validator.rule == rule);
+        if !already_registered {
+            app.world_mut().spawn((
+                Name::new(self.name),
+                StoreValidator {
+                    name: self.name,
+                    rule,
+                },
+            ));
+        }
+    }
+}
 
 #[derive(Clone, Copy)]
 pub struct ReflectStoreValidator {

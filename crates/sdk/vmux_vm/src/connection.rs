@@ -388,7 +388,7 @@ fn shutdown(
 
 #[cfg(test)]
 mod tests {
-    use vmux_test::{TestAppExt, TestTempDir};
+    use vmux_test::{TestDriver, TestTempDir};
 
     use super::*;
     use crate::{EnginePlugin, SettingsIo};
@@ -415,19 +415,21 @@ mod tests {
         ));
         app.update();
         let client = std::thread::spawn(move || crate::EngineClient::new(settings).request_stop());
-        app.drive_until(Duration::from_secs(3), |world| {
-            world.get::<Phase>(engine) == Some(&Phase::Stopping)
-        })
-        .expect("stop request was not adopted by the supervisor");
+        TestDriver(&mut app)
+            .drive_until(Duration::from_secs(3), |world| {
+                world.get::<Phase>(engine) == Some(&Phase::Stopping)
+            })
+            .expect("stop request was not adopted by the supervisor");
         client.join().unwrap().unwrap();
         app.world_mut()
             .get_mut::<StopWindow>(engine)
             .unwrap()
             .deadline = Instant::now() - Duration::from_secs(1);
-        app.drive_until(Duration::from_secs(3), |world| {
-            world.get::<crate::process::Lease>(engine).is_none()
-        })
-        .expect("unresponsive guest retained its VM lease");
+        TestDriver(&mut app)
+            .drive_until(Duration::from_secs(3), |world| {
+                world.get::<crate::process::Lease>(engine).is_none()
+            })
+            .expect("unresponsive guest retained its VM lease");
         assert_eq!(app.world().get::<Phase>(engine), Some(&Phase::Failed));
         assert!(
             app.world_mut()
@@ -476,10 +478,11 @@ mod tests {
                     .entity_mut(entity)
                     .insert(ConnectionIssue(previous.into()));
             }
-            app.drive_until(Duration::from_secs(3), |world| {
-                world.get::<PortsTask>(entity).is_none()
-            })
-            .unwrap();
+            TestDriver(&mut app)
+                .drive_until(Duration::from_secs(3), |world| {
+                    world.get::<PortsTask>(entity).is_none()
+                })
+                .unwrap();
             assert_eq!(
                 app.world()
                     .get::<ConnectionIssue>(entity)

@@ -4,9 +4,9 @@ use std::path::PathBuf;
 use std::sync::{Arc, Condvar, Mutex, MutexGuard};
 use std::time::{Duration, Instant};
 
-use vmux_ecs::store::StoreAppExt;
+use vmux_ecs::store::WorkspaceStoredPlugin;
 use vmux_ecs::time::Clock;
-use vmux_test::{TestAppExt, TestCorePlugins, TestTempDir};
+use vmux_test::{TestCorePlugins, TestDriver, TestTempDir};
 
 use crate::settings::SpaceConfig;
 
@@ -118,7 +118,7 @@ impl WorkspaceSaveFixture {
         if self.app.world().get::<PendingWrite>(store).is_none() {
             return;
         }
-        self.app
+        TestDriver(&mut self.app)
             .drive_until(Duration::from_secs(3), |world| {
                 world.get::<PendingWrite>(store).is_none()
             })
@@ -128,12 +128,12 @@ impl WorkspaceSaveFixture {
     fn new(name: &str) -> Self {
         let home = HomeEnvGuard::use_temp_home(name);
         let mut app = App::new();
-        let clock = app.init_test_harness(1_700_000_000_000);
+        let clock = TestDriver(&mut app).init_harness(1_700_000_000_000);
         app.add_plugins((
             (bevy_app::TaskPoolPlugin::default(), bevy_time::TimePlugin),
             WorkspaceStorePlugin,
+            WorkspaceStoredPlugin::<Space>::default(),
         ))
-        .register_stored::<Space>()
         .insert_resource(test_settings())
         .init_resource::<SaveCount>()
         .add_observer(SaveCount::record);

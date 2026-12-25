@@ -473,7 +473,7 @@ mod tests {
     use std::time::Duration;
 
     use vmux_ecs::TokioRuntimePlugin;
-    use vmux_test::{TestAppExt, TestTempDir};
+    use vmux_test::{TestDriver, TestTempDir};
     use vmux_transport::{ClientCredential, DeviceId};
 
     use super::*;
@@ -486,10 +486,11 @@ mod tests {
     }
 
     fn wait_component<T: Component>(app: &mut App, entity: Entity) -> &T {
-        app.drive_until(Duration::from_secs(5), |world| {
-            world.get::<T>(entity).is_some()
-        })
-        .expect("credentials job timed out");
+        TestDriver(app)
+            .drive_until(Duration::from_secs(5), |world| {
+                world.get::<T>(entity).is_some()
+            })
+            .expect("credentials job timed out");
         app.world().get::<T>(entity).unwrap()
     }
 

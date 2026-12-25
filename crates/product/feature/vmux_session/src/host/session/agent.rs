@@ -9,7 +9,7 @@ use vmux_api::protocol::{
     AgentCommandResult, AgentPromptEnvelope, ApprovalDecision, ClientMessage, SharedMessage,
 };
 use vmux_ecs::agent::{
-    AgentCommandResponse, AgentContinuationRequest, AgentRequestAppExt, AgentRequestMessage,
+    AgentCommandResponse, AgentContinuationRequest, AgentRequestMessage, AgentRequestRoutePlugin,
     AgentRequestRouteSet, AgentSessionRoot, CommandOrigin,
 };
 use vmux_ecs::service::ServiceRequest;
@@ -55,24 +55,26 @@ pub(super) struct AgentProjectionPlugin;
 
 impl Plugin for AgentProjectionPlugin {
     fn build(&self, app: &mut App) {
-        app.add_agent_request::<AgentRequestUserChoice>()
-            .add_agent_request::<AgentSetSessionTitle>()
-            .add_agent_request::<AgentStartSession>()
-            .add_agent_request::<AgentSessionApprove>()
-            .add_message::<AgentContinuationRequest>()
-            .add_message::<ServiceRequest>()
-            .add_message::<StartRequest>()
-            .add_observer(resume_choice)
-            .add_systems(
-                Update,
-                (
-                    request_user_choice.after(AgentRequestRouteSet),
-                    set_title.after(AgentRequestRouteSet),
-                    start.after(AgentRequestRouteSet),
-                    approve.after(AgentRequestRouteSet),
-                    finalize_conversation_title,
-                ),
-            );
+        app.add_plugins((
+            AgentRequestRoutePlugin::<AgentRequestUserChoice>::default(),
+            AgentRequestRoutePlugin::<AgentSetSessionTitle>::default(),
+            AgentRequestRoutePlugin::<AgentStartSession>::default(),
+            AgentRequestRoutePlugin::<AgentSessionApprove>::default(),
+        ))
+        .add_message::<AgentContinuationRequest>()
+        .add_message::<ServiceRequest>()
+        .add_message::<StartRequest>()
+        .add_observer(resume_choice)
+        .add_systems(
+            Update,
+            (
+                request_user_choice.after(AgentRequestRouteSet),
+                set_title.after(AgentRequestRouteSet),
+                start.after(AgentRequestRouteSet),
+                approve.after(AgentRequestRouteSet),
+                finalize_conversation_title,
+            ),
+        );
     }
 }
 

@@ -2,7 +2,7 @@ use bevy::ecs::system::SystemParam;
 use bevy::prelude::*;
 use moonshine_save::prelude::*;
 use vmux_ecs::LastActivatedAt;
-use vmux_ecs::store::StoreAppExt;
+use vmux_ecs::store::WorkspaceStoredPlugin;
 use vmux_flex::prelude::*;
 
 use crate::host::command::LayoutRequestSet;
@@ -21,7 +21,7 @@ impl Plugin for PresetPlugin {
             ],
         })
         .register_type::<PaneLayoutPreset>()
-        .register_stored::<TabLayoutPreset>()
+        .add_plugins(WorkspaceStoredPlugin::<TabLayoutPreset>::default())
         .add_message::<ApplyLayoutPresetRequest>()
         .add_message::<NextLayoutPresetRequest>()
         .add_systems(

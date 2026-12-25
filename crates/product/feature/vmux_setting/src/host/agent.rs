@@ -2,7 +2,7 @@ use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
 use vmux_api::protocol::{AgentCommandResult, JsonValue};
 use vmux_ecs::agent::{
-    AgentCommandResponse, AgentRequestAppExt, AgentRequestMessage, AgentRequestRouteSet,
+    AgentCommandResponse, AgentRequestMessage, AgentRequestRoutePlugin, AgentRequestRouteSet,
 };
 use vmux_feature::settings::SettingsRegistry;
 
@@ -21,15 +21,16 @@ pub(super) struct AgentSettingsPlugin;
 
 impl Plugin for AgentSettingsPlugin {
     fn build(&self, app: &mut App) {
-        app.add_agent_request::<AgentUpdateSettings>().add_systems(
-            Update,
-            update_settings
-                .pipe(apply_updates)
-                .after(AgentRequestRouteSet)
-                .after(SettingsSyncSet::Pull)
-                .before(SettingsSyncSet::Push)
-                .run_if(on_message::<AgentRequestMessage<AgentUpdateSettings>>),
-        );
+        app.add_plugins(AgentRequestRoutePlugin::<AgentUpdateSettings>::default())
+            .add_systems(
+                Update,
+                update_settings
+                    .pipe(apply_updates)
+                    .after(AgentRequestRouteSet)
+                    .after(SettingsSyncSet::Pull)
+                    .before(SettingsSyncSet::Push)
+                    .run_if(on_message::<AgentRequestMessage<AgentUpdateSettings>>),
+            );
     }
 }
 

@@ -14,7 +14,7 @@ use vmux_flag::{
     SetLocalFlagOverrideRequest,
 };
 use vmux_path::AtomicFile;
-use vmux_test::{TestAppExt, TestTempDir};
+use vmux_test::{TestDriver, TestTempDir};
 
 #[derive(Resource, Default)]
 struct ObservedChanges(Vec<FlagChanged>);
@@ -113,10 +113,11 @@ fn local_override_watcher_reloads_live() {
     })
     .expect("write external overrides");
 
-    app.drive_until(Duration::from_secs(5), |world| {
-        flag_state(world, "feature.live").is_some_and(|state| state.enabled)
-    })
-    .unwrap();
+    TestDriver(&mut app)
+        .drive_until(Duration::from_secs(5), |world| {
+            flag_state(world, "feature.live").is_some_and(|state| state.enabled)
+        })
+        .unwrap();
 
     assert_eq!(
         read_flag(&mut app, "feature.live"),
@@ -169,10 +170,11 @@ fn local_override_watcher_reloads_live() {
     })
     .expect("write unset override");
 
-    app.drive_until(Duration::from_secs(5), |world| {
-        flag_state(world, "feature.live").is_some_and(|state| !state.enabled)
-    })
-    .unwrap();
+    TestDriver(&mut app)
+        .drive_until(Duration::from_secs(5), |world| {
+            flag_state(world, "feature.live").is_some_and(|state| !state.enabled)
+        })
+        .unwrap();
 
     assert_eq!(
         read_flag(&mut app, "feature.live").source,
@@ -191,10 +193,12 @@ fn local_override_watcher_reloads_live() {
     );
 
     std::fs::remove_file(&override_path).expect("remove override file");
-    app.drive_until(Duration::from_secs(5), |world| {
-        flag_state(world, "feature.limit").is_some_and(|state| state.source == FlagSource::Default)
-    })
-    .unwrap();
+    TestDriver(&mut app)
+        .drive_until(Duration::from_secs(5), |world| {
+            flag_state(world, "feature.limit")
+                .is_some_and(|state| state.source == FlagSource::Default)
+        })
+        .unwrap();
     assert_eq!(
         read_flag(&mut app, "feature.channel").value,
         Some(FlagValue::String("stable".into()))
@@ -238,10 +242,11 @@ fn local_override_requests_persist_atomically_without_feedback_loop() {
     assert!(raw.contains("\"feature.persist\": true"));
 
     assert!(
-        app.drive_until(Duration::from_millis(160), |world| {
-            world.resource::<ObservedChanges>().0.len() > 1
-        })
-        .is_err()
+        TestDriver(&mut app)
+            .drive_until(Duration::from_millis(160), |world| {
+                world.resource::<ObservedChanges>().0.len() > 1
+            })
+            .is_err()
     );
     assert_eq!(app.world().resource::<ObservedChanges>().0.len(), 1);
 
@@ -339,10 +344,11 @@ fn env_override_beats_local_override() {
     })
     .expect("write external overrides");
 
-    app.drive_until(Duration::from_secs(5), |world| {
-        flag_state(world, "feature.other").is_some_and(|state| state.enabled)
-    })
-    .unwrap();
+    TestDriver(&mut app)
+        .drive_until(Duration::from_secs(5), |world| {
+            flag_state(world, "feature.other").is_some_and(|state| state.enabled)
+        })
+        .unwrap();
 
     assert_eq!(
         read_flag(&mut app, "feature.cloud"),
@@ -446,10 +452,11 @@ fn invalid_requests_and_corrupt_override_files_fail_safely_without_losing_state(
 
     let baseline_failures = app.world().resource::<ObservedFailures>().0.len();
     AtomicFile::write_private(&override_path, b"{ corrupt json").expect("write corrupt json");
-    app.drive_until(Duration::from_secs(5), |world| {
-        world.resource::<ObservedFailures>().0.len() > baseline_failures
-    })
-    .unwrap();
+    TestDriver(&mut app)
+        .drive_until(Duration::from_secs(5), |world| {
+            world.resource::<ObservedFailures>().0.len() > baseline_failures
+        })
+        .unwrap();
     assert!(matches!(
         app.world().resource::<ObservedFailures>().0.last(),
         Some(FlagError::ParseFailed { .. })
@@ -459,10 +466,11 @@ fn invalid_requests_and_corrupt_override_files_fail_safely_without_losing_state(
     let baseline_failures = app.world().resource::<ObservedFailures>().0.len();
     AtomicFile::write_private(&override_path, b"{\"Bad Key\": true}")
         .expect("write invalid key json");
-    app.drive_until(Duration::from_secs(5), |world| {
-        world.resource::<ObservedFailures>().0.len() > baseline_failures
-    })
-    .unwrap();
+    TestDriver(&mut app)
+        .drive_until(Duration::from_secs(5), |world| {
+            world.resource::<ObservedFailures>().0.len() > baseline_failures
+        })
+        .unwrap();
     assert_eq!(
         app.world().resource::<ObservedFailures>().0.last(),
         Some(&FlagError::InvalidKey("Bad Key".into()))
@@ -472,10 +480,11 @@ fn invalid_requests_and_corrupt_override_files_fail_safely_without_losing_state(
     let baseline_failures = app.world().resource::<ObservedFailures>().0.len();
     AtomicFile::write_private(&override_path, b"{\"feature.bool\": 99}")
         .expect("write wrong type json");
-    app.drive_until(Duration::from_secs(5), |world| {
-        world.resource::<ObservedFailures>().0.len() > baseline_failures
-    })
-    .unwrap();
+    TestDriver(&mut app)
+        .drive_until(Duration::from_secs(5), |world| {
+            world.resource::<ObservedFailures>().0.len() > baseline_failures
+        })
+        .unwrap();
     assert_eq!(
         app.world().resource::<ObservedFailures>().0.last(),
         Some(&FlagError::TypeMismatch {
@@ -488,10 +497,11 @@ fn invalid_requests_and_corrupt_override_files_fail_safely_without_losing_state(
 
     AtomicFile::write_private(&override_path, b"{\"feature.bool\": false}\n")
         .expect("write valid recovery json");
-    app.drive_until(Duration::from_secs(5), |world| {
-        flag_state(world, "feature.bool").is_some_and(|state| !state.enabled)
-    })
-    .unwrap();
+    TestDriver(&mut app)
+        .drive_until(Duration::from_secs(5), |world| {
+            flag_state(world, "feature.bool").is_some_and(|state| !state.enabled)
+        })
+        .unwrap();
     assert_eq!(
         read_flag(&mut app, "feature.bool").source,
         Some(FlagSource::Local)

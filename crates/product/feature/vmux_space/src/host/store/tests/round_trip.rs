@@ -8,7 +8,7 @@ use bevy_ecs::system::RunSystemOnce;
 use bevy_reflect::TypePath;
 use bevy_window::PrimaryWindow;
 use vmux_api::{BuiltinIcon, PageIcon};
-use vmux_ecs::store::StoreAppExt;
+use vmux_ecs::store::WorkspaceStoredPlugin;
 use vmux_ecs::{
     ArchivedPage, ArchivedPagePosition, ArchivedTabPage, CreatedAt, LastVisitedAt, PaneStep,
     SplitAxis, TransitionType, Url, Visit, VisitCount, VisitedUrl,
@@ -49,13 +49,14 @@ fn url_and_visit_round_trip() {
     let path = dir.join("test_history.ron");
 
     let mut app_save = save_app();
-    app_save
-        .register_stored::<Visit>()
-        .register_stored::<Url>()
-        .register_stored::<VisitCount>()
-        .register_stored::<LastVisitedAt>()
-        .register_stored::<VisitedUrl>()
-        .register_stored::<TransitionType>();
+    app_save.add_plugins((
+        WorkspaceStoredPlugin::<Visit>::default(),
+        WorkspaceStoredPlugin::<Url>::default(),
+        WorkspaceStoredPlugin::<VisitCount>::default(),
+        WorkspaceStoredPlugin::<LastVisitedAt>::default(),
+        WorkspaceStoredPlugin::<VisitedUrl>::default(),
+        WorkspaceStoredPlugin::<TransitionType>::default(),
+    ));
 
     let url_e = app_save
         .world_mut()
@@ -88,13 +89,14 @@ fn url_and_visit_round_trip() {
     assert!(path.exists(), "save file should exist");
 
     let mut app_load = load_app();
-    app_load
-        .register_stored::<Visit>()
-        .register_stored::<Url>()
-        .register_stored::<VisitCount>()
-        .register_stored::<LastVisitedAt>()
-        .register_stored::<VisitedUrl>()
-        .register_stored::<TransitionType>();
+    app_load.add_plugins((
+        WorkspaceStoredPlugin::<Visit>::default(),
+        WorkspaceStoredPlugin::<Url>::default(),
+        WorkspaceStoredPlugin::<VisitCount>::default(),
+        WorkspaceStoredPlugin::<LastVisitedAt>::default(),
+        WorkspaceStoredPlugin::<VisitedUrl>::default(),
+        WorkspaceStoredPlugin::<TransitionType>::default(),
+    ));
     app_load.update();
 
     app_load
@@ -185,9 +187,9 @@ fn bookmark_card_choices_survive_workspace_save_and_load() {
                 bevy_app::TaskPoolPlugin::default(),
                 bevy_time::TimePlugin,
                 TestCorePlugins,
+                WorkspaceStoredPlugin::<Space>::default(),
+                WorkspaceStoredPlugin::<SideSheetSectionsExpanded>::default(),
             ))
-            .register_stored::<Space>()
-            .register_stored::<SideSheetSectionsExpanded>()
             .add_observer(save_on_default_event);
         saved.world_mut().spawn((
             Space,
@@ -206,9 +208,9 @@ fn bookmark_card_choices_survive_workspace_save_and_load() {
                 bevy_time::TimePlugin,
                 AssetPlugin::default(),
                 TestCorePlugins,
+                WorkspaceStoredPlugin::<Space>::default(),
+                WorkspaceStoredPlugin::<SideSheetSectionsExpanded>::default(),
             ))
-            .register_stored::<Space>()
-            .register_stored::<SideSheetSectionsExpanded>()
             .add_observer(load_on_default_event);
         restored.update();
         restored
@@ -273,7 +275,7 @@ fn window_geometry_round_trips_through_store() {
 
     let mut app_save = save_app();
     app_save
-        .register_stored::<WindowGeometry>()
+        .add_plugins(WorkspaceStoredPlugin::<WindowGeometry>::default())
         .register_type::<Option<IVec2>>()
         .register_type::<Option<Vec2>>();
     app_save.world_mut().spawn((
@@ -353,10 +355,11 @@ fn custom_save_writes_schema_version_next_to_saved_store() {
     let path = dir.join("custom-store.ron");
 
     let mut app_save = save_app();
-    app_save
-        .register_stored::<Space>()
-        .register_stored::<SpaceId>()
-        .register_stored::<WindowGeometry>();
+    app_save.add_plugins((
+        WorkspaceStoredPlugin::<Space>::default(),
+        WorkspaceStoredPlugin::<SpaceId>::default(),
+        WorkspaceStoredPlugin::<WindowGeometry>::default(),
+    ));
     app_save.world_mut().spawn((
         Save,
         Space,
@@ -391,10 +394,12 @@ fn pane_id_and_position_round_trip_through_store() {
 
     let mut app_save = save_app();
     app_save
-        .register_stored::<PaneId>()
-        .register_stored::<ArchivedPage>()
-        .register_stored::<ArchivedPagePosition>()
-        .register_stored::<ArchivedTabPage>()
+        .add_plugins((
+            WorkspaceStoredPlugin::<PaneId>::default(),
+            WorkspaceStoredPlugin::<ArchivedPage>::default(),
+            WorkspaceStoredPlugin::<ArchivedPagePosition>::default(),
+            WorkspaceStoredPlugin::<ArchivedTabPage>::default(),
+        ))
         .register_type::<PaneStep>()
         .register_type::<SplitAxis>()
         .register_type::<Vec<PaneStep>>();

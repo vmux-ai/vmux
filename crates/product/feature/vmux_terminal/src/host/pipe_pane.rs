@@ -245,7 +245,7 @@ mod tests {
     use super::*;
     use crate::host::input_queue::InputQueuePlugin;
     use vmux_layout::active_pane::ActiveStack;
-    use vmux_test::{TestAppExt, TestTempDir};
+    use vmux_test::{TestDriver, TestTempDir};
 
     fn pipe_pane_app() -> (App, Entity, ProcessId) {
         let mut app = App::new();
@@ -286,12 +286,13 @@ mod tests {
         });
         app.update();
 
-        app.drive_until(Duration::from_secs(2), |_| {
-            std::fs::read_to_string(&file_path)
-                .map(|s| s.contains("hello pipe"))
-                .unwrap_or(false)
-        })
-        .expect("pipe output should flush to log file");
+        TestDriver(&mut app)
+            .drive_until(Duration::from_secs(2), |_| {
+                std::fs::read_to_string(&file_path)
+                    .map(|s| s.contains("hello pipe"))
+                    .unwrap_or(false)
+            })
+            .expect("pipe output should flush to log file");
         assert_eq!(std::fs::read_to_string(&file_path).unwrap(), "hello pipe\n");
 
         app.world_mut()
@@ -311,14 +312,15 @@ mod tests {
         });
         app.update();
 
-        app.drive_until(Duration::from_secs(2), |world| {
-            world.get::<PipePaneState>(terminal).is_none()
-                && world
-                    .get_resource::<Messages<OsNotify>>()
-                    .is_some_and(|messages| !messages.is_empty())
-        })
-        .expect("pipe IO error should notify and clean up");
-        assert!(!app.drain_messages::<OsNotify>().is_empty());
+        TestDriver(&mut app)
+            .drive_until(Duration::from_secs(2), |world| {
+                world.get::<PipePaneState>(terminal).is_none()
+                    && world
+                        .get_resource::<Messages<OsNotify>>()
+                        .is_some_and(|messages| !messages.is_empty())
+            })
+            .expect("pipe IO error should notify and clean up");
+        assert!(!TestDriver(&mut app).drain_messages::<OsNotify>().is_empty());
         assert!(app.world().get::<PipePaneState>(terminal).is_none());
     }
 }

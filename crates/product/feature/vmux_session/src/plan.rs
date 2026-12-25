@@ -10,7 +10,7 @@ use vmux_api::session::{
 };
 #[cfg(feature = "app")]
 use vmux_ecs::service::ServiceConnected;
-use vmux_ecs::store::StoreAppExt;
+use vmux_ecs::store::WorkspaceStoredPlugin;
 use vmux_ecs::{CreatedAt, Order, UnixMillis, UpdatedAt};
 
 use crate::{Document, DocumentKind, Session};
@@ -99,20 +99,22 @@ impl Plugin for PlanPlugin {
     fn build(&self, app: &mut App) {
         app.add_message::<PlanUpdateReceived>()
             .add_message::<PlanCommitted>()
-            .register_stored::<Plan>()
-            .register_stored::<PlanId>()
-            .register_stored::<PlanRevision>()
-            .register_stored::<PlanSource>()
-            .register_stored::<PlanItem>()
-            .register_stored::<PlanItemId>()
-            .register_stored::<PlanItemStatus>()
-            .register_stored::<PlanItemPriority>()
-            .register_stored::<PlanSourceItemId>()
-            .register_stored::<Document>()
-            .register_stored::<DocumentKind>()
-            .register_stored::<CreatedAt>()
-            .register_stored::<UpdatedAt>()
-            .register_stored::<Order>()
+            .add_plugins((
+                WorkspaceStoredPlugin::<Plan>::default(),
+                WorkspaceStoredPlugin::<PlanId>::default(),
+                WorkspaceStoredPlugin::<PlanRevision>::default(),
+                WorkspaceStoredPlugin::<PlanSource>::default(),
+                WorkspaceStoredPlugin::<PlanItem>::default(),
+                WorkspaceStoredPlugin::<PlanItemId>::default(),
+                WorkspaceStoredPlugin::<PlanItemStatus>::default(),
+                WorkspaceStoredPlugin::<PlanItemPriority>::default(),
+                WorkspaceStoredPlugin::<PlanSourceItemId>::default(),
+                WorkspaceStoredPlugin::<Document>::default(),
+                WorkspaceStoredPlugin::<DocumentKind>::default(),
+                WorkspaceStoredPlugin::<CreatedAt>::default(),
+                WorkspaceStoredPlugin::<UpdatedAt>::default(),
+                WorkspaceStoredPlugin::<Order>::default(),
+            ))
             .add_systems(
                 PostUpdate,
                 derive.in_set(PlanSet).after(crate::model::CanonicalizeSet),

@@ -10,7 +10,7 @@ use bevy_tasks::{IoTaskPool, TaskPool};
 use vmux_ecs::{
     Generation, OperationBundle, OperationRetained, OperationTarget, OperationTargetRevision,
 };
-use vmux_test::{TestAppExt, TestTempDir};
+use vmux_test::{TestDriver, TestTempDir};
 use zeroize::Zeroizing;
 
 use crate::host::connect::{
@@ -182,7 +182,7 @@ impl VaultHarness {
     }
 
     fn run_until_outcome(&mut self, op: Entity) -> Result<String, String> {
-        self.app
+        TestDriver(&mut self.app)
             .drive_until(Duration::from_secs(15), |world| {
                 world.get::<VaultOperationOutcome>(op).is_some()
             })

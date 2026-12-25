@@ -5,7 +5,7 @@ use bevy_ecs::prelude::*;
 use bevy_reflect::TypeRegistry;
 use bevy_world_serialization::WorldFilter;
 use moonshine_save::prelude::Save;
-use vmux_ecs::store::{StoreAppExt, WorkspaceStore};
+use vmux_ecs::store::{TrackDomainPlugin, With, WorkspaceStore};
 use vmux_ecs::{CreatedAt, PageMetadata};
 
 use crate::platform::{Host, SpacePlatform};
@@ -16,8 +16,10 @@ pub(super) struct SchemaPlugin;
 
 impl Plugin for SchemaPlugin {
     fn build(&self, app: &mut App) {
-        app.add_plugins(vmux_ecs::store::SchemaPlugin::<PageStore>::default())
-            .track_store::<Save>();
+        app.add_plugins((
+            vmux_ecs::store::SchemaPlugin::<PageStore>::default(),
+            TrackDomainPlugin::<WorkspaceStore, With<Save>, Save>::default(),
+        ));
     }
 }
 

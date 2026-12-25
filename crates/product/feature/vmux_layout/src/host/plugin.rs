@@ -1,5 +1,5 @@
 use bevy::prelude::*;
-use vmux_ecs::store::StoreAppExt;
+use vmux_ecs::store::WorkspaceStoredPlugin;
 use vmux_flex::prelude::*;
 
 use super::agent::LayoutAgentPlugin;
@@ -49,8 +49,10 @@ impl Plugin for LayoutRuntimePlugin {
                 vmux_feature::settings::SettingsSectionPlugin::<settings::LayoutSettings>::default(
                 ),
             ))
-            .register_stored::<Open>()
-            .register_stored::<crate::profile::Profile>()
+            .add_plugins((
+                WorkspaceStoredPlugin::<Open>::default(),
+                WorkspaceStoredPlugin::<crate::profile::Profile>::default(),
+            ))
             .add_message::<TerminalLayoutSpawnRequest>()
             .add_message::<vmux_ecs::PageOpenRequest>()
             .configure_sets(

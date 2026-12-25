@@ -199,7 +199,7 @@ mod tests {
 
     use crate::Page;
     use crate::host::{PageHostPlugin, PageLifecycle};
-    use vmux_test::{TestAppExt, TestCorePlugins, TestTempDir};
+    use vmux_test::{TestCorePlugins, TestDriver, TestTempDir};
 
     #[component]
     fn StyledView() -> Element {
@@ -239,10 +239,11 @@ mod tests {
         app.update();
 
         std::fs::write(&css_path, "body{color:lime;}").unwrap();
-        app.drive_until(Duration::from_secs(5), |world| {
-            world.resource::<ReloadCount>().0 > 0
-        })
-        .unwrap();
+        TestDriver(&mut app)
+            .drive_until(Duration::from_secs(5), |world| {
+                world.resource::<ReloadCount>().0 > 0
+            })
+            .unwrap();
 
         assert_eq!(app.world().resource::<ReloadCount>().0, 1);
         assert_eq!(

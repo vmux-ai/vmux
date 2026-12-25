@@ -238,7 +238,7 @@ mod tests {
 
         app.world_mut().run_schedule(Update);
 
-        let updates = vmux_test::TestAppExt::drain_messages::<TrayItemUpdate>(&mut app);
+        let updates = vmux_test::TestDriver(&mut app).drain_messages::<TrayItemUpdate>();
         assert!(updates.iter().any(|update| {
             update.id == ITEM_TOGGLE && update.label.as_deref() == Some("Custom Open")
         }));
@@ -308,11 +308,15 @@ mod tests {
         app.update();
 
         assert_eq!(
-            vmux_test::TestAppExt::drain_messages::<HideAllWindowsRequest>(&mut app).len(),
+            vmux_test::TestDriver(&mut app)
+                .drain_messages::<HideAllWindowsRequest>()
+                .len(),
             1
         );
         assert_eq!(
-            vmux_test::TestAppExt::drain_messages::<QuitRequest>(&mut app).len(),
+            vmux_test::TestDriver(&mut app)
+                .drain_messages::<QuitRequest>()
+                .len(),
             1
         );
 
@@ -326,7 +330,9 @@ mod tests {
         app.update();
 
         assert_eq!(
-            vmux_test::TestAppExt::drain_messages::<ShowAllWindowsRequest>(&mut app).len(),
+            vmux_test::TestDriver(&mut app)
+                .drain_messages::<ShowAllWindowsRequest>()
+                .len(),
             1
         );
     }

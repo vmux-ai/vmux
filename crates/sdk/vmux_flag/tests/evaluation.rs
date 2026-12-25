@@ -14,7 +14,7 @@ use vmux_flag::{
     RecordFlagExposureRequest, RegisterFlagRequest, RolloutRule, SetLocalFlagOverrideRequest,
     TargetingRule,
 };
-use vmux_test::TestAppExt;
+use vmux_test::TestDriver;
 
 #[derive(Resource, Default)]
 struct ObservedChanges(Vec<FlagChanged>);
@@ -459,7 +459,11 @@ fn run_condition_and_change_and_exposure_notifications_work_end_to_end() {
 
     assert_eq!(app.world().resource::<GatedCounter>().0, 0);
     assert!(app.world().resource::<ObservedChanges>().0.is_empty());
-    assert!(app.drain_messages::<FlagChanged>().is_empty());
+    assert!(
+        TestDriver(&mut app)
+            .drain_messages::<FlagChanged>()
+            .is_empty()
+    );
 
     app.world_mut().write_message(SetLocalFlagOverrideRequest {
         key: FlagKey::from("ui.frost"),
@@ -479,7 +483,10 @@ fn run_condition_and_change_and_exposure_notifications_work_end_to_end() {
         app.world().resource::<ObservedChanges>().0,
         vec![expected_change.clone()]
     );
-    assert_eq!(app.drain_messages::<FlagChanged>(), vec![expected_change]);
+    assert_eq!(
+        TestDriver(&mut app).drain_messages::<FlagChanged>(),
+        vec![expected_change]
+    );
 
     app.world_mut().write_message(RecordFlagExposureRequest {
         key: FlagKey::from("ui.frost"),
@@ -498,7 +505,7 @@ fn run_condition_and_change_and_exposure_notifications_work_end_to_end() {
         vec![expected_exposure.clone()]
     );
     assert_eq!(
-        app.drain_messages::<FlagExposure>(),
+        TestDriver(&mut app).drain_messages::<FlagExposure>(),
         vec![expected_exposure]
     );
 

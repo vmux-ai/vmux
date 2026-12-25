@@ -520,7 +520,7 @@ fn release(
 mod tests {
     use std::process::Command;
 
-    use vmux_test::{TestAppExt, TestTempDir};
+    use vmux_test::{TestDriver, TestTempDir};
 
     use super::*;
     use crate::EngineClient;
@@ -582,7 +582,7 @@ mod tests {
 
         fn settle(&mut self) -> Phase {
             let engine = self.engine;
-            self.app
+            TestDriver(&mut self.app)
                 .drive_until(Duration::from_secs(3), |world| {
                     matches!(
                         world.get::<Phase>(engine),

@@ -502,7 +502,7 @@ impl VaultSnapshot {
 #[cfg(test)]
 mod tests {
     use vmux_ecs::watch::FileWatchEventKind;
-    use vmux_test::{TestAppExt, TestJobWake};
+    use vmux_test::{TestDriver, TestJobWake};
 
     use super::*;
 
@@ -701,10 +701,11 @@ mod tests {
             ))
             .id();
 
-        app.drive_until(std::time::Duration::from_secs(5), |world| {
-            world.get_entity(scan).is_err()
-        })
-        .unwrap();
+        TestDriver(&mut app)
+            .drive_until(std::time::Duration::from_secs(5), |world| {
+                world.get_entity(scan).is_err()
+            })
+            .unwrap();
 
         assert!(app.world().get::<VaultRegistry>(namespace).unwrap().dirty);
         assert!(wakes.try_recv().is_ok());

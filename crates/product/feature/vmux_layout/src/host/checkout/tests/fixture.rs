@@ -4,7 +4,7 @@ use std::process::{Command, Output};
 use std::time::Duration;
 
 use vmux_ecs::{OperationBundle, OperationState, OperationTarget, OperationTargetRevision};
-use vmux_test::{TestAppExt, TestCorePlugins, TestTempDir};
+use vmux_test::{TestCorePlugins, TestDriver, TestTempDir};
 
 use super::super::*;
 use crate::tab::TabWorktree;
@@ -102,7 +102,7 @@ impl CheckoutFixture {
     pub(super) fn wait_for_creation(&mut self) {
         let marker = self.repository.join(".git/vmux-checkout-started");
         let operation = self.operation;
-        self.app
+        TestDriver(&mut self.app)
             .drive_until(Duration::from_secs(5), |world| {
                 if let Some(failure) = world.get::<Failure>(operation) {
                     panic!("checkout failed: {}", failure.0);
@@ -115,7 +115,7 @@ impl CheckoutFixture {
     pub(super) fn finish_creation(&mut self) -> TabWorktreeActivation {
         self.release_creation();
         let operation = self.operation;
-        self.app
+        TestDriver(&mut self.app)
             .drive_until(Duration::from_secs(5), |world| {
                 if let Some(failure) = world.get::<Failure>(operation) {
                     panic!("checkout failed: {}", failure.0);
@@ -175,7 +175,7 @@ impl CheckoutFixture {
 
     pub(super) fn complete(&mut self) -> OperationState {
         let operation = self.operation;
-        self.app
+        TestDriver(&mut self.app)
             .drive_until(Duration::from_secs(5), |world| {
                 matches!(
                     world.get::<OperationState>(operation),
@@ -196,7 +196,7 @@ impl CheckoutFixture {
 
     pub(super) fn wait_for_custody(&mut self) -> PathBuf {
         let operation = self.operation;
-        self.app
+        TestDriver(&mut self.app)
             .drive_until(Duration::from_secs(5), |world| {
                 world.get::<custody::Moved>(operation).is_some()
             })
@@ -211,7 +211,7 @@ impl CheckoutFixture {
 
     pub(super) fn wait_for_phase(&mut self, expected: Phase) {
         let operation = self.operation;
-        self.app
+        TestDriver(&mut self.app)
             .drive_until(Duration::from_secs(5), |world| {
                 world.get::<Progress>(operation).unwrap().0 == expected
             })
