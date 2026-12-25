@@ -1,21 +1,26 @@
-use super::super::save::{SettingsSavePlugin, SettingsSaveWake};
+use std::time::Duration;
+
+use super::super::save::{SAVE_DEBOUNCE_WINDOW, SettingsSaveDebounce, SettingsSavePlugin};
 use super::*;
 use bevy_ecs::message::Messages;
+use vmux_ecs::time::{Clock, Debounce};
 use vmux_ecs::watch::{FileWatchEvent, FileWatchEventKind, FileWatchPlugin, SuppressWatchPath};
 use vmux_feature::settings::SettingsSectionPlugin;
 use vmux_test::TestTempDir;
 
-fn save_test_app() -> App {
+fn save_test_app() -> (App, Clock) {
+    let clock = Clock::fake(1_000);
     let mut app = App::new();
-    app.add_plugins((
-        SettingsSectionPlugin::<crate::GeneralSettings>::default(),
-        SettingsSectionPlugin::<AppearanceSettings>::default(),
-        SettingsSavePlugin,
-    ))
-    .init_resource::<SettingsDocument>()
-    .init_resource::<SettingsDefaults>()
-    .add_message::<SettingsSaveRequest>()
-    .add_message::<SettingsWriteRequest>();
+    app.insert_resource(clock.clone())
+        .add_plugins((
+            SettingsSectionPlugin::<crate::GeneralSettings>::default(),
+            SettingsSectionPlugin::<AppearanceSettings>::default(),
+            SettingsSavePlugin,
+        ))
+        .init_resource::<SettingsDocument>()
+        .init_resource::<SettingsDefaults>()
+        .add_message::<SettingsSaveRequest>()
+        .add_message::<SettingsWriteRequest>();
     let registry = app.world().resource::<SettingsRegistry>().clone();
     let mut values = Map::new();
     for entry in &registry.entries {
@@ -29,26 +34,21 @@ fn save_test_app() -> App {
         extra_ron: BTreeMap::new(),
         pending_push: false,
     });
-    app
+    (app, clock)
 }
 
 #[test]
 fn request_settings_save_sets_due() {
-    let mut app = save_test_app();
-    app.world_mut().spawn((
-        SettingsSaveDebounce::default(),
-        LastSelfWriteHash::default(),
-    ));
+    let (mut app, _clock) = save_test_app();
+    let runtime = app.world_mut().spawn(LastSelfWriteHash::default()).id();
     app.world_mut()
         .resource_mut::<Messages<SettingsSaveRequest>>()
         .write(SettingsSaveRequest);
     app.update();
     let due = app
-        .world_mut()
-        .query::<&SettingsSaveDebounce>()
-        .single(app.world())
-        .unwrap()
-        .due;
+        .world()
+        .get::<Debounce<SettingsSaveDebounce>>(runtime)
+        .and_then(|debounce| debounce.due_at);
     assert!(due.is_some());
 }
 
@@ -56,46 +56,45 @@ fn request_settings_save_sets_due() {
 fn flush_writes_after_due_elapses() {
     let dir = TestTempDir::new("vmux-setting-flush").unwrap();
     let config = dir.join("settings.ron");
-    let mut app = save_test_app();
-    app.world_mut().spawn((
-        SettingsSaveDebounce {
-            due: Some(Instant::now() - Duration::from_secs(1)),
-        },
-        SettingsFileLocation(config.clone()),
-        LastSelfWriteHash::default(),
-    ));
+    let (mut app, clock) = save_test_app();
+    let runtime = app
+        .world_mut()
+        .spawn((
+            Debounce::<SettingsSaveDebounce>::after(&clock, SAVE_DEBOUNCE_WINDOW),
+            SettingsFileLocation(config.clone()),
+            LastSelfWriteHash::default(),
+        ))
+        .id();
+    clock.advance(SAVE_DEBOUNCE_WINDOW);
     app.update();
     assert!(config.exists());
-    let due = app
-        .world_mut()
-        .query::<&SettingsSaveDebounce>()
-        .single(app.world())
-        .unwrap()
-        .due;
-    assert!(due.is_none());
+    assert!(
+        app.world()
+            .get::<Debounce<SettingsSaveDebounce>>(runtime)
+            .is_none()
+    );
 }
 
 #[test]
 fn flush_skips_before_due() {
     let dir = TestTempDir::new("vmux-setting-skip").unwrap();
     let config = dir.join("settings.ron");
-    let mut app = save_test_app();
-    app.world_mut().spawn((
-        SettingsSaveDebounce {
-            due: Some(Instant::now() + Duration::from_secs(60)),
-        },
-        SettingsFileLocation(config.clone()),
-        LastSelfWriteHash::default(),
-    ));
+    let (mut app, clock) = save_test_app();
+    let runtime = app
+        .world_mut()
+        .spawn((
+            Debounce::<SettingsSaveDebounce>::after(&clock, Duration::from_secs(60)),
+            SettingsFileLocation(config.clone()),
+            LastSelfWriteHash::default(),
+        ))
+        .id();
     app.update();
     assert!(!config.exists());
-    let due = app
-        .world_mut()
-        .query::<&SettingsSaveDebounce>()
-        .single(app.world())
-        .unwrap()
-        .due;
-    assert!(due.is_some());
+    assert!(
+        app.world()
+            .get::<Debounce<SettingsSaveDebounce>>(runtime)
+            .is_some()
+    );
 }
 
 #[test]
@@ -106,7 +105,7 @@ fn reload_settings_reacts_only_to_matching_watch_events() {
         .unwrap();
     let other = TestTempDir::new("vmux-setting-other").unwrap();
 
-    let mut app = save_test_app();
+    let (mut app, _clock) = save_test_app();
     app.add_plugins(FileWatchPlugin)
         .insert_resource(ResolvedLocale(vmux_ui::i18n::Locale::requested(None)))
         .add_systems(
@@ -180,7 +179,7 @@ fn reload_settings_loads_locale_overrides_from_config_locales_dir() {
         .write_file("settings.ron", r#"(appearance: (locale: "en-IE"))"#)
         .unwrap();
 
-    let mut app = save_test_app();
+    let (mut app, _clock) = save_test_app();
     app.add_plugins(FileWatchPlugin)
         .insert_resource(ResolvedLocale(vmux_ui::i18n::Locale::from("en-US")))
         .add_systems(
@@ -207,14 +206,8 @@ fn reload_settings_loads_locale_overrides_from_config_locales_dir() {
 
 #[test]
 fn request_settings_save_schedules_reactive_deadline_wake() {
-    let mut app = save_test_app();
-    let runtime = app
-        .world_mut()
-        .spawn((
-            SettingsSaveDebounce::default(),
-            LastSelfWriteHash::default(),
-        ))
-        .id();
+    let (mut app, _clock) = save_test_app();
+    let runtime = app.world_mut().spawn(LastSelfWriteHash::default()).id();
     app.world_mut()
         .resource_mut::<Messages<SettingsSaveRequest>>()
         .write(SettingsSaveRequest);
@@ -222,7 +215,7 @@ fn request_settings_save_schedules_reactive_deadline_wake() {
 
     assert!(
         app.world()
-            .get::<vmux_ecs::time::Deadline<SettingsSaveWake>>(runtime)
+            .get::<Debounce<SettingsSaveDebounce>>(runtime)
             .is_some()
     );
     assert_eq!(
@@ -238,14 +231,12 @@ fn request_settings_save_schedules_reactive_deadline_wake() {
 fn flush_settings_save_on_exit_persists_pending_debounce_immediately() {
     let dir = TestTempDir::new("vmux-setting-exit").unwrap();
     let config = dir.join("settings.ron");
-    let mut app = save_test_app();
+    let (mut app, clock) = save_test_app();
     app.world_mut().resource_mut::<AppearanceSettings>().locale = "ja".into();
     let runtime = app
         .world_mut()
         .spawn((
-            SettingsSaveDebounce {
-                due: Some(Instant::now() + Duration::from_secs(60)),
-            },
+            Debounce::<SettingsSaveDebounce>::after(&clock, Duration::from_secs(60)),
             SettingsFileLocation(config.clone()),
             LastSelfWriteHash::default(),
         ))
@@ -257,9 +248,7 @@ fn flush_settings_save_on_exit_persists_pending_debounce_immediately() {
     assert_eq!(app.should_exit(), Some(bevy_app::AppExit::Success));
     assert!(
         app.world()
-            .get::<SettingsSaveDebounce>(runtime)
-            .unwrap()
-            .due
+            .get::<Debounce<SettingsSaveDebounce>>(runtime)
             .is_none()
     );
     let written = std::fs::read_to_string(&config).expect("settings flushed on exit");
@@ -270,12 +259,9 @@ fn flush_settings_save_on_exit_persists_pending_debounce_immediately() {
 fn exit_flush_preserves_app_exit_for_other_last_systems_and_should_exit() {
     let dir = TestTempDir::new("vmux-setting-exit-keep").unwrap();
     let config = dir.join("settings.ron");
-    let mut app = save_test_app();
-    app.world_mut().spawn((
-        SettingsSaveDebounce { due: None },
-        SettingsFileLocation(config),
-        LastSelfWriteHash::default(),
-    ));
+    let (mut app, _clock) = save_test_app();
+    app.world_mut()
+        .spawn((SettingsFileLocation(config), LastSelfWriteHash::default()));
 
     app.world_mut().write_message(bevy_app::AppExit::Success);
     app.update();

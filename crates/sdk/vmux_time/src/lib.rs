@@ -14,11 +14,13 @@ pub use deadline::{
 pub use rate_limit::{
     RateLimitDecision, RateLimitPlugin, RateLimitPolicy, RateLimiter, RateLimiters,
 };
+pub use throttle::{Pacer, Throttle, ThrottleDecision, ThrottlePolicy};
 
 mod clock;
 mod deadline;
 mod rate_limit;
 mod scheduler;
+mod throttle;
 
 pub struct TimePlugin;
 

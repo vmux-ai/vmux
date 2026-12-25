@@ -19,6 +19,7 @@ enum Slot {
     Deadline,
     Debounce,
     Retry,
+    Throttle,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
@@ -50,6 +51,14 @@ impl Key {
             entity,
             kind: TypeId::of::<T>(),
             slot: Slot::Retry,
+        }
+    }
+
+    pub(crate) fn throttle<T: Send + Sync + 'static>(entity: Entity) -> Self {
+        Self {
+            entity,
+            kind: TypeId::of::<T>(),
+            slot: Slot::Throttle,
         }
     }
 }

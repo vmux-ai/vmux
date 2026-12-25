@@ -9,6 +9,7 @@ use vmux_api::command_bar::{
 };
 use vmux_api::prompt_media::ChatAttachPaths;
 use vmux_ecs::UiStateWrite;
+use vmux_ecs::time::Deadline;
 
 #[derive(Component, Default)]
 struct CapturedPaletteOutputs {

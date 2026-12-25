@@ -1,6 +1,8 @@
 use std::time::{Duration, Instant};
 
-use super::access::{AuthorizationPollDeadline, Authorized, PairingExpiryDeadline};
+use super::access::{
+    AUTHORIZATION_POLL_POLICY, AuthorizationPollDeadline, Authorized, PairingExpiryDeadline,
+};
 use super::observe::{AccountRelayAccess, ServiceObservation};
 use super::{
     DisableRequest, EnableRequest, ObservedAvailability, PairingVisibility, RemotePairingInfo,
@@ -13,7 +15,7 @@ use vmux_ecs::service::{
     PrepareRemotePairing, QueryRemotePairing, RemoteExposureSaved, RemotePairingPrepared,
     RemotePairingQueried, SetRemoteExposure,
 };
-use vmux_ecs::time::{Clock, Deadline, DeadlinePlugin};
+use vmux_ecs::time::{Clock, Deadline, DeadlinePlugin, Throttle};
 use vmux_ecs::{JobWake, Order, UiEvent};
 use vmux_feature::flag::Decision;
 
@@ -428,10 +430,9 @@ fn apply_queried_pairing(
                                 clock,
                                 PairingVisibility::DURATION,
                             ),
-                            Deadline::<AuthorizationPollDeadline>::after(
-                                clock,
-                                Duration::from_secs(1),
-                            ),
+                            Throttle::<AuthorizationPollDeadline>::new(AUTHORIZATION_POLL_POLICY)
+                                .with_last_fired(now)
+                                .with_trailing_due(clock.deadline(Duration::from_secs(1))),
                         ));
                     }
                 }
