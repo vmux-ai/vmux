@@ -213,7 +213,7 @@ pub struct PendingPrefix {
 }
 
 fn initialize_prefix(
-    keymaps: Query<Entity, (With<Keymap>, Without<PendingPrefix>)>,
+    keymaps: Populated<Entity, (With<Keymap>, Without<PendingPrefix>)>,
     mut commands: Commands,
 ) {
     for entity in &keymaps {
@@ -250,7 +250,7 @@ fn on_chord_repeat_timeout(
 }
 
 fn sync_prefix_deadline(
-    keymaps: Query<
+    keymaps: Populated<
         (
             Entity,
             &Keymap,

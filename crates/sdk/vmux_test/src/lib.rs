@@ -12,9 +12,10 @@ use vmux_api::{
     UiEvent as UiEventContract, UiEventPermissions, UiState as UiStateContract, UiStateFrame,
 };
 use vmux_ecs::{
-    OperationBundle, OperationPlugin, OperationState, PageMetadata, PrimitivesPlugin,
-    ScheduleExecutorPlugin, ShutdownPlugin, UiEmitEvent, UiIpcBlocked, UiIpcEpoch, UiIpcGeneration,
-    UiIpcNavigationRevision, UiIpcPlugin, UiIpcReady, UiPageReady, UiReceiveRaw,
+    ErrorHandlerPlugin, OperationBundle, OperationPlugin, OperationState, PageMetadata,
+    PrimitivesPlugin, ScheduleExecutorPlugin, ShutdownPlugin, UiEmitEvent, UiIpcBlocked,
+    UiIpcEpoch, UiIpcGeneration, UiIpcNavigationRevision, UiIpcPlugin, UiIpcReady, UiPageReady,
+    UiReceiveRaw,
 };
 use vmux_time::{Clock, TimePlugin};
 
@@ -237,6 +238,9 @@ impl TestAppExt for App {
     fn init_test_harness(&mut self, initial_unix_millis: i64) -> Clock {
         let clock = Clock::fake(initial_unix_millis);
         self.insert_resource(clock.clone());
+        if !self.is_plugin_added::<ErrorHandlerPlugin>() {
+            self.add_plugins(ErrorHandlerPlugin::panic());
+        }
         if !self.is_plugin_added::<ScheduleExecutorPlugin>() {
             self.add_plugins(ScheduleExecutorPlugin::default());
         }

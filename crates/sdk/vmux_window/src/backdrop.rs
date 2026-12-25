@@ -1,7 +1,7 @@
 #[cfg(feature = "native")]
 use bevy_app::{App, Plugin, Startup, Update};
 #[cfg(feature = "native")]
-use bevy_ecs::prelude::{Changed, Commands, Entity, Query, Res};
+use bevy_ecs::prelude::{Changed, Commands, Entity, Populated, Res};
 use bevy_ecs::prelude::{Component, Resource};
 #[cfg(feature = "native")]
 use bevy_ecs::system::NonSendMarker;
@@ -129,7 +129,7 @@ fn detect_appearance(env: Res<BackdropEnvConfig>, mut commands: Commands) {
 fn apply(
     _main_thread: NonSendMarker,
     env: Res<BackdropEnvConfig>,
-    windows: Query<(Entity, &WindowBackdropConfig), Changed<WindowBackdropConfig>>,
+    windows: Populated<(Entity, &WindowBackdropConfig), Changed<WindowBackdropConfig>>,
     mut commands: Commands,
 ) {
     for (entity, config) in &windows {

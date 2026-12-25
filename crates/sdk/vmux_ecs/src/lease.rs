@@ -199,13 +199,13 @@ fn release<K: Clone + Eq + Hash + Send + Sync + 'static>(
 
 fn arbitrate<K: Clone + Eq + Hash + Send + Sync + 'static>(
     granted: Query<&LeaseGranted<K>>,
-    waiting: Query<(Entity, &LeaseRequest<K>, Option<&LeaseTicket<K>>), Without<LeaseGranted<K>>>,
+    waiting: Populated<
+        (Entity, &LeaseRequest<K>, Option<&LeaseTicket<K>>),
+        Without<LeaseGranted<K>>,
+    >,
     mut clock: ResMut<LeaseClock<K>>,
     mut commands: Commands,
 ) {
-    if waiting.is_empty() {
-        return;
-    }
     let mut active = HashMap::<&K, (bool, usize)>::new();
     for held in &granted {
         let entry = active.entry(&held.key).or_insert((false, 0));

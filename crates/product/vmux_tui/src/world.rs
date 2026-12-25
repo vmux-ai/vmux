@@ -89,6 +89,7 @@ impl Plugin for TuiRuntimePlugin {
                     exit_condition: ExitCondition::DontExit,
                     ..default()
                 },
+                vmux_ecs::ErrorHandlerPlugin::default(),
                 vmux_ecs::ScheduleExecutorPlugin::default(),
                 vmux_ecs::time::TimePlugin,
                 vmux_ecs::PrimitivesPlugin,

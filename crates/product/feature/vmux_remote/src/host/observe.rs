@@ -114,14 +114,11 @@ fn sync_account_credential(
 }
 
 fn subscribe(
-    connected: Query<(), Added<ServiceConnected>>,
+    _connected: Populated<(), Added<ServiceConnected>>,
     runtimes: Query<Entity, With<RemoteState>>,
     mut requests: MessageWriter<ServiceRequest>,
     mut commands: Commands,
 ) {
-    if connected.is_empty() {
-        return;
-    }
     for runtime in &runtimes {
         commands
             .entity(runtime)

@@ -175,6 +175,7 @@ impl EmbeddedWorker {
         let worker = runtime.handle.spawn_blocking(move || {
             let mut app = App::new();
             app.add_plugins((
+                vmux_ecs::ErrorHandlerPlugin::default(),
                 vmux_ecs::time::TimePlugin,
                 vmux_ecs::OperationPlugin,
                 ProcessPlugin,

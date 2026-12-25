@@ -117,6 +117,7 @@ pub struct VmuxEcsPlugin;
 impl Plugin for VmuxEcsPlugin {
     fn build(&self, app: &mut App) {
         app.add_plugins((
+            vmux_ecs::ErrorHandlerPlugin::default(),
             vmux_ecs::ScheduleExecutorPlugin::default(),
             vmux_ecs::time::TimePlugin,
             vmux_ecs::PrimitivesPlugin,

@@ -30,7 +30,7 @@ fn mark_removed<C: Component>(event: On<Remove<C>>, mut commands: Commands) {
 
 fn mark_changed<C: Component>(
     _reactive: Res<ReactivePageDependency<C>>,
-    changed: Query<Entity, Changed<C>>,
+    changed: Populated<Entity, Changed<C>>,
     mut commands: Commands,
 ) {
     for entity in &changed {

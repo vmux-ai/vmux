@@ -341,7 +341,7 @@ fn finish(
 }
 
 fn wake(
-    pending: Query<
+    _pending: Populated<
         Entity,
         Or<(
             Added<SnapshotContext>,
@@ -356,9 +356,7 @@ fn wake(
     >,
     wake: Option<Res<vmux_ecs::JobWake>>,
 ) {
-    if !pending.is_empty()
-        && let Some(wake) = wake
-    {
+    if let Some(wake) = wake {
         wake.0.wake_by_ref();
     }
 }

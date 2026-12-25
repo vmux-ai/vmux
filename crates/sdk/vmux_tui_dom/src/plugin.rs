@@ -1,5 +1,5 @@
 use bevy_app::{App, Plugin};
-use vmux_ecs::{ScheduleExecutorPlugin, UiIpcPlugin};
+use vmux_ecs::{ErrorHandlerPlugin, ScheduleExecutorPlugin, UiIpcPlugin};
 use vmux_flex::FlexPlugin;
 
 use crate::render::TuiRenderPlugin;
@@ -43,6 +43,7 @@ impl Plugin for TuiPlugin {
         app.world_mut()
             .get_resource_or_insert_with(|| TuiDomEnvConfig::from(ProcessTuiDomEnv));
         app.insert_resource(self.config).add_plugins((
+            ErrorHandlerPlugin::default(),
             ScheduleExecutorPlugin::default(),
             FlexPlugin,
             UiIpcPlugin,

@@ -347,7 +347,7 @@ fn apply_dialog_results(
 
 fn start_dialogs(
     dialogs: Query<(), With<CloseDialogOperation>>,
-    pending_panes: Query<Entity, (With<PendingPaneClose>, With<Pane>)>,
+    pending_panes: Populated<Entity, (With<PendingPaneClose>, With<Pane>)>,
     wake: Option<Res<vmux_ecs::JobWake>>,
     mut commands: Commands,
 ) {

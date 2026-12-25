@@ -236,7 +236,7 @@ fn cancel(
 }
 
 fn wake(
-    changes: Query<
+    _changes: Populated<
         Entity,
         Or<(
             Changed<CapacityPhase>,
@@ -257,7 +257,5 @@ fn wake(
     >,
     wake: Res<JobWake>,
 ) {
-    if !changes.is_empty() {
-        wake.0.wake_by_ref();
-    }
+    wake.0.wake_by_ref();
 }

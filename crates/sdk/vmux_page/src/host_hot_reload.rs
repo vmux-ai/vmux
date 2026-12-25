@@ -3,8 +3,8 @@ use std::path::Path;
 
 use bevy_app::{App, Plugin, Update};
 use bevy_ecs::prelude::{
-    ChildOf, Commands, Component, Entity, EntityEvent, IntoScheduleConfigs, MessageReader, Query,
-    With, Without,
+    ChildOf, Commands, Component, Entity, EntityEvent, IntoScheduleConfigs, MessageReader,
+    Populated, Query, With, Without,
 };
 use bevy_ecs::schedule::ApplyDeferred;
 use tracing::warn;
@@ -95,7 +95,7 @@ pub struct StylesheetReloaded {
 }
 
 fn attach_watchers(
-    pending: Query<(Entity, &FilePath), (With<HotReloadStylesheet>, Without<AttachedWatch>)>,
+    pending: Populated<(Entity, &FilePath), (With<HotReloadStylesheet>, Without<AttachedWatch>)>,
     mut commands: Commands,
 ) {
     for (entity, path) in &pending {

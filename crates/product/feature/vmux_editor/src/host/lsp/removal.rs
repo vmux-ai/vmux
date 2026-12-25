@@ -334,12 +334,10 @@ fn drain(
 }
 
 fn wake(
-    ready: Query<'_, '_, Entity, Or<(Added<Released>, Added<Completed>)>>,
+    _ready: Populated<'_, '_, Entity, Or<(Added<Released>, Added<Completed>)>>,
     wake: Option<Res<vmux_ecs::JobWake>>,
 ) {
-    if !ready.is_empty()
-        && let Some(wake) = wake
-    {
+    if let Some(wake) = wake {
         wake.0.wake_by_ref();
     }
 }

@@ -82,10 +82,10 @@ pub use vmux_display::{
 };
 #[cfg(feature = "ecs")]
 pub use vmux_ecs::{
-    Dirty, DirtyPlugin, FilePath, Generation, GenerationPlugin, IdentityIndex, IdentityIndexPlugin,
-    LeasePlugin, Operation, OperationBundle, OperationCompleted, OperationPlugin, OperationPolicy,
-    OperationState, Revision, SelectRequest, Selected, SelectionPlugin, ShutdownPlugin,
-    ShutdownRequest,
+    Dirty, DirtyPlugin, ErrorHandlerPlugin, FilePath, Generation, GenerationPlugin, IdentityIndex,
+    IdentityIndexPlugin, LeasePlugin, Operation, OperationBundle, OperationCompleted,
+    OperationPlugin, OperationPolicy, OperationState, Revision, SelectRequest, Selected,
+    SelectionPlugin, ShutdownPlugin, ShutdownRequest,
 };
 #[cfg(any(feature = "ui", feature = "page-host", feature = "ui-bridge"))]
 pub use vmux_ecs::{

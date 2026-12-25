@@ -145,12 +145,9 @@ fn project_transcripts(
 }
 
 fn subscribe_commands(
-    connected: Query<(), Added<ServiceConnected>>,
+    _connected: Populated<(), Added<ServiceConnected>>,
     mut requests: MessageWriter<ServiceRequest>,
 ) {
-    if connected.is_empty() {
-        return;
-    }
     requests.write(ServiceRequest(ClientMessage::SubscribeAgentCommands));
 }
 

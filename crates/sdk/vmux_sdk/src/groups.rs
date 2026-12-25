@@ -14,6 +14,7 @@ pub struct MinimalPlugins;
 impl PluginGroup for MinimalPlugins {
     fn build(self) -> PluginGroupBuilder {
         PluginGroupBuilder::start::<Self>()
+            .add(vmux_ecs::ErrorHandlerPlugin::default())
             .add(vmux_ecs::ScheduleExecutorPlugin::default())
             .add(vmux_ecs::time::TimePlugin)
             .add(vmux_ecs::PrimitivesPlugin)
@@ -95,6 +96,7 @@ mod tests {
         let mut app = App::new();
         app.add_plugins(MinimalPlugins);
         app.update();
+        assert!(app.is_plugin_added::<vmux_ecs::ErrorHandlerPlugin>());
         assert!(app.is_plugin_added::<vmux_ecs::ScheduleExecutorPlugin>());
         assert!(app.is_plugin_added::<vmux_ecs::PrimitivesPlugin>());
         assert!(app.is_plugin_added::<vmux_ecs::time::TimePlugin>());
