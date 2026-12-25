@@ -1,4 +1,4 @@
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 use crate::host::acp::environment::{AcpEnvConfig, LoopbackEndpoint, ProcessAcpEnv};
 use crate::{AcpAgentConfig, AgentSettings};
@@ -8,7 +8,7 @@ use bevy_ecs::system::SystemParam;
 use vmux_api::command_bar::{AgentModels, CommandBarPage, ProviderHealth};
 use vmux_api::session::ModelOptionEntry;
 use vmux_artifact::http::{LoopbackGet, LoopbackGetOutcome};
-use vmux_ecs::time::{Clock, Deadline, DeadlinePlugin};
+use vmux_ecs::time::{DeadlinePlugin, Pacer, ThrottlePolicy};
 use vmux_ecs::{
     DomainSet, EntityTarget, OperationBundle, OperationRetained, OperationState, OperationTarget,
     PipelinePlugin,
@@ -20,6 +20,7 @@ use vmux_layout::space::{FocusedSpace, SpaceHierarchy};
 use vmux_session::{AgentId, Route as SessionRoute, Session};
 
 const PROBE_INTERVAL: Duration = Duration::from_secs(15);
+const PROBE_POLICY: ThrottlePolicy = ThrottlePolicy::new(PROBE_INTERVAL);
 const PROBE_LIMIT_BYTES: usize = 256 * 1024;
 
 struct LocalModelProbeDeadline;
@@ -71,7 +72,6 @@ pub(crate) struct LocalProviderEndpoint {
 pub(crate) struct LocalProviderStatus {
     pub(crate) health: ProviderHealth,
     pub(crate) models: Vec<ModelOptionEntry>,
-    pub(crate) last_checked: Option<Instant>,
     pub(crate) probing: bool,
 }
 
@@ -241,40 +241,22 @@ fn spawn_endpoints(
 
 fn schedule_probes(
     mut refreshes: MessageReader<RefreshLocalModels>,
-    mut endpoints: Query<(
-        Entity,
-        &LocalProviderEndpoint,
-        &mut LocalProviderStatus,
-        Has<Deadline<LocalModelProbeDeadline>>,
-    )>,
-    clock: Option<Res<Clock>>,
+    mut endpoints: Query<(Entity, &LocalProviderEndpoint, &mut LocalProviderStatus)>,
+    mut pacer: Pacer<LocalModelProbeDeadline>,
     mut commands: Commands,
 ) {
     let forced = refreshes.read().count() > 0;
-    let now = clock
-        .as_deref()
-        .map_or_else(Instant::now, |clock| clock.now());
-    for (entity, endpoint, mut status, has_deadline) in &mut endpoints {
+    for (entity, endpoint, mut status) in &mut endpoints {
         if status.probing {
             continue;
         }
-        let elapsed = status
-            .last_checked
-            .map(|checked| now.saturating_duration_since(checked));
-        let due = forced || elapsed.is_none_or(|elapsed| elapsed >= PROBE_INTERVAL);
-        if !due {
-            if !has_deadline && let (Some(clock), Some(elapsed)) = (clock.as_deref(), elapsed) {
-                let remaining = PROBE_INTERVAL.saturating_sub(elapsed);
-                commands
-                    .entity(entity)
-                    .insert(Deadline::<LocalModelProbeDeadline>::after(clock, remaining));
-            }
+        if forced {
+            pacer.reset_throttle(entity);
+        }
+        if !pacer.throttle(entity, PROBE_POLICY).should_fire() {
             continue;
         }
         status.probing = true;
-        commands
-            .entity(entity)
-            .remove::<Deadline<LocalModelProbeDeadline>>();
         commands.spawn((
             Name::new(format!("Probe local models {}", endpoint.id)),
             OperationBundle::try_new("acp.local_models")
@@ -307,7 +289,7 @@ type ProbeFilter = (
 fn receive_probes(
     probes: Query<ProbeRow, ProbeFilter>,
     mut endpoints: Query<(&LocalProviderEndpoint, &mut LocalProviderStatus)>,
-    clock: Option<Res<Clock>>,
+    mut pacer: Pacer<LocalModelProbeDeadline>,
     mut commands: Commands,
 ) {
     for (probe_entity, target, state, outcome) in &probes {
@@ -319,11 +301,7 @@ fn receive_probes(
             continue;
         };
         status.probing = false;
-        status.last_checked = Some(clock.as_deref().map_or_else(Instant::now, |c| c.now()));
-        if let Some(clock) = clock.as_deref() {
-            let deadline = Deadline::<LocalModelProbeDeadline>::after(clock, PROBE_INTERVAL);
-            commands.entity(target.entity()).insert(deadline);
-        }
+        pacer.schedule_trailing(target.entity(), PROBE_POLICY);
         let parsed = match outcome {
             Some(LoopbackGetOutcome(Ok(bytes))) => bytes
                 .0

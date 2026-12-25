@@ -1,6 +1,8 @@
 use std::time::{Duration, Instant};
 
-use access::{AuthorizedSnapshot, RemoteAccessPlugin};
+use access::{
+    AUTHORIZATION_POLL_POLICY, AuthorizationPollDeadline, AuthorizedSnapshot, RemoteAccessPlugin,
+};
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
 use lifecycle::RemoteLifecyclePlugin;
@@ -13,7 +15,7 @@ use vmux_ecs::service::{
     ServiceRequest, SetRemoteExposure, SyncAccountRelayCredential,
     SyncAccountRelayCredentialResult,
 };
-use vmux_ecs::time::Clock;
+use vmux_ecs::time::{Pacer, Throttle};
 
 mod access;
 mod lifecycle;
@@ -75,7 +77,6 @@ pub(super) struct RemoteState {
     pub(super) phase: RemotePhase,
     pub(super) error: String,
     pub(super) operation_generation: u64,
-    pub(super) authorization_checked_at: Instant,
     pub(super) reconcile_on_startup: bool,
 }
 
@@ -119,13 +120,11 @@ impl PairingVisibility {
 pub(super) struct ObservedAvailability(pub(super) bool);
 
 fn spawn_runtime(
-    clock: Option<Res<Clock>>,
+    pacer: Pacer<AuthorizationPollDeadline>,
     bootstrap: Option<Res<RemoteHostBootstrap>>,
     mut commands: Commands,
 ) {
-    let now = clock
-        .as_deref()
-        .map_or_else(Instant::now, |clock| clock.now());
+    let now = pacer.now();
     let persisted = bootstrap
         .as_deref()
         .and_then(|bootstrap| bootstrap.persisted_enabled);
@@ -147,9 +146,10 @@ fn spawn_runtime(
                 },
                 error: String::new(),
                 operation_generation: 0,
-                authorization_checked_at: now,
                 reconcile_on_startup,
             },
+            Throttle::<AuthorizationPollDeadline>::new(AUTHORIZATION_POLL_POLICY)
+                .with_last_fired(now),
             observe::ServiceObservation::default(),
             PairingVisibility::default(),
             ObservedAvailability(false),

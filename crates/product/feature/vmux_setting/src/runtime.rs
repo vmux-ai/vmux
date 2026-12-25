@@ -17,9 +17,7 @@ pub use general::{
 #[cfg(feature = "host")]
 pub(crate) use persistence::SettingsManifest;
 pub use persistence::{LastSelfWriteHash, SettingsReloaded, SettingsSaveRequest};
-use persistence::{
-    SettingsPersistencePlugin, SettingsPersistenceSet, SettingsSaveDebounce, SettingsWriteRequest,
-};
+use persistence::{SettingsPersistencePlugin, SettingsPersistenceSet, SettingsWriteRequest};
 
 mod general;
 mod persistence;
@@ -230,11 +228,7 @@ impl SettingsLoadOutcome {
 }
 
 fn spawn_settings_runtime(mut commands: Commands) {
-    commands.spawn((
-        Name::new("Settings runtime"),
-        LastSelfWriteHash::default(),
-        SettingsSaveDebounce::default(),
-    ));
+    commands.spawn((Name::new("Settings runtime"), LastSelfWriteHash::default()));
 }
 
 fn document_pending_push(document: Option<Res<SettingsDocument>>) -> bool {

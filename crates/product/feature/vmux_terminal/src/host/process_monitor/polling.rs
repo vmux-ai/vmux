@@ -7,7 +7,7 @@ use vmux_api::protocol::{ClientMessage, ProcessId};
 use vmux_api::service::{ProcessEntry, ProcessUsageUiState, ProcessesUiState};
 use vmux_ecs::page::{Activity, PageReady};
 use vmux_ecs::service::{ServiceConnected, ServiceMessageSet, ServiceRequest};
-use vmux_ecs::time::{Clock, Deadline, DeadlinePlugin};
+use vmux_ecs::time::{Clock, Deadline, DeadlinePlugin, Pacer};
 use vmux_ecs::{KeyboardOwner, Order, UiStateWrite};
 use vmux_feature::command::ResolvedLocale;
 use vmux_ui::i18n::Locale;
@@ -91,7 +91,7 @@ fn request_process_list(
 }
 
 fn sample_process_usage(
-    time: PollDelta,
+    pacer: Pacer<ProcessMonitorPoll>,
     mut runtime: Query<(Entity, &mut ProcessMonitor)>,
     monitors: Query<(Ref<ProcessMonitorView>, Option<Ref<KeyboardOwner>>)>,
     mut service_processes: Query<(&ProcessPid, &mut Usage), With<ServiceProcess>>,
@@ -125,7 +125,7 @@ fn sample_process_usage(
     let Some(snapshot) =
         runtime
             .sampler
-            .refresh(time.delta(), claimed, opened || claimed, service_roots)
+            .refresh(pacer.now(), claimed, opened || claimed, service_roots)
     else {
         return;
     };

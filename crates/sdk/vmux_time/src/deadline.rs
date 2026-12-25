@@ -8,7 +8,10 @@ use web_time::{Duration, Instant};
 
 use crate::scheduler::Key;
 pub use crate::scheduler::{DeadlineScheduler, DeadlineSchedulerHandle, DeadlineSchedulerOps};
-use crate::{Clock, TimePlugin};
+use crate::{Clock, Throttle, ThrottlePolicy, TimePlugin};
+
+#[cfg(test)]
+mod tests;
 
 #[vmux_macro::phantom_default]
 #[vmux_macro::plugin(requires(TimePlugin), configure)]
@@ -112,6 +115,8 @@ impl<T: Send + Sync + 'static> DeadlineSync<'_, '_, T> {
 #[component(on_insert = register_debounce::<T>, on_discard = unregister_debounce::<T>)]
 pub struct Debounce<T: Send + Sync + 'static> {
     pub window: Duration,
+    pub max_wait: Option<Duration>,
+    pub first_at: Option<Instant>,
     pub due_at: Option<Instant>,
     marker: PhantomData<fn() -> T>,
 }
@@ -128,6 +133,8 @@ impl<T: Send + Sync + 'static> Debounce<T> {
     pub fn new(window: Duration) -> Self {
         Self {
             window,
+            max_wait: None,
+            first_at: None,
             due_at: None,
             marker: PhantomData,
         }
@@ -136,9 +143,20 @@ impl<T: Send + Sync + 'static> Debounce<T> {
     pub fn after(clock: &Clock, window: Duration) -> Self {
         Self {
             window,
+            max_wait: None,
+            first_at: Some(clock.now()),
             due_at: Some(clock.deadline(window)),
             marker: PhantomData,
         }
+    }
+
+    pub fn with_max_wait(mut self, max_wait: Duration) -> Self {
+        self.max_wait = Some(max_wait);
+        if let (Some(first), Some(due)) = (self.first_at, self.due_at) {
+            let cap = ThrottlePolicy::add_duration(first, max_wait);
+            self.due_at = Some(due.min(cap));
+        }
+        self
     }
 }
 
@@ -147,6 +165,7 @@ pub struct BackoffPolicy {
     pub initial: Duration,
     pub max: Duration,
     pub max_attempts: Option<u32>,
+    pub jitter_bps: u16,
 }
 
 impl BackoffPolicy {
@@ -155,11 +174,17 @@ impl BackoffPolicy {
             initial,
             max,
             max_attempts: None,
+            jitter_bps: 0,
         }
     }
 
     pub const fn with_max_attempts(mut self, max_attempts: u32) -> Self {
         self.max_attempts = Some(max_attempts);
+        self
+    }
+
+    pub const fn with_jitter_bps(mut self, bps: u16) -> Self {
+        self.jitter_bps = if bps > 10_000 { 10_000 } else { bps };
         self
     }
 
@@ -171,18 +196,60 @@ impl BackoffPolicy {
     }
 
     pub fn delay_for(&self, attempt: u32) -> Duration {
+        self.delay_for_seeded(attempt, 0)
+    }
+
+    pub fn delay_for_seeded(&self, attempt: u32, seed: u64) -> Duration {
         if self.initial.is_zero() {
             return Duration::ZERO;
         }
         let cap = self.max.max(self.initial);
-        let mut delay = self.initial;
+        let mut base = self.initial;
         for _ in 0..attempt {
-            if delay >= cap {
-                return cap;
+            if base >= cap {
+                base = cap;
+                break;
             }
-            delay = delay.saturating_mul(2).min(cap);
+            base = base.saturating_mul(2).min(cap);
         }
-        delay
+        if self.jitter_bps == 0 {
+            return base;
+        }
+        let bps = u128::from(self.jitter_bps.min(10_000));
+        let base_nanos = base.as_nanos();
+        let spread = base_nanos.saturating_mul(bps) / 10_000;
+        if spread == 0 {
+            return base;
+        }
+        let mut z = seed.wrapping_add(u64::from(attempt).wrapping_mul(0x9E37_79B9_7F4A_7C15));
+        z = (z ^ (z >> 30)).wrapping_mul(0xBF58_476D_1CE4_E5B9);
+        z = (z ^ (z >> 27)).wrapping_mul(0x94D0_49BB_1331_11EB);
+        let mix = z ^ (z >> 31);
+        let span = spread.saturating_mul(2).saturating_add(1);
+        let offset = u128::from(mix) % span;
+        let nanos = base_nanos
+            .saturating_sub(spread)
+            .saturating_add(offset)
+            .min(cap.as_nanos());
+        let secs = (nanos / 1_000_000_000).min(u128::from(u64::MAX)) as u64;
+        Duration::new(secs, (nanos % 1_000_000_000) as u32)
+    }
+
+    pub fn next_delay(&self, attempts: &mut u32) -> Option<Duration> {
+        self.next_delay_seeded(attempts, 0)
+    }
+
+    pub fn next_delay_seeded(&self, attempts: &mut u32, seed: u64) -> Option<Duration> {
+        if self.exhausted(*attempts) {
+            return None;
+        }
+        let delay = self.delay_for_seeded(*attempts, seed);
+        *attempts = attempts.saturating_add(1);
+        Some(delay)
+    }
+
+    pub fn reset(&self, attempts: &mut u32) {
+        *attempts = 0;
     }
 }
 
@@ -273,14 +340,16 @@ fn register_debounce<T: Send + Sync + 'static>(mut world: DeferredWorld, context
     let Some(mut debounce) = world.get_mut::<Debounce<T>>(context.entity) else {
         return;
     };
-    let at = match debounce.due_at {
+    let first = *debounce.first_at.get_or_insert(now);
+    let candidate = match debounce.due_at {
         Some(at) => at,
-        None => {
-            let at = now.checked_add(debounce.window).unwrap_or(now);
-            debounce.due_at = Some(at);
-            at
-        }
+        None => ThrottlePolicy::add_duration(now, debounce.window),
     };
+    let at = match debounce.max_wait {
+        Some(limit) => candidate.min(ThrottlePolicy::add_duration(first, limit)),
+        None => candidate,
+    };
+    debounce.due_at = Some(at);
     if let Some(scheduler) = world.get_resource::<DeadlineScheduler>() {
         DeadlineSchedulerOps(scheduler).schedule(Key::debounce::<T>(context.entity), at, !is_fake);
     }
@@ -324,6 +393,7 @@ fn fire<T: Send + Sync + 'static>(
     deadlines: Query<(Entity, &Deadline<T>)>,
     debounces: Query<(Entity, &Debounce<T>)>,
     mut retries: Query<(Entity, &mut RetryBackoff<T>)>,
+    mut throttles: Query<(Entity, &mut Throttle<T>)>,
     mut commands: Commands,
 ) {
     let now = clock.now();
@@ -356,6 +426,15 @@ fn fire<T: Send + Sync + 'static>(
         ops.cancel(Key::retry::<T>(entity));
         commands.entity(entity).trigger(DeadlineReached::<T>::new);
     }
+    for (entity, mut throttle) in &mut throttles {
+        if throttle.trailing_due.is_none_or(|at| now < at) {
+            continue;
+        }
+        throttle.trailing_due = None;
+        throttle.last_fired = Some(now);
+        ops.cancel(Key::throttle::<T>(entity));
+        commands.entity(entity).trigger(DeadlineReached::<T>::new);
+    }
 }
 
 fn sync<T: Send + Sync + 'static>(
@@ -364,6 +443,7 @@ fn sync<T: Send + Sync + 'static>(
     deadlines: Query<(Entity, &Deadline<T>), Changed<Deadline<T>>>,
     mut debounces: Query<(Entity, &mut Debounce<T>), Changed<Debounce<T>>>,
     retries: Query<(Entity, &RetryBackoff<T>), Changed<RetryBackoff<T>>>,
+    throttles: Query<(Entity, &Throttle<T>), Changed<Throttle<T>>>,
 ) {
     let allow_worker = !clock.is_fake();
     let now = clock.now();
@@ -372,14 +452,16 @@ fn sync<T: Send + Sync + 'static>(
         ops.schedule(Key::deadline::<T>(entity), deadline.at, allow_worker);
     }
     for (entity, mut debounce) in &mut debounces {
-        let at = match debounce.due_at {
+        let first = *debounce.first_at.get_or_insert(now);
+        let candidate = match debounce.due_at {
             Some(at) => at,
-            None => {
-                let at = now.checked_add(debounce.window).unwrap_or(now);
-                debounce.due_at = Some(at);
-                at
-            }
+            None => ThrottlePolicy::add_duration(now, debounce.window),
         };
+        let at = match debounce.max_wait {
+            Some(limit) => candidate.min(ThrottlePolicy::add_duration(first, limit)),
+            None => candidate,
+        };
+        debounce.due_at = Some(at);
         ops.schedule(Key::debounce::<T>(entity), at, allow_worker);
     }
     for (entity, retry) in &retries {
@@ -388,318 +470,10 @@ fn sync<T: Send + Sync + 'static>(
             None => ops.cancel(Key::retry::<T>(entity)),
         }
     }
-}
-
-#[cfg(test)]
-mod tests {
-    use std::sync::Arc;
-    use std::sync::atomic::{AtomicUsize, Ordering};
-    use std::sync::mpsc;
-    use std::task::{Wake, Waker};
-
-    use bevy_ecs::system::RunSystemOnce;
-
-    use crate::TimeWake;
-
-    use super::*;
-
-    struct Alpha;
-    struct Beta;
-
-    #[derive(Resource, Default)]
-    struct Hits(Vec<Entity>);
-
-    fn record_alpha(reached: On<DeadlineReached<Alpha>>, mut hits: ResMut<Hits>) {
-        hits.0.push(reached.entity);
-    }
-
-    fn record_beta(reached: On<DeadlineReached<Beta>>, mut hits: ResMut<Hits>) {
-        hits.0.push(reached.entity);
-    }
-
-    struct CountingWake {
-        count: Arc<AtomicUsize>,
-        notify: mpsc::SyncSender<()>,
-    }
-
-    impl Wake for CountingWake {
-        fn wake(self: Arc<Self>) {
-            self.count.fetch_add(1, Ordering::SeqCst);
-            let _ = self.notify.try_send(());
+    for (entity, throttle) in &throttles {
+        match throttle.trailing_due {
+            Some(at) => ops.schedule(Key::throttle::<T>(entity), at, allow_worker),
+            None => ops.cancel(Key::throttle::<T>(entity)),
         }
-
-        fn wake_by_ref(self: &Arc<Self>) {
-            self.count.fetch_add(1, Ordering::SeqCst);
-            let _ = self.notify.try_send(());
-        }
-    }
-
-    #[test]
-    fn fake_clock_fires_deadlines_and_coalesces_earliest() {
-        let clock = Clock::fake(1_000);
-        let mut app = App::new();
-        app.insert_resource(clock.clone())
-            .init_resource::<Hits>()
-            .add_plugins((
-                DeadlinePlugin::<Alpha>::default(),
-                DeadlinePlugin::<Beta>::default(),
-            ))
-            .add_observer(record_alpha)
-            .add_observer(record_beta);
-
-        let late = app
-            .world_mut()
-            .spawn(Deadline::<Beta>::after(&clock, Duration::from_secs(10)))
-            .id();
-        let early = app
-            .world_mut()
-            .spawn(Deadline::<Alpha>::after(&clock, Duration::from_secs(3)))
-            .id();
-
-        let scheduler = app.world().resource::<DeadlineScheduler>();
-        assert_eq!(DeadlineSchedulerOps(scheduler).pending_count(), 2);
-        assert_eq!(
-            DeadlineSchedulerOps(scheduler).earliest(),
-            Some(clock.now() + Duration::from_secs(3))
-        );
-
-        clock.advance(Duration::from_secs(2));
-        app.update();
-        assert!(app.world().resource::<Hits>().0.is_empty());
-
-        clock.advance(Duration::from_secs(1));
-        app.update();
-        assert_eq!(app.world().resource::<Hits>().0, vec![early]);
-        assert!(app.world().get::<Deadline<Alpha>>(early).is_none());
-        assert_eq!(
-            DeadlineSchedulerOps(app.world().resource::<DeadlineScheduler>()).pending_count(),
-            1
-        );
-        assert_eq!(
-            DeadlineSchedulerOps(app.world().resource::<DeadlineScheduler>()).earliest(),
-            Some(clock.now() + Duration::from_secs(7))
-        );
-
-        clock.advance(Duration::from_secs(7));
-        app.update();
-        assert_eq!(app.world().resource::<Hits>().0, vec![early, late]);
-        assert_eq!(
-            DeadlineSchedulerOps(app.world().resource::<DeadlineScheduler>()).pending_count(),
-            0
-        );
-    }
-
-    #[test]
-    fn despawn_and_remove_cancel_pending_deadlines() {
-        let clock = Clock::fake(1_000);
-        let mut app = App::new();
-        app.insert_resource(clock.clone())
-            .init_resource::<Hits>()
-            .add_plugins(DeadlinePlugin::<Alpha>::default())
-            .add_observer(record_alpha);
-
-        let despawned = app
-            .world_mut()
-            .spawn(Deadline::<Alpha>::after(&clock, Duration::from_secs(5)))
-            .id();
-        let removed = app
-            .world_mut()
-            .spawn(Deadline::<Alpha>::after(&clock, Duration::from_secs(5)))
-            .id();
-
-        assert_eq!(
-            DeadlineSchedulerOps(app.world().resource::<DeadlineScheduler>()).pending_count(),
-            2
-        );
-        app.world_mut().despawn(despawned);
-        app.world_mut()
-            .entity_mut(removed)
-            .remove::<Deadline<Alpha>>();
-        assert_eq!(
-            DeadlineSchedulerOps(app.world().resource::<DeadlineScheduler>()).pending_count(),
-            0
-        );
-
-        clock.advance(Duration::from_secs(10));
-        app.update();
-        assert!(app.world().resource::<Hits>().0.is_empty());
-    }
-
-    #[test]
-    fn debounce_resets_on_reinsert_and_in_place_reset() {
-        let clock = Clock::fake(1_000);
-        let mut app = App::new();
-        app.insert_resource(clock.clone())
-            .init_resource::<Hits>()
-            .add_plugins(DeadlinePlugin::<Alpha>::default())
-            .add_observer(record_alpha);
-
-        let entity = app
-            .world_mut()
-            .spawn(Debounce::<Alpha>::new(Duration::from_millis(500)))
-            .id();
-        app.update();
-
-        clock.advance(Duration::from_millis(300));
-        let mut debounce = app.world_mut().get_mut::<Debounce<Alpha>>(entity).unwrap();
-        let window = debounce.window;
-        debounce.due_at = Some(clock.deadline(window));
-        app.update();
-
-        clock.advance(Duration::from_millis(300));
-        app.update();
-        assert!(app.world().resource::<Hits>().0.is_empty());
-
-        app.world_mut()
-            .entity_mut(entity)
-            .insert(Debounce::<Alpha>::new(Duration::from_millis(500)));
-        clock.advance(Duration::from_millis(400));
-        app.update();
-        assert!(app.world().resource::<Hits>().0.is_empty());
-
-        clock.advance(Duration::from_millis(100));
-        app.update();
-        assert_eq!(app.world().resource::<Hits>().0, vec![entity]);
-        assert!(app.world().get::<Debounce<Alpha>>(entity).is_none());
-    }
-
-    #[test]
-    fn retry_backoff_doubles_caps_and_respects_max_attempts() {
-        let clock = Clock::fake(1_000);
-        let mut app = App::new();
-        app.insert_resource(clock.clone())
-            .init_resource::<Hits>()
-            .add_plugins(DeadlinePlugin::<Alpha>::default())
-            .add_observer(record_alpha);
-
-        let policy =
-            BackoffPolicy::exponential(Duration::from_millis(100), Duration::from_millis(250))
-                .with_max_attempts(3);
-        let entity = app
-            .world_mut()
-            .spawn(RetryBackoff::<Alpha>::scheduled(policy, &clock))
-            .id();
-
-        assert_eq!(
-            app.world()
-                .get::<RetryBackoff<Alpha>>(entity)
-                .unwrap()
-                .attempts,
-            1
-        );
-        clock.advance(Duration::from_millis(99));
-        app.update();
-        assert!(app.world().resource::<Hits>().0.is_empty());
-
-        clock.advance(Duration::from_millis(1));
-        app.update();
-        assert_eq!(app.world().resource::<Hits>().0.len(), 1);
-        assert!(
-            app.world()
-                .get::<RetryBackoff<Alpha>>(entity)
-                .unwrap()
-                .next_retry
-                .is_none()
-        );
-
-        let second = {
-            let mut retry = app
-                .world_mut()
-                .get_mut::<RetryBackoff<Alpha>>(entity)
-                .unwrap();
-            *retry = retry.with_failure(&clock);
-            retry.next_retry
-        };
-        assert_eq!(second, Some(clock.now() + Duration::from_millis(200)));
-        clock.advance(Duration::from_millis(200));
-        app.update();
-        assert_eq!(app.world().resource::<Hits>().0.len(), 2);
-
-        let third = {
-            let mut retry = app
-                .world_mut()
-                .get_mut::<RetryBackoff<Alpha>>(entity)
-                .unwrap();
-            *retry = retry.with_failure(&clock);
-            retry.next_retry
-        };
-        assert_eq!(third, Some(clock.now() + Duration::from_millis(250)));
-        clock.advance(Duration::from_millis(250));
-        app.update();
-        assert_eq!(app.world().resource::<Hits>().0.len(), 3);
-
-        let mut retry = app
-            .world_mut()
-            .get_mut::<RetryBackoff<Alpha>>(entity)
-            .unwrap();
-        assert!(retry.policy.exhausted(retry.attempts));
-        *retry = retry.with_failure(&clock);
-        assert_eq!(retry.next_retry, None);
-        *retry = retry.reset_state();
-        assert_eq!(retry.attempts, 0);
-        assert!(!retry.policy.exhausted(retry.attempts));
-    }
-
-    #[test]
-    fn real_scheduler_wakes_once_for_earliest_deadline_and_stops_cleanly_on_drop() {
-        let mut app = App::new();
-        let count = Arc::new(AtomicUsize::new(0));
-        let (tx, rx) = mpsc::sync_channel(8);
-        app.add_plugins(DeadlinePlugin::<Alpha>::default())
-            .insert_resource(TimeWake(Waker::from(Arc::new(CountingWake {
-                count: Arc::clone(&count),
-                notify: tx,
-            }))));
-
-        app.update();
-
-        let now = Instant::now();
-        app.world_mut()
-            .spawn(Deadline::<Alpha>::at(now + Duration::from_secs(30)));
-        app.world_mut()
-            .spawn(Deadline::<Alpha>::at(now + Duration::from_millis(20)));
-
-        rx.recv_timeout(Duration::from_secs(2)).unwrap();
-        assert_eq!(count.load(Ordering::SeqCst), 1);
-        drop(app);
-    }
-
-    #[test]
-    fn deadline_sync_arms_updates_shifted_due_and_clears_when_none() {
-        let clock = Clock::fake(1_000);
-        let mut app = App::new();
-        app.insert_resource(clock.clone())
-            .add_plugins(DeadlinePlugin::<Alpha>::default());
-        let entity = app.world_mut().spawn_empty().id();
-        let first = clock.deadline(Duration::from_millis(100));
-        let shifted = clock.deadline(Duration::from_millis(250));
-
-        app.world_mut()
-            .run_system_once(move |mut sync: DeadlineSync<Alpha>| {
-                assert_eq!(sync.now(), first - Duration::from_millis(100));
-                sync.sync(entity, Some(first));
-            })
-            .unwrap();
-        assert_eq!(
-            app.world().get::<Deadline<Alpha>>(entity).map(|d| d.at),
-            Some(first)
-        );
-
-        app.world_mut()
-            .run_system_once(move |mut sync: DeadlineSync<Alpha>| {
-                sync.sync(entity, Some(shifted));
-            })
-            .unwrap();
-        assert_eq!(
-            app.world().get::<Deadline<Alpha>>(entity).map(|d| d.at),
-            Some(shifted)
-        );
-
-        app.world_mut()
-            .run_system_once(move |mut sync: DeadlineSync<Alpha>| {
-                sync.sync(entity, None);
-            })
-            .unwrap();
-        assert!(app.world().get::<Deadline<Alpha>>(entity).is_none());
     }
 }

@@ -26,9 +26,10 @@ impl Fixture {
                     phase: RemotePhase::Enabled,
                     error: String::new(),
                     operation_generation: 1,
-                    authorization_checked_at: Instant::now(),
                     reconcile_on_startup: false,
                 },
+                Throttle::<AuthorizationPollDeadline>::new(AUTHORIZATION_POLL_POLICY)
+                    .with_last_fired(Instant::now()),
                 ObservedAvailability(false),
                 PairingVisibility(Some(Instant::now() - Duration::from_millis(1))),
             ))
@@ -245,9 +246,10 @@ fn pairing_poll_rearms_on_early_wake_and_expires_on_fake_clock() {
             phase: RemotePhase::Enabled,
             error: String::new(),
             operation_generation: 1,
-            authorization_checked_at: start,
             reconcile_on_startup: false,
         },
+        Throttle::<AuthorizationPollDeadline>::new(AUTHORIZATION_POLL_POLICY)
+            .with_last_fired(start),
         RemotePairingInfo {
             pairing_url: "https://relay.example/pair".into(),
             pairing_deep_link: "vmux://pair".into(),
@@ -267,15 +269,17 @@ fn pairing_poll_rearms_on_early_wake_and_expires_on_fake_clock() {
     fixture
         .app
         .world_mut()
-        .entity_mut(fixture.runtime)
-        .remove::<vmux_ecs::time::Deadline<access::AuthorizationPollDeadline>>();
+        .get_mut::<Throttle<access::AuthorizationPollDeadline>>(fixture.runtime)
+        .unwrap()
+        .trailing_due = None;
     assert!(fixture.project().pairing_visible);
-    assert!(
+    assert_eq!(
         fixture
             .app
             .world()
-            .get::<vmux_ecs::time::Deadline<access::AuthorizationPollDeadline>>(fixture.runtime)
-            .is_some()
+            .get::<Throttle<access::AuthorizationPollDeadline>>(fixture.runtime)
+            .and_then(|throttle| throttle.trailing_due),
+        Some(start + Duration::from_secs(1))
     );
 
     clock.advance(PairingVisibility::DURATION);

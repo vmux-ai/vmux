@@ -25,7 +25,7 @@ use vmux_api::prompt_media::{
 };
 use vmux_api::space::ProjectBranch;
 use vmux_ecs::launcher::{HostsLauncher, RendersLauncherPanel};
-use vmux_ecs::time::{Clock, Deadline, DeadlinePlugin};
+use vmux_ecs::time::{Clock, DeadlinePlugin, DeadlineSync};
 #[cfg(test)]
 use vmux_feature::manifest::FeaturePlugin;
 
@@ -315,25 +315,10 @@ fn settle_results(mut drafts: PaletteDrafts) {
 }
 
 fn schedule_debounces(
-    inputs: Query<(
-        Entity,
-        &PaletteDraftInput,
-        Option<&Deadline<StartResultsDebounce>>,
-    )>,
-    clock: Option<Res<Clock>>,
-    mut commands: Commands,
+    inputs: Query<(Entity, &PaletteDraftInput)>,
+    mut sync: DeadlineSync<StartResultsDebounce>,
 ) {
-    for (entity, input, deadline) in &inputs {
-        if let Some(due) = input.result_due {
-            if clock.is_some() && deadline.is_none_or(|current| current.at != due) {
-                commands
-                    .entity(entity)
-                    .insert(Deadline::<StartResultsDebounce>::at(due));
-            }
-        } else if deadline.is_some() {
-            commands
-                .entity(entity)
-                .remove::<Deadline<StartResultsDebounce>>();
-        }
+    for (entity, input) in &inputs {
+        sync.sync(entity, input.result_due);
     }
 }

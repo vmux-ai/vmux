@@ -1,18 +1,22 @@
+use std::time::Duration;
+
 use bevy_app::{App, AppExit, Last, Plugin, Update};
 use bevy_ecs::message::MessageReader;
 use bevy_ecs::prelude::*;
 use tracing::warn;
-use vmux_ecs::time::{Clock, Deadline, DeadlinePlugin};
+use vmux_ecs::time::{DeadlinePlugin, DeadlineReached, Debounce, Pacer};
 use vmux_ecs::watch::SuppressWatchPath;
 use vmux_feature::settings::SettingsRegistry;
 
 use super::persistence::{
-    LastSelfWriteHash, SettingsFileLocation, SettingsPersistenceSet, SettingsSaveDebounce,
-    SettingsSaveRequest, SettingsWriteRequest,
+    LastSelfWriteHash, SettingsFileLocation, SettingsPersistenceSet, SettingsSaveRequest,
+    SettingsWriteRequest,
 };
 use super::{SettingsDefaults, SettingsDocument, SettingsSparseCodec};
 
-pub(super) struct SettingsSaveWake;
+pub(super) const SAVE_DEBOUNCE_WINDOW: Duration = Duration::from_millis(400);
+
+pub(super) struct SettingsSaveDebounce;
 
 #[derive(SystemSet, Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub(super) struct SettingsSaveSet;
@@ -21,13 +25,13 @@ pub(super) struct SettingsSavePlugin;
 
 impl Plugin for SettingsSavePlugin {
     fn build(&self, app: &mut App) {
-        app.add_plugins(DeadlinePlugin::<SettingsSaveWake>::default())
+        app.add_plugins(DeadlinePlugin::<SettingsSaveDebounce>::default())
+            .add_observer(flush)
             .add_message::<AppExit>()
             .add_systems(
                 Update,
                 (
                     request.run_if(on_message::<SettingsSaveRequest>),
-                    flush.run_if(debounce_pending),
                     persist
                         .pipe(record_write_hashes)
                         .run_if(on_message::<SettingsWriteRequest>),
@@ -40,52 +44,21 @@ impl Plugin for SettingsSavePlugin {
     }
 }
 
-fn debounce_pending(debounces: Query<&SettingsSaveDebounce>) -> bool {
-    debounces.iter().any(|debounce| debounce.due.is_some())
-}
-
 fn request(
     mut reader: MessageReader<SettingsSaveRequest>,
-    mut debounce: Single<(Entity, &mut SettingsSaveDebounce)>,
-    clock: Res<Clock>,
-    mut commands: Commands,
+    runtime: Single<Entity, With<LastSelfWriteHash>>,
+    mut pacer: Pacer<SettingsSaveDebounce>,
 ) {
     if reader.read().count() > 0 {
-        let due = clock.deadline(SettingsSaveDebounce::DEBOUNCE);
-        debounce.1.due = Some(due);
-        commands
-            .entity(debounce.0)
-            .insert(Deadline::<SettingsSaveWake>::at(due));
+        pacer.debounce(*runtime, SAVE_DEBOUNCE_WINDOW);
     }
 }
 
 fn flush(
-    mut debounce: Single<(
-        Entity,
-        &mut SettingsSaveDebounce,
-        Has<Deadline<SettingsSaveWake>>,
-    )>,
-    clock: Res<Clock>,
+    _trigger: On<DeadlineReached<SettingsSaveDebounce>>,
     codec: SettingsSparseCodec,
     mut writes: MessageWriter<SettingsWriteRequest>,
-    mut commands: Commands,
 ) {
-    let Some(due) = debounce.1.due else {
-        return;
-    };
-    let now = clock.now();
-    if now < due {
-        if !debounce.2 {
-            commands
-                .entity(debounce.0)
-                .insert(Deadline::<SettingsSaveWake>::at(due));
-        }
-        return;
-    }
-    debounce.1.due = None;
-    commands
-        .entity(debounce.0)
-        .remove::<Deadline<SettingsSaveWake>>();
     match codec.encode() {
         Ok(ron_bytes) => {
             writes.write(SettingsWriteRequest { ron_bytes });
@@ -96,20 +69,15 @@ fn flush(
 
 fn flush_on_exit(world: &mut World) {
     let debounce_entity = {
-        let mut q = world.query::<(Entity, &SettingsSaveDebounce)>();
-        q.iter(world)
-            .find(|(_, debounce)| debounce.due.is_some())
-            .map(|(entity, _)| entity)
+        let mut q = world.query_filtered::<Entity, With<Debounce<SettingsSaveDebounce>>>();
+        q.iter(world).next()
     };
     let Some(debounce_entity) = debounce_entity else {
         return;
     };
-    if let Some(mut debounce) = world.get_mut::<SettingsSaveDebounce>(debounce_entity) {
-        debounce.due = None;
-    }
     world
         .entity_mut(debounce_entity)
-        .remove::<Deadline<SettingsSaveWake>>();
+        .remove::<Debounce<SettingsSaveDebounce>>();
 
     let registry = world
         .get_resource::<SettingsRegistry>()

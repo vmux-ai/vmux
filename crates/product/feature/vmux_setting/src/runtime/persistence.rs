@@ -1,7 +1,6 @@
 use std::collections::BTreeMap;
 use std::hash::{Hash, Hasher};
 use std::path::PathBuf;
-use std::time::{Duration, Instant};
 
 use bevy_app::{App, Plugin, PreStartup, Startup, Update};
 use bevy_ecs::message::Messages;
@@ -16,7 +15,7 @@ use vmux_feature::manifest::FeatureManifest;
 use vmux_feature::settings::{RawRonFields, SettingsRegistry};
 pub use vmux_feature::settings::{SettingsReloaded, SettingsSaveRequest};
 
-use super::save::{SettingsSavePlugin, SettingsSaveSet};
+use super::save::{SettingsSaveDebounce, SettingsSavePlugin, SettingsSaveSet};
 use super::{
     AppearanceSettings, SettingsDefaults, SettingsDocument, SettingsLoadOutcome, SettingsLoadSet,
 };
@@ -272,8 +271,8 @@ fn reload_settings_on_change(world: &mut World) {
                 }))
     });
     if world
-        .get::<SettingsSaveDebounce>(runtime_entity)
-        .is_some_and(|pending| pending.due.is_some())
+        .get::<vmux_ecs::time::Debounce<SettingsSaveDebounce>>(runtime_entity)
+        .is_some()
         || !matched
     {
         return;
@@ -360,13 +359,4 @@ impl From<&[u8]> for LastSelfWriteHash {
 #[derive(Message, Debug, Clone)]
 pub(super) struct SettingsWriteRequest {
     pub ron_bytes: String,
-}
-
-#[derive(Component, Default)]
-pub(super) struct SettingsSaveDebounce {
-    pub due: Option<Instant>,
-}
-
-impl SettingsSaveDebounce {
-    pub(super) const DEBOUNCE: Duration = Duration::from_millis(400);
 }

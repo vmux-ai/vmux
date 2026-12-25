@@ -1,7 +1,7 @@
 use std::collections::HashMap;
 use std::time::{Duration, Instant};
 
-use bevy::prelude::*;
+use vmux_ecs::time::ThrottlePolicy;
 
 use crate::platform::{Host, ProcessSamplerBackend, TerminalPlatform};
 
@@ -40,51 +40,51 @@ impl LocalProcess {
     }
 }
 
+#[derive(Default)]
 struct DiscoveryGate {
-    poll: Timer,
+    started_at: Option<Instant>,
+    last_fired: Option<Instant>,
+    trailing_due: Option<Instant>,
     requested: bool,
-    since_last: Option<Duration>,
-}
-
-impl Default for DiscoveryGate {
-    fn default() -> Self {
-        Self {
-            poll: Timer::from_seconds(Self::POLL_INTERVAL_SECONDS, TimerMode::Repeating),
-            requested: false,
-            since_last: None,
-        }
-    }
 }
 
 impl DiscoveryGate {
-    const POLL_INTERVAL_SECONDS: f32 = 300.0;
-    const REQUEST_MIN_INTERVAL: Duration = Duration::from_secs(2);
+    const POLL_INTERVAL: Duration = Duration::from_secs(300);
+    const REQUEST_POLICY: ThrottlePolicy = ThrottlePolicy::new(Duration::from_secs(2));
 
-    fn tick(&mut self, delta: Duration, requested: bool) {
-        if let Some(elapsed) = &mut self.since_last {
-            *elapsed = elapsed.saturating_add(delta);
+    fn note(&mut self, now: Instant, requested: bool) {
+        let anchor = *self.started_at.get_or_insert(now);
+        let since = self.last_fired.unwrap_or(anchor);
+        if now.saturating_duration_since(since) >= Self::POLL_INTERVAL {
+            self.requested = true;
         }
-        self.poll.tick(delta);
-        self.requested |= requested || self.poll.just_finished();
+        self.requested |= requested;
     }
 
-    fn due(&self, undiscovered: bool) -> bool {
-        undiscovered
-            || (self.requested
-                && self
-                    .since_last
-                    .is_none_or(|elapsed| elapsed >= Self::REQUEST_MIN_INTERVAL))
-    }
-
-    fn finish(&mut self) {
-        self.poll.reset();
-        self.requested = false;
-        self.since_last = Some(Duration::ZERO);
+    fn take_due(&mut self, now: Instant, undiscovered: bool) -> bool {
+        if undiscovered {
+            self.started_at.get_or_insert(now);
+            self.last_fired = Some(now);
+            self.trailing_due = None;
+            self.requested = false;
+            return true;
+        }
+        if !self.requested && self.trailing_due.is_none_or(|due| now < due) {
+            return false;
+        }
+        let decision =
+            Self::REQUEST_POLICY.evaluate(now, &mut self.last_fired, &mut self.trailing_due);
+        if decision.should_fire() {
+            self.requested = false;
+            return true;
+        }
+        false
     }
 }
 
 pub(super) struct ProcessSampler {
-    sample_poll: Timer,
+    last_sample: Option<Instant>,
+    sample_interval: Duration,
     discovery: DiscoveryGate,
     sampled: bool,
     backend: ProcessSamplerBackend,
@@ -93,7 +93,8 @@ pub(super) struct ProcessSampler {
 impl Default for ProcessSampler {
     fn default() -> Self {
         Self {
-            sample_poll: Timer::new(Self::CPU_WARMUP_INTERVAL, TimerMode::Repeating),
+            last_sample: None,
+            sample_interval: Self::CPU_WARMUP_INTERVAL,
             discovery: DiscoveryGate::default(),
             sampled: false,
             backend: ProcessSamplerBackend::default(),
@@ -108,36 +109,44 @@ impl ProcessSampler {
 
     pub fn refresh(
         &mut self,
-        delta: Duration,
+        now: Instant,
         immediate: bool,
         rediscover: bool,
         service_roots: impl IntoIterator<Item = u32>,
     ) -> Option<ProcessSnapshot> {
-        self.sample_poll.tick(delta);
-        self.discovery.tick(delta, rediscover);
-        if !immediate && !self.sample_poll.just_finished() {
-            return None;
+        self.discovery.note(now, rediscover);
+        if immediate {
+            self.last_sample = Some(now);
+        } else {
+            let mut trailing = None;
+            let _ = self.last_sample.get_or_insert(now);
+            let decision = ThrottlePolicy::leading_only(self.sample_interval).evaluate(
+                now,
+                &mut self.last_sample,
+                &mut trailing,
+            );
+            if !decision.should_fire() {
+                return None;
+            }
         }
         if self
             .discovery
-            .due(Host::needs_initial_discovery(&self.backend))
+            .take_due(now, Host::needs_initial_discovery(&self.backend))
         {
             Host::discover(&mut self.backend);
-            self.discovery.finish();
         }
-        self.sample_poll.reset();
         let mut snapshot = Host::snapshot(
             &mut self.backend,
             service_roots.into_iter().collect(),
             Self::PROCESS_TREE_LIMIT,
-            Instant::now(),
+            now,
         );
         snapshot.cpu_ready = self.sampled;
-        self.sample_poll.set_duration(if self.sampled {
+        self.sample_interval = if self.sampled {
             Self::SAMPLE_INTERVAL
         } else {
             Self::CPU_WARMUP_INTERVAL
-        });
+        };
         self.sampled = true;
         Some(snapshot)
     }
@@ -149,22 +158,24 @@ mod tests {
 
     #[test]
     fn repeated_discovery_requests_are_throttled() {
+        let origin = Instant::now();
         let mut discovery = DiscoveryGate::default();
-        discovery.finish();
-        discovery.tick(Duration::ZERO, true);
+        assert!(discovery.take_due(origin, true));
+        discovery.note(origin, true);
 
-        assert!(!discovery.due(false));
-        discovery.tick(DiscoveryGate::REQUEST_MIN_INTERVAL, false);
-        assert!(discovery.due(false));
+        assert!(!discovery.take_due(origin, false));
+        assert!(discovery.take_due(origin + DiscoveryGate::REQUEST_POLICY.interval, false));
     }
 
     #[test]
     fn periodic_discovery_stays_requested_until_sampling() {
+        let origin = Instant::now();
         let mut discovery = DiscoveryGate::default();
-        discovery.tick(Duration::from_secs(300), false);
-        discovery.tick(Duration::ZERO, false);
+        discovery.note(origin, false);
+        discovery.note(origin + DiscoveryGate::POLL_INTERVAL, false);
+        discovery.note(origin + DiscoveryGate::POLL_INTERVAL, false);
 
-        assert!(discovery.due(false));
+        assert!(discovery.take_due(origin + DiscoveryGate::POLL_INTERVAL, false));
     }
 
     #[test]

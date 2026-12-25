@@ -2,6 +2,7 @@ use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
 use tokio::sync::watch;
+use vmux_ecs::time::BackoffPolicy;
 use vmux_transport::framing::{FrameStream, RoundTripError};
 use vmux_transport::quic::endpoint::{QuicAddress, SelfSignedIdentity};
 use vmux_transport::quic::tunnel::TunnelSocket;
@@ -305,24 +306,28 @@ impl SessionEnd {
 }
 
 struct Backoff {
-    delay: Duration,
+    policy: BackoffPolicy,
+    attempts: u32,
 }
 
 impl Backoff {
-    const FIRST: Duration = Duration::from_secs(1);
-    const MAX: Duration = Duration::from_secs(30);
+    const POLICY: BackoffPolicy =
+        BackoffPolicy::exponential(Duration::from_secs(1), Duration::from_secs(30));
 
     fn new() -> Self {
-        Self { delay: Self::FIRST }
+        Self {
+            policy: Self::POLICY,
+            attempts: 0,
+        }
     }
 
     fn after(&mut self, ended: &SessionEnd) -> Duration {
         if ended.proves_the_relay_is_up() {
-            self.delay = Self::FIRST;
+            self.policy.reset(&mut self.attempts);
         }
-        let waiting = self.delay;
-        self.delay = (self.delay * 2).min(Self::MAX);
-        waiting
+        self.policy
+            .next_delay(&mut self.attempts)
+            .unwrap_or(self.policy.max)
     }
 }
 
