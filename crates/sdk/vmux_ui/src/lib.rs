@@ -61,8 +61,6 @@ pub mod media;
 
 pub mod script;
 pub mod scroll;
-#[cfg(feature = "syntax")]
-pub mod syntax;
 
 pub mod text_run;
 

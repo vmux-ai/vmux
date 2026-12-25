@@ -235,6 +235,12 @@ tier = "sdk"
 in_sdk_closure = true
 
 [[publish.crates]]
+name = "vmux_syntax"
+dir = "crates/sdk/vmux_syntax"
+tier = "sdk"
+in_sdk_closure = true
+
+[[publish.crates]]
 name = "vmux_dialog"
 dir = "crates/sdk/vmux_dialog"
 tier = "sdk"

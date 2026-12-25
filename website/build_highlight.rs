@@ -110,7 +110,7 @@ pub fn generate_highlights(manifest_dir: &Path, out_dir: &Path) {
         assert!(count > 0, "expected CODE_* constants in {rel_path}");
     }
 
-    let syntaxes = two_face::syntax::extra_newlines();
+    let syntaxes = vmux_syntax::Palette::syntax_set();
     let mut table: BTreeMap<u128, (String, String, String)> = BTreeMap::new();
     for (lang, code) in snippets {
         let norm_lang = normalize_lang_token(&lang);
@@ -123,7 +123,7 @@ pub fn generate_highlights(manifest_dir: &Path, out_dir: &Path) {
             );
             continue;
         }
-        let html = render_highlighted_code(&syntaxes, &norm_lang, &code);
+        let html = render_highlighted_code(syntaxes, &norm_lang, &code);
         table.insert(key, (norm_lang, code, html));
     }
 
@@ -377,14 +377,6 @@ fn escape_html(s: &str) -> String {
         .replace('>', "&gt;")
 }
 
-fn resolve_syntax_token(token: &str) -> &str {
-    match token {
-        "ron" => "rs",
-        "mjs" | "cjs" => "js",
-        _ => token,
-    }
-}
-
 fn escape_html_into(out: &mut String, s: &str) {
     for ch in s.chars() {
         match ch {
@@ -480,11 +472,7 @@ fn highlight_line(
 
 fn render_highlighted_code(syntaxes: &SyntaxSet, token: &str, code: &str) -> String {
     let is_shell = matches!(token, "bash" | "sh" | "zsh" | "shell");
-    let mapped = resolve_syntax_token(token);
-    let syntax = syntaxes
-        .find_syntax_by_token(token)
-        .or_else(|| syntaxes.find_syntax_by_token(mapped))
-        .unwrap_or_else(|| syntaxes.find_syntax_plain_text());
+    let syntax = vmux_syntax::Palette::syntax_for_token(token);
     let mut out = String::with_capacity(code.len() * 2);
     if is_shell {
         for line in LinesWithEndings::from(code) {

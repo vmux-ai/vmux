@@ -82,6 +82,13 @@
             allow_optional: false,
             retired: true,
         ),
+        (
+            rule_id: "ui_no_syntax_deps",
+            from_crate: Some("vmux_ui"),
+            deny_crates: ["syntect", "two-face", "vmux_syntax"],
+            allow_optional: false,
+            retired: true,
+        ),
     ],
     architecture_rules: [
         ForbidCfgFeatures((

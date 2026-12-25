@@ -244,6 +244,27 @@ vmux_ui = { path = "../vmux_ui" }
             "crates/sdk/vmux_tool/Cargo.toml: `vmux_tool` must not depend on `vmux_ui`".to_string(),
         ]
     );
+
+    let ui_with_syntax = r#"
+[package]
+name = "vmux_ui"
+
+[dependencies]
+syntect = "5"
+two-face = "0.5"
+vmux_syntax = { path = "../vmux_syntax" }
+"#;
+    assert_eq!(
+        audit_crate_boundaries("crates/sdk/vmux_ui/Cargo.toml", ui_with_syntax),
+        vec![
+            "crates/sdk/vmux_ui/Cargo.toml: `vmux_ui` must not depend on `syntect` (use `vmux_syntax`)"
+                .to_string(),
+            "crates/sdk/vmux_ui/Cargo.toml: `vmux_ui` must not depend on `two-face` (use `vmux_syntax`)"
+                .to_string(),
+            "crates/sdk/vmux_ui/Cargo.toml: `vmux_ui` must not depend on `vmux_syntax` (use `vmux_syntax`)"
+                .to_string(),
+        ]
+    );
 }
 
 #[test]
@@ -371,6 +392,16 @@ fn audit_crate_boundaries(rel: &str, manifest_source: &str) -> Vec<String> {
             if deps.contains(forbidden) {
                 violations.push(format!(
                     "{rel}: `vmux_tool` must not depend on `{forbidden}`"
+                ));
+            }
+        }
+    }
+
+    if crate_name == "vmux_ui" {
+        for forbidden in ["syntect", "two-face", "vmux_syntax"] {
+            if deps.contains(forbidden) {
+                violations.push(format!(
+                    "{rel}: `vmux_ui` must not depend on `{forbidden}` (use `vmux_syntax`)"
                 ));
             }
         }
