@@ -33,13 +33,6 @@ pub(crate) trait EditorPlatform {
 
     fn apply_nonblock(options: &mut OpenOptions);
 
-    fn same_file_entry(
-        source: &Path,
-        target: &Path,
-        source_meta: &Metadata,
-        target_meta: &Metadata,
-    ) -> bool;
-
     fn open_external_command(path: &Path) -> Command;
 
     fn supports_native_video(path: &str) -> bool;
@@ -76,30 +69,6 @@ pub(crate) trait EditorPlatform {
         vmux_path::AtomicFile::write(path.as_ref(), contents.as_ref())
     }
 
-    fn create_dir(path: impl AsRef<Path>) -> std::io::Result<()> {
-        std::fs::create_dir(path)
-    }
-
-    fn remove_file(path: impl AsRef<Path>) -> std::io::Result<()> {
-        std::fs::remove_file(path)
-    }
-
-    fn remove_dir_all(path: impl AsRef<Path>) -> std::io::Result<()> {
-        std::fs::remove_dir_all(path)
-    }
-
-    fn rename(from: impl AsRef<Path>, to: impl AsRef<Path>) -> std::io::Result<()> {
-        std::fs::rename(from, to)
-    }
-
-    fn create_new(path: impl AsRef<Path>) -> std::io::Result<()> {
-        OpenOptions::new()
-            .write(true)
-            .create_new(true)
-            .open(path)
-            .map(|_| ())
-    }
-
     fn read_dir(path: impl AsRef<Path>) -> std::io::Result<Vec<std::io::Result<DirEntry>>> {
         Ok(std::fs::read_dir(path)?.collect())
     }
@@ -110,10 +79,6 @@ pub(crate) trait EditorPlatform {
 
     fn modified_at(path: &Path) -> Option<SystemTime> {
         Self::metadata(path).ok()?.modified().ok()
-    }
-
-    fn symlink_metadata(path: impl AsRef<Path>) -> std::io::Result<Metadata> {
-        std::fs::symlink_metadata(path)
     }
 }
 

@@ -1,5 +1,5 @@
-use std::collections::HashSet;
-use std::path::Path;
+use std::collections::{HashMap, HashSet};
+use std::path::{Path, PathBuf};
 
 use bevy_app::{App, Plugin, PostUpdate};
 use bevy_ecs::prelude::*;
@@ -21,7 +21,9 @@ impl Plugin for PublishPlugin {
     fn build(&self, app: &mut App) {
         app.add_systems(
             PostUpdate,
-            (publish, scope, detail).chain().in_set(PublishSet),
+            (publish, scope, detail, sync_project_activity)
+                .chain()
+                .in_set(PublishSet),
         );
     }
 }
@@ -258,5 +260,46 @@ fn detail(
         commands.trigger(UiStateWrite::<SessionDetailUiState>::from_event(
             target, &state,
         ));
+    }
+}
+
+fn sync_project_activity(
+    mut catalog: crate::SessionCatalog,
+    mut entities: Query<(Entity, &mut vmux_ecs::workspace::ProjectSessionActivity)>,
+    mut commands: Commands,
+) {
+    if !catalog.is_changed() {
+        return;
+    }
+    let snapshot = catalog.snapshot();
+    let now = vmux_ecs::UnixMillis::now().0;
+    let mut active = HashMap::new();
+    for session in &snapshot.sessions {
+        let projection = SessionSummaryProjection::new(session, &snapshot.stages, now);
+        if projection.archived {
+            continue;
+        }
+        active.insert(
+            session.id.clone(),
+            vmux_ecs::workspace::ProjectSessionActivity {
+                session_id: session.id.clone(),
+                cwd: PathBuf::from(&session.cwd),
+                ongoing: !projection.stale && !projection.terminal,
+                stale: projection.stale,
+            },
+        );
+    }
+    for (entity, mut current) in &mut entities {
+        match active.remove(&current.session_id) {
+            Some(next) => {
+                if *current != next {
+                    *current = next;
+                }
+            }
+            None => commands.entity(entity).despawn(),
+        }
+    }
+    for (_, next) in active {
+        commands.spawn(next);
     }
 }

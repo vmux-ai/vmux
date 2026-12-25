@@ -63,6 +63,7 @@ desktop = [
     "capture",
     "command",
     "editor",
+    "explorer",
     "extension",
     "git",
     "gallery",
@@ -146,7 +147,8 @@ terminal = ["layout-runtime", "service", "dep:vmux_terminal"]
 project = ["ecs", "dep:vmux_project"]
 project-filesystem = ["project", "vmux_project/filesystem"]
 lsp = ["ecs", "dep:vmux_lsp"]
-editor = ["layout-runtime", "project", "lsp", "knowledge", "tool", "dep:vmux_editor", "vmux_editor/host", "vmux_editor/ui"]
+editor = ["layout-runtime", "lsp", "knowledge", "tool", "dep:vmux_editor", "vmux_editor/host", "vmux_editor/ui"]
+explorer = ["project", "git", "dep:dioxus", "dep:vmux_explorer", "vmux_explorer/host", "vmux_explorer/ui"]
 git-core = ["ecs", "dep:vmux_git"]
 git = ["git-core", "layout-runtime", "vmux_git/desktop"]
 acp-approvals = ["ecs", "session-core", "dep:vmux_acp", "vmux_acp/approvals"]
@@ -196,6 +198,7 @@ vmux_container = { version = "=0.0.35", path = "../feature/vmux_container", opti
 vmux_feature = { version = "=0.0.35", path = "../../sdk/vmux_feature", default-features = false, features = ["manifest"] }
 bevy_app = { workspace = true }
 bevy_ecs = { workspace = true, optional = true }
+dioxus = { workspace = true, optional = true }
 serde = { workspace = true, optional = true }
 vmux_account = { version = "=0.0.35", path = "../feature/vmux_account", optional = true }
 vmux_acp = { version = "=0.0.35", path = "../feature/vmux_acp", default-features = false, optional = true }
@@ -205,6 +208,7 @@ vmux_browser = { version = "=0.0.35", path = "../vmux_browser", default-features
 vmux_command = { version = "=0.0.35", path = "../feature/vmux_command", default-features = false, optional = true }
 vmux_ecs = { version = "=0.0.35", path = "../../sdk/vmux_ecs", optional = true }
 vmux_editor = { version = "=0.0.35", path = "../feature/vmux_editor", default-features = false, optional = true }
+vmux_explorer = { version = "=0.0.35", path = "../feature/vmux_explorer", default-features = false, optional = true }
 vmux_extension = { version = "=0.0.35", path = "../feature/vmux_extension", optional = true }
 vmux_flag = { version = "=0.0.35", path = "../../sdk/vmux_flag", optional = true }
 vmux_flex = { version = "=0.0.35", path = "../../sdk/vmux_flex", optional = true }
@@ -251,7 +255,11 @@ vmux_project = { version = "=0.0.35", path = "../../sdk/vmux_project", optional 
 
 [dev-dependencies]
 bevy_ecs.workspace = true
+dioxus-html = { version = "=0.7.9", features = ["serialize"] }
+dioxus-ssr = "=0.7.9"
+rkyv = { workspace = true }
 tempfile = "3"
+tokio = { workspace = true, features = ["rt", "time"] }
 
 [[bin]]
 name = "vmux_service"

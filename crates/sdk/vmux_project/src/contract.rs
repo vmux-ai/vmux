@@ -143,11 +143,57 @@ pub struct ProjectCollectionViewRequest {
     pub view: vmux_ecs::CollectionView,
 }
 
+#[vmux_api::contract(Copy, Default, Eq)]
+pub enum ProjectSourceKind {
+    #[default]
+    New,
+    Local,
+    Github,
+}
+
 #[vmux_api::contract(Eq)]
 pub enum ProjectSource {
     New,
     Local(String),
     Github(String),
+}
+
+#[vmux_api::ui_event(Eq)]
+pub struct ProjectFormOpenRequest {
+    pub project: Option<ProjectEntry>,
+}
+
+#[vmux_api::ui_event]
+pub struct ProjectFormCloseRequest;
+
+#[vmux_api::ui_event(Eq)]
+pub struct ProjectFormNameRequest {
+    pub name: String,
+}
+
+#[vmux_api::ui_event(Copy, Eq)]
+pub struct ProjectFormSourceRequest {
+    pub source: ProjectSourceKind,
+}
+
+#[vmux_api::ui_event(Eq)]
+pub struct ProjectFormRepositoryRequest {
+    pub repository: String,
+}
+
+#[vmux_api::ui_event(Eq)]
+pub struct ProjectActionMenuRequest {
+    pub url: Option<String>,
+}
+
+#[vmux_api::ui_event(Eq)]
+pub struct ProjectDeleteConfirmRequest {
+    pub url: Option<String>,
+}
+
+#[vmux_api::ui_event(Copy, Eq)]
+pub struct ProjectSessionsViewRequest {
+    pub view: vmux_ecs::CollectionView,
 }
 
 #[vmux_api::ui_event(Eq)]
@@ -172,4 +218,15 @@ pub struct ProjectFormUiState {
     pub pending: bool,
     pub error: Option<String>,
     pub saved: Option<ProjectId>,
+    pub open: bool,
+    pub editing: Option<ProjectId>,
+    pub revision: u64,
+    pub name: String,
+    pub directory: String,
+    pub repository: String,
+    pub source: ProjectSourceKind,
+    pub name_edited: bool,
+    pub menu_open: Option<String>,
+    pub confirm_delete: Option<String>,
+    pub sessions_view: vmux_ecs::CollectionView,
 }

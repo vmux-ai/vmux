@@ -7,25 +7,22 @@ use bevy_app::prelude::{App, Plugin};
 use bevy_ecs::prelude::Commands;
 use bevy_ecs::prelude::*;
 use bevy_tasks::{IoTaskPool, Task};
-use vmux_ecs::event::{ExplorerSearchFile, ExplorerSearchMatch, ExplorerSearchRequest};
+use vmux_ecs::event::{
+    ExplorerSearchCancelRequest, ExplorerSearchCompleted, ExplorerSearchFile, ExplorerSearchMatch,
+    ExplorerSearchRunRequest,
+};
 use vmux_ecs::{
     JobWake, OperationBundle, OperationCompleted, OperationState, OperationTarget, TaskPoll,
-    UiIpcEventPlugin,
 };
 use vmux_project::search::{ContentSearch, ContentSearchConfig};
 
-use super::explorer::{
-    ExplorerSearchCancelRequest, ExplorerSearchCompleted, ExplorerSearchQuery,
-    ExplorerSearchRunRequest,
-};
 use crate::FileView;
 
 pub(crate) struct SearchPlugin;
 
 impl Plugin for SearchPlugin {
     fn build(&self, app: &mut App) {
-        app.add_plugins(UiIpcEventPlugin::<(ExplorerSearchRequest,)>::default())
-            .add_observer(start_project)
+        app.add_observer(start_project)
             .add_observer(cancel_project)
             .add_systems(Update, finish_project);
     }
@@ -167,7 +164,6 @@ fn start_project(
 
 fn finish_project(
     mut tasks: Query<(Entity, &SearchRun, &mut SearchTask, &OperationState)>,
-    queries: Query<&ExplorerSearchQuery>,
     wake: Option<Res<JobWake>>,
     mut commands: Commands,
 ) {
@@ -194,12 +190,6 @@ fn finish_project(
             entity: operation,
             result: Ok(()),
         });
-        let current = queries
-            .get(run.view)
-            .is_ok_and(|query| query.generation == run.generation);
-        if !current {
-            continue;
-        }
         commands.trigger(ExplorerSearchCompleted {
             entity: run.view,
             generation: run.generation,

@@ -1,4 +1,4 @@
-use std::fs::{Metadata, OpenOptions};
+use std::fs::OpenOptions;
 use std::path::Path;
 use std::process::Command;
 
@@ -10,15 +10,6 @@ pub(crate) struct Host;
 
 impl EditorPlatform for Host {
     fn apply_nonblock(_options: &mut OpenOptions) {}
-
-    fn same_file_entry(
-        source: &Path,
-        target: &Path,
-        _source_meta: &Metadata,
-        _target_meta: &Metadata,
-    ) -> bool {
-        source.canonicalize().ok() == target.canonicalize().ok()
-    }
 
     fn open_external_command(path: &Path) -> Command {
         let mut command = Command::new("xdg-open");

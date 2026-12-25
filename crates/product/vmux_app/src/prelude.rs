@@ -44,6 +44,8 @@ pub use vmux_ecs::{
 };
 #[cfg(feature = "editor")]
 pub use vmux_editor::EditorPlugin;
+#[cfg(feature = "explorer")]
+pub use vmux_explorer::ExplorerPlugin;
 #[cfg(feature = "extension")]
 pub use vmux_extension::ExtensionHostPlugin;
 #[cfg(feature = "extension-core")]

@@ -511,3 +511,185 @@ fn close(
     }
     commands.trigger(FileNavigateRequest::new(entity, next, 0));
 }
+
+#[cfg(test)]
+mod tests {
+    use std::fs;
+    use std::path::Path;
+
+    #[cfg(all(feature = "ui", any(target_os = "ios", target_os = "macos")))]
+    use vmux_api::BinEvent;
+
+    use super::*;
+
+    fn holding(paths: &[&str]) -> ExplorerState {
+        ExplorerState {
+            open_editors: paths.iter().map(PathBuf::from).collect(),
+            ..ExplorerState::default()
+        }
+    }
+
+    #[test]
+    #[cfg(all(feature = "ui", any(target_os = "ios", target_os = "macos")))]
+    fn editor_page_allows_explorer_section_toggles() {
+        let mut app = App::new();
+        app.add_plugins((
+            (bevy_app::TaskPoolPlugin::default(), bevy_time::TimePlugin),
+            crate::ui::FilePage::plugin(),
+        ));
+        app.world_mut().run_schedule(PreStartup);
+        let mut permissions = app.world_mut().query::<&vmux_api::UiEventPermissions>();
+        let permissions = permissions.iter(app.world()).collect::<Vec<_>>();
+
+        for permission in [
+            vmux_ecs::event::ExplorerOpenEditorsToggle::PERMISSION,
+            vmux_ecs::event::ExplorerFilesToggle::PERMISSION,
+            vmux_ecs::event::ExplorerOutlineToggle::PERMISSION,
+        ] {
+            assert!(
+                vmux_api::page::UiPermissionQuery::new("file:///project/main.rs", permission)
+                    .allowed_by(permissions.iter().copied())
+            );
+        }
+    }
+
+    #[test]
+    fn closing_an_editor_hands_back_the_tab_that_takes_its_place() {
+        let mut app = App::new();
+        let navigated = std::sync::Arc::new(std::sync::Mutex::new(Vec::<PathBuf>::new()));
+        let capture = navigated.clone();
+        app.add_plugins(TabsPlugin)
+            .add_observer(move |trigger: On<FileNavigateRequest>| {
+                capture.lock().unwrap().push(trigger.path.clone());
+            });
+        let page = app
+            .world_mut()
+            .spawn((
+                FileView {
+                    path: PathBuf::from("/b"),
+                },
+                holding(&["/a", "/b", "/c"]),
+            ))
+            .id();
+        app.world_mut().trigger(UiEvent {
+            page,
+            payload: ExplorerCloseEditor { path: "/b".into() },
+        });
+        app.world_mut().flush();
+        assert_eq!(
+            navigated.lock().unwrap().as_slice(),
+            &[PathBuf::from("/c")],
+            "closing a middle tab moves right, as the tab strip reads"
+        );
+        app.world_mut().get_mut::<FileView>(page).unwrap().path = PathBuf::from("/c");
+        app.world_mut().trigger(UiEvent {
+            page,
+            payload: ExplorerCloseEditor { path: "/c".into() },
+        });
+        app.world_mut().flush();
+        assert_eq!(
+            navigated.lock().unwrap().as_slice(),
+            &[PathBuf::from("/c"), PathBuf::from("/a")],
+            "closing the last tab falls back to the one on its left"
+        );
+        app.world_mut().get_mut::<FileView>(page).unwrap().path = PathBuf::from("/a");
+        app.world_mut().trigger(UiEvent {
+            page,
+            payload: ExplorerCloseEditor { path: "/a".into() },
+        });
+        app.world_mut().flush();
+        assert_eq!(navigated.lock().unwrap().len(), 2);
+        assert!(
+            app.world()
+                .get::<ExplorerState>(page)
+                .unwrap()
+                .open_editors
+                .is_empty()
+        );
+    }
+
+    #[test]
+    fn closing_an_editor_that_was_never_open_changes_nothing() {
+        let mut app = App::new();
+        let navigated = std::sync::Arc::new(std::sync::Mutex::new(Vec::<PathBuf>::new()));
+        let capture = navigated.clone();
+        app.add_plugins(TabsPlugin)
+            .add_observer(move |trigger: On<FileNavigateRequest>| {
+                capture.lock().unwrap().push(trigger.path.clone());
+            });
+        let page = app
+            .world_mut()
+            .spawn((
+                FileView {
+                    path: PathBuf::from("/a"),
+                },
+                holding(&["/a"]),
+            ))
+            .id();
+        app.world_mut().trigger(UiEvent {
+            page,
+            payload: ExplorerCloseEditor {
+                path: "/zzz".into(),
+            },
+        });
+        app.world_mut().flush();
+        assert!(navigated.lock().unwrap().is_empty());
+        assert_eq!(
+            app.world().get::<ExplorerState>(page).unwrap().open_editors,
+            vec![PathBuf::from("/a")]
+        );
+    }
+
+    #[test]
+    fn noting_an_open_editor_deduplicates_and_preserves_order() {
+        let mut state = ExplorerState::default();
+        let _ = super::super::OpenEditorNoted::from((&mut state, Path::new("/a")));
+        let _ = super::super::OpenEditorNoted::from((&mut state, Path::new("/b")));
+        let _ = super::super::OpenEditorNoted::from((&mut state, Path::new("/a")));
+        assert_eq!(
+            state.open_editors,
+            vec![PathBuf::from("/a"), PathBuf::from("/b")]
+        );
+    }
+
+    #[test]
+    fn open_editors_track_on_navigate_and_close() {
+        let tmp = vmux_test::TestTempDir::new("vmux-ed-tabs").unwrap();
+        let dir = tmp.path().join("src");
+        fs::create_dir(&dir).unwrap();
+        let mut app = App::new();
+        app.add_plugins((
+            (bevy_app::TaskPoolPlugin::default(), bevy_time::TimePlugin),
+            TabsPlugin,
+        ));
+
+        let a = PathBuf::from("/proj/a.rs");
+        let b = PathBuf::from("/proj/b.rs");
+        let e = app
+            .world_mut()
+            .spawn((FileView { path: a.clone() }, ExplorerState::default()))
+            .id();
+        app.update();
+        app.world_mut().get_mut::<FileView>(e).unwrap().path = b.clone();
+        app.update();
+        let st = app.world().get::<ExplorerState>(e).unwrap();
+        assert_eq!(st.open_editors, vec![a.clone(), b.clone()]);
+        app.world_mut().trigger(UiEvent {
+            page: e,
+            payload: ExplorerCloseEditor {
+                path: a.to_string_lossy().to_string(),
+            },
+        });
+        let st = app.world().get::<ExplorerState>(e).unwrap();
+        assert_eq!(st.open_editors, vec![b.clone()]);
+        app.world_mut().get_mut::<FileView>(e).unwrap().path = dir.clone();
+        app.update();
+        let st = app.world().get::<ExplorerState>(e).unwrap();
+        assert_eq!(st.open_editors, vec![b.clone(), dir]);
+        let c = PathBuf::from("/proj/c.rs");
+        app.world_mut().get_mut::<FileView>(e).unwrap().path = c.clone();
+        app.update();
+        let st = app.world().get::<ExplorerState>(e).unwrap();
+        assert_eq!(st.open_editors, vec![b, c]);
+    }
+}

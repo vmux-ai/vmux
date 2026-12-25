@@ -22,9 +22,6 @@ mod note_embeds;
 mod note_text;
 mod outline_navigation;
 mod pdf;
-mod project;
-mod project_form;
-mod project_manager;
 mod sidebar;
 mod state;
 mod status;
@@ -43,16 +40,6 @@ mod workspace;
     takes = vmux_ecs::WorkspaceKind
 )]
 pub(crate) struct FilePage;
-
-#[vmux_page::page(
-    page = "projects",
-    component = Page,
-    states = [vmux_api::address::PageAddressUiState, vmux_ui::theme::ThemeUiState, vmux_ecs::event::FileUiState, vmux_project::contract::ProjectUiState, vmux_project::contract::ProjectFormUiState, vmux_session::state::SessionScopeUiState, vmux_git::event::RepositorySummaryUiState, vmux_git::state::GitUiState, vmux_api::input::KeyClaimsUiState, vmux_api::page_location::PageLocationUiState],
-    dom_group = "editor",
-    subtree,
-    takes = vmux_ecs::PageMetadata
-)]
-pub(crate) struct ProjectsPage;
 
 #[vmux_page::page(
     page = "pdf",

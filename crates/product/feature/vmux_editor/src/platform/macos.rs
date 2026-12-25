@@ -1,4 +1,4 @@
-use std::fs::{Metadata, OpenOptions};
+use std::fs::OpenOptions;
 use std::path::Path;
 use std::process::Command;
 
@@ -12,15 +12,6 @@ pub(crate) struct Host;
 impl EditorPlatform for Host {
     fn apply_nonblock(options: &mut OpenOptions) {
         UnixHost::apply_nonblock(options);
-    }
-
-    fn same_file_entry(
-        source: &Path,
-        target: &Path,
-        source_meta: &Metadata,
-        target_meta: &Metadata,
-    ) -> bool {
-        UnixHost::same_file_entry(source, target, source_meta, target_meta)
     }
 
     fn open_external_command(path: &Path) -> Command {

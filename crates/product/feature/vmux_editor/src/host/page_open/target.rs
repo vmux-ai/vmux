@@ -1,7 +1,6 @@
 use std::path::{Path, PathBuf};
 
 use super::{CodeDirectory, CodeLanding};
-use crate::project::ProjectRoute;
 
 struct PdfPageTarget<'a>(&'a str);
 
@@ -86,19 +85,6 @@ impl FilePageTarget {
         knowledge_landing: Option<&Path>,
         file_landing: Option<&Path>,
     ) -> Option<Self> {
-        if ProjectRoute(url).is_page() {
-            return Some(match projects {
-                Ok(projects) => match ProjectRoute(url).resolve(projects) {
-                    Some(Ok(path)) => Self {
-                        path: Some(path),
-                        error: String::new(),
-                    },
-                    Some(Err(error)) => Self { path: None, error },
-                    None => return None,
-                },
-                Err(error) => Self { path: None, error },
-            });
-        }
         if url.trim_end_matches('/')
             == vmux_ecs::knowledge::KNOWLEDGE_PAGE_URL.trim_end_matches('/')
         {
