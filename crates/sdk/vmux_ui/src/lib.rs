@@ -1,3 +1,17 @@
+pub use components::collection_toolbar::{
+    BulkActionItem, CollectionSummary, CollectionToolbar, FilterChip, SortOption,
+};
+pub use components::key_recorder::{KeyRecorder, KeyRecorderConflict, RecordedChord};
+pub use components::master_detail_shell::{MasterDetailShell, MasterDetailWidth};
+pub use components::shortcut_overlay::{
+    ShortcutEntry, ShortcutFilter, ShortcutGroup, ShortcutOverlay,
+};
+pub use components::stream_log_viewer::{
+    LogLevel, StreamLogFilter, StreamLogLine, StreamLogViewer,
+};
+pub use components::structured_data_viewer::{
+    StructuredDataViewer, StructuredTree, StructuredTreeRow, StructuredValue,
+};
 pub use language_icon::LanguageIconPath;
 pub use runtime as platform;
 pub use vmux_i18n as i18n;

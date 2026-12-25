@@ -209,6 +209,24 @@
     transform: rotate(0);
   }
 
+  .vmux-master-detail-sidebar,
+  .vmux-master-detail-inspector {
+    width: 100%;
+    flex: 1 1 auto;
+  }
+
+  @media (min-width: 768px) {
+    .vmux-master-detail-sidebar {
+      width: var(--vmux-sidebar-width, 280px);
+      flex: 0 0 var(--vmux-sidebar-width, 280px);
+    }
+
+    .vmux-master-detail-inspector {
+      width: var(--vmux-inspector-width, 320px);
+      flex: 0 0 var(--vmux-inspector-width, 320px);
+    }
+  }
+
   @media (prefers-reduced-motion: reduce) {
     .file-mode-note-enter,
     .file-mode-editor-enter,
