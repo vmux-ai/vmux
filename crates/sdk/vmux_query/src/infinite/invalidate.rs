@@ -6,13 +6,13 @@ use bevy_app::{App, Plugin, Update};
 use bevy_ecs::prelude::*;
 use bevy_ecs::system::SystemParam;
 use vmux_ecs::{Active, OperationBundle};
-use vmux_time::Clock;
+use vmux_time::{Clock, Deadline};
 
-use crate::{QueryInvalidateTag, QueryPhase, QueryPolicy, QuerySet, QueryTags};
+use crate::{QueryInvalidateTag, QueryPhase, QueryPolicy, QueryRetryTimer, QuerySet, QueryTags};
 
 use super::types::{
-    InfiniteInFlight, InfiniteInvalidate, InfinitePageDirection, InfinitePages, InfiniteQueryKey,
-    PendingInfiniteFetch,
+    InfiniteCancelRequest, InfiniteInFlight, InfiniteInvalidate, InfinitePageDirection,
+    InfinitePages, InfiniteQueryKey, InfiniteRetryAt, PendingInfiniteFetch,
 };
 
 #[vmux_ecs::phantom_default]
@@ -41,7 +41,11 @@ where
     fn build(&self, app: &mut App) {
         app.add_message::<InfiniteInvalidate<Q, K>>().add_systems(
             Update,
-            (by_key::<Q, K, C, P, E>, by_tag::<Q, K, C, P, E>)
+            (
+                cancel::<Q, K, C, P, E>,
+                by_key::<Q, K, C, P, E>,
+                by_tag::<Q, K, C, P, E>,
+            )
                 .chain()
                 .in_set(QuerySet::Invalidate),
         );
@@ -75,6 +79,10 @@ impl InfiniteInvalidation<'_, '_> {
         E: Clone + Send + Sync + 'static,
     {
         pages.fetched_at_ms = None;
+        pages.failed_direction = None;
+        self.commands
+            .entity(entity)
+            .remove::<(InfiniteRetryAt, Deadline<QueryRetryTimer>)>();
         if let Some(running) = in_flight {
             self.commands.entity(running.job).try_despawn();
         }
@@ -99,10 +107,49 @@ impl InfiniteInvalidation<'_, '_> {
             self.commands.entity(entity).insert(InfiniteInFlight {
                 job,
                 direction: InfinitePageDirection::Initial,
+                attempt: 1,
                 started_at_ms: self.clock.unix_millis(),
             });
         } else if in_flight.is_some() && !started.contains(&entity) {
             self.commands.entity(entity).remove::<InfiniteInFlight>();
+            *phase = if pages.pages.is_empty() {
+                QueryPhase::Idle
+            } else {
+                QueryPhase::Ready
+            };
+        }
+    }
+}
+
+fn cancel<Q, K, C, P, E>(
+    mut requests: MessageReader<InfiniteCancelRequest<Q, K>>,
+    mut entries: Query<(
+        Entity,
+        &InfiniteQueryKey<Q, K>,
+        &InfinitePages<Q, P, C, E>,
+        &mut QueryPhase,
+        Option<&InfiniteInFlight>,
+    )>,
+    mut commands: Commands,
+) where
+    Q: Send + Sync + 'static,
+    K: Clone + Eq + Hash + Send + Sync + 'static,
+    C: Clone + Eq + Send + Sync + 'static,
+    P: Clone + Send + Sync + 'static,
+    E: Clone + Send + Sync + 'static,
+{
+    for request in requests.read() {
+        for (entity, entry_key, pages, mut phase, in_flight) in &mut entries {
+            if entry_key.key != request.key {
+                continue;
+            }
+            if let Some(running) = in_flight {
+                commands.entity(running.job).try_despawn();
+                commands.entity(entity).remove::<InfiniteInFlight>();
+            }
+            commands
+                .entity(entity)
+                .remove::<(InfiniteRetryAt, Deadline<QueryRetryTimer>)>();
             *phase = if pages.pages.is_empty() {
                 QueryPhase::Idle
             } else {

@@ -113,6 +113,7 @@ fn fetch_feed_page(
         page: items,
         next_cursor,
         prev_cursor,
+        total_hint: Some(8),
     })
 }
 
@@ -580,6 +581,7 @@ fn query_subscription_component_drives_auto_fetch_key_switch_and_despawn_gc_in_e
                     gc_ms: 5_000,
                     ..QueryPolicy::default()
                 }),
+                max_pages: None,
                 tags: Vec::new(),
                 marker: PhantomData,
             },

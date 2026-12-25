@@ -5,10 +5,14 @@ use std::marker::PhantomData;
 use bevy_app::{App, Plugin, Update};
 use bevy_ecs::prelude::*;
 use vmux_ecs::Active;
+use vmux_time::Deadline;
 
-use crate::{QuerySet, QuerySubscriptionManaged};
+use crate::{QueryPhase, QueryRetryTimer, QuerySet, QuerySubscriptionManaged};
 
-use super::types::{InfiniteFetchRequest, InfiniteQueryKey, InfiniteQuerySubscription};
+use super::types::{
+    InfiniteFetchRequest, InfiniteInFlight, InfiniteQueryKey, InfiniteQuerySubscription,
+    InfiniteRetryAt,
+};
 
 #[vmux_ecs::phantom_default]
 pub(super) struct InfiniteQuerySubscriptionPlugin<
@@ -39,9 +43,12 @@ fn sync_subscriptions<Q, K>(
         &InfiniteQuerySubscription<Q, K>,
         Changed<InfiniteQuerySubscription<Q, K>>,
     >,
-    entries: Query<(
+    mut entries: Query<(
         Entity,
         &InfiniteQueryKey<Q, K>,
+        &mut QueryPhase,
+        Option<&InfiniteInFlight>,
+        Has<InfiniteRetryAt>,
         Has<Active>,
         Has<QuerySubscriptionManaged>,
     )>,
@@ -62,20 +69,38 @@ fn sync_subscriptions<Q, K>(
             force: subscription.force,
             managed: true,
             policy: subscription.policy,
+            max_pages: subscription.max_pages,
             tags: subscription.tags.clone(),
             marker: PhantomData,
         });
     }
 
-    for (entity, entry_key, is_active, is_managed) in &entries {
+    for (entity, entry_key, mut phase, in_flight, has_retry, is_active, is_managed) in &mut entries
+    {
         if live_keys.contains(&entry_key.key) {
             if !is_active || !is_managed {
                 commands
                     .entity(entity)
                     .insert((Active, QuerySubscriptionManaged));
             }
-        } else if is_managed && is_active {
-            commands.entity(entity).remove::<Active>();
+        } else if is_managed {
+            if is_active {
+                commands.entity(entity).remove::<Active>();
+            }
+            if let Some(running) = in_flight {
+                commands.entity(running.job).try_despawn();
+                commands.entity(entity).remove::<InfiniteInFlight>();
+                *phase = match *phase {
+                    QueryPhase::Pending => QueryPhase::Idle,
+                    QueryPhase::Refreshing => QueryPhase::Ready,
+                    other => other,
+                };
+            }
+            if has_retry {
+                commands
+                    .entity(entity)
+                    .remove::<(InfiniteRetryAt, Deadline<QueryRetryTimer>)>();
+            }
         }
     }
 }
