@@ -88,9 +88,9 @@ pub struct FrontendBuildPlan {
     pub codegen: Option<FrontendCodegenPlan>,
 }
 
-pub(crate) struct FrontendPlanner<'a> {
-    pub(crate) root: &'a Path,
-    pub(crate) config: &'a FrontendTargetConfig,
+pub struct FrontendPlanner<'a> {
+    pub root: &'a Path,
+    pub config: &'a FrontendTargetConfig,
 }
 
 impl FrontendPlanner<'_> {
@@ -136,7 +136,7 @@ impl FrontendPlanner<'_> {
         })
     }
 
-    pub(crate) fn build_plan(&self) -> Result<FrontendBuildPlan> {
+    pub fn build_plan(&self) -> Result<FrontendBuildPlan> {
         let dir = self.resolve_path(&self.config.dir);
         let pm = FrontendPackageManager::detect(&dir, self.root);
         let build_str = self

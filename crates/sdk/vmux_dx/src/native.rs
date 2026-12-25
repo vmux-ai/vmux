@@ -14,7 +14,6 @@ use crate::product::ProductMetadata;
 use crate::repository::Checkout;
 use crate::temporary::Temporary;
 
-pub(crate) mod bundle;
 pub(crate) mod cache;
 pub(crate) mod cef;
 pub(crate) mod cef_source;
@@ -25,7 +24,7 @@ pub(crate) mod ios;
 mod keychain;
 pub(crate) mod release;
 pub(crate) mod serve;
-pub(crate) mod tailwind;
+pub mod tailwind;
 
 #[derive(Clone)]
 pub struct Native {
@@ -57,7 +56,7 @@ impl Native {
             == Some(OsStr::new(expected))
     }
 
-    pub(crate) fn env_set(&self, name: &str, value: impl Into<OsString>) {
+    pub fn env_set(&self, name: &str, value: impl Into<OsString>) {
         self.environment
             .lock()
             .unwrap_or_else(|poisoned| poisoned.into_inner())
@@ -87,7 +86,7 @@ impl Native {
             .to_os_string())
     }
 
-    pub(crate) fn env_command(&self, program: impl AsRef<OsStr>, dir: &Path) -> Command {
+    pub fn env_command(&self, program: impl AsRef<OsStr>, dir: &Path) -> Command {
         self.environment
             .lock()
             .unwrap_or_else(|poisoned| poisoned.into_inner())
@@ -117,7 +116,7 @@ impl Native {
         self.env_command(program, &self.checkout.root)
     }
 
-    pub(crate) fn get(&self, name: &str, default: impl AsRef<OsStr>) -> OsString {
+    pub fn get(&self, name: &str, default: impl AsRef<OsStr>) -> OsString {
         self.env_get(name)
             .unwrap_or_else(|| default.as_ref().to_owned())
     }

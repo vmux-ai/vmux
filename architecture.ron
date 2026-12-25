@@ -36,6 +36,13 @@
             retired: true,
         ),
         (
+            rule_id: "dx_must_not_depend_on_package",
+            from_crate: Some("vmux_dx"),
+            deny_crates: ["vmux_package"],
+            allow_optional: false,
+            retired: true,
+        ),
+        (
             rule_id: "features_no_app_deps",
             from_layer: Some(Features),
             deny_layers: [Apps],

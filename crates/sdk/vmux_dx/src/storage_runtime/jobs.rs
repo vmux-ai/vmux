@@ -18,12 +18,12 @@ pub(crate) const DEFAULT_DIRECTORY_BATCH: usize = 512;
 #[derive(Component, Default)]
 pub(crate) struct Io;
 
-pub(crate) struct Payload<T>(pub(crate) T);
+pub struct Payload<T>(pub T);
 
 #[derive(Component, Clone)]
 #[component(immutable)]
 #[require(Io)]
-pub(crate) struct Inspect(pub PathBuf);
+pub struct Inspect(pub PathBuf);
 
 impl TryFrom<(Inspect, CancelToken)> for Payload<Option<Metadata>> {
     type Error = Failure;
@@ -62,7 +62,7 @@ impl TryFrom<(Canonicalize, CancelToken)> for Payload<PathBuf> {
 #[derive(Component, Clone)]
 #[component(immutable)]
 #[require(Io)]
-pub(crate) struct ReadDirectory(pub PathBuf);
+pub struct ReadDirectory(pub PathBuf);
 
 impl TryFrom<(ReadDirectory, CancelToken)> for Payload<Vec<(PathBuf, Metadata)>> {
     type Error = Failure;
@@ -181,7 +181,7 @@ impl TryFrom<(ReadDirectoryBatch, CancelToken)> for Payload<DirectoryBatchValue>
 #[derive(Component, Clone)]
 #[component(immutable)]
 #[require(Io)]
-pub(crate) struct ReadFile(pub PathBuf);
+pub struct ReadFile(pub PathBuf);
 
 impl TryFrom<(ReadFile, CancelToken)> for Payload<Vec<u8>> {
     type Error = Failure;
@@ -244,7 +244,7 @@ impl TryFrom<(Open, CancelToken)> for Payload<Arc<File>> {
 #[derive(Component, Clone)]
 #[component(immutable)]
 #[require(Io)]
-pub(crate) struct Remove {
+pub struct Remove {
     pub path: PathBuf,
     pub directory: bool,
     pub lock: Option<Arc<File>>,
@@ -272,7 +272,7 @@ impl TryFrom<(Remove, CancelToken)> for Payload<()> {
 #[derive(Component, Clone)]
 #[component(immutable)]
 #[require(Io)]
-pub(crate) struct Capture {
+pub struct Capture {
     pub environment: Environment,
     pub directory: PathBuf,
     pub program: OsString,
@@ -298,7 +298,7 @@ impl TryFrom<(Capture, CancelToken)> for Payload<Output> {
 
 #[derive(Component, Clone)]
 #[require(Io)]
-pub(crate) struct PathMetadata(pub Option<Metadata>);
+pub struct PathMetadata(pub Option<Metadata>);
 
 impl From<Option<Metadata>> for PathMetadata {
     fn from(value: Option<Metadata>) -> Self {
@@ -318,7 +318,7 @@ impl From<PathBuf> for CanonicalPath {
 
 #[derive(Component, Clone)]
 #[require(Io)]
-pub(crate) struct DirectoryEntries(pub Vec<(PathBuf, Metadata)>);
+pub struct DirectoryEntries(pub Vec<(PathBuf, Metadata)>);
 
 impl From<Vec<(PathBuf, Metadata)>> for DirectoryEntries {
     fn from(value: Vec<(PathBuf, Metadata)>) -> Self {
@@ -346,7 +346,7 @@ impl From<DirectoryBatchValue> for DirectoryBatch {
 
 #[derive(Component, Clone)]
 #[require(Io)]
-pub(crate) struct FileBytes(pub Vec<u8>);
+pub struct FileBytes(pub Vec<u8>);
 
 impl From<Vec<u8>> for FileBytes {
     fn from(value: Vec<u8>) -> Self {
@@ -366,7 +366,7 @@ impl From<Arc<File>> for OpenedFile {
 
 #[derive(Component, Clone)]
 #[require(Io)]
-pub(crate) struct ToolOutput(pub Output);
+pub struct ToolOutput(pub Output);
 
 impl From<Output> for ToolOutput {
     fn from(value: Output) -> Self {
@@ -376,7 +376,7 @@ impl From<Output> for ToolOutput {
 
 #[derive(Component, Clone)]
 #[require(Io)]
-pub(crate) struct Done;
+pub struct Done;
 
 impl From<()> for Done {
     fn from((): ()) -> Self {

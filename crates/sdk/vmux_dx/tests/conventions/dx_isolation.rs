@@ -34,6 +34,7 @@ const HEAVY_OPTIONAL_DX_DEPS: &[&str] = &[
     "vmux_demo",
     "vmux_ecs",
     "vmux_job",
+    "vmux_package",
     "vmux_tui_dom",
     "yaml-rust2",
 ];
@@ -175,6 +176,49 @@ bootstrap_crates = ["crates/sdk/vmux_dx", "crates/sdk/vmux_demo"]
     assert!(
         violations.len() >= 6,
         "expected violations for every leaky edge, got: {violations:?}"
+    );
+}
+
+#[test]
+fn dx_stays_decoupled_from_extracted_vmux_package_workflows() {
+    let root = Workspace::current().0;
+    let dx_manifest =
+        std::fs::read_to_string(root.join("crates/sdk/vmux_dx/Cargo.toml")).expect("read vmux_dx");
+    let mut violations = Vec::new();
+    for forbidden_path in [
+        "crates/sdk/vmux_dx/src/package",
+        "crates/sdk/vmux_dx/src/package.rs",
+        "crates/sdk/vmux_dx/src/cli_package",
+        "crates/sdk/vmux_dx/src/cli_package.rs",
+        "crates/sdk/vmux_dx/src/publication",
+        "crates/sdk/vmux_dx/src/publication.rs",
+        "crates/sdk/vmux_dx/src/updates",
+        "crates/sdk/vmux_dx/src/updates.rs",
+        "crates/sdk/vmux_dx/src/version_bump.rs",
+        "crates/sdk/vmux_dx/src/bundle.rs",
+        "crates/sdk/vmux_dx/src/native/bundle.rs",
+    ] {
+        if root.join(forbidden_path).exists() {
+            violations.push(format!(
+                "{forbidden_path} must remain extracted in crates/sdk/vmux_package"
+            ));
+        }
+    }
+    if let Ok(dx) = toml::from_str::<toml::Table>(&dx_manifest)
+        && let Some(deps) = dx.get("dependencies").and_then(toml::Value::as_table)
+    {
+        for dep in ["base64", "flate2", "minisign-verify", "tar", "vmux_package"] {
+            if deps.contains_key(dep) {
+                violations.push(format!(
+                    "crates/sdk/vmux_dx/Cargo.toml must not depend on `{dep}`; packaging/update/archive deps live in crates/sdk/vmux_package"
+                ));
+            }
+        }
+    }
+    assert!(
+        violations.is_empty(),
+        "packaging, publication, update, version-bump, and bundle workflows must stay extracted in crates/sdk/vmux_package:\n{}",
+        violations.join("\n")
     );
 }
 

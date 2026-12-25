@@ -8,15 +8,13 @@ use crate::ExecuteStep;
 use crate::ExecutionSet;
 use crate::Lease;
 use crate::Mailbox;
+use crate::PendingDrain;
 use crate::Retirement;
 use crate::Running;
 use crate::Settings;
 use crate::Started;
 use crate::Step;
-use crate::cli_package;
 use crate::execution::Failure;
-use crate::package;
-use crate::publication;
 use crate::routing::AutoBuild;
 use crate::routing::Planned;
 use crate::signals;
@@ -79,9 +77,7 @@ struct FailedExit(u8);
 #[derive(SystemParam)]
 struct Drains<'w, 's> {
     running: Query<'w, 's, (Entity, &'static Started), With<Running>>,
-    packages: package::Drains<'w, 's>,
-    standalone: Query<'w, 's, &'static cli_package::Witness>,
-    publications: Query<'w, 's, &'static publication::Request>,
+    pending_drains: Query<'w, 's, &'static PendingDrain>,
 }
 
 impl Drains<'_, '_> {
@@ -89,30 +85,20 @@ impl Drains<'_, '_> {
         self.running
             .iter()
             .any(|(_, started)| started.context == context)
-            || self.packages.pending(context)
             || self
-                .standalone
+                .pending_drains
                 .iter()
-                .any(|witness| witness.context == context)
-            || self
-                .publications
-                .iter()
-                .any(|request| request.context == context)
+                .any(|drain| drain.context == context)
     }
 
     fn pending_other(&self, context: Entity, excluding: Entity) -> bool {
         self.running
             .iter()
             .any(|(entity, started)| entity != excluding && started.context == context)
-            || self.packages.pending(context)
             || self
-                .standalone
+                .pending_drains
                 .iter()
-                .any(|witness| witness.context == context)
-            || self
-                .publications
-                .iter()
-                .any(|request| request.context == context)
+                .any(|drain| drain.context == context)
     }
 }
 

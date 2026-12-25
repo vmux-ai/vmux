@@ -255,7 +255,7 @@ impl Failure {
     }
 
     #[cfg(any(feature = "development", test))]
-    pub(crate) fn status(status: ExitStatus) -> Self {
+    pub fn status(status: ExitStatus) -> Self {
         let code = status.code().unwrap_or_else(|| {
             128 + crate::platform::ExitStatusSignal::from(status)
                 .0

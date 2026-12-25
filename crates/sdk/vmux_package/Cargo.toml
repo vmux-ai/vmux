@@ -1,0 +1,40 @@
+[package]
+name = "vmux_package"
+description = "Desktop and CLI packaging, atomic publication, release updates, version bumping, and bundle assembly for Vmux Framework apps"
+version.workspace = true
+edition.workspace = true
+license = "MIT OR Apache-2.0"
+homepage.workspace = true
+repository.workspace = true
+readme = "README.md"
+keywords = ["package", "release", "updates", "bevy", "vmux"]
+categories = ["development-tools"]
+
+[features]
+runtime-cli = []
+
+[dependencies]
+base64 = "0.22"
+bevy_app = { workspace = true }
+bevy_ecs = { workspace = true }
+flate2 = "1"
+minisign-verify = "0.2"
+plist = "1"
+semver = "1"
+serde = { workspace = true }
+serde_json = { workspace = true }
+sha2 = "0.10"
+tar = "0.4"
+toml = { workspace = true }
+vmux_dx = { version = "=0.0.35", path = "../vmux_dx" }
+vmux_ecs = { version = "=0.0.35", path = "../vmux_ecs", features = ["cli"] }
+vmux_job = { version = "=0.0.35", path = "../vmux_job" }
+vmux_path = { version = "=0.0.35", path = "../vmux_path" }
+
+[dev-dependencies]
+libc = "0.2"
+tempfile = "3"
+vmux_feature = { version = "=0.0.35", path = "../vmux_feature", default-features = false, features = ["ecs"] }
+
+[lints]
+workspace = true

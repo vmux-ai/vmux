@@ -15,13 +15,9 @@ exclude = ["lints/"]
 default = ["development"]
 development = [
     "ci-runtime",
-    "dep:base64",
     "dep:bevy_tasks",
-    "dep:flate2",
-    "dep:minisign-verify",
     "dep:plist",
     "dep:semver",
-    "dep:tar",
     "dep:vmux_tui_dom",
 ]
 demo = ["development", "dep:vmux_demo"]
@@ -57,11 +53,7 @@ serde_json = { workspace = true }
 toml = { workspace = true }
 ron = { workspace = true }
 sha2 = "0.10"
-base64 = { version = "0.22", optional = true }
-flate2 = { version = "1", optional = true }
-minisign-verify = { version = "0.2", optional = true }
 semver = { version = "1", optional = true }
-tar = { version = "0.4", optional = true }
 libc = { version = "0.2", optional = true }
 globset = { version = "0.4", optional = true }
 yaml-rust2 = { version = "0.13", default-features = false, optional = true }

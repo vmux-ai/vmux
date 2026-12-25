@@ -60,7 +60,6 @@ fn main() {
         "cargo:rustc-env=VMUX_DX_HOST_TARGET={}",
         std::env::var("TARGET").unwrap()
     );
-    println!("cargo:rerun-if-env-changed=VMUX_UPDATE_PUBLIC_KEY");
     #[cfg(feature = "development")]
     development();
 }

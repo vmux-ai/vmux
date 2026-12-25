@@ -105,13 +105,13 @@ impl TsCodegen<'_> {
     }
 }
 
-pub(crate) struct TsRustSync<'a> {
-    pub(crate) src: &'a Path,
-    pub(crate) out: &'a Path,
+pub struct TsRustSync<'a> {
+    pub src: &'a Path,
+    pub out: &'a Path,
 }
 
 impl TsRustSync<'_> {
-    pub(crate) fn write_if_changed(&self) -> Result<usize> {
+    pub fn write_if_changed(&self) -> Result<usize> {
         let contracts = RustContractScanner(self.src).scan()?;
         let rendered = TsCodegen(&contracts).render_module();
         let existing =

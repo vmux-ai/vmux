@@ -30,15 +30,15 @@ pub(crate) struct StorageCleanStep {
 
 #[derive(Component, Clone)]
 #[require(Step)]
-pub(crate) struct DesktopPackageStep(pub String);
+pub struct DesktopPackageStep(pub String);
 
 #[derive(Component, Clone)]
 #[require(Step)]
-pub(crate) struct CliCompileStep;
+pub struct CliCompileStep;
 
 #[derive(Component, Clone)]
 #[require(Step)]
-pub(crate) struct CliPackageStep(pub bool);
+pub struct CliPackageStep(pub bool);
 
 #[derive(Component, Clone)]
 #[require(Step)]
@@ -152,14 +152,14 @@ pub(crate) struct ServeStep {
 
 #[derive(Component, Clone)]
 #[require(Step)]
-pub(crate) struct BundleStep {
+pub struct BundleStep {
     pub platform: Option<String>,
     pub debug: bool,
 }
 
 #[derive(Component, Clone)]
 #[require(Step)]
-pub(crate) struct InternalStep {
+pub struct InternalStep {
     pub task: String,
     pub arguments: Vec<OsString>,
 }
@@ -168,10 +168,10 @@ pub(crate) struct InternalStep {
 pub(crate) struct ResolvedIdentity(pub String);
 
 #[derive(Component, Clone)]
-pub(crate) struct ProducedArtifacts(pub Vec<PathBuf>);
+pub struct ProducedArtifacts(pub Vec<PathBuf>);
 
 #[derive(Component, Clone)]
-pub(crate) struct ConfiguredToolPath {
+pub struct ConfiguredToolPath {
     pub key: &'static str,
     pub path: OsString,
 }

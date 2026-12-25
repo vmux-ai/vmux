@@ -14,7 +14,7 @@ use crate::storage_runtime::jobs::{DirectoryEntries, Done, PathMetadata};
 use crate::{Attempt, Completion, Settings};
 
 mod io;
-pub(crate) mod jobs;
+pub mod jobs;
 mod steps;
 
 pub(crate) struct ResetPlugin;
