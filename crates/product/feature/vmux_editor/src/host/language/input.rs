@@ -295,7 +295,7 @@ fn request_references(
 fn request_completion(
     trigger: On<UiEvent<FileCompletionRequest>>,
     views: Query<EditReadOnly>,
-    graph: vmux_knowledge::KnowledgeGraph,
+    vault: Option<Res<vmux_ecs::knowledge::LiveKnowledgeVault>>,
     mut commands: Commands,
     manager: crate::lsp::manager::LspManager<'_, '_>,
 ) {
@@ -304,22 +304,22 @@ fn request_completion(
     let Ok(edit) = views.get(entity) else {
         return;
     };
-    if let Some((owner, index)) = graph.index()
-        && index.loaded
-        && edit.core.buffer.path.starts_with(&index.root)
+    if let Some(vault) = vault.filter(|vault| vault.loaded)
+        && edit.core.buffer.path.starts_with(&vault.root)
         && ParsedNote::supports(&edit.core.buffer.path)
         && let Some((line, replace_from_col, prefix)) = crate::host::edit::buffer::WikiPrefix::from(
             (edit.core.buffer, edit.core.primary().head),
         )
         .0
     {
-        let entries = graph.completions(owner, &prefix, 32);
-        commands.trigger(crate::host::panel::CompletionResult::from_knowledge(
+        commands.trigger(vmux_ecs::knowledge::KnowledgeCompletionRequest {
             entity,
-            entries,
+            path: edit.core.buffer.path.clone(),
+            prefix,
+            limit: 32,
             replace_from_col,
             line,
-        ));
+        });
         return;
     }
     let (line, utf16_col, char_col, line_text) =

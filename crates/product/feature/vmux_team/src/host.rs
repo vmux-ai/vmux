@@ -60,12 +60,12 @@ pub(super) struct AccountBinding<'w, 's> {
         's,
         Entity,
         (
-            With<vmux_account::Root>,
+            With<vmux_ecs::account::Root>,
             With<Active>,
             With<vmux_ecs::Ready>,
         ),
     >,
-    accounts: Query<'w, 's, &'static ChildOf, With<vmux_account::Account>>,
+    accounts: Query<'w, 's, &'static ChildOf, With<vmux_ecs::account::Account>>,
     profiles: Query<
         'w,
         's,
@@ -73,9 +73,9 @@ pub(super) struct AccountBinding<'w, 's> {
             &'static vmux_ecs::Uuid,
             &'static ProfileId,
             &'static Name,
-            &'static vmux_account::Owner,
+            &'static vmux_ecs::account::Owner,
         ),
-        With<vmux_account::Profile>,
+        With<vmux_ecs::account::Profile>,
     >,
 }
 
@@ -167,32 +167,34 @@ mod tests {
     fn account_binding_skips_orphaned_profile_entities_and_resolves_live_profile() {
         let mut world = World::new();
         let root = world
-            .spawn((vmux_account::Root, Active, vmux_ecs::Ready))
+            .spawn((vmux_ecs::account::Root, Active, vmux_ecs::Ready))
             .id();
-        let live_account = world.spawn((vmux_account::Account, ChildOf(root))).id();
+        let live_account = world
+            .spawn((vmux_ecs::account::Account, ChildOf(root)))
+            .id();
         let orphan_parent = world.spawn_empty().id();
         let valid_uuid = Uuid::new_v4();
 
         world.spawn((
-            vmux_account::Profile,
+            vmux_ecs::account::Profile,
             vmux_ecs::Uuid("not-a-uuid".into()),
             ProfileId("personal".into()),
             Name::new("Orphan"),
-            vmux_account::Owner(orphan_parent),
+            vmux_ecs::account::Owner(orphan_parent),
         ));
         world.spawn((
-            vmux_account::Profile,
+            vmux_ecs::account::Profile,
             vmux_ecs::Uuid("invalid-uuid".into()),
             ProfileId("personal".into()),
             Name::new("BadUuid"),
-            vmux_account::Owner(live_account),
+            vmux_ecs::account::Owner(live_account),
         ));
         world.spawn((
-            vmux_account::Profile,
+            vmux_ecs::account::Profile,
             vmux_ecs::Uuid(valid_uuid.to_string()),
             ProfileId("personal".into()),
             Name::new("LiveProfile"),
-            vmux_account::Owner(live_account),
+            vmux_ecs::account::Owner(live_account),
         ));
 
         let mut state = bevy_ecs::system::SystemState::<AccountBinding>::new(&mut world);

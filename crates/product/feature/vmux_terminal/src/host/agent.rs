@@ -6,11 +6,11 @@ use vmux_api::target::TargetSpec;
 use vmux_ecs::agent::{
     AgentCommandResponse, AgentRequestMessage, AgentRequestRoutePlugin, AgentRequestRouteSet,
 };
+use vmux_ecs::space::{SpaceWorkspaceRead, WorkspaceCwd};
 use vmux_ecs::{KeyboardOwner, LastActivatedAt, PageMetadata};
 use vmux_layout::pane::{Pane, PaneSplit};
 use vmux_layout::stack::FocusedStack;
 use vmux_layout::target::LayoutTargets;
-use vmux_space::SpaceConfigRead;
 
 use crate::LiveTerminal;
 use crate::host::input_queue::TerminalProcessIndex;
@@ -78,7 +78,7 @@ fn open_tab(
     focus: FocusedStack,
     panes: Query<Entity, (With<Pane>, Without<PaneSplit>)>,
     active_space: vmux_layout::space::FocusedSpace,
-    spaces: SpaceConfigRead,
+    spaces: SpaceWorkspaceRead,
     mut terminal_spawn: MessageWriter<super::TerminalStackSpawnRequest>,
     mut process_spawn: MessageWriter<ProcessStackSpawnRequest>,
     mut responses: MessageWriter<AgentCommandResponse>,
@@ -87,8 +87,8 @@ fn open_tab(
         let activate = !request.origin.is_agent();
         let result = match focus.pane.filter(|pane| panes.contains(*pane)) {
             None => AgentCommandResult::Error("no active pane".to_string()),
-            Some(pane) => match vmux_space::WorkspaceCwd::try_from(request.payload.cwd.as_str()) {
-                Err(message) => AgentCommandResult::Error(message),
+            Some(pane) => match WorkspaceCwd::try_from(request.payload.cwd.as_str()) {
+                Err(message) => AgentCommandResult::Error(message.to_string()),
                 Ok(cwd) => {
                     let cwd = Option::from(cwd).or_else(|| {
                         active_space

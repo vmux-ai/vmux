@@ -10,9 +10,9 @@ use vmux_ecs::agent::{
     AgentCommandResponse, AgentReply, AgentRequestBlocked, AgentRequestInput, CommandOrigin,
 };
 use vmux_ecs::profile::ProjectsDirectory;
+use vmux_ecs::space::WorkspaceCwd;
 use vmux_layout::pane::{Pane, PaneSplit, SpawnCounter};
 use vmux_layout::placement::PlaceStackRequest;
-use vmux_space::WorkspaceCwd;
 
 use super::super::dispatch::{AllocateRun, PreparedRun, RunTargets};
 use super::super::targeting::{RunTerminalCandidate, RunTerminals};

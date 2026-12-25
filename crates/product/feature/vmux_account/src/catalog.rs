@@ -4,6 +4,7 @@ use bevy_app::App;
 use bevy_ecs::prelude::*;
 use bevy_ecs::system::SystemParam;
 use uuid::Uuid;
+pub use vmux_ecs::account::{Error, Location, RetryRequest, Root, Selection};
 use vmux_ecs::record::{Record, Scope};
 use vmux_ecs::{Order, ProfileId, Revision, Uuid as Id};
 use vmux_profile::Profile as Directory;
@@ -21,9 +22,6 @@ impl bevy_app::Plugin for CatalogPlugin {
             .add_plugins((loading::LoadingPlugin, adoption::AdoptionPlugin));
     }
 }
-
-#[derive(Component)]
-pub struct Root;
 
 #[derive(Bundle)]
 pub struct RootBundle {
@@ -47,20 +45,6 @@ impl RootBundle {
         }
     }
 }
-
-#[derive(Component)]
-#[component(immutable)]
-pub struct Location(pub std::path::PathBuf);
-
-#[derive(Component)]
-#[component(immutable)]
-pub struct Selection(pub String);
-
-#[derive(Component)]
-pub struct Error(pub Failure);
-
-#[derive(Message)]
-pub struct RetryRequest(pub Entity);
 
 #[derive(Message)]
 pub struct ReadRequest {

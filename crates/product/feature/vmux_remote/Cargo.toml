@@ -14,8 +14,8 @@ path = "src/lib.rs"
 [features]
 default = ["host"]
 host = [
-    "dep:vmux_account",
     "vmux_ecs/clipboard",
+    "vmux_ecs/records",
     "dep:uuid",
     "vmux_ecs/host",
     "vmux_ecs/product",
@@ -56,7 +56,6 @@ tokio = { workspace = true, features = ["time"], optional = true }
 tracing = { version = "0.1", optional = true }
 url = { workspace = true, optional = true }
 uuid = { workspace = true, optional = true }
-vmux_account = { version = "=0.0.35", path = "../vmux_account", optional = true, features = ["cloud", "profile-sync"] }
 vmux_api = { version = "=0.0.35", path = "../../../sdk/vmux_api", features = ["bevy", "product"] }
 vmux_feature = { version = "=0.0.35", path = "../../../sdk/vmux_feature", default-features = false, features = ["ecs"] }
 vmux_ecs = { version = "=0.0.35", path = "../../../sdk/vmux_ecs", default-features = false }

@@ -2,9 +2,9 @@ use std::collections::HashMap;
 
 use dioxus::prelude::*;
 use vmux_api::editor::{CursorPos, EditMode, KeymapKind, SelSpan};
+use vmux_api::knowledge::KnowledgeProperty;
 use vmux_ecs::event::*;
 use vmux_git::event::{FileGitState, GitLineStatus};
-use vmux_knowledge::KnowledgeProperty;
 
 use crate::ui::note::NoteCursor;
 use crate::ui::state::FileUi;

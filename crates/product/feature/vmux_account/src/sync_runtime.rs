@@ -19,6 +19,10 @@ use crate::{
 };
 
 pub use projection::SyncProjection;
+pub use vmux_ecs::account::{
+    Conflict, ImportRequest, KeepLocalRequest, RemoteDeleted, RemoteProfile, RemoteRevision,
+    SyncedRevision, UseRemoteRequest,
+};
 
 mod conflicts;
 mod discovery;
@@ -44,6 +48,7 @@ impl bevy_app::Plugin for ProfileSyncPlugin {
                     SyncPhase::Inventory,
                     SyncPhase::Discovery,
                     SyncPhase::Transfer,
+                    SyncPhase::Project,
                 )
                     .chain()
                     .after(Set::Publish)
@@ -56,6 +61,7 @@ impl bevy_app::Plugin for ProfileSyncPlugin {
                 inventory::InventoryPlugin,
                 discovery::DiscoveryPlugin,
                 transfer::TransferPlugin,
+                projection::ProjectionPlugin,
             ));
     }
 
@@ -74,53 +80,11 @@ enum SyncPhase {
     Inventory,
     Discovery,
     Transfer,
+    Project,
 }
 
 #[derive(Component)]
 pub struct ProfileSyncFlag;
-
-#[derive(Component, Clone, Copy, Default)]
-pub struct RemoteRevision(pub u64);
-
-#[derive(Component, Clone, Copy, Default)]
-pub struct SyncedRevision(pub u64);
-
-#[derive(Component)]
-pub struct RemoteDeleted;
-
-#[derive(Component)]
-pub struct RemoteProfile;
-
-#[derive(Component)]
-pub struct Conflict(pub Option<Record>);
-
-#[derive(Message)]
-pub struct ImportRequest {
-    pub root: Entity,
-    pub profile_id: Uuid,
-    pub binding_revision: u64,
-    pub remote_revision: u64,
-}
-
-#[derive(Message)]
-pub struct KeepLocalRequest {
-    pub root: Entity,
-    pub profile_id: Uuid,
-    pub binding_revision: u64,
-    pub local_revision: u64,
-    pub remote_revision: u64,
-    pub conflict_id: Uuid,
-}
-
-#[derive(Message)]
-pub struct UseRemoteRequest {
-    pub root: Entity,
-    pub profile_id: Uuid,
-    pub binding_revision: u64,
-    pub local_revision: u64,
-    pub remote_revision: u64,
-    pub conflict_id: Uuid,
-}
 
 #[derive(Component, Clone)]
 struct Pause {

@@ -24,6 +24,7 @@ impl Plugin for GotoPlugin {
     fn build(&self, app: &mut App) {
         app.add_observer(file_open)
             .add_observer(knowledge_link_open)
+            .add_observer(knowledge_note_created)
             .add_observer(apply_file)
             .add_observer(retain)
             .add_observer(resume)
@@ -168,73 +169,36 @@ fn knowledge_link_open(
     trigger: On<UiEvent<KnowledgeLinkOpen>>,
     mut goto: MessageWriter<crate::lsp::manager::LspGoto>,
     mut visits: MessageWriter<RecordVisitRequest>,
-    browsers: crate::host::delivery::Surface,
     mut commands: Commands,
 ) {
     let entity = trigger.event().page;
     let request = &trigger.event().payload;
-    let root = vmux_knowledge::KnowledgeVault::user().root;
+    let root = vmux_ecs::profile::ProfilePaths::current()
+        .config()
+        .join("knowledge");
     let requested = PathBuf::from(&request.path);
-    let path = if request.create {
-        let Ok(relative) = requested.strip_prefix(&root) else {
-            return;
-        };
-        if requested.exists() {
-            let Ok(canonical_root) = root.canonicalize() else {
-                return;
-            };
-            let Ok(metadata) = LocalFs::symlink_metadata(&requested) else {
-                return;
-            };
-            if metadata.file_type().is_symlink() || !metadata.is_file() {
-                return;
-            }
-            let Ok(path) = requested.canonicalize() else {
-                return;
-            };
-            if !path.starts_with(canonical_root) {
-                return;
-            }
-            path
-        } else {
-            let relative = relative.to_string_lossy();
-            match vmux_knowledge::VaultIo(&vmux_knowledge::KnowledgeVault::user().root).write_note(
-                Some(&relative),
-                &request.title,
-                &format!("# {}", request.title),
-            ) {
-                Ok(path) => path,
-                Err(error) => {
-                    if browsers.can_emit_to(&entity) {
-                        commands.trigger(vmux_ecs::FileUiStateWrite::from_event(
-                            entity,
-                            &FileErrorEvent {
-                                message: error,
-                                undecodable: false,
-                            },
-                        ));
-                    }
-                    return;
-                }
-            }
-        }
-    } else {
-        let Ok(root) = root.canonicalize() else {
-            return;
-        };
-        if LocalFs::symlink_metadata(&requested)
-            .is_ok_and(|metadata| metadata.file_type().is_symlink())
-        {
-            return;
-        }
-        let Ok(path) = requested.canonicalize() else {
-            return;
-        };
-        if !path.starts_with(root) {
-            return;
-        }
-        path
+    if request.create {
+        commands.trigger(vmux_ecs::knowledge::CreateKnowledgeNoteRequest {
+            entity,
+            path: requested,
+            title: request.title.clone(),
+            line: request.line,
+        });
+        return;
+    }
+    let Ok(root) = root.canonicalize() else {
+        return;
     };
+    if LocalFs::symlink_metadata(&requested).is_ok_and(|metadata| metadata.file_type().is_symlink())
+    {
+        return;
+    }
+    let Ok(path) = requested.canonicalize() else {
+        return;
+    };
+    if !path.starts_with(root) {
+        return;
+    }
     if let Some(line) = request.line {
         commands.entity(entity).insert(NoteRevealLine(line));
     }
@@ -245,6 +209,45 @@ fn knowledge_link_open(
         entity,
         path,
         line: request.line.unwrap_or(0),
+        utf16_col: 0,
+        origin: None,
+    });
+}
+
+fn knowledge_note_created(
+    trigger: On<vmux_ecs::knowledge::KnowledgeNoteCreated>,
+    mut goto: MessageWriter<crate::lsp::manager::LspGoto>,
+    mut visits: MessageWriter<RecordVisitRequest>,
+    browsers: crate::host::delivery::Surface,
+    mut commands: Commands,
+) {
+    let entity = trigger.event_target();
+    let event = trigger.event();
+    let path = match &event.result {
+        Ok(path) => path.clone(),
+        Err(error) => {
+            if browsers.can_emit_to(&entity) {
+                commands.trigger(vmux_ecs::FileUiStateWrite::from_event(
+                    entity,
+                    &FileErrorEvent {
+                        message: error.clone(),
+                        undecodable: false,
+                    },
+                ));
+            }
+            return;
+        }
+    };
+    if let Some(line) = event.line {
+        commands.entity(entity).insert(NoteRevealLine(line));
+    }
+    if let Some(visit) = FileVisit(&path).request() {
+        visits.write(visit);
+    }
+    goto.write(crate::lsp::manager::LspGoto {
+        entity,
+        path,
+        line: event.line.unwrap_or(0),
         utf16_col: 0,
         origin: None,
     });

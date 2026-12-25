@@ -3,6 +3,7 @@ use std::path::PathBuf;
 use bevy::prelude::*;
 use vmux_api::protocol::ProcessId;
 use vmux_ecs::service::ServicePersistent;
+use vmux_ecs::space::{BOOTSTRAP_SPACE_ID, SpaceWorkspaceRead, WorkspaceCwd};
 use vmux_ecs::store::PageRestore;
 use vmux_ecs::{
     KeyboardOwner, PageMetadata, PageOpenError, PageOpenHandled, PageOpenSet, PageOpenTask,
@@ -12,8 +13,6 @@ use vmux_layout::TerminalLayoutSpawnRequest;
 use vmux_layout::space::{FocusedSpace, SpaceHierarchy};
 use vmux_layout::stack::Stack;
 use vmux_layout::tab::TabHierarchy;
-use vmux_space::SpaceConfigRead;
-use vmux_space::model::BOOTSTRAP_SPACE_ID;
 
 use crate::settings::TerminalSettings;
 
@@ -43,7 +42,7 @@ impl Plugin for TerminalOpeningPlugin {
 fn spawn_layout_requested_content(
     mut reader: MessageReader<TerminalLayoutSpawnRequest>,
     settings: Res<TerminalSettings>,
-    spaces: SpaceConfigRead,
+    spaces: SpaceWorkspaceRead,
     active_space: FocusedSpace,
     space_hierarchy: SpaceHierarchy,
     tabs: TabHierarchy,
@@ -78,7 +77,7 @@ struct PageOpenDirectory<'w, 's> {
     pid_indexes: Query<'w, 's, &'static pid::PidToEntity>,
     tabs: TabHierarchy<'w, 's>,
     settings: Res<'w, TerminalSettings>,
-    spaces: SpaceConfigRead<'w>,
+    spaces: SpaceWorkspaceRead<'w>,
     active_space: FocusedSpace<'w, 's>,
     space_hierarchy: SpaceHierarchy<'w, 's>,
 }
@@ -141,10 +140,12 @@ impl PageOpenDirectory<'_, '_> {
         let cwd = if let Some(launch) = saved_launch.as_ref() {
             Some(PathBuf::from(&launch.cwd))
         } else if let Some(cwd) = cwd_param.as_deref() {
-            Option::from(vmux_space::WorkspaceCwd::try_from(cwd)?)
+            Option::from(WorkspaceCwd::try_from(cwd).map_err(|e| e.to_string())?)
         } else {
             let tab_dir = self.tabs.startup_dir(task.stack);
-            self.spaces.workspace_dir(&space_id, tab_dir.as_deref())?
+            self.spaces
+                .workspace_dir(&space_id, tab_dir.as_deref())
+                .map_err(|e| e.to_string())?
         };
         let title = match cwd.as_deref() {
             Some(dir) => match dir

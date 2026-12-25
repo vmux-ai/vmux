@@ -112,7 +112,7 @@ fn shell(
         let Some(pane) = focus.pane.filter(|pane| panes.contains(*pane)) else {
             continue;
         };
-        let Ok(cwd) = vmux_space::WorkspaceCwd::try_from(cwd.as_str()) else {
+        let Ok(cwd) = vmux_ecs::space::WorkspaceCwd::try_from(cwd.as_str()) else {
             continue;
         };
         let cwd = Option::from(cwd);

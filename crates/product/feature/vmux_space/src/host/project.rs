@@ -21,13 +21,31 @@ pub struct SpaceProjectPlugin;
 
 impl Plugin for SpaceProjectPlugin {
     fn build(&self, app: &mut App) {
-        app.init_resource::<vmux_git::GitRuntime>().add_plugins((
-            WorkspaceStoredPlugin::<ExpandedProjectDirs>::default(),
-            SpaceProjectProjectionPlugin,
-            ProjectCatalogPlugin,
-            ProjectOutlinePlugin,
-            ProjectDiscoveryPlugin,
-        ));
+        app.init_resource::<vmux_git::GitRuntime>()
+            .add_plugins((
+                WorkspaceStoredPlugin::<ExpandedProjectDirs>::default(),
+                SpaceProjectProjectionPlugin,
+                ProjectCatalogPlugin,
+                ProjectOutlinePlugin,
+                ProjectDiscoveryPlugin,
+            ))
+            .add_systems(Update, sync_selector_projects);
+    }
+}
+
+fn sync_selector_projects(
+    spaces: Query<(Entity, Option<&vmux_ecs::space::SpaceSelectorProjects>), With<Space>>,
+    space_projects: SpaceProjects,
+    mut commands: Commands,
+) {
+    for (entity, existing) in &spaces {
+        let rows = space_projects.selector_rows(entity);
+        if existing.is_some_and(|current| current.0 == rows) {
+            continue;
+        }
+        commands
+            .entity(entity)
+            .insert(vmux_ecs::space::SpaceSelectorProjects(rows));
     }
 }
 

@@ -220,6 +220,9 @@ pub struct EffectiveStartupUrl(pub String);
 #[derive(Resource, Clone, Debug, Default, PartialEq, Eq)]
 pub struct GlobalStartupUrl(pub String);
 
+#[derive(Resource, Clone, Debug, Default, PartialEq, Eq)]
+pub struct GlobalStartupDir(pub Option<String>);
+
 #[derive(Component, Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct HandlesPaneFontZoom;
 

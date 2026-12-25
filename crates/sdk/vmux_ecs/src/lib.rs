@@ -32,11 +32,11 @@ pub use archive::{
 pub use cascade_remove::CascadeRemovePlugin;
 pub use component::{
     Active, Bookmark, BookmarkOrder, CheckUpdatesRequest, Collapsed, CollectionView, Cwd,
-    Description, EffectiveStartupUrl, EntityTarget, EntityTargetOps, Folder, GlobalStartupUrl,
-    HandlesPaneFontZoom, HandlesPaneRestart, HostShell, JsonArguments, KeyboardOwner,
-    PagePresented, PaneFontZoomChange, PaneFontZoomRequest, PaneRestartRequest, PendingPrompt, Pin,
-    RegistrationOrder, Terminal, TransitionType, TuiWindow, Url, Uuid, Visit, VisitCount,
-    VisitedUrl, WindowFullscreen, WindowFullscreenSet,
+    Description, EffectiveStartupUrl, EntityTarget, EntityTargetOps, Folder, GlobalStartupDir,
+    GlobalStartupUrl, HandlesPaneFontZoom, HandlesPaneRestart, HostShell, JsonArguments,
+    KeyboardOwner, PagePresented, PaneFontZoomChange, PaneFontZoomRequest, PaneRestartRequest,
+    PendingPrompt, Pin, RegistrationOrder, Terminal, TransitionType, TuiWindow, Url, Uuid, Visit,
+    VisitCount, VisitedUrl, WindowFullscreen, WindowFullscreenSet,
 };
 #[cfg(feature = "contracts")]
 pub use component::{PendingPromptAttachments, ProcessAnchor, ProcessAnchorError};
@@ -135,6 +135,8 @@ pub use workspace::WorkspaceKind;
 #[cfg(all(host, feature = "headless-host"))]
 pub use workspace::{ComputeFocusSet, LayoutStartupSet, StackCommandSet, TabCommandSet};
 
+#[cfg(feature = "records")]
+pub mod account;
 #[cfg(all(host, feature = "host"))]
 pub mod address;
 #[cfg(all(host, feature = "headless-host"))]
@@ -165,6 +167,7 @@ mod identity;
 #[cfg(all(host, feature = "host"))]
 pub mod input;
 mod job_wake;
+pub mod knowledge;
 #[cfg(feature = "contracts")]
 pub mod launcher;
 mod lease;
@@ -203,6 +206,7 @@ mod selection;
 #[cfg(all(host, feature = "headless-host"))]
 pub mod service;
 mod shutdown;
+pub mod space;
 mod status;
 #[cfg(all(host, feature = "host"))]
 mod storage;
@@ -286,6 +290,8 @@ mod tests {
         assert_sparse_set::<crate::Disabled>(&mut world);
         assert_sparse_set::<crate::ShutdownBarrier>(&mut world);
         assert_sparse_set::<crate::ShutdownPending>(&mut world);
+        assert_sparse_set::<crate::space::PendingProject>(&mut world);
+        assert_sparse_set::<crate::space::RepositoryNeedsWorktree>(&mut world);
 
         #[cfg(all(host, feature = "headless-host"))]
         {

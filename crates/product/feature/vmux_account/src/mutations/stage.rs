@@ -103,12 +103,12 @@ fn validate_scope(
                 Ok(())
             };
             if let Err(error) = result {
-                replies.write(MutationCompleted::failed(
+                replies.write(MutationCompleted::from((
                     root,
                     input.id,
                     error,
                     input.creation,
-                ));
+                )));
                 commands.entity(input.entity).despawn();
             }
         }
@@ -148,12 +148,12 @@ fn validate_name(
         };
         let name = input.name.unwrap_or(current_name).as_str();
         if name.len() > 256 {
-            replies.write(MutationCompleted::failed(
+            replies.write(MutationCompleted::from((
                 root,
                 input.id,
                 Failure::invalid_name(),
                 false,
-            ));
+            )));
             commands.entity(input.entity).despawn();
         }
     }
@@ -200,12 +200,12 @@ fn select(
                     })
             })
         {
-            replies.write(MutationCompleted::failed(
+            replies.write(MutationCompleted::from((
                 root,
                 id,
                 Failure::account_mismatch(),
                 false,
-            ));
+            )));
             commands.entity(operation).despawn();
             continue;
         }
@@ -213,12 +213,12 @@ fn select(
             && sync.is_some_and(|sync| sync.0)
             && !current_binding.is_some_and(|current| crate::BindingState::from(current).linked)
         {
-            replies.write(MutationCompleted::failed(
+            replies.write(MutationCompleted::from((
                 root,
                 id,
                 Failure::not_linked(),
                 false,
-            ));
+            )));
             commands.entity(operation).despawn();
             continue;
         }
@@ -253,12 +253,12 @@ fn prepare_binding(
             .and_then(|revision| revision.0.checked_add(1))
             .filter(|revision| *revision <= i64::MAX as u64)
         else {
-            replies.write(MutationCompleted::failed(
+            replies.write(MutationCompleted::from((
                 root,
                 input.id,
                 Failure::not_ready(),
                 false,
-            ));
+            )));
             commands.entity(operation).despawn();
             continue;
         };
@@ -333,7 +333,7 @@ fn prepare(
         let (target_id, directory, revision) = match resolved {
             Ok(parts) => parts,
             Err(failure) => {
-                replies.write(MutationCompleted::failed(root, id, failure, creation));
+                replies.write(MutationCompleted::from((root, id, failure, creation)));
                 commands.entity(operation).despawn();
                 continue;
             }

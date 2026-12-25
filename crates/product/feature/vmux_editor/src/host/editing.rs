@@ -388,21 +388,22 @@ fn file_property_edit(
         return;
     }
     let text = edit.core.buffer.rope.to_string();
-    let updated = match vmux_knowledge::Frontmatter::from(text.as_str())
-        .apply(&trigger.event().payload.edit)
-    {
-        Ok(updated) => updated,
-        Err(message) => {
-            commands.trigger(vmux_ecs::FileUiStateWrite::from_event(
-                entity,
-                &FileErrorEvent {
-                    message,
-                    undecodable: false,
-                },
-            ));
-            return;
-        }
-    };
+    let updated =
+        match crate::host::markdown::FrontmatterPropertyPatch(&trigger.event().payload.edit)
+            .apply(&text)
+        {
+            Ok(updated) => updated,
+            Err(message) => {
+                commands.trigger(vmux_ecs::FileUiStateWrite::from_event(
+                    entity,
+                    &FileErrorEvent {
+                        message,
+                        undecodable: false,
+                    },
+                ));
+                return;
+            }
+        };
     if updated == text {
         return;
     }

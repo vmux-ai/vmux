@@ -21,8 +21,8 @@ pub(super) struct PromptWorkspace<'w, 's> {
     session_views: Query<'w, 's, (Entity, &'static EntityTarget<Session>)>,
     tabs: Query<'w, 's, &'static Tab>,
     workspaces: Query<'w, 's, (), With<TabWorkspace>>,
-    pending: Query<'w, 's, (), With<vmux_space::PendingProject>>,
-    worktrees: Query<'w, 's, (), With<vmux_space::RepositoryNeedsWorktree>>,
+    pending: Query<'w, 's, (), With<vmux_ecs::space::PendingProject>>,
+    worktrees: Query<'w, 's, (), With<vmux_ecs::space::RepositoryNeedsWorktree>>,
 }
 
 impl PromptWorkspace<'_, '_> {

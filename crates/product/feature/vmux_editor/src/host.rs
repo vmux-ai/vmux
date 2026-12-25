@@ -17,7 +17,6 @@ impl Plugin for EditorPlugin {
             crate::ui::FilePage::plugin(),
             crate::ui::ProjectsPage::plugin(),
             crate::ui::PdfPage::plugin(),
-            crate::ui::KnowledgePage::plugin(),
         ));
         app.add_plugins((
             vmux_feature::settings::SettingsSectionPlugin::<crate::EditorSettings>::default(),
@@ -113,6 +112,7 @@ mod markdown_diff;
 pub(crate) mod media;
 pub(crate) mod navigation;
 pub(crate) mod note;
+mod note_links;
 pub(crate) mod page_open;
 pub(crate) mod panel;
 mod parked_edits;

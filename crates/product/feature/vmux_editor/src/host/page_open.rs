@@ -102,7 +102,7 @@ impl FileOpenContext<'_, '_> {
     }
 
     fn path(&self, task: &PageOpenTask, knowledge_root: &Path) -> Option<Result<PathBuf, String>> {
-        let knowledge_url = vmux_knowledge::KnowledgePlugin::url().trim_end_matches('/');
+        let knowledge_url = vmux_ecs::knowledge::KNOWLEDGE_PAGE_URL.trim_end_matches('/');
         let knowledge_landing = (task.url.trim_end_matches('/') == knowledge_url)
             .then(|| KnowledgeLanding(knowledge_root).select(self.visits.iter()))
             .flatten();
@@ -164,7 +164,7 @@ impl FileOpenContext<'_, '_> {
             .get(task.stack)
             .unwrap_or((None, false));
         let workspace = if task.url.trim_end_matches('/')
-            == vmux_knowledge::KnowledgePlugin::url().trim_end_matches('/')
+            == vmux_ecs::knowledge::KNOWLEDGE_PAGE_URL.trim_end_matches('/')
         {
             vmux_ecs::WorkspaceKind::Knowledge
         } else if restoring || stack_restoring {
@@ -194,7 +194,7 @@ impl PageOpenUrl<'_> {
             Some((base, _)) => (base, None),
             None => (self.0, None),
         };
-        let knowledge = vmux_knowledge::KnowledgePlugin::url().trim_end_matches('/');
+        let knowledge = vmux_ecs::knowledge::KNOWLEDGE_PAGE_URL.trim_end_matches('/');
         if CodeLanding(clean).is_root() || restored || clean.trim_end_matches('/') == knowledge {
             crate::host::editor::FileViewPath(path).url()
         } else if let Some(fragment) = fragment
@@ -354,7 +354,9 @@ fn handle_file(
         {
             continue;
         }
-        let knowledge_root = vmux_knowledge::KnowledgeVault::user().root;
+        let knowledge_root = vmux_ecs::profile::ProfilePaths::current()
+            .config()
+            .join("knowledge");
         let Some(path) = context.path(task, &knowledge_root) else {
             continue;
         };

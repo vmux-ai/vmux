@@ -9,6 +9,7 @@ pub(crate) use agent::{
 };
 
 mod agent;
+mod bridge;
 mod index;
 
 #[vmux_page::page]
@@ -21,6 +22,7 @@ impl Plugin for KnowledgePlugin {
                 crate::KnowledgeGraphPlugin,
                 crate::KnowledgeToolPlugin,
                 agent::KnowledgeAgentPlugin,
+                bridge::KnowledgeBridgePlugin,
                 index::KnowledgeIndexPlugin,
                 WorkspaceStoredPlugin::<ExpandedKnowledgeDirs>::default(),
             ));

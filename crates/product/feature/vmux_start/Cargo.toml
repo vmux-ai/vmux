@@ -25,7 +25,6 @@ host = [
     "dep:vmux_layout",
     "dep:vmux_page",
     "dep:vmux_runner",
-    "dep:vmux_space",
     "dep:vmux_window",
 ]
 
@@ -46,7 +45,6 @@ vmux_i18n = { version = "=0.0.35", path = "../../../sdk/vmux_i18n", features = [
 vmux_layout = { version = "=0.0.35", path = "../vmux_layout", features = ["host"], optional = true }
 vmux_page = { version = "=0.0.35", path = "../../../sdk/vmux_page", optional = true }
 vmux_runner = { version = "=0.0.35", path = "../../../sdk/vmux_runner", features = ["winit"], optional = true }
-vmux_space = { version = "=0.0.35", path = "../vmux_space", optional = true }
 vmux_ui = { version = "=0.0.35", path = "../../../sdk/vmux_ui", features = ["product"], optional = true }
 vmux_window = { version = "=0.0.35", path = "../../../sdk/vmux_window", features = ["dialog"], optional = true }
 vmux_api = { version = "=0.0.35", path = "../../../sdk/vmux_api", features = ["bevy", "product"] }

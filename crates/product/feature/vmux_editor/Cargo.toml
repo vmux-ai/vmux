@@ -36,7 +36,6 @@ host = [
     "dep:vmux_path",
     "dep:vmux_project",
     "dep:vmux_git",
-    "dep:vmux_knowledge",
     "dep:vmux_session",
     "dep:base64",
     "dep:bevy_cef",
@@ -113,7 +112,6 @@ vmux_flex = { version = "=0.0.35", path = "../../../sdk/vmux_flex", optional = t
 vmux_git = { version = "=0.0.35", path = "../../../sdk/vmux_git", optional = true }
 vmux_i18n = { version = "=0.0.35", path = "../../../sdk/vmux_i18n", optional = true, features = ["product"] }
 vmux_job = { version = "=0.0.35", path = "../../../sdk/vmux_job", optional = true }
-vmux_knowledge = { version = "=0.0.35", path = "../vmux_knowledge", optional = true }
 vmux_layout = { version = "=0.0.35", path = "../vmux_layout", optional = true }
 vmux_lsp = { version = "=0.0.35", path = "../../../sdk/vmux_lsp", optional = true }
 vmux_markdown = { version = "=0.0.35", path = "../../../sdk/vmux_markdown", optional = true }

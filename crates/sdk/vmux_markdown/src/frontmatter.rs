@@ -3,7 +3,10 @@ use std::ops::Range;
 use bounds::FrontmatterBounds;
 use yaml::{ParsedEntry, YamlCollector};
 
+pub use edit::{FrontmatterEdit, FrontmatterEditError, FrontmatterEditor};
+
 mod bounds;
+mod edit;
 #[cfg(test)]
 mod tests;
 mod yaml;

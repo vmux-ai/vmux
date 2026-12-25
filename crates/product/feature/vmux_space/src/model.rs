@@ -1,1 +1,1 @@
-pub const BOOTSTRAP_SPACE_ID: &str = "space-1";
+pub use vmux_ecs::space::BOOTSTRAP_SPACE_ID;

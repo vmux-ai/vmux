@@ -5,8 +5,10 @@ use bevy_app::Plugin;
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
 use uuid::Uuid;
-use vmux_account::{CreateRequest, MutationCompleted, RenameRequest};
 use vmux_api::protocol::AgentCommandResult;
+use vmux_ecs::account::{
+    CreateRequest, FailureKind, MutationCompleted, RenameRequest, RetryRequest, Root,
+};
 use vmux_ecs::agent::{
     AgentCommandResponse, AgentReply, AgentRequestMessage, AgentRequestRouteSet,
 };
@@ -269,11 +271,11 @@ fn close_form(trigger: On<UiEvent<TeamProfileFormCloseRequest>>, mut commands: C
 
 fn retry_profiles(
     _trigger: On<UiEvent<TeamProfilesRetryRequest>>,
-    roots: Query<Entity, (With<vmux_account::Root>, With<Active>)>,
-    mut requests: MessageWriter<vmux_account::RetryRequest>,
+    roots: Query<Entity, (With<Root>, With<Active>)>,
+    mut requests: MessageWriter<RetryRequest>,
 ) {
     if let Ok(root) = roots.single() {
-        requests.write(vmux_account::RetryRequest(root));
+        requests.write(RetryRequest(root));
     }
 }
 
@@ -359,10 +361,11 @@ fn complete_profile(
                     }
                     Err(failure) => {
                         form.0.error = Some(match failure.kind() {
-                            vmux_account::FailureKind::InvalidName => TeamProfileError::InvalidName,
-                            vmux_account::FailureKind::Conflict => TeamProfileError::Conflict,
-                            vmux_account::FailureKind::UnknownProfile
-                            | vmux_account::FailureKind::NotReady => TeamProfileError::Unavailable,
+                            FailureKind::InvalidName => TeamProfileError::InvalidName,
+                            FailureKind::Conflict => TeamProfileError::Conflict,
+                            FailureKind::UnknownProfile | FailureKind::NotReady => {
+                                TeamProfileError::Unavailable
+                            }
                             _ => TeamProfileError::SaveFailed,
                         });
                     }

@@ -53,6 +53,8 @@ desktop = [
     "feature-flags",
     "annotation",
     "container",
+    "page",
+    "ui",
 
     "account-cloud",
     "acp",

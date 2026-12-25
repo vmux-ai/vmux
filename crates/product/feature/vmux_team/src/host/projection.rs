@@ -16,15 +16,14 @@ use vmux_ecs::profile::{ActiveProfile, ProfileId, ProfileLabel};
 use vmux_ecs::team::TeamProjection as LayoutTeamProjection;
 use vmux_ecs::team::{Agent, Profile, User};
 use vmux_ecs::{
-    Active, DomainSet, EntityTarget, PageMetadata, PipelinePlugin, UiPageReady, UiStatePlugin,
-    UiStateWrite,
+    Active, DomainSet, EntityTarget, PageMetadata, PipelinePlugin, UiPageReady, UiState,
+    UiStatePlugin, UiStateWrite,
 };
 use vmux_layout::cef::LayoutCef;
 use vmux_layout::profile::Profile as SpaceProfile;
 use vmux_layout::space::{CurrentSpace, Space, SpaceHierarchy};
 use vmux_layout::window::WindowHierarchy;
 use vmux_session::{RunState, Session};
-use vmux_space::Spaces;
 
 pub(super) struct ProjectionPlugin;
 
@@ -42,7 +41,7 @@ impl Plugin for ProjectionPlugin {
                     project.run_if(
                         any_with_component::<LayoutCef>
                             .or_else(any_with_component::<Team>)
-                            .or_else(any_with_component::<Spaces>),
+                            .or_else(any_with_component::<UiState<SpacesUiState>>),
                     ),
                     publish.run_if(any_with_component::<TeamPresentation>),
                 )
@@ -227,7 +226,7 @@ fn send_responses(
 }
 
 fn project(
-    views: Query<Entity, Or<(With<LayoutCef>, With<Team>, With<Spaces>)>>,
+    views: Query<Entity, Or<(With<LayoutCef>, With<Team>, With<UiState<SpacesUiState>>)>>,
     presentations: Query<&TeamPresentation>,
     forms: Query<&ProfileFormState>,
     profile_labels: Query<(&ProfileId, &Name, Has<Active>), With<ProfileLabel>>,
@@ -274,7 +273,7 @@ fn project(
 fn publish(
     presentations: Query<(Entity, &TeamPresentation), Changed<TeamPresentation>>,
     team_views: Query<(), With<Team>>,
-    spaces_views: Query<(), With<Spaces>>,
+    spaces_views: Query<(), With<UiState<SpacesUiState>>>,
     layout_cefs: Query<(), With<LayoutCef>>,
     mut commands: Commands,
 ) {
@@ -303,7 +302,7 @@ fn replay(
     trigger: On<UiPageReady>,
     presentations: Query<&TeamPresentation>,
     team_views: Query<(), With<Team>>,
-    spaces_views: Query<(), With<Spaces>>,
+    spaces_views: Query<(), With<UiState<SpacesUiState>>>,
     layout_cefs: Query<(), With<LayoutCef>>,
     mut commands: Commands,
 ) {
@@ -408,22 +407,22 @@ mod tests {
         ));
         let root = app
             .world_mut()
-            .spawn((vmux_account::Root, Active, vmux_ecs::Ready))
+            .spawn((vmux_ecs::account::Root, Active, vmux_ecs::Ready))
             .id();
         let account = app
             .world_mut()
-            .spawn((vmux_account::Account, ChildOf(root)))
+            .spawn((vmux_ecs::account::Account, ChildOf(root)))
             .id();
         app.world_mut()
             .spawn(ActiveProfile(StoredProfile::named("personal")));
         let canonical = app
             .world_mut()
             .spawn((
-                vmux_account::Profile,
+                vmux_ecs::account::Profile,
                 vmux_ecs::Uuid(Uuid::new_v4().to_string()),
                 ProfileId("personal".into()),
                 Name::new("Restored"),
-                vmux_account::Owner(account),
+                vmux_ecs::account::Owner(account),
             ))
             .id();
         let space = app

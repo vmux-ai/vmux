@@ -29,7 +29,10 @@ fn legacy_child_project_folds_into_parent_checkout() {
     let mut overrides = SpaceOverrides {
         projects: vec![
             SpaceProject::at("/repo"),
-            SpaceProject::legacy_child("/repo/.worktrees/feat", "/repo"),
+            SpaceProject {
+                parent: Some("/repo".to_string()),
+                ..SpaceProject::at("/repo/.worktrees/feat")
+            },
         ],
         ..Default::default()
     };

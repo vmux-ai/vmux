@@ -2,7 +2,10 @@ pub use document::{
     Block, BlockAnchor, CodeBlock, DocumentLink, Heading, Inline, LinkSyntax, ListItem,
     MarkdownDocument, PositionedBlock, TableAlign,
 };
-pub use frontmatter::{FrontmatterMetadata, FrontmatterProperty, FrontmatterSlot, PropertyKind};
+pub use frontmatter::{
+    FrontmatterEdit, FrontmatterEditError, FrontmatterEditor, FrontmatterMetadata,
+    FrontmatterProperty, FrontmatterSlot, PropertyKind,
+};
 #[cfg(feature = "html")]
 pub use html::HtmlRenderer;
 pub use inline::{InlineSource, InlineSpanKind, InlineSpanNode};

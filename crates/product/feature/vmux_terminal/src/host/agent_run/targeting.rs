@@ -4,10 +4,10 @@ use bevy::ecs::relationship::Relationship;
 use bevy::prelude::*;
 use vmux_api::protocol::ProcessId;
 use vmux_ecs::PageMetadata;
+use vmux_ecs::space::WorkspaceCwd;
 use vmux_layout::pane::{Pane, PaneSplit, SpawnCounter, SpawnSeq};
 use vmux_layout::stack::Stack;
 use vmux_layout::tab::Tab;
-use vmux_space::WorkspaceCwd;
 
 use crate::launch::TerminalLaunch;
 use crate::{AgentRunTerminal, LiveTerminal, Terminal};
@@ -356,6 +356,7 @@ impl AgentRunContext<'_, '_> {
             self.tab_cwd(pane).as_deref(),
             self.agent_cwd(owner).as_deref(),
         )
+        .map_err(|e| e.to_string())
     }
 }
 

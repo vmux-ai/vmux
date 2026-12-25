@@ -1,13 +1,12 @@
 use bevy::ecs::message::Messages;
 use bevy::ecs::relationship::Relationship;
 use bevy::prelude::*;
+use vmux_ecs::space::{BOOTSTRAP_SPACE_ID, SpaceOverrides, SpaceWorkspaces};
 use vmux_ecs::{PageMetadata, PageOpenError, PageOpenHandled, PageOpenId, PageOpenTask};
 use vmux_flex::Visibility;
 use vmux_layout::stack::Stack;
 use vmux_layout::tab::Tab;
 use vmux_layout::{Browser, TerminalLayoutSpawnRequest};
-use vmux_space::model::BOOTSTRAP_SPACE_ID;
-use vmux_space::{SpaceConfig, SpaceOverrides};
 
 use super::super::tests::test_settings;
 use super::{handle_page_open, spawn_layout_requested_content};
@@ -19,7 +18,7 @@ struct PageOpenFixture;
 
 #[cfg(test)]
 impl PageOpenFixture {
-    fn app(spaces: Option<SpaceConfig>) -> App {
+    fn app(spaces: Option<SpaceWorkspaces>) -> App {
         let mut app = App::new();
         app.add_plugins(MinimalPlugins)
             .insert_resource(test_settings())
@@ -31,8 +30,8 @@ impl PageOpenFixture {
         app
     }
 
-    fn space_with_dir(dir: &TestTempDir) -> SpaceConfig {
-        let mut spaces = SpaceConfig::default();
+    fn space_with_dir(dir: &TestTempDir) -> SpaceWorkspaces {
+        let mut spaces = SpaceWorkspaces::default();
         spaces.spaces.insert(
             BOOTSTRAP_SPACE_ID.to_string(),
             SpaceOverrides {
