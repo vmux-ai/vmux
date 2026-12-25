@@ -3,12 +3,12 @@ use std::path::PathBuf;
 use bevy::prelude::*;
 use vmux_ecs::{Cwd, OperationBundle, OperationTarget, OperationTargetRevision};
 
-use crate::host::checkout::{
+use crate::tab::LiveTab;
+use crate::worktree::{CancelCheckout, ManagedWorktreeRoot, SelectBranchCheckout};
+use vmux_worktree::io::{
     BlockingResultData, BlockingResultFilter, Canonicalize, CanonicalizeOutcome, Identify,
     IdentifyOutcome, Inspect, InspectOutcome,
 };
-use crate::tab::LiveTab;
-use crate::worktree::{CancelCheckout, ManagedWorktreeRoot, SelectBranchCheckout};
 
 use super::state::{
     CheckoutWork, ProjectActivation, ResolutionEffects, ResolutionProgress, ResolutionWork,

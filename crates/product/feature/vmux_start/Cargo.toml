@@ -26,6 +26,7 @@ host = [
     "dep:vmux_page",
     "dep:vmux_runner",
     "dep:vmux_window",
+    "dep:vmux_worktree",
 ]
 
 [lib]
@@ -47,6 +48,7 @@ vmux_page = { version = "=0.0.35", path = "../../../sdk/vmux_page", optional = t
 vmux_runner = { version = "=0.0.35", path = "../../../sdk/vmux_runner", features = ["winit"], optional = true }
 vmux_ui = { version = "=0.0.35", path = "../../../sdk/vmux_ui", features = ["product"], optional = true }
 vmux_window = { version = "=0.0.35", path = "../../../sdk/vmux_window", features = ["dialog"], optional = true }
+vmux_worktree = { version = "=0.0.35", path = "../../../sdk/vmux_worktree", optional = true }
 vmux_api = { version = "=0.0.35", path = "../../../sdk/vmux_api", features = ["bevy", "product"] }
 
 [lints]

@@ -12,8 +12,8 @@ use vmux_ecs::{Cwd, PageMetadata, UiIpcEventPlugin, UiStateWrite};
 use vmux_feature::command::CommandBarWorkDirectory;
 use vmux_layout::tab::{Tab, TabWorkspace};
 #[cfg(test)]
-use vmux_layout::worktree::CheckoutPlugin;
-use vmux_layout::worktree::{CancelCheckout, ManagedWorktreeRoot};
+use vmux_worktree::CheckoutPlugin;
+use vmux_worktree::{CancelCheckout, CheckoutWorkDirectory, ManagedWorktreeRoot};
 
 mod checkout;
 mod dialog;
@@ -152,9 +152,11 @@ fn pin(
             };
             current = parent.parent();
         }
+        let directory = dir.to_string_lossy().into_owned();
         commands.entity(webview).insert((
             Pinned,
-            CommandBarWorkDirectory(dir.to_string_lossy().into_owned()),
+            CommandBarWorkDirectory(directory.clone()),
+            CheckoutWorkDirectory(directory),
         ));
     }
 }
@@ -175,6 +177,7 @@ fn release(
                 Pinned,
                 PickerRevision,
                 CommandBarWorkDirectory,
+                CheckoutWorkDirectory,
                 Selection,
                 WorkspaceSelectionState,
                 WorkspaceSelectionError,

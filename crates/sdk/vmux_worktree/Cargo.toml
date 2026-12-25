@@ -1,0 +1,35 @@
+[package]
+name = "vmux_worktree"
+description = "Managed Git worktree checkout lifecycle, leasing, journaling, and recovery for Vmux"
+version.workspace = true
+edition.workspace = true
+license = "MIT OR Apache-2.0"
+homepage.workspace = true
+repository.workspace = true
+readme = "README.md"
+keywords = ["git", "worktree", "bevy", "ecs", "vmux"]
+categories = ["development-tools"]
+
+[dependencies]
+bevy_app = { workspace = true }
+bevy_ecs = { workspace = true }
+bevy_reflect = { workspace = true }
+moonshine-save = { workspace = true }
+serde = { workspace = true }
+serde_json = { workspace = true }
+sha2 = "0.10"
+tracing = "0.1"
+uuid = { workspace = true }
+vmux_ecs = { version = "=0.0.35", path = "../vmux_ecs", features = ["headless-host"] }
+vmux_git = { version = "=0.0.35", path = "../vmux_git", default-features = false, features = ["host"] }
+vmux_job = { version = "=0.0.35", path = "../vmux_job" }
+vmux_path = { version = "=0.0.35", path = "../vmux_path" }
+
+[target.'cfg(unix)'.dependencies]
+libc = "0.2"
+
+[dev-dependencies]
+vmux_test = { version = "=0.0.35", path = "../vmux_test" }
+
+[lints]
+workspace = true

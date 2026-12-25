@@ -11,9 +11,10 @@ use vmux_ecs::{
 };
 use vmux_feature::command::CommandBarWorkDirectory;
 use vmux_i18n::translate;
-use vmux_layout::worktree::{
-    CancelCheckout, CheckoutFailed, CheckoutPrepared, CheckoutTargetRevision, CommitCheckout,
-    ManagedWorktreeRoot, PreparedCheckout, SelectBranchCheckout,
+use vmux_worktree::{
+    CancelCheckout, CheckoutFailed, CheckoutPrepared, CheckoutTargetRevision,
+    CheckoutWorkDirectory, CommitCheckout, ManagedWorktreeRoot, PreparedCheckout,
+    SelectBranchCheckout,
 };
 
 use super::WorkspacePhase;
@@ -142,11 +143,13 @@ fn apply(
         .remove::<Applied>();
     match request.path.canonicalize() {
         Ok(path) if path.is_dir() => {
+            let directory = path.to_string_lossy().into_owned();
             commands
                 .entity(request.webview)
                 .insert((
                     Pinned,
-                    CommandBarWorkDirectory(path.to_string_lossy().into_owned()),
+                    CommandBarWorkDirectory(directory.clone()),
+                    CheckoutWorkDirectory(directory),
                 ))
                 .remove::<(Selection, WorkspaceSelectionError)>()
                 .insert(WorkspaceSelectionState::Ready);
@@ -228,16 +231,16 @@ fn finish(
         }) {
             continue;
         }
+        let directory = checkout
+            .activation
+            .execution_dir
+            .to_string_lossy()
+            .into_owned();
         commands.entity(page).insert((
             Pinned,
             Applied,
-            CommandBarWorkDirectory(
-                checkout
-                    .activation
-                    .execution_dir
-                    .to_string_lossy()
-                    .into_owned(),
-            ),
+            CommandBarWorkDirectory(directory.clone()),
+            CheckoutWorkDirectory(directory),
         ));
     }
 }

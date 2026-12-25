@@ -1,13 +1,13 @@
 use bevy::prelude::*;
 use vmux_ecs::{Cwd, OperationError, OperationState, OperationTarget, OperationTargetRevision};
 
-use crate::host::checkout::{
-    BlockingResultData, BlockingResultFilter, CanonicalizeOutcome, IdentifyOutcome, InspectOutcome,
-    RunCommandOutcome,
-};
 use crate::tab::TabWorktree;
 use crate::worktree::{
     CheckoutFailed, CheckoutPrepared, CommitCheckout, PreparedCheckout, TabWorktreeReady,
+};
+use vmux_worktree::io::{
+    BlockingResultData, BlockingResultFilter, CanonicalizeOutcome, IdentifyOutcome, InspectOutcome,
+    RunCommandOutcome,
 };
 
 use super::state::{
@@ -73,7 +73,7 @@ fn selection_ready(
             {
                 Ok(ready) => ready,
                 Err(error) => {
-                    effects.fail(operation, None, error);
+                    effects.fail(operation, None, error.to_string());
                     continue;
                 }
             };

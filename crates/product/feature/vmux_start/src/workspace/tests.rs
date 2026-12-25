@@ -3,8 +3,8 @@ use super::*;
 use std::path::Path;
 use std::time::Duration;
 use vmux_ecs::{OperationBundle, OperationTarget, OperationTargetRevision, UiEvent};
-use vmux_layout::worktree::{PreparedCheckout, SelectBranchCheckout};
 use vmux_test::{TestCorePlugins, TestDriver, TestTempDir};
+use vmux_worktree::{PreparedCheckout, SelectBranchCheckout};
 
 #[derive(Resource, Default)]
 struct Published(CommandBarWorkspaceSelection);
@@ -34,7 +34,7 @@ impl Composers {
         app.add_plugins((
             bevy_app::TaskPoolPlugin::default(),
             TestCorePlugins,
-            vmux_layout::worktree::JobsPlugin,
+            vmux_worktree::JobsPlugin,
             CheckoutPlugin,
             WorkspacePlugin,
         ))

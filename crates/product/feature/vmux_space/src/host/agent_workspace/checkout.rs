@@ -9,7 +9,7 @@ use vmux_ecs::service::{ServiceConnected, ServiceRequest};
 use vmux_ecs::{
     OperationBundle, OperationRetained, OperationState, OperationTarget, OperationTargetRevision,
 };
-use vmux_layout::worktree::{
+use vmux_worktree::{
     CancelCheckout, CheckoutFailed, CheckoutPrepared, CheckoutTargetRevision, CommitCheckout,
     CreateBranchCheckout, CreateCheckout, HoldCheckout, ManagedWorktreeRoot, PreparedCheckout,
 };

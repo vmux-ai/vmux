@@ -1,7 +1,7 @@
 use bevy::prelude::*;
 use vmux_git::worktree::WorktreeCommand;
 
-use crate::host::checkout::{
+use vmux_worktree::io::{
     BlockingResultData, BlockingResultFilter, Canonicalize, CanonicalizeOutcome, RunCommand,
     RunCommandOutcome,
 };

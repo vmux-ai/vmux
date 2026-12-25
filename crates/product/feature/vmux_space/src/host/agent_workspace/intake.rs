@@ -7,8 +7,8 @@ use vmux_api::protocol::AgentCommandResult;
 use vmux_ecs::agent::AgentRequestGate;
 use vmux_git::worktree::CheckoutInfo;
 use vmux_layout::space::FocusedSpace;
-use vmux_layout::worktree::WorktreeName;
 use vmux_session::host::USER_CHOICE_REQUESTED;
+use vmux_worktree::WorktreeName;
 
 use super::super::cwd::WorkspaceCwd;
 use super::super::workspace::{

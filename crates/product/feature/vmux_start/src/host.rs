@@ -558,9 +558,9 @@ mod tests {
                 vmux_ecs::time::TimePlugin,
                 vmux_ecs::OperationPlugin,
                 vmux_ecs::UiIpcPlugin,
-                vmux_layout::worktree::JobsPlugin,
+                vmux_worktree::JobsPlugin,
                 vmux_feature::RegistryPlugin,
-                vmux_layout::worktree::CheckoutPlugin,
+                vmux_worktree::CheckoutPlugin,
                 StartPlugin,
             ))
             .init_resource::<EmittedIds>()
@@ -583,9 +583,9 @@ mod tests {
             vmux_ecs::time::TimePlugin,
             vmux_ecs::OperationPlugin,
             vmux_ecs::UiIpcPlugin,
-            vmux_layout::worktree::JobsPlugin,
+            vmux_worktree::JobsPlugin,
             vmux_feature::RegistryPlugin,
-            vmux_layout::worktree::CheckoutPlugin,
+            vmux_worktree::CheckoutPlugin,
             StartPlugin,
         ));
         let mut q = app.world_mut().query::<&PageManifest>();
@@ -600,9 +600,9 @@ mod tests {
             vmux_ecs::time::TimePlugin,
             vmux_ecs::OperationPlugin,
             vmux_ecs::UiIpcPlugin,
-            vmux_layout::worktree::JobsPlugin,
+            vmux_worktree::JobsPlugin,
             vmux_feature::RegistryPlugin,
-            vmux_layout::worktree::CheckoutPlugin,
+            vmux_worktree::CheckoutPlugin,
             StartPlugin,
         ));
         let page = app
@@ -647,9 +647,9 @@ mod tests {
             vmux_ecs::time::TimePlugin,
             vmux_ecs::OperationPlugin,
             vmux_ecs::UiIpcPlugin,
-            vmux_layout::worktree::JobsPlugin,
+            vmux_worktree::JobsPlugin,
             vmux_feature::RegistryPlugin,
-            vmux_layout::worktree::CheckoutPlugin,
+            vmux_worktree::CheckoutPlugin,
             StartPlugin,
         ));
         app.world_mut().run_schedule(PreStartup);
@@ -700,9 +700,9 @@ mod tests {
             vmux_ecs::time::TimePlugin,
             vmux_ecs::OperationPlugin,
             vmux_ecs::UiIpcPlugin,
-            vmux_layout::worktree::JobsPlugin,
+            vmux_worktree::JobsPlugin,
             vmux_feature::RegistryPlugin,
-            vmux_layout::worktree::CheckoutPlugin,
+            vmux_worktree::CheckoutPlugin,
             StartPlugin,
         ))
         .init_resource::<EmittedIds>()

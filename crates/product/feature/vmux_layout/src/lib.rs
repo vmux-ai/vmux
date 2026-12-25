@@ -79,13 +79,9 @@ pub mod ui;
 pub mod settings;
 
 #[cfg(feature = "host")]
-pub(crate) mod fingerprint;
-#[cfg(feature = "host")]
 pub mod host;
 #[cfg(any(feature = "host", all(ui, feature = "ui")))]
 mod platform;
-#[cfg(feature = "host")]
-pub(crate) mod storage;
 
 #[cfg(test)]
 mod tests {

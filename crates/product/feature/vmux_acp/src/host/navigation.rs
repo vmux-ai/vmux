@@ -12,11 +12,13 @@ use vmux_ecs::{
 };
 use vmux_layout::space::FocusedSpace;
 use vmux_layout::tab::{Tab, TabDirDecided, TabWorkspace, TabWorktree, TabWorktreeUnavailable};
-use vmux_layout::worktree::{PageOpenWaitForWorktree, TabWorktreePending, TabWorktreeReady};
 use vmux_session::event::ChatRetrySession;
 use vmux_session::host::{ImportedConversation, SessionManagerView, SessionView};
 use vmux_session::state::{ChatUiState, SessionDetailUiState};
 use vmux_session::{AgentId, Cleanup, PromptQueue, Route, Session, SessionId};
+use vmux_worktree::{
+    PageOpenWaitForWorktree, TabWorktreeCurrent, TabWorktreePending, TabWorktreeReady,
+};
 
 pub(super) use self::transition::InlineTransitionSnapshot;
 use super::attach::AcpAgentAttachment;
@@ -206,7 +208,7 @@ impl TabWorkspacePrep<'_, '_> {
         if let Some(metadata) = metadata {
             tab_commands.remove::<vmux_ecs::space::RepositoryNeedsWorktree>();
             if ready.is_some_and(|r| {
-                vmux_layout::worktree::TabWorktreeCurrent::from((r, &*tab, &workspace, metadata)).0
+                TabWorktreeCurrent::from((r, tab.startup_dir.as_deref(), &workspace, metadata)).0
             }) {
                 tab_commands.remove::<TabWorktreeUnavailable>();
                 return;

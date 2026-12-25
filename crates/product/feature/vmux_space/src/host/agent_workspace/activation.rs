@@ -7,10 +7,8 @@ use vmux_ecs::Cwd;
 use vmux_ecs::agent::AgentRequestGate;
 use vmux_ecs::service::{ServiceConnected, ServiceInbound, ServiceRequest};
 use vmux_layout::tab::Tab;
-use vmux_layout::worktree::{
-    CheckoutTargetRevision, PreparedCheckout, ReleaseCheckout, RetainCheckout,
-};
 use vmux_session::Session;
+use vmux_worktree::{CheckoutTargetRevision, PreparedCheckout, ReleaseCheckout, RetainCheckout};
 
 use super::super::workspace::AgentWorkspaceState;
 use super::{
