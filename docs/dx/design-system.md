@@ -54,7 +54,7 @@ Use `vmux_ui` form primitives instead of raw `<input>`, `<select>`, or `<textare
 
 - **Actions**: `Button` (`ButtonSize::Xs`/`Sm`/`Md`/`Lg`/`Icon`/`Block`), `IconButton` (`IconButtonSize::Xs`/`Sm`/`Md`, `active`, `subtle`, `destructive`, optional `tooltip`)
 - **Data & feedback**: `Badge` (`BadgeTone`, `BadgeVariant`, `BadgeSize`, `dot`/`pulse`), `SectionCard`, `SegmentedControl` (`SegmentedControlItem::new(...).with_icon(...)`), `EmptyState`, `ErrorState`, `LoadingIcon`, `Skeleton`
-- **Event dispatch**: Prefer `UiEventExt::emit(&request)` (or `request.emit()`) over `let _ = send(&request)` so transport errors log via `tracing::warn!`.
+- **Event dispatch**: Emit typed `#[vmux_api::ui_event]` payloads via `vmux_ui::hooks::send(&request)` (re-exported as `send_ui_event` in `vmux_sdk::prelude`).
 
 ## 5. Localization & CJK IME Safety
 
