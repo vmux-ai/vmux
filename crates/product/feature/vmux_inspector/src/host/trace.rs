@@ -7,7 +7,7 @@ use super::InspectorSession;
 use super::service_bridge::{RuntimeScope, ServiceInspectControlRequest};
 use crate::{
     InspectorSelectTraceRequest, InspectorTraceClearRequest, InspectorTraceFilterRequest,
-    InspectorTraceToggleRequest,
+    InspectorTraceLoadMoreRequest, InspectorTraceToggleRequest,
 };
 
 pub(super) struct TraceHostPlugin;
@@ -17,7 +17,8 @@ impl Plugin for TraceHostPlugin {
         app.add_observer(on_toggle)
             .add_observer(on_clear)
             .add_observer(on_filter)
-            .add_observer(on_select);
+            .add_observer(on_select)
+            .add_observer(on_load_more);
     }
 }
 
@@ -64,6 +65,8 @@ fn on_clear(
     };
     if scope.is_service(&session) {
         session.selected_trace_seq = None;
+        session.trace_limit = 200;
+        session.trace_loading_more = false;
         remote_control.write(ServiceInspectControlRequest {
             page,
             generation: session.runtime_generation,
@@ -74,6 +77,8 @@ fn on_clear(
         session.status_error = Some("Trace control is not supported for this runtime".to_string());
     } else {
         session.selected_trace_seq = None;
+        session.trace_limit = 200;
+        session.trace_loading_more = false;
         local_control.write(InspectTraceControlRequest {
             correlation_id: 0,
             recording: None,
@@ -94,6 +99,8 @@ fn on_filter(
         session.trace_entity = event.payload.entity;
         session.trace_from_seq = event.payload.from_seq;
         session.trace_to_seq = event.payload.to_seq;
+        session.trace_limit = 200;
+        session.trace_loading_more = false;
         session.remote_refresh_needed = scope.is_external(&session);
         session.dirty = true;
     }
@@ -105,6 +112,23 @@ fn on_select(
 ) {
     if let Ok(mut session) = sessions.get_mut(event.event_target()) {
         session.selected_trace_seq = event.payload.sequence;
+        session.dirty = true;
+    }
+}
+
+fn on_load_more(
+    event: On<UiEvent<InspectorTraceLoadMoreRequest>>,
+    scope: RuntimeScope,
+    mut sessions: Query<&mut InspectorSession>,
+) {
+    if let Ok(mut session) = sessions.get_mut(event.event_target()) {
+        let current = session.trace_limit.clamp(200, 500);
+        if session.trace_loading_more || current >= 500 {
+            return;
+        }
+        session.trace_limit = current.saturating_add(100).min(500);
+        session.trace_loading_more = true;
+        session.remote_refresh_needed = scope.is_external(&session);
         session.dirty = true;
     }
 }

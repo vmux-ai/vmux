@@ -37,4 +37,5 @@ vmux_ui = { version = "=0.0.35", path = "../../../sdk/vmux_ui", default-features
 workspace = true
 
 [dev-dependencies]
+dioxus-ssr = "=0.7.9"
 fluent-syntax = "0.12"

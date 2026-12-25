@@ -4,27 +4,24 @@ use bevy_ecs::prelude::{
     ResMut,
 };
 use bevy_ecs::system::SystemParam;
-use vmux_api::address::{AddressCrumb, AddressIntent, AddressOption, PageAddress};
 use vmux_api::inspect::{
     EcsSection, EntityDetail, InspectorEffect, InspectorEffectKind, InspectorView, MutationRecord,
-    PluginGraphSnapshot, ResourceDetail, RuntimeTargetRow, SnapshotDiff, SnapshotSummary,
-    TraceBoundary, TracePage, TraceQuery, WorldInspectQuery, WorldPage,
+    PluginGraphSnapshot, ResourceDetail, SnapshotDiff, SnapshotSummary, TraceBoundary, TracePage,
+    TraceQuery, WorldInspectQuery, WorldPage,
 };
 use vmux_ecs::{
     PageMetadata, UiEvent, UiIpcSet, UiState, UiStateEmitSet, UiStatePlugin, UiStateWrite,
     UnixMillis,
 };
-use vmux_inspect::{
-    InspectProbeSet, InspectProjection, InspectSubscription, InspectWatchers,
-    MUTATION_BUILD_ENABLED,
-};
+use vmux_inspect::{InspectProbeSet, InspectProjection, InspectSubscription, InspectWatchers};
 
 use super::service_bridge::{RuntimeScope, ServiceProbeState};
 use super::socket_bridge::{RuntimeTarget, SocketDiscoveryConfig};
 use crate::{
-    DebugRoute, InspectorFilterRequest, InspectorRefreshRequest, InspectorSelectEntityRequest,
-    InspectorSelectPluginRequest, InspectorSelectResourceRequest, InspectorSelectRuntimeRequest,
-    InspectorSelectSectionRequest, InspectorSelectViewRequest, InspectorUiState,
+    DebugRoute, InspectorEntitiesLoadMoreRequest, InspectorFilterRequest, InspectorRefreshRequest,
+    InspectorSelectEntityRequest, InspectorSelectPluginRequest, InspectorSelectResourceRequest,
+    InspectorSelectRuntimeRequest, InspectorSelectSectionRequest, InspectorSelectViewRequest,
+    InspectorUiState,
 };
 
 pub(super) struct SessionPlugin;
@@ -38,6 +35,7 @@ impl Plugin for SessionPlugin {
             .add_observer(on_select_section)
             .add_observer(on_select_runtime)
             .add_observer(on_filter)
+            .add_observer(on_entities_load_more)
             .add_observer(on_select_node)
             .add_observer(on_select_entity)
             .add_observer(on_select_resource)
@@ -65,6 +63,8 @@ pub(crate) struct InspectorSession {
     pub(crate) component_filter: String,
     pub(crate) plugin_owner: String,
     pub(crate) offset: u32,
+    pub(crate) entity_limit: u32,
+    pub(crate) entities_loading_more: bool,
     pub(crate) selected_plugin: Option<String>,
     pub(crate) selected_entity: Option<u64>,
     pub(crate) selected_resource: Option<String>,
@@ -80,6 +80,8 @@ pub(crate) struct InspectorSession {
     pub(crate) diff_pending: bool,
     pub(crate) diff_generation: u64,
     pub(crate) trace: TracePage,
+    pub(crate) trace_limit: u32,
+    pub(crate) trace_loading_more: bool,
     pub(crate) trace_boundary: Option<TraceBoundary>,
     pub(crate) trace_search: String,
     pub(crate) trace_entity: Option<u64>,
@@ -123,100 +125,6 @@ impl InspectorSessions<'_, '_> {
                 .targets
                 .iter()
                 .any(|target| target.0.id == session.active_runtime)
-    }
-}
-
-impl From<(&InspectorSession, &str, Vec<RuntimeTargetRow>, bool)> for InspectorUiState {
-    fn from(
-        (session, url, runtimes, non_local): (&InspectorSession, &str, Vec<RuntimeTargetRow>, bool),
-    ) -> Self {
-        let options = [
-            InspectorView::Plugins,
-            InspectorView::Ecs,
-            InspectorView::Timeline,
-            InspectorView::Snapshots,
-        ]
-        .into_iter()
-        .map(|view| {
-            let route = DebugRoute { view };
-            AddressOption {
-                label_key: route.title_key().into(),
-                intent: Some(AddressIntent::Navigate {
-                    url: route.url().into(),
-                }),
-                ..Default::default()
-            }
-        })
-        .collect();
-        let current_route = DebugRoute { view: session.view };
-        let address = PageAddress {
-            url: url.to_string(),
-            current: AddressOption {
-                label_key: "inspector-title".into(),
-                icon: Some(vmux_api::BuiltinIcon::Activity),
-                intent: Some(AddressIntent::Navigate {
-                    url: "vmux://debug/".into(),
-                }),
-                ..Default::default()
-            },
-            fixed: vec![AddressCrumb {
-                entry: AddressOption {
-                    label_key: current_route.title_key().into(),
-                    intent: Some(AddressIntent::Navigate {
-                        url: current_route.url().into(),
-                    }),
-                    ..Default::default()
-                },
-                options,
-                active: true,
-                ..Default::default()
-            }],
-            ..Default::default()
-        };
-        let active_runtime = if session.active_runtime.is_empty() {
-            runtimes
-                .first()
-                .map(|row| row.id.clone())
-                .unwrap_or_default()
-        } else {
-            session.active_runtime.clone()
-        };
-        Self {
-            address,
-            runtimes,
-            active_runtime,
-            view: session.view,
-            section: session.section,
-            search: session.search.clone(),
-            component_filter: session.component_filter.clone(),
-            plugin_owner: session.plugin_owner.clone(),
-            selected_plugin: session.selected_plugin.clone(),
-            selected_entity: session.selected_entity,
-            selected_resource: session.selected_resource.clone(),
-            compare_before: session.compare_before.clone(),
-            compare_after: session.compare_after.clone(),
-            compare_live: session.compare_live,
-            graph: session.graph.clone(),
-            world: session.world.clone(),
-            entity_detail: session.entity_detail.clone(),
-            resource_detail: session.resource_detail.clone(),
-            snapshots: session.snapshots.clone(),
-            diff: session.diff.clone(),
-            diff_pending: session.diff_pending,
-            trace: session.trace.clone(),
-            trace_boundary: session.trace_boundary,
-            trace_search: session.trace_search.clone(),
-            trace_entity: session.trace_entity,
-            trace_from_seq: session.trace_from_seq,
-            trace_to_seq: session.trace_to_seq,
-            selected_trace_seq: session.selected_trace_seq,
-            mutation_build_enabled: MUTATION_BUILD_ENABLED,
-            mutation_unlocked: MUTATION_BUILD_ENABLED && session.mutation_unlocked && !non_local,
-            mutations: session.mutations.clone(),
-            status_error: session.status_error.clone(),
-            last_updated_ms: session.last_updated_ms,
-            effect: session.effect.clone(),
-        }
     }
 }
 
@@ -270,6 +178,10 @@ fn on_select_runtime(
         session.active_runtime = event.payload.runtime_id.clone();
         session.runtime_generation = session.runtime_generation.wrapping_add(1);
         session.offset = 0;
+        session.entity_limit = 100;
+        session.entities_loading_more = false;
+        session.trace_limit = 200;
+        session.trace_loading_more = false;
         session.selected_plugin = None;
         session.selected_entity = None;
         session.selected_resource = None;
@@ -302,6 +214,32 @@ fn on_filter(event: On<UiEvent<InspectorFilterRequest>>, mut sessions: Inspector
         session.component_filter = event.payload.component_filter.clone();
         session.plugin_owner = event.payload.plugin_owner.clone();
         session.offset = event.payload.offset;
+        session.entity_limit = 100;
+        session.entities_loading_more = false;
+        session.remote_refresh_needed = is_external;
+        session.dirty = true;
+    }
+}
+
+fn on_entities_load_more(
+    event: On<UiEvent<InspectorEntitiesLoadMoreRequest>>,
+    mut sessions: InspectorSessions,
+) {
+    let is_external = sessions
+        .sessions
+        .get(event.event_target())
+        .is_ok_and(|session| sessions.is_external(session));
+    if let Ok(mut session) = sessions.sessions.get_mut(event.event_target()) {
+        let current_limit = session.entity_limit.clamp(100, 250);
+        let loaded = u64::from(session.offset).saturating_add(session.world.entities.len() as u64);
+        if session.entities_loading_more
+            || current_limit >= 250
+            || loaded >= session.world.total_matching
+        {
+            return;
+        }
+        session.entity_limit = current_limit.saturating_add(100).min(250);
+        session.entities_loading_more = true;
         session.remote_refresh_needed = is_external;
         session.dirty = true;
     }
@@ -410,7 +348,7 @@ fn sync_subscriptions(
                 .then(|| session.component_filter.clone()),
             plugin_owner: (!session.plugin_owner.is_empty()).then(|| session.plugin_owner.clone()),
             offset: session.offset,
-            limit: 100,
+            limit: session.entity_limit.clamp(100, 250),
         };
         sub.trace_query = TraceQuery {
             boundary: session.trace_boundary,
@@ -418,7 +356,7 @@ fn sync_subscriptions(
             entity: session.trace_entity,
             from_seq: session.trace_from_seq,
             to_seq: session.trace_to_seq,
-            limit: 200,
+            limit: session.trace_limit.clamp(200, 500),
         };
         sub.selected_entity = session.selected_entity;
         sub.selected_resource = session.selected_resource.clone();
@@ -451,6 +389,8 @@ fn publish_projections(
             session.snapshots = projection.snapshots.clone();
             session.last_projected_revision = projection.revision;
         }
+        session.entities_loading_more = false;
+        session.trace_loading_more = false;
         session.last_updated_ms = now_ms;
         session.dirty = false;
         if !non_local

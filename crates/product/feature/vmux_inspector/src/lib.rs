@@ -81,6 +81,9 @@ pub struct InspectorUiState {
     pub diff: Option<SnapshotDiff>,
     pub diff_pending: bool,
     pub trace: TracePage,
+    pub trace_has_more: bool,
+    pub trace_loading_more: bool,
+    pub entities_loading_more: bool,
     pub trace_boundary: Option<TraceBoundary>,
     pub trace_search: String,
     pub trace_entity: Option<u64>,
@@ -194,6 +197,12 @@ pub struct InspectorTraceFilterRequest {
 pub struct InspectorSelectTraceRequest {
     pub sequence: Option<u64>,
 }
+
+#[vmux_api::ui_event]
+pub struct InspectorTraceLoadMoreRequest;
+
+#[vmux_api::ui_event]
+pub struct InspectorEntitiesLoadMoreRequest;
 
 #[vmux_api::ui_event]
 pub struct InspectorLoadSnapshotFileRequest {

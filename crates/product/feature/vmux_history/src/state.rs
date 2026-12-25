@@ -3,8 +3,11 @@ use crate::event::HistoryEntry;
 #[vmux_api::ui_state(Default)]
 pub struct HistoryUiState {
     pub entries: Vec<HistoryEntry>,
+    pub total_count: u32,
     pub has_more: bool,
+    pub loading_more: bool,
     pub query: String,
+    pub selected_url_bits: Option<u64>,
     pub clear_confirm_open: bool,
 }
 
@@ -24,8 +27,11 @@ mod tests {
                 visit_count: 2,
                 last_visited_at: 3,
             }],
+            total_count: 42,
             has_more: true,
+            loading_more: true,
             query: "example".to_string(),
+            selected_url_bits: Some(7),
             clear_confirm_open: true,
         };
         let bytes = rkyv::to_bytes::<rkyv::rancor::Error>(&state).unwrap();
@@ -33,8 +39,11 @@ mod tests {
 
         assert_eq!(decoded.entries.len(), 1);
         assert_eq!(decoded.entries[0].url_entity_bits, 7);
+        assert_eq!(decoded.total_count, 42);
         assert!(decoded.has_more);
+        assert!(decoded.loading_more);
         assert_eq!(decoded.query, "example");
+        assert_eq!(decoded.selected_url_bits, Some(7));
         assert!(decoded.clear_confirm_open);
     }
 }

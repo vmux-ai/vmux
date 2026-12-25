@@ -1,11 +1,5 @@
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
-
-use crate::event::{
-    HistoryClearAllRequest, HistoryClearConfirmRequest, HistoryDeleteRequest, HistoryEntry,
-    HistoryLoadMoreRequest, HistoryOpenRequest, HistoryQueryRequest, HistorySuggestionsRequest,
-    HistorySuggestionsResponse,
-};
 use bevy_ecs::query::Changed as ComponentChanged;
 use bevy_ecs::system::{Commands as WorldCommands, SystemParam};
 use vmux_ecs::event::HistoryOpenIntent;
@@ -13,8 +7,18 @@ use vmux_ecs::{
     CreatedAt, LastVisitedAt, PageMetadata, UiEvent, UiIpcEventPlugin, Url, Visit, VisitCount,
     VisitedUrl,
 };
+use vmux_query::{InfinitePages, InfiniteQuerySubscription, PagedListSnapshot, QueryPhase};
 
-use super::state::HistoryPageState;
+use crate::event::{
+    HistoryClearAllRequest, HistoryClearConfirmRequest, HistoryDeleteRequest, HistoryEntry,
+    HistoryLoadMoreRequest, HistoryOpenRequest, HistoryQueryRequest, HistorySelectRequest,
+    HistorySuggestionsRequest, HistorySuggestionsResponse,
+};
+
+use super::state::{HISTORY_PAGE_SIZE, HistoryFeed, HistoryPageState};
+
+#[cfg(test)]
+mod tests;
 
 pub struct HistoryQueryPlugin;
 
@@ -28,12 +32,14 @@ impl Plugin for HistoryQueryPlugin {
                 HistoryClearAllRequest,
                 HistoryClearConfirmRequest,
                 HistoryOpenRequest,
+                HistorySelectRequest,
             )>::default(),
             UiIpcEventPlugin::<(HistorySuggestionsRequest,)>::default(),
         ))
         .add_message::<HistoryOpenIntent>()
         .add_observer(request)
         .add_observer(load_more)
+        .add_observer(select_request)
         .add_observer(delete_request)
         .add_observer(clear_confirm)
         .add_observer(clear_all_request)
@@ -50,8 +56,18 @@ impl Plugin for HistoryQueryPlugin {
     }
 }
 
-fn request(trigger: On<UiEvent<HistoryQueryRequest>>, mut pages: Query<&mut HistoryPageState>) {
-    let Ok(mut state) = pages.get_mut(trigger.event_target()) else {
+fn request(
+    trigger: On<UiEvent<HistoryQueryRequest>>,
+    mut pages: Query<(
+        &mut HistoryPageState,
+        &mut InfiniteQuerySubscription<HistoryFeed, Option<String>>,
+        &mut InfinitePages<HistoryFeed, Vec<HistoryEntry>, usize>,
+        &mut QueryPhase,
+    )>,
+) {
+    let Ok((mut state, mut subscription, mut feed_pages, mut phase)) =
+        pages.get_mut(trigger.event_target())
+    else {
         return;
     };
     let query = trigger.event().payload.query.trim();
@@ -60,22 +76,45 @@ fn request(trigger: On<UiEvent<HistoryQueryRequest>>, mut pages: Query<&mut Hist
     } else {
         Some(query.to_string())
     };
-    state.limit = 50;
+    state.limit = HISTORY_PAGE_SIZE;
     state.has_more = false;
+    state.loading_more = false;
+    state.selected_url_bits = None;
+    subscription.key = state.query.clone();
+    feed_pages.pages.clear();
+    feed_pages.page_cursors.clear();
+    feed_pages.next_cursor = None;
+    feed_pages.prev_cursor = None;
+    feed_pages.has_next = false;
+    feed_pages.has_prev = false;
+    feed_pages.total_hint = None;
+    *phase = QueryPhase::Pending;
 }
 
 fn load_more(
     trigger: On<UiEvent<HistoryLoadMoreRequest>>,
+    mut pages: Query<(&mut HistoryPageState, &mut QueryPhase)>,
+) {
+    let Ok((mut state, mut phase)) = pages.get_mut(trigger.event_target()) else {
+        return;
+    };
+    if !state.has_more || state.loading_more {
+        return;
+    }
+    state.has_more = false;
+    state.loading_more = true;
+    state.limit = state.limit.saturating_add(HISTORY_PAGE_SIZE);
+    *phase = QueryPhase::Refreshing;
+}
+
+fn select_request(
+    trigger: On<UiEvent<HistorySelectRequest>>,
     mut pages: Query<&mut HistoryPageState>,
 ) {
     let Ok(mut state) = pages.get_mut(trigger.event_target()) else {
         return;
     };
-    if !state.has_more {
-        return;
-    }
-    state.has_more = false;
-    state.limit = state.limit.saturating_add(50);
+    state.selected_url_bits = trigger.event().payload.url_entity_bits;
 }
 
 fn clear_confirm(
@@ -105,7 +144,7 @@ struct HistoryQuery<'w, 's> {
 }
 
 impl HistoryQuery<'_, '_> {
-    fn state(&self, query: Option<&str>, limit: usize, now: i64) -> crate::state::HistoryUiState {
+    fn collect(&self, query: Option<&str>, limit: usize, now: i64) -> (Vec<HistoryEntry>, usize) {
         let mut ordered = Vec::new();
         if let Some(query) = query {
             let mut scored = Vec::new();
@@ -130,7 +169,7 @@ impl HistoryQuery<'_, '_> {
             }
             ordered.sort_by_key(|(_, created)| std::cmp::Reverse(*created));
         }
-        let has_more = ordered.len() > limit;
+        let total = ordered.len();
         ordered.truncate(limit);
         let mut entries = Vec::with_capacity(ordered.len());
         for (entity, created) in ordered {
@@ -147,12 +186,7 @@ impl HistoryQuery<'_, '_> {
                 last_visited_at: last.0,
             });
         }
-        crate::state::HistoryUiState {
-            entries,
-            has_more,
-            query: query.unwrap_or_default().to_string(),
-            clear_confirm_open: false,
-        }
+        (entries, total)
     }
 
     fn score(&self, entity: Entity, query: &str, now: i64) -> f32 {
@@ -216,6 +250,9 @@ fn delete_request(
     }
     commands.entity(target).despawn();
     for mut page in &mut pages {
+        if page.selected_url_bits == Some(trigger.event().payload.url_entity_bits) {
+            page.selected_url_bits = None;
+        }
         page.set_changed();
     }
 }
@@ -240,6 +277,7 @@ fn clear_all_request(
         if entity == trigger.event_target() {
             page.clear_confirm_open = false;
         }
+        page.selected_url_bits = None;
         page.set_changed();
     }
 }
@@ -277,15 +315,65 @@ fn broadcast_changed(
 }
 
 fn publish_pages(
-    mut pages: Query<(Entity, &mut HistoryPageState), ComponentChanged<HistoryPageState>>,
+    mut pages: Query<
+        (
+            Entity,
+            &mut HistoryPageState,
+            &mut InfiniteQuerySubscription<HistoryFeed, Option<String>>,
+            &mut InfinitePages<HistoryFeed, Vec<HistoryEntry>, usize>,
+            &mut QueryPhase,
+        ),
+        ComponentChanged<HistoryPageState>,
+    >,
     history: HistoryQuery,
     mut commands: WorldCommands,
 ) {
     let now = vmux_ecs::UnixMillis::now().0;
-    for (entity, mut state) in &mut pages {
-        let mut snapshot = history.state(state.query.as_deref(), state.limit as usize, now);
-        snapshot.clear_confirm_open = state.clear_confirm_open;
-        state.bypass_change_detection().has_more = snapshot.has_more;
+    let page_size = HISTORY_PAGE_SIZE as usize;
+    for (entity, mut state, mut subscription, mut feed_pages, mut phase) in &mut pages {
+        if subscription.key != state.query {
+            subscription.key = state.query.clone();
+        }
+        let (entries, total) = history.collect(state.query.as_deref(), state.limit as usize, now);
+        let has_next = total > entries.len();
+        feed_pages.pages = entries
+            .chunks(page_size)
+            .map(<[HistoryEntry]>::to_vec)
+            .collect();
+        feed_pages.page_cursors = feed_pages
+            .pages
+            .iter()
+            .enumerate()
+            .map(|(idx, chunk)| {
+                let start = idx * page_size;
+                let end = start + chunk.len();
+                let prev = (start > 0).then_some(start);
+                let next = (end < total).then_some(end);
+                (prev, next)
+            })
+            .collect();
+        feed_pages.prev_cursor = None;
+        feed_pages.next_cursor = has_next.then_some(entries.len());
+        feed_pages.has_prev = false;
+        feed_pages.has_next = has_next;
+        feed_pages.total_hint = u32::try_from(total).ok();
+        feed_pages.fetched_at_ms = Some(now);
+        feed_pages.revision = feed_pages.revision.saturating_add(1);
+        *phase = QueryPhase::Ready;
+
+        let paged = PagedListSnapshot::from((*phase, &*feed_pages));
+        let snapshot = crate::state::HistoryUiState {
+            entries: paged.items,
+            total_count: paged.total_hint.unwrap_or(0),
+            has_more: paged.has_more,
+            loading_more: paged.loading_more,
+            query: state.query.clone().unwrap_or_default(),
+            selected_url_bits: state.selected_url_bits,
+            clear_confirm_open: state.clear_confirm_open,
+        };
+        let state_ref = state.bypass_change_detection();
+        state_ref.has_more = paged.has_more;
+        state_ref.loading_more = false;
         commands.trigger(
             vmux_ecs::UiStateWrite::<crate::state::HistoryUiState>::from_event(entity, &snapshot),
         );
@@ -298,13 +386,11 @@ fn suggestions_request(
     mut commands: WorldCommands,
 ) {
     let req = &trigger.event().payload;
-    let entries = history
-        .state(
-            Some(&req.query),
-            req.limit as usize,
-            vmux_ecs::UnixMillis::now().0,
-        )
-        .entries;
+    let (entries, _) = history.collect(
+        Some(&req.query),
+        req.limit as usize,
+        vmux_ecs::UnixMillis::now().0,
+    );
     commands.trigger(vmux_ecs::UiStateWrite::<
         vmux_api::command_bar::CommandBarUiState,
     >::from_event(
@@ -314,261 +400,4 @@ fn suggestions_request(
             entries,
         },
     ));
-}
-
-#[cfg(test)]
-mod handler_tests {
-    use super::*;
-
-    #[derive(Resource, Default)]
-    struct Published(Vec<crate::state::HistoryUiState>);
-
-    struct Fixture {
-        app: App,
-        page: Entity,
-    }
-
-    impl Fixture {
-        fn new(limit: u32) -> Self {
-            let mut app = App::new();
-            app.add_plugins((
-                bevy_app::TaskPoolPlugin::default(),
-                vmux_ecs::PrimitivesPlugin,
-                super::super::state::StatePlugin,
-                HistoryQueryPlugin,
-            ));
-            app.init_resource::<Published>().add_observer(
-                |write: On<vmux_ecs::UiStateWrite<crate::state::HistoryUiState>>,
-                 mut output: ResMut<Published>| {
-                    output.0.push(
-                        <crate::state::HistoryUiState as vmux_api::UiState>::from_updates(
-                            None,
-                            vec![write.event().update.clone()],
-                        ),
-                    );
-                },
-            );
-            let page = app
-                .world_mut()
-                .spawn((
-                    HistoryPageState {
-                        limit,
-                        ..Default::default()
-                    },
-                    PageMetadata {
-                        url: "vmux://history/".into(),
-                        ..Default::default()
-                    },
-                ))
-                .id();
-            app.world_mut().entity_mut(page).insert((
-                bevy_cef::prelude::BinIpcSurfaceGeneration(1),
-                bevy_cef::prelude::BinIpcNavigationRevision(1),
-                bevy_cef::prelude::BinIpcEpoch(1),
-            ));
-            app.world_mut().spawn(vmux_api::UiEventPermissions {
-                url: "vmux://history/",
-                owns_subtree: false,
-                permissions: &[<crate::state::HistoryUiState as vmux_api::BinEvent>::PERMISSION],
-            });
-            Self { app, page }
-        }
-
-        fn url(&mut self, url: &str, title: &str, count: u32, last: i64) -> Entity {
-            self.app
-                .world_mut()
-                .spawn((
-                    Url,
-                    PageMetadata {
-                        url: url.into(),
-                        title: title.into(),
-                        ..Default::default()
-                    },
-                    VisitCount(count),
-                    LastVisitedAt(last),
-                ))
-                .id()
-        }
-
-        fn visit(&mut self, url: Entity, created: i64) {
-            self.app
-                .world_mut()
-                .spawn((Visit, CreatedAt(created), VisitedUrl(url)));
-        }
-
-        fn query(&mut self, query: &str) {
-            self.app.world_mut().trigger(UiEvent {
-                page: self.page,
-                payload: HistoryQueryRequest {
-                    query: query.into(),
-                },
-            });
-        }
-
-        fn state(&mut self) -> crate::state::HistoryUiState {
-            self.app.update();
-            self.app
-                .world()
-                .resource::<Published>()
-                .0
-                .last()
-                .unwrap()
-                .clone()
-        }
-    }
-
-    #[test]
-    fn canonical_visits_order_paginate_and_ignore_removed_urls() {
-        let mut fixture = Fixture::new(2);
-        let url = fixture.url("https://example.com", "Example", 3, 300);
-        for time in [100, 300, 200] {
-            fixture.visit(url, time);
-        }
-        let removed = fixture.url("https://removed.example", "Removed", 1, 400);
-        fixture.visit(removed, 400);
-        fixture.app.world_mut().despawn(removed);
-        let state = fixture.state();
-        assert_eq!(
-            state
-                .entries
-                .iter()
-                .map(|entry| entry.visit_created_at)
-                .collect::<Vec<_>>(),
-            [300, 200]
-        );
-        assert!(state.has_more);
-        fixture
-            .app
-            .world_mut()
-            .get_mut::<HistoryPageState>(fixture.page)
-            .unwrap()
-            .limit = 4;
-        let state = fixture.state();
-        assert_eq!(
-            state
-                .entries
-                .iter()
-                .map(|entry| entry.visit_created_at)
-                .collect::<Vec<_>>(),
-            [300, 200, 100]
-        );
-        assert!(!state.has_more);
-    }
-
-    #[test]
-    fn current_canonical_count_and_age_determine_query_ranking() {
-        let mut fixture = Fixture::new(50);
-        let now = vmux_ecs::UnixMillis::now().0;
-        let older = fixture.url("git.old", "Old", 20, now - 100 * 3_600_000);
-        let recent = fixture.url("git.recent", "Recent", 10, now);
-        fixture.url("unrelated", "Other", 1000, now);
-        fixture.query("git");
-        let state = fixture.state();
-        assert_eq!(
-            state
-                .entries
-                .iter()
-                .map(|entry| entry.url_entity_bits)
-                .collect::<Vec<_>>(),
-            [recent.to_bits(), older.to_bits()]
-        );
-        fixture
-            .app
-            .world_mut()
-            .get_mut::<VisitCount>(older)
-            .unwrap()
-            .0 = 100;
-        fixture.query("git");
-        let state = fixture.state();
-        assert_eq!(state.entries[0].url_entity_bits, older.to_bits());
-        assert_eq!(state.query, "git");
-    }
-
-    #[test]
-    fn prefix_match_outranks_substring_at_equal_frecency() {
-        let mut fixture = Fixture::new(50);
-        let now = vmux_ecs::UnixMillis::now().0;
-        let substring = fixture.url("github.com", "GitHub", 10, now);
-        let prefix = fixture.url("hub.example", "GitHub", 10, now);
-        fixture.query("HUB");
-        let state = fixture.state();
-        assert_eq!(
-            state
-                .entries
-                .iter()
-                .map(|entry| entry.url_entity_bits)
-                .collect::<Vec<_>>(),
-            [prefix.to_bits(), substring.to_bits()]
-        );
-    }
-    #[test]
-    fn deletion_refuses_non_history_entities_and_non_history_sources() {
-        let mut fixture = Fixture::new(50);
-        let protected = fixture
-            .app
-            .world_mut()
-            .spawn(Name::new("unrelated state"))
-            .id();
-        let url = fixture.url("https://example.com", "Example", 1, 100);
-        fixture.visit(url, 100);
-        fixture.app.world_mut().trigger(UiEvent {
-            page: fixture.page,
-            payload: HistoryDeleteRequest {
-                url_entity_bits: protected.to_bits(),
-            },
-        });
-        fixture.app.update();
-        assert!(fixture.app.world().get_entity(protected).is_ok());
-        let other = fixture
-            .app
-            .world_mut()
-            .spawn(PageMetadata {
-                url: "vmux://other/".into(),
-                ..Default::default()
-            })
-            .id();
-        fixture.app.world_mut().trigger(UiEvent {
-            page: other,
-            payload: HistoryDeleteRequest {
-                url_entity_bits: url.to_bits(),
-            },
-        });
-        fixture.app.update();
-        assert!(fixture.app.world().get_entity(url).is_ok());
-        fixture.app.world_mut().trigger(UiEvent {
-            page: fixture.page,
-            payload: HistoryDeleteRequest {
-                url_entity_bits: url.to_bits(),
-            },
-        });
-        let state = fixture.state();
-        assert!(fixture.app.world().get_entity(url).is_err());
-        assert!(state.entries.is_empty());
-    }
-
-    #[test]
-    fn url_metadata_icon_and_title_update_refreshes_open_history_page() {
-        let mut fixture = Fixture::new(50);
-        let url = fixture.url("https://en.wikipedia.org/wiki/Kyoto", "", 1, 100);
-        fixture.visit(url, 100);
-        let initial = fixture.state();
-        assert_eq!(initial.entries.len(), 1);
-        assert!(initial.entries[0].favicon_url.is_empty());
-
-        let mut meta = fixture
-            .app
-            .world_mut()
-            .get_mut::<PageMetadata>(url)
-            .unwrap();
-        meta.title = "Kyoto - Wikipedia".into();
-        meta.icon =
-            vmux_api::PageIcon::favicon("https://en.wikipedia.org/static/favicon/wikipedia.ico");
-
-        let updated = fixture.state();
-        assert_eq!(updated.entries[0].title, "Kyoto - Wikipedia");
-        assert_eq!(
-            updated.entries[0].favicon_url,
-            "https://en.wikipedia.org/static/favicon/wikipedia.ico"
-        );
-    }
 }

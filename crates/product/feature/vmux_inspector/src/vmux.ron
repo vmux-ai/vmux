@@ -32,6 +32,8 @@
             "InspectorTraceClearRequest",
             "InspectorTraceFilterRequest",
             "InspectorSelectTraceRequest",
+            "InspectorTraceLoadMoreRequest",
+            "InspectorEntitiesLoadMoreRequest",
             "InspectorLoadSnapshotFileRequest",
             "InspectorMutationUnlockRequest",
             "InspectorMutateComponentRequest",

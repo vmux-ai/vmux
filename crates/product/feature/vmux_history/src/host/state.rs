@@ -1,8 +1,14 @@
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
 use vmux_ecs::page::PageRoutePlugin;
+use vmux_query::{InfinitePages, InfiniteQuerySubscription, QueryPhase};
 
+use crate::event::HistoryEntry;
 use crate::state::HistoryUiState;
+
+pub(super) const HISTORY_PAGE_SIZE: u32 = 50;
+
+pub(super) struct HistoryFeed;
 
 pub(super) struct StatePlugin;
 
@@ -18,11 +24,18 @@ impl Plugin for StatePlugin {
 }
 
 #[derive(Component, Clone, Debug)]
-#[require(vmux_ecs::UiState<HistoryUiState>)]
+#[require(
+    vmux_ecs::UiState<HistoryUiState>,
+    InfiniteQuerySubscription<HistoryFeed, Option<String>>,
+    InfinitePages<HistoryFeed, Vec<HistoryEntry>, usize>,
+    QueryPhase
+)]
 pub(super) struct HistoryPageState {
     pub(super) query: Option<String>,
     pub(super) limit: u32,
     pub(super) has_more: bool,
+    pub(super) loading_more: bool,
+    pub(super) selected_url_bits: Option<u64>,
     pub(super) clear_confirm_open: bool,
 }
 
@@ -30,8 +43,10 @@ impl Default for HistoryPageState {
     fn default() -> Self {
         Self {
             query: None,
-            limit: 50,
+            limit: HISTORY_PAGE_SIZE,
             has_more: false,
+            loading_more: false,
+            selected_url_bits: None,
             clear_confirm_open: false,
         }
     }
