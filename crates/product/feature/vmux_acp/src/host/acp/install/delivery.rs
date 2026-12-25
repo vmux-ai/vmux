@@ -6,9 +6,9 @@ use bevy_ecs::prelude::{
 use bevy_ecs::system::SystemParam;
 use vmux_ecs::profile::{ActiveProfileQuery, ProfilePaths};
 use vmux_ecs::service::{ServiceConnected, ServiceRequest};
+use vmux_ecs::session::{AgentId, RunState, Session, SessionId, SessionMcpScope};
 use vmux_ecs::{Cwd, ProcessAnchor};
 use vmux_feature::settings::DefaultShell;
-use vmux_session::{AgentId, RunState, Session, SessionId, SessionMcpScope};
 
 use super::{InstallContext, InstallPhase};
 use crate::AcpSessionId;
@@ -187,14 +187,14 @@ fn deliver_failures(
                 commands
                     .entity(entity)
                     .insert((
-                        vmux_session::RunError(format!("ACP installation failed: {message}")),
-                        vmux_session::Preparation::default(),
+                        vmux_ecs::session::RunError(format!("ACP installation failed: {message}")),
+                        vmux_ecs::session::Preparation::default(),
                     ))
                     .remove::<(
                         AcpInstallWaiter,
                         vmux_tool::McpResolveRequest,
                         vmux_tool::McpResolveResult,
-                        vmux_session::TranscriptLoading,
+                        vmux_ecs::session::TranscriptLoading,
                     )>();
             }
         }
@@ -297,8 +297,8 @@ fn deliver(
                 .entity(entity)
                 .insert((
                     AcpSpawnQueued,
-                    vmux_session::Preparation {
-                        phase: vmux_session::PreparationPhase::Preparing,
+                    vmux_ecs::session::Preparation {
+                        phase: vmux_ecs::session::PreparationPhase::Preparing,
                         ..Default::default()
                     },
                 ))
@@ -447,7 +447,7 @@ mod tests {
                 Cwd(PathBuf::from("/tmp")),
                 ProcessAnchor(ProcessId::new()),
                 RunState::Idle,
-                vmux_session::TranscriptLoading,
+                vmux_ecs::session::TranscriptLoading,
                 AcpInstallWaiter {
                     job,
                     sid: "s2".into(),
@@ -460,7 +460,7 @@ mod tests {
 
         assert!(
             app.world()
-                .get::<vmux_session::TranscriptLoading>(session)
+                .get::<vmux_ecs::session::TranscriptLoading>(session)
                 .is_none()
         );
         assert_eq!(

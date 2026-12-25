@@ -10,13 +10,7 @@ use vmux_session::{AgentId, ProviderKind, ProviderSessionId, Route, Session, Ses
 use super::super::session::SessionView;
 use crate::state::{SessionCatalogUiState, SessionDetailUiState, SessionScopeUiState};
 
-#[derive(Component)]
-#[require(
-    SessionCatalogView,
-    SessionCatalogUiStateComponent,
-    crate::onboarding::KeyPending
-)]
-pub struct SessionManagerView;
+pub use vmux_ecs::session::surface::{SessionCatalogView, SessionManagerView};
 
 #[derive(Component, Clone)]
 pub(super) struct SessionManagerFallback {
@@ -39,9 +33,6 @@ impl SessionManagerFallback {
 pub(super) type SessionCatalogUiStateComponent = UiState<SessionCatalogUiState>;
 pub(super) type SessionDetailUiStateComponent = UiState<SessionDetailUiState>;
 pub(super) type SessionScopeUiStateComponent = UiState<SessionScopeUiState>;
-
-#[derive(Component, Default)]
-pub struct SessionCatalogView;
 
 #[derive(Component, Default)]
 #[require(SessionCatalogView, SessionDetailUiStateComponent)]
@@ -204,7 +195,7 @@ impl CatalogViews<'_, '_> {
             .get(entity)
             .ok()
             .flatten()
-            .and_then(|metadata| Route::requested_agent(&metadata.url))
+            .and_then(|metadata| Route::requested_agent_id(&metadata.url).map(AgentId))
     }
 }
 

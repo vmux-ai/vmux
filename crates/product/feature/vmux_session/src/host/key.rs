@@ -40,31 +40,34 @@ pub struct ChatKeyPlugin;
 
 impl Plugin for ChatKeyPlugin {
     fn build(&self, app: &mut App) {
-        app.add_plugins((
-            vmux_ecs::UiIpcEventPlugin::<(
-                ChatListSelectionChanged,
-                ChatListChooseRequest,
-                ChatComposerMenuRequest,
-                ChatDismissSelectorRequest,
-            )>::default(),
-            DispatchPlugin,
-            NavigationPlugin,
-            CommandBindingPlugin {
-                registrations: &[
-                    ChatSubmitBinding::COMMAND_BINDING,
-                    ChatDismissSelectorBinding::COMMAND_BINDING,
-                    ChatInterruptBinding::COMMAND_BINDING,
-                    ChatCancelBinding::COMMAND_BINDING,
-                ],
-            },
-        ))
-        .add_systems(Update, project_selector)
-        .add_observer(submit)
-        .add_observer(dismiss_command)
-        .add_observer(dismiss_input)
-        .add_observer(dismiss)
-        .add_observer(interrupt)
-        .add_observer(cancel);
+        app.register_required_components::<SessionView, ActiveComposerMenu>()
+            .register_required_components::<SessionView, ChatListSelection>()
+            .register_required_components::<SessionView, ChatSelectorProjection>()
+            .add_plugins((
+                vmux_ecs::UiIpcEventPlugin::<(
+                    ChatListSelectionChanged,
+                    ChatListChooseRequest,
+                    ChatComposerMenuRequest,
+                    ChatDismissSelectorRequest,
+                )>::default(),
+                DispatchPlugin,
+                NavigationPlugin,
+                CommandBindingPlugin {
+                    registrations: &[
+                        ChatSubmitBinding::COMMAND_BINDING,
+                        ChatDismissSelectorBinding::COMMAND_BINDING,
+                        ChatInterruptBinding::COMMAND_BINDING,
+                        ChatCancelBinding::COMMAND_BINDING,
+                    ],
+                },
+            ))
+            .add_systems(Update, project_selector)
+            .add_observer(submit)
+            .add_observer(dismiss_command)
+            .add_observer(dismiss_input)
+            .add_observer(dismiss)
+            .add_observer(interrupt)
+            .add_observer(cancel);
     }
 }
 

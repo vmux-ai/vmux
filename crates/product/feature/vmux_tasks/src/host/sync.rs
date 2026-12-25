@@ -6,9 +6,9 @@ use bevy_ecs::prelude::{Commands, Entity, Has, IntoScheduleConfigs, Name, Query,
 use bevy_ecs::schedule::common_conditions::any_with_component;
 use bevy_time::Time;
 use vmux_api::address::{AddressOption, PageAddress};
+use vmux_ecs::session::{RunState, Session, SessionId};
 use vmux_ecs::time::{Clock, Deadline, DeadlinePlugin};
 use vmux_ecs::{UiStateEmitSet, UiStateWrite};
-use vmux_session::{RunState, Session, SessionId};
 
 use super::board::TasksBoard;
 use crate::platform::{Host, TasksPlatform};

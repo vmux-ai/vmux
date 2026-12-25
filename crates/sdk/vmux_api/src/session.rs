@@ -12,7 +12,7 @@ pub use remote::{
     RemoteAgent, RemoteApproval, RemoteEvent, RemoteMediaEntry, RemoteModelState, RemoteSession,
     RemoteStatus, SetupReadinessUiState,
 };
-pub use route::{ActiveTask, AgentSetupRoute, SessionRoute};
+pub use route::{ActiveTask, AgentSetupRoute, SessionManagerRoute, SessionRoute};
 
 use vmux_macro::string_id;
 

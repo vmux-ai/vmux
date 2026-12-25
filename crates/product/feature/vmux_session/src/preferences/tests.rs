@@ -121,7 +121,7 @@ fn legacy_files_materialize_before_consumers_and_keep_agent_scope() {
     let mut saved = fixture
         .app
         .world_mut()
-        .query_filtered::<Entity, (With<Preference>, With<moonshine_save::prelude::Save>)>();
+        .query_filtered::<Entity, (With<state::Preference>, With<moonshine_save::prelude::Save>)>();
     assert_eq!(saved.iter(fixture.app.world()).count(), 0);
 }
 

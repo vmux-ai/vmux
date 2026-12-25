@@ -6,16 +6,16 @@ use vmux_api::chat::ResumeSession;
 use vmux_api::open_target::{OpenTarget, PaneOpenMode};
 use vmux_ecs::layout::{TabLayoutSpawnContent, TabLayoutSpawnRequest};
 use vmux_ecs::page::PageReady;
-use vmux_ecs::{PageOpenRequest, PageOpenTarget, PipelinePlugin, PresentSet};
-use vmux_session::host::SessionView;
-use vmux_session::provider::{
+use vmux_ecs::session::provider::{
     Destination as ResumeDestination, Entries as ProviderEntries, Import, ImportRequested,
     Imported, Opened, Opening,
 };
-use vmux_session::{
+use vmux_ecs::session::surface::SessionView;
+use vmux_ecs::session::{
     AgentFamily, AgentId, ProviderKind, ProviderSessionId, ProviderSessionTombstones, Route,
     Session, SessionDuplicate, SessionId,
 };
+use vmux_ecs::{PageOpenRequest, PageOpenTarget, PipelinePlugin, PresentSet};
 
 use crate::AcpSessionId;
 use crate::host::acp::installed::InstalledAgent;
@@ -286,11 +286,11 @@ fn publish_provider_status(
         ),
         With<SessionView>,
     >,
-    published: Query<&vmux_ecs::UiState<vmux_session::state::SessionDetailUiState>>,
+    published: Query<&vmux_ecs::UiState<vmux_ecs::session::state::SessionDetailUiState>>,
     mut commands: Commands,
 ) {
     for (view, status, kind, sid) in &pages {
-        let pending = vmux_session::state::PendingProvider {
+        let pending = vmux_ecs::session::state::PendingProvider {
             kind: kind.0.clone(),
             sid: sid.0.clone(),
             failed: status.failed,
@@ -304,10 +304,10 @@ fn publish_provider_status(
             continue;
         }
         commands.trigger(vmux_ecs::UiStateWrite::<
-            vmux_session::state::SessionDetailUiState,
+            vmux_ecs::session::state::SessionDetailUiState,
         >::from_event(
             view,
-            &vmux_session::state::SessionDetailUiState {
+            &vmux_ecs::session::state::SessionDetailUiState {
                 pending_provider: Some(pending),
                 ..Default::default()
             },

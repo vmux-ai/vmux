@@ -8,13 +8,13 @@ use vmux_ecs::agent::{AgentContinuationRequest, AgentSessionRoot};
 use vmux_ecs::layout::tab::Tab;
 use vmux_ecs::profile::Projects;
 use vmux_ecs::service::{ServiceMessageSet, ServiceRequest};
+use vmux_ecs::session::event::ChatChoiceSelected;
+use vmux_ecs::session::surface::{ChatSynced, PendingAgentChoice, SessionView};
 use vmux_ecs::{
     DomainSet, JobWake, OperationBundle, OperationState, OperationTarget, PipelinePlugin,
 };
 use vmux_feature::command::ResolvedLocale;
 use vmux_git::worktree::CheckoutInfo;
-use vmux_session::event::ChatChoiceSelected;
-use vmux_session::host::{ChatSynced, PendingAgentChoice, SessionView};
 use vmux_ui::i18n::Locale;
 use vmux_window::dialog::{
     FolderPickRequest, FolderPickResult, NativeDialogPlugin, NativeDialogSet,

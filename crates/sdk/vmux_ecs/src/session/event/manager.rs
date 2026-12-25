@@ -1,3 +1,5 @@
+use super::super::summary::{SessionFilter, UpdatedComparison};
+
 #[vmux_api::ui_event(Default)]
 pub struct SessionsCreate {
     pub name: String,
@@ -59,7 +61,7 @@ pub struct ManagerQueryChanged {
 
 #[vmux_api::ui_event]
 pub struct ManagerFilterAdded {
-    pub filter: crate::manager::SessionFilter,
+    pub filter: SessionFilter,
 }
 
 #[vmux_api::ui_event]
@@ -89,7 +91,7 @@ pub struct ManagerSelectionCleared;
 
 #[vmux_api::ui_event]
 pub struct ManagerDateFilterAdded {
-    pub comparison: crate::manager::UpdatedComparison,
+    pub comparison: UpdatedComparison,
     pub value: String,
 }
 

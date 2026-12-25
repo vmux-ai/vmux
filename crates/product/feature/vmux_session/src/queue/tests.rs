@@ -1,5 +1,8 @@
 use super::*;
 use bevy_ecs::system::RunSystemOnce;
+use vmux_api::protocol::AgentAttachment;
+
+use super::{EnqueuePrompt as Enqueue, QueueRoot as Root};
 
 struct QueueFixture {
     app: App,

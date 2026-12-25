@@ -6,42 +6,16 @@ use bevy_reflect::{Reflect, ReflectDeserialize, ReflectSerialize};
 use moonshine_save::prelude::Save;
 use serde::{Deserialize, Serialize};
 use vmux_api::session::{
-    AssistantBlock, ClientOpId, ConversationEvent as SerializedEvent, EventId, MemberId, Message,
+    AssistantBlock, ClientOpId, ConversationEvent as SerializedEvent, EventId, Message,
+};
+pub use vmux_ecs::session::conversation::{
+    ConversationAppendReceived, ConversationEvent, Document, DocumentKind, EventIdentity,
+    FileHistory, MaterializedEvent, Member, MessageContent, MessageDelivery, OperationCommitted,
+    OperationReceived, Retired, SnapshotReceived, TranscriptReadySet,
 };
 
 use super::index::EventIndex;
-use crate::SessionId;
-use crate::history::{FileFacts, Page, Read, Versions};
-
-#[derive(SystemSet, Clone, Copy, Debug, PartialEq, Eq, Hash)]
-pub struct TranscriptReadySet;
-
-#[derive(Component, Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub struct Member;
-
-#[derive(Component, Clone, Debug, Default, PartialEq, Eq, Reflect)]
-#[reflect(Component)]
-#[require(Save, MessageDelivery)]
-#[type_path = "vmux_session"]
-pub struct ConversationEvent;
-
-#[derive(Component, Clone, Debug, PartialEq, Eq, Reflect, Serialize, Deserialize)]
-#[reflect(opaque)]
-#[reflect(Component, Serialize, Deserialize)]
-#[type_path = "vmux_session"]
-pub struct EventIdentity {
-    pub event_id: EventId,
-    pub actor_id: MemberId,
-    pub client_op_id: Option<ClientOpId>,
-    pub sequence: u64,
-    pub reply_to: Option<EventId>,
-}
-
-#[derive(Component, Clone, Debug, PartialEq, Reflect, Serialize, Deserialize)]
-#[reflect(opaque)]
-#[reflect(Component, Serialize, Deserialize)]
-#[type_path = "vmux_session"]
-pub struct MessageContent(pub Message);
+use crate::history::{FileFacts, HistoryDiff, Page, Read};
 
 #[derive(SystemParam)]
 pub(super) struct EventContent<'w, 's> {
@@ -109,7 +83,7 @@ impl EventContent<'_, '_> {
                     == serde_json::from_str::<serde_json::Value>(right_args).ok()
                     && serde_json::from_str::<serde_json::Value>(left_args).is_ok()
             }
-            (_, None, _, None) => Versions::same(current, message),
+            (_, None, _, None) => HistoryDiff::same(current, message),
             _ => false,
         }
     }
@@ -141,21 +115,6 @@ impl EventContent<'_, '_> {
         }
     }
 }
-
-#[derive(Component, Clone, Copy, Debug, Default, Eq, PartialEq, Reflect)]
-#[reflect(Component)]
-#[type_path = "vmux_session"]
-pub enum MessageDelivery {
-    Pending,
-    #[default]
-    Committed,
-    Failed,
-}
-
-#[derive(Component, Clone, Copy, Debug, Default, Eq, PartialEq, Reflect)]
-#[reflect(Component)]
-#[type_path = "vmux_session"]
-pub struct MaterializedEvent;
 
 #[derive(Component, Clone, Copy, Debug, Default, Eq, PartialEq, Reflect)]
 #[reflect(Component)]
@@ -196,31 +155,6 @@ impl NativeAlias {
 }
 
 #[derive(Component, Clone, Debug, Eq, PartialEq, Reflect, Serialize, Deserialize)]
-#[reflect(Component, Serialize, Deserialize)]
-#[require(Save)]
-#[type_path = "vmux_session"]
-pub(crate) struct FileHistory {
-    pub(super) identity: String,
-    pub(super) prefix: Vec<u8>,
-    pub(super) length: u64,
-    pub(super) cursor: u64,
-    pub(super) generation: u64,
-}
-
-impl From<&FileHistory> for FileFacts {
-    fn from(history: &FileHistory) -> Self {
-        Self {
-            before: None,
-            identity: history.identity.clone(),
-            prefix: history.prefix.clone(),
-            length: history.length,
-            cursor: history.cursor,
-            positions: Vec::new(),
-        }
-    }
-}
-
-#[derive(Component, Clone, Debug, Eq, PartialEq, Reflect, Serialize, Deserialize)]
 #[reflect(opaque)]
 #[reflect(Component, Serialize, Deserialize)]
 #[require(Save)]
@@ -246,49 +180,6 @@ pub(super) struct ImportedEvent;
 #[reflect(Component)]
 #[type_path = "vmux_session"]
 pub(super) struct OperationEvent;
-
-#[derive(Component, Clone, Copy, Debug, Default, Eq, PartialEq, Reflect)]
-#[component(storage = "SparseSet")]
-#[reflect(Component)]
-#[type_path = "vmux_session"]
-pub(crate) struct Retired;
-
-#[derive(Component, Clone, Debug, Default, Eq, PartialEq, Reflect)]
-#[reflect(Component)]
-#[require(Save, DocumentKind)]
-#[type_path = "vmux_session"]
-pub struct Document;
-
-#[derive(
-    Component, Clone, Copy, Debug, Default, Eq, PartialEq, Reflect, Serialize, Deserialize,
-)]
-#[reflect(Component)]
-#[require(Save)]
-#[type_path = "vmux_session"]
-pub enum DocumentKind {
-    #[default]
-    Draft,
-    Notes,
-    Plan,
-}
-
-#[derive(Message, Event, Clone, Debug)]
-pub struct SnapshotReceived {
-    pub session: SessionId,
-    pub messages: Vec<Message>,
-}
-
-#[derive(Message, Event, Clone, Debug)]
-pub struct ConversationAppendReceived {
-    pub session: SessionId,
-    pub messages: Vec<Message>,
-}
-
-#[derive(Message, Event, Clone, Debug)]
-pub struct OperationReceived(pub SerializedEvent);
-
-#[derive(Message, Clone, Debug)]
-pub struct OperationCommitted(pub SerializedEvent);
 
 #[derive(Event)]
 pub(super) struct NativeReceived {
@@ -336,18 +227,6 @@ pub(super) struct NativeItem {
 pub(super) struct NativeFinished {
     #[event_target]
     pub(super) operation: Entity,
-}
-
-impl EventIdentity {
-    pub(super) fn from_event(event: &SerializedEvent) -> Self {
-        Self {
-            event_id: event.event_id.clone(),
-            actor_id: event.actor_id.clone(),
-            client_op_id: event.client_op_id.clone(),
-            sequence: event.server_seq,
-            reply_to: event.reply_to.clone(),
-        }
-    }
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]

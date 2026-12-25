@@ -16,13 +16,13 @@ use vmux_ecs::layout::surface::LayoutCef;
 use vmux_ecs::layout::window::WindowHierarchy;
 use vmux_ecs::notify::AgentDoneUnseen;
 use vmux_ecs::profile::{ActiveProfile, ProfileId, ProfileLabel};
+use vmux_ecs::session::{RunState, Session};
 use vmux_ecs::team::TeamProjection as LayoutTeamProjection;
 use vmux_ecs::team::{Agent, Profile, User};
 use vmux_ecs::{
     Active, DomainSet, EntityTarget, PageMetadata, PipelinePlugin, UiPageReady, UiState,
     UiStatePlugin, UiStateWrite,
 };
-use vmux_session::{RunState, Session};
 
 pub(super) struct ProjectionPlugin;
 

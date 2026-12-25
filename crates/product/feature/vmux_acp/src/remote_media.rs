@@ -5,7 +5,7 @@ use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
 use vmux_api::protocol::{AgentAttachment, ApprovalDecision};
 use vmux_api::session::RemoteMediaEntry;
-use vmux_session::SessionId;
+use vmux_ecs::session::SessionId;
 
 use self::files::{Directory, Home};
 use super::remote::{RemoteSet, Response, Waiting};
@@ -154,9 +154,9 @@ enum MediaPhase {
 
 impl Media {
     const MAX_MEDIA_QUERY_BYTES: usize = 4 * 1024;
-    const MEDIA_THUMBNAIL_SOURCE_LIMIT: u64 = vmux_session::MediaThumbnail::SOURCE_LIMIT;
-    const MEDIA_THUMBNAIL_TOTAL_LIMIT: u64 = vmux_session::MediaThumbnail::TOTAL_LIMIT;
-    const MEDIA_THUMBNAIL_MAX_EDGE: u32 = vmux_session::MediaThumbnail::MAX_EDGE;
+    const MEDIA_THUMBNAIL_SOURCE_LIMIT: u64 = 25 * 1024 * 1024;
+    const MEDIA_THUMBNAIL_TOTAL_LIMIT: u64 = 64 * 1024 * 1024;
+    const MEDIA_THUMBNAIL_MAX_EDGE: u32 = 512;
 
     pub(super) fn new(query: String) -> Self {
         Self {

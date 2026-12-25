@@ -19,7 +19,7 @@ fn mode_load_failure_is_visible_and_retry_dispatches_the_retained_prompt_once() 
         super::RuntimePlugin,
     ));
     app.world_mut()
-        .write_message(vmux_session::preferences::ProfileRequested(
+        .write_message(vmux_ecs::session::preferences::ProfileRequested(
             directory.path().to_path_buf(),
         ));
     let session = app
@@ -27,7 +27,7 @@ fn mode_load_failure_is_visible_and_retry_dispatches_the_retained_prompt_once() 
         .spawn((
             TestSession::bundle("one", "load-error", directory.path()),
             RunState::Idle,
-            vmux_session::PromptQueue::default(),
+            vmux_ecs::session::PromptQueue::default(),
             AcpSpawnQueued,
         ))
         .id();
@@ -53,7 +53,7 @@ fn mode_load_failure_is_visible_and_retry_dispatches_the_retained_prompt_once() 
     }
     assert_eq!(
         app.world_mut()
-            .run_system_once(move |queues: vmux_session::QueuedPromptReads| {
+            .run_system_once(move |queues: vmux_ecs::session::QueuedPromptReads| {
                 queues.visible(session).len()
             })
             .unwrap(),
@@ -72,8 +72,8 @@ fn mode_load_failure_is_visible_and_retry_dispatches_the_retained_prompt_once() 
     )
     .unwrap();
     app.world_mut()
-        .write_message(vmux_session::preferences::RetryPreferences {
-            kind: vmux_session::preferences::Kind::Modes,
+        .write_message(vmux_ecs::session::preferences::RetryPreferences {
+            kind: vmux_ecs::session::preferences::Kind::Modes,
         });
     let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
     let requests = loop {

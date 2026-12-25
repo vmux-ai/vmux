@@ -115,11 +115,11 @@ mod tests {
     use bevy_ecs::relationship::RelationshipTarget;
     use bevy_window::AppLifecycle;
     use vmux_api::session::{RemoteSession, RemoteStatus, SessionId};
-    use vmux_ecs::time::Clock;
-    use vmux_session::host::{
+    use vmux_ecs::session::remote::{
         Agents, Attach, Attachments, Browsed, ChatRuntime, Conversation, LiveTurn, Log, Models,
         PublishComposerEffect, RemoveAttachment, Reported, RepublishChatUiState, Submitted,
     };
+    use vmux_ecs::time::Clock;
 
     use super::{OpenSession, SelectedByRoots, SelectedSession};
     use crate::client::RemoteClientDomainPlugin;

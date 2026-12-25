@@ -28,12 +28,13 @@ pub(super) struct ResumePlugin;
 
 impl BevyPlugin for ResumePlugin {
     fn build(&self, app: &mut App) {
-        app.add_plugins(vmux_ecs::UiIpcEventPlugin::<(
-            PromptHistoryRequest,
-            ResumeListRequest,
-            ResumeSession,
-            ChatResumeQueryRequest,
-        )>::default())
+        app.register_required_components::<SessionView, ChatResumeProjection>()
+            .add_plugins(vmux_ecs::UiIpcEventPlugin::<(
+                PromptHistoryRequest,
+                ResumeListRequest,
+                ResumeSession,
+                ChatResumeQueryRequest,
+            )>::default())
             .add_observer(prompt_history)
             .add_observer(list)
             .add_observer(open)

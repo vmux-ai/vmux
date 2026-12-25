@@ -1,8 +1,8 @@
 use bevy_ecs::prelude::{ChildOf, Entity, Query};
 use bevy_ecs::system::SystemParam;
 use vmux_api::protocol::{AcpModeOption, AcpSessionConfig};
-use vmux_session::event::{ModeState, ModelOptionEntry, ModelState};
-use vmux_session::{AgentId, Session};
+use vmux_ecs::session::event::{ModeState, ModelOptionEntry, ModelState};
+use vmux_ecs::session::{AgentId, Session};
 
 use crate::host::runtime::{
     AcpSessionConfigState, InitialAcpSessionConfig, PendingAcpSessionConfig,

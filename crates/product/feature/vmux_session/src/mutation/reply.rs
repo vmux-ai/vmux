@@ -1,38 +1,9 @@
 use bevy_ecs::prelude::*;
 use bevy_ecs::system::SystemParam;
 use vmux_ecs::revision::Revision;
+pub use vmux_ecs::session::mutation::{Committed, Rejected, Rejection};
 
 use super::Request;
-use crate::SessionId;
-
-#[derive(Message, Clone, Debug)]
-pub struct Committed {
-    pub operation: String,
-    pub session: SessionId,
-    pub revision: Revision,
-}
-
-#[derive(Message, Clone, Debug)]
-pub struct Rejected {
-    pub operation: String,
-    pub session: SessionId,
-    pub reason: Rejection,
-    pub expected: Option<Revision>,
-    pub actual: Option<Revision>,
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Rejection {
-    Canceled,
-    InvalidOperation,
-    OperationConflict,
-    MissingSession,
-    DuplicateSession,
-    SessionExists,
-    MissingStage,
-    Stale,
-    RevisionExhausted,
-}
 
 #[derive(SystemParam)]
 pub(super) struct Replies<'w> {

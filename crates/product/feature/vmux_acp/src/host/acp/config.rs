@@ -20,10 +20,10 @@ use vmux_api::protocol::{
 };
 use vmux_api::session::RemoteModelState;
 use vmux_ecs::service::{ServiceMessageSet, ServiceRequest};
-use vmux_session::Route as SessionRoute;
-use vmux_session::event::{ModelOptionEntry, SelectMode, SelectModel, SetAgentEffort};
-use vmux_session::host::SessionViews;
-use vmux_session::{AgentId, Session, SessionId};
+use vmux_ecs::session::Route as SessionRoute;
+use vmux_ecs::session::event::{ModelOptionEntry, SelectMode, SelectModel, SetAgentEffort};
+use vmux_ecs::session::surface::SessionViews;
+use vmux_ecs::session::{AgentId, Session, SessionId};
 
 mod catalog;
 mod surface;

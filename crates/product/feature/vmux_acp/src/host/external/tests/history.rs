@@ -297,12 +297,12 @@ impl PagingFixture {
         let generation = self
             .app
             .world()
-            .get::<vmux_session::history::Window>(self.session)
+            .get::<vmux_ecs::session::history::Window>(self.session)
             .unwrap()
             .generation;
         self.app
             .world_mut()
-            .write_message(vmux_session::history::MoreRequest {
+            .write_message(vmux_ecs::session::history::MoreRequest {
                 session: SessionId::new("paged"),
                 generation,
             });
@@ -316,7 +316,7 @@ impl PagingFixture {
             if !self
                 .app
                 .world()
-                .get::<vmux_session::history::Window>(self.session)
+                .get::<vmux_ecs::session::history::Window>(self.session)
                 .unwrap()
                 .loading
             {
@@ -330,7 +330,7 @@ impl PagingFixture {
         }
     }
 
-    fn transcript(&mut self) -> vmux_session::Transcript {
+    fn transcript(&mut self) -> vmux_ecs::session::Transcript {
         let session = self.session;
         self.app
             .world_mut()
@@ -355,7 +355,7 @@ fn nonfocused_history_retries_a_failed_page_and_reaches_the_first_prompt() {
         fixture
             .app
             .world()
-            .get::<vmux_session::history::Window>(fixture.session)
+            .get::<vmux_ecs::session::history::Window>(fixture.session)
             .unwrap()
             .has_older
     );
@@ -364,7 +364,7 @@ fn nonfocused_history_retries_a_failed_page_and_reaches_the_first_prompt() {
     while fixture
         .app
         .world()
-        .get::<vmux_session::history::Window>(fixture.session)
+        .get::<vmux_ecs::session::history::Window>(fixture.session)
         .unwrap()
         .has_older
     {
@@ -429,7 +429,7 @@ fn closing_the_last_history_view_cancels_its_pending_page() {
         fixture
             .app
             .world()
-            .get::<vmux_session::history::Window>(fixture.session)
+            .get::<vmux_ecs::session::history::Window>(fixture.session)
             .unwrap()
             .loading
     );
@@ -439,7 +439,7 @@ fn closing_the_last_history_view_cancels_its_pending_page() {
         !fixture
             .app
             .world()
-            .get::<vmux_session::history::Window>(fixture.session)
+            .get::<vmux_ecs::session::history::Window>(fixture.session)
             .unwrap()
             .loading
     );
@@ -455,7 +455,7 @@ fn closing_the_last_history_view_cancels_its_pending_page() {
         fixture
             .app
             .world_mut()
-            .query::<&vmux_session::history::Page>()
+            .query::<&vmux_ecs::session::history::Page>()
             .iter(fixture.app.world())
             .count(),
         0
@@ -537,12 +537,12 @@ impl FailedReadFixture {
                 AcpSessionId("01a14fcc-f46a-7c12-b000-779be98d72ae".into()),
                 CreatedAt(Timestamp("2026-10-18T16:16:34.454Z").parse()),
                 RunState::Errored,
-                vmux_session::RunError("thread_active_writer".into()),
+                vmux_ecs::session::RunError("thread_active_writer".into()),
             ))
             .id();
         for (sequence, message) in cached.into_iter().enumerate() {
             app.world_mut()
-                .write_message(vmux_session::OperationReceived(
+                .write_message(vmux_ecs::session::OperationReceived(
                     vmux_api::session::ConversationEvent {
                         event_id: vmux_api::session::EventId::new(format!("cached-{sequence}")),
                         session_id: SessionId::new("canonical"),
@@ -654,7 +654,7 @@ fn native_history_updates_keep_the_record_identity_and_ignore_unchanged_entries(
     let sequence = fixture
         .app
         .world()
-        .get::<vmux_session::EventIdentity>(entity)
+        .get::<vmux_ecs::session::EventIdentity>(entity)
         .unwrap()
         .sequence;
     assert_eq!(
@@ -665,7 +665,7 @@ fn native_history_updates_keep_the_record_identity_and_ignore_unchanged_entries(
         fixture
             .app
             .world()
-            .get::<vmux_session::EventIdentity>(entity)
+            .get::<vmux_ecs::session::EventIdentity>(entity)
             .unwrap()
             .sequence,
         sequence
@@ -674,7 +674,7 @@ fn native_history_updates_keep_the_record_identity_and_ignore_unchanged_entries(
         fixture
             .app
             .world()
-            .get::<vmux_session::MessageContent>(entity)
+            .get::<vmux_ecs::session::MessageContent>(entity)
             .unwrap()
             .0,
         vmux_api::session::Message::user("updated")
@@ -683,7 +683,7 @@ fn native_history_updates_keep_the_record_identity_and_ignore_unchanged_entries(
         .app
         .world()
         .entity(entity)
-        .get_ref::<vmux_session::MessageContent>()
+        .get_ref::<vmux_ecs::session::MessageContent>()
         .unwrap()
         .last_changed();
     assert_eq!(
@@ -695,7 +695,7 @@ fn native_history_updates_keep_the_record_identity_and_ignore_unchanged_entries(
             .app
             .world()
             .entity(entity)
-            .get_ref::<vmux_session::MessageContent>()
+            .get_ref::<vmux_ecs::session::MessageContent>()
             .unwrap()
             .last_changed(),
         changed
@@ -717,7 +717,7 @@ fn failed_codex_resume_reads_the_original_history_without_replacing_its_identity
         fixture
             .app
             .world()
-            .get::<vmux_session::RunError>(fixture.session)
+            .get::<vmux_ecs::session::RunError>(fixture.session)
             .map(|error| error.0.as_str()),
         Some("thread_active_writer")
     );
@@ -791,15 +791,15 @@ fn changing_provider_identity_discards_the_previous_read_and_file_cursor() {
 fn history_that_arrives_after_local_input_is_not_retried_as_a_new_snapshot() {
     let mut fixture = FailedReadFixture::new();
     fixture.app.world_mut().spawn((
-        vmux_session::ConversationEvent,
-        vmux_session::EventIdentity {
+        vmux_ecs::session::ConversationEvent,
+        vmux_ecs::session::EventIdentity {
             event_id: vmux_api::session::EventId::new("local-event"),
             actor_id: vmux_api::session::MemberId::local(&SessionId::new("canonical")),
             client_op_id: None,
             sequence: 1,
             reply_to: None,
         },
-        vmux_session::MessageContent(vmux_api::session::Message::user("local")),
+        vmux_ecs::session::MessageContent(vmux_api::session::Message::user("local")),
         CreatedAt(1),
         ChildOf(fixture.session),
     ));

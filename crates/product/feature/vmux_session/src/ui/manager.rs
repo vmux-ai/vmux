@@ -159,7 +159,8 @@ fn SessionsManagerActions(
         );
     }
     for (index, filter) in presentation.filters.iter().enumerate() {
-        let filter = filter.presentation(&presentation.snapshot.stages);
+        let filter =
+            crate::manager::SessionFilterOps(filter).presentation(&presentation.snapshot.stages);
         toolbar.push(
             ToolbarControl::button(filter.label.clone(), move |_| controls.remove_filter(index))
                 .icon(LineIcon::X)

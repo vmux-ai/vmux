@@ -153,7 +153,7 @@ fn write(
         if file.pending.is_some() || !file.retry_allowed || revision.0 == saved.0 {
             continue;
         }
-        let update = match preferences.capture_section(entity, *kind) {
+        let update = match super::codec::SectionUpdate::capture(&preferences, entity, *kind) {
             Ok(update) => update,
             Err(error) => {
                 file.retry_allowed = false;
@@ -425,7 +425,7 @@ fn write_exit(
     if revision.0 == saved.0 {
         return;
     }
-    let update = match preferences.capture_section(request.file, *kind) {
+    let update = match super::codec::SectionUpdate::capture(&preferences, request.file, *kind) {
         Ok(update) => update,
         Err(error) => {
             tracing::warn!("preference exit encoding failed: {error}");

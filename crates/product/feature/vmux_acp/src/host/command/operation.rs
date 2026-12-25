@@ -5,20 +5,20 @@ use vmux_api::protocol::{
     AgentPayload, AgentTurnEnded,
 };
 use vmux_ecs::agent::{AgentCommandResponse, AgentReply, AgentRequestReady};
+use vmux_ecs::session::surface::StartRequest;
+use vmux_ecs::session::{Created, SessionId};
 use vmux_ecs::{OperationBundle, PageOpenTarget};
-use vmux_session::host::StartRequest;
-use vmux_session::{Created, SessionId};
 
 use super::CommandSet;
 use crate::host::acp::installed::InstalledAgent;
 use crate::host::acp::registry::RegistryAgent;
-use vmux_session::Route as SessionRoute;
+use vmux_ecs::session::Route as SessionRoute;
 
 pub(super) struct OperationPlugin;
 
 impl bevy_app::prelude::Plugin for OperationPlugin {
     fn build(&self, app: &mut App) {
-        app.add_message::<vmux_session::mutation::Rejected>()
+        app.add_message::<vmux_ecs::session::mutation::Rejected>()
             .add_observer(open_created_session)
             .add_systems(
                 Update,
@@ -59,7 +59,7 @@ fn open_created_session(
 }
 
 fn reject_created_session(
-    mut rejected: MessageReader<vmux_session::mutation::Rejected>,
+    mut rejected: MessageReader<vmux_ecs::session::mutation::Rejected>,
     pending: Query<(Entity, &SessionId, &PendingSessionCreation)>,
     mut responses: MessageWriter<AgentCommandResponse>,
     mut commands: Commands,
@@ -140,8 +140,10 @@ fn create_session(
             payload.agent_url.as_deref(),
         ))
         .0
-        .and_then(|url| SessionRoute::requested_agent(&url).map(|agent| (url, agent)))
-        {
+        .and_then(|url| {
+            SessionRoute::requested_agent_id(&url)
+                .map(|agent| (url, vmux_ecs::session::AgentId(agent)))
+        }) {
             Some((_, agent)) => {
                 let create = StartRequest::from_prompt(
                     payload.prompt,
@@ -185,7 +187,7 @@ fn list_agents(
             agents.push(vmux_api::session::RemoteAgent {
                 id: agent.id.clone(),
                 name: agent.name.clone(),
-                url: SessionRoute::manager_for_agent(&vmux_session::AgentId(agent.id.clone())),
+                url: SessionRoute::manager_for_agent(&agent.id),
                 icon: agent.icon.clone().unwrap_or_default(),
             });
         }

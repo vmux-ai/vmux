@@ -2,8 +2,8 @@ use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
 use vmux_ecs::UiIpcEventPlugin;
 #[cfg(test)]
-use vmux_session::Session;
-use vmux_session::{RunState, SessionId};
+use vmux_ecs::session::Session;
+use vmux_ecs::session::{RunState, SessionId};
 
 pub(super) struct ToastPlugin;
 
@@ -40,11 +40,11 @@ fn surface_errors(
         (
             Entity,
             &RunState,
-            Option<&vmux_session::RunError>,
+            Option<&vmux_ecs::session::RunError>,
             &SessionId,
             Option<&ErrorSurfaced>,
         ),
-        Or<(Changed<RunState>, Changed<vmux_session::RunError>)>,
+        Or<(Changed<RunState>, Changed<vmux_ecs::session::RunError>)>,
     >,
 ) {
     for (entity, state, error, session, surfaced) in &sessions {
@@ -61,7 +61,7 @@ fn surface_errors(
             continue;
         }
         commands.entity(entity).insert(ErrorSurfaced);
-        if vmux_session::Failure(&error.0).in_use() {
+        if vmux_ecs::session::Failure(&error.0).in_use() {
             continue;
         }
         writer.write(AgentToast {
@@ -87,7 +87,7 @@ mod tests {
             Session,
             SessionId("busy".into()),
             RunState::Errored,
-            vmux_session::RunError("thread_active_writer".into()),
+            vmux_ecs::session::RunError("thread_active_writer".into()),
         ));
         app.update();
         assert!(
@@ -125,7 +125,7 @@ mod tests {
             Session,
             SessionId("abc".into()),
             RunState::Errored,
-            vmux_session::RunError("boom".into()),
+            vmux_ecs::session::RunError("boom".into()),
         ));
         app.update();
         let events = app
@@ -150,7 +150,7 @@ mod tests {
             Session,
             SessionId("acp1".into()),
             RunState::Errored,
-            vmux_session::RunError("kaboom".into()),
+            vmux_ecs::session::RunError("kaboom".into()),
         ));
         app.update();
         let events = app
@@ -175,7 +175,7 @@ mod tests {
             SessionId("abc".into()),
             ErrorSurfaced,
             RunState::Errored,
-            vmux_session::RunError("old".into()),
+            vmux_ecs::session::RunError("old".into()),
         ));
         app.update();
         assert!(

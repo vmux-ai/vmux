@@ -206,10 +206,7 @@ fn apply_results(
             hydrator.commands.entity(entity).despawn();
             continue;
         };
-        let Ok(attachments) = hydrator.attachments.get(result.webview) else {
-            hydrator.commands.entity(entity).despawn();
-            continue;
-        };
+        let attachments = hydrator.attachments.get(result.webview).ok();
         let mut changed = false;
         if result.generation == transcript.state.generation
             && result.request_id == transcript.state.request_id
@@ -236,7 +233,9 @@ fn apply_results(
                 transcript.state.active_tasks = tasks;
             }
         }
-        changed |= AttachmentHydrator::hydrate_transcript(attachments, &mut transcript.state);
+        if let Some(attachments) = attachments {
+            changed |= AttachmentHydrator::hydrate_transcript(attachments, &mut transcript.state);
+        }
         hydrator.commands.entity(entity).despawn();
         if changed {
             hydrator.commands.trigger(
@@ -246,13 +245,15 @@ fn apply_results(
                 ),
             );
         }
-        let paths =
-            AttachmentHydrator::hydration_paths(attachments, &transcript.state, &snapshot.0);
-        if !paths.is_empty() {
-            hydrator.commands.trigger(ChatAttachmentHydrationRequest {
-                webview: result.webview,
-                paths,
-            });
+        if let Some(attachments) = attachments {
+            let paths =
+                AttachmentHydrator::hydration_paths(attachments, &transcript.state, &snapshot.0);
+            if !paths.is_empty() {
+                hydrator.commands.trigger(ChatAttachmentHydrationRequest {
+                    webview: result.webview,
+                    paths,
+                });
+            }
         }
     }
 }

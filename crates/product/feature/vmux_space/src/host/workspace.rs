@@ -8,9 +8,9 @@ use vmux_ecs::layout::tab::{
     Tab, TabDirDecided, TabWorkspace, TabWorktree, TabWorktreeUnavailable,
 };
 use vmux_ecs::service::ServiceRequest;
+use vmux_ecs::session::{Session, SessionId};
 use vmux_ecs::{Cwd, EntityTarget};
 use vmux_git::worktree::CheckoutInfo;
-use vmux_session::{Session, SessionId};
 use vmux_worktree::{GeneratedTabName, TabWorktreeActivation, TabWorktreeReady};
 
 pub(super) use candidates::ExistingWorktreeCandidates;

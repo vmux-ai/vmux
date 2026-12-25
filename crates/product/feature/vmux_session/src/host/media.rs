@@ -40,32 +40,33 @@ pub struct ChatMediaPlugin;
 
 impl Plugin for ChatMediaPlugin {
     fn build(&self, app: &mut App) {
-        app.add_plugins((
-            NativeDialogPlugin,
-            vmux_ecs::UiIpcEventPlugin::<(
-                ChatPickFiles,
-                ChatPasteMedia,
-                ChatMediaQueryRequest,
-                ChatMediaListRequest,
-                ChatAttachPaths,
-                ChatRemoveAttachment,
-            )>::default(),
-            AttachmentsPlugin,
-            MediaJobsPlugin,
-        ))
-        .add_observer(pick_files)
-        .add_observer(paste)
-        .add_observer(query_request)
-        .add_observer(query)
-        .add_observer(list_request)
-        .add_systems(
-            Update,
-            (
-                finish_pick_files.after(NativeDialogSet::Collect),
-                (drain_list_tasks, drain_preview_tasks, drain_clipboard_tasks)
-                    .in_set(JobSet::Apply),
-            ),
-        );
+        app.register_required_components::<SessionView, ChatMediaProjection>()
+            .add_plugins((
+                NativeDialogPlugin,
+                vmux_ecs::UiIpcEventPlugin::<(
+                    ChatPickFiles,
+                    ChatPasteMedia,
+                    ChatMediaQueryRequest,
+                    ChatMediaListRequest,
+                    ChatAttachPaths,
+                    ChatRemoveAttachment,
+                )>::default(),
+                AttachmentsPlugin,
+                MediaJobsPlugin,
+            ))
+            .add_observer(pick_files)
+            .add_observer(paste)
+            .add_observer(query_request)
+            .add_observer(query)
+            .add_observer(list_request)
+            .add_systems(
+                Update,
+                (
+                    finish_pick_files.after(NativeDialogSet::Collect),
+                    (drain_list_tasks, drain_preview_tasks, drain_clipboard_tasks)
+                        .in_set(JobSet::Apply),
+                ),
+            );
     }
 }
 

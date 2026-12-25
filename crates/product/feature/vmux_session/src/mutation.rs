@@ -6,9 +6,11 @@ pub use vmux_ecs::revision::{BaseRevision, Record, Revision};
 use vmux_ecs::store::SchemaPlugin;
 use vmux_ecs::{ArchivedAt, CreatedAt, Cwd, Description, LastActivatedAt, UnixMillis, Uuid};
 
+use record::CreationBundle;
 pub use record::{Creation, Mutation, MutationKind};
 use reply::Replies;
 pub use reply::{Committed, Rejected, Rejection};
+pub use vmux_ecs::session::mutation::Request;
 
 use crate::{
     AgentConversationTitle, Created, LocalTask, Session, SessionId, Stage, StageChangedAt,
@@ -64,49 +66,6 @@ pub(crate) struct ReceiveSet;
 
 #[derive(SystemSet, Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub(crate) struct CommitSet;
-
-#[derive(Message, Event, Clone, Debug)]
-pub struct Request {
-    pub operation: String,
-    pub session: SessionId,
-    pub expected: Option<Revision>,
-    pub mutation: Mutation,
-    lease: Option<Entity>,
-}
-
-impl Request {
-    pub fn local(session: SessionId, mutation: Mutation) -> Self {
-        Self {
-            operation: uuid::Uuid::new_v4().to_string(),
-            session,
-            expected: None,
-            mutation,
-            lease: None,
-        }
-    }
-
-    pub(crate) fn leased(mut self, operation: Entity, uuid: String) -> Self {
-        self.lease = Some(operation);
-        self.operation = uuid;
-        self
-    }
-
-    fn creation(&self) -> Option<&Creation> {
-        if self.mutation.kind == MutationKind::Create {
-            self.mutation.creation.as_ref()
-        } else {
-            None
-        }
-    }
-}
-
-impl Command for Request {
-    type Out = ();
-
-    fn apply(self, world: &mut World) {
-        world.trigger(self);
-    }
-}
 
 #[derive(SystemParam)]
 struct Journal<'w, 's> {
@@ -187,7 +146,10 @@ impl Journal<'_, '_> {
             return Err((Rejection::Stale, Some((expected, current))));
         }
         let next = current.next().ok_or((Rejection::RevisionExhausted, None))?;
-        let stage = match request.creation() {
+        let stage = match (request.mutation.kind == MutationKind::Create)
+            .then_some(request.mutation.creation.as_ref())
+            .flatten()
+        {
             Some(created) => Some(&created.stage),
             None if request.mutation.kind == MutationKind::ChangeStage => {
                 request.mutation.stage.as_ref()
@@ -319,7 +281,10 @@ fn commit(event: On<Request>, journal: Journal, mut replies: Replies, mut mutato
             return;
         }
     };
-    let entity = match (request.creation(), entity) {
+    let created = (request.mutation.kind == MutationKind::Create)
+        .then_some(request.mutation.creation.as_ref())
+        .flatten();
+    let entity = match (created, entity) {
         (Some(_), Some(_)) => {
             replies.reject(request, Rejection::SessionExists);
             return;
@@ -327,7 +292,7 @@ fn commit(event: On<Request>, journal: Journal, mut replies: Replies, mut mutato
         (Some(created), None) => {
             let mut entity = mutator
                 .commands
-                .spawn(created.bundle(request.session.clone()));
+                .spawn(CreationBundle(created).build(request.session.clone()));
             if created.local {
                 entity.insert(LocalTask);
             }
@@ -353,7 +318,7 @@ fn commit(event: On<Request>, journal: Journal, mut replies: Replies, mut mutato
     )
     .unwrap();
     mutator.commands.spawn((record, request.mutation.clone()));
-    if request.creation().is_some() {
+    if request.mutation.kind == MutationKind::Create && request.mutation.creation.is_some() {
         mutator.commands.trigger(Created {
             entity,
             id: request.session.clone(),

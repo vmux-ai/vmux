@@ -12,7 +12,7 @@ use super::state::{
     RememberModel, RememberModels, RememberModes, Root,
 };
 use super::write::Writes;
-use crate::{AgentId, Route};
+use crate::Route;
 
 pub(super) struct ApplyPlugin;
 
@@ -287,7 +287,7 @@ fn restore(event: On<Loaded>, mut writes: Writes) {
             for (agent, record) in records {
                 let entity = writes.agent(event.file, agent);
                 let url = if !record.url.is_empty() && Route::parse(&record.url).is_none() {
-                    Route::manager_for_agent(&AgentId(agent.clone()))
+                    Route::manager_for_agent(agent)
                 } else {
                     record.url.clone()
                 };

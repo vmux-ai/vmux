@@ -263,7 +263,7 @@ fn provider_resume_rejects_a_dismissed_session() {
     let cwd = tempfile::tempdir().unwrap();
     let mut fixture = ImportFixture::new(cwd.path().to_path_buf());
     fixture.app.world_mut().spawn((
-        vmux_session::ProviderSessionTombstone,
+        vmux_ecs::session::ProviderSessionTombstone,
         ProviderKind("acp:codex".into()),
         ProviderSessionId("provider-session".into()),
     ));

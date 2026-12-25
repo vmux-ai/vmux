@@ -1,7 +1,7 @@
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
-use vmux_session::provider::Source;
-use vmux_session::{ProviderArchiveCompleted, ProviderArchiveWriteRequest};
+use vmux_ecs::session::provider::Source;
+use vmux_ecs::session::{ProviderArchiveCompleted, ProviderArchiveWriteRequest};
 
 use super::{SourceKind, SourcePaths};
 use crate::host::acp::environment::{AcpEnvConfig, ProcessAcpEnv};
@@ -54,9 +54,9 @@ impl StorageReads<'_, '_> {
             .find_map(|(entity, kind)| (*kind == requested).then_some(entity))
     }
 
-    fn context(&self) -> vmux_session::provider::NativeContext {
+    fn context(&self) -> vmux_ecs::session::provider::NativeContext {
         let current = self.profiles.single().ok();
-        vmux_session::provider::NativeContext::capture(
+        vmux_ecs::session::provider::NativeContext::capture(
             current.as_ref().map(|profile| profile.entity),
             current.as_ref().map(|profile| &profile.profile.0),
             current.as_ref().map(|profile| &profile.directories.0),
@@ -67,7 +67,7 @@ impl StorageReads<'_, '_> {
 #[derive(bevy_ecs::system::SystemParam)]
 struct ContextReads<'w, 's> {
     sources: Query<'w, 's, (), With<Source>>,
-    contexts: Query<'w, 's, Option<&'static vmux_session::provider::NativeContext>>,
+    contexts: Query<'w, 's, Option<&'static vmux_ecs::session::provider::NativeContext>>,
     profiles: Query<'w, 's, vmux_ecs::profile::ActiveProfileQuery>,
 }
 
@@ -82,7 +82,7 @@ impl ContextReads<'_, '_> {
                 .flatten()
                 .is_none_or(|context| {
                     *context
-                        == vmux_session::provider::NativeContext::capture(
+                        == vmux_ecs::session::provider::NativeContext::capture(
                             current.as_ref().map(|profile| profile.entity),
                             current.as_ref().map(|profile| &profile.profile.0),
                             current.as_ref().map(|profile| &profile.directories.0),

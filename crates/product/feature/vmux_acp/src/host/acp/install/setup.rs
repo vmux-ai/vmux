@@ -5,8 +5,8 @@ use bevy_ecs::prelude::{
 };
 use bevy_ecs::system::SystemParam;
 use vmux_ecs::EntityTarget;
+use vmux_ecs::session::{AgentId, RunError, RunState, Session, SessionId};
 use vmux_feature::settings::DefaultShell;
-use vmux_session::{AgentId, RunError, RunState, Session, SessionId};
 
 use crate::AgentSettings;
 
@@ -39,7 +39,7 @@ struct OfflineBlocked;
 struct LaunchEligibility<'w, 's> {
     focused: vmux_ecs::layout::stack::FocusedStack<'w, 's>,
     targets: Query<'w, 's, &'static EntityTarget<Session>>,
-    queues: vmux_session::QueuedPrompts<'w, 's>,
+    queues: vmux_ecs::session::QueuedPrompts<'w, 's>,
 }
 
 impl LaunchEligibility<'_, '_> {
@@ -62,7 +62,7 @@ fn gate_offline(
         (
             Entity,
             &AgentId,
-            Has<vmux_session::BackgroundWorkflow>,
+            Has<vmux_ecs::session::BackgroundWorkflow>,
             Has<OfflineBlocked>,
             Option<&mut RunState>,
         ),
@@ -120,7 +120,7 @@ fn gate_offline(
 fn queue(
     mut commands: Commands,
     sessions: Query<
-        (Entity, &AgentId, Has<vmux_session::BackgroundWorkflow>),
+        (Entity, &AgentId, Has<vmux_ecs::session::BackgroundWorkflow>),
         (
             With<Session>,
             Without<AcpLaunchStarted>,
@@ -237,8 +237,8 @@ fn start(
                     sid: session_id.0.clone(),
                     agent_id: agent_id.0.clone(),
                 },
-                vmux_session::Preparation {
-                    phase: vmux_session::PreparationPhase::Installing,
+                vmux_ecs::session::Preparation {
+                    phase: vmux_ecs::session::PreparationPhase::Installing,
                     detail: vmux_i18n::translate("agent-preparing"),
                     percent: None,
                 },

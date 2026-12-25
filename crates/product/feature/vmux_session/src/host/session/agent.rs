@@ -13,6 +13,7 @@ use vmux_ecs::agent::{
     AgentRequestRouteSet, AgentSessionRoot, CommandOrigin,
 };
 use vmux_ecs::service::ServiceRequest;
+pub use vmux_ecs::session::surface::{PendingAgentChoice, USER_CHOICE_REQUESTED};
 use vmux_ecs::{Description, EntityTarget, PageOpenTarget};
 use vmux_session::{AgentId, Route, RunApproval, RunState, Session, SessionId};
 
@@ -76,16 +77,6 @@ impl Plugin for AgentProjectionPlugin {
             ),
         );
     }
-}
-
-pub const USER_CHOICE_REQUESTED: &str = "User choice requested. Stop this turn and wait. vmux will resume this same conversation with the selected option.";
-
-#[derive(Component, Clone, Debug, PartialEq, Eq)]
-#[component(storage = "SparseSet")]
-pub struct PendingAgentChoice {
-    pub session_entity: Entity,
-    pub question: String,
-    pub options: Vec<String>,
 }
 
 #[derive(Component, Clone, Copy, Debug, PartialEq, Eq)]

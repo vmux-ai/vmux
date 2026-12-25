@@ -1,13 +1,13 @@
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
 use vmux_ecs::EntityTarget;
-use vmux_ecs::time::{Clock, Deadline, DeadlinePlugin};
-use vmux_job::{BlockingSubmit, BlockingTaskFailed, BlockingTaskPlugin, Lane};
-use vmux_session::provider::{ArchiveWrite, ArchiveWritten, Source};
-use vmux_session::{
+use vmux_ecs::session::provider::{ArchiveWrite, ArchiveWritten, Source};
+use vmux_ecs::session::{
     ArchiveState, ProviderArchiveCompleted, ProviderArchiveWriteRequest, ProviderKind,
     ProviderSessionId,
 };
+use vmux_ecs::time::{Clock, Deadline, DeadlinePlugin};
+use vmux_job::{BlockingSubmit, BlockingTaskFailed, BlockingTaskPlugin, Lane};
 
 use super::{ContextReads, RefreshRequested, StorageReads};
 use crate::host::external::{ExternalPhase, SourceKind, codex};
@@ -232,7 +232,7 @@ fn retire_contexts(
         &ProviderKind,
         &ProviderSessionId,
         &vmux_ecs::OperationState,
-        Option<&vmux_session::provider::NativeContext>,
+        Option<&vmux_ecs::session::provider::NativeContext>,
         Has<WriteInFlight>,
         Has<Deadline<ArchiveRetryDeadline>>,
         Has<NativeDrained>,
@@ -254,7 +254,7 @@ fn retire_contexts(
         if sources.contains(vmux_ecs::EntityTargetOps(*source).entity())
             && context.is_none_or(|context| {
                 *context
-                    == vmux_session::provider::NativeContext::capture(
+                    == vmux_ecs::session::provider::NativeContext::capture(
                         current.as_ref().map(|profile| profile.entity),
                         current.as_ref().map(|profile| &profile.profile.0),
                         current.as_ref().map(|profile| &profile.directories.0),

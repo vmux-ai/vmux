@@ -1,6 +1,6 @@
 use bevy_app::{App, Plugin, Update};
 use bevy_ecs::prelude::*;
-use vmux_api::session::RemoteModelState;
+pub use vmux_ecs::session::remote::{ChatModeStateChanged, ChatModelStateChanged, Models, Picker};
 
 use super::state::{ChatRuntime, ChatUiStateProjection, RepublishChatUiState};
 #[cfg(all(test, host))]
@@ -28,12 +28,6 @@ impl Plugin for ChatModelPlugin {
 #[derive(SystemSet, Clone, Copy, Debug, PartialEq, Eq, Hash)]
 struct ModelProjection;
 
-#[derive(Component, Message, Clone, Default, PartialEq)]
-pub struct Models(pub RemoteModelState);
-
-#[derive(Component, Default)]
-pub struct Picker(pub ModelState);
-
 #[derive(Component, Default)]
 pub(super) struct ModelPickerProjection(pub ModelState);
 
@@ -42,32 +36,6 @@ pub(super) struct ModeProjection(pub ModeState);
 
 #[derive(Component, Default)]
 pub(super) struct SlashCommandProjection(pub SlashCommands);
-
-#[derive(EntityEvent)]
-pub struct ChatModelStateChanged {
-    #[event_target]
-    webview: Entity,
-    state: ModelState,
-}
-
-impl ChatModelStateChanged {
-    pub fn new(webview: Entity, state: ModelState) -> Self {
-        Self { webview, state }
-    }
-}
-
-#[derive(EntityEvent)]
-pub struct ChatModeStateChanged {
-    #[event_target]
-    webview: Entity,
-    state: ModeState,
-}
-
-impl ChatModeStateChanged {
-    pub fn new(webview: Entity, state: ModeState) -> Self {
-        Self { webview, state }
-    }
-}
 
 fn receive_models(
     mut messages: MessageReader<Models>,
@@ -221,7 +189,10 @@ mod tests {
     #[test]
     fn model_filtering_is_host_owned() {
         let mut app = App::new();
-        app.add_plugins(super::super::key::ChatKeyPlugin);
+        app.add_plugins((
+            super::super::composer::ChatComposerPlugin,
+            super::super::key::ChatKeyPlugin,
+        ));
         let page = app
             .world_mut()
             .spawn((

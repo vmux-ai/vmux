@@ -1,9 +1,9 @@
 use bevy_ecs::prelude::*;
 use vmux_ecs::layout::surface::{HostedPageBundle, SurfaceBlocked};
+use vmux_ecs::session::surface::{SessionManagerView, SessionView, SetupView};
 use vmux_ecs::{PageMetadata, PageOpenTask};
 use vmux_flex::Visibility;
 use vmux_i18n::translate;
-use vmux_session::host::{SessionManagerView, SessionView, SetupView};
 
 use super::PageOpener;
 

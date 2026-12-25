@@ -13,12 +13,12 @@ use vmux_ecs::event::{
 use vmux_ecs::layout::pane::OpenBesideRequest;
 use vmux_ecs::layout::stack::ActivatePane;
 use vmux_ecs::service::ServiceMessageSet;
+use vmux_ecs::session::{LiveViewPolicy, Session, SessionId};
 use vmux_ecs::{
     DomainSet, EntityTarget, LayoutSet, PageOpenRequest, PageOpenTarget, PipelinePlugin,
     ProcessAnchor, ProcessPresentationRequest,
 };
 use vmux_path::FileUrl;
-use vmux_session::{LiveViewPolicy, Session, SessionId};
 use vmux_worktree::{TabDirectoryObservationKind, TabDirectoryObserved};
 
 use super::follow_layout::AgentFileLayout;

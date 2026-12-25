@@ -9,6 +9,7 @@ use vmux_api::command_bar::{AgentModels, CommandBarPage, ProviderHealth};
 use vmux_api::session::ModelOptionEntry;
 use vmux_artifact::http::{LoopbackGet, LoopbackGetOutcome};
 use vmux_ecs::layout::space::{FocusedSpace, SpaceHierarchy};
+use vmux_ecs::session::{Route as SessionRoute, Session};
 use vmux_ecs::time::{DeadlinePlugin, Pacer, ThrottlePolicy};
 use vmux_ecs::{
     DomainSet, EntityTarget, OperationBundle, OperationRetained, OperationState, OperationTarget,
@@ -17,7 +18,6 @@ use vmux_ecs::{
 use vmux_feature::command::{ContributedAgentModels, ContributedPage};
 use vmux_i18n::{TranslationValue, translate, translate_with};
 use vmux_job::BlockingTaskFailed;
-use vmux_session::{AgentId, Route as SessionRoute, Session};
 
 const PROBE_INTERVAL: Duration = Duration::from_secs(15);
 const PROBE_POLICY: ThrottlePolicy = ThrottlePolicy::new(PROBE_INTERVAL);
@@ -109,16 +109,16 @@ impl LocalAgentPolicy<'_, '_> {
         &self,
         session: Entity,
         agent_id: &str,
-        state: &mut vmux_session::RunState,
+        state: &mut vmux_ecs::session::RunState,
         commands: &mut Commands,
     ) -> bool {
         if !self.blocks_session(session, agent_id) {
             return false;
         }
-        *state = vmux_session::RunState::Errored;
+        *state = vmux_ecs::session::RunState::Errored;
         commands
             .entity(session)
-            .insert(vmux_session::RunError(translate(
+            .insert(vmux_ecs::session::RunError(translate(
                 "space-offline-blocked-error",
             )));
         true
@@ -379,7 +379,7 @@ fn publish_providers(
         if current_page.is_some() && !status.is_changed() {
             continue;
         }
-        let url = SessionRoute::manager_for_agent(&AgentId(endpoint.id.clone()));
+        let url = SessionRoute::manager_for_agent(&endpoint.id);
         let host = endpoint
             .base_url
             .trim_start_matches("http://")

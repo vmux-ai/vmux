@@ -6,11 +6,11 @@ use vmux_api::protocol::{
     AgentListAgents, AgentListTeam, SharedFailure, SharedMessage, SharedResponse,
 };
 use vmux_ecs::service::{Shutdown, ShutdownComplete, ShutdownPending};
+use vmux_ecs::session::SessionId;
 use vmux_ecs::{
     EntityTarget, OperationBundle, OperationCompleted, OperationRetained, OperationState,
     OperationTarget, TokioTask, Uuid,
 };
-use vmux_session::SessionId;
 
 use super::remote_broker::{Broker, NeedsClaim, RemoteBrokerPlugin};
 use super::remote_media::{Approve, Attach, Cancel, Media, Prompt, RemoteMediaPlugin, Sessions};

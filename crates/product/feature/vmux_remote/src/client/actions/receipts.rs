@@ -5,9 +5,9 @@ use bevy_ecs::query::With;
 use bevy_ecs::schedule::IntoScheduleConfigs;
 use bevy_ecs::system::{Commands, Query, Res};
 use vmux_api::session::{RemoteEvent, RemoteStatus, SessionId};
+use vmux_ecs::session::remote::{Models, Reported};
 use vmux_ecs::time::{Clock, Deadline, DeadlinePlugin};
 use vmux_ecs::{OperationBundle, OperationRetained, OperationState};
-use vmux_session::host::{Models, Reported};
 
 use super::{
     ModelPollState, ModelsReadOp, MountInterest, MountInterestKind, PromptSendOp, ScopedActionOp,

@@ -5,14 +5,14 @@ use bevy_ecs::prelude::*;
 use bevy_ecs::system::SystemParam;
 use vmux_ecs::channel::ChannelSender;
 use vmux_ecs::page::{Activity, PageReady};
-use vmux_ecs::watch::{FileWatchBatch, FileWatchEventKind};
-use vmux_ecs::{EntityTarget, JobWake};
-use vmux_session::host::{SessionManagerView, SessionView, SessionViews};
-use vmux_session::provider::Entries as ProviderEntries;
-use vmux_session::{
+use vmux_ecs::session::provider::Entries as ProviderEntries;
+use vmux_ecs::session::surface::{SessionManagerView, SessionView, SessionViews};
+use vmux_ecs::session::{
     AgentFamily, AgentId, ProviderKind, ProviderSessionId, ProviderSessionKey, RunState, Session,
     SourceUpdatedAt,
 };
+use vmux_ecs::watch::{FileWatchBatch, FileWatchEventKind};
+use vmux_ecs::{EntityTarget, JobWake};
 
 use super::catalog::CatalogControl;
 use super::codex;
@@ -315,7 +315,7 @@ fn watch(
     mut sources: NativeSources,
     mut entries: Query<
         (&ProviderSessionId, &AgentId, &mut SourceUpdatedAt),
-        With<vmux_session::provider::Entry>,
+        With<vmux_ecs::session::provider::Entry>,
     >,
     mut catalogs: Single<&mut CatalogControl>,
     mut conversations: MessageWriter<ProviderConversationChanged>,

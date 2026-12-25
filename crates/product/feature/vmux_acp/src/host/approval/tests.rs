@@ -86,7 +86,7 @@ impl Fixture {
                 AgentId(agent.into()),
                 Cwd(cwd.into()),
                 RunState::AwaitingApproval,
-                vmux_session::RunApproval {
+                vmux_ecs::session::RunApproval {
                     call_id: call.into(),
                     name: tool.into(),
                     args: json!({}),
@@ -143,7 +143,7 @@ fn stale_call_cannot_send_a_reply_or_remember_a_grant() {
         fixture
             .app
             .world()
-            .get::<vmux_session::RunApproval>(session)
+            .get::<vmux_ecs::session::RunApproval>(session)
             .map(|approval| approval.call_id.as_str()),
         Some("current")
     );
@@ -234,7 +234,7 @@ fn failed_initial_read_preserves_the_file_and_retry_merges_other_agents() {
     std::fs::write(&fixture.path, &repaired).unwrap();
     fixture.app.world_mut().entity_mut(session).insert((
         RunState::AwaitingApproval,
-        vmux_session::RunApproval {
+        vmux_ecs::session::RunApproval {
             call_id: "retry".into(),
             name: "edit".into(),
             args: json!({}),
@@ -285,7 +285,7 @@ fn quitting_after_a_pending_older_write_keeps_the_newest_grant() {
     });
     fixture.app.world_mut().entity_mut(session).insert((
         RunState::AwaitingApproval,
-        vmux_session::RunApproval {
+        vmux_ecs::session::RunApproval {
             call_id: "second".into(),
             name: "run".into(),
             args: json!({}),

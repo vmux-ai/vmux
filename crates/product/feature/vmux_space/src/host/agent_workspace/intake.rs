@@ -6,8 +6,8 @@ use bevy_ecs::prelude::*;
 use vmux_api::protocol::AgentCommandResult;
 use vmux_ecs::agent::AgentRequestGate;
 use vmux_ecs::layout::space::FocusedSpace;
+use vmux_ecs::session::surface::USER_CHOICE_REQUESTED;
 use vmux_git::worktree::CheckoutInfo;
-use vmux_session::host::USER_CHOICE_REQUESTED;
 use vmux_worktree::WorktreeName;
 
 use super::super::cwd::WorkspaceCwd;

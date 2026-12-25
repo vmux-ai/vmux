@@ -297,7 +297,7 @@ fn fresh_agent_session_applies_last_used_model() {
         super::ConfigPlugin,
     ));
     app.world_mut()
-        .write_message(vmux_session::preferences::ProfileRequested(
+        .write_message(vmux_ecs::session::preferences::ProfileRequested(
             directory.path().to_path_buf(),
         ));
     let stack = app

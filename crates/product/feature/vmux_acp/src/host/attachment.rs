@@ -1,7 +1,7 @@
 use bevy_ecs::prelude::*;
 use vmux_api::PageIcon;
 use vmux_api::protocol::AgentAttachment;
-use vmux_session::SessionId;
+use vmux_ecs::session::SessionId;
 
 #[derive(Bundle)]
 pub(super) struct AcpAgentAttachment {
@@ -78,8 +78,8 @@ impl AcpResume {
         fallback: Option<String>,
         has_history: bool,
         provider: Option<(
-            &vmux_session::ProviderKind,
-            &vmux_session::ProviderSessionId,
+            &vmux_ecs::session::ProviderKind,
+            &vmux_ecs::session::ProviderSessionId,
         )>,
     ) -> Self {
         if has_history && fallback.is_some() {
@@ -106,14 +106,14 @@ mod tests {
 
     #[test]
     fn resumes_the_catalog_owner_using_its_original_conversation_id() {
-        let sid = vmux_session::ProviderSessionId("original-conversation".into());
+        let sid = vmux_ecs::session::ProviderSessionId("original-conversation".into());
         for (owner, has_history, expected) in [
             ("acp:codex-acp", false, "original-conversation"),
             ("acp:codex-acp", true, "attached-conversation"),
             ("acp:claude-acp", false, "attached-conversation"),
             ("codex", false, "attached-conversation"),
         ] {
-            let kind = vmux_session::ProviderKind(owner.into());
+            let kind = vmux_ecs::session::ProviderKind(owner.into());
             let resume = AcpResume::for_agent(
                 "codex-acp",
                 Some("attached-conversation".into()),

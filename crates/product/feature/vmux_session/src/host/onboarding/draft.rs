@@ -1,6 +1,7 @@
 use bevy_app::{App, Plugin, PostUpdate, Startup};
 use bevy_ecs::prelude::*;
 use vmux_ecs::profile::ActiveProfileQuery;
+pub use vmux_ecs::session::surface::ProvidersChanged;
 
 use super::OnboardingPhase;
 use crate::onboarding::{AgentOption, SetupReply};
@@ -16,9 +17,6 @@ impl Plugin for DraftPlugin {
             .add_systems(PostUpdate, save.in_set(OnboardingPhase::Save));
     }
 }
-
-#[derive(Message)]
-pub struct ProvidersChanged(pub Vec<AgentOption>);
 
 #[derive(Component, Default)]
 pub(super) struct Catalog(pub(super) Vec<AgentOption>);

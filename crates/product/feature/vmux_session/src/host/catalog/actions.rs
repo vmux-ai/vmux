@@ -238,11 +238,12 @@ fn ready(
             Some(Route::Session(id)) => content.plans.snapshot(&id.0),
             _ => None,
         };
-        let state = crate::state::Navigation::detail(page, &snapshot, &repositories, plan);
+        let state =
+            super::publish::NavigationProjection(&snapshot).detail(page, &repositories, plan);
         commands.trigger(vmux_ecs::UiEvent {
             page: target,
             payload: vmux_api::address::PageAddressPublish {
-                address: state.address(page.url.clone()),
+                address: crate::state::SessionDetailAddress(&state).build(page.url.clone()),
             },
         });
         commands.trigger(UiStateWrite::<SessionDetailUiState>::from_event(

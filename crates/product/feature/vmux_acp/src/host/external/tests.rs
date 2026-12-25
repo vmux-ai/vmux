@@ -13,6 +13,21 @@ use vmux_ecs::layout::TabLayoutSpawnRequest;
 use vmux_ecs::page::PageReady;
 use vmux_ecs::profile::{ActiveProfile, Profile, ProfileDirectories, ProfilePaths};
 use vmux_ecs::service::{ServiceConnected, ServiceRequest};
+use vmux_ecs::session::history::{
+    Read as HistoryRead, Received as HistoryReceived, Versions as HistoryVersions,
+};
+use vmux_ecs::session::provider::{
+    Capability as CatalogCapability, Entries as ProviderEntries, Generation as CatalogGeneration,
+    Opening, Origin as CatalogOrigin, Read as CatalogRead, Received as CatalogReceived,
+    Source as CatalogSource, Started as CatalogReadStarted,
+};
+use vmux_ecs::session::surface::{SessionManagerView, SessionView};
+use vmux_ecs::session::{
+    AgentFamily, AgentId, ArchiveRequest, ArchiveState, ConversationAppendReceived, CreateRequest,
+    Created, ProviderArchive, ProviderArchiveCompleted, ProviderArchiveWriteRequest, ProviderKind,
+    ProviderSession, ProviderSessionId, ProviderSessionKey, Route, RunState, Session, SessionId,
+    SnapshotReceived, SourceUpdatedAt, TranscriptLoading, Transcripts,
+};
 use vmux_ecs::watch::{
     FileWatch, FileWatchEventKind, FileWatchPlugin, FileWatchSet, WatchMode, Watching,
 };
@@ -20,21 +35,6 @@ use vmux_ecs::{
     ArchivedAt, CreatedAt, EntityTarget, PageMetadata, PageOpenRequest, PageOpenTarget,
 };
 use vmux_job::{BlockingRuntime, BlockingTask};
-use vmux_session::history::{
-    Read as HistoryRead, Received as HistoryReceived, Versions as HistoryVersions,
-};
-use vmux_session::host::{SessionManagerView, SessionView};
-use vmux_session::provider::{
-    Capability as CatalogCapability, Entries as ProviderEntries, Generation as CatalogGeneration,
-    Opening, Origin as CatalogOrigin, Read as CatalogRead, Received as CatalogReceived,
-    Source as CatalogSource, Started as CatalogReadStarted,
-};
-use vmux_session::{
-    AgentFamily, AgentId, ArchiveRequest, ArchiveState, ConversationAppendReceived, CreateRequest,
-    Created, ProviderArchive, ProviderArchiveCompleted, ProviderArchiveWriteRequest, ProviderKind,
-    ProviderSession, ProviderSessionId, ProviderSessionKey, Route, RunState, Session, SessionId,
-    SnapshotReceived, SourceUpdatedAt, TranscriptLoading, Transcripts,
-};
 
 use super::catalog::{
     AcpCatalogRead, AcpCatalogReceived, CATALOG_CONCURRENCY, CatalogBinding, CatalogControl,
@@ -288,7 +288,7 @@ impl ImportFixture {
         app.update();
         let entry = app
             .world_mut()
-            .query_filtered::<Entity, With<vmux_session::provider::Entry>>()
+            .query_filtered::<Entity, With<vmux_ecs::session::provider::Entry>>()
             .single(app.world())
             .unwrap();
         Self {

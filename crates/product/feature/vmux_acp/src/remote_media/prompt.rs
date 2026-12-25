@@ -1,8 +1,8 @@
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
 use vmux_api::protocol::{AgentAttachment, SharedFailure, SharedResponse};
+use vmux_ecs::session::SessionId;
 use vmux_ecs::{EntityTarget, OperationTarget, Uuid};
-use vmux_session::SessionId;
 
 use super::files::{FileFacts, Home};
 use super::{CollectPhase, InputIo, Prompt, PromptFileIo, PromptPhase, SubmitPhase};

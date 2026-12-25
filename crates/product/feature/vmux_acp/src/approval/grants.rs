@@ -2,8 +2,8 @@ use std::collections::BTreeSet;
 
 use bevy_ecs::prelude::*;
 use bevy_ecs::system::SystemParam;
+use vmux_ecs::session::{AgentId, Session};
 use vmux_ecs::{Active, Cwd, OperationState};
-use vmux_session::{AgentId, Session};
 
 use super::{Agent, Binding, Explicit, File, Grant, Scope, ScopeRequest};
 

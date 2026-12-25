@@ -14,7 +14,15 @@ fn video_paths_in_user_text_hydrate_without_modifying_the_prompt() {
         ChatMediaPlugin,
     ));
     let original = r"inspect /tmp/Screen\ Recording.mov";
-    let webview = app.world_mut().spawn(SessionView).id();
+    let webview = app
+        .world_mut()
+        .spawn((
+            SessionView,
+            crate::host::ChatTranscriptProjection::default(),
+            crate::host::ChatSnapshotProjection::default(),
+            crate::host::prompt::ChatPromptFocusRevision::default(),
+        ))
+        .id();
     app.world_mut()
         .get_mut::<crate::host::ChatTranscriptProjection>(webview)
         .unwrap()
@@ -263,7 +271,15 @@ fn attachment_projection_deduplicates_requests_and_hydrates_every_surface() {
         preview_data_url: String::new(),
         media_url: String::new(),
     };
-    let webview = app.world_mut().spawn(SessionView).id();
+    let webview = app
+        .world_mut()
+        .spawn((
+            SessionView,
+            crate::host::ChatTranscriptProjection::default(),
+            crate::host::ChatSnapshotProjection::default(),
+            crate::host::prompt::ChatPromptFocusRevision::default(),
+        ))
+        .id();
     app.world_mut()
         .get_mut::<crate::host::ChatTranscriptProjection>(webview)
         .unwrap()
@@ -358,7 +374,15 @@ fn attachment_projection_removes_selected_paths() {
         vmux_job::JobsPlugin,
         ChatMediaPlugin,
     ));
-    let webview = app.world_mut().spawn(SessionView).id();
+    let webview = app
+        .world_mut()
+        .spawn((
+            SessionView,
+            crate::host::ChatTranscriptProjection::default(),
+            crate::host::ChatSnapshotProjection::default(),
+            crate::host::prompt::ChatPromptFocusRevision::default(),
+        ))
+        .id();
     app.world_mut().trigger(ApplySelectedAttachments {
         webview,
         attachments: vec![ChatAttachment {

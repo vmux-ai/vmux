@@ -3,10 +3,10 @@ use bevy_ecs::prelude::*;
 use bevy_ecs::schedule::ScheduleLabel;
 use std::path::{Path, PathBuf};
 use std::result::Result;
+use vmux_ecs::session::{AgentId, Session};
 use vmux_ecs::{
     Active, BaseRevision, Cwd, OperationBundle, OperationError, OperationState, Revision,
 };
-use vmux_session::{AgentId, Session};
 
 pub use self::grants::Grants;
 #[cfg(any(test, feature = "app"))]
@@ -384,7 +384,7 @@ fn remove(event: On<Remove<Session>>, scopes: Query<(Entity, &Scope)>, mut comma
 
 fn counts(
     grants: Grants,
-    sessions: Query<(Entity, Option<&vmux_session::ApprovalCount>), With<Session>>,
+    sessions: Query<(Entity, Option<&vmux_ecs::session::ApprovalCount>), With<Session>>,
     mut commands: Commands,
 ) {
     for (session, previous) in &sessions {
@@ -392,7 +392,7 @@ fn counts(
         if previous.is_none_or(|previous| previous.0 != count) {
             commands
                 .entity(session)
-                .insert(vmux_session::ApprovalCount(count));
+                .insert(vmux_ecs::session::ApprovalCount(count));
         }
     }
 }

@@ -147,6 +147,7 @@ impl InputFixture {
         app.add_plugins((
             vmux_ecs::UiIpcPlugin,
             crate::QueuePlugin,
+            super::super::composer::ChatComposerPlugin,
             ChatPromptInputPlugin,
         ));
         let session = app
@@ -157,7 +158,14 @@ impl InputFixture {
             .world_mut()
             .spawn(vmux_ecs::EntityTarget::<crate::Session>::new(session))
             .id();
-        let webview = app.world_mut().spawn((ChildOf(stack), SessionView)).id();
+        let webview = app
+            .world_mut()
+            .spawn((
+                ChildOf(stack),
+                SessionView,
+                ChatAttachmentProjection::default(),
+            ))
+            .id();
         Self {
             app,
             session,
@@ -539,6 +547,7 @@ fn standard_stop_cancel_and_escape_route_to_setup_interruption_without_flushing_
             app.add_plugins((
                 vmux_ecs::UiIpcPlugin,
                 crate::QueuePlugin,
+                super::super::composer::ChatComposerPlugin,
                 ChatPromptInputPlugin,
             ))
             .init_resource::<Interrupted>()

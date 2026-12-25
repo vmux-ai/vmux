@@ -1,16 +1,13 @@
 use bevy_app::{App, Plugin as BevyPlugin, Startup, Update};
 use bevy_ecs::prelude::*;
-use bevy_ecs::system::SystemParam;
-use vmux_ecs::{Active, BaseRevision, Cwd, Description, Order, Revision, SessionSet};
-
-use crate::AgentId;
+pub use vmux_ecs::session::preferences::{
+    AgentPreferenceCatalog, AgentPreferences, ModelSelectionSet, ProfileSet,
+};
+use vmux_ecs::{Active, BaseRevision, Cwd, Order, Revision, SessionSet};
 
 use apply::ApplyPlugin;
 pub(crate) use codec::Content;
-use state::{Choice, Described, OptionId};
-pub(crate) use state::{
-    Drain, File, FilePath, Loaded, Preference, Queued, Ready, Root, Selection, SourceUrl,
-};
+pub(crate) use state::{Drain, File, FilePath, Loaded, Queued, Ready, Root, Selection, SourceUrl};
 pub use state::{
     Kind, ProfileRequested, RememberMode, RememberModel, RememberModels, RememberModes,
     RetryPreferences,
@@ -18,7 +15,6 @@ pub use state::{
 use sync::{SubmitSet, SyncPlugin};
 
 mod apply;
-mod catalog;
 pub(crate) mod codec;
 pub(crate) mod file;
 mod state;
@@ -56,12 +52,6 @@ impl BevyPlugin for PreferencesPlugin {
             );
     }
 }
-
-#[derive(SystemSet, Clone, Copy, Debug, PartialEq, Eq, Hash)]
-pub struct ModelSelectionSet;
-
-#[derive(SystemSet, Clone, Copy, Debug, PartialEq, Eq, Hash)]
-pub struct ProfileSet;
 
 fn bind(
     mut requests: MessageReader<ProfileRequested>,
@@ -108,121 +98,6 @@ fn bind(
             Name::new(state::KindOps(kind).section_name()),
             ChildOf(root),
         ));
-    }
-}
-
-#[derive(SystemParam)]
-pub struct AgentPreferences<'w, 's> {
-    failures: Query<'w, 's, &'static vmux_ecs::OperationError, With<File>>,
-    roots: Query<'w, 's, (Entity, Ref<'static, Active>, &'static Cwd), With<Root>>,
-    files: Query<
-        'w,
-        's,
-        (
-            Entity,
-            &'static ChildOf,
-            &'static Kind,
-            Ref<'static, Revision>,
-            Option<Ref<'static, Ready>>,
-        ),
-        With<File>,
-    >,
-    entries: Query<
-        'w,
-        's,
-        (
-            Entity,
-            &'static ChildOf,
-            &'static AgentId,
-            &'static Selection,
-            &'static SourceUrl,
-        ),
-        With<Preference>,
-    >,
-    options: Query<
-        'w,
-        's,
-        (
-            Entity,
-            &'static ChildOf,
-            &'static OptionId,
-            &'static Name,
-            &'static Description,
-            &'static Order,
-            Has<Described>,
-        ),
-        With<Choice>,
-    >,
-}
-
-impl AgentPreferences<'_, '_> {
-    fn root(&self) -> Option<Entity> {
-        self.roots.single().ok().map(|(entity, _, _)| entity)
-    }
-
-    pub fn profile_matches(&self, directory: &std::path::Path) -> bool {
-        self.roots
-            .single()
-            .is_ok_and(|(_, _, cwd)| cwd.0 == directory)
-    }
-
-    pub fn file(&self, kind: Kind) -> Option<Entity> {
-        for (entity, parent, candidate, _, _) in &self.files {
-            if *candidate == kind && self.root() == Some(parent.parent()) {
-                return Some(entity);
-            }
-        }
-        None
-    }
-
-    pub fn ready(&self, kind: Kind) -> bool {
-        let Some(file) = self.file(kind) else {
-            return false;
-        };
-        self.files
-            .get(file)
-            .is_ok_and(|(_, _, _, _, ready)| ready.is_some())
-    }
-
-    pub fn load_error(&self, kind: Kind) -> Option<(Entity, &str)> {
-        let file = (!self.ready(kind)).then(|| self.file(kind)).flatten()?;
-        Some((file, self.failures.get(file).ok()?.0.as_str()))
-    }
-
-    pub fn changed(&self, kind: Kind) -> bool {
-        let Some(file) = self.file(kind) else {
-            return false;
-        };
-        let Ok((_, parent, _, revision, ready)) = self.files.get(file) else {
-            return false;
-        };
-        revision.is_changed()
-            || ready.is_some_and(|ready| ready.is_changed())
-            || self
-                .roots
-                .get(parent.parent())
-                .is_ok_and(|(_, active, _)| active.is_changed())
-    }
-
-    pub fn model(&self, agent: &str) -> Option<&str> {
-        self.selected(Kind::Models, agent)
-    }
-
-    pub fn mode(&self, agent: &str) -> Option<&str> {
-        self.selected(Kind::Modes, agent)
-    }
-
-    fn selected(&self, kind: Kind, agent: &str) -> Option<&str> {
-        let file = self.file(kind)?;
-        if !self.ready(kind) {
-            return None;
-        }
-        for (_, parent, id, selection, _) in &self.entries {
-            if parent.parent() == file && id.0 == agent {
-                return Some(&selection.0);
-            }
-        }
-        None
     }
 }
 

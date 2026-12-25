@@ -3,7 +3,7 @@ use std::fs::{File, Metadata};
 use std::io;
 use std::path::{Path, PathBuf};
 
-use vmux_session::{ArchiveState, ProviderSession};
+use vmux_ecs::session::{ArchiveState, ProviderSession};
 
 use super::CodexLine;
 use super::archive::{ArchiveFailure, CodexArchiveReadJob, CodexArchiveWriteJob};
@@ -68,7 +68,7 @@ impl Reader {
         file: File,
         metadata: Metadata,
         cursor: Option<u64>,
-        known: Option<&vmux_session::history::FileFacts>,
+        known: Option<&vmux_ecs::session::history::FileFacts>,
         tail_bytes: u64,
     ) -> Result<ReadResult, String> {
         FileConversation::new(path).read_open(file, metadata, cursor, known, tail_bytes, |line| {
@@ -80,8 +80,8 @@ impl Reader {
         path: &Path,
         file: File,
         metadata: Metadata,
-        boundary: vmux_session::history::Boundary,
-        known: Option<&vmux_session::history::FileFacts>,
+        boundary: vmux_ecs::session::history::Boundary,
+        known: Option<&vmux_ecs::session::history::FileFacts>,
     ) -> Result<ReadResult, String> {
         FileConversation::new(path).before_open(file, metadata, boundary, known, |line| {
             Vec::from(CodexLine(line))
@@ -94,12 +94,15 @@ impl Reader {
         sid: &str,
         created_at: i64,
         cursor: Option<u64>,
-        known: Option<&vmux_session::history::FileFacts>,
+        known: Option<&vmux_ecs::session::history::FileFacts>,
     ) -> Result<ReadResult, String> {
         let Some(path) = self.locate_rollout(sid, created_at, LocalFs::open_read)? else {
             return Ok(ReadResult {
                 path: None,
-                history: vmux_session::history::Received::messages(Vec::new(), cursor.is_none()),
+                history: vmux_ecs::session::history::Received::messages(
+                    Vec::new(),
+                    cursor.is_none(),
+                ),
                 watch_paths: Vec::new(),
                 cursor: cursor.unwrap_or_default(),
                 complete: true,
@@ -112,7 +115,7 @@ impl Reader {
     pub(crate) fn conversation_file(
         path: &Path,
         cursor: Option<u64>,
-        known: Option<&vmux_session::history::FileFacts>,
+        known: Option<&vmux_ecs::session::history::FileFacts>,
         tail_bytes: u64,
     ) -> Result<ReadResult, String> {
         FileConversation::new(path)
@@ -122,8 +125,8 @@ impl Reader {
     #[cfg(test)]
     pub(crate) fn before(
         path: &Path,
-        boundary: vmux_session::history::Boundary,
-        known: Option<&vmux_session::history::FileFacts>,
+        boundary: vmux_ecs::session::history::Boundary,
+        known: Option<&vmux_ecs::session::history::FileFacts>,
     ) -> Result<ReadResult, String> {
         FileConversation::new(path).before(boundary, known, |line| Vec::from(CodexLine(line)))
     }

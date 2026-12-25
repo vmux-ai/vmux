@@ -229,7 +229,7 @@ fn run(
     };
     let agent = ContributedPromptUrl::from((contributed_pages.iter(), None))
         .0
-        .and_then(|url| Route::requested_agent(&url))
+        .and_then(|url| Route::requested_agent_id(&url).map(AgentId))
         .unwrap_or_else(|| AgentId("claude".to_string()));
     let cwd = workspace
         .and_then(|snapshot| snapshot.project_root.as_deref().map(PathBuf::from))

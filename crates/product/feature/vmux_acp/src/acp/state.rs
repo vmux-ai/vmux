@@ -9,7 +9,7 @@ use tokio::sync::{mpsc, oneshot};
 use vmux_api::protocol::{AcpSessionConfig, AgentRunStatus, ServiceMessage, SharedEvent};
 use vmux_api::session::RemoteApproval;
 use vmux_ecs::channel::ChannelReceived;
-use vmux_session::SessionId;
+use vmux_ecs::session::SessionId;
 
 use super::projection::ApprovalDetailsRequest;
 use super::{AcpStartupFailed, AcpStartupReady};

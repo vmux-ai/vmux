@@ -8,10 +8,10 @@ use bevy_world_serialization::{DynamicEntity, DynamicWorld};
 use vmux_api::session::Message;
 use vmux_ecs::layout::pane::PaneId;
 use vmux_ecs::layout::space::SpaceId;
+use vmux_ecs::session::{ConversationEvent, MessageContent, Session, SessionId};
 use vmux_ecs::store::{WorkspaceRestoreValidator, WorkspaceStoredPlugin};
 use vmux_ecs::{CreatedAt, PrimitivesPlugin};
 use vmux_path::AtomicFile;
-use vmux_session::{ConversationEvent, MessageContent, Session, SessionId};
 
 use super::super::recovery::WorkspaceLoad;
 use super::super::schema::STORE_SCHEMA_VERSION;

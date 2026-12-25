@@ -141,9 +141,10 @@ impl PushWorld<'_, '_> {
         } else {
             TranscriptTailMerger::replace(&mut transcript, projection.transcript)
         };
-        transcript_changed |=
-            AttachmentHydrator::hydrate_transcript(attachments, &mut transcript.state);
-        AttachmentHydrator::hydrate_snapshot(attachments, &mut projection.snapshot);
+        if let Some(a) = attachments {
+            transcript_changed |= AttachmentHydrator::hydrate_transcript(a, &mut transcript.state);
+            AttachmentHydrator::hydrate_snapshot(a, &mut projection.snapshot);
+        }
         snapshot.0 = projection.snapshot;
         if !initialized && let Ok(session_id) = self.session_ids.get(session) {
             let patch = ChatUiStatePatch {
@@ -165,9 +166,10 @@ impl PushWorld<'_, '_> {
                 &transcript.state,
             ));
         }
-        let paths =
-            AttachmentHydrator::hydration_paths(attachments, &transcript.state, &snapshot.0);
-        if !paths.is_empty() {
+        if let Some(paths) = attachments
+            .map(|a| AttachmentHydrator::hydration_paths(a, &transcript.state, &snapshot.0))
+            .filter(|paths| !paths.is_empty())
+        {
             commands.trigger(ChatAttachmentHydrationRequest { webview, paths });
         }
         if !initialized {
@@ -294,9 +296,7 @@ fn sync_views(
         let Ok(mut snapshot) = merger.snapshots.get_mut(webview) else {
             continue;
         };
-        let Ok(attachments) = hydrator.attachments.get(webview) else {
-            continue;
-        };
+        let attachments = hydrator.attachments.get(webview).ok();
         let Some(session_entity) = world.targets.session(webview) else {
             continue;
         };
@@ -312,8 +312,10 @@ fn sync_views(
         } else {
             TranscriptTailMerger::replace(&mut transcript, projection.transcript);
         }
-        AttachmentHydrator::hydrate_transcript(attachments, &mut transcript.state);
-        AttachmentHydrator::hydrate_snapshot(attachments, &mut projection.snapshot);
+        if let Some(attachments) = attachments {
+            AttachmentHydrator::hydrate_transcript(attachments, &mut transcript.state);
+            AttachmentHydrator::hydrate_snapshot(attachments, &mut projection.snapshot);
+        }
         snapshot.0 = projection.snapshot;
         let session = world
             .session_ids
@@ -349,15 +351,17 @@ fn sync_views(
             .trigger(UiStateWrite::<ChatUiState>::from_event(
                 webview,
                 &ChatAttachments {
-                    attachments: attachments.selected.clone(),
+                    attachments: attachments.map(|a| a.selected.clone()).unwrap_or_default(),
                 },
             ));
-        let paths =
-            AttachmentHydrator::hydration_paths(attachments, &transcript.state, &snapshot.0);
-        if !paths.is_empty() {
-            hydrator
-                .commands
-                .trigger(ChatAttachmentHydrationRequest { webview, paths });
+        if let Some(attachments) = attachments {
+            let paths =
+                AttachmentHydrator::hydration_paths(attachments, &transcript.state, &snapshot.0);
+            if !paths.is_empty() {
+                hydrator
+                    .commands
+                    .trigger(ChatAttachmentHydrationRequest { webview, paths });
+            }
         }
         hydrator.commands.entity(webview).insert(ChatSynced);
         if !already_bound {

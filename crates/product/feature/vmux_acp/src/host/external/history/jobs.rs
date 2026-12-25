@@ -1,7 +1,7 @@
 use std::path::PathBuf;
 
-use vmux_session::AgentFamily;
-use vmux_session::history::{Boundary as HistoryBoundary, FileFacts};
+use vmux_ecs::session::AgentFamily;
+use vmux_ecs::session::history::{Boundary as HistoryBoundary, FileFacts};
 
 use crate::host::external::state::{NativeReaders, SourceKind};
 use crate::host::external::{ConversationSource, SourcePaths, codex, conversation, vibe};

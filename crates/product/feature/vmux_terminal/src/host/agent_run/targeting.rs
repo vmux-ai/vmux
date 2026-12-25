@@ -277,8 +277,8 @@ impl AgentPanes<'_, '_> {
 pub(in crate::host) struct AgentRunContext<'w, 's> {
     agent_terminals: Query<'w, 's, (Entity, &'static ProcessId, &'static ChildOf)>,
     pub(super) terminals: RunTerminals<'w, 's>,
-    session_targets: Query<'w, 's, &'static vmux_ecs::EntityTarget<vmux_session::Session>>,
-    sessions: Query<'w, 's, &'static vmux_ecs::Cwd, With<vmux_session::Session>>,
+    session_targets: Query<'w, 's, &'static vmux_ecs::EntityTarget<vmux_ecs::session::Session>>,
+    sessions: Query<'w, 's, &'static vmux_ecs::Cwd, With<vmux_ecs::session::Session>>,
     pub(super) panes: AgentPanes<'w, 's>,
     tabs: Query<'w, 's, &'static Tab>,
     settings: Option<Res<'w, vmux_feature::settings::SettingsDocument>>,

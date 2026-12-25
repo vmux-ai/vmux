@@ -210,8 +210,8 @@ fn poll(
     progress: Query<&InstallState, With<package::Request>>,
     sessions: Query<
         (
-            &vmux_session::SessionId,
-            &vmux_session::AgentId,
+            &vmux_ecs::session::SessionId,
+            &vmux_ecs::session::AgentId,
             &AcpInstallWaiter,
         ),
         Without<crate::host::page_opener::RetryRequested>,
@@ -257,8 +257,8 @@ fn poll(
                     {
                         commands
                             .entity(waiter_entity)
-                            .insert(vmux_session::Preparation {
-                                phase: vmux_session::PreparationPhase::Installing,
+                            .insert(vmux_ecs::session::Preparation {
+                                phase: vmux_ecs::session::PreparationPhase::Installing,
                                 detail: state.message.clone(),
                                 percent: state.pct,
                             });

@@ -3,17 +3,17 @@ use std::time::Instant;
 
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
-use vmux_ecs::{ArchivedAt, CreatedAt, EntityTarget, JobWake};
-use vmux_job::BlockingRuntime;
-use vmux_session::provider::{
+use vmux_ecs::session::provider::{
     Capability as CatalogCapability, Discovery as CatalogDiscovery, Entries as ProviderEntries,
     Generation as CatalogGeneration, Origin as CatalogOrigin, Read as CatalogRead,
     Received as CatalogReceived, Source as CatalogSource, Started as CatalogReadStarted,
 };
-use vmux_session::{
+use vmux_ecs::session::{
     AgentFamily, AgentId, ArchiveRequest, ArchiveState, ProviderArchive, ProviderKind,
     ProviderSessionId, Session, SessionDuplicate, SessionId, SourceUpdatedAt,
 };
+use vmux_ecs::{ArchivedAt, CreatedAt, EntityTarget, JobWake};
+use vmux_job::BlockingRuntime;
 
 use super::catalog::{CATALOG_CONCURRENCY, CatalogControl};
 use super::state::{
@@ -53,7 +53,7 @@ fn cancel(
         ),
         With<ScanRequested>,
     >,
-    entries: Query<&ChildOf, With<vmux_session::provider::Entry>>,
+    entries: Query<&ChildOf, With<vmux_ecs::session::provider::Entry>>,
     mut commands: Commands,
 ) {
     for (source, kind, target, error) in &sources {
@@ -134,19 +134,19 @@ fn scan(
             SourceKind::Codex => {
                 let reader = super::codex::Reader::at(&paths.codex).with_hints(hints);
                 workers.spawn(waker, move || {
-                    Vec::<vmux_session::ProviderSession>::try_from(&reader)
+                    Vec::<vmux_ecs::session::ProviderSession>::try_from(&reader)
                 })
             }
             SourceKind::Claude => {
                 let reader = super::claude::Reader::at(&paths.claude);
                 workers.spawn(waker, move || {
-                    Vec::<vmux_session::ProviderSession>::try_from(&reader)
+                    Vec::<vmux_ecs::session::ProviderSession>::try_from(&reader)
                 })
             }
             SourceKind::Vibe => {
                 let reader = super::vibe::Reader::at(&paths.vibe);
                 workers.spawn(waker, move || {
-                    Vec::<vmux_session::ProviderSession>::try_from(&reader)
+                    Vec::<vmux_ecs::session::ProviderSession>::try_from(&reader)
                 })
             }
         };

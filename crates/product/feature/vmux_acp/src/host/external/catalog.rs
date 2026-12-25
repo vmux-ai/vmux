@@ -10,15 +10,15 @@ use vmux_api::protocol::AcpProviderSession;
 use vmux_ecs::page::{Activity, PageReady};
 use vmux_ecs::profile::ActiveProfileQuery;
 use vmux_ecs::service::{ServiceConnected, ServiceMessagePlugin, ServiceRequest};
-use vmux_ecs::time::{Clock, Deadline, DeadlinePlugin};
-use vmux_ecs::{EntityTarget, SessionSet};
-use vmux_session::host::{SessionManagerView, SessionView};
-use vmux_session::provider::{
+use vmux_ecs::session::provider::{
     Capability as CatalogCapability, Discovery as CatalogDiscovery,
     Generation as CatalogGeneration, Origin as CatalogOrigin, Read as CatalogRead,
     Source as CatalogSource,
 };
-use vmux_session::{AgentFamily, AgentId, ProviderSession, Route};
+use vmux_ecs::session::surface::{SessionManagerView, SessionView};
+use vmux_ecs::session::{AgentFamily, AgentId, ProviderSession, Route};
+use vmux_ecs::time::{Clock, Deadline, DeadlinePlugin};
+use vmux_ecs::{EntityTarget, SessionSet};
 use vmux_tool::ToolInventoryChanged;
 
 use super::text::Timestamp;

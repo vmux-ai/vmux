@@ -3,7 +3,7 @@ use std::path::{Path, PathBuf};
 
 use serde::Deserialize;
 use vmux_api::session::{AgentAttachment, AssistantBlock, Message};
-use vmux_session::SourceUpdatedAt;
+use vmux_ecs::session::SourceUpdatedAt;
 
 pub(super) use self::archive::ArchiveFailure;
 pub(super) use self::reader::Reader;

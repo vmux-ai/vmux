@@ -58,13 +58,16 @@ impl ScopeProjection<'_> {
     }
 }
 
-impl Navigation {
+pub(super) struct NavigationProjection<'a>(pub(super) &'a CatalogSnapshot);
+
+impl NavigationProjection<'_> {
     pub(super) fn detail(
+        self,
         page: &PageMetadata,
-        cat: &CatalogSnapshot,
         repos: &SessionRepositories,
         plan: Option<vmux_api::session::PlanSnapshot>,
     ) -> SessionDetailUiState {
+        let cat = self.0;
         let Some(Route::Session(id)) = Route::parse(&page.url) else {
             return SessionDetailUiState::default();
         };
@@ -77,13 +80,14 @@ impl Navigation {
             session,
             repository,
             stages: cat.stages.clone(),
-            navigation: Self::project(cat, repos),
+            navigation: self.project(repos),
             plan,
             ..SessionDetailUiState::default()
         }
     }
 
-    pub(super) fn project(catalog: &CatalogSnapshot, repositories: &SessionRepositories) -> Self {
+    pub(super) fn project(self, repositories: &SessionRepositories) -> Navigation {
+        let catalog = self.0;
         let mut project_urls = HashSet::new();
         let mut projects = Vec::new();
         for repository in &repositories.sessions {
@@ -120,7 +124,7 @@ impl Navigation {
                 project_url,
             });
         }
-        Self { projects, sessions }
+        Navigation { projects, sessions }
     }
 }
 
@@ -250,11 +254,11 @@ fn detail(
             Some(Route::Session(id)) => plans.snapshot(&id.0),
             _ => None,
         };
-        let state = Navigation::detail(page, &snapshot, &repos, plan);
+        let state = NavigationProjection(&snapshot).detail(page, &repos, plan);
         commands.trigger(vmux_ecs::UiEvent {
             page: target,
             payload: vmux_api::address::PageAddressPublish {
-                address: state.address(page.url.clone()),
+                address: crate::state::SessionDetailAddress(&state).build(page.url.clone()),
             },
         });
         commands.trigger(UiStateWrite::<SessionDetailUiState>::from_event(

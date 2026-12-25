@@ -172,32 +172,33 @@ impl Content {
     }
 }
 
-impl AgentPreferences<'_, '_> {
-    pub(super) fn capture_section(
-        &self,
+impl SectionUpdate {
+    pub(super) fn capture(
+        preferences: &AgentPreferences<'_, '_>,
         file: Entity,
         kind: Kind,
-    ) -> Result<SectionUpdate, String> {
+    ) -> Result<Self, String> {
+        let catalog = super::AgentPreferenceCatalog(preferences);
         match kind {
             Kind::Models => {
                 let mut rows = BTreeMap::new();
-                for (entity, agent, selected, url) in self.records(file) {
+                for (entity, agent, selected, url) in catalog.records(file) {
                     rows.insert(
                         agent.0.clone(),
-                        StoredModel::capture(selected, url, self.model_options(entity)),
+                        StoredModel::capture(selected, url, catalog.model_options(entity)),
                     );
                 }
-                Ok(SectionUpdate::Models(rows))
+                Ok(Self::Models(rows))
             }
             Kind::Modes => {
                 let mut rows = BTreeMap::new();
-                for (entity, agent, selected, url) in self.records(file) {
+                for (entity, agent, selected, url) in catalog.records(file) {
                     rows.insert(
                         agent.0.clone(),
-                        StoredMode::capture(selected, url, self.mode_options(entity)),
+                        StoredMode::capture(selected, url, catalog.mode_options(entity)),
                     );
                 }
-                Ok(SectionUpdate::Modes(rows))
+                Ok(Self::Modes(rows))
             }
         }
     }

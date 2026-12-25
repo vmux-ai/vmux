@@ -2,13 +2,13 @@ use std::collections::HashSet;
 
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
-use vmux_ecs::{EntityTarget, PipelinePlugin, PresentSet};
-use vmux_job::BlockingTaskFailed;
-use vmux_session::history::{
+use vmux_ecs::session::history::{
     Committed as HistoryCommitted, Read as HistoryRead, Received as HistoryReceived,
     Versions as HistoryVersions,
 };
-use vmux_session::{SessionId, TranscriptLoading};
+use vmux_ecs::session::{SessionId, TranscriptLoading};
+use vmux_ecs::{EntityTarget, PipelinePlugin, PresentSet};
+use vmux_job::BlockingTaskFailed;
 
 use super::HistoryPhase;
 use crate::host::external::conversation::ReadResult;
@@ -86,14 +86,18 @@ fn finish(
 
 fn commit_pages(
     mut completed: MessageReader<HistoryCommitted>,
-    reads: Query<(&ChildOf, Option<&HistoryRead>, &vmux_session::history::Page)>,
+    reads: Query<(
+        &ChildOf,
+        Option<&HistoryRead>,
+        &vmux_ecs::session::history::Page,
+    )>,
     mut sessions: Query<(
         Option<&EntityTarget<HistoryRead>>,
-        Option<&mut vmux_session::history::Window>,
+        Option<&mut vmux_ecs::session::history::Window>,
         Option<&SessionId>,
     )>,
     versions: HistoryVersions,
-    mut more: MessageWriter<vmux_session::history::MoreRequest>,
+    mut more: MessageWriter<vmux_ecs::session::history::MoreRequest>,
     mut commands: Commands,
 ) {
     let mut handled = HashSet::new();
@@ -126,7 +130,7 @@ fn commit_pages(
                 })
                 && let Some(id) = session_id
             {
-                more.write(vmux_session::history::MoreRequest {
+                more.write(vmux_ecs::session::history::MoreRequest {
                     session: id.clone(),
                     generation: window.generation,
                 });
@@ -153,7 +157,7 @@ fn commit(
             Option<&ConversationReadReady>,
             Has<FailedConversationRead>,
         ),
-        Without<vmux_session::history::Page>,
+        Without<vmux_ecs::session::history::Page>,
     >,
     sessions: Query<(
         Option<&EntityTarget<HistoryRead>>,

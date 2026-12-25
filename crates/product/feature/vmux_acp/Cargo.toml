@@ -10,7 +10,7 @@ keywords = ["acp", "ai", "agent", "bevy", "vmux"]
 categories = ["development-tools", "asynchronous"]
 [features]
 default = ["app"]
-approvals = ["dep:bevy_app", "dep:bevy_ecs", "dep:ron", "dep:tracing", "dep:vmux_ecs", "dep:vmux_job", "dep:vmux_session"]
+approvals = ["dep:bevy_app", "dep:bevy_ecs", "dep:ron", "dep:tracing", "dep:vmux_ecs", "dep:vmux_job"]
 service = [
     "vmux_ecs/headless-host",
     "dep:vmux_job",
@@ -27,8 +27,6 @@ service = [
     "dep:vmux_ecs",
     "dep:vmux_path",
     "dep:vmux_process",
-    "dep:vmux_session",
-    "vmux_session/thumbnail",
     "dep:vmux_transport",
 ]
 app = [
@@ -59,11 +57,9 @@ app = [
     "dep:vmux_git",
     "dep:vmux_path",
     "dep:vmux_process",
-    "dep:vmux_session",
     "dep:vmux_tool",
     "dep:vmux_worktree",
     "dep:vmux_i18n",
-    "vmux_session/app",
 ]
 
 [lib]
@@ -74,7 +70,6 @@ vmux_feature = { version = "=0.0.35", path = "../../../sdk/vmux_feature", defaul
 bevy_ecs = { workspace = true, optional = true }
 vmux_ecs = { version = "=0.0.35", path = "../../../sdk/vmux_ecs", optional = true, default-features = false, features = ["contracts", "product"] }
 vmux_job = { version = "=0.0.35", path = "../../../sdk/vmux_job", optional = true }
-vmux_session = { version = "=0.0.35", path = "../vmux_session", default-features = false, optional = true }
 bevy_app = { workspace = true, optional = true }
 serde = { workspace = true }
 serde_json = { workspace = true }
@@ -116,6 +111,7 @@ libc = "0.2"
 [dev-dependencies]
 tokio = { workspace = true, features = ["rt", "macros"] }
 vmux_artifact = { version = "=0.0.35", path = "../../../sdk/vmux_artifact", features = ["test-loopback"] }
+vmux_session = { version = "=0.0.35", path = "../vmux_session" }
 vmux_test = { version = "=0.0.35", path = "../../../sdk/vmux_test" }
 
 [lints]

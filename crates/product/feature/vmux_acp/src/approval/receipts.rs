@@ -1,8 +1,8 @@
 use bevy_app::{App, Plugin as BevyPlugin};
 use bevy_ecs::prelude::*;
 use bevy_ecs::system::SystemParam;
+use vmux_ecs::session::{AgentId, Session};
 use vmux_ecs::{Active, BaseRevision, Cwd, EntityTarget, OperationError, OperationState, Revision};
-use vmux_session::{AgentId, Session};
 
 use super::grants::GrantCatalog;
 use super::{
