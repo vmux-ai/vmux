@@ -4,7 +4,7 @@ on:
   workflow_dispatch:
     inputs:
       scope:
-        description: Which crates to publish (sdk = 58 MIT/Apache-2.0 SDK crates; all = all 92 workspace crates)
+        description: Which crates to publish (sdk = 59 MIT/Apache-2.0 SDK crates; all = all 93 workspace crates)
         type: choice
         default: sdk
         options:
@@ -65,7 +65,7 @@ jobs:
           fi
           VERSION=$(cargo metadata --no-deps --format-version 1 | jq -r '.packages[] | select(.name == "vmux_sdk") | .version')
           SDK_CRATES=(
-            vmux_macro vmux_time vmux_task vmux_flex vmux_path vmux_markdown vmux_syntax vmux_dialog vmux_display vmux_typegen
+            vmux_macro vmux_time vmux_task vmux_flex vmux_path vmux_markdown vmux_syntax vmux_diff vmux_dialog vmux_display vmux_typegen
             vmux_api vmux_channel vmux_menu vmux_store vmux_profile
             vmux_transport
             vmux_ecs
@@ -92,7 +92,7 @@ jobs:
             vmux_mcp
           )
           ALL_CRATES=(
-            vmux_macro vmux_time vmux_task vmux_flex vmux_path vmux_markdown vmux_syntax vmux_dialog vmux_display vmux_typegen
+            vmux_macro vmux_time vmux_task vmux_flex vmux_path vmux_markdown vmux_syntax vmux_diff vmux_dialog vmux_display vmux_typegen
             vmux_api vmux_channel vmux_menu vmux_store vmux_profile
             vmux_cef
             vmux_transport vmux_ecs vmux_hotkey vmux_bridge vmux_tray

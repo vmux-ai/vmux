@@ -1,96 +1,97 @@
 use std::collections::HashSet;
-use std::io::{Seek, SeekFrom, Write};
+use std::io::{Seek, SeekFrom};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
-use similar::{ChangeTag, TextDiff};
+use vmux_diff::{GitDiffPath, HunkRange, PatchSplit};
 
 use crate::core::command::GitCommand;
 use crate::core::highlight::FileHighlight;
-use crate::core::parse;
 use crate::event::DiffKind;
 
 use super::diff_spool::DiffSpool;
 use super::review_diff::{DiffSource, ReviewDiffDocument, ReviewDiffEntry};
 use super::{GitError, GitRepositoryCmd};
 
-impl ReviewDiffDocument {
-    pub(super) fn index_line(
-        entries: &mut Vec<ReviewDiffEntry>,
-        paths: &mut Vec<PathBuf>,
-        raw: &str,
-        line_offset: u64,
-        len: usize,
-        state: &mut (u32, u32, u32, bool),
-    ) {
-        let (old_no, new_no, path, saw_hunk) = state;
+#[derive(Default)]
+pub(super) struct ReviewDiffIndex {
+    pub(super) entries: Vec<ReviewDiffEntry>,
+    pub(super) paths: Vec<PathBuf>,
+    old_no: u32,
+    new_no: u32,
+    path: u32,
+    saw_hunk: bool,
+}
+
+impl ReviewDiffIndex {
+    pub(super) fn push_line(&mut self, raw: &str, line_offset: u64, len: usize) {
         if raw.starts_with("\\ No newline") {
             return;
         }
-        if let Ok(parse::DiffHeaderPath(next_path)) = parse::DiffHeaderPath::try_from(raw) {
-            *saw_hunk = false;
-            *old_no = 0;
-            *new_no = 0;
-            paths.push(PathBuf::from(next_path));
-            *path = u32::try_from(paths.len().saturating_sub(1)).unwrap_or(u32::MAX);
-            entries.push(ReviewDiffEntry {
+        if let Ok(GitDiffPath(next_path)) = GitDiffPath::try_from(raw) {
+            self.saw_hunk = false;
+            self.old_no = 0;
+            self.new_no = 0;
+            self.paths.push(PathBuf::from(next_path));
+            self.path = u32::try_from(self.paths.len().saturating_sub(1)).unwrap_or(u32::MAX);
+            self.entries.push(ReviewDiffEntry {
                 offset: 0,
                 len: 0,
                 kind: DiffKind::Hunk,
                 old_no: None,
                 new_no: None,
-                path: *path,
+                path: self.path,
                 is_path: true,
             });
             return;
         }
         if raw.starts_with("@@") {
-            *saw_hunk = true;
-            if let Some((old, new)) = parse::DiffParser(raw).hunk_start() {
-                *old_no = old;
-                *new_no = new;
+            self.saw_hunk = true;
+            if let Some(range) = HunkRange::parse(raw) {
+                self.old_no = range.old_start;
+                self.new_no = range.new_start;
             }
-            entries.push(ReviewDiffEntry {
+            self.entries.push(ReviewDiffEntry {
                 offset: line_offset,
                 len: u32::try_from(len).unwrap_or(u32::MAX),
                 kind: DiffKind::Hunk,
                 old_no: None,
                 new_no: None,
-                path: *path,
+                path: self.path,
                 is_path: false,
             });
             return;
         }
-        if !*saw_hunk {
+        if !self.saw_hunk {
             return;
         }
         let (kind, old, new) = match raw.as_bytes().first() {
             Some(b'+') => {
-                let line = *new_no;
-                *new_no = new_no.saturating_add(1);
+                let line = self.new_no;
+                self.new_no = self.new_no.saturating_add(1);
                 (DiffKind::Add, None, Some(line))
             }
             Some(b'-') => {
-                let line = *old_no;
-                *old_no = old_no.saturating_add(1);
+                let line = self.old_no;
+                self.old_no = self.old_no.saturating_add(1);
                 (DiffKind::Remove, Some(line), None)
             }
             _ => {
-                let old = *old_no;
-                let new = *new_no;
-                *old_no = old_no.saturating_add(1);
-                *new_no = new_no.saturating_add(1);
+                let old = self.old_no;
+                let new = self.new_no;
+                self.old_no = self.old_no.saturating_add(1);
+                self.new_no = self.new_no.saturating_add(1);
                 (DiffKind::Context, Some(old), Some(new))
             }
         };
         let prefix = usize::from(matches!(raw.as_bytes().first(), Some(b'+' | b'-' | b' ')));
-        entries.push(ReviewDiffEntry {
+        self.entries.push(ReviewDiffEntry {
             offset: line_offset.saturating_add(prefix as u64),
             len: u32::try_from(len.saturating_sub(prefix)).unwrap_or(u32::MAX),
             kind,
             old_no: old,
             new_no: new,
-            path: *path,
+            path: self.path,
             is_path: false,
         });
     }
@@ -122,26 +123,8 @@ impl ContentDiff<'_> {
         let mut spool = tempfile::NamedTempFile::new()
             .map_err(|error| GitError(format!("failed to create diff spool: {error}")))?;
         let display = target.to_string_lossy();
-        let left = parse::DiffHeaderPath::format_segment("a/", &display);
-        let right = parse::DiffHeaderPath::format_segment("b/", &display);
-        writeln!(spool, "diff --git {left} {right}")
-            .and_then(|_| writeln!(spool, "--- {left}"))
-            .and_then(|_| writeln!(spool, "+++ {right}"))
-            .and_then(|_| writeln!(spool, "@@ -1 +1 @@"))
+        PatchSplit::write_git_full(&mut spool, &display, baseline, content)
             .map_err(|error| GitError(format!("failed to write diff spool: {error}")))?;
-        for change in TextDiff::from_lines(baseline, content).iter_all_changes() {
-            let prefix = match change.tag() {
-                ChangeTag::Equal => ' ',
-                ChangeTag::Delete => '-',
-                ChangeTag::Insert => '+',
-            };
-            write!(spool, "{prefix}{}", change.value())
-                .map_err(|error| GitError(format!("failed to write diff spool: {error}")))?;
-            if !change.value().ends_with('\n') {
-                writeln!(spool)
-                    .map_err(|error| GitError(format!("failed to write diff spool: {error}")))?;
-            }
-        }
         spool
             .as_file_mut()
             .seek(SeekFrom::Start(0))

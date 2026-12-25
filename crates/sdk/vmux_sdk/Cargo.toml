@@ -49,6 +49,7 @@ test-harness = ["contracts", "vmux_ecs/ui", "dep:vmux_test"]
 host = ["dep:vmux_profile"]
 markdown = ["dep:vmux_markdown"]
 syntax = ["dep:vmux_syntax"]
+diff = ["dep:vmux_diff"]
 clipboard = ["ecs", "vmux_ecs/clipboard"]
 capture-screenshots = ["ecs", "dep:vmux_capture", "vmux_capture/screenshots"]
 capture-recording = ["ecs", "dep:vmux_capture", "vmux_capture/recording"]
@@ -92,6 +93,7 @@ vmux_bridge = { version = "=0.0.35", path = "../vmux_bridge", optional = true }
 vmux_capture = { version = "=0.0.35", path = "../vmux_capture", optional = true }
 vmux_channel = { version = "=0.0.35", path = "../vmux_channel", optional = true }
 vmux_crash = { version = "=0.0.35", path = "../vmux_crash", optional = true }
+vmux_diff = { version = "=0.0.35", path = "../vmux_diff", optional = true }
 vmux_dialog = { version = "=0.0.35", path = "../vmux_dialog", optional = true }
 vmux_display = { version = "=0.0.35", path = "../vmux_display", optional = true }
 vmux_ecs = { version = "=0.0.35", path = "../vmux_ecs", optional = true }

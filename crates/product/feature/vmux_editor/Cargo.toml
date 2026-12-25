@@ -30,6 +30,7 @@ host = [
     "vmux_layout/host",
     "dep:vmux_markdown",
     "dep:vmux_job",
+    "dep:vmux_diff",
     "dep:vmux_lsp",
     "dep:vmux_page",
     "dep:vmux_path",
@@ -97,6 +98,7 @@ tracing = { version = "0.1", optional = true }
 unicode-segmentation = { version = "1", optional = true }
 url = { workspace = true, optional = true }
 vmux_api = { version = "=0.0.35", path = "../../../sdk/vmux_api", features = ["product"] }
+vmux_diff = { version = "=0.0.35", path = "../../../sdk/vmux_diff", optional = true }
 vmux_ecs = { version = "=0.0.35", path = "../../../sdk/vmux_ecs", features = ["host", "product"], optional = true }
 vmux_flex = { version = "=0.0.35", path = "../../../sdk/vmux_flex", optional = true }
 vmux_git = { version = "=0.0.35", path = "../../../sdk/vmux_git", optional = true }

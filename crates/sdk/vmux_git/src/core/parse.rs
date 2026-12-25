@@ -1,5 +1,8 @@
 use std::collections::{HashMap, HashSet};
 
+pub(crate) use vmux_diff::{GitDiffPath as DiffHeaderPath, HunkRange, PatchSplit as HunkPatches};
+use vmux_diff::{UnifiedDiff, UnifiedLineKind};
+
 use crate::event::{DiffKind, DiffLine, FileStatus, GitFileEntry, StyledSpan};
 
 #[cfg(test)]
@@ -190,140 +193,8 @@ impl DiffParser<'_> {
         self.spans([200, 200, 200])
     }
 
-    pub(crate) fn hunk_start(&self) -> Option<(u32, u32)> {
-        let body = self.0.strip_prefix("@@ ")?;
-        let (ranges, _) = body.split_once(" @@")?;
-        let mut parts = ranges.split_whitespace();
-        let old = parts.next()?.strip_prefix('-')?;
-        let new = parts.next()?.strip_prefix('+')?;
-        let old_start = old.split(',').next()?.parse().ok()?;
-        let new_start = new.split(',').next()?.parse().ok()?;
-        Some((old_start, new_start))
-    }
-
-    #[cfg(test)]
-    pub fn parse(&self) -> Vec<DiffLine> {
-        self.parse_with_file_headers(false)
-    }
-
-    pub fn parse_review(&self) -> Vec<DiffLine> {
-        self.parse_with_file_headers(true)
-    }
-
-    fn parse_with_file_headers(&self, include_single_file: bool) -> Vec<DiffLine> {
-        UnifiedDiffBody(self.0).parse(include_single_file)
-    }
-}
-
-pub struct DiffWindow<'a>(pub &'a [DiffLine]);
-
-impl DiffWindow<'_> {
-    pub fn slice(&self, top_line: u32, rows: u32) -> (u32, Vec<DiffLine>) {
-        let total = self.0.len() as u32;
-        let start = top_line.min(total) as usize;
-        let end = (top_line.saturating_add(rows)).min(total) as usize;
-        (total, self.0[start..end].to_vec())
-    }
-}
-
-struct UnifiedDiffBody<'a>(&'a str);
-
-impl UnifiedDiffBody<'_> {
-    fn parse(&self, include_single_file: bool) -> Vec<DiffLine> {
-        let diff = self.0;
-        let mut lines = Vec::new();
-        let mut old_no = 0u32;
-        let mut new_no = 0u32;
-        let mut saw_hunk = false;
-        let show_file_headers = include_single_file
-            || diff
-                .lines()
-                .filter(|line| line.starts_with("diff --git"))
-                .count()
-                > 1;
-
-        for raw in diff.lines() {
-            if raw.starts_with("\\ No newline") {
-                continue;
-            }
-            if let Ok(parse_path) = DiffHeaderPath::try_from(raw) {
-                saw_hunk = false;
-                old_no = 0;
-                new_no = 0;
-                if show_file_headers {
-                    lines.push(DiffLine {
-                        kind: DiffKind::Hunk,
-                        old_no: None,
-                        new_no: None,
-                        hunk: None,
-                        spans: DiffParser(&parse_path.0).spans(DiffParser::HUNK),
-                    });
-                }
-                continue;
-            }
-            if raw.starts_with("@@") {
-                saw_hunk = true;
-                if let Some((old, new)) = DiffParser(raw).hunk_start() {
-                    old_no = old;
-                    new_no = new;
-                }
-                lines.push(DiffLine {
-                    kind: DiffKind::Hunk,
-                    old_no: None,
-                    new_no: None,
-                    hunk: None,
-                    spans: DiffParser(raw).spans(DiffParser::HUNK),
-                });
-                continue;
-            }
-            if !saw_hunk {
-                continue;
-            }
-            if let Some(added) = raw.strip_prefix('+') {
-                lines.push(DiffLine {
-                    kind: DiffKind::Add,
-                    old_no: None,
-                    new_no: Some(new_no),
-                    hunk: None,
-                    spans: DiffParser(added).spans(DiffParser::ADD),
-                });
-                new_no = new_no.saturating_add(1);
-            } else if let Some(removed) = raw.strip_prefix('-') {
-                lines.push(DiffLine {
-                    kind: DiffKind::Remove,
-                    old_no: Some(old_no),
-                    new_no: None,
-                    hunk: None,
-                    spans: DiffParser(removed).spans(DiffParser::REM),
-                });
-                old_no = old_no.saturating_add(1);
-            } else {
-                let text = raw.strip_prefix(' ').unwrap_or(raw);
-                lines.push(DiffLine {
-                    kind: DiffKind::Context,
-                    old_no: Some(old_no),
-                    new_no: Some(new_no),
-                    hunk: None,
-                    spans: DiffParser(text).spans(DiffParser::CTX),
-                });
-                old_no = old_no.saturating_add(1);
-                new_no = new_no.saturating_add(1);
-            }
-        }
-        lines
-    }
-}
-
-pub struct HunkRange {
-    pub old_start: u32,
-    pub old_count: u32,
-    pub new_start: u32,
-    pub new_count: u32,
-}
-
-impl HunkRange {
-    pub(crate) fn index_for(
-        ranges: &[Self],
+    pub(crate) fn hunk_index(
+        ranges: &[HunkRange],
         kind: DiffKind,
         old_no: Option<u32>,
         new_no: Option<u32>,
@@ -336,41 +207,55 @@ impl HunkRange {
         ranges
             .iter()
             .position(|range| match kind {
-                DiffKind::Add => {
-                    line >= range.new_start
-                        && line < range.new_start.saturating_add(range.new_count)
-                }
-                DiffKind::Remove => {
-                    line >= range.old_start
-                        && line < range.old_start.saturating_add(range.old_count)
-                }
+                DiffKind::Add => range.contains_new(line),
+                DiffKind::Remove => range.contains_old(line),
                 _ => false,
             })
             .map(|index| index as u32)
     }
 
-    fn range(value: &str) -> Option<(u32, u32)> {
-        let mut parts = value.split(',');
-        let start = parts.next()?.parse().ok()?;
-        let count = parts
-            .next()
-            .map(|count| count.parse().unwrap_or(1))
-            .unwrap_or(1);
-        Some((start, count))
+    #[cfg(test)]
+    pub fn parse(&self) -> Vec<DiffLine> {
+        self.parse_with_file_headers(false)
     }
 
-    pub(crate) fn parse(line: &str) -> Option<Self> {
-        let body = line.strip_prefix("@@ ")?;
-        let (ranges, _) = body.split_once(" @@")?;
-        let mut parts = ranges.split_whitespace();
-        let (old_start, old_count) = Self::range(parts.next()?.strip_prefix('-')?)?;
-        let (new_start, new_count) = Self::range(parts.next()?.strip_prefix('+')?)?;
-        Some(Self {
-            old_start,
-            old_count,
-            new_start,
-            new_count,
-        })
+    pub fn parse_review(&self) -> Vec<DiffLine> {
+        self.parse_with_file_headers(true)
+    }
+
+    fn parse_with_file_headers(&self, include_single_file: bool) -> Vec<DiffLine> {
+        UnifiedDiff::parse(self.0, include_single_file)
+            .lines
+            .into_iter()
+            .map(|line| {
+                let (kind, fg) = match line.kind {
+                    UnifiedLineKind::FileHeader | UnifiedLineKind::HunkHeader => {
+                        (DiffKind::Hunk, Self::HUNK)
+                    }
+                    UnifiedLineKind::Add => (DiffKind::Add, Self::ADD),
+                    UnifiedLineKind::Remove => (DiffKind::Remove, Self::REM),
+                    UnifiedLineKind::Context => (DiffKind::Context, Self::CTX),
+                };
+                DiffLine {
+                    kind,
+                    old_no: line.old_line,
+                    new_no: line.new_line,
+                    hunk: None,
+                    spans: DiffParser(&line.text).spans(fg),
+                }
+            })
+            .collect()
+    }
+}
+
+pub struct DiffWindow<'a>(pub &'a [DiffLine]);
+
+impl DiffWindow<'_> {
+    pub fn slice(&self, top_line: u32, rows: u32) -> (u32, Vec<DiffLine>) {
+        let total = self.0.len() as u32;
+        let start = top_line.min(total) as usize;
+        let end = (top_line.saturating_add(rows)).min(total) as usize;
+        (total, self.0[start..end].to_vec())
     }
 }
 
@@ -387,183 +272,6 @@ impl From<ParsedStatuses> for HashMap<String, FileStatus> {
 impl From<ParsedStatuses> for Vec<GitFileEntry> {
     fn from(value: ParsedStatuses) -> Self {
         value.file_entries
-    }
-}
-
-pub struct HunkPatches {
-    pub header: String,
-    pub hunks: Vec<String>,
-}
-
-impl HunkPatches {
-    pub fn parse(diff: &str) -> Self {
-        let mut header = String::new();
-        let mut hunks: Vec<String> = Vec::new();
-        for line in diff.split_inclusive('\n') {
-            if line.starts_with("@@") {
-                hunks.push(String::new());
-            }
-            let target = match hunks.last_mut() {
-                Some(hunk) => hunk,
-                None => &mut header,
-            };
-            target.push_str(line);
-            if !line.ends_with('\n') {
-                target.push('\n');
-            }
-        }
-        Self { header, hunks }
-    }
-}
-
-impl From<HunkPatches> for (String, Vec<String>) {
-    fn from(value: HunkPatches) -> Self {
-        (value.header, value.hunks)
-    }
-}
-
-pub(crate) struct DiffHeaderPath(pub(crate) String);
-
-impl DiffHeaderPath {
-    pub(crate) fn format_segment(prefix: &str, display: &str) -> String {
-        let full = format!("{prefix}{display}");
-        let needs_quote = full
-            .bytes()
-            .any(|b| matches!(b, b'"' | b'\\' | b'\n' | b'\r' | b'\t') || b < 0x20 || b == 0x7f);
-        if !needs_quote {
-            return full;
-        }
-        let mut out = String::with_capacity(full.len() + 2);
-        out.push('"');
-        for ch in full.chars() {
-            match ch {
-                '\\' => out.push_str("\\\\"),
-                '"' => out.push_str("\\\""),
-                '\n' => out.push_str("\\n"),
-                '\r' => out.push_str("\\r"),
-                '\t' => out.push_str("\\t"),
-                c if (c as u32) < 0x20 || c == '\x7f' => {
-                    out.push_str(&format!("\\{:03o}", c as u32));
-                }
-                c => out.push(c),
-            }
-        }
-        out.push('"');
-        out
-    }
-
-    fn find_trailing_quote_start(bytes: &[u8]) -> Option<usize> {
-        if bytes.len() < 2 || *bytes.last()? != b'"' {
-            return None;
-        }
-        let mut i = bytes.len() - 1;
-        while i > 0 {
-            i -= 1;
-            if bytes[i] == b'"' {
-                let mut backslashes = 0usize;
-                let mut k = i;
-                while k > 0 && bytes[k - 1] == b'\\' {
-                    backslashes += 1;
-                    k -= 1;
-                }
-                if backslashes.is_multiple_of(2) {
-                    return Some(i);
-                }
-            }
-        }
-        None
-    }
-}
-
-struct CQuotedSegment {
-    text: String,
-    next_pos: usize,
-}
-
-impl TryFrom<(&[u8], usize)> for CQuotedSegment {
-    type Error = ();
-
-    fn try_from((bytes, start): (&[u8], usize)) -> Result<Self, Self::Error> {
-        if bytes.get(start) != Some(&b'"') {
-            return Err(());
-        }
-        let mut pos = start + 1;
-        let mut out = Vec::new();
-        while pos < bytes.len() && bytes[pos] != b'"' {
-            if bytes[pos] == b'\\' && pos + 1 < bytes.len() {
-                pos += 1;
-                match bytes[pos] {
-                    b'n' => out.push(b'\n'),
-                    b'r' => out.push(b'\r'),
-                    b't' => out.push(b'\t'),
-                    b'\\' => out.push(b'\\'),
-                    b'"' => out.push(b'"'),
-                    d @ b'0'..=b'7' => {
-                        let mut val = u32::from(d - b'0');
-                        for _ in 0..2 {
-                            if pos + 1 < bytes.len() && matches!(bytes[pos + 1], b'0'..=b'7') {
-                                pos += 1;
-                                val = (val << 3) | u32::from(bytes[pos] - b'0');
-                            }
-                        }
-                        out.push(val as u8);
-                    }
-                    other => out.push(other),
-                }
-            } else {
-                out.push(bytes[pos]);
-            }
-            pos += 1;
-        }
-        if pos < bytes.len() && bytes[pos] == b'"' {
-            pos += 1;
-        }
-        Ok(Self {
-            text: String::from_utf8_lossy(&out).into_owned(),
-            next_pos: pos,
-        })
-    }
-}
-
-impl TryFrom<&str> for DiffHeaderPath {
-    type Error = ();
-
-    fn try_from(raw: &str) -> Result<Self, Self::Error> {
-        let rest = raw.strip_prefix("diff --git ").ok_or(())?;
-        let bytes = rest.as_bytes();
-        if rest.starts_with('"') {
-            let mut pos = CQuotedSegment::try_from((bytes, 0))?.next_pos;
-            if bytes.get(pos) != Some(&b' ') {
-                return Err(());
-            }
-            pos += 1;
-            let second = if bytes.get(pos) == Some(&b'"') {
-                CQuotedSegment::try_from((bytes, pos))?.text
-            } else {
-                rest.get(pos..).ok_or(())?.to_string()
-            };
-            let path = second.strip_prefix("b/").unwrap_or(&second);
-            return Ok(Self(path.to_string()));
-        }
-        if rest.ends_with('"') {
-            let start = Self::find_trailing_quote_start(bytes).ok_or(())?;
-            let second = CQuotedSegment::try_from((bytes, start))?.text;
-            let path = second.strip_prefix("b/").unwrap_or(&second);
-            return Ok(Self(path.to_string()));
-        }
-        if rest.len() > 1 && (rest.len() - 1).is_multiple_of(2) {
-            let mid = (rest.len() - 1) / 2;
-            if let Some((left, right)) = rest.split_at_checked(mid)
-                && let Some(right) = right.strip_prefix(' ')
-                && let Some(a_path) = left.strip_prefix("a/")
-                && let Some(b_path) = right.strip_prefix("b/")
-                && a_path == b_path
-            {
-                return Ok(Self(b_path.to_string()));
-            }
-        }
-        let (_, b_path) = rest.rsplit_once(" b/").ok_or(())?;
-        Ok(Self(b_path.to_string()))
     }
 }
 

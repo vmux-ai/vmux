@@ -9,7 +9,7 @@ use crate::event::{DiffKind, DiffLine};
 
 use super::branch_highlight::BranchCheckout;
 use super::diff_spool::DiffSpool;
-use super::review_index::ContentDiff;
+use super::review_index::{ContentDiff, ReviewDiffIndex};
 use super::{GitError, GitRepository};
 
 pub(super) struct DiffFileContent {
@@ -232,11 +232,9 @@ impl ReviewDiffDocument {
             file.reopen()
                 .map_err(|error| GitError(format!("failed to read diff spool: {error}")))?,
         );
-        let mut entries = Vec::new();
-        let mut paths = Vec::new();
+        let mut index = ReviewDiffIndex::default();
         let mut buffer = Vec::new();
         let mut offset = 0u64;
-        let mut state = (0u32, 0u32, 0u32, false);
         loop {
             buffer.clear();
             let read = reader
@@ -255,15 +253,15 @@ impl ReviewDiffDocument {
                 len -= 1;
             }
             let raw = String::from_utf8_lossy(&buffer[..len]);
-            Self::index_line(&mut entries, &mut paths, &raw, line_offset, len, &mut state);
+            index.push_line(&raw, line_offset, len);
         }
-        if !include_single_file && paths.len() <= 1 {
-            entries.retain(|entry| !entry.is_path);
+        if !include_single_file && index.paths.len() <= 1 {
+            index.entries.retain(|entry| !entry.is_path);
         }
         Ok(Self {
             file: Arc::new(file),
-            entries,
-            paths,
+            entries: index.entries,
+            paths: index.paths,
             hunks: Vec::new(),
             staged: HashSet::new(),
             highlight: None,

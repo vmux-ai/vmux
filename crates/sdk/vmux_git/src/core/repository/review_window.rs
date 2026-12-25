@@ -60,7 +60,7 @@ impl ReviewDiffDocument {
             {
                 kind = DiffKind::Staged;
             }
-            let hunk = parse::HunkRange::index_for(&self.hunks, kind, entry.old_no, entry.new_no);
+            let hunk = parse::DiffParser::hunk_index(&self.hunks, kind, entry.old_no, entry.new_no);
             let highlighted = match (entry.new_no, highlight.as_mut()) {
                 (Some(number), Some(highlight))
                     if matches!(kind, DiffKind::Add | DiffKind::Context | DiffKind::Staged) =>

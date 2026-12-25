@@ -65,17 +65,15 @@ pub(super) struct DiffProjection<'a> {
 impl From<DiffProjection<'_>> for ChatDiff {
     fn from(input: DiffProjection<'_>) -> Self {
         let mut lines = Vec::new();
-        for change in
-            similar::TextDiff::from_lines(input.old_text, input.new_text).iter_all_changes()
-        {
-            let kind = match change.tag() {
-                similar::ChangeTag::Delete => ChatDiffLineKind::Removed,
-                similar::ChangeTag::Insert => ChatDiffLineKind::Added,
-                similar::ChangeTag::Equal => continue,
+        for change in vmux_diff::LineDiff::changed(input.old_text, input.new_text) {
+            let kind = match change.kind {
+                vmux_diff::ChangeKind::Delete => ChatDiffLineKind::Removed,
+                vmux_diff::ChangeKind::Insert => ChatDiffLineKind::Added,
+                vmux_diff::ChangeKind::Equal => continue,
             };
             lines.push(ChatDiffLine {
                 kind,
-                text: change.value().trim_end_matches('\n').to_string(),
+                text: change.text,
             });
         }
         Self {

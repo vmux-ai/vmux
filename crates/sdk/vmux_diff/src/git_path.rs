@@ -1,0 +1,156 @@
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct GitDiffPath(pub String);
+
+impl GitDiffPath {
+    pub fn format_segment(prefix: &str, display: &str) -> String {
+        let full = format!("{prefix}{display}");
+        let needs_quote = full
+            .bytes()
+            .any(|b| matches!(b, b'"' | b'\\' | b'\n' | b'\r' | b'\t') || b < 0x20 || b == 0x7f);
+        if !needs_quote {
+            return full;
+        }
+        let mut out = String::with_capacity(full.len() + 2);
+        out.push('"');
+        for ch in full.chars() {
+            match ch {
+                '\\' => out.push_str("\\\\"),
+                '"' => out.push_str("\\\""),
+                '\n' => out.push_str("\\n"),
+                '\r' => out.push_str("\\r"),
+                '\t' => out.push_str("\\t"),
+                c if (c as u32) < 0x20 || c == '\x7f' => {
+                    out.push_str(&format!("\\{:03o}", c as u32));
+                }
+                c => out.push(c),
+            }
+        }
+        out.push('"');
+        out
+    }
+
+    fn find_trailing_quote_start(bytes: &[u8]) -> Option<usize> {
+        if bytes.len() < 2 || *bytes.last()? != b'"' {
+            return None;
+        }
+        let mut i = bytes.len() - 1;
+        while i > 0 {
+            i -= 1;
+            if bytes[i] == b'"' {
+                let mut backslashes = 0usize;
+                let mut k = i;
+                while k > 0 && bytes[k - 1] == b'\\' {
+                    backslashes += 1;
+                    k -= 1;
+                }
+                if backslashes.is_multiple_of(2) {
+                    return Some(i);
+                }
+            }
+        }
+        None
+    }
+
+    fn parse_c_quoted(bytes: &[u8], start: usize) -> Option<(String, usize)> {
+        if bytes.get(start) != Some(&b'"') {
+            return None;
+        }
+        let mut pos = start + 1;
+        let mut out = Vec::new();
+        while pos < bytes.len() && bytes[pos] != b'"' {
+            if bytes[pos] == b'\\' && pos + 1 < bytes.len() {
+                pos += 1;
+                match bytes[pos] {
+                    b'n' => out.push(b'\n'),
+                    b'r' => out.push(b'\r'),
+                    b't' => out.push(b'\t'),
+                    b'\\' => out.push(b'\\'),
+                    b'"' => out.push(b'"'),
+                    d @ b'0'..=b'7' => {
+                        let mut val = u32::from(d - b'0');
+                        for _ in 0..2 {
+                            if pos + 1 < bytes.len() && matches!(bytes[pos + 1], b'0'..=b'7') {
+                                pos += 1;
+                                val = (val << 3) | u32::from(bytes[pos] - b'0');
+                            }
+                        }
+                        out.push(val as u8);
+                    }
+                    other => out.push(other),
+                }
+            } else {
+                out.push(bytes[pos]);
+            }
+            pos += 1;
+        }
+        if pos < bytes.len() && bytes[pos] == b'"' {
+            pos += 1;
+        }
+        Some((String::from_utf8_lossy(&out).into_owned(), pos))
+    }
+}
+
+impl TryFrom<&str> for GitDiffPath {
+    type Error = ();
+
+    fn try_from(raw: &str) -> Result<Self, Self::Error> {
+        let rest = raw.strip_prefix("diff --git ").ok_or(())?;
+        let bytes = rest.as_bytes();
+        if rest.starts_with('"') {
+            let (_, mut pos) = Self::parse_c_quoted(bytes, 0).ok_or(())?;
+            if bytes.get(pos) != Some(&b' ') {
+                return Err(());
+            }
+            pos += 1;
+            let second = if bytes.get(pos) == Some(&b'"') {
+                Self::parse_c_quoted(bytes, pos).ok_or(())?.0
+            } else {
+                rest.get(pos..).ok_or(())?.to_string()
+            };
+            let path = second.strip_prefix("b/").unwrap_or(&second);
+            return Ok(Self(path.to_string()));
+        }
+        if rest.ends_with('"') {
+            let start = Self::find_trailing_quote_start(bytes).ok_or(())?;
+            let (second, _) = Self::parse_c_quoted(bytes, start).ok_or(())?;
+            let path = second.strip_prefix("b/").unwrap_or(&second);
+            return Ok(Self(path.to_string()));
+        }
+        if rest.len() > 1 && (rest.len() - 1).is_multiple_of(2) {
+            let mid = (rest.len() - 1) / 2;
+            if let Some((left, right)) = rest.split_at_checked(mid)
+                && let Some(right) = right.strip_prefix(' ')
+                && let Some(a_path) = left.strip_prefix("a/")
+                && let Some(b_path) = right.strip_prefix("b/")
+                && a_path == b_path
+            {
+                return Ok(Self(b_path.to_string()));
+            }
+        }
+        let (_, b_path) = rest.rsplit_once(" b/").ok_or(())?;
+        Ok(Self(b_path.to_string()))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn handles_spaces_and_c_quoting_round_trip() {
+        let trailing =
+            GitDiffPath::try_from(r#"diff --git a/my dir/old.txt "b/my dir/new\tfile.txt""#)
+                .expect("trailing quoted path");
+        assert_eq!(trailing.0, "my dir/new\tfile.txt");
+
+        let leading = GitDiffPath::try_from(r#"diff --git "a/old\tfile.txt" b/my dir/new.txt"#)
+            .expect("leading quoted path");
+        assert_eq!(leading.0, "my dir/new.txt");
+
+        let left = GitDiffPath::format_segment("a/", "dir/has \"quote\"\nline.txt");
+        let right = GitDiffPath::format_segment("b/", "dir/has \"quote\"\nline.txt");
+        let round_trip = GitDiffPath::try_from(format!("diff --git {left} {right}").as_str())
+            .expect("round-trip header path");
+        assert_eq!(round_trip.0, "dir/has \"quote\"\nline.txt");
+    }
+}
