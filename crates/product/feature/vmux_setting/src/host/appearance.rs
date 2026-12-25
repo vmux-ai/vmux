@@ -2,7 +2,7 @@ use bevy_app::prelude::*;
 use bevy_ecs::message::{MessageReader, MessageWriter};
 use bevy_ecs::prelude::*;
 use bevy_window::{WindowTheme, WindowThemeChanged};
-pub use vmux_ecs::{ResolvedColorScheme, ResolvedScheme};
+pub use vmux_ecs::{ColorSchemeChanged, ResolvedColorScheme, ResolvedScheme};
 
 pub struct AppearancePlugin;
 
@@ -31,9 +31,6 @@ fn spawn(mut commands: Commands) {
 
 #[derive(Component, Default, Clone, Copy, Debug)]
 pub struct SystemAppearance(pub Option<ResolvedScheme>);
-
-#[derive(Message, Clone, Copy, Debug)]
-pub struct ColorSchemeChanged(pub ResolvedScheme);
 
 fn track_window_theme(
     mut reader: MessageReader<WindowThemeChanged>,

@@ -4,7 +4,7 @@ use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
 use bevy_ecs::system::SystemParam;
 use vmux_ecs::event::{ProjectRow, ProjectRowKind};
-use vmux_setting::SettingsSaveRequest;
+use vmux_feature::settings::SettingsSaveRequest;
 
 use super::{SpaceConfig, SpaceConfigWrite, SpaceKey, SpaceProject};
 

@@ -281,7 +281,7 @@ pub(in crate::host) struct AgentRunContext<'w, 's> {
     sessions: Query<'w, 's, &'static vmux_ecs::Cwd, With<vmux_session::Session>>,
     pub(super) panes: AgentPanes<'w, 's>,
     tabs: Query<'w, 's, &'static Tab>,
-    settings: Option<Res<'w, vmux_setting::SettingsDocument>>,
+    settings: Option<Res<'w, vmux_feature::settings::SettingsDocument>>,
 }
 
 impl AgentRunContext<'_, '_> {

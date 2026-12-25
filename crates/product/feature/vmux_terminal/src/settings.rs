@@ -4,8 +4,10 @@ use bevy::prelude::*;
 use serde::{Deserialize, Serialize};
 use vmux_ecs::LayoutStartupSet;
 use vmux_feature::manifest::FeatureManifest;
-use vmux_feature::settings::{RawRonFields, SettingsError, SettingsSection, SettingsSectionPlugin};
-use vmux_setting::{DefaultShell, MonospaceFont};
+use vmux_feature::settings::{
+    DefaultShell, MonospaceFont, RawRonFields, SettingsError, SettingsSection,
+    SettingsSectionPlugin,
+};
 
 use crate::platform::{Host, TerminalPlatform};
 use crate::themes::{TerminalColorScheme, TerminalColorSchemes, TerminalColorSchemesManifest};

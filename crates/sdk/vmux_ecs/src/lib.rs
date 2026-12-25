@@ -24,7 +24,7 @@ pub use vmux_time as time;
 
 #[cfg(feature = "contracts")]
 pub use appearance::AppearanceState;
-pub use appearance::{ColorScheme, ResolvedColorScheme, ResolvedScheme};
+pub use appearance::{ColorScheme, ColorSchemeChanged, ResolvedColorScheme, ResolvedScheme};
 #[cfg(all(host, feature = "headless-host"))]
 pub use archive::{
     ArchivedPage, ArchivedPagePosition, ArchivedTabPage, PageArchiveRequest, PaneStep, SplitAxis,

@@ -329,9 +329,10 @@ fn project_statuses(
 mod tests {
     use super::*;
     use bevy_ecs::system::RunSystemOnce;
-    use vmux_api::protocol::{AgentPayload, AgentRequest, AgentRequestId, ServiceMessage};
+    use vmux_api::protocol::{
+        AgentListAgents, AgentPayload, AgentRequest, AgentRequestId, ServiceMessage,
+    };
     use vmux_ecs::service::ServiceInbound;
-    use vmux_team::AgentRenameProfile;
 
     #[test]
     fn promptless_setup_retains_recovery_until_the_agent_is_ready() {
@@ -481,10 +482,7 @@ mod tests {
             .write_message(ServiceInbound(ServiceMessage::AgentRequest {
                 request_id,
                 anchor: None,
-                request: AgentRequest::try_from(AgentPayload(&AgentRenameProfile {
-                    name: "Profile".into(),
-                }))
-                .unwrap(),
+                request: AgentRequest::try_from(AgentPayload(&AgentListAgents)).unwrap(),
             }));
         app.update();
 

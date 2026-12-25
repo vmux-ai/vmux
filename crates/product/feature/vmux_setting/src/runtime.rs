@@ -7,9 +7,10 @@ use bevy_ecs::system::SystemParam;
 use serde_json::{Map, Value};
 use tracing::warn;
 use vmux_ecs::watch::FileWatchPlugin;
-pub use vmux_feature::settings::SettingsLoadSet;
 use vmux_feature::settings::{RawRonFields, SettingsPath, SettingsRegistry, SettingsSectionPlugin};
+pub use vmux_feature::settings::{SettingsDocument, SettingsLoadSet};
 
+use general::ProcessDefaultShell;
 pub use general::{
     AppearanceSettings, ColorScheme, DefaultShell, GeneralSettings, MonospaceFont, UpdateChannel,
 };
@@ -41,7 +42,7 @@ impl Plugin for SettingsRuntimePlugin {
         .add_message::<SettingsReloaded>()
         .init_resource::<SettingsDocument>()
         .init_resource::<SettingsDefaults>()
-        .init_resource::<DefaultShell>()
+        .insert_resource(DefaultShell::from(ProcessDefaultShell))
         .init_resource::<MonospaceFont>()
         .init_resource::<vmux_ecs::AppearanceState>()
         .init_resource::<vmux_command::ResolvedLocale>()
@@ -91,13 +92,6 @@ impl Plugin for SettingsRuntimePlugin {
 pub enum SettingsSyncSet {
     Pull,
     Push,
-}
-
-#[derive(Resource, Clone, Debug, Default, PartialEq)]
-pub struct SettingsDocument {
-    pub values: Map<String, Value>,
-    pub extra_ron: BTreeMap<String, String>,
-    pub pending_push: bool,
 }
 
 #[derive(Resource, Clone, Debug, Default, PartialEq)]

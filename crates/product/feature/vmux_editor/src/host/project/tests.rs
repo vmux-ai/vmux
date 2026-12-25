@@ -55,8 +55,7 @@ impl ProjectPage {
             vmux_project::ProjectPlugin,
             ProjectPagePlugin,
         ))
-        .init_resource::<vmux_setting::AppearanceSettings>()
-        .init_resource::<vmux_space::SpaceConfig>()
+        .init_resource::<vmux_ecs::AppearanceState>()
         .add_message::<RepositoryProvisionCompleted>()
         .add_message::<RepositoryProvisionRequest>()
         .insert_non_send(bevy_cef::prelude::Browsers::default())

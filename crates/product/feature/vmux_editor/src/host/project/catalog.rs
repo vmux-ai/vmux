@@ -35,7 +35,7 @@ impl Plugin for CatalogPlugin {
 
 fn queue(
     mut queries: ProjectPageQueries,
-    settings: Res<vmux_setting::AppearanceSettings>,
+    settings: Res<vmux_ecs::AppearanceState>,
     projects: vmux_ecs::profile::Projects,
     registrations: vmux_project::Registrations,
     wake: Option<Res<JobWake>>,
@@ -129,7 +129,7 @@ fn queue(
 }
 
 fn sync_icons(
-    settings: Res<vmux_setting::AppearanceSettings>,
+    settings: Res<vmux_ecs::AppearanceState>,
     mut pages: Query<(
         Entity,
         &mut vmux_ecs::PageMetadata,

@@ -7,6 +7,7 @@ use vmux_command::CommandBarProjectRoots;
 use vmux_ecs::event::ProjectTreeToggle;
 use vmux_ecs::profile::{ProjectsDirectory, ProjectsRoot};
 use vmux_ecs::{Active, Cwd, Ready, Revision};
+use vmux_feature::settings::SettingsSaveRequest;
 use vmux_git::worktree::CheckoutInfo;
 use vmux_layout::pane::Pane;
 use vmux_layout::tab::{Tab, TabWorkspace, TabWorktree};
@@ -15,7 +16,6 @@ use vmux_project::{
     ArchiveProjectRequest, Project, ProjectChanged, ProjectId, Registered, RemoveProjectRequest,
     Repository, Root, SaveProjectRequest,
 };
-use vmux_setting::SettingsSaveRequest;
 
 use crate::settings::{SpaceConfig, SpaceOverrides, SpaceProject};
 

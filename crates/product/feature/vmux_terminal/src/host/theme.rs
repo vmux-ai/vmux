@@ -5,7 +5,7 @@ use bevy::prelude::*;
 use bevy_cef::prelude::*;
 use vmux_ecs::page::{HandlesPaneFontZoom, PageReady, PaneFontZoomChange, PaneFontZoomRequest};
 use vmux_ecs::{PipelinePlugin, PresentSet};
-use vmux_setting::SettingsSaveRequest;
+use vmux_feature::settings::SettingsSaveRequest;
 
 use crate::settings::{TerminalSettings, TerminalTheme};
 use crate::themes::{TerminalColorScheme, TerminalColorSchemes};
@@ -126,7 +126,7 @@ fn font_size(
 struct TerminalThemeSources<'w, 's> {
     settings: Res<'w, TerminalSettings>,
     schemes: Option<Res<'w, TerminalColorSchemes>>,
-    appearance: Option<Single<'w, 's, &'static vmux_setting::ResolvedColorScheme>>,
+    appearance: Option<Single<'w, 's, &'static vmux_ecs::ResolvedColorScheme>>,
 }
 
 impl TerminalThemeSources<'_, '_> {
@@ -151,7 +151,7 @@ impl TerminalThemeSources<'_, '_> {
         let dark = self
             .appearance
             .as_deref()
-            .map(|scheme| matches!(scheme.0, vmux_setting::ResolvedScheme::Dark))
+            .map(|scheme| matches!(scheme.0, vmux_ecs::ResolvedScheme::Dark))
             .unwrap_or(true);
         let colors = Self::resolve_scheme(schemes, "github-dark", &self.settings.custom_themes)?;
         let counterpart = match dark {

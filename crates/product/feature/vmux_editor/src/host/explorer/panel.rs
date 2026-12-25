@@ -13,7 +13,7 @@ use vmux_ecs::event::{
 };
 use vmux_ecs::page::PageReady;
 use vmux_ecs::store::WorkspaceStoredPlugin;
-use vmux_setting::SettingsSaveRequest;
+use vmux_feature::settings::SettingsSaveRequest;
 
 use crate::{EXPLORER_DEFAULT_WIDTH, EXPLORER_MAX_WIDTH, EXPLORER_MIN_WIDTH, EditorSettings};
 

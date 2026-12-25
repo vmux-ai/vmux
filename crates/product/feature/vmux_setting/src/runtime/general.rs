@@ -1,6 +1,7 @@
 use serde::{Deserialize, Serialize};
 pub use vmux_ecs::ColorScheme;
 use vmux_feature::settings::SettingsSection;
+pub use vmux_feature::settings::{DefaultShell, MonospaceFont};
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Deserialize, Serialize)]
 #[serde(rename_all = "lowercase")]
@@ -63,18 +64,10 @@ impl SettingsSection for AppearanceSettings {
     const KEY: Option<&'static str> = Some("appearance");
 }
 
-#[derive(Clone, Debug, PartialEq, Eq, bevy_ecs::prelude::Resource)]
-pub struct DefaultShell(pub String);
+pub(super) struct ProcessDefaultShell;
 
-impl Default for DefaultShell {
-    fn default() -> Self {
-        Self(std::env::var("SHELL").unwrap_or_else(|_| "/bin/zsh".to_string()))
+impl From<ProcessDefaultShell> for DefaultShell {
+    fn from(_: ProcessDefaultShell) -> Self {
+        Self(std::env::var("SHELL").unwrap_or_else(|_| Self::default().0))
     }
-}
-
-#[derive(Clone, Debug, Default, PartialEq, bevy_ecs::prelude::Resource)]
-pub struct MonospaceFont {
-    pub font_family: String,
-    pub font_size: f32,
-    pub line_height: f32,
 }

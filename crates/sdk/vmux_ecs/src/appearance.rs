@@ -1,6 +1,6 @@
-use bevy_ecs::prelude::Component;
 #[cfg(feature = "contracts")]
 use bevy_ecs::prelude::Resource;
+use bevy_ecs::prelude::{Component, Message};
 use serde::{Deserialize, Serialize};
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Deserialize, Serialize)]
@@ -36,6 +36,9 @@ impl Default for ResolvedColorScheme {
         Self(ResolvedScheme::Dark)
     }
 }
+
+#[derive(Message, Clone, Copy, Debug)]
+pub struct ColorSchemeChanged(pub ResolvedScheme);
 
 #[cfg(feature = "contracts")]
 #[derive(Resource, Clone, Debug, PartialEq, Eq)]

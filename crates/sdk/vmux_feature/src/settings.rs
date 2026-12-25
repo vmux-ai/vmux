@@ -393,6 +393,32 @@ pub struct SettingsLoadSet;
 #[derive(Message, Clone, Copy, Debug, Default)]
 pub struct SettingsSaveRequest;
 
+#[derive(Message, Clone, Copy, Debug, Default)]
+pub struct SettingsReloaded;
+
+#[derive(Resource, Clone, Debug, Default, PartialEq)]
+pub struct SettingsDocument {
+    pub values: Map<String, Value>,
+    pub extra_ron: BTreeMap<String, String>,
+    pub pending_push: bool,
+}
+
+#[derive(Resource, Clone, Debug, PartialEq, Eq)]
+pub struct DefaultShell(pub String);
+
+impl Default for DefaultShell {
+    fn default() -> Self {
+        Self("/bin/zsh".to_string())
+    }
+}
+
+#[derive(Resource, Clone, Debug, Default, PartialEq)]
+pub struct MonospaceFont {
+    pub font_family: String,
+    pub font_size: f32,
+    pub line_height: f32,
+}
+
 #[derive(Resource, Default, Clone)]
 pub struct SettingsRegistry {
     pub entries: Vec<SettingsSectionDescriptor>,

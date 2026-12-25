@@ -8,13 +8,13 @@ use vmux_ecs::page::PageReady;
 use vmux_ecs::profile::ActiveProfileQuery;
 use vmux_ecs::ui::UiIpcReady;
 use vmux_ecs::{UiState, UiStateWrite};
+use vmux_feature::settings::SettingsSaveRequest;
 use vmux_layout::projection::SpacesProjection;
 use vmux_layout::space::{FocusedSpace, Space, SpaceId, SpaceOfPane};
 use vmux_layout::state::LayoutUiState;
 use vmux_layout::tab::Tab;
 use vmux_layout::window::WindowScope;
 use vmux_layout::{LayoutCef, LayoutUiStateUpdates};
-use vmux_setting::SettingsSaveRequest;
 
 use crate::settings::{SpaceConfigRead, SpaceConfigWrite};
 
