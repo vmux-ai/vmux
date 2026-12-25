@@ -50,7 +50,7 @@ impl WorkspaceProbe {
         app.add_plugins((
             MinimalPlugins,
             TestCorePlugins,
-            vmux_job::JobsPlugin,
+            vmux_worktree::JobsPlugin,
             crate::worktree::CheckoutPlugin,
             PageContextPlugin,
         ))
@@ -197,7 +197,7 @@ fn project_activation_updates_the_owning_tab_workspace() {
         vmux_ecs::time::TimePlugin,
         vmux_ecs::OperationPlugin,
         vmux_ecs::UiIpcPlugin,
-        vmux_job::JobsPlugin,
+        vmux_worktree::JobsPlugin,
         crate::worktree::CheckoutPlugin,
         PageContextPlugin,
     ))
@@ -250,7 +250,7 @@ fn branch_activation_switches_the_tab_to_the_selected_checkout() {
         vmux_ecs::time::TimePlugin,
         vmux_ecs::OperationPlugin,
         vmux_ecs::UiIpcPlugin,
-        vmux_job::JobsPlugin,
+        vmux_worktree::JobsPlugin,
         crate::worktree::CheckoutPlugin,
         PageContextPlugin,
     ))
@@ -303,7 +303,7 @@ fn same_frame_branch_activations_keep_only_the_latest_selection() {
         vmux_ecs::time::TimePlugin,
         vmux_ecs::OperationPlugin,
         vmux_ecs::UiIpcPlugin,
-        vmux_job::JobsPlugin,
+        vmux_worktree::JobsPlugin,
         crate::worktree::CheckoutPlugin,
         PageContextPlugin,
     ))
@@ -368,7 +368,7 @@ fn failed_branch_activation_rolls_back_the_pending_selection() {
         vmux_ecs::time::TimePlugin,
         vmux_ecs::OperationPlugin,
         vmux_ecs::UiIpcPlugin,
-        vmux_job::JobsPlugin,
+        vmux_worktree::JobsPlugin,
         crate::worktree::CheckoutPlugin,
         PageContextPlugin,
     ))
@@ -518,7 +518,7 @@ fn project_activation_notifies_only_git_pages_in_the_tab() {
         vmux_ecs::time::TimePlugin,
         vmux_ecs::OperationPlugin,
         vmux_ecs::UiIpcPlugin,
-        vmux_job::JobsPlugin,
+        vmux_worktree::JobsPlugin,
         crate::worktree::CheckoutPlugin,
         PageContextPlugin,
     ))

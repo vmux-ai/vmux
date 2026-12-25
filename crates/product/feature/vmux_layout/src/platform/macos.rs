@@ -1,8 +1,4 @@
 #[cfg(feature = "host")]
-use std::fs::{File, Metadata, OpenOptions};
-#[cfg(feature = "host")]
-use std::io;
-#[cfg(feature = "host")]
 use std::mem::transmute;
 
 #[cfg(feature = "host")]
@@ -13,8 +9,6 @@ use bevy::winit::WINIT_WINDOWS;
 use raw_window_handle::{HasWindowHandle, RawWindowHandle};
 
 use super::LayoutPlatform;
-#[cfg(feature = "host")]
-use super::unix::Host as UnixHost;
 
 #[cfg(feature = "host")]
 unsafe extern "C" {
@@ -25,26 +19,6 @@ unsafe extern "C" {
 pub(crate) struct Host;
 
 impl LayoutPlatform for Host {
-    #[cfg(feature = "host")]
-    fn metadata_identity(metadata: &Metadata) -> Option<(u64, u64)> {
-        UnixHost::metadata_identity(metadata)
-    }
-
-    #[cfg(feature = "host")]
-    fn apply_regular_read_flags(options: &mut OpenOptions) {
-        UnixHost::apply_regular_read_flags(options);
-    }
-
-    #[cfg(feature = "host")]
-    fn try_lock_exclusive(file: &File) -> io::Result<bool> {
-        UnixHost::try_lock_exclusive(file)
-    }
-
-    #[cfg(feature = "host")]
-    fn file_descriptor_id(file: &File) -> Option<String> {
-        UnixHost::file_descriptor_id(file)
-    }
-
     #[cfg(feature = "host")]
     fn default_window_background() -> Color {
         Color::NONE

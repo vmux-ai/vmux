@@ -192,7 +192,7 @@ fn an_interrupted_restore_with_a_ready_checkout_releases_deferred_page_open() {
             MinimalPlugins,
             vmux_ecs::time::TimePlugin,
             vmux_ecs::OperationPlugin,
-            vmux_job::JobsPlugin,
+            vmux_worktree::JobsPlugin,
             WorktreePlugin,
         ))
         .insert_resource(ManagedWorktreeRoot(managed.path().to_path_buf()));
@@ -267,7 +267,7 @@ fn reconcile_recovers_missing_worktree_without_dropping_metadata() {
     app.add_plugins((
         vmux_ecs::time::TimePlugin,
         vmux_ecs::OperationPlugin,
-        vmux_job::JobsPlugin,
+        vmux_worktree::JobsPlugin,
         WorktreePlugin,
     ))
     .insert_resource(ManagedWorktreeRoot(managed_root.path().to_path_buf()));
@@ -341,7 +341,7 @@ fn reconcile_keeps_metadata_when_recovery_fails() {
     app.add_plugins((
         vmux_ecs::time::TimePlugin,
         vmux_ecs::OperationPlugin,
-        vmux_job::JobsPlugin,
+        vmux_worktree::JobsPlugin,
         WorktreePlugin,
     ));
     let tab = app
@@ -450,7 +450,7 @@ fn restore_reconciles_at_most_one_worktree_per_frame() {
         .add_plugins((
             vmux_ecs::time::TimePlugin,
             vmux_ecs::OperationPlugin,
-            vmux_job::JobsPlugin,
+            vmux_worktree::JobsPlugin,
             WorktreePlugin,
         ));
     for activation in [first, second] {

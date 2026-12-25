@@ -20,7 +20,6 @@ pub mod apply;
 pub mod archive;
 mod bookmark_bridge;
 pub mod cef;
-mod checkout;
 mod command;
 pub mod contract;
 pub mod hosted_page;

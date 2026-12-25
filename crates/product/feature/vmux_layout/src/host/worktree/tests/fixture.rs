@@ -56,7 +56,7 @@ impl CheckoutFixture {
         app.add_plugins((
             MinimalPlugins,
             TestCorePlugins,
-            vmux_job::JobsPlugin,
+            vmux_worktree::JobsPlugin,
             CheckoutPlugin,
         ));
         let target = app.world_mut().spawn(Tab::default()).id();

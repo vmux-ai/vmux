@@ -543,6 +543,12 @@ tier = "sdk"
 in_sdk_closure = true
 
 [[publish.crates]]
+name = "vmux_worktree"
+dir = "crates/sdk/vmux_worktree"
+tier = "sdk"
+in_sdk_closure = true
+
+[[publish.crates]]
 name = "vmux_sdk"
 dir = "crates/sdk/vmux_sdk"
 tier = "sdk"

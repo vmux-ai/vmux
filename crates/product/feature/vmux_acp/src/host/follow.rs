@@ -17,9 +17,9 @@ use vmux_ecs::{
 };
 use vmux_layout::OpenBesideRequest;
 use vmux_layout::active_pane::ActivatePane;
-use vmux_layout::worktree::{TabDirectoryObservationKind, TabDirectoryObserved};
 use vmux_path::FileUrl;
 use vmux_session::{LiveViewPolicy, Session, SessionId};
+use vmux_worktree::{TabDirectoryObservationKind, TabDirectoryObserved};
 
 use super::follow_layout::AgentFileLayout;
 use crate::host::event::{AcpTerminalCreated, CommandOrigin};

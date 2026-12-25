@@ -34,9 +34,9 @@ impl IdentityFixture {
                 TestCorePlugins,
                 vmux_ecs::agent::AgentRequestDispatchPlugin,
                 vmux_feature::RegistryPlugin,
-                vmux_layout::worktree::JobsPlugin,
+                vmux_worktree::JobsPlugin,
                 vmux_feature::command::CommandRuntimePlugin,
-                vmux_layout::worktree::CheckoutPlugin,
+                vmux_worktree::CheckoutPlugin,
             ),
             SpacePlugin,
         ))

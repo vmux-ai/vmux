@@ -4,10 +4,12 @@ use bevy::ecs::system::SystemParam;
 use bevy::prelude::*;
 use vmux_ecs::CascadeRemovePlugin;
 use vmux_git::worktree::CheckoutInfo;
+use vmux_worktree::fingerprint::CheckoutFingerprint;
 
 use super::reconcile::ReconcileFinishSet;
-use super::{TabDirectoryRebindSet, TabWorktreeReady};
-use crate::platform::fingerprint::CheckoutFingerprint;
+use super::{
+    TabDirectoryObservationKind, TabDirectoryObserved, TabDirectoryRebindSet, TabWorktreeReady,
+};
 use crate::tab::{Tab, TabWorkspace, TabWorktree, TabWorktreeUnavailable};
 
 pub(super) struct ObservationPlugin;
@@ -27,19 +29,6 @@ impl Plugin for ObservationPlugin {
                     .after(ReconcileFinishSet),
             );
     }
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum TabDirectoryObservationKind {
-    Read,
-    Edit,
-}
-
-#[derive(Message, Clone, Debug, PartialEq, Eq)]
-pub struct TabDirectoryObserved {
-    pub tab: Entity,
-    pub path: PathBuf,
-    pub kind: TabDirectoryObservationKind,
 }
 
 #[derive(Component, Default)]

@@ -51,6 +51,35 @@ fn vmux_layout_only_depends_on_allowlisted_sibling_feature_crates() {
 }
 
 #[test]
+fn vmux_layout_does_not_own_checkout_implementation_or_worktree_storage() {
+    let root = Workspace::current().0;
+    let layout_root = root.join("crates/product/feature/vmux_layout");
+    for forbidden in [
+        "src/host/checkout.rs",
+        "src/host/checkout",
+        "src/storage.rs",
+        "src/fingerprint.rs",
+    ] {
+        assert!(
+            !layout_root.join(forbidden).exists(),
+            "vmux_layout must not reintroduce `{forbidden}`; worktree checkout lifecycle and storage live in crates/sdk/vmux_worktree (VMX-1002)"
+        );
+    }
+    let manifest = std::fs::read_to_string(layout_root.join("Cargo.toml"))
+        .expect("read vmux_layout/Cargo.toml");
+    let forbidden_deps: BTreeSet<String> = ["sha2", "vmux_job"]
+        .into_iter()
+        .map(str::to_string)
+        .collect();
+    let found = manifest_sibling_feature_deps(&manifest, &forbidden_deps);
+    assert!(
+        found.is_empty(),
+        "vmux_layout/Cargo.toml must not reintroduce checkout-only dependencies {:?} (VMX-1002)",
+        found
+    );
+}
+
+#[test]
 fn layout_sibling_dep_guard_rejects_new_sibling_deps_and_stale_allowlist_entries() {
     let allowed: BTreeSet<String> = ["vmux_command", "vmux_input", "vmux_tool"]
         .into_iter()

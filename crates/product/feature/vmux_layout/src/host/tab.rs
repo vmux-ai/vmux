@@ -18,6 +18,7 @@ use vmux_ecs::store::{SchemaPlugin, WorkspaceStore};
 pub use vmux_ecs::workspace::TabCommandSet;
 use vmux_ecs::{LastActivatedAt, Order};
 use vmux_flex::prelude::*;
+pub use vmux_worktree::{TabWorkspace, TabWorktree, TabWorktreeUnavailable};
 
 use super::{command::LayoutRequestSet, target::SiblingDirection};
 
@@ -147,31 +148,6 @@ impl TabSiblings<'_> {
         };
         (next != active).then_some(next)
     }
-}
-
-#[derive(Component, Reflect, Default, Clone, Debug, PartialEq, Eq)]
-#[reflect(Component)]
-#[type_path = "vmux_desktop::layout::tab"]
-#[require(Save)]
-pub struct TabWorkspace {
-    pub project_dir: String,
-}
-
-#[derive(Component, Reflect, Default, Clone, Debug, PartialEq, Eq)]
-#[reflect(Component)]
-#[type_path = "vmux_desktop::layout::tab"]
-#[require(Save)]
-pub struct TabWorktree {
-    pub repo_root: String,
-    #[reflect(default)]
-    pub checkout_dir: String,
-    pub branch: String,
-    pub base_ref: String,
-}
-
-#[derive(Component, Clone, Debug, PartialEq, Eq)]
-pub struct TabWorktreeUnavailable {
-    pub message: String,
 }
 
 #[derive(Component, Reflect, Default)]

@@ -7,9 +7,9 @@ use vmux_ecs::agent::{AgentCommandResponse, AgentRequestReady};
 use vmux_ecs::service::ServiceConnected;
 use vmux_ecs::{Cwd, EntityTarget};
 use vmux_layout::tab::{Tab, TabWorkspace, TabWorktree};
-use vmux_layout::worktree::ManagedWorktreeRoot;
 use vmux_session::{Session, SessionId};
 use vmux_test::{TestCorePlugins, TestTempDir};
+use vmux_worktree::ManagedWorktreeRoot;
 
 use super::*;
 
@@ -61,10 +61,10 @@ impl WorkspaceFixture {
                 bevy_app::TaskPoolPlugin::default(),
                 bevy_time::TimePlugin,
                 TestCorePlugins,
-                vmux_layout::worktree::JobsPlugin,
+                vmux_worktree::JobsPlugin,
             ),
             vmux_ecs::agent::AgentRequestDispatchPlugin,
-            vmux_layout::worktree::CheckoutPlugin,
+            vmux_worktree::CheckoutPlugin,
             AgentWorkspaceRequestPlugin,
         ))
         .init_resource::<SpaceConfig>()

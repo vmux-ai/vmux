@@ -4,7 +4,7 @@ use bevy::prelude::*;
 use vmux_ecs::Cwd;
 use vmux_git::worktree::WorktreeCommand;
 
-use crate::host::checkout::{
+use vmux_worktree::io::{
     BlockingResultData, BlockingResultFilter, Canonicalize, CanonicalizeOutcome, Identify,
     IdentifyOutcome, RunCommand, RunCommandOutcome,
 };
