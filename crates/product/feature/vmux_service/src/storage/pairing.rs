@@ -1,4 +1,4 @@
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 use super::file::{PrivateFile, RemoteFs};
 use crate::remote::pairing::{PairingInfo, PersistedRelay, PreparedPairing, Relay};
@@ -126,30 +126,6 @@ impl RelayStorage {
         })
         .map(Some)
         .map_err(|error| error.to_string())
-    }
-
-    pub(crate) fn wait_for_pairing(
-        &self,
-        relay_token: &str,
-        pairing_token: &str,
-        timeout: Duration,
-    ) -> std::io::Result<String> {
-        let deadline = Instant::now() + timeout;
-        loop {
-            if let Some(pairing) = self
-                .pairing(relay_token, pairing_token)
-                .map_err(std::io::Error::other)?
-            {
-                return Ok(pairing.url);
-            }
-            if Instant::now() >= deadline {
-                return Err(std::io::Error::new(
-                    std::io::ErrorKind::TimedOut,
-                    format!("{} has not registered this desktop yet", self.0.url()),
-                ));
-            }
-            std::thread::sleep(Duration::from_millis(100));
-        }
     }
 }
 
