@@ -10,8 +10,8 @@ use vmux_job::{
 };
 
 use super::db::AccountDb;
-use crate::platform::{AccountPlatform, Host};
-use crate::{DirectoryObservation, Loaded};
+use crate::Loaded;
+use crate::storage::LocalAccountStorage;
 
 pub(super) struct LocalReadPlugin;
 
@@ -87,7 +87,6 @@ fn submit(
     mut submit: BlockingSubmit,
     mut commands: Commands,
 ) {
-    const MAX_NAME: u64 = 8192;
     for (entity, job, parent, state) in &pending {
         if !matches!(state, OperationState::Pending | OperationState::Running) {
             commands.entity(entity).try_remove::<ReadJob>();
@@ -99,71 +98,12 @@ fn submit(
                 if cancel.is_canceled() {
                     return Err("account IO canceled".into());
                 }
-                std::fs::create_dir_all(&data).map_err(|e| e.to_string())?;
+                let storage = LocalAccountStorage(&data);
+                storage.ensure_root()?;
                 let conn =
                     Connection::open(data.join("accounts.sqlite")).map_err(|e| e.to_string())?;
                 let (generation, records) = AccountReader(conn).load(&cancel)?;
-                let mut directories = Vec::new();
-                let entries = match std::fs::read_dir(data.join("profiles")) {
-                    Ok(entries) => Some(entries),
-                    Err(e) if e.kind() == std::io::ErrorKind::NotFound => None,
-                    Err(e) => return Err(e.to_string()),
-                };
-                for entry in entries.into_iter().flatten() {
-                    if cancel.is_canceled() {
-                        return Err("account IO canceled".into());
-                    }
-                    let entry = entry.map_err(|e| e.to_string())?;
-                    if !entry.file_type().map_err(|e| e.to_string())?.is_dir() {
-                        continue;
-                    }
-                    if directories.len() >= 4096 {
-                        return Err("profile directory count exceeds limit".into());
-                    }
-                    let Ok(id) = entry.file_name().into_string() else {
-                        continue;
-                    };
-                    if id.starts_with('.') || vmux_profile::Profile::named(&id).id() != id {
-                        continue;
-                    }
-                    let path = entry.path().join("display_name");
-                    let name = match std::fs::symlink_metadata(&path) {
-                        Ok(meta) => {
-                            if !meta.is_file()
-                                || meta.file_type().is_symlink()
-                                || meta.len() > MAX_NAME
-                            {
-                                return Err("invalid legacy profile name file".into());
-                            }
-                            let mut options = std::fs::OpenOptions::new();
-                            options.read(true);
-                            Host::apply_regular_read_flags(&mut options);
-                            match options.open(&path) {
-                                Ok(file) => {
-                                    let opened = file.metadata().map_err(|e| e.to_string())?;
-                                    if !opened.file_type().is_file() || opened.len() > MAX_NAME {
-                                        return Err("invalid legacy profile name file".into());
-                                    }
-                                    let mut bytes = Vec::with_capacity(opened.len() as usize);
-                                    std::io::Read::read_to_end(
-                                        &mut std::io::Read::take(file, MAX_NAME + 1),
-                                        &mut bytes,
-                                    )
-                                    .map_err(|e| e.to_string())?;
-                                    if bytes.len() as u64 > MAX_NAME {
-                                        return Err("invalid legacy profile name file".into());
-                                    }
-                                    Some(String::from_utf8(bytes).map_err(|e| e.to_string())?)
-                                }
-                                Err(e) if e.kind() == std::io::ErrorKind::NotFound => None,
-                                Err(e) => return Err(e.to_string()),
-                            }
-                        }
-                        Err(e) if e.kind() == std::io::ErrorKind::NotFound => None,
-                        Err(e) => return Err(e.to_string()),
-                    };
-                    directories.push(DirectoryObservation { id, name });
-                }
+                let directories = storage.observe_profile_directories(&cancel)?;
                 Ok(Loaded {
                     generation,
                     records,

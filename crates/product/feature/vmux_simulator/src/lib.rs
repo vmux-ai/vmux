@@ -24,3 +24,5 @@ pub mod ui;
 mod host;
 #[cfg(feature = "host")]
 mod platform;
+#[cfg(feature = "host")]
+mod storage;

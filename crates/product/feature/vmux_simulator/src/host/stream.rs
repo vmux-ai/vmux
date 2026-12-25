@@ -1,10 +1,11 @@
 use super::device::{Axe, SimulatorDevice};
 use crate::platform::{Host, SimulatorPlatform};
+use crate::storage::axe::AxeProcess;
 use bevy_ecs::prelude::*;
 use std::io::{self, Read, Write};
 use std::net::{TcpListener, TcpStream};
-use std::path::PathBuf;
-use std::process::{Child, ChildStdout, Stdio};
+use std::path::Path;
+use std::process::{Child, ChildStdout};
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Condvar, Mutex};
 use std::time::{Duration, Instant};
@@ -72,7 +73,7 @@ impl CaptureProcess<'_> {
     const SCALE: &'static str = "0.5";
 
     fn start(
-        axe: &PathBuf,
+        axe: &Path,
         device: &SimulatorDevice,
         layout: BgraFrameLayout,
     ) -> io::Result<(SharedStream, Arc<Mutex<Option<Child>>>)> {
@@ -95,18 +96,8 @@ impl CaptureProcess<'_> {
         Ok((SharedStream { frames }, capture))
     }
 
-    fn spawn_bgra(axe: &PathBuf, device: &SimulatorDevice) -> io::Result<(Child, ChildStdout)> {
-        let mut child = std::process::Command::new(axe)
-            .args(["stream-video", "--udid", &device.udid])
-            .args(["--format", "bgra"])
-            .args(["--scale", Self::SCALE])
-            .stdout(Stdio::piped())
-            .stderr(Stdio::null())
-            .spawn()?;
-        let stdout = child.stdout.take().ok_or_else(|| {
-            io::Error::other("simulator capture process did not provide a stdout pipe")
-        })?;
-        Ok((child, stdout))
+    fn spawn_bgra(axe: &Path, device: &SimulatorDevice) -> io::Result<(Child, ChildStdout)> {
+        AxeProcess(axe).spawn_stream(&device.udid, Self::SCALE)
     }
 
     fn read_bgra(
@@ -500,6 +491,7 @@ struct EncodedFrameState {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::path::PathBuf;
 
     #[test]
     fn bgra_layout_matches_core_video_stride_alignment() {

@@ -4,13 +4,9 @@ use bevy_app::{App, Plugin, Update};
 use bevy_ecs::prelude::*;
 use vmux_ecs::{Operation, OperationState};
 use vmux_job::{BlockingSubmit, BlockingTaskPlugin, BlockingTaskRunning, JobSet, Lane};
-use vmux_path::{AtomicFile, BoundedFile};
 
-use crate::model::{
-    CrashReport, CrashReportFormat, CrashReportSummary, EncodedCrashReport, ScrubbedCrashReport,
-};
-
-const MAX_CRASH_REPORT_BYTES: u64 = 4 * 1024 * 1024;
+use crate::model::{CrashReport, CrashReportFormat, CrashReportSummary};
+use crate::storage::reports::CrashReportStore;
 
 pub(crate) struct CrashJobsPlugin;
 
@@ -102,76 +98,11 @@ fn submit_write(
         }
         let job = job.clone();
         if submit.spawn(entity, Lane::Short, move || {
-            let result = (|| -> Result<WrittenReport, String> {
-                let home_dir = vmux_path::UserHome::current()
-                    .map(|home| home.as_path().to_string_lossy().into_owned());
-                let scrubbed = ScrubbedCrashReport::from((job.report, home_dir.as_deref())).0;
-                let encoded = EncodedCrashReport::try_from((&scrubbed, job.format))?;
-                std::fs::create_dir_all(&job.report_dir).map_err(|error| error.to_string())?;
-                let mut safe_id = String::with_capacity(scrubbed.report_id.len());
-                for ch in scrubbed.report_id.chars() {
-                    if ch.is_ascii_alphanumeric() || matches!(ch, '-' | '_') {
-                        safe_id.push(ch);
-                    } else {
-                        safe_id.push('_');
-                    }
-                }
-                if safe_id.is_empty() {
-                    safe_id.push_str("crash");
-                }
-                let ext = match job.format {
-                    CrashReportFormat::Json => "json",
-                    CrashReportFormat::Ron => "ron",
-                };
-                let path = job.report_dir.join(format!("{safe_id}.{ext}"));
-                AtomicFile::write_private(&path, encoded.payload.as_bytes())
-                    .map_err(|error| error.to_string())?;
-                let entries =
-                    std::fs::read_dir(&job.report_dir).map_err(|error| error.to_string())?;
-                let mut summaries = Vec::new();
-                for entry in entries.flatten() {
-                    let entry_path = entry.path();
-                    let format = match entry_path.extension().and_then(|ext| ext.to_str()) {
-                        Some("json") => CrashReportFormat::Json,
-                        Some("ron") => CrashReportFormat::Ron,
-                        _ => continue,
-                    };
-                    let Ok(payload) =
-                        BoundedFile::read_regular_to_string(&entry_path, MAX_CRASH_REPORT_BYTES)
-                    else {
-                        continue;
-                    };
-                    let encoded = EncodedCrashReport { format, payload };
-                    let Ok(report) = CrashReport::try_from(&encoded) else {
-                        continue;
-                    };
-                    summaries.push(CrashReportSummary {
-                        report_id: report.report_id,
-                        path: entry_path,
-                        app_name: report.app_name,
-                        app_version: report.app_version,
-                        message: report.message,
-                        timestamp_unix_secs: report.timestamp_unix_secs,
-                    });
-                }
-                summaries.sort_by(|left, right| {
-                    right
-                        .timestamp_unix_secs
-                        .cmp(&left.timestamp_unix_secs)
-                        .then_with(|| right.report_id.cmp(&left.report_id))
-                        .then_with(|| right.path.cmp(&left.path))
-                });
-                if summaries.len() > job.max_retained_reports {
-                    for evicted in summaries.drain(job.max_retained_reports..) {
-                        let _ = std::fs::remove_file(&evicted.path);
-                    }
-                }
-                Ok(WrittenReport {
-                    report_id: scrubbed.report_id,
-                    path,
-                    retained_reports: summaries,
-                })
-            })();
+            let result = CrashReportStore(&job.report_dir).write(
+                job.max_retained_reports,
+                job.format,
+                job.report,
+            );
             WriteReportOutcome(result)
         }) {
             commands
@@ -199,54 +130,7 @@ fn submit_scan(
         }
         let job = job.clone();
         if submit.spawn(entity, Lane::Short, move || {
-            let result = (|| -> Result<ScannedReports, String> {
-                if !job.report_dir.exists() {
-                    return Ok(ScannedReports {
-                        reports: Vec::new(),
-                    });
-                }
-                let entries =
-                    std::fs::read_dir(&job.report_dir).map_err(|error| error.to_string())?;
-                let mut summaries = Vec::new();
-                for entry in entries.flatten() {
-                    let path = entry.path();
-                    let format = match path.extension().and_then(|ext| ext.to_str()) {
-                        Some("json") => CrashReportFormat::Json,
-                        Some("ron") => CrashReportFormat::Ron,
-                        _ => continue,
-                    };
-                    let Ok(payload) =
-                        BoundedFile::read_regular_to_string(&path, MAX_CRASH_REPORT_BYTES)
-                    else {
-                        continue;
-                    };
-                    let encoded = EncodedCrashReport { format, payload };
-                    let Ok(report) = CrashReport::try_from(&encoded) else {
-                        continue;
-                    };
-                    summaries.push(CrashReportSummary {
-                        report_id: report.report_id,
-                        path,
-                        app_name: report.app_name,
-                        app_version: report.app_version,
-                        message: report.message,
-                        timestamp_unix_secs: report.timestamp_unix_secs,
-                    });
-                }
-                summaries.sort_by(|left, right| {
-                    right
-                        .timestamp_unix_secs
-                        .cmp(&left.timestamp_unix_secs)
-                        .then_with(|| right.report_id.cmp(&left.report_id))
-                        .then_with(|| right.path.cmp(&left.path))
-                });
-                if summaries.len() > job.max_retained_reports {
-                    for evicted in summaries.drain(job.max_retained_reports..) {
-                        let _ = std::fs::remove_file(&evicted.path);
-                    }
-                }
-                Ok(ScannedReports { reports: summaries })
-            })();
+            let result = CrashReportStore(&job.report_dir).scan(job.max_retained_reports);
             ScanReportsOutcome(result)
         }) {
             commands
@@ -274,30 +158,7 @@ fn submit_purge(
         }
         let job = job.clone();
         if submit.spawn(entity, Lane::Short, move || {
-            let result = (|| -> Result<PurgedReports, String> {
-                if !job.report_dir.exists() {
-                    return Ok(PurgedReports);
-                }
-                let entries =
-                    std::fs::read_dir(&job.report_dir).map_err(|error| error.to_string())?;
-                for entry in entries.flatten() {
-                    let path = entry.path();
-                    let is_report = matches!(
-                        path.extension().and_then(|ext| ext.to_str()),
-                        Some("json" | "ron")
-                    );
-                    if !is_report {
-                        continue;
-                    }
-                    if let Ok(meta) = std::fs::symlink_metadata(&path)
-                        && !meta.file_type().is_symlink()
-                        && meta.file_type().is_file()
-                    {
-                        let _ = std::fs::remove_file(&path);
-                    }
-                }
-                Ok(PurgedReports)
-            })();
+            let result = CrashReportStore(&job.report_dir).purge();
             PurgeReportsOutcome(result)
         }) {
             commands

@@ -1,5 +1,5 @@
-use std::path::PathBuf;
-use std::process::{Child, Command, Stdio};
+use std::path::{Path, PathBuf};
+use std::process::Child;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
@@ -26,6 +26,7 @@ use crate::event::{
     SimulatorRecordToggleRequest, SimulatorSaveBaselineRequest, SimulatorVisualDiffRequest,
 };
 use crate::platform::{Host, SimulatorPlatform};
+use crate::storage::simctl::SimctlProcess;
 
 pub(super) struct SimulatorMediaPlugin;
 
@@ -194,31 +195,7 @@ fn on_record_toggle(
     }
     commands.entity(entity).insert(RecordStartPending);
     let path = PathBuf::from(TempMediaPath("recording", "mp4"));
-    let raw = path.to_string_lossy();
-    let started = if raw.is_empty() || raw.starts_with('-') {
-        Err("invalid simulator recording output path".to_string())
-    } else if let Some(parent) = path.parent().filter(|p| !p.as_os_str().is_empty())
-        && let Err(error) = std::fs::create_dir_all(parent)
-    {
-        Err(format!("could not create recording directory: {error}"))
-    } else {
-        Command::new("xcrun")
-            .args([
-                "simctl",
-                "io",
-                &device.udid,
-                "recordVideo",
-                "--codec=h264",
-                "--force",
-                "--",
-            ])
-            .arg(&path)
-            .stdin(Stdio::null())
-            .stdout(Stdio::null())
-            .stderr(Stdio::null())
-            .spawn()
-            .map_err(|error| format!("could not start simulator video recording: {error}"))
-    };
+    let started = SimctlProcess(Path::new("xcrun")).start_recording(&device.udid, &path);
     match started {
         Ok(child) => {
             commands.entity(entity).insert(SimulatorRecordingState {

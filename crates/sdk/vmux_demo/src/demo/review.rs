@@ -1,8 +1,6 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt;
-use std::fs;
 use std::path::{Path, PathBuf};
-use std::process::Command;
 
 use bevy_app::{App, Plugin, Update};
 use bevy_ecs::prelude::*;
@@ -11,6 +9,7 @@ use vmux_path::{AtomicFile, BoundedFile};
 
 use super::spec::ScenarioCatalog;
 use super::sync::RecordedDemo;
+use crate::storage::review::{KeyframeExtractor, ReviewDirectory};
 
 pub const REVIEW_PACK_FILE_NAME: &str = "review-pack.json";
 
@@ -288,14 +287,14 @@ impl
         let poster_str = poster.map(|p| p.display().to_string());
         let dir = ctx.out.join("keyframes").join(&demo.slug);
         if video.is_some() {
-            fs::create_dir_all(&dir)
-                .map_err(|e| DemoReviewError::Io(dir.clone(), e.to_string()))?;
+            ReviewDirectory(&dir).create_all()?;
         }
         let bin = ctx
             .req
             .ffmpeg_bin
             .as_deref()
             .unwrap_or_else(|| Path::new("ffmpeg"));
+        let extractor = KeyframeExtractor(bin);
         let (mut available, mut frames) = (true, Vec::with_capacity(demo.chapters.len()));
         for (idx, ch) in demo.chapters.iter().enumerate() {
             let chapter_index = idx + 1;
@@ -303,41 +302,11 @@ impl
                 None => (poster_str.clone(), false),
                 Some(vp) => {
                     let dst = dir.join(format!("chapter-{chapter_index:02}.jpg"));
-                    let ss = format!("{:.3}", ch.start_sec.max(0.0));
-                    let out = Command::new(bin)
-                        .args(["-y", "-loglevel", "error", "-ss", &ss, "-i"])
-                        .arg(vp)
-                        .args(["-frames:v", "1", "-q:v", "2"])
-                        .arg(&dst)
-                        .output();
-                    match out {
-                        Ok(o) if o.status.success() && dst.is_file() => {
-                            (Some(dst.display().to_string()), true)
-                        }
-                        Ok(o) => {
-                            let s = String::from_utf8_lossy(&o.stderr).trim().to_owned();
-                            let d = if s.is_empty() {
-                                format!("exit {}", o.status.code().unwrap_or(1))
-                            } else {
-                                s
-                            };
-                            return Err(DemoReviewError::FfmpegFailed(
-                                demo.slug.clone(),
-                                chapter_index,
-                                d,
-                            ));
-                        }
-                        Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
-                            available = false;
-                            (poster_str.clone(), false)
-                        }
-                        Err(e) => {
-                            return Err(DemoReviewError::FfmpegFailed(
-                                demo.slug.clone(),
-                                chapter_index,
-                                e.to_string(),
-                            ));
-                        }
+                    if extractor.extract(&demo.slug, chapter_index, ch.start_sec, vp, &dst)? {
+                        (Some(dst.display().to_string()), true)
+                    } else {
+                        available = false;
+                        (poster_str.clone(), false)
                     }
                 }
             };
@@ -462,7 +431,7 @@ impl TryFrom<&DemoReviewRequest> for DemoReviewPack {
                 return Err(DemoReviewError::UnknownSlug(slug.to_owned()));
             }
         }
-        fs::create_dir_all(&out).map_err(|e| DemoReviewError::Io(out.clone(), e.to_string()))?;
+        ReviewDirectory(&out).create_all()?;
         let (mut ffmpeg_available, mut demos, mut screenshots) = (true, Vec::new(), Vec::new());
         for d in all_demos
             .iter()
@@ -479,8 +448,7 @@ impl TryFrom<&DemoReviewRequest> for DemoReviewPack {
             .filter(|s| selected.is_empty() || selected.contains(s.slug.as_str()))
         {
             let path = res(Path::new(&s.output));
-            let meta = fs::metadata(&path).ok();
-            let exists = meta.as_ref().is_some_and(|m| m.is_file());
+            let (exists, bytes) = ReviewDirectory(&path).file_info();
             if !exists && selected.contains(s.slug.as_str()) {
                 return Err(DemoReviewError::MissingMedia {
                     slug: s.slug.clone(),
@@ -493,7 +461,7 @@ impl TryFrom<&DemoReviewRequest> for DemoReviewPack {
                 url: s.url.clone(),
                 output_path: path.display().to_string(),
                 exists,
-                bytes: meta.map_or(0, |m| m.len()),
+                bytes,
             });
         }
         let pack_path = out.join(REVIEW_PACK_FILE_NAME);
@@ -528,6 +496,7 @@ fn execute(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::fs;
     use std::os::unix::fs::PermissionsExt;
 
     #[test]

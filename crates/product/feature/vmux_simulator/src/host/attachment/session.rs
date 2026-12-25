@@ -8,11 +8,10 @@ use super::{
     Points, SessionSet,
 };
 use crate::platform::{HidBrokerPlatform, Host};
+use crate::storage::axe::{AxeProcess, AxeScreenshot};
 use crate::url::SimulatorRoute;
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
-use std::process::{Command, Stdio};
-use std::time::Duration;
 use vmux_ecs::page::PageReady;
 use vmux_ecs::{
     EntityTarget, JobWake, OperationCompleted, OperationState, OperationTarget, PageMetadata,
@@ -70,16 +69,9 @@ fn read_points(
         let wake = wake.as_deref().map(|wake: &JobWake| wake.0.clone());
         let task = NativeTask::spawn(
             async move {
-                let points = (|| {
-                    let output = Command::new(&axe)
-                        .args(["describe-ui", "--udid", &udid])
-                        .output()
-                        .ok()?;
-                    if !output.status.success() {
-                        return None;
-                    }
-                    Option::<(f32, f32)>::from(AccessibilityTree(&output.stdout))
-                })();
+                let points = AxeProcess(&axe)
+                    .describe_ui(&udid)
+                    .and_then(|stdout| Option::<(f32, f32)>::from(AccessibilityTree(&stdout)));
                 Ok(Points(points))
             },
             wake,
@@ -118,43 +110,14 @@ fn read_pixels(
         let wake = wake.as_deref().map(|wake: &JobWake| wake.0.clone());
         let task = NativeTask::spawn(
             async move {
-                let pixels = (|| {
-                    let path = std::env::temp_dir().join(format!(
-                        "vmux-simulator-{}-{}.png",
-                        std::process::id(),
-                        uuid::Uuid::new_v4().simple()
-                    ));
-                    let mut status = None;
-                    for attempt in 0..5 {
-                        match Command::new(&axe)
-                            .args(["screenshot", "--udid", &udid, "--output"])
-                            .arg(&path)
-                            .stdout(Stdio::null())
-                            .stderr(Stdio::null())
-                            .status()
-                        {
-                            Ok(result) => {
-                                status = Some(result);
-                                break;
-                            }
-                            Err(error)
-                                if error.kind() == std::io::ErrorKind::ExecutableFileBusy
-                                    && attempt < 4 =>
-                            {
-                                std::thread::sleep(Duration::from_millis(10));
-                            }
-                            Err(_) => return None,
-                        }
-                    }
-                    let status = status?;
-                    if !status.success() {
-                        let _ = std::fs::remove_file(path);
-                        return None;
-                    }
-                    let bytes = vmux_path::BoundedFile::read_regular(&path, MAX_MEDIA_READ_BYTES);
-                    let _ = std::fs::remove_file(path);
-                    Option::<(u32, u32)>::from(PngHeader(&bytes.ok()?))
-                })();
+                let temp = std::env::temp_dir().join(format!(
+                    "vmux-simulator-{}-{}.png",
+                    std::process::id(),
+                    uuid::Uuid::new_v4().simple()
+                ));
+                let pixels = AxeScreenshot(&axe)
+                    .capture_temp_retrying(&udid, &temp, MAX_MEDIA_READ_BYTES)
+                    .and_then(|bytes| Option::<(u32, u32)>::from(PngHeader(&bytes)));
                 Ok(Pixels(pixels))
             },
             wake,

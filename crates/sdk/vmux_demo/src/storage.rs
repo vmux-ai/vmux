@@ -3,6 +3,7 @@ pub(crate) mod mcp;
 pub(crate) mod media;
 pub(crate) mod process;
 pub(crate) mod publish;
+pub(crate) mod review;
 pub(crate) mod runner;
 pub(crate) mod screenshot_mcp;
 mod screenshot_steps;

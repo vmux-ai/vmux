@@ -1,7 +1,6 @@
-use std::fs;
 use std::io::Read;
 use std::path::PathBuf;
-use std::process::{Child, Command, Stdio};
+use std::process::Child;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
@@ -14,6 +13,8 @@ use vmux_job::{BlockingSubmit, BlockingTaskPlugin, BlockingTaskRunning, JobSet, 
 use super::media::TempMediaPath;
 use super::media_tools::PngVisualDiff;
 use crate::platform::{Host, SimulatorPlatform};
+use crate::storage::axe::AxeScreenshot;
+use crate::storage::simctl::{BoundedProcess, RecordingOutput};
 
 pub(super) const CONSOLE_LOG_TIMEOUT: Duration = Duration::from_secs(20);
 pub(super) const MAX_LOG_STDOUT_BYTES: u64 = 8 * 1024 * 1024;
@@ -148,18 +149,7 @@ fn submit_stop_recording(
                     );
                 }
                 if let Some(path) = job.verify_output {
-                    let metadata = fs::metadata(&path).map_err(|error| {
-                        format!(
-                            "simulator recording output missing at {}: {error}",
-                            path.display()
-                        )
-                    })?;
-                    if metadata.len() == 0 {
-                        return Err(format!(
-                            "simulator recording output is empty at {}",
-                            path.display()
-                        ));
-                    }
+                    RecordingOutput(&path).verify_non_empty()?;
                 }
                 Ok(())
             })();
@@ -190,24 +180,8 @@ fn submit_screenshot(
         }
         let job = job.clone();
         if submit.spawn(entity, Lane::Process, move || {
-            let result = (|| -> Result<Vec<u8>, String> {
-                let output = Command::new(&job.axe)
-                    .stdin(Stdio::null())
-                    .args(["screenshot", "--udid", &job.udid, "--output"])
-                    .arg(&job.path)
-                    .output()
-                    .map_err(|error| format!("could not capture simulator screenshot: {error}"))?;
-                if !output.status.success() {
-                    return Err(format!(
-                        "could not capture simulator screenshot: {}",
-                        String::from_utf8_lossy(&output.stderr).trim()
-                    ));
-                }
-                let _ = fs::symlink_metadata(&job.path)
-                    .map_err(|error| format!("could not read simulator screenshot: {error}"))?;
-                vmux_path::BoundedFile::read_regular(&job.path, MAX_MEDIA_READ_BYTES)
-                    .map_err(|error| format!("could not read simulator screenshot: {error}"))
-            })();
+            let result =
+                AxeScreenshot(&job.axe).capture_to(&job.udid, &job.path, MAX_MEDIA_READ_BYTES);
             ScreenshotOutcome(result)
         }) {
             commands
@@ -246,30 +220,7 @@ fn submit_visual_diff(
                         .map_err(|error| format!("could not read {}: {error}", path.display()))?
                 } else if let Some((axe, udid)) = job.capture {
                     let temp = PathBuf::from(TempMediaPath("diff-current", "png"));
-                    let output = Command::new(&axe)
-                        .stdin(Stdio::null())
-                        .args(["screenshot", "--udid", &udid, "--output"])
-                        .arg(&temp)
-                        .output()
-                        .map_err(|error| {
-                            format!("could not capture simulator screenshot: {error}")
-                        });
-                    let captured = output.and_then(|out| {
-                        if !out.status.success() {
-                            return Err(format!(
-                                "could not capture simulator screenshot: {}",
-                                String::from_utf8_lossy(&out.stderr).trim()
-                            ));
-                        }
-                        let _ = fs::symlink_metadata(&temp).map_err(|error| {
-                            format!("could not read simulator screenshot: {error}")
-                        })?;
-                        vmux_path::BoundedFile::read_regular(&temp, MAX_MEDIA_READ_BYTES).map_err(
-                            |error| format!("could not read simulator screenshot: {error}"),
-                        )
-                    });
-                    let _ = fs::remove_file(&temp);
-                    captured?
+                    AxeScreenshot(&axe).capture_temp(&udid, &temp, MAX_MEDIA_READ_BYTES)?
                 } else {
                     return Err("no current screenshot source available".to_string());
                 };
@@ -321,15 +272,11 @@ fn submit_bounded_command(
         let job = job.clone();
         if submit.spawn(entity, Lane::Process, move || {
             let result = (|| -> Result<(Vec<u8>, Vec<u8>, bool), String> {
-                let mut command = Command::new(&job.program);
-                command.args(&job.args);
-                Host::configure_process_group(&mut command);
-                let mut child = command
-                    .stdin(Stdio::null())
-                    .stdout(Stdio::piped())
-                    .stderr(Stdio::piped())
-                    .spawn()
-                    .map_err(|error| format!("could not read simulator console logs: {error}"))?;
+                let mut child = BoundedProcess {
+                    program: &job.program,
+                    args: &job.args,
+                }
+                .spawn_piped()?;
                 let mut stdout = child.stdout.take();
                 let mut stderr = child.stderr.take();
                 let max_stdout = job.max_stdout;

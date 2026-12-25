@@ -10,6 +10,7 @@ use vmux_job::{
 };
 
 use super::db::AccountDb;
+use crate::storage::{LocalAccountStorage, PreparedProfileDirectory, ProfileDirectoryCreator};
 use crate::{Commit, WriteFailure, WriteRequest};
 
 pub(super) struct LocalWritePlugin;
@@ -141,7 +142,7 @@ impl AccountWriter {
     fn commit(
         mut self,
         cancel: &CancelToken,
-        prepare_dir: impl FnOnce() -> Result<NewDirectory, WriteFailure>,
+        prepare_dir: impl FnOnce() -> Result<PreparedProfileDirectory, WriteFailure>,
     ) -> Result<Commit, WriteFailure> {
         self.db.ensure_schema().map_err(WriteFailure::Storage)?;
         #[cfg(feature = "profile-sync")]
@@ -243,7 +244,9 @@ fn submit(
                 if cancel.is_canceled() {
                     return Err(WriteFailure::Storage("account IO canceled".into()));
                 }
-                std::fs::create_dir_all(&data).map_err(|e| WriteFailure::Storage(e.to_string()))?;
+                LocalAccountStorage(&data)
+                    .ensure_root()
+                    .map_err(WriteFailure::Storage)?;
                 let conn = Connection::open(data.join("accounts.sqlite"))
                     .map_err(|e| WriteFailure::Storage(e.to_string()))?;
                 let dir_id = request.directory.clone();
@@ -253,44 +256,7 @@ fn submit(
                     request,
                 };
                 writer.commit(&cancel, || {
-                    let Some(id) = &dir_id else {
-                        return Ok(NewDirectory { created: None });
-                    };
-                    let valid = !id.is_empty()
-                        && id
-                            .chars()
-                            .all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_');
-                    if !valid {
-                        return Err(WriteFailure::Storage(
-                            "invalid profile directory identity".into(),
-                        ));
-                    }
-                    if cancel.is_canceled() {
-                        return Err(WriteFailure::Storage("account IO canceled".into()));
-                    }
-                    let root = data.join("profiles");
-                    std::fs::create_dir_all(&root)
-                        .map_err(|e| WriteFailure::Storage(e.to_string()))?;
-                    let path = root.join(id);
-                    match std::fs::create_dir(&path) {
-                        Ok(()) => Ok(NewDirectory {
-                            created: Some(path),
-                        }),
-                        Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists && !exclusive => {
-                            let meta = path
-                                .symlink_metadata()
-                                .map_err(|e| WriteFailure::Storage(e.to_string()))?;
-                            if meta.is_dir() && !meta.file_type().is_symlink() {
-                                Ok(NewDirectory { created: None })
-                            } else {
-                                Err(WriteFailure::Storage("invalid profile directory".into()))
-                            }
-                        }
-                        Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => {
-                            Err(WriteFailure::Conflict)
-                        }
-                        Err(e) => Err(WriteFailure::Storage(e.to_string())),
-                    }
+                    ProfileDirectoryCreator(&data).prepare(dir_id.as_deref(), exclusive, &cancel)
                 })
             })();
             WriteOutcome(Some(result))
@@ -304,17 +270,5 @@ fn submit(
                 OperationState::Running,
                 WriteOwner(parent.map(ChildOf::parent)),
             ));
-    }
-}
-
-struct NewDirectory {
-    created: Option<PathBuf>,
-}
-
-impl Drop for NewDirectory {
-    fn drop(&mut self) {
-        if let Some(path) = &self.created {
-            let _ = std::fs::remove_dir(path);
-        }
     }
 }

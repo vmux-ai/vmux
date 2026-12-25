@@ -19,6 +19,7 @@ use jobs::{
 
 mod jobs;
 mod model;
+mod storage;
 
 #[vmux_ecs::system_set]
 pub enum CrashSet {

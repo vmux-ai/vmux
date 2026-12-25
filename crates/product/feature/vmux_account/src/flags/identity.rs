@@ -1,4 +1,3 @@
-use std::io::ErrorKind;
 use std::path::PathBuf;
 
 use bevy_app::{App, Startup, Update};
@@ -10,9 +9,9 @@ use vmux_feature::{InstallationScope, Set};
 use vmux_job::{
     BlockingSubmit, BlockingTaskFailed, BlockingTaskPlugin, BlockingTaskRunning, JobSet, Lane,
 };
-use vmux_path::{AtomicFile, BoundedFile, FileLock};
 
 use super::Configured;
+use crate::storage::InstallationIdentityFile;
 
 #[derive(Clone, Component)]
 #[component(immutable)]
@@ -109,20 +108,10 @@ fn submit_read(
         }
         let path = job.path.clone();
         if submit.spawn(entity, Lane::Short, move || {
-            let run = || -> std::io::Result<Option<Vec<u8>>> {
-                let parent = path
-                    .parent()
-                    .ok_or_else(|| std::io::Error::other("installation identity needs a parent"))?;
-                let lock = FileLock::open_regular(parent.join("installation.lock"))?;
-                FileLock::lock_shared(&lock)?;
-                let _lock = lock;
-                let bytes = BoundedFile::read_optional_regular(&path, 128)?;
-                if bytes.is_some() {
-                    BoundedFile::sync_regular(&path)?;
-                }
-                Ok(bytes)
-            };
-            ReadOutcome(Some(run().map_err(|error| error.to_string())))
+            let result = InstallationIdentityFile(&path)
+                .read()
+                .map_err(|error| error.to_string());
+            ReadOutcome(Some(result))
         }) {
             commands
                 .entity(entity)
@@ -155,22 +144,10 @@ fn submit_create(
         let path = job.path.clone();
         let identity = job.identity.clone();
         if submit.spawn(entity, Lane::Short, move || {
-            let run = || -> std::io::Result<bool> {
-                let parent = path
-                    .parent()
-                    .ok_or_else(|| std::io::Error::other("installation identity needs a parent"))?;
-                let lock = FileLock::open_regular(parent.join("installation.lock"))?;
-                FileLock::lock_exclusive(&lock)?;
-                let _lock = lock;
-                match std::fs::symlink_metadata(&path) {
-                    Ok(_) => return Ok(false),
-                    Err(error) if error.kind() == ErrorKind::NotFound => {}
-                    Err(error) => return Err(error),
-                }
-                AtomicFile::write(&path, identity.as_bytes())?;
-                Ok(true)
-            };
-            CreateOutcome(Some(run().map_err(|error| error.to_string())))
+            let result = InstallationIdentityFile(&path)
+                .create_if_missing(&identity)
+                .map_err(|error| error.to_string());
+            CreateOutcome(Some(result))
         }) {
             commands
                 .entity(entity)

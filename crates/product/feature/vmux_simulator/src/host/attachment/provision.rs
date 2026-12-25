@@ -4,10 +4,11 @@ use super::{
     Booted, Busy, Candidates, Failure, NativePaths, NativeTask, Phase, Probe, ProvisionSet,
     Reported, Selecting,
 };
+use crate::storage::axe::AxeProcess;
+use crate::storage::simctl::SimctlProcess;
 use crate::url::IosVersion;
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
-use std::process::Command;
 use vmux_ecs::{JobWake, OperationState, Order};
 
 pub(super) struct AttachmentProvisionPlugin;
@@ -61,11 +62,10 @@ fn probe(
                     String::from_utf8_lossy(&output.stdout).trim(),
                     result.path.display()
                 );
-                let mut command = Command::new(&paths.xcrun);
-                command.args(["simctl", "list", "devices", "booted", "-j"]);
+                let xcrun = paths.xcrun.clone();
                 let wake = wake.as_deref().map(|wake: &JobWake| wake.0.clone());
                 let task = NativeTask::spawn(
-                    async move { Ok(Booted(command.output().map_err(|error| error.to_string()))) },
+                    async move { Ok(Booted(SimctlProcess(&xcrun).list_booted())) },
                     wake,
                 );
                 commands.entity(entity).insert((
@@ -86,15 +86,11 @@ fn probe(
             )));
             continue;
         };
-        let mut command = Command::new(&path);
-        command.arg("--version");
         let wake = wake.as_deref().map(|wake: &JobWake| wake.0.clone());
         let task = NativeTask::spawn(
             async move {
-                Ok(Probe {
-                    path,
-                    output: command.output().map_err(|error| error.to_string()),
-                })
+                let output = AxeProcess(&path).probe_version();
+                Ok(Probe { path, output })
             },
             wake,
         );
@@ -248,15 +244,10 @@ fn select(
         commands.entity(entity).remove::<Selecting>();
         let Some((device, _)) = selected else {
             if *phase == Phase::Booted {
-                let mut command = Command::new(&paths.xcrun);
-                command.args(["simctl", "list", "devices", "available", "-j"]);
+                let xcrun = paths.xcrun.clone();
                 let wake = wake.as_deref().map(|wake: &JobWake| wake.0.clone());
                 let task = NativeTask::spawn(
-                    async move {
-                        Ok(Available(
-                            command.output().map_err(|error| error.to_string()),
-                        ))
-                    },
+                    async move { Ok(Available(SimctlProcess(&xcrun).list_available())) },
                     wake,
                 );
                 commands
@@ -286,11 +277,11 @@ fn select(
             continue;
         }
         tracing::info!("booting {} ({})", device.name, device.udid);
-        let mut command = Command::new(&paths.xcrun);
-        command.args(["simctl", "boot", &device.udid]);
+        let xcrun = paths.xcrun.clone();
+        let udid = device.udid.clone();
         let wake = wake.as_deref().map(|wake: &JobWake| wake.0.clone());
         let task = NativeTask::spawn(
-            async move { Ok(Boot(command.output().map_err(|error| error.to_string()))) },
+            async move { Ok(Boot(SimctlProcess(&xcrun).boot(&udid))) },
             wake,
         );
         commands
@@ -317,15 +308,11 @@ fn boot(
                 .insert(Failure(format!("could not run simctl boot: {error}")));
             continue;
         }
-        let mut command = Command::new(&paths.xcrun);
-        command.args(["simctl", "bootstatus", &device.udid, "-b"]);
+        let xcrun = paths.xcrun.clone();
+        let udid = device.udid.clone();
         let wake = wake.as_deref().map(|wake: &JobWake| wake.0.clone());
         let task = NativeTask::spawn(
-            async move {
-                Ok(BootReady(
-                    command.output().map_err(|error| error.to_string()),
-                ))
-            },
+            async move { Ok(BootReady(SimctlProcess(&xcrun).bootstatus(&udid))) },
             wake,
         );
         commands

@@ -3,7 +3,9 @@ use std::path::Path;
 #[cfg(feature = "host")]
 use crate::platform::{Platform, VaultPlatform};
 #[cfg(feature = "host")]
-use crate::storage::{EntryKind, LocalEntry, LocalPath, SnapshotPath};
+use crate::storage::{
+    EntryKind, FileTimestamp, LocalEntry, LocalFingerprint, LocalPath, SnapshotPath,
+};
 
 pub(crate) struct VaultFile<'a>(pub(crate) &'a Path);
 
@@ -21,6 +23,10 @@ pub(crate) struct VaultRoot<'a>(pub(crate) &'a Path);
 
 #[cfg(feature = "host")]
 impl VaultRoot<'_> {
+    pub(crate) fn ensure_dir(&self) -> Result<(), String> {
+        std::fs::create_dir_all(self.0).map_err(|error| error.to_string())
+    }
+
     fn ensure_no_symlink_ancestors(&self, relative: &str) -> Result<(), String> {
         let mut cursor = self.0.to_path_buf();
         let components: Vec<_> = Path::new(relative).components().collect();
@@ -89,6 +95,57 @@ impl VaultRoot<'_> {
                     }
                     parent = directory.parent();
                 }
+            }
+        }
+        Ok(())
+    }
+}
+
+#[cfg(feature = "host")]
+pub(crate) struct VaultFingerprintVerifier<'a>(pub(crate) &'a Path);
+
+#[cfg(feature = "host")]
+impl VaultFingerprintVerifier<'_> {
+    pub(crate) fn verify(
+        &self,
+        expected: &[(String, Option<LocalFingerprint>)],
+    ) -> Result<(), String> {
+        for (relative, expected) in expected {
+            let path = self.0.join(relative);
+            let observed = match std::fs::symlink_metadata(&path) {
+                Ok(metadata) => {
+                    let kind = if metadata.file_type().is_symlink() {
+                        EntryKind::Symlink
+                    } else if metadata.file_type().is_file() {
+                        EntryKind::File
+                    } else {
+                        return Err(format!("Vault local file changed during sync: {relative}"));
+                    };
+                    let (modified_secs, modified_nanos) = FileTimestamp(&metadata).get();
+                    Some(LocalFingerprint {
+                        kind,
+                        mode: Platform::file_mode(&metadata),
+                        size: metadata.len(),
+                        modified_secs,
+                        modified_nanos,
+                    })
+                }
+                Err(error) if error.kind() == std::io::ErrorKind::NotFound => None,
+                Err(error) => return Err(error.to_string()),
+            };
+            let matches = match (expected, observed) {
+                (Some(expected), Some(observed)) => {
+                    expected.kind == observed.kind
+                        && expected.mode == observed.mode
+                        && expected.size == observed.size
+                        && expected.modified_secs == observed.modified_secs
+                        && expected.modified_nanos == observed.modified_nanos
+                }
+                (None, None) => true,
+                _ => false,
+            };
+            if !matches {
+                return Err(format!("Vault local file changed during sync: {relative}"));
             }
         }
         Ok(())

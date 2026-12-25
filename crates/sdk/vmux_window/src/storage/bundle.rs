@@ -1,0 +1,42 @@
+use std::env;
+use std::fs;
+use std::path::Path;
+use std::process;
+
+use super::archive::UpdateArchiveUnpacker;
+
+pub(crate) struct UpdateBundleInstaller(pub(crate) Vec<u8>);
+
+impl UpdateBundleInstaller {
+    pub(crate) fn install(self, version: String) -> Result<String, String> {
+        let exe = env::current_exe().map_err(|error| format!("install failed: {error}"))?;
+        let target_bundle = exe
+            .ancestors()
+            .find(|ancestor| ancestor.extension().is_some_and(|ext| ext == "app"))
+            .map(Path::to_path_buf)
+            .ok_or_else(|| {
+                "install failed: cannot locate installed app bundle for self-update".to_string()
+            })?;
+        let parent = target_bundle
+            .parent()
+            .ok_or_else(|| "install failed: app bundle has no parent directory".to_string())?;
+        let stamp = process::id();
+        let stage_dir = parent.join(format!(".vmux-update-stage-{stamp}"));
+        let backup_dir = parent.join(format!(".vmux-update-backup-{stamp}"));
+        let _ = fs::remove_dir_all(&stage_dir);
+        let _ = fs::remove_dir_all(&backup_dir);
+        let staged_bundle = UpdateArchiveUnpacker(self.0.as_slice()).unpack_bundle(&stage_dir)?;
+        fs::rename(&target_bundle, &backup_dir).map_err(|error| {
+            let _ = fs::remove_dir_all(&stage_dir);
+            format!("install failed: {error}")
+        })?;
+        if let Err(error) = fs::rename(&staged_bundle, &target_bundle) {
+            let _ = fs::rename(&backup_dir, &target_bundle);
+            let _ = fs::remove_dir_all(&stage_dir);
+            return Err(format!("install failed: {error}"));
+        }
+        let _ = fs::remove_dir_all(&backup_dir);
+        let _ = fs::remove_dir_all(&stage_dir);
+        Ok(version)
+    }
+}

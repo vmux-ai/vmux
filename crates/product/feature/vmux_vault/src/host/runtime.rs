@@ -136,7 +136,7 @@ impl VaultWatch {
 
 fn spawn(mut commands: Commands) {
     let storage = VaultStorage::current();
-    let _ = std::fs::create_dir_all(storage.root());
+    let _ = crate::storage::VaultRoot(storage.root()).ensure_dir();
     commands.spawn((
         vmux_ecs::Cwd(storage.root().to_path_buf()),
         FileWatch::recursive(storage.root().to_path_buf()),
