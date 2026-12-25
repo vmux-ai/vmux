@@ -133,6 +133,10 @@ impl BodyShape {
                     call.method.to_string().as_str(),
                     "add_message"
                         | "add_event"
+                        | "init_state"
+                        | "insert_state"
+                        | "add_sub_state"
+                        | "add_computed_state"
                         | "add_service_message"
                         | "add_agent_message"
                         | "add_agent_request"
@@ -227,6 +231,10 @@ impl BodyShape {
                             | "init_non_send"
                             | "insert_non_send"
                             | "insert_resource"
+                            | "init_state"
+                            | "insert_state"
+                            | "add_sub_state"
+                            | "add_computed_state"
                             | "register_type"
                             | "configure_sets"
                             | "register_required_components"
@@ -294,8 +302,10 @@ impl BodyShape {
     }
 
     pub(super) fn app(signature: &syn::Signature) -> Option<String> {
-        if !matches!(signature.ident.to_string().as_str(), "build" | "configure")
-            || signature.inputs.len() != 2
+        if !matches!(
+            signature.ident.to_string().as_str(),
+            "build" | "configure" | "finish"
+        ) || signature.inputs.len() != 2
         {
             return None;
         }

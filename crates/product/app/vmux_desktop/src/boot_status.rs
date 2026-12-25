@@ -14,9 +14,17 @@ struct SplashTimeout;
 
 impl Plugin for BootStatusPlugin {
     fn build(&self, app: &mut App) {
-        app.add_plugins(DeadlinePlugin::<SplashTimeout>::default())
+        app.init_state::<BootPhase>()
+            .add_plugins(DeadlinePlugin::<SplashTimeout>::default())
             .add_systems(Startup, spawn)
-            .add_systems(Update, update.after(vmux_layout::stack::ComputeFocusSet))
+            .add_systems(PreUpdate, update)
+            .add_systems(OnEnter(BootPhase::RestoringSpace), log_phase)
+            .add_systems(OnEnter(BootPhase::LoadingInterface), log_phase)
+            .add_systems(OnEnter(BootPhase::LoadingPages), log_phase)
+            .add_systems(
+                Update,
+                log_page_progress.run_if(in_state(BootPhase::LoadingPages)),
+            )
             .add_systems(
                 Last,
                 (arm_deadline, request_dismissal)
@@ -25,6 +33,13 @@ impl Plugin for BootStatusPlugin {
                     .after(WindowRevealSet)
                     .run_if(not(on_message::<AppExit>)),
             );
+    }
+
+    fn finish(&self, app: &mut App) {
+        assert!(
+            app.is_plugin_added::<bevy::state::app::StatesPlugin>(),
+            "BootStatusPlugin requires StatesPlugin"
+        );
     }
 }
 
@@ -77,28 +92,19 @@ impl BootLayout<'_, '_> {
     }
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(States, Default, Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum BootPhase {
+    #[default]
     Starting,
     RestoringSpace,
     LoadingInterface,
     LoadingPages,
 }
 
-#[derive(Component)]
+#[derive(Component, Default)]
 #[require(PageCounts)]
 pub struct SplashStatus {
-    pub phase: BootPhase,
     pub reveal_ready: bool,
-}
-
-impl Default for SplashStatus {
-    fn default() -> Self {
-        Self {
-            phase: BootPhase::Starting,
-            reveal_ready: false,
-        }
-    }
 }
 
 #[derive(SystemSet, Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -122,13 +128,20 @@ pub(super) struct PageCounts {
     pub(super) total: usize,
 }
 
-impl BootPhase {
-    pub(super) fn display(self, ready: usize, total: usize) -> String {
-        match self {
-            Self::Starting => "Starting...".to_string(),
-            Self::RestoringSpace => "Restoring space...".to_string(),
-            Self::LoadingInterface => "Loading interface...".to_string(),
-            Self::LoadingPages => format!("Loading page {ready}/{total}..."),
+#[derive(Clone, Copy)]
+pub(super) struct BootStatusText {
+    pub(super) phase: BootPhase,
+    pub(super) ready: usize,
+    pub(super) total: usize,
+}
+
+impl From<BootStatusText> for String {
+    fn from(text: BootStatusText) -> Self {
+        match text.phase {
+            BootPhase::Starting => "Starting...".to_string(),
+            BootPhase::RestoringSpace => "Restoring space...".to_string(),
+            BootPhase::LoadingInterface => "Loading interface...".to_string(),
+            BootPhase::LoadingPages => format!("Loading page {}/{}...", text.ready, text.total),
         }
     }
 }
@@ -137,12 +150,15 @@ fn update(
     state: Single<(&mut SplashStatus, &mut PageCounts)>,
     restore: Single<&WorkspaceRestore>,
     layout: BootLayout,
+    current_phase: Res<State<BootPhase>>,
+    mut next_phase: ResMut<NextState<BootPhase>>,
 ) {
     let (mut status, mut pages) = state.into_inner();
     let (total, ready) = layout.page_counts();
-    let progress_changed = pages.total != total || pages.ready != ready;
-    pages.total = total;
-    pages.ready = ready;
+    if pages.total != total || pages.ready != ready {
+        pages.total = total;
+        pages.ready = ready;
+    }
     let layout_ready = layout.ready();
     let phase = if layout_ready && pages.total > 0 {
         BootPhase::LoadingPages
@@ -153,13 +169,44 @@ fn update(
     } else {
         BootPhase::Starting
     };
-    let changed = status.phase != phase || progress_changed;
-    status.phase = phase;
-    if layout_ready {
+    if *current_phase.get() != phase {
+        next_phase.set(phase);
+    }
+    if layout_ready && !status.reveal_ready {
         status.reveal_ready = true;
     }
-    if changed {
-        info!("boot: {}", status.phase.display(pages.ready, pages.total));
+}
+
+fn log_phase(phase: Res<State<BootPhase>>, pages: Option<Single<&PageCounts>>) {
+    let (ready, total) = pages
+        .map(|counts| (counts.ready, counts.total))
+        .unwrap_or((0, 0));
+    info!(
+        "boot: {}",
+        String::from(BootStatusText {
+            phase: *phase.get(),
+            ready,
+            total,
+        })
+    );
+}
+
+fn log_page_progress(
+    pages: Populated<&PageCounts, Changed<PageCounts>>,
+    phase: Res<State<BootPhase>>,
+) {
+    if phase.is_changed() {
+        return;
+    }
+    for counts in &pages {
+        info!(
+            "boot: {}",
+            String::from(BootStatusText {
+                phase: *phase.get(),
+                ready: counts.ready,
+                total: counts.total,
+            })
+        );
     }
 }
 
@@ -232,7 +279,8 @@ mod tests {
         fn new() -> Self {
             let mut app = App::new();
             let (job_wake, wake) = TestJobWake::channel(1);
-            app.add_plugins(BootStatusPlugin).insert_resource(job_wake);
+            app.add_plugins((bevy::state::app::StatesPlugin, BootStatusPlugin))
+                .insert_resource(job_wake);
             let restore = app.world_mut().spawn(WorkspaceRestore::default()).id();
             let window = app
                 .world_mut()
@@ -262,6 +310,10 @@ mod tests {
             self.app.world().get::<SplashStatus>(self.status).unwrap()
         }
 
+        fn phase(&self) -> BootPhase {
+            *self.app.world().resource::<State<BootPhase>>().get()
+        }
+
         fn counts(&self) -> (usize, usize) {
             let pages = self.app.world().get::<PageCounts>(self.status).unwrap();
             (pages.ready, pages.total)
@@ -284,7 +336,7 @@ mod tests {
     #[test]
     fn production_boot_owner_tracks_restore_layout_and_pending_pages() {
         let mut fixture = Fixture::new();
-        assert_eq!(fixture.status().phase, BootPhase::Starting);
+        assert_eq!(fixture.phase(), BootPhase::Starting);
         assert!(!fixture.status().reveal_ready);
         fixture
             .app
@@ -293,7 +345,7 @@ mod tests {
             .unwrap()
             .store_present = true;
         fixture.app.update();
-        assert_eq!(fixture.status().phase, BootPhase::RestoringSpace);
+        assert_eq!(fixture.phase(), BootPhase::RestoringSpace);
         fixture
             .app
             .world_mut()
@@ -301,12 +353,12 @@ mod tests {
             .unwrap()
             .complete = true;
         fixture.app.update();
-        assert_eq!(fixture.status().phase, BootPhase::LoadingInterface);
+        assert_eq!(fixture.phase(), BootPhase::LoadingInterface);
         fixture.app.world_mut().spawn((LayoutCef, PageReady {}));
         let stack = fixture.app.world_mut().spawn(Stack::default()).id();
         let page = fixture.app.world_mut().spawn(ChildOf(stack)).id();
         fixture.app.update();
-        assert_eq!(fixture.status().phase, BootPhase::LoadingPages);
+        assert_eq!(fixture.phase(), BootPhase::LoadingPages);
         assert_eq!(fixture.counts(), (0, 1));
         assert!(fixture.status().reveal_ready);
         fixture
@@ -315,7 +367,7 @@ mod tests {
             .entity_mut(page)
             .insert(PageReady {});
         fixture.app.update();
-        assert_eq!(fixture.status().phase, BootPhase::LoadingPages);
+        assert_eq!(fixture.phase(), BootPhase::LoadingPages);
         assert_eq!(fixture.counts(), (1, 1));
     }
 
@@ -345,7 +397,7 @@ mod tests {
             .world_mut()
             .spawn((PageReady {}, ChildOf(second_stack)));
         fixture.app.update();
-        assert_eq!(fixture.status().phase, BootPhase::LoadingPages);
+        assert_eq!(fixture.phase(), BootPhase::LoadingPages);
         assert_eq!(fixture.counts(), (0, 1));
         fixture
             .app
@@ -358,7 +410,7 @@ mod tests {
             .entity_mut(second)
             .insert(vmux_ecs::Active);
         fixture.app.update();
-        assert_eq!(fixture.status().phase, BootPhase::LoadingPages);
+        assert_eq!(fixture.phase(), BootPhase::LoadingPages);
         assert_eq!(fixture.counts(), (1, 1));
     }
 

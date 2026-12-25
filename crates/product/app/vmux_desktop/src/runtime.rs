@@ -60,11 +60,13 @@ impl Plugin for RuntimePlugin {
             vmux_ecs::store::AutoSaveSet::Flush.before(bevy_cef::prelude::CefSystems::Shutdown),
         );
         #[cfg(feature = "tray")]
-        app.add_plugins(NativeDialogPlugin)
+        app.init_state::<QuitConfirmationPhase>()
+            .add_plugins(NativeDialogPlugin)
             .add_message::<QuitRequest>()
             .add_systems(
                 Update,
                 request_quit
+                    .run_if(in_state(QuitConfirmationPhase::Idle))
                     .after(show_all_windows)
                     .after(vmux_menu::MenuSet::Dispatch),
             )
@@ -72,6 +74,7 @@ impl Plugin for RuntimePlugin {
             .add_systems(
                 Update,
                 resolve_quit_confirmation
+                    .run_if(in_state(QuitConfirmationPhase::Confirming))
                     .after(start_quit_confirmation)
                     .after(NativeDialogSet::Collect),
             )
@@ -89,12 +92,28 @@ impl Plugin for RuntimePlugin {
                 .run_if(not(on_message::<AppExit>)),
         );
     }
+
+    #[cfg(feature = "tray")]
+    fn finish(&self, app: &mut App) {
+        assert!(
+            app.is_plugin_added::<bevy::state::app::StatesPlugin>(),
+            "RuntimePlugin requires StatesPlugin"
+        );
+    }
 }
 
 #[cfg(feature = "tray")]
 #[vmux_command::command(decode, "tray_quit")]
 #[derive(Message, Debug, Clone, Copy, PartialEq, Eq)]
 pub struct QuitRequest;
+
+#[cfg(feature = "tray")]
+#[derive(States, Default, Debug, Clone, Copy, PartialEq, Eq, Hash)]
+enum QuitConfirmationPhase {
+    #[default]
+    Idle,
+    Confirming,
+}
 
 #[cfg(feature = "tray")]
 #[derive(Component)]
@@ -343,6 +362,7 @@ fn request_quit(
     mut requests: MessageReader<QuitRequest>,
     terminals: Query<(), (With<Terminal>, With<ProcessId>, Without<PtyExited>)>,
     confirmation: Query<(), With<QuitConfirmation>>,
+    mut next_phase: ResMut<NextState<QuitConfirmationPhase>>,
     mut exits: MessageWriter<AppExit>,
     mut commands: Commands,
 ) {
@@ -351,7 +371,11 @@ fn request_quit(
     }
     let live = terminals.iter().count();
     if live > 0 {
-        commands.spawn(QuitConfirmation { count: live });
+        commands.spawn((
+            QuitConfirmation { count: live },
+            DespawnOnExit(QuitConfirmationPhase::Confirming),
+        ));
+        next_phase.set(QuitConfirmationPhase::Confirming);
         return;
     }
     exits.write(AppExit::Success);
@@ -359,23 +383,20 @@ fn request_quit(
 
 #[cfg(feature = "tray")]
 fn resolve_quit_confirmation(
-    confirmations: Query<
-        (Entity, Option<&MessageDialogResult>, &OperationState),
-        With<QuitConfirmation>,
-    >,
+    confirmations: Query<(Option<&MessageDialogResult>, &OperationState), With<QuitConfirmation>>,
+    mut next_phase: ResMut<NextState<QuitConfirmationPhase>>,
     mut exits: MessageWriter<AppExit>,
-    mut commands: Commands,
 ) {
-    for (entity, result, state) in &confirmations {
+    for (result, state) in &confirmations {
         if let Some(result) = result {
-            commands.entity(entity).despawn();
+            next_phase.set(QuitConfirmationPhase::Idle);
             if result.0 {
                 exits.write(AppExit::Success);
             }
             continue;
         }
         if !matches!(state, OperationState::Pending | OperationState::Running) {
-            commands.entity(entity).despawn();
+            next_phase.set(QuitConfirmationPhase::Idle);
         }
     }
 }
@@ -393,9 +414,14 @@ mod tests {
     #[test]
     fn prewarmed_terminal_pages_do_not_trigger_quit_confirmation() {
         let mut app = App::new();
-        app.add_message::<QuitRequest>()
+        app.add_plugins(bevy::state::app::StatesPlugin)
+            .init_state::<QuitConfirmationPhase>()
+            .add_message::<QuitRequest>()
             .add_message::<AppExit>()
-            .add_systems(Update, request_quit);
+            .add_systems(
+                Update,
+                request_quit.run_if(in_state(QuitConfirmationPhase::Idle)),
+            );
         for _ in 0..2 {
             app.world_mut()
                 .spawn((Terminal, vmux_ecs::page::PrewarmedPage));
@@ -418,19 +444,45 @@ mod tests {
     #[test]
     fn a_live_terminal_process_still_requires_quit_confirmation() {
         let mut app = App::new();
-        app.add_message::<QuitRequest>()
+        app.add_plugins(bevy::state::app::StatesPlugin)
+            .init_state::<QuitConfirmationPhase>()
+            .add_message::<QuitRequest>()
             .add_message::<AppExit>()
-            .add_systems(Update, request_quit);
+            .add_systems(
+                Update,
+                (
+                    request_quit.run_if(in_state(QuitConfirmationPhase::Idle)),
+                    resolve_quit_confirmation.run_if(in_state(QuitConfirmationPhase::Confirming)),
+                )
+                    .chain(),
+            );
         app.world_mut().spawn((Terminal, ProcessId::new()));
         app.world_mut().write_message(QuitRequest);
         app.update();
         assert!(app.world().resource::<Messages<AppExit>>().is_empty());
-        let confirmation = app
+        let (entity, confirmation) = app
             .world_mut()
-            .query::<&QuitConfirmation>()
+            .query::<(Entity, &QuitConfirmation)>()
             .single(app.world())
             .unwrap();
         assert_eq!(confirmation.count, 1);
+
+        app.world_mut()
+            .entity_mut(entity)
+            .insert((OperationState::Running, MessageDialogResult(false)));
+        app.update();
+        app.update();
+        assert_eq!(
+            *app.world().resource::<State<QuitConfirmationPhase>>().get(),
+            QuitConfirmationPhase::Idle
+        );
+        assert!(
+            app.world_mut()
+                .query::<&QuitConfirmation>()
+                .iter(app.world())
+                .next()
+                .is_none()
+        );
     }
 
     #[test]

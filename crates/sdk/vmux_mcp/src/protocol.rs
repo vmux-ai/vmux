@@ -1,6 +1,7 @@
 use std::fmt;
 
 use base64::Engine;
+use bevy::state::condition::in_state;
 use bevy_app::{App, Plugin, Update};
 use bevy_ecs::name::Name;
 use bevy_ecs::prelude::*;
@@ -112,7 +113,8 @@ impl Plugin for McpPlugin {
                     (
                         finish_tool_errors,
                         finish_unclaimed_tools,
-                        start_list_tools,
+                        start_list_tools_compact.run_if(in_state(ToolDisclosureMode::Compact)),
+                        start_list_tools_full.run_if(in_state(ToolDisclosureMode::Full)),
                         start_tool_commands,
                         start_tool_queries,
                     )
@@ -322,10 +324,37 @@ fn finish_unclaimed_tools(
     }
 }
 
-fn start_list_tools(
+fn start_list_tools_compact(
+    mut commands: Commands,
+    configs: Query<&McpConfig>,
+    requests: Query<
+        (Entity, &ToolCatalog),
+        (
+            Added<ToolCatalog>,
+            With<McpRequestId>,
+            Without<ListToolsQuery>,
+            Without<DescribeToolsQuery>,
+        ),
+    >,
+) {
+    let external_only = configs.single().is_ok_and(|cfg| cfg.external_only);
+    for (entity, request) in &requests {
+        let tools = if external_only {
+            crate::disclosure::DisclosureCatalog(&[]).meta_tools()
+        } else {
+            crate::disclosure::DisclosureCatalog(&request.0).compact_tools()
+        };
+        commands
+            .entity(entity)
+            .remove::<ToolCatalogRequest>()
+            .remove::<ToolCatalog>()
+            .insert(McpResult(Ok(json!({ "tools": tools }))));
+    }
+}
+
+fn start_list_tools_full(
     mut commands: Commands,
     executor: ToolExecutor,
-    mode: Res<ToolDisclosureMode>,
     configs: Query<&McpConfig>,
     requests: Query<
         (Entity, &ToolCatalog),
@@ -340,19 +369,6 @@ fn start_list_tools(
     let config = configs.single().ok().cloned();
     for (entity, request) in &requests {
         let external_only = config.as_ref().is_some_and(|cfg| cfg.external_only);
-        if *mode == ToolDisclosureMode::Compact {
-            let tools = if external_only {
-                crate::disclosure::DisclosureCatalog(&[]).meta_tools()
-            } else {
-                crate::disclosure::DisclosureCatalog(&request.0).compact_tools()
-            };
-            commands
-                .entity(entity)
-                .remove::<ToolCatalogRequest>()
-                .remove::<ToolCatalog>()
-                .insert(McpResult(Ok(json!({ "tools": tools }))));
-            continue;
-        }
         let definitions = request.0.clone();
         let profile = config.as_ref().and_then(|cfg| cfg.profile.clone());
         let gateway = config.as_ref().and_then(|cfg| cfg.gateway.clone());

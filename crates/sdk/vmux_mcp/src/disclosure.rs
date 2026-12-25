@@ -1,5 +1,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 
+use bevy::state::app::{AppExtStates, StatesPlugin};
+use bevy::state::state::States;
 use bevy_app::{App, Plugin, Update};
 use bevy_ecs::prelude::*;
 use serde::Deserialize;
@@ -22,14 +24,21 @@ impl Plugin for DisclosurePlugin {
     fn build(&self, app: &mut App) {
         app.world_mut()
             .get_resource_or_insert_with(|| McpEnvConfig::from(ProcessMcpEnv));
-        app.init_resource::<ToolDisclosureMode>().add_systems(
+        app.init_state::<ToolDisclosureMode>().add_systems(
             Update,
             (start_discovery_list, start_discovery_describe).in_set(McpSet::PrepareTasks),
         );
     }
+
+    fn finish(&self, app: &mut App) {
+        assert!(
+            app.is_plugin_added::<StatesPlugin>(),
+            "DisclosurePlugin requires StatesPlugin"
+        );
+    }
 }
 
-#[derive(Resource, Copy, Clone, Debug, Default, PartialEq, Eq)]
+#[derive(States, Copy, Clone, Debug, Default, PartialEq, Eq, Hash)]
 pub enum ToolDisclosureMode {
     #[default]
     Compact,

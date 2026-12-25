@@ -397,10 +397,14 @@ mod tests {
     #[test]
     fn missing_profile_refuses_screenshot_before_native_capture() {
         let mut app = App::new();
-        app.add_plugins((MinimalPlugins, CapturePlugin))
-            .add_message::<ScreenshotRequest>()
-            .add_message::<ScreenshotResponse>()
-            .insert_resource(RecordingSettings::default());
+        app.add_plugins((
+            MinimalPlugins,
+            bevy::state::app::StatesPlugin,
+            CapturePlugin,
+        ))
+        .add_message::<ScreenshotRequest>()
+        .add_message::<ScreenshotResponse>()
+        .insert_resource(RecordingSettings::default());
         app.world_mut().spawn((Window::default(), vmux_ecs::Active));
         app.world_mut().write_message(ScreenshotRequest {
             request_id: [41; 16],
@@ -423,10 +427,14 @@ mod tests {
     #[test]
     fn invalid_pane_entity_bits_return_error_instead_of_panicking() {
         let mut app = App::new();
-        app.add_plugins((MinimalPlugins, CapturePlugin))
-            .add_message::<ScreenshotRequest>()
-            .add_message::<ScreenshotResponse>()
-            .insert_resource(RecordingSettings::default());
+        app.add_plugins((
+            MinimalPlugins,
+            bevy::state::app::StatesPlugin,
+            CapturePlugin,
+        ))
+        .add_message::<ScreenshotRequest>()
+        .add_message::<ScreenshotResponse>()
+        .insert_resource(RecordingSettings::default());
         app.world_mut().spawn((Window::default(), vmux_ecs::Active));
         for (idx, pane) in ["pane:0", "pane:4294967296"].into_iter().enumerate() {
             app.world_mut().write_message(ScreenshotRequest {

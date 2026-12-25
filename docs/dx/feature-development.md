@@ -102,6 +102,7 @@ Follow these patterns when adding systems and components:
 - **Non-empty queries**: Use `Populated<D, F>` instead of `Query<D, F>` + `if query.is_empty() { return; }` so the scheduler skips the system when no matching entities exist.
 - **High-churn markers**: Annotate transient tags and per-frame dirty/pending markers with `#[component(storage = "SparseSet")]` to avoid archetype table churn on frequent insert/remove cycles.
 - **Immutable identity and derived-state sync**: Annotate identity keys, configuration values, and one-shot trigger components with `#[component(immutable)]` and react through `On<Insert<C>>`, `On<Discard<C>>`, and `On<Remove<C>>` observers instead of polling `Changed<C>` / `RemovedComponents<C>` every frame. Keep `ApplyDeferred` in ordering sets where deferred commands from earlier systems must flush before downstream readers.
+- **Coarse lifecycle and mode states**: Model app-wide boot phases, modal/overlay lifecycles, and mutually exclusive operating modes with Bevy's `bevy_state` (`#[derive(States)]` / `#[derive(SubStates)]`, `init_state` / `insert_state`, `State<S>`, `NextState<S>`) and drive transitions with `OnEnter`/`OnExit`/`OnTransition`, `.run_if(in_state(...))`, and `DespawnOnExit(...)` for state-scoped transient entities instead of shadow diffing components or boolean flags. Compose `StatesPlugin` in top-level apps and headless test harnesses (`DefaultPlugins` includes it) and assert `app.is_plugin_added::<StatesPlugin>()` in `Plugin::finish`.
 
 ## Test your change
 
