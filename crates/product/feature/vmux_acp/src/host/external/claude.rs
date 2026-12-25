@@ -6,7 +6,7 @@ use serde::Deserialize;
 use vmux_session::ProviderSession;
 
 use super::{BoundedLines, PromptText};
-use crate::platform::{AcpPlatform, Host};
+use crate::storage::LocalFs;
 
 pub(super) struct Reader {
     history: PathBuf,
@@ -24,22 +24,9 @@ impl TryFrom<&Reader> for Vec<ProviderSession> {
     type Error = String;
 
     fn try_from(reader: &Reader) -> Result<Self, Self::Error> {
-        let mut options = std::fs::OpenOptions::new();
-        options.read(true);
-        Host::apply_regular_readonly_flags(&mut options);
-        let file = match options.open(&reader.history) {
-            Ok(file) => file,
-            Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(Vec::new()),
-            Err(error) => return Err(error.to_string()),
+        let Some(file) = LocalFs::open_regular_readonly(&reader.history)? else {
+            return Ok(Vec::new());
         };
-        if !file
-            .metadata()
-            .map_err(|error| error.to_string())?
-            .file_type()
-            .is_file()
-        {
-            return Err("path must be a regular file".into());
-        }
         let mut indexed = BTreeMap::<String, ClaudeIndexed>::new();
         for line in BoundedLines::new(BufReader::new(file)) {
             let Ok(entry) = serde_json::from_str::<ClaudeHistoryLine>(&line) else {

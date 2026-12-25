@@ -1,12 +1,11 @@
-use std::fs::{File, Metadata, OpenOptions};
-use std::path::{Path, PathBuf};
-use std::process::{Command, Stdio};
+use std::path::PathBuf;
 
 use vmux_session::AgentFamily;
 use vmux_session::history::{Boundary as HistoryBoundary, FileFacts};
 
 use crate::host::external::state::{NativeReaders, SourceKind};
 use crate::host::external::{ConversationSource, SourcePaths, codex, conversation, vibe};
+use crate::storage::LocalFs;
 
 #[derive(Clone)]
 pub(in crate::host::external) struct ConversationBeforeJob {
@@ -20,11 +19,7 @@ impl TryFrom<ConversationBeforeJob> for conversation::ReadResult {
     type Error = String;
 
     fn try_from(job: ConversationBeforeJob) -> Result<Self, Self::Error> {
-        let file = OpenOptions::new()
-            .read(true)
-            .open(&job.path)
-            .map_err(|error| error.to_string())?;
-        let metadata = file.metadata().map_err(|error| error.to_string())?;
+        let (file, metadata) = LocalFs::open_read_with_metadata(&job.path)?;
         let family = AgentFamily::of(job.source.kind.trim_start_matches("acp:"));
         match SourceKind::try_from(&family).ok() {
             Some(SourceKind::Codex) => codex::Reader::before_open(
@@ -66,14 +61,6 @@ impl TryFrom<ConversationReadJob> for conversation::ReadResult {
         .map_err(|_| "unsupported history source")?;
         let known = job.known.as_ref();
         let tail = conversation::FileConversation::TAIL_BYTES;
-        let open_conversation = |path: &Path| -> Result<(File, Metadata), String> {
-            let file = OpenOptions::new()
-                .read(true)
-                .open(path)
-                .map_err(|error| error.to_string())?;
-            let metadata = file.metadata().map_err(|error| error.to_string())?;
-            Ok((file, metadata))
-        };
         let read = match source {
             SourceKind::Codex => {
                 let path = match job.hint {
@@ -81,13 +68,13 @@ impl TryFrom<ConversationReadJob> for conversation::ReadResult {
                     None => codex::Reader::at(&job.paths.codex).locate_rollout(
                         &job.source.sid,
                         job.source.created_at,
-                        |path| OpenOptions::new().read(true).open(path),
+                        LocalFs::open_read,
                     )?,
                 };
                 let Some(path) = path else {
                     return Ok(conversation::ReadResult::empty(job.cursor));
                 };
-                let (file, metadata) = open_conversation(&path)?;
+                let (file, metadata) = LocalFs::open_read_with_metadata(&path)?;
                 codex::Reader::conversation_open(&path, file, metadata, job.cursor, known, tail)?
             }
             SourceKind::Claude => {
@@ -98,7 +85,7 @@ impl TryFrom<ConversationReadJob> for conversation::ReadResult {
                 else {
                     return Ok(conversation::ReadResult::empty(job.cursor));
                 };
-                let (file, metadata) = open_conversation(&path)?;
+                let (file, metadata) = LocalFs::open_read_with_metadata(&path)?;
                 conversation::FileConversation::new(&path).read_open(
                     file,
                     metadata,
@@ -117,14 +104,7 @@ impl TryFrom<ConversationReadJob> for conversation::ReadResult {
                         &root,
                         &job.source.sid,
                         &job.native,
-                        |program, args| {
-                            Command::new(program)
-                                .args(args)
-                                .stdin(Stdio::piped())
-                                .stdout(Stdio::piped())
-                                .stderr(Stdio::null())
-                                .spawn()
-                        },
+                        LocalFs::spawn_piped,
                     );
                 }
                 let Some(path) = job
@@ -133,7 +113,7 @@ impl TryFrom<ConversationReadJob> for conversation::ReadResult {
                 else {
                     return Ok(conversation::ReadResult::empty(job.cursor));
                 };
-                let (file, metadata) = open_conversation(&path)?;
+                let (file, metadata) = LocalFs::open_read_with_metadata(&path)?;
                 conversation::FileConversation::new(&path).read_open(
                     file,
                     metadata,

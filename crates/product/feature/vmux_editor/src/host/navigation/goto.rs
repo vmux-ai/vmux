@@ -16,6 +16,7 @@ use crate::host::parked_edits::Buffers;
 use crate::host::status::FileInitialMetaSent;
 use crate::host::viewport::{CursorRenderRequest, FileViewport, ViewportRenderRequest};
 use crate::lsp::manager::LspLine;
+use crate::storage::LocalFs;
 
 pub(super) struct GotoPlugin;
 
@@ -182,7 +183,7 @@ fn knowledge_link_open(
             let Ok(canonical_root) = root.canonicalize() else {
                 return;
             };
-            let Ok(metadata) = std::fs::symlink_metadata(&requested) else {
+            let Ok(metadata) = LocalFs::symlink_metadata(&requested) else {
                 return;
             };
             if metadata.file_type().is_symlink() || !metadata.is_file() {
@@ -221,7 +222,7 @@ fn knowledge_link_open(
         let Ok(root) = root.canonicalize() else {
             return;
         };
-        if std::fs::symlink_metadata(&requested)
+        if LocalFs::symlink_metadata(&requested)
             .is_ok_and(|metadata| metadata.file_type().is_symlink())
         {
             return;

@@ -1,5 +1,4 @@
 use std::collections::VecDeque;
-use std::fs;
 use std::path::PathBuf;
 
 use bevy::prelude::*;
@@ -18,6 +17,7 @@ use super::contract::{
 use super::ingest::StartIngestSet;
 use super::protocol::StartSessionSender;
 use super::state::StartSession;
+use crate::storage::LocalFs;
 
 pub(super) struct StartHostPlugin;
 
@@ -284,7 +284,7 @@ fn on_file_query(
                 break;
             }
             visited += 1;
-            let Ok(read_dir) = fs::read_dir(&dir) else {
+            let Ok(read_dir) = LocalFs::read_dir(&dir) else {
                 continue;
             };
             let mut entries: Vec<PathBuf> = read_dir.flatten().map(|entry| entry.path()).collect();
@@ -299,7 +299,7 @@ fn on_file_query(
                 ) {
                     continue;
                 }
-                let Ok(metadata) = fs::symlink_metadata(&path) else {
+                let Ok(metadata) = LocalFs::symlink_metadata(&path) else {
                     continue;
                 };
                 if metadata.file_type().is_symlink() {

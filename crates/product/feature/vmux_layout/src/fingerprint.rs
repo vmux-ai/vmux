@@ -5,6 +5,7 @@ use vmux_git::worktree::CheckoutInfo;
 use vmux_path::BoundedFile;
 
 use crate::platform::{Host, LayoutPlatform};
+use crate::storage::LocalFs;
 
 const MAX_GIT_META_BYTES: u64 = 64 * 1024;
 
@@ -35,7 +36,7 @@ impl TryFrom<&Path> for PathFingerprint {
     type Error = ();
 
     fn try_from(path: &Path) -> Result<Self, Self::Error> {
-        let metadata = std::fs::symlink_metadata(path).map_err(|_| ())?;
+        let metadata = LocalFs::symlink_metadata(path).map_err(|_| ())?;
         Ok(Self {
             len: metadata.len(),
             modified: metadata.modified().ok(),
@@ -63,12 +64,12 @@ impl TryFrom<&Path> for GitAdminDir {
 
     fn try_from(root: &Path) -> Result<Self, Self::Error> {
         let dot_git = root.join(".git");
-        let metadata = std::fs::symlink_metadata(&dot_git).map_err(|_| ())?;
+        let metadata = LocalFs::symlink_metadata(&dot_git).map_err(|_| ())?;
         if metadata.file_type().is_symlink() {
             return Err(());
         }
         if metadata.is_dir() {
-            return std::fs::canonicalize(&dot_git).map(Self).map_err(|_| ());
+            return LocalFs::canonicalize(&dot_git).map(Self).map_err(|_| ());
         }
         if !metadata.is_file() {
             return Err(());
@@ -81,7 +82,7 @@ impl TryFrom<&Path> for GitAdminDir {
         } else {
             root.join(path)
         };
-        std::fs::canonicalize(&path).map(Self).map_err(|_| ())
+        LocalFs::canonicalize(&path).map(Self).map_err(|_| ())
     }
 }
 
@@ -116,7 +117,7 @@ impl TryFrom<&CheckoutInfo> for CheckoutFingerprint {
                 } else {
                     admin_dir.join(path)
                 };
-                std::fs::canonicalize(&path).map_err(|_| ())?
+                LocalFs::canonicalize(&path).map_err(|_| ())?
             }
             None => admin_dir.clone(),
         };

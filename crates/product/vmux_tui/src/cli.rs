@@ -1,5 +1,4 @@
 use std::env;
-use std::fs;
 use std::path::PathBuf;
 
 use bevy::prelude::*;
@@ -14,6 +13,7 @@ use crate::platform::{Host, ProcessTuiEnv, TuiEnvConfig, TuiPlatform};
 use crate::service::bridge::TuiWindowRequest;
 use crate::session::{TuiDisplay, TuiSessionPlugin};
 use crate::start_tui::StartInitRequest;
+use crate::storage::LocalFs;
 use crate::terminal::TerminalDriver;
 use crate::theme::{Theme, ThemePreset, ThemeStore};
 use crate::tty_session::{
@@ -116,7 +116,7 @@ fn handle_interactive(
         let store_dir = ProfilePaths::for_profile(config.profile.clone())
             .profile()
             .join("tui");
-        let _ = fs::create_dir_all(&store_dir);
+        let _ = LocalFs::create_dir_all(&store_dir);
         let result = match (TuiSessionLaunch {
             theme,
             explicit_theme,

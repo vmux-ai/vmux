@@ -1,6 +1,7 @@
 use std::fmt;
-use std::fs;
 use std::path::{Path, PathBuf};
+
+use crate::storage::LocalFs;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct PathExtList(Vec<String>);
@@ -69,7 +70,7 @@ struct DirectoryExecutableFiles(Vec<(String, PathBuf)>);
 
 impl From<&Path> for DirectoryExecutableFiles {
     fn from(dir: &Path) -> Self {
-        let Ok(read_dir) = fs::read_dir(dir) else {
+        let Ok(read_dir) = LocalFs::read_dir(dir) else {
             return Self(Vec::new());
         };
         let mut files = Vec::new();
@@ -350,6 +351,8 @@ impl WindowsInvocation {
 
 #[cfg(test)]
 mod tests {
+    use std::fs;
+
     use super::*;
 
     #[test]

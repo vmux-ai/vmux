@@ -16,6 +16,7 @@ use super::{
 use crate::remote::{Live, Response, Waiting};
 use crate::service::runtime::AcpService;
 use crate::service::task::{Accepted, Joined, JoinedResult, Loan, Output};
+use crate::storage::LocalFs;
 
 pub(super) struct BrowsePlugin;
 
@@ -163,7 +164,7 @@ fn submit_directory(
                             .canonicalize()
                             .map_err(|error| error.to_string())?;
                         let entries =
-                            std::fs::read_dir(&path).map_err(|error| error.to_string())?;
+                            LocalFs::read_dir(&path).map_err(|error| error.to_string())?;
                         Ok(Directory::new(path, entries))
                     },
                 ),

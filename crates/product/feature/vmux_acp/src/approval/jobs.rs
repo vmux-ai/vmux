@@ -13,6 +13,7 @@ use vmux_job::{
 use vmux_path::{AtomicFile, BoundedFile, FileLock};
 
 use crate::approval::codec::{Codec, Content};
+use crate::storage::LocalFs;
 
 pub(super) struct ApprovalJobsPlugin;
 
@@ -184,7 +185,7 @@ impl TryFrom<(&FileJob, Instant, &CancelToken)> for Content {
                                     .map_err(|e| e.to_string())?;
                                 let mut backup = legacy.as_os_str().to_os_string();
                                 backup.push(".migrated");
-                                let _ = std::fs::rename(&legacy, Path::new(&backup));
+                                let _ = LocalFs::rename(&legacy, Path::new(&backup));
                                 (records, Some(Codec::fingerprint(&encoded)))
                             }
                             Err(_) => {
@@ -222,7 +223,7 @@ impl TryFrom<(&ScopeJob, &CancelToken)> for ResolvedScope {
         let repository = vmux_git::worktree::CheckoutInfo::try_from(job.0.as_path())
             .ok()
             .map(|checkout| checkout.common_dir);
-        let directory = std::fs::canonicalize(&job.0).ok();
+        let directory = LocalFs::canonicalize(&job.0).ok();
         Ok(Self {
             repository,
             directory,

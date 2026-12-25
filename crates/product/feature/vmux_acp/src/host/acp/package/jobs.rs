@@ -14,6 +14,8 @@ pub(crate) use vmux_artifact::temporary::{
 use vmux_ecs::{Operation, OperationState};
 use vmux_job::{BlockingSubmit, BlockingTaskPlugin, BlockingTaskRunning, JobSet, Lane};
 
+use crate::storage::LocalFs;
+
 pub(crate) struct PackageJobsPlugin;
 
 impl Plugin for PackageJobsPlugin {
@@ -54,7 +56,7 @@ fn submit_exists(
             let outcome = if cancel.is_canceled() {
                 Err("ACP file observation canceled".into())
             } else {
-                match std::fs::metadata(path) {
+                match LocalFs::metadata(path) {
                     Ok(metadata) => Ok(FileExists(metadata.is_file())),
                     Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
                         Ok(FileExists(false))

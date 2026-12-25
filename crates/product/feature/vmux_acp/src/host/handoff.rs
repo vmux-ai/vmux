@@ -16,6 +16,7 @@ use vmux_session::host::{
 };
 
 use crate::AcpSessionId;
+use crate::storage::LocalFs;
 
 pub(super) struct HandoffPlugin;
 
@@ -188,7 +189,7 @@ fn submit_save(
                     let parent = path
                         .parent()
                         .ok_or_else(|| format!("invalid handoff path {}", path.display()))?;
-                    std::fs::create_dir_all(parent).map_err(|error| {
+                    LocalFs::create_dir_all(parent).map_err(|error| {
                         format!("create handoff directory {}: {error}", parent.display())
                     })?;
                     vmux_path::AtomicFile::write(&path, &bytes).map_err(|error| {

@@ -33,5 +33,7 @@ pub mod ui;
 pub mod host;
 #[cfg(feature = "host")]
 pub(crate) mod platform;
+#[cfg(feature = "host")]
+pub(crate) mod storage;
 #[cfg(any(feature = "tool", feature = "host"))]
 pub mod tool;

@@ -1,5 +1,5 @@
 use std::collections::HashMap;
-use std::fs::{File, Metadata, OpenOptions};
+use std::fs::{File, Metadata};
 use std::io;
 use std::path::{Path, PathBuf};
 
@@ -9,6 +9,7 @@ use super::CodexLine;
 use super::archive::{ArchiveFailure, CodexArchiveReadJob, CodexArchiveWriteJob};
 use super::rollout::{RolloutLocator, RolloutScanner, SessionIndex};
 use crate::host::external::conversation::{FileConversation, ReadResult};
+use crate::storage::LocalFs;
 
 pub(crate) struct Reader {
     root: PathBuf,
@@ -95,10 +96,7 @@ impl Reader {
         cursor: Option<u64>,
         known: Option<&vmux_session::history::FileFacts>,
     ) -> Result<ReadResult, String> {
-        let Some(path) = self.locate_rollout(sid, created_at, |path| {
-            OpenOptions::new().read(true).open(path)
-        })?
-        else {
+        let Some(path) = self.locate_rollout(sid, created_at, LocalFs::open_read)? else {
             return Ok(ReadResult {
                 path: None,
                 history: vmux_session::history::Received::messages(Vec::new(), cursor.is_none()),
@@ -135,7 +133,7 @@ impl TryFrom<&Reader> for Vec<ProviderSession> {
     type Error = String;
 
     fn try_from(reader: &Reader) -> Result<Self, Self::Error> {
-        let indexed = match OpenOptions::new().read(true).open(&reader.index) {
+        let indexed = match LocalFs::open_read(&reader.index) {
             Ok(file) => SessionIndex(file).read(),
             Err(error) if error.kind() == io::ErrorKind::NotFound => HashMap::new(),
             Err(error) => return Err(error.to_string()),
@@ -144,8 +142,7 @@ impl TryFrom<&Reader> for Vec<ProviderSession> {
             sessions: &reader.sessions,
             hints: &reader.hints,
         };
-        let metadata =
-            scanner.metadata(&indexed, |path| OpenOptions::new().read(true).open(path))?;
+        let metadata = scanner.metadata(&indexed, LocalFs::open_read)?;
         let archives = reader.archives().ok().flatten();
         let mut sessions = Vec::new();
         for (id, indexed) in indexed {
