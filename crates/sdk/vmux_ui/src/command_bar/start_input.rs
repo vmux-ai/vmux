@@ -1,16 +1,16 @@
-use crate::ui::composer::CommandComposerMenus;
-use crate::ui::composer_controls::ComposerChips;
+use crate::agent_accent::AgentAccent;
+use crate::command_bar::composer::CommandComposerMenus;
+use crate::command_bar::composer_controls::ComposerChips;
+use crate::components::composer::PromptComposer;
+use crate::components::composer_bar::ComposerBar;
+use crate::hooks::send;
+use crate::i18n::translate;
 use dioxus::prelude::*;
 use vmux_api::command_bar::{
     CommandPaletteDraftRequest, CommandPaletteProjection, CommandPaletteRemoveAttachmentRequest,
     CommandPaletteUiState, OpenId,
 };
 use vmux_api::prompt_media::{ChatPasteMedia, ChatPickFiles};
-use vmux_ui::agent_accent::AgentAccent;
-use vmux_ui::components::composer::PromptComposer;
-use vmux_ui::components::composer_bar::ComposerBar;
-use vmux_ui::hooks::send;
-use vmux_ui::i18n::translate;
 
 #[component]
 pub(super) fn PaletteStartBox(
@@ -38,15 +38,15 @@ pub(super) fn PaletteStartBox(
         && workspace_selection_error.is_empty();
     let chips = ComposerChips::build(&composer, open_id);
     let opened_menu = if projection.menus.agent {
-        Some(vmux_ui::components::composer_bar::ComposerMenuKind::Agent)
+        Some(crate::components::composer_bar::ComposerMenuKind::Agent)
     } else if projection.menus.model {
-        Some(vmux_ui::components::composer_bar::ComposerMenuKind::Model)
+        Some(crate::components::composer_bar::ComposerMenuKind::Model)
     } else if projection.menus.permission {
-        Some(vmux_ui::components::composer_bar::ComposerMenuKind::Permission)
+        Some(crate::components::composer_bar::ComposerMenuKind::Permission)
     } else if projection.menus.project {
-        Some(vmux_ui::components::composer_bar::ComposerMenuKind::Project)
+        Some(crate::components::composer_bar::ComposerMenuKind::Project)
     } else if projection.menus.branch {
-        Some(vmux_ui::components::composer_bar::ComposerMenuKind::Branch)
+        Some(crate::components::composer_bar::ComposerMenuKind::Branch)
     } else {
         None
     };

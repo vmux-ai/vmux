@@ -1,6 +1,6 @@
 use bevy_app::{App, Plugin};
 use bevy_ecs::prelude::*;
-use vmux_command::{CommandBindingPlugin, CommandDispatch};
+use vmux_feature::command::{CommandBindingPlugin, CommandDispatch};
 use vmux_ui::prompt_recall::PromptHistoryDirection;
 
 use super::super::composer::{ComposerEditor, ComposerState};

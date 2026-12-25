@@ -54,7 +54,7 @@ impl Plugin for BookmarkRuntimePlugin {
                 InputPlugin,
                 EntryPlugin,
                 FolderPlugin,
-                vmux_command::CommandMessagePlugin {
+                vmux_feature::command::CommandMessagePlugin {
                     registrations: &[CreateFolderRequest::COMMAND_MESSAGE],
                 },
             ))

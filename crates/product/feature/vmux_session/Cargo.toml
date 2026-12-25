@@ -16,13 +16,12 @@ ui = [
     "dep:base64",
     "dep:chrono",
     "dep:dioxus",
-    "dep:vmux_command",
-    "vmux_command?/ui",
     "dep:vmux_markdown",
     "dep:vmux_ui",
     "vmux_ecs/ui",
 ]
 host = [
+    "vmux_feature/command",
     "vmux_feature/page-binding",
     "preferences",
     "thumbnail",
@@ -30,8 +29,6 @@ host = [
     "dep:chrono",
     "dep:ignore",
     "dep:similar",
-    "dep:vmux_command",
-    "vmux_command?/host",
     "dep:vmux_git",
     "dep:vmux_markdown",
     "dep:vmux_page",
@@ -74,7 +71,6 @@ vmux_ecs = { version = "=0.0.35", path = "../../../sdk/vmux_ecs", default-featur
 vmux_git = { version = "=0.0.35", path = "../../../sdk/vmux_git", optional = true }
 vmux_job = { version = "=0.0.35", path = "../../../sdk/vmux_job", optional = true }
 vmux_path = { version = "=0.0.35", path = "../../../sdk/vmux_path", optional = true }
-vmux_command = { version = "=0.0.35", path = "../vmux_command", default-features = false, optional = true }
 vmux_page = { version = "=0.0.35", path = "../../../sdk/vmux_page", optional = true }
 vmux_tool = { version = "=0.0.35", path = "../../../sdk/vmux_tool", optional = true }
 vmux_ui = { version = "=0.0.35", path = "../../../sdk/vmux_ui", optional = true, features = ["product"] }

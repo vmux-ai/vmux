@@ -12,13 +12,11 @@ categories = ["gui"]
 default = ["host"]
 ui = [
     "dep:dioxus",
-    "dep:vmux_command",
-    "vmux_command/ui",
     "dep:vmux_ui",
 ]
 host = [
     "ui",
-    "vmux_command/host",
+    "vmux_feature/command",
     "vmux_ecs/host",
     "vmux_ecs/product",
     "vmux_feature/page-binding",
@@ -42,7 +40,6 @@ dioxus = { workspace = true, optional = true }
 rkyv = { workspace = true }
 serde = { workspace = true }
 tracing = { version = "0.1", optional = true }
-vmux_command = { version = "=0.0.35", path = "../vmux_command", default-features = false, optional = true }
 vmux_ecs = { version = "=0.0.35", path = "../../../sdk/vmux_ecs", default-features = false, features = ["contracts"] }
 vmux_git = { version = "=0.0.35", path = "../../../sdk/vmux_git", optional = true }
 vmux_i18n = { version = "=0.0.35", path = "../../../sdk/vmux_i18n", features = ["product"] }

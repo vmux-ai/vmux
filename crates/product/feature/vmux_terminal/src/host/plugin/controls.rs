@@ -3,10 +3,10 @@ use bevy::ecs::system::SystemParam;
 use bevy::prelude::*;
 use bevy_cef::prelude::Browsers;
 use vmux_api::protocol::{ClientMessage, ProcessId};
-use vmux_command::{KeyCombo, Keymap, Modifiers};
 use vmux_ecs::event::TerminalUiState;
 use vmux_ecs::service::{ServiceMessageSet, ServiceRequest};
 use vmux_ecs::{DomainSet, KeyboardOwner, PageIdentity, PipelinePlugin, UiStateWrite};
+use vmux_feature::command::{KeyCombo, Keymap, Modifiers};
 use vmux_layout::stack::{CloseRequest as StackCloseRequest, FocusRequest, FocusedStack};
 
 use super::bundles::{OscTitleChanged, ProcessExitedEvent, RestartPty};

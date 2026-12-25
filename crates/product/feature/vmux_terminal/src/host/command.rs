@@ -1,32 +1,32 @@
-#[vmux_command::command("terminal_close")]
+#[vmux_feature::command::command("terminal_close")]
 #[derive(bevy::prelude::Message)]
 pub(super) struct TerminalCloseRequest;
 
-#[vmux_command::command("terminal_next")]
+#[vmux_feature::command::command("terminal_next")]
 #[derive(bevy::prelude::Message)]
 pub(super) struct TerminalNextRequest;
 
-#[vmux_command::command("terminal_prev")]
+#[vmux_feature::command::command("terminal_prev")]
 #[derive(bevy::prelude::Message)]
 pub(super) struct TerminalPrevRequest;
 
-#[vmux_command::command("terminal_clear")]
+#[vmux_feature::command::command("terminal_clear")]
 #[derive(bevy::prelude::Message)]
 pub(super) struct TerminalClearRequest;
 
-#[vmux_command::command("terminal_copy_mode")]
+#[vmux_feature::command::command("terminal_copy_mode")]
 #[derive(bevy::prelude::Message)]
 pub(super) struct CopyModeRequest;
 
-#[vmux_command::command("send_prefix")]
+#[vmux_feature::command::command("send_prefix")]
 #[derive(bevy::prelude::Message)]
 pub(super) struct SendPrefixRequest;
 
-#[vmux_command::command("respawn_pane")]
+#[vmux_feature::command::command("respawn_pane")]
 #[derive(bevy::prelude::Message)]
 pub(super) struct RespawnPaneRequest;
 
-#[vmux_command::command("pipe_pane")]
+#[vmux_feature::command::command("pipe_pane")]
 #[derive(bevy::prelude::Message, Clone, Debug, PartialEq, Eq)]
 pub struct PipePaneRequest {
     pub path: Option<String>,
@@ -42,7 +42,7 @@ mod tests {
             .commands
             .iter()
             .cloned()
-            .map(vmux_command::CommandDefinition::from)
+            .map(vmux_feature::command::CommandDefinition::from)
             .collect::<Vec<_>>();
         let tools = definitions
             .iter()
@@ -50,7 +50,7 @@ mod tests {
                 vmux_api::protocol::AgentCommandTool::try_from(definition).ok()
             })
             .filter(|tool| {
-                let invocation = vmux_command::CommandInvocation::new(
+                let invocation = vmux_feature::command::CommandInvocation::new(
                     bevy::prelude::Entity::PLACEHOLDER,
                     &tool.name,
                 );
@@ -78,8 +78,10 @@ mod tests {
             ],
         );
         for tool in tools {
-            let invocation =
-                vmux_command::CommandInvocation::new(bevy::prelude::Entity::PLACEHOLDER, tool.name);
+            let invocation = vmux_feature::command::CommandInvocation::new(
+                bevy::prelude::Entity::PLACEHOLDER,
+                tool.name,
+            );
             let dispatches = TerminalCloseRequest::try_from(&invocation).is_ok()
                 || TerminalNextRequest::try_from(&invocation).is_ok()
                 || TerminalPrevRequest::try_from(&invocation).is_ok()

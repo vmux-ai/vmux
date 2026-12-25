@@ -61,7 +61,7 @@ host = [
     "dep:syntect",
     "dep:tracing",
     "dep:unicode-segmentation",
-    "dep:vmux_command",
+    "vmux_feature/command",
     "dep:vmux_flex",
     "dep:vmux_i18n",
     "dep:vmux_process",
@@ -108,7 +108,6 @@ unicode-segmentation = { version = "1", optional = true }
 url = { workspace = true, optional = true }
 vmux_api = { version = "=0.0.35", path = "../../../sdk/vmux_api", features = ["product"] }
 vmux_artifact = { version = "=0.0.35", path = "../../../sdk/vmux_artifact", features = ["jobs"], optional = true }
-vmux_command = { version = "=0.0.35", path = "../vmux_command", optional = true }
 vmux_ecs = { version = "=0.0.35", path = "../../../sdk/vmux_ecs", features = ["host", "product"], optional = true }
 vmux_flex = { version = "=0.0.35", path = "../../../sdk/vmux_flex", optional = true }
 vmux_git = { version = "=0.0.35", path = "../../../sdk/vmux_git", optional = true }

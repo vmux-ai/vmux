@@ -45,7 +45,7 @@ impl Plugin for SettingsRuntimePlugin {
         .insert_resource(DefaultShell::from(ProcessDefaultShell))
         .init_resource::<MonospaceFont>()
         .init_resource::<vmux_ecs::AppearanceState>()
-        .init_resource::<vmux_command::ResolvedLocale>()
+        .init_resource::<vmux_feature::command::ResolvedLocale>()
         .configure_sets(
             Startup,
             SettingsLoadSet.before(vmux_ecs::LayoutStartupSet::Window),

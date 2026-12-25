@@ -8,7 +8,6 @@ pub use storage::codec::FileCodecError;
 pub use storage::executable::Executable;
 pub use storage::git_worktree::GitCheckoutRoot;
 pub use storage::secure::SecurePath;
-pub use url_presentation::UrlPresentation;
 pub use windows_path::{
     WindowsHomeEnv, WindowsPath, WindowsPathExt, WindowsPathKind, WindowsPathValidator,
 };
@@ -19,7 +18,6 @@ mod file_url;
 mod navigation;
 mod platform;
 mod storage;
-mod url_presentation;
 mod windows_path;
 
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]

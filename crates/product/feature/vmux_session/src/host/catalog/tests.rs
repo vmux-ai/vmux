@@ -362,7 +362,7 @@ fn transitioning_manager_route_gains_ownership_before_activation() {
                 ..Default::default()
             },
             EntityTarget::<Session>::new(session),
-            vmux_command::CommandBarWorkDirectory("/tmp/project".into()),
+            vmux_feature::command::CommandBarWorkDirectory("/tmp/project".into()),
         ))
         .id();
     let webview = app
@@ -384,7 +384,7 @@ fn transitioning_manager_route_gains_ownership_before_activation() {
     assert!(app.world().get::<EntityTarget<Session>>(stack).is_none());
     assert!(
         app.world()
-            .get::<vmux_command::CommandBarWorkDirectory>(stack)
+            .get::<vmux_feature::command::CommandBarWorkDirectory>(stack)
             .is_none()
     );
 

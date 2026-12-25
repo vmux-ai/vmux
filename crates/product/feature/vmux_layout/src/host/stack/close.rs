@@ -24,7 +24,7 @@ pub(super) struct ClosePlugin;
 
 impl Plugin for ClosePlugin {
     fn build(&self, app: &mut App) {
-        app.add_plugins(vmux_command::CommandMessagePlugin {
+        app.add_plugins(vmux_feature::command::CommandMessagePlugin {
             registrations: &[CloseRequest::COMMAND_MESSAGE],
         })
         .add_message::<CloseRequest>()

@@ -220,7 +220,7 @@ fn clear_command_bar_videos(
 }
 
 fn clear_command_bar_videos_on_dismiss(
-    trigger: On<vmux_command::CommandBarDismiss>,
+    trigger: On<vmux_feature::command::CommandBarDismiss>,
     videos: Query<(), With<CommandBarVideos>>,
     mut commands: Commands,
 ) {

@@ -5,10 +5,10 @@ use bevy_input::keyboard::KeyCode;
 use bevy_window::Window;
 use vmux_api::input::KeyModifiers;
 use vmux_api::{BinEvent, UiEventPermissions, UiState as UiStateContract, UiStateFrame};
-use vmux_command::{Binding, Source, When};
 use vmux_ecs::UnixMillis;
 use vmux_ecs::input::NativeKeyCapture;
 use vmux_ecs::{PageMetadata, PageNavigation, PageOpenId};
+use vmux_feature::command::{Binding, Source, When};
 use vmux_feature::manifest::FeatureManifest;
 use vmux_layout::active_pane::ActiveStack;
 use vmux_layout::hosted_page::HostedPagePlugin;
@@ -50,7 +50,7 @@ impl LayoutCommandFixture {
             .commands
             .iter()
             .cloned()
-            .map(vmux_command::CommandDefinition::from)
+            .map(vmux_feature::command::CommandDefinition::from)
             .filter(|definition| {
                 panes && matches!(definition.id.as_str(), "close_pane" | "rotate_forward")
                     || tabs && definition.id == "open_in_new_tab"
@@ -76,7 +76,7 @@ impl LayoutCommandFixture {
             vmux_ecs::UiIpcPlugin,
             vmux_feature::RegistryPlugin,
         ))
-        .add_message::<vmux_command::CommandInvocation>()
+        .add_message::<vmux_feature::command::CommandInvocation>()
         .init_resource::<PublishedStates>()
         .insert_resource(ResolvedLocale(Locale::from("en-US")))
         .add_plugins(ShortcutPlugin)

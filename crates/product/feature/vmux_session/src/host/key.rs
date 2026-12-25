@@ -16,8 +16,8 @@ use crate::event::{
 use bevy_app::{App, Plugin, Update};
 use bevy_ecs::prelude::*;
 #[cfg(test)]
-use vmux_command::CommandRuntimePlugin;
-use vmux_command::{CommandBindingPlugin, CommandDispatch};
+use vmux_feature::command::CommandRuntimePlugin;
+use vmux_feature::command::{CommandBindingPlugin, CommandDispatch};
 #[cfg(test)]
 use vmux_feature::manifest::FeaturePlugin;
 

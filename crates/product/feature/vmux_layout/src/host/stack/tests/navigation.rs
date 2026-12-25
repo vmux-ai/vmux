@@ -1,8 +1,8 @@
 use bevy::ecs::system::RunSystemOnce;
 use bevy::prelude::*;
-use vmux_command::CommandInvocation;
 use vmux_ecs::LastActivatedAt;
 use vmux_ecs::{Active, PageOpenRequest, PageOpenTarget};
+use vmux_feature::command::CommandInvocation;
 
 use crate::active_pane::{ActiveStack, FocusedStack, ProfileId};
 use crate::host::target::SiblingDirection;
@@ -28,7 +28,7 @@ impl StackNavigationFixture {
         app.add_plugins((
             MinimalPlugins,
             vmux_ecs::PrimitivesPlugin,
-            vmux_command::CommandRuntimePlugin,
+            vmux_feature::command::CommandRuntimePlugin,
             crate::contract::LayoutContractPlugin,
             crate::host::command::LayoutRequestPlugin,
             crate::space::SpaceLayoutPlugin,
@@ -117,7 +117,7 @@ fn stack_mcp_definitions_are_the_dispatchable_command_set() {
         .commands
         .iter()
         .cloned()
-        .map(vmux_command::CommandDefinition::from)
+        .map(vmux_feature::command::CommandDefinition::from)
         .collect::<Vec<_>>();
     let tools = definitions
         .iter()

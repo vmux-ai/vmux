@@ -31,7 +31,7 @@ impl Plugin for IntakePlugin {
     fn build(&self, app: &mut App) {
         app.add_plugins((
             PipelinePlugin,
-            vmux_command::CommandMessagePlugin {
+            vmux_feature::command::CommandMessagePlugin {
                 registrations: &[AnnotateToggleRequest::COMMAND_MESSAGE],
             },
         ))
@@ -61,7 +61,7 @@ impl Plugin for IntakePlugin {
     }
 }
 
-#[vmux_command::command("annotate_toggle")]
+#[vmux_feature::command::command("annotate_toggle")]
 #[derive(Message, Clone, Copy, Debug, PartialEq, Eq)]
 struct AnnotateToggleRequest;
 

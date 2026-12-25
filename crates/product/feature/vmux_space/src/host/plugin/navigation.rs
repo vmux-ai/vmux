@@ -13,7 +13,7 @@ impl Plugin for SpaceNavigationPlugin {
     fn build(&self, app: &mut App) {
         app.add_plugins((
             PipelinePlugin,
-            vmux_command::CommandMessagePlugin {
+            vmux_feature::command::CommandMessagePlugin {
                 registrations: &[
                     SpaceLastRequest::COMMAND_MESSAGE,
                     SpaceCyclePrevRequest::COMMAND_MESSAGE,
@@ -35,15 +35,15 @@ pub struct LastActiveSpace {
     pub previous: Option<String>,
 }
 
-#[vmux_command::command("space_last")]
+#[vmux_feature::command::command("space_last")]
 #[derive(Message, Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) struct SpaceLastRequest;
 
-#[vmux_command::command("space_cycle_prev")]
+#[vmux_feature::command::command("space_cycle_prev")]
 #[derive(Message, Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) struct SpaceCyclePrevRequest;
 
-#[vmux_command::command("space_cycle_next")]
+#[vmux_feature::command::command("space_cycle_next")]
 #[derive(Message, Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) struct SpaceCycleNextRequest;
 

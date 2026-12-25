@@ -7,10 +7,9 @@ use vmux_ecs::overlay::WindowOverlay;
 use vmux_flex::prelude::*;
 
 use crate::host::bundle::CommandBar;
+use vmux_feature::command::{CommandBarDismiss, CommandBarOpenRequest};
 
-pub use controller::{
-    CommandBarNativeSize, CommandBarOpenRequest, PendingCommandBarReveal, WriteCommandBarRequests,
-};
+pub use controller::{CommandBarNativeSize, PendingCommandBarReveal, WriteCommandBarRequests};
 pub use panel::CommandBarPanelActive;
 
 mod completion;
@@ -18,22 +17,6 @@ mod controller;
 mod palette;
 mod panel;
 mod work_snapshot;
-
-#[derive(EntityEvent)]
-pub struct CommandBarDismiss {
-    #[event_target]
-    webview: Entity,
-    restore_keyboard: bool,
-}
-
-impl CommandBarDismiss {
-    pub fn new(webview: Entity, restore_keyboard: bool) -> Self {
-        Self {
-            webview,
-            restore_keyboard,
-        }
-    }
-}
 
 pub struct CommandBarPlugin;
 

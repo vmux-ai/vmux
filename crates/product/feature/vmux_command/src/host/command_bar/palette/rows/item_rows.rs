@@ -1,5 +1,6 @@
 use super::mode::PaletteOpenSpec;
 use super::{PaletteRow, PaletteRowKind};
+use vmux_api::UrlPresentation;
 use vmux_api::chat::SlashCommandEntry;
 use vmux_api::command_bar::{
     CommandBarCommandEntry, CommandBarOpenEvent, CommandBarPage, CommandBarPickRow,
@@ -8,7 +9,6 @@ use vmux_api::command_bar::{
 };
 use vmux_api::space::ProjectRow;
 use vmux_api::{BuiltinIcon, PageIcon};
-use vmux_path::UrlPresentation;
 use vmux_ui::favicon::FaviconSource;
 use vmux_ui::i18n::{TranslationValue, translate, translate_with};
 

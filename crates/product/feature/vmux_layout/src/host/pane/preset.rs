@@ -14,7 +14,7 @@ pub(super) struct PresetPlugin;
 
 impl Plugin for PresetPlugin {
     fn build(&self, app: &mut App) {
-        app.add_plugins(vmux_command::CommandMessagePlugin {
+        app.add_plugins(vmux_feature::command::CommandMessagePlugin {
             registrations: &[
                 ApplyLayoutPresetRequest::COMMAND_MESSAGE,
                 NextLayoutPresetRequest::COMMAND_MESSAGE,
@@ -67,7 +67,7 @@ pub struct TabLayoutPreset {
     pub preset: PaneLayoutPreset,
 }
 
-#[vmux_command::command(
+#[vmux_feature::command::command(
     "layout_even_horizontal" => Self { preset: PaneLayoutPreset::EvenHorizontal },
     "layout_even_vertical" => Self { preset: PaneLayoutPreset::EvenVertical },
     "layout_main_horizontal" => Self { preset: PaneLayoutPreset::MainHorizontal },
@@ -79,7 +79,7 @@ pub struct ApplyLayoutPresetRequest {
     pub preset: PaneLayoutPreset,
 }
 
-#[vmux_command::command("next_layout")]
+#[vmux_feature::command::command("next_layout")]
 #[derive(Message, Clone, Copy, Debug, PartialEq, Eq)]
 pub struct NextLayoutPresetRequest;
 

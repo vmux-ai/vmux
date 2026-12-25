@@ -1,18 +1,19 @@
-use crate::core::{Binding, LocalizedCommandName};
-use crate::host::definition::CommandDefinition;
-use crate::host::snapshot::{
+use bevy_ecs::prelude::Query;
+use bevy_ecs::system::SystemParam;
+use vmux_api::command_bar::{
+    CommandBarCommandEntry, CommandBarControl, CommandBarOpenEvent, CommandBarTab, OpenId,
+};
+use vmux_api::open_target::OpenTarget;
+use vmux_i18n::{Locale, TranslationValue};
+
+use super::bar::{
     CommandBarContextSnapshot, CommandBarPagesSnapshot, CommandBarProjectRoots,
     CommandBarWorkSnapshot, ContributedAgentModels, ContributedAgentModes, ContributedCommand,
     ContributedPage, SortedContributedPages,
 };
-use bevy_ecs::prelude::Query;
-use bevy_ecs::system::SystemParam;
-use vmux_api::command_bar::{
-    AgentModels, AgentModes, CommandBarCommandEntry, CommandBarControl, CommandBarOpenEvent,
-    CommandBarTab, OpenId,
-};
-use vmux_api::open_target::OpenTarget;
-use vmux_ui::i18n::{Locale, TranslationValue};
+use super::definition::CommandDefinition;
+use super::descriptor::LocalizedCommandName;
+use super::shortcut::Binding;
 
 #[derive(SystemParam)]
 pub struct CommandBarProjector<'w, 's> {
@@ -68,14 +69,6 @@ impl CommandBarProjector<'_, '_> {
         entries
     }
 
-    fn shortcut(&self, id: &str) -> String {
-        self.definitions
-            .iter()
-            .find(|definition| definition.id == id)
-            .map(Binding::shortcut_label)
-            .unwrap_or_default()
-    }
-
     fn controls(&self, locale: &Locale) -> Vec<CommandBarControl> {
         let mut controls = Vec::new();
         for definition in &self.definitions {
@@ -102,14 +95,6 @@ impl CommandBarProjector<'_, '_> {
         controls.into_iter().map(|(_, control)| control).collect()
     }
 
-    fn agent_catalogs(&self) -> (Vec<AgentModels>, Vec<AgentModes>) {
-        let mut models: Vec<_> = self.agent_models.iter().map(|m| m.0.clone()).collect();
-        models.sort_by(|a, b| a.agent_key.cmp(&b.agent_key));
-        let mut modes: Vec<_> = self.agent_modes.iter().map(|m| m.0.clone()).collect();
-        modes.sort_by(|a, b| a.agent_key.cmp(&b.agent_key));
-        (models, modes)
-    }
-
     pub fn project(&self, projection: CommandBarOpenProjection) -> CommandBarOpenEvent {
         let mut pages = Vec::with_capacity(projection.pages.pages.len());
         let mut superseded = Vec::new();
@@ -119,18 +104,24 @@ impl CommandBarProjector<'_, '_> {
                 page.title = projection.locale.translate(id);
             }
             if let Some(command_id) = entry.replaces_command.as_deref() {
-                page.shortcut = self.shortcut(command_id);
+                page.shortcut = self
+                    .definitions
+                    .iter()
+                    .find(|d| d.id == command_id)
+                    .map(Binding::shortcut_label)
+                    .unwrap_or_default();
                 superseded.push(command_id);
             }
             pages.push(page);
         }
         pages.extend(SortedContributedPages::from(self.pages.iter()).0);
-        let (agent_models, agent_modes) = self.agent_catalogs();
-
+        let mut agent_models: Vec<_> = self.agent_models.iter().map(|m| m.0.clone()).collect();
+        agent_models.sort_by(|a, b| a.agent_key.cmp(&b.agent_key));
+        let mut agent_modes: Vec<_> = self.agent_modes.iter().map(|m| m.0.clone()).collect();
+        agent_modes.sort_by(|a, b| a.agent_key.cmp(&b.agent_key));
         CommandBarOpenEvent {
             open_id: projection.open_id,
             native_windowed: projection.native_windowed,
-            caret_at_end: false,
             url: projection.url,
             context_label: projection.context.label,
             tabs: projection.tabs,
@@ -141,16 +132,10 @@ impl CommandBarProjector<'_, '_> {
             recent_files: projection.work.recent_files,
             projects: projection.projects.roots,
             search_engines: projection.work.search_engines,
-            prompt_context: Default::default(),
             agent_models,
             agent_modes,
             target: projection.target,
-            picker: None,
-            picks: Vec::new(),
-            picker_label: String::new(),
-            picker_placeholder: String::new(),
-            picker_typed: false,
-            picker_numbered: false,
+            ..Default::default()
         }
     }
 }

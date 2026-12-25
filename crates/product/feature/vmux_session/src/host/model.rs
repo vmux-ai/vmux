@@ -114,7 +114,7 @@ fn emit_picker(
 #[cfg(host)]
 fn publish_state(
     trigger: On<ChatModelStateChanged>,
-    locale: Option<Res<vmux_command::ResolvedLocale>>,
+    locale: Option<Res<vmux_feature::command::ResolvedLocale>>,
     mut commands: Commands,
 ) {
     let event = trigger.event();

@@ -1,12 +1,12 @@
+use crate::cn::cn;
+use crate::components::avatar::AgentThumbnail;
+use crate::components::badge::Badge;
+use crate::components::skeleton::Skeleton;
+use crate::favicon::Favicon;
+use crate::i18n::translate;
+use crate::icon::{LineIcon, LineIconView, PageIconView};
 use dioxus::prelude::*;
 use vmux_api::command_bar::{CommandBarResultItem, CommandBarSection};
-use vmux_ui::cn::cn;
-use vmux_ui::components::avatar::AgentThumbnail;
-use vmux_ui::components::badge::Badge;
-use vmux_ui::components::skeleton::Skeleton;
-use vmux_ui::favicon::Favicon;
-use vmux_ui::i18n::translate;
-use vmux_ui::icon::{LineIcon, LineIconView, PageIconView};
 
 #[component]
 pub fn ResultRow(

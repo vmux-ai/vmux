@@ -17,10 +17,10 @@ use bevy_ecs::prelude::{
 use vmux_api::command_bar::ExRequest;
 use vmux_api::editor::KeymapKind;
 use vmux_api::input::KeyStroke;
-use vmux_command::{CommandBarDismiss, CommandBarOpenRequest};
-use vmux_command::{KeyCombo, KeyContext, Keymap};
 use vmux_ecs::event::*;
 use vmux_ecs::{DomainSet, PipelinePlugin, UiEvent, UiIpcEventPlugin};
+use vmux_feature::command::{CommandBarDismiss, CommandBarOpenRequest};
+use vmux_feature::command::{KeyCombo, KeyContext, Keymap};
 
 #[cfg(test)]
 use crate::edit::EditCommand;
@@ -52,7 +52,7 @@ impl Plugin for EditorPlugin {
         app.add_plugins((
             PipelinePlugin,
             EditExecutionPlugin,
-            vmux_command::CommandMessagePlugin {
+            vmux_feature::command::CommandMessagePlugin {
                 registrations: &[OpenExRequest::COMMAND_MESSAGE],
             },
         ))
@@ -92,7 +92,7 @@ impl Plugin for EditorPlugin {
     }
 }
 
-#[vmux_command::command("browser_open_ex_bar")]
+#[vmux_feature::command::command("browser_open_ex_bar")]
 #[derive(Message, Clone, Copy, Debug, PartialEq, Eq)]
 struct OpenExRequest;
 

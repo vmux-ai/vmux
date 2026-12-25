@@ -1,8 +1,6 @@
 use bevy_app::prelude::*;
 use bevy_cef::prelude::HostWindow;
 use bevy_ecs::prelude::*;
-#[cfg(test)]
-use vmux_command::CommandInvocation;
 use vmux_ecs::LastActivatedAt;
 use vmux_ecs::UiIpcEventPlugin;
 use vmux_ecs::event::ProjectNavigation;
@@ -14,6 +12,8 @@ use vmux_ecs::{
     Active, DomainSet, EffectiveStartupUrl, LayoutSet, LayoutStartupSet, Order, OrderPlugin,
     PageOpenRequest, PageOpenTarget, PipelinePlugin, RenamePlugin, UiStatePlugin,
 };
+#[cfg(test)]
+use vmux_feature::command::CommandInvocation;
 use vmux_feature::settings::SettingsSectionPlugin;
 use vmux_layout::profile::Profile;
 use vmux_layout::space::{EffectiveStartupDir, Space, SpaceBundle, SpaceId, SpaceOfflineMode};
@@ -82,7 +82,7 @@ impl Plugin for SpacePlugin {
             SpaceSettingsPolicyPlugin,
             SpaceToolPlugin,
             LayoutContractPlugin,
-            vmux_command::CommandMessagePlugin {
+            vmux_feature::command::CommandMessagePlugin {
                 registrations: &[
                     OpenRequest::COMMAND_MESSAGE,
                     CommandBarSpaceOpenRequest::COMMAND_MESSAGE,
@@ -259,17 +259,17 @@ fn ensure_bootstrap(
     layout.write(LayoutRestoreRequest);
 }
 
-#[vmux_command::command("open_in_new_space")]
+#[vmux_feature::command::command("open_in_new_space")]
 #[derive(Message, Clone, Debug, PartialEq, Eq)]
 pub struct OpenRequest {
     pub url: Option<String>,
 }
 
-#[vmux_command::command("space_open")]
+#[vmux_feature::command::command("space_open")]
 #[derive(Message, Clone, Copy, Debug, PartialEq, Eq)]
 struct CommandBarSpaceOpenRequest;
 
-#[vmux_command::command("space_toggle_offline")]
+#[vmux_feature::command::command("space_toggle_offline")]
 #[derive(Message, Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) struct ToggleOfflineRequest;
 

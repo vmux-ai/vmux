@@ -1,9 +1,9 @@
 use super::readline::Edited;
+use crate::dom::{DomCaret, DomSelection};
+use crate::focus::FocusClaim;
+use crate::hooks::KeyClaim;
 use dioxus::prelude::*;
 use vmux_api::command_bar::{CommandBarOpenEvent, OpenId};
-use vmux_ui::dom::{DomCaret, DomSelection};
-use vmux_ui::focus::FocusClaim;
-use vmux_ui::hooks::KeyClaim;
 
 #[derive(Clone, Copy, PartialEq)]
 pub struct PaletteInput {

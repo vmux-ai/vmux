@@ -16,10 +16,8 @@ store = ["vmux_ecs/store", "dep:moonshine-save"]
 settings = ["contracts"]
 ui = [
     "contracts",
-    "vmux_command/ui",
     "dep:dioxus",
     "dep:qrcode",
-    "dep:vmux_command",
     "dep:vmux_git",
     "dep:vmux_page",
     "dep:vmux_path",
@@ -27,12 +25,12 @@ ui = [
 ]
 host = [
     "ui",
+    "vmux_feature/command",
     "vmux_feature/page",
     "geometry",
     "store",
     "settings",
     "vmux_ecs/host",
-    "vmux_command/host",
     "dep:bevy",
     "dep:bevy_asset",
     "dep:bevy_cef",
@@ -69,7 +67,6 @@ serde_json = { workspace = true, optional = true }
 sha2 = { version = "0.10", optional = true }
 uuid = { workspace = true, optional = true }
 vmux_api = { version = "=0.0.35", path = "../../../sdk/vmux_api", optional = true, features = ["product"] }
-vmux_command = { version = "=0.0.35", path = "../vmux_command", default-features = false, optional = true }
 vmux_ecs = { version = "=0.0.35", path = "../../../sdk/vmux_ecs" }
 vmux_flex = { version = "=0.0.35", path = "../../../sdk/vmux_flex", optional = true }
 vmux_git = { version = "=0.0.35", path = "../../../sdk/vmux_git", optional = true }

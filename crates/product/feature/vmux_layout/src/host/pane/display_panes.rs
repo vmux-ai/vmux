@@ -21,7 +21,7 @@ impl Plugin for DisplayPanesPlugin {
     fn build(&self, app: &mut App) {
         app.add_plugins((
             DeadlinePlugin::<DisplayPanesTimeout>::default(),
-            vmux_command::CommandMessagePlugin {
+            vmux_feature::command::CommandMessagePlugin {
                 registrations: &[DisplayPanesRequest::COMMAND_MESSAGE],
             },
         ))
@@ -46,7 +46,7 @@ pub struct DisplayPanesOverlay {
     pub panes: Vec<Entity>,
 }
 
-#[vmux_command::command("display_panes")]
+#[vmux_feature::command::command("display_panes")]
 #[derive(Message, Clone, Copy, Debug, PartialEq, Eq)]
 pub struct DisplayPanesRequest;
 

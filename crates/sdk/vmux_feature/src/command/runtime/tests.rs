@@ -1,5 +1,6 @@
 use super::*;
-use vmux_feature::manifest::FeatureManifestOwner;
+use crate::command::{Binding, CommandBindingPlugin, CommandMcp, CommandMessagePlugin};
+use crate::manifest::FeatureManifestOwner;
 
 struct Owner;
 struct Foreign;
@@ -60,10 +61,10 @@ fn registered_commands_bind_only_inside_their_source_lifetime() {
         manifest::RegistryPlugin,
         manifest::FeaturePlugin::new(Owner::MANIFEST),
         manifest::FeaturePlugin::new(Foreign::MANIFEST),
-        crate::CommandBindingPlugin {
+        CommandBindingPlugin {
             registrations: &[BROAD_BINDING, BROAD_BINDING],
         },
-        crate::CommandMessagePlugin {
+        CommandMessagePlugin {
             registrations: &[BROAD_MESSAGE, BROAD_MESSAGE],
         },
     ))
@@ -134,10 +135,10 @@ fn separate_apps_only_bind_their_own_registered_commands() {
         .add_plugins((
             manifest::RegistryPlugin,
             manifest::FeaturePlugin::new(Owner::MANIFEST),
-            crate::CommandBindingPlugin {
+            CommandBindingPlugin {
                 registrations: &[BROAD_BINDING],
             },
-            crate::CommandMessagePlugin {
+            CommandMessagePlugin {
                 registrations: &[BROAD_MESSAGE],
             },
         ))
@@ -273,11 +274,8 @@ fn registered_command_contributes_metadata_and_shortcuts() {
         .unwrap();
 
     assert_eq!(String::from(definition), "Test > Toggle");
-    assert_eq!(crate::Binding::shortcut_label(definition), "⌘T");
-    assert_eq!(
-        Vec::<crate::Binding>::from(definition)[0].command,
-        "test_toggle"
-    );
+    assert_eq!(Binding::shortcut_label(definition), "⌘T");
+    assert_eq!(Vec::<Binding>::from(definition)[0].command, "test_toggle");
 }
 
 #[test]
@@ -396,8 +394,8 @@ fn command_entities_reject_unlisted_access_and_malformed_arguments() {
     )
     .unwrap_err();
     assert_eq!(
-        denied,
-        "focus-changing app command is disabled for agents".to_string(),
+        denied.to_string(),
+        "focus-changing app command is disabled for agents",
     );
 
     let malformed = CommandInvocation::for_agent(
@@ -410,7 +408,7 @@ fn command_entities_reject_unlisted_access_and_malformed_arguments() {
     )
     .unwrap_err();
     assert_eq!(
-        malformed,
-        "agent_visible: invalid arguments: unknown argument unexpected".to_string(),
+        malformed.to_string(),
+        "agent_visible: invalid arguments: unknown argument unexpected",
     );
 }

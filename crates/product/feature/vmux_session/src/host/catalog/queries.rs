@@ -26,7 +26,7 @@ pub(super) struct SessionManagerFallback {
 impl SessionManagerFallback {
     pub(super) fn capture(
         target: &EntityTarget<Session>,
-        work_dir: Option<&vmux_command::CommandBarWorkDirectory>,
+        work_dir: Option<&vmux_feature::command::CommandBarWorkDirectory>,
     ) -> Self {
         Self {
             session: vmux_ecs::EntityTargetOps(*target).entity(),
@@ -54,7 +54,7 @@ pub(super) struct SessionScopeView(pub(super) PathBuf);
 pub(super) struct ManagerLocations<'w, 's> {
     pub(super) parents: Query<'w, 's, &'static ChildOf>,
     pub(super) targets: Query<'w, 's, &'static EntityTarget<Session>>,
-    pub(super) work_dirs: Query<'w, 's, &'static vmux_command::CommandBarWorkDirectory>,
+    pub(super) work_dirs: Query<'w, 's, &'static vmux_feature::command::CommandBarWorkDirectory>,
     pub(super) fallbacks: Query<'w, 's, &'static SessionManagerFallback>,
     pub(super) sessions: Query<'w, 's, &'static SessionId, With<Session>>,
     pub(super) page_containers: Query<'w, 's, &'static PageMetadata, Without<HostsPage>>,
@@ -90,7 +90,7 @@ impl ManagerLocations<'_, '_> {
             }
             entity
                 .remove::<EntityTarget<Session>>()
-                .remove::<vmux_command::CommandBarWorkDirectory>();
+                .remove::<vmux_feature::command::CommandBarWorkDirectory>();
             if !transitioning && captured.is_none() {
                 entity.remove::<SessionManagerFallback>();
             }
@@ -107,10 +107,10 @@ impl ManagerLocations<'_, '_> {
                 entity.insert(EntityTarget::<Session>::new(fallback.session));
                 match fallback.work_dir.clone() {
                     Some(work_dir) => {
-                        entity.insert(vmux_command::CommandBarWorkDirectory(work_dir));
+                        entity.insert(vmux_feature::command::CommandBarWorkDirectory(work_dir));
                     }
                     None => {
-                        entity.remove::<vmux_command::CommandBarWorkDirectory>();
+                        entity.remove::<vmux_feature::command::CommandBarWorkDirectory>();
                     }
                 }
                 entity.remove::<SessionManagerFallback>();

@@ -7,9 +7,9 @@ use dialog::WorkspaceDialogPlugin;
 use vmux_api::command_bar::{
     CommandBarUiState, CommandBarWorkspaceSelection, StartGoToBranch, StartSelectWorkspace,
 };
-use vmux_command::CommandBarWorkDirectory;
 use vmux_ecs::launcher::{HostsLauncher, WorkspaceSelectionError, WorkspaceSelectionState};
 use vmux_ecs::{Cwd, PageMetadata, UiIpcEventPlugin, UiStateWrite};
+use vmux_feature::command::CommandBarWorkDirectory;
 use vmux_layout::tab::{Tab, TabWorkspace};
 #[cfg(test)]
 use vmux_layout::worktree::CheckoutPlugin;

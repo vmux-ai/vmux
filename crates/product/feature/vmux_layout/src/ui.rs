@@ -8,10 +8,10 @@ use self::workflow::{WorkflowModalHandle, WorkflowPopup};
 use dioxus::prelude::*;
 #[cfg(feature = "host")]
 pub(crate) use error::ErrorPage;
-use vmux_command::CommandBarPanel;
 use vmux_page::{
     LayoutOverlayActivation, LayoutOverlayFrame, LayoutOverlayRenderers, LayoutOverlaySlots,
 };
+use vmux_ui::command_bar::CommandBarPanel;
 use vmux_ui::components::dropdown::Dropdown;
 use vmux_ui::hooks::{send, use_theme, use_versioned_effect_from_current};
 

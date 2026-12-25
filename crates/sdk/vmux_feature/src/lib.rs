@@ -40,6 +40,8 @@ mod cache_document;
 pub mod cli;
 #[cfg(feature = "ecs")]
 pub mod clock;
+#[cfg(feature = "command")]
+pub mod command;
 #[cfg(feature = "ecs")]
 mod composition;
 #[cfg(feature = "cache")]

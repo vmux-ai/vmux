@@ -4,8 +4,8 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use bevy::ecs::system::SystemParam;
 use bevy::prelude::*;
 use bevy::window::PrimaryWindow;
-use vmux_command::{CommandBindingPlugin, CommandDispatch};
 use vmux_ecs::CreatedAt;
+use vmux_feature::command::{CommandBindingPlugin, CommandDispatch};
 
 use super::restore::{Claimed, RestoreAdmissionSet, RestoreIntent, RestoreRequest};
 use super::topology;
@@ -35,7 +35,7 @@ impl Plugin for ReopenPlugin {
 #[derive(Message, Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) struct ReopenClosedPage;
 
-#[vmux_command::command]
+#[vmux_feature::command::command]
 struct StackReopenBinding;
 
 fn issue(

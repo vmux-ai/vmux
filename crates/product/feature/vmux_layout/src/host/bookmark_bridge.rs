@@ -8,11 +8,11 @@ use crate::stack::{ActiveTabParam, LayoutFocus, Stack};
 
 use super::command::LayoutRequestSet;
 
-#[vmux_command::command("bookmark_toggle_active")]
+#[vmux_feature::command::command("bookmark_toggle_active")]
 #[derive(Message, Clone, Copy, Debug, PartialEq, Eq)]
 struct BookmarkToggleActiveCommand;
 
-#[vmux_command::command("bookmark_pin_active")]
+#[vmux_feature::command::command("bookmark_pin_active")]
 #[derive(Message, Clone, Copy, Debug, PartialEq, Eq)]
 struct BookmarkPinActiveCommand;
 
@@ -22,7 +22,7 @@ impl Plugin for BookmarkBridgePlugin {
     fn build(&self, app: &mut App) {
         #[cfg(test)]
         app.add_plugins(FeaturePlugin::new(crate::Feature::MANIFEST));
-        app.add_plugins(vmux_command::CommandMessagePlugin {
+        app.add_plugins(vmux_feature::command::CommandMessagePlugin {
             registrations: &[
                 BookmarkToggleActiveCommand::COMMAND_MESSAGE,
                 BookmarkPinActiveCommand::COMMAND_MESSAGE,
@@ -105,16 +105,16 @@ mod tests {
         app.add_plugins((
             MinimalPlugins,
             FeaturePlugin::new(crate::Feature::MANIFEST),
-            vmux_command::CommandRuntimePlugin,
-            vmux_command::CommandMessagePlugin {
+            vmux_feature::command::CommandRuntimePlugin,
+            vmux_feature::command::CommandMessagePlugin {
                 registrations: &[BookmarkToggleActiveCommand::COMMAND_MESSAGE],
             },
         ))
         .add_message::<BookmarkToggleActiveCommand>();
         let caller = app.world_mut().spawn_empty().id();
         app.world_mut()
-            .resource_mut::<Messages<vmux_command::CommandInvocation>>()
-            .write(vmux_command::CommandInvocation::new(
+            .resource_mut::<Messages<vmux_feature::command::CommandInvocation>>()
+            .write(vmux_feature::command::CommandInvocation::new(
                 caller,
                 "bookmark_toggle_active",
             ));

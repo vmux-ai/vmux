@@ -16,6 +16,7 @@ product = []
 
 [dependencies]
 base64 = "0.22"
+percent-encoding = "2"
 rkyv = { workspace = true, features = ["uuid-1"] }
 serde = { workspace = true }
 serde_json = { workspace = true }

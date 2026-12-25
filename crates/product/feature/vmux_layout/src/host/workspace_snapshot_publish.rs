@@ -1,11 +1,11 @@
 use bevy::ecs::system::Commands;
 use bevy::prelude::*;
-use vmux_command::{CommandBarContextSnapshot, CommandBarWorkspaceSnapshot};
 use vmux_ecs::CommandSet;
+use vmux_feature::command::{CommandBarContextSnapshot, CommandBarWorkspaceSnapshot};
 use vmux_ui::i18n::Locale;
 
 use crate::workspace_snapshot::TabGather;
-use vmux_command::ResolvedLocale;
+use vmux_feature::command::ResolvedLocale;
 
 pub(crate) struct SnapshotPlugin;
 

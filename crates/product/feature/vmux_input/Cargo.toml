@@ -16,7 +16,7 @@ host = [
     "dep:objc2",
     "dep:objc2-app-kit",
     "dep:raw-window-handle",
-    "dep:vmux_command",
+    "vmux_feature/command",
     "dep:vmux_ecs",
     "dep:vmux_tool",
 ]
@@ -30,7 +30,6 @@ bevy = { workspace = true, optional = true }
 rkyv = { workspace = true }
 serde = { workspace = true }
 vmux_api = { version = "=0.0.35", path = "../../../sdk/vmux_api", features = ["product"] }
-vmux_command = { version = "=0.0.35", path = "../vmux_command", optional = true }
 vmux_ecs = { version = "=0.0.35", path = "../../../sdk/vmux_ecs", features = ["host", "product"], optional = true }
 vmux_tool = { version = "=0.0.35", path = "../../../sdk/vmux_tool", optional = true }
 

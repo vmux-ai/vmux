@@ -23,7 +23,7 @@ host = [
     "dep:sysinfo",
     "dep:tokio",
     "dep:url",
-    "dep:vmux_command",
+    "vmux_feature/command",
     "dep:vmux_flex",
     "dep:vmux_layout",
     "dep:vmux_page",
@@ -55,7 +55,6 @@ tracing = "0.1"
 unicode-width = "0.2"
 url = { workspace = true, optional = true }
 vmux_api = { version = "=0.0.35", path = "../../../sdk/vmux_api", features = ["product"] }
-vmux_command = { version = "=0.0.35", path = "../vmux_command", optional = true }
 vmux_ecs = { version = "=0.0.35", path = "../../../sdk/vmux_ecs", features = ["product"] }
 vmux_flex = { version = "=0.0.35", path = "../../../sdk/vmux_flex", optional = true }
 vmux_layout = { version = "=0.0.35", path = "../vmux_layout", features = ["host"], optional = true }

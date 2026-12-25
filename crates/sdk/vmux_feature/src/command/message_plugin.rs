@@ -1,7 +1,8 @@
 use bevy_app::{App, Plugin};
 use bevy_ecs::prelude::{Commands, Entity, In};
 
-use super::definition::{CommandDefinition, CommandMessageRegistration, RegisteredCommandMessage};
+use super::definition::CommandDefinition;
+use super::runtime::{CommandMessageRegistration, RegisteredCommandMessage};
 
 pub struct CommandMessagePlugin {
     pub registrations: &'static [CommandMessageRegistration],

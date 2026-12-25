@@ -2,7 +2,6 @@ use bevy_cef::prelude::*;
 use bevy_ecs::prelude::*;
 use bevy_ecs::{message::MessageReader, system::SystemParam};
 use bevy_window::Window;
-use vmux_api::command_bar::{CommandBarPickRow, CommandBarPicker};
 use vmux_ecs::PageMetadata;
 use vmux_ecs::launcher::RendersLauncherPanel;
 use vmux_ecs::page::HostsPage;
@@ -13,7 +12,7 @@ use crate::host::snapshot::{
     CommandBarContextSnapshot, CommandBarPagesSnapshot, CommandBarProjectRoots,
     CommandBarWorkSnapshot, CommandBarWorkspaceSnapshot,
 };
-use crate::{CommandBarProjector, CommandInvocation, ResolvedLocale};
+use crate::{CommandBarOpenRequest, CommandBarProjector, CommandInvocation, ResolvedLocale};
 
 #[crate::command("command_bar_open")]
 #[derive(Message, Clone, Copy, Debug, PartialEq, Eq)]
@@ -46,50 +45,6 @@ pub(super) struct CommandBarDismissOnCloseRequest;
 )]
 #[derive(Message, Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) struct CommandBarDismissOnNavigateRequest;
-
-#[derive(Message, Clone, Debug, Default, PartialEq, Eq)]
-pub struct CommandBarOpenRequest {
-    pub(super) query: Option<String>,
-    pub(super) picker: Option<CommandBarPicker>,
-    pub(super) picks: Vec<CommandBarPickRow>,
-    pub(super) picker_label: String,
-    pub(super) picker_placeholder: String,
-    pub(super) picker_typed: bool,
-    pub(super) picker_numbered: bool,
-    pub(super) replace_active_stack: bool,
-    pub(super) keep_open: bool,
-}
-
-impl CommandBarOpenRequest {
-    pub fn query(query: impl Into<String>) -> Self {
-        Self {
-            query: Some(query.into()),
-            keep_open: true,
-            ..Default::default()
-        }
-    }
-
-    pub fn picker_with(
-        picker: CommandBarPicker,
-        picks: Vec<CommandBarPickRow>,
-        label: impl Into<String>,
-        placeholder: impl Into<String>,
-        typed: bool,
-        numbered: bool,
-    ) -> Self {
-        Self {
-            query: Some(String::new()),
-            picker: Some(picker),
-            picks,
-            picker_label: label.into(),
-            picker_placeholder: placeholder.into(),
-            picker_typed: typed,
-            picker_numbered: numbered,
-            keep_open: true,
-            ..Default::default()
-        }
-    }
-}
 
 type BrowserPageFilter = Or<(With<WebviewSource>, With<HostsPage>)>;
 

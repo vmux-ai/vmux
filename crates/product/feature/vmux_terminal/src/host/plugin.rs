@@ -63,7 +63,7 @@ impl Plugin for TerminalPlugin {
             vmux_ecs::UiStatePlugin::<TerminalUiState>::default(),
             super::agent::AgentTerminalPlugin,
             crate::TerminalToolPlugin,
-            vmux_command::CommandMessagePlugin {
+            vmux_feature::command::CommandMessagePlugin {
                 registrations: &[
                     super::command::TerminalCloseRequest::COMMAND_MESSAGE,
                     super::command::TerminalNextRequest::COMMAND_MESSAGE,

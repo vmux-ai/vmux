@@ -2,7 +2,7 @@ use bevy_app::{App, Plugin};
 use bevy_ecs::prelude::*;
 use vmux_api::mcp::{McpServerSelectionRequest, McpServerStatus};
 use vmux_api::prompt_media::InlineMediaQuery;
-use vmux_command::{CommandBindingPlugin, CommandDispatch};
+use vmux_feature::command::{CommandBindingPlugin, CommandDispatch};
 
 use super::super::composer::ComposerEditor;
 use super::super::session::{ChatSnapshotProjection, PendingAgentChoice};

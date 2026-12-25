@@ -49,7 +49,7 @@ impl Plugin for ProcessMonitorPlugin {
         app.add_plugins(crate::ui::monitor::ProcessMonitorPage::plugin());
         #[cfg(test)]
         app.add_plugins(FeaturePlugin::new(crate::Feature::MANIFEST));
-        app.add_plugins(vmux_command::CommandMessagePlugin {
+        app.add_plugins(vmux_feature::command::CommandMessagePlugin {
             registrations: &[OpenServicesRequest::COMMAND_MESSAGE],
         })
         .add_message::<ServiceProcessSnapshot>()
@@ -90,7 +90,7 @@ pub struct ProcessMonitorView {
 #[derive(Component)]
 struct ProcessMonitorViewDirty;
 
-#[vmux_command::command("service_open")]
+#[vmux_feature::command::command("service_open")]
 #[derive(Message)]
 struct OpenServicesRequest;
 

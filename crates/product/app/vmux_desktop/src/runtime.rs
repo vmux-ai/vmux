@@ -103,7 +103,7 @@ impl Plugin for RuntimePlugin {
 }
 
 #[cfg(feature = "tray")]
-#[vmux_command::command(decode, "tray_quit")]
+#[vmux_feature::command::command(decode, "tray_quit")]
 #[derive(Message, Debug, Clone, Copy, PartialEq, Eq)]
 pub struct QuitRequest;
 

@@ -17,7 +17,7 @@ fn test_app() -> App {
     let mut app = App::new();
     app.add_plugins((
         MinimalPlugins,
-        vmux_command::CommandRuntimePlugin,
+        vmux_feature::command::CommandRuntimePlugin,
         BookmarkRuntimePlugin,
     ));
     app
@@ -55,7 +55,7 @@ fn bookmark_plugin_without_current_profile_writes_nothing_to_disk() {
         vmux_test::TestCorePlugins,
         vmux_ecs::agent::AgentRequestDispatchPlugin,
         vmux_feature::RegistryPlugin,
-        vmux_command::CommandRuntimePlugin,
+        vmux_feature::command::CommandRuntimePlugin,
         BookmarkPlugin,
     ));
     app.update();

@@ -21,7 +21,7 @@ host = [
     "dep:bevy_input",
     "dep:bevy_window",
     "dep:tracing",
-    "dep:vmux_command",
+    "vmux_feature/command",
     "dep:vmux_i18n",
     "dep:vmux_layout",
     "dep:vmux_page",
@@ -41,7 +41,6 @@ vmux_feature = { version = "=0.0.35", path = "../../../sdk/vmux_feature", defaul
 rkyv = { workspace = true }
 serde = { workspace = true }
 tracing = { version = "0.1", optional = true }
-vmux_command = { version = "=0.0.35", path = "../vmux_command", optional = true }
 vmux_ecs = { version = "=0.0.35", path = "../../../sdk/vmux_ecs", default-features = false, features = ["contracts", "product"] }
 vmux_i18n = { version = "=0.0.35", path = "../../../sdk/vmux_i18n", features = ["product"], optional = true }
 vmux_layout = { version = "=0.0.35", path = "../vmux_layout", features = ["host"], optional = true }

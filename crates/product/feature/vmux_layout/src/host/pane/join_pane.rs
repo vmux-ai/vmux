@@ -15,7 +15,7 @@ pub(super) struct JoinPanePlugin;
 
 impl Plugin for JoinPanePlugin {
     fn build(&self, app: &mut App) {
-        app.add_plugins(vmux_command::CommandMessagePlugin {
+        app.add_plugins(vmux_feature::command::CommandMessagePlugin {
             registrations: &[
                 JoinPaneRequest::COMMAND_MESSAGE,
                 MovePaneRequest::COMMAND_MESSAGE,
@@ -32,14 +32,14 @@ impl Plugin for JoinPanePlugin {
     }
 }
 
-#[vmux_command::command("join_pane")]
+#[vmux_feature::command::command("join_pane")]
 #[derive(Message, Clone, Debug, PartialEq, Eq)]
 pub struct JoinPaneRequest {
     pub target_tab: Option<String>,
     pub direction: Option<String>,
 }
 
-#[vmux_command::command("move_pane")]
+#[vmux_feature::command::command("move_pane")]
 #[derive(Message, Clone, Debug, PartialEq, Eq)]
 pub struct MovePaneRequest {
     pub target_tab: Option<String>,

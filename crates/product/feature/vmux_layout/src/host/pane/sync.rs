@@ -9,7 +9,7 @@ pub(super) struct SynchronizePanesPlugin;
 
 impl Plugin for SynchronizePanesPlugin {
     fn build(&self, app: &mut App) {
-        app.add_plugins(vmux_command::CommandMessagePlugin {
+        app.add_plugins(vmux_feature::command::CommandMessagePlugin {
             registrations: &[ToggleSynchronizePanesRequest::COMMAND_MESSAGE],
         })
         .add_plugins(WorkspaceStoredPlugin::<SynchronizePanes>::default())
@@ -25,7 +25,7 @@ impl Plugin for SynchronizePanesPlugin {
 #[require(Save)]
 pub struct SynchronizePanes;
 
-#[vmux_command::command("synchronize_panes")]
+#[vmux_feature::command::command("synchronize_panes")]
 #[derive(Message, Clone, Copy, Debug, PartialEq, Eq)]
 pub struct ToggleSynchronizePanesRequest;
 

@@ -137,7 +137,7 @@ fn load(profiles: Query<ActiveProfileQuery>, mut commands: Commands) {
         Name::new("Agent setup"),
         draft,
         Catalog::default(),
-        vmux_command::ContributedPage {
+        vmux_feature::command::ContributedPage {
             id: "conversation-setup".into(),
             rank: 1000,
             page: vmux_api::command_bar::CommandBarPage {

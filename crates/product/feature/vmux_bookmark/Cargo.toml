@@ -12,13 +12,12 @@ categories = ["gui"]
 default = ["host"]
 host = [
     "vmux_ecs/host",
-    "vmux_command/host",
+    "vmux_feature/command",
     "dep:bevy",
     "dep:raw-window-handle",
     "dep:rkyv",
     "dep:serde",
     "dep:serde_json",
-    "dep:vmux_command",
     "dep:vmux_menu",
     "dep:vmux_tool",
     "dep:vmux_i18n",
@@ -42,7 +41,6 @@ serde_json = { workspace = true, optional = true }
 tracing = "0.1"
 uuid = { workspace = true }
 vmux_api = { version = "=0.0.35", path = "../../../sdk/vmux_api", features = ["product"] }
-vmux_command = { version = "=0.0.35", path = "../vmux_command", default-features = false, optional = true }
 vmux_ecs = { version = "=0.0.35", path = "../../../sdk/vmux_ecs", default-features = false, features = ["headless-host", "product"] }
 vmux_menu = { version = "=0.0.35", path = "../../../sdk/vmux_menu", optional = true }
 vmux_path = { version = "=0.0.35", path = "../../../sdk/vmux_path" }

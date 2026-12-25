@@ -1,13 +1,13 @@
 use bevy::ecs::relationship::Relationship;
 use bevy::prelude::*;
 use vmux_api::protocol::{ClientMessage, ProcessId};
-use vmux_command::CommandBarOpenRequest;
 use vmux_ecs::clipboard::Clipboard;
 use vmux_ecs::service::{ServiceMessageSet, ServiceRequest};
 use vmux_ecs::{
     CommandBarContribution, CommandBarContributionActivated, CommandBarQueryChanged, CreatedAt,
     DomainSet, KeyboardOwner, Order,
 };
+use vmux_feature::command::CommandBarOpenRequest;
 use vmux_layout::stack::FocusedStack;
 
 use super::input_queue::TerminalProcessIndex;
@@ -22,7 +22,7 @@ pub(crate) struct PasteBufferPlugin;
 
 impl Plugin for PasteBufferPlugin {
     fn build(&self, app: &mut App) {
-        app.add_plugins(vmux_command::CommandMessagePlugin {
+        app.add_plugins(vmux_feature::command::CommandMessagePlugin {
             registrations: &[
                 PasteBufferRequest::COMMAND_MESSAGE,
                 ChooseBufferRequest::COMMAND_MESSAGE,
@@ -75,19 +75,19 @@ pub struct PushPasteBuffer {
     pub text: String,
 }
 
-#[vmux_command::command("paste_buffer")]
+#[vmux_feature::command::command("paste_buffer")]
 #[derive(Message, Clone, Copy, Debug, Default)]
 pub struct PasteBufferRequest;
 
-#[vmux_command::command("choose_buffer")]
+#[vmux_feature::command::command("choose_buffer")]
 #[derive(Message, Clone, Copy, Debug, Default)]
 pub struct ChooseBufferRequest;
 
-#[vmux_command::command("list_buffers")]
+#[vmux_feature::command::command("list_buffers")]
 #[derive(Message, Clone, Copy, Debug, Default)]
 pub struct ListBuffersRequest;
 
-#[vmux_command::command("delete_buffer")]
+#[vmux_feature::command::command("delete_buffer")]
 #[derive(Message, Clone, Copy, Debug, Default)]
 pub struct DeleteBufferRequest;
 

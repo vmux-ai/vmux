@@ -26,7 +26,7 @@ host = [
     "dep:serde_json",
     "dep:url",
     "dep:vmux_capture",
-    "dep:vmux_command",
+    "vmux_feature/command",
     "dep:vmux_path",
     "dep:vmux_profile",
     "dep:vmux_tool",
@@ -45,7 +45,6 @@ serde_json = { workspace = true, optional = true }
 url = { workspace = true, optional = true }
 vmux_api = { version = "=0.0.35", path = "../../../sdk/vmux_api", features = ["product"] }
 vmux_capture = { version = "=0.0.35", path = "../../../sdk/vmux_capture", default-features = false, features = ["screenshots"], optional = true }
-vmux_command = { version = "=0.0.35", path = "../vmux_command", default-features = false, optional = true }
 vmux_ecs = { version = "=0.0.35", path = "../../../sdk/vmux_ecs", default-features = false, features = ["contracts"] }
 vmux_feature = { version = "=0.0.35", path = "../../../sdk/vmux_feature", default-features = false, features = ["ecs", "manifest"] }
 vmux_page = { version = "=0.0.35", path = "../../../sdk/vmux_page", default-features = false, optional = true }

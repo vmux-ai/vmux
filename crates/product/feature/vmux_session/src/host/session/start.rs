@@ -2,12 +2,12 @@ use bevy_app::{App, Plugin, Update};
 use bevy_ecs::prelude::*;
 use bevy_ecs::system::SystemParam;
 use vmux_api::command_bar::PromptRequest;
-use vmux_command::{
-    CommandBarDismiss, CommandBarWorkspaceSnapshot, ContributedPage, ContributedPromptUrl,
-};
 use vmux_ecs::launcher::{HostsLauncher, InlineTransitionRequested};
 use vmux_ecs::{
     EntityTarget, PageOpenRequest, PageOpenTarget, PendingPrompt, PendingPromptAttachments,
+};
+use vmux_feature::command::{
+    CommandBarDismiss, CommandBarWorkspaceSnapshot, ContributedPage, ContributedPromptUrl,
 };
 use vmux_session::{
     AgentConversationTitle, AgentId, CreateRequest, Created, QueuedPrompts, Route, Session,
@@ -478,7 +478,7 @@ pub(super) struct PromptTarget<'w, 's> {
     child_of: Query<'w, 's, &'static ChildOf>,
     contributed_pages: Query<'w, 's, &'static ContributedPage>,
     selection_states: Query<'w, 's, &'static vmux_ecs::launcher::WorkspaceSelectionState>,
-    work_directories: Query<'w, 's, &'static vmux_command::CommandBarWorkDirectory>,
+    work_directories: Query<'w, 's, &'static vmux_feature::command::CommandBarWorkDirectory>,
     workspace: Single<'w, 's, &'static CommandBarWorkspaceSnapshot>,
 }
 

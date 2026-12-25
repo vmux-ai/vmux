@@ -4,8 +4,8 @@ use bevy_cef::prelude::HostWindow;
 use bevy_ecs::prelude::*;
 #[cfg(test)]
 use bevy_window::Window;
-use vmux_command::CommandBarContextSnapshot;
 use vmux_ecs::{DomainSet, PipelinePlugin};
+use vmux_feature::command::CommandBarContextSnapshot;
 use vmux_layout::space::Space;
 #[cfg(test)]
 use vmux_layout::space::SpaceId;

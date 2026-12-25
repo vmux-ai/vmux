@@ -5,9 +5,9 @@ use crate::{
 };
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
-use vmux_command::KeyContext;
 use vmux_ecs::time::{Clock, Deadline, DeadlinePlugin, DeadlineReached};
 use vmux_ecs::{UiEvent, UnixMillis};
+use vmux_feature::command::KeyContext;
 
 use super::{CanonicalBindings, Shortcuts};
 

@@ -98,7 +98,7 @@ impl ComparePlan {
 
 fn on_ui(
     trigger: On<vmux_ecs::UiEvent<SessionsCompare>>,
-    workspace: Option<Single<&vmux_command::CommandBarWorkspaceSnapshot>>,
+    workspace: Option<Single<&vmux_feature::command::CommandBarWorkspaceSnapshot>>,
     mut starts: MessageWriter<StartRequest>,
 ) {
     let payload = &trigger.event().payload;
@@ -130,7 +130,7 @@ fn on_ui(
 
 fn on_agent(
     mut requests: MessageReader<AgentRequestMessage<AgentCompareSessions>>,
-    workspace: Option<Single<&vmux_command::CommandBarWorkspaceSnapshot>>,
+    workspace: Option<Single<&vmux_feature::command::CommandBarWorkspaceSnapshot>>,
     mut starts: MessageWriter<StartRequest>,
     mut responses: MessageWriter<AgentCommandResponse>,
 ) {

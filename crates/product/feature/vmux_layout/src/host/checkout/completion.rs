@@ -1,6 +1,6 @@
 use bevy::prelude::*;
-use vmux_command::CommandBarWorkDirectory;
 use vmux_ecs::{OperationState, OperationTarget, OperationTargetRevision};
+use vmux_feature::command::CommandBarWorkDirectory;
 
 use super::{
     AbortRequested, CheckoutFailed, CheckoutTargetRevision, CleanupFinished, CommitCheckout,

@@ -47,15 +47,15 @@ impl Plugin for RecordingTrayPlugin {
     }
 }
 
-#[vmux_command::command(decode, ITEM_PAUSE)]
+#[vmux_feature::command::command(decode, ITEM_PAUSE)]
 #[derive(Message, Clone, Copy, Debug, PartialEq, Eq)]
 struct PauseRecordingRequest;
 
-#[vmux_command::command(decode, ITEM_RESUME)]
+#[vmux_feature::command::command(decode, ITEM_RESUME)]
 #[derive(Message, Clone, Copy, Debug, PartialEq, Eq)]
 struct ResumeRecordingRequest;
 
-#[vmux_command::command(decode, ITEM_FINISH)]
+#[vmux_feature::command::command(decode, ITEM_FINISH)]
 #[derive(Message, Clone, Copy, Debug, PartialEq, Eq)]
 struct FinishRecordingRequest;
 
