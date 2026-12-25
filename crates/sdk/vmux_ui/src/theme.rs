@@ -62,10 +62,10 @@ impl From<(ThemePreset, ThemeScheme)> for UiThemeTokens {
                 swatch.light_bg,
                 swatch.light_surface,
                 swatch.light_fg,
-                [154, 103, 0],
-                [26, 127, 55],
-                [207, 34, 46],
-                [27, 124, 131],
+                [133, 86, 0],
+                [21, 108, 46],
+                [184, 28, 38],
+                [19, 105, 112],
             )
         } else {
             (
@@ -484,7 +484,8 @@ mod tests {
                     tokens.info,
                 ] {
                     assert!(
-                        contrast_ratio(semantic, tokens.bg) >= 4.5,
+                        contrast_ratio(semantic, tokens.bg) >= 4.5
+                            && contrast_ratio(semantic, tokens.surface) >= 4.5,
                         "semantic contrast too low for {} ({scheme:?})",
                         tokens.id
                     );
