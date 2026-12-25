@@ -15,8 +15,6 @@ default = []
 product = ["vmux_api/product", "vmux_ecs?/product", "vmux_i18n/product"]
 nav = ["dep:bevy_app", "dep:bevy_ecs", "dep:vmux_ecs"]
 widgets = ["dep:bevy_app", "dep:bevy_ecs", "dep:vmux_ecs"]
-syntax = ["dep:syntect"]
-syntaxes = ["syntax", "dep:two-face"]
 
 [dependencies]
 base64 = "0.22"
@@ -26,9 +24,7 @@ dioxus = { workspace = true }
 rkyv = { workspace = true }
 serde = { workspace = true }
 serde_json = { workspace = true }
-syntect = { workspace = true, optional = true }
 tracing = "0.1"
-two-face = { version = "0.5", default-features = false, features = ["syntect-fancy"], optional = true }
 unic-langid = { workspace = true }
 vmux_api = { version = "=0.0.35", path = "../vmux_api" }
 vmux_ecs = { version = "=0.0.35", path = "../vmux_ecs", features = ["contracts"], optional = true }

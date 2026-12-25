@@ -136,6 +136,7 @@ vmux_bridge = { version = "=0.0.35", path = "crates/sdk/vmux_bridge" }
 vmux_crash = { version = "=0.0.35", path = "crates/sdk/vmux_crash" }
 vmux_notify = { version = "=0.0.35", path = "crates/sdk/vmux_notify" }
 vmux_power = { version = "=0.0.35", path = "crates/sdk/vmux_power" }
+vmux_syntax = { version = "=0.0.35", path = "crates/sdk/vmux_syntax" }
 vmux_tray = { version = "=0.0.35", path = "crates/sdk/vmux_tray" }
 vmux_typegen = { version = "=0.0.35", path = "crates/sdk/vmux_typegen" }
 vmux_update = { version = "=0.0.35", path = "crates/sdk/vmux_update" }

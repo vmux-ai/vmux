@@ -10750,7 +10750,6 @@ dependencies = [
  "tokio",
  "toml 1.2.3+spec-1.1.0",
  "tracing",
- "two-face",
  "unicode-segmentation",
  "unicode-width",
  "url",
@@ -10775,6 +10774,7 @@ dependencies = [
  "vmux_project",
  "vmux_runner",
  "vmux_session",
+ "vmux_syntax",
  "vmux_test",
  "vmux_tool",
  "vmux_transport",
@@ -10948,6 +10948,7 @@ dependencies = [
  "vmux_job",
  "vmux_page",
  "vmux_path",
+ "vmux_syntax",
  "vmux_test",
  "vmux_tui_dom",
  "vmux_ui",
@@ -11538,6 +11539,7 @@ dependencies = [
  "vmux_runner",
  "vmux_shell",
  "vmux_store",
+ "vmux_syntax",
  "vmux_task",
  "vmux_test",
  "vmux_time",
@@ -11815,6 +11817,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "vmux_syntax"
+version = "0.0.35"
+dependencies = [
+ "syntect",
+ "two-face",
+]
+
+[[package]]
 name = "vmux_task"
 version = "0.0.35"
 dependencies = [
@@ -12084,10 +12094,8 @@ dependencies = [
  "serde",
  "serde_json",
  "sha2",
- "syntect",
  "tokio",
  "tracing",
- "two-face",
  "unic-langid",
  "vmux_api",
  "vmux_ecs",

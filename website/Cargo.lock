@@ -4837,6 +4837,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "vmux_syntax"
+version = "0.0.35"
+dependencies = [
+ "syntect",
+ "two-face",
+]
+
+[[package]]
 name = "vmux_task"
 version = "0.0.35"
 dependencies = [
@@ -4916,9 +4924,9 @@ dependencies = [
  "ron",
  "serde",
  "syntect",
- "two-face",
  "vmux_annotation",
  "vmux_api",
+ "vmux_syntax",
  "vmux_ui",
  "wasm-bindgen",
  "wasm-bindgen-futures",

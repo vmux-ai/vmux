@@ -27,7 +27,7 @@ vmux_ui = { path = "../crates/sdk/vmux_ui", features = ["product"] }
 
 [build-dependencies]
 syntect = { version = "5", default-features = false, features = ["default-fancy"] }
-two-face = { version = "0.5", default-features = false, features = ["syntect-fancy"] }
+vmux_syntax = { path = "../crates/sdk/vmux_syntax", features = ["syntaxes"] }
 
 [target.'cfg(target_arch = "wasm32")'.dependencies]
 dioxus-primitives = { git = "https://github.com/DioxusLabs/components", package = "dioxus-primitives", rev = "ccdb07f69383de008a0afadda0e5ab7ec14c1a9c", features = [

@@ -48,7 +48,7 @@ lsp = ["ecs", "dep:vmux_lsp"]
 test-harness = ["contracts", "vmux_ecs/ui", "dep:vmux_test"]
 host = ["dep:vmux_profile"]
 markdown = ["dep:vmux_markdown"]
-syntax = ["dep:vmux_ui", "vmux_ui/syntax"]
+syntax = ["dep:vmux_syntax"]
 clipboard = ["ecs", "vmux_ecs/clipboard"]
 capture-screenshots = ["ecs", "dep:vmux_capture", "vmux_capture/screenshots"]
 capture-recording = ["ecs", "dep:vmux_capture", "vmux_capture/recording"]
@@ -117,6 +117,7 @@ vmux_quic = { version = "=0.0.35", path = "../vmux_quic", optional = true }
 vmux_runner = { version = "=0.0.35", path = "../vmux_runner", optional = true }
 vmux_shell = { version = "=0.0.35", path = "../vmux_shell", optional = true }
 vmux_store = { version = "=0.0.35", path = "../vmux_store", optional = true }
+vmux_syntax = { version = "=0.0.35", path = "../vmux_syntax", optional = true }
 vmux_task = { version = "=0.0.35", path = "../vmux_task", optional = true }
 vmux_test = { version = "=0.0.35", path = "../vmux_test", optional = true }
 vmux_time = { version = "=0.0.35", path = "../vmux_time", optional = true }

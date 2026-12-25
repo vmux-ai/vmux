@@ -1,12 +1,11 @@
 use std::path::Path;
-use std::sync::OnceLock;
 
 use bevy_ecs::prelude::Resource;
-use syntect::easy::HighlightLines;
-use syntect::highlighting::{FontStyle, Style};
+use syntect::highlighting::Style;
 use syntect::parsing::{SyntaxReference, SyntaxSet};
 use syntect::util::LinesWithEndings;
 use vmux_ecs::event::{FileEncoding, FileLine, FoldGutter, StyledSpan};
+use vmux_syntax::{HighlightSpan, Palette};
 
 use crate::platform::{EditorPlatform, Host};
 
@@ -110,39 +109,15 @@ impl Highlighter {
     pub(crate) const MAX_HIGHLIGHT_BYTES: u64 = 5 * 1024 * 1024;
 
     pub(crate) fn syntax_set() -> &'static SyntaxSet {
-        static SET: OnceLock<SyntaxSet> = OnceLock::new();
-        SET.get_or_init(two_face::syntax::extra_newlines)
+        Palette::syntax_set()
     }
 
     pub(crate) fn syntax(path: &Path) -> &'static SyntaxReference {
-        let syntaxes = Self::syntax_set();
-        path.extension()
-            .and_then(|e| e.to_str())
-            .and_then(|ext| {
-                syntaxes.find_syntax_by_extension(ext).or_else(|| {
-                    ext.eq_ignore_ascii_case("ron")
-                        .then(|| syntaxes.find_syntax_by_extension("rs"))
-                        .flatten()
-                })
-            })
-            .unwrap_or_else(|| syntaxes.find_syntax_plain_text())
+        Palette::syntax_for_path(path)
     }
 
     pub(crate) fn theme(dark: bool) -> &'static syntect::highlighting::Theme {
-        #[cfg(feature = "ui")]
-        {
-            vmux_ui::syntax::Palette::cached_theme(dark)
-        }
-        #[cfg(not(feature = "ui"))]
-        {
-            static THEMES: OnceLock<two_face::theme::EmbeddedLazyThemeSet> = OnceLock::new();
-            let themes = THEMES.get_or_init(two_face::theme::extra);
-            themes.get(if dark {
-                two_face::theme::EmbeddedThemeName::Base16OceanDark
-            } else {
-                two_face::theme::EmbeddedThemeName::InspiredGithub
-            })
-        }
+        Palette::cached_theme(dark)
     }
 
     pub(crate) fn foreground(theme: &syntect::highlighting::Theme, dark: bool) -> [u8; 3] {
@@ -157,21 +132,17 @@ impl Highlighter {
     }
 
     pub(crate) fn span(style: Style, text: &str) -> StyledSpan {
+        let span = HighlightSpan::from((style, text));
         StyledSpan {
-            text: text.trim_end_matches(['\n', '\r']).to_string(),
-            fg: [style.foreground.r, style.foreground.g, style.foreground.b],
-            bold: style.font_style.contains(FontStyle::BOLD),
-            italic: style.font_style.contains(FontStyle::ITALIC),
+            text: span.text,
+            fg: span.fg,
+            bold: span.bold,
+            italic: span.italic,
         }
     }
 
     pub(crate) fn snippet(code: &str, lang_token: &str, dark: bool) -> Vec<FileLine> {
-        let syntaxes = Self::syntax_set();
-        let syntax = syntaxes
-            .find_syntax_by_token(lang_token)
-            .or_else(|| syntaxes.find_syntax_by_extension(lang_token))
-            .unwrap_or_else(|| syntaxes.find_syntax_plain_text());
-        Self { dark }.render_lines(syntax, code)
+        Self { dark }.render_lines(Palette::syntax_for_token(lang_token), code)
     }
 
     pub(crate) fn highlight(content: &str, path: &Path, dark: bool) -> HighlightedFile {
@@ -182,28 +153,24 @@ impl Highlighter {
     }
 
     fn render_lines(&self, syntax: &'static SyntaxReference, content: &str) -> Vec<FileLine> {
-        let syntaxes = Self::syntax_set();
-        let mut highlighter = HighlightLines::new(syntax, Self::theme(self.dark));
-        let mut lines = Vec::new();
-        for (index, line) in LinesWithEndings::from(content).enumerate() {
-            let ranges = highlighter
-                .highlight_line(line, syntaxes)
-                .unwrap_or_default();
-            let mut spans = Vec::new();
-            for (style, text) in ranges {
-                let span = Self::span(style, text);
-                if !span.text.is_empty() {
-                    spans.push(span);
-                }
-            }
-            lines.push(FileLine {
+        HighlightSpan::highlight_lines(syntax, content, self.dark)
+            .into_iter()
+            .enumerate()
+            .map(|(index, line)| FileLine {
                 line_no: index as u32,
                 fold: FoldGutter::None,
                 indent_levels: 0,
-                spans,
-            });
-        }
-        lines
+                spans: line
+                    .into_iter()
+                    .map(|span| StyledSpan {
+                        text: span.text,
+                        fg: span.fg,
+                        bold: span.bold,
+                        italic: span.italic,
+                    })
+                    .collect(),
+            })
+            .collect()
     }
 }
 

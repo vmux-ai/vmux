@@ -11,7 +11,7 @@ use syntect::parsing::{ParseState, ScopeStack, SyntaxReference};
 #[cfg(all(test, feature = "syntaxes"))]
 use syntect::util::LinesWithEndings;
 #[cfg(feature = "syntaxes")]
-use vmux_ui::syntax::Palette;
+use vmux_syntax::Palette;
 
 use crate::event::StyledSpan;
 
@@ -82,11 +82,7 @@ struct FileHighlightState {
 #[cfg(feature = "syntaxes")]
 impl FileHighlightState {
     fn syntax(path: &Path) -> &'static SyntaxReference {
-        let syntaxes = Palette::syntax_set();
-        path.extension()
-            .and_then(|extension| extension.to_str())
-            .and_then(|extension| syntaxes.find_syntax_by_extension(extension))
-            .unwrap_or_else(|| syntaxes.find_syntax_plain_text())
+        Palette::syntax_for_path(path)
     }
 
     fn span(light: Style, dark: Style, text: &str) -> StyledSpan {

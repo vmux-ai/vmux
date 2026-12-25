@@ -81,6 +81,8 @@ pub use vmux_runner as runner;
 pub use vmux_shell as shell;
 #[cfg(feature = "store")]
 pub use vmux_store as store;
+#[cfg(feature = "syntax")]
+pub use vmux_syntax as syntax;
 #[cfg(feature = "ecs")]
 pub use vmux_task as task;
 #[cfg(feature = "test-harness")]
@@ -99,8 +101,6 @@ pub use vmux_typegen as typegen;
 pub use vmux_ui as ui;
 #[cfg(feature = "nav")]
 pub use vmux_ui::nav;
-#[cfg(feature = "syntax")]
-pub use vmux_ui::syntax;
 #[cfg(feature = "update")]
 pub use vmux_update as update;
 #[cfg(feature = "webview")]

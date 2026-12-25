@@ -1,14 +1,18 @@
+#[cfg(feature = "syntaxes")]
+use std::path::Path;
 use std::sync::OnceLock;
 
 pub use dark::GITHUB_DARK;
+pub use highlight::HighlightSpan;
 pub use light::GITHUB_LIGHT;
 use syntect::highlighting::{
     Color, FontStyle, ScopeSelectors, StyleModifier, Theme, ThemeItem, ThemeSettings,
 };
 #[cfg(feature = "syntaxes")]
-use syntect::parsing::SyntaxSet;
+use syntect::parsing::{SyntaxReference, SyntaxSet};
 
 mod dark;
+mod highlight;
 mod light;
 
 #[derive(Clone, Copy)]
@@ -48,6 +52,43 @@ impl Palette {
     pub fn syntax_set() -> &'static SyntaxSet {
         static SET: OnceLock<SyntaxSet> = OnceLock::new();
         SET.get_or_init(two_face::syntax::extra_newlines)
+    }
+
+    #[cfg(feature = "syntaxes")]
+    pub fn syntax_for_path(path: &Path) -> &'static SyntaxReference {
+        let syntaxes = Self::syntax_set();
+        path.extension()
+            .and_then(|ext| ext.to_str())
+            .and_then(|ext| {
+                syntaxes.find_syntax_by_extension(ext).or_else(|| {
+                    Self::extension_alias(ext)
+                        .and_then(|mapped| syntaxes.find_syntax_by_extension(mapped))
+                })
+            })
+            .unwrap_or_else(|| syntaxes.find_syntax_plain_text())
+    }
+
+    #[cfg(feature = "syntaxes")]
+    pub fn syntax_for_token(token: &str) -> &'static SyntaxReference {
+        let syntaxes = Self::syntax_set();
+        let alias = Self::extension_alias(token);
+        syntaxes
+            .find_syntax_by_token(token)
+            .or_else(|| syntaxes.find_syntax_by_extension(token))
+            .or_else(|| alias.and_then(|mapped| syntaxes.find_syntax_by_token(mapped)))
+            .or_else(|| alias.and_then(|mapped| syntaxes.find_syntax_by_extension(mapped)))
+            .unwrap_or_else(|| syntaxes.find_syntax_plain_text())
+    }
+
+    #[cfg(feature = "syntaxes")]
+    fn extension_alias(token: &str) -> Option<&'static str> {
+        if token.eq_ignore_ascii_case("ron") {
+            Some("rs")
+        } else if token.eq_ignore_ascii_case("mjs") || token.eq_ignore_ascii_case("cjs") {
+            Some("js")
+        } else {
+            None
+        }
     }
 
     pub fn theme(&self) -> Theme {
@@ -171,5 +212,18 @@ mod tests {
     fn the_two_schemes_do_not_share_a_background() {
         assert_eq!(GITHUB_DARK.background, PaletteColour::hex(0x0d1117));
         assert_eq!(GITHUB_LIGHT.background, PaletteColour::hex(0xffffff));
+    }
+
+    #[cfg(feature = "syntaxes")]
+    #[test]
+    fn resolves_paths_tokens_and_aliases_including_ron() {
+        assert_eq!(Palette::syntax_for_path(Path::new("lib.rs")).name, "Rust");
+        assert_eq!(Palette::syntax_for_path(Path::new("mcp.ron")).name, "Rust");
+        assert_eq!(
+            Palette::syntax_for_path(Path::new("notes.xyzzy")).name,
+            "Plain Text"
+        );
+        assert_eq!(Palette::syntax_for_token("ron").name, "Rust");
+        assert_eq!(Palette::syntax_for_token("mjs").name, "JavaScript");
     }
 }
