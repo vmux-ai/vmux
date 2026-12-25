@@ -8,7 +8,7 @@ use crate::storage_runtime::jobs::Payload;
 
 #[derive(Component, Clone)]
 #[component(immutable)]
-pub(crate) struct Rename {
+pub struct Rename {
     pub source: PathBuf,
     pub destination: PathBuf,
 }

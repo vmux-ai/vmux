@@ -13,16 +13,10 @@ use crate::Running;
 use crate::Settings;
 use crate::Started;
 use crate::Step;
-use crate::cli_package;
 use crate::debug;
 use crate::host_steps::ReadyNativeStep;
-use crate::package;
 use crate::repository::Checkout;
 use crate::reset;
-use crate::steps::CliCompileStep;
-use crate::steps::CliPackageStep;
-use crate::steps::DesktopPackageStep;
-use crate::steps::InternalStep;
 use crate::steps::ResetLayoutStep;
 use crate::steps::StorageCheckStep;
 use crate::steps::StorageCleanStep;
@@ -34,7 +28,6 @@ use bevy_app::App;
 use bevy_app::Update;
 use bevy_ecs::prelude::*;
 use bevy_ecs::system::SystemParam;
-use std::path::PathBuf;
 use vmux_ecs::OperationState;
 
 pub(crate) struct LaunchPlugin;
@@ -50,11 +43,7 @@ impl bevy_app::Plugin for LaunchPlugin {
                     dispatch_storage_finish,
                     dispatch_storage_status,
                     dispatch_storage_clean,
-                    dispatch_desktop_package,
-                    dispatch_cli_compile,
-                    dispatch_cli_package,
                     dispatch_reset_layout,
-                    dispatch_internal_package,
                 )
                     .chain()
                     .in_set(ExecutionSet::Dispatch),
@@ -240,53 +229,6 @@ fn dispatch_storage_clean(
     }
 }
 
-fn dispatch_desktop_package(
-    requests: Query<(Entity, &DesktopPackageStep, &Started, &Checkout, &Settings), ReadyNativeStep>,
-    mut commands: Commands,
-) {
-    for (entity, step, started, _, _) in &requests {
-        commands.trigger(package::Requested {
-            entity,
-            context: started.context,
-            attempt: started.attempt,
-            input: package::Desktop {
-                profile: step.0.clone(),
-            },
-        });
-        commands.entity(entity).insert(Assigned);
-    }
-}
-
-fn dispatch_cli_compile(
-    requests: Query<(Entity, &CliCompileStep, &Started, &Checkout, &Settings), ReadyNativeStep>,
-    mut commands: Commands,
-) {
-    for (entity, _, started, _, _) in &requests {
-        commands.trigger(cli_package::Requested {
-            entity,
-            context: started.context,
-            attempt: started.attempt,
-            input: cli_package::Compile,
-        });
-        commands.entity(entity).insert(Assigned);
-    }
-}
-
-fn dispatch_cli_package(
-    requests: Query<(Entity, &CliPackageStep, &Started, &Checkout, &Settings), ReadyNativeStep>,
-    mut commands: Commands,
-) {
-    for (entity, step, started, _, _) in &requests {
-        commands.trigger(cli_package::Requested {
-            entity,
-            context: started.context,
-            attempt: started.attempt,
-            input: cli_package::Package { preview: step.0 },
-        });
-        commands.entity(entity).insert(Assigned);
-    }
-}
-
 fn dispatch_reset_layout(
     requests: Query<(Entity, &ResetLayoutStep, &Started, &Checkout, &Settings), ReadyNativeStep>,
     mut commands: Commands,
@@ -297,73 +239,6 @@ fn dispatch_reset_layout(
             context: started.context,
             attempt: started.attempt,
         });
-        commands.entity(entity).insert(Assigned);
-    }
-}
-
-fn dispatch_internal_package(
-    requests: Query<(Entity, &InternalStep, &Started, &Checkout, &Settings), ReadyNativeStep>,
-    mut commands: Commands,
-) {
-    for (entity, step, started, checkout, settings) in &requests {
-        match step.task.as_str() {
-            "package-binaries" => commands.trigger(package::Requested {
-                entity,
-                context: started.context,
-                attempt: started.attempt,
-                input: package::Binaries,
-            }),
-            "before-package" | "finalize-package" => commands.trigger(package::Requested {
-                entity,
-                context: started.context,
-                attempt: started.attempt,
-                input: package::Before {
-                    app: PathBuf::from(
-                        settings
-                            .0
-                            .get("VMUX_APP_BUNDLE")
-                            .unwrap_or(std::ffi::OsStr::new("")),
-                    ),
-                    format: settings
-                        .0
-                        .get("CARGO_PACKAGER_FORMAT")
-                        .unwrap_or(std::ffi::OsStr::new(""))
-                        .to_owned(),
-                    force: step.task == "finalize-package",
-                },
-            }),
-            "verify-bundle" => commands.trigger(package::Requested {
-                entity,
-                context: started.context,
-                attempt: started.attempt,
-                input: package::Verify {
-                    app: step
-                        .arguments
-                        .first()
-                        .map(PathBuf::from)
-                        .unwrap_or_default(),
-                },
-            }),
-            "verify-web-bundle" => {
-                let default_dir = crate::project_config::DxProjectConfig::load(&checkout.root)
-                    .ok()
-                    .and_then(|config| config.packaging.and_then(|pkg| pkg.web_bundle_dir))
-                    .unwrap_or_else(|| "dist".into());
-                commands.trigger(package::Requested {
-                    entity,
-                    context: started.context,
-                    attempt: started.attempt,
-                    input: package::Web {
-                        directory: step
-                            .arguments
-                            .first()
-                            .map(PathBuf::from)
-                            .unwrap_or_else(|| checkout.root.join(default_dir)),
-                    },
-                });
-            }
-            _ => continue,
-        }
         commands.entity(entity).insert(Assigned);
     }
 }

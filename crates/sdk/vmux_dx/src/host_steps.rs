@@ -31,31 +31,31 @@ impl bevy_app::Plugin for HostStepsPlugin {
 }
 
 #[derive(QueryData)]
-pub(crate) struct NativeStep {
-    pub(crate) entity: Entity,
-    pub(crate) parent: Option<&'static ChildOf>,
-    pub(crate) attempt: &'static Attempt,
-    pub(crate) captured: &'static debug::Captured,
-    pub(crate) checkout: &'static Checkout,
-    pub(crate) settings: &'static Settings,
+pub struct NativeStep {
+    pub entity: Entity,
+    pub parent: Option<&'static ChildOf>,
+    pub attempt: &'static Attempt,
+    pub captured: &'static debug::Captured,
+    pub checkout: &'static Checkout,
+    pub settings: &'static Settings,
 }
 
 #[derive(QueryFilter)]
-pub(crate) struct ReadyNativeStep {
+pub struct ReadyNativeStep {
     _running: With<Running>,
     _unsubmitted: Without<NativeSubmitted>,
     _unassigned: Without<Assigned>,
 }
 
 #[derive(SystemParam)]
-pub(crate) struct NativeRunner<'w, 's> {
+pub struct NativeRunner<'w, 's> {
     operations: Query<'w, 's, InputRow, Without<CliResult>>,
     mailbox: Res<'w, Mailbox>,
     commands: Commands<'w, 's>,
 }
 
 impl NativeRunner<'_, '_> {
-    pub(crate) fn spawn<F>(
+    pub fn spawn<F>(
         &mut self,
         step: &NativeStepItem<'_, '_>,
         name: &'static str,

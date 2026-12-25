@@ -16,7 +16,7 @@ mod cleanup;
 mod completion;
 mod discovery;
 mod io;
-pub(crate) mod jobs;
+pub mod jobs;
 mod measure;
 mod prepare;
 mod queries;

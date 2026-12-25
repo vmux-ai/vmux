@@ -20,7 +20,7 @@ fn main() -> AppExit {
         return app.run();
     }
     #[cfg(feature = "dx")]
-    if let Some(code) = vmux_dx::updates::AutoUpdateSession::from_env().run() {
+    if let Some(code) = vmux_package::updates::AutoUpdateSession::from_env().run() {
         return if code == 0 {
             AppExit::Success
         } else {
@@ -39,6 +39,7 @@ fn main() -> AppExit {
                 vmux_dx::JobsPlugin,
                 vmux_feature::RegistryPlugin,
                 vmux_dx::DxPlugin,
+                vmux_package::PackageWorkflowPlugin,
                 vmux_cli::ProductDxPlugin,
                 vmux_cli::CliRuntimePlugin,
             ));
@@ -61,6 +62,7 @@ fn main() -> AppExit {
             vmux_dx::JobsPlugin,
             vmux_feature::RegistryPlugin,
             vmux_dx::DxPlugin,
+            vmux_package::PackageWorkflowPlugin,
             vmux_cli::ProductDxPlugin,
             vmux_cli::CliRuntimePlugin,
         ));

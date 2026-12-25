@@ -21,7 +21,7 @@ mod unix;
 #[cfg(target_os = "windows")]
 mod windows;
 
-pub(crate) struct Host;
+pub struct Host;
 
 #[cfg(all(
     feature = "development",
@@ -32,7 +32,7 @@ pub(crate) type RawTerminal = other::RawTerminal;
 pub(crate) type RawTerminal = unix::RawTerminal;
 
 #[cfg(feature = "development")]
-pub(crate) struct CefSdkCacheDir(pub(crate) PathBuf);
+pub struct CefSdkCacheDir(pub PathBuf);
 
 #[cfg(feature = "development")]
 pub(crate) struct CefHelperCacheDir(pub(crate) PathBuf);
@@ -46,7 +46,7 @@ pub(crate) struct BinaryenHomeDir(pub(crate) PathBuf);
 #[cfg(feature = "development")]
 pub(crate) struct QuarantineCleared(pub(crate) ());
 
-pub(crate) struct NofollowNonblock(pub(crate) ());
+pub struct NofollowNonblock(pub ());
 
 #[cfg(feature = "development")]
 pub(crate) struct Nonblock(pub(crate) ());
@@ -55,17 +55,17 @@ pub(crate) struct Nonblock(pub(crate) ());
 pub(crate) struct NonblockCloexec(pub(crate) ());
 
 #[cfg(feature = "development")]
-pub(crate) struct CreateMode(pub(crate) ());
+pub struct CreateMode(pub ());
 
-pub(crate) struct PermissionsModeSet(pub(crate) ());
+pub struct PermissionsModeSet(pub ());
 
 pub(crate) struct FilePermissionsModeSet(pub(crate) ());
 
 #[cfg(feature = "development")]
-pub(crate) struct ExecutableFile(pub(crate) bool);
+pub struct ExecutableFile(pub bool);
 
 #[cfg(feature = "development")]
-pub(crate) struct PermissionsMode(pub(crate) u32);
+pub struct PermissionsMode(pub u32);
 
 pub(crate) struct FileSourceStats(pub(crate) (u32, i128, i128));
 
@@ -74,7 +74,7 @@ pub(crate) struct SymlinkCreated(pub(crate) ());
 #[cfg(feature = "development")]
 pub(crate) struct SymlinkLoopError(pub(crate) bool);
 
-pub(crate) struct ProcessGroupConfigured(pub(crate) ());
+pub struct ProcessGroupConfigured(pub ());
 
 #[cfg(any(feature = "development", test))]
 pub(crate) struct ExitStatusSignal(pub(crate) Option<i32>);
@@ -82,10 +82,10 @@ pub(crate) struct ExitStatusSignal(pub(crate) Option<i32>);
 pub(crate) struct ChildExited(pub(crate) bool);
 
 #[cfg(feature = "development")]
-pub(crate) struct DownloadRlimits(pub(crate) ());
+pub struct DownloadRlimits(pub ());
 
 #[cfg(feature = "development")]
-pub(crate) struct ExecReplaced(pub(crate) io::Error);
+pub struct ExecReplaced(pub io::Error);
 
 pub(crate) struct SignalHandlersInstalled(pub(crate) ([usize; 3], usize));
 
@@ -100,7 +100,7 @@ pub(crate) struct SignalSlotDisarmed(pub(crate) ());
 #[cfg(test)]
 pub(crate) struct SignalTracked(pub(crate) bool);
 
-pub(crate) struct SignalPending(pub(crate) Option<i32>, pub(crate) bool);
+pub struct SignalPending(pub Option<i32>, pub bool);
 
 pub(crate) struct SignalInterruptRequested(pub(crate) ());
 
@@ -126,7 +126,7 @@ impl From<u32> for SignalAlive {
     }
 }
 
-pub(crate) struct SignalGroupTerminated(pub(crate) ());
+pub struct SignalGroupTerminated(pub ());
 
 impl From<u32> for SignalGroupTerminated {
     fn from(pid: u32) -> Self {
@@ -135,7 +135,7 @@ impl From<u32> for SignalGroupTerminated {
     }
 }
 
-pub(crate) struct SignalChecked(pub(crate) ());
+pub struct SignalChecked(pub ());
 
 impl TryFrom<()> for SignalChecked {
     type Error = Box<dyn std::error::Error + Send + Sync>;
@@ -147,7 +147,7 @@ impl TryFrom<()> for SignalChecked {
     }
 }
 
-pub(crate) struct OpenedReadNofollowNonblock(pub(crate) File);
+pub struct OpenedReadNofollowNonblock(pub File);
 
 impl TryFrom<&Path> for OpenedReadNofollowNonblock {
     type Error = io::Error;
@@ -190,7 +190,7 @@ impl TryFrom<&Path> for OpenedReadNonblockCloexecWithMetadata {
 }
 
 #[cfg(feature = "development")]
-pub(crate) struct OpenedLockNofollow(pub(crate) File);
+pub struct OpenedLockNofollow(pub File);
 
 #[cfg(feature = "development")]
 impl TryFrom<&Path> for OpenedLockNofollow {

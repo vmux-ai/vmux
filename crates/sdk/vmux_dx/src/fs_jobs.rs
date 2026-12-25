@@ -27,7 +27,7 @@ impl TryFrom<PathBuf> for CreateDirAll {
 }
 
 #[cfg(feature = "development")]
-pub(crate) struct RemoveDirAll(pub ());
+pub struct RemoveDirAll(pub ());
 
 #[cfg(feature = "development")]
 impl TryFrom<PathBuf> for RemoveDirAll {
@@ -40,7 +40,7 @@ impl TryFrom<PathBuf> for RemoveDirAll {
 }
 
 #[cfg(feature = "development")]
-pub(crate) struct Rename(pub ());
+pub struct Rename(pub ());
 
 #[cfg(feature = "development")]
 impl TryFrom<(PathBuf, PathBuf)> for Rename {
@@ -65,7 +65,7 @@ impl TryFrom<(PathBuf, PathBuf)> for CopyFile {
     }
 }
 
-pub(crate) struct ReadDir(pub Vec<io::Result<DirEntry>>);
+pub struct ReadDir(pub Vec<io::Result<DirEntry>>);
 
 impl TryFrom<PathBuf> for ReadDir {
     type Error = io::Error;
@@ -87,7 +87,7 @@ impl TryFrom<PathBuf> for ReadMetadata {
     }
 }
 
-pub(crate) struct ReadSymlinkMetadata(pub Metadata);
+pub struct ReadSymlinkMetadata(pub Metadata);
 
 impl TryFrom<PathBuf> for ReadSymlinkMetadata {
     type Error = io::Error;
@@ -119,7 +119,7 @@ impl TryFrom<(PathBuf, PathBuf)> for HardLink {
 }
 
 #[cfg(feature = "development")]
-pub(crate) struct OpenRead(pub File);
+pub struct OpenRead(pub File);
 
 #[cfg(feature = "development")]
 impl TryFrom<PathBuf> for OpenRead {

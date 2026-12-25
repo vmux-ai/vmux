@@ -1,7 +1,6 @@
 use std::ffi::OsString;
 use std::fs;
 
-use crate::bundle::{BundlePlan, BundlePlatform};
 use crate::frontend_init::FrontendInitPlan;
 use crate::project_config::DxProjectConfig;
 use crate::serve::ServePlan;
@@ -119,8 +118,12 @@ fn init_js_detects_pnpm_vite_wires_sdk_and_generates_valid_vmux_toml() {
     assert_eq!(codegen.src, canonical.join("src"));
     assert_eq!(codegen.out, canonical.join("web/src/contracts.ts"));
 
-    let bundle = BundlePlan::resolve(root, Some(BundlePlatform::Service), true).unwrap();
-    let fe_bundle = bundle.frontend.expect("frontend bundle plan");
+    let fe_bundle = FrontendPlanner {
+        root: &canonical,
+        config: frontend,
+    }
+    .build_plan()
+    .unwrap();
     assert_eq!(fe_bundle.dir, canonical.join("web"));
     assert_eq!(
         fe_bundle.build_command,

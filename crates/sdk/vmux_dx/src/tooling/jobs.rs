@@ -36,7 +36,7 @@ impl From<String> for Fingerprint {
 }
 
 #[derive(Component, Clone)]
-pub(crate) struct CreateDirectory(pub PathBuf);
+pub struct CreateDirectory(pub PathBuf);
 
 impl TryFrom<(CreateDirectory, CancelToken)> for Payload<()> {
     type Error = Failure;

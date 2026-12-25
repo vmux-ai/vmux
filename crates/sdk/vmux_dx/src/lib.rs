@@ -44,8 +44,6 @@ use target_lock::TargetLock;
 #[cfg(feature = "development")]
 pub mod architecture;
 #[cfg(feature = "development")]
-mod bundle;
-#[cfg(feature = "development")]
 mod cargo;
 #[cfg(feature = "development")]
 pub mod check;
@@ -57,33 +55,31 @@ mod ci_changes;
 #[cfg(feature = "development")]
 mod ci_scope;
 #[cfg(feature = "development")]
-mod cli_package;
-#[cfg(feature = "development")]
 mod compiler_lint;
 #[cfg(feature = "development")]
 mod consumer;
 #[cfg(feature = "ci-runtime")]
 mod consumer_graph;
 #[cfg(feature = "development")]
-mod debug;
+pub mod debug;
 #[cfg(feature = "development")]
 mod demo;
 #[cfg(feature = "development")]
 pub mod demo_cli;
 #[cfg(feature = "ci-runtime")]
-mod environment;
+pub mod environment;
 #[cfg(feature = "development")]
 mod example;
 #[cfg(feature = "ci-runtime")]
-mod execution;
+pub mod execution;
 #[cfg(feature = "development")]
-mod frontend;
+pub mod frontend;
 #[cfg(feature = "development")]
 mod frontend_init;
 #[cfg(feature = "ci-runtime")]
-mod fs_jobs;
+pub mod fs_jobs;
 #[cfg(feature = "development")]
-mod host_steps;
+pub mod host_steps;
 #[cfg(feature = "development")]
 mod intake;
 #[cfg(feature = "development")]
@@ -95,32 +91,28 @@ mod local;
 #[cfg(feature = "development")]
 mod manifest;
 #[cfg(feature = "development")]
-mod native;
+pub mod native;
 #[cfg(feature = "development")]
 pub mod new;
-#[cfg(feature = "development")]
-mod package;
 #[cfg(feature = "ci-runtime")]
-mod platform;
+pub mod platform;
 #[cfg(feature = "development")]
-mod policy;
+pub mod policy;
 #[cfg(feature = "development")]
-mod process_observation;
+pub mod process_observation;
 #[cfg(feature = "development")]
-mod product;
+pub mod product;
 #[cfg(feature = "ci-runtime")]
 pub mod project_config;
 #[cfg(feature = "development")]
-mod project_kind;
-#[cfg(feature = "development")]
-mod publication;
+pub mod project_kind;
 pub mod publish_audit;
 #[cfg(feature = "development")]
 pub mod repository;
 #[cfg(feature = "development")]
 mod repository_selection;
 #[cfg(feature = "development")]
-mod reset;
+pub mod reset;
 #[cfg(feature = "development")]
 mod routing;
 #[cfg(feature = "development")]
@@ -132,28 +124,28 @@ mod serve;
 #[cfg(feature = "development")]
 mod setup;
 #[cfg(feature = "ci-runtime")]
-mod signals;
+pub mod signals;
 #[cfg(feature = "development")]
 mod source;
 #[cfg(feature = "development")]
-mod steps;
+pub mod steps;
 #[cfg(feature = "development")]
-mod storage;
+pub mod storage;
 #[cfg(feature = "development")]
-mod storage_runtime;
+pub mod storage_runtime;
 #[cfg(feature = "development")]
-mod tailwind;
+pub mod tailwind;
 #[cfg(feature = "development")]
-mod target_lock;
+pub mod target_lock;
 #[cfg(feature = "ci-runtime")]
-mod temporary;
+pub mod temporary;
 #[cfg(all(test, feature = "ci-runtime"))]
 mod testing;
 #[cfg(test)]
 #[cfg(feature = "development")]
 mod tests;
 #[cfg(feature = "development")]
-mod tooling;
+pub mod tooling;
 #[cfg(feature = "development")]
 pub mod ts_codegen;
 #[cfg(feature = "development")]
@@ -164,10 +156,6 @@ mod ts_codegen_types;
 mod tui;
 #[cfg(feature = "development")]
 mod tui_render;
-#[cfg(feature = "development")]
-pub mod updates;
-#[cfg(feature = "development")]
-pub mod version_bump;
 #[cfg(feature = "development")]
 mod workflow;
 #[cfg(feature = "development")]
@@ -184,7 +172,7 @@ pub struct DxPlugin;
 
 #[derive(SystemSet, Debug, Clone, PartialEq, Eq, Hash)]
 #[cfg(feature = "development")]
-pub(crate) enum Stage {
+pub enum Stage {
     Initialize,
     Execute,
 }
@@ -200,7 +188,7 @@ pub(crate) enum ExecuteStep {
 
 #[derive(SystemSet, Debug, Clone, PartialEq, Eq, Hash)]
 #[cfg(feature = "development")]
-pub(crate) enum ExecutionSet {
+pub enum ExecutionSet {
     Dispatch,
     RunNative,
     Finish,
@@ -224,20 +212,15 @@ impl bevy_app::Plugin for DxPlugin {
                 (
                     FeaturePlugin::new(Feature::MANIFEST),
                     CiPlugin,
-                    updates::UpdatesPlugin,
                     workspace::WorkspacePlugin,
                     repository_selection::RepositorySelectionPlugin,
                     debug::DebugPlugin,
                     storage_runtime::StorageRuntimePlugin,
                     process_observation::ProcessObservationPlugin,
-                    publication::PublicationPlugin,
-                    cli_package::CliPackagePlugin,
-                    package::PackagePlugin,
                     reset::ResetPlugin,
                     tooling::ToolingPlugin,
                     tui::TuiPlugin,
                 ),
-                version_bump::VersionBumpPlugin,
                 ts_codegen::TsCodegenPlugin,
                 check::CheckPlugin,
                 demo_cli::DemoCliPlugin,
@@ -295,7 +278,7 @@ pub(crate) struct Feature;
 #[derive(Component)]
 #[require(Tail)]
 #[cfg(feature = "development")]
-pub(crate) struct Accepted;
+pub struct Accepted;
 
 #[derive(Component)]
 #[cfg(feature = "development")]
@@ -309,16 +292,22 @@ pub(crate) struct Validated(pub(crate) std::path::PathBuf);
 #[derive(Component)]
 #[component(immutable)]
 #[cfg(feature = "development")]
-pub(crate) struct Started {
-    pub(crate) context: Entity,
-    pub(crate) attempt: u64,
+pub struct Started {
+    pub context: Entity,
+    pub attempt: u64,
 }
 #[derive(Component)]
 #[cfg(feature = "development")]
-pub(crate) struct Retirement(pub(crate) Failure);
+pub struct Retirement(pub Failure);
 #[derive(Component)]
 #[cfg(feature = "development")]
-pub(crate) struct Assigned;
+pub struct Assigned;
+
+#[derive(Component, Clone, Copy, Debug, PartialEq, Eq)]
+#[cfg(feature = "development")]
+pub struct PendingDrain {
+    pub context: Entity,
+}
 
 #[derive(Component, Default)]
 #[cfg(feature = "development")]
@@ -334,18 +323,18 @@ pub(crate) struct NativeSubmitted;
 
 #[derive(Component, Clone)]
 #[cfg(feature = "ci-runtime")]
-pub(crate) struct Settings(pub(crate) Environment);
+pub struct Settings(pub Environment);
 
 #[derive(bevy_ecs::query::QueryData)]
 #[cfg(feature = "development")]
-pub(crate) struct CheckoutSettings {
-    pub(crate) checkout: &'static Checkout,
-    pub(crate) settings: &'static Settings,
+pub struct CheckoutSettings {
+    pub checkout: &'static Checkout,
+    pub settings: &'static Settings,
 }
 
 #[derive(Component)]
 #[cfg(feature = "development")]
-pub(crate) struct Lease(pub(crate) Arc<TargetLock>);
+pub struct Lease(pub Arc<TargetLock>);
 
 #[derive(Component)]
 #[cfg(feature = "development")]
@@ -361,11 +350,11 @@ pub(crate) struct Parallel;
 
 #[derive(Component)]
 #[cfg(feature = "development")]
-pub(crate) struct Running;
+pub struct Running;
 
 #[derive(Component)]
 #[cfg(feature = "development")]
-pub(crate) struct Completed;
+pub struct Completed;
 
 #[derive(Component)]
 #[cfg(feature = "development")]
@@ -373,7 +362,7 @@ pub struct Artifact(pub std::path::PathBuf);
 
 #[derive(Component)]
 #[cfg(feature = "development")]
-pub(crate) struct Attempt(pub(crate) u64);
+pub struct Attempt(pub u64);
 
 #[derive(Resource)]
 #[cfg(feature = "development")]
@@ -407,11 +396,11 @@ impl Mailbox {
 
 #[derive(Message)]
 #[cfg(feature = "development")]
-pub(crate) struct Completion {
-    pub(crate) entity: Entity,
-    pub(crate) context: Entity,
-    pub(crate) attempt: u64,
-    pub(crate) result: std::result::Result<(), Failure>,
+pub struct Completion {
+    pub entity: Entity,
+    pub context: Entity,
+    pub attempt: u64,
+    pub result: std::result::Result<(), Failure>,
 }
 
 #[cfg(feature = "development")]

@@ -6,7 +6,6 @@ use crate::native::dependencies::Doctor;
 use crate::native::integration::IntegrationDispatcher;
 use crate::native::ios::resources::IosVerifier;
 use crate::native::{Native, NativeWeb};
-use crate::steps::BundleStep;
 use crate::steps::ConsumerStep;
 use crate::steps::CssStep;
 use crate::steps::DoctorStep;
@@ -38,7 +37,6 @@ impl bevy_app::Plugin for CommandsPlugin {
                 run_ci_native,
                 run_example,
                 run_serve,
-                run_bundle,
                 run_sdk_consumer,
                 run_internal,
             )
@@ -187,23 +185,6 @@ fn run_serve(steps: Query<(&ServeStep, NativeStep), ReadyNativeStep>, mut runner
                 &step.forward,
                 &env,
             )?;
-            plan.execute(checkout, env)
-        }) {
-            break;
-        }
-    }
-}
-
-fn run_bundle(steps: Query<(&BundleStep, NativeStep), ReadyNativeStep>, mut runner: NativeRunner) {
-    for (step, target) in &steps {
-        let step = step.clone();
-        if runner.spawn(&target, "Bundle app", move |checkout, env, _, _, _| {
-            let platform = step
-                .platform
-                .as_deref()
-                .map(crate::bundle::BundlePlatform::parse)
-                .transpose()?;
-            let plan = crate::bundle::BundlePlan::resolve(&checkout.root, platform, !step.debug)?;
             plan.execute(checkout, env)
         }) {
             break;

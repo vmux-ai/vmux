@@ -51,7 +51,7 @@ pub(super) enum Step {
 
 #[derive(Component)]
 #[require(Phase)]
-pub(crate) struct Request {
+pub struct Request {
     pub context: Entity,
     pub attempt: u64,
 }
@@ -127,7 +127,7 @@ pub(super) struct Read {
 }
 
 #[derive(SystemParam)]
-pub(crate) struct Facts<'w, 's> {
+pub struct Facts<'w, 's> {
     ready: Query<'w, 's, (), (With<Request>, With<Ready>, With<Drained>, Without<Failed>)>,
     errors: Query<'w, 's, &'static Failed>,
     drained: Query<'w, 's, (), With<Drained>>,
@@ -136,19 +136,19 @@ pub(crate) struct Facts<'w, 's> {
 }
 
 impl Facts<'_, '_> {
-    pub(crate) fn ready(&self, entity: Entity) -> bool {
+    pub fn ready(&self, entity: Entity) -> bool {
         self.ready.contains(entity)
     }
 
-    pub(crate) fn error(&self, entity: Entity) -> Option<&Failure> {
+    pub fn error(&self, entity: Entity) -> Option<&Failure> {
         self.errors.get(entity).ok().map(|error| &error.0)
     }
 
-    pub(crate) fn drained(&self, entity: Entity) -> bool {
+    pub fn drained(&self, entity: Entity) -> bool {
         self.drained.contains(entity)
     }
 
-    pub(crate) fn uses(&self, entity: Entity, path: &Path) -> bool {
+    pub fn uses(&self, entity: Entity, path: &Path) -> bool {
         let text = path.to_string_lossy();
         for (owner, command) in &self.commands {
             if owner.0 == entity && command.as_str().contains(text.as_ref()) {

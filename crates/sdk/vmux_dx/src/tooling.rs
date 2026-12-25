@@ -17,7 +17,7 @@ use crate::{Completion, Settings};
 use jobs::{Fingerprint, Lock};
 
 mod io;
-pub(crate) mod jobs;
+pub mod jobs;
 mod steps;
 
 pub(crate) struct ToolingPlugin;

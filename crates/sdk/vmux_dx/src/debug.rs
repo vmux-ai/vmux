@@ -23,7 +23,7 @@ mod drain;
 mod fingerprint;
 pub(crate) mod fs_jobs;
 mod io;
-pub(crate) mod jobs;
+pub mod jobs;
 mod launch;
 mod layout;
 mod lifecycle;

@@ -14,7 +14,7 @@ pub struct Environment {
 }
 
 #[derive(bevy_ecs::prelude::Resource, Clone)]
-pub(crate) struct ProcessEnvironment(pub(crate) Environment);
+pub struct ProcessEnvironment(pub Environment);
 
 impl Default for ProcessEnvironment {
     fn default() -> Self {

@@ -10460,6 +10460,7 @@ dependencies = [
  "vmux_inspect",
  "vmux_job",
  "vmux_mcp",
+ "vmux_package",
  "vmux_path",
  "vmux_profile",
  "vmux_test",
@@ -10648,16 +10649,13 @@ dependencies = [
 name = "vmux_dx"
 version = "0.0.35"
 dependencies = [
- "base64",
  "bevy_app",
  "bevy_ecs",
  "bevy_tasks",
  "dioxus-rsx",
  "filetime",
- "flate2",
  "globset",
  "libc",
- "minisign-verify",
  "plist",
  "proc-macro2",
  "quote",
@@ -10667,7 +10665,6 @@ dependencies = [
  "serde_json",
  "sha2",
  "syn 2.0.117",
- "tar",
  "tempfile",
  "toml 1.2.3+spec-1.1.0",
  "vmux_demo",
@@ -11294,6 +11291,31 @@ dependencies = [
  "serde",
  "vmux_ecs",
  "vmux_job",
+]
+
+[[package]]
+name = "vmux_package"
+version = "0.0.35"
+dependencies = [
+ "base64",
+ "bevy_app",
+ "bevy_ecs",
+ "flate2",
+ "libc",
+ "minisign-verify",
+ "plist",
+ "semver",
+ "serde",
+ "serde_json",
+ "sha2",
+ "tar",
+ "tempfile",
+ "toml 1.2.3+spec-1.1.0",
+ "vmux_dx",
+ "vmux_ecs",
+ "vmux_feature",
+ "vmux_job",
+ "vmux_path",
 ]
 
 [[package]]

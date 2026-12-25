@@ -59,10 +59,10 @@ impl Drop for Guard {
 }
 
 #[derive(Clone, Copy)]
-pub(crate) struct FlightPending(pub(crate) bool);
+pub struct FlightPending(pub bool);
 
 #[derive(Component, Clone)]
-pub struct Flight(pub(crate) Arc<AtomicBool>);
+pub struct Flight(pub Arc<AtomicBool>);
 
 impl From<&Flight> for FlightPending {
     fn from(flight: &Flight) -> Self {

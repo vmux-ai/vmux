@@ -5,18 +5,16 @@ use super::Host;
 #[cfg(feature = "development")]
 use super::{BinaryenHomeDir, CefHelperCacheDir, CefSdkCacheDir, QuarantineCleared, ToolCacheDir};
 #[cfg(feature = "development")]
-use crate::bundle::BundlePlatform;
-#[cfg(feature = "development")]
 use crate::environment::Environment;
 
 impl Host {
-    pub(crate) const IS_MACOS: bool = true;
+    pub const IS_MACOS: bool = true;
 
     #[cfg(feature = "development")]
-    pub(crate) const IS_MACOS_ARM64: bool = cfg!(target_arch = "aarch64");
+    pub const IS_MACOS_ARM64: bool = cfg!(target_arch = "aarch64");
 
     #[cfg(feature = "development")]
-    pub(crate) const BUNDLE_DEFAULT: BundlePlatform = BundlePlatform::Macos;
+    pub const BUNDLE_DEFAULT_LABEL: &'static str = "macos";
 
     #[cfg(feature = "development")]
     pub(crate) const DIOXUS_RELEASE_ASSET: &'static str = if cfg!(target_arch = "aarch64") {

@@ -8,7 +8,7 @@ use crate::execution::Execution;
 use crate::fs_jobs::{CreateDirAll, ReadMetadata};
 use crate::tailwind::TailwindPlan;
 
-pub(crate) struct NativeTailwind(pub(crate) Native);
+pub struct NativeTailwind(pub Native);
 
 impl NativeTailwind {
     pub(crate) fn find_in_path(&self, program: &str) -> Option<PathBuf> {
@@ -35,7 +35,7 @@ impl NativeTailwind {
             })
     }
 
-    pub(crate) fn prepare(&self) -> Result<OsString> {
+    pub fn prepare(&self) -> Result<OsString> {
         self.resolve()
     }
 
@@ -60,7 +60,7 @@ impl NativeTailwind {
         Ok(resolved)
     }
 
-    pub(crate) fn compile(&self, plan: &TailwindPlan) -> Result<Option<OsString>> {
+    pub fn compile(&self, plan: &TailwindPlan) -> Result<Option<OsString>> {
         if self.0.env_present("VMUX_SKIP_DX_BUILD") {
             return Ok(None);
         }

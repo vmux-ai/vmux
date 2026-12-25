@@ -1,0 +1,370 @@
+use super::Bundle;
+use super::DecideStep;
+use super::Desktop;
+use super::Fast;
+use super::Keys;
+use super::Title;
+use super::queries::Inputs;
+use super::queries::Writer;
+use super::state::Arguments;
+use super::state::Phase;
+use super::state::Purpose;
+use super::state::PurposeKind;
+use crate::storage::package_jobs::Hash;
+use bevy_app::App;
+use bevy_app::Update;
+use bevy_ecs::prelude::*;
+use std::ffi::OsStr;
+use std::ffi::OsString;
+use vmux_dx::Settings;
+use vmux_dx::execution::Failure;
+use vmux_dx::repository::Checkout;
+use vmux_dx::storage_runtime::jobs::FileBytes;
+use vmux_dx::storage_runtime::jobs::Inspect;
+use vmux_dx::storage_runtime::jobs::ReadFile;
+use vmux_dx::{CheckoutSettings, CheckoutSettingsItem};
+
+pub(super) struct AssemblePlugin;
+
+impl bevy_app::Plugin for AssemblePlugin {
+    fn build(&self, app: &mut App) {
+        app.add_systems(
+            Update,
+            (
+                (execute_packager, run_packager).chain(),
+                title_desktop,
+                postprocess_desktop,
+                inspect_desktop,
+            )
+                .chain()
+                .in_set(DecideStep::Assemble),
+        );
+    }
+}
+
+fn execute_packager(
+    mut requests: Query<super::queries::RequestRow, super::queries::ActiveRequest>,
+    inputs: Inputs,
+    prepared: Query<(), With<Arguments>>,
+    keys: Keys,
+    mut contexts: Query<(&Checkout, &mut Settings)>,
+    mut io: Writer,
+) {
+    let Inputs {
+        desktops,
+        fast,
+        manifests,
+        versions,
+        names,
+        staging,
+        bundles,
+        ..
+    } = inputs;
+    for (entity, scope, phase) in &mut requests {
+        if *phase != Phase::Packager || prepared.contains(entity) {
+            continue;
+        };
+        let (
+            Ok(desktop),
+            Ok(manifest),
+            Ok(version),
+            Ok(name),
+            Ok(staging),
+            Ok(bundle),
+            Ok((checkout, mut settings)),
+        ) = (
+            desktops.get(entity),
+            manifests.get(entity),
+            versions.get(entity),
+            names.get(entity),
+            staging.get(entity),
+            bundles.get(entity),
+            contexts.get_mut(scope.context),
+        )
+        else {
+            continue;
+        };
+        let result = (|| -> crate::Result<Vec<OsString>> {
+            let project = vmux_dx::project_config::DxProjectConfig::load(&checkout.root)?;
+            let product = settings.0.product(&checkout.root)?;
+            let mut config = super::PackagerConfig::try_from((manifest, &product))?.0;
+            config["name"] = project
+                .targets
+                .desktop_package(&project.project.name)
+                .into();
+            config["product-name"] = name.as_str().into();
+            config["identifier"] = settings
+                .0
+                .required("VMUX_BUNDLE_ID")?
+                .to_string_lossy()
+                .into_owned()
+                .into();
+            config["version"] = version.0.clone().into();
+            config["out-dir"] = staging.0.path().to_string_lossy().into_owned().into();
+            config["binaries-dir"] =
+                vmux_dx::repository::CheckoutDirectory::from((checkout, "release"))
+                    .0
+                    .to_string_lossy()
+                    .into_owned()
+                    .into();
+            settings.0.set("VMUX_APP_BUNDLE", bundle.0.as_os_str());
+            settings.0.set("APP_BUNDLE", bundle.0.as_os_str());
+            if let Some(keychain) = keys.keychain(entity) {
+                settings.0.set("CODESIGN_KEYCHAIN", keychain.0.as_os_str());
+            }
+            let mut arguments = vec![
+                "packager".into(),
+                "--config".into(),
+                serde_json::to_string(&config)?.into(),
+            ];
+            if let Some(target) = settings.0.get("CARGO_BUILD_TARGET") {
+                arguments.extend(["--target".into(), target.to_owned()]);
+            }
+            if desktop.profile == "local" || fast.get(entity).is_ok_and(|fast| fast.0) {
+                arguments.extend(["--formats".into(), "app".into()]);
+            }
+            Ok(arguments)
+        })();
+        match result {
+            Ok(arguments) => {
+                io.commands.entity(entity).insert(Arguments(arguments));
+            }
+            Err(error) => {
+                io.fail(entity, Failure::from_error(error));
+            }
+        }
+    }
+}
+
+fn run_packager(
+    mut requests: Query<super::queries::RequestRow, super::queries::ActiveRequest>,
+    prepared: Query<&Arguments>,
+    contexts: Query<CheckoutSettings>,
+    mut io: Writer,
+) {
+    for (entity, scope, mut phase) in &mut requests {
+        if *phase != Phase::Packager {
+            continue;
+        }
+        let Ok(arguments) = prepared.get(entity) else {
+            continue;
+        };
+        let Ok(CheckoutSettingsItem { checkout, settings }) = contexts.get(scope.context) else {
+            continue;
+        };
+        io.capture(
+            entity,
+            Purpose::new(PurposeKind::Packager),
+            checkout,
+            settings,
+            settings
+                .0
+                .get("CARGO_BIN")
+                .unwrap_or(OsStr::new("cargo"))
+                .to_owned(),
+            arguments.0.clone(),
+        );
+        *phase = Phase::Packaged;
+    }
+}
+
+fn title_desktop(
+    mut requests: Query<super::queries::RequestRow, super::queries::ActiveRequest>,
+    bundles: Query<&Bundle>,
+    titles: Query<&Title>,
+    files: Query<super::queries::ReplyRow<FileBytes>, With<super::state::Received>>,
+    pending: Query<&super::state::Owner, super::queries::PendingFilter>,
+    mut io: Writer,
+) {
+    for (entity, _, mut phase) in &mut requests {
+        if !matches!(*phase, Phase::Packaged | Phase::Title)
+            || pending.iter().any(|owner| owner.0 == entity)
+        {
+            continue;
+        };
+        let Ok(bundle) = bundles.get(entity) else {
+            continue;
+        };
+        if *phase == Phase::Packaged {
+            io.request(
+                entity,
+                Purpose::new(PurposeKind::AppPlist),
+                ReadFile(bundle.0.join("Contents/Info.plist")),
+            );
+            *phase = Phase::Title;
+            continue;
+        }
+        let Ok(title) = titles.get(entity) else {
+            continue;
+        };
+        for (receipt, owner, purpose, bytes) in &files {
+            if owner.0 != entity
+                || !(purpose.kind == PurposeKind::AppPlist && purpose.entity.is_none())
+            {
+                continue;
+            };
+            let result = (|| -> crate::Result<Vec<u8>> {
+                let mut value = plist::Value::from_reader(std::io::Cursor::new(&bytes.0))?;
+                let dictionary = value
+                    .as_dictionary_mut()
+                    .ok_or("Invalid application plist")?;
+                for key in ["CFBundleName", "CFBundleDisplayName"] {
+                    dictionary.insert(key.into(), plist::Value::String(title.0.clone()));
+                }
+                let mut bytes = Vec::new();
+                value.to_writer_xml(&mut bytes)?;
+                Ok(bytes)
+            })();
+            match result {
+                Ok(bytes) => {
+                    io.write(entity, bundle.0.join("Contents/Info.plist"), bytes);
+                    *phase = Phase::Postprocess;
+                }
+                Err(error) => {
+                    io.fail(entity, Failure::from_error(error));
+                }
+            }
+            io.commands.entity(receipt).despawn();
+        }
+    }
+}
+
+fn postprocess_desktop(
+    mut requests: Query<super::queries::RequestRow, super::queries::ActiveRequest>,
+    desktops: Query<&Desktop>,
+    fast: Query<&Fast>,
+    contexts: Query<CheckoutSettings>,
+    pending: Query<&super::state::Owner, super::queries::PendingFilter>,
+    mut io: Writer,
+) {
+    for (entity, scope, mut phase) in &mut requests {
+        if *phase != Phase::Postprocess || pending.iter().any(|owner| owner.0 == entity) {
+            continue;
+        };
+        let (Ok(desktop), Ok(CheckoutSettingsItem { checkout, settings })) =
+            (desktops.get(entity), contexts.get(scope.context))
+        else {
+            continue;
+        };
+        if desktop.profile == "local" || fast.get(entity).is_ok_and(|fast| fast.0) {
+            let program = match settings.0.required("VMUX_DX_BIN") {
+                Ok(program) => program.to_owned(),
+                Err(error) => {
+                    io.fail(entity, Failure::from_error(error));
+                    continue;
+                }
+            };
+            io.capture(
+                entity,
+                Purpose::new(PurposeKind::Postprocess),
+                checkout,
+                settings,
+                program,
+                vec!["internal".into(), "finalize-package".into()],
+            );
+        }
+        *phase = Phase::InspectBundle;
+    }
+}
+
+fn inspect_desktop(
+    mut requests: Query<super::queries::RequestRow, super::queries::ActiveRequest>,
+    contexts: Query<CheckoutSettings>,
+    bundles: Query<&Bundle>,
+    pending: Query<&super::state::Owner, super::queries::PendingFilter>,
+    mut io: Writer,
+) {
+    for (entity, scope, mut phase) in &mut requests {
+        if *phase != Phase::InspectBundle || pending.iter().any(|owner| owner.0 == entity) {
+            continue;
+        };
+        let (Ok(CheckoutSettingsItem { checkout, settings }), Ok(bundle)) =
+            (contexts.get(scope.context), bundles.get(entity))
+        else {
+            continue;
+        };
+        let project = match vmux_dx::project_config::DxProjectConfig::load(&checkout.root) {
+            Ok(project) => project,
+            Err(error) => {
+                io.fail(entity, Failure::from_error(error));
+                continue;
+            }
+        };
+        let product = match settings.0.product(&checkout.root) {
+            Ok(product) => product,
+            Err(error) => {
+                io.fail(entity, Failure::from_error(error));
+                continue;
+            }
+        };
+        let desktop_bin = project.targets.desktop_bin(&project.project.name);
+        let cli_bin = project
+            .targets
+            .cli
+            .as_ref()
+            .map_or("vmux", |cli| cli.bin.as_str());
+        let app_icon = project
+            .packaging
+            .as_ref()
+            .and_then(|pkg| pkg.app_icon_name.as_deref())
+            .unwrap_or("App.icns");
+        let service_bundle = product.value("VMUX_HOST_SERVICE_BUNDLE");
+        let service_name = product.value("VMUX_HOST_SERVICE_NAME");
+        let agent_plist = product.value("VMUX_HOST_AGENT_PLIST");
+        let mut required = vec![
+            format!("Contents/MacOS/{desktop_bin}"),
+            "Contents/Info.plist".into(),
+            format!("Contents/Resources/{app_icon}"),
+            "Contents/Resources/crash_reporter.cfg".into(),
+            format!("Contents/Library/LoginItems/{service_bundle}/Contents/MacOS/{service_name}"),
+            format!("Contents/Library/LoginItems/{service_bundle}/Contents/Resources/{app_icon}"),
+            format!("Contents/Library/LaunchAgents/{agent_plist}"),
+        ];
+        if let Some(desktop) = project.targets.desktop.as_ref() {
+            required.extend(
+                desktop
+                    .helpers
+                    .iter()
+                    .map(|helper| format!("Contents/MacOS/{}", helper.bin)),
+            );
+        }
+        if let Some(cef) = project.packaging.as_ref().and_then(|pkg| pkg.cef.as_ref()) {
+            required.extend(cef.required_helpers.iter().cloned());
+            for path in &cef.forbidden_entries {
+                io.request(
+                    entity,
+                    Purpose::new(PurposeKind::BundleForbidden),
+                    Inspect(bundle.0.join(path)),
+                );
+            }
+        }
+        for path in required {
+            io.request(
+                entity,
+                Purpose::new(PurposeKind::BundleRequired),
+                Inspect(bundle.0.join(path)),
+            );
+        }
+        io.request(
+            entity,
+            Purpose::new(PurposeKind::BundleLaunch),
+            ReadFile(
+                bundle
+                    .0
+                    .join("Contents/Library/LaunchAgents")
+                    .join(agent_plist),
+            ),
+        );
+        io.request(
+            entity,
+            Purpose::new(PurposeKind::CliHash),
+            Hash(bundle.0.join("Contents/MacOS").join(cli_bin)),
+        );
+        io.request(
+            entity,
+            Purpose::new(PurposeKind::DesktopHash),
+            Hash(bundle.0.join("Contents/MacOS").join(desktop_bin)),
+        );
+        *phase = Phase::VerifyBundle;
+    }
+}
