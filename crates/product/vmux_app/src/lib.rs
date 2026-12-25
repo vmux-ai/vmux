@@ -116,6 +116,8 @@ mod groups;
 mod host_runtime;
 #[cfg(feature = "inspect")]
 mod inspect_probe;
+#[cfg(feature = "desktop")]
+mod knowledge_page;
 #[cfg(feature = "menu")]
 pub mod menu {
     pub use vmux_macro::app_menu as menu;

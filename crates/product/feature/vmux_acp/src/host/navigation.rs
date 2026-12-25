@@ -123,7 +123,7 @@ struct TabWorkspacePrep<'w, 's> {
             Option<&'static TabDirDecided>,
         ),
     >,
-    spaces: vmux_space::SpaceConfigRead<'w>,
+    spaces: vmux_ecs::space::SpaceWorkspaceRead<'w>,
     active_space: FocusedSpace<'w, 's>,
 }
 
@@ -181,11 +181,11 @@ impl TabWorkspacePrep<'_, '_> {
             return;
         }
         if metadata.is_none()
-            && vmux_space::WorkspaceCwd::from_tab(tab.startup_dir.as_deref())
+            && vmux_ecs::space::WorkspaceCwd::from_tab(tab.startup_dir.as_deref())
                 .ok()
                 .flatten()
                 .is_none()
-            && vmux_space::WorkspaceCwd::from_tab(Some(&workspace.project_dir))
+            && vmux_ecs::space::WorkspaceCwd::from_tab(Some(&workspace.project_dir))
                 .ok()
                 .flatten()
                 .is_none()
@@ -195,7 +195,7 @@ impl TabWorkspacePrep<'_, '_> {
                 TabWorkspace,
                 TabDirDecided,
                 TabWorktreeUnavailable,
-                vmux_space::RepositoryNeedsWorktree,
+                vmux_ecs::space::RepositoryNeedsWorktree,
             )>();
             return;
         }
@@ -204,7 +204,7 @@ impl TabWorkspacePrep<'_, '_> {
             tab_commands.insert(workspace.clone());
         }
         if let Some(metadata) = metadata {
-            tab_commands.remove::<vmux_space::RepositoryNeedsWorktree>();
+            tab_commands.remove::<vmux_ecs::space::RepositoryNeedsWorktree>();
             if ready.is_some_and(|r| {
                 vmux_layout::worktree::TabWorktreeCurrent::from((r, &*tab, &workspace, metadata)).0
             }) {
@@ -289,9 +289,9 @@ fn poll_workspace_checks(
         let mut tab = commands.entity(check_request.tab);
         tab.insert(TabDirDecided);
         if needs_worktree {
-            tab.insert(vmux_space::RepositoryNeedsWorktree);
+            tab.insert(vmux_ecs::space::RepositoryNeedsWorktree);
         } else {
-            tab.remove::<vmux_space::RepositoryNeedsWorktree>();
+            tab.remove::<vmux_ecs::space::RepositoryNeedsWorktree>();
         }
     }
 }

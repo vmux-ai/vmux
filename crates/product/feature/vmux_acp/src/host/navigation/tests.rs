@@ -247,7 +247,7 @@ fn workspace_check_runs_once_before_releasing_page_open() {
     assert!(app.world().get::<TabDirDecided>(tab).is_some());
     assert!(
         app.world()
-            .get::<vmux_space::RepositoryNeedsWorktree>(tab)
+            .get::<vmux_ecs::space::RepositoryNeedsWorktree>(tab)
             .is_some()
     );
     assert!(app.world().get::<WorkspaceCheckRequest>(request).is_none());

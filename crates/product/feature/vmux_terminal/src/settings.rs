@@ -18,6 +18,7 @@ impl Plugin for TerminalSettingsPlugin {
     fn build(&self, app: &mut App) {
         app.add_plugins(SettingsSectionPlugin::<TerminalSettings>::default())
             .init_resource::<TerminalColorSchemes>()
+            .init_resource::<vmux_ecs::GlobalStartupDir>()
             .add_systems(Startup, load_color_schemes)
             .add_systems(Startup, sync_contracts.after(LayoutStartupSet::Window))
             .add_systems(Update, (sync_contracts, sync_close_confirmation));
@@ -55,12 +56,18 @@ fn sync_contracts(
     settings: Option<Res<TerminalSettings>>,
     mut default_shell: Option<ResMut<DefaultShell>>,
     mut font: Option<ResMut<MonospaceFont>>,
+    mut startup_dir: Option<ResMut<vmux_ecs::GlobalStartupDir>>,
 ) {
     let Some(settings) = settings else {
         return;
     };
     if !settings.is_changed() && !settings.is_added() {
         return;
+    }
+    if let Some(startup_dir) = startup_dir.as_mut()
+        && startup_dir.0 != settings.startup_dir
+    {
+        startup_dir.0.clone_from(&settings.startup_dir);
     }
     let theme = TerminalTheme::resolve_from(&settings, &settings.default_theme);
     if let Some(default_shell) = default_shell.as_mut()

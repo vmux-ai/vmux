@@ -91,6 +91,7 @@ impl Plugin for SpacePlugin {
             },
         ))
         .init_resource::<GlobalStartupUrl>()
+        .init_resource::<vmux_ecs::space::SpaceWorkspaces>()
         .add_plugins(UiStatePlugin::<SpacesUiState>::default())
         .add_plugins(UiStatePlugin::<ProjectNavigation>::default())
         .add_message::<SpaceAttachRequest>()
@@ -115,7 +116,8 @@ impl Plugin for SpacePlugin {
         )
         .add_systems(
             Update,
-            update_effective_startup
+            (sync_workspaces, update_effective_startup)
+                .chain()
                 .in_set(LayoutSet::EffectiveStartup)
                 .in_set(SpaceStartupSyncSet)
                 .in_set(DomainSet::Command)
@@ -123,7 +125,12 @@ impl Plugin for SpacePlugin {
         )
         .add_systems(
             Startup,
-            (ensure_bootstrap, ApplyDeferred, update_effective_startup)
+            (
+                sync_workspaces,
+                ensure_bootstrap,
+                ApplyDeferred,
+                update_effective_startup,
+            )
                 .chain()
                 .after(LayoutStartupSet::Window)
                 .after(LayoutStartupSet::Store)
@@ -155,6 +162,22 @@ impl Plugin for SpacePlugin {
                 vmux_ecs::event::ProjectTreeToggle,
             )>::default(),
         ));
+    }
+}
+
+fn sync_workspaces(
+    config: Option<Res<SpaceConfig>>,
+    mut workspaces: ResMut<vmux_ecs::space::SpaceWorkspaces>,
+) {
+    let Some(config) = config else {
+        return;
+    };
+    if !config.is_changed() && !config.is_added() {
+        return;
+    }
+    if workspaces.spaces != config.spaces || workspaces.projects != config.projects {
+        workspaces.spaces.clone_from(&config.spaces);
+        workspaces.projects.clone_from(&config.projects);
     }
 }
 

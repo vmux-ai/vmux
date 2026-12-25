@@ -1,9 +1,9 @@
 use dioxus::prelude::*;
+use vmux_api::knowledge::{KnowledgeProperty, KnowledgePropertyKind};
 use vmux_ecs::event::{
     FileNotePropertiesToggleRequest, FilePropertyDraftRequest, FilePropertyDraftState,
     FilePropertyEdit,
 };
-use vmux_knowledge::{KnowledgeProperty, KnowledgePropertyKind};
 use vmux_ui::components::input::{Input, InputSize};
 use vmux_ui::components::property_form::TagListEditor;
 use vmux_ui::components::switch::{Switch, SwitchSize};

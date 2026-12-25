@@ -1,10 +1,13 @@
 use std::path::Path;
 
+use vmux_api::knowledge::{KnowledgeProperty, KnowledgePropertyKind};
 use vmux_ecs::event::{
     NoteBlock, NoteBlockKind, NoteInline, NoteLinkTarget, NoteListItem, NoteTableAlign,
 };
-use vmux_knowledge::{KnowledgeProperty, MarkdownMetadata};
-use vmux_markdown::{Block, Inline, ListItem, MarkdownParser, TableAlign};
+use vmux_markdown::{
+    Block, FrontmatterMetadata, FrontmatterProperty, Inline, ListItem, MarkdownParser,
+    PropertyKind, TableAlign,
+};
 
 use crate::host::highlight::Highlighter;
 
@@ -13,6 +16,75 @@ pub(crate) struct ParsedNote {
     pub(crate) title: String,
     pub(crate) properties: Vec<KnowledgeProperty>,
     pub(crate) blocks: Vec<NoteBlock>,
+}
+
+struct MarkdownMetadata {
+    title: String,
+    properties: Vec<KnowledgeProperty>,
+    title_line: Option<u32>,
+    body_offset: usize,
+}
+
+impl MarkdownMetadata {
+    fn from_frontmatter(frontmatter: FrontmatterMetadata) -> Self {
+        let properties = frontmatter
+            .properties
+            .into_iter()
+            .map(|property| MappedProperty::from(property).0)
+            .collect();
+        Self {
+            title: frontmatter.title,
+            properties,
+            title_line: frontmatter.title_line,
+            body_offset: frontmatter.body_offset,
+        }
+    }
+}
+
+struct MappedProperty(KnowledgeProperty);
+
+impl From<FrontmatterProperty> for MappedProperty {
+    fn from(property: FrontmatterProperty) -> Self {
+        let kind = match property.kind {
+            PropertyKind::Text => KnowledgePropertyKind::Text,
+            PropertyKind::Number => KnowledgePropertyKind::Number,
+            PropertyKind::Checkbox => KnowledgePropertyKind::Checkbox,
+            PropertyKind::Date => KnowledgePropertyKind::Date,
+            PropertyKind::List => KnowledgePropertyKind::List,
+            PropertyKind::Link => KnowledgePropertyKind::Link,
+            PropertyKind::Tags => KnowledgePropertyKind::Tags,
+        };
+        Self(KnowledgeProperty {
+            key: property.key,
+            kind,
+            values: property.values,
+        })
+    }
+}
+
+pub(crate) struct FrontmatterPropertyPatch<'a>(pub(crate) &'a vmux_ecs::event::FilePropertyEdit);
+
+impl FrontmatterPropertyPatch<'_> {
+    pub(crate) fn apply(&self, text: &str) -> Result<String, String> {
+        let kind = match self.0.kind {
+            KnowledgePropertyKind::Text => PropertyKind::Text,
+            KnowledgePropertyKind::Number => PropertyKind::Number,
+            KnowledgePropertyKind::Checkbox => PropertyKind::Checkbox,
+            KnowledgePropertyKind::Date => PropertyKind::Date,
+            KnowledgePropertyKind::List => PropertyKind::List,
+            KnowledgePropertyKind::Link => PropertyKind::Link,
+            KnowledgePropertyKind::Tags => PropertyKind::Tags,
+        };
+        vmux_markdown::FrontmatterEditor::from(text)
+            .apply(&vmux_markdown::FrontmatterEdit {
+                original_key: &self.0.original_key,
+                key: &self.0.key,
+                kind,
+                values: &self.0.values,
+                remove: self.0.remove,
+            })
+            .map_err(|error| error.to_string())
+    }
 }
 
 impl ParsedNote {

@@ -6,11 +6,11 @@ use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
 use vmux_api::knowledge::{
     KnowledgeBoardToggleRequest, KnowledgeKanbanCard, KnowledgeKanbanColumn,
-    KnowledgeKanbanMoveRequest, KnowledgeKanbanState, KnowledgePropertyKind,
+    KnowledgeKanbanMoveRequest, KnowledgeKanbanState,
 };
-use vmux_ecs::event::{FileDirEntry, FilePropertyEdit};
+use vmux_ecs::event::FileDirEntry;
 use vmux_ecs::page::PageReady;
-use vmux_knowledge::{Frontmatter, MarkdownMetadata};
+use vmux_markdown::{FrontmatterEdit, FrontmatterEditor, FrontmatterMetadata, PropertyKind};
 
 use crate::host::editor::FileView;
 use crate::host::file_lifecycle::{EditorFileLoadedSet, FileDir};
@@ -87,7 +87,7 @@ impl KanbanBoard<'_> {
                 continue;
             };
             md_count += 1;
-            let meta = MarkdownMetadata::parse(&text);
+            let meta = FrontmatterMetadata::parse(&text);
             let (mut status, mut subtitle, mut tags, mut updated) =
                 (String::new(), String::new(), Vec::new(), String::new());
             for prop in &meta.properties {
@@ -227,7 +227,7 @@ fn move_card(
     else {
         return;
     };
-    let status_key = MarkdownMetadata::parse(&source)
+    let status_key = FrontmatterMetadata::parse(&source)
         .properties
         .into_iter()
         .find(|prop| {
@@ -235,14 +235,15 @@ fn move_card(
         })
         .map(|prop| prop.key)
         .unwrap_or_else(|| "status".to_string());
-    let edit = FilePropertyEdit {
-        original_key: status_key.clone(),
-        key: status_key,
-        kind: KnowledgePropertyKind::Text,
-        values: vec![next_status.to_string()],
+    let values = vec![next_status.to_string()];
+    let edit = FrontmatterEdit {
+        original_key: &status_key,
+        key: &status_key,
+        kind: PropertyKind::Text,
+        values: &values,
         remove: false,
     };
-    let Ok(updated) = Frontmatter::from(source.as_str()).apply(&edit) else {
+    let Ok(updated) = FrontmatterEditor::from(source.as_str()).apply(&edit) else {
         return;
     };
     if Host::write_file(&canonical_target, updated).is_err() {

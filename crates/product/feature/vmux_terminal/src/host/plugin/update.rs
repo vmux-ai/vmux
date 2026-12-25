@@ -7,15 +7,14 @@ use vmux_ecs::event::TerminalUiState;
 use vmux_ecs::service::{
     ServiceConnected, ServiceMessageSet, ServicePersistent, ServiceRequest, ServiceUnavailable,
 };
+use vmux_ecs::space::{BOOTSTRAP_SPACE_ID, SpaceWorkspaceRead};
 use vmux_ecs::{DomainSet, PipelinePlugin, UiStateWrite};
 use vmux_layout::CloseRequiresConfirmation;
 use vmux_layout::space::{FocusedSpace, SpaceHierarchy};
 use vmux_layout::stack::CloseStackRequest;
 use vmux_layout::tab::TabHierarchy;
-use vmux_space::SpaceConfigRead;
 
 use crate::settings::{MAX_HISTORY_LIMIT, TerminalSettings};
-use vmux_space::model::BOOTSTRAP_SPACE_ID;
 
 use super::bundles::{
     AwaitingProcessCreated, CommandLifecycleEvent, OscTitleChanged, PendingServiceAttach,
@@ -123,7 +122,7 @@ fn resolve_pending_cwd(
     >,
     tabs: TabHierarchy,
     space_hierarchy: SpaceHierarchy,
-    spaces: SpaceConfigRead,
+    spaces: SpaceWorkspaceRead,
     active_space: FocusedSpace,
 ) {
     for (entity, mut launch) in &mut pending {

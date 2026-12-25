@@ -387,7 +387,8 @@ mod tests {
 
     #[test]
     fn embedded_file_paths_and_branches_display_readably_and_round_trip_after_edits() {
-        let file = url::Url::from_file_path("/tmp/a project/日本語%2F").unwrap();
+        let file =
+            url::Url::parse("file:///tmp/a%20project/%E6%97%A5%E6%9C%AC%E8%AA%9E%252F").unwrap();
         let mut canonical = url::Url::parse("vmux://git/").unwrap();
         canonical.path_segments_mut().unwrap().clear().extend([
             "branch-changes",

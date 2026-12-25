@@ -1,25 +1,24 @@
-use crate::host::explorer::UsesExplorerTree;
 use std::path::Path;
-use vmux_knowledge::RawSnapshot;
 
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
 use bevy_tasks::IoTaskPool;
+use vmux_ecs::knowledge::{
+    ApplyVaultRename, CancelVaultRename, LiveKnowledgeVault, PrepareVaultRename,
+    VaultRenameCompleted, VaultRenamePrepared,
+};
 use vmux_ecs::{
     JobWake, Operation, OperationBundle, OperationCompleted, OperationRetained, OperationState,
     OperationTarget, Order, TaskPoll,
 };
-use vmux_knowledge::{
-    ApplyKnowledgeRename, KnowledgeIndex, KnowledgeReady, KnowledgeRenameComplete,
-    KnowledgeRenamePrepared, MaterializeKnowledge, PrepareKnowledgeRename, RetireKnowledge,
-};
 
 use super::{
-    BeginRename, CapturePending, ExplorerRenameOutcome, ExplorerRenameTask, KnowledgeSourceTask,
-    RenameEntry, RenameFinished, RenamePending, RenameRootFacts, RenameRootTask, RenameSequence,
-    VaultRenameActive, VaultRenameRoot,
+    BeginRename, CapturePending, ExplorerRenameOutcome, ExplorerRenameTask, RenameEntry,
+    RenameFinished, RenamePending, RenameRootFacts, RenameRootTask, RenameSequence,
+    VaultRenameActive, VaultRenamePreparedMarker, VaultRenameRoot,
 };
 use crate::host::editor::{FileNavigateRequest, FileView};
+use crate::host::explorer::UsesExplorerTree;
 use crate::host::explorer::fs::ExplorerFs;
 use crate::host::explorer::{
     ExplorerState, ExplorerTree, ExplorerTreeDirRefresh, ExplorerTreeDirty,
@@ -33,17 +32,9 @@ impl Plugin for RenamePlugin {
     fn build(&self, app: &mut App) {
         app.add_systems(
             Update,
-            (
-                drain_roots,
-                select_roots,
-                start_snapshots,
-                drain_sources,
-                drain_completed,
-            )
-                .chain(),
+            (drain_roots, select_roots, start_snapshots, drain_completed).chain(),
         )
         .add_observer(rename)
-        .add_observer(prepare)
         .add_observer(begin_prepared)
         .add_observer(begin)
         .add_observer(complete_rewrites)
@@ -83,7 +74,9 @@ fn rename(
         });
         return;
     };
-    let vault = vmux_knowledge::KnowledgeVault::user().root;
+    let vault = vmux_ecs::profile::ProfilePaths::current()
+        .config()
+        .join("knowledge");
     commands.entity(entity).insert(RenamePending {
         root: root.clone(),
         old,
@@ -125,7 +118,11 @@ fn drain_roots(
     }
 }
 
-fn select_roots(facts: Query<(Entity, &RenameRootFacts, &OperationState)>, mut commands: Commands) {
+fn select_roots(
+    facts: Query<(Entity, &RenameRootFacts, &OperationState)>,
+    live_vault: Option<Res<LiveKnowledgeVault>>,
+    mut commands: Commands,
+) {
     for (entity, facts, state) in &facts {
         commands.entity(entity).remove::<RenameRootFacts>();
         if !matches!(state, OperationState::Pending | OperationState::Running) {
@@ -134,7 +131,8 @@ fn select_roots(facts: Query<(Entity, &RenameRootFacts, &OperationState)>, mut c
                 .remove::<(RenamePending, OperationRetained)>();
             continue;
         }
-        if let Some(root) = facts.project.as_ref()
+        if live_vault.is_some()
+            && let Some(root) = facts.project.as_ref()
             && facts.vault.as_ref() == Some(root)
         {
             commands
@@ -147,9 +145,17 @@ fn select_roots(facts: Query<(Entity, &RenameRootFacts, &OperationState)>, mut c
 }
 
 fn start_snapshots(
-    pending: Query<(Entity, &VaultRenameRoot, &Order, &OperationState), With<CapturePending>>,
+    pending: Query<
+        (
+            Entity,
+            &VaultRenameRoot,
+            &RenamePending,
+            &Order,
+            &OperationState,
+        ),
+        With<CapturePending>,
+    >,
     active: Query<&VaultRenameRoot, With<VaultRenameActive>>,
-    wake: Option<Res<JobWake>>,
     mut commands: Commands,
 ) {
     let mut held = std::collections::HashSet::new();
@@ -157,8 +163,8 @@ fn start_snapshots(
         held.insert(root.0.clone());
     }
     let mut waiting = pending.iter().collect::<Vec<_>>();
-    waiting.sort_by_key(|(_, _, order, _)| order.0);
-    for (entity, root, _, state) in waiting {
+    waiting.sort_by_key(|(_, _, _, order, _)| order.0);
+    for (entity, root, rename, _, state) in waiting {
         if !matches!(state, OperationState::Pending | OperationState::Running) {
             commands.entity(entity).remove::<(
                 RenamePending,
@@ -171,92 +177,59 @@ fn start_snapshots(
         if !held.insert(root.0.clone()) {
             continue;
         }
-        let root = root.0.clone();
-        let wake = wake.as_deref().map(|wake: &JobWake| wake.0.clone());
-        let task = IoTaskPool::get().spawn(async move {
-            let result = RawSnapshot::capture(&root).map_err(|error| error.to_string());
-            if let Some(wake) = wake {
-                wake.wake();
-            }
-            result
-        });
         commands
             .entity(entity)
             .remove::<CapturePending>()
-            .insert((VaultRenameActive, KnowledgeSourceTask(task)));
+            .insert(VaultRenameActive);
+        commands.trigger(PrepareVaultRename {
+            entity,
+            root: root.0.clone(),
+            old: rename.old.clone(),
+            new: rename.old.with_file_name(rename.name.trim()),
+        });
     }
 }
 
-fn drain_sources(
-    mut sources: Query<(Entity, &mut KnowledgeSourceTask, &OperationState)>,
-    wake: Option<Res<JobWake>>,
-    mut commands: Commands,
-) {
-    let poll = TaskPoll(wake.as_deref());
-    for (entity, mut source, state) in &mut sources {
-        let Some(result) = poll.poll(&mut source.0) else {
-            continue;
-        };
-        commands.entity(entity).remove::<KnowledgeSourceTask>();
-        if !matches!(state, OperationState::Pending | OperationState::Running) {
-            commands.entity(entity).remove::<(
-                RenamePending,
-                VaultRenameRoot,
-                VaultRenameActive,
-                OperationRetained,
-            )>();
-            continue;
-        }
-        match result {
-            Ok(snapshot) => {
-                commands.entity(entity).insert(KnowledgeIndex::default());
-                commands.trigger(MaterializeKnowledge { entity, snapshot });
-            }
-            Err(error) => {
-                commands.trigger(RenameFinished {
-                    entity,
-                    moved: None,
-                    result: Err(error),
-                });
-            }
-        }
-    }
-}
-
-fn prepare(
-    trigger: On<KnowledgeReady>,
+fn begin_prepared(
+    trigger: On<VaultRenamePrepared>,
     pending: Query<
-        (&RenamePending, &OperationState),
-        (Without<ExplorerRenameTask>, Without<ExplorerRenameOutcome>),
+        &OperationState,
+        (
+            With<RenamePending>,
+            Without<ExplorerRenameTask>,
+            Without<ExplorerRenameOutcome>,
+        ),
     >,
     mut commands: Commands,
 ) {
-    let Ok((pending, state)) = pending.get(trigger.entity) else {
+    let entity = trigger.event_target();
+    let Ok(state) = pending.get(entity) else {
         return;
     };
     if !matches!(state, OperationState::Pending | OperationState::Running) {
-        commands.trigger(RetireKnowledge {
-            entity: trigger.entity,
-        });
-        commands.entity(trigger.entity).remove::<(
+        commands.trigger(CancelVaultRename { entity });
+        commands.entity(entity).remove::<(
             RenamePending,
             VaultRenameRoot,
             VaultRenameActive,
+            VaultRenamePreparedMarker,
             OperationRetained,
         )>();
         return;
     }
-    commands.trigger(PrepareKnowledgeRename {
-        entity: trigger.entity,
-        old: pending.old.clone(),
-        new: pending.old.with_file_name(pending.name.trim()),
-    });
-}
-
-fn begin_prepared(trigger: On<KnowledgeRenamePrepared>, mut commands: Commands) {
-    commands.trigger(BeginRename {
-        entity: trigger.entity,
-    });
+    match &trigger.event().result {
+        Ok(()) => {
+            commands.entity(entity).insert(VaultRenamePreparedMarker);
+            commands.trigger(BeginRename { entity });
+        }
+        Err(error) => {
+            commands.trigger(RenameFinished {
+                entity,
+                moved: None,
+                result: Err(error.clone()),
+            });
+        }
+    }
 }
 
 fn begin(
@@ -272,13 +245,14 @@ fn begin(
         return;
     };
     if !matches!(state, OperationState::Pending | OperationState::Running) {
-        commands.trigger(RetireKnowledge {
+        commands.trigger(CancelVaultRename {
             entity: trigger.entity,
         });
         commands.entity(trigger.entity).remove::<(
             RenamePending,
             VaultRenameRoot,
             VaultRenameActive,
+            VaultRenamePreparedMarker,
             OperationRetained,
         )>();
         return;
@@ -308,17 +282,18 @@ fn begin(
 }
 
 fn complete_rewrites(
-    trigger: On<KnowledgeRenameComplete>,
+    trigger: On<VaultRenameCompleted>,
     outcomes: Query<&ExplorerRenameOutcome>,
     mut commands: Commands,
 ) {
-    let Ok(outcome) = outcomes.get(trigger.entity) else {
+    let entity = trigger.event_target();
+    let Ok(outcome) = outcomes.get(entity) else {
         return;
     };
     commands.trigger(RenameFinished {
-        entity: trigger.entity,
+        entity,
         moved: Some(outcome.clone()),
-        result: trigger.result.clone(),
+        result: trigger.event().result.clone(),
     });
 }
 
@@ -327,13 +302,13 @@ fn drain_completed(
         Entity,
         &mut ExplorerRenameTask,
         &OperationState,
-        Option<&KnowledgeIndex>,
+        Has<VaultRenamePreparedMarker>,
     )>,
     wake: Option<Res<JobWake>>,
     mut commands: Commands,
 ) {
     let poll = TaskPoll(wake.as_deref());
-    for (entity, mut task, state, knowledge) in &mut tasks {
+    for (entity, mut task, state, prepared_vault) in &mut tasks {
         let Some(result) = poll.poll(&mut task.0) else {
             continue;
         };
@@ -348,11 +323,11 @@ fn drain_completed(
             continue;
         }
         match result {
-            Ok(outcome) if knowledge.is_some() => {
+            Ok(outcome) if prepared_vault => {
                 let old = outcome.old_path.clone();
                 let new = outcome.new_path.clone();
                 commands.entity(entity).insert(outcome);
-                commands.trigger(ApplyKnowledgeRename { entity, old, new });
+                commands.trigger(ApplyVaultRename { entity, old, new });
             }
             Ok(outcome) => {
                 commands.trigger(RenameFinished {
@@ -379,12 +354,13 @@ fn finish(
     mut commands: Commands,
 ) {
     let entity = trigger.entity;
-    commands.trigger(RetireKnowledge { entity });
+    commands.trigger(CancelVaultRename { entity });
     commands.entity(entity).remove::<(
         RenamePending,
         ExplorerRenameOutcome,
         VaultRenameRoot,
         VaultRenameActive,
+        VaultRenamePreparedMarker,
         OperationRetained,
     )>();
     let Ok(target) = operations.get(entity) else {

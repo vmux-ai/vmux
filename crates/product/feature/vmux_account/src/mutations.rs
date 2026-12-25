@@ -1,10 +1,11 @@
-use crate::profile::{Binding, Failure};
 #[cfg(feature = "profile-sync")]
 use crate::sync::{CheckpointChange, ExpectedScope};
 use bevy_app::App;
 use bevy_ecs::prelude::*;
 use uuid::Uuid;
-use vmux_ecs::Uuid as Id;
+pub use vmux_ecs::account::{
+    CreateRequest, LinkRequest, MutationCompleted, RenameRequest, SyncRequest,
+};
 use vmux_ecs::record::{Receipt, Record};
 
 mod dispatch;
@@ -35,21 +36,6 @@ impl bevy_app::Plugin for MutationsPlugin {
 }
 
 #[derive(Message)]
-pub struct CreateRequest {
-    pub root: Entity,
-    pub operation_id: Uuid,
-    pub name: String,
-}
-
-#[derive(Message)]
-pub struct RenameRequest {
-    pub root: Entity,
-    pub operation_id: Uuid,
-    pub profile_id: Uuid,
-    pub name: String,
-}
-
-#[derive(Message)]
 pub(crate) struct ImportProfileRequest {
     pub root: Entity,
     pub operation_id: Uuid,
@@ -75,45 +61,6 @@ pub(crate) struct RemoteRenameRequest {
 
 #[derive(Component)]
 pub(crate) struct NoUpload;
-
-#[derive(Message)]
-pub struct LinkRequest {
-    pub root: Entity,
-    pub operation_id: Uuid,
-    pub account_id: Uuid,
-    pub binding: Binding,
-}
-
-#[derive(Message)]
-pub struct SyncRequest {
-    pub root: Entity,
-    pub operation_id: Uuid,
-    pub account_id: Uuid,
-    pub binding_revision: u64,
-    pub profile_id: Uuid,
-    pub enabled: bool,
-}
-
-#[derive(Message)]
-pub struct MutationCompleted {
-    pub root: Entity,
-    pub operation_id: Uuid,
-    pub result: Result<Receipt, Failure>,
-    pub directory_id: Option<String>,
-    pub created: bool,
-}
-
-impl MutationCompleted {
-    pub(super) fn failed(root: Entity, id: &Id, failure: Failure, created: bool) -> Self {
-        Self {
-            root,
-            operation_id: id.0.parse().unwrap_or_else(|_| Uuid::nil()),
-            result: Err(failure),
-            directory_id: None,
-            created,
-        }
-    }
-}
 
 #[derive(Message, Clone)]
 pub struct WriteRequest {

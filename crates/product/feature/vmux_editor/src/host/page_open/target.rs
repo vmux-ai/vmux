@@ -99,7 +99,8 @@ impl FilePageTarget {
                 Err(error) => Self { path: None, error },
             });
         }
-        if url.trim_end_matches('/') == vmux_knowledge::KnowledgePlugin::url().trim_end_matches('/')
+        if url.trim_end_matches('/')
+            == vmux_ecs::knowledge::KNOWLEDGE_PAGE_URL.trim_end_matches('/')
         {
             return Some(Self {
                 path: Some(knowledge_landing.unwrap_or(knowledge_root).to_path_buf()),

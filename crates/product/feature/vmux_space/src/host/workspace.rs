@@ -15,6 +15,7 @@ pub(super) use candidates::ExistingWorktreeCandidates;
 pub(super) use selection::AgentWorkspacePicker;
 pub(crate) use selection::PendingWorkspacePicker;
 use selection::WorkspaceSelectionPlugin;
+pub use vmux_ecs::space::{PendingProject, RepositoryNeedsWorktree};
 
 mod candidates;
 mod selection;
@@ -30,14 +31,6 @@ impl Plugin for WorkspaceAgentPlugin {
             .add_plugins(WorkspaceSelectionPlugin);
     }
 }
-
-#[derive(Component, Clone, Debug)]
-#[component(storage = "SparseSet")]
-pub struct PendingProject(pub PathBuf);
-
-#[derive(Component, Clone, Copy)]
-#[component(storage = "SparseSet")]
-pub struct RepositoryNeedsWorktree;
 
 #[derive(bevy_ecs::system::SystemParam)]
 pub(super) struct AgentWorkspaceState<'w, 's> {

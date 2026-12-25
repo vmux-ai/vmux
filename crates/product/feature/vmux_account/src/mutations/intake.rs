@@ -155,12 +155,12 @@ fn import_profile(
         if request.profile_id.is_nil()
             || catalog.profile(request.root, request.profile_id).is_some()
         {
-            failures.push(MutationCompleted::failed(
+            failures.push(MutationCompleted::from((
                 request.root,
                 &id,
                 Failure::conflict(),
                 true,
-            ));
+            )));
             continue;
         }
         let name = crate::profile::ProfileName(&request.name).validate();
@@ -168,7 +168,7 @@ fn import_profile(
         let (name, order) = match (name, order) {
             (Ok(name), Ok(order)) => (name, order),
             (Err(error), _) | (_, Err(error)) => {
-                failures.push(MutationCompleted::failed(request.root, &id, error, true));
+                failures.push(MutationCompleted::from((request.root, &id, error, true)));
                 continue;
             }
         };
@@ -204,7 +204,7 @@ fn remote_rename(
         let (name, order) = match (name, order) {
             (Ok(name), Ok(order)) => (name, order),
             (Err(error), _) | (_, Err(error)) => {
-                failures.push(MutationCompleted::failed(request.root, &id, error, false));
+                failures.push(MutationCompleted::from((request.root, &id, error, false)));
                 continue;
             }
         };

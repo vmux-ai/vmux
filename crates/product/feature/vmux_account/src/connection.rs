@@ -15,6 +15,10 @@ use zeroize::Zeroizing;
 #[cfg(any(feature = "cloud", all(test, feature = "local")))]
 use crate::wire::Request;
 use crate::{Failure, Set};
+pub use vmux_ecs::account::{
+    Authorization, CancelConnectRequest, CloudAvailable, ConnectRequest, Connection,
+    ConnectionError, DisconnectRequest, Disconnecting, Phase,
+};
 
 #[cfg(any(feature = "cloud", all(test, feature = "local")))]
 mod handshake;
@@ -25,7 +29,8 @@ pub(crate) struct ConnectionPlugin;
 impl bevy_app::Plugin for ConnectionPlugin {
     fn build(&self, app: &mut App) {
         #[cfg(feature = "cloud")]
-        app.add_message::<crate::sync::ListRequest>()
+        app.add_observer(attach_native_peer)
+            .add_message::<crate::sync::ListRequest>()
             .add_message::<crate::sync::UploadRequest>();
         app.add_message::<ConnectRequest>()
             .add_message::<CancelConnectRequest>()
@@ -76,58 +81,19 @@ impl std::fmt::Display for Server {
     }
 }
 
-#[derive(Message)]
-pub struct ConnectRequest {
-    pub root: Entity,
-    pub account_id: Uuid,
+#[cfg(feature = "cloud")]
+fn attach_native_peer(
+    trigger: On<Add<Connection>>,
+    peers: Query<(), With<crate::cloud::transport::NativePeer>>,
+    mut commands: Commands,
+) {
+    let entity = trigger.entity;
+    if !peers.contains(entity) {
+        commands
+            .entity(entity)
+            .try_insert(crate::cloud::transport::NativePeer);
+    }
 }
-
-#[derive(Message)]
-pub struct DisconnectRequest {
-    pub root: Entity,
-    pub account_id: Uuid,
-}
-
-#[derive(Message)]
-pub struct CancelConnectRequest {
-    pub root: Entity,
-    pub account_id: Uuid,
-    pub connection_id: Uuid,
-}
-
-#[derive(Component)]
-#[require(Phase)]
-#[cfg_attr(feature = "cloud", require(crate::cloud::transport::NativePeer))]
-pub struct Connection;
-
-#[derive(Component, Default, Clone, Copy, PartialEq, Eq)]
-pub enum Phase {
-    #[default]
-    Connecting,
-    Authorizing,
-    AwaitingApproval,
-    Registering,
-    Challenging,
-    Verifying,
-    LookingUp,
-    Saving,
-    Connected,
-}
-
-#[derive(Component)]
-pub struct Authorization {
-    pub user_code: String,
-    pub verification_uri: String,
-}
-
-#[derive(Component)]
-pub struct ConnectionError(pub Failure);
-
-#[derive(Component)]
-pub struct Disconnecting;
-
-#[derive(Component)]
-pub struct CloudAvailable;
 
 #[cfg(any(feature = "cloud", all(test, feature = "local")))]
 #[derive(Message)]

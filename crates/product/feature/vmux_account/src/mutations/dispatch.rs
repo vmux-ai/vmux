@@ -145,12 +145,12 @@ fn write(
             .scope
             .is_some_and(|scope| !sync_context.accepts_scope(root, scope))
         {
-            replies.write(MutationCompleted::failed(
+            replies.write(MutationCompleted::from((
                 root,
                 id,
                 Failure::account_mismatch(),
                 creation,
-            ));
+            )));
             commands.entity(root).remove::<Writing>();
             commands.entity(entity).despawn();
             continue;
@@ -185,7 +185,7 @@ fn write(
                     if initializing {
                         commands.entity(root).insert(Error(failure));
                     } else {
-                        replies.write(MutationCompleted::failed(root, id, failure, creation));
+                        replies.write(MutationCompleted::from((root, id, failure, creation)));
                     }
                     commands.entity(root).remove::<(Writing, Loading)>();
                     commands.entity(entity).despawn();
@@ -193,7 +193,7 @@ fn write(
                 }
                 _ => {
                     let failure = Failure::storage("incomplete mutation payload".into());
-                    replies.write(MutationCompleted::failed(root, id, failure, creation));
+                    replies.write(MutationCompleted::from((root, id, failure, creation)));
                     commands.entity(root).remove::<(Writing, Loading)>();
                     commands.entity(entity).despawn();
                     continue;

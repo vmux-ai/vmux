@@ -89,12 +89,12 @@ fn collect(
                     WriteFailure::Storage(error) => Failure::storage(error),
                 };
                 if !initializing {
-                    replies.write(MutationCompleted::failed(
+                    replies.write(MutationCompleted::from((
                         root,
                         id,
                         failure.clone(),
                         creation,
-                    ));
+                    )));
                 }
                 commands.entity(root).remove::<Writing>();
                 if failure == Failure::conflict() {
@@ -116,7 +116,7 @@ fn collect(
         {
             if !initializing {
                 let failure = Failure::invalid_store();
-                replies.write(MutationCompleted::failed(root, id, failure, creation));
+                replies.write(MutationCompleted::from((root, id, failure, creation)));
             }
             commands
                 .entity(root)

@@ -2,27 +2,69 @@ use super::*;
 use crate::host::editor::FileView;
 use crate::host::explorer::{ExplorerState, ExplorerTree, ExplorerTreeDirty, UsesExplorerTree};
 use bevy_cef::prelude::Browsers;
-use bevy_tasks::{IoTaskPool, futures_lite::future};
 use std::path::Path;
-use std::sync::{
-    Arc,
-    atomic::{AtomicBool, Ordering},
-    mpsc,
-};
 use std::time::{Duration, Instant};
+use vmux_ecs::knowledge::{
+    ApplyVaultRename, CancelVaultRename, PrepareVaultRename, VaultRenameCompleted,
+    VaultRenamePrepared,
+};
 use vmux_ecs::{OperationBundle, OperationRetained, OperationState, OperationTarget, Order};
-use vmux_knowledge::KnowledgeIndex;
+
+#[derive(Resource, Default)]
+struct MockVaultRenames {
+    prepared: Vec<(Entity, PathBuf, PathBuf, PathBuf)>,
+    applied: Vec<(Entity, PathBuf, PathBuf)>,
+    canceled: Vec<Entity>,
+    defer_prepare: bool,
+}
+
+fn mock_prepare_vault_rename(
+    trigger: On<PrepareVaultRename>,
+    mut log: ResMut<MockVaultRenames>,
+    mut commands: Commands,
+) {
+    let event = trigger.event();
+    log.prepared.push((
+        event.entity,
+        event.root.clone(),
+        event.old.clone(),
+        event.new.clone(),
+    ));
+    if !log.defer_prepare {
+        commands.trigger(VaultRenamePrepared {
+            entity: event.entity,
+            result: Ok(()),
+        });
+    }
+}
+
+fn mock_apply_vault_rename(
+    trigger: On<ApplyVaultRename>,
+    mut log: ResMut<MockVaultRenames>,
+    mut commands: Commands,
+) {
+    let event = trigger.event();
+    log.applied
+        .push((event.entity, event.old.clone(), event.new.clone()));
+    commands.trigger(VaultRenameCompleted {
+        entity: event.entity,
+        result: Ok(()),
+    });
+}
+
+fn mock_cancel_vault_rename(trigger: On<CancelVaultRename>, mut log: ResMut<MockVaultRenames>) {
+    log.canceled.push(trigger.event_target());
+}
 
 struct RenameFixture {
     directory: vmux_test::TestTempDir,
     app: App,
     view: Entity,
     operation: Entity,
-    release: Option<Arc<AtomicBool>>,
 }
 
 impl RenameFixture {
-    fn new(destination_exists: bool) -> Self {
+    fn new(destination_exists: bool, defer_prepare: bool) -> Self {
         let directory = vmux_test::TestTempDir::new("vmux-ed-ost-explorer-entry-tests").unwrap();
         let root = directory.path().canonicalize().unwrap();
         let old = root.join("alpha.md");
@@ -38,7 +80,14 @@ impl RenameFixture {
             vmux_ecs::OperationPlugin,
         ))
         .insert_non_send(Browsers::default())
-        .add_plugins((vmux_knowledge::KnowledgeGraphPlugin, ExplorerEntryPlugin));
+        .insert_resource(MockVaultRenames {
+            defer_prepare,
+            ..Default::default()
+        })
+        .add_plugins(ExplorerEntryPlugin)
+        .add_observer(mock_prepare_vault_rename)
+        .add_observer(mock_apply_vault_rename)
+        .add_observer(mock_cancel_vault_rename);
         let view = app.world_mut().spawn_empty().id();
         let operation = app
             .world_mut()
@@ -46,46 +95,27 @@ impl RenameFixture {
                 OperationBundle::try_new("file.rename").unwrap().running(),
                 OperationTarget::new(view),
                 OperationRetained,
+                Order(1),
                 RenamePending {
                     root: root.clone(),
                     old,
                     parent: root.clone(),
                     name: "renamed.md".to_string(),
                 },
+                VaultRenameRoot(root),
+                CapturePending,
             ))
             .id();
-        app.world_mut().flush();
-        let release = Arc::new(AtomicBool::new(false));
-        let resume = release.clone();
-        let (started, ready) = mpsc::channel();
-        let task = IoTaskPool::get().spawn(async move {
-            started.send(()).unwrap();
-            while !resume.load(Ordering::Acquire) {
-                future::yield_now().await;
-            }
-            RawSnapshot::capture(&root).map_err(|error| error.to_string())
-        });
-        ready.recv_timeout(Duration::from_secs(2)).unwrap();
-        app.world_mut()
-            .entity_mut(operation)
-            .insert(KnowledgeSourceTask(task));
+        app.update();
         Self {
             directory,
             app,
             view,
             operation,
-            release: Some(release),
-        }
-    }
-
-    fn release(&mut self) {
-        if let Some(release) = self.release.take() {
-            release.store(true, Ordering::Release);
         }
     }
 
     fn finish(&mut self) -> OperationState {
-        self.release();
         let deadline = Instant::now() + Duration::from_secs(3);
         loop {
             self.app.update();
@@ -107,58 +137,33 @@ impl RenameFixture {
     }
 }
 
-impl Drop for RenameFixture {
-    fn drop(&mut self) {
-        self.release();
-        let deadline = Instant::now() + Duration::from_secs(3);
-        while Instant::now() < deadline
-            && (self
-                .app
-                .world()
-                .get::<KnowledgeSourceTask>(self.operation)
-                .is_some()
-                || self
-                    .app
-                    .world()
-                    .get::<ExplorerRenameTask>(self.operation)
-                    .is_some()
-                || self
-                    .app
-                    .world()
-                    .get::<KnowledgeIndex>(self.operation)
-                    .is_some())
-        {
-            self.app.update();
-            std::thread::yield_now();
-        }
-    }
-}
-
 #[test]
 fn accepted_knowledge_rename_keeps_its_io_after_the_view_is_removed() {
-    let mut fixture = RenameFixture::new(false);
+    let mut fixture = RenameFixture::new(false, true);
     fixture.app.world_mut().despawn(fixture.view);
     fixture.app.update();
     assert!(
         fixture
             .app
             .world()
-            .get::<KnowledgeSourceTask>(fixture.operation)
+            .get::<VaultRenameActive>(fixture.operation)
             .is_some()
     );
+    fixture.app.world_mut().trigger(VaultRenamePrepared {
+        entity: fixture.operation,
+        result: Ok(()),
+    });
     assert_eq!(fixture.finish(), OperationState::Succeeded);
     assert!(!fixture.directory.path().join("alpha.md").exists());
     assert!(fixture.directory.path().join("renamed.md").exists());
     assert_eq!(
-        std::fs::read_to_string(fixture.directory.path().join("source.md")).unwrap(),
-        "See [[renamed|the note]].\n"
-    );
-    assert!(
         fixture
             .app
             .world()
-            .get::<KnowledgeIndex>(fixture.operation)
-            .is_none()
+            .resource::<MockVaultRenames>()
+            .applied
+            .len(),
+        1
     );
     assert!(
         fixture
@@ -171,32 +176,38 @@ fn accepted_knowledge_rename_keeps_its_io_after_the_view_is_removed() {
 
 #[test]
 fn failed_filesystem_rename_does_not_start_planned_knowledge_rewrites() {
-    let mut fixture = RenameFixture::new(true);
+    let mut fixture = RenameFixture::new(true, false);
     assert_eq!(fixture.finish(), OperationState::Failed);
     assert!(fixture.directory.path().join("alpha.md").exists());
     assert_eq!(
         std::fs::read_to_string(fixture.directory.path().join("renamed.md")).unwrap(),
         "# Existing\n"
     );
-    assert_eq!(
-        std::fs::read_to_string(fixture.directory.path().join("source.md")).unwrap(),
-        "See [[Alpha|the note]].\n"
+    assert!(
+        fixture
+            .app
+            .world()
+            .resource::<MockVaultRenames>()
+            .applied
+            .is_empty()
     );
     assert!(
         fixture
             .app
             .world()
-            .get::<KnowledgeIndex>(fixture.operation)
-            .is_none()
+            .resource::<MockVaultRenames>()
+            .canceled
+            .contains(&fixture.operation)
     );
 }
+
 struct QueuedRenames {
     directory: vmux_test::TestTempDir,
     app: App,
 }
 
 impl QueuedRenames {
-    fn new() -> Self {
+    fn new(defer_prepare: bool) -> Self {
         let directory = vmux_test::TestTempDir::new("vmux-ed-ost-explorer-entry-tests").unwrap();
         let mut app = App::new();
         app.add_plugins((
@@ -205,7 +216,14 @@ impl QueuedRenames {
             vmux_ecs::OperationPlugin,
         ))
         .insert_non_send(Browsers::default())
-        .add_plugins((vmux_knowledge::KnowledgeGraphPlugin, ExplorerEntryPlugin));
+        .insert_resource(MockVaultRenames {
+            defer_prepare,
+            ..Default::default()
+        })
+        .add_plugins(ExplorerEntryPlugin)
+        .add_observer(mock_prepare_vault_rename)
+        .add_observer(mock_apply_vault_rename)
+        .add_observer(mock_cancel_vault_rename);
         app.world_mut().flush();
         Self { directory, app }
     }
@@ -215,7 +233,6 @@ impl QueuedRenames {
         std::fs::create_dir_all(&root).unwrap();
         std::fs::write(root.join("a.md"), "# A\n").unwrap();
         std::fs::write(root.join("b.md"), "# B\n").unwrap();
-        std::fs::write(root.join("source.md"), "See [[a]] [[b]].\n").unwrap();
         root.canonicalize().unwrap()
     }
 
@@ -256,17 +273,18 @@ impl QueuedRenames {
 }
 
 #[test]
-fn same_vault_renames_capture_the_previous_operations_completed_rewrites() {
-    let mut fixture = QueuedRenames::new();
+fn same_vault_renames_serialize_their_prepare_and_apply_order() {
+    let mut fixture = QueuedRenames::new(false);
     let root = fixture.vault("vault");
     let first = fixture.queue(&root, "a.md", "renamed-a.md", 1);
     let second = fixture.queue(&root, "b.md", "renamed-b.md", 2);
     fixture.finish(second);
     fixture.finish(first);
-    assert_eq!(
-        std::fs::read_to_string(root.join("source.md")).unwrap(),
-        "See [[renamed-a]] [[renamed-b]].\n"
-    );
+    let log = fixture.app.world().resource::<MockVaultRenames>();
+    assert_eq!(log.prepared.len(), 2);
+    assert_eq!(log.prepared[0].0, first);
+    assert_eq!(log.prepared[1].0, second);
+    assert_eq!(log.applied.len(), 2);
     assert!(
         fixture
             .app
@@ -285,45 +303,42 @@ fn same_vault_renames_capture_the_previous_operations_completed_rewrites() {
 
 #[test]
 fn different_vaults_progress_while_another_capture_is_pending() {
-    let mut fixture = QueuedRenames::new();
+    let mut fixture = QueuedRenames::new(true);
     let first_root = fixture.vault("first");
     let second_root = fixture.vault("second");
     let first = fixture.queue(&first_root, "a.md", "renamed-a.md", 1);
-    fixture
-        .app
-        .world_mut()
-        .entity_mut(first)
-        .remove::<CapturePending>()
-        .insert(VaultRenameActive);
-    let release = Arc::new(AtomicBool::new(false));
-    let resume = release.clone();
-    let task = IoTaskPool::get().spawn(async move {
-        while !resume.load(Ordering::Acquire) {
-            future::yield_now().await;
-        }
-        RawSnapshot::capture(&first_root).map_err(|error| error.to_string())
-    });
-    fixture
-        .app
-        .world_mut()
-        .entity_mut(first)
-        .insert(KnowledgeSourceTask(task));
+    fixture.app.update();
+    assert!(
+        fixture
+            .app
+            .world()
+            .get::<VaultRenameActive>(first)
+            .is_some()
+    );
     let second = fixture.queue(&second_root, "b.md", "renamed-b.md", 2);
+    fixture.app.update();
+    fixture.app.world_mut().trigger(VaultRenamePrepared {
+        entity: second,
+        result: Ok(()),
+    });
     fixture.finish(second);
     assert!(
         fixture
             .app
             .world()
-            .get::<KnowledgeSourceTask>(first)
+            .get::<VaultRenameActive>(first)
             .is_some()
     );
-    release.store(true, Ordering::Release);
+    fixture.app.world_mut().trigger(VaultRenamePrepared {
+        entity: first,
+        result: Ok(()),
+    });
     fixture.finish(first);
 }
 
 #[test]
 fn native_move_paths_reconcile_even_when_link_rewriting_reports_failure() {
-    let mut fixture = QueuedRenames::new();
+    let mut fixture = QueuedRenames::new(false);
     let root = fixture.vault("vault");
     let view = fixture
         .app
@@ -396,6 +411,7 @@ fn entry_transient_markers_use_sparse_set_storage() {
     for id in [
         world.register_component::<PromptDirty>(),
         world.register_component::<VaultRenameActive>(),
+        world.register_component::<VaultRenamePreparedMarker>(),
         world.register_component::<CapturePending>(),
     ] {
         assert_eq!(

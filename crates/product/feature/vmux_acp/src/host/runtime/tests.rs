@@ -540,7 +540,7 @@ fn ancestor_workspace_state_tracks_pending_and_bound_tab() {
     assert_eq!(state(app.world_mut()), Some(AcpWorkspaceState::Unbound));
     app.world_mut()
         .entity_mut(tab)
-        .insert(vmux_space::PendingProject("/repo".into()));
+        .insert(vmux_ecs::space::PendingProject("/repo".into()));
     assert_eq!(
         state(app.world_mut()),
         Some(AcpWorkspaceState::PendingWorktree)
@@ -550,7 +550,7 @@ fn ancestor_workspace_state_tracks_pending_and_bound_tab() {
             name: "Tab 1".into(),
             startup_dir: Some("/repo".into()),
         },
-        vmux_space::RepositoryNeedsWorktree,
+        vmux_ecs::space::RepositoryNeedsWorktree,
     ));
     assert_eq!(
         state(app.world_mut()),
@@ -561,7 +561,7 @@ fn ancestor_workspace_state_tracks_pending_and_bound_tab() {
         .insert(TabWorkspace {
             project_dir: "/repo".into(),
         })
-        .remove::<vmux_space::RepositoryNeedsWorktree>();
+        .remove::<vmux_ecs::space::RepositoryNeedsWorktree>();
     assert_eq!(state(app.world_mut()), Some(AcpWorkspaceState::Bound));
 }
 

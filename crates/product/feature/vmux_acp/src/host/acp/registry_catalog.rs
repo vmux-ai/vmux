@@ -163,7 +163,7 @@ fn start(
     policies: Query<&AcpRegistryPolicy>,
     profiles: Query<(Entity, &ProfileDirectories), With<ActiveProfile>>,
     focused_space: vmux_layout::space::FocusedSpace,
-    spaces: vmux_space::SpaceConfigRead,
+    spaces: vmux_ecs::space::SpaceWorkspaceRead,
     mut commands: Commands,
 ) {
     let Ok(policy) = policies.single() else {

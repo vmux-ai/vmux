@@ -5,6 +5,7 @@ use bevy_ecs::prelude::*;
 use bevy_ecs::system::SystemParam;
 use bevy_time::prelude::*;
 use vmux_api::protocol::AgentAttachment;
+use vmux_ecs::space::WorkspaceCwd;
 use vmux_ecs::{
     Cwd, EntityTarget, PageNavigation, PageOpenTask, PendingPrompt, PendingPromptAttachments,
     ProcessAnchor,
@@ -95,9 +96,8 @@ impl PageOpener<'_, '_> {
             return Ok(PathBuf::from(&launch.cwd));
         }
         let tab = self.tab(task.stack);
-        if let Some(path) =
-            vmux_space::WorkspaceCwd::from_tab(tab.as_ref().and_then(|(_, d)| d.as_deref()))?
-        {
+        let dir = tab.as_ref().and_then(|(_, d)| d.as_deref());
+        if let Some(path) = WorkspaceCwd::from_tab(dir).map_err(|e| e.to_string())? {
             return Ok(path);
         }
         if let Some(startup) = workspace.startup_dir(task.stack) {

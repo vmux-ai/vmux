@@ -52,6 +52,7 @@ impl PluginGroup for DesktopAppPlugins {
             .add(vmux_terminal::TerminalPlugin)
             .add(vmux_knowledge::KnowledgePlugin)
             .add(vmux_editor::EditorPlugin)
+            .add(crate::knowledge_page::KnowledgePage::plugin())
             .add(vmux_extension::ExtensionHostPlugin)
             .add(vmux_git::GitPlugin)
             .add(vmux_gallery::GalleryPlugin)

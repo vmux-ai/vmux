@@ -15,6 +15,7 @@ use crate::connection::{
 use crate::control::{StoredKeyPrepared, StoredKeyRequest};
 use crate::wire::{Request, Response};
 use crate::{Account, Binding, Location, Root, Server};
+pub use vmux_ecs::account::{RelayAssertion, RelayAssertionUnavailable, RelayAssertions};
 
 pub struct RelayAssertionPlugin;
 
@@ -40,29 +41,10 @@ impl bevy_app::Plugin for RelayAssertionPlugin {
     }
 }
 
-#[derive(Component, Clone, PartialEq, Eq)]
-#[relationship(relationship_target = RelayAssertions)]
-pub struct RelayAssertion {
-    #[relationship]
-    pub account: Entity,
-    pub device_id: Uuid,
-    pub compact: String,
-    pub refresh_at: Option<Instant>,
-}
-
-#[derive(Component)]
-#[relationship_target(relationship = RelayAssertion)]
-pub struct RelayAssertions(Vec<Entity>);
-
-impl RelayAssertion {
-    const MIN_REFRESH_SECONDS: u64 = 60;
-    const MAX_REFRESH_SECONDS: u64 = 3600;
-    const POLL_SLICE_SECONDS: u64 = 60;
-    const RETRY_SECONDS: u64 = 30;
-}
-
-#[derive(Component, Clone, PartialEq, Eq)]
-pub struct RelayAssertionUnavailable(pub crate::Failure);
+const MIN_REFRESH_SECONDS: u64 = 60;
+const MAX_REFRESH_SECONDS: u64 = 3600;
+const POLL_SLICE_SECONDS: u64 = 60;
+const RETRY_SECONDS: u64 = 30;
 
 #[derive(Component)]
 #[require(Step = Step::Key)]
@@ -390,10 +372,7 @@ fn receive(
                 .insert(Rejected(crate::Failure::not_authenticated()));
             continue;
         };
-        let refresh_seconds = refresh_in_seconds.clamp(
-            RelayAssertion::MIN_REFRESH_SECONDS,
-            RelayAssertion::MAX_REFRESH_SECONDS,
-        );
+        let refresh_seconds = refresh_in_seconds.clamp(MIN_REFRESH_SECONDS, MAX_REFRESH_SECONDS);
         let refresh_at = now + Duration::from_secs(refresh_seconds);
         commands
             .entity(owner.parent())
@@ -410,7 +389,7 @@ fn receive(
             .remove::<Reply>();
         polls.write(PollRequest {
             entity,
-            seconds: RelayAssertion::POLL_SLICE_SECONDS,
+            seconds: POLL_SLICE_SECONDS,
         });
         if let Some(wake) = &wake {
             wake.0.wake_by_ref();
@@ -448,7 +427,7 @@ fn refresh(
                 });
             }
         } else if now < next.0 {
-            let seconds = secs.clamp(1, RelayAssertion::POLL_SLICE_SECONDS);
+            let seconds = secs.clamp(1, POLL_SLICE_SECONDS);
             polls.write(PollRequest { entity, seconds });
         } else {
             requests.write(SendRequest {
@@ -484,12 +463,12 @@ fn fail(
             .remove::<(Rejected, Reply, PollReady)>()
             .insert((
                 Step::Retry,
-                NextAt(now + Duration::from_secs(RelayAssertion::RETRY_SECONDS)),
+                NextAt(now + Duration::from_secs(RETRY_SECONDS)),
             ));
         closes.write(crate::cloud::transport::CloseRequest { entity });
         polls.write(PollRequest {
             entity,
-            seconds: RelayAssertion::RETRY_SECONDS,
+            seconds: RETRY_SECONDS,
         });
         if let Some(wake) = &wake {
             wake.0.wake_by_ref();
@@ -677,7 +656,7 @@ mod tests {
         assert_eq!(assertion.device_id, device_id);
         assert_eq!(assertion.compact, "a1.deadbeef.cafebabe");
         let linked = app.world().get::<RelayAssertions>(account).unwrap();
-        assert_eq!(linked.0, vec![root]);
+        assert_eq!(linked.iter().collect::<Vec<_>>(), vec![root]);
 
         app.world_mut().despawn(account);
         assert!(app.world().get::<RelayAssertion>(root).is_none());

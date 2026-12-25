@@ -9,7 +9,6 @@ use vmux_ecs::event::{
     ExplorerDeletePromptRequest, ExplorerPromptDismissRequest, ExplorerPromptDraftRequest,
     ExplorerPromptSubmitRequest, ExplorerRenamePromptRequest,
 };
-use vmux_knowledge::{KnowledgeRenamePlugin, RawSnapshot};
 
 mod dialog;
 mod operations;
@@ -23,7 +22,6 @@ impl Plugin for ExplorerEntryPlugin {
     fn build(&self, app: &mut App) {
         app.init_resource::<RenameSequence>();
         app.add_plugins((
-            KnowledgeRenamePlugin,
             UiIpcEventPlugin::<(
                 ExplorerCreateFilePromptRequest,
                 ExplorerCreateDirectoryPromptRequest,
@@ -127,7 +125,8 @@ struct RenamePending {
 }
 
 #[derive(Component)]
-struct KnowledgeSourceTask(Task<std::result::Result<RawSnapshot, String>>);
+#[component(storage = "SparseSet")]
+struct VaultRenamePreparedMarker;
 
 #[derive(EntityEvent)]
 struct BeginRename {

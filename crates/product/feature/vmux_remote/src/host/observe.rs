@@ -38,14 +38,17 @@ pub(super) struct AccountRelayAccess<'w, 's> {
     roots: Query<
         'w,
         's,
-        (Entity, Option<&'static vmux_account::RelayAssertion>),
-        (With<vmux_account::Root>, With<Active>, With<Ready>),
+        (Entity, Option<&'static vmux_ecs::account::RelayAssertion>),
+        (With<vmux_ecs::account::Root>, With<Active>, With<Ready>),
     >,
     accounts: Query<
         'w,
         's,
-        (&'static ChildOf, Option<&'static vmux_account::Binding>),
-        With<vmux_account::Account>,
+        (
+            &'static ChildOf,
+            Option<&'static vmux_ecs::account::Binding>,
+        ),
+        With<vmux_ecs::account::Account>,
     >,
 }
 
@@ -57,13 +60,13 @@ impl AccountRelayAccess<'_, '_> {
         self.accounts.iter().any(|(owner, binding)| {
             owner.parent() == root
                 && binding.is_some_and(|binding| {
-                    let state = vmux_account::BindingState::from(binding);
+                    let state = vmux_ecs::account::BindingState::from(binding);
                     state.linked && state.valid
                 })
         })
     }
 
-    fn assertion(&self) -> Option<&vmux_account::RelayAssertion> {
+    fn assertion(&self) -> Option<&vmux_ecs::account::RelayAssertion> {
         if !self.signed_in() {
             return None;
         }

@@ -25,7 +25,8 @@ impl Plugin for QueriesPlugin {
             .add_observer(format_document)
             .add_observer(format_selection)
             .add_observer(code_action)
-            .add_observer(wiki_completion);
+            .add_observer(wiki_completion)
+            .add_observer(apply_knowledge_completion);
     }
 }
 
@@ -240,18 +241,17 @@ fn code_action(
 fn wiki_completion(
     trigger: On<WikiCompletionRequest>,
     views: Query<EditReadOnly>,
-    graph: vmux_knowledge::KnowledgeGraph,
+    vault: Option<Res<vmux_ecs::knowledge::LiveKnowledgeVault>>,
     mut commands: Commands,
 ) {
-    let Some((owner, index)) = graph.index() else {
+    let Some(vault) = vault.filter(|vault| vault.loaded) else {
         return;
     };
     let entity = trigger.event_target();
     let Ok(edit) = views.get(entity) else {
         return;
     };
-    if !index.loaded
-        || !edit.core.buffer.path.starts_with(&index.root)
+    if !edit.core.buffer.path.starts_with(&vault.root)
         || !ParsedNote::supports(&edit.core.buffer.path)
     {
         return;
@@ -261,11 +261,25 @@ fn wiki_completion(
     else {
         return;
     };
-    let entries = graph.completions(owner, &prefix, 32);
-    commands.trigger(crate::host::panel::CompletionResult::from_knowledge(
+    commands.trigger(vmux_ecs::knowledge::KnowledgeCompletionRequest {
         entity,
-        entries,
+        path: edit.core.buffer.path.clone(),
+        prefix,
+        limit: 32,
         replace_from_col,
         line,
+    });
+}
+
+fn apply_knowledge_completion(
+    trigger: On<vmux_ecs::knowledge::KnowledgeCompletionResponse>,
+    mut commands: Commands,
+) {
+    let response = trigger.event();
+    commands.trigger(crate::host::panel::CompletionResult::from_knowledge(
+        trigger.event_target(),
+        response.entries.clone(),
+        response.replace_from_col,
+        response.line,
     ));
 }

@@ -269,6 +269,26 @@ impl ContributionChanges<'_, '_> {
     }
 }
 
+#[derive(SystemParam)]
+struct SpaceSelectorProjectRows<'w, 's> {
+    active_space: vmux_layout::space::FocusedSpace<'w, 's>,
+    hierarchy: vmux_layout::space::SpaceHierarchy<'w, 's>,
+    rows: Query<'w, 's, &'static vmux_ecs::space::SpaceSelectorProjects>,
+}
+
+impl SpaceSelectorProjectRows<'_, '_> {
+    fn selector_rows(&self, entity: Entity) -> Vec<vmux_api::space::ProjectRow> {
+        let space = self
+            .hierarchy
+            .get(entity)
+            .or_else(|| self.active_space.entity());
+        space
+            .and_then(|space| self.rows.get(space).ok())
+            .map(|projects| projects.0.clone())
+            .unwrap_or_default()
+    }
+}
+
 fn sync_pages(
     tab_context: LauncherTabContext,
     prompt_projector: StartPromptProjector,
@@ -289,7 +309,7 @@ fn sync_pages(
         ),
     >,
     mut repo_info: Option<Single<&mut vmux_git::RepoInfoCache>>,
-    space_projects: vmux_space::SpaceProjects,
+    space_projects: SpaceSelectorProjectRows,
     mut commands: Commands,
 ) {
     let focus_changed = focused.is_changed();

@@ -22,7 +22,6 @@ fn workspace_prerequisites_compose_with_command_dispatch_and_file_follow() {
             vmux_ecs::OperationPlugin,
             vmux_ecs::agent::AgentRequestDispatchPlugin,
         ),
-        vmux_space::SpacePlugin,
         super::super::command::CommandPlugin,
         FollowPlugin,
     ));
@@ -571,7 +570,8 @@ fn capture_run_cwd(
             continue;
         }
         for (tab, mut captured) in &mut tabs {
-            captured.0 = vmux_space::WorkspaceCwd::resolve(tab.startup_dir.as_deref(), None).ok();
+            captured.0 =
+                vmux_ecs::space::WorkspaceCwd::resolve(tab.startup_dir.as_deref(), None).ok();
         }
     }
 }

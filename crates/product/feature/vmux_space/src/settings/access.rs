@@ -172,7 +172,7 @@ impl SpaceConfigRead<'_> {
         let global = Self::global_startup_dir(self.settings_document.as_deref());
         let empty = std::collections::BTreeMap::new();
         let spaces = self.config.as_deref().map_or(&empty, |c| &c.spaces);
-        StartupDir::workspace_dir(spaces, global, space_id, tab_dir)
+        StartupDir::workspace_dir(spaces, global, space_id, tab_dir).map_err(|e| e.to_string())
     }
 
     pub fn project(&self, path: &str) -> Option<&SpaceProject> {

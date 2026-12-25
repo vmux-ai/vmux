@@ -116,6 +116,42 @@ impl VaultIo<'_> {
     }
 }
 
+pub(crate) struct VaultNoteOpener<'a>(pub(crate) &'a Path);
+
+impl VaultNoteOpener<'_> {
+    pub(crate) fn open_or_create(
+        &self,
+        requested: &Path,
+        title: &str,
+    ) -> Result<Option<PathBuf>, String> {
+        let Ok(relative) = requested.strip_prefix(self.0) else {
+            return Ok(None);
+        };
+        if requested.exists() {
+            let Ok(canonical_root) = self.0.canonicalize() else {
+                return Ok(None);
+            };
+            let Ok(metadata) = std::fs::symlink_metadata(requested) else {
+                return Ok(None);
+            };
+            if metadata.file_type().is_symlink() || !metadata.is_file() {
+                return Ok(None);
+            }
+            let Ok(path) = requested.canonicalize() else {
+                return Ok(None);
+            };
+            if !path.starts_with(canonical_root) {
+                return Ok(None);
+            }
+            return Ok(Some(path));
+        }
+        let relative = relative.to_string_lossy();
+        VaultIo(self.0)
+            .write_note(Some(&relative), title, &format!("# {title}"))
+            .map(Some)
+    }
+}
+
 struct NoteDestination<'a> {
     root: &'a Path,
     note: &'a NotePath,

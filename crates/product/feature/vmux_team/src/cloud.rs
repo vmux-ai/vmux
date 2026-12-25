@@ -2,15 +2,20 @@ use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
 use bevy_ecs::system::SystemParam;
 use uuid::Uuid;
-use vmux_account::{
-    Account, Authorization, Binding, CancelConnectRequest, CloudAvailable, ConnectRequest,
-    Connection, ConnectionError, DisconnectRequest, Disconnecting, Failure, FailureKind,
-    MutationCompleted, Owner, Phase, Profile, Root, SyncEnabled, SyncRequest,
-};
 use vmux_api::team::{
     ProfileRow, TeamAccountCancelRequest, TeamAccountConnectRequest, TeamAccountDisconnectRequest,
     TeamAccountError, TeamAccountState, TeamProfileImportRequest, TeamProfileKeepLocalRequest,
     TeamProfileSyncRequest, TeamProfileUseRemoteRequest,
+};
+use vmux_ecs::account::{
+    Account, Authorization, Binding, CancelConnectRequest, CloudAvailable, ConnectRequest,
+    Connection, ConnectionError, DisconnectRequest, Disconnecting, Failure, FailureKind,
+    MutationCompleted, Owner, Phase, Profile, Root, SyncEnabled, SyncRequest,
+};
+#[cfg(feature = "profile-sync")]
+use vmux_ecs::account::{
+    ImportRequest, KeepLocalRequest, ProfileSyncActivity, ProfileSyncAvailable, RemoteDeleted,
+    RemoteProfile, RemoteProfileVisible, RemoteRevision, UseRemoteRequest,
 };
 use vmux_ecs::{
     Active, DomainSet, PipelinePlugin, ProfileId, Ready, Revision, UiEvent, UiIpcEventPlugin,
@@ -69,8 +74,6 @@ struct PendingProfileSyncs(Vec<Entity>);
 #[derive(SystemParam)]
 pub(crate) struct Projection<'w, 's> {
     #[cfg(feature = "profile-sync")]
-    sync: vmux_account::SyncProjection<'w, 's>,
-    #[cfg(feature = "profile-sync")]
     remote: Query<
         'w,
         's,
@@ -80,8 +83,9 @@ pub(crate) struct Projection<'w, 's> {
             &'static Name,
             &'static Revision,
             Has<vmux_ecs::record::Deleted>,
+            Has<RemoteProfileVisible>,
         ),
-        With<vmux_account::RemoteProfile>,
+        With<RemoteProfile>,
     >,
     #[cfg(feature = "profile-sync")]
     checkpoints: Query<
@@ -89,10 +93,13 @@ pub(crate) struct Projection<'w, 's> {
         's,
         (
             &'static Revision,
-            Option<&'static vmux_account::RemoteRevision>,
-            Has<vmux_account::RemoteDeleted>,
+            Option<&'static RemoteRevision>,
+            Has<RemoteDeleted>,
+            Option<&'static ProfileSyncActivity>,
         ),
     >,
+    #[cfg(feature = "profile-sync")]
+    sync_available: Query<'w, 's, (), With<ProfileSyncAvailable>>,
 
     roots: Query<
         'w,
@@ -187,10 +194,21 @@ impl Projection<'_, '_> {
                 state.profile_id = Some(id.0.clone());
                 state.sync_enabled = enabled.is_some_and(|enabled| enabled.0);
                 #[cfg(feature = "profile-sync")]
-                if let Ok((local, remote, deleted)) = self.checkpoints.get(entity) {
+                if let Ok((local, remote, deleted, activity)) = self.checkpoints.get(entity) {
                     state.local_revision = local.0;
                     state.remote_revision = remote.map_or(0, |revision| revision.0);
                     state.remote_deleted = deleted;
+                    if let Some(activity) = activity {
+                        state.transfer_pending = activity.pending;
+                        state.transfer_active = activity.active;
+                        state.transfer_conflicted = activity.conflict.is_some();
+                        if let Some(conflict) = &activity.conflict {
+                            state.conflict_id = Some(conflict.id.to_string());
+                            state.remote_revision = conflict.remote_revision;
+                            state.remote_deleted = conflict.remote_deleted;
+                            state.remote_name = conflict.remote_name.clone();
+                        }
+                    }
                 }
                 #[cfg(not(feature = "profile-sync"))]
                 let _ = entity;
@@ -198,13 +216,13 @@ impl Projection<'_, '_> {
         }
         #[cfg(feature = "profile-sync")]
         {
-            state.transfer_available = self.sync.available(root);
-            for (parent, id, name, revision, deleted) in &self.remote {
+            state.transfer_available = self.sync_available.contains(root);
+            for (parent, id, name, revision, deleted, visible) in &self.remote {
                 let local = self
                     .profiles
                     .iter()
                     .any(|(_, l, _, o, _)| o.0 == account && l.0 == id.0);
-                if parent.parent() == root && self.sync.visible(root, &id.0) && !local {
+                if parent.parent() == root && visible && !local {
                     state
                         .remote_profiles
                         .push(vmux_api::team::TeamRemoteProfile {
@@ -216,18 +234,6 @@ impl Projection<'_, '_> {
                 }
             }
             state.remote_profiles.sort_by(|l, r| l.name.cmp(&r.name));
-            if let Some(profile) = state.profile_id.as_deref().and_then(|id| id.parse().ok()) {
-                let (pending, active, conflicted) = self.sync.activity(root, profile);
-                state.transfer_pending = pending;
-                state.transfer_active = active;
-                state.transfer_conflicted = conflicted;
-                if let Some((id, revision, deleted, name)) = self.sync.conflict(root, profile) {
-                    state.conflict_id = Some(id.to_string());
-                    state.remote_revision = revision;
-                    state.remote_deleted = deleted;
-                    state.remote_name = name;
-                }
-            }
         }
         Some(state)
     }
@@ -353,7 +359,7 @@ fn import_profile(
     input: On<UiEvent<TeamProfileImportRequest>>,
     views: Query<(), With<Team>>,
     projection: Projection,
-    mut requests: MessageWriter<vmux_account::ImportRequest>,
+    mut requests: MessageWriter<ImportRequest>,
 ) {
     if !views.contains(input.event_target()) {
         return;
@@ -365,7 +371,7 @@ fn import_profile(
     let Ok(profile_id) = payload.profile_id.parse() else {
         return;
     };
-    requests.write(vmux_account::ImportRequest {
+    requests.write(ImportRequest {
         root,
         profile_id,
         binding_revision: payload.binding_revision,
@@ -378,7 +384,7 @@ fn keep_local(
     input: On<UiEvent<TeamProfileKeepLocalRequest>>,
     views: Query<(), With<Team>>,
     projection: Projection,
-    mut requests: MessageWriter<vmux_account::KeepLocalRequest>,
+    mut requests: MessageWriter<KeepLocalRequest>,
 ) {
     if !views.contains(input.event_target()) {
         return;
@@ -393,7 +399,7 @@ fn keep_local(
     let Ok(conflict_id) = payload.conflict_id.parse() else {
         return;
     };
-    requests.write(vmux_account::KeepLocalRequest {
+    requests.write(KeepLocalRequest {
         root,
         profile_id,
         binding_revision: payload.binding_revision,
@@ -408,7 +414,7 @@ fn use_remote(
     input: On<UiEvent<TeamProfileUseRemoteRequest>>,
     views: Query<(), With<Team>>,
     projection: Projection,
-    mut requests: MessageWriter<vmux_account::UseRemoteRequest>,
+    mut requests: MessageWriter<UseRemoteRequest>,
 ) {
     if !views.contains(input.event_target()) {
         return;
@@ -423,7 +429,7 @@ fn use_remote(
     let Ok(conflict_id) = payload.conflict_id.parse() else {
         return;
     };
-    requests.write(vmux_account::UseRemoteRequest {
+    requests.write(UseRemoteRequest {
         root,
         profile_id,
         binding_revision: payload.binding_revision,
@@ -487,17 +493,10 @@ mod tests {
             .add_message::<MutationCompleted>()
             .add_plugins(AccountLinkPlugin);
         #[cfg(feature = "profile-sync")]
-        app.add_message::<vmux_account::ImportRequest>()
-            .add_message::<vmux_account::KeepLocalRequest>()
-            .add_message::<vmux_account::UseRemoteRequest>();
-        let root = app
-            .world_mut()
-            .spawn((
-                vmux_account::RootBundle::at("/tmp/vmux-team-sync-test", "default"),
-                Active,
-                Ready,
-            ))
-            .id();
+        app.add_message::<ImportRequest>()
+            .add_message::<KeepLocalRequest>()
+            .add_message::<UseRemoteRequest>();
+        let root = app.world_mut().spawn((Root, Active, Ready)).id();
         let account_uuid = Uuid::new_v4();
         let account = app
             .world_mut()
