@@ -1,4 +1,4 @@
-use std::fs::{File, OpenOptions};
+use std::fs::File;
 use std::io::Write as _;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -134,7 +134,7 @@ fn submit_open(
                     .ok_or_else(|| std::io::Error::other("feature cache needs a file name"))?;
                 let prefix = format!("{stem}.");
                 let mut removed = false;
-                for entry in std::fs::read_dir(parent)? {
+                for entry in crate::storage::LocalFs::read_dir(parent)? {
                     let entry = entry?;
                     let name = entry.file_name();
                     let Some(name) = name.to_str() else { continue };
@@ -150,7 +150,7 @@ fn submit_open(
                     if operation.to_string() != identifier || !entry.file_type()?.is_file() {
                         continue;
                     }
-                    std::fs::remove_file(entry.path())?;
+                    crate::storage::LocalFs::remove_file(entry.path())?;
                     removed = true;
                 }
                 if removed {
@@ -249,10 +249,7 @@ fn submit_write(
                     .lock()
                     .map_err(|_| std::io::Error::other("feature writer lock is poisoned"))?;
                 let temporary = job.writer.temporary(job.operation);
-                let mut file = OpenOptions::new()
-                    .write(true)
-                    .create_new(true)
-                    .open(&temporary)?;
+                let mut file = crate::storage::LocalFs::create_new_file(&temporary)?;
                 created = true;
                 file.write_all(&job.bytes)?;
                 file.sync_all()?;
@@ -270,7 +267,7 @@ fn submit_write(
                 if job.fail_before_replacement {
                     return Err(std::io::Error::other("injected pre-replacement failure"));
                 }
-                std::fs::rename(&temporary, &job.writer.path)?;
+                crate::storage::LocalFs::rename(&temporary, &job.writer.path)?;
                 stage = Stage::Replaced;
                 #[cfg(test)]
                 if job.fail_directory_sync {
@@ -414,7 +411,7 @@ fn submit_cleanup(
                     .lock()
                     .map_err(|_| std::io::Error::other("feature writer lock is poisoned"))?;
                 let temporary = job.writer.temporary(job.operation);
-                match std::fs::remove_file(&temporary) {
+                match crate::storage::LocalFs::remove_file(&temporary) {
                     Ok(()) => BoundedFile::sync_directory(
                         job.writer.path.parent().unwrap_or(Path::new(".")),
                     ),

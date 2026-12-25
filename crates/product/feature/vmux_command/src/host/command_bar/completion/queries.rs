@@ -304,7 +304,7 @@ fn start_paths(
                 home.join(parent)
             };
             let mut results = Vec::new();
-            if let Ok(entries) = std::fs::read_dir(&resolved_parent) {
+            if let Ok(entries) = crate::storage::LocalFs::read_dir(&resolved_parent) {
                 let prefix_lower = prefix.to_lowercase();
                 for entry in entries.flatten() {
                     let name = entry.file_name().to_string_lossy().to_string();

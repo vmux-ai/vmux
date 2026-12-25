@@ -67,7 +67,7 @@ fn directories(
 
     let mut entries = Vec::new();
     for cwd in &cwds {
-        let Ok(read) = std::fs::read_dir(cwd) else {
+        let Ok(read) = crate::storage::LocalFs::read_dir(cwd) else {
             continue;
         };
         let mut rows = Vec::new();

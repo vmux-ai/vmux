@@ -2,7 +2,7 @@ use std::collections::BTreeMap;
 use std::future::Future;
 use std::io::{BufRead, Write};
 use std::path::PathBuf;
-use std::process::{Command, Stdio};
+use std::process::Stdio;
 use std::time::Duration;
 
 use crossbeam_channel::{Sender, TrySendError};
@@ -33,7 +33,7 @@ pub(crate) struct StdioRelay {
 
 impl StdioRelay {
     pub(crate) fn run(self) -> Result<(), String> {
-        let mut cmd = Command::new(&self.command);
+        let mut cmd = crate::storage::LocalCommand::command(&self.command);
         cmd.args(&self.args)
             .envs(&self.env)
             .stdin(Stdio::piped())

@@ -109,6 +109,8 @@ mod proxy;
 mod request;
 #[cfg(feature = "ui")]
 mod route;
+#[cfg(feature = "host")]
+mod storage;
 #[cfg(feature = "ui")]
 mod ui;
 

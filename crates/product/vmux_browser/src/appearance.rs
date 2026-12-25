@@ -57,7 +57,7 @@ impl BrowserTheme<'_, '_> {
         let directory = ProfilePaths::current().config().join("locales");
         for candidate in [tag, tag.split('-').next().unwrap_or(tag)] {
             let path = directory.join(format!("{candidate}.ftl"));
-            if std::fs::metadata(&path).is_ok_and(|meta| meta.is_file())
+            if crate::storage::LocalFs::is_file(&path)
                 && let Ok(content) = BoundedFile::read_regular_to_string(&path, MAX_CATALOG_BYTES)
             {
                 return Some(content);

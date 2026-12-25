@@ -139,7 +139,7 @@ fn submit_attachments(
         let video_server = request.video_server.clone();
         if submit.spawn(entity, Lane::Short, move || {
             let read_attachment = |path: &Path| -> Option<ChatAttachment> {
-                let metadata = std::fs::symlink_metadata(path).ok()?;
+                let metadata = crate::storage::LocalFs::symlink_metadata(path).ok()?;
                 if metadata.file_type().is_symlink() || !metadata.file_type().is_file() {
                     return None;
                 }

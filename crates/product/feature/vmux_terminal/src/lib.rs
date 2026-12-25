@@ -38,4 +38,6 @@ mod platform;
 #[cfg(feature = "host")]
 pub mod settings;
 #[cfg(feature = "host")]
+mod storage;
+#[cfg(feature = "host")]
 pub mod themes;

@@ -213,7 +213,7 @@ impl TryFrom<PreferenceLockRequest<'_>> for PreferenceLock {
             .path
             .parent()
             .ok_or("preference file has no parent")?;
-        std::fs::create_dir_all(parent).map_err(|error| error.to_string())?;
+        crate::storage::LocalFs::create_dir_all(parent).map_err(|error| error.to_string())?;
         let name = request
             .path
             .file_name()
@@ -354,7 +354,7 @@ impl TryFrom<PreferenceMigration> for (StoredSessionPreferences, bool) {
             for legacy in migrated_paths {
                 let mut backup = legacy.as_os_str().to_os_string();
                 backup.push(".migrated");
-                let _ = std::fs::rename(&legacy, Path::new(&backup));
+                let _ = crate::storage::LocalFs::rename(&legacy, Path::new(&backup));
             }
         }
         Ok((store, complete))

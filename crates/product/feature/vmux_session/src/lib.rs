@@ -135,6 +135,8 @@ mod title;
 
 #[cfg(host)]
 mod runtime;
+#[cfg(any(feature = "app", feature = "preferences"))]
+mod storage;
 
 #[cfg(test)]
 mod tests {

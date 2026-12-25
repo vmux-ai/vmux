@@ -1,8 +1,10 @@
+use std::ffi::OsStr;
 use std::fs::{File, OpenOptions, TryLockError};
 use std::io::{self, Read};
 use std::os::fd::AsRawFd;
 use std::os::unix::fs::{MetadataExt, OpenOptionsExt, PermissionsExt};
 use std::path::{Path, PathBuf};
+use std::process::Command;
 use std::time::{Duration, Instant};
 
 use vmux_path::{AtomicFile, BoundedFile, FileLock};
@@ -103,6 +105,14 @@ impl ProcessFs {
         Ok(std::net::TcpListener::bind("127.0.0.1:0")?
             .local_addr()?
             .port())
+    }
+}
+
+pub(crate) struct LocalCommand(Command);
+
+impl LocalCommand {
+    pub(crate) fn command(program: impl AsRef<OsStr>) -> Command {
+        Self(Command::new(program)).0
     }
 }
 

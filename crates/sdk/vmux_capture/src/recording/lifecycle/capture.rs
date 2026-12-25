@@ -151,8 +151,8 @@ fn open(
                 .remove::<(Deadline<CaptureTimeout>, TimedOut)>();
             continue;
         }
-        if let Err(error) = std::fs::create_dir_all(&source.temporary_root)
-            .and_then(|()| std::fs::create_dir(&paths.directory))
+        if let Err(error) = crate::storage::LocalFs::create_dir_all(&source.temporary_root)
+            .and_then(|()| crate::storage::LocalFs::create_dir(&paths.directory))
         {
             responses.write(CaptureRecordingStartResponse {
                 request_id: attempt.0.request_id,

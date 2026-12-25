@@ -47,8 +47,8 @@ impl TryFrom<&Path> for DaemonIdentity {
     type Error = std::io::Error;
 
     fn try_from(path: &Path) -> Result<Self, Self::Error> {
-        let path = std::fs::canonicalize(path)?;
-        let metadata = std::fs::metadata(&path)?;
+        let path = crate::storage::file::RemoteFs::canonicalize(path)?;
+        let metadata = crate::storage::file::RemoteFs::metadata(&path)?;
         let modified = metadata
             .modified()?
             .duration_since(UNIX_EPOCH)

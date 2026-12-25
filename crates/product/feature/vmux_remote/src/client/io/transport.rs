@@ -204,7 +204,7 @@ fn submit_load_credentials(
             if lock.write_ron(path, &parsed).is_ok() {
                 let mut backup = legacy.as_os_str().to_os_string();
                 backup.push(".migrated");
-                let _ = std::fs::rename(&legacy, Path::new(&backup));
+                let _ = crate::storage::LocalFs::rename(&legacy, Path::new(&backup));
             }
             Ok(Some(parsed))
         });
@@ -299,7 +299,7 @@ fn submit_remove_credentials(
                 return Ok(());
             };
             let _lock = CredentialsLock::acquire(path)?;
-            match std::fs::remove_file(path) {
+            match crate::storage::LocalFs::remove_file(path) {
                 Ok(()) => Ok(()),
                 Err(error) if error.kind() == ErrorKind::NotFound => Ok(()),
                 Err(error) => Err(error.to_string()),

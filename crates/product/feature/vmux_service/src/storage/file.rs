@@ -47,6 +47,16 @@ impl RemoteFs {
         let target = Self(path.to_path_buf());
         std::fs::remove_file(&target.0)
     }
+
+    pub(crate) fn canonicalize(path: &std::path::Path) -> std::io::Result<std::path::PathBuf> {
+        let target = Self(path.to_path_buf());
+        std::fs::canonicalize(&target.0)
+    }
+
+    pub(crate) fn metadata(path: &std::path::Path) -> std::io::Result<std::fs::Metadata> {
+        let target = Self(path.to_path_buf());
+        std::fs::metadata(&target.0)
+    }
 }
 
 pub struct RemoteExposureIo(std::path::PathBuf);

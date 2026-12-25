@@ -1,4 +1,3 @@
-use std::fs::OpenOptions;
 use std::io::Read;
 use std::path::{Path, PathBuf};
 
@@ -7,7 +6,6 @@ use bevy_ecs::prelude::{Query, ResMut};
 use bevy_ecs::system::SystemParam;
 
 use crate::page::PageManifest;
-use crate::platform::{EcsPlatform, Host};
 
 #[derive(SystemParam)]
 pub(super) struct PageAssetEmbedder<'w, 's> {
@@ -60,14 +58,14 @@ impl PageAssetEmbedder<'_, '_> {
             if depth > Self::MAX_EMBED_DEPTH {
                 continue;
             }
-            let entries = match std::fs::read_dir(&current) {
+            let entries = match crate::storage::LocalFs::read_dir(&current) {
                 Ok(entries) => entries,
                 Err(error) if current == root => return Err(error),
                 Err(_) => continue,
             };
             for entry in entries.flatten() {
                 let path = entry.path();
-                let Ok(meta) = std::fs::symlink_metadata(&path) else {
+                let Ok(meta) = crate::storage::LocalFs::symlink_metadata(&path) else {
                     continue;
                 };
                 if meta.file_type().is_symlink() {
@@ -87,10 +85,7 @@ impl PageAssetEmbedder<'_, '_> {
                 let embedded = prefix
                     .as_deref()
                     .map_or(relative.clone(), |p| p.join(&relative));
-                let mut options = OpenOptions::new();
-                options.read(true);
-                Host::apply_nofollow_nonblock_flags(&mut options);
-                let Ok(file) = options.open(&path) else {
+                let Ok(file) = crate::storage::LocalFs::open_nofollow_nonblock(&path) else {
                     continue;
                 };
                 let Ok(opened) = file.metadata() else {

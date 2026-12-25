@@ -196,6 +196,8 @@ mod selection;
 pub mod service;
 mod shutdown;
 mod status;
+#[cfg(all(host, feature = "host"))]
+mod storage;
 #[cfg(feature = "store")]
 pub mod store {
     pub use crate::workspace_store::{

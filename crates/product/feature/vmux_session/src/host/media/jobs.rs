@@ -170,7 +170,7 @@ fn submit_list(
                 });
             };
             let mut entries = Vec::new();
-            if let Ok(read) = std::fs::read_dir(&directory) {
+            if let Ok(read) = crate::storage::LocalFs::read_dir(&directory) {
                 for entry in read.flatten() {
                     let path = entry.path();
                     let name = entry.file_name().to_string_lossy().into_owned();
@@ -293,7 +293,7 @@ fn submit_preview(
                 if entry.is_dir || !entry.mime_type.starts_with("image/") {
                     continue;
                 }
-                let Ok(metadata) = std::fs::symlink_metadata(&entry.path) else {
+                let Ok(metadata) = crate::storage::LocalFs::symlink_metadata(&entry.path) else {
                     continue;
                 };
                 if metadata.file_type().is_symlink() || !metadata.file_type().is_file() {
@@ -352,8 +352,8 @@ fn submit_clipboard_image(
                         .and_then(|bytes| Vec::try_from(ClipboardTiff(&bytes)).ok())
                 })?;
                 let directory = base.join("vmux/prompt-attachments");
-                std::fs::create_dir_all(&directory).ok()?;
-                let meta = std::fs::symlink_metadata(&directory).ok()?;
+                crate::storage::LocalFs::create_dir_all(&directory).ok()?;
+                let meta = crate::storage::LocalFs::symlink_metadata(&directory).ok()?;
                 if meta.file_type().is_symlink() || !meta.is_dir() {
                     return None;
                 }

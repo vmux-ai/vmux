@@ -44,3 +44,5 @@ mod core;
 
 #[cfg(feature = "host")]
 mod host;
+#[cfg(feature = "host")]
+mod storage;

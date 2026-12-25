@@ -178,7 +178,7 @@ fn start(servers: Query<StartingRemote<'static>, StartingRemoteFilter>, mut comm
             continue;
         }
         let legacy = crate::RemotePaths::current();
-        let _ = std::fs::remove_file(legacy.relay_token());
+        let _ = crate::storage::file::RemoteFs::remove_file(&legacy.relay_token());
         let requested = RemoteExposure::current();
         let exposure = RemoteExposure(false);
         let (liveness, _) = watch::channel(false);
