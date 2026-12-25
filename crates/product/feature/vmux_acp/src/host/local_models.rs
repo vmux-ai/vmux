@@ -8,12 +8,12 @@ use bevy_ecs::system::SystemParam;
 use vmux_api::command_bar::{AgentModels, CommandBarPage, ProviderHealth};
 use vmux_api::session::ModelOptionEntry;
 use vmux_artifact::http::{LoopbackGet, LoopbackGetOutcome};
-use vmux_command::{ContributedAgentModels, ContributedPage};
 use vmux_ecs::time::{Clock, Deadline, DeadlinePlugin};
 use vmux_ecs::{
     DomainSet, EntityTarget, OperationBundle, OperationRetained, OperationState, OperationTarget,
     PipelinePlugin,
 };
+use vmux_feature::command::{ContributedAgentModels, ContributedPage};
 use vmux_i18n::{TranslationValue, translate, translate_with};
 use vmux_job::BlockingTaskFailed;
 use vmux_layout::space::{FocusedSpace, SpaceHierarchy};

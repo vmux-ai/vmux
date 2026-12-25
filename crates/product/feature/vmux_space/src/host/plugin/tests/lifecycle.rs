@@ -19,7 +19,7 @@ fn space_mcp_definition_dispatches_to_the_typed_request() {
         .commands
         .iter()
         .cloned()
-        .map(vmux_command::CommandDefinition::from)
+        .map(vmux_feature::command::CommandDefinition::from)
         .collect::<Vec<_>>();
     let tools = definitions
         .iter()

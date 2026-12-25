@@ -9,7 +9,7 @@ pub use vmux_ecs::bookmark::{
     ToggleForUrlRequest,
 };
 
-#[vmux_command::command("bookmark_new_folder")]
+#[vmux_feature::command::command("bookmark_new_folder")]
 #[vmux_api::agent(Eq, Message)]
 pub struct CreateFolderRequest {
     #[command(value = "New Folder".to_string())]

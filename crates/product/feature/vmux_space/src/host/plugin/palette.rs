@@ -3,11 +3,11 @@ use bevy_ecs::prelude::*;
 use vmux_api::command_bar::{
     CommandBarPicker, CommandBarResultItem, OpenRequest as CommandBarOpenUrlRequest,
 };
-use vmux_command::{CommandBarDismiss, CommandBarOpenRequest, ResolvedLocale};
 use vmux_ecs::{
     CommandBarContribution, CommandBarContributionActivated, CommandBarQueryChanged, DomainSet,
     PipelinePlugin,
 };
+use vmux_feature::command::{CommandBarDismiss, CommandBarOpenRequest, ResolvedLocale};
 use vmux_path::NavigationText;
 use vmux_ui::i18n::{Locale, TranslationValue, translate, translate_with};
 

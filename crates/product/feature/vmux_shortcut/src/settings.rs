@@ -83,17 +83,17 @@ pub struct KeyComboDef {
     pub super_key: bool,
 }
 
-pub(crate) struct ResolvedKeyCombo(pub(crate) vmux_command::KeyCombo);
+pub(crate) struct ResolvedKeyCombo(pub(crate) vmux_feature::command::KeyCombo);
 
 impl TryFrom<&KeyComboDef> for ResolvedKeyCombo {
     type Error = String;
 
     fn try_from(def: &KeyComboDef) -> Result<Self, Self::Error> {
-        let resolved = vmux_command::ResolvedKey::parse(&def.key)
+        let resolved = vmux_feature::command::ResolvedKey::parse(&def.key)
             .ok_or_else(|| format!("unsupported shortcut key '{}'", def.key))?;
-        Ok(Self(vmux_command::KeyCombo {
+        Ok(Self(vmux_feature::command::KeyCombo {
             key: resolved.key,
-            modifiers: vmux_command::Modifiers {
+            modifiers: vmux_feature::command::Modifiers {
                 ctrl: def.ctrl,
                 shift: def.shift || resolved.implicit_shift,
                 alt: def.alt,
@@ -103,25 +103,25 @@ impl TryFrom<&KeyComboDef> for ResolvedKeyCombo {
     }
 }
 
-pub(crate) struct ResolvedShortcut(pub(crate) vmux_command::Shortcut);
+pub(crate) struct ResolvedShortcut(pub(crate) vmux_feature::command::Shortcut);
 
-impl TryFrom<(&ShortcutDef, Option<&vmux_command::KeyCombo>)> for ResolvedShortcut {
+impl TryFrom<(&ShortcutDef, Option<&vmux_feature::command::KeyCombo>)> for ResolvedShortcut {
     type Error = ();
 
     fn try_from(
-        (def, leader): (&ShortcutDef, Option<&vmux_command::KeyCombo>),
+        (def, leader): (&ShortcutDef, Option<&vmux_feature::command::KeyCombo>),
     ) -> Result<Self, Self::Error> {
         match def {
-            ShortcutDef::Direct(combo) => Ok(Self(vmux_command::Shortcut::Direct(
+            ShortcutDef::Direct(combo) => Ok(Self(vmux_feature::command::Shortcut::Direct(
                 ResolvedKeyCombo::try_from(combo).map_err(|_| ())?.0,
             ))),
-            ShortcutDef::Chord(prefix, second) => Ok(Self(vmux_command::Shortcut::Chord(
+            ShortcutDef::Chord(prefix, second) => Ok(Self(vmux_feature::command::Shortcut::Chord(
                 ResolvedKeyCombo::try_from(prefix).map_err(|_| ())?.0,
                 ResolvedKeyCombo::try_from(second).map_err(|_| ())?.0,
             ))),
             ShortcutDef::Leader(second) => {
                 let leader = leader.ok_or(())?;
-                Ok(Self(vmux_command::Shortcut::Chord(
+                Ok(Self(vmux_feature::command::Shortcut::Chord(
                     *leader,
                     ResolvedKeyCombo::try_from(second).map_err(|_| ())?.0,
                 )))

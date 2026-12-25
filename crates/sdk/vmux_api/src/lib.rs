@@ -21,6 +21,7 @@ pub use terminal::{
 pub use ui_state::{
     UiState, UiStateFrame, UiStatePatch, UiStateProjection, UiStateRegistrar, UiStateSet,
 };
+pub use url_presentation::UrlPresentation;
 pub use vmux_macro::{
     agent, bidirectional_event, contract, host_event, service_message, string_id, ui_event,
     ui_event_variants, ui_state, ui_state_patch, variant_names,
@@ -76,4 +77,5 @@ pub mod team;
 pub mod terminal;
 pub mod terminal_keys;
 mod ui_state;
+mod url_presentation;
 pub mod workflow;

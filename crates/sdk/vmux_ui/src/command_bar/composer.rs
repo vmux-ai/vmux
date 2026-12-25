@@ -1,14 +1,14 @@
+use crate::components::agent_menu::AgentMenu;
+use crate::components::model_menu::ModelMenu;
+use crate::components::permission_menu::PermissionMenu;
+use crate::components::project_picker::{BranchPicker, ProjectPicker};
+use crate::components::prompt_box::PromptPopupPlacement;
+use crate::hooks::send;
 use dioxus::prelude::*;
 use vmux_api::command_bar::{
     CommandPaletteComposer, CommandPaletteMenuDismissRequest, CommandPaletteMenuHighlightRequest,
     CommandPaletteMenus, CommandPaletteUiState, OpenId,
 };
-use vmux_ui::components::agent_menu::AgentMenu;
-use vmux_ui::components::model_menu::ModelMenu;
-use vmux_ui::components::permission_menu::PermissionMenu;
-use vmux_ui::components::project_picker::{BranchPicker, ProjectPicker};
-use vmux_ui::components::prompt_box::PromptPopupPlacement;
-use vmux_ui::hooks::send;
 
 use super::composer_controls::MenuSelection;
 

@@ -1,16 +1,18 @@
-pub use crate::core::WriteCommandBarSnapshots;
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::Commands;
 use bevy_ecs::prelude::*;
-use vmux_api::command_bar::{
-    CommandBarPage, CommandBarRecentFile, CommandBarWorkDir, SearchEngine,
-};
+use vmux_api::command_bar::CommandBarPage;
 use vmux_ecs::CommandBarContribution;
 use vmux_ecs::launcher::RendersLauncherPanel;
 use vmux_ecs::page::PageManifest;
+use vmux_feature::command::{CommandBarState, RegisteredPage};
 use vmux_feature::manifest::FeatureManifest;
 
-pub type CommandBarState = vmux_ecs::UiState<vmux_api::command_bar::CommandBarUiState>;
+pub(super) use vmux_feature::command::{
+    CommandBarContextSnapshot, CommandBarPagesSnapshot, CommandBarProjectRoots,
+    CommandBarWorkDirectory, CommandBarWorkSnapshot, CommandBarWorkspaceSnapshot,
+    WriteCommandBarSnapshots,
+};
 
 pub(super) struct UiStatePlugin;
 
@@ -32,79 +34,6 @@ fn spawn(mut commands: Commands) {
         Name::new("Command bar pages"),
         CommandBarPagesSnapshot::default(),
     ));
-}
-
-#[derive(Component, Default, Clone, Debug, PartialEq)]
-pub struct CommandBarWorkspaceSnapshot {
-    pub stack: Option<Entity>,
-    pub pane: Option<Entity>,
-    pub tabs: Vec<vmux_api::command_bar::CommandBarTab>,
-    pub stack_count: usize,
-    pub project_root: Option<String>,
-}
-
-#[derive(Component, Default, Clone, Debug, PartialEq)]
-pub struct CommandBarProjectRoots {
-    pub roots: Vec<String>,
-    pub active: Option<String>,
-}
-
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct SortedContributedPages(pub Vec<CommandBarPage>);
-
-impl<'a, I> From<I> for SortedContributedPages
-where
-    I: IntoIterator<Item = &'a ContributedPage>,
-{
-    fn from(pages: I) -> Self {
-        let mut collected: Vec<&ContributedPage> = pages.into_iter().collect();
-        collected.sort_by(|a, b| a.rank.cmp(&b.rank).then_with(|| a.id.cmp(&b.id)));
-        Self(
-            collected
-                .into_iter()
-                .map(|entry| entry.page.clone())
-                .collect(),
-        )
-    }
-}
-
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct ContributedPromptUrl(pub Option<String>);
-
-impl<'a, I> From<(I, Option<&str>)> for ContributedPromptUrl
-where
-    I: IntoIterator<Item = &'a ContributedPage>,
-{
-    fn from((pages, requested): (I, Option<&str>)) -> Self {
-        let mut collected: Vec<&ContributedPage> = pages.into_iter().collect();
-        if let Some(requested) = requested
-            && collected.iter().any(|entry| entry.page.url == requested)
-        {
-            return Self(Some(requested.to_string()));
-        }
-        collected.sort_by(|a, b| a.rank.cmp(&b.rank).then_with(|| a.id.cmp(&b.id)));
-        Self(collected.first().map(|entry| entry.page.url.clone()))
-    }
-}
-
-#[derive(Component, Clone, Debug, PartialEq, Eq)]
-pub struct ContributedPage {
-    pub id: String,
-    pub page: CommandBarPage,
-    pub rank: usize,
-}
-
-#[derive(Component, Clone, Debug, PartialEq)]
-pub struct ContributedAgentModels(pub vmux_api::command_bar::AgentModels);
-
-#[derive(Component, Clone, Debug, PartialEq)]
-pub struct ContributedAgentModes(pub vmux_api::command_bar::AgentModes);
-
-#[derive(Component, Clone, Debug)]
-pub struct ContributedCommand {
-    pub id: String,
-    pub message_id: String,
-    pub args: Vec<(String, String)>,
 }
 
 fn contribute(features: Query<&FeatureManifest>, mut commands: Commands) {
@@ -145,36 +74,6 @@ fn contribute(features: Query<&FeatureManifest>, mut commands: Commands) {
         ));
     }
 }
-
-#[derive(Component, Clone, Debug)]
-pub struct ClaimedUrl(pub String);
-
-#[derive(Component, Default, Clone, Debug, PartialEq)]
-pub struct CommandBarContextSnapshot {
-    pub label: String,
-}
-
-#[derive(Component, Default, Clone, Debug)]
-pub struct CommandBarPagesSnapshot {
-    pub pages: Vec<RegisteredPage>,
-}
-
-#[derive(Clone, Debug, serde::Serialize, serde::Deserialize)]
-pub struct RegisteredPage {
-    pub page: CommandBarPage,
-    pub title_message_id: Option<String>,
-    pub replaces_command: Option<String>,
-}
-
-#[derive(Component, Default, Clone, Debug)]
-pub struct CommandBarWorkSnapshot {
-    pub work_dirs: Vec<CommandBarWorkDir>,
-    pub recent_files: Vec<CommandBarRecentFile>,
-    pub search_engines: Vec<SearchEngine>,
-}
-
-#[derive(Component, Clone, Debug, PartialEq, Eq)]
-pub struct CommandBarWorkDirectory(pub String);
 
 fn update(manifests: Query<&PageManifest>, mut snapshot: Single<&mut CommandBarPagesSnapshot>) {
     if !snapshot.pages.is_empty() {
@@ -220,117 +119,6 @@ fn attach(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use bevy_ecs::system::RunSystemOnce;
-
-    impl ContributedPage {
-        fn ranked(url: &str, rank: usize) -> Self {
-            Self {
-                id: url.to_string(),
-                rank,
-                page: CommandBarPage {
-                    url: url.to_string(),
-                    prompt_target: true,
-                    ..Default::default()
-                },
-            }
-        }
-
-        fn prompt_url_among(pages: Vec<Self>, requested: Option<&str>) -> Option<String> {
-            let mut world = World::new();
-            for page in pages {
-                world.spawn(page);
-            }
-            let requested = requested.map(str::to_string);
-            world
-                .run_system_once(move |pages: Query<&ContributedPage>| {
-                    ContributedPromptUrl::from((pages.iter(), requested.as_deref())).0
-                })
-                .expect("prompt_url system runs")
-        }
-    }
-
-    #[test]
-    fn prompt_goes_to_the_lowest_ranked_page() {
-        let pages = vec![
-            ContributedPage::ranked("vmux://sessions/claude", 1),
-            ContributedPage::ranked("vmux://sessions/codex/cli", 0),
-        ];
-
-        assert_eq!(
-            ContributedPage::prompt_url_among(pages, None).as_deref(),
-            Some("vmux://sessions/codex/cli")
-        );
-    }
-
-    #[test]
-    fn prompt_honours_a_listed_request_and_ignores_a_stale_one() {
-        let pages = || {
-            vec![
-                ContributedPage::ranked("vmux://sessions/codex/cli", 0),
-                ContributedPage::ranked("vmux://sessions/claude", 1),
-            ]
-        };
-
-        assert_eq!(
-            ContributedPage::prompt_url_among(pages(), Some("vmux://sessions/claude")).as_deref(),
-            Some("vmux://sessions/claude")
-        );
-        assert_eq!(
-            ContributedPage::prompt_url_among(pages(), Some("vmux://sessions/uninstalled"))
-                .as_deref(),
-            Some("vmux://sessions/codex/cli")
-        );
-    }
-
-    #[test]
-    fn prompt_refuses_when_no_page_accepts_one() {
-        assert_eq!(ContributedPage::prompt_url_among(Vec::new(), None), None);
-    }
-
-    impl ContributedCommand {
-        fn named(id: &str) -> Self {
-            Self {
-                id: id.to_string(),
-                message_id: "command-test-row".to_string(),
-                args: Vec::new(),
-            }
-        }
-    }
-
-    #[test]
-    fn one_contributor_rebuilding_leaves_the_others_rows() {
-        let mut world = World::new();
-        let first_owner = world.spawn_empty().id();
-        let second_owner = world.spawn_empty().id();
-        world.spawn((ChildOf(first_owner), ContributedCommand::named("first")));
-        world.spawn((ChildOf(second_owner), ContributedCommand::named("second")));
-
-        world
-            .run_system_once(
-                move |mine: Query<(Entity, &ChildOf), With<ContributedCommand>>,
-                      mut commands: Commands| {
-                    for (entity, parent) in mine.iter() {
-                        if parent.parent() == first_owner {
-                            commands.entity(entity).despawn();
-                        }
-                    }
-                    commands.spawn((
-                        ChildOf(first_owner),
-                        ContributedCommand::named("first-again"),
-                    ));
-                },
-            )
-            .expect("republish runs");
-
-        let ids = world
-            .run_system_once(|commands: Query<&ContributedCommand>| {
-                let mut ids: Vec<String> = commands.iter().map(|row| row.id.clone()).collect();
-                ids.sort();
-                ids
-            })
-            .expect("read runs");
-        assert_eq!(ids, ["first-again", "second"]);
-    }
 
     #[test]
     fn pages_snapshot_collects_only_command_bar_pages() {

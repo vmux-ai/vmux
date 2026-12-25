@@ -1,12 +1,12 @@
-use crate::ui::controls::{CommandBarControlButton, PaletteGlyphIcon, PaletteModeChip};
-use crate::ui::input::CommandBarField;
+use crate::command_bar::controls::{CommandBarControlButton, PaletteGlyphIcon, PaletteModeChip};
+use crate::command_bar::input::CommandBarField;
+use crate::components::prompt_box::PromptBox;
+use crate::dom::DomSelection;
+use crate::hooks::send;
 use dioxus::prelude::*;
 use vmux_api::command_bar::{
     CommandBarControl, CommandPaletteDraftRequest, CommandPaletteProjection, OpenId,
 };
-use vmux_ui::components::prompt_box::PromptBox;
-use vmux_ui::dom::DomSelection;
-use vmux_ui::hooks::send;
 
 #[component]
 pub(super) fn PaletteModalBox(
@@ -18,7 +18,7 @@ pub(super) fn PaletteModalBox(
     file_only: bool,
     projection: CommandPaletteProjection,
     controls: Vec<CommandBarControl>,
-    ime: vmux_ui::ime::ImeGuard,
+    ime: crate::ime::ImeGuard,
     on_keydown: EventHandler<KeyboardEvent>,
 ) -> Element {
     let canonical_for_input = canonical_q.clone();
@@ -68,7 +68,7 @@ pub(super) fn PaletteModalBox(
                                     DomSelection::in_field(CommandBarField::INPUT_ID);
                                 if start == 0 && end == displayed.len() && canonical != displayed {
                                     event.prevent_default();
-                                    vmux_ui::clipboard::Clipboard::write(&canonical);
+                                    crate::clipboard::Clipboard::write(&canonical);
                                 }
                             }
                         },
@@ -76,7 +76,7 @@ pub(super) fn PaletteModalBox(
                             if let Some(value) = ime.input(event.value()) {
                                 let _ = send(&CommandPaletteDraftRequest {
                                     open_id,
-                                    query: vmux_path::UrlPresentation::new(&canonical_for_input)
+                                    query: vmux_api::UrlPresentation::new(&canonical_for_input)
                                         .edit(&value),
                                     start: is_start,
                                 });
@@ -87,7 +87,7 @@ pub(super) fn PaletteModalBox(
                             if let Some(value) = ime.commit_input() {
                                 let _ = send(&CommandPaletteDraftRequest {
                                     open_id,
-                                    query: vmux_path::UrlPresentation::new(&canonical_for_commit)
+                                    query: vmux_api::UrlPresentation::new(&canonical_for_commit)
                                         .edit(&value),
                                     start: is_start,
                                 });

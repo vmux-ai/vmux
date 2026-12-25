@@ -2,9 +2,9 @@ use bevy_app::prelude::*;
 use bevy_cef::prelude::WebviewSource;
 use bevy_ecs::prelude::*;
 use vmux_api::input::{KeyClaimsUiState, KeyContextRequest};
-use vmux_command::{KeyContext, Keymap};
 use vmux_ecs::page::HostsPage;
 use vmux_ecs::{UiEvent, UiState, UiStatePlugin, UiStateWrite};
+use vmux_feature::command::{KeyContext, Keymap};
 
 pub(crate) struct ClaimPlugin;
 
@@ -81,7 +81,7 @@ mod tests {
     use bevy_cef::prelude::Browsers;
     use bevy_input::keyboard::KeyCode;
     use vmux_api::{BinEvent, UiState as UiStateContract, UiStateFrame};
-    use vmux_command::{Binding, KeyCombo, Modifiers, Shortcut, Source, When};
+    use vmux_feature::command::{Binding, KeyCombo, Modifiers, Shortcut, Source, When};
 
     #[derive(Resource, Default)]
     struct Pushed(Vec<(Entity, KeyClaimsUiState)>);

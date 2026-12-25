@@ -12,6 +12,7 @@ pub mod dom;
 pub mod cn;
 
 pub mod clipboard;
+pub mod command_bar;
 pub mod demo;
 
 pub mod directory;

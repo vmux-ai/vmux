@@ -3,24 +3,24 @@ pub use vmux_ecs::{OpenPolicy, OpenRequest};
 
 use super::super::target::SiblingDirection;
 
-#[vmux_command::command("open_in_new_stack")]
+#[vmux_feature::command::command("open_in_new_stack")]
 #[derive(Message, Clone, Debug, PartialEq, Eq)]
 pub(super) struct OpenCommandRequest {
     pub url: Option<String>,
 }
 
-#[vmux_command::command("stack_close")]
+#[vmux_feature::command::command("stack_close")]
 #[derive(Message, Clone, Copy, Debug, PartialEq, Eq)]
 pub struct CloseRequest;
 
-#[vmux_command::command(
+#[vmux_feature::command::command(
     "stack_next" => Self(SiblingDirection::Next),
     "stack_previous" => Self(SiblingDirection::Previous),
 )]
 #[derive(Message, Clone, Copy, Debug, PartialEq, Eq)]
 pub struct FocusRequest(pub SiblingDirection);
 
-#[vmux_command::command(
+#[vmux_feature::command::command(
     "stack_swap_prev" => Self(SiblingDirection::Previous),
     "stack_swap_next" => Self(SiblingDirection::Next),
 )]

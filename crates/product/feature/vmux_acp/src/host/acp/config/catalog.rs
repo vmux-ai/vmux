@@ -1,8 +1,8 @@
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
 use vmux_api::command_bar::{StartSelectMode, StartSelectModel};
-use vmux_command::{ContributedAgentModels, ContributedAgentModes};
 use vmux_ecs::{SessionSet, UiEvent};
+use vmux_feature::command::{ContributedAgentModels, ContributedAgentModes};
 
 use crate::host::model_selection::{AgentPreferences, Kind, RememberMode, RememberModel};
 

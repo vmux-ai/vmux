@@ -1,15 +1,11 @@
-use bevy_ecs::prelude::*;
 use vmux_api::JsonSchema;
 use vmux_api::json::JsonValue;
 use vmux_api::protocol::AgentCommandTool;
-use vmux_ecs::JsonArguments;
-use vmux_feature::manifest;
 use vmux_i18n::Locale;
 
-use super::definition::{
-    CommandDefinition, CommandInvocation, CommandMcp, CommandMessageBinding, CommandShortcut,
-    CommandToolbar,
-};
+use crate::manifest;
+
+use super::definition::{CommandDefinition, CommandMcp, CommandShortcut, CommandToolbar};
 use super::shortcut::{Binding, KeyCombo, Shortcut, When};
 
 impl From<manifest::Shortcut> for CommandShortcut {
@@ -40,21 +36,6 @@ impl From<manifest::CommandMcp> for CommandMcp {
     }
 }
 
-impl CommandMcp {
-    pub fn new(description: impl Into<String>, input_schema: JsonSchema) -> Self {
-        Self {
-            description: description.into(),
-            input_schema,
-            allow_agent: false,
-        }
-    }
-
-    pub fn allow_agent(mut self) -> Self {
-        self.allow_agent = true;
-        self
-    }
-}
-
 impl From<manifest::Command> for CommandDefinition {
     fn from(command: manifest::Command) -> Self {
         Self {
@@ -74,112 +55,6 @@ impl From<manifest::Command> for CommandDefinition {
             }),
             mcp: command.mcp.map(Into::into),
         }
-    }
-}
-
-impl CommandDefinition {
-    pub fn new(id: impl Into<String>, label: impl Into<String>, group: impl Into<String>) -> Self {
-        Self {
-            id: id.into(),
-            aliases: Vec::new(),
-            label: label.into(),
-            group: group.into(),
-            group_message_ids: Vec::new(),
-            accelerator: None,
-            hidden: false,
-            native_menu: true,
-            shortcut_label: None,
-            shortcuts: Vec::new(),
-            toolbar: None,
-            mcp: None,
-        }
-    }
-
-    pub fn alias(mut self, alias: impl Into<String>) -> Self {
-        self.aliases.push(alias.into());
-        self
-    }
-
-    pub fn message<T>(self) -> (Self, CommandMessageBinding<T>)
-    where
-        T: Message + for<'a> TryFrom<&'a CommandInvocation>,
-    {
-        (self, CommandMessageBinding::new())
-    }
-
-    pub fn mcp(mut self, definition: CommandMcp) -> Self {
-        self.mcp = Some(definition);
-        self
-    }
-
-    pub fn expose_to_mcp(mut self) -> Self {
-        self.mcp = Some(CommandMcp::new(self.label.clone(), JsonSchema::object()));
-        self
-    }
-
-    pub fn allow_agent(mut self) -> Self {
-        let mcp = self
-            .mcp
-            .as_mut()
-            .expect("agent access requires an MCP command definition");
-        mcp.allow_agent = true;
-        self
-    }
-
-    pub fn accelerator(mut self, accelerator: impl Into<String>) -> Self {
-        self.accelerator = Some(accelerator.into());
-        self
-    }
-
-    pub fn hidden(mut self) -> Self {
-        self.hidden = true;
-        self
-    }
-
-    pub fn native_menu(mut self, native_menu: bool) -> Self {
-        self.native_menu = native_menu;
-        self
-    }
-
-    pub fn with_shortcut_label(mut self, shortcut_label: impl Into<String>) -> Self {
-        self.shortcut_label = Some(shortcut_label.into());
-        self
-    }
-
-    pub fn direct(self, shortcut: impl Into<String>) -> Self {
-        self.direct_when(shortcut, None::<String>)
-    }
-
-    pub fn direct_when(
-        mut self,
-        shortcut: impl Into<String>,
-        when: Option<impl Into<String>>,
-    ) -> Self {
-        self.shortcuts.push(CommandShortcut {
-            chord: false,
-            key: shortcut.into(),
-            when: when.map(Into::into),
-            repeatable: false,
-        });
-        self
-    }
-
-    pub fn chord(self, shortcut: impl Into<String>) -> Self {
-        self.chord_when(shortcut, None::<String>)
-    }
-
-    pub fn chord_when(
-        mut self,
-        shortcut: impl Into<String>,
-        when: Option<impl Into<String>>,
-    ) -> Self {
-        self.shortcuts.push(CommandShortcut {
-            chord: true,
-            key: shortcut.into(),
-            when: when.map(Into::into),
-            repeatable: false,
-        });
-        self
     }
 }
 
@@ -280,54 +155,5 @@ impl From<&CommandDefinition> for Vec<Binding> {
             }
         }
         bindings
-    }
-}
-
-impl CommandInvocation {
-    pub fn new(caller: Entity, id: impl Into<String>) -> Self {
-        Self {
-            caller,
-            id: id.into(),
-            arguments: JsonArguments(serde_json::json!({})),
-        }
-    }
-
-    pub fn with_arguments(mut self, arguments: serde_json::Value) -> Self {
-        self.arguments = JsonArguments(arguments);
-        self
-    }
-
-    pub fn for_user(
-        definition: &CommandDefinition,
-        caller: Entity,
-        arguments: serde_json::Value,
-    ) -> Result<Self, String> {
-        Self::validated(definition, caller, arguments, false)
-    }
-
-    pub fn for_agent(
-        definition: &CommandDefinition,
-        caller: Entity,
-        arguments: serde_json::Value,
-    ) -> Result<Self, String> {
-        Self::validated(definition, caller, arguments, true)
-    }
-
-    fn validated(
-        definition: &CommandDefinition,
-        caller: Entity,
-        arguments: serde_json::Value,
-        require_agent_access: bool,
-    ) -> Result<Self, String> {
-        let Some(mcp) = &definition.mcp else {
-            return Err(format!("unknown app command: {}", definition.id));
-        };
-        if require_agent_access && !mcp.allow_agent {
-            return Err("focus-changing app command is disabled for agents".to_string());
-        }
-        mcp.input_schema
-            .validate_value(&arguments)
-            .map_err(|error| format!("{}: invalid arguments: {error}", definition.id))?;
-        Ok(Self::new(caller, &definition.id).with_arguments(arguments))
     }
 }

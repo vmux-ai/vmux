@@ -18,7 +18,7 @@ impl StartFixture {
         app.add_plugins((
             (bevy_app::TaskPoolPlugin::default(), bevy_time::TimePlugin),
             (TestCorePlugins, AgentRequestDispatchPlugin),
-            (RegistryPlugin, vmux_command::CommandRuntimePlugin),
+            (RegistryPlugin, vmux_feature::command::CommandRuntimePlugin),
             (crate::QueuePlugin, vmux_job::JobsPlugin, ChatHostPlugin),
         ))
         .add_message::<CreateRequest>()
@@ -309,7 +309,9 @@ fn a_launcher_uses_its_selected_directory_when_another_pane_is_active() {
     let mut app = App::new();
     let active = app
         .world_mut()
-        .spawn(vmux_command::CommandBarWorkDirectory("/other-pane".into()))
+        .spawn(vmux_feature::command::CommandBarWorkDirectory(
+            "/other-pane".into(),
+        ))
         .id();
     app.world_mut().spawn(CommandBarWorkspaceSnapshot {
         stack: Some(active),
@@ -318,14 +320,16 @@ fn a_launcher_uses_its_selected_directory_when_another_pane_is_active() {
     });
     let stack = app
         .world_mut()
-        .spawn(vmux_command::CommandBarWorkDirectory("/tab-default".into()))
+        .spawn(vmux_feature::command::CommandBarWorkDirectory(
+            "/tab-default".into(),
+        ))
         .id();
     let launcher = app
         .world_mut()
         .spawn((
             HostsLauncher,
             ChildOf(stack),
-            vmux_command::CommandBarWorkDirectory("/selected-project".into()),
+            vmux_feature::command::CommandBarWorkDirectory("/selected-project".into()),
         ))
         .id();
     let modal = app.world_mut().spawn_empty().id();

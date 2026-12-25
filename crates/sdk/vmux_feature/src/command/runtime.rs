@@ -6,9 +6,11 @@ use bevy_ecs::lifecycle::HookContext;
 use bevy_ecs::prelude::*;
 use bevy_ecs::world::DeferredWorld;
 use tracing::warn;
-use vmux_api::JsonSchema;
-use vmux_ecs::{CommandSet, DomainSet, JsonArguments, PipelinePlugin};
-use vmux_feature::manifest::{self, FeatureId, FeatureManifest};
+use vmux_ecs::{CommandSet, DomainSet, PipelinePlugin};
+
+use crate::manifest::{self, FeatureId, FeatureManifest};
+
+use super::definition::{CommandDefinition, CommandDispatch, CommandInvocation};
 
 #[derive(SystemSet, Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub struct WriteCommandRequests;
@@ -18,6 +20,18 @@ pub struct WriteCommandBarSnapshots;
 
 #[derive(SystemSet, Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub struct ReadCommandRequests;
+
+#[derive(SystemSet, Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub struct DispatchCommandInvocations;
+
+#[derive(SystemSet, Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub struct BindCommands;
+
+#[derive(Clone, Copy, Debug, Eq, Hash, PartialEq, SystemSet)]
+struct RegisterManifests;
+
+#[derive(Clone, Copy, Debug, Eq, Hash, PartialEq, SystemSet)]
+struct FlushManifests;
 
 pub struct CommandRuntimePlugin;
 
@@ -69,51 +83,6 @@ impl Plugin for CommandRuntimePlugin {
     }
 }
 
-#[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
-pub struct CommandShortcut {
-    pub chord: bool,
-    pub key: String,
-    pub when: Option<String>,
-    #[serde(default)]
-    pub repeatable: bool,
-}
-
-#[derive(Clone, Debug, Eq, PartialEq)]
-pub struct CommandMcp {
-    pub description: String,
-    pub input_schema: JsonSchema,
-    pub(super) allow_agent: bool,
-}
-
-#[derive(Component, Clone, Debug, PartialEq, Eq)]
-pub struct CommandDefinition {
-    pub id: String,
-    pub aliases: Vec<String>,
-    pub label: String,
-    pub group: String,
-    pub group_message_ids: Vec<String>,
-    pub accelerator: Option<String>,
-    pub hidden: bool,
-    pub native_menu: bool,
-    pub shortcut_label: Option<String>,
-    pub shortcuts: Vec<CommandShortcut>,
-    pub toolbar: Option<CommandToolbar>,
-    pub mcp: Option<CommandMcp>,
-}
-
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub struct CommandToolbar {
-    pub icon: vmux_api::BuiltinIcon,
-    pub rank: i32,
-}
-
-#[derive(Message, Clone, Debug, PartialEq)]
-pub struct CommandInvocation {
-    pub caller: Entity,
-    pub id: String,
-    pub arguments: JsonArguments,
-}
-
 #[derive(Component, Clone, Copy, Default)]
 pub struct CommandMessage;
 
@@ -159,7 +128,7 @@ where
 #[derive(Clone, Copy)]
 pub struct CommandBindingRegistration {
     pub(crate) type_id: fn() -> std::any::TypeId,
-    pub(crate) feature: vmux_feature::CommandBindingRegistration,
+    pub(crate) feature: crate::CommandBindingRegistration,
     pub(crate) attach: fn(Entity, &CommandDefinition, &mut Commands),
 }
 
@@ -173,7 +142,7 @@ impl CommandBindingRegistration {
     {
         Self {
             type_id: std::any::TypeId::of::<T>,
-            feature: vmux_feature::CommandBindingRegistration::of(declaration, selector),
+            feature: crate::CommandBindingRegistration::of(declaration, selector),
             attach: |entity, definition, commands| {
                 if let Ok(bundle) = T::try_from(definition.id.as_str()) {
                     commands.entity(entity).insert(bundle);
@@ -285,18 +254,6 @@ fn bind_message(
     }
 }
 
-#[derive(SystemSet, Debug, Clone, Copy, PartialEq, Eq, Hash)]
-pub struct DispatchCommandInvocations;
-
-#[derive(SystemSet, Debug, Clone, Copy, PartialEq, Eq, Hash)]
-pub struct BindCommands;
-
-#[derive(Clone, Copy, Debug, Eq, Hash, PartialEq, SystemSet)]
-struct RegisterManifests;
-
-#[derive(Clone, Copy, Debug, Eq, Hash, PartialEq, SystemSet)]
-struct FlushManifests;
-
 fn spawn(mut commands: Commands) {
     commands.spawn((
         Name::new("Command keymap"),
@@ -336,13 +293,6 @@ fn validate(
             .entity(entity)
             .insert(Name::new(definition.id.clone()));
     }
-}
-
-#[derive(EntityEvent)]
-pub struct CommandDispatch {
-    #[event_target]
-    pub command: Entity,
-    pub invocation: CommandInvocation,
 }
 
 fn dispatch(

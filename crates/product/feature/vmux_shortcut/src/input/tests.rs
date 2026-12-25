@@ -1,7 +1,7 @@
 use super::*;
 use bevy_ecs::message::Messages;
 use bevy_input::ButtonInput;
-use vmux_command::{CommandInvocation, CommandPlugin};
+use vmux_feature::command::{CommandInvocation, CommandRuntimePlugin};
 use vmux_feature::manifest::FeatureManifest;
 use vmux_layout::pane::PaneCommandPlugin;
 use vmux_layout::tab::TabCommandPlugin;
@@ -19,7 +19,7 @@ impl ShortcutFixture {
             vmux_ecs::UiIpcPlugin,
             vmux_ecs::agent::AgentRequestDispatchPlugin,
             vmux_feature::RegistryPlugin,
-            CommandPlugin,
+            CommandRuntimePlugin,
             PaneCommandPlugin,
             TabCommandPlugin,
             ShortcutInputPlugin,

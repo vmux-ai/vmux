@@ -2,11 +2,11 @@ use bevy::ecs::relationship::Relationship;
 use bevy::ecs::system::SystemParam;
 use bevy::prelude::*;
 use vmux_api::command_bar::{CommandBarPicker, CommandBarResultItem};
-use vmux_command::{CommandBarDismiss, CommandBarOpenRequest, ResolvedLocale};
 use vmux_ecs::{
     Active, CommandBarContribution, CommandBarContributionActivated, CommandBarQueryChanged,
     CommandSet, LastActivatedAt, PageIdentity, PageMetadata,
 };
+use vmux_feature::command::{CommandBarDismiss, CommandBarOpenRequest, ResolvedLocale};
 use vmux_ui::i18n::Locale;
 
 use crate::cef::Browser;

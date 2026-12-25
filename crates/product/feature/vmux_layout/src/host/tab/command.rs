@@ -10,7 +10,7 @@ impl Plugin for TabCommandPlugin {
     fn build(&self, app: &mut App) {
         #[cfg(test)]
         app.add_plugins(FeaturePlugin::new(crate::Feature::MANIFEST));
-        app.add_plugins(vmux_command::CommandMessagePlugin {
+        app.add_plugins(vmux_feature::command::CommandMessagePlugin {
             registrations: &[
                 OpenRequest::COMMAND_MESSAGE,
                 CreateRequest::COMMAND_MESSAGE,
@@ -33,21 +33,21 @@ impl Plugin for TabCommandPlugin {
     }
 }
 
-#[vmux_command::command("open_in_new_tab")]
+#[vmux_feature::command::command("open_in_new_tab")]
 #[derive(Message, Clone, Debug, PartialEq, Eq)]
 pub struct OpenRequest {
     pub url: Option<String>,
 }
 
-#[vmux_command::command("new_task")]
+#[vmux_feature::command::command("new_task")]
 #[derive(Message, Clone, Copy, Debug, PartialEq, Eq)]
 pub struct CreateRequest;
 
-#[vmux_command::command("close_tab")]
+#[vmux_feature::command::command("close_tab")]
 #[derive(Message, Clone, Copy, Debug, PartialEq, Eq)]
 pub struct CloseRequest;
 
-#[vmux_command::command(
+#[vmux_feature::command::command(
     "next_tab" => Self::sibling(SiblingDirection::Next),
     "prev_tab" => Self::sibling(SiblingDirection::Previous),
     "tab_select_1" => Self::index(0),
@@ -95,25 +95,25 @@ impl FocusRequest {
     }
 }
 
-#[vmux_command::command(
+#[vmux_feature::command::command(
     "swap_tab_prev" => Self(SiblingDirection::Previous),
     "swap_tab_next" => Self(SiblingDirection::Next),
 )]
 #[derive(Message, Clone, Copy, Debug, PartialEq, Eq)]
 pub struct MoveRequest(pub SiblingDirection);
 
-#[vmux_command::command("rename_tab")]
+#[vmux_feature::command::command("rename_tab")]
 #[derive(Message, Clone, Debug, PartialEq, Eq)]
 pub struct RenameTabRequest {
     pub tab: Option<String>,
     pub name: Option<String>,
 }
 
-#[vmux_command::command("choose_tree")]
+#[vmux_feature::command::command("choose_tree")]
 #[derive(Message, Clone, Copy, Debug, PartialEq, Eq)]
 pub struct ChooseTreeRequest;
 
-#[vmux_command::command("find_window")]
+#[vmux_feature::command::command("find_window")]
 #[derive(Message, Clone, Debug, PartialEq, Eq)]
 pub struct FindWindowRequest {
     pub query: Option<String>,

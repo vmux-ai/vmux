@@ -17,13 +17,13 @@ use vmux_session::{RunState, Stage, StageDefinition, StageId};
 #[cfg(test)]
 use vmux_api::ProcessId;
 #[cfg(test)]
-use vmux_command::CommandBarWorkspaceSnapshot;
-#[cfg(test)]
 use vmux_ecs::agent::{AgentContinuationRequest, AgentSessionRoot};
 #[cfg(test)]
 use vmux_ecs::launcher::HostsLauncher;
 #[cfg(test)]
 use vmux_ecs::{PageMetadata, PageOpenRequest, PageOpenTarget, PendingPrompt};
+#[cfg(test)]
+use vmux_feature::command::CommandBarWorkspaceSnapshot;
 #[cfg(test)]
 use vmux_session::{AgentId, CreateRequest, Created, QueuedPrompts, Route};
 

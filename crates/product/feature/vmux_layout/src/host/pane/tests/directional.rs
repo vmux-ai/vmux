@@ -5,7 +5,7 @@ use crate::tab::Tab;
 use bevy::ecs::relationship::Relationship;
 use bevy::window::PrimaryWindow;
 use vmux_api::open_target::{PaneDirection, PaneOpenMode, PaneTarget};
-use vmux_command::CommandPlugin;
+use vmux_feature::command::CommandRuntimePlugin;
 
 #[derive(Resource, Default)]
 struct InPaneCollectedSpawns(Vec<PageOpenRequest>);
@@ -28,7 +28,7 @@ fn build_in_pane_app() -> App {
         vmux_ecs::UiIpcPlugin,
         vmux_ecs::agent::AgentRequestDispatchPlugin,
         vmux_feature::RegistryPlugin,
-        CommandPlugin,
+        CommandRuntimePlugin,
         LayoutRequestPlugin,
     ))
     .add_message::<crate::TerminalLayoutSpawnRequest>()

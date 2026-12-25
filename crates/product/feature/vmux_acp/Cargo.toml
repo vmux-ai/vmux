@@ -54,7 +54,7 @@ app = [
     "dep:url",
     "dep:uuid",
     "dep:vmux_artifact",
-    "dep:vmux_command",
+    "vmux_feature/command",
     "dep:vmux_ecs",
     "dep:vmux_flex",
     "dep:vmux_git",
@@ -84,7 +84,6 @@ ron = { workspace = true, optional = true }
 rkyv = { workspace = true }
 vmux_api = { version = "=0.0.35", path = "../../../sdk/vmux_api", features = ["product"] }
 vmux_i18n = { version = "=0.0.35", path = "../../../sdk/vmux_i18n", optional = true, features = ["product"] }
-vmux_command = { version = "=0.0.35", path = "../vmux_command", optional = true }
 agent-client-protocol = { version = "1.0.1", optional = true }
 base64 = { version = "0.22", optional = true }
 bevy_cef = { workspace = true, optional = true }

@@ -1,8 +1,9 @@
 use crate::CommandBar;
-use crate::host::command_bar::CommandBarDismiss;
 use crate::host::command_bar::panel::CommandBarPanelActive;
 use crate::host::snapshot::CommandBarWorkspaceSnapshot;
-use crate::{CommandBarOpenProjection, ReadCommandRequests};
+use crate::{
+    CommandBarDismiss, CommandBarOpenProjection, CommandBarOpenRequest, ReadCommandRequests,
+};
 use bevy_app::prelude::*;
 use bevy_cef::prelude::*;
 use bevy_ecs::prelude::*;
@@ -18,7 +19,6 @@ use vmux_ecs::time::{Clock, Deadline, DeadlinePlugin};
 use vmux_ecs::{CommandSet, DomainSet, KeyboardOwner, PipelinePlugin};
 use vmux_flex::prelude::*;
 
-pub use requests::CommandBarOpenRequest;
 use requests::{
     CommandBarCommandsRequest, CommandBarDismissOnCloseRequest, CommandBarDismissOnNavigateRequest,
     CommandBarEditPageRequest, CommandBarPathRequest, CommandBarToggleRequest, OpenRequests,

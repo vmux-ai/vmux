@@ -6,15 +6,15 @@ use bevy_ecs::prelude::{
     Children, Commands, Entity, Message, MessageReader, MessageWriter, On, Query, Res, With,
 };
 use vmux_api::command_bar::{CommandBarPick, CommandBarPicker, PickRequest};
-use vmux_command::{
-    CommandBarDismiss, CommandBarOpenRequest, CommandBindingPlugin, CommandDispatch,
-    CommandMessagePlugin, ResolvedLocale,
-};
 use vmux_ecs::event::{
     ExplorerGoto, FileEncoding, FileEncodingReopenRequest, FileEncodingSaveRequest, FileIndent,
     FileLineEnding, FileShapeSet, FileStatusPickerOpen,
 };
 use vmux_ecs::{DomainSet, PipelinePlugin, UiEvent, UiIpcEventPlugin};
+use vmux_feature::command::{
+    CommandBarDismiss, CommandBarOpenRequest, CommandBindingPlugin, CommandDispatch,
+    CommandMessagePlugin, ResolvedLocale,
+};
 #[cfg(test)]
 use vmux_feature::manifest::FeaturePlugin;
 
@@ -75,31 +75,31 @@ impl Plugin for KeyPlugin {
     }
 }
 
-#[vmux_command::command]
+#[vmux_feature::command::command]
 struct FileToggleExplorerBinding;
 
-#[vmux_command::command]
+#[vmux_feature::command::command]
 struct FileRevealInExplorerBinding;
 
-#[vmux_command::command]
+#[vmux_feature::command::command]
 struct FileFindBinding;
 
-#[vmux_command::command]
+#[vmux_feature::command::command]
 struct FileFindInFilesBinding;
 
-#[vmux_command::command]
+#[vmux_feature::command::command]
 struct FilePanelNextBinding;
 
-#[vmux_command::command]
+#[vmux_feature::command::command]
 struct FilePanelPreviousBinding;
 
-#[vmux_command::command]
+#[vmux_feature::command::command]
 struct FilePanelChooseBinding;
 
-#[vmux_command::command]
+#[vmux_feature::command::command]
 struct FilePanelDismissBinding;
 
-#[vmux_command::command(
+#[vmux_feature::command::command(
     EditorPicker::ENCODING => Self(CommandBarPicker::new(EditorPicker::ENCODING)),
     EditorPicker::ENCODING_REOPEN => Self(CommandBarPicker::new(EditorPicker::ENCODING_REOPEN)),
     EditorPicker::ENCODING_SAVE => Self(CommandBarPicker::new(EditorPicker::ENCODING_SAVE)),
@@ -396,7 +396,7 @@ fn apply_status_picks(
 mod tests {
     use super::*;
     use std::sync::{Arc, Mutex};
-    use vmux_command::CommandInvocation;
+    use vmux_feature::command::CommandInvocation;
 
     struct Echo {
         app: App,
@@ -414,7 +414,7 @@ mod tests {
             app.add_plugins((
                 bevy_app::TaskPoolPlugin::default(),
                 bevy_time::TimePlugin,
-                vmux_command::CommandRuntimePlugin,
+                vmux_feature::command::CommandRuntimePlugin,
             ))
             .add_plugins(KeyPlugin)
             .add_message::<FileStatusPicked>()
@@ -472,7 +472,7 @@ mod tests {
             app.add_plugins((
                 bevy_app::TaskPoolPlugin::default(),
                 bevy_time::TimePlugin,
-                vmux_command::CommandRuntimePlugin,
+                vmux_feature::command::CommandRuntimePlugin,
             ))
             .add_plugins(KeyPlugin)
             .add_message::<FileStatusPicked>()

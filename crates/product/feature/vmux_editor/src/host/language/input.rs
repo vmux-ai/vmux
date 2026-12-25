@@ -103,9 +103,9 @@ fn request_definition(
 
 fn open_command_palette(
     trigger: On<UiEvent<FileEditorCommandPaletteRequest>>,
-    mut command_invocations: MessageWriter<vmux_command::CommandInvocation>,
+    mut command_invocations: MessageWriter<vmux_feature::command::CommandInvocation>,
 ) {
-    command_invocations.write(vmux_command::CommandInvocation::new(
+    command_invocations.write(vmux_feature::command::CommandInvocation::new(
         trigger.event().page,
         "command_bar_open",
     ));

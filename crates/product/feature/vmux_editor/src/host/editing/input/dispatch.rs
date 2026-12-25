@@ -1,8 +1,8 @@
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
 use vmux_api::editor::KeymapKind;
-use vmux_command::CommandInvocation;
 use vmux_ecs::event::FileViewMode;
+use vmux_feature::command::CommandInvocation;
 
 #[cfg(test)]
 use super::syntax::ParsedFixtureRequest;

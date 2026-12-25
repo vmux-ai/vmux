@@ -9,8 +9,8 @@ use bevy::reflect::{FromReflect, TypeRegistry, serde::TypedReflectDeserializer};
 use bevy::window::{PrimaryWindow, Window};
 use bevy_cef::prelude::HostWindow;
 use serde::de::DeserializeSeed;
-use vmux_command::{CommandInvocation, CommandPlugin};
 use vmux_ecs::{PageOpenRequest, UiEvent};
+use vmux_feature::command::{CommandInvocation, CommandRuntimePlugin};
 
 #[test]
 fn tab_mcp_definition_dispatches_to_the_typed_request() {
@@ -18,7 +18,7 @@ fn tab_mcp_definition_dispatches_to_the_typed_request() {
         .commands
         .iter()
         .cloned()
-        .map(vmux_command::CommandDefinition::from)
+        .map(vmux_feature::command::CommandDefinition::from)
         .collect::<Vec<_>>();
     let tools = definitions
         .iter()
@@ -556,7 +556,7 @@ fn command_test_app() -> App {
         vmux_ecs::UiIpcPlugin,
         vmux_ecs::agent::AgentRequestDispatchPlugin,
         vmux_feature::RegistryPlugin,
-        CommandPlugin,
+        CommandRuntimePlugin,
     ));
     app
 }

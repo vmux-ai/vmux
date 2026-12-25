@@ -1,4 +1,5 @@
 use super::*;
+use crate::command::CommandDefinition;
 use vmux_api::input::KeyClaimsUiState;
 
 struct KeymapFixture;
@@ -45,27 +46,23 @@ impl KeymapFixture {
 
     fn space_keymap() -> Keymap {
         let definitions = vec![
-            crate::CommandDefinition::new("space_next", "Next Space", "Layout > Space")
+            CommandDefinition::new("space_next", "Next Space", "Layout > Space")
                 .hidden()
                 .direct_when("ArrowDown", Some("spaces"))
                 .direct_when("Ctrl+n", Some("spaces"))
                 .direct_when("Ctrl+j", Some("spaces")),
-            crate::CommandDefinition::new("space_previous", "Previous Space", "Layout > Space")
+            CommandDefinition::new("space_previous", "Previous Space", "Layout > Space")
                 .hidden()
                 .direct_when("ArrowUp", Some("spaces"))
                 .direct_when("Ctrl+p", Some("spaces"))
                 .direct_when("Ctrl+k", Some("spaces")),
-            crate::CommandDefinition::new("space_attach", "Open Selected Space", "Layout > Space")
+            CommandDefinition::new("space_attach", "Open Selected Space", "Layout > Space")
                 .hidden()
                 .direct_when("Enter", Some("spaces")),
-            crate::CommandDefinition::new(
-                "space_delete",
-                "Delete Selected Space",
-                "Layout > Space",
-            )
-            .hidden()
-            .direct_when("Delete", Some("spaces"))
-            .direct_when("Backspace", Some("spaces")),
+            CommandDefinition::new("space_delete", "Delete Selected Space", "Layout > Space")
+                .hidden()
+                .direct_when("Delete", Some("spaces"))
+                .direct_when("Backspace", Some("spaces")),
         ];
         Keymap::defaults_with(&definitions)
     }
@@ -282,7 +279,7 @@ fn web_code_round_trips_through_resolve_key() {
         "F12",
     ] {
         let key = ResolvedKey::parse(name).expect("table key resolves").key;
-        assert_eq!(KeymapFixture::combo(key).web_code(), name);
+        assert_eq!(KeymapFixture::combo(key).code(), name);
     }
 }
 

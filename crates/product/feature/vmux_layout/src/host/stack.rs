@@ -37,7 +37,7 @@ impl Plugin for StackPlugin {
     fn build(&self, app: &mut App) {
         #[cfg(test)]
         app.add_plugins(FeaturePlugin::new(crate::Feature::MANIFEST));
-        app.add_plugins(vmux_command::CommandMessagePlugin {
+        app.add_plugins(vmux_feature::command::CommandMessagePlugin {
             registrations: &[OpenCommandRequest::COMMAND_MESSAGE],
         })
         .add_message::<OpenRequest>()

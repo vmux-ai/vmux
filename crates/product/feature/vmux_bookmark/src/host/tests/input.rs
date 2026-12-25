@@ -99,16 +99,16 @@ fn command_id_dispatches_the_typed_bookmark_folder_request() {
         MinimalPlugins,
         vmux_feature::RegistryPlugin,
         FeaturePlugin::new(crate::Feature::MANIFEST),
-        vmux_command::CommandRuntimePlugin,
-        vmux_command::CommandMessagePlugin {
+        vmux_feature::command::CommandRuntimePlugin,
+        vmux_feature::command::CommandMessagePlugin {
             registrations: &[CreateFolderRequest::COMMAND_MESSAGE],
         },
     ))
     .add_message::<CreateFolderRequest>();
     let caller = app.world_mut().spawn_empty().id();
     app.world_mut()
-        .resource_mut::<Messages<vmux_command::CommandInvocation>>()
-        .write(vmux_command::CommandInvocation::new(
+        .resource_mut::<Messages<vmux_feature::command::CommandInvocation>>()
+        .write(vmux_feature::command::CommandInvocation::new(
             caller,
             "bookmark_new_folder",
         ));

@@ -1,10 +1,10 @@
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
 use std::collections::BTreeMap;
-use vmux_command::{CommandBindingPlugin, CommandDispatch};
 use vmux_ecs::page::HostedUiPlugin;
 use vmux_ecs::page_open::{OpenPolicy, OpenRequest};
 use vmux_ecs::{UiEvent, UiIpcEventPlugin, UiState};
+use vmux_feature::command::{CommandBindingPlugin, CommandDispatch};
 #[cfg(test)]
 use vmux_feature::manifest::FeaturePlugin;
 
@@ -82,7 +82,7 @@ pub(super) struct SettingsViewState {
     pub(super) errors: BTreeMap<String, String>,
 }
 
-#[vmux_command::command]
+#[vmux_feature::command::command]
 struct OpenSettingsBinding;
 
 fn issue_open_settings(
@@ -383,7 +383,7 @@ mod page_open_tests {
         let mut app = App::new();
         app.add_plugins((
             (bevy_app::TaskPoolPlugin::default(), bevy_time::TimePlugin),
-            vmux_command::CommandRuntimePlugin,
+            vmux_feature::command::CommandRuntimePlugin,
             StatePlugin,
         ))
         .add_message::<SettingsSaveRequest>()
@@ -394,7 +394,7 @@ mod page_open_tests {
         let caller = app.world_mut().spawn_empty().id();
         for _ in 0..3 {
             app.world_mut()
-                .write_message(vmux_command::CommandInvocation::new(
+                .write_message(vmux_feature::command::CommandInvocation::new(
                     caller,
                     "open_settings",
                 ));

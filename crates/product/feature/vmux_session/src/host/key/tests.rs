@@ -2,8 +2,8 @@ use super::*;
 use crate::event::{ChatComposerEffect, ModelOptionEntry, ModelState};
 use crate::state::ChatUiState;
 use bevy_time::TimePlugin;
-use vmux_command::CommandInvocation;
 use vmux_ecs::UiStateWrite;
+use vmux_feature::command::CommandInvocation;
 
 #[derive(Resource, Default)]
 struct ListSelections(Vec<(Entity, ChatListKind, u32)>);

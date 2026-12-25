@@ -17,7 +17,7 @@ pub(super) struct FocusPlugin;
 
 impl Plugin for FocusPlugin {
     fn build(&self, app: &mut App) {
-        app.add_plugins(vmux_command::CommandMessagePlugin {
+        app.add_plugins(vmux_feature::command::CommandMessagePlugin {
             registrations: &[FocusRequest::COMMAND_MESSAGE, MoveRequest::COMMAND_MESSAGE],
         })
         .add_message::<FocusRequest>()

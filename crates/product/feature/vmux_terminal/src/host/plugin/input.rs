@@ -3,10 +3,10 @@ use std::time::{Duration, Instant};
 use bevy::{ecs::system::SystemParam, input::keyboard::Key, prelude::*};
 use vmux_api::input::KeyStroke;
 use vmux_api::protocol::{ClientMessage, CopyModeKey, ProcessId};
-use vmux_command::{ChordLookup, CommandInvocation, Keymap};
 use vmux_ecs::service::ServiceRequest;
 use vmux_ecs::time::Clock;
 use vmux_ecs::{JobWake, PageMetadata};
+use vmux_feature::command::{ChordLookup, CommandInvocation, Keymap};
 use vmux_layout::pane::SynchronizePanes;
 use vmux_layout::tab::TabHierarchy;
 
@@ -374,7 +374,7 @@ fn term_key(
 mod tests {
     use super::*;
     use vmux_api::input::KeyModifiers;
-    use vmux_command::CommandDefinition;
+    use vmux_feature::command::CommandDefinition;
 
     #[test]
     fn web_terminal_shortcuts_emit_command_before_pty_input() {
@@ -439,23 +439,23 @@ mod tests {
     fn web_terminal_repeatable_chord_stays_armed_and_cancels_on_escape() {
         let mut keymap = Keymap::defaults();
         keymap.register(["select_pane_left", "close_pane"]);
-        let leader = vmux_command::KeyCombo::parse("Ctrl+b").unwrap();
+        let leader = vmux_feature::command::KeyCombo::parse("Ctrl+b").unwrap();
         keymap.extend(
-            vmux_command::Source::Default,
+            vmux_feature::command::Source::Default,
             [
-                vmux_command::Binding {
-                    shortcut: vmux_command::Shortcut::Chord(
+                vmux_feature::command::Binding {
+                    shortcut: vmux_feature::command::Shortcut::Chord(
                         leader,
-                        vmux_command::KeyCombo::parse("h").unwrap(),
+                        vmux_feature::command::KeyCombo::parse("h").unwrap(),
                     ),
                     command: "select_pane_left".into(),
                     when: None,
                     repeatable: true,
                 },
-                vmux_command::Binding {
-                    shortcut: vmux_command::Shortcut::Chord(
+                vmux_feature::command::Binding {
+                    shortcut: vmux_feature::command::Shortcut::Chord(
                         leader,
-                        vmux_command::KeyCombo::parse("x").unwrap(),
+                        vmux_feature::command::KeyCombo::parse("x").unwrap(),
                     ),
                     command: "close_pane".into(),
                     when: None,
@@ -538,7 +538,7 @@ mod tests {
                 Terminal,
                 TerminalShortcutState {
                     pending_prefix: Some((
-                        vmux_command::KeyCombo::parse("Ctrl+b").unwrap(),
+                        vmux_feature::command::KeyCombo::parse("Ctrl+b").unwrap(),
                         std::time::Instant::now(),
                     )),
                     repeating: true,

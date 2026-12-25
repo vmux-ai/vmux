@@ -7,8 +7,8 @@ use bevy::ecs::message::Messages;
 use bevy::input::keyboard::KeyCode;
 use std::time::Duration;
 use vmux_api::input::KeyModifiers;
-use vmux_command::{Binding, CommandInvocation, KeyCombo, Modifiers, Shortcut, Source};
 use vmux_ecs::{Active, WindowFullscreen};
+use vmux_feature::command::{Binding, CommandInvocation, KeyCombo, Modifiers, Shortcut, Source};
 
 struct Keyboard {
     app: App,

@@ -1,47 +1,33 @@
-#![cfg_attr(feature = "ui", allow(non_snake_case))]
-
-pub use core::{
-    BindCommands, Binding, ChordLookup, ChordMatch, CommandBindingPlugin,
-    CommandBindingRegistration, CommandDefinition, CommandDispatch, CommandInvocation, CommandMcp,
-    CommandMessage, CommandMessageBinding, CommandMessagePlugin, CommandMessageRegistration,
-    CommandRuntimePlugin, CommandShortcut, DispatchCommandInvocations, KeyCombo, KeyContext,
-    Keymap, KeymapTable, KeymapView, LocalizedCommandName, Modifiers, ReadCommandRequests,
-    ResolvedKey, ResolvedLocale, Shortcut, Source, When, WriteCommandBarSnapshots,
-    WriteCommandRequests,
-};
 #[cfg(feature = "host")]
 pub use host::{
-    AgentInvokeCommand, ClaimedUrl, CommandBar, CommandBarContextSnapshot, CommandBarDismiss,
-    CommandBarNativeSize, CommandBarOpenProjection, CommandBarOpenRequest, CommandBarPagesSnapshot,
-    CommandBarPanelActive, CommandBarPlugin, CommandBarProjectRoots, CommandBarProjector,
-    CommandBarState, CommandBarWorkDirectory, CommandBarWorkSnapshot, CommandBarWorkspaceSnapshot,
-    CommandPlugin, CommandToolPlugin, ContributedAgentModels, ContributedAgentModes,
-    ContributedCommand, ContributedPage, ContributedPromptUrl, PendingCommandBarReveal,
-    RegisteredPage, WriteCommandBarRequests,
+    AgentInvokeCommand, CommandBar, CommandBarNativeSize, CommandBarPanelActive, CommandBarPlugin,
+    CommandPlugin, CommandToolPlugin, PendingCommandBarReveal, WriteCommandBarRequests,
 };
-pub use palette_surface::CommandPaletteSurface;
+pub use vmux_api::command_bar::CommandPaletteSurface;
+pub use vmux_feature::command::{
+    __private, BindCommands, Binding, ChordLookup, ChordMatch, ClaimedUrl,
+    CommandBarContextSnapshot, CommandBarDismiss, CommandBarOpenProjection, CommandBarOpenRequest,
+    CommandBarPagesSnapshot, CommandBarProjectRoots, CommandBarProjector, CommandBarState,
+    CommandBarWorkDirectory, CommandBarWorkSnapshot, CommandBarWorkspaceSnapshot,
+    CommandBindingPlugin, CommandBindingRegistration, CommandDefinition, CommandDispatch,
+    CommandInvocation, CommandInvocationError, CommandMcp, CommandMessage, CommandMessageBinding,
+    CommandMessagePlugin, CommandMessageRegistration, CommandRuntimePlugin, CommandShortcut,
+    ContributedAgentModels, ContributedAgentModes, ContributedCommand, ContributedPage,
+    ContributedPromptUrl, DispatchCommandInvocations, KeyCombo, KeyContext, Keymap, KeymapTable,
+    KeymapView, LocalizedCommandName, Modifiers, ReadCommandRequests, RegisteredPage, ResolvedKey,
+    ResolvedLocale, Shortcut, SortedContributedPages, Source, When, WriteCommandBarSnapshots,
+    WriteCommandRequests, command,
+};
 #[cfg(feature = "ui")]
-pub use ui::{CommandBarPanel, CommandBarUi, CommandPalette, PaletteProps, ResultRow};
-pub use vmux_macro::command;
-
-#[doc(hidden)]
-pub mod __private {
-    pub use crate::core::CommandMessageRegistration;
-    pub use serde_json;
-}
+pub use vmux_ui::command_bar::{
+    CommandBarPanel, CommandBarUi, CommandPalette, PaletteProps, ResultRow,
+};
 
 extern crate self as vmux_command;
 
 #[cfg(feature = "host")]
 #[vmux_feature::manifest]
 pub struct Feature;
-
-#[cfg(feature = "ui")]
-mod ui;
-
-mod palette_surface;
-
-mod core;
 
 #[cfg(feature = "host")]
 mod host;

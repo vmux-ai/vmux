@@ -1,23 +1,14 @@
-pub(crate) use crate::core::{definition, shortcut};
 pub use bundle::CommandBar;
 pub use command_bar::{
-    CommandBarDismiss, CommandBarNativeSize, CommandBarOpenRequest, CommandBarPanelActive,
-    CommandBarPlugin, PendingCommandBarReveal, WriteCommandBarRequests,
+    CommandBarNativeSize, CommandBarPanelActive, CommandBarPlugin, PendingCommandBarReveal,
+    WriteCommandBarRequests,
 };
-pub use payload::{CommandBarOpenProjection, CommandBarProjector};
 pub use plugin::CommandPlugin;
-pub use snapshot::{
-    ClaimedUrl, CommandBarContextSnapshot, CommandBarPagesSnapshot, CommandBarProjectRoots,
-    CommandBarState, CommandBarWorkDirectory, CommandBarWorkSnapshot, CommandBarWorkspaceSnapshot,
-    ContributedAgentModels, ContributedAgentModes, ContributedCommand, ContributedPage,
-    ContributedPromptUrl, RegisteredPage,
-};
-pub use tool::AgentInvokeCommand;
-pub use tool::CommandToolPlugin;
+pub use tool::{AgentInvokeCommand, CommandToolPlugin};
+
 mod plugin;
 
 mod bundle;
 mod command_bar;
-mod payload;
 mod snapshot;
 mod tool;

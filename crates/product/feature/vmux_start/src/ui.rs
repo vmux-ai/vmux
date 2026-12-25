@@ -10,7 +10,7 @@ use vmux_ui::components::prompt::PromptConfirmation;
 use vmux_ui::hooks::use_theme;
 use vmux_ui::i18n::translate;
 
-use vmux_command::{CommandBarUi, CommandPalette, CommandPaletteSurface};
+use vmux_ui::command_bar::{CommandBarUi, CommandPalette, CommandPaletteSurface};
 
 #[cfg(feature = "host")]
 #[vmux_page::page(

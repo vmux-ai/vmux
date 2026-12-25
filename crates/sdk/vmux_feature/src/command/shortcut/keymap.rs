@@ -5,7 +5,7 @@ use serde::ser::SerializeStruct;
 use vmux_api::input::{ClaimedKey, KeyClaimsUiState};
 
 use super::{KeyCombo, KeyContext, Shortcut, When};
-use crate::core::definition::CommandDefinition;
+use crate::command::definition::CommandDefinition;
 
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct KeymapTable {

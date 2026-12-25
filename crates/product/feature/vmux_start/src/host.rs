@@ -8,19 +8,19 @@ use bevy_ecs::system::SystemParam;
 use vmux_api::chat::SlashCommand;
 use vmux_api::command_bar::{CommandBarOpenEvent, CommandBarPromptContext, OpenId};
 use vmux_api::open_target::OpenTarget;
-use vmux_command::{
+use vmux_ecs::PageMetadata;
+use vmux_ecs::{KeyboardOwner, PagePresented, UiPageReady};
+use vmux_feature::command::{
     ClaimedUrl, CommandBarContextSnapshot, CommandBarPagesSnapshot, CommandBarProjectRoots,
     CommandBarWorkSnapshot, ContributedAgentModels, ContributedAgentModes, ContributedCommand,
     ContributedPage,
 };
-use vmux_command::{CommandBarOpenProjection, CommandBarProjector};
-use vmux_ecs::PageMetadata;
-use vmux_ecs::{KeyboardOwner, PagePresented, UiPageReady};
+use vmux_feature::command::{CommandBarOpenProjection, CommandBarProjector};
 use vmux_feature::manifest::FeaturePlugin;
 use vmux_i18n::Locale;
 
-use vmux_command::ResolvedLocale;
 use vmux_ecs::launcher::{HostsLauncher, InlineTransitionRequested};
+use vmux_feature::command::ResolvedLocale;
 use vmux_layout::tab::{Tab, TabWorkspace, TabWorktree};
 use vmux_layout::workspace_snapshot::TabGather;
 
@@ -86,7 +86,7 @@ struct CommandBarFocusRequested {
 
 #[derive(SystemParam)]
 struct LauncherTabContext<'w, 's> {
-    directories: Query<'w, 's, Ref<'static, vmux_command::CommandBarWorkDirectory>>,
+    directories: Query<'w, 's, Ref<'static, vmux_feature::command::CommandBarWorkDirectory>>,
     parents: Query<'w, 's, &'static ChildOf>,
     tabs: Query<
         'w,
@@ -456,16 +456,17 @@ fn mark_launcher(
 ) {
     for (entity, meta, hosts_page, launcher, synced, transitioning) in starts.iter() {
         if hosts_page && meta.url.starts_with(StartPlugin::url()) && !launcher {
-            commands
-                .entity(entity)
-                .try_insert((HostsLauncher, vmux_command::CommandBarState::default()));
+            commands.entity(entity).try_insert((
+                HostsLauncher,
+                vmux_feature::command::CommandBarState::default(),
+            ));
         } else if !meta.url.starts_with(StartPlugin::url())
             && (launcher || synced)
             && !transitioning
         {
             commands.entity(entity).remove::<(
                 HostsLauncher,
-                vmux_command::CommandBarState,
+                vmux_feature::command::CommandBarState,
                 StartWorkSynced,
                 GitProjection,
                 ProjectRowsProjection,

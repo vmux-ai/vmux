@@ -1,0 +1,42 @@
+pub use bar::{
+    ClaimedUrl, CommandBarContextSnapshot, CommandBarDismiss, CommandBarOpenRequest,
+    CommandBarPagesSnapshot, CommandBarProjectRoots, CommandBarState, CommandBarWorkDirectory,
+    CommandBarWorkSnapshot, CommandBarWorkspaceSnapshot, ContributedAgentModels,
+    ContributedAgentModes, ContributedCommand, ContributedPage, ContributedPromptUrl,
+    RegisteredPage, SortedContributedPages,
+};
+pub use binding_plugin::CommandBindingPlugin;
+pub use definition::{
+    CommandDefinition, CommandDispatch, CommandInvocation, CommandInvocationError, CommandMcp,
+    CommandShortcut, CommandToolbar,
+};
+pub use descriptor::LocalizedCommandName;
+pub use locale::ResolvedLocale;
+pub use message_plugin::CommandMessagePlugin;
+pub use projector::{CommandBarOpenProjection, CommandBarProjector};
+pub use runtime::{
+    BindCommands, CommandBindingRegistration, CommandMessage, CommandMessageBinding,
+    CommandMessageRegistration, CommandRuntimePlugin, DispatchCommandInvocations,
+    ReadCommandRequests, WriteCommandBarSnapshots, WriteCommandRequests,
+};
+pub use shortcut::{
+    Binding, ChordLookup, ChordMatch, KeyCombo, KeyContext, Keymap, KeymapTable, KeymapView,
+    Modifiers, ResolvedKey, Shortcut, Source, When,
+};
+pub use vmux_macro::command;
+
+#[doc(hidden)]
+pub mod __private {
+    pub use crate::command::CommandMessageRegistration;
+    pub use serde_json;
+}
+
+mod bar;
+mod binding_plugin;
+mod definition;
+mod descriptor;
+mod locale;
+mod message_plugin;
+mod projector;
+mod runtime;
+mod shortcut;

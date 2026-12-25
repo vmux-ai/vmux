@@ -1,8 +1,10 @@
 use bevy_app::{App, Plugin};
 use bevy_ecs::prelude::{Commands, Entity, In};
-use vmux_feature::FeatureBindingPlugin;
 
-use super::definition::{CommandBindingRegistration, CommandDefinition, RegisteredCommandBinding};
+use crate::FeatureBindingPlugin;
+
+use super::definition::CommandDefinition;
+use super::runtime::{CommandBindingRegistration, RegisteredCommandBinding};
 
 pub struct CommandBindingPlugin {
     pub registrations: &'static [CommandBindingRegistration],

@@ -1,3 +1,8 @@
+use crate::components::composer::{PROMPT_INPUT_ID, PromptFocus};
+use crate::components::composer_bar::ComposerChip;
+use crate::components::project_picker::ProjectPick;
+use crate::hooks::send;
+use crate::i18n::translate;
 use dioxus::prelude::*;
 use vmux_api::command_bar::{
     CommandPaletteAgentMenuToggleRequest, CommandPaletteBranchMenuToggleRequest,
@@ -5,11 +10,6 @@ use vmux_api::command_bar::{
     CommandPaletteModelMenuToggleRequest, CommandPalettePermissionMenuToggleRequest,
     CommandPaletteProjectMenuToggleRequest, OpenId,
 };
-use vmux_ui::components::composer::{PROMPT_INPUT_ID, PromptFocus};
-use vmux_ui::components::composer_bar::ComposerChip;
-use vmux_ui::components::project_picker::ProjectPick;
-use vmux_ui::hooks::send;
-use vmux_ui::i18n::translate;
 
 pub(super) struct ComposerChips {
     pub(super) agent: ComposerChip,

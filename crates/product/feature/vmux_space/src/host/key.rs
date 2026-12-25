@@ -1,9 +1,9 @@
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
-#[cfg(test)]
-use vmux_command::CommandRuntimePlugin;
-use vmux_command::{CommandBindingPlugin, CommandDispatch};
 use vmux_ecs::UiStateWrite;
+#[cfg(test)]
+use vmux_feature::command::CommandRuntimePlugin;
+use vmux_feature::command::{CommandBindingPlugin, CommandDispatch};
 #[cfg(test)]
 use vmux_feature::manifest::FeaturePlugin;
 
@@ -32,16 +32,16 @@ impl Plugin for SpaceKeyPlugin {
     }
 }
 
-#[vmux_command::command]
+#[vmux_feature::command::command]
 struct SpaceNextBinding;
 
-#[vmux_command::command]
+#[vmux_feature::command::command]
 struct SpacePreviousBinding;
 
-#[vmux_command::command]
+#[vmux_feature::command::command]
 struct SpaceAttachBinding;
 
-#[vmux_command::command]
+#[vmux_feature::command::command]
 struct SpaceDeleteBinding;
 
 fn select_next(
@@ -147,7 +147,7 @@ fn delete_selected(
 mod tests {
     use super::*;
     use crate::event::{SpaceRow, SpacesListEvent};
-    use vmux_command::CommandInvocation;
+    use vmux_feature::command::CommandInvocation;
 
     struct Keyboard;
 

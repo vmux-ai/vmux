@@ -9,7 +9,7 @@ impl Plugin for PaneCommandPlugin {
     fn build(&self, app: &mut App) {
         #[cfg(test)]
         app.add_plugins(FeaturePlugin::new(crate::Feature::MANIFEST));
-        app.add_plugins(vmux_command::CommandMessagePlugin {
+        app.add_plugins(vmux_feature::command::CommandMessagePlugin {
             registrations: &[
                 OpenRequest::COMMAND_MESSAGE,
                 CloseRequest::COMMAND_MESSAGE,
@@ -39,7 +39,7 @@ pub enum PaneArrangement {
     MirrorVertical,
 }
 
-#[vmux_command::command(
+#[vmux_feature::command::command(
     direction = {
         "open_in_pane_top" => PaneDirection::Top,
         "open_in_pane_right" => PaneDirection::Right,
@@ -57,11 +57,11 @@ pub struct OpenRequest {
     pub url: Option<String>,
 }
 
-#[vmux_command::command("close_pane")]
+#[vmux_feature::command::command("close_pane")]
 #[derive(Message, Clone, Copy, Debug, PartialEq, Eq)]
 pub struct CloseRequest;
 
-#[vmux_command::command(
+#[vmux_feature::command::command(
     "toggle_pane" => Self { direction: None, last: false },
     "select_pane_left" => Self { direction: Some(PaneDirection::Left), last: false },
     "select_pane_right" => Self { direction: Some(PaneDirection::Right), last: false },
@@ -91,7 +91,7 @@ impl FocusRequest {
     }
 }
 
-#[vmux_command::command(
+#[vmux_feature::command::command(
     "swap_pane_prev" => Self(PaneArrangement::SwapPrevious),
     "swap_pane_next" => Self(PaneArrangement::SwapNext),
     "rotate_forward" => Self(PaneArrangement::RotateForward),
@@ -103,7 +103,7 @@ impl FocusRequest {
 #[derive(Message, Clone, Copy, Debug, PartialEq, Eq)]
 pub struct ArrangeRequest(pub PaneArrangement);
 
-#[vmux_command::command(
+#[vmux_feature::command::command(
     "equalize_pane_size" => Self::equalize(),
     "resize_pane_left" => Self::direction(PaneDirection::Left),
     "resize_pane_right" => Self::direction(PaneDirection::Right),
@@ -127,6 +127,6 @@ impl ResizeRequest {
     }
 }
 
-#[vmux_command::command("zoom_pane")]
+#[vmux_feature::command::command("zoom_pane")]
 #[derive(Message, Clone, Copy, Debug, PartialEq, Eq)]
 pub struct ToggleZoomRequest;

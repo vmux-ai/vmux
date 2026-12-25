@@ -1,11 +1,11 @@
 use std::path::PathBuf;
 
 use bevy::prelude::*;
-use vmux_command::{CommandBarDismiss, CommandInvocation, ResolvedLocale};
 use vmux_ecs::terminal::{TerminalSpawnRequest, TerminalSpawnTarget};
 use vmux_ecs::{
     CommandBarContribution, CommandBarContributionActivated, CommandBarQueryChanged, PageMetadata,
 };
+use vmux_feature::command::{CommandBarDismiss, CommandInvocation, ResolvedLocale};
 use vmux_layout::stack::FocusedStack;
 use vmux_ui::i18n::Locale;
 

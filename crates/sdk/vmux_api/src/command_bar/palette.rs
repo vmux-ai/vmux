@@ -126,3 +126,16 @@ pub struct CommandPaletteProjection {
     pub start_prompt_mode: bool,
     pub mode: PaletteMode,
 }
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum CommandPaletteSurface {
+    #[default]
+    Modal,
+    Start,
+}
+
+impl CommandPaletteSurface {
+    pub const fn is_start(self) -> bool {
+        matches!(self, Self::Start)
+    }
+}

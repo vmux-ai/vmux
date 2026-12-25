@@ -39,7 +39,7 @@ impl Plugin for WindowLayoutPlugin {
         app.add_plugins((
             LayoutSpawnPlugin,
             WindowShellPlugin,
-            vmux_command::CommandMessagePlugin {
+            vmux_feature::command::CommandMessagePlugin {
                 registrations: &[
                     MinimizeWindowRequest::COMMAND_MESSAGE,
                     NewWindowRequest::COMMAND_MESSAGE,
@@ -111,19 +111,19 @@ impl FocusedWindow<'_, '_> {
     }
 }
 
-#[vmux_command::command("minimize_window")]
+#[vmux_feature::command::command("minimize_window")]
 #[derive(Message)]
 struct MinimizeWindowRequest;
 
-#[vmux_command::command("new_window")]
+#[vmux_feature::command::command("new_window")]
 #[derive(Message, Clone, Copy, Debug, PartialEq, Eq)]
 pub struct NewWindowRequest;
 
-#[vmux_command::command("close_window")]
+#[vmux_feature::command::command("close_window")]
 #[derive(Message, Clone, Copy, Debug, PartialEq, Eq)]
 pub struct CloseFocusedWindowRequest;
 
-#[vmux_command::command("toggle_fullscreen")]
+#[vmux_feature::command::command("toggle_fullscreen")]
 #[derive(Message, Clone, Copy, Debug, PartialEq, Eq)]
 pub struct ToggleFullscreenRequest;
 

@@ -6,15 +6,15 @@ use inspector::{
 };
 use intercept::{CloseArm, ShortcutCapture, ShortcutInterceptPlugin};
 use std::collections::{BTreeMap, HashMap};
-use vmux_command::{
-    CommandDefinition, KeyCombo, KeyContext, Keymap, Modifiers, ResolvedKey, ResolvedLocale,
-    Shortcut,
-};
 use vmux_ecs::input::NativeKeyInput;
 use vmux_ecs::page::HostedUiPlugin;
 use vmux_ecs::{
     CollectionView, PageOpenSet, PageOpenTask, UiEvent, UiIpcEventPlugin, UiPageReady, UiState,
     UiStatePlugin, UiStateWrite,
+};
+use vmux_feature::command::{
+    CommandDefinition, KeyCombo, KeyContext, Keymap, Modifiers, ResolvedKey, ResolvedLocale,
+    Shortcut,
 };
 use vmux_feature::manifest::FeaturePlugin;
 use vmux_i18n::Locale;
@@ -135,7 +135,8 @@ impl CanonicalBindings<'_, '_> {
         for definition in &self.definitions {
             labels.insert(
                 definition.id.clone(),
-                vmux_command::LocalizedCommandName::from((&*definition, locale.as_str())).0,
+                vmux_feature::command::LocalizedCommandName::from((&*definition, locale.as_str()))
+                    .0,
             );
         }
 

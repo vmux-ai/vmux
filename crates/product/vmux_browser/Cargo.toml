@@ -43,7 +43,7 @@ host = [
 path = "src/lib.rs"
 
 [dependencies]
-vmux_feature = { version = "=0.0.35", path = "../../sdk/vmux_feature", default-features = false, features = ["ecs"] }
+vmux_feature = { version = "=0.0.35", path = "../../sdk/vmux_feature", default-features = false, features = ["ecs", "command"] }
 async-channel = { version = "2", optional = true }
 bevy = { workspace = true, optional = true }
 bevy_app = { workspace = true, optional = true }

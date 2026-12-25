@@ -9,11 +9,11 @@ use vmux_ecs::agent::{
 };
 
 use super::tool::AgentInvokeCommand;
-use crate::host::definition::{
-    CommandDefinition, CommandInvocation, CommandRuntimePlugin, DispatchCommandInvocations,
-};
-use crate::host::shortcut::{KeyCombo, KeyContext, Keymap};
 use crate::host::snapshot::UiStatePlugin;
+use crate::{
+    CommandDefinition, CommandInvocation, CommandRuntimePlugin, DispatchCommandInvocations,
+    KeyCombo, KeyContext, Keymap,
+};
 use vmux_ecs::team::{Agent, Profile, User};
 use vmux_ecs::{DomainSet, PipelinePlugin};
 
@@ -124,8 +124,12 @@ fn invoke(
                 emitted_invocations.push(invocation);
                 emitted_responses.push(request.reply.ok());
             }
-            Err(message) => {
-                emitted_responses.push(request.reply.response(AgentCommandResult::Error(message)));
+            Err(error) => {
+                emitted_responses.push(
+                    request
+                        .reply
+                        .response(AgentCommandResult::Error(error.to_string())),
+                );
             }
         }
     }
@@ -225,7 +229,7 @@ mod tests {
     use vmux_test::{TestDriver, TestJobWake};
 
     use super::*;
-    use crate::host::shortcut::{Binding, Modifiers, Shortcut, Source, When};
+    use crate::{Binding, Modifiers, Shortcut, Source, When};
 
     #[test]
     fn command_settlement_wakes_on_paced_timers_and_then_becomes_idle() {

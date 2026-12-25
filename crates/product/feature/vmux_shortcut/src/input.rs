@@ -5,11 +5,11 @@ use bevy_input::keyboard::{KeyCode, KeyboardInput};
 use bevy_input::{ButtonInput, ButtonState};
 use bevy_window::Window;
 use std::time::{Duration, Instant};
-use vmux_command::{Binding, ChordLookup, Source, When};
-use vmux_command::{KeyCombo, Keymap, Modifiers, Shortcut};
 use vmux_ecs::input::NativeKeyCapture;
 use vmux_ecs::time::{Clock, Deadline, DeadlinePlugin, DeadlineReached};
 use vmux_ecs::{CascadeRemovePlugin, DomainSet, PipelinePlugin};
+use vmux_feature::command::{Binding, ChordLookup, Source, When};
+use vmux_feature::command::{KeyCombo, Keymap, Modifiers, Shortcut};
 use vmux_feature::settings::SettingsSectionPlugin;
 
 use crate::settings::{ResolvedKeyCombo, ResolvedShortcut, ShortcutDef, ShortcutSettings};
@@ -51,7 +51,7 @@ impl Plugin for ShortcutInputPlugin {
 
 fn sync(
     settings: Option<Res<ShortcutSettings>>,
-    definitions: Query<Ref<vmux_command::CommandDefinition>>,
+    definitions: Query<Ref<vmux_feature::command::CommandDefinition>>,
     mut keymap: Single<&mut Keymap>,
 ) {
     let definitions_changed = definitions
@@ -304,7 +304,7 @@ fn sync_prefix_deadline(
 #[derive(SystemParam)]
 struct PrefixDispatch<'w, 's> {
     bindings: Single<'w, 's, (Ref<'static, Keymap>, &'static mut PendingPrefix)>,
-    invocations: MessageWriter<'w, vmux_command::CommandInvocation>,
+    invocations: MessageWriter<'w, vmux_feature::command::CommandInvocation>,
 }
 
 impl PrefixDispatch<'_, '_> {
@@ -341,7 +341,7 @@ impl PrefixDispatch<'_, '_> {
         }
         let prefix_combo = KeyCombo::from(prefix);
         if self.bindings.1.repeating {
-            let mut matched_repeat: Option<vmux_command::ChordMatch> = None;
+            let mut matched_repeat: Option<vmux_feature::command::ChordMatch> = None;
             let mut rearmed_prefix = false;
             for pressed in just_pressed {
                 if *pressed == prefix_combo {
@@ -367,10 +367,11 @@ impl PrefixDispatch<'_, '_> {
                 return true;
             }
             if let Some(matched) = matched_repeat {
-                self.invocations.write(vmux_command::CommandInvocation::new(
-                    caller,
-                    matched.command,
-                ));
+                self.invocations
+                    .write(vmux_feature::command::CommandInvocation::new(
+                        caller,
+                        matched.command,
+                    ));
                 self.bindings.1.accepted = Some((prefix, now));
                 self.bindings.1.repeating = true;
                 return true;
@@ -382,10 +383,11 @@ impl PrefixDispatch<'_, '_> {
             .iter()
             .find_map(|pressed| ChordLookup::from((&*self.bindings.0, prefix_combo, *pressed)).0)
         {
-            self.invocations.write(vmux_command::CommandInvocation::new(
-                caller,
-                matched.command,
-            ));
+            self.invocations
+                .write(vmux_feature::command::CommandInvocation::new(
+                    caller,
+                    matched.command,
+                ));
             if matched.repeatable && self.bindings.0.repeat_timeout_ms > 0 {
                 self.bindings.1.accepted = Some((prefix, now));
                 self.bindings.1.repeating = true;
@@ -479,7 +481,7 @@ fn dispatch(
         {
             prefix
                 .invocations
-                .write(vmux_command::CommandInvocation::new(caller, cmd));
+                .write(vmux_feature::command::CommandInvocation::new(caller, cmd));
             return;
         }
         if !text_entry && prefix.bindings.0.has_chord_prefix(pressed) {
@@ -490,7 +492,7 @@ fn dispatch(
             }) {
                 prefix
                     .invocations
-                    .write(vmux_command::CommandInvocation::new(
+                    .write(vmux_feature::command::CommandInvocation::new(
                         caller,
                         matched.command,
                     ));

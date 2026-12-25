@@ -1,3 +1,4 @@
+#[cfg(not(target_arch = "wasm32"))]
 use std::path::Path;
 
 pub struct UrlPresentation<'a> {
@@ -49,10 +50,10 @@ impl<'a> UrlPresentation<'a> {
             let file = url::Url::parse(&value)
                 .ok()
                 .filter(|url| url.scheme() == "file")
-                .and_then(|url| url.to_file_path().ok());
+                .and_then(|url| Self::file_path(&url));
             let mut decoded = file
                 .as_ref()
-                .map(|path| format!("file://{}", path.to_string_lossy()))
+                .map(|path| format!("file://{path}"))
                 .unwrap_or_else(|| value.clone());
             let mut embedded_file = file.is_some();
             if decoded.chars().any(char::is_control) {
@@ -90,6 +91,21 @@ impl<'a> UrlPresentation<'a> {
 
     pub fn edit(&self, edited: &str) -> String {
         UrlPresentationEditor(self).apply(edited)
+    }
+
+    #[cfg(not(target_arch = "wasm32"))]
+    fn file_path(url: &url::Url) -> Option<String> {
+        url.to_file_path()
+            .ok()
+            .map(|path| path.to_string_lossy().into_owned())
+    }
+
+    #[cfg(target_arch = "wasm32")]
+    fn file_path(url: &url::Url) -> Option<String> {
+        percent_encoding::percent_decode_str(url.path())
+            .decode_utf8()
+            .ok()
+            .map(|path| path.into_owned())
     }
 }
 
@@ -211,7 +227,7 @@ impl SegmentDelimiterEdit<'_> {
             let Some(path) = self.changed.strip_prefix("file://") else {
                 return edited.to_string();
             };
-            let Ok(url) = url::Url::from_file_path(Path::new(path)) else {
+            let Ok(EmbeddedFileUrl(url)) = EmbeddedFileUrl::try_from(path) else {
                 return edited.to_string();
             };
             url.to_string()
@@ -292,6 +308,25 @@ impl SegmentDelimiterEdit<'_> {
         ))
         .map(|url| url.to_string())
         .unwrap_or_else(|_| edited.to_string())
+    }
+}
+
+struct EmbeddedFileUrl(url::Url);
+
+impl TryFrom<&str> for EmbeddedFileUrl {
+    type Error = ();
+
+    #[cfg(not(target_arch = "wasm32"))]
+    fn try_from(path: &str) -> Result<Self, Self::Error> {
+        url::Url::from_file_path(Path::new(path)).map(Self)
+    }
+
+    #[cfg(target_arch = "wasm32")]
+    fn try_from(path: &str) -> Result<Self, Self::Error> {
+        let mut url = url::Url::parse("file:///").map_err(|_| ())?;
+        let segments = path.trim_start_matches('/').split('/');
+        url.path_segments_mut()?.clear().extend(segments);
+        Ok(Self(url))
     }
 }
 

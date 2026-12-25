@@ -3,8 +3,8 @@ use std::cmp::Reverse;
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
 use vmux_api::command_bar::CommandBarPage;
-use vmux_command::{CommandBarWorkDirectory, ContributedPage};
 use vmux_ecs::{Cwd, DomainSet, EntityTarget, LastActivatedAt, PipelinePlugin};
+use vmux_feature::command::{CommandBarWorkDirectory, ContributedPage};
 #[cfg(test)]
 use vmux_session::SessionId;
 use vmux_session::{AgentId, Session};
@@ -152,8 +152,8 @@ fn publish(
 
 #[cfg(test)]
 mod tests {
-    use vmux_command::ContributedPage;
     use vmux_ecs::ProcessId;
+    use vmux_feature::command::ContributedPage;
 
     use super::*;
     #[test]

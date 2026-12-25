@@ -16,7 +16,7 @@ pub(super) struct BreakPanePlugin;
 
 impl Plugin for BreakPanePlugin {
     fn build(&self, app: &mut App) {
-        app.add_plugins(vmux_command::CommandMessagePlugin {
+        app.add_plugins(vmux_feature::command::CommandMessagePlugin {
             registrations: &[BreakPaneRequest::COMMAND_MESSAGE],
         })
         .add_message::<BreakPaneRequest>()
@@ -29,7 +29,7 @@ impl Plugin for BreakPanePlugin {
     }
 }
 
-#[vmux_command::command("break_pane")]
+#[vmux_feature::command::command("break_pane")]
 #[derive(Message, Clone, Copy, Debug, PartialEq, Eq)]
 pub struct BreakPaneRequest;
 

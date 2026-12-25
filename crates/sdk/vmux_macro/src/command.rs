@@ -31,8 +31,8 @@ pub(crate) fn expand(args: TokenStream, input: DeriveInput) -> syn::Result<Token
                 #input
 
                 impl #ident {
-                    pub const COMMAND_MESSAGE: ::vmux_command::CommandMessageRegistration =
-                        ::vmux_command::CommandMessageRegistration::of::<#ident, #owner>();
+                    pub const COMMAND_MESSAGE: ::vmux_feature::command::CommandMessageRegistration =
+                        ::vmux_feature::command::CommandMessageRegistration::of::<#ident, #owner>();
                 }
             })
         }
@@ -47,8 +47,8 @@ pub(crate) fn expand(args: TokenStream, input: DeriveInput) -> syn::Result<Token
                 #input
 
                 impl #ident {
-                    pub const COMMAND_BINDING: ::vmux_command::CommandBindingRegistration =
-                        ::vmux_command::CommandBindingRegistration::of::<#ident, #owner>(
+                    pub const COMMAND_BINDING: ::vmux_feature::command::CommandBindingRegistration =
+                        ::vmux_feature::command::CommandBindingRegistration::of::<#ident, #owner>(
                             #owner::MANIFEST,
                             ::core::option::Option::None,
                         );
@@ -75,11 +75,11 @@ mod tests {
         };
         let output = expand(quote!("close_pane"), input).unwrap().to_string();
 
-        assert!(
-            output.contains("TryFrom < & :: vmux_command :: CommandInvocation > for CloseRequest")
-        );
+        assert!(output.contains(
+            "TryFrom < & :: vmux_feature :: command :: CommandInvocation > for CloseRequest"
+        ));
         assert!(output.contains("invocation . id != \"close_pane\""));
-        assert!(output.contains("pub const COMMAND_MESSAGE : :: vmux_command :: CommandMessageRegistration = :: vmux_command :: CommandMessageRegistration :: of_ids :: < CloseRequest , crate :: Feature > (& [\"close_pane\"])"));
+        assert!(output.contains("pub const COMMAND_MESSAGE : :: vmux_feature :: command :: CommandMessageRegistration = :: vmux_feature :: command :: CommandMessageRegistration :: of_ids :: < CloseRequest , crate :: Feature > (& [\"close_pane\"])"));
         assert!(!output.contains("inventory"));
     }
 
@@ -102,13 +102,13 @@ mod tests {
         assert!(!output.contains("# [command"));
         assert!(output.contains("origin : invocation . caller"));
         assert!(output.contains(
-            "url : invocation . arguments . 0 . get (\"url\") . and_then (| value | :: vmux_command :: __private :: serde_json :: from_value (value . clone ()) . ok ()) ,"
+            "url : invocation . arguments . 0 . get (\"url\") . and_then (| value | :: vmux_feature :: command :: __private :: serde_json :: from_value (value . clone ()) . ok ()) ,"
         ));
         assert!(output.contains(
-            "count : invocation . arguments . 0 . get (\"count\") . and_then (| value | :: vmux_command :: __private :: serde_json :: from_value (value . clone ()) . ok ()) . ok_or (()) ?"
+            "count : invocation . arguments . 0 . get (\"count\") . and_then (| value | :: vmux_feature :: command :: __private :: serde_json :: from_value (value . clone ()) . ok ()) . ok_or (()) ?"
         ));
         assert!(output.contains(
-            "target : invocation . arguments . 0 . get (\"target\") . and_then (| value | :: vmux_command :: __private :: serde_json :: from_value (value . clone ()) . ok ()) . unwrap_or_else (|| PaneTarget :: NewSplit)"
+            "target : invocation . arguments . 0 . get (\"target\") . and_then (| value | :: vmux_feature :: command :: __private :: serde_json :: from_value (value . clone ()) . ok ()) . unwrap_or_else (|| PaneTarget :: NewSplit)"
         ));
         assert!(output.contains("policy : OpenPolicy :: ReplaceStartup"));
     }
@@ -171,10 +171,9 @@ mod tests {
         };
         let output = expand(quote!(decode, "quit"), input).unwrap().to_string();
 
-        assert!(
-            output
-                .contains("TryFrom < & :: vmux_command :: CommandInvocation > for TuiQuitRequest")
-        );
+        assert!(output.contains(
+            "TryFrom < & :: vmux_feature :: command :: CommandInvocation > for TuiQuitRequest"
+        ));
         assert!(!output.contains("COMMAND_MESSAGE"));
         assert!(!output.contains("inventory"));
     }
@@ -201,11 +200,9 @@ mod tests {
             struct OpenSettingsBinding;
         };
         let unit_output = expand(quote!(), unit).unwrap().to_string();
-        assert!(
-            unit_output.contains(
-                "pub const COMMAND_BINDING : :: vmux_command :: CommandBindingRegistration"
-            )
-        );
+        assert!(unit_output.contains(
+            "pub const COMMAND_BINDING : :: vmux_feature :: command :: CommandBindingRegistration"
+        ));
         assert!(unit_output.contains("TryFrom < & str > for OpenSettingsBinding"));
         assert!(!unit_output.contains("FeatureCommandBinding"));
         assert!(!unit_output.contains("CommandBinding for"));
@@ -215,11 +212,9 @@ mod tests {
             struct ChoiceBinding(u32);
         };
         let manual_output = expand(quote!(binding), manual).unwrap().to_string();
-        assert!(
-            manual_output.contains(
-                "pub const COMMAND_BINDING : :: vmux_command :: CommandBindingRegistration"
-            )
-        );
+        assert!(manual_output.contains(
+            "pub const COMMAND_BINDING : :: vmux_feature :: command :: CommandBindingRegistration"
+        ));
         assert!(!manual_output.contains("FeatureCommandBinding"));
         assert!(!manual_output.contains("inventory"));
     }

@@ -1,8 +1,8 @@
 use crate::Terminal;
 use crate::launch::TerminalLaunch;
 use bevy::prelude::*;
-use vmux_command::CommandBarWorkDirectory;
 use vmux_ecs::{CascadeRemovePlugin, DomainSet, PipelinePlugin};
+use vmux_feature::command::CommandBarWorkDirectory;
 
 pub struct SnapshotPlugin;
 

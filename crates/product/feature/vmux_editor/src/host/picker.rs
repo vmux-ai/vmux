@@ -1,5 +1,5 @@
 use vmux_api::command_bar::{CommandBarPick, CommandBarPickRow, CommandBarPicker};
-use vmux_command::CommandBarOpenRequest;
+use vmux_feature::command::CommandBarOpenRequest;
 use vmux_i18n::{Locale, TranslationValue};
 
 use crate::picker::EditorPicker;

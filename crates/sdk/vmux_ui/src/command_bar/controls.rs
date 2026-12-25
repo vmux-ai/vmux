@@ -1,4 +1,9 @@
-use crate::ui::row::ResultRow;
+use crate::command_bar::row::ResultRow;
+use crate::components::prompt_box::{PromptPopup, PromptPopupPlacement};
+use crate::components::prompt_media_options::PromptMediaOptions;
+use crate::hooks::send;
+use crate::i18n::translate;
+use crate::icon::{BuiltinIconView, LineIcon, LineIconView};
 use dioxus::prelude::*;
 use vmux_api::command_bar::{
     CommandBarControl, CommandPaletteActivateRequest, CommandPaletteHighlightRequest,
@@ -6,11 +11,6 @@ use vmux_api::command_bar::{
     CommandPaletteProjection, InvokeRequest, OpenId, PaletteGlyph, PaletteMode,
 };
 use vmux_api::prompt_media::PromptMediaOption;
-use vmux_ui::components::prompt_box::{PromptPopup, PromptPopupPlacement};
-use vmux_ui::components::prompt_media_options::PromptMediaOptions;
-use vmux_ui::hooks::send;
-use vmux_ui::i18n::translate;
-use vmux_ui::icon::{BuiltinIconView, LineIcon, LineIconView};
 
 #[component]
 pub(super) fn PaletteResultsPopup(
