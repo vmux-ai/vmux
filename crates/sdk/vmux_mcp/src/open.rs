@@ -212,15 +212,12 @@ fn submit_create_empty_file(
                     return Err("file creation requires an absolute path".into());
                 }
                 let parent = job.path.parent().ok_or("file path has no parent")?;
-                std::fs::create_dir_all(parent).map_err(|error| error.to_string())?;
+                crate::storage::LocalFs::create_dir_all(parent)
+                    .map_err(|error| error.to_string())?;
                 if cancel.is_canceled() {
                     return Err("file creation canceled".into());
                 }
-                match std::fs::OpenOptions::new()
-                    .write(true)
-                    .create_new(true)
-                    .open(job.path)
-                {
+                match crate::storage::LocalFs::create_new_file(&job.path) {
                     Ok(mut file) => {
                         if !job.initial.is_empty() {
                             file.write_all(&job.initial)

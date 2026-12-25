@@ -72,6 +72,8 @@ mod serde_map;
 #[cfg(feature = "ecs")]
 pub mod settings;
 pub mod snapshot;
+#[cfg(feature = "cache")]
+mod storage;
 #[cfg(feature = "manifest")]
 pub mod __private {
     #[cfg(feature = "ecs")]

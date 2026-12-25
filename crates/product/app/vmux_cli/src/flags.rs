@@ -243,7 +243,9 @@ impl FlagCatalog<'_, '_> {
         });
         if let Some(root) = workspace {
             for group in ["product/feature", "product", "product/app", "sdk"] {
-                let Ok(entries) = std::fs::read_dir(root.join("crates").join(group)) else {
+                let Ok(entries) =
+                    crate::storage::LocalFs::read_dir(root.join("crates").join(group))
+                else {
                     continue;
                 };
                 for entry in entries.flatten() {

@@ -38,5 +38,7 @@ mod host;
 mod inventory;
 #[cfg(feature = "host")]
 mod platform;
+#[cfg(feature = "host")]
+mod storage;
 #[cfg(feature = "ui")]
 pub mod ui;

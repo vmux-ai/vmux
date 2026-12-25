@@ -17,6 +17,7 @@ mod page_fn;
 mod phantom_default;
 mod plugin;
 mod service_message;
+mod storage;
 mod store;
 mod string_id;
 mod system_set;

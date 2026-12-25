@@ -108,7 +108,7 @@ impl TryFrom<PendingHttpExplorer> for RawHttpOutput {
             return Err("URL must start with http:// or https://".to_string());
         }
         let started = Clock::real().now();
-        let mut command = Command::new("curl");
+        let mut command = crate::storage::LocalCommand::command("curl");
         Host::configure_runtime_command(&mut command);
         command.args(["-sS", "-i", "-g", "--max-time", "15", "-X", &method]);
         for line in request.headers_text.lines() {
@@ -274,7 +274,7 @@ impl TryFrom<PsqlQuery> for SqlExplorerOutput {
         {
             return Err("psql backslash meta-commands are not allowed in SQL Explorer".into());
         }
-        let mut command = Command::new("psql");
+        let mut command = crate::storage::LocalCommand::command("psql");
         Host::configure_runtime_command(&mut command);
         command.args([
             "-X",

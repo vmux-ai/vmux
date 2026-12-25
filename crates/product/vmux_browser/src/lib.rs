@@ -120,6 +120,8 @@ mod settings;
 mod snapshot;
 #[cfg(feature = "host")]
 mod state;
+#[cfg(feature = "host")]
+mod storage;
 #[cfg(feature = "tool")]
 mod tool;
 #[cfg(feature = "host")]

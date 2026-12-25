@@ -1,6 +1,5 @@
 use std::io;
 use std::path::{Path, PathBuf};
-use std::process::Command;
 use std::sync::mpsc::{Sender, channel};
 use std::time::{Duration, Instant};
 
@@ -13,7 +12,7 @@ use crate::connection::{ConnectionIssue, ConnectionPlugin};
 use crate::control::ControlPlugin;
 use crate::platform::{Platform, VmPlatform};
 use crate::process::{Lease, Process, ProcessVmEnv, VmEnvConfig};
-use crate::storage::fs::ProcessFs;
+use crate::storage::fs::{LocalCommand, ProcessFs};
 use crate::{Settings, SettingsIo, SettingsPaths};
 
 pub struct EnginePlugin;
@@ -227,7 +226,7 @@ fn initialize(
         commands.entity(entity).insert(published);
         let network = ProcessFs::reserve_loopback_port().and_then(|ssh_port| {
             Process::new(
-                Command::new(process_fs.named_helper(&launcher.0, " - Network")?)
+                LocalCommand::command(process_fs.named_helper(&launcher.0, " - Network")?)
                     .arg("network")
                     .arg(settings.directory.join("settings.ron"))
                     .arg(ssh_port.to_string()),
@@ -519,6 +518,8 @@ fn release(
 
 #[cfg(test)]
 mod tests {
+    use std::process::Command;
+
     use vmux_test::{TestAppExt, TestTempDir};
 
     use super::*;

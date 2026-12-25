@@ -17,3 +17,5 @@ mod platform;
 mod plugin;
 #[cfg(feature = "dx")]
 mod product_dx;
+#[cfg(feature = "runtime")]
+mod storage;

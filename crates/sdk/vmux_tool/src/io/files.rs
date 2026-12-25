@@ -1,5 +1,5 @@
 use std::fmt;
-use std::fs::{Metadata, OpenOptions};
+use std::fs::Metadata;
 use std::io::{ErrorKind, Read, Write};
 use std::path::PathBuf;
 use std::time::SystemTime;
@@ -217,7 +217,7 @@ fn submit_move_path(
                     return Err(format!("move source changed: {}", job.source.display()));
                 }
                 let parent = job.target.parent().ok_or("move target has no parent")?;
-                std::fs::create_dir_all(parent).map_err(|error| error.to_string())?;
+                crate::storage::IoFs::create_dir_all(parent).map_err(|error| error.to_string())?;
                 if cancel.is_canceled() {
                     return Err("path move canceled".into());
                 }
@@ -268,11 +268,7 @@ fn submit_copy(
                 if !job.source.is_absolute() || !job.target.is_absolute() {
                     return Err("copy paths must be absolute".into());
                 }
-                let mut options = OpenOptions::new();
-                options.read(true);
-                Host::apply_nofollow_nonblock(&mut options);
-                let mut source = options
-                    .open(&job.source)
+                let mut source = crate::storage::IoFs::open_nofollow_nonblock(&job.source)
                     .map_err(|error| error.to_string())?;
                 let metadata = source.metadata().map_err(|error| error.to_string())?;
                 if !metadata.is_file()
@@ -285,11 +281,8 @@ fn submit_copy(
                     return Err("file copy exceeds 8589934592 bytes".into());
                 }
                 let parent = job.target.parent().ok_or("copy target has no parent")?;
-                std::fs::create_dir_all(parent).map_err(|error| error.to_string())?;
-                let mut target = OpenOptions::new()
-                    .write(true)
-                    .create_new(true)
-                    .open(&job.target)
+                crate::storage::IoFs::create_dir_all(parent).map_err(|error| error.to_string())?;
+                let mut target = crate::storage::IoFs::create_new_file(&job.target)
                     .map_err(|error| error.to_string())?;
                 let mut partial = PartialTarget(Some(job.target.clone()));
                 let mut bytes = 0_u64;
@@ -344,7 +337,7 @@ struct PartialTarget(Option<PathBuf>);
 impl Drop for PartialTarget {
     fn drop(&mut self) {
         if let Some(path) = self.0.take() {
-            let _ = std::fs::remove_file(path);
+            let _ = crate::storage::IoFs::remove_file(path);
         }
     }
 }
@@ -379,7 +372,7 @@ fn submit_create_directory(
             let result = if cancel.is_canceled() {
                 Err("directory creation canceled".into())
             } else {
-                std::fs::create_dir_all(&path)
+                crate::storage::IoFs::create_dir_all(&path)
                     .map(|()| DirectoryCreated(path))
                     .map_err(|error| error.to_string())
             };

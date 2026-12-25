@@ -1,5 +1,5 @@
 use std::ffi::OsString;
-use std::fs::{FileType, OpenOptions};
+use std::fs::FileType;
 use std::io::{ErrorKind, Read};
 use std::path::{Path, PathBuf};
 
@@ -11,7 +11,6 @@ use vmux_ecs::{JobWake, OperationPolicy, OperationState};
 use vmux_job::{BlockingSubmit, BlockingTaskPlugin, JobSet, Lane};
 
 use super::{CleanupIoData, CleanupIoFilter, PendingIoData, PendingIoFilter};
-use crate::platform::{Host, ToolPlatform};
 
 pub(super) struct FsIoPlugin;
 
@@ -95,10 +94,7 @@ fn submit_read_file(
                 if cancel.is_canceled() {
                     return Err("file read canceled".into());
                 }
-                let mut options = OpenOptions::new();
-                options.read(true);
-                Host::apply_nonblock(&mut options);
-                let mut file = match options.open(&job.path) {
+                let mut file = match crate::storage::IoFs::open_nonblock(&job.path) {
                     Ok(file) => file,
                     Err(error) if error.kind() == ErrorKind::NotFound => {
                         return Ok(FileBytes(None));
@@ -177,7 +173,7 @@ fn submit_read_directory(
         let job = job.clone();
         if submit.spawn_with_cancel(entity, Lane::Short, move |cancel| {
             let result = (|| {
-                let directory = match std::fs::read_dir(&job.path) {
+                let directory = match crate::storage::IoFs::read_dir(&job.path) {
                     Ok(directory) => directory,
                     Err(error) if error.kind() == ErrorKind::NotFound => {
                         return Ok(DirectoryEntries {
@@ -292,7 +288,7 @@ fn submit_write_file(
             } else if job.bytes.len() > 64 * 1024 * 1024 {
                 Err("file write exceeds 67108864 bytes".into())
             } else if let Some(parent) = job.path.parent()
-                && let Err(error) = std::fs::create_dir_all(parent)
+                && let Err(error) = crate::storage::IoFs::create_dir_all(parent)
             {
                 Err(error.to_string())
             } else {
@@ -348,7 +344,7 @@ fn submit_inspect_link(
                 };
                 let target_type = metadata.as_ref().map(|metadata| metadata.file_type());
                 let target = if target_type.is_some_and(|kind| kind.is_symlink()) {
-                    match std::fs::read_link(&job.target) {
+                    match crate::storage::IoFs::read_link(&job.target) {
                         Ok(path) => {
                             let path = if path.is_absolute() {
                                 path
@@ -443,6 +439,7 @@ pub struct ExecutableFacts {
 #[cfg(all(test, unix))]
 mod tests {
     use super::*;
+    use std::fs::OpenOptions;
     use std::os::unix::fs::OpenOptionsExt;
     use std::time::{Duration, Instant};
 

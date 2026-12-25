@@ -1,7 +1,7 @@
 use std::collections::BTreeMap;
 use std::io::{BufReader, Write};
 use std::path::PathBuf;
-use std::process::{ChildStdin, Command, Stdio};
+use std::process::{ChildStdin, Stdio};
 use std::time::Duration;
 
 use crossbeam_channel::{Receiver, bounded};
@@ -73,7 +73,7 @@ impl StdioConnection {
                 (Some(root), false) => root.join(path),
                 _ => path,
             });
-        let mut cmd = Command::new(command);
+        let mut cmd = crate::storage::LocalCommand::command(command);
         cmd.args(args)
             .envs(env)
             .stdin(Stdio::piped())

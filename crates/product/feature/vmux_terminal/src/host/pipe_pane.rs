@@ -1,5 +1,4 @@
 use std::collections::HashMap;
-use std::fs::OpenOptions;
 use std::io::Write;
 use std::path::PathBuf;
 
@@ -103,11 +102,8 @@ fn toggle(
         let (sender, mut receiver) = unbounded_channel::<Vec<u8>>();
         let sink_path = path.clone();
         let task = IoTask::<PipePaneDone>::spawn(async move {
-            let mut file = OpenOptions::new()
-                .create(true)
-                .append(true)
-                .open(&sink_path)
-                .map_err(|err| err.to_string())?;
+            let mut file =
+                crate::storage::LocalFs::open_append(&sink_path).map_err(|err| err.to_string())?;
             while let Some(chunk) = receiver.recv().await {
                 file.write_all(&chunk).map_err(|err| err.to_string())?;
                 file.flush().map_err(|err| err.to_string())?;

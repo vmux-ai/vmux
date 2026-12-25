@@ -45,6 +45,8 @@ mod page_dom_converter;
 mod platform;
 mod registration;
 mod shell;
+#[cfg(feature = "hot-reload")]
+mod storage;
 
 #[cfg(native_webview)]
 mod webview;

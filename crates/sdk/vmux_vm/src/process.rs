@@ -8,7 +8,7 @@ use std::time::{Duration, Instant};
 
 use bevy_ecs::prelude::{Component, Resource};
 
-use crate::storage::fs::ProcessFs;
+use crate::storage::fs::{LocalCommand, ProcessFs};
 use crate::{Settings, SettingsPaths};
 
 #[derive(Resource, Clone, Debug, Default, PartialEq, Eq)]
@@ -124,7 +124,7 @@ pub struct NetworkProxy {
 impl NetworkProxy {
     pub fn run(self) -> io::Result<()> {
         let _lease = Lease::new(&self.settings.directory, "network.lock")?;
-        let mut command = Command::new(Executable::find("gvproxy")?);
+        let mut command = LocalCommand::command(Executable::find("gvproxy")?);
         vmux_job::process::Descriptors::isolate(&mut command)?;
         let paths = SettingsPaths::from(&self.settings);
         let sock = format!("unixgram://{}", paths.network_socket.display());

@@ -217,7 +217,8 @@ fn complete_sync(
                     return Ok(0);
                 }
                 if let Some(parent) = target_path.parent() {
-                    std::fs::create_dir_all(parent).map_err(|error| error.to_string())?;
+                    crate::storage::LocalFs::create_dir_all(parent)
+                        .map_err(|error| error.to_string())?;
                 }
                 vmux_path::AtomicFile::write(&target_path, rendered.as_bytes())
                     .map_err(|error| error.to_string())?;

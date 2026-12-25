@@ -1,4 +1,3 @@
-use std::fs::{self, OpenOptions};
 use std::io::Read;
 use std::path::Path;
 
@@ -13,8 +12,6 @@ use vmux_ecs::watch::{FileWatch, FileWatchEvent, FileWatchPlugin, FileWatchSet};
 use vmux_ecs::{FilePath, UiIpcReady};
 
 use crate::host::{HostedPage, PageScriptRequest};
-#[cfg(native_webview)]
-use crate::platform::{Host, PagePlatform};
 
 const MAX_STYLESHEET_BYTES: u64 = 16 * 1024 * 1024;
 const SWAP_TEMPLATE: &str = include_str!("hot_reload.js");
@@ -136,7 +133,7 @@ fn apply_changes(
         }
         let target_path = path.as_ref();
         let read_result: Result<String, std::io::Error> = (|| {
-            let meta = fs::symlink_metadata(target_path)?;
+            let meta = crate::storage::LocalFs::symlink_metadata(target_path)?;
             if meta.file_type().is_symlink() || !meta.file_type().is_file() {
                 return Err(std::io::Error::new(
                     std::io::ErrorKind::InvalidInput,
@@ -149,11 +146,7 @@ fn apply_changes(
                     "stylesheet exceeds size limit",
                 ));
             }
-            let mut options = OpenOptions::new();
-            options.read(true);
-            #[cfg(native_webview)]
-            Host::apply_regular_read_flags(&mut options);
-            let file = options.open(target_path)?;
+            let file = crate::storage::LocalFs::open_regular_read(target_path)?;
             let opened = file.metadata()?;
             if !opened.file_type().is_file() || opened.len() > MAX_STYLESHEET_BYTES {
                 return Err(std::io::Error::new(

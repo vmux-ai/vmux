@@ -1,5 +1,4 @@
 use std::collections::{BTreeMap, BTreeSet};
-use std::fs;
 use std::path::Path;
 
 use proc_macro2::{Delimiter, TokenStream, TokenTree};
@@ -11,9 +10,9 @@ use syn::{
 
 use super::Workspace;
 use super::env_var::{
-    evaluate_baseline_growth, expr_attrs, has_test_attr, impl_item_attrs, is_double_colon_at,
-    is_path_predecessor, is_punct_at, is_test_only_cfg, item_attrs, load_base_file, parse_baseline,
-    skip_angle_generics, trait_item_attrs, unwrap_expr, walk_production_sources,
+    expr_attrs, has_test_attr, impl_item_attrs, is_double_colon_at, is_path_predecessor,
+    is_punct_at, is_test_only_cfg, item_attrs, skip_angle_generics, trait_item_attrs, unwrap_expr,
+    walk_production_sources,
 };
 
 const BASELINE_REL_PATH: &str = "crates/sdk/vmux_dx/tests/conventions/blocking_io.baseline";
@@ -48,39 +47,25 @@ const FS_FUNCTIONS: &[&str] = &[
 ];
 
 #[test]
-fn production_sources_do_not_add_or_retain_stale_blocking_io_calls() {
+fn production_sources_have_zero_blocking_io_calls() {
     let root = Workspace::current().0;
     let baseline_path = root.join(BASELINE_REL_PATH);
-    let baseline_text = fs::read_to_string(&baseline_path)
-        .unwrap_or_else(|error| panic!("failed to read {}: {error}", baseline_path.display()));
-    let baseline = parse_baseline(&baseline_text).expect("valid blocking_io.baseline");
+    assert!(
+        !baseline_path.exists(),
+        "{} must remain deleted; production blocking I/O calls outside approved storage/platform boundaries are permanently locked at 0 (VMX-1009)",
+        baseline_path.display()
+    );
     let current = collect_workspace_blocking_io_calls(&root);
-    let violations = evaluate_source_ratchet(&current, &baseline);
+    let violations: Vec<String> = current
+        .iter()
+        .map(|(rel, count)| format!("{rel}: found {count} production blocking I/O call(s)"))
+        .collect();
 
     assert!(
         violations.is_empty(),
-        "production sources must not add new blocking `std::fs::*` or `std::process::Command::new` calls or retain stale entries in {BASELINE_REL_PATH} (VMX-1009); route filesystem and process I/O through approved storage/platform/job boundaries:\n{}",
+        "production sources outside approved storage/platform boundaries are permanently locked at 0 blocking `std::fs::*` and `std::process::Command::new` calls (VMX-1009); route filesystem and process I/O through src/storage.rs, src/storage/, or approved boundaries:\n{}",
         violations.join("\n")
     );
-}
-
-#[test]
-fn blocking_io_baseline_is_sorted_valid_and_does_not_grow() {
-    let root = Workspace::current().0;
-    let baseline_path = root.join(BASELINE_REL_PATH);
-    let current_text = fs::read_to_string(&baseline_path)
-        .unwrap_or_else(|error| panic!("failed to read {}: {error}", baseline_path.display()));
-    let current = parse_baseline(&current_text).expect("valid blocking_io.baseline");
-
-    if let Some(base_text) = load_base_file(&root, BASELINE_REL_PATH) {
-        let base = parse_baseline(&base_text).expect("valid base blocking_io.baseline");
-        let added = evaluate_baseline_growth(&current, &base);
-        assert!(
-            added.is_empty(),
-            "do not add or increase entries in {BASELINE_REL_PATH}; this baseline is shrink-only:\n{}",
-            added.join("\n")
-        );
-    }
 }
 
 #[test]
@@ -262,62 +247,6 @@ fn blocking_io_excludes_approved_crates_and_boundary_paths() {
     ] {
         assert!(!is_excluded_path(audited), "expected audited: {audited}");
     }
-}
-
-#[test]
-fn blocking_io_ratchet_rejects_new_stale_and_baseline_growth_and_allows_shrink_and_promotion() {
-    let baseline =
-        parse_baseline("crates/product/vmux_a/src/f.rs|2\ncrates/sdk/vmux_b/src/g.rs|1\n")
-            .expect("valid baseline");
-    assert!(evaluate_source_ratchet(&baseline, &baseline).is_empty());
-
-    let grown = BTreeMap::from([
-        ("crates/product/vmux_a/src/f.rs".to_string(), 3),
-        ("crates/sdk/vmux_b/src/g.rs".to_string(), 1),
-        ("crates/sdk/vmux_c/src/h.rs".to_string(), 1),
-    ]);
-    let grown_violations = evaluate_source_ratchet(&grown, &baseline);
-    assert_eq!(grown_violations.len(), 2);
-    assert!(grown_violations[0].contains("crates/product/vmux_a/src/f.rs"));
-    assert!(grown_violations[1].contains("baseline allows 0"));
-
-    let shrunk_source = BTreeMap::from([("crates/product/vmux_a/src/f.rs".to_string(), 1)]);
-    let stale_violations = evaluate_source_ratchet(&shrunk_source, &baseline);
-    assert_eq!(stale_violations.len(), 2);
-    assert!(stale_violations.iter().all(|v| v.contains("stale")));
-
-    let shrunk_baseline =
-        parse_baseline("crates/product/vmux_a/src/f.rs|1\n").expect("valid shrunk baseline");
-    assert!(evaluate_source_ratchet(&shrunk_source, &shrunk_baseline).is_empty());
-    assert!(evaluate_baseline_growth(&shrunk_baseline, &baseline).is_empty());
-
-    let grown_baseline = parse_baseline(
-        "crates/product/vmux_a/src/f.rs|3\ncrates/sdk/vmux_b/src/g.rs|1\ncrates/sdk/vmux_c/src/h.rs|1\n",
-    )
-    .expect("valid grown baseline");
-    assert_eq!(
-        evaluate_baseline_growth(&grown_baseline, &baseline).len(),
-        2
-    );
-
-    let promoted = parse_baseline("crates/sdk/vmux_a/src/f.rs|2\ncrates/sdk/vmux_b/src/g.rs|1\n")
-        .expect("valid promoted");
-    assert!(evaluate_baseline_growth(&promoted, &baseline).is_empty());
-
-    let promoted_grown =
-        parse_baseline("crates/sdk/vmux_a/src/f.rs|3\ncrates/sdk/vmux_b/src/g.rs|1\n")
-            .expect("valid promoted grown");
-    assert_eq!(
-        evaluate_baseline_growth(&promoted_grown, &baseline).len(),
-        1
-    );
-
-    assert!(
-        parse_baseline("crates/sdk/vmux_b/src/a.rs|1\ncrates/sdk/vmux_a/src/a.rs|1\n").is_err()
-    );
-    assert!(parse_baseline("crates/sdk/vmux_a/src/a.rs|0\n").is_err());
-    assert!(parse_baseline("website/src/a.rs|1\n").is_err());
-    assert!(parse_baseline("crates/sdk/vmux_a/src/a.rs\n").is_err());
 }
 
 fn collect_workspace_blocking_io_calls(root: &Path) -> BTreeMap<String, usize> {
@@ -821,34 +750,4 @@ fn is_fs_io_type_call(orig_type: &str, method: &str) -> bool {
         "OpenOptions" | "DirBuilder" => method == "new",
         _ => false,
     }
-}
-
-fn evaluate_source_ratchet(
-    current: &BTreeMap<String, usize>,
-    baseline: &BTreeMap<String, usize>,
-) -> Vec<String> {
-    let mut violations = Vec::new();
-    for (rel, &count) in current {
-        let allowed = baseline.get(rel).copied().unwrap_or(0);
-        if count > allowed {
-            violations.push(format!(
-                "{rel}: found {count} production blocking I/O call(s), baseline allows {allowed}"
-            ));
-        }
-    }
-    for (rel, &allowed) in baseline {
-        let actual = current.get(rel).copied().unwrap_or(0);
-        if actual < allowed {
-            if actual == 0 {
-                violations.push(format!(
-                    "{rel}: stale baseline entry (baseline allows {allowed}, source has 0); remove from {BASELINE_REL_PATH}"
-                ));
-            } else {
-                violations.push(format!(
-                    "{rel}: stale baseline count (baseline allows {allowed}, source has {actual}); ratchet down to {actual} in {BASELINE_REL_PATH}"
-                ));
-            }
-        }
-    }
-    violations
 }

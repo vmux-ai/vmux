@@ -84,7 +84,7 @@ fn prepare_parent(
             continue;
         }
         let result = match paths.mp4.parent() {
-            Some(path) => std::fs::create_dir_all(path),
+            Some(path) => crate::storage::LocalFs::create_dir_all(path),
             None => Err(io::Error::new(
                 io::ErrorKind::InvalidInput,
                 "recording output parent is unavailable",
@@ -152,7 +152,7 @@ fn publish_gif(
             continue;
         }
         if !windows.contains(vmux_ecs::EntityTargetOps(source.window).entity()) {
-            let _ = std::fs::remove_file(&paths.mp4);
+            let _ = crate::storage::LocalFs::remove_file(&paths.mp4);
             *phase = Phase::Canceled;
             commands
                 .entity(entity)
@@ -175,7 +175,7 @@ fn publish_gif(
                 commands.entity(entity).insert(GifPublished);
             }
             Err(error) => {
-                let _ = std::fs::remove_file(&paths.mp4);
+                let _ = crate::storage::LocalFs::remove_file(&paths.mp4);
                 *phase = Phase::Canceled;
                 commands.entity(entity).insert(Failure(error.to_string()));
             }
@@ -203,9 +203,9 @@ fn measure(
             continue;
         }
         if !windows.contains(vmux_ecs::EntityTargetOps(source.window).entity()) {
-            let _ = std::fs::remove_file(&paths.mp4);
+            let _ = crate::storage::LocalFs::remove_file(&paths.mp4);
             if let Some(gif) = &paths.gif {
-                let _ = std::fs::remove_file(gif);
+                let _ = crate::storage::LocalFs::remove_file(gif);
             }
             *phase = Phase::Canceled;
             commands
@@ -213,7 +213,7 @@ fn measure(
                 .insert(Failure("recording source was retired".into()));
             continue;
         }
-        match std::fs::metadata(&paths.mp4).map(|metadata| metadata.len()) {
+        match crate::storage::LocalFs::metadata(&paths.mp4).map(|metadata| metadata.len()) {
             Ok(bytes) => {
                 commands
                     .entity(entity)
@@ -227,9 +227,9 @@ fn measure(
                 *phase = Phase::Complete;
             }
             Err(error) => {
-                let _ = std::fs::remove_file(&paths.mp4);
+                let _ = crate::storage::LocalFs::remove_file(&paths.mp4);
                 if let Some(gif) = &paths.gif {
-                    let _ = std::fs::remove_file(gif);
+                    let _ = crate::storage::LocalFs::remove_file(gif);
                 }
                 *phase = Phase::Canceled;
                 commands.entity(entity).insert(Failure(error.to_string()));
@@ -266,7 +266,7 @@ fn cleanup(
                 let Some(path) = path else {
                     continue;
                 };
-                if let Err(error) = std::fs::remove_file(path)
+                if let Err(error) = crate::storage::LocalFs::remove_file(path)
                     && error.kind() != io::ErrorKind::NotFound
                 {
                     failure = Some(error);
@@ -274,7 +274,7 @@ fn cleanup(
                 }
             }
             if failure.is_none()
-                && let Err(error) = std::fs::remove_dir(&paths.directory)
+                && let Err(error) = crate::storage::LocalFs::remove_dir(&paths.directory)
                 && error.kind() != io::ErrorKind::NotFound
             {
                 failure = Some(error);

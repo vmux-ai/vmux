@@ -4,6 +4,7 @@ use vmux_ecs::{IoTask, IoTaskPlugin, IoTaskSet, JobWake};
 use crate::{ToolStore, ToolsManifest};
 pub use file::{FileReadRequest, FileReadResult};
 pub use legacy::{LegacyMigrationError, LegacyToolsMigration};
+pub(crate) use local_fs::IoFs;
 pub use local_fs::LocalFs;
 pub use read::{ReadRequest, ReadResult};
 pub use write::{

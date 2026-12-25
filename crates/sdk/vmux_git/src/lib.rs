@@ -259,6 +259,8 @@ mod core;
 mod host;
 #[cfg(feature = "host")]
 mod platform;
+#[cfg(feature = "host")]
+mod storage;
 
 #[cfg(test)]
 mod tests {

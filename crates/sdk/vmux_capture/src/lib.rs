@@ -10,6 +10,8 @@ pub(crate) mod platform;
 pub mod recording;
 #[cfg(feature = "screenshots")]
 pub mod screenshots;
+#[cfg(feature = "recording")]
+mod storage;
 pub mod studio;
 
 #[cfg(feature = "screenshots")]
