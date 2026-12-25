@@ -239,9 +239,7 @@ mod tests {
     use dioxus_html::{EventData, SerializedHtmlEventConverter, SerializedMouseData};
     use std::{cell::RefCell, collections::HashMap, rc::Rc};
     use vmux_api::{BinEvent, UiStateFrame};
-    use vmux_ui::transport::{
-        BytesListener, HostBinding, PageHost, event_listener::EventListenerError,
-    };
+    use vmux_ui::transport::{BytesListener, HostBinding, PageHost};
 
     #[component]
     fn StackCards() -> Element {
@@ -263,25 +261,31 @@ mod tests {
         requests: RefCell<Vec<u64>>,
     }
 
-    impl PageHost for SelectionHost {
-        fn send(&self, id: &str, bytes: &[u8]) -> Result<(), EventListenerError> {
-            if id == SideSheetStackActivateRequest::id() {
-                let request =
-                    rkyv::from_bytes::<SideSheetStackActivateRequest, rkyv::rancor::Error>(bytes)
-                        .unwrap();
-                self.requests.borrow_mut().push(request.stack_id);
-            }
-            Ok(())
-        }
-        fn listen(&self, id: &str, listener: BytesListener) -> Result<(), EventListenerError> {
-            if id == LayoutUiState::id() {
-                self.listeners.borrow_mut().push(listener);
-            }
-            Ok(())
-        }
-    }
-
     impl SelectionHost {
+        fn binding(self: &Rc<Self>) -> HostBinding {
+            let send_host = Rc::clone(self);
+            let listen_host = Rc::clone(self);
+            HostBinding::new(PageHost {
+                send: Box::new(move |id, bytes| {
+                    if id == SideSheetStackActivateRequest::id() {
+                        let request = rkyv::from_bytes::<
+                            SideSheetStackActivateRequest,
+                            rkyv::rancor::Error,
+                        >(bytes)
+                        .unwrap();
+                        send_host.requests.borrow_mut().push(request.stack_id);
+                    }
+                    Ok(())
+                }),
+                listen: Box::new(move |id, listener| {
+                    if id == LayoutUiState::id() {
+                        listen_host.listeners.borrow_mut().push(listener);
+                    }
+                    Ok(())
+                }),
+                ..PageHost::default()
+            })
+        }
         fn select(&self, active: u64) {
             let mut stacks = Vec::new();
             for id in 1..=3 {
@@ -331,7 +335,7 @@ mod tests {
             dioxus_html::set_event_converter(Box::new(SerializedHtmlEventConverter));
             let host = Rc::new(SelectionHost::default());
             let mut dom = VirtualDom::new(StackCards);
-            dom.provide_root_context(HostBinding(host.clone()));
+            dom.provide_root_context(host.binding());
             dom.rebuild_in_place();
             dom.render_immediate_to_vec();
             host.select(1);

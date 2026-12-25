@@ -8,9 +8,10 @@ impl<'a> Movement<'a> {
     }
 
     fn animate(self) {
-        let duration = crate::motion::Motion::LAYOUT_MS.min(crate::motion::Motion::MAX_MS);
-        let _ = crate::transport::HostBinding::with_current(|host| {
-            host.animate_layout(self.0, duration)
+        let duration_ms = crate::motion::Motion::LAYOUT_MS.min(crate::motion::Motion::MAX_MS);
+        crate::transport::HostBinding::emit_effect(crate::transport::HostEffect::AnimateLayout {
+            element: self.0.to_string(),
+            duration_ms,
         });
     }
 }
@@ -21,9 +22,10 @@ impl<'a> Height<'a> {
     }
 
     fn animate(self) {
-        let duration = crate::motion::Motion::LAYOUT_MS.min(crate::motion::Motion::MAX_MS);
-        let _ = crate::transport::HostBinding::with_current(|host| {
-            host.animate_height(self.0, duration)
+        let duration_ms = crate::motion::Motion::LAYOUT_MS.min(crate::motion::Motion::MAX_MS);
+        crate::transport::HostBinding::emit_effect(crate::transport::HostEffect::AnimateHeight {
+            element: self.0.to_string(),
+            duration_ms,
         });
     }
 }

@@ -10,8 +10,7 @@ use vmux_api::protocol::{
 use vmux_api::session::{ClientOpId, Message};
 use vmux_ecs::Order;
 use vmux_transport::service::{
-    RemoteDriver, RemoteFuture, RemoteOperationStore, ServiceProtocolConnection,
-    ServiceProtocolDriver,
+    RemoteDriverHandle, RemoteOperationHandle, ServiceProtocolConnection, ServiceProtocolHandle,
 };
 
 struct ScriptedOperations {
@@ -19,30 +18,37 @@ struct ScriptedOperations {
     events: std::sync::Mutex<Vec<&'static str>>,
 }
 
-impl RemoteOperationStore for ScriptedOperations {
-    fn claim(&self, _id: ClientOpId) -> RemoteFuture<'_, bool> {
-        Box::pin(async {
-            self.events.lock().unwrap().push("claim");
-            self.replies
-                .lock()
-                .unwrap()
-                .pop_front()
-                .expect("unexpected claim")
-        })
-    }
-
-    fn release(&self, _id: ClientOpId) -> RemoteFuture<'_, ()> {
-        Box::pin(async {
-            self.events.lock().unwrap().push("release");
-        })
+impl ScriptedOperations {
+    fn handle(self: &Arc<Self>) -> RemoteOperationHandle {
+        let claim_ops = Arc::clone(self);
+        let release_ops = Arc::clone(self);
+        RemoteOperationHandle::new(
+            move |_id| {
+                let ops = Arc::clone(&claim_ops);
+                Box::pin(async move {
+                    ops.events.lock().unwrap().push("claim");
+                    ops.replies
+                        .lock()
+                        .unwrap()
+                        .pop_front()
+                        .expect("unexpected claim")
+                })
+            },
+            move |_id| {
+                let ops = Arc::clone(&release_ops);
+                Box::pin(async move {
+                    ops.events.lock().unwrap().push("release");
+                })
+            },
+        )
     }
 }
 
 struct RemoteFixture {
     app: App,
     owner: Entity,
-    driver: Arc<dyn RemoteDriver>,
-    connection: Box<dyn ServiceProtocolConnection>,
+    driver: RemoteDriverHandle,
+    connection: ServiceProtocolConnection,
     received: mpsc::UnboundedReceiver<ServiceMessage>,
     wake: mpsc::UnboundedReceiver<()>,
     operations: Arc<ScriptedOperations>,
@@ -61,7 +67,7 @@ impl RemoteFixture {
             crate::service::runtime::AcpService::new(Handle::current(), wake.clone(), processes);
         let (driver, inbox) =
             crate::service::remote::AgentRemoteBridge::new(service.sessions.clone(), wake.clone());
-        let driver: Arc<dyn RemoteDriver> = Arc::new(driver);
+        let driver = RemoteDriverHandle::from(driver);
         let operations = Arc::new(ScriptedOperations {
             replies: std::sync::Mutex::new(replies.iter().copied().collect()),
             events: std::sync::Mutex::new(Vec::new()),
@@ -75,13 +81,11 @@ impl RemoteFixture {
                 inbox,
                 vmux_ecs::service::Executor(Handle::current()),
                 vmux_ecs::service::Wake(wake),
-                vmux_ecs::service::Operations(vmux_transport::service::RemoteOperationHandle(
-                    operations.clone(),
-                )),
+                vmux_ecs::service::Operations(operations.handle()),
             ))
             .id();
         let (outbound, received) = mpsc::unbounded_channel();
-        let mut connection = service.connect(outbound);
+        let mut connection = ServiceProtocolHandle::from(service).connect(outbound);
         if subscribe {
             connection
                 .dispatch(ClientMessage::SubscribeAgentCommands)

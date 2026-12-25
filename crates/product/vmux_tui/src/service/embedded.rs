@@ -14,32 +14,62 @@ use vmux_ecs::channel::ChannelSender;
 use vmux_ecs::service::{Executor, Operations, Protocols, Remote, Wake};
 use vmux_process::{ProcessPlugin, ProcessRuntime, ProcessRuntimeHandle, ProcessService};
 use vmux_transport::service::{
-    RemoteFuture, RemoteOperationHandle, RemoteOperationStore, ServiceProtocolConnection,
-    ServiceProtocolDriver,
+    RemoteOperationHandle, ServiceProtocolConnection, ServiceProtocolHandle,
 };
 
 use super::bridge::ServiceDriver;
 
-type ProtocolList = Vec<Arc<dyn ServiceProtocolDriver>>;
+type ProtocolList = Vec<ServiceProtocolHandle>;
 
-#[derive(Default)]
-struct EmbeddedOperations(Mutex<HashSet<ClientOpId>>);
+struct EmbeddedOperations {
+    claim: tokio_mpsc::UnboundedSender<(ClientOpId, tokio::sync::oneshot::Sender<bool>)>,
+    release: tokio_mpsc::UnboundedSender<ClientOpId>,
+}
 
-impl RemoteOperationStore for EmbeddedOperations {
-    fn claim(&self, id: ClientOpId) -> RemoteFuture<'_, bool> {
-        let claimed = self
-            .0
-            .lock()
-            .map(|mut seen| seen.insert(id))
-            .unwrap_or(false);
-        Box::pin(async move { claimed })
+impl EmbeddedOperations {
+    fn spawn(handle: &tokio::runtime::Handle) -> Self {
+        let (claim, mut claim_rx) =
+            tokio_mpsc::unbounded_channel::<(ClientOpId, tokio::sync::oneshot::Sender<bool>)>();
+        let (release, mut release_rx) = tokio_mpsc::unbounded_channel::<ClientOpId>();
+        handle.spawn(async move {
+            let mut seen = HashSet::new();
+            loop {
+                tokio::select! {
+                    item = claim_rx.recv() => {
+                        let Some((id, reply)) = item else { break };
+                        let _ = reply.send(seen.insert(id));
+                    }
+                    item = release_rx.recv() => {
+                        let Some(id) = item else { break };
+                        seen.remove(&id);
+                    }
+                }
+            }
+        });
+        Self { claim, release }
     }
+}
 
-    fn release(&self, id: ClientOpId) -> RemoteFuture<'_, ()> {
-        if let Ok(mut seen) = self.0.lock() {
-            seen.remove(&id);
-        }
-        Box::pin(async {})
+impl From<EmbeddedOperations> for RemoteOperationHandle {
+    fn from(operations: EmbeddedOperations) -> Self {
+        let claim_tx = operations.claim;
+        let release_tx = operations.release;
+        Self::new(
+            move |id| {
+                let tx = claim_tx.clone();
+                Box::pin(async move {
+                    let (reply_tx, reply_rx) = tokio::sync::oneshot::channel();
+                    if tx.send((id, reply_tx)).is_err() {
+                        return false;
+                    }
+                    reply_rx.await.unwrap_or(false)
+                })
+            },
+            move |id| {
+                let _ = release_tx.send(id);
+                Box::pin(async {})
+            },
+        )
     }
 }
 
@@ -101,8 +131,9 @@ impl EmbeddedService {
         raw_tx: tokio_mpsc::UnboundedSender<ServiceMessage>,
     ) -> JoinHandle<()> {
         runtime.handle.spawn(async move {
-            let process_service = ProcessService::new(process_runtime.clone());
-            let mut connections: Vec<Box<dyn ServiceProtocolConnection>> = registered_protocols
+            let process_service =
+                ServiceProtocolHandle::from(ProcessService::new(process_runtime.clone()));
+            let mut connections: Vec<ServiceProtocolConnection> = registered_protocols
                 .iter()
                 .map(|driver| driver.connect(raw_tx.clone()))
                 .collect();
@@ -155,8 +186,8 @@ impl EmbeddedWorker {
                     Executor(handle.clone()),
                     Wake(wake_tx),
                     ProcessRuntimeHandle(process_runtime),
-                    Operations(RemoteOperationHandle(Arc::new(
-                        EmbeddedOperations::default(),
+                    Operations(RemoteOperationHandle::from(EmbeddedOperations::spawn(
+                        &handle,
                     ))),
                     Protocols::default(),
                     Remote::default(),
@@ -169,7 +200,7 @@ impl EmbeddedWorker {
             let protocols = app
                 .world()
                 .get::<Protocols>(server)
-                .map(|registered| registered.0.iter().map(|handle| handle.0.clone()).collect())
+                .map(|registered| registered.0.clone())
                 .unwrap_or_default();
             let _ = proto_tx.send(protocols);
             while !stop.load(Ordering::Acquire) {

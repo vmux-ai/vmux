@@ -288,20 +288,21 @@ mod tests {
     };
     use std::{cell::RefCell, rc::Rc};
     use vmux_api::BinEvent;
-    use vmux_ui::hooks::EventListenerError;
-    use vmux_ui::transport::{BytesListener, HostBinding, PageHost};
+    use vmux_ui::transport::{HostBinding, PageHost};
 
     #[derive(Default)]
     struct Host(RefCell<Vec<(String, Vec<u8>)>>);
 
-    impl PageHost for Host {
-        fn send(&self, id: &str, bytes: &[u8]) -> Result<(), EventListenerError> {
-            self.0.borrow_mut().push((id.into(), bytes.into()));
-            Ok(())
-        }
-
-        fn listen(&self, _: &str, _: BytesListener) -> Result<(), EventListenerError> {
-            Ok(())
+    impl Host {
+        fn binding(self: &Rc<Self>) -> HostBinding {
+            let host = Rc::clone(self);
+            HostBinding::new(PageHost {
+                send: Box::new(move |id, bytes| {
+                    host.0.borrow_mut().push((id.into(), bytes.into()));
+                    Ok(())
+                }),
+                ..PageHost::default()
+            })
         }
     }
 
@@ -333,7 +334,7 @@ mod tests {
                 ..Default::default()
             };
             let mut dom = VirtualDom::new_with_props(Conversation, ConversationProps { state });
-            dom.provide_root_context(HostBinding(host.clone()));
+            dom.provide_root_context(host.binding());
             let initial = dom.rebuild_to_vec();
             Self { dom, host, initial }
         }

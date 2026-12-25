@@ -7,13 +7,13 @@ use tokio::sync::{mpsc, watch};
 use vmux_api::protocol::{ClientMessage, ServiceMessage};
 use vmux_ecs::time::Clock;
 use vmux_process::ProcessRuntime;
-use vmux_transport::service::{LocalProtocol, ServiceCodec, ServiceProtocolDriver};
+use vmux_transport::service::{ServiceCodec, ServiceProtocolConnection, ServiceProtocolHandle};
 use vmux_transport::service_peer::LocalPeer;
 
 #[derive(Clone)]
 pub(crate) struct ConnectionRuntime {
     processes: ProcessRuntime,
-    protocols: Vec<Arc<dyn ServiceProtocolDriver>>,
+    protocols: Vec<ServiceProtocolHandle>,
     shutdown: mpsc::Sender<()>,
     started_at: Instant,
     observations: Option<watch::Receiver<vmux_api::remote::Observation>>,
@@ -24,20 +24,19 @@ impl ConnectionRuntime {
     pub(crate) fn with_local(
         mut self,
         client: u64,
-        protocol: Arc<dyn ServiceProtocolDriver>,
+        protocol: ServiceProtocolHandle,
         peer: LocalPeer,
         admitted: bool,
     ) -> Self {
         self.admitted |= admitted;
-        self.protocols.push(Arc::new(LocalProtocol::new(
-            client, protocol, peer, admitted,
-        )));
+        self.protocols
+            .push(protocol.bind_local(client, peer, admitted));
         self
     }
 
     pub(crate) fn new(
         processes: ProcessRuntime,
-        protocols: Vec<Arc<dyn ServiceProtocolDriver>>,
+        protocols: Vec<ServiceProtocolHandle>,
         shutdown: mpsc::Sender<()>,
         started_at: Instant,
     ) -> Self {
@@ -172,11 +171,11 @@ impl IntoFuture for Connection {
     }
 }
 
-struct ProtocolRouter(Vec<Box<dyn vmux_transport::service::ServiceProtocolConnection>>);
+struct ProtocolRouter(Vec<ServiceProtocolConnection>);
 
 impl ProtocolRouter {
     fn connect(
-        drivers: &[Arc<dyn ServiceProtocolDriver>],
+        drivers: &[ServiceProtocolHandle],
         outbound: &mpsc::UnboundedSender<ServiceMessage>,
     ) -> Self {
         Self(

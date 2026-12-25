@@ -165,59 +165,74 @@ pub struct ScrollIntoView<'a>(&'a str);
 impl<'a> ScrollIntoView<'a> {
     pub async fn section_at_top(container: &'a str) -> Option<u32> {
         let target = Self(container);
-        let answer =
-            crate::transport::HostBinding::with_current(|host| host.section_at_top(target.0))
-                .unwrap_or_else(|_| Box::pin(std::future::ready(None)));
+        let answer = crate::transport::HostBinding::with_current(|host| {
+            host.measure(crate::transport::HostMeasurement::SectionAtTop {
+                container: target.0.to_string(),
+            })
+        })
+        .unwrap_or_else(|_| Box::pin(std::future::ready(None)));
         answer.await
     }
 
     pub fn section(container: &'a str, element: &str, behavior: ScrollBehavior) {
         let target = Self(container);
-        let _ = crate::transport::HostBinding::with_current(|host| {
-            host.scroll_section(target.0, element, behavior)
+        crate::transport::HostBinding::emit_effect(crate::transport::HostEffect::ScrollSection {
+            container: target.0.to_string(),
+            element: element.to_string(),
+            behavior,
         });
     }
 
     pub fn nearest(element_id: &'a str) -> bool {
         let target = Self(element_id);
-        let _ = crate::transport::HostBinding::with_current(|host| {
-            host.scroll_element_into_view(target.0)
+        crate::transport::HostBinding::emit_effect(crate::transport::HostEffect::ScrollIntoView {
+            element: target.0.to_string(),
         });
         true
     }
 
     pub fn nearest_vertical(element_id: &'a str) -> bool {
         let target = Self(element_id);
-        let _ = crate::transport::HostBinding::with_current(|host| {
-            host.scroll_element_into_view_vertical(target.0)
-        });
+        crate::transport::HostBinding::emit_effect(
+            crate::transport::HostEffect::ScrollIntoViewVertical {
+                element: target.0.to_string(),
+            },
+        );
         true
     }
 
     pub fn element_to(element_id: &'a str, top: f64) {
         let target = Self(element_id);
-        let _ = crate::transport::HostBinding::with_current(|host| {
-            host.scroll_element_to(target.0, top.max(0.0))
+        crate::transport::HostBinding::emit_effect(crate::transport::HostEffect::ScrollTo {
+            element: target.0.to_string(),
+            top: top.max(0.0),
         });
     }
 
     pub fn element_to_smooth(element_id: &'a str, top: f64) {
         let target = Self(element_id);
-        let _ = crate::transport::HostBinding::with_current(|host| {
-            host.scroll_element_to_smooth(target.0, top.max(0.0))
+        crate::transport::HostBinding::emit_effect(crate::transport::HostEffect::ScrollToSmooth {
+            element: target.0.to_string(),
+            top: top.max(0.0),
         });
     }
 
     pub fn first_rendered(element_ids: &[&str]) {
-        let _ = crate::transport::HostBinding::with_current(|host| {
-            host.reveal_first_rendered(element_ids, false)
-        });
+        crate::transport::HostBinding::emit_effect(
+            crate::transport::HostEffect::RevealFirstRendered {
+                elements: element_ids.iter().map(|id| (*id).to_string()).collect(),
+                centered: false,
+            },
+        );
     }
 
     pub fn first_rendered_centered(element_ids: &[&str]) {
-        let _ = crate::transport::HostBinding::with_current(|host| {
-            host.reveal_first_rendered(element_ids, true)
-        });
+        crate::transport::HostBinding::emit_effect(
+            crate::transport::HostEffect::RevealFirstRendered {
+                elements: element_ids.iter().map(|id| (*id).to_string()).collect(),
+                centered: true,
+            },
+        );
     }
 }
 
@@ -231,7 +246,9 @@ impl ScrollRetention {
     }
 
     fn preserve(self) {
-        self.0.0.preserve_scroll();
+        self.0
+            .0
+            .effect(crate::transport::HostEffect::PreserveScroll);
     }
 }
 

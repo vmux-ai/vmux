@@ -65,9 +65,7 @@ mod disclosure_tests {
     use vmux_api::command_bar::OpenRequest;
     use vmux_api::open_target::{OpenTarget, PaneDirection, PaneOpenMode, PaneTarget};
     use vmux_api::protocol::AgentPromptEnvelope;
-    use vmux_ui::transport::{
-        BytesListener, HostBinding, PageHost, event_listener::EventListenerError,
-    };
+    use vmux_ui::transport::{HostBinding, PageHost};
 
     #[component]
     fn VideoAttachmentFixture() -> Element {
@@ -121,28 +119,32 @@ mod disclosure_tests {
         RefCell<Vec<crate::event::ChatToolFileOpen>>,
     );
 
-    impl PageHost for FileHost {
-        fn send(&self, id: &str, bytes: &[u8]) -> Result<(), EventListenerError> {
-            if id == crate::event::ChatToolFileOpen::id() {
-                let request =
-                    rkyv::from_bytes::<crate::event::ChatToolFileOpen, rkyv::rancor::Error>(bytes)
+    impl FileHost {
+        fn binding(self: &Rc<Self>) -> HostBinding {
+            let host = Rc::clone(self);
+            HostBinding::new(PageHost {
+                send: Box::new(move |id, bytes| {
+                    if id == crate::event::ChatToolFileOpen::id() {
+                        let request = rkyv::from_bytes::<
+                            crate::event::ChatToolFileOpen,
+                            rkyv::rancor::Error,
+                        >(bytes)
                         .unwrap();
-                self.0.borrow_mut().push(OpenRequest {
-                    value: request.url.clone(),
-                    open: request.open,
-                });
-                self.1.borrow_mut().push(request);
-            }
-            if id == OpenRequest::id() {
-                self.0
-                    .borrow_mut()
-                    .push(rkyv::from_bytes::<OpenRequest, rkyv::rancor::Error>(bytes).unwrap());
-            }
-            Ok(())
-        }
-
-        fn listen(&self, _: &str, _: BytesListener) -> Result<(), EventListenerError> {
-            Ok(())
+                        host.0.borrow_mut().push(OpenRequest {
+                            value: request.url.clone(),
+                            open: request.open,
+                        });
+                        host.1.borrow_mut().push(request);
+                    }
+                    if id == OpenRequest::id() {
+                        host.0.borrow_mut().push(
+                            rkyv::from_bytes::<OpenRequest, rkyv::rancor::Error>(bytes).unwrap(),
+                        );
+                    }
+                    Ok(())
+                }),
+                ..PageHost::default()
+            })
         }
     }
 
@@ -352,7 +354,7 @@ mod disclosure_tests {
                     read: false,
                 },
             );
-            dom.provide_root_context(HostBinding(host.clone()));
+            dom.provide_root_context(host.binding());
             let edits = dom.rebuild_to_vec();
             let link = edits
                 .edits
@@ -398,7 +400,7 @@ mod disclosure_tests {
         dioxus_html::set_event_converter(Box::new(SerializedHtmlEventConverter));
         let host = Rc::new(FileHost::default());
         let mut dom = VirtualDom::new(ResponsiveFileLink);
-        dom.provide_root_context(HostBinding(host.clone()));
+        dom.provide_root_context(host.binding());
         let edits = dom.rebuild_to_vec();
         let resize = edits
             .edits
@@ -481,7 +483,7 @@ mod disclosure_tests {
         {
             let host = Rc::new(FileHost::default());
             let mut dom = VirtualDom::new(MenuFileLink);
-            dom.provide_root_context(HostBinding(host.clone()));
+            dom.provide_root_context(host.binding());
             let edits = dom.rebuild_to_vec();
             let trigger = edits
                 .edits

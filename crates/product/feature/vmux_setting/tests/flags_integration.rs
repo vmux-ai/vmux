@@ -25,7 +25,6 @@ use vmux_setting::state::{FlagRowSnapshot, FlagRowSource, FlagRowValue, Settings
 use vmux_setting::{SettingToolPlugin, Settings, SettingsFlagsPlugin, SettingsPlugin};
 use vmux_test::{TestAppExt, TestCorePlugins};
 use vmux_tool::{ToolInvocation, ToolQuery, ToolQueryRequest, ToolRegistryPlugin};
-use vmux_ui::hooks::EventListenerError;
 use vmux_ui::transport::{BytesListener, HostBinding, PageHost};
 
 #[derive(Default)]
@@ -33,18 +32,17 @@ struct TestPageHost {
     listeners: RefCell<Vec<(String, BytesListener)>>,
 }
 
-impl PageHost for TestPageHost {
-    fn send(&self, _id: &str, _bytes: &[u8]) -> Result<(), EventListenerError> {
-        Ok(())
-    }
-
-    fn listen(&self, id: &str, listener: BytesListener) -> Result<(), EventListenerError> {
-        self.listeners.borrow_mut().push((id.to_string(), listener));
-        Ok(())
-    }
-}
-
 impl TestPageHost {
+    fn binding(self: &Rc<Self>) -> HostBinding {
+        let host = Rc::clone(self);
+        HostBinding::new(PageHost {
+            listen: Box::new(move |id, listener| {
+                host.listeners.borrow_mut().push((id.to_string(), listener));
+                Ok(())
+            }),
+            ..PageHost::default()
+        })
+    }
     fn publish_flags(&self, state: SettingsFlagsUiState) {
         let frame = UiStateFrame::<SettingsFlagsUiState, SettingsFlagsUiState>::Snapshot(state);
         let bytes = rkyv::to_bytes::<rkyv::rancor::Error>(&frame).unwrap();
@@ -72,7 +70,7 @@ impl TestPageHost {
     fn render_html(state: SettingsFlagsUiState) -> String {
         let host = Rc::new(Self::default());
         let mut dom = VirtualDom::new(vmux_setting::ui::Page);
-        dom.provide_root_context(HostBinding(host.clone()));
+        dom.provide_root_context(host.binding());
         dom.rebuild_to_vec();
         Self::settle(&mut dom);
         host.publish_flags(state);

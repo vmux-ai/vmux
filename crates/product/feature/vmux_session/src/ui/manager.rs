@@ -394,8 +394,6 @@ mod tests {
     #[cfg(feature = "app")]
     use vmux_api::BinEvent;
     #[cfg(feature = "app")]
-    use vmux_ui::hooks::EventListenerError;
-    #[cfg(feature = "app")]
     use vmux_ui::transport::{BytesListener, HostBinding, PageHost};
 
     #[cfg(feature = "app")]
@@ -406,30 +404,34 @@ mod tests {
     }
 
     #[cfg(feature = "app")]
-    impl PageHost for ManagerHost {
-        fn send(&self, id: &str, bytes: &[u8]) -> Result<(), EventListenerError> {
-            if id == crate::event::SessionsArchive::id() {
-                let request =
-                    rkyv::from_bytes::<crate::event::SessionsArchive, rkyv::rancor::Error>(bytes)
-                        .unwrap();
-                *self.archived.borrow_mut() = request.ids.clone();
-                let mut fixture = self.fixture.borrow_mut();
-                fixture.input(request);
-                fixture.update();
-            }
-            Ok(())
-        }
-
-        fn listen(&self, id: &str, listener: BytesListener) -> Result<(), EventListenerError> {
-            if id == ManagerUiState::id() {
-                self.listeners.borrow_mut().push(listener);
-            }
-            Ok(())
-        }
-    }
-
-    #[cfg(feature = "app")]
     impl ManagerHost {
+        fn binding(self: &Rc<Self>) -> HostBinding {
+            let send_host = Rc::clone(self);
+            let listen_host = Rc::clone(self);
+            HostBinding::new(PageHost {
+                send: Box::new(move |id, bytes| {
+                    if id == crate::event::SessionsArchive::id() {
+                        let request = rkyv::from_bytes::<
+                            crate::event::SessionsArchive,
+                            rkyv::rancor::Error,
+                        >(bytes)
+                        .unwrap();
+                        *send_host.archived.borrow_mut() = request.ids.clone();
+                        let mut fixture = send_host.fixture.borrow_mut();
+                        fixture.input(request);
+                        fixture.update();
+                    }
+                    Ok(())
+                }),
+                listen: Box::new(move |id, listener| {
+                    if id == ManagerUiState::id() {
+                        listen_host.listeners.borrow_mut().push(listener);
+                    }
+                    Ok(())
+                }),
+                ..PageHost::default()
+            })
+        }
         fn new() -> Self {
             Self {
                 fixture: RefCell::new(crate::host::manager_fixture::ManagerFixture::new()),
@@ -474,7 +476,7 @@ mod tests {
             dioxus_html::set_event_converter(Box::new(SerializedHtmlEventConverter));
             let host = Rc::new(ManagerHost::new());
             let mut dom = VirtualDom::new(ManagerPage);
-            dom.provide_root_context(HostBinding(host.clone()));
+            dom.provide_root_context(host.binding());
             dom.rebuild_in_place();
             dom.render_immediate_to_vec();
             assert!(dioxus_ssr::render(&dom).contains("aria-busy"));

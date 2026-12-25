@@ -100,23 +100,24 @@ mod tests {
     use dioxus_html::{EventData, SerializedHtmlEventConverter, SerializedMouseData};
     use std::{cell::RefCell, rc::Rc};
     use vmux_api::{BinEvent, command_bar::OpenRequest};
-    use vmux_ui::hooks::EventListenerError;
-    use vmux_ui::transport::{BytesListener, HostBinding, PageHost};
+    use vmux_ui::transport::{HostBinding, PageHost};
 
     #[derive(Default)]
     struct Host(RefCell<Vec<OpenRequest>>);
 
-    impl PageHost for Host {
-        fn send(&self, id: &str, bytes: &[u8]) -> Result<(), EventListenerError> {
-            assert_eq!(id, OpenRequest::id());
-            self.0
-                .borrow_mut()
-                .push(rkyv::from_bytes::<OpenRequest, rkyv::rancor::Error>(bytes).unwrap());
-            Ok(())
-        }
-
-        fn listen(&self, _: &str, _: BytesListener) -> Result<(), EventListenerError> {
-            Ok(())
+    impl Host {
+        fn binding(self: &Rc<Self>) -> HostBinding {
+            let host = Rc::clone(self);
+            HostBinding::new(PageHost {
+                send: Box::new(move |id, bytes| {
+                    assert_eq!(id, OpenRequest::id());
+                    host.0
+                        .borrow_mut()
+                        .push(rkyv::from_bytes::<OpenRequest, rkyv::rancor::Error>(bytes).unwrap());
+                    Ok(())
+                }),
+                ..PageHost::default()
+            })
         }
     }
 
@@ -125,7 +126,7 @@ mod tests {
         dioxus_html::set_event_converter(Box::new(SerializedHtmlEventConverter));
         let host = Rc::new(Host::default());
         let mut dom = VirtualDom::new(SetupWelcome);
-        dom.provide_root_context(HostBinding(host.clone()));
+        dom.provide_root_context(host.binding());
         let initial = dom.rebuild_to_vec();
         assert!(host.0.borrow().is_empty());
         let html = dioxus_ssr::render(&dom);

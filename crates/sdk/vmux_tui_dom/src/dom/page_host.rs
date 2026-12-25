@@ -1,8 +1,8 @@
 use std::cell::RefCell;
 use std::collections::HashMap;
+use std::rc::Rc;
 
-use vmux_ui::hooks::EventListenerError;
-use vmux_ui::transport::{BytesListener, PageHost};
+use vmux_ui::transport::{BytesListener, HostBinding, HostEffect, PageHost};
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum TuiEffect {
@@ -79,86 +79,99 @@ impl TuiPageHost {
     }
 }
 
-impl PageHost for TuiPageHost {
-    fn send(&self, id: &str, bytes: &[u8]) -> Result<(), EventListenerError> {
-        self.state
-            .borrow_mut()
-            .outbound
-            .push((id.to_string(), bytes.to_vec()));
-        Ok(())
-    }
+pub struct TuiHostBinding(pub Rc<TuiPageHost>);
 
-    fn navigation_revision(&self) -> u64 {
-        self.state.borrow().navigation_revision
-    }
-
-    fn listen(&self, id: &str, on_bytes: BytesListener) -> Result<(), EventListenerError> {
-        self.state
-            .borrow_mut()
-            .listeners
-            .entry(id.to_string())
-            .or_default()
-            .push(on_bytes);
-        Ok(())
-    }
-
-    fn focus_element(&self, element_id: &str) {
-        self.state
-            .borrow_mut()
-            .effects
-            .push(TuiEffect::Focus(element_id.to_string()));
-    }
-
-    fn scroll_element_into_view(&self, element_id: &str) {
-        self.state
-            .borrow_mut()
-            .effects
-            .push(TuiEffect::RevealFirst {
-                ids: vec![element_id.to_string()],
-                centered: false,
-            });
-    }
-
-    fn scroll_element_into_view_vertical(&self, element_id: &str) {
-        self.scroll_element_into_view(element_id);
-    }
-
-    fn reveal_first_rendered(&self, element_ids: &[&str], centered: bool) {
-        self.state
-            .borrow_mut()
-            .effects
-            .push(TuiEffect::RevealFirst {
-                ids: element_ids.iter().map(|id| (*id).to_string()).collect(),
-                centered,
-            });
-    }
-
-    fn scroll_element_to(&self, element_id: &str, top: f64) {
-        self.state.borrow_mut().effects.push(TuiEffect::ScrollTo {
-            id: element_id.to_string(),
-            row: top.max(0.0).round() as u16,
-        });
-    }
-
-    fn place_caret(&self, element_id: &str, byte: usize) {
-        self.state.borrow_mut().effects.push(TuiEffect::PlaceCaret {
-            id: element_id.to_string(),
-            byte,
-        });
-    }
-
-    fn caret_to_end(&self, element_id: &str) {
-        self.state
-            .borrow_mut()
-            .effects
-            .push(TuiEffect::CaretToEnd(element_id.to_string()));
-    }
-
-    fn write_to_clipboard(&self, text: &str) {
-        vmux_ecs::clipboard::Clipboard::write(text.to_string());
-        self.state
-            .borrow_mut()
-            .effects
-            .push(TuiEffect::CopyClipboard(text.to_string()));
+impl From<TuiHostBinding> for HostBinding {
+    fn from(TuiHostBinding(host): TuiHostBinding) -> Self {
+        let send_host = Rc::clone(&host);
+        let listen_host = Rc::clone(&host);
+        let revision_host = Rc::clone(&host);
+        let effect_host = host;
+        HostBinding::new(PageHost {
+            send: Box::new(move |id, bytes| {
+                send_host
+                    .state
+                    .borrow_mut()
+                    .outbound
+                    .push((id.to_string(), bytes.to_vec()));
+                Ok(())
+            }),
+            listen: Box::new(move |id, on_bytes| {
+                listen_host
+                    .state
+                    .borrow_mut()
+                    .listeners
+                    .entry(id.to_string())
+                    .or_default()
+                    .push(on_bytes);
+                Ok(())
+            }),
+            navigation_revision: Some(Box::new(move || {
+                revision_host.state.borrow().navigation_revision
+            })),
+            effect: Some(Box::new(move |effect| match effect {
+                HostEffect::Focus { element } => effect_host
+                    .state
+                    .borrow_mut()
+                    .effects
+                    .push(TuiEffect::Focus(element)),
+                HostEffect::ScrollIntoView { element }
+                | HostEffect::ScrollIntoViewVertical { element } => {
+                    effect_host
+                        .state
+                        .borrow_mut()
+                        .effects
+                        .push(TuiEffect::RevealFirst {
+                            ids: vec![element],
+                            centered: false,
+                        });
+                }
+                HostEffect::RevealFirstRendered { elements, centered } => {
+                    effect_host
+                        .state
+                        .borrow_mut()
+                        .effects
+                        .push(TuiEffect::RevealFirst {
+                            ids: elements,
+                            centered,
+                        });
+                }
+                HostEffect::ScrollTo { element, top }
+                | HostEffect::ScrollToSmooth { element, top } => {
+                    effect_host
+                        .state
+                        .borrow_mut()
+                        .effects
+                        .push(TuiEffect::ScrollTo {
+                            id: element,
+                            row: top.max(0.0).round() as u16,
+                        });
+                }
+                HostEffect::PlaceCaret { element, byte } => {
+                    effect_host
+                        .state
+                        .borrow_mut()
+                        .effects
+                        .push(TuiEffect::PlaceCaret { id: element, byte });
+                }
+                HostEffect::CaretToEnd { element } => {
+                    effect_host
+                        .state
+                        .borrow_mut()
+                        .effects
+                        .push(TuiEffect::CaretToEnd(element));
+                }
+                HostEffect::WriteClipboard { text } => {
+                    vmux_ecs::clipboard::Clipboard::write(text.clone());
+                    effect_host
+                        .state
+                        .borrow_mut()
+                        .effects
+                        .push(TuiEffect::CopyClipboard(text));
+                }
+                _ => {}
+            })),
+            ..PageHost::default()
+        })
     }
 }

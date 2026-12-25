@@ -1,5 +1,4 @@
 use std::future::Future;
-use std::rc::Rc;
 use std::task::{Context, Waker};
 
 use bevy_app::{App, Plugin};
@@ -102,10 +101,10 @@ fn mobile_host_shares_desktop_page_and_round_trips_ui_state_and_events() {
         SharedCounterPlugin,
     ));
 
-    let runtime = Rc::new(MobileRuntime::from_app(app));
+    let runtime = MobileRuntime::from_app(app);
 
     let mut dom = VirtualDom::new(SharedCounterView);
-    dom.provide_root_context(HostBinding(runtime.clone()));
+    dom.provide_root_context(HostBinding::from(runtime));
     dom.rebuild_in_place();
     flush_dom(&mut dom);
     assert!(

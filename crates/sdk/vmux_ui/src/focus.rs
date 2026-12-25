@@ -26,8 +26,8 @@ impl FocusClaim {
     pub fn request(self) {
         crate::transport::HostBinding::focus_element(&self.element_id);
         if self.caret == Caret::ToEnd {
-            let _ = crate::transport::HostBinding::with_current(|host| {
-                host.caret_to_end(&self.element_id)
+            crate::transport::HostBinding::emit_effect(crate::transport::HostEffect::CaretToEnd {
+                element: self.element_id.into_owned(),
             });
         }
     }

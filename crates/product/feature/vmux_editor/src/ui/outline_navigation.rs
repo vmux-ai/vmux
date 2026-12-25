@@ -197,8 +197,7 @@ mod tests {
     };
     use vmux_api::{BinEvent, UiStateFrame};
     use vmux_ecs::event::{NoteBlockKind, NoteInline};
-    use vmux_ui::hooks::EventListenerError;
-    use vmux_ui::transport::{BytesListener, HostBinding, PageHost, TextOffsetAnswer};
+    use vmux_ui::transport::{BytesListener, HostBinding, HostEffect, HostMeasurement, PageHost};
 
     #[derive(Default)]
     struct NoteHost {
@@ -208,40 +207,54 @@ mod tests {
         listeners: RefCell<Vec<BytesListener>>,
     }
 
-    impl PageHost for NoteHost {
-        fn send(&self, id: &str, bytes: &[u8]) -> Result<(), EventListenerError> {
-            assert_ne!(
-                id,
-                ExplorerGoto::id(),
-                "following a Note must preserve the caret"
-            );
-            if id == vmux_api::page_location::PageLocationRequest::id() {
-                let request = rkyv::from_bytes::<
-                    vmux_api::page_location::PageLocationRequest,
-                    rkyv::rancor::Error,
-                >(bytes)
-                .unwrap();
-                self.locations.borrow_mut().push(request.fragment);
-            }
-            Ok(())
-        }
-
-        fn listen(&self, id: &str, listener: BytesListener) -> Result<(), EventListenerError> {
-            if id == PageLocationUiState::id() {
-                self.listeners.borrow_mut().push(listener);
-            }
-            Ok(())
-        }
-
-        fn section_at_top(&self, _: &str) -> TextOffsetAnswer {
-            Box::pin(std::future::ready(Some(self.section.get())))
-        }
-
-        fn scroll_section(&self, container: &str, element: &str, behavior: ScrollBehavior) {
-            assert_eq!(container, SCROLL_ID);
-            self.scrolls
-                .borrow_mut()
-                .push((element.to_string(), behavior));
+    impl NoteHost {
+        fn binding(self: &Rc<Self>) -> HostBinding {
+            let send_host = Rc::clone(self);
+            let listen_host = Rc::clone(self);
+            let measure_host = Rc::clone(self);
+            let effect_host = Rc::clone(self);
+            HostBinding::new(PageHost {
+                send: Box::new(move |id, bytes| {
+                    assert_ne!(
+                        id,
+                        ExplorerGoto::id(),
+                        "following a Note must preserve the caret"
+                    );
+                    if id == vmux_api::page_location::PageLocationRequest::id() {
+                        let request = rkyv::from_bytes::<
+                            vmux_api::page_location::PageLocationRequest,
+                            rkyv::rancor::Error,
+                        >(bytes)
+                        .unwrap();
+                        send_host.locations.borrow_mut().push(request.fragment);
+                    }
+                    Ok(())
+                }),
+                listen: Box::new(move |id, listener| {
+                    if id == PageLocationUiState::id() {
+                        listen_host.listeners.borrow_mut().push(listener);
+                    }
+                    Ok(())
+                }),
+                measure: Some(Box::new(move |query| match query {
+                    HostMeasurement::SectionAtTop { .. } => {
+                        Box::pin(std::future::ready(Some(measure_host.section.get())))
+                    }
+                    _ => Box::pin(std::future::ready(None)),
+                })),
+                effect: Some(Box::new(move |effect| {
+                    if let HostEffect::ScrollSection {
+                        container,
+                        element,
+                        behavior,
+                    } = effect
+                    {
+                        assert_eq!(container, SCROLL_ID);
+                        effect_host.scrolls.borrow_mut().push((element, behavior));
+                    }
+                })),
+                ..PageHost::default()
+            })
         }
     }
 
@@ -325,7 +338,7 @@ mod tests {
         host.section.set(10);
         let probe = NavigationProbe::default();
         let mut dom = VirtualDom::new(OutlineNote);
-        dom.provide_root_context(HostBinding(host.clone()));
+        dom.provide_root_context(host.binding());
         dom.provide_root_context(probe.clone());
         let initial = dom.rebuild_to_vec();
         let mut scroll = None;

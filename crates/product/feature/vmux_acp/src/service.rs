@@ -1,10 +1,9 @@
-use std::sync::Arc;
-
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
 use vmux_api::protocol::{AgentCommandResult, ServiceMessage};
 use vmux_ecs::service::{Executor, Operations, Protocols, Register, Remote, Wake};
 use vmux_process::ProcessRuntimeHandle;
+use vmux_transport::service::{RemoteDriverHandle, ServiceProtocolHandle};
 
 use self::remote::AgentRemoteBridge;
 use self::runtime::AcpService;
@@ -86,15 +85,9 @@ fn register(
     {
         let (agent, runtime) =
             AcpService::new(executor.0.clone(), wake.0.clone(), processes.0.clone());
-        protocols
-            .0
-            .push(vmux_transport::service::ServiceProtocolHandle(Arc::new(
-                agent.clone(),
-            )));
+        protocols.0.push(ServiceProtocolHandle::from(agent.clone()));
         let (driver, inbox) = AgentRemoteBridge::new(agent.sessions.clone(), wake.0.clone());
-        remote.0 = Some(vmux_transport::service::RemoteDriverHandle(Arc::new(
-            driver,
-        )));
+        remote.0 = Some(RemoteDriverHandle::from(driver));
         commands.entity(entity).insert((agent, runtime, inbox));
     }
 }

@@ -1,6 +1,5 @@
 use bevy_app::{App, Update};
 use bevy_ecs::prelude::*;
-use std::sync::Arc;
 use uuid::Uuid;
 use vmux_api::control::{
     ControlCredentialSet, ControlHello, ControlReady, CredentialOffer, CredentialOutcome,
@@ -270,9 +269,7 @@ fn register(
         let (driver, inbox) = Driver::new(wake.0.clone());
         protocols
             .0
-            .push(vmux_transport::service::ServiceProtocolHandle(Arc::new(
-                driver,
-            )));
+            .push(vmux_transport::service::ServiceProtocolHandle::from(driver));
         commands.spawn((
             Name::new("Service Control credentials"),
             ControlSource,

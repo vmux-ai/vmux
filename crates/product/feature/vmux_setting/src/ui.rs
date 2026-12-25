@@ -341,14 +341,13 @@ impl SettingsSectionNavigation {
 mod tests {
     use super::*;
     use dioxus::core::{Mutation, VirtualDom};
-    use dioxus::html::{EventData, ScrollBehavior, SerializedScrollData};
+    use dioxus::html::{EventData, SerializedScrollData};
     use std::cell::{Cell, RefCell};
     use std::future::Future;
     use vmux_api::address::PageAddressPublish;
     use vmux_api::page_location::PageLocationRequest;
     use vmux_api::{BinEvent, UiStateFrame};
-    use vmux_ui::hooks::EventListenerError;
-    use vmux_ui::transport::{BytesListener, HostBinding, PageHost, TextOffsetAnswer};
+    use vmux_ui::transport::{BytesListener, HostBinding, HostEffect, HostMeasurement, PageHost};
 
     #[derive(Default)]
     struct SettingsHost {
@@ -359,35 +358,48 @@ mod tests {
         listeners: RefCell<Vec<(String, BytesListener)>>,
     }
 
-    impl PageHost for SettingsHost {
-        fn send(&self, id: &str, bytes: &[u8]) -> Result<(), EventListenerError> {
-            if id == PageLocationRequest::id() {
-                let request =
-                    rkyv::from_bytes::<PageLocationRequest, rkyv::rancor::Error>(bytes).unwrap();
-                self.locations.borrow_mut().push(request.fragment);
-            } else if id == PageAddressPublish::id() {
-                let request =
-                    rkyv::from_bytes::<PageAddressPublish, rkyv::rancor::Error>(bytes).unwrap();
-                self.addresses.borrow_mut().push(request.address);
-            }
-            Ok(())
-        }
-
-        fn listen(&self, id: &str, listener: BytesListener) -> Result<(), EventListenerError> {
-            self.listeners.borrow_mut().push((id.to_string(), listener));
-            Ok(())
-        }
-
-        fn section_at_top(&self, _: &str) -> TextOffsetAnswer {
-            Box::pin(std::future::ready(Some(self.section.get())))
-        }
-
-        fn scroll_section(&self, _: &str, element: &str, _: ScrollBehavior) {
-            self.scrolls.borrow_mut().push(element.to_string());
-        }
-    }
-
     impl SettingsHost {
+        fn binding(self: &Rc<Self>) -> HostBinding {
+            let send_host = Rc::clone(self);
+            let listen_host = Rc::clone(self);
+            let measure_host = Rc::clone(self);
+            let effect_host = Rc::clone(self);
+            HostBinding::new(PageHost {
+                send: Box::new(move |id, bytes| {
+                    if id == PageLocationRequest::id() {
+                        let request =
+                            rkyv::from_bytes::<PageLocationRequest, rkyv::rancor::Error>(bytes)
+                                .unwrap();
+                        send_host.locations.borrow_mut().push(request.fragment);
+                    } else if id == PageAddressPublish::id() {
+                        let request =
+                            rkyv::from_bytes::<PageAddressPublish, rkyv::rancor::Error>(bytes)
+                                .unwrap();
+                        send_host.addresses.borrow_mut().push(request.address);
+                    }
+                    Ok(())
+                }),
+                listen: Box::new(move |id, listener| {
+                    listen_host
+                        .listeners
+                        .borrow_mut()
+                        .push((id.to_string(), listener));
+                    Ok(())
+                }),
+                measure: Some(Box::new(move |query| match query {
+                    HostMeasurement::SectionAtTop { .. } => {
+                        Box::pin(std::future::ready(Some(measure_host.section.get())))
+                    }
+                    _ => Box::pin(std::future::ready(None)),
+                })),
+                effect: Some(Box::new(move |effect| {
+                    if let HostEffect::ScrollSection { element, .. } = effect {
+                        effect_host.scrolls.borrow_mut().push(element);
+                    }
+                })),
+                ..PageHost::default()
+            })
+        }
         fn publish(&self, state: SettingsUiState) {
             let frame = UiStateFrame::<SettingsUiState, SettingsUiState>::Snapshot(state);
             let bytes = rkyv::to_bytes::<rkyv::rancor::Error>(&frame).unwrap();
@@ -419,7 +431,7 @@ mod tests {
         dioxus::html::set_event_converter(Box::new(dioxus::html::SerializedHtmlEventConverter));
         let host = Rc::new(SettingsHost::default());
         let mut dom = VirtualDom::new(Page);
-        dom.provide_root_context(HostBinding(host.clone()));
+        dom.provide_root_context(host.binding());
         let scroll = dom
             .rebuild_to_vec()
             .edits
@@ -482,7 +494,7 @@ mod tests {
     fn unmatched_settings_search_keeps_the_input_and_recovers_when_cleared() {
         let host = Rc::new(SettingsHost::default());
         let mut dom = VirtualDom::new(Page);
-        dom.provide_root_context(HostBinding(host.clone()));
+        dom.provide_root_context(host.binding());
         dom.rebuild_to_vec();
         SettingsHost::settle(&mut dom);
         let mut populated = SettingsUiState::default();

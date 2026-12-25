@@ -10,7 +10,8 @@ impl MediaElement {
     }
 
     pub fn toggle_playback(&self) {
-        let _ =
-            crate::transport::HostBinding::with_current(|host| host.toggle_media(&self.element_id));
+        crate::transport::HostBinding::emit_effect(crate::transport::HostEffect::ToggleMedia {
+            element: self.element_id.clone(),
+        });
     }
 }

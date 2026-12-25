@@ -62,13 +62,8 @@ crates/sdk/vmux_test/src/lib.rs::TestAppExt
 crates/sdk/vmux_tool/src/platform.rs::ToolPlatform
 crates/sdk/vmux_tool/src/query.rs::ToolQueryAppExt
 crates/sdk/vmux_transport/src/platform.rs::TransportPlatform
-crates/sdk/vmux_transport/src/service.rs::RemoteDriver
-crates/sdk/vmux_transport/src/service.rs::RemoteOperationStore
-crates/sdk/vmux_transport/src/service.rs::ServiceProtocolConnection
-crates/sdk/vmux_transport/src/service.rs::ServiceProtocolDriver
 crates/sdk/vmux_tray/src/platform.rs::TrayPlatform
 crates/sdk/vmux_tui_dom/src/platform.rs::TuiDomPlatform
-crates/sdk/vmux_ui/src/transport.rs::PageHost
 crates/sdk/vmux_ui/src/transport/event_listener.rs::UiEventExt
 crates/sdk/vmux_vm/src/platform.rs::VmPlatform
 crates/sdk/vmux_window/src/platform.rs::WindowPlatform

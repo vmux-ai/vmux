@@ -8,22 +8,23 @@ use std::{
     task::{Context, Waker},
 };
 use vmux_api::BinEvent;
-use vmux_ui::hooks::EventListenerError;
 use vmux_ui::transport::{BytesListener, HostBinding, PageHost};
 
 #[derive(Default)]
 struct PreviewHost(RefCell<Vec<BytesListener>>);
 
-impl PageHost for PreviewHost {
-    fn send(&self, _: &str, _: &[u8]) -> Result<(), EventListenerError> {
-        Ok(())
-    }
-
-    fn listen(&self, id: &str, listener: BytesListener) -> Result<(), EventListenerError> {
-        if id == GitUiState::id() {
-            self.0.borrow_mut().push(listener);
-        }
-        Ok(())
+impl PreviewHost {
+    fn binding(self: &Rc<Self>) -> HostBinding {
+        let host = Rc::clone(self);
+        HostBinding::new(PageHost {
+            listen: Box::new(move |id, listener| {
+                if id == GitUiState::id() {
+                    host.0.borrow_mut().push(listener);
+                }
+                Ok(())
+            }),
+            ..PageHost::default()
+        })
     }
 }
 
@@ -36,7 +37,7 @@ impl DiffPreview {
     fn new() -> Self {
         let host = Rc::new(PreviewHost::default());
         let mut dom = VirtualDom::new(CachedDiffPreview);
-        dom.provide_root_context(HostBinding(host.clone()));
+        dom.provide_root_context(host.binding());
         dom.rebuild_to_vec();
         let mut preview = Self { host, dom };
         preview.render();
@@ -205,7 +206,7 @@ fn a_loaded_diff_is_present_in_the_first_recovered_document_frame() {
     let mut page = vmux_page::PageDom::mount_with_host(
         CachedDiffPreview,
         vmux_page::Instance::default(),
-        HostBinding(host.clone()),
+        host.binding(),
     );
     page.rebuild();
     for _ in 0..4 {

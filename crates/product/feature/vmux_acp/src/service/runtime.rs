@@ -1,14 +1,14 @@
 use bevy_ecs::prelude::{Bundle, Component};
 use tokio::runtime::Handle;
-use tokio::sync::{broadcast, mpsc};
+use tokio::sync::{broadcast, mpsc, oneshot};
 use vmux_api::protocol::{
     AgentPayload, AgentProcessCommandExit, AgentProcessRunCompletion, AgentQueryResult,
     AgentReadProcessOutput, AgentReadProcessTranscript, AgentRequest, AgentRequestId,
-    AgentResolveTarget, ProcessId, ResolvedTarget, ServiceMessage,
+    AgentResolveTarget, ClientMessage, ProcessId, ResolvedTarget, ServiceMessage,
 };
 use vmux_api::target::TargetSpec;
 use vmux_process::{CaptureOptions, ProcessRuntime};
-use vmux_transport::service::{ServiceProtocolConnection, ServiceProtocolDriver};
+use vmux_transport::service::{ServiceProtocolConnection, ServiceProtocolHandle};
 
 use super::broker::AgentBroker;
 use super::connection::AcpServiceConnection;
@@ -48,12 +48,31 @@ impl AcpService {
     }
 }
 
-impl ServiceProtocolDriver for AcpService {
-    fn connect(
-        &self,
-        outbound: mpsc::UnboundedSender<ServiceMessage>,
-    ) -> Box<dyn ServiceProtocolConnection> {
-        Box::new(AcpServiceConnection::new(self.clone(), outbound))
+impl From<AcpService> for ServiceProtocolHandle {
+    fn from(service: AcpService) -> Self {
+        Self::new(move |_local, outbound| {
+            let (tx, mut rx) = mpsc::unbounded_channel::<(
+                ClientMessage,
+                oneshot::Sender<Result<(), ClientMessage>>,
+            )>();
+            let mut connection = AcpServiceConnection::new(service.clone(), outbound);
+            tokio::spawn(async move {
+                while let Some((message, reply)) = rx.recv().await {
+                    let outcome = connection.dispatch(message).await;
+                    let _ = reply.send(outcome);
+                }
+            });
+            ServiceProtocolConnection::stateless(move |message| {
+                let tx = tx.clone();
+                Box::pin(async move {
+                    let (reply_tx, reply_rx) = oneshot::channel();
+                    match tx.send((message, reply_tx)) {
+                        Ok(()) => reply_rx.await.unwrap_or(Ok(())),
+                        Err(send_err) => Err(send_err.0.0),
+                    }
+                })
+            })
+        })
     }
 }
 
@@ -218,7 +237,6 @@ impl ProcessQuery {
 mod tests {
     use super::*;
     use bevy_app::{App, TaskPoolPlugin};
-    use vmux_api::protocol::ClientMessage;
 
     #[tokio::test]
     async fn checked_rebind_reports_a_correlated_failure_from_the_native_runtime() {
@@ -249,9 +267,7 @@ mod tests {
             .unwrap()
             .unwrap();
         let task = tokio::spawn(async move {
-            ServiceProtocolConnection::dispatch(&mut connection, request)
-                .await
-                .unwrap();
+            connection.dispatch(request).await.unwrap();
         });
         let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
         loop {

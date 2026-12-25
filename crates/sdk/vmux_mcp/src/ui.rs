@@ -380,26 +380,12 @@ pub(super) fn ToolThumbnail(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::rc::Rc;
-    use vmux_ui::hooks::EventListenerError;
     use vmux_ui::i18n::{TranslationValue, translate_with};
-    use vmux_ui::transport::{BytesListener, HostBinding, PageHost};
-
-    struct Host;
-
-    impl PageHost for Host {
-        fn send(&self, _: &str, _: &[u8]) -> Result<(), EventListenerError> {
-            Ok(())
-        }
-
-        fn listen(&self, _: &str, _: BytesListener) -> Result<(), EventListenerError> {
-            Ok(())
-        }
-    }
+    use vmux_ui::transport::HostBinding;
 
     #[component]
     fn ReadyTools() -> Element {
-        use_context_provider(|| HostBinding(Rc::new(Host)));
+        use_context_provider(HostBinding::noop);
         let mut tools = use_ui_state::<ToolsUiState>().state;
         let mut connectors = use_ui_state::<McpServersUiState>().state;
         use_hook(move || {

@@ -455,22 +455,7 @@ fn ActiveWorkspaceBranchChoice(
 mod tests {
     use super::*;
     use dioxus::core::VirtualDom;
-    use std::rc::Rc;
-    use vmux_ui::transport::{
-        BytesListener, HostBinding, PageHost, event_listener::EventListenerError,
-    };
-
-    struct Host;
-
-    impl PageHost for Host {
-        fn send(&self, _: &str, _: &[u8]) -> Result<(), EventListenerError> {
-            Ok(())
-        }
-
-        fn listen(&self, _: &str, _: BytesListener) -> Result<(), EventListenerError> {
-            Ok(())
-        }
-    }
+    use vmux_ui::transport::HostBinding;
 
     #[component]
     fn Controls(url: String) -> Element {
@@ -492,7 +477,7 @@ mod tests {
             "vmux://error/",
         ] {
             let mut dom = VirtualDom::new_with_props(Controls, ControlsProps { url: url.into() });
-            dom.provide_root_context(HostBinding(Rc::new(Host)));
+            dom.provide_root_context(HostBinding::noop());
             dom.rebuild_in_place();
             let html = dioxus_ssr::render(&dom);
             assert!(html.contains(&translate("agent-project-select")), "{url}");
@@ -507,7 +492,7 @@ mod tests {
                 url: "file:///tmp/vmux-demo-shot/projects/pulse-api/src/router.rs".into(),
             },
         );
-        file_dom.provide_root_context(HostBinding(Rc::new(Host)));
+        file_dom.provide_root_context(HostBinding::noop());
         file_dom.rebuild_in_place();
         let file_html = dioxus_ssr::render(&file_dom);
         assert!(
@@ -522,7 +507,7 @@ mod tests {
                 url: "vmux://sql/?query=SELECT%201&run=1".into(),
             },
         );
-        vmux_dom.provide_root_context(HostBinding(Rc::new(Host)));
+        vmux_dom.provide_root_context(HostBinding::noop());
         vmux_dom.rebuild_in_place();
         let vmux_html = dioxus_ssr::render(&vmux_dom);
         assert!(
@@ -537,7 +522,7 @@ mod tests {
                     .into(),
             },
         );
-        git_dom.provide_root_context(HostBinding(Rc::new(Host)));
+        git_dom.provide_root_context(HostBinding::noop());
         git_dom.rebuild_in_place();
         let git_html = dioxus_ssr::render(&git_dom);
         assert!(

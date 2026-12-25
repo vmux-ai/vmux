@@ -14,6 +14,6 @@ pub fn use_selector(
         if !mounted.replace(true) {
             return;
         }
-        let _ = HostBinding::with_current(|host| host.scroll_element_into_view(&id));
+        HostBinding::emit_effect(crate::transport::HostEffect::ScrollIntoView { element: id });
     });
 }

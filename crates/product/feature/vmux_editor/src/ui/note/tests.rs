@@ -4,8 +4,7 @@ use dioxus::html::{EventData, SerializedMouseData, SerializedPointerData};
 use std::{cell::RefCell, future::Future, rc::Rc};
 use vmux_api::BinEvent;
 use vmux_ecs::event::NoteBlock;
-use vmux_ui::hooks::EventListenerError;
-use vmux_ui::transport::{BytesListener, HostBinding, PageHost, TextOffsetAnswer};
+use vmux_ui::transport::{BytesListener, HostBinding, HostMeasurement, PageHost};
 
 impl NoteCursor {
     fn block(start_line: u32, end_line: u32) -> NoteBlock {
@@ -28,34 +27,45 @@ struct PointerHost {
     listeners: RefCell<Vec<BytesListener>>,
 }
 
-impl PageHost for PointerHost {
-    fn send(&self, id: &str, bytes: &[u8]) -> Result<(), EventListenerError> {
-        self.events.borrow_mut().push(id.to_string());
-        if id == DocumentPointerInput::id() {
-            self.positions.borrow_mut().push(
-                rkyv::from_bytes::<DocumentPointerInput, rkyv::rancor::Error>(bytes).unwrap(),
-            );
-        }
-        Ok(())
-    }
-
-    fn listen(&self, id: &str, listener: BytesListener) -> Result<(), EventListenerError> {
-        if id == vmux_ecs::event::FileUiState::id() {
-            self.listeners.borrow_mut().push(listener);
-        }
-        Ok(())
-    }
-
-    fn text_offset_at(&self, element: &str, _: f64, _: f64) -> TextOffsetAnswer {
-        self.events.borrow_mut().push(format!("measure:{element}"));
-        Box::pin(std::future::ready(
-            (element == "note-block-0" || self.measured_elements.borrow().contains(element))
-                .then_some(8),
-        ))
-    }
-}
-
 impl PointerHost {
+    fn binding(self: &Rc<Self>) -> HostBinding {
+        let send_host = Rc::clone(self);
+        let listen_host = Rc::clone(self);
+        let measure_host = Rc::clone(self);
+        HostBinding::new(PageHost {
+            send: Box::new(move |id, bytes| {
+                send_host.events.borrow_mut().push(id.to_string());
+                if id == DocumentPointerInput::id() {
+                    send_host.positions.borrow_mut().push(
+                        rkyv::from_bytes::<DocumentPointerInput, rkyv::rancor::Error>(bytes)
+                            .unwrap(),
+                    );
+                }
+                Ok(())
+            }),
+            listen: Box::new(move |id, listener| {
+                if id == vmux_ecs::event::FileUiState::id() {
+                    listen_host.listeners.borrow_mut().push(listener);
+                }
+                Ok(())
+            }),
+            measure: Some(Box::new(move |query| match query {
+                HostMeasurement::TextOffsetAt { element, .. } => {
+                    measure_host
+                        .events
+                        .borrow_mut()
+                        .push(format!("measure:{element}"));
+                    Box::pin(std::future::ready(
+                        (element == "note-block-0"
+                            || measure_host.measured_elements.borrow().contains(&element))
+                        .then_some(8),
+                    ))
+                }
+                _ => Box::pin(std::future::ready(None)),
+            })),
+            ..PageHost::default()
+        })
+    }
     fn publish(&self, revision: u64) {
         let mut state = vmux_ecs::event::FileUiState::default();
         state.document.meta = Some(vmux_ecs::event::FileMetaEvent {
@@ -121,7 +131,7 @@ fn one_click_measures_the_rendered_block_before_activating_the_note() {
     dioxus::html::set_event_converter(Box::new(dioxus::html::SerializedHtmlEventConverter));
     let host = Rc::new(PointerHost::default());
     let mut dom = VirtualDom::new(ClickableNote);
-    dom.provide_root_context(HostBinding(host.clone()));
+    dom.provide_root_context(host.binding());
     let initial = dom.rebuild_to_vec();
     let target = initial
         .edits
@@ -157,7 +167,7 @@ fn a_retained_note_pointer_handler_cannot_activate_a_replaced_document() {
     let host = Rc::new(PointerHost::default());
     let captured = Rc::new(RefCell::new(None::<NoteCursor>));
     let mut dom = VirtualDom::new(ClickableNote);
-    dom.provide_root_context(HostBinding(host.clone()));
+    dom.provide_root_context(host.binding());
     dom.provide_root_context(captured.clone());
     dom.rebuild_to_vec();
     dom.render_immediate_to_vec();
@@ -266,7 +276,7 @@ fn clicking_another_list_item_uses_its_rendered_text_before_the_edit_overlay_exi
     dioxus::html::set_event_converter(Box::new(dioxus::html::SerializedHtmlEventConverter));
     let host = Rc::new(PointerHost::default());
     let mut dom = VirtualDom::new(EditingList);
-    dom.provide_root_context(HostBinding(host.clone()));
+    dom.provide_root_context(host.binding());
     let initial = dom.rebuild_to_vec();
     let mut identifiers = HashMap::new();
     for edit in &initial.edits {

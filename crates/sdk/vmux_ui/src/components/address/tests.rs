@@ -1,7 +1,5 @@
 use super::*;
-use crate::transport::{
-    BytesListener, HostBinding, HostPayload, PageHost, event_listener::EventListenerError,
-};
+use crate::transport::{HostBinding, HostEffect, HostPayload, PageHost};
 use dioxus::core::{AttributeValue, ElementId, Mutation, VirtualDom};
 use dioxus_html::{
     EventData, SerializedHtmlEventConverter, SerializedMouseData, SerializedResizeData,
@@ -17,22 +15,27 @@ struct TrailProbe {
     scripts: RefCell<Vec<String>>,
 }
 
-impl PageHost for TrailProbe {
-    fn send(&self, id: &str, bytes: &[u8]) -> Result<(), EventListenerError> {
-        if id == PageAddressRequest::id()
-            && let Ok(HostPayload(request)) = HostPayload::<PageAddressRequest>::try_from(bytes)
-        {
-            self.requests.borrow_mut().push(request);
-        }
-        Ok(())
-    }
-
-    fn listen(&self, _id: &str, _listener: BytesListener) -> Result<(), EventListenerError> {
-        Ok(())
-    }
-
-    fn run_script(&self, script: String) {
-        self.scripts.borrow_mut().push(script);
+impl TrailProbe {
+    fn binding(self: &Rc<Self>) -> HostBinding {
+        let send_probe = Rc::clone(self);
+        let effect_probe = Rc::clone(self);
+        HostBinding::new(PageHost {
+            send: Box::new(move |id, bytes| {
+                if id == PageAddressRequest::id()
+                    && let Ok(HostPayload(request)) =
+                        HostPayload::<PageAddressRequest>::try_from(bytes)
+                {
+                    send_probe.requests.borrow_mut().push(request);
+                }
+                Ok(())
+            }),
+            effect: Some(Box::new(move |effect| {
+                if let HostEffect::RunScript { script } = effect {
+                    effect_probe.scripts.borrow_mut().push(script);
+                }
+            })),
+            ..PageHost::default()
+        })
     }
 }
 
@@ -40,7 +43,7 @@ impl PageHost for TrailProbe {
 fn mounted_trail_installs_and_releases_motion_through_its_page_host() {
     let probe = Rc::new(TrailProbe::default());
     let mut dom = VirtualDom::new(MotionTrail);
-    dom.provide_root_context(HostBinding(probe.clone()));
+    dom.provide_root_context(probe.binding());
     dom.rebuild_to_vec();
     dom.render_immediate_to_vec();
     assert_eq!(probe.scripts.borrow().len(), 1);
@@ -109,7 +112,7 @@ fn parent_breadcrumb_click_navigates_even_when_its_hover_menu_is_open() {
     dioxus::html::set_event_converter(Box::new(SerializedHtmlEventConverter));
     let probe = Rc::new(TrailProbe::default());
     let mut dom = VirtualDom::new(ParentTrail);
-    dom.provide_root_context(HostBinding(probe.clone()));
+    dom.provide_root_context(probe.binding());
     let initial = dom.rebuild_to_vec();
     let trigger = initial
         .edits
@@ -151,7 +154,7 @@ fn single_destination_breadcrumb_navigates_without_an_empty_popup() {
     dioxus::html::set_event_converter(Box::new(SerializedHtmlEventConverter));
     let probe = Rc::new(TrailProbe::default());
     let mut dom = VirtualDom::new(RoutedTrail);
-    dom.provide_root_context(HostBinding(probe.clone()));
+    dom.provide_root_context(probe.binding());
     dom.provide_root_context(probe.clone());
     let initial = dom.rebuild_to_vec();
     let target = initial
@@ -193,7 +196,7 @@ fn declared_routes_render_navigation_and_popup_capture_without_page_operations()
     dioxus::html::set_event_converter(Box::new(SerializedHtmlEventConverter));
     let probe = Rc::new(TrailProbe::default());
     let mut dom = VirtualDom::new(RoutedTrail);
-    dom.provide_root_context(HostBinding(probe.clone()));
+    dom.provide_root_context(probe.binding());
     dom.provide_root_context(probe.clone());
     let initial = dom.rebuild_to_vec();
     let trigger = initial

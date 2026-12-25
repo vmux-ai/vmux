@@ -443,7 +443,6 @@ mod tests {
 
     use std::cell::{Cell, RefCell};
     use vmux_api::BinEvent;
-    use vmux_ui::transport::event_listener::EventListenerError;
     use vmux_ui::transport::{HostBinding, PageHost};
 
     struct SizingHost {
@@ -463,28 +462,25 @@ mod tests {
             self.reports.borrow_mut().clear();
             self.revision.set(self.revision.get() + 1);
         }
-    }
 
-    impl PageHost for SizingHost {
-        fn send(&self, id: &str, bytes: &[u8]) -> Result<(), EventListenerError> {
-            if id == TermResizeEvent::id() {
-                let event =
-                    rkyv::from_bytes::<TermResizeEvent, rkyv::rancor::Error>(bytes).unwrap();
-                self.reports.borrow_mut().push((self.revision.get(), event));
-            }
-            Ok(())
-        }
-
-        fn listen(
-            &self,
-            _: &str,
-            _: vmux_ui::transport::BytesListener,
-        ) -> Result<(), EventListenerError> {
-            Ok(())
-        }
-
-        fn navigation_revision(&self) -> u64 {
-            self.revision.get()
+        fn binding(self: &Rc<Self>) -> HostBinding {
+            let send_host = Rc::clone(self);
+            let rev_host = Rc::clone(self);
+            HostBinding::new(PageHost {
+                send: Box::new(move |id, bytes| {
+                    if id == TermResizeEvent::id() {
+                        let event = rkyv::from_bytes::<TermResizeEvent, rkyv::rancor::Error>(bytes)
+                            .unwrap();
+                        send_host
+                            .reports
+                            .borrow_mut()
+                            .push((send_host.revision.get(), event));
+                    }
+                    Ok(())
+                }),
+                navigation_revision: Some(Box::new(move || rev_host.revision.get())),
+                ..PageHost::default()
+            })
         }
     }
 
@@ -502,7 +498,7 @@ mod tests {
     fn reused_page_reannounces_unchanged_geometry_to_its_new_binding() {
         let host = SizingHost::new();
         let mut dom = VirtualDom::new(MeasuredViewport);
-        dom.provide_root_context(HostBinding(host.clone()));
+        dom.provide_root_context(host.binding());
         dom.rebuild_to_vec();
         dom.render_immediate_to_vec();
         dom.render_immediate_to_vec();

@@ -140,10 +140,14 @@ where
             return;
         };
         let scope = current_scope_id();
-        match HostBinding::listen_state::<T, _>(move |frame| {
-            let listener = listener.clone();
-            runtime.in_scope(scope, || listener.call(frame))
-        }) {
+        match HostBinding::with_current(|host| {
+            host.listen_state::<T, _>(move |frame| {
+                let listener = listener.clone();
+                runtime.in_scope(scope, || listener.call(frame))
+            })
+        })
+        .and_then(|result| result)
+        {
             Ok(()) => {
                 listening.set(true);
                 error.set(None);
@@ -167,7 +171,6 @@ mod tests {
     use std::task::{Context, Waker};
 
     use super::*;
-    use crate::hooks::EventListenerError;
     use crate::transport::{BytesListener, HostBinding, PageHost};
     use vmux_api::BinEvent;
 
@@ -181,16 +184,18 @@ mod tests {
         listeners: RefCell<Vec<BytesListener>>,
     }
 
-    impl PageHost for PreviewHost {
-        fn send(&self, _: &str, _: &[u8]) -> Result<(), EventListenerError> {
-            Ok(())
-        }
-
-        fn listen(&self, id: &str, listener: BytesListener) -> Result<(), EventListenerError> {
-            if id == SharedState::id() {
-                self.listeners.borrow_mut().push(listener);
-            }
-            Ok(())
+    impl PreviewHost {
+        fn binding(self: &Rc<Self>) -> HostBinding {
+            let host = Rc::clone(self);
+            HostBinding::new(PageHost {
+                listen: Box::new(move |id, listener| {
+                    if id == SharedState::id() {
+                        host.listeners.borrow_mut().push(listener);
+                    }
+                    Ok(())
+                }),
+                ..PageHost::default()
+            })
         }
     }
 
@@ -208,7 +213,7 @@ mod tests {
             let host = Rc::new(PreviewHost::default());
             let visible = Visibility::default();
             let mut dom = VirtualDom::new(Root);
-            dom.provide_root_context(HostBinding(host.clone()));
+            dom.provide_root_context(host.binding());
             dom.provide_root_context(visible.clone());
             dom.rebuild_to_vec();
             let mut preview = Self { host, dom, visible };

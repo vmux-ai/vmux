@@ -338,8 +338,7 @@ mod tests {
         Code, EventData, Location, Modifiers, SerializedCompositionData,
         SerializedHtmlEventConverter, SerializedKeyboardData, SerializedMouseData,
     };
-    use vmux_ui::transport::event_listener::EventListenerError;
-    use vmux_ui::transport::{BytesListener, HostBinding, PageHost};
+    use vmux_ui::transport::{HostBinding, HostEffect, PageHost};
 
     use super::*;
 
@@ -486,34 +485,18 @@ mod tests {
 
     #[test]
     fn header_breadcrumb_preview_click_invokes_page_host_and_disable_resets_menu() {
-        struct SpyHost {
-            shown: Rc<RefCell<Vec<String>>>,
-        }
-
-        impl PageHost for SpyHost {
-            fn send(&self, _id: &str, _bytes: &[u8]) -> Result<(), EventListenerError> {
-                Ok(())
-            }
-
-            fn listen(
-                &self,
-                _id: &str,
-                _on_bytes: BytesListener,
-            ) -> Result<(), EventListenerError> {
-                Ok(())
-            }
-
-            fn show_dropdown_popover(&self, element_id: &str) {
-                self.shown.borrow_mut().push(element_id.to_string());
-            }
-        }
-
         dioxus_html::set_event_converter(Box::new(SerializedHtmlEventConverter));
         let shown = Rc::new(RefCell::new(Vec::new()));
+        let shown_spy = Rc::clone(&shown);
         let mut dom = VirtualDom::new(HeaderBreadcrumbPreview);
-        dom.provide_root_context(HostBinding(Rc::new(SpyHost {
-            shown: Rc::clone(&shown),
-        })));
+        dom.provide_root_context(HostBinding::new(PageHost {
+            effect: Some(Box::new(move |effect| {
+                if let HostEffect::ShowDropdownPopover { element } = effect {
+                    shown_spy.borrow_mut().push(element);
+                }
+            })),
+            ..PageHost::default()
+        }));
         let initial = dom.rebuild_to_vec();
 
         let trigger_id = initial

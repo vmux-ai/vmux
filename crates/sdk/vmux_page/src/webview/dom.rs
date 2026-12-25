@@ -5,7 +5,6 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::task::Waker;
 
 use tracing::warn;
-use vmux_ui::transport::HostBinding;
 
 use crate::webview::dom_request::{DomRequest, RequestQueue};
 use crate::webview::element::Element;
@@ -21,7 +20,7 @@ use protocol::{
 };
 #[cfg(test)]
 use protocol::{FRAME_APPLIED, FRAME_FAILED};
-use surface::{DeferredEvent, DeferredEvents, DeferredSends, SurfaceHost};
+use surface::{DeferredEvent, DeferredEvents, DeferredSends, SurfaceBridge, SurfaceHost};
 
 mod protocol;
 mod surface;
@@ -89,12 +88,10 @@ impl Dom {
         embed.lifecycle.update(LifecycleUpdate::Mounted);
         let cap = NEXT_FRAME_CAPABILITY.fetch_add(1, Ordering::AcqRel);
 
+        let page =
+            PageDom::mount_with_host(component, instance, SurfaceBridge(host.clone()).into());
         Self {
-            page: Rc::new(RefCell::new(PageDom::mount_with_host(
-                component,
-                instance,
-                HostBinding(host.clone()),
-            ))),
+            page: Rc::new(RefCell::new(page)),
             host,
             reactor,
             waker: embed.waker.clone(),
@@ -170,7 +167,7 @@ impl Dom {
         self.lifecycle.update(LifecycleUpdate::ListenersCleared);
         let _reactor = self.reactor.enter();
         *self.page.borrow_mut() =
-            PageDom::mount_with_host(component, instance, HostBinding(self.host.clone()));
+            PageDom::mount_with_host(component, instance, SurfaceBridge(self.host.clone()).into());
         self.ready_requested.set(false);
         self.pending_instance.borrow_mut().take();
         self.deferred_events.borrow_mut().clear();

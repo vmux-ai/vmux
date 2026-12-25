@@ -160,9 +160,7 @@ mod tests {
     use dioxus_html::{EventData, SerializedHtmlEventConverter, SerializedMouseData};
     use std::{cell::RefCell, rc::Rc};
     use vmux_api::{BinEvent, UiStateFrame, command_bar::OpenRequest};
-    use vmux_ui::transport::{
-        BytesListener, HostBinding, PageHost, event_listener::EventListenerError,
-    };
+    use vmux_ui::transport::{BytesListener, HostBinding, PageHost};
 
     #[component]
     fn FeedbackPage() -> Element {
@@ -177,26 +175,30 @@ mod tests {
         requests: RefCell<Vec<String>>,
     }
 
-    impl PageHost for FeedbackHost {
-        fn send(&self, id: &str, bytes: &[u8]) -> Result<(), EventListenerError> {
-            if id == ChatRetrySession::id() {
-                self.requests.borrow_mut().push("retry".into());
-            } else if id == OpenRequest::id() {
-                let request = rkyv::from_bytes::<OpenRequest, rkyv::rancor::Error>(bytes).unwrap();
-                self.requests.borrow_mut().push(request.value);
-            }
-            Ok(())
-        }
-
-        fn listen(&self, id: &str, listener: BytesListener) -> Result<(), EventListenerError> {
-            if id == ChatUiState::id() {
-                self.listeners.borrow_mut().push(listener);
-            }
-            Ok(())
-        }
-    }
-
     impl FeedbackHost {
+        fn binding(self: &Rc<Self>) -> HostBinding {
+            let send_host = Rc::clone(self);
+            let listen_host = Rc::clone(self);
+            HostBinding::new(PageHost {
+                send: Box::new(move |id, bytes| {
+                    if id == ChatRetrySession::id() {
+                        send_host.requests.borrow_mut().push("retry".into());
+                    } else if id == OpenRequest::id() {
+                        let request =
+                            rkyv::from_bytes::<OpenRequest, rkyv::rancor::Error>(bytes).unwrap();
+                        send_host.requests.borrow_mut().push(request.value);
+                    }
+                    Ok(())
+                }),
+                listen: Box::new(move |id, listener| {
+                    if id == ChatUiState::id() {
+                        listen_host.listeners.borrow_mut().push(listener);
+                    }
+                    Ok(())
+                }),
+                ..PageHost::default()
+            })
+        }
         fn fail(&self, message: &str) {
             let frame = UiStateFrame::<ChatUiState, crate::state::ChatUiStatePatch>::Snapshot(
                 ChatUiState {
@@ -258,7 +260,7 @@ mod tests {
         ] {
             let host = Rc::new(FeedbackHost::default());
             let mut dom = VirtualDom::new(FeedbackPage);
-            dom.provide_root_context(HostBinding(host.clone()));
+            dom.provide_root_context(host.binding());
             dom.rebuild_in_place();
             dom.render_immediate_to_vec();
             host.fail(message);

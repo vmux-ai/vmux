@@ -1,5 +1,3 @@
-use std::rc::Rc;
-
 use vmux_api::BinEvent;
 use vmux_api::command_bar::{
     CommandBarUiState, DismissRequest as CommandBarDismissRequest,
@@ -32,6 +30,7 @@ use crate::client::presentation::{
 use crate::client::runtime::{MountId, RuntimeHandle};
 use crate::client::session::{StartChatRequest, SwitchTabIntent};
 
+#[derive(Clone)]
 pub struct MobileHost {
     runtime: RuntimeHandle,
     mount: MountId,
@@ -40,26 +39,13 @@ pub struct MobileHost {
 impl MobileHost {
     pub fn mount(runtime: RuntimeHandle) -> (HostBinding, MountLease) {
         let mount = runtime.allocate_mount();
-        let host = Rc::new(Self {
+        let host = Self {
             runtime: runtime.clone(),
             mount,
-        });
-        (HostBinding(host), MountLease { runtime, mount })
+        };
+        (HostBinding::from(host), MountLease { runtime, mount })
     }
-}
 
-pub struct MountLease {
-    runtime: RuntimeHandle,
-    mount: MountId,
-}
-
-impl Drop for MountLease {
-    fn drop(&mut self) {
-        self.runtime.unmount(self.mount);
-    }
-}
-
-impl PageHost for MobileHost {
     fn send(&self, id: &str, bytes: &[u8]) -> Result<(), EventListenerError> {
         let decode_err = |_| EventListenerError::SerializePayload;
         match id {
@@ -148,51 +134,80 @@ impl PageHost for MobileHost {
             _ => Err(EventListenerError::Unsupported),
         }
     }
+}
 
-    fn listen(&self, id: &str, on_bytes: BytesListener) -> Result<(), EventListenerError> {
-        match id {
-            MobileConnectionUiState::ID => {
-                self.runtime.listen(
-                    self.mount,
-                    MobileConnectionUiState::ID,
-                    on_bytes,
-                    RepublishMobileConnection,
-                );
-            }
-            MobileSessionUiState::ID => {
-                self.runtime.listen(
-                    self.mount,
-                    MobileSessionUiState::ID,
-                    on_bytes,
-                    RepublishMobileSession,
-                );
-            }
-            ChatUiState::ID => {
-                self.runtime.send(MountInterestAdded {
-                    mount: self.mount,
-                    kind: MountInterestKind::Chat,
-                });
-                self.runtime
-                    .listen(self.mount, ChatUiState::ID, on_bytes, RepublishChatUiState);
-            }
-            CommandBarUiState::ID => {
-                self.runtime.listen(
-                    self.mount,
-                    CommandBarUiState::ID,
-                    on_bytes,
-                    RepublishLauncher,
-                );
-            }
-            TeamUiState::ID => {
-                self.runtime.send(MountInterestAdded {
-                    mount: self.mount,
-                    kind: MountInterestKind::Team,
-                });
-                self.runtime
-                    .listen(self.mount, TeamUiState::ID, on_bytes, RepublishTeam);
-            }
-            _ => return Err(EventListenerError::Unsupported),
-        }
-        Ok(())
+pub struct MountLease {
+    runtime: RuntimeHandle,
+    mount: MountId,
+}
+
+impl Drop for MountLease {
+    fn drop(&mut self) {
+        self.runtime.unmount(self.mount);
+    }
+}
+
+impl From<MobileHost> for HostBinding {
+    fn from(host: MobileHost) -> Self {
+        let send_host = host.clone();
+        let listen_host = host;
+        HostBinding::new(PageHost {
+            send: Box::new(move |id, bytes| send_host.send(id, bytes)),
+            listen: Box::new(move |id, on_bytes: BytesListener| {
+                match id {
+                    MobileConnectionUiState::ID => {
+                        listen_host.runtime.listen(
+                            listen_host.mount,
+                            MobileConnectionUiState::ID,
+                            on_bytes,
+                            RepublishMobileConnection,
+                        );
+                    }
+                    MobileSessionUiState::ID => {
+                        listen_host.runtime.listen(
+                            listen_host.mount,
+                            MobileSessionUiState::ID,
+                            on_bytes,
+                            RepublishMobileSession,
+                        );
+                    }
+                    ChatUiState::ID => {
+                        listen_host.runtime.send(MountInterestAdded {
+                            mount: listen_host.mount,
+                            kind: MountInterestKind::Chat,
+                        });
+                        listen_host.runtime.listen(
+                            listen_host.mount,
+                            ChatUiState::ID,
+                            on_bytes,
+                            RepublishChatUiState,
+                        );
+                    }
+                    CommandBarUiState::ID => {
+                        listen_host.runtime.listen(
+                            listen_host.mount,
+                            CommandBarUiState::ID,
+                            on_bytes,
+                            RepublishLauncher,
+                        );
+                    }
+                    TeamUiState::ID => {
+                        listen_host.runtime.send(MountInterestAdded {
+                            mount: listen_host.mount,
+                            kind: MountInterestKind::Team,
+                        });
+                        listen_host.runtime.listen(
+                            listen_host.mount,
+                            TeamUiState::ID,
+                            on_bytes,
+                            RepublishTeam,
+                        );
+                    }
+                    _ => return Err(EventListenerError::Unsupported),
+                }
+                Ok(())
+            }),
+            ..PageHost::default()
+        })
     }
 }

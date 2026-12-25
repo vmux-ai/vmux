@@ -65,49 +65,28 @@ pub(crate) mod live {
     use std::net::Ipv4Addr;
     use std::sync::Arc;
     use tokio::sync::mpsc;
-    use vmux_api::protocol::{
-        ServiceMessage, SharedEvent, SharedFailure, SharedMessage, SharedResponse,
-    };
+    use vmux_api::protocol::{SharedEvent, SharedFailure, SharedMessage, SharedResponse};
     use vmux_transport::DeviceId;
     use vmux_transport::quic::endpoint::{SelfSignedIdentity, Trust};
-    use vmux_transport::service::{RemoteDriver, RemoteFuture};
+    use vmux_transport::service::RemoteDriverHandle;
 
     pub(crate) struct ClosedRemote;
 
-    impl RemoteDriver for ClosedRemote {
-        fn dispatch(&self, request: SharedMessage) -> RemoteFuture<'_, SharedResponse> {
-            Box::pin(async move {
-                match request {
-                    SharedMessage::ListSessions => SharedResponse::Sessions(Vec::new()),
-                    _ => SharedResponse::Failed(SharedFailure::NotFound),
-                }
-            })
-        }
-
-        fn subscription(&self, request: &SharedMessage) -> Option<String> {
-            let SharedMessage::AgentAttach { sid } = request else {
-                return None;
-            };
-            Some(sid.clone())
-        }
-
-        fn subscribe(
-            &self,
-            _sid: String,
-        ) -> RemoteFuture<'_, Option<tokio::sync::broadcast::Receiver<ServiceMessage>>> {
-            Box::pin(async { None })
-        }
-
-        fn resolve(
-            &self,
-            _sid: String,
-            event: SharedEvent,
-        ) -> RemoteFuture<'_, Option<SharedEvent>> {
-            Box::pin(async move { Some(event) })
-        }
-
-        fn snapshot(&self, _sid: String) -> RemoteFuture<'_, Option<SharedEvent>> {
-            Box::pin(async { None })
+    impl From<ClosedRemote> for RemoteDriverHandle {
+        fn from(_: ClosedRemote) -> Self {
+            Self::new(
+                |request| {
+                    Box::pin(async move {
+                        match request {
+                            SharedMessage::ListSessions => SharedResponse::Sessions(Vec::new()),
+                            _ => SharedResponse::Failed(SharedFailure::NotFound),
+                        }
+                    })
+                },
+                |_sid| Box::pin(async { None }),
+                |_sid, event| Box::pin(async move { Some(event) }),
+                |_sid| Box::pin(async { None }),
+            )
         }
     }
 
@@ -164,7 +143,7 @@ pub(crate) mod live {
                 device_id: DeviceId::new(uuid::Uuid::new_v4().to_string()),
                 relay_token: Arc::from("a1.aabb.ccdd"),
                 authorizations: authorizations.clone(),
-                remote: Arc::new(ClosedRemote),
+                remote: RemoteDriverHandle::from(ClosedRemote),
                 sessions,
             };
             let identity =
@@ -566,7 +545,7 @@ pub(crate) mod live {
             device_id: DeviceId::new("desk-stop-test"),
             relay_token: Arc::from("a1.1111.2222"),
             authorizations,
-            remote: Arc::new(ClosedRemote),
+            remote: RemoteDriverHandle::from(ClosedRemote),
             sessions: sessions.clone(),
         };
         let (liveness_tx, liveness_rx) = watch::channel(true);

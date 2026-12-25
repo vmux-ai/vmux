@@ -200,9 +200,7 @@ mod tests {
     use std::{cell::RefCell, rc::Rc};
     use vmux_api::{BinEvent, UiStateFrame};
     use vmux_ecs::event::ProjectRow;
-    use vmux_ui::transport::{
-        BytesListener, HostBinding, PageHost, event_listener::EventListenerError,
-    };
+    use vmux_ui::transport::{BytesListener, HostBinding, PageHost};
 
     #[component]
     fn LockedComposer() -> Element {
@@ -219,25 +217,29 @@ mod tests {
         menus: RefCell<Vec<Option<ChatComposerMenuKind>>>,
     }
 
-    impl PageHost for ComposerHost {
-        fn send(&self, id: &str, bytes: &[u8]) -> Result<(), EventListenerError> {
-            if id == ChatComposerMenuRequest::id() {
-                let request =
-                    rkyv::from_bytes::<ChatComposerMenuRequest, rkyv::rancor::Error>(bytes)
-                        .unwrap();
-                self.menus.borrow_mut().push(request.menu);
-            }
-            Ok(())
-        }
-        fn listen(&self, id: &str, listener: BytesListener) -> Result<(), EventListenerError> {
-            if id == ChatUiState::id() {
-                self.listeners.borrow_mut().push(listener);
-            }
-            Ok(())
-        }
-    }
-
     impl ComposerHost {
+        fn binding(self: &Rc<Self>) -> HostBinding {
+            let send_host = Rc::clone(self);
+            let listen_host = Rc::clone(self);
+            HostBinding::new(PageHost {
+                send: Box::new(move |id, bytes| {
+                    if id == ChatComposerMenuRequest::id() {
+                        let request =
+                            rkyv::from_bytes::<ChatComposerMenuRequest, rkyv::rancor::Error>(bytes)
+                                .unwrap();
+                        send_host.menus.borrow_mut().push(request.menu);
+                    }
+                    Ok(())
+                }),
+                listen: Box::new(move |id, listener| {
+                    if id == ChatUiState::id() {
+                        listen_host.listeners.borrow_mut().push(listener);
+                    }
+                    Ok(())
+                }),
+                ..PageHost::default()
+            })
+        }
         fn show(&self, menu: Option<ChatComposerMenuKind>) {
             let frame = UiStateFrame::<ChatUiState, ChatUiStatePatch>::Snapshot(ChatUiState {
                 snapshot: ChatSnapshot {
@@ -291,7 +293,7 @@ mod tests {
         dioxus_html::set_event_converter(Box::new(SerializedHtmlEventConverter));
         let host = Rc::new(ComposerHost::default());
         let mut dom = VirtualDom::new(LockedComposer);
-        dom.provide_root_context(HostBinding(host.clone()));
+        dom.provide_root_context(host.binding());
         dom.rebuild_in_place();
         dom.render_immediate_to_vec();
         host.show(None);

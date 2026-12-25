@@ -6,6 +6,8 @@ impl<'a> Clipboard<'a> {
     }
 
     fn apply(self) {
-        let _ = crate::transport::HostBinding::with_current(|host| host.write_to_clipboard(self.0));
+        crate::transport::HostBinding::emit_effect(crate::transport::HostEffect::WriteClipboard {
+            text: self.0.to_string(),
+        });
     }
 }

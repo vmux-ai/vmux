@@ -6,7 +6,7 @@ use dioxus_core::{Element, ElementId, VirtualDom};
 use vmux_ui::hooks::UiStateSnapshots;
 use vmux_ui::transport::HostBinding;
 
-pub use page_host::{TuiEffect, TuiPageHost};
+pub use page_host::{TuiEffect, TuiHostBinding, TuiPageHost};
 pub use tree::{TuiDomNode, TuiDomTree, TuiDomTreeMut};
 
 pub(crate) mod input;
@@ -33,7 +33,7 @@ impl TuiDom {
         let snapshots = UiStateSnapshots::default();
         let dom = VirtualDom::new(component);
         dom.provide_root_context(snapshots.clone());
-        dom.provide_root_context(HostBinding(host.clone()));
+        dom.provide_root_context(HostBinding::from(TuiHostBinding(host.clone())));
         Self {
             dom,
             tree: TuiDomTree::default(),

@@ -90,9 +90,9 @@ impl DropdownPopupOwner {
     }
 
     fn mount(self) {
-        let _ = crate::transport::HostBinding::with_current(|host| {
-            host.show_dropdown_popover(&self.id())
-        });
+        crate::transport::HostBinding::emit_effect(
+            crate::transport::HostEffect::ShowDropdownPopover { element: self.id() },
+        );
         crate::transport::HostBinding::run_script(self.install_script());
     }
 }

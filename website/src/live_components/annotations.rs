@@ -1,5 +1,3 @@
-use std::rc::Rc;
-
 use dioxus::prelude::*;
 use vmux_annotation::ui::AnnotationTray;
 use vmux_api::BinEvent;
@@ -11,10 +9,7 @@ use vmux_api::annotation::{
     VisualRegion,
 };
 use vmux_ui::hooks::UiStateBinding;
-use vmux_ui::transport::event_listener::EventListenerError;
-use vmux_ui::transport::{BytesListener, HostBinding, PageHost};
-
-use crate::web_host::WebPageHost;
+use vmux_ui::transport::{HostBinding, HostEffect, PageHost};
 
 fn initial_annotation_state() -> AnnotationUiState {
     let items = vec![
@@ -92,140 +87,111 @@ fn recount_open(state: &mut AnnotationUiState) {
         .count() as u32;
 }
 
-struct AnnotationPreviewHost {
-    state: Signal<AnnotationUiState>,
+fn handle_annotation_preview_send(state: &mut AnnotationUiState, id: &str, bytes: &[u8]) {
+    if id == AnnotationTrayToggleRequest::ID {
+        if let Ok(req) =
+            rkyv::from_bytes::<AnnotationTrayToggleRequest, rkyv::rancor::Error>(bytes)
+        {
+            state.tray_open = req.open.unwrap_or(!state.tray_open);
+        }
+    } else if id == AnnotationModeToggleRequest::ID {
+        if let Ok(req) =
+            rkyv::from_bytes::<AnnotationModeToggleRequest, rkyv::rancor::Error>(bytes)
+        {
+            if let Some(tool) = req.tool {
+                state.tool = tool;
+            }
+            let next = req.active.unwrap_or(!state.mode_active);
+            state.mode_active = next;
+            state.tray_open = !next;
+        }
+    } else if id == AnnotationQuickNoteBodyRequest::ID {
+        if let Ok(req) =
+            rkyv::from_bytes::<AnnotationQuickNoteBodyRequest, rkyv::rancor::Error>(bytes)
+        {
+            state.quick_note_draft = req.body;
+        }
+    } else if id == AnnotationCreateRequest::ID {
+        if let Ok(req) = rkyv::from_bytes::<AnnotationCreateRequest, rkyv::rancor::Error>(bytes)
+            && !req.body.trim().is_empty()
+        {
+            let next_num = state.items.iter().map(|i| i.number).max().unwrap_or(0) + 1;
+            let space_id = state.space_id.clone();
+            state.items.push(AnnotationItem {
+                id: format!("ann-{next_num}"),
+                number: next_num,
+                space_id,
+                anchor: req.anchor,
+                body: req.body.trim().to_string(),
+                status: AnnotationStatus::Open,
+                created_at_secs: u64::from(next_num),
+                updated_at_secs: u64::from(next_num),
+            });
+            state.quick_note_draft.clear();
+            recount_open(state);
+        }
+    } else if id == AnnotationStatusRequest::ID {
+        if let Ok(req) = rkyv::from_bytes::<AnnotationStatusRequest, rkyv::rancor::Error>(bytes) {
+            if let Some(item) = state.items.iter_mut().find(|item| item.id == req.id) {
+                item.status = req.status;
+            }
+            recount_open(state);
+        }
+    } else if id == AnnotationDeleteRequest::ID {
+        if let Ok(req) = rkyv::from_bytes::<AnnotationDeleteRequest, rkyv::rancor::Error>(bytes) {
+            state.items.retain(|item| item.id != req.id);
+            recount_open(state);
+        }
+    } else if id == AnnotationClearResolvedRequest::ID {
+        state
+            .items
+            .retain(|item| item.status != AnnotationStatus::Resolved);
+        recount_open(state);
+    } else if id == AnnotationDispatchSessionRequest::ID {
+        for item in &mut state.items {
+            if item.status == AnnotationStatus::Open {
+                item.status = AnnotationStatus::Dispatched;
+            }
+        }
+        recount_open(state);
+    }
 }
 
-impl PageHost for AnnotationPreviewHost {
-    fn send(&self, id: &str, bytes: &[u8]) -> Result<(), EventListenerError> {
-        let mut signal = self.state;
-        let Ok(mut state) = signal.try_write() else {
-            return Ok(());
-        };
-        if id == AnnotationTrayToggleRequest::ID {
-            if let Ok(req) =
-                rkyv::from_bytes::<AnnotationTrayToggleRequest, rkyv::rancor::Error>(bytes)
-            {
-                state.tray_open = req.open.unwrap_or(!state.tray_open);
+fn annotation_preview_host(state: Signal<AnnotationUiState>) -> HostBinding {
+    HostBinding::new(PageHost {
+        send: Box::new(move |id, bytes| {
+            let mut signal = state;
+            if let Ok(mut state) = signal.try_write() {
+                handle_annotation_preview_send(&mut state, id, bytes);
             }
-        } else if id == AnnotationModeToggleRequest::ID {
-            if let Ok(req) =
-                rkyv::from_bytes::<AnnotationModeToggleRequest, rkyv::rancor::Error>(bytes)
-            {
-                if let Some(tool) = req.tool {
-                    state.tool = tool;
+            Ok(())
+        }),
+        effect: Some(Box::new(|effect| match effect {
+            HostEffect::ShowDropdownPopover { element } => {
+                #[cfg(target_arch = "wasm32")]
+                {
+                    if let Some(el) = web_sys::window()
+                        .and_then(|w| w.document())
+                        .and_then(|d| d.get_element_by_id(&element))
+                    {
+                        let _ = el.class_list().remove_1("invisible");
+                    }
                 }
-                let next = req.active.unwrap_or(!state.mode_active);
-                state.mode_active = next;
-                state.tray_open = !next;
+                #[cfg(not(target_arch = "wasm32"))]
+                let _ = element;
             }
-        } else if id == AnnotationQuickNoteBodyRequest::ID {
-            if let Ok(req) =
-                rkyv::from_bytes::<AnnotationQuickNoteBodyRequest, rkyv::rancor::Error>(bytes)
-            {
-                state.quick_note_draft = req.body;
-            }
-        } else if id == AnnotationCreateRequest::ID {
-            if let Ok(req) = rkyv::from_bytes::<AnnotationCreateRequest, rkyv::rancor::Error>(bytes)
-                && !req.body.trim().is_empty()
-            {
-                let next_num = state.items.iter().map(|i| i.number).max().unwrap_or(0) + 1;
-                let space_id = state.space_id.clone();
-                state.items.push(AnnotationItem {
-                    id: format!("ann-{next_num}"),
-                    number: next_num,
-                    space_id,
-                    anchor: req.anchor,
-                    body: req.body.trim().to_string(),
-                    status: AnnotationStatus::Open,
-                    created_at_secs: u64::from(next_num),
-                    updated_at_secs: u64::from(next_num),
-                });
-                state.quick_note_draft.clear();
-                recount_open(&mut state);
-            }
-        } else if id == AnnotationStatusRequest::ID {
-            if let Ok(req) = rkyv::from_bytes::<AnnotationStatusRequest, rkyv::rancor::Error>(bytes)
-            {
-                if let Some(item) = state.items.iter_mut().find(|item| item.id == req.id) {
-                    item.status = req.status;
-                }
-                recount_open(&mut state);
-            }
-        } else if id == AnnotationDeleteRequest::ID {
-            if let Ok(req) = rkyv::from_bytes::<AnnotationDeleteRequest, rkyv::rancor::Error>(bytes)
-            {
-                state.items.retain(|item| item.id != req.id);
-                recount_open(&mut state);
-            }
-        } else if id == AnnotationClearResolvedRequest::ID {
-            state
-                .items
-                .retain(|item| item.status != AnnotationStatus::Resolved);
-            recount_open(&mut state);
-        } else if id == AnnotationDispatchSessionRequest::ID {
-            for item in &mut state.items {
-                if item.status == AnnotationStatus::Open {
-                    item.status = AnnotationStatus::Dispatched;
-                }
-            }
-            recount_open(&mut state);
-        }
-        Ok(())
-    }
-
-    fn listen(&self, id: &str, on_bytes: BytesListener) -> Result<(), EventListenerError> {
-        WebPageHost.listen(id, on_bytes)
-    }
-
-    fn focus_element(&self, element_id: &str) {
-        WebPageHost.focus_element(element_id);
-    }
-
-    fn show_dropdown_popover(&self, element_id: &str) {
-        #[cfg(target_arch = "wasm32")]
-        {
-            if let Some(el) = web_sys::window()
-                .and_then(|w| w.document())
-                .and_then(|d| d.get_element_by_id(element_id))
-            {
-                let _ = el.class_list().remove_1("invisible");
-            }
-        }
-        #[cfg(not(target_arch = "wasm32"))]
-        let _ = element_id;
-    }
-
-    fn watch_dropdown_dismiss(
-        &self,
-        popup_id: &str,
-        activation: u64,
-    ) -> vmux_ui::transport::DismissAnswer {
-        WebPageHost.watch_dropdown_dismiss(popup_id, activation)
-    }
-
-    fn scroll_element_into_view(&self, element_id: &str) {
-        WebPageHost.scroll_element_into_view(element_id);
-    }
-
-    fn scroll_element_into_view_vertical(&self, element_id: &str) {
-        WebPageHost.scroll_element_into_view_vertical(element_id);
-    }
-
-    fn scroll_element_to(&self, element_id: &str, top: f64) {
-        WebPageHost.scroll_element_to(element_id, top);
-    }
-
-    fn select_element_text(&self, element_id: &str) {
-        WebPageHost.select_element_text(element_id);
-    }
+            other => crate::web_host::apply_effect(other),
+        })),
+        watch_dismiss: Some(Box::new(crate::web_host::watch_dismiss)),
+        ..PageHost::default()
+    })
 }
 
 #[component]
 pub(super) fn AnnotationsPreview(active_step: usize) -> Element {
     let state = use_signal(initial_annotation_state);
     let error = use_signal(|| None::<String>);
-    use_context_provider(move || HostBinding(Rc::new(AnnotationPreviewHost { state })));
+    use_context_provider(move || annotation_preview_host(state));
     use_context_provider(move || UiStateBinding { state, error });
     let (header_label, active_url, active_title, page_kind) = match active_step {
         1 => ("vmux://git/ · pulse-api", "vmux://git/", "pulse-api", "git"),
