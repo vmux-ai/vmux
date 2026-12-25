@@ -5,11 +5,11 @@ use std::time::Duration;
 
 use bevy::state::app::StatesPlugin;
 use bevy::state::state::NextState;
-use bevy_app::{App, Plugin, PreStartup, Update};
+use bevy_app::{App, Plugin, PreStartup, PreUpdate, Update};
 use bevy_ecs::name::Name;
 use bevy_ecs::prelude::*;
 use vmux_ecs::ProcessId;
-use vmux_ecs::cli::{CliInvocation, CliResult, CliWake};
+use vmux_ecs::cli::{CliInvocation, CliResult, CliSet, CliWake};
 use vmux_feature::manifest::FeaturePlugin;
 
 use crate::disclosure::ToolDisclosureMode;
@@ -27,9 +27,12 @@ impl Plugin for McpCliPlugin {
         ))
         .add_systems(PreStartup, spawn_runtime)
         .add_systems(
-            Update,
-            (start_stdio, receive_stdio).chain().in_set(McpSet::Input),
+            PreUpdate,
+            (bevy_ecs::schedule::ApplyDeferred, start_stdio)
+                .chain()
+                .after(CliSet::Parse),
         )
+        .add_systems(Update, receive_stdio.in_set(McpSet::Input))
         .add_systems(
             Update,
             (write_stdio, finish_stdio).chain().in_set(McpSet::Output),
