@@ -8,10 +8,13 @@ use vmux_api::remote::{
     Live, RemoteCopyEvent, RemoteDevice, RemotePairingDismissRequest, RemotePairingShowRequest,
     RemotePhase, RemoteProjectionSet, RemoteRevokeRequest, UiRemote,
 };
+use vmux_ecs::service::{
+    AuthorizedDevice, DeviceId, PollRemoteAuthorizations, RemoteAuthorizationsPolled,
+    RemoteDeviceRevoked, RevokeRemoteDevice,
+};
 use vmux_ecs::time::{Clock, Deadline, DeadlinePlugin};
-use vmux_ecs::{CreatedAt, Order, UiEvent};
+use vmux_ecs::{CreatedAt, JobWake, Order, UiEvent};
 use vmux_feature::flag::Decision;
-use vmux_service::{DeviceId, RemoteAuthorizationStore, RemoteAuthorizationStoreIo};
 
 pub(super) struct PairingExpiryDeadline;
 
@@ -32,7 +35,12 @@ impl Plugin for RemoteAccessPlugin {
         .add_observer(revoke)
         .add_systems(
             Update,
-            (poll_authorizations, expire_pairing)
+            (
+                apply_revoked,
+                poll_authorizations,
+                apply_polled_authorizations,
+                expire_pairing,
+            )
                 .chain()
                 .in_set(RemoteUpdateSet::Access),
         )
@@ -46,7 +54,7 @@ pub(super) struct Authorized;
 #[derive(EntityEvent)]
 pub(super) struct AuthorizedSnapshot {
     pub(super) entity: Entity,
-    pub(super) devices: Vec<vmux_service::AuthorizedDevice>,
+    pub(super) devices: Vec<AuthorizedDevice>,
 }
 
 fn copy(_trigger: On<UiEvent<RemoteCopyEvent>>, state: Query<(&RemoteState, &RemotePairingInfo)>) {
@@ -60,26 +68,47 @@ fn copy(_trigger: On<UiEvent<RemoteCopyEvent>>, state: Query<(&RemoteState, &Rem
 
 fn revoke(
     trigger: On<UiEvent<RemoteRevokeRequest>>,
-    mut states: Query<(Entity, &mut RemoteState, &RemoteAuthorizationStore)>,
+    states: Query<Entity, With<RemoteState>>,
+    mut requests: MessageWriter<RevokeRemoteDevice>,
+    wake: Option<Res<JobWake>>,
+) {
+    let Ok(runtime) = states.single() else {
+        return;
+    };
+    requests.write(RevokeRemoteDevice {
+        target: runtime,
+        client_id: DeviceId::new(&trigger.event().payload.client_id),
+    });
+    if let Some(wake) = wake.as_deref() {
+        wake.0.wake_by_ref();
+    }
+}
+
+fn apply_revoked(
+    mut results: MessageReader<RemoteDeviceRevoked>,
+    mut states: Query<&mut RemoteState>,
     devices: Query<(Entity, &Name, &ChildOf), With<Authorized>>,
     mut commands: Commands,
 ) {
-    let Ok((runtime, mut state, authorizations)) = states.single_mut() else {
-        return;
-    };
-    let client_id = DeviceId::new(&trigger.event().payload.client_id);
-    match RemoteAuthorizationStoreIo(authorizations).revoke(&client_id) {
-        Ok(true) => {
-            for (entity, device, owner) in &devices {
-                if owner.parent() == runtime && device.as_str() == client_id.as_str() {
-                    commands.entity(entity).despawn();
+    for revoked in results.read() {
+        let Ok(mut state) = states.get_mut(revoked.target) else {
+            continue;
+        };
+        match &revoked.result {
+            Ok(true) => {
+                for (entity, device, owner) in &devices {
+                    if owner.parent() == revoked.target
+                        && device.as_str() == revoked.client_id.as_str()
+                    {
+                        commands.entity(entity).despawn();
+                    }
                 }
+                state.error.clear();
             }
-            state.error.clear();
-        }
-        Ok(false) => {}
-        Err(error) => {
-            state.error = error.to_string();
+            Ok(false) => {}
+            Err(error) => {
+                state.error = error.clone();
+            }
         }
     }
 }
@@ -180,17 +209,16 @@ fn poll_authorizations(
     mut states: Query<(
         Entity,
         &mut RemoteState,
-        &RemoteAuthorizationStore,
         Option<&RemotePairingInfo>,
-        &mut PairingVisibility,
+        &PairingVisibility,
         Has<Deadline<AuthorizationPollDeadline>>,
     )>,
     clock: Option<Res<Clock>>,
+    mut polls: MessageWriter<PollRemoteAuthorizations>,
+    wake: Option<Res<JobWake>>,
     mut commands: Commands,
-    devices_before: Query<(&Name, &ChildOf, &Order), With<Authorized>>,
 ) {
-    let Ok((entity, mut state, authorizations, pairing, mut visibility, has_poll_deadline)) =
-        states.single_mut()
+    let Ok((entity, mut state, pairing, visibility, has_poll_deadline)) = states.single_mut()
     else {
         return;
     };
@@ -225,47 +253,83 @@ fn poll_authorizations(
                 Duration::from_secs(1),
             ));
     }
-    let Ok(devices) = RemoteAuthorizationStoreIo(authorizations).devices() else {
-        return;
+    let (relay_token, current_pairing_token) = if state.phase == RemotePhase::Enabled {
+        pairing.map_or((None, None), |pairing| {
+            (
+                Some(pairing.relay_token.clone()),
+                Some(pairing.pairing_token.clone()),
+            )
+        })
+    } else {
+        (None, None)
     };
-    let paired = !devices.is_empty();
-    let was_paired = devices_before
-        .iter()
-        .any(|(_, owner, _)| owner.parent() == entity);
-    let Ok(pairing_token) = RemoteAuthorizationStoreIo(authorizations).pairing_token() else {
-        return;
-    };
-    let became_paired = !was_paired && paired;
-    commands.trigger(AuthorizedSnapshot { entity, devices });
-    if became_paired {
-        visibility.0 = None;
-        commands
-            .entity(entity)
-            .remove::<Deadline<PairingExpiryDeadline>>();
-    }
-    let Some(pairing) = pairing else {
-        return;
-    };
-    if state.phase != RemotePhase::Enabled || pairing.pairing_token == pairing_token {
-        return;
-    }
-    let relay = vmux_service::pairing::Relay::configured();
-    let Ok(Some(updated)) = relay.pairing(&pairing.relay_token, &pairing_token) else {
-        return;
-    };
-    commands.entity(entity).insert(RemotePairingInfo {
-        pairing_url: updated.url,
-        pairing_deep_link: updated.deep_link,
-        relay_token: pairing.relay_token.clone(),
-        pairing_token,
+    polls.write(PollRemoteAuthorizations {
+        target: entity,
+        relay_token,
+        current_pairing_token,
     });
-    if !paired {
-        visibility.0 = Some(now + PairingVisibility::DURATION);
-        if let Some(clock) = clock.as_deref() {
-            commands.entity(entity).insert((
-                Deadline::<PairingExpiryDeadline>::after(clock, PairingVisibility::DURATION),
-                Deadline::<AuthorizationPollDeadline>::after(clock, Duration::from_secs(1)),
-            ));
+    if let Some(wake) = wake.as_deref() {
+        wake.0.wake_by_ref();
+    }
+}
+
+fn apply_polled_authorizations(
+    mut results: MessageReader<RemoteAuthorizationsPolled>,
+    mut states: Query<(
+        Entity,
+        &RemoteState,
+        Option<&RemotePairingInfo>,
+        &mut PairingVisibility,
+    )>,
+    clock: Option<Res<Clock>>,
+    mut commands: Commands,
+    devices_before: Query<(&Name, &ChildOf, &Order), With<Authorized>>,
+) {
+    let now = clock
+        .as_deref()
+        .map_or_else(Instant::now, |clock| clock.now());
+    for polled in results.read() {
+        let Ok((entity, state, pairing, mut visibility)) = states.get_mut(polled.target) else {
+            continue;
+        };
+        let paired = !polled.devices.is_empty();
+        let was_paired = devices_before
+            .iter()
+            .any(|(_, owner, _)| owner.parent() == entity);
+        let became_paired = !was_paired && paired;
+        commands.trigger(AuthorizedSnapshot {
+            entity,
+            devices: polled.devices.clone(),
+        });
+        if became_paired {
+            visibility.0 = None;
+            commands
+                .entity(entity)
+                .remove::<Deadline<PairingExpiryDeadline>>();
+        }
+        let Some(pairing) = pairing else {
+            continue;
+        };
+        let Some(updated) = &polled.updated_pairing else {
+            continue;
+        };
+        if state.phase != RemotePhase::Enabled || pairing.pairing_token == polled.pairing_token {
+            continue;
+        }
+        commands.entity(entity).insert(RemotePairingInfo {
+            pairing_url: updated.url.clone(),
+            pairing_deep_link: updated.deep_link.clone(),
+            relay_token: pairing.relay_token.clone(),
+            pairing_token: polled.pairing_token.clone(),
+        });
+        if !paired {
+            visibility.0 = Some(now + PairingVisibility::DURATION);
+            if let Some(clock) = clock.as_deref() {
+                commands.entity(entity).insert((
+                    Deadline::<PairingExpiryDeadline>::after(clock, PairingVisibility::DURATION),
+                    Deadline::<AuthorizationPollDeadline>::after(clock, Duration::from_secs(1)),
+                ));
+            }
         }
     }
 }

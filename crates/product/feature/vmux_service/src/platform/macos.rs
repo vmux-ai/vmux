@@ -354,7 +354,7 @@ impl ServicePlatform for Host {
             PreparedPairing::prepare(&RemoteAuthorizationStore::current(), Duration::from_secs(5))?;
         LaunchdAgent(&agent).ensure_running(&DaemonBinary::current()?.0)?;
         RemoteExposureIo::set_enabled(true)?;
-        let pairing_url = prepared.relay.wait_for_pairing(
+        let pairing_url = crate::storage::pairing::RelayStorage(prepared.relay).wait_for_pairing(
             "",
             &prepared.pairing_token,
             Duration::from_secs(20),

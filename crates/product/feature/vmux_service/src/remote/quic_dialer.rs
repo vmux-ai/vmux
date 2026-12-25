@@ -12,6 +12,7 @@ use super::quic::RemoteState;
 use crate::RemotePaths;
 use crate::pairing::Relay;
 use crate::storage::file::{PrivateFile, RemoteFs};
+use crate::storage::pairing::RelayStorage;
 
 pub(crate) struct RemoteDialer(pub(crate) RemoteState);
 
@@ -85,8 +86,8 @@ impl Registration {
     }
 
     async fn open(device_id: &DeviceId, token: &str) -> Result<Self, SessionEnd> {
-        let relay = Relay::configured();
-        let control = relay.connect().await?;
+        let relay = RelayStorage::configured();
+        let control = RelayDialer(&relay).connect().await?;
         Self::register(&control, device_id, token).await?;
         let registered = RegisteredDevice::new(device_id)
             .map_err(|error| SessionEnd::unregistered("persist relay registration", error))?;
@@ -215,7 +216,9 @@ impl IdentityStore {
     }
 }
 
-impl Relay {
+struct RelayDialer<'a>(&'a Relay);
+
+impl RelayDialer<'_> {
     async fn connect(&self) -> Result<quinn::Connection, SessionEnd> {
         let address = self.address().await.map_err(SessionEnd::Unregistered)?;
         let server_name = self.host().map_err(SessionEnd::Unregistered)?;
@@ -223,15 +226,19 @@ impl Relay {
             .endpoint(address)
             .map_err(|error| SessionEnd::unregistered("relay client endpoint", error))?;
         let connecting = endpoint.connect(address, &server_name).map_err(|error| {
-            SessionEnd::unregistered(format!("relay dial {} at {address}", self.url()), error)
+            SessionEnd::unregistered(format!("relay dial {} at {address}", self.0.url()), error)
         })?;
         connecting.await.map_err(|error| {
-            SessionEnd::unregistered(format!("relay connect {} at {address}", self.url()), error)
+            SessionEnd::unregistered(
+                format!("relay connect {} at {address}", self.0.url()),
+                error,
+            )
         })
     }
 
     async fn address(&self) -> Result<std::net::SocketAddr, String> {
-        let parsed = url::Url::parse(self.url()).map_err(|error| format!("relay url: {error}"))?;
+        let parsed =
+            url::Url::parse(self.0.url()).map_err(|error| format!("relay url: {error}"))?;
         let host = self.host()?;
         let port = parsed.port().unwrap_or(443);
         QuicAddress::resolve_preferring_ipv4(&host, port)
@@ -240,7 +247,7 @@ impl Relay {
     }
 
     fn host(&self) -> Result<String, String> {
-        let url = url::Url::parse(self.url()).map_err(|e| format!("relay url: {e}"))?;
+        let url = url::Url::parse(self.0.url()).map_err(|e| format!("relay url: {e}"))?;
         let raw = url.host_str().ok_or("relay url has no host")?;
         Ok(raw.trim_matches(['[', ']']).to_string())
     }

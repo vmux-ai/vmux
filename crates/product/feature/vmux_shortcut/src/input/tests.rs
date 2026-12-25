@@ -206,7 +206,7 @@ fn fallback_prefix_does_not_cross_window_focus_changes() {
 #[test]
 fn fallback_text_entry_does_not_open_a_leader_chord() {
     let mut app = ShortcutFixture::app(None);
-    app.world_mut().spawn(vmux_input::KeyboardContext {
+    app.world_mut().spawn(vmux_ecs::input::KeyboardContext {
         text_entry_owns_keys: true,
         ..Default::default()
     });

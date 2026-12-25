@@ -4,9 +4,9 @@ use bevy_ecs::prelude::*;
 use bevy_ecs::system::SystemParam;
 use bevy_input::keyboard::KeyCode;
 use bevy_window::Window;
+use vmux_ecs::input::{NativeKeyCapture, NativeKeyInput};
 use vmux_ecs::workspace::ComputeFocusSet;
 use vmux_ecs::{DomainSet, JobWake, PipelinePlugin};
-use vmux_input::{NativeKeyCapture, NativeKeyInput};
 use vmux_layout::stack::{CloseStackRequest, FocusedStack};
 use vmux_layout::window::WindowHierarchy;
 

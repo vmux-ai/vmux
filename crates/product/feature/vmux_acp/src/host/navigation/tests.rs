@@ -483,8 +483,15 @@ impl SetupRouting {
     fn new(ready: bool) -> Self {
         let mut registration = App::new();
         registration
-            .add_plugins((vmux_start::StartPlugin, vmux_session::SessionPlugin))
+            .add_plugins(vmux_session::SessionPlugin)
             .insert_resource(AgentSettings::default());
+        registration
+            .world_mut()
+            .spawn(vmux_ecs::page::PrewarmPage::exact(
+                "vmux://start",
+                "Start",
+                2,
+            ));
         registration.world_mut().run_schedule(bevy_app::PreStartup);
         registration.world_mut().run_schedule(bevy_app::Startup);
         let pools: Vec<_> = registration

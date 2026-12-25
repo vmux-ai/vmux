@@ -36,6 +36,8 @@ host = [
     "headless-host",
     "ui",
     "dep:bevy_asset",
+    "dep:bevy_input",
+    "dep:bevy_math",
     "dep:vmux_flex",
 ]
 
@@ -43,6 +45,8 @@ host = [
 bevy_app = { workspace = true }
 bevy_asset = { workspace = true, optional = true }
 bevy_ecs = { workspace = true }
+bevy_input = { workspace = true, features = ["keyboard", "mouse"], optional = true }
+bevy_math = { workspace = true, optional = true }
 bevy_reflect = { workspace = true }
 bevy_tasks = { workspace = true, optional = true }
 notify = { workspace = true, optional = true }

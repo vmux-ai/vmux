@@ -11,8 +11,8 @@ impl PreparedPairing {
     ) -> std::io::Result<Self> {
         let _credential = AccountRelayCredential::wait(timeout)?;
         let pairing_token = crate::RemoteAuthorizationStoreIo(authorizations).pairing_token()?;
-        let relay = Relay::from_env();
-        relay.persist()?;
+        let relay = RelayStorage::from_env();
+        RelayStorage(relay.clone()).persist()?;
         Ok(Self {
             relay,
             pairing_token,
@@ -60,15 +60,17 @@ impl Default for RelayEnv {
     }
 }
 
-impl Relay {
-    pub fn from_env() -> Self {
-        Self::resolve(RelayEnv::default().0.as_deref())
+pub(crate) struct RelayStorage(pub(crate) Relay);
+
+impl RelayStorage {
+    pub(crate) fn from_env() -> Relay {
+        Relay::resolve(RelayEnv::default().0.as_deref())
     }
 
-    pub fn configured() -> Self {
+    pub(crate) fn configured() -> Relay {
         let path = RemotePaths::current().relay_url();
         let persisted = RemoteFs::read_to_string(&path).ok();
-        let relay = Self::configured_from(RelayEnv::default().0.as_deref(), persisted.as_deref());
+        let relay = Relay::configured_from(RelayEnv::default().0.as_deref(), persisted.as_deref());
 
         if let Some(recorded) = &persisted
             && !recorded.trim().is_empty()
@@ -84,16 +86,16 @@ impl Relay {
         relay
     }
 
-    pub fn persist(&self) -> std::io::Result<()> {
+    pub(crate) fn persist(&self) -> std::io::Result<()> {
         let path = RemotePaths::current().relay_url();
-        PrivateFile::new(path).write(PersistedRelay::from(self).contents())
+        PrivateFile::new(path).write(PersistedRelay::from(&self.0).contents())
     }
 
-    pub fn base_url(&self) -> Result<Option<String>, String> {
+    pub(crate) fn base_url(&self) -> Result<Option<String>, String> {
         if RemoteRegistration::current().device().is_none() {
             return Ok(None);
         }
-        let parsed = url::Url::parse(self.url()).map_err(|error| error.to_string())?;
+        let parsed = url::Url::parse(self.0.url()).map_err(|error| error.to_string())?;
         let host = parsed.host_str().ok_or("relay url has no host")?;
         let scheme = parsed.scheme();
         match parsed.port() {
@@ -102,11 +104,7 @@ impl Relay {
         }
     }
 
-    pub fn registered_device(&self) -> Option<String> {
-        RemoteRegistration::current().device()
-    }
-
-    pub fn pairing(
+    pub(crate) fn pairing(
         &self,
         relay_token: &str,
         pairing_token: &str,
@@ -119,10 +117,18 @@ impl Relay {
         ) else {
             return Ok(None);
         };
-        PairingInfo::new(&base_url, relay_token, pairing_token, &fingerprint, &device).map(Some)
+        PairingInfo::try_from(&vmux_transport::PairingLink {
+            base_url,
+            relay_token: relay_token.to_string(),
+            pairing_token: pairing_token.to_string(),
+            fingerprint,
+            device,
+        })
+        .map(Some)
+        .map_err(|error| error.to_string())
     }
 
-    pub fn wait_for_pairing(
+    pub(crate) fn wait_for_pairing(
         &self,
         relay_token: &str,
         pairing_token: &str,
@@ -139,7 +145,7 @@ impl Relay {
             if Instant::now() >= deadline {
                 return Err(std::io::Error::new(
                     std::io::ErrorKind::TimedOut,
-                    format!("{} has not registered this desktop yet", self.url()),
+                    format!("{} has not registered this desktop yet", self.0.url()),
                 ));
             }
             std::thread::sleep(Duration::from_millis(100));

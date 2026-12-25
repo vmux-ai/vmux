@@ -95,7 +95,7 @@ pub(super) struct WindowNativeDrag(pub(super) Option<u64>);
 pub(super) struct WindowGestureFinished {
     pub(super) window: Entity,
     pub(super) token: u64,
-    pub(super) buttons: bevy_cef::core::prelude::NativeMouseButtons,
+    pub(super) buttons: vmux_input::PointerButtons,
 }
 
 fn initialize(

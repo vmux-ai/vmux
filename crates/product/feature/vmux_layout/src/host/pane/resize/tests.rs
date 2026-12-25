@@ -3,7 +3,80 @@ use crate::{stack::Stack, tab::Tab};
 use bevy::{ecs::message::Messages, window::SystemCursorIcon};
 use bevy_cef::prelude::HostWindow;
 use vmux_api::open_target::PaneDirection;
-use vmux_ecs::LastActivatedAt;
+use vmux_ecs::input::{
+    PointerButtons, PointerCapture, PointerInput, PointerState, PointerTransition, PointerUpdated,
+};
+use vmux_ecs::{LastActivatedAt, PointerSet};
+
+struct TestPointerPlugin;
+
+impl Plugin for TestPointerPlugin {
+    fn build(&self, app: &mut App) {
+        app.add_message::<PointerInput>()
+            .add_message::<PointerUpdated>()
+            .configure_sets(
+                PreUpdate,
+                (PointerSet::Receive, PointerSet::Apply, PointerSet::Route).chain(),
+            )
+            .add_systems(
+                PreUpdate,
+                (init_test_pointer, ApplyDeferred, clear_test_capture)
+                    .chain()
+                    .in_set(PointerSet::Receive),
+            )
+            .add_systems(PreUpdate, apply_test_pointer.in_set(PointerSet::Apply));
+    }
+}
+
+fn init_test_pointer(
+    windows: Query<Entity, (With<Window>, Without<PointerState>)>,
+    mut commands: Commands,
+) {
+    for entity in &windows {
+        commands
+            .entity(entity)
+            .insert((PointerState::default(), PointerCapture::default()));
+    }
+}
+
+fn clear_test_capture(mut windows: Query<&mut PointerCapture, With<PointerState>>) {
+    for mut capture in &mut windows {
+        capture.consumed.clear();
+        capture.suppressed.clear();
+        capture.routed.clear();
+    }
+}
+
+fn apply_test_pointer(
+    mut inputs: MessageReader<PointerInput>,
+    mut windows: Query<(&mut PointerState, &mut PointerCapture), With<Window>>,
+    entities: Query<()>,
+    mut updated: MessageWriter<PointerUpdated>,
+) {
+    for input in inputs.read() {
+        let Ok((mut pointer, mut capture)) = windows.get_mut(input.window) else {
+            continue;
+        };
+        let capture_owner = capture.claim.owner;
+        if input.cancelled {
+            capture.claim.clear();
+        }
+        let transition = PointerTransition::from((*pointer, *input));
+        *pointer = transition.state;
+        let mut event = transition.updated;
+        event.capture_owner = capture_owner;
+        updated.write(event);
+    }
+    for (_, mut capture) in &mut windows {
+        if capture
+            .claim
+            .owner
+            .is_some_and(|owner| !entities.contains(owner))
+        {
+            capture.claim.clear();
+        }
+    }
+}
 
 fn spawn_pane(app: &mut App, parent: Entity, flex_grow: f32, activated_at: i64) -> Entity {
     let pane = app
@@ -58,7 +131,7 @@ impl ResizeFixture {
         app.add_plugins((
             MinimalPlugins,
             bevy::input::InputPlugin,
-            vmux_input::PointerPlugin,
+            TestPointerPlugin,
             ResizePlugin,
         ))
         .add_message::<bevy::window::CursorMoved>()
@@ -130,10 +203,10 @@ impl ResizeFixture {
 
     fn pointer(&mut self, left: bool, position: Option<Vec2>) {
         let window = self.window.unwrap();
-        let buttons = bevy_cef::core::prelude::NativeMouseButtons { left, ..default() };
+        let buttons = PointerButtons { left, ..default() };
         let input = match position {
-            Some(position) => vmux_input::PointerInput::sample(window, position, buttons, true),
-            None => vmux_input::PointerInput::buttons(window, buttons),
+            Some(position) => PointerInput::sample(window, position, buttons, true),
+            None => PointerInput::buttons(window, buttons),
         };
         self.app.world_mut().write_message(input);
         self.app.update();
@@ -299,7 +372,7 @@ fn empty_endpoint_cancels_drag_without_resizing_or_retaining_capture() {
             fixture
                 .app
                 .world()
-                .get::<vmux_input::PointerCapture>(fixture.window.unwrap())
+                .get::<PointerCapture>(fixture.window.unwrap())
                 .unwrap()
                 .claim
                 .owner
@@ -349,28 +422,24 @@ fn native_pointer_resizes_each_axis_and_releases_without_a_winit_mouse_event() {
         let sequence = fixture
             .app
             .world()
-            .get::<vmux_input::PointerState>(window)
+            .get::<PointerState>(window)
             .unwrap()
             .sequence;
-        let capture = fixture
-            .app
-            .world()
-            .get::<vmux_input::PointerCapture>(window)
-            .unwrap();
+        let capture = fixture.app.world().get::<PointerCapture>(window).unwrap();
         assert_eq!(capture.claim.owner, None);
         assert!(capture.suppressed.contains(&sequence));
         fixture.pointer(false, Some(moved));
         let sequence = fixture
             .app
             .world()
-            .get::<vmux_input::PointerState>(window)
+            .get::<PointerState>(window)
             .unwrap()
             .sequence;
         assert!(
             !fixture
                 .app
                 .world()
-                .get::<vmux_input::PointerCapture>(window)
+                .get::<PointerCapture>(window)
                 .unwrap()
                 .suppressed
                 .contains(&sequence)
@@ -440,18 +509,15 @@ fn divider_capture_uses_the_press_before_motion_in_the_same_frame() {
                 PaneSplitDirection::Column => Vec2::new(250.0, end),
             };
             fixture.pointer(false, Some(start));
-            fixture
-                .app
-                .world_mut()
-                .write_message(vmux_input::PointerInput::sample(
-                    fixture.window.unwrap(),
-                    start,
-                    bevy_cef::core::prelude::NativeMouseButtons {
-                        left: true,
-                        ..default()
-                    },
-                    false,
-                ));
+            fixture.app.world_mut().write_message(PointerInput::sample(
+                fixture.window.unwrap(),
+                start,
+                PointerButtons {
+                    left: true,
+                    ..default()
+                },
+                false,
+            ));
             fixture.pointer(true, Some(end));
             assert_eq!(
                 fixture.app.world().get::<PaneDrag>(fixture.split).is_some(),

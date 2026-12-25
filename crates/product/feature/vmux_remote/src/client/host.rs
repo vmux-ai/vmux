@@ -7,14 +7,14 @@ use vmux_api::command_bar::{
 };
 use vmux_api::prompt_media::ChatAttachPaths;
 use vmux_api::team::TeamUiState;
+use vmux_ecs::launcher::RepublishLauncher;
+use vmux_ecs::team::RepublishTeam;
 use vmux_session::event::{
     ChatApproval, ChatCancel, ChatDraftChanged, ChatEscape, ChatRemoveAttachment, ChatStop,
     ChatSubmit, SelectModel, SetAgentEffort,
 };
 use vmux_session::host::RepublishChatUiState;
 use vmux_session::state::ChatUiState;
-use vmux_start::roster::RepublishLauncher;
-use vmux_team::roster::RepublishTeam;
 use vmux_ui::hooks::EventListenerError;
 use vmux_ui::hooks::transport::{BytesListener, HostBinding, HostPayload, PageHost};
 

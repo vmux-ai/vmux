@@ -10,9 +10,9 @@ use bevy_ecs::query::With;
 use bevy_ecs::schedule::IntoScheduleConfigs;
 use bevy_ecs::system::{Commands, Query};
 use vmux_api::session::{RemoteAgent, RemoteApproval, RemoteSession, RemoteStatus, SessionId};
+use vmux_ecs::launcher::Roster;
 use vmux_ecs::{CreatedAt, Cwd, Order};
 use vmux_session::host::Agents;
-use vmux_start::roster::Roster;
 
 use crate::client::connection::{ConnectionSource, MobileRoot, SourceEpoch, SourceInvalidated};
 use crate::client::session::SessionInvalidateSet;

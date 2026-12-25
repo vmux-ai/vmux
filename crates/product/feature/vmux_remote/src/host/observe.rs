@@ -3,9 +3,11 @@ use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
 use bevy_ecs::system::SystemParam;
 use vmux_api::remote::RemotePhase;
-use vmux_ecs::service::{ServiceConnected, ServiceInbound, ServiceRequest};
-use vmux_ecs::{Active, Ready};
-use vmux_service::{AccountRelayCredentialIo, DeviceId};
+use vmux_ecs::service::{
+    AccountRelayAssertion, DeviceId, ServiceConnected, ServiceInbound, ServiceRequest,
+    SyncAccountRelayCredential, SyncAccountRelayCredentialResult,
+};
+use vmux_ecs::{Active, JobWake, Ready};
 
 pub(super) struct RemoteObservePlugin;
 
@@ -13,7 +15,12 @@ impl Plugin for RemoteObservePlugin {
     fn build(&self, app: &mut App) {
         app.add_systems(
             Update,
-            (subscribe, observe, sync_account_credential)
+            (
+                subscribe,
+                observe,
+                apply_credential_sync,
+                sync_account_credential,
+            )
                 .chain()
                 .in_set(RemoteUpdateSet::Observe),
         );
@@ -21,7 +28,10 @@ impl Plugin for RemoteObservePlugin {
 }
 
 #[derive(Component, Default)]
-struct PublishedAssertion(Option<(uuid::Uuid, String)>);
+struct PublishedAssertion {
+    synced: Option<AccountRelayAssertion>,
+    in_flight: bool,
+}
 
 #[derive(SystemParam)]
 pub(super) struct AccountRelayAccess<'w, 's> {
@@ -72,44 +82,59 @@ pub(super) struct ServiceObservation {
     revision: u64,
 }
 
+fn apply_credential_sync(
+    mut results: MessageReader<SyncAccountRelayCredentialResult>,
+    mut runtimes: Query<&mut PublishedAssertion, With<RemoteState>>,
+) {
+    for result in results.read() {
+        let Ok(mut published) = runtimes.get_mut(result.target) else {
+            continue;
+        };
+        published.in_flight = false;
+        if result.ok {
+            published.synced = result.credential.clone();
+        }
+    }
+}
+
 fn sync_account_credential(
     account: AccountRelayAccess,
     mut runtimes: Query<(Entity, Option<&mut PublishedAssertion>), With<RemoteState>>,
+    mut requests: MessageWriter<SyncAccountRelayCredential>,
+    wake: Option<Res<JobWake>>,
     mut commands: Commands,
 ) {
     let root_ready = account.roots.single().is_ok();
-    let desired = account
-        .assertion()
-        .map(|assertion| (assertion.device_id, assertion.compact.clone()));
+    let desired = account.assertion().map(|assertion| AccountRelayAssertion {
+        device_id: DeviceId::new(assertion.device_id.to_string()),
+        assertion: assertion.compact.clone(),
+    });
+    let mut wrote = false;
     for (entity, published) in &mut runtimes {
         let changed = match &published {
-            Some(existing) => existing.0 != desired,
+            Some(existing) if existing.in_flight => false,
+            Some(existing) => existing.synced != desired,
             None => desired.is_some() || root_ready,
         };
         if !changed {
             continue;
         }
-        match &desired {
-            Some((device_id, compact)) => {
-                if let Err(error) = AccountRelayCredentialIo::write_current(
-                    &DeviceId::new(device_id.to_string()),
-                    compact,
-                ) {
-                    tracing::warn!(%error, "remote: failed to persist account relay assertion");
-                    continue;
-                }
-            }
-            None => {
-                AccountRelayCredentialIo::clear_current();
-            }
-        }
+        requests.write(SyncAccountRelayCredential {
+            target: entity,
+            credential: desired.clone(),
+        });
+        wrote = true;
         if let Some(mut existing) = published {
-            existing.0 = desired.clone();
+            existing.in_flight = true;
         } else {
-            commands
-                .entity(entity)
-                .insert(PublishedAssertion(desired.clone()));
+            commands.entity(entity).insert(PublishedAssertion {
+                synced: None,
+                in_flight: true,
+            });
         }
+    }
+    if wrote && let Some(wake) = wake.as_deref() {
+        wake.0.wake_by_ref();
     }
 }
 

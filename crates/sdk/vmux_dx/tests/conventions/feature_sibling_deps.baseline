@@ -2,7 +2,6 @@ vmux_acp|vmux_command|optional
 vmux_acp|vmux_layout|optional
 vmux_acp|vmux_session|optional
 vmux_acp|vmux_space|optional
-vmux_acp|vmux_start|optional
 vmux_annotation|vmux_command|optional
 vmux_bookmark|vmux_command|optional
 vmux_editor|vmux_command|optional
@@ -13,18 +12,12 @@ vmux_extension|vmux_layout|optional
 vmux_input|vmux_command|optional
 vmux_knowledge|vmux_layout|optional
 vmux_layout|vmux_command|optional
-vmux_layout|vmux_input|optional
 vmux_remote|vmux_account|optional
-vmux_remote|vmux_service|optional
 vmux_remote|vmux_session|optional
-vmux_remote|vmux_start|optional
-vmux_remote|vmux_team|optional
 vmux_session|vmux_command|optional
 vmux_setting|vmux_command|optional
 vmux_shortcut|vmux_command|optional
-vmux_shortcut|vmux_input|optional
 vmux_shortcut|vmux_layout|optional
-vmux_simulator|vmux_input|optional
 vmux_simulator|vmux_layout|optional
 vmux_space|vmux_command|optional
 vmux_space|vmux_layout|optional

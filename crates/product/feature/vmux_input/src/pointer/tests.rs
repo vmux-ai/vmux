@@ -1,5 +1,4 @@
 use super::*;
-use bevy_cef::core::prelude::NativeMouseButtons;
 
 struct PointerFixture {
     app: App,
@@ -31,12 +30,12 @@ fn pointer_ingress_retains_window_identity_and_button_motion_order() {
         PointerInput::sample(
             fixture.first,
             Vec2::new(10.0, 20.0),
-            NativeMouseButtons::default(),
+            PointerButtons::default(),
             true,
         ),
         PointerInput::buttons(
             fixture.first,
-            NativeMouseButtons {
+            PointerButtons {
                 left: true,
                 ..default()
             },
@@ -44,10 +43,10 @@ fn pointer_ingress_retains_window_identity_and_button_motion_order() {
         PointerInput::sample(
             fixture.second,
             Vec2::new(30.0, 40.0),
-            NativeMouseButtons::default(),
+            PointerButtons::default(),
             true,
         ),
-        PointerInput::buttons(fixture.first, NativeMouseButtons::default()),
+        PointerInput::buttons(fixture.first, PointerButtons::default()),
     ] {
         fixture.send(input);
     }
@@ -92,7 +91,7 @@ fn pointer_ingress_rejects_removed_origins_and_nonfinite_samples() {
     fixture.send(PointerInput::sample(
         stale,
         Vec2::ONE,
-        NativeMouseButtons {
+        PointerButtons {
             left: true,
             ..default()
         },
@@ -101,7 +100,7 @@ fn pointer_ingress_rejects_removed_origins_and_nonfinite_samples() {
     fixture.send(PointerInput::sample(
         fixture.second,
         Vec2::splat(f32::NAN),
-        NativeMouseButtons::default(),
+        PointerButtons::default(),
         true,
     ));
     fixture.app.update();
@@ -132,7 +131,7 @@ fn pointer_focus_loss_preserves_release_position_and_clears_capture() {
     fixture.send(PointerInput::sample(
         fixture.first,
         Vec2::new(30.0, 40.0),
-        NativeMouseButtons {
+        PointerButtons {
             left: true,
             ..default()
         },
@@ -210,7 +209,7 @@ fn pointer_mailbox_overflow_cancels_ownership_and_keeps_the_final_release() {
     fixture.send(PointerInput::sample(
         fixture.first,
         Vec2::ONE,
-        NativeMouseButtons {
+        PointerButtons {
             left: true,
             ..default()
         },
@@ -221,7 +220,7 @@ fn pointer_mailbox_overflow_cancels_ownership_and_keeps_the_final_release() {
     for _ in 0..super::inbox::POINTER_INBOX_CAPACITY {
         inbox.0.send(PointerInput::buttons(
             fixture.first,
-            NativeMouseButtons {
+            PointerButtons {
                 left: true,
                 ..default()
             },
@@ -229,7 +228,7 @@ fn pointer_mailbox_overflow_cancels_ownership_and_keeps_the_final_release() {
     }
     inbox.0.send(PointerInput::buttons(
         fixture.first,
-        NativeMouseButtons::default(),
+        PointerButtons::default(),
     ));
     fixture.app.update();
     assert!(

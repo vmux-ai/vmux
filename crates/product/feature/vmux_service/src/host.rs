@@ -23,6 +23,7 @@ mod inspect;
 mod launch_agent;
 pub mod plugin;
 pub mod registry;
+mod remote_storage;
 pub mod runner;
 pub mod server;
 pub mod supervisor;

@@ -226,7 +226,7 @@ struct PointerFocusInput<'w, 's> {
         's,
         (
             &'static Window,
-            &'static vmux_input::PointerState,
+            &'static vmux_ecs::input::PointerState,
             &'static mut PointerFocus,
         ),
     >,

@@ -361,11 +361,7 @@ mod tests {
             .add_message::<RemoveAttachment>()
             .add_message::<PublishComposerEffect>()
             .add_message::<RepublishChatUiState>()
-            .add_plugins((
-                vmux_start::roster::RosterPlugin,
-                vmux_team::roster::RosterPlugin,
-                RemoteClientDomainPlugin,
-            ));
+            .add_plugins(RemoteClientDomainPlugin);
         app.update();
         app.world_mut().spawn((
             ChatRuntime,

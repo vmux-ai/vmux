@@ -4,14 +4,16 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::{Duration, Instant};
 
 use bevy::prelude::*;
-use bevy_cef::core::prelude::{MessageLoopWakePolicy, NativeMouseButtons};
+use bevy_cef::core::prelude::MessageLoopWakePolicy;
 use objc2::MainThreadMarker;
 use objc2::runtime::{AnyClass, NSObjectProtocol};
 use objc2_app_kit::{NSEvent, NSEventModifierFlags, NSEventPhase, NSEventType, NSWindow};
 use vmux_api::input::KeyModifiers;
 use vmux_browser::WindowedPageFrames;
 use vmux_ecs::time::Clock;
-use vmux_input::{NativeWheelInput, PointerInbox, PointerInput, WheelInbox, WheelPhase};
+use vmux_input::{
+    NativeWheelInput, PointerButtons, PointerInbox, PointerInput, WheelInbox, WheelPhase,
+};
 
 use super::window_input::WindowInputInbox;
 use super::window_interaction::WindowTitlebarGesture;
@@ -159,9 +161,9 @@ impl InputWake {
 pub(super) struct PointerMonitor(pub(super) PointerInbox);
 
 impl PointerMonitor {
-    pub(super) fn mouse_buttons() -> NativeMouseButtons {
+    pub(super) fn mouse_buttons() -> PointerButtons {
         let pressed = NSEvent::pressedMouseButtons();
-        NativeMouseButtons {
+        PointerButtons {
             left: pressed & 1 != 0,
             right: pressed & (1 << 1) != 0,
             middle: pressed & (1 << 2) != 0,

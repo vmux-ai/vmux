@@ -7,10 +7,10 @@ use bevy_window::Window;
 use std::time::{Duration, Instant};
 use vmux_command::{Binding, ChordLookup, Source, When};
 use vmux_command::{KeyCombo, Keymap, Modifiers, Shortcut};
+use vmux_ecs::input::NativeKeyCapture;
 use vmux_ecs::time::{Clock, Deadline, DeadlinePlugin, DeadlineReached};
 use vmux_ecs::{CascadeRemovePlugin, DomainSet, PipelinePlugin};
 use vmux_feature::settings::SettingsSectionPlugin;
-use vmux_input::NativeKeyCapture;
 
 use crate::settings::{ResolvedKeyCombo, ResolvedShortcut, ShortcutDef, ShortcutSettings};
 
@@ -214,7 +214,7 @@ impl PressedKeys<'_, '_> {
 
 #[derive(Component, Default)]
 pub struct PendingPrefix {
-    pub accepted: Option<(vmux_input::NativeKey, Instant)>,
+    pub accepted: Option<(vmux_ecs::input::NativeKey, Instant)>,
     pub repeating: bool,
     window: Option<Entity>,
 }
@@ -316,8 +316,8 @@ impl PrefixDispatch<'_, '_> {
         }
     }
 
-    fn native_key(combo: KeyCombo) -> vmux_input::NativeKey {
-        vmux_input::NativeKey {
+    fn native_key(combo: KeyCombo) -> vmux_ecs::input::NativeKey {
+        vmux_ecs::input::NativeKey {
             key: combo.key,
             modifiers: vmux_api::input::KeyModifiers {
                 ctrl: combo.modifiers.ctrl,
@@ -408,15 +408,15 @@ fn dispatch(
         Has<vmux_ecs::Active>,
         Has<vmux_ecs::TuiWindow>,
     )>,
-    contexts: Query<&vmux_input::KeyboardContext>,
+    contexts: Query<&vmux_ecs::input::KeyboardContext>,
     clock: Option<Res<Clock>>,
     user: Query<Entity, With<vmux_ecs::team::User>>,
     capture: Query<(), With<NativeKeyCapture>>,
     claims: Query<
-        &vmux_input::NativeKey,
+        &vmux_ecs::input::NativeKey,
         Or<(
-            With<vmux_input::ConsumesNativeKey>,
-            With<vmux_input::PassesNativeKey>,
+            With<vmux_ecs::input::ConsumesNativeKey>,
+            With<vmux_ecs::input::PassesNativeKey>,
         )>,
     >,
 ) {

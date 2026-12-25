@@ -13,48 +13,52 @@ pub struct RemoteClientDomainPlugin;
 
 impl Plugin for RemoteClientDomainPlugin {
     fn build(&self, app: &mut BevyApp) {
-        app.add_plugins((
-            vmux_ecs::time::TimePlugin,
-            vmux_ecs::PrimitivesPlugin,
-            vmux_ecs::OperationPlugin,
-            NavigationPlugin::<MobileScreenRoute>::default(),
-        ))
-        .configure_sets(
-            PreUpdate,
-            (
-                AdmitSet,
-                InvalidateSet,
-                CollectSet,
-                MaterializeSet,
-                DecideSet,
-                SubmitSet,
-                ProjectSet,
+        app.add_message::<vmux_ecs::launcher::Roster>()
+            .add_message::<vmux_ecs::launcher::RepublishLauncher>()
+            .add_message::<vmux_ecs::team::Members>()
+            .add_message::<vmux_ecs::team::RepublishTeam>()
+            .add_plugins((
+                vmux_ecs::time::TimePlugin,
+                vmux_ecs::PrimitivesPlugin,
+                vmux_ecs::OperationPlugin,
+                NavigationPlugin::<MobileScreenRoute>::default(),
+            ))
+            .configure_sets(
+                PreUpdate,
+                (
+                    AdmitSet,
+                    InvalidateSet,
+                    CollectSet,
+                    MaterializeSet,
+                    DecideSet,
+                    SubmitSet,
+                    ProjectSet,
+                )
+                    .chain(),
             )
-                .chain(),
-        )
-        .configure_sets(
-            PreUpdate,
-            (
-                connection::ConnectionInvalidateSet,
-                session::SessionInvalidateSet,
+            .configure_sets(
+                PreUpdate,
+                (
+                    connection::ConnectionInvalidateSet,
+                    session::SessionInvalidateSet,
+                )
+                    .chain()
+                    .in_set(InvalidateSet),
             )
-                .chain()
-                .in_set(InvalidateSet),
-        )
-        .configure_sets(
-            PreUpdate,
-            (MaterializeAdoptSet, MaterializeCatalogSet)
-                .chain()
-                .in_set(MaterializeSet),
-        )
-        .add_plugins((
-            runtime::RuntimePlugin,
-            connection::MobileConnectionPlugin,
-            catalog::MobileCatalogPlugin,
-            session::MobileSessionPlugin,
-            stream::MobileStreamPlugin,
-            actions::MobileActionsPlugin,
-            presentation::MobilePresentationPlugin,
-        ));
+            .configure_sets(
+                PreUpdate,
+                (MaterializeAdoptSet, MaterializeCatalogSet)
+                    .chain()
+                    .in_set(MaterializeSet),
+            )
+            .add_plugins((
+                runtime::RuntimePlugin,
+                connection::MobileConnectionPlugin,
+                catalog::MobileCatalogPlugin,
+                session::MobileSessionPlugin,
+                stream::MobileStreamPlugin,
+                actions::MobileActionsPlugin,
+                presentation::MobilePresentationPlugin,
+            ));
     }
 }

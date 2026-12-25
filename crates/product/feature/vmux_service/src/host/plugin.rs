@@ -76,6 +76,7 @@ impl Plugin for ServicePlugin {
         app.add_plugins((
             FeaturePlugin::new(crate::Feature::MANIFEST),
             super::control_delivery::ControlDeliveryPlugin,
+            super::remote_storage::RemoteStoragePlugin,
         ))
         .init_resource::<Lifetime>()
         .add_message::<ServiceRequest>()

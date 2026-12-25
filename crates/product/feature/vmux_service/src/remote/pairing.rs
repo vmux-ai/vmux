@@ -1,3 +1,5 @@
+pub use vmux_ecs::service::PairingInfo;
+
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct Relay {
     url: String,
@@ -79,52 +81,36 @@ pub struct PreparedPairing {
     pub pairing_token: String,
 }
 
-#[derive(Clone, Debug, Eq, PartialEq)]
-pub struct PairingInfo {
-    pub url: String,
-    pub deep_link: String,
-}
+#[cfg(test)]
+mod tests {
+    use super::*;
 
-impl PairingInfo {
-    pub fn new(
+    fn build_pairing(
         base_url: &str,
         relay_token: &str,
         pairing_token: &str,
         fingerprint: &str,
         device: &str,
-    ) -> Result<Self, String> {
-        let link = vmux_transport::PairingLink {
+    ) -> PairingInfo {
+        PairingInfo::try_from(&vmux_transport::PairingLink {
             base_url: base_url.to_string(),
             relay_token: relay_token.to_string(),
             pairing_token: pairing_token.to_string(),
             fingerprint: fingerprint.to_string(),
             device: device.to_string(),
-        };
-        Ok(Self {
-            url: vmux_transport::PairingWebUrl::try_from(&link)
-                .map_err(|error| error.to_string())?
-                .0,
-            deep_link: vmux_transport::PairingDeepLink::try_from(&link)
-                .map_err(|error| error.to_string())?
-                .0,
         })
+        .unwrap()
     }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
 
     #[test]
     fn a_fingerprint_reaches_both_pairing_shapes() {
-        let pairing = PairingInfo::new(
+        let pairing = build_pairing(
             "https://relay.vmux.ai",
             "relay-secret",
             "pairing-secret",
             "abc123",
             "dev-1",
-        )
-        .unwrap();
+        );
 
         assert_eq!(
             pairing.url,
@@ -138,14 +124,13 @@ mod tests {
 
     #[test]
     fn an_absent_fingerprint_leaves_both_shapes_well_formed() {
-        let pairing = PairingInfo::new(
+        let pairing = build_pairing(
             "https://relay.vmux.ai",
             "relay-secret",
             "pairing-secret",
             "",
             "dev-1",
-        )
-        .unwrap();
+        );
 
         assert_eq!(
             pairing.url,
@@ -159,14 +144,13 @@ mod tests {
 
     #[test]
     fn every_pairing_shape_names_a_device() {
-        let pairing = PairingInfo::new(
+        let pairing = build_pairing(
             "https://relay.vmux.ai",
             "relay-secret",
             "pairing-secret",
             "abc123",
             "dev-2",
-        )
-        .unwrap();
+        );
 
         assert!(pairing.url.contains("device=dev-2"));
         assert!(pairing.deep_link.contains("device=dev-2"));

@@ -6,14 +6,16 @@ use bevy_app::{App, Plugin as BevyPlugin, Startup, Update};
 use bevy_ecs::entity::Entity;
 use bevy_ecs::message::MessageReader;
 use bevy_ecs::query::With;
-use bevy_ecs::system::{Commands, Query};
+use bevy_ecs::resource::Resource;
+use bevy_ecs::system::{Commands, Query, ResMut};
 use bevy_window::AppLifecycle;
-use vmux_api::command_bar::{CommandBarUiState, SwitchTabRequest};
+use vmux_api::command_bar::SwitchTabRequest;
 use vmux_api::session::{
     RemoteAgent, RemoteApproval, RemoteEvent, RemoteMediaEntry, RemoteModelState, RemoteSession,
     RemoteStatus, SessionId,
 };
 use vmux_api::{BinEvent, UiState, UiStateFrame};
+use vmux_ecs::launcher::Roster;
 use vmux_ecs::time::Clock;
 use vmux_ecs::{OperationRetained, OperationState};
 use vmux_session::event::{ChatDraftChanged, ChatSubmit};
@@ -67,8 +69,9 @@ impl BevyPlugin for MobileChatSinkPlugin {
             .add_message::<RemoveAttachment>()
             .add_message::<PublishComposerEffect>()
             .add_message::<RepublishChatUiState>()
+            .init_resource::<RecordedRoster>()
             .add_systems(Startup, spawn_chat_sink)
-            .add_systems(Update, fold_chat_sink);
+            .add_systems(Update, (fold_chat_sink, fold_roster_sink));
     }
 }
 
@@ -120,6 +123,15 @@ fn fold_chat_sink(
     }
 }
 
+#[derive(Resource, Default)]
+struct RecordedRoster(Roster);
+
+fn fold_roster_sink(mut rosters: MessageReader<Roster>, mut recorded: ResMut<RecordedRoster>) {
+    for update in rosters.read() {
+        recorded.0 = update.clone();
+    }
+}
+
 struct MobileFixture {
     runtime: RuntimeHandle,
     clock: Clock,
@@ -130,12 +142,8 @@ impl MobileFixture {
         vmux_ui::i18n::Locale::from("en-US").make_current();
         let clock = Clock::fake(1_000);
         let mut app = App::new();
-        app.insert_resource(clock.clone()).add_plugins((
-            vmux_start::roster::RosterPlugin,
-            vmux_team::roster::RosterPlugin,
-            MobileChatSinkPlugin,
-            RemoteClientDomainPlugin,
-        ));
+        app.insert_resource(clock.clone())
+            .add_plugins((MobileChatSinkPlugin, RemoteClientDomainPlugin));
         let runtime = RuntimeHandle::from_app(app);
         runtime.report_lifecycle(AppLifecycle::Running);
         runtime.update();
@@ -366,18 +374,6 @@ fn canonical_catalog_drives_launcher_order_and_switch_tab_resolves_displayed_ide
     fixture.complete_initial_load(Ok(None));
     let (host, _lease) = fixture.mount();
 
-    let launcher_states = Rc::new(RefCell::new(Vec::<CommandBarUiState>::new()));
-    let sink = launcher_states.clone();
-    host.0
-        .listen(
-            CommandBarUiState::ID,
-            Box::new(move |bytes| {
-                sink.borrow_mut().push(MobileFixture::decode_state(bytes));
-                true
-            }),
-        )
-        .unwrap();
-
     let session_states = Rc::new(RefCell::new(Vec::<MobileSessionUiState>::new()));
     let session_sink = session_states.clone();
     host.0
@@ -406,15 +402,12 @@ fn canonical_catalog_drives_launcher_order_and_switch_tab_resolves_displayed_ide
         }],
     );
 
-    let latest = launcher_states.borrow().last().unwrap().clone();
-    let titles: Vec<&str> = latest
-        .snapshot
-        .tabs
-        .iter()
-        .map(|tab| tab.title.as_str())
-        .collect();
+    let latest = fixture
+        .runtime
+        .with_world(|world| world.resource::<RecordedRoster>().0.clone());
+    let titles: Vec<&str> = latest.sessions.iter().map(|s| s.name.as_str()).collect();
     assert_eq!(titles, ["alpha", "beta"]);
-    assert_eq!(latest.snapshot.pages.len(), 1);
+    assert_eq!(latest.agents.len(), 1);
 
     let bytes =
         rkyv::to_bytes::<rkyv::rancor::Error>(&SwitchTabRequest { pane: 0, index: 1 }).unwrap();

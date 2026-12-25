@@ -34,6 +34,28 @@ pub struct KeyCombo {
     pub modifiers: Modifiers,
 }
 
+#[cfg(feature = "host")]
+impl From<vmux_ecs::input::NativeKey> for KeyCombo {
+    fn from(value: vmux_ecs::input::NativeKey) -> Self {
+        Self::from(&value)
+    }
+}
+
+#[cfg(feature = "host")]
+impl From<&vmux_ecs::input::NativeKey> for KeyCombo {
+    fn from(value: &vmux_ecs::input::NativeKey) -> Self {
+        Self {
+            key: value.key,
+            modifiers: Modifiers {
+                ctrl: value.modifiers.ctrl,
+                alt: value.modifiers.alt,
+                shift: value.modifiers.shift,
+                super_key: value.modifiers.super_key,
+            },
+        }
+    }
+}
+
 impl KeyCombo {
     pub fn parse(value: &str) -> Option<Self> {
         let mut modifiers = Modifiers::default();
