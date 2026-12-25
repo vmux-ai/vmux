@@ -18,6 +18,8 @@ pub mod filesystem;
 mod platform;
 mod registration;
 mod route;
+#[cfg(feature = "search")]
+pub mod search;
 mod snapshot;
 
 #[derive(
