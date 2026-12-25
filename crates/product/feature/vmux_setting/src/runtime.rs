@@ -201,41 +201,6 @@ pub(crate) struct SettingsLoadOutcome {
 }
 
 impl SettingsLoadOutcome {
-    pub(crate) fn watch_matches(
-        path: &std::path::Path,
-        events: &[vmux_ecs::watch::FileWatchEvent],
-    ) -> bool {
-        let file = std::path::PathBuf::from(vmux_path::PathIdentity::resolve(path));
-        let dir = path
-            .parent()
-            .map(|p| std::path::PathBuf::from(vmux_path::PathIdentity::resolve(p)));
-        events.iter().any(|ev| {
-            if ev.error.is_some() {
-                return false;
-            }
-            if ev.need_rescan {
-                return ev.paths.is_empty()
-                    || ev.paths.iter().any(|c| {
-                        let r = vmux_path::PathIdentity::resolve(c);
-                        file.starts_with(r.as_path())
-                            || r.as_path().starts_with(&file)
-                            || dir.as_deref().is_some_and(|d| {
-                                d.starts_with(r.as_path()) || r.as_path().starts_with(d)
-                            })
-                    });
-            }
-            matches!(
-                ev.kind,
-                vmux_ecs::watch::FileWatchEventKind::Created
-                    | vmux_ecs::watch::FileWatchEventKind::Modified
-                    | vmux_ecs::watch::FileWatchEventKind::Renamed
-            ) && ev.paths.iter().any(|c| {
-                let r = vmux_path::PathIdentity::resolve(c);
-                r.as_path() == file || dir.as_deref().is_some_and(|d| r.as_path() == d)
-            })
-        })
-    }
-
     pub(crate) fn parse(
         registry: &SettingsRegistry,
         defaults: &Map<String, Value>,

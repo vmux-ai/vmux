@@ -134,8 +134,8 @@ fn conversation_watch_reads_appends_before_the_writer_closes_and_releases_unused
         .append(true)
         .open(&path)
         .unwrap();
-    let events = SourceWatchEvents::start(None);
-    let mut watch = ConversationWatch::start(events.sender.clone());
+    let (sender, receiver) = vmux_ecs::channel::ChannelSender::unbounded();
+    let mut watch = ConversationWatch::start(sender);
     let key = ProviderSessionKey::new(
         ProviderKind("acp:codex".into()),
         ProviderSessionId("01a14fcc-f46a-7c12-b000-779be98d72ae".into()),
@@ -148,17 +148,25 @@ fn conversation_watch_reads_appends_before_the_writer_closes_and_releases_unused
         .into_iter()
         .collect(),
     );
-    events
-        .receiver
-        .recv_timeout(Duration::from_secs(2))
-        .unwrap();
+    let initial_deadline = Instant::now() + Duration::from_secs(2);
+    while receiver.try_recv().is_none() {
+        assert!(Instant::now() < initial_deadline);
+        std::thread::sleep(Duration::from_millis(10));
+    }
     file.write_all(b"{\"type\":\"response_item\",\"payload\":{\"type\":\"message\",\"role\":\"user\",\"content\":[{\"type\":\"input_text\",\"text\":\"live update\"}]}}\n").unwrap();
     file.flush().unwrap();
-    let changed = events
-        .receiver
-        .recv_timeout(Duration::from_secs(2))
-        .unwrap();
-    assert!(changed.conversations.contains_key(&key));
+    let update_deadline = Instant::now() + Duration::from_secs(2);
+    let changed = loop {
+        if let Some(change) = receiver.try_recv() {
+            break change;
+        }
+        assert!(Instant::now() < update_deadline);
+        std::thread::sleep(Duration::from_millis(10));
+    };
+    assert!(matches!(
+        changed,
+        SourceChange::ConversationActivity(ref changed_key, _) if changed_key == &key
+    ));
     let read = codex::Reader::at(fixture._directory.path())
         .conversation(
             "01a14fcc-f46a-7c12-b000-779be98d72ae",
@@ -173,15 +181,11 @@ fn conversation_watch_reads_appends_before_the_writer_closes_and_releases_unused
     );
     watch.set_paths(HashSet::new());
     std::thread::sleep(ConversationWatch::POLL_INTERVAL * 2);
-    while events.receiver.try_recv().is_ok() {}
+    while receiver.try_recv().is_some() {}
     file.write_all(b"after detach\n").unwrap();
     file.flush().unwrap();
-    assert!(matches!(
-        events
-            .receiver
-            .recv_timeout(ConversationWatch::POLL_INTERVAL * 3),
-        Err(mpsc::RecvTimeoutError::Timeout)
-    ));
+    std::thread::sleep(ConversationWatch::POLL_INTERVAL * 3);
+    assert!(receiver.try_recv().is_none());
 }
 
 struct PagingFixture {

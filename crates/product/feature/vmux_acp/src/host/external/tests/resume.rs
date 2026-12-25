@@ -189,8 +189,7 @@ fn acp_history_loading_waits_for_protocol_replay() {
     .add_message::<TabLayoutSpawnRequest>()
     .add_message::<CreateRequest>()
     .add_plugins(ExternalPlugin);
-    let (change_sender, _) = mpsc::channel();
-    let (_send, changes) = mpsc::channel();
+    let (_, receiver) = vmux_ecs::channel::ChannelSender::unbounded();
     app.world_mut().spawn((
         SourcePaths {
             codex: dir.path().join("codex"),
@@ -198,8 +197,8 @@ fn acp_history_loading_waits_for_protocol_replay() {
             vibe: dir.path().join("vibe"),
         },
         Runtime {
-            change_sender,
-            changes: Mutex::new(changes),
+            conversation_rx: receiver,
+            pending_changes: SourceChanges::default(),
             watched: HashMap::new(),
             watches_dirty: false,
             sources: HashSet::new(),

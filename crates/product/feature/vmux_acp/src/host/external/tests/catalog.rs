@@ -321,8 +321,7 @@ fn missing_provider_directory_upgrades_from_parent_watch() {
         claude: home.path().join(".claude"),
         vibe: home.path().join(".vibe"),
     };
-    let (change_sender, _) = mpsc::channel();
-    let (_, receiver) = mpsc::channel();
+    let (_, receiver) = vmux_ecs::channel::ChannelSender::unbounded();
     let mut app = App::new();
     app.add_plugins((
         (bevy_app::TaskPoolPlugin::default(), bevy_time::TimePlugin),
@@ -339,8 +338,8 @@ fn missing_provider_directory_upgrades_from_parent_watch() {
         .spawn((
             paths.clone(),
             Runtime {
-                change_sender,
-                changes: Mutex::new(receiver),
+                conversation_rx: receiver,
+                pending_changes: SourceChanges::default(),
                 watched: HashMap::new(),
                 watches_dirty: true,
                 sources: SourceKind::ALL.into_iter().collect(),
@@ -399,8 +398,7 @@ fn recreated_provider_directory_replaces_the_stale_watch() {
     };
     let sessions = paths.codex.join("sessions");
     std::fs::create_dir_all(&sessions).unwrap();
-    let (change_sender, _) = mpsc::channel();
-    let (_, receiver) = mpsc::channel();
+    let (_, receiver) = vmux_ecs::channel::ChannelSender::unbounded();
     let mut app = App::new();
     app.add_plugins((
         (bevy_app::TaskPoolPlugin::default(), bevy_time::TimePlugin),
@@ -417,8 +415,8 @@ fn recreated_provider_directory_replaces_the_stale_watch() {
         .spawn((
             paths,
             Runtime {
-                change_sender,
-                changes: Mutex::new(receiver),
+                conversation_rx: receiver,
+                pending_changes: SourceChanges::default(),
                 watched: HashMap::new(),
                 watches_dirty: true,
                 sources: SourceKind::ALL.into_iter().collect(),

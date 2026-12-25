@@ -1,18 +1,13 @@
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::mpsc;
-use std::task::Waker;
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 use bevy_ecs::prelude::*;
+use vmux_ecs::channel::ChannelSender;
 use vmux_session::{ProviderKind, ProviderSessionId, ProviderSessionKey};
 
 use super::{SourceKind, codex};
-
-pub(super) struct SourceWatchEvents {
-    pub(super) sender: mpsc::Sender<SourceChange>,
-    pub(super) receiver: mpsc::Receiver<SourceChanges>,
-}
 
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub(super) struct ConversationTarget {
@@ -39,7 +34,7 @@ pub(super) struct ConversationWatch {
 impl ConversationWatch {
     pub(super) const POLL_INTERVAL: Duration = Duration::from_millis(250);
 
-    pub(super) fn start(changes: mpsc::Sender<SourceChange>) -> Self {
+    pub(super) fn start(changes: ChannelSender<SourceChange>) -> Self {
         let (sender, receiver) = mpsc::channel::<HashSet<ConversationTarget>>();
         let worker = std::thread::Builder::new()
             .name("vmux-acp-conversation-watch".to_string())
@@ -115,51 +110,6 @@ impl ConversationStamp {
     }
 }
 
-impl SourceWatchEvents {
-    pub(super) fn start(wake: Option<Waker>) -> Self {
-        let (input_tx, input_rx) = mpsc::channel::<SourceChange>();
-        let (output_tx, output_rx) = mpsc::channel::<SourceChanges>();
-        let worker = std::thread::Builder::new()
-            .name("vmux-acp-session-watch-debounce".to_string())
-            .spawn(move || {
-                while let Ok(change) = input_rx.recv() {
-                    let started = Instant::now();
-                    let mut changes = SourceChanges::default();
-                    changes.insert(change);
-                    let mut disconnected = false;
-                    while let Some(remaining) = changes.max_latency().checked_sub(started.elapsed())
-                    {
-                        let timeout = changes.debounce().min(remaining);
-                        match input_rx.recv_timeout(timeout) {
-                            Ok(change) => changes.insert(change),
-                            Err(mpsc::RecvTimeoutError::Timeout) => break,
-                            Err(mpsc::RecvTimeoutError::Disconnected) => {
-                                disconnected = true;
-                                break;
-                            }
-                        }
-                    }
-                    if output_tx.send(changes).is_err() {
-                        break;
-                    }
-                    if let Some(wake) = wake.as_ref() {
-                        wake.wake_by_ref();
-                    }
-                    if disconnected {
-                        break;
-                    }
-                }
-            });
-        if let Err(error) = worker {
-            tracing::warn!("ACP provider watch debounce init failed: {error}");
-        }
-        Self {
-            sender: input_tx,
-            receiver: output_rx,
-        }
-    }
-}
-
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(super) enum SourceChange {
     Scan(SourceKind),
@@ -195,9 +145,9 @@ pub(super) struct SourceChanges {
 }
 
 impl SourceChanges {
-    const SCAN_DEBOUNCE: Duration = Duration::from_millis(350);
-    const SCAN_MAX_LATENCY: Duration = Duration::from_secs(2);
-    const ACTIVITY_REFRESH_INTERVAL: Duration = Duration::from_millis(100);
+    pub(super) const SCAN_DEBOUNCE: Duration = Duration::from_millis(350);
+    pub(super) const SCAN_MAX_LATENCY: Duration = Duration::from_secs(2);
+    pub(super) const ACTIVITY_REFRESH_INTERVAL: Duration = Duration::from_millis(100);
 
     pub(super) fn insert(&mut self, change: SourceChange) {
         match change {
@@ -217,41 +167,10 @@ impl SourceChanges {
         }
     }
 
-    pub(super) fn extend(&mut self, changes: Self) {
-        for (session, revision) in changes.conversations {
-            self.insert(SourceChange::ConversationActivity(session, revision));
-        }
-        self.scans.extend(changes.scans);
-        self.codex_activity.extend(changes.codex_activity);
-        self.codex_archives |= changes.codex_archives;
-    }
-
     pub(super) fn is_empty(&self) -> bool {
         self.scans.is_empty()
             && self.codex_activity.is_empty()
             && self.conversations.is_empty()
             && !self.codex_archives
-    }
-
-    pub(super) fn debounce(&self) -> Duration {
-        if self.scans.is_empty()
-            && !self.codex_archives
-            && (!self.codex_activity.is_empty() || !self.conversations.is_empty())
-        {
-            Self::ACTIVITY_REFRESH_INTERVAL
-        } else {
-            Self::SCAN_DEBOUNCE
-        }
-    }
-
-    pub(super) fn max_latency(&self) -> Duration {
-        if self.scans.is_empty()
-            && !self.codex_archives
-            && (!self.codex_activity.is_empty() || !self.conversations.is_empty())
-        {
-            Self::ACTIVITY_REFRESH_INTERVAL
-        } else {
-            Self::SCAN_MAX_LATENCY
-        }
     }
 }

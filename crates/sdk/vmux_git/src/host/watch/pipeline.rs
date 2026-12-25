@@ -12,7 +12,7 @@ use bevy_ecs::system::SystemParam;
 #[cfg(feature = "ui")]
 use vmux_ecs::PagePresented;
 use vmux_ecs::time::Deadline;
-use vmux_ecs::watch::{FileWatch, FileWatchEvent, FileWatchSet, WatchMode};
+use vmux_ecs::watch::{FileWatch, FileWatchBatch, FileWatchSet, WatchCoalesce, WatchMode};
 
 #[cfg(feature = "ui")]
 use super::super::job::RepositoryJob;
@@ -48,7 +48,6 @@ impl Plugin for WatchPipelinePlugin {
             (
                 sync_page_subscriptions.run_if(page_subscriptions_changed),
                 sync_retry_deadline,
-                forward_events,
                 drain,
                 start_relevance_tasks,
                 poll_relevance_tasks,
@@ -61,7 +60,6 @@ impl Plugin for WatchPipelinePlugin {
             Update,
             (
                 sync_retry_deadline,
-                forward_events,
                 drain,
                 start_relevance_tasks,
                 poll_relevance_tasks,
@@ -314,50 +312,45 @@ fn reconcile_targets(
             WatchMode::Recursive => FileWatch::recursive(path),
             WatchMode::NonRecursive => FileWatch::non_recursive(path),
         };
-        commands.spawn((Name::new("Git watch"), TargetRegistration, file_watch));
-    }
-}
-
-fn forward_events(mut events: MessageReader<FileWatchEvent>, watch: Option<NonSend<GitWatch>>) {
-    let Some(watch) = watch else {
-        events.clear();
-        return;
-    };
-    let Some(tx) = watch.tx.as_ref() else {
-        events.clear();
-        return;
-    };
-    for event in events.read() {
-        if event.error.is_some() {
-            continue;
-        }
-        let paths = watch.matching_paths(&event.paths);
-        if !paths.is_empty() {
-            tx.send(paths);
-        }
+        commands.spawn((
+            Name::new("Git watch"),
+            TargetRegistration,
+            file_watch,
+            WatchCoalesce::new(RepoInfoCache::WATCH_DEBOUNCE)
+                .with_max_latency(RepoInfoCache::WATCH_MAX_LATENCY)
+                .with_max_paths(RepoInfoCache::WATCH_EVENT_LIMIT),
+        ));
     }
 }
 
 fn drain(
     watch: Option<NonSendMut<GitWatch>>,
+    mut batches: MessageReader<FileWatchBatch>,
+    registrations: Query<(), With<TargetRegistration>>,
     mut repo_info: Single<&mut RepoInfoCache>,
     #[cfg(feature = "ui")] mut refreshes: GitWatchRefreshes,
     mut commands: Commands,
 ) {
     let Some(watch) = watch else {
+        batches.clear();
         return;
     };
     let repo_info = repo_info.bypass_change_detection();
     let mut changed = HashSet::new();
     let mut overflow = false;
-    while let Some(batch) = watch.rx.try_recv() {
-        overflow |= batch.overflow;
+    for batch in batches.read() {
+        if !registrations.contains(batch.watcher) {
+            continue;
+        }
+        overflow |= batch.overflow || batch.need_rescan;
         if overflow {
             changed.clear();
             continue;
         }
-        for path in batch.paths {
-            changed.insert(repo_info.store.index.canonical_path(&path));
+        for (path, _) in &batch.changes {
+            if watch.matches_watched_path(path) {
+                changed.insert(repo_info.store.index.canonical_path(path));
+            }
         }
     }
     if changed.is_empty() && !overflow {

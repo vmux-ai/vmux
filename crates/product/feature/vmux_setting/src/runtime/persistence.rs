@@ -10,7 +10,7 @@ use ron::value::RawValue;
 use serde::Deserialize;
 use serde_json::Map;
 use tracing::{debug, error, info, warn};
-use vmux_ecs::watch::{FileWatch, FileWatchEvent};
+use vmux_ecs::watch::{FileWatch, FileWatchBatch, FileWatchSet, WatchTargetFile};
 use vmux_feature::command::ResolvedLocale;
 use vmux_feature::manifest::FeatureManifest;
 use vmux_feature::settings::{RawRonFields, SettingsRegistry};
@@ -43,6 +43,7 @@ impl Plugin for SettingsPersistencePlugin {
                 Update,
                 reload_settings_on_change
                     .in_set(SettingsPersistenceSet)
+                    .after(FileWatchSet::Receive)
                     .after(SettingsSaveSet)
                     .run_if(has_watch_events),
             )
@@ -236,13 +237,13 @@ fn load_settings(world: &mut World) {
             info!("Watching {} for changes", path.display());
             world
                 .entity_mut(entity)
-                .insert(FileWatch::non_recursive(dir));
+                .insert((FileWatch::non_recursive(dir), WatchTargetFile::new(&path)));
         }
     }
 }
 
-fn has_watch_events(events: Option<Res<Messages<FileWatchEvent>>>) -> bool {
-    events.is_some_and(|messages| !messages.is_empty())
+fn has_watch_events(batches: Option<Res<Messages<FileWatchBatch>>>) -> bool {
+    batches.is_some_and(|messages| !messages.is_empty())
 }
 
 fn reload_settings_on_change(world: &mut World) {
@@ -251,17 +252,29 @@ fn reload_settings_on_change(world: &mut World) {
         .iter(world)
         .next()
         .map(|(entity, loc)| (entity, loc.0.clone()));
-    let events: Vec<FileWatchEvent> = world
-        .get_resource_mut::<Messages<FileWatchEvent>>()
+    let batches: Vec<FileWatchBatch> = world
+        .get_resource_mut::<Messages<FileWatchBatch>>()
         .map(|mut messages| messages.drain().collect())
         .unwrap_or_default();
     let Some((runtime_entity, path)) = watched else {
         return;
     };
+    let matched = batches.iter().any(|batch| {
+        batch.watcher == runtime_entity
+            && (batch.need_rescan
+                || batch.changes.iter().any(|(_, kind)| {
+                    matches!(
+                        kind,
+                        vmux_ecs::watch::FileWatchEventKind::Created
+                            | vmux_ecs::watch::FileWatchEventKind::Modified
+                            | vmux_ecs::watch::FileWatchEventKind::Renamed
+                    )
+                }))
+    });
     if world
         .get::<SettingsSaveDebounce>(runtime_entity)
         .is_some_and(|pending| pending.due.is_some())
-        || !SettingsLoadOutcome::watch_matches(&path, &events)
+        || !matched
     {
         return;
     }

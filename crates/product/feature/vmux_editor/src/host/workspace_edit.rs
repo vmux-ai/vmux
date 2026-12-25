@@ -7,7 +7,6 @@ use vmux_lsp::lsp_types;
 
 use super::edit::buffer::LspEditedText;
 use super::editor::FileView;
-use super::file_lifecycle::SelfWrites;
 use crate::lsp::workspace_edit::WorkspaceEditPlan;
 use crate::platform::{EditorPlatform, Host};
 
@@ -132,7 +131,6 @@ struct WorkspaceEdits<'w, 's> {
         ),
         With<super::parked_edits::Parked>,
     >,
-    self_writes: NonSendMut<'w, SelfWrites>,
     manager: crate::lsp::manager::LspManager<'w, 's>,
     unsent: Query<'w, 's, (), With<super::language::LspEditDirty>>,
     replies: MessageWriter<'w, crate::lsp::server_request::ServerReply>,
@@ -294,10 +292,10 @@ impl WorkspaceEdits<'_, '_> {
         if document.targets.is_empty() {
             vmux_path::AtomicFile::write(document.path.as_path(), document.updated.as_bytes())
                 .map_err(|error| format!("{}: {error}", document.path.as_path().display()))?;
-            self.self_writes.0.insert(
-                std::path::PathBuf::from(vmux_path::PathIdentity::resolve(document.path.as_path())),
-                std::time::Instant::now(),
-            );
+            self.commands
+                .trigger(vmux_ecs::watch::SuppressWatchPath::new(
+                    document.path.as_path(),
+                ));
             for (entity, file_id, _) in &self.parked {
                 if vmux_path::PathIdentity::resolve(&file_id.0) == document.identity {
                     self.commands.entity(entity).try_despawn();

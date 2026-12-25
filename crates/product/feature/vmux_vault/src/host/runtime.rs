@@ -6,7 +6,8 @@ use crate::storage::VaultStorage;
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
 use bevy_tasks::IoTaskPool;
-use vmux_ecs::watch::{FileWatch, FileWatchEvent, FileWatchPlugin};
+use vmux_ecs::time::{DeadlinePlugin, DeadlineReached, Debounce};
+use vmux_ecs::watch::{FileWatch, FileWatchBatch, FileWatchPlugin, FileWatchSet};
 use vmux_ecs::{Generation, JobWake, SequenceCounter, TaskPoll};
 use vmux_path::PathIdentity;
 
@@ -19,22 +20,37 @@ use super::{
     VaultRecoveryState, VaultRegistry, VaultScanTask,
 };
 
+struct VaultAutoSyncDebounce;
+
 impl Plugin for RuntimePlugin {
     fn build(&self, app: &mut App) {
-        app.add_plugins(FileWatchPlugin)
-            .add_systems(Startup, (start_watch, spawn).chain())
-            .add_systems(
-                Update,
-                (
-                    drain_watch,
-                    start_scan,
-                    launch_scan.run_if(any_with_component::<VaultScanRequest>),
-                    drain_scan.run_if(any_with_component::<VaultScanTask>),
-                    queue_auto_sync,
-                )
-                    .chain()
-                    .in_set(RuntimeSet),
-            );
+        app.add_plugins((
+            FileWatchPlugin,
+            DeadlinePlugin::<VaultAutoSyncDebounce>::default(),
+        ))
+        .add_observer(on_auto_sync_debounce)
+        .add_systems(Startup, (start_watch, spawn).chain())
+        .add_systems(
+            Update,
+            (
+                drain_watch.after(FileWatchSet::Receive),
+                start_scan,
+                launch_scan.run_if(any_with_component::<VaultScanRequest>),
+                drain_scan.run_if(any_with_component::<VaultScanTask>),
+                queue_auto_sync,
+            )
+                .chain()
+                .in_set(RuntimeSet),
+        );
+    }
+}
+
+fn on_auto_sync_debounce(
+    trigger: On<DeadlineReached<VaultAutoSyncDebounce>>,
+    mut registries: Query<&mut VaultAutoSync>,
+) {
+    if let Ok(mut auto_sync) = registries.get_mut(trigger.entity) {
+        auto_sync.requested = true;
     }
 }
 
@@ -47,8 +63,6 @@ fn start_watch(world: &mut World) {
 }
 
 struct VaultWatch {
-    debounce_tx: mpsc::Sender<()>,
-    ready_rx: mpsc::Receiver<()>,
     remote_rx: mpsc::Receiver<()>,
 }
 
@@ -57,37 +71,7 @@ impl VaultWatch {
     const REMOTE_SYNC_INTERVAL: Duration = Duration::from_secs(30);
 
     fn new(watch_wake: Option<Waker>) -> Self {
-        let debounce_wake = watch_wake.clone();
-        let remote_wake = watch_wake;
-        let (debounce_tx, debounce_rx) = mpsc::channel();
-        let (ready_tx, ready_rx) = mpsc::channel();
         let (remote_tx, remote_rx) = mpsc::channel();
-        if let Err(error) = std::thread::Builder::new()
-            .name("vmux-vault-auto-sync".to_string())
-            .spawn(move || {
-                loop {
-                    if debounce_rx.recv().is_err() {
-                        return;
-                    }
-                    loop {
-                        match debounce_rx.recv_timeout(Self::AUTO_SYNC_DELAY) {
-                            Ok(()) => {}
-                            Err(mpsc::RecvTimeoutError::Timeout) => {
-                                if ready_tx.send(()).is_ok()
-                                    && let Some(wake) = &debounce_wake
-                                {
-                                    wake.wake_by_ref();
-                                }
-                                break;
-                            }
-                            Err(mpsc::RecvTimeoutError::Disconnected) => return,
-                        }
-                    }
-                }
-            })
-        {
-            tracing::warn!("Vault auto-sync worker init failed: {error}");
-        }
         if let Err(error) = std::thread::Builder::new()
             .name("vmux-vault-remote-sync".to_string())
             .spawn(move || {
@@ -96,7 +80,7 @@ impl VaultWatch {
                     if remote_tx.send(()).is_err() {
                         return;
                     }
-                    if let Some(wake) = &remote_wake {
+                    if let Some(wake) = &watch_wake {
                         wake.wake_by_ref();
                     }
                 }
@@ -104,27 +88,15 @@ impl VaultWatch {
         {
             tracing::warn!("Vault remote-sync worker init failed: {error}");
         }
-        Self {
-            debounce_tx,
-            ready_rx,
-            remote_rx,
-        }
+        Self { remote_rx }
     }
 
-    fn requests_sync(storage: &VaultStorage, event: &FileWatchEvent) -> bool {
-        if event.error.is_some() {
-            return false;
+    fn requests_sync(storage: &VaultStorage, batch: &FileWatchBatch) -> bool {
+        if batch.need_rescan || batch.overflow {
+            return true;
         }
         let resolved_root = std::path::PathBuf::from(PathIdentity::resolve(storage.root()));
-        if event.need_rescan {
-            return event.paths.is_empty()
-                || event.paths.iter().any(|path| {
-                    resolved_root.starts_with(path)
-                        || path.starts_with(&resolved_root)
-                        || storage.manages(path)
-                });
-        }
-        event.paths.iter().any(|path| {
+        batch.changes.iter().any(|(path, _)| {
             storage.manages(path)
                 || path
                     .strip_prefix(&resolved_root)
@@ -332,14 +304,16 @@ fn drain_scan(
 fn drain_watch(
     watcher: Option<NonSendMut<VaultWatch>>,
     mut registry: Query<(
+        Entity,
         &mut VaultRegistry,
         &mut VaultAutoSync,
         Option<&super::key::AcceptedStorage>,
     )>,
-    mut events: MessageReader<FileWatchEvent>,
+    mut batches: MessageReader<FileWatchBatch>,
+    mut commands: Commands,
 ) {
-    let Ok((mut state, mut auto_sync, accepted)) = registry.single_mut() else {
-        events.clear();
+    let Ok((entity, mut state, mut auto_sync, accepted)) = registry.single_mut() else {
+        batches.clear();
         return;
     };
     if let Some(watcher) = watcher.as_deref()
@@ -352,25 +326,23 @@ fn drain_watch(
         .map(|accepted| accepted.0.clone())
         .unwrap_or_else(VaultStorage::current);
     let mut changed = false;
-    for event in events.read() {
-        changed |= VaultWatch::requests_sync(&storage, event);
+    for batch in batches.read() {
+        if batch.watcher == entity {
+            changed |= VaultWatch::requests_sync(&storage, batch);
+        }
     }
     if !changed {
-        if let Some(watcher) = watcher.as_deref()
-            && watcher.ready_rx.try_iter().next().is_some()
-        {
-            auto_sync.requested = true;
-        }
         return;
     }
     state.dirty = true;
     state.generation = state.generation.wrapping_add(1);
     auto_sync.requested = false;
     auto_sync.remote_check = false;
-    if let Some(watcher) = watcher.as_deref() {
-        let _ = watcher.ready_rx.try_iter().count();
-        let _ = watcher.debounce_tx.send(());
-    }
+    commands
+        .entity(entity)
+        .insert(Debounce::<VaultAutoSyncDebounce>::new(
+            VaultWatch::AUTO_SYNC_DELAY,
+        ));
 }
 
 fn queue_auto_sync(
@@ -501,7 +473,8 @@ impl VaultSnapshot {
 
 #[cfg(test)]
 mod tests {
-    use vmux_ecs::watch::FileWatchEventKind;
+    use vmux_ecs::time::Clock;
+    use vmux_ecs::watch::{FileWatchEvent, FileWatchEventKind};
     use vmux_test::{TestDriver, TestJobWake};
 
     use super::*;
@@ -548,12 +521,19 @@ mod tests {
     fn vault_notifications_queue_only_managed_changes() {
         let storage = VaultStorage::current();
         let root = storage.root().to_path_buf();
+        let clock = Clock::fake_at(std::time::Instant::now(), 1_700_000_000_000);
         let mut app = App::new();
-        app.add_message::<FileWatchEvent>()
-            .add_systems(Update, drain_watch);
+        app.insert_resource(clock.clone())
+            .add_plugins((
+                FileWatchPlugin,
+                DeadlinePlugin::<VaultAutoSyncDebounce>::default(),
+            ))
+            .add_observer(on_auto_sync_debounce)
+            .add_systems(Update, drain_watch.after(FileWatchSet::Receive));
         let vault = app
             .world_mut()
             .spawn((
+                FileWatch::recursive(&root),
                 VaultRegistry {
                     dirty: false,
                     generation: 1,
@@ -591,6 +571,7 @@ mod tests {
         let registry = app.world().get::<VaultRegistry>(vault).unwrap();
         assert!(registry.dirty);
         assert_eq!(registry.generation, 2);
+        assert!(!app.world().get::<VaultAutoSync>(vault).unwrap().requested);
 
         app.world_mut()
             .get_mut::<VaultRegistry>(vault)
@@ -607,6 +588,10 @@ mod tests {
         let registry = app.world().get::<VaultRegistry>(vault).unwrap();
         assert!(registry.dirty);
         assert_eq!(registry.generation, 3);
+
+        clock.advance(VaultWatch::AUTO_SYNC_DELAY);
+        app.update();
+        assert!(app.world().get::<VaultAutoSync>(vault).unwrap().requested);
     }
 
     #[test]

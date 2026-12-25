@@ -26,7 +26,6 @@ use vmux_feature::command::{KeyCombo, KeyContext, Keymap};
 use crate::edit::EditCommand;
 use crate::edit::{Motion, Selection};
 use crate::host::explorer::{OpenEditorsDirty, OutlineDirty};
-use crate::host::file_lifecycle::SelfWrites;
 use crate::host::keymap::{EditorKeymap, KeymapConfig};
 use crate::host::language::{LspEditDirty, WikiCompletionRequest};
 use crate::host::markdown::ParsedNote;

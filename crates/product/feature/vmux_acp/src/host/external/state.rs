@@ -1,9 +1,10 @@
 use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
-use std::sync::{Arc, Mutex, mpsc};
+use std::sync::{Arc, Mutex};
 
 use bevy_ecs::prelude::*;
 use bevy_ecs::system::SystemParam;
+use vmux_ecs::channel::AsyncChannel;
 use vmux_job::BlockingTask;
 use vmux_session::history::Received as HistoryReceived;
 use vmux_session::provider::{
@@ -30,8 +31,8 @@ pub(super) struct SourceWatch;
 
 #[derive(Component)]
 pub(super) struct Runtime {
-    pub(super) change_sender: mpsc::Sender<SourceChange>,
-    pub(super) changes: Mutex<mpsc::Receiver<SourceChanges>>,
+    pub(super) conversation_rx: AsyncChannel<SourceChange>,
+    pub(super) pending_changes: SourceChanges,
     pub(super) watched: HashMap<PathBuf, bool>,
     pub(super) watches_dirty: bool,
     pub(super) sources: HashSet<SourceKind>,

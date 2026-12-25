@@ -4,7 +4,9 @@ use std::path::{Path, PathBuf};
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
 use vmux_ecs::SessionSet;
-use vmux_ecs::watch::{FileWatch, FileWatchEventKind, FileWatchPlugin, FileWatchSet, WatchMode};
+use vmux_ecs::watch::{
+    FileWatch, FileWatchEventKind, FileWatchPlugin, FileWatchSet, WatchCoalesce, WatchMode,
+};
 use vmux_path::PathIdentity;
 #[cfg(test)]
 use vmux_session::history::FileFacts;
@@ -18,7 +20,7 @@ use self::state::{
 pub(crate) use self::text::{
     BoundedLines, PROVIDER_LINE_LIMIT, PROVIDER_READ_LIMIT, PromptText, Timestamp,
 };
-use self::watch_state::{ProviderConversationChanged, SourceChange};
+use self::watch_state::{ProviderConversationChanged, SourceChange, SourceChanges};
 use super::acp::environment::{AcpEnvConfig, ProcessAcpEnv};
 
 mod archive;
@@ -60,6 +62,10 @@ impl bevy_app::prelude::Plugin for ExternalPlugin {
             reconcile_targets
                 .after(FileWatchSet::Receive)
                 .before(FileWatchSet::Reconcile),
+        )
+        .configure_sets(
+            Update,
+            ExternalPhase::ForwardEvents.after(FileWatchSet::Receive),
         )
         .configure_sets(
             Update,
@@ -324,16 +330,27 @@ fn reconcile_targets(
             }
         }
     }
+    let codex_sessions = paths.codex.join("sessions");
     for (path, recursive) in desired {
         if kept.contains(&path) {
             continue;
         }
+        let window = if path == codex_sessions {
+            SourceChanges::ACTIVITY_REFRESH_INTERVAL
+        } else {
+            SourceChanges::SCAN_DEBOUNCE
+        };
         let file_watch = if recursive {
             FileWatch::recursive(path)
         } else {
             FileWatch::non_recursive(path)
         };
-        commands.spawn((Name::new("ACP source watch"), SourceWatch, file_watch));
+        commands.spawn((
+            Name::new("ACP source watch"),
+            SourceWatch,
+            file_watch,
+            WatchCoalesce::new(window).with_max_latency(SourceChanges::SCAN_MAX_LATENCY),
+        ));
     }
 }
 

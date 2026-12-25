@@ -1,12 +1,12 @@
+use std::collections::HashSet;
 use std::result::Result;
 
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
 use bevy_ecs::schedule::common_conditions::not;
 use bevy_tasks::{IoTaskPool, Task};
-use vmux_ecs::watch::{FileWatch, FileWatchEvent, FileWatchPlugin};
+use vmux_ecs::watch::{FileWatch, FileWatchBatch, FileWatchPlugin, FileWatchSet};
 use vmux_ecs::{JobWake, TaskPoll};
-use vmux_path::PathIdentity;
 
 use crate::storage::{KnowledgeEnvConfig, ProcessKnowledgeEnv};
 use crate::{
@@ -26,7 +26,9 @@ impl Plugin for KnowledgeIndexPlugin {
             .add_systems(
                 Update,
                 (
-                    drain_watch.run_if(on_message::<FileWatchEvent>),
+                    drain_watch
+                        .after(FileWatchSet::Receive)
+                        .run_if(on_message::<FileWatchBatch>),
                     finish.run_if(any_with_component::<KnowledgeIndexTask>),
                     ApplyDeferred,
                     start
@@ -81,42 +83,18 @@ struct KnowledgeIndexGeneration(u64);
 struct KnowledgeIndexDirty;
 
 fn drain_watch(
-    mut events: MessageReader<FileWatchEvent>,
-    mut indexes: Query<
-        (Entity, &KnowledgeVault, &mut KnowledgeIndexGeneration),
-        With<KnowledgeIndex>,
-    >,
+    mut batches: MessageReader<FileWatchBatch>,
+    mut indexes: Query<&mut KnowledgeIndexGeneration, With<KnowledgeIndex>>,
     mut commands: Commands,
 ) {
-    let Ok((entity, vault, mut generation)) = indexes.single_mut() else {
-        events.clear();
-        return;
-    };
-    let root = std::path::PathBuf::from(PathIdentity::resolve(&vault.root));
-    let mut dirty = false;
-    for event in events.read() {
-        if event.error.is_some() {
-            continue;
+    let mut dirty = HashSet::new();
+    for batch in batches.read() {
+        if let Ok(mut generation) = indexes.get_mut(batch.watcher)
+            && dirty.insert(batch.watcher)
+        {
+            generation.0 = generation.0.wrapping_add(1);
+            commands.entity(batch.watcher).insert(KnowledgeIndexDirty);
         }
-        let matches = if event.need_rescan {
-            event.paths.is_empty()
-                || event.paths.iter().any(|path| {
-                    let resolved = PathIdentity::resolve(path);
-                    resolved.as_path().starts_with(&root) || root.starts_with(resolved.as_path())
-                })
-        } else {
-            event
-                .paths
-                .iter()
-                .any(|path| PathIdentity::resolve(path).as_path().starts_with(&root))
-        };
-        if matches {
-            dirty = true;
-        }
-    }
-    if dirty {
-        generation.0 = generation.0.wrapping_add(1);
-        commands.entity(entity).insert(KnowledgeIndexDirty);
     }
 }
 
@@ -195,7 +173,7 @@ fn finish(
 mod tests {
     use std::time::{Duration, Instant};
 
-    use vmux_ecs::watch::FileWatchEventKind;
+    use vmux_ecs::watch::{FileWatchEvent, FileWatchEventKind};
     use vmux_test::TestTempDir;
 
     use super::*;
@@ -331,11 +309,10 @@ mod tests {
         let mut fixture = IndexFixture::new();
         let outside = TestTempDir::new("vmux-knowledge-outside").unwrap();
         let root = fixture.directory.path().canonicalize().unwrap();
-        fixture
-            .app
-            .world_mut()
-            .entity_mut(fixture.owner)
-            .insert(KnowledgeVault::at(root.clone()));
+        fixture.app.world_mut().entity_mut(fixture.owner).insert((
+            KnowledgeVault::at(root.clone()),
+            FileWatch::recursive(root.clone()),
+        ));
 
         fixture
             .app

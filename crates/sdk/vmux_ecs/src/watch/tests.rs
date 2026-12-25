@@ -4,6 +4,7 @@ use std::task::{Wake, Waker};
 use std::time::{Duration, Instant};
 
 use bevy_app::Update;
+use bevy_ecs::system::RunSystemOnce;
 use vmux_channel::ChannelWake;
 
 use super::*;
@@ -26,6 +27,9 @@ struct RecordedEvents(Vec<FileWatchEvent>);
 #[derive(Resource, Default)]
 struct RecordedReconciled(Vec<PathBuf>);
 
+#[derive(Resource, Default)]
+struct RecordedBatches(Vec<FileWatchBatch>);
+
 fn record_events(mut events: MessageReader<FileWatchEvent>, mut recorded: ResMut<RecordedEvents>) {
     for event in events.read() {
         recorded.0.push(event.clone());
@@ -38,6 +42,15 @@ fn record_reconciled(
 ) {
     for event in events.read() {
         recorded.0.push(event.path.clone());
+    }
+}
+
+fn record_batches(
+    mut batches: MessageReader<FileWatchBatch>,
+    mut recorded: ResMut<RecordedBatches>,
+) {
+    for batch in batches.read() {
+        recorded.0.push(batch.clone());
     }
 }
 
@@ -322,5 +335,491 @@ fn rescan_flag_populates_need_rescan_and_emits_reconciled() {
     assert_eq!(
         fixture.app.world().resource::<RecordedReconciled>().0,
         [root]
+    );
+}
+
+struct FakeWatchFixture {
+    app: App,
+    clock: Clock,
+    directory: tempfile::TempDir,
+}
+
+impl FakeWatchFixture {
+    fn new() -> Self {
+        let directory = tempfile::tempdir().unwrap();
+        let clock = Clock::fake_at(Instant::now(), 1_700_000_000_000);
+        let mut app = App::new();
+        app.insert_resource(clock.clone())
+            .add_plugins(FileWatchPlugin)
+            .init_resource::<RecordedBatches>()
+            .init_resource::<RecordedReconciled>()
+            .add_systems(
+                Update,
+                (record_batches, record_reconciled).after(FileWatchSet::Reconcile),
+            );
+        Self {
+            app,
+            clock,
+            directory,
+        }
+    }
+
+    fn canonical_root(&self) -> PathBuf {
+        PathBuf::from(PathIdentity::resolve(self.directory.path()))
+    }
+
+    fn take_batches(&mut self) -> Vec<FileWatchBatch> {
+        std::mem::take(&mut self.app.world_mut().resource_mut::<RecordedBatches>().0)
+    }
+}
+
+#[test]
+fn self_write_suppression_blocks_within_ttl_and_delivers_after_expiry() {
+    let mut fixture = FakeWatchFixture::new();
+    let root = fixture.canonical_root();
+    let file = root.join("config.ron");
+    let other = root.join("other.ron");
+    let watcher = fixture
+        .app
+        .world_mut()
+        .spawn(FileWatch::non_recursive(&root))
+        .id();
+    fixture.app.update();
+
+    fixture
+        .app
+        .world_mut()
+        .write_message(SuppressWatchPath::new(&file).with_ttl(Duration::from_secs(2)));
+    fixture
+        .app
+        .world_mut()
+        .write_message(FileWatchEvent::changed(
+            vec![file.clone(), other.clone()],
+            FileWatchEventKind::Modified,
+        ));
+    fixture.app.update();
+
+    let batches = fixture.take_batches();
+    assert_eq!(batches.len(), 1);
+    assert_eq!(batches[0].watcher, watcher);
+    assert_eq!(batches[0].changes, [(other, FileWatchEventKind::Modified)]);
+
+    fixture.clock.advance(Duration::from_millis(1_999));
+    fixture
+        .app
+        .world_mut()
+        .write_message(FileWatchEvent::changed(
+            vec![file.clone()],
+            FileWatchEventKind::Modified,
+        ));
+    fixture.app.update();
+    assert!(fixture.take_batches().is_empty());
+
+    fixture.clock.advance(Duration::from_millis(1));
+    fixture
+        .app
+        .world_mut()
+        .write_message(FileWatchEvent::changed(
+            vec![file.clone()],
+            FileWatchEventKind::Modified,
+        ));
+    fixture.app.update();
+
+    let batches = fixture.take_batches();
+    assert_eq!(batches.len(), 1);
+    assert_eq!(batches[0].changes, [(file, FileWatchEventKind::Modified)]);
+}
+
+#[test]
+fn content_hash_suppression_passes_external_edits_and_deletions_before_ttl() {
+    let mut fixture = FakeWatchFixture::new();
+    let root = fixture.canonical_root();
+    let file = root.join("flags.json");
+    std::fs::write(&file, b"{\"flag\":true}").unwrap();
+    let watcher = fixture
+        .app
+        .world_mut()
+        .spawn((FileWatch::non_recursive(&root), WatchTargetFile::new(&file)))
+        .id();
+    fixture.app.update();
+
+    fixture.app.world_mut().write_message(
+        SuppressWatchPath::new(&file)
+            .with_ttl(Duration::from_secs(5))
+            .with_content_bytes(b"{\"flag\":true}"),
+    );
+    fixture
+        .app
+        .world_mut()
+        .write_message(FileWatchEvent::changed(
+            vec![file.clone()],
+            FileWatchEventKind::Modified,
+        ));
+    fixture.app.update();
+    assert!(fixture.take_batches().is_empty());
+
+    fixture.clock.advance(Duration::from_millis(50));
+    std::fs::write(&file, b"{\"flag\":false}").unwrap();
+    fixture
+        .app
+        .world_mut()
+        .write_message(FileWatchEvent::changed(
+            vec![file.clone()],
+            FileWatchEventKind::Modified,
+        ));
+    fixture.app.update();
+    let batches = fixture.take_batches();
+    assert_eq!(batches.len(), 1);
+    assert_eq!(batches[0].watcher, watcher);
+    assert_eq!(
+        batches[0].changes,
+        [(file.clone(), FileWatchEventKind::Modified)]
+    );
+
+    fixture.app.world_mut().write_message(
+        SuppressWatchPath::new(&file)
+            .with_ttl(Duration::from_secs(5))
+            .with_content_bytes(b"{\"flag\":false}"),
+    );
+    fixture.app.update();
+    std::fs::remove_file(&file).unwrap();
+    fixture
+        .app
+        .world_mut()
+        .write_message(FileWatchEvent::changed(
+            vec![file.clone()],
+            FileWatchEventKind::Removed,
+        ));
+    fixture.app.update();
+    let batches = fixture.take_batches();
+    assert_eq!(batches.len(), 1);
+    assert_eq!(batches[0].changes, [(file, FileWatchEventKind::Removed)]);
+}
+
+#[test]
+fn author_scoped_suppression_isolates_author_watcher_and_exposes_query() {
+    let mut fixture = FakeWatchFixture::new();
+    let root = fixture.canonical_root();
+    let file = root.join("doc.md");
+    let author_watcher = fixture
+        .app
+        .world_mut()
+        .spawn(FileWatch::non_recursive(&root))
+        .id();
+    let other_watcher = fixture
+        .app
+        .world_mut()
+        .spawn(FileWatch::non_recursive(&root))
+        .id();
+    fixture.app.update();
+
+    fixture.app.world_mut().trigger(
+        SuppressWatchPath::new(&file)
+            .with_ttl(Duration::from_secs(2))
+            .with_author(author_watcher),
+    );
+    fixture
+        .app
+        .world_mut()
+        .write_message(FileWatchEvent::changed(
+            vec![file.clone()],
+            FileWatchEventKind::Modified,
+        ));
+    fixture.app.update();
+
+    let batches = fixture.take_batches();
+    assert_eq!(batches.len(), 1);
+    assert_eq!(batches[0].watcher, other_watcher);
+
+    let check_path = file.clone();
+    let (for_author, for_other) = fixture
+        .app
+        .world_mut()
+        .run_system_once(move |suppressions: WatchSuppressions| {
+            (
+                suppressions.is_suppressed_for(author_watcher, &check_path),
+                suppressions.is_suppressed_for(other_watcher, &check_path),
+            )
+        })
+        .unwrap();
+    assert!(for_author);
+    assert!(!for_other);
+}
+
+#[test]
+fn atomic_save_renames_normalize_to_single_target_modification_without_temp_noise() {
+    let mut fixture = FakeWatchFixture::new();
+    let root = fixture.canonical_root();
+    let target = root.join("settings.ron");
+    let paired_tmp = root.join(".tmpAb12Cd");
+    let staged_tmp = root.join(".settings.ron.4242.0.tmp");
+    let watcher = fixture
+        .app
+        .world_mut()
+        .spawn(FileWatch::non_recursive(&root))
+        .id();
+    fixture.app.update();
+    fixture
+        .app
+        .world_mut()
+        .resource_mut::<RecordedReconciled>()
+        .0
+        .clear();
+
+    fixture.app.world_mut().write_message(FileWatchEvent {
+        paths: vec![paired_tmp, target.clone()],
+        kind: FileWatchEventKind::Renamed,
+        directory_removed: true,
+        need_rescan: false,
+        error: None,
+    });
+    fixture.app.update();
+
+    let batches = fixture.take_batches();
+    assert_eq!(batches.len(), 1);
+    assert_eq!(batches[0].watcher, watcher);
+    assert_eq!(
+        batches[0].changes,
+        [(target.clone(), FileWatchEventKind::Modified)]
+    );
+    assert!(
+        fixture
+            .app
+            .world()
+            .resource::<RecordedReconciled>()
+            .0
+            .is_empty()
+    );
+
+    fixture
+        .app
+        .world_mut()
+        .write_message(FileWatchEvent::changed(
+            vec![staged_tmp.clone()],
+            FileWatchEventKind::Created,
+        ));
+    fixture
+        .app
+        .world_mut()
+        .write_message(FileWatchEvent::changed(
+            vec![staged_tmp.clone()],
+            FileWatchEventKind::Modified,
+        ));
+    fixture
+        .app
+        .world_mut()
+        .write_message(FileWatchEvent::changed(
+            vec![target.clone()],
+            FileWatchEventKind::Renamed,
+        ));
+    fixture
+        .app
+        .world_mut()
+        .write_message(FileWatchEvent::changed(
+            vec![staged_tmp],
+            FileWatchEventKind::Removed,
+        ));
+    fixture.app.update();
+
+    let batches = fixture.take_batches();
+    assert_eq!(batches.len(), 1);
+    assert_eq!(
+        batches[0].changes,
+        [(target.clone(), FileWatchEventKind::Modified)]
+    );
+
+    let first = root.join("old.md");
+    let second = root.join("new.md");
+    fixture
+        .app
+        .world_mut()
+        .write_message(FileWatchEvent::changed(
+            vec![first.clone(), second.clone()],
+            FileWatchEventKind::Renamed,
+        ));
+    fixture.app.update();
+    let batches = fixture.take_batches();
+    assert_eq!(batches.len(), 1);
+    assert_eq!(
+        batches[0].changes,
+        [
+            (second, FileWatchEventKind::Renamed),
+            (first, FileWatchEventKind::Renamed),
+        ]
+    );
+
+    fixture
+        .app
+        .world_mut()
+        .write_message(SuppressWatchPath::new(&target).with_ttl(Duration::from_secs(2)));
+    fixture
+        .app
+        .world_mut()
+        .write_message(FileWatchEvent::changed(
+            vec![root.join(".tmpZy98Xw"), target],
+            FileWatchEventKind::Renamed,
+        ));
+    fixture.app.update();
+    assert!(fixture.take_batches().is_empty());
+}
+
+#[test]
+fn coalesce_collapses_bursts_respects_max_latency_and_handles_overflow() {
+    let mut fixture = FakeWatchFixture::new();
+    let root = fixture.canonical_root();
+    let watcher = fixture
+        .app
+        .world_mut()
+        .spawn((
+            FileWatch::recursive(&root),
+            WatchCoalesce::new(Duration::from_millis(300))
+                .with_max_latency(Duration::from_millis(700))
+                .with_max_paths(3),
+        ))
+        .id();
+    fixture.app.update();
+
+    let a = root.join("a.rs");
+    let b = root.join("b.rs");
+    fixture
+        .app
+        .world_mut()
+        .write_message(FileWatchEvent::changed(
+            vec![a.clone()],
+            FileWatchEventKind::Created,
+        ));
+    fixture.app.update();
+    assert!(fixture.take_batches().is_empty());
+
+    fixture.clock.advance(Duration::from_millis(200));
+    fixture
+        .app
+        .world_mut()
+        .write_message(FileWatchEvent::changed(
+            vec![b.clone(), a.clone()],
+            FileWatchEventKind::Modified,
+        ));
+    fixture.app.update();
+    assert!(fixture.take_batches().is_empty());
+
+    fixture.clock.advance(Duration::from_millis(250));
+    fixture
+        .app
+        .world_mut()
+        .write_message(FileWatchEvent::changed(
+            vec![a.clone()],
+            FileWatchEventKind::Modified,
+        ));
+    fixture.app.update();
+    assert!(fixture.take_batches().is_empty());
+
+    fixture.clock.advance(Duration::from_millis(250));
+    fixture.app.update();
+    let batches = fixture.take_batches();
+    assert_eq!(batches.len(), 1);
+    assert_eq!(batches[0].watcher, watcher);
+    assert!(!batches[0].overflow);
+    assert_eq!(
+        batches[0].changes,
+        [
+            (a, FileWatchEventKind::Modified),
+            (b, FileWatchEventKind::Modified),
+        ]
+    );
+
+    for index in 0..4 {
+        fixture
+            .app
+            .world_mut()
+            .write_message(FileWatchEvent::changed(
+                vec![root.join(format!("file_{index}.rs"))],
+                FileWatchEventKind::Modified,
+            ));
+    }
+    fixture.app.update();
+    assert!(fixture.take_batches().is_empty());
+
+    fixture.clock.advance(Duration::from_millis(300));
+    fixture.app.update();
+    let batches = fixture.take_batches();
+    assert_eq!(batches.len(), 1);
+    assert_eq!(batches[0].watcher, watcher);
+    assert!(batches[0].overflow);
+    assert!(batches[0].changes.is_empty());
+}
+
+#[test]
+fn multi_watcher_isolation_keeps_directories_targets_and_coalesce_windows_separate() {
+    let mut fixture = FakeWatchFixture::new();
+    let root = fixture.canonical_root();
+    let dir_a = root.join("a");
+    let dir_b = root.join("b");
+
+    let file_a1 = dir_a.join("one.ron");
+    let file_a2 = dir_a.join("two.ron");
+    let file_b = dir_b.join("other.ron");
+
+    let watch_a1 = fixture
+        .app
+        .world_mut()
+        .spawn((
+            FileWatch::non_recursive(&dir_a),
+            WatchTargetFile::new(&file_a1),
+            WatchCoalesce::new(Duration::from_millis(200)),
+        ))
+        .id();
+    let watch_a2 = fixture
+        .app
+        .world_mut()
+        .spawn((
+            FileWatch::non_recursive(&dir_a),
+            WatchTargetFile::new(&file_a2),
+        ))
+        .id();
+    let watch_b = fixture
+        .app
+        .world_mut()
+        .spawn((
+            FileWatch::recursive(&dir_b),
+            WatchCoalesce::new(Duration::from_millis(500)),
+        ))
+        .id();
+    fixture.app.update();
+
+    fixture
+        .app
+        .world_mut()
+        .write_message(FileWatchEvent::changed(
+            vec![file_a1.clone(), file_a2.clone(), file_b.clone()],
+            FileWatchEventKind::Modified,
+        ));
+    fixture.app.update();
+
+    let immediate = fixture.take_batches();
+    assert_eq!(immediate.len(), 1);
+    assert_eq!(immediate[0].watcher, watch_a2);
+    assert_eq!(
+        immediate[0].changes,
+        [(file_a2, FileWatchEventKind::Modified)]
+    );
+
+    fixture.clock.advance(Duration::from_millis(200));
+    fixture.app.update();
+    let after_200 = fixture.take_batches();
+    assert_eq!(after_200.len(), 1);
+    assert_eq!(after_200[0].watcher, watch_a1);
+    assert_eq!(
+        after_200[0].changes,
+        [(file_a1, FileWatchEventKind::Modified)]
+    );
+
+    fixture.clock.advance(Duration::from_millis(300));
+    fixture.app.update();
+    let after_500 = fixture.take_batches();
+    assert_eq!(after_500.len(), 1);
+    assert_eq!(after_500[0].watcher, watch_b);
+    assert_eq!(
+        after_500[0].changes,
+        [(file_b, FileWatchEventKind::Modified)]
     );
 }

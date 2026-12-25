@@ -26,7 +26,7 @@ impl Plugin for EditorFileWatchPlugin {
 }
 
 #[derive(Component)]
-struct Watch;
+pub(super) struct Watch;
 
 fn select(
     views: Query<&FileView>,

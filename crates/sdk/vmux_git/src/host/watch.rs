@@ -5,17 +5,13 @@ use std::time::Instant;
 
 use bevy_app::{App, Plugin, Startup, Update};
 use bevy_ecs::prelude::*;
-use vmux_ecs::channel::{AsyncChannel, ChannelSender};
 use vmux_ecs::time::DeadlinePlugin;
-use vmux_ecs::watch::FileWatchPlugin;
+use vmux_ecs::watch::{FileWatchPlugin, FileWatchSet};
 use vmux_path::PathIdentity;
 
 use super::GitUpdateSet;
 use super::runtime::GitRuntime;
-use deadline::{
-    GitWatchBatch, GitWatchEvents, GitWatchSender, RepoInfoMaintenanceDeadline,
-    SubscriptionDeadline, SubscriptionRetryDeadline,
-};
+use deadline::{RepoInfoMaintenanceDeadline, SubscriptionDeadline, SubscriptionRetryDeadline};
 pub use info::RepoInfoCache;
 use info_maintenance::RepoInfoPlugin;
 use pipeline::WatchPipelinePlugin;
@@ -51,6 +47,7 @@ impl Plugin for WatchPlugin {
             Update,
             (WatchPhaseSet::Events, WatchPhaseSet::RepoInfo)
                 .chain()
+                .after(FileWatchSet::Receive)
                 .in_set(GitUpdateSet::Watch),
         )
         .add_plugins((WatchPipelinePlugin, RepoInfoPlugin));
@@ -64,15 +61,11 @@ fn initialize(world: &mut World) {
     let wake = world
         .get_resource::<vmux_ecs::JobWake>()
         .map(|wrapper| wrapper.0.clone());
-    let events = GitWatchEvents::start(wake.clone());
     world.spawn((
         Name::new("Git watch subscription deadline"),
         SubscriptionDeadline,
     ));
     world.insert_non_send(GitWatch {
-        tx: Some(events.sender),
-        rx: events.receiver,
-        output: Some(events.output),
         watch_references: HashMap::new(),
         dirty_watches: false,
         #[cfg(any(feature = "ui", test))]
@@ -106,9 +99,6 @@ fn sync_wake(
     }
     if let Some(watch) = watch.as_mut() {
         watch.wake = Some(wake.0.clone());
-        if let Some(output) = &watch.output {
-            output.bind_waker(wake.0.clone());
-        }
     }
     for mut cache in &mut caches {
         cache.wake = Some(wake.0.clone());
@@ -145,9 +135,6 @@ struct GitSubscription {
 }
 
 pub(super) struct GitWatch {
-    tx: Option<GitWatchSender>,
-    rx: AsyncChannel<GitWatchBatch>,
-    output: Option<ChannelSender<GitWatchBatch>>,
     watch_references: HashMap<GitWatchTarget, usize>,
     dirty_watches: bool,
     #[cfg(any(feature = "ui", test))]
@@ -178,18 +165,12 @@ impl GitWatch {
         })
     }
 
-    fn matching_paths(&self, paths: &[PathBuf]) -> Vec<PathBuf> {
-        paths
-            .iter()
-            .filter(|path| {
-                !GitWatchTarget::is_lock_path(path)
-                    && self
-                        .watch_references
-                        .keys()
-                        .any(|target| target.matches(path))
-            })
-            .cloned()
-            .collect()
+    fn matches_watched_path(&self, path: &Path) -> bool {
+        !GitWatchTarget::is_lock_path(path)
+            && self
+                .watch_references
+                .keys()
+                .any(|target| target.matches(path))
     }
 
     #[cfg(any(feature = "ui", test))]
@@ -484,11 +465,7 @@ impl GitWatch {
 
     #[cfg(test)]
     pub(super) fn test() -> Self {
-        let (_, rx) = ChannelSender::unbounded();
         Self {
-            tx: None,
-            rx,
-            output: None,
             watch_references: HashMap::new(),
             dirty_watches: false,
             #[cfg(any(feature = "ui", test))]

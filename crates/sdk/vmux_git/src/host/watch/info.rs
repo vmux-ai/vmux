@@ -213,8 +213,6 @@ impl RepoInfoCache {
     pub(super) const CACHE_CAPACITY: usize = 1024;
     pub(super) const LOAD_BUDGET: usize = 16;
     pub(super) const WATCH_EVENT_LIMIT: usize = 8192;
-    pub(super) const WATCH_INPUT_CAPACITY: usize = 64;
-    pub(super) const WATCH_OUTPUT_CAPACITY: usize = 1;
     pub(super) const WATCH_DEBOUNCE: Duration = Duration::from_millis(500);
     pub(super) const WATCH_MAX_LATENCY: Duration = Duration::from_secs(2);
     pub(super) const WATCH_TARGET_LIMIT: usize = 128;

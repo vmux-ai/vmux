@@ -10,7 +10,7 @@ use bevy_app::prelude::{App, Plugin};
 use bevy_ecs::prelude::*;
 use bevy_ecs::prelude::{Changed, Commands};
 use vmux_ecs::event::*;
-use vmux_ecs::watch::{FileWatchEvent, FileWatchReconciled};
+use vmux_ecs::watch::{FileWatchBatch, FileWatchReconciled, WatchSuppressions};
 
 use super::editor::FileView;
 use super::explorer::OutlineDirty;
@@ -18,10 +18,10 @@ use super::explorer::{
     ExplorerDirsChanged, ExplorerPanelSent, ExplorerTreeDirty, OpenEditorsDirty,
 };
 pub(super) use super::file_loading::FileLoadTask;
-use super::file_watch::EditorFileWatchPlugin;
+use super::file_watch::{EditorFileWatchPlugin, Watch as EditorWatch};
+use super::file_writes::FileWritesPlugin;
+#[cfg(test)]
 pub(super) use super::file_writes::SelfWrites;
-use super::file_writes::{FileWritesPlugin, WriteReceipts, WrittenAt};
-use super::fold_preferences::FileId;
 use super::markdown::ParsedNote;
 use super::note::NoteSent;
 use super::status::{FileInitialMetaSent, FileKeymapSent, FileThemeSent, FileViewModeSent};
@@ -152,21 +152,21 @@ fn reset_sent(trigger: On<UiPageReady>, file_views: Query<&FileView>, mut comman
 }
 
 fn drain_file_changes(
-    mut observations: MessageReader<FileWatchEvent>,
+    mut batches: MessageReader<FileWatchBatch>,
     mut reconciled: MessageReader<FileWatchReconciled>,
-    self_writes: Query<(&'static FileId, &'static WrittenAt)>,
+    editor_watches: Query<(), With<EditorWatch>>,
+    suppressions: WatchSuppressions,
     views: Query<(Entity, &FileView, Has<MissingFileView>)>,
     mut explorer_dirs: MessageWriter<ExplorerDirsChanged>,
     mut commands: Commands,
 ) {
     let mut changed = HashSet::new();
-    for observation in observations.read() {
-        if let Some(error) = &observation.error {
-            tracing::warn!("file watcher observation failed: {error}");
+    for batch in batches.read() {
+        if !editor_watches.contains(batch.watcher) {
             continue;
         }
-        for path in &observation.paths {
-            changed.insert(PathBuf::from(vmux_path::PathIdentity::resolve(path)));
+        for (path, _) in &batch.changes {
+            changed.insert(path.clone());
         }
     }
     let mut reconciled_dirs = HashSet::new();
@@ -178,7 +178,7 @@ fn drain_file_changes(
     }
     for (entity, file, missing) in &views {
         let path = PathBuf::from(vmux_path::PathIdentity::resolve(&file.path));
-        let self_written = WriteReceipts(&self_writes).recent_for(entity, &path);
+        let self_written = suppressions.is_suppressed_for(entity, &path);
         let ancestor_changed = missing
             && (changed.iter().any(|changed| path.starts_with(changed))
                 || reconciled_dirs
@@ -268,7 +268,7 @@ fn reload_changed_files(
 
 #[cfg(test)]
 mod tests {
-    use vmux_ecs::watch::FileWatchEventKind;
+    use vmux_ecs::watch::{FileWatchEvent, FileWatchEventKind};
 
     use super::*;
     use crate::host::viewport::FileViewport;
