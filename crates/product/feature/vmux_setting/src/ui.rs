@@ -341,7 +341,7 @@ impl SettingsSectionNavigation {
 mod tests {
     use super::*;
     use dioxus::core::{Mutation, VirtualDom};
-    use dioxus::html::{EventData, ScrollBehavior, SerializedScrollData};
+    use dioxus::html::{EventData, SerializedScrollData};
     use std::cell::{Cell, RefCell};
     use std::future::Future;
     use vmux_api::address::PageAddressPublish;

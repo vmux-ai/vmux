@@ -338,7 +338,6 @@ mod tests {
         Code, EventData, Location, Modifiers, SerializedCompositionData,
         SerializedHtmlEventConverter, SerializedKeyboardData, SerializedMouseData,
     };
-    use vmux_ui::transport::event_listener::EventListenerError;
     use vmux_ui::transport::{HostBinding, HostEffect, PageHost};
 
     use super::*;
