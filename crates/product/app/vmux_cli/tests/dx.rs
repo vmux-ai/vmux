@@ -56,7 +56,7 @@ impl Drop for Permit {
 
 #[cfg(not(feature = "runtime"))]
 struct WorkspaceFixture {
-    _directory: tempfile::TempDir,
+    _directory: vmux_test::TestTempDir,
     root: std::path::PathBuf,
     _permit: Permit,
 }
@@ -65,7 +65,7 @@ struct WorkspaceFixture {
 impl WorkspaceFixture {
     fn new() -> Self {
         let permit = Permit::acquire();
-        let directory = tempfile::tempdir().unwrap();
+        let directory = vmux_test::TestTempDir::new("vmux-cli-dx").unwrap();
         let root = directory.path().join("workspace with spaces");
         std::fs::create_dir_all(root.join("bin")).unwrap();
         let fixture = Self {
@@ -163,7 +163,7 @@ impl Drop for WorkspaceChild {
 
 #[cfg(unix)]
 struct Fixture {
-    directory: tempfile::TempDir,
+    directory: vmux_test::TestTempDir,
     root: std::path::PathBuf,
     target: std::path::PathBuf,
     _permit: Permit,
@@ -173,7 +173,7 @@ struct Fixture {
 impl Fixture {
     fn new() -> Self {
         let permit = Permit::acquire();
-        let directory = tempfile::tempdir().unwrap();
+        let directory = vmux_test::TestTempDir::new("vmux-cli-dx").unwrap();
         let root = directory.path().join("checkout with spaces");
         let target = directory.path().join("target with spaces");
         std::fs::create_dir_all(&root).unwrap();

@@ -209,7 +209,7 @@ mod tests {
 
     #[test]
     fn git_branch_rejects_oversized_head() {
-        let temp = tempfile::tempdir().unwrap();
+        let temp = vmux_test::TestTempDir::new("vmux-tui-start-state").unwrap();
         let git_dir = temp.path().join(".git");
         fs::create_dir_all(&git_dir).unwrap();
         fs::write(
@@ -226,7 +226,7 @@ mod tests {
     #[cfg(unix)]
     #[test]
     fn git_branch_does_not_block_on_fifo_head() {
-        let temp = tempfile::tempdir().unwrap();
+        let temp = vmux_test::TestTempDir::new("vmux-tui-start-state").unwrap();
         let git_dir = temp.path().join(".git");
         fs::create_dir_all(&git_dir).unwrap();
         let head = git_dir.join("HEAD");

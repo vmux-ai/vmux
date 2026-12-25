@@ -15,7 +15,7 @@ use vmux_layout::{
 
 struct ArchiveEditorFixture {
     app: App,
-    directory: tempfile::TempDir,
+    directory: vmux_test::TestTempDir,
     stack: Entity,
     window: Entity,
 }
@@ -62,9 +62,8 @@ impl ArchiveEditorFixture {
     }
 
     fn new() -> Self {
-        let directory = tempfile::tempdir().unwrap();
-        let path = directory.path().join("archive.txt");
-        std::fs::write(&path, "original\n").unwrap();
+        let directory = vmux_test::TestTempDir::new("vmux-desktop-archive").unwrap();
+        let path = directory.write_file("archive.txt", "original\n").unwrap();
         let settings = vmux_editor::EditorSettings {
             keymap: vmux_api::editor::KeymapKind::Vim,
             ..Default::default()

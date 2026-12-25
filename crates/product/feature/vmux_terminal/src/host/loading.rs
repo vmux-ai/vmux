@@ -235,27 +235,31 @@ fn clear_shell(
 mod tests {
     use super::*;
 
+    use vmux_test::{RecordedUiState, TestApp};
+
     #[test]
     fn arm_shell_schedules_and_clears_loading_deadline() {
-        let mut app = App::new();
-        app.add_plugins((vmux_ecs::time::TimePlugin, LoadingPlugin));
-        let clock = Clock::fake(1_000);
-        app.insert_resource(clock);
+        let mut app = TestApp::new(1_000).with_plugin(LoadingPlugin);
 
-        let terminal = app.world_mut().spawn((Terminal, PageReady)).id();
+        let terminal = app.app.world_mut().spawn((Terminal, PageReady)).id();
         app.update();
-        assert!(app.world().get::<ShellLoading>(terminal).is_some());
+        assert!(app.app.world().get::<ShellLoading>(terminal).is_some());
         assert!(
-            app.world()
+            app.app
+                .world()
                 .get::<Deadline<ShellLoadingDeadline>>(terminal)
                 .is_some()
         );
 
-        app.world_mut().entity_mut(terminal).insert(ShellOutputSeen);
+        app.app
+            .world_mut()
+            .entity_mut(terminal)
+            .insert(ShellOutputSeen);
         app.update();
-        assert!(app.world().get::<ShellLoading>(terminal).is_none());
+        assert!(app.app.world().get::<ShellLoading>(terminal).is_none());
         assert!(
-            app.world()
+            app.app
+                .world()
                 .get::<Deadline<ShellLoadingDeadline>>(terminal)
                 .is_none()
         );
@@ -263,39 +267,39 @@ mod tests {
 
     #[test]
     fn clear_shell_runs_before_announce_on_timeout_jump_and_clears_on_process_exit() {
-        let mut app = App::new();
-        app.add_plugins((vmux_ecs::time::TimePlugin, LoadingPlugin));
-        let clock = Clock::fake(1_000);
-        app.insert_resource(clock.clone());
-        let events = std::sync::Arc::new(std::sync::Mutex::new(Vec::<bool>::new()));
-        let captured = std::sync::Arc::clone(&events);
-        app.add_observer(
-            move |trigger: On<vmux_ecs::UiStateWrite<vmux_ecs::event::TerminalUiState>>| {
-                if let Some(event) = &trigger.event().update.loading {
-                    captured.lock().unwrap().push(event.loading);
-                }
-            },
+        let mut app = TestApp::new(1_000)
+            .with_plugin(LoadingPlugin)
+            .record_ui_state::<vmux_ecs::event::TerminalUiState>();
+
+        let jumped = app.app.world_mut().spawn((Terminal, PageReady)).id();
+        app.update();
+        app.advance(Duration::from_secs(15));
+        assert!(app.app.world().get::<ShellLoading>(jumped).is_none());
+        assert!(
+            app.assert_resource::<RecordedUiState<vmux_ecs::event::TerminalUiState>>()
+                .writes
+                .iter()
+                .all(|(_, update)| update.loading.is_none())
         );
 
-        let jumped = app.world_mut().spawn((Terminal, PageReady)).id();
+        let exited = app.app.world_mut().spawn((Terminal, PageReady)).id();
         app.update();
-        clock.advance(Duration::from_secs(15));
+        app.advance(Duration::from_millis(300));
+        app.app.world_mut().entity_mut(exited).insert(ProcessExited);
         app.update();
-        assert!(app.world().get::<ShellLoading>(jumped).is_none());
-        assert!(events.lock().unwrap().is_empty());
-
-        let exited = app.world_mut().spawn((Terminal, PageReady)).id();
-        app.update();
-        clock.advance(Duration::from_millis(300));
-        app.update();
-        app.world_mut().entity_mut(exited).insert(ProcessExited);
-        app.update();
-        assert!(app.world().get::<ShellLoading>(exited).is_none());
+        assert!(app.app.world().get::<ShellLoading>(exited).is_none());
         assert!(
-            app.world()
+            app.app
+                .world()
                 .get::<Deadline<ShellLoadingDeadline>>(exited)
                 .is_none()
         );
-        assert_eq!(*events.lock().unwrap(), vec![true, false]);
+        let events: Vec<bool> = app
+            .assert_resource::<RecordedUiState<vmux_ecs::event::TerminalUiState>>()
+            .writes
+            .iter()
+            .filter_map(|(_, update)| update.loading.as_ref().map(|event| event.loading))
+            .collect();
+        assert_eq!(events, vec![true, false]);
     }
 }

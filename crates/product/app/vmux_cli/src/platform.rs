@@ -167,7 +167,7 @@ mod tests {
 
     #[test]
     fn read_bounded_and_read_file_enforce_size_limit_and_regular_files() {
-        let dir = tempfile::tempdir().unwrap();
+        let dir = vmux_test::TestTempDir::new("vmux-cli-platform").unwrap();
         let file = dir.path().join("note.md");
         std::fs::write(&file, "hello").unwrap();
         assert_eq!(
@@ -194,7 +194,7 @@ mod tests {
     #[cfg(unix)]
     #[test]
     fn save_image_writes_atomically_without_clobbering_symlink_target() {
-        let dir = tempfile::tempdir().unwrap();
+        let dir = vmux_test::TestTempDir::new("vmux-cli-platform").unwrap();
         let sentinel = dir.path().join("sentinel.png");
         std::fs::write(&sentinel, b"original").unwrap();
         let out = dir.path().join("nested").join("shot.png");

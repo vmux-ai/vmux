@@ -283,11 +283,13 @@ fn acp_mode_catalog_remembers_the_session_agent_identity() {
 #[test]
 fn fresh_agent_session_applies_last_used_model() {
     let mut app = App::new();
-    let directory = tempfile::tempdir().unwrap();
-    std::fs::write(
-        directory.path().join("agent-models.json"),
-        r#"{"claude":{"url":"vmux://sessions/inbox?agent=claude","selected":"fable","models":[{"id":"fable","name":"Fable","description":""}]}}"#,
-    ).unwrap();
+    let directory = vmux_test::TestTempDir::new("vmux-acp-config").unwrap();
+    directory
+        .write_file(
+            "agent-models.json",
+            r#"{"claude":{"url":"vmux://sessions/inbox?agent=claude","selected":"fable","models":[{"id":"fable","name":"Fable","description":""}]}}"#,
+        )
+        .unwrap();
     app.add_plugins((
         vmux_ecs::agent::AgentRequestDispatchPlugin,
         vmux_job::JobsPlugin,

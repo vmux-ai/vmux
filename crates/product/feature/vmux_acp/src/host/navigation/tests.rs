@@ -4,6 +4,7 @@ use crate::{AcpAgentConfig, AgentSettings};
 use bevy_ecs::system::RunSystemOnce;
 use bevy_time::Time;
 use vmux_ecs::UiEvent;
+use vmux_test::{TestAppExt, TestTempDir};
 
 use super::transition::{TransitionProjection, TransitionTarget};
 use super::*;
@@ -205,7 +206,7 @@ fn stale_inline_transition_restores_the_previous_view() {
 
 #[test]
 fn workspace_check_runs_once_before_releasing_page_open() {
-    let repository = tempfile::tempdir().unwrap();
+    let repository = TestTempDir::new("vmux-acp-nav-repo").unwrap();
     vmux_git::worktree::CheckoutInfo::initialize(repository.path()).unwrap();
     let path = repository.path().to_string_lossy().into_owned();
     let mut app = App::new();
@@ -237,12 +238,10 @@ fn workspace_check_runs_once_before_releasing_page_open() {
         ))
         .id();
 
-    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(2);
-    while app.world().get::<PageOpenDeferred>(request).is_some() {
-        app.update();
-        assert!(std::time::Instant::now() < deadline);
-        std::thread::yield_now();
-    }
+    app.drive_until(std::time::Duration::from_secs(2), |world| {
+        world.get::<PageOpenDeferred>(request).is_none()
+    })
+    .expect("workspace check should release PageOpenDeferred");
 
     assert!(app.world().get::<TabDirDecided>(tab).is_some());
     assert!(

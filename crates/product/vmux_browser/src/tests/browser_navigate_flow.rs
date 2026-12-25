@@ -20,6 +20,7 @@ use vmux_layout::settings::{
 };
 
 use bevy_cef::prelude::RequestNavigate;
+use vmux_test::TestCorePlugins;
 
 fn test_layout_settings() -> LayoutSettings {
     LayoutSettings {
@@ -51,8 +52,7 @@ struct ConsumerPlugin;
 impl Plugin for ConsumerPlugin {
     fn build(&self, app: &mut App) {
         app.add_plugins((
-            vmux_ecs::time::TimePlugin,
-            vmux_ecs::UiIpcPlugin,
+            TestCorePlugins,
             vmux_ecs::agent::AgentRequestDispatchPlugin,
             vmux_feature::RegistryPlugin,
             vmux_layout::LayoutContractPlugin,
@@ -113,12 +113,17 @@ fn handle_test_known_page_open(
 #[derive(Resource, Default)]
 struct CapturedNavigateUrls(Vec<String>);
 
+fn consumer_app() -> App {
+    let mut app = App::new();
+    app.add_plugins((MinimalPlugins, vmux_command::CommandPlugin, ConsumerPlugin))
+        .insert_resource(test_layout_settings());
+    app
+}
+
 #[test]
 fn browser_navigate_routes_the_url_through_page_open() {
-    let mut app = App::new();
-    app.add_plugins((MinimalPlugins, vmux_command::CommandPlugin, ConsumerPlugin));
-    app.insert_resource(test_layout_settings())
-        .init_resource::<CapturedNavigateUrls>();
+    let mut app = consumer_app();
+    app.init_resource::<CapturedNavigateUrls>();
 
     let pane = app.world_mut().spawn(Pane).id();
     let stack = app
@@ -167,9 +172,7 @@ fn browser_navigate_routes_the_url_through_page_open() {
 
 #[test]
 fn browser_navigate_auto_spawns_tab_when_pane_is_empty() {
-    let mut app = App::new();
-    app.add_plugins((MinimalPlugins, vmux_command::CommandPlugin, ConsumerPlugin));
-    app.insert_resource(test_layout_settings());
+    let mut app = consumer_app();
 
     let pane = app.world_mut().spawn(Pane).id();
 
@@ -317,9 +320,7 @@ fn agent_browser_navigate_does_not_raise_new_stack_during_user_interaction() {
 
 #[test]
 fn browser_navigate_targets_specific_pane_when_id_provided() {
-    let mut app = App::new();
-    app.add_plugins((MinimalPlugins, vmux_command::CommandPlugin, ConsumerPlugin));
-    app.insert_resource(test_layout_settings());
+    let mut app = consumer_app();
 
     let pane_a = app.world_mut().spawn(Pane).id();
     let pane_b = app.world_mut().spawn(Pane).id();
@@ -357,9 +358,7 @@ fn browser_navigate_targets_specific_pane_when_id_provided() {
 
 #[test]
 fn browser_navigate_with_terminal_url_spawns_terminal_in_focused_pane() {
-    let mut app = App::new();
-    app.add_plugins((MinimalPlugins, vmux_command::CommandPlugin, ConsumerPlugin));
-    app.insert_resource(test_layout_settings());
+    let mut app = consumer_app();
 
     let pane = app.world_mut().spawn(Pane).id();
     set_focus(&mut app, Some(pane), None);
@@ -557,9 +556,7 @@ fn browser_navigate_keeps_the_start_page_for_an_explicit_new_stack() {
 
 #[test]
 fn browser_navigate_with_terminal_url_and_target_pane_uses_target() {
-    let mut app = App::new();
-    app.add_plugins((MinimalPlugins, vmux_command::CommandPlugin, ConsumerPlugin));
-    app.insert_resource(test_layout_settings());
+    let mut app = consumer_app();
 
     let pane_a = app.world_mut().spawn(Pane).id();
     let pane_b = app.world_mut().spawn(Pane).id();
@@ -600,9 +597,7 @@ fn browser_navigate_with_terminal_url_and_target_pane_uses_target() {
 
 #[test]
 fn browser_navigate_with_unknown_vmux_url_errors() {
-    let mut app = App::new();
-    app.add_plugins((MinimalPlugins, vmux_command::CommandPlugin, ConsumerPlugin));
-    app.insert_resource(test_layout_settings());
+    let mut app = consumer_app();
 
     let pane = app.world_mut().spawn(Pane).id();
     set_focus(&mut app, Some(pane), None);
@@ -672,9 +667,7 @@ fn deferred_page_open_is_not_claimed_by_fallback() {
 
 #[test]
 fn page_open_error_renders_error_page() {
-    let mut app = App::new();
-    app.add_plugins((MinimalPlugins, vmux_command::CommandPlugin, ConsumerPlugin));
-    app.insert_resource(test_layout_settings());
+    let mut app = consumer_app();
 
     let pane = app.world_mut().spawn(Pane).id();
     let stack = app
@@ -720,9 +713,7 @@ fn page_open_error_renders_error_page() {
 
 #[test]
 fn browser_navigate_with_claude_url_does_not_spawn_standalone_browser() {
-    let mut app = App::new();
-    app.add_plugins((MinimalPlugins, vmux_command::CommandPlugin, ConsumerPlugin));
-    app.insert_resource(test_layout_settings());
+    let mut app = consumer_app();
 
     let pane = app.world_mut().spawn(Pane).id();
     set_focus(&mut app, Some(pane), None);
@@ -755,9 +746,7 @@ fn browser_navigate_with_claude_url_does_not_spawn_standalone_browser() {
 
 #[test]
 fn browser_navigate_with_codex_url_does_not_spawn_standalone_browser() {
-    let mut app = App::new();
-    app.add_plugins((MinimalPlugins, vmux_command::CommandPlugin, ConsumerPlugin));
-    app.insert_resource(test_layout_settings());
+    let mut app = consumer_app();
 
     let pane = app.world_mut().spawn(Pane).id();
     set_focus(&mut app, Some(pane), None);

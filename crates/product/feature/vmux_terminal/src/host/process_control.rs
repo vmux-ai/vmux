@@ -160,6 +160,7 @@ fn term_scroll(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use vmux_test::TestAppExt;
 
     #[test]
     fn resize_before_process_creation_is_retained_and_sent_when_bound() {
@@ -193,11 +194,7 @@ mod tests {
             page: entity,
             payload,
         });
-        let messages: Vec<_> = app
-            .world_mut()
-            .resource_mut::<Messages<ServiceRequest>>()
-            .drain()
-            .collect();
+        let messages = app.drain_messages::<ServiceRequest>();
         assert!(
             matches!(messages.as_slice(), [ServiceRequest(ClientMessage::ResizeProcess { process_id: id, cols: 125, rows: 48 })] if *id == process_id)
         );
@@ -243,11 +240,7 @@ mod tests {
         });
         let grid = app.world().get::<TerminalGridSize>(entity).unwrap();
         assert_eq!((grid.cols, grid.rows), (160, 62));
-        let requests = app
-            .world_mut()
-            .resource_mut::<Messages<ServiceRequest>>()
-            .drain()
-            .collect::<Vec<_>>();
+        let requests = app.drain_messages::<ServiceRequest>();
         assert!(
             matches!(requests.as_slice(), [ServiceRequest(ClientMessage::ResizeProcess { process_id: id, cols: 160, rows: 62 })] if *id == process_id)
         );

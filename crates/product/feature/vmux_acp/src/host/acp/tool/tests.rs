@@ -1,3 +1,5 @@
+use std::time::Duration;
+
 use super::super::package;
 use super::super::registry::{Distribution, PackageDist};
 use super::*;
@@ -7,6 +9,7 @@ use vmux_artifact::package_path::PackageName;
 use vmux_artifact::store::PackageStore;
 use vmux_ecs::profile::{ActiveProfile, Profile, ProfileDirectories, ProfilePaths};
 use vmux_ecs::{OperationBundle, OperationRetained};
+use vmux_test::{TestAppExt, TestJobWake, TestTempDir};
 use vmux_tool::state::ToolAdoptRequest;
 use vmux_tool::{ToolOperationFailed, ToolOperationSucceeded};
 
@@ -44,17 +47,6 @@ struct IoGate {
 
 static IO_GATES: std::sync::Mutex<()> = std::sync::Mutex::new(());
 
-struct WakeChannel(std::sync::mpsc::SyncSender<()>);
-
-impl std::task::Wake for WakeChannel {
-    fn wake(self: std::sync::Arc<Self>) {
-        let _ = self.0.try_send(());
-    }
-    fn wake_by_ref(self: &std::sync::Arc<Self>) {
-        let _ = self.0.try_send(());
-    }
-}
-
 impl IoGate {
     fn new() -> Self {
         let owner = IO_GATES.lock().unwrap_or_else(|poison| poison.into_inner());
@@ -67,15 +59,12 @@ impl IoGate {
             let started = started.clone();
             tasks.push(pool.spawn(async move {
                 started.send(()).unwrap();
-                wait.recv_timeout(std::time::Duration::from_secs(10))
-                    .unwrap();
+                wait.recv_timeout(Duration::from_secs(10)).unwrap();
             }));
             release.push(sender);
         }
         for _ in 0..pool.thread_num() {
-            entered
-                .recv_timeout(std::time::Duration::from_secs(3))
-                .unwrap();
+            entered.recv_timeout(Duration::from_secs(3)).unwrap();
         }
         Self {
             release,
@@ -90,7 +79,7 @@ impl Drop for IoGate {
         for sender in &self.release {
             let _ = sender.send(());
         }
-        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(3);
+        let deadline = std::time::Instant::now() + Duration::from_secs(3);
         while self.tasks.iter().any(|task| !task.is_finished()) {
             assert!(
                 std::time::Instant::now() < deadline,
@@ -109,13 +98,13 @@ struct Fixture {
     provider: Entity,
     store: ToolStore,
     gate: Option<IoGate>,
-    _directory: tempfile::TempDir,
+    _directory: TestTempDir,
 }
 
 #[cfg(test)]
 impl Fixture {
     fn new() -> Self {
-        let directory = tempfile::tempdir().unwrap();
+        let directory = TestTempDir::new("vmux-acp-tool").unwrap();
         bevy_tasks::IoTaskPool::get_or_init(|| {
             bevy_tasks::TaskPoolBuilder::new().num_threads(2).build()
         });
@@ -234,40 +223,28 @@ impl Fixture {
     }
 
     fn notifications(&mut self) -> std::sync::mpsc::Receiver<()> {
-        let (wake, events) = std::sync::mpsc::sync_channel(64);
-        self.app
-            .insert_resource(vmux_ecs::JobWake(std::task::Waker::from(
-                std::sync::Arc::new(WakeChannel(wake)),
-            )));
+        let (wake, events) = TestJobWake::channel(64);
+        self.app.insert_resource(wake);
         events
     }
 
     fn configured(&mut self) {
-        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(3);
-        while self.app.world().resource::<Effects>().configured.is_empty() {
-            self.app.update();
-            assert!(
-                std::time::Instant::now() < deadline,
-                "configuration was not requested"
-            );
-            std::thread::sleep(std::time::Duration::from_millis(1));
-        }
-        for _ in 0..3 {
-            self.app.update();
-        }
+        self.app
+            .drive_until(Duration::from_secs(3), |world| {
+                !world.resource::<Effects>().configured.is_empty()
+            })
+            .expect("configuration was not requested");
+        self.app.update_n(3);
     }
 
     fn finish(&mut self) {
         self.gate.take();
-        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(3);
-        while self.app.world().get::<Selection>(self.operation).is_some() {
-            self.app.update();
-            assert!(
-                std::time::Instant::now() < deadline,
-                "ACP operation did not retire"
-            );
-            std::thread::sleep(std::time::Duration::from_millis(1));
-        }
+        let operation = self.operation;
+        self.app
+            .drive_until(Duration::from_secs(3), |world| {
+                world.get::<Selection>(operation).is_none()
+            })
+            .expect("ACP operation did not retire");
     }
 }
 
@@ -409,7 +386,9 @@ fn configuration_commit_and_retirement_complete_from_native_wakes() {
         .get::<Selection>(fixture.operation)
         .is_some()
     {
-        events.recv_timeout(std::time::Duration::from_secs(3)).expect("configuration commit/drain must wake its next frame without another input or timer");
+        events.recv_timeout(Duration::from_secs(3)).expect(
+            "configuration commit/drain must wake its next frame without another input or timer",
+        );
         while events.try_recv().is_ok() {}
         fixture.app.update();
     }
@@ -521,7 +500,7 @@ fn revoked_acp_configuration_preserves_manifest_and_native_lease_until_drain() {
             "{interruption}: overlapping native mutation overtook manifest drain"
         );
         fixture.gate.take();
-        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(3);
+        let deadline = std::time::Instant::now() + Duration::from_secs(3);
         while fixture
             .app
             .world()
@@ -533,7 +512,7 @@ fn revoked_acp_configuration_preserves_manifest_and_native_lease_until_drain() {
                 std::time::Instant::now() < deadline,
                 "revoked configuration did not drain"
             );
-            std::thread::sleep(std::time::Duration::from_millis(1));
+            std::thread::sleep(Duration::from_millis(1));
         }
         assert_eq!(
             std::fs::read(fixture.store.paths.manifest_path()).unwrap(),

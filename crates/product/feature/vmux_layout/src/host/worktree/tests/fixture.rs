@@ -3,6 +3,7 @@ use std::process::Command;
 
 use super::super::*;
 use crate::tab::{Tab, TabWorktree};
+use vmux_test::{TestCorePlugins, TestTempDir};
 
 #[derive(Resource)]
 pub(super) struct ObservationInput {
@@ -26,14 +27,14 @@ pub(super) fn git(dir: &Path, args: &[&str]) {
     assert!(status.success(), "git {args:?} failed");
 }
 
-pub(super) fn init_repo() -> tempfile::TempDir {
-    let dir = tempfile::tempdir().unwrap();
+pub(super) fn init_repo() -> TestTempDir {
+    let dir = TestTempDir::new("vmux-layout-repo").unwrap();
     let p = dir.path();
     git(p, &["init", "-q", "-b", "main"]);
     git(p, &["config", "user.email", "t@example.com"]);
     git(p, &["config", "user.name", "Test"]);
     git(p, &["config", "commit.gpgsign", "false"]);
-    std::fs::write(p.join("seed.txt"), "seed\n").unwrap();
+    dir.write_file("seed.txt", "seed\n").unwrap();
     git(p, &["add", "seed.txt"]);
     git(p, &["commit", "-qm", "init"]);
     dir
@@ -54,8 +55,7 @@ impl CheckoutFixture {
         let mut app = App::new();
         app.add_plugins((
             MinimalPlugins,
-            vmux_ecs::time::TimePlugin,
-            vmux_ecs::OperationPlugin,
+            TestCorePlugins,
             vmux_job::JobsPlugin,
             CheckoutPlugin,
         ));

@@ -373,7 +373,7 @@ fn custom_packages_preserve_product_identity_assets_and_service_namespace() {
 
 #[test]
 fn cli_update_preferences_work_outside_a_checkout_and_manual_checks_use_the_selected_channel() {
-    let directory = tempfile::tempdir().unwrap();
+    let directory = vmux_test::TestTempDir::new("vmux-cli-dx-workspace").unwrap();
     let root = directory.path().join("updates");
     let curl = directory.path().join("curl");
     std::fs::write(&curl, "#!/bin/sh\nprintf '%s\\n' \"$*\" >> \"$TEST_CURL_LOG\"\nprintf '%s' '{\"version\":\"v9.0.0\",\"cli\":{}}'\n").unwrap();
@@ -416,7 +416,7 @@ fn cli_update_preferences_work_outside_a_checkout_and_manual_checks_use_the_sele
 
 #[test]
 fn invalid_cli_update_channels_are_refused_before_storage_access() {
-    let directory = tempfile::tempdir().unwrap();
+    let directory = vmux_test::TestTempDir::new("vmux-cli-dx-workspace").unwrap();
     let root = directory.path().join("updates");
     Command::cargo_bin("vmux")
         .unwrap()
@@ -430,7 +430,7 @@ fn invalid_cli_update_channels_are_refused_before_storage_access() {
 #[test]
 #[cfg(not(feature = "runtime"))]
 fn automatic_cli_check_keeps_machine_readable_command_output_on_stdout() {
-    let directory = tempfile::tempdir().unwrap();
+    let directory = vmux_test::TestTempDir::new("vmux-cli-dx-workspace").unwrap();
     let executable = directory.path().join("bin/vmux");
     std::fs::create_dir_all(executable.parent().unwrap()).unwrap();
     std::fs::copy(assert_cmd::cargo::cargo_bin("vmux"), &executable).unwrap();
@@ -480,7 +480,7 @@ fn automatic_cli_check_keeps_machine_readable_command_output_on_stdout() {
 
 #[test]
 fn cli_update_lock_excludes_another_process_until_its_owner_releases_it() {
-    let directory = tempfile::tempdir().unwrap();
+    let directory = vmux_test::TestTempDir::new("vmux-cli-dx-workspace").unwrap();
     let lock = std::fs::OpenOptions::new()
         .create(true)
         .write(true)
@@ -517,7 +517,7 @@ fn cli_update_lock_excludes_another_process_until_its_owner_releases_it() {
 
 #[test]
 fn cli_update_cancellation_terminates_its_download_and_releases_the_installation_lock() {
-    let directory = tempfile::tempdir().unwrap();
+    let directory = vmux_test::TestTempDir::new("vmux-cli-dx-workspace").unwrap();
     let root = directory.path().join("updates");
     let curl = directory.path().join("curl");
     let started = directory.path().join("started");

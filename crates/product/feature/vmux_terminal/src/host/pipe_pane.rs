@@ -240,16 +240,14 @@ fn cleanup(
 
 #[cfg(test)]
 mod tests {
-    use std::time::{Duration, Instant};
+    use std::time::Duration;
 
     use super::*;
     use crate::host::input_queue::InputQueuePlugin;
     use vmux_layout::active_pane::ActiveStack;
+    use vmux_test::{TestAppExt, TestTempDir};
 
-    #[test]
-    fn pipe_pane_streams_output_to_file_and_closes_on_toggle_off() {
-        let dir = tempfile::tempdir().unwrap();
-        let file_path = dir.path().join("pane.log");
+    fn pipe_pane_app() -> (App, Entity, ProcessId) {
         let mut app = App::new();
         app.add_plugins((MinimalPlugins, InputQueuePlugin, PipePanePlugin))
             .add_message::<TerminalProcessOutput>()
@@ -267,6 +265,14 @@ mod tests {
             .local_bundle(),
         );
         app.update();
+        (app, terminal, pid)
+    }
+
+    #[test]
+    fn pipe_pane_streams_output_to_file_and_closes_on_toggle_off() {
+        let dir = TestTempDir::new("vmux-pipe-pane").unwrap();
+        let file_path = dir.join("pane.log");
+        let (mut app, terminal, pid) = pipe_pane_app();
 
         app.world_mut().write_message(PipePaneRequest {
             path: Some(file_path.to_string_lossy().into_owned()),
@@ -280,16 +286,12 @@ mod tests {
         });
         app.update();
 
-        let deadline = Instant::now() + Duration::from_secs(2);
-        while Instant::now() < deadline {
-            if std::fs::read_to_string(&file_path)
+        app.drive_until(Duration::from_secs(2), |_| {
+            std::fs::read_to_string(&file_path)
                 .map(|s| s.contains("hello pipe"))
                 .unwrap_or(false)
-            {
-                break;
-            }
-            std::thread::sleep(Duration::from_millis(10));
-        }
+        })
+        .expect("pipe output should flush to log file");
         assert_eq!(std::fs::read_to_string(&file_path).unwrap(), "hello pipe\n");
 
         app.world_mut()
@@ -300,48 +302,23 @@ mod tests {
 
     #[test]
     fn pipe_pane_cleans_up_and_notifies_on_io_error() {
-        let dir = tempfile::tempdir().unwrap();
-        let invalid_path = dir.path().join("missing-parent").join("pane.log");
-        let mut app = App::new();
-        app.add_plugins((MinimalPlugins, InputQueuePlugin, PipePanePlugin))
-            .add_message::<TerminalProcessOutput>()
-            .add_message::<TerminalViewportUpdate>();
-
-        let stack = app.world_mut().spawn_empty().id();
-        let pid = ProcessId::new();
-        let terminal = app.world_mut().spawn((Terminal, pid, ChildOf(stack))).id();
-        app.world_mut().spawn(
-            ActiveStack {
-                tab: None,
-                pane: None,
-                stack: Some(stack),
-            }
-            .local_bundle(),
-        );
-        app.update();
+        let dir = TestTempDir::new("vmux-pipe-pane-err").unwrap();
+        let invalid_path = dir.join("missing-parent").join("pane.log");
+        let (mut app, terminal, _) = pipe_pane_app();
 
         app.world_mut().write_message(PipePaneRequest {
             path: Some(invalid_path.to_string_lossy().into_owned()),
         });
         app.update();
 
-        let deadline = Instant::now() + Duration::from_secs(2);
-        let mut notified = false;
-        while Instant::now() < deadline {
-            app.update();
-            if app
-                .world_mut()
-                .resource_mut::<Messages<OsNotify>>()
-                .drain()
-                .next()
-                .is_some()
-            {
-                notified = true;
-                break;
-            }
-            std::thread::sleep(Duration::from_millis(10));
-        }
-        assert!(notified);
+        app.drive_until(Duration::from_secs(2), |world| {
+            world.get::<PipePaneState>(terminal).is_none()
+                && world
+                    .get_resource::<Messages<OsNotify>>()
+                    .is_some_and(|messages| !messages.is_empty())
+        })
+        .expect("pipe IO error should notify and clean up");
+        assert!(!app.drain_messages::<OsNotify>().is_empty());
         assert!(app.world().get::<PipePaneState>(terminal).is_none());
     }
 }

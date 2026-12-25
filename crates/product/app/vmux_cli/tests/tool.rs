@@ -4,7 +4,7 @@ use predicates::prelude::*;
 #[cfg(unix)]
 #[test]
 fn tools_adopt_and_apply_manage_home_links() {
-    let temp = tempfile::tempdir().unwrap();
+    let temp = vmux_test::TestTempDir::new("vmux-cli-tool").unwrap();
     let home = temp.path().join("home");
     let config = home.join(".config/nushell/config.nu");
     std::fs::create_dir_all(config.parent().unwrap()).unwrap();
@@ -43,7 +43,7 @@ fn tools_adopt_and_apply_manage_home_links() {
 
 #[test]
 fn tools_import_adopts_existing_brewfile() {
-    let temp = tempfile::tempdir().unwrap();
+    let temp = vmux_test::TestTempDir::new("vmux-cli-tool").unwrap();
     let home = temp.path().join("home");
     let brewfile = temp.path().join("Brewfile");
     std::fs::create_dir_all(&home).unwrap();

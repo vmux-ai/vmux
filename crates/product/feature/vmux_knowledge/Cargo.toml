@@ -53,7 +53,7 @@ vmux_api = { version = "=0.0.35", path = "../../../sdk/vmux_api", features = ["p
 libc = "0.2"
 
 [dev-dependencies]
-tempfile = "3"
+vmux_test = { version = "=0.0.35", path = "../../../sdk/vmux_test" }
 
 [lints]
 workspace = true

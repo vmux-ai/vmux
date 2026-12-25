@@ -367,7 +367,7 @@ mod tests {
 
     #[test]
     fn onboarding_file_read_bounded_rejects_fifo_symlink_and_oversized_files() {
-        let dir = tempfile::tempdir().unwrap();
+        let dir = vmux_test::TestTempDir::new("vmux-session-pref-file").unwrap();
         let regular = dir.path().join("session-preferences.ron");
         std::fs::write(&regular, b"(version: 1)\n").unwrap();
         assert_eq!(FileJob::read_bounded(&regular).unwrap(), b"(version: 1)\n");

@@ -22,6 +22,7 @@ use super::super::{
 use super::{NativeSpawns, PlacementFixture, test_settings};
 use crate::launch::TerminalLaunch;
 use crate::{Terminal, TerminalContractPlugin, TerminalReinputRequest, TerminalStackSpawnRequest};
+use vmux_test::{TestAppExt, TestTempDir};
 
 #[test]
 fn same_frame_agent_input_uses_one_placed_stack_and_one_native_spawn() {
@@ -46,12 +47,7 @@ fn same_frame_agent_input_uses_one_placed_stack_and_one_native_spawn() {
         vmux_path::PathIdentity::resolve(request.cwd.as_deref().unwrap()),
         vmux_path::PathIdentity::resolve(fixture.directory.path())
     );
-    let replies = fixture
-        .app
-        .world_mut()
-        .resource_mut::<Messages<AgentCommandResponse>>()
-        .drain()
-        .collect::<Vec<_>>();
+    let replies = fixture.app.drain_messages::<AgentCommandResponse>();
     assert_eq!(replies.len(), 2);
     assert!(replies.iter().any(|reply| reply.request_id == first));
     assert!(replies.iter().any(|reply| reply.request_id == second));
@@ -74,12 +70,7 @@ fn a_retired_agent_owner_refuses_placement_before_native_admission() {
     fixture.app.update();
     assert!(fixture.app.world().resource::<NativeSpawns>().0.is_empty());
     assert!(fixture.app.world().get::<PaneSplit>(fixture.pane).is_none());
-    let replies = fixture
-        .app
-        .world_mut()
-        .resource_mut::<Messages<AgentCommandResponse>>()
-        .drain()
-        .collect::<Vec<_>>();
+    let replies = fixture.app.drain_messages::<AgentCommandResponse>();
     assert_eq!(replies.len(), 1);
     assert!(matches!(replies[0].result, AgentCommandResult::Error(_)));
 }
@@ -121,12 +112,7 @@ fn a_prepared_run_with_a_retired_owner_replies_and_retires() {
     assert!(fixture.app.world().get_entity(operation).is_err());
     assert!(fixture.app.world().resource::<NativeSpawns>().0.is_empty());
     assert!(fixture.app.world().get::<PaneSplit>(fixture.pane).is_none());
-    let replies = fixture
-        .app
-        .world_mut()
-        .resource_mut::<Messages<AgentCommandResponse>>()
-        .drain()
-        .collect::<Vec<_>>();
+    let replies = fixture.app.drain_messages::<AgentCommandResponse>();
     assert_eq!(replies.len(), 1);
     assert_eq!(replies[0].request_id, request_id);
     assert!(matches!(replies[0].result, AgentCommandResult::Error(_)));
@@ -273,38 +259,30 @@ fn agent_run_resolves_layout_target_without_anchor() {
     });
     app.update();
 
-    let reinputs: Vec<_> = app
-        .world_mut()
-        .resource_mut::<Messages<TerminalReinputRequest>>()
-        .drain()
-        .collect();
+    let reinputs = app.drain_messages::<TerminalReinputRequest>();
     assert_eq!(reinputs.len(), 1);
     assert_eq!(reinputs[0].process_id, process_id);
 }
 
 #[test]
 fn run_terminal_cwd_prefers_tab_dir() {
-    let tab_dir = std::env::temp_dir().join(format!("vmux-tab-cwd-{}", std::process::id()));
-    let agent_dir = std::env::temp_dir().join(format!("vmux-agent-cwd-{}", std::process::id()));
-    std::fs::create_dir_all(&tab_dir).unwrap();
-    std::fs::create_dir_all(&agent_dir).unwrap();
-    let canonical_tab_dir = tab_dir.canonicalize().unwrap();
+    let tab_dir = TestTempDir::new("vmux-tab-cwd").unwrap();
+    let agent_dir = TestTempDir::new("vmux-agent-cwd").unwrap();
+    let canonical_tab_dir = tab_dir.path().canonicalize().unwrap();
     assert_eq!(
         WorkspaceCwd::resolve(
-            Some(tab_dir.to_string_lossy().as_ref()),
-            Some(agent_dir.to_string_lossy().as_ref()),
+            Some(tab_dir.path().to_string_lossy().as_ref()),
+            Some(agent_dir.path().to_string_lossy().as_ref()),
         )
         .unwrap(),
         canonical_tab_dir
     );
-    let _ = std::fs::remove_dir_all(&agent_dir);
-    let _ = std::fs::remove_dir_all(&tab_dir);
 }
 
 #[test]
 fn projects_directory_is_created_and_contains_only_its_tree() {
-    let root = tempfile::tempdir().unwrap();
-    let projects = ProjectsDirectory::ensure_at(root.path().join("projects")).unwrap();
+    let root = TestTempDir::new("vmux-projects-dir").unwrap();
+    let projects = ProjectsDirectory::ensure_at(root.join("projects")).unwrap();
 
     assert!(projects.contains(&projects.path().join("github.com/vmux-ai/vmux")));
     assert!(!projects.contains(root.path()));
@@ -313,29 +291,23 @@ fn projects_directory_is_created_and_contains_only_its_tree() {
 
 #[test]
 fn run_terminal_launch_must_match_rebound_cwd_for_reuse() {
-    let current = std::env::temp_dir().join(format!("vmux-current-cwd-{}", std::process::id()));
-    let stale = std::env::temp_dir().join(format!("vmux-stale-cwd-{}", std::process::id()));
-    std::fs::create_dir_all(&current).unwrap();
-    std::fs::create_dir_all(&stale).unwrap();
+    let current = TestTempDir::new("vmux-current-cwd").unwrap();
+    let stale = TestTempDir::new("vmux-stale-cwd").unwrap();
     assert!(RunTerminalCandidate::launch_matches_cwd(
-        current.to_string_lossy().as_ref(),
-        &current,
+        current.path().to_string_lossy().as_ref(),
+        current.path(),
     ));
     assert!(!RunTerminalCandidate::launch_matches_cwd(
-        stale.to_string_lossy().as_ref(),
-        &current,
+        stale.path().to_string_lossy().as_ref(),
+        current.path(),
     ));
-    let _ = std::fs::remove_dir_all(&stale);
-    let _ = std::fs::remove_dir_all(&current);
 }
 
 #[test]
 fn run_terminal_cwd_inherits_agent_launch_dir() {
-    let dir = std::env::temp_dir().join(format!("vmux-run-cwd-{}", std::process::id()));
-    std::fs::create_dir_all(&dir).unwrap();
-    let got = WorkspaceCwd::resolve(None, Some(&dir.to_string_lossy())).unwrap();
-    let _ = std::fs::remove_dir_all(&dir);
-    assert_eq!(got, dir);
+    let dir = TestTempDir::new("vmux-run-cwd").unwrap();
+    let got = WorkspaceCwd::resolve(None, Some(&dir.path().to_string_lossy())).unwrap();
+    assert_eq!(got, dir.path());
 }
 
 #[test]
@@ -624,12 +596,7 @@ fn run_placement_policy_rejects_override_by_default() {
         .unwrap(),
     });
     fixture.app.update();
-    let replies = fixture
-        .app
-        .world_mut()
-        .resource_mut::<Messages<AgentCommandResponse>>()
-        .drain()
-        .collect::<Vec<_>>();
+    let replies = fixture.app.drain_messages::<AgentCommandResponse>();
     assert_eq!(replies.len(), 1);
     assert_eq!(replies[0].request_id, request_id);
     assert_eq!(

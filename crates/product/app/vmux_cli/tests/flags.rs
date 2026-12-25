@@ -54,8 +54,8 @@ fn setup_workspace(root: &std::path::Path) {
 
 #[test]
 fn flags_list_outputs_catalog_table_and_json_with_env_precedence() {
-    let data = tempfile::tempdir().unwrap();
-    let workspace = tempfile::tempdir().unwrap();
+    let data = vmux_test::TestTempDir::new("vmux-cli-flags").unwrap();
+    let workspace = vmux_test::TestTempDir::new("vmux-cli-flags").unwrap();
     setup_workspace(workspace.path());
 
     Command::cargo_bin("vmux")
@@ -137,8 +137,8 @@ fn flags_list_outputs_catalog_table_and_json_with_env_precedence() {
 
 #[test]
 fn flags_set_unset_reset_persist_untagged_json_validate_types_and_respect_env_precedence() {
-    let data = tempfile::tempdir().unwrap();
-    let workspace = tempfile::tempdir().unwrap();
+    let data = vmux_test::TestTempDir::new("vmux-cli-flags").unwrap();
+    let workspace = vmux_test::TestTempDir::new("vmux-cli-flags").unwrap();
     setup_workspace(workspace.path());
     let root_arg = workspace.path().to_str().unwrap();
 

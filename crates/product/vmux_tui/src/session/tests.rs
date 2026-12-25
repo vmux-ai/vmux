@@ -112,7 +112,7 @@ fn split_pane(app: &mut App, key: &[u8]) {
 
 #[test]
 fn sidebar_edge_drag_resizes_clamps_and_releases_cleanly() {
-    let dir = tempfile::tempdir().unwrap();
+    let dir = vmux_test::TestTempDir::new("vmux-tui-session").unwrap();
     let mut app = boot_session_app(120, 30, dir.path());
     let (side, hits) = sync_hit_map(&mut app, false);
     let start_x = side.unwrap().w;
@@ -158,7 +158,7 @@ fn sidebar_edge_drag_resizes_clamps_and_releases_cleanly() {
 
 #[test]
 fn pane_divider_drag_resizes_vertical_horizontal_intersection_and_boxed_splits() {
-    let dir = tempfile::tempdir().unwrap();
+    let dir = vmux_test::TestTempDir::new("vmux-tui-session").unwrap();
     let mut app = boot_session_app(120, 30, dir.path());
     split_pane(&mut app, b"%");
     split_pane(&mut app, b"\"");
@@ -271,7 +271,7 @@ fn pane_divider_drag_resizes_vertical_horizontal_intersection_and_boxed_splits()
 
 #[test]
 fn space_picker_decodes_kitty_csi_u_and_sidebar_footer_clicks_take_priority() {
-    let dir = tempfile::tempdir().unwrap();
+    let dir = vmux_test::TestTempDir::new("vmux-tui-session").unwrap();
     let mut app = boot_session_app(120, 30, dir.path());
 
     app.world_mut().spawn(SpacePickerModal {
@@ -341,8 +341,8 @@ fn space_picker_decodes_kitty_csi_u_and_sidebar_footer_clicks_take_priority() {
 
 #[test]
 fn leader_colon_new_creates_space_with_bound_project_dir() {
-    let dir = tempfile::tempdir().unwrap();
-    let proj = tempfile::tempdir().unwrap();
+    let dir = vmux_test::TestTempDir::new("vmux-tui-session").unwrap();
+    let proj = vmux_test::TestTempDir::new("vmux-tui-session").unwrap();
     let proj_path = proj.path().to_string_lossy().into_owned();
     let mut app = boot_session_app(120, 30, dir.path());
 
@@ -404,7 +404,7 @@ fn leader_colon_new_creates_space_with_bound_project_dir() {
 
 #[test]
 fn leader_bracket_enters_copy_mode_selects_and_renders_scroll_badge() {
-    let dir = tempfile::tempdir().unwrap();
+    let dir = vmux_test::TestTempDir::new("vmux-tui-session").unwrap();
     let mut app = boot_session_app(100, 24, dir.path());
     let ready_deadline = Instant::now() + Duration::from_secs(3);
     while Instant::now() < ready_deadline {
@@ -493,7 +493,7 @@ fn leader_bracket_enters_copy_mode_selects_and_renders_scroll_badge() {
 
 #[test]
 fn prompt_supports_cursor_editing_history_completion_settings_and_tmux_commands() {
-    let dir = tempfile::tempdir().unwrap();
+    let dir = vmux_test::TestTempDir::new("vmux-tui-session").unwrap();
     let mut app = boot_session_app(120, 30, dir.path());
 
     send_input(&mut app, b"\x02");

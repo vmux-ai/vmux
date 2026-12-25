@@ -1,12 +1,7 @@
-use std::sync::Arc;
-use std::sync::atomic::{AtomicUsize, Ordering};
-use std::task::Waker;
-
 use super::entries::LocalizedSubmenu;
 use super::*;
 #[cfg(target_os = "macos")]
 use crate::platform::EditMenuHandles;
-use bevy::ecs::message::Messages;
 use bevy::window::Window;
 #[cfg(target_os = "macos")]
 use vmux_browser::HostFocusIntent;
@@ -14,6 +9,22 @@ use vmux_command::CommandPlugin;
 use vmux_command::ResolvedLocale;
 use vmux_layout::tab::TabClosed;
 use vmux_menu::{Entry, EventSender, MenuPlugin, NativeMenuPlugin, Submenu};
+use vmux_test::{TestAppExt, TestJobWake, TestTempDir};
+
+fn os_menu_app() -> App {
+    let mut app = App::new();
+    app.add_plugins((
+        MinimalPlugins,
+        vmux_app::VmuxEcsPlugin,
+        vmux_ecs::UiIpcPlugin,
+        vmux_ecs::agent::AgentRequestDispatchPlugin,
+        MenuPlugin,
+        NativeMenuPlugin,
+        CommandPlugin,
+        OsMenuPlugin,
+    ));
+    app
+}
 
 #[cfg(target_os = "macos")]
 #[test]
@@ -38,18 +49,8 @@ fn only_a_pane_that_binds_the_chords_takes_the_menu_away_from_the_platform() {
 
 #[test]
 fn root_menu_titles_use_requested_locale() {
-    let mut app = App::new();
-    app.add_plugins((
-        MinimalPlugins,
-        vmux_app::VmuxEcsPlugin,
-        vmux_ecs::UiIpcPlugin,
-        vmux_ecs::agent::AgentRequestDispatchPlugin,
-        MenuPlugin,
-        NativeMenuPlugin,
-        CommandPlugin,
-        OsMenuPlugin,
-    ))
-    .insert_resource(ResolvedLocale(Locale::from("en-US")));
+    let mut app = os_menu_app();
+    app.insert_resource(ResolvedLocale(Locale::from("en-US")));
     app.world_mut().run_schedule(PreStartup);
     for (id, group) in [
         ("layout_cmd", "Layout"),
@@ -86,27 +87,17 @@ fn root_menu_titles_use_requested_locale() {
 
 #[test]
 fn os_menu_applies_custom_ftl_overrides_from_resolved_locale() {
-    let dir = tempfile::tempdir().unwrap();
-    std::fs::write(
-        dir.path().join("en-AU.ftl"),
+    let dir = TestTempDir::new("vmux-desktop-menu").unwrap();
+    dir.write_file(
+        "en-AU.ftl",
         "menu-edit = Custom Edit\nmenu-layout = Custom Layout\n",
     )
     .unwrap();
     let locale = Locale::from("en-AU");
     locale.load_overrides(dir.path());
 
-    let mut app = App::new();
-    app.add_plugins((
-        MinimalPlugins,
-        vmux_app::VmuxEcsPlugin,
-        vmux_ecs::UiIpcPlugin,
-        vmux_ecs::agent::AgentRequestDispatchPlugin,
-        MenuPlugin,
-        NativeMenuPlugin,
-        CommandPlugin,
-        OsMenuPlugin,
-    ))
-    .insert_resource(ResolvedLocale(locale));
+    let mut app = os_menu_app();
+    app.insert_resource(ResolvedLocale(locale));
     app.world_mut().run_schedule(PreStartup);
     app.world_mut()
         .spawn(CommandDefinition::new("layout_cmd", "Layout Cmd", "Layout"));
@@ -124,17 +115,7 @@ fn os_menu_applies_custom_ftl_overrides_from_resolved_locale() {
 
 #[test]
 fn command_menu_selection_emits_command_invocation() {
-    let mut app = App::new();
-    app.add_plugins((
-        MinimalPlugins,
-        vmux_app::VmuxEcsPlugin,
-        vmux_ecs::UiIpcPlugin,
-        vmux_ecs::agent::AgentRequestDispatchPlugin,
-        MenuPlugin,
-        NativeMenuPlugin,
-        CommandPlugin,
-        OsMenuPlugin,
-    ));
+    let mut app = os_menu_app();
     app.world_mut().run_schedule(PreStartup);
     let command = app
         .world_mut()
@@ -161,31 +142,9 @@ fn command_menu_selection_emits_command_invocation() {
 
 #[test]
 fn startup_menu_bar_routes_command_events_and_wakes_job_wake() {
-    struct WakeCount(AtomicUsize);
-
-    impl std::task::Wake for WakeCount {
-        fn wake(self: Arc<Self>) {
-            self.0.fetch_add(1, Ordering::AcqRel);
-        }
-
-        fn wake_by_ref(self: &Arc<Self>) {
-            self.0.fetch_add(1, Ordering::AcqRel);
-        }
-    }
-
-    let mut app = App::new();
-    let wakes = Arc::new(WakeCount(AtomicUsize::new(0)));
-    app.add_plugins((
-        MinimalPlugins,
-        vmux_app::VmuxEcsPlugin,
-        vmux_ecs::UiIpcPlugin,
-        vmux_ecs::agent::AgentRequestDispatchPlugin,
-        MenuPlugin,
-        NativeMenuPlugin,
-        CommandPlugin,
-        OsMenuPlugin,
-    ))
-    .insert_resource(vmux_ecs::JobWake(Waker::from(Arc::clone(&wakes))));
+    let mut app = os_menu_app();
+    let (job_wake, wakes) = TestJobWake::channel(16);
+    app.insert_resource(job_wake);
     app.world_mut().run_schedule(PreStartup);
     app.world_mut().spawn(CommandDefinition::new(
         "terminal_next",
@@ -198,14 +157,10 @@ fn startup_menu_bar_routes_command_events_and_wakes_job_wake() {
 
     let sender = app.world().resource::<EventSender>().clone();
     sender.send("terminal_next");
-    assert_eq!(wakes.0.load(Ordering::Acquire), 1);
+    assert_eq!(wakes.try_iter().count(), 1);
 
     app.world_mut().run_schedule(Update);
-    let invocations = app
-        .world_mut()
-        .resource_mut::<Messages<CommandInvocation>>()
-        .drain()
-        .collect::<Vec<_>>();
+    let invocations = app.drain_messages::<CommandInvocation>();
     assert_eq!(
         invocations,
         vec![CommandInvocation::new(Entity::PLACEHOLDER, "terminal_next")]
@@ -217,17 +172,7 @@ fn startup_menu_bar_routes_command_events_and_wakes_job_wake() {
 
 #[test]
 fn close_menu_selection_emits_hide_windows_request() {
-    let mut app = App::new();
-    app.add_plugins((
-        MinimalPlugins,
-        vmux_app::VmuxEcsPlugin,
-        vmux_ecs::UiIpcPlugin,
-        vmux_ecs::agent::AgentRequestDispatchPlugin,
-        MenuPlugin,
-        NativeMenuPlugin,
-        CommandPlugin,
-        OsMenuPlugin,
-    ));
+    let mut app = os_menu_app();
     app.world_mut().run_schedule(PreStartup);
     let close = app.world_mut().spawn(HideWindowsMenuEntry).id();
 
@@ -245,17 +190,7 @@ fn close_menu_selection_emits_hide_windows_request() {
 #[cfg(feature = "tray")]
 #[test]
 fn quit_menu_selection_emits_quit_request() {
-    let mut app = App::new();
-    app.add_plugins((
-        MinimalPlugins,
-        vmux_app::VmuxEcsPlugin,
-        vmux_ecs::UiIpcPlugin,
-        vmux_ecs::agent::AgentRequestDispatchPlugin,
-        MenuPlugin,
-        NativeMenuPlugin,
-        CommandPlugin,
-        OsMenuPlugin,
-    ));
+    let mut app = os_menu_app();
     app.world_mut().run_schedule(PreStartup);
     let quit = app.world_mut().spawn(QuitAppMenuEntry).id();
 
@@ -272,20 +207,10 @@ fn quit_menu_selection_emits_quit_request() {
 
 #[test]
 fn unsuppressed_window_close_hides_window() {
-    let mut app = App::new();
-    app.add_plugins((
-        MinimalPlugins,
-        vmux_app::VmuxEcsPlugin,
-        vmux_ecs::UiIpcPlugin,
-        vmux_ecs::agent::AgentRequestDispatchPlugin,
-        MenuPlugin,
-        NativeMenuPlugin,
-        CommandPlugin,
-        OsMenuPlugin,
-    ))
-    .add_message::<CloseRequest>()
-    .add_message::<OpenRequest>()
-    .add_message::<WindowCloseRequested>();
+    let mut app = os_menu_app();
+    app.add_message::<CloseRequest>()
+        .add_message::<OpenRequest>()
+        .add_message::<WindowCloseRequested>();
     app.world_mut().run_schedule(PreStartup);
 
     let window = app.world_mut().spawn(Window::default()).id();
@@ -300,19 +225,9 @@ fn unsuppressed_window_close_hides_window() {
 
 #[test]
 fn window_close_request_after_stack_close_command_is_suppressed() {
-    let mut app = App::new();
-    app.add_plugins((
-        MinimalPlugins,
-        vmux_app::VmuxEcsPlugin,
-        vmux_ecs::UiIpcPlugin,
-        vmux_ecs::agent::AgentRequestDispatchPlugin,
-        MenuPlugin,
-        NativeMenuPlugin,
-        CommandPlugin,
-        OsMenuPlugin,
-    ))
-    .add_message::<CloseRequest>()
-    .add_message::<WindowCloseRequested>();
+    let mut app = os_menu_app();
+    app.add_message::<CloseRequest>()
+        .add_message::<WindowCloseRequested>();
     app.world_mut().run_schedule(PreStartup);
 
     let window = app.world_mut().spawn(Window::default()).id();
@@ -330,19 +245,9 @@ fn window_close_request_after_stack_close_command_is_suppressed() {
 
 #[test]
 fn window_close_request_after_tab_close_is_suppressed() {
-    let mut app = App::new();
-    app.add_plugins((
-        MinimalPlugins,
-        vmux_app::VmuxEcsPlugin,
-        vmux_ecs::UiIpcPlugin,
-        vmux_ecs::agent::AgentRequestDispatchPlugin,
-        MenuPlugin,
-        NativeMenuPlugin,
-        CommandPlugin,
-        OsMenuPlugin,
-    ))
-    .add_message::<CloseRequest>()
-    .add_message::<WindowCloseRequested>();
+    let mut app = os_menu_app();
+    app.add_message::<CloseRequest>()
+        .add_message::<WindowCloseRequested>();
     app.world_mut().run_schedule(PreStartup);
 
     let window = app.world_mut().spawn(Window::default()).id();
@@ -358,19 +263,9 @@ fn window_close_request_after_tab_close_is_suppressed() {
 
 #[test]
 fn window_close_request_after_hosted_page_open_is_suppressed() {
-    let mut app = App::new();
-    app.add_plugins((
-        MinimalPlugins,
-        vmux_app::VmuxEcsPlugin,
-        vmux_ecs::UiIpcPlugin,
-        vmux_ecs::agent::AgentRequestDispatchPlugin,
-        MenuPlugin,
-        NativeMenuPlugin,
-        CommandPlugin,
-        OsMenuPlugin,
-    ))
-    .add_message::<CloseRequest>()
-    .add_message::<WindowCloseRequested>();
+    let mut app = os_menu_app();
+    app.add_message::<CloseRequest>()
+        .add_message::<WindowCloseRequested>();
     app.world_mut().run_schedule(PreStartup);
 
     let window = app.world_mut().spawn(Window::default()).id();
@@ -388,19 +283,9 @@ fn window_close_request_after_hosted_page_open_is_suppressed() {
 
 #[test]
 fn delayed_window_close_request_after_hosted_page_open_is_suppressed() {
-    let mut app = App::new();
-    app.add_plugins((
-        MinimalPlugins,
-        vmux_app::VmuxEcsPlugin,
-        vmux_ecs::UiIpcPlugin,
-        vmux_ecs::agent::AgentRequestDispatchPlugin,
-        MenuPlugin,
-        NativeMenuPlugin,
-        CommandPlugin,
-        OsMenuPlugin,
-    ))
-    .add_message::<CloseRequest>()
-    .add_message::<WindowCloseRequested>();
+    let mut app = os_menu_app();
+    app.add_message::<CloseRequest>()
+        .add_message::<WindowCloseRequested>();
     app.world_mut().run_schedule(PreStartup);
 
     let window = app.world_mut().spawn(Window::default()).id();
@@ -421,19 +306,9 @@ fn delayed_window_close_request_after_hosted_page_open_is_suppressed() {
 
 #[test]
 fn close_menu_item_disabled_when_all_windows_hidden() {
-    let mut app = App::new();
-    app.add_plugins((
-        MinimalPlugins,
-        vmux_app::VmuxEcsPlugin,
-        vmux_ecs::UiIpcPlugin,
-        vmux_ecs::agent::AgentRequestDispatchPlugin,
-        MenuPlugin,
-        NativeMenuPlugin,
-        CommandPlugin,
-        OsMenuPlugin,
-    ))
-    .add_message::<CloseRequest>()
-    .add_message::<WindowCloseRequested>();
+    let mut app = os_menu_app();
+    app.add_message::<CloseRequest>()
+        .add_message::<WindowCloseRequested>();
     app.world_mut().run_schedule(PreStartup);
     app.world_mut().run_schedule(Startup);
 
@@ -467,20 +342,10 @@ fn close_menu_item_disabled_when_all_windows_hidden() {
 
 #[test]
 fn closing_last_desktop_window_emits_hide_all_windows_and_ignores_tui_windows() {
-    let mut app = App::new();
-    app.add_plugins((
-        MinimalPlugins,
-        vmux_app::VmuxEcsPlugin,
-        vmux_ecs::UiIpcPlugin,
-        vmux_ecs::agent::AgentRequestDispatchPlugin,
-        MenuPlugin,
-        NativeMenuPlugin,
-        CommandPlugin,
-        OsMenuPlugin,
-    ))
-    .add_message::<CloseRequest>()
-    .add_message::<OpenRequest>()
-    .add_message::<WindowCloseRequested>();
+    let mut app = os_menu_app();
+    app.add_message::<CloseRequest>()
+        .add_message::<OpenRequest>()
+        .add_message::<WindowCloseRequested>();
     app.world_mut().run_schedule(PreStartup);
 
     let desktop = app.world_mut().spawn(Window::default()).id();
@@ -509,20 +374,10 @@ fn closing_last_desktop_window_emits_hide_all_windows_and_ignores_tui_windows() 
 
 #[test]
 fn closing_one_of_two_desktop_windows_requests_close_without_hiding_all() {
-    let mut app = App::new();
-    app.add_plugins((
-        MinimalPlugins,
-        vmux_app::VmuxEcsPlugin,
-        vmux_ecs::UiIpcPlugin,
-        vmux_ecs::agent::AgentRequestDispatchPlugin,
-        MenuPlugin,
-        NativeMenuPlugin,
-        CommandPlugin,
-        OsMenuPlugin,
-    ))
-    .add_message::<CloseRequest>()
-    .add_message::<OpenRequest>()
-    .add_message::<WindowCloseRequested>();
+    let mut app = os_menu_app();
+    app.add_message::<CloseRequest>()
+        .add_message::<OpenRequest>()
+        .add_message::<WindowCloseRequested>();
     app.world_mut().run_schedule(PreStartup);
 
     let first = app.world_mut().spawn(Window::default()).id();

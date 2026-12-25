@@ -9,6 +9,7 @@ use vmux_ecs::page::{PageActivated, PageReady};
 use vmux_ecs::{OperationError, PageMetadata, UiStateWrite};
 use vmux_git::state::{GitPageContext, GitUiState};
 use vmux_git::worktree::CheckoutInfo;
+use vmux_test::{TestAppExt, TestCorePlugins, TestTempDir};
 
 use crate::cef::Browser;
 use crate::page_slot::Current;
@@ -48,9 +49,7 @@ impl WorkspaceProbe {
         let mut app = App::new();
         app.add_plugins((
             MinimalPlugins,
-            vmux_ecs::time::TimePlugin,
-            vmux_ecs::OperationPlugin,
-            vmux_ecs::UiIpcPlugin,
+            TestCorePlugins,
             vmux_job::JobsPlugin,
             crate::worktree::CheckoutPlugin,
             PageContextPlugin,
@@ -75,20 +74,12 @@ impl WorkspaceProbe {
     }
 
     fn settle(&mut self) {
-        let deadline = Instant::now() + Duration::from_secs(5);
-        while self
-            .app
-            .world()
-            .get::<PendingWorkspaceSelection>(self.tab)
-            .is_some()
-        {
-            self.app.update();
-            assert!(
-                Instant::now() < deadline,
-                "workspace activation did not finish"
-            );
-            thread::sleep(Duration::from_millis(1));
-        }
+        let tab = self.tab;
+        self.app
+            .drive_until(Duration::from_secs(5), |world| {
+                world.get::<PendingWorkspaceSelection>(tab).is_none()
+            })
+            .expect("workspace activation did not finish");
     }
 }
 
@@ -198,8 +189,8 @@ fn activated_git_page_publishes_page_context() {
 
 #[test]
 fn project_activation_updates_the_owning_tab_workspace() {
-    let project = tempfile::tempdir().unwrap();
-    let managed_root = tempfile::tempdir().unwrap();
+    let project = TestTempDir::new("vmux-layout-context").unwrap();
+    let managed_root = TestTempDir::new("vmux-layout-context").unwrap();
     let mut app = App::new();
     app.add_plugins((
         MinimalPlugins,
@@ -246,13 +237,13 @@ fn project_activation_updates_the_owning_tab_workspace() {
 
 #[test]
 fn branch_activation_switches_the_tab_to_the_selected_checkout() {
-    let repository = tempfile::tempdir().unwrap();
+    let repository = TestTempDir::new("vmux-layout-context").unwrap();
     fs::write(repository.path().join("README.md"), "vmux\n").unwrap();
     let source = CheckoutInfo::initialize(repository.path()).unwrap();
     source.ensure_initial_snapshot("Initialize").unwrap();
     let checkout = repository.path().join(".worktrees/feature");
     source.add_worktree(&checkout, "feature", "HEAD").unwrap();
-    let managed_root = tempfile::tempdir().unwrap();
+    let managed_root = TestTempDir::new("vmux-layout-context").unwrap();
     let mut app = App::new();
     app.add_plugins((
         MinimalPlugins,
@@ -305,7 +296,7 @@ fn branch_activation_switches_the_tab_to_the_selected_checkout() {
 
 #[test]
 fn same_frame_branch_activations_keep_only_the_latest_selection() {
-    let managed_root = tempfile::tempdir().unwrap();
+    let managed_root = TestTempDir::new("vmux-layout-context").unwrap();
     let mut app = App::new();
     app.add_plugins((
         MinimalPlugins,
@@ -355,7 +346,7 @@ fn same_frame_branch_activations_keep_only_the_latest_selection() {
 
 #[test]
 fn pending_selection_matches_equivalent_project_paths() {
-    let project = tempfile::tempdir().unwrap();
+    let project = TestTempDir::new("vmux-layout-context").unwrap();
     let nested = project.path().join("nested");
     fs::create_dir_all(&nested).unwrap();
     let equivalent = nested.join("..").join("nested");
@@ -370,7 +361,7 @@ fn pending_selection_matches_equivalent_project_paths() {
 
 #[test]
 fn failed_branch_activation_rolls_back_the_pending_selection() {
-    let managed_root = tempfile::tempdir().unwrap();
+    let managed_root = TestTempDir::new("vmux-layout-context").unwrap();
     let mut app = App::new();
     app.add_plugins((
         MinimalPlugins,
@@ -432,8 +423,8 @@ fn failed_branch_activation_rolls_back_the_pending_selection() {
 #[test]
 fn removing_the_selection_or_its_tab_cancels_the_stale_activation() {
     for remove_tab in [false, true] {
-        let managed = tempfile::tempdir().unwrap();
-        let project = tempfile::tempdir().unwrap();
+        let managed = TestTempDir::new("vmux-layout-context").unwrap();
+        let project = TestTempDir::new("vmux-layout-context").unwrap();
         let mut probe = WorkspaceProbe::new(managed.path());
         probe.request(project.path(), "", "");
         if remove_tab {
@@ -461,7 +452,7 @@ fn removing_the_selection_or_its_tab_cancels_the_stale_activation() {
 
 #[test]
 fn discarded_branch_selection_removes_its_orphan_checkout() {
-    let repository = tempfile::tempdir().unwrap();
+    let repository = TestTempDir::new("vmux-layout-context").unwrap();
     fs::write(repository.path().join("README.md"), "vmux\n").unwrap();
     let source = CheckoutInfo::initialize(repository.path()).unwrap();
     source.ensure_initial_snapshot("Initialize").unwrap();
@@ -473,7 +464,7 @@ fn discarded_branch_selection_removes_its_orphan_checkout() {
             .unwrap()
             .success()
     );
-    let managed = tempfile::tempdir().unwrap();
+    let managed = TestTempDir::new("vmux-layout-context").unwrap();
     let hook = repository.path().join(".git/hooks/post-checkout");
     fs::write(
         &hook,
@@ -519,8 +510,8 @@ fn discarded_branch_selection_removes_its_orphan_checkout() {
 
 #[test]
 fn project_activation_notifies_only_git_pages_in_the_tab() {
-    let project = tempfile::tempdir().unwrap();
-    let managed_root = tempfile::tempdir().unwrap();
+    let project = TestTempDir::new("vmux-layout-context").unwrap();
+    let managed_root = TestTempDir::new("vmux-layout-context").unwrap();
     let mut app = App::new();
     app.add_plugins((
         MinimalPlugins,
@@ -584,16 +575,16 @@ fn project_activation_notifies_only_git_pages_in_the_tab() {
 
 #[test]
 fn branch_checkout_preserves_nested_project_directory() {
-    let repository = tempfile::tempdir().unwrap();
+    let repository = TestTempDir::new("vmux-layout-context").unwrap();
     let nested = repository.path().join("crates/app");
     fs::create_dir_all(&nested).unwrap();
     fs::write(nested.join("main.rs"), "fn main() {}\n").unwrap();
     let source = CheckoutInfo::initialize(repository.path()).unwrap();
     source.ensure_initial_snapshot("Initialize").unwrap();
-    let worktrees = tempfile::tempdir().unwrap();
+    let worktrees = TestTempDir::new("vmux-layout-context").unwrap();
     let checkout = worktrees.path().join("feature");
     source.add_worktree(&checkout, "feature", "HEAD").unwrap();
-    let managed_root = tempfile::tempdir().unwrap();
+    let managed_root = TestTempDir::new("vmux-layout-context").unwrap();
 
     let mut probe = WorkspaceProbe::new(managed_root.path());
     probe.request(
@@ -629,14 +620,14 @@ fn branch_checkout_preserves_nested_project_directory() {
 
 #[test]
 fn branch_checkout_rejects_stale_checkout_ownership() {
-    let repository = tempfile::tempdir().unwrap();
+    let repository = TestTempDir::new("vmux-layout-context").unwrap();
     fs::write(repository.path().join("README.md"), "vmux\n").unwrap();
     let source = CheckoutInfo::initialize(repository.path()).unwrap();
     source.ensure_initial_snapshot("Initialize").unwrap();
-    let worktrees = tempfile::tempdir().unwrap();
+    let worktrees = TestTempDir::new("vmux-layout-context").unwrap();
     let checkout = worktrees.path().join("feature");
     source.add_worktree(&checkout, "feature", "HEAD").unwrap();
-    let managed_root = tempfile::tempdir().unwrap();
+    let managed_root = TestTempDir::new("vmux-layout-context").unwrap();
 
     let mut probe = WorkspaceProbe::new(managed_root.path());
     probe.request(repository.path(), "other", checkout.to_str().unwrap());

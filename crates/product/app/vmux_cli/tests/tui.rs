@@ -3,7 +3,7 @@ use predicates::prelude::*;
 
 #[test]
 fn tui_lists_and_persists_desktop_themes_and_refuses_non_tty_interactive_launch() {
-    let directory = tempfile::tempdir().unwrap();
+    let directory = vmux_test::TestTempDir::new("vmux-cli-tui").unwrap();
     let config = directory.path().join("tui.ron");
     Command::cargo_bin("vmux")
         .unwrap()

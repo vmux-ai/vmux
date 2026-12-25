@@ -1,5 +1,6 @@
 use std::io::{Read, Write};
 use std::net::TcpListener;
+use std::time::Duration;
 
 use bevy_app::prelude::{App, Plugin};
 use bevy_ecs::prelude::{
@@ -12,6 +13,7 @@ use vmux_artifact::activation_io::{
 use vmux_artifact::http::{ArtifactHttpPlugin, Get, GetOutcome};
 use vmux_ecs::{OperationBundle, OperationRetained};
 use vmux_job::{BlockingSubmit, BlockingTaskPlugin, Lane};
+use vmux_test::{TestAppExt, TestJobWake, TestTempDir};
 
 use super::super::registry::{BinaryTarget, Distribution, PackageDist};
 use super::jobs::{Staging, StagingTransfer};
@@ -25,24 +27,12 @@ struct HeldOutcome;
 
 struct Fixture {
     app: App,
-    directory: tempfile::TempDir,
+    directory: TestTempDir,
     operation: Entity,
 }
 
 #[derive(Resource)]
 struct ActivationFault(bool);
-
-struct WakeChannel(std::sync::mpsc::SyncSender<()>);
-
-impl std::task::Wake for WakeChannel {
-    fn wake(self: std::sync::Arc<Self>) {
-        let _ = self.0.try_send(());
-    }
-
-    fn wake_by_ref(self: &std::sync::Arc<Self>) {
-        let _ = self.0.try_send(());
-    }
-}
 
 struct ActivationFaultPlugin;
 
@@ -113,7 +103,7 @@ fn obstruct_restore(
 
 impl Fixture {
     fn binary(url: String) -> Self {
-        let directory = tempfile::tempdir().unwrap();
+        let directory = TestTempDir::new("vmux-acp-package").unwrap();
         let mut app = App::new();
         app.add_plugins((
             vmux_job::JobsPlugin,
@@ -151,26 +141,18 @@ impl Fixture {
     }
 
     fn notifications(&mut self) -> std::sync::mpsc::Receiver<()> {
-        let (wake, events) = std::sync::mpsc::sync_channel(64);
-        self.app
-            .insert_resource(vmux_ecs::JobWake(std::task::Waker::from(
-                std::sync::Arc::new(WakeChannel(wake)),
-            )));
+        let (wake, events) = TestJobWake::channel(64);
+        self.app.insert_resource(wake);
         events
     }
 
     fn finish(&mut self) {
-        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
-        while self.app.world().get::<Released>(self.operation).is_none()
-            && self.app.world().get_entity(self.operation).is_ok()
-        {
-            self.app.update();
-            assert!(
-                std::time::Instant::now() < deadline,
-                "ACP preparation did not drain"
-            );
-            std::thread::sleep(std::time::Duration::from_millis(1));
-        }
+        let operation = self.operation;
+        self.app
+            .drive_until(Duration::from_secs(10), |world| {
+                world.get::<Released>(operation).is_some() || world.get_entity(operation).is_err()
+            })
+            .expect("ACP preparation did not drain");
     }
 }
 

@@ -407,6 +407,7 @@ mod tests {
 
     use super::super::tests::test_settings;
     use crate::host::input_queue::InputQueuePlugin;
+    use vmux_test::TestAppExt;
 
     #[test]
     fn terminal_stack_spawn_uses_requested_shell() {
@@ -554,9 +555,8 @@ mod tests {
         app.world_mut().entity_mut(detached).despawn();
 
         let requests: Vec<_> = app
-            .world_mut()
-            .resource_mut::<Messages<ServiceRequest>>()
-            .drain()
+            .drain_messages::<ServiceRequest>()
+            .into_iter()
             .map(|req| req.0)
             .collect();
         assert!(matches!(
@@ -573,9 +573,8 @@ mod tests {
         app.world_mut().entity_mut(global_detached).despawn();
 
         let requests: Vec<_> = app
-            .world_mut()
-            .resource_mut::<Messages<ServiceRequest>>()
-            .drain()
+            .drain_messages::<ServiceRequest>()
+            .into_iter()
             .map(|req| req.0)
             .collect();
         assert!(matches!(

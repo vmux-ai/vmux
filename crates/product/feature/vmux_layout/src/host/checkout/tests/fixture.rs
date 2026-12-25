@@ -1,11 +1,10 @@
 use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
-use vmux_ecs::{
-    OperationBundle, OperationPlugin, OperationState, OperationTarget, OperationTargetRevision,
-};
+use vmux_ecs::{OperationBundle, OperationState, OperationTarget, OperationTargetRevision};
+use vmux_test::{TestAppExt, TestCorePlugins, TestTempDir};
 
 use super::super::*;
 use crate::tab::TabWorktree;
@@ -13,16 +12,27 @@ use crate::worktree::TabWorktreeActivation;
 
 pub(super) struct CheckoutFixture {
     pub(super) app: App,
-    pub(super) repository: tempfile::TempDir,
-    pub(super) storage: tempfile::TempDir,
+    pub(super) repository: TestTempDir,
+    pub(super) storage: TestTempDir,
     pub(super) operation: Entity,
 }
 
 impl CheckoutFixture {
+    fn checkout_app() -> App {
+        let mut app = App::new();
+        app.add_plugins((
+            MinimalPlugins,
+            TestCorePlugins,
+            vmux_job::JobsPlugin,
+            CheckoutPlugin,
+        ));
+        app
+    }
+
     pub(super) fn new() -> Self {
-        let repository = tempfile::tempdir().unwrap();
-        let storage = tempfile::tempdir().unwrap();
-        std::fs::write(repository.path().join("seed.txt"), "seed\n").unwrap();
+        let repository = TestTempDir::new("vmux-layout-checkout-repo").unwrap();
+        let storage = TestTempDir::new("vmux-layout-checkout-store").unwrap();
+        repository.write_file("seed.txt", "seed\n").unwrap();
         for args in [
             vec!["init", "--quiet", "-b", "main"],
             vec!["add", "seed.txt"],
@@ -63,14 +73,7 @@ impl CheckoutFixture {
         )
         .unwrap();
         std::fs::set_permissions(&hook, std::fs::Permissions::from_mode(0o755)).unwrap();
-        let mut app = App::new();
-        app.add_plugins((
-            MinimalPlugins,
-            vmux_ecs::time::TimePlugin,
-            OperationPlugin,
-            vmux_job::JobsPlugin,
-            CheckoutPlugin,
-        ));
+        let mut app = Self::checkout_app();
         let target = app.world_mut().spawn_empty().id();
         let operation = app
             .world_mut()
@@ -97,39 +100,35 @@ impl CheckoutFixture {
     }
 
     pub(super) fn wait_for_creation(&mut self) {
-        let deadline = Instant::now() + Duration::from_secs(5);
-        loop {
-            self.app.update();
-            if self
-                .repository
-                .path()
-                .join(".git/vmux-checkout-started")
-                .exists()
-            {
-                return;
-            }
-            if let Some(failure) = self.app.world().get::<Failure>(self.operation) {
-                panic!("checkout failed: {}", failure.0);
-            }
-            assert!(Instant::now() < deadline, "Git checkout hook did not start");
-            std::thread::sleep(Duration::from_millis(1));
-        }
+        let marker = self.repository.join(".git/vmux-checkout-started");
+        let operation = self.operation;
+        self.app
+            .drive_until(Duration::from_secs(5), |world| {
+                if let Some(failure) = world.get::<Failure>(operation) {
+                    panic!("checkout failed: {}", failure.0);
+                }
+                marker.exists()
+            })
+            .expect("Git checkout hook did not start");
     }
 
     pub(super) fn finish_creation(&mut self) -> TabWorktreeActivation {
         self.release_creation();
-        let deadline = Instant::now() + Duration::from_secs(5);
-        loop {
-            self.app.update();
-            if let Some(prepared) = self.app.world().get::<PreparedCheckout>(self.operation) {
-                return prepared.activation.clone();
-            }
-            if let Some(failure) = self.app.world().get::<Failure>(self.operation) {
-                panic!("checkout failed: {}", failure.0);
-            }
-            assert!(Instant::now() < deadline, "checkout was not prepared");
-            std::thread::sleep(Duration::from_millis(1));
-        }
+        let operation = self.operation;
+        self.app
+            .drive_until(Duration::from_secs(5), |world| {
+                if let Some(failure) = world.get::<Failure>(operation) {
+                    panic!("checkout failed: {}", failure.0);
+                }
+                world.get::<PreparedCheckout>(operation).is_some()
+            })
+            .expect("checkout was not prepared");
+        self.app
+            .world()
+            .get::<PreparedCheckout>(operation)
+            .unwrap()
+            .activation
+            .clone()
     }
 
     pub(super) fn release_creation(&self) {
@@ -175,68 +174,48 @@ impl CheckoutFixture {
     }
 
     pub(super) fn complete(&mut self) -> OperationState {
-        let deadline = Instant::now() + Duration::from_secs(5);
-        loop {
-            self.app.update();
-            let state = self
-                .app
-                .world()
-                .get::<OperationState>(self.operation)
-                .unwrap();
-            if matches!(
-                state,
-                OperationState::Succeeded | OperationState::Failed | OperationState::Canceled
-            ) {
-                return state.clone();
-            }
-            assert!(
-                Instant::now() < deadline,
-                "checkout did not finish: {state:?}"
-            );
-            std::thread::sleep(Duration::from_millis(1));
-        }
+        let operation = self.operation;
+        self.app
+            .drive_until(Duration::from_secs(5), |world| {
+                matches!(
+                    world.get::<OperationState>(operation),
+                    Some(
+                        OperationState::Succeeded
+                            | OperationState::Failed
+                            | OperationState::Canceled
+                    )
+                )
+            })
+            .expect("checkout did not finish");
+        self.app
+            .world()
+            .get::<OperationState>(operation)
+            .unwrap()
+            .clone()
     }
 
     pub(super) fn wait_for_custody(&mut self) -> PathBuf {
-        let deadline = Instant::now() + Duration::from_secs(5);
-        loop {
-            self.app.update();
-            if self
-                .app
-                .world()
-                .get::<custody::Moved>(self.operation)
-                .is_some()
-            {
-                return self
-                    .app
-                    .world()
-                    .get::<custody::Custody>(self.operation)
-                    .unwrap()
-                    .path
-                    .clone();
-            }
-            assert!(
-                Instant::now() < deadline,
-                "checkout custody move did not complete"
-            );
-            std::thread::sleep(Duration::from_millis(1));
-        }
+        let operation = self.operation;
+        self.app
+            .drive_until(Duration::from_secs(5), |world| {
+                world.get::<custody::Moved>(operation).is_some()
+            })
+            .expect("checkout custody move did not complete");
+        self.app
+            .world()
+            .get::<custody::Custody>(operation)
+            .unwrap()
+            .path
+            .clone()
     }
 
     pub(super) fn wait_for_phase(&mut self, expected: Phase) {
-        let deadline = Instant::now() + Duration::from_secs(5);
-        loop {
-            self.app.update();
-            let progress = self.app.world().get::<Progress>(self.operation).unwrap();
-            if progress.0 == expected {
-                return;
-            }
-            assert!(
-                Instant::now() < deadline,
-                "checkout did not reach the expected cleanup phase"
-            );
-            std::thread::sleep(Duration::from_millis(1));
-        }
+        let operation = self.operation;
+        self.app
+            .drive_until(Duration::from_secs(5), |world| {
+                world.get::<Progress>(operation).unwrap().0 == expected
+            })
+            .expect("checkout did not reach the expected cleanup phase");
     }
 
     pub(super) fn select(&mut self, branch: &str) -> Entity {
@@ -330,15 +309,7 @@ impl CheckoutFixture {
     }
 
     pub(super) fn restart_and_recover(&mut self) {
-        let mut app = App::new();
-        app.add_plugins((
-            MinimalPlugins,
-            vmux_ecs::time::TimePlugin,
-            OperationPlugin,
-            vmux_job::JobsPlugin,
-            CheckoutPlugin,
-        ));
-        self.app = app;
+        self.app = Self::checkout_app();
         let operation = self
             .app
             .world_mut()

@@ -2,28 +2,35 @@ use super::*;
 use crate::{RawNote, RawSnapshot};
 use bevy_ecs::system::RunSystemOnce;
 use vmux_ecs::event::{NoteBlockKind, NoteInline};
+use vmux_test::TestTempDir;
 
 struct GraphFixture {
-    directory: tempfile::TempDir,
+    directory: TestTempDir,
     app: App,
     owner: Entity,
 }
 
 impl GraphFixture {
     fn new() -> Self {
-        let directory = tempfile::tempdir().unwrap();
-        std::fs::create_dir_all(directory.path().join("projects")).unwrap();
-        std::fs::write(directory.path().join("projects/alpha.md"), "---\ntitle: Alpha Project\naliases: [Alpha, A Project]\n---\n\n# Overview\n\nAlpha body ^alpha-block\n").unwrap();
-        std::fs::write(
-            directory.path().join("projects/source.md"),
-            "# Source\n\nSee [[Alpha#Overview|the overview]] and [[Missing Note]].\n",
-        )
-        .unwrap();
-        std::fs::write(
-            directory.path().join("projects/mention.md"),
-            "Alpha Project appears without a link.\n",
-        )
-        .unwrap();
+        let directory = TestTempDir::new("vmux-knowledge-graph").unwrap();
+        directory
+            .write_file(
+                "projects/alpha.md",
+                "---\ntitle: Alpha Project\naliases: [Alpha, A Project]\n---\n\n# Overview\n\nAlpha body ^alpha-block\n",
+            )
+            .unwrap();
+        directory
+            .write_file(
+                "projects/source.md",
+                "# Source\n\nSee [[Alpha#Overview|the overview]] and [[Missing Note]].\n",
+            )
+            .unwrap();
+        directory
+            .write_file(
+                "projects/mention.md",
+                "Alpha Project appears without a link.\n",
+            )
+            .unwrap();
         let mut app = App::new();
         app.add_plugins(KnowledgeGraphPlugin);
         let owner = app

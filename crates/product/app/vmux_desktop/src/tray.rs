@@ -214,9 +214,9 @@ mod tests {
 
     #[test]
     fn tray_menu_uses_custom_ftl_overrides_from_resolved_locale() {
-        let dir = tempfile::tempdir().unwrap();
-        std::fs::write(
-            dir.path().join("en-NZ.ftl"),
+        let dir = vmux_test::TestTempDir::new("vmux-desktop-tray").unwrap();
+        dir.write_file(
+            "en-NZ.ftl",
             "tray-open-window = Custom Open\ntray-quit = Custom Quit\n",
         )
         .unwrap();
@@ -238,11 +238,7 @@ mod tests {
 
         app.world_mut().run_schedule(Update);
 
-        let updates: Vec<_> = app
-            .world_mut()
-            .resource_mut::<Messages<TrayItemUpdate>>()
-            .drain()
-            .collect();
+        let updates = vmux_test::TestAppExt::drain_messages::<TrayItemUpdate>(&mut app);
         assert!(updates.iter().any(|update| {
             update.id == ITEM_TOGGLE && update.label.as_deref() == Some("Custom Open")
         }));
@@ -312,17 +308,11 @@ mod tests {
         app.update();
 
         assert_eq!(
-            app.world_mut()
-                .resource_mut::<Messages<HideAllWindowsRequest>>()
-                .drain()
-                .count(),
+            vmux_test::TestAppExt::drain_messages::<HideAllWindowsRequest>(&mut app).len(),
             1
         );
         assert_eq!(
-            app.world_mut()
-                .resource_mut::<Messages<QuitRequest>>()
-                .drain()
-                .count(),
+            vmux_test::TestAppExt::drain_messages::<QuitRequest>(&mut app).len(),
             1
         );
 
@@ -336,10 +326,7 @@ mod tests {
         app.update();
 
         assert_eq!(
-            app.world_mut()
-                .resource_mut::<Messages<ShowAllWindowsRequest>>()
-                .drain()
-                .count(),
+            vmux_test::TestAppExt::drain_messages::<ShowAllWindowsRequest>(&mut app).len(),
             1
         );
     }

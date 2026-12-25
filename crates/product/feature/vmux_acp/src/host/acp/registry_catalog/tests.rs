@@ -1,3 +1,5 @@
+use vmux_test::TestAppExt;
+
 use super::*;
 use crate::host::acp::{
     AcpInstallJob, AcpInstallKey, AcpInstallOutcome, AcpInstallRequest, AcpInstallResult,
@@ -374,20 +376,13 @@ fn retired_install_keeps_native_ownership_until_completion() {
             .is_none()
     );
     release.send(()).unwrap();
-    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
-    while fixture
+    let job = fixture.job;
+    fixture
         .app
-        .world()
-        .get::<AcpInstallJob>(fixture.job)
-        .is_some()
-    {
-        assert!(
-            std::time::Instant::now() < deadline,
-            "retired native install did not drain"
-        );
-        fixture.app.update();
-        std::thread::sleep(std::time::Duration::from_millis(1));
-    }
+        .drive_until(std::time::Duration::from_secs(5), |world| {
+            world.get::<AcpInstallJob>(job).is_none()
+        })
+        .expect("retired native install did not drain");
     assert!(matches!(
         fixture.app.world().get::<RunState>(fixture.session),
         Some(RunState::Idle)

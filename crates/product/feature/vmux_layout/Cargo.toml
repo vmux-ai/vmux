@@ -40,7 +40,6 @@ host = [
     "dep:raw-window-handle",
     "dep:ron",
     "dep:sha2",
-    "dep:tempfile",
     "dep:uuid",
     "dep:vmux_input",
     "dep:vmux_job",
@@ -69,7 +68,6 @@ ron = { workspace = true, optional = true }
 serde.workspace = true
 serde_json = { workspace = true, optional = true }
 sha2 = { version = "0.10", optional = true }
-tempfile = { version = "3", optional = true }
 uuid = { workspace = true, optional = true }
 vmux_api = { version = "=0.0.35", path = "../../../sdk/vmux_api", optional = true, features = ["product"] }
 vmux_command = { version = "=0.0.35", path = "../vmux_command", default-features = false, optional = true }
@@ -92,8 +90,8 @@ libc = { version = "0.2", optional = true }
 dioxus-html = { version = "=0.7.9", features = ["serialize"] }
 dioxus-ssr = "=0.7.9"
 serde_json.workspace = true
-tempfile = "3"
 tokio.workspace = true
+vmux_test = { version = "=0.0.35", path = "../../../sdk/vmux_test" }
 
 [lints]
 workspace = true

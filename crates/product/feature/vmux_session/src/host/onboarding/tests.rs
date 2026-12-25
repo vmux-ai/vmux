@@ -1,6 +1,7 @@
 use super::*;
 use crate::onboarding::AgentOption;
 use vmux_ecs::profile::{ProjectsDirectory, ProjectsRoot};
+use vmux_test::TestTempDir;
 
 fn load_draft(path: &std::path::Path) -> Draft {
     match std::fs::read(path)
@@ -183,7 +184,7 @@ fn confirmed_choices_are_persisted_once_and_reject_another_session() {
         page: view,
         payload: ChatKeyEntryChanged { requested: true },
     });
-    let directory = tempfile::tempdir().unwrap();
+    let directory = TestTempDir::new("vmux-session-onboarding").unwrap();
     let path = directory.path().join("onboarding.json");
     save_draft(app.world().get::<Draft>(owner).unwrap(), &path).unwrap();
     let restored = load_draft(&path);
@@ -558,7 +559,7 @@ fn existing_workspace_preserves_launcher_and_unfinished_setup_resumes_after_rest
         app.add_plugins(OnboardingPlugin);
         app.update();
         if resume {
-            let directory = tempfile::tempdir().unwrap();
+            let directory = TestTempDir::new("vmux-session-onboarding").unwrap();
             let path = directory.path().join("onboarding.json");
             save_draft(
                 &Draft {
@@ -738,7 +739,7 @@ fn readiness_shortcut_requires_an_attached_runtime() {
 
 #[test]
 fn agent_selection_starts_once_without_task_or_project_input() {
-    let directory = tempfile::tempdir().unwrap();
+    let directory = TestTempDir::new("vmux-session-onboarding").unwrap();
     let mut app = App::new();
     app.add_plugins(OnboardingPlugin);
     app.world_mut().spawn(ProjectsRoot(
@@ -805,7 +806,7 @@ fn agent_selection_starts_once_without_task_or_project_input() {
 
 #[test]
 fn saved_setup_reopens_its_session_without_creating_a_duplicate() {
-    let directory = tempfile::tempdir().unwrap();
+    let directory = TestTempDir::new("vmux-session-onboarding").unwrap();
     let path = directory.path().join("onboarding.json");
     save_draft(
         &Draft {
@@ -858,7 +859,7 @@ fn saved_setup_reopens_its_session_without_creating_a_duplicate() {
 
 #[test]
 fn task_first_records_keep_the_agent_but_do_not_resume_the_work_session() {
-    let directory = tempfile::tempdir().unwrap();
+    let directory = TestTempDir::new("vmux-session-onboarding").unwrap();
     let path = directory.path().join("onboarding.json");
     std::fs::write(&path, r#"{"agent_id":"agent","session_id":"old-work","text":"Build something new","step":"Workspace"}"#).unwrap();
     let migrated = load_draft(&path);

@@ -139,7 +139,7 @@ impl Fixture {
     }
 
     fn roundtrip(&mut self) {
-        let directory = tempfile::tempdir().unwrap();
+        let directory = vmux_test::TestTempDir::new("vmux-session-history").unwrap();
         let path = directory.path().join("history.ron");
         self.app
             .add_plugins((

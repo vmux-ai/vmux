@@ -116,7 +116,7 @@ fn duplicate_session_ids_refuse_events_and_recover_after_removal() {
 
 #[test]
 fn saved_history_is_available_before_replay_and_replaced_without_duplicates() {
-    let dir = tempfile::tempdir().unwrap();
+    let dir = vmux_test::TestTempDir::new("vmux-session-conv").unwrap();
     let path = dir.path().join("conversation.ron");
     let id = SessionId("saved-session".into());
     let messages = vec![

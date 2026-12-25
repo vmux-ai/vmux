@@ -322,7 +322,7 @@ fn a_new_window_gets_its_own_space_and_tab_request() {
 
 #[test]
 fn a_new_window_inherits_its_source_space_settings() {
-    let startup_dir = tempfile::tempdir().unwrap();
+    let startup_dir = vmux_test::TestTempDir::new("vmux-layout-window").unwrap();
     let mut app = App::new();
     app.add_plugins((MinimalPlugins, WindowShellPlugin))
         .insert_resource(test_settings(8.0))
@@ -529,7 +529,7 @@ fn layout_shell_never_asks_cef_for_a_browser() {
 #[test]
 fn default_tab_opens_the_start_page() {
     let _home = HomeEnvGuard::use_temp_home("default-tab");
-    let startup_dir = tempfile::tempdir().unwrap();
+    let startup_dir = vmux_test::TestTempDir::new("vmux-layout-window").unwrap();
     let mut app = App::new();
     app.add_plugins((MinimalPlugins, LayoutSpawnPlugin))
         .add_message::<crate::LauncherDismissRequest>()
@@ -571,7 +571,7 @@ fn default_tab_opens_the_start_page() {
 #[test]
 fn default_tab_stores_workspace_directory() {
     let _home = HomeEnvGuard::use_temp_home("default-tab-workspace");
-    let startup_dir = tempfile::tempdir().unwrap();
+    let startup_dir = vmux_test::TestTempDir::new("vmux-layout-window").unwrap();
     let mut app = App::new();
     app.add_plugins((MinimalPlugins, LayoutSpawnPlugin))
         .add_message::<crate::LauncherDismissRequest>()
@@ -628,7 +628,7 @@ fn default_tab_without_configured_startup_dir_has_no_workspace() {
 
 #[test]
 fn tab_request_with_missing_startup_dir_spawns_without_workspace() {
-    let root = tempfile::tempdir().unwrap();
+    let root = vmux_test::TestTempDir::new("vmux-layout-window").unwrap();
     let mut app = App::new();
     app.add_plugins((MinimalPlugins, LayoutSpawnPlugin))
         .add_message::<crate::LauncherDismissRequest>()
@@ -661,7 +661,7 @@ fn tab_request_with_missing_startup_dir_spawns_without_workspace() {
 
 #[test]
 fn tab_request_keeps_space_active_when_request_was_created() {
-    let startup_dir = tempfile::tempdir().unwrap();
+    let startup_dir = vmux_test::TestTempDir::new("vmux-layout-window").unwrap();
     let mut app = App::new();
     app.add_plugins((MinimalPlugins, LayoutSpawnPlugin))
         .add_message::<crate::LauncherDismissRequest>()
@@ -712,7 +712,7 @@ fn tab_request_keeps_space_active_when_request_was_created() {
 #[test]
 fn cold_start_seeds_exactly_one_default_tab() {
     let _home = HomeEnvGuard::use_temp_home("cold-start-one-tab");
-    let startup_dir = tempfile::tempdir().unwrap();
+    let startup_dir = vmux_test::TestTempDir::new("vmux-layout-window").unwrap();
     let mut app = App::new();
     app.add_plugins((MinimalPlugins, LayoutSpawnPlugin))
         .add_message::<crate::LauncherDismissRequest>()
@@ -750,7 +750,7 @@ fn cold_start_seeds_exactly_one_default_tab() {
 #[test]
 fn default_tab_adopts_existing_space_when_none_active() {
     let _home = HomeEnvGuard::use_temp_home("default-tab-adopts-space");
-    let startup_dir = tempfile::tempdir().unwrap();
+    let startup_dir = vmux_test::TestTempDir::new("vmux-layout-window").unwrap();
     let mut app = App::new();
     app.add_plugins((MinimalPlugins, LayoutSpawnPlugin))
         .add_message::<crate::LauncherDismissRequest>()
@@ -855,7 +855,7 @@ fn window_geometry_round_trips_position_size_fullscreen() {
 #[test]
 fn cold_start_seeds_default_tab_for_window_parented_space() {
     let _home = HomeEnvGuard::use_temp_home("cold-start-window-parented-space");
-    let startup_dir = tempfile::tempdir().unwrap();
+    let startup_dir = vmux_test::TestTempDir::new("vmux-layout-window").unwrap();
     let mut app = App::new();
     app.add_plugins((MinimalPlugins, WindowLayoutPlugin))
         .add_message::<crate::LauncherDismissRequest>()

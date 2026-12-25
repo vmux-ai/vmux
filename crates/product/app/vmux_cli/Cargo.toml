@@ -76,7 +76,7 @@ plist = "1"
 serde_json = { workspace = true }
 assert_cmd = "2"
 predicates = "3"
-tempfile = "3"
+vmux_test = { version = "=0.0.35", path = "../../../sdk/vmux_test" }
 semver = "1"
 toml = { workspace = true }
 

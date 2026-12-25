@@ -73,7 +73,7 @@ mod tests {
 
     #[test]
     fn navigator_navigates_miller_columns_previews_files_and_picks_directories() {
-        let dir = tempfile::tempdir().unwrap();
+        let dir = vmux_test::TestTempDir::new("vmux-tui-nav").unwrap();
         let sub = dir.path().join("alpha");
         fs::create_dir_all(&sub).unwrap();
         fs::write(sub.join("notes.txt"), "hello miller\nsecond line\n").unwrap();
@@ -129,7 +129,7 @@ mod tests {
 
     #[test]
     fn navigator_handles_multibyte_chunks_and_consumes_csi_in_filter() {
-        let dir = tempfile::tempdir().unwrap();
+        let dir = vmux_test::TestTempDir::new("vmux-tui-nav").unwrap();
         fs::create_dir_all(dir.path().join("alpha")).unwrap();
         fs::create_dir_all(dir.path().join("beta")).unwrap();
 
@@ -167,7 +167,7 @@ mod tests {
 
     #[test]
     fn navigator_decodes_kitty_csi_u_and_preserves_filtered_selection_on_hidden_toggle() {
-        let dir = tempfile::tempdir().unwrap();
+        let dir = vmux_test::TestTempDir::new("vmux-tui-nav").unwrap();
         fs::write(dir.path().join(".dotfile"), "hidden").unwrap();
         fs::write(dir.path().join("alpha.txt"), "a").unwrap();
         fs::write(dir.path().join("beta.txt"), "b").unwrap();

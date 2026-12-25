@@ -4,10 +4,11 @@ use serde_json::json;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 use vmux_ecs::Active;
+use vmux_test::{TestAppExt, TestTempDir};
 
 struct Fixture {
     app: App,
-    directory: tempfile::TempDir,
+    directory: TestTempDir,
     path: PathBuf,
     file: Entity,
     next: u64,
@@ -15,10 +16,10 @@ struct Fixture {
 
 impl Fixture {
     fn new(content: Option<&str>) -> Self {
-        let directory = tempfile::tempdir().unwrap();
-        let path = directory.path().join("approvals.ron");
+        let directory = TestTempDir::new("vmux-acp-approval").unwrap();
+        let path = directory.join("approvals.ron");
         if let Some(content) = content {
-            std::fs::write(&path, content).unwrap();
+            directory.write_file("approvals.ron", content).unwrap();
         }
         let mut value = Self {
             app: App::new(),
@@ -28,10 +29,14 @@ impl Fixture {
             next: 0,
         };
         value.install();
-        value.wait(|fixture| {
-            let file = fixture.app.world().get::<File>(fixture.file).unwrap();
-            file.loaded || file.read_failed
-        });
+        let file_entity = value.file;
+        value
+            .app
+            .drive_until(Duration::from_secs(8), |world| {
+                let file = world.get::<File>(file_entity).unwrap();
+                file.loaded || file.read_failed
+            })
+            .expect("approval production workflow did not settle");
         value
     }
 

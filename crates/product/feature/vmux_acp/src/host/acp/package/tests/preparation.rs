@@ -3,7 +3,7 @@ use super::*;
 #[test]
 fn removing_a_package_preserves_foreign_or_replaced_bin_entries() {
     for replacement in ["owned", "relative", "foreign", "file"] {
-        let directory = tempfile::tempdir().unwrap();
+        let directory = TestTempDir::new("vmux-acp-remove").unwrap();
         let store = PackageStore::at(directory.path());
         let foo = PackageName::parse("foo").unwrap();
         let bar = PackageName::parse("bar").unwrap();
@@ -57,15 +57,10 @@ fn removing_a_package_preserves_foreign_or_replaced_bin_entries() {
                 },
             ))
             .id();
-        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(3);
-        while app.world().get::<Released>(operation).is_none() {
-            app.update();
-            assert!(
-                std::time::Instant::now() < deadline,
-                "package removal did not drain"
-            );
-            std::thread::sleep(std::time::Duration::from_millis(1));
-        }
+        app.drive_until(Duration::from_secs(3), |world| {
+            world.get::<Released>(operation).is_some()
+        })
+        .expect("package removal did not drain");
         assert!(app.world().get::<Removed>(operation).unwrap().0.is_ok());
         assert!(!store.package_dir(&foo).exists());
         assert_eq!(
@@ -415,18 +410,10 @@ fn canceled_download_keeps_its_staging_and_lease_until_native_io_drains() {
             .world_mut()
             .entity_mut(fixture.operation)
             .insert(OperationTarget::new(owner));
-        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
-        loop {
-            fixture.app.update();
-            if entered.try_recv().is_ok() {
-                break;
-            }
-            assert!(
-                std::time::Instant::now() < deadline,
-                "download did not start"
-            );
-            std::thread::sleep(std::time::Duration::from_millis(1));
-        }
+        fixture
+            .app
+            .drive_until(Duration::from_secs(5), |_| entered.try_recv().is_ok())
+            .expect("download did not start");
         let staging = fixture
             .app
             .world()
@@ -466,18 +453,12 @@ fn canceled_download_keeps_its_staging_and_lease_until_native_io_drains() {
             },
         )
         .unwrap();
-        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
-        loop {
-            fixture.app.update();
-            if native_entered.try_recv().is_ok() {
-                break;
-            }
-            assert!(
-                std::time::Instant::now() < deadline,
-                "native hold did not start"
-            );
-            std::thread::sleep(std::time::Duration::from_millis(1));
-        }
+        fixture
+            .app
+            .drive_until(Duration::from_secs(5), |_| {
+                native_entered.try_recv().is_ok()
+            })
+            .expect("native hold did not start");
         let removal = fixture
             .app
             .world_mut()
@@ -544,15 +525,12 @@ fn canceled_download_keeps_its_staging_and_lease_until_native_io_drains() {
                     .is_none()
             );
         }
-        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
-        while fixture.app.world().get::<Released>(removal).is_none() {
-            fixture.app.update();
-            assert!(
-                std::time::Instant::now() < deadline,
-                "queued removal did not drain"
-            );
-            std::thread::sleep(std::time::Duration::from_millis(1));
-        }
+        fixture
+            .app
+            .drive_until(Duration::from_secs(5), |world| {
+                world.get::<Released>(removal).is_some()
+            })
+            .expect("queued removal did not drain");
         assert!(fixture.app.world().get::<Lease>(removal).is_none());
     }
 }

@@ -6,6 +6,7 @@ use vmux_ecs::event::InstallPhase;
 use vmux_ecs::profile::{ActiveProfile, Profile, ProfileDirectories, ProfilePaths};
 use vmux_ecs::service::ServiceConnected;
 use vmux_session::{AgentId, RunState, Session, SessionId};
+use vmux_test::{TestAppExt, TestTempDir};
 
 #[test]
 fn catalog_command_rejects_package_runners() {
@@ -264,10 +265,10 @@ fn deliver_injects_resolved_profile_and_project_mcp_servers_into_spawn_request()
         }
     }
 
-    let dir = tempfile::tempdir().unwrap();
-    let paths = ProfilePaths::at(Profile::named("test"), dir.path().join("data"));
-    let repo = dir.path().join("repo");
-    std::fs::create_dir_all(repo.join(".git")).unwrap();
+    let dir = TestTempDir::new("vmux-acp-install").unwrap();
+    let paths = ProfilePaths::at(Profile::named("test"), dir.join("data"));
+    let repo = dir.join("repo");
+    dir.create_dir("repo/.git").unwrap();
 
     let mut app = App::new();
     app.init_resource::<vmux_tool::McpRegistryInstalled>()
@@ -323,23 +324,13 @@ fn deliver_injects_resolved_profile_and_project_mcp_servers_into_spawn_request()
         ))
         .id();
 
-    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
-    let request = loop {
-        app.update();
-        let mut requests = app
-            .world_mut()
-            .resource_mut::<Messages<ServiceRequest>>()
-            .drain()
-            .collect::<Vec<_>>();
-        if let Some(request) = requests.pop() {
-            break request;
-        }
-        assert!(
-            std::time::Instant::now() < deadline,
-            "ACP deliver did not emit SpawnAcpAgent after MCP resolution"
-        );
-        std::thread::sleep(std::time::Duration::from_millis(1));
-    };
+    app.drive_until(std::time::Duration::from_secs(5), |world| {
+        world
+            .get_resource::<Messages<ServiceRequest>>()
+            .is_some_and(|messages| !messages.is_empty())
+    })
+    .expect("ACP deliver did not emit SpawnAcpAgent after MCP resolution");
+    let request = app.drain_messages::<ServiceRequest>().pop().unwrap();
     let vmux_api::protocol::ClientMessage::SpawnAcpAgentWithMcp(spawn) = request.0 else {
         panic!("expected SpawnAcpAgentWithMcp");
     };

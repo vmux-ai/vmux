@@ -1,25 +1,11 @@
-use std::sync::Arc;
-use std::task::{Wake, Waker};
 use std::time::Duration;
 
-use vmux_ecs::JobWake;
 use vmux_ecs::profile::{ActiveProfile, Profile, ProfileDirectories, ProfilePaths};
+use vmux_test::{TestJobWake, TestTempDir};
 
 use super::super::registry::{BinaryTarget, Distribution, PackageDist};
 use super::*;
 use vmux_artifact::package_path::Sha256Digest;
-
-struct WakeChannel(std::sync::mpsc::Sender<()>);
-
-impl Wake for WakeChannel {
-    fn wake(self: Arc<Self>) {
-        let _ = self.0.send(());
-    }
-
-    fn wake_by_ref(self: &Arc<Self>) {
-        let _ = self.0.send(());
-    }
-}
 
 struct ShortGate {
     release: std::sync::mpsc::Sender<()>,
@@ -57,7 +43,7 @@ impl Drop for ShortGate {
 
 struct Fixture {
     app: App,
-    directory: tempfile::TempDir,
+    directory: TestTempDir,
     agent: Entity,
     catalog: Entity,
     profile: Entity,
@@ -68,7 +54,7 @@ struct Fixture {
 #[cfg(test)]
 impl Fixture {
     fn new() -> Self {
-        let directory = tempfile::tempdir().unwrap();
+        let directory = TestTempDir::new("vmux-acp-installed").unwrap();
         let paths = ProfilePaths::at(Profile::named("test"), directory.path().join("data"));
         let agents = paths.agents();
         let target = match (std::env::consts::OS, std::env::consts::ARCH) {
@@ -127,14 +113,13 @@ impl Fixture {
         app.insert_resource(runtime)
             .add_message::<vmux_ecs::agent::SwapStackSession>()
             .add_message::<vmux_ecs::service::ServiceRequest>();
-        let (sender, wakes) = std::sync::mpsc::channel();
-        app.insert_resource(JobWake(Waker::from(Arc::new(WakeChannel(sender)))))
-            .add_plugins((
-                vmux_tool::io::ObservationIoPlugin,
-                vmux_artifact::activation::PackageActivationPlugin,
-                super::super::install::InstallPlugin,
-                InstalledPlugin,
-            ));
+        let (wake, wakes) = TestJobWake::channel(64);
+        app.insert_resource(wake).add_plugins((
+            vmux_tool::io::ObservationIoPlugin,
+            vmux_artifact::activation::PackageActivationPlugin,
+            super::super::install::InstallPlugin,
+            InstalledPlugin,
+        ));
         let profile = app
             .world_mut()
             .spawn((

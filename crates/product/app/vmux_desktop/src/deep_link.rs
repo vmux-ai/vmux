@@ -155,25 +155,10 @@ fn dispatch(
 
 #[cfg(test)]
 mod tests {
-    use std::sync::Arc;
-    use std::sync::atomic::{AtomicUsize, Ordering};
-    use std::task::{Wake, Waker};
-
     use bevy::ecs::schedule::{NodeId, Schedules};
+    use vmux_test::TestJobWake;
 
     use super::*;
-
-    struct WakeCounter(AtomicUsize);
-
-    impl Wake for WakeCounter {
-        fn wake(self: Arc<Self>) {
-            self.0.fetch_add(1, Ordering::SeqCst);
-        }
-
-        fn wake_by_ref(self: &Arc<Self>) {
-            self.0.fetch_add(1, Ordering::SeqCst);
-        }
-    }
 
     #[derive(Resource, Default)]
     struct CapturedDeepLinks(Vec<DeepLinkIntent>);
@@ -222,8 +207,8 @@ mod tests {
     #[test]
     fn queues_cold_start_deep_link_until_primary_window_is_ready() {
         let mut app = test_app();
-        let wakes = Arc::new(WakeCounter(AtomicUsize::new(0)));
-        app.insert_resource(JobWake(Waker::from(Arc::clone(&wakes))));
+        let (job_wake, wakes) = TestJobWake::channel(16);
+        app.insert_resource(job_wake);
         app.world_mut()
             .resource_mut::<Messages<ExternalUrlOpened>>()
             .write(ExternalUrlOpened(
@@ -237,7 +222,7 @@ mod tests {
                 .count(),
             1
         );
-        assert_eq!(wakes.0.load(Ordering::SeqCst), 0);
+        assert!(wakes.try_recv().is_err());
 
         app.world_mut().spawn(PrimaryWindow);
         app.update();
@@ -258,7 +243,7 @@ mod tests {
                 .count(),
             0
         );
-        assert_eq!(wakes.0.load(Ordering::SeqCst), 1);
+        assert_eq!(wakes.try_iter().count(), 1);
         let received = &app.world().resource::<CapturedDeepLinks>().0;
         assert_eq!(
             received,
@@ -339,8 +324,8 @@ mod tests {
     #[test]
     fn bridge_deep_link_accepts_trusted_origin_and_rejects_untrusted_origins() {
         let mut app = test_app();
-        let wakes = Arc::new(WakeCounter(AtomicUsize::new(0)));
-        app.insert_resource(JobWake(Waker::from(Arc::clone(&wakes))));
+        let (job_wake, wakes) = TestJobWake::channel(16);
+        app.insert_resource(job_wake);
         app.world_mut().spawn(PrimaryWindow);
         app.world_mut().spawn(BridgeOrigin("vmux.ai"));
 
@@ -398,7 +383,7 @@ mod tests {
             },
         });
         app.update();
-        assert_eq!(wakes.0.load(Ordering::SeqCst), 0);
+        assert!(wakes.try_recv().is_err());
         assert!(app.world().resource::<CapturedDeepLinks>().0.is_empty());
 
         app.world_mut().trigger(Receive {
@@ -409,7 +394,7 @@ mod tests {
             },
         });
         app.update();
-        assert!(wakes.0.load(Ordering::SeqCst) >= 1);
+        assert!(wakes.try_iter().count() >= 1);
         assert_eq!(
             app.world().resource::<CapturedDeepLinks>().0,
             vec![DeepLinkIntent::RunPrompt {

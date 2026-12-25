@@ -554,7 +554,7 @@ mod tests {
 
     #[test]
     fn command_bar_video_attachment_remains_fetchable_after_drain() {
-        let directory = tempfile::tempdir().unwrap();
+        let directory = vmux_test::TestTempDir::new("vmux-session-attach").unwrap();
         let path = directory.path().join("clip.mp4");
         std::fs::write(&path, b"0123456789").unwrap();
         let path_str = path.to_string_lossy().into_owned();
