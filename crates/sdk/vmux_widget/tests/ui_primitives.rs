@@ -4,7 +4,7 @@ use bevy_app::App;
 use bevy_ecs::prelude::*;
 use vmux_ecs::time::Clock;
 use vmux_ecs::{Active, Order};
-use vmux_ui::widgets::{
+use vmux_widget::{
     KanbanCardEntry, KanbanCardOrder, KanbanMoveCardRequest, KanbanPlugin, PaletteCloseRequest,
     PaletteOpenRequest, PalettePlugin, PaletteQueryRequest, PaletteState, PaletteStepDirection,
     PaletteStepSelectionRequest, SplitPaneKey, SplitPlugin, SplitRatio, SplitResetRequest,

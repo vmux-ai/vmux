@@ -31,11 +31,7 @@ pub mod motion;
 pub mod ime;
 pub mod matrix_rain;
 
-#[cfg(feature = "nav")]
-pub mod nav;
 pub mod navigation;
-#[cfg(feature = "widgets")]
-pub mod widgets;
 
 pub mod prompt_ghost;
 pub mod prompt_recall;

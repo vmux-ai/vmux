@@ -140,6 +140,7 @@ vmux_syntax = { version = "=0.0.35", path = "crates/sdk/vmux_syntax" }
 vmux_tray = { version = "=0.0.35", path = "crates/sdk/vmux_tray" }
 vmux_typegen = { version = "=0.0.35", path = "crates/sdk/vmux_typegen" }
 vmux_update = { version = "=0.0.35", path = "crates/sdk/vmux_update" }
+vmux_widget = { version = "=0.0.35", path = "crates/sdk/vmux_widget" }
 
 [profile.dev]
 opt-level = 1

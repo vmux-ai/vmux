@@ -12,14 +12,10 @@ categories = ["gui", "internationalization"]
 exclude = ["dist/", "src/**/*.stories.ron"]
 [features]
 default = []
-product = ["vmux_api/product", "vmux_ecs?/product", "vmux_i18n/product"]
-nav = ["dep:bevy_app", "dep:bevy_ecs", "dep:vmux_ecs"]
-widgets = ["dep:bevy_app", "dep:bevy_ecs", "dep:vmux_ecs"]
+product = ["vmux_api/product", "vmux_i18n/product"]
 
 [dependencies]
 base64 = "0.22"
-bevy_app = { workspace = true, optional = true }
-bevy_ecs = { workspace = true, optional = true }
 dioxus = { workspace = true }
 rkyv = { workspace = true }
 serde = { workspace = true }
@@ -28,7 +24,6 @@ tracing = "0.1"
 unic-langid = { workspace = true }
 url = { workspace = true }
 vmux_api = { version = "=0.0.35", path = "../vmux_api" }
-vmux_ecs = { version = "=0.0.35", path = "../vmux_ecs", features = ["contracts"], optional = true }
 vmux_i18n = { version = "=0.0.35", path = "../vmux_i18n" }
 vmux_markdown = { version = "=0.0.35", path = "../vmux_markdown" }
 
@@ -51,12 +46,3 @@ workspace = true
 [dev-dependencies]
 dioxus-html = { version = "0.7.9", features = ["serialize"] }
 dioxus-ssr = "0.7.9"
-vmux_api = { version = "=0.0.35", path = "../vmux_api", features = ["bevy"] }
-
-[[test]]
-name = "form"
-required-features = ["widgets"]
-
-[[test]]
-name = "ui_primitives"
-required-features = ["widgets"]

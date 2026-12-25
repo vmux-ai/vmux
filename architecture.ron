@@ -96,6 +96,20 @@
             allow_optional: false,
             retired: true,
         ),
+        (
+            rule_id: "ui_no_bevy_or_widget_deps",
+            from_crate: Some("vmux_ui"),
+            deny_crates: ["bevy_app", "bevy_ecs", "vmux_ecs", "vmux_widget"],
+            allow_optional: false,
+            retired: true,
+        ),
+        (
+            rule_id: "widget_no_dioxus_or_ui_deps",
+            from_crate: Some("vmux_widget"),
+            deny_crates: ["dioxus", "vmux_ui"],
+            allow_optional: false,
+            retired: true,
+        ),
     ],
     architecture_rules: [
         ForbidCfgFeatures((
