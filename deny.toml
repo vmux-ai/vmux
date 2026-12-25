@@ -32,9 +32,9 @@ deny = [
     { crate = "openssl", reason = "Use rustls (ring) instead of OpenSSL" },
     { crate = "openssl-sys", reason = "Use rustls (ring) instead of OpenSSL" },
     { crate = "native-tls", reason = "Use rustls (ring) instead of native-tls" },
+    { crate = "objc", reason = "Use objc2 (0.6) instead of legacy objc 0.2" },
 ]
 skip = [
-    { crate = "bit-vec@0.8", reason = "fancy-regex 0.14 / bit-set 0.8 via syntect alongside yasna 0.6" },
     { crate = "bitflags@1", reason = "portable-pty 0.9, lsp-types 0.97, fluent-uri 0.1, core-graphics 0.23" },
     { crate = "block2@0.5", reason = "winit 0.30 (bevy_winit 0.20) and accesskit_macos 0.26" },
     { crate = "cfg_aliases@0.1", reason = "nix 0.28 via portable-pty 0.9" },
@@ -84,7 +84,6 @@ skip = [
 ]
 skip-tree = [
     { crate = "kuchikiki@0.8.8-speedreader", reason = "wry 0.53 Android-only HTML parser subtree" },
-    { crate = "postcard@1.1", reason = "patched bevy_world_serialization dev-dependency subtree" },
     { crate = "windows@0.61", reason = "wry 0.53 Windows WebView2 subtree (workspace targets windows 0.62)" },
     { crate = "windows-core@0.61", reason = "wry 0.53 Windows WebView2 subtree (workspace targets windows 0.62)" },
     { crate = "windows-sys@<=0.60", reason = "transitive windows-sys 0.45/0.52/0.59/0.60 from jni 0.21, ring 0.17, winit 0.30, alacritty_terminal 0.26, quinn-udp 0.5" },

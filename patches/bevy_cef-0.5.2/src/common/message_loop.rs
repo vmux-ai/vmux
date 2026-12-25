@@ -813,53 +813,54 @@ mod cef_pump_timer {
 
 #[cfg(target_os = "macos")]
 mod macos {
-    use core::sync::atomic::AtomicBool;
-    use objc::runtime::{Class, Object, Sel};
-    use objc::{sel, sel_impl};
-    use std::os::raw::c_char;
-    use std::os::raw::c_void;
-    use std::sync::atomic::Ordering;
+    use core::sync::atomic::{AtomicBool, Ordering};
+    use objc2::runtime::{AnyClass, AnyObject, Bool, Sel};
+    use objc2::sel;
+    use std::os::raw::{c_char, c_void};
 
     unsafe extern "C" {
         fn class_addMethod(
-            cls: *const Class,
+            cls: *const AnyClass,
             name: Sel,
             imp: *const c_void,
             types: *const c_char,
-        ) -> bool;
+        ) -> Bool;
     }
 
     static IS_HANDLING_SEND_EVENT: AtomicBool = AtomicBool::new(false);
 
-    extern "C" fn is_handling_send_event(_: &Object, _: Sel) -> bool {
-        IS_HANDLING_SEND_EVENT.load(Ordering::Relaxed)
+    extern "C" fn is_handling_send_event(_: *const AnyObject, _: Sel) -> Bool {
+        Bool::new(IS_HANDLING_SEND_EVENT.load(Ordering::Relaxed))
     }
 
-    extern "C" fn set_handling_send_event(_: &Object, _: Sel, flag: bool) {
-        IS_HANDLING_SEND_EVENT.swap(flag, Ordering::Relaxed);
+    extern "C" fn set_handling_send_event(_: *const AnyObject, _: Sel, flag: Bool) {
+        IS_HANDLING_SEND_EVENT.swap(flag.as_bool(), Ordering::Relaxed);
     }
 
     pub fn install_cef_app_protocol() {
         unsafe {
-            let cls = Class::get("NSApplication").expect("NSApplication クラスが見つかりません");
+            let cls = AnyClass::get(c"NSApplication").expect("NSApplication class not found");
             let sel_name = sel!(isHandlingSendEvent);
             let success = class_addMethod(
-                cls as *const _,
+                cls as *const AnyClass,
                 sel_name,
                 is_handling_send_event as *const c_void,
-                c"c@:".as_ptr() as *const c_char,
+                c"c@:".as_ptr(),
             );
-            assert!(success, "メソッド追加に失敗しました");
+            assert!(
+                success.as_bool(),
+                "Failed to add isHandlingSendEvent to NSApplication"
+            );
 
             let sel_set = sel!(setHandlingSendEvent:);
             let success2 = class_addMethod(
-                cls as *const _,
+                cls as *const AnyClass,
                 sel_set,
                 set_handling_send_event as *const c_void,
-                c"v@:c".as_ptr() as *const c_char,
+                c"v@:c".as_ptr(),
             );
             assert!(
-                success2,
+                success2.as_bool(),
                 "Failed to add setHandlingSendEvent: to NSApplication"
             );
         }

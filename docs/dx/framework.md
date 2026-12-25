@@ -54,6 +54,6 @@ Use `vmux_sdk` for external pure-Rust applications that want the publishable `MI
 
 During `0.0.x` and `0.1.x`, keep every `vmux_*` dependency on the exact same release version (or exact reviewed `main` commit before crates.io publication). Mixing revisions can produce incompatible ECS types even when their names match. The supported Bevy minor is `0.20`; any Bevy minor upgrade bumps the SDK minor version (`0.x`). Breaking changes may occur between `0.1.x` minor releases until `1.0.0`, while patch releases (`0.1.y`) preserve API compatibility within the same Bevy minor.
 
-Root `[patch.crates-io]` entries (`bevy_cef*`, `bevy_window-0.20.1`, `bevy_world_serialization-0.20.1`) are workspace-only optimizations for the Vmux desktop product: CEF is isolated to `vmux_browser` / `vmux_ecs/cef`, and external SDK consumers compile directly against upstream crates.io releases of `bevy_window` and `bevy_world_serialization`.
+Root `[patch.crates-io]` overrides (`bevy_window-0.20.1`) and vendored CEF runtime crates (`vmux_cef`) are workspace-only concerns for the Vmux desktop product: CEF is isolated to `vmux_browser` / `vmux_ecs/cef`, and external SDK consumers compile directly against upstream crates.io releases of `bevy_window` and `bevy_world_serialization`. See [Dependencies and vendored patches](dependencies.md) for the full patch inventory and upgrade checklist.
 
 Store schemas belong to their features. Keep reflected names stable, version persisted contracts, and provide a migration or explicit refusal before accepting incompatible data.
