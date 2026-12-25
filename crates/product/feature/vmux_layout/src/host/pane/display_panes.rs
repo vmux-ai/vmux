@@ -19,20 +19,25 @@ pub(super) struct DisplayPanesTimeout;
 
 impl Plugin for DisplayPanesPlugin {
     fn build(&self, app: &mut App) {
-        app.add_plugins(DeadlinePlugin::<DisplayPanesTimeout>::default())
-            .add_message::<KeyboardInput>()
-            .add_message::<DisplayPanesRequest>()
-            .add_message::<SelectPaneIndexRequest>()
-            .add_message::<DismissDisplayPanesRequest>()
-            .add_message::<crate::SelectRequest>()
-            .add_systems(
-                Update,
-                (open, select_by_index, handle_keyboard, dismiss_or_expire)
-                    .chain()
-                    .in_set(LayoutRequestSet::Handle)
-                    .before(crate::PaneSet::Select),
-            )
-            .add_observer(on_timeout);
+        app.add_plugins((
+            DeadlinePlugin::<DisplayPanesTimeout>::default(),
+            vmux_command::CommandMessagePlugin {
+                registrations: &[DisplayPanesRequest::COMMAND_MESSAGE],
+            },
+        ))
+        .add_message::<KeyboardInput>()
+        .add_message::<DisplayPanesRequest>()
+        .add_message::<SelectPaneIndexRequest>()
+        .add_message::<DismissDisplayPanesRequest>()
+        .add_message::<crate::SelectRequest>()
+        .add_systems(
+            Update,
+            (open, select_by_index, handle_keyboard, dismiss_or_expire)
+                .chain()
+                .in_set(LayoutRequestSet::Handle)
+                .before(crate::PaneSet::Select),
+        )
+        .add_observer(on_timeout);
     }
 }
 

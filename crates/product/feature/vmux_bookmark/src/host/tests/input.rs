@@ -100,6 +100,9 @@ fn command_id_dispatches_the_typed_bookmark_folder_request() {
         vmux_feature::RegistryPlugin,
         FeaturePlugin::<crate::Feature>::default(),
         vmux_command::CommandRuntimePlugin,
+        vmux_command::CommandMessagePlugin {
+            registrations: &[CreateFolderRequest::COMMAND_MESSAGE],
+        },
     ))
     .add_message::<CreateFolderRequest>();
     let caller = app.world_mut().spawn_empty().id();

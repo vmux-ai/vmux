@@ -9,9 +9,12 @@ pub(super) struct SynchronizePanesPlugin;
 
 impl Plugin for SynchronizePanesPlugin {
     fn build(&self, app: &mut App) {
-        app.register_stored::<SynchronizePanes>()
-            .add_message::<ToggleSynchronizePanesRequest>()
-            .add_systems(Update, toggle.in_set(LayoutRequestSet::Handle));
+        app.add_plugins(vmux_command::CommandMessagePlugin {
+            registrations: &[ToggleSynchronizePanesRequest::COMMAND_MESSAGE],
+        })
+        .register_stored::<SynchronizePanes>()
+        .add_message::<ToggleSynchronizePanesRequest>()
+        .add_systems(Update, toggle.in_set(LayoutRequestSet::Handle));
     }
 }
 

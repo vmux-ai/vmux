@@ -11,12 +11,21 @@ pub(super) struct SpaceNavigationPlugin;
 
 impl Plugin for SpaceNavigationPlugin {
     fn build(&self, app: &mut App) {
-        app.add_plugins(PipelinePlugin)
-            .add_message::<SpaceLastRequest>()
-            .add_message::<SpaceCyclePrevRequest>()
-            .add_message::<SpaceCycleNextRequest>()
-            .add_systems(Update, (select_last, cycle).in_set(DomainSet::Domain))
-            .add_systems(PostUpdate, track_last_active);
+        app.add_plugins((
+            PipelinePlugin,
+            vmux_command::CommandMessagePlugin {
+                registrations: &[
+                    SpaceLastRequest::COMMAND_MESSAGE,
+                    SpaceCyclePrevRequest::COMMAND_MESSAGE,
+                    SpaceCycleNextRequest::COMMAND_MESSAGE,
+                ],
+            },
+        ))
+        .add_message::<SpaceLastRequest>()
+        .add_message::<SpaceCyclePrevRequest>()
+        .add_message::<SpaceCycleNextRequest>()
+        .add_systems(Update, (select_last, cycle).in_set(DomainSet::Domain))
+        .add_systems(PostUpdate, track_last_active);
     }
 }
 

@@ -96,8 +96,9 @@ fn registration_tokens(
         return TokenStream::new();
     }
     quote! {
-        ::vmux_command::__private::inventory::submit! {
-            ::vmux_command::__private::CommandMessageRegistration::of_ids::<#ident, #owner>(&[#(#ids),*])
+        impl #ident {
+            pub const COMMAND_MESSAGE: ::vmux_command::CommandMessageRegistration =
+                ::vmux_command::CommandMessageRegistration::of_ids::<#ident, #owner>(&[#(#ids),*]);
         }
     }
 }
@@ -180,10 +181,6 @@ pub(super) fn expand_unit_binding(
             fn for_command(id: &str) -> ::core::option::Option<Self> {
                 (id == #id).then_some(Self)
             }
-        }
-
-        ::vmux_command::__private::inventory::submit! {
-            ::vmux_command::CommandBindingRegistration::of::<#ident #type_generics, #owner>(::core::option::Option::Some(#id))
         }
 
         impl #impl_generics ::vmux_feature::FeatureCommandBinding for #ident #type_generics #where_clause {

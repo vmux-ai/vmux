@@ -22,28 +22,36 @@ pub(crate) struct PasteBufferPlugin;
 
 impl Plugin for PasteBufferPlugin {
     fn build(&self, app: &mut App) {
-        app.init_resource::<PasteBufferSequence>()
-            .add_message::<PushPasteBuffer>()
-            .add_message::<PasteBufferRequest>()
-            .add_message::<ChooseBufferRequest>()
-            .add_message::<ListBuffersRequest>()
-            .add_message::<DeleteBufferRequest>()
-            .add_message::<PasteBufferEntityRequest>()
-            .add_message::<DeletePasteBufferEntityRequest>()
-            .add_message::<BufferPickerOpenRequested>()
-            .add_message::<TerminalClipboardWrite>()
-            .add_systems(Startup, spawn_stack_root)
-            .add_systems(
-                Update,
-                (
-                    (push, ApplyDeferred, apply_selected, remove, open_picker)
-                        .chain()
-                        .in_set(DomainSet::Domain),
-                    apply_osc52_clipboard.after(ServiceMessageSet),
-                ),
-            )
-            .add_observer(contribute)
-            .add_observer(activate);
+        app.add_plugins(vmux_command::CommandMessagePlugin {
+            registrations: &[
+                PasteBufferRequest::COMMAND_MESSAGE,
+                ChooseBufferRequest::COMMAND_MESSAGE,
+                ListBuffersRequest::COMMAND_MESSAGE,
+                DeleteBufferRequest::COMMAND_MESSAGE,
+            ],
+        })
+        .init_resource::<PasteBufferSequence>()
+        .add_message::<PushPasteBuffer>()
+        .add_message::<PasteBufferRequest>()
+        .add_message::<ChooseBufferRequest>()
+        .add_message::<ListBuffersRequest>()
+        .add_message::<DeleteBufferRequest>()
+        .add_message::<PasteBufferEntityRequest>()
+        .add_message::<DeletePasteBufferEntityRequest>()
+        .add_message::<BufferPickerOpenRequested>()
+        .add_message::<TerminalClipboardWrite>()
+        .add_systems(Startup, spawn_stack_root)
+        .add_systems(
+            Update,
+            (
+                (push, ApplyDeferred, apply_selected, remove, open_picker)
+                    .chain()
+                    .in_set(DomainSet::Domain),
+                apply_osc52_clipboard.after(ServiceMessageSet),
+            ),
+        )
+        .add_observer(contribute)
+        .add_observer(activate);
     }
 }
 

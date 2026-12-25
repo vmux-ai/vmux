@@ -16,7 +16,11 @@ pub(super) struct BreakPanePlugin;
 
 impl Plugin for BreakPanePlugin {
     fn build(&self, app: &mut App) {
-        app.add_message::<BreakPaneRequest>().add_systems(
+        app.add_plugins(vmux_command::CommandMessagePlugin {
+            registrations: &[BreakPaneRequest::COMMAND_MESSAGE],
+        })
+        .add_message::<BreakPaneRequest>()
+        .add_systems(
             Update,
             extract
                 .in_set(LayoutRequestSet::Handle)

@@ -3,13 +3,21 @@ use bevy_ecs::prelude::{Added, Commands, Component, Entity, IntoScheduleConfigs,
 use serde::Deserialize;
 use vmux_api::protocol::{AgentPayload, AgentRequest};
 use vmux_ecs::{ProcessAnchor, ToolCallSet};
-use vmux_tool::ToolQuery;
+use vmux_tool::{ToolInputPlugin, ToolQuery};
 
 pub(super) struct ObserveToolPlugin;
 
 impl Plugin for ObserveToolPlugin {
     fn build(&self, app: &mut App) {
-        app.add_systems(
+        app.add_plugins((
+            ToolInputPlugin::<BrowserSnapshotTool>::default(),
+            ToolInputPlugin::<BrowserReadPageTool>::default(),
+            ToolInputPlugin::<BrowserWaitForTool>::default(),
+            ToolInputPlugin::<BrowserConsoleMessagesTool>::default(),
+            ToolInputPlugin::<BrowserNetworkRequestsTool>::default(),
+            ToolInputPlugin::<BrowserEvaluateTool>::default(),
+        ))
+        .add_systems(
             Update,
             (
                 snapshot,

@@ -2,7 +2,7 @@ use bevy_app::{App, Plugin};
 use bevy_ecs::prelude::*;
 use vmux_api::mcp::{McpServerSelectionRequest, McpServerStatus};
 use vmux_api::prompt_media::InlineMediaQuery;
-use vmux_command::CommandDispatch;
+use vmux_command::{CommandBindingPlugin, CommandDispatch};
 
 use super::super::composer::ComposerEditor;
 use super::super::session::{ChatSnapshotProjection, PendingAgentChoice};
@@ -21,10 +21,14 @@ pub(super) struct DispatchPlugin;
 
 impl Plugin for DispatchPlugin {
     fn build(&self, app: &mut App) {
-        app.add_observer(choose_shortcut)
-            .add_observer(choose_from_ui)
-            .add_observer(choose)
-            .add_observer(choose_number);
+        app.add_plugins((
+            CommandBindingPlugin::<ChatListChooseBinding>::default(),
+            CommandBindingPlugin::<ChoiceNumberBinding>::default(),
+        ))
+        .add_observer(choose_shortcut)
+        .add_observer(choose_from_ui)
+        .add_observer(choose)
+        .add_observer(choose_number);
     }
 }
 

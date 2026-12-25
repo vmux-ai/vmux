@@ -5,7 +5,9 @@ use vmux_api::target::TargetSpec;
 use vmux_ecs::{HostShell, ProcessAnchor, ToolCallSet};
 use vmux_feature::manifest::FeaturePlugin;
 
-use vmux_tool::{AddedTool, ToolCommand, ToolExecutionContext, ToolExecutor, ToolQuery};
+use vmux_tool::{
+    AddedTool, ToolCommand, ToolExecutionContext, ToolExecutor, ToolInputPlugin, ToolQuery,
+};
 
 use super::blocking_run::BlockingRun;
 use super::cli::TerminalCliPlugin;
@@ -20,6 +22,9 @@ impl Plugin for TerminalToolPlugin {
         app.add_plugins((
             FeaturePlugin::<crate::Feature>::default(),
             TerminalCliPlugin,
+            ToolInputPlugin::<Run>::default(),
+            ToolInputPlugin::<ReadTerminal>::default(),
+            ToolInputPlugin::<TerminalSend>::default(),
         ))
         .add_systems(Update, (run, read, dispatch).in_set(ToolCallSet::Dispatch));
     }

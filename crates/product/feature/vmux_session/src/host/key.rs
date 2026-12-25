@@ -15,9 +15,9 @@ use crate::event::{
 };
 use bevy_app::{App, Plugin, Update};
 use bevy_ecs::prelude::*;
-use vmux_command::CommandDispatch;
 #[cfg(test)]
 use vmux_command::CommandRuntimePlugin;
+use vmux_command::{CommandBindingPlugin, CommandDispatch};
 #[cfg(test)]
 use vmux_feature::manifest::FeaturePlugin;
 
@@ -49,6 +49,10 @@ impl Plugin for ChatKeyPlugin {
             )>::default(),
             DispatchPlugin,
             NavigationPlugin,
+            CommandBindingPlugin::<ChatSubmitBinding>::default(),
+            CommandBindingPlugin::<ChatDismissSelectorBinding>::default(),
+            CommandBindingPlugin::<ChatInterruptBinding>::default(),
+            CommandBindingPlugin::<ChatCancelBinding>::default(),
         ))
         .add_systems(Update, project_selector)
         .add_observer(submit)

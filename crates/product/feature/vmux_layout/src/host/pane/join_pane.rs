@@ -15,14 +15,20 @@ pub(super) struct JoinPanePlugin;
 
 impl Plugin for JoinPanePlugin {
     fn build(&self, app: &mut App) {
-        app.add_message::<JoinPaneRequest>()
-            .add_message::<MovePaneRequest>()
-            .add_systems(
-                Update,
-                apply
-                    .in_set(LayoutRequestSet::Handle)
-                    .in_set(ArrangementSet),
-            );
+        app.add_plugins(vmux_command::CommandMessagePlugin {
+            registrations: &[
+                JoinPaneRequest::COMMAND_MESSAGE,
+                MovePaneRequest::COMMAND_MESSAGE,
+            ],
+        })
+        .add_message::<JoinPaneRequest>()
+        .add_message::<MovePaneRequest>()
+        .add_systems(
+            Update,
+            apply
+                .in_set(LayoutRequestSet::Handle)
+                .in_set(ArrangementSet),
+        );
     }
 }
 

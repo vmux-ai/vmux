@@ -30,8 +30,9 @@ pub(crate) fn expand(args: TokenStream, input: DeriveInput) -> syn::Result<Token
             Ok(quote! {
                 #input
 
-                ::vmux_command::__private::inventory::submit! {
-                    ::vmux_command::__private::CommandMessageRegistration::of::<#ident, #owner>()
+                impl #ident {
+                    pub const COMMAND_MESSAGE: ::vmux_command::CommandMessageRegistration =
+                        ::vmux_command::CommandMessageRegistration::of::<#ident, #owner>();
                 }
             })
         }
@@ -44,10 +45,6 @@ pub(crate) fn expand(args: TokenStream, input: DeriveInput) -> syn::Result<Token
             }
             Ok(quote! {
                 #input
-
-                ::vmux_command::__private::inventory::submit! {
-                    ::vmux_command::CommandBindingRegistration::of::<#ident, #owner>(::core::option::Option::None)
-                }
 
                 impl ::vmux_feature::FeatureCommandBinding for #ident {
                     const REGISTRATION: ::vmux_feature::CommandBindingRegistration =
@@ -79,7 +76,8 @@ mod tests {
             output.contains("TryFrom < & :: vmux_command :: CommandInvocation > for CloseRequest")
         );
         assert!(output.contains("invocation . id != \"close_pane\""));
-        assert!(output.contains("CommandMessageRegistration :: of_ids :: < CloseRequest , crate :: Feature > (& [\"close_pane\"])"));
+        assert!(output.contains("pub const COMMAND_MESSAGE : :: vmux_command :: CommandMessageRegistration = :: vmux_command :: CommandMessageRegistration :: of_ids :: < CloseRequest , crate :: Feature > (& [\"close_pane\"])"));
+        assert!(!output.contains("inventory"));
     }
 
     #[test]
@@ -164,7 +162,7 @@ mod tests {
     }
 
     #[test]
-    fn decode_mode_skips_inventory_registration() {
+    fn decode_mode_skips_command_message_registration() {
         let input: DeriveInput = parse_quote! {
             struct TuiQuitRequest;
         };
@@ -174,7 +172,8 @@ mod tests {
             output
                 .contains("TryFrom < & :: vmux_command :: CommandInvocation > for TuiQuitRequest")
         );
-        assert!(!output.contains("inventory :: submit"));
+        assert!(!output.contains("COMMAND_MESSAGE"));
+        assert!(!output.contains("inventory"));
     }
 
     #[test]
@@ -203,7 +202,7 @@ mod tests {
             unit_output
                 .contains("impl :: vmux_feature :: FeatureCommandBinding for OpenSettingsBinding")
         );
-        assert!(!unit_output.contains("vmux_feature :: __private :: inventory"));
+        assert!(!unit_output.contains("inventory"));
 
         let manual: DeriveInput = parse_quote! {
             struct ChoiceBinding(u32);
@@ -213,6 +212,6 @@ mod tests {
             manual_output
                 .contains("impl :: vmux_feature :: FeatureCommandBinding for ChoiceBinding")
         );
-        assert!(!manual_output.contains("vmux_feature :: __private :: inventory"));
+        assert!(!manual_output.contains("inventory"));
     }
 }

@@ -16,7 +16,7 @@ use vmux_ecs::launcher::{HostsLauncher, RendersLauncherPanel};
 use vmux_ecs::time::{Clock, Deadline};
 use vmux_ui::file_icon::FilePath;
 
-use crate::CommandDispatch;
+use crate::{CommandBindingPlugin, CommandDispatch};
 
 use super::request::{MediaRequestDelay, MediaResponsePending};
 use super::{
@@ -28,46 +28,52 @@ pub(super) struct PaletteMediaPlugin;
 
 impl Plugin for PaletteMediaPlugin {
     fn build(&self, app: &mut App) {
-        app.add_plugins(vmux_ecs::UiIpcEventPlugin::<(
-            CommandPaletteMediaMoveRequest,
-            CommandPaletteMediaHighlightRequest,
-            CommandPaletteMediaActivateRequest,
-            CommandPaletteMediaDismissRequest,
-        )>::default())
-            .add_observer(update)
-            .add_observer(remove_attachment)
-            .add_observer(receive_attachments)
-            .add_observer(receive_entries)
-            .add_observer(dispatch)
-            .add_observer(move_cursor)
-            .add_observer(highlight)
-            .add_observer(activate)
-            .add_observer(dismiss)
-            .add_systems(
-                PreUpdate,
-                attach.run_if(
-                    any_with_component::<RendersLauncherPanel>
-                        .or_else(any_with_component::<HostsLauncher>),
+        app.add_plugins((
+            vmux_ecs::UiIpcEventPlugin::<(
+                CommandPaletteMediaMoveRequest,
+                CommandPaletteMediaHighlightRequest,
+                CommandPaletteMediaActivateRequest,
+                CommandPaletteMediaDismissRequest,
+            )>::default(),
+            CommandBindingPlugin::<CommandBarMediaNextBinding>::default(),
+            CommandBindingPlugin::<CommandBarMediaPreviousBinding>::default(),
+            CommandBindingPlugin::<CommandBarMediaChooseBinding>::default(),
+            CommandBindingPlugin::<CommandBarMediaDismissBinding>::default(),
+        ))
+        .add_observer(update)
+        .add_observer(remove_attachment)
+        .add_observer(receive_attachments)
+        .add_observer(receive_entries)
+        .add_observer(dispatch)
+        .add_observer(move_cursor)
+        .add_observer(highlight)
+        .add_observer(activate)
+        .add_observer(dismiss)
+        .add_systems(
+            PreUpdate,
+            attach.run_if(
+                any_with_component::<RendersLauncherPanel>
+                    .or_else(any_with_component::<HostsLauncher>),
+            ),
+        )
+        .add_systems(
+            Update,
+            (
+                queue.run_if(any_with_component::<PendingMediaQuery>),
+                ApplyDeferred,
+                request.run_if(
+                    any_with_component::<MediaRequestDelay>
+                        .or_else(any_with_component::<MediaResponsePending>),
                 ),
             )
-            .add_systems(
-                Update,
-                (
-                    queue.run_if(any_with_component::<PendingMediaQuery>),
-                    ApplyDeferred,
-                    request.run_if(
-                        any_with_component::<MediaRequestDelay>
-                            .or_else(any_with_component::<MediaResponsePending>),
-                    ),
-                )
-                    .chain(),
-            )
-            .add_systems(
-                PostUpdate,
-                project
-                    .before(super::PaletteProjection)
-                    .run_if(any_with_component::<PaletteSnapshot>),
-            );
+                .chain(),
+        )
+        .add_systems(
+            PostUpdate,
+            project
+                .before(super::PaletteProjection)
+                .run_if(any_with_component::<PaletteSnapshot>),
+        );
     }
 }
 

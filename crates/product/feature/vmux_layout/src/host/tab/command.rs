@@ -10,14 +10,26 @@ impl Plugin for TabCommandPlugin {
     fn build(&self, app: &mut App) {
         #[cfg(test)]
         app.add_plugins(FeaturePlugin::<crate::Feature>::default());
-        app.add_message::<OpenRequest>()
-            .add_message::<CreateRequest>()
-            .add_message::<CloseRequest>()
-            .add_message::<FocusRequest>()
-            .add_message::<MoveRequest>()
-            .add_message::<RenameTabRequest>()
-            .add_message::<ChooseTreeRequest>()
-            .add_message::<FindWindowRequest>();
+        app.add_plugins(vmux_command::CommandMessagePlugin {
+            registrations: &[
+                OpenRequest::COMMAND_MESSAGE,
+                CreateRequest::COMMAND_MESSAGE,
+                CloseRequest::COMMAND_MESSAGE,
+                FocusRequest::COMMAND_MESSAGE,
+                MoveRequest::COMMAND_MESSAGE,
+                RenameTabRequest::COMMAND_MESSAGE,
+                ChooseTreeRequest::COMMAND_MESSAGE,
+                FindWindowRequest::COMMAND_MESSAGE,
+            ],
+        })
+        .add_message::<OpenRequest>()
+        .add_message::<CreateRequest>()
+        .add_message::<CloseRequest>()
+        .add_message::<FocusRequest>()
+        .add_message::<MoveRequest>()
+        .add_message::<RenameTabRequest>()
+        .add_message::<ChooseTreeRequest>()
+        .add_message::<FindWindowRequest>();
     }
 }
 

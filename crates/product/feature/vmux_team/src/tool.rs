@@ -7,7 +7,7 @@ use serde::Deserialize;
 use vmux_api::protocol::{AgentPayload, AgentRequest};
 use vmux_ecs::ToolCallSet;
 use vmux_feature::manifest::FeaturePlugin;
-use vmux_tool::{AddedTool, ToolCommand};
+use vmux_tool::{AddedTool, ToolCommand, ToolInputPlugin};
 
 use crate::AgentRenameProfile;
 
@@ -15,14 +15,17 @@ pub struct TeamToolPlugin;
 
 impl Plugin for TeamToolPlugin {
     fn build(&self, app: &mut App) {
-        app.add_plugins(FeaturePlugin::<crate::Feature>::default())
-            .add_systems(
-                Update,
-                rename_profile
-                    .pipe(apply_invocations)
-                    .in_set(ToolCallSet::Dispatch)
-                    .run_if(any_with_component::<RenameProfileTool>),
-            );
+        app.add_plugins((
+            FeaturePlugin::<crate::Feature>::default(),
+            ToolInputPlugin::<RenameProfileTool>::default(),
+        ))
+        .add_systems(
+            Update,
+            rename_profile
+                .pipe(apply_invocations)
+                .in_set(ToolCallSet::Dispatch)
+                .run_if(any_with_component::<RenameProfileTool>),
+        );
     }
 }
 

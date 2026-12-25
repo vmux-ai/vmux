@@ -13,26 +13,33 @@ use super::menu::{
 };
 use super::{PaletteDraftInput, PaletteDrafts, PaletteOpen, PaletteSnapshot};
 use crate::host::command_bar::CommandBarDismiss;
-use crate::{CommandDispatch, CommandPaletteSurface};
+use crate::{CommandBindingPlugin, CommandDispatch, CommandPaletteSurface};
 
 pub(super) struct PaletteInputPlugin;
 
 impl Plugin for PaletteInputPlugin {
     fn build(&self, app: &mut App) {
-        app.add_plugins(vmux_ecs::UiIpcEventPlugin::<(
-            CommandPaletteDraftRequest,
-            CommandPaletteHighlightRequest,
-            CommandPaletteHistoryMoveRequest,
-        )>::default())
-            .add_observer(open)
-            .add_observer(update)
-            .add_observer(highlight)
-            .add_observer(history)
-            .add_observer(next)
-            .add_observer(previous)
-            .add_observer(complete)
-            .add_observer(dismiss)
-            .add_observer(submit);
+        app.add_plugins((
+            vmux_ecs::UiIpcEventPlugin::<(
+                CommandPaletteDraftRequest,
+                CommandPaletteHighlightRequest,
+                CommandPaletteHistoryMoveRequest,
+            )>::default(),
+            CommandBindingPlugin::<CommandBarNextBinding>::default(),
+            CommandBindingPlugin::<CommandBarPreviousBinding>::default(),
+            CommandBindingPlugin::<CommandBarCompleteBinding>::default(),
+            CommandBindingPlugin::<CommandBarDismissBinding>::default(),
+            CommandBindingPlugin::<CommandBarSubmitBinding>::default(),
+        ))
+        .add_observer(open)
+        .add_observer(update)
+        .add_observer(highlight)
+        .add_observer(history)
+        .add_observer(next)
+        .add_observer(previous)
+        .add_observer(complete)
+        .add_observer(dismiss)
+        .add_observer(submit);
     }
 }
 

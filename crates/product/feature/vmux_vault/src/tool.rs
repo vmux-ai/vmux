@@ -5,7 +5,9 @@ use vmux_api::protocol::{AgentPayload, AgentRequest};
 use vmux_ecs::service::ServiceRequest;
 use vmux_ecs::{AgentOpenBeside, ProcessAnchor, ToolCallSet};
 use vmux_feature::manifest::FeaturePlugin;
-use vmux_tool::{AddedTool, ToolCommand, ToolQuery, ToolQueryHandled, ToolQueryRequest};
+use vmux_tool::{
+    AddedTool, ToolCommand, ToolInputPlugin, ToolQuery, ToolQueryHandled, ToolQueryRequest,
+};
 
 #[vmux_api::agent(Copy, Eq)]
 pub(crate) struct AgentVaultStatus;
@@ -14,18 +16,22 @@ pub struct VaultToolPlugin;
 
 impl Plugin for VaultToolPlugin {
     fn build(&self, app: &mut App) {
-        app.add_plugins(FeaturePlugin::<crate::Feature>::default())
-            .add_message::<ToolQueryRequest>()
-            .add_message::<ToolQueryHandled>()
-            .add_message::<ServiceRequest>()
-            .add_systems(
-                Update,
-                (
-                    status.run_if(any_with_component::<VaultStatusTool>),
-                    open.run_if(any_with_component::<OpenVaultTool>),
-                )
-                    .in_set(ToolCallSet::Dispatch),
-            );
+        app.add_plugins((
+            FeaturePlugin::<crate::Feature>::default(),
+            ToolInputPlugin::<VaultStatusTool>::default(),
+            ToolInputPlugin::<OpenVaultTool>::default(),
+        ))
+        .add_message::<ToolQueryRequest>()
+        .add_message::<ToolQueryHandled>()
+        .add_message::<ServiceRequest>()
+        .add_systems(
+            Update,
+            (
+                status.run_if(any_with_component::<VaultStatusTool>),
+                open.run_if(any_with_component::<OpenVaultTool>),
+            )
+                .in_set(ToolCallSet::Dispatch),
+        );
     }
 }
 

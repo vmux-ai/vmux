@@ -24,13 +24,16 @@ pub(super) struct ClosePlugin;
 
 impl Plugin for ClosePlugin {
     fn build(&self, app: &mut App) {
-        app.add_message::<CloseRequest>()
-            .add_message::<CloseStackRequest>()
-            .add_systems(Update, close.in_set(ClosePhase))
-            .add_systems(
-                Update,
-                drain_pending.after(ClosePhase).in_set(CloseStackSet),
-            );
+        app.add_plugins(vmux_command::CommandMessagePlugin {
+            registrations: &[CloseRequest::COMMAND_MESSAGE],
+        })
+        .add_message::<CloseRequest>()
+        .add_message::<CloseStackRequest>()
+        .add_systems(Update, close.in_set(ClosePhase))
+        .add_systems(
+            Update,
+            drain_pending.after(ClosePhase).in_set(CloseStackSet),
+        );
     }
 }
 

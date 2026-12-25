@@ -32,7 +32,12 @@ impl Plugin for NavigationPlugin {
         app.add_message::<vmux_ecs::service::ServiceRequest>()
             .add_message::<WebviewCommittedNavigationEvent>()
             .add_message::<HostHistoryStep>()
-            .add_plugins(PipelinePlugin)
+            .add_plugins((
+                PipelinePlugin,
+                vmux_command::CommandMessagePlugin {
+                    registrations: &[OpenHistoryRequest::COMMAND_MESSAGE],
+                },
+            ))
             .add_message::<OpenHistoryRequest>()
             .configure_sets(
                 Update,
@@ -573,6 +578,9 @@ mod command_definition_tests {
         app.add_plugins(MinimalPlugins)
             .add_plugins(FeaturePlugin::<crate::Feature>::default())
             .add_plugins(CommandRuntimePlugin)
+            .add_plugins(vmux_command::CommandMessagePlugin {
+                registrations: &[OpenHistoryRequest::COMMAND_MESSAGE],
+            })
             .add_message::<OpenHistoryRequest>();
         app.update();
 

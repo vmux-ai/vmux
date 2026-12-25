@@ -49,40 +49,46 @@ pub(super) struct EditorPlugin;
 
 impl Plugin for EditorPlugin {
     fn build(&self, app: &mut App) {
-        app.add_plugins((PipelinePlugin, EditExecutionPlugin))
-            .add_message::<CommandBarOpenRequest>()
-            .add_plugins(UiIpcEventPlugin::<(
-                FileOpenEvent,
-                DocumentTextInput,
-                DocumentKeyInput,
-                DocumentPointerInput,
-                FileCheckoutPreviewRequest,
-            )>::default())
-            .add_plugins(UiIpcEventPlugin::<(
-                KnowledgeLinkOpen,
-                DocumentPropertyInput,
-                DocumentFindInput,
-            )>::default())
-            .add_plugins(UiIpcEventPlugin::<(ExRequest,)>::default())
-            .add_message::<ExLineSubmitted>()
-            .add_message::<OpenExRequest>()
-            .add_systems(Update, open_ex.in_set(DomainSet::Domain))
-            .add_observer(file_key)
-            .add_observer(document_key)
-            .add_observer(file_text_input)
-            .add_observer(file_pointer)
-            .add_systems(
-                Update,
-                (
-                    reapply_keymap_on_change,
-                    run_submitted_ex_lines.in_set(super::file_writes::FileWriteSet),
-                ),
-            )
-            .add_observer(open_file_find)
-            .add_observer(close_file_find)
-            .add_observer(file_find_request)
-            .add_observer(file_property_edit)
-            .add_observer(submit_ex);
+        app.add_plugins((
+            PipelinePlugin,
+            EditExecutionPlugin,
+            vmux_command::CommandMessagePlugin {
+                registrations: &[OpenExRequest::COMMAND_MESSAGE],
+            },
+        ))
+        .add_message::<CommandBarOpenRequest>()
+        .add_plugins(UiIpcEventPlugin::<(
+            FileOpenEvent,
+            DocumentTextInput,
+            DocumentKeyInput,
+            DocumentPointerInput,
+            FileCheckoutPreviewRequest,
+        )>::default())
+        .add_plugins(UiIpcEventPlugin::<(
+            KnowledgeLinkOpen,
+            DocumentPropertyInput,
+            DocumentFindInput,
+        )>::default())
+        .add_plugins(UiIpcEventPlugin::<(ExRequest,)>::default())
+        .add_message::<ExLineSubmitted>()
+        .add_message::<OpenExRequest>()
+        .add_systems(Update, open_ex.in_set(DomainSet::Domain))
+        .add_observer(file_key)
+        .add_observer(document_key)
+        .add_observer(file_text_input)
+        .add_observer(file_pointer)
+        .add_systems(
+            Update,
+            (
+                reapply_keymap_on_change,
+                run_submitted_ex_lines.in_set(super::file_writes::FileWriteSet),
+            ),
+        )
+        .add_observer(open_file_find)
+        .add_observer(close_file_find)
+        .add_observer(file_find_request)
+        .add_observer(file_property_edit)
+        .add_observer(submit_ex);
     }
 }
 

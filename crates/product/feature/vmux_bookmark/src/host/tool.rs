@@ -12,7 +12,9 @@ use vmux_api::protocol::{
 use vmux_ecs::service::ServiceRequest;
 use vmux_ecs::{Bookmark, BookmarkOrder, Collapsed, Folder, PageMetadata, Pin, ToolCallSet, Uuid};
 use vmux_feature::manifest::FeaturePlugin;
-use vmux_tool::{AddedTool, ToolCommand, ToolQuery, ToolQueryAppExt, ToolQueryMessage};
+use vmux_tool::{
+    AddedTool, ToolCommand, ToolInputPlugin, ToolQuery, ToolQueryAppExt, ToolQueryMessage,
+};
 
 pub struct BookmarkToolPlugin;
 
@@ -21,6 +23,12 @@ impl Plugin for BookmarkToolPlugin {
         app.add_plugins((
             FeaturePlugin::<crate::Feature>::default(),
             super::cli::BookmarkCliPlugin,
+            ToolInputPlugin::<BookmarkListTool>::default(),
+            ToolInputPlugin::<BookmarkAddTool>::default(),
+            ToolInputPlugin::<BookmarkRemoveTool>::default(),
+            ToolInputPlugin::<BookmarkUnpinTool>::default(),
+            ToolInputPlugin::<BookmarkPinTool>::default(),
+            ToolInputPlugin::<BookmarkFolderCreateTool>::default(),
         ))
         .add_tool_query::<AgentBookmarkList>()
         .add_systems(

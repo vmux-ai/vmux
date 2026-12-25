@@ -8,7 +8,7 @@ use vmux_api::protocol::{
 use vmux_ecs::ToolCallSet;
 use vmux_ecs::service::ServiceRequest;
 use vmux_feature::manifest::FeaturePlugin;
-use vmux_tool::{AddedTool, ToolQuery, ToolQueryAppExt, ToolQueryMessage};
+use vmux_tool::{AddedTool, ToolInputPlugin, ToolQuery, ToolQueryAppExt, ToolQueryMessage};
 
 #[vmux_api::agent(Eq)]
 struct AgentScreenshot {
@@ -33,36 +33,41 @@ pub struct CapturePlugin;
 
 impl Plugin for CapturePlugin {
     fn build(&self, app: &mut App) {
-        app.add_plugins(FeaturePlugin::<crate::Feature>::default())
-            .add_tool_query::<AgentScreenshot>()
-            .add_tool_query::<AgentRecordStart>()
-            .add_tool_query::<AgentRecordStop>()
-            .add_message::<ScreenshotRequest>()
-            .add_message::<ScreenshotResponse>()
-            .add_message::<RecordStartRequest>()
-            .add_message::<RecordStartResponse>()
-            .add_message::<RecordStopRequest>()
-            .add_message::<RecordStopResponse>()
-            .add_systems(
-                Update,
-                (screenshot, record_start, record_stop).in_set(ToolCallSet::Dispatch),
-            )
-            .add_systems(
-                PostUpdate,
-                (
-                    route_screenshot_queries,
-                    route_record_start_queries,
-                    route_record_stop_queries,
-                ),
-            )
-            .add_systems(
-                Update,
-                (
-                    forward_screenshot_responses,
-                    forward_record_start_responses,
-                    forward_record_stop_responses,
-                ),
-            );
+        app.add_plugins((
+            FeaturePlugin::<crate::Feature>::default(),
+            ToolInputPlugin::<ScreenshotTool>::default(),
+            ToolInputPlugin::<RecordStartTool>::default(),
+            ToolInputPlugin::<RecordStopTool>::default(),
+        ))
+        .add_tool_query::<AgentScreenshot>()
+        .add_tool_query::<AgentRecordStart>()
+        .add_tool_query::<AgentRecordStop>()
+        .add_message::<ScreenshotRequest>()
+        .add_message::<ScreenshotResponse>()
+        .add_message::<RecordStartRequest>()
+        .add_message::<RecordStartResponse>()
+        .add_message::<RecordStopRequest>()
+        .add_message::<RecordStopResponse>()
+        .add_systems(
+            Update,
+            (screenshot, record_start, record_stop).in_set(ToolCallSet::Dispatch),
+        )
+        .add_systems(
+            PostUpdate,
+            (
+                route_screenshot_queries,
+                route_record_start_queries,
+                route_record_stop_queries,
+            ),
+        )
+        .add_systems(
+            Update,
+            (
+                forward_screenshot_responses,
+                forward_record_start_responses,
+                forward_record_stop_responses,
+            ),
+        );
     }
 }
 

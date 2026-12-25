@@ -14,16 +14,22 @@ pub(super) struct PresetPlugin;
 
 impl Plugin for PresetPlugin {
     fn build(&self, app: &mut App) {
-        app.register_type::<PaneLayoutPreset>()
-            .register_stored::<TabLayoutPreset>()
-            .add_message::<ApplyLayoutPresetRequest>()
-            .add_message::<NextLayoutPresetRequest>()
-            .add_systems(
-                Update,
-                apply
-                    .in_set(LayoutRequestSet::Handle)
-                    .in_set(ArrangementSet),
-            );
+        app.add_plugins(vmux_command::CommandMessagePlugin {
+            registrations: &[
+                ApplyLayoutPresetRequest::COMMAND_MESSAGE,
+                NextLayoutPresetRequest::COMMAND_MESSAGE,
+            ],
+        })
+        .register_type::<PaneLayoutPreset>()
+        .register_stored::<TabLayoutPreset>()
+        .add_message::<ApplyLayoutPresetRequest>()
+        .add_message::<NextLayoutPresetRequest>()
+        .add_systems(
+            Update,
+            apply
+                .in_set(LayoutRequestSet::Handle)
+                .in_set(ArrangementSet),
+        );
     }
 }
 

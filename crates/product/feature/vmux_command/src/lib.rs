@@ -1,12 +1,12 @@
 #![cfg_attr(feature = "ui", allow(non_snake_case))]
 
 pub use core::{
-    BindCommands, Binding, ChordLookup, ChordMatch, CommandBinding, CommandBindingRegistration,
+    BindCommands, Binding, ChordLookup, ChordMatch, CommandBinding, CommandBindingPlugin,
     CommandDefinition, CommandDispatch, CommandInvocation, CommandMcp, CommandMessage,
-    CommandMessageBinding, CommandRuntimePlugin, CommandShortcut, DispatchCommandInvocations,
-    KeyCombo, KeyContext, Keymap, KeymapTable, KeymapView, LocalizedCommandName, Modifiers,
-    ReadCommandRequests, ResolvedKey, ResolvedLocale, Shortcut, Source, When,
-    WriteCommandBarSnapshots, WriteCommandRequests,
+    CommandMessageBinding, CommandMessagePlugin, CommandMessageRegistration, CommandRuntimePlugin,
+    CommandShortcut, DispatchCommandInvocations, KeyCombo, KeyContext, Keymap, KeymapTable,
+    KeymapView, LocalizedCommandName, Modifiers, ReadCommandRequests, ResolvedKey, ResolvedLocale,
+    Shortcut, Source, When, WriteCommandBarSnapshots, WriteCommandRequests,
 };
 #[cfg(feature = "host")]
 pub use host::{
@@ -26,7 +26,6 @@ pub use vmux_macro::command;
 #[doc(hidden)]
 pub mod __private {
     pub use crate::core::CommandMessageRegistration;
-    pub use inventory;
     pub use serde_json;
 }
 
