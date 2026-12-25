@@ -10,6 +10,12 @@ Use caveman mode: terse, direct, no filler. Execute first, then report.
 - Before implementation, carry the Linear issue beyond UX/acceptance criteria: name crates and dependency direction, root/child plugins and their composition, entities/components/ownership, contracts and sender/receiver, systems and ordering, persistence/adapters, and the end-to-end success/failure/cancellation/retry/rollback/approval flow. Use concrete proposed type/module names. Reject cycles and ownership leaks; distinguish settled decisions, open questions, and non-goals. Update the issue when design changes.
 - For UI, specify typed `UiState` snapshots/patches and `#[vmux_api::ui_event]` payloads, their fields, source entity, projection, sender, and receiver. State carries current values, events carry intent, and versioned effects carry one-shot DOM behavior.
 - When taking a Linear issue, move it to **In Progress before any other work**.
+- Linear project routing (pick by primary scope, not secondary side effects):
+  - **`DX`**: architecture, ECS/SDK libraries & dogfooding (`vmux_ui`, `vmux_widget`, `vmux_query`, `vmux_ecs`, shared shortcut/keymap infra), crate layout/renames, lints/conventions/policy, CI/build/release/packaging, and `crates.io` SDK publishing (attach under the active DX epic such as `VMX-943` when part of its foundation).
+  - **`UX`**: user-facing product capabilities, visual craft/themes/skins/motion, page workflows, and interaction design.
+  - **`Bug`**: broken behavior, regressions, crashes, focus/input/rendering defects, and reliability fixes.
+  - **`Cross-platform`**: OS ports and platform parity (Windows, Linux/Wayland, iOS, Android, cross-device transport/P2P).
+  - **`Branding`**: `vmux.ai` website, demos/screenshots/videos, public messaging, user guides, contributor onboarding, and brand assets.
 
 ## Rust and modules
 
