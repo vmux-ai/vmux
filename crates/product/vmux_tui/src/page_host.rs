@@ -157,11 +157,10 @@ impl PageLaunch {
     }
 
     pub(crate) fn configure(self, app: &mut App) -> Result<Entity, String> {
-        let mut installer = PageInstaller {
-            app,
+        PageInstaller {
             with_service: self.with_service,
-        };
-        installer.configure(&self.url, self.start_init)
+        }
+        .configure(app, &self.url, self.start_init)
     }
 }
 
@@ -270,25 +269,25 @@ impl PageCatalog {
     }
 }
 
-struct PageInstaller<'a> {
-    app: &'a mut App,
+struct PageInstaller {
     with_service: bool,
 }
 
-impl PageInstaller<'_> {
+impl PageInstaller {
     fn configure(
-        &mut self,
+        &self,
+        app: &mut App,
         url: &str,
         start_init: Option<StartInitRequest>,
     ) -> Result<Entity, String> {
-        let catalog = PageCatalog::install_all(self.app);
+        let catalog = PageCatalog::install_all(app);
         let ((registration, component), siblings, registered_permissions) = catalog.resolve(url)?;
         let is_start = url.starts_with(START_PAGE_URL) || url.starts_with(SESSIONS_PAGE_URL);
         if is_start && self.with_service {
-            self.app.add_plugins(ServiceBridgePlugin::default());
+            app.add_plugins(ServiceBridgePlugin::default());
         }
 
-        let manifest_page = PageCatalog::manifest_page(self.app, siblings);
+        let manifest_page = PageCatalog::manifest_page(app, siblings);
         let title = manifest_page
             .as_ref()
             .map(|page| page.title.clone())
@@ -307,13 +306,12 @@ impl PageInstaller<'_> {
             surface = surface.owning_subtree();
         }
         surface.metadata.url = url.to_string();
-        let page = self
-            .app
+        let page = app
             .world_mut()
             .spawn((surface, PagePresented, TuiPage::new(component)))
             .id();
         for permissions in derived_permissions {
-            self.app.world_mut().spawn((
+            app.world_mut().spawn((
                 ChildOf(page),
                 UiEventPermissions {
                     url: registration.url,
@@ -323,11 +321,7 @@ impl PageInstaller<'_> {
             ));
         }
 
-        WorkspacePageInit {
-            app: self.app,
-            page,
-        }
-        .dispatch(url, is_start, start_init);
+        WorkspacePageInit { page }.dispatch(app, url, is_start, start_init);
         Ok(page)
     }
 
@@ -367,17 +361,18 @@ impl PageInstaller<'_> {
     }
 }
 
-struct WorkspacePageInit<'a> {
-    app: &'a mut App,
+struct WorkspacePageInit {
     page: Entity,
 }
 
-impl WorkspacePageInit<'_> {
-    fn emit_init(&mut self, event: UiReceiveRaw) {
-        self.app.world_mut().write_message(event);
-    }
-
-    fn dispatch(mut self, url: &str, is_start: bool, start_init: Option<StartInitRequest>) {
+impl WorkspacePageInit {
+    fn dispatch(
+        self,
+        app: &mut App,
+        url: &str,
+        is_start: bool,
+        start_init: Option<StartInitRequest>,
+    ) {
         let cwd = env::current_dir()
             .map(|path| path.to_string_lossy().into_owned())
             .unwrap_or_else(|_| ".".to_string());
@@ -386,14 +381,19 @@ impl WorkspacePageInit<'_> {
                 workspace: cwd,
                 ..StartInitRequest::default()
             });
-            self.emit_init(UiReceiveRaw::from_event(self.page, url, (1, 1, 1), &init));
-        } else if self.dispatch_workspace(url, &cwd) {
+            app.world_mut().write_message(UiReceiveRaw::from_event(
+                self.page,
+                url,
+                (1, 1, 1),
+                &init,
+            ));
+        } else if self.dispatch_workspace(app, url, &cwd) {
         } else if let Some(repo_path) = GitUrl(url).parse() {
             let mut request = GitRepositoryRequest::at(repo_path.to_string_lossy().into_owned());
             if let Some(commit) = GitUrl(url).commit() {
                 request = request.with_commit(Some(commit));
             }
-            self.emit_init(UiReceiveRaw::from_event(
+            app.world_mut().write_message(UiReceiveRaw::from_event(
                 self.page,
                 url,
                 (1, 1, 1),
@@ -402,7 +402,7 @@ impl WorkspacePageInit<'_> {
         }
     }
 
-    fn dispatch_workspace(&mut self, url: &str, cwd: &str) -> bool {
+    fn dispatch_workspace(&self, app: &mut App, url: &str, cwd: &str) -> bool {
         let page = self.page;
         let event = if url.starts_with(EDITOR_PAGE_URL) || url.starts_with(FILE_PAGE_PREFIX) {
             let (workspace, file) = Self::editor_target(url, cwd);
@@ -430,7 +430,7 @@ impl WorkspacePageInit<'_> {
         } else {
             return false;
         };
-        self.emit_init(event);
+        app.world_mut().write_message(event);
         true
     }
 
