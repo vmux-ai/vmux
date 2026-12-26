@@ -2,6 +2,7 @@ use super::WritePhase;
 use bevy_app::{App, Plugin, Update};
 use std::collections::{BTreeSet, HashSet};
 
+use bevy_ecs::entity_disabling::Disabled;
 use bevy_ecs::prelude::*;
 use bevy_ecs::system::{Commands as WorldCommands, SystemParam};
 use vmux_ecs::{Cwd, EntityTargetOps, OperationCompleted, OperationState, Revision};
@@ -137,7 +138,7 @@ impl WriteEffects<'_> {
         entity: Entity,
         id: &ProjectId,
         hidden: &BTreeSet<String>,
-        projects: &Query<(Entity, &ChildOf, &ProjectId), With<Project>>,
+        projects: &Query<(Entity, &ChildOf, &ProjectId), (With<Project>, Allow<Disabled>)>,
         commands: &mut WorldCommands,
     ) {
         for url in hidden {
@@ -160,7 +161,7 @@ fn finish(
     roots: Query<(&Root, &Writing)>,
     pending: Query<&Prepared>,
     proposals: Query<ProposalData, With<Proposal>>,
-    projects: Query<(Entity, &ChildOf, &ProjectId), With<Project>>,
+    projects: Query<(Entity, &ChildOf, &ProjectId), (With<Project>, Allow<Disabled>)>,
     mut effects: WriteEffects,
     mut commands: WorldCommands,
 ) {

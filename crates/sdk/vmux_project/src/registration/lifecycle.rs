@@ -2,6 +2,7 @@ use super::model::StoreSet;
 use bevy_app::{App, Plugin, Update};
 use std::collections::BTreeSet;
 
+use bevy_ecs::entity_disabling::Disabled;
 use bevy_ecs::prelude::*;
 use bevy_ecs::query::Changed as ComponentChanged;
 use bevy_ecs::system::{Commands as WorldCommands, SystemParam};
@@ -93,7 +94,7 @@ fn cancel(
 
 fn reset(
     roots: LifecycleRoots,
-    children: Query<(Entity, &ChildOf), With<Project>>,
+    children: Query<(Entity, &ChildOf), (With<Project>, Allow<Disabled>)>,
     mut commands: WorldCommands,
 ) {
     for (entity, root, loaded, loading, writing) in &roots.changed {
@@ -115,7 +116,7 @@ fn reset(
         )>();
         for (child, parent) in &children {
             if parent.parent() == entity {
-                commands.entity(child).despawn();
+                commands.entity(child).remove::<Disabled>().despawn();
             }
         }
     }
