@@ -11,17 +11,20 @@ impl Plugin for BookmarkDefaultsSyncPlugin {
             Startup,
             sync.in_set(LayoutStartupSet::Window)
                 .before(LayoutStartupSet::Store)
-                .run_if(resource_exists::<BookmarkDefaults>),
+                .run_if(any_with_component::<BookmarkDefaults>),
         )
-        .add_systems(Update, sync.run_if(resource_exists::<BookmarkDefaults>));
+        .add_systems(Update, sync.run_if(any_with_component::<BookmarkDefaults>));
     }
 }
 
 fn sync(
     settings: Query<&BrowserSettings, Changed<BrowserSettings>>,
-    mut defaults: ResMut<BookmarkDefaults>,
+    mut defaults: Query<&mut BookmarkDefaults>,
 ) {
     let Ok(settings) = settings.single() else {
+        return;
+    };
+    let Ok(mut defaults) = defaults.single_mut() else {
         return;
     };
     let next = BookmarkDefaults {
@@ -41,8 +44,11 @@ mod tests {
     #[test]
     fn syncs_browser_settings_into_bookmark_defaults_on_startup_and_update() {
         let mut app = App::new();
-        app.init_resource::<BookmarkDefaults>()
-            .add_plugins(BookmarkDefaultsSyncPlugin);
+        app.add_plugins(BookmarkDefaultsSyncPlugin);
+        let defaults_entity = app
+            .world_mut()
+            .spawn((Name::new("Bookmark defaults"), BookmarkDefaults::default()))
+            .id();
         app.world_mut().spawn(BrowserSettings {
             bookmarks: vec!["vmux://projects/".into(), "vmux://terminal/".into()],
             bookmark_folders: vec![BookmarkFolderSettings {
@@ -54,7 +60,10 @@ mod tests {
 
         app.update();
 
-        let defaults = app.world().resource::<BookmarkDefaults>();
+        let defaults = app
+            .world()
+            .get::<BookmarkDefaults>(defaults_entity)
+            .unwrap();
         assert_eq!(
             defaults.urls,
             vec![
@@ -72,7 +81,10 @@ mod tests {
         app.update();
 
         assert_eq!(
-            app.world().resource::<BookmarkDefaults>().urls,
+            app.world()
+                .get::<BookmarkDefaults>(defaults_entity)
+                .unwrap()
+                .urls,
             vec![
                 "vmux://projects/".to_string(),
                 "vmux://terminal/".to_string(),
@@ -84,12 +96,18 @@ mod tests {
     #[test]
     fn skips_sync_cleanly_when_browser_settings_are_absent() {
         let mut app = App::new();
-        app.init_resource::<BookmarkDefaults>()
-            .add_plugins(BookmarkDefaultsSyncPlugin);
+        app.add_plugins(BookmarkDefaultsSyncPlugin);
+        let defaults_entity = app
+            .world_mut()
+            .spawn((Name::new("Bookmark defaults"), BookmarkDefaults::default()))
+            .id();
 
         app.update();
 
-        let defaults = app.world().resource::<BookmarkDefaults>();
+        let defaults = app
+            .world()
+            .get::<BookmarkDefaults>(defaults_entity)
+            .unwrap();
         assert!(defaults.urls.is_empty());
         assert!(defaults.folders.is_empty());
     }

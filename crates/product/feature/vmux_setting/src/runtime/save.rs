@@ -95,7 +95,9 @@ fn flush_on_exit(world: &mut World) {
         let _ = (entry.snapshot_into_map)(world, &mut values);
     }
     let defaults = world
-        .get_resource::<SettingsDefaults>()
+        .query::<&SettingsDefaults>()
+        .iter(world)
+        .next()
         .map(|d| d.values.clone())
         .unwrap_or_default();
     let ron_bytes =

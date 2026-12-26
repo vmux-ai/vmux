@@ -35,7 +35,6 @@ impl Plugin for AttachmentsPlugin {
                 vmux_ecs::TokioRuntimePlugin::default(),
                 ChatAttachmentJobsPlugin,
             ))
-            .init_resource::<VideoServer>()
             .add_observer(attach_paths)
             .add_observer(remove)
             .add_observer(remove_command_bar_video)
@@ -46,6 +45,10 @@ impl Plugin for AttachmentsPlugin {
             .add_observer(apply_hydrated)
             .add_systems(Update, drain.in_set(JobSet::Apply))
             .add_systems(PostUpdate, project);
+        let world = app.world_mut();
+        if world.query::<&VideoServer>().iter(world).next().is_none() {
+            world.spawn((Name::new("Session video server"), VideoServer::default()));
+        }
     }
 }
 

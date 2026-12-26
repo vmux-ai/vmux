@@ -1,5 +1,5 @@
 use bevy::prelude::*;
-use bevy::prelude::{App, MessageWriter, Plugin, Query, Res, Window, With};
+use bevy::prelude::{App, MessageWriter, Plugin, Query, Window, With};
 use std::collections::VecDeque;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
@@ -10,9 +10,12 @@ pub struct WheelPlugin;
 
 impl Plugin for WheelPlugin {
     fn build(&self, app: &mut App) {
-        app.init_resource::<WheelInbox>()
-            .add_message::<NativeWheelInput>()
+        app.add_message::<NativeWheelInput>()
             .add_systems(PreUpdate, receive.in_set(WheelInputSet));
+        let world = app.world_mut();
+        if world.query::<&WheelInbox>().iter(world).next().is_none() {
+            world.spawn((Name::new("Wheel inbox"), WheelInbox::default()));
+        }
     }
 }
 
@@ -62,16 +65,19 @@ impl WheelQueue {
     }
 }
 
-#[derive(Resource, Clone, Default)]
+#[derive(Component, Clone, Default)]
 pub struct WheelInbox {
     pub queue: WheelQueue,
 }
 
 fn receive(
-    inbox: Res<WheelInbox>,
+    inboxes: Query<&WheelInbox>,
     windows: Query<(), With<Window>>,
     mut inputs: MessageWriter<NativeWheelInput>,
 ) {
+    let Ok(inbox) = inboxes.single() else {
+        return;
+    };
     let (lost, pending) = {
         let mut pending = inbox
             .queue

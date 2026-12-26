@@ -424,12 +424,12 @@ fn drain_requests(
         &OperationState,
         Option<&mut vmux_lsp::Response>,
     )>,
-    scheme: Option<Res<HighlightScheme>>,
+    schemes: Query<&HighlightScheme>,
     browsers: NonSend<Browsers>,
     mut writers: LspResponseWriters,
     mut commands: Commands,
 ) {
-    let dark = scheme.as_deref().is_none_or(|scheme| scheme.dark);
+    let dark = schemes.iter().next().is_none_or(|scheme| scheme.dark);
     for (request_entity, request, state, response) in &mut requests {
         if matches!(state, OperationState::Pending | OperationState::Running) {
             continue;

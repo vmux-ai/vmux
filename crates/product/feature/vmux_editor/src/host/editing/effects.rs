@@ -3,7 +3,7 @@ use super::*;
 use crate::host::editor::FileView;
 use bevy_app::prelude::{App, Plugin};
 use bevy_cef::prelude::Browsers;
-use bevy_ecs::prelude::{Commands, Entity, EntityEvent, NonSend, On, Query, Res, With};
+use bevy_ecs::prelude::{Commands, Entity, EntityEvent, NonSend, On, Query, With};
 
 pub(super) struct EffectsPlugin;
 
@@ -190,7 +190,7 @@ fn save(
 fn paste(
     trigger: On<PasteRequest>,
     documents: Query<&crate::edit::document::Revision>,
-    clipboard: Option<Res<ClipboardHandle>>,
+    clipboard: Query<&ClipboardHandle>,
     mut commands: Commands,
 ) {
     let event = trigger.event();
@@ -200,7 +200,7 @@ fn paste(
     if event.document.is_some_and(|id| id != revision.identity) {
         return;
     }
-    if !clipboard.as_deref().is_some_and(|handle| handle.0) {
+    if !clipboard.iter().next().is_some_and(|handle| handle.0) {
         return;
     }
     let Some(text) = vmux_ecs::clipboard::Clipboard::read_text() else {

@@ -412,11 +412,16 @@ fn a_whole_word_regex_bounds_the_whole_alternation() {
 #[test]
 fn paginated_search_loads_page_one_then_load_more_pages_without_duplicates() {
     let mut project = SearchFixture::new();
-    project.app.world_mut().insert_resource(SearchPagePolicy {
+    *project
+        .app
+        .world_mut()
+        .query::<&mut SearchPagePolicy>()
+        .single_mut(project.app.world_mut())
+        .unwrap() = SearchPagePolicy {
         page_matches: 3,
         max_matches_per_file: 1,
         max_pages: 10,
-    });
+    };
     for index in 0..7 {
         project.write(&format!("src/file_{index:02}.rs"), "needle\n");
     }

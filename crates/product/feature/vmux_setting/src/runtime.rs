@@ -39,7 +39,6 @@ impl Plugin for SettingsRuntimePlugin {
         .add_message::<SettingsSaveRequest>()
         .add_message::<SettingsReloaded>()
         .init_resource::<SettingsDocument>()
-        .init_resource::<SettingsDefaults>()
         .insert_resource(DefaultShell::from(ProcessDefaultShell))
         .init_resource::<MonospaceFont>()
         .init_resource::<vmux_ecs::AppearanceState>()
@@ -73,6 +72,15 @@ impl Plugin for SettingsRuntimePlugin {
                 .run_if(document_pending_push),
         )
         .add_systems(Update, sync_appearance_state.after(SettingsPersistenceSet));
+        let world = app.world_mut();
+        if world
+            .query::<&SettingsDefaults>()
+            .iter(world)
+            .next()
+            .is_none()
+        {
+            world.spawn((Name::new("Settings defaults"), SettingsDefaults::default()));
+        }
     }
 }
 
@@ -82,7 +90,7 @@ pub enum SettingsSyncSet {
     Push,
 }
 
-#[derive(Resource, Clone, Debug, Default, PartialEq)]
+#[derive(Component, Clone, Debug, Default, PartialEq)]
 pub struct SettingsDefaults {
     pub values: Map<String, Value>,
 }
@@ -140,18 +148,24 @@ impl SettingsPatch {
 }
 
 #[derive(SystemParam)]
-pub struct SettingsSparseCodec<'w> {
+pub struct SettingsSparseCodec<'w, 's> {
     registry: Res<'w, SettingsRegistry>,
     document: Res<'w, SettingsDocument>,
-    defaults: Res<'w, SettingsDefaults>,
+    defaults: Query<'w, 's, &'static SettingsDefaults>,
 }
 
-impl SettingsSparseCodec<'_> {
+impl SettingsSparseCodec<'_, '_> {
     pub fn encode(&self) -> Result<String, String> {
+        let empty = Map::new();
+        let defaults = self
+            .defaults
+            .iter()
+            .next()
+            .map_or(&empty, |defaults| &defaults.values);
         Self::encode_from(
             &self.registry,
             &self.document.values,
-            &self.defaults.values,
+            defaults,
             &self.document.extra_ron,
         )
     }

@@ -40,8 +40,7 @@ pub(super) struct CatalogPlugin;
 
 impl Plugin for CatalogPlugin {
     fn build(&self, app: &mut App) {
-        app.init_resource::<PendingOpens>()
-            .init_resource::<DirectoryRevision>()
+        app.init_resource::<DirectoryRevision>()
             .add_plugins((
                 NativeDialogPlugin,
                 super::manager::ManagerPlugin,
@@ -85,6 +84,10 @@ impl Plugin for CatalogPlugin {
                     .run_if(Activity::<SessionCatalogView>::active)
                     .in_set(RepositoriesSet),
             );
+        let world = app.world_mut();
+        if world.query::<&PendingOpens>().iter(world).next().is_none() {
+            world.spawn((Name::new("Pending session opens"), PendingOpens::default()));
+        }
     }
 }
 
@@ -100,7 +103,7 @@ struct RepositoriesSet;
 #[derive(SystemSet, Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub(super) struct PublishSet;
 
-#[derive(Resource, Default)]
+#[derive(Component, Default)]
 struct PendingOpens(HashMap<SessionId, Entity>);
 
 #[derive(Resource, Default)]
@@ -209,9 +212,12 @@ fn create(
     trigger: On<vmux_ecs::UiEvent<SessionsCreate>>,
     parents: Query<&ChildOf>,
     views: CatalogViews,
-    mut pending: ResMut<PendingOpens>,
+    mut pending: Query<&mut PendingOpens>,
     mut requests: MessageWriter<CreateRequest>,
 ) {
+    let Ok(mut pending) = pending.single_mut() else {
+        return;
+    };
     if !views.manager_contains(trigger.event().page) {
         return;
     }
@@ -296,9 +302,12 @@ fn finish_directory_pickers(
 
 fn open_created(
     trigger: On<Created>,
-    mut pending: ResMut<PendingOpens>,
+    mut pending: Query<&mut PendingOpens>,
     mut opens: MessageWriter<PageOpenRequest>,
 ) {
+    let Ok(mut pending) = pending.single_mut() else {
+        return;
+    };
     let event = trigger.event();
     let Some(stack) = pending.0.remove(&event.id) else {
         return;

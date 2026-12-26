@@ -31,7 +31,7 @@ impl Plugin for CliRuntimePlugin {
 }
 
 #[cfg(feature = "runtime")]
-#[derive(Resource)]
+#[derive(Component)]
 pub struct CliPostMortem(pub PathBuf);
 
 struct CliRunner(App);
@@ -68,8 +68,20 @@ struct PostMortemCapture<'a>(&'a mut App);
 #[cfg(feature = "runtime")]
 impl PostMortemCapture<'_> {
     fn write_if_requested(&mut self) {
-        if let Some(snapshot) = self.0.world_mut().remove_resource::<CliPostMortem>() {
-            self.write(&snapshot.0);
+        let found = {
+            let world = self.0.world_mut();
+            world
+                .query::<(Entity, &CliPostMortem)>()
+                .iter(world)
+                .next()
+                .map(|(entity, snapshot)| (entity, snapshot.0.clone()))
+        };
+        if let Some((entity, path)) = found {
+            self.0
+                .world_mut()
+                .entity_mut(entity)
+                .remove::<CliPostMortem>();
+            self.write(&path);
         }
     }
 
@@ -414,10 +426,10 @@ mod tests {
         app.world_mut().spawn((
             bevy_ecs::name::Name::new("CLI runtime"),
             vmux_inspect::RuntimeIdentity::local_cli(),
+            CliPostMortem(path.clone()),
         ));
         app.world_mut().spawn(CliArguments(vec!["vmux".into()]));
         app.add_plugins((vmux_inspect::InspectProbePlugin, CliRuntimePlugin))
-            .insert_resource(CliPostMortem(path.clone()))
             .add_systems(Last, |mut exit: MessageWriter<AppExit>| {
                 exit.write(AppExit::Success);
             });

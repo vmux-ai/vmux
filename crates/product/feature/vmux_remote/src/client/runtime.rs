@@ -3,10 +3,11 @@ use std::collections::{HashMap, HashSet};
 use std::rc::Rc;
 
 use bevy_app::{App, Plugin as BevyPlugin, PluginsState};
+use bevy_ecs::component::Component;
 use bevy_ecs::message::{Message, MessageReader};
-use bevy_ecs::resource::Resource;
+use bevy_ecs::name::Name;
 use bevy_ecs::schedule::ScheduleLabel;
-use bevy_ecs::system::ResMut;
+use bevy_ecs::system::Query;
 use bevy_window::AppLifecycle;
 use vmux_api::page::UiStateEmit;
 use vmux_ui::hooks::transport::BytesListener;
@@ -17,9 +18,17 @@ impl BevyPlugin for RuntimePlugin {
     fn build(&self, app: &mut App) {
         app.add_message::<AppLifecycle>()
             .add_message::<UiStateEmit>()
-            .init_resource::<PendingUiEmits>()
             .init_schedule(CollectUiStateEmits)
             .add_systems(CollectUiStateEmits, collect_ui_state);
+        let world = app.world_mut();
+        if world
+            .query::<&PendingUiEmits>()
+            .iter(world)
+            .next()
+            .is_none()
+        {
+            world.spawn((Name::new("Pending UI emits"), PendingUiEmits::default()));
+        }
     }
 }
 
@@ -62,8 +71,14 @@ impl RuntimeInner {
                 action(&mut runtime);
             }
             runtime.app.world_mut().run_schedule(CollectUiStateEmits);
-            let drained =
-                std::mem::take(&mut runtime.app.world_mut().resource_mut::<PendingUiEmits>().0);
+            let drained = {
+                let world = runtime.app.world_mut();
+                world
+                    .query::<&mut PendingUiEmits>()
+                    .single_mut(world)
+                    .map(|mut pending| std::mem::take(&mut pending.0))
+                    .unwrap_or_default()
+            };
             if turn_lifecycle == AppLifecycle::WillSuspend
                 && runtime.lifecycle_generation == turn_generation
                 && runtime.lifecycle == AppLifecycle::WillSuspend
@@ -160,13 +175,19 @@ impl ListenerRegistry {
     }
 }
 
-#[derive(Resource, Default)]
+#[derive(Component, Default)]
 struct PendingUiEmits(Vec<UiStateEmit>);
 
 #[derive(ScheduleLabel, Clone, Debug, PartialEq, Eq, Hash)]
 struct CollectUiStateEmits;
 
-fn collect_ui_state(mut emitted: MessageReader<UiStateEmit>, mut pending: ResMut<PendingUiEmits>) {
+fn collect_ui_state(
+    mut emitted: MessageReader<UiStateEmit>,
+    mut pending: Query<&mut PendingUiEmits>,
+) {
+    let Ok(mut pending) = pending.single_mut() else {
+        return;
+    };
     for emit in emitted.read() {
         pending.0.push(UiStateEmit {
             id: emit.id.clone(),
@@ -277,6 +298,7 @@ mod tests {
 
     use super::*;
     use bevy_app::{AppExit, Update};
+    use bevy_ecs::resource::Resource;
     use bevy_ecs::system::ResMut;
 
     #[derive(Resource, Default)]

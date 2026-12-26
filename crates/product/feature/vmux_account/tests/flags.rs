@@ -333,14 +333,17 @@ fn account_cloud_targeting_and_identity_bucketing_recompute_reactively() {
 #[test]
 fn release_flags_plugin_syncs_installation_and_account_identity_into_vmux_flag_context() {
     let mut app = App::new();
-    app.insert_resource(vmux_account::flags::WriterRole::Daemon)
-        .add_plugins((
-            vmux_job::JobsPlugin,
-            AccountPlugin {
-                release_flags: true,
-                ..AccountPlugin::core()
-            },
-        ));
+    app.world_mut().spawn((
+        Name::new("Flag writer role"),
+        vmux_account::flags::WriterRole::Daemon,
+    ));
+    app.add_plugins((
+        vmux_job::JobsPlugin,
+        AccountPlugin {
+            release_flags: true,
+            ..AccountPlugin::core()
+        },
+    ));
     app.update();
 
     let scope = app

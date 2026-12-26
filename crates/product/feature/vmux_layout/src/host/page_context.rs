@@ -35,38 +35,48 @@ pub struct PageContextPlugin;
 
 impl Plugin for PageContextPlugin {
     fn build(&self, app: &mut App) {
-        app.init_resource::<ProjectActivations>()
-            .add_plugins((
-                UiIpcEventPlugin::<(ProjectActivateRequest,)>::default(),
-                GitPagePlugin,
-                DiscoverPlugin,
-                RepositoryPlugin,
-                BasePlugin,
-                ActivationPlugin,
-            ))
-            .add_observer(project_activate)
-            .add_observer(selection_changed)
-            .configure_sets(
-                Update,
-                (
-                    ActivationStep::Discover,
-                    ActivationStep::Repository,
-                    ActivationStep::Base,
-                    ActivationStep::Finish,
-                )
-                    .chain()
-                    .after(ComputeFocusSet),
-            );
-        if app
-            .world_mut()
+        app.add_plugins((
+            UiIpcEventPlugin::<(ProjectActivateRequest,)>::default(),
+            GitPagePlugin,
+            DiscoverPlugin,
+            RepositoryPlugin,
+            BasePlugin,
+            ActivationPlugin,
+        ))
+        .add_observer(project_activate)
+        .add_observer(selection_changed)
+        .configure_sets(
+            Update,
+            (
+                ActivationStep::Discover,
+                ActivationStep::Repository,
+                ActivationStep::Base,
+                ActivationStep::Finish,
+            )
+                .chain()
+                .after(ComputeFocusSet),
+        );
+        let world = app.world_mut();
+        if world
             .query_filtered::<Entity, With<ManagedWorktreeRoot>>()
-            .iter(app.world())
+            .iter(world)
             .next()
             .is_none()
         {
-            app.world_mut().spawn((
+            world.spawn((
                 Name::new("Managed worktree root"),
                 ManagedWorktreeRoot::default(),
+            ));
+        }
+        if world
+            .query::<&ProjectActivations>()
+            .iter(world)
+            .next()
+            .is_none()
+        {
+            world.spawn((
+                Name::new("Project activations"),
+                ProjectActivations::default(),
             ));
         }
     }
@@ -84,7 +94,7 @@ fn project_activate(
     trigger: On<vmux_ecs::UiEvent<ProjectActivateRequest>>,
     pane_entities: Query<Entity, With<Pane>>,
     scope: WindowScope,
-    mut activations: ResMut<ProjectActivations>,
+    mut activations: Query<&mut ProjectActivations>,
     target_revisions: Query<&CheckoutTargetRevision>,
     mut context: ProjectActivationContext,
 ) {
@@ -137,6 +147,9 @@ fn project_activate(
     let after = target_revisions
         .get(tab_entity)
         .map_or(0, |revision| revision.0);
+    let Ok(mut activations) = activations.single_mut() else {
+        return;
+    };
     activations.next_revision = activations.next_revision.max(after).wrapping_add(1).max(1);
     let revision = activations.next_revision;
     context

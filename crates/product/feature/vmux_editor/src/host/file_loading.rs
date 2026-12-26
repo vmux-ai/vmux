@@ -466,12 +466,12 @@ fn loaded(
     operations: Query<LoadOperationRow, With<Load>>,
     views: Query<LoadViewRow>,
     settings: Query<&crate::EditorSettings>,
-    scheme: Option<Res<HighlightScheme>>,
+    schemes: Query<&HighlightScheme>,
     mut revisions: Query<&mut FileDocumentRevision>,
     mut commands: Commands,
 ) {
     let keymap = KeymapConfig::resolve(settings.iter().next());
-    let dark = scheme.as_deref().is_none_or(|scheme| scheme.dark);
+    let dark = schemes.iter().next().is_none_or(|scheme| scheme.dark);
     for (op, text, heavy) in &texts {
         let Some((view, path, _)) = ActiveLoad::from((op, &operations, &views)).0 else {
             continue;

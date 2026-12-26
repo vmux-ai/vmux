@@ -1,7 +1,7 @@
 use bevy_app::prelude::{App, Last, Plugin, Update};
 use bevy_ecs::prelude::{
     Add, Changed, Commands, Component, Entity, EntityEvent, Has, IntoScheduleConfigs, On, Query,
-    Remove, ResMut,
+    Remove,
 };
 use bevy_ecs::system::SystemParam;
 use vmux_api::inspect::{
@@ -104,8 +104,8 @@ pub(crate) struct InspectorSession {
 
 #[derive(SystemParam)]
 pub(crate) struct InspectorSessions<'w, 's> {
-    pub(crate) service_probe: ResMut<'w, ServiceProbeState>,
-    pub(crate) socket_config: ResMut<'w, SocketDiscoveryConfig>,
+    pub(crate) service_probe: Query<'w, 's, &'static mut ServiceProbeState>,
+    pub(crate) socket_config: Query<'w, 's, &'static mut SocketDiscoveryConfig>,
     pub(crate) targets: Query<'w, 's, &'static RuntimeTarget>,
     pub(crate) sessions: Query<'w, 's, &'static mut InspectorSession>,
 }
@@ -299,8 +299,12 @@ fn on_select_resource(
 }
 
 fn on_refresh(event: On<UiEvent<InspectorRefreshRequest>>, mut sessions: InspectorSessions) {
-    sessions.service_probe.probed = false;
-    sessions.socket_config.probed = false;
+    if let Ok(mut probe) = sessions.service_probe.single_mut() {
+        probe.probed = false;
+    }
+    if let Ok(mut config) = sessions.socket_config.single_mut() {
+        config.probed = false;
+    }
     let is_external = sessions
         .sessions
         .get(event.event_target())

@@ -556,7 +556,9 @@ fn external_socket_runtime_queries_run_off_thread_and_block_mutations() {
 
     let mut app = build_inspector_app();
     app.world_mut()
-        .resource_mut::<super::socket_bridge::SocketDiscoveryConfig>()
+        .query::<&mut super::socket_bridge::SocketDiscoveryConfig>()
+        .single_mut(app.world_mut())
+        .unwrap()
         .sockets_dir = Some(dir.path().to_path_buf());
     let page = app.world_mut().spawn(InspectorSession::default()).id();
     TestDriver(&mut app)

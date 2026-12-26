@@ -184,7 +184,7 @@ impl Command for FailResolution {
     }
 }
 
-#[derive(Resource, Default)]
+#[derive(Component, Default)]
 pub(super) struct ProjectActivations {
     pub(super) next_revision: u64,
 }

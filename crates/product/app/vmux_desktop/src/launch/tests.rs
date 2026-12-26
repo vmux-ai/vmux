@@ -250,8 +250,9 @@ fn desktop_platform_plugin_populates_runtime_config_at_startup() {
     app.update();
 
     let config = app
-        .world()
-        .get_resource::<DesktopRuntimeConfig>()
-        .expect("DesktopRuntimeConfig resource must be installed at startup");
+        .world_mut()
+        .query::<&DesktopRuntimeConfig>()
+        .single(app.world())
+        .expect("DesktopRuntimeConfig component must be installed at startup");
     assert!(!config.app_id.is_empty());
 }

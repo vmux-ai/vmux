@@ -28,17 +28,25 @@ pub(crate) struct SearchPlugin;
 
 impl Plugin for SearchPlugin {
     fn build(&self, app: &mut App) {
-        app.init_resource::<SearchPagePolicy>()
-            .add_plugins(UiIpcEventPlugin::<(ExplorerSearchLoadMoreRequest,)>::default())
+        app.add_plugins(UiIpcEventPlugin::<(ExplorerSearchLoadMoreRequest,)>::default())
             .add_observer(start_project)
             .add_observer(load_more_project)
             .add_observer(cancel_project)
             .add_observer(reemit_pagination)
             .add_systems(Update, finish_project);
+        let world = app.world_mut();
+        if world
+            .query::<&SearchPagePolicy>()
+            .iter(world)
+            .next()
+            .is_none()
+        {
+            world.spawn((Name::new("Search page policy"), SearchPagePolicy::default()));
+        }
     }
 }
 
-#[derive(Resource, Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Component, Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) struct SearchPagePolicy {
     pub(crate) page_matches: usize,
     pub(crate) max_matches_per_file: usize,
@@ -169,12 +177,16 @@ impl
 
 #[derive(SystemParam)]
 struct SearchPageLauncher<'w, 's> {
-    policy: Res<'w, SearchPagePolicy>,
+    policies: Query<'w, 's, &'static SearchPagePolicy>,
     wake: Option<Res<'w, JobWake>>,
     commands: Commands<'w, 's>,
 }
 
 impl SearchPageLauncher<'_, '_> {
+    fn policy(&self) -> SearchPagePolicy {
+        self.policies.iter().next().copied().unwrap_or_default()
+    }
+
     fn compile(&self, key: &SearchQueryKey) -> Option<ContentSearch> {
         let pattern = if key.regex {
             crate::edit::search::Search::translate(&key.query)
@@ -186,7 +198,7 @@ impl SearchPageLauncher<'_, '_> {
             case_sensitive: key.case_sensitive,
             whole_word: key.whole_word,
             max_matches: usize::MAX,
-            max_matches_per_file: self.policy.max_matches_per_file,
+            max_matches_per_file: self.policy().max_matches_per_file,
             max_files_scanned: usize::MAX,
             ..ContentSearchConfig::default()
         };
@@ -211,7 +223,7 @@ impl SearchPageLauncher<'_, '_> {
         let external_cancel = Arc::new(AtomicBool::new(false));
         let walk_cancel = Arc::new(AtomicBool::new(false));
         let (worker_external, worker_walk) = (external_cancel.clone(), walk_cancel.clone());
-        let page_matches = self.policy.page_matches.max(1);
+        let page_matches = self.policy().page_matches.max(1);
         let wake = self.wake.as_deref().map(|wake| wake.0.clone());
         let task = IoTaskPool::get().spawn(async move {
             let output = SearchPageOutput::from((
@@ -362,7 +374,7 @@ fn load_more_project(
     let Ok(mut state) = paged.get_mut(view) else {
         return;
     };
-    if !state.has_more || state.loading_more || state.pages.len() >= launcher.policy.max_pages {
+    if !state.has_more || state.loading_more || state.pages.len() >= launcher.policy().max_pages {
         return;
     }
     if runs.iter().any(|run| run.view == view) {
@@ -447,7 +459,7 @@ fn finish_project(
         paged_state.pages.push(page_files);
         paged_state.scanned_paths = output.scanned_paths;
         paged_state.has_more =
-            output.has_more && paged_state.pages.len() < launcher.policy.max_pages;
+            output.has_more && paged_state.pages.len() < launcher.policy().max_pages;
         paged_state.loading_more = false;
         let mut combined_files = Vec::new();
         for page in &paged_state.pages {

@@ -207,7 +207,7 @@ fn load_file_preview(
     trigger: On<FilePreviewLoad>,
     file_views: Query<&FileView>,
     directories: Query<(&FileDir, &FileDirectoryNavigation)>,
-    scheme: Option<Res<HighlightScheme>>,
+    schemes: Query<&HighlightScheme>,
     browsers: Option<NonSend<bevy_cef::prelude::Browsers>>,
     mut commands: Commands,
 ) {
@@ -273,7 +273,7 @@ fn load_file_preview(
     {
         return;
     }
-    let dark = scheme.as_deref().is_none_or(|scheme| scheme.dark);
+    let dark = schemes.iter().next().is_none_or(|scheme| scheme.dark);
     let mut kind = PreviewSource(&path).build(dark);
     if let PreviewKind::Dir(entries) = &mut kind
         && let Some(navigation) = selected_navigation

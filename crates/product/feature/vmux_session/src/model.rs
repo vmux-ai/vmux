@@ -145,13 +145,16 @@ pub(crate) struct CanonicalizeSet;
 #[cfg(host)]
 fn create(
     mut requests: MessageReader<CreateRequest>,
-    configuration: Res<Configuration>,
+    configurations: Query<&Configuration>,
     imports: Query<
         (&SessionId, &vmux_ecs::Uuid, &vmux_ecs::OperationState),
         With<crate::provider::Import>,
     >,
     mut mutations: MessageWriter<crate::mutation::Request>,
 ) {
+    let Ok(configuration) = configurations.single() else {
+        return;
+    };
     for request in requests.read() {
         let lease = if let Some(operation) = request.operation {
             let Ok((id, uuid, state)) = imports.get(operation) else {

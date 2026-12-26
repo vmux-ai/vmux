@@ -43,9 +43,12 @@ fn probe(
         Attaching,
     >,
     wake: Option<Res<JobWake>>,
-    paths: Res<NativePaths>,
+    paths: Query<&NativePaths>,
     mut commands: Commands,
 ) {
+    let Ok(paths) = paths.single() else {
+        return;
+    };
     for (entity, phase, state, mut candidates, result) in &mut requests {
         if *phase != Phase::Locating
             || !matches!(state, OperationState::Pending | OperationState::Running)
@@ -203,10 +206,13 @@ fn select(
         ),
     >,
     candidates: Query<(Entity, &AttemptDevice, &Reported, &Order, &ChildOf)>,
-    paths: Res<NativePaths>,
+    paths: Query<&NativePaths>,
     wake: Option<Res<JobWake>>,
     mut commands: Commands,
 ) {
+    let Ok(paths) = paths.single() else {
+        return;
+    };
     for (entity, phase, state, route) in &requests {
         if !matches!(phase, Phase::Booted | Phase::Available)
             || !matches!(state, OperationState::Pending | OperationState::Running)
@@ -292,10 +298,13 @@ fn select(
 
 fn boot(
     requests: Query<(Entity, &Phase, &OperationState, &AttemptDevice, &Boot), Attaching>,
-    paths: Res<NativePaths>,
+    paths: Query<&NativePaths>,
     wake: Option<Res<JobWake>>,
     mut commands: Commands,
 ) {
+    let Ok(paths) = paths.single() else {
+        return;
+    };
     for (entity, phase, state, device, result) in &requests {
         if *phase != Phase::Booting
             || !matches!(state, OperationState::Pending | OperationState::Running)

@@ -34,7 +34,6 @@ impl Plugin for RuntimePlugin {
             DeadlinePlugin::<RevealWakeTick>::default(),
             vmux_window::ShutdownSignalPlugin,
         ))
-        .init_resource::<WakePolicy>()
         .add_systems(Startup, spawn_reveal_wake_owner)
         .add_message::<HideAllWindowsRequest>()
         .add_message::<ShowAllWindowsRequest>()
@@ -91,6 +90,10 @@ impl Plugin for RuntimePlugin {
                 .after(show_all_windows)
                 .run_if(not(on_message::<AppExit>)),
         );
+        let world = app.world_mut();
+        if world.query::<&WakePolicy>().iter(world).next().is_none() {
+            world.spawn((Name::new("Desktop wake policy"), WakePolicy::default()));
+        }
     }
 
     #[cfg(feature = "tray")]
@@ -146,7 +149,7 @@ fn start_quit_confirmation(
 
 const MIN_FOREGROUND_CEF_WAKE_INTERVAL: Duration = Host::MIN_FOREGROUND_CEF_WAKE_INTERVAL;
 
-#[derive(Resource, Clone, Copy, Debug)]
+#[derive(Component, Clone, Copy, Debug)]
 pub struct WakePolicy {
     reactive: ReactiveWakePolicy,
     background_cef_wake_interval: Duration,
@@ -225,7 +228,7 @@ impl WakeEvaluation {
 }
 
 fn sync_winit_power_mode(
-    policy: Res<WakePolicy>,
+    policies: Query<&WakePolicy>,
     mut settings: ResMut<WinitSettings>,
     wake_policy: Option<Res<MessageLoopWakePolicy>>,
     windows: Query<&Window>,
@@ -236,6 +239,9 @@ fn sync_winit_power_mode(
         Option<&vmux_browser::WindowPointerRegions>,
     )>,
 ) {
+    let Ok(policy) = policies.single() else {
+        return;
+    };
     let policy = WakeEvaluation::from(*policy);
     let all_hidden = windows.iter().all(|w| !w.visible);
     let any_visible = windows.iter().any(|w| w.visible);
@@ -438,6 +444,10 @@ mod tests {
             .drain()
             .collect();
         assert_eq!(exits, vec![AppExit::Success]);
+        let world = app.world_mut();
+        if world.query::<&WakePolicy>().iter(world).next().is_none() {
+            world.spawn((Name::new("Desktop wake policy"), WakePolicy::default()));
+        }
     }
 
     #[cfg(feature = "tray")]

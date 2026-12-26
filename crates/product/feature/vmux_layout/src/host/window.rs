@@ -89,8 +89,16 @@ impl Plugin for WindowLayoutPlugin {
         .add_systems(First, sync_host_changes)
         .add_systems(Update, minimize_focused.in_set(LayoutRequestSet::Handle));
 
-        app.init_resource::<Assets<WindowMaterial>>()
-            .init_resource::<WindowBackground>();
+        app.init_resource::<Assets<WindowMaterial>>();
+        let world = app.world_mut();
+        if world
+            .query::<&WindowBackground>()
+            .iter(world)
+            .next()
+            .is_none()
+        {
+            world.spawn((Name::new("Window background"), WindowBackground::default()));
+        }
     }
 }
 
@@ -159,7 +167,7 @@ pub struct WindowMaterial;
 pub const WINDOW_BACKGROUND_DARK_SRGB: [f32; 3] = [0.16, 0.16, 0.16];
 pub const WINDOW_BACKGROUND_LIGHT_SRGB: [f32; 3] = [0.9, 0.9, 0.9];
 
-#[derive(Resource, Clone, Copy, Debug, PartialEq)]
+#[derive(Component, Clone, Copy, Debug, PartialEq)]
 pub struct WindowBackground(pub Color);
 
 impl Default for WindowBackground {

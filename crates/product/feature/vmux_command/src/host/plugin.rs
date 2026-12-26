@@ -26,7 +26,6 @@ impl Plugin for CommandPlugin {
             PipelinePlugin,
             vmux_runner::WinitWakePlugin,
         ))
-        .init_resource::<Settle>()
         .add_plugins((
             AgentRequestRoutePlugin::<AgentInvokeCommand>::default(),
             UiStatePlugin,
@@ -47,6 +46,10 @@ impl Plugin for CommandPlugin {
                 .run_if(on_message::<CommandInvocation>),
         )
         .add_systems(Last, wake.run_if(wake_needed));
+        let world = app.world_mut();
+        if world.query::<&Settle>().iter(world).next().is_none() {
+            world.spawn((Name::new("Command settle"), Settle::default()));
+        }
     }
 }
 
@@ -155,21 +158,24 @@ fn apply_agent_invocations(
 const COMMAND_SETTLE_WINDOW: std::time::Duration = std::time::Duration::from_millis(150);
 const SETTLE_FRAME_INTERVAL: std::time::Duration = std::time::Duration::from_millis(16);
 
-#[derive(Resource, Default)]
+#[derive(Component, Default)]
 struct Settle {
     until: Option<std::time::Instant>,
     timer: Option<Task<()>>,
 }
 
-fn wake_needed(mut reader: MessageReader<CommandInvocation>, settle: Res<Settle>) -> bool {
-    reader.read().count() > 0 || settle.until.is_some()
+fn wake_needed(mut reader: MessageReader<CommandInvocation>, settles: Query<&Settle>) -> bool {
+    reader.read().count() > 0 || settles.single().is_ok_and(|settle| settle.until.is_some())
 }
 
 fn wake(
-    mut settle: ResMut<Settle>,
+    mut settles: Query<&mut Settle>,
     mut reader: MessageReader<CommandInvocation>,
     wake: Option<Res<vmux_ecs::JobWake>>,
 ) {
+    let Ok(mut settle) = settles.single_mut() else {
+        return;
+    };
     let now = std::time::Instant::now();
     if reader.read().count() > 0 {
         settle.until = Some(now + COMMAND_SETTLE_WINDOW);
@@ -247,7 +253,14 @@ mod tests {
 
         let deadline = Instant::now() + Duration::from_secs(1);
         let mut total_wakes = 1usize;
-        while app.world().resource::<Settle>().until.is_some() {
+        while app
+            .world_mut()
+            .query::<&Settle>()
+            .single(app.world())
+            .expect("command settle")
+            .until
+            .is_some()
+        {
             let remaining = deadline
                 .checked_duration_since(Instant::now())
                 .expect("settlement did not finish");

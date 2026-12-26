@@ -127,8 +127,14 @@ fn queued_completion_guards_recheck_buffer_and_transport_before_delivery() {
             .insert_non_send(crate::host::file_lifecycle::SelfWrites::default());
         fixture
             .app
-            .add_plugins(crate::host::editing::EditExecutionPlugin)
-            .insert_resource(crate::host::editing::ClipboardHandle(false));
+            .add_plugins(crate::host::editing::EditExecutionPlugin);
+        fixture
+            .app
+            .world_mut()
+            .query::<&mut crate::host::editing::ClipboardHandle>()
+            .single_mut(fixture.app.world_mut())
+            .unwrap()
+            .0 = false;
 
         let document = fixture
             .app

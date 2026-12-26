@@ -51,7 +51,7 @@ impl From<ProcessReleaseFlagsEnv> for ReleaseFlagsEnvConfig {
 
 pub struct ReleaseFlagsPlugin;
 
-#[derive(Resource, Default, Clone, Copy, PartialEq, Eq)]
+#[derive(Component, Default, Clone, Copy, PartialEq, Eq)]
 pub enum WriterRole {
     #[default]
     Desktop,
@@ -66,25 +66,24 @@ impl bevy_app::Plugin for ReleaseFlagsPlugin {
         if !app.world().contains_resource::<ReleaseFlagsEnvConfig>() {
             app.insert_resource(ReleaseFlagsEnvConfig::from(ProcessReleaseFlagsEnv));
         }
-        app.init_resource::<WriterRole>()
-            .add_plugins((
-                RuntimePlugin,
-                vmux_flag::clock::ClockPlugin,
-                HttpPlugin,
-                vmux_flag::cache::CachePlugin,
-                identity::IdentityPlugin,
-            ))
-            .add_systems(Startup, configure_release.in_set(Configured))
-            .add_systems(
-                Update,
-                bind_cache
-                    .after(vmux_flag::Set::Clock)
-                    .after(vmux_api::control::ControlCredentialSet)
-                    .before(vmux_flag::cache::Bind)
-                    .before(crate::flag_registry::ContextSync)
-                    .run_if(any_with_component::<FlagCache>)
-                    .run_if(any_with_component::<vmux_flag::flag::Context>),
-            );
+        app.add_plugins((
+            RuntimePlugin,
+            vmux_flag::clock::ClockPlugin,
+            HttpPlugin,
+            vmux_flag::cache::CachePlugin,
+            identity::IdentityPlugin,
+        ))
+        .add_systems(Startup, configure_release.in_set(Configured))
+        .add_systems(
+            Update,
+            bind_cache
+                .after(vmux_flag::Set::Clock)
+                .after(vmux_api::control::ControlCredentialSet)
+                .before(vmux_flag::cache::Bind)
+                .before(crate::flag_registry::ContextSync)
+                .run_if(any_with_component::<FlagCache>)
+                .run_if(any_with_component::<vmux_flag::flag::Context>),
+        );
         #[cfg(feature = "cloud")]
         app.add_systems(
             Update,
@@ -94,6 +93,10 @@ impl bevy_app::Plugin for ReleaseFlagsPlugin {
                 .run_if(any_with_component::<crate::Root>)
                 .run_if(any_with_component::<ReleaseProvider>),
         );
+        let world = app.world_mut();
+        if world.query::<&WriterRole>().iter(world).next().is_none() {
+            world.spawn((Name::new("Flag writer role"), WriterRole::default()));
+        }
     }
 
     fn finish(&self, app: &mut App) {
@@ -120,11 +123,12 @@ fn load_env_overrides(
 }
 
 fn configure_release(
-    role: Res<WriterRole>,
+    roles: Query<&WriterRole>,
     env_config: Res<ReleaseFlagsEnvConfig>,
     mut override_policies: Query<&mut vmux_flag::OverridePolicy>,
     mut commands: Commands,
 ) {
+    let role = roles.single().copied().unwrap_or_default();
     if matches!(vmux_profile::BUILD_PROFILE, "dev" | "local")
         && let Ok(mut policy) = override_policies.single_mut()
     {
@@ -157,7 +161,7 @@ fn configure_release(
         commands.entity(provider).insert(endpoint);
     }
     commands.spawn((Name::new("Installation flags"), InstallationScope));
-    let filename = match *role {
+    let filename = match role {
         WriterRole::Desktop => "desktop.json",
         WriterRole::Daemon => "daemon.json",
     };
@@ -175,7 +179,7 @@ fn configure_release(
 
 #[derive(bevy_ecs::system::SystemParam)]
 struct CacheContext<'w, 's> {
-    role: Res<'w, WriterRole>,
+    roles: Query<'w, 's, &'static WriterRole>,
     credentials: Query<'w, 's, &'static vmux_flag::http::Credential>,
     #[cfg(feature = "cloud")]
     roots: Query<'w, 's, (Entity, &'static crate::Server), With<crate::Root>>,
@@ -191,7 +195,10 @@ impl CacheContext<'_, '_> {
         source: Option<&vmux_flag::http::CredentialSource>,
     ) -> (String, Option<String>, Option<String>) {
         let credential = source.and_then(|source| self.credentials.get(source.0).ok());
-        let is_daemon = matches!(*self.role, WriterRole::Daemon);
+        let is_daemon = matches!(
+            self.roles.single().copied().unwrap_or_default(),
+            WriterRole::Daemon
+        );
         if is_daemon {
             let Some(credential) = credential else {
                 return ("anonymous".into(), None, None);
@@ -351,7 +358,8 @@ mod cache_context_tests {
     fn daemon_cache_context_tracks_its_own_credential_replacement_and_withdrawal() {
         let directory = TestTempDir::new("vmux-account-flags").unwrap();
         let mut app = App::new();
-        app.insert_resource(WriterRole::Daemon);
+        app.world_mut()
+            .spawn((Name::new("Flag writer role"), WriterRole::Daemon));
         app.add_plugins((vmux_job::JobsPlugin, ReleaseFlagsPlugin));
         app.update();
         let world = app.world_mut();

@@ -14,18 +14,30 @@ impl Plugin for DesktopPlatformPlugin {
     }
 }
 
-fn configure(env: Res<DesktopEnvConfig>, mut commands: Commands) {
+fn configure(
+    env: Res<DesktopEnvConfig>,
+    existing: Query<Entity, With<DesktopRuntimeConfig>>,
+    mut commands: Commands,
+) {
     let identity = AppIdentityConfig {
         override_id: env.app_id.clone(),
         profile_id: None,
     };
-    commands.insert_resource(DesktopRuntimeConfig {
+    let config = DesktopRuntimeConfig {
         app_id: identity.linux_app_id(),
         ..Default::default()
-    });
+    };
+    if let Some(entity) = existing.iter().next() {
+        commands.entity(entity).insert(config);
+    } else {
+        commands.spawn((Name::new("Desktop runtime"), config));
+    }
 }
 
-fn log_runtime(config: Res<DesktopRuntimeConfig>) {
+fn log_runtime(configs: Query<&DesktopRuntimeConfig>) {
+    let Ok(config) = configs.single() else {
+        return;
+    };
     bevy::log::debug!(
         app_id = %config.app_id,
         cef_runtime_dir = ?config.cef_runtime_dir,

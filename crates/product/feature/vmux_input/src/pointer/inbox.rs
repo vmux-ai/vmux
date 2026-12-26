@@ -3,7 +3,7 @@ use bevy::prelude::*;
 use std::collections::VecDeque;
 use std::sync::{Arc, Mutex};
 
-#[derive(Resource, Clone, Default)]
+#[derive(Component, Clone, Default)]
 pub struct PointerInbox(pub PointerMailbox);
 
 #[derive(Clone, Default)]

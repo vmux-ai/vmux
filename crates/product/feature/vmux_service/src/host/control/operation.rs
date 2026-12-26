@@ -86,10 +86,11 @@ fn offer(
         ),
         With<ControlSource>,
     >,
-    now: Res<ControlTime>,
+    times: Query<&ControlTime>,
     current: Current,
     mut commands: Commands,
 ) {
+    let now = times.single().map_or(0, |time| time.0);
     let mut updated =
         std::collections::HashMap::<Entity, (Installed, vmux_api::control::ControlLease)>::new();
     for (entity, parent, mut input) in &mut inputs {
@@ -114,7 +115,7 @@ fn offer(
                     continue;
                 }
             };
-        let session = match current.offer(input.client, daemon.parent(), &request, now.0, epoch.0) {
+        let session = match current.offer(input.client, daemon.parent(), &request, now, epoch.0) {
             Ok(session) => session,
             Err(error) => {
                 value.outcome = error;

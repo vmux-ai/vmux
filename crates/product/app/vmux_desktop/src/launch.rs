@@ -11,7 +11,7 @@ pub(crate) const LINUX_HELPER_BIN: &str = "vmux-helper";
 pub(crate) const LINUX_HELPER_DISPLAY_BIN: &str = "Vmux Helper";
 pub(crate) const LINUX_CEF_RENDER_BIN: &str = "bevy_cef_render_process";
 
-#[derive(Resource, Clone, Debug, Default, PartialEq, Eq)]
+#[derive(Component, Clone, Debug, Default, PartialEq, Eq)]
 pub struct DesktopRuntimeConfig {
     pub app_id: String,
     pub cef_runtime_dir: Option<PathBuf>,

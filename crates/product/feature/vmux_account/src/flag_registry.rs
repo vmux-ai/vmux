@@ -36,7 +36,7 @@ struct BridgedCloud;
 struct BridgedLocal;
 
 #[cfg(any(feature = "cloud", feature = "release-flags"))]
-#[derive(Resource, Default)]
+#[derive(Component, Default)]
 struct SyncedContextKeys(BTreeSet<String>);
 
 pub(crate) struct FlagRegistryPlugin;
@@ -46,16 +46,29 @@ impl Plugin for FlagRegistryPlugin {
         app.add_plugins((FlagPlugin, vmux_feature::ManifestFlagGatePlugin))
             .add_systems(Update, seed_context.before(FlagSet::Register));
         #[cfg(any(feature = "cloud", feature = "release-flags"))]
-        app.init_resource::<SyncedContextKeys>()
-            .configure_sets(Update, FlagSet::Register.after(vmux_flag::Set::Publish))
-            .add_systems(
-                Update,
-                sync_installation_context
-                    .in_set(ContextSync)
-                    .after(vmux_flag::Set::Publish)
-                    .before(FlagSet::Register)
-                    .run_if(any_with_component::<vmux_flag::InstallationScope>),
-            );
+        {
+            app.configure_sets(Update, FlagSet::Register.after(vmux_flag::Set::Publish))
+                .add_systems(
+                    Update,
+                    sync_installation_context
+                        .in_set(ContextSync)
+                        .after(vmux_flag::Set::Publish)
+                        .before(FlagSet::Register)
+                        .run_if(any_with_component::<vmux_flag::InstallationScope>),
+                );
+            let world = app.world_mut();
+            if world
+                .query::<&SyncedContextKeys>()
+                .iter(world)
+                .next()
+                .is_none()
+            {
+                world.spawn((
+                    Name::new("Synced flag context keys"),
+                    SyncedContextKeys::default(),
+                ));
+            }
+        }
         #[cfg(feature = "cloud")]
         app.add_systems(
             Update,
@@ -107,12 +120,15 @@ fn sync_installation_context(
         ),
     >,
     mut flag_contexts: Query<&mut FlagContext>,
-    mut synced: ResMut<SyncedContextKeys>,
+    mut synced: Query<&mut SyncedContextKeys>,
 ) {
     let Ok(context) = scopes.single() else {
         return;
     };
     let Ok(mut flag_context) = flag_contexts.single_mut() else {
+        return;
+    };
+    let Ok(mut synced) = synced.single_mut() else {
         return;
     };
     let read_string =

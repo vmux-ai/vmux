@@ -190,11 +190,11 @@ fn sync_mode(
 }
 
 fn apply_idle(
-    default_icon: Option<Res<DefaultTrayIcon>>,
+    default_icons: Query<&DefaultTrayIcon>,
     mut icon_updates: MessageWriter<TrayIconUpdate>,
     mut item_updates: MessageWriter<TrayItemUpdate>,
 ) {
-    if let Some(default_icon) = default_icon {
+    if let Some(default_icon) = default_icons.iter().next() {
         icon_updates.write(TrayIconUpdate::new(
             default_icon.data.clone(),
             default_icon.template,
@@ -278,16 +278,16 @@ mod tests {
             RecordingTrayPlugin,
         ))
         .insert_resource(ResolvedLocale(Locale::from("en-US")))
-        .insert_resource(DefaultTrayIcon {
-            data: TrayIconData::from_rgba(vec![0; 16 * 16 * 4], 16, 16),
-            template: true,
-        })
         .add_message::<TrayItemSelected>()
         .add_message::<TrayIconUpdate>()
         .add_message::<TrayItemUpdate>()
         .add_message::<CaptureRecordingPauseRequest>()
         .add_message::<CaptureRecordingResumeRequest>()
         .add_message::<CaptureRecordingFinishRequest>();
+        app.world_mut().spawn(DefaultTrayIcon {
+            data: TrayIconData::from_rgba(vec![0; 16 * 16 * 4], 16, 16),
+            template: true,
+        });
         let status = app.world_mut().spawn(RecordingStatus::Idle).id();
         app.update();
         app.world_mut()

@@ -135,7 +135,7 @@ impl LayoutFrameRateState {
     pub(crate) const PAGE_MAX: i32 = 60;
 }
 
-#[derive(Resource, Clone, Copy, Debug, Default, PartialEq)]
+#[derive(Component, Clone, Copy, Debug, Default, PartialEq)]
 pub(crate) struct CommandBarRoute {
     pub(crate) generation: u64,
     pub(crate) owns_input: bool,

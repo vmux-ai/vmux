@@ -31,7 +31,6 @@ impl Plugin for BookmarkStorePlugin {
             AutoSavePlugin::<BookmarkStore>::default(),
             bootstrap::BookmarkBootstrapPlugin,
         ))
-        .init_resource::<BookmarkDefaults>()
         .add_observer(save_on::<SaveWorld<BookmarkFilter>>)
         .add_observer(load_on::<LoadWorld<BookmarkFilter>>)
         .add_observer(seed_defaults)
@@ -43,14 +42,22 @@ impl Plugin for BookmarkStorePlugin {
                 .after(LayoutStartupSet::Store),
         )
         .add_systems(PostStartup, recover_failed_load);
-        if app
-            .world_mut()
-            .query::<&OfferedBookmarkDefaults>()
-            .iter(app.world())
+        let world = app.world_mut();
+        if world
+            .query::<&BookmarkDefaults>()
+            .iter(world)
             .next()
             .is_none()
         {
-            app.world_mut().spawn((
+            world.spawn((Name::new("Bookmark defaults"), BookmarkDefaults::default()));
+        }
+        if world
+            .query::<&OfferedBookmarkDefaults>()
+            .iter(world)
+            .next()
+            .is_none()
+        {
+            world.spawn((
                 Name::new("Offered bookmark defaults"),
                 OfferedBookmarkDefaults::default(),
             ));
@@ -58,7 +65,7 @@ impl Plugin for BookmarkStorePlugin {
     }
 }
 
-#[derive(Resource, Clone, Default, PartialEq, Eq)]
+#[derive(Component, Clone, Default, PartialEq, Eq)]
 pub struct BookmarkDefaults {
     pub urls: Vec<String>,
     pub folders: Vec<BookmarkFolderSettings>,

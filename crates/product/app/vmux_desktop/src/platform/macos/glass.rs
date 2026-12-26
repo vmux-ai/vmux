@@ -214,7 +214,7 @@ fn toggle_fullscreen(
 }
 
 fn sync_window_visibility(
-    mut clear_color: ResMut<vmux_layout::window::WindowBackground>,
+    mut clear_colors: Query<&mut vmux_layout::window::WindowBackground>,
     appearance: Single<&vmux_setting::ResolvedColorScheme>,
     mut window_q: Query<(
         Entity,
@@ -274,7 +274,9 @@ fn sync_window_visibility(
     } else {
         Color::NONE
     };
-    if clear_color.0 != want_clear {
+    if let Ok(mut clear_color) = clear_colors.single_mut()
+        && clear_color.0 != want_clear
+    {
         clear_color.0 = want_clear;
     }
 }
@@ -285,7 +287,7 @@ fn keep_surface_background(
         (With<Window>, Without<vmux_ecs::TuiWindow>),
     >,
     appearance: Single<&vmux_setting::ResolvedColorScheme>,
-    wallpaper: Option<Res<super::desktop::BackgroundWallpaper>>,
+    wallpapers: Query<&super::desktop::BackgroundWallpaper>,
 ) {
     let background = match appearance.0 {
         vmux_setting::ResolvedScheme::Light => vmux_layout::window::WINDOW_BACKGROUND_LIGHT_SRGB,
@@ -293,7 +295,7 @@ fn keep_surface_background(
     };
     let background_mode = Host::background_enabled();
     let wallpaper = background_mode
-        .then(|| wallpaper.and_then(|res| res.0.clone()))
+        .then(|| wallpapers.iter().next().and_then(|res| res.0.clone()))
         .flatten();
     for (fullscreen, mut surface) in &mut windows {
         let desired = WindowSurface {

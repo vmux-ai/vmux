@@ -6,6 +6,7 @@ use bevy_app::{App, Plugin as BevyPlugin, PreUpdate, Update};
 use bevy_ecs::component::Component;
 use bevy_ecs::entity::Entity;
 use bevy_ecs::message::{MessageReader, MessageWriter};
+use bevy_ecs::name::Name;
 use bevy_ecs::resource::Resource;
 use bevy_ecs::schedule::IntoScheduleConfigs;
 use bevy_ecs::system::{Commands, Query, Res, ResMut};
@@ -28,7 +29,7 @@ const MAX_CREDENTIALS_BYTES: u64 = 64 * 1024;
 #[serde(transparent)]
 struct CredentialsDocument(Credentials);
 
-#[derive(Resource, Default)]
+#[derive(Component, Default)]
 struct ActiveCredentialsIo {
     load: Option<PendingLoad>,
     save: Option<PendingSave>,
@@ -74,7 +75,6 @@ impl BevyPlugin for CredentialsIoPlugin {
                 auto_save_on_change: false,
                 ..Default::default()
             })
-            .init_resource::<ActiveCredentialsIo>()
             .add_systems(PreUpdate, collect_remove.in_set(CollectSet))
             .add_systems(PreUpdate, submit_remove.in_set(SubmitSet))
             .add_systems(
@@ -84,6 +84,18 @@ impl BevyPlugin for CredentialsIoPlugin {
                     .after(DocumentStoreSet::Collect)
                     .before(DocumentStoreSet::Sync),
             );
+        let world = app.world_mut();
+        if world
+            .query::<&ActiveCredentialsIo>()
+            .iter(world)
+            .next()
+            .is_none()
+        {
+            world.spawn((
+                Name::new("Active credentials IO"),
+                ActiveCredentialsIo::default(),
+            ));
+        }
     }
 }
 
@@ -118,13 +130,16 @@ struct RemoveCredentialsTask(JoinHandle<Result<(), String>>);
 fn submit_store(
     loads: Query<(Entity, &LoadCredentialsJob)>,
     persists: Query<(Entity, &PersistCredentialsJob)>,
-    mut active: ResMut<ActiveCredentialsIo>,
+    mut actives: Query<&mut ActiveCredentialsIo>,
     mut config: ResMut<DocumentStoreConfig<CredentialsDocument>>,
     mut document: ResMut<CredentialsDocument>,
     mut reload: MessageWriter<DocumentReloadRequest<CredentialsDocument>>,
     mut flush: MessageWriter<DocumentFlushRequest<CredentialsDocument>>,
     mut commands: Commands,
 ) {
+    let Ok(mut active) = actives.single_mut() else {
+        return;
+    };
     for (entity, job) in &loads {
         if job.path.is_none() {
             commands
@@ -171,11 +186,14 @@ fn submit_store(
 fn collect_loads(
     mut loaded: MessageReader<DocumentLoaded<CredentialsDocument>>,
     document: Res<CredentialsDocument>,
-    mut active: ResMut<ActiveCredentialsIo>,
+    mut actives: Query<&mut ActiveCredentialsIo>,
     runtime: Res<TokioRuntime>,
     wake: Option<Res<JobWake>>,
     mut commands: Commands,
 ) {
+    let Ok(mut active) = actives.single_mut() else {
+        return;
+    };
     let mut woke = false;
     for event in loaded.read() {
         let Some(pending) = active.load.take_if(|pending| pending.path == event.path) else {
@@ -238,11 +256,14 @@ fn collect_loads(
 
 fn collect_saves(
     mut saved: MessageReader<DocumentSaved<CredentialsDocument>>,
-    mut active: ResMut<ActiveCredentialsIo>,
+    mut actives: Query<&mut ActiveCredentialsIo>,
     runtime: Res<TokioRuntime>,
     wake: Option<Res<JobWake>>,
     mut commands: Commands,
 ) {
+    let Ok(mut active) = actives.single_mut() else {
+        return;
+    };
     let mut woke = false;
     for event in saved.read() {
         let Some(pending) = active.save.take_if(|pending| pending.path == event.path) else {
@@ -280,12 +301,15 @@ fn collect_saves(
 fn collect_legacy(
     mut reads: Query<(Entity, &mut LegacyReadTask)>,
     mut backups: Query<(Entity, &mut LegacyBackupTask)>,
-    mut active: ResMut<ActiveCredentialsIo>,
+    mut actives: Query<&mut ActiveCredentialsIo>,
     mut config: ResMut<DocumentStoreConfig<CredentialsDocument>>,
     mut document: ResMut<CredentialsDocument>,
     mut flush: MessageWriter<DocumentFlushRequest<CredentialsDocument>>,
     mut commands: Commands,
 ) {
+    let Ok(mut active) = actives.single_mut() else {
+        return;
+    };
     for (entity, mut backup) in &mut backups {
         match StreamHandle::poll_task(&mut backup.task) {
             Poll::Ready(Some(())) => {

@@ -140,12 +140,22 @@ fn compose_defaults(world: &mut World) {
             warn!("settings: seed from manifests failed: {error}");
         }
     }
-    world.insert_resource(SettingsDefaults { values });
+    if let Some(mut defaults) = world
+        .query::<&mut SettingsDefaults>()
+        .iter_mut(world)
+        .next()
+    {
+        defaults.values = values;
+    } else {
+        world.spawn((Name::new("Settings defaults"), SettingsDefaults { values }));
+    }
 }
 
 fn load_settings(world: &mut World) {
     let defaults = world
-        .get_resource::<SettingsDefaults>()
+        .query::<&SettingsDefaults>()
+        .iter(world)
+        .next()
         .map(|d| d.values.clone())
         .unwrap_or_default();
     let entries = world
@@ -286,7 +296,9 @@ fn reload_settings_on_change(world: &mut World) {
         return;
     }
     let defaults = world
-        .get_resource::<SettingsDefaults>()
+        .query::<&SettingsDefaults>()
+        .iter(world)
+        .next()
         .map(|d| d.values.clone())
         .unwrap_or_default();
     let registry = world

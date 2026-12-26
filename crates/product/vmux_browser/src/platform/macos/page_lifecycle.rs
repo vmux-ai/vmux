@@ -16,8 +16,7 @@ pub(crate) struct PageLifecyclePlugin;
 
 impl Plugin for PageLifecyclePlugin {
     fn build(&self, app: &mut App) {
-        app.init_resource::<OpenPageDropdown>()
-            .add_message::<LayoutOverlayOpened>()
+        app.add_message::<LayoutOverlayOpened>()
             .add_message::<PageLifecycleEnvelope>()
             .add_message::<PageLifecycleBatchEnvelope>()
             .configure_sets(
@@ -48,6 +47,15 @@ impl Plugin for PageLifecyclePlugin {
                 dismiss_dropdowns.in_set(PageLifecycleSet::Dropdowns),
             )
             .add_systems(Update, mark_handoff_painted.in_set(PageLifecycleSet::Paint));
+        let world = app.world_mut();
+        if world
+            .query::<&OpenPageDropdown>()
+            .iter(world)
+            .next()
+            .is_none()
+        {
+            world.spawn((Name::new("Open page dropdown"), OpenPageDropdown::default()));
+        }
     }
 }
 
@@ -66,7 +74,7 @@ pub(crate) struct ClosePageDropdownsRequested {
     pub(crate) surface: Entity,
 }
 
-#[derive(Resource, Default)]
+#[derive(Component, Default)]
 pub(crate) struct OpenPageDropdown(pub(crate) Option<Entity>);
 
 fn receive(
@@ -140,10 +148,13 @@ fn apply_semantic(
     blocked: Query<(), With<vmux_layout::hosted_page::SurfaceBlocked>>,
     hierarchy: vmux_layout::window::WindowHierarchy,
     mut layouts: Query<(Entity, &HostWindow, &mut LayoutOverlayDismissRevision), With<LayoutCef>>,
-    mut open_dropdown: ResMut<OpenPageDropdown>,
+    mut open_dropdowns: Query<&mut OpenPageDropdown>,
     mut history: crate::native_history::HistoryClaims,
     mut commands: Commands,
 ) {
+    let Ok(mut open_dropdown) = open_dropdowns.single_mut() else {
+        return;
+    };
     for envelope in semantic.read() {
         let Ok((generation, epoch, mut navigation, mut page)) = pages.get_mut(envelope.webview)
         else {
@@ -357,9 +368,12 @@ fn dismiss_dropdowns(
     mut opened: MessageReader<LayoutOverlayOpened>,
     layouts: Query<&HostWindow, With<LayoutCef>>,
     surfaces: Query<&HostedSurface>,
-    mut open_dropdown: ResMut<OpenPageDropdown>,
+    mut open_dropdowns: Query<&mut OpenPageDropdown>,
     mut commands: Commands,
 ) {
+    let Ok(mut open_dropdown) = open_dropdowns.single_mut() else {
+        return;
+    };
     for event in opened.read() {
         let Ok(host) = layouts.get(event.layout) else {
             continue;

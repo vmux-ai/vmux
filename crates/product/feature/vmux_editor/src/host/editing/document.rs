@@ -72,7 +72,7 @@ struct EditApply<'w, 's> {
         ),
     >,
     preview: CheckoutContext<'w, 's>,
-    clipboard: Option<Res<'w, ClipboardHandle>>,
+    clipboard: Query<'w, 's, &'static ClipboardHandle>,
     commands: Commands<'w, 's>,
 }
 
@@ -99,7 +99,7 @@ impl EditApply<'_, '_> {
             core.viewport.top_row = viewport.top_row;
         }
         if flags & CLIPBOARD_REGISTER != 0
-            && self.clipboard.as_deref().is_some_and(|handle| handle.0)
+            && self.clipboard.iter().next().is_some_and(|handle| handle.0)
             && let Some(text) = vmux_ecs::clipboard::Clipboard::read_text()
             && text != core.registers.clipboard_shadow
         {

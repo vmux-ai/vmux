@@ -57,7 +57,10 @@ impl Fixture {
         ));
         daemon.update();
         let mut sender = App::new();
-        sender.insert_resource(ControlDeliveryTarget::for_binary(socket.clone(), &binary).unwrap());
+        sender.world_mut().spawn((
+            Name::new("Control delivery target"),
+            ControlDeliveryTarget::for_binary(socket.clone(), &binary).unwrap(),
+        ));
         sender.add_plugins((
             vmux_job::JobsPlugin,
             vmux_flag::RuntimePlugin,

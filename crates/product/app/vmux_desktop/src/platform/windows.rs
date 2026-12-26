@@ -113,7 +113,11 @@ impl Plugin for DesktopPlatformPlugin {
     }
 }
 
-fn configure(env: Res<DesktopEnvConfig>, mut commands: Commands) {
+fn configure(
+    env: Res<DesktopEnvConfig>,
+    existing: Query<Entity, With<DesktopRuntimeConfig>>,
+    mut commands: Commands,
+) {
     let identity = AppIdentityConfig {
         override_id: env.app_id.clone(),
         profile_id: None,
@@ -131,15 +135,23 @@ fn configure(env: Res<DesktopEnvConfig>, mut commands: Commands) {
         ..Default::default()
     };
     let layout = query.resolve_windows(|path| path.is_file());
-    commands.insert_resource(DesktopRuntimeConfig {
+    let config = DesktopRuntimeConfig {
         app_id: identity.windows_aumid(),
         cef_runtime_dir: layout.runtime_dir,
         cef_subprocess_exe: layout.subprocess_exe,
         cef_library_search_paths: layout.library_search_paths,
-    });
+    };
+    if let Some(entity) = existing.iter().next() {
+        commands.entity(entity).insert(config);
+    } else {
+        commands.spawn((Name::new("Desktop runtime"), config));
+    }
 }
 
-fn log_runtime(config: Res<DesktopRuntimeConfig>) {
+fn log_runtime(configs: Query<&DesktopRuntimeConfig>) {
+    let Ok(config) = configs.single() else {
+        return;
+    };
     bevy::log::debug!(
         app_id = %config.app_id,
         cef_runtime_dir = ?config.cef_runtime_dir,

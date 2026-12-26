@@ -71,7 +71,11 @@ impl ApplyEdit {
             super::super::editing::EditExecutionPlugin,
             WorkspaceEditPlugin,
         ));
-        app.world_mut().insert_resource(ClipboardHandle(false));
+        app.world_mut()
+            .query::<&mut ClipboardHandle>()
+            .single_mut(app.world_mut())
+            .unwrap()
+            .0 = false;
         app.world_mut().insert_non_send(Browsers::default());
 
         let mut views = Vec::new();
