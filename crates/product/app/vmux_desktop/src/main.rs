@@ -1,5 +1,5 @@
 use bevy::prelude::*;
-use vmux_desktop::{DesktopEntry, DesktopHost, VmuxPlugin};
+use vmux_desktop::{DesktopEntry, DesktopHost, VmuxDesktopPlugin};
 
 fn main() {
     DesktopHost::before_panic_hook();
@@ -37,5 +37,5 @@ fn main() {
         }
     };
     let mut app = App::new();
-    app.add_plugins(VmuxPlugin).run();
+    app.add_plugins(VmuxDesktopPlugin).run();
 }

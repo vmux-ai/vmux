@@ -98,9 +98,13 @@ struct FocusFixture {
 impl FocusFixture {
     fn selection() -> Self {
         let mut app = App::new();
-        app.add_plugins((MinimalPlugins, crate::LayoutPlugin, FocusPlugin))
-            .insert_resource(ButtonInput::<KeyCode>::default())
-            .insert_resource(ButtonInput::<MouseButton>::default());
+        app.add_plugins((
+            MinimalPlugins,
+            crate::LayoutPlugin { runtime: false },
+            FocusPlugin,
+        ))
+        .insert_resource(ButtonInput::<KeyCode>::default())
+        .insert_resource(ButtonInput::<MouseButton>::default());
         <crate::settings::LayoutSettings as vmux_feature::settings::SettingsSection>::ensure_in(
             app.world_mut(),
         );
@@ -114,7 +118,7 @@ impl FocusFixture {
             MinimalPlugins,
             bevy::input::InputPlugin,
             TestPointerPlugin,
-            crate::LayoutPlugin,
+            crate::LayoutPlugin { runtime: false },
             crate::contract::LayoutContractPlugin,
             crate::host::command::LayoutRequestPlugin,
             FocusPlugin,

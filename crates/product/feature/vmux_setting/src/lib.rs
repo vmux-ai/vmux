@@ -1,7 +1,7 @@
 #[cfg(feature = "host")]
 pub use host::{
-    ColorSchemeChanged, FlagToolPlugin, ResolvedColorScheme, ResolvedScheme, SettingToolPlugin,
-    Settings, SettingsFlagsPlugin, SettingsPlugin, SystemAppearance,
+    ColorSchemeChanged, FlagToolPlugin, ResolvedColorScheme, ResolvedScheme, SettingPlugin,
+    SettingToolPlugin, Settings, SettingsFlagsPlugin, SystemAppearance,
 };
 #[cfg(feature = "host")]
 pub use runtime::{

@@ -1,5 +1,5 @@
 #[cfg(feature = "host")]
-pub use host::{DeletedTask, TasksPagePlugin};
+pub use host::{DeletedTask, TasksPlugin};
 use rkyv::{Archive, Deserialize as RkyvDeserialize, Serialize as RkyvSerialize};
 use serde::{Deserialize, Serialize};
 

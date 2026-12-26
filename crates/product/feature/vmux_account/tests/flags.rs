@@ -36,7 +36,7 @@ fn read_flag(app: &mut App, key: &str) -> (bool, Option<FlagSource>, Option<Stri
 fn account_flags_register_and_follow_env_over_local_over_cloud_over_default_precedence() {
     let mut app = App::new();
     app.init_resource::<ObservedFlagChanges>()
-        .add_plugins(AccountPlugin)
+        .add_plugins(AccountPlugin::core())
         .add_observer(observe_flag_change);
     app.update();
 
@@ -200,7 +200,7 @@ fn account_flags_register_and_follow_env_over_local_over_cloud_over_default_prec
 #[test]
 fn account_cloud_targeting_and_identity_bucketing_recompute_reactively() {
     let mut app = App::new();
-    app.add_plugins(AccountPlugin);
+    app.add_plugins(AccountPlugin::core());
     app.update();
 
     app.world_mut()
@@ -336,8 +336,10 @@ fn release_flags_plugin_syncs_installation_and_account_identity_into_vmux_flag_c
     app.insert_resource(vmux_account::flags::WriterRole::Daemon)
         .add_plugins((
             vmux_job::JobsPlugin,
-            AccountPlugin,
-            vmux_account::flags::ReleaseFlagsPlugin,
+            AccountPlugin {
+                release_flags: true,
+                ..AccountPlugin::core()
+            },
         ));
     app.update();
 

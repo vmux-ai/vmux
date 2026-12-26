@@ -133,8 +133,10 @@ impl Fixture {
         app.add_plugins((
             TestCorePlugins,
             vmux_job::JobsPlugin,
-            AccountPlugin,
-            crate::local::LocalPlugin,
+            AccountPlugin {
+                local: true,
+                ..AccountPlugin::core()
+            },
         ));
         let root = app.world_mut().spawn(RootBundle::at(data, "personal")).id();
         let mut fixture = Self { app, root };

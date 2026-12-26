@@ -11,7 +11,7 @@ use vmux_app::job::JobsPlugin;
 #[test]
 fn an_independent_extension_core_keeps_profile_grants_separate_and_commits_after_io() {
     let mut app = App::new();
-    app.add_plugins((VmuxEcsPlugin, JobsPlugin, ExtensionPlugin));
+    app.add_plugins((VmuxEcsPlugin, JobsPlugin, ExtensionPlugin::default()));
     let mut snapshot = Index::default();
     let mut package = ExtEntry {
         id: "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa".into(),

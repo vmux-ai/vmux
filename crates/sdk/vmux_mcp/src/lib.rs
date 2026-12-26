@@ -116,10 +116,10 @@ mod ui;
 
 #[cfg(feature = "ui")]
 #[vmux_page::page]
-pub struct McpToolsPlugin;
+pub struct McpPlugin;
 
 #[cfg(feature = "ui")]
-impl Plugin for McpToolsPlugin {
+impl Plugin for McpPlugin {
     fn build(&self, app: &mut App) {
         app.add_plugins((
             FeaturePlugin::new(vmux_tool::Feature::MANIFEST),

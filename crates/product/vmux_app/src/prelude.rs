@@ -46,8 +46,6 @@ pub use vmux_ecs::{
 pub use vmux_editor::EditorPlugin;
 #[cfg(feature = "explorer")]
 pub use vmux_explorer::ExplorerPlugin;
-#[cfg(feature = "extension")]
-pub use vmux_extension::ExtensionHostPlugin;
 #[cfg(feature = "extension-core")]
 pub use vmux_extension::ExtensionPlugin;
 #[cfg(feature = "flex")]
@@ -97,7 +95,7 @@ pub use vmux_project::ProjectPlugin;
 #[cfg(feature = "runner")]
 pub use vmux_runner::{HeadlessRunnerPlugin, TokioRuntime, TokioRuntimePlugin};
 #[cfg(feature = "service")]
-pub use vmux_service::plugin::ServicePlugin;
+pub use vmux_service::ServicePlugin;
 #[cfg(feature = "store")]
 pub use vmux_store::{
     AutoSave, AutoSavePlugin, AutoSavePolicy, SchemaPlugin, StorePath, StoreWriteRequest,

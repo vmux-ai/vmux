@@ -48,9 +48,9 @@ mod tray;
 pub mod updater;
 mod window;
 
-pub struct VmuxPlugin;
+pub struct VmuxDesktopPlugin;
 
-impl Plugin for VmuxPlugin {
+impl Plugin for VmuxDesktopPlugin {
     fn build(&self, app: &mut App) {
         let diagnostics = vmux_window::DiagnosticsConfig::default();
         let winit_settings = bevy::winit::WinitSettings::from(vmux_window::ReactiveWakeRequest {
@@ -138,10 +138,12 @@ mod tests {
             let mut desktop_plugins = vmux_app::DesktopAppPlugins
                 .build()
                 .disable::<vmux_browser::BrowserPlugin>()
-                .disable::<vmux_app::extension::ExtensionHostPlugin>();
+                .set(vmux_app::extension::ExtensionPlugin { host: false });
             if !feature_flags {
-                desktop_plugins =
-                    desktop_plugins.disable::<vmux_app::account::flags::FeatureFlagsPlugin>();
+                desktop_plugins = desktop_plugins.set(vmux_app::account::AccountPlugin {
+                    feature_flags: false,
+                    ..Default::default()
+                });
             }
             app.add_plugins(DefaultPlugins.build().disable::<bevy::winit::WinitPlugin>())
                 .add_plugins(bevy_cef::prelude::IpcPlugin)
@@ -184,10 +186,12 @@ mod tests {
             let mut desktop_plugins = vmux_app::DesktopAppPlugins
                 .build()
                 .disable::<vmux_browser::BrowserPlugin>()
-                .disable::<vmux_app::extension::ExtensionHostPlugin>();
+                .set(vmux_app::extension::ExtensionPlugin { host: false });
             if !feature_flags {
-                desktop_plugins =
-                    desktop_plugins.disable::<vmux_app::account::flags::FeatureFlagsPlugin>();
+                desktop_plugins = desktop_plugins.set(vmux_app::account::AccountPlugin {
+                    feature_flags: false,
+                    ..Default::default()
+                });
             }
             app.add_plugins(
                 DefaultPlugins
@@ -199,7 +203,7 @@ mod tests {
             .add_plugins(desktop_plugins)
             .add_plugins(DesktopPluginGroup);
             assert!(app.is_plugin_added::<vmux_acp::AcpPlugin>());
-            assert!(app.is_plugin_added::<vmux_mcp::McpToolsPlugin>());
+            assert!(app.is_plugin_added::<vmux_mcp::McpPlugin>());
             assert!(app.is_plugin_added::<vmux_mcp::McpRegistryPlugin>());
             assert!(app.is_plugin_added::<DesktopSdkHostPlugin>());
             assert!(app.is_plugin_added::<vmux_dialog::DialogPlugin>());

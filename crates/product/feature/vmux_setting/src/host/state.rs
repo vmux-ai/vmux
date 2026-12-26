@@ -37,7 +37,7 @@ impl Plugin for StatePlugin {
                 CommandBindingPlugin {
                     registrations: &[OpenSettingsBinding::COMMAND_BINDING],
                 },
-                HostedUiPlugin::<Settings>::new(super::SettingsPlugin::manifest()),
+                HostedUiPlugin::<Settings>::new(super::SettingPlugin::manifest()),
                 UiIpcEventPlugin::<(
                     SettingsRequest,
                     SettingsEditRequest,
@@ -92,7 +92,7 @@ fn issue_open_settings(
 ) {
     if registered.contains(trigger.event().command) {
         requests.write(OpenRequest {
-            url: Some(crate::SettingsPlugin::url().to_string()),
+            url: Some(crate::SettingPlugin::url().to_string()),
             policy: OpenPolicy::FocusReusable,
         });
     }
@@ -409,7 +409,7 @@ mod page_open_tests {
             .collect();
         assert_eq!(opens.len(), 3);
         for request in opens {
-            assert_eq!(request.url.as_deref(), Some(crate::SettingsPlugin::url()));
+            assert_eq!(request.url.as_deref(), Some(crate::SettingPlugin::url()));
             assert_eq!(request.policy, OpenPolicy::FocusReusable);
         }
     }
@@ -419,14 +419,14 @@ mod page_open_tests {
         let mut app = App::new();
         app.add_plugins((
             (bevy_app::TaskPoolPlugin::default(), bevy_time::TimePlugin),
-            HostedUiPlugin::<Settings>::new(super::super::SettingsPlugin::manifest()),
+            HostedUiPlugin::<Settings>::new(super::super::SettingPlugin::manifest()),
         ));
         let matching = app
             .world_mut()
             .spawn((
                 HostsPage,
                 PageMetadata {
-                    url: crate::SettingsPlugin::url().to_string(),
+                    url: crate::SettingPlugin::url().to_string(),
                     ..Default::default()
                 },
             ))

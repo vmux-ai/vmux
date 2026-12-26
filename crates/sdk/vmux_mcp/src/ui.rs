@@ -274,7 +274,7 @@ impl ToolsAddress<'_> {
                 label_key: "tools-title".into(),
                 icon: Some(vmux_api::BuiltinIcon::Toolbox),
                 intent: Some(AddressIntent::Navigate {
-                    url: crate::McpToolsPlugin::url().to_string(),
+                    url: crate::McpPlugin::url().to_string(),
                 }),
                 ..Default::default()
             },

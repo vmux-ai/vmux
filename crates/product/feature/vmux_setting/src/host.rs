@@ -21,9 +21,9 @@ mod state;
 mod tool;
 
 #[vmux_page::page]
-pub struct SettingsPlugin;
+pub struct SettingPlugin;
 
-impl Plugin for SettingsPlugin {
+impl Plugin for SettingPlugin {
     fn build(&self, app: &mut App) {
         #[cfg(feature = "ui")]
         app.add_plugins(crate::ui::SettingsPage::plugin());
@@ -54,7 +54,7 @@ fn respond_settings_spawn(
     for req in reader.read() {
         page_open.write(PageOpenRequest {
             target: PageOpenTarget::Stack(req.target_stack),
-            url: SettingsPlugin::url().to_string(),
+            url: SettingPlugin::url().to_string(),
             request_id: None,
         });
     }

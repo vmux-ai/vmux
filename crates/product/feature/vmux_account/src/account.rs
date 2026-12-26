@@ -3,7 +3,38 @@ use bevy_ecs::prelude::*;
 use vmux_ecs::{DomainSet, PipelinePlugin};
 use vmux_job::JobSet;
 
-pub struct AccountPlugin;
+#[derive(Clone, Copy, Debug)]
+pub struct AccountPlugin {
+    pub local: bool,
+    pub release_flags: bool,
+    pub cloud: bool,
+    pub profile_binding: bool,
+    pub feature_flags: bool,
+}
+
+impl Default for AccountPlugin {
+    fn default() -> Self {
+        Self {
+            local: true,
+            release_flags: true,
+            cloud: true,
+            profile_binding: true,
+            feature_flags: true,
+        }
+    }
+}
+
+impl AccountPlugin {
+    pub const fn core() -> Self {
+        Self {
+            local: false,
+            release_flags: false,
+            cloud: false,
+            profile_binding: false,
+            feature_flags: false,
+        }
+    }
+}
 
 impl bevy_app::Plugin for AccountPlugin {
     fn build(&self, app: &mut App) {
@@ -36,6 +67,26 @@ impl bevy_app::Plugin for AccountPlugin {
                 .chain()
                 .in_set(DomainSet::Domain),
         );
+        #[cfg(feature = "local")]
+        if self.local {
+            app.add_plugins(crate::local::LocalPlugin);
+        }
+        #[cfg(feature = "release-flags")]
+        if self.release_flags {
+            app.add_plugins(crate::flags::ReleaseFlagsPlugin);
+        }
+        #[cfg(feature = "cloud")]
+        if self.cloud {
+            app.add_plugins(crate::cloud::AccountCloudPlugin);
+        }
+        #[cfg(all(feature = "profile-binding", not(target_os = "ios")))]
+        if self.profile_binding {
+            app.add_plugins(crate::ProfileBindingPlugin);
+        }
+        #[cfg(feature = "feature-flags")]
+        if self.feature_flags {
+            app.add_plugins(crate::flags::FeatureFlagsPlugin);
+        }
     }
 }
 
