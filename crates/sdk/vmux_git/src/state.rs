@@ -1,5 +1,3 @@
-#[cfg(any(feature = "ui", test))]
-use crate::event::{DiffKind, DiffLine};
 use crate::event::{
     GitBranchFileEntry, GitCatalog, GitDiffRow, GitDiffViewport, GitOperationResult,
     GitRepositorySnapshot,
@@ -58,7 +56,7 @@ pub struct GitCatalogProgress {
     pub failed: bool,
 }
 
-#[cfg(feature = "ui")]
+#[cfg(feature = "host")]
 impl GitCatalogProgress {
     pub(crate) fn refresh(&mut self) {
         *self = Self {
@@ -102,7 +100,7 @@ impl Default for GitPageSnapshot {
 }
 
 impl GitPageSnapshot {
-    #[cfg(feature = "ui")]
+    #[cfg(feature = "host")]
     pub(crate) fn references_complete(&self) -> bool {
         for progress in [self.local_branches, self.remote_branches, self.tags] {
             if !progress.loaded || progress.has_more {
@@ -112,7 +110,7 @@ impl GitPageSnapshot {
         true
     }
 
-    #[cfg(feature = "ui")]
+    #[cfg(feature = "host")]
     pub(crate) fn clear_diff(&mut self) {
         self.diff_viewport = None;
         self.diff_rows.clear();
@@ -124,11 +122,11 @@ impl GitPageSnapshot {
         self.branch_files_loading = true;
     }
 
-    #[cfg(any(feature = "ui", test))]
+    #[cfg(any(feature = "host", test))]
     pub(crate) const DIFF_CONTEXT_LINES: usize = 3;
 
-    #[cfg(feature = "ui")]
-    pub(crate) fn catalog(&self, catalog: GitCatalog) -> GitCatalogProgress {
+    #[cfg(feature = "host")]
+    pub fn catalog(&self, catalog: GitCatalog) -> GitCatalogProgress {
         match catalog {
             GitCatalog::LocalBranches => self.local_branches,
             GitCatalog::RemoteBranches => self.remote_branches,
@@ -138,7 +136,7 @@ impl GitPageSnapshot {
         }
     }
 
-    pub(crate) fn catalog_mut(&mut self, catalog: GitCatalog) -> &mut GitCatalogProgress {
+    pub fn catalog_mut(&mut self, catalog: GitCatalog) -> &mut GitCatalogProgress {
         match catalog {
             GitCatalog::LocalBranches => &mut self.local_branches,
             GitCatalog::RemoteBranches => &mut self.remote_branches,
@@ -148,73 +146,7 @@ impl GitPageSnapshot {
         }
     }
 
-    pub(crate) fn apply_catalog_patch(&mut self, patch: &GitCatalogPatch) {
-        *self.catalog_mut(patch.catalog) = patch.progress;
-        if let Some(message) = patch.message.as_ref() {
-            self.message.clone_from(message);
-        }
-        let Some(entries) = patch.entries.as_ref() else {
-            return;
-        };
-        let Some(repository) = self.repository.as_mut() else {
-            return;
-        };
-        let offset = patch.offset as usize;
-        match entries {
-            GitCatalogEntries::LocalBranches(entries) => {
-                Self::replace_page(&mut repository.branches, offset, entries);
-            }
-            GitCatalogEntries::RemoteBranches(entries) => {
-                Self::replace_page(&mut repository.remote_branches, offset, entries);
-            }
-            GitCatalogEntries::Tags(entries) => {
-                Self::replace_page(&mut repository.tags, offset, entries);
-            }
-            GitCatalogEntries::Commits(entries) => {
-                Self::replace_page(&mut repository.commits, offset, entries);
-            }
-            GitCatalogEntries::Stashes(entries) => {
-                Self::replace_page(&mut repository.stashes, offset, entries);
-            }
-        }
-    }
-
-    pub(crate) fn apply_branch_files_patch(&mut self, patch: &GitBranchFilesPatch) {
-        if self.branch_files_reference != patch.reference {
-            self.branch_files.clear();
-            self.branch_diff_paths.clear();
-            self.branch_files_base_ref.clear();
-            self.branch_files_total = 0;
-            self.branch_files_has_more = false;
-            self.branch_files_reference.clone_from(&patch.reference);
-        }
-        if let Some(base_ref) = patch.base_ref.as_ref() {
-            self.branch_files_base_ref.clone_from(base_ref);
-        }
-        if let Some(paths) = patch.diff_paths.as_ref() {
-            self.branch_diff_paths.clone_from(paths);
-        }
-        if let Some(page) = patch.page.as_ref() {
-            Self::replace_page(&mut self.branch_files, page.offset as usize, &page.files);
-            self.branch_files_total = page.total;
-            self.branch_files_has_more = page.has_more;
-        }
-        if let Some(diff_loading) = patch.diff_loading {
-            self.diff_loading = diff_loading;
-        }
-        self.branch_files_loading = patch.loading;
-        self.branch_files_error.clone_from(&patch.error);
-    }
-
-    fn replace_page<T: Clone>(target: &mut Vec<T>, offset: usize, page: &[T]) {
-        if target.len() < offset {
-            return;
-        }
-        target.truncate(offset);
-        target.extend_from_slice(page);
-    }
-
-    #[cfg(any(feature = "ui", test))]
+    #[cfg(any(feature = "host", test))]
     pub(crate) fn loading(request: &crate::event::GitRepositoryRequest, nonce: u32) -> Self {
         Self {
             workspace: request.path.clone(),
@@ -228,13 +160,13 @@ impl GitPageSnapshot {
         }
     }
 
-    #[cfg(any(feature = "ui", test))]
+    #[cfg(any(feature = "host", test))]
     pub(crate) fn begin_repository(&mut self, request: &crate::event::GitRepositoryRequest) {
         let nonce = self.nonce.wrapping_add(1).max(1);
         *self = Self::loading(request, nonce);
     }
 
-    #[cfg(feature = "ui")]
+    #[cfg(feature = "host")]
     pub(crate) fn invalidate_catalogs(&mut self) {
         self.local_branches = GitCatalogProgress::default();
         self.remote_branches = GitCatalogProgress::default();
@@ -243,7 +175,7 @@ impl GitPageSnapshot {
         self.stashes = GitCatalogProgress::default();
     }
 
-    #[cfg(feature = "ui")]
+    #[cfg(feature = "host")]
     pub(crate) fn refresh_catalogs(&mut self) {
         self.local_branches.refresh();
         self.remote_branches.refresh();
@@ -252,8 +184,8 @@ impl GitPageSnapshot {
         self.stashes.refresh();
     }
 
-    #[cfg(feature = "ui")]
-    pub(crate) fn has_failed_catalog(&self) -> bool {
+    #[cfg(feature = "host")]
+    pub fn has_failed_catalog(&self) -> bool {
         [
             self.local_branches,
             self.remote_branches,
@@ -265,21 +197,21 @@ impl GitPageSnapshot {
         .any(|progress| progress.failed)
     }
 
-    #[cfg(any(feature = "ui", test))]
+    #[cfg(any(feature = "host", test))]
     pub(crate) fn append_diff(&mut self, next: &GitDiffViewport) -> bool {
         self.diff_viewport
             .as_mut()
             .is_some_and(|current| current.append(next))
     }
 
-    #[cfg(feature = "ui")]
+    #[cfg(feature = "host")]
     pub(crate) fn can_append_diff(&self, next: &GitDiffViewport) -> bool {
         self.diff_viewport
             .as_ref()
             .is_some_and(|current| current.can_append(next))
     }
 
-    #[cfg(any(feature = "ui", test))]
+    #[cfg(any(feature = "host", test))]
     pub(crate) fn append_diff_patch(
         &mut self,
         next: GitDiffViewport,
@@ -309,7 +241,7 @@ impl GitPageSnapshot {
             .diff_viewport
             .as_ref()
             .map(|viewport| {
-                Self::projected_diff_rows(
+                GitDiffRowsPatch::project(
                     &viewport.lines,
                     revealed,
                     Self::DIFF_CONTEXT_LINES,
@@ -326,69 +258,13 @@ impl GitPageSnapshot {
         })
     }
 
-    #[cfg(any(feature = "ui", test))]
+    #[cfg(any(feature = "host", test))]
     pub(crate) fn project_diff_rows(&mut self, revealed: &[(usize, usize)], context_lines: usize) {
         let Some(viewport) = self.diff_viewport.as_ref() else {
             self.diff_rows.clear();
             return;
         };
-        self.diff_rows = Self::projected_diff_rows(&viewport.lines, revealed, context_lines, 0);
-    }
-
-    #[cfg(any(feature = "ui", test))]
-    fn projected_diff_rows(
-        lines: &[DiffLine],
-        revealed: &[(usize, usize)],
-        context_lines: usize,
-        start: usize,
-    ) -> Vec<GitDiffRow> {
-        let start = start.min(lines.len());
-        let mut visible = vec![false; lines.len().saturating_sub(start)];
-        let scan_start = start.saturating_sub(context_lines);
-        for (index, line) in lines.iter().enumerate().skip(scan_start) {
-            if matches!(line.kind, DiffKind::Context) {
-                continue;
-            }
-            let visible_start = index.saturating_sub(context_lines).max(start) - start;
-            let visible_end = (index + context_lines + 1).min(lines.len()) - start;
-            visible[visible_start..visible_end].fill(true);
-        }
-        for (revealed_start, revealed_end) in revealed {
-            let revealed_start = (*revealed_start).clamp(start, lines.len()) - start;
-            let revealed_end = (*revealed_end).clamp(start, lines.len()) - start;
-            if revealed_start < revealed_end {
-                visible[revealed_start..revealed_end].fill(true);
-            }
-        }
-        let mut rows = Vec::new();
-        let mut index = start;
-        while index < lines.len() {
-            if visible[index - start] {
-                rows.push(GitDiffRow::Line(index as u32));
-                index += 1;
-                continue;
-            }
-            let hidden_start = index;
-            while index < lines.len() && !visible[index - start] {
-                index += 1;
-            }
-            let hidden = index - hidden_start;
-            let chunk = crate::event::GitDiffRevealRequest::CHUNK as usize;
-            let (reveal_start, reveal_end) = if hidden <= chunk {
-                (hidden_start, index)
-            } else if hidden_start == 0 {
-                (index - chunk, index)
-            } else {
-                (hidden_start, hidden_start + chunk)
-            };
-            rows.push(GitDiffRow::Gap {
-                start: hidden_start as u32,
-                end: index as u32,
-                reveal_start: reveal_start as u32,
-                reveal_end: reveal_end as u32,
-            });
-        }
-        rows
+        self.diff_rows = GitDiffRowsPatch::project(&viewport.lines, revealed, context_lines, 0);
     }
 }
 

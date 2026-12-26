@@ -3,24 +3,16 @@ use vmux_path::UserHome;
 
 #[cfg(feature = "host")]
 pub use core::{
-    GitError, GitRepository, RepositoryDiff, RepositoryQuery, RepositorySnapshot,
+    GitCatalogPage, GitError, GitRepository, RepositoryDiff, RepositoryQuery, RepositorySnapshot,
     WorkingTreeOperations, worktree,
 };
-#[cfg(feature = "desktop")]
-pub use host::GitPlugin;
-#[cfg(feature = "ui")]
-pub use host::{FileGit, GitDiffSource};
 #[cfg(feature = "host")]
 pub use host::{
-    GitHostPlugin, GitRuntime, GitTask, RepoInfoCache, RepositoryProvisionCompleted,
-    RepositoryProvisionOperation, RepositoryProvisionRequest, RepositorySource,
+    CommitObjectId, DispatchBranchKey, DispatchFileKey, DispatchHistoryKey, FileGit,
+    GitCatalogRevision, GitDiffSource, GitHostPlugin, GitRuntime, GitState, GitTask, GitUpdateSet,
+    RepoInfoCache, RepositoryProvisionCompleted, RepositoryProvisionOperation,
+    RepositoryProvisionRequest, RepositorySource, SelectionDirection, SelectionRevealRevision,
 };
-#[cfg(feature = "tui")]
-pub use tui::GitTuiPlugin;
-
-#[cfg(feature = "host")]
-#[vmux_feature::manifest("vmux.ron")]
-pub(crate) struct Feature;
 
 pub mod event;
 pub mod review;
@@ -93,7 +85,7 @@ impl LegacyGitUrl<'_> {
 }
 
 impl GitUrl<'_> {
-    pub(crate) const LEGACY_PAGE_URL: &'static str = "vmux://git/";
+    pub const LEGACY_PAGE_URL: &'static str = "vmux://git/";
 
     pub fn is_page(&self) -> bool {
         self.0.starts_with(GIT_PAGE_URL) || self.0.starts_with(Self::LEGACY_PAGE_URL)
@@ -246,12 +238,6 @@ impl<'a> GitPageUrl<'a> {
         Some(page.to_string())
     }
 }
-
-#[cfg(feature = "tui")]
-pub mod tui;
-
-#[cfg(any(feature = "desktop", feature = "tui"))]
-pub mod ui;
 
 #[cfg(feature = "host")]
 mod core;

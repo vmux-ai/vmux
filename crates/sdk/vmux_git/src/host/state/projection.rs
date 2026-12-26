@@ -54,8 +54,8 @@ impl Plugin for ProjectionPlugin {
 }
 
 #[derive(Component, Default)]
-pub(in crate::host) struct GitCatalogRevision {
-    pub(in crate::host) sequence: u64,
+pub struct GitCatalogRevision {
+    pub sequence: u64,
 }
 
 #[derive(Component, Default)]

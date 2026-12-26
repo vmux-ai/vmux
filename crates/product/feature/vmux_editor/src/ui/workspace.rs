@@ -3,8 +3,8 @@
 use dioxus::prelude::*;
 use vmux_api::media::MediaKind;
 use vmux_ecs::event::*;
-use vmux_git::ui::DiffView;
 use vmux_ui::directory::DirectoryKeys;
+use vmux_ui::git_diff::DiffView;
 use vmux_ui::hooks::{send, use_theme, use_ui_state};
 use vmux_ui::i18n::translate;
 use vmux_ui::media::MediaElement;

@@ -16,10 +16,10 @@ use crate::state::{
 use super::controller::{GitCommitResultSequence, PendingBranchCheckout, SelectionRevealRevision};
 use super::directory::GitDirectoryNavigation;
 use super::read::{PageRepositorySource, SourceMatch};
+pub use projection::GitCatalogRevision;
 use projection::ProjectionPlugin;
 pub(super) use projection::{
-    GitCatalogRevision, GitDiffProjectionState, GitDiffRevealRanges, GitRepositoryLoadRevision,
-    GitRepositoryRevision,
+    GitDiffProjectionState, GitDiffRevealRanges, GitRepositoryLoadRevision, GitRepositoryRevision,
 };
 use retention::RetentionPlugin;
 pub(super) use retention::{CachedGitPage, RetainedPageData, RetainedPages};
@@ -51,13 +51,12 @@ impl Plugin for StatePlugin {
     GitDiffRevealRanges,
     GitDiffProjectionState,
     GitCatalogRevision,
-    super::catalog::CatalogSyncState,
     GitRepositoryLoadRevision,
     GitRepositoryRevision,
     super::controller::LocationCursor
 )]
-pub(super) struct GitState {
-    pub(super) snapshot: GitPageSnapshot,
+pub struct GitState {
+    pub snapshot: GitPageSnapshot,
 }
 
 impl From<(String, u32)> for GitState {

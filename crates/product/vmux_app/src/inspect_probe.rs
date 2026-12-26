@@ -278,7 +278,7 @@ const PLUGIN_GRAPH: &[(&str, &str, bool, &[&str], &[&str], &[&str])] = &[
         "git",
         "git",
         cfg!(feature = "git"),
-        &["vmux_git::GitPlugin"],
+        &["vmux_git_ui::GitUiPlugin"],
         &["desktop"],
         &["layout_runtime"],
     ),

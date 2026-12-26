@@ -47,7 +47,6 @@ fn headless_git_host_provisions_watches_and_diffs_without_ui() {
     app.add_plugins((
         vmux_ecs::time::TimePlugin,
         vmux_ecs::UiIpcPlugin,
-        vmux_feature::RegistryPlugin,
         vmux_job::JobsPlugin,
         GitHostPlugin,
     ))

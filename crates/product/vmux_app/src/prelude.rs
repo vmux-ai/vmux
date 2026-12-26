@@ -56,7 +56,7 @@ pub use vmux_extension::ExtensionPlugin;
 #[cfg(feature = "flex")]
 pub use vmux_flex::{ComputedNode, FlexPlugin, FlexViewport, LayoutContext, Node, PrimaryViewport};
 #[cfg(feature = "git")]
-pub use vmux_git::GitPlugin;
+pub use vmux_git_ui::GitUiPlugin;
 #[cfg(feature = "jobs")]
 pub use vmux_job::{
     BlockingSubmit, BlockingTaskError, BlockingTaskFailed, BlockingTaskPlugin, BlockingTaskRunning,

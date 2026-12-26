@@ -6,9 +6,9 @@ use vmux_api::annotation::{AnnotationAnchor, AnnotationDraftOpenRequest, VisualR
 use vmux_api::editor::KeymapKind;
 use vmux_api::media::MediaKind;
 use vmux_ecs::event::*;
-use vmux_git::ui::GitFooter;
 use vmux_ui::components::page::PageToolbarRow;
 use vmux_ui::directory::DirectoryNavigator;
+use vmux_ui::git_diff::GitFooter;
 use vmux_ui::hooks::send;
 use vmux_ui::i18n::{TranslationValue, translate, translate_with};
 use vmux_ui::icon::{LineIcon, LineIconView};

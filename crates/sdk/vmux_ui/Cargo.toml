@@ -21,6 +21,7 @@ dioxus = [
     "dep:rkyv",
     "dep:serde",
     "dep:serde_json",
+    "dep:sha2",
     "dep:tokio",
     "dep:tracing",
     "dep:unic-langid",
@@ -28,6 +29,7 @@ dioxus = [
     "dep:vmux_api",
     "dep:vmux_i18n",
     "dep:vmux_markdown",
+    "dep:vmux_path",
 ]
 product = ["dioxus", "vmux_api/product", "vmux_i18n/product"]
 
@@ -39,6 +41,7 @@ dioxus = { workspace = true, optional = true }
 rkyv = { workspace = true, optional = true }
 serde = { workspace = true, optional = true }
 serde_json = { workspace = true, optional = true }
+sha2 = { version = "0.10", optional = true }
 tracing = { version = "0.1", optional = true }
 unic-langid = { workspace = true, optional = true }
 url = { workspace = true, optional = true }
@@ -46,6 +49,7 @@ vmux_api = { version = "=0.0.35", path = "../vmux_api", optional = true }
 vmux_ecs = { version = "=0.0.35", path = "../vmux_ecs" }
 vmux_i18n = { version = "=0.0.35", path = "../vmux_i18n", optional = true }
 vmux_markdown = { version = "=0.0.35", path = "../vmux_markdown", optional = true }
+vmux_path = { version = "=0.0.35", path = "../vmux_path", optional = true }
 
 [build-dependencies]
 sha2 = { version = "0.10" }

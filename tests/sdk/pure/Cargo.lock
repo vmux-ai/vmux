@@ -4276,6 +4276,7 @@ dependencies = [
  "vmux_ecs",
  "vmux_i18n",
  "vmux_markdown",
+ "vmux_path",
 ]
 
 [[package]]

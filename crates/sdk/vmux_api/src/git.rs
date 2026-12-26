@@ -187,6 +187,86 @@ pub struct GitOperationError {
     pub message: String,
 }
 
+#[vmux_api::ui_event(Copy, Eq)]
+pub struct GitDiffRevealRequest {
+    pub generation: u64,
+    pub revision: u64,
+    pub start: u32,
+    pub end: u32,
+}
+
+impl GitDiffRevealRequest {
+    pub const CHUNK: u32 = 20;
+}
+
+#[vmux_api::ui_event(Copy, Eq)]
+pub struct GitDiffNextRequest {
+    pub generation: u64,
+    pub revision: u64,
+}
+
+#[vmux_api::ui_event(Eq)]
+pub struct GitDiffSeekRequest {
+    pub generation: u64,
+    pub revision: u64,
+    pub path: String,
+}
+
+#[vmux_api::ui_event]
+pub struct GitDiffRetryRequest;
+
+#[vmux_api::ui_event(Eq)]
+pub struct GitPushRequest {
+    pub path: String,
+}
+
+#[vmux_api::ui_event(Eq)]
+pub struct GitHunkRequest {
+    pub repo_root: String,
+    pub path: String,
+    pub path_bytes: Vec<u8>,
+    pub hunk: u32,
+    pub accept: bool,
+}
+
+#[vmux_api::contract(Default, Eq)]
+pub struct GitReviewDraftComment {
+    pub id: u64,
+    pub path: String,
+    pub line: u32,
+    pub side: String,
+    pub body: String,
+}
+
+#[vmux_api::contract(Default, Eq)]
+pub struct GitReviewRemoteComment {
+    pub id: u64,
+    pub author: String,
+    pub path: String,
+    pub line: u32,
+    pub side: String,
+    pub body: String,
+    pub url: String,
+    pub created_at: String,
+}
+
+#[vmux_api::ui_state(Default, Eq)]
+pub struct GitReviewUiState {
+    pub open: bool,
+    pub pr_number: String,
+    pub pr_title: String,
+    pub pr_url: String,
+    pub pr_state: String,
+    pub event: String,
+    pub summary: String,
+    pub comments: Vec<GitReviewDraftComment>,
+    pub remote_comments: Vec<GitReviewRemoteComment>,
+    pub syncing: bool,
+    pub submitting: bool,
+    pub status: String,
+    pub error: String,
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

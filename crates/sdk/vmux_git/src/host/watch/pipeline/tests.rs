@@ -40,7 +40,8 @@ fn page_watch_subscription_exists_only_while_the_page_is_active() {
         if app
             .world()
             .non_send::<GitWatch>()
-            .subscriptions
+            .entities
+            .entries
             .contains_key(&page)
         {
             break;
@@ -50,12 +51,19 @@ fn page_watch_subscription_exists_only_while_the_page_is_active() {
     assert!(
         app.world()
             .non_send::<GitWatch>()
-            .subscriptions
+            .entities
+            .entries
             .contains_key(&page)
     );
     app.world_mut().entity_mut(page).remove::<PagePresented>();
     app.update();
-    assert!(app.world().non_send::<GitWatch>().subscriptions.is_empty());
+    assert!(
+        app.world()
+            .non_send::<GitWatch>()
+            .entities
+            .entries
+            .is_empty()
+    );
 }
 
 #[test]

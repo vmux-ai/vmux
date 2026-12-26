@@ -81,7 +81,8 @@ fn focused_pages_retain_repo_watches_until_they_lose_focus_and_presentation() {
         assert!(
             app.world()
                 .non_send::<GitWatch>()
-                .repo_info_subscriptions
+                .repo_info
+                .subscriptions
                 .contains_key(&path)
         );
         assert!(
@@ -100,7 +101,8 @@ fn focused_pages_retain_repo_watches_until_they_lose_focus_and_presentation() {
     assert!(
         !app.world()
             .non_send::<GitWatch>()
-            .repo_info_subscriptions
+            .repo_info
+            .subscriptions
             .contains_key(&path)
     );
 }
@@ -152,8 +154,16 @@ fn inactive_repo_info_entries_release_their_watch_targets() {
     };
     cache.store.observe_active(owner, &active_path);
     let mut watch = GitWatch::test();
-    assert!(watch.subscribe_repo_info(&active_path, Some(&active_info)));
-    assert!(watch.subscribe_repo_info(&stale_path, Some(&stale_info)));
+    assert!(
+        watch
+            .repo_info
+            .subscribe(&mut watch.targets, &active_path, Some(&active_info))
+    );
+    assert!(
+        watch
+            .repo_info
+            .subscribe(&mut watch.targets, &stale_path, Some(&stale_info))
+    );
     app.insert_non_send(watch);
     let cache_entity = app.world_mut().spawn(cache).id();
 
@@ -163,11 +173,11 @@ fn inactive_repo_info_entries_release_their_watch_targets() {
     let watch = app.world().non_send::<GitWatch>();
     assert!(cache.store.entries.contains_key(&active_path));
     assert!(!cache.store.entries.contains_key(&stale_path));
-    assert!(!watch.repo_info_subscriptions.contains_key(&stale_path));
+    assert!(!watch.repo_info.subscriptions.contains_key(&stale_path));
     assert!(
         stale_targets
             .iter()
-            .all(|target| !watch.watch_references.contains_key(target))
+            .all(|target| !watch.targets.references.contains_key(target))
     );
 }
 
@@ -223,15 +233,16 @@ fn active_owner_watches_multiple_repositories_and_releases_them_together() {
 
     app.update();
     let watch = app.world().non_send::<GitWatch>();
-    assert!(watch.repo_info_subscriptions.contains_key(&first_path));
-    assert!(watch.repo_info_subscriptions.contains_key(&second_path));
+    assert!(watch.repo_info.subscriptions.contains_key(&first_path));
+    assert!(watch.repo_info.subscriptions.contains_key(&second_path));
 
     app.world_mut().entity_mut(owner).remove::<PagePresented>();
     app.update();
     assert!(
         app.world()
             .non_send::<GitWatch>()
-            .repo_info_subscriptions
+            .repo_info
+            .subscriptions
             .is_empty()
     );
 }
@@ -431,7 +442,8 @@ fn snapshot_requests_do_not_register_watch_targets() {
     assert!(
         app.world()
             .non_send::<GitWatch>()
-            .repo_info_subscriptions
+            .repo_info
+            .subscriptions
             .is_empty()
     );
 }

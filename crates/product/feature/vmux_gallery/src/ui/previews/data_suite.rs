@@ -327,7 +327,7 @@ fn DiffViewShowcase(state: GalleryUiState) -> Element {
             lines: Vec::new(),
         },
         DiffFileSection {
-            path: "crates/sdk/vmux_git/src/ui/empty.rs".into(),
+            path: "crates/product/feature/vmux_git_ui/src/ui/empty.rs".into(),
             old_path: None,
             status_label: Some("M".into()),
             collapsed: state.checked,

@@ -1,10 +1,7 @@
 use std::path::Path;
-#[cfg(feature = "ui")]
 use std::path::PathBuf;
-#[cfg(feature = "ui")]
 use std::time::Instant;
 
-#[cfg(feature = "ui")]
 use bevy_ecs::prelude::*;
 use vmux_path::PathIdentity;
 
@@ -43,13 +40,11 @@ impl SourceIdentity {
         self.path.as_path()
     }
 
-    #[cfg(feature = "ui")]
     pub(in crate::host) fn valid(&self) -> bool {
         self.matches(self.path.as_path())
     }
 }
 
-#[cfg(feature = "ui")]
 #[derive(Component, Clone)]
 pub(in crate::host) struct PageRepositorySource {
     pub(in crate::host) requested: PathBuf,
@@ -57,10 +52,8 @@ pub(in crate::host) struct PageRepositorySource {
     pub(in crate::host) root: SourceIdentity,
 }
 
-#[cfg(feature = "ui")]
 pub(in crate::host) struct SourceMatch(pub(in crate::host) bool);
 
-#[cfg(feature = "ui")]
 impl From<(&PageRepositorySource, &str)> for SourceMatch {
     fn from((source, path): (&PageRepositorySource, &str)) -> Self {
         let requested = PathBuf::from(PathIdentity::lexical(path));
@@ -75,14 +68,12 @@ impl From<(&PageRepositorySource, &str)> for SourceMatch {
     }
 }
 
-#[cfg(feature = "ui")]
 #[derive(Component, Clone)]
 pub(in crate::host) struct RepositoryRequestIdentity {
     pub(super) source: SourceIdentity,
     pub(super) accepted: Instant,
 }
 
-#[cfg(feature = "ui")]
 impl RepositoryRequestIdentity {
     pub(in crate::host) fn capture(path: &Path) -> Self {
         Self {

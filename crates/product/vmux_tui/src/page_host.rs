@@ -10,12 +10,13 @@ use vmux_ecs::{PagePresented, RegisteredUiPermissions, UiReceiveRaw, UiSurface};
 use vmux_feature::manifest::{FeatureManifest, Page as ManifestPage};
 use vmux_git::event::GitRepositoryRequest;
 use vmux_git::state::GitPanel;
-use vmux_git::{GitPageUrl, GitTuiPlugin, GitUrl};
+use vmux_git::{GitPageUrl, GitUrl};
 use vmux_tui_dom::{
     ColorProfile, TerminalOptions, TuiDomPlugin, TuiDomStore, TuiPage, TuiPageComponent,
     TuiPageRegistration, TuiRunner,
 };
 
+use crate::git_tui::GitTuiPlugin;
 use crate::platform::{ProcessTuiEnv, TuiEnvConfig};
 use crate::service::ServiceBridgePlugin;
 use crate::start_tui::{SESSIONS_PAGE_URL, START_PAGE_URL, StartInitRequest, StartTuiPlugin};

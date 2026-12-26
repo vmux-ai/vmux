@@ -56,7 +56,7 @@ fn late_job_wake_updates_watch_worker_and_repo_info_cache() {
         .next()
         .is_some_and(|cache| cache.wake.is_some());
     assert!(cache_has_wake);
-    assert!(app.world().non_send::<GitWatch>().wake.is_some());
+    assert!(app.world().non_send::<GitWatch>().targets.wake.is_some());
 
     let target = GitWatchTarget {
         path: root.clone(),
@@ -66,7 +66,8 @@ fn late_job_wake_updates_watch_worker_and_repo_info_cache() {
     assert!(
         app.world_mut()
             .non_send_mut::<GitWatch>()
-            .acquire_targets(std::slice::from_ref(&target))
+            .targets
+            .acquire(std::slice::from_ref(&target))
     );
     app.update();
     while wake_rx.try_recv().is_ok() {}
@@ -102,7 +103,8 @@ fn failed_watch_batches_preserve_previously_registered_files() {
     assert!(
         app.world_mut()
             .non_send_mut::<GitWatch>()
-            .acquire_targets(std::slice::from_ref(&previous))
+            .targets
+            .acquire(std::slice::from_ref(&previous))
     );
     app.update();
 
@@ -121,7 +123,8 @@ fn failed_watch_batches_preserve_previously_registered_files() {
     assert!(
         app.world_mut()
             .non_send_mut::<GitWatch>()
-            .acquire_targets(&targets)
+            .targets
+            .acquire(&targets)
     );
     app.update();
 
@@ -274,10 +277,15 @@ fn replacing_subscription_releases_only_unshared_watch_targets() {
     let mut watch = GitWatch::test();
 
     watch.subscribe_file_now(entity, &first_file).unwrap();
-    assert!(watch.subscribe_repo_info(first.path(), Some(&first_info)));
+    assert!(
+        watch
+            .repo_info
+            .subscribe(&mut watch.targets, first.path(), Some(&first_info))
+    );
     assert!(first_targets.iter().all(|target| {
         watch
-            .watch_references
+            .targets
+            .references
             .get(target)
             .is_some_and(|references| *references == 2)
     }));
@@ -286,13 +294,15 @@ fn replacing_subscription_releases_only_unshared_watch_targets() {
 
     assert!(first_targets.iter().all(|target| {
         watch
-            .watch_references
+            .targets
+            .references
             .get(target)
             .is_some_and(|references| *references == 1)
     }));
     assert!(second_targets.iter().all(|target| {
         watch
-            .watch_references
+            .targets
+            .references
             .get(target)
             .is_some_and(|references| *references == 1)
     }));
@@ -334,7 +344,7 @@ fn changed_paths_select_only_matching_subscription_owners() {
 fn watch_target_limit_rejects_new_targets() {
     let mut watch = GitWatch::test();
     for index in 0..RepoInfoCache::WATCH_TARGET_LIMIT {
-        watch.watch_references.insert(
+        watch.targets.references.insert(
             GitWatchTarget {
                 path: PathBuf::from(format!("/tmp/vmux-git-watch-{index}")),
                 recursive: false,
@@ -349,12 +359,12 @@ fn watch_target_limit_rejects_new_targets() {
         kind: GitWatchKind::Metadata,
     };
 
-    assert!(!watch.acquire_targets(std::slice::from_ref(&target)));
+    assert!(!watch.targets.acquire(std::slice::from_ref(&target)));
     assert_eq!(
-        watch.watch_references.len(),
+        watch.targets.references.len(),
         RepoInfoCache::WATCH_TARGET_LIMIT
     );
-    assert!(!watch.watch_references.contains_key(&target));
+    assert!(!watch.targets.references.contains_key(&target));
 }
 
 #[test]
@@ -362,7 +372,7 @@ fn incomplete_subscription_retries_after_capacity_is_released() {
     let repository = tempfile::tempdir().unwrap();
     let mut watch = GitWatch::test();
     for index in 0..RepoInfoCache::WATCH_TARGET_LIMIT {
-        watch.watch_references.insert(
+        watch.targets.references.insert(
             GitWatchTarget {
                 path: PathBuf::from(format!("/tmp/vmux-git-watch-retry-{index}")),
                 recursive: false,
@@ -387,14 +397,14 @@ fn incomplete_subscription_retries_after_capacity_is_released() {
             },
         )
         .unwrap();
-    assert!(!watch.subscriptions[&entity].complete);
+    assert!(!watch.entities.entries[&entity].complete);
 
-    let released = watch.watch_references.keys().next().cloned().unwrap();
-    watch.watch_references.remove(&released);
+    let released = watch.targets.references.keys().next().cloned().unwrap();
+    watch.targets.references.remove(&released);
     watch.retry_subscription(entity, Instant::now() + RepoInfoCache::WATCH_RETRY_DELAY);
 
-    assert!(watch.subscriptions[&entity].complete);
-    assert_eq!(watch.watch_references.get(&target), Some(&1));
+    assert!(watch.entities.entries[&entity].complete);
+    assert_eq!(watch.targets.references.get(&target), Some(&1));
 }
 
 #[test]
@@ -427,7 +437,7 @@ fn event_burst_collapses_to_one_overflow_refresh() {
     assert!(
         app.world_mut()
             .non_send_mut::<GitWatch>()
-            .subscribe_repo_info(&root, Some(&info))
+            .subscribe_repo_info_test(&root, Some(&info))
     );
     app.update();
 

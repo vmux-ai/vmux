@@ -7,36 +7,26 @@ pub(crate) use crate::core::command::GitCommand;
 use crate::core::parse;
 use crate::core::worktree::CheckoutInfo;
 use crate::event::{FileGitBranch, FileStatus, GitFileStatus};
-#[cfg(any(feature = "ui", test))]
 use crate::event::{GitBranchFileEntry, GitPathChange};
 use crate::platform::{GitPlatform, Host};
 
-#[cfg(any(feature = "ui", test))]
 pub(crate) use branch_files::BranchFiles;
-#[cfg(feature = "ui")]
 pub(crate) use branch_paths::BranchPaths;
-pub(crate) use catalog::GitCatalogPage;
-#[cfg(feature = "ui")]
+pub use catalog::GitCatalogPage;
 pub(crate) use catalog::{BranchFilesCatalog, RepositorySummary};
 pub use operations::WorkingTreeOperations;
-#[cfg(feature = "ui")]
 pub(crate) use review_diff::DiffSource;
-#[cfg(feature = "ui")]
 pub(crate) use review_index::ContentDiff;
 pub use review_window::RepositoryDiff;
-#[cfg(any(feature = "ui", test))]
 pub(crate) use review_window::ReviewWindow;
 pub use snapshot::RepositorySnapshot;
-#[cfg(feature = "ui")]
 pub(crate) use snapshot::RequestPath;
 
 mod branch_diff;
-#[cfg(any(feature = "ui", test))]
 mod branch_files;
 pub(crate) mod branch_highlight;
 mod branch_paths;
 mod branch_spool;
-#[cfg(any(feature = "ui", test))]
 mod branch_untracked;
 mod catalog;
 mod diff_spool;
@@ -191,7 +181,6 @@ impl GitRepositoryCmd<'_> {
         Ok(value)
     }
 
-    #[cfg(any(feature = "ui", test))]
     fn operation(self, args: &[&str]) -> Result<String, GitError> {
         let (stdout, stderr, ok) =
             GitCommand::run_with_timeout(self.0, args, GitCommand::OPERATION_TIMEOUT)?;
@@ -269,10 +258,8 @@ impl GitRepositoryCmd<'_> {
     }
 }
 
-#[cfg(any(feature = "ui", test))]
 struct GitBranchFileEntries<'a>(&'a Path);
 
-#[cfg(any(feature = "ui", test))]
 impl GitBranchFileEntries<'_> {
     fn parse(&self, output: &[u8]) -> Vec<GitBranchFileEntry> {
         let fields = output

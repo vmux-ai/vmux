@@ -1,0 +1,134 @@
+#![allow(non_snake_case)]
+
+use std::path::Path;
+
+use dioxus::prelude::*;
+use vmux_api::git::{FileGitState, GitPushRequest};
+
+use crate::components::button::{Button, ButtonVariant};
+use crate::components::checkbox::{Checkbox, CheckboxTone};
+use crate::components::sheet::SheetHeaderChevron;
+use crate::file_icon::TypeIcon;
+use crate::hooks::send;
+use crate::i18n::translate;
+use crate::icon::{LineIcon, LineIconView};
+use crate::navigation::PageNavigation;
+
+use super::DiffAnchor;
+
+#[component]
+pub fn GitFooter(
+    git_state: ReadSignal<FileGitState>,
+    leading: Element,
+    always_visible: bool,
+    children: Element,
+) -> Element {
+    let state = git_state();
+    let has_branch = !state.branch.is_empty();
+    if !has_branch && !always_visible {
+        return rsx! {};
+    }
+    let can_push = has_branch && state.ahead > 0;
+
+    rsx! {
+        div {
+            class: "flex h-7 min-w-0 shrink-0 items-center gap-3 overflow-hidden bg-foreground/[0.035] px-4 font-sans text-xs text-muted-foreground",
+
+            {leading}
+            if has_branch {
+                span {
+                    class: "flex min-w-0 max-w-[35%] shrink items-center gap-1.5 text-term-fg",
+                    title: "{state.branch}",
+                    LineIconView { icon: LineIcon::GitBranch, class: "h-3.5 w-3.5 shrink-0 opacity-80" }
+                    span { class: "truncate", "{state.branch}" }
+                }
+                if state.ahead > 0 || state.behind > 0 {
+                    span { class: "flex shrink-0 items-center gap-2 opacity-70",
+                        span { class: "flex items-center gap-0.5",
+                            LineIconView { icon: LineIcon::ArrowUp, class: "h-3 w-3" }
+                            "{state.ahead}"
+                        }
+                        span { class: "flex items-center gap-0.5",
+                            LineIconView { icon: LineIcon::ArrowDown, class: "h-3 w-3" }
+                            "{state.behind}"
+                        }
+                    }
+                }
+            }
+
+            div { class: "flex min-w-0 flex-1 items-center gap-3 overflow-hidden",
+                if !state.message.is_empty() {
+                    span {
+                        class: "min-w-0 flex-1 truncate text-destructive",
+                        title: "{state.message}",
+                        "{state.message}"
+                    }
+                }
+            }
+
+            if can_push {
+                Button {
+                    variant: ButtonVariant::Ghost,
+                    class: "h-auto shrink-0 gap-1 px-2 py-0.5 text-xs hover:bg-foreground/10",
+                    onclick: move |_| {
+                        let _ = send(&GitPushRequest { path: git_state().path });
+                    },
+                    LineIconView { icon: LineIcon::Upload, class: "h-3 w-3" }
+                    {translate("git-push")}
+                }
+            }
+            {children}
+        }
+    }
+}
+
+#[component]
+pub(super) fn DiffSectionHeader(
+    file_path: String,
+    repo_root: ReadSignal<String>,
+    placeholder: bool,
+    collapsed: bool,
+    viewed: bool,
+    on_viewed_change: EventHandler<bool>,
+    on_toggle_collapse: EventHandler<()>,
+) -> Element {
+    let file_url =
+        vmux_path::FileUrl::from_path(&Path::new(&repo_root()).join(&file_path), None, None, None);
+    let anchor = DiffAnchor::from(file_path.as_bytes()).0;
+    let section_id = format!("git-diff-section-{anchor}");
+    rsx! {
+        div {
+            id: "{section_id}",
+            aria_busy: placeholder,
+            "data-vmux-scroll-anchor": "{file_path}",
+            class: "flex h-9 w-full min-w-0 scroll-mt-2 items-center gap-2 rounded-t-lg bg-card/90 px-3 font-sans text-[11px] font-semibold text-foreground backdrop-blur-xl",
+            div { id: "{anchor}", class: "flex min-w-0 flex-1 items-center gap-2",
+                TypeIcon { path: file_path.clone(), is_dir: false, class: "size-3.5 shrink-0" }
+                button {
+                    r#type: "button",
+                    class: "min-w-0 flex-1 truncate text-left font-mono transition-colors hover:text-primary hover:underline",
+                    title: file_path.clone(),
+                    onclick: move |_| { PageNavigation::stack(file_url.clone()); },
+                    "{file_path}"
+                }
+            }
+            if !placeholder {
+                label { class: "flex shrink-0 cursor-pointer items-center gap-1.5 font-sans font-normal text-muted-foreground",
+                    Checkbox {
+                        checked: viewed,
+                        tone: CheckboxTone::Neutral,
+                        class: "border-foreground/25",
+                        aria_label: translate("git-viewed"),
+                        on_checked_change: move |checked| on_viewed_change.call(checked),
+                    }
+                    {translate("git-viewed")}
+                }
+                SheetHeaderChevron {
+                    expanded: !collapsed,
+                    label: translate(if collapsed { "common-expand" } else { "common-collapse" }),
+                    onclick: move |_| on_toggle_collapse.call(()),
+                }
+            }
+        }
+    }
+}

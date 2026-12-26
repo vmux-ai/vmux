@@ -48,6 +48,8 @@ pub use vmux_flex as flex;
 pub use vmux_gallery as gallery;
 #[cfg(any(feature = "git", feature = "git-core"))]
 pub use vmux_git as git;
+#[cfg(feature = "git")]
+pub use vmux_git_ui as git_ui;
 #[cfg(any(feature = "history", feature = "history-core"))]
 pub use vmux_history as history;
 #[cfg(feature = "http-server")]

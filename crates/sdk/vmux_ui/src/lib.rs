@@ -96,6 +96,8 @@ pub mod directory;
 pub mod diff;
 #[cfg(feature = "dioxus")]
 pub mod favicon;
+#[cfg(feature = "dioxus")]
+pub mod git_diff;
 
 #[cfg(feature = "dioxus")]
 pub mod file_icon;

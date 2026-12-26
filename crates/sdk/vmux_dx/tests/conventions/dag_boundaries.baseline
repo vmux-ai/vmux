@@ -22,7 +22,7 @@ sdk_depth|vmux_demo|6
 sdk_depth|vmux_dx|7
 sdk_depth|vmux_feature|6
 sdk_depth|vmux_flag|5
-sdk_depth|vmux_git|7
+sdk_depth|vmux_git|5
 sdk_depth|vmux_inspect|7
 sdk_depth|vmux_lsp|8
 sdk_depth|vmux_mcp|8
@@ -38,6 +38,6 @@ sdk_depth|vmux_tui_dom|5
 sdk_depth|vmux_vm|5
 sdk_depth|vmux_webview|6
 sdk_depth|vmux_window|5
-sdk_depth|vmux_worktree|8
+sdk_depth|vmux_worktree|6
 user_app_location|crates/product/vmux_tui
 user_app_name|vmux_tui_app

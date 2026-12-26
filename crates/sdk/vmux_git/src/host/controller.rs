@@ -9,15 +9,12 @@ use crate::state::{
 
 use super::runtime::GitRuntime;
 use super::state::GitState;
-#[cfg(feature = "desktop")]
-use commands::CommandsPlugin;
 use context::ContextPlugin;
-use keyboard::{KeyboardPlugin, SelectionDirection};
+use keyboard::KeyboardPlugin;
+pub use keyboard::{DispatchBranchKey, DispatchFileKey, DispatchHistoryKey, SelectionDirection};
 use reconcile::ReconcilePlugin;
 use selection::SelectionPlugin;
 
-#[cfg(feature = "desktop")]
-mod commands;
 mod context;
 mod keyboard;
 mod reconcile;
@@ -40,8 +37,6 @@ impl Plugin for ControllerPlugin {
                 SelectionPlugin,
                 ReconcilePlugin,
             ));
-        #[cfg(feature = "desktop")]
-        app.add_plugins(CommandsPlugin);
     }
 }
 
@@ -62,7 +57,7 @@ pub(in crate::host) struct GitPageController {
 pub(super) struct PendingBranchCheckout(pub(super) String);
 
 #[derive(Component, Default)]
-pub(super) struct SelectionRevealRevision(u64);
+pub struct SelectionRevealRevision(pub u64);
 
 #[derive(Component, Default)]
 pub(super) struct GitCommitResultSequence(pub(super) u64);
@@ -149,7 +144,7 @@ impl
     }
 }
 
-pub(in crate::host) struct CommitObjectId(pub(in crate::host) bool);
+pub struct CommitObjectId(pub bool);
 
 impl From<&str> for CommitObjectId {
     fn from(value: &str) -> Self {

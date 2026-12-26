@@ -317,9 +317,9 @@ fn diff_pages_append_without_discarding_loaded_lines() {
 #[test]
 fn incremental_diff_projection_matches_full_projection() {
     let mut lines = (1..=120).map(diff_line).collect::<Vec<_>>();
-    lines[20].kind = DiffKind::Add;
-    lines[68].kind = DiffKind::Remove;
-    lines[94].kind = DiffKind::Add;
+    lines[20].kind = crate::event::DiffKind::Add;
+    lines[68].kind = crate::event::DiffKind::Remove;
+    lines[94].kind = crate::event::DiffKind::Add;
     let mut snapshot = GitPageSnapshot {
         diff_viewport: Some(GitDiffViewport {
             generation: 5,

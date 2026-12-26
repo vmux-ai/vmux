@@ -1,13 +1,11 @@
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 
-#[cfg(any(feature = "ui", test))]
 use bevy_ecs::prelude::Entity;
 use vmux_path::PathIdentity;
 
 #[cfg(test)]
 use super::super::repository::GitRepository;
-#[cfg(any(feature = "ui", test))]
 use super::super::repository::{GitCommand, GitError};
 use super::super::worktree::RepoInfo;
 
@@ -24,7 +22,6 @@ pub(super) enum GitWatchKind {
     Metadata,
 }
 
-#[cfg(any(feature = "ui", test))]
 #[derive(Clone, PartialEq, Eq)]
 pub(crate) struct GitWatchSubscription {
     pub(super) repo_root: PathBuf,
@@ -84,7 +81,6 @@ impl GitWatchTarget {
         targets
     }
 
-    #[cfg(any(feature = "ui", test))]
     fn resolve_path(root: &Path, value: &str) -> PathBuf {
         let path = PathBuf::from(value);
         let path = if path.is_absolute() {
@@ -142,7 +138,6 @@ impl GitWatchTarget {
     }
 }
 
-#[cfg(any(feature = "ui", test))]
 impl GitWatchSubscription {
     pub(crate) fn read(root: &Path) -> Result<Self, GitError> {
         let git_dir = Self::read_path(root, "--absolute-git-dir")?;
@@ -204,20 +199,17 @@ pub(super) struct GitWatchRelevanceBatch(HashMap<PathBuf, GitWatchRelevanceRoot>
 #[derive(Clone, Default)]
 struct GitWatchRelevanceRoot {
     changed: HashSet<PathBuf>,
-    #[cfg(any(feature = "ui", test))]
     entities: HashSet<Entity>,
     repo_info: HashSet<PathBuf>,
 }
 
 #[derive(Clone, Default)]
 pub(super) struct GitWatchRelevanceOutput {
-    #[cfg(any(feature = "ui", test))]
     pub(super) entities: HashMap<Entity, HashSet<PathBuf>>,
     pub(super) repo_info: HashSet<PathBuf>,
 }
 
 impl GitWatchRelevanceBatch {
-    #[cfg(any(feature = "ui", test))]
     pub(super) fn add_entity(
         &mut self,
         entity: Entity,
@@ -274,7 +266,6 @@ impl GitWatchRelevanceBatch {
             {
                 continue;
             }
-            #[cfg(any(feature = "ui", test))]
             for entity in candidates.entities {
                 output
                     .entities
@@ -289,7 +280,6 @@ impl GitWatchRelevanceBatch {
 
     pub(super) fn all(&self) -> GitWatchRelevanceOutput {
         let mut output = GitWatchRelevanceOutput::default();
-        #[cfg(any(feature = "ui", test))]
         for (root, candidates) in &self.0 {
             for entity in &candidates.entities {
                 output
@@ -298,12 +288,6 @@ impl GitWatchRelevanceBatch {
                     .or_default()
                     .insert(root.clone());
             }
-            output
-                .repo_info
-                .extend(candidates.repo_info.iter().cloned());
-        }
-        #[cfg(not(any(feature = "ui", test)))]
-        for candidates in self.0.values() {
             output
                 .repo_info
                 .extend(candidates.repo_info.iter().cloned());

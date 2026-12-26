@@ -1,9 +1,10 @@
 use std::fmt::Write;
 
 pub use vmux_api::git::{
-    DiffKind, DiffLine, FileGitBranch, FileGitState, FileStatus, GitCatalog, GitDiffRow,
-    GitDiffViewport, GitFileStatus, GitLineMarker, GitLineStatus, GitOperationError,
-    GitOperationResult, StyledSpan,
+    DiffKind, DiffLine, FileGitBranch, FileGitState, FileStatus, GitCatalog, GitDiffNextRequest,
+    GitDiffRetryRequest, GitDiffRevealRequest, GitDiffRow, GitDiffSeekRequest, GitDiffViewport,
+    GitFileStatus, GitHunkRequest, GitLineMarker, GitLineStatus, GitOperationError,
+    GitOperationResult, GitPushRequest, StyledSpan,
 };
 use vmux_api::input::KeyModifiers;
 pub use vmux_api::page_location::PageLocationUiState;
@@ -104,34 +105,6 @@ pub struct GitCatalogNextRequest {
 #[vmux_api::ui_event(Copy, Eq)]
 pub struct GitCatalogRetryRequest {
     pub catalog: GitCatalog,
-}
-
-#[vmux_api::ui_event(Copy, Eq)]
-pub struct GitDiffRevealRequest {
-    pub generation: u64,
-    pub revision: u64,
-    pub start: u32,
-    pub end: u32,
-}
-
-#[vmux_api::ui_event(Copy, Eq)]
-pub struct GitDiffNextRequest {
-    pub generation: u64,
-    pub revision: u64,
-}
-
-#[vmux_api::ui_event(Eq)]
-pub struct GitDiffSeekRequest {
-    pub generation: u64,
-    pub revision: u64,
-    pub path: String,
-}
-
-#[vmux_api::ui_event]
-pub struct GitDiffRetryRequest;
-
-impl GitDiffRevealRequest {
-    pub const CHUNK: u32 = 20;
 }
 
 #[vmux_api::ui_event(Eq)]
@@ -289,20 +262,8 @@ pub struct GitPullRequest {
     pub path: String,
 }
 #[vmux_api::ui_event(Eq)]
-pub struct GitPushRequest {
-    pub path: String,
-}
-#[vmux_api::ui_event(Eq)]
 pub struct GitStageAllRequest {
     pub path: String,
-}
-#[vmux_api::ui_event(Eq)]
-pub struct GitHunkRequest {
-    pub repo_root: String,
-    pub path: String,
-    pub path_bytes: Vec<u8>,
-    pub hunk: u32,
-    pub accept: bool,
 }
 
 #[vmux_api::contract(Eq)]
@@ -344,11 +305,36 @@ impl GitBranchFileEntry {
         }
         id
     }
+
+    pub fn name(&self) -> &str {
+        self.path.rsplit('/').next().unwrap_or(&self.path)
+    }
 }
 
 impl GitFileEntry {
     pub fn can_discard(&self) -> bool {
         self.unstaged && self.status != FileStatus::Untracked
+    }
+
+    pub fn absolute_path(&self, root: &str) -> String {
+        if root.is_empty() || self.path.is_empty() {
+            return String::new();
+        }
+        std::path::Path::new(root)
+            .join(&self.path)
+            .to_string_lossy()
+            .to_string()
+    }
+
+    pub fn name(&self) -> &str {
+        self.path.rsplit('/').next().unwrap_or(&self.path)
+    }
+
+    pub fn parent(&self) -> &str {
+        self.path
+            .rsplit_once('/')
+            .map(|(parent, _)| parent)
+            .unwrap_or("")
     }
 }
 
@@ -439,9 +425,9 @@ pub struct RepositorySummaryRequest {
     pub roots: Vec<String>,
 }
 
-#[cfg(any(feature = "ui", test))]
+#[cfg(any(feature = "host", test))]
 impl GitRepositorySnapshot {
-    pub(crate) fn loading(request: &GitRepositoryRequest) -> Self {
+    pub fn loading(request: &GitRepositoryRequest) -> Self {
         let repo_name = if request.label.trim().is_empty() {
             std::path::Path::new(&request.path)
                 .file_name()
@@ -469,8 +455,7 @@ impl GitRepositorySnapshot {
         }
     }
 
-    #[cfg(feature = "ui")]
-    pub(crate) fn catalog_len(&self, catalog: GitCatalog) -> usize {
+    pub fn catalog_len(&self, catalog: GitCatalog) -> usize {
         match catalog {
             GitCatalog::LocalBranches => self.branches.len(),
             GitCatalog::RemoteBranches => self.remote_branches.len(),

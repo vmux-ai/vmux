@@ -4,10 +4,8 @@ use crate::core::command::GitCommand;
 use crate::core::worktree::BaseRef;
 #[cfg(test)]
 use crate::event::DiffLine;
-#[cfg(any(feature = "ui", test))]
 use crate::event::GitBranchFileEntry;
 
-#[cfg(any(feature = "ui", test))]
 use super::branch_files::BranchFiles;
 use super::branch_highlight::BranchCheckout;
 use super::branch_paths::BranchPaths;
@@ -21,7 +19,6 @@ pub(super) struct BranchDiffContext {
 }
 
 pub(super) struct BranchBase {
-    #[cfg(feature = "ui")]
     pub(super) reference: String,
     pub(super) merge_base: String,
 }
@@ -42,7 +39,6 @@ impl BranchDiff<'_> {
             .map(|(_, lines)| lines)
     }
 
-    #[cfg(any(feature = "ui", test))]
     pub(super) fn files(
         self,
         reference: &str,
@@ -65,7 +61,6 @@ impl BranchDiff<'_> {
             return Err(GitCommand::error(&merge_base, &stderr));
         }
         Ok(BranchBase {
-            #[cfg(feature = "ui")]
             reference: base.branch().to_string(),
             merge_base: merge_base.trim().to_string(),
         })

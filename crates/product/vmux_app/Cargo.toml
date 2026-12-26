@@ -149,8 +149,8 @@ project-filesystem = ["project", "vmux_project/filesystem"]
 lsp = ["ecs", "dep:vmux_lsp"]
 editor = ["layout-runtime", "lsp", "knowledge", "tool", "dep:vmux_editor", "vmux_editor/host", "vmux_editor/ui"]
 explorer = ["project", "git", "dep:dioxus", "dep:vmux_explorer", "vmux_explorer/host", "vmux_explorer/ui"]
-git-core = ["ecs", "dep:vmux_git"]
-git = ["git-core", "layout-runtime", "vmux_git/desktop"]
+git-core = ["ecs", "dep:vmux_git", "vmux_git/host"]
+git = ["git-core", "layout-runtime", "dep:vmux_git_ui", "vmux_git_ui/app"]
 acp-approvals = ["ecs", "session-core", "dep:vmux_acp", "vmux_acp/approvals"]
 acp = [
     "command",
@@ -213,6 +213,7 @@ vmux_extension = { version = "=0.0.35", path = "../feature/vmux_extension", opti
 vmux_flag = { version = "=0.0.35", path = "../../sdk/vmux_flag", optional = true }
 vmux_flex = { version = "=0.0.35", path = "../../sdk/vmux_flex", optional = true }
 vmux_git = { version = "=0.0.35", path = "../../sdk/vmux_git", default-features = false, optional = true }
+vmux_git_ui = { version = "=0.0.35", path = "../feature/vmux_git_ui", default-features = false, optional = true }
 vmux_gallery = { version = "=0.0.35", path = "../feature/vmux_gallery", default-features = false, optional = true }
 vmux_history = { version = "=0.0.35", path = "../feature/vmux_history", default-features = false, optional = true }
 vmux_http = { version = "=0.0.35", path = "../../sdk/vmux_http", optional = true }

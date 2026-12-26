@@ -297,10 +297,7 @@ fn branch_files_outputs(
                 error: std::mem::take(&mut error.message),
             },
         };
-        state
-            .bypass_change_detection()
-            .snapshot
-            .apply_branch_files_patch(&patch);
+        patch.apply_to(&mut state.bypass_change_detection().snapshot);
         revision.sequence = revision.sequence.wrapping_add(1).max(1);
         let write = vmux_ecs::UiStateWrite::<GitUiState>::from_event(job.webview, &patch);
         commands.trigger(write);

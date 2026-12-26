@@ -10215,6 +10215,7 @@ dependencies = [
  "vmux_flex",
  "vmux_gallery",
  "vmux_git",
+ "vmux_git_ui",
  "vmux_history",
  "vmux_http",
  "vmux_input",
@@ -10989,7 +10990,6 @@ dependencies = [
  "bevy_app",
  "bevy_ecs",
  "bevy_tasks",
- "dioxus",
  "libc",
  "percent-encoding",
  "rkyv",
@@ -11003,14 +11003,31 @@ dependencies = [
  "vmux_api",
  "vmux_diff",
  "vmux_ecs",
+ "vmux_job",
+ "vmux_path",
+ "vmux_syntax",
+ "vmux_test",
+]
+
+[[package]]
+name = "vmux_git_ui"
+version = "0.0.35"
+dependencies = [
+ "bevy_app",
+ "bevy_ecs",
+ "dioxus",
+ "dioxus-html",
+ "rkyv",
+ "tempfile",
+ "vmux_api",
+ "vmux_ecs",
  "vmux_feature",
+ "vmux_git",
  "vmux_job",
  "vmux_page",
  "vmux_path",
  "vmux_query",
- "vmux_syntax",
  "vmux_test",
- "vmux_tui_dom",
  "vmux_ui",
  "vmux_window",
 ]
@@ -12187,6 +12204,7 @@ dependencies = [
  "vmux_ecs",
  "vmux_i18n",
  "vmux_markdown",
+ "vmux_path",
 ]
 
 [[package]]

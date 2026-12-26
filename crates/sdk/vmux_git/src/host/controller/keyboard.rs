@@ -39,7 +39,7 @@ impl Plugin for KeyboardPlugin {
 }
 
 #[derive(Clone, Copy)]
-pub(super) enum SelectionDirection {
+pub enum SelectionDirection {
     Next,
     Previous,
 }
@@ -151,24 +151,24 @@ impl
 }
 
 #[derive(EntityEvent)]
-pub(super) struct DispatchFileKey {
+pub struct DispatchFileKey {
     #[event_target]
-    pub(super) page: Entity,
-    pub(super) key: String,
+    pub page: Entity,
+    pub key: String,
 }
 
 #[derive(EntityEvent)]
-pub(super) struct DispatchBranchKey {
+pub struct DispatchBranchKey {
     #[event_target]
-    pub(super) page: Entity,
-    pub(super) key: String,
+    pub page: Entity,
+    pub key: String,
 }
 
 #[derive(EntityEvent)]
-pub(super) struct DispatchHistoryKey {
+pub struct DispatchHistoryKey {
     #[event_target]
-    pub(super) page: Entity,
-    pub(super) key: String,
+    pub page: Entity,
+    pub key: String,
 }
 
 fn dispatch_file_key(

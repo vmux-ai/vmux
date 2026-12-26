@@ -31,7 +31,6 @@ impl GitPlatform for Host {
             .unwrap_or_else(|| OsString::from("git.exe"))
     }
 
-    #[cfg(feature = "ui")]
     fn gh_executable() -> OsString {
         WindowsGitToolLookup::from_env("gh")
             .resolve_with(|candidate| candidate.is_file().then(|| candidate.to_path_buf()))

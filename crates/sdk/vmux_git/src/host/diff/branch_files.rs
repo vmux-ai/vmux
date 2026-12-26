@@ -108,10 +108,7 @@ fn sync(
             loading: true,
             error: String::new(),
         };
-        state
-            .bypass_change_detection()
-            .snapshot
-            .apply_branch_files_patch(&patch);
+        patch.apply_to(&mut state.bypass_change_detection().snapshot);
         commands.trigger(vmux_ecs::UiStateWrite::<GitUiState>::from_event(
             entity, &patch,
         ));
@@ -171,10 +168,7 @@ fn load_next(
         loading: false,
         error: String::new(),
     };
-    state
-        .bypass_change_detection()
-        .snapshot
-        .apply_branch_files_patch(&patch);
+    patch.apply_to(&mut state.bypass_change_detection().snapshot);
     commands.trigger(vmux_ecs::UiStateWrite::<GitUiState>::from_event(
         entity, &patch,
     ));
@@ -201,10 +195,7 @@ fn retry(
         loading: false,
         error: String::new(),
     };
-    state
-        .bypass_change_detection()
-        .snapshot
-        .apply_branch_files_patch(&patch);
+    patch.apply_to(&mut state.bypass_change_detection().snapshot);
     commands.trigger(vmux_ecs::UiStateWrite::<GitUiState>::from_event(
         entity, &patch,
     ));

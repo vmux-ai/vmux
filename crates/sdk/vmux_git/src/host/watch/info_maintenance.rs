@@ -219,12 +219,12 @@ fn sync_leases(
     let mut retry_watch = false;
     let mut pending_watch = false;
     if let Some(mut watch) = watch {
-        watch.release_inactive_repo_info(repo_info, &active);
+        let watch = &mut *watch;
+        watch
+            .repo_info
+            .release_inactive(&mut watch.targets, repo_info, &active);
         for path in &inactive {
-            if let Some(targets) = watch.repo_info_subscriptions.remove(path) {
-                watch.remove_repo_info_owner(path, &targets);
-                watch.release_targets(&targets);
-            }
+            watch.repo_info.remove_path(&mut watch.targets, path);
             repo_info.store.remove(path);
         }
         let mut paths: Vec<PathBuf> = repo_info
@@ -244,7 +244,9 @@ fn sync_leases(
         }
         for path in paths.into_iter().take(REPO_INFO_WATCH_BUDGET) {
             let info = repo_info.store.infos.get(&path).cloned();
-            let subscribed = watch.subscribe_repo_info(&path, info.as_ref());
+            let subscribed = watch
+                .repo_info
+                .subscribe(&mut watch.targets, &path, info.as_ref());
             if let Some(entry) = repo_info.store.entries.get_mut(&path) {
                 entry.watch_attempted = subscribed;
             }
