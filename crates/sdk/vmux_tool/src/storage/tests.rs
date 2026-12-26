@@ -29,7 +29,7 @@ impl Fixture {
             .spawn((self.store.clone(), ReadRequest { retain_lease }))
             .id();
         let deadline = Instant::now() + Duration::from_secs(3);
-        while self.app.world().get::<ReadResult>(entity).is_none() {
+        while self.app.world().get::<ReadOutcome>(entity).is_none() {
             self.app.update();
             assert!(Instant::now() < deadline, "storage read did not drain");
             std::thread::sleep(Duration::from_millis(2));
@@ -46,7 +46,7 @@ impl Fixture {
                 retain_lease: true,
             });
         let deadline = Instant::now() + Duration::from_secs(3);
-        while self.app.world().get::<WriteResult>(entity).is_none() {
+        while self.app.world().get::<WriteOutcome>(entity).is_none() {
             self.app.update();
             assert!(Instant::now() < deadline, "storage write did not drain");
             std::thread::sleep(Duration::from_millis(2));
@@ -78,7 +78,7 @@ fn canceled_pending_write_preserves_the_committed_manifest() {
         fixture
             .app
             .world()
-            .get::<WriteResult>(entity)
+            .get::<WriteOutcome>(entity)
             .unwrap()
             .0
             .is_err()
@@ -160,13 +160,13 @@ fn canceled_storage_work_drains_a_pending_lease_without_writing() {
                 fixture
                     .app
                     .world()
-                    .get::<WriteResult>(entity)
+                    .get::<WriteOutcome>(entity)
                     .map(|result| result.0.is_err())
             } else {
                 fixture
                     .app
                     .world()
-                    .get::<ReadResult>(entity)
+                    .get::<ReadOutcome>(entity)
                     .map(|result| result.0.is_err())
             };
             if let Some(failed) = completed {
@@ -225,7 +225,7 @@ fn legacy_layout_moves_files_before_reconciling_brewfile() {
     let manifest = fixture
         .app
         .world()
-        .get::<ReadResult>(entity)
+        .get::<ReadOutcome>(entity)
         .unwrap()
         .0
         .as_ref()
@@ -264,7 +264,7 @@ fn requests_without_a_store_fail_instead_of_waiting_forever() {
         fixture
             .app
             .world()
-            .get::<ReadResult>(read)
+            .get::<ReadOutcome>(read)
             .unwrap()
             .0
             .is_err()
@@ -273,7 +273,7 @@ fn requests_without_a_store_fail_instead_of_waiting_forever() {
         fixture
             .app
             .world()
-            .get::<WriteResult>(write)
+            .get::<WriteOutcome>(write)
             .unwrap()
             .0
             .is_err()
@@ -303,7 +303,7 @@ fn conflicting_requests_cannot_overwrite_one_anothers_io() {
         fixture
             .app
             .world()
-            .get::<ReadResult>(entity)
+            .get::<ReadOutcome>(entity)
             .unwrap()
             .0
             .is_err()
@@ -312,7 +312,7 @@ fn conflicting_requests_cannot_overwrite_one_anothers_io() {
         fixture
             .app
             .world()
-            .get::<WriteResult>(entity)
+            .get::<WriteOutcome>(entity)
             .unwrap()
             .0
             .is_err()
@@ -339,7 +339,7 @@ fn read_preserves_caller_retention_until_its_own_work_finishes() {
     for _ in 0..3 {
         fixture.app.update();
     }
-    assert!(fixture.app.world().get::<ReadResult>(entity).is_none());
+    assert!(fixture.app.world().get::<ReadOutcome>(entity).is_none());
     assert!(
         fixture
             .app
@@ -349,7 +349,7 @@ fn read_preserves_caller_retention_until_its_own_work_finishes() {
     );
     drop(blocker);
     let deadline = Instant::now() + Duration::from_secs(3);
-    while fixture.app.world().get::<ReadResult>(entity).is_none() {
+    while fixture.app.world().get::<ReadOutcome>(entity).is_none() {
         fixture.app.update();
         assert!(Instant::now() < deadline, "blocked read did not drain");
         std::thread::sleep(Duration::from_millis(2));
@@ -358,7 +358,7 @@ fn read_preserves_caller_retention_until_its_own_work_finishes() {
         fixture
             .app
             .world()
-            .get::<ReadResult>(entity)
+            .get::<ReadOutcome>(entity)
             .unwrap()
             .0
             .is_ok()
@@ -386,7 +386,7 @@ fn ambiguous_legacy_layout_refuses_without_overwriting_either_directory() {
         fixture
             .app
             .world()
-            .get::<ReadResult>(entity)
+            .get::<ReadOutcome>(entity)
             .unwrap()
             .0
             .is_err()
@@ -413,7 +413,7 @@ fn retained_lease_serializes_read_write_and_preserves_foreign_brewfile_lines() {
     let mut manifest = fixture
         .app
         .world()
-        .get::<ReadResult>(entity)
+        .get::<ReadOutcome>(entity)
         .unwrap()
         .0
         .as_ref()
@@ -431,7 +431,7 @@ fn retained_lease_serializes_read_write_and_preserves_foreign_brewfile_lines() {
         fixture
             .app
             .world()
-            .get::<WriteResult>(entity)
+            .get::<WriteOutcome>(entity)
             .unwrap()
             .0
             .is_ok()
@@ -451,7 +451,7 @@ fn retained_lease_serializes_read_write_and_preserves_foreign_brewfile_lines() {
     let persisted = fixture
         .app
         .world()
-        .get::<ReadResult>(fresh)
+        .get::<ReadOutcome>(fresh)
         .unwrap()
         .0
         .as_ref()

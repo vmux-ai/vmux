@@ -11,7 +11,7 @@ use vmux_ecs::{JobWake, TaskPoll, UiStateWrite};
 
 use super::{
     CompletionIndex, CompletionPhase, CompletionRanker, CompletionRoot, PathCompletionRequest,
-    PendingProjectCompletion, RootWalkBuiltAt, RootWalkResult, RootWalkTask, Sources,
+    PendingProjectCompletion, RootWalkBuiltAt, RootWalkOutcome, RootWalkTask, Sources,
 };
 
 pub(super) struct QueriesPlugin;
@@ -65,7 +65,7 @@ struct RequestIndex<'w, 's> {
         (
             Entity,
             &'static CompletionRoot,
-            Option<&'static RootWalkResult>,
+            Option<&'static RootWalkOutcome>,
             Option<&'static RootWalkBuiltAt>,
             Has<RootWalkTask>,
         ),
@@ -107,7 +107,7 @@ fn request(
     Sources::include(&mut wanted, &roots);
 
     let mut walking_any = false;
-    let mut ready: Vec<(&Path, &RootWalkResult)> = Vec::new();
+    let mut ready: Vec<(&Path, &RootWalkOutcome)> = Vec::new();
     for root in &wanted {
         if let Some((_, existing, result, _, walking)) = state
             .roots
@@ -187,7 +187,7 @@ fn answer_index(
     existing_roots: Query<(
         Entity,
         &CompletionRoot,
-        Option<&RootWalkResult>,
+        Option<&RootWalkOutcome>,
         Option<&RootWalkBuiltAt>,
         Has<RootWalkTask>,
     )>,
@@ -217,7 +217,7 @@ fn answer_index(
         waiting.roots.clone_from(&roots);
         let mut walking_any = false;
         let mut seen_roots = std::collections::HashSet::new();
-        let mut ready: Vec<(&Path, &RootWalkResult)> = Vec::new();
+        let mut ready: Vec<(&Path, &RootWalkOutcome)> = Vec::new();
         for (_, root, result, _, walking) in &existing_roots {
             if !roots.contains(&root.0) {
                 continue;

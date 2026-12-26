@@ -12,7 +12,7 @@ use crate::dotfiles::{
     AdoptDotfile, ApplyEnabledDotfiles, DisableDotfilePackage, DiscoverDotfilePackages,
     ImportAvailableDotfiles, LinkDotfilePackage, PlanDotfilePackage, UnlinkDotfilePackage,
 };
-use vmux_tool::storage::{ReadRequest, ReadResult, StoreLease};
+use vmux_tool::storage::{ReadOutcome, ReadRequest, StoreLease};
 use vmux_tool::{
     ExternalToolOperation, ToolOperationFailed, ToolOperationFinished, ToolStore,
     ToolStoreOperation, ToolStoreTarget,
@@ -469,11 +469,11 @@ fn begin(
 }
 
 fn loaded(
-    work: Query<(Entity, &OperationState, &ReadResult), With<Loading>>,
+    work: Query<(Entity, &OperationState, &ReadOutcome), With<Loading>>,
     mut commands: Commands,
 ) {
     for (entity, state, result) in &work {
-        commands.entity(entity).remove::<(Loading, ReadResult)>();
+        commands.entity(entity).remove::<(Loading, ReadOutcome)>();
         if *state != OperationState::Running {
             continue;
         }

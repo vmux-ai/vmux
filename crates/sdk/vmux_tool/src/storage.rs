@@ -2,13 +2,13 @@ use bevy::prelude::*;
 use vmux_ecs::{IoTask, IoTaskPlugin, IoTaskSet, JobWake};
 
 use crate::{ToolStore, ToolsManifest};
-pub use file::{FileReadRequest, FileReadResult};
+pub use file::{FileReadOutcome, FileReadRequest};
 pub use legacy::{LegacyMigrationError, LegacyToolsMigration};
 pub(crate) use local_fs::IoFs;
 pub use local_fs::LocalFs;
-pub use read::{ReadRequest, ReadResult};
+pub use read::{ReadOutcome, ReadRequest};
 pub use write::{
-    BrewfileTemplate, ManifestOnly, ManifestReceipt, ManifestReceiptOps, WriteRequest, WriteResult,
+    BrewfileTemplate, ManifestOnly, ManifestReceipt, ManifestReceiptOps, WriteOutcome, WriteRequest,
 };
 
 mod file;
@@ -98,20 +98,20 @@ fn admit(
                 commands
                     .entity(entity)
                     .remove::<ReadRequest>()
-                    .insert(ReadResult(Err("tool store is unavailable".into())));
+                    .insert(ReadOutcome(Err("tool store is unavailable".into())));
             }
             if write.is_some() {
                 commands
                     .entity(entity)
                     .remove::<WriteRequest>()
-                    .insert(WriteResult(Err("tool store is unavailable".into())));
+                    .insert(WriteOutcome(Err("tool store is unavailable".into())));
             }
         } else if read.is_some() && write.is_some() {
             if !reading {
                 commands
                     .entity(entity)
                     .remove::<ReadRequest>()
-                    .insert(ReadResult(Err(
+                    .insert(ReadOutcome(Err(
                         "another storage request is already pending".into(),
                     )));
             }
@@ -119,7 +119,7 @@ fn admit(
                 commands
                     .entity(entity)
                     .remove::<WriteRequest>()
-                    .insert(WriteResult(Err(
+                    .insert(WriteOutcome(Err(
                         "another storage request is already pending".into(),
                     )));
             }
@@ -136,9 +136,9 @@ fn wake(
                 With<WriteRequest>,
                 With<migration::MigrationRequest>,
                 With<FileReadRequest>,
-                Added<FileReadResult>,
-                Added<ReadResult>,
-                Added<WriteResult>,
+                Added<FileReadOutcome>,
+                Added<ReadOutcome>,
+                Added<WriteOutcome>,
             )>,
             Idle,
         ),

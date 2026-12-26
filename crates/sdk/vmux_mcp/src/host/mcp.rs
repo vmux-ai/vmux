@@ -10,7 +10,7 @@ use vmux_tool::state::{
 use vmux_tool::tool_inventory::{Registry as ToolRegistry, Sequence as OperationRequestSequence};
 
 use crate::{
-    McpAuthSpec, McpDeleteEntry, McpMutationResult, McpSaveEntry, McpServerOverride, McpServerSpec,
+    McpAuthSpec, McpDeleteEntry, McpMutationOutcome, McpSaveEntry, McpServerOverride, McpServerSpec,
 };
 
 use super::DrainSet;
@@ -162,7 +162,7 @@ fn forget_config(
 }
 
 fn drain_mutations(
-    mutations: Query<(Entity, Option<&McpPageMutation>, &McpMutationResult)>,
+    mutations: Query<(Entity, Option<&McpPageMutation>, &McpMutationOutcome)>,
     mut registry: Query<(Entity, &ToolStore, &mut ToolRegistry)>,
     mut pages: crate::presentation::PageStates,
     wake: Option<Res<vmux_ecs::JobWake>>,

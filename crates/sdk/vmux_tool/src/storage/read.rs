@@ -2,7 +2,7 @@ use bevy::prelude::*;
 use vmux_ecs::{IoTask, TaskError};
 
 use super::io::{Brewfile, BrewfileMerge, BrewfileWritten, ManifestBytes, Paths, StorageIo};
-use super::migration::{MigrationRequest, MigrationResult};
+use super::migration::{MigrationOutcome, MigrationRequest};
 use super::{
     AcquiredLease, Failure, Idle, Reading, RetainedHere, StoreLease, ToolStore, ToolsManifest,
 };
@@ -31,7 +31,7 @@ pub struct ReadRequest {
 }
 
 #[derive(Component)]
-pub struct ReadResult(pub Result<ToolsManifest, String>);
+pub struct ReadOutcome(pub Result<ToolsManifest, String>);
 
 #[derive(Component)]
 struct Active;
@@ -72,7 +72,7 @@ fn cancel(
         } else {
             request
                 .remove::<ReadRequest>()
-                .insert(ReadResult(Err("tool storage read canceled".into())));
+                .insert(ReadOutcome(Err("tool storage read canceled".into())));
         }
     }
 }
@@ -96,7 +96,7 @@ fn begin(
         }
         commands
             .entity(entity)
-            .remove::<(ReadResult, Failure)>()
+            .remove::<(ReadOutcome, Failure)>()
             .insert((Active, Reading, Acquire, Paths::from_store(store)));
     }
 }
@@ -146,13 +146,13 @@ fn lease(
 }
 
 fn migrate(
-    requests: Query<(Entity, &MigrationResult), (With<Active>, With<Migrate>, Idle)>,
+    requests: Query<(Entity, &MigrationOutcome), (With<Active>, With<Migrate>, Idle)>,
     mut commands: Commands,
 ) {
     for (entity, result) in &requests {
         commands
             .entity(entity)
-            .remove::<(Migrate, MigrationResult)>();
+            .remove::<(Migrate, MigrationOutcome)>();
         match &result.0 {
             Ok(()) => {
                 commands.entity(entity).insert(Read);
@@ -375,7 +375,7 @@ fn finish(
         }
         commands
             .entity(entity)
-            .insert(ReadResult(result))
+            .insert(ReadOutcome(result))
             .remove::<(
                 Active,
                 Reading,
@@ -385,7 +385,7 @@ fn finish(
                 Paths,
                 Brewfile,
                 AcquiredLease,
-                MigrationResult,
+                MigrationOutcome,
                 Failure,
             )>();
         commands.entity(entity).remove::<(

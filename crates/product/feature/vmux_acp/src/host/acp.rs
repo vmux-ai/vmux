@@ -71,7 +71,7 @@ pub(crate) struct AcpPackageChanged {
 #[derive(Component)]
 struct AcpInstallJob {
     package: Option<Entity>,
-    task: Option<vmux_job::BlockingTask<AcpInstallResult>>,
+    task: Option<vmux_job::BlockingTask<AcpInstallTaskOutcome>>,
     outcome: Option<AcpInstallOutcome>,
 }
 
@@ -88,7 +88,7 @@ struct Retiring;
 struct AgentReady(Result<installer::ResolvedAgent, String>);
 
 #[derive(Component)]
-struct AcpInstallResult {
+struct AcpInstallTaskOutcome {
     agent: Result<installer::ResolvedAgent, String>,
     login_env: Vec<(String, String)>,
 }

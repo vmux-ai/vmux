@@ -12,7 +12,7 @@ use vmux_job::{
     BlockingSubmit, BlockingTaskFailed, BlockingTaskPlugin, BlockingTaskRunning, JobSet, Lane,
 };
 use vmux_tool::io::{ReadFile, ReadFileOutcome};
-use vmux_tool::{McpResolveRequest, McpResolveResult};
+use vmux_tool::{McpResolveOutcome, McpResolveRequest};
 
 use super::{LayerKind, MCP_FILE_LIMIT, McpResolvedServers, Stage};
 use crate::mcp_config::{McpConfigFile, McpLayerInput, McpTrustStore, McpWorkspaceRoot};
@@ -357,7 +357,7 @@ fn collect(
             .remove::<(McpResolveRequest, ResolveStarted, ResolveLayers)>()
             .insert((
                 McpResolvedServers(servers),
-                McpResolveResult {
+                McpResolveOutcome {
                     managed,
                     diagnostics: input.diagnostics,
                     repo_root: input.repo_root,

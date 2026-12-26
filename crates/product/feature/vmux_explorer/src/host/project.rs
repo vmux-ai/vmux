@@ -267,7 +267,7 @@ struct ProjectDeleteTask(Task<Result<(), String>>);
 struct Deletion;
 
 #[derive(Component)]
-struct DeletionResult(Result<(), String>);
+struct DeletionOutcome(Result<(), String>);
 
 pub(super) struct ProjectImport<'a>(pub(super) &'a Path);
 

@@ -16,7 +16,7 @@ use vmux_ecs::{
 use super::{
     BeginRename, CapturePending, ExplorerRenameOutcome, ExplorerRenameTask, RenameEntry,
     RenameFinished, RenamePending, RenameRootFacts, RenameRootTask, RenameSequence,
-    VaultRenameActive, VaultRenamePreparedMarker, VaultRenameRoot,
+    VaultRenameActive, VaultRenameReady, VaultRenameRoot,
 };
 use crate::host::explorer::fs::ExplorerFs;
 use crate::host::explorer::{
@@ -211,14 +211,14 @@ fn begin_prepared(
             RenamePending,
             VaultRenameRoot,
             VaultRenameActive,
-            VaultRenamePreparedMarker,
+            VaultRenameReady,
             OperationRetained,
         )>();
         return;
     }
     match &trigger.event().result {
         Ok(()) => {
-            commands.entity(entity).insert(VaultRenamePreparedMarker);
+            commands.entity(entity).insert(VaultRenameReady);
             commands.trigger(BeginRename { entity });
         }
         Err(error) => {
@@ -251,7 +251,7 @@ fn begin(
             RenamePending,
             VaultRenameRoot,
             VaultRenameActive,
-            VaultRenamePreparedMarker,
+            VaultRenameReady,
             OperationRetained,
         )>();
         return;
@@ -301,7 +301,7 @@ fn drain_completed(
         Entity,
         &mut ExplorerRenameTask,
         &OperationState,
-        Has<VaultRenamePreparedMarker>,
+        Has<VaultRenameReady>,
     )>,
     wake: Option<Res<JobWake>>,
     mut commands: Commands,
@@ -359,7 +359,7 @@ fn finish(
         ExplorerRenameOutcome,
         VaultRenameRoot,
         VaultRenameActive,
-        VaultRenamePreparedMarker,
+        VaultRenameReady,
         OperationRetained,
     )>();
     let Ok(target) = operations.get(entity) else {

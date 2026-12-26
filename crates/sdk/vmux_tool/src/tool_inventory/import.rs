@@ -6,7 +6,7 @@ use super::{
     Manifest, Observed, Registry, Scan, ScanProvider, ScanSnapshot, Stage,
 };
 use crate::state::ToolsSnapshot;
-use crate::storage::{ReadRequest, WriteRequest, WriteResult};
+use crate::storage::{ReadRequest, WriteOutcome, WriteRequest};
 use crate::{ToolProviderId, ToolStore, ToolsManifest};
 
 pub(super) struct ImportPlugin;
@@ -189,7 +189,7 @@ fn commit(
         ),
         (
             Without<WriteRequest>,
-            Without<WriteResult>,
+            Without<WriteOutcome>,
             Without<ImportOutcome>,
             Without<ReadRequest>,
         ),
@@ -227,7 +227,7 @@ fn commit(
 }
 
 fn finish_commits(
-    scans: Query<(Entity, &ImportSink, &Manifest, &WriteResult), Without<ImportOutcome>>,
+    scans: Query<(Entity, &ImportSink, &Manifest, &WriteOutcome), Without<ImportOutcome>>,
     mut commands: Commands,
 ) {
     for (entity, sink, manifest, result) in &scans {

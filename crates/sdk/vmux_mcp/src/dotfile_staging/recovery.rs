@@ -13,7 +13,7 @@ use super::{
 use crate::dotfiles::ImportedDotfiles;
 use vmux_artifact::temporary::{CloseTemporary, CloseTemporaryOutcome};
 use vmux_tool::io::{FileIdentity, MovePath, MovePathOutcome, PathReceipt};
-use vmux_tool::storage::{ManifestOnly, ReadRequest, WriteRequest, WriteResult};
+use vmux_tool::storage::{ManifestOnly, ReadRequest, WriteOutcome, WriteRequest};
 use vmux_tool::{ToolOperationFailed, ToolOperationFinished, ToolOperationSucceeded};
 
 pub(super) struct RecoveryPlugin;
@@ -93,13 +93,13 @@ fn rollback(
 }
 
 fn restored_configuration(
-    work: Query<(Entity, &WriteResult), With<RestoringConfiguration>>,
+    work: Query<(Entity, &WriteOutcome), With<RestoringConfiguration>>,
     mut commands: Commands,
 ) {
     for (entity, result) in &work {
         commands
             .entity(entity)
-            .remove::<(RestoringConfiguration, WriteResult)>();
+            .remove::<(RestoringConfiguration, WriteOutcome)>();
         match &result.0 {
             Ok(()) => {
                 commands.entity(entity).insert(ConfigurationRestored);

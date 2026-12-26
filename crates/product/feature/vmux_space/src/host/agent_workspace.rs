@@ -191,7 +191,7 @@ struct BranchIntent {
 
 #[derive(Component)]
 #[component(storage = "SparseSet")]
-struct WorkspaceResult(AgentCommandResult);
+struct WorkspaceOutcome(AgentCommandResult);
 
 #[derive(bevy_ecs::system::SystemParam)]
 struct Actors<'w, 's> {
@@ -358,7 +358,7 @@ impl TryFrom<&AgentRequestInput> for WorkspaceChoice {
 }
 
 fn reply(
-    requests: Query<(Entity, &AgentRequestGate, &WorkspaceResult)>,
+    requests: Query<(Entity, &AgentRequestGate, &WorkspaceOutcome)>,
     mut service: MessageWriter<ServiceRequest>,
     mut blocked: MessageWriter<AgentRequestBlocked>,
     mut failures: MessageWriter<AgentRequestGateFailed>,
@@ -387,7 +387,7 @@ fn reply(
         };
         commands.entity(operation).insert(state).remove::<(
             AgentRequestGate,
-            WorkspaceResult,
+            WorkspaceOutcome,
             WorkspaceOperation,
         )>();
     }

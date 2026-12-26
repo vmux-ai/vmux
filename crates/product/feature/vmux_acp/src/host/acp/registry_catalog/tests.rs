@@ -2,7 +2,7 @@ use vmux_test::TestDriver;
 
 use super::*;
 use crate::host::acp::{
-    AcpInstallJob, AcpInstallKey, AcpInstallOutcome, AcpInstallRequest, AcpInstallResult,
+    AcpInstallJob, AcpInstallKey, AcpInstallOutcome, AcpInstallRequest, AcpInstallTaskOutcome,
     AcpInstallWaiter, AcpLaunchStarted, InstallState,
 };
 use bevy_app::prelude::App;
@@ -209,7 +209,7 @@ fn install_resolution_prefers_registry_and_uses_the_accepted_fallback_after_fail
             .app
             .world_mut()
             .entity_mut(fixture.job)
-            .insert(AcpInstallResult {
+            .insert(AcpInstallTaskOutcome {
                 agent,
                 login_env: vec![("PATH".into(), "/login/bin".into())],
             });
@@ -243,7 +243,7 @@ fn install_resolution_prefers_registry_and_uses_the_accepted_fallback_after_fail
             fixture
                 .app
                 .world()
-                .get::<AcpInstallResult>(fixture.job)
+                .get::<AcpInstallTaskOutcome>(fixture.job)
                 .is_none()
         );
     }
@@ -262,7 +262,7 @@ fn install_resolution_refuses_registry_failure_without_a_fallback_and_obsolete_r
         .app
         .world_mut()
         .entity_mut(failure.job)
-        .insert(AcpInstallResult {
+        .insert(AcpInstallTaskOutcome {
             agent: Err("registry install refused".into()),
             login_env: Vec::new(),
         });
@@ -291,7 +291,7 @@ fn install_resolution_refuses_registry_failure_without_a_fallback_and_obsolete_r
             .app
             .world_mut()
             .entity_mut(fixture.job)
-            .insert(AcpInstallResult {
+            .insert(AcpInstallTaskOutcome {
                 agent: Ok(crate::host::acp::installer::ResolvedAgent {
                     command: "/registry/agent".into(),
                     args: Vec::new(),
@@ -341,7 +341,7 @@ fn retired_install_keeps_native_ownership_until_completion() {
             started.send(()).unwrap();
             wait.recv_timeout(std::time::Duration::from_secs(5))
                 .unwrap();
-            AcpInstallResult {
+            AcpInstallTaskOutcome {
                 agent: Err("late outcome".into()),
                 login_env: Vec::new(),
             }

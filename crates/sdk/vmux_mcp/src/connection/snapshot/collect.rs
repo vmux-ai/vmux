@@ -6,11 +6,11 @@ use vmux_ecs::{
 
 use super::super::{McpCatalogServer, auth};
 use super::{
-    CredentialLease, CredentialLeaseTask, CredentialReadRequest, CredentialReadResult,
+    CredentialLease, CredentialLeaseTask, CredentialReadOutcome, CredentialReadRequest,
     CredentialReadTask, Reading, Ready, Refused, SnapshotContext, SnapshotMcp, SnapshotPaths,
     Stage,
 };
-use crate::{McpResolveRequest, McpResolveResult, McpResolvedServers};
+use crate::{McpResolveOutcome, McpResolveRequest, McpResolvedServers};
 use vmux_tool::ToolStore;
 use vmux_tool::storage::StoreLease;
 
@@ -74,7 +74,7 @@ fn resolve(
             With<SnapshotContext>,
             With<StoreLease>,
             Without<McpResolveRequest>,
-            Without<McpResolveResult>,
+            Without<McpResolveOutcome>,
             Without<SnapshotMcp>,
             Without<Ready>,
             Without<Refused>,
@@ -95,7 +95,12 @@ fn resolve(
 
 fn manifest(
     snapshots: Query<
-        (Entity, &McpResolveResult, &McpResolvedServers, Has<Refused>),
+        (
+            Entity,
+            &McpResolveOutcome,
+            &McpResolvedServers,
+            Has<Refused>,
+        ),
         With<SnapshotContext>,
     >,
     mut commands: Commands,
@@ -109,7 +114,7 @@ fn manifest(
         let failed = resolved.is_err();
         commands
             .entity(entity)
-            .remove::<(McpResolveResult, McpResolvedServers)>()
+            .remove::<(McpResolveOutcome, McpResolvedServers)>()
             .insert(SnapshotMcp(resolved));
         if refused || failed {
             commands.entity(entity).insert(Ready);
@@ -236,7 +241,7 @@ fn poll_credentials(
             commands
                 .entity(entity)
                 .remove::<CredentialReadRequest>()
-                .insert(CredentialReadResult(Err(
+                .insert(CredentialReadOutcome(Err(
                     "MCP credential read canceled".into()
                 )));
             continue;
@@ -269,6 +274,6 @@ fn poll_credentials(
         commands
             .entity(entity)
             .remove::<CredentialReadTask>()
-            .insert(CredentialReadResult(result));
+            .insert(CredentialReadOutcome(result));
     }
 }

@@ -61,17 +61,17 @@ impl RecordedResponses {
 struct WalkFixture;
 
 impl WalkFixture {
-    fn files(paths: &[&str]) -> RootWalkResult {
+    fn files(paths: &[&str]) -> RootWalkOutcome {
         let mut result = WorkspaceFileIndex::default();
         for path in paths {
             result
                 .paths
                 .push(IndexedPath::new((*path).to_string(), false));
         }
-        RootWalkResult(result)
+        RootWalkOutcome(result)
     }
 
-    fn synthetic(count: usize) -> RootWalkResult {
+    fn synthetic(count: usize) -> RootWalkOutcome {
         let areas = [
             "crates", "apps", "packages", "services", "libs", "tools", "infra", "docs",
         ];
@@ -108,7 +108,7 @@ impl WalkFixture {
             ));
             at += 1;
         }
-        RootWalkResult(result)
+        RootWalkOutcome(result)
     }
 }
 
@@ -195,7 +195,7 @@ fn a_monorepo_sized_index_ranks_a_late_best_hit_over_the_matches_before_it() {
 
 #[test]
 fn the_ranker_reports_how_many_matched_even_though_it_ships_only_the_best() {
-    let mut walked = RootWalkResult::default();
+    let mut walked = RootWalkOutcome::default();
     for at in 0..(CompletionRanker::MAX_RESULTS + 25) {
         walked
             .0
@@ -389,7 +389,7 @@ fn ranked_entries_carry_an_absolute_path_for_opening() {
 
 #[test]
 fn a_folder_named_by_the_query_outranks_every_file_inside_it() {
-    let walked = RootWalkResult(WorkspaceFileIndex {
+    let walked = RootWalkOutcome(WorkspaceFileIndex {
         paths: vec![
             IndexedPath::new("apps/mobile".to_string(), true),
             IndexedPath::new("apps/mobile/index.ts".to_string(), false),

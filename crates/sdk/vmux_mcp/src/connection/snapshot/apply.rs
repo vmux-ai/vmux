@@ -11,11 +11,11 @@ use super::super::{
     McpServerFacts, auth,
 };
 use super::{
-    CredentialLease, CredentialLeaseTask, CredentialReadRequest, CredentialReadResult,
+    CredentialLease, CredentialLeaseTask, CredentialReadOutcome, CredentialReadRequest,
     CredentialReadTask, Reading, Ready, Refused, SnapshotContext, SnapshotMcp, SnapshotPaths,
     SnapshotServerFacts, Stage,
 };
-use crate::{McpResolveRequest, McpResolveResult};
+use crate::{McpResolveOutcome, McpResolveRequest};
 use vmux_tool::ToolStore;
 use vmux_tool::storage::StoreLease;
 
@@ -37,7 +37,7 @@ fn drain(
         Entity,
         &EntityTarget<SnapshotContext>,
         &EntityTarget<McpCatalogServer>,
-        &CredentialReadResult,
+        &CredentialReadOutcome,
         Option<&CredentialReadRequest>,
     )>,
     snapshots: Query<(&SnapshotMcp, Has<Refused>)>,
@@ -47,7 +47,7 @@ fn drain(
     for (entity, parent, server_entity, result, request) in &reads {
         commands.entity(entity).remove::<(
             CredentialReadRequest,
-            CredentialReadResult,
+            CredentialReadOutcome,
             OperationRetained,
         )>();
         let Ok((manifest, refused)) = snapshots.get(vmux_ecs::EntityTargetOps(*parent).entity())
@@ -347,11 +347,11 @@ fn wake(
             Added<SnapshotContext>,
             Added<StoreLease>,
             Added<McpResolveRequest>,
-            Added<McpResolveResult>,
+            Added<McpResolveOutcome>,
             Added<CredentialLeaseTask>,
             Added<CredentialLease>,
             Added<CredentialReadTask>,
-            Added<CredentialReadResult>,
+            Added<CredentialReadOutcome>,
         )>,
     >,
     wake: Option<Res<vmux_ecs::JobWake>>,

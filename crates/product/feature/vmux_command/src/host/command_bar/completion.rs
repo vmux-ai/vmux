@@ -48,7 +48,7 @@ struct CompletionIndex {
     generation: u64,
 }
 
-struct CompletionRanker<'a>(&'a [(&'a Path, &'a RootWalkResult)]);
+struct CompletionRanker<'a>(&'a [(&'a Path, &'a RootWalkOutcome)]);
 
 impl CompletionRanker<'_> {
     const MAX_RESULTS: usize = 200;
@@ -171,7 +171,7 @@ struct CompletionRoot(PathBuf);
 struct RootWalkBuiltAt(Instant);
 
 #[derive(Component)]
-struct RootWalkTask(Task<RootWalkResult>);
+struct RootWalkTask(Task<RootWalkOutcome>);
 
 impl From<(&Path, Option<&JobWake>)> for RootWalkTask {
     fn from((root, wake): (&Path, Option<&JobWake>)) -> Self {
@@ -179,7 +179,7 @@ impl From<(&Path, Option<&JobWake>)> for RootWalkTask {
         let wake = wake.map(|wake: &JobWake| wake.0.clone());
         Self(IoTaskPool::get().spawn(async move {
             let result =
-                RootWalkResult(WorkspaceFileIndex::scan(&walked, FileWalkConfig::default()));
+                RootWalkOutcome(WorkspaceFileIndex::scan(&walked, FileWalkConfig::default()));
             if let Some(wake) = wake {
                 wake.wake();
             }
@@ -189,7 +189,7 @@ impl From<(&Path, Option<&JobWake>)> for RootWalkTask {
 }
 
 #[derive(Component, Default)]
-struct RootWalkResult(WorkspaceFileIndex);
+struct RootWalkOutcome(WorkspaceFileIndex);
 
 #[derive(Component, Clone)]
 struct PendingProjectCompletion {

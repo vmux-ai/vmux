@@ -271,7 +271,7 @@ struct Mp4Published;
 struct GifPublished;
 
 #[derive(Component)]
-struct TerminalResult(Result<CapturedRecording, String>);
+struct TerminalOutcome(Result<CapturedRecording, String>);
 
 fn spawn(mut commands: Commands, job_wake: Option<Res<JobWake>>, time_wake: Option<Res<TimeWake>>) {
     let wake = time_wake

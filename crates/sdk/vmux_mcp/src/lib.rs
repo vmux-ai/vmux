@@ -28,7 +28,7 @@ pub use mcp_oauth::{McpOauthError, McpOauthFlow, McpOauthStatus};
 pub use mcp_proxy::{McpProxy, McpProxyError};
 #[cfg(feature = "host")]
 pub use mcp_registry::{
-    McpApproveTrust, McpDeleteEntry, McpMutationResult, McpRegistryPlugin, McpResolvedServers,
+    McpApproveTrust, McpDeleteEntry, McpMutationOutcome, McpRegistryPlugin, McpResolvedServers,
     McpSaveEntry,
 };
 #[cfg(feature = "host")]
@@ -37,7 +37,7 @@ pub use mcp_sync::{McpDoctor, McpSync, McpSyncAgent, McpSyncError};
 use vmux_feature::manifest::FeaturePlugin;
 pub use vmux_tool::{
     CONNECTORS_URL, ConnectionSet, ConnectorAccess, ConnectorConnectionCompleted, EXTENSIONS_URL,
-    McpRegistryInstalled, McpResolveRequest, McpResolveResult,
+    McpRegistryInstalled, McpResolveOutcome, McpResolveRequest,
 };
 
 #[vmux_feature::manifest("vmux.ron")]

@@ -16,7 +16,7 @@ use super::super::workspace::{
 };
 use super::{
     Actors, BranchIntent, CandidateIntent, ChoiceInput, CreateInput, CreateIntent, IntakeSet,
-    NamedInput, PendingDirectory, PlainReply, PrepareInput, WorkspaceResult,
+    NamedInput, PendingDirectory, PlainReply, PrepareInput, WorkspaceOutcome,
 };
 
 pub(super) struct WorkspaceIntakePlugin;
@@ -48,7 +48,7 @@ fn choose(
             Err(error) => {
                 commands
                     .entity(operation)
-                    .insert(WorkspaceResult(AgentCommandResult::Error(error)))
+                    .insert(WorkspaceOutcome(AgentCommandResult::Error(error)))
                     .remove::<ChoiceInput>();
                 continue;
             }
@@ -56,7 +56,7 @@ fn choose(
         let Some(session) = picker.session(agent, &actors.parents) else {
             commands
                 .entity(operation)
-                .insert(WorkspaceResult(AgentCommandResult::Error(
+                .insert(WorkspaceOutcome(AgentCommandResult::Error(
                     "agent session not found".into(),
                 )))
                 .remove::<ChoiceInput>();
@@ -85,7 +85,7 @@ fn choose(
         };
         commands
             .entity(operation)
-            .insert(WorkspaceResult(result))
+            .insert(WorkspaceOutcome(result))
             .remove::<ChoiceInput>();
     }
 }
@@ -105,7 +105,7 @@ fn prepare(
             Err(error) => {
                 commands
                     .entity(operation)
-                    .insert(WorkspaceResult(AgentCommandResult::Error(error)))
+                    .insert(WorkspaceOutcome(AgentCommandResult::Error(error)))
                     .remove::<PrepareInput>();
                 continue;
             }
@@ -120,7 +120,7 @@ fn prepare(
         {
             commands
                 .entity(operation)
-                .insert(WorkspaceResult(AgentCommandResult::Text(
+                .insert(WorkspaceOutcome(AgentCommandResult::Text(
                     current.to_string_lossy().into_owned(),
                 )))
                 .remove::<PrepareInput>();
@@ -146,7 +146,7 @@ fn prepare(
         let Some(project) = project else {
             commands
                 .entity(operation)
-                .insert(WorkspaceResult(AgentCommandResult::Error(
+                .insert(WorkspaceOutcome(AgentCommandResult::Error(
                     "No Git project selected. Complete select_project and initialize Git first."
                         .into(),
                 )))
@@ -156,7 +156,7 @@ fn prepare(
         if CheckoutInfo::try_from(project.as_path()).is_err() {
             commands
                 .entity(operation)
-                .insert(WorkspaceResult(AgentCommandResult::Text(
+                .insert(WorkspaceOutcome(AgentCommandResult::Text(
                     project.to_string_lossy().into_owned(),
                 )))
                 .remove::<PrepareInput>();
@@ -224,7 +224,7 @@ fn prepare_candidate(
             Err(error) => {
                 commands
                     .entity(operation)
-                    .insert(WorkspaceResult(AgentCommandResult::Error(error)));
+                    .insert(WorkspaceOutcome(AgentCommandResult::Error(error)));
             }
         }
         commands
@@ -251,7 +251,7 @@ fn create(
             Err(error) => {
                 commands
                     .entity(operation)
-                    .insert(WorkspaceResult(AgentCommandResult::Error(error)))
+                    .insert(WorkspaceOutcome(AgentCommandResult::Error(error)))
                     .remove::<CreateInput>();
                 continue;
             }
@@ -273,7 +273,7 @@ fn create(
                 });
             commands
                 .entity(operation)
-                .insert(WorkspaceResult(result))
+                .insert(WorkspaceOutcome(result))
                 .remove::<CreateInput>();
             continue;
         }
@@ -291,7 +291,7 @@ fn create(
         let Some(current) = current.or(configured).or_else(|| selected.clone()) else {
             commands
                 .entity(operation)
-                .insert(WorkspaceResult(AgentCommandResult::Error(
+                .insert(WorkspaceOutcome(AgentCommandResult::Error(
                     "tab project directory is missing".into(),
                 )))
                 .remove::<CreateInput>();
@@ -334,7 +334,7 @@ fn named(
             Err(error) => {
                 commands
                     .entity(operation)
-                    .insert(WorkspaceResult(AgentCommandResult::Error(error)))
+                    .insert(WorkspaceOutcome(AgentCommandResult::Error(error)))
                     .remove::<NamedInput>();
                 continue;
             }
@@ -359,7 +359,7 @@ fn named(
             };
             commands
                 .entity(operation)
-                .insert(WorkspaceResult(result))
+                .insert(WorkspaceOutcome(result))
                 .remove::<NamedInput>();
             continue;
         }
@@ -401,7 +401,7 @@ fn named(
             None => {
                 commands
                     .entity(operation)
-                    .insert(WorkspaceResult(AgentCommandResult::Error(
+                    .insert(WorkspaceOutcome(AgentCommandResult::Error(
                         "No project selected. Call select_project first.".into(),
                     )));
             }

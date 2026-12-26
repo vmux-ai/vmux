@@ -10,8 +10,8 @@ use vmux_project::contract::{ProjectCatalogView, ProjectUiState, ProjectView};
 use vmux_window::dialog::FolderPickResult;
 
 use super::{
-    Deletion, DeletionResult, ImportDialog, PendingArchive, PendingProjectOperation, PendingSource,
-    ProjectCatalogTask, ProjectCollectionViews, ProjectDeleteTask, ProjectImport,
+    Deletion, DeletionOutcome, ImportDialog, PendingArchive, PendingProjectOperation,
+    PendingSource, ProjectCatalogTask, ProjectCollectionViews, ProjectDeleteTask, ProjectImport,
     ProjectImportTask, ProjectPageCatalog, ProjectPageRevision, ProjectPostSet, ProjectUpdateSet,
     Registration,
 };
@@ -105,7 +105,7 @@ fn poll_deletes(
             commands
                 .entity(entity)
                 .remove::<ProjectDeleteTask>()
-                .insert(DeletionResult(result));
+                .insert(DeletionOutcome(result));
         }
     }
 }
@@ -117,7 +117,7 @@ fn finish_removals(
 ) {
     for completed in completed.read() {
         if pending.contains(completed.requester) {
-            commands.entity(completed.requester).insert(DeletionResult(
+            commands.entity(completed.requester).insert(DeletionOutcome(
                 completed
                     .result
                     .clone()
@@ -136,7 +136,7 @@ fn finish_deletes(
             Option<&OperationTarget>,
             &OperationTargetRevision,
             &OperationState,
-            Option<&DeletionResult>,
+            Option<&DeletionOutcome>,
         ),
         With<Deletion>,
     >,
@@ -163,7 +163,7 @@ fn finish_deletes(
                 PendingProjectOperation,
                 Deletion,
                 ProjectDeleteTask,
-                DeletionResult,
+                DeletionOutcome,
                 RemoveProjectRequest,
             )>();
             if let Some(webview) = current {
@@ -207,7 +207,7 @@ fn finish_deletes(
             PendingProjectOperation,
             Deletion,
             ProjectDeleteTask,
-            DeletionResult,
+            DeletionOutcome,
         )>();
     }
 }
@@ -487,8 +487,10 @@ fn finish_registrations(
                 },
             ));
         }
-        commands
-            .entity(completed.requester)
-            .remove::<(Registration, PendingProjectOperation, DeletionResult)>();
+        commands.entity(completed.requester).remove::<(
+            Registration,
+            PendingProjectOperation,
+            DeletionOutcome,
+        )>();
     }
 }

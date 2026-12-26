@@ -19,8 +19,8 @@ use crate::disclosure::{
     DescribeToolsQuery, DisclosurePlugin, ExternalCatalog, ListToolsQuery, ToolDisclosureMode,
 };
 pub(crate) use crate::request::{
-    McpConfig, McpInput, McpMethod, McpOutput, McpParams, McpProtocolError, McpRequestId,
-    McpRequestSequence, McpResult, McpRouted, McpRuntime, RequestRouter,
+    McpConfig, McpInput, McpMethod, McpOutcome, McpOutput, McpParams, McpProtocolError,
+    McpRequestId, McpRequestSequence, McpRouted, McpRuntime, RequestRouter,
 };
 pub use vmux_tool::{
     AsyncToolExecution as McpExecution, ToolExecutionContext as McpRequest,
@@ -220,7 +220,7 @@ fn route_request(
             router
                 .commands
                 .entity(entity)
-                .insert(McpResult(Ok(response)));
+                .insert(McpOutcome(Ok(response)));
         }
         "tools/list" => {
             router.attach_catalog(entity, &config);
@@ -230,51 +230,43 @@ fn route_request(
                 router
                     .commands
                     .entity(entity)
-                    .insert(McpResult(Err("tools/call missing name".to_string())));
+                    .insert(McpOutcome(Err("tools/call missing name".to_string())));
                 return;
             };
             let arguments = match params.0.get("arguments") {
                 None | Some(Value::Null) => json!({}),
                 Some(value) => value.clone(),
             };
-            match name {
+            let dispatch = match name {
                 ToolDisclosureMode::LIST_TOOLS => match ListToolsQuery::parse(&arguments) {
                     Ok(query) => {
                         router.commands.entity(entity).insert(query);
                         router.attach_catalog(entity, &config);
+                        Ok(())
                     }
-                    Err(error) => {
-                        router.commands.entity(entity).insert(McpResult(Err(error)));
-                    }
+                    Err(error) => Err(error),
                 },
                 ToolDisclosureMode::DESCRIBE_TOOLS => match DescribeToolsQuery::parse(&arguments) {
                     Ok(query) => {
                         router.commands.entity(entity).insert(query);
                         router.attach_catalog(entity, &config);
+                        Ok(())
                     }
-                    Err(error) => {
-                        router.commands.entity(entity).insert(McpResult(Err(error)));
-                    }
+                    Err(error) => Err(error),
                 },
                 ToolDisclosureMode::CALL_TOOL => match RequestRouter::parse_call_tool(&arguments) {
                     Ok((target_name, target_arguments)) => {
-                        if let Err(error) =
-                            router.dispatch_call(entity, &config, target_name, target_arguments)
-                        {
-                            router.commands.entity(entity).insert(McpResult(Err(error)));
-                        }
+                        router.dispatch_call(entity, &config, target_name, target_arguments)
                     }
-                    Err(error) => {
-                        router.commands.entity(entity).insert(McpResult(Err(error)));
-                    }
+                    Err(error) => Err(error),
                 },
-                _ => {
-                    if let Err(error) =
-                        router.dispatch_call(entity, &config, name.to_string(), arguments)
-                    {
-                        router.commands.entity(entity).insert(McpResult(Err(error)));
-                    }
-                }
+                _ => router.dispatch_call(entity, &config, name.to_string(), arguments),
+            };
+            if let Err(error) = dispatch {
+                router
+                    .commands
+                    .entity(entity)
+                    .insert(McpOutcome(Err(error)));
             }
         }
         method => {
@@ -296,7 +288,7 @@ fn finish_tool_errors(
             .remove::<ToolInvocation>()
             .remove::<ToolCall>()
             .remove::<ToolDispatchError>()
-            .insert(McpResult(Err(error.0.clone())));
+            .insert(McpOutcome(Err(error.0.clone())));
     }
 }
 
@@ -320,7 +312,7 @@ fn finish_unclaimed_tools(
             .remove::<ToolInvocation>()
             .remove::<ToolCall>()
             .remove::<UnclaimedToolInvocation>()
-            .insert(McpResult(Err(format!("unknown tool: {}", name.as_str()))));
+            .insert(McpOutcome(Err(format!("unknown tool: {}", name.as_str()))));
     }
 }
 
@@ -348,7 +340,7 @@ fn start_list_tools_compact(
             .entity(entity)
             .remove::<ToolCatalogRequest>()
             .remove::<ToolCatalog>()
-            .insert(McpResult(Ok(json!({ "tools": tools }))));
+            .insert(McpOutcome(Ok(json!({ "tools": tools }))));
     }
 }
 
@@ -427,7 +419,7 @@ fn start_tool_commands(
                 );
             }
             Err(message) => {
-                request.insert(McpResult(Err(message)));
+                request.insert(McpOutcome(Err(message)));
             }
         }
     }
@@ -451,7 +443,7 @@ fn start_tool_queries(
                 );
             }
             Err(message) => {
-                request.insert(McpResult(Err(message)));
+                request.insert(McpOutcome(Err(message)));
             }
         }
     }
@@ -472,7 +464,7 @@ fn poll_tool_tasks(
         commands
             .entity(entity)
             .remove::<AsyncToolExecution>()
-            .insert(McpResult(result));
+            .insert(McpOutcome(result));
     }
 }
 
@@ -481,7 +473,7 @@ struct ListToolsResponse;
 
 fn build_result_responses(
     mut commands: Commands,
-    replies: Query<(Entity, &McpRequestId, &McpResult, Has<ListToolsResponse>)>,
+    replies: Query<(Entity, &McpRequestId, &McpOutcome, Has<ListToolsResponse>)>,
     mut output: MessageWriter<McpOutput>,
 ) {
     for (entity, id, reply, is_list_tools) in &replies {

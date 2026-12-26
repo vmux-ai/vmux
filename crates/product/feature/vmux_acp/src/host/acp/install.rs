@@ -173,7 +173,7 @@ fn environment(
             .unwrap_or(key.agents.as_path())
             .to_path_buf();
         let shell = key.shell.clone();
-        match workers.spawn_process(wake.clone(), move || AcpInstallResult {
+        match workers.spawn_process(wake.clone(), move || AcpInstallTaskOutcome {
             agent,
             login_env: crate::host::onboarding::AgentKey(&agent_id).environment(
                 vmux_process::LoginShellEnvironment::get(&shell),
@@ -289,6 +289,6 @@ fn cancel(trigger: On<Remove<ProcessAnchor>>, mut commands: Commands) {
         AcpSpawnQueued,
         AcpInstallRequest,
         vmux_tool::McpResolveRequest,
-        vmux_tool::McpResolveResult,
+        vmux_tool::McpResolveOutcome,
     )>();
 }

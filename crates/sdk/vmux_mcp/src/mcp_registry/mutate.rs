@@ -10,7 +10,7 @@ use vmux_tool::io::{ReadFile, ReadFileOutcome, WriteFile, WriteFileOutcome};
 use vmux_tool::state::ToolProvider;
 
 use super::{
-    MCP_FILE_LIMIT, McpApproveTrust, McpDeleteEntry, McpMutationResult, McpSaveEntry, Stage,
+    MCP_FILE_LIMIT, McpApproveTrust, McpDeleteEntry, McpMutationOutcome, McpSaveEntry, Stage,
 };
 use crate::mcp_config::{McpConfigFile, McpServerOverride, McpTrustStore};
 
@@ -78,7 +78,7 @@ fn start_save(
                 commands
                     .entity(entity)
                     .remove::<McpSaveEntry>()
-                    .insert(McpMutationResult(Err(error.to_string())));
+                    .insert(McpMutationOutcome(Err(error.to_string())));
                 continue;
             }
         };
@@ -88,7 +88,7 @@ fn start_save(
             commands
                 .entity(entity)
                 .remove::<McpSaveEntry>()
-                .insert(McpMutationResult(Err(error.to_string())));
+                .insert(McpMutationOutcome(Err(error.to_string())));
             continue;
         }
         commands.entity(entity).insert(MutationStarted);
@@ -143,7 +143,7 @@ fn apply_save(
                     Err(error) => {
                         owner_commands
                             .remove::<(McpSaveEntry, MutationStarted)>()
-                            .insert(McpMutationResult(Err(error)));
+                            .insert(McpMutationOutcome(Err(error)));
                         continue;
                     }
                 },
@@ -152,13 +152,13 @@ fn apply_save(
             (Some(ReadFileOutcome(Err(error))), _) => {
                 owner_commands
                     .remove::<(McpSaveEntry, MutationStarted)>()
-                    .insert(McpMutationResult(Err(error.clone())));
+                    .insert(McpMutationOutcome(Err(error.clone())));
                 continue;
             }
             (None, Some(failed)) => {
                 owner_commands
                     .remove::<(McpSaveEntry, MutationStarted)>()
-                    .insert(McpMutationResult(Err(failed.error.to_string())));
+                    .insert(McpMutationOutcome(Err(failed.error.to_string())));
                 continue;
             }
             (None, None) => continue,
@@ -190,7 +190,7 @@ fn apply_save(
             Err(error) => {
                 owner_commands
                     .remove::<(McpSaveEntry, MutationStarted)>()
-                    .insert(McpMutationResult(Err(error)));
+                    .insert(McpMutationOutcome(Err(error)));
                 continue;
             }
         };
@@ -221,7 +221,7 @@ fn start_delete(
                 commands
                     .entity(entity)
                     .remove::<McpDeleteEntry>()
-                    .insert(McpMutationResult(Err(error.to_string())));
+                    .insert(McpMutationOutcome(Err(error.to_string())));
                 continue;
             }
         };
@@ -277,7 +277,7 @@ fn apply_delete(
                     Err(error) => {
                         owner_commands
                             .remove::<(McpDeleteEntry, MutationStarted)>()
-                            .insert(McpMutationResult(Err(error)));
+                            .insert(McpMutationOutcome(Err(error)));
                         continue;
                     }
                 },
@@ -286,13 +286,13 @@ fn apply_delete(
             (Some(ReadFileOutcome(Err(error))), _) => {
                 owner_commands
                     .remove::<(McpDeleteEntry, MutationStarted)>()
-                    .insert(McpMutationResult(Err(error.clone())));
+                    .insert(McpMutationOutcome(Err(error.clone())));
                 continue;
             }
             (None, Some(failed)) => {
                 owner_commands
                     .remove::<(McpDeleteEntry, MutationStarted)>()
-                    .insert(McpMutationResult(Err(failed.error.to_string())));
+                    .insert(McpMutationOutcome(Err(failed.error.to_string())));
                 continue;
             }
             (None, None) => continue,
@@ -305,7 +305,7 @@ fn apply_delete(
             };
             owner_commands
                 .remove::<(McpDeleteEntry, MutationStarted)>()
-                .insert(McpMutationResult(outcome));
+                .insert(McpMutationOutcome(outcome));
             continue;
         }
         let encoded = match String::try_from(&config) {
@@ -313,7 +313,7 @@ fn apply_delete(
             Err(error) => {
                 owner_commands
                     .remove::<(McpDeleteEntry, MutationStarted)>()
-                    .insert(McpMutationResult(Err(error)));
+                    .insert(McpMutationOutcome(Err(error)));
                 continue;
             }
         };
@@ -344,7 +344,7 @@ fn start_trust(
                 commands
                     .entity(entity)
                     .remove::<McpApproveTrust>()
-                    .insert(McpMutationResult(Err(error.to_string())));
+                    .insert(McpMutationOutcome(Err(error.to_string())));
                 continue;
             }
         };
@@ -352,7 +352,7 @@ fn start_trust(
             commands
                 .entity(entity)
                 .remove::<McpApproveTrust>()
-                .insert(McpMutationResult(Err(
+                .insert(McpMutationOutcome(Err(
                     "repository root and digest are required".into(),
                 )));
             continue;
@@ -409,7 +409,7 @@ fn apply_trust(
                     Err(error) => {
                         owner_commands
                             .remove::<(McpApproveTrust, MutationStarted)>()
-                            .insert(McpMutationResult(Err(error)));
+                            .insert(McpMutationOutcome(Err(error)));
                         continue;
                     }
                 },
@@ -418,13 +418,13 @@ fn apply_trust(
             (Some(ReadFileOutcome(Err(error))), _) => {
                 owner_commands
                     .remove::<(McpApproveTrust, MutationStarted)>()
-                    .insert(McpMutationResult(Err(error.clone())));
+                    .insert(McpMutationOutcome(Err(error.clone())));
                 continue;
             }
             (None, Some(failed)) => {
                 owner_commands
                     .remove::<(McpApproveTrust, MutationStarted)>()
-                    .insert(McpMutationResult(Err(failed.error.to_string())));
+                    .insert(McpMutationOutcome(Err(failed.error.to_string())));
                 continue;
             }
             (None, None) => continue,
@@ -439,7 +439,7 @@ fn apply_trust(
             Err(error) => {
                 owner_commands
                     .remove::<(McpApproveTrust, MutationStarted)>()
-                    .insert(McpMutationResult(Err(error)));
+                    .insert(McpMutationOutcome(Err(error)));
                 continue;
             }
         };
@@ -496,7 +496,7 @@ fn finish_write(
                     McpApproveTrust,
                     MutationStarted,
                 )>()
-                .insert(McpMutationResult(outcome));
+                .insert(McpMutationOutcome(outcome));
         }
     }
 }

@@ -62,7 +62,7 @@ pub struct McpApproveTrust {
 }
 
 #[derive(Component, Clone, Debug, PartialEq, Eq)]
-pub struct McpMutationResult(pub Result<String, String>);
+pub struct McpMutationOutcome(pub Result<String, String>);
 
 #[derive(Component, Clone, Copy, Debug, PartialEq, Eq)]
 enum LayerKind {
@@ -79,7 +79,7 @@ mod tests {
     use std::collections::BTreeMap;
     use std::time::{Duration, Instant};
 
-    use vmux_tool::{McpResolveRequest, McpResolveResult};
+    use vmux_tool::{McpResolveOutcome, McpResolveRequest};
 
     use super::*;
     use crate::mcp_config::{McpAuthSpec, McpConfigScope, McpServerSpec};
@@ -161,7 +161,7 @@ mod tests {
                 summary: "saved linear-mistral".into(),
             })
             .id();
-        assert!(fixture.drain::<McpMutationResult>(save_global).0.is_ok());
+        assert!(fixture.drain::<McpMutationOutcome>(save_global).0.is_ok());
 
         let save_project = fixture
             .app
@@ -181,7 +181,7 @@ mod tests {
                 summary: "saved repo-server".into(),
             })
             .id();
-        assert!(fixture.drain::<McpMutationResult>(save_project).0.is_ok());
+        assert!(fixture.drain::<McpMutationOutcome>(save_project).0.is_ok());
 
         let save_local = fixture
             .app
@@ -193,7 +193,7 @@ mod tests {
                 summary: "disabled linear-mistral".into(),
             })
             .id();
-        assert!(fixture.drain::<McpMutationResult>(save_local).0.is_ok());
+        assert!(fixture.drain::<McpMutationOutcome>(save_local).0.is_ok());
 
         let resolve_entity = fixture
             .app
@@ -206,7 +206,7 @@ mod tests {
                 env: vec![("MISTRAL_LINEAR".into(), "secret".into())],
             })
             .id();
-        let resolved = fixture.drain::<McpResolveResult>(resolve_entity);
+        let resolved = fixture.drain::<McpResolveOutcome>(resolve_entity);
         let servers = fixture
             .app
             .world()
@@ -238,7 +238,7 @@ mod tests {
                 digest: repo_server.digest.clone().unwrap(),
             })
             .id();
-        assert!(fixture.drain::<McpMutationResult>(trust_entity).0.is_ok());
+        assert!(fixture.drain::<McpMutationOutcome>(trust_entity).0.is_ok());
 
         let resolve_after = fixture
             .app
@@ -251,7 +251,7 @@ mod tests {
                 env: Vec::new(),
             })
             .id();
-        let after = fixture.drain::<McpResolveResult>(resolve_after);
+        let after = fixture.drain::<McpResolveOutcome>(resolve_after);
         assert_eq!(after.managed.len(), 1);
         assert_eq!(after.managed[0].name, "repo-server");
     }
