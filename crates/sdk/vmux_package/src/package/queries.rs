@@ -184,15 +184,36 @@ impl Outcomes<'_, '_> {
     }
 }
 
-#[derive(bevy_ecs::system::SystemParam)]
-pub(super) struct Writer<'w, 's> {
-    pub(super) commands: Commands<'w, 's>,
-    wake: Option<Res<'w, vmux_ecs::JobWake>>,
+pub(super) type CaptureRequest = IoRequest<Capture>;
+pub(super) type WriteRequest = IoRequest<Write>;
+pub(super) type CopyRequest = IoRequest<Copy>;
+
+#[derive(Bundle)]
+pub(super) struct IoRequest<J: Component> {
+    io: Io,
+    owner: Owner,
+    purpose: Purpose,
+    job: J,
+    operation: OperationBundle,
+    parent: ChildOf,
 }
 
-impl Writer<'_, '_> {
-    pub(super) fn write(&mut self, entity: Entity, path: PathBuf, bytes: Vec<u8>) {
-        self.request(
+impl<J: Component> From<(Entity, Purpose, J)> for IoRequest<J> {
+    fn from((root, purpose, job): (Entity, Purpose, J)) -> Self {
+        Self {
+            io: Io,
+            owner: Owner(root),
+            purpose,
+            job,
+            operation: OperationBundle::named("dx.package.io"),
+            parent: ChildOf(root),
+        }
+    }
+}
+
+impl From<(Entity, PathBuf, Vec<u8>)> for IoRequest<Write> {
+    fn from((entity, path, bytes): (Entity, PathBuf, Vec<u8>)) -> Self {
+        Self::from((
             entity,
             Purpose::new(PurposeKind::Copy),
             Write {
@@ -200,74 +221,37 @@ impl Writer<'_, '_> {
                 bytes,
                 mode: 0o644,
             },
-        );
+        ))
     }
+}
 
-    pub(super) fn copy(&mut self, entity: Entity, source: PathBuf, destination: PathBuf) {
-        self.request(
+impl From<(Entity, PathBuf, PathBuf)> for IoRequest<Copy> {
+    fn from((entity, source, destination): (Entity, PathBuf, PathBuf)) -> Self {
+        Self::from((
             entity,
             Purpose::new(PurposeKind::Copy),
             Copy {
                 source,
                 destination,
             },
-        );
+        ))
     }
+}
 
-    pub(super) fn remove(
-        &mut self,
-        entity: Entity,
-        checkout: &Checkout,
-        settings: &Settings,
-        path: PathBuf,
-    ) {
-        self.capture(
-            entity,
-            Purpose::new(PurposeKind::Copy),
-            checkout,
-            settings,
-            "rm",
-            vec![path.into_os_string()],
-        );
-    }
-
-    pub(super) fn fail(&mut self, entity: Entity, failure: Failure) {
-        self.commands.entity(entity).insert(Failed(failure));
-    }
-
-    pub(super) fn request<J: Component>(
-        &mut self,
-        root: Entity,
-        purpose: Purpose,
-        job: J,
-    ) -> Entity {
-        let entity = self
-            .commands
-            .spawn((
-                Io,
-                Owner(root),
-                purpose,
-                job,
-                OperationBundle::named("dx.package.io"),
-                ChildOf(root),
-            ))
-            .id();
-        if let Some(wake) = &self.wake {
-            wake.0.wake_by_ref();
-        }
-        entity
-    }
-
-    pub(super) fn capture(
-        &mut self,
-        root: Entity,
-        purpose: Purpose,
-        checkout: &Checkout,
-        settings: &Settings,
-        program: impl Into<OsString>,
-        arguments: Vec<OsString>,
-    ) -> Entity {
-        self.request(
+impl<P: Into<OsString>> From<(Entity, Purpose, &Checkout, &Settings, P, Vec<OsString>)>
+    for IoRequest<Capture>
+{
+    fn from(
+        (root, purpose, checkout, settings, program, arguments): (
+            Entity,
+            Purpose,
+            &Checkout,
+            &Settings,
+            P,
+            Vec<OsString>,
+        ),
+    ) -> Self {
+        Self::from((
             root,
             purpose,
             Capture {
@@ -276,6 +260,19 @@ impl Writer<'_, '_> {
                 program: program.into(),
                 arguments,
             },
-        )
+        ))
+    }
+}
+
+impl From<(Entity, &Checkout, &Settings, PathBuf)> for IoRequest<Capture> {
+    fn from((entity, checkout, settings, path): (Entity, &Checkout, &Settings, PathBuf)) -> Self {
+        Self::from((
+            entity,
+            Purpose::new(PurposeKind::Copy),
+            checkout,
+            settings,
+            "rm",
+            vec![path.into_os_string()],
+        ))
     }
 }

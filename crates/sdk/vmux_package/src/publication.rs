@@ -3,7 +3,7 @@ use std::sync::Arc;
 
 use bevy_app::{App, PreUpdate, Update};
 use bevy_ecs::prelude::*;
-use vmux_ecs::{Cwd, JobWake, OperationBundle, OperationState, Order, Ready};
+use vmux_ecs::{Cwd, OperationBundle, OperationState, Order, Ready};
 use vmux_job::JobSet;
 
 use vmux_dx::Attempt;
@@ -156,23 +156,26 @@ pub(super) type MoveRow = (
     Option<&'static Backup>,
 );
 
-#[derive(bevy_ecs::system::SystemParam)]
-pub(super) struct Writer<'w, 's> {
-    pub(super) commands: Commands<'w, 's>,
-    wake: Res<'w, JobWake>,
+#[derive(Bundle)]
+pub(super) struct IoRequest<J: Component> {
+    io: Io,
+    owner: Owner,
+    purpose: Purpose,
+    job: J,
+    operation: OperationBundle,
+    parent: ChildOf,
 }
 
-impl Writer<'_, '_> {
-    pub(super) fn request<J: Component>(&mut self, root: Entity, purpose: Purpose, job: J) {
-        self.commands.spawn((
-            Io,
-            Owner(root),
+impl<J: Component> From<(Entity, Purpose, J)> for IoRequest<J> {
+    fn from((root, purpose, job): (Entity, Purpose, J)) -> Self {
+        Self {
+            io: Io,
+            owner: Owner(root),
             purpose,
             job,
-            OperationBundle::named("dx.publication.io"),
-            ChildOf(root),
-        ));
-        self.wake.0.wake_by_ref();
+            operation: OperationBundle::named("dx.publication.io"),
+            parent: ChildOf(root),
+        }
     }
 }
 

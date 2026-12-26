@@ -5,8 +5,9 @@ use bevy_app::{App, Plugin, Update};
 use bevy_ecs::prelude::*;
 
 use super::{
-    BatchSet, Cancellation, Completion, Effect, Failure, Finished, Identifier, Observation, Poll,
-    ReadError, RetryAt, RootData, Rows, Scope, Stage,
+    BatchSet, Cancellation, Completion, Effect, Entry, EntryView, Failure, Finished, Identifier,
+    NextCandidate, Observation, ObservationReady, ObservationRow, Poll, ReadError, RetryAt,
+    RetryableReadError, RootData, Scope, Stage,
 };
 
 pub(super) struct ExecutePlugin;
@@ -24,7 +25,8 @@ impl Plugin for ExecutePlugin {
 
 fn inspect(
     roots: Query<RootData, With<Scope>>,
-    rows: Rows,
+    entries: Query<EntryView, With<Entry>>,
+    observations: Query<ObservationRow, With<Entry>>,
     cancellations: Query<&Cancellation, With<Scope>>,
     mut commands: Commands,
 ) {
@@ -34,10 +36,10 @@ fn inspect(
     if *stage != Stage::Execute {
         return;
     }
-    let Some(candidate) = rows.candidate(root) else {
+    let Some(candidate) = NextCandidate::from((&entries, root)).0 else {
         return;
     };
-    let Ok(row) = rows.entries.get(candidate) else {
+    let Ok(row) = entries.get(candidate) else {
         return;
     };
     let Some(links) = row.links else {
@@ -50,7 +52,7 @@ fn inspect(
         {
             return;
         }
-        let Ok((_, _, poll, failure)) = rows.observations.get(*target) else {
+        let Ok((_, _, poll, failure)) = observations.get(*target) else {
             continue;
         };
         if failure.is_some()
@@ -58,7 +60,7 @@ fn inspect(
         {
             continue;
         }
-        let Ok(target_row) = rows.entries.get(*target) else {
+        let Ok(target_row) = entries.get(*target) else {
             continue;
         };
         let entity = &mut commands.entity(*target);
@@ -69,7 +71,7 @@ fn inspect(
             Err(error) => {
                 let error = ReadError::from(error);
                 entity.remove::<Observation>();
-                if Rows::is_retryable(&error) {
+                if RetryableReadError::from(&error).0 {
                     entity.remove::<ReadError>();
                 } else {
                     entity.insert(error);
@@ -83,17 +85,22 @@ fn inspect(
     }
 }
 
-fn advance(roots: Query<RootData, With<Scope>>, rows: Rows, mut commands: Commands) {
+fn advance(
+    roots: Query<RootData, With<Scope>>,
+    entries: Query<EntryView, With<Entry>>,
+    observations: Query<ObservationRow, With<Entry>>,
+    mut commands: Commands,
+) {
     let Ok((root, stage, _, _, deadline, _)) = roots.single() else {
         return;
     };
     if *stage != Stage::Execute {
         return;
     }
-    let Some(candidate) = rows.candidate(root) else {
+    let Some(candidate) = NextCandidate::from((&entries, root)).0 else {
         return;
     };
-    let Ok(row) = rows.entries.get(candidate) else {
+    let Ok(row) = entries.get(candidate) else {
         return;
     };
     commands.entity(candidate).remove::<Effect>();
@@ -101,10 +108,10 @@ fn advance(roots: Query<RootData, With<Scope>>, rows: Rows, mut commands: Comman
         return;
     };
     for (target, condition) in &links.0 {
-        let Ok((observation, read_error, _, failure)) = rows.observations.get(*target) else {
+        let Ok((observation, read_error, _, failure)) = observations.get(*target) else {
             continue;
         };
-        let Ok(target_row) = rows.entries.get(*target) else {
+        let Ok(target_row) = entries.get(*target) else {
             continue;
         };
         let name = target_row.name;
@@ -113,7 +120,8 @@ fn advance(roots: Query<RootData, With<Scope>>, rows: Rows, mut commands: Comman
         } else if let Some(error) = read_error {
             Err(format!("dependency {name}: {}", error.message))
         } else if let Some(observation) = observation {
-            Rows::assess_observation(observation, *condition)
+            ObservationReady::try_from((observation, *condition))
+                .map(|ready| ready.0)
                 .map_err(|error| format!("dependency {name}: {error}"))
         } else {
             Ok(false)
@@ -177,7 +185,7 @@ fn apply(
         }
         if let Err(error) = endpoint.0.start(&id.0) {
             let error = ReadError::from(error);
-            if Rows::is_retryable(&error) {
+            if RetryableReadError::from(&error).0 {
                 commands
                     .entity(entity)
                     .insert(RetryAt(Instant::now() + Duration::from_millis(200)));
@@ -192,19 +200,24 @@ fn apply(
     }
 }
 
-fn finish(mut roots: Query<RootData, With<Scope>>, rows: Rows, mut commands: Commands) {
+fn finish(
+    mut roots: Query<RootData, With<Scope>>,
+    entries: Query<EntryView, With<Entry>>,
+    observations: Query<ObservationRow, With<Entry>>,
+    mut commands: Commands,
+) {
     let Ok((root, mut stage, _, _, _, _)) = roots.single_mut() else {
         return;
     };
-    if *stage != Stage::Execute || rows.candidate(root).is_some() {
+    if *stage != Stage::Execute || NextCandidate::from((&entries, root)).0.is_some() {
         return;
     }
     let mut errors = Vec::new();
-    for row in &rows.entries {
+    for row in &entries {
         if row.parent.parent() != root || row.position.is_none() {
             continue;
         }
-        if let Ok((_, _, _, Some(failure))) = rows.observations.get(row.entity) {
+        if let Ok((_, _, _, Some(failure))) = observations.get(row.entity) {
             errors.push((
                 row.rank.map_or(usize::MAX, |rank| rank.0),
                 format!("{}: {}", row.name, failure.0),

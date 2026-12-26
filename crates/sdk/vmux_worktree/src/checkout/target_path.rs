@@ -41,7 +41,7 @@ fn choose_path(
     )>,
     registrations: Query<(&Cwd, &ChildOf), With<Registration>>,
     branches: Query<(&CheckedOutBranch, &ChildOf), With<LocalBranch>>,
-    leases: lease::Leases,
+    leases: Query<lease::LeaseRow, With<lease::Checkout>>,
     mut effects: Effects,
 ) {
     for (operation, storage, progress, attempt, hint, branch, generated) in &operations {
@@ -79,8 +79,8 @@ fn choose_path(
                         .iter()
                         .any(|(seen, parent)| parent.parent() == operation && seen.0 == branch);
             let retained_path = generated
-                && leases
-                    .find(&path)
+                && lease::LeaseLookup::from((&leases, path.as_path()))
+                    .0
                     .is_some_and(|(_, phase, _)| phase != lease::Phase::Released);
             if collision || retained_path {
                 candidate += 1;

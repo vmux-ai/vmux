@@ -1,5 +1,7 @@
 use super::{ActiveRoot, CiStepInvocation, CiStepInvocationItem};
-use super::{Completed, Context, EnvText, ForwardArgs, Io, LatestRead, Sequence, Stage};
+use super::{
+    Completed, Context, EnvText, ForwardArgs, IoEmit, IoRequest, LatestRead, Sequence, Stage,
+};
 use crate::ci::io::fs::{Print, Written};
 use crate::ci::io::process::{Captured, CapturedText};
 use bevy_app::{App, Update};
@@ -94,7 +96,7 @@ struct PrintSlot;
 
 fn start(
     mut requests: Query<'_, '_, CiStepInvocation, (ActiveRoot, Without<Retention>)>,
-    mut io: Io,
+    mut commands: Commands,
 ) {
     for CiStepInvocationItem {
         entity,
@@ -111,14 +113,16 @@ fn start(
             [] => false,
             [value] if value == "--apply" => true,
             _ => {
-                io.fail(entity, "cache-prune accepts only --apply");
+                commands
+                    .entity(entity)
+                    .insert(Completed::from("cache-prune accepts only --apply"));
                 continue;
             }
         };
         let repository = match EnvText::try_from((&settings.0, "GITHUB_REPOSITORY")) {
             Ok(value) => value.0,
             Err(error) => {
-                io.fail(entity, error);
+                commands.entity(entity).insert(Completed::from(error));
                 continue;
             }
         };
@@ -131,7 +135,9 @@ fn start(
                         .all(|byte| byte.is_ascii_alphanumeric() || b"_.-".contains(&byte))
             })
         {
-            io.fail(entity, "Invalid cache repository");
+            commands
+                .entity(entity)
+                .insert(Completed::from("Invalid cache repository"));
             continue;
         }
         let closed_pr = match settings.0.get("VMUX_CACHE_CLOSED_PR") {
@@ -144,15 +150,17 @@ fn start(
             {
                 Some(value) => Some(value),
                 None => {
-                    io.fail(entity, "Invalid closed PR number");
+                    commands
+                        .entity(entity)
+                        .insert(Completed::from("Invalid closed PR number"));
                     continue;
                 }
             },
         };
         if let Some(number) = closed_pr {
-            io.request(
+            commands.spawn(IoRequest::from((
                 entity,
-                &mut sequence,
+                &mut *sequence,
                 crate::ci::io::process::Capture::process(
                     &context.root,
                     &settings.0,
@@ -160,11 +168,11 @@ fn start(
                     &["api", &format!("repos/{repository}/pulls/{number}")],
                 ),
                 PullSlot,
-            );
+            )));
         } else {
-            io.commands.entity(entity).insert(Ready);
+            commands.entity(entity).insert(Ready);
         }
-        io.commands.entity(entity).insert(Retention {
+        commands.entity(entity).insert(Retention {
             repository,
             apply,
             closed_pr,
@@ -178,7 +186,7 @@ fn start(
 fn verify_closed(
     requests: Query<'_, '_, (Entity, &'static Retention), (ActiveRoot, Without<Ready>)>,
     results: Query<super::ReadRow<Captured>, super::ReadFilter<PullSlot>>,
-    mut io: Io,
+    mut commands: Commands,
 ) {
     for (entity, retention) in &requests {
         let Some(output) = LatestRead::from((&results, entity)).0 else {
@@ -189,17 +197,19 @@ fn verify_closed(
         {
             Ok(value) => value,
             Err(error) => {
-                io.fail(entity, error);
+                commands.entity(entity).insert(Completed::from(error));
                 continue;
             }
         };
         if pull["number"].as_u64() != retention.closed_pr
             || pull["state"].as_str() != Some("closed")
         {
-            io.fail(entity, "PR is not closed; caches retained");
+            commands
+                .entity(entity)
+                .insert(Completed::from("PR is not closed; caches retained"));
             continue;
         }
-        io.commands.entity(entity).insert(Ready);
+        commands.entity(entity).insert(Ready);
     }
 }
 
@@ -218,7 +228,7 @@ fn collect(
     >,
     entries: Query<'_, '_, (&'static EntryOwner, &'static Entry)>,
     results: Query<super::ReadRow<Captured>, super::ReadFilter<ListSlot>>,
-    mut io: Io,
+    mut commands: Commands,
 ) {
     for (entity, context, settings, mut retention, mut sequence) in &mut requests {
         if retention.page > 0 {
@@ -230,26 +240,29 @@ fn collect(
             {
                 Ok(value) => value,
                 Err(error) => {
-                    io.fail(entity, error);
+                    commands.entity(entity).insert(Completed::from(error));
                     continue;
                 }
             };
             let Some(total) = value["total_count"].as_u64() else {
-                io.fail(entity, "Incomplete cache inventory");
+                commands
+                    .entity(entity)
+                    .insert(Completed::from("Incomplete cache inventory"));
                 continue;
             };
             let rows: Vec<Entry> = match serde_json::from_value(value["actions_caches"].clone()) {
                 Ok(value) => value,
                 Err(error) => {
-                    io.fail(entity, error.to_string());
+                    commands
+                        .entity(entity)
+                        .insert(Completed::from(error.to_string()));
                     continue;
                 }
             };
             if total > 2000 || retention.total.is_some_and(|previous| previous != total) {
-                io.fail(
-                    entity,
+                commands.entity(entity).insert(Completed::from(
                     "Cache inventory changed or exceeds bound; caches retained",
-                );
+                ));
                 continue;
             }
             retention.total = Some(total);
@@ -267,20 +280,23 @@ fn collect(
                         .closed_pr
                         .is_some_and(|number| row.reference != format!("refs/pull/{number}/merge"))
             }) {
-                io.fail(entity, "Cache inventory identity differs; caches retained");
+                commands.entity(entity).insert(Completed::from(
+                    "Cache inventory identity differs; caches retained",
+                ));
                 continue;
             }
             let count = existing.len() as u64 + rows.len() as u64;
             if count > total || rows.is_empty() && count < total {
-                io.fail(entity, "Incomplete cache page; caches retained");
+                commands
+                    .entity(entity)
+                    .insert(Completed::from("Incomplete cache page; caches retained"));
                 continue;
             }
             for row in rows {
-                io.commands
-                    .spawn((row, EntryOwner(entity), ChildOf(entity)));
+                commands.spawn((row, EntryOwner(entity), ChildOf(entity)));
             }
             if count == total {
-                io.commands.entity(entity).insert(Listed);
+                commands.entity(entity).insert(Listed);
                 continue;
             }
         }
@@ -294,9 +310,9 @@ fn collect(
         } else {
             endpoint.push_str("&key=vmux-source-v4-");
         }
-        io.request(
+        commands.spawn(IoRequest::from((
             entity,
-            &mut sequence,
+            &mut *sequence,
             crate::ci::io::process::Capture::process(
                 &context.root,
                 &settings.0,
@@ -304,7 +320,7 @@ fn collect(
                 &["api", &endpoint],
             ),
             ListSlot,
-        );
+        )));
     }
 }
 
@@ -316,7 +332,7 @@ fn plan(
         (ActiveRoot, With<Listed>, Without<Planned>),
     >,
     entries: Query<'_, '_, (Entity, &'static EntryOwner, &'static Entry)>,
-    mut io: Io,
+    mut commands: Commands,
 ) {
     for (entity, retention, mut sequence) in &mut requests {
         let mut groups: BTreeMap<(String, String), Vec<(Entity, &Entry)>> = BTreeMap::new();
@@ -350,13 +366,18 @@ fn plan(
         }
         let mut report = Vec::new();
         for (id, entry) in selected {
-            io.commands.entity(id).insert(Prunable);
+            commands.entity(id).insert(Prunable);
             report.push(serde_json::json!({"id": entry.id, "key": entry.key, "ref": entry.reference, "bytes": entry.size_in_bytes, "last_accessed_at": entry.last_accessed_at}));
         }
         let output =
             serde_json::json!({"apply": retention.apply, "delete": report}).to_string() + "\n";
-        io.emit(entity, &mut sequence, Print(output.into_bytes()), PrintSlot);
-        io.commands.entity(entity).insert(Planned);
+        commands.spawn(IoEmit::from((
+            entity,
+            &mut *sequence,
+            Print(output.into_bytes()),
+            PrintSlot,
+        )));
+        commands.entity(entity).insert(Planned);
     }
 }
 
@@ -380,7 +401,7 @@ fn delete(
         (With<Prunable>, Without<Deleted>),
     >,
     results: Query<super::ReadRow<Captured>, super::ReadFilter<DeleteSlot>>,
-    mut io: Io,
+    mut commands: Commands,
 ) {
     for (entity, context, settings, mut retention, mut sequence) in &mut requests {
         if !retention.apply {
@@ -391,10 +412,10 @@ fn delete(
                 continue;
             };
             if let Err(error) = CapturedText::try_from(output) {
-                io.fail(entity, error);
+                commands.entity(entity).insert(Completed::from(error));
                 continue;
             }
-            io.commands.entity(current).insert(Deleted);
+            commands.entity(current).insert(Deleted);
             retention.current = None;
             continue;
         }
@@ -405,9 +426,9 @@ fn delete(
         else {
             continue;
         };
-        io.request(
+        commands.spawn(IoRequest::from((
             entity,
-            &mut sequence,
+            &mut *sequence,
             crate::ci::io::process::Capture::process(
                 &context.root,
                 &settings.0,
@@ -420,7 +441,7 @@ fn delete(
                 ],
             ),
             DeleteSlot,
-        );
+        )));
         retention.current = Some(id);
     }
 }
@@ -434,7 +455,7 @@ fn finish(
         (With<Prunable>, Without<Deleted>),
     >,
     prints: Query<super::ReadRow<Written>, super::ReadFilter<PrintSlot>>,
-    mut io: Io,
+    mut commands: Commands,
 ) {
     for (entity, retention) in &requests {
         if LatestRead::from((&prints, entity)).0.is_none() || retention.current.is_some() {
@@ -443,7 +464,7 @@ fn finish(
         if retention.apply && candidates.iter().any(|(_, owner, _)| owner.0 == entity) {
             continue;
         }
-        io.commands.entity(entity).insert(Completed(Ok(0)));
+        commands.entity(entity).insert(Completed(Ok(0)));
     }
 }
 

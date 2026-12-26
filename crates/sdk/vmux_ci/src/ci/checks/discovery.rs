@@ -8,7 +8,7 @@ use serde_json::Value;
 use sha2::{Digest, Sha256};
 use vmux_ecs::Order;
 
-use super::super::{Context, Io, LatestRead, ReadFilter, ReadRow, Sequence};
+use super::super::{Context, IoRequest, LatestRead, ReadFilter, ReadRow, Sequence};
 use super::reuse::JobsSlot;
 use super::{Candidate, CandidateOwner, CheckStep, Checks, Evidence, Phase, Profile, ProfileOwner};
 use crate::ci::io::process::{Captured, CapturedText, ProbeCapture, ProbedCapture, ProbedText};
@@ -33,7 +33,10 @@ struct TreeSlot;
 #[derive(Component)]
 struct RunsSlot;
 
-fn start(mut requests: Query<'_, '_, CiStepInvocation, (ActiveRoot, Without<Checks>)>, mut io: Io) {
+fn start(
+    mut requests: Query<'_, '_, CiStepInvocation, (ActiveRoot, Without<Checks>)>,
+    mut commands: Commands,
+) {
     for CiStepInvocationItem {
         entity,
         invocation,
@@ -48,19 +51,23 @@ fn start(mut requests: Query<'_, '_, CiStepInvocation, (ActiveRoot, Without<Chec
         let checks = match Checks::settings(settings) {
             Ok(value) => value,
             Err(error) => {
-                io.fail(entity, error);
+                commands
+                    .entity(entity)
+                    .insert(crate::ci::Completed::from(error));
                 continue;
             }
         };
         let profiles = match super::CheckProfiles::try_from(settings) {
             Ok(value) => value.0,
             Err(error) => {
-                io.fail(entity, error);
+                commands
+                    .entity(entity)
+                    .insert(crate::ci::Completed::from(error));
                 continue;
             }
         };
         for (index, profile) in profiles.into_iter().enumerate() {
-            io.commands.spawn((
+            commands.spawn((
                 Name::new("CI check"),
                 vmux_ecs::CreatedAt::now(),
                 ChildOf(entity),
@@ -71,19 +78,19 @@ fn start(mut requests: Query<'_, '_, CiStepInvocation, (ActiveRoot, Without<Chec
             ));
         }
         if checks.eligible {
-            io.request(
+            commands.spawn(IoRequest::from((
                 entity,
-                &mut sequence,
+                &mut *sequence,
                 crate::ci::io::process::Capture::git(
                     &context.root,
                     &settings.0,
                     &["ls-tree", "-r", "-z", &checks.tree],
                 ),
                 TreeSlot,
-            );
-            io.commands.entity(entity).insert((checks, Phase::Tree));
+            )));
+            commands.entity(entity).insert((checks, Phase::Tree));
         } else {
-            io.commands.entity(entity).insert((checks, Phase::Emit));
+            commands.entity(entity).insert((checks, Phase::Emit));
         }
     }
 }
@@ -99,7 +106,7 @@ fn fingerprint(
         ),
         Without<crate::ci::io::Owner>,
     >,
-    mut io: Io,
+    mut commands: Commands,
     tree_slot_captured: Query<ReadRow<Captured>, ReadFilter<TreeSlot>>,
 ) {
     for (entity, checks, mut phase) in &mut roots {
@@ -115,7 +122,9 @@ fn fingerprint(
         let text = match result {
             Ok(value) => value.to_owned(),
             Err(error) => {
-                io.fail(entity, error);
+                commands
+                    .entity(entity)
+                    .insert(crate::ci::Completed::from(error));
                 continue;
             }
         };
@@ -132,7 +141,9 @@ fn fingerprint(
                 {
                     Ok(glob) => matchers.push(glob.compile_matcher()),
                     Err(error) => {
-                        io.fail(entity, error.to_string());
+                        commands
+                            .entity(entity)
+                            .insert(crate::ci::Completed::from(error.to_string()));
                     }
                 }
             }
@@ -147,7 +158,9 @@ fn fingerprint(
                 profile.scope
             ));
             let Ok(encoded_paths) = serde_json::to_vec(&profile.paths) else {
-                io.fail(entity, "Failed to encode CI profile paths");
+                commands.entity(entity).insert(crate::ci::Completed::from(
+                    "Failed to encode CI profile paths",
+                ));
                 continue;
             };
             hash.update(encoded_paths);
@@ -204,7 +217,7 @@ fn list_runs(
         ),
         ActiveRoot,
     >,
-    mut io: Io,
+    mut commands: Commands,
 ) {
     for (entity, checks, context, settings, mut phase, mut sequence) in &mut roots {
         if *phase != Phase::Runs {
@@ -215,9 +228,9 @@ fn list_runs(
             checks.repository,
             String::from(UrlSegment(&checks.branch))
         );
-        io.request(
+        commands.spawn(IoRequest::from((
             entity,
-            &mut sequence,
+            &mut *sequence,
             ProbeCapture::from(crate::ci::io::process::Capture::process(
                 &context.root,
                 &settings.0,
@@ -225,7 +238,7 @@ fn list_runs(
                 &["api", &endpoint],
             )),
             RunsSlot,
-        );
+        )));
         *phase = Phase::Candidate;
     }
 }
@@ -244,7 +257,7 @@ fn next_run(
         ActiveRoot,
     >,
     runs: Query<'_, '_, (&'static Candidate, &'static CandidateOwner, &'static Order)>,
-    mut io: Io,
+    mut commands: Commands,
     runs_slot_probed_capture: Query<ReadRow<ProbedCapture>, ReadFilter<RunsSlot>>,
 ) {
     for (entity, mut checks, context, settings, mut phase, mut sequence) in &mut roots {
@@ -300,7 +313,7 @@ fn next_run(
                 continue;
             }
             for (index, (id, attempt)) in candidates.into_iter().enumerate() {
-                io.commands.spawn((
+                commands.spawn((
                     Candidate { id, attempt },
                     CandidateOwner(entity),
                     Order(index as u32),
@@ -321,9 +334,9 @@ fn next_run(
             "repos/{}/actions/runs/{}/jobs?filter=latest&per_page=100",
             checks.repository, run.id
         );
-        io.request(
+        commands.spawn(IoRequest::from((
             entity,
-            &mut sequence,
+            &mut *sequence,
             ProbeCapture::from(crate::ci::io::process::Capture::process(
                 &context.root,
                 &settings.0,
@@ -331,7 +344,7 @@ fn next_run(
                 &["api", &endpoint],
             )),
             JobsSlot,
-        );
+        )));
         *phase = Phase::Jobs;
     }
 }

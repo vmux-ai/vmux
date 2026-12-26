@@ -262,3 +262,33 @@ pub use vmux_window::{
 pub use vmux_window::{DiagnosticsConfig, DiagnosticsPlugin};
 #[cfg(feature = "mobile")]
 pub use vmux_window::{MobilePlugin, MobileRuntime};
+
+#[cfg(feature = "ecs")]
+pub trait EcsData: Send + Sync + 'static {}
+
+#[cfg(feature = "ecs")]
+impl<T: Send + Sync + 'static> EcsData for T {}
+
+#[cfg(feature = "ecs")]
+pub trait EcsValue: EcsData + Clone {}
+
+#[cfg(feature = "ecs")]
+impl<T: EcsData + Clone> EcsValue for T {}
+
+#[cfg(feature = "ecs")]
+pub trait EcsKey: EcsValue + Eq + std::hash::Hash {}
+
+#[cfg(feature = "ecs")]
+impl<T: EcsValue + Eq + std::hash::Hash> EcsKey for T {}
+
+#[cfg(feature = "ecs")]
+pub trait EcsComponent: Component + EcsValue + Default {}
+
+#[cfg(feature = "ecs")]
+impl<T: Component + EcsValue + Default> EcsComponent for T {}
+
+#[cfg(feature = "ecs")]
+pub trait EcsResource: Resource + EcsValue + Default {}
+
+#[cfg(feature = "ecs")]
+impl<T: Resource + EcsValue + Default> EcsResource for T {}

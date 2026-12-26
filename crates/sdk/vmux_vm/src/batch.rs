@@ -5,7 +5,6 @@ use bevy_app::{App, Plugin, Update};
 use bevy_ecs::name::Name;
 use bevy_ecs::prelude::*;
 use bevy_ecs::query::QueryData;
-use bevy_ecs::system::SystemParam;
 
 use crate::Owner;
 use crate::docker::{Client, Condition, Container, Dependency, RunState};
@@ -235,25 +234,19 @@ struct EntryView {
     parent: &'static ChildOf,
 }
 
-#[derive(SystemParam)]
-struct Rows<'w, 's> {
-    entries: Query<'w, 's, EntryView, With<Entry>>,
-    observations: Query<
-        'w,
-        's,
-        (
-            Option<&'static Observation>,
-            Option<&'static ReadError>,
-            Option<&'static Poll>,
-            Option<&'static Failure>,
-        ),
-        With<Entry>,
-    >,
-}
+type ObservationRow = (
+    Option<&'static Observation>,
+    Option<&'static ReadError>,
+    Option<&'static Poll>,
+    Option<&'static Failure>,
+);
 
-impl Rows<'_, '_> {
-    fn is_retryable(error: &ReadError) -> bool {
-        matches!(
+#[derive(Clone, Copy)]
+struct RetryableReadError(bool);
+
+impl From<&ReadError> for RetryableReadError {
+    fn from(error: &ReadError) -> Self {
+        Self(matches!(
             error.kind,
             io::ErrorKind::WouldBlock
                 | io::ErrorKind::TimedOut
@@ -262,10 +255,17 @@ impl Rows<'_, '_> {
                 | io::ErrorKind::ConnectionAborted
                 | io::ErrorKind::ConnectionRefused
                 | io::ErrorKind::UnexpectedEof
-        )
+        ))
     }
+}
 
-    fn assess_observation(observation: &Observation, condition: Condition) -> Result<bool, String> {
+#[derive(Clone, Copy)]
+struct ObservationReady(bool);
+
+impl TryFrom<(&Observation, Condition)> for ObservationReady {
+    type Error = String;
+
+    fn try_from((observation, condition): (&Observation, Condition)) -> Result<Self, String> {
         let state = &observation.0;
         let ready = match condition {
             Condition::Started => state.running,
@@ -281,7 +281,7 @@ impl Rows<'_, '_> {
             }
         };
         if ready {
-            return Ok(true);
+            return Ok(Self(true));
         }
         if !state.running && matches!(state.status.as_str(), "exited" | "dead") {
             return Err(format!(
@@ -297,13 +297,18 @@ impl Rows<'_, '_> {
         {
             return Err("container healthcheck is missing or unhealthy".into());
         }
-        Ok(false)
+        Ok(Self(false))
     }
+}
 
-    fn candidate(&self, root: Entity) -> Option<Entity> {
+#[derive(Clone, Copy)]
+struct NextCandidate(Option<Entity>);
+
+impl From<(&Query<'_, '_, EntryView, With<Entry>>, Entity)> for NextCandidate {
+    fn from((entries, root): (&Query<'_, '_, EntryView, With<Entry>>, Entity)) -> Self {
         let mut selected = None;
         let mut lowest = usize::MAX;
-        for row in &self.entries {
+        for row in entries {
             if row.parent.parent() != root || row.position.is_none() || row.finished.is_some() {
                 continue;
             }
@@ -315,7 +320,7 @@ impl Rows<'_, '_> {
                 lowest = rank.0;
             }
         }
-        selected
+        Self(selected)
     }
 }
 

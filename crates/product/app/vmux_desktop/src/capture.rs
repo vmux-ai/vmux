@@ -80,30 +80,6 @@ impl Plugin for CapturePlugin {
 }
 
 #[derive(SystemParam)]
-struct CaptureOutput<'w, 's> {
-    settings: Query<'w, 's, &'static RecordingSettings>,
-    profiles: Query<'w, 's, ActiveProfileQuery>,
-}
-
-impl CaptureOutput<'_, '_> {
-    fn directory(&self, missing_error: &str) -> Result<PathBuf, String> {
-        if let Some(path) = self
-            .settings
-            .iter()
-            .next()
-            .and_then(|settings| settings.output_dir.as_deref())
-        {
-            let path = path.trim();
-            if !path.is_empty() {
-                return Ok(PathBuf::from(path));
-            }
-        }
-        let profile = self.profiles.single().map_err(|_| missing_error)?;
-        Ok(profile.directories.0.recording())
-    }
-}
-
-#[derive(SystemParam)]
 struct CaptureSource<'w, 's> {
     focused_window: vmux_layout::window::FocusedWindow<'w, 's>,
     hierarchy: vmux_layout::window::WindowHierarchy<'w, 's>,
@@ -169,10 +145,24 @@ fn forward_screenshot_requests(
     mut requests: MessageReader<ScreenshotRequest>,
     mut capture_requests: MessageWriter<CaptureScreenshotRequest>,
     mut responses: MessageWriter<ScreenshotResponse>,
-    output: CaptureOutput,
+    settings: Query<&RecordingSettings>,
+    profiles: Query<ActiveProfileQuery>,
     source: CaptureSource,
 ) {
-    let base_dir = output.directory("no active capture profile");
+    let custom_dir = settings
+        .iter()
+        .next()
+        .and_then(|settings| settings.output_dir.as_deref())
+        .map(str::trim)
+        .filter(|path| !path.is_empty())
+        .map(PathBuf::from);
+    let base_dir: Result<PathBuf, String> = match custom_dir {
+        Some(path) => Ok(path),
+        None => profiles
+            .single()
+            .map(|profile| profile.directories.0.recording())
+            .map_err(|_| "no active capture profile".to_string()),
+    };
     for req in requests.read() {
         if !Product::screen() {
             responses.write(ScreenshotResponse {
@@ -253,7 +243,8 @@ fn forward_recording_start_requests(
     mut responses: MessageWriter<RecordStartResponse>,
     mut guard: Query<&mut RecordingProfileGuard>,
     status: Query<&RecordingStatus>,
-    output: CaptureOutput,
+    settings: Query<&RecordingSettings>,
+    profiles: Query<ActiveProfileQuery>,
     source: CaptureSource,
 ) {
     for request in requests.read() {
@@ -274,7 +265,7 @@ fn forward_recording_start_requests(
                 continue;
             }
         };
-        let Ok(current) = output.profiles.single() else {
+        let Ok(current) = profiles.single() else {
             responses.write(RecordStartResponse {
                 request_id: request.request_id,
                 result: Err("no active recording profile".into()),
@@ -282,16 +273,14 @@ fn forward_recording_start_requests(
             continue;
         };
         let (owner, identity, paths) = (current.entity, &current.profile.0, &current.directories.0);
-        let output_dir = match output.directory("no active recording profile") {
-            Ok(path) => path,
-            Err(error) => {
-                responses.write(RecordStartResponse {
-                    request_id: request.request_id,
-                    result: Err(error),
-                });
-                continue;
-            }
-        };
+        let output_dir = settings
+            .iter()
+            .next()
+            .and_then(|settings| settings.output_dir.as_deref())
+            .map(str::trim)
+            .filter(|path| !path.is_empty())
+            .map(PathBuf::from)
+            .unwrap_or_else(|| paths.recording());
         let idle = status
             .single()
             .is_ok_and(|recording| matches!(recording, RecordingStatus::Idle));

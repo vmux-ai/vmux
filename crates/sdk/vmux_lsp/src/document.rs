@@ -3,7 +3,6 @@ use std::path::PathBuf;
 
 use bevy_app::{App, Plugin, Update};
 use bevy_ecs::prelude::*;
-use bevy_ecs::system::SystemParam;
 
 use crate::{
     Document, DocumentBinding, DocumentConnection, DocumentPath, DocumentUri, DocumentViews,
@@ -136,42 +135,42 @@ fn cleanup(
     }
 }
 
-#[derive(SystemParam)]
-struct DocumentOpener<'w, 's> {
-    documents: Query<
-        'w,
-        's,
-        (
-            Entity,
-            &'static DocumentPath,
-            &'static mut Document,
-            &'static ChildOf,
-            &'static DocumentConnection,
-            Has<Closed>,
-            Option<&'static Contents>,
+type OpenDocumentRow = (
+    Entity,
+    &'static DocumentPath,
+    &'static mut Document,
+    &'static ChildOf,
+    &'static DocumentConnection,
+    Has<Closed>,
+    Option<&'static Contents>,
+);
+
+#[derive(Clone, Copy)]
+struct ExistingOpenDocument(Option<(Entity, i32)>);
+
+impl
+    TryFrom<(
+        &mut Query<'_, '_, OpenDocumentRow>,
+        &mut Commands<'_, '_>,
+        &OpenDocument,
+        &Transport,
+        &str,
+        &mut Vec<(Entity, PathBuf, Entity, i32, String, String)>,
+    )> for ExistingOpenDocument
+{
+    type Error = &'static str;
+
+    fn try_from(
+        (documents, commands, request, transport, uri, pending): (
+            &mut Query<'_, '_, OpenDocumentRow>,
+            &mut Commands<'_, '_>,
+            &OpenDocument,
+            &Transport,
+            &str,
+            &mut Vec<(Entity, PathBuf, Entity, i32, String, String)>,
         ),
-    >,
-    commands: Commands<'w, 's>,
-}
-
-impl DocumentOpener<'_, '_> {
-    fn fail(&mut self, owner: Entity, message: impl Into<String>) {
-        self.commands
-            .entity(owner)
-            .remove::<OpenDocument>()
-            .insert(DocumentFailure(message.into()));
-    }
-
-    fn apply_existing(
-        &mut self,
-        request: &OpenDocument,
-        transport: &Transport,
-        uri: &str,
-        pending: &mut Vec<(Entity, PathBuf, Entity, i32, String, String)>,
-    ) -> Result<Option<(Entity, i32)>, &'static str> {
-        for (entity, candidate, mut document, parent, connection, closed, contents) in
-            &mut self.documents
-        {
+    ) -> Result<Self, &'static str> {
+        for (entity, candidate, mut document, parent, connection, closed, contents) in documents {
             if candidate.0 != request.path
                 || parent.parent() != request.server
                 || connection.0 != Some(transport.identity)
@@ -191,13 +190,10 @@ impl DocumentOpener<'_, '_> {
                     transport.did_change(uri, version, &request.text);
                 }
                 document.version = version;
-                self.commands
-                    .entity(entity)
-                    .remove::<Closed>()
-                    .insert(Contents {
-                        language: request.language.clone(),
-                        text: request.text.clone(),
-                    });
+                commands.entity(entity).remove::<Closed>().insert(Contents {
+                    language: request.language.clone(),
+                    text: request.text.clone(),
+                });
             }
             pending.push((
                 request.server,
@@ -207,22 +203,37 @@ impl DocumentOpener<'_, '_> {
                 request.language.clone(),
                 request.text.clone(),
             ));
-            return Ok(Some((entity, document.version)));
+            return Ok(Self(Some((entity, document.version))));
         }
-        Ok(None)
+        Ok(Self(None))
     }
+}
 
-    fn spawn_new(
-        &mut self,
-        request: &OpenDocument,
-        transport: &Transport,
-        uri: &str,
-        path: DocumentPath,
-        pending: &mut Vec<(Entity, PathBuf, Entity, i32, String, String)>,
-    ) -> (Entity, i32) {
+#[derive(Clone, Copy)]
+struct SpawnedOpenDocument(Entity, i32);
+
+impl
+    From<(
+        &mut Commands<'_, '_>,
+        &OpenDocument,
+        &Transport,
+        &str,
+        DocumentPath,
+        &mut Vec<(Entity, PathBuf, Entity, i32, String, String)>,
+    )> for SpawnedOpenDocument
+{
+    fn from(
+        (commands, request, transport, uri, path, pending): (
+            &mut Commands<'_, '_>,
+            &OpenDocument,
+            &Transport,
+            &str,
+            DocumentPath,
+            &mut Vec<(Entity, PathBuf, Entity, i32, String, String)>,
+        ),
+    ) -> Self {
         transport.did_open(uri, &request.language, 1, &request.text);
-        let entity = self
-            .commands
+        let entity = commands
             .spawn((
                 Name::new(request.path.to_string_lossy().into_owned()),
                 path,
@@ -242,7 +253,7 @@ impl DocumentOpener<'_, '_> {
             request.language.clone(),
             request.text.clone(),
         ));
-        (entity, 1)
+        Self(entity, 1)
     }
 }
 
@@ -291,51 +302,85 @@ fn open(
         ),
         With<Server>,
     >,
-    mut opener: DocumentOpener,
+    mut documents: Query<OpenDocumentRow>,
+    mut commands: Commands,
 ) {
     let mut pending = Vec::<(Entity, PathBuf, Entity, i32, String, String)>::new();
     for (owner, request, binding) in &requests {
         let Ok((transport, _, stopped, failed)) = servers.get(request.server) else {
-            opener.fail(owner, "language server no longer exists");
+            commands
+                .entity(owner)
+                .remove::<OpenDocument>()
+                .insert(DocumentFailure("language server no longer exists".into()));
             continue;
         };
         if stopped || failed {
-            opener.fail(owner, "language server is unavailable");
+            commands
+                .entity(owner)
+                .remove::<OpenDocument>()
+                .insert(DocumentFailure("language server is unavailable".into()));
             continue;
         }
         let Some(transport) = transport else { continue };
         let path = DocumentPath(request.path.clone());
         let Some(uri) = Option::<String>::from(DocumentUri(&path.0)) else {
-            opener.fail(owner, "document path must identify an absolute file URI");
+            commands
+                .entity(owner)
+                .remove::<OpenDocument>()
+                .insert(DocumentFailure(
+                    "document path must identify an absolute file URI".into(),
+                ));
             continue;
         };
         let target = match PendingDocuments(&mut pending).apply(request, transport, &uri) {
             Ok(Some((entity, version, updated))) => {
                 if let Some((language, text)) = updated {
-                    opener
-                        .commands
+                    commands
                         .entity(entity)
                         .insert((Document { version }, Contents { language, text }));
                 }
                 Some((entity, version))
             }
-            Ok(None) => match opener.apply_existing(request, transport, &uri, &mut pending) {
-                Ok(target) => target,
+            Ok(None) => match ExistingOpenDocument::try_from((
+                &mut documents,
+                &mut commands,
+                request,
+                transport,
+                uri.as_str(),
+                &mut pending,
+            )) {
+                Ok(target) => target.0,
                 Err(error) => {
-                    opener.fail(owner, error);
+                    commands
+                        .entity(owner)
+                        .remove::<OpenDocument>()
+                        .insert(DocumentFailure(error.into()));
                     continue;
                 }
             },
             Err(error) => {
-                opener.fail(owner, error);
+                commands
+                    .entity(owner)
+                    .remove::<OpenDocument>()
+                    .insert(DocumentFailure(error.into()));
                 continue;
             }
         };
         let (document, version) = match target {
             Some(target) => target,
-            None => opener.spawn_new(request, transport, &uri, path, &mut pending),
+            None => {
+                let spawned = SpawnedOpenDocument::from((
+                    &mut commands,
+                    request,
+                    transport,
+                    uri.as_str(),
+                    path,
+                    &mut pending,
+                ));
+                (spawned.0, spawned.1)
+            }
         };
-        let mut owner = opener.commands.entity(owner);
+        let mut owner = commands.entity(owner);
         if binding.is_none_or(|binding| binding.0 != document) {
             owner.insert(DocumentBinding::new(document));
         }

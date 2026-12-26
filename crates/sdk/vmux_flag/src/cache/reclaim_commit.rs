@@ -1,12 +1,11 @@
 use bevy_app::{App, Update};
 use bevy_ecs::prelude::*;
-use bevy_ecs::system::SystemParam;
 use vmux_ecs::{OperationBundle, Revision};
 
 use super::reclaim::{Clear, ClearAuthority, ClearCommitted};
 use super::{
-    Abandoned, Artifact, Disable, DurableRevision, Environment, Installation, LastOperation, Phase,
-    Plan, Retained, RetentionCleared, StagePhase, Store, StoreFailure, Writing,
+    Abandoned, Artifact, Disable, DurableRevision, LastOperation, Phase, Plan, Retained,
+    RetentionCleared, StagePhase, Store, StoreFailure, Writing,
 };
 use crate::Provider;
 use crate::cache_document::OffRecord;
@@ -26,68 +25,13 @@ impl bevy_app::Plugin for ReclaimCommitPlugin {
     }
 }
 
-#[derive(SystemParam)]
-struct ClearCommit<'w, 's> {
-    stores: Query<'w, 's, &'static Writing, (With<Store>, Without<StoreFailure>)>,
-    records: Query<
-        'w,
-        's,
-        (
-            Entity,
-            &'static Name,
-            &'static Environment,
-            &'static Installation,
-            &'static Revision,
-            &'static DurableRevision,
-            &'static ChildOf,
-        ),
-        (With<Retained>, Without<Provider>),
-    >,
-}
-
-impl ClearCommit<'_, '_> {
-    fn owns(&self, store: Entity, operation: Entity) -> bool {
-        self.stores
-            .get(store)
-            .is_ok_and(|writing| writing.0 == operation)
-    }
-
-    fn current(&self, record: Entity, revision: u64) -> bool {
-        self.records
-            .get(record)
-            .is_ok_and(|(_, _, _, _, current, durable, _)| {
-                current.0 == revision && durable.0 == revision
-            })
-    }
-
-    fn revision(&self, record: Entity, minimum: u64) -> u64 {
-        match self.records.get(record) {
-            Ok((_, _, _, _, revision, _, _)) => revision.0.max(minimum),
-            Err(_) => minimum,
-        }
-    }
-
-    fn plan(proposal: &Plan, clear: &Clear) -> Result<Plan, String> {
-        let mut envelope = proposal.envelope.clone();
-        envelope.retained.retain(|record| {
-            record.environment != clear.approval.document.environment
-                || record.installation != clear.approval.installation
-                || record.flag != clear.approval.flag
-        });
-        let Some(journal) = &mut envelope.clear else {
-            return Err("clear proposal has no journal".into());
-        };
-        journal.admitted = true;
-        Plan::capture(envelope)
-    }
-}
-
 fn admit_clear(
     proposals: Query<
         (Entity, &ChildOf, &Plan, &Phase, &Clear, Has<Abandoned>),
         Without<ClearCommitted>,
     >,
-    committed: ClearCommit,
+    stores: Query<&Writing, (With<Store>, Without<StoreFailure>)>,
+    records: Query<(&Revision, &DurableRevision), (With<Retained>, Without<Provider>)>,
     authority: ClearAuthority,
     now: Query<&Now>,
     mut commands: Commands,
@@ -98,15 +42,18 @@ fn admit_clear(
         if *phase != Phase::Accepted
             || proposal.envelope.sequence != proposal.sequence
             || proposal.envelope.operation != Some(proposal.operation)
-            || !committed.owns(store, entity)
+            || !stores.get(store).is_ok_and(|writing| writing.0 == entity)
         {
             continue;
         }
         let fresh = std::time::SystemTime::now()
             .duration_since(std::time::UNIX_EPOCH)
             .map_or(now, |time| time.as_secs().max(now));
+        let is_current = records.get(clear.record).is_ok_and(|(current, durable)| {
+            current.0 == clear.retained_revision && durable.0 == clear.retained_revision
+        });
         if abandoned
-            || !committed.current(clear.record, clear.retained_revision)
+            || !is_current
             || authority
                 .approval(clear.evaluation, fresh)
                 .is_none_or(|current| current != clear.approval)
@@ -121,7 +68,20 @@ fn admit_clear(
             commands.entity(entity).despawn();
             continue;
         }
-        let final_plan = match ClearCommit::plan(proposal, clear) {
+        let mut envelope = proposal.envelope.clone();
+        envelope.retained.retain(|record| {
+            record.environment != clear.approval.document.environment
+                || record.installation != clear.approval.installation
+                || record.flag != clear.approval.flag
+        });
+        let final_plan = match envelope.clear.as_mut() {
+            Some(journal) => {
+                journal.admitted = true;
+                Plan::capture(envelope)
+            }
+            None => Err("clear proposal has no journal".into()),
+        };
+        let final_plan = match final_plan {
             Ok(plan) => plan,
             Err(error) => {
                 commands
@@ -143,7 +103,8 @@ fn apply_clear(
         (Entity, &ChildOf, &Plan, &Phase, &Clear, Has<Abandoned>),
         With<ClearCommitted>,
     >,
-    committed: ClearCommit,
+    stores: Query<&Writing, (With<Store>, Without<StoreFailure>)>,
+    records: Query<(&Revision, &DurableRevision), (With<Retained>, Without<Provider>)>,
     committed_clears: Query<(), With<ClearCommitted>>,
     artifacts: Query<(Entity, &Name, &ChildOf, &Artifact)>,
     mut accepted: MessageWriter<RetentionCleared>,
@@ -154,13 +115,14 @@ fn apply_clear(
         if *phase != Phase::Accepted
             || plan.envelope.sequence != plan.sequence
             || plan.envelope.operation != Some(plan.operation)
-            || !committed.owns(store, entity)
+            || !stores.get(store).is_ok_and(|writing| writing.0 == entity)
         {
             continue;
         }
-        let valid = !abandoned
-            && committed_clears.contains(entity)
-            && committed.current(clear.record, clear.retained_revision);
+        let is_current = records.get(clear.record).is_ok_and(|(current, durable)| {
+            current.0 == clear.retained_revision && durable.0 == clear.retained_revision
+        });
+        let valid = !abandoned && committed_clears.contains(entity) && is_current;
         if valid {
             let document = &clear.approval.document;
             let identity = &clear.approval.identity;
@@ -203,7 +165,10 @@ fn apply_clear(
                 revision: clear.approval.document.revision,
             });
         } else {
-            let revision = committed.revision(clear.record, clear.retained_revision);
+            let revision = match records.get(clear.record) {
+                Ok((revision, _)) => revision.0.max(clear.retained_revision),
+                Err(_) => clear.retained_revision,
+            };
             commands.spawn((
                 OperationBundle::named("flags.cache.disable"),
                 ChildOf(store),

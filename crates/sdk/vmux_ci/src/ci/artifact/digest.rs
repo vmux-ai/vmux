@@ -4,7 +4,9 @@ use std::ffi::OsStr;
 use bevy_app::{App, Update};
 use bevy_ecs::prelude::*;
 
-use super::super::{Completed, Context, Io, LatestRead, ReadFilter, ReadRow, Sequence};
+use super::super::{
+    Completed, Context, IoEmit, IoRequest, LatestRead, ReadFilter, ReadRow, Sequence,
+};
 use super::{ArtifactStep, Identity, Key, PrintSlot, ToolchainSlot, TreeSlot};
 use crate::ci::io::fs::{Bytes, CapturedSources, Print, Publish, ReadFile, SourceFacts, Written};
 use crate::ci::io::process::{Captured, CapturedText};
@@ -61,7 +63,7 @@ struct KeyWriteSlot;
 
 fn key_start(
     mut requests: Query<'_, '_, CiStepInvocation, (ActiveRoot, Without<Key>)>,
-    mut io: Io,
+    mut commands: Commands,
 ) {
     for CiStepInvocationItem {
         entity,
@@ -74,38 +76,38 @@ fn key_start(
         if !(invocation.command == "dx.ci.cli-key") {
             continue;
         }
-        io.request(
+        commands.spawn(IoRequest::from((
             entity,
-            &mut sequence,
+            &mut *sequence,
             crate::ci::io::process::Capture::git(
                 &context.root,
                 &settings.0,
                 &["rev-parse", "HEAD^{tree}"],
             ),
             TreeSlot,
-        );
-        io.request(
+        )));
+        commands.spawn(IoRequest::from((
             entity,
-            &mut sequence,
+            &mut *sequence,
             ReadFile {
                 location: crate::ci::io::fs::Location::new(&context.root, "rust-toolchain.toml"),
                 limit: 4096,
             },
             ToolchainSlot,
-        );
-        io.request(
+        )));
+        commands.spawn(IoRequest::from((
             entity,
-            &mut sequence,
+            &mut *sequence,
             crate::ci::io::process::Capture::process(&context.root, &settings.0, "rustc", &["-vV"]),
             CompilerSlot,
-        );
-        io.request(
+        )));
+        commands.spawn(IoRequest::from((
             entity,
-            &mut sequence,
+            &mut *sequence,
             crate::ci::io::process::Capture::git(&context.root, &settings.0, &["ls-files", "-z"]),
             FilesSlot,
-        );
-        io.commands
+        )));
+        commands
             .entity(entity)
             .insert((Key::default(), KeyPhase::Compiler));
     }
@@ -123,7 +125,7 @@ fn key_capture(
         ),
         ActiveRoot,
     >,
-    mut io: Io,
+    mut commands: Commands,
     results: Results,
 ) {
     for (entity, context, settings, mut phase, mut sequence) in &mut requests {
@@ -137,7 +139,7 @@ fn key_capture(
             let compiler = match compiler {
                 Ok(value) => value,
                 Err(error) => {
-                    io.fail(entity, error);
+                    commands.entity(entity).insert(Completed::from(error));
                     continue;
                 }
             };
@@ -145,12 +147,14 @@ fn key_capture(
                 .lines()
                 .find_map(|line| line.strip_prefix("host: "))
             else {
-                io.fail(entity, "Missing Rust compiler host");
+                commands
+                    .entity(entity)
+                    .insert(Completed::from("Missing Rust compiler host"));
                 continue;
             };
-            io.request(
+            commands.spawn(IoRequest::from((
                 entity,
-                &mut sequence,
+                &mut *sequence,
                 crate::ci::io::process::Capture::process(
                     &context.root,
                     &settings.0,
@@ -158,7 +162,7 @@ fn key_capture(
                     &["-V"],
                 ),
                 CargoSlot,
-            );
+            )));
             let args = [
                 "tree",
                 "--locked",
@@ -182,7 +186,7 @@ fn key_capture(
                 "cargo",
                 &args,
             );
-            io.request(entity, &mut sequence, tree, GraphSlot);
+            commands.spawn(IoRequest::from((entity, &mut *sequence, tree, GraphSlot)));
             *phase = KeyPhase::Probes;
             continue;
         }
@@ -201,25 +205,25 @@ fn key_capture(
             (Ok(listed), Ok(graph)) => match super::KeyPaths::try_from((listed, graph, context)) {
                 Ok(super::KeyPaths(ctx, paths)) => (ctx.root.clone(), paths),
                 Err(error) => {
-                    io.fail(entity, error);
+                    commands.entity(entity).insert(Completed::from(error));
                     continue;
                 }
             },
             (Err(error), _) | (_, Err(error)) => {
-                io.fail(entity, error);
+                commands.entity(entity).insert(Completed::from(error));
                 continue;
             }
         };
-        io.request(
+        commands.spawn(IoRequest::from((
             entity,
-            &mut sequence,
+            &mut *sequence,
             SourceFacts {
                 root,
                 paths,
                 target: None,
             },
             KeyFactsSlot,
-        );
+        )));
         *phase = KeyPhase::Capture;
     }
 }
@@ -238,7 +242,7 @@ fn key_encode(
         ),
         ActiveRoot,
     >,
-    mut io: Io,
+    mut commands: Commands,
     results: Results,
 ) {
     for (entity, context, settings, mut key, mut phase, mut sequence) in &mut requests {
@@ -280,7 +284,7 @@ fn key_encode(
             match tree.and_then(|tree| Identity::from_inputs(settings, tree, &toolchain.0)) {
                 Ok(value) => value,
                 Err(error) => {
-                    io.fail(entity, error);
+                    commands.entity(entity).insert(Completed::from(error));
                     continue;
                 }
             };
@@ -293,14 +297,16 @@ fn key_encode(
         let identity = match identity {
             Ok(value) => value,
             Err(error) => {
-                io.fail(entity, error);
+                commands.entity(entity).insert(Completed::from(error));
                 continue;
             }
         };
         let bytes = match serde_json::to_vec(&identity) {
             Ok(bytes) => bytes,
             Err(error) => {
-                io.fail(entity, error.to_string());
+                commands
+                    .entity(entity)
+                    .insert(Completed::from(error.to_string()));
                 continue;
             }
         };
@@ -309,23 +315,28 @@ fn key_encode(
             identity.os, identity.arch, identity.input
         );
         key.identity = Some(identity);
-        io.request(
+        commands.spawn(IoRequest::from((
             entity,
-            &mut sequence,
+            &mut *sequence,
             Publish {
                 location: crate::ci::io::fs::Location::new(&context.root, ".vmux/cli-inputs.json"),
                 bytes,
                 executable: false,
             },
             KeyWriteSlot,
-        );
-        io.emit(entity, &mut sequence, Print(output.into_bytes()), PrintSlot);
+        )));
+        commands.spawn(IoEmit::from((
+            entity,
+            &mut *sequence,
+            Print(output.into_bytes()),
+            PrintSlot,
+        )));
         *phase = KeyPhase::Publish;
     }
 }
 fn key_finish(
     mut requests: Query<'_, '_, (Entity, &'static mut KeyPhase), (ActiveRoot, With<Key>)>,
-    mut io: Io,
+    mut commands: Commands,
     results: Results,
 ) {
     for (entity, mut phase) in &mut requests {
@@ -338,7 +349,7 @@ fn key_finish(
                 .is_some()
         {
             *phase = KeyPhase::Done;
-            io.commands.entity(entity).insert(Completed(Ok(0)));
+            commands.entity(entity).insert(Completed(Ok(0)));
         }
     }
 }

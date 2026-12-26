@@ -76,7 +76,7 @@ fn lock(
         Option<&RetainedReason>,
         Has<CleanupHold>,
     )>,
-    leases: lease::Leases,
+    lease_owners: Query<&vmux_ecs::OperationTarget, With<lease::Checkout>>,
     completed: Query<
         BlockingResultData<io::AcquireOutcome>,
         BlockingResultFilter<io::AcquireOutcome>,
@@ -89,7 +89,10 @@ fn lock(
         if progress.0 != Phase::CleanupLock || held {
             continue;
         }
-        if !leases.owns(checkout.0, operation) {
+        if !lease_owners
+            .get(checkout.0)
+            .is_ok_and(|owner| owner.entity() == operation)
+        {
             effects
                 .commands
                 .entity(operation)

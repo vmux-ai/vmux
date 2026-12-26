@@ -7,8 +7,8 @@ use bevy_ecs::prelude::*;
 use crate::docker::Container;
 
 use super::{
-    BatchSet, Completion, Entry, Failure, Identifier, Incoming, Links, Position, Project, Rank,
-    RootData, Rows, Scope, Service, SourceOrder, Stage,
+    BatchSet, Completion, Entry, EntryView, Failure, Identifier, Incoming, Links, Position,
+    Project, Rank, RootData, Scope, Service, SourceOrder, Stage,
 };
 
 pub(super) struct PlanPlugin;
@@ -50,14 +50,18 @@ fn ingest(
     *stage = Stage::Link;
 }
 
-fn link(mut roots: Query<RootData, With<Scope>>, rows: Rows, mut commands: Commands) {
+fn link(
+    mut roots: Query<RootData, With<Scope>>,
+    entries: Query<EntryView, With<Entry>>,
+    mut commands: Commands,
+) {
     let Ok((root, mut stage, _, _, _, _)) = roots.single_mut() else {
         return;
     };
     if *stage != Stage::Link {
         return;
     }
-    for row in &rows.entries {
+    for row in &entries {
         if row.parent.parent() != root {
             continue;
         }
@@ -68,7 +72,7 @@ fn link(mut roots: Query<RootData, With<Scope>>, rows: Rows, mut commands: Comma
         if !row.project.0.is_empty() {
             for dependency in &incoming.0 {
                 let mut targets = Vec::new();
-                for candidate in &rows.entries {
+                for candidate in &entries {
                     if candidate.parent.parent() == root
                         && candidate.project.0 == row.project.0
                         && candidate.service.0 == dependency.service
@@ -96,7 +100,11 @@ fn link(mut roots: Query<RootData, With<Scope>>, rows: Rows, mut commands: Comma
     *stage = Stage::Select;
 }
 
-fn select(mut roots: Query<RootData, With<Scope>>, rows: Rows, mut commands: Commands) {
+fn select(
+    mut roots: Query<RootData, With<Scope>>,
+    entries: Query<EntryView, With<Entry>>,
+    mut commands: Commands,
+) {
     let Ok((root, mut stage, _, requested, _, mut sequence)) = roots.single_mut() else {
         return;
     };
@@ -106,7 +114,7 @@ fn select(mut roots: Query<RootData, With<Scope>>, rows: Rows, mut commands: Com
     let mut selected = Vec::new();
     for id in &requested.0 {
         let mut found = None;
-        for row in &rows.entries {
+        for row in &entries {
             if row.parent.parent() == root && row.id.0 == *id {
                 found = Some(row.entity);
                 break;
@@ -131,7 +139,11 @@ fn select(mut roots: Query<RootData, With<Scope>>, rows: Rows, mut commands: Com
     *stage = Stage::Expand;
 }
 
-fn expand(mut roots: Query<RootData, With<Scope>>, rows: Rows, mut commands: Commands) {
+fn expand(
+    mut roots: Query<RootData, With<Scope>>,
+    entries: Query<EntryView, With<Entry>>,
+    mut commands: Commands,
+) {
     let Ok((root, mut stage, _, _, _, mut sequence)) = roots.single_mut() else {
         return;
     };
@@ -139,7 +151,7 @@ fn expand(mut roots: Query<RootData, With<Scope>>, rows: Rows, mut commands: Com
         return;
     }
     let mut selected = Vec::new();
-    for row in &rows.entries {
+    for row in &entries {
         if row.parent.parent() == root
             && let Some(position) = row.position
         {
@@ -155,7 +167,7 @@ fn expand(mut roots: Query<RootData, With<Scope>>, rows: Rows, mut commands: Com
     while index < entities.len() {
         let entity = entities[index];
         index += 1;
-        let Ok(row) = rows.entries.get(entity) else {
+        let Ok(row) = entries.get(entity) else {
             continue;
         };
         let Some(links) = row.links else {
@@ -172,7 +184,12 @@ fn expand(mut roots: Query<RootData, With<Scope>>, rows: Rows, mut commands: Com
     *stage = Stage::Order;
 }
 
-fn order(mut roots: Query<RootData, With<Scope>>, rows: Rows, mut commands: Commands) {
+fn order(
+    mut roots: Query<RootData, With<Scope>>,
+    entries: Query<EntryView, With<Entry>>,
+    failures: Query<&Failure, With<Entry>>,
+    mut commands: Commands,
+) {
     let Ok((root, mut stage, _, _, _, mut sequence)) = roots.single_mut() else {
         return;
     };
@@ -180,12 +197,12 @@ fn order(mut roots: Query<RootData, With<Scope>>, rows: Rows, mut commands: Comm
         return;
     }
     let mut pending = Vec::new();
-    for row in &rows.entries {
+    for row in &entries {
         if row.parent.parent() == root
             && row.rank.is_none()
             && let Some(position) = row.position
         {
-            if let Ok((_, _, _, Some(failure))) = rows.observations.get(row.entity) {
+            if let Ok(failure) = failures.get(row.entity) {
                 commands.entity(root).insert(Completion(Err((
                     io::ErrorKind::NotFound,
                     failure.0.clone(),
@@ -200,7 +217,7 @@ fn order(mut roots: Query<RootData, With<Scope>>, rows: Rows, mut commands: Comm
     while !pending.is_empty() {
         let mut selected = None;
         for (index, (_, entity)) in pending.iter().enumerate() {
-            let Ok(row) = rows.entries.get(*entity) else {
+            let Ok(row) = entries.get(*entity) else {
                 continue;
             };
             let Some(links) = row.links else {

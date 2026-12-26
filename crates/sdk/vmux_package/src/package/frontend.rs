@@ -5,7 +5,7 @@ use super::DecideStep;
 use super::Verify;
 use super::Web;
 use super::queries::Receipts;
-use super::queries::Writer;
+use super::queries::{CopyRequest, IoRequest};
 use super::state::Complete;
 use super::state::Directory;
 use super::state::Expected;
@@ -57,17 +57,19 @@ fn prepare_web(
     webs: Query<&Web>,
     before: Query<&Before>,
     contexts: Query<&Checkout>,
-    mut io: Writer,
+    mut commands: Commands,
 ) {
     for (entity, scope, mut phase) in &mut requests {
         if *phase == Phase::Start
             && let Ok(verification) = verifications.get(entity)
         {
             if verification.app.as_os_str().is_empty() {
-                io.fail(entity, Failure::message("Missing app bundle path"));
+                commands
+                    .entity(entity)
+                    .insert(Failed(Failure::message("Missing app bundle path")));
                 continue;
             };
-            io.commands
+            commands
                 .entity(entity)
                 .insert(Bundle(verification.app.clone()));
             *phase = Phase::InspectBundle;
@@ -78,27 +80,26 @@ fn prepare_web(
                 web.directory.clone()
             } else if let Ok(request) = before.get(entity) {
                 if !request.force && request.format != "dmg" {
-                    io.commands.entity(entity).insert(Complete);
+                    commands.entity(entity).insert(Complete);
                     continue;
                 }
                 let Ok(checkout) = contexts.get(scope.context) else {
                     continue;
                 };
                 if request.app.as_os_str().is_empty() {
-                    io.fail(entity, Failure::message("Missing VMUX_APP_BUNDLE"));
+                    commands
+                        .entity(entity)
+                        .insert(Failed(Failure::message("Missing VMUX_APP_BUNDLE")));
                     continue;
                 };
                 if !request.app.is_absolute() || request.app.extension() != Some(OsStr::new("app"))
                 {
-                    io.fail(
-                        entity,
-                        Failure::message("Packaging requires an absolute app bundle path"),
-                    );
+                    commands.entity(entity).insert(Failed(Failure::message(
+                        "Packaging requires an absolute app bundle path",
+                    )));
                     continue;
                 }
-                io.commands
-                    .entity(entity)
-                    .insert(Bundle(request.app.clone()));
+                commands.entity(entity).insert(Bundle(request.app.clone()));
                 let web_dir = vmux_dx::project_config::DxProjectConfig::load(&checkout.root)
                     .ok()
                     .and_then(|config| config.packaging.and_then(|pkg| pkg.web_bundle_dir))
@@ -124,18 +125,18 @@ fn prepare_web(
             "assets/theme.css",
             "assets/favicons/tools.svg",
         ] {
-            io.request(
+            commands.spawn(IoRequest::from((
                 entity,
                 Purpose::new(PurposeKind::Required),
                 Inspect(source.join(name)),
-            );
+            )));
         }
-        io.request(
+        commands.spawn(IoRequest::from((
             entity,
             Purpose::new(PurposeKind::Stamp),
             ReadFile(source.join(".bundle-stamp")),
-        );
-        io.commands.entity(entity).insert(Source(source));
+        )));
+        commands.entity(entity).insert(Source(source));
         *phase = Phase::Stamp;
     }
 }
@@ -144,7 +145,7 @@ fn scan_web(
     mut requests: Query<super::queries::RequestRow, super::queries::ActiveRequest>,
     receipts: Receipts,
     sources: Query<&Source>,
-    mut io: Writer,
+    mut commands: Commands,
 ) {
     let Receipts {
         paths: required,
@@ -169,10 +170,12 @@ fn scan_web(
                     continue;
                 };
                 if !metadata.0.as_ref().is_some_and(|value| value.is_file()) {
-                    io.fail(entity, Failure::message("Incomplete stylesheet bundle"));
+                    commands
+                        .entity(entity)
+                        .insert(Failed(Failure::message("Incomplete stylesheet bundle")));
                     valid = false;
                 }
-                io.commands.entity(receipt).despawn();
+                commands.entity(receipt).despawn();
             }
             for (receipt, owner, purpose, bytes) in &stamps {
                 if owner.0 != entity
@@ -197,7 +200,7 @@ fn scan_web(
                             valid = false;
                             break;
                         }
-                        io.commands.spawn((
+                        commands.spawn((
                             Expected(hash.into()),
                             Cwd(source.0.join(name)),
                             File,
@@ -208,17 +211,15 @@ fn scan_web(
                 } else {
                     valid = false
                 };
-                io.commands.entity(receipt).despawn();
+                commands.entity(receipt).despawn();
             }
             if !valid {
-                io.fail(
-                    entity,
-                    Failure::message("Invalid or unsafe stylesheet stamp"),
-                );
+                commands.entity(entity).insert(Failed(Failure::message(
+                    "Invalid or unsafe stylesheet stamp",
+                )));
                 continue;
             }
-            io.commands
-                .spawn((Directory, Cwd(source.0.clone()), ChildOf(entity)));
+            commands.spawn((Directory, Cwd(source.0.clone()), ChildOf(entity)));
             *phase = Phase::Scan;
             continue;
         }
@@ -230,7 +231,7 @@ fn scan_directories(
     receipts: Receipts,
     sources: Query<&Source>,
     directories: Query<(Entity, &Cwd, &ChildOf), (With<Directory>, Without<Scanned>)>,
-    mut io: Writer,
+    mut commands: Commands,
 ) {
     let Receipts {
         paths: _required,
@@ -261,35 +262,32 @@ fn scan_directories(
                     && matches!(purpose, Purpose { kind: PurposeKind::Directory, entity: Some(id) } if *id == directory)
                 {
                     data = Some(&value.0);
-                    io.commands.entity(receipt).despawn();
+                    commands.entity(receipt).despawn();
                     break;
                 }
             }
             let Some(data) = data else {
-                io.request(
+                commands.spawn(IoRequest::from((
                     entity,
                     Purpose::targeted(PurposeKind::Directory, directory),
                     ReadDirectory(path.0.clone()),
-                );
+                )));
                 continue;
             };
             for (path, metadata) in data {
                 if metadata.is_dir() {
-                    io.commands
-                        .spawn((Directory, Cwd(path.clone()), ChildOf(entity)));
+                    commands.spawn((Directory, Cwd(path.clone()), ChildOf(entity)));
                 } else if metadata.is_file()
                     && path.file_name() != Some(OsStr::new(".bundle-stamp"))
                 {
-                    io.commands
-                        .spawn((Cwd(path.clone()), Owner(entity), Actual, ChildOf(entity)));
+                    commands.spawn((Cwd(path.clone()), Owner(entity), Actual, ChildOf(entity)));
                 } else if !metadata.is_file() {
-                    io.fail(
-                        entity,
-                        Failure::message("Stylesheet bundle contains a non-regular entry"),
-                    );
+                    commands.entity(entity).insert(Failed(Failure::message(
+                        "Stylesheet bundle contains a non-regular entry",
+                    )));
                 }
             }
-            io.commands.entity(directory).insert(Scanned);
+            commands.entity(directory).insert(Scanned);
         }
         if !remaining {
             *phase = Phase::Hash
@@ -303,7 +301,7 @@ struct Actual;
 fn hash_web(
     mut requests: Query<super::queries::RequestRow, super::queries::ActiveRequest>,
     files: Query<(Entity, &Cwd, &Owner), With<File>>,
-    mut io: Writer,
+    mut commands: Commands,
 ) {
     for (entity, _, mut phase) in &mut requests {
         if *phase != Phase::Hash {
@@ -311,11 +309,11 @@ fn hash_web(
         };
         for (file, path, owner) in &files {
             if owner.0 == entity {
-                io.request(
+                commands.spawn(IoRequest::from((
                     entity,
                     Purpose::targeted(PurposeKind::Hash, file),
                     Hash(path.0.clone()),
-                );
+                )));
             }
         }
         *phase = Phase::Verify;
@@ -383,7 +381,7 @@ fn copy_binaries(
     binaries: Query<(), With<Binaries>>,
     contexts: Query<CheckoutSettings>,
     pending: Query<&Owner, super::queries::PendingFilter>,
-    mut io: Writer,
+    mut commands: Commands,
 ) {
     for (entity, scope, mut phase) in &mut requests {
         if !binaries.contains(entity) {
@@ -397,14 +395,18 @@ fn copy_binaries(
             let project = match vmux_dx::project_config::DxProjectConfig::load(&checkout.root) {
                 Ok(project) => project,
                 Err(error) => {
-                    io.fail(entity, Failure::from_error(error));
+                    commands
+                        .entity(entity)
+                        .insert(Failed(Failure::from_error(error)));
                     continue;
                 }
             };
             let product = match settings.0.product(&checkout.root) {
                 Ok(product) => product,
                 Err(error) => {
-                    io.fail(entity, Failure::from_error(error));
+                    commands
+                        .entity(entity)
+                        .insert(Failed(Failure::from_error(error)));
                     continue;
                 }
             };
@@ -431,11 +433,11 @@ fn copy_binaries(
                 ));
             }
             for (source, destination) in copies {
-                io.copy(entity, source, destination);
+                commands.spawn(CopyRequest::from((entity, source, destination)));
             }
             *phase = Phase::Done;
         } else if *phase == Phase::Done && !pending.iter().any(|owner| owner.0 == entity) {
-            io.commands.entity(entity).insert(Complete);
+            commands.entity(entity).insert(Complete);
         }
     }
 }

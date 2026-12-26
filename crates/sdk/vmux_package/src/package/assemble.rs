@@ -5,7 +5,7 @@ use super::Fast;
 use super::Keys;
 use super::Title;
 use super::queries::Inputs;
-use super::queries::Writer;
+use super::queries::{CaptureRequest, IoRequest, WriteRequest};
 use super::state::Arguments;
 use super::state::Phase;
 use super::state::Purpose;
@@ -48,7 +48,7 @@ fn execute_packager(
     prepared: Query<(), With<Arguments>>,
     keys: Keys,
     mut contexts: Query<(&Checkout, &mut Settings)>,
-    mut io: Writer,
+    mut commands: Commands,
 ) {
     let Inputs {
         desktops,
@@ -127,10 +127,12 @@ fn execute_packager(
         })();
         match result {
             Ok(arguments) => {
-                io.commands.entity(entity).insert(Arguments(arguments));
+                commands.entity(entity).insert(Arguments(arguments));
             }
             Err(error) => {
-                io.fail(entity, Failure::from_error(error));
+                commands
+                    .entity(entity)
+                    .insert(super::state::Failed(Failure::from_error(error)));
             }
         }
     }
@@ -140,7 +142,7 @@ fn run_packager(
     mut requests: Query<super::queries::RequestRow, super::queries::ActiveRequest>,
     prepared: Query<&Arguments>,
     contexts: Query<CheckoutSettings>,
-    mut io: Writer,
+    mut commands: Commands,
 ) {
     for (entity, scope, mut phase) in &mut requests {
         if *phase != Phase::Packager {
@@ -152,7 +154,7 @@ fn run_packager(
         let Ok(CheckoutSettingsItem { checkout, settings }) = contexts.get(scope.context) else {
             continue;
         };
-        io.capture(
+        commands.spawn(CaptureRequest::from((
             entity,
             Purpose::new(PurposeKind::Packager),
             checkout,
@@ -163,7 +165,7 @@ fn run_packager(
                 .unwrap_or(OsStr::new("cargo"))
                 .to_owned(),
             arguments.0.clone(),
-        );
+        )));
         *phase = Phase::Packaged;
     }
 }
@@ -174,7 +176,7 @@ fn title_desktop(
     titles: Query<&Title>,
     files: Query<super::queries::ReplyRow<FileBytes>, With<super::state::Received>>,
     pending: Query<&super::state::Owner, super::queries::PendingFilter>,
-    mut io: Writer,
+    mut commands: Commands,
 ) {
     for (entity, _, mut phase) in &mut requests {
         if !matches!(*phase, Phase::Packaged | Phase::Title)
@@ -186,11 +188,11 @@ fn title_desktop(
             continue;
         };
         if *phase == Phase::Packaged {
-            io.request(
+            commands.spawn(IoRequest::from((
                 entity,
                 Purpose::new(PurposeKind::AppPlist),
                 ReadFile(bundle.0.join("Contents/Info.plist")),
-            );
+            )));
             *phase = Phase::Title;
             continue;
         }
@@ -217,14 +219,20 @@ fn title_desktop(
             })();
             match result {
                 Ok(bytes) => {
-                    io.write(entity, bundle.0.join("Contents/Info.plist"), bytes);
+                    commands.spawn(WriteRequest::from((
+                        entity,
+                        bundle.0.join("Contents/Info.plist"),
+                        bytes,
+                    )));
                     *phase = Phase::Postprocess;
                 }
                 Err(error) => {
-                    io.fail(entity, Failure::from_error(error));
+                    commands
+                        .entity(entity)
+                        .insert(super::state::Failed(Failure::from_error(error)));
                 }
             }
-            io.commands.entity(receipt).despawn();
+            commands.entity(receipt).despawn();
         }
     }
 }
@@ -235,7 +243,7 @@ fn postprocess_desktop(
     fast: Query<&Fast>,
     contexts: Query<CheckoutSettings>,
     pending: Query<&super::state::Owner, super::queries::PendingFilter>,
-    mut io: Writer,
+    mut commands: Commands,
 ) {
     for (entity, scope, mut phase) in &mut requests {
         if *phase != Phase::Postprocess || pending.iter().any(|owner| owner.0 == entity) {
@@ -250,18 +258,20 @@ fn postprocess_desktop(
             let program = match settings.0.required("VMUX_DX_BIN") {
                 Ok(program) => program.to_owned(),
                 Err(error) => {
-                    io.fail(entity, Failure::from_error(error));
+                    commands
+                        .entity(entity)
+                        .insert(super::state::Failed(Failure::from_error(error)));
                     continue;
                 }
             };
-            io.capture(
+            commands.spawn(CaptureRequest::from((
                 entity,
                 Purpose::new(PurposeKind::Postprocess),
                 checkout,
                 settings,
                 program,
                 vec!["internal".into(), "finalize-package".into()],
-            );
+            )));
         }
         *phase = Phase::InspectBundle;
     }
@@ -272,7 +282,7 @@ fn inspect_desktop(
     contexts: Query<CheckoutSettings>,
     bundles: Query<&Bundle>,
     pending: Query<&super::state::Owner, super::queries::PendingFilter>,
-    mut io: Writer,
+    mut commands: Commands,
 ) {
     for (entity, scope, mut phase) in &mut requests {
         if *phase != Phase::InspectBundle || pending.iter().any(|owner| owner.0 == entity) {
@@ -286,14 +296,18 @@ fn inspect_desktop(
         let project = match vmux_dx::project_config::DxProjectConfig::load(&checkout.root) {
             Ok(project) => project,
             Err(error) => {
-                io.fail(entity, Failure::from_error(error));
+                commands
+                    .entity(entity)
+                    .insert(super::state::Failed(Failure::from_error(error)));
                 continue;
             }
         };
         let product = match settings.0.product(&checkout.root) {
             Ok(product) => product,
             Err(error) => {
-                io.fail(entity, Failure::from_error(error));
+                commands
+                    .entity(entity)
+                    .insert(super::state::Failed(Failure::from_error(error)));
                 continue;
             }
         };
@@ -331,21 +345,21 @@ fn inspect_desktop(
         if let Some(cef) = project.packaging.as_ref().and_then(|pkg| pkg.cef.as_ref()) {
             required.extend(cef.required_helpers.iter().cloned());
             for path in &cef.forbidden_entries {
-                io.request(
+                commands.spawn(IoRequest::from((
                     entity,
                     Purpose::new(PurposeKind::BundleForbidden),
                     Inspect(bundle.0.join(path)),
-                );
+                )));
             }
         }
         for path in required {
-            io.request(
+            commands.spawn(IoRequest::from((
                 entity,
                 Purpose::new(PurposeKind::BundleRequired),
                 Inspect(bundle.0.join(path)),
-            );
+            )));
         }
-        io.request(
+        commands.spawn(IoRequest::from((
             entity,
             Purpose::new(PurposeKind::BundleLaunch),
             ReadFile(
@@ -354,17 +368,17 @@ fn inspect_desktop(
                     .join("Contents/Library/LaunchAgents")
                     .join(agent_plist),
             ),
-        );
-        io.request(
+        )));
+        commands.spawn(IoRequest::from((
             entity,
             Purpose::new(PurposeKind::CliHash),
             Hash(bundle.0.join("Contents/MacOS").join(cli_bin)),
-        );
-        io.request(
+        )));
+        commands.spawn(IoRequest::from((
             entity,
             Purpose::new(PurposeKind::DesktopHash),
             Hash(bundle.0.join("Contents/MacOS").join(desktop_bin)),
-        );
+        )));
         *phase = Phase::VerifyBundle;
     }
 }

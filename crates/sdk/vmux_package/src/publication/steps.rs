@@ -5,8 +5,8 @@ use bevy_ecs::prelude::*;
 use vmux_ecs::{JobWake, OperationState, Ready};
 
 use super::{
-    Aborting, Backup, DecideStep, Drained, Failed, Io, Move, MoveRow, Owner, Publication, Purpose,
-    PurposeKind, Received, State, Writer,
+    Aborting, Backup, DecideStep, Drained, Failed, Io, IoRequest, Move, MoveRow, Owner,
+    Publication, Purpose, PurposeKind, Received, State,
 };
 use vmux_dx::debug::jobs::{Flight, FlightPending};
 use vmux_dx::execution::Failure;
@@ -29,7 +29,7 @@ impl bevy_app::Plugin for StepsPlugin {
 fn adopt(
     done: Query<(Entity, &Owner, &Purpose, &Done), With<Received>>,
     moves: Query<MoveRow, With<Move>>,
-    mut io: Writer,
+    mut commands: Commands,
 ) {
     for (receipt, _, purpose, _) in &done {
         let (target, state) = match purpose {
@@ -63,11 +63,11 @@ fn adopt(
             } => (*entity, State::Restored),
             _ => continue,
         };
-        io.commands.entity(target).insert(state);
+        commands.entity(target).insert(state);
         if state == State::Published {
-            io.commands.entity(target).insert(Ready);
+            commands.entity(target).insert(Ready);
         }
-        io.commands.entity(receipt).despawn();
+        commands.entity(receipt).despawn();
     }
 }
 
@@ -76,7 +76,8 @@ fn inspect(
     moves: Query<MoveRow, With<Move>>,
     requests: Query<&Publication>,
     aborting: Query<(), With<Aborting>>,
-    mut io: Writer,
+    wake: Res<JobWake>,
+    mut commands: Commands,
 ) {
     for (receipt, owner, purpose, metadata) in &metadata {
         let target = match purpose {
@@ -107,14 +108,14 @@ fn inspect(
             .is_some()
         {
             if aborting.contains(owner.0) {
-                io.commands.entity(target).insert(State::Pending);
+                commands.entity(target).insert(State::Pending);
             } else if metadata
                 .0
                 .as_ref()
                 .is_some_and(|metadata| metadata.is_symlink())
             {
-                io.commands.entity(target).insert(State::Pending);
-                io.commands.entity(owner.0).insert((
+                commands.entity(target).insert(State::Pending);
+                commands.entity(owner.0).insert((
                     Aborting,
                     Failed(Failure::message("Refusing to replace a symlink artifact")),
                 ));
@@ -123,19 +124,20 @@ fn inspect(
                     .staging
                     .path()
                     .join(format!(".previous-{}", order.0));
-                io.commands
+                commands
                     .entity(target)
                     .insert((Backup(backup.clone()), State::BackingUp));
-                io.request(
+                commands.spawn(IoRequest::from((
                     owner.0,
                     Purpose::targeted(PurposeKind::Backup, target),
                     Rename {
                         source: destination.0.clone(),
                         destination: backup,
                     },
-                );
+                )));
+                wake.0.wake_by_ref();
             } else {
-                io.commands.entity(target).insert(State::Prepared);
+                commands.entity(target).insert(State::Prepared);
             }
         } else if purpose
             .entity
@@ -143,14 +145,14 @@ fn inspect(
             .filter(|_| purpose.kind == PurposeKind::BackupProbe)
             .is_some()
         {
-            io.commands.entity(target).insert(if metadata.0.is_some() {
+            commands.entity(target).insert(if metadata.0.is_some() {
                 State::BackedUp
             } else {
                 State::Restored
             });
         } else if let Some(metadata) = &metadata.0 {
-            io.commands.entity(target).insert(State::Removing);
-            io.request(
+            commands.entity(target).insert(State::Removing);
+            commands.spawn(IoRequest::from((
                 owner.0,
                 Purpose::targeted(PurposeKind::Remove, target),
                 Remove {
@@ -158,15 +160,16 @@ fn inspect(
                     directory: metadata.is_dir(),
                     lock: None,
                 },
-            );
+            )));
+            wake.0.wake_by_ref();
         } else {
-            io.commands.entity(target).insert(if backup.is_some() {
+            commands.entity(target).insert(if backup.is_some() {
                 State::Restoring
             } else {
                 State::Restored
             });
         }
-        io.commands.entity(receipt).despawn();
+        commands.entity(receipt).despawn();
     }
 }
 
@@ -212,7 +215,7 @@ fn rollback(
     io_rows: Query<(Entity, &Owner, &OperationState), With<Io>>,
     flights: Query<(&Owner, &Flight)>,
     wake: Res<JobWake>,
-    mut io: Writer,
+    mut commands: Commands,
 ) {
     for (root, request) in &requests {
         if io_rows.iter().any(|(_, owner, state)| {
@@ -228,7 +231,7 @@ fn rollback(
         }
         for (row, owner, _) in &io_rows {
             if owner.0 == root {
-                io.commands.entity(row).despawn();
+                commands.entity(row).despawn();
             }
         }
         let rollback = true;
@@ -237,9 +240,9 @@ fn rollback(
                 .0
                 .and_then(|entity| moves.get(entity).ok())
         else {
-            io.commands.entity(root).insert(Drained);
+            commands.entity(root).insert(Drained);
             if !rollback {
-                io.commands.entity(root).insert(Ready);
+                commands.entity(root).insert(Ready);
             }
             wake.0.wake_by_ref();
             continue;
@@ -248,13 +251,14 @@ fn rollback(
         match *state {
             State::BackupFailed => {
                 if let Some(backup) = backup {
-                    io.request(
+                    commands.spawn(IoRequest::from((
                         root,
                         Purpose::targeted(PurposeKind::BackupProbe, entity),
                         Inspect(backup.0.clone()),
-                    );
+                    )));
+                    wake.0.wake_by_ref();
                 } else {
-                    io.commands.entity(entity).insert(State::Restored);
+                    commands.entity(entity).insert(State::Restored);
                     wake.0.wake_by_ref();
                 }
             }
@@ -267,23 +271,24 @@ fn rollback(
                         .display(),
                     request.staging.path().display()
                 );
-                io.commands.entity(entity).insert(State::Restored);
+                commands.entity(entity).insert(State::Restored);
                 wake.0.wake_by_ref();
             }
             State::Restoring => {
                 let Some(backup) = backup else {
-                    io.commands.entity(entity).insert(State::Restored);
+                    commands.entity(entity).insert(State::Restored);
                     wake.0.wake_by_ref();
                     continue;
                 };
-                io.request(
+                commands.spawn(IoRequest::from((
                     root,
                     Purpose::targeted(PurposeKind::Restore, entity),
                     Rename {
                         source: backup.0.clone(),
                         destination: destination.0.clone(),
                     },
-                );
+                )));
+                wake.0.wake_by_ref();
             }
             State::Removing => {
                 request.staging.retention().store(true, Ordering::Release);
@@ -292,7 +297,7 @@ fn rollback(
                     destination.0.display(),
                     request.staging.path().display()
                 );
-                io.commands.entity(entity).insert(if backup.is_some() {
+                commands.entity(entity).insert(if backup.is_some() {
                     State::Restoring
                 } else {
                     State::Restored
@@ -301,12 +306,13 @@ fn rollback(
             }
             State::Restored => {}
             _ => {
-                io.commands.entity(entity).insert(State::RollbackInspect);
-                io.request(
+                commands.entity(entity).insert(State::RollbackInspect);
+                commands.spawn(IoRequest::from((
                     root,
                     Purpose::targeted(PurposeKind::Rollback, entity),
                     Inspect(destination.0.clone()),
-                );
+                )));
+                wake.0.wake_by_ref();
             }
         }
     }
@@ -318,7 +324,7 @@ fn advance(
     io_rows: Query<(Entity, &Owner, &OperationState), With<Io>>,
     flights: Query<(&Owner, &Flight)>,
     wake: Res<JobWake>,
-    mut io: Writer,
+    mut commands: Commands,
 ) {
     for (root, request) in &requests {
         if io_rows.iter().any(|(_, owner, state)| {
@@ -334,7 +340,7 @@ fn advance(
         }
         for (row, owner, _) in &io_rows {
             if owner.0 == root {
-                io.commands.entity(row).despawn();
+                commands.entity(row).despawn();
             }
         }
         let rollback = false;
@@ -343,9 +349,9 @@ fn advance(
                 .0
                 .and_then(|entity| moves.get(entity).ok())
         else {
-            io.commands.entity(root).insert(Drained);
+            commands.entity(root).insert(Drained);
             if !rollback {
-                io.commands.entity(root).insert(Ready);
+                commands.entity(root).insert(Ready);
             }
             wake.0.wake_by_ref();
             continue;
@@ -356,30 +362,32 @@ fn advance(
                 if !source.0.starts_with(request.staging.path())
                     || source.0.parent() != Some(request.staging.path())
                 {
-                    io.commands.entity(root).insert((
+                    commands.entity(root).insert((
                         Aborting,
                         Failed(Failure::message("Publication source is outside staging")),
                     ));
                     wake.0.wake_by_ref();
                     continue;
                 }
-                io.commands.entity(entity).insert(State::Inspecting);
-                io.request(
+                commands.entity(entity).insert(State::Inspecting);
+                commands.spawn(IoRequest::from((
                     root,
                     Purpose::targeted(PurposeKind::Inspect, entity),
                     Inspect(destination.0.clone()),
-                );
+                )));
+                wake.0.wake_by_ref();
             }
             State::Prepared | State::BackedUp => {
-                io.commands.entity(entity).insert(State::Publishing);
-                io.request(
+                commands.entity(entity).insert(State::Publishing);
+                commands.spawn(IoRequest::from((
                     root,
                     Purpose::targeted(PurposeKind::Publish, entity),
                     Rename {
                         source: source.0.clone(),
                         destination: destination.0.clone(),
                     },
-                );
+                )));
+                wake.0.wake_by_ref();
             }
             _ => {}
         }

@@ -6,10 +6,12 @@ use bevy_ecs::prelude::*;
 use serde_json::Value;
 use vmux_ecs::cli::CliInvocation;
 
-use super::super::{EnvText, Io, LatestRead, PendingRead, ReadFilter, ReadRow, Sequence};
+use super::super::{
+    Completed, EnvText, IoRequest, LatestRead, PendingRead, ReadFilter, ReadRow, Sequence,
+};
 use super::{Phase, Plan, PlanFilter, PlanRow, PlanStep};
 use crate::ci::io::fs::{Bytes, Location, ReadFile};
-use crate::ci::io::process::{Captured, CapturedText};
+use crate::ci::io::process::{Capture, Captured, CapturedText};
 use vmux_dx::Settings;
 
 pub(super) struct ResolvePlugin;
@@ -75,7 +77,7 @@ fn start(
         ),
         (ActiveRoot, Without<Plan>),
     >,
-    mut io: Io,
+    mut commands: Commands,
 ) {
     for (entity, invocation, settings, mut sequence) in &mut requests {
         if !(invocation.command == "dx.ci.plan") {
@@ -84,7 +86,7 @@ fn start(
         let repository = match EnvText::try_from((&settings.0, "GITHUB_REPOSITORY")) {
             Ok(value) => value.0,
             Err(error) => {
-                io.fail(entity, error);
+                commands.entity(entity).insert(Completed::from(error));
                 continue;
             }
         };
@@ -94,25 +96,27 @@ fn start(
                 .bytes()
                 .all(|byte| byte.is_ascii_alphanumeric() || b"-_./".contains(&byte))
         {
-            io.fail(entity, "Invalid CI repository");
+            commands
+                .entity(entity)
+                .insert(Completed::from("Invalid CI repository"));
             continue;
         }
         let event = match EnvText::try_from((&settings.0, "GITHUB_EVENT_NAME")) {
             Ok(value) => value.0,
             Err(error) => {
-                io.fail(entity, error);
+                commands.entity(entity).insert(Completed::from(error));
                 continue;
             }
         };
         let checkout = match EnvText::try_from((&settings.0, "GITHUB_SHA")) {
             Ok(value) => value.0,
             Err(error) => {
-                io.fail(entity, error);
+                commands.entity(entity).insert(Completed::from(error));
                 continue;
             }
         };
         if let Err(error) = super::GitSha::try_from(checkout.as_str()) {
-            io.fail(entity, error);
+            commands.entity(entity).insert(Completed::from(error));
             continue;
         }
         let plan = Plan {
@@ -131,21 +135,25 @@ fn start(
             let path = match EnvText::try_from((&settings.0, "GITHUB_EVENT_PATH")) {
                 Ok(value) => std::path::PathBuf::from(value.0),
                 Err(error) => {
-                    io.fail(entity, error);
+                    commands.entity(entity).insert(Completed::from(error));
                     continue;
                 }
             };
             let Some(parent) = path.parent() else {
-                io.fail(entity, "Missing CI event parent");
+                commands
+                    .entity(entity)
+                    .insert(Completed::from("Missing CI event parent"));
                 continue;
             };
             let Some(name) = path.file_name() else {
-                io.fail(entity, "Missing CI event filename");
+                commands
+                    .entity(entity)
+                    .insert(Completed::from("Missing CI event filename"));
                 continue;
             };
-            io.request(
+            commands.spawn(IoRequest::from((
                 entity,
-                &mut sequence,
+                &mut *sequence,
                 ReadFile {
                     location: Location {
                         root: parent.into(),
@@ -154,14 +162,14 @@ fn start(
                     limit: 1024 * 1024,
                 },
                 EventSlot,
-            );
-            io.commands.entity(entity).insert((plan, Phase::Event));
+            )));
+            commands.entity(entity).insert((plan, Phase::Event));
         } else {
-            io.commands.entity(entity).insert((plan, Phase::Emit));
+            commands.entity(entity).insert((plan, Phase::Emit));
         }
     }
 }
-fn event(mut plans: Query<PlanRow, PlanFilter>, mut io: Io, results: Results) {
+fn event(mut plans: Query<PlanRow, PlanFilter>, mut commands: Commands, results: Results) {
     for (entity, context, settings, mut plan, mut phase, mut sequence) in &mut plans {
         if *phase != Phase::Event {
             continue;
@@ -172,7 +180,9 @@ fn event(mut plans: Query<PlanRow, PlanFilter>, mut io: Io, results: Results) {
         let payload: Value = match serde_json::from_slice(&bytes.0) {
             Ok(value) => value,
             Err(error) => {
-                io.fail(entity, error.to_string());
+                commands
+                    .entity(entity)
+                    .insert(Completed::from(error.to_string()));
                 continue;
             }
         };
@@ -183,24 +193,24 @@ fn event(mut plans: Query<PlanRow, PlanFilter>, mut io: Io, results: Results) {
                 plan.base_branch = spec.base_branch;
             }
             Err(error) => {
-                io.fail(entity, error);
+                commands.entity(entity).insert(Completed::from(error));
                 continue;
             }
         }
-        io.request(
+        commands.spawn(IoRequest::from((
             entity,
-            &mut sequence,
-            crate::ci::io::process::Capture::git(
+            &mut *sequence,
+            Capture::git(
                 &context.root,
                 &settings.0,
                 &["show", "-s", "--format=%P", &plan.checkout],
             ),
             ParentSlot,
-        );
+        )));
         *phase = Phase::Parents;
     }
 }
-fn parents(mut plans: Query<PlanRow, PlanFilter>, mut io: Io, results: Results) {
+fn parents(mut plans: Query<PlanRow, PlanFilter>, mut commands: Commands, results: Results) {
     for (entity, context, settings, mut plan, mut phase, mut sequence) in &mut plans {
         if *phase != Phase::Parents {
             continue;
@@ -214,16 +224,15 @@ fn parents(mut plans: Query<PlanRow, PlanFilter>, mut io: Io, results: Results) 
         let value = match result {
             Ok(value) => value.to_owned(),
             Err(error) => {
-                io.fail(entity, error);
+                commands.entity(entity).insert(Completed::from(error));
                 continue;
             }
         };
         let parents: Vec<_> = value.split_whitespace().collect();
         if parents.len() != 2 || parents[1] != plan.head {
-            io.fail(
-                entity,
+            commands.entity(entity).insert(Completed::from(
                 "PR checkout does not match its expected merge parents",
-            );
+            ));
             continue;
         }
         plan.base = parents[0].into();
@@ -235,22 +244,17 @@ fn parents(mut plans: Query<PlanRow, PlanFilter>, mut io: Io, results: Results) 
                 plan.repository,
                 String::from(UrlSegment(&plan.base_branch))
             );
-            io.request(
+            commands.spawn(IoRequest::from((
                 entity,
-                &mut sequence,
-                crate::ci::io::process::Capture::process(
-                    &context.root,
-                    &settings.0,
-                    "gh",
-                    &["api", &endpoint],
-                ),
+                &mut *sequence,
+                Capture::process(&context.root, &settings.0, "gh", &["api", &endpoint]),
                 TipSlot,
-            );
+            )));
             *phase = Phase::Tip;
         }
     }
 }
-fn tip(mut plans: Query<PlanRow, PlanFilter>, mut io: Io, results: Results) {
+fn tip(mut plans: Query<PlanRow, PlanFilter>, mut commands: Commands, results: Results) {
     for (entity, context, settings, mut plan, mut phase, mut sequence) in &mut plans {
         if *phase != Phase::Tip {
             continue;
@@ -266,39 +270,39 @@ fn tip(mut plans: Query<PlanRow, PlanFilter>, mut io: Io, results: Results) {
         {
             Ok(value) => value,
             Err(error) => {
-                io.fail(entity, error);
+                commands.entity(entity).insert(Completed::from(error));
                 continue;
             }
         };
         let Some(tip) = payload.pointer("/commit/sha").and_then(Value::as_str) else {
-            io.fail(entity, "Missing target branch tip");
+            commands
+                .entity(entity)
+                .insert(Completed::from("Missing target branch tip"));
             continue;
         };
         if let Err(error) = super::GitSha::try_from(tip) {
-            io.fail(entity, error);
+            commands.entity(entity).insert(Completed::from(error));
             continue;
         }
         plan.tip = tip.into();
-        io.request(
+        let (root, env) = (&context.root, &settings.0);
+        let args = [
+            "fetch",
+            "--no-tags",
+            "origin",
+            &plan.supplied_base,
+            &plan.tip,
+        ];
+        commands.spawn(IoRequest::from((
             entity,
-            &mut sequence,
-            crate::ci::io::process::Capture::git(
-                &context.root,
-                &settings.0,
-                &[
-                    "fetch",
-                    "--no-tags",
-                    "origin",
-                    &plan.supplied_base,
-                    &plan.tip,
-                ],
-            ),
+            &mut *sequence,
+            Capture::git(root, env, &args),
             FetchSlot,
-        );
+        )));
         *phase = Phase::Fetch;
     }
 }
-fn fetched(mut plans: Query<PlanRow, PlanFilter>, mut io: Io, results: Results) {
+fn fetched(mut plans: Query<PlanRow, PlanFilter>, mut commands: Commands, results: Results) {
     for (entity, context, settings, plan, mut phase, mut sequence) in &mut plans {
         if *phase != Phase::Fetch {
             continue;
@@ -310,52 +314,43 @@ fn fetched(mut plans: Query<PlanRow, PlanFilter>, mut io: Io, results: Results) 
             continue;
         };
         if let Err(error) = result {
-            io.fail(entity, error);
+            commands.entity(entity).insert(Completed::from(error));
             continue;
         }
-        io.request(
+        let (root, env) = (&context.root, &settings.0);
+        let a1 = [
+            "merge-base",
+            "--is-ancestor",
+            &plan.supplied_base,
+            &plan.base,
+        ];
+        let a2 = ["merge-base", "--is-ancestor", &plan.base, &plan.tip];
+        let (b_tree, t_tree) = (
+            format!("{}^{{tree}}", plan.base),
+            format!("{}^{{tree}}", plan.tip),
+        );
+        commands.spawn(IoRequest::from((
             entity,
-            &mut sequence,
-            crate::ci::io::process::Capture::git(
-                &context.root,
-                &settings.0,
-                &[
-                    "merge-base",
-                    "--is-ancestor",
-                    &plan.supplied_base,
-                    &plan.base,
-                ],
-            ),
+            &mut *sequence,
+            Capture::git(root, env, &a1),
             AncestorSlot,
-        );
-        io.request(
+        )));
+        commands.spawn(IoRequest::from((
             entity,
-            &mut sequence,
-            crate::ci::io::process::Capture::git(
-                &context.root,
-                &settings.0,
-                &["merge-base", "--is-ancestor", &plan.base, &plan.tip],
-            ),
+            &mut *sequence,
+            Capture::git(root, env, &a2),
             DescendantSlot,
-        );
-        io.request(
+        )));
+        commands.spawn(IoRequest::from((
             entity,
-            &mut sequence,
-            crate::ci::io::process::Capture::git(
-                &context.root,
-                &settings.0,
-                &[
-                    "rev-parse",
-                    &format!("{}^{{tree}}", plan.base),
-                    &format!("{}^{{tree}}", plan.tip),
-                ],
-            ),
+            &mut *sequence,
+            Capture::git(root, env, &["rev-parse", &b_tree, &t_tree]),
             BaseTipSlot,
-        );
+        )));
         *phase = Phase::Ancestry;
     }
 }
-fn ancestry(mut plans: Query<PlanRow, PlanFilter>, mut io: Io, results: Results) {
+fn ancestry(mut plans: Query<PlanRow, PlanFilter>, mut commands: Commands, results: Results) {
     for (entity, _, _, mut plan, mut phase, _) in &mut plans {
         if *phase != Phase::Ancestry {
             continue;
@@ -375,7 +370,7 @@ fn ancestry(mut plans: Query<PlanRow, PlanFilter>, mut io: Io, results: Results)
         let trees = match trees {
             Ok(trees) => trees,
             Err(error) => {
-                io.fail(entity, error);
+                commands.entity(entity).insert(Completed::from(error));
                 continue;
             }
         };
@@ -388,7 +383,9 @@ fn ancestry(mut plans: Query<PlanRow, PlanFilter>, mut io: Io, results: Results)
         if !first.0.status.success()
             || (!second.0.status.success() && (second.0.status.code() != Some(1) || !equivalent))
         {
-            io.fail(entity, "PR checkout base is outside target branch ancestry");
+            commands.entity(entity).insert(Completed::from(
+                "PR checkout base is outside target branch ancestry",
+            ));
             continue;
         }
         if !second.0.status.success() {
@@ -397,7 +394,7 @@ fn ancestry(mut plans: Query<PlanRow, PlanFilter>, mut io: Io, results: Results)
         *phase = Phase::Merge;
     }
 }
-fn probe(mut plans: Query<PlanRow, PlanFilter>, mut io: Io, results: Results) {
+fn probe(mut plans: Query<PlanRow, PlanFilter>, mut commands: Commands, results: Results) {
     for (entity, context, settings, plan, phase, mut sequence) in &mut plans {
         if *phase != Phase::Merge
             || PendingRead::from((&results.merge_slot_captured, entity)).0
@@ -407,49 +404,38 @@ fn probe(mut plans: Query<PlanRow, PlanFilter>, mut io: Io, results: Results) {
         {
             continue;
         }
-        io.request(
+        let (root, env) = (&context.root, &settings.0);
+        let merge = ["merge-tree", "--write-tree", &plan.base, &plan.head];
+        let checkout_tree = format!("{}^{{tree}}", plan.checkout);
+        let base_toml = format!("{}:Cargo.toml", plan.base);
+        let head_toml = format!("{}:Cargo.toml", plan.head);
+        commands.spawn(IoRequest::from((
             entity,
-            &mut sequence,
-            crate::ci::io::process::Capture::git(
-                &context.root,
-                &settings.0,
-                &["merge-tree", "--write-tree", &plan.base, &plan.head],
-            ),
+            &mut *sequence,
+            Capture::git(root, env, &merge),
             MergeSlot,
-        );
-        io.request(
+        )));
+        commands.spawn(IoRequest::from((
             entity,
-            &mut sequence,
-            crate::ci::io::process::Capture::git(
-                &context.root,
-                &settings.0,
-                &["rev-parse", &format!("{}^{{tree}}", plan.checkout)],
-            ),
+            &mut *sequence,
+            Capture::git(root, env, &["rev-parse", &checkout_tree]),
             TreeSlot,
-        );
-        io.request(
+        )));
+        commands.spawn(IoRequest::from((
             entity,
-            &mut sequence,
-            crate::ci::io::process::Capture::git(
-                &context.root,
-                &settings.0,
-                &["show", &format!("{}:Cargo.toml", plan.base)],
-            ),
+            &mut *sequence,
+            Capture::git(root, env, &["show", &base_toml]),
             BaseVersionSlot,
-        );
-        io.request(
+        )));
+        commands.spawn(IoRequest::from((
             entity,
-            &mut sequence,
-            crate::ci::io::process::Capture::git(
-                &context.root,
-                &settings.0,
-                &["show", &format!("{}:Cargo.toml", plan.head)],
-            ),
+            &mut *sequence,
+            Capture::git(root, env, &["show", &head_toml]),
             HeadVersionSlot,
-        );
+        )));
     }
 }
-fn merged(mut plans: Query<PlanRow, PlanFilter>, mut io: Io, results: Results) {
+fn merged(mut plans: Query<PlanRow, PlanFilter>, mut commands: Commands, results: Results) {
     for (entity, _, _, mut plan, mut phase, _) in &mut plans {
         if *phase != Phase::Merge {
             continue;
@@ -481,7 +467,9 @@ fn merged(mut plans: Query<PlanRow, PlanFilter>, mut io: Io, results: Results) {
                 plan.release = release;
                 *phase = Phase::Presentation;
             }
-            Err(error) => io.fail(entity, error),
+            Err(error) => {
+                commands.entity(entity).insert(Completed::from(error));
+            }
         }
     }
 }

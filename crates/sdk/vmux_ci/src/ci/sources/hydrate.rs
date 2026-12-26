@@ -7,7 +7,7 @@ use bevy_ecs::prelude::*;
 use serde::{Deserialize, Serialize};
 
 use super::super::{
-    Completed, Context, EnvText, Io, LatestRead, PendingRead, ReadFilter, ReadRow, Sequence,
+    Completed, Context, EnvText, IoRequest, LatestRead, PendingRead, ReadFilter, ReadRow, Sequence,
 };
 use super::{FactsSlot, ListedSlot, Snapshot, SourceStep, SourceTimestamp};
 use crate::ci::io::fs::{
@@ -82,7 +82,7 @@ struct TimestampSlot;
 struct ReceiptSlot;
 fn restore_start(
     mut requests: Query<'_, '_, CiStepInvocation, (ActiveRoot, Without<Restore>)>,
-    mut io: Io,
+    mut commands: Commands,
 ) {
     for CiStepInvocationItem {
         entity,
@@ -104,21 +104,21 @@ fn restore_start(
         let scope = match crate::ci::Context::try_from((context, workspace)) {
             Ok(value) => value,
             Err(error) => {
-                io.fail(entity, error);
+                commands.entity(entity).insert(Completed::from(error));
                 continue;
             }
         };
         let snapshot = match EnvText::try_from((&settings.0, "INPUT_SNAPSHOT")) {
             Ok(value) => value.0,
             Err(error) => {
-                io.fail(entity, error);
+                commands.entity(entity).insert(Completed::from(error));
                 continue;
             }
         };
         let target = match EnvText::try_from((&settings.0, "INPUT_TARGET")) {
             Ok(value) => PathBuf::from(value.0),
             Err(error) => {
-                io.fail(entity, error);
+                commands.entity(entity).insert(Completed::from(error));
                 continue;
             }
         };
@@ -130,22 +130,22 @@ fn restore_start(
             .map(str::to_owned)
             .unwrap_or_else(|| format!("{snapshot}.restore"));
         let save = settings.0.get("INPUT_SAVE") == Some(OsStr::new("true"));
-        io.request(
+        commands.spawn(IoRequest::from((
             entity,
-            &mut sequence,
+            &mut *sequence,
             crate::ci::io::process::Capture::git(&scope.root, &settings.0, &["ls-files", "-z"]),
             ListedSlot,
-        );
-        io.request(
+        )));
+        commands.spawn(IoRequest::from((
             entity,
-            &mut sequence,
+            &mut *sequence,
             OptionalRead {
                 location: crate::ci::io::fs::Location::new(&scope.root, &snapshot),
                 limit: 8 * 1024 * 1024,
             },
             SnapshotSlot,
-        );
-        io.commands.entity(entity).insert((
+        )));
+        commands.entity(entity).insert((
             Restore {
                 scope_root: scope.root,
                 snapshot,
@@ -169,7 +169,7 @@ fn restore_capture(
         ),
         ActiveRoot,
     >,
-    mut io: Io,
+    mut commands: Commands,
     results: Results,
 ) {
     for (entity, restore, mut phase, mut sequence) in &mut requests {
@@ -185,20 +185,20 @@ fn restore_capture(
         let paths = match listed {
             Ok(value) => crate::ci::sources::NullSeparatedPaths::from(value).0,
             Err(error) => {
-                io.fail(entity, error);
+                commands.entity(entity).insert(Completed::from(error));
                 continue;
             }
         };
-        io.request(
+        commands.spawn(IoRequest::from((
             entity,
-            &mut sequence,
+            &mut *sequence,
             SourceFacts {
                 root: restore.scope_root.clone(),
                 paths,
                 target: Some(restore.target.clone()),
             },
             FactsSlot,
-        );
+        )));
         *phase = RestorePhase::Facts;
     }
 }
@@ -243,7 +243,7 @@ fn restore_apply(
         ),
         ActiveRoot,
     >,
-    mut io: Io,
+    mut commands: Commands,
     results: Results,
 ) {
     for (entity, restore, mut phase, mut sequence) in &mut requests {
@@ -273,16 +273,16 @@ fn restore_apply(
             if let Some(entry) = restored.files.get_mut(&file.name) {
                 entry.mtime = time.to_string();
             }
-            io.request(
+            commands.spawn(IoRequest::from((
                 entity,
-                &mut sequence,
+                &mut *sequence,
                 SetTimes {
                     location: crate::ci::io::fs::Location::new(scope_root, &file.name),
                     accessed: file.accessed,
                     modified: time,
                 },
                 TimestampSlot,
-            );
+            )));
         }
         for (name, directory) in &facts.directories {
             let current = &restored.directories[name];
@@ -295,28 +295,28 @@ fn restore_apply(
             if let Some(entry) = restored.directories.get_mut(name) {
                 entry.mtime = time.to_string();
             }
-            io.request(
+            commands.spawn(IoRequest::from((
                 entity,
-                &mut sequence,
+                &mut *sequence,
                 SetTimes {
                     location: crate::ci::io::fs::Location::new(scope_root, name),
                     accessed: directory.accessed,
                     modified: time,
                 },
                 TimestampSlot,
-            );
+            )));
         }
         for reference in &facts.git_references {
-            io.request(
+            commands.spawn(IoRequest::from((
                 entity,
-                &mut sequence,
+                &mut *sequence,
                 SetTimes {
                     location: crate::ci::io::fs::Location::new(scope_root, &reference.name),
                     accessed: reference.accessed,
                     modified: changed,
                 },
                 TimestampSlot,
-            );
+            )));
         }
         if !facts.links.is_empty() {
             for entry in &facts.entries {
@@ -326,21 +326,19 @@ fn restore_apply(
                         .file_name()
                         .is_some_and(|name| name == ".fingerprint")
                 {
-                    io.request(
+                    commands.spawn(IoRequest::from((
                         entity,
-                        &mut sequence,
+                        &mut *sequence,
                         RemoveDirectory(crate::ci::io::fs::Location::new(
                             scope_root,
                             entry.name.clone(),
                         )),
                         TimestampSlot,
-                    );
+                    )));
                 }
             }
         }
-        io.commands
-            .entity(entity)
-            .insert(RestoredSnapshot(restored));
+        commands.entity(entity).insert(RestoredSnapshot(restored));
         *phase = RestorePhase::Applying;
     }
 }
@@ -357,7 +355,7 @@ fn restore_record(
         ),
         ActiveRoot,
     >,
-    mut io: Io,
+    mut commands: Commands,
     results: Results,
 ) {
     for (entity, restore, restored, mut phase, mut sequence) in &mut requests {
@@ -369,11 +367,15 @@ fn restore_record(
         }
         if restore.save {
             let Some(target) = restore.target.to_str() else {
-                io.fail(entity, "CI cache target must be UTF-8");
+                commands
+                    .entity(entity)
+                    .insert(Completed::from("CI cache target must be UTF-8"));
                 continue;
             };
             let Some(workspace) = restore.scope_root.to_str() else {
-                io.fail(entity, "CI workspace must be UTF-8");
+                commands
+                    .entity(entity)
+                    .insert(Completed::from("CI workspace must be UTF-8"));
                 continue;
             };
             let receipt = Receipt {
@@ -386,13 +388,15 @@ fn restore_record(
             let bytes = match serde_json::to_vec(&receipt) {
                 Ok(value) => value,
                 Err(error) => {
-                    io.fail(entity, error.to_string());
+                    commands
+                        .entity(entity)
+                        .insert(Completed::from(error.to_string()));
                     continue;
                 }
             };
-            io.request(
+            commands.spawn(IoRequest::from((
                 entity,
-                &mut sequence,
+                &mut *sequence,
                 Publish {
                     location: crate::ci::io::fs::Location::new(
                         &(Context {
@@ -405,17 +409,17 @@ fn restore_record(
                     executable: false,
                 },
                 ReceiptSlot,
-            );
+            )));
             *phase = RestorePhase::Recording;
         } else {
             *phase = RestorePhase::Done;
-            io.commands.entity(entity).insert(Completed(Ok(0)));
+            commands.entity(entity).insert(Completed(Ok(0)));
         }
     }
 }
 fn restore_finish(
     mut requests: Query<'_, '_, (Entity, &'static mut RestorePhase), (ActiveRoot, With<Restore>)>,
-    mut io: Io,
+    mut commands: Commands,
     results: Results,
 ) {
     for (entity, mut phase) in &mut requests {
@@ -425,7 +429,7 @@ fn restore_finish(
                 .is_some()
         {
             *phase = RestorePhase::Done;
-            io.commands.entity(entity).insert(Completed(Ok(0)));
+            commands.entity(entity).insert(Completed(Ok(0)));
         }
     }
 }

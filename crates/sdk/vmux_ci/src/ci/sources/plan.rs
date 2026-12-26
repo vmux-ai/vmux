@@ -7,7 +7,9 @@ use bevy_app::{App, Update};
 use bevy_ecs::prelude::*;
 use serde_json::Value;
 
-use super::super::{Completed, Context, EnvText, Io, LatestRead, ReadFilter, ReadRow, Sequence};
+use super::super::{
+    Completed, Context, EnvText, IoEmit, IoRequest, LatestRead, ReadFilter, ReadRow, Sequence,
+};
 use super::{FactsSlot, Inputs, ListedSlot, PrintSlot, SourceStep};
 use crate::ci::io::fs::{
     Bytes, CapturedSources, Location, Print, Publish, ReadFile, SourceFacts, Written,
@@ -62,16 +64,17 @@ struct ConfigurationSlot;
 
 fn inputs_start(
     mut requests: Query<'_, '_, CiStepInvocation, (ActiveRoot, Without<Inputs>)>,
-    mut io: Io,
+    mut commands: Commands,
 ) {
     for mut step in &mut requests {
         if !(step.invocation.command == "dx.ci.cache-inputs") {
             continue;
         }
-        let partition = match EnvText::try_from((&step.settings.0, "VMUX_CACHE_PARTITION")) {
+        let (entity, env, scope) = (step.entity, &step.settings.0, step.context.clone());
+        let partition = match EnvText::try_from((env, "VMUX_CACHE_PARTITION")) {
             Ok(value) => value.0,
             Err(error) => {
-                io.fail(step.entity, error);
+                commands.entity(entity).insert(Completed::from(error));
                 continue;
             }
         };
@@ -79,88 +82,71 @@ fn inputs_start(
             .bytes()
             .all(|byte| byte.is_ascii_alphanumeric() || b"_-".contains(&byte))
         {
-            io.fail(step.entity, "Invalid CI cache partition");
+            commands
+                .entity(entity)
+                .insert(Completed::from("Invalid CI cache partition"));
             continue;
         }
-        let workspace = step
-            .settings
-            .0
+        let workspace = env
             .get("VMUX_CACHE_WORKSPACE")
             .and_then(OsStr::to_str)
             .filter(|value| !value.is_empty())
             .unwrap_or(".")
             .to_owned();
-        let manifest_scope = match Context::try_from((step.context, workspace.as_str())) {
+        let manifest_scope = match Context::try_from((&scope, workspace.as_str())) {
             Ok(value) => value,
             Err(error) => {
-                io.fail(step.entity, error);
+                commands.entity(entity).insert(Completed::from(error));
                 continue;
             }
         };
-        let scope = step.context.clone();
-        let target = step
-            .settings
-            .0
+        let target = env
             .get("VMUX_CACHE_TARGET")
             .map(PathBuf::from)
             .unwrap_or_else(|| PathBuf::from("target"));
         if let Err(error) = Location::new(&scope.root, target.clone()).resolve() {
-            io.fail(step.entity, error);
+            commands.entity(entity).insert(Completed::from(error));
             continue;
         }
-        io.request(
-            step.entity,
-            &mut step.sequence,
-            ReadFile {
-                location: Location::new(&manifest_scope.root, "Cargo.toml"),
-                limit: 1024 * 1024,
-            },
-            WorkspaceManifestSlot,
-        );
-        io.request(
-            step.entity,
-            &mut step.sequence,
-            Capture::git(&scope.root, &step.settings.0, &["ls-files", "-z"]),
-            ListedSlot,
-        );
         let manifest_path = manifest_scope.root.join("Cargo.toml");
         let Some(manifest_path) = manifest_path.to_str() else {
-            io.fail(step.entity, "Cargo manifest path must be UTF-8");
+            commands
+                .entity(entity)
+                .insert(Completed::from("Cargo manifest path must be UTF-8"));
             continue;
         };
-        io.request(
-            step.entity,
-            &mut step.sequence,
-            Capture::process(
-                &scope.root,
-                &step.settings.0,
-                "cargo",
-                &[
-                    "metadata",
-                    "--locked",
-                    "--no-deps",
-                    "--format-version=1",
-                    "--manifest-path",
-                    manifest_path,
-                ],
-            ),
-            MetadataSlot,
-        );
-        io.request(
-            step.entity,
-            &mut step.sequence,
-            Capture::process(&scope.root, &step.settings.0, "rustc", &["-vV"]),
-            CompilerSlot,
-        );
-        io.commands.entity(step.entity).insert((
-            Inputs {
-                partition,
-                workspace,
-                target,
-                scope_root: scope.root,
-            },
-            InputPhase::Probes,
-        ));
+        let manifest_job = ReadFile {
+            location: Location::new(&manifest_scope.root, "Cargo.toml"),
+            limit: 1024 * 1024,
+        };
+        let meta_args = [
+            "metadata",
+            "--locked",
+            "--no-deps",
+            "--format-version=1",
+            "--manifest-path",
+            manifest_path,
+        ];
+        let seq = &mut *step.sequence;
+        let listed = Capture::git(&scope.root, env, &["ls-files", "-z"]);
+        let meta = Capture::process(&scope.root, env, "cargo", &meta_args);
+        let compiler = Capture::process(&scope.root, env, "rustc", &["-vV"]);
+        commands.spawn(IoRequest::from((
+            entity,
+            &mut *seq,
+            manifest_job,
+            WorkspaceManifestSlot,
+        )));
+        commands.spawn(IoRequest::from((entity, &mut *seq, listed, ListedSlot)));
+        commands.spawn(IoRequest::from((entity, &mut *seq, meta, MetadataSlot)));
+        commands.spawn(IoRequest::from((entity, &mut *seq, compiler, CompilerSlot)));
+        let inputs = Inputs {
+            partition,
+            workspace,
+            target,
+            scope_root: scope.root,
+        };
+        commands.entity(entity).insert((inputs, InputPhase::Probes));
     }
 }
 fn inputs_capture(
@@ -175,7 +161,7 @@ fn inputs_capture(
         ),
         ActiveRoot,
     >,
-    mut io: Io,
+    mut commands: Commands,
     results: Results,
 ) {
     for (entity, inputs, mut phase, mut sequence) in &mut requests {
@@ -191,7 +177,7 @@ fn inputs_capture(
         let mut paths = match listed {
             Ok(value) => crate::ci::sources::NullSeparatedPaths::from(value).0,
             Err(error) => {
-                io.fail(entity, error);
+                commands.entity(entity).insert(Completed::from(error));
                 continue;
             }
         };
@@ -206,7 +192,7 @@ fn inputs_capture(
         {
             Ok(value) => value,
             Err(error) => {
-                io.fail(entity, error);
+                commands.entity(entity).insert(Completed::from(error));
                 continue;
             }
         };
@@ -216,23 +202,23 @@ fn inputs_capture(
         let extra = match super::InputsManifests(&metadata).manifests(&scope) {
             Ok(value) => value,
             Err(error) => {
-                io.fail(entity, error);
+                commands.entity(entity).insert(Completed::from(error));
                 continue;
             }
         };
         paths.extend(extra);
         paths.sort();
         paths.dedup();
-        io.request(
+        commands.spawn(IoRequest::from((
             entity,
-            &mut sequence,
+            &mut *sequence,
             SourceFacts {
                 root: inputs.scope_root.clone(),
                 paths,
                 target: Some(inputs.target.clone()),
             },
             FactsSlot,
-        );
+        )));
         *phase = InputPhase::Facts;
     }
 }
@@ -250,7 +236,7 @@ fn inputs_encode(
         ),
         ActiveRoot,
     >,
-    mut io: Io,
+    mut commands: Commands,
     results: Results,
 ) {
     for (entity, inputs, settings, mut phase, mut sequence) in &mut requests {
@@ -272,7 +258,7 @@ fn inputs_encode(
         {
             Ok(metadata) => metadata,
             Err(error) => {
-                io.fail(entity, error);
+                commands.entity(entity).insert(Completed::from(error));
                 continue;
             }
         };
@@ -287,7 +273,7 @@ fn inputs_encode(
         {
             Ok(value) => value,
             Err(error) => {
-                io.fail(entity, error);
+                commands.entity(entity).insert(Completed::from(error));
                 continue;
             }
         };
@@ -300,7 +286,7 @@ fn inputs_encode(
         )) {
             Ok(value) => value,
             Err(error) => {
-                io.fail(entity, error);
+                commands.entity(entity).insert(Completed::from(error));
                 continue;
             }
         };
@@ -308,13 +294,15 @@ fn inputs_encode(
         let bytes = match serde_json::to_vec(&configuration) {
             Ok(value) => value,
             Err(error) => {
-                io.fail(entity, error.to_string());
+                commands
+                    .entity(entity)
+                    .insert(Completed::from(error.to_string()));
                 continue;
             }
         };
-        io.request(
+        commands.spawn(IoRequest::from((
             entity,
-            &mut sequence,
+            &mut *sequence,
             Publish {
                 location: Location::new(
                     &(Context {
@@ -327,14 +315,19 @@ fn inputs_encode(
                 executable: false,
             },
             ConfigurationSlot,
-        );
-        io.emit(entity, &mut sequence, Print(output), PrintSlot);
+        )));
+        commands.spawn(IoEmit::from((
+            entity,
+            &mut *sequence,
+            Print(output),
+            PrintSlot,
+        )));
         *phase = InputPhase::Publish;
     }
 }
 fn inputs_finish(
     mut requests: Query<'_, '_, (Entity, &'static mut InputPhase), (ActiveRoot, With<Inputs>)>,
-    mut io: Io,
+    mut commands: Commands,
     results: Results,
 ) {
     for (entity, mut phase) in &mut requests {
@@ -347,7 +340,7 @@ fn inputs_finish(
                 .is_some()
         {
             *phase = InputPhase::Printed;
-            io.commands.entity(entity).insert(Completed(Ok(0)));
+            commands.entity(entity).insert(Completed(Ok(0)));
         }
     }
 }

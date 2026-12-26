@@ -47,7 +47,7 @@ fn commit(
         Option<&TabWorktree>,
         Option<&CheckoutWorkDirectory>,
     )>,
-    leases: lease::Leases,
+    lease_owners: Query<&OperationTarget, With<lease::Checkout>>,
     mut effects: Effects,
 ) {
     for request in requests.read() {
@@ -77,7 +77,12 @@ fn commit(
             None => directory
                 .is_some_and(|directory| directory.0 == activation.execution_dir.to_string_lossy()),
         };
-        if !applied || checkout.is_some_and(|checkout| !leases.owns(checkout.0, request.operation))
+        if !applied
+            || checkout.is_some_and(|checkout| {
+                !lease_owners
+                    .get(checkout.0)
+                    .is_ok_and(|owner| owner.entity() == request.operation)
+            })
         {
             continue;
         }
@@ -181,7 +186,7 @@ fn finish_operations(
         Option<&RetainedReason>,
     )>,
     mut failures: MessageWriter<CheckoutFailed>,
-    leases: lease::Leases,
+    lease_owners: Query<&OperationTarget, With<lease::Checkout>>,
     mut effects: Effects,
 ) {
     for (
@@ -213,7 +218,9 @@ fn finish_operations(
         }
         if !attempted && !committed && !cleaned {
             if let Some(checkout) = checkout
-                && leases.owns(checkout.0, operation)
+                && lease_owners
+                    .get(checkout.0)
+                    .is_ok_and(|owner| owner.entity() == operation)
             {
                 effects
                     .commands

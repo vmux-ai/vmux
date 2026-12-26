@@ -2,7 +2,7 @@ use super::ActiveRoot;
 use std::ffi::OsString;
 use std::path::PathBuf;
 
-use super::{Completed, Context, ForwardArgs, Io, LatestRead, Sequence, Stage};
+use super::{Completed, Context, ForwardArgs, IoEmit, IoRequest, LatestRead, Sequence, Stage};
 use crate::ci::io::fs::{Print, Written};
 use crate::ci::io::process::{Capture, Captured, CapturedText};
 use bevy_app::{App, Update};
@@ -63,7 +63,7 @@ struct Finishing;
 
 fn start(
     requests: Query<'_, '_, (Entity, &'static CliInvocation), (ActiveRoot, Without<Sdk>)>,
-    mut io: Io,
+    mut commands: Commands,
 ) {
     for (entity, invocation) in &requests {
         if !(invocation.command == "dx.ci.sdk-test") {
@@ -71,18 +71,24 @@ fn start(
         }
         let arguments = ForwardArgs::from(invocation).0;
         let [suite] = arguments else {
-            io.fail(entity, "sdk-test requires one suite");
+            commands
+                .entity(entity)
+                .insert(Completed::from("sdk-test requires one suite"));
             continue;
         };
         let Some(suite) = suite.to_str() else {
-            io.fail(entity, "SDK suite must be UTF-8");
+            commands
+                .entity(entity)
+                .insert(Completed::from("SDK suite must be UTF-8"));
             continue;
         };
         if !Sdk::SUITES.contains(&suite) {
-            io.fail(entity, "Unknown SDK suite");
+            commands
+                .entity(entity)
+                .insert(Completed::from("Unknown SDK suite"));
             continue;
         }
-        io.commands.entity(entity).insert(Sdk {
+        commands.entity(entity).insert(Sdk {
             suite: suite.into(),
             commands: Vec::new(),
             graphs: Vec::new(),
@@ -103,7 +109,7 @@ fn configure_core(
         ),
         (ActiveRoot, Without<Configured>),
     >,
-    mut io: Io,
+    mut commands: Commands,
 ) {
     for (entity, context, settings, mut sdk) in &mut requests {
         if matches!(sdk.suite.as_str(), "test-sdk-framework" | "test-sdk-host") {
@@ -159,7 +165,7 @@ fn configure_core(
             ));
         }
         if sdk.suite != "test-framework" {
-            io.commands.entity(entity).insert(Configured);
+            commands.entity(entity).insert(Configured);
         }
     }
 }
@@ -176,7 +182,7 @@ fn configure_consumer(
         ),
         (ActiveRoot, Without<Configured>),
     >,
-    mut io: Io,
+    mut commands: Commands,
 ) {
     for (entity, context, settings, mut sdk) in &mut requests {
         for (suite, name, host) in [
@@ -193,7 +199,9 @@ fn configure_consumer(
             };
             let target = target.join(format!("sdk-{name}"));
             let Some(target) = target.to_str() else {
-                io.fail(entity, "SDK target must be UTF-8");
+                commands
+                    .entity(entity)
+                    .insert(Completed::from("SDK target must be UTF-8"));
                 break;
             };
             let cargo = settings
@@ -268,7 +276,7 @@ fn configure_consumer(
             let position = sdk.commands.len();
             sdk.graphs.push((position, host));
         }
-        io.commands.entity(entity).insert(Configured);
+        commands.entity(entity).insert(Configured);
     }
 }
 
@@ -285,7 +293,7 @@ fn advance(
         (ActiveRoot, With<Configured>, Without<Finishing>),
     >,
     captures: Query<super::ReadRow<Captured>, super::ReadFilter<ExecutionSlot>>,
-    mut io: Io,
+    mut commands: Commands,
 ) {
     for (entity, context, mut sdk, mut sequence) in &mut requests {
         if sdk.next > 0 {
@@ -295,10 +303,10 @@ fn advance(
             let text = match CapturedText::try_from(captured).map(|text| text.0) {
                 Ok(text) => text,
                 Err(error) => {
-                    io.fail(
-                        entity,
-                        format!("{error}\n{}", String::from_utf8_lossy(&captured.0.stdout)),
-                    );
+                    commands.entity(entity).insert(Completed::from(format!(
+                        "{error}\n{}",
+                        String::from_utf8_lossy(&captured.0.stdout)
+                    )));
                     continue;
                 }
             };
@@ -314,15 +322,20 @@ fn advance(
                 break;
             }
             if let Some(error) = invalid {
-                io.fail(entity, error);
+                commands.entity(entity).insert(Completed::from(error));
                 continue;
             }
             let mut output = captured.0.stdout.clone();
             output.extend(&captured.0.stderr);
-            io.emit(entity, &mut sequence, Print(output), PrintSlot);
+            commands.spawn(IoEmit::from((
+                entity,
+                &mut *sequence,
+                Print(output),
+                PrintSlot,
+            )));
         }
         if sdk.next == sdk.commands.len() {
-            io.commands.entity(entity).insert(Finishing);
+            commands.entity(entity).insert(Finishing);
             continue;
         }
         let (root, environment, program, arguments) = sdk.commands[sdk.next].clone();
@@ -333,7 +346,12 @@ fn advance(
             arguments,
             input: None,
         };
-        io.request(entity, &mut sequence, command, ExecutionSlot);
+        commands.spawn(IoRequest::from((
+            entity,
+            &mut *sequence,
+            command,
+            ExecutionSlot,
+        )));
         sdk.next += 1;
     }
 }
@@ -341,11 +359,11 @@ fn advance(
 fn finish(
     requests: Query<'_, '_, Entity, (ActiveRoot, With<Sdk>, With<Finishing>)>,
     prints: Query<super::ReadRow<Written>, super::ReadFilter<PrintSlot>>,
-    mut io: Io,
+    mut commands: Commands,
 ) {
     for entity in &requests {
         if LatestRead::from((&prints, entity)).0.is_some() {
-            io.commands.entity(entity).insert(Completed(Ok(0)));
+            commands.entity(entity).insert(Completed(Ok(0)));
         }
     }
 }

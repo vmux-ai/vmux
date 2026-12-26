@@ -5,7 +5,7 @@ use super::Mach;
 use super::SignTarget;
 use super::Signed;
 use super::Signing;
-use super::queries::Writer;
+use super::queries::{CaptureRequest, IoRequest};
 use super::state::Phase;
 use super::state::Purpose;
 use super::state::PurposeKind;
@@ -45,7 +45,7 @@ fn scan_signatures(
     started: Query<(), With<SignaturesStarted>>,
     entries: Query<super::queries::ReplyRow<DirectoryEntries>, With<super::state::Received>>,
     pending: Query<&super::state::Owner, super::queries::PendingFilter>,
-    mut io: Writer,
+    mut commands: Commands,
 ) {
     for (entity, scope, mut phase) in &mut requests {
         if *phase != Phase::SignScan || pending.iter().any(|owner| owner.0 == entity) {
@@ -71,24 +71,23 @@ fn scan_signatures(
                     && matches!(purpose, Purpose { kind: PurposeKind::Directory, entity: Some(id) } if *id == directory)
                 {
                     values = Some(&entries.0);
-                    io.commands.entity(receipt).despawn();
+                    commands.entity(receipt).despawn();
                     break;
                 }
             }
             let Some(values) = values else {
-                io.request(
+                commands.spawn(IoRequest::from((
                     entity,
                     Purpose::targeted(PurposeKind::Directory, directory),
                     ReadDirectory(path.0.clone()),
-                );
+                )));
                 continue;
             };
             for (path, metadata) in values {
                 if metadata.is_dir() {
-                    io.commands
-                        .spawn((Signing, Cwd(path.clone()), ChildOf(entity)));
+                    commands.spawn((Signing, Cwd(path.clone()), ChildOf(entity)));
                     if path.extension() == Some(OsStr::new("app")) {
-                        io.commands.spawn((
+                        commands.spawn((
                             SignTarget,
                             Cwd(path.clone()),
                             Identifier(None),
@@ -101,11 +100,10 @@ fn scan_signatures(
                         || path.parent() == Some(bundle.0.join("Contents/MacOS").as_path())
                             && path.file_name() != Some(OsStr::new(&desktop_bin)))
                 {
-                    io.commands
-                        .spawn((Mach, Cwd(path.clone()), ChildOf(entity)));
+                    commands.spawn((Mach, Cwd(path.clone()), ChildOf(entity)));
                 }
             }
-            io.commands.entity(directory).insert(Scanned);
+            commands.entity(directory).insert(Scanned);
         }
         if !started.contains(entity) && !found {
             for path in [
@@ -113,9 +111,9 @@ fn scan_signatures(
                 bundle.0.join("Contents/Library"),
                 bundle.0.join("Contents/MacOS"),
             ] {
-                io.commands.spawn((Signing, Cwd(path), ChildOf(entity)));
+                commands.spawn((Signing, Cwd(path), ChildOf(entity)));
             }
-            io.commands.entity(entity).insert(SignaturesStarted);
+            commands.entity(entity).insert(SignaturesStarted);
         } else if !remaining {
             *phase = Phase::SignInspect;
         }
@@ -132,7 +130,7 @@ fn inspect_signatures(
     files: Query<(Entity, &Cwd, &ChildOf), With<Mach>>,
     outputs: Query<super::queries::ReplyRow<ToolOutput>, With<super::state::Received>>,
     pending: Query<&super::state::Owner, super::queries::PendingFilter>,
-    mut io: Writer,
+    mut commands: Commands,
 ) {
     for (entity, scope, mut phase) in &mut requests {
         if *phase != Phase::SignInspect || pending.iter().any(|owner| owner.0 == entity) {
@@ -146,7 +144,9 @@ fn inspect_signatures(
         let product = match settings.0.product(&checkout.root) {
             Ok(product) => product,
             Err(error) => {
-                io.fail(entity, Failure::from_error(error));
+                commands
+                    .entity(entity)
+                    .insert(super::state::Failed(Failure::from_error(error)));
                 continue;
             }
         };
@@ -185,16 +185,16 @@ fn inspect_signatures(
                 } else {
                     None
                 };
-                io.commands.entity(*file).insert((
+                commands.entity(*file).insert((
                     SignTarget,
                     Identifier(identifier),
                     Order(if executable { 3000 } else { 0 }),
                 ));
             }
-            io.commands.entity(receipt).despawn();
+            commands.entity(receipt).despawn();
         }
         if inspected || files.iter().all(|(_, _, parent)| parent.parent() != entity) {
-            io.commands.spawn((
+            commands.spawn((
                 SignTarget,
                 Cwd(bundle
                     .0
@@ -203,7 +203,7 @@ fn inspect_signatures(
                 Order(1000),
                 ChildOf(entity),
             ));
-            io.commands.spawn((
+            commands.spawn((
                 SignTarget,
                 Cwd(bundle.0.clone()),
                 Identifier(None),
@@ -214,14 +214,14 @@ fn inspect_signatures(
         } else {
             for (file, path, parent) in &files {
                 if parent.parent() == entity {
-                    io.capture(
+                    commands.spawn(CaptureRequest::from((
                         entity,
                         Purpose::targeted(PurposeKind::Inspect, file),
                         checkout,
                         settings,
                         "file",
                         vec![path.0.clone().into_os_string()],
-                    );
+                    )));
                 }
             }
         }
@@ -237,7 +237,7 @@ fn sign(
     >,
     outputs: Query<super::queries::ReplyRow<ToolOutput>, With<super::state::Received>>,
     pending: Query<&super::state::Owner, super::queries::PendingFilter>,
-    mut io: Writer,
+    mut commands: Commands,
 ) {
     for (entity, scope, mut phase) in &mut requests {
         if *phase != Phase::Sign || pending.iter().any(|owner| owner.0 == entity) {
@@ -255,9 +255,9 @@ fn sign(
             else {
                 continue;
             };
-            io.commands.entity(*target).insert(Signed);
+            commands.entity(*target).insert(Signed);
             just_signed = Some(*target);
-            io.commands.entity(receipt).despawn();
+            commands.entity(receipt).despawn();
         }
         let mut next = None;
         for (target, path, identifier, order, parent) in &targets {
@@ -318,17 +318,19 @@ fn sign(
         })();
         match result {
             Ok(arguments) => {
-                io.capture(
+                commands.spawn(CaptureRequest::from((
                     entity,
                     Purpose::targeted(PurposeKind::Signature, target),
                     checkout,
                     settings,
                     "codesign",
                     arguments,
-                );
+                )));
             }
             Err(error) => {
-                io.fail(entity, Failure::from_error(error));
+                commands
+                    .entity(entity)
+                    .insert(super::state::Failed(Failure::from_error(error)));
             }
         }
     }

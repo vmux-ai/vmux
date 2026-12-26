@@ -7,7 +7,7 @@ use super::Manifest;
 use super::Title;
 use super::Version;
 use super::queries::Receipts;
-use super::queries::Writer;
+use super::queries::{CaptureRequest, IoRequest};
 use super::state::CargoPhase;
 use super::state::Optional;
 use super::state::Phase;
@@ -43,7 +43,7 @@ fn prepare_desktop(
     cargo: Query<&CargoPhase>,
     desktops: Query<&Desktop>,
     contexts: Query<CheckoutSettings>,
-    mut io: Writer,
+    mut commands: Commands,
 ) {
     for (entity, scope, mut phase) in &mut requests {
         if *phase != Phase::Start {
@@ -62,7 +62,11 @@ fn prepare_desktop(
             continue;
         };
         if !Host::IS_MACOS {
-            io.fail(entity, Failure::message("Desktop packaging requires macOS"));
+            commands
+                .entity(entity)
+                .insert(super::state::Failed(Failure::message(
+                    "Desktop packaging requires macOS",
+                )));
             continue;
         };
         let fast = settings.0.get("VMUX_CI_FAST_PACKAGE") == Some(OsStr::new("1"));
@@ -84,47 +88,49 @@ fn prepare_desktop(
                 || settings.0.get("IS_RELEASE_PR") == Some(OsStr::new("1"))
                 || !(event == Some(OsStr::new("pull_request")) || feature)
             {
-                io.fail(entity, Failure::message("Fast package mode requires a non-release pull request or verified feature preflight"));
+                commands.entity(entity).insert(super::state::Failed(Failure::message("Fast package mode requires a non-release pull request or verified feature preflight")));
                 continue;
             };
         }
-        io.commands.entity(entity).insert(Fast(fast));
-        io.request(
+        commands.entity(entity).insert(Fast(fast));
+        commands.spawn(IoRequest::from((
             entity,
             Purpose::new(PurposeKind::Metadata),
             ReadFile(checkout.root.join("Cargo.toml")),
-        );
+        )));
         let app_manifest = vmux_dx::project_config::DxProjectConfig::load(&checkout.root)
             .ok()
             .and_then(|config| config.targets.desktop.and_then(|d| d.manifest_path))
             .unwrap_or_else(|| "Cargo.toml".into());
-        io.request(
+        commands.spawn(IoRequest::from((
             entity,
             Purpose::new(PurposeKind::AppManifest),
             ReadFile(checkout.root.join(app_manifest)),
-        );
-        io.capture(
+        )));
+        commands.spawn(CaptureRequest::from((
             entity,
             Purpose::new(PurposeKind::Revision),
             checkout,
             settings,
             "git",
             vec!["rev-parse".into(), "--short=7".into(), "HEAD".into()],
-        );
-        let branch = io.capture(
-            entity,
-            Purpose::new(PurposeKind::Branch),
-            checkout,
-            settings,
-            "git",
-            vec![
-                "symbolic-ref".into(),
-                "--quiet".into(),
-                "--short".into(),
-                "HEAD".into(),
-            ],
-        );
-        io.commands.entity(branch).insert(Optional);
+        )));
+        let branch = commands
+            .spawn(CaptureRequest::from((
+                entity,
+                Purpose::new(PurposeKind::Branch),
+                checkout,
+                settings,
+                "git",
+                vec![
+                    "symbolic-ref".into(),
+                    "--quiet".into(),
+                    "--short".into(),
+                    "HEAD".into(),
+                ],
+            )))
+            .id();
+        commands.entity(branch).insert(Optional);
         *phase = Phase::Metadata;
     }
 }
@@ -135,7 +141,7 @@ fn configure_desktop(
     desktops: Query<&Desktop>,
     fast: Query<&Fast>,
     mut contexts: Query<(&Checkout, &mut Settings)>,
-    mut io: Writer,
+    mut commands: Commands,
 ) {
     for (entity, scope, mut phase) in &mut requests {
         if *phase != Phase::Metadata || receipts.pending.iter().any(|owner| owner.0 == entity) {
@@ -162,7 +168,7 @@ fn configure_desktop(
                     PurposeKind::Branch => {}
                     _ => continue,
                 }
-                io.commands.entity(receipt).despawn();
+                commands.entity(receipt).despawn();
             }
             let revision = revision.ok_or("Missing Git revision")?;
             if revision.len() != 7 || !revision.bytes().all(|byte| byte.is_ascii_hexdigit()) {
@@ -179,14 +185,14 @@ fn configure_desktop(
                             .get("workspace")
                             .and_then(|v| v.get("package")?.get("version")?.as_str())
                             .ok_or("Missing workspace version")?;
-                        io.commands.entity(entity).insert(Version(version.into()));
+                        commands.entity(entity).insert(Version(version.into()));
                     }
                     PurposeKind::AppManifest => {
-                        io.commands.entity(entity).insert(Manifest(table));
+                        commands.entity(entity).insert(Manifest(table));
                     }
                     _ => continue,
                 }
-                io.commands.entity(receipt).despawn();
+                commands.entity(receipt).despawn();
             }
             let is_fast = fast.get(entity).is_ok_and(|fast| fast.0);
             let labels = ConfiguredDesktopLabels::try_from((
@@ -200,18 +206,24 @@ fn configure_desktop(
             for (key, value) in labels.env {
                 settings.0.set(key, value);
             }
-            io.commands.entity(entity).insert((
+            commands.entity(entity).insert((
                 labels.name,
                 labels.identifier,
                 labels.title,
                 CleanupPhase::Start,
             ));
             let staging = Purpose::new(PurposeKind::Staging);
-            io.request(entity, staging, CreateDirectory(labels.release_dir));
+            commands.spawn(IoRequest::from((
+                entity,
+                staging,
+                CreateDirectory(labels.release_dir),
+            )));
             Ok(())
         })();
         if let Err(error) = result {
-            io.fail(entity, Failure::from_error(error));
+            commands
+                .entity(entity)
+                .insert(super::state::Failed(Failure::from_error(error)));
             continue;
         };
         *phase = Phase::Staging;

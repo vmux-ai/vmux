@@ -401,13 +401,17 @@ fn locate(
 fn materialize(
     records: Query<(Entity, &Cwd, &Record), (With<JournalFile>, With<Located>)>,
     repositories: Query<(Entity, &lease::CommonDirectory), With<lease::Repository>>,
-    leases: lease::Leases,
+    leases: Query<lease::LeaseRow, With<lease::Checkout>>,
     mut effects: Effects,
 ) {
     let mut accepted = std::collections::HashMap::new();
     let mut imported = std::collections::HashSet::new();
     for (file, journal, record) in &records {
-        if leases.find(&record.path).is_some() || !imported.insert(record.path.clone()) {
+        if lease::LeaseLookup::from((&leases, record.path.as_path()))
+            .0
+            .is_some()
+            || !imported.insert(record.path.clone())
+        {
             effects.commands.entity(file).remove::<Record>();
             continue;
         }

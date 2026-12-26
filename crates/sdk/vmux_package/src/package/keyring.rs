@@ -4,7 +4,7 @@ use super::Keys;
 use super::OriginalKeychain;
 use super::Password;
 use super::queries::Receipts;
-use super::queries::Writer;
+use super::queries::{CaptureRequest, IoRequest};
 use super::state::Phase;
 use super::state::Purpose;
 use super::state::PurposeKind;
@@ -43,7 +43,7 @@ fn create_keychain(
     contexts: Query<CheckoutSettings>,
     keys: Keys,
     passwords: Query<&Password>,
-    mut io: Writer,
+    mut commands: Commands,
 ) {
     let Receipts {
         outputs: _outputs,
@@ -71,7 +71,7 @@ fn create_keychain(
                         .decode(settings.0.required("APPLE_CERTIFICATE")?.as_encoded_bytes())?;
                     settings.0.required("APPLE_CERTIFICATE_PASSWORD")?;
                     settings.0.required("APPLE_SIGNING_IDENTITY")?;
-                    io.request(
+                    commands.spawn(IoRequest::from((
                         entity,
                         Purpose::new(PurposeKind::Provision),
                         Write {
@@ -79,13 +79,11 @@ fn create_keychain(
                             bytes: certificate,
                             mode: 0o600,
                         },
-                    );
+                    )));
                     let key_entity = keys
                         .entity(entity)
                         .ok_or("Missing signing keychain entity")?;
-                    io.commands
-                        .entity(key_entity)
-                        .insert(Keychain(path.clone()));
+                    commands.entity(key_entity).insert(Keychain(path.clone()));
                     *phase = Phase::KeychainConfigure;
                     Ok(vec![
                         "create-keychain".into(),
@@ -108,7 +106,7 @@ fn create_keychain(
         })();
         match result {
             Ok(arguments) => {
-                io.capture(
+                commands.spawn(CaptureRequest::from((
                     entity,
                     if *phase == Phase::KeychainConfirm {
                         Purpose::new(PurposeKind::Identity)
@@ -119,10 +117,12 @@ fn create_keychain(
                     settings,
                     "security",
                     arguments,
-                );
+                )));
             }
             Err(error) => {
-                io.fail(entity, Failure::from_error(error));
+                commands
+                    .entity(entity)
+                    .insert(super::state::Failed(Failure::from_error(error)));
             }
         }
     }
@@ -134,7 +134,7 @@ fn configure_keychain(
     contexts: Query<CheckoutSettings>,
     keys: Keys,
     passwords: Query<&Password>,
-    mut io: Writer,
+    mut commands: Commands,
 ) {
     let Receipts {
         outputs: _outputs,
@@ -201,7 +201,7 @@ fn configure_keychain(
         })();
         match result {
             Ok(arguments) => {
-                io.capture(
+                commands.spawn(CaptureRequest::from((
                     entity,
                     if *phase == Phase::KeychainConfirm {
                         Purpose::new(PurposeKind::Identity)
@@ -212,10 +212,12 @@ fn configure_keychain(
                     settings,
                     "security",
                     arguments,
-                );
+                )));
             }
             Err(error) => {
-                io.fail(entity, Failure::from_error(error));
+                commands
+                    .entity(entity)
+                    .insert(super::state::Failed(Failure::from_error(error)));
             }
         }
     }
@@ -228,7 +230,7 @@ fn activate_keychain(
     keys: Keys,
     passwords: Query<&Password>,
     originals: Query<(&OriginalKeychain, &Order, &ChildOf)>,
-    mut io: Writer,
+    mut commands: Commands,
 ) {
     let Receipts {
         outputs: _outputs,
@@ -277,7 +279,7 @@ fn activate_keychain(
         };
         match result {
             Ok(arguments) => {
-                io.capture(
+                commands.spawn(CaptureRequest::from((
                     entity,
                     if *phase == Phase::KeychainConfirm {
                         Purpose::new(PurposeKind::Identity)
@@ -288,10 +290,12 @@ fn activate_keychain(
                     settings,
                     "security",
                     arguments,
-                );
+                )));
             }
             Err(error) => {
-                io.fail(entity, Failure::from_error(error));
+                commands
+                    .entity(entity)
+                    .insert(super::state::Failed(Failure::from_error(error)));
             }
         }
     }
@@ -303,7 +307,7 @@ fn confirm_keychain(
     contexts: Query<CheckoutSettings>,
     keys: Keys,
     passwords: Query<&Password>,
-    mut io: Writer,
+    mut commands: Commands,
 ) {
     let Receipts {
         outputs, pending, ..
@@ -347,16 +351,15 @@ fn confirm_keychain(
                     .unwrap_or(OsStr::new(""))
                     .to_string_lossy();
                 if !String::from_utf8_lossy(&output.0.stdout).contains(&format!("\"{identity}\"")) {
-                    io.fail(
-                        entity,
-                        Failure::message(
+                    commands
+                        .entity(entity)
+                        .insert(super::state::Failed(Failure::message(
                             "APPLE_SIGNING_IDENTITY does not match the imported identity",
-                        ),
-                    );
+                        )));
                 } else {
                     *phase = Phase::Packager
                 };
-                io.commands.entity(receipt).despawn();
+                commands.entity(receipt).despawn();
             }
             if *phase == Phase::Packager {
                 continue;
@@ -370,7 +373,7 @@ fn confirm_keychain(
         }
         match result {
             Ok(arguments) => {
-                io.capture(
+                commands.spawn(CaptureRequest::from((
                     entity,
                     if *phase == Phase::KeychainConfirm {
                         Purpose::new(PurposeKind::Identity)
@@ -381,10 +384,12 @@ fn confirm_keychain(
                     settings,
                     "security",
                     arguments,
-                );
+                )));
             }
             Err(error) => {
-                io.fail(entity, Failure::from_error(error));
+                commands
+                    .entity(entity)
+                    .insert(super::state::Failed(Failure::from_error(error)));
             }
         }
     }

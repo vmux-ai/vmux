@@ -80,62 +80,6 @@ pub struct TraceRing {
 }
 
 #[derive(SystemParam)]
-struct TraceReader<'w, 's> {
-    ring: Single<'w, 's, &'static TraceRing>,
-    session: Single<'w, 's, &'static TraceSession>,
-}
-
-impl TraceReader<'_, '_> {
-    fn query(&self, filter: &TraceQuery) -> TracePage {
-        let needle = filter.search.trim().to_ascii_lowercase();
-        let limit = filter.effective_limit();
-        let mut matched = Vec::new();
-        for entry in self.ring.entries.iter().rev() {
-            if let Some(boundary) = filter.boundary
-                && entry.boundary != boundary
-            {
-                continue;
-            }
-            if let Some(entity) = filter.entity
-                && entry.entity != Some(entity)
-            {
-                continue;
-            }
-            if let Some(from_seq) = filter.from_seq
-                && entry.sequence < from_seq
-            {
-                continue;
-            }
-            if let Some(to_seq) = filter.to_seq
-                && entry.sequence > to_seq
-            {
-                continue;
-            }
-            if !needle.is_empty()
-                && !entry.type_name.to_ascii_lowercase().contains(&needle)
-                && !entry.short_name.to_ascii_lowercase().contains(&needle)
-                && !entry.summary.to_ascii_lowercase().contains(&needle)
-                && !entry.producer.to_ascii_lowercase().contains(&needle)
-                && !entry.consumer.to_ascii_lowercase().contains(&needle)
-            {
-                continue;
-            }
-            matched.push(entry.clone());
-            if matched.len() >= limit {
-                break;
-            }
-        }
-        TracePage {
-            recording: self.session.recording,
-            total_recorded: self.ring.total_recorded,
-            dropped_count: self.ring.dropped_count,
-            ring_bytes: self.ring.ring_bytes,
-            entries: matched,
-        }
-    }
-}
-
-#[derive(SystemParam)]
 struct TraceWriter<'w, 's> {
     session: Single<'w, 's, &'static mut TraceSession>,
     ring: Single<'w, 's, &'static mut TraceRing>,
@@ -315,26 +259,92 @@ fn tap_operations(
 
 fn handle_queries(
     mut requests: PopulatedMessageReader<InspectTraceQueryRequest>,
-    reader: TraceReader,
+    ring: Single<&TraceRing>,
+    session: Single<&TraceSession>,
     mut responses: MessageWriter<InspectTraceQueryResponse>,
 ) {
     for req in requests.read() {
+        let filter = &req.query;
+        let needle = filter.search.trim().to_ascii_lowercase();
+        let limit = filter.effective_limit();
+        let mut matched = Vec::new();
+        for entry in ring.entries.iter().rev() {
+            if filter.boundary.is_some_and(|b| entry.boundary != b)
+                || filter.entity.is_some_and(|e| entry.entity != Some(e))
+                || filter.from_seq.is_some_and(|s| entry.sequence < s)
+                || filter.to_seq.is_some_and(|s| entry.sequence > s)
+            {
+                continue;
+            }
+            if !needle.is_empty()
+                && !entry.type_name.to_ascii_lowercase().contains(&needle)
+                && !entry.short_name.to_ascii_lowercase().contains(&needle)
+                && !entry.summary.to_ascii_lowercase().contains(&needle)
+                && !entry.producer.to_ascii_lowercase().contains(&needle)
+                && !entry.consumer.to_ascii_lowercase().contains(&needle)
+            {
+                continue;
+            }
+            matched.push(entry.clone());
+            if matched.len() >= limit {
+                break;
+            }
+        }
         responses.write(InspectTraceQueryResponse {
             correlation_id: req.correlation_id,
-            page: reader.query(&req.query),
+            page: TracePage {
+                recording: session.recording,
+                total_recorded: ring.total_recorded,
+                dropped_count: ring.dropped_count,
+                ring_bytes: ring.ring_bytes,
+                entries: matched,
+            },
         });
     }
 }
 
 fn project_traces(
-    reader: TraceReader,
+    ring: Single<&TraceRing>,
+    session: Single<&TraceSession>,
     mut subs: Populated<(&InspectSubscription, &mut InspectProjection)>,
 ) {
     for (sub, mut projection) in &mut subs {
-        if !sub.dirty && !reader.session.recording {
+        if !sub.dirty && !session.recording {
             continue;
         }
-        let page = reader.query(&sub.trace_query);
+        let filter = &sub.trace_query;
+        let needle = filter.search.trim().to_ascii_lowercase();
+        let limit = filter.effective_limit();
+        let mut matched = Vec::new();
+        for entry in ring.entries.iter().rev() {
+            if filter.boundary.is_some_and(|b| entry.boundary != b)
+                || filter.entity.is_some_and(|e| entry.entity != Some(e))
+                || filter.from_seq.is_some_and(|s| entry.sequence < s)
+                || filter.to_seq.is_some_and(|s| entry.sequence > s)
+            {
+                continue;
+            }
+            if !needle.is_empty()
+                && !entry.type_name.to_ascii_lowercase().contains(&needle)
+                && !entry.short_name.to_ascii_lowercase().contains(&needle)
+                && !entry.summary.to_ascii_lowercase().contains(&needle)
+                && !entry.producer.to_ascii_lowercase().contains(&needle)
+                && !entry.consumer.to_ascii_lowercase().contains(&needle)
+            {
+                continue;
+            }
+            matched.push(entry.clone());
+            if matched.len() >= limit {
+                break;
+            }
+        }
+        let page = TracePage {
+            recording: session.recording,
+            total_recorded: ring.total_recorded,
+            dropped_count: ring.dropped_count,
+            ring_bytes: ring.ring_bytes,
+            entries: matched,
+        };
         if projection.trace != page {
             projection.trace = page;
             projection.revision = projection.revision.wrapping_add(1);

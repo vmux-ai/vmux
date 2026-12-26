@@ -38,40 +38,51 @@ pub(super) struct PollProcess {
     pub(super) exited: Option<&'static Exited>,
 }
 
-#[derive(SystemParam)]
-pub(super) struct ProcessOutput<'w, 's> {
-    pub(super) meta: Query<
-        'w,
-        's,
-        (
-            &'static ProcessRawOutput,
-            &'static mut ProcessDirectory,
-            &'static mut ProcessCommandStatus,
-            &'static mut ProcessRunCompletion,
-        ),
-    >,
-    pub(super) viewports: Query<'w, 's, &'static mut ProcessViewport>,
+type ProcessOutputMetaRow = (
+    &'static ProcessRawOutput,
+    &'static mut ProcessDirectory,
+    &'static mut ProcessCommandStatus,
+    &'static mut ProcessRunCompletion,
+);
+
+const MAX_PTY_CHUNKS_PER_POLL: usize = 64;
+
+#[derive(Clone, Copy)]
+struct DrainOutcome {
+    got_data: bool,
+    pty_closed: bool,
 }
 
-impl ProcessOutput<'_, '_> {
-    const MAX_PTY_CHUNKS_PER_POLL: usize = 64;
-
-    fn drain_chunks(
-        &mut self,
-        entity: Entity,
-        io: (&ProcessInput, &ProcessUpdates),
-        pty: &mut NativePty,
-        emulator: &mut TerminalEmulator,
-        exit: &mut ProcessExit,
-    ) -> (bool, bool) {
+impl
+    From<(
+        &mut Query<'_, '_, ProcessOutputMetaRow>,
+        Entity,
+        (&ProcessInput, &ProcessUpdates),
+        &mut NativePty,
+        &mut TerminalEmulator,
+        &mut ProcessExit,
+    )> for DrainOutcome
+{
+    fn from(
+        (meta, entity, (input, updates), pty, emulator, exit): (
+            &mut Query<'_, '_, ProcessOutputMetaRow>,
+            Entity,
+            (&ProcessInput, &ProcessUpdates),
+            &mut NativePty,
+            &mut TerminalEmulator,
+            &mut ProcessExit,
+        ),
+    ) -> Self {
         let Ok((raw_output, mut directory, mut command_status, mut run_completion)) =
-            self.meta.get_mut(entity)
+            meta.get_mut(entity)
         else {
-            return (false, false);
+            return Self {
+                got_data: false,
+                pty_closed: false,
+            };
         };
-        let (input, updates) = io;
         let (mut got_data, mut pty_closed, mut remaining, mut drained_after_exit) =
-            (false, false, Self::MAX_PTY_CHUNKS_PER_POLL, false);
+            (false, false, MAX_PTY_CHUNKS_PER_POLL, false);
         loop {
             if remaining == 0 {
                 if exit.code.is_none()
@@ -132,14 +143,18 @@ impl ProcessOutput<'_, '_> {
             }
             got_data = true;
         }
-        (got_data, pty_closed)
+        Self {
+            got_data,
+            pty_closed,
+        }
     }
 }
 
 #[derive(SystemParam)]
 pub(super) struct ProcessPoll<'w, 's> {
     pub(super) processes: Query<'w, 's, PollProcess>,
-    pub(super) output: ProcessOutput<'w, 's>,
+    pub(super) meta: Query<'w, 's, ProcessOutputMetaRow>,
+    pub(super) viewports: Query<'w, 's, &'static mut ProcessViewport>,
 }
 
 impl ProcessPoll<'_, '_> {
@@ -152,19 +167,23 @@ impl ProcessPoll<'_, '_> {
         };
         let pty = process.pty.0.get();
         let emulator = process.emulator.0.get();
-        let (got_data, pty_closed) = self.output.drain_chunks(
+        let DrainOutcome {
+            got_data,
+            pty_closed,
+        } = DrainOutcome::from((
+            &mut self.meta,
             entity,
             (process.input, process.updates),
-            pty,
-            emulator,
-            &mut process.exit,
-        );
+            &mut *pty,
+            &mut *emulator,
+            &mut *process.exit,
+        ));
         let in_copy_mode = process.copy_mode.state.is_some();
         if got_data {
             if !in_copy_mode {
                 process.selection.0 = None;
             }
-            if let Ok(mut viewport) = self.output.viewports.get_mut(entity) {
+            if let Ok(mut viewport) = self.viewports.get_mut(entity) {
                 viewport.output_dirty = true;
             }
             process.exit.drain_quiet_since = None;
@@ -178,7 +197,6 @@ impl ProcessPoll<'_, '_> {
         }
         let flush = pty_closed || process.exit.code.is_some();
         let output_delay = self
-            .output
             .viewports
             .get_mut(entity)
             .ok()
