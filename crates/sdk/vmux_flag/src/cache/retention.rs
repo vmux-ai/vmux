@@ -38,9 +38,10 @@ fn detect(
     definitions: Query<(Entity, &ChildOf, &Definition)>,
     data: RetentionData,
     stores: Query<(), (With<Ready>, Without<StoreFailure>)>,
-    now: Res<Now>,
+    now: Query<&Now>,
     mut commands: Commands,
 ) {
+    let now = now.single().map_or(0, |now| now.0);
     for (evaluation, owner, definition) in &definitions {
         let Ok((environment, revision, generation, lease, binding)) =
             data.providers.get(owner.parent())
@@ -50,7 +51,7 @@ fn detect(
         if !stores.contains(binding.store)
             || !lease.available
             || generation.0 != lease.generation
-            || now.0 >= lease.valid_until
+            || now >= lease.valid_until
         {
             continue;
         }
@@ -94,7 +95,7 @@ fn detect(
             Some(&snapshot),
             None,
             Retention::absent(),
-            now.0,
+            now,
         ) else {
             continue;
         };

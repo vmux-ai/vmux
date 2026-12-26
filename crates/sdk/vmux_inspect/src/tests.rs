@@ -1,4 +1,5 @@
 use bevy_app::App;
+use bevy_ecs::component::Mutable;
 use bevy_ecs::prelude::*;
 use bevy_ecs::reflect::{AppTypeRegistry, ReflectComponent, ReflectResource};
 use bevy_reflect::Reflect;
@@ -90,6 +91,16 @@ fn build_app() -> App {
     app
 }
 
+fn with_singleton_mut<T: Component<Mutability = Mutable>>(app: &mut App, f: impl FnOnce(&mut T)) {
+    let world = app.world_mut();
+    f(&mut world.query::<&mut T>().single_mut(world).unwrap());
+}
+
+fn read_singleton<T: Component, R>(app: &mut App, f: impl FnOnce(&T) -> R) -> R {
+    let world = app.world_mut();
+    f(world.query::<&T>().single(world).unwrap())
+}
+
 #[test]
 fn watchers_gate_stays_inactive_until_attached() {
     let mut app = build_app();
@@ -110,15 +121,18 @@ fn watchers_gate_stays_inactive_until_attached() {
         0
     );
 
-    app.world_mut().resource_mut::<InspectWatchers>().count += 1;
+    with_singleton_mut::<InspectWatchers>(&mut app, |w| w.count += 1);
     app.update();
     assert_eq!(
         app.world().get::<InspectProjection>(sub).unwrap().revision,
         1
     );
 
-    app.world_mut().resource_mut::<InspectWatchers>().count -= 1;
-    assert_eq!(app.world().resource::<InspectWatchers>().count, 0);
+    with_singleton_mut::<InspectWatchers>(&mut app, |w| w.count -= 1);
+    assert_eq!(
+        read_singleton::<InspectWatchers, _>(&mut app, |w| w.count),
+        0
+    );
 }
 
 #[test]
@@ -209,17 +223,19 @@ fn redaction_hides_sensitive_types_and_fields_while_allowing_safe_metadata() {
 #[test]
 fn plugin_graph_combines_profile_declared_plugins_and_feature_manifests() {
     let mut app = build_app();
-    app.world_mut().resource_mut::<PluginGraphCatalog>().entries = vec![DeclaredPlugin {
-        option: "layout",
-        feature: "layout",
-        compiled: true,
-        enabled: true,
-        plugins: &["vmux_layout::LayoutPlugin"],
-        presets: &["desktop"],
-        requires: &["ecs"],
-        source_file: "crates/product/vmux_app/src/plugin.rs",
-        source_line: 60,
-    }];
+    with_singleton_mut::<PluginGraphCatalog>(&mut app, |catalog| {
+        catalog.entries = vec![DeclaredPlugin {
+            option: "layout",
+            feature: "layout",
+            compiled: true,
+            enabled: true,
+            plugins: &["vmux_layout::LayoutPlugin"],
+            presets: &["desktop"],
+            requires: &["ecs"],
+            source_file: "crates/product/vmux_app/src/plugin.rs",
+            source_line: 60,
+        }];
+    });
 
     app.world_mut()
         .write_message(InspectGraphRequest { correlation_id: 7 });
@@ -438,7 +454,9 @@ fn trace_tap_is_idle_when_off_redacts_secrets_and_enforces_ring_bounds() {
         byte_size: 16,
     });
     app.update();
-    assert!(app.world().resource::<TraceRing>().entries.is_empty());
+    assert!(read_singleton::<TraceRing, _>(&mut app, |r| r
+        .entries
+        .is_empty()));
 
     app.world_mut().write_message(InspectTraceControlRequest {
         correlation_id: 1,
@@ -517,7 +535,7 @@ fn trace_tap_is_idle_when_off_redacts_secrets_and_enforces_ring_bounds() {
         .unwrap()
         .page;
     assert_eq!(
-        app.world().resource::<TraceRing>().entries.len(),
+        read_singleton::<TraceRing, _>(&mut app, |r| r.entries.len()),
         MAX_TRACE_ENTRIES
     );
     assert!(bounded.dropped_count >= 50);
@@ -554,9 +572,7 @@ fn mutation_refuses_release_mode_and_locked_session_with_audit_entries() {
         ))
         .id();
 
-    app.world_mut()
-        .resource_mut::<MutationPolicy>()
-        .build_enabled = false;
+    with_singleton_mut::<MutationPolicy>(&mut app, |p| p.build_enabled = false);
     app.world_mut()
         .write_message(InspectGraphRequest { correlation_id: 1 });
     app.world_mut().write_message(InspectMutationUnlockRequest {
@@ -613,9 +629,7 @@ fn mutation_refuses_release_mode_and_locked_session_with_audit_entries() {
     assert!(mutated.result.is_err());
     assert_eq!(app.world().get::<EditableCounter>(entity).unwrap().count, 1);
 
-    app.world_mut()
-        .resource_mut::<MutationPolicy>()
-        .build_enabled = true;
+    with_singleton_mut::<MutationPolicy>(&mut app, |p| p.build_enabled = true);
     app.world_mut()
         .write_message(InspectMutateComponentRequest {
             correlation_id: 4,
@@ -634,14 +648,13 @@ fn mutation_refuses_release_mode_and_locked_session_with_audit_entries() {
         .unwrap();
     assert!(locked_resp.result.is_err());
 
-    let audits: Vec<_> = app
-        .world()
-        .resource::<TraceRing>()
-        .entries
-        .iter()
-        .filter(|e| e.boundary == TraceBoundary::InspectorMutation)
-        .collect();
-    assert_eq!(audits.len(), 3);
+    let audits = read_singleton::<TraceRing, _>(&mut app, |r| {
+        r.entries
+            .iter()
+            .filter(|e| e.boundary == TraceBoundary::InspectorMutation)
+            .count()
+    });
+    assert_eq!(audits, 3);
 }
 
 #[test]
@@ -739,13 +752,12 @@ fn mutation_applies_reflected_edit_captures_snapshot_and_rolls_back() {
         10
     );
 
-    let audit_count = app
-        .world()
-        .resource::<TraceRing>()
-        .entries
-        .iter()
-        .filter(|e| e.boundary == TraceBoundary::InspectorMutation)
-        .count();
+    let audit_count = read_singleton::<TraceRing, _>(&mut app, |r| {
+        r.entries
+            .iter()
+            .filter(|e| e.boundary == TraceBoundary::InspectorMutation)
+            .count()
+    });
     assert_eq!(audit_count, 4);
 }
 
@@ -912,31 +924,22 @@ fn finalize_mutations_does_not_redeliver_prior_snapshot_captured_messages() {
 
 #[derive(Component)]
 struct PublicNoteExtra;
-
 #[derive(Component)]
 struct Alpha1;
-
 #[derive(Component)]
 struct Alpha2;
-
 #[derive(Component)]
 struct Alpha3;
-
 #[derive(Component)]
 struct Alpha4;
-
 #[derive(Component)]
 struct Alpha5;
-
 #[derive(Component)]
 struct Alpha6;
-
 #[derive(Component)]
 struct Alpha7;
-
 #[derive(Component)]
 struct Alpha8;
-
 #[derive(Component)]
 struct ZetaMarker;
 

@@ -275,9 +275,11 @@ mod tests {
             .query_filtered::<Entity, With<Live>>()
             .single(restored.app.world())
             .unwrap();
-        restored
-            .app
-            .insert_resource(vmux_flag::OverridePolicy::development());
+        let world = restored.app.world_mut();
+        *world
+            .query::<&mut vmux_flag::OverridePolicy>()
+            .single_mut(world)
+            .unwrap() = vmux_flag::OverridePolicy::development();
         restored
             .app
             .world_mut()

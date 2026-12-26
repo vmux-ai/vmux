@@ -143,11 +143,11 @@ impl RemoteSender<'_, '_> {
 }
 
 fn discover_service_runtime(
-    watchers: Res<InspectWatchers>,
+    watchers: Query<&InspectWatchers>,
     mut probe: ResMut<ServiceProbeState>,
     mut sender: RemoteSender,
 ) {
-    if watchers.count == 0 {
+    if watchers.single().map_or(0, |w| w.count) == 0 {
         probe.probed = false;
         return;
     }
@@ -338,13 +338,14 @@ fn receive_remote_responses(
 fn reap_orphaned_operations(
     pending: Query<(Entity, &RemoteInspectOperation)>,
     sessions: Query<&InspectorSession>,
-    watchers: Res<InspectWatchers>,
+    watchers: Query<&InspectWatchers>,
     probe: Res<ServiceProbeState>,
     mut commands: Commands,
 ) {
+    let watcher_count = watchers.single().map_or(0, |w| w.count);
     for (op_entity, op) in &pending {
         let Some(page) = op.page else {
-            if watchers.count == 0 || op.generation != probe.probe_generation {
+            if watcher_count == 0 || op.generation != probe.probe_generation {
                 commands.entity(op_entity).try_despawn();
             }
             continue;

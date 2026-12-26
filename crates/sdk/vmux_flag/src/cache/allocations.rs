@@ -82,9 +82,12 @@ fn prepare_assignment(
     operations: Query<(Entity, &ChildOf, &Assign), Without<Plan>>,
     stores: Query<(), (With<Ready>, Without<Writing>, Without<StoreFailure>)>,
     stored: Stored,
-    limits: Res<CacheLimits>,
+    limits: Query<&CacheLimits>,
     mut commands: Commands,
 ) {
+    let Ok(limits) = limits.single() else {
+        return;
+    };
     for (entity, owner, assign) in &operations {
         let store = owner.parent();
         if !stores.contains(store) {

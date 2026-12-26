@@ -63,7 +63,6 @@ impl bevy_app::Plugin for CachePlugin {
             .add_message::<SaveSnapshot>()
             .add_message::<SaveAssignment>()
             .add_message::<RetireAssignments>()
-            .init_resource::<CacheLimits>()
             .add_message::<Accepted>()
             .add_message::<RetentionAccepted>()
             .add_message::<RetentionCleared>()
@@ -105,6 +104,10 @@ impl bevy_app::Plugin for CachePlugin {
                 allocations::AllocationsPlugin,
                 journal::JournalPlugin,
             ));
+        let world = app.world_mut();
+        if world.query::<&CacheLimits>().iter(world).next().is_none() {
+            world.spawn((Name::new("Flag cache limits"), CacheLimits::default()));
+        }
         #[cfg(feature = "http")]
         app.add_plugins((reclaim::ReclaimPlugin, reclaim_commit::ReclaimCommitPlugin));
     }
@@ -184,7 +187,7 @@ pub struct SaveAssignment {
     pub assignment: Assignment,
 }
 
-#[derive(Resource)]
+#[derive(Component)]
 pub struct CacheLimits {
     pub assignment_count: usize,
     pub assignment_bytes: usize,

@@ -7,7 +7,7 @@ use serde::{Deserialize, Serialize};
 use crate::model::FlagValue;
 
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(feature = "ecs", derive(Resource))]
+#[cfg_attr(feature = "ecs", derive(Component))]
 pub struct FlagCloudSnapshot {
     pub revision: u64,
     pub rules: BTreeMap<String, CloudFlagRule>,

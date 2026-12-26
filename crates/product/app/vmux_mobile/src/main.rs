@@ -58,9 +58,9 @@ impl Plugin for MobilePlugin {
         app.world_mut().spawn((
             bevy_ecs::name::Name::new("Mobile runtime"),
             vmux_inspect::RuntimeIdentity::local_mobile(),
+            vmux_inspect::MobileInspectOptIn { enabled: false },
         ));
-        app.insert_resource(vmux_inspect::MobileInspectOptIn { enabled: false })
-            .add_message::<InstallWindowWake>()
+        app.add_message::<InstallWindowWake>()
             .add_plugins((
                 vmux_ecs::ErrorHandlerPlugin::custom(|mut error, ctx| {
                     if let Some(payload) = error.take_payload() {

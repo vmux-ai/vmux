@@ -15,9 +15,7 @@ pub struct RuntimePlugin;
 
 impl bevy_app::Plugin for RuntimePlugin {
     fn build(&self, app: &mut App) {
-        app.init_resource::<Now>()
-            .init_resource::<OverridePolicy>()
-            .add_message::<Tick>()
+        app.add_message::<Tick>()
             .add_message::<Receive>()
             .add_message::<SnapshotAccepted>()
             .add_message::<RefreshFailed>()
@@ -43,6 +41,18 @@ impl bevy_app::Plugin for RuntimePlugin {
                 Update,
                 (install, ApplyDeferred).chain().in_set(Set::Publish),
             );
+        let world = app.world_mut();
+        if world.query::<&Now>().iter(world).next().is_none() {
+            world.spawn((Name::new("Flag clock"), Now::default()));
+        }
+        if world
+            .query::<&OverridePolicy>()
+            .iter(world)
+            .next()
+            .is_none()
+        {
+            world.spawn((Name::new("Flag override policy"), OverridePolicy::default()));
+        }
     }
 }
 
@@ -166,7 +176,7 @@ pub struct Decided {
 #[derive(Component)]
 pub struct DevelopmentOverride(pub Value);
 
-#[derive(Resource, Default)]
+#[derive(Component, Default)]
 pub struct OverridePolicy {
     pub(crate) allowed: bool,
 }
@@ -202,10 +212,10 @@ pub(crate) struct Lease {
 #[derive(Component)]
 struct Published;
 
-#[derive(Resource, Default)]
+#[derive(Component, Default)]
 pub struct Now(pub u64);
 
-fn advance(mut ticks: MessageReader<Tick>, mut now: ResMut<Now>) {
+fn advance(mut ticks: MessageReader<Tick>, mut now: Single<&mut Now>) {
     for tick in ticks.read() {
         now.0 = now.0.max(tick.0);
     }
@@ -215,7 +225,7 @@ fn accept(
     mut input: MessageReader<Receive>,
     mut providers: Query<(&Name, &mut Revision, &Generation, &mut Lease), With<Provider>>,
     values: Query<(Entity, &Name, &ChildOf), With<Published>>,
-    now: Res<Now>,
+    now: Single<&Now>,
     mut receipts: MessageWriter<SnapshotAccepted>,
     mut commands: Commands,
 ) {
@@ -302,7 +312,7 @@ fn fail(
     }
 }
 
-fn expire(mut providers: Query<(&Generation, &mut Lease), With<Provider>>, now: Res<Now>) {
+fn expire(mut providers: Query<(&Generation, &mut Lease), With<Provider>>, now: Single<&Now>) {
     for (generation, mut lease) in &mut providers {
         if now.0 >= lease.valid_until || generation.0 != lease.generation {
             lease.available = false;
@@ -324,8 +334,8 @@ fn evaluate(
         Without<Provider>,
     >,
     bindings: Bindings,
-    now: Res<Now>,
-    overrides: Res<OverridePolicy>,
+    now: Single<&Now>,
+    overrides: Single<&OverridePolicy>,
     mut commands: Commands,
 ) {
     for (entity, owner, definition, retained, development_override) in &definitions {
@@ -365,11 +375,10 @@ fn evaluate(
             OfflinePolicy::Default => Retention::absent(),
             OfflinePolicy::RetainOff => retained.copied().unwrap_or(Retention::restoring()),
         };
-        let development_override = if overrides.allowed {
-            development_override.map(|value| &value.0)
-        } else {
-            None
-        };
+        let development_override = overrides
+            .allowed
+            .then(|| development_override.map(|value| &value.0))
+            .flatten();
         match declaration.decide(
             context,
             configuration,

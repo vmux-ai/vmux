@@ -316,8 +316,10 @@ fn settings_flags_panel_toggles_and_resets_live() {
     assert_eq!(alpha_after.value, FlagRowValue::Bool(false));
     assert_eq!(alpha_after.source, FlagRowSource::Default);
     assert!(
-        !app.world()
-            .resource::<FlagLocalOverrides>()
+        !app.world_mut()
+            .query::<&FlagLocalOverrides>()
+            .single(app.world())
+            .unwrap()
             .0
             .contains_key("labs.alpha")
     );
@@ -326,8 +328,11 @@ fn settings_flags_panel_toggles_and_resets_live() {
 #[test]
 fn env_override_locks_ui_and_beats_local_override() {
     let (mut app, page) = flags_app();
-    app.world_mut()
-        .resource_mut::<FlagEnvOverrides>()
+    let world = app.world_mut();
+    world
+        .query::<&mut FlagEnvOverrides>()
+        .single_mut(world)
+        .unwrap()
         .0
         .insert("labs.env_locked".to_string(), FlagValue::Bool(true));
     register_flag(
@@ -376,14 +381,19 @@ fn env_override_locks_ui_and_beats_local_override() {
     app.update();
 
     assert!(
-        !app.world()
-            .resource::<FlagLocalOverrides>()
+        !app.world_mut()
+            .query::<&FlagLocalOverrides>()
+            .single(app.world())
+            .unwrap()
             .0
             .contains_key("labs.env_locked")
     );
 
-    app.world_mut()
-        .resource_mut::<FlagLocalOverrides>()
+    let world = app.world_mut();
+    world
+        .query::<&mut FlagLocalOverrides>()
+        .single_mut(world)
+        .unwrap()
         .0
         .insert("labs.env_locked".to_string(), FlagValue::Bool(false));
     app.update();
@@ -402,8 +412,11 @@ fn env_override_locks_ui_and_beats_local_override() {
 fn mcp_flags_tools_list_and_override_reactively() {
     let (mut app, page) = flags_app();
     app.add_plugins((ToolRegistryPlugin, SettingToolPlugin));
-    app.world_mut()
-        .resource_mut::<FlagEnvOverrides>()
+    let world = app.world_mut();
+    world
+        .query::<&mut FlagEnvOverrides>()
+        .single_mut(world)
+        .unwrap()
         .0
         .insert("labs.locked".to_string(), FlagValue::Bool(true));
     register_flag(

@@ -73,17 +73,16 @@ pub enum FlagSet {
 }
 
 #[cfg(feature = "ecs")]
+#[derive(Component)]
+struct FlagRuntime;
+
+#[cfg(feature = "ecs")]
 pub struct FlagPlugin;
 
 #[cfg(feature = "ecs")]
 impl Plugin for FlagPlugin {
     fn build(&self, app: &mut App) {
-        app.init_resource::<FlagEnvOverrides>()
-            .init_resource::<FlagLocalOverrides>()
-            .init_resource::<FlagCloudSnapshot>()
-            .init_resource::<FlagContext>()
-            .init_resource::<FlagIndex>()
-            .init_resource::<model::LocalOverrideDirty>()
+        app.init_resource::<FlagIndex>()
             .add_message::<RegisterFlagRequest>()
             .add_message::<SetLocalFlagOverrideRequest>()
             .add_message::<ClearLocalFlagOverrideRequest>()
@@ -111,6 +110,55 @@ impl Plugin for FlagPlugin {
                 lifecycle::FlagLifecyclePlugin,
                 evaluation::FlagEvaluationPlugin,
             ));
+        let world = app.world_mut();
+        let runtime = world
+            .query_filtered::<Entity, With<FlagRuntime>>()
+            .iter(world)
+            .next()
+            .unwrap_or_else(|| world.spawn((Name::new("Flag runtime"), FlagRuntime)).id());
+        if world
+            .query::<&FlagEnvOverrides>()
+            .iter(world)
+            .next()
+            .is_none()
+        {
+            world
+                .entity_mut(runtime)
+                .insert(FlagEnvOverrides::default());
+        }
+        if world
+            .query::<&FlagLocalOverrides>()
+            .iter(world)
+            .next()
+            .is_none()
+        {
+            world
+                .entity_mut(runtime)
+                .insert(FlagLocalOverrides::default());
+        }
+        if world
+            .query::<&FlagCloudSnapshot>()
+            .iter(world)
+            .next()
+            .is_none()
+        {
+            world
+                .entity_mut(runtime)
+                .insert(FlagCloudSnapshot::default());
+        }
+        if world.query::<&FlagContext>().iter(world).next().is_none() {
+            world.entity_mut(runtime).insert(FlagContext::default());
+        }
+        if world
+            .query::<&model::LocalOverrideDirty>()
+            .iter(world)
+            .next()
+            .is_none()
+        {
+            world
+                .entity_mut(runtime)
+                .insert(model::LocalOverrideDirty::default());
+        }
         #[cfg(feature = "sync")]
         app.add_plugins(FlagOverrideSyncPlugin);
     }

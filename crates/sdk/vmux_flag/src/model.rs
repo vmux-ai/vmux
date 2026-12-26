@@ -396,7 +396,7 @@ impl fmt::Display for FlagParseError {
 impl Error for FlagParseError {}
 
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(feature = "ecs", derive(Resource))]
+#[cfg_attr(feature = "ecs", derive(Component))]
 pub struct FlagEnvOverrides(pub BTreeMap<String, FlagValue>);
 
 impl TryFrom<&str> for FlagEnvOverrides {
@@ -443,7 +443,7 @@ impl TryFrom<&str> for FlagEnvOverrides {
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(feature = "ecs", derive(Resource))]
+#[cfg_attr(feature = "ecs", derive(Component))]
 pub struct FlagLocalOverrides(pub BTreeMap<String, FlagValue>);
 
 #[cfg(feature = "sync")]
@@ -511,11 +511,11 @@ impl TryFrom<&FlagLocalOverrides> for String {
 }
 
 #[cfg(feature = "ecs")]
-#[derive(Resource, Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[derive(Component, Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub(crate) struct LocalOverrideDirty(pub(crate) bool);
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(feature = "ecs", derive(Resource))]
+#[cfg_attr(feature = "ecs", derive(Component))]
 pub struct FlagContext {
     pub attributes: BTreeMap<String, String>,
 }

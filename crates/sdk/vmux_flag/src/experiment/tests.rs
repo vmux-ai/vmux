@@ -252,10 +252,14 @@ fn assignment_capacity_preserves_live_retention_and_retirement_recovers_only_ina
     let directory = tempfile::tempdir().unwrap();
     let path = directory.path().join("flags.json");
     let mut fixture = Fixture::new(&path);
-    fixture.app.insert_resource(crate::cache::CacheLimits {
+    let world = fixture.app.world_mut();
+    *world
+        .query::<&mut crate::cache::CacheLimits>()
+        .single_mut(world)
+        .unwrap() = crate::cache::CacheLimits {
         assignment_count: 1,
         assignment_bytes: 65536,
-    });
+    };
     fixture.receive(1, "generation-a", "alpha");
     fixture.settle("alpha", 1);
     fixture.receive(2, "generation-b", "beta");

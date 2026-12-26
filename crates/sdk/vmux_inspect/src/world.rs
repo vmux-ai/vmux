@@ -62,7 +62,9 @@ impl Command for WorldProbe {
             .collect();
         let active_watchers = self.0
             && world
-                .get_resource::<InspectWatchers>()
+                .query::<&InspectWatchers>()
+                .iter(world)
+                .next()
                 .is_some_and(|w| w.count > 0);
         let dirty_subs: Vec<_> = if active_watchers {
             world

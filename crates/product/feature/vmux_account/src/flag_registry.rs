@@ -79,7 +79,10 @@ impl Plugin for FlagRegistryPlugin {
     }
 }
 
-fn seed_context(mut context: ResMut<FlagContext>) {
+fn seed_context(mut contexts: Query<&mut FlagContext>) {
+    let Ok(mut context) = contexts.single_mut() else {
+        return;
+    };
     if !context.attributes.contains_key(CONTEXT_APP_VERSION) {
         context.attributes.insert(
             CONTEXT_APP_VERSION.to_string(),
@@ -103,10 +106,13 @@ fn sync_installation_context(
             Changed<vmux_flag::flag::Context>,
         ),
     >,
-    mut flag_context: ResMut<FlagContext>,
+    mut flag_contexts: Query<&mut FlagContext>,
     mut synced: ResMut<SyncedContextKeys>,
 ) {
     let Ok(context) = scopes.single() else {
+        return;
+    };
+    let Ok(mut flag_context) = flag_contexts.single_mut() else {
         return;
     };
     let read_string =
@@ -173,11 +179,14 @@ fn bridge_release_flags(
             Changed<vmux_flag::flag::Decision<vmux_flag::flag::Value>>,
         ),
     >,
-    mut snapshot: ResMut<FlagCloudSnapshot>,
+    mut snapshots: Query<&mut FlagCloudSnapshot>,
     mut set_local: MessageWriter<SetLocalFlagOverrideRequest>,
     mut clear_local: MessageWriter<ClearLocalFlagOverrideRequest>,
     mut commands: Commands,
 ) {
+    let Ok(mut snapshot) = snapshots.single_mut() else {
+        return;
+    };
     for (entity, name, decision, had_cloud, had_local) in &changed {
         let key = name.as_str();
         let Ok(value) = FlagValue::try_from(&decision.value) else {
@@ -244,10 +253,13 @@ fn clear_failed_bridges(
             Or<(With<BridgedCloud>, With<BridgedLocal>)>,
         ),
     >,
-    mut snapshot: ResMut<FlagCloudSnapshot>,
+    mut snapshots: Query<&mut FlagCloudSnapshot>,
     mut clear_local: MessageWriter<ClearLocalFlagOverrideRequest>,
     mut commands: Commands,
 ) {
+    let Ok(mut snapshot) = snapshots.single_mut() else {
+        return;
+    };
     for (entity, name, had_cloud, had_local) in &cleared {
         let key = name.as_str();
         if had_local {

@@ -77,7 +77,8 @@ fn account_flags_register_and_follow_env_over_local_over_cloud_over_default_prec
         ))
     );
 
-    let context = app.world().resource::<FlagContext>();
+    let world = app.world_mut();
+    let context = world.query::<&FlagContext>().single(world).unwrap().clone();
     assert!(context.attributes.contains_key(CONTEXT_APP_VERSION));
     assert!(context.attributes.contains_key(CONTEXT_BUILD_PROFILE));
 
@@ -133,7 +134,11 @@ fn account_flags_register_and_follow_env_over_local_over_cloud_over_default_prec
 
     let env_overrides = FlagEnvOverrides::try_from("account.cloud=true,profile.sync=0")
         .expect("parse account env overrides");
-    *app.world_mut().resource_mut::<FlagEnvOverrides>() = env_overrides;
+    let world = app.world_mut();
+    *world
+        .query::<&mut FlagEnvOverrides>()
+        .single_mut(world)
+        .unwrap() = env_overrides;
     app.update();
 
     assert_eq!(
@@ -145,7 +150,13 @@ fn account_flags_register_and_follow_env_over_local_over_cloud_over_default_prec
         (false, Some(FlagSource::Env), None)
     );
 
-    app.world_mut().resource_mut::<FlagEnvOverrides>().0.clear();
+    let world = app.world_mut();
+    world
+        .query::<&mut FlagEnvOverrides>()
+        .single_mut(world)
+        .unwrap()
+        .0
+        .clear();
     app.update();
 
     assert_eq!(
@@ -233,7 +244,8 @@ fn account_cloud_targeting_and_identity_bucketing_recompute_reactively() {
     for idx in 0..200 {
         let installation = format!("install-{idx}");
         {
-            let mut ctx = app.world_mut().resource_mut::<FlagContext>();
+            let world = app.world_mut();
+            let mut ctx = world.query::<&mut FlagContext>().single_mut(world).unwrap();
             ctx.attributes.remove(CONTEXT_PLAN);
             ctx.attributes.remove(CONTEXT_ACCOUNT_ID);
             ctx.attributes
@@ -288,8 +300,11 @@ fn account_cloud_targeting_and_identity_bucketing_recompute_reactively() {
             )]),
         }));
     for installation in &bucket_25 {
-        app.world_mut()
-            .resource_mut::<FlagContext>()
+        let world = app.world_mut();
+        world
+            .query::<&mut FlagContext>()
+            .single_mut(world)
+            .unwrap()
             .attributes
             .insert(CONTEXT_INSTALLATION_ID.to_string(), installation.clone());
         app.update();
@@ -300,7 +315,8 @@ fn account_cloud_targeting_and_identity_bucketing_recompute_reactively() {
     }
 
     {
-        let mut ctx = app.world_mut().resource_mut::<FlagContext>();
+        let world = app.world_mut();
+        let mut ctx = world.query::<&mut FlagContext>().single_mut(world).unwrap();
         ctx.attributes
             .insert(CONTEXT_PLAN.to_string(), "pro".to_string());
         ctx.attributes
@@ -392,7 +408,8 @@ fn release_flags_plugin_syncs_installation_and_account_identity_into_vmux_flag_c
         }));
     app.update();
 
-    let ctx = app.world().resource::<FlagContext>();
+    let world = app.world_mut();
+    let ctx = world.query::<&FlagContext>().single(world).unwrap().clone();
     assert_eq!(
         ctx.attributes
             .get(CONTEXT_INSTALLATION_ID)
@@ -421,7 +438,8 @@ fn release_flags_plugin_syncs_installation_and_account_identity_into_vmux_flag_c
         .remove::<vmux_flag::http::Credential>();
     app.update();
 
-    let ctx = app.world().resource::<FlagContext>();
+    let world = app.world_mut();
+    let ctx = world.query::<&FlagContext>().single(world).unwrap().clone();
     assert!(!ctx.attributes.contains_key(CONTEXT_ACCOUNT_ID));
     assert!(!ctx.attributes.contains_key("workspace_id"));
     assert_eq!(

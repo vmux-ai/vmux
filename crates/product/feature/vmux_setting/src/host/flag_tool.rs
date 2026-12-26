@@ -164,11 +164,12 @@ fn apply_queries(
 fn handle_set(
     mut queries: MessageReader<ToolQueryMessage<AgentFlagsSet>>,
     index: Option<Res<FlagIndex>>,
-    env: Option<Res<FlagEnvOverrides>>,
+    env: Query<&FlagEnvOverrides>,
     definitions: Query<&FlagDefinition>,
     mut set_requests: Option<ResMut<Messages<SetLocalFlagOverrideRequest>>>,
     mut commands: Commands,
 ) -> Vec<(AgentRequestId, Result<String, String>)> {
+    let env = env.single().ok();
     let mut immediate = Vec::new();
     for query in queries.read() {
         let key = query.payload.key.trim();
@@ -195,7 +196,7 @@ fn handle_set(
             immediate.push((query.request_id, Err(err.to_string())));
             continue;
         };
-        if env.as_deref().is_some_and(|env| env.0.contains_key(key)) {
+        if env.is_some_and(|env| env.0.contains_key(key)) {
             let msg = format!("feature flag `{key}` is locked by VMUX_FLAG environment override");
             let err = serde_json::json!({"code": "env_locked", "key": key, "message": msg});
             immediate.push((query.request_id, Err(err.to_string())));
@@ -243,10 +244,11 @@ fn handle_set(
 fn handle_reset(
     mut queries: MessageReader<ToolQueryMessage<AgentFlagsReset>>,
     index: Option<Res<FlagIndex>>,
-    env: Option<Res<FlagEnvOverrides>>,
+    env: Query<&FlagEnvOverrides>,
     mut clear_requests: Option<ResMut<Messages<ClearLocalFlagOverrideRequest>>>,
     mut commands: Commands,
 ) -> Vec<(AgentRequestId, Result<String, String>)> {
+    let env = env.single().ok();
     let mut immediate = Vec::new();
     for query in queries.read() {
         let key = query.payload.key.trim();
@@ -281,7 +283,7 @@ fn handle_reset(
             immediate.push((query.request_id, Err(error)));
             continue;
         }
-        if env.as_deref().is_some_and(|env| env.0.contains_key(key)) {
+        if env.is_some_and(|env| env.0.contains_key(key)) {
             let error = serde_json::json!({
                 "code": "env_locked",
                 "key": key,
@@ -313,9 +315,10 @@ fn handle_reset(
 fn answer_list(
     mut queries: MessageReader<ToolQueryMessage<AgentFlagsList>>,
     index: Option<Res<FlagIndex>>,
-    env: Option<Res<FlagEnvOverrides>>,
+    env: Query<&FlagEnvOverrides>,
     flags: Query<(&FlagDefinition, &FlagState)>,
 ) -> Vec<(AgentRequestId, Result<String, String>)> {
+    let env = env.single().ok();
     let mut replies = Vec::new();
     for query in queries.read() {
         let result = if index.is_none() {
@@ -327,9 +330,7 @@ fn answer_list(
         } else {
             let mut rows = Vec::new();
             for (definition, state) in &flags {
-                let locked_by_env = env
-                    .as_deref()
-                    .is_some_and(|env| env.0.contains_key(&definition.key.0));
+                let locked_by_env = env.is_some_and(|env| env.0.contains_key(&definition.key.0));
                 rows.push(FlagRowSnapshot::from((definition, state, locked_by_env)));
             }
             rows.sort_by(|left, right| left.key.cmp(&right.key));
@@ -344,10 +345,11 @@ fn answer_list(
 fn finish_pending_replies(
     pending: Query<(Entity, &PendingFlagToolReply)>,
     index: Option<Res<FlagIndex>>,
-    env: Option<Res<FlagEnvOverrides>>,
+    env: Query<&FlagEnvOverrides>,
     flags: Query<(&FlagDefinition, &FlagState)>,
     mut commands: Commands,
 ) -> Vec<(AgentRequestId, Result<String, String>)> {
+    let env = env.single().ok();
     let mut replies = Vec::new();
     for (entity, reply) in &pending {
         let result = match index
@@ -356,9 +358,7 @@ fn finish_pending_replies(
             .and_then(|flag_entity| flags.get(flag_entity).ok())
         {
             Some((definition, state)) => {
-                let locked_by_env = env
-                    .as_deref()
-                    .is_some_and(|env| env.0.contains_key(&definition.key.0));
+                let locked_by_env = env.is_some_and(|env| env.0.contains_key(&definition.key.0));
                 let row = FlagRowSnapshot::from((definition, state, locked_by_env));
                 serde_json::to_string(&row).map_err(|error| error.to_string())
             }

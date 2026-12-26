@@ -18,8 +18,7 @@ pub struct TraceTapPlugin;
 
 impl Plugin for TraceTapPlugin {
     fn build(&self, app: &mut App) {
-        app.init_resource::<TraceRing>()
-            .add_message::<TraceRecordRequest>()
+        app.add_message::<TraceRecordRequest>()
             .add_message::<TraceAuditRequest>()
             .add_message::<InspectTraceControlRequest>()
             .add_message::<InspectTraceControlResponse>()
@@ -42,25 +41,26 @@ impl Plugin for TraceTapPlugin {
                     .chain()
                     .in_set(InspectProbeSet::Collect),
             );
-        if app
-            .world_mut()
-            .query::<&TraceSession>()
-            .iter(app.world())
+        let world = app.world_mut();
+        let session = world
+            .query_filtered::<Entity, With<TraceSession>>()
+            .iter(world)
             .next()
-            .is_none()
-        {
-            app.world_mut()
-                .spawn((Name::new("Inspect trace session"), TraceSession::default()));
+            .unwrap_or_else(|| {
+                world
+                    .spawn((Name::new("Inspect trace session"), TraceSession::default()))
+                    .id()
+            });
+        if world.query::<&TraceRing>().iter(world).next().is_none() {
+            world.entity_mut(session).insert(TraceRing::default());
         }
-        if app
-            .world_mut()
+        if world
             .query::<&RedactionConfig>()
-            .iter(app.world())
+            .iter(world)
             .next()
             .is_none()
         {
-            app.world_mut()
-                .spawn((Name::new("Inspect redaction"), RedactionConfig::default()));
+            world.spawn((Name::new("Inspect redaction"), RedactionConfig::default()));
         }
     }
 }
@@ -71,7 +71,7 @@ pub struct TraceSession {
     pub next_sequence: u64,
 }
 
-#[derive(Resource, Clone, Debug, Default)]
+#[derive(Component, Clone, Debug, Default)]
 pub struct TraceRing {
     pub entries: VecDeque<TraceEntry>,
     pub ring_bytes: u64,
@@ -81,7 +81,7 @@ pub struct TraceRing {
 
 #[derive(SystemParam)]
 struct TraceReader<'w, 's> {
-    ring: Res<'w, TraceRing>,
+    ring: Single<'w, 's, &'static TraceRing>,
     session: Single<'w, 's, &'static TraceSession>,
 }
 
@@ -138,7 +138,7 @@ impl TraceReader<'_, '_> {
 #[derive(SystemParam)]
 struct TraceWriter<'w, 's> {
     session: Single<'w, 's, &'static mut TraceSession>,
-    ring: ResMut<'w, TraceRing>,
+    ring: Single<'w, 's, &'static mut TraceRing>,
     redaction: Single<'w, 's, &'static RedactionConfig>,
 }
 
@@ -250,7 +250,7 @@ pub struct InspectTraceQueryResponse {
 fn handle_control(
     mut requests: MessageReader<InspectTraceControlRequest>,
     mut session: Single<&mut TraceSession>,
-    mut ring: ResMut<TraceRing>,
+    mut ring: Single<&mut TraceRing>,
     mut responses: MessageWriter<InspectTraceControlResponse>,
 ) {
     for req in requests.read() {

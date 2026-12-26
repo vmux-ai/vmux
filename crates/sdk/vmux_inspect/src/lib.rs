@@ -58,14 +58,14 @@ mod tests;
 mod trace;
 mod world;
 
+#[derive(Component)]
+struct InspectRuntime;
+
 pub struct InspectProbePlugin;
 
 impl Plugin for InspectProbePlugin {
     fn build(&self, app: &mut App) {
-        app.init_resource::<PluginGraphCatalog>()
-            .init_resource::<InspectWatchers>()
-            .init_resource::<MobileInspectOptIn>()
-            .configure_sets(Update, InspectProbeUpdateSet)
+        app.configure_sets(Update, InspectProbeUpdateSet)
             .configure_sets(
                 Last,
                 (InspectProbeSet::Collect, InspectProbeSet::Finish).chain(),
@@ -78,25 +78,59 @@ impl Plugin for InspectProbePlugin {
                 mutation::MutationProbePlugin,
                 TraceTapPlugin,
             ));
-        if app
-            .world_mut()
-            .query::<&RedactionConfig>()
-            .iter(app.world())
+        let world = app.world_mut();
+        let runtime = world
+            .query_filtered::<Entity, With<InspectRuntime>>()
+            .iter(world)
+            .next()
+            .unwrap_or_else(|| {
+                world
+                    .spawn((Name::new("Inspect runtime"), InspectRuntime))
+                    .id()
+            });
+        if world
+            .query::<&PluginGraphCatalog>()
+            .iter(world)
             .next()
             .is_none()
         {
-            app.world_mut()
-                .spawn((Name::new("Inspect redaction"), RedactionConfig::default()));
+            world
+                .entity_mut(runtime)
+                .insert(PluginGraphCatalog::default());
         }
-        if app
-            .world_mut()
-            .query::<&RuntimeIdentity>()
-            .iter(app.world())
+        if world
+            .query::<&InspectWatchers>()
+            .iter(world)
             .next()
             .is_none()
         {
-            app.world_mut()
-                .spawn((Name::new("Local runtime"), RuntimeIdentity::local_desktop()));
+            world.entity_mut(runtime).insert(InspectWatchers::default());
+        }
+        if world
+            .query::<&MobileInspectOptIn>()
+            .iter(world)
+            .next()
+            .is_none()
+        {
+            world
+                .entity_mut(runtime)
+                .insert(MobileInspectOptIn::default());
+        }
+        if world
+            .query::<&RedactionConfig>()
+            .iter(world)
+            .next()
+            .is_none()
+        {
+            world.spawn((Name::new("Inspect redaction"), RedactionConfig::default()));
+        }
+        if world
+            .query::<&RuntimeIdentity>()
+            .iter(world)
+            .next()
+            .is_none()
+        {
+            world.spawn((Name::new("Local runtime"), RuntimeIdentity::local_desktop()));
         }
     }
 }
@@ -110,7 +144,7 @@ pub enum InspectProbeSet {
     Finish,
 }
 
-#[derive(Resource, Default, Debug)]
+#[derive(Component, Default, Debug)]
 pub struct InspectWatchers {
     pub count: u32,
 }
@@ -237,7 +271,7 @@ pub struct DeclaredPlugin {
     pub source_line: u32,
 }
 
-#[derive(Resource, Default, Clone, Debug)]
+#[derive(Component, Default, Clone, Debug)]
 pub struct PluginGraphCatalog {
     pub entries: Vec<DeclaredPlugin>,
 }

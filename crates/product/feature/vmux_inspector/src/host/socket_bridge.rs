@@ -67,11 +67,11 @@ struct PendingSocketGeneration {
 }
 
 fn discover_local_sockets(
-    watchers: Res<InspectWatchers>,
+    watchers: Query<&InspectWatchers>,
     mut config: ResMut<SocketDiscoveryConfig>,
     mut commands: Commands,
 ) {
-    if watchers.count == 0 {
+    if watchers.single().map_or(0, |w| w.count) == 0 {
         config.probed = false;
         return;
     }

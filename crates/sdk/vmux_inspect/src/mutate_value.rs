@@ -19,7 +19,7 @@ pub const INSPECT_MUTATE_PERMISSION: &str = "inspect.mutate";
 pub const MUTATION_BUILD_ENABLED: bool = cfg!(debug_assertions);
 const MAX_REFLECTION_DEPTH: usize = 8;
 
-#[derive(Resource, Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Component, Clone, Copy, Debug, PartialEq, Eq)]
 pub struct MutationPolicy {
     pub build_enabled: bool,
     pub session_unlocked: bool,

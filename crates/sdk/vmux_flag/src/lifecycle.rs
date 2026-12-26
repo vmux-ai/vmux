@@ -59,11 +59,14 @@ fn apply_local_overrides(
     mut requests: MessageReader<SetLocalFlagOverrideRequest>,
     index: Res<FlagIndex>,
     definitions: Query<&FlagDefinition>,
-    mut local: ResMut<FlagLocalOverrides>,
-    mut dirty: ResMut<LocalOverrideDirty>,
+    mut locals: Query<&mut FlagLocalOverrides>,
+    mut dirties: Query<&mut LocalOverrideDirty>,
     mut failed: MessageWriter<FlagOverrideFailed>,
     mut commands: Commands,
 ) {
+    let (Ok(mut local), Ok(mut dirty)) = (locals.single_mut(), dirties.single_mut()) else {
+        return;
+    };
     for request in requests.read() {
         if !request.key.is_valid() {
             let failure = FlagOverrideFailed {
@@ -107,11 +110,14 @@ fn apply_local_overrides(
 
 fn clear_local_overrides(
     mut requests: MessageReader<ClearLocalFlagOverrideRequest>,
-    mut local: ResMut<FlagLocalOverrides>,
-    mut dirty: ResMut<LocalOverrideDirty>,
+    mut locals: Query<&mut FlagLocalOverrides>,
+    mut dirties: Query<&mut LocalOverrideDirty>,
     mut failed: MessageWriter<FlagOverrideFailed>,
     mut commands: Commands,
 ) {
+    let (Ok(mut local), Ok(mut dirty)) = (locals.single_mut(), dirties.single_mut()) else {
+        return;
+    };
     for request in requests.read() {
         if !request.key.is_valid() {
             let failure = FlagOverrideFailed {
@@ -129,8 +135,11 @@ fn clear_local_overrides(
 
 fn apply_snapshot(
     mut requests: MessageReader<ApplyFlagSnapshotRequest>,
-    mut snapshot: ResMut<FlagCloudSnapshot>,
+    mut snapshots: Query<&mut FlagCloudSnapshot>,
 ) {
+    let Ok(mut snapshot) = snapshots.single_mut() else {
+        return;
+    };
     for request in requests.read() {
         *snapshot = request.snapshot.clone();
     }

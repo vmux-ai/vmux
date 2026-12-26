@@ -105,8 +105,11 @@ impl bevy_app::Plugin for ReleaseFlagsPlugin {
 
 fn load_env_overrides(
     env_config: Res<ReleaseFlagsEnvConfig>,
-    mut env_overrides: ResMut<vmux_flag::FlagEnvOverrides>,
+    mut env_overrides: Query<&mut vmux_flag::FlagEnvOverrides>,
 ) {
+    let Ok(mut env_overrides) = env_overrides.single_mut() else {
+        return;
+    };
     if let Some(raw) = env_config.flag_overrides_raw.as_deref()
         && let Ok(overrides) = vmux_flag::FlagEnvOverrides::try_from(raw)
     {
@@ -119,10 +122,13 @@ fn load_env_overrides(
 fn configure_release(
     role: Res<WriterRole>,
     env_config: Res<ReleaseFlagsEnvConfig>,
+    mut override_policies: Query<&mut vmux_flag::OverridePolicy>,
     mut commands: Commands,
 ) {
-    if matches!(vmux_profile::BUILD_PROFILE, "dev" | "local") {
-        commands.insert_resource(vmux_flag::OverridePolicy::development());
+    if matches!(vmux_profile::BUILD_PROFILE, "dev" | "local")
+        && let Ok(mut policy) = override_policies.single_mut()
+    {
+        *policy = vmux_flag::OverridePolicy::development();
     }
     let mut environment = "production".to_string();
     let mut endpoint = Some(
