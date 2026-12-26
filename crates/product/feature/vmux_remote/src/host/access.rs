@@ -1,11 +1,11 @@
 use std::time::{Duration, Instant};
 
-use super::observe::AccountRelayAccess;
+use super::observe::LiveAccountAccess;
 use super::{PairingVisibility, RemotePairingInfo, RemoteState, RemoteUpdateSet};
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
 use vmux_api::remote::{
-    Live, RemoteCopyEvent, RemoteDevice, RemotePairingDismissRequest, RemotePairingShowRequest,
+    RemoteCopyEvent, RemoteDevice, RemotePairingDismissRequest, RemotePairingShowRequest,
     RemotePhase, RemoteProjectionSet, RemoteRevokeRequest, UiRemote,
 };
 use vmux_ecs::service::{
@@ -14,7 +14,6 @@ use vmux_ecs::service::{
 };
 use vmux_ecs::time::{Clock, Deadline, DeadlinePlugin, Pacer, ThrottlePolicy};
 use vmux_ecs::{CreatedAt, JobWake, Order, UiEvent};
-use vmux_flag::flag::Decision;
 
 pub(super) const AUTHORIZATION_POLL_POLICY: ThrottlePolicy =
     ThrottlePolicy::new(Duration::from_secs(1));
@@ -362,16 +361,14 @@ fn project(
         Option<&UiRemote>,
     )>,
     devices: Query<(&Name, &ChildOf, &Order), With<Authorized>>,
-    decision: Query<&Decision<bool>, With<Live>>,
-    account: AccountRelayAccess,
+    account: LiveAccountAccess,
     clock: Option<Res<Clock>>,
 ) {
     let now = clock
         .as_deref()
         .map_or_else(Instant::now, |clock| clock.now());
-    let flag_enabled = decision.single().is_ok_and(|decision| decision.value);
     let signed_in = account.signed_in();
-    let available = flag_enabled && signed_in;
+    let available = account.flag_enabled() && signed_in;
     for (entity, state, pairing, visibility, previous) in &states {
         let (pairing_url, pairing_deep_link) = pairing
             .map(|p| (p.pairing_url.clone(), p.pairing_deep_link.clone()))

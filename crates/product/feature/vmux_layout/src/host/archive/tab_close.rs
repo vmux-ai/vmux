@@ -11,7 +11,7 @@ use super::page_capture::PageCaptureIntent;
 use super::topology;
 use crate::host::command::LayoutRequestSet;
 use crate::pane::{Pane, PaneId, PaneSize, PaneSplit, PaneSplitDirection};
-use crate::presentation::{Projection, Retiring, Transition};
+use crate::presentation::{Retiring, Transition};
 use crate::space::SpaceId;
 use crate::stack::{ActiveTabParam, CloseStackSet, Stack, StackCommandSet};
 use crate::tab::{CloseTabRequest, Tab, TabClosed, TabHierarchy};
@@ -56,8 +56,7 @@ struct TabCloseLayout<'w, 's> {
     hierarchy: TabHierarchy<'w, 's>,
     tabs: Query<'w, 's, &'static Tab>,
     retiring: Query<'w, 's, (), With<Retiring>>,
-    transitions: Query<'w, 's, &'static Transition>,
-    presentation: Projection<'w, 's>,
+    transitions: Query<'w, 's, (Entity, &'static Transition, Has<Active>)>,
     surfaces: Query<'w, 's, (), With<crate::Browser>>,
     archive: TabArchiveLayout<'w, 's>,
     primary_window: Query<'w, 's, Entity, With<PrimaryWindow>>,
@@ -66,6 +65,48 @@ struct TabCloseLayout<'w, 's> {
 }
 
 impl TabCloseLayout<'_, '_> {
+    fn retained(&self, selected: Entity) -> Option<Entity> {
+        let mut current = selected;
+        let mut retained = None;
+        let mut visited = Vec::new();
+        for _ in 0..32 {
+            if visited.contains(&current) {
+                break;
+            }
+            visited.push(current);
+            let Ok((_, transition, _)) = self.transitions.get(current) else {
+                break;
+            };
+            retained = Some(transition.outgoing);
+            current = transition.outgoing;
+        }
+        retained
+    }
+
+    fn retaining(&self, candidate: Entity) -> Option<(Entity, Transition)> {
+        for (incoming, transition, active) in &self.transitions {
+            if !active || incoming == candidate {
+                continue;
+            }
+            let mut current = incoming;
+            let mut visited = Vec::new();
+            for _ in 0..32 {
+                if visited.contains(&current) {
+                    break;
+                }
+                visited.push(current);
+                let Ok((_, step, _)) = self.transitions.get(current) else {
+                    break;
+                };
+                if step.outgoing == candidate {
+                    return Some((incoming, transition.clone()));
+                }
+                current = step.outgoing;
+            }
+        }
+        None
+    }
+
     fn next(&self, tab: Entity, siblings: &[Entity], closing: &HashSet<Entity>) -> Option<Entity> {
         let mut eligible = Vec::new();
         for sibling in siblings {
@@ -108,7 +149,7 @@ fn handle_requests(mut reader: MessageReader<CloseTabRequest>, mut layout: TabCl
         let Ok(_) = layout.tabs.get(request.tab) else {
             continue;
         };
-        if let Some((incoming, transition)) = layout.presentation.retaining(request.tab) {
+        if let Some((incoming, transition)) = layout.retaining(request.tab) {
             let transition = transition.with_retired(request.tab);
             layout.commands.spawn((
                 vmux_ecs::OperationBundle::try_new("archive.capture-tab").unwrap(),
@@ -166,11 +207,8 @@ fn handle_requests(mut reader: MessageReader<CloseTabRequest>, mut layout: TabCl
         } else if active && let Some(next) = layout.next(request.tab, &siblings, &closing) {
             deferred = layout.has_surface(request.tab);
             if deferred {
-                let pending = layout.transitions.get(request.tab).ok();
-                let visible = layout
-                    .presentation
-                    .retained(request.tab)
-                    .unwrap_or(request.tab);
+                let pending = layout.transitions.get(request.tab).ok().map(|(_, t, _)| t);
+                let visible = layout.retained(request.tab).unwrap_or(request.tab);
                 layout.commands.entity(next).insert((
                     LastActivatedAt::now(),
                     Transition::retiring(visible, request.tab, pending),

@@ -14,7 +14,7 @@ use crate::{
     stack::{ActiveTabParam, CloseStackRequest, LayoutFocus, Stack},
 };
 
-use super::{CloseRequest, Pane, PaneHierarchy, PaneSize, PaneSplit, PaneStacks};
+use super::{CloseRequest, Pane, PaneHierarchy, PaneSize, PaneSplit};
 use crate::host::command::LayoutRequestSet;
 
 pub(super) struct ClosePlugin;
@@ -95,7 +95,6 @@ impl PaneCloseGuard<'_, '_> {
 #[derive(SystemParam)]
 struct PaneCollapser<'w, 's> {
     panes: PaneHierarchy<'w, 's>,
-    pane_stacks: PaneStacks<'w, 's>,
     focus: LayoutFocus<'w, 's>,
     splits: Query<'w, 's, &'static PaneSplit>,
     pane_sizes: Query<'w, 's, &'static PaneSize>,
@@ -105,6 +104,13 @@ struct PaneCollapser<'w, 's> {
 }
 
 impl PaneCollapser<'_, '_> {
+    fn first_stack(&self, pane: Entity) -> Option<Entity> {
+        self.panes
+            .children(pane)?
+            .iter()
+            .find(|&entity| self.stacks.contains(entity))
+    }
+
     fn collapse_single_sibling(&mut self, active: Entity, parent: Entity, sibling: Entity) {
         let sibling_children: Vec<Entity> = self
             .panes
@@ -139,7 +145,7 @@ impl PaneCollapser<'_, '_> {
             preferred_stack = self
                 .focus
                 .stack(sibling)
-                .or_else(|| self.pane_stacks.first(sibling));
+                .or_else(|| self.first_stack(sibling));
             let flex_grow = self
                 .pane_sizes
                 .get(parent)
@@ -159,7 +165,7 @@ impl PaneCollapser<'_, '_> {
         self.commands.entity(active).despawn();
         let active_stack = preferred_stack
             .or_else(|| self.focus.stack(new_active_pane))
-            .or_else(|| self.pane_stacks.first(new_active_pane))
+            .or_else(|| self.first_stack(new_active_pane))
             .or_else(|| {
                 sibling_children
                     .iter()
@@ -230,7 +236,7 @@ fn close(
             if let Some(current) = collapser
                 .focus
                 .stack(active)
-                .or_else(|| collapser.pane_stacks.first(active))
+                .or_else(|| collapser.first_stack(active))
             {
                 stack_close_requests.write(CloseStackRequest::reset_pane(current));
                 continue;
@@ -275,7 +281,7 @@ fn close(
             let target = collapser
                 .focus
                 .stack(leaf)
-                .or_else(|| collapser.pane_stacks.first(leaf))
+                .or_else(|| collapser.first_stack(leaf))
                 .unwrap_or(leaf);
             collapser
                 .commands

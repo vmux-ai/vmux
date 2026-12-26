@@ -9,8 +9,8 @@ use vmux_inspect::{
 };
 
 use super::InspectorSession;
-use super::service_bridge::RuntimeScope;
 use super::session::InspectorSessions;
+use super::socket_bridge::RuntimeTarget;
 use crate::{
     InspectorMutateComponentRequest, InspectorMutationUnlockRequest,
     InspectorRollbackMutationRequest,
@@ -44,7 +44,8 @@ struct MutationRequestId(u64);
 
 fn on_unlock(
     event: On<UiEvent<InspectorMutationUnlockRequest>>,
-    scope: RuntimeScope,
+    targets: Query<&RuntimeTarget>,
+    local: Query<&vmux_inspect::RuntimeIdentity>,
     mut sequence: ResMut<MutationSequence>,
     mut sessions: Query<&mut InspectorSession>,
     mut requests: MessageWriter<InspectMutationUnlockRequest>,
@@ -60,7 +61,10 @@ fn on_unlock(
         session.dirty = true;
         return;
     }
-    if event.payload.unlocked && scope.is_external(&session) {
+    let is_external = !session.active_runtime.is_empty()
+        && (targets.iter().any(|t| t.0.id == session.active_runtime)
+            || (!local.is_empty() && !local.iter().any(|id| id.id == session.active_runtime)));
+    if event.payload.unlocked && is_external {
         session.mutation_unlocked = false;
         session.status_error =
             Some("Live ECS mutation is restricted to the local dev runtime".to_string());
@@ -82,7 +86,8 @@ fn on_unlock(
 
 fn on_mutate(
     event: On<UiEvent<InspectorMutateComponentRequest>>,
-    scope: RuntimeScope,
+    targets: Query<&RuntimeTarget>,
+    local: Query<&vmux_inspect::RuntimeIdentity>,
     mut sequence: ResMut<MutationSequence>,
     mut sessions: Query<&mut InspectorSession>,
     mut requests: MessageWriter<InspectMutateComponentRequest>,
@@ -97,7 +102,10 @@ fn on_mutate(
         session.dirty = true;
         return;
     }
-    if scope.is_external(&session) {
+    let is_external = !session.active_runtime.is_empty()
+        && (targets.iter().any(|t| t.0.id == session.active_runtime)
+            || (!local.is_empty() && !local.iter().any(|id| id.id == session.active_runtime)));
+    if is_external {
         session.status_error =
             Some("Live ECS mutation is restricted to the local dev runtime".to_string());
         session.dirty = true;
@@ -121,7 +129,8 @@ fn on_mutate(
 
 fn on_rollback(
     event: On<UiEvent<InspectorRollbackMutationRequest>>,
-    scope: RuntimeScope,
+    targets: Query<&RuntimeTarget>,
+    local: Query<&vmux_inspect::RuntimeIdentity>,
     mut sequence: ResMut<MutationSequence>,
     mut sessions: Query<&mut InspectorSession>,
     mut requests: MessageWriter<InspectRollbackMutationRequest>,
@@ -136,7 +145,10 @@ fn on_rollback(
         session.dirty = true;
         return;
     }
-    if scope.is_external(&session) {
+    let is_external = !session.active_runtime.is_empty()
+        && (targets.iter().any(|t| t.0.id == session.active_runtime)
+            || (!local.is_empty() && !local.iter().any(|id| id.id == session.active_runtime)));
+    if is_external {
         session.status_error =
             Some("Live ECS mutation is restricted to the local dev runtime".to_string());
         session.dirty = true;

@@ -897,7 +897,14 @@ impl SideSheetSpaces {
         self.app
             .world_mut()
             .run_system_once(
-                move |sections: vmux_layout::side_sheet::SideSheetSections| sections.under(entity),
+                move |spaces: vmux_layout::space::SpaceHierarchy,
+                      expanded: Query<&SideSheetSectionsExpanded, With<Space>>| {
+                    spaces
+                        .get(entity)
+                        .and_then(|space| expanded.get(space).ok())
+                        .copied()
+                        .unwrap_or_default()
+                },
             )
             .expect("the reader runs")
     }

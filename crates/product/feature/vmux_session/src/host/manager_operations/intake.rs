@@ -1,7 +1,8 @@
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use bevy_app::{App, Plugin};
 use bevy_ecs::prelude::*;
+use vmux_ecs::time::Clock;
 use vmux_ecs::{
     EntityTarget, OperationBundle, OperationPolicy, OperationRetained, OperationState,
     OperationTarget,
@@ -9,11 +10,11 @@ use vmux_ecs::{
 
 use super::super::catalog::{CatalogEntities, CatalogViews};
 use super::{
-    ArchiveIntake, ArchiveOperation, CleanupOperation, PresentationExpired, PresentationUntil,
-    RestoreOperation, Sequence, StageOperation, StageReads,
+    ArchiveOperation, CleanupOperation, PresentationExpired, PresentationUntil, RestoreOperation,
+    Sequence, StageOperation,
 };
 use crate::event::{SessionsArchive, SessionsCleanup, SessionsRestoreDeleted, SessionsStageChange};
-use crate::{ProviderKind, ProviderSessionId, StageId};
+use crate::{ProviderKind, ProviderSessionId, Session, Stage, StageId};
 
 pub(super) struct IntakePlugin;
 
@@ -33,7 +34,13 @@ fn stage_local(
     event: On<vmux_ecs::UiEvent<SessionsStageChange>>,
     views: CatalogViews,
     entities: CatalogEntities,
-    pending: StageReads,
+    current_stages: Query<&Stage, With<Session>>,
+    stage_ops: Query<(
+        &OperationTarget,
+        &StageOperation,
+        &vmux_ecs::Order,
+        &OperationState,
+    )>,
     mut sequence: ResMut<Sequence>,
     mut commands: Commands,
 ) {
@@ -49,9 +56,15 @@ fn stage_local(
     if !views.can_mutate(event.page, Some(local.id), &local.cwd.0) {
         return;
     }
-    let current = pending
-        .requested(local.entity)
-        .or_else(|| pending.current.get(local.entity).ok().map(|stage| &stage.0));
+    let latest = stage_ops
+        .iter()
+        .filter(|(owner, _, _, state)| {
+            owner.entity() == local.entity
+                && matches!(state, OperationState::Pending | OperationState::Running)
+        })
+        .max_by_key(|(_, _, order, _)| order.0)
+        .map(|(_, op, _, _)| &op.stage);
+    let current = latest.or_else(|| current_stages.get(local.entity).ok().map(|s| &s.0));
     if current.is_some_and(|stage| stage.0 == event.payload.stage) {
         return;
     }
@@ -81,7 +94,12 @@ fn stage_provider(
     views: CatalogViews,
     entities: CatalogEntities,
     snapshot: crate::catalog::CatalogSources,
-    pending: StageReads,
+    stage_ops: Query<(
+        &OperationTarget,
+        &StageOperation,
+        &vmux_ecs::Order,
+        &OperationState,
+    )>,
     mut sequence: ResMut<Sequence>,
     mut commands: Commands,
 ) {
@@ -108,10 +126,14 @@ fn stage_provider(
     else {
         return;
     };
-    let stage = pending
-        .requested(provider.entity)
-        .map(|stage| stage.0.as_str())
-        .unwrap_or(&row.stage);
+    let stage = stage_ops
+        .iter()
+        .filter(|(owner, _, _, state)| {
+            owner.entity() == provider.entity
+                && matches!(state, OperationState::Pending | OperationState::Running)
+        })
+        .max_by_key(|(_, _, order, _)| order.0)
+        .map_or(row.stage.as_str(), |(_, op, _, _)| op.stage.0.as_str());
     if stage == event.payload.stage {
         return;
     }
@@ -144,7 +166,13 @@ fn archive_local(
     views: CatalogViews,
     entities: CatalogEntities,
     snapshot: crate::catalog::CatalogSources,
-    pending: ArchiveIntake,
+    archive_ops: Query<(
+        &OperationTarget,
+        &ArchiveOperation,
+        &vmux_ecs::Order,
+        &OperationState,
+    )>,
+    clock: Option<Res<Clock>>,
     mut sequence: ResMut<Sequence>,
     mut commands: Commands,
 ) {
@@ -158,7 +186,9 @@ fn archive_local(
         .map(|row| (row.id.as_str(), row.archived_at > 0))
         .collect::<std::collections::HashMap<_, _>>();
     let bulk = event.payload.ids.len() > 1;
-    let now = pending.now();
+    let now = clock
+        .as_deref()
+        .map_or_else(Instant::now, |clock| clock.now());
     let accepted_at = vmux_ecs::UnixMillis::now().0;
     let deadline = if bulk {
         now
@@ -180,7 +210,15 @@ fn archive_local(
         let Some(&archived) = current_archived.get(id.as_str()) else {
             continue;
         };
-        if pending.requested(local.entity).unwrap_or(archived) == event.payload.archived {
+        let current_flag = archive_ops
+            .iter()
+            .filter(|(owner, _, _, state)| {
+                owner.entity() == local.entity
+                    && matches!(state, OperationState::Pending | OperationState::Running)
+            })
+            .max_by_key(|(_, _, order, _)| order.0)
+            .map_or(archived, |(_, op, _, _)| op.archived);
+        if current_flag == event.payload.archived {
             continue;
         }
         let Some(next) = sequence.0.checked_add(1) else {
@@ -227,7 +265,13 @@ fn archive_provider(
     views: CatalogViews,
     entities: CatalogEntities,
     snapshot: crate::catalog::CatalogSources,
-    pending: ArchiveIntake,
+    archive_ops: Query<(
+        &OperationTarget,
+        &ArchiveOperation,
+        &vmux_ecs::Order,
+        &OperationState,
+    )>,
+    clock: Option<Res<Clock>>,
     mut sequence: ResMut<Sequence>,
     mut commands: Commands,
 ) {
@@ -241,7 +285,9 @@ fn archive_provider(
         .map(|row| (row.id.as_str(), row.archived_at > 0))
         .collect::<std::collections::HashMap<_, _>>();
     let bulk = event.payload.ids.len() > 1;
-    let now = pending.now();
+    let now = clock
+        .as_deref()
+        .map_or_else(Instant::now, |clock| clock.now());
     let accepted_at = vmux_ecs::UnixMillis::now().0;
     let deadline = if bulk {
         now
@@ -263,7 +309,15 @@ fn archive_provider(
         let Some(&archived) = current_archived.get(id.as_str()) else {
             continue;
         };
-        if pending.requested(provider.entity).unwrap_or(archived) == event.payload.archived {
+        let current_flag = archive_ops
+            .iter()
+            .filter(|(owner, _, _, state)| {
+                owner.entity() == provider.entity
+                    && matches!(state, OperationState::Pending | OperationState::Running)
+            })
+            .max_by_key(|(_, _, order, _)| order.0)
+            .map_or(archived, |(_, op, _, _)| op.archived);
+        if current_flag == event.payload.archived {
             continue;
         }
         let Some(next) = sequence.0.checked_add(1) else {

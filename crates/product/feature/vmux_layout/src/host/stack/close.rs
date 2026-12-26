@@ -4,11 +4,11 @@ use bevy::ecs::relationship::Relationship;
 use bevy::ecs::system::{Commands, SystemParam};
 use bevy::prelude::*;
 use vmux_ecs::page::CloseItemRequest;
-use vmux_ecs::{LastActivatedAt, LastActivatedAtOps};
+use vmux_ecs::{Active, LastActivatedAt, LastActivatedAtOps};
 
 use crate::hosted_page::StackSurface;
-use crate::pane::{PaneHierarchy, PaneSplit, PaneStacks};
-use crate::presentation::{Projection, Retiring, Transition};
+use crate::pane::{PaneHierarchy, PaneSplit};
+use crate::presentation::{Retiring, TimeoutDisposition, Transition};
 use crate::space::FocusedSpace;
 use crate::tab::{CloseTabRequest, Tab};
 
@@ -56,15 +56,37 @@ struct StackCloser<'w, 's> {
     stacks: Query<'w, 's, Entity, With<Stack>>,
     tabs: Query<'w, 's, &'static Tab, Without<Retiring>>,
     retiring: Query<'w, 's, (), With<Retiring>>,
-    transitions: Query<'w, 's, &'static Transition>,
-    presentation: Projection<'w, 's>,
-    pane_stacks: PaneStacks<'w, 's>,
+    transitions: Query<'w, 's, (Entity, &'static Transition, Has<Active>)>,
     child_of: Query<'w, 's, &'static ChildOf>,
     splits: Query<'w, 's, &'static PaneSplit>,
     close_tab_requests: MessageWriter<'w, CloseTabRequest>,
 }
 
 impl StackCloser<'_, '_> {
+    fn retaining(&self, candidate: Entity) -> Option<(Entity, Transition)> {
+        for (incoming, transition, active) in &self.transitions {
+            if !active || incoming == candidate {
+                continue;
+            }
+            let mut current = incoming;
+            let mut visited = Vec::new();
+            for _ in 0..32 {
+                if visited.contains(&current) {
+                    break;
+                }
+                visited.push(current);
+                let Ok((_, step, _)) = self.transitions.get(current) else {
+                    break;
+                };
+                if step.outgoing == candidate {
+                    return Some((incoming, transition.clone()));
+                }
+                current = step.outgoing;
+            }
+        }
+        None
+    }
+
     fn tab(&self, entity: Entity) -> Option<Entity> {
         let mut current = entity;
         loop {
@@ -88,8 +110,12 @@ impl StackCloser<'_, '_> {
     }
 
     fn first_stack_to_activate(&self, pane: Entity) -> Option<Entity> {
-        self.active_stack(pane)
-            .or_else(|| self.pane_stacks.first(pane))
+        self.active_stack(pane).or_else(|| {
+            self.panes
+                .children(pane)?
+                .iter()
+                .find(|&entity| self.stacks.contains(entity))
+        })
     }
 
     fn tree_contains_stack_other_than(
@@ -141,66 +167,89 @@ impl StackCloser<'_, '_> {
 struct StackSuccessor<'w, 's> {
     stack_ts: Query<'w, 's, (Entity, &'static LastActivatedAt), With<Stack>>,
     transitions: Query<'w, 's, &'static Transition>,
-    presentation: Projection<'w, 's>,
+    commands: Commands<'w, 's>,
 }
 
 impl StackSuccessor<'_, '_> {
+    fn retained(&self, selected: Entity) -> Option<Entity> {
+        let mut current = selected;
+        let mut retained = None;
+        let mut visited = Vec::new();
+        for _ in 0..32 {
+            if visited.contains(&current) {
+                break;
+            }
+            visited.push(current);
+            let Ok(transition) = self.transitions.get(current) else {
+                break;
+            };
+            retained = Some(transition.outgoing);
+            current = transition.outgoing;
+        }
+        retained
+    }
+
     fn try_cancel(
-        &self,
+        &mut self,
         request: CloseStackRequest,
         was_active: bool,
         requested: &HashSet<Entity>,
         batch: &CloseBatch,
-        commands: &mut Commands,
     ) -> bool {
         if request.reason == CloseStackReason::ResetPane || !was_active {
             return false;
         }
-        let Some(visible) = self.presentation.retained(request.stack) else {
+        let Some(visible) = self.retained(request.stack) else {
             return false;
         };
+        let cancelable = self.transitions.get(request.stack).is_ok_and(|t| {
+            t.retire.is_empty()
+                && t.reset_tab.is_none()
+                && t.timeout == TimeoutDisposition::Rollback
+        });
         if visible == request.stack
             || requested.contains(&visible)
             || batch.closed.contains(&visible)
-            || !self.presentation.cancelable(request.stack)
+            || !cancelable
         {
             return false;
         }
         if let Ok(transition) = self.transitions.get(request.stack) {
             for entity in &transition.retire {
-                commands.entity(*entity).try_remove::<Retiring>();
+                self.commands.entity(*entity).try_remove::<Retiring>();
             }
         }
-        commands.entity(visible).insert(LastActivatedAt::now());
-        commands.entity(request.stack).try_despawn();
+        self.commands.entity(visible).insert(LastActivatedAt::now());
+        self.commands.entity(request.stack).try_despawn();
         true
     }
 
-    fn activate(&self, stack: Entity, stacks_in_pane: &[Entity], commands: &mut Commands) {
-        let successor = LastActivatedAtOps::latest(
+    fn activate(&mut self, stack: Entity, stacks_in_pane: &[Entity]) {
+        let Some(successor) = LastActivatedAtOps::latest(
             stacks_in_pane
                 .iter()
                 .filter(|&&entity| entity != stack)
                 .filter_map(|&entity| self.stack_ts.get(entity).ok())
                 .map(|(entity, activated_at)| (entity, *activated_at)),
-        );
-        let Some(successor) = successor else {
+        ) else {
             return;
         };
         let pending = self.transitions.get(stack).ok();
-        let visible = self.presentation.retained(stack).unwrap_or(stack);
+        let visible = self.retained(stack).unwrap_or(stack);
         if successor == visible {
             if let Some(pending) = pending {
                 for entity in &pending.retire {
-                    commands.entity(*entity).try_remove::<Retiring>();
+                    self.commands.entity(*entity).try_remove::<Retiring>();
                 }
             }
-            commands.entity(successor).insert(LastActivatedAt::now());
-            commands.entity(stack).try_despawn();
+            self.commands
+                .entity(successor)
+                .insert(LastActivatedAt::now());
+            self.commands.entity(stack).try_despawn();
             return;
         }
-        commands.entity(stack).insert(Retiring);
-        commands.entity(successor).insert((
+        self.commands.entity(stack).insert(Retiring);
+        self.commands.entity(successor).insert((
             LastActivatedAt::now(),
             Transition::retiring(visible, stack, pending),
         ));
@@ -345,7 +394,7 @@ fn drain_pending(
     let mut batch = CloseBatch::default();
     for request in requests {
         if !closer.retiring.contains(request.stack) {
-            if let Some((incoming, transition)) = closer.presentation.retaining(request.stack) {
+            if let Some((incoming, transition)) = closer.retaining(request.stack) {
                 runner.commands.entity(request.stack).insert(Retiring);
                 if !requested.contains(&incoming) {
                     runner
@@ -358,13 +407,10 @@ fn drain_pending(
                 && let Some(children) = closer.panes.children(pane)
             {
                 let was_active = closer.active_stack(pane) == Some(request.stack);
-                if !runner.successor.try_cancel(
-                    request,
-                    was_active,
-                    &requested,
-                    &batch,
-                    &mut runner.commands,
-                ) {
+                if !runner
+                    .successor
+                    .try_cancel(request, was_active, &requested, &batch)
+                {
                     let stacks_in_pane: Vec<Entity> = children
                         .iter()
                         .filter(|&entity| {
@@ -394,11 +440,7 @@ fn drain_pending(
                     } else if !was_active {
                         runner.commands.entity(request.stack).try_despawn();
                     } else {
-                        runner.successor.activate(
-                            request.stack,
-                            &stacks_in_pane,
-                            &mut runner.commands,
-                        );
+                        runner.successor.activate(request.stack, &stacks_in_pane);
                     }
                 }
             }

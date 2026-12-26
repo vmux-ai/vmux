@@ -115,20 +115,23 @@ fn connect(
             }
             _ => revision.0,
         };
-        let mut entity_commands = commands.spawn((
-            OperationBundle::try_new("account.connect").unwrap(),
-            Connection,
-            Phase::Connecting,
-            Scope(id),
-            Revision(generation),
-            EntityTarget::<Account>::new(account),
-            ChildOf(request.root),
-            server.clone(),
-            Location(location.0.clone()),
-        ));
+        let entity = commands
+            .spawn((
+                OperationBundle::try_new("account.connect").unwrap(),
+                Connection,
+                Phase::Connecting,
+                Scope(id),
+                Revision(generation),
+                EntityTarget::<Account>::new(account),
+                ChildOf(request.root),
+                server.clone(),
+                Location(location.0.clone()),
+            ))
+            .id();
         #[cfg(feature = "cloud")]
-        entity_commands.insert(crate::cloud::transport::NativePeer);
-        let entity = entity_commands.id();
+        commands
+            .entity(entity)
+            .insert(crate::cloud::transport::NativePeer);
         commands.entity(request.root).remove::<ConnectionError>();
         #[cfg(any(feature = "cloud", all(test, feature = "local")))]
         opens.write(OpenRequest {

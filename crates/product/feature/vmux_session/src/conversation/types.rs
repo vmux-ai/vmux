@@ -21,6 +21,7 @@ use crate::history::{FileFacts, HistoryDiff, Page, Read};
 pub(super) struct EventContent<'w, 's> {
     pub(super) existing: Query<'w, 's, &'static mut MessageContent, With<ConversationEvent>>,
     pub(super) protected: Query<'w, 's, (), With<OperationEvent>>,
+    pub(super) imported: Query<'w, 's, (), With<ImportedEvent>>,
 }
 
 impl EventContent<'_, '_> {

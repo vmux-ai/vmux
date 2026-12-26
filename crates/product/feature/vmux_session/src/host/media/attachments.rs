@@ -3,7 +3,6 @@ use std::path::PathBuf;
 
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
-use bevy_ecs::system::SystemParam;
 use vmux_api::command_bar::{
     CommandBarUiState, CommandPaletteRemoveAttachmentRequest, PromptRequest,
 };
@@ -61,51 +60,6 @@ struct ChatComposerMediaProjection(ChatComposerMedia);
 
 #[derive(Component, Default)]
 struct CommandBarVideos(HashMap<String, VideoSource>);
-
-#[derive(SystemParam)]
-struct NonSessionAttachmentDelivery<'w, 's> {
-    tasks: AttachmentTasks<'w, 's>,
-    videos: Query<'w, 's, &'static mut CommandBarVideos, Without<SessionView>>,
-}
-
-impl NonSessionAttachmentDelivery<'_, '_> {
-    fn deliver(
-        &mut self,
-        webview: Entity,
-        delivery: ChatAttachmentDelivery,
-        attachments: Vec<ChatAttachment>,
-        videos: HashMap<String, VideoSource>,
-        inserted_videos: &mut HashMap<Entity, HashMap<String, VideoSource>>,
-    ) {
-        if !videos.is_empty() {
-            if let Ok(mut retained) = self.videos.get_mut(webview) {
-                retained.0.extend(videos);
-            } else {
-                inserted_videos.entry(webview).or_default().extend(videos);
-            }
-        }
-        let response = ChatAttachments {
-            attachments: attachments.clone(),
-        };
-        self.tasks
-            .commands
-            .trigger(vmux_ecs::UiStateWrite::<CommandBarUiState>::from_event(
-                webview, &response,
-            ));
-        if matches!(delivery, ChatAttachmentDelivery::Selected) {
-            let paths = attachments
-                .iter()
-                .filter(|attachment| {
-                    attachment.mime_type.starts_with("image/")
-                        || attachment.mime_type.starts_with("video/")
-                })
-                .map(|attachment| PathBuf::from(&attachment.path))
-                .collect();
-            self.tasks
-                .spawn(webview, ChatAttachmentDelivery::Hydrated, paths);
-        }
-    }
-}
 
 #[derive(EntityEvent)]
 pub(super) struct ApplySelectedAttachments {
@@ -396,7 +350,8 @@ fn drain(
         )>,
     >,
     views: Query<(), With<SessionView>>,
-    mut delivery: NonSessionAttachmentDelivery,
+    mut attachment_tasks: AttachmentTasks,
+    mut videos: Query<&mut CommandBarVideos, Without<SessionView>>,
 ) {
     let mut inserted_videos: HashMap<Entity, HashMap<String, VideoSource>> = HashMap::new();
     for (entity, mut pending, outcome, failed) in &mut tasks {
@@ -408,14 +363,14 @@ fn drain(
         if views.contains(pending.webview) {
             match pending.delivery {
                 ChatAttachmentDelivery::Selected => {
-                    delivery.tasks.commands.trigger(ApplySelectedAttachments {
+                    attachment_tasks.commands.trigger(ApplySelectedAttachments {
                         webview: pending.webview,
                         attachments: result.attachments,
                         videos: result.videos,
                     });
                 }
                 ChatAttachmentDelivery::Hydrated => {
-                    delivery.tasks.commands.trigger(ApplyHydratedAttachments {
+                    attachment_tasks.commands.trigger(ApplyHydratedAttachments {
                         webview: pending.webview,
                         paths: std::mem::take(&mut pending.paths),
                         attachments: result.attachments,
@@ -424,19 +379,39 @@ fn drain(
                 }
             }
         } else {
-            delivery.deliver(
-                pending.webview,
-                pending.delivery,
-                result.attachments,
-                result.videos,
-                &mut inserted_videos,
+            if !result.videos.is_empty() {
+                if let Ok(mut retained) = videos.get_mut(pending.webview) {
+                    retained.0.extend(result.videos);
+                } else {
+                    inserted_videos
+                        .entry(pending.webview)
+                        .or_default()
+                        .extend(result.videos);
+                }
+            }
+            let response = ChatAttachments {
+                attachments: result.attachments.clone(),
+            };
+            attachment_tasks.commands.trigger(
+                vmux_ecs::UiStateWrite::<CommandBarUiState>::from_event(pending.webview, &response),
             );
+            if matches!(pending.delivery, ChatAttachmentDelivery::Selected) {
+                let paths = result
+                    .attachments
+                    .iter()
+                    .filter(|attachment| {
+                        attachment.mime_type.starts_with("image/")
+                            || attachment.mime_type.starts_with("video/")
+                    })
+                    .map(|attachment| PathBuf::from(&attachment.path))
+                    .collect();
+                attachment_tasks.spawn(pending.webview, ChatAttachmentDelivery::Hydrated, paths);
+            }
         }
-        delivery.tasks.commands.entity(entity).despawn();
+        attachment_tasks.commands.entity(entity).despawn();
     }
     for (webview, videos) in inserted_videos {
-        delivery
-            .tasks
+        attachment_tasks
             .commands
             .entity(webview)
             .try_insert(CommandBarVideos(videos));

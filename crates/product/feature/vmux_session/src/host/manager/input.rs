@@ -84,12 +84,10 @@ fn query(
     commands.trigger(Project { entity: event.page });
 }
 
-fn add_filter(
-    event: On<vmux_ecs::UiEvent<ManagerFilterAdded>>,
-    views: Query<(), With<SessionManagerView>>,
-    mut filters: FilterStore,
-) {
-    if !views.contains(event.page) || matches!(event.payload.filter, SessionFilter::Updated(_)) {
+fn add_filter(event: On<vmux_ecs::UiEvent<ManagerFilterAdded>>, mut filters: FilterStore) {
+    if !filters.views.contains(event.page)
+        || matches!(event.payload.filter, SessionFilter::Updated(_))
+    {
         return;
     }
     let previous = filters.matching(event.page, &event.payload.filter);
@@ -211,12 +209,8 @@ fn clear(
     commands.trigger(Project { entity: event.page });
 }
 
-fn date(
-    event: On<vmux_ecs::UiEvent<ManagerDateFilterAdded>>,
-    views: Query<(), With<SessionManagerView>>,
-    mut filters: FilterStore,
-) {
-    if !views.contains(event.page) {
+fn date(event: On<vmux_ecs::UiEvent<ManagerDateFilterAdded>>, mut filters: FilterStore) {
+    if !filters.views.contains(event.page) {
         return;
     }
     let Some(filter) = crate::manager::UpdatedComparisonOps(event.payload.comparison)
@@ -238,12 +232,8 @@ fn date(
     filters.commands.trigger(Project { entity: event.page });
 }
 
-fn within(
-    event: On<vmux_ecs::UiEvent<ManagerWithinFilterAdded>>,
-    views: Query<(), With<SessionManagerView>>,
-    mut filters: FilterStore,
-) {
-    if !views.contains(event.page) {
+fn within(event: On<vmux_ecs::UiEvent<ManagerWithinFilterAdded>>, mut filters: FilterStore) {
+    if !filters.views.contains(event.page) {
         return;
     }
     let Some(filter) = crate::manager::UpdatedComparisonOps::within(event.payload.days) else {
@@ -278,6 +268,7 @@ pub(super) struct FilterRecord {
 
 #[derive(SystemParam)]
 struct FilterStore<'w, 's> {
+    views: Query<'w, 's, (), With<SessionManagerView>>,
     records: Query<'w, 's, FilterRecord, With<Filter>>,
     commands: Commands<'w, 's>,
 }

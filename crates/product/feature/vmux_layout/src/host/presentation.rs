@@ -11,14 +11,14 @@ use crate::tab::Tab;
 
 use commit::CommitPlugin;
 use motion::MotionPlugin;
-pub(crate) use transition::TransitionRollback;
+pub(crate) use transition::{TimeoutDisposition, TransitionRollback};
 
 pub use commit::{
     NativePresentationSet, NativeSelectionCommitted, NativeSurfaceReused, PresentationFlushSet,
     PresentationSettleSet,
 };
 pub use motion::{StackMotionSet, StackRect};
-pub use transition::{Layer, LayerOps, Projection, Retiring, Transition};
+pub use transition::{Layer, LayerOps, Retiring, Transition};
 
 mod commit;
 mod motion;
@@ -51,8 +51,7 @@ pub(crate) struct FocusChanged {
 
 fn retain_previous_focus(
     mut changes: MessageReader<FocusChanged>,
-    projection: Projection,
-    transitions: Query<(), With<Transition>>,
+    transitions: Query<&Transition>,
     entities: Query<(), Or<(With<Tab>, With<Stack>)>>,
     parents: Query<&ChildOf>,
     rollbacks: Query<(), With<TransitionRollback>>,
@@ -82,7 +81,27 @@ fn retain_previous_focus(
             commands.entity(incoming).try_remove::<TransitionRollback>();
             continue;
         }
-        if let Some(cancelable) = projection.cancelable_path(outgoing, incoming) {
+        let mut cancelable = None;
+        let mut current = outgoing;
+        let mut owners = Vec::new();
+        for _ in 0..32 {
+            if current == incoming {
+                cancelable = Some(owners);
+                break;
+            }
+            let Ok(transition) = transitions.get(current) else {
+                break;
+            };
+            let ok = transition.retire.is_empty()
+                && transition.reset_tab.is_none()
+                && transition.timeout == TimeoutDisposition::Rollback;
+            if !ok || owners.contains(&current) {
+                break;
+            }
+            owners.push(current);
+            current = transition.outgoing;
+        }
+        if let Some(cancelable) = cancelable {
             for owner in cancelable {
                 commands.entity(owner).try_remove::<Transition>();
             }
@@ -94,7 +113,18 @@ fn retain_previous_focus(
         {
             continue;
         }
-        let visible = projection.retained(outgoing).unwrap_or(outgoing);
+        let mut visible = outgoing;
+        let mut visited = Vec::new();
+        for _ in 0..32 {
+            if visited.contains(&visible) {
+                break;
+            }
+            visited.push(visible);
+            let Ok(transition) = transitions.get(visible) else {
+                break;
+            };
+            visible = transition.outgoing;
+        }
         if visible != incoming {
             commands
                 .entity(incoming)

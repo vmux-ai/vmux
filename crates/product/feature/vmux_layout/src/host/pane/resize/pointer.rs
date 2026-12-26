@@ -3,9 +3,12 @@ use bevy::{
     prelude::*,
     window::{CursorIcon, SystemCursorIcon, Window},
 };
+use bevy_cef::prelude::HostWindow;
+use vmux_ecs::input::{PointerCapture, PointerState, PointerUpdated};
+use vmux_ecs::{KeyboardOwner, OverlayShownInline, OverlayState, WindowOverlay};
 use vmux_flex::prelude::*;
 
-use super::super::{OverlayInput, Pane, PaneSplit, PaneSplitDirection};
+use super::super::{Pane, PaneSplit, PaneSplitDirection};
 use super::{PaneDrag, PaneSize, PointerResizeSet, ResizeGrip, ResizeGripMasks};
 use crate::stack::ActiveTabParam;
 
@@ -42,16 +45,20 @@ fn initialize(
 
 #[derive(SystemParam)]
 struct ResizeScene<'w, 's> {
-    windows: Query<
+    windows: Query<'w, 's, (Entity, &'static Window, &'static PointerState)>,
+    overlay_owners: Query<
         'w,
         's,
         (
-            Entity,
-            &'static Window,
-            &'static vmux_ecs::input::PointerState,
+            Option<&'static HostWindow>,
+            Option<&'static Node>,
+            Option<&'static Visibility>,
+            Has<KeyboardOwner>,
+            Has<OverlayShownInline>,
         ),
+        With<WindowOverlay>,
     >,
-    overlays: OverlayInput<'w, 's>,
+    focused_window: crate::window::FocusedWindow<'w, 's>,
     windows_for: crate::window::WindowHierarchy<'w, 's>,
     active: ActiveTabParam<'w, 's>,
     panes: crate::Hierarchy<'w, 's>,
@@ -62,7 +69,7 @@ struct ResizeScene<'w, 's> {
 #[derive(SystemParam)]
 struct ResizeControl<'w, 's> {
     drags: Query<'w, 's, (Entity, &'static PaneDrag)>,
-    captures: Query<'w, 's, &'static mut vmux_ecs::input::PointerCapture, With<Window>>,
+    captures: Query<'w, 's, &'static mut PointerCapture, With<Window>>,
     cursors: Query<'w, 's, &'static mut PointerCursor, With<Window>>,
     commands: Commands<'w, 's>,
 }
@@ -80,7 +87,7 @@ impl Command for ReleasePaneDrag {
             split.remove::<PaneDrag>();
         }
         if let Some(window) = self.window
-            && let Some(mut capture) = world.get_mut::<vmux_ecs::input::PointerCapture>(window)
+            && let Some(mut capture) = world.get_mut::<PointerCapture>(window)
             && capture.claim.owner == Some(self.split)
         {
             capture.claim.release(MouseButton::Left);
@@ -143,7 +150,7 @@ impl Command for ReleaseResizeCursor {
 
 #[derive(SystemParam)]
 struct ResizeDrag<'w, 's> {
-    nodes: Query<'w, 's, &'static mut Node, Without<vmux_ecs::WindowOverlay>>,
+    nodes: Query<'w, 's, &'static mut Node, Without<WindowOverlay>>,
     panes: Query<'w, 's, &'static mut PaneSize>,
     commands: Commands<'w, 's>,
 }
@@ -168,7 +175,7 @@ impl ResizeScene<'_, '_> {
 
     fn preview(
         &self,
-        event: &vmux_ecs::input::PointerUpdated,
+        event: &PointerUpdated,
         tab: Entity,
         hit: Vec2,
         pressed: bool,
@@ -248,9 +255,9 @@ impl ResizeScene<'_, '_> {
 impl ResizeControl<'_, '_> {
     fn sample(
         &mut self,
-        input: Option<vmux_ecs::input::PointerUpdated>,
+        input: Option<PointerUpdated>,
         scene: &ResizeScene,
-    ) -> Option<vmux_ecs::input::PointerUpdated> {
+    ) -> Option<PointerUpdated> {
         if let Some(event) = input {
             let mut cursor = self.cursors.get_mut(event.window).ok()?;
             if event.sequence <= cursor.0 {
@@ -263,10 +270,10 @@ impl ResizeControl<'_, '_> {
                     .owner
                     .is_some_and(|owner| self.drags.get(owner).is_err())
             });
-            return (scene.overlays.focused.entity() == Some(event.window) && !captured_elsewhere)
+            return (scene.focused_window.entity() == Some(event.window) && !captured_elsewhere)
                 .then_some(event);
         }
-        let Some(window) = scene.overlays.focused.entity() else {
+        let Some(window) = scene.focused_window.entity() else {
             for (split, _) in &self.drags {
                 self.commands.queue(ReleasePaneDrag {
                     split,
@@ -279,7 +286,7 @@ impl ResizeControl<'_, '_> {
             return None;
         };
         let (_, _, pointer) = scene.windows.get(window).ok()?;
-        Some(vmux_ecs::input::PointerUpdated {
+        Some(PointerUpdated {
             native_token: 0,
             capture_owner: None,
             window,
@@ -296,14 +303,20 @@ impl ResizeControl<'_, '_> {
         })
     }
 
-    fn release(
-        &mut self,
-        event: &vmux_ecs::input::PointerUpdated,
-        explicit: bool,
-        scene: &ResizeScene,
-    ) {
-        let window = scene.overlays.focused.entity();
-        let blocked = window.is_some_and(|w| scene.overlays.owns(w));
+    fn release(&mut self, event: &PointerUpdated, explicit: bool, scene: &ResizeScene) {
+        let window = scene.focused_window.entity();
+        let blocked = window.is_some_and(|w| {
+            scene.overlay_owners.iter().any(|(owner, node, vis, k, i)| {
+                !owner.is_some_and(|o| o.0 != w)
+                    && OverlayState::resolve(
+                        node.map_or(Display::Flex, |n| n.display),
+                        vis.copied().unwrap_or_default(),
+                        k,
+                        i,
+                    )
+                    .owns_input()
+            })
+        });
         let tab = scene.active.get();
         let mut focused = false;
         for (entity, native, _) in &scene.windows {
@@ -441,9 +454,9 @@ impl ResizeDrag<'_, '_> {
 }
 
 #[derive(Event)]
-struct PointerResize(Option<vmux_ecs::input::PointerUpdated>);
+struct PointerResize(Option<PointerUpdated>);
 
-fn dispatch(messages: Res<Messages<vmux_ecs::input::PointerUpdated>>, mut commands: Commands) {
+fn dispatch(messages: Res<Messages<PointerUpdated>>, mut commands: Commands) {
     let mut cursor = messages.get_cursor();
     for event in cursor.read(&messages) {
         commands.trigger(PointerResize(Some(*event)));
@@ -464,13 +477,23 @@ fn drag(
     control.release(&event, explicit, &scene);
     let pressed = event.buttons.left && !event.cancelled;
     let just_pressed = explicit && pressed && !event.previous_buttons.left;
-    let (Some(window), Some(tab)) = (scene.overlays.focused.entity(), scene.active.get()) else {
+    let (Some(window), Some(tab)) = (scene.focused_window.entity(), scene.active.get()) else {
         return;
     };
     let Ok((_, native, _)) = scene.windows.get(window) else {
         return;
     };
-    if !native.focused || scene.overlays.owns(window) {
+    let overlay_owns = scene.overlay_owners.iter().any(|(owner, node, vis, k, i)| {
+        !owner.is_some_and(|o| o.0 != window)
+            && OverlayState::resolve(
+                node.map_or(Display::Flex, |n| n.display),
+                vis.copied().unwrap_or_default(),
+                k,
+                i,
+            )
+            .owns_input()
+    });
+    if !native.focused || overlay_owns {
         for (split, _) in &control.drags {
             control.commands.queue(ReleasePaneDrag {
                 split,

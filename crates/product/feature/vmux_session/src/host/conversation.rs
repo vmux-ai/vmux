@@ -2,7 +2,7 @@ use super::group::ChatMessages;
 use super::presentation::ChatPresentation;
 use bevy_app::{App, Plugin, Update};
 use bevy_ecs::prelude::*;
-use bevy_ecs::system::SystemParam;
+use bevy_ecs::schedule::ApplyDeferred;
 use vmux_api::chat::ChatItem;
 use vmux_api::session::{
     AssistantBlock, Message as ConversationMessage, RemoteEvent, RemoteStatus, SessionId,
@@ -36,7 +36,7 @@ impl Plugin for ChatConversationPlugin {
                 (
                     receive_agents.before(ConversationProjection),
                     fold.before(ConversationProjection),
-                    (project_transcript, project_snapshot)
+                    (project_transcript, ApplyDeferred, project_snapshot)
                         .chain()
                         .in_set(ConversationProjection),
                     emit_snapshot.after(ConversationProjection),
@@ -47,28 +47,6 @@ impl Plugin for ChatConversationPlugin {
 
 #[derive(SystemSet, Clone, Copy, Debug, PartialEq, Eq, Hash)]
 struct ConversationProjection;
-
-#[derive(SystemParam)]
-struct ConversationSessions<'w, 's> {
-    sessions: Query<'w, 's, (Entity, &'static SessionId), Without<vmux_ecs::OperationState>>,
-    commands: Commands<'w, 's>,
-}
-
-impl ConversationSessions<'_, '_> {
-    fn id(&self, entity: Entity) -> Option<&SessionId> {
-        self.sessions.get(entity).ok().map(|(_, id)| id)
-    }
-
-    fn resolve(&self, current: Option<Entity>, target: &SessionId) -> Option<Entity> {
-        if current.is_some_and(|entity| self.id(entity) == Some(target)) {
-            return current;
-        }
-        self.sessions
-            .iter()
-            .find(|(_, id)| *id == target)
-            .map(|(entity, _)| entity)
-    }
-}
 
 fn fold(
     mut submitted: MessageReader<Submitted>,
@@ -83,7 +61,8 @@ fn fold(
         ),
         With<ChatRuntime>,
     >,
-    mut sessions: ConversationSessions,
+    sessions: Query<(Entity, &SessionId), Without<vmux_ecs::OperationState>>,
+    mut commands: Commands,
 ) {
     let Ok((runtime, mut conversation, mut log, log_session, mut live)) = runtimes.single_mut()
     else {
@@ -100,7 +79,7 @@ fn fold(
         match event {
             RemoteEvent::Session { session } => {
                 if current_log_session
-                    .and_then(|entity| sessions.id(entity))
+                    .and_then(|entity| sessions.get(entity).ok().map(|(_, id)| id))
                     .is_some_and(|session_id| session_id != &session.id)
                 {
                     *log = Log::default();
@@ -120,15 +99,25 @@ fn fold(
                     .session
                     .as_ref()
                     .is_none_or(|session| &session.id == target_id);
-                let has_newer_projection =
-                    current_log_session.and_then(|entity| sessions.id(entity)) == Some(target_id)
-                        && log.through_seq > *through_seq;
+                let has_newer_projection = current_log_session
+                    .and_then(|entity| sessions.get(entity).ok().map(|(_, id)| id))
+                    == Some(target_id)
+                    && log.through_seq > *through_seq;
                 if matches_session && !has_newer_projection {
                     *log = Log {
                         through_seq: *through_seq,
                         events: events.clone(),
                     };
-                    current_log_session = sessions.resolve(current_log_session, target_id);
+                    current_log_session = if current_log_session.is_some_and(|entity| {
+                        sessions.get(entity).ok().map(|(_, id)| id) == Some(target_id)
+                    }) {
+                        current_log_session
+                    } else {
+                        sessions
+                            .iter()
+                            .find(|(_, id)| *id == target_id)
+                            .map(|(entity, _)| entity)
+                    };
                     live.0.clear();
                 }
             }
@@ -137,11 +126,14 @@ fn fold(
                 text,
             } => {
                 let accepts_delta = current_log_session
-                    .and_then(|entity| sessions.id(entity))
+                    .and_then(|entity| sessions.get(entity).ok().map(|(_, id)| id))
                     .is_none_or(|current| current == target_id);
                 if accepts_delta {
                     if current_log_session.is_none() {
-                        current_log_session = sessions.resolve(None, target_id);
+                        current_log_session = sessions
+                            .iter()
+                            .find(|(_, id)| *id == target_id)
+                            .map(|(entity, _)| entity);
                     }
                     live.0.push_str(text);
                 }
@@ -158,13 +150,10 @@ fn fold(
     if current_log_session != initial_log_session {
         match current_log_session {
             Some(session) => {
-                sessions
-                    .commands
-                    .entity(runtime)
-                    .insert(LogSession(session));
+                commands.entity(runtime).insert(LogSession(session));
             }
             None => {
-                sessions.commands.entity(runtime).remove::<LogSession>();
+                commands.entity(runtime).remove::<LogSession>();
             }
         }
     }
@@ -226,7 +215,8 @@ fn project_transcript(
             )>,
         ),
     >,
-    mut sessions: ConversationSessions,
+    sessions: Query<(Entity, &SessionId), Without<vmux_ecs::OperationState>>,
+    mut commands: Commands,
 ) {
     let Ok((runtime, conversation, log, live, previews, mut transcript, transcript_session)) =
         runtimes.single_mut()
@@ -236,10 +226,7 @@ fn project_transcript(
     let Some(session) = conversation.session.as_ref() else {
         transcript.state = ChatTranscriptState::default();
         if transcript_session.is_some() {
-            sessions
-                .commands
-                .entity(runtime)
-                .remove::<TranscriptSession>();
+            commands.entity(runtime).remove::<TranscriptSession>();
         }
         return;
     };
@@ -280,7 +267,16 @@ fn project_transcript(
     }
     let total = items.len() as u32;
     let current_transcript = transcript_session.map(|link| link.0);
-    let target_session = sessions.resolve(current_transcript, &session.id);
+    let target_session = if current_transcript
+        .is_some_and(|entity| sessions.get(entity).ok().map(|(_, id)| id) == Some(&session.id))
+    {
+        current_transcript
+    } else {
+        sessions
+            .iter()
+            .find(|(_, id)| *id == &session.id)
+            .map(|(entity, _)| entity)
+    };
     let generation = if target_session.is_some() && current_transcript == target_session {
         transcript.state.generation.max(1)
     } else {
@@ -289,16 +285,10 @@ fn project_transcript(
     if target_session != current_transcript {
         match target_session {
             Some(entity) => {
-                sessions
-                    .commands
-                    .entity(runtime)
-                    .insert(TranscriptSession(entity));
+                commands.entity(runtime).insert(TranscriptSession(entity));
             }
             None => {
-                sessions
-                    .commands
-                    .entity(runtime)
-                    .remove::<TranscriptSession>();
+                commands.entity(runtime).remove::<TranscriptSession>();
             }
         }
     }

@@ -11,7 +11,7 @@ use vmux_ecs::{PageMetadata, PageOpenRequest, PageOpenTarget};
 use vmux_feature::manifest::FeaturePlugin;
 
 pub use crate::active_pane::FocusedStack;
-use crate::presentation::{Projection, Transition};
+use crate::presentation::Transition;
 
 use super::command::LayoutRequestSet;
 use close::ClosePlugin;
@@ -145,7 +145,18 @@ fn open(
             if let Ok(parent) = target.parents.get(stack)
                 && let Some(current) = focus.stack(parent.parent()).filter(|&c| c != stack)
             {
-                let visible = target.presentation.retained(current).unwrap_or(current);
+                let mut visible = current;
+                let mut visited = Vec::new();
+                for _ in 0..32 {
+                    if visited.contains(&visible) {
+                        break;
+                    }
+                    visited.push(visible);
+                    let Ok(step) = target.transitions.get(visible) else {
+                        break;
+                    };
+                    visible = step.outgoing;
+                }
                 commands.entity(stack).insert(Transition::retain(visible));
             }
             focus.focus_stack(stack, &mut commands);
@@ -172,9 +183,18 @@ fn open(
             let stack = commands
                 .spawn((Stack::bundle(), LastActivatedAt::now(), ChildOf(pane)))
                 .id();
-            if let Some(previous) =
-                active_stack.map(|s| target.presentation.retained(s).unwrap_or(s))
-            {
+            if let Some(mut previous) = active_stack {
+                let mut visited = Vec::new();
+                for _ in 0..32 {
+                    if visited.contains(&previous) {
+                        break;
+                    }
+                    visited.push(previous);
+                    let Ok(step) = target.transitions.get(previous) else {
+                        break;
+                    };
+                    previous = step.outgoing;
+                }
                 commands.entity(stack).insert(Transition::retain(previous));
             }
             stack
@@ -196,7 +216,7 @@ struct StackOpenTarget<'w, 's> {
     metadata: Query<'w, 's, &'static PageMetadata, LiveStack>,
     currents: Query<'w, 's, &'static crate::page_slot::Current, LiveStack>,
     manifests: Query<'w, 's, &'static PageManifest>,
-    presentation: Projection<'w, 's>,
+    transitions: Query<'w, 's, &'static Transition>,
     parents: Query<'w, 's, &'static ChildOf>,
 }
 

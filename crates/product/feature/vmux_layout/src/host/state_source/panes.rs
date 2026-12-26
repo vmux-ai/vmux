@@ -10,7 +10,8 @@ use crate::event::{PaneNode, PaneTreeState, StackNode};
 use crate::hosted_page::StackSurface;
 use crate::pane::SideSheetCardCollapsed;
 use crate::projection::{LayoutUiProjectionSet, PaneTreeProjection};
-use crate::side_sheet::SideSheetSections;
+use crate::side_sheet::SideSheetSectionsExpanded;
+use crate::space::{Space, SpaceHierarchy};
 use crate::stack::{FocusedStack, LayoutFocus, LiveStack};
 use crate::state::LayoutUiState;
 use crate::tab::Tab;
@@ -30,7 +31,8 @@ struct PaneRows<'w, 's> {
     focus: FocusedStack<'w, 's>,
     layout: LayoutFocus<'w, 's>,
     tabs: Query<'w, 's, (), With<Tab>>,
-    sections: SideSheetSections<'w, 's>,
+    spaces: SpaceHierarchy<'w, 's>,
+    sections_expanded: Query<'w, 's, &'static SideSheetSectionsExpanded, With<Space>>,
     collapsed: Query<'w, 's, (), With<SideSheetCardCollapsed>>,
     stacks: Query<'w, 's, Entity, LiveStack>,
     metadata: Query<'w, 's, &'static PageMetadata, LiveStack>,
@@ -56,7 +58,12 @@ impl PaneRows<'_, '_> {
         if !self.tabs.contains(tab) {
             return None;
         }
-        let sections = self.sections.under(tab);
+        let sections = self
+            .spaces
+            .get(tab)
+            .and_then(|space| self.sections_expanded.get(space).ok())
+            .copied()
+            .unwrap_or_default();
         let mut panes = Vec::new();
         for pane in self.layout.leaves(tab) {
             let mut stacks = Vec::new();

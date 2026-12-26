@@ -8,7 +8,6 @@ use vmux_ecs::{ArchivedAt, CreatedAt, Cwd, Description, LastActivatedAt, UnixMil
 
 use record::CreationBundle;
 pub use record::{Creation, Mutation, MutationKind};
-use reply::Replies;
 pub use reply::{Committed, Rejected, Rejection};
 pub use vmux_ecs::session::mutation::Request;
 
@@ -166,12 +165,41 @@ impl Journal<'_, '_> {
 }
 
 #[derive(SystemParam)]
-struct SessionMutator<'w, 's> {
+struct CommitOutput<'w, 's> {
     stages: Query<'w, 's, (Option<&'static Stage>, Option<&'static StageChangedAt>)>,
     commands: Commands<'w, 's>,
+    committed: MessageWriter<'w, Committed>,
+    rejected: MessageWriter<'w, Rejected>,
 }
 
-impl SessionMutator<'_, '_> {
+impl CommitOutput<'_, '_> {
+    fn reject(&mut self, request: &Request, reason: Rejection) {
+        self.reject_with_revisions(request, reason, None);
+    }
+
+    fn reject_with_revisions(
+        &mut self,
+        request: &Request,
+        reason: Rejection,
+        stale: Option<(Revision, Revision)>,
+    ) {
+        self.rejected.write(Rejected {
+            operation: request.operation.clone(),
+            session: request.session.clone(),
+            reason,
+            expected: stale.map(|(expected, _)| expected),
+            actual: stale.map(|(_, actual)| actual),
+        });
+    }
+
+    fn commit(&mut self, request: &Request, revision: Revision) {
+        self.committed.write(Committed {
+            operation: request.operation.clone(),
+            session: request.session.clone(),
+            revision,
+        });
+    }
+
     fn change(&mut self, request: &Request, entity: Entity) {
         match request.mutation.kind {
             MutationKind::Create => {}
@@ -250,34 +278,34 @@ impl SessionMutator<'_, '_> {
     }
 }
 
-fn commit(event: On<Request>, journal: Journal, mut replies: Replies, mut mutator: SessionMutator) {
+fn commit(event: On<Request>, journal: Journal, mut output: CommitOutput) {
     let request = event.event();
     if request.operation.trim().is_empty() {
-        replies.reject(request, Rejection::InvalidOperation);
+        output.reject(request, Rejection::InvalidOperation);
         return;
     }
     let entity = match journal.session(&request.session) {
         Ok(entity) => entity,
         Err(reason) => {
-            replies.reject(request, reason);
+            output.reject(request, reason);
             return;
         }
     };
     match journal.recorded(request, entity) {
         Ok(Some(revision)) => {
-            replies.commit(request, revision);
+            output.commit(request, revision);
             return;
         }
         Ok(None) => {}
         Err(reason) => {
-            replies.reject(request, reason);
+            output.reject(request, reason);
             return;
         }
     }
     let (current, next) = match journal.validate(request, entity) {
         Ok(revisions) => revisions,
         Err((reason, stale)) => {
-            replies.reject_with_revisions(request, reason, stale);
+            output.reject_with_revisions(request, reason, stale);
             return;
         }
     };
@@ -286,11 +314,11 @@ fn commit(event: On<Request>, journal: Journal, mut replies: Replies, mut mutato
         .flatten();
     let entity = match (created, entity) {
         (Some(_), Some(_)) => {
-            replies.reject(request, Rejection::SessionExists);
+            output.reject(request, Rejection::SessionExists);
             return;
         }
         (Some(created), None) => {
-            let mut entity = mutator
+            let mut entity = output
                 .commands
                 .spawn(CreationBundle(created).build(request.session.clone()));
             if created.local {
@@ -303,12 +331,12 @@ fn commit(event: On<Request>, journal: Journal, mut replies: Replies, mut mutato
         }
         (_, Some(entity)) => entity,
         (_, None) => {
-            replies.reject(request, Rejection::MissingSession);
+            output.reject(request, Rejection::MissingSession);
             return;
         }
     };
-    mutator.change(request, entity);
-    mutator.commands.entity(entity).insert(next);
+    output.change(request, entity);
+    output.commands.entity(entity).insert(next);
     let record = vmux_ecs::revision::RecordBundle::try_new(
         entity,
         Uuid(request.operation.clone()),
@@ -317,14 +345,14 @@ fn commit(event: On<Request>, journal: Journal, mut replies: Replies, mut mutato
         CreatedAt(UnixMillis::now().0),
     )
     .unwrap();
-    mutator.commands.spawn((record, request.mutation.clone()));
+    output.commands.spawn((record, request.mutation.clone()));
     if request.mutation.kind == MutationKind::Create && request.mutation.creation.is_some() {
-        mutator.commands.trigger(Created {
+        output.commands.trigger(Created {
             entity,
             id: request.session.clone(),
         });
     }
-    replies.commit(request, next);
+    output.commit(request, next);
 }
 
 fn receive(mut requests: MessageReader<Request>, mut commands: Commands) {

@@ -1,7 +1,7 @@
 use bevy_app::prelude::{App, Last, Plugin, Update};
 use bevy_ecs::prelude::{
-    Add, Changed, Commands, Component, Entity, EntityEvent, IntoScheduleConfigs, On, Query, Remove,
-    ResMut,
+    Add, Changed, Commands, Component, Entity, EntityEvent, Has, IntoScheduleConfigs, On, Query,
+    Remove, ResMut,
 };
 use bevy_ecs::system::SystemParam;
 use vmux_api::inspect::{
@@ -15,7 +15,7 @@ use vmux_ecs::{
 };
 use vmux_inspect::{InspectProbeSet, InspectProjection, InspectSubscription, InspectWatchers};
 
-use super::service_bridge::{RuntimeScope, ServiceProbeState};
+use super::service_bridge::{ServiceProbeState, ServiceRuntime};
 use super::socket_bridge::{RuntimeTarget, SocketDiscoveryConfig};
 use crate::{
     DebugRoute, InspectorEntitiesLoadMoreRequest, InspectorFilterRequest, InspectorRefreshRequest,
@@ -354,11 +354,15 @@ fn sync_url(mut sessions: Query<(&PageMetadata, &mut InspectorSession), Changed<
 }
 
 fn sync_subscriptions(
-    scope: RuntimeScope,
+    targets: Query<&RuntimeTarget>,
+    local: Query<&vmux_inspect::RuntimeIdentity>,
     mut query: Query<(&InspectorSession, &mut InspectSubscription)>,
 ) {
     for (session, mut sub) in &mut query {
-        if !session.dirty || scope.is_external(session) {
+        let is_external = !session.active_runtime.is_empty()
+            && (targets.iter().any(|t| t.0.id == session.active_runtime)
+                || (!local.is_empty() && !local.iter().any(|id| id.id == session.active_runtime)));
+        if !session.dirty || is_external {
             continue;
         }
         sub.query = WorldInspectQuery {
@@ -384,7 +388,8 @@ fn sync_subscriptions(
 }
 
 fn publish_projections(
-    scope: RuntimeScope,
+    targets: Query<(&RuntimeTarget, Has<ServiceRuntime>)>,
+    local: Query<&vmux_inspect::RuntimeIdentity>,
     mut sessions: Query<(
         Entity,
         &mut InspectorSession,
@@ -395,7 +400,11 @@ fn publish_projections(
 ) {
     let now_ms = UnixMillis::now().0;
     for (page, mut session, projection, metadata) in &mut sessions {
-        let non_local = scope.is_external(&session);
+        let non_local = !session.active_runtime.is_empty()
+            && (targets
+                .iter()
+                .any(|(t, _)| t.0.id == session.active_runtime)
+                || (!local.is_empty() && !local.iter().any(|id| id.id == session.active_runtime)));
         if !session.dirty && (non_local || session.last_projected_revision == projection.revision) {
             continue;
         }
@@ -438,7 +447,18 @@ fn publish_projections(
             session.dirty = true;
         }
         let mut runtimes = projection.runtimes.clone();
-        for row in scope.external_runtimes() {
+        let mut service_rows = Vec::new();
+        let mut other_rows = Vec::new();
+        for (target, is_service) in &targets {
+            if is_service {
+                service_rows.push(target.0.clone());
+            } else {
+                other_rows.push(target.0.clone());
+            }
+        }
+        other_rows.sort_by(|left, right| left.id.cmp(&right.id));
+        service_rows.extend(other_rows);
+        for row in service_rows {
             if !runtimes.iter().any(|existing| existing.id == row.id) {
                 runtimes.push(row);
             }

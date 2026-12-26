@@ -13,7 +13,7 @@ pub use tree::{FlexTree, LayoutContext};
 pub use visibility::{Visibility, VisibilityOps};
 #[cfg(feature = "window")]
 pub use window::WindowViewportPlugin;
-use write::GeometryWriter;
+use write::FlexGeometry;
 
 pub struct FlexPlugin;
 
@@ -67,12 +67,22 @@ pub enum LayoutSystems {
 }
 
 #[derive(SystemParam)]
-struct Viewports<'w, 's> {
+struct LayoutRoots<'w, 's> {
     contexts: Query<'w, 's, &'static LayoutContext>,
     primary: Query<'w, 's, Entity, (With<PrimaryViewport>, With<LayoutContext>)>,
+    roots: Query<
+        'w,
+        's,
+        (
+            Entity,
+            Option<&'static FlexViewport>,
+            Option<&'static ChildOf>,
+        ),
+        With<Node>,
+    >,
 }
 
-impl Viewports<'_, '_> {
+impl LayoutRoots<'_, '_> {
     fn root(&self, root: Entity, viewport: Option<&FlexViewport>) -> Option<LayoutContext> {
         if let Some(viewport) = viewport {
             return self.contexts.get(viewport.0).ok().copied();
@@ -96,7 +106,7 @@ impl Viewports<'_, '_> {
             && context.physical_size.y > 0.0
     }
 
-    fn style_for(context: &LayoutContext, node: &Node) -> taffy::Style {
+    pub(crate) fn style_for(context: &LayoutContext, node: &Node) -> taffy::Style {
         let lpa = |value| match value {
             Val::Auto => style_helpers::auto(),
             Val::Px(px) => style_helpers::length(context.scale_factor * px),
@@ -160,117 +170,39 @@ impl Viewports<'_, '_> {
     }
 }
 
-#[derive(SystemParam)]
-struct NodeSync<'w, 's> {
-    nodes: Query<'w, 's, (Ref<'static, Node>, Option<Ref<'static, ChildOf>>)>,
-    roots: Query<
-        'w,
-        's,
-        (
-            Entity,
-            Option<&'static FlexViewport>,
-            Option<&'static ChildOf>,
-        ),
-        With<Node>,
-    >,
-}
-
-impl NodeSync<'_, '_> {
-    fn sync_subtree(
-        &self,
-        tree: &mut FlexLayoutTree,
-        entity: Entity,
-        context: &LayoutContext,
-        context_changed: bool,
-        children_q: &Query<Ref<Children>>,
-    ) {
-        let Ok((node, parent)) = self.nodes.get(entity) else {
-            return;
-        };
-        let context_changed =
-            context_changed || node.is_added() || parent.is_some_and(|parent| parent.is_changed());
-        if context_changed || node.is_changed() {
-            tree.upsert(entity, Viewports::style_for(context, &node));
-        }
-        let Ok(children) = children_q.get(entity) else {
-            return;
-        };
-        for child in children.iter() {
-            self.sync_subtree(tree, child, context, context_changed, children_q);
-        }
-        if !tree.tree.entities.contains_key(&entity) {
-            return;
-        }
-        let mut gained_a_child = false;
-        for child in children.iter() {
-            if let Ok((node, _)) = self.nodes.get(child)
-                && node.is_added()
-            {
-                gained_a_child = true;
-                break;
-            }
-        }
-        if context_changed || node.is_added() || children.is_changed() || gained_a_child {
-            let owned: Vec<Entity> = children.iter().collect();
-            tree.set_children(entity, &owned);
-            for child in &owned {
-                if tree
-                    .tree
-                    .entities
-                    .get(child)
-                    .is_some_and(|node| node.viewport.is_some())
-                {
-                    tree.detach_viewport(*child);
-                }
-            }
-        }
-    }
-}
-
-fn compute(
-    mut tree: FlexLayoutTree,
-    viewports: Viewports,
-    sync: NodeSync,
-    mut geometry: GeometryWriter,
-) {
+fn compute(mut tree: FlexLayoutTree, roots: LayoutRoots, mut geometry: FlexGeometry) {
     let removed_children: Vec<Entity> = tree.removed_children.read().collect();
     for entity in removed_children {
         tree.set_children(entity, &[]);
     }
     let removed_nodes: Vec<Entity> = tree.removed_nodes.read().collect();
     for entity in removed_nodes {
-        if !sync.nodes.contains(entity) {
+        if !geometry.nodes.contains(entity) {
             tree.remove(entity);
         }
     }
-    for (root, viewport, parent) in &sync.roots {
+    for (root, viewport, parent) in &roots.roots {
         if let Some(parent) = parent {
-            if sync.nodes.contains(parent.parent()) {
+            if geometry.nodes.contains(parent.parent()) {
                 tree.detach_viewport(root);
                 continue;
             }
-            if !viewports.explicit(root, viewport) {
+            if !roots.explicit(root, viewport) {
                 tree.tree.contexts.remove(&root);
                 continue;
             }
         }
-        let Some(context) = viewports.root(root, viewport) else {
+        let Some(context) = roots.root(root, viewport) else {
             tree.tree.contexts.remove(&root);
             continue;
         };
-        if !Viewports::is_valid(&context) {
+        if !LayoutRoots::is_valid(&context) {
             tree.tree.contexts.remove(&root);
             continue;
         }
         let context_changed = tree.tree.contexts.get(&root).copied() != Some(context);
         tree.tree.contexts.insert(root, context);
-        sync.sync_subtree(
-            &mut tree,
-            root,
-            &context,
-            context_changed,
-            &geometry.children,
-        );
+        geometry.sync_subtree(&mut tree, root, &context, context_changed);
         tree.compute(&context, root);
         geometry.descend(
             &tree.tree,

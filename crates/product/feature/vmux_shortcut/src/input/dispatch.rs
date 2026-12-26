@@ -45,12 +45,13 @@ impl Plugin for ShortcutDispatchPlugin {
 }
 
 #[derive(SystemParam)]
-struct PressedKeys<'w, 's> {
+struct ShortcutInput<'w, 's> {
     keyboard: Option<Res<'w, ButtonInput<KeyCode>>>,
     events: Option<MessageReader<'w, 's, KeyboardInput>>,
+    capture: Query<'w, 's, (), With<NativeKeyCapture>>,
 }
 
-impl PressedKeys<'_, '_> {
+impl ShortcutInput<'_, '_> {
     fn modifiers(&self) -> Modifiers {
         let Some(keyboard) = &self.keyboard else {
             return Modifiers::default();
@@ -127,18 +128,23 @@ impl PressedKeys<'_, '_> {
 }
 
 #[derive(SystemParam)]
-struct PrefixDispatch<'w, 's> {
+struct PrefixOutput<'w, 's> {
     bindings: Single<'w, 's, (Ref<'static, Keymap>, &'static mut PendingPrefix)>,
     invocations: MessageWriter<'w, vmux_feature::command::CommandInvocation>,
+    user: Query<'w, 's, Entity, With<vmux_ecs::team::User>>,
 }
 
-impl PrefixDispatch<'_, '_> {
+impl PrefixOutput<'_, '_> {
     fn clear(&mut self) {
         let state = &mut self.bindings.1;
         if state.accepted.is_some() || state.repeating {
             state.accepted = None;
             state.repeating = false;
         }
+    }
+
+    fn caller(&self) -> Entity {
+        self.user.single().unwrap_or(Entity::PLACEHOLDER)
     }
 
     fn native_key(combo: KeyCombo) -> vmux_ecs::input::NativeKey {
@@ -309,8 +315,8 @@ fn sync_prefix_deadline(
 }
 
 fn dispatch(
-    mut input: PressedKeys,
-    mut prefix: PrefixDispatch,
+    mut input: ShortcutInput,
+    mut prefix: PrefixOutput,
     windows: Query<(
         Entity,
         &Window,
@@ -319,8 +325,6 @@ fn dispatch(
     )>,
     contexts: Query<&vmux_ecs::input::KeyboardContext>,
     clock: Option<Res<Clock>>,
-    user: Query<Entity, With<vmux_ecs::team::User>>,
-    capture: Query<(), With<NativeKeyCapture>>,
     claims: Query<
         &vmux_ecs::input::NativeKey,
         Or<(
@@ -350,11 +354,11 @@ fn dispatch(
     if prefix.bindings.1.window != window {
         prefix.bindings.1.window = window;
     }
-    if !capture.is_empty() {
+    if !input.capture.is_empty() {
         prefix.clear();
         return;
     }
-    let caller = user.single().unwrap_or(Entity::PLACEHOLDER);
+    let caller = prefix.caller();
     let now = clock
         .as_deref()
         .map_or_else(Instant::now, |clock| clock.now());
@@ -404,12 +408,12 @@ fn dispatch(
                         matched.command,
                     ));
                 if matched.repeatable && prefix.bindings.0.repeat_timeout_ms > 0 {
-                    prefix.bindings.1.accepted = Some((PrefixDispatch::native_key(*pressed), now));
+                    prefix.bindings.1.accepted = Some((PrefixOutput::native_key(*pressed), now));
                     prefix.bindings.1.repeating = true;
                 }
                 return;
             }
-            prefix.bindings.1.accepted = Some((PrefixDispatch::native_key(*pressed), now));
+            prefix.bindings.1.accepted = Some((PrefixOutput::native_key(*pressed), now));
             prefix.bindings.1.repeating = false;
             return;
         }
