@@ -1,16 +1,16 @@
-#[cfg(feature = "app")]
+#[cfg(feature = "host")]
 use std::fs::{Metadata, OpenOptions};
-#[cfg(feature = "app")]
+#[cfg(feature = "host")]
 use std::os::unix::fs::{MetadataExt, OpenOptionsExt};
 #[cfg(feature = "service")]
 use std::os::unix::process::CommandExt;
-#[cfg(feature = "app")]
+#[cfg(feature = "host")]
 use std::path::Path;
 #[cfg(feature = "service")]
 use std::path::PathBuf;
 #[cfg(feature = "service")]
 use std::process::Command;
-#[cfg(feature = "app")]
+#[cfg(feature = "host")]
 use std::time::UNIX_EPOCH;
 
 use super::AcpPlatform;
@@ -38,12 +38,12 @@ impl AcpPlatform for Host {
         Ok(SandboxWrapped { command, args })
     }
 
-    #[cfg(feature = "app")]
+    #[cfg(feature = "host")]
     fn apply_regular_readonly_flags(options: &mut OpenOptions) {
         options.custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK);
     }
 
-    #[cfg(feature = "app")]
+    #[cfg(feature = "host")]
     fn file_identity(path: &Path, metadata: &Metadata) -> Result<String, String> {
         let _ = path;
         let created = metadata
@@ -58,17 +58,17 @@ impl AcpPlatform for Host {
         ))
     }
 
-    #[cfg(feature = "app")]
+    #[cfg(feature = "host")]
     fn supports_credential_storage() -> bool {
         false
     }
 
-    #[cfg(feature = "app")]
+    #[cfg(feature = "host")]
     fn has_credential(_variable: &str) -> bool {
         false
     }
 
-    #[cfg(feature = "app")]
+    #[cfg(feature = "host")]
     fn read_credential(
         _application_data: &Path,
         _variable: &str,
@@ -76,7 +76,7 @@ impl AcpPlatform for Host {
         Ok(None)
     }
 
-    #[cfg(feature = "app")]
+    #[cfg(feature = "host")]
     fn write_credential(_variable: &str, _value: &[u8]) -> Result<(), String> {
         Err("credential storage is not supported on this platform".into())
     }

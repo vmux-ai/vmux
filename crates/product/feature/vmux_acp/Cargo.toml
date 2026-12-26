@@ -9,7 +9,7 @@ repository.workspace = true
 keywords = ["acp", "ai", "agent", "bevy", "vmux"]
 categories = ["development-tools", "asynchronous"]
 [features]
-default = ["app"]
+default = ["host"]
 approvals = ["dep:bevy_app", "dep:bevy_ecs", "dep:ron", "dep:tracing", "dep:vmux_ecs", "dep:vmux_job"]
 service = [
     "vmux_ecs/headless-host",
@@ -29,7 +29,7 @@ service = [
     "dep:vmux_process",
     "dep:vmux_transport",
 ]
-app = [
+host = [
     "approvals",
     "vmux_ecs/host",
     "dep:base64",
@@ -61,6 +61,7 @@ app = [
     "dep:vmux_worktree",
     "dep:vmux_i18n",
 ]
+app = ["host"]
 
 [lib]
 path = "src/lib.rs"

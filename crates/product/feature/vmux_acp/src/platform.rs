@@ -1,6 +1,6 @@
-#[cfg(feature = "app")]
+#[cfg(feature = "host")]
 use std::fs::{Metadata, OpenOptions};
-#[cfg(feature = "app")]
+#[cfg(feature = "host")]
 use std::path::Path;
 #[cfg(feature = "service")]
 use std::path::PathBuf;
@@ -51,21 +51,21 @@ pub(crate) trait AcpPlatform {
         args: Vec<String>,
     ) -> Result<SandboxWrapped, SandboxFailure>;
 
-    #[cfg(feature = "app")]
+    #[cfg(feature = "host")]
     fn apply_regular_readonly_flags(options: &mut OpenOptions);
 
-    #[cfg(feature = "app")]
+    #[cfg(feature = "host")]
     fn file_identity(path: &Path, metadata: &Metadata) -> Result<String, String>;
 
-    #[cfg(feature = "app")]
+    #[cfg(feature = "host")]
     fn supports_credential_storage() -> bool;
 
-    #[cfg(feature = "app")]
+    #[cfg(feature = "host")]
     fn has_credential(variable: &str) -> bool;
 
-    #[cfg(feature = "app")]
+    #[cfg(feature = "host")]
     fn read_credential(application_data: &Path, variable: &str) -> Result<Option<String>, String>;
 
-    #[cfg(feature = "app")]
+    #[cfg(feature = "host")]
     fn write_credential(variable: &str, value: &[u8]) -> Result<(), String>;
 }

@@ -9,16 +9,16 @@ use vmux_ecs::{
 };
 
 pub use self::grants::Grants;
-#[cfg(any(test, feature = "app"))]
+#[cfg(any(test, feature = "host"))]
 pub(crate) use self::grants::Records;
 
-#[cfg(feature = "app")]
+#[cfg(feature = "host")]
 pub(crate) mod codec;
 mod grants;
-#[cfg(feature = "app")]
+#[cfg(feature = "host")]
 pub(crate) mod jobs;
 mod receipts;
-#[cfg(feature = "app")]
+#[cfg(feature = "host")]
 pub(crate) mod sync;
 
 pub struct ApprovalPlugin;

@@ -1,15 +1,15 @@
 #[cfg(feature = "approvals")]
 pub use approval::{ApprovalPlugin, Grant, Grants, PendingScope, Remember, Scoped};
-#[cfg(feature = "app")]
+#[cfg(feature = "host")]
 pub use host::AcpPlugin;
 #[cfg(feature = "service")]
 pub use service::AcpServicePlugin;
-#[cfg(feature = "app")]
+#[cfg(feature = "host")]
 pub use session::AcpSessionId;
-#[cfg(any(feature = "app", feature = "service"))]
+#[cfg(any(feature = "host", feature = "service"))]
 pub use settings::{AcpAgentConfig, AgentSettings, AgentSettingsPlugin};
 
-#[cfg(feature = "app")]
+#[cfg(feature = "host")]
 #[vmux_feature::manifest("vmux.ron")]
 pub(crate) struct Feature;
 
@@ -17,13 +17,13 @@ pub(crate) struct Feature;
 mod acp;
 #[cfg(feature = "approvals")]
 pub mod approval;
-#[cfg(any(feature = "app", feature = "service"))]
+#[cfg(any(feature = "host", feature = "service"))]
 pub mod executable;
-#[cfg(feature = "app")]
+#[cfg(feature = "host")]
 mod host;
-#[cfg(any(feature = "app", feature = "service"))]
+#[cfg(any(feature = "host", feature = "service"))]
 mod platform;
-#[cfg(feature = "app")]
+#[cfg(feature = "host")]
 mod policy;
 #[cfg(feature = "service")]
 mod remote;
@@ -33,14 +33,17 @@ mod remote_broker;
 mod remote_media;
 #[cfg(feature = "service")]
 mod service;
-#[cfg(feature = "app")]
+#[cfg(feature = "host")]
 mod session;
-#[cfg(any(feature = "app", feature = "service"))]
+#[cfg(any(feature = "host", feature = "service"))]
 pub mod settings;
-#[cfg(any(feature = "app", feature = "service"))]
+#[cfg(any(feature = "host", feature = "service"))]
 pub(crate) mod storage;
 
-#[cfg(all(test, any(feature = "app", feature = "service", feature = "approvals")))]
+#[cfg(all(
+    test,
+    any(feature = "host", feature = "service", feature = "approvals")
+))]
 mod tests {
     use bevy_ecs::component::StorageType;
     use bevy_ecs::prelude::*;
