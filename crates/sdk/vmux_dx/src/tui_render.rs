@@ -47,7 +47,7 @@ pub(crate) enum CockpitSet {
     Render,
 }
 
-#[derive(Resource, Clone, Copy, Debug)]
+#[derive(Component, Clone, Copy, Debug)]
 pub(crate) struct TerminalMode {
     pub interactive: bool,
     pub color: bool,

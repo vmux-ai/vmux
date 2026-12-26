@@ -38,7 +38,7 @@ fn render_cockpit(
         With<Cockpit>,
     >,
     worktrees: Query<(&ChildOf, &Order, &Name, &CockpitWorktree)>,
-    mode: Res<TerminalMode>,
+    mode: Single<&TerminalMode>,
 ) {
     for (
         entity,
@@ -63,7 +63,7 @@ fn render_cockpit(
             rows.into_iter().map(|(_, name, wt)| (name, wt)).collect();
         let render_mode = TerminalMode {
             width: viewport.cols,
-            ..*mode
+            ..**mode
         };
         let width = usize::from(viewport.cols).max(56);
         let height = usize::from(viewport.rows).max(16);
@@ -119,10 +119,10 @@ fn render_prompt(
         &PromptFrame,
         &mut RenderedFrame,
     )>,
-    mode: Res<TerminalMode>,
+    mode: Single<&TerminalMode>,
 ) {
     for (prompt, selection, frame, mut rendered) in &mut prompts {
-        rendered.0 = super::PromptRenderer(*mode).clean_prompt(
+        rendered.0 = super::PromptRenderer(**mode).clean_prompt(
             frame.0,
             selection.0,
             prompt.reclaimable_count,

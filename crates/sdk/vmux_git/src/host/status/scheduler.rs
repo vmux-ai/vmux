@@ -21,8 +21,7 @@ pub(super) struct StatusSchedulerPlugin;
 
 impl Plugin for StatusSchedulerPlugin {
     fn build(&self, app: &mut App) {
-        app.init_resource::<GitStatusScheduler>()
-            .add_observer(file_added)
+        app.add_observer(file_added)
             .add_observer(start_refreshes)
             .add_systems(
                 Update,
@@ -43,6 +42,18 @@ impl Plugin for StatusSchedulerPlugin {
                     .chain()
                     .in_set(StatusSet::Dispatch),
             );
+        if app
+            .world_mut()
+            .query_filtered::<Entity, With<GitStatusScheduler>>()
+            .iter(app.world())
+            .next()
+            .is_none()
+        {
+            app.world_mut().spawn((
+                Name::new("Git status scheduler"),
+                GitStatusScheduler::default(),
+            ));
+        }
     }
 }
 
@@ -249,10 +260,13 @@ fn refresh_changed_sources(
 fn start_refreshes(
     trigger: On<Insert<GitStatusRefresh>>,
     refreshes: Query<&GitStatusRefresh>,
-    scheduler: Res<GitStatusScheduler>,
+    scheduler: Query<&GitStatusScheduler>,
 ) {
     let entity = trigger.entity;
     let Ok(refresh) = refreshes.get(entity) else {
+        return;
+    };
+    let Ok(scheduler) = scheduler.single() else {
         return;
     };
     let _ = scheduler.sender.send(ScheduledGitStatusWake {

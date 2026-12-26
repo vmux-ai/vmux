@@ -48,7 +48,7 @@ pub(crate) enum WorktreeSet {
     Report,
 }
 
-#[derive(Resource, Clone, Debug, PartialEq, Eq)]
+#[derive(Component, Clone, Debug, PartialEq, Eq)]
 pub struct WorktreeHome(pub PathBuf);
 
 #[derive(Component, Clone, Debug, Default, PartialEq, Eq)]

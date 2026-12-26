@@ -32,8 +32,9 @@ impl Plugin for MenuPlugin {
         if !app.world().contains_resource::<EventSender>() {
             let (sender, receiver) = crossbeam_channel::unbounded();
             let wake = Arc::new(Mutex::new(None));
-            app.insert_resource(EventSender(EventQueue { sender, wake }))
-                .insert_resource(EventInbox(receiver));
+            app.insert_resource(EventSender(EventQueue { sender, wake }));
+            app.world_mut()
+                .spawn((Name::new("Menu event inbox"), EventInbox(receiver)));
         }
         app.add_message::<Selection>()
             .configure_sets(
@@ -106,7 +107,7 @@ impl Deref for EventSender {
     }
 }
 
-#[derive(Resource)]
+#[derive(Component)]
 struct EventInbox(Receiver<String>);
 
 #[derive(Component, Default, Clone, Copy, Debug, PartialEq, Eq)]
@@ -257,10 +258,13 @@ fn sync_wake(wake: Option<Res<MenuWake>>, sender: Res<EventSender>) {
 }
 
 fn forward_events(
-    inbox: Res<EventInbox>,
+    inbox: Query<&EventInbox>,
     entries: Query<(Entity, &Entry)>,
     mut selections: MessageWriter<Selection>,
 ) {
+    let Ok(inbox) = inbox.single() else {
+        return;
+    };
     for event_id in inbox.0.try_iter() {
         let selected = entries
             .iter()

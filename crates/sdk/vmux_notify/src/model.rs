@@ -45,7 +45,7 @@ pub enum NotificationBackend {
     DryRun,
 }
 
-#[derive(Resource, Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Component, Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct NotificationDryRunLog {
     pub dispatched: Vec<ActiveNotification>,
     pub dismissed: Vec<NotificationId>,

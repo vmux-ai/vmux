@@ -434,7 +434,15 @@ fn desktop_sdk_host_installs_all_wave_a_plugins_and_processes_round_trips() {
                 .any(|event| event.id == ShellOperationId(99) && event.outcome == ShellOutcome::Ok)
         },
     );
-    assert_eq!(app.world().resource::<ShellDryRunLog>().entries.len(), 1);
+    assert_eq!(
+        app.world()
+            .iter_entities()
+            .find_map(|entity| entity.get::<ShellDryRunLog>())
+            .expect("shell dry-run log")
+            .entries
+            .len(),
+        1
+    );
 
     let key = FlagKey::from("desktop.wave_a.dogfood");
     app.world_mut().write_message(RegisterFlagRequest {
@@ -872,7 +880,9 @@ fn desktop_sdk_host_installs_all_wave_b_plugins_and_processes_round_trips() {
     );
     assert_eq!(
         app.world()
-            .resource::<NotificationDryRunLog>()
+            .iter_entities()
+            .find_map(|entity| entity.get::<NotificationDryRunLog>())
+            .expect("notification dry-run log")
             .dispatched
             .len(),
         1
@@ -961,7 +971,12 @@ fn desktop_sdk_host_installs_all_wave_b_plugins_and_processes_round_trips() {
             .count(),
         0
     );
-    let recorded_tray = &app.world().resource::<TrayRecordedActions>().actions;
+    let recorded_tray = &app
+        .world()
+        .iter_entities()
+        .find_map(|entity| entity.get::<TrayRecordedActions>())
+        .expect("tray recorded actions")
+        .actions;
     assert!(
         recorded_tray.iter().any(
             |action| matches!(action, TrayRecordedAction::Create { id, .. } if id == &tray_id)

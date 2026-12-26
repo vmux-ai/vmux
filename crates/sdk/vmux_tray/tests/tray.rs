@@ -61,6 +61,16 @@ fn trays(app: &mut App) -> Vec<TrayIcon> {
     query.iter(app.world()).cloned().collect()
 }
 
+fn recorded_actions(app: &mut App) -> Vec<TrayRecordedAction> {
+    let world = app.world_mut();
+    world
+        .query::<&TrayRecordedActions>()
+        .single(world)
+        .expect("tray recorded actions entity")
+        .actions
+        .clone()
+}
+
 fn sample_menu() -> Vec<TrayMenuItemKind> {
     vec![
         TrayMenuItemKind::Action {
@@ -135,7 +145,7 @@ fn create_tray_spawns_canonical_entity_and_records_action() {
         }
     );
     assert_eq!(
-        app.world().resource::<TrayRecordedActions>().actions,
+        recorded_actions(&mut app),
         vec![TrayRecordedAction::Create {
             id: TrayId("main".to_string()),
             tooltip: "Vmux".to_string(),
@@ -182,7 +192,7 @@ fn update_tray_applies_partial_updates_to_tooltip_title_visibility_and_menu() {
     assert!(!all[0].visible);
     assert_eq!(all[0].menu, next_menu);
 
-    let actions = &app.world().resource::<TrayRecordedActions>().actions;
+    let actions = recorded_actions(&mut app);
     assert_eq!(actions.len(), 2);
     assert!(matches!(actions[0], TrayRecordedAction::Create { .. }));
     assert!(matches!(
@@ -242,7 +252,7 @@ fn duplicate_id_create_upserts_existing_entity_across_and_within_frames() {
     assert_eq!(after_next_frame[0].icon_name.as_deref(), Some("star"));
     assert_eq!(after_next_frame[0].menu.len(), 5);
 
-    let actions = &app.world().resource::<TrayRecordedActions>().actions;
+    let actions = recorded_actions(&mut app);
     assert_eq!(actions.len(), 3);
     assert!(matches!(actions[0], TrayRecordedAction::Create { .. }));
     assert!(matches!(actions[1], TrayRecordedAction::Update { .. }));
@@ -425,7 +435,7 @@ fn remove_tray_despawns_entity_and_records_remove_action() {
     assert_eq!(remaining.len(), 1);
     assert_eq!(remaining[0].id, TrayId("b".to_string()));
     assert_eq!(
-        app.world().resource::<TrayRecordedActions>().actions.last(),
+        recorded_actions(&mut app).last(),
         Some(&TrayRecordedAction::Remove {
             id: TrayId("a".to_string()),
         })

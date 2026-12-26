@@ -225,10 +225,11 @@ fn request_timeout_channel_failure_and_rpc_error_leave_observable_failures() {
         let (request, sender) = fixture.pending();
         match failure {
             0 => {
-                fixture
-                    .app
-                    .world_mut()
-                    .resource_mut::<vmux_lsp::RequestPolicy>()
+                let world = fixture.app.world_mut();
+                world
+                    .query::<&mut vmux_lsp::RequestPolicy>()
+                    .single_mut(world)
+                    .unwrap()
                     .timeout = std::time::Duration::ZERO;
             }
             1 => {

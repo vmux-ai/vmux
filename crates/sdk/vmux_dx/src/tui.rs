@@ -33,7 +33,7 @@ pub(crate) mod terminal;
 #[cfg(test)]
 mod tests;
 
-#[derive(Resource, Default)]
+#[derive(Component, Default)]
 pub(crate) struct TerminalSession(pub(crate) RawTerminalSession);
 
 #[derive(Resource, Clone, Copy, Debug, Default)]
@@ -44,17 +44,9 @@ pub(crate) struct TuiEnvConfig {
     pub(crate) verbose: bool,
 }
 
-pub(crate) struct TuiPlugin;
-
-impl bevy_app::Plugin for TuiPlugin {
-    fn build(&self, app: &mut App) {
-        app.init_resource::<crate::environment::ProcessEnvironment>();
-        let process_env = app
-            .world()
-            .resource::<crate::environment::ProcessEnvironment>()
-            .0
-            .clone();
-        let env_config = TuiEnvConfig {
+impl From<&crate::environment::Environment> for TuiEnvConfig {
+    fn from(process_env: &crate::environment::Environment) -> Self {
+        Self {
             embedded_page: process_env
                 .get("VMUX_PROCESS_ID")
                 .is_some_and(|v| !v.is_empty()),
@@ -67,19 +59,55 @@ impl bevy_app::Plugin for TuiPlugin {
             verbose: process_env
                 .get("VMUX_VERBOSE")
                 .is_some_and(|v| !v.is_empty() && v != "0" && !v.eq_ignore_ascii_case("false")),
-        };
+        }
+    }
+}
+
+pub(crate) struct TuiPlugin;
+
+impl bevy_app::Plugin for TuiPlugin {
+    fn build(&self, app: &mut App) {
+        app.init_resource::<crate::environment::ProcessEnvironment>();
+        let process_env = app
+            .world()
+            .resource::<crate::environment::ProcessEnvironment>()
+            .0
+            .clone();
+        let env_config = TuiEnvConfig::from(&process_env);
         progress_feed::ProgressFeed::global().set_verbose(env_config.verbose);
         let probe = TerminalProbe::from_env(&process_env);
+        if app
+            .world_mut()
+            .query_filtered::<Entity, With<TerminalMode>>()
+            .iter(app.world())
+            .next()
+            .is_none()
+        {
+            app.world_mut().spawn((
+                Name::new("DX terminal mode"),
+                TerminalMode {
+                    interactive: probe.interactive,
+                    color: probe.color,
+                    width: probe.width,
+                    theme: probe.theme,
+                },
+            ));
+        }
+        if app
+            .world_mut()
+            .query_filtered::<Entity, With<Hud>>()
+            .iter(app.world())
+            .next()
+            .is_none()
+        {
+            app.world_mut().spawn((
+                Name::new("DX TUI session"),
+                LiveWriter::new(),
+                Hud::new(env_config, probe.theme),
+                TerminalSession::default(),
+            ));
+        }
         app.insert_resource(env_config)
-            .insert_resource(TerminalMode {
-                interactive: probe.interactive,
-                color: probe.color,
-                width: probe.width,
-                theme: probe.theme,
-            })
-            .insert_resource(LiveWriter::new())
-            .insert_resource(Hud::new(env_config, probe.theme))
-            .insert_resource(TerminalSession::default())
             .add_message::<StorageReported>()
             .add_message::<Notice>()
             .add_message::<CleanPreviewed>()
@@ -156,7 +184,7 @@ pub(super) enum PresentSet {
     Results,
 }
 
-#[derive(Resource)]
+#[derive(Component)]
 pub(crate) struct Hud {
     pub(super) frame: usize,
     pub(super) last_tick: Instant,

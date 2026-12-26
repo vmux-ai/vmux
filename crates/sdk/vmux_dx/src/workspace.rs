@@ -17,10 +17,37 @@ pub struct WorkspacePlugin;
 
 impl bevy_app::Plugin for WorkspacePlugin {
     fn build(&self, app: &mut App) {
-        app.init_resource::<Input>()
-            .init_resource::<Admission>()
-            .init_resource::<Failure>()
-            .add_plugins((discovery::DiscoveryPlugin, projection::ProjectionPlugin))
+        if app
+            .world_mut()
+            .query_filtered::<Entity, With<Input>>()
+            .iter(app.world())
+            .next()
+            .is_none()
+        {
+            app.world_mut()
+                .spawn((Name::new("Workspace input"), Input::default()));
+        }
+        if app
+            .world_mut()
+            .query_filtered::<Entity, With<Admission>>()
+            .iter(app.world())
+            .next()
+            .is_none()
+        {
+            app.world_mut()
+                .spawn((Name::new("Workspace admission"), Admission::default()));
+        }
+        if app
+            .world_mut()
+            .query_filtered::<Entity, With<Failure>>()
+            .iter(app.world())
+            .next()
+            .is_none()
+        {
+            app.world_mut()
+                .spawn((Name::new("Workspace failure"), Failure::default()));
+        }
+        app.add_plugins((discovery::DiscoveryPlugin, projection::ProjectionPlugin))
             .configure_sets(PreStartup, (Step::Discover, Step::Project).chain());
     }
 }
@@ -44,20 +71,24 @@ impl Host {
     ) -> bool {
         let host = Self(arguments);
         let mut app = App::new();
-        app.insert_resource(Input(host.0))
-            .insert_resource(Probe)
-            .add_plugins(WorkspacePlugin);
+        app.world_mut()
+            .spawn((Name::new("Workspace input"), Input(host.0)));
+        app.insert_resource(Probe).add_plugins(WorkspacePlugin);
         app.world_mut()
             .spawn(crate::Feature::MANIFEST.manifest().clone());
         for manifest in extra {
             app.world_mut().spawn(manifest.clone());
         }
         app.update();
-        app.world().resource::<Admission>().0
+        app.world()
+            .iter_entities()
+            .find_map(|entity| entity.get::<Admission>())
+            .expect("workspace admission")
+            .0
     }
 }
 
-#[derive(Resource)]
+#[derive(Component)]
 pub(super) struct Input(pub(super) Vec<OsString>);
 
 impl Default for Input {
@@ -69,10 +100,10 @@ impl Default for Input {
 #[derive(Resource)]
 pub(super) struct Probe;
 
-#[derive(Resource, Default)]
+#[derive(Component, Default)]
 pub(super) struct Admission(pub(super) bool);
 
-#[derive(Resource, Default)]
+#[derive(Component, Default)]
 pub(super) struct Failure(pub(super) Option<String>);
 
 #[derive(Component)]
@@ -209,12 +240,15 @@ mod tests {
         )
         .unwrap();
         let mut app = App::new();
-        app.insert_resource(Input(vec![
-            "tools".into(),
-            "--root".into(),
-            directory.path().as_os_str().into(),
-        ]))
-        .add_plugins(WorkspacePlugin);
+        app.world_mut().spawn((
+            Name::new("Workspace input"),
+            Input(vec![
+                "tools".into(),
+                "--root".into(),
+                directory.path().as_os_str().into(),
+            ]),
+        ));
+        app.add_plugins(WorkspacePlugin);
         app.update();
         {
             let mut arguments = app.world_mut().query::<&mut Argument>();
@@ -268,29 +302,43 @@ mod tests {
         .unwrap();
 
         let mut app = App::new();
-        app.insert_resource(Input(vec![
-            "tools".into(),
-            "--root".into(),
-            directory.path().as_os_str().into(),
-        ]))
-        .add_plugins(WorkspacePlugin);
-        app.update();
-        assert_eq!(app.world().resource::<Failure>().0, None);
-
-        std::fs::write(directory.path().join("dx/feature.ron"), "()").unwrap();
-        let mut duplicate = App::new();
-        duplicate
-            .insert_resource(Input(vec![
+        app.world_mut().spawn((
+            Name::new("Workspace input"),
+            Input(vec![
                 "tools".into(),
                 "--root".into(),
                 directory.path().as_os_str().into(),
-            ]))
-            .add_plugins(WorkspacePlugin);
+            ]),
+        ));
+        app.add_plugins(WorkspacePlugin);
+        app.update();
+        assert_eq!(
+            app.world()
+                .iter_entities()
+                .find_map(|entity| entity.get::<Failure>())
+                .expect("workspace failure")
+                .0,
+            None
+        );
+
+        std::fs::write(directory.path().join("dx/feature.ron"), "()").unwrap();
+        let mut duplicate = App::new();
+        duplicate.world_mut().spawn((
+            Name::new("Workspace input"),
+            Input(vec![
+                "tools".into(),
+                "--root".into(),
+                directory.path().as_os_str().into(),
+            ]),
+        ));
+        duplicate.add_plugins(WorkspacePlugin);
         duplicate.update();
         assert!(
             duplicate
                 .world()
-                .resource::<Failure>()
+                .iter_entities()
+                .find_map(|entity| entity.get::<Failure>())
+                .expect("workspace failure")
                 .0
                 .as_deref()
                 .is_some_and(|message| message.contains("duplicate crate manifests"))

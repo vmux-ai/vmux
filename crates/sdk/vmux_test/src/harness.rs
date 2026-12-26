@@ -108,7 +108,11 @@ impl TestApp {
     }
 
     pub fn recorded_ui_state<S: UiStateContract>(&self, page: Entity) -> Option<&S::Update> {
-        let recorded = self.app.world().get_resource::<RecordedUiState<S>>()?;
+        let recorded = self
+            .app
+            .world()
+            .iter_entities()
+            .find_map(|entity| entity.get::<RecordedUiState<S>>())?;
         recorded
             .writes
             .iter()

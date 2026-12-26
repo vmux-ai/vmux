@@ -1,10 +1,10 @@
 use bevy_app::{App, Plugin, PostUpdate, PreUpdate, Update};
-#[cfg(native_host)]
-use bevy_ecs::prelude::NonSend;
 use bevy_ecs::prelude::{
-    Changed, ChildOf, Commands, Entity, EntityEvent, Has, IntoScheduleConfigs, MessageWriter,
-    NonSendMut, On, Populated, Query, Remove, Res, ResMut, With, Without,
+    Changed, ChildOf, Commands, Entity, EntityEvent, Has, IntoScheduleConfigs, MessageWriter, Name,
+    NonSendMut, On, Populated, Query, Remove, ResMut, Single, With, Without,
 };
+#[cfg(native_host)]
+use bevy_ecs::prelude::{NonSend, Res};
 use vmux_api::UiEventPermissions;
 #[cfg(native_host)]
 use vmux_ecs::UiPageReady;
@@ -45,8 +45,22 @@ impl Plugin for PageHostPlugin {
         #[cfg(native_host)]
         app.add_plugins(crate::WryWebViewPlugin);
         let native_enabled = self.mode == PageHostMode::Auto && cfg!(native_host);
-        app.insert_resource(BackendMode(native_enabled))
-            .init_resource::<RegisteredPermissions>()
+        let existing_mode = app
+            .world_mut()
+            .query_filtered::<Entity, With<BackendMode>>()
+            .iter(app.world())
+            .next();
+        if let Some(entity) = existing_mode {
+            app.world_mut()
+                .entity_mut(entity)
+                .insert(BackendMode(native_enabled));
+        } else {
+            app.world_mut().spawn((
+                Name::new("Page host backend mode"),
+                BackendMode(native_enabled),
+            ));
+        }
+        app.init_resource::<RegisteredPermissions>()
             .init_non_send::<crate::PageCatalog>()
             .add_observer(on_remove)
             .add_plugins(PageHostInteractionPlugin)
@@ -159,7 +173,7 @@ fn mount(
         Without<UiIpcReady>,
     >,
     windows: TargetWindows,
-    mode: Res<BackendMode>,
+    mode: Single<&BackendMode>,
     #[cfg(native_host)] catalog: NonSend<crate::PageCatalog>,
     #[cfg(native_host)] proxy: Option<Res<bevy_winit::EventLoopProxyWrapper>>,
     #[cfg(native_host)] mut native_pages: native::NativePages,
@@ -261,7 +275,7 @@ fn unmount_retired(
         With<HostedPage>,
     >,
     windows: TargetWindows,
-    mode: Res<BackendMode>,
+    mode: Single<&BackendMode>,
     mut native_pages: native::NativePages,
     mut commands: Commands,
 ) {
@@ -302,7 +316,7 @@ fn unmount_retired(
 }
 
 #[cfg(not(native_host))]
-fn unmount_retired(_mode: Res<BackendMode>) {}
+fn unmount_retired(_mode: Single<&BackendMode>) {}
 
 fn sync_bounds(
     mut pages: Query<
@@ -316,7 +330,7 @@ fn sync_bounds(
         (With<HostedPage>, With<UiIpcReady>),
     >,
     windows: TargetWindows,
-    mode: Res<BackendMode>,
+    mode: Single<&BackendMode>,
     #[cfg(native_host)] mut native_pages: native::NativePages,
 ) {
     for (entity, child_of, computed, is_root, mut bounds) in &mut pages {
@@ -350,7 +364,7 @@ fn sync_appearance(
         (&PageAppearance, &mut crate::PageSurfaceAppearance),
         (With<HostedPage>, With<UiIpcReady>, Changed<PageAppearance>),
     >,
-    mode: Res<BackendMode>,
+    mode: Single<&BackendMode>,
 ) {
     if !mode.0 {
         return;
@@ -369,7 +383,7 @@ fn sync_appearance(
         (Entity, &PageAppearance),
         (With<HostedPage>, With<UiIpcReady>, Changed<PageAppearance>),
     >,
-    mode: Res<BackendMode>,
+    mode: Single<&BackendMode>,
 ) {
     for (entity, appearance) in &pages {
         let _ = (entity, appearance, &mode);
@@ -378,7 +392,7 @@ fn sync_appearance(
 
 fn render(
     mut lifecycles: Query<&mut PageLifecycle, (With<HostedPage>, With<UiIpcReady>)>,
-    mode: Res<BackendMode>,
+    mode: Single<&BackendMode>,
     #[cfg(native_host)] views: NonSend<crate::WryWebViews>,
 ) {
     #[cfg(native_host)]
@@ -395,7 +409,7 @@ fn render(
 
 #[cfg(native_host)]
 fn drain_events(
-    mode: Res<BackendMode>,
+    mode: Single<&BackendMode>,
     renderer: NonSendMut<native::NativeRenderer>,
     mut lifecycles: Query<(&mut PageLifecycle, &mut UiIpcNavigationRevision)>,
     mut raw_events: MessageWriter<UiReceiveRaw>,
@@ -448,7 +462,7 @@ fn drain_events(
 
 #[cfg(not(native_host))]
 fn drain_events(
-    _mode: Res<BackendMode>,
+    _mode: Single<&BackendMode>,
     _raw_events: MessageWriter<UiReceiveRaw>,
     _commands: Commands,
 ) {

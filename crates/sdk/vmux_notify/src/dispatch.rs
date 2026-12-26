@@ -75,7 +75,7 @@ fn admit(
     mut requests: MessageReader<ShowNotificationRequest>,
     permission: Single<&NotificationPermissionState>,
     backend: Res<NotificationBackend>,
-    mut dry_run: ResMut<NotificationDryRunLog>,
+    mut dry_run: Single<&mut NotificationDryRunLog>,
     existing: Query<&NotificationId, Or<(With<ActiveNotification>, With<PendingNotification>)>>,
 ) -> Vec<Result<ActiveNotification, NotificationFailed>> {
     let mut known_ids: HashSet<NotificationId> = existing.iter().copied().collect();

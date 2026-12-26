@@ -115,7 +115,7 @@ enum Stage {
     Admit,
     Step,
 }
-#[derive(Resource)]
+#[derive(Component)]
 struct Input {
     root: PathBuf,
     environment: Environment,
@@ -288,15 +288,18 @@ impl TryFrom<(&Environment, &str)> for EnvText {
             .ok_or_else(|| format!("Missing {key}"))
     }
 }
-fn initialize(input: Option<Res<Input>>, mut commands: Commands) {
-    if input.is_some() {
+fn initialize(input: Query<&Input>, mut commands: Commands) {
+    if !input.is_empty() {
         return;
     }
     if let Ok(root) = std::env::current_dir() {
-        commands.insert_resource(Input {
-            root,
-            environment: Environment::current(),
-        });
+        commands.spawn((
+            Name::new("CI input"),
+            Input {
+                root,
+                environment: Environment::current(),
+            },
+        ));
     }
 }
 fn admit(
@@ -306,9 +309,12 @@ fn admit(
         (Entity, &'static CliInvocation),
         (Without<Root>, Without<CliOutcome>),
     >,
-    input: Res<Input>,
+    input: Query<&Input>,
     mut commands: Commands,
 ) {
+    let Ok(input) = input.single() else {
+        return;
+    };
     for (entity, invocation) in &invocations {
         if !invocation.command.starts_with("dx.ci.") {
             continue;

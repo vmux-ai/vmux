@@ -249,8 +249,17 @@ impl bevy_app::Plugin for DxPlugin {
                     .before(ExecutionSet::Dispatch)
                     .in_set(Stage::Execute),
             )
-            .insert_resource(Mailbox::new())
             .add_message::<Completion>();
+        if app
+            .world_mut()
+            .query_filtered::<Entity, With<Mailbox>>()
+            .iter(app.world())
+            .next()
+            .is_none()
+        {
+            app.world_mut()
+                .spawn((Name::new("Development mailbox"), Mailbox::new()));
+        }
     }
 }
 
@@ -347,7 +356,7 @@ pub struct Artifact(pub std::path::PathBuf);
 #[cfg(feature = "development")]
 pub struct Attempt(pub u64);
 
-#[derive(Resource)]
+#[derive(Component)]
 #[cfg(feature = "development")]
 pub(crate) struct Mailbox {
     pub(crate) sender: mpsc::SyncSender<Completion>,

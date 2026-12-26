@@ -40,6 +40,13 @@ impl Wake for CountingWake {
     }
 }
 
+fn deadline_scheduler(app: &App) -> &DeadlineScheduler {
+    app.world()
+        .iter_entities()
+        .find_map(|entity| entity.get::<DeadlineScheduler>())
+        .expect("deadline scheduler entity")
+}
+
 #[test]
 fn fake_clock_fires_deadlines_and_coalesces_earliest() {
     let clock = Clock::fake(1_000);
@@ -62,7 +69,7 @@ fn fake_clock_fires_deadlines_and_coalesces_earliest() {
         .spawn(Deadline::<Alpha>::after(&clock, Duration::from_secs(3)))
         .id();
 
-    let scheduler = app.world().resource::<DeadlineScheduler>();
+    let scheduler = deadline_scheduler(&app);
     assert_eq!(DeadlineSchedulerOps(scheduler).pending_count(), 2);
     assert_eq!(
         DeadlineSchedulerOps(scheduler).earliest(),
@@ -78,11 +85,11 @@ fn fake_clock_fires_deadlines_and_coalesces_earliest() {
     assert_eq!(app.world().resource::<Hits>().0, vec![early]);
     assert!(app.world().get::<Deadline<Alpha>>(early).is_none());
     assert_eq!(
-        DeadlineSchedulerOps(app.world().resource::<DeadlineScheduler>()).pending_count(),
+        DeadlineSchedulerOps(deadline_scheduler(&app)).pending_count(),
         1
     );
     assert_eq!(
-        DeadlineSchedulerOps(app.world().resource::<DeadlineScheduler>()).earliest(),
+        DeadlineSchedulerOps(deadline_scheduler(&app)).earliest(),
         Some(clock.now() + Duration::from_secs(7))
     );
 
@@ -90,7 +97,7 @@ fn fake_clock_fires_deadlines_and_coalesces_earliest() {
     app.update();
     assert_eq!(app.world().resource::<Hits>().0, vec![early, late]);
     assert_eq!(
-        DeadlineSchedulerOps(app.world().resource::<DeadlineScheduler>()).pending_count(),
+        DeadlineSchedulerOps(deadline_scheduler(&app)).pending_count(),
         0
     );
 }
@@ -114,7 +121,7 @@ fn despawn_and_remove_cancel_pending_deadlines() {
         .id();
 
     assert_eq!(
-        DeadlineSchedulerOps(app.world().resource::<DeadlineScheduler>()).pending_count(),
+        DeadlineSchedulerOps(deadline_scheduler(&app)).pending_count(),
         2
     );
     app.world_mut().despawn(despawned);
@@ -122,7 +129,7 @@ fn despawn_and_remove_cancel_pending_deadlines() {
         .entity_mut(removed)
         .remove::<Deadline<Alpha>>();
     assert_eq!(
-        DeadlineSchedulerOps(app.world().resource::<DeadlineScheduler>()).pending_count(),
+        DeadlineSchedulerOps(deadline_scheduler(&app)).pending_count(),
         0
     );
 

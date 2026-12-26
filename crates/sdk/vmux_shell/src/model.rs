@@ -80,7 +80,7 @@ pub struct ShellDryRunEntry {
     pub target: String,
 }
 
-#[derive(Resource, Default, Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Component, Default, Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ShellDryRunLog {
     pub entries: Vec<ShellDryRunEntry>,
     pub fail_next: Option<ShellError>,

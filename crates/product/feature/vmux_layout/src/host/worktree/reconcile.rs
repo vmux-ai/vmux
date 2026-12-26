@@ -127,7 +127,7 @@ fn start(
             Without<PendingWorkspaceSelection>,
         ),
     >,
-    managed_root: Res<ManagedWorktreeRoot>,
+    managed_root: Single<&ManagedWorktreeRoot>,
     mut requests: MessageWriter<RestoreCheckout>,
     mut commands: Commands,
 ) {

@@ -12,16 +12,19 @@ use crate::tui_render::CockpitInput;
 #[test]
 fn duplicate_storage_check_and_preflight_deduplicate_per_operation() {
     let mut app = App::new();
+    app.world_mut().spawn((
+        Name::new("DX terminal mode"),
+        TerminalMode {
+            interactive: false,
+            color: false,
+            width: 80,
+            theme: ThemePreset::CatppuccinMocha,
+        },
+    ));
     app.insert_resource(JobWake(
         std::sync::Arc::new(vmux_ecs::cli::CliWake::current()).into(),
     ))
-    .add_plugins((vmux_job::JobsPlugin, TuiPlugin))
-    .insert_resource(TerminalMode {
-        interactive: false,
-        color: false,
-        width: 80,
-        theme: ThemePreset::CatppuccinMocha,
-    });
+    .add_plugins((vmux_job::JobsPlugin, TuiPlugin));
     let root = app
         .world_mut()
         .spawn((
@@ -72,16 +75,19 @@ fn duplicate_storage_check_and_preflight_deduplicate_per_operation() {
 #[test]
 fn non_interactive_tui_command_fails_fast_without_spawning_a_cockpit() {
     let mut app = App::new();
+    app.world_mut().spawn((
+        Name::new("DX terminal mode"),
+        TerminalMode {
+            interactive: false,
+            color: false,
+            width: 80,
+            theme: ThemePreset::CatppuccinMocha,
+        },
+    ));
     app.insert_resource(JobWake(
         std::sync::Arc::new(vmux_ecs::cli::CliWake::current()).into(),
     ))
-    .add_plugins((vmux_job::JobsPlugin, TuiPlugin))
-    .insert_resource(TerminalMode {
-        interactive: false,
-        color: false,
-        width: 80,
-        theme: ThemePreset::CatppuccinMocha,
-    });
+    .add_plugins((vmux_job::JobsPlugin, TuiPlugin));
     let root = app
         .world_mut()
         .spawn(CliInvocation {
@@ -103,16 +109,19 @@ fn non_interactive_tui_command_fails_fast_without_spawning_a_cockpit() {
 #[test]
 fn lock_wait_stays_silent_when_fast_and_tracks_contention_after_threshold() {
     let mut app = App::new();
+    app.world_mut().spawn((
+        Name::new("DX terminal mode"),
+        TerminalMode {
+            interactive: true,
+            color: false,
+            width: 80,
+            theme: ThemePreset::CatppuccinMocha,
+        },
+    ));
     app.insert_resource(JobWake(
         std::sync::Arc::new(vmux_ecs::cli::CliWake::current()).into(),
     ))
-    .add_plugins((vmux_job::JobsPlugin, TuiPlugin))
-    .insert_resource(TerminalMode {
-        interactive: true,
-        color: false,
-        width: 80,
-        theme: ThemePreset::CatppuccinMocha,
-    });
+    .add_plugins((vmux_job::JobsPlugin, TuiPlugin));
     let target = PathBuf::from("/tmp/vmux-test-cargo");
     let job = app
         .world_mut()
@@ -122,7 +131,14 @@ fn lock_wait_stays_silent_when_fast_and_tracks_contention_after_threshold() {
         })
         .id();
     app.update();
-    assert!(app.world().resource::<Hud>().active_lock.is_none());
+    assert!(
+        app.world()
+            .iter_entities()
+            .find_map(|entity| entity.get::<Hud>())
+            .unwrap()
+            .active_lock
+            .is_none()
+    );
     app.world_mut()
         .get_mut::<LockWaitTiming>(job)
         .unwrap()
@@ -130,7 +146,9 @@ fn lock_wait_stays_silent_when_fast_and_tracks_contention_after_threshold() {
     app.update();
     assert_eq!(
         app.world()
-            .resource::<Hud>()
+            .iter_entities()
+            .find_map(|entity| entity.get::<Hud>())
+            .unwrap()
             .active_lock
             .as_ref()
             .map(|(entity, path, _)| (*entity, path.clone())),
@@ -138,7 +156,14 @@ fn lock_wait_stays_silent_when_fast_and_tracks_contention_after_threshold() {
     );
     app.world_mut().entity_mut(job).despawn();
     app.update();
-    assert!(app.world().resource::<Hud>().active_lock.is_none());
+    assert!(
+        app.world()
+            .iter_entities()
+            .find_map(|entity| entity.get::<Hud>())
+            .unwrap()
+            .active_lock
+            .is_none()
+    );
 }
 
 #[test]

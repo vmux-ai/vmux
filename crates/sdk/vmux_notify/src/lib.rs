@@ -27,7 +27,6 @@ impl Plugin for NotifyPlugin {
     fn build(&self, app: &mut App) {
         app.add_plugins(BlockingTaskPlugin::<dispatch::DeliveryOutcome>::default())
             .init_resource::<NotificationBackend>()
-            .init_resource::<NotificationDryRunLog>()
             .add_message::<ShowNotificationRequest>()
             .add_message::<DismissNotificationRequest>()
             .add_message::<NotificationDelivered>()
@@ -53,6 +52,18 @@ impl Plugin for NotifyPlugin {
             app.world_mut().spawn((
                 Name::new("Notification permission state"),
                 NotificationPermissionState::default(),
+            ));
+        }
+        if app
+            .world_mut()
+            .query_filtered::<Entity, With<NotificationDryRunLog>>()
+            .iter(app.world())
+            .next()
+            .is_none()
+        {
+            app.world_mut().spawn((
+                Name::new("Notification dry-run log"),
+                NotificationDryRunLog::default(),
             ));
         }
     }

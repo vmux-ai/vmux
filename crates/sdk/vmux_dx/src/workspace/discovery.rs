@@ -22,7 +22,7 @@ impl bevy_app::Plugin for DiscoveryPlugin {
     }
 }
 
-fn seed(input: Res<Input>, mut failure: ResMut<Failure>, mut commands: Commands) {
+fn seed(input: Single<&Input>, mut failure: Single<&mut Failure>, mut commands: Commands) {
     let mut root = match std::env::current_dir() {
         Ok(root) => root,
         Err(error) => {
@@ -124,7 +124,7 @@ fn choose(
         Option<&InspectionError>,
     )>,
     providers: Query<(Entity, &ChildOf), With<Provider>>,
-    mut failure: ResMut<Failure>,
+    mut failure: Single<&mut Failure>,
     mut commands: Commands,
 ) {
     if failure.0.is_some() {
@@ -153,10 +153,10 @@ fn choose(
 }
 
 fn admit(
-    input: Res<Input>,
+    input: Single<&Input>,
     providers: Query<&Name, (With<Provider>, With<Active>)>,
     features: Query<&FeatureManifest>,
-    mut admission: ResMut<Admission>,
+    mut admission: Single<&mut Admission>,
 ) {
     let Some(name) = input.0.first() else {
         return;
@@ -182,7 +182,7 @@ fn admit(
 fn resolve(
     probe: Option<Res<Probe>>,
     mut providers: Query<(Entity, &mut Provider, &ManifestPath), With<Active>>,
-    mut failure: ResMut<Failure>,
+    mut failure: Single<&mut Failure>,
     mut commands: Commands,
 ) {
     if probe.is_some() || failure.0.is_some() {

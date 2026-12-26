@@ -63,7 +63,7 @@ fn start_demo(
 fn complete_demo(
     mut completed: MessageReader<vmux_demo::DemoRunCompleted>,
     submitted: Query<(), With<DemoRecordStep>>,
-    mailbox: Res<Mailbox>,
+    mailbox: Single<&Mailbox>,
 ) {
     for event in completed.read() {
         if !submitted.contains(event.entity) {

@@ -31,6 +31,10 @@ impl Composers {
         let original = TestTempDir::new("vmux-start-orig").unwrap();
         let other = TestTempDir::new("vmux-start-other").unwrap();
         let mut app = App::new();
+        app.world_mut().spawn((
+            Name::new("Managed worktree root"),
+            ManagedWorktreeRoot(other.join("worktrees")),
+        ));
         app.add_plugins((
             bevy_app::TaskPoolPlugin::default(),
             TestCorePlugins,
@@ -38,7 +42,6 @@ impl Composers {
             CheckoutPlugin,
             WorkspacePlugin,
         ))
-        .insert_resource(ManagedWorktreeRoot(other.join("worktrees")))
         .init_resource::<Published>()
         .add_observer(Published::record);
         let tab = app
@@ -280,14 +283,19 @@ fn a_pending_worktree_lease_suspends_the_launcher_io_task_until_ready() {
     let root = composers
         .app
         .world()
-        .resource::<ManagedWorktreeRoot>()
+        .iter_entities()
+        .find_map(|entity| entity.get::<ManagedWorktreeRoot>())
+        .expect("managed worktree root")
         .0
         .clone();
     std::fs::create_dir_all(&root).unwrap();
     let root = root.join("..").join("worktrees");
-    composers
-        .app
-        .insert_resource(ManagedWorktreeRoot(root.clone()));
+    let world = composers.app.world_mut();
+    world
+        .query::<&mut ManagedWorktreeRoot>()
+        .single_mut(world)
+        .unwrap()
+        .0 = root.clone();
     let target = composers.app.world_mut().spawn_empty().id();
     let held = composers
         .app

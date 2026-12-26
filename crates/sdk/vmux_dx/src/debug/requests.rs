@@ -35,7 +35,7 @@ pub(super) enum AcquirePhase {
     Done,
 }
 
-#[derive(Resource)]
+#[derive(Component)]
 pub(super) struct Inheritance {
     pub(super) owner: Option<u32>,
     pub(super) root: Option<OsString>,

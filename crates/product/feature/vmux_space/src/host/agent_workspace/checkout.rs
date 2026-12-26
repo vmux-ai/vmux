@@ -47,7 +47,7 @@ struct ReadyActivation;
 
 fn submit_create(
     requests: Query<(Entity, &CreateIntent)>,
-    root: Option<Res<ManagedWorktreeRoot>>,
+    root: Query<&ManagedWorktreeRoot>,
     revisions: Query<&CheckoutTargetRevision>,
     mut creates: MessageWriter<CreateCheckout>,
     mut commands: Commands,
@@ -68,7 +68,7 @@ fn submit_create(
         creates.write(CreateCheckout {
             operation: checkout,
             directory: input.project.clone(),
-            managed_root: root.as_deref().cloned().unwrap_or_default().0,
+            managed_root: root.iter().next().cloned().unwrap_or_default().0,
             slug_hint: input.hint.clone(),
         });
         commands
@@ -89,7 +89,7 @@ fn submit_create(
 
 fn submit_branch(
     requests: Query<(Entity, &BranchIntent)>,
-    root: Option<Res<ManagedWorktreeRoot>>,
+    root: Query<&ManagedWorktreeRoot>,
     revisions: Query<&CheckoutTargetRevision>,
     mut creates: MessageWriter<CreateBranchCheckout>,
     mut commands: Commands,
@@ -110,7 +110,7 @@ fn submit_branch(
         creates.write(CreateBranchCheckout {
             operation: checkout,
             directory: input.project.clone(),
-            managed_root: root.as_deref().cloned().unwrap_or_default().0,
+            managed_root: root.iter().next().cloned().unwrap_or_default().0,
             branch: input.branch.clone(),
         });
         commands

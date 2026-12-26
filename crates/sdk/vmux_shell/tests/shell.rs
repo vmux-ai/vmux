@@ -18,6 +18,15 @@ fn dry_run_app() -> App {
     app
 }
 
+fn dry_run_log(app: &mut App) -> ShellDryRunLog {
+    let world = app.world_mut();
+    world
+        .query::<&ShellDryRunLog>()
+        .single(world)
+        .expect("shell dry-run log entity")
+        .clone()
+}
+
 fn drain_completions(app: &mut App, expected: usize) -> Vec<ShellOperationCompleted> {
     let mut collected = Vec::new();
     for _ in 0..200 {
@@ -85,7 +94,7 @@ fn open_external_url_enforces_scheme_allowlist_and_sanitizes_input() {
         }
     }
 
-    let log = app.world().resource::<ShellDryRunLog>();
+    let log = dry_run_log(&mut app);
     assert_eq!(log.entries.len(), 4);
     assert_eq!(
         log.entries[0],
@@ -212,7 +221,7 @@ fn reveal_path_spawns_operation_entity_and_completes() {
         vec![(ShellOperationId(21), OperationState::Succeeded)]
     );
 
-    let log = app.world().resource::<ShellDryRunLog>();
+    let log = dry_run_log(&mut app);
     assert_eq!(
         log.entries,
         vec![ShellDryRunEntry {
@@ -260,8 +269,12 @@ fn trash_path_completes_success_and_propagates_job_failure() {
         ShellOutcome::Rejected(ShellError::EmptyPath)
     );
 
-    app.world_mut().resource_mut::<ShellDryRunLog>().fail_next =
-        Some(ShellError::Backend("permission denied".to_string()));
+    let world = app.world_mut();
+    world
+        .query::<&mut ShellDryRunLog>()
+        .single_mut(world)
+        .expect("shell dry-run log entity")
+        .fail_next = Some(ShellError::Backend("permission denied".to_string()));
     app.world_mut()
         .resource_mut::<Messages<TrashPathRequest>>()
         .write(TrashPathRequest {

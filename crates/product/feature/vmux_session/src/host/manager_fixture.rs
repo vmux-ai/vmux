@@ -116,7 +116,9 @@ impl ManagerFixture {
     pub fn state(&self) -> ManagerUiState {
         self.app
             .world()
-            .resource::<RecordedUiState<ManagerUiState>>()
+            .iter_entities()
+            .find_map(|entity| entity.get::<RecordedUiState<ManagerUiState>>())
+            .expect("recorded manager state")
             .writes
             .iter()
             .rev()

@@ -3,6 +3,7 @@ use std::path::{Path, PathBuf};
 use std::process::Command;
 
 use bevy_app::App;
+use bevy_ecs::prelude::Name;
 use vmux_ecs::cli::{CliInvocation, CliOutcome};
 
 use super::{
@@ -56,8 +57,9 @@ fn run_wt_command(
     arguments: BTreeMap<String, Vec<std::ffi::OsString>>,
 ) -> (Result<u8, String>, Option<String>) {
     let mut app = App::new();
-    app.insert_resource(WorktreeHome(home.to_path_buf()))
-        .add_plugins(WorktreePlugin);
+    app.world_mut()
+        .spawn((Name::new("Worktree home"), WorktreeHome(home.to_path_buf())));
+    app.add_plugins(WorktreePlugin);
     let entity = app
         .world_mut()
         .spawn(CliInvocation {

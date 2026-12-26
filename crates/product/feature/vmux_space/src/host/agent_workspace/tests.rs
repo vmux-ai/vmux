@@ -66,9 +66,12 @@ impl WorkspaceFixture {
             vmux_ecs::agent::AgentRequestDispatchPlugin,
             vmux_worktree::CheckoutPlugin,
             AgentWorkspaceRequestPlugin,
-        ))
-        .insert_resource(ManagedWorktreeRoot(root.path().into()));
+        ));
         app.world_mut().spawn(SpaceConfig::default());
+        app.world_mut().spawn((
+            Name::new("Managed worktree root"),
+            ManagedWorktreeRoot(root.path().into()),
+        ));
         let anchor = ProcessId::new();
         let tab = app
             .world_mut()

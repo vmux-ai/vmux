@@ -33,7 +33,7 @@ fn advance_cockpit(
         With<Cockpit>,
     >,
     worktrees: Query<(&ChildOf, &Order, &Name, &CockpitWorktree)>,
-    mut mode: ResMut<TerminalMode>,
+    mut mode: Single<&mut TerminalMode>,
     mut decided: MessageWriter<CockpitDecided>,
 ) {
     let inputs: Vec<CockpitInput> = keys.read().map(|event| event.0).collect();

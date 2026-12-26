@@ -34,7 +34,7 @@ fn dismiss(
     mut commands: Commands,
     mut requests: MessageReader<DismissNotificationRequest>,
     backend: Res<NotificationBackend>,
-    mut dry_run: ResMut<NotificationDryRunLog>,
+    mut dry_run: Single<&mut NotificationDryRunLog>,
     active: Query<(Entity, &ActiveNotification)>,
     pending: Query<(Entity, &PendingNotification)>,
     mut dismissed: MessageWriter<NotificationDismissed>,

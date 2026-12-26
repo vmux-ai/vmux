@@ -23,6 +23,21 @@ pub(super) struct LifecyclePlugin;
 
 impl bevy_app::Plugin for LifecyclePlugin {
     fn build(&self, app: &mut App) {
+        if app
+            .world_mut()
+            .query_filtered::<Entity, With<Inheritance>>()
+            .iter(app.world())
+            .next()
+            .is_none()
+        {
+            let inheritance = Inheritance::from(
+                &app.world()
+                    .resource::<crate::environment::ProcessEnvironment>()
+                    .0,
+            );
+            app.world_mut()
+                .spawn((Name::new("Debug lock inheritance"), inheritance));
+        }
         app.add_observer(accept::<Capacity>)
             .add_observer(accept::<Acquire>)
             .add_observer(accept::<Tool>)
@@ -83,7 +98,7 @@ fn acquire(
         ),
         (With<Root>, Without<Io>, Without<Complete>, Without<Failed>),
     >,
-    inheritance: Res<Inheritance>,
+    inheritance: Single<&Inheritance>,
     facts: Facts,
     locks: Query<(Entity, &AcquiredLock, &ChildOf)>,
     wake: Res<JobWake>,
@@ -94,7 +109,7 @@ fn acquire(
         match *phase {
             AcquirePhase::Start => {
                 if request.inherit
-                    && super::requests::InheritedLockMatch::from((inheritance.as_ref(), checkout)).0
+                    && super::requests::InheritedLockMatch::from((*inheritance, checkout)).0
                 {
                     io.commands.entity(entity).insert(Complete);
                     continue;

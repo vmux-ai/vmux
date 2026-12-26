@@ -5,7 +5,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::task::Waker;
 
-use bevy_ecs::prelude::{Component, Entity, Resource};
+use bevy_ecs::prelude::{Component, Entity};
 use vmux_ecs::channel::{AsyncChannel, ChannelSender};
 
 use crate::execution::Failure;
@@ -79,7 +79,7 @@ impl From<&CleanupFlight> for FlightPending {
     }
 }
 
-#[derive(Resource)]
+#[derive(Component)]
 pub struct CleanupQueue {
     pub(super) sender: ChannelSender<(Entity, CleanupData)>,
     pub(super) receiver: AsyncChannel<(Entity, CleanupData)>,

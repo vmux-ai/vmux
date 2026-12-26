@@ -25,7 +25,6 @@ pub enum TraySet {
 impl Plugin for TrayPlugin {
     fn build(&self, app: &mut App) {
         app.init_resource::<TrayBackend>()
-            .init_resource::<TrayRecordedActions>()
             .add_message::<CreateTrayRequest>()
             .add_message::<UpdateTrayRequest>()
             .add_message::<RemoveTrayRequest>()
@@ -48,5 +47,17 @@ impl Plugin for TrayPlugin {
                 ApplyDeferred.after(TraySet::Create).before(TraySet::Update),
             )
             .add_plugins((lifecycle::LifecyclePlugin, dispatch::DispatchPlugin));
+        if app
+            .world_mut()
+            .query_filtered::<Entity, With<TrayRecordedActions>>()
+            .iter(app.world())
+            .next()
+            .is_none()
+        {
+            app.world_mut().spawn((
+                Name::new("Tray recorded actions"),
+                TrayRecordedActions::default(),
+            ));
+        }
     }
 }

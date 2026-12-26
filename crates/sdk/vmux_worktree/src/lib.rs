@@ -27,15 +27,26 @@ pub struct CheckoutRecoveryPlugin;
 
 impl Plugin for CheckoutRecoveryPlugin {
     fn build(&self, app: &mut App) {
-        app.init_resource::<ManagedWorktreeRoot>()
-            .init_resource::<vmux_git::GitRuntime>()
+        app.init_resource::<vmux_git::GitRuntime>()
             .add_plugins(CheckoutPlugin)
             .add_systems(Startup, recover_checkouts);
+        if app
+            .world_mut()
+            .query_filtered::<Entity, With<ManagedWorktreeRoot>>()
+            .iter(app.world())
+            .next()
+            .is_none()
+        {
+            app.world_mut().spawn((
+                Name::new("Managed worktree root"),
+                ManagedWorktreeRoot::default(),
+            ));
+        }
     }
 }
 
 fn recover_checkouts(
-    root: Res<ManagedWorktreeRoot>,
+    root: Single<&ManagedWorktreeRoot>,
     mut requests: MessageWriter<RecoverCheckouts>,
     mut commands: Commands,
 ) {
@@ -52,7 +63,7 @@ fn recover_checkouts(
     });
 }
 
-#[derive(Resource, Clone, Debug, PartialEq, Eq)]
+#[derive(Component, Clone, Debug, PartialEq, Eq)]
 pub struct ManagedWorktreeRoot(pub PathBuf);
 
 impl Default for ManagedWorktreeRoot {

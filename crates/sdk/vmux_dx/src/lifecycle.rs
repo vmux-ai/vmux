@@ -44,7 +44,11 @@ impl bevy_app::Plugin for LifecyclePlugin {
     }
 }
 
-fn receive(mailbox: Res<Mailbox>, mut messages: MessageWriter<Completion>, mut commands: Commands) {
+fn receive(
+    mailbox: Single<&Mailbox>,
+    mut messages: MessageWriter<Completion>,
+    mut commands: Commands,
+) {
     let tool_paths = mailbox
         .tool_path_rx
         .lock()
@@ -213,7 +217,7 @@ fn apply(
     leases: Query<&Lease>,
     running: Query<(Entity, &Started), With<Running>>,
     pending_drains: Query<&PendingDrain>,
-    mailbox: Res<Mailbox>,
+    mailbox: Single<&Mailbox>,
     mut commands: Commands,
 ) {
     for (entity, started, parent, attempt, receipt) in &receipts {

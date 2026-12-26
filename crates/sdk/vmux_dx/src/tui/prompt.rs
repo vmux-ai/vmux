@@ -22,9 +22,9 @@ impl bevy_app::Plugin for PromptPlugin {
 
 fn open(
     mut previews: MessageReader<CleanPreviewed>,
-    mode: Res<TerminalMode>,
+    mode: Single<&TerminalMode>,
     existing: Query<(), With<CleanConfirming>>,
-    mut hud: ResMut<Hud>,
+    mut hud: Single<&mut Hud>,
     mut output: TerminalIo,
     mut commands: Commands,
 ) {
@@ -77,7 +77,7 @@ fn finish(
     mut decisions: MessageReader<PromptDecided>,
     mut roots: Query<(&mut Tail, &PromptActive), With<CleanConfirming>>,
     mut io: TerminalIo,
-    mode: Res<TerminalMode>,
+    mode: Single<&TerminalMode>,
     mut commands: Commands,
 ) {
     for decision in decisions.read() {
@@ -107,7 +107,7 @@ fn finish(
             }
             tail.0 = Some(step.id());
         } else if mode.interactive {
-            let line = crate::tui_render::ProgressRenderer(*mode)
+            let line = crate::tui_render::ProgressRenderer(**mode)
                 .notice_line(NoticeStyle::Detail, "Kept preview only; no caches deleted.");
             io.write_stderr(&line);
         }

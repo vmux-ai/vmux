@@ -19,17 +19,26 @@ pub struct FlexPlugin;
 
 impl Plugin for FlexPlugin {
     fn build(&self, app: &mut App) {
-        app.init_resource::<FlexTree>()
-            .configure_sets(
-                PostUpdate,
-                (
-                    LayoutSystems::Viewport,
-                    LayoutSystems::Layout,
-                    LayoutSystems::PostLayout,
-                )
-                    .chain(),
+        app.configure_sets(
+            PostUpdate,
+            (
+                LayoutSystems::Viewport,
+                LayoutSystems::Layout,
+                LayoutSystems::PostLayout,
             )
-            .add_systems(PostUpdate, compute.in_set(LayoutSystems::Layout));
+                .chain(),
+        )
+        .add_systems(PostUpdate, compute.in_set(LayoutSystems::Layout));
+        if app
+            .world_mut()
+            .query_filtered::<Entity, With<FlexTree>>()
+            .iter(app.world())
+            .next()
+            .is_none()
+        {
+            app.world_mut()
+                .spawn((Name::new("Flex tree"), FlexTree::default()));
+        }
     }
 }
 

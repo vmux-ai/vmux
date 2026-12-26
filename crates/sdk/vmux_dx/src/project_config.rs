@@ -21,7 +21,7 @@ mod schema;
 #[cfg(test)]
 mod tests;
 
-#[derive(Resource, Clone, Debug, Default, PartialEq, Eq)]
+#[derive(Component, Clone, Debug, Default, PartialEq, Eq)]
 pub struct DxConfiguredProject(pub DxProjectConfig);
 
 #[derive(Component, Clone, Debug, Default, Serialize, Deserialize, PartialEq, Eq)]

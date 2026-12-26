@@ -63,8 +63,11 @@ impl Key {
     }
 }
 
-#[derive(Resource, Clone, Default)]
+#[derive(Component, Clone, Default)]
 pub struct DeadlineScheduler(pub DeadlineSchedulerHandle);
+
+#[derive(Resource, Clone, Copy)]
+pub(crate) struct DeadlineSchedulerIndex(pub(crate) Entity);
 
 impl Deref for DeadlineScheduler {
     type Target = DeadlineSchedulerHandle;

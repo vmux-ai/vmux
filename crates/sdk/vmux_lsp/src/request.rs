@@ -20,7 +20,6 @@ pub(crate) struct RequestsPlugin;
 impl Plugin for RequestsPlugin {
     fn build(&self, app: &mut App) {
         app.add_plugins(DeadlinePlugin::<RequestTimeout>::default())
-            .init_resource::<RequestPolicy>()
             .add_observer(on_timeout)
             .add_systems(
                 Update,
@@ -28,6 +27,16 @@ impl Plugin for RequestsPlugin {
                     .chain()
                     .in_set(Set::Requests),
             );
+        if app
+            .world_mut()
+            .query_filtered::<Entity, With<RequestPolicy>>()
+            .iter(app.world())
+            .next()
+            .is_none()
+        {
+            app.world_mut()
+                .spawn((Name::new("LSP request policy"), RequestPolicy::default()));
+        }
     }
 }
 
@@ -57,7 +66,7 @@ pub struct PendingCall {
 #[derive(Component)]
 struct RequestOwner(Entity);
 
-#[derive(Resource)]
+#[derive(Component)]
 pub struct RequestPolicy {
     pub timeout: Duration,
 }
@@ -102,11 +111,14 @@ pub struct Response(pub Value);
 
 fn arm_deadlines(
     clock: Option<Res<Clock>>,
-    policy: Res<RequestPolicy>,
+    policy: Query<&RequestPolicy>,
     requests: Query<Entity, (Added<PendingCall>, Without<Deadline<RequestTimeout>>)>,
     mut commands: Commands,
 ) {
     let Some(clock) = clock.as_deref() else {
+        return;
+    };
+    let Ok(policy) = policy.single() else {
         return;
     };
     for entity in &requests {

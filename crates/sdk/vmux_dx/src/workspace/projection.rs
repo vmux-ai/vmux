@@ -29,7 +29,7 @@ impl bevy_app::Plugin for ProjectionPlugin {
 
 fn materialize(
     sources: Query<(Entity, &FeatureManifest), (With<RawFeature>, With<Active>)>,
-    mut failure: ResMut<Failure>,
+    mut failure: Single<&mut Failure>,
     mut commands: Commands,
 ) {
     if failure.0.is_some() {
@@ -84,7 +84,7 @@ fn validate(
     providers: Query<(Entity, &Name, &DefaultCommand), (With<Provider>, With<Active>)>,
     declarations: Query<(&Command, &Name, &ChildOf)>,
     features: Query<&FeatureManifest>,
-    mut failure: ResMut<Failure>,
+    mut failure: Single<&mut Failure>,
     mut commands: Commands,
 ) {
     if probe.is_some() || failure.0.is_some() {
@@ -190,7 +190,7 @@ fn project(providers: Query<Entity, With<Validated>>, catalog: Catalog, mut comm
     }
 }
 
-fn report(probe: Option<Res<Probe>>, failure: Res<Failure>, mut exits: MessageWriter<AppExit>) {
+fn report(probe: Option<Res<Probe>>, failure: Single<&Failure>, mut exits: MessageWriter<AppExit>) {
     if probe.is_some() {
         return;
     }

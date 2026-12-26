@@ -132,7 +132,7 @@ fn submit<J, V, P>(
     leases: Query<&Lease>,
     temporary: Query<(&TemporaryValue, &ChildOf)>,
     wake: Res<JobWake>,
-    cleanup: Res<CleanupQueue>,
+    cleanup: Single<&CleanupQueue>,
     mut submit: BlockingSubmit,
     mut commands: Commands,
 ) where

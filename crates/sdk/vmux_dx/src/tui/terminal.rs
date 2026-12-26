@@ -3,7 +3,7 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
 
-use bevy_ecs::prelude::Resource;
+use bevy_ecs::prelude::Component;
 use vmux_ecs::time::Clock;
 use vmux_tui_dom::ThemePreset;
 
@@ -50,7 +50,7 @@ impl TerminalProbe {
     }
 }
 
-#[derive(Resource)]
+#[derive(Component)]
 pub(crate) struct LiveWriter {
     pub(super) transient_lines: usize,
     pub(super) last_transient: String,

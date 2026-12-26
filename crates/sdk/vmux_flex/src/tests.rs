@@ -33,6 +33,11 @@ impl Harness {
     fn rect(&self, entity: Entity) -> ComputedNode {
         *self.0.world().get::<ComputedNode>(entity).unwrap()
     }
+
+    fn tree(&mut self) -> &FlexTree {
+        let world = self.0.world_mut();
+        world.query::<&FlexTree>().single(world).unwrap()
+    }
 }
 
 #[test]
@@ -166,13 +171,7 @@ fn reparenting_refreshes_subtree_dpi_and_releases_the_old_viewport() {
     let first = fixture.root(Vec2::splat(1000.0), 1.0, Harness::fill());
     let second = fixture.root(Vec2::splat(1000.0), 3.0, Harness::fill());
     fixture.0.update();
-    let count = fixture
-        .0
-        .world()
-        .resource::<FlexTree>()
-        .taffy
-        .0
-        .total_node_count();
+    let count = fixture.tree().taffy.0.total_node_count();
     assert_eq!(fixture.rect(child).size, Vec2::new(40.0, 20.0));
     for (parent, scale) in [(first, 1.0), (second, 3.0)] {
         fixture
@@ -186,40 +185,15 @@ fn reparenting_refreshes_subtree_dpi_and_releases_the_old_viewport() {
             LogicalComputedNode::from(fixture.rect(child)).0.size,
             Vec2::new(20.0, 10.0)
         );
-        assert_eq!(
-            fixture
-                .0
-                .world()
-                .resource::<FlexTree>()
-                .taffy
-                .0
-                .total_node_count(),
-            count - 1
-        );
-        assert!(
-            !fixture
-                .0
-                .world()
-                .resource::<FlexTree>()
-                .contexts
-                .contains_key(&source)
-        );
+        assert_eq!(fixture.tree().taffy.0.total_node_count(), count - 1);
+        assert!(!fixture.tree().contexts.contains_key(&source));
     }
     fixture.0.world_mut().entity_mut(source).remove::<ChildOf>();
     fixture.0.update();
     assert_eq!(fixture.rect(child).size, Vec2::new(40.0, 20.0));
     fixture.0.world_mut().entity_mut(source).despawn();
     fixture.0.update();
-    assert_eq!(
-        fixture
-            .0
-            .world()
-            .resource::<FlexTree>()
-            .taffy
-            .0
-            .total_node_count(),
-        count - 3
-    );
+    assert_eq!(fixture.tree().taffy.0.total_node_count(), count - 3);
 }
 
 #[test]

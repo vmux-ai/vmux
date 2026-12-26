@@ -182,7 +182,7 @@ fn choose_checkout(
         Option<&ResolutionWork>,
     )>,
     completed: Query<BlockingResultData<InspectOutcome>, BlockingResultFilter<InspectOutcome>>,
-    root: Res<ManagedWorktreeRoot>,
+    root: Single<&ManagedWorktreeRoot>,
     mut requests: MessageWriter<SelectBranchCheckout>,
     mut commands: Commands,
 ) {

@@ -53,8 +53,8 @@ fn start(
             Without<CliOutcome>,
         ),
     >,
-    mut mode: ResMut<TerminalMode>,
-    mut hud: ResMut<Hud>,
+    mut mode: Single<&mut TerminalMode>,
+    mut hud: Single<&mut Hud>,
     mut output: TerminalIo,
     env: Res<ProcessEnvironment>,
     wake: Res<JobWake>,
@@ -69,7 +69,7 @@ fn start(
             continue;
         }
         if CliFlag::from((invocation, "list-themes")).0 {
-            let text = crate::tui_render::TerminalModeOps(*mode)
+            let text = crate::tui_render::TerminalModeOps(**mode)
                 .theme()
                 .theme_list(mode.theme);
             output.write_stdout(&text);
@@ -267,8 +267,8 @@ fn cancel(
 
 fn drive_terminal(
     mut interactive: InteractivePanels,
-    mut mode: ResMut<TerminalMode>,
-    hud: Res<Hud>,
+    mut mode: Single<&mut TerminalMode>,
+    hud: Single<&Hud>,
     mut keys: MessageWriter<TerminalKey>,
 ) {
     let has_cockpit = !interactive.cockpits.is_empty();
@@ -319,7 +319,7 @@ struct InteractivePanels<'w, 's> {
         With<Cockpit>,
     >,
     prompts: Query<'w, 's, (Entity, &'static ChildOf, &'static mut PromptFrame), With<CleanPrompt>>,
-    session: TerminalIo<'w>,
+    session: TerminalIo<'w, 's>,
     commands: Commands<'w, 's>,
 }
 
@@ -346,8 +346,8 @@ impl InteractivePanels<'_, '_> {
 }
 
 fn persist_theme(
-    mode: Res<TerminalMode>,
-    mut hud: ResMut<Hud>,
+    mode: Single<&TerminalMode>,
+    mut hud: Single<&mut Hud>,
     env: Res<ProcessEnvironment>,
     mut statuses: Query<&mut CockpitStatus, With<Cockpit>>,
 ) {
@@ -382,7 +382,7 @@ fn finish(
         (&mut CliInvocation, &CockpitActive, Option<&mut HudSession>),
         Without<CliOutcome>,
     >,
-    mut mode: ResMut<TerminalMode>,
+    mut mode: Single<&mut TerminalMode>,
     mut io: TerminalIo,
     mut commands: Commands,
 ) {
@@ -396,7 +396,7 @@ fn finish(
         mode.theme = decision.theme;
         let Some(command_id) = decision.action.command_id() else {
             if mode.interactive {
-                let theme = crate::tui_render::TerminalModeOps(*mode).theme();
+                let theme = crate::tui_render::TerminalModeOps(**mode).theme();
                 io.write_stderr(&format!(
                     "  {}  {}\n",
                     theme.accent("✦"),

@@ -30,8 +30,7 @@ enum WorkspacePhase {
 
 impl bevy_app::Plugin for WorkspacePlugin {
     fn build(&self, app: &mut App) {
-        app.init_resource::<ManagedWorktreeRoot>()
-            .init_resource::<vmux_git::GitRuntime>()
+        app.init_resource::<vmux_git::GitRuntime>()
             .add_plugins((
                 UiIpcEventPlugin::<(StartSelectWorkspace, StartGoToBranch)>::default(),
                 WorkspaceCheckoutPlugin,
@@ -46,6 +45,18 @@ impl bevy_app::Plugin for WorkspacePlugin {
                     .before(Binding),
             )
             .add_systems(Update, (pin, release).in_set(Binding));
+        if app
+            .world_mut()
+            .query_filtered::<Entity, With<ManagedWorktreeRoot>>()
+            .iter(app.world())
+            .next()
+            .is_none()
+        {
+            app.world_mut().spawn((
+                Name::new("Managed worktree root"),
+                ManagedWorktreeRoot::default(),
+            ));
+        }
     }
 }
 

@@ -13,13 +13,16 @@ fn spawn_test_cockpit(
     rows: u16,
 ) -> (App, Entity, Entity) {
     let mut app = App::new();
-    app.insert_resource(TerminalMode {
-        interactive: true,
-        color: false,
-        width: cols,
-        theme: ThemePreset::CatppuccinMocha,
-    })
-    .add_plugins(CockpitPlugin);
+    app.world_mut().spawn((
+        Name::new("DX terminal mode"),
+        TerminalMode {
+            interactive: true,
+            color: false,
+            width: cols,
+            theme: ThemePreset::CatppuccinMocha,
+        },
+    ));
+    app.add_plugins(CockpitPlugin);
     let root = app.world_mut().spawn_empty().id();
     let current = worktrees.iter().position(|entry| entry.3).unwrap_or(0);
     let cockpit = app

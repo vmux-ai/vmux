@@ -143,7 +143,13 @@ fn operation_policies_cover_fifo_supersede_timeout_retry_and_target_despawn_via_
         Some(&OperationState::Running)
     );
     assert_eq!(
-        DeadlineSchedulerOps(app.world().resource::<DeadlineScheduler>()).pending_count(),
+        DeadlineSchedulerOps(
+            app.world()
+                .iter_entities()
+                .find_map(|entity| entity.get::<DeadlineScheduler>())
+                .expect("deadline scheduler"),
+        )
+        .pending_count(),
         0
     );
 
@@ -234,7 +240,13 @@ fn operation_policies_cover_fifo_supersede_timeout_retry_and_target_despawn_via_
         Some(&OperationState::Running)
     );
     assert_eq!(
-        DeadlineSchedulerOps(app.world().resource::<DeadlineScheduler>()).pending_count(),
+        DeadlineSchedulerOps(
+            app.world()
+                .iter_entities()
+                .find_map(|entity| entity.get::<DeadlineScheduler>())
+                .expect("deadline scheduler"),
+        )
+        .pending_count(),
         1
     );
     app.world_mut().despawn(despawn_target);
@@ -245,7 +257,13 @@ fn operation_policies_cover_fifo_supersede_timeout_retry_and_target_despawn_via_
     );
     assert!(app.world().get::<OperationAdmitted>(watched).is_none());
     assert_eq!(
-        DeadlineSchedulerOps(app.world().resource::<DeadlineScheduler>()).pending_count(),
+        DeadlineSchedulerOps(
+            app.world()
+                .iter_entities()
+                .find_map(|entity| entity.get::<DeadlineScheduler>())
+                .expect("deadline scheduler"),
+        )
+        .pending_count(),
         0
     );
 }
