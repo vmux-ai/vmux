@@ -84,9 +84,9 @@ fn catalog_prefers_registry_name_then_config_then_id() {
 fn agent_swap_retains_the_previous_surface_until_attachment_handoff() {
     let mut app = App::new();
     app.add_plugins((bevy_app::TaskPoolPlugin::default(), bevy_time::TimePlugin))
-        .insert_resource(AgentSettings::default())
         .add_message::<SwapStackSession>()
         .add_systems(Update, swap);
+    app.world_mut().spawn(AgentSettings::default());
     app.world_mut()
         .spawn(registry_agent("claude-acp", "Claude", None));
     let session = app
@@ -257,7 +257,7 @@ fn workspace_check_runs_once_before_releasing_page_open() {
 #[test]
 fn opening_session_rebinds_the_ancestor_tab_workspace() {
     let mut world = World::new();
-    world.insert_resource(AgentSettings::default());
+    world.spawn(AgentSettings::default());
     world.insert_resource(Time::<()>::default());
     world.insert_resource(vmux_ecs::space::SpaceWorkspaces::default());
     let tab = world
@@ -493,9 +493,8 @@ struct SetupRouting {
 impl SetupRouting {
     fn new(ready: bool) -> Self {
         let mut registration = App::new();
-        registration
-            .add_plugins(vmux_session::SessionPlugin)
-            .insert_resource(AgentSettings::default());
+        registration.add_plugins(vmux_session::SessionPlugin);
+        registration.world_mut().spawn(AgentSettings::default());
         registration
             .world_mut()
             .spawn(vmux_ecs::page::PrewarmPage::exact(
@@ -521,9 +520,9 @@ impl SetupRouting {
             super::NavigationPlugin,
             super::super::attach::AttachPlugin,
         ))
-        .insert_resource(AgentSettings::default())
         .add_message::<SwapStackSession>()
         .add_message::<vmux_ecs::PageOpenRequest>();
+        app.world_mut().spawn(AgentSettings::default());
         let setup_url = pools
             .iter()
             .find(|pool| pool.url == Route::Setup.url())

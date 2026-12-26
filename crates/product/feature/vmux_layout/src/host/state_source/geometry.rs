@@ -107,7 +107,7 @@ fn push(
         Has<UrlBarHidden>,
         Option<&ZenPeek>,
     )>,
-    settings: Option<Res<LayoutSettings>>,
+    settings: Query<&LayoutSettings>,
     mut annotation_inset: Option<ResMut<vmux_ecs::overlay::AnnotationViewportInset>>,
 ) {
     let Some(target) = projection.target_for_revision(geometry_revision.0, false) else {
@@ -118,7 +118,7 @@ fn push(
         return;
     };
     let default_settings = LayoutSettings::default();
-    let settings = settings.as_deref().unwrap_or(&default_settings);
+    let settings = settings.iter().next().unwrap_or(&default_settings);
     let window_padding = window_q
         .iter()
         .find_map(|(host, node)| (host.0 == host_window).then_some(node))

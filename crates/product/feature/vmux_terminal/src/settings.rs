@@ -64,12 +64,12 @@ fn load_color_schemes(
 }
 
 fn sync_contracts(
-    settings: Option<Res<TerminalSettings>>,
+    settings: Query<Ref<TerminalSettings>>,
     mut default_shell: Option<ResMut<DefaultShell>>,
     mut font: Option<ResMut<MonospaceFont>>,
     mut startup_dir: Option<ResMut<vmux_ecs::GlobalStartupDir>>,
 ) {
-    let Some(settings) = settings else {
+    let Some(settings) = settings.iter().next() else {
         return;
     };
     if !settings.is_changed() && !settings.is_added() {
@@ -99,7 +99,7 @@ fn sync_contracts(
 }
 
 fn sync_close_confirmation(
-    settings: Option<Res<TerminalSettings>>,
+    settings: Query<Ref<TerminalSettings>>,
     added_terminals: Query<Entity, (Added<crate::Terminal>, Without<crate::ProcessExited>)>,
     unconfirmed: Query<
         Entity,
@@ -118,7 +118,7 @@ fn sync_close_confirmation(
     >,
     mut commands: Commands,
 ) {
-    let Some(settings) = settings else {
+    let Some(settings) = settings.iter().next() else {
         return;
     };
     let settings_changed = settings.is_changed() || settings.is_added();
@@ -143,7 +143,7 @@ fn sync_close_confirmation(
 pub const DEFAULT_HISTORY_LIMIT: usize = 10_000;
 pub const MAX_HISTORY_LIMIT: usize = 100_000;
 
-#[derive(Clone, Debug, PartialEq, Deserialize, Serialize, Resource)]
+#[derive(Clone, Debug, PartialEq, Deserialize, Serialize, Component)]
 #[serde(default)]
 pub struct TerminalSettings {
     pub shell: Option<String>,

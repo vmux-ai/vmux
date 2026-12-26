@@ -255,7 +255,6 @@ fn build_app() -> App {
         .add_message::<CloseTabRequest>()
         .add_message::<PageOpenRequest>()
         .add_message::<LauncherDismissRequest>()
-        .insert_resource(test_settings())
         .init_resource::<CollectedSpawns>()
         .add_systems(
             Update,
@@ -267,6 +266,7 @@ fn build_app() -> App {
             Update,
             collect_spawn_requests.after(crate::window::TabLayoutSpawnSet),
         );
+    app.world_mut().spawn(test_settings());
     app
 }
 

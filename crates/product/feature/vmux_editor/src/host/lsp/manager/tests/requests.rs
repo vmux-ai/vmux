@@ -39,8 +39,8 @@ fn deferred_folds_refuse_edits_reopen_and_server_replacement_after_response_deli
         fixture
             .app
             .add_plugins(crate::host::viewport::ViewportPlugin)
-            .insert_resource(settings)
             .add_message::<vmux_ecs::ColorSchemeChanged>();
+        fixture.app.world_mut().spawn(settings);
         match change {
             0 => {}
             1 => {

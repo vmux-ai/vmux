@@ -40,7 +40,7 @@ pub(super) struct PaneDetacher<'w, 's> {
     pub(super) pane_sizes: Query<'w, 's, &'static PaneSize>,
     pub(super) parents: Query<'w, 's, &'static ChildOf>,
     pub(super) nodes: Query<'w, 's, &'static mut Node, With<Pane>>,
-    pub(super) settings: Option<Res<'w, crate::settings::LayoutSettings>>,
+    pub(super) settings: Query<'w, 's, &'static crate::settings::LayoutSettings>,
     pub(super) commands: Commands<'w, 's>,
 }
 
@@ -79,7 +79,8 @@ impl PaneDetacher<'_, '_> {
             let direction = split.direction;
             let gap = self
                 .settings
-                .as_deref()
+                .iter()
+                .next()
                 .map_or(crate::event::PANE_GAP_PX, |s| s.pane.gap);
             self.commands.entity(sibling).remove::<ChildOf>();
             self.commands.entity(sibling).despawn();

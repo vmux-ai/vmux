@@ -83,7 +83,7 @@ pub(crate) struct LocalAgentPolicy<'w, 's> {
     targets: Query<'w, 's, (Entity, &'static EntityTarget<Session>)>,
     spaces: SpaceHierarchy<'w, 's>,
     focused_space: FocusedSpace<'w, 's>,
-    settings: Option<Res<'w, AgentSettings>>,
+    settings: Query<'w, 's, &'static AgentSettings>,
     env: Option<Res<'w, AcpEnvConfig>>,
 }
 
@@ -100,7 +100,8 @@ impl LocalAgentPolicy<'_, '_> {
         }
         let config = self
             .settings
-            .as_deref()
+            .iter()
+            .next()
             .and_then(|settings| settings.acp.iter().find(|cfg| cfg.id == agent_id));
         !Self::is_local_config(agent_id, config, self.env.as_deref())
     }

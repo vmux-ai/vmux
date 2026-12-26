@@ -61,11 +61,11 @@ impl PlacementFixture {
             crate::host::plugin::attach::test_placement::TestPlacementPlugin,
             AgentRunPlugin,
         ))
-        .insert_resource(settings)
         .add_message::<AgentCommandResponse>()
         .add_message::<TerminalReinputRequest>()
         .init_resource::<NativeSpawns>()
         .add_observer(Self::receive);
+        app.world_mut().spawn(settings);
         app.world_mut().spawn(crate::TerminalPlugin::manifest());
         let tab = app
             .world_mut()

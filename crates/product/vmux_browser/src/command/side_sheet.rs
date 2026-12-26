@@ -34,7 +34,7 @@ fn resize(
     trigger: On<UiEvent<SideSheetResizeEvent>>,
     mut sheets: Query<(Entity, &SideSheetPosition, &mut vmux_flex::prelude::Node), With<SideSheet>>,
     scope: WindowScope,
-    settings: Option<ResMut<vmux_layout::settings::LayoutSettings>>,
+    mut settings: Query<&mut vmux_layout::settings::LayoutSettings>,
     saves: Option<MessageWriter<vmux_feature::settings::SettingsSaveRequest>>,
 ) {
     let resize = trigger.event().payload;
@@ -51,7 +51,7 @@ fn resize(
     if !accepted || !resize.settled {
         return;
     }
-    let Some(mut settings) = settings else {
+    let Some(mut settings) = settings.iter_mut().next() else {
         return;
     };
     settings.side_sheet.width = next;

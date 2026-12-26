@@ -1,4 +1,4 @@
-use bevy::prelude::{MessageWriter, ResMut};
+use bevy::prelude::MessageWriter;
 use vmux_api::space::{
     SpaceAttachRequest, SpaceCreateRequest, SpaceDeleteRequest, SpaceRenameRequest,
 };
@@ -17,26 +17,24 @@ impl TuiModals<'_, '_> {
         projection: &LayoutProjection,
         cmd: TuiPromptCommand,
         boot: &BootConfig,
-        space_config: &mut ResMut<SpaceConfig>,
+        space_config: &mut SpaceConfig,
         settings_saves: &mut MessageWriter<SettingsSaveRequest>,
     ) -> Result<(), String> {
         let ui = projection.layout_ui().unwrap_or_default();
-        let active_dir = projection.active_project_dir(&boot.cwd);
-        let resolver = PromptPathResolver(&active_dir);
         let webview = projection.layout_entity();
         match cmd {
             TuiPromptCommand::NewSpace { name, dir } => {
                 if let Some(raw_dir) = dir {
-                    let resolved = resolver.expand(&raw_dir);
+                    let active_dir = projection.active_project_dir(&boot.cwd);
+                    let resolved = PromptPathResolver(&active_dir).expand(&raw_dir);
                     if !resolved.is_dir() {
                         return Err(format!("Directory not found: {}", resolved.display()));
                     }
                     let id = SpaceId::normalized(&name).0;
                     if !id.is_empty() {
-                        let path_str = resolved.to_string_lossy().into_owned();
                         SpaceProjectRecord {
                             space_id: id,
-                            project: SpaceProject::at(path_str),
+                            project: SpaceProject::at(resolved.to_string_lossy().into_owned()),
                         }
                         .remember_into(space_config);
                         settings_saves.write(SettingsSaveRequest);

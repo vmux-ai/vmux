@@ -81,13 +81,18 @@ impl Plugin for CapturePlugin {
 
 #[derive(SystemParam)]
 struct CaptureOutput<'w, 's> {
-    settings: Res<'w, RecordingSettings>,
+    settings: Query<'w, 's, &'static RecordingSettings>,
     profiles: Query<'w, 's, ActiveProfileQuery>,
 }
 
 impl CaptureOutput<'_, '_> {
     fn directory(&self, missing_error: &str) -> Result<PathBuf, String> {
-        if let Some(path) = self.settings.output_dir.as_deref() {
+        if let Some(path) = self
+            .settings
+            .iter()
+            .next()
+            .and_then(|settings| settings.output_dir.as_deref())
+        {
             let path = path.trim();
             if !path.is_empty() {
                 return Ok(PathBuf::from(path));
@@ -403,8 +408,8 @@ mod tests {
             CapturePlugin,
         ))
         .add_message::<ScreenshotRequest>()
-        .add_message::<ScreenshotResponse>()
-        .insert_resource(RecordingSettings::default());
+        .add_message::<ScreenshotResponse>();
+        app.world_mut().spawn(RecordingSettings::default());
         app.world_mut().spawn((Window::default(), vmux_ecs::Active));
         app.world_mut().write_message(ScreenshotRequest {
             request_id: [41; 16],
@@ -433,8 +438,8 @@ mod tests {
             CapturePlugin,
         ))
         .add_message::<ScreenshotRequest>()
-        .add_message::<ScreenshotResponse>()
-        .insert_resource(RecordingSettings::default());
+        .add_message::<ScreenshotResponse>();
+        app.world_mut().spawn(RecordingSettings::default());
         app.world_mut().spawn((Window::default(), vmux_ecs::Active));
         for (idx, pane) in ["pane:0", "pane:4294967296"].into_iter().enumerate() {
             app.world_mut().write_message(ScreenshotRequest {

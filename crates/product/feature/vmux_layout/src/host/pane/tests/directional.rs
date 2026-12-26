@@ -35,9 +35,9 @@ fn build_in_pane_app() -> App {
     .add_message::<PageOpenRequest>()
     .add_message::<LauncherDismissRequest>()
     .init_resource::<InPaneCollectedSpawns>()
-    .insert_resource(test_settings())
     .add_plugins(DirectionalOpenPlugin)
     .add_systems(PostUpdate, collect_in_spawns);
+    app.world_mut().spawn(test_settings());
     let _window = app.world_mut().spawn(PrimaryWindow).id();
     app
 }

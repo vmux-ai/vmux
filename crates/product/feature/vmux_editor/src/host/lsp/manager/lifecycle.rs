@@ -221,12 +221,15 @@ fn prepare_servers(
     q: Query<(Entity, &FileView, EditReadOnly), Without<LspOpened>>,
     unavailable: Query<(&ServerKey, Has<Stopped>), Or<(With<ServerFailure>, With<Stopped>)>>,
     registry: Single<&LspRegistry>,
-    settings: Res<EditorSettings>,
+    settings: Query<&EditorSettings>,
     manager: LspManager,
     wake: Option<Res<JobWake>>,
     mut commands: Commands,
 ) {
-    let overrides = LspManager::server_overrides(&settings);
+    let Ok(settings) = settings.single() else {
+        return;
+    };
+    let overrides = LspManager::server_overrides(settings);
     let mut pending_roots = Vec::<(PathBuf, Entity)>::new();
     let mut pending_servers = Vec::<(ServerKey, Entity)>::new();
     for (entity, view, _) in &q {
@@ -277,16 +280,12 @@ fn prepare_servers(
         if existing.is_some() {
             continue;
         }
-        let mut pending = None;
-        for (candidate, server) in &pending_servers {
-            if *candidate == key {
-                pending = Some(*server);
-                break;
-            }
-        }
-        if let Some(server) = pending {
-            commands.entity(entity).insert(ServerBinding::new(server));
-        } else if manager.server_entity(&key).is_none() {
+        if let Some((_, server)) = pending_servers
+            .iter()
+            .find(|(candidate, _)| *candidate == key)
+        {
+            commands.entity(entity).insert(ServerBinding::new(*server));
+        } else {
             let owner = manager
                 .roots
                 .iter()

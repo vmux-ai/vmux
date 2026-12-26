@@ -141,12 +141,18 @@ impl Plugin for TuiSessionPlugin {
 }
 
 fn init_display(
-    layout: Res<LayoutSettings>,
-    terminal: Res<TerminalSettings>,
+    layout: Query<&LayoutSettings>,
+    terminal: Query<&TerminalSettings>,
     profiles: Query<&TtySessionProfile>,
     schemes: Query<&ResolvedColorScheme>,
     mut windows: Query<&mut TuiDisplay, With<PrimaryWindow>>,
 ) {
+    let Ok(layout) = layout.single() else {
+        return;
+    };
+    let Ok(terminal) = terminal.single() else {
+        return;
+    };
     let is_light = schemes
         .iter()
         .next()
@@ -161,7 +167,7 @@ fn init_display(
             display.color = false;
         }
         if !display.explicit_theme {
-            let resolved = TerminalTheme::resolve_from(&terminal, &terminal.default_theme);
+            let resolved = TerminalTheme::resolve_from(terminal, &terminal.default_theme);
             let base = ThemePreset::parse(&resolved.color_scheme).unwrap_or(display.theme);
             display.theme = base.for_scheme(is_light);
         }

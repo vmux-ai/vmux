@@ -91,13 +91,16 @@ fn plan_placement(
     event: On<AllocateRun>,
     ready: Query<&PreparedRun>,
     context: AgentRunContext,
-    settings: Res<TerminalSettings>,
+    settings: Query<&TerminalSettings>,
     regions: Query<&AgentTerminalRegion>,
     mut commands: Commands,
     mut responses: MessageWriter<AgentCommandResponse>,
 ) {
     let operation = event.operation;
     let Ok(ready) = ready.get(operation) else {
+        return;
+    };
+    let Ok(settings) = settings.single() else {
         return;
     };
     let (run, owner, pane, reply) = (&ready.run, ready.owner, ready.pane, ready.reply);
@@ -113,7 +116,7 @@ fn plan_placement(
             break 'run AgentCommandResult::Error("agent terminal placement source changed".into());
         }
         let (shell, data) =
-            AgentRunShell::for_new_terminal(&settings, &run.command, run.done_marker.as_deref());
+            AgentRunShell::for_new_terminal(settings, &run.command, run.done_marker.as_deref());
         if let Err(error) = AgentRunShell(&shell).validate() {
             break 'run AgentCommandResult::Error(error);
         }

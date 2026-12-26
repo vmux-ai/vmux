@@ -1,8 +1,8 @@
-use bevy::prelude::Resource;
+use bevy::prelude::Component;
 use serde::{Deserialize, Serialize};
 use vmux_feature::settings::SettingsSection;
 
-#[derive(Clone, Debug, Default, PartialEq, Eq, Deserialize, Serialize, Resource)]
+#[derive(Clone, Debug, Default, PartialEq, Eq, Deserialize, Serialize, Component)]
 #[serde(default)]
 pub struct RecordingSettings {
     pub output_dir: Option<String>,

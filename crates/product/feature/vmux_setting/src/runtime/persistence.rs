@@ -12,7 +12,7 @@ use tracing::{debug, error, info, warn};
 use vmux_ecs::watch::{FileWatch, FileWatchBatch, FileWatchSet, WatchTargetFile};
 use vmux_feature::command::ResolvedLocale;
 use vmux_feature::manifest::FeatureManifest;
-use vmux_feature::settings::{RawRonFields, SettingsRegistry};
+use vmux_feature::settings::{RawRonFields, SettingsRegistry, SettingsSection};
 pub use vmux_feature::settings::{SettingsReloaded, SettingsSaveRequest};
 
 use super::save::{SettingsSaveDebounce, SettingsSavePlugin, SettingsSaveSet};
@@ -48,9 +48,7 @@ impl Plugin for SettingsPersistencePlugin {
             )
             .add_systems(
                 Update,
-                sync_resolved_locale
-                    .run_if(resource_exists_and_changed::<AppearanceSettings>)
-                    .run_if(resource_exists::<ResolvedLocale>),
+                sync_resolved_locale.run_if(resource_exists::<ResolvedLocale>),
             );
     }
 }
@@ -216,8 +214,7 @@ fn load_settings(world: &mut World) {
         world.write_message(SettingsSaveRequest);
     }
 
-    let locale_str = world
-        .get_resource::<AppearanceSettings>()
+    let locale_str = AppearanceSettings::get_in(world)
         .map(|a| a.locale.clone())
         .unwrap_or_else(|| "system".to_string());
     let locale = vmux_ui::i18n::Locale::requested(Some(&locale_str));
@@ -312,8 +309,7 @@ fn reload_settings_on_change(world: &mut World) {
         extra_ron: outcome.extra_ron,
         pending_push: false,
     });
-    let locale_str = world
-        .get_resource::<AppearanceSettings>()
+    let locale_str = AppearanceSettings::get_in(world)
         .map_or_else(|| "system".to_string(), |a| a.locale.clone());
     let locale = vmux_ui::i18n::Locale::requested(Some(&locale_str));
     if let Some(parent) = path.parent() {
@@ -330,10 +326,13 @@ fn reload_settings_on_change(world: &mut World) {
 }
 
 fn sync_resolved_locale(
-    appearance: Res<AppearanceSettings>,
+    appearance: Query<&AppearanceSettings, Changed<AppearanceSettings>>,
     profiles: Query<vmux_ecs::profile::ActiveProfileQuery>,
     mut resolved_locale: ResMut<ResolvedLocale>,
 ) {
+    let Ok(appearance) = appearance.single() else {
+        return;
+    };
     let next = vmux_ui::i18n::Locale::requested(Some(&appearance.locale));
     if resolved_locale.0 == next {
         return;

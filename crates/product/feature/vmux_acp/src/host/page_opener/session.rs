@@ -44,7 +44,7 @@ pub(in crate::host) struct SessionOpener<'w, 's> {
     >,
     queues: QueuedPrompts<'w, 's>,
     transcripts: Transcripts<'w, 's>,
-    settings: Res<'w, AgentSettings>,
+    settings: Query<'w, 's, &'static AgentSettings>,
     catalog: AcpCatalog<'w, 's>,
 }
 
@@ -54,7 +54,7 @@ impl SessionOpener<'_, '_> {
         task: &PageOpenTask,
         route: &Route,
     ) -> Option<SessionId> {
-        let waiting = self.settings.acp.is_empty()
+        let waiting = self.settings.iter().next().is_none_or(|s| s.acp.is_empty())
             && self.catalog.pending()
             && matches!(route, Route::Session(id) if self.sessions.iter().any(|(_, c, _, _, a, ..)| c == id && a.is_none()));
         if waiting {
@@ -82,12 +82,13 @@ impl SessionOpener<'_, '_> {
         resume: Option<&AcpSessionId>,
         provider: Option<(&ProviderKind, &ProviderSessionId)>,
     ) -> Result<(String, String, Option<String>, Option<String>, bool), String> {
+        let settings = self.settings.iter().next();
         let agent_id = selected
             .map(|a| a.0.clone())
-            .or_else(|| self.settings.acp.first().map(|c| c.id.clone()))
+            .or_else(|| settings.and_then(|s| s.acp.first().map(|c| c.id.clone())))
             .or_else(|| self.catalog.installed_id())
             .ok_or_else(|| "no ACP agent is configured or installed".to_string())?;
-        let config = self.settings.acp.iter().find(|c| c.id == agent_id);
+        let config = settings.and_then(|s| s.acp.iter().find(|c| c.id == agent_id));
         if config.is_none() && self.catalog.agent(&agent_id).is_none() {
             return Err(format!("ACP agent unavailable for '{agent_id}'"));
         }

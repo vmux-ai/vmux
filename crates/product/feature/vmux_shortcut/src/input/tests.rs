@@ -7,6 +7,7 @@ use std::time::Duration;
 use vmux_ecs::time::Clock;
 use vmux_feature::command::{CommandInvocation, CommandRuntimePlugin, Keymap};
 use vmux_feature::manifest::FeatureManifest;
+use vmux_feature::settings::SettingsSection;
 
 use crate::settings::{KeyComboDef, ShortcutBindingConfig, ShortcutDef, ShortcutSettings};
 
@@ -32,7 +33,7 @@ impl ShortcutFixture {
             app.world_mut().spawn(FeatureManifest::parse(source));
         }
         if let Some(settings) = settings {
-            app.insert_resource(settings);
+            settings.set_in(app.world_mut());
         }
         app.update();
         app

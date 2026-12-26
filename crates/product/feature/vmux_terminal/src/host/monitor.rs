@@ -70,7 +70,7 @@ impl MonitorContext<'_, '_> {
 fn track_activity(
     mut viewport_updates: MessageReader<TerminalViewportUpdate>,
     process_index: Single<&TerminalProcessIndex>,
-    settings: Option<Res<TerminalSettings>>,
+    settings: Query<&TerminalSettings>,
     context: MonitorContext,
     mut states: Query<
         (
@@ -82,7 +82,7 @@ fn track_activity(
     mut commands: Commands,
 ) {
     let now = context.elapsed_secs_f64();
-    let monitor_activity = settings.as_deref().is_some_and(|t| t.monitor_activity);
+    let monitor_activity = settings.iter().next().is_some_and(|t| t.monitor_activity);
     let current_tab = context.current();
 
     for update in viewport_updates.read() {
@@ -155,7 +155,7 @@ fn track_bell(
 }
 
 fn check_silence(
-    settings: Option<Res<TerminalSettings>>,
+    settings: Query<&TerminalSettings>,
     context: MonitorContext,
     mut terminals: Query<
         (
@@ -167,7 +167,7 @@ fn check_silence(
     >,
     mut commands: Commands,
 ) {
-    let silence_secs = settings.as_deref().map_or(0, |t| t.monitor_silence_secs);
+    let silence_secs = settings.iter().next().map_or(0, |t| t.monitor_silence_secs);
     if silence_secs == 0 {
         return;
     }
@@ -234,9 +234,9 @@ mod tests {
             ..Default::default()
         };
         app.add_plugins((MinimalPlugins, InputQueuePlugin, TerminalMonitorPlugin))
-            .insert_resource(settings)
             .add_message::<TerminalViewportUpdate>()
             .add_message::<BellReceived>();
+        app.world_mut().spawn(settings);
 
         let space = app.world_mut().spawn_empty().id();
         let tab_active = app

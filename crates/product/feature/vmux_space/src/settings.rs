@@ -1,6 +1,6 @@
 use std::collections::BTreeMap;
 
-use bevy_ecs::prelude::Resource;
+use bevy_ecs::prelude::Component;
 use serde::{Deserialize, Serialize};
 use vmux_feature::settings::SettingsSection;
 
@@ -21,7 +21,7 @@ mod policy;
 #[cfg(test)]
 mod tests;
 
-#[derive(Clone, Debug, Default, PartialEq, Eq, Deserialize, Serialize, Resource)]
+#[derive(Clone, Debug, Default, PartialEq, Eq, Deserialize, Serialize, Component)]
 #[serde(default)]
 pub struct SpaceConfig {
     pub spaces: BTreeMap<String, SpaceOverrides>,

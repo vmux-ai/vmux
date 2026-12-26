@@ -427,7 +427,10 @@ mod tests {
     #[test]
     fn deferred_attachment_owns_the_initial_prompt() {
         let mut app = App::new();
-        app.insert_resource(crate::AgentSettings {
+        app.insert_resource(bevy_time::Time::<()>::default())
+            .insert_resource(vmux_ecs::space::SpaceWorkspaces::default())
+            .add_systems(Update, cold_sessions);
+        app.world_mut().spawn(crate::AgentSettings {
             acp: vec![crate::AcpAgentConfig {
                 id: "claude-acp".into(),
                 name: "Claude".into(),
@@ -438,10 +441,7 @@ mod tests {
                 version: None,
             }],
             ..Default::default()
-        })
-        .insert_resource(bevy_time::Time::<()>::default())
-        .insert_resource(vmux_ecs::space::SpaceWorkspaces::default())
-        .add_systems(Update, cold_sessions);
+        });
         let attachment = vmux_api::protocol::AgentAttachment {
             path: "/tmp/image.png".into(),
             name: "image.png".into(),

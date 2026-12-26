@@ -773,8 +773,8 @@ fn side_sheet_resize_is_live_but_saved_only_when_settled() {
     settings.side_sheet.width = 220.0;
     let mut app = App::new();
     app.add_plugins((MinimalPlugins, SideSheetCommandPlugin))
-        .insert_resource(settings)
         .add_message::<vmux_feature::settings::SettingsSaveRequest>();
+    app.world_mut().spawn(settings);
     let sheet = app
         .world_mut()
         .spawn((SideSheet, SideSheetPosition::Left, Node::default()))
@@ -795,7 +795,10 @@ fn side_sheet_resize_is_live_but_saved_only_when_settled() {
         Val::Px(320.0)
     );
     assert_eq!(
-        app.world().resource::<LayoutSettings>().side_sheet.width,
+        <LayoutSettings as vmux_feature::settings::SettingsSection>::get_in(app.world_mut())
+            .unwrap()
+            .side_sheet
+            .width,
         220.0
     );
     assert_eq!(
@@ -815,7 +818,10 @@ fn side_sheet_resize_is_live_but_saved_only_when_settled() {
     app.world_mut().flush();
 
     assert_eq!(
-        app.world().resource::<LayoutSettings>().side_sheet.width,
+        <LayoutSettings as vmux_feature::settings::SettingsSection>::get_in(app.world_mut())
+            .unwrap()
+            .side_sheet
+            .width,
         320.0
     );
     assert_eq!(

@@ -209,10 +209,13 @@ fn editor_commands_dispatch_canonical_document_and_fold_mutations() {
     std::fs::write(&path, "fn main() {\n    let x = 1;\n}\n").unwrap();
 
     let mut app = editor_shortcut_app();
-    app.insert_resource(EditorSettings {
-        keymap: KeymapKind::Vscode,
-        ..Default::default()
-    });
+    <EditorSettings as vmux_feature::settings::SettingsSection>::set_in(
+        EditorSettings {
+            keymap: KeymapKind::Vscode,
+            ..Default::default()
+        },
+        app.world_mut(),
+    );
     let editor = app
         .world_mut()
         .spawn((

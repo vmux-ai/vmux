@@ -5,7 +5,7 @@ use std::marker::PhantomData;
 
 use bevy_app::{App, Plugin};
 use bevy_ecs::component::Mutable;
-use bevy_ecs::prelude::{Message, Resource, SystemSet, World};
+use bevy_ecs::prelude::{Component, Entity, Message, Mut, Name, Resource, SystemSet, With, World};
 use serde::Serialize;
 use serde::de::DeserializeOwned;
 use serde_json::{Map, Value};
@@ -57,8 +57,11 @@ impl fmt::Display for SettingsError {
 
 impl std::error::Error for SettingsError {}
 
+#[derive(Component, Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct SettingsStore;
+
 pub trait SettingsSection:
-    Resource<Mutability = Mutable>
+    Component<Mutability = Mutable>
     + Serialize
     + DeserializeOwned
     + Default
@@ -282,6 +285,61 @@ pub trait SettingsSection:
         }
         section
     }
+
+    fn ensure_in(world: &mut World) -> Entity {
+        if let Some(entity) = world
+            .query_filtered::<Entity, With<Self>>()
+            .iter(world)
+            .next()
+        {
+            return entity;
+        }
+        let store = world
+            .query_filtered::<Entity, With<SettingsStore>>()
+            .iter(world)
+            .next()
+            .unwrap_or_else(|| world.spawn((Name::new("Settings"), SettingsStore)).id());
+        world.entity_mut(store).insert(Self::default());
+        store
+    }
+
+    fn set_in(self, world: &mut World) -> Entity {
+        if let Some(entity) = world
+            .query_filtered::<Entity, With<Self>>()
+            .iter(world)
+            .next()
+        {
+            if let Some(mut current) = world.get_mut::<Self>(entity)
+                && *current != self
+            {
+                *current = self;
+            }
+            return entity;
+        }
+        let store = world
+            .query_filtered::<Entity, With<SettingsStore>>()
+            .iter(world)
+            .next()
+            .unwrap_or_else(|| world.spawn((Name::new("Settings"), SettingsStore)).id());
+        world.entity_mut(store).insert(self);
+        store
+    }
+
+    fn get_in(world: &mut World) -> Option<&Self> {
+        let entity = world
+            .query_filtered::<Entity, With<Self>>()
+            .iter(world)
+            .next()?;
+        world.get::<Self>(entity)
+    }
+
+    fn get_mut_in(world: &mut World) -> Option<Mut<'_, Self>> {
+        let entity = world
+            .query_filtered::<Entity, With<Self>>()
+            .iter(world)
+            .next()?;
+        world.get_mut::<Self>(entity)
+    }
 }
 
 type SeedFromManifestsFn =
@@ -300,7 +358,7 @@ pub struct SettingsSectionDescriptor {
     pub seed_from_manifests: SeedFromManifestsFn,
     pub apply_ron_to_map: ApplyRonToMapFn,
     pub sync_from_map: fn(&mut World, &Map<String, Value>) -> Result<(), SettingsError>,
-    pub snapshot_into_map: fn(&World, &mut Map<String, Value>) -> Result<bool, SettingsError>,
+    pub snapshot_into_map: fn(&mut World, &mut Map<String, Value>) -> Result<bool, SettingsError>,
     pub validate_and_normalize: fn(&mut Map<String, Value>, &str) -> Result<(), SettingsError>,
     pub sparse_ron_entries: SparseRonEntriesFn,
     pub needs_migration: fn(&BTreeMap<String, String>) -> bool,
@@ -326,21 +384,11 @@ impl SettingsSectionDescriptor {
                 section.write_to_map(map)
             },
             sync_from_map: |world, map| {
-                let next = T::read_from_map(map)?;
-                match world.get_resource_mut::<T>() {
-                    Some(mut current) => {
-                        if *current != next {
-                            *current = next;
-                        }
-                    }
-                    None => {
-                        world.insert_resource(next);
-                    }
-                }
+                T::read_from_map(map)?.set_in(world);
                 Ok(())
             },
             snapshot_into_map: |world, map| {
-                let Some(section) = world.get_resource::<T>() else {
+                let Some(section) = T::get_in(world) else {
                     return Ok(false);
                 };
                 let mut fresh = Map::new();
@@ -438,7 +486,8 @@ impl<T: SettingsSection> Plugin for SettingsSectionPlugin<T> {
     }
 
     fn build(&self, app: &mut App) {
-        app.init_resource::<T>().init_resource::<SettingsRegistry>();
+        app.init_resource::<SettingsRegistry>();
+        T::ensure_in(app.world_mut());
         let descriptor = SettingsSectionDescriptor::of::<T>();
         let mut registry = app.world_mut().resource_mut::<SettingsRegistry>();
         if !registry
@@ -456,7 +505,7 @@ mod tests {
     use super::*;
     use serde::Deserialize;
 
-    #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, Resource)]
+    #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, Component)]
     #[serde(default)]
     struct SampleSection {
         title: String,
@@ -478,7 +527,7 @@ mod tests {
         const KEY: Option<&'static str> = Some("sample");
     }
 
-    #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, Resource)]
+    #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, Component)]
     #[serde(default)]
     struct RootSample {
         enabled: bool,
@@ -596,7 +645,7 @@ mod tests {
             (entry.apply_ron_to_map)(&mut map, &fields.0).unwrap();
             (entry.sync_from_map)(app.world_mut(), &map).unwrap();
         }
-        assert_eq!(app.world().resource::<SampleSection>().limit, 77);
-        assert!(!app.world().resource::<RootSample>().enabled);
+        assert_eq!(SampleSection::get_in(app.world_mut()).unwrap().limit, 77);
+        assert!(!RootSample::get_in(app.world_mut()).unwrap().enabled);
     }
 }

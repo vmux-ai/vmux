@@ -87,7 +87,7 @@ pub struct NextLayoutPresetRequest;
 struct PresetBuilder<'w, 's> {
     children: Query<'w, 's, &'static Children>,
     splits: Query<'w, 's, (), With<PaneSplit>>,
-    settings: Option<Res<'w, crate::settings::LayoutSettings>>,
+    settings: Query<'w, 's, &'static crate::settings::LayoutSettings>,
     commands: Commands<'w, 's>,
 }
 
@@ -126,7 +126,8 @@ impl PresetBuilder<'_, '_> {
     fn rebuild(&mut self, tab: Entity, leaves: &[Entity], preset: PaneLayoutPreset) {
         let gap = self
             .settings
-            .as_deref()
+            .iter()
+            .next()
             .map_or(crate::event::PANE_GAP_PX, |s| s.pane.gap);
         match preset {
             PaneLayoutPreset::EvenHorizontal | PaneLayoutPreset::EvenVertical => {

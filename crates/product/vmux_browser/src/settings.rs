@@ -4,7 +4,7 @@ use vmux_api::bookmark::BookmarkFolderSettings;
 use vmux_feature::manifest::FeatureManifest;
 use vmux_feature::settings::{SettingsLoadSet, SettingsSection, SettingsSectionPlugin};
 
-#[derive(Clone, Debug, PartialEq, Eq, Deserialize, Serialize, Resource)]
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize, Serialize, Component)]
 #[serde(default)]
 pub struct BrowserSettings {
     pub startup_url: String,
@@ -117,10 +117,13 @@ impl Plugin for BrowserSettingsPlugin {
 }
 
 fn init_entities(
-    settings: Res<BrowserSettings>,
+    settings: Query<&BrowserSettings>,
     mut startup_url: ResMut<vmux_ecs::GlobalStartupUrl>,
     mut commands: Commands,
 ) {
+    let Ok(settings) = settings.single() else {
+        return;
+    };
     commands.spawn((
         SearchEngineSetting(settings.search_engine.clone()),
         AutoRejectCookiesSetting(settings.auto_reject_cookies),
@@ -131,14 +134,14 @@ fn init_entities(
 }
 
 fn sync_entities(
-    settings: Res<BrowserSettings>,
+    settings: Query<&BrowserSettings, Changed<BrowserSettings>>,
     mut search_engines: Query<&mut SearchEngineSetting>,
     mut auto_reject: Query<&mut AutoRejectCookiesSetting>,
     mut startup_url: ResMut<vmux_ecs::GlobalStartupUrl>,
 ) {
-    if !settings.is_changed() {
+    let Ok(settings) = settings.single() else {
         return;
-    }
+    };
     for mut engine in &mut search_engines {
         if engine.0 != settings.search_engine {
             engine.0 = settings.search_engine.clone();

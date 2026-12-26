@@ -107,14 +107,14 @@ fn associate(
     projects: Projects,
     registrations: Registrations,
     mut changed: MessageReader<ProjectChanged>,
-    mut config: Option<ResMut<SpaceConfig>>,
+    mut config: Query<&mut SpaceConfig>,
     mut saves: MessageWriter<SettingsSaveRequest>,
 ) {
     let updated = changed.read().count() > 0;
-    let is_changed = config.as_ref().is_some_and(|s| s.is_changed());
-    let Some(config) = config.as_mut() else {
+    let Some(mut config) = config.iter_mut().next() else {
         return;
     };
+    let is_changed = config.is_changed();
     if !updated && !is_changed {
         return;
     }
@@ -219,10 +219,11 @@ fn finish_picks(
     )>,
     projects: Projects,
     registrations: Registrations,
-    mut config: Option<ResMut<SpaceConfig>>,
+    mut config: Query<&mut SpaceConfig>,
     mut saves: MessageWriter<SettingsSaveRequest>,
     mut commands: Commands,
 ) {
+    let mut config = config.iter_mut().next();
     for (entity, picker, result, state) in &pending {
         let Some(result) = result else {
             if !matches!(state, OperationState::Pending | OperationState::Running) {

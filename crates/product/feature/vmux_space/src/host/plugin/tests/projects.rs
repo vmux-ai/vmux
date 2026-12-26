@@ -24,8 +24,8 @@ fn effective_startup_url_reflects_active_space_override() {
         LayoutContractPlugin,
     ))
     .insert_resource(GlobalStartupUrl("https://global.example".into()))
-    .insert_resource(settings)
     .add_systems(Update, update_effective_startup);
+    app.world_mut().spawn(settings);
     let space = app
         .world_mut()
         .spawn((
@@ -61,8 +61,8 @@ fn legacy_tab_without_startup_dir_is_not_migrated() {
         },
     );
     let mut app = App::new();
-    app.add_plugins((bevy_app::TaskPoolPlugin::default(), bevy_time::TimePlugin))
-        .insert_resource(settings);
+    app.add_plugins((bevy_app::TaskPoolPlugin::default(), bevy_time::TimePlugin));
+    app.world_mut().spawn(settings);
     let space = app
         .world_mut()
         .spawn((
@@ -83,8 +83,8 @@ fn legacy_tab_without_startup_dir_is_not_migrated() {
         app.world().get::<Tab>(tab).unwrap().startup_dir.as_deref(),
         None
     );
-    app.world_mut()
-        .resource_mut::<SpaceConfig>()
+    <SpaceConfig as vmux_feature::settings::SettingsSection>::get_mut_in(app.world_mut())
+        .unwrap()
         .spaces
         .get_mut("work")
         .unwrap()
@@ -124,8 +124,8 @@ fn effective_startup_dir_is_stored_on_each_space() {
         (bevy_app::TaskPoolPlugin::default(), bevy_time::TimePlugin),
         LayoutContractPlugin,
     ))
-    .insert_resource(settings)
     .add_systems(Update, update_effective_startup);
+    app.world_mut().spawn(settings);
     let inactive = app
         .world_mut()
         .spawn((Space, SpaceId("inactive".into())))
@@ -227,7 +227,10 @@ fn project_activation_targets_the_space_that_owns_the_pane() {
         },
     );
     let mut fixture = IdentityFixture::new();
-    fixture.app.insert_resource(settings);
+    <SpaceConfig as vmux_feature::settings::SettingsSection>::set_in(
+        settings,
+        fixture.app.world_mut(),
+    );
     fixture
         .app
         .world_mut()
@@ -251,7 +254,9 @@ fn project_activation_targets_the_space_that_owns_the_pane() {
         pane_id: Some(pane.to_bits()),
     });
 
-    let settings = fixture.app.world().resource::<SpaceConfig>();
+    let settings =
+        <SpaceConfig as vmux_feature::settings::SettingsSection>::get_in(fixture.app.world_mut())
+            .unwrap();
     assert_eq!(
         SpaceKey("work".to_string())
             .find_in(&settings.spaces)
@@ -309,8 +314,8 @@ fn activating_a_project_the_space_does_not_hold_is_ignored() {
 fn missing_startup_dir_remains_unset() {
     let mut app = App::new();
     app.add_plugins((bevy_app::TaskPoolPlugin::default(), bevy_time::TimePlugin))
-        .insert_resource(test_settings())
         .add_systems(Update, update_effective_startup);
+    app.world_mut().spawn(test_settings());
     let space = app
         .world_mut()
         .spawn((Space, SpaceId("work".into()), Active))
@@ -328,8 +333,8 @@ fn missing_startup_dir_remains_unset() {
 fn unset_startup_dir_is_unchanged_without_relevant_updates() {
     let mut app = App::new();
     app.add_plugins((bevy_app::TaskPoolPlugin::default(), bevy_time::TimePlugin))
-        .insert_resource(test_settings())
         .add_systems(Update, update_effective_startup);
+    app.world_mut().spawn(test_settings());
     let space = app
         .world_mut()
         .spawn((Space, SpaceId("work".into()), Active))
@@ -371,8 +376,8 @@ fn effective_startup_dir_is_unchanged_without_relevant_updates() {
         (bevy_app::TaskPoolPlugin::default(), bevy_time::TimePlugin),
         LayoutContractPlugin,
     ))
-    .insert_resource(settings)
     .add_systems(Update, update_effective_startup);
+    app.world_mut().spawn(settings);
     let space = app
         .world_mut()
         .spawn((Space, SpaceId("work".into()), Active))
@@ -424,8 +429,8 @@ fn effective_startup_dir_re_resolves_when_current_directory_disappears() {
         LayoutContractPlugin,
     ))
     .insert_resource(document)
-    .insert_resource(settings)
     .add_systems(Update, update_effective_startup);
+    app.world_mut().spawn(settings);
     let space = app
         .world_mut()
         .spawn((Space, SpaceId("work".into()), Active))

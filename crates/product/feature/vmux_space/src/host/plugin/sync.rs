@@ -265,7 +265,7 @@ fn reconcile(
     let externally_reloaded = reloaded
         .as_mut()
         .is_some_and(|reader| reader.read().count() > 0);
-    let Some(config) = settings.config.as_deref() else {
+    let Some(config) = settings.config.iter().next() else {
         return;
     };
     let Some(main) = scope.ready_main() else {
@@ -341,12 +341,12 @@ fn reconcile(
 }
 
 fn publish(
-    settings: Option<ResMut<SpaceConfig>>,
+    mut settings: Query<&mut SpaceConfig>,
     scope: ProfileScope,
     mut states: Query<&mut SettingsSyncState>,
     mut saves: Option<MessageWriter<SettingsSaveRequest>>,
 ) {
-    let Some(mut settings) = settings else {
+    let Some(mut settings) = settings.iter_mut().next() else {
         return;
     };
     let Some(main) = scope.ready_main() else {
@@ -450,11 +450,11 @@ mod tests {
                 ..Default::default()
             },
         );
-        app.insert_resource(initial_settings)
-            .add_message::<SettingsReloaded>()
+        app.add_message::<SettingsReloaded>()
             .add_message::<SettingsSaveRequest>()
             .add_message::<TabLayoutSpawnRequest>()
             .add_plugins(SpaceSyncPlugin);
+        app.world_mut().spawn(initial_settings);
         let main = app.world_mut().spawn(Main).id();
         app.update();
 
@@ -465,8 +465,8 @@ mod tests {
             .any(|(id, active)| id.0 == "alpha" && active);
         assert!(alpha_active);
 
-        app.world_mut()
-            .resource_mut::<SpaceConfig>()
+        <SpaceConfig as vmux_feature::settings::SettingsSection>::get_mut_in(app.world_mut())
+            .unwrap()
             .spaces
             .remove("alpha");
         app.world_mut().write_message(SettingsReloaded);

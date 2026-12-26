@@ -177,7 +177,7 @@ fn close_form(trigger: On<vmux_ecs::UiEvent<SpaceFormCloseRequest>>, mut command
 pub(super) struct SpaceRows<'w, 's> {
     spaces: Query<'w, 's, SpaceListRow, With<Space>>,
     tabs: Query<'w, 's, (), With<Tab>>,
-    settings: SpaceConfigRead<'w>,
+    settings: SpaceConfigRead<'w, 's>,
     profiles: Query<'w, 's, ActiveProfileQuery>,
 }
 
@@ -328,7 +328,7 @@ fn project_activate(
     space_of_pane: SpaceOfPane,
     scope: WindowScope,
     spaces: Query<&SpaceId, With<Space>>,
-    mut config: Option<ResMut<SpaceConfig>>,
+    mut config: Query<&mut SpaceConfig>,
     mut saves: MessageWriter<SettingsSaveRequest>,
 ) {
     let webview = trigger.event().page;
@@ -350,7 +350,7 @@ fn project_activate(
     let Some(space_id) = space.and_then(|space| spaces.get(space).ok()) else {
         return;
     };
-    let Some(config) = config.as_mut() else {
+    let Some(mut config) = config.iter_mut().next() else {
         return;
     };
     let inner = config.bypass_change_detection();
@@ -381,7 +381,7 @@ fn project_forget(
     active: FocusedSpace,
     scope: WindowScope,
     spaces: Query<&SpaceId, With<Space>>,
-    mut config: Option<ResMut<SpaceConfig>>,
+    mut config: Query<&mut SpaceConfig>,
     mut saves: MessageWriter<SettingsSaveRequest>,
 ) {
     let webview = trigger.event().page;
@@ -393,7 +393,7 @@ fn project_forget(
     let Some(space_id) = space.and_then(|space| spaces.get(space).ok()) else {
         return;
     };
-    let Some(config) = config.as_mut() else {
+    let Some(mut config) = config.iter_mut().next() else {
         return;
     };
     let inner = config.bypass_change_detection();

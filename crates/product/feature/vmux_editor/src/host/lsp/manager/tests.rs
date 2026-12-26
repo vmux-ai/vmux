@@ -170,9 +170,9 @@ impl RestartFixture {
             vmux_lsp::LspPlugin,
             ManagerPlugin,
         ))
-        .insert_resource(settings)
         .insert_non_send(Browsers::default())
         .add_message::<crate::lsp::manager_page::PackageInstallRequest>();
+        app.world_mut().spawn(settings);
         app.add_plugins(registry::RegistryPlugin::<crate::Feature>::default());
         let roots = [directory.path().join("one"), directory.path().join("two")];
         let mut views = Vec::new();

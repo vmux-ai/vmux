@@ -134,11 +134,12 @@ impl PaneTree<'_, '_> {
 }
 
 fn sync_direction(
-    settings: Option<Res<crate::settings::LayoutSettings>>,
+    settings: Query<&crate::settings::LayoutSettings>,
     mut panes: Query<(&PaneSplit, &mut Node), Changed<PaneSplit>>,
 ) {
     let gap = settings
-        .as_deref()
+        .iter()
+        .next()
         .map_or(crate::event::PANE_GAP_PX, |settings| settings.pane.gap);
     for (split, mut node) in &mut panes {
         node.flex_direction = split.direction.flex_direction();

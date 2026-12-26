@@ -12,7 +12,7 @@ use bevy_cef::prelude::Browsers;
 use bevy_ecs::prelude::*;
 use bevy_ecs::prelude::{
     Commands, Component, Entity, EntityEvent, Message, MessageReader, MessageWriter, On, Query,
-    Res, With,
+    With,
 };
 use vmux_api::command_bar::ExRequest;
 use vmux_api::editor::KeymapKind;
@@ -172,7 +172,7 @@ impl From<Entity> for FileFindCloseRequest {
 
 fn open_file_find(
     trigger: On<FileFindOpenRequest>,
-    settings: Option<Res<EditorSettings>>,
+    settings: Query<&EditorSettings>,
     mut states: Query<&mut FileFindState>,
     mut commands: Commands,
 ) {
@@ -184,7 +184,8 @@ fn open_file_find(
     state.forward = trigger.event().forward;
     state.query.clear();
     state.regex = settings
-        .as_deref()
+        .iter()
+        .next()
         .is_some_and(|settings| settings.keymap == KeymapKind::Vim);
     state.revision = state.revision.wrapping_add(1).max(1);
     commands.trigger(vmux_ecs::FileUiStateWrite::from_event(
@@ -268,7 +269,7 @@ impl EditRequest {
 }
 
 fn reapply_keymap_on_change(
-    settings: Option<Res<EditorSettings>>,
+    settings: Query<&EditorSettings>,
     mut q: Query<(
         Entity,
         Edit,
@@ -278,7 +279,7 @@ fn reapply_keymap_on_change(
     )>,
     mut commands: Commands,
 ) {
-    let next = KeymapConfig::resolve(settings.as_deref());
+    let next = KeymapConfig::resolve(settings.iter().next());
     for (entity, mut edit, mut keymap, mut parser, viewport) in &mut q {
         if parser.applied_config.as_ref() == Some(&next) && keymap.0 == next.kind() {
             continue;

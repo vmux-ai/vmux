@@ -212,13 +212,16 @@ mod input_lifecycle_tests {
                 vmux_ecs::UiIpcPlugin,
                 vmux_job::JobsPlugin,
             ))
-            .insert_resource(settings)
             .add_plugins((
                 FileLifecyclePlugin,
                 crate::host::navigation::NavigationPlugin,
                 EditorPlugin,
                 crate::encoding::EncodingPlugin,
             ));
+            <crate::EditorSettings as vmux_feature::settings::SettingsSection>::set_in(
+                settings,
+                app.world_mut(),
+            );
             app.world_mut().insert_non_send(Browsers::default());
             app.world_mut().insert_resource(ClipboardHandle(false));
             app.world_mut()

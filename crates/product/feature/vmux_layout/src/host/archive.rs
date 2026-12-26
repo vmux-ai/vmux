@@ -59,13 +59,13 @@ impl Plugin for ArchivePlugin {
         .add_message::<CloseTabRequest>()
         .add_message::<TabLayoutSpawnRequest>()
         .add_message::<PageOpenRequest>()
-        .init_resource::<LayoutSettings>()
         .add_systems(
             Update,
             maintain
                 .after(topology::TopologySet)
                 .before(restore::RestoreAdmissionSet),
         );
+        <LayoutSettings as vmux_feature::settings::SettingsSection>::ensure_in(app.world_mut());
     }
 }
 

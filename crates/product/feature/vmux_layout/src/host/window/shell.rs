@@ -185,14 +185,16 @@ fn setup(
         ),
         With<crate::space::Space>,
     >,
-    settings: Res<LayoutSettings>,
+    settings: Query<&LayoutSettings>,
     mut commands: Commands,
 ) {
+    let Ok(settings) = settings.single() else {
+        return;
+    };
     let mut existing_space_ids: std::collections::HashSet<String> =
         spaces.iter().map(|id| id.0.clone()).collect();
     let mut next_space_number = existing_space_ids.len() + 1;
-    let pad_right = settings.window.pad_right();
-    let pad_bottom = settings.window.pad_bottom();
+    let (pad_right, pad_bottom) = (settings.window.pad_right(), settings.window.pad_bottom());
     let side_sheet_width =
         crate::event::SideSheetResizeEvent::live(settings.side_sheet.width).clamped();
     for (window_entity, window, new_workspace) in &windows {
@@ -206,11 +208,8 @@ fn setup(
                 HostWindow(window_entity),
                 super::WindowHost(window_entity),
                 FlexViewport(window_entity),
-                Transform {
-                    translation: Vec3::new(0.0, m.y * 0.5, 0.0),
-                    scale: Vec3::new(m.x, m.y, 1.0),
-                    ..default()
-                },
+                Transform::from_translation(Vec3::new(0.0, m.y * 0.5, 0.0))
+                    .with_scale(Vec3::new(m.x, m.y, 1.0)),
                 Node {
                     width: Val::Percent(100.0),
                     height: Val::Percent(100.0),

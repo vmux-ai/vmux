@@ -351,13 +351,16 @@ fn lint_on_open(
 fn publish_status(
     q: Query<(Entity, &FileView, Option<&LspStatusSent>), With<PageReady>>,
     registry: Single<&LspRegistry>,
-    settings: Res<EditorSettings>,
+    settings: Query<&EditorSettings>,
     manager: LspManager,
     browsers: NonSend<Browsers>,
     mut installs: MessageWriter<crate::lsp::manager_page::PackageInstallRequest>,
     mut commands: Commands,
 ) {
-    let overrides = LspManager::server_overrides(&settings);
+    let Ok(settings) = settings.single() else {
+        return;
+    };
+    let overrides = LspManager::server_overrides(settings);
     let store = store::PackageStore::at(vmux_ecs::profile::ProfilePaths::current().lsp());
     for (entity, fv, sent) in &q {
         let Some(ext) = fv.path.extension().and_then(|e| e.to_str()) else {

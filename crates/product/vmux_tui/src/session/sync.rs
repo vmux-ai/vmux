@@ -69,7 +69,7 @@ impl Plugin for TuiSessionSyncPlugin {
 #[derive(SystemParam)]
 struct TuiLeaderWriters<'w, 's> {
     boot: Query<'w, 's, &'static BootConfig>,
-    layout_settings: ResMut<'w, LayoutSettings>,
+    layout_settings: Query<'w, 's, &'static mut LayoutSettings>,
     prompt_history: Query<'w, 's, &'static CommandPromptHistory>,
     command_invocations: MessageWriter<'w, CommandInvocation>,
     service_requests: MessageWriter<'w, ServiceRequest>,
@@ -143,11 +143,13 @@ fn apply_leader_key(
                 display.full_clear = true;
             }
             b'g' => {
-                actions.layout_settings.pane.gap = if actions.layout_settings.pane.gap > 0.0 {
-                    0.0
-                } else {
-                    8.0
-                };
+                if let Ok(mut layout_settings) = actions.layout_settings.single_mut() {
+                    layout_settings.pane.gap = if layout_settings.pane.gap > 0.0 {
+                        0.0
+                    } else {
+                        8.0
+                    };
+                }
                 display.full_clear = true;
             }
             b't' => {
@@ -219,18 +221,21 @@ fn open_buffer_picker(
 
 fn apply_display_settings(
     mut windows: Query<&mut TuiDisplay, With<PrimaryWindow>>,
-    layout_settings: Res<LayoutSettings>,
-    appearance: Res<AppearanceSettings>,
+    layout_settings: Query<Ref<LayoutSettings>>,
+    appearance: Query<Ref<AppearanceSettings>>,
     schemes: Query<Ref<ResolvedColorScheme>>,
 ) {
     let Ok(mut display) = windows.single_mut() else {
         return;
     };
-    if layout_settings.is_changed() {
+    if let Ok(layout_settings) = layout_settings.single()
+        && layout_settings.is_changed()
+    {
         display.focus_follows_mouse = layout_settings.pane.focus_follows_mouse;
     }
+    let appearance_changed = appearance.single().is_ok_and(|a| a.is_changed());
     if let Some(scheme) = schemes.iter().next()
-        && (scheme.is_changed() || appearance.is_changed())
+        && (scheme.is_changed() || appearance_changed)
     {
         let is_light = scheme.0 == ResolvedScheme::Light;
         if display.theme.is_light() != is_light && !display.explicit_theme {

@@ -1,8 +1,8 @@
-use bevy_ecs::prelude::Resource;
+use bevy_ecs::prelude::Component;
 use serde::{Deserialize, Serialize};
 use vmux_feature::settings::SettingsSection;
 
-#[derive(Clone, Debug, PartialEq, Deserialize, Serialize, Resource)]
+#[derive(Clone, Debug, PartialEq, Deserialize, Serialize, Component)]
 #[serde(default)]
 pub struct LayoutSettings {
     pub radius: f32,

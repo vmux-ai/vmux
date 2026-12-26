@@ -160,12 +160,12 @@ fn publish(
     >,
     mut removed_agents: RemovedComponents<RegistryAgent>,
     mut removed_installed: RemovedComponents<super::acp::installed::InstalledAgent>,
-    settings: Option<Res<AgentSettings>>,
+    settings: Query<Ref<AgentSettings>>,
     mut updates: MessageWriter<ProvidersChanged>,
     keys: Query<&AgentCredential>,
     changed_keys: Query<(), Or<(Added<AgentCredential>, Changed<AgentCredential>)>>,
 ) {
-    let Some(settings) = settings else {
+    let Some(settings) = settings.iter().next() else {
         return;
     };
     let removed_agent = removed_agents.read().count() > 0;

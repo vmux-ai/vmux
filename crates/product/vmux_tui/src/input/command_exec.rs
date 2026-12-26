@@ -108,13 +108,13 @@ impl
 }
 
 #[derive(SystemParam)]
-struct PromptSettingsExec<'w> {
-    layout_settings: Res<'w, LayoutSettings>,
+struct PromptSettingsExec<'w, 's> {
+    layout_settings: Query<'w, 's, &'static LayoutSettings>,
     settings_registry: Res<'w, SettingsRegistry>,
     settings_document: ResMut<'w, SettingsDocument>,
 }
 
-impl PromptSettingsExec<'_> {
+impl PromptSettingsExec<'_, '_> {
     fn set_option(
         &mut self,
         path: String,
@@ -134,10 +134,18 @@ impl PromptSettingsExec<'_> {
 
     fn show_options(&self, path: Option<&str>) -> Result<Option<String>, String> {
         match path {
-            None => Ok(Some(format!(
-                "layout.pane.gap={} · layout.pane.focus_follows_mouse={}",
-                self.layout_settings.pane.gap, self.layout_settings.pane.focus_follows_mouse
-            ))),
+            None => {
+                let default_settings = LayoutSettings::default();
+                let layout = self
+                    .layout_settings
+                    .iter()
+                    .next()
+                    .unwrap_or(&default_settings);
+                Ok(Some(format!(
+                    "layout.pane.gap={} · layout.pane.focus_follows_mouse={}",
+                    layout.pane.gap, layout.pane.focus_follows_mouse
+                )))
+            }
             Some(path) => {
                 let root = Value::Object(self.settings_document.values.clone());
                 Ok(Some(SettingsJsonPath(&root).format_lookup(path)?))
@@ -152,7 +160,7 @@ pub(crate) struct PromptExecContext<'w, 's> {
     pub(crate) options: PromptOptionsExec<'w, 's>,
     synced: Query<'w, 's, Has<SynchronizePanes>>,
     exited_terminals: Query<'w, 's, (), With<ProcessExited>>,
-    settings: PromptSettingsExec<'w>,
+    settings: PromptSettingsExec<'w, 's>,
 }
 
 impl PromptExecContext<'_, '_> {
@@ -163,7 +171,7 @@ impl PromptExecContext<'_, '_> {
         cmd: TuiPromptCommand,
         display: &mut TuiDisplay,
         boot: &BootConfig,
-        space_config: &mut ResMut<SpaceConfig>,
+        space_config: &mut SpaceConfig,
         (saves, cmds, reqs): (
             &mut MessageWriter<SettingsSaveRequest>,
             &mut MessageWriter<CommandInvocation>,

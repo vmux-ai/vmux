@@ -40,7 +40,7 @@ struct MouseWindow {
 #[derive(SystemParam)]
 struct TuiMouseRouter<'w, 's> {
     boot: Query<'w, 's, &'static BootConfig>,
-    layout_settings: Res<'w, LayoutSettings>,
+    layout_settings: Query<'w, 's, &'static LayoutSettings>,
     projection: LayoutProjection<'w, 's>,
     modals: TuiModals<'w, 's>,
     select_requests: MessageWriter<'w, SelectRequest>,
@@ -155,7 +155,11 @@ impl TuiMouseRouter<'_, '_> {
         let Some(terminal) = pane.terminal else {
             return;
         };
-        let pane_gap = self.layout_settings.pane.gap > 0.0;
+        let pane_gap = self
+            .layout_settings
+            .iter()
+            .next()
+            .is_some_and(|settings| settings.pane.gap > 0.0);
         let lookup = TerminalProcessLookup(&self.projection);
         let up = mouse.button == 64;
         if lookup.forwards_mouse_wheel(terminal)
@@ -211,7 +215,11 @@ impl TuiMouseRouter<'_, '_> {
             && let Some(terminal) = pane.terminal
             && let Some(process_id) = TerminalProcessLookup(&self.projection).process_id(terminal)
         {
-            let pane_gap = self.layout_settings.pane.gap > 0.0;
+            let pane_gap = self
+                .layout_settings
+                .iter()
+                .next()
+                .is_some_and(|settings| settings.pane.gap > 0.0);
             let forwards = TerminalProcessLookup(&self.projection).forwards_mouse_wheel(terminal);
             let in_copy = self.projection.focused_terminal_copy_mode();
             let (anchor, clear_msg) = TuiTextSelectAnchor::begin_for(

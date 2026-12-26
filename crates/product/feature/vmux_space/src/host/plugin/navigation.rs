@@ -186,8 +186,8 @@ mod tests {
             SpaceNavigationPlugin,
         ))
         .add_message::<TabLayoutSpawnRequest>()
-        .insert_resource(SpaceConfig::default())
         .insert_resource(GlobalStartupUrl::default());
+        app.world_mut().spawn(SpaceConfig::default());
         let window = app.world_mut().spawn((Window::default(), Active)).id();
         let root = app
             .world_mut()

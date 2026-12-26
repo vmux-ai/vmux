@@ -28,7 +28,6 @@ impl ArchiveEditorFixture {
             .add_message::<vmux_ecs::ColorSchemeChanged>()
             .init_resource::<vmux_ecs::AppearanceState>()
             .init_resource::<vmux_setting::MonospaceFont>()
-            .insert_resource(settings)
             .insert_non_send(Browsers::default())
             .insert_resource(vmux_job::BlockingRuntime::new(
                 vmux_job::BlockingPool::new("archive-files", 1, 1),
@@ -58,6 +57,10 @@ impl ArchiveEditorFixture {
                 vmux_layout::hosted_page::HostedPagePlugin,
                 vmux_editor::EditorPlugin,
             ));
+        <vmux_editor::EditorSettings as vmux_feature::settings::SettingsSection>::set_in(
+            settings,
+            app.world_mut(),
+        );
         app
     }
 

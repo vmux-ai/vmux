@@ -48,11 +48,14 @@ fn track_window_theme(
 }
 
 fn resolve(
-    appearance: Res<crate::AppearanceSettings>,
+    appearance: Query<Ref<crate::AppearanceSettings>>,
     system: Single<Ref<SystemAppearance>>,
     mut resolved: Single<&mut ResolvedColorScheme>,
     mut changed: MessageWriter<ColorSchemeChanged>,
 ) {
+    let Ok(appearance) = appearance.single() else {
+        return;
+    };
     if !appearance.is_changed() && !system.is_changed() {
         return;
     }

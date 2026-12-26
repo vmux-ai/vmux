@@ -8,10 +8,10 @@ use bevy::window::{Monitor, MonitorSelection, PrimaryWindow, WindowMode};
 fn layout_animation_starts_at_input_time_after_an_idle_gap() {
     let mut app = App::new();
     app.add_plugins((MinimalPlugins, TogglePlugin))
-        .insert_resource(LayoutSettings::default())
         .insert_resource(bevy::time::TimeUpdateStrategy::ManualDuration(
             std::time::Duration::from_secs(10),
         ));
+    app.world_mut().spawn(LayoutSettings::default());
     let window = app.world_mut().spawn(Window::default()).id();
     let root = app
         .world_mut()
@@ -73,14 +73,14 @@ fn layout_animation_starts_at_input_time_after_an_idle_gap() {
 fn visible_fullscreen_layout_clears_top_left_padding() {
     let mut app = App::new();
     app.add_plugins(MinimalPlugins)
-        .insert_resource(LayoutSettings {
-            radius: 0.0,
-            window: WindowSettings { padding: 16.0 },
-            pane: PaneSettings::default(),
-            side_sheet: SideSheetSettings::default(),
-            focus_ring: FocusRingSettings::default(),
-        })
         .add_systems(Update, sync_window_padding);
+    app.world_mut().spawn(LayoutSettings {
+        radius: 0.0,
+        window: WindowSettings { padding: 16.0 },
+        pane: PaneSettings::default(),
+        side_sheet: SideSheetSettings::default(),
+        focus_ring: FocusRingSettings::default(),
+    });
     let window = app
         .world_mut()
         .spawn((
@@ -112,14 +112,14 @@ fn visible_fullscreen_layout_clears_top_left_padding() {
 fn visible_maximized_layout_clears_top_left_padding() {
     let mut app = App::new();
     app.add_plugins(MinimalPlugins)
-        .insert_resource(LayoutSettings {
-            radius: 0.0,
-            window: WindowSettings { padding: 16.0 },
-            pane: PaneSettings::default(),
-            side_sheet: SideSheetSettings::default(),
-            focus_ring: FocusRingSettings::default(),
-        })
         .add_systems(Update, sync_window_padding);
+    app.world_mut().spawn(LayoutSettings {
+        radius: 0.0,
+        window: WindowSettings { padding: 16.0 },
+        pane: PaneSettings::default(),
+        side_sheet: SideSheetSettings::default(),
+        focus_ring: FocusRingSettings::default(),
+    });
     let window = app
         .world_mut()
         .spawn((
@@ -160,14 +160,14 @@ fn visible_maximized_layout_clears_top_left_padding() {
 fn hidden_layout_uses_top_left_padding() {
     let mut app = App::new();
     app.add_plugins(MinimalPlugins)
-        .insert_resource(LayoutSettings {
-            radius: 0.0,
-            window: WindowSettings { padding: 16.0 },
-            pane: PaneSettings::default(),
-            side_sheet: SideSheetSettings::default(),
-            focus_ring: FocusRingSettings::default(),
-        })
         .add_systems(Update, sync_window_padding);
+    app.world_mut().spawn(LayoutSettings {
+        radius: 0.0,
+        window: WindowSettings { padding: 16.0 },
+        pane: PaneSettings::default(),
+        side_sheet: SideSheetSettings::default(),
+        focus_ring: FocusRingSettings::default(),
+    });
     let window = app
         .world_mut()
         .spawn((
@@ -202,14 +202,14 @@ fn toggle_changes_only_the_focused_window() {
     app.add_plugins((MinimalPlugins, TogglePlugin))
         .insert_resource(bevy::time::TimeUpdateStrategy::ManualDuration(
             std::time::Duration::from_millis(60),
-        ))
-        .insert_resource(LayoutSettings {
-            radius: 0.0,
-            window: WindowSettings { padding: 16.0 },
-            pane: PaneSettings::default(),
-            side_sheet: SideSheetSettings::default(),
-            focus_ring: FocusRingSettings::default(),
-        });
+        ));
+    app.world_mut().spawn(LayoutSettings {
+        radius: 0.0,
+        window: WindowSettings { padding: 16.0 },
+        pane: PaneSettings::default(),
+        side_sheet: SideSheetSettings::default(),
+        focus_ring: FocusRingSettings::default(),
+    });
     let first_window = app.world_mut().spawn(Window::default()).id();
     let second_window = app.world_mut().spawn(Window::default()).id();
     app.world_mut()

@@ -2,7 +2,7 @@ use super::*;
 use serde::{Deserialize, Serialize};
 use vmux_feature::settings::SettingsSection;
 
-#[derive(Clone, Debug, Default, PartialEq, Deserialize, Serialize, Resource)]
+#[derive(Clone, Debug, Default, PartialEq, Deserialize, Serialize, Component)]
 struct TestLayoutSettings {
     radius: f32,
 }
@@ -153,13 +153,13 @@ fn appearance_settings_sync_into_ecs_appearance_state() {
     let mut app = App::new();
     app.add_plugins(SettingsRuntimePlugin);
     app.update();
-    app.world_mut().resource_mut::<AppearanceSettings>().mode = ColorScheme::Light;
-    app.world_mut().resource_mut::<AppearanceSettings>().preset =
-        vmux_ui::theme::ThemePreset::Ocean;
-    app.world_mut()
-        .resource_mut::<AppearanceSettings>()
-        .project_icon = vmux_api::avatar::IdenticonVariant::Pixel;
-    app.world_mut().resource_mut::<AppearanceSettings>().locale = "en-US".to_string();
+    {
+        let mut appearance = AppearanceSettings::get_mut_in(app.world_mut()).unwrap();
+        appearance.mode = ColorScheme::Light;
+        appearance.preset = vmux_ui::theme::ThemePreset::Ocean;
+        appearance.project_icon = vmux_api::avatar::IdenticonVariant::Pixel;
+        appearance.locale = "en-US".to_string();
+    }
     app.update();
     let state = app.world().resource::<vmux_ecs::AppearanceState>();
     assert_eq!(state.mode, ColorScheme::Light);

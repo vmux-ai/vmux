@@ -146,7 +146,7 @@ fn request(
     trigger: On<UiEvent<FileTidyRequest>>,
     child_of: Query<&ChildOf>,
     pending: Query<&PendingTidy>,
-    settings: Option<ResMut<AgentSettings>>,
+    mut settings: Query<&mut AgentSettings>,
     mut save: MessageWriter<SettingsSaveRequest>,
     mut close: MessageWriter<CloseStackRequest>,
     mut commands: Commands,
@@ -156,7 +156,7 @@ fn request(
         webview,
         &FileTidyState::default(),
     ));
-    let Some(mut settings) = settings else {
+    let Some(mut settings) = settings.iter_mut().next() else {
         return;
     };
     let Ok(stack) = child_of.get(webview).map(Relationship::get) else {
@@ -189,11 +189,11 @@ fn request(
 
 fn attention(
     mut reader: MessageReader<AgentAttention>,
-    settings: Option<Res<AgentSettings>>,
+    settings: Query<&AgentSettings>,
     agents: Query<&ProcessId, With<Agent>>,
     mut tidy: TidyFiles,
 ) {
-    let Some(settings) = settings else {
+    let Some(settings) = settings.iter().next() else {
         for _ in reader.read() {}
         return;
     };
@@ -208,16 +208,16 @@ fn attention(
         let Some(agent_pane) = tidy.agent_pane(*process) else {
             continue;
         };
-        tidy.run(agent_pane, &settings);
+        tidy.run(agent_pane, settings);
     }
 }
 
 fn idle(
-    settings: Option<Res<AgentSettings>>,
+    settings: Query<&AgentSettings>,
     sessions: Query<(&ProcessAnchor, &RunState), Changed<RunState>>,
     mut tidy: TidyFiles,
 ) {
-    let Some(settings) = settings else {
+    let Some(settings) = settings.iter().next() else {
         return;
     };
     if !settings.tidy_files {
@@ -230,7 +230,7 @@ fn idle(
         let Some(agent_pane) = tidy.agent_pane(anchor.0) else {
             continue;
         };
-        tidy.run(agent_pane, &settings);
+        tidy.run(agent_pane, settings);
     }
 }
 

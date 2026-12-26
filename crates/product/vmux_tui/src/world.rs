@@ -219,8 +219,10 @@ fn bind_projects_root(
     }
 }
 
-fn keep_confirm_disabled(mut terminal: ResMut<TerminalSettings>) {
-    if terminal.confirm_close {
+fn keep_confirm_disabled(mut terminal: Query<&mut TerminalSettings>) {
+    if let Ok(mut terminal) = terminal.single_mut()
+        && terminal.confirm_close
+    {
         terminal.confirm_close = false;
     }
 }
@@ -314,12 +316,21 @@ fn finish_page_opens(done: Query<Entity, FinishedPageOpens>, mut commands: Comma
 
 fn apply_config(
     mut configs: Query<&mut BootConfig>,
-    mut space_config: ResMut<SpaceConfig>,
-    mut terminal_settings: ResMut<TerminalSettings>,
-    mut layout_settings: ResMut<LayoutSettings>,
+    mut space_config: Query<&mut SpaceConfig>,
+    mut terminal_settings: Query<&mut TerminalSettings>,
+    mut layout_settings: Query<&mut LayoutSettings>,
     mut startup_url: ResMut<GlobalStartupUrl>,
 ) {
     let Ok(mut config) = configs.single_mut() else {
+        return;
+    };
+    let Ok(mut space_config) = space_config.single_mut() else {
+        return;
+    };
+    let Ok(mut terminal_settings) = terminal_settings.single_mut() else {
+        return;
+    };
+    let Ok(mut layout_settings) = layout_settings.single_mut() else {
         return;
     };
     if config.isolated_config {
@@ -344,12 +355,15 @@ fn apply_config(
 
 fn seed_bootstrap_workspace(
     configs: Query<&BootConfig>,
-    mut space_config: ResMut<SpaceConfig>,
+    mut space_config: Query<&mut SpaceConfig>,
     restores: Query<&WorkspaceRestore>,
     mut bootstrap_spaces: Query<(&SpaceId, &mut EffectiveStartupDir), With<Space>>,
     mut commands: Commands,
 ) {
     let Ok(config) = configs.single() else {
+        return;
+    };
+    let Ok(mut space_config) = space_config.single_mut() else {
         return;
     };
     let store_restored = restores.iter().any(|restore| restore.store_present);

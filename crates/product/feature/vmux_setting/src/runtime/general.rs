@@ -11,7 +11,7 @@ pub enum UpdateChannel {
     Preview,
 }
 
-#[derive(Clone, Debug, PartialEq, Eq, Deserialize, Serialize, bevy_ecs::prelude::Resource)]
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize, Serialize, bevy_ecs::prelude::Component)]
 #[serde(default)]
 pub struct GeneralSettings {
     pub auto_update: bool,
@@ -40,7 +40,7 @@ impl SettingsSection for GeneralSettings {
     }
 }
 
-#[derive(Clone, Debug, PartialEq, Eq, Deserialize, Serialize, bevy_ecs::prelude::Resource)]
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize, Serialize, bevy_ecs::prelude::Component)]
 #[serde(default)]
 pub struct AppearanceSettings {
     pub mode: ColorScheme,

@@ -160,7 +160,6 @@ impl Session {
     fn present(&mut self) {
         let rendered = self.rendered.clone();
         self.app
-            .init_resource::<crate::EditorSettings>()
             .add_plugins(crate::host::status::StatusPlugin)
             .add_observer(move |request: On<vmux_ecs::FileUiStateWrite>| {
                 let state = <vmux_ecs::event::FileUiState as vmux_api::UiState>::from_updates(
@@ -171,6 +170,9 @@ impl Session {
                     rendered.lock().unwrap().push(state);
                 }
             });
+        <crate::EditorSettings as vmux_feature::settings::SettingsSection>::ensure_in(
+            self.app.world_mut(),
+        );
         self.app
             .world_mut()
             .entity_mut(self.entity)

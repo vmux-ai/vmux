@@ -37,7 +37,7 @@ struct ZoomLayout<'w, 's> {
     splits: Query<'w, 's, &'static PaneSplit>,
     pane_sizes: Query<'w, 's, &'static PaneSize>,
     nodes: Query<'w, 's, &'static mut Node>,
-    settings: Option<Res<'w, crate::settings::LayoutSettings>>,
+    settings: Query<'w, 's, &'static crate::settings::LayoutSettings>,
 }
 
 impl ZoomLayout<'_, '_> {
@@ -110,7 +110,8 @@ impl ZoomLayout<'_, '_> {
         }
         let gap = self
             .settings
-            .as_deref()
+            .iter()
+            .next()
             .map_or(crate::event::PANE_GAP_PX, |settings| settings.pane.gap);
         let gaps = split_entities
             .into_iter()

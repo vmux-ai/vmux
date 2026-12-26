@@ -384,11 +384,11 @@ fn detect_window_changes(
 fn detect_state_changes(
     changes: StateChanges,
     focused_stack: FocusedStack,
-    settings: Option<Res<LayoutSettings>>,
+    settings: Query<Ref<LayoutSettings>>,
     repo_info: Option<Single<Ref<RepoInfoCache>>>,
     mut revision: Single<(&mut StateRevision, &mut LayoutGeometryRevision)>,
 ) {
-    let settings_changed = settings.as_ref().is_some_and(|s| s.is_changed());
+    let settings_changed = settings.iter().next().is_some_and(|s| s.is_changed());
     let resource_changed = focused_stack.is_changed()
         || settings_changed
         || repo_info.as_ref().is_some_and(|value| value.is_changed());

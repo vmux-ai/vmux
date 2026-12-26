@@ -327,8 +327,8 @@ fn newer_store_schema_is_preserved_and_startup_refused() {
         std::fs::write(&version, &newer).unwrap();
         let mut app = App::new();
         app.add_plugins((bevy_app::TaskPoolPlugin::default(), bevy_time::TimePlugin))
-            .insert_resource(test_settings())
             .add_plugins(WorkspaceStorePlugin);
+        app.world_mut().spawn(test_settings());
         app.update();
         assert_eq!(std::fs::read_to_string(&version).unwrap(), newer);
         assert_eq!(std::fs::read(&store).unwrap(), body);
@@ -355,8 +355,8 @@ fn incompatible_store_is_backed_up_before_starting_a_new_workspace() {
         PrimitivesPlugin,
         WorkspaceStorePlugin,
         WorkspaceStoredPlugin::<Space>::default(),
-    ))
-    .insert_resource(test_settings());
+    ));
+    app.world_mut().spawn(test_settings());
     app.update();
 
     let backup = store.with_extension(format!("ron.pre-v{STORE_SCHEMA_VERSION}.0"));
@@ -396,8 +396,8 @@ fn missing_older_and_invalid_schema_versions_recover_without_overwriting_backups
         std::fs::write(&store, &original).unwrap();
         let mut app = App::new();
         app.add_plugins((bevy_app::TaskPoolPlugin::default(), bevy_time::TimePlugin))
-            .insert_resource(test_settings())
             .add_plugins(WorkspaceStorePlugin);
+        app.world_mut().spawn(test_settings());
         app.update();
         let backup = store.with_extension(format!("ron.pre-v{STORE_SCHEMA_VERSION}.{sequence}"));
         assert_eq!(std::fs::read_to_string(&backup).unwrap(), original);
@@ -437,8 +437,8 @@ fn failed_schema_backup_refuses_startup_without_removing_the_original_store() {
         .unwrap();
     let mut app = App::new();
     app.add_plugins((bevy_app::TaskPoolPlugin::default(), bevy_time::TimePlugin))
-        .insert_resource(test_settings())
         .add_plugins(WorkspaceStorePlugin);
+    app.world_mut().spawn(test_settings());
     app.update();
     assert_eq!(std::fs::read_to_string(&store).unwrap(), original);
     assert_eq!(std::fs::read_to_string(&version).unwrap(), "3");
@@ -464,8 +464,8 @@ fn truncated_and_invalid_registered_components_recover_from_current_schema_store
             AssetPlugin::default(),
         ))
         .register_type::<Name>()
-        .insert_resource(test_settings())
         .add_plugins(WorkspaceStorePlugin);
+        app.world_mut().spawn(test_settings());
         app.update();
         let failure = app
             .world_mut()

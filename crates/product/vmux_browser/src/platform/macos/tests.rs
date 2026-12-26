@@ -197,8 +197,9 @@ fn surface_settle_deadline_is_canceled_on_surface_teardown() {
         MinimalPlugins,
         vmux_ecs::time::TimePlugin,
         SurfacePresentationPlugin,
-    ))
-    .init_resource::<vmux_layout::settings::LayoutSettings>();
+    ));
+    app.world_mut()
+        .spawn(vmux_layout::settings::LayoutSettings::default());
     let clock = app.world().resource::<vmux_ecs::time::Clock>().clone();
     let entity = app
         .world_mut()
@@ -236,8 +237,9 @@ impl HistoryFixture {
             MinimalPlugins,
             vmux_ecs::time::TimePlugin,
             SurfacePresentationPlugin,
-        ))
-        .init_resource::<vmux_layout::settings::LayoutSettings>();
+        ));
+        app.world_mut()
+            .spawn(vmux_layout::settings::LayoutSettings::default());
         let surface = app
             .world_mut()
             .spawn((

@@ -80,7 +80,10 @@ fn spawn_update_state(existing: Query<(), With<UpdateState>>, mut commands: Comm
     }
 }
 
-fn sync_policy(settings: Res<GeneralSettings>, mut policy: ResMut<UpdatePolicy>) {
+fn sync_policy(settings: Query<&GeneralSettings>, mut policy: ResMut<UpdatePolicy>) {
+    let Ok(settings) = settings.single() else {
+        return;
+    };
     let channel = UpdatePlugin::channel_name(settings.update_channel);
     if policy.active_channel != channel {
         policy.active_channel = channel.to_string();
@@ -213,15 +216,15 @@ mod tests {
     #[test]
     fn bridge_syncs_settings_and_projects_status_transitions() {
         let mut app = App::new();
-        app.insert_resource(GeneralSettings {
+        app.add_message::<CheckForUpdatesRequest>()
+            .add_plugins(UpdatePlugin {
+                config: UpdateConfig::new("1.0.0")
+                    .with_endpoint(STABLE_CHANNEL, "https://example.com/stable.json")
+                    .with_endpoint(PREVIEW_CHANNEL, "https://example.com/preview.json"),
+            });
+        app.world_mut().spawn(GeneralSettings {
             auto_update: false,
             update_channel: UpdateChannel::Preview,
-        })
-        .add_message::<CheckForUpdatesRequest>()
-        .add_plugins(UpdatePlugin {
-            config: UpdateConfig::new("1.0.0")
-                .with_endpoint(STABLE_CHANNEL, "https://example.com/stable.json")
-                .with_endpoint(PREVIEW_CHANNEL, "https://example.com/preview.json"),
         });
         app.world_mut().spawn(CurrentUpdateCheckStatus::default());
 

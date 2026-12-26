@@ -185,13 +185,16 @@ fn send_create_requests(
     awaiting_create: Query<(), (With<Terminal>, With<AwaitingProcessCreated>)>,
     connected: Option<Single<(), With<ServiceConnected>>>,
     persistent_service: Query<(), With<ServicePersistent>>,
-    settings: Res<TerminalSettings>,
+    settings: Query<&TerminalSettings>,
     mut service_requests: MessageWriter<ServiceRequest>,
     mut commands: Commands,
 ) {
     if connected.is_none() {
         return;
     }
+    let Ok(settings) = settings.single() else {
+        return;
+    };
 
     let persistent = !persistent_service.is_empty();
     let create_budget =
@@ -201,7 +204,7 @@ fn send_create_requests(
         if agent_run {
             vmux_process::LoginShellEnvironment::merge(
                 &mut env,
-                &TerminalBundle::default_shell(&settings),
+                &TerminalBundle::default_shell(settings),
             );
         }
         env.push(("VMUX_PROCESS_ID".into(), process_id.to_string()));
@@ -385,11 +388,11 @@ fn apply_process_exits(
         With<Terminal>,
     >,
     process_index: Single<&TerminalProcessIndex>,
-    settings: Option<Res<TerminalSettings>>,
+    settings: Query<&TerminalSettings>,
     mut stack_close_requests: MessageWriter<CloseStackRequest>,
     mut commands: Commands,
 ) {
-    let remain_setting = settings.as_deref().is_some_and(|t| t.remain_on_exit);
+    let remain_setting = settings.iter().next().is_some_and(|t| t.remain_on_exit);
     for exited in exited.read() {
         let Some(entity) = process_index.by_process.get(&exited.process_id).copied() else {
             continue;
@@ -432,10 +435,13 @@ fn apply_service_errors(
     >,
     process_index: Single<&TerminalProcessIndex>,
     persistent_service: Query<(), With<ServicePersistent>>,
-    settings: Res<TerminalSettings>,
+    settings: Query<&TerminalSettings>,
     mut service_requests: MessageWriter<ServiceRequest>,
     mut commands: Commands,
 ) {
+    let Ok(settings) = settings.single() else {
+        return;
+    };
     let persistent = !persistent_service.is_empty();
     let mut restarted_missing_processes = Vec::new();
     for error in errors.read() {
@@ -448,7 +454,7 @@ fn apply_service_errors(
             && let Ok((agent_run, existing_launch, grid)) = terminals.get(entity)
         {
             let mut launch = existing_launch.cloned().unwrap_or_else(|| TerminalLaunch {
-                command: TerminalBundle::default_shell(&settings),
+                command: TerminalBundle::default_shell(settings),
                 args: vec![],
                 cwd: String::new(),
                 env: vec![],
@@ -457,7 +463,7 @@ fn apply_service_errors(
             if agent_run {
                 vmux_process::LoginShellEnvironment::merge(
                     &mut launch.env,
-                    &TerminalBundle::default_shell(&settings),
+                    &TerminalBundle::default_shell(settings),
                 );
             }
             launch.env.retain(|(key, _)| key != "VMUX_PROCESS_ID");
@@ -677,10 +683,10 @@ mod tests {
         let mut settings = test_settings();
         settings.remain_on_exit = true;
         app.add_plugins((MinimalPlugins, InputQueuePlugin))
-            .insert_resource(settings)
             .add_message::<ProcessExitedEvent>()
             .add_message::<CloseStackRequest>()
             .add_systems(Update, apply_process_exits);
+        app.world_mut().spawn(settings);
         let stack = app.world_mut().spawn_empty().id();
         let pid = ProcessId::new();
         let entity = app.world_mut().spawn((Terminal, pid, ChildOf(stack))).id();
@@ -702,10 +708,10 @@ mod tests {
     fn apply_service_errors_sets_fresh_vmux_process_id_on_recreated_pty() {
         let mut app = App::new();
         app.add_plugins((MinimalPlugins, InputQueuePlugin))
-            .insert_resource(test_settings())
             .add_message::<TerminalServiceError>()
             .add_message::<ServiceRequest>()
             .add_systems(Update, apply_service_errors);
+        app.world_mut().spawn(test_settings());
 
         let stale_id = ProcessId::new();
         let entity = app

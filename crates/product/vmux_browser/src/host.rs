@@ -45,7 +45,7 @@ pub(crate) struct CefPointerRegions<'w, 's> {
         Or<(With<Header>, With<SideSheet>)>,
     >,
     peeks: Query<'w, 's, (&'static Window, &'static ZenPeek), With<LayoutHidden>>,
-    settings: Option<Res<'w, LayoutSettings>>,
+    settings: Query<'w, 's, &'static LayoutSettings>,
     windows: vmux_layout::window::WindowHierarchy<'w, 's>,
 }
 
@@ -70,7 +70,8 @@ impl CefPointerRegions<'_, '_> {
                 }
                 let sheet_w = self
                     .settings
-                    .as_deref()
+                    .iter()
+                    .next()
                     .map(|s| SideSheetResizeEvent::live(s.side_sheet.width).clamped())
                     .unwrap_or(vmux_layout::event::SIDE_SHEET_WIDTH_PX);
                 if peek.side_sheet && logical.x <= sheet_w {

@@ -22,8 +22,8 @@ impl PageOpenFixture {
     fn app(spaces: Option<SpaceWorkspaces>) -> App {
         let mut app = App::new();
         app.add_plugins(MinimalPlugins)
-            .insert_resource(test_settings())
             .add_systems(Update, handle_page_open);
+        app.world_mut().spawn(test_settings());
         if let Some(spaces) = spaces {
             app.insert_resource(spaces);
         }
@@ -231,9 +231,9 @@ fn layout_terminal_rejects_invalid_ancestor_tab_startup_dir() {
     let mut app = App::new();
     app.add_plugins(MinimalPlugins)
         .add_message::<TerminalLayoutSpawnRequest>()
-        .insert_resource(test_settings())
         .insert_resource(spaces)
         .add_systems(Update, spawn_layout_requested_content);
+    app.world_mut().spawn(test_settings());
     PageOpenFixture::active_space(&mut app);
 
     let tab = app

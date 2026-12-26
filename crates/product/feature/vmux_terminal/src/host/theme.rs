@@ -82,9 +82,12 @@ fn font_size(
     mut reader: MessageReader<TerminalFontSizeCommand>,
     mut pane_zoom_reader: MessageReader<PaneFontZoomRequest>,
     font_zoom_panes: Query<(), With<HandlesPaneFontZoom>>,
-    mut terminal: ResMut<TerminalSettings>,
+    mut terminal: Query<&mut TerminalSettings>,
     mut saves: MessageWriter<SettingsSaveRequest>,
 ) {
+    let Ok(mut terminal) = terminal.single_mut() else {
+        return;
+    };
     let mut changes: Vec<TerminalFontSizeChange> = reader.read().map(|cmd| cmd.change).collect();
     for request in pane_zoom_reader.read() {
         if !font_zoom_panes.contains(request.entity) {
@@ -124,7 +127,7 @@ fn font_size(
 
 #[derive(SystemParam)]
 struct TerminalThemeSources<'w, 's> {
-    settings: Res<'w, TerminalSettings>,
+    settings: Query<'w, 's, &'static TerminalSettings>,
     schemes: Option<Single<'w, 's, &'static TerminalColorSchemes>>,
     appearance: Option<Single<'w, 's, &'static vmux_ecs::ResolvedColorScheme>>,
 }
@@ -147,20 +150,21 @@ impl TerminalThemeSources<'_, '_> {
 
     fn resolve(&self) -> Option<(TerminalTheme, TerminalColorScheme)> {
         let schemes = self.schemes.as_deref()?;
-        let theme = TerminalTheme::resolve_from(&self.settings, &self.settings.default_theme);
+        let settings = self.settings.iter().next()?;
+        let theme = TerminalTheme::resolve_from(settings, &settings.default_theme);
         let dark = self
             .appearance
             .as_deref()
             .map(|scheme| matches!(scheme.0, vmux_ecs::ResolvedScheme::Dark))
             .unwrap_or(true);
-        let colors = Self::resolve_scheme(schemes, "github-dark", &self.settings.custom_themes)?;
+        let colors = Self::resolve_scheme(schemes, "github-dark", &settings.custom_themes)?;
         let counterpart = match dark {
             true => colors.dark.as_deref(),
             false => colors.light.as_deref(),
         };
         let colors = match counterpart {
             Some(counterpart) => {
-                Self::resolve_scheme(schemes, counterpart, &self.settings.custom_themes)
+                Self::resolve_scheme(schemes, counterpart, &settings.custom_themes)
                     .unwrap_or(colors)
             }
             None => colors,
@@ -257,20 +261,21 @@ mod tests {
         ) -> (f32, usize) {
             let mut app = App::new();
             app.add_plugins((MinimalPlugins, TerminalThemePlugin))
-                .insert_resource(settings)
                 .add_message::<SettingsSaveRequest>();
+            app.world_mut().spawn(settings);
             app.world_mut()
                 .resource_mut::<Messages<TerminalFontSizeCommand>>()
                 .write(command);
             app.update();
-            let size = app
-                .world()
-                .resource::<TerminalSettings>()
-                .themes
-                .iter()
-                .find(|theme| theme.name == "default")
-                .unwrap()
-                .font_size;
+            let size = <TerminalSettings as vmux_feature::settings::SettingsSection>::get_in(
+                app.world_mut(),
+            )
+            .unwrap()
+            .themes
+            .iter()
+            .find(|theme| theme.name == "default")
+            .unwrap()
+            .font_size;
             let saves = app
                 .world_mut()
                 .resource_mut::<Messages<SettingsSaveRequest>>()

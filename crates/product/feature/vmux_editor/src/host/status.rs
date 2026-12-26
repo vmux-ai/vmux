@@ -266,7 +266,7 @@ fn send_file_view_mode(
 }
 
 fn send_file_keymap(
-    settings: Option<Res<EditorSettings>>,
+    settings: Query<Ref<EditorSettings>>,
     pending: Query<Entity, ReadyUnsentKeymap>,
     sent: Query<Entity, ReadySentKeymap>,
     browsers: Option<NonSend<bevy_cef::prelude::Browsers>>,
@@ -275,6 +275,7 @@ fn send_file_keymap(
     let Some(browsers) = browsers.as_deref() else {
         return;
     };
+    let settings = settings.iter().next();
     let event = FileKeymapEvent {
         keymap: KeymapConfig::resolve(settings.as_deref()).kind(),
     };
@@ -344,12 +345,15 @@ fn file_view_mode_set(
 fn file_keymap_set(
     trigger: On<UiEvent<FileKeymapSet>>,
     views: Query<(), With<FileView>>,
-    mut settings: ResMut<EditorSettings>,
+    mut settings: Query<&mut EditorSettings>,
     mut saves: MessageWriter<SettingsSaveRequest>,
 ) {
     if !views.contains(trigger.event().page) {
         return;
     }
+    let Ok(mut settings) = settings.single_mut() else {
+        return;
+    };
     let keymap = trigger.event().payload.keymap;
     if settings.keymap == keymap {
         return;

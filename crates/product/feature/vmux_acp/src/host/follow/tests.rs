@@ -63,8 +63,8 @@ pub(crate) fn file_touch_test_app() -> App {
     .add_message::<GlobalSearchRequest>()
     .add_message::<AgentRequestInput>()
     .add_message::<PageOpenRequest>()
-    .insert_resource(test_settings())
     .add_plugins((vmux_ecs::agent::AgentRequestDispatchPlugin, FollowPlugin));
+    app.world_mut().spawn(test_settings());
     app
 }
 
@@ -225,8 +225,8 @@ fn file_search_forwards_results_to_editor() {
         .add_message::<FileViewModeRequest>()
         .add_message::<GlobalSearchRequest>()
         .add_message::<AgentRequestInput>()
-        .insert_resource(test_settings())
         .add_plugins((vmux_ecs::agent::AgentRequestDispatchPlugin, FollowPlugin));
+    app.world_mut().spawn(test_settings());
     let anchor = ProcessId::new();
     app.world_mut()
         .resource_mut::<Messages<AgentRequestInput>>()
@@ -402,8 +402,8 @@ fn skill_file_read_does_not_open_follow_pane() {
     .add_message::<GlobalSearchRequest>()
     .add_message::<AgentRequestInput>()
     .add_message::<PageOpenRequest>()
-    .insert_resource(test_settings())
     .add_plugins((vmux_ecs::agent::AgentRequestDispatchPlugin, FollowPlugin));
+    app.world_mut().spawn(test_settings());
 
     let tab = app.world_mut().spawn(Tab::default()).id();
     let pane = app.world_mut().spawn((Pane, ChildOf(tab))).id();
@@ -453,8 +453,8 @@ fn file_touch_emits_tab_directory_observation_when_file_follow_is_disabled() {
     .add_message::<GlobalSearchRequest>()
     .add_message::<AgentRequestInput>()
     .add_message::<PageOpenRequest>()
-    .insert_resource(settings)
     .add_plugins((vmux_ecs::agent::AgentRequestDispatchPlugin, FollowPlugin));
+    app.world_mut().spawn(settings);
 
     let tab = app.world_mut().spawn(Tab::default()).id();
     let pane = app.world_mut().spawn((Pane, ChildOf(tab))).id();
@@ -517,8 +517,8 @@ fn file_touch_rejects_command_anchor_mismatched_with_origin() {
     .add_message::<GlobalSearchRequest>()
     .add_message::<AgentRequestInput>()
     .add_message::<PageOpenRequest>()
-    .insert_resource(settings)
     .add_plugins((vmux_ecs::agent::AgentRequestDispatchPlugin, FollowPlugin));
+    app.world_mut().spawn(settings);
 
     let tab = app.world_mut().spawn(Tab::default()).id();
     let pane = app.world_mut().spawn((Pane, ChildOf(tab))).id();
@@ -606,9 +606,9 @@ fn edit_file_touch_rebinds_tab_in_same_frame() {
     .add_message::<GlobalSearchRequest>()
     .add_message::<AgentRequestInput>()
     .add_message::<PageOpenRequest>()
-    .insert_resource(settings)
     .add_plugins((vmux_ecs::agent::AgentRequestDispatchPlugin, FollowPlugin))
     .add_systems(Update, capture_run_cwd.after(LayoutSet::TabDirectoryRebind));
+    app.world_mut().spawn(settings);
     let tab = app
         .world_mut()
         .spawn((
@@ -708,9 +708,11 @@ fn live_view_editor_policy_gates_file_follow_over_global_setting() {
         0
     );
 
-    app.world_mut()
-        .resource_mut::<crate::AgentSettings>()
-        .follow_files = false;
+    <crate::AgentSettings as vmux_feature::settings::SettingsSection>::get_mut_in(
+        app.world_mut(),
+    )
+    .unwrap()
+    .follow_files = false;
     app.world_mut().entity_mut(session).insert(LiveViewPolicy {
         editor: true,
         ..LiveViewPolicy::quiet()

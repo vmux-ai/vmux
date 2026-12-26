@@ -166,10 +166,10 @@ impl Plugin for SpacePlugin {
 }
 
 fn sync_workspaces(
-    config: Option<Res<SpaceConfig>>,
+    config: Query<Ref<SpaceConfig>>,
     mut workspaces: ResMut<vmux_ecs::space::SpaceWorkspaces>,
 ) {
-    let Some(config) = config else {
+    let Some(config) = config.iter().next() else {
         return;
     };
     if !config.is_changed() && !config.is_added() {
@@ -185,7 +185,7 @@ fn ensure_bootstrap(
     spaces: Query<(), With<Space>>,
     mains: Query<Entity, With<Main>>,
     restore: Query<&WorkspaceRestore>,
-    settings: Option<Res<SpaceConfig>>,
+    settings: Query<&SpaceConfig>,
     profiles: Query<ActiveProfileQuery>,
     mut layout: MessageWriter<LayoutRestoreRequest>,
     mut commands: Commands,
@@ -204,7 +204,7 @@ fn ensure_bootstrap(
         .unwrap_or("personal");
     let main = mains.single().ok();
     let mut initial = Vec::new();
-    if let Some(settings) = settings.as_deref() {
+    if let Some(settings) = settings.iter().next() {
         let mut named: Vec<_> = settings
             .spaces
             .iter()

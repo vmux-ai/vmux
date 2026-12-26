@@ -125,7 +125,7 @@ fn restore_buffers(
 fn resume(
     request: On<ResumeEditors>,
     views: Query<&FileView>,
-    settings: Option<Res<crate::EditorSettings>>,
+    settings: Query<&crate::EditorSettings>,
     mut buffers: Buffers,
 ) {
     let Ok(file) = views.get(request.view) else {
@@ -134,7 +134,7 @@ fn resume(
     if file.path != request.path {
         return;
     }
-    let keymap = crate::host::keymap::KeymapConfig::resolve(settings.as_deref()).keymap();
+    let keymap = crate::host::keymap::KeymapConfig::resolve(settings.iter().next()).keymap();
     buffers.resume(request.view, &request.path, keymap);
 }
 

@@ -8,6 +8,7 @@ use bevy::{
 use moonshine_save::prelude::*;
 use vmux_ecs::store::WorkspaceStoredPlugin;
 use vmux_ecs::time::DeadlinePlugin;
+use vmux_feature::settings::SettingsSection;
 use vmux_flex::prelude::*;
 
 use crate::pane::{FocusRequest, OpenRequest, PaneSize, PaneSplit, ToggleZoomRequest};
@@ -87,20 +88,24 @@ fn on_zoomed_remove(mut world: DeferredWorld, ctx: HookContext) {
             node.flex_grow = flex_grow;
         }
     }
-    let gap = world
-        .get_resource::<crate::settings::LayoutSettings>()
-        .map(|settings| settings.pane.gap)
-        .filter(|gap| *gap > 0.0)
-        .unwrap_or(crate::event::PANE_GAP_PX);
-    for entity in split_entities {
-        let Some(direction) = world.get::<PaneSplit>(entity).map(|split| split.direction) else {
-            continue;
-        };
-        if let Some(mut node) = world.get_mut::<Node>(entity) {
-            let gaps = direction.gaps(gap);
-            node.column_gap = gaps.column_gap;
-            node.row_gap = gaps.row_gap;
-        }
+    if !split_entities.is_empty() {
+        world.commands().queue(move |world: &mut World| {
+            let gap = crate::settings::LayoutSettings::get_in(world)
+                .map(|settings| settings.pane.gap)
+                .filter(|gap| *gap > 0.0)
+                .unwrap_or(crate::event::PANE_GAP_PX);
+            for entity in split_entities {
+                let Some(direction) = world.get::<PaneSplit>(entity).map(|split| split.direction)
+                else {
+                    continue;
+                };
+                if let Some(mut node) = world.get_mut::<Node>(entity) {
+                    let gaps = direction.gaps(gap);
+                    node.column_gap = gaps.column_gap;
+                    node.row_gap = gaps.row_gap;
+                }
+            }
+        });
     }
 }
 

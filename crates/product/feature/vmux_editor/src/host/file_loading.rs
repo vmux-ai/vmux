@@ -158,11 +158,11 @@ fn accept(
             Without<FileLoadTask>,
         ),
     >,
-    settings: Option<Res<crate::EditorSettings>>,
+    settings: Query<&crate::EditorSettings>,
     mut buffers: Buffers,
     mut commands: Commands,
 ) {
-    let keymap = KeymapConfig::resolve(settings.as_deref());
+    let keymap = KeymapConfig::resolve(settings.iter().next());
     for (entity, file, forced) in &files {
         let encoding =
             forced.and_then(|encoding| (encoding.path == file.path).then_some(encoding.encoding));
@@ -465,12 +465,12 @@ fn loaded(
     texts: Query<(Entity, &Text, Has<Heavy>)>,
     operations: Query<LoadOperationRow, With<Load>>,
     views: Query<LoadViewRow>,
-    settings: Option<Res<crate::EditorSettings>>,
+    settings: Query<&crate::EditorSettings>,
     scheme: Option<Res<HighlightScheme>>,
     mut revisions: Query<&mut FileDocumentRevision>,
     mut commands: Commands,
 ) {
-    let keymap = KeymapConfig::resolve(settings.as_deref());
+    let keymap = KeymapConfig::resolve(settings.iter().next());
     let dark = scheme.as_deref().is_none_or(|scheme| scheme.dark);
     for (op, text, heavy) in &texts {
         let Some((view, path, _)) = ActiveLoad::from((op, &operations, &views)).0 else {

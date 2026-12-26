@@ -98,13 +98,13 @@ impl SpaceProjectRecord {
 }
 
 #[derive(SystemParam)]
-pub struct SpaceConfigRead<'w> {
-    pub config: Option<Res<'w, SpaceConfig>>,
+pub struct SpaceConfigRead<'w, 's> {
+    pub config: Query<'w, 's, Ref<'static, SpaceConfig>>,
     pub settings_document: Option<Res<'w, vmux_feature::settings::SettingsDocument>>,
     pub global_url: Option<Res<'w, GlobalStartupUrl>>,
 }
 
-impl SpaceConfigRead<'_> {
+impl SpaceConfigRead<'_, '_> {
     pub fn global_startup_dir(
         document: Option<&vmux_feature::settings::SettingsDocument>,
     ) -> Option<&str> {
@@ -115,7 +115,7 @@ impl SpaceConfigRead<'_> {
     }
 
     pub fn is_changed(&self) -> bool {
-        self.config.as_ref().is_some_and(|c| c.is_changed())
+        self.config.iter().next().is_some_and(|c| c.is_changed())
             || self
                 .settings_document
                 .as_ref()
@@ -124,7 +124,8 @@ impl SpaceConfigRead<'_> {
     }
 
     pub fn space(&self, space_id: &str) -> Option<&SpaceOverrides> {
-        SpaceKey(space_id.to_string()).find_in(&self.config.as_deref()?.spaces)
+        let config = self.config.iter().next().map(Ref::into_inner)?;
+        SpaceKey(space_id.to_string()).find_in(&config.spaces)
     }
 
     pub fn startup_url(&self, space_id: &str, default_url: &str) -> String {
@@ -133,7 +134,7 @@ impl SpaceConfigRead<'_> {
             .as_deref()
             .map(|u| u.0.as_str())
             .unwrap_or_default();
-        match self.config.as_deref() {
+        match self.config.iter().next() {
             Some(config) => SpaceKey(space_id.to_string()).resolve_startup_url(
                 &config.spaces,
                 global,
@@ -153,14 +154,16 @@ impl SpaceConfigRead<'_> {
     pub fn startup_dir(&self, space_id: &str) -> Option<PathBuf> {
         let global = Self::global_startup_dir(self.settings_document.as_deref());
         let empty = std::collections::BTreeMap::new();
-        let spaces = self.config.as_deref().map_or(&empty, |c| &c.spaces);
+        let config = self.config.iter().next().map(Ref::into_inner);
+        let spaces = config.map_or(&empty, |c| &c.spaces);
         StartupDir::resolve(spaces, global, space_id, None).map(|dir| dir.path)
     }
 
     pub fn startup_dir_source(&self, space_id: &str, tab_dir: Option<&str>) -> Option<DirSource> {
         let global = Self::global_startup_dir(self.settings_document.as_deref());
         let empty = std::collections::BTreeMap::new();
-        let spaces = self.config.as_deref().map_or(&empty, |c| &c.spaces);
+        let config = self.config.iter().next().map(Ref::into_inner);
+        let spaces = config.map_or(&empty, |c| &c.spaces);
         StartupDir::resolve(spaces, global, space_id, tab_dir).map(|dir| dir.source)
     }
 
@@ -171,17 +174,18 @@ impl SpaceConfigRead<'_> {
     ) -> Result<Option<PathBuf>, String> {
         let global = Self::global_startup_dir(self.settings_document.as_deref());
         let empty = std::collections::BTreeMap::new();
-        let spaces = self.config.as_deref().map_or(&empty, |c| &c.spaces);
+        let config = self.config.iter().next().map(Ref::into_inner);
+        let spaces = config.map_or(&empty, |c| &c.spaces);
         StartupDir::workspace_dir(spaces, global, space_id, tab_dir).map_err(|e| e.to_string())
     }
 
     pub fn project(&self, path: &str) -> Option<&SpaceProject> {
-        let config = self.config.as_deref()?;
+        let config = self.config.iter().next().map(Ref::into_inner)?;
         SpaceProject::find_in(&config.spaces, &config.projects, path)
     }
 
     pub fn project_rows(&self, space_id: &str) -> Vec<ProjectRow> {
-        let Some(config) = self.config.as_deref() else {
+        let Some(config) = self.config.iter().next() else {
             return Vec::new();
         };
         let mut rows = SpaceKey(space_id.to_string())

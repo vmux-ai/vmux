@@ -26,8 +26,8 @@ use super::*;
 #[derive(Resource, Default)]
 struct SawSettingsChange(bool);
 
-fn record_settings_change(settings: Res<SpaceConfig>, mut saw: ResMut<SawSettingsChange>) {
-    saw.0 = settings.is_changed();
+fn record_settings_change(settings: Query<Ref<SpaceConfig>>, mut saw: ResMut<SawSettingsChange>) {
+    saw.0 = settings.iter().next().is_some_and(|s| s.is_changed());
 }
 
 struct Fixture {
@@ -44,8 +44,8 @@ impl Fixture {
         app.add_plugins((vmux_ecs::OperationPlugin, SpaceProjectPlugin))
             .add_message::<SettingsSaveRequest>()
             .init_resource::<SawSettingsChange>()
-            .add_systems(Update, record_settings_change.after(ProjectRememberSet))
-            .insert_resource(SpaceConfig::default());
+            .add_systems(Update, record_settings_change.after(ProjectRememberSet));
+        app.world_mut().spawn(SpaceConfig::default());
         let space = app
             .world_mut()
             .spawn((Space, SpaceId(space_id.to_string())))
@@ -145,7 +145,9 @@ impl Fixture {
     fn checkouts(&self, space_id: &str) -> Vec<Option<String>> {
         self.app
             .world()
-            .resource::<SpaceConfig>()
+            .iter_entities()
+            .find_map(|entity| entity.get::<SpaceConfig>())
+            .unwrap()
             .spaces
             .get(space_id)
             .map(|space| space.projects.iter().map(|p| p.checkout.clone()).collect())
@@ -155,7 +157,9 @@ impl Fixture {
     fn remembered(&self, space_id: &str) -> Option<String> {
         self.app
             .world()
-            .resource::<SpaceConfig>()
+            .iter_entities()
+            .find_map(|entity| entity.get::<SpaceConfig>())
+            .unwrap()
             .spaces
             .get(space_id)?
             .active_dir()
@@ -165,7 +169,9 @@ impl Fixture {
     fn listed(&self, space_id: &str) -> Vec<String> {
         self.app
             .world()
-            .resource::<SpaceConfig>()
+            .iter_entities()
+            .find_map(|entity| entity.get::<SpaceConfig>())
+            .unwrap()
             .spaces
             .get(space_id)
             .map(|space| space.projects.iter().map(|p| p.path.clone()).collect())
@@ -175,7 +181,9 @@ impl Fixture {
     fn known(&self) -> Vec<String> {
         self.app
             .world()
-            .resource::<SpaceConfig>()
+            .iter_entities()
+            .find_map(|entity| entity.get::<SpaceConfig>())
+            .unwrap()
             .projects
             .iter()
             .map(|p| p.path.clone())
@@ -528,7 +536,7 @@ fn active_project_tree_is_visible_without_a_persisted_toggle() {
         },
     );
     let mut app = App::new();
-    app.insert_resource(settings);
+    app.world_mut().spawn(settings);
     let directory = ProjectsDirectory::ensure_at(root.path().to_path_buf()).unwrap();
     let owner = app
         .world_mut()
@@ -832,7 +840,7 @@ fn configured_space_projects_filter_visible_projects_per_space() {
     );
 
     let mut app = App::new();
-    app.insert_resource(settings);
+    app.world_mut().spawn(settings);
     let directory = ProjectsDirectory::ensure_at(root.path().to_path_buf()).unwrap();
     let owner = app
         .world_mut()

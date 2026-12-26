@@ -17,8 +17,8 @@ fn zoom_app() -> App {
         LayoutRequestPlugin,
     ))
     .add_message::<LauncherDismissRequest>()
-    .insert_resource(test_settings())
     .add_plugins(PaneZoomPlugin);
+    app.world_mut().spawn(test_settings());
     app
 }
 
@@ -583,8 +583,8 @@ fn non_animated_unzoom_restores_ancestor_split_gaps() {
         CommandRuntimePlugin,
         LayoutRequestPlugin,
         PaneZoomPlugin,
-    ))
-    .insert_resource(settings);
+    ));
+    app.world_mut().spawn(settings);
 
     let tab = app.world_mut().spawn(Tab::default()).id();
     let split = app
@@ -646,8 +646,8 @@ fn agent_active_stack_does_not_unzoom_or_block_local_zoom_changes() {
         CommandRuntimePlugin,
         LayoutRequestPlugin,
         PaneZoomPlugin,
-    ))
-    .insert_resource(test_settings());
+    ));
+    app.world_mut().spawn(test_settings());
 
     let tab = app.world_mut().spawn(Tab::default()).id();
     let leaf = app

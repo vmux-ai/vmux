@@ -46,11 +46,12 @@ fn spawn(
     active_tabs: Query<(Entity, &ChildOf), (With<Tab>, With<Active>)>,
     projection: crate::presentation::Projection,
     transitions: Query<&crate::presentation::Transition>,
-    settings: Option<Res<LayoutSettings>>,
+    settings: Query<&LayoutSettings>,
     mut commands: Commands,
 ) {
     let gap_px = settings
-        .as_deref()
+        .iter()
+        .next()
         .map_or(crate::event::PANE_GAP_PX, |settings| settings.pane.gap);
     let gap = PaneSplitDirection::Row.gaps(gap_px);
     for request in reader.read() {

@@ -14,7 +14,7 @@ impl Plugin for AgentSettingsPlugin {
     }
 }
 
-#[derive(Clone, Debug, PartialEq, Eq, Deserialize, Serialize, Resource)]
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize, Serialize, Component)]
 #[serde(default)]
 pub struct AgentSettings {
     pub allow_run_placement_override: bool,

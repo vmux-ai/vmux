@@ -76,9 +76,9 @@ fn gate_offline(
     eligibility: LaunchEligibility,
     context: InstallContext,
     local_policy: LocalAgentPolicy,
-    settings: Option<Res<AgentSettings>>,
+    settings: Query<&AgentSettings>,
 ) {
-    if settings.is_none() {
+    if settings.is_empty() {
         return;
     }
     let Some((_, _, _, catalog)) = context.current() else {
@@ -132,10 +132,10 @@ fn queue(
     definitions: Query<(&RegistryAgent, &ChildOf)>,
     context: InstallContext,
     eligibility: LaunchEligibility,
-    settings: Option<Res<AgentSettings>>,
+    settings: Query<&AgentSettings>,
     default_shell: Option<Res<DefaultShell>>,
 ) {
-    let Some(settings) = settings else {
+    let Some(settings) = settings.iter().next() else {
         return;
     };
     let Some((profile_entity, paths, catalog_entity, catalog)) = context.current() else {

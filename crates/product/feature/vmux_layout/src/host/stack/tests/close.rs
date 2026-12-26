@@ -32,12 +32,12 @@ fn startup_page_offers_inner_close_before_protecting_the_last_stack() {
     app.add_plugins((MinimalPlugins, StackPlugin))
         .add_message::<LauncherDismissRequest>()
         .add_message::<CloseTabRequest>()
-        .insert_resource(test_settings())
         .insert_resource(InnerCloses {
             pages: Vec::new(),
             accept: true,
         })
         .add_observer(claim_inner);
+    app.world_mut().spawn(test_settings());
     let url = "file:///repo/README.md";
     let (_, _, stack) = build_hierarchy(&mut app, url);
     let metadata = PageMetadata {
