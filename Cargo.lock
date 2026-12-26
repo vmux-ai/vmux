@@ -9804,7 +9804,6 @@ version = "0.0.35"
 dependencies = [
  "bevy_app",
  "bevy_ecs",
- "vmux_macro",
 ]
 
 [[package]]
@@ -9853,6 +9852,7 @@ dependencies = [
  "vmux_api",
  "vmux_app",
  "vmux_ci",
+ "vmux_demo",
  "vmux_dx",
  "vmux_ecs",
  "vmux_feature",
@@ -9972,6 +9972,7 @@ dependencies = [
  "bevy_app",
  "bevy_ecs",
  "flate2",
+ "libc",
  "ron",
  "serde",
  "serde_json",
@@ -9980,7 +9981,6 @@ dependencies = [
  "vmux_ecs",
  "vmux_job",
  "vmux_path",
- "vmux_process",
  "vmux_profile",
 ]
 
@@ -10088,13 +10088,12 @@ dependencies = [
  "syn 2.0.117",
  "tempfile",
  "toml 1.2.3+spec-1.1.0",
- "vmux_demo",
+ "unicode-width",
  "vmux_ecs",
  "vmux_feature",
  "vmux_flag",
  "vmux_job",
  "vmux_path",
- "vmux_tui_dom",
  "yaml-rust2",
 ]
 
@@ -11328,7 +11327,6 @@ dependencies = [
  "bevy_tasks",
  "tokio",
  "uuid",
- "vmux_macro",
 ]
 
 [[package]]
@@ -11429,7 +11427,6 @@ dependencies = [
  "bevy_app",
  "bevy_ecs",
  "bevy_tasks",
- "vmux_macro",
  "web-time",
 ]
 

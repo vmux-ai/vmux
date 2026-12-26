@@ -70,7 +70,7 @@ mod tests {
     #[test]
     fn activation_propagates_through_ancestors() {
         let mut app = App::new();
-        app.add_plugins(PrimitivesPlugin);
+        app.add_plugins((vmux_time::TimePlugin, PrimitivesPlugin));
 
         let root = app.world_mut().spawn(LastActivatedAt(1)).id();
         let child = app
@@ -93,7 +93,7 @@ mod tests {
     #[test]
     fn repeated_activation_orders_siblings_even_when_the_clock_has_not_advanced() {
         let mut app = App::new();
-        app.add_plugins(PrimitivesPlugin);
+        app.add_plugins((vmux_time::TimePlugin, PrimitivesPlugin));
         let restored = LastActivatedAt(LastActivatedAt::now().0 + 5_000);
         let root = app.world_mut().spawn(restored).id();
         let first = app.world_mut().spawn((restored, ChildOf(root))).id();

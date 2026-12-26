@@ -428,6 +428,7 @@ mod tests {
     use super::*;
     use crate::event::ChatResumeState;
     use vmux_api::command_bar::CommandBarUiStatePatch;
+    use vmux_ecs::time::TimePlugin;
 
     #[derive(Resource, Default)]
     struct Responses {
@@ -555,7 +556,12 @@ mod tests {
     fn dismissed_provider_sessions_stay_out_of_resume_results() {
         let mut app = App::new();
         app.init_resource::<Responses>()
-            .add_plugins((vmux_ecs::OperationPlugin, crate::DomainPlugin, ResumePlugin))
+            .add_plugins((
+                TimePlugin,
+                vmux_ecs::OperationPlugin,
+                crate::DomainPlugin,
+                ResumePlugin,
+            ))
             .add_observer(Responses::command_bar);
         let source = app
             .world_mut()

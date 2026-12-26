@@ -2,6 +2,7 @@ use super::*;
 use crate::steps::ResolvedIdentity;
 use std::os::unix::fs::PermissionsExt;
 use std::time::{Duration, Instant};
+use vmux_ecs::time::TimePlugin;
 use vmux_ecs::{Cwd, OperationBundle};
 
 mod cargo_steps;
@@ -29,7 +30,7 @@ impl Fixture {
         };
         let storage = Storage::new(policy::Policy::environment().unwrap());
         let mut app = App::new();
-        app.add_plugins((vmux_ecs::OperationPlugin, DxPlugin));
+        app.add_plugins((TimePlugin, vmux_ecs::OperationPlugin, DxPlugin));
         let operation = app
             .world_mut()
             .spawn((

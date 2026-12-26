@@ -33,7 +33,7 @@ runtime = [
     "vmux_package?/runtime-cli",
 ]
 dx = ["dep:vmux_ci", "dep:vmux_dx", "dep:vmux_package"]
-demo = ["dx", "vmux_dx/demo"]
+demo = ["dx", "dep:serde_json", "dep:vmux_demo"]
 ci-syntax = ["dx", "vmux_ci/ci-syntax"]
 
 [lib]
@@ -55,6 +55,7 @@ tokio = { workspace = true, optional = true }
 vmux_api = { version = "=0.0.35", path = "../../../sdk/vmux_api", optional = true, features = ["product"] }
 vmux_app = { version = "=0.0.35", path = "../../vmux_app", features = ["cli"], optional = true }
 vmux_ci = { version = "=0.0.35", path = "../../../sdk/vmux_ci", optional = true }
+vmux_demo = { version = "=0.0.35", path = "../../../sdk/vmux_demo", optional = true }
 vmux_dx = { version = "=0.0.35", path = "../../../sdk/vmux_dx", optional = true }
 vmux_ecs = { version = "=0.0.35", path = "../../../sdk/vmux_ecs", features = ["cli"] }
 vmux_feature = { version = "=0.0.35", path = "../../../sdk/vmux_feature", default-features = false, features = ["ecs"] }

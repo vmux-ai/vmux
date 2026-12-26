@@ -65,7 +65,7 @@ impl WatchFixture {
         let directory = tempfile::tempdir().unwrap();
         let (sender, wake) = mpsc::channel();
         let mut app = App::new();
-        app.add_plugins((FileWatchPlugin, FileWatchPlugin))
+        app.add_plugins((vmux_time::TimePlugin, FileWatchPlugin, FileWatchPlugin))
             .insert_resource(ChannelWake(Waker::from(Arc::new(TestWake(sender)))))
             .init_resource::<RecordedEvents>()
             .init_resource::<RecordedReconciled>()
@@ -352,7 +352,7 @@ impl FakeWatchFixture {
         let clock = Clock::fake_at(Instant::now(), 1_700_000_000_000);
         let mut app = App::new();
         app.insert_resource(clock.clone())
-            .add_plugins(FileWatchPlugin)
+            .add_plugins((vmux_time::TimePlugin, FileWatchPlugin))
             .init_resource::<RecordedBatches>()
             .init_resource::<RecordedReconciled>()
             .add_systems(

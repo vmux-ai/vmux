@@ -2,6 +2,7 @@ use std::ffi::OsString;
 use std::path::PathBuf;
 
 use bevy_ecs::prelude::*;
+use vmux_ecs::cli::CliInvocation;
 
 use crate::Step;
 
@@ -163,6 +164,14 @@ pub struct BundleStep {
     pub platform: Option<String>,
     pub debug: bool,
 }
+
+#[derive(Component, Clone)]
+#[require(Step)]
+pub struct DemoCommandStep(pub CliInvocation);
+
+#[derive(Component, Clone)]
+#[require(Step)]
+pub struct ScreenshotCommandStep(pub CliInvocation);
 
 #[derive(Component, Clone)]
 #[require(Step)]

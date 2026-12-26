@@ -111,7 +111,12 @@ mod tests {
     #[test]
     fn frame_set_executes_six_canonical_stages_in_strict_order() {
         let mut app = App::new();
-        app.add_plugins((FrameSchedulePlugin, PrimitivesPlugin, PipelinePlugin));
+        app.add_plugins((
+            vmux_time::TimePlugin,
+            FrameSchedulePlugin,
+            PrimitivesPlugin,
+            PipelinePlugin,
+        ));
         register_reversed_frame_probes(&mut app);
 
         app.update();
@@ -122,7 +127,7 @@ mod tests {
     #[test]
     fn operation_and_task_sets_anchor_into_canonical_frame_phases() {
         let mut app = App::new();
-        app.add_plugins((PrimitivesPlugin, OperationPlugin))
+        app.add_plugins((vmux_time::TimePlugin, PrimitivesPlugin, OperationPlugin))
             .init_resource::<StageTrace>()
             .add_systems(PostUpdate, record("project").in_set(FrameSet::Project))
             .add_systems(Update, record("reconcile").in_set(FrameSet::Reconcile))
@@ -159,7 +164,7 @@ mod tests {
     #[test]
     fn document_and_file_store_sets_anchor_into_io_and_reconcile_phases() {
         let mut app = App::new();
-        app.add_plugins(PrimitivesPlugin)
+        app.add_plugins((vmux_time::TimePlugin, PrimitivesPlugin))
             .init_resource::<StageTrace>()
             .add_systems(PostUpdate, record("project").in_set(FrameSet::Project))
             .add_systems(
@@ -209,7 +214,7 @@ mod tests {
     #[test]
     fn ui_state_flush_and_emit_sets_anchor_into_project_phase() {
         let mut app = App::new();
-        app.add_plugins(PrimitivesPlugin)
+        app.add_plugins((vmux_time::TimePlugin, PrimitivesPlugin))
             .init_resource::<StageTrace>()
             .add_systems(Last, record("ui_emit").in_set(crate::UiStateEmitSet))
             .add_systems(

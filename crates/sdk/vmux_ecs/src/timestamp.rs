@@ -351,7 +351,8 @@ mod tests {
     fn created_at_auto_stamps_unset_values_and_preserves_explicit_timestamps() {
         let clock = Clock::fake(1_700_000_000_000);
         let mut app = App::new();
-        app.insert_resource(clock).add_plugins(TimestampPlugin);
+        app.insert_resource(clock)
+            .add_plugins((TimePlugin, TimestampPlugin));
 
         let auto = app.world_mut().spawn(CreatedAt::default()).id();
         let restored = app.world_mut().spawn(CreatedAt(42_000)).id();
@@ -371,7 +372,7 @@ mod tests {
         let clock = Clock::fake(10_000);
         let mut app = App::new();
         app.insert_resource(clock.clone())
-            .add_plugins(TimestampPlugin);
+            .add_plugins((TimePlugin, TimestampPlugin));
 
         let root = app.world_mut().spawn_empty().id();
         let child = app.world_mut().spawn(ChildOf(root)).id();
@@ -398,7 +399,8 @@ mod tests {
     fn archive_and_unarchive_toggle_archived_at() {
         let clock = Clock::fake(50_000);
         let mut app = App::new();
-        app.insert_resource(clock).add_plugins(TimestampPlugin);
+        app.insert_resource(clock)
+            .add_plugins((TimePlugin, TimestampPlugin));
 
         let entity = app.world_mut().spawn_empty().id();
         app.world_mut().trigger(ArchiveRequest { entity });
@@ -418,7 +420,7 @@ mod tests {
         let clock = Clock::fake(100_000);
         let mut app = App::new();
         app.insert_resource(clock.clone())
-            .add_plugins(TimestampPlugin);
+            .add_plugins((TimePlugin, TimestampPlugin));
 
         let short = app
             .world_mut()

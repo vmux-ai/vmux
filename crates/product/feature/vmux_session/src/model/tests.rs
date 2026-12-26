@@ -1,4 +1,5 @@
 use std::path::PathBuf;
+use vmux_ecs::time::TimePlugin;
 
 use super::*;
 use bevy_ecs::reflect::AppTypeRegistry;
@@ -344,7 +345,7 @@ fn native_provider_archive_persists_before_the_provider_write_finishes() {
 #[test]
 fn native_archive_coalesces_latest_intent_and_ignores_duplicate_completions() {
     let mut app = App::new();
-    app.add_plugins((vmux_ecs::OperationPlugin, crate::DomainPlugin));
+    app.add_plugins((TimePlugin, vmux_ecs::OperationPlugin, crate::DomainPlugin));
     let kind = ProviderKind("acp:codex".into());
     let id = ProviderSessionId("provider-session".into());
     app.world_mut().write_message(ProviderArchiveRequest {
@@ -420,7 +421,7 @@ fn native_archive_coalesces_latest_intent_and_ignores_duplicate_completions() {
 #[test]
 fn removing_an_archive_owner_discards_its_late_write_completion() {
     let mut app = App::new();
-    app.add_plugins((vmux_ecs::OperationPlugin, crate::DomainPlugin));
+    app.add_plugins((TimePlugin, vmux_ecs::OperationPlugin, crate::DomainPlugin));
     let kind = ProviderKind("acp:codex".into());
     let id = ProviderSessionId("provider-session".into());
     app.world_mut().write_message(ProviderArchiveRequest {
@@ -598,7 +599,7 @@ fn reserved_id_creation_is_idempotent_with_matching_operation_id() {
 #[test]
 fn domain_plugin_registers_its_durable_components() {
     let mut app = App::new();
-    app.add_plugins((vmux_ecs::OperationPlugin, crate::DomainPlugin));
+    app.add_plugins((TimePlugin, vmux_ecs::OperationPlugin, crate::DomainPlugin));
     let registry = app.world().resource::<AppTypeRegistry>().read();
     let filter = vmux_contract::store::WorkspaceStored::filter(&registry);
 

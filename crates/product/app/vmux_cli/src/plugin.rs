@@ -27,6 +27,8 @@ impl Plugin for CliPlugin {
             vmux_ci::CiWorkflowPlugin,
             crate::ProductDxPlugin,
         ));
+        #[cfg(feature = "demo")]
+        app.add_plugins(crate::DemoDxPlugin);
         app.add_plugins((
             crate::agent::AgentCliPlugin,
             crate::flags::FlagsCliPlugin,

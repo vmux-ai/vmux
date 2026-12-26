@@ -406,6 +406,7 @@ mod tests {
     use bevy::prelude::{
         Add, App, Commands, Entity, On, Plugin, Query, ResMut, Resource, Update, With, Without,
     };
+    use vmux_ecs::time::TimePlugin;
     use vmux_tool::catalog::{Catalog, CatalogPlugin, Received};
     use vmux_tool::state::{ToolCategory, ToolItem, ToolProvider, ToolsSnapshot};
 
@@ -485,6 +486,7 @@ mod tests {
         fn new() -> Self {
             let mut app = App::new();
             app.init_resource::<Effects>().add_plugins((
+                TimePlugin,
                 vmux_ecs::OperationPlugin,
                 CatalogPlugin,
                 ApplyPlugin,

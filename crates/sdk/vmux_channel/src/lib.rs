@@ -17,7 +17,6 @@ pub use message::{MessageChannel, MessageMode, MessageSender, MessageSenderHandl
 use queue::{Channel, RawReceiver, RawSender};
 pub use queue::{ChannelSendError, ChannelSendErrorKind};
 pub use spawn::{SpawnChannel, SpawnMode, SpawnQueue, SpawnReceiver, SpawnSender};
-pub use vmux_macro::channels;
 
 #[doc(hidden)]
 pub mod macro_support {
@@ -86,14 +85,20 @@ impl<T: Send + Sync + 'static> Plugin for AsyncChannelPlugin<T, ChannelMode> {
     }
 }
 
-#[vmux_macro::system_set]
+#[derive(SystemSet, Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum ChannelSet {
     BindWake,
     Drain,
 }
 
-#[vmux_macro::system_set(typed)]
+#[derive(SystemSet, Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub struct ChannelDrain(TypeId);
+
+impl ChannelDrain {
+    pub fn of<T: Send + Sync + 'static>() -> Self {
+        Self(TypeId::of::<T>())
+    }
+}
 
 pub struct ChannelSender<T: Send + Sync + 'static> {
     pub(crate) sender: RawSender<T>,
@@ -223,8 +228,21 @@ pub struct ChannelReceived<T: Send + Sync + 'static> {
 }
 
 #[derive(Component)]
-#[vmux_macro::phantom_default(clone, copy)]
 pub struct ChannelClosed<T: Send + Sync + 'static>(PhantomData<fn() -> T>);
+
+impl<T: Send + Sync + 'static> Default for ChannelClosed<T> {
+    fn default() -> Self {
+        Self(PhantomData)
+    }
+}
+
+impl<T: Send + Sync + 'static> Clone for ChannelClosed<T> {
+    fn clone(&self) -> Self {
+        *self
+    }
+}
+
+impl<T: Send + Sync + 'static> Copy for ChannelClosed<T> {}
 
 impl<T: Send + Sync + 'static> fmt::Debug for ChannelClosed<T> {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {

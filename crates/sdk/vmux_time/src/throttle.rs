@@ -361,7 +361,7 @@ mod tests {
     use bevy_app::App;
     use bevy_ecs::system::RunSystemOnce;
 
-    use crate::{DeadlinePlugin, DeadlineReached};
+    use crate::{DeadlinePlugin, DeadlineReached, TimePlugin};
 
     use super::*;
 
@@ -383,7 +383,7 @@ mod tests {
         let mut app = App::new();
         app.insert_resource(clock.clone())
             .init_resource::<Fired>()
-            .add_plugins(DeadlinePlugin::<Tag>::default())
+            .add_plugins((TimePlugin, DeadlinePlugin::<Tag>::default()))
             .add_observer(record_fired);
         let entity = app.world_mut().spawn_empty().id();
         (app, clock, entity)

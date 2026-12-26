@@ -191,6 +191,7 @@ mod tests {
     use bevy::ecs::system::SystemState;
     use bevy::prelude::App;
     use bevy::prelude::World;
+    use vmux_ecs::time::TimePlugin;
 
     #[test]
     fn preparation_failure_disables_only_the_broken_extension() {
@@ -394,7 +395,7 @@ mod tests {
         .unwrap();
         let index = FileStore(root.path()).read().unwrap();
         let mut app = App::new();
-        app.add_plugins((vmux_ecs::OperationPlugin, CorePlugin));
+        app.add_plugins((TimePlugin, vmux_ecs::OperationPlugin, CorePlugin));
         let owner = app
             .world_mut()
             .spawn((Root(root.path().to_path_buf()), Seed(Ok(index))))

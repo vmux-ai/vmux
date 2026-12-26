@@ -11,6 +11,7 @@ use bevy::window::{PrimaryWindow, Window};
 use serde::de::DeserializeSeed;
 use vmux_cef::prelude::BinIpcEventRawChannel;
 use vmux_cef::prelude::HostWindow;
+use vmux_ecs::time::TimePlugin;
 use vmux_ecs::{PageOpenRequest, UiEvent};
 use vmux_feature::command::{CommandInvocation, CommandRuntimePlugin};
 use vmux_flex::prelude::{Display, Node};
@@ -555,7 +556,7 @@ fn command_test_app() -> App {
     let mut app = App::new();
     app.add_plugins((
         MinimalPlugins,
-        vmux_ecs::time::TimePlugin,
+        TimePlugin,
         vmux_ecs::UiIpcPlugin,
         vmux_contract::agent::AgentRequestDispatchPlugin,
         vmux_feature::RegistryPlugin,
@@ -890,6 +891,7 @@ fn page_close_command_on_active_rightmost_activates_left_neighbor() {
 fn tab_next_activates_and_reveals_target_in_a_single_update() {
     let mut app = command_test_app();
     app.add_plugins((
+        TimePlugin,
         crate::host::command::LayoutRequestPlugin,
         crate::space::SpaceLayoutPlugin,
         TabPlugin,

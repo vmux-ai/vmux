@@ -265,6 +265,7 @@ mod tests {
     use super::*;
     use bevy::prelude::{App, ChildOf, Entity, Window, With};
     use std::sync::mpsc;
+    use vmux_ecs::time::TimePlugin;
     use vmux_test::TestJobWake;
 
     struct Fixture {
@@ -279,7 +280,7 @@ mod tests {
         fn new() -> Self {
             let mut app = App::new();
             let (job_wake, wake) = TestJobWake::channel(1);
-            app.add_plugins((bevy::state::app::StatesPlugin, BootStatusPlugin))
+            app.add_plugins((bevy::state::app::StatesPlugin, TimePlugin, BootStatusPlugin))
                 .insert_resource(job_wake);
             let restore = app.world_mut().spawn(WorkspaceRestore::default()).id();
             let window = app

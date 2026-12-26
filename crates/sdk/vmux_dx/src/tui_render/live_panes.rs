@@ -1,9 +1,8 @@
 use std::time::Duration;
 
-use vmux_tui_dom::Theme;
-
 use super::TerminalMode;
 use super::progress::{LiveProgressSummary, LiveStepRow, LiveStepState};
+use crate::tui_theme::{TextMeasure, Theme, ThemeFrame, ThemePaneBox, ThemeSurface};
 
 pub(super) struct PipelineStepsRenderer<'a> {
     pub(super) theme: Theme,
@@ -72,13 +71,13 @@ impl PipelineStepsRenderer<'_> {
             let line = if timer.is_empty() {
                 left
             } else {
-                let tw = Theme::display_width(&timer);
-                let fitted = Theme::truncate_ellipsis(&left, inner.saturating_sub(tw + 2));
-                let pad = inner.saturating_sub(Theme::display_width(&fitted) + tw + 1);
+                let tw = TextMeasure(&timer).display_width();
+                let fitted = TextMeasure(&left).truncate_ellipsis(inner.saturating_sub(tw + 2));
+                let pad = inner.saturating_sub(TextMeasure(&fitted).display_width() + tw + 1);
                 format!("{fitted}{}{timer}", " ".repeat(pad))
             };
             rows.push(if *state == LiveStepState::Running {
-                self.theme.surface_row(&line, inner)
+                ThemeSurface(self.theme).surface_row(&line, inner)
             } else {
                 line
             });
@@ -128,7 +127,7 @@ impl LiveStatusBars {
                 self.theme.muted("↑↓ scroll"),
                 self.theme.muted(&format!("f {follow_label}")),
             );
-            return self.theme.canvas_row(&text, self.width);
+            return ThemeSurface(self.theme).canvas_row(&text, self.width);
         }
         let p = self.theme.palette();
         let url = format!("vmux://{command}/{}", branch.unwrap_or("current"));
@@ -140,7 +139,7 @@ impl LiveStatusBars {
             ),
             None => format!(" {elapsed} "),
         };
-        self.theme.status_bar_row(
+        ThemeFrame(self.theme).status_bar_row(
             p.primary,
             &format!(" ● {command} "),
             &mid,
@@ -198,6 +197,6 @@ impl LogsPaneRenderer<'_> {
                 rows.push(format!(" {styled}"));
             }
         }
-        theme.pane_box_rows(&title, badge, focused, width, height, &rows)
+        ThemePaneBox(theme).rows(&title, badge, focused, width, height, &rows)
     }
 }

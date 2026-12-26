@@ -241,6 +241,7 @@ fn animate_frames(
 mod tests {
     use super::*;
     use crate::host::presentation::PresentationPlugin;
+    use vmux_ecs::time::TimePlugin;
 
     #[test]
     fn newly_split_pane_animates_in_from_its_split_edge_and_consumes_entrance() {
@@ -276,7 +277,7 @@ mod tests {
             ),
         ] {
             let mut app = App::new();
-            app.add_plugins((MinimalPlugins, PresentationPlugin));
+            app.add_plugins((MinimalPlugins, TimePlugin, PresentationPlugin));
             let pane = app
                 .world_mut()
                 .spawn((Pane, target, SplitEntrance { direction, before }))

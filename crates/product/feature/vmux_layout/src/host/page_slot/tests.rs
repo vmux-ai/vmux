@@ -1,4 +1,5 @@
 use std::time::Duration;
+use vmux_ecs::time::TimePlugin;
 
 use bevy::ecs::schedule::ApplyDeferred;
 use vmux_ecs::PageOpenId;
@@ -9,7 +10,7 @@ use super::*;
 #[test]
 fn settled_surface_metadata_updates_the_visible_stack_without_navigation() {
     let mut app = App::new();
-    app.add_plugins(MinimalPlugins).add_plugins(PageSlotPlugin);
+    app.add_plugins((MinimalPlugins, TimePlugin, PageSlotPlugin));
     let metadata = PageMetadata {
         url: "git://repository".to_string(),
         ..Default::default()
@@ -42,7 +43,7 @@ fn settled_surface_metadata_updates_the_visible_stack_without_navigation() {
 #[test]
 fn prepare_captures_the_live_surface_metadata() {
     let mut app = App::new();
-    app.add_plugins((MinimalPlugins, PageSlotPlugin));
+    app.add_plugins((MinimalPlugins, TimePlugin, PageSlotPlugin));
     let request = PageOpenId::new();
     let stack = app
         .world_mut()
@@ -93,7 +94,7 @@ fn prepare_captures_the_live_surface_metadata() {
 #[test]
 fn prepare_seeds_readiness_already_held_by_a_reused_surface() {
     let mut app = App::new();
-    app.add_plugins((MinimalPlugins, PageSlotPlugin));
+    app.add_plugins((MinimalPlugins, TimePlugin, PageSlotPlugin));
     let request = PageOpenId::new();
     let stack = app
         .world_mut()
@@ -125,7 +126,7 @@ fn prepare_seeds_readiness_already_held_by_a_reused_surface() {
 #[test]
 fn prepare_prefers_failure_over_success_markers() {
     let mut app = App::new();
-    app.add_plugins((MinimalPlugins, PageSlotPlugin));
+    app.add_plugins((MinimalPlugins, TimePlugin, PageSlotPlugin));
     let request = PageOpenId::new();
     let stack = app
         .world_mut()
@@ -156,7 +157,7 @@ fn prepare_prefers_failure_over_success_markers() {
 #[test]
 fn prepare_keeps_a_deadline_before_navigation_starts() {
     let mut app = App::new();
-    app.add_plugins((MinimalPlugins, PageSlotPlugin));
+    app.add_plugins((MinimalPlugins, TimePlugin, PageSlotPlugin));
     let request = PageOpenId::new();
     let stack = app
         .world_mut()
@@ -201,7 +202,7 @@ fn prepare_keeps_a_deadline_before_navigation_starts() {
 #[test]
 fn hosted_surface_waits_for_native_presentation_settle() {
     let mut app = App::new();
-    app.add_plugins((MinimalPlugins, PageSlotPlugin));
+    app.add_plugins((MinimalPlugins, TimePlugin, PageSlotPlugin));
     let request = PageOpenId::new();
     let stack = app
         .world_mut()

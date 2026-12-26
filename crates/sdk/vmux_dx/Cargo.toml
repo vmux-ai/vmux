@@ -17,10 +17,9 @@ development = [
     "ci-runtime",
     "dep:bevy_tasks",
     "dep:plist",
-    "dep:vmux_tui_dom",
+    "dep:unicode-width",
     "dep:yaml-rust2",
 ]
-demo = ["development", "dep:vmux_demo"]
 ci-runtime = [
     "dep:bevy_app",
     "dep:bevy_ecs",
@@ -37,11 +36,10 @@ plist = { version = "1", optional = true }
 bevy_app = { workspace = true, optional = true }
 bevy_ecs = { workspace = true, optional = true }
 bevy_tasks = { workspace = true, optional = true }
-vmux_demo = { version = "=0.0.35", path = "../vmux_demo", optional = true }
 vmux_ecs = { version = "=0.0.35", path = "../vmux_ecs", features = ["cli"], optional = true }
 vmux_job = { version = "=0.0.35", path = "../vmux_job", optional = true }
 vmux_path = { version = "=0.0.35", path = "../vmux_path" }
-vmux_tui_dom = { version = "=0.0.35", path = "../vmux_tui_dom", default-features = false, features = ["theme"], optional = true }
+unicode-width = { version = "0.2", optional = true }
 serde = { workspace = true }
 serde_json = { workspace = true }
 toml = { workspace = true }

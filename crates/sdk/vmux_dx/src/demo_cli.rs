@@ -16,21 +16,24 @@ impl Plugin for DemoCliPlugin {
         app.add_plugins((parse::ParsePlugin, execute::ExecutePlugin))
             .configure_sets(
                 Update,
-                (DemoCliSet::Parse, DemoCliSet::Execute, DemoCliSet::Report)
+                (
+                    DemoCliSet::Parse,
+                    DemoCliSet::Execute,
+                    DemoCliSet::Fallback,
+                    DemoCliSet::Report,
+                )
                     .chain()
                     .before(Stage::Initialize),
             )
             .add_systems(Update, report.in_set(DemoCliSet::Report));
-        #[cfg(feature = "demo")]
-        app.add_message::<vmux_demo::DemoRunCompleted>()
-            .add_systems(Update, collect_async.in_set(DemoCliSet::Report));
     }
 }
 
 #[derive(SystemSet, Debug, Clone, Copy, PartialEq, Eq, Hash)]
-pub(crate) enum DemoCliSet {
+pub enum DemoCliSet {
     Parse,
     Execute,
+    Fallback,
     Report,
 }
 
@@ -93,9 +96,8 @@ pub struct DemoCliOutput {
 #[derive(Component, Clone, Debug, PartialEq, Eq)]
 pub struct DemoCliReportOutput(pub String);
 
-#[cfg(feature = "demo")]
 #[derive(Component, Clone, Debug, Default, PartialEq, Eq)]
-pub(super) struct DemoCliAsync;
+pub struct DemoCliAsync;
 
 fn report(requests: Query<(Entity, &DemoCliOutput), Without<CliOutcome>>, mut commands: Commands) {
     for (entity, output) in &requests {
@@ -105,21 +107,6 @@ fn report(requests: Query<(Entity, &DemoCliOutput), Without<CliOutcome>>, mut co
             DemoCliReportOutput(output.rendered.clone()),
             CliOutcome(Ok(code)),
         ));
-    }
-}
-
-#[cfg(feature = "demo")]
-fn collect_async(
-    mut completed: MessageReader<vmux_demo::DemoRunCompleted>,
-    pending: Query<(), With<DemoCliAsync>>,
-    mut commands: Commands,
-) {
-    for event in completed.read() {
-        if !pending.contains(event.entity) {
-            continue;
-        }
-        let result = event.result.as_ref().map(|()| 0).map_err(Clone::clone);
-        commands.entity(event.entity).insert(CliOutcome(result));
     }
 }
 
@@ -248,52 +235,5 @@ mod tests {
                 .map(Vec::len),
             Some(1)
         );
-
-        #[cfg(feature = "demo")]
-        {
-            let review_out_dir = root.join("review-pack");
-            let review_entity = app
-                .world_mut()
-                .spawn(CliInvocation {
-                    command: "dx.demo.review".into(),
-                    arguments: BTreeMap::from([
-                        ("root".into(), vec![root.as_os_str().to_os_string()]),
-                        ("slug".into(), vec!["sample".into()]),
-                        (
-                            "media-dir".into(),
-                            vec![root.join("website/public").as_os_str().to_os_string()],
-                        ),
-                        (
-                            "out".into(),
-                            vec![review_out_dir.as_os_str().to_os_string()],
-                        ),
-                        ("json".into(), vec!["true".into()]),
-                    ]),
-                })
-                .id();
-            app.update();
-
-            assert_eq!(
-                app.world()
-                    .get::<CliOutcome>(review_entity)
-                    .expect("result")
-                    .0,
-                Ok(0)
-            );
-            let review_out = &app
-                .world()
-                .get::<DemoCliReportOutput>(review_entity)
-                .expect("review output")
-                .0;
-            let pack: vmux_demo::DemoReviewPack =
-                serde_json::from_str(review_out).expect("valid review pack json");
-            assert_eq!(pack.demos.len(), 1);
-            assert_eq!(pack.demos[0].slug, "sample");
-            assert!(
-                review_out_dir
-                    .join(vmux_demo::REVIEW_PACK_FILE_NAME)
-                    .is_file()
-            );
-        }
     }
 }

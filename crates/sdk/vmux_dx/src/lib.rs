@@ -142,6 +142,8 @@ mod tui;
 #[cfg(feature = "development")]
 mod tui_render;
 #[cfg(feature = "development")]
+mod tui_theme;
+#[cfg(feature = "development")]
 mod workflow;
 #[cfg(feature = "development")]
 mod workflow_plan;

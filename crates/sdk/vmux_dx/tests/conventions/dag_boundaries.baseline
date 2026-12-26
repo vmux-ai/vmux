@@ -12,7 +12,7 @@ product_infra_dep|vmux_tui_app->vmux_terminal
 sdk_depth|vmux_artifact|5
 sdk_depth|vmux_ci|8
 sdk_depth|vmux_crash|5
-sdk_depth|vmux_demo|6
+sdk_depth|vmux_demo|5
 sdk_depth|vmux_dx|7
 sdk_depth|vmux_flag|5
 sdk_depth|vmux_git|6

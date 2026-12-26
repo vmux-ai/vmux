@@ -1,3 +1,4 @@
+use std::result;
 use std::sync::mpsc;
 use std::thread;
 
@@ -135,5 +136,25 @@ impl NativeRunner<'_, '_> {
             wake.unpark();
         });
         true
+    }
+
+    pub fn mark_submitted(&mut self, entity: Entity) {
+        self.commands.entity(entity).insert(NativeSubmitted);
+    }
+
+    pub fn complete(
+        &self,
+        entity: Entity,
+        context: Entity,
+        attempt: u64,
+        result: result::Result<(), String>,
+    ) {
+        let _ = self.mailbox.sender.send(Completion {
+            entity,
+            context,
+            attempt,
+            result: result.map_err(Failure::message),
+        });
+        self.mailbox.wake.unpark();
     }
 }

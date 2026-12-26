@@ -1,10 +1,9 @@
 use std::time::Duration;
 
-use vmux_tui_dom::Theme;
-
 use super::TerminalMode;
 use super::live_panes::{LiveStatusBars, LogsPaneRenderer, PipelineStepsRenderer};
 use super::progress::{LiveProgressSummary, LiveStepRow};
+use crate::tui_theme::{SplitLayout, ThemeFrame, ThemePaneBox, ThemeSurface};
 
 pub(crate) struct ExpandedLiveView<'a> {
     pub(crate) mode: TerminalMode,
@@ -39,13 +38,14 @@ impl ExpandedLiveView<'_> {
             self.active_banner,
             self.steps,
         );
-        let (side_w, _) = Theme::desktop_split_widths(
-            width,
-            sidebar_open && !zoomed && !embedded_page,
-            32,
-            28,
-            42,
-        );
+        let (side_w, _) = SplitLayout {
+            total_width: width,
+            sidebar_open: sidebar_open && !zoomed && !embedded_page,
+            ratio_pct: 32,
+            min_side: 28,
+            max_side: 42,
+        }
+        .widths();
         let session = (self.command, self.branch, self.session_elapsed);
         let main_pane = ExpandedMainPane {
             mode: self.mode,
@@ -80,7 +80,7 @@ impl ExpandedLiveView<'_> {
                 session,
                 (log_scroll, follow_logs, focus_logs, false, false),
             );
-            Theme::join_columns(&[side, main], "")
+            ThemePaneBox::join_columns(&[side, main], "")
         } else if zoomed || (!embedded_page && !sidebar_open) {
             main_pane.build_main(
                 (width, height),
@@ -124,7 +124,8 @@ impl ExpandedSidebar<'_> {
         let (focused, step_scroll) = focus_state;
         let theme = super::TerminalModeOps(self.mode).theme();
         let inner = width.saturating_sub(1);
-        let mut rows = vec![theme.space_header_row(branch.unwrap_or("current"), false, inner)];
+        let mut rows =
+            vec![ThemeFrame(theme).space_header_row(branch.unwrap_or("current"), false, inner)];
         let mut meta = format!("{command} · {}", profile.unwrap_or("dev"));
         if let Some(free) = free_bytes {
             meta.push_str(&format!(" · {:.0} GiB", super::ByteSize(free).gib()));
@@ -172,7 +173,7 @@ impl ExpandedSidebar<'_> {
             steps: &self.progress.effective_steps,
         }
         .push_rows(&mut rows, inner, max_steps, focused.then_some(step_scroll));
-        theme.sidebar_column(&rows, width, height, focused)
+        ThemeFrame(theme).sidebar_column(&rows, width, height, focused)
     }
 }
 
@@ -206,7 +207,7 @@ impl ExpandedMainPane<'_> {
             pane_h.saturating_sub(2),
             Some(step_scroll),
         );
-        let mut out = theme.pane_box_rows("Pipeline", "ZOOM", true, width, pane_h, &rows);
+        let mut out = ThemePaneBox(theme).rows("Pipeline", "ZOOM", true, width, pane_h, &rows);
         out.push(LiveStatusBars { theme, width }.bottom_bar(
             command,
             branch,
@@ -230,7 +231,8 @@ impl ExpandedMainPane<'_> {
         let (log_scroll, follow_logs, focused, zoomed, embedded_page) = view;
         let theme = super::TerminalModeOps(self.mode).theme();
         let bars = LiveStatusBars { theme, width };
-        let status_line = theme.canvas_row(&bars.active_status_line(self.progress), width);
+        let status_line =
+            ThemeSurface(theme).canvas_row(&bars.active_status_line(self.progress), width);
         let pane_h = height.saturating_sub(2).max(4);
         let log_box = LogsPaneRenderer {
             mode: self.mode,
@@ -286,7 +288,7 @@ impl ExpandedPageView<'_> {
             ),
             None => self.progress.fallback_status().to_owned(),
         };
-        let head = theme.canvas_row(
+        let head = ThemeSurface(theme).canvas_row(
             &format!(
                 " {} {}  {bar} {}",
                 theme.bold(&format!("vmux {command}")),
@@ -295,7 +297,7 @@ impl ExpandedPageView<'_> {
             ),
             width,
         );
-        let status = theme.canvas_row(&bars.active_status_line(self.progress), width);
+        let status = ThemeSurface(theme).canvas_row(&bars.active_status_line(self.progress), width);
         let rem = height.saturating_sub(3);
         let steps_renderer = PipelineStepsRenderer {
             theme,
@@ -316,9 +318,10 @@ impl ExpandedPageView<'_> {
                 rem.saturating_sub(2),
                 (!focus_logs).then_some(step_scroll),
             );
-            let left = theme.pane_box_rows("Pipeline", "", !focus_logs, left_w, rem, &step_rows);
+            let left =
+                ThemePaneBox(theme).rows("Pipeline", "", !focus_logs, left_w, rem, &step_rows);
             let right = logs_renderer.build(right_w, rem, log_scroll, follow_logs, focus_logs);
-            Theme::join_columns(&[left, right], "")
+            ThemePaneBox::join_columns(&[left, right], "")
         } else {
             let step_h = (rem / 3).clamp(4, 9);
             let log_h = rem.saturating_sub(step_h).max(4);
@@ -330,7 +333,7 @@ impl ExpandedPageView<'_> {
                 (!focus_logs).then_some(step_scroll),
             );
             let mut stacked =
-                theme.pane_box_rows("Pipeline", "", !focus_logs, width, step_h, &step_rows);
+                ThemePaneBox(theme).rows("Pipeline", "", !focus_logs, width, step_h, &step_rows);
             stacked.extend(logs_renderer.build(width, log_h, log_scroll, follow_logs, focus_logs));
             stacked
         };

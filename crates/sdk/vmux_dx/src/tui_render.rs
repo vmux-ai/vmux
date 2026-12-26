@@ -2,7 +2,8 @@ use std::path::PathBuf;
 
 use bevy_app::{App, Plugin, Update};
 use bevy_ecs::prelude::*;
-use vmux_tui_dom::{Theme, ThemePreset};
+
+use crate::tui_theme::{Theme, ThemePreset};
 
 pub(crate) use bars::{BarRenderer, ByteSize};
 pub(crate) use cards::CardRenderer;

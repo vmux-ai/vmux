@@ -1,9 +1,8 @@
 use std::time::Duration;
 
-use vmux_tui_dom::Theme;
-
 use super::bars::{BarRenderer, ByteSize, DurationFormat, FrameSpinner};
 use super::{Mascot, NoticeStyle, TerminalMode, TerminalModeOps};
+use crate::tui_theme::{TextMeasure, Theme};
 
 #[derive(Clone, Copy)]
 pub(crate) struct ProgressRenderer(pub(crate) TerminalMode);
@@ -203,7 +202,9 @@ impl LiveBoxRenderer<'_> {
             " Ctrl+O expand · {} ",
             DurationFormat(self.session_elapsed).elapsed()
         ));
-        let used = 4 + Theme::display_width(&title_styled) + Theme::display_width(&right_styled);
+        let used = 4
+            + TextMeasure(&title_styled).display_width()
+            + TextMeasure(&right_styled).display_width();
         let fill = width.saturating_sub(used).max(1);
         let top = format!(
             "{}{title_styled}{}{right_styled}{}",
@@ -228,10 +229,10 @@ impl LiveBoxRenderer<'_> {
         }
 
         let mut out = Vec::with_capacity(rows.len() + 2);
-        out.push(Theme::truncate_ellipsis(&top, width));
+        out.push(TextMeasure(&top).truncate_ellipsis(width));
         for row in rows {
-            let fitted = Theme::truncate_ellipsis(&row, inner);
-            let pad = inner.saturating_sub(Theme::display_width(&fitted));
+            let fitted = TextMeasure(&row).truncate_ellipsis(inner);
+            let pad = inner.saturating_sub(TextMeasure(&fitted).display_width());
             out.push(format!(
                 "{} {fitted}{} {}",
                 theme.muted("│"),
@@ -291,13 +292,15 @@ impl LiveHeaderRenderer<'_> {
                 prof.push_str(&format!(" · {:.0} GiB", ByteSize(free).gib()));
             }
             let right_r2 = format!("{} {}", theme.muted("Profile:"), theme.muted(&prof));
-            let max_right = Theme::display_width(&right_r1).max(Theme::display_width(&right_r2));
+            let max_right = TextMeasure(&right_r1)
+                .display_width()
+                .max(TextMeasure(&right_r2).display_width());
             let right_w = max_right.min(inner.saturating_sub(54).max(20));
             let col1_w = inner.saturating_sub(right_w + 2);
             for (left, right) in [(left_r1, right_r1), (left_r2, right_r2)] {
-                let fitted_left = Theme::truncate_ellipsis(&left, col1_w);
-                let fitted_right = Theme::truncate_ellipsis(&right, right_w);
-                let pad = col1_w.saturating_sub(Theme::display_width(&fitted_left));
+                let fitted_left = TextMeasure(&left).truncate_ellipsis(col1_w);
+                let fitted_right = TextMeasure(&right).truncate_ellipsis(right_w);
+                let pad = col1_w.saturating_sub(TextMeasure(&fitted_left).display_width());
                 rows.push(format!("{fitted_left}{}  {fitted_right}", " ".repeat(pad)));
             }
         } else {

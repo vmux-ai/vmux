@@ -3,6 +3,7 @@ use serde_json::{Value, json};
 use vmux_cef::prelude::Receive;
 use vmux_cef::prelude::{IpcEventRawChannel, RequestNavigate};
 use vmux_ecs::UiEvent;
+use vmux_ecs::time::TimePlugin;
 
 use crate::host::bridge::BridgeAuthorization;
 use crate::host::method::{ExtensionCall, ExtensionResponse};
@@ -34,22 +35,27 @@ struct Fixture {
 impl Fixture {
     fn new(popup: Option<&str>) -> Self {
         let mut app = App::new();
-        app.add_plugins((MinimalPlugins, vmux_ecs::OperationPlugin, crate::CorePlugin))
-            .add_message::<WindowResized>()
-            .add_message::<vmux_browser::WebviewLoadCompleted>()
-            .add_message::<ExtensionModelEvent>()
-            .add_message::<vmux_ecs::OpenRequest>()
-            .add_message::<CloseStackRequest>()
-            .insert_non_send(Browsers::default())
-            .init_resource::<IpcEventRawChannel>()
-            .init_resource::<Navigations>()
-            .add_observer(navigate)
-            .add_plugins((
-                vmux_browser::PopupWebviewsPlugin,
-                crate::host::method::ExtensionMethodRuntimePlugin,
-                ExtensionWindowsPlugin,
-                PopupPlugin,
-            ));
+        app.add_plugins((
+            MinimalPlugins,
+            TimePlugin,
+            vmux_ecs::OperationPlugin,
+            crate::CorePlugin,
+        ))
+        .add_message::<WindowResized>()
+        .add_message::<vmux_browser::WebviewLoadCompleted>()
+        .add_message::<ExtensionModelEvent>()
+        .add_message::<vmux_ecs::OpenRequest>()
+        .add_message::<CloseStackRequest>()
+        .insert_non_send(Browsers::default())
+        .init_resource::<IpcEventRawChannel>()
+        .init_resource::<Navigations>()
+        .add_observer(navigate)
+        .add_plugins((
+            vmux_browser::PopupWebviewsPlugin,
+            crate::host::method::ExtensionMethodRuntimePlugin,
+            ExtensionWindowsPlugin,
+            PopupPlugin,
+        ));
         let window = app
             .world_mut()
             .spawn((

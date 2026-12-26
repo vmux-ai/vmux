@@ -2,6 +2,7 @@ use std::fs::{self, File, FileTimes};
 use std::os::unix::fs::PermissionsExt;
 use std::path::PathBuf;
 use std::time::{Duration, SystemTime};
+use vmux_ecs::time::TimePlugin;
 
 use bevy_app::App;
 use vmux_ecs::cli::CliOutcome;
@@ -85,7 +86,7 @@ impl Fixture {
         );
         environment.set("PATH", path);
         let mut app = App::new();
-        app.add_plugins((vmux_ecs::OperationPlugin, crate::DxPlugin));
+        app.add_plugins((TimePlugin, vmux_ecs::OperationPlugin, crate::DxPlugin));
         let operation = app
             .world_mut()
             .spawn((

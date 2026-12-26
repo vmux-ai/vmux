@@ -3,6 +3,7 @@ use std::collections::{HashMap, HashSet};
 use std::os::unix::fs::symlink;
 use std::path::PathBuf;
 use std::time::{Duration, Instant};
+use vmux_ecs::time::TimePlugin;
 
 use bevy_app::{App, PostUpdate, Update};
 use bevy_ecs::prelude::*;
@@ -48,7 +49,7 @@ fn focused_pages_retain_repo_watches_until_they_lose_focus_and_presentation() {
     let path = PathBuf::from(PathIdentity::resolve(repository.path()));
     let loaded = RepoInfo::read(&path).unwrap();
     let mut app = App::new();
-    app.add_plugins(WatchPlugin);
+    app.add_plugins((TimePlugin, WatchPlugin));
     app.update();
     app.insert_non_send(GitWatch::test());
     let owner = app.world_mut().spawn(vmux_ecs::KeyboardOwner).id();

@@ -346,6 +346,7 @@ mod tests {
     };
     use vmux_api::session::{AssistantBlock, Message};
     use vmux_ecs::service::ServiceRequest;
+    use vmux_ecs::time::TimePlugin;
     use vmux_session::{
         AgentId, RunApproval, RunError, RunState, Session, SessionId, SnapshotReceived,
     };
@@ -357,6 +358,7 @@ mod tests {
     fn session_status_query_reports_canonical_state_and_transcript_counts() {
         let mut app = App::new();
         app.add_plugins((
+            TimePlugin,
             vmux_ecs::OperationPlugin,
             crate::DomainPlugin,
             ChatToolPlugin,

@@ -289,6 +289,7 @@ fn finish(
 #[cfg(test)]
 mod tests {
     use std::sync::atomic::Ordering;
+    use vmux_ecs::time::TimePlugin;
 
     use super::*;
     use std::fs;
@@ -313,6 +314,7 @@ mod tests {
             let staging = Arc::new(Temporary::create(&destination, ".publication").unwrap());
             let mut app = App::new();
             app.add_plugins((
+                TimePlugin,
                 vmux_ecs::OperationPlugin,
                 vmux_dx::DxPlugin,
                 crate::PackageWorkflowPlugin,

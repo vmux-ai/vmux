@@ -12,10 +12,15 @@ use bevy_ecs::prelude::*;
 use bevy_ecs::world::DeferredWorld;
 use bevy_tasks::{IoTaskPool, Task, TaskPool};
 
-#[vmux_macro::phantom_default]
 pub struct IoTaskPlugin<T: Component, E: Send + Sync + 'static = String>(
     PhantomData<fn() -> (T, E)>,
 );
+
+impl<T: Component, E: Send + Sync + 'static> Default for IoTaskPlugin<T, E> {
+    fn default() -> Self {
+        Self(PhantomData)
+    }
+}
 
 impl<T, E> Plugin for IoTaskPlugin<T, E>
 where
@@ -40,7 +45,7 @@ where
     }
 }
 
-#[vmux_macro::system_set]
+#[derive(SystemSet, Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub struct IoTaskSet(TypeId);
 
 impl IoTaskSet {

@@ -1,5 +1,6 @@
 use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
+use vmux_ecs::time::TimePlugin;
 
 use bevy_app::App;
 use bevy_ecs::entity_disabling::Disabled;
@@ -21,7 +22,7 @@ struct Harness {
 impl Harness {
     fn with_snapshot(snapshot: Snapshot) -> Self {
         let mut app = App::new();
-        app.add_plugins((vmux_ecs::OperationPlugin, ProjectPlugin));
+        app.add_plugins((TimePlugin, vmux_ecs::OperationPlugin, ProjectPlugin));
         let root = PathBuf::from("/projects");
         let owner = app.world_mut().spawn(Root(root.clone())).id();
         app.update();

@@ -198,7 +198,7 @@ mod tests {
     #[test]
     fn retired_cancels_active_child_and_targeted_operations_without_altering_terminal_work() {
         let mut app = App::new();
-        app.add_plugins((StatusPlugin, OperationPlugin));
+        app.add_plugins((vmux_time::TimePlugin, StatusPlugin, OperationPlugin));
         let owner = app.world_mut().spawn((Loading, Busy)).id();
         let pending = app
             .world_mut()

@@ -3,9 +3,9 @@ use std::path::PathBuf;
 
 use serde::{Deserialize, Serialize};
 use vmux_path::{AtomicFile, BoundedFile};
-use vmux_tui_dom::{BarPosition, ThemePreset};
 
 use crate::environment::Environment;
+use crate::tui_theme::{BarPosition, ThemePreset};
 
 const MAX_CONFIG_BYTES: u64 = 64 * 1024;
 

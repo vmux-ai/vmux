@@ -318,53 +318,6 @@ fn replacing_entity_channel_during_final_delivery_does_not_mark_replacement_clos
     assert!(app.world().get::<ChannelClosed<u32>>(entity).is_none());
 }
 
-#[crate::channels]
-struct GroupedSenders {
-    #[channel(default)]
-    counter: AtomicUsize,
-    spawns: SpawnSender<SpawnedItem>,
-    stream: ChannelSender<u32>,
-    #[channel(manual)]
-    manual: ChannelSender<String>,
-}
-
-#[test]
-fn channels_attribute_opens_registers_and_respects_manual_opt_out() {
-    let mut app = App::new();
-    app.init_resource::<DeliveredItems>()
-        .add_observer(record_entity_item);
-    GroupedSenders::add_channels(&mut app);
-
-    let wake = CountWake::new();
-    let (senders, receivers) = GroupedSenders::open_with_waker(Waker::from(Arc::clone(&wake)));
-    let entity = app.world_mut().spawn(receivers).id();
-
-    assert_eq!(senders.counter.load(Ordering::Acquire), 0);
-    senders.spawns.send(SpawnedItem(7)).unwrap();
-    senders.stream.send(99).unwrap();
-    senders.manual.send("held".into()).unwrap();
-    assert_eq!(wake.count(), 3);
-
-    app.update();
-
-    let spawned = app
-        .world_mut()
-        .query::<&SpawnedItem>()
-        .iter(app.world())
-        .map(|item| item.0)
-        .collect::<Vec<_>>();
-    assert_eq!(spawned, [7]);
-    assert_eq!(app.world().resource::<DeliveredItems>().0, [(entity, 99)]);
-    assert_eq!(
-        app.world()
-            .get::<AsyncChannel<String>>(entity)
-            .unwrap()
-            .try_recv()
-            .as_deref(),
-        Some("held")
-    );
-}
-
 #[derive(Resource, Default)]
 struct OrderedLog(Vec<&'static str>);
 

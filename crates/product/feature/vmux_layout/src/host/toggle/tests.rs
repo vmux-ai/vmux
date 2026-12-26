@@ -3,11 +3,12 @@ use crate::settings::{
     FocusRingSettings, LayoutSettings, PaneSettings, SideSheetSettings, WindowSettings,
 };
 use bevy::window::{Monitor, MonitorSelection, PrimaryWindow, WindowMode};
+use vmux_ecs::time::TimePlugin;
 
 #[test]
 fn layout_animation_starts_at_input_time_after_an_idle_gap() {
     let mut app = App::new();
-    app.add_plugins((MinimalPlugins, TogglePlugin))
+    app.add_plugins((MinimalPlugins, TimePlugin, TogglePlugin))
         .insert_resource(bevy::time::TimeUpdateStrategy::ManualDuration(
             std::time::Duration::from_secs(10),
         ));
@@ -199,7 +200,7 @@ fn hidden_layout_uses_top_left_padding() {
 #[test]
 fn toggle_changes_only_the_focused_window() {
     let mut app = App::new();
-    app.add_plugins((MinimalPlugins, TogglePlugin))
+    app.add_plugins((MinimalPlugins, TimePlugin, TogglePlugin))
         .insert_resource(bevy::time::TimeUpdateStrategy::ManualDuration(
             std::time::Duration::from_millis(60),
         ));

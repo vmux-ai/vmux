@@ -2,7 +2,7 @@ use std::time::Duration;
 
 use bevy_app::App;
 use bevy_ecs::prelude::*;
-use vmux_ecs::time::Clock;
+use vmux_ecs::time::{Clock, TimePlugin};
 use vmux_ecs::{Active, Order};
 use vmux_ui::widgets::{
     KanbanCardEntry, KanbanCardOrder, KanbanMoveCardRequest, KanbanPlugin, PaletteCloseRequest,
@@ -17,7 +17,7 @@ use vmux_ui::widgets::{
 #[test]
 fn toast_plugin_pushes_dedupes_dismisses_and_expires_via_clock() {
     let mut app = App::new();
-    app.add_plugins(ToastPlugin);
+    app.add_plugins((TimePlugin, ToastPlugin));
     app.insert_resource(Clock::fake(1_000));
 
     app.world_mut().write_message(ToastPushRequest {
@@ -354,7 +354,7 @@ fn tabs_same_frame_multi_close_and_open_keep_invariants_without_panicking() {
 #[test]
 fn toast_deduplicates_same_frame_push_and_dismiss_without_panicking() {
     let mut app = App::new();
-    app.add_plugins(ToastPlugin);
+    app.add_plugins((TimePlugin, ToastPlugin));
     for title in ["first", "second"] {
         app.world_mut().write_message(ToastPushRequest {
             id: Some("dup".into()),

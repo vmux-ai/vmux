@@ -276,8 +276,11 @@ mod tests {
     #[test]
     fn latest_request_replaces_pending_work() {
         let mut app = App::new();
-        app.add_plugins(SearchPlugin::<Catalog>::new(Duration::from_secs(1)))
-            .add_observer(capture);
+        app.add_plugins((
+            TimePlugin,
+            SearchPlugin::<Catalog>::new(Duration::from_secs(1)),
+        ))
+        .add_observer(capture);
         let target = app
             .world_mut()
             .spawn((State::<Catalog>::default(), Captured::default()))
@@ -300,7 +303,7 @@ mod tests {
     #[test]
     fn duplicate_requests_are_suppressed() {
         let mut app = App::new();
-        app.add_plugins(SearchPlugin::<Catalog>::new(Duration::ZERO))
+        app.add_plugins((TimePlugin, SearchPlugin::<Catalog>::new(Duration::ZERO)))
             .add_observer(capture);
         let target = app
             .world_mut()
@@ -319,8 +322,11 @@ mod tests {
     #[test]
     fn cancel_invalidates_pending_results() {
         let mut app = App::new();
-        app.add_plugins(SearchPlugin::<Catalog>::new(Duration::from_secs(1)))
-            .add_observer(capture);
+        app.add_plugins((
+            TimePlugin,
+            SearchPlugin::<Catalog>::new(Duration::from_secs(1)),
+        ))
+        .add_observer(capture);
         let target = app
             .world_mut()
             .spawn((State::<Catalog>::default(), Captured::default()))
@@ -339,7 +345,10 @@ mod tests {
         let counter = Arc::new(CounterWake(AtomicUsize::new(0)));
         let mut app = App::new();
         app.insert_resource(JobWake(Waker::from(counter.clone())))
-            .add_plugins(SearchPlugin::<Catalog>::new(Duration::from_millis(30)))
+            .add_plugins((
+                TimePlugin,
+                SearchPlugin::<Catalog>::new(Duration::from_millis(30)),
+            ))
             .add_observer(capture);
         let target = app
             .world_mut()

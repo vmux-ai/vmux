@@ -8,20 +8,20 @@ use sha2::{Digest, Sha256};
 use vmux_ecs::cli::CliOutcome;
 use vmux_path::BoundedFile;
 
-#[cfg(feature = "demo")]
-use super::DemoCliAsync;
 use super::{
-    DemoCliCheck, DemoCliOutput, DemoCliPublish, DemoCliRecord, DemoCliReview, DemoCliSet,
+    DemoCliAsync, DemoCliCheck, DemoCliOutput, DemoCliPublish, DemoCliRecord, DemoCliReview,
+    DemoCliSet,
 };
 
 pub(super) struct ExecutePlugin;
 
 impl Plugin for ExecutePlugin {
     fn build(&self, app: &mut App) {
-        app.add_systems(
-            Update,
-            (check, review, record, publish).in_set(DemoCliSet::Execute),
-        );
+        app.add_systems(Update, check.in_set(DemoCliSet::Execute))
+            .add_systems(
+                Update,
+                (review, record, publish).in_set(DemoCliSet::Fallback),
+            );
     }
 }
 
@@ -308,40 +308,8 @@ impl From<&DemoCheckJsonReport> for RenderedCheck {
     }
 }
 
-#[cfg(feature = "demo")]
-struct RenderedReviewPack(String);
-
-#[cfg(feature = "demo")]
-impl From<&vmux_demo::DemoReviewPack> for RenderedReviewPack {
-    fn from(pack: &vmux_demo::DemoReviewPack) -> Self {
-        let mut lines = vec![format!("Review pack written to {}", pack.pack_path)];
-        for d in &pack.demos {
-            let extracted = d.keyframes.iter().filter(|kf| kf.extracted).count();
-            lines.push(format!(
-                "  [demo] {} — {} chapter(s) ({extracted} keyframe(s)), {} checklist item(s)",
-                d.slug,
-                d.keyframes.len(),
-                d.user_impact_checklist.len()
-            ));
-        }
-        for s in &pack.screenshots {
-            let state = if s.exists { "ready" } else { "missing" };
-            lines.push(format!(
-                "  [shot] {} ({state}, {} bytes) — {}",
-                s.slug, s.bytes, s.output_path
-            ));
-        }
-        if !pack.ffmpeg_available {
-            lines.push("  [note] ffmpeg not found; keyframes fell back to poster paths".into());
-        }
-        Self(lines.join("\n"))
-    }
-}
-
-#[cfg(not(feature = "demo"))]
 struct FallbackDelegateResult(std::result::Result<u8, String>);
 
-#[cfg(not(feature = "demo"))]
 impl From<&Path> for FallbackDelegateResult {
     fn from(root: &Path) -> Self {
         let env = crate::environment::Environment::current();
@@ -376,134 +344,55 @@ fn check(
 }
 
 fn review(
-    requests: Query<(Entity, &DemoCliReview), (Without<DemoCliOutput>, Without<CliOutcome>)>,
+    requests: Query<
+        (Entity, &DemoCliReview),
+        (
+            Without<DemoCliOutput>,
+            Without<CliOutcome>,
+            Without<DemoCliAsync>,
+        ),
+    >,
     mut commands: Commands,
 ) {
     for (entity, req) in &requests {
-        #[cfg(feature = "demo")]
-        {
-            let outcome = vmux_demo::DemoReviewPack::try_from(&vmux_demo::DemoReviewSpec {
-                root: req.root.clone(),
-                spec: req.spec.clone(),
-                demos_ron: req.demos_ron.clone(),
-                media_dir: req.media_dir.clone(),
-                out_dir: req.out_dir.clone(),
-                slugs: req.slugs.clone(),
-                ffmpeg_bin: None,
-            });
-            match outcome {
-                Ok(pack) => match if req.json {
-                    serde_json::to_string_pretty(&pack).map_err(|e| e.to_string())
-                } else {
-                    Ok(RenderedReviewPack::from(&pack).0)
-                } {
-                    Ok(rendered) => {
-                        commands
-                            .entity(entity)
-                            .insert(DemoCliOutput { ok: true, rendered });
-                    }
-                    Err(e) => {
-                        commands.entity(entity).insert(CliOutcome(Err(e)));
-                    }
-                },
-                Err(e) => {
-                    commands
-                        .entity(entity)
-                        .insert(CliOutcome(Err(e.to_string())));
-                }
-            }
-        }
-        #[cfg(not(feature = "demo"))]
-        {
-            commands.entity(entity).insert(CliOutcome(
-                FallbackDelegateResult::from(req.root.as_path()).0,
-            ));
-        }
+        commands.entity(entity).insert(CliOutcome(
+            FallbackDelegateResult::from(req.root.as_path()).0,
+        ));
     }
 }
 
 fn record(
-    requests: Query<(Entity, &DemoCliRecord), Without<CliOutcome>>,
-    #[cfg(feature = "demo")] active: Query<(), With<DemoCliAsync>>,
+    requests: Query<
+        (Entity, &DemoCliRecord),
+        (
+            Without<DemoCliOutput>,
+            Without<CliOutcome>,
+            Without<DemoCliAsync>,
+        ),
+    >,
     mut commands: Commands,
 ) {
     for (entity, req) in &requests {
-        #[cfg(feature = "demo")]
-        {
-            if active.contains(entity) {
-                continue;
-            }
-            let options = vmux_demo::DemoOptions {
-                spec: req.spec.clone(),
-                demos_ron: req.demos_ron.clone(),
-                app_bundle: req.app_bundle.clone(),
-                web_dist: req.web_dist.clone(),
-                out_dir: req.out_dir.clone(),
-                wallpaper: req.wallpaper.clone(),
-                only: req.slugs.clone(),
-                jobs: req.jobs,
-                screenshots: req.screenshots,
-                only_stale: req.only_stale,
-                ..Default::default()
-            };
-            commands.entity(entity).insert((
-                DemoCliAsync,
-                vmux_demo::DemoRunSpec {
-                    root_op: entity,
-                    attempt: 1,
-                    root: req.root.clone(),
-                    options,
-                },
-            ));
-        }
-        #[cfg(not(feature = "demo"))]
-        {
-            commands.entity(entity).insert(CliOutcome(
-                FallbackDelegateResult::from(req.root.as_path()).0,
-            ));
-        }
+        commands.entity(entity).insert(CliOutcome(
+            FallbackDelegateResult::from(req.root.as_path()).0,
+        ));
     }
 }
 
 fn publish(
-    requests: Query<(Entity, &DemoCliPublish), Without<CliOutcome>>,
-    #[cfg(feature = "demo")] active: Query<(), With<DemoCliAsync>>,
+    requests: Query<
+        (Entity, &DemoCliPublish),
+        (
+            Without<DemoCliOutput>,
+            Without<CliOutcome>,
+            Without<DemoCliAsync>,
+        ),
+    >,
     mut commands: Commands,
 ) {
     for (entity, req) in &requests {
-        #[cfg(feature = "demo")]
-        {
-            if active.contains(entity) {
-                continue;
-            }
-            let default_manifest = PathBuf::from("/tmp/vmux-demos-out/manifest.json");
-            let publish_manifest = req.manifest.clone().or_else(|| {
-                (!req.verify_cdn && default_manifest.is_file()).then_some(default_manifest)
-            });
-            let verify_cdn = req.verify_cdn || publish_manifest.is_none();
-            let options = vmux_demo::DemoOptions {
-                spec: req.spec.clone(),
-                demos_ron: req.demos_ron.clone(),
-                only: req.slugs.clone(),
-                publish_manifest,
-                verify_cdn,
-                ..Default::default()
-            };
-            commands.entity(entity).insert((
-                DemoCliAsync,
-                vmux_demo::DemoRunSpec {
-                    root_op: entity,
-                    attempt: 1,
-                    root: req.root.clone(),
-                    options,
-                },
-            ));
-        }
-        #[cfg(not(feature = "demo"))]
-        {
-            commands.entity(entity).insert(CliOutcome(
-                FallbackDelegateResult::from(req.root.as_path()).0,
-            ));
-        }
+        commands.entity(entity).insert(CliOutcome(
+            FallbackDelegateResult::from(req.root.as_path()).0,
+        ));
     }
 }

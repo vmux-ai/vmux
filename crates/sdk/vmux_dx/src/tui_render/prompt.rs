@@ -1,9 +1,8 @@
-use vmux_tui_dom::Theme;
-
 use super::bars::{BarRenderer, ByteSize};
 use super::cards::CardRenderer;
 use super::text::TextWrap;
 use super::{TerminalMode, TerminalModeOps};
+use crate::tui_theme::TextMeasure;
 
 #[derive(Clone, Copy)]
 pub(crate) struct PromptRenderer(pub(crate) TerminalMode);
@@ -57,7 +56,7 @@ impl PromptRenderer {
             );
             return format!(
                 "{}\n",
-                Theme::truncate_ellipsis(&line, usize::from(self.0.width).max(1))
+                TextMeasure(&line).truncate_ellipsis(usize::from(self.0.width).max(1))
             );
         }
         let theme = TerminalModeOps(self.0).theme();

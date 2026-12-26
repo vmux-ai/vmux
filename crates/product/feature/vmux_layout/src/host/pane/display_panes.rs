@@ -216,11 +216,13 @@ mod tests {
     use crate::tab::Tab;
     use vmux_ecs::Active;
     use vmux_ecs::LastActivatedAt;
+    use vmux_ecs::time::TimePlugin;
 
     fn test_app() -> (App, Entity, Entity, Entity) {
         let mut app = App::new();
         app.add_plugins((
             MinimalPlugins,
+            TimePlugin,
             crate::LayoutPlugin { runtime: false },
             DisplayPanesPlugin,
         ));

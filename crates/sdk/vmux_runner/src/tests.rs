@@ -5,7 +5,7 @@ use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use bevy_app::{PostUpdate, Update};
 use bevy_ecs::prelude::*;
 use vmux_ecs::channel::{AsyncChannelPlugin, MessageSender};
-use vmux_ecs::time::{Clock, Deadline, DeadlinePlugin, DeadlineReached};
+use vmux_ecs::time::{Clock, Deadline, DeadlinePlugin, DeadlineReached, TimePlugin};
 use vmux_ecs::{IoTask, IoTaskPlugin, OperationBundle, ShutdownPhase, ShutdownRequest};
 use vmux_job::{BlockingSubmit, BlockingTaskPlugin, Lane};
 
@@ -224,6 +224,7 @@ fn automatic_wake_wiring_drives_channels_deadlines_io_tasks_and_jobs() {
 
     let mut app = App::new();
     app.add_plugins((
+        TimePlugin,
         ShutdownPlugin,
         AsyncChannelPlugin::message::<Ping>(),
         DeadlinePlugin::<TickTag>::default(),

@@ -1,4 +1,4 @@
-use vmux_tui_dom::{Rgb, Theme};
+use crate::tui_theme::{Rgb, TextMeasure, ThemePaneBox};
 
 use super::{TerminalMode, TerminalModeOps};
 
@@ -15,9 +15,8 @@ impl CardRenderer {
         height: usize,
         rows: &[String],
     ) -> Vec<String> {
-        TerminalModeOps(self.0)
-            .theme()
-            .pane_box_rows(title, badge, focused, width, height, rows)
+        ThemePaneBox(TerminalModeOps(self.0).theme())
+            .rows(title, badge, focused, width, height, rows)
     }
 
     pub(crate) fn card(self, title: &str, title_rgb: Rgb, lines: &[String]) -> String {
@@ -25,14 +24,14 @@ impl CardRenderer {
         let total = TerminalModeOps(self.0).card_width();
         let inner = total.saturating_sub(4);
         let title_plain = format!(" {title} ");
-        let fill = total.saturating_sub(3 + Theme::display_width(&title_plain));
+        let fill = total.saturating_sub(3 + TextMeasure(&title_plain).display_width());
         let mut out = String::new();
         out.push_str(&theme.muted("╭─"));
         out.push_str(&theme.fg_bold(title_rgb, &title_plain));
         out.push_str(&theme.muted(&format!("{}╮\n", "─".repeat(fill))));
         for line in lines {
-            let trimmed = Theme::truncate_ellipsis(line, inner);
-            let pad = inner.saturating_sub(Theme::display_width(&trimmed));
+            let trimmed = TextMeasure(line).truncate_ellipsis(inner);
+            let pad = inner.saturating_sub(TextMeasure(&trimmed).display_width());
             out.push_str(&theme.muted("│"));
             out.push(' ');
             out.push_str(&trimmed);

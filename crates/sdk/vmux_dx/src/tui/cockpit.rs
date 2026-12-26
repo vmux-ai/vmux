@@ -9,7 +9,6 @@ use bevy_ecs::system::SystemParam;
 use vmux_ecs::cli::{CliArgOsValue, CliArgValue, CliFlag, CliInvocation, CliOutcome};
 use vmux_ecs::{OperationBundle, OperationState, Order};
 use vmux_job::{BlockingSubmit, BlockingTaskFailed, JobWake, Lane};
-use vmux_tui_dom::ThemePreset;
 
 use crate::debug::jobs::{Flight, FlightPending, Guard};
 use crate::environment::ProcessEnvironment;
@@ -18,6 +17,7 @@ use crate::tui_render::{
     CockpitPanel, CockpitProfile, CockpitSelection, CockpitStatus, CockpitStorage, CockpitViewport,
     CockpitWorktree, PromptFrame, RenderedFrame, TerminalKey, TerminalMode,
 };
+use crate::tui_theme::{ThemePreset, ThemeSurface};
 
 use super::inspect::{CockpitFacts, InspectCockpit, InspectOutcome, InspectParent};
 use super::preferences::DxThemePrefs;
@@ -69,8 +69,7 @@ fn start(
             continue;
         }
         if CliFlag::from((invocation, "list-themes")).0 {
-            let text = crate::tui_render::TerminalModeOps(**mode)
-                .theme()
+            let text = ThemeSurface(crate::tui_render::TerminalModeOps(**mode).theme())
                 .theme_list(mode.theme);
             output.write_stdout(&text);
             commands.entity(entity).insert(CliOutcome::default());
