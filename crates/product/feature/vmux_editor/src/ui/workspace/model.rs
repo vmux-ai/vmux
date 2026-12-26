@@ -484,7 +484,7 @@ impl WorkspaceState {
             outline_rows,
             doc.git_path,
         );
-        let keys = use_file_keys(panel.into());
+        let keys = use_file_keys(panel.into(), doc.mode.into(), cn.keymap.into());
         use_context_provider(|| keys);
         Self {
             doc,

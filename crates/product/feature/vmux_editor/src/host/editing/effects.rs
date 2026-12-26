@@ -59,17 +59,17 @@ pub(super) struct FoldToggleRequest {
 }
 
 #[derive(EntityEvent)]
-pub(super) struct FoldOpenRequest {
+pub(crate) struct FoldOpenRequest {
     #[event_target]
-    pub(super) entity: Entity,
-    pub(super) document: Option<uuid::Uuid>,
+    pub(crate) entity: Entity,
+    pub(crate) document: Option<uuid::Uuid>,
 }
 
 #[derive(EntityEvent)]
-pub(super) struct FoldCloseRequest {
+pub(crate) struct FoldCloseRequest {
     #[event_target]
-    pub(super) entity: Entity,
-    pub(super) document: Option<uuid::Uuid>,
+    pub(crate) entity: Entity,
+    pub(crate) document: Option<uuid::Uuid>,
 }
 
 #[derive(EntityEvent)]
@@ -80,17 +80,17 @@ pub(super) struct FoldToggleRecursiveRequest {
 }
 
 #[derive(EntityEvent)]
-pub(super) struct FoldAllRequest {
+pub(crate) struct FoldAllRequest {
     #[event_target]
-    pub(super) entity: Entity,
-    pub(super) document: Option<uuid::Uuid>,
+    pub(crate) entity: Entity,
+    pub(crate) document: Option<uuid::Uuid>,
 }
 
 #[derive(EntityEvent)]
-pub(super) struct UnfoldAllRequest {
+pub(crate) struct UnfoldAllRequest {
     #[event_target]
-    pub(super) entity: Entity,
-    pub(super) document: Option<uuid::Uuid>,
+    pub(crate) entity: Entity,
+    pub(crate) document: Option<uuid::Uuid>,
 }
 
 fn save(

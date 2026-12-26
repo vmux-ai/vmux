@@ -6,7 +6,7 @@ use std::time::SystemTime;
 use vmux_lsp::LspEnvConfig;
 
 use crate::host::edit::command::EditCommand;
-use crate::host::keymap::{KeyInput, Mods};
+use crate::host::keymap::KeyInput;
 
 #[cfg(not(any(unix, target_os = "windows")))]
 pub(crate) use fallback::Host;
@@ -38,8 +38,6 @@ pub(crate) trait EditorPlatform {
     fn supports_native_video(path: &str) -> bool;
 
     fn vim_desktop_shortcut(input: &KeyInput) -> Option<Vec<EditCommand>>;
-
-    fn vscode_gui_modifier(mods: &Mods) -> bool;
 
     fn vscode_platform_chord(input: &KeyInput) -> Option<Vec<EditCommand>>;
 

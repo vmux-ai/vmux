@@ -5,7 +5,7 @@ use std::process::Command;
 use super::EditorPlatform;
 use super::unix::Host as UnixHost;
 use crate::host::edit::command::{EditCommand, Motion, Operator, Target};
-use crate::host::keymap::{KeyInput, Mods};
+use crate::host::keymap::KeyInput;
 
 pub(crate) struct Host;
 
@@ -52,10 +52,6 @@ impl EditorPlatform for Host {
         } else {
             Some(vec![command])
         }
-    }
-
-    fn vscode_gui_modifier(mods: &Mods) -> bool {
-        mods.meta
     }
 
     fn vscode_platform_chord(input: &KeyInput) -> Option<Vec<EditCommand>> {
