@@ -6,6 +6,12 @@
     feature = "quic-server"
 ))]
 use bevy_app::{PluginGroup, PluginGroupBuilder};
+#[cfg(feature = "window")]
+use vmux_ecs::FilePath;
+#[cfg(feature = "window")]
+use vmux_page::{Page, PageAppearance};
+#[cfg(feature = "window")]
+use vmux_window::{DesktopConfig, DesktopPlugin};
 
 #[cfg(feature = "ecs")]
 pub struct MinimalPlugins;
@@ -38,7 +44,72 @@ impl PluginGroup for DefaultPlugins {
             .add(vmux_flex::FlexPlugin);
         #[cfg(feature = "menu")]
         let builder = builder.add(vmux_menu::MenuPlugin);
-        builder.add(vmux_window::DesktopPlugin::default())
+        builder.add(DesktopPlugin::default())
+    }
+}
+
+#[cfg(feature = "window")]
+#[derive(Default)]
+pub struct WindowPlugins {
+    config: DesktopConfig,
+}
+
+#[cfg(feature = "window")]
+impl WindowPlugins {
+    pub fn new(title: impl Into<String>, page: &'static Page) -> Self {
+        Self {
+            config: DesktopConfig::new(title).page(page),
+        }
+    }
+
+    pub fn titled(title: impl Into<String>) -> Self {
+        Self {
+            config: DesktopConfig::new(title),
+        }
+    }
+
+    pub fn size(mut self, width: u32, height: u32) -> Self {
+        self.config = self.config.size(width, height);
+        self
+    }
+
+    pub fn page(mut self, page: &'static Page) -> Self {
+        self.config = self.config.page(page);
+        self
+    }
+
+    pub fn appearance(mut self, appearance: PageAppearance) -> Self {
+        self.config = self.config.appearance(appearance);
+        self
+    }
+
+    pub fn stylesheet(mut self, css: impl Into<String>) -> Self {
+        self.config = self.config.stylesheet(css);
+        self
+    }
+
+    pub fn asset_directory(mut self, directory: impl Into<FilePath>) -> Self {
+        self.config = self.config.asset_directory(directory);
+        self
+    }
+
+    pub fn headless(mut self) -> Self {
+        self.config = self.config.headless();
+        self
+    }
+}
+
+#[cfg(feature = "window")]
+impl From<DesktopConfig> for WindowPlugins {
+    fn from(config: DesktopConfig) -> Self {
+        Self { config }
+    }
+}
+
+#[cfg(feature = "window")]
+impl PluginGroup for WindowPlugins {
+    fn build(self) -> PluginGroupBuilder {
+        DefaultPlugins.set(DesktopPlugin::new(self.config))
     }
 }
 
@@ -83,12 +154,12 @@ mod tests {
     #[cfg(feature = "window")]
     use vmux_window::{DesktopConfig, DesktopPlugin};
 
-    #[cfg(feature = "window")]
-    use super::DefaultPlugins;
     #[cfg(feature = "ecs")]
     use super::MinimalPlugins;
     #[cfg(any(feature = "http-server", feature = "quic-server"))]
     use super::ServerPlugins;
+    #[cfg(feature = "window")]
+    use super::{DefaultPlugins, WindowPlugins};
 
     #[cfg(feature = "ecs")]
     #[test]
@@ -145,6 +216,39 @@ mod tests {
         trimmed.update();
         assert!(trimmed.is_plugin_added::<vmux_ecs::PrimitivesPlugin>());
         assert!(!trimmed.is_plugin_added::<vmux_ecs::OperationPlugin>());
+    }
+
+    #[cfg(feature = "window")]
+    #[test]
+    fn window_plugins_bootstrap_desktop_config_with_builder_sugar() {
+        let mut app = App::new();
+        app.add_plugins(
+            WindowPlugins::titled("Window Sugar")
+                .size(640, 480)
+                .stylesheet("body { color: white; }")
+                .headless(),
+        );
+        app.update();
+        assert!(app.is_plugin_added::<vmux_ecs::PrimitivesPlugin>());
+        assert!(app.is_plugin_added::<DesktopPlugin>());
+        let config = app.world().resource::<DesktopConfig>();
+        assert_eq!(config.title, "Window Sugar");
+        assert_eq!((config.width, config.height), (640, 480));
+        assert_eq!(config.stylesheet.as_deref(), Some("body { color: white; }"));
+        assert!(config.headless);
+
+        let mut from_config = App::new();
+        from_config.add_plugins(
+            WindowPlugins::from(DesktopConfig::new("From Config").headless())
+                .build()
+                .disable::<vmux_ecs::OperationPlugin>(),
+        );
+        from_config.update();
+        assert_eq!(
+            from_config.world().resource::<DesktopConfig>().title,
+            "From Config"
+        );
+        assert!(!from_config.is_plugin_added::<vmux_ecs::OperationPlugin>());
     }
 
     #[cfg(feature = "window-diagnostics")]

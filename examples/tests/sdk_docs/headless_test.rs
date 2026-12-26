@@ -1,6 +1,6 @@
 use bevy_ecs::prelude::*;
 use dioxus::prelude::*;
-use vmux_sdk::ecs::{CreatedAt, Order, UiIpcPlugin, UiIpcSet};
+use vmux_sdk::ecs::{CreatedAt, Order, UiIpcPlugin, UiIpcSet, UiReceiveRaw};
 use vmux_sdk::prelude::*;
 use vmux_sdk::time::Clock;
 
