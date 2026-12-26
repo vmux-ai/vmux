@@ -1,3 +1,7 @@
+pub use components::a11y::{
+    FocusTrap, RovingDirection, RovingGroup, RovingOrientation, RovingTabindex,
+};
+pub use components::action_menu::{ActionMenu, ActionMenuItem};
 pub use components::code_view::{CodeBlock, CodeLine, CodeSpan, CodeTokenTone, CodeView};
 pub use components::collection_toolbar::{
     BulkActionItem, CollectionSummary, CollectionToolbar, FilterChip, SortOption,
@@ -11,14 +15,20 @@ pub use components::diff_view::{
     DiffFileSection, DiffHunk, DiffLine, DiffLineKind, DiffSplitRow, DiffView, DiffViewMode,
     DiffViewer,
 };
+pub use components::empty_state::{EmptyState, SkeletonRows};
+pub use components::error_boundary::{ErrorBoundaryCard, PaneErrorBoundary};
 pub use components::form_field::{
     FieldDescription, FieldError, FieldLabel, FieldLayout, FormActions, FormField, FormFooter,
     FormSection, FormValidationIssue, FormValidationSummary,
 };
 pub use components::key_recorder::{KeyRecorder, KeyRecorderConflict, RecordedChord};
 pub use components::master_detail_shell::{MasterDetailShell, MasterDetailWidth};
+pub use components::notice_banner::{NoticeBanner, NoticeTone};
 pub use components::shortcut_overlay::{
     ShortcutEntry, ShortcutFilter, ShortcutGroup, ShortcutOverlay,
+};
+pub use components::status_bar::{
+    StatusBar, StatusBarAlign, StatusBarItem, StatusBarSection, StatusDotTone,
 };
 pub use components::stream_log_viewer::{
     LogLevel, StreamLogFilter, StreamLogLine, StreamLogViewer,
@@ -26,6 +36,7 @@ pub use components::stream_log_viewer::{
 pub use components::structured_data_viewer::{
     StructuredDataViewer, StructuredTree, StructuredTreeRow, StructuredValue,
 };
+pub use components::tab_strip::{TabStrip, TabStripItem};
 pub use components::toast_host::{ToastHost, ToastItem, ToastPosition, ToastStack, ToastTone};
 pub use language_icon::LanguageIconPath;
 pub use runtime as platform;
