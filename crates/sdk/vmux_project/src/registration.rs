@@ -1,6 +1,7 @@
 use std::path::{Path, PathBuf};
 
 use bevy_app::{App, Plugin, Update};
+use bevy_ecs::entity_disabling::Disabled;
 use bevy_ecs::prelude::*;
 use bevy_ecs::system::{Commands as WorldCommands, SystemParam};
 use vmux_ecs::{Cwd, EntityTarget, IdentityIndexPlugin, Ready, Revision, StatusPlugin};
@@ -95,20 +96,21 @@ pub struct Registrations<'w, 's> {
             &'static Repository,
             &'static Revision,
         ),
-        With<Registered>,
+        (With<Registered>, Allow<Disabled>),
     >,
-    projects: Query<'w, 's, (Entity, &'static ChildOf, &'static ProjectId), With<Project>>,
-    hidden: Query<'w, 's, (&'static ChildOf, &'static ProjectId), With<Hidden>>,
-    archived: Query<'w, 's, (&'static ChildOf, &'static ProjectId), With<Archived>>,
+    projects: Query<
+        'w,
+        's,
+        (Entity, &'static ChildOf, &'static ProjectId),
+        (With<Project>, Allow<Disabled>),
+    >,
+    hidden: Query<'w, 's, (&'static ChildOf, &'static ProjectId), (With<Hidden>, Allow<Disabled>)>,
+    archived:
+        Query<'w, 's, (&'static ChildOf, &'static ProjectId), (With<Archived>, Allow<Disabled>)>,
     unused: Query<'w, 's, Entity, UnusedProjects>,
 }
 
-type UnusedProjects = (
-    With<Project>,
-    Without<Registered>,
-    Without<Hidden>,
-    Without<Archived>,
-);
+type UnusedProjects = (With<Project>, Without<Registered>);
 
 impl Registrations<'_, '_> {
     pub fn ready(&self, root: &Path) -> Result<bool, Error> {

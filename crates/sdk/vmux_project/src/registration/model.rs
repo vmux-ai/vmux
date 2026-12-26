@@ -1,7 +1,10 @@
 use std::collections::BTreeSet;
 use std::path::PathBuf;
 
+use bevy_ecs::entity_disabling::Disabled;
+use bevy_ecs::lifecycle::HookContext;
 use bevy_ecs::prelude::*;
+use bevy_ecs::world::DeferredWorld;
 use vmux_ecs::{Cwd, EntityTarget, Revision};
 
 use crate::{ProjectId, Snapshot};
@@ -22,10 +25,26 @@ pub struct Project;
 pub struct Registered;
 
 #[derive(Component)]
+#[require(Disabled)]
+#[component(on_remove = clear_disabled)]
 pub struct Hidden;
 
 #[derive(Component)]
+#[require(Disabled)]
+#[component(on_remove = clear_disabled)]
 pub struct Archived;
+
+fn clear_disabled(mut world: DeferredWorld, context: HookContext) {
+    let entity = context.entity;
+    world.commands().queue(move |world: &mut World| {
+        if let Ok(mut entity) = world.get_entity_mut(entity)
+            && !entity.contains::<Archived>()
+            && !entity.contains::<Hidden>()
+        {
+            entity.remove::<Disabled>();
+        }
+    });
+}
 
 #[derive(Component, Clone, Debug, PartialEq, Eq)]
 pub struct Repository(pub Option<String>);
