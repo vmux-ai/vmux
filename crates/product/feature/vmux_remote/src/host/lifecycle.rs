@@ -3,21 +3,20 @@ use std::time::{Duration, Instant};
 use super::access::{
     AUTHORIZATION_POLL_POLICY, AuthorizationPollDeadline, Authorized, PairingExpiryDeadline,
 };
-use super::observe::{AccountRelayAccess, ServiceObservation};
+use super::observe::{LiveAccountAccess, ServiceObservation};
 use super::{
     DisableRequest, EnableRequest, ObservedAvailability, PairingVisibility, RemotePairingInfo,
     RemotePairingRegistration, RemoteState, RemoteUpdateSet,
 };
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
-use vmux_api::remote::{Live, RemotePhase, RemoteRequest};
+use vmux_api::remote::{RemotePhase, RemoteRequest};
 use vmux_ecs::service::{
     PrepareRemotePairing, QueryRemotePairing, RemoteExposureSaved, RemotePairingPrepared,
     RemotePairingQueried, SetRemoteExposure,
 };
 use vmux_ecs::time::{Clock, Deadline, DeadlinePlugin, Throttle};
 use vmux_ecs::{JobWake, Order, UiEvent};
-use vmux_flag::flag::Decision;
 
 pub(super) struct RegistrationPollDeadline;
 
@@ -52,15 +51,15 @@ fn reconcile(
         &mut PairingVisibility,
         Option<&ServiceObservation>,
     )>,
-    decision: Query<&Decision<bool>, With<Live>>,
-    account: AccountRelayAccess,
+    account: LiveAccountAccess,
     mut exposure: MessageWriter<SetRemoteExposure>,
     mut enable: MessageWriter<EnableRequest>,
     mut disable: MessageWriter<DisableRequest>,
     wake: Option<Res<JobWake>>,
     mut commands: Commands,
 ) {
-    let available = decision.single().is_ok_and(|decision| decision.value) && account.signed_in();
+    let signed_in = account.signed_in();
+    let available = account.flag_enabled() && signed_in;
     let mut wrote = false;
     for (entity, mut state, mut observed, mut visibility, service) in &mut states {
         if observed.0 == available {
@@ -73,9 +72,10 @@ fn reconcile(
             RemotePairingRegistration,
             Deadline<RegistrationPollDeadline>,
         )>();
+        let observation_known = service.is_some_and(|obs| !obs.epoch.is_nil());
         if !available {
             visibility.0 = None;
-            if !account.signed_in() && state.enabled {
+            if !signed_in && state.enabled {
                 state.enabled = false;
                 exposure.write(SetRemoteExposure {
                     target: entity,
@@ -84,8 +84,8 @@ fn reconcile(
                 });
                 wrote = true;
             }
-            if !AccountRelayAccess::observation_known(service) {
-                state.phase = if !account.signed_in() {
+            if !observation_known {
+                state.phase = if !signed_in {
                     RemotePhase::Disabled
                 } else {
                     RemotePhase::Stopping
@@ -97,7 +97,7 @@ fn reconcile(
             continue;
         }
         state.reconcile_on_startup = false;
-        if !AccountRelayAccess::observation_known(service) {
+        if !observation_known {
             state.phase = if state.enabled {
                 RemotePhase::Starting
             } else {
@@ -132,15 +132,14 @@ fn request(
     mut exposure: MessageWriter<SetRemoteExposure>,
     mut enable: MessageWriter<EnableRequest>,
     mut disable: MessageWriter<DisableRequest>,
-    decision: Query<&Decision<bool>, With<Live>>,
-    account: AccountRelayAccess,
+    account: LiveAccountAccess,
     wake: Option<Res<JobWake>>,
 ) {
     let Ok((entity, mut state, mut visibility, service)) = states.single_mut() else {
         return;
     };
     let enabled = trigger.event().payload.enabled;
-    if enabled && !decision.single().is_ok_and(|decision| decision.value) {
+    if enabled && !account.flag_enabled() {
         state.error = "Live is unavailable for this installation".into();
         return;
     }
@@ -154,7 +153,7 @@ fn request(
         return;
     }
     state.enabled = enabled;
-    if !AccountRelayAccess::observation_known(service) {
+    if !service.is_some_and(|obs| !obs.epoch.is_nil()) {
         state.phase = if enabled {
             RemotePhase::Starting
         } else {
@@ -214,13 +213,13 @@ fn apply_exposure_saved(
                 state.error = error.clone();
             }
             (None, Some(error)) => {
-                if !AccountRelayAccess::observation_known(service) {
+                if !service.is_some_and(|obs| !obs.epoch.is_nil()) {
                     state.phase = RemotePhase::Error;
                 }
                 state.error = format!("Remote is off, but its state could not be saved: {error}");
             }
             (None, None) => {
-                if !AccountRelayAccess::observation_known(service) {
+                if !service.is_some_and(|obs| !obs.epoch.is_nil()) {
                     state.phase = RemotePhase::Disabled;
                 }
                 state.error.clear();
@@ -233,8 +232,7 @@ fn apply_exposure_saved(
 fn begin_enable(
     mut requests: MessageReader<EnableRequest>,
     states: Query<&RemoteState>,
-    decision: Query<&Decision<bool>, With<Live>>,
-    account: AccountRelayAccess,
+    account: LiveAccountAccess,
     mut prepare: MessageWriter<PrepareRemotePairing>,
     wake: Option<Res<JobWake>>,
 ) {
@@ -245,8 +243,7 @@ fn begin_enable(
         };
         if !state.enabled
             || request.generation != state.operation_generation
-            || !decision.single().is_ok_and(|decision| decision.value)
-            || !account.signed_in()
+            || !account.available()
         {
             continue;
         }
@@ -286,7 +283,7 @@ fn disable(
             Deadline<RegistrationPollDeadline>,
         )>();
         visibility.0 = None;
-        if !AccountRelayAccess::observation_known(service) {
+        if !service.is_some_and(|obs| !obs.epoch.is_nil()) {
             state.phase = RemotePhase::Disabled;
         }
         state.error.clear();
@@ -305,8 +302,7 @@ fn disable(
 fn apply_prepared_pairing(
     mut results: MessageReader<RemotePairingPrepared>,
     mut states: Query<(&mut RemoteState, Option<&ServiceObservation>)>,
-    decision: Query<&Decision<bool>, With<Live>>,
-    account: AccountRelayAccess,
+    account: LiveAccountAccess,
     clock: Option<Res<Clock>>,
     wake: Option<Res<JobWake>>,
     mut commands: Commands,
@@ -317,8 +313,7 @@ fn apply_prepared_pairing(
         };
         if prepared.generation != state.operation_generation
             || !state.enabled
-            || !decision.single().is_ok_and(|decision| decision.value)
-            || !account.signed_in()
+            || !account.available()
         {
             continue;
         }
@@ -347,7 +342,7 @@ fn apply_prepared_pairing(
                     RemotePairingRegistration,
                     Deadline<RegistrationPollDeadline>,
                 )>();
-                if !AccountRelayAccess::observation_known(service) {
+                if !service.is_some_and(|obs| !obs.epoch.is_nil()) {
                     state.phase = RemotePhase::Error;
                 }
                 state.error = error.clone();
@@ -418,7 +413,7 @@ fn apply_queried_pairing(
         registration.query_in_flight = false;
         match &queried.result {
             Ok(Some(pairing)) => {
-                if !AccountRelayAccess::observation_known(service) {
+                if !service.is_some_and(|obs| !obs.epoch.is_nil()) {
                     state.phase = RemotePhase::Enabled;
                 }
                 state.error.clear();
@@ -450,7 +445,7 @@ fn apply_queried_pairing(
                     )>();
             }
             Ok(None) if now >= registration.deadline => {
-                if !AccountRelayAccess::observation_known(service) {
+                if !service.is_some_and(|obs| !obs.epoch.is_nil()) {
                     state.phase = RemotePhase::Error;
                 }
                 state.error = format!(
@@ -473,7 +468,7 @@ fn apply_queried_pairing(
                 }
             }
             Err(error) => {
-                if !AccountRelayAccess::observation_known(service) {
+                if !service.is_some_and(|obs| !obs.epoch.is_nil()) {
                     state.phase = RemotePhase::Error;
                 }
                 state.error = error.clone();

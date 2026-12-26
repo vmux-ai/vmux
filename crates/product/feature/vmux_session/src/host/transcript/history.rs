@@ -12,8 +12,8 @@ use crate::event::{
 use crate::host::media::hydration::AttachmentHydrator;
 use crate::host::projection::ChatActivityCounts;
 use crate::host::{
-    ChatAttachmentHydrationRequest, ChatHistoryOutcome, ChatHistoryQuery, ChatSnapshotProjection,
-    ChatTranscriptProjection, HandoffEvent, SessionHandoffMessages, SessionView, TranscriptPage,
+    ChatAttachmentHydrationRequest, ChatHistoryOutcome, ChatHistoryQuery, ChatTranscriptProjection,
+    HandoffEvent, SessionHandoffMessages, SessionView, TranscriptPage,
 };
 
 pub(super) struct HistoryPlugin;
@@ -196,13 +196,9 @@ fn resolve_queries(
     }
 }
 
-fn apply_results(
-    results: Query<(Entity, &ChatHistoryOutcome)>,
-    mut views: Query<(&mut ChatTranscriptProjection, &ChatSnapshotProjection), With<SessionView>>,
-    mut hydrator: AttachmentHydrator,
-) {
+fn apply_results(results: Query<(Entity, &ChatHistoryOutcome)>, mut hydrator: AttachmentHydrator) {
     for (entity, result) in &results {
-        let Ok((mut transcript, snapshot)) = views.get_mut(result.webview) else {
+        let Ok((mut transcript, snapshot)) = hydrator.views.get_mut(result.webview) else {
             hydrator.commands.entity(entity).despawn();
             continue;
         };

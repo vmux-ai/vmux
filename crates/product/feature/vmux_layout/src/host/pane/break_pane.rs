@@ -7,10 +7,10 @@ use vmux_flex::prelude::*;
 
 use crate::host::command::LayoutRequestSet;
 use crate::space::Space;
-use crate::stack::{ActiveTabParam, LayoutFocus};
+use crate::stack::{ActiveTabParam, LayoutFocus, Stack};
 use crate::tab::Tab;
 
-use super::{ArrangementSet, Pane, PaneHierarchy, PaneSize, PaneSplit, PaneStacks, Zoomed};
+use super::{ArrangementSet, Pane, PaneHierarchy, PaneSize, PaneSplit, Zoomed};
 
 pub(super) struct BreakPanePlugin;
 
@@ -36,6 +36,7 @@ pub struct BreakPaneRequest;
 #[derive(SystemParam)]
 pub(super) struct PaneDetacher<'w, 's> {
     pub(super) panes: PaneHierarchy<'w, 's>,
+    pub(super) stacks: Query<'w, 's, Entity, With<Stack>>,
     pub(super) splits: Query<'w, 's, &'static PaneSplit>,
     pub(super) pane_sizes: Query<'w, 's, &'static PaneSize>,
     pub(super) parents: Query<'w, 's, &'static ChildOf>,
@@ -45,6 +46,13 @@ pub(super) struct PaneDetacher<'w, 's> {
 }
 
 impl PaneDetacher<'_, '_> {
+    pub(super) fn first_stack(&self, pane: Entity) -> Option<Entity> {
+        self.panes
+            .children(pane)?
+            .iter()
+            .find(|&entity| self.stacks.contains(entity))
+    }
+
     pub(super) fn detach_from_split(&mut self, pane: Entity) -> bool {
         let Ok(parent) = self.parents.get(pane).map(Relationship::get) else {
             return false;
@@ -115,7 +123,6 @@ fn extract(
     mut requests: MessageReader<BreakPaneRequest>,
     active_tab: ActiveTabParam,
     focus: LayoutFocus,
-    pane_stacks: PaneStacks,
     tabs: Query<&Tab, Without<crate::presentation::Retiring>>,
     spaces: Query<(), With<Space>>,
     mut detacher: PaneDetacher,
@@ -173,7 +180,7 @@ fn extract(
         ));
         let active_stack = focus
             .stack(pane)
-            .or_else(|| pane_stacks.first(pane))
+            .or_else(|| detacher.first_stack(pane))
             .unwrap_or(pane);
         detacher.commands.trigger(vmux_ecs::ActivateRequest {
             entity: active_stack,

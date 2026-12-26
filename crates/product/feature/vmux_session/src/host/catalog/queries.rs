@@ -5,9 +5,13 @@ use bevy_ecs::system::SystemParam;
 use vmux_ecs::page::HostsPage;
 pub use vmux_ecs::workspace::ScopeProjectionRequest;
 use vmux_ecs::{EntityTarget, PageMetadata, PageTransition, UiState};
-use vmux_session::{AgentId, ProviderKind, ProviderSessionId, Route, Session, SessionId};
+use vmux_git::RepoInfoCache;
+use vmux_session::{
+    AgentId, CatalogSnapshot, ProviderKind, ProviderSessionId, Route, Session, SessionId,
+};
 
 use super::super::session::SessionView;
+use crate::event::SessionRepositories;
 use crate::state::{SessionCatalogUiState, SessionDetailUiState, SessionScopeUiState};
 
 pub use vmux_ecs::session::surface::{SessionCatalogView, SessionManagerView};
@@ -257,7 +261,24 @@ impl CatalogEntities<'_, '_> {
 #[derive(bevy_ecs::system::SystemParam)]
 pub(super) struct CatalogContent<'w, 's> {
     pub(super) sources: crate::catalog::CatalogSources<'w, 's>,
-    pub(super) repositories: super::RepositoryProjection<'w, 's>,
+    pub(super) projects: vmux_ecs::profile::Projects<'w, 's>,
+    pub(super) cache: Option<Single<'w, 's, &'static mut RepoInfoCache>>,
     pub(super) providers: crate::provider::Entries<'w, 's>,
     pub(super) plans: crate::PlanProjection<'w, 's>,
+}
+
+impl CatalogContent<'_, '_> {
+    pub(super) fn project_repositories(
+        &mut self,
+        catalog: &CatalogSnapshot,
+    ) -> SessionRepositories {
+        SessionRepositories::from(super::RepositorySnapshot {
+            catalog,
+            projects_root: self.projects.path().ok(),
+            cache: self
+                .cache
+                .as_mut()
+                .map(|cache| cache.bypass_change_detection()),
+        })
+    }
 }

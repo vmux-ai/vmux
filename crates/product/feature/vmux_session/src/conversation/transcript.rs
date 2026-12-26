@@ -4,6 +4,7 @@ pub use vmux_ecs::session::conversation::{Transcript, TranscriptCache, Transcrip
 use vmux_ecs::{CreatedAt, Order};
 
 use super::{ConversationEvent, EventIdentity, MessageContent, Retired};
+use crate::Session;
 
 #[derive(SystemParam)]
 pub(super) struct TranscriptUpdates<'w, 's> {
@@ -22,6 +23,9 @@ pub(super) struct TranscriptUpdates<'w, 's> {
             )>,
         ),
     >,
+    pub(super) changed_children: Query<'w, 's, Entity, (With<Session>, Changed<Children>)>,
+    pub(super) uncached:
+        Query<'w, 's, Entity, (With<Session>, With<Children>, Without<TranscriptCache>)>,
     events: Query<
         'w,
         's,

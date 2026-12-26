@@ -220,7 +220,7 @@ fn ready(
     }
     let snapshot = content.sources.snapshot();
     if is_manager {
-        let repositories = content.repositories.project(&snapshot);
+        let repositories = content.project_repositories(&snapshot);
         commands.entity(target).insert(SessionCatalogView);
         commands.trigger(UiStateWrite::<SessionCatalogUiState>::from_event(
             target,
@@ -232,7 +232,7 @@ fn ready(
         ));
     }
     if is_chat && let Ok(page) = pages.get(target) {
-        let repositories = content.repositories.project(&snapshot);
+        let repositories = content.project_repositories(&snapshot);
         commands.entity(target).insert(SessionDetailView);
         let plan = match Route::parse(&page.url) {
             Some(Route::Session(id)) => content.plans.snapshot(&id.0),

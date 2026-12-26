@@ -89,19 +89,6 @@ impl Plugin for KnowledgeAgentPlugin {
     }
 }
 
-#[derive(bevy_ecs::system::SystemParam)]
-struct AgentPaneQuery<'w, 's> {
-    agents: Query<'w, 's, (&'static ProcessId, &'static ChildOf)>,
-    child_of: Query<'w, 's, &'static ChildOf>,
-}
-
-impl AgentPaneQuery<'_, '_> {
-    fn find(&self, anchor: ProcessId) -> Option<Entity> {
-        let (_, stack) = self.agents.iter().find(|(id, _)| **id == anchor)?;
-        self.child_of.get(stack.parent()).ok().map(ChildOf::parent)
-    }
-}
-
 fn list(
     mut requests: MessageReader<AgentRequestMessage<AgentListKnowledge>>,
     graph: KnowledgeGraph,
@@ -383,7 +370,8 @@ fn read(
 
 fn write(
     mut requests: MessageReader<AgentRequestMessage<AgentWriteKnowledge>>,
-    agents: AgentPaneQuery,
+    agents: Query<(&ProcessId, &ChildOf)>,
+    child_of: Query<&ChildOf>,
     active_pane: vmux_ecs::layout::stack::FocusedStack,
     mut open: MessageWriter<vmux_ecs::layout::pane::OpenBesideRequest>,
 ) -> Vec<AgentCommandResponse> {
@@ -391,7 +379,9 @@ fn write(
     for request in requests.read() {
         let command = &request.payload;
         let target_pane = agents
-            .find(command.anchor)
+            .iter()
+            .find(|(id, _)| **id == command.anchor)
+            .and_then(|(_, stack)| child_of.get(stack.parent()).ok().map(ChildOf::parent))
             .or_else(|| active_pane.local().pane);
         let result = match target_pane {
             None => AgentCommandResult::Error("agent pane not found".to_string()),
@@ -420,7 +410,8 @@ fn write(
 
 fn patch(
     mut requests: MessageReader<AgentRequestMessage<AgentPatchKnowledge>>,
-    agents: AgentPaneQuery,
+    agents: Query<(&ProcessId, &ChildOf)>,
+    child_of: Query<&ChildOf>,
     active_pane: vmux_ecs::layout::stack::FocusedStack,
     mut open: MessageWriter<vmux_ecs::layout::pane::OpenBesideRequest>,
 ) -> Vec<AgentCommandResponse> {
@@ -429,7 +420,12 @@ fn patch(
         let command = &request.payload;
         let target_pane = command
             .anchor
-            .and_then(|anchor| agents.find(anchor))
+            .and_then(|anchor| {
+                agents
+                    .iter()
+                    .find(|(id, _)| **id == anchor)
+                    .and_then(|(_, stack)| child_of.get(stack.parent()).ok().map(ChildOf::parent))
+            })
             .or_else(|| active_pane.local().pane);
         let result = match VaultIo(&KnowledgeVault::user().root).patch_note(
             &command.path,

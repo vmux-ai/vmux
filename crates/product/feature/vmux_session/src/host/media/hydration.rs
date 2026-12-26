@@ -5,7 +5,9 @@ use bevy_ecs::prelude::*;
 use vmux_ecs::{Operation, OperationBundle, OperationState};
 use vmux_job::{BlockingSubmit, BlockingTaskPlugin, BlockingTaskRunning, JobSet, Lane};
 
-use super::super::session::ChatAttachmentProjection;
+use super::super::session::{
+    ChatAttachmentProjection, ChatSnapshotProjection, ChatTranscriptProjection, SessionView,
+};
 use super::video::{Source as VideoSource, VideoServer, VideoServerHandle, VideoServerStart};
 use crate::event::{ChatAttachment, ChatItem, ChatSnapshot, ChatTranscriptState};
 
@@ -206,6 +208,15 @@ fn submit_attachments(
 
 #[derive(bevy_ecs::system::SystemParam)]
 pub(crate) struct AttachmentHydrator<'w, 's> {
+    pub(crate) views: Query<
+        'w,
+        's,
+        (
+            &'static mut ChatTranscriptProjection,
+            &'static ChatSnapshotProjection,
+        ),
+        With<SessionView>,
+    >,
     pub(crate) attachments: Query<'w, 's, &'static ChatAttachmentProjection>,
     pub(crate) commands: Commands<'w, 's>,
 }

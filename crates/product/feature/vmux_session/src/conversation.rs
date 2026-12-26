@@ -121,8 +121,6 @@ impl Plugin for ConversationPlugin {
 
 fn cache_transcripts(
     updates: TranscriptUpdates,
-    changed_children: Query<Entity, (With<Session>, Changed<Children>)>,
-    uncached: Query<Entity, (With<Session>, With<Children>, Without<TranscriptCache>)>,
     mut sessions: Query<(Ref<Children>, Option<&mut TranscriptCache>), With<Session>>,
     mut commands: Commands,
 ) {
@@ -134,8 +132,8 @@ fn cache_transcripts(
         .keys()
         .copied()
         .collect::<bevy_ecs::entity::EntityHashSet>();
-    targets.extend(changed_children.iter());
-    targets.extend(uncached.iter());
+    targets.extend(updates.changed_children.iter());
+    targets.extend(updates.uncached.iter());
     for session in targets {
         let Ok((children, cache)) = sessions.get_mut(session) else {
             continue;

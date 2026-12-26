@@ -13,8 +13,10 @@ use vmux_job::JobSet;
 use zeroize::Zeroizing;
 
 #[cfg(any(feature = "cloud", all(test, feature = "local")))]
+use crate::Failure;
+use crate::Set;
+#[cfg(any(feature = "cloud", all(test, feature = "local")))]
 use crate::wire::Request;
-use crate::{Failure, Set};
 pub use vmux_ecs::account::{
     Authorization, CancelConnectRequest, CloudAvailable, ConnectRequest, Connection,
     ConnectionError, DisconnectRequest, Disconnecting, Phase,

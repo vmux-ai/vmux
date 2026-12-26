@@ -9,8 +9,8 @@ use vmux_ecs::{JobWake, Operation, OperationBundle, Revision, Uuid as Id};
 use super::inventory::OutboxLoading;
 use super::settlement::{PendingSaveConflict, SaveConflict};
 use super::{
-    Adoption, Busy, Conflict, Context, DiscoveryDelayed, DiscoveryPause, Enumerated, Outbound,
-    Refresh, RemoteProfile, Seed, SentOn, SyncPhase,
+    Busy, Conflict, Context, DiscoveryDelayed, DiscoveryPause, Enumerated, Outbound, Refresh,
+    RemoteProfile, Seed, SentOn, SyncPhase,
 };
 use crate::cloud::transport::Reply;
 use crate::mutations::{RemoteRenameRequest, Target};
@@ -301,7 +301,8 @@ fn reconcile(
         With<Outbound>,
     >,
     locations: Query<&Location, With<Root>>,
-    mut requests: Adoption,
+    mut requests: MessageWriter<RemoteRenameRequest>,
+    wake: Option<Res<JobWake>>,
     mut commands: Commands,
 ) {
     for (entity, parent, origin, record) in &incoming {
@@ -379,6 +380,9 @@ fn reconcile(
                     resolves: None,
                 },
             });
+            if let Some(wake) = wake.as_deref() {
+                wake.0.wake_by_ref();
+            }
         }
         commands.entity(entity).remove::<Incoming>();
     }

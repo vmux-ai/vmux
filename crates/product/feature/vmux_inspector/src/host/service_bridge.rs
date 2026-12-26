@@ -1,8 +1,8 @@
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
 use vmux_api::inspect::{
-    ConnectionStatus, InspectRemoteRequest, InspectRemoteResponse, RuntimeTargetRow, TraceBoundary,
-    TraceQuery, WorldInspectQuery,
+    ConnectionStatus, InspectRemoteRequest, InspectRemoteResponse, TraceBoundary, TraceQuery,
+    WorldInspectQuery,
 };
 use vmux_api::protocol::{ClientMessage, ServiceMessage};
 use vmux_ecs::UiIpcSet;
@@ -43,58 +43,6 @@ pub(super) struct ServiceRuntime;
 pub(super) struct ServiceProbeState {
     pub(super) probed: bool,
     pub(super) probe_generation: u64,
-}
-
-#[derive(bevy_ecs::system::SystemParam)]
-pub(super) struct RuntimeScope<'w, 's> {
-    targets: Query<'w, 's, (&'static RuntimeTarget, Has<ServiceRuntime>)>,
-    local: Query<'w, 's, &'static vmux_inspect::RuntimeIdentity>,
-}
-
-impl RuntimeScope<'_, '_> {
-    pub(super) fn is_service(&self, session: &InspectorSession) -> bool {
-        !session.active_runtime.is_empty()
-            && self
-                .targets
-                .iter()
-                .any(|(target, is_service)| is_service && target.0.id == session.active_runtime)
-    }
-
-    pub(super) fn is_external(&self, session: &InspectorSession) -> bool {
-        if session.active_runtime.is_empty() {
-            return false;
-        }
-        if self
-            .targets
-            .iter()
-            .any(|(target, _)| target.0.id == session.active_runtime)
-        {
-            return true;
-        }
-        let mut has_local = false;
-        for identity in self.local.iter() {
-            has_local = true;
-            if identity.id == session.active_runtime {
-                return false;
-            }
-        }
-        has_local
-    }
-
-    pub(super) fn external_runtimes(&self) -> Vec<RuntimeTargetRow> {
-        let mut service = Vec::new();
-        let mut others = Vec::new();
-        for (target, is_service) in &self.targets {
-            if is_service {
-                service.push(target.0.clone());
-            } else {
-                others.push(target.0.clone());
-            }
-        }
-        others.sort_by(|left, right| left.id.cmp(&right.id));
-        service.extend(others);
-        service
-    }
 }
 
 #[derive(Resource, Default)]

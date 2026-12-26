@@ -1,11 +1,8 @@
 pub use crate::LeafPane;
 use crate::host::zoom::PaneZoomPlugin;
 pub use crate::host::zoom::Zoomed;
-use crate::stack::Stack;
 use arrangement::ArrangementPlugin;
-use bevy::ecs::system::SystemParam;
 use bevy::prelude::*;
-use bevy_cef::prelude::HostWindow;
 use break_pane::BreakPanePlugin;
 pub use break_pane::BreakPaneRequest;
 use close::ClosePlugin;
@@ -40,8 +37,7 @@ use sync::SynchronizePanesPlugin;
 pub use sync::{SynchronizePanes, ToggleSynchronizePanesRequest};
 pub(crate) use tree::PaneHierarchy;
 use tree::TreePlugin;
-pub use tree::{Pane, PaneBundle, PaneSplit, PaneSplitDirection, PaneTree, SplitEntrance};
-use vmux_flex::{Display, Node, Visibility};
+pub use tree::{Pane, PaneBundle, PaneSplit, PaneSplitDirection, SplitEntrance};
 
 mod arrangement;
 mod break_pane;
@@ -58,44 +54,6 @@ mod sync;
 #[cfg(test)]
 mod tests;
 mod tree;
-
-#[derive(SystemParam)]
-pub(super) struct OverlayInput<'w, 's> {
-    owners: Query<
-        'w,
-        's,
-        (
-            Option<&'static HostWindow>,
-            Option<&'static Node>,
-            Option<&'static Visibility>,
-            Has<vmux_ecs::KeyboardOwner>,
-            Has<vmux_ecs::OverlayShownInline>,
-        ),
-        With<vmux_ecs::WindowOverlay>,
-    >,
-    pub(super) focused: crate::window::FocusedWindow<'w, 's>,
-}
-
-impl OverlayInput<'_, '_> {
-    fn owns(&self, window: Entity) -> bool {
-        for (owner, node, visibility, keyboard, inline) in &self.owners {
-            if owner.is_some_and(|owner| owner.0 != window) {
-                continue;
-            }
-            if vmux_ecs::OverlayState::resolve(
-                node.map_or(Display::Flex, |node| node.display),
-                visibility.copied().unwrap_or_default(),
-                keyboard,
-                inline,
-            )
-            .owns_input()
-            {
-                return true;
-            }
-        }
-        false
-    }
-}
 
 #[derive(SystemSet, Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub(super) struct ArrangementSet;
@@ -130,16 +88,3 @@ impl Plugin for PanePlugin {
 #[type_path = "vmux_desktop::layout::pane"]
 #[require(Save)]
 pub struct SideSheetCardCollapsed;
-
-#[derive(SystemParam)]
-pub struct PaneStacks<'w, 's> {
-    pane_children: Query<'w, 's, &'static Children, With<Pane>>,
-    stacks: Query<'w, 's, Entity, With<Stack>>,
-}
-
-impl PaneStacks<'_, '_> {
-    pub fn first(&self, pane: Entity) -> Option<Entity> {
-        let children = self.pane_children.get(pane).ok()?;
-        children.iter().find(|&entity| self.stacks.contains(entity))
-    }
-}

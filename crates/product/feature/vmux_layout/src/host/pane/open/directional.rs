@@ -8,7 +8,8 @@ use crate::space::FocusedSpace;
 use crate::stack::{ActiveTabParam, LayoutFocus, Stack};
 
 use super::super::{
-    OpenRequest, Pane, PaneHierarchy, PaneSplitDirection, PaneStacks, PaneTree, PendingCursorWarp,
+    OpenRequest, Pane, PaneBundle, PaneHierarchy, PaneSplit, PaneSplitDirection, PendingCursorWarp,
+    SplitEntrance,
 };
 
 pub(in crate::host::pane) struct DirectionalOpenPlugin;
@@ -39,7 +40,7 @@ struct DirectionalSplit<'w, 's> {
     pane_children: Query<'w, 's, &'static Children, With<Pane>>,
     stacks: Query<'w, 's, Entity, With<Stack>>,
     hierarchy: PaneHierarchy<'w, 's>,
-    tree: PaneTree<'w, 's>,
+    commands: Commands<'w, 's>,
 }
 
 impl DirectionalSplit<'_, '_> {
@@ -66,9 +67,36 @@ impl DirectionalSplit<'_, '_> {
                     .collect()
             })
             .unwrap_or_default();
-        let pane = self
-            .tree
-            .split_leaf(active, split_dir, &existing_tabs, true, before);
+        let now = LastActivatedAt::now().0;
+        let existing_bundle = (
+            PaneBundle::default(),
+            LastActivatedAt(now.saturating_sub(1)),
+            ChildOf(active),
+        );
+        let new_bundle = (
+            PaneBundle::default(),
+            LastActivatedAt(now),
+            SplitEntrance {
+                direction: split_dir,
+                before,
+            },
+            ChildOf(active),
+        );
+        let (existing, pane) = if before {
+            let new = self.commands.spawn(new_bundle).id();
+            let existing = self.commands.spawn(existing_bundle).id();
+            (existing, new)
+        } else {
+            let existing = self.commands.spawn(existing_bundle).id();
+            let new = self.commands.spawn(new_bundle).id();
+            (existing, new)
+        };
+        for tab in existing_tabs {
+            self.commands.entity(tab).insert(ChildOf(existing));
+        }
+        self.commands
+            .entity(active)
+            .insert(PaneSplit::bundle(split_dir));
         (pane, true)
     }
 }
@@ -104,7 +132,8 @@ fn resolve_target(
 fn launch_stack(
     mut reader: MessageReader<ResolvedPaneOpen>,
     focus: LayoutFocus,
-    pane_stacks: PaneStacks,
+    pane_children: Query<&Children, With<Pane>>,
+    stacks: Query<Entity, With<Stack>>,
     mut commands: Commands,
     mut page_open_requests: MessageWriter<PageOpenRequest>,
 ) {
@@ -115,9 +144,12 @@ fn launch_stack(
                 .id()
         } else {
             let stack = match open.mode {
-                PaneOpenMode::InPlace => focus
-                    .stack(open.pane)
-                    .or_else(|| pane_stacks.first(open.pane)),
+                PaneOpenMode::InPlace => focus.stack(open.pane).or_else(|| {
+                    pane_children
+                        .get(open.pane)
+                        .ok()
+                        .and_then(|children| children.iter().find(|&e| stacks.contains(e)))
+                }),
                 PaneOpenMode::NewStack => None,
             };
             let target = stack.unwrap_or_else(|| {

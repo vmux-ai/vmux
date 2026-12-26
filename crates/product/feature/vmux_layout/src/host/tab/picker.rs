@@ -11,7 +11,7 @@ use vmux_ui::i18n::Locale;
 
 use crate::cef::Browser;
 use crate::hosted_page::StackSurface;
-use crate::pane::{LeafPane, PaneStacks};
+use crate::pane::LeafPane;
 use crate::presentation::Retiring;
 use crate::space::{Space, SpaceId};
 use crate::stack::{LayoutFocus, Stack};
@@ -74,7 +74,7 @@ fn jump_to_node(
     tabs: Query<&ChildOf, LiveTab>,
     panes: Query<(), LeafPane>,
     focus: LayoutFocus,
-    pane_stacks: PaneStacks,
+    stacks: Query<Entity, With<Stack>>,
     mut commands: Commands,
 ) {
     for request in requests.read() {
@@ -106,10 +106,12 @@ fn jump_to_node(
             });
         if let Some(pane) = target_pane {
             commands.entity(pane).insert(LastActivatedAt::now());
-            let target = focus
-                .stack(pane)
-                .or_else(|| pane_stacks.first(pane))
-                .unwrap_or(pane);
+            let fallback = focus
+                .pane_children
+                .get(pane)
+                .ok()
+                .and_then(|c| c.iter().find(|&e| stacks.contains(e)));
+            let target = focus.stack(pane).or(fallback).unwrap_or(pane);
             commands.trigger(vmux_ecs::ActivateRequest { entity: target });
         }
     }
@@ -211,7 +213,7 @@ impl Command for SpawnPickerJump {
 #[derive(SystemParam)]
 struct PaneSummaryQuery<'w, 's> {
     focus: LayoutFocus<'w, 's>,
-    pane_stacks: PaneStacks<'w, 's>,
+    stacks: Query<'w, 's, Entity, With<Stack>>,
     surfaces: StackSurface<'w, 's>,
     stack_meta: Query<'w, 's, &'static PageMetadata, With<Stack>>,
     browser_meta: Query<
@@ -229,11 +231,13 @@ struct PaneSummaryQuery<'w, 's> {
 
 impl PaneSummaryQuery<'_, '_> {
     fn pane_summary(&self, pane: Entity) -> (String, String, String) {
-        let Some(stack) = self
+        let fallback = self
             .focus
-            .stack(pane)
-            .or_else(|| self.pane_stacks.first(pane))
-        else {
+            .pane_children
+            .get(pane)
+            .ok()
+            .and_then(|c| c.iter().find(|&e| self.stacks.contains(e)));
+        let Some(stack) = self.focus.stack(pane).or(fallback) else {
             return ("Pane".to_string(), String::new(), String::new());
         };
         let presented = self

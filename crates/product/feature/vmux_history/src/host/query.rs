@@ -1,7 +1,7 @@
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
 use bevy_ecs::query::Changed as ComponentChanged;
-use bevy_ecs::system::{Commands as WorldCommands, SystemParam};
+use bevy_ecs::system::Commands as WorldCommands;
 use vmux_ecs::event::HistoryOpenIntent;
 use vmux_ecs::{
     CreatedAt, LastVisitedAt, PageMetadata, UiEvent, UiIpcEventPlugin, Url, Visit, VisitCount,
@@ -16,6 +16,7 @@ use crate::event::{
 };
 
 use super::state::{HISTORY_PAGE_SIZE, HistoryFeed, HistoryPageState};
+use crate::state::HistoryUiState;
 
 #[cfg(test)]
 mod tests;
@@ -51,7 +52,9 @@ impl Plugin for HistoryQueryPlugin {
         )
         .add_systems(
             PostUpdate,
-            publish_pages.run_if(any_with_component::<HistoryPageState>),
+            (populate_pages, emit_pages)
+                .chain()
+                .run_if(any_with_component::<HistoryPageState>),
         );
     }
 }
@@ -127,123 +130,23 @@ fn clear_confirm(
     state.clear_confirm_open = trigger.event().payload.open;
 }
 
-#[derive(SystemParam)]
-struct HistoryQuery<'w, 's> {
-    urls: Query<
-        'w,
-        's,
-        (
-            Entity,
-            &'static PageMetadata,
-            &'static VisitCount,
-            &'static LastVisitedAt,
-        ),
-        With<Url>,
-    >,
-    visits: Query<'w, 's, (Entity, &'static CreatedAt, &'static VisitedUrl), With<Visit>>,
-}
-
-impl HistoryQuery<'_, '_> {
-    fn collect(&self, query: Option<&str>, limit: usize, now: i64) -> (Vec<HistoryEntry>, usize) {
-        let mut ordered = Vec::new();
-        if let Some(query) = query {
-            let mut scored = Vec::new();
-            for (entity, ..) in &self.urls {
-                let score = self.score(entity, query, now);
-                if score > 0.0 {
-                    scored.push((score, entity));
-                }
-            }
-            scored.sort_by(|a, b| b.0.partial_cmp(&a.0).unwrap_or(std::cmp::Ordering::Equal));
-            for (_, entity) in scored {
-                let Ok((_, _, _, last)) = self.urls.get(entity) else {
-                    continue;
-                };
-                ordered.push((entity, last.0));
-            }
-        } else {
-            for (_, created, visited) in &self.visits {
-                if self.urls.contains(visited.0) {
-                    ordered.push((visited.0, created.0));
-                }
-            }
-            ordered.sort_by_key(|(_, created)| std::cmp::Reverse(*created));
-        }
-        let total = ordered.len();
-        ordered.truncate(limit);
-        let mut entries = Vec::with_capacity(ordered.len());
-        for (entity, created) in ordered {
-            let Ok((_, metadata, count, last)) = self.urls.get(entity) else {
-                continue;
-            };
-            entries.push(HistoryEntry {
-                url_entity_bits: entity.to_bits(),
-                url: metadata.url.clone(),
-                title: metadata.title.clone(),
-                favicon_url: metadata.icon.favicon_url().to_string(),
-                visit_created_at: created,
-                visit_count: count.0,
-                last_visited_at: last.0,
-            });
-        }
-        (entries, total)
-    }
-
-    fn score(&self, entity: Entity, query: &str, now: i64) -> f32 {
-        let Ok((_, metadata, count, last)) = self.urls.get(entity) else {
-            return 0.0;
-        };
-        let strength = Self::match_strength(query, &metadata.url, &metadata.title);
-        if strength == 0.0 {
-            return 0.0;
-        }
-        let age_hours = ((now - last.0).max(0) as f32) / 3_600_000.0;
-        let decay = 1.0 / (1.0 + age_hours / 24.0);
-        count.0 as f32 * decay * strength
-    }
-
-    fn match_strength(query: &str, url: &str, title: &str) -> f32 {
-        if query.is_empty() {
-            return 1.0;
-        }
-        let query = query.to_lowercase();
-        let url = url.to_lowercase();
-        let title = title.to_lowercase();
-        let mut score = 0.0;
-        if url.starts_with(&query) {
-            score += 3.0;
-        } else if url.contains(&query) {
-            score += 1.0;
-        }
-        if title.starts_with(&query) {
-            score += 2.0;
-        } else if title.contains(&query) {
-            score += 1.0;
-        }
-        score
-    }
-}
-
 fn delete_request(
     trigger: On<UiEvent<HistoryDeleteRequest>>,
-    history: HistoryQuery,
+    urls: Query<Entity, With<Url>>,
+    visits: Query<(Entity, &VisitedUrl), With<Visit>>,
     mut commands: WorldCommands,
     mut pages: Query<&mut HistoryPageState>,
 ) {
     if pages.get(trigger.event_target()).is_err() {
         return;
     }
-    let mut target = None;
-    for (entity, ..) in &history.urls {
-        if entity.to_bits() == trigger.event().payload.url_entity_bits {
-            target = Some(entity);
-            break;
-        }
-    }
-    let Some(target) = target else {
+    let Some(target) = urls
+        .iter()
+        .find(|entity| entity.to_bits() == trigger.event().payload.url_entity_bits)
+    else {
         return;
     };
-    for (visit, _, url) in &history.visits {
+    for (visit, url) in &visits {
         if url.0 == target {
             commands.entity(visit).despawn();
         }
@@ -314,42 +217,80 @@ fn broadcast_changed(
     }
 }
 
-fn publish_pages(
+fn populate_pages(
     mut pages: Query<
         (
-            Entity,
-            &mut HistoryPageState,
+            &HistoryPageState,
             &mut InfiniteQuerySubscription<HistoryFeed, Option<String>>,
             &mut InfinitePages<HistoryFeed, Vec<HistoryEntry>, usize>,
             &mut QueryPhase,
         ),
         ComponentChanged<HistoryPageState>,
     >,
-    history: HistoryQuery,
-    mut commands: WorldCommands,
+    urls: Query<(Entity, &PageMetadata, &VisitCount, &LastVisitedAt), With<Url>>,
+    visits: Query<(&CreatedAt, &VisitedUrl), With<Visit>>,
 ) {
     let now = vmux_ecs::UnixMillis::now().0;
     let page_size = HISTORY_PAGE_SIZE as usize;
-    for (entity, mut state, mut subscription, mut feed_pages, mut phase) in &mut pages {
-        if subscription.key != state.query {
-            subscription.key = state.query.clone();
+    for (state, mut subscription, mut feed_pages, mut phase) in &mut pages {
+        subscription.key.clone_from(&state.query);
+        let mut ordered = Vec::new();
+        if let Some(query) = state.query.as_deref() {
+            let q = query.to_lowercase();
+            let mut scored = Vec::new();
+            for (url_entity, metadata, count, last) in &urls {
+                let strength = if q.is_empty() {
+                    1.0
+                } else {
+                    let (u, t) = (metadata.url.to_lowercase(), metadata.title.to_lowercase());
+                    f32::from(u.contains(&q))
+                        + 2.0 * f32::from(u.starts_with(&q))
+                        + f32::from(t.contains(&q))
+                        + f32::from(t.starts_with(&q))
+                };
+                if strength > 0.0 {
+                    let age_hours = ((now - last.0).max(0) as f32) / 3_600_000.0;
+                    let score = count.0 as f32 * (1.0 / (1.0 + age_hours / 24.0)) * strength;
+                    scored.push((score, url_entity, last.0));
+                }
+            }
+            scored.sort_by(|a, b| b.0.partial_cmp(&a.0).unwrap_or(std::cmp::Ordering::Equal));
+            ordered.extend(scored.into_iter().map(|(_, entity, last)| (entity, last)));
+        } else {
+            for (created, visited) in &visits {
+                if urls.contains(visited.0) {
+                    ordered.push((visited.0, created.0));
+                }
+            }
+            ordered.sort_by_key(|(_, created)| std::cmp::Reverse(*created));
         }
-        let (entries, total) = history.collect(state.query.as_deref(), state.limit as usize, now);
+        let total = ordered.len();
+        ordered.truncate(state.limit as usize);
+        let mut entries = Vec::with_capacity(ordered.len());
+        for (url_entity, created) in ordered {
+            let Ok((_, metadata, count, last)) = urls.get(url_entity) else {
+                continue;
+            };
+            entries.push(HistoryEntry {
+                url_entity_bits: url_entity.to_bits(),
+                url: metadata.url.clone(),
+                title: metadata.title.clone(),
+                favicon_url: metadata.icon.favicon_url().to_string(),
+                visit_created_at: created,
+                visit_count: count.0,
+                last_visited_at: last.0,
+            });
+        }
         let has_next = total > entries.len();
         feed_pages.pages = entries
             .chunks(page_size)
             .map(<[HistoryEntry]>::to_vec)
             .collect();
-        feed_pages.page_cursors = feed_pages
-            .pages
-            .iter()
-            .enumerate()
-            .map(|(idx, chunk)| {
+        feed_pages.page_cursors = (0..feed_pages.pages.len())
+            .map(|idx| {
                 let start = idx * page_size;
-                let end = start + chunk.len();
-                let prev = (start > 0).then_some(start);
-                let next = (end < total).then_some(end);
-                (prev, next)
+                let end = (start + page_size).min(entries.len());
+                ((start > 0).then_some(start), (end < total).then_some(end))
             })
             .collect();
         feed_pages.prev_cursor = None;
@@ -360,9 +301,24 @@ fn publish_pages(
         feed_pages.fetched_at_ms = Some(now);
         feed_pages.revision = feed_pages.revision.saturating_add(1);
         *phase = QueryPhase::Ready;
+    }
+}
 
-        let paged = PagedListSnapshot::from((*phase, &*feed_pages));
-        let snapshot = crate::state::HistoryUiState {
+fn emit_pages(
+    mut pages: Query<
+        (
+            Entity,
+            &mut HistoryPageState,
+            &InfinitePages<HistoryFeed, Vec<HistoryEntry>, usize>,
+            &QueryPhase,
+        ),
+        ComponentChanged<HistoryPageState>,
+    >,
+    mut commands: WorldCommands,
+) {
+    for (entity, mut state, feed_pages, phase) in &mut pages {
+        let paged = PagedListSnapshot::from((*phase, feed_pages));
+        let snapshot = HistoryUiState {
             entries: paged.items,
             total_count: paged.total_hint.unwrap_or(0),
             has_more: paged.has_more,
@@ -372,25 +328,67 @@ fn publish_pages(
             clear_confirm_open: state.clear_confirm_open,
         };
         let state_ref = state.bypass_change_detection();
-        state_ref.has_more = paged.has_more;
-        state_ref.loading_more = false;
-        commands.trigger(
-            vmux_ecs::UiStateWrite::<crate::state::HistoryUiState>::from_event(entity, &snapshot),
-        );
+        (state_ref.has_more, state_ref.loading_more) = (paged.has_more, false);
+        commands.trigger(vmux_ecs::UiStateWrite::<HistoryUiState>::from_event(
+            entity, &snapshot,
+        ));
     }
 }
 
 fn suggestions_request(
     trigger: On<UiEvent<HistorySuggestionsRequest>>,
-    history: HistoryQuery,
+    urls: Query<(Entity, &PageMetadata, &VisitCount, &LastVisitedAt), With<Url>>,
     mut commands: WorldCommands,
 ) {
     let req = &trigger.event().payload;
-    let (entries, _) = history.collect(
-        Some(&req.query),
-        req.limit as usize,
-        vmux_ecs::UnixMillis::now().0,
-    );
+    let now = vmux_ecs::UnixMillis::now().0;
+    let query_lower = req.query.to_lowercase();
+    let mut scored = Vec::new();
+    for (url_entity, metadata, count, last) in &urls {
+        let strength = if query_lower.is_empty() {
+            1.0
+        } else {
+            let url_lower = metadata.url.to_lowercase();
+            let title_lower = metadata.title.to_lowercase();
+            let u = if url_lower.starts_with(&query_lower) {
+                3.0
+            } else if url_lower.contains(&query_lower) {
+                1.0
+            } else {
+                0.0
+            };
+            let t = if title_lower.starts_with(&query_lower) {
+                2.0
+            } else if title_lower.contains(&query_lower) {
+                1.0
+            } else {
+                0.0
+            };
+            u + t
+        };
+        if strength > 0.0 {
+            let age_hours = ((now - last.0).max(0) as f32) / 3_600_000.0;
+            let score = count.0 as f32 * (1.0 / (1.0 + age_hours / 24.0)) * strength;
+            scored.push((score, url_entity, last.0));
+        }
+    }
+    scored.sort_by(|a, b| b.0.partial_cmp(&a.0).unwrap_or(std::cmp::Ordering::Equal));
+    scored.truncate(req.limit as usize);
+    let mut entries = Vec::with_capacity(scored.len());
+    for (_, url_entity, created) in scored {
+        let Ok((_, metadata, count, last)) = urls.get(url_entity) else {
+            continue;
+        };
+        entries.push(HistoryEntry {
+            url_entity_bits: url_entity.to_bits(),
+            url: metadata.url.clone(),
+            title: metadata.title.clone(),
+            favicon_url: metadata.icon.favicon_url().to_string(),
+            visit_created_at: created,
+            visit_count: count.0,
+            last_visited_at: last.0,
+        });
+    }
     commands.trigger(vmux_ecs::UiStateWrite::<
         vmux_api::command_bar::CommandBarUiState,
     >::from_event(
