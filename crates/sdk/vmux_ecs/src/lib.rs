@@ -60,6 +60,7 @@ pub use feedback::{
 };
 #[cfg(all(feature = "ui", feature = "headless-host"))]
 pub use file_ui_state::{FileUiStateUpdates, FileUiStateWrite};
+pub use frame::{FrameSchedulePlugin, FrameSet};
 pub use generation::{
     AtGeneration, AtGenerationOps, Generation, GenerationOps, GenerationPlugin, GenerationSet,
     GlobalSequence, SequenceCounter, Stale,
@@ -187,6 +188,7 @@ mod external_identity;
 pub mod feedback;
 #[cfg(all(feature = "ui", feature = "headless-host"))]
 mod file_ui_state;
+mod frame;
 mod generation;
 #[cfg(all(host, feature = "headless-host"))]
 pub mod host_spawn;

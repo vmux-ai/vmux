@@ -33,13 +33,20 @@ impl<T: Send + Sync + 'static> Plugin for TaskPlugin<T> {
             Update,
             (bind_waker::<T>, collect::<T>, discard::<T>)
                 .chain()
-                .in_set(TaskSet::of::<T>()),
+                .in_set(TaskSet::of::<T>())
+                .in_set(TaskSet::all()),
         );
     }
 }
 
 #[vmux_macro::system_set(typed)]
 pub struct TaskSet(TypeId);
+
+impl TaskSet {
+    pub fn all() -> Self {
+        Self(TypeId::of::<Self>())
+    }
+}
 
 #[derive(Clone)]
 pub struct TaskState {

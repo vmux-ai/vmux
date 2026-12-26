@@ -37,7 +37,8 @@ pub struct UiIpcPlugin;
 
 impl Plugin for UiIpcPlugin {
     fn build(&self, app: &mut App) {
-        app.register_type::<UiEmitEvent>()
+        app.add_plugins(crate::FrameSchedulePlugin)
+            .register_type::<UiEmitEvent>()
             .register_type::<UiWireFormat>()
             .init_resource::<RegisteredUiPermissions>()
             .init_resource::<UiReceiveCursor>()
