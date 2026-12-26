@@ -2,7 +2,7 @@ use std::hash::{Hash, Hasher};
 
 use bevy::ecs::system::SystemParam;
 use bevy::prelude::*;
-use bevy_cef::prelude::*;
+use vmux_cef::prelude::*;
 use vmux_ecs::page::{HandlesPaneFontZoom, PageReady, PaneFontZoomChange, PaneFontZoomRequest};
 use vmux_ecs::{PipelinePlugin, PresentSet};
 use vmux_feature::settings::SettingsSaveRequest;

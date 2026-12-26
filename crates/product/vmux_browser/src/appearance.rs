@@ -1,7 +1,7 @@
 use bevy::ecs::system::{Commands, SystemParam};
 use bevy::prelude::*;
-use bevy_cef::core::prelude::WebviewCommittedNavigationEvent;
-use bevy_cef::prelude::*;
+use vmux_cef::core::prelude::WebviewCommittedNavigationEvent;
+use vmux_cef::prelude::*;
 use vmux_contract::overlay::WindowOverlay;
 use vmux_contract::{AppearanceState, ColorScheme, ResolvedColorScheme, ResolvedScheme};
 use vmux_ecs::page::PageReady;
@@ -144,7 +144,7 @@ fn reassert_color_scheme(
         return;
     };
 
-    browsers.set_color_scheme(theme.color_mode());
+    set_color_scheme(browsers, theme.color_mode());
 }
 
 fn webview_ready_send_theme(
@@ -165,14 +165,14 @@ fn webview_ready_send_theme(
         if let Ok(mut zoom) = zoom_q.get_mut(entity) {
             zoom.0 = 0.0;
         }
-        browsers.set_zoom_level(&entity, 0.0);
+        set_zoom_level(&browsers, &entity, 0.0);
     }
 }
 
 fn sync_to_cef(
     theme: BrowserTheme,
-    mut scheme: ResMut<CefColorScheme>,
-    mut accept_language_list: Option<ResMut<CefAcceptLanguageList>>,
+    mut schemes: Query<&mut CefColorScheme>,
+    mut accept_languages: Query<&mut CefAcceptLanguageList>,
     mut browsers: Option<NonSendMut<Browsers>>,
     ready: Query<Entity, With<PageReady>>,
     mut commands: Commands,
@@ -181,22 +181,25 @@ fn sync_to_cef(
         return;
     }
     let mode = theme.color_mode();
-    if scheme.0 != mode {
-        scheme.0 = mode;
+    for mut scheme in &mut schemes {
+        if scheme.0 != mode {
+            scheme.0 = mode;
+        }
     }
     let locale_tag = theme.locale_tag();
     let locale = Locale::requested(Some(&locale_tag));
     let next_accept_language_list = BrowserTheme::accept_language_list(&locale);
-    if accept_language_list
-        .as_deref()
-        .is_none_or(|current| current.0 != next_accept_language_list)
-    {
-        if let Some(current) = accept_language_list.as_deref_mut() {
+    let mut updated_lang = false;
+    for mut current in &mut accept_languages {
+        if current.0 != next_accept_language_list {
             current.0 = next_accept_language_list.clone();
+            updated_lang = true;
         }
-        if let Some(browsers) = browsers.as_deref_mut() {
-            browsers.set_accept_language_list(&next_accept_language_list);
-        }
+    }
+    if (updated_lang || accept_languages.is_empty())
+        && let Some(browsers) = browsers.as_deref_mut()
+    {
+        set_accept_language_list(browsers, &next_accept_language_list);
     }
     let payload = theme.theme();
     for entity in &ready {
@@ -209,7 +212,7 @@ mod appearance_bridge_tests {
     use super::BrowserTheme;
     use bevy::ecs::system::RunSystemOnce;
     use bevy::prelude::*;
-    use bevy_cef::prelude::CefColorMode;
+    use vmux_cef::prelude::CefColorMode;
     use vmux_contract::{AppearanceState, ColorScheme, ResolvedColorScheme, ResolvedScheme};
     use vmux_layout::settings::LayoutSettings;
     use vmux_ui::i18n::Locale;

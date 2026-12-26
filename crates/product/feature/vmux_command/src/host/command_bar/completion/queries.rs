@@ -1,11 +1,11 @@
 use bevy_app::prelude::*;
-use bevy_cef::prelude::Browsers;
 use bevy_ecs::prelude::*;
 use bevy_tasks::{IoTaskPool, Task};
 use std::path::{Path, PathBuf};
 use vmux_api::command_bar::{
     CommandBarUiState, PathCompleteRequest, PathCompleteResponse, PathEntry,
 };
+use vmux_cef::prelude::Browsers;
 use vmux_ecs::{JobWake, TaskPoll, UiStateWrite};
 
 use super::{

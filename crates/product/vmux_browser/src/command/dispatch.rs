@@ -4,9 +4,9 @@ use super::{
 };
 use bevy::ecs::system::SystemParam;
 use bevy::prelude::*;
-use bevy_cef::prelude::*;
 use vmux_api::VmuxRoute;
 use vmux_api::deep_link::DeepLinkIntent;
+use vmux_cef::prelude::*;
 use vmux_contract::terminal::Terminal;
 use vmux_ecs::event::DeepLinkReceived;
 use vmux_ecs::{
@@ -257,7 +257,7 @@ fn handle_navigation_requests(
 }
 
 fn stop_loading(request: On<StopLoadingRequested>, If(browsers): If<NonSend<Browsers>>) {
-    browsers.stop_loading_webview(&request.webview);
+    stop_loading_webview(&browsers, &request.webview);
 }
 
 fn on_deep_link(trigger: On<DeepLinkReceived>, mut open_requests: MessageWriter<OpenRequest>) {

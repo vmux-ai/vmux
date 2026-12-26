@@ -334,12 +334,8 @@ done
             std::fs::Permissions::from_mode(0o755),
         )
         .unwrap();
-        for name in [
-            "bevy_cef-0.5.2",
-            "bevy_cef_debug_render_process-0.5.2",
-            "bevy_window-0.20.1",
-        ] {
-            std::fs::create_dir_all(fixture.root.join("patches").join(name)).unwrap();
+        for dir in ["crates/sdk/vmux_cef", "patches/bevy_window-0.20.1"] {
+            std::fs::create_dir_all(fixture.root.join(dir)).unwrap();
         }
         let dist = fixture.root.join("crates/sdk/vmux_ui/dist");
         let mut stamp = String::new();

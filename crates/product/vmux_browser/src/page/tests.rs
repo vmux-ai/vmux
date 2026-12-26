@@ -1,7 +1,7 @@
 use super::resolve::{PageOpenTargetResolver, PageResolvePlugin, ResolvedOpenTarget};
 use super::*;
 use bevy::ecs::system::SystemState;
-use bevy_cef::core::prelude::WebviewRendererTerminatedEvent;
+use vmux_cef::core::prelude::WebviewRendererTerminatedEvent;
 use vmux_ecs::{PageOpenId, PageOpenTarget};
 use vmux_layout::{Browser, pane::Pane, presentation::Retiring, stack::Stack};
 
@@ -229,10 +229,10 @@ fn renderer_recovery_resets_after_a_stable_window() {
 
 #[test]
 fn exhausted_renderer_under_non_stack_parent_does_not_attach_error_page() {
-    let (tx, rx) = async_channel::unbounded();
+    let (tx, rx) = vmux_channel::ChannelSender::unbounded();
     let mut app = App::new();
     app.add_plugins((MinimalPlugins, vmux_ecs::time::TimePlugin, PagePlugin))
-        .insert_resource(WebviewRendererTerminatedReceiver(rx));
+        .insert_resource(WebviewRendererTerminatedReceiver(rx.0));
 
     let non_stack_parent = app.world_mut().spawn_empty().id();
     let webview = app
@@ -247,7 +247,7 @@ fn exhausted_renderer_under_non_stack_parent_does_not_attach_error_page() {
         .id();
 
     for _ in 0..4 {
-        tx.send_blocking(WebviewRendererTerminatedEvent {
+        tx.send(WebviewRendererTerminatedEvent {
             webview,
             status: 1,
             error_code: 9,

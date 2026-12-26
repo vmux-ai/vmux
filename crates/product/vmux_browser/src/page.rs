@@ -2,8 +2,8 @@ use attach::{ErrorPageAttachment, PageAttachPlugin};
 use bevy::ecs::relationship::Relationship;
 use bevy::ecs::system::SystemParam;
 use bevy::prelude::*;
-use bevy_cef::prelude::{RequestReload, WebviewRendererTerminatedReceiver};
 use resolve::PageResolvePlugin;
+use vmux_cef::prelude::{RequestReload, WebviewRendererTerminatedReceiver};
 use vmux_contract::store::PageRestore;
 use vmux_ecs::time::{Clock, Deadline, DeadlinePlugin};
 use vmux_ecs::{
@@ -117,7 +117,7 @@ fn recover_renderers(
         .as_deref()
         .map_or_else(std::time::Instant::now, |clock| clock.now());
     let mut terminated = bevy::ecs::entity::EntityHashMap::default();
-    while let Ok(event) = receiver.0.try_recv() {
+    while let Some(event) = receiver.0.try_recv() {
         terminated.insert(event.webview, event);
     }
     for (webview, event) in terminated {

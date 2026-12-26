@@ -1,8 +1,8 @@
 use bevy::ecs::system::Commands;
 use bevy::prelude::*;
 use bevy::window::Window;
-use bevy_cef::prelude::HostWindow;
-use bevy_cef::prelude::WebviewSource;
+use vmux_cef::prelude::HostWindow;
+use vmux_cef::prelude::WebviewSource;
 use vmux_contract::overlay::{OverlayShownInline, OverlayState, WindowOverlay};
 use vmux_ecs::UiEvent;
 use vmux_ecs::page::HostsPage;

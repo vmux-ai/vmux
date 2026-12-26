@@ -78,7 +78,7 @@ mod tests {
     use std::sync::mpsc;
     use std::time::{Duration, Instant};
 
-    use bevy_cef::prelude::Browsers;
+    use vmux_cef::prelude::Browsers;
     use vmux_ecs::watch::{FileWatchEvent, FileWatchEventKind, FileWatchReconciled, Watching};
     use vmux_test::{TestDriver, TestJobWake, TestTempDir};
 

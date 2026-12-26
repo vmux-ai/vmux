@@ -3,7 +3,7 @@ use bevy::window::{
     CompositeAlphaMode, ExitCondition, Monitor, MonitorSelection, PrimaryMonitor, PrimaryWindow,
     WindowPlugin as BevyWindowPlugin, WindowPosition, WindowResolution,
 };
-use bevy_cef::prelude::HostWindow;
+use vmux_cef::prelude::HostWindow;
 use vmux_contract::store::WorkspaceRestore;
 use vmux_ecs::WindowFullscreen;
 use vmux_layout::window::{

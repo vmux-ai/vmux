@@ -17,7 +17,7 @@ host = [
     "vmux_contract/host",
     "vmux_feature/page-binding",
     "dep:bevy_app",
-    "dep:bevy_cef",
+    "dep:vmux_cef",
     "dep:bevy_ecs",
     "dep:bevy_input",
     "dep:bevy_window",
@@ -32,7 +32,7 @@ path = "src/lib.rs"
 
 [dependencies]
 bevy_app = { workspace = true, optional = true }
-bevy_cef = { workspace = true, optional = true }
+vmux_cef = { workspace = true, optional = true }
 bevy_ecs = { workspace = true, optional = true }
 bevy_input = { workspace = true, optional = true }
 bevy_window = { workspace = true, optional = true }

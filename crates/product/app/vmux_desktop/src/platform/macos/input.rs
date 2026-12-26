@@ -4,12 +4,12 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::{Duration, Instant};
 
 use bevy::prelude::*;
-use bevy_cef::core::prelude::MessageLoopWakePolicy;
 use objc2::MainThreadMarker;
 use objc2::runtime::{AnyClass, NSObjectProtocol};
 use objc2_app_kit::{NSEvent, NSEventModifierFlags, NSEventPhase, NSEventType, NSWindow};
 use vmux_api::input::KeyModifiers;
 use vmux_browser::WindowedPageFrames;
+use vmux_cef::core::prelude::MessageLoopWake;
 use vmux_ecs::time::Clock;
 use vmux_input::{
     NativeWheelInput, PointerButtons, PointerInbox, PointerInput, WheelInbox, WheelPhase,
@@ -321,7 +321,7 @@ pub(super) struct InputMonitor {
     pub(super) pointer: PointerMonitor,
     pub(super) wheel: WheelHistoryScroll,
     pub(super) windows: WindowInputInbox,
-    pub(super) cef_wake_policy: MessageLoopWakePolicy,
+    pub(super) cef_wake_policy: MessageLoopWake,
     pub(super) wake: InputWake,
 }
 

@@ -3,8 +3,8 @@
 use std::time::{Duration, Instant};
 
 use bevy_app::App;
-use bevy_cef::prelude::Browsers;
 use vmux_api::editor::KeymapKind;
+use vmux_cef::prelude::Browsers;
 use vmux_editor::edit::buffer::TextBuffer;
 use vmux_editor::edit::document::{Carets, Revision};
 use vmux_editor::fold::{FoldRegion, FoldState};

@@ -1,9 +1,9 @@
 use crate::host::editor::EditReadOnly;
 use bevy_app::prelude::*;
 use bevy_app::prelude::{App, Plugin};
-use bevy_cef::prelude::Browsers;
 use bevy_ecs::prelude::*;
 use bevy_ecs::prelude::{Changed, Commands};
+use vmux_cef::prelude::Browsers;
 use vmux_ecs::event::{OutlineEvent, OutlineRow};
 
 use super::OutlineDirty;
@@ -165,8 +165,8 @@ fn clear_on_file_change(
 mod tests {
     use super::*;
     use crate::edit::highlight_cache::HighlightCache;
-    use bevy_cef::prelude::Browsers;
     use vmux_api::UiState;
+    use vmux_cef::prelude::Browsers;
     use vmux_ecs::event::{FileDocumentKind, FileMetaEvent, FileUiState};
 
     #[derive(Resource, Default)]

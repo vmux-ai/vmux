@@ -1,8 +1,8 @@
 use crate::settings::{SpaceConfig, SpaceKey, SpaceOverrides};
-use bevy_cef::core::prelude::CefEmbeddedHost;
-use bevy_cef::core::prelude::CefEmbeddedHosts;
 use bevy_ecs::system::RunSystemOnce;
 use bevy_window::PrimaryWindow;
+use vmux_cef::core::prelude::CefEmbeddedHost;
+use vmux_cef::core::prelude::CefEmbeddedHosts;
 use vmux_ecs::LastActivatedAt;
 use vmux_ecs::layout::TabLayoutSpawnRequest;
 use vmux_ecs::layout::space::CurrentSpace;

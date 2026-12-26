@@ -11,11 +11,11 @@ categories = ["gui", "development-tools"]
 
 [features]
 default = ["full"]
-conformance = ["bevy_cef/debug", "vmux_app/conformance"]
-dev = ["bevy_cef/debug"]
+conformance = ["vmux_cef/debug", "vmux_app/conformance"]
+dev = ["vmux_cef/debug"]
 dynamic-linking = ["bevy/dynamic_linking"]
 full = [
-    "bevy_cef/native-video-overlay",
+    "vmux_cef/native-video-overlay",
     "native-glass",
     "native-notifications",
     "recording",
@@ -37,7 +37,7 @@ path = "src/main.rs"
 
 [dependencies]
 bevy = { workspace = true }
-bevy_cef = { workspace = true }
+vmux_cef = { workspace = true }
 serde = { workspace = true }
 tokio = { workspace = true }
 url = { workspace = true }

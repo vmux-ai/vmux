@@ -1,7 +1,7 @@
 use std::sync::Arc;
 
 use bevy::prelude::*;
-use bevy_cef::prelude::CustomSchemeProxy;
+use vmux_cef::prelude::CustomSchemeProxy;
 
 use favicon::{FaviconProxyEnvelope, FaviconProxyPlugin, FaviconProxySender};
 use map_tile::{MapTileProxyEnvelope, MapTileProxyPlugin, MapTileProxySender};

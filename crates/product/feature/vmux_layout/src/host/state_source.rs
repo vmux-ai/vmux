@@ -1,7 +1,7 @@
 use bevy::ecs::system::SystemParam;
 use bevy::prelude::*;
-use bevy_cef::prelude::Browsers;
 use vmux_api::bookmark::BookmarkStateEvent;
+use vmux_cef::prelude::Browsers;
 pub use vmux_ecs::layout::{LayoutGeometryRevision, ProjectionReceipt, StateRevision};
 use vmux_ecs::page::PageReady;
 use vmux_ecs::ui::UiIpcReady;
@@ -215,7 +215,7 @@ impl<T: Send + Sync + 'static> LayoutProjection<'_, '_, T> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use bevy_cef::prelude::HostWindow;
+    use vmux_cef::prelude::HostWindow;
     use vmux_ecs::LastActivatedAt;
     use vmux_ecs::{Active, UiStateWrite};
 

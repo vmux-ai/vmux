@@ -7,9 +7,9 @@ use vmux_flex::prelude::LayoutSystems;
 
 use bevy::prelude::*;
 use bevy::winit::WINIT_WINDOWS;
-use bevy_cef::prelude::{Browsers, CefPlugin};
 use objc2_app_kit::{NSView, NSWindow};
 use raw_window_handle::{HasWindowHandle, RawWindowHandle};
+use vmux_cef::prelude::{Browsers, CefPlugin, windowed_view_matches_window};
 use vmux_ecs::PageOpenSet;
 use vmux_page::{WryWebViewPlugin, WryWebViewSet};
 
@@ -91,7 +91,7 @@ impl BrowserPlatform for Host {
         plugin.os_crypt_key_provider = Some(|| {
             let key = vmux_ecs::profile::safe_storage::SafeStorage::browser_key()
                 .map_err(|error| error.to_string())?;
-            Ok(bevy_cef::CefOsCryptKey::new(*key.as_bytes()))
+            Ok(vmux_cef::CefOsCryptKey::new(*key.as_bytes()))
         });
         plugin
     }
@@ -120,7 +120,7 @@ impl BrowserPlatform for Host {
                 return false;
             };
             let identity = (&*window as *const NSWindow) as isize;
-            browsers.windowed_view_matches_window(&owner, identity)
+            windowed_view_matches_window(browsers, &owner, identity)
         })
     }
 

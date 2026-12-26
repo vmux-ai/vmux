@@ -1,7 +1,7 @@
 use bevy::ecs::schedule::Schedules;
 use bevy::prelude::{App, Commands, IntoScheduleConfigs, MinimalPlugins, Update};
 use bevy::prelude::{Entity, Query, With};
-use bevy_cef::core::prelude::{BinIpcEpoch, BinIpcNavigationRevision};
+use vmux_cef::core::prelude::{BinIpcEpoch, BinIpcNavigationRevision};
 use vmux_layout::presentation::Layer as PresentationLayer;
 use vmux_page::{PagePlacement, SiblingOrder};
 
@@ -458,7 +458,7 @@ fn tab_transition_keeps_the_retained_surface_in_front() {
 
 #[test]
 fn a_navigated_page_emits_from_its_new_url() {
-    let (tx, rx) = async_channel::bounded(1);
+    let (tx, rx) = vmux_channel::ChannelSender::bounded(1);
     let metadata = PageMetadataMailbox::default();
     let outbox = vmux_page::Outbox::from(PageOutbox {
         bin_ipc: tx,
@@ -477,7 +477,7 @@ fn a_navigated_page_emits_from_its_new_url() {
     outbox.set_page("vmux://sessions/claude");
     outbox.send("event", &[1, 2, 3], 7, 9).unwrap();
 
-    let emitted = rx.recv_blocking().unwrap();
+    let emitted = rx.try_recv().unwrap();
     assert_eq!(emitted.page_url, "vmux://sessions/claude");
     assert_eq!(emitted.surface_generation, Some(3));
     assert_eq!(emitted.navigation_revision, Some(7));
@@ -510,7 +510,7 @@ fn document_title_updates_an_internal_page_without_replacing_its_icon() {
         ))
         .id();
     let outbox = vmux_page::Outbox::from(PageOutbox {
-        bin_ipc: async_channel::unbounded().0,
+        bin_ipc: vmux_channel::ChannelSender::unbounded().0,
         webview: page,
         generation: 4,
         page_url: std::rc::Rc::new(std::cell::RefCell::new("vmux://history/".to_string())),

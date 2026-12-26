@@ -1,13 +1,14 @@
-use bevy_cef::prelude::Browsers;
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
 use bevy_app::prelude::*;
 use bevy_app::prelude::{App, Plugin};
-use bevy_cef::prelude::set_media_allowlist;
 use bevy_ecs::prelude::*;
 use bevy_ecs::prelude::{Commands, Entity};
 use vmux_api::media::MediaKind;
+use vmux_cef::prelude::{
+    Browsers, MediaAllowlistPermissions, attach_media_overlay, set_media_overlay,
+};
 use vmux_ecs::event::{
     FileMediaEvent, FileOpenExternalRequest, FilePreviewItem, FilePreviewRequest, FilePreviewState,
     FileThumbnail, FileVideoRect, PreviewKind,
@@ -101,7 +102,14 @@ type ReadyMedia = (
     With<vmux_ecs::page::PageReady>,
 );
 
-fn sync_allowlist(media: Query<&FileView, With<FileMedia>>, dirs: Query<&FileDir>) {
+fn sync_allowlist(
+    media: Query<&FileView, With<FileMedia>>,
+    dirs: Query<&FileDir>,
+    mut allowlist: Option<ResMut<MediaAllowlistPermissions>>,
+) {
+    let Some(allowlist) = allowlist.as_deref_mut() else {
+        return;
+    };
     let mut paths: std::collections::HashSet<PathBuf> =
         media.iter().map(|file| file.path.clone()).collect();
     for dir in &dirs {
@@ -109,7 +117,7 @@ fn sync_allowlist(media: Query<&FileView, With<FileMedia>>, dirs: Query<&FileDir
             paths.insert(PathBuf::from(&entry.path));
         }
     }
-    set_media_allowlist(paths);
+    allowlist.replace_all(paths);
 }
 
 fn send_initial(
@@ -147,7 +155,7 @@ fn attach_video_overlays(
         if !browsers.has_browser(entity) {
             continue;
         }
-        browsers.attach_media_overlay(&entity, &file.path.to_string_lossy());
+        attach_media_overlay(&browsers, &entity, &file.path.to_string_lossy());
     }
 }
 
@@ -178,7 +186,12 @@ fn file_video_rect(
     if !allowed {
         return;
     }
-    browsers.set_media_overlay(&entity, &rect.path, (rect.x, rect.y, rect.w, rect.h));
+    set_media_overlay(
+        browsers,
+        &entity,
+        &rect.path,
+        (rect.x, rect.y, rect.w, rect.h),
+    );
 }
 
 fn detach_video_overlay<T: Component>(removed: On<Remove<T>>, browsers: Option<NonSend<Browsers>>) {

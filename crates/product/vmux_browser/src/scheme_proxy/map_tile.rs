@@ -3,7 +3,7 @@ use std::time::Duration;
 
 use async_channel::{Receiver, Sender};
 use bevy::prelude::*;
-use bevy_cef::core::prelude::{CefResponse, Responser};
+use vmux_cef::core::prelude::{CefResponse, Responser};
 use vmux_ecs::JobWake;
 use vmux_ecs::profile::{ProfilePaths, SessionEnvironment};
 use vmux_http::client::{HttpClient, HttpClientConfig, HttpClientRequest};
@@ -198,7 +198,7 @@ impl MapTileProxyEnvelope {
                 .into_inner()
                 .responser
                 .0
-                .send_blocking(MapTileRequest::png_response(TRANSPARENT_PNG.to_vec()));
+                .send(MapTileRequest::png_response(TRANSPARENT_PNG.to_vec()));
         }
     }
 
@@ -211,7 +211,7 @@ impl MapTileProxyEnvelope {
             Ok(None) => false,
             Err(error) => {
                 bevy::log::error!("map tile asset rejected url={url}: {error}");
-                let _ = responser.0.send_blocking(CefResponse {
+                let _ = responser.0.send(CefResponse {
                     mime_type: "text/plain".to_string(),
                     status_code: 400,
                     data: error.as_bytes().to_vec(),
@@ -244,7 +244,7 @@ fn drain(
             let _ = envelope
                 .responser
                 .0
-                .send_blocking(MapTileRequest::png_response(TRANSPARENT_PNG.to_vec()));
+                .send(MapTileRequest::png_response(TRANSPARENT_PNG.to_vec()));
         }
     }
 }
@@ -257,10 +257,7 @@ fn complete(mut in_flight: Populated<(Entity, &mut MapTileInFlight)>, mut comman
             None if entry.task.is_finished() => TRANSPARENT_PNG.to_vec(),
             None => continue,
         };
-        let _ = entry
-            .responser
-            .0
-            .send_blocking(MapTileRequest::png_response(bytes));
+        let _ = entry.responser.0.send(MapTileRequest::png_response(bytes));
         commands.entity(entity).despawn();
     }
 }
@@ -305,20 +302,22 @@ mod tests {
         app.add_plugins(MapTileProxyPlugin);
         app.world_mut().resource_mut::<MapTileProxyRuntime>().client = None;
         let sender = app.world().resource::<MapTileProxySender>().clone();
-        let (tx, rx) = async_channel::bounded(1);
+        let (tx, rx) = vmux_channel::ChannelSender::bounded(1);
         assert!(MapTileProxyEnvelope::handle_cef(
             "vmux://map/tiles/light/18/262143/262143.png",
             Responser(tx),
             &sender,
         ));
+        let mut response = None;
         for _ in 0..200 {
             app.update();
-            if !rx.is_empty() {
+            if let Some(received) = rx.try_recv() {
+                response = Some(received);
                 break;
             }
             std::thread::sleep(Duration::from_millis(5));
         }
-        let response = rx.try_recv().unwrap();
+        let response = response.unwrap();
         assert_eq!(response.status_code, 200);
         assert_eq!(response.mime_type, "image/png");
         assert_eq!(response.data, TRANSPARENT_PNG);

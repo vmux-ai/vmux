@@ -4,7 +4,7 @@ use super::reporting::DiagnosticsPlugin;
 use super::*;
 use crate::EditorSettings;
 use crate::lsp::PathDiagnostics;
-use bevy_cef::prelude::Browsers;
+use vmux_cef::prelude::Browsers;
 use vmux_ecs::OperationBundle;
 use vmux_ecs::event::FileLine;
 use vmux_ecs::event::StyledSpan;

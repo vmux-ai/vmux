@@ -1,8 +1,8 @@
 use bevy::prelude::*;
-use bevy_cef::core::prelude::WebviewCommittedNavigationEvent;
-use bevy_cef::prelude::{
+use vmux_cef::core::prelude::WebviewCommittedNavigationEvent;
+use vmux_cef::prelude::{
     Browsers, CefConsoleReceiver, CefEvalResultEvent, CefEvalResultReceiver, CefNetworkReceiver,
-    SnapshotResult,
+    SnapshotResult, evaluate_js_with_result, request_snapshot,
 };
 
 use crate::page_backend::{
@@ -170,7 +170,7 @@ fn dispatch_snapshots(
         if dispatched.claimed.contains(&request.request_id) {
             continue;
         }
-        if cef_browsers.request_snapshot(&request.webview, &request.request_id) {
+        if request_snapshot(&cef_browsers, &request.webview, &request.request_id) {
             dispatched.claimed.insert(request.request_id.clone());
             commands.spawn((
                 ChildOf(request.webview),
@@ -198,7 +198,8 @@ fn dispatch_evals(
             "(async()=>{{const __v=(\n{}\n);return typeof __v==='function'?await __v():await __v;}})()",
             request.expression
         );
-        if let Some(message_id) = cef_browsers.evaluate_js_with_result(&request.webview, &wrapped) {
+        if let Some(message_id) = evaluate_js_with_result(&cef_browsers, &request.webview, &wrapped)
+        {
             dispatched.claimed.insert(request.request_id.clone());
             commands.spawn((
                 ChildOf(request.webview),
@@ -244,7 +245,7 @@ fn drain_evals(
     mut completed: MessageWriter<PageEvalCompleted>,
     mut commands: Commands,
 ) {
-    while let Ok(event) = receiver.0.try_recv() {
+    while let Some(event) = receiver.0.try_recv() {
         let Some((entity, item)) = pending
             .iter()
             .find(|(_, item)| item.webview == event.webview && item.message_id == event.message_id)
@@ -261,7 +262,7 @@ fn drain_console(
     If(receiver): If<Res<CefConsoleReceiver>>,
     mut recorded: MessageWriter<PageConsoleRecorded>,
 ) {
-    while let Ok(event) = receiver.0.try_recv() {
+    while let Some(event) = receiver.0.try_recv() {
         recorded.write(PageConsoleRecorded {
             webview: event.webview,
             level: event.level,
@@ -274,7 +275,7 @@ fn drain_network(
     If(receiver): If<Res<CefNetworkReceiver>>,
     mut recorded: MessageWriter<PageNetworkRecorded>,
 ) {
-    while let Ok(event) = receiver.0.try_recv() {
+    while let Some(event) = receiver.0.try_recv() {
         recorded.write(PageNetworkRecorded {
             webview: event.webview,
             url: event.url,

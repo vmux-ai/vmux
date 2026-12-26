@@ -4,13 +4,13 @@ use bevy::ecs::prelude::{
     Populated, Query, Remove, Res, SystemSet, With, World,
 };
 use bevy::ecs::schedule::ApplyDeferred;
-use bevy_cef::prelude::{
-    BinHostEmitEvent, BinIpcBlocked, BinIpcEpoch, BinIpcEventRawBuffer, BinIpcNavigationRevision,
-    BinIpcSurfaceGeneration, Browsers, UiEventSystems,
-};
 #[cfg(test)]
 use vmux_api::BinEvent;
 use vmux_api::address::PageAddressRequest;
+use vmux_cef::prelude::{
+    BinHostEmitEvent, BinIpcBlocked, BinIpcEpoch, BinIpcEventRawChannel, BinIpcNavigationRevision,
+    BinIpcSurfaceGeneration, Browsers, UiEventSystems, bin_ipc_context,
+};
 #[cfg(test)]
 use vmux_ecs::UiIpcPlugin;
 use vmux_ecs::page::PageActivated;
@@ -57,7 +57,7 @@ impl Plugin for CefUiBridgePlugin {
 }
 
 fn forward_inbound(
-    If(buffer): If<Res<BinIpcEventRawBuffer>>,
+    If(buffer): If<Res<BinIpcEventRawChannel>>,
     mut raw_events: MessageWriter<UiReceiveRaw>,
 ) {
     for event in &buffer.0 {
@@ -168,7 +168,7 @@ fn sync_authority(
     {
         let (live_gen, live_rev, live_epoch) = browsers
             .as_ref()
-            .and_then(|browsers| browsers.bin_ipc_context(&entity))
+            .and_then(|browsers| bin_ipc_context(browsers, &entity))
             .unwrap_or((bin_gen.0, bin_rev.0, bin_epoch.0));
         if cur_gen.is_none_or(|value| value.0 != live_gen)
             || cur_rev.is_none_or(|value| value.0 != live_rev)
@@ -199,8 +199,8 @@ fn sync_authority(
 #[cfg(test)]
 mod tests {
     use bevy::ecs::prelude::{ResMut, Resource};
-    use bevy_cef::core::prelude::BinIpcEventRaw;
     use vmux_api::{UiEventPermissions, UiStateFrame};
+    use vmux_cef::core::prelude::BinIpcEventRaw;
     use vmux_ecs::{PageMetadata, UiPlugin, UiStateWrite};
 
     use super::*;
@@ -268,7 +268,7 @@ mod tests {
                 .unwrap()
                 .into_vec()
         };
-        app.insert_resource(BinIpcEventRawBuffer(vec![
+        app.insert_resource(BinIpcEventRawChannel(vec![
             BinIpcEventRaw {
                 webview: page,
                 page_url: "git:///repo".into(),
@@ -301,7 +301,7 @@ mod tests {
         assert_eq!(app.world().resource::<Received>().0, vec![11]);
 
         app.world_mut().entity_mut(page).insert(BinIpcBlocked);
-        app.world_mut().resource_mut::<BinIpcEventRawBuffer>().0 = vec![BinIpcEventRaw {
+        app.world_mut().resource_mut::<BinIpcEventRawChannel>().0 = vec![BinIpcEventRaw {
             webview: page,
             page_url: "git:///repo".into(),
             surface_generation: Some(2),

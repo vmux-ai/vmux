@@ -733,7 +733,8 @@ impl Inventory {
         }
         path.starts_with("crates/sdk/vmux_macro/src/")
             || path.starts_with("patches/cargo-packager/")
-            || path == "patches/bevy_cef_debug_render_process-0.5.2/src/main.rs"
+            || (path == "patches/bevy_cef_debug_render_process-0.5.2/src/main.rs"
+                || path == "crates/sdk/vmux_cef/src/bin/render_process.rs")
                 && matches!(entry.kind, Kind::Function)
                 && entry.name == "main"
             || matches!(path, "scripts/ui_build.rs" | "scripts/ui_stylesheet.rs")

@@ -1,10 +1,10 @@
 use crate::webstore::ChromeWebStore;
 use crate::{ExtensionInstallCompleted, ExtensionInstallRequest, OpenManagerRequest};
 use bevy::prelude::*;
-use bevy_cef::prelude::{
+use vmux_api::extension::ExtBrowseStoreRequest;
+use vmux_cef::prelude::{
     Browsers, CefTransitionCore, JsEmitEventPlugin, Receive, WebviewCommittedNavigationEvent,
 };
-use vmux_api::extension::ExtBrowseStoreRequest;
 use vmux_ecs::{PipelinePlugin, PresentSet, UiEvent, UiIpcEventPlugin};
 
 use super::super::template::Template;

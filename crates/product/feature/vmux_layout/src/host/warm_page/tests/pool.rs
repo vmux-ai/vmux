@@ -3,7 +3,7 @@ use std::time::Duration;
 use bevy::ecs::system::RunSystemOnce;
 use bevy::prelude::*;
 use bevy::time::{TimeUpdateStrategy, Virtual};
-use bevy_cef::prelude::HostWindow;
+use vmux_cef::prelude::HostWindow;
 use vmux_ecs::page::{HostsPage, PageReady, PrewarmPage};
 use vmux_ecs::{PageNavigation, PageOpenHandled, PageOpenId, PageOpenSet, PageOpenTask};
 

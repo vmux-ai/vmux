@@ -5,8 +5,8 @@ use crate::{
     tab::Tab,
 };
 use bevy::{ecs::message::Messages, window::PrimaryWindow};
-use bevy_cef::prelude::HostWindow;
 use vmux_api::open_target::PaneDirection;
+use vmux_cef::prelude::HostWindow;
 use vmux_ecs::PointerSet;
 use vmux_ecs::input::{
     PointerButtons, PointerCapture, PointerInput, PointerState, PointerTransition, PointerUpdated,

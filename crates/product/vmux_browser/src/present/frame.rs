@@ -1,5 +1,5 @@
 use bevy::prelude::*;
-use bevy_cef::prelude::Browsers;
+use vmux_cef::prelude::{Browsers, set_windowed_interactive};
 use vmux_flex::prelude::{ComputedNode, Visibility};
 use vmux_layout::active_pane::ActiveStack;
 use vmux_layout::settings::LayoutSettings;
@@ -196,7 +196,7 @@ impl Command for SyncWindowedInteractivity {
             return;
         }
         if let Some(browsers) = world.get_non_send::<Browsers>() {
-            browsers.set_windowed_interactive(&self.entity, self.interactive);
+            set_windowed_interactive(browsers, &self.entity, self.interactive);
         }
         if let Ok(mut entity) = world.get_entity_mut(self.entity) {
             entity.insert(next);

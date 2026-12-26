@@ -1,11 +1,11 @@
 use std::path::Path;
 
 use bevy_app::prelude::*;
-use bevy_cef::prelude::Browsers;
 use bevy_ecs::prelude::*;
 use bevy_ecs::system::SystemParam;
 use vmux_api::layout::{TabBoundary, TabBoundaryState, WorkspaceBranch};
 use vmux_api::space::{ProjectRow, ProjectRowKind};
+use vmux_cef::prelude::Browsers;
 use vmux_ecs::layout::projection::ProjectProjection;
 use vmux_ecs::layout::stack::FocusedStack;
 use vmux_ecs::layout::surface::LayoutCef;

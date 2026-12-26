@@ -3,10 +3,10 @@ use bevy::{
     prelude::*,
     window::{CursorIcon, Window},
 };
-use bevy_cef::prelude::HostWindow;
 use command::CommandResizePlugin;
 use moonshine_save::prelude::*;
 use pointer::PointerResizePlugin;
+use vmux_cef::prelude::HostWindow;
 use vmux_contract::store::WorkspaceStoredPlugin;
 use vmux_flex::prelude::*;
 

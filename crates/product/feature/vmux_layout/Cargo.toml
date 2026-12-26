@@ -34,7 +34,7 @@ host = [
     "vmux_contract/host",
     "dep:bevy",
     "dep:bevy_asset",
-    "dep:bevy_cef",
+    "dep:vmux_cef",
     "dep:libc",
     "dep:raw-window-handle",
     "dep:ron",
@@ -50,7 +50,7 @@ vmux_feature = { version = "=0.0.35", path = "../../../sdk/vmux_feature", defaul
 bevy = { workspace = true, optional = true }
 bevy_app.workspace = true
 bevy_asset = { workspace = true, optional = true }
-bevy_cef = { workspace = true, optional = true }
+vmux_cef = { workspace = true, optional = true }
 bevy_ecs.workspace = true
 bevy_math.workspace = true
 bevy_reflect.workspace = true

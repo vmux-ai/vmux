@@ -1,7 +1,7 @@
 use bevy::ecs::system::SystemParam;
 use bevy::prelude::*;
-use bevy_cef::prelude::HostWindow;
 use vmux_api::bookmark::SmartBookmarkFolder;
+use vmux_cef::prelude::HostWindow;
 use vmux_ecs::LastActivatedAt;
 use vmux_ecs::notify::AgentDoneUnseen;
 use vmux_ecs::page::{HostHistory, PageReady};

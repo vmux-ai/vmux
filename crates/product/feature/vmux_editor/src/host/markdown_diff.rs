@@ -1,6 +1,6 @@
-use bevy_cef::prelude::Browsers;
 use std::hash::{Hash, Hasher};
 use std::path::PathBuf;
+use vmux_cef::prelude::Browsers;
 
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;

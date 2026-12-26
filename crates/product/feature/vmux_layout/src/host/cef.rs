@@ -1,9 +1,9 @@
 use bevy::prelude::Changed;
 use bevy::prelude::*;
-use bevy_cef::core::prelude::WebviewCefStateEvent;
-use bevy_cef::prelude::*;
 use vmux_api::PageIcon;
 use vmux_api::VmuxRoute;
+use vmux_cef::core::prelude::WebviewCefStateEvent;
+use vmux_cef::prelude::*;
 use vmux_ecs::launcher::RendersLauncherPanel;
 pub use vmux_ecs::layout::surface::{
     Browser, HostedPageBundle, HostedSurface, LayoutCef, Loading, NavigationState, ReloadRevision,
@@ -138,7 +138,7 @@ fn apply_state_from_webview(
     mut browser_meta: Query<&mut PageMetadata>,
     manifests: Query<&PageManifest>,
 ) {
-    while let Ok(ev) = cef_rx.0.try_recv() {
+    while let Some(ev) = cef_rx.0.try_recv() {
         let Ok(mut meta) = browser_meta.get_mut(ev.webview) else {
             continue;
         };
@@ -213,7 +213,7 @@ impl BrowserBundle {
                 icon: PageIcon::None,
                 bg_color: None,
             },
-            source: WebviewSource::new(url),
+            source: WebviewSource::from(url),
             resolved_uri: ResolvedWebviewUri(url.to_string()),
             size: WebviewSize(Vec2::new(1280.0, 720.0)),
             transform: Transform::default(),

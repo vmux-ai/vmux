@@ -5,9 +5,9 @@ use crate::input::RecentBrowserInteraction;
 use bevy::ecs::relationship::Relationship;
 use bevy::ecs::system::Commands;
 use bevy::prelude::*;
-use bevy_cef::core::prelude::WebviewCommittedNavigationEvent;
-use bevy_cef::prelude::WebviewCommittedNavigationReceiver;
 use vmux_api::protocol::{AgentPayload, AgentRequest, AgentRequestId};
+use vmux_cef::core::prelude::WebviewCommittedNavigationEvent;
+use vmux_cef::prelude::{RequestNavigate, WebviewCommittedNavigationReceiver};
 use vmux_contract::agent::{AgentRequestInput, CommandOrigin};
 use vmux_contract::terminal::Terminal;
 use vmux_ecs::{
@@ -21,7 +21,6 @@ use vmux_layout::settings::{
     FocusRingSettings, LayoutSettings, PaneSettings, SideSheetSettings, WindowSettings,
 };
 
-use bevy_cef::prelude::RequestNavigate;
 use vmux_test::TestCorePlugins;
 
 fn test_layout_settings() -> LayoutSettings {
@@ -63,7 +62,7 @@ impl Plugin for ConsumerPlugin {
             crate::host::AgentBrowserPlugin,
         ))
         .insert_resource(WebviewCommittedNavigationReceiver(
-            async_channel::unbounded().1,
+            vmux_channel::ChannelSender::unbounded().1.0,
         ))
         .add_message::<vmux_ecs::event::HistoryOpenIntent>()
         .add_message::<vmux_ecs::page::HostHistoryStep>()

@@ -2,8 +2,8 @@ use std::time::{Duration, Instant};
 
 use bevy::prelude::*;
 use bevy::window::PrimaryWindow;
-use bevy_cef::prelude::{Browsers, HostWindow};
 use vmux_api::input::KeyStroke;
+use vmux_cef::prelude::{Browsers, HostWindow};
 use vmux_contract::ArchivedPage;
 use vmux_ecs::event::{FileResizeEvent, FileUiState};
 use vmux_ecs::{PageMetadata, UiState};

@@ -1,7 +1,7 @@
 use bevy_app::prelude::*;
-use bevy_cef::prelude::WebviewSource;
 use bevy_ecs::prelude::*;
 use vmux_api::input::{KeyClaimsUiState, KeyContextRequest};
+use vmux_cef::prelude::WebviewSource;
 use vmux_ecs::page::HostsPage;
 use vmux_ecs::{UiEvent, UiState, UiStatePlugin, UiStateWrite};
 use vmux_feature::command::{KeyContext, Keymap};
@@ -69,9 +69,9 @@ fn publish(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use bevy_cef::prelude::Browsers;
     use bevy_input::keyboard::KeyCode;
     use vmux_api::{BinEvent, UiState as UiStateContract, UiStateFrame};
+    use vmux_cef::prelude::Browsers;
     use vmux_feature::command::{Binding, KeyCombo, Modifiers, Shortcut, Source, When};
 
     #[derive(Resource, Default)]
@@ -195,7 +195,7 @@ mod tests {
         fn page(app: &mut App) -> Entity {
             let entity = app
                 .world_mut()
-                .spawn((WebviewSource::new("about:blank"), Self::identity()))
+                .spawn((WebviewSource::from("about:blank"), Self::identity()))
                 .id();
             app.world_mut()
                 .non_send_mut::<Browsers>()

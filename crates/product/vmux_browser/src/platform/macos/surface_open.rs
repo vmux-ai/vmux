@@ -5,10 +5,10 @@ use bevy::ecs::world::EntityRef;
 use bevy::prelude::*;
 use bevy::window::PrimaryWindow;
 use bevy::winit::{EventLoopProxyWrapper, WINIT_WINDOWS};
-use bevy_cef::core::prelude::{
+use vmux_cef::core::prelude::{
     BinIpcEpoch, BinIpcNavigationRevision, BinIpcSurfaceGeneration, Browsers,
 };
-use bevy_cef::prelude::HostWindow;
+use vmux_cef::prelude::HostWindow;
 use vmux_contract::ResolvedColorScheme;
 use vmux_ecs::PageMetadata;
 use vmux_ecs::page::PageReady;

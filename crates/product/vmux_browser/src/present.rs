@@ -1,8 +1,6 @@
 use crate::host::LayoutPointerCapture;
 use bevy::ecs::relationship::Relationship;
 use bevy::prelude::*;
-use bevy_cef::prelude::HostWindow;
-use bevy_cef::prelude::{BinIpcSurfaceGeneration, Browsers, WebviewSource, WebviewWindowed};
 use command_bar::CommandBarPresentationPlugin;
 pub(crate) use command_bar::CommandBarWindowedFrame;
 pub(crate) use frame::{AllCorners, FocusRing, PaneFrame, WindowedFrameRect};
@@ -12,6 +10,11 @@ use frame::{
 };
 use layout::LayoutPresentationPlugin;
 pub(crate) use layout::WindowFrameQueries;
+use vmux_cef::prelude::{
+    BinIpcSurfaceGeneration, Browsers, HostWindow, WebviewSource, WebviewWindowed, set_agent_badge,
+    set_osr_hidden, set_osr_not_hidden, set_windowed_corner_cover, set_windowed_corner_radius,
+    set_windowed_focus_ring, set_windowed_frame, set_windowed_z_position,
+};
 use vmux_command::CommandBarPanelActive;
 use vmux_contract::bookmark::{BookmarkContextMenuActive, BookmarkTextInputActive};
 use vmux_contract::overlay::WindowOverlay;
@@ -201,7 +204,8 @@ impl VisibleWindowedFrameApplier<'_, '_> {
             frame.height.round() as i32,
             scale.to_bits(),
         );
-        self.browsers.set_windowed_frame(
+        set_windowed_frame(
+            &self.browsers,
             &entity,
             frame.left,
             frame.top,
@@ -216,7 +220,7 @@ impl VisibleWindowedFrameApplier<'_, '_> {
             .queue(SyncWindowedInteractivity::from((item, !blocked)));
         let z =
             HiddenWebviewSizing::z_position(window_capturing || item.transitioning, presentation);
-        self.browsers.set_windowed_z_position(&entity, z);
+        set_windowed_z_position(&self.browsers, &entity, z);
         let all_corners = WindowedFrameRect::all_corners(layout_hidden, visible_pane_count);
         let radius = self
             .settings
@@ -224,10 +228,8 @@ impl VisibleWindowedFrameApplier<'_, '_> {
             .next()
             .map_or(LayoutSettings::default().radius, |settings| settings.radius)
             * scale;
-        self.browsers
-            .set_windowed_corner_radius(&entity, radius, scale, all_corners);
-        self.browsers
-            .set_windowed_focus_ring(&entity, ring.width, scale, ring.rgb);
+        set_windowed_corner_radius(&self.browsers, &entity, radius, scale, all_corners);
+        set_windowed_focus_ring(&self.browsers, &entity, ring.width, scale, ring.rgb);
         let mut cmds = self.commands.entity(entity);
         cmds.insert((
             logical,
@@ -237,10 +239,11 @@ impl VisibleWindowedFrameApplier<'_, '_> {
             },
             AllCorners(all_corners),
         ));
-        self.browsers.set_agent_badge(&entity, scale, None);
+        set_agent_badge(&self.browsers, &entity, scale, None);
         let bg = self.clear_colors.single().copied().unwrap_or_default();
         let c = bg.0.to_srgba();
-        self.browsers.set_windowed_corner_cover(
+        set_windowed_corner_cover(
+            &self.browsers,
             &entity,
             radius,
             scale,
@@ -458,9 +461,9 @@ fn show_infrastructure(
 ) {
     for (entity, visibility) in &webviews {
         if matches!(visibility, Visibility::Hidden) {
-            browsers.set_osr_hidden(&entity);
+            set_osr_hidden(&browsers, &entity);
         } else {
-            browsers.set_osr_not_hidden(&entity);
+            set_osr_not_hidden(&browsers, &entity);
         }
     }
 }

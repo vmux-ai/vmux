@@ -231,8 +231,8 @@ impl DirectoryPath<'_> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use bevy_cef::prelude::Browsers;
     use std::fs;
+    use vmux_cef::prelude::Browsers;
     use vmux_ecs::{AsyncTask, TaskOutcome, TaskToken};
 
     struct BreadcrumbFixture {

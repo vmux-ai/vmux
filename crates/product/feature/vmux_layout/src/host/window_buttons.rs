@@ -87,7 +87,7 @@ fn apply_visibility(
 mod tests {
     use super::*;
     use bevy::ecs::message::{MessageCursor, Messages};
-    use bevy_cef::prelude::HostWindow;
+    use vmux_cef::prelude::HostWindow;
 
     struct Windows {
         app: App,

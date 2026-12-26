@@ -74,7 +74,7 @@ homebrew_cask = "Casks/vmux.rb"
 
 [packaging.cef]
 manifest_path = "cef/manifest.toml"
-helper_package = "bevy_cef_debug_render_process"
+helper_package = "vmux_cef"
 helper_bin = "bevy_cef_debug_render_process"
 helper_dev_features = "debug"
 helper_release_profile = "cef-helper"
@@ -82,8 +82,7 @@ bundle_tool = "bevy_cef_bundle_app"
 bundle_tool_env = "BEVY_CEF_BUNDLE_APP_BIN"
 bundle_tool_version_key = "BEVY_CEF_BUNDLE_APP_VERSION"
 fingerprint_patches = [
-    "bevy_cef-0.5.2",
-    "bevy_cef_debug_render_process-0.5.2",
+    "crates/sdk/vmux_cef",
     "bevy_window-0.20.1",
 ]
 required_helpers = [
@@ -303,7 +302,7 @@ in_sdk_closure = true
 
 [[publish.crates]]
 name = "vmux_cef"
-dir = "patches/bevy_cef-0.5.2"
+dir = "crates/sdk/vmux_cef"
 tier = "sdk"
 in_sdk_closure = false
 

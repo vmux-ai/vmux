@@ -1,7 +1,7 @@
 use std::time::{Duration, Instant};
 
 use bevy::ecs::message::Messages;
-use bevy_cef::prelude::HostWindow;
+use vmux_cef::prelude::HostWindow;
 use vmux_ecs::LastActivatedAt;
 use vmux_ecs::page::{HostsPage, PageReady};
 use vmux_ecs::{Active, PageMetadata, PageNavigation, PageOpenId, PagePresented};

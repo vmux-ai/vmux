@@ -1,5 +1,5 @@
 use bevy::prelude::*;
-use bevy_cef::prelude::HostWindow;
+use vmux_cef::prelude::HostWindow;
 use vmux_ecs::{UiStateFlushSet, UiStateWrite};
 use vmux_flex::prelude::*;
 

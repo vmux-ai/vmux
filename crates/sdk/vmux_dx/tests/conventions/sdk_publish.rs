@@ -1,11 +1,14 @@
+use std::fs;
 use std::process::Command;
+
+use vmux_dx::publish_audit::{LicenseAudit, LicenseTier, PublishAudit};
 
 use super::Workspace;
 
 #[test]
 fn publishable_sdk_crates_satisfy_metadata_topology_and_license_policies() {
     let root = Workspace::current().0;
-    let audit = vmux_dx::publish_audit::PublishAudit::new(&root).expect("workspace publish audit");
+    let audit = PublishAudit::new(&root).expect("workspace publish audit");
     audit
         .verify_manifests()
         .expect("publishable SDK crate manifests must satisfy metadata and DAG policies");
@@ -21,7 +24,7 @@ fn publishable_sdk_crates_satisfy_metadata_topology_and_license_policies() {
         String::from_utf8_lossy(&output.stderr)
     );
     let metadata = String::from_utf8(output.stdout).expect("UTF-8 cargo metadata");
-    vmux_dx::publish_audit::LicenseAudit::default()
+    LicenseAudit::default()
         .verify_metadata(&metadata, audit.catalog())
         .expect("publishable SDK dependency closure must satisfy third-party license policy");
 
@@ -35,20 +38,23 @@ fn publishable_sdk_crates_satisfy_metadata_topology_and_license_policies() {
         "crates/product/ must include LICENSE (GPL-3.0-or-later)"
     );
     for spec in audit.catalog() {
-        if spec.in_sdk_closure {
-            assert!(
-                spec.dir.starts_with("crates/sdk/"),
-                "SDK crate {} must live under crates/sdk/, found {}",
-                spec.name,
-                spec.dir
-            );
-        } else {
-            assert!(
-                spec.dir.starts_with("crates/product/") || spec.dir.starts_with("patches/"),
-                "Product crate {} must live under crates/product/ or patches/, found {}",
-                spec.name,
-                spec.dir
-            );
+        match spec.tier {
+            LicenseTier::Sdk => {
+                assert!(
+                    spec.dir.starts_with("crates/sdk/"),
+                    "SDK crate {} must live under crates/sdk/, found {}",
+                    spec.name,
+                    spec.dir
+                );
+            }
+            LicenseTier::Product => {
+                assert!(
+                    spec.dir.starts_with("crates/product/"),
+                    "Product crate {} must live under crates/product/, found {}",
+                    spec.name,
+                    spec.dir
+                );
+            }
         }
     }
 }
@@ -56,9 +62,9 @@ fn publishable_sdk_crates_satisfy_metadata_topology_and_license_policies() {
 #[test]
 fn publish_workflow_crate_lists_match_publish_catalog() {
     let root = Workspace::current().0;
-    let workflow = std::fs::read_to_string(root.join(".github/workflows/publish-sdk.yml"))
+    let workflow = fs::read_to_string(root.join(".github/workflows/publish-sdk.yml"))
         .expect("read .github/workflows/publish-sdk.yml");
-    let audit = vmux_dx::publish_audit::PublishAudit::new(&root).expect("workspace publish audit");
+    let audit = PublishAudit::new(&root).expect("workspace publish audit");
 
     let expected_sdk = audit
         .catalog()

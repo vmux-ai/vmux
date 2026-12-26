@@ -2,7 +2,7 @@ use std::time::Duration;
 
 use bevy::ecs::system::RunSystemOnce;
 use bevy::prelude::*;
-use bevy_cef::prelude::HostWindow;
+use vmux_cef::prelude::HostWindow;
 use vmux_ecs::page::{HostHistory, HostedPage, HostsPage, PagePlugin, PageReady, PrewarmPage};
 use vmux_ecs::{
     PageIdentity, PageMetadata, PageNavigation, PageOpenHandled, PageOpenId, PageOpenTask,

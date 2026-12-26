@@ -2,8 +2,8 @@ use std::time::Duration;
 
 use bevy::ecs::system::RunSystemOnce;
 use bevy::prelude::*;
-use bevy_cef::prelude::BinIpcBlocked;
 use vmux_api::error::{ErrorPageData, FAILED_TO_LOAD};
+use vmux_cef::prelude::BinIpcBlocked;
 use vmux_ecs::page::{HostedPage, HostsPage, PageReady};
 use vmux_ecs::{
     PageMetadata, PageNavigation, PageOpenId, PageOpenTask, PagePresented, PageTransition,

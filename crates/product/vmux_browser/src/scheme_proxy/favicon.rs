@@ -5,7 +5,7 @@ use std::time::Duration;
 
 use async_channel::{Receiver, Sender};
 use bevy::prelude::*;
-use bevy_cef::core::prelude::{CefResponse, Responser};
+use vmux_cef::core::prelude::{CefResponse, Responser};
 use vmux_ecs::JobWake;
 use vmux_ecs::profile::{ProfilePaths, SessionEnvironment};
 use vmux_http::client::{HttpClient, HttpClientConfig, HttpClientRequest, RedirectPolicy};
@@ -240,7 +240,7 @@ impl FaviconProxyEnvelope {
 
     pub(crate) fn enqueue(self, sender: &FaviconProxySender) {
         if let Err(error) = sender.0.try_send(self) {
-            let _ = error.into_inner().responser.0.send_blocking(CefResponse {
+            let _ = error.into_inner().responser.0.send(CefResponse {
                 mime_type: "text/plain".to_string(),
                 status_code: 404,
                 data: Vec::new(),
@@ -257,7 +257,7 @@ impl FaviconProxyEnvelope {
             Ok(None) => false,
             Err(error) => {
                 bevy::log::error!("favicon proxy asset rejected url={url}: {error}");
-                let _ = responser.0.send_blocking(CefResponse {
+                let _ = responser.0.send(CefResponse {
                     mime_type: "text/plain".to_string(),
                     status_code: 400,
                     data: error.as_bytes().to_vec(),
@@ -314,7 +314,7 @@ fn drain(
                 data: Vec::new(),
             };
             for waiter in waiters {
-                let _ = waiter.0.send_blocking(response.clone());
+                let _ = waiter.0.send(response.clone());
             }
         }
     }
@@ -341,7 +341,7 @@ fn complete(mut in_flight: Populated<(Entity, &mut FaviconInFlight)>, mut comman
             },
         };
         for waiter in entry.waiters.drain(..) {
-            let _ = waiter.0.send_blocking(response.clone());
+            let _ = waiter.0.send(response.clone());
         }
         commands.entity(entity).despawn();
     }
@@ -439,8 +439,8 @@ mod tests {
         app.add_plugins(FaviconProxyPlugin);
         app.world_mut().resource_mut::<FaviconProxyRuntime>().client = None;
         let sender = app.world().resource::<FaviconProxySender>().clone();
-        let (tx1, rx1) = async_channel::bounded(1);
-        let (tx2, rx2) = async_channel::bounded(1);
+        let (tx1, rx1) = vmux_channel::ChannelSender::bounded(1);
+        let (tx2, rx2) = vmux_channel::ChannelSender::bounded(1);
         let url = "vmux://favicon/host/dedup-test.example.invalid.png";
         assert!(FaviconProxyEnvelope::handle_cef(
             url,
@@ -452,15 +452,23 @@ mod tests {
             Responser(tx2),
             &sender
         ));
+        let mut r1 = None;
+        let mut r2 = None;
         for _ in 0..200 {
             app.update();
-            if !rx1.is_empty() && !rx2.is_empty() {
+            if r1.is_none() {
+                r1 = rx1.try_recv();
+            }
+            if r2.is_none() {
+                r2 = rx2.try_recv();
+            }
+            if r1.is_some() && r2.is_some() {
                 break;
             }
             std::thread::sleep(Duration::from_millis(5));
         }
-        assert_eq!(rx1.try_recv().unwrap().status_code, 404);
-        assert_eq!(rx2.try_recv().unwrap().status_code, 404);
+        assert_eq!(r1.unwrap().status_code, 404);
+        assert_eq!(r2.unwrap().status_code, 404);
         let remaining = app
             .world_mut()
             .query::<&FaviconInFlight>()

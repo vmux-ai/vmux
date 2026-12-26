@@ -6,10 +6,12 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use bevy::ecs::system::SystemParam;
 use bevy::prelude::*;
 use bevy::winit::{EventLoopProxy, EventLoopProxyWrapper, WinitUserEvent};
-use bevy_cef::core::prelude::{
-    BinIpcEventRaw, CefRequest, CefResponse, Requester, Responser, asset_load_path_from_request_url,
+use vmux_cef::core::prelude::{
+    BinIpcEventRaw, CefEmbeddedPageEnvConfig, CefRequest, CefRequestSender, CefResponse, Responser,
+    asset_load_path_from_request_url_with,
 };
-use bevy_cef::prelude::BinIpcEventRawSender;
+use vmux_cef::prelude::BinIpcEventRawSender;
+use vmux_channel::{ChannelReceiver, ChannelSender};
 use vmux_ecs::time::Clock;
 use vmux_page::{AssetReply, Assets, Embedding, LifecycleSink, Outbox};
 use vmux_ui::hooks::EventListenerError;
@@ -36,7 +38,8 @@ pub(super) struct PageRenderDirty(pub(super) Entity);
 
 #[derive(SystemParam)]
 pub(super) struct PageEmbedderSources<'w, 's> {
-    requester: Option<Res<'w, Requester>>,
+    requester: Option<Res<'w, CefRequestSender>>,
+    embedded_config: Option<Res<'w, CefEmbeddedPageEnvConfig>>,
     bin_ipc: Option<Res<'w, BinIpcEventRawSender>>,
     favicon: Option<Res<'w, FaviconProxySender>>,
     map_tile: Option<Res<'w, MapTileProxySender>>,
@@ -59,7 +62,9 @@ impl PageEmbedderSources<'_, '_> {
         proxy: Option<&EventLoopProxyWrapper>,
     ) -> Result<PageEmbedder, &'static str> {
         let Some(requester) = self.requester.as_deref().cloned() else {
-            return Err("no Requester resource, the CEF custom scheme plugin has not built yet");
+            return Err(
+                "no CefRequestSender resource, the CEF custom scheme plugin has not built yet",
+            );
         };
         let Some(bin_ipc) = self.bin_ipc.as_deref().map(|sender| sender.0.clone()) else {
             return Err("no BinIpcEventRawSender resource, the cef ipc plugin has not built yet");
@@ -76,6 +81,7 @@ impl PageEmbedderSources<'_, '_> {
             lifecycle: lifecycle.clone(),
             console: console.clone(),
             requester,
+            embedded_config: self.embedded_config.as_deref().cloned().unwrap_or_default(),
             favicon: self.favicon.as_deref().cloned(),
             map_tile: self.map_tile.as_deref().cloned(),
             simulator_frames: simulator_frames.clone(),
@@ -86,11 +92,12 @@ impl PageEmbedderSources<'_, '_> {
 
 #[derive(Clone)]
 pub(super) struct PageEmbedder {
-    bin_ipc: async_channel::Sender<BinIpcEventRaw>,
+    bin_ipc: ChannelSender<BinIpcEventRaw>,
     metadata: PageMetadataSender,
     lifecycle: PageLifecycleSender,
     console: PageConsoleSender,
-    requester: Requester,
+    requester: CefRequestSender,
+    embedded_config: CefEmbeddedPageEnvConfig,
     favicon: Option<FaviconProxySender>,
     map_tile: Option<MapTileProxySender>,
     simulator_frames: SimulatorFramePool,
@@ -120,6 +127,7 @@ impl PageEmbedder {
             }),
             assets: Assets::from(PageAssets {
                 requester: self.requester.clone(),
+                embedded_config: self.embedded_config.clone(),
                 favicon: self.favicon.clone(),
                 map_tile: self.map_tile.clone(),
                 waker: self.waker.clone(),
@@ -236,7 +244,7 @@ impl std::task::Wake for PageWake {
 }
 
 pub(super) struct PageOutbox {
-    pub(super) bin_ipc: async_channel::Sender<BinIpcEventRaw>,
+    pub(super) bin_ipc: ChannelSender<BinIpcEventRaw>,
     pub(super) webview: Entity,
     pub(super) generation: u64,
     pub(super) page_url: Rc<RefCell<String>>,
@@ -268,7 +276,7 @@ impl From<PageOutbox> for Outbox {
         let generation = outbox.generation;
         Self::new(move |id, bytes, navigation_revision, ipc_epoch| {
             let result = send_bin_ipc
-                .send_blocking(BinIpcEventRaw {
+                .send(BinIpcEventRaw {
                     webview,
                     page_url: send_url.borrow().clone(),
                     surface_generation: Some(generation),
@@ -322,7 +330,8 @@ impl From<PageOutbox> for Outbox {
 }
 
 struct PageAssets {
-    requester: Requester,
+    requester: CefRequestSender,
+    embedded_config: CefEmbeddedPageEnvConfig,
     favicon: Option<FaviconProxySender>,
     map_tile: Option<MapTileProxySender>,
     waker: PageWaker,
@@ -331,17 +340,17 @@ struct PageAssets {
 }
 
 impl PageAssets {
-    fn forward_response(rx: async_channel::Receiver<CefResponse>, reply: AssetReply, label: &str) {
+    fn forward_response(rx: ChannelReceiver<CefResponse>, reply: AssetReply, label: &str) {
         let label = label.to_string();
         bevy::tasks::IoTaskPool::get()
             .spawn(async move {
                 match rx.recv().await {
-                    Ok(response) => reply.respond(
+                    Some(response) => reply.respond(
                         response.status_code as u16,
                         &response.mime_type,
                         response.data,
                     ),
-                    Err(_) => {
+                    None => {
                         error!("browser_platform: {label} responder dropped");
                         reply.fail("responder dropped");
                     }
@@ -351,16 +360,16 @@ impl PageAssets {
     }
 
     fn fetch_scheme_asset(&self, url: &str, reply: AssetReply) {
-        let uri = asset_load_path_from_request_url(url);
+        let uri = asset_load_path_from_request_url_with(url, &self.embedded_config);
         if uri.is_empty() {
             error!("browser_platform: vmux:// url maps to no asset path, url={url}");
             reply.fail("no asset path for url");
             return;
         }
-        let (tx, rx) = async_channel::bounded::<CefResponse>(1);
+        let (tx, rx) = ChannelSender::<CefResponse>::bounded(1);
         if self
             .requester
-            .send_blocking(CefRequest {
+            .send(CefRequest {
                 uri: uri.clone(),
                 url: url.to_string(),
                 responser: Responser(tx),
@@ -372,7 +381,7 @@ impl PageAssets {
             return;
         }
         self.waker.wake();
-        Self::forward_response(rx, reply, &format!("vmux:// uri={uri}"));
+        Self::forward_response(rx.0, reply, &format!("vmux:// uri={uri}"));
     }
 }
 
@@ -382,14 +391,14 @@ impl From<PageAssets> for Assets {
             match FaviconProxyEnvelope::parse(url) {
                 Ok(Some(request)) => {
                     if let Some(sender) = &assets.favicon {
-                        let (tx, rx) = async_channel::bounded::<CefResponse>(1);
+                        let (tx, rx) = ChannelSender::<CefResponse>::bounded(1);
                         FaviconProxyEnvelope {
                             request,
                             responser: Responser(tx),
                         }
                         .enqueue(sender);
                         assets.waker.wake();
-                        PageAssets::forward_response(rx, reply, "favicon proxy");
+                        PageAssets::forward_response(rx.0, reply, "favicon proxy");
                     } else {
                         reply.fail("favicon proxy unavailable");
                     }
@@ -405,14 +414,14 @@ impl From<PageAssets> for Assets {
             match MapTileProxyEnvelope::parse(url) {
                 Ok(Some(request)) => {
                     if let Some(sender) = &assets.map_tile {
-                        let (tx, rx) = async_channel::bounded::<CefResponse>(1);
+                        let (tx, rx) = ChannelSender::<CefResponse>::bounded(1);
                         MapTileProxyEnvelope {
                             request,
                             responser: Responser(tx),
                         }
                         .enqueue(sender);
                         assets.waker.wake();
-                        PageAssets::forward_response(rx, reply, "map tile proxy");
+                        PageAssets::forward_response(rx.0, reply, "map tile proxy");
                     } else {
                         reply.fail("map tile proxy unavailable");
                     }

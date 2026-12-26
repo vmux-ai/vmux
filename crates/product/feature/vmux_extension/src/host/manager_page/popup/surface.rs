@@ -1,5 +1,5 @@
 use bevy::{prelude::*, window::WindowResized};
-use bevy_cef::prelude::{Browsers, HostWindow};
+use vmux_cef::prelude::{Browsers, HostWindow};
 use vmux_ecs::{DomainSet, PipelinePlugin, PresentSet};
 
 use super::super::super::model::{ExtensionPopup, ExtensionWindowId};

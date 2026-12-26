@@ -1,8 +1,8 @@
 use std::path::PathBuf;
 
 use bevy_app::prelude::*;
-use bevy_cef::prelude::Browsers;
 use bevy_ecs::prelude::*;
+use vmux_cef::prelude::Browsers;
 use vmux_ecs::UiEvent;
 use vmux_ecs::event::*;
 

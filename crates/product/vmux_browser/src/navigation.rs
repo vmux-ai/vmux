@@ -2,8 +2,9 @@ use bevy::ecs::relationship::Relationship;
 use bevy::ecs::system::{Commands, SystemParam};
 use bevy::prelude::*;
 use bevy::prelude::{App, Changed, Plugin};
-use bevy_cef::prelude::*;
 use vmux_api::VmuxRoute;
+use vmux_cef::core::prelude::WebviewCommittedNavigationEvent;
+use vmux_cef::prelude::*;
 #[cfg(test)]
 use vmux_command::{CommandDefinition, CommandInvocation, CommandRuntimePlugin};
 use vmux_ecs::page::{HostHistory, HostHistoryDelta, HostHistoryStep};
@@ -77,7 +78,7 @@ fn drain_committed(
     mut commands: Commands,
     mut writer: MessageWriter<WebviewCommittedNavigationEvent>,
 ) {
-    while let Ok(ev) = receiver.0.try_recv() {
+    while let Some(ev) = receiver.0.try_recv() {
         if infrastructure.contains(ev.webview)
             || retired_infrastructure
                 .iter()
@@ -90,7 +91,7 @@ fn drain_committed(
             && browsers.has_browser(ev.webview)
         {
             let Some((generation, revision)) =
-                browsers.commit_navigation(&ev.webview, &ev.url, ev.navigation_epoch)
+                commit_navigation(browsers, &ev.webview, &ev.url, ev.navigation_epoch)
             else {
                 continue;
             };
@@ -433,9 +434,9 @@ mod visit_tests {
     impl Visits {
         fn new() -> Self {
             let mut app = App::new();
-            let (_, receiver) = async_channel::unbounded();
+            let (_, receiver) = vmux_channel::ChannelSender::unbounded();
             app.add_plugins((MinimalPlugins, CommandRuntimePlugin, NavigationPlugin))
-                .insert_resource(WebviewCommittedNavigationReceiver(receiver))
+                .insert_resource(WebviewCommittedNavigationReceiver(receiver.0))
                 .add_message::<PageOpenRequest>()
                 .add_message::<vmux_layout::BrowserNavigateRequest>()
                 .add_message::<vmux_layout::BrowserGoBackRequest>()
@@ -523,10 +524,10 @@ mod visit_tests {
 #[cfg(test)]
 mod committed_navigation_tests {
     use super::*;
-    use bevy_cef::core::prelude::{
+    use vmux_cef::core::prelude::{
         CefTransitionCore, CefTransitionQualifiers, WebviewCommittedNavigationEvent,
     };
-    use bevy_cef::prelude::WebviewCommittedNavigationReceiver;
+    use vmux_cef::prelude::WebviewCommittedNavigationReceiver;
 
     #[derive(Resource, Default)]
     struct Collected(Vec<Entity>);
@@ -543,8 +544,8 @@ mod committed_navigation_tests {
         let mut app = App::new();
         let infrastructure = app.world_mut().spawn((crate::InfrastructureWebview,)).id();
         let visible = app.world_mut().spawn_empty().id();
-        let (sender, receiver) = async_channel::unbounded();
-        app.insert_resource(WebviewCommittedNavigationReceiver(receiver))
+        let (sender, receiver) = vmux_channel::ChannelSender::unbounded();
+        app.insert_resource(WebviewCommittedNavigationReceiver(receiver.0))
             .init_resource::<Collected>()
             .add_message::<WebviewCommittedNavigationEvent>()
             .add_systems(Update, (drain_committed, collect).chain());
@@ -553,7 +554,7 @@ mod committed_navigation_tests {
             .spawn(crate::RetiredInfrastructureWebview::new(infrastructure));
         for webview in [infrastructure, visible] {
             sender
-                .send_blocking(WebviewCommittedNavigationEvent {
+                .send(WebviewCommittedNavigationEvent {
                     at: std::time::Instant::now(),
                     webview,
                     url: "https://example.com".into(),

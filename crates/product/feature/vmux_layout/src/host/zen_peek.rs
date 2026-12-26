@@ -1,5 +1,5 @@
 use bevy::prelude::*;
-use bevy_cef::prelude::HostWindow;
+use vmux_cef::prelude::HostWindow;
 use vmux_ecs::input::PointerUpdated;
 use vmux_ecs::{CascadeRemovePlugin, PointerSet};
 

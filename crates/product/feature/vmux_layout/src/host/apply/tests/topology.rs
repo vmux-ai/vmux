@@ -1,7 +1,7 @@
 use super::super::*;
 use crate::protocol::{LayoutNode, SplitDirection, Stack as StackDto};
-use bevy_cef::prelude::HostWindow;
 use bevy_ecs::prelude::{ChildOf, Children, Entity};
+use vmux_cef::prelude::HostWindow;
 
 use crate::pane::{PaneBundle, PaneSplit, PaneSplitDirection};
 use crate::protocol as proto;
@@ -324,7 +324,7 @@ fn new_layout_roots_inherit_the_canonical_host_window() {
         fixture
             .app
             .world()
-            .get::<bevy_cef::prelude::HostWindow>(root)
+            .get::<vmux_cef::prelude::HostWindow>(root)
             .unwrap()
             .0,
         window
@@ -369,7 +369,7 @@ fn window_binding_changed_after_acceptance_refuses_before_mutation() {
         fixture
             .app
             .world()
-            .get::<bevy_cef::prelude::HostWindow>(host)
+            .get::<vmux_cef::prelude::HostWindow>(host)
             .unwrap()
             .0,
         second

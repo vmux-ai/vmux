@@ -1,7 +1,7 @@
 use super::*;
 use crate::host::*;
-use bevy_cef::core::prelude::{Responser, WebviewCommittedNavigationEvent};
-use bevy_cef::prelude::WebviewCommittedNavigationReceiver;
+use vmux_cef::core::prelude::{Responser, WebviewCommittedNavigationEvent};
+use vmux_cef::prelude::WebviewCommittedNavigationReceiver;
 use vmux_contract::overlay::WindowOverlay;
 use vmux_ecs::{
     PageIdentity, PageMetadata, PageOpenHandled, PageOpenRequest, PageOpenSet, PageOpenTarget,
@@ -46,28 +46,28 @@ fn custom_scheme_proxy_rejects_invalid_favicon_and_map_requests_and_passes_throu
         scheme_proxy::favicon::FaviconProxyEnvelope::handle_cef(url, responser.clone(), &favicon)
             || scheme_proxy::map_tile::MapTileProxyEnvelope::handle_cef(url, responser, &map_tile)
     };
-    let (tx, rx) = async_channel::bounded(1);
+    let (tx, rx) = vmux_channel::ChannelSender::bounded(1);
     assert!(handle(
         "vmux://favicon/host/127.0.0.1.png",
-        bevy_cef::core::prelude::Responser(tx),
+        vmux_cef::core::prelude::Responser(tx),
     ));
     let response = rx.try_recv().expect("rejected favicon should respond 400");
     assert_eq!(response.status_code, 400);
 
-    let (tx, rx) = async_channel::bounded(1);
+    let (tx, rx) = vmux_channel::ChannelSender::bounded(1);
     assert!(handle(
         "vmux://map/tiles/light/19/0/0.png",
-        bevy_cef::core::prelude::Responser(tx),
+        vmux_cef::core::prelude::Responser(tx),
     ));
     let response = rx.try_recv().expect("rejected map tile should respond 400");
     assert_eq!(response.status_code, 400);
 
-    let (tx, rx) = async_channel::bounded(1);
+    let (tx, rx) = vmux_channel::ChannelSender::bounded(1);
     assert!(!handle(
         "vmux://history/",
-        bevy_cef::core::prelude::Responser(tx),
+        vmux_cef::core::prelude::Responser(tx),
     ));
-    assert!(rx.try_recv().is_err());
+    assert!(rx.try_recv().is_none());
 }
 
 #[test]
@@ -176,7 +176,7 @@ fn reported_title_wins_unless_it_is_absent_or_blank() {
 #[test]
 fn agent_cli_url_redirects_tab_to_session_id() {
     let mut app = App::new();
-    let (_, receiver) = async_channel::unbounded();
+    let (_, receiver) = vmux_channel::ChannelSender::unbounded();
     app.add_plugins((
         MinimalPlugins,
         vmux_ecs::time::TimePlugin,
@@ -185,7 +185,7 @@ fn agent_cli_url_redirects_tab_to_session_id() {
         crate::page::PagePlugin,
         crate::navigation::NavigationPlugin,
     ))
-    .insert_resource(WebviewCommittedNavigationReceiver(receiver));
+    .insert_resource(WebviewCommittedNavigationReceiver(receiver.0));
 
     let stack = app
         .world_mut()
@@ -286,9 +286,9 @@ pub(crate) fn test_layout_settings_with_radius(radius: f32) -> LayoutSettings {
 fn appearance_change_updates_cef_color_scheme() {
     let mut app = App::new();
     app.add_plugins(MinimalPlugins)
-        .init_resource::<CefColorScheme>()
         .add_message::<WebviewCommittedNavigationEvent>()
         .add_plugins(crate::appearance::AppearancePlugin);
+    let scheme_entity = app.world_mut().spawn(CefColorScheme::default()).id();
     app.world_mut().spawn(test_layout_settings_with_radius(0.0));
     app.update();
     app.world_mut()
@@ -298,7 +298,7 @@ fn appearance_change_updates_cef_color_scheme() {
         .mode = vmux_contract::ColorScheme::Light;
     app.update();
     assert_eq!(
-        app.world().resource::<CefColorScheme>().0,
+        app.world().get::<CefColorScheme>(scheme_entity).unwrap().0,
         CefColorMode::Light
     );
 }
@@ -310,14 +310,14 @@ fn every_cef_browser_is_windowed_with_no_overlay_markers() {
     app.add_plugins(BrowserSchedulePlugin);
     let page = app
         .world_mut()
-        .spawn((Browser, WebviewSource::new("https://example.com")))
+        .spawn((Browser, WebviewSource::from("https://example.com")))
         .id();
     let modal = app
         .world_mut()
         .spawn((
             Browser,
             WindowOverlay,
-            WebviewSource::new("vmux://command-bar/"),
+            WebviewSource::from("vmux://command-bar/"),
         ))
         .id();
 
@@ -428,7 +428,7 @@ mod embedded_route_registration {
 
     #[test]
     fn builtin_bridge_origins_allow_vmux_ai_https_only() {
-        let config = CefEmbeddedPageConfig::default().with_bridge_origins(
+        let config = CefEmbeddedPageEnvConfig::default().with_bridge_origins(
             BridgeOrigin::BUILTIN
                 .iter()
                 .map(|origin| (*origin).to_string())

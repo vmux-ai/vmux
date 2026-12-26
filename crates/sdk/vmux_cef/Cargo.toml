@@ -1,0 +1,149 @@
+[package]
+name = "vmux_cef"
+version.workspace = true
+edition.workspace = true
+authors = ["notelm", "Vmux Contributors"]
+build = "build.rs"
+exclude = ["assets/"]
+description = "CEF runtime and Bevy integration for Vmux web rendering"
+homepage.workspace = true
+keywords = [
+    "bevy",
+    "cef",
+    "web",
+    "rendering",
+]
+categories = [
+    "game-development",
+    "web-programming",
+    "graphics",
+]
+license = "MIT OR Apache-2.0"
+repository.workspace = true
+
+[features]
+default = ["browser-process"]
+browser-process = [
+    "dep:bevy_app",
+    "dep:bevy_asset",
+    "dep:bevy_ecs",
+    "dep:bevy_input",
+    "dep:bevy_log",
+    "dep:bevy_math",
+    "dep:bevy_reflect",
+    "dep:bevy_tasks",
+    "dep:bevy_window",
+    "dep:bevy_winit",
+    "dep:raw-window-handle",
+    "dep:rkyv",
+    "dep:vmux_api",
+    "dep:vmux_channel",
+    "dep:vmux_time",
+    "dep:winit",
+    "dep:zeroize",
+    "cef/sandbox",
+    "dep:libloading",
+    "dep:objc2",
+    "dep:objc2-app-kit",
+    "dep:objc2-foundation",
+    "dep:objc2-quartz-core",
+    "dep:objc2-core-graphics",
+    "dep:objc2-core-foundation",
+]
+native-video-overlay = [
+    "browser-process",
+    "dep:objc2-av-foundation",
+    "dep:objc2-av-kit",
+]
+debug = []
+serialize = ["bevy_ecs?/serialize", "bevy_math?/serialize", "bevy_window?/serialize"]
+
+[lib]
+path = "src/lib.rs"
+
+[[bin]]
+name = "bevy_cef_debug_render_process"
+path = "src/bin/render_process.rs"
+
+[dependencies]
+bevy_app = { workspace = true, optional = true }
+bevy_asset = { workspace = true, optional = true }
+bevy_ecs = { workspace = true, features = ["serialize"], optional = true }
+bevy_input = { workspace = true, features = ["mouse"], optional = true }
+bevy_log = { workspace = true, optional = true }
+bevy_math = { workspace = true, optional = true }
+bevy_reflect = { workspace = true, optional = true }
+bevy_tasks = { workspace = true, optional = true }
+bevy_window = { workspace = true, optional = true }
+bevy_winit = { workspace = true, optional = true }
+cef = { version = "158.0.0", default-features = false }
+cef-dll-sys = { version = "158.0.0", features = ["sandbox"] }
+raw-window-handle = { version = "0.6", optional = true }
+rkyv = { workspace = true, optional = true }
+serde = { workspace = true }
+serde_json = { workspace = true }
+vmux_api = { version = "=0.0.35", path = "../vmux_api", features = ["bevy"], optional = true }
+vmux_channel = { version = "=0.0.35", path = "../vmux_channel", optional = true }
+vmux_time = { version = "=0.0.35", path = "../vmux_time", optional = true }
+winit = { version = "0.30", default-features = false, optional = true }
+zeroize = { version = "1", optional = true }
+
+[target.'cfg(target_os = "macos")'.dependencies]
+libloading = { workspace = true, optional = true }
+objc2 = { workspace = true, optional = true }
+objc2-app-kit = { workspace = true, features = [
+    "std",
+    "NSApplication",
+    "NSButton",
+    "NSControl",
+    "NSPanel",
+    "NSView",
+    "NSResponder",
+    "NSGraphics",
+    "NSGlassEffectView",
+    "NSColor",
+    "NSWindow",
+    "objc2-core-foundation",
+    "objc2-core-graphics",
+    "objc2-quartz-core",
+], optional = true }
+objc2-foundation = { workspace = true, features = [
+    "std",
+    "NSGeometry",
+    "NSString",
+    "NSURL",
+], optional = true }
+objc2-quartz-core = { workspace = true, features = [
+    "std",
+    "CALayer",
+    "CAShapeLayer",
+    "objc2-core-graphics",
+    "objc2-core-foundation",
+], optional = true }
+objc2-core-graphics = { workspace = true, features = [
+    "std",
+    "CGPath",
+    "CGImage",
+    "CGColorSpace",
+    "CGContext",
+    "CGBitmapContext",
+], optional = true }
+objc2-core-foundation = { workspace = true, features = [
+    "std",
+    "CFBase",
+], optional = true }
+objc2-av-foundation = { workspace = true, features = [
+    "std",
+    "AVPlayer",
+    "AVPlayerItem",
+    "objc2-core-media",
+], optional = true }
+objc2-av-kit = { version = "0.3", default-features = false, features = [
+    "std",
+    "AVPlayerView",
+    "objc2-app-kit",
+    "objc2-av-foundation",
+], optional = true }
+
+[lints]
+workspace = true

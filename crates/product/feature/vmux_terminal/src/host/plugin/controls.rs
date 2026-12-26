@@ -1,8 +1,8 @@
 use bevy::ecs::relationship::Relationship;
 use bevy::ecs::system::SystemParam;
 use bevy::prelude::*;
-use bevy_cef::prelude::Browsers;
 use vmux_api::protocol::{ClientMessage, ProcessId};
+use vmux_cef::prelude::Browsers;
 use vmux_ecs::event::TerminalUiState;
 use vmux_ecs::layout::stack::{CloseRequest as StackCloseRequest, FocusRequest, FocusedStack};
 use vmux_ecs::service::{ServiceMessageSet, ServiceRequest};

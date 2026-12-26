@@ -102,7 +102,7 @@ fn sync_container_visibility(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use bevy_cef::prelude::HostWindow;
+    use vmux_cef::prelude::HostWindow;
 
     use bevy::ecs::system::RunSystemOnce;
 

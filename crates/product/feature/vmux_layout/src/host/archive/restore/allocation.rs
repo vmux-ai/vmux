@@ -1,5 +1,5 @@
-use bevy_cef::prelude::HostWindow;
 use std::marker::PhantomData;
+use vmux_cef::prelude::HostWindow;
 
 use bevy::prelude::*;
 

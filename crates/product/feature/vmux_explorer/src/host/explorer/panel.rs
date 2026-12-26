@@ -1,8 +1,8 @@
 use bevy_app::prelude::*;
-use bevy_cef::prelude::Browsers;
 use bevy_ecs::prelude::*;
 use bevy_reflect::prelude::*;
 use vmux_api::editor::TreeWidth;
+use vmux_cef::prelude::Browsers;
 use vmux_contract::store::WorkspaceStoredPlugin;
 use vmux_ecs::event::{
     ExplorerDocument, ExplorerFilesToggle, ExplorerFindInFilesRequest, ExplorerOpenEditorsToggle,

@@ -1,5 +1,5 @@
-use bevy_cef::prelude::Browsers;
 use std::path::{Path, PathBuf};
+use vmux_cef::prelude::Browsers;
 
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;

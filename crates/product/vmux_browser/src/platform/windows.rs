@@ -2,7 +2,7 @@ use std::ffi::c_void;
 use std::process::Command;
 
 use bevy::prelude::*;
-use bevy_cef::prelude::{Browsers, CefPlugin};
+use vmux_cef::prelude::{Browsers, CefPlugin};
 
 use super::BrowserPlatform;
 use super::win32_codec::{WindowsCefEnvironment, WindowsCefSwitches, WindowsPresentationPolicy};

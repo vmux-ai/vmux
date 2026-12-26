@@ -219,12 +219,7 @@ pub(crate) struct CefHelper(pub(crate) Native);
 impl CefHelper {
     pub(crate) fn install(&self) -> Result<()> {
         let config = DxProjectConfig::load(&self.0.checkout.root)?;
-        let Some(cef) = config
-            .packaging
-            .as_ref()
-            .and_then(|pkg| pkg.cef.as_ref())
-            .cloned()
-        else {
+        let Some(cef) = config.packaging.and_then(|pkg| pkg.cef) else {
             return Ok(());
         };
         CargoEnvironment(self.0.clone()).configure()?;
@@ -251,15 +246,18 @@ impl CefHelper {
         let command = NativeCommand(self.0.clone());
         let cached = cache.join(&fingerprint).join(&cef.helper_bin);
         if !cached.is_file() {
-            let mut build_args = vec![
-                "build".into(),
+            let mut args = vec![
+                std::ffi::OsString::from("build"),
                 "-p".into(),
                 cef.helper_package.clone().into(),
+                "--bin".into(),
+                cef.helper_bin.clone().into(),
+                "--no-default-features".into(),
             ];
             if let Some(features) = &cef.helper_dev_features {
-                build_args.extend(["--features".into(), features.clone().into()]);
+                args.extend(["--features".into(), features.clone().into()]);
             }
-            NativeCargo(self.0.clone()).cargo(&build_args)?;
+            NativeCargo(self.0.clone()).cargo(&args)?;
             let built = crate::repository::CheckoutDirectory::from((&self.0.checkout, "debug"))
                 .0
                 .join(&cef.helper_bin);
@@ -285,7 +283,13 @@ impl CefHelper {
             self.0.checkout.root.join("Cargo.lock"),
         ];
         for name in patches {
-            SeedCache::files(&self.0.checkout.root.join("patches").join(name), &mut paths)?;
+            let direct = self.0.checkout.root.join(name);
+            let path = if direct.exists() {
+                direct
+            } else {
+                self.0.checkout.root.join("patches").join(name)
+            };
+            SeedCache::files(&path, &mut paths)?;
         }
         paths.sort();
         let command = NativeCommand(self.0.clone());

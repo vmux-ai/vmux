@@ -5,7 +5,6 @@ use crate::{
     CommandBarDismiss, CommandBarOpenProjection, CommandBarOpenRequest, ReadCommandRequests,
 };
 use bevy_app::prelude::*;
-use bevy_cef::prelude::*;
 use bevy_ecs::prelude::*;
 use std::time::{Duration, Instant};
 use vmux_api::command_bar::{
@@ -13,6 +12,7 @@ use vmux_api::command_bar::{
     DeactivateRequest, DismissRequest, OpenId,
 };
 use vmux_api::open_target::OpenTarget;
+use vmux_cef::prelude::*;
 use vmux_ecs::launcher::{LauncherDismissRequest, RendersLauncherPanel, RestoreKeyboardToStack};
 use vmux_ecs::time::{Clock, Deadline, DeadlinePlugin};
 use vmux_ecs::{CommandSet, DomainSet, KeyboardOwner, PipelinePlugin};

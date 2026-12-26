@@ -3,10 +3,10 @@ use bevy::{
     ecs::system::{Commands as EcsCommands, SystemParam, SystemState},
     prelude::*,
 };
-use bevy_cef::prelude::IpcEventRawBuffer;
-use bevy_cef::prelude::{Browsers, HostWindow, JsEmitEventPlugin, Receive};
 use vmux_api::PageIcon;
 use vmux_api::browser::{BrowserModalBoundsRequest, BrowserModalCloseRequest, BrowserModalState};
+use vmux_cef::prelude::IpcEventRawChannel;
+use vmux_cef::prelude::{Browsers, HostWindow, JsEmitEventPlugin, Receive};
 use vmux_ecs::browser::{BrowserAuthDismissed, BrowserAuthTarget};
 use vmux_ecs::{
     IngressSet, PageMetadata, PipelinePlugin, UiEvent, UiIpcEventPlugin, UiStateWriter,
@@ -26,7 +26,7 @@ impl Plugin for AuthenticationPlugin {
         ))
         .add_message::<Open>()
         .add_message::<crate::WebviewLoadCompleted>()
-        .init_resource::<IpcEventRawBuffer>()
+        .init_resource::<IpcEventRawChannel>()
         .add_observer(bounds)
         .add_observer(close)
         .add_observer(dismiss)

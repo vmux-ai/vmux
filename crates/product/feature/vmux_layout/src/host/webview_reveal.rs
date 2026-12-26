@@ -1,6 +1,6 @@
 use bevy::ecs::system::Commands;
 use bevy::prelude::*;
-use bevy_cef::prelude::WebviewSource;
+use vmux_cef::prelude::WebviewSource;
 use vmux_ecs::JobWake;
 use vmux_ecs::page::PageReady;
 
@@ -82,11 +82,11 @@ mod tests {
 
         let infrastructure = app
             .world_mut()
-            .spawn(WebviewSource::new("https://bridge.example/"))
+            .spawn(WebviewSource::from("https://bridge.example/"))
             .id();
         let browser = app
             .world_mut()
-            .spawn((Browser, WebviewSource::new("https://example.com/")))
+            .spawn((Browser, WebviewSource::from("https://example.com/")))
             .id();
         app.update();
 
@@ -110,7 +110,7 @@ mod tests {
             .world_mut()
             .spawn((
                 Browser,
-                WebviewSource::new("vmux://projects/"),
+                WebviewSource::from("vmux://projects/"),
                 Visibility::Hidden,
                 PendingWebviewReveal::pending(),
             ))
@@ -148,7 +148,7 @@ mod tests {
             .world_mut()
             .spawn((
                 Browser,
-                WebviewSource::new("vmux://projects/"),
+                WebviewSource::from("vmux://projects/"),
                 Visibility::Hidden,
                 PendingWebviewReveal::pending(),
                 PageReady {},

@@ -1,7 +1,7 @@
 use crate::{OpenRequest, ZoomChange, ZoomRequest};
 use bevy::ecs::message::Messages;
 use bevy::prelude::*;
-use bevy_cef::prelude::RequestNavigate;
+use vmux_cef::prelude::RequestNavigate;
 use vmux_contract::terminal::Terminal;
 use vmux_ecs::page::{PaneFontZoomChange, PaneFontZoomRequest, PaneRestartRequest};
 use vmux_ecs::{LastActivatedAt, PageMetadata, PageOpenRequest, PageOpenTarget};

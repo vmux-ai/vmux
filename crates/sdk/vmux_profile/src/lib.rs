@@ -55,6 +55,8 @@ pub struct ProfileEnvironment {
     pub data_dir: Option<PathBuf>,
     pub demo_agent_auth: bool,
     pub cargo_test_env: bool,
+    pub remote_debug_port: Option<String>,
+    pub load_extensions: Option<String>,
 }
 
 impl ProfileEnvironment {
@@ -74,6 +76,17 @@ impl ProfileEnvironment {
             } else if (key == "CARGO_MANIFEST_DIR" || key == "NEXTEST_RUN_ID") && !value.is_empty()
             {
                 env.cargo_test_env = true;
+            } else if key == "VMUX_REMOTE_DEBUG_PORT" {
+                if let Ok(raw) = value.into_string()
+                    && !raw.is_empty()
+                {
+                    env.remote_debug_port = Some(raw);
+                }
+            } else if key == "VMUX_LOAD_EXTENSIONS"
+                && let Ok(raw) = value.into_string()
+                && !raw.is_empty()
+            {
+                env.load_extensions = Some(raw);
             }
         }
         env

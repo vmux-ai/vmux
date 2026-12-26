@@ -1,5 +1,5 @@
 use bevy::prelude::*;
-use bevy_cef::prelude::Browsers;
+use vmux_cef::prelude::Browsers;
 use vmux_contract::{UpdateStage, UpdateState};
 use vmux_ecs::ui::UiIpcReady;
 use vmux_ecs::{CascadeRemovePlugin, UiStateWrite};

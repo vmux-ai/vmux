@@ -2,7 +2,7 @@ use super::dispatch::{CommandDispatchPlugin, HistoryGestureCooldown};
 use super::side_sheet::SideSheetCommandPlugin;
 use super::*;
 use bevy::ecs::system::RunSystemOnce;
-use bevy_cef::prelude::*;
+use vmux_cef::prelude::*;
 use vmux_command::CommandInvocation;
 use vmux_ecs::LastActivatedAt;
 use vmux_ecs::page::HostHistory;

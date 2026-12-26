@@ -4,7 +4,10 @@ use bevy::prelude::{
     MessageWriter, Name, NonSend, On, Plugin, Populated, PopulatedMessageReader, PostUpdate, Query,
     Remove, SystemSet, Vec2, Window, With, Without,
 };
-use bevy_cef::prelude::{BinIpcSurfaceGeneration, Browsers, HostWindow, WebviewWindowed};
+use vmux_cef::prelude::{
+    BinIpcSurfaceGeneration, Browsers, HostWindow, WebviewWindowed, set_windowed_frame,
+    try_raise_windowed_to_front,
+};
 use vmux_layout::LayoutCef;
 use vmux_layout::window::FocusedWindow;
 
@@ -232,7 +235,8 @@ fn apply(
         let bound = valid && Host::windowed_view_matches_window(&browsers, owner, target.window);
         if bound {
             browsers.set_windowed_hidden(&owner, false);
-            browsers.set_windowed_frame(
+            set_windowed_frame(
+                &browsers,
                 &owner,
                 0.0,
                 0.0,
@@ -306,7 +310,7 @@ fn raise(
             attempt: request.0,
             raised: valid
                 && Host::windowed_view_matches_window(&browsers, parent.parent(), target.window)
-                && browsers.try_raise_windowed_to_front(&parent.parent())
+                && try_raise_windowed_to_front(&browsers, &parent.parent())
                 && Host::windowed_view_matches_window(&browsers, parent.parent(), target.window),
         });
     }

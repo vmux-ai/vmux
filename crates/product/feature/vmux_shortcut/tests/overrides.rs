@@ -3,10 +3,10 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::{Duration, Instant};
 
 use bevy_app::prelude::*;
-use bevy_cef::prelude::Browsers;
 use bevy_ecs::prelude::*;
 use bevy_input::keyboard::KeyCode;
 use vmux_api::{BinEvent, UiEventPermissions, UiState as UiStateContract, UiStateFrame};
+use vmux_cef::prelude::Browsers;
 use vmux_ecs::store::{DocumentStoreConfig, DocumentStorePhase, DocumentStoreState};
 use vmux_ecs::{PageMetadata, UiEvent};
 use vmux_feature::command::{CommandDefinition, KeyCombo, Keymap, Modifiers, ResolvedLocale};

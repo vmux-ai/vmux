@@ -3,13 +3,6 @@ use appearance::BrowserTheme;
 #[cfg(feature = "host")]
 use bevy::prelude::*;
 #[cfg(feature = "host")]
-use bevy_cef::core::prelude::{
-    CefEmbeddedHost, CefEmbeddedHosts, CefSchemeRoute, CommandLineConfig,
-    WebviewCommittedNavigationEvent, try_set_cef_embedded_page_config,
-};
-#[cfg(feature = "host")]
-use bevy_cef::prelude::*;
-#[cfg(feature = "host")]
 pub use command::{
     NavigationOperation, NavigationRequest, OpenRequest, ShowDevToolsRequest, ZoomChange,
     ZoomRequest,
@@ -41,7 +34,18 @@ pub use settings::{
 #[cfg(feature = "tool")]
 pub use tool::BrowserToolPlugin;
 #[cfg(feature = "host")]
-use vmux_ecs::{UiIpcEventPlugin, page::PageManifest};
+use vmux_cef::core::prelude::{
+    CefEmbeddedHost, CefEmbeddedHosts, CefSchemeRoute, CommandLineConfig,
+    WebviewCommittedNavigationEvent,
+};
+#[cfg(feature = "host")]
+use vmux_cef::prelude::*;
+#[cfg(feature = "host")]
+use vmux_ecs::{
+    UiIpcEventPlugin,
+    page::PageManifest,
+    profile::{Profile, ProfileEnvironment, ProfilePaths},
+};
 #[cfg(feature = "host")]
 use vmux_layout::event::{
     HeaderAddressFocusRequest, HeaderBackRequest, HeaderForwardRequest,
@@ -230,6 +234,36 @@ impl From<&EmbeddedSchemeRoutes<'_>> for CefEmbeddedHosts {
 }
 
 #[cfg(feature = "host")]
+struct BrowserCommandLine<'a>(&'a [(&'static str, &'static str)]);
+
+#[cfg(feature = "host")]
+impl From<BrowserCommandLine<'_>> for CommandLineConfig {
+    fn from(input: BrowserCommandLine<'_>) -> Self {
+        let switches = Profile::current().cef_keychain_switches().to_vec();
+        let mut browser_process_switch_values = Vec::new();
+        let profile_env = ProfileEnvironment::current();
+        if cfg!(debug_assertions) {
+            if let Some(port) = profile_env.remote_debug_port.as_deref()
+                && !port.is_empty()
+            {
+                browser_process_switch_values
+                    .push(("remote-debugging-port".to_string(), port.to_string()));
+            }
+            if let Some(ext) = profile_env.load_extensions.as_deref()
+                && !ext.is_empty()
+            {
+                browser_process_switch_values.push(("load-extension".to_string(), ext.to_string()));
+            }
+        }
+        Self {
+            switches,
+            switch_values: input.0.to_vec(),
+            browser_process_switch_values,
+        }
+    }
+}
+
+#[cfg(feature = "host")]
 impl Plugin for BrowserPlugin {
     fn build(&self, app: &mut App) {
         let startup_locale_raw = app
@@ -262,9 +296,6 @@ impl Plugin for BrowserPlugin {
         let scheme_routes = Vec::from(embedded);
         let mut origins = app.world_mut().query::<&BridgeOrigin>();
         let bridge_origins: Vec<String> = origins.iter(app.world()).map(|o| o.0.into()).collect();
-        let switches = vmux_ecs::profile::Profile::current()
-            .cef_keychain_switches()
-            .to_vec();
         app.add_plugins(BrowserSchedulePlugin)
             .add_systems(Startup, sync_embedded_page_config)
             .add_message::<WebviewCommittedNavigationEvent>()
@@ -272,11 +303,10 @@ impl Plugin for BrowserPlugin {
             .add_plugins(vmux_layout::LayoutContractPlugin)
             .add_plugins((
                 platform::Host::configure_cef_plugin(CefPlugin {
-                    command_line_config: CommandLineConfig {
-                        switches,
-                        switch_values: Self::CEF_SWITCH_VALUES.to_vec(),
-                    },
-                    root_cache_path: vmux_ecs::profile::ProfilePaths::current().cef_cache(),
+                    command_line_config: CommandLineConfig::from(BrowserCommandLine(
+                        Self::CEF_SWITCH_VALUES,
+                    )),
+                    root_cache_path: ProfilePaths::current().cef_cache(),
                     locale: startup_locale.as_str().to_string(),
                     accept_language_list: startup_accept_language_list,
                     embedded_scheme,
@@ -334,7 +364,7 @@ impl Plugin for BrowserPlugin {
 fn sync_embedded_page_config(
     manifests: Query<&PageManifest>,
     origins: Query<&BridgeOrigin>,
-    config: Option<ResMut<CefEmbeddedPageConfig>>,
+    config: Option<ResMut<CefEmbeddedPageEnvConfig>>,
 ) {
     let embedded_scheme = compile_time_cef_embedded_scheme().to_string();
     let page_manifests: Vec<PageManifest> = manifests.iter().copied().collect();
@@ -347,13 +377,12 @@ fn sync_embedded_page_config(
             bridge_origins.push(origin.0.to_string());
         }
     }
-    let next = CefEmbeddedPageConfig::new(embedded_scheme, embedded_hosts)
+    let next = CefEmbeddedPageEnvConfig::new(embedded_scheme, embedded_hosts)
         .with_scheme_routes(scheme_routes)
         .with_bridge_origins(bridge_origins);
     if let Some(mut current) = config {
-        *current = next.clone();
+        *current = next;
     }
-    try_set_cef_embedded_page_config(next);
 }
 
 #[cfg(all(test, feature = "host"))]

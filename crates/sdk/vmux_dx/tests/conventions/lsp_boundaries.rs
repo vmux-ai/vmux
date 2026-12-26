@@ -6,6 +6,7 @@ use super::Workspace;
 const FORBIDDEN_VMUX_LSP_DEPS: &[&str] = &[
     "bevy",
     "bevy_cef",
+    "vmux_cef",
     "bevy_winit",
     "dioxus",
     "syntect",

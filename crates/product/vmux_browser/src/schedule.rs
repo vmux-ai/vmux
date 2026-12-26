@@ -1,7 +1,7 @@
 use bevy::ecs::relationship::Relationship;
 use bevy::ecs::system::Commands;
 use bevy::prelude::*;
-use bevy_cef::prelude::*;
+use vmux_cef::prelude::*;
 use vmux_command::PendingCommandBarReveal;
 use vmux_ecs::page::PageReady;
 use vmux_ecs::{DomainSet, PageOpenSet, PipelinePlugin, UiIpcSet};

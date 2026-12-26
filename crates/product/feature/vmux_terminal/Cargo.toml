@@ -18,7 +18,7 @@ host = [
     "vmux_ecs/host",
     "vmux_contract/host",
     "dep:bevy",
-    "dep:bevy_cef",
+    "dep:vmux_cef",
     "dep:bevy_ecs",
     "dep:ron",
     "dep:sysinfo",
@@ -39,7 +39,7 @@ path = "src/lib.rs"
 [dependencies]
 vmux_feature = { version = "=0.0.35", path = "../../../sdk/vmux_feature", default-features = false, features = ["ecs"] }
 bevy = { workspace = true, optional = true }
-bevy_cef = { workspace = true, optional = true }
+vmux_cef = { workspace = true, optional = true }
 bevy_ecs = { workspace = true, optional = true }
 dioxus = { workspace = true, optional = true }
 regex = { workspace = true }

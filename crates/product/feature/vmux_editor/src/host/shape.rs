@@ -1,9 +1,9 @@
 use crate::host::editor::Edit;
 use bevy_app::prelude::{App, Plugin};
-use bevy_cef::prelude::Browsers;
 use bevy_ecs::prelude::Commands;
 use bevy_ecs::prelude::*;
 use ropey::Rope;
+use vmux_cef::prelude::Browsers;
 use vmux_ecs::event::{FileIndent, FileLineEnding, FileShapeEvent, FileShapeSet};
 use vmux_ecs::{UiEvent, UiIpcEventPlugin};
 

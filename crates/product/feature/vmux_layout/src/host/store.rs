@@ -2,7 +2,7 @@ use bevy::ecs::relationship::Relationship;
 use bevy::ecs::system::Commands;
 use bevy::prelude::*;
 use bevy::window::PrimaryWindow;
-use bevy_cef::prelude::HostWindow;
+use vmux_cef::prelude::HostWindow;
 use vmux_contract::store::{PageRestore, WorkspaceRestoreValidator};
 pub use vmux_ecs::layout::{LayoutRestoreCommitted, LayoutRestoreRequest};
 use vmux_ecs::store::StoreValidatorPlugin;
