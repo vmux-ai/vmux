@@ -838,9 +838,11 @@ fn the_registered_features_page_permits_its_typed_intents_only_for_its_route() {
         DraftPublishRequest::PERMISSION,
         DraftDiscardRequest::PERMISSION,
         DraftConfigurationEditRequest::PERMISSION,
+        DraftConfigurationInputRequest::PERMISSION,
         FlagRollbackRequest::PERMISSION,
         FlagAuditRequest::PERMISSION,
         FeatureOverrideRequest::PERMISSION,
+        FeatureOverrideInputRequest::PERMISSION,
         FeatureOverrideClearRequest::PERMISSION,
         FeatureAssignmentRetireRequest::PERMISSION,
     ] {

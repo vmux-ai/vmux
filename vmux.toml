@@ -410,6 +410,18 @@ tier = "sdk"
 in_sdk_closure = true
 
 [[publish.crates]]
+name = "vmux_i18n"
+dir = "crates/sdk/vmux_i18n"
+tier = "sdk"
+in_sdk_closure = true
+
+[[publish.crates]]
+name = "vmux_feature"
+dir = "crates/sdk/vmux_feature"
+tier = "sdk"
+in_sdk_closure = true
+
+[[publish.crates]]
 name = "vmux_flag"
 dir = "crates/sdk/vmux_flag"
 tier = "sdk"
@@ -430,12 +442,6 @@ in_sdk_closure = true
 [[publish.crates]]
 name = "vmux_artifact"
 dir = "crates/sdk/vmux_artifact"
-tier = "sdk"
-in_sdk_closure = true
-
-[[publish.crates]]
-name = "vmux_i18n"
-dir = "crates/sdk/vmux_i18n"
 tier = "sdk"
 in_sdk_closure = true
 
@@ -473,12 +479,6 @@ in_sdk_closure = true
 [[publish.crates]]
 name = "vmux_process"
 dir = "crates/sdk/vmux_process"
-tier = "sdk"
-in_sdk_closure = true
-
-[[publish.crates]]
-name = "vmux_feature"
-dir = "crates/sdk/vmux_feature"
 tier = "sdk"
 in_sdk_closure = true
 

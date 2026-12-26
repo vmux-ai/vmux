@@ -142,6 +142,7 @@ fn page_ready(
 fn open(
     trigger: On<UiEvent<FeaturesOpenRequest>>,
     mut contexts: Query<&mut Context>,
+    mut selections: Query<&mut Selection>,
     endpoints: Query<(Entity, &Endpoint)>,
     flags: Query<(&ChildOf, &FlagEntry)>,
     attempts: Query<&PublicationAttempt>,
@@ -181,6 +182,10 @@ fn open(
         context.endpoint = Some(entity);
         context.loaded = false;
         context.capabilities = Capabilities::default();
+        if let Ok(mut selection) = selections.get_mut(page) {
+            selection.configuration_input = None;
+            selection.override_inputs.clear();
+        }
     }
     commands.write_message(ReadRequested {
         page,
@@ -203,6 +208,10 @@ fn select(trigger: On<UiEvent<FeatureSelectRequest>>, mut selections: Query<&mut
             "overview" | "changes" | "history" | "assignments"
         ) {
             selection.tab = request.tab.clone();
+        }
+        if selection.key != request.key {
+            selection.configuration_input = None;
+            selection.override_inputs.clear();
         }
         selection.key = request.key.clone();
     }

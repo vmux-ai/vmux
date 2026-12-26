@@ -248,21 +248,19 @@ fn AssignmentListRow(row: AssignmentRow, environment: String, allowed: bool) -> 
 
 #[component]
 fn InspectionFields(row: InspectionRow, environment: String, can_override: bool) -> Element {
-    let initial = if row.local_override.is_empty() {
-        row.default.clone()
-    } else {
-        row.local_override.clone()
-    };
-    let current = (row.key.clone(), row.scope.clone(), initial.clone());
-    let mut value = use_signal(|| initial);
-    let mut synced = use_signal(|| current.clone());
-    if *synced.peek() != current {
-        value.set(current.2.clone());
-        synced.set(current);
-    }
+    let value = row.override_input.unwrap_or_else(|| {
+        if row.local_override.is_empty() {
+            row.default.clone()
+        } else {
+            row.local_override.clone()
+        }
+    });
+    let input_key = row.key.clone();
+    let input_scope = row.scope.clone();
     let apply_key = row.key.clone();
     let apply_environment = environment.clone();
     let apply_scope = row.scope.clone();
+    let apply_value = value.clone();
     let clear_key = row.key.clone();
     let clear_scope = row.scope.clone();
     let generation = row.context_generation;
@@ -290,10 +288,13 @@ fn InspectionFields(row: InspectionRow, environment: String, can_override: bool)
         FeatureField { label:translate("features-retained"), code { "{row.retained_revision}" } }
         if can_override && !row.scope.is_empty() {
             FeatureField { label:translate("features-override"),
-                Textarea { class:"font-mono text-xs", aria_label:translate("features-override"), value:"{value}", oninput:move |event: FormEvent| value.set(event.value()) }
+                Textarea { class:"font-mono text-xs", aria_label:translate("features-override"), value:"{value}",
+                    oninput:move |event: FormEvent| {
+                        let _=send(&FeatureOverrideInputRequest {key:input_key.clone(),scope:input_scope.clone(),value:event.value()});
+                    } }
                 div { class:"flex gap-2",
                     ManagerButton { onclick:move |_| {
-                        let _=send(&FeatureOverrideRequest {key:apply_key.clone(),environment:apply_environment.clone(),scope:apply_scope.clone(),context_generation:generation,value:value()});
+                        let _=send(&FeatureOverrideRequest {key:apply_key.clone(),environment:apply_environment.clone(),scope:apply_scope.clone(),context_generation:generation,value:apply_value.clone()});
                     }, {translate("features-override-apply")} }
                     ManagerButton { onclick:move |_| {
                         let _=send(&FeatureOverrideClearRequest {key:clear_key.clone(),environment:environment.clone(),scope:clear_scope.clone(),context_generation:generation});
@@ -330,20 +331,18 @@ fn ConfigurationValue(value: Option<String>) -> Element {
 
 #[component]
 fn ConfigurationEditor(flag: FlagRow, allowed: bool) -> Element {
-    let current = (flag.key.clone(), flag.configuration.clone());
-    let mut configuration = use_signal(|| current.1.clone());
-    let mut synced = use_signal(|| current.clone());
-    if *synced.peek() != current {
-        configuration.set(current.1.clone());
-        synced.set(current);
-    }
-    let key = flag.key.clone();
+    let configuration = flag.configuration_input.unwrap_or(flag.configuration);
+    let stage_configuration = configuration.clone();
+    let input_key = flag.key.clone();
+    let stage_key = flag.key;
     rsx! {
         FeatureField { label:translate("features-configuration"),
             Textarea { class:"min-h-40 font-mono text-xs", aria_label:translate("features-configuration"), value:"{configuration}", disabled:!allowed,
-                oninput:move |event: FormEvent| configuration.set(event.value()) }
+                oninput:move |event: FormEvent| {
+                    let _=send(&DraftConfigurationInputRequest {key:input_key.clone(),configuration:event.value()});
+                } }
             p { class:"text-muted-foreground", {translate("features-configuration-help")} }
-            ManagerButton { disabled:!allowed,onclick:move |_| { let _=send(&DraftConfigurationEditRequest {key:key.clone(),configuration:configuration()}); },
+            ManagerButton { disabled:!allowed,onclick:move |_| { let _=send(&DraftConfigurationEditRequest {key:stage_key.clone(),configuration:stage_configuration.clone()}); },
                 {translate("features-configuration-stage")}
             }
         }

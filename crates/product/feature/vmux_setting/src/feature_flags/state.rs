@@ -7,6 +7,7 @@ pub struct FlagRow {
     pub source: String,
     pub changed: bool,
     pub configuration: String,
+    pub configuration_input: Option<String>,
     pub published_configuration: Option<String>,
     pub value_type: String,
     pub default_value: String,
@@ -48,6 +49,7 @@ pub struct InspectionRow {
     pub snapshot_age: u64,
     pub retained_revision: u64,
     pub local_override: String,
+    pub override_input: Option<String>,
     pub context: Vec<ContextRow>,
 }
 
@@ -162,6 +164,13 @@ pub struct FeatureOverrideRequest {
 }
 
 #[vmux_api::ui_event(Default, Eq)]
+pub struct FeatureOverrideInputRequest {
+    pub key: String,
+    pub scope: String,
+    pub value: String,
+}
+
+#[vmux_api::ui_event(Default, Eq)]
 pub struct FeatureOverrideClearRequest {
     pub key: String,
     pub environment: String,
@@ -178,6 +187,12 @@ pub struct FeatureAssignmentRetireRequest {
 
 #[vmux_api::ui_event(Default, Eq)]
 pub struct DraftConfigurationEditRequest {
+    pub key: String,
+    pub configuration: String,
+}
+
+#[vmux_api::ui_event(Default, Eq)]
+pub struct DraftConfigurationInputRequest {
     pub key: String,
     pub configuration: String,
 }

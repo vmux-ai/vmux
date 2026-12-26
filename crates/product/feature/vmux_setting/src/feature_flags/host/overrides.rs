@@ -6,9 +6,10 @@ use vmux_flag::inspection::{
     OverrideTargets,
 };
 
+use super::Selection;
 use crate::feature_flags::state::{
     AssignmentRow, ContextRow, FeatureAssignmentRetireRequest, FeatureOverrideClearRequest,
-    FeatureOverrideRequest, InspectionRow,
+    FeatureOverrideInputRequest, FeatureOverrideRequest, InspectionRow,
 };
 
 pub(super) struct OverridesPlugin;
@@ -17,9 +18,11 @@ impl Plugin for OverridesPlugin {
     fn build(&self, app: &mut App) {
         app.add_plugins(UiIpcEventPlugin::<(
             FeatureOverrideRequest,
+            FeatureOverrideInputRequest,
             FeatureOverrideClearRequest,
             FeatureAssignmentRetireRequest,
         )>::default())
+            .add_observer(input_override)
             .add_observer(apply)
             .add_observer(clear)
             .add_observer(retire);
@@ -60,6 +63,7 @@ impl From<InspectionEntry> for InspectionRow {
             snapshot_age: entry.snapshot_age,
             retained_revision: entry.retained_revision,
             local_override: entry.local_override,
+            override_input: None,
             context: entry.context.into_iter().map(ContextRow::from).collect(),
         }
     }
@@ -76,9 +80,24 @@ impl From<AssignmentSummary> for AssignmentRow {
     }
 }
 
+fn input_override(
+    trigger: On<UiEvent<FeatureOverrideInputRequest>>,
+    mut selections: Query<&mut Selection>,
+) {
+    let request = &trigger.event().payload;
+    if let Ok(mut selection) = selections.get_mut(trigger.event().page)
+        && selection.key == request.key
+    {
+        selection
+            .override_inputs
+            .insert(request.scope.clone(), request.value.clone());
+    }
+}
+
 fn apply(
     trigger: On<UiEvent<FeatureOverrideRequest>>,
     targets: OverrideTargets,
+    mut selections: Query<&mut Selection>,
     mut commands: Commands,
 ) {
     let request = &trigger.event().payload;
@@ -90,7 +109,12 @@ fn apply(
         &request.value,
         &mut commands,
     ) {
-        Ok(()) => String::new(),
+        Ok(()) => {
+            if let Ok(mut selection) = selections.get_mut(trigger.event().page) {
+                selection.override_inputs.remove(&request.scope);
+            }
+            String::new()
+        }
         Err(OverrideError::InvalidValue) => "features-override-invalid".into(),
         Err(OverrideError::Unavailable | OverrideError::AssignmentUnavailable) => {
             "features-override-unavailable".into()
@@ -104,6 +128,7 @@ fn apply(
 fn clear(
     trigger: On<UiEvent<FeatureOverrideClearRequest>>,
     targets: OverrideTargets,
+    mut selections: Query<&mut Selection>,
     mut commands: Commands,
 ) {
     let request = &trigger.event().payload;
@@ -114,7 +139,12 @@ fn clear(
         request.context_generation,
         &mut commands,
     ) {
-        Ok(()) => String::new(),
+        Ok(()) => {
+            if let Ok(mut selection) = selections.get_mut(trigger.event().page) {
+                selection.override_inputs.remove(&request.scope);
+            }
+            String::new()
+        }
         Err(_) => "features-override-unavailable".into(),
     };
     commands

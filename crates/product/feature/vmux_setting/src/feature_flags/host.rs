@@ -47,7 +47,10 @@ impl Plugin for FeatureHostPlugin {
                 FlagAuditRequest,
             )>::default(),
         ))
-        .add_plugins(UiIpcEventPlugin::<(DraftConfigurationEditRequest,)>::default())
+        .add_plugins(UiIpcEventPlugin::<(
+            DraftConfigurationEditRequest,
+            DraftConfigurationInputRequest,
+        )>::default())
         .add_message::<Received>()
         .add_message::<ReadRequested>()
         .add_message::<AuditReceived>()
@@ -105,6 +108,8 @@ struct Selection {
     query: String,
     key: String,
     tab: String,
+    configuration_input: Option<String>,
+    override_inputs: BTreeMap<String, String>,
 }
 
 #[derive(Component)]

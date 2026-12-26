@@ -269,7 +269,13 @@ fn emit(
             inspection: inspection
                 .rows(&environment)
                 .into_iter()
-                .map(InspectionRow::from)
+                .map(|entry| {
+                    let mut row = InspectionRow::from(entry);
+                    if row.key == selection.key {
+                        row.override_input = selection.override_inputs.get(&row.scope).cloned();
+                    }
+                    row
+                })
                 .collect(),
             can_override: inspection.allows_overrides(),
             override_error: outcome.map_or(String::new(), |outcome| outcome.0.clone()),
@@ -310,9 +316,14 @@ fn emit(
             }
             let default = defaults.get(name.as_str());
             state.unsaved |= FlagStatus::from(flag).unsaved;
+            let configuration_input = if name.as_str() == selection.key {
+                selection.configuration_input.clone()
+            } else {
+                None
+            };
             state
                 .flags
-                .push(FlagRowBuilder(name, flag, default).build());
+                .push(FlagRowBuilder(name, flag, default, configuration_input).build());
         }
         state.flags.sort_by(|left, right| left.key.cmp(&right.key));
         if let Some((name, revision, _, draft)) = values
@@ -332,12 +343,16 @@ fn emit(
     }
 }
 
-#[derive(Clone, Copy)]
-struct FlagRowBuilder<'a>(&'a Name, &'a FlagEntry, Option<&'a Configuration>);
+struct FlagRowBuilder<'a>(
+    &'a Name,
+    &'a FlagEntry,
+    Option<&'a Configuration>,
+    Option<String>,
+);
 
 impl FlagRowBuilder<'_> {
     fn build(self) -> FlagRow {
-        let Self(name, flag, default) = self;
+        let Self(name, flag, default, configuration_input) = self;
         FlagRow {
             key: name.as_str().into(),
             published: flag
@@ -347,6 +362,7 @@ impl FlagRowBuilder<'_> {
             proposed: flag.desired.value.as_boolean().unwrap_or(false),
             default: default.and_then(|configuration| configuration.value.as_boolean()),
             configuration: flag.desired.to_string(),
+            configuration_input,
             published_configuration: flag.published.as_ref().map(ToString::to_string),
             value_type: format!("{:?}", flag.desired.value.value_type()),
             default_value: default.map_or(String::new(), |configuration| {
