@@ -23,11 +23,16 @@ pub struct PagePlugin {
     instance_reactive: bool,
     claim_component: Option<fn(&mut World) -> ComponentId>,
     aliases: Vec<&'static Page>,
+    contract_permissions: Vec<&'static [&'static str]>,
     dependencies: Vec<fn(&mut App)>,
 }
 
 impl Plugin for PagePlugin {
     fn build(&self, app: &mut App) {
+        self.page.register_contract(app);
+        for alias in &self.aliases {
+            alias.register_contract(app);
+        }
         for dependency in &self.dependencies {
             dependency(app);
         }
@@ -65,10 +70,18 @@ impl Plugin for PagePlugin {
         for alias in &self.aliases {
             entries.push(register_page(alias));
         }
+        let contract_permissions = self.contract_permissions.clone();
         app.add_systems(PreStartup, move |mut commands: Commands| {
             let mut document_urls = Vec::new();
             for &(page, registration) in &entries {
                 commands.spawn((registration, page.page_permissions()));
+                for &permissions in &contract_permissions {
+                    commands.spawn(vmux_api::UiEventPermissions {
+                        url: page.url,
+                        owns_subtree: page.owns_subtree,
+                        permissions,
+                    });
+                }
                 let doc_url = page.document_url();
                 if doc_url != page.url && !document_urls.contains(&doc_url) {
                     document_urls.push(doc_url);
@@ -77,6 +90,13 @@ impl Plugin for PagePlugin {
                         owns_subtree: page.owns_subtree,
                         permissions: page.permissions,
                     });
+                    for &permissions in &contract_permissions {
+                        commands.spawn(vmux_api::UiEventPermissions {
+                            url: doc_url,
+                            owns_subtree: page.owns_subtree,
+                            permissions,
+                        });
+                    }
                 }
             }
         });
@@ -131,6 +151,14 @@ impl PagePlugin {
         self
     }
 
+    #[cfg(feature = "host")]
+    pub fn with_contract<S: vmux_api::UiStateSet, E: vmux_api::UiEventSet>(mut self) -> Self {
+        self.contract_permissions
+            .push(vmux_api::UiContractPermissions::<S, E>::PERMISSIONS);
+        self.dependencies.push(Self::register_ui_contract::<S, E>);
+        self
+    }
+
     fn new(page: &'static Page, placement: PagePlacement) -> Self {
         Self {
             page,
@@ -140,8 +168,14 @@ impl PagePlugin {
             instance_reactive: false,
             claim_component: None,
             aliases: Vec::new(),
+            contract_permissions: Vec::new(),
             dependencies: Vec::new(),
         }
+    }
+
+    #[cfg(feature = "host")]
+    fn register_ui_contract<S: vmux_api::UiStateSet, E: vmux_api::UiEventSet>(app: &mut App) {
+        app.add_plugins(vmux_ecs::UiPlugin::<S, E>::default());
     }
 
     fn track_dependency<C: Component>(app: &mut App) {

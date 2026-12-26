@@ -65,6 +65,9 @@ impl Plugin for MobilePlugin {
             .init_resource::<MobileEmitQueue>()
             .add_systems(Startup, spawn_mobile_page)
             .add_observer(collect_ui_emits);
+        if let Some(page) = self.config.startup_page {
+            page.register_contract(app);
+        }
         if self.config.headless {
             app.set_runner(run_headless);
         } else {

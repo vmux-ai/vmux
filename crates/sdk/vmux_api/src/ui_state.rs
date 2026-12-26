@@ -67,6 +67,8 @@ pub trait UiStateRegistrar {
 }
 
 pub trait UiStateSet: 'static {
+    const PERMISSIONS: crate::UiPermissionTable;
+
     fn register_all<R: UiStateRegistrar>(registrar: &mut R);
 }
 
@@ -82,22 +84,30 @@ where
             >,
         >,
 {
+    const PERMISSIONS: crate::UiPermissionTable = crate::UiPermissionTable::single(S::PERMISSION);
+
     fn register_all<R: UiStateRegistrar>(registrar: &mut R) {
         registrar.register::<S>();
     }
 }
 
 impl UiStateSet for () {
+    const PERMISSIONS: crate::UiPermissionTable = crate::UiPermissionTable::EMPTY;
+
     fn register_all<R: UiStateRegistrar>(_registrar: &mut R) {}
 }
 
 impl<T0: UiStateSet> UiStateSet for (T0,) {
+    const PERMISSIONS: crate::UiPermissionTable = T0::PERMISSIONS;
+
     fn register_all<R: UiStateRegistrar>(registrar: &mut R) {
         T0::register_all(registrar);
     }
 }
 
 impl<T0: UiStateSet, T1: UiStateSet> UiStateSet for (T0, T1) {
+    const PERMISSIONS: crate::UiPermissionTable = T0::PERMISSIONS.with_table(T1::PERMISSIONS);
+
     fn register_all<R: UiStateRegistrar>(registrar: &mut R) {
         T0::register_all(registrar);
         T1::register_all(registrar);
@@ -105,6 +115,10 @@ impl<T0: UiStateSet, T1: UiStateSet> UiStateSet for (T0, T1) {
 }
 
 impl<T0: UiStateSet, T1: UiStateSet, T2: UiStateSet> UiStateSet for (T0, T1, T2) {
+    const PERMISSIONS: crate::UiPermissionTable = T0::PERMISSIONS
+        .with_table(T1::PERMISSIONS)
+        .with_table(T2::PERMISSIONS);
+
     fn register_all<R: UiStateRegistrar>(registrar: &mut R) {
         T0::register_all(registrar);
         T1::register_all(registrar);
@@ -115,6 +129,11 @@ impl<T0: UiStateSet, T1: UiStateSet, T2: UiStateSet> UiStateSet for (T0, T1, T2)
 impl<T0: UiStateSet, T1: UiStateSet, T2: UiStateSet, T3: UiStateSet> UiStateSet
     for (T0, T1, T2, T3)
 {
+    const PERMISSIONS: crate::UiPermissionTable = T0::PERMISSIONS
+        .with_table(T1::PERMISSIONS)
+        .with_table(T2::PERMISSIONS)
+        .with_table(T3::PERMISSIONS);
+
     fn register_all<R: UiStateRegistrar>(registrar: &mut R) {
         T0::register_all(registrar);
         T1::register_all(registrar);
@@ -126,6 +145,12 @@ impl<T0: UiStateSet, T1: UiStateSet, T2: UiStateSet, T3: UiStateSet> UiStateSet
 impl<T0: UiStateSet, T1: UiStateSet, T2: UiStateSet, T3: UiStateSet, T4: UiStateSet> UiStateSet
     for (T0, T1, T2, T3, T4)
 {
+    const PERMISSIONS: crate::UiPermissionTable = T0::PERMISSIONS
+        .with_table(T1::PERMISSIONS)
+        .with_table(T2::PERMISSIONS)
+        .with_table(T3::PERMISSIONS)
+        .with_table(T4::PERMISSIONS);
+
     fn register_all<R: UiStateRegistrar>(registrar: &mut R) {
         T0::register_all(registrar);
         T1::register_all(registrar);
@@ -138,6 +163,13 @@ impl<T0: UiStateSet, T1: UiStateSet, T2: UiStateSet, T3: UiStateSet, T4: UiState
 impl<T0: UiStateSet, T1: UiStateSet, T2: UiStateSet, T3: UiStateSet, T4: UiStateSet, T5: UiStateSet>
     UiStateSet for (T0, T1, T2, T3, T4, T5)
 {
+    const PERMISSIONS: crate::UiPermissionTable = T0::PERMISSIONS
+        .with_table(T1::PERMISSIONS)
+        .with_table(T2::PERMISSIONS)
+        .with_table(T3::PERMISSIONS)
+        .with_table(T4::PERMISSIONS)
+        .with_table(T5::PERMISSIONS);
+
     fn register_all<R: UiStateRegistrar>(registrar: &mut R) {
         T0::register_all(registrar);
         T1::register_all(registrar);
@@ -158,6 +190,14 @@ impl<
     T6: UiStateSet,
 > UiStateSet for (T0, T1, T2, T3, T4, T5, T6)
 {
+    const PERMISSIONS: crate::UiPermissionTable = T0::PERMISSIONS
+        .with_table(T1::PERMISSIONS)
+        .with_table(T2::PERMISSIONS)
+        .with_table(T3::PERMISSIONS)
+        .with_table(T4::PERMISSIONS)
+        .with_table(T5::PERMISSIONS)
+        .with_table(T6::PERMISSIONS);
+
     fn register_all<R: UiStateRegistrar>(registrar: &mut R) {
         T0::register_all(registrar);
         T1::register_all(registrar);
@@ -180,6 +220,15 @@ impl<
     T7: UiStateSet,
 > UiStateSet for (T0, T1, T2, T3, T4, T5, T6, T7)
 {
+    const PERMISSIONS: crate::UiPermissionTable = T0::PERMISSIONS
+        .with_table(T1::PERMISSIONS)
+        .with_table(T2::PERMISSIONS)
+        .with_table(T3::PERMISSIONS)
+        .with_table(T4::PERMISSIONS)
+        .with_table(T5::PERMISSIONS)
+        .with_table(T6::PERMISSIONS)
+        .with_table(T7::PERMISSIONS);
+
     fn register_all<R: UiStateRegistrar>(registrar: &mut R) {
         T0::register_all(registrar);
         T1::register_all(registrar);
@@ -204,6 +253,16 @@ impl<
     T8: UiStateSet,
 > UiStateSet for (T0, T1, T2, T3, T4, T5, T6, T7, T8)
 {
+    const PERMISSIONS: crate::UiPermissionTable = T0::PERMISSIONS
+        .with_table(T1::PERMISSIONS)
+        .with_table(T2::PERMISSIONS)
+        .with_table(T3::PERMISSIONS)
+        .with_table(T4::PERMISSIONS)
+        .with_table(T5::PERMISSIONS)
+        .with_table(T6::PERMISSIONS)
+        .with_table(T7::PERMISSIONS)
+        .with_table(T8::PERMISSIONS);
+
     fn register_all<R: UiStateRegistrar>(registrar: &mut R) {
         T0::register_all(registrar);
         T1::register_all(registrar);
@@ -230,6 +289,17 @@ impl<
     T9: UiStateSet,
 > UiStateSet for (T0, T1, T2, T3, T4, T5, T6, T7, T8, T9)
 {
+    const PERMISSIONS: crate::UiPermissionTable = T0::PERMISSIONS
+        .with_table(T1::PERMISSIONS)
+        .with_table(T2::PERMISSIONS)
+        .with_table(T3::PERMISSIONS)
+        .with_table(T4::PERMISSIONS)
+        .with_table(T5::PERMISSIONS)
+        .with_table(T6::PERMISSIONS)
+        .with_table(T7::PERMISSIONS)
+        .with_table(T8::PERMISSIONS)
+        .with_table(T9::PERMISSIONS);
+
     fn register_all<R: UiStateRegistrar>(registrar: &mut R) {
         T0::register_all(registrar);
         T1::register_all(registrar);
@@ -258,6 +328,18 @@ impl<
     T10: UiStateSet,
 > UiStateSet for (T0, T1, T2, T3, T4, T5, T6, T7, T8, T9, T10)
 {
+    const PERMISSIONS: crate::UiPermissionTable = T0::PERMISSIONS
+        .with_table(T1::PERMISSIONS)
+        .with_table(T2::PERMISSIONS)
+        .with_table(T3::PERMISSIONS)
+        .with_table(T4::PERMISSIONS)
+        .with_table(T5::PERMISSIONS)
+        .with_table(T6::PERMISSIONS)
+        .with_table(T7::PERMISSIONS)
+        .with_table(T8::PERMISSIONS)
+        .with_table(T9::PERMISSIONS)
+        .with_table(T10::PERMISSIONS);
+
     fn register_all<R: UiStateRegistrar>(registrar: &mut R) {
         T0::register_all(registrar);
         T1::register_all(registrar);
@@ -288,6 +370,19 @@ impl<
     T11: UiStateSet,
 > UiStateSet for (T0, T1, T2, T3, T4, T5, T6, T7, T8, T9, T10, T11)
 {
+    const PERMISSIONS: crate::UiPermissionTable = T0::PERMISSIONS
+        .with_table(T1::PERMISSIONS)
+        .with_table(T2::PERMISSIONS)
+        .with_table(T3::PERMISSIONS)
+        .with_table(T4::PERMISSIONS)
+        .with_table(T5::PERMISSIONS)
+        .with_table(T6::PERMISSIONS)
+        .with_table(T7::PERMISSIONS)
+        .with_table(T8::PERMISSIONS)
+        .with_table(T9::PERMISSIONS)
+        .with_table(T10::PERMISSIONS)
+        .with_table(T11::PERMISSIONS);
+
     fn register_all<R: UiStateRegistrar>(registrar: &mut R) {
         T0::register_all(registrar);
         T1::register_all(registrar);

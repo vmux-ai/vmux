@@ -461,10 +461,10 @@ mod tests {
     use bevy_window::{PrimaryWindow, Window};
     use dioxus::prelude::*;
     use vmux_api::{BinEvent, UiStateFrame};
-    use vmux_ecs::{UiEmitEvent, UiStatePlugin, UiStateWrite};
+    use vmux_ecs::{UiEmitEvent, UiStateWrite};
     use vmux_flex::FlexPlugin;
 
-    use crate::Page;
+    use crate::{Page, PageContractPlugin};
 
     #[vmux_api::ui_state(Default, Eq)]
     struct CounterUiState {
@@ -485,10 +485,9 @@ mod tests {
         rsx! { div { "counter" } }
     }
 
-    static COUNTER_PAGE: Page = Page {
-        permissions: &[CounterUiState::PERMISSION],
-        ..Page::pane("app://counter/", CounterPageView).titled("Counter")
-    };
+    static COUNTER_PAGE: Page = Page::pane("app://counter/", CounterPageView)
+        .titled("Counter")
+        .with_contract::<CounterUiState, ()>();
 
     #[test]
     fn headless_page_mounts_syncs_window_bounds_delivers_ui_state_and_tears_down() {
@@ -497,7 +496,7 @@ mod tests {
             vmux_test::TestCorePlugins,
             FlexPlugin,
             PageHostPlugin::headless(),
-            UiStatePlugin::<CounterUiState>::default(),
+            PageContractPlugin::for_page(&COUNTER_PAGE),
         ))
         .init_resource::<CapturedEmits>()
         .add_observer(capture_emit);
@@ -573,7 +572,7 @@ mod tests {
             vmux_test::TestCorePlugins,
             FlexPlugin,
             PageHostPlugin::headless(),
-            UiStatePlugin::<CounterUiState>::default(),
+            PageContractPlugin::for_page(&COUNTER_PAGE),
         ));
         let page = app
             .world_mut()
