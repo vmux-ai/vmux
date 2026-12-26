@@ -286,7 +286,8 @@ pub fn CollectionToolbar(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use dioxus::core::VirtualDom;
+    use dioxus::core::{Event, Mutation, VirtualDom};
+    use dioxus_html::{EventData, SerializedHtmlEventConverter, SerializedMouseData};
 
     #[test]
     fn collection_summary_formats_filtered_and_total_counts() {
@@ -388,5 +389,57 @@ mod tests {
         assert!(html.contains("data-vmux-bulk-bar"), "{html}");
         assert!(html.contains("Archive"), "{html}");
         assert!(html.contains("Delete"), "{html}");
+    }
+
+    #[component]
+    fn InteractiveToolbarFixture() -> Element {
+        let mut toggled_filter = use_signal(String::new);
+        let mut cleared_filters = use_signal(|| 0usize);
+        rsx! {
+            CollectionToolbar {
+                filters: vec![
+                    FilterChip {
+                        id: "open".into(),
+                        label: "Open".into(),
+                        active: true,
+                        count: Some(5),
+                    },
+                ],
+                on_toggle_filter: move |id| toggled_filter.set(id),
+                on_clear_filters: move |_| cleared_filters.set(cleared_filters() + 1),
+            }
+            div { "filter={toggled_filter} cleared={cleared_filters}" }
+        }
+    }
+
+    #[test]
+    fn collection_toolbar_filter_and_clear_callbacks_fire() {
+        dioxus_html::set_event_converter(Box::new(SerializedHtmlEventConverter));
+        let mut dom = VirtualDom::new(InteractiveToolbarFixture);
+        let rendered = dom.rebuild_to_vec();
+        let click_ids: Vec<_> = rendered
+            .edits
+            .iter()
+            .filter_map(|edit| match edit {
+                Mutation::NewEventListener { name, id } if *name == "click" => Some(*id),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(
+            click_ids.len(),
+            2,
+            "expected filter chip and clear filters buttons"
+        );
+        let click = || {
+            Event::new(
+                EventData::Mouse(SerializedMouseData::default()).into_any(),
+                true,
+            )
+        };
+        dom.runtime().handle_event("click", click(), click_ids[0]);
+        dom.runtime().handle_event("click", click(), click_ids[1]);
+        dom.render_immediate_to_vec();
+        let html = dioxus_ssr::render(&dom);
+        assert!(html.contains("filter=open cleared=1"), "{html}");
     }
 }

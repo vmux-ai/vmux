@@ -197,7 +197,8 @@ pub fn MasterDetailShell(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use dioxus::core::VirtualDom;
+    use dioxus::core::{Event, Mutation, VirtualDom};
+    use dioxus_html::{EventData, SerializedHtmlEventConverter, SerializedMouseData};
 
     #[test]
     fn master_detail_width_clamps_bounds() {
@@ -285,5 +286,50 @@ mod tests {
         assert!(html.contains("data-vmux-sidebar-toggle"), "{html}");
         assert!(html.contains("aria-expanded=\"false\""), "{html}");
         assert!(html.contains("Main Canvas"), "{html}");
+    }
+
+    #[component]
+    fn InteractiveShellFixture() -> Element {
+        let mut sidebar_toggled = use_signal(|| String::from("none"));
+        let mut inspector_toggled = use_signal(|| String::from("none"));
+        rsx! {
+            MasterDetailShell {
+                sidebar_open: true,
+                inspector_open: true,
+                on_toggle_sidebar: move |next: bool| sidebar_toggled.set(next.to_string()),
+                on_toggle_inspector: move |next: bool| inspector_toggled.set(next.to_string()),
+                sidebar: rsx! { div { "Sidebar" } },
+                detail: rsx! { div { "Detail" } },
+                inspector: Some(rsx! { div { "Inspector" } }),
+            }
+            div { "sidebar={sidebar_toggled} inspector={inspector_toggled}" }
+        }
+    }
+
+    #[test]
+    fn master_detail_toggle_callbacks_fire_with_next_open_state() {
+        dioxus_html::set_event_converter(Box::new(SerializedHtmlEventConverter));
+        let mut dom = VirtualDom::new(InteractiveShellFixture);
+        let rendered = dom.rebuild_to_vec();
+        let click_ids: Vec<_> = rendered
+            .edits
+            .iter()
+            .filter_map(|edit| match edit {
+                Mutation::NewEventListener { name, id } if *name == "click" => Some(*id),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(click_ids.len(), 2, "expected sidebar and inspector toggles");
+        let click = || {
+            Event::new(
+                EventData::Mouse(SerializedMouseData::default()).into_any(),
+                true,
+            )
+        };
+        dom.runtime().handle_event("click", click(), click_ids[0]);
+        dom.runtime().handle_event("click", click(), click_ids[1]);
+        dom.render_immediate_to_vec();
+        let html = dioxus_ssr::render(&dom);
+        assert!(html.contains("sidebar=false inspector=false"), "{html}");
     }
 }

@@ -264,7 +264,7 @@ fn DeleteSessionsDialog(
                 mutations.cleanup_many(selected_deletable.clone());
                 selection.clear();
             },
-            on_dismiss: move |_| delete_confirm_open.set(false),
+            on_cancel: move |_| delete_confirm_open.set(false),
         }
     }
 }

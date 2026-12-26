@@ -16,23 +16,20 @@ pub fn FormField(
     label: String,
     #[props(default)] html_for: String,
     #[props(default)] description: Option<String>,
-    #[props(default)] hint: Option<String>,
     #[props(default)] error: Option<String>,
     #[props(default)] layout: FieldLayout,
     #[props(default)] required: bool,
     #[props(default)] dirty: bool,
     #[props(default)] touched: bool,
     #[props(default)] disabled: bool,
-    #[props(default)] modified: bool,
     #[props(default)] reset_label: String,
     #[props(default)] on_reset: Option<EventHandler<()>>,
     #[props(default)] class: String,
     children: Element,
 ) -> Element {
-    let helper = description.or(hint);
     let label_id = (!html_for.is_empty()).then_some(html_for.clone());
     let description_id =
-        (!html_for.is_empty() && helper.is_some()).then(|| format!("{html_for}-description"));
+        (!html_for.is_empty() && description.is_some()).then(|| format!("{html_for}-description"));
     let error_id = (!html_for.is_empty() && error.is_some()).then(|| format!("{html_for}-error"));
     let described_by = match (&description_id, &error_id) {
         (Some(desc), Some(err)) => Some(format!("{desc} {err}")),
@@ -49,8 +46,7 @@ pub fn FormField(
         }
     };
     let has_error = error.is_some();
-    let is_dirty = dirty || modified;
-    let has_reset = is_dirty && !disabled && on_reset.is_some();
+    let has_reset = dirty && !disabled && on_reset.is_some();
     let reset_title = if reset_label.is_empty() {
         translate("common-reset")
     } else {
@@ -65,8 +61,7 @@ pub fn FormField(
         div {
             "data-slot": "form-field",
             "data-invalid": has_error.then_some("true"),
-            "data-modified": is_dirty.then_some("true"),
-            "data-dirty": is_dirty.then_some("true"),
+            "data-dirty": dirty.then_some("true"),
             "data-touched": touched.then_some("true"),
             "data-required": required.then_some("true"),
             "data-disabled": disabled.then_some("true"),
@@ -94,7 +89,7 @@ pub fn FormField(
                             }
                         }
                     }
-                    if is_dirty {
+                    if dirty {
                         span {
                             aria_hidden: "true",
                             "data-vmux-field-dirty-dot": "",
@@ -115,7 +110,7 @@ pub fn FormField(
                         }
                     }
                 }
-                if let Some(helper) = helper {
+                if let Some(helper) = description {
                     p {
                         id: description_id,
                         class: "mt-0.5 text-xs leading-relaxed text-muted-foreground",
@@ -210,10 +205,9 @@ pub fn SettingRow(
     label: String,
     #[props(default)] html_for: String,
     #[props(default)] description: Option<String>,
-    #[props(default)] hint: Option<String>,
     #[props(default)] error: Option<String>,
     #[props(default)] layout: FieldLayout,
-    #[props(default)] modified: bool,
+    #[props(default)] dirty: bool,
     #[props(default)] reset_label: String,
     #[props(default)] on_reset: Option<EventHandler<()>>,
     #[props(default)] class: String,
@@ -224,10 +218,9 @@ pub fn SettingRow(
             label,
             html_for,
             description,
-            hint,
             error,
             layout,
-            modified,
+            dirty,
             reset_label,
             on_reset,
             class: cn(["py-3", class.as_str()]),
@@ -249,7 +242,7 @@ mod tests {
                 html_for: "font-size".to_string(),
                 description: Some("Controls terminal font size in pixels.".to_string()),
                 error: Some("Must be between 8 and 48".to_string()),
-                modified: true,
+                dirty: true,
                 on_reset: move |_| {},
                 input { id: "font-size", value: "99" }
             }
@@ -265,6 +258,7 @@ mod tests {
         assert!(html.contains("for=\"font-size\""), "{html}");
         assert!(html.contains("id=\"font-size-description\""), "{html}");
         assert!(html.contains("id=\"font-size-error\""), "{html}");
+        assert!(html.contains("data-dirty=\"true\""), "{html}");
         assert!(html.contains("role=\"alert\""), "{html}");
         assert!(html.contains("Must be between 8 and 48"), "{html}");
         assert!(html.contains(&translate("common-reset")), "{html}");

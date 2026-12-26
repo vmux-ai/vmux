@@ -1,4 +1,3 @@
-use bevy_ecs::prelude::*;
 use vmux_sdk::prelude::*;
 
 pub struct GreetingQuery;
@@ -11,8 +10,8 @@ pub struct GreetingQueryPlugin;
 impl Plugin for GreetingQueryPlugin {
     fn build(&self, app: &mut App) {
         app.init_resource::<LatestGreeting>()
-            .add_plugins(QueryPlugin::<GreetingQuery, String, String>::new(|key| {
-                Ok(format!("Hello, {key}!"))
+            .add_plugins(QueryPlugin::for_query(GreetingQuery, |key: String| {
+                Ok::<_, String>(format!("Hello, {key}!"))
             }))
             .add_systems(Startup, spawn_greeting_query)
             .add_systems(Update, project_greeting.after(QuerySet::Collect));
@@ -20,10 +19,9 @@ impl Plugin for GreetingQueryPlugin {
 }
 
 fn spawn_greeting_query(mut commands: Commands) {
-    commands.spawn(QuerySubscription::<GreetingQuery, String> {
-        key: "vmux".into(),
-        ..Default::default()
-    });
+    commands.spawn(QuerySubscription::<GreetingQuery, _>::from(
+        "vmux".to_string(),
+    ));
 }
 
 fn project_greeting(

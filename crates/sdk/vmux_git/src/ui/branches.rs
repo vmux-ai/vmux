@@ -59,7 +59,7 @@ pub(super) fn BranchPromptDialog() -> Element {
                 on_confirm: move |_| {
                     let _ = send(&GitBranchSubmitRequest);
                 },
-                on_dismiss: move |_| {
+                on_cancel: move |_| {
                     let _ = send(&GitBranchPromptCloseRequest);
                 },
                 code { class: "rounded-md bg-foreground/[0.05] px-2 py-1 text-sm text-foreground", "{branch}" }

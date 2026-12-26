@@ -120,7 +120,7 @@ fn ConfirmDialogShowcase(state: GalleryUiState) -> Element {
                 } else {
                     "Publish release".to_string()
                 },
-                body: if destructive {
+                description: if destructive {
                     "This removes local refs and cannot be undone.".to_string()
                 } else {
                     "Publish the verified release artifacts now.".to_string()

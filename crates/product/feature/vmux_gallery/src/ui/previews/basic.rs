@@ -164,7 +164,7 @@ pub(crate) fn BasicPreview(state: GalleryUiState) -> Element {
                     html_for: "gallery-field-inline".to_string(),
                     description: Some(translate("gallery-sample")),
                     layout: FieldLayout::Inline,
-                    modified: !state.text.is_empty(),
+                    dirty: !state.text.is_empty(),
                     on_reset: move |_| {
                         let _ = send(&GalleryTextRequest { revision, text: String::new() });
                     },

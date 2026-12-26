@@ -1,4 +1,3 @@
-use bevy_ecs::prelude::*;
 use vmux_sdk::prelude::*;
 
 #[derive(Component)]
@@ -26,14 +25,17 @@ impl Plugin for TodoPlugin {
     fn build(&self, app: &mut App) {
         app.configure_sets(
             Update,
-            (TodoPhase::Intake, TodoPhase::Sync, TodoPhase::Project).chain(),
+            (
+                TodoPhase::Intake.in_set(FrameSet::Input),
+                TodoPhase::Sync.in_set(FrameSet::Sync),
+                TodoPhase::Project.in_set(FrameSet::Reconcile),
+            ),
         )
         .add_plugins((sync::TodoSyncPlugin, metrics::TodoMetricsPlugin));
     }
 }
 
 mod sync {
-    use bevy_ecs::prelude::*;
     use vmux_sdk::prelude::*;
 
     use super::{Todo, TodoPhase};
@@ -60,7 +62,6 @@ mod sync {
 }
 
 mod metrics {
-    use bevy_ecs::prelude::*;
     use vmux_sdk::prelude::*;
 
     use super::{Done, Todo, TodoPhase, TodoStats};

@@ -99,7 +99,7 @@ pub(crate) fn CollectionPreview(state: GalleryUiState) -> Element {
                         loading: state.checked,
                         has_more: true,
                         loading_more: state.checked,
-                        on_toggle_select: move |id: String| {
+                        on_toggle_row: move |id: String| {
                             let _ = send(&GalleryClickRequest {
                                 revision,
                                 label: format!("DataTable.select:{id}"),

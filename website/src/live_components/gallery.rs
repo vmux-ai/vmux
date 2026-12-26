@@ -177,7 +177,7 @@ pub(super) fn ThemesPreview() -> Element {
                             label: locale.translate("schema-mode"),
                             description: Some(locale.translate("schema-mode-detail")),
                             layout: FieldLayout::Inline,
-                            modified: mode() != "light",
+                            dirty: mode() != "light",
                             on_reset: move |()| mode.set("light".to_string()),
                             SelectField {
                                 id: "themes-preview-mode".to_string(),
@@ -191,7 +191,7 @@ pub(super) fn ThemesPreview() -> Element {
                             label: locale.translate("schema-theme-preset"),
                             description: Some(locale.translate("schema-theme-preset-detail")),
                             layout: FieldLayout::Stacked,
-                            modified: preset() != "default",
+                            dirty: preset() != "default",
                             on_reset: move |()| preset.set("default".to_string()),
                             ThemePresetPicker {
                                 value: preset(),
@@ -251,7 +251,7 @@ pub(super) fn LocalizationPreview() -> Element {
                         label: locale.translate("schema-language"),
                         description: Some(locale.translate("schema-language-detail")),
                         layout: FieldLayout::Inline,
-                        modified: current_tag != crate::i18n::current_locale().code(),
+                        dirty: current_tag != crate::i18n::current_locale().code(),
                         reset_label: locale.translate("common-reset"),
                         on_reset: move |()| {
                             active_tag.set(crate::i18n::current_locale().code().to_string());

@@ -93,10 +93,10 @@ pub use vmux_ecs::bevy_ecs::schedule::{ScheduleLabel, common_conditions};
 pub use vmux_ecs::bevy_ecs::system::SystemParam;
 #[cfg(feature = "ecs")]
 pub use vmux_ecs::{
-    Dirty, DirtyPlugin, ErrorHandlerPlugin, FilePath, Generation, GenerationPlugin, IdentityIndex,
-    IdentityIndexPlugin, LeasePlugin, Operation, OperationBundle, OperationCompleted,
-    OperationPlugin, OperationPolicy, OperationState, Revision, SelectRequest, Selected,
-    SelectionPlugin, ShutdownPlugin, ShutdownRequest,
+    Dirty, DirtyPlugin, ErrorHandlerPlugin, FilePath, FrameSchedulePlugin, FrameSet, Generation,
+    GenerationPlugin, IdentityIndex, IdentityIndexPlugin, LeasePlugin, Operation, OperationBundle,
+    OperationCompleted, OperationPlugin, OperationPolicy, OperationState, Revision, SelectRequest,
+    Selected, SelectionPlugin, ShutdownPlugin, ShutdownRequest,
 };
 #[cfg(any(feature = "ui", feature = "page-host", feature = "ui-bridge"))]
 pub use vmux_ecs::{

@@ -54,8 +54,9 @@ fn FieldView(field: SettingsRenderField, catalog: SettingsRenderCatalog) -> Elem
         .map(|ch| if ch.is_ascii_alphanumeric() { ch } else { '-' })
         .collect::<String>();
     let control_id = format!("vmux-setting-{sanitized}");
+    let description = description.or(hint);
     let has_error = error.is_some();
-    let has_helper = description.is_some() || hint.is_some();
+    let has_helper = description.is_some();
     let described_by = match (has_error, has_helper) {
         (true, true) => Some(format!("{control_id}-description {control_id}-error")),
         (true, false) => Some(format!("{control_id}-error")),
@@ -78,10 +79,9 @@ fn FieldView(field: SettingsRenderField, catalog: SettingsRenderCatalog) -> Elem
                 label,
                 html_for: control_id.clone(),
                 description,
-                hint,
                 error,
                 layout: FieldLayout::Inline,
-                modified: is_modified,
+                dirty: is_modified,
                 reset_label,
                 on_reset,
                 Toggle { id: control_id, aria_describedby: described_by, path, value }
@@ -92,10 +92,9 @@ fn FieldView(field: SettingsRenderField, catalog: SettingsRenderCatalog) -> Elem
                 label,
                 html_for: control_id.clone(),
                 description,
-                hint,
                 error,
                 layout: FieldLayout::Inline,
-                modified: is_modified,
+                dirty: is_modified,
                 reset_label,
                 on_reset,
                 IntInput {
@@ -115,10 +114,9 @@ fn FieldView(field: SettingsRenderField, catalog: SettingsRenderCatalog) -> Elem
                 label,
                 html_for: control_id.clone(),
                 description,
-                hint,
                 error,
                 layout: FieldLayout::Inline,
-                modified: is_modified,
+                dirty: is_modified,
                 reset_label,
                 on_reset,
                 NumberInput {
@@ -139,10 +137,9 @@ fn FieldView(field: SettingsRenderField, catalog: SettingsRenderCatalog) -> Elem
                 label,
                 html_for: control_id.clone(),
                 description,
-                hint,
                 error,
                 layout: FieldLayout::Stacked,
-                modified: is_modified,
+                dirty: is_modified,
                 reset_label,
                 on_reset,
                 TextInput {
@@ -161,10 +158,9 @@ fn FieldView(field: SettingsRenderField, catalog: SettingsRenderCatalog) -> Elem
                     SettingRow {
                         label,
                         description,
-                        hint,
                         error,
                         layout: FieldLayout::Stacked,
-                        modified: is_modified,
+                        dirty: is_modified,
                         reset_label,
                         on_reset,
                         ThemePresetPicker { path, value, options }
@@ -176,10 +172,9 @@ fn FieldView(field: SettingsRenderField, catalog: SettingsRenderCatalog) -> Elem
                         label,
                         html_for: control_id.clone(),
                         description,
-                        hint,
                         error,
                         layout: FieldLayout::Inline,
-                        modified: is_modified,
+                        dirty: is_modified,
                         reset_label,
                         on_reset,
                         SelectInput {
@@ -199,22 +194,21 @@ fn FieldView(field: SettingsRenderField, catalog: SettingsRenderCatalog) -> Elem
                 label,
                 html_for: control_id.clone(),
                 description,
-                hint,
                 error,
                 layout: FieldLayout::Inline,
-                modified: is_modified,
+                dirty: is_modified,
                 reset_label,
                 on_reset,
                 ChordEditor { id: control_id, path, text }
             }
         },
         SettingsRenderFieldKind::Bindings { rows } => rsx! {
-            BindingsField { label, hint: description.or(hint), rows }
+            BindingsField { label, hint: description, rows }
         },
         SettingsRenderFieldKind::Group { fields } => rsx! {
             div { class: "flex flex-col py-3 first:pt-0 last:pb-0",
                 SubgroupHeading { label }
-                if let Some(helper) = description.or(hint) {
+                if let Some(helper) = description {
                     p { class: "px-1 pb-2 text-xs text-muted-foreground", "{helper}" }
                 }
                 div { class: "flex flex-col divide-y divide-foreground/[0.06] pl-3",
@@ -228,7 +222,7 @@ fn FieldView(field: SettingsRenderField, catalog: SettingsRenderCatalog) -> Elem
                     SubgroupHeading { label }
                     span { class: "text-[11px] text-muted-foreground", "{items.len()}" }
                 }
-                if let Some(helper) = description.or(hint) {
+                if let Some(helper) = description {
                     p { class: "pb-2 text-xs text-muted-foreground", "{helper}" }
                 }
                 ArrayBody { items, catalog }
@@ -241,7 +235,6 @@ fn FieldView(field: SettingsRenderField, catalog: SettingsRenderCatalog) -> Elem
             SettingRow {
                 label,
                 description,
-                hint,
                 layout: FieldLayout::Inline,
                 Button {
                     variant: ButtonVariant::Outline,

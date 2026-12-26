@@ -1,9 +1,9 @@
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
-use bevy_ecs::prelude::*;
+use bevy_ecs::prelude::ReflectComponent;
 use bevy_reflect::Reflect;
-use dioxus::prelude::*;
+use dioxus::prelude::{component, *};
 use moonshine_save::prelude::*;
 use vmux_sdk::ecs::time::BackoffPolicy;
 use vmux_sdk::prelude::*;
@@ -16,12 +16,11 @@ fn main() {
         None => default_notes_path(),
     };
     let initial_titles = load_saved_titles(&store_path);
-    let mut config = DesktopConfig::new("Vmux Notes")
+    let mut window = WindowPlugins::new("Vmux Notes", &NOTES_PAGE)
         .size(640, 480)
-        .page(&NOTES_PAGE)
         .stylesheet(vmux_examples::STYLESHEET);
     if headless {
-        config = config.headless();
+        window = window.headless();
     }
     App::new()
         .insert_resource(NotesBootstrap {
@@ -29,17 +28,13 @@ fn main() {
             store_path,
             initial_titles,
         })
-        .add_plugins((
-            bevy_app::TaskPoolPlugin::default(),
-            DefaultPlugins.set(DesktopPlugin::new(config)),
-            NotesPlugin,
-        ))
+        .add_plugins((bevy_app::TaskPoolPlugin::default(), window, NotesPlugin))
         .run();
 }
 
 static NOTES_PAGE: Page = Page::pane("app://notes/", NotesPageView)
     .titled("Notes")
-    .with_permissions(&[NotesUiState::PERMISSION, AddNoteRequest::PERMISSION]);
+    .with_contract::<NotesUiState, AddNoteRequest>();
 
 struct NotesPlugin;
 

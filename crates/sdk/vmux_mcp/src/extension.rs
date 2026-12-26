@@ -130,7 +130,7 @@ fn ExtensionRow(extension: ExtRow, view: ManagerView, asking: bool) -> Element {
                     approve_permissions: true,
                 });
             },
-            on_dismiss: move |_| {
+            on_cancel: move |_| {
                 let _ = send(&ToolsConfirmExtensionRequest { id: None });
             },
             if !approval.permissions.is_empty() {

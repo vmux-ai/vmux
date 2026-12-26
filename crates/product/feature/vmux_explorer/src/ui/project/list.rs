@@ -342,7 +342,7 @@ fn ProjectActions(entry: ProjectEntry) -> Element {
                 let _ = send(&ProjectDeleteConfirmRequest { url: None });
                 let _ = send(&ProjectDeleteRequest { url: delete_url.clone() });
             },
-            on_dismiss: move |_| {
+            on_cancel: move |_| {
                 let _ = send(&ProjectDeleteConfirmRequest { url: None });
             },
         }

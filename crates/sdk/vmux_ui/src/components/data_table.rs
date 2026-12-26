@@ -19,14 +19,11 @@ pub fn DataTable(
     columns: Vec<DataTableColumn>,
     rows: Vec<DataTableRow>,
     #[props(default)] sort: Option<SortSpec>,
-    #[props(default)] sort_field: Option<String>,
-    #[props(default)] sort_descending: bool,
     #[props(default)] on_sort_change: Option<EventHandler<Option<SortSpec>>>,
     #[props(default)] filter: String,
     #[props(default)] hidden_columns: Vec<String>,
     #[props(default)] on_toggle_column: Option<EventHandler<String>>,
     #[props(default)] selected_ids: Vec<String>,
-    #[props(default)] on_toggle_select: Option<EventHandler<String>>,
     #[props(default)] on_toggle_row: Option<EventHandler<String>>,
     #[props(default)] on_toggle_all: Option<EventHandler<bool>>,
     #[props(default)] on_row_click: Option<EventHandler<String>>,
@@ -41,21 +38,11 @@ pub fn DataTable(
     #[props(default)] empty_message: String,
     #[props(default)] class: String,
 ) -> Element {
-    let selectable = on_toggle_select.is_some() || on_toggle_row.is_some();
-    let effective_sort = sort.or_else(|| {
-        sort_field.map(|column_id| SortSpec {
-            column_id,
-            direction: if sort_descending {
-                SortDirection::Descending
-            } else {
-                SortDirection::Ascending
-            },
-        })
-    });
+    let selectable = on_toggle_row.is_some();
     let visible_cols = DataTableQuery::visible_columns(&columns, &hidden_columns);
     let visible = DataTableQuery {
         filter,
-        sort: effective_sort.clone(),
+        sort: sort.clone(),
     }
     .visible_indices(&columns, &rows);
     let total_visible = visible.len();
@@ -79,7 +66,7 @@ pub fn DataTable(
             all_columns: columns.clone(),
             visible_columns: visible_cols.clone(),
             hidden_columns: hidden_columns.clone(),
-            sort: effective_sort,
+            sort,
             selectable,
             all_selected,
             some_selected,
@@ -141,7 +128,6 @@ pub fn DataTable(
                                         columns: visible_cols.clone(),
                                         selectable,
                                         selected: selected_ids.iter().any(|id| id == &row.id),
-                                        on_toggle_select,
                                         on_toggle_row,
                                         on_row_click,
                                     }
@@ -190,7 +176,6 @@ pub fn DataTable(
                             columns: visible_cols.clone(),
                             selectable,
                             selected: is_selected,
-                            on_toggle_select,
                             on_toggle_row,
                             on_row_click,
                         }
