@@ -25,6 +25,8 @@ mod compiler_inputs;
 mod component_naming;
 #[path = "conventions/crate_boundaries.rs"]
 mod crate_boundaries;
+#[path = "conventions/dag_boundaries.rs"]
+mod dag_boundaries;
 #[path = "conventions/diff_boundary.rs"]
 mod diff_boundary;
 #[path = "conventions/driver_purity.rs"]
