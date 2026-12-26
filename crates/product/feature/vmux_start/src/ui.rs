@@ -6,6 +6,7 @@ use vmux_ui::components::manager::ManagerPage;
 use vmux_ui::components::message::{MessageFrame, WelcomeLayout};
 use vmux_ui::components::progress::TaskSteps;
 use vmux_ui::components::prompt::PromptConfirmation;
+use vmux_ui::components::start_hero::StartHero;
 
 use vmux_ui::hooks::use_theme;
 use vmux_ui::i18n::translate;
@@ -38,18 +39,16 @@ pub fn Page() -> Element {
                     if setup {
                         SetupWelcome {}
                     } else {
-                    div { class: "flex flex-col items-start gap-1 px-1 text-left",
-                        h1 { class: "text-2xl font-semibold tracking-tight text-foreground", "vmux" }
-                        p { class: "text-ui text-muted-foreground", {translate("start-tagline")} }
-                    }
-                    div { class: "relative w-full",
-                        CommandPalette {
-                            state,
-                            surface: CommandPaletteSurface::Start,
-                            on_close: move |_| {},
-                            on_activity: move |_| {},
+                        StartHero {
+                            div { class: "relative w-full text-left",
+                                CommandPalette {
+                                    state,
+                                    surface: CommandPaletteSurface::Start,
+                                    on_close: move |_| {},
+                                    on_activity: move |_| {},
+                                }
+                            }
                         }
-                    }
                     }
                 }
             }

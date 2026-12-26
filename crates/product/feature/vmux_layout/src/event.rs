@@ -4,6 +4,10 @@ use vmux_api::PageIcon;
 use vmux_ecs::PageMetadata;
 
 pub use crate::PANE_GAP_PX;
+pub use feedback::{
+    DismissToastUiRequest, FeedbackConfirmPrompt, FeedbackToastRow, FeedbackToastSeverity,
+    FeedbackUiState, ResolveConfirmPromptUiRequest, TriggerToastActionUiRequest,
+};
 pub use geometry::{
     CEF_RESERVED_HEIGHT_PX, HEADER_HEIGHT_PX, LayoutGeometry, ReloadEffect, SIDE_SHEET_GAP_PX,
     SIDE_SHEET_MAX_WIDTH_PX, SIDE_SHEET_MIN_WIDTH_PX, SIDE_SHEET_WIDTH_PX, SideSheetResizeEvent,
@@ -26,6 +30,7 @@ pub use vmux_api::remote::{
     RemotePhase, RemoteRequest, RemoteRevokeRequest,
 };
 
+mod feedback;
 mod geometry;
 mod session;
 mod side_sheet;

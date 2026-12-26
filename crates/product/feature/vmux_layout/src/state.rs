@@ -1,7 +1,8 @@
 use crate::event::{
-    ActiveSession, ActiveSessionState, BookmarkUiState, HeaderState, LayoutGeometry,
-    LayoutOverlayDismissEffect, PaneTreeState, ReloadEffect, SideSheetState, StackNavigationState,
-    TabBoundaryState, TabListState, TabStripState, UpdateCleared, UpdateProgress, UpdateReady,
+    ActiveSession, ActiveSessionState, BookmarkUiState, FeedbackUiState, HeaderState,
+    LayoutGeometry, LayoutOverlayDismissEffect, PaneTreeState, ReloadEffect, SideSheetState,
+    StackNavigationState, TabBoundaryState, TabListState, TabStripState, UpdateCleared,
+    UpdateProgress, UpdateReady,
 };
 use vmux_api::bookmark::{BookmarkEditState, BookmarkMenuEffect, BookmarkStateEvent};
 use vmux_api::browser::BrowserModalState;
@@ -35,6 +36,7 @@ pub struct LayoutUiStatePatch {
     pub overlay_dismiss: Option<LayoutOverlayDismissEffect>,
     pub active_session: Option<Box<ActiveSessionState>>,
     pub header: Option<HeaderState>,
+    pub feedback: Option<FeedbackUiState>,
 }
 
 #[vmux_api::contract(Eq)]
@@ -52,7 +54,7 @@ pub enum UpdateStatus {
     },
 }
 
-#[vmux_api::ui_state(Default, patch = LayoutUiStatePatch, version = 10)]
+#[vmux_api::ui_state(Default, patch = LayoutUiStatePatch, version = 11)]
 pub struct LayoutUiState {
     pub layout: Option<LayoutGeometry>,
     pub stacks: Option<StackNavigationState>,
@@ -62,6 +64,7 @@ pub struct LayoutUiState {
     pub projects: TabBoundaryState,
     pub active_session: Option<ActiveSession>,
     pub header: HeaderState,
+    pub feedback: FeedbackUiState,
     pub remote: vmux_api::remote::UiRemote,
     pub extensions: ExtensionsUiState,
     pub extension_popup: ExtensionPopupEvent,
@@ -101,6 +104,9 @@ impl vmux_api::UiStateProjection<LayoutUiStatePatch> for LayoutUiState {
         }
         if let Some(event) = patch.header {
             self.header = event;
+        }
+        if let Some(event) = patch.feedback {
+            self.feedback = event;
         }
         if let Some(event) = patch.remote {
             self.remote = event;
