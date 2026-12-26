@@ -44,6 +44,17 @@ impl<Q: Send + Sync + 'static, K: Clone + Eq + Hash + Send + Sync + 'static> Clo
     }
 }
 
+impl<Q: Send + Sync + 'static, K: Clone + Eq + Hash + Send + Sync + 'static> From<K>
+    for QueryKey<Q, K>
+{
+    fn from(key: K) -> Self {
+        Self {
+            key,
+            marker: PhantomData,
+        }
+    }
+}
+
 #[derive(Component, Debug, PartialEq, Eq)]
 pub struct QuerySnapshot<
     Q: Send + Sync + 'static,

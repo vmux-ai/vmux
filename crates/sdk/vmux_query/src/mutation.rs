@@ -1,6 +1,6 @@
 use std::marker::PhantomData;
 
-use bevy_app::{App, Plugin, Update};
+use bevy_app::{App, Update};
 use bevy_ecs::prelude::*;
 use bevy_ecs::system::SystemParam;
 use vmux_ecs::{JobWake, Operation, OperationBundle, OperationState};
@@ -10,6 +10,7 @@ use vmux_job::{
 
 use crate::{QueryInvalidateTag, QueryRuntimePlugin, QuerySet};
 
+#[vmux_ecs::plugin(requires(QueryRuntimePlugin), non_unique, configure)]
 pub struct MutationPlugin<
     M: Send + Sync + 'static,
     I: Clone + Send + Sync + 'static,
@@ -49,17 +50,8 @@ where
         self.invalidate_tags = Some(invalidate_tags);
         self
     }
-}
 
-impl<M, I, O, R, E> Plugin for MutationPlugin<M, I, O, R, E>
-where
-    M: Send + Sync + 'static,
-    I: Clone + Send + Sync + 'static,
-    O: Clone + Send + Sync + 'static,
-    R: Clone + Send + Sync + 'static,
-    E: Clone + From<String> + Send + Sync + 'static,
-{
-    fn build(&self, app: &mut App) {
+    fn configure(&self, app: &mut App) {
         if app.world().contains_resource::<MutationDefaults<M>>() {
             return;
         }
@@ -133,16 +125,17 @@ where
             );
         }
     }
+}
 
-    fn finish(&self, app: &mut App) {
-        assert!(
-            app.is_plugin_added::<QueryRuntimePlugin>(),
-            "MutationPlugin requires QueryRuntimePlugin"
-        );
-    }
-
-    fn is_unique(&self) -> bool {
-        false
+impl<M, I, O, E> MutationPlugin<M, I, O, (), E>
+where
+    M: Send + Sync + 'static,
+    I: Clone + Send + Sync + 'static,
+    O: Clone + Send + Sync + 'static,
+    E: Clone + From<String> + Send + Sync + 'static,
+{
+    pub fn for_mutation(_mutation: M, run: fn(I) -> Result<O, E>) -> Self {
+        Self::new(run)
     }
 }
 

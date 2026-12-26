@@ -2,7 +2,7 @@ use std::collections::HashSet;
 use std::hash::Hash;
 use std::marker::PhantomData;
 
-use bevy_app::{App, Plugin, Update};
+use bevy_app::{App, Update};
 use bevy_ecs::prelude::*;
 use bevy_ecs::system::SystemParam;
 use vmux_ecs::{Active, Operation, OperationBundle, OperationState};
@@ -26,6 +26,17 @@ use super::types::{
 
 pub type InfinitePageFetchFn<K, C, P, E> = fn(K, Option<C>) -> Result<InfinitePageOutput<P, C>, E>;
 
+#[vmux_ecs::plugin(
+    requires(QueryRuntimePlugin),
+    messages(
+        InfiniteFetchRequest<Q, K>,
+        FetchNextPage<Q, K>,
+        FetchPreviousPage<Q, K>,
+        InfiniteCancelRequest<Q, K>,
+    ),
+    non_unique,
+    configure,
+)]
 pub struct InfiniteQueryPlugin<
     Q: Send + Sync + 'static,
     K: Clone + Eq + Hash + Send + Sync + 'static,
@@ -56,6 +67,10 @@ where
         }
     }
 
+    pub fn for_query(_query: Q, fetch_page: InfinitePageFetchFn<K, C, P, E>) -> Self {
+        Self::new(fetch_page)
+    }
+
     pub fn with_policy(mut self, policy: QueryPolicy) -> Self {
         self.policy = policy;
         self
@@ -65,17 +80,8 @@ where
         self.tags = Some(tags);
         self
     }
-}
 
-impl<Q, K, C, P, E> Plugin for InfiniteQueryPlugin<Q, K, C, P, E>
-where
-    Q: Send + Sync + 'static,
-    K: Clone + Eq + Hash + Send + Sync + 'static,
-    C: Clone + Eq + Send + Sync + 'static,
-    P: Clone + Send + Sync + 'static,
-    E: Clone + From<String> + Send + Sync + 'static,
-{
-    fn build(&self, app: &mut App) {
+    fn configure(&self, app: &mut App) {
         if app.world().contains_resource::<InfiniteQueryDefaults<Q>>() {
             return;
         }
@@ -91,10 +97,6 @@ where
             InfiniteCollectPlugin::<Q, K, C, P, E>::default(),
             InfiniteRetryPlugin::<Q, K, C, P, E>::default(),
         ))
-        .add_message::<InfiniteFetchRequest<Q, K>>()
-        .add_message::<FetchNextPage<Q, K>>()
-        .add_message::<FetchPreviousPage<Q, K>>()
-        .add_message::<InfiniteCancelRequest<Q, K>>()
         .add_systems(
             Update,
             (
@@ -120,17 +122,12 @@ where
                     if !matches!(state, OperationState::Pending | OperationState::Running) {
                         continue;
                     }
-                    let key = request.key.clone();
-                    let cursor = request.cursor.clone();
-                    if submit.spawn(entity, request.lane, move || InfiniteTaskOutcome::<
-                        Q,
-                        P,
-                        C,
-                        E,
-                    > {
+                    let (key, cursor) = (request.key.clone(), request.cursor.clone());
+                    let task = move || InfiniteTaskOutcome::<Q, P, C, E> {
                         result: fetch_page(key, cursor),
                         marker: PhantomData,
-                    }) {
+                    };
+                    if submit.spawn(entity, request.lane, task) {
                         commands
                             .entity(entity)
                             .try_remove::<PendingInfiniteFetch<Q, K, C>>()
@@ -157,17 +154,6 @@ where
                 .in_set(QuerySet::Dispatch),
             );
         }
-    }
-
-    fn finish(&self, app: &mut App) {
-        assert!(
-            app.is_plugin_added::<QueryRuntimePlugin>(),
-            "InfiniteQueryPlugin requires QueryRuntimePlugin"
-        );
-    }
-
-    fn is_unique(&self) -> bool {
-        false
     }
 }
 
@@ -273,15 +259,10 @@ fn dispatch_initial<Q, K, C, P, E>(
             if !request.tags.is_empty() {
                 tags.tags = request.tags.clone();
             }
-            dispatcher
-                .commands
-                .entity(entity)
-                .remove::<(QueryGcDeadline, Deadline<QueryGcTimer>)>();
+            let mut entity_commands = dispatcher.commands.entity(entity);
+            entity_commands.remove::<(QueryGcDeadline, Deadline<QueryGcTimer>)>();
             if request.managed {
-                dispatcher
-                    .commands
-                    .entity(entity)
-                    .insert((Active, QuerySubscriptionManaged));
+                entity_commands.insert((Active, QuerySubscriptionManaged));
             }
             let fresh = pages
                 .fetched_at_ms
@@ -315,36 +296,27 @@ fn dispatch_initial<Q, K, C, P, E>(
         if !matched && spawned_keys.insert(request.key.clone()) {
             let policy = request.policy.unwrap_or(defaults.policy);
             let job = dispatcher.spawn_job::<Q, K, C>(request.key.clone(), None, policy.lane);
-            let spawned = dispatcher
-                .commands
-                .spawn((
-                    Active,
-                    InfiniteQueryKey::<Q, K> {
-                        key: request.key.clone(),
-                        marker: PhantomData,
-                    },
-                    InfinitePages::<Q, P, C, E> {
-                        max_pages: request.max_pages,
-                        ..InfinitePages::default()
-                    },
-                    QueryPhase::Pending,
-                    policy,
-                    QueryTags {
-                        tags: request.tags.clone(),
-                    },
-                    InfiniteInFlight {
-                        job,
-                        direction: InfinitePageDirection::Initial,
-                        attempt: 1,
-                        started_at_ms: now,
-                    },
-                ))
-                .id();
+            let mut spawned = dispatcher.commands.spawn((
+                Active,
+                InfiniteQueryKey::<Q, K>::from(request.key.clone()),
+                InfinitePages::<Q, P, C, E> {
+                    max_pages: request.max_pages,
+                    ..InfinitePages::default()
+                },
+                QueryPhase::Pending,
+                policy,
+                QueryTags {
+                    tags: request.tags.clone(),
+                },
+                InfiniteInFlight {
+                    job,
+                    direction: InfinitePageDirection::Initial,
+                    attempt: 1,
+                    started_at_ms: now,
+                },
+            ));
             if request.managed {
-                dispatcher
-                    .commands
-                    .entity(spawned)
-                    .insert(QuerySubscriptionManaged);
+                spawned.insert(QuerySubscriptionManaged);
             }
         }
     }
