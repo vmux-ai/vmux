@@ -8,15 +8,16 @@ use vmux_feature::command::CommandInvocation;
 use super::syntax::ParsedFixtureRequest;
 use super::syntax::{CommandBatch, ExInputRequest, KeyInputRequest};
 use crate::edit::{EditCommand, EditCore};
+use crate::host::editing::FileFindOpenRequest;
 use crate::host::editing::document::*;
 use crate::host::editing::effects::*;
-use crate::host::editing::{FileFindOpenRequest, PreviewAccess};
 use crate::host::editor::Editor;
 use crate::host::keymap::EditorKeymap;
 use crate::host::language::{
     EditorCompletionRequest, EditorDefinitionRequest, EditorHoverRequest, EditorReferencesRequest,
     EditorRenameRequest,
 };
+use crate::host::navigation::CheckoutContext;
 use crate::host::status::SharedFileViewMode;
 
 pub(super) struct DispatchPlugin;
@@ -52,7 +53,7 @@ fn decode_key(
         &mut crate::keymap::vim::VimKeymap,
     )>,
     modes: Query<&SharedFileViewMode>,
-    preview: PreviewAccess,
+    preview: CheckoutContext,
     mut commands: Commands,
 ) {
     let entity = trigger.event_target();

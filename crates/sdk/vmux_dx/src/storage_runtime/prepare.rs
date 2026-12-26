@@ -4,13 +4,13 @@ use super::Checked;
 use super::Complete;
 use super::DecideStep;
 use super::Failed;
-use super::IoWriter;
 use super::Missing;
 use super::Phase;
 use super::Purpose;
 use super::PurposeKind;
 use super::RequestKind;
 use super::Root;
+use super::StorageIoJob;
 use super::queries::Receipts;
 use crate::execution::Failure;
 use crate::policy::GIB;
@@ -92,7 +92,7 @@ fn validate(
     facts: Query<super::queries::FactRow>,
     receipts: Receipts,
     missing: Query<(), With<Missing>>,
-    mut io: IoWriter,
+    mut commands: Commands,
 ) {
     for (entity, request, captured, mut phase) in &mut requests {
         let Ok((checkout, _, _, _)) = facts.get(captured.root) else {
@@ -106,36 +106,37 @@ fn validate(
                 continue;
             }
 
-            let path =
-                match metadata {
-                    Some(metadata) if metadata.is_dir() && !metadata.file_type().is_symlink() => {
-                        checkout.target.clone()
-                    }
-                    Some(_) => {
-                        io.fail(entity, Failure::message(
+            let path = match metadata {
+                Some(metadata) if metadata.is_dir() && !metadata.file_type().is_symlink() => {
+                    checkout.target.clone()
+                }
+                Some(_) => {
+                    commands.entity(entity).insert(Failed(Failure::message(
                         "Build storage requires a dedicated, nonsymlink Cargo target directory",
-                    ));
-                        io.commands.entity(receipt).despawn();
+                    )));
+                    commands.entity(receipt).despawn();
+                    continue;
+                }
+                None => {
+                    let Some(parent) = checkout.target.parent() else {
+                        commands
+                            .entity(entity)
+                            .insert(Failed(Failure::message("Missing target parent")));
+                        commands.entity(receipt).despawn();
                         continue;
-                    }
-                    None => {
-                        let Some(parent) = checkout.target.parent() else {
-                            io.fail(entity, Failure::message("Missing target parent"));
-                            io.commands.entity(receipt).despawn();
-                            continue;
-                        };
-                        io.commands.entity(entity).insert(Missing);
-                        parent.to_owned()
-                    }
-                };
-            io.commands.entity(entity).insert(Anchor(path.clone()));
-            io.request(
-                Canonicalize(path),
-                entity,
-                Purpose::new(PurposeKind::Canonical),
-            );
+                    };
+                    commands.entity(entity).insert(Missing);
+                    parent.to_owned()
+                }
+            };
+            commands.entity(entity).insert(Anchor(path.clone()));
+            commands.queue(StorageIoJob {
+                job: Canonicalize(path),
+                root: entity,
+                purpose: Purpose::new(PurposeKind::Canonical),
+            });
             *phase = Phase::Canonical;
-            io.commands.entity(receipt).despawn();
+            commands.entity(receipt).despawn();
         }
         for (receipt, root, purpose, CanonicalPath(path)) in &receipts.canonical {
             if root.0 != entity
@@ -147,8 +148,10 @@ fn validate(
 
             let canonical = if missing.contains(entity) {
                 let Some(name) = checkout.target.file_name() else {
-                    io.fail(entity, Failure::message("Missing target filename"));
-                    io.commands.entity(receipt).despawn();
+                    commands
+                        .entity(entity)
+                        .insert(Failed(Failure::message("Missing target filename")));
+                    commands.entity(receipt).despawn();
                     continue;
                 };
                 path.join(name)
@@ -156,18 +159,15 @@ fn validate(
                 path.clone()
             };
             if canonical != checkout.target || checkout.root.starts_with(&checkout.target) {
-                io.fail(
-                    entity,
-                    Failure::message(
-                        "Build storage requires a dedicated, nonsymlink Cargo target directory",
-                    ),
-                );
+                commands.entity(entity).insert(Failed(Failure::message(
+                    "Build storage requires a dedicated, nonsymlink Cargo target directory",
+                )));
             } else if matches!(request.kind, RequestKind::Validate) {
-                io.commands.entity(entity).insert(Complete);
+                commands.entity(entity).insert(Complete);
             } else {
                 *phase = Phase::Capacity;
             }
-            io.commands.entity(receipt).despawn();
+            commands.entity(receipt).despawn();
         }
     }
 }
@@ -178,7 +178,7 @@ fn capacity(
     anchors: Query<&Anchor>,
     receipts: Receipts,
     mut reports: MessageWriter<crate::tui::StorageReported>,
-    mut io: IoWriter,
+    mut commands: Commands,
 ) {
     for (entity, request, captured, mut phase) in &mut requests {
         if !matches!(*phase, Phase::Capacity | Phase::FinalCapacity) {
@@ -197,8 +197,10 @@ fn capacity(
             let text = match std::str::from_utf8(&output.stdout) {
                 Ok(text) => text,
                 Err(error) => {
-                    io.fail(entity, Failure::message(error.to_string()));
-                    io.commands.entity(receipt).despawn();
+                    commands
+                        .entity(entity)
+                        .insert(Failed(Failure::message(error.to_string())));
+                    commands.entity(receipt).despawn();
                     continue;
                 }
             };
@@ -208,13 +210,15 @@ fn capacity(
             {
                 value = blocks.checked_mul(1024);
             }
-            io.commands.entity(receipt).despawn();
+            commands.entity(receipt).despawn();
             if value.is_none() {
-                io.fail(entity, Failure::message("Invalid filesystem capacity"));
+                commands
+                    .entity(entity)
+                    .insert(Failed(Failure::message("Invalid filesystem capacity")));
             }
         }
         if let Some(value) = value {
-            io.commands.entity(entity).insert(Capacity(value));
+            commands.entity(entity).insert(Capacity(value));
             let policy = &storage.policy;
             if *phase == Phase::FinalCapacity {
                 *phase = Phase::Reporting;
@@ -238,9 +242,11 @@ fn capacity(
                             });
                         }
                         if let Err(error) = policy.check(value) {
-                            io.fail(entity, Failure::from_error(error));
+                            commands
+                                .entity(entity)
+                                .insert(Failed(Failure::from_error(error)));
                         } else {
-                            io.commands.entity(entity).insert(Complete);
+                            commands.entity(entity).insert(Complete);
                         }
                     }
                     RequestKind::Preflight => *phase = Phase::Tag,
@@ -257,16 +263,16 @@ fn capacity(
         let Ok(anchor) = anchors.get(entity) else {
             continue;
         };
-        io.request(
-            Capture {
+        commands.queue(StorageIoJob {
+            job: Capture {
                 environment: settings.0.clone(),
                 directory: checkout.root.clone(),
                 program: "df".into(),
                 arguments: vec!["-Pk".into(), anchor.0.clone().into_os_string()],
             },
-            entity,
-            Purpose::new(PurposeKind::Capacity),
-        );
+            root: entity,
+            purpose: Purpose::new(PurposeKind::Capacity),
+        });
     }
 }
 

@@ -6,10 +6,9 @@ use std::sync::Arc;
 use bevy_app::{App, Update};
 use bevy_ecs::prelude::*;
 use bevy_ecs::system::SystemParam;
-use vmux_ecs::{Cwd, OperationState, Ready};
+use vmux_ecs::{Cwd, Ready};
 use vmux_job::{BlockingTaskPlugin, JobSet};
 
-use crate::Attempt;
 use crate::debug::jobs::Guard;
 use crate::environment::Environment;
 use crate::execution::Failure;
@@ -54,26 +53,6 @@ pub(super) enum Step {
 pub struct Request {
     pub context: Entity,
     pub attempt: u64,
-}
-
-#[derive(SystemParam)]
-pub(super) struct Scope<'w, 's> {
-    owners: Query<'w, 's, (&'static Attempt, &'static ChildOf)>,
-    states: Query<'w, 's, &'static OperationState>,
-}
-
-impl Scope<'_, '_> {
-    pub(super) fn valid(&self, request: &Request, parent: &ChildOf) -> bool {
-        let Ok((attempt, context)) = self.owners.get(parent.parent()) else {
-            return false;
-        };
-        attempt.0 == request.attempt
-            && context.parent() == request.context
-            && self
-                .states
-                .get(request.context)
-                .is_ok_and(|state| *state == OperationState::Running)
-    }
 }
 
 #[derive(Component, Clone, Copy, PartialEq, Eq, Default)]

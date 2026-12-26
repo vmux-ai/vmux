@@ -8,7 +8,7 @@ use super::contract::{
     ConfigOption, PendingApproval, RecentSessionEntry, RunStatusKind, StartPhase, TranscriptEntry,
     TranscriptKind,
 };
-use super::protocol::StartSessionSender;
+use super::protocol::{SetAcpConfigRequest, SpawnAcpRequest};
 use super::state::StartSession;
 
 #[derive(SystemSet, Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -122,9 +122,13 @@ impl SharedEventIngest<'_> {
     }
 }
 
-fn session(mut inbound: MessageReader<ServiceInbound>, mut sender: StartSessionSender) {
+fn session(
+    mut inbound: MessageReader<ServiceInbound>,
+    mut sessions: Query<&mut StartSession>,
+    mut requests: MessageWriter<ServiceRequest>,
+) {
     for message in inbound.read() {
-        for mut session in &mut sender.sessions {
+        for mut session in &mut sessions {
             match &message.0 {
                 ServiceMessage::AcpSessionCatalog {
                     agent_id, sessions, ..
@@ -147,7 +151,9 @@ fn session(mut inbound: MessageReader<ServiceInbound>, mut sender: StartSessionS
                     if session.resume_latest && session.active_session_id.is_none() {
                         session.resume_latest = false;
                         let latest = session.recent_sessions.first().map(|item| item.id.clone());
-                        StartSessionSender::send_spawn(&mut sender.requests, &mut session, latest);
+                        if let Some(req) = SpawnAcpRequest::from((&mut *session, latest)).0 {
+                            requests.write(req);
+                        }
                     }
                     session.dirty = true;
                 }
@@ -162,7 +168,7 @@ fn session(mut inbound: MessageReader<ServiceInbound>, mut sender: StartSessionS
                         session.run_status = RunStatusKind::Streaming;
                         let preferred_mode = (!session.selected_mode.is_empty())
                             .then(|| session.selected_mode.clone());
-                        sender.requests.write(ServiceRequest(ClientMessage::Shared(
+                        requests.write(ServiceRequest(ClientMessage::Shared(
                             SharedMessage::AgentInput {
                                 sid: sid.clone(),
                                 text: prompt,
@@ -180,9 +186,13 @@ fn session(mut inbound: MessageReader<ServiceInbound>, mut sender: StartSessionS
     }
 }
 
-fn service(mut inbound: MessageReader<ServiceInbound>, mut sender: StartSessionSender) {
+fn service(
+    mut inbound: MessageReader<ServiceInbound>,
+    mut sessions: Query<&mut StartSession>,
+    mut requests: MessageWriter<ServiceRequest>,
+) {
     for message in inbound.read() {
-        for mut session in &mut sender.sessions {
+        for mut session in &mut sessions {
             match &message.0 {
                 ServiceMessage::AcpSessionTitleUpdated { sid, title }
                     if session.active_session_id.as_deref() == Some(sid.as_str()) =>
@@ -215,25 +225,29 @@ fn service(mut inbound: MessageReader<ServiceInbound>, mut sender: StartSessionS
                             session.models = options;
                             session.selected_model = config.current_value.clone();
                             session.model_config_id = config.config_id.clone();
-                            if let Some(wanted) = session.requested_model.take() {
-                                StartSessionSender::send_config(
-                                    &mut sender.requests,
-                                    &mut session,
+                            if let Some(wanted) = session.requested_model.take()
+                                && let Some(req) = SetAcpConfigRequest::from((
+                                    &mut *session,
                                     config.config_id.clone(),
                                     wanted,
-                                );
+                                ))
+                                .0
+                            {
+                                requests.write(req);
                             }
                         } else if category == "mode" || name.contains("mode") {
                             session.modes = options;
                             session.selected_mode = config.current_value.clone();
                             session.mode_config_id = config.config_id.clone();
-                            if let Some(wanted) = session.requested_mode.take() {
-                                StartSessionSender::send_config(
-                                    &mut sender.requests,
-                                    &mut session,
+                            if let Some(wanted) = session.requested_mode.take()
+                                && let Some(req) = SetAcpConfigRequest::from((
+                                    &mut *session,
                                     config.config_id.clone(),
                                     wanted,
-                                );
+                                ))
+                                .0
+                            {
+                                requests.write(req);
                             }
                         }
                     }

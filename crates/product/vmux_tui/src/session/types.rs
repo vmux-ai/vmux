@@ -11,7 +11,7 @@ use vmux_setting::{Settings, SettingsPlugin};
 
 use crate::input::DecodedKey;
 use crate::navigator::{FileNavigator, NavigatorMode};
-use crate::settings::{SettingsModal, SettingsPointerInput};
+use crate::settings::SettingsModal;
 use crate::theme::{BarPosition, ThemePreset};
 use crate::world::{PaneRect, Rect, SplitAxis};
 
@@ -185,7 +185,9 @@ pub(crate) struct PasteBufferPickerModal {
 #[derive(SystemParam)]
 pub(crate) struct TuiModals<'w, 's> {
     pub(crate) navigators: Query<'w, 's, (Entity, &'static mut FileNavigator)>,
-    pub(crate) settings_modals: SettingsPointerInput<'w, 's>,
+    pub(crate) settings_modals: Query<'w, 's, (Entity, &'static mut SettingsModal)>,
+    pub(crate) settings_entities:
+        Query<'w, 's, (Entity, &'static vmux_ecs::UiState<SettingsUiState>), With<Settings>>,
     pub(crate) space_pickers: Query<'w, 's, (Entity, &'static mut SpacePickerModal)>,
     pub(crate) command_prompts: Query<'w, 's, (Entity, &'static mut CommandPromptModal)>,
     pub(crate) pane_rects: Query<'w, 's, (Entity, &'static PaneRect)>,
@@ -201,7 +203,7 @@ impl TuiModals<'_, '_> {
     }
 
     pub(crate) fn ensure_settings_entity(&mut self) -> Entity {
-        if let Some((entity, _)) = self.settings_modals.settings_entities.iter().next() {
+        if let Some((entity, _)) = self.settings_entities.iter().next() {
             return entity;
         }
         self.commands
@@ -217,7 +219,7 @@ impl TuiModals<'_, '_> {
     }
 
     pub(crate) fn settings_state(&self) -> SettingsUiState {
-        let mut it = self.settings_modals.settings_entities.iter();
+        let mut it = self.settings_entities.iter();
         it.find_map(|(_, u)| u.retained.clone()).unwrap_or_default()
     }
 
@@ -232,7 +234,7 @@ impl TuiModals<'_, '_> {
             self.commands.entity(e).try_despawn();
         }
         if !keep_settings {
-            for (e, _) in &self.settings_modals.modals {
+            for (e, _) in &self.settings_modals {
                 self.commands.entity(e).try_despawn();
             }
         }
@@ -275,7 +277,7 @@ impl TuiModals<'_, '_> {
     }
 }
 
-type AnyModalFilter = Or<(
+pub(super) type AnyModalFilter = Or<(
     With<SpacePickerModal>,
     With<SettingsModal>,
     With<FileNavigator>,
@@ -284,46 +286,3 @@ type AnyModalFilter = Or<(
     With<FindWindowModal>,
     With<RenameTabModal>,
 )>;
-
-#[derive(SystemParam)]
-pub(crate) struct PowerModalSpawner<'w, 's> {
-    modals: Query<'w, 's, Entity, AnyModalFilter>,
-    commands: Commands<'w, 's>,
-}
-
-impl PowerModalSpawner<'_, '_> {
-    pub(crate) fn close_all(&mut self) {
-        for entity in &self.modals {
-            self.commands.entity(entity).try_despawn();
-        }
-    }
-
-    pub(crate) fn open_tree_picker(&mut self, display: &mut TuiDisplay) {
-        self.close_all();
-        self.commands.spawn(TreePickerModal::default());
-        display.full_clear = true;
-    }
-
-    pub(crate) fn open_find_window(&mut self, query: Option<String>, display: &mut TuiDisplay) {
-        self.close_all();
-        self.commands.spawn(FindWindowModal {
-            query: query.unwrap_or_default(),
-            selected: 0,
-        });
-        display.full_clear = true;
-    }
-
-    pub(crate) fn open_rename_tab(
-        &mut self,
-        tab: Entity,
-        current_name: String,
-        display: &mut TuiDisplay,
-    ) {
-        self.close_all();
-        self.commands.spawn(RenameTabModal {
-            tab,
-            draft: current_name,
-        });
-        display.full_clear = true;
-    }
-}

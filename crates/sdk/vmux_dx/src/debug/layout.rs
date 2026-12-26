@@ -3,7 +3,6 @@ use super::Failed;
 use super::IoWriter;
 use super::queries::Facts;
 use super::queries::Layout;
-use super::queries::Layouts;
 use super::requests::BundlePhase;
 use super::state::BranchSlot;
 use super::state::CommitSlot;
@@ -266,7 +265,8 @@ fn bundle_directories(
         super::queries::ActiveRequest,
     >,
     facts: Facts,
-    layouts: Layouts,
+    destinations: Query<&Destination>,
+    drafts: Query<&Layout, With<Draft>>,
     wake: Res<JobWake>,
     mut io: IoWriter,
 ) {
@@ -291,7 +291,10 @@ fn bundle_directories(
         let _debug = crate::repository::CheckoutDirectory::from((checkout, "debug")).0;
         let mut previous = None;
 
-        let Some((layout, _, _)) = layouts.get(entity) else {
+        let Ok(destination) = destinations.get(entity) else {
+            continue;
+        };
+        let Ok(layout) = drafts.get(destination.0) else {
             continue;
         };
         let contents = layout.app.join("Contents");
@@ -337,7 +340,8 @@ fn configure_app(
         super::queries::ActiveRequest,
     >,
     facts: Facts,
-    layouts: Layouts,
+    destinations: Query<&Destination>,
+    drafts: Query<(&Layout, &Name, &Version), With<Draft>>,
     wake: Res<JobWake>,
     mut io: IoWriter,
 ) {
@@ -362,7 +366,10 @@ fn configure_app(
         let _debug = crate::repository::CheckoutDirectory::from((checkout, "debug")).0;
         let mut previous = None;
 
-        let Some((layout, name, version)) = layouts.get(entity) else {
+        let Ok(destination) = destinations.get(entity) else {
+            continue;
+        };
+        let Ok((layout, name, version)) = drafts.get(destination.0) else {
             continue;
         };
         let plist = &layout.plist;

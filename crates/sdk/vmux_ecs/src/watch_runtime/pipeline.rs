@@ -9,14 +9,22 @@ use vmux_time::{Clock, Deadline, DeadlinePlugin, DeadlineReached};
 use web_time::{Duration, Instant};
 
 use crate::watch::{
-    FileWatch, FileWatchBatch, FileWatchEvent, FileWatchEventKind, FileWatchReconciled,
-    FileWatchSet, SuppressWatchPath, WatchCoalesce, WatchContentHash, WatchMode, WatchReset,
-    WatchSuppression, WatchTargetFile, Watching,
+    FileWatch, FileWatchBatch, FileWatchEventKind, FileWatchReconciled, FileWatchSet,
+    SuppressWatchPath, WatchCoalesce, WatchContentHash, WatchMode, WatchReset, WatchSuppression,
+    WatchTargetFile, Watching,
 };
 
-use super::normalize::{AtomicSaveTracker, EventNormalizer};
+use super::normalize::{NormalizedEvent, WatchNormalizePlugin};
 
 const MAX_SUPPRESSION_HASH_BYTES: u64 = 16 * 1024 * 1024;
+
+#[derive(SystemSet, Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub(super) enum WatchPipelineSet {
+    Ingest,
+    Normalize,
+    Process,
+    Flush,
+}
 
 pub(super) struct WatchPipelinePlugin;
 
@@ -25,22 +33,32 @@ impl Plugin for WatchPipelinePlugin {
         app.add_plugins((
             DeadlinePlugin::<WatchCoalesceWake>::default(),
             DeadlinePlugin::<WatchSuppressionExpiry>::default(),
+            WatchNormalizePlugin,
         ))
-        .init_resource::<AtomicSaveTracker>()
         .add_message::<SuppressWatchPath>()
         .add_message::<FileWatchBatch>()
         .add_observer(on_suppress)
         .add_observer(on_suppression_expired)
-        .add_systems(
+        .configure_sets(
             Update,
             (
-                ingest_suppressions,
-                ApplyDeferred,
-                process_events,
-                flush_coalesced,
+                WatchPipelineSet::Ingest,
+                WatchPipelineSet::Normalize,
+                WatchPipelineSet::Process,
+                WatchPipelineSet::Flush,
             )
                 .chain()
                 .in_set(FileWatchSet::Receive),
+        )
+        .add_systems(
+            Update,
+            (
+                (ingest_suppressions, ApplyDeferred)
+                    .chain()
+                    .in_set(WatchPipelineSet::Ingest),
+                process_events.in_set(WatchPipelineSet::Process),
+                flush_coalesced.in_set(WatchPipelineSet::Flush),
+            ),
         );
     }
 }
@@ -291,26 +309,16 @@ fn ingest_suppressions(
 }
 
 fn process_events(
-    mut events: MessageReader<FileWatchEvent>,
-    mut normalizer: EventNormalizer,
+    mut events: MessageReader<NormalizedEvent>,
     mut suppressions: SuppressionStore,
     mut router: WatchRouter,
 ) {
-    normalizer.prune();
-    let watched_roots: HashSet<PathBuf> = router
-        .watches
-        .iter()
-        .map(|(_, watch, ..)| PathBuf::from(PathIdentity::resolve(&watch.path)))
-        .collect();
     let mut removed = HashSet::new();
     let mut rescan_all = false;
     let mut rescan_paths = HashSet::new();
     let mut active_changes: Vec<(PathBuf, FileWatchEventKind)> = Vec::new();
     let mut suppression_cache = HashMap::new();
-    for event in events.read() {
-        let Some(normalized) = normalizer.normalize(event, &watched_roots) else {
-            continue;
-        };
+    for normalized in events.read() {
         if normalized.directory_removed {
             removed.extend(normalized.paths.iter().cloned());
         }
@@ -318,13 +326,13 @@ fn process_events(
             if normalized.paths.is_empty() {
                 rescan_all = true;
             } else {
-                rescan_paths.extend(normalized.paths);
+                rescan_paths.extend(normalized.paths.iter().cloned());
             }
             continue;
         }
-        for path in normalized.paths {
-            if !suppressions.is_globally_suppressed(&path, &mut suppression_cache) {
-                active_changes.push((path, normalized.kind));
+        for path in &normalized.paths {
+            if !suppressions.is_globally_suppressed(path, &mut suppression_cache) {
+                active_changes.push((path.clone(), normalized.kind));
             }
         }
     }

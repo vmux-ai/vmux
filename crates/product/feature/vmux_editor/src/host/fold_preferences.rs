@@ -1,9 +1,8 @@
 use std::collections::{BTreeMap, BTreeSet};
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 
 use bevy_app::{App, Plugin, Update};
 use bevy_ecs::prelude::*;
-use bevy_ecs::system::SystemParam;
 use serde::{Deserialize, Serialize};
 use vmux_ecs::Revision;
 pub use vmux_ecs::store::{
@@ -109,57 +108,6 @@ pub enum FoldSet {
     Mutate,
     Save,
     Project,
-}
-
-#[derive(SystemParam)]
-pub struct Preferences<'w, 's> {
-    roots: Query<'w, 's, (&'static Root, &'static Scope, Option<&'static Loaded>)>,
-    records: Query<
-        'w,
-        's,
-        (
-            Entity,
-            &'static FileId,
-            &'static Collapsed,
-            &'static Revision,
-            &'static ChildOf,
-        ),
-        With<Record>,
-    >,
-}
-
-impl Preferences<'_, '_> {
-    pub fn ticket(&self, root: Entity) -> Option<&Ticket> {
-        let (path, scope, _) = self.roots.get(root).ok()?;
-        if path.0 != scope.0.path {
-            return None;
-        }
-        Some(&scope.0)
-    }
-
-    pub fn ready(&self, ticket: &Ticket) -> bool {
-        self.roots
-            .get(ticket.owner)
-            .is_ok_and(|(path, scope, loaded)| {
-                path.0 == ticket.path && scope.0 == *ticket && loaded.is_some()
-            })
-    }
-
-    pub fn get(&self, ticket: &Ticket, file: &Path) -> Option<(Entity, &Collapsed, &Revision)> {
-        if !self.ready(ticket) {
-            return None;
-        }
-        let mut found = None;
-        for (entity, id, collapsed, revision, parent) in &self.records {
-            if parent.parent() == ticket.owner && id.0 == file {
-                if found.is_some() {
-                    return None;
-                }
-                found = Some((entity, collapsed, revision));
-            }
-        }
-        found
-    }
 }
 
 #[derive(Component)]

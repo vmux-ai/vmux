@@ -143,12 +143,7 @@ fn open_windows(
     }
 }
 
-fn tick(
-    mut renderer: TuiGridRenderer,
-    mut sessions: NonSendMut<TuiWindowSessions>,
-    clock: Res<Clock>,
-    mut commands: Commands,
-) {
+fn tick(mut renderer: TuiGridRenderer, mut sessions: NonSendMut<TuiWindowSessions>) {
     let Ok(mut atlas) = renderer.atlas.single_mut() else {
         return;
     };
@@ -193,17 +188,18 @@ fn tick(
         if TuiWindowHostMut(host).should_exit() {
             exiting.push(window_entity);
         } else {
-            commands
+            renderer
+                .commands
                 .entity(window_entity)
                 .insert(Deadline::<TuiWindowTick>::after(
-                    &clock,
+                    &renderer.clock,
                     Duration::from_millis(33),
                 ));
         }
     }
     for entity in exiting {
         sessions.hosts.remove(&entity);
-        commands.entity(entity).despawn();
+        renderer.commands.entity(entity).despawn();
     }
 }
 

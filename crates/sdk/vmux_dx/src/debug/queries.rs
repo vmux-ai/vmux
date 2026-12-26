@@ -12,9 +12,7 @@ use super::state::BinarySlot;
 use super::state::BranchSlot;
 use super::state::CapacitySlot;
 use super::state::CommitSlot;
-use super::state::Destination;
 use super::state::DirectorySlot;
-use super::state::Draft;
 use super::state::EntitlementsSlot;
 use super::state::EntriesSlot;
 use super::state::ForInput;
@@ -33,7 +31,6 @@ use super::state::SignatureSlot;
 use super::state::StampSlot;
 use super::state::StdlibSlot;
 use super::state::TemporarySlot;
-use super::state::Version;
 use crate::Settings;
 use crate::debug::jobs::DirectoryEntries;
 use crate::debug::jobs::Done;
@@ -53,25 +50,6 @@ use std::path::PathBuf;
 use vmux_ecs::OperationState;
 use vmux_ecs::Order;
 
-#[derive(SystemParam)]
-pub(super) struct Layouts<'w, 's> {
-    pub(super) destinations: Query<'w, 's, &'static Destination>,
-    pub(super) drafts:
-        Query<'w, 's, (&'static Layout, &'static Name, &'static Version), With<Draft>>,
-}
-
-impl Layouts<'_, '_> {
-    pub(super) fn get(&self, owner: Entity) -> Option<(&Layout, &Name, &Version)> {
-        let Ok(destination) = self.destinations.get(owner) else {
-            return None;
-        };
-        let Ok(draft) = self.drafts.get(destination.0) else {
-            return None;
-        };
-        Some(draft)
-    }
-}
-
 #[derive(Component)]
 pub(super) struct Layout {
     pub(super) app: PathBuf,
@@ -79,6 +57,15 @@ pub(super) struct Layout {
     pub(super) binary: PathBuf,
     pub(super) plist: PathBuf,
 }
+
+pub(super) type ScopeRequestRow = (
+    &'static Root,
+    &'static Owner,
+    &'static ChildOf,
+    Option<&'static Failed>,
+    Option<&'static Captured>,
+    Option<&'static crate::Attempt>,
+);
 
 #[derive(SystemParam)]
 pub struct Facts<'w, 's> {
@@ -138,27 +125,11 @@ pub struct Facts<'w, 's> {
         ),
     >,
     states: Query<'w, 's, (&'static OperationState, &'static ChildOf), With<Io>>,
+    pub(super) requests: Query<'w, 's, ScopeRequestRow, With<Request>>,
+    roots: Query<'w, 's, &'static OperationState, Without<Io>>,
 }
 
-#[derive(SystemParam)]
-pub(super) struct Scope<'w, 's> {
-    pub(super) requests: Query<
-        'w,
-        's,
-        (
-            &'static Root,
-            &'static Owner,
-            &'static ChildOf,
-            Option<&'static Failed>,
-            Option<&'static Captured>,
-            Option<&'static crate::Attempt>,
-        ),
-        With<Request>,
-    >,
-    pub(super) roots: Query<'w, 's, &'static OperationState, Without<Io>>,
-}
-
-impl Scope<'_, '_> {
+impl Facts<'_, '_> {
     pub(super) fn live(&self, mut entity: Entity) -> bool {
         if crate::platform::SignalPending::from(()).0.is_some() {
             return false;
@@ -188,9 +159,6 @@ impl Scope<'_, '_> {
             entity = owner.0;
         }
     }
-}
-
-impl Facts<'_, '_> {
     pub fn get<T: Component, R: Component>(&self, owner: Entity) -> Option<&T> {
         let mut latest = None;
         for (entity, order, parent, state) in &self.values {

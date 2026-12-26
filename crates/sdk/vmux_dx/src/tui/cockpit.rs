@@ -269,7 +269,6 @@ fn drive_terminal(
     mut interactive: InteractivePanels,
     mut mode: ResMut<TerminalMode>,
     hud: Res<Hud>,
-    wake: Res<JobWake>,
     mut keys: MessageWriter<TerminalKey>,
 ) {
     let has_cockpit = !interactive.cockpits.is_empty();
@@ -280,10 +279,7 @@ fn drive_terminal(
         }
         return;
     }
-    if let Err(error) = interactive
-        .session
-        .ensure_active(has_cockpit, wake.0.clone())
-    {
+    if let Err(error) = interactive.session.ensure_active(has_cockpit) {
         interactive.fail(format!("Failed to initialize TUI: {error}"));
         return;
     }

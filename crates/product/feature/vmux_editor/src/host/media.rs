@@ -113,12 +113,12 @@ fn sync_allowlist(media: Query<&FileView, With<FileMedia>>, dirs: Query<&FileDir
 
 fn send_initial(
     media: Query<(Entity, &FileView, &FileMedia), ReadyMedia>,
-    browsers: crate::host::delivery::Surface,
+    browsers: Option<NonSend<bevy_cef::prelude::Browsers>>,
     mut commands: Commands,
 ) {
-    if !browsers.available() {
+    let Some(browsers) = browsers.as_deref() else {
         return;
-    }
+    };
     for (entity, file, media) in &media {
         if !browsers.can_emit_to(&entity) {
             continue;
@@ -138,8 +138,11 @@ fn send_initial(
 
 fn attach_video_overlays(
     media: Query<(Entity, &FileView, &FileMedia)>,
-    browsers: crate::host::delivery::Surface,
+    browsers: Option<NonSend<bevy_cef::prelude::Browsers>>,
 ) {
+    let Some(browsers) = browsers.as_deref() else {
+        return;
+    };
     for (entity, file, media) in &media {
         if media.kind != MediaKind::Video
             || !MediaKind::requires_native_video(&file.path.to_string_lossy())
@@ -156,8 +159,11 @@ fn attach_video_overlays(
 fn file_video_rect(
     trigger: On<UiEvent<FileVideoRect>>,
     file_views: Query<(&FileView, Option<&FileDir>)>,
-    browsers: crate::host::delivery::Surface,
+    browsers: Option<NonSend<bevy_cef::prelude::Browsers>>,
 ) {
+    let Some(browsers) = browsers.as_deref() else {
+        return;
+    };
     let entity = trigger.event().page;
     let Ok((file, dir)) = file_views.get(entity) else {
         return;
@@ -182,9 +188,11 @@ fn file_video_rect(
 
 fn detach_video_overlay<T: Component>(
     removed: On<Remove<T>>,
-    browsers: crate::host::delivery::Surface,
+    browsers: Option<NonSend<bevy_cef::prelude::Browsers>>,
 ) {
-    browsers.detach_media_overlay(&removed.event_target());
+    if let Some(browsers) = browsers.as_deref() {
+        browsers.detach_media_overlay(&removed.event_target());
+    }
 }
 
 fn file_preview_request(trigger: On<UiEvent<FilePreviewRequest>>, mut commands: Commands) {
@@ -200,7 +208,7 @@ fn load_file_preview(
     file_views: Query<&FileView>,
     directories: Query<(&FileDir, &FileDirectoryNavigation)>,
     scheme: Option<Res<HighlightScheme>>,
-    browsers: crate::host::delivery::Surface,
+    browsers: Option<NonSend<bevy_cef::prelude::Browsers>>,
     mut commands: Commands,
 ) {
     let entity = trigger.event_target();
@@ -227,7 +235,9 @@ fn load_file_preview(
         return;
     };
     let path = PathBuf::from(scoped);
-    if !MediaKind::requires_native_video(&path.to_string_lossy()) {
+    if !MediaKind::requires_native_video(&path.to_string_lossy())
+        && let Some(browsers) = browsers.as_deref()
+    {
         browsers.detach_media_overlay(&entity);
     }
     if request.thumb && PreviewSource(&path).is_image() {
@@ -257,7 +267,10 @@ fn load_file_preview(
         ));
         return;
     }
-    if !browsers.can_emit_to(&entity) {
+    if !browsers
+        .as_deref()
+        .is_some_and(|browsers| browsers.can_emit_to(&entity))
+    {
         return;
     }
     let dark = scheme.as_deref().is_none_or(|scheme| scheme.dark);
@@ -288,7 +301,8 @@ fn drain_thumb_tasks(
         ),
         Or<(Added<ThumbOutput>, Added<TaskError<ThumbOutput>>)>,
     >,
-    browsers: crate::host::delivery::Surface,
+    files: Query<(), With<FileView>>,
+    browsers: Option<NonSend<bevy_cef::prelude::Browsers>>,
     mut commands: Commands,
 ) {
     for (task_entity, target, output, failed) in &tasks {
@@ -297,7 +311,10 @@ fn drain_thumb_tasks(
         let root = target.root.clone();
         commands.entity(task_entity).despawn();
         if let Some(output) = output
-            && browsers.can_emit_to(&webview)
+            && files.contains(webview)
+            && browsers
+                .as_deref()
+                .is_some_and(|browsers| browsers.can_emit_to(&webview))
         {
             commands.trigger(FilePreviewReady {
                 webview,

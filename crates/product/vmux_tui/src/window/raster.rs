@@ -157,6 +157,8 @@ pub(super) struct TuiGridRenderer<'w, 's> {
         ),
         With<super::TuiWindow>,
     >,
+    pub(super) clock: Res<'w, vmux_ecs::time::Clock>,
+    pub(super) commands: Commands<'w, 's>,
 }
 
 impl TuiGridRenderer<'_, '_> {

@@ -2,18 +2,16 @@ use std::io::Read;
 use std::path::{Path, PathBuf};
 
 use bevy_asset::io::embedded::EmbeddedAssetRegistry;
-use bevy_ecs::prelude::{Query, ResMut};
-use bevy_ecs::system::SystemParam;
+use bevy_ecs::prelude::{Command, World};
 
 use crate::page::PageManifest;
 
-#[derive(SystemParam)]
-pub(super) struct PageAssetEmbedder<'w, 's> {
-    pub(super) manifests: Query<'w, 's, &'static PageManifest>,
-    pub(super) registry: Option<ResMut<'w, EmbeddedAssetRegistry>>,
+pub(super) struct EmbedPageAssets {
+    pub(super) asset_host: &'static str,
+    pub(super) root: PathBuf,
 }
 
-impl PageAssetEmbedder<'_, '_> {
+impl EmbedPageAssets {
     const MAX_EMBED_DEPTH: usize = 32;
     const MAX_EMBED_ASSET_BYTES: u64 = 32 * 1024 * 1024;
 
@@ -45,22 +43,32 @@ impl PageAssetEmbedder<'_, '_> {
         Self::packaged_root(resources, manifest.asset_host)
             .unwrap_or_else(|| PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../vmux_ui/dist"))
     }
+}
 
-    pub(super) fn embed_page_assets(
-        registry: &mut EmbeddedAssetRegistry,
-        manifest: &PageManifest,
-        root: &Path,
-    ) -> std::io::Result<()> {
-        let host = manifest.asset_host.trim().trim_matches('/');
+impl Command for EmbedPageAssets {
+    type Out = ();
+
+    fn apply(self, world: &mut World) {
+        let Some(registry) = world.get_resource::<EmbeddedAssetRegistry>() else {
+            return;
+        };
+        if !self.root.is_dir() {
+            tracing::warn!("PagePlugin: skip {:?}: not a directory", self.root);
+            return;
+        }
+        let host = self.asset_host.trim().trim_matches('/');
         let prefix = (!host.is_empty()).then(|| PathBuf::from(host));
-        let mut dirs = vec![(root.to_path_buf(), 0usize)];
+        let mut dirs = vec![(self.root.clone(), 0usize)];
         while let Some((current, depth)) = dirs.pop() {
             if depth > Self::MAX_EMBED_DEPTH {
                 continue;
             }
             let entries = match crate::storage::LocalFs::read_dir(&current) {
                 Ok(entries) => entries,
-                Err(error) if current == root => return Err(error),
+                Err(error) if current == self.root => {
+                    tracing::error!("PagePlugin: failed to embed {:?}: {error}", self.root);
+                    return;
+                }
                 Err(_) => continue,
             };
             for entry in entries.flatten() {
@@ -78,7 +86,7 @@ impl PageAssetEmbedder<'_, '_> {
                 if !meta.file_type().is_file() || meta.len() > Self::MAX_EMBED_ASSET_BYTES {
                     continue;
                 }
-                let Ok(relative) = path.strip_prefix(root) else {
+                let Ok(relative) = path.strip_prefix(&self.root) else {
                     continue;
                 };
                 let relative = PathBuf::from(relative.to_string_lossy().replace('\\', "/"));
@@ -104,6 +112,5 @@ impl PageAssetEmbedder<'_, '_> {
                 registry.insert_asset(path, embedded.as_path(), bytes);
             }
         }
-        Ok(())
     }
 }

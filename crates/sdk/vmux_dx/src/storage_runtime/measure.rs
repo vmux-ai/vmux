@@ -2,7 +2,6 @@ use super::DecideStep;
 use super::DepsUsage;
 use super::Failed;
 use super::IncrementalUsage;
-use super::IoWriter;
 use super::Lock;
 use super::Observation;
 use super::Opening;
@@ -13,6 +12,7 @@ use super::Purpose;
 use super::PurposeKind;
 use super::RequestKind;
 use super::Root;
+use super::StorageIoJob;
 use super::Usage;
 use super::queries::Metering;
 use super::queries::Profiles;
@@ -83,7 +83,7 @@ fn collect_usage(
     receipts: Receipts,
     metering: Metering,
     captures: Query<&Capture>,
-    mut io: IoWriter,
+    mut commands: Commands,
 ) {
     for (entity, _request, captured, phase) in &mut requests {
         if *phase != Phase::Usage {
@@ -102,8 +102,10 @@ fn collect_usage(
             let text = match std::str::from_utf8(&output.0.stdout) {
                 Ok(text) => text,
                 Err(error) => {
-                    io.fail(entity, Failure::message(error.to_string()));
-                    io.commands.entity(receipt).despawn();
+                    commands
+                        .entity(entity)
+                        .insert(Failed(Failure::message(error.to_string())));
+                    commands.entity(receipt).despawn();
                     continue;
                 }
             };
@@ -144,7 +146,7 @@ fn collect_usage(
                         invalid = true;
                         break;
                     }
-                    io.commands.entity(row).insert(Usage(bytes));
+                    commands.entity(row).insert(Usage(bytes));
                     found = true;
                     break;
                 }
@@ -155,9 +157,11 @@ fn collect_usage(
             }
             let expected = expected_paths.len();
             if invalid || matched.len() != expected {
-                io.fail(entity, Failure::message("Invalid compile cache size"));
+                commands
+                    .entity(entity)
+                    .insert(Failed(Failure::message("Invalid compile cache size")));
             }
-            io.commands.entity(receipt).despawn();
+            commands.entity(receipt).despawn();
         }
     }
 }
@@ -167,7 +171,7 @@ fn usage(
     facts: Query<super::queries::FactRow>,
     receipts: Receipts,
     metering: Metering,
-    mut io: IoWriter,
+    mut commands: Commands,
 ) {
     for (entity, request, captured, mut phase) in &mut requests {
         if *phase != Phase::Usage {
@@ -215,23 +219,25 @@ fn usage(
             }
         }
         if overflow {
-            io.fail(entity, Failure::message("Compile cache size overflow"));
+            commands
+                .entity(entity)
+                .insert(Failed(Failure::message("Compile cache size overflow")));
             continue;
         }
         if !measured {
-            io.request(
-                Capture {
+            commands.queue(StorageIoJob {
+                job: Capture {
                     environment: settings.0.clone(),
                     directory: checkout.root.clone(),
                     program: "du".into(),
                     arguments,
                 },
-                entity,
-                Purpose::new(PurposeKind::Usage),
-            );
+                root: entity,
+                purpose: Purpose::new(PurposeKind::Usage),
+            });
             continue;
         }
-        io.commands.entity(entity).insert((
+        commands.entity(entity).insert((
             Usage(total),
             IncrementalUsage(incremental),
             DepsUsage(deps),
@@ -247,7 +253,7 @@ fn usage(
         match request.kind {
             RequestKind::Report => *phase = Phase::Reporting,
             RequestKind::Clean if metering.tagged.contains(entity) => {
-                io.commands.entity(entity).insert(Pruning);
+                commands.entity(entity).insert(Pruning);
                 *phase = Phase::Processes;
             }
             RequestKind::Preflight | RequestKind::Finish if metering.tagged.contains(entity) => {
@@ -255,7 +261,7 @@ fn usage(
                     || matches!(request.kind, RequestKind::Finish)
                         && total > storage.policy.cache_limit
                 {
-                    io.commands.entity(entity).insert(Pruning);
+                    commands.entity(entity).insert(Pruning);
                 }
                 *phase = Phase::Processes;
             }
@@ -301,7 +307,7 @@ fn locks(
     facts: Query<super::queries::FactRow>,
     profiles: Profiles,
     receipts: Receipts,
-    mut io: IoWriter,
+    mut commands: Commands,
 ) {
     for (entity, _, captured, mut phase) in &mut requests {
         if *phase != Phase::Locks {
@@ -332,12 +338,12 @@ fn locks(
             let mut options = OpenOptions::new();
             options.create(true).read(true).write(true).truncate(false);
             let _ = crate::platform::NofollowNonblock::from(&mut options);
-            io.commands.entity(profile).insert(Opening);
-            io.request(
-                Open(path.0.join(".cargo-lock"), options),
-                entity,
-                Purpose::targeted(PurposeKind::Lock, profile),
-            );
+            commands.entity(profile).insert(Opening);
+            commands.queue(StorageIoJob {
+                job: Open(path.0.join(".cargo-lock"), options),
+                root: entity,
+                purpose: Purpose::targeted(PurposeKind::Lock, profile),
+            });
         }
         for (receipt, root, purpose, OpenedFile(file)) in &receipts.file {
             if root.0 != entity {
@@ -352,14 +358,16 @@ fn locks(
             };
             match vmux_path::FileLock::try_lock_exclusive(file) {
                 Ok(()) => {
-                    io.commands.entity(*profile).insert(Lock(file.clone()));
+                    commands.entity(*profile).insert(Lock(file.clone()));
                 }
                 Err(std::fs::TryLockError::WouldBlock) => {}
                 Err(std::fs::TryLockError::Error(error)) => {
-                    io.fail(entity, Failure::message(error.to_string()));
+                    commands
+                        .entity(entity)
+                        .insert(Failed(Failure::message(error.to_string())));
                 }
             }
-            io.commands.entity(receipt).despawn();
+            commands.entity(receipt).despawn();
         }
         if !planned && !receipts.pending.iter().any(|(root, _)| root.0 == entity) {
             *phase = Phase::Select;

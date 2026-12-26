@@ -6,16 +6,16 @@ use super::DepsBuffer;
 use super::DepsUsage;
 use super::Expanded;
 use super::Failed;
-use super::IoWriter;
 use super::Metadata;
 use super::Phase;
 use super::Purpose;
 use super::PurposeKind;
 use super::RequestKind;
 use super::Root;
+use super::ScanBatch;
 use super::Selected;
+use super::StorageIoJob;
 use super::queries::Candidates;
-use super::queries::DirectoryScans;
 use super::queries::Profiles;
 use super::queries::Receipts;
 use super::queries::Retention;
@@ -116,7 +116,7 @@ fn select(
     facts: Query<super::queries::FactRow>,
     retention: Retention,
     receipts: Receipts,
-    mut io: IoWriter,
+    mut commands: Commands,
 ) {
     for (entity, request, captured, phase) in &mut requests {
         if *phase != Phase::Select {
@@ -126,22 +126,22 @@ fn select(
             continue;
         };
         if !retention.choosing.contains(entity) {
-            io.commands.entity(entity).insert(Choosing);
+            commands.entity(entity).insert(Choosing);
             if matches!(request.kind, RequestKind::Finish if request.profile.as_deref() == Some("local"))
                 && retention.tagged.contains(entity)
             {
-                io.request(
-                    Capture {
+                commands.queue(StorageIoJob {
+                    job: Capture {
                         environment: settings.0.clone(),
                         directory: checkout.root.clone(),
                         program: "git".into(),
                         arguments: vec!["rev-parse".into(), "--short=7".into(), "HEAD".into()],
                     },
-                    entity,
-                    Purpose::new(PurposeKind::Revision),
-                );
+                    root: entity,
+                    purpose: Purpose::new(PurposeKind::Revision),
+                });
             } else {
-                io.commands.entity(entity).insert(Current(String::new()));
+                commands.entity(entity).insert(Current(String::new()));
             }
         }
         for (receipt, root, purpose, ToolOutput(output)) in &receipts.output {
@@ -159,23 +159,27 @@ fn select(
                             .bytes()
                             .all(|byte| byte.is_ascii_digit() || (b'a'..=b'f').contains(&byte))
                     {
-                        io.fail(entity, Failure::message("Invalid current build revision"));
+                        commands
+                            .entity(entity)
+                            .insert(Failed(Failure::message("Invalid current build revision")));
                     } else {
                         let host_name = settings
                             .0
                             .product(&checkout.root)
                             .map(|product| product.value("VMUX_HOST_NAME").to_owned())
                             .unwrap_or_else(|_| "Vmux".to_owned());
-                        io.commands
+                        commands
                             .entity(entity)
                             .insert(Current(format!("{host_name} ({revision}).app")));
                     }
                 }
                 Err(error) => {
-                    io.fail(entity, Failure::message(error.to_string()));
+                    commands
+                        .entity(entity)
+                        .insert(Failed(Failure::message(error.to_string())));
                 }
             }
-            io.commands.entity(receipt).despawn();
+            commands.entity(receipt).despawn();
         }
     }
 }
@@ -185,8 +189,9 @@ fn collect_deps(
     facts: Query<super::queries::FactRow>,
     retention: Retention,
     receipts: Receipts,
-    mut directories: DirectoryScans,
-    mut io: IoWriter,
+    batches: Query<&ScanBatch>,
+    mut deps: Query<&mut DepsBuffer>,
+    mut commands: Commands,
 ) {
     for (entity, _request, captured, phase) in &mut requests {
         if *phase != Phase::Select {
@@ -195,7 +200,10 @@ fn collect_deps(
         let Ok((_checkout, _settings, storage, _)) = facts.get(captured.root) else {
             continue;
         };
-        let batch_size = directories.batch(entity);
+        let batch_size = batches
+            .get(entity)
+            .map(|batch| batch.0)
+            .unwrap_or(super::jobs::DEFAULT_DIRECTORY_BATCH);
         for (receipt, root, purpose, batch) in &receipts.entries {
             if root.0 != entity {
                 continue;
@@ -209,7 +217,7 @@ fn collect_deps(
             };
             if retention.pruning.contains(entity) {
                 for (path, metadata) in storage.policy.prunable_deps(&batch.entries) {
-                    io.commands.spawn((
+                    commands.spawn((
                         Selected,
                         DepFile,
                         Root(entity),
@@ -219,34 +227,38 @@ fn collect_deps(
                     ));
                 }
                 if let Some(next) = &batch.next {
-                    io.request_batch(
-                        batch.path.clone(),
-                        Some(next.clone()),
-                        batch_size,
-                        entity,
-                        *purpose,
-                    );
+                    commands.queue(StorageIoJob {
+                        job: super::jobs::ReadDirectoryBatch {
+                            path: batch.path.clone(),
+                            cursor: Some(next.clone()),
+                            batch: batch_size,
+                        },
+                        root: entity,
+                        purpose: *purpose,
+                    });
                 }
-            } else if let Ok(mut buffer) = directories.deps.get_mut(*cache) {
+            } else if let Ok(mut buffer) = deps.get_mut(*cache) {
                 for (path, metadata) in &batch.entries {
                     if Policy::is_hashed_artifact(path) {
                         buffer.0.push((path.clone(), metadata.clone()));
                     }
                 }
                 if let Some(next) = &batch.next {
-                    io.request_batch(
-                        batch.path.clone(),
-                        Some(next.clone()),
-                        batch_size,
-                        entity,
-                        *purpose,
-                    );
+                    commands.queue(StorageIoJob {
+                        job: super::jobs::ReadDirectoryBatch {
+                            path: batch.path.clone(),
+                            cursor: Some(next.clone()),
+                            batch: batch_size,
+                        },
+                        root: entity,
+                        purpose: *purpose,
+                    });
                 } else {
                     let current = retention.deps.get(entity).map(|usage| usage.0).unwrap_or(0);
                     let (stale, remaining) = storage.policy.stale_deps(&buffer.0, current);
-                    io.commands.entity(entity).insert(DepsUsage(remaining));
+                    commands.entity(entity).insert(DepsUsage(remaining));
                     for (path, metadata) in stale {
-                        io.commands.spawn((
+                        commands.spawn((
                             Selected,
                             DepFile,
                             Root(entity),
@@ -258,7 +270,7 @@ fn collect_deps(
                     buffer.0.clear();
                 }
             }
-            io.commands.entity(receipt).despawn();
+            commands.entity(receipt).despawn();
         }
     }
 }
@@ -269,8 +281,8 @@ fn select_caches(
     retention: Retention,
     candidates: Candidates,
     profiles: Profiles,
-    directories: DirectoryScans,
-    mut io: IoWriter,
+    batches: Query<&ScanBatch>,
+    mut commands: Commands,
 ) {
     for (entity, _request, captured, phase) in &mut requests {
         if *phase != Phase::Select {
@@ -279,13 +291,16 @@ fn select_caches(
         let Ok((_checkout, _settings, storage, _)) = facts.get(captured.root) else {
             continue;
         };
-        let batch_size = directories.batch(entity);
+        let batch_size = batches
+            .get(entity)
+            .map(|batch| batch.0)
+            .unwrap_or(super::jobs::DEFAULT_DIRECTORY_BATCH);
         if retention.pruning.contains(entity) {
             for (cache, root, path, parent) in &candidates.caches {
                 if root.0 != entity {
                     continue;
                 }
-                io.commands.entity(cache).insert(Expanded);
+                commands.entity(cache).insert(Expanded);
                 if profiles.locks.get(parent.parent()).is_err() || profiles.active.contains(cache) {
                     continue;
                 }
@@ -295,15 +310,17 @@ fn select_caches(
                     continue;
                 }
                 if path.0.file_name() == Some(OsStr::new("deps")) {
-                    io.request_batch(
-                        path.0.clone(),
-                        None,
-                        batch_size,
-                        entity,
-                        Purpose::targeted(PurposeKind::CacheEntries, cache),
-                    );
+                    commands.queue(StorageIoJob {
+                        job: super::jobs::ReadDirectoryBatch {
+                            path: path.0.clone(),
+                            cursor: None,
+                            batch: batch_size,
+                        },
+                        root: entity,
+                        purpose: Purpose::targeted(PurposeKind::CacheEntries, cache),
+                    });
                 } else {
-                    io.commands.entity(cache).insert(Selected);
+                    commands.entity(cache).insert(Selected);
                 }
             }
         } else if retention
@@ -315,18 +332,20 @@ fn select_caches(
                 if root.0 != entity || path.0.file_name() != Some(OsStr::new("deps")) {
                     continue;
                 }
-                io.commands.entity(cache).insert(Expanded);
+                commands.entity(cache).insert(Expanded);
                 if profiles.locks.get(parent.parent()).is_err() || profiles.active.contains(cache) {
                     continue;
                 }
-                io.commands.entity(cache).insert(DepsBuffer::default());
-                io.request_batch(
-                    path.0.clone(),
-                    None,
-                    batch_size,
-                    entity,
-                    Purpose::targeted(PurposeKind::CacheEntries, cache),
-                );
+                commands.entity(cache).insert(DepsBuffer::default());
+                commands.queue(StorageIoJob {
+                    job: super::jobs::ReadDirectoryBatch {
+                        path: path.0.clone(),
+                        cursor: None,
+                        batch: batch_size,
+                    },
+                    root: entity,
+                    purpose: Purpose::targeted(PurposeKind::CacheEntries, cache),
+                });
             }
         }
     }
@@ -339,7 +358,7 @@ fn retain_apps(
     candidates: Candidates,
     profiles: Profiles,
     receipts: Receipts,
-    mut io: IoWriter,
+    mut commands: Commands,
 ) {
     for (entity, request, captured, mut phase) in &mut requests {
         if *phase != Phase::Select {
@@ -365,7 +384,9 @@ fn retain_apps(
                 let modified = match metadata.0.modified() {
                     Ok(modified) => modified,
                     Err(error) => {
-                        io.fail(entity, Failure::message(error.to_string()));
+                        commands
+                            .entity(entity)
+                            .insert(Failed(Failure::message(error.to_string())));
                         continue;
                     }
                 };
@@ -400,7 +421,7 @@ fn retain_apps(
             }
             for (_, _, artifact, _) in ordered {
                 if !retained.contains(&artifact) {
-                    io.commands.entity(artifact).insert(Selected);
+                    commands.entity(artifact).insert(Selected);
                 }
             }
         }

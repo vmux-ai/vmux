@@ -6,7 +6,7 @@ use super::jobs::{
     AcquiredLock, CleanupFlight, CleanupQueue, Flight, FlightPending, PendingValue, ProcessValue,
     ReapRequest, TemporaryValue,
 };
-use super::queries::Scope;
+use super::queries::Facts;
 use super::state::{After, CleanupWitness, OutputsDropped, Reaping, Released, Sent, Submitted};
 use super::{Admitted, Complete, Failed, Io, Lease, Queued, Request, Root, Stage};
 use crate::Completion;
@@ -47,7 +47,7 @@ fn admit(
     active: Query<&OperationState, With<Io>>,
     owners: Query<(Option<&Failed>, Option<&Complete>), With<Request>>,
     states: Query<&OperationState>,
-    scope: Scope,
+    facts: Facts,
     mut commands: Commands,
 ) {
     if active.iter().any(|state| *state == OperationState::Running) {
@@ -57,7 +57,7 @@ fn admit(
         let Ok((failed, complete)) = owners.get(parent.parent()) else {
             continue;
         };
-        if !scope.live(parent.parent()) || failed.is_some() || complete.is_some() {
+        if !facts.live(parent.parent()) || failed.is_some() || complete.is_some() {
             continue;
         }
         if predecessor.is_some_and(|previous| {

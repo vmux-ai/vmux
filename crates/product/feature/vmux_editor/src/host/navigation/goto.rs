@@ -2,11 +2,12 @@ use std::path::PathBuf;
 use vmux_ecs::UiEvent;
 
 use bevy_app::prelude::*;
+use bevy_cef::prelude::Browsers;
 use bevy_ecs::prelude::*;
 use vmux_ecs::PageMetadata;
 use vmux_ecs::event::{FileErrorEvent, FileOpenEvent, KnowledgeLinkOpen, RecordVisitRequest};
 
-use super::{FileVisit, GotoActions, Navigated, PendingGoto, Resume};
+use super::{FileVisit, Navigated, PendingGoto, Resume};
 use crate::edit::Selection;
 use crate::host::editor::{Edit, FileDocumentRevision, FileNavigateRequest, FileView};
 use crate::host::file_lifecycle::{FileBuffer, FileDir};
@@ -218,7 +219,8 @@ fn knowledge_note_created(
     trigger: On<vmux_ecs::knowledge::KnowledgeNoteCreated>,
     mut goto: MessageWriter<crate::lsp::manager::LspGoto>,
     mut visits: MessageWriter<RecordVisitRequest>,
-    browsers: crate::host::delivery::Surface,
+    views: Query<(), With<FileView>>,
+    browsers: Option<NonSend<Browsers>>,
     mut commands: Commands,
 ) {
     let entity = trigger.event_target();
@@ -226,7 +228,11 @@ fn knowledge_note_created(
     let path = match &event.result {
         Ok(path) => path.clone(),
         Err(error) => {
-            if browsers.can_emit_to(&entity) {
+            if views.contains(entity)
+                && browsers
+                    .as_deref()
+                    .is_some_and(|browsers| browsers.can_emit_to(&entity))
+            {
                 commands.trigger(vmux_ecs::FileUiStateWrite::from_event(
                     entity,
                     &FileErrorEvent {
@@ -259,11 +265,12 @@ fn apply(
         crate::lsp::manager::LspManager,
         Query<(Edit, &mut FileViewport, &FileView)>,
     )>,
-    mut actions: GotoActions,
+    browsers: Option<NonSend<Browsers>>,
+    mut commands: Commands,
 ) {
-    if !actions.browsers.available() {
+    let Some(browsers) = browsers.as_deref() else {
         return;
-    }
+    };
     for goto in messages.read() {
         if goto
             .origin
@@ -278,49 +285,7 @@ fn apply(
         if vmux_path::PathIdentity::resolve(&view.path)
             == vmux_path::PathIdentity::resolve(&goto.path)
         {
-            actions.caret(
-                goto.entity,
-                &mut edit,
-                goto.line,
-                goto.utf16_col,
-                &mut viewport,
-            );
-            actions
-                .commands
-                .trigger(ViewportRenderRequest::new(goto.entity));
-            actions
-                .commands
-                .trigger(CursorRenderRequest::new(goto.entity));
-            continue;
-        }
-        actions
-            .commands
-            .trigger(FileNavigateRequest::new(goto.entity, goto.path.clone(), 0));
-        actions.commands.entity(goto.entity).insert(PendingGoto {
-            line: goto.line,
-            utf16_col: goto.utf16_col,
-            select_end_col: None,
-        });
-    }
-}
-
-fn apply_pending(
-    mut views: Query<(Entity, Edit, &mut FileViewport, &PendingGoto)>,
-    mut actions: GotoActions,
-) {
-    if !actions.browsers.available() {
-        return;
-    }
-    for (entity, mut edit, mut viewport, pending) in &mut views {
-        actions.caret(
-            entity,
-            &mut edit,
-            pending.line,
-            pending.utf16_col,
-            &mut viewport,
-        );
-        if let Some(end) = pending.select_end_col {
-            let line = (pending.line as usize)
+            let line = (goto.line as usize)
                 .min(edit.core.buffer.rope.len_lines().max(1).saturating_sub(1));
             let line_text = edit
                 .core
@@ -330,23 +295,84 @@ fn apply_pending(
                 .chars()
                 .filter(|character| *character != '\n' && *character != '\r')
                 .collect::<String>();
-            let line_text = LspLine::new(line_text);
-            let start = line_text.char_col(pending.utf16_col) as usize;
-            let end = line_text.char_col(end) as usize;
-            let anchor = crate::host::edit::buffer::BufferOffset::from((
+            let character_column = LspLine::new(line_text).char_col(goto.utf16_col);
+            let caret = crate::host::edit::buffer::BufferOffset::from((
                 &edit.core.buffer,
-                crate::host::edit::buffer::BufferCoords(line, start),
+                crate::host::edit::buffer::BufferCoords(line, character_column as usize),
             ))
             .0;
+            edit.core.set_caret(caret);
+            if let Some(top) =
+                super::super::viewport::AutoscrollTarget::from((&*viewport, &mut edit)).0
+                && let Some(scroll) =
+                    super::super::viewport::ViewportScrollDelta::from((&mut *viewport, top)).0
+                && browsers.can_emit_to(&goto.entity)
+            {
+                commands.trigger(vmux_ecs::FileUiStateWrite::from_event(goto.entity, &scroll));
+            }
+            edit.core.viewport.top_row = viewport.top_row;
+            commands.trigger(ViewportRenderRequest::new(goto.entity));
+            commands.trigger(CursorRenderRequest::new(goto.entity));
+            continue;
+        }
+        commands.trigger(FileNavigateRequest::new(goto.entity, goto.path.clone(), 0));
+        commands.entity(goto.entity).insert(PendingGoto {
+            line: goto.line,
+            utf16_col: goto.utf16_col,
+            select_end_col: None,
+        });
+    }
+}
+
+fn apply_pending(
+    mut views: Query<(Entity, Edit, &mut FileViewport, &PendingGoto), With<FileView>>,
+    browsers: Option<NonSend<Browsers>>,
+    mut commands: Commands,
+) {
+    let Some(browsers) = browsers.as_deref() else {
+        return;
+    };
+    for (entity, mut edit, mut viewport, pending) in &mut views {
+        let line =
+            (pending.line as usize).min(edit.core.buffer.rope.len_lines().max(1).saturating_sub(1));
+        let line_text = edit
+            .core
+            .buffer
+            .rope
+            .line(line)
+            .chars()
+            .filter(|character| *character != '\n' && *character != '\r')
+            .collect::<String>();
+        let lsp_line = LspLine::new(line_text);
+        let start = lsp_line.char_col(pending.utf16_col) as usize;
+        let caret = crate::host::edit::buffer::BufferOffset::from((
+            &edit.core.buffer,
+            crate::host::edit::buffer::BufferCoords(line, start),
+        ))
+        .0;
+        edit.core.set_caret(caret);
+        if let Some(top) = super::super::viewport::AutoscrollTarget::from((&*viewport, &mut edit)).0
+            && let Some(scroll) =
+                super::super::viewport::ViewportScrollDelta::from((&mut *viewport, top)).0
+            && browsers.can_emit_to(&entity)
+        {
+            commands.trigger(vmux_ecs::FileUiStateWrite::from_event(entity, &scroll));
+        }
+        edit.core.viewport.top_row = viewport.top_row;
+        if let Some(end) = pending.select_end_col {
+            let end = lsp_line.char_col(end) as usize;
             let head = crate::host::edit::buffer::BufferOffset::from((
                 &edit.core.buffer,
                 crate::host::edit::buffer::BufferCoords(line, end),
             ))
             .0;
-            edit.core.carets.selections = vec![Selection { anchor, head }];
+            edit.core.carets.selections = vec![Selection {
+                anchor: caret,
+                head,
+            }];
         }
-        actions.commands.trigger(ViewportRenderRequest::new(entity));
-        actions.commands.trigger(CursorRenderRequest::new(entity));
-        actions.commands.entity(entity).remove::<PendingGoto>();
+        commands.trigger(ViewportRenderRequest::new(entity));
+        commands.trigger(CursorRenderRequest::new(entity));
+        commands.entity(entity).remove::<PendingGoto>();
     }
 }

@@ -8,7 +8,8 @@ use vmux_layout::tab::{JumpToNodeRequest, RenameTabRequest};
 use crate::input::{CsiInput, RawKeyInput};
 use crate::session::{FindWindowModal, RenameTabModal, TreePickerModal, TuiDisplay};
 use crate::world::{
-    PowerOverlayState, TreeEntry, TreeEntryKind, WorkspaceTreeQuery, WorkspaceWindowQuery,
+    PowerOverlayState, TreeEntry, TreeEntryKind, WorkspaceNodeReader, WorkspaceTreeEntries,
+    WorkspaceWindowEntries,
 };
 
 #[derive(Clone, Copy)]
@@ -89,7 +90,7 @@ impl TreeCollapseOps<'_> {
 #[derive(SystemParam)]
 struct TreePickerHandler<'w, 's> {
     modals: Query<'w, 's, (Entity, &'static mut TreePickerModal)>,
-    tree: WorkspaceTreeQuery<'w, 's>,
+    nodes: WorkspaceNodeReader<'w, 's>,
     commands: Commands<'w, 's>,
 }
 
@@ -98,7 +99,7 @@ impl TreePickerHandler<'_, '_> {
         let Ok((entity, mut modal)) = self.modals.single_mut() else {
             return None;
         };
-        let entries = self.tree.entries(&modal.collapsed);
+        let entries = WorkspaceTreeEntries::from((&self.nodes, &modal.collapsed)).0;
         let len = entries.len();
         if len > 0 && modal.selected >= len {
             modal.selected = len - 1;
@@ -192,7 +193,7 @@ impl TreePickerHandler<'_, '_> {
 #[derive(SystemParam)]
 struct FindWindowHandler<'w, 's> {
     modals: Query<'w, 's, (Entity, &'static mut FindWindowModal)>,
-    windows: WorkspaceWindowQuery<'w, 's>,
+    nodes: WorkspaceNodeReader<'w, 's>,
     commands: Commands<'w, 's>,
 }
 
@@ -201,7 +202,7 @@ impl FindWindowHandler<'_, '_> {
         let Ok((entity, mut modal)) = self.modals.single_mut() else {
             return None;
         };
-        let entries = self.windows.entries(&modal.query);
+        let entries = WorkspaceWindowEntries::from((&self.nodes, modal.query.as_str())).0;
         let len = entries.len();
         if len > 0 && modal.selected >= len {
             modal.selected = len - 1;
@@ -282,63 +283,6 @@ impl FindWindowHandler<'_, '_> {
 }
 
 #[derive(SystemParam)]
-struct RenameTabHandler<'w, 's> {
-    modals: Query<'w, 's, (Entity, &'static mut RenameTabModal)>,
-    commands: Commands<'w, 's>,
-}
-
-impl RenameTabHandler<'_, '_> {
-    fn handle(&mut self, bytes: &[u8], display: &mut TuiDisplay) -> Option<usize> {
-        let Ok((entity, mut modal)) = self.modals.single_mut() else {
-            return None;
-        };
-        let Ok((byte, consumed)) = <(u8, usize)>::try_from(ModalKeyInput(bytes)) else {
-            if let Some((event, consumed)) = RawKeyInput(bytes).parse() {
-                if let Some(ch) = event.ch {
-                    modal.draft.push(ch);
-                    display.full_clear = true;
-                }
-                return Some(consumed);
-            }
-            return Some(1);
-        };
-        match byte {
-            0x1b | 0x03 => {
-                self.commands.entity(entity).try_despawn();
-                display.modal_closed = true;
-                display.full_clear = true;
-            }
-            0x7f | 0x08 => {
-                modal.draft.pop();
-                display.full_clear = true;
-            }
-            0x15 => {
-                modal.draft.clear();
-                display.full_clear = true;
-            }
-            b'\r' | b'\n' => {
-                let trimmed = modal.draft.trim().to_owned();
-                if !trimmed.is_empty() {
-                    self.commands.write_message(RenameTabRequest {
-                        tab: Some(modal.tab.to_bits().to_string()),
-                        name: Some(trimmed),
-                    });
-                }
-                self.commands.entity(entity).try_despawn();
-                display.modal_closed = true;
-                display.full_clear = true;
-            }
-            0x20..=0x7e => {
-                modal.draft.push(byte as char);
-                display.full_clear = true;
-            }
-            _ => {}
-        }
-        Some(consumed)
-    }
-}
-
-#[derive(SystemParam)]
 struct DisplayPanesHandler<'w, 's> {
     power: PowerOverlayState<'w, 's>,
     select_pane_index: MessageWriter<'w, SelectPaneIndexRequest>,
@@ -370,7 +314,7 @@ impl DisplayPanesHandler<'_, '_> {
 #[derive(SystemParam)]
 pub(crate) struct PowerModalInput<'w, 's> {
     display_panes: DisplayPanesHandler<'w, 's>,
-    rename_tab: RenameTabHandler<'w, 's>,
+    rename_tabs: Query<'w, 's, (Entity, &'static mut RenameTabModal)>,
     tree_picker: TreePickerHandler<'w, 's>,
     find_window: FindWindowHandler<'w, 's>,
 }
@@ -380,7 +324,49 @@ impl PowerModalInput<'_, '_> {
         if let Some(consumed) = self.display_panes.handle(bytes, display) {
             return Some(consumed);
         }
-        if let Some(consumed) = self.rename_tab.handle(bytes, display) {
+        if let Ok((entity, mut modal)) = self.rename_tabs.single_mut() {
+            let Ok((byte, consumed)) = <(u8, usize)>::try_from(ModalKeyInput(bytes)) else {
+                if let Some((event, consumed)) = RawKeyInput(bytes).parse() {
+                    if let Some(ch) = event.ch {
+                        modal.draft.push(ch);
+                        display.full_clear = true;
+                    }
+                    return Some(consumed);
+                }
+                return Some(1);
+            };
+            match byte {
+                0x1b | 0x03 => {
+                    self.tree_picker.commands.entity(entity).try_despawn();
+                    display.modal_closed = true;
+                    display.full_clear = true;
+                }
+                0x7f | 0x08 => {
+                    modal.draft.pop();
+                    display.full_clear = true;
+                }
+                0x15 => {
+                    modal.draft.clear();
+                    display.full_clear = true;
+                }
+                b'\r' | b'\n' => {
+                    let trimmed = modal.draft.trim().to_owned();
+                    if !trimmed.is_empty() {
+                        self.tree_picker.commands.write_message(RenameTabRequest {
+                            tab: Some(modal.tab.to_bits().to_string()),
+                            name: Some(trimmed),
+                        });
+                    }
+                    self.tree_picker.commands.entity(entity).try_despawn();
+                    display.modal_closed = true;
+                    display.full_clear = true;
+                }
+                0x20..=0x7e => {
+                    modal.draft.push(byte as char);
+                    display.full_clear = true;
+                }
+                _ => {}
+            }
             return Some(consumed);
         }
         if let Some(consumed) = self.tree_picker.handle(bytes, display) {

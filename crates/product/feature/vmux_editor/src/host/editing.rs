@@ -298,17 +298,6 @@ fn reapply_keymap_on_change(
     }
 }
 
-#[derive(bevy_ecs::system::SystemParam)]
-struct PreviewAccess<'w, 's> {
-    checkout: crate::host::navigation::CheckoutContext<'w, 's>,
-    previews: Query<'w, 's, (), With<crate::host::navigation::CheckoutPreview>>,
-}
-impl PreviewAccess<'_, '_> {
-    fn read_only(&self, entity: Entity, path: &std::path::Path) -> bool {
-        self.previews.contains(entity) || self.checkout.preview(entity, path).is_some()
-    }
-}
-
 fn file_key(
     trigger: On<UiEvent<KeyStroke>>,
     documents: Query<&crate::edit::document::Revision, (With<Editor>, With<EditorKeymap>)>,

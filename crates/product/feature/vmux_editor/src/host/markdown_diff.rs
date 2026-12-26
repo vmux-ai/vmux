@@ -87,12 +87,12 @@ fn publish_diff(
         ),
         (With<Editor>, With<PageReady>),
     >,
-    browsers: crate::host::delivery::Surface,
+    browsers: Option<NonSend<bevy_cef::prelude::Browsers>>,
     mut commands: Commands,
 ) {
-    if !browsers.available() {
+    let Some(browsers) = browsers.as_deref() else {
         return;
-    }
+    };
     for (entity, file, edit, mut baseline) in &mut files {
         if !ParsedNote::supports(&file.path) || !browsers.can_emit_to(&entity) {
             continue;

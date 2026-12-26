@@ -4,13 +4,12 @@ use std::path::{Path, PathBuf};
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
 use bevy_ecs::query::QueryData;
-use bevy_ecs::system::SystemParam;
 use vmux_ecs::event::FileEncoding;
 use vmux_ecs::{JobWake, OperationBundle, OperationState, OperationTarget};
 use vmux_job::{BlockingTaskFailed, BlockingTaskRunning, JobSet};
 
 use super::edit::highlight_cache::HighlightCache;
-use super::editor::{Editor, FileView};
+use super::editor::{Editor, EditorBundle, FileDocumentRevision, FileView};
 use super::explorer::OutlineDirty;
 use super::file_jobs::{
     Bytes, BytesOutcome, Directory, DirectoryOutcome, FileJobsPlugin, Inspect, InspectOutcome,
@@ -19,12 +18,14 @@ use super::file_lifecycle::{
     EditorFileLoadedSet, FileBuffer, FileChangesSet, FileDir, ForcedEncoding, LoadFailure,
     MissingFileView,
 };
+use super::fold::{FoldRegionsUpdated, FoldView};
 use super::highlight::{HighlightScheme, Highlighter};
 use super::keymap::{EditorKeymap, KeymapConfig};
 use super::markdown::ParsedNote;
 use super::media::FileMedia;
 use super::note::NoteSent;
 use super::parked_edits::Buffers;
+use crate::encoding::DecodedText;
 
 pub(super) struct FileLoadingPlugin;
 
@@ -101,47 +102,48 @@ struct Missing;
 struct ReadText;
 
 #[derive(Component)]
-struct Text(crate::encoding::DecodedText);
+struct Text(DecodedText);
 
 #[derive(Message)]
-struct Failed {
-    operation: Entity,
-    reason: LoadFailure,
-    message: String,
-    missing: bool,
-}
+struct Failed(Entity, LoadFailure, String, bool);
 
-#[derive(SystemParam)]
-struct Loads<'w, 's> {
-    operations: Query<
-        'w,
-        's,
-        (
-            &'static Source,
-            &'static OperationTarget,
-            Option<&'static Encoding>,
-            &'static OperationState,
+type LoadOperationRow = (
+    &'static Source,
+    &'static OperationTarget,
+    Option<&'static Encoding>,
+    &'static OperationState,
+);
+type LoadViewRow = (&'static FileView, &'static FileLoadTask);
+
+struct ActiveLoad<'a>(Option<(Entity, &'a Path, Option<FileEncoding>)>);
+
+impl<'a>
+    From<(
+        Entity,
+        &'a Query<'_, '_, LoadOperationRow, With<Load>>,
+        &'a Query<'_, '_, LoadViewRow>,
+    )> for ActiveLoad<'a>
+{
+    fn from(
+        (operation, operations, views): (
+            Entity,
+            &'a Query<'_, '_, LoadOperationRow, With<Load>>,
+            &'a Query<'_, '_, LoadViewRow>,
         ),
-        With<Load>,
-    >,
-    views: Query<'w, 's, (&'static FileView, &'static FileLoadTask)>,
-}
-
-impl Loads<'_, '_> {
-    fn current(&self, operation: Entity) -> Option<(Entity, &Path, Option<FileEncoding>)> {
-        let (source, target, encoding, state) = self.operations.get(operation).ok()?;
+    ) -> Self {
+        let Ok((source, target, encoding, state)) = operations.get(operation) else {
+            return Self(None);
+        };
         if !matches!(state, OperationState::Pending | OperationState::Running) {
-            return None;
+            return Self(None);
         }
-        let (view, pending) = self.views.get(target.entity()).ok()?;
+        let Ok((view, pending)) = views.get(target.entity()) else {
+            return Self(None);
+        };
         if pending.operation != operation || view.path != source.0 {
-            return None;
+            return Self(None);
         }
-        Some((
-            target.entity(),
-            &source.0,
-            encoding.map(|encoding| encoding.0),
-        ))
+        Self(Some((target.entity(), &source.0, encoding.map(|e| e.0))))
     }
 }
 
@@ -200,7 +202,7 @@ fn accept(
 }
 
 fn cancel(
-    operations: Query<(Entity, &OperationState, Option<&OperationTarget>), With<Load>>,
+    operations: Query<(Entity, &Source, &OperationState, Option<&OperationTarget>), With<Load>>,
     running: Query<
         &ChildOf,
         Or<(
@@ -209,22 +211,25 @@ fn cancel(
             With<BlockingTaskRunning<BytesOutcome>>,
         )>,
     >,
-    loads: Loads,
+    views: Query<(&FileView, &FileLoadTask)>,
     mut commands: Commands,
 ) {
-    for (operation, state, target) in &operations {
-        if loads.current(operation).is_some() {
+    for (operation, source, state, target) in &operations {
+        let current = matches!(state, OperationState::Pending | OperationState::Running)
+            && target.is_some_and(|target| {
+                views.get(target.entity()).is_ok_and(|(view, pending)| {
+                    pending.operation == operation && view.path == source.0
+                })
+            });
+        if current {
             continue;
         }
         if let Some(target) = target
-            && let Ok((view, pending)) = loads.views.get(target.entity())
+            && let Ok((view, pending)) = views.get(target.entity())
             && pending.operation == operation
         {
             if !matches!(state, OperationState::Pending | OperationState::Running)
-                && loads
-                    .operations
-                    .get(operation)
-                    .is_ok_and(|(source, _, _, _)| source.0 == view.path)
+                && source.0 == view.path
             {
                 let message = match state {
                     OperationState::Canceled => "file loading canceled",
@@ -257,13 +262,14 @@ type OutcomeFilter<O> = Or<(With<O>, With<BlockingTaskFailed<O>>)>;
 
 fn inspected(
     jobs: Query<OutcomeRow<InspectOutcome>, OutcomeFilter<InspectOutcome>>,
-    loads: Loads,
+    operations: Query<LoadOperationRow, With<Load>>,
+    views: Query<LoadViewRow>,
     mut commands: Commands,
 ) {
     for row in &jobs {
-        let operation = row.parent.parent();
+        let op = row.parent.parent();
         commands.entity(row.job).despawn();
-        if loads.current(operation).is_none() {
+        if ActiveLoad::from((op, &operations, &views)).0.is_none() {
             continue;
         }
         let metadata = match (row.outcome, row.failed) {
@@ -271,38 +277,39 @@ fn inspected(
             (None, Some(failed)) => Err(failed.error.to_string()),
             (None, None) => continue,
         };
-        commands.entity(operation).insert(Metadata(metadata));
+        commands.entity(op).insert(Metadata(metadata));
         if matches!(row.outcome, Some(InspectOutcome(Err(e))) if e.kind() == std::io::ErrorKind::NotFound)
         {
-            commands.entity(operation).insert(Missing);
+            commands.entity(op).insert(Missing);
         }
     }
 }
 
 fn classify(
     inspected: Query<(Entity, &Metadata), Without<ReadText>>,
-    loads: Loads,
+    operations: Query<LoadOperationRow, With<Load>>,
+    views: Query<LoadViewRow>,
     wake: Option<Res<JobWake>>,
     mut commands: Commands,
 ) {
-    for (operation, metadata) in &inspected {
-        let Some((view, path, _)) = loads.current(operation) else {
+    for (op, metadata) in &inspected {
+        let Some((view, path, _)) = ActiveLoad::from((op, &operations, &views)).0 else {
             continue;
         };
-        if metadata.0.as_ref().is_ok_and(|metadata| metadata.is_dir()) {
+        if metadata.0.as_ref().is_ok_and(|m| m.is_dir()) {
             commands.spawn((
                 OperationBundle::try_new("editor.file.directory").unwrap(),
                 Name::new("Read editor directory"),
-                ChildOf(operation),
+                ChildOf(op),
                 Directory {
                     path: path.to_path_buf(),
                 },
             ));
-            commands.entity(operation).remove::<Metadata>();
+            commands.entity(op).remove::<Metadata>();
             if let Some(wake) = &wake {
                 let _ = catch_unwind(AssertUnwindSafe(|| wake.0.wake_by_ref()));
             }
-        } else if metadata.0.as_ref().is_ok_and(|metadata| metadata.is_file())
+        } else if metadata.0.as_ref().is_ok_and(|m| m.is_file())
             && let Some(kind) = vmux_api::media::MediaKind::from_path(&path.to_string_lossy())
         {
             let mime = vmux_api::media::MediaKind::mime(&path.to_string_lossy())
@@ -312,66 +319,54 @@ fn classify(
                 .entity(view)
                 .insert(FileMedia { kind, mime })
                 .remove::<(FileLoadTask, MissingFileView)>();
-            commands.entity(operation).despawn();
-            continue;
+            commands.entity(op).despawn();
         } else {
-            commands.entity(operation).insert(ReadText);
+            commands.entity(op).insert(ReadText);
         }
     }
 }
 
 fn prepare(
     inspected: Query<(Entity, &Metadata, Has<Missing>), With<ReadText>>,
-    loads: Loads,
+    operations: Query<LoadOperationRow, With<Load>>,
+    views: Query<LoadViewRow>,
     wake: Option<Res<JobWake>>,
     mut failures: MessageWriter<Failed>,
     mut commands: Commands,
 ) {
-    for (operation, metadata, missing) in &inspected {
-        let Some((_, path, _)) = loads.current(operation) else {
+    for (op, metadata, missing) in &inspected {
+        let Some((_, path, _)) = ActiveLoad::from((op, &operations, &views)).0 else {
             continue;
         };
-        commands.entity(operation).remove::<(Metadata, ReadText)>();
+        commands.entity(op).remove::<(Metadata, ReadText)>();
         let size = match &metadata.0 {
-            Ok(metadata) if !metadata.is_file() => {
-                failures.write(Failed {
-                    operation,
-                    reason: LoadFailure::Fatal,
-                    message: format!("cannot open {}: not a regular file", path.display()),
-                    missing: false,
-                });
+            Ok(m) if !m.is_file() => {
+                let msg = format!("cannot open {}: not a regular file", path.display());
+                failures.write(Failed(op, LoadFailure::Fatal, msg, false));
                 continue;
             }
-            Ok(metadata) => metadata.len(),
+            Ok(m) => m.len(),
             Err(error) => {
-                failures.write(Failed {
-                    operation,
-                    reason: LoadFailure::Fatal,
-                    message: format!("cannot open {}: {error}", path.display()),
-                    missing,
-                });
+                let msg = format!("cannot open {}: {error}", path.display());
+                failures.write(Failed(op, LoadFailure::Fatal, msg, missing));
                 continue;
             }
         };
         if size > Highlighter::MAX_VIEW_BYTES {
-            failures.write(Failed {
-                operation,
-                reason: LoadFailure::Fatal,
-                message: format!(
-                    "file too large ({size} bytes, max {})",
-                    Highlighter::MAX_VIEW_BYTES
-                ),
-                missing: false,
-            });
+            let msg = format!(
+                "file too large ({size} bytes, max {})",
+                Highlighter::MAX_VIEW_BYTES
+            );
+            failures.write(Failed(op, LoadFailure::Fatal, msg, false));
             continue;
         }
         if size > Highlighter::MAX_HIGHLIGHT_BYTES {
-            commands.entity(operation).insert(Heavy);
+            commands.entity(op).insert(Heavy);
         }
         commands.spawn((
             OperationBundle::try_new("editor.file.bytes").unwrap(),
             Name::new("Read editor file bytes"),
-            ChildOf(operation),
+            ChildOf(op),
             Bytes {
                 path: path.to_path_buf(),
                 maximum: Highlighter::MAX_VIEW_BYTES,
@@ -385,26 +380,27 @@ fn prepare(
 
 fn listed(
     jobs: Query<OutcomeRow<DirectoryOutcome>, OutcomeFilter<DirectoryOutcome>>,
-    loads: Loads,
+    operations: Query<LoadOperationRow, With<Load>>,
+    views: Query<LoadViewRow>,
     mut failures: MessageWriter<Failed>,
     mut commands: Commands,
 ) {
     for row in &jobs {
-        let operation = row.parent.parent();
+        let op = row.parent.parent();
         commands.entity(row.job).despawn();
-        let Some((view, _, _)) = loads.current(operation) else {
+        let Some((view, _, _)) = ActiveLoad::from((op, &operations, &views)).0 else {
             continue;
         };
         let mut entries = match (row.outcome, row.failed) {
             (Some(DirectoryOutcome(Ok(entries))), _) => entries.clone(),
             (Some(DirectoryOutcome(Err(_))), _) => Vec::new(),
             (None, Some(failed)) => {
-                failures.write(Failed {
-                    operation,
-                    reason: LoadFailure::Fatal,
-                    message: failed.error.to_string(),
-                    missing: false,
-                });
+                failures.write(Failed(
+                    op,
+                    LoadFailure::Fatal,
+                    failed.error.to_string(),
+                    false,
+                ));
                 continue;
             }
             (None, None) => continue,
@@ -419,20 +415,21 @@ fn listed(
             .entity(view)
             .insert(FileDir { entries })
             .remove::<(FileLoadTask, MissingFileView)>();
-        commands.entity(operation).despawn();
+        commands.entity(op).despawn();
     }
 }
 
 fn read(
     jobs: Query<OutcomeRow<BytesOutcome>, OutcomeFilter<BytesOutcome>>,
-    loads: Loads,
+    operations: Query<LoadOperationRow, With<Load>>,
+    views: Query<LoadViewRow>,
     mut failures: MessageWriter<Failed>,
     mut commands: Commands,
 ) {
     for row in &jobs {
-        let operation = row.parent.parent();
+        let op = row.parent.parent();
         commands.entity(row.job).despawn();
-        let Some((_, path, encoding)) = loads.current(operation) else {
+        let Some((_, path, encoding)) = ActiveLoad::from((op, &operations, &views)).0 else {
             continue;
         };
         let bytes = match (row.outcome, row.failed) {
@@ -443,47 +440,40 @@ fn read(
         let bytes = match bytes {
             Ok(bytes) => bytes,
             Err(error) => {
-                let missing = matches!(row.outcome, Some(BytesOutcome(Err(error))) if error.kind() == std::io::ErrorKind::NotFound);
-                failures.write(Failed {
-                    operation,
-                    reason: LoadFailure::Fatal,
-                    message: format!("cannot read {}: {error}", path.display()),
-                    missing,
-                });
+                let missing = matches!(row.outcome, Some(BytesOutcome(Err(e))) if e.kind() == std::io::ErrorKind::NotFound);
+                let msg = format!("cannot read {}: {error}", path.display());
+                failures.write(Failed(op, LoadFailure::Fatal, msg, missing));
                 continue;
             }
         };
         let decoded = match encoding {
-            Some(encoding) => crate::encoding::DecodedText::forced(bytes, encoding),
-            None => match crate::encoding::DecodedText::try_from(bytes.as_slice()) {
+            Some(encoding) => DecodedText::forced(bytes, encoding),
+            None => match DecodedText::try_from(bytes.as_slice()) {
                 Ok(decoded) => decoded,
                 Err(()) => {
-                    failures.write(Failed {
-                        operation,
-                        reason: LoadFailure::Undecodable,
-                        message: format!("not a text file: {}", path.display()),
-                        missing: false,
-                    });
+                    let msg = format!("not a text file: {}", path.display());
+                    failures.write(Failed(op, LoadFailure::Undecodable, msg, false));
                     continue;
                 }
             },
         };
-        commands.entity(operation).insert(Text(decoded));
+        commands.entity(op).insert(Text(decoded));
     }
 }
 
 fn loaded(
     texts: Query<(Entity, &Text, Has<Heavy>)>,
-    loads: Loads,
+    operations: Query<LoadOperationRow, With<Load>>,
+    views: Query<LoadViewRow>,
     settings: Option<Res<crate::EditorSettings>>,
     scheme: Option<Res<HighlightScheme>>,
-    mut revisions: Query<&mut super::editor::FileDocumentRevision>,
+    mut revisions: Query<&mut FileDocumentRevision>,
     mut commands: Commands,
 ) {
     let keymap = KeymapConfig::resolve(settings.as_deref());
     let dark = scheme.as_deref().is_none_or(|scheme| scheme.dark);
-    for (operation, text, heavy) in &texts {
-        let Some((view, path, _)) = loads.current(operation) else {
+    for (op, text, heavy) in &texts {
+        let Some((view, path, _)) = ActiveLoad::from((op, &operations, &views)).0 else {
             continue;
         };
         if let Ok(mut revision) = revisions.get_mut(view) {
@@ -503,15 +493,15 @@ fn loaded(
         core.buffer.encoding = text.0.encoding;
         let mut folds = crate::fold::FoldState::default();
         if !heavy {
-            let _ = crate::host::fold::FoldRegionsUpdated::from((&mut folds, &core.buffer.rope));
+            let _ = FoldRegionsUpdated::from((&mut folds, &core.buffer.rope));
         }
         core.viewport.fold_view =
-            crate::host::fold::FoldView::from((&folds, core.buffer.rope.len_lines().max(1) as u32));
+            FoldView::from((&folds, core.buffer.rope.len_lines().max(1) as u32));
         let editor_keymap: EditorKeymap = keymap.keymap();
         commands
             .entity(view)
             .insert((
-                crate::host::editor::EditorBundle::new(core, highlight, folds),
+                EditorBundle::new(core, highlight, folds),
                 editor_keymap,
                 vmux_git::GitDiffSource {
                     content: text.0.text.clone(),
@@ -525,25 +515,30 @@ fn loaded(
                 .remove::<NoteSent>()
                 .insert(OutlineDirty);
         }
-        commands.entity(operation).despawn();
+        commands.entity(op).despawn();
     }
 }
 
-fn failed(mut failures: MessageReader<Failed>, loads: Loads, mut commands: Commands) {
-    for failure in failures.read() {
-        let Some((view, _, _)) = loads.current(failure.operation) else {
+fn failed(
+    mut failures: MessageReader<Failed>,
+    operations: Query<LoadOperationRow, With<Load>>,
+    views: Query<LoadViewRow>,
+    mut commands: Commands,
+) {
+    for Failed(op, reason, message, missing) in failures.read() {
+        let Some((view, _, _)) = ActiveLoad::from((*op, &operations, &views)).0 else {
             continue;
         };
         commands
             .entity(view)
-            .insert(FileBuffer::failed(failure.reason, failure.message.clone()))
+            .insert(FileBuffer::failed(*reason, message.clone()))
             .remove::<FileLoadTask>();
-        if failure.missing {
+        if *missing {
             commands.entity(view).insert(MissingFileView);
         } else {
             commands.entity(view).remove::<MissingFileView>();
         }
-        commands.entity(failure.operation).despawn();
+        commands.entity(*op).despawn();
     }
 }
 

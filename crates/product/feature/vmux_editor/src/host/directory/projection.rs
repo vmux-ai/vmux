@@ -85,12 +85,12 @@ fn publish(
         ),
         With<vmux_ecs::page::PageReady>,
     >,
-    browsers: crate::host::delivery::Surface,
+    browsers: Option<NonSend<bevy_cef::prelude::Browsers>>,
     mut commands: Commands,
 ) {
-    if !browsers.available() {
+    let Some(browsers) = browsers.as_deref() else {
         return;
-    }
+    };
     for (entity, file, directory, navigation) in &directories {
         if !directory.is_changed() && !navigation.is_changed() {
             continue;
@@ -207,13 +207,17 @@ fn finish_breadcrumb(
 fn emit(
     request: On<BreadcrumbReady>,
     views: Query<&FileView>,
-    browsers: crate::host::delivery::Surface,
+    browsers: Option<NonSend<bevy_cef::prelude::Browsers>>,
     mut commands: Commands,
 ) {
     let Ok(view) = views.get(request.entity) else {
         return;
     };
-    if !view.path.starts_with(&request.state.path) || !browsers.can_emit_to(&request.entity) {
+    if !view.path.starts_with(&request.state.path)
+        || !browsers
+            .as_deref()
+            .is_some_and(|browsers| browsers.can_emit_to(&request.entity))
+    {
         return;
     }
     commands.trigger(vmux_ecs::FileUiStateWrite::from_event(

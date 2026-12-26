@@ -1,15 +1,13 @@
 use std::fs::File;
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use std::sync::Arc;
 
 use bevy_app::{App, Update};
 use bevy_ecs::prelude::*;
-use bevy_ecs::system::SystemParam;
 use vmux_ecs::{OperationBundle, OperationPolicy, OperationTarget};
 use vmux_job::JobSet;
 
 use crate::execution::Failure;
-use jobs::{DirectoryCursor, ReadDirectoryBatch};
 
 mod apply;
 mod cleanup;
@@ -348,77 +346,25 @@ pub(super) struct Missing;
 #[derive(Component)]
 pub(super) struct Anchor(pub(super) PathBuf);
 
-#[derive(SystemParam)]
-pub(super) struct IoWriter<'w, 's> {
-    pub(super) commands: Commands<'w, 's>,
-    pub(super) notices: MessageWriter<'w, crate::tui::Notice>,
+pub(super) struct StorageIoJob<J: Component> {
+    pub(super) job: J,
+    pub(super) root: Entity,
+    pub(super) purpose: Purpose,
 }
 
-impl IoWriter<'_, '_> {
-    pub(super) fn fail(&mut self, entity: Entity, failure: Failure) {
-        self.commands.entity(entity).insert(Failed(failure));
-    }
+impl<J: Component> Command for StorageIoJob<J> {
+    type Out = ();
 
-    pub(super) fn request<J: Component>(&mut self, job: J, root: Entity, purpose: Purpose) {
-        self.commands.spawn((
+    fn apply(self, world: &mut World) {
+        world.spawn((
             OperationBundle::named("dx.storage.io"),
-            OperationTarget::new(root),
+            OperationTarget::new(self.root),
             OperationPolicy::SerializePerTarget,
-            job,
-            purpose,
-            Root(root),
-            ChildOf(root),
+            self.job,
+            self.purpose,
+            Root(self.root),
+            ChildOf(self.root),
         ));
-    }
-
-    pub(super) fn notice(&mut self, root: Entity, tone: crate::tui::NoticeTone, text: String) {
-        self.notices.write(crate::tui::Notice {
-            root: Some(root),
-            tone,
-            text,
-        });
-    }
-
-    pub(super) fn removal_notice(
-        &mut self,
-        root: Entity,
-        path: &Path,
-        apply: bool,
-        artifact: bool,
-        dep_file: bool,
-    ) {
-        let text = if !apply {
-            if dep_file {
-                return;
-            }
-            format!("Build storage: would remove {}", path.display())
-        } else if artifact {
-            format!("Build storage: removing old local app {}", path.display())
-        } else if !dep_file {
-            format!("Build storage: removing {}", path.display())
-        } else {
-            return;
-        };
-        self.notice(root, crate::tui::NoticeTone::Stdout, text);
-    }
-
-    pub(super) fn request_batch(
-        &mut self,
-        path: PathBuf,
-        cursor: Option<DirectoryCursor>,
-        batch: usize,
-        root: Entity,
-        purpose: Purpose,
-    ) {
-        self.request(
-            ReadDirectoryBatch {
-                path,
-                cursor,
-                batch,
-            },
-            root,
-            purpose,
-        );
     }
 }
 

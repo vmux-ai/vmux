@@ -358,22 +358,6 @@ fn sync_open_editors(
     }
 }
 
-#[derive(bevy_ecs::system::SystemParam)]
-struct Delivery<'w, 's> {
-    views: Query<'w, 's, (), With<FileView>>,
-    browsers: Option<NonSend<'w, Browsers>>,
-}
-
-impl Delivery<'_, '_> {
-    fn available(&self, entity: Entity) -> bool {
-        self.views.contains(entity)
-            && self
-                .browsers
-                .as_ref()
-                .is_some_and(|browsers| browsers.can_emit_to(&entity))
-    }
-}
-
 fn emit_open_editors(
     query: Query<(Entity, &FileView, &ExplorerState, Option<EditReadOnly>), OpenEditorsDirtyReady>,
     children: Query<&Children>,
@@ -385,11 +369,14 @@ fn emit_open_editors(
         ),
         With<Parked>,
     >,
-    delivery: Delivery,
+    browsers: Option<NonSend<Browsers>>,
     mut commands: Commands,
 ) {
+    let Some(browsers) = browsers.as_deref() else {
+        return;
+    };
     for (entity, file_view, state, edit) in &query {
-        if !delivery.available(entity) {
+        if !browsers.can_emit_to(&entity) {
             continue;
         }
         let active_dirty = edit.map(|edit| edit.core.revision.dirty).unwrap_or(false);

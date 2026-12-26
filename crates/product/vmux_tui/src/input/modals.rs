@@ -50,9 +50,9 @@ impl TuiModals<'_, '_> {
             display.full_clear = true;
             return Some(consumed);
         }
-        if !self.settings_modals.modals.is_empty() {
+        if !self.settings_modals.is_empty() {
             let state = self.settings_state();
-            if let Ok((modal_entity, mut modal)) = self.settings_modals.modals.single_mut() {
+            if let Ok((modal_entity, mut modal)) = self.settings_modals.single_mut() {
                 let (consumed, close, mutation) =
                     crate::settings::SettingsKeyPress(bytes).apply(&mut modal, &state);
                 if let Some(mutation) = mutation {

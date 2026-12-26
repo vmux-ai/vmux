@@ -1,3 +1,4 @@
+use std::collections::HashMap;
 use std::path::PathBuf;
 use std::time::{Duration, Instant};
 
@@ -6,7 +7,6 @@ use bevy_ecs::prelude::*;
 use bevy_ecs::system::SystemParam;
 use vmux_ecs::OperationState;
 use vmux_ecs::cli::{CliInvocation, CliResult};
-use vmux_job::JobWake;
 
 use crate::debug::jobs::{AcquireTarget, AcquiredLock};
 use crate::repository::Checkout;
@@ -104,7 +104,6 @@ fn track_locks(
     mode: Res<TerminalMode>,
     mut hud: ResMut<Hud>,
     mut output: TerminalIo,
-    wake: Res<JobWake>,
     mut commands: Commands,
 ) {
     if !mode.interactive {
@@ -118,7 +117,7 @@ fn track_locks(
                     started: Instant::now(),
                     announced: false,
                 });
-                output.start_ticker(wake.0.clone());
+                output.start_ticker();
             }
             Some(mut timing) => {
                 if timing.started.elapsed() >= LOCK_WAIT_THRESHOLD {
@@ -135,7 +134,7 @@ fn track_locks(
                     started: Instant::now(),
                     announced: false,
                 });
-                output.start_ticker(wake.0.clone());
+                output.start_ticker();
             }
             Some(mut timing) => {
                 if timing.started.elapsed() >= LOCK_WAIT_THRESHOLD {
@@ -173,7 +172,6 @@ fn track_bootstrap(
     mode: Res<TerminalMode>,
     mut hud: ResMut<Hud>,
     mut output: TerminalIo,
-    wake: Res<JobWake>,
     mut commands: Commands,
 ) {
     if !mode.interactive {
@@ -196,7 +194,7 @@ fn track_bootstrap(
             ProgressFeed::global().set_quiet(true);
         }
         hud.bootstrap_compile = Some((entity, state.0));
-        output.start_ticker(wake.0.clone());
+        output.start_ticker();
         return;
     }
     if let Some((_, _started)) = hud.bootstrap_compile.take() {
@@ -204,30 +202,6 @@ fn track_bootstrap(
         if failed.is_empty() {
             ProgressFeed::global().push_recent_log("Updated development CLI");
         }
-    }
-}
-
-#[derive(SystemParam)]
-pub(super) struct StepCounter<'w, 's> {
-    all: Query<'w, 's, &'static ChildOf, With<Step>>,
-    done: Query<'w, 's, &'static ChildOf, (With<Step>, With<Completed>)>,
-}
-
-impl StepCounter<'_, '_> {
-    pub(super) fn counts(&self, root: Entity) -> (usize, usize) {
-        let mut total = 0usize;
-        for parent in &self.all {
-            if parent.parent() == root {
-                total += 1;
-            }
-        }
-        let mut done = 0usize;
-        for parent in &self.done {
-            if parent.parent() == root {
-                done += 1;
-            }
-        }
-        (done, total)
     }
 }
 
@@ -262,14 +236,20 @@ fn track_steps(
         ),
         With<Step>,
     >,
-    counter: StepCounter,
     mut sessions: Query<&mut HudSession>,
     mut display: StepHud,
-    wake: Res<JobWake>,
     mut commands: Commands,
 ) {
     if !display.mode.interactive {
         return;
+    }
+    let mut step_counts: HashMap<Entity, (usize, usize)> = HashMap::new();
+    for (_, _, parent, _, _, completed, _, _) in &steps {
+        let entry = step_counts.entry(parent.parent()).or_default();
+        entry.1 += 1;
+        if completed {
+            entry.0 += 1;
+        }
     }
     for (entity, name, parent, passthrough, running, completed, state, timing) in &mut steps {
         let Ok(mut session) = sessions.get_mut(parent.parent()) else {
@@ -287,7 +267,7 @@ fn track_steps(
                 display.deactivate_live();
                 display.output.stop_ticker();
                 display.output.clear_transient();
-                let (done, total) = counter.counts(parent.parent());
+                let (done, total) = step_counts.get(&parent.parent()).copied().unwrap_or((0, 0));
                 let banner = crate::tui_render::ProgressRenderer(*display.mode).step_banner(
                     done,
                     total,
@@ -300,7 +280,7 @@ fn track_steps(
                 ProgressFeed::global().set_quiet(true);
                 display.hud.active_step = Some(entity);
                 display.hud.active_passthrough = false;
-                display.output.start_ticker(wake.0.clone());
+                display.output.start_ticker();
             }
             commands.entity(entity).insert(StepTiming {
                 started,

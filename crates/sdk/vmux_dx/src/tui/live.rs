@@ -5,7 +5,6 @@ use bevy_app::{App, Update};
 use bevy_ecs::prelude::*;
 use bevy_ecs::system::SystemParam;
 use vmux_ecs::OperationState;
-use vmux_job::JobWake;
 
 use crate::tui_render::live_expanded::ExpandedLiveView;
 use crate::tui_render::progress::{LiveBoxRenderer, LiveStepRow, LiveStepState};
@@ -46,10 +45,9 @@ fn poll_input(
     >,
     modals: Query<(), Or<(With<Cockpit>, With<CleanPrompt>)>>,
     sessions: Query<(Entity, &HudSession), Without<vmux_ecs::cli::CliResult>>,
-    mode: Res<TerminalMode>,
     mut target: LiveTarget,
 ) {
-    if !mode.interactive || !modals.is_empty() {
+    if !target.mode.interactive || !modals.is_empty() {
         return;
     }
     let mut running_root = None;
@@ -83,11 +81,7 @@ fn poll_input(
     if cfg!(test) {
         return;
     }
-    if target
-        .io
-        .ensure_active(target.hud.expanded, target.wake.0.clone())
-        .is_err()
-    {
+    if target.io.ensure_active(target.hud.expanded).is_err() {
         target.hud.live_session_active = false;
         target.hud.expanded = false;
         return;
@@ -110,7 +104,7 @@ fn poll_input(
     let key_controller = LiveKeyController(max_scroll);
     for input in polled {
         if let Some(alt_screen) = key_controller.apply(input, &mut target.hud) {
-            let _ = target.io.ensure_active(alt_screen, target.wake.0.clone());
+            let _ = target.io.ensure_active(alt_screen);
         }
     }
 }
@@ -187,10 +181,9 @@ fn render(
     pending_locks: Query<(), With<LockWaitTiming>>,
     modals: Query<(), Or<(With<Cockpit>, With<CleanPrompt>)>>,
     sessions: Query<(Entity, &HudSession)>,
-    mode: Res<TerminalMode>,
     mut target: LiveTarget,
 ) {
-    if !mode.interactive || target.hud.active_passthrough || !modals.is_empty() {
+    if !target.mode.interactive || target.hud.active_passthrough || !modals.is_empty() {
         return;
     }
     if target.hud.last_tick.elapsed() >= Duration::from_millis(150) {
@@ -213,7 +206,7 @@ fn render(
     let (cols, rows) = crate::platform::TerminalSize::from(()).0;
     let rmode = TerminalMode {
         width: cols,
-        ..*mode
+        ..*target.mode
     };
     let cmd = hud_session.map_or("build", |s| s.command.as_str());
     let branch = hud_session.and_then(|s| s.branch.as_deref());
@@ -282,9 +275,9 @@ type LiveBanner = (&'static str, Option<String>, Duration);
 
 #[derive(SystemParam)]
 struct LiveTarget<'w> {
+    mode: Res<'w, TerminalMode>,
     hud: ResMut<'w, Hud>,
     io: TerminalIo<'w>,
-    wake: Res<'w, JobWake>,
 }
 
 impl LiveTarget<'_> {
@@ -301,7 +294,7 @@ impl LiveTarget<'_> {
             .map(|(_, target, started)| (CompactPath(target).fit(32), started.elapsed()));
         if let Some((compact, elapsed)) = lock_info {
             if !self.hud.live_session_active {
-                self.io.start_ticker(self.wake.0.clone());
+                self.io.start_ticker();
             }
             let detail = ProgressFeed::global().lock_holder().unwrap_or(compact);
             return (
@@ -311,7 +304,7 @@ impl LiveTarget<'_> {
         }
         if let Some((_, started)) = self.hud.bootstrap_compile {
             if !self.hud.live_session_active {
-                self.io.start_ticker(self.wake.0.clone());
+                self.io.start_ticker();
             }
             return (
                 first_session,

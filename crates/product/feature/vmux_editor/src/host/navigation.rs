@@ -1,12 +1,8 @@
-use crate::host::editor::EditItem;
-use crate::lsp::manager::LspLine;
 use std::path::{Path, PathBuf};
 
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
 use vmux_ecs::event::RecordVisitRequest;
-
-use crate::host::viewport::FileViewport;
 
 mod checkout;
 mod goto;
@@ -37,9 +33,13 @@ pub(crate) struct CheckoutContext<'w, 's> {
             Option<&'static vmux_ecs::layout::tab::TabWorkspace>,
         ),
     >,
+    previews: Query<'w, 's, (), With<CheckoutPreview>>,
 }
 
 impl CheckoutContext<'_, '_> {
+    pub(crate) fn read_only(&self, entity: Entity, path: &Path) -> bool {
+        self.previews.contains(entity) || self.preview(entity, path).is_some()
+    }
     pub(crate) fn preview(
         &self,
         entity: Entity,
@@ -144,52 +144,6 @@ impl PendingGoto {
     }
 }
 
-#[derive(bevy_ecs::system::SystemParam)]
-struct GotoActions<'w, 's> {
-    browsers: crate::host::delivery::Surface<'w, 's>,
-    commands: Commands<'w, 's>,
-}
-
-impl GotoActions<'_, '_> {
-    fn caret(
-        &mut self,
-        entity: Entity,
-        edit: &mut EditItem<'_, '_>,
-        line: u32,
-        utf16_col: u32,
-        viewport: &mut FileViewport,
-    ) {
-        if !self.browsers.available() {
-            return;
-        }
-        let line = (line as usize).min(edit.core.buffer.rope.len_lines().max(1).saturating_sub(1));
-        let line_text = edit
-            .core
-            .buffer
-            .rope
-            .line(line)
-            .chars()
-            .filter(|character| *character != '\n' && *character != '\r')
-            .collect::<String>();
-        let character_column = LspLine::new(line_text).char_col(utf16_col);
-        let caret = crate::host::edit::buffer::BufferOffset::from((
-            &edit.core.buffer,
-            crate::host::edit::buffer::BufferCoords(line, character_column as usize),
-        ))
-        .0;
-        edit.core.set_caret(caret);
-        if let Some(top) = super::viewport::AutoscrollTarget::from((&*viewport, &mut *edit)).0
-            && let Some(scroll) =
-                super::viewport::ViewportScrollDelta::from((&mut *viewport, top)).0
-            && self.browsers.can_emit_to(&entity)
-        {
-            self.commands
-                .trigger(vmux_ecs::FileUiStateWrite::from_event(entity, &scroll));
-        }
-        edit.core.viewport.top_row = viewport.top_row;
-    }
-}
-
 struct FileVisit<'a>(&'a Path);
 
 impl FileVisit<'_> {
@@ -229,6 +183,7 @@ struct Resume {
 #[cfg(test)]
 mod tests {
     use crate::host::editor::FileView;
+    use crate::host::viewport::FileViewport;
     use std::path::Path;
     use vmux_ecs::PageMetadata;
 

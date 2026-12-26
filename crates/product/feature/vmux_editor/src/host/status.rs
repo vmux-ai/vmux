@@ -96,13 +96,13 @@ type ReadyUnsentKeymap = (With<FileView>, Without<FileKeymapSent>, With<PageRead
 type ReadySentKeymap = (With<FileView>, With<FileKeymapSent>, With<PageReady>);
 
 fn send_initial_meta(
-    buffers: Query<(Entity, &FileBuffer), ReadyUnsentMeta>,
-    browsers: crate::host::delivery::Surface,
+    buffers: Query<(Entity, &FileBuffer), (ReadyUnsentMeta, With<FileView>)>,
+    browsers: Option<NonSend<bevy_cef::prelude::Browsers>>,
     mut commands: Commands,
 ) {
-    if !browsers.available() {
+    let Some(browsers) = browsers.as_deref() else {
         return;
-    }
+    };
     for (entity, buffer) in &buffers {
         if !browsers.can_emit_to(&entity) {
             continue;
@@ -146,11 +146,14 @@ impl DocumentRenderRequest {
 fn render_document(
     request: On<DocumentRenderRequest>,
     mut files: Query<(&FileView, &FileDocumentRevision, Edit, &FileViewport), With<PageReady>>,
-    browsers: crate::host::delivery::Surface,
+    browsers: Option<NonSend<bevy_cef::prelude::Browsers>>,
     mut commands: Commands,
 ) {
     let entity = request.entity;
-    if !browsers.can_emit_to(&entity) {
+    if !browsers
+        .as_deref()
+        .is_some_and(|browsers| browsers.can_emit_to(&entity))
+    {
         return;
     }
     let Ok((file, revision, mut edit, viewport)) = files.get_mut(entity) else {
@@ -204,12 +207,12 @@ fn resend_file_theme_on_change(
 fn send_file_theme(
     pending: Query<Entity, ReadyUnsentTheme>,
     font: Option<Res<MonospaceFont>>,
-    browsers: crate::host::delivery::Surface,
+    browsers: Option<NonSend<bevy_cef::prelude::Browsers>>,
     mut commands: Commands,
 ) {
-    if !browsers.available() {
+    let Some(browsers) = browsers.as_deref() else {
         return;
-    }
+    };
     for entity in &pending {
         if !browsers.can_emit_to(&entity) {
             continue;
@@ -234,12 +237,12 @@ fn send_file_view_mode(
     state: Single<(Ref<SharedFileViewMode>, Ref<FileViewModeRevision>)>,
     pending: Query<Entity, ReadyUnsentViewMode>,
     sent: Query<Entity, ReadySentViewMode>,
-    browsers: crate::host::delivery::Surface,
+    browsers: Option<NonSend<bevy_cef::prelude::Browsers>>,
     mut commands: Commands,
 ) {
-    if !browsers.available() {
+    let Some(browsers) = browsers.as_deref() else {
         return;
-    }
+    };
     let (mode, revision) = state.into_inner();
     let event = FileViewModeEvent {
         mode: mode.0,
@@ -266,12 +269,12 @@ fn send_file_keymap(
     settings: Option<Res<EditorSettings>>,
     pending: Query<Entity, ReadyUnsentKeymap>,
     sent: Query<Entity, ReadySentKeymap>,
-    browsers: crate::host::delivery::Surface,
+    browsers: Option<NonSend<bevy_cef::prelude::Browsers>>,
     mut commands: Commands,
 ) {
-    if !browsers.available() {
+    let Some(browsers) = browsers.as_deref() else {
         return;
-    }
+    };
     let event = FileKeymapEvent {
         keymap: KeymapConfig::resolve(settings.as_deref()).kind(),
     };

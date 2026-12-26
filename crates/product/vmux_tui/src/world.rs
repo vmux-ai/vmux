@@ -35,7 +35,9 @@ use crate::service::ServiceBridgePlugin;
 
 pub(crate) use projection::{LayoutProjection, TerminalProcessLookup};
 use tracker::{CloseWatchSet, CommandTrackSet, CommandTrackerPlugin, ModalTrackSet};
-pub(crate) use tree::{PowerOverlayState, WorkspaceTreeQuery, WorkspaceWindowQuery};
+pub(crate) use tree::{
+    PowerOverlayState, WorkspaceNodeReader, WorkspaceTreeEntries, WorkspaceWindowEntries,
+};
 use types::SurfaceReadySent;
 pub(crate) use types::{
     BootConfig, CommandTracker, FindWindowEntry, PaneRect, TerminalPtySize, TerminalScrollTop,
