@@ -32,7 +32,6 @@ impl Plugin for BookmarkStorePlugin {
             bootstrap::BookmarkBootstrapPlugin,
         ))
         .init_resource::<BookmarkDefaults>()
-        .init_resource::<OfferedBookmarkDefaults>()
         .add_observer(save_on::<SaveWorld<BookmarkFilter>>)
         .add_observer(load_on::<LoadWorld<BookmarkFilter>>)
         .add_observer(seed_defaults)
@@ -44,6 +43,18 @@ impl Plugin for BookmarkStorePlugin {
                 .after(LayoutStartupSet::Store),
         )
         .add_systems(PostStartup, recover_failed_load);
+        if app
+            .world_mut()
+            .query::<&OfferedBookmarkDefaults>()
+            .iter(app.world())
+            .next()
+            .is_none()
+        {
+            app.world_mut().spawn((
+                Name::new("Offered bookmark defaults"),
+                OfferedBookmarkDefaults::default(),
+            ));
+        }
     }
 }
 
@@ -53,7 +64,12 @@ pub struct BookmarkDefaults {
     pub folders: Vec<BookmarkFolderSettings>,
 }
 
-pub(super) type BookmarkFilter = Or<(With<Pin>, With<Bookmark>, With<Folder>)>;
+pub(super) type BookmarkFilter = Or<(
+    With<Pin>,
+    With<Bookmark>,
+    With<Folder>,
+    With<OfferedBookmarkDefaults>,
+)>;
 
 #[vmux_ecs::store(
     filter = BookmarkFilter,
@@ -92,6 +108,7 @@ impl BookmarkFile<'_> {
         ] {
             source = source.replace(legacy, current);
         }
+        source = String::from(LegacyBookmarkScene(source));
         if let Some((normalized, unknown)) = vmux_api::icon::StoredPageIcons(&source).normalize() {
             warn!(
                 ?unknown,
@@ -102,6 +119,158 @@ impl BookmarkFile<'_> {
         Ok(LoadWorld::<BookmarkFilter>::from_stream(
             std::io::Cursor::new(source.into_bytes()),
         ))
+    }
+}
+
+struct LegacyBookmarkScene(String);
+
+impl LegacyBookmarkScene {
+    fn section_bounds(text: &str, label: &str) -> Option<(usize, usize)> {
+        let after = text.find(label)? + label.len();
+        let open = after + text.get(after..)?.find('{')?;
+        let close = Self::matching_delimiter(text, open, '{', '}')?;
+        Some((open, close))
+    }
+
+    fn matching_delimiter(text: &str, open: usize, open_ch: char, close_ch: char) -> Option<usize> {
+        let mut depth = 0usize;
+        let mut quoted = false;
+        let mut escaped = false;
+        for (offset, ch) in text.get(open..)?.char_indices() {
+            if quoted {
+                if escaped {
+                    escaped = false;
+                } else if ch == '\\' {
+                    escaped = true;
+                } else if ch == '"' {
+                    quoted = false;
+                }
+                continue;
+            }
+            if ch == '"' {
+                quoted = true;
+            } else if ch == open_ch {
+                depth += 1;
+            } else if ch == close_ch {
+                depth = depth.checked_sub(1)?;
+                if depth == 0 {
+                    return Some(open + offset);
+                }
+            }
+        }
+        None
+    }
+
+    fn next_entity_id(entities_body: &str) -> u64 {
+        let (mut max_id, mut depth, mut quoted, mut escaped) = (0u64, 0usize, false, false);
+        let mut chars = entities_body.char_indices().peekable();
+        while let Some((index, ch)) = chars.next() {
+            if quoted {
+                if escaped {
+                    escaped = false;
+                } else if ch == '\\' {
+                    escaped = true;
+                } else if ch == '"' {
+                    quoted = false;
+                }
+                continue;
+            }
+            match ch {
+                '"' => quoted = true,
+                '{' | '(' | '[' => depth += 1,
+                '}' | ')' | ']' => depth = depth.saturating_sub(1),
+                c if depth == 0 && c.is_ascii_digit() => {
+                    let mut end = index + c.len_utf8();
+                    while let Some(&(next_index, next_ch)) = chars.peek() {
+                        if !next_ch.is_ascii_digit() {
+                            break;
+                        }
+                        end = next_index + next_ch.len_utf8();
+                        chars.next();
+                    }
+                    if entities_body
+                        .get(end..)
+                        .is_some_and(|rest| rest.trim_start().starts_with(':'))
+                        && let Some(id) = entities_body
+                            .get(index..end)
+                            .and_then(|digits| digits.parse::<u64>().ok())
+                    {
+                        max_id = max_id.max(id);
+                    }
+                }
+                _ => {}
+            }
+        }
+        max_id.saturating_add(1)
+    }
+}
+
+impl From<LegacyBookmarkScene> for String {
+    fn from(scene: LegacyBookmarkScene) -> Self {
+        let mut source = scene.0;
+        let Some((res_open, res_close)) =
+            LegacyBookmarkScene::section_bounds(&source, "resources:")
+        else {
+            return source;
+        };
+        let key = "\"vmux_bookmark::OfferedBookmarkDefaults\"";
+        let Some(key_start) = source
+            .get(res_open + 1..res_close)
+            .and_then(|body| body.find(key))
+            .map(|offset| res_open + 1 + offset)
+        else {
+            return source;
+        };
+        let after_key = key_start + key.len();
+        let Some(val_open) = source
+            .get(after_key..res_close)
+            .and_then(|tail| tail.find(':'))
+            .and_then(|colon| {
+                let after_colon = after_key + colon + 1;
+                source
+                    .get(after_colon..res_close)?
+                    .find('(')
+                    .map(|paren| after_colon + paren)
+            })
+        else {
+            return source;
+        };
+        let Some(val_close) = LegacyBookmarkScene::matching_delimiter(&source, val_open, '(', ')')
+        else {
+            return source;
+        };
+        if val_close >= res_close {
+            return source;
+        }
+        let Some(value) = source.get(val_open..=val_close).map(str::to_string) else {
+            return source;
+        };
+        let mut entry_end = val_close + 1;
+        if let Some(trailing) = source.get(entry_end..res_close) {
+            for (offset, ch) in trailing.char_indices() {
+                if ch.is_whitespace() {
+                    continue;
+                }
+                if ch == ',' {
+                    entry_end += offset + 1;
+                }
+                break;
+            }
+        }
+        source.replace_range(key_start..entry_end, "");
+        let Some((ent_open, ent_close)) = LegacyBookmarkScene::section_bounds(&source, "entities:")
+        else {
+            return source;
+        };
+        let Some(entities_body) = source.get(ent_open + 1..ent_close) else {
+            return source;
+        };
+        let entity_id = LegacyBookmarkScene::next_entity_id(entities_body);
+        let entry = format!(
+            "\n        {entity_id}: (\n            components: {{\n                \"vmux_bookmark::OfferedBookmarkDefaults\": {value},\n            }},\n        ),"
+        );
+        source.insert_str(ent_open + 1, &entry);
+        source
     }
 }
 
@@ -128,10 +297,17 @@ fn load_bookmarks_on_startup(
     store: Single<Entity, With<AutoSave<BookmarkStore>>>,
     mut state: Single<&mut State, With<AutoSave<BookmarkStore>>>,
     path: Single<&StorePath, With<AutoSave<BookmarkStore>>>,
+    offered: Query<(), With<OfferedBookmarkDefaults>>,
     mut commands: Commands,
 ) {
     if SessionEnvironment::is_test() || !path.0.exists() {
         commands.entity(*store).insert(Ready);
+        if offered.is_empty() {
+            commands.spawn((
+                Name::new("Offered bookmark defaults"),
+                OfferedBookmarkDefaults::default(),
+            ));
+        }
         commands.trigger(SeedBookmarkDefaults);
         return;
     }
@@ -157,6 +333,7 @@ fn seed_defaults(
     _trigger: On<Loaded>,
     pending: Option<Single<Entity, (With<AutoSave<BookmarkStore>>, With<Loading>)>>,
     mut state: Single<&mut State, With<AutoSave<BookmarkStore>>>,
+    offered: Query<(), With<OfferedBookmarkDefaults>>,
     mut commands: Commands,
 ) {
     let Some(pending) = pending else {
@@ -164,12 +341,19 @@ fn seed_defaults(
     };
     state.phase = vmux_ecs::store::Phase::Ready;
     commands.entity(*pending).remove::<Loading>().insert(Ready);
+    if offered.is_empty() {
+        commands.spawn((
+            Name::new("Offered bookmark defaults"),
+            OfferedBookmarkDefaults::default(),
+        ));
+    }
     commands.trigger(SeedBookmarkDefaults);
 }
 
 fn recover_failed_load(
     pending: Option<Single<(Entity, &StorePath), (With<AutoSave<BookmarkStore>>, With<Loading>)>>,
     mut state: Single<&mut State, With<AutoSave<BookmarkStore>>>,
+    offered: Query<(), With<OfferedBookmarkDefaults>>,
     mut commands: Commands,
 ) {
     let Some(pending) = pending else {
@@ -185,6 +369,12 @@ fn recover_failed_load(
             );
             state.phase = vmux_ecs::store::Phase::Ready;
             commands.entity(entity).remove::<Loading>().insert(Ready);
+            if offered.is_empty() {
+                commands.spawn((
+                    Name::new("Offered bookmark defaults"),
+                    OfferedBookmarkDefaults::default(),
+                ));
+            }
             commands.trigger(SeedBookmarkDefaults);
         }
         Err(error) => {
@@ -209,8 +399,8 @@ fn recover_failed_load(
 #[derive(Event)]
 pub(super) struct SeedBookmarkDefaults;
 
-#[derive(Resource, Reflect, Default, Clone, Debug, PartialEq, Eq)]
-#[reflect(Resource)]
+#[derive(Component, Reflect, Default, Clone, Debug, PartialEq, Eq)]
+#[reflect(Component)]
 #[type_path = "vmux_bookmark"]
 pub(super) struct OfferedBookmarkDefaults {
     pub(super) urls: Vec<String>,
@@ -250,7 +440,6 @@ fn write_snapshot(
     };
     let mut save = SaveWorld::<BookmarkFilter>::into_file(temp.clone());
     save.components = types.filter.clone();
-    save.resources = types.filter.clone();
     commands.queue(WriteSnapshot {
         store: request.entity,
         revision: request.revision,

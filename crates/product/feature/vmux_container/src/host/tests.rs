@@ -31,7 +31,11 @@ fn unreadable_configuration_is_visible_and_cannot_start_or_overwrite_an_engine()
     let bytes = b"invalid persisted settings";
     let config = directory.write_file("settings.ron", bytes).unwrap();
     let mut app = container_app();
-    app.insert_resource(Source(config.clone()));
+    app.world_mut()
+        .query::<&mut Source>()
+        .single_mut(app.world_mut())
+        .unwrap()
+        .0 = config.clone();
     app.world_mut().run_schedule(Startup);
     let page = app
         .world_mut()

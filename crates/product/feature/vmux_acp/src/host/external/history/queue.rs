@@ -81,7 +81,7 @@ fn initial(
             Without<SessionDuplicate>,
         ),
     >,
-    native: Option<Res<NativeReaders>>,
+    native: Option<Single<&NativeReaders>>,
     env: Option<Res<AcpEnvConfig>>,
     versions: HistoryVersions,
     mut commands: Commands,
@@ -107,8 +107,8 @@ fn initial(
         );
         let cursor = cursor.map(|cursor| cursor.0);
         let native = native
-            .as_ref()
-            .map(|native| (**native).clone())
+            .as_deref()
+            .map(|native| (*native).clone())
             .unwrap_or_default();
         let hint = file.map(|file| file.0.clone());
         let known = versions.file(session);
@@ -174,7 +174,7 @@ fn failed(
             Without<SessionDuplicate>,
         ),
     >,
-    native: Option<Res<NativeReaders>>,
+    native: Option<Single<&NativeReaders>>,
     env: Option<Res<AcpEnvConfig>>,
     versions: HistoryVersions,
     mut commands: Commands,
@@ -205,8 +205,8 @@ fn failed(
             continue;
         };
         let native = native
-            .as_ref()
-            .map(|native| (**native).clone())
+            .as_deref()
+            .map(|native| (*native).clone())
             .unwrap_or_default();
         let hint = file.map(|file| file.0.clone());
         let known = versions.file(session);
@@ -277,7 +277,7 @@ fn refreshes(
             Without<SessionDuplicate>,
         ),
     >,
-    native: Option<Res<NativeReaders>>,
+    native: Option<Single<&NativeReaders>>,
     env: Option<Res<AcpEnvConfig>>,
     versions: HistoryVersions,
     mut commands: Commands,
@@ -296,8 +296,8 @@ fn refreshes(
         let revision = requested.0;
         let cursor = cursor.map(|cursor| cursor.0);
         let native = native
-            .as_ref()
-            .map(|native| (**native).clone())
+            .as_deref()
+            .map(|native| (*native).clone())
             .unwrap_or_default();
         let hint = file.map(|file| file.0.clone());
         let known = versions.file(session);

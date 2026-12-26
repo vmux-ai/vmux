@@ -137,7 +137,7 @@ fn activate(
         ),
         With<Session>,
     >,
-    mut dirty: ResMut<ActivationDirty>,
+    mut dirty: Single<&mut ActivationDirty>,
     mut activation: RuntimeActivation,
 ) {
     if !dirty.0 {
@@ -227,7 +227,7 @@ fn mark_activation_dirty(
         ),
     >,
     targets: Query<(), Changed<EntityTarget<Session>>>,
-    mut dirty: ResMut<ActivationDirty>,
+    mut dirty: Single<&mut ActivationDirty>,
 ) {
     let changed = acp.is_changed()
         || !managers.is_empty()
@@ -246,7 +246,7 @@ fn mark_removal_activation_dirty(
     mut removed_sessions: RemovedComponents<Session>,
     mut removed_providers: RemovedComponents<ProviderKind>,
     mut removed_targets: RemovedComponents<EntityTarget<Session>>,
-    mut dirty: ResMut<ActivationDirty>,
+    mut dirty: Single<&mut ActivationDirty>,
 ) {
     let manager_removed = removed_managers.read().count() > 0;
     let view_removed = removed_views.read().count() > 0;

@@ -30,7 +30,6 @@ impl Plugin for ControlPlugin {
                 .build()
         });
         app.add_plugins(vmux_runner::WinitWakePlugin)
-            .init_resource::<Lifetime>()
             .add_plugins((EngineControlPlugin, ContainerOperationsPlugin))
             .add_systems(Last, shutdown.before(ShutdownSet))
             .add_systems(
@@ -45,6 +44,16 @@ impl Plugin for ControlPlugin {
                 )
                     .in_set(ControlSet::Complete),
             );
+        if app
+            .world_mut()
+            .query::<&Lifetime>()
+            .iter(app.world())
+            .next()
+            .is_none()
+        {
+            app.world_mut()
+                .spawn((Name::new("Container lifetime"), Lifetime::default()));
+        }
     }
 }
 
@@ -53,7 +62,7 @@ pub(crate) enum ControlSet {
     Complete,
 }
 
-#[derive(Resource)]
+#[derive(Component)]
 struct Lifetime {
     owner: Owner,
 }
@@ -69,7 +78,7 @@ impl Default for Lifetime {
 fn shutdown(
     mut exits: MessageReader<AppExit>,
     restarting: Option<Res<Restarting>>,
-    lifetime: Res<Lifetime>,
+    lifetime: Single<&Lifetime>,
     configured: Query<&Settings, With<crate::host::EngineView>>,
 ) {
     if exits.read().count() == 0 || restarting.is_some() {
@@ -210,7 +219,7 @@ struct Admission<'w, 's> {
     busy: Query<'w, 's, &'static Busy>,
     owners: Query<'w, 's, &'static RequestOwner>,
     wake: Option<Res<'w, JobWake>>,
-    lifetime: Res<'w, Lifetime>,
+    lifetime: Single<'w, 's, &'static Lifetime>,
     commands: Commands<'w, 's>,
 }
 
@@ -373,7 +382,13 @@ mod tests {
         let mut app = App::new();
         app.add_plugins((vmux_ecs::OperationPlugin, ControlPlugin));
         let target = app.world_mut().spawn_empty().id();
-        let owner = app.world().resource::<Lifetime>().owner.operation();
+        let owner = app
+            .world_mut()
+            .query::<&Lifetime>()
+            .single(app.world())
+            .unwrap()
+            .owner
+            .operation();
         let status = EngineClient::new(settings.clone()).status();
         let old = app
             .world_mut()
@@ -537,11 +552,14 @@ mod tests {
                 drop(lease);
             });
             let mut app = App::new();
-            app.insert_resource(Lifetime {
-                owner: Owner::new(profile),
-            })
-            .add_plugins((vmux_ecs::OperationPlugin, ControlPlugin))
-            .add_message::<AppExit>();
+            app.world_mut().spawn((
+                Name::new("Container lifetime"),
+                Lifetime {
+                    owner: Owner::new(profile),
+                },
+            ));
+            app.add_plugins((vmux_ecs::OperationPlugin, ControlPlugin))
+                .add_message::<AppExit>();
             app.world_mut().spawn((crate::host::EngineView, settings));
             if restarting {
                 app.insert_resource(Restarting);
