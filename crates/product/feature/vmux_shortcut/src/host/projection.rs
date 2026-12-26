@@ -29,7 +29,7 @@ pub(super) struct CanonicalBindings<'w, 's> {
     keymaps: Query<'w, 's, Ref<'static, Keymap>>,
     definitions: Query<'w, 's, Ref<'static, CommandDefinition>>,
     locale: Option<Res<'w, ResolvedLocale>>,
-    overrides: Option<Res<'w, ShortcutOverridesDocument>>,
+    overrides: Query<'w, 's, Ref<'static, ShortcutOverridesDocument>>,
 }
 
 impl CanonicalBindings<'_, '_> {
@@ -63,8 +63,8 @@ impl CanonicalBindings<'_, '_> {
             return true;
         }
         self.overrides
-            .as_ref()
-            .is_some_and(|overrides| overrides.is_added() || overrides.is_changed())
+            .single()
+            .is_ok_and(|overrides| overrides.is_added() || overrides.is_changed())
     }
 
     pub(super) fn groups(&self, context: &KeyContext) -> Vec<ShortcutGroup> {
@@ -85,11 +85,12 @@ impl CanonicalBindings<'_, '_> {
             .map(|locale| locale.0.clone())
             .unwrap_or_else(Locale::preferred);
         let definitions = self.definitions.iter().collect::<Vec<_>>();
+        let overrides = self.overrides.single().ok();
         ProjectedCatalog::from((
             &*keymap,
             definitions.as_slice(),
             &locale,
-            self.overrides.as_deref(),
+            overrides.as_deref(),
             context,
         ))
     }

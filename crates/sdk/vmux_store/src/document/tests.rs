@@ -2,13 +2,13 @@ use std::time::{Duration, Instant};
 
 use bevy_app::{App, AppExit};
 use bevy_ecs::message::Messages;
-use bevy_ecs::prelude::Resource;
+use bevy_ecs::prelude::Component;
 use serde::{Deserialize, Serialize};
 use vmux_time::Clock;
 
 use super::*;
 
-#[derive(Resource, Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Component, Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 struct SampleDoc {
     version: u32,
     title: String,
@@ -55,10 +55,36 @@ fn drive_until_message<M: bevy_ecs::message::Message>(app: &mut App) -> Vec<M> {
 fn setup_app(config: DocumentStoreConfig<SampleDoc>) -> (App, Instant) {
     let start = Instant::now();
     let mut app = App::new();
-    app.add_plugins(DocumentStorePlugin::<SampleDoc>::default())
-        .insert_resource(Clock::fake_at(start, 0))
-        .insert_resource(config);
+    app.add_plugins(DocumentPlugin::<SampleDoc>::new(config))
+        .insert_resource(Clock::fake_at(start, 0));
     (app, start)
+}
+
+fn doc(app: &App) -> &SampleDoc {
+    app.world()
+        .iter_entities()
+        .find_map(|entity| entity.get::<SampleDoc>())
+        .expect("SampleDoc")
+}
+
+fn doc_mut(app: &mut App) -> Mut<'_, SampleDoc> {
+    let world = app.world_mut();
+    world.query::<&mut SampleDoc>().single_mut(world).unwrap()
+}
+
+fn doc_state(app: &App) -> &DocumentStoreState<SampleDoc> {
+    app.world()
+        .iter_entities()
+        .find_map(|entity| entity.get::<DocumentStoreState<SampleDoc>>())
+        .expect("DocumentStoreState<SampleDoc>")
+}
+
+fn doc_config_mut(app: &mut App) -> Mut<'_, DocumentStoreConfig<SampleDoc>> {
+    let world = app.world_mut();
+    world
+        .query::<&mut DocumentStoreConfig<SampleDoc>>()
+        .single_mut(world)
+        .unwrap()
 }
 
 #[test]
@@ -77,13 +103,8 @@ fn missing_file_loads_default_without_creating_file_or_spurious_save() {
     assert!(!loaded[0].existed);
     assert_eq!(loaded[0].migrated_from, None);
     assert_eq!(loaded[0].result, Ok(()));
-    assert_eq!(*app.world().resource::<SampleDoc>(), SampleDoc::default());
-    assert_eq!(
-        app.world()
-            .resource::<DocumentStoreState<SampleDoc>>()
-            .phase,
-        DocumentStorePhase::Ready
-    );
+    assert_eq!(*doc(&app), SampleDoc::default());
+    assert_eq!(doc_state(&app).phase, DocumentStorePhase::Ready);
 
     app.update();
     app.update();
@@ -113,16 +134,12 @@ fn initial_load_and_debounced_autosave_roundtrip_for_ron_and_json() {
     let loaded = drive_until_message::<DocumentLoaded<SampleDoc>>(&mut app);
     assert!(loaded[0].existed);
     assert_eq!(loaded[0].result, Ok(()));
-    assert_eq!(app.world().resource::<SampleDoc>().title, "initial");
-    assert_eq!(app.world().resource::<SampleDoc>().count, 3);
+    assert_eq!(doc(&app).title, "initial");
+    assert_eq!(doc(&app).count, 3);
 
-    app.world_mut().resource_mut::<SampleDoc>().title = "updated".into();
+    doc_mut(&mut app).title = "updated".into();
     app.update();
-    assert!(
-        app.world()
-            .resource::<DocumentStoreState<SampleDoc>>()
-            .dirty
-    );
+    assert!(doc_state(&app).dirty);
 
     app.world_mut()
         .resource_mut::<Clock>()
@@ -148,11 +165,7 @@ fn initial_load_and_debounced_autosave_roundtrip_for_ron_and_json() {
     assert_eq!(saved.len(), 1);
     assert_eq!(saved[0].result, Ok(()));
     assert!(!saved[0].skipped);
-    assert!(
-        !app.world()
-            .resource::<DocumentStoreState<SampleDoc>>()
-            .dirty
-    );
+    assert!(!doc_state(&app).dirty);
 
     let (mut reload_app, _) = setup_app(DocumentStoreConfig {
         path: Some(ron_path),
@@ -161,7 +174,7 @@ fn initial_load_and_debounced_autosave_roundtrip_for_ron_and_json() {
     });
     let reloaded = drive_until_message::<DocumentLoaded<SampleDoc>>(&mut reload_app);
     assert!(reloaded[0].existed);
-    assert_eq!(reload_app.world().resource::<SampleDoc>().title, "updated");
+    assert_eq!(doc(&reload_app).title, "updated");
 
     let json_path = dir.path().join("nested").join("doc.json");
     let (mut json_app, _) = setup_app(DocumentStoreConfig {
@@ -174,7 +187,7 @@ fn initial_load_and_debounced_autosave_roundtrip_for_ron_and_json() {
         ..Default::default()
     });
     let _ = drive_until_message::<DocumentLoaded<SampleDoc>>(&mut json_app);
-    json_app.world_mut().resource_mut::<SampleDoc>().title = "json-doc".into();
+    doc_mut(&mut json_app).title = "json-doc".into();
     let json_saved = drive_until_message::<DocumentSaved<SampleDoc>>(&mut json_app);
     assert_eq!(json_saved[0].result, Ok(()));
     assert!(!json_saved[0].skipped);
@@ -199,17 +212,17 @@ fn schema_version_migration_upgrades_legacy_document_and_autosaves() {
 
     let start = Instant::now();
     let mut app = App::new();
-    app.add_plugins(DocumentStorePlugin::<SampleDoc>::with_migration(
-        migrate_v1_to_v2,
-    ))
-    .insert_resource(Clock::fake_at(start, 0))
-    .insert_resource(DocumentStoreConfig::<SampleDoc> {
-        path: Some(path.clone()),
-        format: DocumentFormat::Ron,
-        schema_version: Some(2),
-        debounce: Duration::ZERO,
-        ..Default::default()
-    });
+    app.add_plugins(
+        DocumentPlugin::<SampleDoc>::new(DocumentStoreConfig {
+            path: Some(path.clone()),
+            format: DocumentFormat::Ron,
+            schema_version: Some(2),
+            debounce: Duration::ZERO,
+            ..Default::default()
+        })
+        .with_migration(migrate_v1_to_v2),
+    )
+    .insert_resource(Clock::fake_at(start, 0));
 
     let loaded = drive_until_message::<DocumentLoaded<SampleDoc>>(&mut app);
     assert_eq!(loaded.len(), 1);
@@ -217,7 +230,7 @@ fn schema_version_migration_upgrades_legacy_document_and_autosaves() {
     assert_eq!(loaded[0].migrated_from, Some(1));
     assert_eq!(loaded[0].result, Ok(()));
     assert_eq!(
-        *app.world().resource::<SampleDoc>(),
+        *doc(&app),
         SampleDoc {
             version: 2,
             title: "legacy-title".into(),
@@ -255,12 +268,7 @@ fn unsupported_version_without_migration_errors_when_recovery_disabled() {
             expected: 1,
         })
     );
-    assert_eq!(
-        app.world()
-            .resource::<DocumentStoreState<SampleDoc>>()
-            .phase,
-        DocumentStorePhase::Failed
-    );
+    assert_eq!(doc_state(&app).phase, DocumentStorePhase::Failed);
     assert!(path.exists());
 }
 
@@ -294,15 +302,10 @@ fn corrupt_file_moves_to_timestamped_backup_and_recovers_to_default() {
         garbage
     );
     assert!(!path.exists());
-    assert_eq!(*app.world().resource::<SampleDoc>(), SampleDoc::default());
-    assert_eq!(
-        app.world()
-            .resource::<DocumentStoreState<SampleDoc>>()
-            .phase,
-        DocumentStorePhase::Ready
-    );
+    assert_eq!(*doc(&app), SampleDoc::default());
+    assert_eq!(doc_state(&app).phase, DocumentStorePhase::Ready);
 
-    app.world_mut().resource_mut::<SampleDoc>().title = "healed".into();
+    doc_mut(&mut app).title = "healed".into();
     let saved = drive_until_message::<DocumentSaved<SampleDoc>>(&mut app);
     assert_eq!(saved[0].result, Ok(()));
     let healed: SampleDoc = ron::from_str(&std::fs::read_to_string(&path).unwrap()).unwrap();
@@ -320,7 +323,7 @@ fn flush_request_bypasses_debounce_and_app_exit_flushes_synchronously() {
     });
     let _ = drive_until_message::<DocumentLoaded<SampleDoc>>(&mut app);
 
-    app.world_mut().resource_mut::<SampleDoc>().title = "flushed-now".into();
+    doc_mut(&mut app).title = "flushed-now".into();
     app.world_mut()
         .write_message(DocumentFlushRequest::<SampleDoc>::default());
     let saved = drive_until_message::<DocumentSaved<SampleDoc>>(&mut app);
@@ -328,7 +331,7 @@ fn flush_request_bypasses_debounce_and_app_exit_flushes_synchronously() {
     let disk: SampleDoc = ron::from_str(&std::fs::read_to_string(&path).unwrap()).unwrap();
     assert_eq!(disk.title, "flushed-now");
 
-    app.world_mut().resource_mut::<SampleDoc>().title = "flushed-on-exit".into();
+    doc_mut(&mut app).title = "flushed-on-exit".into();
     app.update();
     app.world_mut().write_message(AppExit::Success);
     app.update();
@@ -351,14 +354,12 @@ fn dynamic_path_switch_flushes_dirty_previous_file_and_loads_next() {
     });
     let _ = drive_until_message::<DocumentLoaded<SampleDoc>>(&mut app);
 
-    app.world_mut().resource_mut::<SampleDoc>().title = "from-a".into();
-    app.world_mut()
-        .resource_mut::<DocumentStoreConfig<SampleDoc>>()
-        .path = Some(path_b.clone());
+    doc_mut(&mut app).title = "from-a".into();
+    doc_config_mut(&mut app).path = Some(path_b.clone());
 
     let loaded = drive_until_message::<DocumentLoaded<SampleDoc>>(&mut app);
     assert_eq!(loaded[0].path, path_b);
-    assert_eq!(app.world().resource::<SampleDoc>().title, "from-b");
+    assert_eq!(doc(&app).title, "from-b");
     let saved = drive_until_message::<DocumentSaved<SampleDoc>>(&mut app);
     assert_eq!(saved[0].path, path_a);
     assert_eq!(saved[0].result, Ok(()));
@@ -378,14 +379,14 @@ fn reload_request_refreshes_from_disk_and_oversized_file_errors_without_backup()
         ..Default::default()
     });
     let _ = drive_until_message::<DocumentLoaded<SampleDoc>>(&mut app);
-    assert_eq!(app.world().resource::<SampleDoc>().title, "v1");
+    assert_eq!(doc(&app).title, "v1");
 
     std::fs::write(&path, "(version: 1, title: \"v2\", count: 2)\n").unwrap();
     app.world_mut()
         .write_message(DocumentReloadRequest::<SampleDoc>::default());
     let reloaded = drive_until_message::<DocumentLoaded<SampleDoc>>(&mut app);
     assert_eq!(reloaded[0].result, Ok(()));
-    assert_eq!(app.world().resource::<SampleDoc>().title, "v2");
+    assert_eq!(doc(&app).title, "v2");
 
     std::fs::write(&path, vec![b'x'; 256]).unwrap();
     app.world_mut()

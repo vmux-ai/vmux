@@ -18,10 +18,23 @@ impl<S: Schema> Plugin for SchemaPlugin<S> {
             S::filter(&registry)
         };
         S::track(app);
-        app.insert_resource(Types::<S> {
+        let types = Types::<S> {
             filter,
             schema: PhantomData,
-        });
+        };
+        let world = app.world_mut();
+        if let Some(entity) = world
+            .query_filtered::<Entity, With<Types<S>>>()
+            .iter(world)
+            .next()
+        {
+            world.entity_mut(entity).insert(types);
+        } else {
+            world.spawn((
+                Name::new(format!("Schema types {}", std::any::type_name::<S>())),
+                types,
+            ));
+        }
     }
 }
 
@@ -35,7 +48,7 @@ pub trait Schema: Send + Sync + Sized + 'static {
     fn track(_app: &mut App) {}
 }
 
-#[derive(Resource)]
+#[derive(Component)]
 pub struct Types<S: Schema> {
     pub filter: WorldFilter,
     schema: PhantomData<fn() -> S>,

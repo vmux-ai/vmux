@@ -7,14 +7,13 @@ use bevy_ecs::component::Component;
 use bevy_ecs::entity::Entity;
 use bevy_ecs::message::{MessageReader, MessageWriter};
 use bevy_ecs::name::Name;
-use bevy_ecs::resource::Resource;
 use bevy_ecs::schedule::IntoScheduleConfigs;
-use bevy_ecs::system::{Commands, Query, Res, ResMut};
+use bevy_ecs::system::{Commands, Query, Res};
 use serde::{Deserialize, Serialize};
 use tokio::task::JoinHandle;
 use vmux_ecs::store::{
-    DocumentFlushRequest, DocumentFormat, DocumentLoaded, DocumentReloadRequest, DocumentSaved,
-    DocumentStoreConfig, DocumentStorePlugin, DocumentStoreSet, DocumentWriteMode,
+    DocumentFlushRequest, DocumentFormat, DocumentLoaded, DocumentPlugin, DocumentReloadRequest,
+    DocumentSaved, DocumentStoreConfig, DocumentStoreSet, DocumentWriteMode,
 };
 use vmux_ecs::{JobWake, OperationRetained, OperationState, TokioRuntime};
 use vmux_path::{BoundedFile, FileCodecError};
@@ -25,7 +24,7 @@ use crate::client::{CollectSet, SubmitSet};
 
 const MAX_CREDENTIALS_BYTES: u64 = 64 * 1024;
 
-#[derive(Resource, Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[derive(Component, Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 #[serde(transparent)]
 struct CredentialsDocument(Credentials);
 
@@ -63,8 +62,8 @@ pub(super) struct CredentialsIoPlugin;
 
 impl BevyPlugin for CredentialsIoPlugin {
     fn build(&self, app: &mut App) {
-        app.add_plugins(DocumentStorePlugin::<CredentialsDocument>::default())
-            .insert_resource(DocumentStoreConfig::<CredentialsDocument> {
+        app.add_plugins(DocumentPlugin::<CredentialsDocument>::new(
+            DocumentStoreConfig {
                 format: DocumentFormat::Ron,
                 pretty: true,
                 trailing_newline: true,
@@ -74,16 +73,17 @@ impl BevyPlugin for CredentialsIoPlugin {
                 auto_load: false,
                 auto_save_on_change: false,
                 ..Default::default()
-            })
-            .add_systems(PreUpdate, collect_remove.in_set(CollectSet))
-            .add_systems(PreUpdate, submit_remove.in_set(SubmitSet))
-            .add_systems(
-                Update,
-                (collect_loads, collect_saves, collect_legacy, submit_store)
-                    .chain()
-                    .after(DocumentStoreSet::Collect)
-                    .before(DocumentStoreSet::Sync),
-            );
+            },
+        ))
+        .add_systems(PreUpdate, collect_remove.in_set(CollectSet))
+        .add_systems(PreUpdate, submit_remove.in_set(SubmitSet))
+        .add_systems(
+            Update,
+            (collect_loads, collect_saves, collect_legacy, submit_store)
+                .chain()
+                .after(DocumentStoreSet::Collect)
+                .before(DocumentStoreSet::Sync),
+        );
         let world = app.world_mut();
         if world
             .query::<&ActiveCredentialsIo>()
@@ -131,13 +131,17 @@ fn submit_store(
     loads: Query<(Entity, &LoadCredentialsJob)>,
     persists: Query<(Entity, &PersistCredentialsJob)>,
     mut actives: Query<&mut ActiveCredentialsIo>,
-    mut config: ResMut<DocumentStoreConfig<CredentialsDocument>>,
-    mut document: ResMut<CredentialsDocument>,
+    mut docs: Query<(
+        &mut DocumentStoreConfig<CredentialsDocument>,
+        &mut CredentialsDocument,
+    )>,
     mut reload: MessageWriter<DocumentReloadRequest<CredentialsDocument>>,
     mut flush: MessageWriter<DocumentFlushRequest<CredentialsDocument>>,
     mut commands: Commands,
 ) {
-    let Ok(mut active) = actives.single_mut() else {
+    let (Ok(mut active), Ok((mut config, mut document))) =
+        (actives.single_mut(), docs.single_mut())
+    else {
         return;
     };
     for (entity, job) in &loads {
@@ -185,13 +189,13 @@ fn submit_store(
 
 fn collect_loads(
     mut loaded: MessageReader<DocumentLoaded<CredentialsDocument>>,
-    document: Res<CredentialsDocument>,
+    docs: Query<&CredentialsDocument>,
     mut actives: Query<&mut ActiveCredentialsIo>,
     runtime: Res<TokioRuntime>,
     wake: Option<Res<JobWake>>,
     mut commands: Commands,
 ) {
-    let Ok(mut active) = actives.single_mut() else {
+    let (Ok(document), Ok(mut active)) = (docs.single(), actives.single_mut()) else {
         return;
     };
     let mut woke = false;
@@ -302,12 +306,16 @@ fn collect_legacy(
     mut reads: Query<(Entity, &mut LegacyReadTask)>,
     mut backups: Query<(Entity, &mut LegacyBackupTask)>,
     mut actives: Query<&mut ActiveCredentialsIo>,
-    mut config: ResMut<DocumentStoreConfig<CredentialsDocument>>,
-    mut document: ResMut<CredentialsDocument>,
+    mut docs: Query<(
+        &mut DocumentStoreConfig<CredentialsDocument>,
+        &mut CredentialsDocument,
+    )>,
     mut flush: MessageWriter<DocumentFlushRequest<CredentialsDocument>>,
     mut commands: Commands,
 ) {
-    let Ok(mut active) = actives.single_mut() else {
+    let (Ok(mut active), Ok((mut config, mut document))) =
+        (actives.single_mut(), docs.single_mut())
+    else {
         return;
     };
     for (entity, mut backup) in &mut backups {

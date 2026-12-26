@@ -136,7 +136,7 @@ impl<S: FileStoreCodec> FileSaveResult<S> {
     }
 }
 
-#[derive(Resource)]
+#[derive(Component)]
 pub(super) struct QueueOrder<S: FileStoreCodec> {
     pub(super) next: u64,
     marker: PhantomData<fn() -> S>,
@@ -163,5 +163,5 @@ pub(crate) struct CanonicalStorePath(pub(crate) PathBuf);
 #[derive(Component)]
 pub(crate) struct InFlightStoreIo;
 
-#[derive(Resource, Default)]
+#[derive(Component, Default)]
 pub(crate) struct ActiveStorePaths(pub(crate) HashSet<PathBuf>);

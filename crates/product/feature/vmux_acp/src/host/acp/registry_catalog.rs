@@ -7,8 +7,8 @@ use serde::{Deserialize, Serialize};
 use vmux_artifact::http::{Get, GetOutcome};
 use vmux_ecs::profile::{ActiveProfile, ProfileDirectories, ProfilePaths};
 use vmux_ecs::store::{
-    DocumentFlushRequest, DocumentFormat, DocumentLoaded, DocumentReloadRequest, DocumentSaved,
-    DocumentStoreConfig, DocumentStorePlugin, DocumentStoreSet,
+    DocumentFlushRequest, DocumentFormat, DocumentLoaded, DocumentPlugin, DocumentReloadRequest,
+    DocumentSaved, DocumentStoreConfig, DocumentStoreSet,
 };
 use vmux_ecs::{
     DomainSet, OperationBundle, OperationRetained, OperationState, OperationTarget, PipelinePlugin,
@@ -20,7 +20,7 @@ use crate::policy::{AcpRegistryPolicy, PolicyLoaded};
 
 const MAX_REGISTRY_BYTES: u64 = 8 * 1024 * 1024;
 
-#[derive(Resource, Clone, Debug, Default, Serialize, Deserialize)]
+#[derive(Component, Clone, Debug, Default, Serialize, Deserialize)]
 #[serde(transparent)]
 struct CachedRegistryDocument(Registry);
 
@@ -30,18 +30,17 @@ impl Plugin for RegistryPlugin {
     fn build(&self, app: &mut App) {
         app.add_plugins((
             PipelinePlugin,
-            DocumentStorePlugin::<CachedRegistryDocument>::default(),
+            DocumentPlugin::<CachedRegistryDocument>::new(DocumentStoreConfig {
+                format: DocumentFormat::Json,
+                pretty: false,
+                trailing_newline: false,
+                max_bytes: MAX_REGISTRY_BYTES,
+                recover_corrupt: false,
+                auto_load: false,
+                auto_save_on_change: false,
+                ..Default::default()
+            }),
         ))
-        .insert_resource(DocumentStoreConfig::<CachedRegistryDocument> {
-            format: DocumentFormat::Json,
-            pretty: false,
-            trailing_newline: false,
-            max_bytes: MAX_REGISTRY_BYTES,
-            recover_corrupt: false,
-            auto_load: false,
-            auto_save_on_change: false,
-            ..Default::default()
-        })
         .add_message::<RefreshRequest>()
         .add_systems(PostUpdate, wake)
         .add_systems(PostUpdate, restart.after(vmux_job::JobSet::Cleanup))
@@ -189,11 +188,14 @@ fn start(
     profiles: Query<(Entity, &ProfileDirectories), With<ActiveProfile>>,
     focused_space: vmux_ecs::layout::space::FocusedSpace,
     spaces: vmux_ecs::space::SpaceWorkspaceRead,
-    mut cache_config: ResMut<DocumentStoreConfig<CachedRegistryDocument>>,
+    mut cache_configs: Query<&mut DocumentStoreConfig<CachedRegistryDocument>>,
     mut reload: MessageWriter<DocumentReloadRequest<CachedRegistryDocument>>,
     mut commands: Commands,
 ) {
     let Ok(policy) = policies.single() else {
+        return;
+    };
+    let Ok(mut cache_config) = cache_configs.single_mut() else {
         return;
     };
     let profile = profiles.single().ok();
@@ -252,12 +254,17 @@ fn downloaded(
             Or<(With<GetOutcome>, With<BlockingTaskFailed<GetOutcome>>)>,
         ),
     >,
-    mut cache_config: ResMut<DocumentStoreConfig<CachedRegistryDocument>>,
-    mut cache_doc: ResMut<CachedRegistryDocument>,
+    mut cache_docs: Query<(
+        &mut DocumentStoreConfig<CachedRegistryDocument>,
+        &mut CachedRegistryDocument,
+    )>,
     mut flush: MessageWriter<DocumentFlushRequest<CachedRegistryDocument>>,
     mut reload: MessageWriter<DocumentReloadRequest<CachedRegistryDocument>>,
     mut commands: Commands,
 ) {
+    let Ok((mut cache_config, mut cache_doc)) = cache_docs.single_mut() else {
+        return;
+    };
     for (entity, source, state, outcome, _failed) in &requests {
         if *state != OperationState::Running {
             continue;
@@ -289,10 +296,13 @@ fn downloaded(
 
 fn cached(
     mut loaded: MessageReader<DocumentLoaded<CachedRegistryDocument>>,
-    cache_doc: Res<CachedRegistryDocument>,
+    cache_docs: Query<&CachedRegistryDocument>,
     requests: Query<(Entity, &Source, &OperationState), With<Reading>>,
     mut commands: Commands,
 ) {
+    let Ok(cache_doc) = cache_docs.single() else {
+        return;
+    };
     for event in loaded.read() {
         for (entity, source, state) in &requests {
             if *state != OperationState::Running || source.cache != event.path {

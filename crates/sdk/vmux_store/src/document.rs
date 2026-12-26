@@ -22,32 +22,40 @@ mod sync;
 mod tests;
 mod types;
 
-pub struct DocumentStorePlugin<T> {
+pub struct DocumentPlugin<T> {
+    config: DocumentStoreConfig<T>,
     migrate: Option<fn(u32, &str) -> Result<T, String>>,
     marker: PhantomData<fn() -> T>,
 }
 
-impl<T> Default for DocumentStorePlugin<T> {
+impl<T> Default for DocumentPlugin<T> {
     fn default() -> Self {
         Self {
+            config: DocumentStoreConfig::default(),
             migrate: None,
             marker: PhantomData,
         }
     }
 }
 
-impl<T> DocumentStorePlugin<T> {
-    pub const fn with_migration(migrate: fn(u32, &str) -> Result<T, String>) -> Self {
+impl<T> DocumentPlugin<T> {
+    pub fn new(config: DocumentStoreConfig<T>) -> Self {
         Self {
-            migrate: Some(migrate),
+            config,
+            migrate: None,
             marker: PhantomData,
         }
     }
+
+    pub fn with_migration(mut self, migrate: fn(u32, &str) -> Result<T, String>) -> Self {
+        self.migrate = Some(migrate);
+        self
+    }
 }
 
-impl<T> Plugin for DocumentStorePlugin<T>
+impl<T> Plugin for DocumentPlugin<T>
 where
-    T: Resource<Mutability = Mutable>
+    T: Component<Mutability = Mutable>
         + Clone
         + Default
         + Serialize
@@ -57,11 +65,23 @@ where
         + 'static,
 {
     fn build(&self, app: &mut App) {
+        let world = app.world_mut();
+        if let Some(entity) = world
+            .query_filtered::<Entity, With<DocumentStoreState<T>>>()
+            .iter(world)
+            .next()
+        {
+            world.entity_mut(entity).insert(self.config.clone());
+        } else {
+            world.spawn((
+                Name::new(format!("Document {}", std::any::type_name::<T>())),
+                T::default(),
+                self.config.clone(),
+                DocumentStoreState::<T>::default(),
+                DocumentRuntime::<T>::default(),
+            ));
+        }
         app.init_resource::<StoreTicketClock>()
-            .init_resource::<T>()
-            .init_resource::<DocumentStoreConfig<T>>()
-            .init_resource::<DocumentStoreState<T>>()
-            .init_resource::<DocumentRuntime<T>>()
             .add_message::<DocumentLoaded<T>>()
             .add_message::<DocumentSaved<T>>()
             .add_message::<DocumentRecovered<T>>()

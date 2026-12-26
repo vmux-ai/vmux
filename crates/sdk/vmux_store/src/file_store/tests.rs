@@ -196,7 +196,9 @@ fn two_codecs_on_the_same_path_serialize_within_the_same_frame() {
     app.update();
     assert_eq!(
         app.world()
-            .resource::<super::types::ActiveStorePaths>()
+            .iter_entities()
+            .find_map(|entity| entity.get::<super::types::ActiveStorePaths>())
+            .unwrap()
             .0
             .len(),
         1
@@ -208,7 +210,9 @@ fn two_codecs_on_the_same_path_serialize_within_the_same_frame() {
     assert_eq!(loaded[0].result, Ok("first".to_string()));
     assert!(
         app.world()
-            .resource::<super::types::ActiveStorePaths>()
+            .iter_entities()
+            .find_map(|entity| entity.get::<super::types::ActiveStorePaths>())
+            .unwrap()
             .0
             .is_empty()
     );

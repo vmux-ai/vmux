@@ -26,7 +26,7 @@ pub(super) struct DocumentSyncPlugin<T>(PhantomData<fn() -> T>);
 
 impl<T> Plugin for DocumentSyncPlugin<T>
 where
-    T: Resource + Clone + Default + Serialize + DeserializeOwned + Send + Sync + 'static,
+    T: Component + Clone + Default + Serialize + DeserializeOwned + Send + Sync + 'static,
 {
     fn build(&self, app: &mut App) {
         app.add_observer(on_write_request::<T>)
@@ -51,15 +51,20 @@ where
 }
 
 fn flush_prior_path<T>(
-    config: Res<DocumentStoreConfig<T>>,
-    document: Res<T>,
-    state: Res<DocumentStoreState<T>>,
-    mut runtime: ResMut<DocumentRuntime<T>>,
-    mut owners: Query<(&mut State, &StoreScope)>,
+    mut docs: Query<(
+        &DocumentStoreConfig<T>,
+        Ref<T>,
+        &DocumentStoreState<T>,
+        &mut DocumentRuntime<T>,
+    )>,
+    mut owners: Query<(&mut State, &StoreScope), Without<DocumentStoreState<T>>>,
     mut commands: Commands,
 ) where
-    T: Resource + Serialize + Send + Sync + 'static,
+    T: Component + Serialize + Send + Sync + 'static,
 {
+    let Ok((config, document, state, mut runtime)) = docs.single_mut() else {
+        return;
+    };
     if config.path == state.active_path {
         return;
     }
@@ -85,7 +90,7 @@ fn flush_prior_path<T>(
             .max(auto_state.saving.unwrap_or_default())
             .saturating_add(1)
     });
-    if let Ok(spec) = DocumentWriteSpec::try_from((old_path.clone(), &*config, &*document)) {
+    if let Ok(spec) = DocumentWriteSpec::try_from((old_path.clone(), config, &*document)) {
         let canonical = PathBuf::from(PathIdentity::resolve(old_path));
         runtime.next_order = runtime.next_order.saturating_add(1);
         commands.spawn((
@@ -103,16 +108,24 @@ fn flush_prior_path<T>(
 }
 
 fn apply_path<T>(
-    config: Res<DocumentStoreConfig<T>>,
-    document: Res<T>,
-    mut state: ResMut<DocumentStoreState<T>>,
-    mut runtime: ResMut<DocumentRuntime<T>>,
+    mut docs: Query<(
+        &DocumentStoreConfig<T>,
+        Ref<T>,
+        &mut DocumentStoreState<T>,
+        &mut DocumentRuntime<T>,
+    )>,
     mut ticket_clock: ResMut<StoreTicketClock>,
-    mut owners: Query<(&mut StorePath, &mut AutoSavePolicy, &mut State)>,
+    mut owners: Query<
+        (&mut StorePath, &mut AutoSavePolicy, &mut State),
+        Without<DocumentStoreState<T>>,
+    >,
     mut commands: Commands,
 ) where
-    T: Resource + Clone + Default + Serialize + DeserializeOwned + Send + Sync + 'static,
+    T: Component + Clone + Default + Serialize + DeserializeOwned + Send + Sync + 'static,
 {
+    let Ok((config, document, mut state, mut runtime)) = docs.single_mut() else {
+        return;
+    };
     if config.path == state.active_path {
         return;
     }
@@ -191,13 +204,15 @@ fn apply_path<T>(
 }
 
 fn apply_policy<T>(
-    config: Res<DocumentStoreConfig<T>>,
-    state: Res<DocumentStoreState<T>>,
-    mut owners: Query<&mut AutoSavePolicy>,
+    docs: Query<(Ref<DocumentStoreConfig<T>>, &DocumentStoreState<T>)>,
+    mut owners: Query<&mut AutoSavePolicy, Without<DocumentStoreState<T>>>,
     mut commands: Commands,
 ) where
     T: Send + Sync + 'static,
 {
+    let Ok((config, state)) = docs.single() else {
+        return;
+    };
     if !config.is_changed() {
         return;
     }
@@ -216,10 +231,12 @@ fn apply_policy<T>(
 
 fn handle_reload<T>(
     mut requests: MessageReader<DocumentReloadRequest<T>>,
-    config: Res<DocumentStoreConfig<T>>,
-    mut state: ResMut<DocumentStoreState<T>>,
-    mut runtime: ResMut<DocumentRuntime<T>>,
-    mut owners: Query<(&StoreScope, &mut State)>,
+    mut docs: Query<(
+        &DocumentStoreConfig<T>,
+        &mut DocumentStoreState<T>,
+        &mut DocumentRuntime<T>,
+    )>,
+    mut owners: Query<(&StoreScope, &mut State), Without<DocumentStoreState<T>>>,
     mut loaded: MessageWriter<DocumentLoaded<T>>,
     mut commands: Commands,
 ) where
@@ -228,6 +245,9 @@ fn handle_reload<T>(
     if requests.read().count() == 0 {
         return;
     }
+    let Ok((config, mut state, mut runtime)) = docs.single_mut() else {
+        return;
+    };
     let Some(path) = config.path.clone() else {
         loaded.write(DocumentLoaded {
             path: PathBuf::new(),
@@ -269,19 +289,24 @@ fn handle_reload<T>(
 
 fn handle_flush<T>(
     mut requests: MessageReader<DocumentFlushRequest<T>>,
-    config: Res<DocumentStoreConfig<T>>,
-    document: Res<T>,
-    mut state: ResMut<DocumentStoreState<T>>,
-    mut runtime: ResMut<DocumentRuntime<T>>,
-    mut owners: Query<(&StoreScope, &mut State)>,
+    mut docs: Query<(
+        &DocumentStoreConfig<T>,
+        Ref<T>,
+        &mut DocumentStoreState<T>,
+        &mut DocumentRuntime<T>,
+    )>,
+    mut owners: Query<(&StoreScope, &mut State), Without<DocumentStoreState<T>>>,
     mut saved: MessageWriter<DocumentSaved<T>>,
     mut commands: Commands,
 ) where
-    T: Resource + Serialize + Send + Sync + 'static,
+    T: Component + Serialize + Send + Sync + 'static,
 {
     if requests.read().count() == 0 {
         return;
     }
+    let Ok((config, document, mut state, mut runtime)) = docs.single_mut() else {
+        return;
+    };
     let Some(path) = config.path.clone() else {
         saved.write(DocumentSaved {
             path: PathBuf::new(),
@@ -308,7 +333,7 @@ fn handle_flush<T>(
             .max(auto_state.saving.unwrap_or_default())
             .saturating_add(1)
     });
-    let spec = match DocumentWriteSpec::try_from((path.clone(), &*config, &*document)) {
+    let spec = match DocumentWriteSpec::try_from((path.clone(), config, &*document)) {
         Ok(spec) => spec,
         Err(err) => {
             state.last_error = Some(err.clone());
@@ -341,14 +366,19 @@ fn handle_flush<T>(
 }
 
 fn track_changes<T>(
-    config: Res<DocumentStoreConfig<T>>,
-    document: Res<T>,
-    mut state: ResMut<DocumentStoreState<T>>,
-    mut runtime: ResMut<DocumentRuntime<T>>,
+    mut docs: Query<(
+        &DocumentStoreConfig<T>,
+        Ref<T>,
+        &mut DocumentStoreState<T>,
+        &mut DocumentRuntime<T>,
+    )>,
     mut commands: Commands,
 ) where
-    T: Resource + Send + Sync + 'static,
+    T: Component + Send + Sync + 'static,
 {
+    let Ok((config, document, mut state, mut runtime)) = docs.single_mut() else {
+        return;
+    };
     if !config.auto_save_on_change || state.phase != DocumentStorePhase::Ready {
         return;
     }
@@ -363,16 +393,21 @@ fn track_changes<T>(
 
 fn on_write_request<T>(
     request: On<StoreWriteRequest<DocumentStoreState<T>>>,
-    config: Res<DocumentStoreConfig<T>>,
-    document: Res<T>,
-    mut state: ResMut<DocumentStoreState<T>>,
-    mut runtime: ResMut<DocumentRuntime<T>>,
-    scopes: Query<&StoreScope>,
+    mut docs: Query<(
+        &DocumentStoreConfig<T>,
+        &T,
+        &mut DocumentStoreState<T>,
+        &mut DocumentRuntime<T>,
+    )>,
+    scopes: Query<&StoreScope, Without<DocumentStoreState<T>>>,
     mut saved: MessageWriter<DocumentSaved<T>>,
     mut commands: Commands,
 ) where
-    T: Resource + Serialize + Send + Sync + 'static,
+    T: Component + Serialize + Send + Sync + 'static,
 {
+    let Ok((config, document, mut state, mut runtime)) = docs.single_mut() else {
+        return;
+    };
     let Ok(scope) = scopes.get(request.entity) else {
         commands.trigger(StoreWriteResult::<DocumentStoreState<T>>::err(
             request.entity,
@@ -381,7 +416,7 @@ fn on_write_request<T>(
         ));
         return;
     };
-    let spec = match DocumentWriteSpec::try_from((request.path.clone(), &*config, &*document)) {
+    let spec = match DocumentWriteSpec::try_from((request.path.clone(), config, document)) {
         Ok(spec) => spec,
         Err(err) => {
             state.last_error = Some(err.clone());

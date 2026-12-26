@@ -8,7 +8,7 @@ use bevy_ecs::query::QueryData;
 use bevy_tasks::{IoTaskPool, Task};
 use serde::{Deserialize, Serialize};
 use vmux_ecs::store::{
-    DocumentFormat, DocumentLoaded, DocumentSaved, DocumentStoreConfig, DocumentStorePlugin,
+    DocumentFormat, DocumentLoaded, DocumentPlugin, DocumentSaved, DocumentStoreConfig,
     DocumentStoreSet,
 };
 use vmux_ecs::time::{Clock, Deadline, DeadlinePlugin};
@@ -29,7 +29,7 @@ mod logs;
 
 struct InventoryPollDeadline;
 
-#[derive(Resource, Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Component, Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 struct CachedInventoryDocument {
     version: u32,
     containers: Vec<DockerContainer>,
@@ -50,24 +50,23 @@ impl Plugin for InventoryPlugin {
     fn build(&self, app: &mut App) {
         app.add_plugins((
             DeadlinePlugin::<InventoryPollDeadline>::default(),
-            DocumentStorePlugin::<CachedInventoryDocument>::default(),
+            DocumentPlugin::<CachedInventoryDocument>::new(DocumentStoreConfig {
+                format: DocumentFormat::Json,
+                pretty: false,
+                trailing_newline: false,
+                schema_version: Some(1),
+                debounce: Duration::ZERO,
+                periodic: None,
+                max_bytes: Host::MAX_CACHE_BYTES,
+                recover_corrupt: false,
+                skip_unchanged_writes: true,
+                ..Default::default()
+            }),
             UiIpcEventPlugin::<ContainerChangeOperationRequests>::default(),
             UiIpcEventPlugin::<(ContainerInspectRequest,)>::default(),
             InventoryControlPlugin,
             ContainerLogsPlugin,
         ))
-        .insert_resource(DocumentStoreConfig::<CachedInventoryDocument> {
-            format: DocumentFormat::Json,
-            pretty: false,
-            trailing_newline: false,
-            schema_version: Some(1),
-            debounce: Duration::ZERO,
-            periodic: None,
-            max_bytes: Host::MAX_CACHE_BYTES,
-            recover_corrupt: false,
-            skip_unchanged_writes: true,
-            ..Default::default()
-        })
         .configure_sets(
             Update,
             (InventorySet::Sync, InventorySet::Logs)
@@ -196,13 +195,16 @@ pub(crate) struct Output {
 
 fn apply_cached(
     mut loaded: MessageReader<DocumentLoaded<CachedInventoryDocument>>,
-    cache: Res<CachedInventoryDocument>,
+    caches: Query<&CachedInventoryDocument>,
     mut engines: Query<(Entity, &Settings, &mut Inventory, &mut NextPoll), With<EngineView>>,
     entries: Query<(Entity, &Id, &ChildOf), With<Entry>>,
     clock: Option<Res<Clock>>,
     wake: Option<Res<JobWake>>,
     mut commands: Commands,
 ) {
+    let Ok(cache) = caches.single() else {
+        return;
+    };
     let now = clock
         .as_deref()
         .map_or_else(Instant::now, |clock| clock.now());
@@ -290,11 +292,14 @@ fn begin(
         ),
         With<EngineView>,
     >,
-    mut cache_config: ResMut<DocumentStoreConfig<CachedInventoryDocument>>,
+    mut cache_configs: Query<&mut DocumentStoreConfig<CachedInventoryDocument>>,
     clock: Option<Res<Clock>>,
     wake: Option<Res<JobWake>>,
     mut commands: Commands,
 ) {
+    let Ok(mut cache_config) = cache_configs.single_mut() else {
+        return;
+    };
     let now = clock
         .as_deref()
         .map_or_else(Instant::now, |clock| clock.now());
@@ -347,11 +352,14 @@ fn poll(
         With<EngineView>,
     >,
     entries: Query<(Entity, &Id, &ChildOf), With<Entry>>,
-    mut cache: ResMut<CachedInventoryDocument>,
+    mut caches: Query<&mut CachedInventoryDocument>,
     clock: Option<Res<Clock>>,
     wake: Option<Res<JobWake>>,
     mut commands: Commands,
 ) {
+    let Ok(mut cache) = caches.single_mut() else {
+        return;
+    };
     let now = clock
         .as_deref()
         .map_or_else(Instant::now, |clock| clock.now());

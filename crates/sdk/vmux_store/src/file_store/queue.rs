@@ -103,11 +103,14 @@ fn release_scope<S: FileStoreCodec>(
 fn admit_loads<S: FileStoreCodec>(
     mut requests: MessageReader<FileLoadRequest<S>>,
     roots: Query<(Entity, &StorePath, &StoreScope)>,
-    mut order: ResMut<QueueOrder<S>>,
+    mut orders: Query<&mut QueueOrder<S>>,
     mut results: MessageWriter<FileLoadResult<S>>,
     wake: Option<Res<TaskWake>>,
     mut commands: Commands,
 ) {
+    let Ok(mut order) = orders.single_mut() else {
+        return;
+    };
     for request in requests.read() {
         let ticket = &request.ticket;
         if !roots
@@ -146,11 +149,14 @@ fn admit_loads<S: FileStoreCodec>(
 fn admit_saves<S: FileStoreCodec>(
     mut requests: MessageReader<FileSaveRequest<S>>,
     roots: Query<(Entity, &StorePath, &StoreScope)>,
-    mut order: ResMut<QueueOrder<S>>,
+    mut orders: Query<&mut QueueOrder<S>>,
     mut results: MessageWriter<FileSaveResult<S>>,
     wake: Option<Res<TaskWake>>,
     mut commands: Commands,
 ) {
+    let Ok(mut order) = orders.single_mut() else {
+        return;
+    };
     for request in requests.read() {
         let ticket = &request.ticket;
         if !roots
@@ -251,10 +257,16 @@ impl<S: FileStoreCodec> Command for DispatchQueuedLoad<S> {
             }
             return;
         }
+        let Some(active_entity) = world
+            .query_filtered::<Entity, With<ActiveStorePaths>>()
+            .iter(world)
+            .next()
+        else {
+            return;
+        };
         if !world
-            .resource_mut::<ActiveStorePaths>()
-            .0
-            .insert(canonical.clone())
+            .get_mut::<ActiveStorePaths>(active_entity)
+            .is_some_and(|mut active| active.0.insert(canonical.clone()))
         {
             return;
         }
@@ -271,11 +283,8 @@ impl<S: FileStoreCodec> Command for DispatchQueuedLoad<S> {
                         .map_err(|error| error.to_string())
                 }),
             ));
-        } else {
-            world
-                .resource_mut::<ActiveStorePaths>()
-                .0
-                .remove(&canonical);
+        } else if let Some(mut active) = world.get_mut::<ActiveStorePaths>(active_entity) {
+            active.0.remove(&canonical);
         }
     }
 }
@@ -321,10 +330,16 @@ impl<S: FileStoreCodec> Command for DispatchQueuedSave<S> {
             }
             return;
         }
+        let Some(active_entity) = world
+            .query_filtered::<Entity, With<ActiveStorePaths>>()
+            .iter(world)
+            .next()
+        else {
+            return;
+        };
         if !world
-            .resource_mut::<ActiveStorePaths>()
-            .0
-            .insert(canonical.clone())
+            .get_mut::<ActiveStorePaths>(active_entity)
+            .is_some_and(|mut active| active.0.insert(canonical.clone()))
         {
             return;
         }
@@ -342,11 +357,8 @@ impl<S: FileStoreCodec> Command for DispatchQueuedSave<S> {
                         .map_err(|error| error.to_string())
                 }),
             ));
-        } else {
-            world
-                .resource_mut::<ActiveStorePaths>()
-                .0
-                .remove(&canonical);
+        } else if let Some(mut active) = world.get_mut::<ActiveStorePaths>(active_entity) {
+            active.0.remove(&canonical);
         }
     }
 }
@@ -365,11 +377,14 @@ fn collect_loads<S: FileStoreCodec>(
             Added<TaskError<LoadedSnapshot<S>>>,
         )>,
     >,
-    mut active: ResMut<ActiveStorePaths>,
+    mut active_paths: Query<&mut ActiveStorePaths>,
     wake: Option<Res<TaskWake>>,
     mut results: MessageWriter<FileLoadResult<S>>,
     mut commands: Commands,
 ) {
+    let Ok(mut active) = active_paths.single_mut() else {
+        return;
+    };
     let mut emitted = false;
     for (entity, canonical, load, snapshot, error) in &completed {
         let result = match (snapshot, error) {
@@ -401,11 +416,14 @@ fn collect_saves<S: FileStoreCodec>(
         ),
         Or<(Added<SavedSnapshot<S>>, Added<TaskError<SavedSnapshot<S>>>)>,
     >,
-    mut active: ResMut<ActiveStorePaths>,
+    mut active_paths: Query<&mut ActiveStorePaths>,
     wake: Option<Res<TaskWake>>,
     mut results: MessageWriter<FileSaveResult<S>>,
     mut commands: Commands,
 ) {
+    let Ok(mut active) = active_paths.single_mut() else {
+        return;
+    };
     let mut emitted = false;
     for (entity, canonical, save, saved, error) in &completed {
         let result = match (saved, error) {

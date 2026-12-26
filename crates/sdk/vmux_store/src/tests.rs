@@ -589,3 +589,31 @@ fn flush_on_exit_flushes_dirty_edit_made_while_async_save_is_in_flight() {
     assert!(writes[1].2 > first_rev);
     assert!(app.world().get::<State>(store).unwrap().dirty.is_none());
 }
+
+#[test]
+fn store_plugin_composes_schema_and_autosave_and_raw_reexports_plumbing() {
+    let clock = Clock::fake(1_700_000_000_000);
+    let mut app = App::new();
+    app.insert_resource(clock)
+        .init_resource::<RecordedWrites>()
+        .add_plugins(StorePlugin::<NoteStore>::default())
+        .add_observer(record_note_write);
+
+    let types = app
+        .world()
+        .iter_entities()
+        .find_map(|entity| entity.get::<raw::Types<NoteStore>>())
+        .expect("Types<NoteStore> component");
+    assert!(types.filter.is_allowed::<Note>());
+    assert!(types.filter.is_allowed::<NoteBody>());
+
+    app.world_mut().spawn((
+        raw::AutoSave::<NoteStore>::default(),
+        raw::StorePath::new("/tmp/store-plugin-notes.ron"),
+        raw::AutoSavePolicy::immediate(),
+    ));
+    app.world_mut()
+        .spawn((Note, NoteBody("via-store-plugin".into())));
+    app.update();
+    assert_eq!(app.world().resource::<RecordedWrites>().0.len(), 1);
+}

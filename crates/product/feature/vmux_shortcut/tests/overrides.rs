@@ -99,9 +99,11 @@ impl OverridesFixture {
         .add_observer(record_published);
 
         if let Some(path) = store_path {
-            let mut config = app
-                .world_mut()
-                .resource_mut::<DocumentStoreConfig<ShortcutOverridesDocument>>();
+            let world = app.world_mut();
+            let mut config = world
+                .query::<&mut DocumentStoreConfig<ShortcutOverridesDocument>>()
+                .single_mut(world)
+                .unwrap();
             config.path = Some(path);
             config.debounce = Duration::ZERO;
         }
@@ -162,9 +164,11 @@ impl OverridesFixture {
         .add_observer(record_published);
 
         if let Some(path) = store_path {
-            let mut config = app
-                .world_mut()
-                .resource_mut::<DocumentStoreConfig<ShortcutOverridesDocument>>();
+            let world = app.world_mut();
+            let mut config = world
+                .query::<&mut DocumentStoreConfig<ShortcutOverridesDocument>>()
+                .single_mut(world)
+                .unwrap();
             config.path = Some(path);
             config.debounce = Duration::ZERO;
         }
@@ -219,23 +223,25 @@ impl OverridesFixture {
         panic!("timed out waiting for document store condition");
     }
 
+    fn doc_state(world: &World) -> &DocumentStoreState<ShortcutOverridesDocument> {
+        world
+            .iter_entities()
+            .find_map(|entity| entity.get::<DocumentStoreState<ShortcutOverridesDocument>>())
+            .expect("DocumentStoreState<ShortcutOverridesDocument>")
+    }
+
     fn wait_ready(app: &mut App) {
         Self::wait_until(app, |world| {
-            world
-                .resource::<DocumentStoreState<ShortcutOverridesDocument>>()
-                .phase
-                == DocumentStorePhase::Ready
+            Self::doc_state(world).phase == DocumentStorePhase::Ready
         });
     }
 
     fn wait_saved(app: &mut App, previous_revision: u64) -> u64 {
         Self::wait_until(app, |world| {
-            let state = world.resource::<DocumentStoreState<ShortcutOverridesDocument>>();
+            let state = Self::doc_state(world);
             !state.dirty && !state.saving && state.saved_revision > previous_revision
         });
-        app.world()
-            .resource::<DocumentStoreState<ShortcutOverridesDocument>>()
-            .saved_revision
+        Self::doc_state(app.world()).saved_revision
     }
 
     fn latest_state(app: &App, page: Entity) -> ShortcutUiState {
@@ -353,9 +359,7 @@ fn corrupt_overrides_file_recovers_with_backup_and_keeps_defaults() {
     OverridesFixture::wait_ready(&mut app);
     app.update();
 
-    let store_state = app
-        .world()
-        .resource::<DocumentStoreState<ShortcutOverridesDocument>>();
+    let store_state = OverridesFixture::doc_state(app.world());
     let backup = store_state
         .last_backup
         .as_ref()

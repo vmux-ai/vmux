@@ -423,9 +423,12 @@ pub(super) struct OfferedBookmarkDefaults {
 
 fn write_snapshot(
     request: On<StoreWriteRequest<BookmarkStore>>,
-    types: Res<Types<BookmarkStore>>,
+    types: Query<&Types<BookmarkStore>>,
     mut commands: Commands,
 ) {
+    let Ok(types) = types.single() else {
+        return;
+    };
     if SessionEnvironment::is_test() {
         commands.trigger(StoreWriteResult::<BookmarkStore>::ok(
             request.entity,

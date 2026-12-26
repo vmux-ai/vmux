@@ -4,7 +4,7 @@ use bevy_app::{App, Plugin, Update};
 use bevy_ecs::prelude::*;
 use serde::{Deserialize, Serialize};
 
-use crate::document::{DocumentStorePlugin, DocumentStoreSet};
+use crate::document::{DocumentPlugin, DocumentStoreSet};
 
 const MIN_SPLIT_RATIO: f32 = 0.05;
 const MAX_SPLIT_RATIO: f32 = 0.95;
@@ -24,7 +24,7 @@ impl Plugin for PageViewPrefsPlugin {
             return;
         }
         app.insert_resource(PageViewPrefsInstalled)
-            .add_plugins(DocumentStorePlugin::<PageViewPrefs>::default())
+            .add_plugins(DocumentPlugin::<PageViewPrefs>::default())
             .add_message::<SetSortOrder>()
             .add_message::<SetViewDensity>()
             .add_message::<ToggleColumnVisibility>()
@@ -70,7 +70,7 @@ pub struct ViewPreference {
     pub active_filter: Option<String>,
 }
 
-#[derive(Resource, Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[derive(Component, Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 pub struct PageViewPrefs {
     pub views: BTreeMap<String, ViewPreference>,
 }
@@ -119,9 +119,12 @@ pub struct PageViewPrefsChanged {
 
 fn set_sort_order(
     mut requests: MessageReader<SetSortOrder>,
-    mut prefs: ResMut<PageViewPrefs>,
+    mut prefs_query: Query<&mut PageViewPrefs>,
     mut changed: MessageWriter<PageViewPrefsChanged>,
 ) {
+    let Ok(mut prefs) = prefs_query.single_mut() else {
+        return;
+    };
     for request in requests.read() {
         let normalized_field = request
             .field
@@ -147,9 +150,12 @@ fn set_sort_order(
 
 fn set_density(
     mut requests: MessageReader<SetViewDensity>,
-    mut prefs: ResMut<PageViewPrefs>,
+    mut prefs_query: Query<&mut PageViewPrefs>,
     mut changed: MessageWriter<PageViewPrefsChanged>,
 ) {
+    let Ok(mut prefs) = prefs_query.single_mut() else {
+        return;
+    };
     for request in requests.read() {
         let unchanged = prefs
             .views
@@ -168,9 +174,12 @@ fn set_density(
 
 fn toggle_column_visibility(
     mut requests: MessageReader<ToggleColumnVisibility>,
-    mut prefs: ResMut<PageViewPrefs>,
+    mut prefs_query: Query<&mut PageViewPrefs>,
     mut changed: MessageWriter<PageViewPrefsChanged>,
 ) {
+    let Ok(mut prefs) = prefs_query.single_mut() else {
+        return;
+    };
     for request in requests.read() {
         let column = request.column.trim();
         if column.is_empty() {
@@ -202,9 +211,12 @@ fn toggle_column_visibility(
 
 fn set_split_ratio(
     mut requests: MessageReader<SetSplitRatio>,
-    mut prefs: ResMut<PageViewPrefs>,
+    mut prefs_query: Query<&mut PageViewPrefs>,
     mut changed: MessageWriter<PageViewPrefsChanged>,
 ) {
+    let Ok(mut prefs) = prefs_query.single_mut() else {
+        return;
+    };
     for request in requests.read() {
         let clamped = match request.ratio {
             Some(value) if value.is_finite() => Some(value.clamp(MIN_SPLIT_RATIO, MAX_SPLIT_RATIO)),
@@ -228,9 +240,12 @@ fn set_split_ratio(
 
 fn set_filter(
     mut requests: MessageReader<SetViewFilter>,
-    mut prefs: ResMut<PageViewPrefs>,
+    mut prefs_query: Query<&mut PageViewPrefs>,
     mut changed: MessageWriter<PageViewPrefsChanged>,
 ) {
+    let Ok(mut prefs) = prefs_query.single_mut() else {
+        return;
+    };
     for request in requests.read() {
         let normalized = request
             .filter
@@ -255,9 +270,12 @@ fn set_filter(
 
 fn reset(
     mut requests: MessageReader<ResetViewPrefs>,
-    mut prefs: ResMut<PageViewPrefs>,
+    mut prefs_query: Query<&mut PageViewPrefs>,
     mut changed: MessageWriter<PageViewPrefsChanged>,
 ) {
+    let Ok(mut prefs) = prefs_query.single_mut() else {
+        return;
+    };
     for request in requests.read() {
         match request.view_id.as_ref() {
             Some(view_id) => {
@@ -292,14 +310,32 @@ mod tests {
             bevy_app::TaskPoolPlugin::default(),
             PageViewPrefsPlugin,
             PageViewPrefsPlugin,
-        ))
-        .insert_resource(DocumentStoreConfig::<PageViewPrefs> {
+        ));
+        let world = app.world_mut();
+        *world
+            .query::<&mut DocumentStoreConfig<PageViewPrefs>>()
+            .single_mut(world)
+            .unwrap() = DocumentStoreConfig::<PageViewPrefs> {
             path: Some(path),
             debounce: Duration::from_millis(50),
             periodic: None,
             ..Default::default()
-        });
+        };
         app
+    }
+
+    fn doc_state(world: &World) -> &DocumentStoreState<PageViewPrefs> {
+        world
+            .iter_entities()
+            .find_map(|entity| entity.get::<DocumentStoreState<PageViewPrefs>>())
+            .expect("DocumentStoreState<PageViewPrefs>")
+    }
+
+    fn prefs(world: &World) -> &PageViewPrefs {
+        world
+            .iter_entities()
+            .find_map(|entity| entity.get::<PageViewPrefs>())
+            .expect("PageViewPrefs")
     }
 
     fn pump_until(app: &mut App, predicate: impl Fn(&World) -> bool) {
@@ -320,7 +356,7 @@ mod tests {
 
         let mut app = prefs_app(path.clone());
         pump_until(&mut app, |world| {
-            world.resource::<DocumentStoreState<PageViewPrefs>>().phase == DocumentStorePhase::Ready
+            doc_state(world).phase == DocumentStorePhase::Ready
         });
 
         app.world_mut().write_message(SetSortOrder {
@@ -347,12 +383,8 @@ mod tests {
         });
         app.update();
 
-        assert!(
-            app.world()
-                .resource::<DocumentStoreState<PageViewPrefs>>()
-                .dirty
-        );
-        let view = &app.world().resource::<PageViewPrefs>().views["tasks"];
+        assert!(doc_state(app.world()).dirty);
+        let view = &prefs(app.world()).views["tasks"];
         assert_eq!(view.sort_field.as_deref(), Some("priority"));
         assert!(view.sort_descending);
         assert_eq!(view.density, ViewDensity::Compact);
@@ -363,17 +395,17 @@ mod tests {
         app.world_mut()
             .write_message(DocumentFlushRequest::<PageViewPrefs>::default());
         pump_until(&mut app, |world| {
-            let state = world.resource::<DocumentStoreState<PageViewPrefs>>();
+            let state = doc_state(world);
             !state.saving && !state.dirty && state.saved_revision > 0
         });
         assert!(path.exists());
 
         let mut reloaded = prefs_app(path);
         pump_until(&mut reloaded, |world| {
-            world.resource::<DocumentStoreState<PageViewPrefs>>().phase == DocumentStorePhase::Ready
+            doc_state(world).phase == DocumentStorePhase::Ready
         });
 
-        let restored = &reloaded.world().resource::<PageViewPrefs>().views["tasks"];
+        let restored = &prefs(reloaded.world()).views["tasks"];
         assert_eq!(restored.sort_field.as_deref(), Some("priority"));
         assert!(restored.sort_descending);
         assert_eq!(restored.density, ViewDensity::Compact);
@@ -396,7 +428,7 @@ mod tests {
         });
         reloaded.update();
 
-        let updated = &reloaded.world().resource::<PageViewPrefs>().views["tasks"];
+        let updated = &prefs(reloaded.world()).views["tasks"];
         assert!(!updated.hidden_columns.contains("cycle"));
         assert_eq!(updated.split_ratio, Some(MAX_SPLIT_RATIO));
         assert_eq!(updated.active_filter, None);
@@ -405,12 +437,6 @@ mod tests {
             view_id: Some("tasks".into()),
         });
         reloaded.update();
-        assert!(
-            reloaded
-                .world()
-                .resource::<PageViewPrefs>()
-                .views
-                .is_empty()
-        );
+        assert!(prefs(reloaded.world()).views.is_empty());
     }
 }

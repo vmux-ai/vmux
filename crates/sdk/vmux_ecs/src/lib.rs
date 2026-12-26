@@ -130,8 +130,8 @@ pub use shutdown::{
 pub use status::{Busy, Failure, Loading, Progress, Ready, Retired, StatusPlugin};
 #[cfg(feature = "store")]
 pub use store::{
-    AutoSave, AutoSavePaused, AutoSavePlugin, AutoSavePolicy, AutoSaveSet, SchemaPlugin, StorePath,
-    StoreWriteRequest, StoreWriteResult,
+    AutoSave, AutoSavePaused, AutoSavePlugin, AutoSavePolicy, AutoSaveSet, DocumentPlugin,
+    SchemaPlugin, StorePath, StorePlugin, StoreWriteRequest, StoreWriteResult,
 };
 pub use timestamp::{
     ActivateRequest, ArchiveRequest, ArchivedAt, CreatedAt, ExpiresAt, ExpiresAtOps,
@@ -253,17 +253,18 @@ pub mod store {
         WorkspaceRestore, WorkspaceRestoreValidator, WorkspaceSaveRequest, WorkspaceStore,
         WorkspaceStoreValidator, WorkspaceStoreValidators, WorkspaceStored, WorkspaceStoredPlugin,
     };
+    pub use vmux_store::raw;
     pub use vmux_store::{
         App, AutoSave, AutoSavePaused, AutoSavePlugin, AutoSavePolicy, AutoSaveSet, Dirty,
-        DocumentFlushRequest, DocumentFormat, DocumentLoaded, DocumentRecovered,
+        DocumentFlushRequest, DocumentFormat, DocumentLoaded, DocumentPlugin, DocumentRecovered,
         DocumentReloadRequest, DocumentSaved, DocumentStoreConfig, DocumentStoreError,
-        DocumentStorePhase, DocumentStorePlugin, DocumentStoreSet, DocumentStoreState,
-        DocumentWriteMode, FileLoadRequest, FileLoadResult, FileSaveRequest, FileSaveResult,
-        FileStoreCodec, FileStoreError, FileStorePlugin, FileStoreSet, PageViewPrefs,
-        PageViewPrefsChanged, PageViewPrefsPlugin, PageViewPrefsSet, Phase, ReflectStoreValidator,
-        RegisterDomainPlugin, ResetViewPrefs, RestoreValidationError, RestoreValidator,
-        RestoreValidatorKind, RestoreValidatorOps, Save, Schema, SchemaPlugin, SetSortOrder,
-        SetSplitRatio, SetViewDensity, SetViewFilter, State, StoreDomain, StorePath, StoreScope,
+        DocumentStorePhase, DocumentStoreSet, DocumentStoreState, DocumentWriteMode,
+        FileLoadRequest, FileLoadResult, FileSaveRequest, FileSaveResult, FileStoreCodec,
+        FileStoreError, FileStorePlugin, FileStoreSet, PageViewPrefs, PageViewPrefsChanged,
+        PageViewPrefsPlugin, PageViewPrefsSet, Phase, ReflectStoreValidator, RegisterDomainPlugin,
+        ResetViewPrefs, RestoreValidationError, RestoreValidator, RestoreValidatorKind,
+        RestoreValidatorOps, Save, Schema, SchemaPlugin, SetSortOrder, SetSplitRatio,
+        SetViewDensity, SetViewFilter, State, StoreDomain, StorePath, StorePlugin, StoreScope,
         StoreTicket, StoreTicketClock, StoreValidator, StoreValidatorPlugin, StoreValidators,
         StoreWriteRequest, StoreWriteResult, ToggleColumnVisibility, TrackDomainPlugin,
         TypeRegistry, Types, ViewDensity, ViewPreference, With, WorldFilter,

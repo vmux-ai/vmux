@@ -5,19 +5,19 @@ use std::path::PathBuf;
 use bevy_app::{App, Plugin, Update};
 use bevy_ecs::prelude::{
     Commands, Component, Entity, IntoScheduleConfigs, Message, MessageReader, MessageWriter, Name,
-    Query, Res, ResMut, Resource, Single, With,
+    Query, Single, With,
 };
 use serde::{Deserialize, Serialize};
 use vmux_ecs::store::{
-    DocumentFlushRequest, DocumentFormat, DocumentLoaded, DocumentReloadRequest, DocumentSaved,
-    DocumentStoreConfig, DocumentStorePlugin, DocumentStoreSet,
+    DocumentFlushRequest, DocumentFormat, DocumentLoaded, DocumentPlugin, DocumentReloadRequest,
+    DocumentSaved, DocumentStoreConfig, DocumentStoreSet,
 };
 
 const DEFAULT_MIN_WIDTH: u32 = 320;
 const DEFAULT_MIN_HEIGHT: u32 = 240;
 const MAX_STATE_BYTES: u64 = 1024 * 1024;
 
-#[derive(Resource, Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Component, Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(transparent)]
 struct WindowStateDocument(BTreeMap<String, PersistedWindowGeometry>);
 
@@ -26,8 +26,8 @@ pub struct WindowStatePlugin;
 
 impl Plugin for WindowStatePlugin {
     fn build(&self, app: &mut App) {
-        app.add_plugins(DocumentStorePlugin::<WindowStateDocument>::default())
-            .insert_resource(DocumentStoreConfig::<WindowStateDocument> {
+        app.add_plugins(DocumentPlugin::<WindowStateDocument>::new(
+            DocumentStoreConfig {
                 format: DocumentFormat::Json,
                 pretty: true,
                 trailing_newline: false,
@@ -36,33 +36,34 @@ impl Plugin for WindowStatePlugin {
                 auto_load: false,
                 auto_save_on_change: false,
                 ..Default::default()
-            })
-            .add_message::<RecordWindowGeometryRequest>()
-            .add_message::<SaveWindowStatesRequest>()
-            .add_message::<LoadWindowStatesRequest>()
-            .add_message::<WindowStatesLoaded>()
-            .add_message::<WindowStatesSaved>()
-            .add_message::<WindowStateIoFailed>()
-            .configure_sets(
-                Update,
-                (
-                    WindowStateSet::Finish,
-                    WindowStateSet::Record,
-                    WindowStateSet::Dispatch,
-                )
-                    .chain()
-                    .after(DocumentStoreSet::Collect)
-                    .before(DocumentStoreSet::Sync),
+            },
+        ))
+        .add_message::<RecordWindowGeometryRequest>()
+        .add_message::<SaveWindowStatesRequest>()
+        .add_message::<LoadWindowStatesRequest>()
+        .add_message::<WindowStatesLoaded>()
+        .add_message::<WindowStatesSaved>()
+        .add_message::<WindowStateIoFailed>()
+        .configure_sets(
+            Update,
+            (
+                WindowStateSet::Finish,
+                WindowStateSet::Record,
+                WindowStateSet::Dispatch,
             )
-            .add_systems(
-                Update,
-                (finish_load, finish_save).in_set(WindowStateSet::Finish),
-            )
-            .add_systems(Update, record.in_set(WindowStateSet::Record))
-            .add_systems(
-                Update,
-                (dispatch_load, dispatch_save).in_set(WindowStateSet::Dispatch),
-            );
+                .chain()
+                .after(DocumentStoreSet::Collect)
+                .before(DocumentStoreSet::Sync),
+        )
+        .add_systems(
+            Update,
+            (finish_load, finish_save).in_set(WindowStateSet::Finish),
+        )
+        .add_systems(Update, record.in_set(WindowStateSet::Record))
+        .add_systems(
+            Update,
+            (dispatch_load, dispatch_save).in_set(WindowStateSet::Dispatch),
+        );
         if app
             .world_mut()
             .query_filtered::<Entity, With<WindowStateStore>>()
@@ -273,14 +274,19 @@ fn record(
 fn dispatch_save(
     mut requests: MessageReader<SaveWindowStatesRequest>,
     store: Single<&WindowStateStore>,
-    mut config: ResMut<DocumentStoreConfig<WindowStateDocument>>,
-    mut document: ResMut<WindowStateDocument>,
+    mut docs: Query<(
+        &mut DocumentStoreConfig<WindowStateDocument>,
+        &mut WindowStateDocument,
+    )>,
     mut flush: MessageWriter<DocumentFlushRequest<WindowStateDocument>>,
     mut failed: MessageWriter<WindowStateIoFailed>,
 ) {
     if requests.read().count() == 0 {
         return;
     }
+    let Ok((mut config, mut document)) = docs.single_mut() else {
+        return;
+    };
     if store.path.as_os_str().is_empty() {
         failed.write(WindowStateIoFailed {
             error: "window state store path is empty".to_string(),
@@ -294,11 +300,14 @@ fn dispatch_save(
 
 fn finish_save(
     mut events: MessageReader<DocumentSaved<WindowStateDocument>>,
-    document: Res<WindowStateDocument>,
+    docs: Query<&WindowStateDocument>,
     mut store: Single<&mut WindowStateStore>,
     mut saved: MessageWriter<WindowStatesSaved>,
     mut failed: MessageWriter<WindowStateIoFailed>,
 ) {
+    let Ok(document) = docs.single() else {
+        return;
+    };
     for event in events.read() {
         match &event.result {
             Ok(()) => {
@@ -319,13 +328,16 @@ fn finish_save(
 fn dispatch_load(
     mut requests: MessageReader<LoadWindowStatesRequest>,
     store: Single<&WindowStateStore>,
-    mut config: ResMut<DocumentStoreConfig<WindowStateDocument>>,
+    mut configs: Query<&mut DocumentStoreConfig<WindowStateDocument>>,
     mut reload: MessageWriter<DocumentReloadRequest<WindowStateDocument>>,
     mut failed: MessageWriter<WindowStateIoFailed>,
 ) {
     if requests.read().count() == 0 {
         return;
     }
+    let Ok(mut config) = configs.single_mut() else {
+        return;
+    };
     if store.path.as_os_str().is_empty() {
         failed.write(WindowStateIoFailed {
             error: "window state store path is empty".to_string(),
@@ -338,7 +350,7 @@ fn dispatch_load(
 
 fn finish_load(
     mut events: MessageReader<DocumentLoaded<WindowStateDocument>>,
-    document: Res<WindowStateDocument>,
+    docs: Query<&WindowStateDocument>,
     mut store: Single<&mut WindowStateStore>,
     work_areas: Query<&DisplayWorkArea>,
     keyed_windows: Query<(Entity, &WindowPersistenceKey)>,
@@ -346,6 +358,9 @@ fn finish_load(
     mut failed: MessageWriter<WindowStateIoFailed>,
     mut commands: Commands,
 ) {
+    let Ok(document) = docs.single() else {
+        return;
+    };
     let work_area = work_areas.iter().next().copied();
     for event in events.read() {
         if let Err(error) = &event.result {
