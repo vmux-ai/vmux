@@ -3,7 +3,7 @@
 use std::sync::Arc;
 use std::task::{Wake, Waker};
 
-use bevy_app::{App as BevyApp, AppExit, Plugin, PreUpdate};
+use bevy_app::{App as BevyApp, Plugin, PreUpdate};
 use bevy_ecs::message::{Message, MessageReader};
 use bevy_ecs::schedule::IntoScheduleConfigs;
 use bevy_ecs::system::Commands;
@@ -81,7 +81,42 @@ impl Plugin for MobilePlugin {
                 MobileTransitionPlugin,
             ))
             .add_systems(PreUpdate, install_window_wake.before(ChannelSet::BindWake))
-            .set_runner(MobileRunner::run);
+            .set_runner(|app| {
+                #[cfg(target_os = "ios")]
+                let background = {
+                    let style =
+                        unsafe { UITraitCollection::currentTraitCollection().userInterfaceStyle() };
+                    if style == UIUserInterfaceStyle::Dark {
+                        DARK_BACKGROUND
+                    } else {
+                        LIGHT_BACKGROUND
+                    }
+                };
+                #[cfg(not(target_os = "ios"))]
+                let background = LIGHT_BACKGROUND;
+                let runtime = RuntimeHandle::from_app(app);
+                let _lifecycle = LifecycleGuard::new(&runtime);
+                let event_runtime = runtime.clone();
+                let config = dioxus::mobile::Config::new()
+                    .with_background_color(background)
+                    .with_custom_event_handler(move |event, _| match event {
+                        Event::Opened { urls } => {
+                            for url in urls {
+                                if url.scheme() == "vmux" && url.host_str() == Some("pair") {
+                                    event_runtime.send(PairRequest(url.to_string()));
+                                }
+                            }
+                        }
+                        Event::Resumed => {
+                            event_runtime.send(RestartSession);
+                        }
+                        Event::MainEventsCleared => event_runtime.update(),
+                        _ => {}
+                    });
+                let mut virtual_dom = VirtualDom::new(AppBody);
+                virtual_dom.insert_any_root_context(Box::new(runtime));
+                dioxus::mobile::launch::launch_virtual_dom(virtual_dom, config)
+            });
     }
 }
 
@@ -107,57 +142,9 @@ fn install_window_wake(mut events: MessageReader<InstallWindowWake>, mut command
     }
 }
 
-struct MobileRunner(BevyApp);
-
-impl MobileRunner {
-    const LIGHT_BACKGROUND: (u8, u8, u8, u8) = (215, 215, 215, 255);
-    #[cfg(target_os = "ios")]
-    const DARK_BACKGROUND: (u8, u8, u8, u8) = (10, 10, 10, 255);
-
-    fn run(app: BevyApp) -> AppExit {
-        Self(app).launch()
-    }
-
-    fn launch(self) -> AppExit {
-        let runtime = RuntimeHandle::from_app(self.0);
-        let _lifecycle = LifecycleGuard::new(&runtime);
-        let event_runtime = runtime.clone();
-        let config = dioxus::mobile::Config::new()
-            .with_background_color(Self::webview_background())
-            .with_custom_event_handler(move |event, _| match event {
-                Event::Opened { urls } => {
-                    for url in urls {
-                        if url.scheme() == "vmux" && url.host_str() == Some("pair") {
-                            event_runtime.send(PairRequest(url.to_string()));
-                        }
-                    }
-                }
-                Event::Resumed => {
-                    event_runtime.send(RestartSession);
-                }
-                Event::MainEventsCleared => event_runtime.update(),
-                _ => {}
-            });
-        let mut virtual_dom = VirtualDom::new(AppBody);
-        virtual_dom.insert_any_root_context(Box::new(runtime));
-        dioxus::mobile::launch::launch_virtual_dom(virtual_dom, config)
-    }
-
-    #[cfg(target_os = "ios")]
-    fn webview_background() -> (u8, u8, u8, u8) {
-        let style = unsafe { UITraitCollection::currentTraitCollection().userInterfaceStyle() };
-        if style == UIUserInterfaceStyle::Dark {
-            Self::DARK_BACKGROUND
-        } else {
-            Self::LIGHT_BACKGROUND
-        }
-    }
-
-    #[cfg(not(target_os = "ios"))]
-    fn webview_background() -> (u8, u8, u8, u8) {
-        Self::LIGHT_BACKGROUND
-    }
-}
+const LIGHT_BACKGROUND: (u8, u8, u8, u8) = (215, 215, 215, 255);
+#[cfg(target_os = "ios")]
+const DARK_BACKGROUND: (u8, u8, u8, u8) = (10, 10, 10, 255);
 
 #[component]
 fn AppBody() -> Element {
