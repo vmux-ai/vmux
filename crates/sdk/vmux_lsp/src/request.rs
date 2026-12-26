@@ -47,7 +47,7 @@ impl Drop for RequestCancelGuard {
 }
 
 #[derive(Component)]
-pub struct Request {
+pub struct PendingCall {
     owner: Entity,
     stamp: Stamp,
     cancel: RequestCancelGuard,
@@ -70,7 +70,7 @@ impl Default for RequestPolicy {
     }
 }
 
-impl Request {
+impl PendingCall {
     pub(crate) fn new(owner: Entity, stamp: Stamp, transport: Transport, wire: WireReply) -> Self {
         let id = wire.id;
         Self {
@@ -103,7 +103,7 @@ pub struct Response(pub Value);
 fn arm_deadlines(
     clock: Option<Res<Clock>>,
     policy: Res<RequestPolicy>,
-    requests: Query<Entity, (Added<Request>, Without<Deadline<RequestTimeout>>)>,
+    requests: Query<Entity, (Added<PendingCall>, Without<Deadline<RequestTimeout>>)>,
     mut commands: Commands,
 ) {
     let Some(clock) = clock.as_deref() else {
@@ -125,7 +125,7 @@ fn cancel(
     clock: Option<Res<Clock>>,
     mut requests: Query<(
         Entity,
-        &mut Request,
+        &mut PendingCall,
         &OperationState,
         Has<RequestExpired>,
         Option<&Deadline<RequestTimeout>>,
@@ -160,7 +160,7 @@ fn cancel(
         }
         commands
             .entity(entity)
-            .remove::<(Request, Deadline<RequestTimeout>, RequestExpired)>();
+            .remove::<(PendingCall, Deadline<RequestTimeout>, RequestExpired)>();
     }
     for (entity, stamp, owner) in &responses {
         if !lookup.stamp_current(owner.0, stamp) {
@@ -169,7 +169,7 @@ fn cancel(
     }
 }
 
-fn collect(mut requests: Query<(Entity, &mut Request)>, mut commands: Commands) {
+fn collect(mut requests: Query<(Entity, &mut PendingCall)>, mut commands: Commands) {
     for (entity, mut request) in &mut requests {
         let response = match request.wire.receiver.try_recv() {
             Ok(response) => response,
@@ -185,7 +185,7 @@ fn collect(mut requests: Query<(Entity, &mut Request)>, mut commands: Commands) 
                 });
                 commands
                     .entity(entity)
-                    .remove::<(Request, Deadline<RequestTimeout>, RequestExpired)>();
+                    .remove::<(PendingCall, Deadline<RequestTimeout>, RequestExpired)>();
                 continue;
             }
         };
@@ -204,6 +204,6 @@ fn collect(mut requests: Query<(Entity, &mut Request)>, mut commands: Commands) 
         commands.trigger(OperationCompleted { entity, result });
         commands
             .entity(entity)
-            .remove::<(Request, Deadline<RequestTimeout>, RequestExpired)>();
+            .remove::<(PendingCall, Deadline<RequestTimeout>, RequestExpired)>();
     }
 }

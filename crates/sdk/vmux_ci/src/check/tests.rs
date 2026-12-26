@@ -9,7 +9,7 @@ use vmux_ecs::cli::{CliInvocation, CliOutcome};
 use super::i18n::I18nAuditReport;
 use super::{
     CheckExecuted, CheckFormat, CheckGate, CheckJsonReport, CheckPlugin, CheckReportOutput,
-    CheckScope, CheckWorkspaceRequest, GateDiagnostics, GateKind, GateStatus,
+    CheckScope, CheckWorkspace, GateDiagnostics, GateKind, GateStatus,
 };
 
 fn git(root: &std::path::Path, args: &[&str]) {
@@ -91,7 +91,7 @@ fn check_scopes_changed_crates_and_reports_gates() {
                 json: true,
                 mode: "workspace",
             },
-            CheckWorkspaceRequest {
+            CheckWorkspace {
                 root: root.clone(),
                 scope_all: false,
                 json: true,

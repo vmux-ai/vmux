@@ -10,7 +10,7 @@ use super::{
     ProjectFormSession, SaveDraft, SavePlan, SelectedFolder, ValidationTask,
 };
 use crate::host::project_store::{
-    ProjectRegistrations, ProjectSaved, SaveProjectRequest, StoreSet, WriteCompleted,
+    PendingProjectSave, ProjectRegistrations, ProjectSaved, StoreSet, WriteCompleted,
 };
 
 pub(super) struct PipelinePlugin;
@@ -296,7 +296,7 @@ fn finish_validations(
         match result {
             Ok(plan) => {
                 commands.entity(entity).insert((
-                    SaveProjectRequest {
+                    PendingProjectSave {
                         root: plan.root.clone(),
                         expected: plan.request.revision,
                         project: ProjectSaved {

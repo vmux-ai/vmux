@@ -16,7 +16,7 @@ pub use diagnostics::{
 pub use document::{ChangeDocument, CloseDocument, DocumentApplied, DocumentFailure, OpenDocument};
 #[cfg(feature = "runtime")]
 pub use platform::LspEnvConfig;
-pub use request::{Request, RequestPolicy, Response};
+pub use request::{PendingCall, RequestPolicy, Response};
 #[cfg(feature = "runtime")]
 pub use runtime::LspRuntimePlugin;
 pub use server::{
@@ -265,24 +265,14 @@ impl Lookup<'_, '_> {
     pub fn diagnostics(&self, owner: Entity) -> Option<&Diagnostics> {
         let (binding, _) = self.bindings.get(owner).ok()?;
         let ticket = self.diagnostic_tickets.get(binding.0).ok()?;
-        if !self.ticket_current(ticket) {
-            return None;
-        }
-        self.diagnostics.get(binding.0).ok()
+        self.ticket_current(ticket)
+            .then(|| self.diagnostics.get(binding.0).ok())?
     }
 
     pub fn server(&self, key: &ServerKey) -> Option<Entity> {
-        let mut found = None;
-        for (entity, candidate) in &self.servers {
-            if candidate != key {
-                continue;
-            }
-            if found.is_some() {
-                return None;
-            }
-            found = Some(entity);
-        }
-        found
+        let mut matches = self.servers.iter().filter(|(_, c)| *c == key);
+        let (entity, _) = matches.next()?;
+        matches.next().is_none().then_some(entity)
     }
 
     pub fn document(&self, owner: Entity, path: &Path) -> Option<Stamp> {
@@ -321,7 +311,7 @@ impl Lookup<'_, '_> {
         self.server_current(server)
             && self
                 .transport(server)
-                .is_some_and(|transport| transport.identity == identity)
+                .is_some_and(|t| t.identity == identity)
     }
 
     pub fn request(
@@ -330,12 +320,12 @@ impl Lookup<'_, '_> {
         path: &Path,
         method: &str,
         params: Value,
-    ) -> Option<Request> {
+    ) -> Option<PendingCall> {
         let stamp = self.document(owner, path)?;
         let transport = self.transport(stamp.server)?.clone();
-        transport.provides(method).then(|| {
-            let wire = transport.request(method, params);
-            Request::new(owner, stamp, transport, wire)
-        })
+        let wire = transport
+            .provides(method)
+            .then(|| transport.request(method, params))?;
+        Some(PendingCall::new(owner, stamp, transport, wire))
     }
 }

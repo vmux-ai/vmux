@@ -439,7 +439,7 @@ mod tests {
     use super::*;
     use crate::host::bridge::BridgeAuthorization;
     use crate::host::manager_page::popup;
-    use crate::host::method::{ExtensionRequest, ExtensionResponse};
+    use crate::host::method::{ExtensionCall, ExtensionResponse};
     use crate::host::tabs::ExtensionTabsPlugin;
     use crate::host::windows::{CloseExtensionWindowRequest, ExtensionWindowsPlugin};
     use crate::protocol::{ApiRequest, ExtensionCallerContext};
@@ -572,7 +572,7 @@ mod tests {
         let dispatch = |app: &mut App, request: ApiRequest| -> serde_json::Value {
             let entity = app
                 .world_mut()
-                .spawn(ExtensionRequest {
+                .spawn(ExtensionCall {
                     extension_id: id.into(),
                     session_id: 1,
                     request,

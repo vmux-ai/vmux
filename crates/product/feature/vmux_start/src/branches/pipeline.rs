@@ -9,8 +9,8 @@ use vmux_ecs::{OperationRetained, OperationState, PageMetadata};
 
 use super::BranchPhase;
 use super::bridge::{
-    BranchRead, BranchRef, BranchRequest, BranchSubscriber, BranchTask, BranchTaskError,
-    CurrentRequest, CurrentRequestCheck, Discovered, DiscoveryOutput, LookupFailure, Observation,
+    ActiveBranchQuery, BranchQuery, BranchRead, BranchRef, BranchSubscriber, BranchTask,
+    BranchTaskError, CurrentRequestCheck, Discovered, DiscoveryOutput, LookupFailure, Observation,
     ReadRetired, RefsComplete, RefsOutput, Registration, RegistrationsComplete,
     RegistrationsOutput, RequestRefused, RequestRetired,
 };
@@ -177,15 +177,10 @@ fn publish(
         ),
     >,
     requests: Query<
-        (
-            Entity,
-            &BranchRequest,
-            &BranchSubscriber,
-            Has<RequestRefused>,
-        ),
+        (Entity, &BranchQuery, &BranchSubscriber, Has<RequestRefused>),
         Without<RequestRetired>,
     >,
-    current: Query<(&CurrentRequest, Option<&PageMetadata>)>,
+    current: Query<(&ActiveBranchQuery, Option<&PageMetadata>)>,
     refs: Query<(&Observation, &Name, &vmux_ecs::Order), With<BranchRef>>,
     registrations: Query<(&Observation, &Registration, &vmux_ecs::Order)>,
     mut commands: Commands,
@@ -278,7 +273,7 @@ fn publish(
             commands
                 .entity(entity)
                 .remove::<(
-                    BranchRequest,
+                    BranchQuery,
                     BranchSubscriber,
                     RequestRefused,
                     OperationRetained,

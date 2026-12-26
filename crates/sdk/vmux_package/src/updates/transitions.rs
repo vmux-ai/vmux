@@ -9,7 +9,7 @@ use super::{
     ActiveRunning, ActiveStep, ActiveStepBundle, Attempt, CheckAfterSave, CheckStep, Checked,
     CheckedManifest, Download, DownloadStep, Downloaded, HandedOff, HandedOffProcess, HandoffStep,
     Inspected, Installation, InstallationPolicy, Lease, Preferences, PublishStep,
-    PublishedArtifact, Release, Request, SaveStep, Saved, Step, StepFailed,
+    PublishedArtifact, Release, SaveStep, Saved, Step, StepFailed, UpdateSpec,
 };
 
 pub(super) struct TransitionsPlugin;
@@ -40,7 +40,7 @@ impl bevy_app::Plugin for TransitionsPlugin {
 fn apply_failed(
     mut receipts: MessageReader<StepFailed>,
     steps: Query<(&ChildOf, &Attempt), With<ActiveRunning>>,
-    operations: Query<Entity, (With<Request>, Without<CliOutcome>)>,
+    operations: Query<Entity, (With<UpdateSpec>, Without<CliOutcome>)>,
     mut commands: Commands,
 ) {
     for receipt in receipts.read() {
@@ -71,7 +71,7 @@ fn apply_failed(
 fn apply_inspected(
     mut receipts: MessageReader<Inspected>,
     steps: Query<(&ChildOf, &Attempt), With<ActiveRunning>>,
-    operations: Query<Entity, (With<Request>, Without<CliOutcome>)>,
+    operations: Query<Entity, (With<UpdateSpec>, Without<CliOutcome>)>,
     mut commands: Commands,
 ) {
     for receipt in receipts.read() {
@@ -104,7 +104,7 @@ fn apply_inspected(
 fn apply_saved(
     mut receipts: MessageReader<Saved>,
     steps: Query<(&ChildOf, &Attempt), With<ActiveRunning>>,
-    operations: Query<Option<&CheckAfterSave>, (With<Request>, Without<CliOutcome>)>,
+    operations: Query<Option<&CheckAfterSave>, (With<UpdateSpec>, Without<CliOutcome>)>,
     mut commands: Commands,
 ) {
     for receipt in receipts.read() {
@@ -137,7 +137,7 @@ fn apply_saved(
 fn apply_checked(
     mut receipts: MessageReader<CheckedManifest>,
     steps: Query<(&ChildOf, &Attempt), With<ActiveRunning>>,
-    operations: Query<Entity, (With<Request>, Without<CliOutcome>)>,
+    operations: Query<Entity, (With<UpdateSpec>, Without<CliOutcome>)>,
     mut commands: Commands,
 ) {
     for receipt in receipts.read() {
@@ -169,7 +169,7 @@ fn apply_checked(
 fn apply_downloaded(
     mut receipts: MessageReader<Downloaded>,
     steps: Query<(&ChildOf, &Attempt), With<ActiveRunning>>,
-    operations: Query<Entity, (With<Request>, Without<CliOutcome>)>,
+    operations: Query<Entity, (With<UpdateSpec>, Without<CliOutcome>)>,
     mut commands: Commands,
 ) {
     for receipt in receipts.read() {
@@ -194,7 +194,7 @@ fn apply_downloaded(
 fn apply_published(
     mut receipts: MessageReader<PublishedArtifact>,
     steps: Query<(&ChildOf, &Attempt), With<ActiveRunning>>,
-    operations: Query<&Request, Without<CliOutcome>>,
+    operations: Query<&UpdateSpec, Without<CliOutcome>>,
     mut commands: Commands,
 ) {
     for receipt in receipts.read() {
@@ -239,7 +239,7 @@ fn apply_published(
 fn apply_handed_off(
     mut receipts: MessageReader<HandedOffProcess>,
     steps: Query<(&ChildOf, &Attempt), With<ActiveRunning>>,
-    operations: Query<Entity, (With<Request>, Without<CliOutcome>)>,
+    operations: Query<Entity, (With<UpdateSpec>, Without<CliOutcome>)>,
     mut commands: Commands,
 ) {
     for receipt in receipts.read() {
@@ -268,7 +268,13 @@ fn apply_handed_off(
 
 fn select_release(
     operations: Query<
-        (Entity, &Request, &Installation, &Release, Option<&Children>),
+        (
+            Entity,
+            &UpdateSpec,
+            &Installation,
+            &Release,
+            Option<&Children>,
+        ),
         Without<CliOutcome>,
     >,
     steps: Query<Entity, With<ActiveStep>>,
@@ -358,7 +364,7 @@ fn select(
     operations: Query<
         (
             Entity,
-            &Request,
+            &UpdateSpec,
             &Installation,
             &Preferences,
             Option<&Children>,

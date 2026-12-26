@@ -27,7 +27,7 @@ impl Plugin for FixtureIoPlugin {
     }
 }
 
-fn native(trigger: On<Add<package::Request>>, mut effects: ResMut<Effects>) {
+fn native(trigger: On<Add<package::PendingInstall>>, mut effects: ResMut<Effects>) {
     let entity = trigger.event_target();
     effects.native.push(entity);
 }
@@ -437,7 +437,7 @@ fn revoked_acp_configuration_preserves_manifest_and_native_lease_until_drain() {
             .spawn((
                 OperationBundle::try_new("test.acp.configuration.wait").unwrap(),
                 OperationRetained,
-                package::RemoveRequest {
+                package::PendingRemoval {
                     store: PackageStore::at(agents),
                     name: PackageName::parse("agent").unwrap(),
                 },

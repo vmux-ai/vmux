@@ -86,7 +86,7 @@ fn prepare(
     mut jobs: Query<
         (
             Entity,
-            &AcpInstallRequest,
+            &PendingAcpInstall,
             &AcpInstallKey,
             &mut AcpInstallJob,
         ),
@@ -102,7 +102,7 @@ fn prepare(
                     vmux_ecs::OperationBundle::try_new("acp.package.prepare").unwrap(),
                     vmux_ecs::OperationRetained,
                     vmux_ecs::OperationTarget::new(entity),
-                    package::Request {
+                    package::PendingInstall {
                         agent: agent.clone(),
                         version: key.version.clone(),
                         store: vmux_artifact::store::PackageStore::at(request.agents.clone()),
@@ -118,7 +118,7 @@ fn prepare(
         }
         commands
             .entity(entity)
-            .remove::<AcpInstallRequest>()
+            .remove::<PendingAcpInstall>()
             .insert(PackageStarted);
     }
 }
@@ -204,10 +204,10 @@ fn poll(
             &mut InstallState,
             Option<&AcpInstallWaiters>,
         ),
-        Without<package::Request>,
+        Without<package::PendingInstall>,
     >,
     packages: Query<(), With<package::Released>>,
-    progress: Query<&InstallState, With<package::Request>>,
+    progress: Query<&InstallState, With<package::PendingInstall>>,
     sessions: Query<
         (
             &vmux_ecs::session::SessionId,
@@ -287,7 +287,7 @@ fn cancel(trigger: On<Remove<ProcessAnchor>>, mut commands: Commands) {
         AcpInstallWaiter,
         AcpLaunchStarted,
         AcpSpawnQueued,
-        AcpInstallRequest,
+        PendingAcpInstall,
         vmux_tool::McpResolveRequest,
         vmux_tool::McpResolveOutcome,
     )>();

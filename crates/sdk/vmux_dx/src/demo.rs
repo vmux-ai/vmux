@@ -50,7 +50,7 @@ fn start_demo(
     };
     commands.entity(target.entity).insert((
         NativeSubmitted,
-        vmux_demo::DemoRunRequest {
+        vmux_demo::DemoRunSpec {
             root_op: target.captured.root,
             attempt: target.attempt.0,
             root: target.checkout.root.clone(),

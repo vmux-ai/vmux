@@ -5,8 +5,8 @@ use vmux_ecs::{Active, BaseRevision, Cwd, EntityTarget, OperationError, Operatio
 
 use super::grants::GrantCatalog;
 use super::{
-    Agent, Binding, Explicit, File, Grant, Loaded, Pending, PreparedGrant, Saved, Scope,
-    ScopeRequest, Scoped,
+    Agent, Binding, Explicit, File, Grant, Loaded, Pending, PendingScope, PreparedGrant, Saved,
+    Scope, Scoped,
 };
 
 pub(super) struct ReceiptPlugin;
@@ -102,7 +102,7 @@ fn load(
 fn scope(
     mut receipt: On<Scoped>,
     requests: Query<(
-        &ScopeRequest,
+        &PendingScope,
         &ChildOf,
         &AgentId,
         &Cwd,
@@ -143,7 +143,7 @@ fn scope(
     if !request.consent && binding.is_none() {
         commands
             .entity(receipt.operation)
-            .remove::<ScopeRequest>()
+            .remove::<PendingScope>()
             .insert(OperationState::Canceled);
         return;
     }
@@ -159,7 +159,7 @@ fn scope(
     if transient.is_some() && !sessions.contains(request.session) {
         commands
             .entity(receipt.operation)
-            .remove::<ScopeRequest>()
+            .remove::<PendingScope>()
             .insert((
                 OperationState::Failed,
                 OperationError::new("approval scope is unavailable").unwrap(),
@@ -186,7 +186,7 @@ fn scope(
     });
     commands
         .entity(receipt.operation)
-        .remove::<ScopeRequest>()
+        .remove::<PendingScope>()
         .insert(OperationState::Succeeded);
     if sessions
         .get(request.session)

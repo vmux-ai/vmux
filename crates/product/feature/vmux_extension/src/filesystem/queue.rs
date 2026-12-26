@@ -7,8 +7,8 @@ use vmux_ecs::{Cwd, JobWake, OperationCompleted};
 use vmux_job::{BlockingTaskFailed, JobSet};
 
 use crate::core::{
-    CleanupCompleted, CleanupRequest, ExtensionSet, InstallOwner, InstallRequest, LoadCompleted,
-    LoadRequest, RootScope, WriteCompleted, WriteTaskRequest,
+    CleanupCompleted, CleanupRequest, ExtensionSet, InstallOwner, LoadCompleted, LoadRequest,
+    PendingInstall, RootScope, WriteCompleted, WriteTaskRequest,
 };
 
 use super::jobs::{
@@ -195,7 +195,7 @@ fn start(
     queued: Query<(Entity, &Cwd, &Queued, &Lease, Option<&MaterializeJob>)>,
     active: Query<&Cwd, With<Executing>>,
     roots: Query<RootScope>,
-    installs: Query<(&InstallRequest, &InstallOwner, &vmux_ecs::OperationState)>,
+    installs: Query<(&PendingInstall, &InstallOwner, &vmux_ecs::OperationState)>,
     wake: Option<Res<JobWake>>,
     mut commands: Commands,
 ) {

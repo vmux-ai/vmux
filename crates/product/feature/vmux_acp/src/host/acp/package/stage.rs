@@ -2,7 +2,7 @@ use std::path::PathBuf;
 
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
-use vmux_artifact::activation::Request as Activation;
+use vmux_artifact::activation::Activation;
 use vmux_ecs::{OperationBundle, OperationRetained, OperationState, OperationTarget};
 use vmux_job::BlockingTaskFailed;
 
@@ -12,7 +12,8 @@ use super::jobs::{
 };
 use super::{
     Activating, ArtifactReceipt, ArtifactWritten, Downloading, Executables, Executing, Extracting,
-    Observed, Plan, PreparationPhase, Prepared, ProbeFailure, Request, StagingRequested, Transfer,
+    Observed, PendingInstall, Plan, PreparationPhase, Prepared, ProbeFailure, StagingRequested,
+    Transfer,
 };
 
 pub(super) struct StagePlugin;
@@ -331,7 +332,7 @@ fn receipted(
     requests: Query<
         (
             Entity,
-            &Request,
+            &PendingInstall,
             &Plan,
             &Staging,
             Option<&WriteReceiptOutcome>,

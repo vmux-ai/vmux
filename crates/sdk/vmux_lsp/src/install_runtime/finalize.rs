@@ -15,10 +15,10 @@ use vmux_job::BlockingTaskFailed;
 
 use super::{
     Activating, CleanupFailed, CleanupFor, Completed, ConfigurationPending, Downloading,
-    InstallStage, Lease, LinkFor, Linking, Outcome, Progress, Released, Request, Retry, Source,
-    Writing,
+    InstallStage, Lease, LinkFor, Linking, Outcome, PendingInstall, Progress, Released, Retry,
+    Source, Writing,
 };
-use crate::activation::{self, Request as Activation};
+use crate::activation::{self, Activation};
 use crate::store::Receipt;
 
 pub(super) struct FinalizePlugin;
@@ -118,7 +118,7 @@ fn receipted(
         '_,
         (
             Entity,
-            &'static Request,
+            &'static PendingInstall,
             &'static Source,
             &'static TemporaryDirectory,
             Option<&'static WriteReceiptOutcome>,
@@ -178,7 +178,13 @@ fn receipted(
 }
 
 fn activated(
-    requests: Query<(Entity, &Request, &Receipt, &Activating, &OperationState)>,
+    requests: Query<(
+        Entity,
+        &PendingInstall,
+        &Receipt,
+        &Activating,
+        &OperationState,
+    )>,
     activations: Query<(
         Option<&activation::Completed>,
         Option<&vmux_ecs::OperationError>,
@@ -338,7 +344,7 @@ fn drain(
             Option<&'static TemporaryTransfer>,
             Has<ConfigurationPending>,
         ),
-        (With<Request>, Without<Released>, Without<Activating>),
+        (With<PendingInstall>, Without<Released>, Without<Activating>),
     >,
     native: Query<&OperationTarget, With<vmux_job::JobCapture>>,
     probes: Query<(Entity, &ExecutableFor)>,
@@ -427,7 +433,7 @@ fn closed(
             Has<CleanupFailed>,
         ),
     >,
-    owners: Query<(Option<&Outcome>, Has<ConfigurationPending>), With<Request>>,
+    owners: Query<(Option<&Outcome>, Has<ConfigurationPending>), With<PendingInstall>>,
     mut commands: Commands,
 ) {
     for (entity, owner, outcome, failed_task, failed) in &cleanup {

@@ -19,7 +19,7 @@ use super::{
     ProjectSources,
 };
 use crate::host::project_store::{
-    ArchiveProjectRequest, ProjectRegistrations, RemoveProjectRequest,
+    PendingProjectArchive, PendingProjectRemoval, ProjectRegistrations,
 };
 
 pub(super) struct ActionsPlugin;
@@ -246,7 +246,7 @@ fn archive(
     };
     commands.spawn((
         operation,
-        ArchiveProjectRequest {
+        PendingProjectArchive {
             root: root.to_path_buf(),
             url: request.url.clone(),
             archived: request.archived,
@@ -289,7 +289,7 @@ fn delete(
                 .running(),
             Deletion,
             pending,
-            RemoveProjectRequest {
+            PendingProjectRemoval {
                 root: root.to_path_buf(),
                 url: url.clone(),
             },

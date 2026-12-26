@@ -41,7 +41,7 @@ pub struct Retry {
     pub entity: Entity,
 }
 
-fn start(trigger: On<Add<Request>>, requests: Query<&Request>, mut commands: Commands) {
+fn start(trigger: On<Add<Activation>>, requests: Query<&Activation>, mut commands: Commands) {
     let entity = trigger.event_target();
     if let Ok(request) = requests.get(entity) {
         commands.entity(entity).insert((
@@ -54,7 +54,7 @@ fn start(trigger: On<Add<Request>>, requests: Query<&Request>, mut commands: Com
 }
 
 #[derive(Component)]
-pub struct Request {
+pub struct Activation {
     pub owner: Entity,
     pub store: PackageStore,
     pub name: PackageName,
@@ -89,7 +89,7 @@ pub struct RestoreFailed;
 pub struct Completed(pub Result<(), String>);
 
 fn cancel(
-    activations: Query<(Entity, &Request), Without<ActivationCanceled>>,
+    activations: Query<(Entity, &Activation), Without<ActivationCanceled>>,
     owners: Query<&OperationState>,
     mut commands: Commands,
 ) {
@@ -107,7 +107,7 @@ fn prepared(
     activations: Query<
         (
             Entity,
-            &Request,
+            &Activation,
             &Staging,
             Option<&EnsurePackagesOutcome>,
             Option<&BlockingTaskFailed<EnsurePackagesOutcome>>,
@@ -164,7 +164,7 @@ fn backed_up(
     activations: Query<
         (
             Entity,
-            &Request,
+            &Activation,
             &Staging,
             Option<&BackupOutcome>,
             Option<&BlockingTaskFailed<BackupOutcome>>,
@@ -229,7 +229,7 @@ fn committed(
     activations: Query<
         (
             Entity,
-            &Request,
+            &Activation,
             &Staging,
             &BackupMoved,
             Option<&ActivateOutcome>,
@@ -322,7 +322,7 @@ fn restored(
 
 fn retry(
     mut requests: MessageReader<Retry>,
-    activations: Query<(&Request, &Staging), With<RestoreFailed>>,
+    activations: Query<(&Activation, &Staging), With<RestoreFailed>>,
     mut commands: Commands,
 ) {
     for request in requests.read() {
@@ -344,7 +344,7 @@ fn retry(
 }
 
 fn orphan(
-    activations: Query<(Entity, &Request), With<Completed>>,
+    activations: Query<(Entity, &Activation), With<Completed>>,
     owners: Query<&OperationState>,
     mut commands: Commands,
 ) {

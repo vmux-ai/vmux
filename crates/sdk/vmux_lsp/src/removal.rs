@@ -31,7 +31,7 @@ impl Plugin for RemovePlugin {
 }
 
 #[derive(Component)]
-pub(super) struct Request {
+pub(super) struct PendingRemoval {
     pub store: PackageStore,
     pub name: PackageName,
 }
@@ -49,7 +49,7 @@ struct Deleting;
 struct UnlinkFor(Entity);
 
 fn cancel(
-    requests: Query<(Entity, &OperationState), With<Request>>,
+    requests: Query<(Entity, &OperationState), With<PendingRemoval>>,
     children: Query<(Entity, &UnlinkFor)>,
     mut commands: Commands,
 ) {
@@ -69,7 +69,7 @@ fn begin(
     requests: Query<
         '_,
         '_,
-        (Entity, &'static Request, &'static OperationState),
+        (Entity, &'static PendingRemoval, &'static OperationState),
         (Without<Lease>, Without<Completed>, Without<Released>),
     >,
     leases: Query<&Lease>,
@@ -103,7 +103,7 @@ fn read(
         '_,
         (
             Entity,
-            &'static Request,
+            &'static PendingRemoval,
             Option<&'static ReadFileOutcome>,
             Option<&'static BlockingTaskFailed<ReadFileOutcome>>,
             &'static OperationState,
@@ -183,7 +183,7 @@ fn read(
 }
 
 fn unlinked(
-    requests: Query<(Entity, &Request, &OperationState), With<Unlinking>>,
+    requests: Query<(Entity, &PendingRemoval, &OperationState), With<Unlinking>>,
     links: Query<
         '_,
         '_,
@@ -294,7 +294,7 @@ fn drain(
             Has<Completed>,
             Has<ConfigurationPending>,
         ),
-        (With<Request>, Without<Released>),
+        (With<PendingRemoval>, Without<Released>),
     >,
     captured: Query<&OperationTarget, With<vmux_job::JobCapture>>,
     links: Query<(Entity, &UnlinkFor)>,
@@ -371,7 +371,7 @@ mod tests {
                 .spawn((
                     OperationBundle::try_new("lsp.removal.fixture").unwrap(),
                     OperationRetained,
-                    Request {
+                    PendingRemoval {
                         store: store.clone(),
                         name,
                     },

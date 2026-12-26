@@ -98,7 +98,7 @@ pub(super) struct PreparingAgentChatView;
 
 #[derive(Component, Clone)]
 #[component(storage = "SparseSet")]
-struct WorkspaceCheckRequest {
+struct PendingWorkspaceCheck {
     tab: Entity,
     project_dir: String,
     startup_dir: Option<String>,
@@ -112,7 +112,7 @@ struct WorkspaceCheckTask(vmux_git::GitTask<bool>);
 struct TabWorkspacePrep<'w, 's> {
     pending: Query<'w, 's, (), With<TabWorktreePending>>,
     workspace_checks:
-        Query<'w, 's, (), Or<(With<WorkspaceCheckRequest>, With<WorkspaceCheckTask>)>>,
+        Query<'w, 's, (), Or<(With<PendingWorkspaceCheck>, With<WorkspaceCheckTask>)>>,
     child_of: Query<'w, 's, &'static ChildOf>,
     space_hierarchy: vmux_ecs::layout::space::SpaceHierarchy<'w, 's>,
     tabs: Query<
@@ -225,7 +225,7 @@ impl TabWorkspacePrep<'_, '_> {
         } else if decided.is_none() {
             commands.entity(task_entity).insert((
                 PageOpenDeferred,
-                WorkspaceCheckRequest {
+                PendingWorkspaceCheck {
                     tab: tab_entity,
                     project_dir: workspace.project_dir,
                     startup_dir: tab.startup_dir.clone(),
@@ -236,7 +236,7 @@ impl TabWorkspacePrep<'_, '_> {
 }
 
 fn start_workspace_checks(
-    requests: Query<(Entity, &WorkspaceCheckRequest), Without<WorkspaceCheckTask>>,
+    requests: Query<(Entity, &PendingWorkspaceCheck), Without<WorkspaceCheckTask>>,
     runtime: Res<vmux_git::GitRuntime>,
     wake: Option<Res<vmux_ecs::JobWake>>,
     mut commands: Commands,
@@ -269,7 +269,7 @@ fn start_workspace_checks(
 }
 
 fn poll_workspace_checks(
-    mut tasks: Query<(Entity, &WorkspaceCheckRequest, &mut WorkspaceCheckTask)>,
+    mut tasks: Query<(Entity, &PendingWorkspaceCheck, &mut WorkspaceCheckTask)>,
     tabs: Query<(&Tab, &TabWorkspace, Has<TabWorktree>)>,
     mut commands: Commands,
 ) {
@@ -285,7 +285,7 @@ fn poll_workspace_checks(
                     && tab.startup_dir == check_request.startup_dir
             });
         let mut request = commands.entity(entity);
-        request.remove::<(WorkspaceCheckRequest, WorkspaceCheckTask, PageOpenDeferred)>();
+        request.remove::<(PendingWorkspaceCheck, WorkspaceCheckTask, PageOpenDeferred)>();
         if !current {
             continue;
         }

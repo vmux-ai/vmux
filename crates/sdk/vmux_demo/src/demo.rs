@@ -99,7 +99,7 @@ impl From<&CliInvocation> for DemoOptions {
 }
 
 #[derive(Component, Clone, Debug)]
-pub struct DemoRunRequest {
+pub struct DemoRunSpec {
     pub root_op: Entity,
     pub attempt: u64,
     pub root: PathBuf,

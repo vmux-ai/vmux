@@ -13,8 +13,8 @@ use vmux_ecs::{OperationState, OperationTarget};
 use vmux_job::BlockingTaskFailed;
 
 use super::{
-    Creating, InstallStage, Lease, Outcome, Preparing, Progress, ReleaseMetadata, ReleaseUrl,
-    Request, Resolving, SelectedAsset, Source, Toolchain,
+    Creating, InstallStage, Lease, Outcome, PendingInstall, Preparing, Progress, ReleaseMetadata,
+    ReleaseUrl, Resolving, SelectedAsset, Source, Toolchain,
 };
 use crate::catalog::Package;
 use crate::package_path::PackagePath;
@@ -43,7 +43,7 @@ impl Plugin for StagingPlugin {
 }
 
 fn retire(
-    requests: Query<(Entity, &Request, Option<&Source>, &OperationState), Without<Released>>,
+    requests: Query<(Entity, &PendingInstall, Option<&Source>, &OperationState), Without<Released>>,
     packages: Query<&Package>,
     children: Query<(Entity, &OperationTarget)>,
     mut commands: Commands,
@@ -76,7 +76,7 @@ fn retry_pending(
     requests: Query<
         '_,
         '_,
-        (Entity, &'static Request, &'static OperationState),
+        (Entity, &'static PendingInstall, &'static OperationState),
         (Without<Lease>, Without<RetriedCleanup>, Without<Released>),
     >,
     leases: Query<(&Lease, Option<&Activating>)>,
@@ -132,7 +132,7 @@ fn begin(
     requests: Query<
         '_,
         '_,
-        (Entity, &'static Request, &'static OperationState),
+        (Entity, &'static PendingInstall, &'static OperationState),
         (Without<Lease>, Without<Outcome>, Without<Released>),
     >,
     packages: Query<&Package>,

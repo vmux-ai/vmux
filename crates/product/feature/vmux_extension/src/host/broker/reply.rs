@@ -6,7 +6,7 @@ use crate::protocol::{ApiResponse, BridgeServerMessage, ExtensionApiError};
 
 use super::super::bridge::ExtensionBridgeServer;
 use super::super::method::{
-    ExtensionApiSet, ExtensionMethodPlugin, ExtensionRequest, ExtensionResponse,
+    ExtensionApiSet, ExtensionCall, ExtensionMethodPlugin, ExtensionResponse,
 };
 use super::super::model::ExtensionModel;
 use super::{BridgeOrder, CachedBridgeResponse, MAX_CACHED_RESPONSES};
@@ -39,7 +39,7 @@ struct ConformanceSnapshotMethod {}
 
 fn snapshot(
     requests: Query<
-        (Entity, &ExtensionRequest, &ConformanceSnapshotMethod),
+        (Entity, &ExtensionCall, &ConformanceSnapshotMethod),
         Added<ConformanceSnapshotMethod>,
     >,
     model: Single<&ExtensionModel>,
@@ -70,7 +70,7 @@ fn apply_responses(
 }
 
 fn reply(
-    responses: Query<(Entity, &ExtensionRequest, &ExtensionResponse), Added<ExtensionResponse>>,
+    responses: Query<(Entity, &ExtensionCall, &ExtensionResponse), Added<ExtensionResponse>>,
     bridge: Option<Single<&ExtensionBridgeServer>>,
     mut order_sequence: Single<&mut SequenceCounter<BridgeOrder>>,
     cached: Query<(Entity, &crate::Id, &CachedBridgeResponse)>,

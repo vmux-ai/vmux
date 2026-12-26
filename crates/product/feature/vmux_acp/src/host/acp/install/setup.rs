@@ -13,8 +13,8 @@ use crate::AgentSettings;
 use super::{InstallContext, InstallPhase};
 use crate::host::acp::registry::RegistryAgent;
 use crate::host::acp::{
-    AcpInstallJob, AcpInstallKey, AcpInstallRequest, AcpInstallWaiter, AcpLaunchStarted,
-    InstallState, Retiring,
+    AcpInstallJob, AcpInstallKey, AcpInstallWaiter, AcpLaunchStarted, InstallState,
+    PendingAcpInstall, Retiring,
 };
 use crate::host::local_models::LocalAgentPolicy;
 
@@ -69,7 +69,7 @@ fn gate_offline(
         (
             With<Session>,
             Without<AcpLaunchStarted>,
-            Without<AcpInstallRequest>,
+            Without<PendingAcpInstall>,
             Without<crate::host::page_opener::RetryRequested>,
         ),
     >,
@@ -124,7 +124,7 @@ fn queue(
         (
             With<Session>,
             Without<AcpLaunchStarted>,
-            Without<AcpInstallRequest>,
+            Without<PendingAcpInstall>,
             Without<OfflineBlocked>,
             Without<crate::host::page_opener::RetryRequested>,
         ),
@@ -159,7 +159,7 @@ fn queue(
             .iter()
             .find(|config| config.id == agent_id.0)
             .cloned();
-        let request = AcpInstallRequest {
+        let request = PendingAcpInstall {
             profile: Some(profile_entity),
             agents: agents.clone(),
             catalog: Some(catalog_entity),
@@ -182,7 +182,7 @@ fn start(
             Entity,
             &SessionId,
             &AgentId,
-            &AcpInstallRequest,
+            &PendingAcpInstall,
             Option<&mut RunState>,
         ),
         (
@@ -199,7 +199,7 @@ fn start(
         .collect();
     for (entity, session_id, agent_id, request, state) in &mut requests {
         if request.agent_id != agent_id.0 {
-            commands.entity(entity).remove::<AcpInstallRequest>();
+            commands.entity(entity).remove::<PendingAcpInstall>();
             continue;
         }
         let key = AcpInstallKey::from(request);
@@ -229,7 +229,7 @@ fn start(
         }
         commands
             .entity(entity)
-            .remove::<AcpInstallRequest>()
+            .remove::<PendingAcpInstall>()
             .insert((
                 AcpLaunchStarted,
                 AcpInstallWaiter {
@@ -250,7 +250,7 @@ fn invalidate(
     mut swaps: MessageReader<vmux_ecs::agent::SwapStackSession>,
     targets: Query<&EntityTarget<Session>>,
     waiters: Query<(Entity, &SessionId, &AgentId, &AcpInstallWaiter)>,
-    requests: Query<(Entity, &AcpInstallRequest)>,
+    requests: Query<(Entity, &PendingAcpInstall)>,
     jobs: Query<&AcpInstallKey>,
     context: InstallContext,
     mut commands: Commands,
@@ -263,7 +263,7 @@ fn invalidate(
     }
     for (entity, request) in &requests {
         if swapping.contains(&entity) || !context.accepts(&AcpInstallKey::from(request)) {
-            commands.entity(entity).remove::<AcpInstallRequest>();
+            commands.entity(entity).remove::<PendingAcpInstall>();
         }
     }
     for (entity, sid, agent, waiter) in &waiters {

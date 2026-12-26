@@ -9,7 +9,7 @@ use vmux_ecs::layout::stack::CloseStackRequest;
 use crate::host::access::BridgeAuthorizationRevoked;
 use crate::host::bridge::{BridgeAuthorization, BridgeRegistration, ExtensionBridgeServer};
 use crate::host::manager_page::popup;
-use crate::host::method::{ExtensionRequest, ExtensionResponse};
+use crate::host::method::{ExtensionCall, ExtensionResponse};
 use crate::host::model::{ExtensionModel, ExtensionModelEvent};
 use crate::host::tabs::ExtensionTabsPlugin;
 use crate::host::windows::ExtensionWindowsPlugin;
@@ -161,7 +161,7 @@ impl Fixture {
         let entity = self
             .app
             .world_mut()
-            .spawn(ExtensionRequest {
+            .spawn(ExtensionCall {
                 extension_id: request.caller_context.extension_id().to_string(),
                 session_id: 1,
                 request,
@@ -803,7 +803,7 @@ fn authorization_revocation_despawns_broker_entities_for_extension() {
     ));
     fixture.app.world_mut().spawn((
         crate::Id(EXTENSION_ID.into()),
-        SeenBridgeRequest {
+        SeenBridgeCall {
             session_id: 1,
             request_id: "r1".into(),
             order: 1,
@@ -853,7 +853,7 @@ fn authorization_revocation_despawns_broker_entities_for_extension() {
         fixture
             .app
             .world_mut()
-            .query::<&SeenBridgeRequest>()
+            .query::<&SeenBridgeCall>()
             .iter(fixture.app.world())
             .count(),
         0

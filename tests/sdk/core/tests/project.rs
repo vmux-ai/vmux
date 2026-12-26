@@ -7,8 +7,8 @@ use bevy_ecs::system::SystemState;
 use vmux_app::ecs::{Operation, OperationBundle, OperationState};
 use vmux_app::project::contract::ProjectArchiveRequest;
 use vmux_app::project::{
-    AliasCompleted, AliasRequest, ArchiveProjectRequest, Error, LoadCompleted, LoadRequest,
-    ProjectId, ProjectSaved, Registrations, RemoveProjectRequest, Root, SaveProjectRequest,
+    AliasCompleted, AliasRequest, PendingProjectArchive, Error, LoadCompleted, LoadRequest,
+    ProjectId, ProjectSaved, Registrations, PendingProjectRemoval, Root, PendingProjectSave,
     Snapshot, WriteCompleted, WriteResult, WriteTaskRequest,
 };
 
@@ -52,7 +52,7 @@ impl Consumer {
     }
 
     fn save(&mut self, root: &str, name: &str, revision: u64) -> Entity {
-        self.submit(SaveProjectRequest {
+        self.submit(PendingProjectSave {
             root: root.into(),
             expected: revision,
             project: ProjectSaved {
@@ -76,7 +76,7 @@ impl Consumer {
 
     fn archive(&mut self, root: &str, payload: &str) -> Entity {
         let request: ProjectArchiveRequest = serde_json::from_str(payload).unwrap();
-        self.submit(ArchiveProjectRequest {
+        self.submit(PendingProjectArchive {
             root: root.into(),
             url: request.url,
             archived: request.archived,
@@ -228,7 +228,7 @@ fn accepted_removal_keeps_alias_lookup_and_write_independent_of_the_requester() 
     consumer.save("/projects", "Original", 0);
     let request = consumer.requests().pop().unwrap();
     consumer.complete(request, Ok(BTreeSet::new()));
-    let requester = consumer.submit(RemoveProjectRequest {
+    let requester = consumer.submit(PendingProjectRemoval {
         root: "/projects".into(),
         url: "shared-id".into(),
     });

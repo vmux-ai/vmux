@@ -68,7 +68,7 @@ impl Plugin for InstallPlugin {
 }
 
 #[derive(Component)]
-pub struct Request {
+pub struct PendingInstall {
     pub package: Entity,
     pub store: PackageStore,
 }

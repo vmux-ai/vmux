@@ -5,8 +5,8 @@ use bevy_ecs::prelude::*;
 use vmux_ecs::{JobWake, OperationState, Ready};
 
 use super::{
-    Aborting, Backup, DecideStep, Drained, Failed, Io, Move, MoveRow, Owner, Purpose, PurposeKind,
-    Received, Request, State, Writer,
+    Aborting, Backup, DecideStep, Drained, Failed, Io, Move, MoveRow, Owner, Publication, Purpose,
+    PurposeKind, Received, State, Writer,
 };
 use vmux_dx::debug::jobs::{Flight, FlightPending};
 use vmux_dx::execution::Failure;
@@ -74,7 +74,7 @@ fn adopt(
 fn inspect(
     metadata: Query<(Entity, &Owner, &Purpose, &PathMetadata), With<Received>>,
     moves: Query<MoveRow, With<Move>>,
-    requests: Query<&Request>,
+    requests: Query<&Publication>,
     aborting: Query<(), With<Aborting>>,
     mut io: Writer,
 ) {
@@ -207,7 +207,7 @@ impl From<(&Query<'_, '_, MoveRow, With<Move>>, Entity, bool)> for NextMove {
 }
 
 fn rollback(
-    requests: Query<(Entity, &Request), (Without<Drained>, With<Aborting>)>,
+    requests: Query<(Entity, &Publication), (Without<Drained>, With<Aborting>)>,
     moves: Query<MoveRow, With<Move>>,
     io_rows: Query<(Entity, &Owner, &OperationState), With<Io>>,
     flights: Query<(&Owner, &Flight)>,
@@ -313,7 +313,7 @@ fn rollback(
 }
 
 fn advance(
-    requests: Query<(Entity, &Request), (Without<Drained>, Without<Aborting>)>,
+    requests: Query<(Entity, &Publication), (Without<Drained>, Without<Aborting>)>,
     moves: Query<MoveRow, With<Move>>,
     io_rows: Query<(Entity, &Owner, &OperationState), With<Io>>,
     flights: Query<(&Owner, &Flight)>,

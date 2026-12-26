@@ -39,8 +39,8 @@ impl Plugin for PackagePreparationPlugin {
                 cleanup::CleanupPlugin,
             ))
             .add_plugins((
-                WakeOnAddPlugin::<Request>::default(),
-                WakeOnAddPlugin::<RemoveRequest>::default(),
+                WakeOnAddPlugin::<PendingInstall>::default(),
+                WakeOnAddPlugin::<PendingRemoval>::default(),
             ))
             .add_observer(retire)
             .configure_sets(
@@ -84,14 +84,14 @@ pub(super) struct InspectRequest {
 }
 
 #[derive(Component, Clone)]
-pub(super) struct Request {
+pub(super) struct PendingInstall {
     pub(super) agent: RegistryAgent,
     pub(super) version: Option<String>,
     pub(super) store: PackageStore,
 }
 
 #[derive(Component, Clone)]
-pub(super) struct RemoveRequest {
+pub(super) struct PendingRemoval {
     pub(super) store: PackageStore,
     pub(super) name: PackageName,
 }
@@ -251,7 +251,7 @@ struct Transfer(crossbeam_channel::Receiver<Transferred>);
 
 fn retire(
     trigger: On<Remove<OperationTarget>>,
-    requests: Query<(), Or<(With<Request>, With<RemoveRequest>)>>,
+    requests: Query<(), Or<(With<PendingInstall>, With<PendingRemoval>)>>,
     mut commands: Commands,
 ) {
     let entity = trigger.event_target();

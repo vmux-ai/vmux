@@ -113,7 +113,7 @@ pub(crate) struct LspRequestOperation {
 
 pub(crate) struct LspPendingRequest {
     projection: LspRequestOperation,
-    request: vmux_lsp::Request,
+    request: vmux_lsp::PendingCall,
     buffers: Option<BufferSnapshot>,
 }
 

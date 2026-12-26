@@ -206,7 +206,7 @@ fn start_install_jobs(
                 Name::new(format!("LSP install: {name}")),
                 OperationBundle::try_new("lsp.package.install").unwrap(),
                 OperationRetained,
-                install_runtime::Request {
+                install_runtime::PendingInstall {
                     package,
                     store: store.clone(),
                 },

@@ -8,7 +8,7 @@ use crate::protocol::{ApiRequest, ExtensionApiError, ExtensionCallerContext};
 
 use super::super::bridge::BridgeAuthorization;
 use super::super::method::{
-    ExtensionApiSet, ExtensionMethodPlugin, ExtensionRequest, ExtensionResponse,
+    ExtensionApiSet, ExtensionCall, ExtensionMethodPlugin, ExtensionResponse,
 };
 use super::super::model::{ExtensionModel, ExtensionWindowId, ExtensionWindowSnapshot};
 use super::{
@@ -264,7 +264,7 @@ impl Command for ReadWindowResponse {
 }
 
 fn get(
-    requests: Query<(Entity, &ExtensionRequest, &GetMethod), Added<GetMethod>>,
+    requests: Query<(Entity, &ExtensionCall, &GetMethod), Added<GetMethod>>,
     model: Single<&ExtensionModel>,
     reader: WindowRead,
     mut commands: Commands,
@@ -309,7 +309,7 @@ fn get(
 }
 
 fn get_current(
-    requests: Query<(Entity, &ExtensionRequest, &GetCurrentMethod), Added<GetCurrentMethod>>,
+    requests: Query<(Entity, &ExtensionCall, &GetCurrentMethod), Added<GetCurrentMethod>>,
     model: Single<&ExtensionModel>,
     reader: WindowRead,
     mut commands: Commands,

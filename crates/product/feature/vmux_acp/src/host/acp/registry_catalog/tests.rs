@@ -2,8 +2,8 @@ use vmux_test::TestDriver;
 
 use super::*;
 use crate::host::acp::{
-    AcpInstallJob, AcpInstallKey, AcpInstallOutcome, AcpInstallRequest, AcpInstallTaskOutcome,
-    AcpInstallWaiter, AcpLaunchStarted, InstallState,
+    AcpInstallJob, AcpInstallKey, AcpInstallOutcome, AcpInstallTaskOutcome, AcpInstallWaiter,
+    AcpLaunchStarted, InstallState, PendingAcpInstall,
 };
 use bevy_app::prelude::App;
 use bevy_ecs::prelude::{Entity, Name};
@@ -60,7 +60,7 @@ impl InstallFixture {
         app.world_mut().spawn(AcpRegistryPolicy {
             url: "https://example.invalid/registry".into(),
         });
-        let key = AcpInstallKey::from(&AcpInstallRequest {
+        let key = AcpInstallKey::from(&PendingAcpInstall {
             profile: Some(profile),
             agents,
             catalog: Some(catalog),

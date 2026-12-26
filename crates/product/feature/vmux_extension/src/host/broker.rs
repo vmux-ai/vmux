@@ -102,7 +102,7 @@ struct CachedBridgeResponse {
 }
 
 #[derive(Component, Clone, Debug)]
-struct SeenBridgeRequest {
+struct SeenBridgeCall {
     session_id: u64,
     request_id: String,
     order: u64,

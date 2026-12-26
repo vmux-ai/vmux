@@ -118,7 +118,7 @@ fn install<R: Clone + Send + Sync + 'static>(
                 OperationRetained,
                 OperationTarget::new(entity),
                 package::ConfigurationPending,
-                package::Request {
+                package::PendingInstall {
                     package: package_entity,
                     store: PackageStore::at(packages.clone()),
                 },
@@ -219,7 +219,7 @@ fn uninstall(
                 OperationRetained,
                 OperationTarget::new(entity),
                 package::ConfigurationPending,
-                removal::Request {
+                removal::PendingRemoval {
                     store: PackageStore::at(packages.clone()),
                     name: name.clone(),
                 },
@@ -285,7 +285,7 @@ fn orphaned(
         '_,
         '_,
         (Entity, &'static OperationTarget, Has<package::Released>),
-        Or<(With<package::Request>, With<removal::Request>)>,
+        Or<(With<package::PendingInstall>, With<removal::PendingRemoval>)>,
     >,
     package_changes: Query<&vmux_tool::ToolPackageRequester>,
     mut commands: Commands,

@@ -7,7 +7,7 @@ use crate::DialogSet;
 use crate::model::{
     AlertDialogCompleted, AlertDialogRequest, CancelDialogRequest, DialogError, DialogId,
     DialogKind, DialogOperation, DialogPhase, FileDialogCompleted, OpenFileDialogRequest,
-    SaveFileDialogRequest,
+    PendingAlertDialog, PendingOpenFileDialog, PendingSaveFileDialog, SaveFileDialogRequest,
 };
 
 pub(crate) struct AdmitPlugin;
@@ -55,7 +55,7 @@ fn open_files(
                         kind: DialogKind::OpenFile,
                         phase: DialogPhase::Pending,
                     },
-                    validated,
+                    PendingOpenFileDialog(validated),
                 ));
             }
             Err(error) => {
@@ -101,7 +101,7 @@ fn save_files(
                         kind: DialogKind::SaveFile,
                         phase: DialogPhase::Pending,
                     },
-                    validated,
+                    PendingSaveFileDialog(validated),
                 ));
             }
             Err(error) => {
@@ -147,7 +147,7 @@ fn alerts(
                         kind: DialogKind::Alert,
                         phase: DialogPhase::Pending,
                     },
-                    validated,
+                    PendingAlertDialog(validated),
                 ));
             }
             Err(error) => {
@@ -184,9 +184,9 @@ fn cancel(
         }
         op.phase = DialogPhase::Cancelled;
         commands.entity(entity).remove::<(
-            OpenFileDialogRequest,
-            SaveFileDialogRequest,
-            AlertDialogRequest,
+            PendingOpenFileDialog,
+            PendingSaveFileDialog,
+            PendingAlertDialog,
         )>();
         match op.kind {
             DialogKind::OpenFile | DialogKind::SaveFile => {

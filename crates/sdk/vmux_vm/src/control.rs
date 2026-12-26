@@ -26,7 +26,7 @@ impl Plugin for ControlPlugin {
 struct Listener(UnixListener);
 
 #[derive(Component)]
-struct Request(Task<io::Result<UnixStream>>);
+struct StopRead(Task<io::Result<UnixStream>>);
 
 pub(crate) struct GuestControl(PathBuf);
 
@@ -68,7 +68,7 @@ fn listen(
 
 fn receive(
     mut engines: Query<(Entity, &Listener, &mut Phase), With<Engine>>,
-    mut requests: Query<(Entity, &ChildOf, &mut Request)>,
+    mut requests: Query<(Entity, &ChildOf, &mut StopRead)>,
     mut commands: Commands,
 ) {
     let mut context = Context::from_waker(Waker::noop());
@@ -102,7 +102,7 @@ fn receive(
             commands.spawn((
                 Name::new("VM stop request"),
                 ChildOf(entity),
-                Request(IoTaskPool::get().spawn(async move { Platform::read_stop_frame(stream) })),
+                StopRead(IoTaskPool::get().spawn(async move { Platform::read_stop_frame(stream) })),
             ));
             pending += 1;
         }

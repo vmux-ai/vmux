@@ -135,20 +135,20 @@ pub struct LoadCompleted {
 }
 
 #[derive(Component, Clone)]
-pub struct SaveProjectRequest {
+pub struct PendingProjectSave {
     pub root: PathBuf,
     pub project: ProjectSaved,
     pub expected: u64,
 }
 
 #[derive(Component, Clone)]
-pub struct RemoveProjectRequest {
+pub struct PendingProjectRemoval {
     pub root: PathBuf,
     pub url: String,
 }
 
 #[derive(Component, Clone)]
-pub struct ArchiveProjectRequest {
+pub struct PendingProjectArchive {
     pub root: PathBuf,
     pub url: String,
     pub archived: bool,

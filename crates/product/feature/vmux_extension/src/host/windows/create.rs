@@ -8,7 +8,7 @@ use crate::platform::{ExtensionPlatform, Host};
 
 use super::super::manager_page::popup;
 use super::super::method::{
-    ExtensionApiSet, ExtensionMethodPlugin, ExtensionRequest, ExtensionResponse,
+    ExtensionApiSet, ExtensionCall, ExtensionMethodPlugin, ExtensionResponse,
 };
 use super::super::model::{
     ExtensionModel, ExtensionModelEvent, ExtensionWindowId, VirtualWindowModelEvent,
@@ -72,7 +72,7 @@ impl<'de> Deserialize<'de> for CreateMethod {
 }
 
 fn create(
-    requests: Query<(Entity, &ExtensionRequest, &CreateMethod), Added<CreateMethod>>,
+    requests: Query<(Entity, &ExtensionCall, &CreateMethod), Added<CreateMethod>>,
     model: Single<&ExtensionModel>,
     mut sequence: Single<&mut ExtensionWindowSequence>,
     mut last_focused: Single<&mut LastFocusedExtensionWindow>,

@@ -230,7 +230,7 @@ fn workspace_check_runs_once_before_releasing_page_open() {
         .world_mut()
         .spawn((
             PageOpenDeferred,
-            WorkspaceCheckRequest {
+            PendingWorkspaceCheck {
                 tab,
                 project_dir: path.clone(),
                 startup_dir: Some(path),
@@ -250,7 +250,7 @@ fn workspace_check_runs_once_before_releasing_page_open() {
             .get::<vmux_ecs::space::RepositoryNeedsWorktree>(tab)
             .is_some()
     );
-    assert!(app.world().get::<WorkspaceCheckRequest>(request).is_none());
+    assert!(app.world().get::<PendingWorkspaceCheck>(request).is_none());
     assert!(app.world().get::<WorkspaceCheckTask>(request).is_none());
 }
 

@@ -8,8 +8,8 @@ use crate::snapshot::ExtensionGrants;
 
 use super::model::{
     Association, CatalogStore, Changed, CleanupRequest, Enabled, ExtensionSchedule, ExtensionSet,
-    Grants, HostPermissions, Id, InstallOwner, InstallRequest, Installing, LoadCompleted,
-    LoadRequest, Loaded, OptionalHostPermissions, OptionalPermissions, Package, Permissions,
+    Grants, HostPermissions, Id, InstallOwner, Installing, LoadCompleted, LoadRequest, Loaded,
+    OptionalHostPermissions, OptionalPermissions, Package, PendingInstall, Permissions,
     PreparedEvidence, ProfileId, Root, RootScope, Scope, Seed, SourceHash, Ticket, WriteCompleted,
     WriteError,
 };
@@ -25,9 +25,9 @@ impl Plugin for ResolvePlugin {
             ExtensionSchedule,
             (
                 reset,
-                begin.run_if(any_with_component::<InstallRequest>),
+                begin.run_if(any_with_component::<PendingInstall>),
                 cancel.run_if(
-                    any_with_component::<Pending>.or_else(any_with_component::<InstallRequest>),
+                    any_with_component::<Pending>.or_else(any_with_component::<PendingInstall>),
                 ),
                 restore.run_if(on_message::<LoadCompleted>),
                 finish
@@ -121,7 +121,7 @@ struct Starting {
 fn begin(
     requests: Query<
         (Entity, &OperationState),
-        (With<Operation>, With<InstallRequest>, Without<InstallOwner>),
+        (With<Operation>, With<PendingInstall>, Without<InstallOwner>),
     >,
     mut commands: Commands,
 ) {
@@ -134,7 +134,7 @@ fn begin(
 
 fn start(
     event: On<Starting>,
-    requests: Query<(&InstallRequest, &OperationState), (With<Operation>, Without<InstallOwner>)>,
+    requests: Query<(&PendingInstall, &OperationState), (With<Operation>, Without<InstallOwner>)>,
     roots: Query<(RootScope, Has<Loaded>)>,
     packages: Query<(Entity, &Id, &ChildOf), With<Package>>,
     associations: Query<(Entity, &ProfileId, &ChildOf), With<Association>>,
@@ -157,7 +157,7 @@ fn start(
             entity: operation,
             result: Err("invalid extension installation context".into()),
         });
-        commands.entity(operation).remove::<InstallRequest>();
+        commands.entity(operation).remove::<PendingInstall>();
         return;
     }
     let mut found = None;
@@ -204,11 +204,11 @@ fn cancel(
         (
             Entity,
             Option<&Scope>,
-            Option<&InstallRequest>,
+            Option<&PendingInstall>,
             Option<&InstallOwner>,
             &mut OperationState,
         ),
-        (With<Operation>, Or<(With<Pending>, With<InstallRequest>)>),
+        (With<Operation>, Or<(With<Pending>, With<PendingInstall>)>),
     >,
     roots: Query<RootScope>,
     installing: Query<&Installing>,
@@ -239,7 +239,7 @@ fn cancel(
         }
         commands
             .entity(operation)
-            .remove::<(Pending, Queued, InstallRequest, InstallOwner)>();
+            .remove::<(Pending, Queued, PendingInstall, InstallOwner)>();
         if let Some(owner) = owner {
             commands.entity(operation).insert(ReleasedInstall(*owner));
         }
@@ -289,7 +289,7 @@ fn restore(
 
 #[derive(SystemParam)]
 struct WriteEffects<'w, 's> {
-    installs: Query<'w, 's, &'static InstallRequest>,
+    installs: Query<'w, 's, &'static PendingInstall>,
     updates: MessageWriter<'w, Reconcile>,
     changed: MessageWriter<'w, Changed>,
     cleanup: MessageWriter<'w, CleanupRequest>,

@@ -11,7 +11,7 @@ use crate::snapshot::Index;
 
 use super::model::{
     CatalogStore, ExtensionSchedule, ExtensionSet, HostPermissions, Icon, Id, InstallOwner,
-    InstallRequest, Installed, Installing, Loaded, OptionalHostPermissions, OptionalPermissions,
+    Installed, Installing, Loaded, OptionalHostPermissions, OptionalPermissions, PendingInstall,
     Permissions, Popup, ProfileId, PublicKey, Scope, SourceHash, Ticket, Version, WriteError,
     WriteTaskRequest,
 };
@@ -33,7 +33,7 @@ impl Plugin for PipelinePlugin {
                 ),
                 queue.run_if(any_with_component::<Pending>),
                 accept.run_if(any_with_component::<Pending>),
-                settle.run_if(any_with_component::<InstallRequest>),
+                settle.run_if(any_with_component::<PendingInstall>),
                 release.run_if(any_with_component::<ReleasedInstall>),
             )
                 .chain()
@@ -47,7 +47,7 @@ impl Plugin for PipelinePlugin {
 }
 
 fn settle(
-    operations: Query<(Entity, &OperationState, &InstallOwner), With<InstallRequest>>,
+    operations: Query<(Entity, &OperationState, &InstallOwner), With<PendingInstall>>,
     mut commands: Commands,
 ) {
     for (operation, state, owner) in &operations {
@@ -56,7 +56,7 @@ fn settle(
         }
         commands
             .entity(operation)
-            .remove::<(InstallRequest, InstallOwner)>();
+            .remove::<(PendingInstall, InstallOwner)>();
         commands.entity(operation).insert(ReleasedInstall(*owner));
     }
 }

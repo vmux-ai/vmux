@@ -11,8 +11,8 @@ use vmux_job::{
 };
 
 use super::{
-    Aborting, Backup, Drained, Failed, Io, Move, Owner, Purpose, PurposeKind, Received, Request,
-    Stage, State, Submitted,
+    Aborting, Backup, Drained, Failed, Io, Move, Owner, Publication, Purpose, PurposeKind,
+    Received, Stage, State, Submitted,
 };
 use vmux_dx::debug::jobs::{Flight, Guard};
 use vmux_dx::execution::Failure;
@@ -164,7 +164,7 @@ fn submit<J, V>(
             Without<BlockingTaskRunning<Outcome<J, V>>>,
         ),
     >,
-    requests: Query<&Request, Without<Drained>>,
+    requests: Query<&Publication, Without<Drained>>,
     wake: Res<JobWake>,
     mut submit: BlockingSubmit,
     mut commands: Commands,

@@ -1,6 +1,6 @@
 use vmux_path::BoundedFile;
 
-use super::{CheckDemoRequest, GateStatus};
+use super::{CheckDemo, GateStatus};
 
 const MAX_RON_BYTES: u64 = 16 * 1024 * 1024;
 
@@ -10,8 +10,8 @@ pub(super) struct DemoValidation {
     pub(super) details: Vec<String>,
 }
 
-impl From<&CheckDemoRequest> for DemoValidation {
-    fn from(request: &CheckDemoRequest) -> Self {
+impl From<&CheckDemo> for DemoValidation {
+    fn from(request: &CheckDemo) -> Self {
         let spec_path = request
             .spec
             .clone()

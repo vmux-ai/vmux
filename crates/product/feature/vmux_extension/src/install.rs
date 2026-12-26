@@ -9,7 +9,7 @@ use crate::filesystem::{MaterializeCompleted, MaterializeRequest};
 use crate::host::Binding;
 use crate::webstore::ChromeWebStore;
 use crate::{
-    Catalog, ExtensionSet, InstallOwner, InstallRequest, catalog::ExtensionCatalog, store,
+    Catalog, ExtensionSet, InstallOwner, PendingInstall, catalog::ExtensionCatalog, store,
 };
 
 use jobs::{
@@ -53,10 +53,25 @@ impl Plugin for InstallPlugin {
     }
 }
 
-#[derive(Message, Component, Clone, Debug)]
+#[derive(Message, Clone, Debug)]
 pub struct ExtensionInstallRequest {
     pub source: String,
     pub requester: Option<Entity>,
+}
+
+#[derive(Component, Clone, Debug)]
+pub(crate) struct PendingExtensionInstall {
+    pub(crate) source: String,
+    pub(crate) requester: Option<Entity>,
+}
+
+impl From<&ExtensionInstallRequest> for PendingExtensionInstall {
+    fn from(request: &ExtensionInstallRequest) -> Self {
+        Self {
+            source: request.source.clone(),
+            requester: request.requester,
+        }
+    }
 }
 
 #[derive(Message, Clone, Debug)]
@@ -129,7 +144,7 @@ fn start(
                 OperationTarget::new(*root),
                 Name::new("Extension install"),
                 ExtensionInstallOperation,
-                request.clone(),
+                PendingExtensionInstall::from(request),
             ))
             .id();
         match ResolvedInstall::resolve(
@@ -140,7 +155,7 @@ fn start(
         ) {
             Ok(resolved) => {
                 commands.entity(operation).insert((
-                    InstallRequest {
+                    PendingInstall {
                         ticket: ticket.clone(),
                         profile: resolved.profile.clone(),
                         id: resolved.id.clone(),
@@ -169,7 +184,7 @@ fn start(
 
 fn download(
     ready: Query<
-        (Entity, &Resolved, &ExtensionInstallRequest, &OperationState),
+        (Entity, &Resolved, &PendingExtensionInstall, &OperationState),
         With<InstallOwner>,
     >,
     wake: Option<Res<JobWake>>,
@@ -203,8 +218,8 @@ fn download(
 fn unpack(
     operations: Query<(
         Entity,
-        &ExtensionInstallRequest,
-        &InstallRequest,
+        &PendingExtensionInstall,
+        &PendingInstall,
         &DownloadProgressChannel,
         Option<&DownloadOutcome>,
         Option<&BlockingTaskFailed<DownloadOutcome>>,
@@ -281,7 +296,7 @@ fn materialize(
     unpacked: Query<
         (
             Entity,
-            &InstallRequest,
+            &PendingInstall,
             Option<&UnpackOutcome>,
             Option<&BlockingTaskFailed<UnpackOutcome>>,
         ),
@@ -291,7 +306,7 @@ fn materialize(
         ),
     >,
     mut completed: MessageReader<MaterializeCompleted>,
-    current: Query<&InstallRequest, With<InstallOwner>>,
+    current: Query<&PendingInstall, With<InstallOwner>>,
     mut materialize: MessageWriter<MaterializeRequest>,
     wake: Option<Res<JobWake>>,
     mut commands: Commands,
@@ -373,7 +388,7 @@ fn finish(
     operations: Query<
         (
             Entity,
-            &ExtensionInstallRequest,
+            &PendingExtensionInstall,
             &OperationState,
             Option<&OperationError>,
         ),
@@ -414,7 +429,7 @@ fn finish(
         }
         commands.entity(entity).remove::<(
             ExtensionInstallOperation,
-            ExtensionInstallRequest,
+            PendingExtensionInstall,
             Resolved,
             DownloadProgressChannel,
             PendingDownload,

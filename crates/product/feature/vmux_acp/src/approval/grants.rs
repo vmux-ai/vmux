@@ -5,7 +5,7 @@ use bevy_ecs::system::SystemParam;
 use vmux_ecs::session::{AgentId, Session};
 use vmux_ecs::{Active, Cwd, OperationState};
 
-use super::{Agent, Binding, Explicit, File, Grant, Scope, ScopeRequest};
+use super::{Agent, Binding, Explicit, File, Grant, PendingScope, Scope};
 
 #[derive(SystemParam)]
 pub struct Grants<'w, 's> {
@@ -17,7 +17,7 @@ pub struct Grants<'w, 's> {
         'w,
         's,
         (
-            &'static ScopeRequest,
+            &'static PendingScope,
             &'static AgentId,
             &'static Cwd,
             &'static Name,

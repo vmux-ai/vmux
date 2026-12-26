@@ -10,13 +10,13 @@ use crate::protocol::{
 
 use super::super::access::BridgeAuthorizationRevoked;
 use super::super::bridge::{BridgeInbound, ExtensionBridgeServer};
-use super::super::method::{ExtensionApiSet, ExtensionRequest};
+use super::super::method::{ExtensionApiSet, ExtensionCall};
 use super::super::model::ExtensionModel;
 use super::policy::AuthorizedRequest;
-use super::subscribe::{AckRequest, SubscribeRequest, UnsubscribeRequest};
+use super::subscribe::{PendingAck, PendingSubscribe, PendingUnsubscribe};
 use super::{
     BridgeFatalReply, BridgeOrder, BridgeSubscription, CachedBridgeResponse, ConformanceWake,
-    MAX_MESSAGES_PER_UPDATE, MAX_SEEN_REQUESTS, PendingBridgeEvent, SeenBridgeRequest,
+    MAX_MESSAGES_PER_UPDATE, MAX_SEEN_REQUESTS, PendingBridgeEvent, SeenBridgeCall,
 };
 
 pub(super) struct IngressPlugin;
@@ -30,7 +30,7 @@ impl Plugin for IngressPlugin {
                 ApplyDeferred,
                 drain,
                 ApplyDeferred,
-                accept.run_if(any_with_component::<InboundApiRequest>),
+                accept.run_if(any_with_component::<InboundApiCall>),
             )
                 .chain()
                 .in_set(ExtensionApiSet::Ingress),
@@ -39,7 +39,7 @@ impl Plugin for IngressPlugin {
 }
 
 #[derive(Component)]
-struct InboundApiRequest {
+struct InboundApiCall {
     extension_id: String,
     session_id: u64,
     request: ApiRequest,
@@ -50,7 +50,7 @@ fn revoke(
     subscriptions: Query<(Entity, &crate::Id), With<BridgeSubscription>>,
     pending: Query<(Entity, &crate::Id), With<PendingBridgeEvent>>,
     cached: Query<(Entity, &crate::Id), With<CachedBridgeResponse>>,
-    seen: Query<(Entity, &crate::Id), With<SeenBridgeRequest>>,
+    seen: Query<(Entity, &crate::Id), With<SeenBridgeCall>>,
     wakes: Query<(Entity, &crate::Id), With<ConformanceWake>>,
     mut commands: Commands,
 ) {
@@ -90,7 +90,7 @@ fn revoke(
 
 fn drain(
     bridge: Option<Single<&ExtensionBridgeServer>>,
-    seen: Query<(Entity, &crate::Id, &SeenBridgeRequest)>,
+    seen: Query<(Entity, &crate::Id, &SeenBridgeCall)>,
     wake: Option<Res<JobWake>>,
     mut fatals: MessageWriter<BridgeFatalReply>,
     mut commands: Commands,
@@ -143,14 +143,14 @@ fn drain(
         }
         match message {
             BridgeClientMessage::ApiRequest(request) => {
-                commands.spawn(InboundApiRequest {
+                commands.spawn(InboundApiCall {
                     extension_id,
                     session_id,
                     request,
                 });
             }
             BridgeClientMessage::Subscribe(subscription) => {
-                commands.spawn(SubscribeRequest {
+                commands.spawn(PendingSubscribe {
                     extension_id,
                     session_id,
                     subscription,
@@ -160,14 +160,14 @@ fn drain(
                 subscription_id,
                 caller_context,
             } => {
-                commands.spawn(UnsubscribeRequest {
+                commands.spawn(PendingUnsubscribe {
                     extension_id,
                     subscription_id,
                     caller_context,
                 });
             }
             BridgeClientMessage::Ack { sequence } => {
-                commands.spawn(AckRequest {
+                commands.spawn(PendingAck {
                     extension_id,
                     sequence,
                 });
@@ -190,7 +190,7 @@ fn drain(
 #[derive(SystemParam)]
 struct SeenRequestLog<'w, 's> {
     order_sequence: Single<'w, 's, &'static mut SequenceCounter<BridgeOrder>>,
-    seen: Query<'w, 's, (Entity, &'static crate::Id, &'static SeenBridgeRequest)>,
+    seen: Query<'w, 's, (Entity, &'static crate::Id, &'static SeenBridgeCall)>,
     commands: Commands<'w, 's>,
 }
 
@@ -224,7 +224,7 @@ impl SeenRequestLog<'_, '_> {
         self.commands.spawn((
             Name::new("Extension bridge seen request"),
             crate::Id(extension_id.into()),
-            SeenBridgeRequest {
+            SeenBridgeCall {
                 session_id,
                 request_id,
                 order,
@@ -234,7 +234,7 @@ impl SeenRequestLog<'_, '_> {
 }
 
 fn accept(
-    inbound: Query<(Entity, &InboundApiRequest), Added<InboundApiRequest>>,
+    inbound: Query<(Entity, &InboundApiCall), Added<InboundApiCall>>,
     bridge: Option<Single<&ExtensionBridgeServer>>,
     model: Single<&ExtensionModel>,
     env_config: Res<super::super::ExtensionEnvConfig>,
@@ -309,7 +309,7 @@ fn accept(
         seen.record(extension_id, session_id, request_id);
         seen.commands.spawn((
             Name::new("Extension API request"),
-            ExtensionRequest {
+            ExtensionCall {
                 extension_id: extension_id.to_string(),
                 session_id,
                 request: request.clone(),

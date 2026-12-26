@@ -7,8 +7,8 @@ use vmux_tool::io::{InspectLink, InspectLinkOutcome, ReadFile};
 
 use super::jobs::{Remove as RemovePackage, RemoveOutcome, Unlink, UnlinkOutcome};
 use super::{
-    BinLink, Lease, LinksPlanned, Observed, PreparationPhase, ProbeFailure, ReceiptProbe,
-    RemovalRequested, RemoveRequest, Removed, Removing, Unlinking,
+    BinLink, Lease, LinksPlanned, Observed, PendingRemoval, PreparationPhase, ProbeFailure,
+    ReceiptProbe, RemovalRequested, Removed, Removing, Unlinking,
 };
 
 pub(super) struct RemovalPlugin;
@@ -27,7 +27,7 @@ impl Plugin for RemovalPlugin {
 
 fn remove(
     requests: Query<
-        (Entity, &RemoveRequest, &OperationState),
+        (Entity, &PendingRemoval, &OperationState),
         (With<Lease>, Without<RemovalRequested>, Without<Removed>),
     >,
     mut commands: Commands,
@@ -58,7 +58,7 @@ fn remove(
 
 fn links(
     requests: Query<
-        (Entity, &RemoveRequest, &OperationState),
+        (Entity, &PendingRemoval, &OperationState),
         (
             With<RemovalRequested>,
             Without<LinksPlanned>,
@@ -223,7 +223,7 @@ fn unlinked(
 
 fn delete_directory(
     requests: Query<
-        (Entity, &RemoveRequest, &OperationState),
+        (Entity, &PendingRemoval, &OperationState),
         (With<LinksPlanned>, Without<Removing>, Without<Removed>),
     >,
     links: Query<(&ChildOf, Has<Observed>, Option<&ProbeFailure>), With<BinLink>>,

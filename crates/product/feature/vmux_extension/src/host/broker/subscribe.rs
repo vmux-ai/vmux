@@ -26,9 +26,9 @@ impl Plugin for SubscribePlugin {
         app.add_systems(
             Update,
             (
-                subscribe.run_if(any_with_component::<SubscribeRequest>),
-                unsubscribe.run_if(any_with_component::<UnsubscribeRequest>),
-                acknowledge.run_if(any_with_component::<AckRequest>),
+                subscribe.run_if(any_with_component::<PendingSubscribe>),
+                unsubscribe.run_if(any_with_component::<PendingUnsubscribe>),
+                acknowledge.run_if(any_with_component::<PendingAck>),
             )
                 .in_set(ExtensionApiSet::Handle),
         );
@@ -36,21 +36,21 @@ impl Plugin for SubscribePlugin {
 }
 
 #[derive(Component)]
-pub(super) struct SubscribeRequest {
+pub(super) struct PendingSubscribe {
     pub(super) extension_id: String,
     pub(super) session_id: u64,
     pub(super) subscription: EventSubscribe,
 }
 
 #[derive(Component)]
-pub(super) struct UnsubscribeRequest {
+pub(super) struct PendingUnsubscribe {
     pub(super) extension_id: String,
     pub(super) subscription_id: String,
     pub(super) caller_context: ExtensionCallerContext,
 }
 
 #[derive(Component)]
-pub(super) struct AckRequest {
+pub(super) struct PendingAck {
     pub(super) extension_id: String,
     pub(super) sequence: u64,
 }
@@ -162,7 +162,7 @@ impl Drop for ConformanceWakeScheduler {
 }
 
 fn subscribe(
-    requests: Query<(Entity, &SubscribeRequest), Added<SubscribeRequest>>,
+    requests: Query<(Entity, &PendingSubscribe), Added<PendingSubscribe>>,
     bridge: Option<Single<&ExtensionBridgeServer>>,
     model: Single<&ExtensionModel>,
     mut wake_scheduler: WakeScheduler,
@@ -267,7 +267,7 @@ fn subscribe(
 }
 
 fn unsubscribe(
-    requests: Query<(Entity, &UnsubscribeRequest), Added<UnsubscribeRequest>>,
+    requests: Query<(Entity, &PendingUnsubscribe), Added<PendingUnsubscribe>>,
     model: Single<&ExtensionModel>,
     subscriptions: Query<(Entity, &crate::Id, &BridgeSubscription)>,
     mut commands: Commands,
@@ -292,7 +292,7 @@ fn unsubscribe(
 }
 
 fn acknowledge(
-    requests: Query<(Entity, &AckRequest), Added<AckRequest>>,
+    requests: Query<(Entity, &PendingAck), Added<PendingAck>>,
     pending: Query<(Entity, &crate::Id, &PendingBridgeEvent)>,
     mut commands: Commands,
 ) {

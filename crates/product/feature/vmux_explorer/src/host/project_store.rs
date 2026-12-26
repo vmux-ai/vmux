@@ -9,7 +9,7 @@ use vmux_project::filesystem::{FileWake, FilesystemPlugin};
 use vmux_project::{ProjectId, ProjectPlugin, ProjectRoute, Root};
 
 pub(super) use vmux_project::{
-    ArchiveProjectRequest, ProjectSaved, RemoveProjectRequest, SaveProjectRequest, Snapshot,
+    PendingProjectArchive, PendingProjectRemoval, PendingProjectSave, ProjectSaved, Snapshot,
     StoreSet, WriteCompleted,
 };
 

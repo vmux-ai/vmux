@@ -3,9 +3,9 @@ use bevy_ecs::prelude::*;
 
 use crate::DialogSet;
 use crate::model::{
-    AlertDialogCompleted, AlertDialogOutcome, AlertDialogRequest, DialogBackend, DialogId,
-    DialogOperation, DialogPhase, DialogTestBackend, FileDialogCompleted, FileDialogOutcome,
-    OpenFileDialogRequest, SaveFileDialogRequest,
+    AlertDialogCompleted, AlertDialogOutcome, DialogBackend, DialogId, DialogOperation,
+    DialogPhase, DialogTestBackend, FileDialogCompleted, FileDialogOutcome, PendingAlertDialog,
+    PendingOpenFileDialog, PendingSaveFileDialog,
 };
 use crate::platform::{DialogPlatform, Host};
 
@@ -29,11 +29,12 @@ fn open_files(
         Entity,
         &DialogId,
         &mut DialogOperation,
-        &OpenFileDialogRequest,
+        &PendingOpenFileDialog,
     )>,
     mut completed: MessageWriter<FileDialogCompleted>,
 ) {
-    for (entity, id, mut op, request) in &mut pending {
+    for (entity, id, mut op, pending_request) in &mut pending {
+        let request = &pending_request.0;
         if !matches!(op.phase, DialogPhase::Pending | DialogPhase::Running) {
             continue;
         }
@@ -67,7 +68,7 @@ fn open_files(
         } else {
             DialogPhase::Completed
         };
-        commands.entity(entity).remove::<OpenFileDialogRequest>();
+        commands.entity(entity).remove::<PendingOpenFileDialog>();
         completed.write(FileDialogCompleted {
             id: *id,
             paths: outcome.paths,
@@ -85,11 +86,12 @@ fn save_files(
         Entity,
         &DialogId,
         &mut DialogOperation,
-        &SaveFileDialogRequest,
+        &PendingSaveFileDialog,
     )>,
     mut completed: MessageWriter<FileDialogCompleted>,
 ) {
-    for (entity, id, mut op, request) in &mut pending {
+    for (entity, id, mut op, pending_request) in &mut pending {
+        let request = &pending_request.0;
         if !matches!(op.phase, DialogPhase::Pending | DialogPhase::Running) {
             continue;
         }
@@ -123,7 +125,7 @@ fn save_files(
         } else {
             DialogPhase::Completed
         };
-        commands.entity(entity).remove::<SaveFileDialogRequest>();
+        commands.entity(entity).remove::<PendingSaveFileDialog>();
         completed.write(FileDialogCompleted {
             id: *id,
             paths: outcome.paths,
@@ -137,10 +139,11 @@ fn alerts(
     mut commands: Commands,
     backend: Res<DialogBackend>,
     mut test_backend: ResMut<DialogTestBackend>,
-    mut pending: Query<(Entity, &DialogId, &mut DialogOperation, &AlertDialogRequest)>,
+    mut pending: Query<(Entity, &DialogId, &mut DialogOperation, &PendingAlertDialog)>,
     mut completed: MessageWriter<AlertDialogCompleted>,
 ) {
-    for (entity, id, mut op, request) in &mut pending {
+    for (entity, id, mut op, pending_request) in &mut pending {
+        let request = &pending_request.0;
         if !matches!(op.phase, DialogPhase::Pending | DialogPhase::Running) {
             continue;
         }
@@ -174,7 +177,7 @@ fn alerts(
         } else {
             DialogPhase::Completed
         };
-        commands.entity(entity).remove::<AlertDialogRequest>();
+        commands.entity(entity).remove::<PendingAlertDialog>();
         completed.write(AlertDialogCompleted {
             id: *id,
             button_index: outcome.button_index,

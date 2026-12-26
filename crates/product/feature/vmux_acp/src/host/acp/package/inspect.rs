@@ -9,9 +9,9 @@ use vmux_tool::io::{ReadFile, ReadFileOutcome};
 
 use super::jobs::{CreateStaging, Exists, FileExistsOutcome, StagingTransfer};
 use super::{
-    Binary, Checksumming, FileProbe, FileReady, Inspected, Inspecting, Lease, Observed, Plan,
-    PreparationPhase, Prepared, ProbeFailure, Ready, ReceiptProbe, RemoveRequest, Request,
-    StagingRequested,
+    Binary, Checksumming, FileProbe, FileReady, Inspected, Inspecting, Lease, Observed,
+    PendingInstall, PendingRemoval, Plan, PreparationPhase, Prepared, ProbeFailure, Ready,
+    ReceiptProbe, StagingRequested,
 };
 
 pub(super) struct InspectPlugin;
@@ -35,7 +35,7 @@ impl Plugin for InspectPlugin {
 
 fn observe(
     requests: Query<
-        (Entity, &Request, &Plan, &OperationState),
+        (Entity, &PendingInstall, &Plan, &OperationState),
         (With<Lease>, Without<Inspecting>, Without<Prepared>),
     >,
     mut commands: Commands,
@@ -147,8 +147,8 @@ fn receipts(
             )>,
         ),
     >,
-    parents: Query<&Request>,
-    removals: Query<&RemoveRequest>,
+    parents: Query<&PendingInstall>,
+    removals: Query<&PendingRemoval>,
     mut commands: Commands,
 ) {
     for (entity, parent, outcome, failed, state) in &requests {
@@ -185,7 +185,13 @@ fn receipts(
 
 fn inspect(
     mut requests: Query<
-        (Entity, &Request, &mut Plan, &OperationState, Has<Binary>),
+        (
+            Entity,
+            &PendingInstall,
+            &mut Plan,
+            &OperationState,
+            Has<Binary>,
+        ),
         (With<Inspecting>, Without<Inspected>, Without<Prepared>),
     >,
     probes: Query<(
@@ -274,7 +280,7 @@ fn checksum(
     mut requests: Query<
         (
             Entity,
-            &Request,
+            &PendingInstall,
             &mut Plan,
             Option<&GetOutcome>,
             Option<&BlockingTaskFailed<GetOutcome>>,

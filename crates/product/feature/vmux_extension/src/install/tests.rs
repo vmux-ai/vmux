@@ -266,11 +266,11 @@ fn requester_completion_waits_for_materialization_and_the_core_metadata_commit()
                 .unwrap()
                 .running(),
             ExtensionInstallOperation,
-            ExtensionInstallRequest {
+            PendingExtensionInstall {
                 source: id.into(),
                 requester: Some(requester),
             },
-            InstallRequest {
+            PendingInstall {
                 ticket: ticket.clone(),
                 profile: "personal".into(),
                 id: id.into(),
@@ -329,7 +329,7 @@ fn requester_completion_waits_for_materialization_and_the_core_metadata_commit()
     TestDriver(&mut app).assert_operation(operation, vmux_ecs::OperationState::Succeeded);
     assert!(
         app.world()
-            .get::<ExtensionInstallRequest>(operation)
+            .get::<PendingExtensionInstall>(operation)
             .is_none()
     );
     assert!(app.world().get::<InstallOwner>(operation).is_none());
@@ -347,11 +347,11 @@ fn requester_completion_waits_for_materialization_and_the_core_metadata_commit()
                 .unwrap()
                 .running(),
             ExtensionInstallOperation,
-            ExtensionInstallRequest {
+            PendingExtensionInstall {
                 source: id.into(),
                 requester: None,
             },
-            InstallRequest {
+            PendingInstall {
                 ticket,
                 profile: "personal".into(),
                 id: id.into(),

@@ -418,7 +418,7 @@ fn simultaneous_provisional_installs_share_one_package_and_release_old_epochs() 
                     OperationBundle::try_new("extension.install")
                         .unwrap()
                         .running(),
-                    InstallRequest {
+                    PendingInstall {
                         ticket: fixture.ticket.clone(),
                         profile: profile.into(),
                         id: id.into(),
@@ -486,7 +486,7 @@ fn a_replacement_install_invalidates_the_older_package_operation() {
             OperationBundle::try_new("extension.install")
                 .unwrap()
                 .running(),
-            InstallRequest {
+            PendingInstall {
                 ticket: fixture.ticket.clone(),
                 profile: "personal".into(),
                 id: PACKAGE_ID.into(),
@@ -501,7 +501,7 @@ fn a_replacement_install_invalidates_the_older_package_operation() {
             OperationBundle::try_new("extension.install")
                 .unwrap()
                 .running(),
-            InstallRequest {
+            PendingInstall {
                 ticket: fixture.ticket.clone(),
                 profile: "personal".into(),
                 id: PACKAGE_ID.into(),
@@ -531,7 +531,7 @@ fn removing_a_provisional_association_cancels_install_without_publishing_metadat
             OperationBundle::try_new("extension.install")
                 .unwrap()
                 .running(),
-            InstallRequest {
+            PendingInstall {
                 ticket: fixture.ticket.clone(),
                 profile: "personal".into(),
                 id: id.into(),
@@ -578,7 +578,7 @@ fn unrelated_metadata_commit_keeps_a_provisional_install_alive() {
             OperationBundle::try_new("extension.install")
                 .unwrap()
                 .running(),
-            InstallRequest {
+            PendingInstall {
                 ticket: fixture.ticket.clone(),
                 profile: "new-profile".into(),
                 id: PACKAGE_ID.into(),
@@ -625,7 +625,7 @@ fn removing_the_last_committed_profile_preserves_another_profiles_pending_instal
             OperationBundle::try_new("extension.install")
                 .unwrap()
                 .running(),
-            InstallRequest {
+            PendingInstall {
                 ticket: fixture.ticket.clone(),
                 profile: "new-profile".into(),
                 id: PACKAGE_ID.into(),
