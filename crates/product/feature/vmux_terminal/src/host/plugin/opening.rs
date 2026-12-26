@@ -42,13 +42,16 @@ impl Plugin for TerminalOpeningPlugin {
 
 fn spawn_layout_requested_content(
     mut reader: MessageReader<TerminalLayoutSpawnRequest>,
-    settings: Res<TerminalSettings>,
+    settings: Query<&TerminalSettings>,
     spaces: SpaceWorkspaceRead,
     active_space: FocusedSpace,
     space_hierarchy: SpaceHierarchy,
     tabs: TabHierarchy,
     mut commands: Commands,
 ) {
+    let Ok(settings) = settings.single() else {
+        return;
+    };
     for request in reader.read() {
         let space_id = space_hierarchy
             .id(request.stack)
@@ -60,7 +63,7 @@ fn spawn_layout_requested_content(
         };
         let terminal = commands
             .spawn((
-                TerminalBundle::with_cwd(&settings, cwd.as_deref()),
+                TerminalBundle::with_cwd(settings, cwd.as_deref()),
                 ChildOf(request.stack),
             ))
             .id();
@@ -77,7 +80,7 @@ struct PageOpenDirectory<'w, 's> {
     persistent_service: Query<'w, 's, (), With<ServicePersistent>>,
     pid_indexes: Query<'w, 's, &'static pid::PidToEntity>,
     tabs: TabHierarchy<'w, 's>,
-    settings: Res<'w, TerminalSettings>,
+    settings: Query<'w, 's, &'static TerminalSettings>,
     spaces: SpaceWorkspaceRead<'w>,
     active_space: FocusedSpace<'w, 's>,
     space_hierarchy: SpaceHierarchy<'w, 's>,
@@ -108,14 +111,18 @@ impl PageOpenDirectory<'_, '_> {
         saved_launch: Option<TerminalLaunch>,
         cwd: Option<&std::path::Path>,
     ) -> TerminalLaunch {
-        saved_launch.unwrap_or_else(|| TerminalLaunch {
-            command: TerminalBundle::default_shell(&self.settings),
-            args: Vec::new(),
-            cwd: cwd
-                .filter(|dir| !dir.to_string_lossy().contains("://"))
-                .map(|dir| dir.to_string_lossy().into_owned())
-                .unwrap_or_default(),
-            env: Vec::new(),
+        saved_launch.unwrap_or_else(|| {
+            let default_settings = TerminalSettings::default();
+            let settings = self.settings.iter().next().unwrap_or(&default_settings);
+            TerminalLaunch {
+                command: TerminalBundle::default_shell(settings),
+                args: Vec::new(),
+                cwd: cwd
+                    .filter(|dir| !dir.to_string_lossy().contains("://"))
+                    .map(|dir| dir.to_string_lossy().into_owned())
+                    .unwrap_or_default(),
+                env: Vec::new(),
+            }
         })
     }
 
@@ -241,8 +248,14 @@ fn handle_page_open(
                 launch,
             ));
         } else {
+            let default_settings = TerminalSettings::default();
+            let settings = directories
+                .settings
+                .iter()
+                .next()
+                .unwrap_or(&default_settings);
             commands.entity(terminal).insert((
-                TerminalBundle::with_cwd(&directories.settings, cwd.as_deref()),
+                TerminalBundle::with_cwd(settings, cwd.as_deref()),
                 handoff,
                 ChildOf(task.stack),
             ));

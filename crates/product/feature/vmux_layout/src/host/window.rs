@@ -258,7 +258,7 @@ fn request_default(
 }
 
 fn persist(
-    settings: Res<LayoutSettings>,
+    settings: Query<Ref<LayoutSettings>>,
     transitions: Query<(), With<crate::toggle::LayoutTransition>>,
     hidden_windows: Query<(), With<crate::toggle::LayoutHidden>>,
     mut window_q: Query<
@@ -274,6 +274,9 @@ fn persist(
         (With<SideSheet>, Without<VmuxWindow>, Without<MainColumn>),
     >,
 ) {
+    let Ok(settings) = settings.single() else {
+        return;
+    };
     if !settings.is_changed() {
         return;
     }

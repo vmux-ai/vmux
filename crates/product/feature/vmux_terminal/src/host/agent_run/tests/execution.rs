@@ -128,12 +128,12 @@ fn agent_run_is_handled_by_the_terminal_feature() {
         .add_message::<AgentCommandResponse>()
         .add_message::<TerminalStackSpawnRequest>()
         .add_message::<TerminalReinputRequest>()
-        .insert_resource(test_settings())
         .add_plugins((
             vmux_ecs::agent::AgentRequestDispatchPlugin,
             crate::host::plugin::attach::test_placement::TestPlacementPlugin,
             AgentRunPlugin,
         ));
+    app.world_mut().spawn(test_settings());
     let process_id = ProcessId::new();
     app.world_mut().spawn(SpawnCounter::default());
     app.world_mut().spawn((
@@ -196,12 +196,12 @@ fn agent_run_resolves_layout_target_without_anchor() {
         .add_message::<AgentCommandResponse>()
         .add_message::<TerminalStackSpawnRequest>()
         .add_message::<TerminalReinputRequest>()
-        .insert_resource(test_settings())
         .add_plugins((
             vmux_ecs::agent::AgentRequestDispatchPlugin,
             crate::host::plugin::attach::test_placement::TestPlacementPlugin,
             AgentRunPlugin,
         ));
+    app.world_mut().spawn(test_settings());
     app.world_mut().spawn(SpawnCounter::default());
     let space = app
         .world_mut()
@@ -524,11 +524,11 @@ fn pending_run_terminal_spawn_uses_selected_shell() {
     #[cfg(unix)]
     std::fs::set_permissions(&fake_nu, std::fs::Permissions::from_mode(0o755)).unwrap();
     let fake_nu_path = fake_nu.to_string_lossy().into_owned();
-    fixture
-        .app
-        .world_mut()
-        .resource_mut::<TerminalSettings>()
-        .themes = vec![
+    <TerminalSettings as vmux_feature::settings::SettingsSection>::get_mut_in(
+        fixture.app.world_mut(),
+    )
+    .unwrap()
+    .themes = vec![
         serde_json::from_value(serde_json::json!({ "name": "default", "shell": fake_nu_path }))
             .unwrap(),
     ];

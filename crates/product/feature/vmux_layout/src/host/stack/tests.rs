@@ -62,7 +62,6 @@ fn build_app_with_collector() -> App {
         .add_message::<CloseTabRequest>()
         .add_message::<PageOpenRequest>()
         .add_message::<LauncherDismissRequest>()
-        .insert_resource(test_settings())
         .init_resource::<CollectedSpawns>()
         .add_systems(
             Update,
@@ -71,6 +70,7 @@ fn build_app_with_collector() -> App {
                 collect_spawn_requests.after(CloseStackSet),
             ),
         );
+    app.world_mut().spawn(test_settings());
     app
 }
 

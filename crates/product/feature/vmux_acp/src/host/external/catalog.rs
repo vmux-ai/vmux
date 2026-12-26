@@ -201,12 +201,12 @@ impl From<&AcpCatalogReceived> for Vec<ProviderSession> {
 fn register(
     agents: Query<&RegistryAgent, With<InstalledAgent>>,
     pending: Query<&RegistryAgent, Without<Checked>>,
-    settings: Option<Res<AgentSettings>>,
+    settings: Query<&AgentSettings>,
     sources: Query<(Entity, &AgentId, &CatalogOrigin, Option<&Name>), With<CatalogSource>>,
     mut state: Single<&mut CatalogControl>,
     mut commands: Commands,
 ) {
-    let Some(settings) = settings else {
+    let Some(settings) = settings.iter().next() else {
         return;
     };
     let mut registered = HashMap::new();

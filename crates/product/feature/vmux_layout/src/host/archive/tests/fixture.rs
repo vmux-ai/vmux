@@ -53,8 +53,8 @@ impl Fixture {
     pub(super) fn new() -> Self {
         let mut app = App::new();
         app.add_plugins(ArchivePlugin)
-            .add_message::<CloseStackRequest>()
-            .init_resource::<LayoutSettings>();
+            .add_message::<CloseStackRequest>();
+        <LayoutSettings as vmux_feature::settings::SettingsSection>::ensure_in(app.world_mut());
         app.world_mut().spawn((Window::default(), PrimaryWindow));
         Self { app }
     }
@@ -76,8 +76,8 @@ impl Fixture {
             ArchivePlugin,
         ))
         .add_message::<CloseTabRequest>()
-        .add_message::<PageOpenRequest>()
-        .init_resource::<LayoutSettings>();
+        .add_message::<PageOpenRequest>();
+        <LayoutSettings as vmux_feature::settings::SettingsSection>::ensure_in(app.world_mut());
         app.world_mut().spawn((Window::default(), PrimaryWindow));
         Self { app }
     }

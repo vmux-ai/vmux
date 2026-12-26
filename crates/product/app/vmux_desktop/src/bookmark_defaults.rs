@@ -11,18 +11,19 @@ impl Plugin for BookmarkDefaultsSyncPlugin {
             Startup,
             sync.in_set(LayoutStartupSet::Window)
                 .before(LayoutStartupSet::Store)
-                .run_if(resource_exists::<BookmarkDefaults>)
-                .run_if(resource_exists_and_changed::<BrowserSettings>),
+                .run_if(resource_exists::<BookmarkDefaults>),
         )
-        .add_systems(
-            Update,
-            sync.run_if(resource_exists::<BookmarkDefaults>)
-                .run_if(resource_exists_and_changed::<BrowserSettings>),
-        );
+        .add_systems(Update, sync.run_if(resource_exists::<BookmarkDefaults>));
     }
 }
 
-fn sync(settings: Res<BrowserSettings>, mut defaults: ResMut<BookmarkDefaults>) {
+fn sync(
+    settings: Query<&BrowserSettings, Changed<BrowserSettings>>,
+    mut defaults: ResMut<BookmarkDefaults>,
+) {
+    let Ok(settings) = settings.single() else {
+        return;
+    };
     let next = BookmarkDefaults {
         urls: settings.bookmarks.clone(),
         folders: settings.bookmark_folders.clone(),
@@ -41,15 +42,15 @@ mod tests {
     fn syncs_browser_settings_into_bookmark_defaults_on_startup_and_update() {
         let mut app = App::new();
         app.init_resource::<BookmarkDefaults>()
-            .insert_resource(BrowserSettings {
-                bookmarks: vec!["vmux://projects/".into(), "vmux://terminal/".into()],
-                bookmark_folders: vec![BookmarkFolderSettings {
-                    name: "Work".into(),
-                    smart: None,
-                }],
-                ..Default::default()
-            })
             .add_plugins(BookmarkDefaultsSyncPlugin);
+        app.world_mut().spawn(BrowserSettings {
+            bookmarks: vec!["vmux://projects/".into(), "vmux://terminal/".into()],
+            bookmark_folders: vec![BookmarkFolderSettings {
+                name: "Work".into(),
+                smart: None,
+            }],
+            ..Default::default()
+        });
 
         app.update();
 
@@ -64,8 +65,8 @@ mod tests {
         assert_eq!(defaults.folders.len(), 1);
         assert_eq!(defaults.folders[0].name, "Work");
 
-        app.world_mut()
-            .resource_mut::<BrowserSettings>()
+        <BrowserSettings as vmux_feature::settings::SettingsSection>::get_mut_in(app.world_mut())
+            .unwrap()
             .bookmarks
             .push("vmux://git/".into());
         app.update();

@@ -248,9 +248,12 @@ fn send_to(
 
 fn respond_process_stack_spawn(
     mut requests: MessageReader<ProcessStackSpawnRequest>,
-    settings: Res<TerminalSettings>,
+    settings: Query<&TerminalSettings>,
     mut commands: Commands,
 ) {
+    let Ok(settings) = settings.single() else {
+        return;
+    };
     for request in requests.read() {
         let stack_ts = if request.activate {
             LastActivatedAt::now()
@@ -283,7 +286,7 @@ fn respond_process_stack_spawn(
         };
         let terminal = commands
             .spawn((
-                super::TerminalBundle::with_cwd(&settings, Some(&request.cwd)),
+                super::TerminalBundle::with_cwd(settings, Some(&request.cwd)),
                 ChildOf(stack),
             ))
             .id();

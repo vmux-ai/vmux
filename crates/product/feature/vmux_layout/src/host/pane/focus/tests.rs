@@ -100,8 +100,10 @@ impl FocusFixture {
         let mut app = App::new();
         app.add_plugins((MinimalPlugins, crate::LayoutPlugin, FocusPlugin))
             .insert_resource(ButtonInput::<KeyCode>::default())
-            .insert_resource(ButtonInput::<MouseButton>::default())
-            .insert_resource(crate::settings::LayoutSettings::default());
+            .insert_resource(ButtonInput::<MouseButton>::default());
+        <crate::settings::LayoutSettings as vmux_feature::settings::SettingsSection>::ensure_in(
+            app.world_mut(),
+        );
         app.world_mut().spawn(PrimaryWindow);
         Self { app }
     }
@@ -123,8 +125,10 @@ impl FocusFixture {
         .add_message::<bevy::window::CursorMoved>()
         .add_message::<bevy::window::WindowFocused>()
         .insert_resource(ButtonInput::<KeyCode>::default())
-        .insert_resource(ButtonInput::<MouseButton>::default())
-        .insert_resource(crate::settings::LayoutSettings::default());
+        .insert_resource(ButtonInput::<MouseButton>::default());
+        <crate::settings::LayoutSettings as vmux_feature::settings::SettingsSection>::ensure_in(
+            app.world_mut(),
+        );
         Self { app }
     }
 

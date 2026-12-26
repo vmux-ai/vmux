@@ -1,4 +1,4 @@
-use bevy::prelude::{MessageWriter, ResMut};
+use bevy::prelude::MessageWriter;
 use vmux_command::CommandInvocation;
 use vmux_ecs::service::ServiceRequest;
 use vmux_setting::SettingsSaveRequest;
@@ -17,7 +17,7 @@ impl TuiModals<'_, '_> {
         display: &mut TuiDisplay,
         boot: &BootConfig,
         projection: &LayoutProjection,
-        space_config: &mut ResMut<SpaceConfig>,
+        space_config: &mut SpaceConfig,
         (settings_saves, command_invocations, service_requests): (
             &mut MessageWriter<SettingsSaveRequest>,
             &mut MessageWriter<CommandInvocation>,

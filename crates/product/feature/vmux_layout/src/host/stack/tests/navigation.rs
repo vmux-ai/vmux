@@ -35,8 +35,8 @@ impl StackNavigationFixture {
             StackPlugin,
             crate::active_pane::ActivePanePlugin,
         ))
-        .add_message::<CloseTabRequest>()
-        .insert_resource(test_settings());
+        .add_message::<CloseTabRequest>();
+        app.world_mut().spawn(test_settings());
         let space = app
             .world_mut()
             .spawn((crate::space::Space, Active, LastActivatedAt(1)))

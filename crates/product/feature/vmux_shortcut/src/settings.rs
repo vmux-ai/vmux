@@ -1,8 +1,8 @@
-use bevy_ecs::prelude::Resource;
+use bevy_ecs::prelude::Component;
 use serde::{Deserialize, Serialize};
 use vmux_feature::settings::SettingsSection;
 
-#[derive(Clone, Debug, PartialEq, Eq, Deserialize, Serialize, Resource)]
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize, Serialize, Component)]
 #[serde(default)]
 pub struct ShortcutSettings {
     pub leader: KeyComboDef,

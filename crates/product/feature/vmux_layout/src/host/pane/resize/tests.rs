@@ -136,8 +136,8 @@ impl ResizeFixture {
         ))
         .add_message::<bevy::window::CursorMoved>()
         .add_message::<bevy::window::WindowFocused>()
-        .init_resource::<ButtonInput<MouseButton>>()
-        .insert_resource(LayoutSettings::default());
+        .init_resource::<ButtonInput<MouseButton>>();
+        app.world_mut().spawn(LayoutSettings::default());
         let tab = app
             .world_mut()
             .spawn((Tab::default(), LastActivatedAt::now()))

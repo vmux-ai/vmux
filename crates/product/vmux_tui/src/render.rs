@@ -247,7 +247,7 @@ fn compose(
         ),
         With<PrimaryWindow>,
     >,
-    layout_settings: Res<LayoutSettings>,
+    layout_settings: Query<&LayoutSettings>,
     projection: LayoutProjection,
     overlays: RenderOverlays,
     mut pane_sync: TuiPaneSync,
@@ -281,7 +281,10 @@ fn compose(
             display.sidebar_width,
         )
         .2;
-    let pane_gap = layout_settings.pane.gap > 0.0;
+    let pane_gap = layout_settings
+        .iter()
+        .next()
+        .is_some_and(|settings| settings.pane.gap > 0.0);
     let (panes, dividers) = if layout.is_too_small() {
         (Vec::new(), Vec::new())
     } else {

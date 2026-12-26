@@ -39,7 +39,7 @@ impl Plugin for TerminalServicePlugin {
             )
             .add_systems(Update, respond_spawn.in_set(DomainSet::Domain))
             .add_systems(PostUpdate, forward_pane_restart.in_set(PresentSet::Layout))
-            .add_systems(Update, prewarm.run_if(resource_added::<TerminalSettings>))
+            .add_systems(Update, prewarm)
             .add_systems(Update, (sync_launch_to_stack, sync_process_to_stack))
             .add_observer(seed_renderer)
             .add_observer(spawn_placed)
@@ -49,8 +49,11 @@ impl Plugin for TerminalServicePlugin {
     }
 }
 
-fn prewarm(settings: Res<TerminalSettings>, mut commands: Commands) {
-    vmux_process::LoginShellEnvironment::prewarm(TerminalBundle::default_shell(&settings));
+fn prewarm(settings: Query<&TerminalSettings, Added<TerminalSettings>>, mut commands: Commands) {
+    let Ok(settings) = settings.single() else {
+        return;
+    };
+    vmux_process::LoginShellEnvironment::prewarm(TerminalBundle::default_shell(settings));
     commands.spawn(vmux_ecs::page::PrewarmPage::renderer(
         TerminalPlugin::url(),
         "Terminal",
@@ -155,11 +158,14 @@ fn removed(
 fn respond_spawn(
     mut reader: MessageReader<TerminalSpawnRequest>,
     mut commands: Commands,
-    settings: Res<TerminalSettings>,
+    settings: Query<&TerminalSettings>,
     child_of_q: Query<&ChildOf>,
     stacks: Query<(), With<Stack>>,
     panes: Query<(), With<Pane>>,
 ) {
+    let Ok(settings) = settings.single() else {
+        return;
+    };
     for req in reader.read() {
         match req.target {
             TerminalSpawnTarget::Detached => {}
@@ -168,7 +174,7 @@ fn respond_spawn(
             TerminalSpawnTarget::Stack(_) | TerminalSpawnTarget::NewStackInPane(_) => {}
         }
         let term_e = commands
-            .spawn(TerminalBundle::with_cwd(&settings, req.cwd.as_deref()))
+            .spawn(TerminalBundle::with_cwd(settings, req.cwd.as_deref()))
             .id();
         commands.entity(term_e).insert(KeyboardOwner);
         if settings.remain_on_exit {
@@ -250,18 +256,20 @@ fn respond_stack_spawn(
 
 #[derive(bevy::ecs::system::SystemParam)]
 struct SpawnTerminals<'w, 's> {
-    settings: Res<'w, TerminalSettings>,
+    settings: Query<'w, 's, &'static TerminalSettings>,
     terminal_inputs: MessageWriter<'w, QueueTerminalInput>,
     commands: Commands<'w, 's>,
 }
 
 impl SpawnTerminals<'_, '_> {
     fn spawn(&mut self, stack: Entity, request: &TerminalStackSpawnRequest) {
+        let default_settings = TerminalSettings::default();
+        let settings = self.settings.iter().next().unwrap_or(&default_settings);
         let terminal = self
             .commands
             .spawn((
                 TerminalBundle::with_shell(
-                    &self.settings,
+                    settings,
                     request.cwd.as_deref(),
                     request.shell.as_deref(),
                 ),
@@ -269,7 +277,7 @@ impl SpawnTerminals<'_, '_> {
             ))
             .id();
         self.commands.entity(terminal).insert(KeyboardOwner);
-        if self.settings.remain_on_exit {
+        if settings.remain_on_exit {
             self.commands
                 .entity(terminal)
                 .insert(crate::RetainOnProcessExit);
@@ -327,12 +335,15 @@ fn restart_pty(
     )>,
     connected: Option<Single<(), With<ServiceConnected>>>,
     persistent_service: Query<(), With<ServicePersistent>>,
-    settings: Res<TerminalSettings>,
+    settings: Query<&TerminalSettings>,
     mut commands: Commands,
     mut service_requests: MessageWriter<ServiceRequest>,
 ) {
     let entity = trigger.event().entity;
     let Ok((mut pid, mut meta, mut launch, grid, agent_run)) = q.get_mut(entity) else {
+        return;
+    };
+    let Ok(settings) = settings.single() else {
         return;
     };
 
@@ -348,14 +359,14 @@ fn restart_pty(
             l.env.clone(),
         ),
         None => {
-            let shell = TerminalTheme::resolve_from(&settings, &settings.default_theme).shell;
+            let shell = TerminalTheme::resolve_from(settings, &settings.default_theme).shell;
             (shell, vec![], String::new(), Vec::new())
         }
     };
     if agent_run {
         vmux_process::LoginShellEnvironment::merge(
             &mut env,
-            &TerminalBundle::default_shell(&settings),
+            &TerminalBundle::default_shell(settings),
         );
     }
 
@@ -415,8 +426,8 @@ mod tests {
         app.add_plugins(MinimalPlugins)
             .add_plugins(InputQueuePlugin)
             .add_message::<TerminalStackSpawnRequest>()
-            .insert_resource(test_settings())
             .add_systems(Update, respond_stack_spawn);
+        app.world_mut().spawn(test_settings());
 
         let pane = app.world_mut().spawn_empty().id();
         app.world_mut()
@@ -476,9 +487,9 @@ mod tests {
     #[test]
     fn respond_spawn_ignores_despawned_pane_and_stack_targets() {
         let mut app = App::new();
-        app.insert_resource(test_settings())
-            .add_message::<TerminalSpawnRequest>()
+        app.add_message::<TerminalSpawnRequest>()
             .add_systems(Update, respond_spawn);
+        app.world_mut().spawn(test_settings());
         let dead_pane = app.world_mut().spawn(Pane).id();
         let dead_stack = app.world_mut().spawn(Stack::bundle()).id();
         app.world_mut().entity_mut(dead_pane).despawn();
@@ -508,9 +519,9 @@ mod tests {
     #[test]
     fn respond_spawn_populates_empty_metadata_url_from_feature_manifest() {
         let mut app = App::new();
-        app.insert_resource(test_settings())
-            .add_message::<TerminalSpawnRequest>()
+        app.add_message::<TerminalSpawnRequest>()
             .add_systems(Update, respond_spawn);
+        app.world_mut().spawn(test_settings());
         let pane = app.world_mut().spawn(Pane).id();
 
         app.world_mut().write_message(TerminalSpawnRequest {

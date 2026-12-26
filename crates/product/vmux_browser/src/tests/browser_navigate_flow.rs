@@ -115,8 +115,8 @@ struct CapturedNavigateUrls(Vec<String>);
 
 fn consumer_app() -> App {
     let mut app = App::new();
-    app.add_plugins((MinimalPlugins, vmux_command::CommandPlugin, ConsumerPlugin))
-        .insert_resource(test_layout_settings());
+    app.add_plugins((MinimalPlugins, vmux_command::CommandPlugin, ConsumerPlugin));
+    app.world_mut().spawn(test_layout_settings());
     app
 }
 
@@ -227,7 +227,7 @@ fn agent_browser_navigate_stacks_new_page_and_waits_for_snapshot() {
         vmux_command::CommandRuntimePlugin,
         ConsumerPlugin,
     ));
-    app.insert_resource(test_layout_settings());
+    app.world_mut().spawn(test_layout_settings());
 
     let pane = app.world_mut().spawn(Pane).id();
     let first_stack = app
@@ -279,7 +279,7 @@ fn agent_browser_navigate_does_not_raise_new_stack_during_user_interaction() {
         vmux_command::CommandRuntimePlugin,
         ConsumerPlugin,
     ));
-    app.insert_resource(test_layout_settings());
+    app.world_mut().spawn(test_layout_settings());
 
     let pane = app.world_mut().spawn(Pane).id();
     let first_stack = app
@@ -402,7 +402,7 @@ fn browser_navigate_replaces_the_start_page_stack() {
         vmux_command::CommandRuntimePlugin,
         ConsumerPlugin,
     ));
-    app.insert_resource(test_layout_settings());
+    app.world_mut().spawn(test_layout_settings());
 
     let pane = app.world_mut().spawn(Pane).id();
     let stack = app
@@ -457,13 +457,12 @@ fn browser_navigate_replaces_the_start_page_stack_with_a_web_page() {
         vmux_command::CommandRuntimePlugin,
         ConsumerPlugin,
     ));
-    app.insert_resource(test_layout_settings())
-        .init_resource::<CapturedNavigateUrls>()
-        .add_observer(
-            |trigger: On<RequestNavigate>, mut captured: ResMut<CapturedNavigateUrls>| {
-                captured.0.push(trigger.url.clone());
-            },
-        );
+    app.init_resource::<CapturedNavigateUrls>().add_observer(
+        |trigger: On<RequestNavigate>, mut captured: ResMut<CapturedNavigateUrls>| {
+            captured.0.push(trigger.url.clone());
+        },
+    );
+    app.world_mut().spawn(test_layout_settings());
 
     let pane = app.world_mut().spawn(Pane).id();
     let stack = app
@@ -513,7 +512,7 @@ fn browser_navigate_keeps_the_start_page_for_an_explicit_new_stack() {
         vmux_command::CommandRuntimePlugin,
         ConsumerPlugin,
     ));
-    app.insert_resource(test_layout_settings());
+    app.world_mut().spawn(test_layout_settings());
 
     let pane = app.world_mut().spawn(Pane).id();
     let stack = app

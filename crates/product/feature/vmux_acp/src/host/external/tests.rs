@@ -97,8 +97,8 @@ impl QueuedCatalogFixture {
             ),
             vmux_session::provider::ProviderPlugin,
             CatalogPlugin,
-        ))
-        .insert_resource(settings);
+        ));
+        app.world_mut().spawn(settings);
         app.world_mut().spawn((SessionManagerView, PageReady));
         app.world_mut().spawn(ServiceConnected);
         let profile = app

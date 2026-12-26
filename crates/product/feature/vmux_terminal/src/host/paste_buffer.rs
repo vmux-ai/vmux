@@ -332,12 +332,12 @@ impl PasteBufferPreview<'_> {
 fn apply_osc52_clipboard(
     mut writes: MessageReader<TerminalClipboardWrite>,
     process_index: Option<Single<&TerminalProcessIndex>>,
-    settings: Option<Res<TerminalSettings>>,
+    settings: Query<&TerminalSettings>,
 ) {
     let Some(process_index) = process_index else {
         return;
     };
-    let allowed = settings.as_deref().is_none_or(|t| t.osc52_clipboard);
+    let allowed = settings.iter().next().is_none_or(|t| t.osc52_clipboard);
     for write in writes.read() {
         if !allowed || write.text.is_empty() || write.text.len() > 1024 * 1024 {
             continue;

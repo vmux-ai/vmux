@@ -55,7 +55,7 @@ fn apply_file(
         &mut PageMetadata,
     )>,
     mut lsp_closes: Option<MessageWriter<crate::lsp::manager::LspDocumentCloseRequest>>,
-    settings: Option<Res<crate::EditorSettings>>,
+    settings: Query<&crate::EditorSettings>,
     mut commands: Commands,
 ) {
     let request = trigger.event();
@@ -86,7 +86,8 @@ fn apply_file(
     viewport.top_row = request.top_line;
     let entity = request.entity;
     let requested = request.path.clone();
-    let resumed_keymap = crate::host::keymap::KeymapConfig::resolve(settings.as_deref()).keymap();
+    let resumed_keymap =
+        crate::host::keymap::KeymapConfig::resolve(settings.iter().next()).keymap();
     commands
         .entity(entity)
         .remove::<FileDir>()

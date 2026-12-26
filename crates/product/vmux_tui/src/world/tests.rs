@@ -585,7 +585,13 @@ fn headless_settings_ui_projects_sections_and_applies_live_updates() {
         },
     });
     app.update();
-    assert!(app.world().resource::<LayoutSettings>().pane.gap > 0.0);
+    assert!(
+        <LayoutSettings as vmux_feature::settings::SettingsSection>::get_in(app.world_mut())
+            .unwrap()
+            .pane
+            .gap
+            > 0.0
+    );
     app.world_mut().trigger(UiEvent {
         page: settings_entity,
         payload: SettingsRequest {
@@ -594,7 +600,11 @@ fn headless_settings_ui_projects_sections_and_applies_live_updates() {
         },
     });
     app.update();
-    let terminal = app.world().resource::<vmux_terminal::TerminalSettings>();
+    let terminal =
+        <vmux_terminal::TerminalSettings as vmux_feature::settings::SettingsSection>::get_in(
+            app.world_mut(),
+        )
+        .unwrap();
     let resolved = vmux_terminal::TerminalTheme::resolve_from(terminal, &terminal.default_theme);
     assert_eq!(
         ThemePreset::parse(&resolved.color_scheme),
@@ -775,7 +785,11 @@ fn tui_and_desktop_share_spaces_active_space_and_projects_via_settings() {
         .expect("an active space must exist");
     assert_eq!(active.id, "mistral");
     assert_eq!(active.name, "Mistral");
-    let spaces = tui.world().resource::<vmux_space::SpaceConfig>();
+    let spaces = <vmux_space::SpaceConfig as vmux_feature::settings::SettingsSection>::get_in(
+        tui.world_mut(),
+    )
+    .unwrap()
+    .clone();
     let global_dir = vmux_space::SpaceConfigRead::global_startup_dir(
         tui.world().get_resource::<vmux_setting::SettingsDocument>(),
     );

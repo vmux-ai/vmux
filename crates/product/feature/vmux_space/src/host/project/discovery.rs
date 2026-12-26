@@ -104,7 +104,7 @@ fn start_repository_scans(
         (Entity, &SpaceId, Option<&ProjectRepositoryFact>),
         (With<Space>, Without<ProjectRepositoryScan>),
     >,
-    settings: Option<Res<SpaceConfig>>,
+    settings: Query<&SpaceConfig>,
     runtime: Res<GitRuntime>,
     wake: Option<Res<vmux_ecs::JobWake>>,
     mut commands: Commands,
@@ -135,7 +135,7 @@ fn start_repository_scans(
             .entity(entity)
             .insert(ProjectRepositoryScan { source: path, task });
     }
-    let Some(settings) = settings.as_deref() else {
+    let Some(settings) = settings.iter().next() else {
         return;
     };
     for (entity, space_id, fact) in &spaces {
@@ -217,11 +217,11 @@ fn remember(
     )>,
     spaces: SpaceHierarchy,
     roots: Single<&RepoRoots>,
-    mut config: Option<ResMut<SpaceConfig>>,
+    mut config: Query<&mut SpaceConfig>,
     mut saves: MessageWriter<SettingsSaveRequest>,
     mut commands: Commands,
 ) {
-    let Some(config) = config.as_mut() else {
+    let Some(mut config) = config.iter_mut().next() else {
         return;
     };
     if bound.is_empty() {
@@ -317,10 +317,11 @@ fn finish_repo_root_resolutions(
     worktrees: Query<(), With<TabWorktree>>,
     spaces: SpaceHierarchy,
     mut roots: Single<&mut RepoRoots>,
-    mut config: Option<ResMut<SpaceConfig>>,
+    mut config: Query<&mut SpaceConfig>,
     mut saves: MessageWriter<SettingsSaveRequest>,
     mut commands: Commands,
 ) {
+    let mut config = config.iter_mut().next();
     for (entity, pending, mut task) in &mut tasks {
         let Some(pending) = pending else {
             commands.entity(entity).remove::<RepoRootTask>();

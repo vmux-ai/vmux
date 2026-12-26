@@ -131,9 +131,12 @@ fn collect_file_touch(
     mut reader: MessageReader<AgentRequestReady>,
     mut resolve: AgentFileResolve,
     live_view: SessionLiveView,
-    settings: Res<AgentSettings>,
+    settings: Query<&AgentSettings>,
     mut previews: MessageWriter<PendingFilePreview>,
 ) {
+    let Ok(settings) = settings.single() else {
+        return;
+    };
     for request in reader.read() {
         let Ok(AgentPayload(Some(command))) =
             AgentPayload::<Option<AgentFileTouched>>::try_from(&request.request)

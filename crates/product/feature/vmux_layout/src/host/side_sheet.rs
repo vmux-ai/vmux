@@ -90,9 +90,9 @@ mod tests {
     fn visibility_changes_only_for_the_side_sheet_whose_open_state_changed() {
         let mut app = App::new();
         app.add_plugins(MinimalPlugins)
-            .insert_resource(LayoutSettings::default())
             .add_observer(on_open_added)
             .add_observer(on_open_removed);
+        app.world_mut().spawn(LayoutSettings::default());
         let first = app
             .world_mut()
             .spawn((

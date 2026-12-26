@@ -39,7 +39,7 @@ impl bevy_app::prelude::Plugin for PreparePlugin {
 fn begin(
     connected: Query<(), With<ServiceConnected>>,
     operations: Query<&vmux_ecs::OperationState, With<AcpCatalogRead>>,
-    settings: Option<Res<AgentSettings>>,
+    settings: Query<&AgentSettings>,
     default_shell: Option<Res<DefaultShell>>,
     mut state: Single<(Entity, &mut CatalogControl)>,
     sources: Query<(Entity, &CatalogOrigin), With<CatalogSource>>,
@@ -58,7 +58,7 @@ fn begin(
     {
         return;
     }
-    if settings.is_none() {
+    if settings.is_empty() {
         return;
     }
     let Some(cwd) = vmux_path::UserHome::current()
@@ -170,14 +170,14 @@ fn configured(
     batches: Query<(Entity, &CatalogBatch)>,
     agents: Query<&RegistryAgent, With<InstalledAgent>>,
     sources: Query<(Entity, &AgentId, &CatalogOrigin), With<CatalogSource>>,
-    settings: Option<Res<AgentSettings>>,
+    settings: Query<&AgentSettings>,
     mut state: Single<&mut CatalogControl>,
     mut commands: Commands,
 ) {
     let Ok((batch_entity, batch)) = batches.single() else {
         return;
     };
-    let Some(settings) = settings else {
+    let Some(settings) = settings.iter().next() else {
         commands.entity(batch_entity).remove::<CatalogBatch>();
         return;
     };

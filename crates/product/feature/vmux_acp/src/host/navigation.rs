@@ -352,12 +352,15 @@ fn discard_stale_inline_transitions(
 
 fn swap(
     mut reader: MessageReader<SwapStackSession>,
-    settings: Res<AgentSettings>,
+    settings: Query<&AgentSettings>,
     catalog: AcpCatalog,
     targets: Query<&EntityTarget<Session>>,
     sessions: Query<(&SessionId, &Name, &Cwd), With<Session>>,
     mut commands: Commands,
 ) {
+    let Ok(settings) = settings.single() else {
+        return;
+    };
     for ev in reader.read() {
         let id = ev.target_agent.as_str();
         if !settings.acp.iter().any(|cfg| cfg.id == id) && catalog.agent(id).is_none() {

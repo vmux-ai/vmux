@@ -65,12 +65,12 @@ fn queued_and_started_installed_catalogs_refuse_revoked_same_id_fallback_sources
 fn pending_readiness_keeps_source_until_wire_cancellation_and_reuses_its_identity() {
     let mut fixture = QueuedCatalogFixture::new(true);
     fixture.app.update();
-    fixture
-        .app
-        .world_mut()
-        .resource_mut::<crate::AgentSettings>()
-        .acp
-        .clear();
+    <crate::AgentSettings as vmux_feature::settings::SettingsSection>::get_mut_in(
+        fixture.app.world_mut(),
+    )
+    .unwrap()
+    .acp
+    .clear();
     fixture
         .app
         .world_mut()
@@ -116,8 +116,8 @@ fn configured_catalog_failure_blocks_fallback_until_the_source_is_removed() {
         ),
         vmux_session::provider::ProviderPlugin,
         CatalogPlugin,
-    ))
-    .insert_resource(settings);
+    ));
+    app.world_mut().spawn(settings);
     app.world_mut().spawn((SessionManagerView, PageReady));
     app.update();
     let source = app
@@ -161,8 +161,8 @@ fn configured_catalog_failure_blocks_fallback_until_the_source_is_removed() {
             .next()
             .is_none()
     );
-    app.world_mut()
-        .resource_mut::<crate::AgentSettings>()
+    <crate::AgentSettings as vmux_feature::settings::SettingsSection>::get_mut_in(app.world_mut())
+        .unwrap()
         .acp
         .clear();
     app.update();

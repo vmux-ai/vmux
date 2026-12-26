@@ -390,7 +390,11 @@ fn leader_colon_new_creates_space_with_bound_project_dir() {
             .map(|s| s.name)
     };
     assert_eq!(active_space.as_deref(), Some("mistral"));
-    let spaces = app.world().resource::<vmux_space::SpaceConfig>();
+    let spaces = <vmux_space::SpaceConfig as vmux_feature::settings::SettingsSection>::get_in(
+        app.world_mut(),
+    )
+    .unwrap()
+    .clone();
     let global_dir = vmux_space::SpaceConfigRead::global_startup_dir(
         app.world().get_resource::<vmux_setting::SettingsDocument>(),
     );
@@ -539,7 +543,13 @@ fn prompt_supports_cursor_editing_history_completion_settings_and_tmux_commands(
     for _ in 0..6 {
         app.update();
     }
-    assert_eq!(app.world().resource::<LayoutSettings>().pane.gap, 12.0);
+    assert_eq!(
+        <LayoutSettings as vmux_feature::settings::SettingsSection>::get_in(app.world_mut())
+            .unwrap()
+            .pane
+            .gap,
+        12.0
+    );
 
     send_input(&mut app, b"\x02");
     for _ in 0..3 {
@@ -562,7 +572,10 @@ fn prompt_supports_cursor_editing_history_completion_settings_and_tmux_commands(
         .clone();
     assert!(err.is_some(), "invalid set-option must show error");
     assert_eq!(
-        app.world().resource::<LayoutSettings>().pane.gap,
+        <LayoutSettings as vmux_feature::settings::SettingsSection>::get_in(app.world_mut())
+            .unwrap()
+            .pane
+            .gap,
         12.0,
         "invalid set-option must leave LayoutSettings unchanged"
     );

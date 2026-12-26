@@ -155,7 +155,7 @@ impl From<(&WindowedBrowserItem<'_, '_>, bool, bool, bool)> for RecordWindowedVi
 struct VisibleWindowedFrameApplier<'w, 's> {
     browsers: NonSend<'w, Browsers>,
     commands: Commands<'w, 's>,
-    settings: Res<'w, LayoutSettings>,
+    settings: Query<'w, 's, &'static LayoutSettings>,
     clear_color: Res<'w, vmux_layout::window::WindowBackground>,
     frames: Option<Res<'w, WindowedPageFrames>>,
 }
@@ -206,7 +206,12 @@ impl VisibleWindowedFrameApplier<'_, '_> {
             HiddenWebviewSizing::z_position(window_capturing || item.transitioning, presentation);
         self.browsers.set_windowed_z_position(&entity, z);
         let all_corners = WindowedFrameRect::all_corners(layout_hidden, visible_pane_count);
-        let radius = self.settings.radius * scale;
+        let radius = self
+            .settings
+            .iter()
+            .next()
+            .map_or(LayoutSettings::default().radius, |settings| settings.radius)
+            * scale;
         self.browsers
             .set_windowed_corner_radius(&entity, radius, scale, all_corners);
         self.browsers
@@ -350,13 +355,15 @@ fn sync_windowed_frames(
             continue;
         };
         let url = item.page_meta.map(|meta| meta.url.as_str());
+        let default_settings = LayoutSettings::default();
+        let settings = applier.settings.iter().next().unwrap_or(&default_settings);
         let ring = FocusRing::from((
             parent,
             &*focus,
             visible_pane_count,
             focus.agent_in_pane(pane_entity),
             url,
-            &*applier.settings,
+            settings,
             scale,
         ));
         let window_capturing = host_window.is_some_and(|w| capturing.iter().any(|h| h.0 == w));

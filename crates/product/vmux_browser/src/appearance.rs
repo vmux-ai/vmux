@@ -19,7 +19,7 @@ const MAX_CATALOG_BYTES: u64 = 1024 * 1024;
 #[derive(SystemParam)]
 pub(crate) struct BrowserTheme<'w, 's> {
     appearance: Res<'w, AppearanceState>,
-    layout: Res<'w, LayoutSettings>,
+    layout: Query<'w, 's, Ref<'static, LayoutSettings>>,
     resolved: Query<'w, 's, Ref<'static, ResolvedColorScheme>>,
 }
 
@@ -40,7 +40,7 @@ impl BrowserTheme<'_, '_> {
     }
     fn is_changed(&self) -> bool {
         self.appearance.is_changed()
-            || self.layout.is_changed()
+            || self.layout.iter().next().is_some_and(|l| l.is_changed())
             || self.resolved.iter().next().is_some_and(|r| r.is_changed())
     }
 
@@ -75,7 +75,11 @@ impl BrowserTheme<'_, '_> {
             .map(|resolved| resolved.0)
             .unwrap_or_else(|| ResolvedScheme::resolve(self.appearance.mode, None));
         ThemeUiState {
-            radius: self.layout.radius,
+            radius: self
+                .layout
+                .iter()
+                .next()
+                .map_or(LayoutSettings::default().radius, |layout| layout.radius),
             catalog: Self::catalog(&locale),
             locale: String::from(locale),
             scheme: match resolved {
@@ -185,7 +189,7 @@ mod appearance_bridge_tests {
     #[test]
     fn maps_color_scheme_to_cef_mode() {
         let mut world = World::new();
-        world.insert_resource(LayoutSettings::default());
+        world.spawn(LayoutSettings::default());
         world.insert_resource(AppearanceState {
             mode: ColorScheme::Light,
             ..Default::default()
@@ -231,7 +235,7 @@ mod appearance_bridge_tests {
     #[test]
     fn resolved_scheme_is_sent_to_pages() {
         let mut world = World::new();
-        world.insert_resource(LayoutSettings::default());
+        world.spawn(LayoutSettings::default());
         world.insert_resource(AppearanceState::default());
         let entity = world.spawn(ResolvedColorScheme(ResolvedScheme::Light)).id();
         assert_eq!(

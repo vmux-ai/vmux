@@ -52,9 +52,12 @@ fn spawn_status(mut commands: Commands) {
 pub(super) struct SettingsRenderProjection(pub(super) SettingsUiState);
 
 fn localize_metadata(
-    appearance: Res<AppearanceSettings>,
+    appearance: Query<&AppearanceSettings>,
     mut views: Query<&mut PageMetadata, With<Settings>>,
 ) {
+    let Ok(appearance) = appearance.single() else {
+        return;
+    };
     let locale = Locale::requested(Some(&appearance.locale));
     let title = locale.translate("settings-title");
     for mut metadata in &mut views {
@@ -65,12 +68,15 @@ fn localize_metadata(
 }
 
 fn project_schema(
-    appearance: Res<AppearanceSettings>,
+    appearance: Query<Ref<AppearanceSettings>>,
     manifests: Query<&SettingsManifest, Without<Settings>>,
     changed_manifests: Query<(), Changed<SettingsManifest>>,
     profiles: Query<vmux_ecs::profile::ActiveProfileQuery>,
     mut views: Query<&mut SettingsSchema, With<Settings>>,
 ) {
+    let Ok(appearance) = appearance.single() else {
+        return;
+    };
     let added = views.iter_mut().any(|schema| schema.is_added());
     if !appearance.is_changed() && changed_manifests.is_empty() && !added {
         return;
@@ -130,7 +136,7 @@ fn project_schema(
 
 fn project_fields(
     document: Res<SettingsDocument>,
-    appearance: Res<AppearanceSettings>,
+    appearance: Query<Ref<AppearanceSettings>>,
     defaults: Option<Res<SettingsDefaults>>,
     status: Single<Ref<CurrentUpdateCheckStatus>>,
     mut views: Query<
@@ -142,6 +148,9 @@ fn project_fields(
         With<Settings>,
     >,
 ) {
+    let Ok(appearance) = appearance.single() else {
+        return;
+    };
     let locale = Locale::requested(Some(&appearance.locale));
     let defaults_changed = defaults.as_ref().is_some_and(|d| d.is_changed());
     let fallback = Map::new();
@@ -222,13 +231,13 @@ mod projection_tests {
         values.insert("auto_update".to_string(), serde_json::json!(true));
         values.insert("update_channel".to_string(), serde_json::json!("stable"));
         app.add_plugins((bevy_app::TaskPoolPlugin::default(), ProjectionPlugin))
-            .insert_resource(AppearanceSettings::default())
             .insert_resource(SettingsDocument {
                 values,
                 ..Default::default()
             })
             .init_resource::<Emitted>()
             .add_observer(record_settings_state);
+        app.world_mut().spawn(AppearanceSettings::default());
         let feature = vmux_feature::manifest::FeatureManifest::parse(include_str!("../vmux.ron"));
         let settings = feature
             .settings
@@ -297,8 +306,8 @@ mod projection_tests {
         ];
         let mut app = App::new();
         app.add_plugins((bevy_app::TaskPoolPlugin::default(), ProjectionPlugin))
-            .insert_resource(AppearanceSettings::default())
             .init_resource::<SettingsDocument>();
+        app.world_mut().spawn(AppearanceSettings::default());
         let page = app.world_mut().spawn(Settings).id();
         for source in manifests {
             let feature = vmux_feature::manifest::FeatureManifest::parse(source);

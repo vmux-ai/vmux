@@ -5,7 +5,7 @@ use super::*;
 use bevy_ecs::message::Messages;
 use vmux_ecs::time::{Clock, Debounce};
 use vmux_ecs::watch::{FileWatchEvent, FileWatchEventKind, FileWatchPlugin, SuppressWatchPath};
-use vmux_feature::settings::SettingsSectionPlugin;
+use vmux_feature::settings::{SettingsSection, SettingsSectionPlugin};
 use vmux_test::TestTempDir;
 
 fn save_test_app() -> (App, Clock) {
@@ -128,7 +128,7 @@ fn reload_settings_reacts_only_to_matching_watch_events() {
     ));
     app.update();
     assert_eq!(
-        app.world().resource::<AppearanceSettings>().mode,
+        AppearanceSettings::get_in(app.world_mut()).unwrap().mode,
         crate::ColorScheme::Device
     );
 
@@ -138,7 +138,7 @@ fn reload_settings_reacts_only_to_matching_watch_events() {
     ));
     app.update();
     assert_eq!(
-        app.world().resource::<AppearanceSettings>().mode,
+        AppearanceSettings::get_in(app.world_mut()).unwrap().mode,
         crate::ColorScheme::Dark
     );
 
@@ -152,7 +152,7 @@ fn reload_settings_reacts_only_to_matching_watch_events() {
     ));
     app.update();
     assert_eq!(
-        app.world().resource::<AppearanceSettings>().mode,
+        AppearanceSettings::get_in(app.world_mut()).unwrap().mode,
         crate::ColorScheme::Dark
     );
 
@@ -165,7 +165,7 @@ fn reload_settings_reacts_only_to_matching_watch_events() {
     ));
     app.update();
     assert_eq!(
-        app.world().resource::<AppearanceSettings>().mode,
+        AppearanceSettings::get_in(app.world_mut()).unwrap().mode,
         crate::ColorScheme::Dark
     );
 }
@@ -232,7 +232,9 @@ fn flush_settings_save_on_exit_persists_pending_debounce_immediately() {
     let dir = TestTempDir::new("vmux-setting-exit").unwrap();
     let config = dir.join("settings.ron");
     let (mut app, clock) = save_test_app();
-    app.world_mut().resource_mut::<AppearanceSettings>().locale = "ja".into();
+    AppearanceSettings::get_mut_in(app.world_mut())
+        .unwrap()
+        .locale = "ja".into();
     let runtime = app
         .world_mut()
         .spawn((

@@ -58,12 +58,7 @@ impl Plugin for SettingsRuntimePlugin {
                 .chain(),
         )
         .add_systems(Startup, spawn_settings_runtime.before(SettingsLoadSet))
-        .add_systems(
-            Startup,
-            sync_appearance_state
-                .after(SettingsLoadSet)
-                .run_if(resource_exists_and_changed::<AppearanceSettings>),
-        )
+        .add_systems(Startup, sync_appearance_state.after(SettingsLoadSet))
         .add_systems(
             Update,
             pull_sections_into_document
@@ -77,12 +72,7 @@ impl Plugin for SettingsRuntimePlugin {
                 .in_set(SettingsSyncSet::Push)
                 .run_if(document_pending_push),
         )
-        .add_systems(
-            Update,
-            sync_appearance_state
-                .after(SettingsPersistenceSet)
-                .run_if(resource_exists_and_changed::<AppearanceSettings>),
-        );
+        .add_systems(Update, sync_appearance_state.after(SettingsPersistenceSet));
     }
 }
 
@@ -236,9 +226,12 @@ fn document_pending_push(document: Option<Res<SettingsDocument>>) -> bool {
 }
 
 fn sync_appearance_state(
-    appearance: Res<AppearanceSettings>,
+    appearance: Query<&AppearanceSettings, Changed<AppearanceSettings>>,
     mut state: ResMut<vmux_ecs::AppearanceState>,
 ) {
+    let Ok(appearance) = appearance.single() else {
+        return;
+    };
     let next = vmux_ecs::AppearanceState {
         mode: appearance.mode,
         preset: appearance.preset.as_str().to_string(),

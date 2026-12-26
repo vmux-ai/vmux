@@ -207,7 +207,8 @@ fn apply(
         }
         let gap = detacher
             .settings
-            .as_deref()
+            .iter()
+            .next()
             .map_or(crate::event::PANE_GAP_PX, |s| s.pane.gap);
         detacher.commands.queue(InsertJoinedPane {
             source_pane,

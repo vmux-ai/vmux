@@ -134,9 +134,10 @@ fn new_window_command_spawns_a_full_window_request() {
 fn new_window_builds_its_layout_in_the_request_frame() {
     let mut app = App::new();
     app.add_plugins(MinimalPlugins)
-        .init_resource::<vmux_layout::settings::LayoutSettings>()
         .add_message::<crate::runtime::HideAllWindowsRequest>()
         .add_plugins((vmux_layout::window::WindowLayoutPlugin, WindowPlugin));
+    app.world_mut()
+        .spawn(vmux_layout::settings::LayoutSettings::default());
     app.world_mut()
         .spawn((Window::default(), PrimaryWindow, vmux_ecs::Active));
     app.update();

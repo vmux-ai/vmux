@@ -25,9 +25,9 @@ impl WindowSizing {
     fn new() -> Self {
         let mut app = App::new();
         app.add_plugins((MinimalPlugins, WindowLayoutPlugin))
-            .insert_resource(test_settings(8.0))
             .init_resource::<SizingWrites>()
             .add_systems(Last, track_sizing_changes);
+        app.world_mut().spawn(test_settings(8.0));
         let first = app
             .world_mut()
             .spawn(Window {
@@ -240,9 +240,9 @@ fn test_settings(gap: f32) -> LayoutSettings {
 fn setup_window_app() -> App {
     let mut app = App::new();
     app.add_plugins((MinimalPlugins, WindowShellPlugin))
-        .insert_resource(test_settings(8.0))
         .init_resource::<Assets<WindowMaterial>>()
         .add_message::<TabLayoutSpawnRequest>();
+    app.world_mut().spawn(test_settings(8.0));
     app.world_mut().spawn((
         Window {
             resolution: (1200, 800).into(),
@@ -295,9 +295,9 @@ fn setup_spawns_one_window_surface() {
 fn setup_spawns_one_layout_root_per_native_window() {
     let mut app = App::new();
     app.add_plugins((MinimalPlugins, WindowShellPlugin))
-        .insert_resource(test_settings(8.0))
         .init_resource::<Assets<WindowMaterial>>()
         .add_message::<TabLayoutSpawnRequest>();
+    app.world_mut().spawn(test_settings(8.0));
     let first = app.world_mut().spawn(Window::default()).id();
     let second = app.world_mut().spawn(Window::default()).id();
 
@@ -318,9 +318,9 @@ fn setup_spawns_one_layout_root_per_native_window() {
 fn a_new_window_gets_its_own_space_and_tab_request() {
     let mut app = App::new();
     app.add_plugins((MinimalPlugins, WindowShellPlugin))
-        .insert_resource(test_settings(8.0))
         .init_resource::<Assets<WindowMaterial>>()
         .add_message::<TabLayoutSpawnRequest>();
+    app.world_mut().spawn(test_settings(8.0));
     let window = app
         .world_mut()
         .spawn((Window::default(), NewWindowWorkspace::default()))
@@ -348,9 +348,9 @@ fn a_new_window_inherits_its_source_space_settings() {
     let startup_dir = vmux_test::TestTempDir::new("vmux-layout-window").unwrap();
     let mut app = App::new();
     app.add_plugins((MinimalPlugins, WindowShellPlugin))
-        .insert_resource(test_settings(8.0))
         .init_resource::<Assets<WindowMaterial>>()
         .add_message::<TabLayoutSpawnRequest>();
+    app.world_mut().spawn(test_settings(8.0));
     let source_window = app.world_mut().spawn(Window::default()).id();
     let source_root = app
         .world_mut()
@@ -571,14 +571,14 @@ fn default_tab_opens_the_start_page() {
     app.add_plugins((MinimalPlugins, LayoutSpawnPlugin))
         .add_message::<crate::LauncherDismissRequest>()
         .add_message::<PageOpenRequest>()
-        .insert_resource(LayoutSettings {
-            radius: 0.0,
-            window: crate::settings::WindowSettings { padding: 0.0 },
-            pane: crate::settings::PaneSettings::default(),
-            side_sheet: crate::settings::SideSheetSettings::default(),
-            focus_ring: crate::settings::FocusRingSettings::default(),
-        })
         .add_systems(Update, request_default.before(TabLayoutSpawnSet));
+    app.world_mut().spawn(LayoutSettings {
+        radius: 0.0,
+        window: crate::settings::WindowSettings { padding: 0.0 },
+        pane: crate::settings::PaneSettings::default(),
+        side_sheet: crate::settings::SideSheetSettings::default(),
+        focus_ring: crate::settings::FocusRingSettings::default(),
+    });
 
     app.world_mut().spawn(PrimaryWindow);
     let main = app.world_mut().spawn(Main).id();
@@ -613,8 +613,8 @@ fn default_tab_stores_workspace_directory() {
     app.add_plugins((MinimalPlugins, LayoutSpawnPlugin))
         .add_message::<crate::LauncherDismissRequest>()
         .add_message::<PageOpenRequest>()
-        .insert_resource(test_settings(0.0))
         .add_systems(Update, request_default.before(TabLayoutSpawnSet));
+    app.world_mut().spawn(test_settings(0.0));
 
     app.world_mut().spawn(PrimaryWindow);
     let main = app.world_mut().spawn(Main).id();
@@ -644,8 +644,8 @@ fn default_tab_without_configured_startup_dir_has_no_workspace() {
     app.add_plugins((MinimalPlugins, LayoutSpawnPlugin))
         .add_message::<crate::LauncherDismissRequest>()
         .add_message::<PageOpenRequest>()
-        .insert_resource(test_settings(0.0))
         .add_systems(Update, request_default.before(TabLayoutSpawnSet));
+    app.world_mut().spawn(test_settings(0.0));
 
     app.world_mut().spawn(PrimaryWindow);
     let main = app.world_mut().spawn(Main).id();
@@ -669,8 +669,8 @@ fn tab_request_with_missing_startup_dir_spawns_without_workspace() {
     let mut app = App::new();
     app.add_plugins((MinimalPlugins, LayoutSpawnPlugin))
         .add_message::<crate::LauncherDismissRequest>()
-        .add_message::<PageOpenRequest>()
-        .insert_resource(test_settings(0.0));
+        .add_message::<PageOpenRequest>();
+    app.world_mut().spawn(test_settings(0.0));
     let window = app.world_mut().spawn(PrimaryWindow).id();
     let main = app.world_mut().spawn(Main).id();
     let space = app
@@ -702,8 +702,8 @@ fn tab_request_keeps_space_active_when_request_was_created() {
     let mut app = App::new();
     app.add_plugins((MinimalPlugins, LayoutSpawnPlugin))
         .add_message::<crate::LauncherDismissRequest>()
-        .add_message::<PageOpenRequest>()
-        .insert_resource(test_settings(0.0));
+        .add_message::<PageOpenRequest>();
+    app.world_mut().spawn(test_settings(0.0));
     let window = app.world_mut().spawn(PrimaryWindow).id();
     let main = app.world_mut().spawn(Main).id();
     let requested_space = app
@@ -754,14 +754,14 @@ fn cold_start_seeds_exactly_one_default_tab() {
     app.add_plugins((MinimalPlugins, LayoutSpawnPlugin))
         .add_message::<crate::LauncherDismissRequest>()
         .add_message::<PageOpenRequest>()
-        .insert_resource(LayoutSettings {
-            radius: 0.0,
-            window: crate::settings::WindowSettings { padding: 0.0 },
-            pane: crate::settings::PaneSettings::default(),
-            side_sheet: crate::settings::SideSheetSettings::default(),
-            focus_ring: crate::settings::FocusRingSettings::default(),
-        })
         .add_systems(Startup, request_default);
+    app.world_mut().spawn(LayoutSettings {
+        radius: 0.0,
+        window: crate::settings::WindowSettings { padding: 0.0 },
+        pane: crate::settings::PaneSettings::default(),
+        side_sheet: crate::settings::SideSheetSettings::default(),
+        focus_ring: crate::settings::FocusRingSettings::default(),
+    });
 
     app.world_mut().spawn(PrimaryWindow);
     let main = app.world_mut().spawn(Main).id();
@@ -792,14 +792,14 @@ fn default_tab_adopts_existing_space_when_none_active() {
     app.add_plugins((MinimalPlugins, LayoutSpawnPlugin))
         .add_message::<crate::LauncherDismissRequest>()
         .add_message::<PageOpenRequest>()
-        .insert_resource(LayoutSettings {
-            radius: 0.0,
-            window: crate::settings::WindowSettings { padding: 0.0 },
-            pane: crate::settings::PaneSettings::default(),
-            side_sheet: crate::settings::SideSheetSettings::default(),
-            focus_ring: crate::settings::FocusRingSettings::default(),
-        })
         .add_systems(Startup, request_default);
+    app.world_mut().spawn(LayoutSettings {
+        radius: 0.0,
+        window: crate::settings::WindowSettings { padding: 0.0 },
+        pane: crate::settings::PaneSettings::default(),
+        side_sheet: crate::settings::SideSheetSettings::default(),
+        focus_ring: crate::settings::FocusRingSettings::default(),
+    });
 
     app.world_mut().spawn(Main);
     app.world_mut().spawn(PrimaryWindow);
@@ -826,15 +826,14 @@ fn default_tab_adopts_existing_space_when_none_active() {
 #[test]
 fn visible_fills_monitor_window_sync_clears_top_left_padding() {
     let mut app = App::new();
-    app.add_plugins(MinimalPlugins)
-        .insert_resource(LayoutSettings {
-            radius: 0.0,
-            window: crate::settings::WindowSettings { padding: 16.0 },
-            pane: crate::settings::PaneSettings::default(),
-            side_sheet: crate::settings::SideSheetSettings::default(),
-            focus_ring: crate::settings::FocusRingSettings::default(),
-        })
-        .add_systems(Update, persist);
+    app.add_plugins(MinimalPlugins).add_systems(Update, persist);
+    app.world_mut().spawn(LayoutSettings {
+        radius: 0.0,
+        window: crate::settings::WindowSettings { padding: 16.0 },
+        pane: crate::settings::PaneSettings::default(),
+        side_sheet: crate::settings::SideSheetSettings::default(),
+        focus_ring: crate::settings::FocusRingSettings::default(),
+    });
     let window = app
         .world_mut()
         .spawn((
@@ -898,7 +897,6 @@ fn cold_start_seeds_default_tab_for_window_parented_space() {
         .add_message::<crate::LauncherDismissRequest>()
         .add_message::<PageOpenRequest>()
         .add_message::<crate::stack::CloseStackRequest>()
-        .insert_resource(test_settings(0.0))
         .configure_sets(
             Startup,
             (
@@ -928,6 +926,7 @@ fn cold_start_seeds_default_tab_for_window_parented_space() {
                 .after(LayoutStartupSet::Window)
                 .before(LayoutStartupSet::DefaultTab),
         );
+    app.world_mut().spawn(test_settings(0.0));
 
     let window = app
         .world_mut()

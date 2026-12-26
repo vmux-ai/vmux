@@ -134,9 +134,9 @@ impl WorkspaceSaveFixture {
             WorkspaceStorePlugin,
             WorkspaceStoredPlugin::<Space>::default(),
         ))
-        .insert_resource(test_settings())
         .init_resource::<SaveCount>()
         .add_observer(SaveCount::record);
+        app.world_mut().spawn(test_settings());
         app.world_mut().spawn((Save, Space, Name::new("Workspace")));
         app.update();
         let store = app

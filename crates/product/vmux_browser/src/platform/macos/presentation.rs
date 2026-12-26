@@ -102,7 +102,7 @@ pub(super) struct Placement<'w, 's> {
     corners: Query<'w, 's, &'static AllCorners>,
     windows: Query<'w, 's, &'static Window>,
     capturing: Query<'w, 's, &'static HostWindow, (With<LayoutCef>, LayoutPointerCapture)>,
-    settings: Res<'w, LayoutSettings>,
+    settings: Query<'w, 's, &'static LayoutSettings>,
     frame_queries: WindowFrameQueries<'w, 's>,
 }
 
@@ -137,7 +137,12 @@ impl Placement<'_, '_> {
         };
         SurfacePresentation::Visible {
             frame,
-            radius: self.settings.radius as f64,
+            radius: self
+                .settings
+                .iter()
+                .next()
+                .map_or(LayoutSettings::default().radius, |settings| settings.radius)
+                as f64,
             opacity,
             all_corners,
             ring,

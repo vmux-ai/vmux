@@ -163,7 +163,7 @@ fn rename(trigger: On<UiEvent<SpaceRenameRequest>>, graph: SpaceGraph, mut comma
 fn set_offline_mode(
     trigger: On<UiEvent<SpaceOfflineModeRequest>>,
     mut spaces: Query<(&SpaceId, &mut SpaceOfflineMode), With<Space>>,
-    settings: Option<ResMut<SpaceConfig>>,
+    mut settings: Query<&mut SpaceConfig>,
     mut saves: MessageWriter<SettingsSaveRequest>,
 ) {
     let request = &trigger.event().payload;
@@ -172,7 +172,7 @@ fn set_offline_mode(
             mode.0 = request.offline_only;
         }
     }
-    let Some(mut settings) = settings else {
+    let Some(mut settings) = settings.iter_mut().next() else {
         return;
     };
     let existing = settings
@@ -286,11 +286,11 @@ fn delete(
 
 fn prune_deleted_settings(
     trigger: On<SpaceDeleted>,
-    mut settings: Option<ResMut<SpaceConfig>>,
+    mut settings: Query<&mut SpaceConfig>,
     mut saves: Option<MessageWriter<SettingsSaveRequest>>,
 ) {
     let id = trigger.event().space_id.as_str();
-    if let Some(settings) = settings.as_mut()
+    if let Some(mut settings) = settings.iter_mut().next()
         && let Some(key) = settings
             .spaces
             .keys()

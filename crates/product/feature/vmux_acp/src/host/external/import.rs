@@ -26,7 +26,6 @@ pub(super) struct ImportPlugin;
 impl bevy_app::prelude::Plugin for ImportPlugin {
     fn build(&self, app: &mut App) {
         app.add_plugins(PipelinePlugin)
-            .init_resource::<AgentSettings>()
             .add_message::<PageOpenRequest>()
             .add_message::<TabLayoutSpawnRequest>()
             .add_observer(open)
@@ -38,6 +37,7 @@ impl bevy_app::prelude::Plugin for ImportPlugin {
                     .chain()
                     .in_set(PresentSet::ProjectUi),
             );
+        <AgentSettings as vmux_feature::settings::SettingsSection>::ensure_in(app.world_mut());
     }
 }
 
@@ -365,7 +365,7 @@ fn imported(
 
 #[derive(SystemParam)]
 struct AgentCatalog<'w, 's> {
-    settings: Res<'w, AgentSettings>,
+    settings: Query<'w, 's, &'static AgentSettings>,
     registry: Query<'w, 's, &'static RegistryAgent>,
     installed: Query<'w, 's, &'static RegistryAgent, With<InstalledAgent>>,
 }
@@ -376,7 +376,9 @@ impl AgentCatalog<'_, '_> {
         if let Some(agent) = self.installed.iter().find(|agent| agent.id == source) {
             return AgentId(agent.id.clone());
         }
-        if let Some(config) = self.settings.acp.iter().find(|config| config.id == source) {
+        let settings = self.settings.iter().next();
+        if let Some(config) = settings.and_then(|s| s.acp.iter().find(|config| config.id == source))
+        {
             return AgentId(config.id.clone());
         }
         if let Some(agent) = self
@@ -386,12 +388,11 @@ impl AgentCatalog<'_, '_> {
         {
             return AgentId(agent.id.clone());
         }
-        if let Some(config) = self
-            .settings
-            .acp
-            .iter()
-            .find(|config| AgentFamily::of(&config.id) == family)
-        {
+        if let Some(config) = settings.and_then(|s| {
+            s.acp
+                .iter()
+                .find(|config| AgentFamily::of(&config.id) == family)
+        }) {
             return AgentId(config.id.clone());
         }
         if let Some(agent) = self

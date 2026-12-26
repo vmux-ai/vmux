@@ -120,7 +120,7 @@ impl Plugin for ShortcutSyncPlugin {
 }
 
 fn rebuild_defaults(
-    settings: Option<Res<ShortcutSettings>>,
+    settings: Query<Ref<ShortcutSettings>>,
     overrides: Option<Res<ShortcutOverridesDocument>>,
     definitions: Query<Ref<CommandDefinition>>,
     mut keymap: Single<&mut Keymap>,
@@ -128,6 +128,7 @@ fn rebuild_defaults(
     let definitions_changed = definitions
         .iter()
         .any(|definition| definition.is_added() || definition.is_changed());
+    let settings = settings.iter().next();
     let settings_changed = settings
         .as_ref()
         .is_some_and(|settings| settings.is_changed());

@@ -43,8 +43,11 @@ impl IdentityFixture {
         .add_message::<TabLayoutSpawnRequest>()
         .add_message::<SettingsSaveRequest>()
         .add_message::<PageOpenRequest>()
-        .insert_resource(GlobalStartupUrl("about:blank".to_string()))
-        .insert_resource(test_settings());
+        .insert_resource(GlobalStartupUrl("about:blank".to_string()));
+        <SpaceConfig as vmux_feature::settings::SettingsSection>::set_in(
+            test_settings(),
+            app.world_mut(),
+        );
         app.world_mut().insert_non_send(Browsers::default());
         let window = app.world_mut().spawn((Window::default(), Active)).id();
         let root = app.world_mut().spawn(WindowHost(window)).id();
@@ -69,7 +72,10 @@ impl IdentityFixture {
                 ..Default::default()
             },
         );
-        fixture.app.insert_resource(settings);
+        <SpaceConfig as vmux_feature::settings::SettingsSection>::set_in(
+            settings,
+            fixture.app.world_mut(),
+        );
         fixture.app.world_mut().spawn((
             Space,
             SpaceId("work".into()),
@@ -91,8 +97,14 @@ impl IdentityFixture {
     }
 
     fn project_state(&self) -> (Vec<String>, Option<String>) {
+        let config = self
+            .app
+            .world()
+            .iter_entities()
+            .find_map(|entity| entity.get::<SpaceConfig>())
+            .unwrap();
         let space = SpaceKey("work".to_string())
-            .find_in(&self.app.world().resource::<SpaceConfig>().spaces)
+            .find_in(&config.spaces)
             .expect("space");
         (
             space

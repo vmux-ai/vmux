@@ -89,11 +89,11 @@ fn clear_removed_document(mut removed: RemovedComponents<FileView>, mut commands
 }
 
 fn sync_settings(
-    settings: Option<Res<EditorSettings>>,
+    settings: Query<&EditorSettings>,
     current: Option<ResMut<ExplorerPanelConfig>>,
     mut commands: Commands,
 ) {
-    let Some(settings) = settings else {
+    let Some(settings) = settings.iter().next() else {
         return;
     };
     let next = ExplorerPanelConfig {
@@ -114,10 +114,10 @@ fn sync_settings(
 
 fn save_width(
     trigger: On<ExplorerPanelWidthSaved>,
-    settings: Option<ResMut<EditorSettings>>,
+    mut settings: Query<&mut EditorSettings>,
     saves: Option<ResMut<Messages<SettingsSaveRequest>>>,
 ) {
-    if let Some(mut settings) = settings {
+    if let Some(mut settings) = settings.iter_mut().next() {
         settings.explorer.width = Some(trigger.event().width);
         if let Some(mut saves) = saves {
             saves.write(SettingsSaveRequest);

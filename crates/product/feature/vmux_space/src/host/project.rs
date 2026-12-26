@@ -51,7 +51,7 @@ fn sync_selector_projects(
 
 #[derive(bevy_ecs::system::SystemParam)]
 pub struct SpaceProjects<'w, 's> {
-    settings: Option<Res<'w, SpaceConfig>>,
+    settings: Query<'w, 's, &'static SpaceConfig>,
     active_space: FocusedSpace<'w, 's>,
     hierarchy: SpaceHierarchy<'w, 's>,
     space_ids: Query<'w, 's, &'static SpaceId>,
@@ -73,13 +73,10 @@ impl SpaceProjects<'_, '_> {
     }
 
     pub fn active_rows(&self) -> Vec<ProjectRow> {
-        let Some(space) = self.active_space.entity() else {
-            return Vec::new();
-        };
-        let Some(space_id) = self.active_space.id() else {
-            return Vec::new();
-        };
-        self.rows_of(space_id, Some(space))
+        match (self.active_space.entity(), self.active_space.id()) {
+            (Some(space), Some(space_id)) => self.rows_of(space_id, Some(space)),
+            _ => Vec::new(),
+        }
     }
 
     pub fn active_space_id(&self) -> Option<&str> {
@@ -261,9 +258,7 @@ impl SpaceProjects<'_, '_> {
     }
 
     pub fn layout_rows(&self) -> Vec<ProjectRow> {
-        let source = self.active_rows();
-        let roots = self.active_selector_rows();
-        Self::expand_layout_rows(&roots, &source)
+        Self::expand_layout_rows(&self.active_selector_rows(), &self.active_rows())
     }
 
     fn projects_of(&self, space_id: &str) -> Vec<ProjectRow> {
@@ -274,7 +269,7 @@ impl SpaceProjects<'_, '_> {
             return Vec::new();
         }
         let snapshot = self.registrations.snapshot(root);
-        let cfg = self.settings.as_deref();
+        let cfg = self.settings.iter().next();
         let space = cfg.and_then(|s| SpaceKey(space_id.to_string()).find_in(&s.spaces));
         let active = space.and_then(SpaceOverrides::active_dir);
         let known = active

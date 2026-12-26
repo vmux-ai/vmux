@@ -119,10 +119,8 @@ fn creation_uses_the_new_identity_for_startup_overrides() {
     let directory = vmux_test::TestTempDir::new("vmux-space-lifecycle").unwrap();
     let path = directory.path().to_string_lossy().to_string();
     let mut fixture = IdentityFixture::new();
-    fixture
-        .app
-        .world_mut()
-        .resource_mut::<SpaceConfig>()
+    <SpaceConfig as vmux_feature::settings::SettingsSection>::get_mut_in(fixture.app.world_mut())
+        .unwrap()
         .spaces
         .insert(
             "work-2".into(),
@@ -189,7 +187,13 @@ fn offline_mode_request_updates_space_component_and_persists_settings() {
     assert!(offline);
     assert!(
         SpaceKey("vault".to_string())
-            .find_in(&fixture.app.world().resource::<SpaceConfig>().spaces)
+            .find_in(
+                &<SpaceConfig as vmux_feature::settings::SettingsSection>::get_in(
+                    fixture.app.world_mut(),
+                )
+                .unwrap()
+                .spaces
+            )
             .is_some_and(|overrides| overrides.offline_only)
     );
 }

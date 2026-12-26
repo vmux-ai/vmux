@@ -370,7 +370,7 @@ fn rehighlight_on_color_scheme(
 }
 
 fn sync_wrap_settings(
-    settings: Res<crate::EditorSettings>,
+    settings: Query<&crate::EditorSettings>,
     mut views: Query<(
         Entity,
         &mut FileViewport,
@@ -381,6 +381,9 @@ fn sync_wrap_settings(
     browsers: Option<NonSend<Browsers>>,
     mut commands: Commands,
 ) {
+    let Ok(settings) = settings.single() else {
+        return;
+    };
     for (entity, mut viewport, edit, has_keymap, has_file_view) in &mut views {
         let wanted_column = settings.word_wrap_column.max(1);
         if viewport.word_wrap == settings.word_wrap && viewport.word_wrap_column == wanted_column {

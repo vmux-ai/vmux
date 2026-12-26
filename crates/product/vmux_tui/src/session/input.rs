@@ -126,7 +126,7 @@ impl TuiInputWriters<'_, '_> {
 #[derive(SystemParam)]
 struct TuiModalWriters<'w, 's> {
     boot: Query<'w, 's, &'static BootConfig>,
-    space_config: ResMut<'w, SpaceConfig>,
+    space_config: Query<'w, 's, &'static mut SpaceConfig>,
     driver: Query<'w, 's, &'static mut TerminalDriver>,
     power_modals: PowerModalInput<'w, 's>,
     command_invocations: MessageWriter<'w, CommandInvocation>,
@@ -169,13 +169,16 @@ impl TuiModalWriters<'_, '_> {
         let Ok(boot) = self.boot.single() else {
             return None;
         };
+        let Ok(mut space_config) = self.space_config.single_mut() else {
+            return None;
+        };
         modals.handle_modal_key(
             prompt_ctx,
             rest,
             display,
             boot,
             projection,
-            &mut self.space_config,
+            &mut space_config,
             (
                 &mut self.settings_saves,
                 &mut self.command_invocations,

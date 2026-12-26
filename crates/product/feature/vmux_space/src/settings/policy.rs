@@ -262,10 +262,10 @@ impl SpaceSettings<'_, '_> {
 
 fn remember_project(
     mut requests: MessageReader<RememberSpaceProject>,
-    mut config: Option<ResMut<SpaceConfig>>,
+    mut config: Query<&mut SpaceConfig>,
     mut saves: MessageWriter<SettingsSaveRequest>,
 ) {
-    let Some(config) = config.as_mut() else {
+    let Some(mut config) = config.iter_mut().next() else {
         requests.clear();
         return;
     };
@@ -287,10 +287,10 @@ fn remember_project(
 
 fn activate_project(
     mut requests: MessageReader<ActivateSpaceProject>,
-    mut config: Option<ResMut<SpaceConfig>>,
+    mut config: Query<&mut SpaceConfig>,
     mut saves: MessageWriter<SettingsSaveRequest>,
 ) {
-    let Some(config) = config.as_mut() else {
+    let Some(mut config) = config.iter_mut().next() else {
         requests.clear();
         return;
     };
@@ -324,10 +324,10 @@ fn activate_project(
 
 fn forget_project(
     mut requests: MessageReader<ForgetSpaceProject>,
-    mut config: Option<ResMut<SpaceConfig>>,
+    mut config: Query<&mut SpaceConfig>,
     mut saves: MessageWriter<SettingsSaveRequest>,
 ) {
-    let Some(config) = config.as_mut() else {
+    let Some(mut config) = config.iter_mut().next() else {
         requests.clear();
         return;
     };
@@ -350,10 +350,10 @@ fn forget_project(
 
 fn apply_rename_known_project(
     mut requests: MessageReader<RenameKnownProject>,
-    mut config: Option<ResMut<SpaceConfig>>,
+    mut config: Query<&mut SpaceConfig>,
     mut saves: MessageWriter<SettingsSaveRequest>,
 ) {
-    let Some(config) = config.as_mut() else {
+    let Some(mut config) = config.iter_mut().next() else {
         requests.clear();
         return;
     };
@@ -383,10 +383,10 @@ fn apply_rename_known_project(
 
 fn apply_associate_known_project(
     mut requests: MessageReader<AssociateKnownProject>,
-    mut config: Option<ResMut<SpaceConfig>>,
+    mut config: Query<&mut SpaceConfig>,
     mut saves: MessageWriter<SettingsSaveRequest>,
 ) {
-    let Some(config) = config.as_mut() else {
+    let Some(mut config) = config.iter_mut().next() else {
         requests.clear();
         return;
     };
@@ -411,13 +411,13 @@ fn apply_associate_known_project(
 }
 
 fn sync_entities(
-    config: Option<Res<SpaceConfig>>,
+    config: Query<Ref<SpaceConfig>>,
     existing_spaces: Query<Entity, With<SpaceSetting>>,
     existing_projects: Query<Entity, With<KnownProject>>,
     existing_bindings: Query<Entity, With<SpaceProjectBinding>>,
     mut commands: Commands,
 ) {
-    let Some(config) = config else {
+    let Some(config) = config.iter().next() else {
         return;
     };
     if !config.is_added()
@@ -512,8 +512,8 @@ mod tests {
         fn new() -> Self {
             let mut app = App::new();
             app.add_plugins(SpaceSettingsPolicyPlugin)
-                .add_message::<SettingsSaveRequest>()
-                .init_resource::<SpaceConfig>();
+                .add_message::<SettingsSaveRequest>();
+            app.world_mut().spawn(SpaceConfig::default());
             Self { app }
         }
 

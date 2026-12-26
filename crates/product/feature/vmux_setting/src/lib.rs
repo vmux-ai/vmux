@@ -13,7 +13,7 @@ pub use runtime::{
 #[cfg(feature = "host")]
 pub use vmux_feature::settings::{
     RawRonFields, SettingsPath, SettingsRegistry, SettingsSection, SettingsSectionDescriptor,
-    SettingsSectionPlugin,
+    SettingsSectionPlugin, SettingsStore,
 };
 
 #[cfg(feature = "host")]

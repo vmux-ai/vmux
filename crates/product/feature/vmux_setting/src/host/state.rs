@@ -175,7 +175,7 @@ fn edit(
     mut views: Query<(Entity, &mut SettingsViewState, &SettingsRenderProjection), With<Settings>>,
     registry: Res<SettingsRegistry>,
     mut document: ResMut<SettingsDocument>,
-    appearance: Option<Res<AppearanceSettings>>,
+    appearance: Query<&AppearanceSettings>,
     mut local_edit: ResMut<LocalEditApplied>,
     mut saves: MessageWriter<SettingsSaveRequest>,
 ) {
@@ -190,7 +190,8 @@ fn edit(
         return;
     };
     let locale_str = appearance
-        .as_deref()
+        .iter()
+        .next()
         .map(|a| a.locale.as_str())
         .unwrap_or("system");
     let locale = Locale::requested(Some(locale_str));
@@ -368,7 +369,7 @@ mod page_open_tests {
         }
     }
 
-    #[derive(Clone, Debug, Default, PartialEq, Deserialize, Serialize, Resource)]
+    #[derive(Clone, Debug, Default, PartialEq, Deserialize, Serialize, Component)]
     struct TestLayoutSettings {
         #[serde(default)]
         pane: TestPaneSettings,
@@ -388,8 +389,8 @@ mod page_open_tests {
         ))
         .add_message::<SettingsSaveRequest>()
         .init_resource::<SettingsRegistry>()
-        .init_resource::<SettingsDocument>()
-        .init_resource::<AppearanceSettings>();
+        .init_resource::<SettingsDocument>();
+        AppearanceSettings::ensure_in(app.world_mut());
 
         let caller = app.world_mut().spawn_empty().id();
         for _ in 0..3 {
@@ -508,10 +509,16 @@ mod page_open_tests {
                 .drafts
                 .contains_key("layout.pane.gap")
         );
-        assert_eq!(app.world().resource::<TestLayoutSettings>().pane.gap, 18.0);
+        assert_eq!(
+            TestLayoutSettings::get_in(app.world_mut())
+                .unwrap()
+                .pane
+                .gap,
+            18.0
+        );
 
-        app.world_mut()
-            .resource_mut::<TestLayoutSettings>()
+        TestLayoutSettings::get_mut_in(app.world_mut())
+            .unwrap()
             .pane
             .gap = 24.0;
         app.update();
@@ -534,7 +541,10 @@ mod page_open_tests {
         assert!(!view.drafts.contains_key("layout.pane.gap"));
         assert!(!view.errors.contains_key("layout.pane.gap"));
         assert_eq!(
-            app.world().resource::<TestLayoutSettings>().pane.gap,
+            TestLayoutSettings::get_in(app.world_mut())
+                .unwrap()
+                .pane
+                .gap,
             TestLayoutSettings::default().pane.gap
         );
     }

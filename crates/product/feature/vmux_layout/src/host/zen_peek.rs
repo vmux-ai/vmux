@@ -74,11 +74,12 @@ fn track(
             Or<(With<LayoutOverlayActive>, With<BookmarkContextMenuActive>)>,
         ),
     >,
-    settings: Option<Res<LayoutSettings>>,
+    settings: Query<&LayoutSettings>,
     mut commands: Commands,
 ) {
     let sheet_width = settings
-        .as_deref()
+        .iter()
+        .next()
         .map(|s| SideSheetResizeEvent::live(s.side_sheet.width).clamped())
         .unwrap_or(crate::event::SIDE_SHEET_WIDTH_PX);
     for event in events.read() {

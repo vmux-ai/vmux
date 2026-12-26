@@ -164,9 +164,12 @@ fn publish_masks(
 }
 
 fn sync_split_gaps(
-    settings: Res<LayoutSettings>,
+    settings: Query<Ref<LayoutSettings>>,
     mut splits: Query<(Ref<PaneSplit>, &mut Node), With<Pane>>,
 ) {
+    let Ok(settings) = settings.single() else {
+        return;
+    };
     let settings_changed = settings.is_changed();
     let gap = settings.pane.gap;
     for (split, mut node) in &mut splits {

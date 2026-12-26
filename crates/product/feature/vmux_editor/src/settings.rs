@@ -9,7 +9,7 @@ pub const EXPLORER_MIN_WIDTH: u32 = vmux_api::editor::TreeWidth::MIN;
 pub const EXPLORER_MAX_WIDTH: u32 = vmux_api::editor::TreeWidth::MAX;
 
 #[derive(Clone, Debug, PartialEq, Eq, Deserialize, Serialize)]
-#[cfg_attr(feature = "host", derive(bevy_ecs::prelude::Resource))]
+#[cfg_attr(feature = "host", derive(bevy_ecs::prelude::Component))]
 #[serde(default)]
 pub struct EditorSettings {
     pub keymap: vmux_api::editor::KeymapKind,
