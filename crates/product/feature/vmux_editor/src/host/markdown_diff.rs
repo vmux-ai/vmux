@@ -1,3 +1,4 @@
+use bevy_cef::prelude::Browsers;
 use std::hash::{Hash, Hasher};
 use std::path::PathBuf;
 
@@ -87,7 +88,7 @@ fn publish_diff(
         ),
         (With<Editor>, With<PageReady>),
     >,
-    If(browsers): If<NonSend<bevy_cef::prelude::Browsers>>,
+    If(browsers): If<NonSend<Browsers>>,
     mut commands: Commands,
 ) {
     for (entity, file, edit, mut baseline) in &mut files {

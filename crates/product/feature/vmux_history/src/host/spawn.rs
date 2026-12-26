@@ -2,6 +2,7 @@ use bevy_app::{App, Plugin, Update};
 #[cfg(feature = "host")]
 use bevy_cef::core::prelude::{CefTransitionCore, WebviewCommittedNavigationEvent};
 use bevy_ecs::prelude::*;
+use moonshine_save::prelude::Save;
 use vmux_api::VmuxRoute;
 #[cfg(feature = "host")]
 use vmux_ecs::page::{PageReady, PrewarmedPage};
@@ -278,7 +279,7 @@ fn apply(
         None => commands
             .spawn((
                 Url,
-                moonshine_save::prelude::Save,
+                Save,
                 metadata.clone(),
                 VisitCount(1),
                 LastVisitedAt(created.0),
@@ -287,13 +288,7 @@ fn apply(
             .id(),
     };
     if *transition != TransitionType::BackForward {
-        commands.spawn((
-            Visit,
-            moonshine_save::prelude::Save,
-            *created,
-            VisitedUrl(url),
-            *transition,
-        ));
+        commands.spawn((Visit, Save, *created, VisitedUrl(url), *transition));
     }
     commands.entity(operation).despawn();
 }

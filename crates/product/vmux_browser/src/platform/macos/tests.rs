@@ -1,5 +1,6 @@
 use bevy::ecs::schedule::Schedules;
 use bevy::prelude::{App, Commands, IntoScheduleConfigs, MinimalPlugins, Update};
+use bevy::prelude::{Entity, Query, With};
 use bevy_cef::core::prelude::{BinIpcEpoch, BinIpcNavigationRevision};
 use vmux_layout::presentation::Layer as PresentationLayer;
 use vmux_page::{PagePlacement, SiblingOrder};
@@ -81,10 +82,7 @@ fn cached_native_frame_rejects_a_different_surface_navigation_opacity_or_bounds(
 }
 
 fn despawn_restoring_surface(
-    surfaces: bevy::prelude::Query<
-        bevy::prelude::Entity,
-        bevy::prelude::With<vmux_layout::hosted_page::SurfaceInteractionRestore>,
-    >,
+    surfaces: Query<Entity, With<vmux_layout::hosted_page::SurfaceInteractionRestore>>,
     mut commands: Commands,
 ) {
     for surface in &surfaces {
@@ -233,7 +231,7 @@ fn surface_settle_deadline_is_canceled_on_surface_teardown() {
 
 struct HistoryFixture {
     app: App,
-    surface: bevy::prelude::Entity,
+    surface: Entity,
 }
 
 impl HistoryFixture {
@@ -254,7 +252,7 @@ impl HistoryFixture {
                     page: &const {
                         vmux_page::Page::pane("vmux://presentation-test", vmux_layout::ui::Page)
                     },
-                    window: bevy::prelude::Entity::PLACEHOLDER,
+                    window: Entity::PLACEHOLDER,
                     url: "vmux://presentation-test".to_string(),
                 },
                 HostedSurfaceGeneration(1),
@@ -464,7 +462,7 @@ fn a_navigated_page_emits_from_its_new_url() {
     let metadata = PageMetadataMailbox::default();
     let outbox = vmux_page::Outbox::from(PageOutbox {
         bin_ipc: tx,
-        webview: bevy::prelude::Entity::PLACEHOLDER,
+        webview: Entity::PLACEHOLDER,
         generation: 3,
         page_url: std::rc::Rc::new(std::cell::RefCell::new("vmux://start/".to_string())),
         navigation_revision: std::rc::Rc::new(std::cell::Cell::new(1)),

@@ -368,7 +368,7 @@ async fn into_future_is_send_and_completes_on_handle_shutdown() {
 
 #[test]
 fn headless_runner_plugin_runs_and_shuts_down_with_managed_runtime() {
-    fn request_shutdown(mut writer: bevy_ecs::prelude::MessageWriter<ShutdownRequest>) {
+    fn request_shutdown(mut writer: MessageWriter<ShutdownRequest>) {
         writer.write(ShutdownRequest::new(AppExit::Success));
     }
 
@@ -388,7 +388,7 @@ fn os_signal_platform_plugin_spawns_and_cleans_up_signal_listener() {
     fn observe_listener(
         listeners: Query<(), With<SignalListener>>,
         mut seen: ResMut<ListenerSeen>,
-        mut writer: bevy_ecs::prelude::MessageWriter<ShutdownRequest>,
+        mut writer: MessageWriter<ShutdownRequest>,
     ) {
         if !listeners.is_empty() {
             seen.0 = true;

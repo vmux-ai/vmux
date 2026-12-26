@@ -8,7 +8,7 @@ use crate::host::model_selection::{AgentPreferences, Kind, RememberMode, Remembe
 
 pub(super) struct CatalogPlugin;
 
-impl bevy_app::prelude::Plugin for CatalogPlugin {
+impl Plugin for CatalogPlugin {
     fn build(&self, app: &mut App) {
         app.add_observer(start_select_model)
             .add_observer(start_select_mode)

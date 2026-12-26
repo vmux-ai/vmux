@@ -10,7 +10,7 @@ use crate::host::runtime::AcpSessionConfigState;
 
 pub(super) struct SurfacePlugin;
 
-impl bevy_app::prelude::Plugin for SurfacePlugin {
+impl Plugin for SurfacePlugin {
     fn build(&self, app: &mut App) {
         app.add_observer(sync_page_model_state)
             .add_systems(Update, (push_state_to_page, remove_state));

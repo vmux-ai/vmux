@@ -1,6 +1,7 @@
 use crate::host::LayoutPointerCapture;
 use bevy::ecs::relationship::Relationship;
 use bevy::prelude::*;
+use bevy_cef::prelude::HostWindow;
 use bevy_cef::prelude::{BinIpcSurfaceGeneration, Browsers, WebviewSource, WebviewWindowed};
 use command_bar::CommandBarPresentationPlugin;
 pub(crate) use command_bar::CommandBarWindowedFrame;
@@ -308,7 +309,7 @@ fn sync_windowed_frames(
     >,
     queries: WindowFrameQueries,
     focused_window: vmux_layout::window::FocusedWindow,
-    capturing: Query<&bevy_cef::prelude::HostWindow, (With<LayoutCef>, LayoutPointerCapture)>,
+    capturing: Query<&HostWindow, (With<LayoutCef>, LayoutPointerCapture)>,
 ) {
     let removed_hidden = removed_hidden_windows.read().count() > 0;
     let force_raise = !added_hidden_windows.is_empty() || removed_hidden;

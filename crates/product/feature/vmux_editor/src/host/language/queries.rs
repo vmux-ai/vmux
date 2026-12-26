@@ -1,4 +1,5 @@
 use bevy_app::prelude::*;
+use bevy_cef::prelude::Browsers;
 use bevy_ecs::prelude::*;
 
 use super::{
@@ -90,7 +91,7 @@ fn references(
 fn rename(
     trigger: On<EditorRenameRequest>,
     views: Query<EditReadOnly, With<crate::host::editor::FileView>>,
-    browsers: Option<NonSend<bevy_cef::prelude::Browsers>>,
+    browsers: Option<NonSend<Browsers>>,
     mut commands: Commands,
 ) {
     let entity = trigger.event_target();

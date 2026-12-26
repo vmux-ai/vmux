@@ -1,4 +1,5 @@
 use std::collections::HashSet;
+use vmux_flex::prelude::LayoutSystems;
 
 use bevy::ecs::system::Commands;
 use bevy::prelude::Changed;
@@ -70,7 +71,7 @@ impl Plugin for LayoutUiProjectionPlugin {
             )
                 .chain()
                 .after(crate::presentation::PresentationFlushSet)
-                .before(vmux_flex::prelude::LayoutSystems::Layout),
+                .before(LayoutSystems::Layout),
         )
         .configure_sets(
             PostUpdate,

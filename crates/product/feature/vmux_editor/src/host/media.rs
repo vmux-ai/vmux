@@ -1,3 +1,4 @@
+use bevy_cef::prelude::Browsers;
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
@@ -113,7 +114,7 @@ fn sync_allowlist(media: Query<&FileView, With<FileMedia>>, dirs: Query<&FileDir
 
 fn send_initial(
     media: Populated<(Entity, &FileView, &FileMedia), ReadyMedia>,
-    If(browsers): If<NonSend<bevy_cef::prelude::Browsers>>,
+    If(browsers): If<NonSend<Browsers>>,
     mut commands: Commands,
 ) {
     for (entity, file, media) in &media {
@@ -135,7 +136,7 @@ fn send_initial(
 
 fn attach_video_overlays(
     media: Populated<(Entity, &FileView, &FileMedia)>,
-    If(browsers): If<NonSend<bevy_cef::prelude::Browsers>>,
+    If(browsers): If<NonSend<Browsers>>,
 ) {
     for (entity, file, media) in &media {
         if media.kind != MediaKind::Video
@@ -153,7 +154,7 @@ fn attach_video_overlays(
 fn file_video_rect(
     trigger: On<UiEvent<FileVideoRect>>,
     file_views: Query<(&FileView, Option<&FileDir>)>,
-    browsers: Option<NonSend<bevy_cef::prelude::Browsers>>,
+    browsers: Option<NonSend<Browsers>>,
 ) {
     let Some(browsers) = browsers.as_deref() else {
         return;
@@ -180,10 +181,7 @@ fn file_video_rect(
     browsers.set_media_overlay(&entity, &rect.path, (rect.x, rect.y, rect.w, rect.h));
 }
 
-fn detach_video_overlay<T: Component>(
-    removed: On<Remove<T>>,
-    browsers: Option<NonSend<bevy_cef::prelude::Browsers>>,
-) {
+fn detach_video_overlay<T: Component>(removed: On<Remove<T>>, browsers: Option<NonSend<Browsers>>) {
     if let Some(browsers) = browsers.as_deref() {
         browsers.detach_media_overlay(&removed.event_target());
     }
@@ -202,7 +200,7 @@ fn load_file_preview(
     file_views: Query<&FileView>,
     directories: Query<(&FileDir, &FileDirectoryNavigation)>,
     schemes: Query<&HighlightScheme>,
-    browsers: Option<NonSend<bevy_cef::prelude::Browsers>>,
+    browsers: Option<NonSend<Browsers>>,
     mut commands: Commands,
 ) {
     let entity = trigger.event_target();
@@ -296,7 +294,7 @@ fn drain_thumb_tasks(
         Or<(Added<ThumbOutput>, Added<TaskError<ThumbOutput>>)>,
     >,
     files: Query<(), With<FileView>>,
-    browsers: Option<NonSend<bevy_cef::prelude::Browsers>>,
+    browsers: Option<NonSend<Browsers>>,
     mut commands: Commands,
 ) {
     for (task_entity, target, output, failed) in &tasks {

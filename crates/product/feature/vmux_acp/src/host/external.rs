@@ -39,7 +39,7 @@ mod watch_state;
 
 pub(super) struct ExternalPlugin;
 
-impl bevy_app::prelude::Plugin for ExternalPlugin {
+impl Plugin for ExternalPlugin {
     fn build(&self, app: &mut App) {
         app.world_mut()
             .get_resource_or_insert_with(|| AcpEnvConfig::from(ProcessAcpEnv));

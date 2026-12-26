@@ -1,3 +1,4 @@
+use bevy_cef::prelude::HostWindow;
 use std::collections::hash_map::DefaultHasher;
 use std::hash::{Hash, Hasher};
 
@@ -19,7 +20,7 @@ pub(super) struct CurrentLayout<'w, 's> {
     active: Query<'w, 's, Entity, (With<Space>, With<Active>)>,
     spaces: Query<'w, 's, (), With<Space>>,
     focused: crate::stack::FocusedStack<'w, 's>,
-    host_windows: Query<'w, 's, &'static bevy_cef::prelude::HostWindow>,
+    host_windows: Query<'w, 's, &'static HostWindow>,
     surfaces: crate::hosted_page::StackSurface<'w, 's>,
     browsers: Query<'w, 's, (), With<crate::Browser>>,
     tabs: Query<'w, 's, Entity, With<Tab>>,

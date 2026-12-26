@@ -1,5 +1,6 @@
 use bevy::prelude::Changed;
 use bevy::prelude::*;
+use bevy_cef::core::prelude::WebviewCefStateEvent;
 use bevy_cef::prelude::*;
 use vmux_api::PageIcon;
 use vmux_api::VmuxRoute;
@@ -152,7 +153,7 @@ struct CefMetadataUpdate {
 }
 
 impl CefMetadataUpdate {
-    fn apply(self, meta: &mut PageMetadata, ev: bevy_cef::core::prelude::WebviewCefStateEvent) {
+    fn apply(self, meta: &mut PageMetadata, ev: WebviewCefStateEvent) {
         let route = VmuxRoute::parse(&meta.url);
         let on_native_view = route.is_some();
         let navigating_away = ev

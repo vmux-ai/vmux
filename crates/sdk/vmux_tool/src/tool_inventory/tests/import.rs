@@ -1,3 +1,4 @@
+use bevy::prelude::With;
 use std::os::unix::process::ExitStatusExt;
 
 use bevy::prelude::{App, Commands, Entity, Plugin, Query, Res, Resource, Update};
@@ -70,13 +71,7 @@ fn intercept_process(
 }
 
 fn attach_diagnostic(
-    results: Query<
-        Entity,
-        (
-            bevy::prelude::With<ImportProbe>,
-            bevy::prelude::With<crate::io::ExecuteOutcome>,
-        ),
-    >,
+    results: Query<Entity, (With<ImportProbe>, With<crate::io::ExecuteOutcome>)>,
     process: Res<ImportProcess>,
     mut commands: Commands,
 ) {

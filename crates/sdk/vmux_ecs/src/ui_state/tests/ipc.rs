@@ -1,5 +1,6 @@
 use super::super::*;
 use crate::ui::{UiIpcEpoch, UiIpcGeneration, UiIpcNavigationRevision};
+use bevy_ecs::prelude::Res;
 use bevy_ecs::prelude::{Resource, With};
 use vmux_api::{BinEvent, PageReady};
 
@@ -150,7 +151,7 @@ fn ui_plugin_registers_states_and_events_together() {
 struct DesiredCount(i32);
 
 fn sync_counter(
-    desired: bevy_ecs::prelude::Res<DesiredCount>,
+    desired: Res<DesiredCount>,
     pages: Query<Entity, With<UiIpcReady>>,
     mut writer: UiStateWriter<CounterUiState>,
 ) {

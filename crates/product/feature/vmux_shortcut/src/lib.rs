@@ -1,4 +1,6 @@
 #[cfg(feature = "host")]
+use bevy_ecs::prelude::Entity;
+#[cfg(feature = "host")]
 pub use host::{ShortcutCaptureSet, ShortcutPlugin};
 #[cfg(feature = "host")]
 pub use input::{
@@ -18,16 +20,14 @@ pub(crate) struct Feature;
 #[derive(bevy_ecs::prelude::EntityEvent, Clone, Debug)]
 pub struct ShortcutProbePress {
     #[event_target]
-    pub target: bevy_ecs::prelude::Entity,
+    pub target: Entity,
     pub stroke: ShortcutStroke,
     pub pressed_at_ms: i64,
 }
 
 #[cfg(feature = "host")]
-impl From<(bevy_ecs::prelude::Entity, ShortcutStroke, i64)> for ShortcutProbePress {
-    fn from(
-        (target, stroke, pressed_at_ms): (bevy_ecs::prelude::Entity, ShortcutStroke, i64),
-    ) -> Self {
+impl From<(Entity, ShortcutStroke, i64)> for ShortcutProbePress {
+    fn from((target, stroke, pressed_at_ms): (Entity, ShortcutStroke, i64)) -> Self {
         Self {
             target,
             stroke,

@@ -1,5 +1,6 @@
 use super::*;
 use crate::keymap::Mods;
+use bevy_ecs::prelude::{Entity, World};
 
 impl Fixture {
     fn chord(key: &str, mods: Mods) -> KeyInput {
@@ -41,13 +42,13 @@ mod basic;
 mod visual_and_mappings;
 
 pub(crate) struct Fixture {
-    world: bevy_ecs::prelude::World,
-    entity: bevy_ecs::prelude::Entity,
+    world: World,
+    entity: Entity,
 }
 
 impl Fixture {
     pub(crate) fn with_mappings(specs: &[vmux_api::editor::KeyMapping], leader: &str) -> Self {
-        let mut world = bevy_ecs::prelude::World::new();
+        let mut world = World::new();
         let entity = world
             .spawn((
                 VimKeymap::with_mappings(specs, leader),

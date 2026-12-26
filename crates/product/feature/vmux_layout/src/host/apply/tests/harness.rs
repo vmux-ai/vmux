@@ -1,6 +1,7 @@
 use super::super::*;
 use crate::protocol::{Focus, LayoutNode, SplitDirection, Stack as StackDto, Tab as TabDto};
 use bevy_app::{App, Plugin, Update};
+use bevy_cef::prelude::HostWindow;
 use bevy_ecs::prelude::{ChildOf, Children, Commands, Component, Entity, On, Query};
 
 use crate::pane::PaneBundle;
@@ -219,7 +220,7 @@ fn reparent_after_accept(
 }
 
 fn rebind_window_after_accept(
-    mut changes: Query<(&RebindWindowAfterAccept, &mut bevy_cef::prelude::HostWindow)>,
+    mut changes: Query<(&RebindWindowAfterAccept, &mut HostWindow)>,
     operations: Query<&Reconcile, Without<Completed>>,
 ) {
     if operations.is_empty() {

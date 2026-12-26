@@ -1,4 +1,5 @@
 use bevy::prelude::*;
+use bevy_cef::prelude::HostWindow;
 use bevy_cef::prelude::{
     ResolvedWebviewUri, WebviewOpaqueWindowedBackground, WebviewSize, WebviewSource,
     WebviewWindowed, WebviewWindowedNativeFocus,
@@ -39,7 +40,7 @@ impl PopupHost<'_, '_> {
             vmux_browser::PopupWebview,
         ));
         if let Some(host) = host {
-            entity.insert(bevy_cef::prelude::HostWindow(host.0));
+            entity.insert(HostWindow(host.0));
         }
         self.commands
             .entity(owner)

@@ -1,5 +1,7 @@
 use super::*;
 #[cfg(unix)]
+use bevy_ecs::prelude::{Commands, Res, ResMut};
+#[cfg(unix)]
 use std::os::unix::fs::PermissionsExt;
 
 #[cfg(unix)]
@@ -35,7 +37,7 @@ impl bevy_app::Plugin for CaptureFixturePlugin {
 }
 
 #[cfg(unix)]
-fn create(input: bevy_ecs::prelude::Res<CaptureInput>, mut commands: bevy_ecs::prelude::Commands) {
+fn create(input: Res<CaptureInput>, mut commands: Commands) {
     commands.insert_resource(CapturePaths::new(&input.name, &input.body));
 }
 
@@ -44,10 +46,7 @@ fn create(input: bevy_ecs::prelude::Res<CaptureInput>, mut commands: bevy_ecs::p
 struct CaptureProcess(Option<libc::pid_t>);
 
 #[cfg(unix)]
-fn observe(
-    paths: bevy_ecs::prelude::Res<CapturePaths>,
-    mut process: bevy_ecs::prelude::ResMut<CaptureProcess>,
-) {
+fn observe(paths: Res<CapturePaths>, mut process: ResMut<CaptureProcess>) {
     if let Ok(text) = std::fs::read_to_string(&paths.pid)
         && let Ok(pid) = text.parse::<libc::pid_t>()
         && pid > 0

@@ -16,7 +16,7 @@ use vmux_ecs::session::Route as SessionRoute;
 
 pub(super) struct OperationPlugin;
 
-impl bevy_app::prelude::Plugin for OperationPlugin {
+impl Plugin for OperationPlugin {
     fn build(&self, app: &mut App) {
         app.add_message::<vmux_ecs::session::mutation::Rejected>()
             .add_observer(open_created_session)

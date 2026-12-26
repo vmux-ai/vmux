@@ -1,3 +1,5 @@
+use bevy_ecs::prelude::Entity;
+
 #[vmux_api::contract(Default, Eq)]
 pub struct AgentOption {
     pub id: String,
@@ -41,7 +43,7 @@ pub struct ChatAuthenticate {
 
 #[derive(bevy_ecs::prelude::EntityEvent)]
 pub struct AuthenticationChosen {
-    pub entity: bevy_ecs::prelude::Entity,
+    pub entity: Entity,
 }
 
 #[vmux_api::ui_event]

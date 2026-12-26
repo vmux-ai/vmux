@@ -1,3 +1,4 @@
+use bevy_ecs::prelude::Mut;
 use std::path::PathBuf;
 
 use ropey::Rope;
@@ -53,8 +54,8 @@ impl From<(&TextBuffer, usize)> for BufferCoords {
     }
 }
 
-impl From<(&bevy_ecs::prelude::Mut<'_, TextBuffer>, usize)> for BufferCoords {
-    fn from((buffer, char_idx): (&bevy_ecs::prelude::Mut<'_, TextBuffer>, usize)) -> Self {
+impl From<(&Mut<'_, TextBuffer>, usize)> for BufferCoords {
+    fn from((buffer, char_idx): (&Mut<'_, TextBuffer>, usize)) -> Self {
         Self::from((&**buffer, char_idx))
     }
 }
@@ -91,16 +92,14 @@ impl From<(&TextBuffer, lsp_types::Position)> for BufferOffset {
     }
 }
 
-impl From<(&bevy_ecs::prelude::Mut<'_, TextBuffer>, BufferCoords)> for BufferOffset {
-    fn from((buffer, coords): (&bevy_ecs::prelude::Mut<'_, TextBuffer>, BufferCoords)) -> Self {
+impl From<(&Mut<'_, TextBuffer>, BufferCoords)> for BufferOffset {
+    fn from((buffer, coords): (&Mut<'_, TextBuffer>, BufferCoords)) -> Self {
         Self::from((&**buffer, coords))
     }
 }
 
-impl From<(&bevy_ecs::prelude::Mut<'_, TextBuffer>, lsp_types::Position)> for BufferOffset {
-    fn from(
-        (buffer, position): (&bevy_ecs::prelude::Mut<'_, TextBuffer>, lsp_types::Position),
-    ) -> Self {
+impl From<(&Mut<'_, TextBuffer>, lsp_types::Position)> for BufferOffset {
+    fn from((buffer, position): (&Mut<'_, TextBuffer>, lsp_types::Position)) -> Self {
         Self::from((&**buffer, position))
     }
 }
@@ -115,8 +114,8 @@ impl From<(&TextBuffer, usize)> for LineStart {
     }
 }
 
-impl From<(&bevy_ecs::prelude::Mut<'_, TextBuffer>, usize)> for LineStart {
-    fn from((buffer, line): (&bevy_ecs::prelude::Mut<'_, TextBuffer>, usize)) -> Self {
+impl From<(&Mut<'_, TextBuffer>, usize)> for LineStart {
+    fn from((buffer, line): (&Mut<'_, TextBuffer>, usize)) -> Self {
         Self::from((&**buffer, line))
     }
 }
@@ -137,8 +136,8 @@ impl From<(&TextBuffer, usize)> for LineLength {
     }
 }
 
-impl From<(&bevy_ecs::prelude::Mut<'_, TextBuffer>, usize)> for LineLength {
-    fn from((buffer, line): (&bevy_ecs::prelude::Mut<'_, TextBuffer>, usize)) -> Self {
+impl From<(&Mut<'_, TextBuffer>, usize)> for LineLength {
+    fn from((buffer, line): (&Mut<'_, TextBuffer>, usize)) -> Self {
         Self::from((&**buffer, line))
     }
 }
@@ -156,8 +155,8 @@ impl From<(&TextBuffer, usize)> for CharLine {
     }
 }
 
-impl From<(&bevy_ecs::prelude::Mut<'_, TextBuffer>, usize)> for CharLine {
-    fn from((buffer, char_idx): (&bevy_ecs::prelude::Mut<'_, TextBuffer>, usize)) -> Self {
+impl From<(&Mut<'_, TextBuffer>, usize)> for CharLine {
+    fn from((buffer, char_idx): (&Mut<'_, TextBuffer>, usize)) -> Self {
         Self::from((&**buffer, char_idx))
     }
 }

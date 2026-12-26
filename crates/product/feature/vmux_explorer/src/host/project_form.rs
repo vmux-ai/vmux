@@ -247,6 +247,7 @@ impl Command for FinishFormFeedback {
 
 #[cfg(test)]
 mod tests {
+    use bevy_cef::prelude::Browsers;
     use vmux_project::contract::{ProjectUiState, ProjectView};
 
     use super::*;
@@ -266,7 +267,7 @@ mod tests {
                 vmux_project::ProjectPlugin,
                 super::super::project::ProjectPagePlugin,
             ))
-            .insert_non_send(bevy_cef::prelude::Browsers::default())
+            .insert_non_send(Browsers::default())
             .add_observer(Self::deliver);
             app.world_mut().spawn(vmux_ecs::AppearanceState::default());
             app.world_mut().spawn(vmux_ecs::profile::ProjectsRoot(
@@ -286,7 +287,7 @@ mod tests {
                 ))
                 .id();
             app.world_mut()
-                .non_send_mut::<bevy_cef::prelude::Browsers>()
+                .non_send_mut::<Browsers>()
                 .set_externally_hosted(view);
             app.world_mut().spawn(vmux_api::UiEventPermissions {
                 url: ProjectRoute::ROOT,

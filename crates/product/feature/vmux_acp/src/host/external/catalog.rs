@@ -34,7 +34,7 @@ pub(super) struct CatalogTimeout;
 
 pub(super) struct CatalogPlugin;
 
-impl bevy_app::prelude::Plugin for CatalogPlugin {
+impl Plugin for CatalogPlugin {
     fn build(&self, app: &mut App) {
         app.add_plugins((
             DeadlinePlugin::<CatalogTimeout>::default(),

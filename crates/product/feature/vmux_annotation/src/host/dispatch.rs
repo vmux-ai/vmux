@@ -343,15 +343,13 @@ impl From<JumpTarget<'_>> for Option<String> {
 mod tests {
     use super::*;
     use bevy_ecs::prelude::Entity;
+    use bevy_ecs::prelude::ResMut;
     use vmux_api::annotation::AnnotationCreateRequest;
 
     #[derive(bevy_ecs::prelude::Resource, Default)]
     struct CapturedPrompts(Vec<PromptRequest>);
 
-    fn capture_prompt(
-        trigger: On<UiEvent<PromptRequest>>,
-        mut captured: bevy_ecs::prelude::ResMut<CapturedPrompts>,
-    ) {
+    fn capture_prompt(trigger: On<UiEvent<PromptRequest>>, mut captured: ResMut<CapturedPrompts>) {
         captured.0.push(trigger.event().payload.clone());
     }
 
@@ -471,10 +469,7 @@ mod tests {
     #[derive(bevy_ecs::prelude::Resource, Default)]
     struct CapturedOpens(Vec<OpenRequest>);
 
-    fn capture_open(
-        trigger: On<UiEvent<OpenRequest>>,
-        mut captured: bevy_ecs::prelude::ResMut<CapturedOpens>,
-    ) {
+    fn capture_open(trigger: On<UiEvent<OpenRequest>>, mut captured: ResMut<CapturedOpens>) {
         captured.0.push(trigger.event().payload.clone());
     }
 

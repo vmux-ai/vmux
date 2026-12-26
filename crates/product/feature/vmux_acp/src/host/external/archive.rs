@@ -13,7 +13,7 @@ mod write;
 
 pub(super) struct ArchivePlugin;
 
-impl bevy_app::prelude::Plugin for ArchivePlugin {
+impl Plugin for ArchivePlugin {
     fn build(&self, app: &mut App) {
         app.add_message::<ProviderArchiveWriteRequest>()
             .add_message::<ProviderArchiveCompleted>()

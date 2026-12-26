@@ -28,6 +28,7 @@ impl From<WakeDrivenRunner> for AppRunner {
 
 #[cfg(test)]
 mod tests {
+    use bevy_ecs::prelude::{MessageWriter, Query, Res, ResMut};
     use std::sync::Arc;
     use std::sync::atomic::{AtomicBool, Ordering};
     use std::time::Duration;
@@ -41,7 +42,7 @@ mod tests {
     struct BeginDrain(Option<tokio::sync::oneshot::Sender<()>>);
 
     impl BeginDrain {
-        fn begin(mut state: bevy_ecs::prelude::ResMut<Self>) {
+        fn begin(mut state: ResMut<Self>) {
             state.0.take().unwrap().send(()).unwrap();
         }
     }
@@ -83,7 +84,7 @@ mod tests {
     struct Finalized(Arc<AtomicBool>);
 
     impl Finalized {
-        fn finish(state: bevy_ecs::prelude::Res<Self>) {
+        fn finish(state: Res<Self>) {
             state.0.store(true, Ordering::SeqCst);
         }
     }
@@ -126,9 +127,9 @@ mod tests {
 
     impl Frozen {
         fn check(
-            registries: bevy_ecs::prelude::Query<&vmux_feature::manifest::Registry>,
-            frozen: bevy_ecs::prelude::Res<Self>,
-            mut exits: bevy_ecs::prelude::MessageWriter<AppExit>,
+            registries: Query<&vmux_feature::manifest::Registry>,
+            frozen: Res<Self>,
+            mut exits: MessageWriter<AppExit>,
         ) {
             assert!(
                 registries

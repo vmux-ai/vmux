@@ -1,4 +1,7 @@
 use super::*;
+use bevy_cef::prelude::Browsers;
+#[cfg(target_os = "macos")]
+use bevy_cef::prelude::HostWindow;
 use vmux_api::browser::AgentOpenBrowser;
 use vmux_api::open_target::PaneDirection;
 use vmux_ecs::LastActivatedAt;
@@ -33,13 +36,13 @@ impl ModalFixture {
             vmux_ecs::UiStatePlugin::<vmux_layout::state::LayoutUiState>::with_post_update_flush(),
             BrowserOpenPlugin,
         ))
-        .insert_non_send(bevy_cef::prelude::Browsers::default());
+        .insert_non_send(Browsers::default());
         let window = app.world_mut().spawn(Window::default()).id();
         let owner = app
             .world_mut()
             .spawn((
                 vmux_layout::LayoutCef,
-                bevy_cef::prelude::HostWindow(window),
+                HostWindow(window),
                 vmux_layout::window::WindowHost(window),
                 vmux_ecs::PageMetadata {
                     url: "vmux://layout/".into(),
@@ -73,7 +76,7 @@ impl ModalFixture {
             .spawn((
                 vmux_ecs::browser::BrowserAuthTarget { source: session },
                 ChildOf(stack),
-                bevy_cef::prelude::HostWindow(window),
+                HostWindow(window),
                 vmux_layout::window::WindowHost(window),
                 vmux_ecs::PageMetadata {
                     url: "vmux://start/onboarding/agent".into(),
@@ -453,7 +456,7 @@ fn account_pages_preserve_the_source_and_choose_layout_from_logical_width() {
             vmux_ecs::UiStatePlugin::<vmux_layout::state::LayoutUiState>::with_post_update_flush(),
         )
         .add_plugins(BrowserOpenPlugin)
-        .insert_non_send(bevy_cef::prelude::Browsers::default())
+        .insert_non_send(Browsers::default())
         .add_message::<AgentRequestMessage<AgentOpenBrowser>>()
         .add_message::<AgentCommandResponse>()
         .add_message::<OpenBesideRequest>()

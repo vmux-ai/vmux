@@ -2,6 +2,7 @@ use bevy::ecs::system::Commands;
 use bevy::prelude::*;
 use bevy::window::Window;
 use bevy_cef::prelude::HostWindow;
+use bevy_cef::prelude::WebviewSource;
 use vmux_ecs::UiEvent;
 use vmux_ecs::overlay::{OverlayShownInline, OverlayState, WindowOverlay};
 use vmux_ecs::page::HostsPage;
@@ -44,7 +45,7 @@ fn initialize_regions(
     webviews: Populated<
         Entity,
         (
-            Or<(Added<bevy_cef::prelude::WebviewSource>, Added<HostsPage>)>,
+            Or<(Added<WebviewSource>, Added<HostsPage>)>,
             Without<ReportedWindowDragRegions>,
         ),
     >,

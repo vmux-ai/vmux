@@ -30,7 +30,7 @@ pub(super) struct AcpSessionConfigSet;
 
 pub(super) struct RuntimePlugin;
 
-impl bevy_app::prelude::Plugin for RuntimePlugin {
+impl Plugin for RuntimePlugin {
     fn build(&self, app: &mut App) {
         app.add_plugins((
             FeaturePlugin::new(crate::Feature::MANIFEST),

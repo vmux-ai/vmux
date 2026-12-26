@@ -75,7 +75,7 @@ fn drain_committed(
     infrastructure: Query<(), With<crate::InfrastructureWebview>>,
     retired_infrastructure: Query<&crate::RetiredInfrastructureWebview>,
     mut commands: Commands,
-    mut writer: MessageWriter<bevy_cef::core::prelude::WebviewCommittedNavigationEvent>,
+    mut writer: MessageWriter<WebviewCommittedNavigationEvent>,
 ) {
     while let Ok(ev) = receiver.0.try_recv() {
         if infrastructure.contains(ev.webview)
@@ -98,8 +98,8 @@ fn drain_committed(
                 .entity(ev.webview)
                 .try_remove::<crate::snapshot::LastSnapshotRefs>()
                 .try_insert((
-                    bevy_cef::prelude::BinIpcSurfaceGeneration(generation),
-                    bevy_cef::prelude::BinIpcNavigationRevision(revision),
+                    BinIpcSurfaceGeneration(generation),
+                    BinIpcNavigationRevision(revision),
                 ));
         }
         writer.write(ev);
@@ -218,7 +218,7 @@ fn go_back(
             });
             continue;
         }
-        commands.trigger(bevy_cef::prelude::RequestGoBack { webview });
+        commands.trigger(RequestGoBack { webview });
     }
 }
 
@@ -253,7 +253,7 @@ fn go_forward(
             });
             continue;
         }
-        commands.trigger(bevy_cef::prelude::RequestGoForward { webview });
+        commands.trigger(RequestGoForward { webview });
     }
 }
 

@@ -8,6 +8,7 @@ use crate::window::WindowHost;
 use bevy::ecs::system::RunSystemOnce;
 use bevy::reflect::{FromReflect, TypeRegistry, serde::TypedReflectDeserializer};
 use bevy::window::{PrimaryWindow, Window};
+use bevy_cef::prelude::BinIpcEventRawBuffer;
 use bevy_cef::prelude::HostWindow;
 use serde::de::DeserializeSeed;
 use vmux_ecs::{PageOpenRequest, UiEvent};
@@ -567,7 +568,7 @@ fn command_test_app() -> App {
 fn tabs_close_event_emits_tab_closed() {
     let mut app = command_test_app();
     app.add_plugins((TabPlugin, crate::archive::ArchivePlugin))
-        .init_resource::<bevy_cef::prelude::BinIpcEventRawBuffer>()
+        .init_resource::<BinIpcEventRawBuffer>()
         .add_message::<TabLayoutSpawnRequest>()
         .init_resource::<ClosedTabs>()
         .add_observer(record_closed);
@@ -615,7 +616,7 @@ fn tabs_close_event_emits_tab_closed() {
 fn tabs_close_event_without_target_does_not_emit_tab_closed() {
     let mut app = command_test_app();
     app.add_plugins(TabPlugin)
-        .init_resource::<bevy_cef::prelude::BinIpcEventRawBuffer>()
+        .init_resource::<BinIpcEventRawBuffer>()
         .add_message::<TabLayoutSpawnRequest>()
         .init_resource::<ClosedTabs>()
         .add_observer(record_closed);
@@ -635,7 +636,7 @@ fn tabs_close_event_without_target_does_not_emit_tab_closed() {
 fn stale_explicit_tab_close_does_not_close_the_active_tab() {
     let mut app = command_test_app();
     app.add_plugins((TabPlugin, crate::archive::ArchivePlugin))
-        .init_resource::<bevy_cef::prelude::BinIpcEventRawBuffer>()
+        .init_resource::<BinIpcEventRawBuffer>()
         .add_message::<TabLayoutSpawnRequest>()
         .init_resource::<ClosedTabs>()
         .add_observer(record_closed);
@@ -673,7 +674,7 @@ fn stale_explicit_tab_close_does_not_close_the_active_tab() {
 fn tab_create_event_targets_its_origin_window_space() {
     let mut app = command_test_app();
     app.add_plugins(TabPlugin)
-        .init_resource::<bevy_cef::prelude::BinIpcEventRawBuffer>()
+        .init_resource::<BinIpcEventRawBuffer>()
         .add_message::<TabLayoutSpawnRequest>();
     let first_window = app.world_mut().spawn_empty().id();
     let second_window = app.world_mut().spawn_empty().id();
@@ -732,7 +733,7 @@ fn tab_create_event_targets_its_origin_window_space() {
 fn tabs_reorder_event_moves_the_source_to_the_requested_index() {
     let mut app = command_test_app();
     app.add_plugins(TabPlugin)
-        .init_resource::<bevy_cef::prelude::BinIpcEventRawBuffer>()
+        .init_resource::<BinIpcEventRawBuffer>()
         .add_message::<TabLayoutSpawnRequest>();
     let webview = app.world_mut().spawn_empty().id();
     let space = app.world_mut().spawn(crate::space::Space).id();
@@ -836,7 +837,7 @@ fn page_close_command_on_active_rightmost_activates_left_neighbor() {
         crate::archive::ArchivePlugin,
         crate::active::ActivePlugin,
     ))
-    .init_resource::<bevy_cef::prelude::BinIpcEventRawBuffer>()
+    .init_resource::<BinIpcEventRawBuffer>()
     .add_message::<TabLayoutSpawnRequest>()
     .add_message::<CloseTabRequest>();
 
@@ -894,7 +895,7 @@ fn tab_next_activates_and_reveals_target_in_a_single_update() {
         TabPlugin,
         crate::presentation::PresentationPlugin,
     ))
-    .init_resource::<bevy_cef::prelude::BinIpcEventRawBuffer>()
+    .init_resource::<BinIpcEventRawBuffer>()
     .add_message::<TabLayoutSpawnRequest>()
     .add_message::<PageOpenRequest>();
 

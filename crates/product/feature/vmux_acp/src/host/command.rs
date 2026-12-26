@@ -18,7 +18,7 @@ pub(crate) enum CommandSet {
 
 pub(super) struct CommandPlugin;
 
-impl bevy_app::prelude::Plugin for CommandPlugin {
+impl Plugin for CommandPlugin {
     fn build(&self, app: &mut App) {
         app.add_plugins((
             PipelinePlugin,

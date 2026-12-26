@@ -1,4 +1,5 @@
 use super::*;
+use bevy_cef::prelude::{BinIpcEpoch, BinIpcNavigationRevision, BinIpcSurfaceGeneration};
 
 #[derive(Resource, Default)]
 struct Published(Vec<crate::state::HistoryUiState>);
@@ -42,9 +43,9 @@ impl Fixture {
             ))
             .id();
         app.world_mut().entity_mut(page).insert((
-            bevy_cef::prelude::BinIpcSurfaceGeneration(1),
-            bevy_cef::prelude::BinIpcNavigationRevision(1),
-            bevy_cef::prelude::BinIpcEpoch(1),
+            BinIpcSurfaceGeneration(1),
+            BinIpcNavigationRevision(1),
+            BinIpcEpoch(1),
         ));
         app.world_mut().spawn(vmux_api::UiEventPermissions {
             url: "vmux://history/",

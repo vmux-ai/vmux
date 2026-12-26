@@ -31,7 +31,7 @@ use crate::host::acp::environment::{AcpEnvConfig, ProcessAcpEnv};
 
 pub(super) struct WatchPlugin;
 
-impl bevy_app::prelude::Plugin for WatchPlugin {
+impl Plugin for WatchPlugin {
     fn build(&self, app: &mut App) {
         app.add_systems(
             Update,

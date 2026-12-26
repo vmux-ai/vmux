@@ -1,3 +1,4 @@
+use bevy_cef::prelude::BinIpcBlocked;
 use std::time::{Duration, Instant};
 
 use bevy::ecs::system::SystemParam;
@@ -159,7 +160,7 @@ pub(crate) struct HistoryClaims<'w, 's> {
         's,
         (),
         Or<(
-            With<bevy_cef::prelude::BinIpcBlocked>,
+            With<BinIpcBlocked>,
             With<vmux_layout::hosted_page::SurfaceBlocked>,
         )>,
     >,
@@ -350,7 +351,7 @@ fn publish(
         (Entity, &PaneFrame, &ChildOf),
         (
             With<vmux_layout::Browser>,
-            Without<bevy_cef::prelude::BinIpcBlocked>,
+            Without<BinIpcBlocked>,
             Without<vmux_layout::hosted_page::SurfaceBlocked>,
         ),
     >,

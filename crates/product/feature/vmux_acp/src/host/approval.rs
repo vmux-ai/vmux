@@ -11,7 +11,7 @@ use crate::host::event::{AgentApprovalReply, ApprovalDecision};
 
 pub(super) struct ApprovalPlugin;
 
-impl bevy_app::prelude::Plugin for ApprovalPlugin {
+impl Plugin for ApprovalPlugin {
     fn build(&self, app: &mut App) {
         app.add_plugins((
             crate::approval::ApprovalPlugin,

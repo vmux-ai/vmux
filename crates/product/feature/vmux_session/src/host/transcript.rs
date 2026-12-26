@@ -50,7 +50,7 @@ mod tests;
 
 pub(super) struct TranscriptPlugin;
 
-impl bevy_app::prelude::Plugin for TranscriptPlugin {
+impl Plugin for TranscriptPlugin {
     fn build(&self, app: &mut App) {
         app.register_required_components::<SessionView, super::session::ChatSnapshotProjection>()
             .register_required_components::<SessionView, super::session::ChatTranscriptProjection>()

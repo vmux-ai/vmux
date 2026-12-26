@@ -75,6 +75,7 @@ mod tests {
     use super::*;
     use bevy::ecs::schedule::{ScheduleLabel, Schedules};
     use bevy::window::{ExitCondition, MonitorSelection, WindowPosition};
+    use bevy_cef::prelude::{CefSystems, IpcPlugin, UiEventSystems};
 
     fn cef_create_probe() {}
 
@@ -146,15 +147,15 @@ mod tests {
                 });
             }
             app.add_plugins(DefaultPlugins.build().disable::<bevy::winit::WinitPlugin>())
-                .add_plugins(bevy_cef::prelude::IpcPlugin)
+                .add_plugins(IpcPlugin)
                 .add_plugins(desktop_plugins)
                 .add_message::<HideAllWindowsRequest>()
                 .add_plugins((WindowPlugin, vmux_browser::BrowserSchedulePlugin))
                 .add_systems(
                     Update,
                     (
-                        ui_event_flush_probe.in_set(bevy_cef::prelude::UiEventSystems::Flush),
-                        cef_create_probe.in_set(bevy_cef::prelude::CefSystems::CreateAndResize),
+                        ui_event_flush_probe.in_set(UiEventSystems::Flush),
+                        cef_create_probe.in_set(CefSystems::CreateAndResize),
                     ),
                 );
             for label in [
@@ -199,7 +200,7 @@ mod tests {
                     .disable::<bevy::winit::WinitPlugin>()
                     .disable::<bevy::log::LogPlugin>(),
             )
-            .add_plugins(bevy_cef::prelude::IpcPlugin)
+            .add_plugins(IpcPlugin)
             .add_plugins(desktop_plugins)
             .add_plugins(DesktopPluginGroup);
             assert!(app.is_plugin_added::<vmux_ecs::ErrorHandlerPlugin>());

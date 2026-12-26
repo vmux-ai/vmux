@@ -492,6 +492,7 @@ fn project_ui_state(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use bevy_ecs::prelude::World;
     use vmux_api::annotation::{
         AnnotationClearResolvedRequest, AnnotationCreateRequest, AnnotationDraftBodyRequest,
         AnnotationDraftCommitRequest, AnnotationDragEndRequest, AnnotationDragStartRequest,
@@ -507,7 +508,7 @@ mod tests {
         ron::from_str(&raw).unwrap()
     }
 
-    fn doc_state(world: &bevy_ecs::prelude::World) -> &DocumentStoreState<AnnotationDocument> {
+    fn doc_state(world: &World) -> &DocumentStoreState<AnnotationDocument> {
         world
             .iter_entities()
             .find_map(|entity| entity.get::<DocumentStoreState<AnnotationDocument>>())

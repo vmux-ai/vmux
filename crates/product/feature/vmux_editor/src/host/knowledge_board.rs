@@ -1,3 +1,4 @@
+use bevy_cef::prelude::Browsers;
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use vmux_ecs::{UiEvent, UiIpcEventPlugin, UiPageReady};
@@ -270,7 +271,7 @@ fn publish_board(
         ),
         With<PageReady>,
     >,
-    If(browsers): If<NonSend<bevy_cef::prelude::Browsers>>,
+    If(browsers): If<NonSend<Browsers>>,
     mut commands: Commands,
 ) {
     for (entity, file, directory, mode) in &mut directories {

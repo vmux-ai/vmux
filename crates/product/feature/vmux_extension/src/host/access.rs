@@ -9,7 +9,7 @@ use crate::{Catalog, ExtensionSet, ProfileId};
 
 pub(super) struct AccessPlugin;
 
-impl bevy::prelude::Plugin for AccessPlugin {
+impl Plugin for AccessPlugin {
     fn build(&self, app: &mut App) {
         app.add_message::<BridgeAuthorizationRevoked>()
             .add_systems(Update, project.in_set(AccessSet).after(ExtensionSet::Step));

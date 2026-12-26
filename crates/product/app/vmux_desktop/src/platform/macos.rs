@@ -6,6 +6,7 @@ use bevy::prelude::*;
 use bevy::window::PrimaryWindow;
 use bevy::winit::{EventLoopProxyWrapper, WINIT_WINDOWS, WinitUserEvent};
 use bevy_cef::core::prelude::MessageLoopWakePolicy;
+use bevy_cef::prelude::HostWindow;
 use objc2::MainThreadMarker;
 use objc2::rc::Retained;
 use objc2::runtime::{AnyObject, ProtocolObject};
@@ -268,7 +269,7 @@ fn grab_key_window_on_pane_hover(
     windows: Query<&Window>,
     hierarchy: vmux_layout::window::WindowHierarchy,
     popup_windows: Query<
-        Option<&bevy_cef::prelude::HostWindow>,
+        Option<&HostWindow>,
         (
             With<vmux_browser::PopupWebview>,
             With<vmux_ecs::KeyboardOwner>,

@@ -31,7 +31,7 @@ struct InboundAgentAwaitingApproval {
 
 pub(super) struct IngressPlugin;
 
-impl bevy_app::prelude::Plugin for IngressPlugin {
+impl Plugin for IngressPlugin {
     fn build(&self, app: &mut App) {
         app.add_message::<ServiceRequest>()
             .add_message::<AgentCommandResponse>()

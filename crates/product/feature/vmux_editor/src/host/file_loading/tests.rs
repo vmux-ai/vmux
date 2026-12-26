@@ -1,3 +1,4 @@
+use bevy_cef::prelude::Browsers;
 use std::sync::mpsc;
 use std::time::Duration;
 
@@ -61,7 +62,7 @@ impl Host {
         let (job_wake, wake) = TestJobWake::channel(64);
         let mut app = App::new();
         app.add_plugins(super::super::file_lifecycle::FileLifecyclePlugin)
-            .insert_non_send(bevy_cef::prelude::Browsers::default())
+            .insert_non_send(Browsers::default())
             .insert_resource(job_wake)
             .insert_resource(BlockingRuntime::new(
                 BlockingPool::new("file-loading", 1, 1),

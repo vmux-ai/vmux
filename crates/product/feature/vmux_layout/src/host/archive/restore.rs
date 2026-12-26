@@ -1,3 +1,4 @@
+use bevy_cef::prelude::HostWindow;
 use std::marker::PhantomData;
 
 use bevy::prelude::*;
@@ -439,7 +440,7 @@ impl Command for ValidateRestore {
         let mut current = intent.space;
         let mut window = None;
         for _ in 0..128 {
-            if let Some(host) = world.get::<bevy_cef::prelude::HostWindow>(current) {
+            if let Some(host) = world.get::<HostWindow>(current) {
                 window = Some(host.0);
                 break;
             }
@@ -589,11 +590,7 @@ mod tests {
                 .world_mut()
                 .spawn(vmux_ecs::OperationBundle::try_new("archive.restore").unwrap())
                 .id();
-            let window_bound = self
-                .app
-                .world()
-                .get::<bevy_cef::prelude::HostWindow>(self.space)
-                .is_some();
+            let window_bound = self.app.world().get::<HostWindow>(self.space).is_some();
             self.app.world_mut().trigger(RestoreRequest {
                 operation,
                 root,

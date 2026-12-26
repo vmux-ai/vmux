@@ -30,7 +30,7 @@ mod surface;
 
 pub(in crate::host) struct ConfigPlugin;
 
-impl bevy_app::prelude::Plugin for ConfigPlugin {
+impl Plugin for ConfigPlugin {
     fn build(&self, app: &mut App) {
         app.add_plugins((
             crate::host::model_selection::ModelSelectionPlugin,

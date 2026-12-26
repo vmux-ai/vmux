@@ -1,5 +1,6 @@
 use bevy::ecs::system::{Commands, SystemParam};
 use bevy::prelude::*;
+use bevy_cef::core::prelude::WebviewCommittedNavigationEvent;
 use bevy_cef::prelude::*;
 use vmux_ecs::overlay::WindowOverlay;
 use vmux_ecs::page::PageReady;
@@ -136,7 +137,7 @@ impl Plugin for AppearancePlugin {
 }
 
 fn reassert_color_scheme(
-    mut committed: PopulatedMessageReader<bevy_cef::core::prelude::WebviewCommittedNavigationEvent>,
+    mut committed: PopulatedMessageReader<WebviewCommittedNavigationEvent>,
     theme: BrowserTheme,
     mut browsers: Option<NonSendMut<Browsers>>,
 ) {
@@ -154,7 +155,7 @@ fn webview_ready_send_theme(
     theme: BrowserTheme,
     cef_q: Query<(), With<LayoutCef>>,
     modal_q: Query<(), With<WindowOverlay>>,
-    mut zoom_q: Query<&mut bevy_cef::prelude::ZoomLevel>,
+    mut zoom_q: Query<&mut ZoomLevel>,
     mut commands: Commands,
 ) {
     let entity = trigger.event().page;
@@ -172,8 +173,8 @@ fn webview_ready_send_theme(
 
 fn sync_to_cef(
     theme: BrowserTheme,
-    mut scheme: ResMut<bevy_cef::prelude::CefColorScheme>,
-    mut accept_language_list: Option<ResMut<bevy_cef::prelude::CefAcceptLanguageList>>,
+    mut scheme: ResMut<CefColorScheme>,
+    mut accept_language_list: Option<ResMut<CefAcceptLanguageList>>,
     mut browsers: Option<NonSendMut<Browsers>>,
     ready: Query<Entity, With<PageReady>>,
     mut commands: Commands,

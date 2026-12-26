@@ -1,3 +1,4 @@
+use bevy_ecs::prelude::With;
 use std::time::SystemTime;
 
 use bevy_app::prelude::{App, Plugin, Update};
@@ -278,7 +279,7 @@ fn apply(
     mut responses: PopulatedMessageReader<BrowserSnapshotResponse>,
     pending_enrich: Query<(Entity, &PendingDomEnrich)>,
     pending_hover: Query<(Entity, &PendingHoverSnapshot)>,
-    existing_nodes: Query<Entity, bevy_ecs::prelude::With<CachedDomNode>>,
+    existing_nodes: Query<Entity, With<CachedDomNode>>,
     mut records: Query<&mut AnnotationRecord>,
     mut cache: Single<&mut HoverSnapshotCache>,
     mut state: Single<&mut AnnotationState>,

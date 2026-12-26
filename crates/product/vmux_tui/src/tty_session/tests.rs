@@ -4,6 +4,7 @@ use std::collections::BTreeMap;
 use std::ffi::OsString;
 
 use bevy_app::App;
+use bevy_ecs::prelude::Name;
 #[cfg(feature = "runtime")]
 use vmux_ecs::cli::CliInvocation;
 
@@ -376,7 +377,7 @@ fn tty_session_plugin_initializes_profile_and_syncs_login_spec_in_ecs() {
         }),
     });
     app.world_mut().spawn((
-        bevy_ecs::prelude::Name::new("LoginSessionSpec"),
+        Name::new("LoginSessionSpec"),
         LoginSessionSpec {
             user: Some("alice".to_owned()),
             target: LoginSessionTarget::Greetd,

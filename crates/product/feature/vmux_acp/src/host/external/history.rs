@@ -26,7 +26,7 @@ mod queue;
 
 pub(super) struct HistoryReadPlugin;
 
-impl bevy_app::prelude::Plugin for HistoryReadPlugin {
+impl Plugin for HistoryReadPlugin {
     fn build(&self, app: &mut App) {
         app.add_plugins((
             BlockingTaskPlugin::<ConversationReadOutcome>::default(),

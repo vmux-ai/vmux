@@ -3,6 +3,7 @@ use super::*;
 #[cfg(target_os = "macos")]
 use crate::platform::EditMenuHandles;
 use bevy::window::Window;
+use bevy_cef::core::prelude::MessageLoopWakePolicy;
 #[cfg(target_os = "macos")]
 use vmux_browser::HostFocusIntent;
 use vmux_command::CommandPlugin;
@@ -414,7 +415,7 @@ fn closing_one_of_two_desktop_windows_requests_close_without_hiding_all() {
 fn quit_menu_selection_reaches_app_exit_in_the_same_frame_with_settings_flush() {
     let mut app = App::new();
     app.insert_resource(bevy::winit::WinitSettings::default())
-        .insert_resource(bevy_cef::core::prelude::MessageLoopWakePolicy::default())
+        .insert_resource(MessageLoopWakePolicy::default())
         .add_message::<vmux_input::PointerUpdated>()
         .add_plugins((
             MinimalPlugins,
@@ -453,7 +454,7 @@ fn exit_guards_stop_power_mode_updates_on_app_exit() {
     };
     let mut app = App::new();
     app.insert_resource(custom.clone())
-        .insert_resource(bevy_cef::core::prelude::MessageLoopWakePolicy::default())
+        .insert_resource(MessageLoopWakePolicy::default())
         .add_message::<vmux_input::PointerUpdated>()
         .add_plugins((
             MinimalPlugins,

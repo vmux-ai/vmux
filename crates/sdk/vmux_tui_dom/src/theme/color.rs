@@ -1,3 +1,6 @@
+#[cfg(feature = "dom")]
+use dioxus::prelude::try_consume_context;
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Rgb(pub u8, pub u8, pub u8);
 
@@ -271,8 +274,7 @@ impl From<&vmux_ui::theme::ThemeUiState> for TuiPalette {
 
 #[cfg(feature = "dom")]
 pub fn use_tui_palette() -> Palette {
-    dioxus::prelude::try_consume_context::<TuiPalette>()
-        .map_or_else(Palette::default, |palette| palette.0)
+    try_consume_context::<TuiPalette>().map_or_else(Palette::default, |palette| palette.0)
 }
 
 #[cfg(test)]

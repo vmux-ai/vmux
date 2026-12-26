@@ -1,3 +1,4 @@
+use bevy_cef::prelude::Browsers;
 use std::path::Path;
 
 use super::*;
@@ -31,7 +32,7 @@ impl SearchFixture {
             crate::contract::ContractPlugin,
             SearchPlugin,
         ))
-        .init_non_send::<bevy_cef::prelude::Browsers>()
+        .init_non_send::<Browsers>()
         .init_resource::<CapturedResults>()
         .init_resource::<CapturedPagination>()
         .add_observer(Self::capture)

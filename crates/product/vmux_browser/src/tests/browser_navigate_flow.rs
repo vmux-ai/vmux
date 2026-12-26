@@ -5,6 +5,8 @@ use crate::input::RecentBrowserInteraction;
 use bevy::ecs::relationship::Relationship;
 use bevy::ecs::system::Commands;
 use bevy::prelude::*;
+use bevy_cef::core::prelude::WebviewCommittedNavigationEvent;
+use bevy_cef::prelude::WebviewCommittedNavigationReceiver;
 use vmux_api::protocol::{AgentPayload, AgentRequest, AgentRequestId};
 use vmux_ecs::agent::{AgentRequestInput, CommandOrigin};
 use vmux_ecs::terminal::Terminal;
@@ -60,12 +62,12 @@ impl Plugin for ConsumerPlugin {
             crate::navigation::NavigationPlugin,
             crate::host::AgentBrowserPlugin,
         ))
-        .insert_resource(bevy_cef::prelude::WebviewCommittedNavigationReceiver(
+        .insert_resource(WebviewCommittedNavigationReceiver(
             async_channel::unbounded().1,
         ))
         .add_message::<vmux_ecs::event::HistoryOpenIntent>()
         .add_message::<vmux_ecs::page::HostHistoryStep>()
-        .add_message::<bevy_cef::core::prelude::WebviewCommittedNavigationEvent>()
+        .add_message::<WebviewCommittedNavigationEvent>()
         .add_systems(
             Update,
             handle_test_known_page_open.in_set(PageOpenSet::HandleKnownPages),

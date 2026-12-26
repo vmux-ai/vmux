@@ -1,3 +1,4 @@
+use bevy::prelude::Bundle;
 use std::collections::HashSet;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
@@ -167,7 +168,7 @@ impl EmbeddedWorker {
         wake_tx: tokio_mpsc::UnboundedSender<()>,
         mut wake_rx: tokio_mpsc::UnboundedReceiver<()>,
         process_runtime: ProcessRuntime,
-        bundle: impl bevy::prelude::Bundle,
+        bundle: impl Bundle,
     ) -> Result<(JoinHandle<()>, ProtocolList), String> {
         let runtime = self.0;
         let (proto_tx, proto_rx) = tokio::sync::oneshot::channel::<ProtocolList>();

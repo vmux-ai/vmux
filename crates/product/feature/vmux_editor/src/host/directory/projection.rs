@@ -1,3 +1,4 @@
+use bevy_cef::prelude::Browsers;
 use std::path::{Path, PathBuf};
 
 use bevy_app::prelude::*;
@@ -85,7 +86,7 @@ fn publish(
         ),
         With<vmux_ecs::page::PageReady>,
     >,
-    If(browsers): If<NonSend<bevy_cef::prelude::Browsers>>,
+    If(browsers): If<NonSend<Browsers>>,
     mut commands: Commands,
 ) {
     for (entity, file, directory, navigation) in &directories {
@@ -204,7 +205,7 @@ fn finish_breadcrumb(
 fn emit(
     request: On<BreadcrumbReady>,
     views: Query<&FileView>,
-    browsers: Option<NonSend<bevy_cef::prelude::Browsers>>,
+    browsers: Option<NonSend<Browsers>>,
     mut commands: Commands,
 ) {
     let Ok(view) = views.get(request.entity) else {

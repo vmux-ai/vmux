@@ -4,6 +4,7 @@ use bevy::winit::{EventLoopProxyWrapper, WinitSettings, WinitUserEvent};
 use bevy_cef::core::prelude::{
     Browsers, MessageLoopWakePolicy, windowless_frame_interval_from_refresh_millihertz,
 };
+use bevy_cef::prelude::CefSystems;
 use std::time::{Duration, Instant};
 #[cfg(feature = "tray")]
 use vmux_api::protocol::ProcessId;
@@ -56,7 +57,7 @@ impl Plugin for RuntimePlugin {
         )
         .configure_sets(
             Last,
-            vmux_ecs::store::AutoSaveSet::Flush.before(bevy_cef::prelude::CefSystems::Shutdown),
+            vmux_ecs::store::AutoSaveSet::Flush.before(CefSystems::Shutdown),
         );
         #[cfg(feature = "tray")]
         app.init_state::<QuitConfirmationPhase>()

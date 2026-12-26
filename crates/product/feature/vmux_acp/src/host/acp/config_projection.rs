@@ -1,3 +1,4 @@
+use bevy_ecs::prelude::With;
 use bevy_ecs::prelude::{ChildOf, Entity, Query};
 use bevy_ecs::system::SystemParam;
 use vmux_api::protocol::{AcpModeOption, AcpSessionConfig};
@@ -10,12 +11,8 @@ use crate::host::runtime::{
 
 #[derive(SystemParam)]
 pub(super) struct AcpConfigProjection<'w, 's> {
-    sessions: Query<
-        'w,
-        's,
-        (&'static AgentId, Option<&'static AcpSessionConfigState>),
-        bevy_ecs::prelude::With<Session>,
-    >,
+    sessions:
+        Query<'w, 's, (&'static AgentId, Option<&'static AcpSessionConfigState>), With<Session>>,
     pending: Query<'w, 's, (&'static ChildOf, &'static PendingAcpSessionConfig)>,
     initial: Query<'w, 's, (&'static ChildOf, &'static InitialAcpSessionConfig)>,
 }

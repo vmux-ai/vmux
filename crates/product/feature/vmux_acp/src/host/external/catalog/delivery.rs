@@ -18,7 +18,7 @@ use crate::host::acp::installed::Checked;
 
 pub(super) struct DeliveryPlugin;
 
-impl bevy_app::prelude::Plugin for DeliveryPlugin {
+impl Plugin for DeliveryPlugin {
     fn build(&self, app: &mut App) {
         app.add_systems(
             Update,

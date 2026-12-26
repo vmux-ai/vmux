@@ -1,5 +1,6 @@
 use bevy::window::WindowResized;
 use bevy_cef::prelude::Receive;
+use bevy_cef::prelude::{IpcEventRawBuffer, RequestNavigate};
 use serde_json::{Value, json};
 use vmux_ecs::UiEvent;
 
@@ -19,7 +20,7 @@ const ID: &str = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
 #[derive(Resource, Default)]
 struct Navigations(Vec<(Entity, String)>);
 
-fn navigate(request: On<bevy_cef::prelude::RequestNavigate>, mut navigations: ResMut<Navigations>) {
+fn navigate(request: On<RequestNavigate>, mut navigations: ResMut<Navigations>) {
     navigations.0.push((request.webview, request.url.clone()));
 }
 
@@ -40,7 +41,7 @@ impl Fixture {
             .add_message::<vmux_ecs::OpenRequest>()
             .add_message::<CloseStackRequest>()
             .insert_non_send(Browsers::default())
-            .init_resource::<bevy_cef::prelude::IpcEventRawBuffer>()
+            .init_resource::<IpcEventRawBuffer>()
             .init_resource::<Navigations>()
             .add_observer(navigate)
             .add_plugins((

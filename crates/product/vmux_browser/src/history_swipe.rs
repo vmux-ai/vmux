@@ -3,7 +3,9 @@ use bevy::prelude::{
     App, Commands, Component, Entity, IntoScheduleConfigs, MessageReader, MessageWriter, NonSend,
     Or, Plugin, Populated, PopulatedMessageReader, Query, Res, Update, With, Without,
 };
-use bevy_cef::core::prelude::{HistorySwipeDirection, HistorySwipeRaw};
+use bevy_cef::core::prelude::{
+    HistorySwipeDirection, HistorySwipeRaw, WebviewCommittedNavigationEvent,
+};
 use bevy_cef::prelude::{BinIpcBlocked, Browsers, HistorySwipeEventReceiver};
 use vmux_ecs::{CascadeRemovePlugin, DomainSet, PipelinePlugin};
 use vmux_page::HistorySwipe;
@@ -59,7 +61,7 @@ fn receive(receiver: Res<HistorySwipeEventReceiver>, mut events: MessageWriter<H
 }
 
 fn invalidate(
-    mut navigated: MessageReader<bevy_cef::core::prelude::WebviewCommittedNavigationEvent>,
+    mut navigated: MessageReader<WebviewCommittedNavigationEvent>,
     browsers: NonSend<Browsers>,
     #[cfg(test)] test_urls: Option<Res<tests::TestDocumentUrls>>,
     mut installations: Query<(Entity, &mut Installation), With<vmux_layout::Browser>>,
@@ -180,7 +182,7 @@ mod tests {
     use super::*;
     use crate::present::PaneFrame;
     use bevy::ecs::message::{MessageCursor, Messages};
-    use bevy::prelude::{ChildOf, Resource, Vec2, Window};
+    use bevy::prelude::{ChildOf, MinimalPlugins, Resource, Vec2, Window};
     use bevy_cef::prelude::HostWindow;
     use std::collections::HashMap;
     use std::time::{Duration, Instant};
@@ -200,13 +202,13 @@ mod tests {
             let mut app = App::new();
             let (_, receiver) = async_channel::bounded(32);
             app.add_plugins((
-                bevy::prelude::MinimalPlugins,
+                MinimalPlugins,
                 crate::native_history::NativeHistoryPlugin,
                 HistorySwipePlugin,
             ))
             .insert_non_send(Browsers::default())
             .insert_resource(HistorySwipeEventReceiver(receiver))
-            .add_message::<bevy_cef::core::prelude::WebviewCommittedNavigationEvent>()
+            .add_message::<WebviewCommittedNavigationEvent>()
             .add_message::<WebviewLoadCompleted>()
             .add_message::<NavigationRequest>();
             let owner = app.world_mut().spawn(vmux_layout::Browser).id();
@@ -237,7 +239,7 @@ mod tests {
             let mut app = App::new();
             let (_, receiver) = async_channel::bounded(32);
             app.add_plugins((
-                bevy::prelude::MinimalPlugins,
+                MinimalPlugins,
                 vmux_input::WheelPlugin,
                 crate::native_history::NativeHistoryPlugin,
                 HistorySwipePlugin,
@@ -245,7 +247,7 @@ mod tests {
             .insert_non_send(Browsers::default())
             .insert_resource(HistorySwipeEventReceiver(receiver))
             .init_resource::<TestDocumentUrls>()
-            .add_message::<bevy_cef::core::prelude::WebviewCommittedNavigationEvent>()
+            .add_message::<WebviewCommittedNavigationEvent>()
             .add_message::<WebviewLoadCompleted>()
             .add_message::<NavigationRequest>();
             let window = app.world_mut().spawn(Window::default()).id();

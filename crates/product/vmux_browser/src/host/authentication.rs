@@ -1,7 +1,9 @@
+use bevy::prelude::Plugin;
 use bevy::{
     ecs::system::{Commands as EcsCommands, SystemParam, SystemState},
     prelude::*,
 };
+use bevy_cef::prelude::IpcEventRawBuffer;
 use bevy_cef::prelude::{Browsers, HostWindow, JsEmitEventPlugin, Receive};
 use vmux_api::PageIcon;
 use vmux_api::browser::{BrowserModalBoundsRequest, BrowserModalCloseRequest, BrowserModalState};
@@ -14,7 +16,7 @@ use vmux_layout::state::LayoutUiState;
 
 pub(super) struct AuthenticationPlugin;
 
-impl bevy::prelude::Plugin for AuthenticationPlugin {
+impl Plugin for AuthenticationPlugin {
     fn build(&self, app: &mut App) {
         app.add_plugins((
             crate::PopupWebviewsPlugin,
@@ -24,7 +26,7 @@ impl bevy::prelude::Plugin for AuthenticationPlugin {
         ))
         .add_message::<Open>()
         .add_message::<crate::WebviewLoadCompleted>()
-        .init_resource::<bevy_cef::prelude::IpcEventRawBuffer>()
+        .init_resource::<IpcEventRawBuffer>()
         .add_observer(bounds)
         .add_observer(close)
         .add_observer(dismiss)
