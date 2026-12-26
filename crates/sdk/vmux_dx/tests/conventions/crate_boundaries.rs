@@ -2,9 +2,9 @@ use std::collections::BTreeSet;
 use std::path::Path;
 
 use syn::visit::{self, Visit};
-use syn::{ExprMacro, ExprStruct, ImplItemFn, ItemFn};
+use syn::{ExprMacro, ExprStruct, ImplItemFn, Item, ItemFn, UseTree, Visibility};
 
-use super::Workspace;
+use super::{Workspace, cfg_test, test_source, walk};
 
 const HOST_ONLY_CRATES_FORBIDDING_VMUX_UI: &[&str] = &[
     "vmux_account",
@@ -58,6 +58,11 @@ const FORBIDDEN_VMUX_FEATURE_FLAG_RUNTIME_MODULES: &[&str] = &[
     "snapshot",
     "storage",
 ];
+
+const FORBIDDEN_VMUX_FEATURE_FLAG_RUNTIME_TYPES: &[&str] =
+    &["DevelopmentOverride", "ReleaseProvider"];
+
+const FORBIDDEN_VMUX_FEATURE_INLINE_MODS: &[&str] = &["experiment", "flag"];
 
 #[test]
 fn workspace_crates_respect_dependency_direction_boundaries() {
@@ -169,6 +174,81 @@ fn vmux_feature_flag_runtime_guard_rejects_flag_runtime_files_and_dirs() {
             "crates/sdk/vmux_feature/src/runtime: flag/experiment runtime module must live in `crates/sdk/vmux_flag/src/`".to_string(),
         ]
     );
+}
+
+#[test]
+fn vmux_feature_does_not_declare_flag_or_experiment_evaluation_runtime() {
+    let root = Workspace::current().0;
+    let feature_src = root.join("crates/sdk/vmux_feature/src");
+    let mut violations = Vec::new();
+    walk(&feature_src, &mut |path, source| {
+        if test_source(path) {
+            return;
+        }
+        let Ok(file) = syn::parse_file(source) else {
+            return;
+        };
+        let rel = path
+            .strip_prefix(&root)
+            .unwrap_or(path)
+            .to_string_lossy()
+            .replace('\\', "/");
+        for hit in collect_forbidden_flag_runtime_items(&file.items) {
+            violations.push(format!("{rel}: {hit}"));
+        }
+    });
+    assert!(
+        violations.is_empty(),
+        "flag/experiment runtime symbols (`ReleaseProvider`, `DevelopmentOverride`, `mod flag`, `mod experiment`) belong exclusively in `crates/sdk/vmux_flag`:\n{}",
+        violations.join("\n")
+    );
+
+    let flag_runtime = std::fs::read_to_string(root.join("crates/sdk/vmux_flag/src/runtime.rs"))
+        .expect("read crates/sdk/vmux_flag/src/runtime.rs");
+    let flag_file = syn::parse_file(&flag_runtime).expect("parse vmux_flag/src/runtime.rs");
+    let declared = collect_declared_type_names(&flag_file.items);
+    for required in FORBIDDEN_VMUX_FEATURE_FLAG_RUNTIME_TYPES {
+        assert!(
+            declared.contains(*required),
+            "expected `crates/sdk/vmux_flag/src/runtime.rs` to declare `{required}`"
+        );
+    }
+}
+
+#[test]
+fn vmux_feature_flag_runtime_ast_guard_catches_leaked_types_and_modules() {
+    let bad = syn::parse_file(
+        r#"
+        pub use vmux_flag::ReleaseProvider;
+        pub struct DevelopmentOverride(pub bool);
+        mod flag {}
+        mod experiment;
+        #[cfg(test)]
+        mod tests {
+            struct ReleaseProvider;
+        }
+    "#,
+    )
+    .unwrap();
+    let hits = collect_forbidden_flag_runtime_items(&bad.items);
+    assert_eq!(
+        hits,
+        vec![
+            "re-export `ReleaseProvider`".to_string(),
+            "type `DevelopmentOverride`".to_string(),
+            "mod `flag`".to_string(),
+            "mod `experiment`".to_string(),
+        ]
+    );
+
+    let clean = syn::parse_file(
+        r#"
+        pub mod flag_gate;
+        pub struct ManifestFlagDefinition;
+    "#,
+    )
+    .unwrap();
+    assert!(collect_forbidden_flag_runtime_items(&clean.items).is_empty());
 }
 
 #[test]
@@ -398,6 +478,102 @@ fn meta_tools() -> Vec<ToolDefinition> {
 }
 "#;
     assert!(audit_declarative_disclosure_source(good).is_empty());
+}
+
+fn collect_forbidden_flag_runtime_items(items: &[Item]) -> Vec<String> {
+    let mut found = Vec::new();
+    for item in items {
+        match item {
+            Item::Struct(node) if !cfg_test(&node.attrs) => {
+                let name = node.ident.to_string();
+                if FORBIDDEN_VMUX_FEATURE_FLAG_RUNTIME_TYPES.contains(&name.as_str()) {
+                    found.push(format!("type `{name}`"));
+                }
+            }
+            Item::Enum(node) if !cfg_test(&node.attrs) => {
+                let name = node.ident.to_string();
+                if FORBIDDEN_VMUX_FEATURE_FLAG_RUNTIME_TYPES.contains(&name.as_str()) {
+                    found.push(format!("type `{name}`"));
+                }
+            }
+            Item::Trait(node) if !cfg_test(&node.attrs) => {
+                let name = node.ident.to_string();
+                if FORBIDDEN_VMUX_FEATURE_FLAG_RUNTIME_TYPES.contains(&name.as_str()) {
+                    found.push(format!("type `{name}`"));
+                }
+            }
+            Item::Type(node) if !cfg_test(&node.attrs) => {
+                let name = node.ident.to_string();
+                if FORBIDDEN_VMUX_FEATURE_FLAG_RUNTIME_TYPES.contains(&name.as_str()) {
+                    found.push(format!("type `{name}`"));
+                }
+            }
+            Item::Use(node)
+                if !cfg_test(&node.attrs) && !matches!(node.vis, Visibility::Inherited) =>
+            {
+                collect_forbidden_use_tree(&node.tree, &mut found);
+            }
+            Item::Mod(node) if !cfg_test(&node.attrs) => {
+                let name = node.ident.to_string();
+                if FORBIDDEN_VMUX_FEATURE_INLINE_MODS.contains(&name.as_str()) {
+                    found.push(format!("mod `{name}`"));
+                }
+                if let Some((_, nested)) = &node.content {
+                    found.extend(collect_forbidden_flag_runtime_items(nested));
+                }
+            }
+            _ => {}
+        }
+    }
+    found
+}
+
+fn collect_forbidden_use_tree(tree: &UseTree, found: &mut Vec<String>) {
+    match tree {
+        UseTree::Path(path) => collect_forbidden_use_tree(&path.tree, found),
+        UseTree::Name(name) => {
+            let ident = name.ident.to_string();
+            if FORBIDDEN_VMUX_FEATURE_FLAG_RUNTIME_TYPES.contains(&ident.as_str()) {
+                found.push(format!("re-export `{ident}`"));
+            }
+        }
+        UseTree::Rename(rename) => {
+            let ident = rename.ident.to_string();
+            let alias = rename.rename.to_string();
+            if FORBIDDEN_VMUX_FEATURE_FLAG_RUNTIME_TYPES.contains(&ident.as_str())
+                || FORBIDDEN_VMUX_FEATURE_FLAG_RUNTIME_TYPES.contains(&alias.as_str())
+            {
+                found.push(format!("re-export `{ident} as {alias}`"));
+            }
+        }
+        UseTree::Group(group) => {
+            for item in &group.items {
+                collect_forbidden_use_tree(item, found);
+            }
+        }
+        UseTree::Glob(_) => {}
+    }
+}
+
+fn collect_declared_type_names(items: &[Item]) -> BTreeSet<String> {
+    let mut names = BTreeSet::new();
+    for item in items {
+        match item {
+            Item::Struct(node) if !cfg_test(&node.attrs) => {
+                names.insert(node.ident.to_string());
+            }
+            Item::Enum(node) if !cfg_test(&node.attrs) => {
+                names.insert(node.ident.to_string());
+            }
+            Item::Mod(node) if !cfg_test(&node.attrs) => {
+                if let Some((_, nested)) = &node.content {
+                    names.extend(collect_declared_type_names(nested));
+                }
+            }
+            _ => {}
+        }
+    }
+    names
 }
 
 fn audit_vmux_feature_flag_runtime_modules(src_dir: &Path) -> Vec<String> {

@@ -1,6 +1,6 @@
-#[cfg(feature = "app")]
+#[cfg(feature = "host")]
 use std::fs::{Metadata, OpenOptions};
-#[cfg(any(feature = "app", feature = "service"))]
+#[cfg(any(feature = "host", feature = "service"))]
 use std::path::Path;
 #[cfg(feature = "service")]
 use std::path::PathBuf;
@@ -44,28 +44,28 @@ impl AcpPlatform for Host {
         })
     }
 
-    #[cfg(feature = "app")]
+    #[cfg(feature = "host")]
     fn apply_regular_readonly_flags(options: &mut OpenOptions) {
         UnixHost::apply_regular_readonly_flags(options);
     }
 
-    #[cfg(feature = "app")]
+    #[cfg(feature = "host")]
     fn file_identity(path: &Path, metadata: &Metadata) -> Result<String, String> {
         UnixHost::file_identity(path, metadata)
     }
 
-    #[cfg(feature = "app")]
+    #[cfg(feature = "host")]
     fn supports_credential_storage() -> bool {
         true
     }
 
-    #[cfg(feature = "app")]
+    #[cfg(feature = "host")]
     fn has_credential(variable: &str) -> bool {
         let store = vmux_ecs::profile::CredentialStore::current("acp");
         matches!(store.read(variable), Ok(Some(key)) if !key.is_empty())
     }
 
-    #[cfg(feature = "app")]
+    #[cfg(feature = "host")]
     fn read_credential(application_data: &Path, variable: &str) -> Result<Option<String>, String> {
         let store = vmux_ecs::profile::CredentialStore::at(
             vmux_ecs::profile::Profile::current(),
@@ -78,7 +78,7 @@ impl AcpPlatform for Host {
         }
     }
 
-    #[cfg(feature = "app")]
+    #[cfg(feature = "host")]
     fn write_credential(variable: &str, value: &[u8]) -> Result<(), String> {
         vmux_ecs::profile::CredentialStore::current("acp")
             .write(variable, value)

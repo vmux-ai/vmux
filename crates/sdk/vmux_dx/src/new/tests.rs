@@ -281,6 +281,19 @@ fn new_app_crate_and_plugin_pass_policy_and_conventions() {
         feature_toml["package"]["license"].as_str(),
         Some("GPL-3.0-or-later")
     );
+    let feature_table = feature_toml["features"].as_table().unwrap();
+    assert_eq!(
+        feature_table.get("default"),
+        Some(&toml::Value::Array(vec![toml::Value::String(
+            "host".into()
+        )]))
+    );
+    assert!(feature_table.contains_key("host"));
+    assert!(
+        feature_table
+            .keys()
+            .all(|feature_name| !feature_name.ends_with("-core"))
+    );
     let feature_lib = std::fs::read_to_string(feature_dir.join("src/lib.rs")).unwrap();
     assert!(feature_lib.contains("pub struct NotesPlugin;"));
     assert_clean_rust_source(&feature_dir.join("src/lib.rs"), &feature_lib, true);

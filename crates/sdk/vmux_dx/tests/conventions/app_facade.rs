@@ -164,17 +164,33 @@ fn standard_plugin_group_audit_catches_duplicates_and_allows_reexports() {
 #[test]
 fn no_duplicate_vmux_plugin_declarations_across_vmux_app_and_vmux_desktop() {
     let root = Workspace::current().0;
-    let mut desktop_declarations = Vec::new();
+    let mut product_app_declarations = Vec::new();
     let mut app_declarations = Vec::new();
 
-    for (dir, target) in [
-        (
-            "crates/product/app/vmux_desktop/src",
-            &mut desktop_declarations,
-        ),
-        ("crates/product/vmux_app/src", &mut app_declarations),
-    ] {
-        walk(&root.join(dir), &mut |path, source| {
+    if let Ok(entries) = std::fs::read_dir(root.join("crates/product/app")) {
+        for entry in entries.flatten() {
+            let src = entry.path().join("src");
+            if !src.is_dir() {
+                continue;
+            }
+            walk(&src, &mut |path, source| {
+                if test_source(path) {
+                    return;
+                }
+                let Ok(file) = syn::parse_file(source) else {
+                    return;
+                };
+                let rel = relative_path(&root, path);
+                for item in collect_named_type_declarations(&file, "VmuxPlugin") {
+                    product_app_declarations.push(format!("{rel}: {item}"));
+                }
+            });
+        }
+    }
+
+    walk(
+        &root.join("crates/product/vmux_app/src"),
+        &mut |path, source| {
             if test_source(path) {
                 return;
             }
@@ -183,25 +199,25 @@ fn no_duplicate_vmux_plugin_declarations_across_vmux_app_and_vmux_desktop() {
             };
             let rel = relative_path(&root, path);
             for item in collect_named_type_declarations(&file, "VmuxPlugin") {
-                target.push(format!("{rel}: {item}"));
+                app_declarations.push(format!("{rel}: {item}"));
             }
-        });
-    }
+        },
+    );
 
     assert!(
-        desktop_declarations.is_empty(),
-        "vmux_desktop must name its root plugin VmuxDesktopPlugin rather than VmuxPlugin:\n{}",
-        desktop_declarations.join("\n")
+        product_app_declarations.is_empty(),
+        "crates/product/app/* crates must use app-specific root plugin names (e.g. VmuxDesktopPlugin) rather than VmuxPlugin:\n{}",
+        product_app_declarations.join("\n")
     );
-    let total_files: BTreeSet<&str> = desktop_declarations
+    let total_files: BTreeSet<&str> = product_app_declarations
         .iter()
         .chain(app_declarations.iter())
         .filter_map(|entry| entry.split_once(':').map(|(file, _)| file))
         .collect();
     assert!(
         total_files.len() <= 1,
-        "VmuxPlugin must not be declared in multiple crates across vmux_app and vmux_desktop:\n{}",
-        desktop_declarations
+        "VmuxPlugin must not be declared in multiple crates across vmux_app and crates/product/app/*:\n{}",
+        product_app_declarations
             .iter()
             .chain(app_declarations.iter())
             .cloned()
@@ -221,10 +237,39 @@ fn desktop_app_plugins_registers_at_most_one_entry_plugin_per_product_feature_cr
     let plugin_path = root.join("crates/product/vmux_app/src/plugin.rs");
     let source = std::fs::read_to_string(&plugin_path).expect("read vmux_app/src/plugin.rs");
     let file = syn::parse_file(&source).expect("parse vmux_app/src/plugin.rs");
-    let violations = audit_desktop_app_feature_entries(&file, &feature_crates);
+    let mut violations =
+        audit_plugin_group_feature_entries(&file, "DesktopAppPlugins", &feature_crates, true);
+    for (group_name, require_crate_root) in [
+        ("MobileAppPlugins", true),
+        ("CliAppPlugins", true),
+        ("DaemonAppPlugins", false),
+    ] {
+        violations.extend(audit_plugin_group_feature_entries(
+            &file,
+            group_name,
+            &feature_crates,
+            require_crate_root,
+        ));
+    }
+    for rel in [
+        "crates/product/app/vmux_desktop/src/lib.rs",
+        "crates/product/app/vmux_desktop/src/plugin.rs",
+        "crates/product/app/vmux_cli/src/main.rs",
+        "crates/product/app/vmux_cli/src/plugin.rs",
+    ] {
+        let app_source = std::fs::read_to_string(root.join(rel))
+            .unwrap_or_else(|error| panic!("read {rel}: {error}"));
+        let app_file =
+            syn::parse_file(&app_source).unwrap_or_else(|error| panic!("parse {rel}: {error}"));
+        for direct in collect_direct_app_feature_registrations(&app_file, &feature_crates) {
+            violations.push(format!(
+                "{rel}: product app bootstrap must compose product feature crates via `vmux_app`, found `{direct}`"
+            ));
+        }
+    }
     assert!(
         violations.is_empty(),
-        "DesktopAppPlugins must register at most one crate-root entry plugin per product feature crate:\n{}",
+        "product app plugin groups and entry points must register at most one entry plugin per product feature crate:\n{}",
         violations.join("\n")
     );
 }
@@ -267,7 +312,8 @@ fn vmux_plugin_collision_and_feature_entry_audits_catch_violations() {
         "vmux_service".to_string(),
         "vmux_setting".to_string(),
     ]);
-    let violations = audit_desktop_app_feature_entries(&sample, &features);
+    let violations =
+        audit_plugin_group_feature_entries(&sample, "DesktopAppPlugins", &features, true);
     assert_eq!(violations.len(), 3, "violations: {violations:?}");
     assert!(
         violations
@@ -283,6 +329,27 @@ fn vmux_plugin_collision_and_feature_entry_audits_catch_violations() {
         violations
             .iter()
             .any(|entry| entry.contains("vmux_service::plugin::ServicePlugin"))
+    );
+
+    let direct_app = syn::parse_file(
+        r#"
+        impl Plugin for VmuxDesktopPlugin {
+            fn build(&self, app: &mut App) {
+                app.add_plugins((vmux_app::DesktopAppPlugins, vmux_account::AccountPlugin::default()));
+            }
+        }
+        #[cfg(test)]
+        mod tests {
+            fn check(app: &mut App) {
+                app.add_plugins(vmux_setting::SettingPlugin);
+            }
+        }
+    "#,
+    )
+    .unwrap();
+    assert_eq!(
+        collect_direct_app_feature_registrations(&direct_app, &features),
+        vec!["vmux_account::AccountPlugin".to_string()]
     );
 }
 
@@ -526,9 +593,11 @@ fn discover_product_feature_crates(root: &Path) -> BTreeSet<String> {
     crates
 }
 
-fn audit_desktop_app_feature_entries(
+fn audit_plugin_group_feature_entries(
     file: &syn::File,
+    group_name: &str,
     feature_crates: &BTreeSet<String>,
+    require_crate_root: bool,
 ) -> Vec<String> {
     let mut visitor = DesktopFeatureEntryAudit::default();
     for item in &file.items {
@@ -555,7 +624,7 @@ fn audit_desktop_app_feature_entries(
             .path
             .segments
             .last()
-            .is_none_or(|segment| segment.ident != "DesktopAppPlugins")
+            .is_none_or(|segment| segment.ident != group_name)
         {
             continue;
         }
@@ -578,9 +647,9 @@ fn audit_desktop_app_feature_entries(
             continue;
         }
         let rendered = segments.join("::");
-        if segments.len() != 2 {
+        if require_crate_root && segments.len() != 2 {
             violations.push(format!(
-                "product feature crate `{crate_name}` must be registered via a crate-root entry plugin, found `{rendered}`"
+                "{group_name}: product feature crate `{crate_name}` must be registered via a crate-root entry plugin, found `{rendered}`"
             ));
         }
         per_crate
@@ -591,12 +660,80 @@ fn audit_desktop_app_feature_entries(
     for (crate_name, entries) in per_crate {
         if entries.len() > 1 {
             violations.push(format!(
-                "product feature crate `{crate_name}` registered multiple entry plugins in DesktopAppPlugins: {}",
+                "{group_name}: product feature crate `{crate_name}` registered multiple entry plugins: {}",
                 entries.join(", ")
             ));
         }
     }
     violations
+}
+
+fn collect_direct_app_feature_registrations(
+    file: &syn::File,
+    feature_crates: &BTreeSet<String>,
+) -> Vec<String> {
+    let mut visitor = DirectAppFeatureAudit::default();
+    visitor.visit_file(file);
+    let mut found = Vec::new();
+    for segments in visitor.added_paths {
+        if let Some(crate_name) = segments.first()
+            && feature_crates.contains(crate_name)
+        {
+            found.push(segments.join("::"));
+        }
+    }
+    found
+}
+
+#[derive(Default)]
+struct DirectAppFeatureAudit {
+    added_paths: Vec<Vec<String>>,
+}
+
+impl<'ast> Visit<'ast> for DirectAppFeatureAudit {
+    fn visit_item_mod(&mut self, module: &'ast ItemMod) {
+        if !cfg_test(&module.attrs) {
+            visit::visit_item_mod(self, module);
+        }
+    }
+
+    fn visit_item_fn(&mut self, func: &'ast syn::ItemFn) {
+        if !cfg_test(&func.attrs) {
+            visit::visit_item_fn(self, func);
+        }
+    }
+
+    fn visit_item_impl(&mut self, item: &'ast ItemImpl) {
+        if !cfg_test(&item.attrs) {
+            visit::visit_item_impl(self, item);
+        }
+    }
+
+    fn visit_expr_method_call(&mut self, call: &'ast ExprMethodCall) {
+        if (call.method == "add" || call.method == "add_plugins")
+            && let Some(arg) = call.args.first()
+        {
+            collect_plugin_expr_paths(arg, &mut self.added_paths);
+        }
+        visit::visit_expr_method_call(self, call);
+    }
+}
+
+fn collect_plugin_expr_paths(expr: &Expr, out: &mut Vec<Vec<String>>) {
+    match expr {
+        Expr::Tuple(tuple) => {
+            for elem in &tuple.elems {
+                collect_plugin_expr_paths(elem, out);
+            }
+        }
+        Expr::Group(group) => collect_plugin_expr_paths(&group.expr, out),
+        Expr::Paren(paren) => collect_plugin_expr_paths(&paren.expr, out),
+        other => {
+            if let Some(path) = extract_plugin_type_path(other) {
+                out.push(path);
+            }
+        }
+    }
 }
 
 #[derive(Default)]

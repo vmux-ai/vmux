@@ -162,7 +162,7 @@ acp = [
     "space",
     "terminal",
     "dep:vmux_acp",
-    "vmux_acp/app",
+    "vmux_acp/host",
 ]
 knowledge-core = ["ecs", "dep:vmux_knowledge"]
 knowledge = ["knowledge-core", "runtime", "vmux_knowledge/host"]
