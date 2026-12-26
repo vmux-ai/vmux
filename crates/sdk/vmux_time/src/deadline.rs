@@ -417,16 +417,19 @@ fn unregister_retry<T: Send + Sync + 'static>(world: DeferredWorld, context: Hoo
 }
 
 fn fire<T: Send + Sync + 'static>(
-    clock: Res<Clock>,
-    scheduler: Single<&DeadlineScheduler>,
+    clock: Option<Res<Clock>>,
+    schedulers: Query<&DeadlineScheduler>,
     deadlines: Query<(Entity, &Deadline<T>)>,
     debounces: Query<(Entity, &Debounce<T>)>,
     mut retries: Query<(Entity, &mut RetryBackoff<T>)>,
     mut throttles: Query<(Entity, &mut Throttle<T>)>,
     mut commands: Commands,
 ) {
+    let (Some(clock), Ok(scheduler)) = (clock, schedulers.single()) else {
+        return;
+    };
     let now = clock.now();
-    let ops = DeadlineSchedulerOps(&scheduler);
+    let ops = DeadlineSchedulerOps(scheduler);
     for (entity, deadline) in &deadlines {
         if now < deadline.at {
             continue;
@@ -467,16 +470,19 @@ fn fire<T: Send + Sync + 'static>(
 }
 
 fn sync<T: Send + Sync + 'static>(
-    clock: Res<Clock>,
-    scheduler: Single<&DeadlineScheduler>,
+    clock: Option<Res<Clock>>,
+    schedulers: Query<&DeadlineScheduler>,
     deadlines: Query<(Entity, &Deadline<T>), Changed<Deadline<T>>>,
     mut debounces: Query<(Entity, &mut Debounce<T>), Changed<Debounce<T>>>,
     retries: Query<(Entity, &RetryBackoff<T>), Changed<RetryBackoff<T>>>,
     throttles: Query<(Entity, &Throttle<T>), Changed<Throttle<T>>>,
 ) {
+    let (Some(clock), Ok(scheduler)) = (clock, schedulers.single()) else {
+        return;
+    };
     let allow_worker = !clock.is_fake();
     let now = clock.now();
-    let ops = DeadlineSchedulerOps(&scheduler);
+    let ops = DeadlineSchedulerOps(scheduler);
     for (entity, deadline) in &deadlines {
         ops.schedule(Key::deadline::<T>(entity), deadline.at, allow_worker);
     }

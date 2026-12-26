@@ -5,14 +5,19 @@ use vmux_cef::prelude::BinIpcEventRawChannel;
 use vmux_cef::prelude::Browsers;
 use vmux_ecs::UiStateWrite;
 use vmux_ecs::search::{Ready, Request, SearchPlugin, State};
+use vmux_ecs::time::TimePlugin;
 use vmux_test::{TestDriver, TestJobWake, TestTempDir};
 
 fn completion_app(roots: CommandBarProjectRoots) -> (App, Entity) {
     let mut app = App::new();
-    app.add_plugins((bevy_app::TaskPoolPlugin::default(), CompletionPlugin))
-        .init_resource::<BinIpcEventRawChannel>()
-        .init_resource::<RecordedResponses>()
-        .add_observer(RecordedResponses::capture);
+    app.add_plugins((
+        bevy_app::TaskPoolPlugin::default(),
+        TimePlugin,
+        CompletionPlugin,
+    ))
+    .init_resource::<BinIpcEventRawChannel>()
+    .init_resource::<RecordedResponses>()
+    .add_observer(RecordedResponses::capture);
     app.insert_non_send(Browsers::default());
     app.world_mut()
         .spawn(CommandBarWorkspaceSnapshot::default());

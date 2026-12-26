@@ -305,10 +305,13 @@ fn arm_expiry(
 
 fn on_expiry(
     reached: On<DeadlineReached<Expiry>>,
-    clock: Res<Clock>,
+    clock: Option<Res<Clock>>,
     expires: Query<&ExpiresAt>,
     mut commands: Commands,
 ) {
+    let Some(clock) = clock else {
+        return;
+    };
     let entity = reached.entity;
     let Ok(expires) = expires.get(entity) else {
         return;
@@ -332,10 +335,13 @@ fn cancel_expiry(removed: On<Remove<ExpiresAt>>, mut commands: Commands) {
 }
 
 fn sweep_expired(
-    clock: Res<Clock>,
+    clock: Option<Res<Clock>>,
     entities: Populated<(Entity, &ExpiresAt)>,
     mut commands: Commands,
 ) {
+    let Some(clock) = clock else {
+        return;
+    };
     for (entity, expires) in &entities {
         if ExpiresAtOps(*expires).is_expired(&clock) {
             commands.entity(entity).try_despawn();

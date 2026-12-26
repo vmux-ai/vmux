@@ -271,12 +271,14 @@ fn sync_flex_node(
 
 #[cfg(test)]
 mod tests {
+    use vmux_ecs::time::TimePlugin;
+
     use super::*;
 
     #[test]
     fn side_panel_toggle_clamped_resize_and_mode_switch_emit_changes() {
         let mut app = App::new();
-        app.add_plugins(SidePanelPlugin);
+        app.add_plugins((TimePlugin, SidePanelPlugin));
         let panel = app
             .world_mut()
             .spawn((

@@ -166,12 +166,14 @@ fn toggle_zoom(
 
 #[cfg(test)]
 mod tests {
+    use vmux_ecs::time::TimePlugin;
+
     use super::*;
 
     #[test]
     fn workspace_tab_stack_selection_and_zoom_remain_scoped_to_their_parent() {
         let mut app = App::new();
-        app.add_plugins(WorkspacePlugin);
+        app.add_plugins((TimePlugin, WorkspacePlugin));
         let root = app.world_mut().spawn(Name::new("Workspace")).id();
         let tab_a = app
             .world_mut()

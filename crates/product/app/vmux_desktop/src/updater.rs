@@ -163,6 +163,8 @@ fn project_status(
 
 #[cfg(test)]
 mod tests {
+    use vmux_ecs::time::TimePlugin;
+
     use super::*;
 
     #[test]
@@ -219,12 +221,14 @@ mod tests {
     #[test]
     fn bridge_syncs_settings_and_projects_status_transitions() {
         let mut app = App::new();
-        app.add_message::<CheckForUpdatesRequest>()
-            .add_plugins(UpdatePlugin {
+        app.add_message::<CheckForUpdatesRequest>().add_plugins((
+            TimePlugin,
+            UpdatePlugin {
                 config: UpdateConfig::new("1.0.0")
                     .with_endpoint(STABLE_CHANNEL, "https://example.com/stable.json")
                     .with_endpoint(PREVIEW_CHANNEL, "https://example.com/preview.json"),
-            });
+            },
+        ));
         app.world_mut().spawn(GeneralSettings {
             auto_update: false,
             update_channel: UpdateChannel::Preview,

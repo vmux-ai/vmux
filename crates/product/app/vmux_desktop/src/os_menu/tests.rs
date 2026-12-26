@@ -8,6 +8,7 @@ use vmux_browser::HostFocusIntent;
 use vmux_cef::core::prelude::MessageLoopWake;
 use vmux_command::CommandPlugin;
 use vmux_command::ResolvedLocale;
+use vmux_ecs::time::TimePlugin;
 use vmux_layout::tab::TabClosed;
 use vmux_menu::{Entry, EventSender, MenuPlugin, NativeMenuPlugin, Submenu};
 use vmux_test::{TestDriver, TestJobWake, TestTempDir};
@@ -458,6 +459,7 @@ fn exit_guards_stop_power_mode_updates_on_app_exit() {
         .add_message::<vmux_input::PointerUpdated>()
         .add_plugins((
             MinimalPlugins,
+            TimePlugin,
             bevy::state::app::StatesPlugin,
             vmux_ecs::TokioRuntimePlugin::default(),
             crate::runtime::RuntimePlugin,

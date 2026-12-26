@@ -196,6 +196,7 @@ fn request_history(trigger: On<Ready<HistorySearch>>, mut commands: Commands) {
 mod tests {
     use super::*;
     use vmux_api::command_bar::{OpenId, PathEntry};
+    use vmux_ecs::time::TimePlugin;
 
     #[test]
     fn history_only_queries_page_like_text() {
@@ -212,8 +213,11 @@ mod tests {
     #[test]
     fn typing_keeps_file_rows_until_the_replacement_arrives() {
         let mut app = App::new();
-        app.add_plugins(bevy_app::TaskPoolPlugin::default())
-            .add_plugins(PaletteSearchPlugin);
+        app.add_plugins((
+            bevy_app::TaskPoolPlugin::default(),
+            TimePlugin,
+            PaletteSearchPlugin,
+        ));
         let page = app
             .world_mut()
             .spawn((RendersLauncherPanel, PaletteSnapshot::default()))
