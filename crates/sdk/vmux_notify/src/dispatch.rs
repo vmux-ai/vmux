@@ -73,7 +73,7 @@ pub(crate) struct DeliveryOutcome(pub(crate) Result<(), String>);
 fn admit(
     mut commands: Commands,
     mut requests: MessageReader<ShowNotificationRequest>,
-    permission: Res<NotificationPermissionState>,
+    permission: Single<&NotificationPermissionState>,
     backend: Res<NotificationBackend>,
     mut dry_run: ResMut<NotificationDryRunLog>,
     existing: Query<&NotificationId, Or<(With<ActiveNotification>, With<PendingNotification>)>>,

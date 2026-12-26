@@ -182,9 +182,12 @@ fn validation_rejects_empty_title_or_body_and_normalizes_blank_subtitle() {
 #[test]
 fn permission_denied_rejects_delivery_without_spawning_or_logging() {
     let mut app = dry_run_app();
-    app.insert_resource(NotificationPermissionState {
-        status: NotificationPermission::Denied,
-    });
+    let world = app.world_mut();
+    world
+        .query::<&mut NotificationPermissionState>()
+        .single_mut(world)
+        .expect("permission state entity")
+        .status = NotificationPermission::Denied;
     app.world_mut().write_message(ShowNotificationRequest {
         id: NotificationId(20),
         title: "Alert".to_string(),
@@ -212,9 +215,12 @@ fn permission_denied_rejects_delivery_without_spawning_or_logging() {
     assert!(observed.failed_messages[0].1.contains("permission denied"));
     assert_eq!(observed.failed_observers, observed.failed_messages);
 
-    app.insert_resource(NotificationPermissionState {
-        status: NotificationPermission::Granted,
-    });
+    let world = app.world_mut();
+    world
+        .query::<&mut NotificationPermissionState>()
+        .single_mut(world)
+        .expect("permission state entity")
+        .status = NotificationPermission::Granted;
     app.world_mut().write_message(ShowNotificationRequest {
         id: NotificationId(20),
         title: "Alert".to_string(),

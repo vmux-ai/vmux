@@ -166,7 +166,7 @@ fn dispatch_scripts(
 fn dispatch_snapshots(
     mut requests: MessageReader<PageSnapshotDispatch>,
     cef_browsers: Option<NonSend<Browsers>>,
-    mut dispatched: ResMut<PageDispatchedSnapshots>,
+    mut dispatched: Single<&mut PageDispatchedSnapshots>,
     mut commands: Commands,
 ) {
     let Some(cef_browsers) = cef_browsers else {
@@ -193,7 +193,7 @@ fn dispatch_snapshots(
 fn dispatch_evals(
     mut requests: MessageReader<PageEvalDispatch>,
     cef_browsers: Option<NonSend<Browsers>>,
-    mut dispatched: ResMut<PageDispatchedEvals>,
+    mut dispatched: Single<&mut PageDispatchedEvals>,
     mut commands: Commands,
 ) {
     let Some(cef_browsers) = cef_browsers else {

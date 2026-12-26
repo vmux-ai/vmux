@@ -213,8 +213,8 @@ fn standalone_webview_plugin_initializes_frames_drag_regions_and_pure_helpers() 
 fn claim_requests(
     mut snapshots: MessageReader<PageSnapshotDispatch>,
     mut evals: MessageReader<PageEvalDispatch>,
-    mut claimed_snapshots: ResMut<PageDispatchedSnapshots>,
-    mut claimed_evals: ResMut<PageDispatchedEvals>,
+    mut claimed_snapshots: Single<&mut PageDispatchedSnapshots>,
+    mut claimed_evals: Single<&mut PageDispatchedEvals>,
 ) {
     for request in snapshots.read() {
         claimed_snapshots.claimed.insert(request.request_id.clone());
