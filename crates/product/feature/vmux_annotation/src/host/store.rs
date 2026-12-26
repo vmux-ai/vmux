@@ -4,7 +4,7 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 use bevy_app::prelude::{App, Plugin, Update};
 use bevy_ecs::prelude::{
     Commands, Component, Entity, IntoScheduleConfigs, MessageReader, MessageWriter, Name, Or,
-    Query, Res, ResMut, Resource, Single, With,
+    Query, Res, Single, With,
 };
 use bevy_ecs::schedule::SystemCondition;
 use bevy_ecs::schedule::common_conditions::{any_with_component, resource_changed};
@@ -16,8 +16,8 @@ use vmux_api::annotation::{
     StoredSpaceAnnotations,
 };
 use vmux_ecs::store::{
-    DocumentFormat, DocumentLoaded, DocumentRecovered, DocumentSaved, DocumentStoreConfig,
-    DocumentStorePlugin, DocumentStoreSet, DocumentWriteMode,
+    DocumentFormat, DocumentLoaded, DocumentPlugin, DocumentRecovered, DocumentSaved,
+    DocumentStoreConfig, DocumentStoreSet, DocumentWriteMode,
 };
 use vmux_ecs::{PageMetadata, UiState, UiStateEmitSet, UiStateWrite};
 
@@ -26,7 +26,7 @@ pub use vmux_ecs::overlay::ActiveAnnotationSpace;
 
 const MAX_STORE_BYTES: u64 = 4 * 1024 * 1024;
 
-#[derive(Resource, Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Component, Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(transparent)]
 struct AnnotationDocument(StoredSpaceAnnotations);
 
@@ -44,8 +44,8 @@ pub(super) struct StorePlugin;
 
 impl Plugin for StorePlugin {
     fn build(&self, app: &mut App) {
-        app.add_plugins(DocumentStorePlugin::<AnnotationDocument>::default())
-            .insert_resource(DocumentStoreConfig::<AnnotationDocument> {
+        app.add_plugins(DocumentPlugin::<AnnotationDocument>::new(
+            DocumentStoreConfig {
                 format: DocumentFormat::Ron,
                 pretty: true,
                 trailing_newline: false,
@@ -56,37 +56,38 @@ impl Plugin for StorePlugin {
                 write_mode: DocumentWriteMode::Mode(0o644),
                 recover_corrupt: true,
                 ..Default::default()
-            })
-            .init_resource::<ActiveAnnotationSpace>()
-            .add_systems(
-                Update,
-                (
-                    apply_loaded_annotations,
-                    observe_save_result,
-                    sync_active_space.run_if(resource_changed::<ActiveAnnotationSpace>),
-                    sync_document_path,
-                )
-                    .chain()
-                    .after(DocumentStoreSet::Collect)
-                    .before(DocumentStoreSet::Sync)
-                    .in_set(AnnotationSet::Sync),
+            },
+        ))
+        .init_resource::<ActiveAnnotationSpace>()
+        .add_systems(
+            Update,
+            (
+                apply_loaded_annotations,
+                observe_save_result,
+                sync_active_space.run_if(resource_changed::<ActiveAnnotationSpace>),
+                sync_document_path,
             )
-            .add_systems(
-                Update,
-                sync_dirty_annotations
-                    .in_set(AnnotationSet::Persist)
-                    .run_if(is_dirty),
-            )
-            .add_systems(
-                Update,
-                project_ui_state
-                    .in_set(AnnotationSet::Project)
-                    .before(UiStateEmitSet)
-                    .run_if(
-                        any_with_component::<UiState<AnnotationUiState>>
-                            .or_else(any_with_component::<PageMetadata>),
-                    ),
-            );
+                .chain()
+                .after(DocumentStoreSet::Collect)
+                .before(DocumentStoreSet::Sync)
+                .in_set(AnnotationSet::Sync),
+        )
+        .add_systems(
+            Update,
+            sync_dirty_annotations
+                .in_set(AnnotationSet::Persist)
+                .run_if(is_dirty),
+        )
+        .add_systems(
+            Update,
+            project_ui_state
+                .in_set(AnnotationSet::Project)
+                .before(UiStateEmitSet)
+                .run_if(
+                    any_with_component::<UiState<AnnotationUiState>>
+                        .or_else(any_with_component::<PageMetadata>),
+                ),
+        );
         if app
             .world_mut()
             .query::<&AnnotationState>()
@@ -279,7 +280,7 @@ fn sync_active_space(
     active: Res<ActiveAnnotationSpace>,
     existing: Query<(Entity, &AnnotationRecord)>,
     mut state: Single<&mut AnnotationState>,
-    mut document: ResMut<AnnotationDocument>,
+    mut document: Single<&mut AnnotationDocument>,
     mut commands: Commands,
 ) {
     if !active.0.is_empty() && state.active_space_id != active.0 {
@@ -314,7 +315,7 @@ fn sync_active_space(
 
 fn sync_document_path(
     state: Single<&AnnotationState>,
-    mut config: ResMut<DocumentStoreConfig<AnnotationDocument>>,
+    mut config: Single<&mut DocumentStoreConfig<AnnotationDocument>>,
 ) {
     let root = state.store_root.clone().unwrap_or_else(|| {
         vmux_profile::ProfilePaths::current()
@@ -330,7 +331,7 @@ fn sync_document_path(
 fn apply_loaded_annotations(
     mut loaded: MessageReader<DocumentLoaded<AnnotationDocument>>,
     mut recovered: MessageReader<DocumentRecovered<AnnotationDocument>>,
-    document: Res<AnnotationDocument>,
+    document: Single<&AnnotationDocument>,
     existing: Query<(Entity, &AnnotationRecord)>,
     mut state: Single<&mut AnnotationState>,
     mut commands: Commands,
@@ -391,7 +392,7 @@ fn observe_save_result(
 fn sync_dirty_annotations(
     records: Query<&AnnotationRecord>,
     mut state: Single<&mut AnnotationState>,
-    mut document: ResMut<AnnotationDocument>,
+    mut document: Single<&mut AnnotationDocument>,
 ) {
     let mut items: Vec<AnnotationItem> = records
         .iter()
@@ -493,13 +494,17 @@ mod tests {
         ron::from_str(&raw).unwrap()
     }
 
+    fn doc_state(world: &bevy_ecs::prelude::World) -> &DocumentStoreState<AnnotationDocument> {
+        world
+            .iter_entities()
+            .find_map(|entity| entity.get::<DocumentStoreState<AnnotationDocument>>())
+            .expect("DocumentStoreState<AnnotationDocument>")
+    }
+
     fn wait_ready(app: &mut App) {
         TestDriver(app)
             .drive_until(Duration::from_secs(3), |world| {
-                world
-                    .resource::<DocumentStoreState<AnnotationDocument>>()
-                    .phase
-                    == DocumentStorePhase::Ready
+                doc_state(world).phase == DocumentStorePhase::Ready
             })
             .unwrap();
     }
@@ -507,13 +512,11 @@ mod tests {
     fn wait_saved(app: &mut App, previous_revision: u64) -> u64 {
         TestDriver(app)
             .drive_until(Duration::from_secs(3), |world| {
-                let state = world.resource::<DocumentStoreState<AnnotationDocument>>();
+                let state = doc_state(world);
                 !state.dirty && !state.saving && state.saved_revision > previous_revision
             })
             .unwrap();
-        app.world()
-            .resource::<DocumentStoreState<AnnotationDocument>>()
-            .saved_revision
+        doc_state(app.world()).saved_revision
     }
 
     #[test]

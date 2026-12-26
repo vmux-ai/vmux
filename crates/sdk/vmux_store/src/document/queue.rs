@@ -26,12 +26,19 @@ pub(super) struct DocumentQueuePlugin<T> {
 
 impl<T> Plugin for DocumentQueuePlugin<T>
 where
-    T: Resource<Mutability = Mutable> + Clone + Default + DeserializeOwned + Send + Sync + 'static,
+    T: Component<Mutability = Mutable> + Clone + Default + DeserializeOwned + Send + Sync + 'static,
 {
     fn build(&self, app: &mut App) {
-        if !app.world().contains_resource::<ActiveStorePaths>() {
-            app.init_resource::<ActiveStorePaths>()
-                .add_observer(release_active_path);
+        if app
+            .world_mut()
+            .query::<&ActiveStorePaths>()
+            .iter(app.world())
+            .next()
+            .is_none()
+        {
+            app.world_mut()
+                .spawn((Name::new("Active store paths"), ActiveStorePaths::default()));
+            app.add_observer(release_active_path);
         }
         let migrate = self.migrate;
         app.add_systems(
@@ -74,9 +81,11 @@ where
 fn release_active_path(
     trigger: On<Remove<InFlightStoreIo>>,
     paths: Query<&CanonicalStorePath>,
-    mut active: ResMut<ActiveStorePaths>,
+    mut active_paths: Query<&mut ActiveStorePaths>,
 ) {
-    if let Ok(path) = paths.get(trigger.event_target()) {
+    if let Ok(path) = paths.get(trigger.event_target())
+        && let Ok(mut active) = active_paths.single_mut()
+    {
         active.0.remove(&path.0);
     }
 }
@@ -98,20 +107,30 @@ fn collect_loads<T>(
             Option<&DocumentLoadOutput<T>>,
             Option<&TaskError<DocumentLoadOutput<T>, DocumentStoreError>>,
         ),
-        Or<(
-            Added<DocumentLoadOutput<T>>,
-            Added<TaskError<DocumentLoadOutput<T>, DocumentStoreError>>,
-        )>,
+        (
+            Or<(
+                Added<DocumentLoadOutput<T>>,
+                Added<TaskError<DocumentLoadOutput<T>, DocumentStoreError>>,
+            )>,
+            Without<DocumentStoreState<T>>,
+            Without<ActiveStorePaths>,
+        ),
     >,
-    mut document: ResMut<T>,
-    mut state: ResMut<DocumentStoreState<T>>,
-    mut runtime: ResMut<DocumentRuntime<T>>,
-    mut active: ResMut<ActiveStorePaths>,
-    mut owners: Query<(&StoreScope, &mut State)>,
+    mut docs: Query<
+        (&mut T, &mut DocumentStoreState<T>, &mut DocumentRuntime<T>),
+        Without<ActiveStorePaths>,
+    >,
+    mut active_paths: Query<&mut ActiveStorePaths, Without<DocumentStoreState<T>>>,
+    mut owners: Query<(&StoreScope, &mut State), Without<DocumentStoreState<T>>>,
     mut sink: DocumentLoadSink<T>,
 ) where
-    T: Resource<Mutability = Mutable> + Clone + Default + Send + Sync + 'static,
+    T: Component<Mutability = Mutable> + Clone + Default + Send + Sync + 'static,
 {
+    let (Ok((mut document, mut state, mut runtime)), Ok(mut active)) =
+        (docs.single_mut(), active_paths.single_mut())
+    else {
+        return;
+    };
     let mut emitted = false;
     for (entity, canonical, load, output, error) in &completed {
         active.0.remove(&canonical.0);
@@ -214,20 +233,27 @@ fn collect_saves<T>(
             Option<&DocumentSaveOutput<T>>,
             Option<&TaskError<DocumentSaveOutput<T>, DocumentStoreError>>,
         ),
-        Or<(
-            Added<DocumentSaveOutput<T>>,
-            Added<TaskError<DocumentSaveOutput<T>, DocumentStoreError>>,
-        )>,
+        (
+            Or<(
+                Added<DocumentSaveOutput<T>>,
+                Added<TaskError<DocumentSaveOutput<T>, DocumentStoreError>>,
+            )>,
+            Without<DocumentStoreState<T>>,
+            Without<ActiveStorePaths>,
+        ),
     >,
-    mut state: ResMut<DocumentStoreState<T>>,
-    mut active: ResMut<ActiveStorePaths>,
-    owners: Query<(&StoreScope, &State)>,
+    mut states: Query<&mut DocumentStoreState<T>, Without<ActiveStorePaths>>,
+    mut active_paths: Query<&mut ActiveStorePaths, Without<DocumentStoreState<T>>>,
+    owners: Query<(&StoreScope, &State), Without<DocumentStoreState<T>>>,
     wake: Option<Res<TaskWake>>,
     mut saved: MessageWriter<DocumentSaved<T>>,
     mut commands: Commands,
 ) where
     T: Send + Sync + 'static,
 {
+    let (Ok(mut state), Ok(mut active)) = (states.single_mut(), active_paths.single_mut()) else {
+        return;
+    };
     let mut emitted = false;
     for (entity, canonical, save, output, error) in &completed {
         active.0.remove(&canonical.0);
@@ -314,10 +340,16 @@ impl<T: Default + DeserializeOwned + Send + Sync + 'static> Command for Dispatch
             }
             return;
         }
+        let Some(active_entity) = world
+            .query_filtered::<Entity, With<ActiveStorePaths>>()
+            .iter(world)
+            .next()
+        else {
+            return;
+        };
         if !world
-            .resource_mut::<ActiveStorePaths>()
-            .0
-            .insert(canonical.clone())
+            .get_mut::<ActiveStorePaths>(active_entity)
+            .is_some_and(|mut active| active.0.insert(canonical.clone()))
         {
             return;
         }
@@ -335,11 +367,8 @@ impl<T: Default + DeserializeOwned + Send + Sync + 'static> Command for Dispatch
                         DocumentReadOutcome::<T>::try_from((spec, migrate)).map(DocumentLoadOutput)
                     }),
                 ));
-        } else {
-            world
-                .resource_mut::<ActiveStorePaths>()
-                .0
-                .remove(&canonical);
+        } else if let Some(mut active) = world.get_mut::<ActiveStorePaths>(active_entity) {
+            active.0.remove(&canonical);
         }
     }
 }
@@ -389,10 +418,16 @@ impl<T: Send + Sync + 'static> Command for DispatchDocumentSave<T> {
             }
             return;
         }
+        let Some(active_entity) = world
+            .query_filtered::<Entity, With<ActiveStorePaths>>()
+            .iter(world)
+            .next()
+        else {
+            return;
+        };
         if !world
-            .resource_mut::<ActiveStorePaths>()
-            .0
-            .insert(canonical.clone())
+            .get_mut::<ActiveStorePaths>(active_entity)
+            .is_some_and(|mut active| active.0.insert(canonical.clone()))
         {
             return;
         }
@@ -413,11 +448,8 @@ impl<T: Send + Sync + 'static> Command for DispatchDocumentSave<T> {
                         })
                     }),
                 ));
-        } else {
-            world
-                .resource_mut::<ActiveStorePaths>()
-                .0
-                .remove(&canonical);
+        } else if let Some(mut active) = world.get_mut::<ActiveStorePaths>(active_entity) {
+            active.0.remove(&canonical);
         }
     }
 }

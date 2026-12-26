@@ -240,7 +240,9 @@ mod tests {
         let mut save = SaveWorld::<With<Document>>::into_file(path.clone());
         let filter = app
             .world()
-            .resource::<Types<DocumentStore>>()
+            .iter_entities()
+            .find_map(|entity| entity.get::<Types<DocumentStore>>())
+            .unwrap()
             .filter
             .clone();
         save.components = filter.clone();

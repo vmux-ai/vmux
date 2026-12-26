@@ -21,12 +21,30 @@ pub struct FileStorePlugin<S: FileStoreCodec>(PhantomData<fn() -> S>);
 
 impl<S: FileStoreCodec> Plugin for FileStorePlugin<S> {
     fn build(&self, app: &mut App) {
-        if !app.world().contains_resource::<ActiveStorePaths>() {
-            app.init_resource::<ActiveStorePaths>()
-                .add_observer(release_active_path);
+        if app
+            .world_mut()
+            .query::<&ActiveStorePaths>()
+            .iter(app.world())
+            .next()
+            .is_none()
+        {
+            app.world_mut()
+                .spawn((Name::new("Active store paths"), ActiveStorePaths::default()));
+            app.add_observer(release_active_path);
+        }
+        if app
+            .world_mut()
+            .query::<&QueueOrder<S>>()
+            .iter(app.world())
+            .next()
+            .is_none()
+        {
+            app.world_mut().spawn((
+                Name::new(format!("File store queue {}", std::any::type_name::<S>())),
+                QueueOrder::<S>::default(),
+            ));
         }
         app.init_resource::<StoreTicketClock>()
-            .init_resource::<QueueOrder<S>>()
             .add_message::<FileLoadRequest<S>>()
             .add_message::<FileLoadResult<S>>()
             .add_message::<FileSaveRequest<S>>()
@@ -52,9 +70,11 @@ impl<S: FileStoreCodec> Plugin for FileStorePlugin<S> {
 fn release_active_path(
     trigger: On<Remove<InFlightStoreIo>>,
     paths: Query<&CanonicalStorePath>,
-    mut active: ResMut<ActiveStorePaths>,
+    mut active_paths: Query<&mut ActiveStorePaths>,
 ) {
-    if let Ok(path) = paths.get(trigger.event_target()) {
+    if let Ok(path) = paths.get(trigger.event_target())
+        && let Ok(mut active) = active_paths.single_mut()
+    {
         active.0.remove(&path.0);
     }
 }

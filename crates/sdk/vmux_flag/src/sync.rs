@@ -7,9 +7,8 @@ use bevy_ecs::system::SystemParam;
 use serde::{Deserialize, Serialize};
 use tracing::warn;
 use vmux_ecs::store::{
-    DocumentFlushRequest, DocumentFormat, DocumentLoaded, DocumentReloadRequest, DocumentSaved,
-    DocumentStoreConfig, DocumentStoreError, DocumentStorePlugin, DocumentStoreSet,
-    DocumentWriteMode,
+    DocumentFlushRequest, DocumentFormat, DocumentLoaded, DocumentPlugin, DocumentReloadRequest,
+    DocumentSaved, DocumentStoreConfig, DocumentStoreError, DocumentStoreSet, DocumentWriteMode,
 };
 use vmux_ecs::watch::{
     FileWatch, FileWatchBatch, FileWatchPlugin, FileWatchSet, SuppressWatchPath, WatchContentHash,
@@ -36,7 +35,7 @@ pub struct FlagOverrideStore {
     pub path: Option<PathBuf>,
 }
 
-#[derive(Resource, Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Component, Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(transparent)]
 struct FlagOverrideDocument(BTreeMap<String, FlagValue>);
 
@@ -89,19 +88,18 @@ impl Plugin for FlagOverrideSyncPlugin {
         }
         app.add_plugins((
             FileWatchPlugin,
-            DocumentStorePlugin::<FlagOverrideDocument>::default(),
+            DocumentPlugin::<FlagOverrideDocument>::new(DocumentStoreConfig {
+                format: DocumentFormat::Json,
+                pretty: true,
+                trailing_newline: true,
+                max_bytes: MAX_OVERRIDE_FILE_BYTES,
+                write_mode: DocumentWriteMode::Private,
+                recover_corrupt: false,
+                auto_load: true,
+                auto_save_on_change: false,
+                ..Default::default()
+            }),
         ))
-        .insert_resource(DocumentStoreConfig::<FlagOverrideDocument> {
-            format: DocumentFormat::Json,
-            pretty: true,
-            trailing_newline: true,
-            max_bytes: MAX_OVERRIDE_FILE_BYTES,
-            write_mode: DocumentWriteMode::Private,
-            recover_corrupt: false,
-            auto_load: true,
-            auto_save_on_change: false,
-            ..Default::default()
-        })
         .configure_sets(
             Update,
             (FlagOverrideSyncSet::Reconcile, FlagOverrideSyncSet::Reload)
@@ -209,14 +207,17 @@ fn detect_watch_events(
 fn reconcile_watch(
     stores: Query<&FlagOverrideStore>,
     mut states: Query<&mut FlagOverrideSyncState>,
-    mut doc_config: ResMut<DocumentStoreConfig<FlagOverrideDocument>>,
+    mut doc_configs: Query<&mut DocumentStoreConfig<FlagOverrideDocument>>,
     watches: Query<(Entity, &FlagOverrideWatch)>,
     mut locals: Query<&mut FlagLocalOverrides>,
     mut sink: FailureSink,
 ) {
-    let (Ok(store), Ok(mut state), Ok(mut local)) =
-        (stores.single(), states.single_mut(), locals.single_mut())
-    else {
+    let (Ok(store), Ok(mut state), Ok(mut doc_config), Ok(mut local)) = (
+        stores.single(),
+        states.single_mut(),
+        doc_configs.single_mut(),
+        locals.single_mut(),
+    ) else {
         return;
     };
     if state.loaded_path == store.path {
@@ -285,14 +286,16 @@ fn dispatch_reload(
 
 fn apply_loaded(
     mut loaded: MessageReader<DocumentLoaded<FlagOverrideDocument>>,
-    doc: Res<FlagOverrideDocument>,
+    docs: Query<&FlagOverrideDocument>,
     mut states: Query<&mut FlagOverrideSyncState>,
     index: Res<FlagIndex>,
     definitions: Query<&FlagDefinition>,
     mut locals: Query<&mut FlagLocalOverrides>,
     mut sink: FailureSink,
 ) {
-    let (Ok(mut state), Ok(mut local)) = (states.single_mut(), locals.single_mut()) else {
+    let (Ok(doc), Ok(mut state), Ok(mut local)) =
+        (docs.single(), states.single_mut(), locals.single_mut())
+    else {
         return;
     };
     for event in loaded.read() {
@@ -390,15 +393,20 @@ fn persist_local_overrides(
     stores: Query<&FlagOverrideStore>,
     locals: Query<&FlagLocalOverrides>,
     mut dirties: Query<&mut LocalOverrideDirty>,
-    mut doc_config: ResMut<DocumentStoreConfig<FlagOverrideDocument>>,
-    mut doc: ResMut<FlagOverrideDocument>,
+    mut docs: Query<(
+        &mut DocumentStoreConfig<FlagOverrideDocument>,
+        &mut FlagOverrideDocument,
+    )>,
     mut flush: MessageWriter<DocumentFlushRequest<FlagOverrideDocument>>,
     mut suppressions: MessageWriter<SuppressWatchPath>,
     mut sink: FailureSink,
 ) {
-    let (Ok(store), Ok(local), Ok(mut dirty)) =
-        (stores.single(), locals.single(), dirties.single_mut())
-    else {
+    let (Ok(store), Ok(local), Ok(mut dirty), Ok((mut doc_config, mut doc))) = (
+        stores.single(),
+        locals.single(),
+        dirties.single_mut(),
+        docs.single_mut(),
+    ) else {
         return;
     };
     if !dirty.0 {

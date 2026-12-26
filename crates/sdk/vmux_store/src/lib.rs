@@ -12,9 +12,9 @@ pub use autosave::{
     StoreWriteRequest, StoreWriteResult,
 };
 pub use document::{
-    DocumentFlushRequest, DocumentFormat, DocumentLoaded, DocumentRecovered, DocumentReloadRequest,
-    DocumentSaved, DocumentStoreConfig, DocumentStoreError, DocumentStorePhase,
-    DocumentStorePlugin, DocumentStoreSet, DocumentStoreState, DocumentWriteMode,
+    DocumentFlushRequest, DocumentFormat, DocumentLoaded, DocumentPlugin, DocumentRecovered,
+    DocumentReloadRequest, DocumentSaved, DocumentStoreConfig, DocumentStoreError,
+    DocumentStorePhase, DocumentStoreSet, DocumentStoreState, DocumentWriteMode,
 };
 pub use file_store::{
     FileLoadRequest, FileLoadResult, FileSaveRequest, FileSaveResult, FileStoreCodec,
@@ -23,6 +23,7 @@ pub use file_store::{
 pub use register::RegisterDomainPlugin;
 pub use schema::{Schema, SchemaPlugin, StoreDomain, Types};
 pub use state::{Phase, State};
+pub use store::StorePlugin;
 pub use track::TrackDomainPlugin;
 pub use validate::{
     ReflectStoreValidator, RestoreValidationError, RestoreValidator, RestoreValidatorKind,
@@ -37,10 +38,12 @@ pub use view_prefs::{
 mod autosave;
 mod document;
 mod file_store;
+pub mod raw;
 mod register;
 mod schema;
 mod state;
 mod storage;
+mod store;
 #[cfg(test)]
 mod tests;
 mod track;

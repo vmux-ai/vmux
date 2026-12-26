@@ -6,7 +6,7 @@ use bevy::prelude::*;
 use bevy_cef::prelude::{MediaPermissionReceiver, resolve_media_permission};
 use serde::{Deserialize, Serialize};
 use vmux_command::ResolvedLocale;
-use vmux_ecs::store::{DocumentFormat, DocumentStoreConfig, DocumentStorePlugin};
+use vmux_ecs::store::{DocumentFormat, DocumentPlugin, DocumentStoreConfig};
 use vmux_i18n::{Locale, TranslationValue};
 
 use crate::platform::{DesktopPlatform, Host};
@@ -17,8 +17,8 @@ pub struct PermissionsPlugin;
 
 impl Plugin for PermissionsPlugin {
     fn build(&self, app: &mut App) {
-        app.add_plugins(DocumentStorePlugin::<MediaPermissionStore>::default())
-            .insert_resource(DocumentStoreConfig::<MediaPermissionStore> {
+        app.add_plugins(DocumentPlugin::<MediaPermissionStore>::new(
+            DocumentStoreConfig {
                 path: Some(
                     vmux_ecs::profile::ProfilePaths::current()
                         .profile()
@@ -31,8 +31,9 @@ impl Plugin for PermissionsPlugin {
                 max_bytes: MAX_MEDIA_PERMISSION_BYTES,
                 recover_corrupt: true,
                 ..Default::default()
-            })
-            .add_systems(Update, drain_media_requests);
+            },
+        ))
+        .add_systems(Update, drain_media_requests);
     }
 }
 
@@ -52,7 +53,7 @@ pub struct OriginPermissions {
     pub screen: Option<PermissionDecision>,
 }
 
-#[derive(Resource, Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Component, Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct MediaPermissionStore {
     #[serde(default)]
     origins: HashMap<String, OriginPermissions>,
@@ -187,10 +188,13 @@ enum Resolution {
 
 fn drain_media_requests(
     receiver: Res<MediaPermissionReceiver>,
-    mut store: ResMut<MediaPermissionStore>,
+    mut stores: Query<&mut MediaPermissionStore>,
     _main_thread: NonSendMarker,
     locale: Res<ResolvedLocale>,
 ) {
+    let Ok(mut store) = stores.single_mut() else {
+        return;
+    };
     while let Ok(request) = receiver.0.try_recv() {
         let categories = RequestCategories {
             camera: request.wants_camera,
@@ -240,7 +244,7 @@ mod tests {
     impl PermissionFixture {
         fn world(store: MediaPermissionStore) -> World {
             let mut world = World::new();
-            world.insert_resource(store);
+            world.spawn(store);
             world
         }
 
@@ -251,7 +255,10 @@ mod tests {
         }
 
         fn decision(world: &mut World, origin: &str, categories: RequestCategories) -> Resolution {
-            let store = world.resource::<MediaPermissionStore>();
+            let store = world
+                .query::<&MediaPermissionStore>()
+                .single(world)
+                .unwrap();
             OriginPolicy { origin, categories }.decision(&store.origins)
         }
     }
@@ -353,14 +360,20 @@ mod tests {
     fn record_sets_only_requested_categories() {
         let mut world = PermissionFixture::world(MediaPermissionStore::default());
         {
-            let mut store = world.resource_mut::<MediaPermissionStore>();
+            let mut store = world
+                .query::<&mut MediaPermissionStore>()
+                .single_mut(&mut world)
+                .unwrap();
             OriginPolicy {
                 origin: "https://meet.google.com",
                 categories: RequestCategories::new(true, true, false),
             }
             .record(&mut store.origins, true);
         }
-        let store = world.resource::<MediaPermissionStore>();
+        let store = world
+            .query::<&MediaPermissionStore>()
+            .single(&world)
+            .unwrap();
         let entry = store.origins.get("https://meet.google.com").unwrap();
         assert_eq!(entry.camera, Some(PermissionDecision::Allow));
         assert_eq!(entry.microphone, Some(PermissionDecision::Allow));

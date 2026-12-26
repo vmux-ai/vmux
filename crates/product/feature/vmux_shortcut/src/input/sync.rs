@@ -132,7 +132,7 @@ impl Plugin for ShortcutSyncPlugin {
 
 fn rebuild_defaults(
     settings: Query<Ref<ShortcutSettings>>,
-    overrides: Option<Res<ShortcutOverridesDocument>>,
+    overrides: Query<Ref<ShortcutOverridesDocument>>,
     definitions: Query<Ref<CommandDefinition>>,
     mut keymap: Single<&mut Keymap>,
 ) {
@@ -144,8 +144,8 @@ fn rebuild_defaults(
         .as_ref()
         .is_some_and(|settings| settings.is_changed());
     let overrides_changed = overrides
-        .as_ref()
-        .is_some_and(|overrides| overrides.is_changed());
+        .single()
+        .is_ok_and(|overrides| overrides.is_changed());
     if !keymap.is_added() && !definitions_changed && !settings_changed && !overrides_changed {
         return;
     }
@@ -216,10 +216,10 @@ fn rebuild_defaults(
 }
 
 fn apply_overrides(
-    overrides: Option<Res<ShortcutOverridesDocument>>,
+    overrides: Query<Ref<ShortcutOverridesDocument>>,
     mut keymap: Single<&mut Keymap>,
 ) {
-    let Some(overrides) = overrides else {
+    let Ok(overrides) = overrides.single() else {
         return;
     };
     if overrides.overrides.is_empty() {

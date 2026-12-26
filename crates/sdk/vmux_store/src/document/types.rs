@@ -80,7 +80,7 @@ impl fmt::Display for DocumentStoreError {
 
 impl std::error::Error for DocumentStoreError {}
 
-#[derive(Resource)]
+#[derive(Component)]
 pub struct DocumentStoreConfig<T> {
     pub path: Option<PathBuf>,
     pub format: DocumentFormat,
@@ -146,7 +146,7 @@ impl<T> Clone for DocumentStoreConfig<T> {
     }
 }
 
-#[derive(Resource)]
+#[derive(Component)]
 pub struct DocumentStoreState<T> {
     pub phase: DocumentStorePhase,
     pub active_path: Option<PathBuf>,
@@ -347,7 +347,7 @@ pub struct DocumentFlushRequest<T>(PhantomData<fn() -> T>);
 #[vmux_macro::phantom_default(clone, copy)]
 pub struct DocumentReloadRequest<T>(PhantomData<fn() -> T>);
 
-#[derive(Resource)]
+#[derive(Component)]
 pub(super) struct DocumentRuntime<T> {
     pub(super) last_seen_tick: Option<Tick>,
     pub(super) next_order: u64,

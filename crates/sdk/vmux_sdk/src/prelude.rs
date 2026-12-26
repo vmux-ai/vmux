@@ -199,8 +199,9 @@ pub use vmux_shell::{
 };
 #[cfg(feature = "store")]
 pub use vmux_store::{
-    AutoSave, AutoSavePlugin, AutoSavePolicy, SchemaPlugin, StorePath, StoreWriteRequest,
-    StoreWriteResult,
+    AutoSave, AutoSavePlugin, AutoSavePolicy, DocumentFlushRequest, DocumentFormat, DocumentLoaded,
+    DocumentPlugin, DocumentReloadRequest, DocumentSaved, DocumentStoreConfig, DocumentStorePhase,
+    DocumentStoreState, SchemaPlugin, StorePath, StorePlugin, StoreWriteRequest, StoreWriteResult,
 };
 #[cfg(feature = "test-harness")]
 pub use vmux_test::{

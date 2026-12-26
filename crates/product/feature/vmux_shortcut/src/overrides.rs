@@ -5,7 +5,7 @@ use bevy_ecs::prelude::*;
 use serde::{Deserialize, Serialize};
 use vmux_ecs::profile::{ActiveProfile, ProfileDirectories};
 use vmux_ecs::store::{
-    DocumentFormat, DocumentLoaded, DocumentRecovered, DocumentStoreConfig, DocumentStorePlugin,
+    DocumentFormat, DocumentLoaded, DocumentPlugin, DocumentRecovered, DocumentStoreConfig,
     DocumentStoreSet, DocumentWriteMode,
 };
 use vmux_ecs::{UiEvent, UiIpcEventPlugin};
@@ -34,7 +34,7 @@ pub struct ShortcutOverrideRecord {
     pub entry: ShortcutOverrideEntry,
 }
 
-#[derive(Resource, Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Component, Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ShortcutOverridesDocument {
     pub version: u32,
     #[serde(default)]
@@ -89,7 +89,18 @@ pub(crate) struct ShortcutOverridesPlugin;
 impl Plugin for ShortcutOverridesPlugin {
     fn build(&self, app: &mut App) {
         app.add_plugins((
-            DocumentStorePlugin::<ShortcutOverridesDocument>::default(),
+            DocumentPlugin::<ShortcutOverridesDocument>::new(DocumentStoreConfig {
+                format: DocumentFormat::Ron,
+                pretty: true,
+                trailing_newline: true,
+                schema_version: Some(SHORTCUT_OVERRIDES_SCHEMA_VERSION),
+                debounce: Duration::from_millis(250),
+                periodic: None,
+                max_bytes: MAX_OVERRIDES_BYTES,
+                write_mode: DocumentWriteMode::Mode(0o644),
+                recover_corrupt: true,
+                ..Default::default()
+            }),
             UiIpcEventPlugin::<(
                 RebindShortcutRequest,
                 ClearShortcutRequest,
@@ -97,18 +108,6 @@ impl Plugin for ShortcutOverridesPlugin {
                 ResetAllShortcutsRequest,
             )>::default(),
         ))
-        .insert_resource(DocumentStoreConfig::<ShortcutOverridesDocument> {
-            format: DocumentFormat::Ron,
-            pretty: true,
-            trailing_newline: true,
-            schema_version: Some(SHORTCUT_OVERRIDES_SCHEMA_VERSION),
-            debounce: Duration::from_millis(250),
-            periodic: None,
-            max_bytes: MAX_OVERRIDES_BYTES,
-            write_mode: DocumentWriteMode::Mode(0o644),
-            recover_corrupt: true,
-            ..Default::default()
-        })
         .add_observer(on_rebind)
         .add_observer(on_clear)
         .add_observer(on_reset)
@@ -123,9 +122,9 @@ impl Plugin for ShortcutOverridesPlugin {
 
 fn sync_store_path(
     profiles: Query<&ProfileDirectories, With<ActiveProfile>>,
-    mut config: ResMut<DocumentStoreConfig<ShortcutOverridesDocument>>,
+    mut configs: Query<&mut DocumentStoreConfig<ShortcutOverridesDocument>>,
 ) {
-    let Ok(dirs) = profiles.single() else {
+    let (Ok(dirs), Ok(mut config)) = (profiles.single(), configs.single_mut()) else {
         return;
     };
     let target = Some(dirs.0.profile().join("shortcuts.ron"));
@@ -158,8 +157,11 @@ fn observe_store_events(
 
 fn on_rebind(
     trigger: On<UiEvent<RebindShortcutRequest>>,
-    mut doc: ResMut<ShortcutOverridesDocument>,
+    mut docs: Query<&mut ShortcutOverridesDocument>,
 ) {
+    let Ok(mut doc) = docs.single_mut() else {
+        return;
+    };
     let payload = &trigger.event().payload;
     let command_id = payload.command_id.trim();
     if command_id.is_empty() {
@@ -194,8 +196,11 @@ fn on_rebind(
 
 fn on_clear(
     trigger: On<UiEvent<ClearShortcutRequest>>,
-    mut doc: ResMut<ShortcutOverridesDocument>,
+    mut docs: Query<&mut ShortcutOverridesDocument>,
 ) {
+    let Ok(mut doc) = docs.single_mut() else {
+        return;
+    };
     let payload = &trigger.event().payload;
     let command_id = payload.command_id.trim();
     if command_id.is_empty() {
@@ -227,8 +232,11 @@ fn on_clear(
 
 fn on_reset(
     trigger: On<UiEvent<ResetShortcutRequest>>,
-    mut doc: ResMut<ShortcutOverridesDocument>,
+    mut docs: Query<&mut ShortcutOverridesDocument>,
 ) {
+    let Ok(mut doc) = docs.single_mut() else {
+        return;
+    };
     let payload = &trigger.event().payload;
     let command_id = payload.command_id.trim();
     if command_id.is_empty() {
@@ -258,8 +266,11 @@ fn on_reset(
 
 fn on_reset_all(
     _trigger: On<UiEvent<ResetAllShortcutsRequest>>,
-    mut doc: ResMut<ShortcutOverridesDocument>,
+    mut docs: Query<&mut ShortcutOverridesDocument>,
 ) {
+    let Ok(mut doc) = docs.single_mut() else {
+        return;
+    };
     if !doc.overrides.is_empty() {
         doc.overrides.clear();
         doc.version = SHORTCUT_OVERRIDES_SCHEMA_VERSION;

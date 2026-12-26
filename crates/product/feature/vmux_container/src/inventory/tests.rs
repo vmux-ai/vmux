@@ -3,8 +3,16 @@ use std::task::{Poll, Waker};
 
 use super::*;
 use bevy_ecs::system::RunSystemOnce;
+use vmux_ecs::store::{DocumentStoreError, DocumentStorePhase, DocumentStoreState};
 use vmux_test::{TestDriver, TestJobWake, TestTempDir};
 use vmux_vm::{Phase, Status};
+
+fn doc_state(world: &World) -> &DocumentStoreState<CachedInventoryDocument> {
+    world
+        .iter_entities()
+        .find_map(|entity| entity.get::<DocumentStoreState<CachedInventoryDocument>>())
+        .expect("DocumentStoreState<CachedInventoryDocument>")
+}
 
 #[test]
 fn offline_host_restores_saved_containers_and_fresh_inventory_replaces_the_cache() {
@@ -47,11 +55,7 @@ fn offline_host_restores_saved_containers_and_fresh_inventory_replaces_the_cache
     assert_eq!(rows.len(), 1);
     assert_eq!(rows[0].name, "account");
     assert_eq!(rows[0].project, "vmux-cloud");
-    assert!(
-        !app.world()
-            .resource::<vmux_ecs::store::DocumentStoreState<CachedInventoryDocument>>()
-            .saving
-    );
+    assert!(!doc_state(app.world()).saving);
     app.world_mut().entity_mut(engine).insert((
         Revision(1),
         Observed(Status {
@@ -69,8 +73,7 @@ fn offline_host_restores_saved_containers_and_fresh_inventory_replaces_the_cache
     ));
     TestDriver(&mut app)
         .drive_until(Duration::from_secs(3), |world| {
-            let store =
-                world.resource::<vmux_ecs::store::DocumentStoreState<CachedInventoryDocument>>();
+            let store = doc_state(world);
             world.get::<SnapshotTask>(engine).is_none()
                 && !store.dirty
                 && !store.saving
@@ -125,10 +128,7 @@ fn cache_save_ignores_only_relative_uptime_and_refuses_unknown_versions() {
         .id();
     TestDriver(&mut app)
         .drive_until(Duration::from_secs(3), |world| {
-            world
-                .resource::<vmux_ecs::store::DocumentStoreState<CachedInventoryDocument>>()
-                .phase
-                == vmux_ecs::store::DocumentStorePhase::Ready
+            doc_state(world).phase == DocumentStorePhase::Ready
         })
         .unwrap();
 
@@ -139,18 +139,14 @@ fn cache_save_ignores_only_relative_uptime_and_refuses_unknown_versions() {
     });
     TestDriver(&mut app)
         .drive_until(Duration::from_secs(3), |world| {
-            let store =
-                world.resource::<vmux_ecs::store::DocumentStoreState<CachedInventoryDocument>>();
+            let store = doc_state(world);
             world.get::<SnapshotTask>(engine).is_none()
                 && !store.dirty
                 && !store.saving
                 && store.saved_revision > 0
         })
         .unwrap();
-    let rev1 = app
-        .world()
-        .resource::<vmux_ecs::store::DocumentStoreState<CachedInventoryDocument>>()
-        .saved_revision;
+    let rev1 = doc_state(app.world()).saved_revision;
     let before = std::fs::metadata(&cache_path).unwrap().modified().unwrap();
 
     container.status = "Up 2 hours".into();
@@ -165,12 +161,7 @@ fn cache_save_ignores_only_relative_uptime_and_refuses_unknown_versions() {
         })
         .unwrap();
     app.update();
-    assert_eq!(
-        app.world()
-            .resource::<vmux_ecs::store::DocumentStoreState<CachedInventoryDocument>>()
-            .saved_revision,
-        rev1
-    );
+    assert_eq!(doc_state(app.world()).saved_revision, rev1);
     assert_eq!(
         std::fs::metadata(&cache_path).unwrap().modified().unwrap(),
         before
@@ -184,8 +175,7 @@ fn cache_save_ignores_only_relative_uptime_and_refuses_unknown_versions() {
     });
     TestDriver(&mut app)
         .drive_until(Duration::from_secs(3), |world| {
-            let store =
-                world.resource::<vmux_ecs::store::DocumentStoreState<CachedInventoryDocument>>();
+            let store = doc_state(world);
             world.get::<SnapshotTask>(engine).is_none()
                 && !store.dirty
                 && !store.saving
@@ -214,18 +204,12 @@ fn cache_save_ignores_only_relative_uptime_and_refuses_unknown_versions() {
     ));
     TestDriver(&mut bad_app)
         .drive_until(Duration::from_secs(3), |world| {
-            world
-                .resource::<vmux_ecs::store::DocumentStoreState<CachedInventoryDocument>>()
-                .phase
-                == vmux_ecs::store::DocumentStorePhase::Failed
+            doc_state(world).phase == DocumentStorePhase::Failed
         })
         .unwrap();
     assert!(matches!(
-        bad_app
-            .world()
-            .resource::<vmux_ecs::store::DocumentStoreState<CachedInventoryDocument>>()
-            .last_error,
-        Some(vmux_ecs::store::DocumentStoreError::UnsupportedVersion {
+        doc_state(bad_app.world()).last_error,
+        Some(DocumentStoreError::UnsupportedVersion {
             found: 99,
             expected: 1,
         })

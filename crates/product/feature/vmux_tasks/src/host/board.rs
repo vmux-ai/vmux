@@ -589,7 +589,11 @@ mod tests {
         assert!(selection.selected.contains("TSK-42"));
         assert_eq!(selection.focus.as_deref(), Some("TSK-42"));
 
-        let prefs = app.world().resource::<vmux_ecs::store::PageViewPrefs>();
+        let prefs = app
+            .world()
+            .iter_entities()
+            .find_map(|entity| entity.get::<vmux_ecs::store::PageViewPrefs>())
+            .unwrap();
         assert_eq!(
             prefs
                 .views

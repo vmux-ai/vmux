@@ -98,8 +98,8 @@ pub use vmux_runner::{HeadlessRunnerPlugin, TokioRuntime, TokioRuntimePlugin};
 pub use vmux_service::ServicePlugin;
 #[cfg(feature = "store")]
 pub use vmux_store::{
-    AutoSave, AutoSavePlugin, AutoSavePolicy, SchemaPlugin, StorePath, StoreWriteRequest,
-    StoreWriteResult,
+    AutoSave, AutoSavePlugin, AutoSavePolicy, DocumentPlugin, SchemaPlugin, StorePath, StorePlugin,
+    StoreWriteRequest, StoreWriteResult,
 };
 #[cfg(feature = "terminal")]
 pub use vmux_terminal::TerminalPlugin;
