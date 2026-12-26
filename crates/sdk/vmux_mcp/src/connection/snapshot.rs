@@ -113,7 +113,7 @@ impl Drop for SecretHandle {
 struct CredentialReadTask(Task<Result<Option<SecretHandle>, String>>);
 
 #[derive(Component)]
-struct CredentialReadResult(Result<Option<SecretHandle>, String>);
+struct CredentialReadOutcome(Result<Option<SecretHandle>, String>);
 
 #[derive(Component)]
 struct SnapshotServerFacts {

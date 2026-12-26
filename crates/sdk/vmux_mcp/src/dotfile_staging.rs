@@ -7,7 +7,7 @@ use vmux_ecs::{OperationBundle, OperationRetained, OperationState, OperationTarg
 use crate::dotfiles::ImportDotfiles;
 use vmux_artifact::temporary::{TemporaryDirectory, TemporaryIoPlugin};
 use vmux_tool::io::PathReceipt;
-use vmux_tool::storage::{ReadRequest, ReadResult, StoreLease};
+use vmux_tool::storage::{ReadOutcome, ReadRequest, StoreLease};
 use vmux_tool::{
     ToolOperationFailed, ToolOperationFinished, ToolStore, ToolStoreOperation, ToolStoreTarget,
     ToolsManifest,
@@ -307,9 +307,9 @@ fn begin(
     }
 }
 
-fn loaded(work: Query<(Entity, &ReadResult), With<Loading>>, mut commands: Commands) {
+fn loaded(work: Query<(Entity, &ReadOutcome), With<Loading>>, mut commands: Commands) {
     for (entity, result) in &work {
-        commands.entity(entity).remove::<(Loading, ReadResult)>();
+        commands.entity(entity).remove::<(Loading, ReadOutcome)>();
         match &result.0 {
             Ok(manifest) => {
                 commands.entity(entity).insert(Before(manifest.clone()));

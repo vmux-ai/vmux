@@ -14,7 +14,7 @@ use super::super::workspace::AgentWorkspaceState;
 use super::{
     ActivationSyncSet, Actors, AppliedCheckout, DirectoryFinishSet, ObservedRebind,
     PendingDirectory, ReturnRebind, ReturningRebind, WaitingCheckout, WaitingRebind,
-    WorkspaceFailure, WorkspaceResult,
+    WorkspaceFailure, WorkspaceOutcome,
 };
 
 pub(super) struct WorkspaceActivationPlugin;
@@ -45,7 +45,7 @@ fn begin_directory(
         (Entity, &AgentRequestGate, &PendingDirectory),
         (
             Without<WaitingRebind>,
-            Without<WorkspaceResult>,
+            Without<WorkspaceOutcome>,
             Without<WorkspaceFailure>,
         ),
     >,
@@ -106,7 +106,7 @@ fn begin_directory(
         };
         commands
             .entity(operation)
-            .insert(WorkspaceResult(result))
+            .insert(WorkspaceOutcome(result))
             .remove::<PendingDirectory>();
     }
 }
@@ -302,7 +302,7 @@ fn commit_rebind(
                         directory.directory.display()
                     );
                     entity
-                        .insert(WorkspaceResult(AgentCommandResult::Text(message)))
+                        .insert(WorkspaceOutcome(AgentCommandResult::Text(message)))
                         .remove::<PendingDirectory>();
                 }
                 entity.remove::<(WaitingRebind, ObservedRebind, ValidatedRebind)>();
@@ -414,7 +414,7 @@ fn finish_directory(
     for (operation, error) in &requests {
         commands
             .entity(operation)
-            .insert(WorkspaceResult(AgentCommandResult::Error(error.0.clone())))
+            .insert(WorkspaceOutcome(AgentCommandResult::Error(error.0.clone())))
             .remove::<PendingDirectory>();
     }
 }

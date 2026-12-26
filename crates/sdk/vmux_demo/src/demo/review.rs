@@ -132,7 +132,7 @@ pub struct DemoReviewPack {
 }
 
 #[derive(Component, Clone, Debug, PartialEq)]
-pub struct DemoReviewResult(pub std::result::Result<DemoReviewPack, DemoReviewError>);
+pub struct DemoReviewOutcome(pub std::result::Result<DemoReviewPack, DemoReviewError>);
 
 #[derive(Message, Clone, Debug, PartialEq)]
 pub struct DemoReviewCompleted {
@@ -480,7 +480,7 @@ impl TryFrom<&DemoReviewRequest> for DemoReviewPack {
 }
 
 fn execute(
-    requests: Query<(Entity, &DemoReviewRequest), Without<DemoReviewResult>>,
+    requests: Query<(Entity, &DemoReviewRequest), Without<DemoReviewOutcome>>,
     mut completed: MessageWriter<DemoReviewCompleted>,
     mut commands: Commands,
 ) {
@@ -488,7 +488,7 @@ fn execute(
         let result = DemoReviewPack::try_from(request);
         commands
             .entity(entity)
-            .insert(DemoReviewResult(result.clone()));
+            .insert(DemoReviewOutcome(result.clone()));
         completed.write(DemoReviewCompleted { entity, result });
     }
 }
@@ -595,7 +595,7 @@ mod tests {
 
         let result = app
             .world()
-            .get::<DemoReviewResult>(entity)
+            .get::<DemoReviewOutcome>(entity)
             .expect("review result");
         let pack = result.0.as_ref().expect("review pack succeeded");
         assert!(pack.ffmpeg_available);
@@ -640,7 +640,7 @@ mod tests {
 
         let missing_err = app
             .world()
-            .get::<DemoReviewResult>(missing_entity)
+            .get::<DemoReviewOutcome>(missing_entity)
             .expect("missing result")
             .0
             .as_ref()

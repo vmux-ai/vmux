@@ -16,7 +16,7 @@ use crate::host::acp::environment::AcpEnvironment;
 use crate::host::acp::environment::{AcpEnvConfig, ProcessAcpEnv};
 use crate::host::acp::installer::SpawnMessage;
 use crate::host::acp::{
-    AcpInstallJob, AcpInstallKey, AcpInstallOutcome, AcpInstallResult, AcpInstallWaiter,
+    AcpInstallJob, AcpInstallKey, AcpInstallOutcome, AcpInstallTaskOutcome, AcpInstallWaiter,
     AcpInstallWaiters, AcpLaunch, AcpPackageChanged, AcpSpawnQueued,
 };
 
@@ -57,7 +57,7 @@ fn resolve(
     mut jobs: Query<(
         Entity,
         &AcpInstallKey,
-        &AcpInstallResult,
+        &AcpInstallTaskOutcome,
         &mut AcpInstallJob,
     )>,
     context: InstallContext,
@@ -65,7 +65,7 @@ fn resolve(
     mut commands: Commands,
 ) {
     for (entity, key, result, mut job) in &mut jobs {
-        commands.entity(entity).remove::<AcpInstallResult>();
+        commands.entity(entity).remove::<AcpInstallTaskOutcome>();
         if !context.accepts(key) {
             job.outcome = Some(AcpInstallOutcome {
                 launch: Err("agent installation canceled".into()),
@@ -110,7 +110,7 @@ fn prepare_mcp(
             With<Session>,
             Without<crate::host::page_opener::RetryRequested>,
             Without<vmux_tool::McpResolveRequest>,
-            Without<vmux_tool::McpResolveResult>,
+            Without<vmux_tool::McpResolveOutcome>,
         ),
     >,
     mut commands: Commands,
@@ -193,7 +193,7 @@ fn deliver_failures(
                     .remove::<(
                         AcpInstallWaiter,
                         vmux_tool::McpResolveRequest,
-                        vmux_tool::McpResolveResult,
+                        vmux_tool::McpResolveOutcome,
                         vmux_ecs::session::TranscriptLoading,
                     )>();
             }
@@ -225,7 +225,7 @@ fn deliver(
             &ProcessAnchor,
             Option<&AcpSessionId>,
             &AcpInstallWaiter,
-            Option<&vmux_tool::McpResolveResult>,
+            Option<&vmux_tool::McpResolveOutcome>,
             Option<&SessionMcpScope>,
             &mut RunState,
         ),
@@ -302,7 +302,7 @@ fn deliver(
                         ..Default::default()
                     },
                 ))
-                .remove::<(AcpInstallWaiter, vmux_tool::McpResolveResult)>();
+                .remove::<(AcpInstallWaiter, vmux_tool::McpResolveOutcome)>();
         }
         commands.entity(job_entity).despawn();
         if let Some(wake) = &runtime.wake {
@@ -315,7 +315,7 @@ struct ManagedMcpList(Vec<vmux_api::protocol::ManagedMcpServer>);
 
 impl ManagedMcpList {
     fn from_resolved(
-        resolved: Option<&vmux_tool::McpResolveResult>,
+        resolved: Option<&vmux_tool::McpResolveOutcome>,
         mcp_scope: Option<&SessionMcpScope>,
     ) -> Self {
         let servers = resolved.map_or_else(Vec::new, |result| {
@@ -383,7 +383,7 @@ mod tests {
             SessionMcpScope {
                 disabled_servers: vec!["notion".into()],
             },
-            vmux_tool::McpResolveResult {
+            vmux_tool::McpResolveOutcome {
                 managed: vec![
                     ManagedMcpServer {
                         name: "linear".into(),

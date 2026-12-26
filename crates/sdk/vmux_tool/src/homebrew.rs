@@ -163,7 +163,7 @@ fn read(
             Entity,
             &ImportBrewfile,
             &ToolStore,
-            &crate::storage::ReadResult,
+            &crate::storage::ReadOutcome,
         ),
         (With<Importing>, Without<ToolOperationFinished>),
     >,
@@ -172,7 +172,7 @@ fn read(
     for (entity, input, store, result) in &operations {
         commands
             .entity(entity)
-            .remove::<crate::storage::ReadResult>();
+            .remove::<crate::storage::ReadOutcome>();
         let manifest = match &result.0 {
             Ok(manifest) => manifest.clone(),
             Err(error) => {
@@ -203,7 +203,7 @@ fn commit(
         (
             Entity,
             &ImportBrewfile,
-            &crate::storage::FileReadResult,
+            &crate::storage::FileReadOutcome,
             &mut ToolsManifest,
         ),
         (With<Importing>, Without<ToolOperationFinished>),
@@ -213,7 +213,7 @@ fn commit(
     for (entity, input, source, mut manifest) in &mut operations {
         commands
             .entity(entity)
-            .remove::<crate::storage::FileReadResult>();
+            .remove::<crate::storage::FileReadOutcome>();
         let source = match &source.0 {
             Ok(source) => source,
             Err(error) => {
@@ -248,7 +248,7 @@ fn commit(
 
 fn save(
     operations: Query<
-        (Entity, &BrewPlan, &crate::storage::WriteResult),
+        (Entity, &BrewPlan, &crate::storage::WriteOutcome),
         (With<Importing>, Without<ToolOperationFinished>),
     >,
     mut commands: Commands,
@@ -256,7 +256,7 @@ fn save(
     for (entity, plan, result) in &operations {
         commands
             .entity(entity)
-            .remove::<crate::storage::WriteResult>();
+            .remove::<crate::storage::WriteOutcome>();
         match &result.0 {
             Ok(()) => {
                 commands.entity(entity).insert(ImportedBrewfile {
@@ -302,9 +302,9 @@ fn drain(
             ToolsManifest,
             crate::storage::StoreLease,
             vmux_ecs::OperationRetained,
-            crate::storage::ReadResult,
-            crate::storage::WriteResult,
-            crate::storage::FileReadResult,
+            crate::storage::ReadOutcome,
+            crate::storage::WriteOutcome,
+            crate::storage::FileReadOutcome,
         )>();
     }
 }

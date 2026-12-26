@@ -13,7 +13,7 @@ use super::{
     Attempt, CaptureStage, CaptureTimeout, CleanupFailure, CurrentAttempt, EncodedDuration,
     ExitRequested, Failure, FinishSubmitted, OpenSubmitted, Phase, RecordingPhase,
     ReservedTemporaryDirectory, Source, StartResponded, StopIntent, StopReceipt, TemporaryOutputs,
-    TerminalResult, TimedOut,
+    TerminalOutcome, TimedOut,
 };
 use crate::platform::{CapturePlatform, Host};
 use crate::recording::ports::{CaptureHandle, CapturePorts, OpenRequest};
@@ -146,7 +146,7 @@ fn open(
                     StartResponded,
                     Failure(error.clone()),
                     Phase::Failed,
-                    TerminalResult(Err(error)),
+                    TerminalOutcome(Err(error)),
                 ))
                 .remove::<(Deadline<CaptureTimeout>, TimedOut)>();
             continue;
@@ -164,7 +164,7 @@ fn open(
                     StartResponded,
                     Failure(error.to_string()),
                     Phase::Failed,
-                    TerminalResult(Err(error.to_string())),
+                    TerminalOutcome(Err(error.to_string())),
                 ))
                 .remove::<(Deadline<CaptureTimeout>, TimedOut)>();
             continue;
@@ -273,7 +273,7 @@ fn stop(
     attempts: Query<
         (
             Option<&StopIntent>,
-            Option<&TerminalResult>,
+            Option<&TerminalOutcome>,
             Option<&CleanupFailure>,
         ),
         With<Attempt>,

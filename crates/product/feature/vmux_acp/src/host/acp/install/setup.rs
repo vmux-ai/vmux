@@ -275,7 +275,7 @@ fn invalidate(
                 AcpInstallWaiter,
                 AcpLaunchStarted,
                 vmux_tool::McpResolveRequest,
-                vmux_tool::McpResolveResult,
+                vmux_tool::McpResolveOutcome,
             )>();
         }
     }

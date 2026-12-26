@@ -194,7 +194,7 @@ pub(crate) struct McpRequestSequence(pub(crate) u64);
 pub(crate) struct McpRouted;
 
 #[derive(Component)]
-pub(crate) struct McpResult(pub(crate) Result<Value, String>);
+pub(crate) struct McpOutcome(pub(crate) Result<Value, String>);
 
 #[derive(Component)]
 pub(crate) struct McpProtocolError {

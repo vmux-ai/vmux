@@ -252,7 +252,7 @@ fn deliver_injects_resolved_profile_and_project_mcp_servers_into_spawn_request()
             commands
                 .entity(entity)
                 .remove::<vmux_tool::McpResolveRequest>()
-                .insert(vmux_tool::McpResolveResult {
+                .insert(vmux_tool::McpResolveOutcome {
                     managed: vec![vmux_api::protocol::ManagedMcpServer {
                         name: "profile-http".into(),
                         transport: vmux_api::protocol::ManagedMcpTransport::Http,
@@ -373,7 +373,7 @@ fn deliver_injects_resolved_profile_and_project_mcp_servers_into_spawn_request()
     assert!(app.world().get::<AcpSpawnQueued>(stack).is_some());
     assert!(
         app.world()
-            .get::<vmux_tool::McpResolveResult>(stack)
+            .get::<vmux_tool::McpResolveOutcome>(stack)
             .is_none()
     );
 }

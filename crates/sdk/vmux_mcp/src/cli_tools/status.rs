@@ -10,7 +10,7 @@ use super::{
 use crate::dotfiles::{
     DiscoverDotfilePackages, DiscoveredDotfilePackages, DotfilePlan, PlanDotfilePackage,
 };
-use vmux_tool::storage::{ReadResult, StoreLease};
+use vmux_tool::storage::{ReadOutcome, StoreLease};
 use vmux_tool::{ToolOperationFailed, ToolStore};
 
 pub(super) struct StatusCliPlugin;
@@ -32,7 +32,7 @@ fn execute(
             Entity,
             Option<&ToolStore>,
             &StatusSource,
-            &ReadResult,
+            &ReadOutcome,
             Option<&StoreLease>,
             Has<StatusCancelled>,
         ),
@@ -43,7 +43,7 @@ fn execute(
     for (entity, store, source, loaded, lease, cancelled) in &requests {
         commands
             .entity(entity)
-            .remove::<(ToolStatusRequest, ReadResult)>();
+            .remove::<(ToolStatusRequest, ReadOutcome)>();
         let manifest = match &loaded.0 {
             Ok(manifest) => manifest,
             Err(error) => {

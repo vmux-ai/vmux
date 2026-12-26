@@ -406,7 +406,7 @@ fn entry_transient_markers_use_sparse_set_storage() {
     for id in [
         world.register_component::<PromptDirty>(),
         world.register_component::<VaultRenameActive>(),
-        world.register_component::<VaultRenamePreparedMarker>(),
+        world.register_component::<VaultRenameReady>(),
         world.register_component::<CapturePending>(),
     ] {
         assert_eq!(

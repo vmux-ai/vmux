@@ -126,7 +126,7 @@ struct RenamePending {
 
 #[derive(Component)]
 #[component(storage = "SparseSet")]
-struct VaultRenamePreparedMarker;
+struct VaultRenameReady;
 
 #[derive(EntityEvent)]
 struct BeginRename {

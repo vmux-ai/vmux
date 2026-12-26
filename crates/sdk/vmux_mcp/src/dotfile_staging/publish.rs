@@ -7,7 +7,7 @@ use super::{
     Failure, ObservingStaged, Package, Receipt, Saving, Stage, StagedPath, Staging,
 };
 use vmux_tool::io::{FileIdentity, MovePath, MovePathOutcome, ObservePath, ObservePathOutcome};
-use vmux_tool::storage::{ManifestOnly, ManifestReceipt, WriteRequest, WriteResult};
+use vmux_tool::storage::{ManifestOnly, ManifestReceipt, WriteOutcome, WriteRequest};
 
 pub(super) struct PublishPlugin;
 
@@ -263,11 +263,19 @@ fn save(
 }
 
 fn saved(
-    work: Query<(Entity, &WriteResult, Option<&ManifestReceipt>, Has<Failure>), With<Saving>>,
+    work: Query<
+        (
+            Entity,
+            &WriteOutcome,
+            Option<&ManifestReceipt>,
+            Has<Failure>,
+        ),
+        With<Saving>,
+    >,
     mut commands: Commands,
 ) {
     for (entity, result, receipt, failed) in &work {
-        commands.entity(entity).remove::<(Saving, WriteResult)>();
+        commands.entity(entity).remove::<(Saving, WriteOutcome)>();
         if receipt
             .is_some_and(|receipt| vmux_tool::storage::ManifestReceiptOps(receipt).published())
         {

@@ -25,7 +25,7 @@ pub(super) struct MigrationRequest {
 }
 
 #[derive(Component)]
-pub(super) struct MigrationResult(pub(super) Result<(), String>);
+pub(super) struct MigrationOutcome(pub(super) Result<(), String>);
 
 #[derive(Component)]
 struct Active;
@@ -44,7 +44,7 @@ fn cancel(
         commands
             .entity(entity)
             .remove::<(Active, MigrationRequest, Migrated, TaskError<Migrated>)>()
-            .insert(MigrationResult(Err(
+            .insert(MigrationOutcome(Err(
                 "tool storage migration canceled".into()
             )));
     }
@@ -59,7 +59,7 @@ fn begin(
         let for_write = request.for_write;
         commands
             .entity(entity)
-            .remove::<(MigrationResult, Migrated, TaskError<Migrated>)>()
+            .remove::<(MigrationOutcome, Migrated, TaskError<Migrated>)>()
             .insert((
                 Active,
                 IoTask::spawn(async move {
@@ -95,6 +95,6 @@ fn finish(
         commands
             .entity(entity)
             .remove::<(Active, MigrationRequest, Migrated, TaskError<Migrated>)>()
-            .insert(MigrationResult(result));
+            .insert(MigrationOutcome(result));
     }
 }

@@ -59,7 +59,7 @@ pub struct McpResolveRequest {
 }
 
 #[derive(Component, Clone, Debug, Default, PartialEq, Eq)]
-pub struct McpResolveResult {
+pub struct McpResolveOutcome {
     pub managed: Vec<vmux_api::protocol::ManagedMcpServer>,
     pub diagnostics: Vec<String>,
     pub repo_root: Option<String>,

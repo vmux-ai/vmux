@@ -8,7 +8,7 @@ use super::{
 };
 use crate::catalog::{Catalog, Received};
 use crate::state::{ToolProvider, ToolProviderMetadata, ToolsSnapshot};
-use crate::storage::{ReadRequest, ReadResult, WriteRequest, WriteResult};
+use crate::storage::{ReadOutcome, ReadRequest, WriteOutcome, WriteRequest};
 use crate::{ToolProviderId, ToolProviderTarget, ToolStore, ToolsManifest};
 
 pub(super) struct ScanPlugin;
@@ -109,7 +109,7 @@ fn load(
     mut scans: Query<
         (
             Entity,
-            &ReadResult,
+            &ReadOutcome,
             &OperationState,
             Option<&OperationTarget>,
             &mut ScanSnapshot,
@@ -121,7 +121,7 @@ fn load(
     mut commands: Commands,
 ) {
     for (entity, result, state, target, mut snapshot, import) in &mut scans {
-        commands.entity(entity).remove::<ReadResult>();
+        commands.entity(entity).remove::<ReadOutcome>();
         if import.is_none()
             && (*state != OperationState::Running
                 || !target.is_some_and(|target| registry.contains(target.entity())))
@@ -244,7 +244,7 @@ fn commit(
         ),
         (
             Without<WriteRequest>,
-            Without<WriteResult>,
+            Without<WriteOutcome>,
             Without<ImportSink>,
         ),
     >,
@@ -323,7 +323,7 @@ fn finish_commits(
             &ToolStore,
             &Manifest,
             &mut ScanSnapshot,
-            &WriteResult,
+            &WriteOutcome,
         ),
         Without<ImportSink>,
     >,

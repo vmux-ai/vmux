@@ -6,7 +6,7 @@ use std::sync::{
 use vmux_ecs::{IoTask, TaskError};
 
 use super::io::{Brewfile, BrewfileMerge, BrewfileWritten, ManifestWritten, Paths, StorageIo};
-use super::migration::{MigrationRequest, MigrationResult};
+use super::migration::{MigrationOutcome, MigrationRequest};
 use super::{
     AcquiredLease, Failure, Idle, RetainedHere, StoreLease, ToolStore, ToolsManifest, Writing,
 };
@@ -54,7 +54,7 @@ impl ManifestReceiptOps<'_> {
 }
 
 #[derive(Component)]
-pub struct WriteResult(pub Result<(), String>);
+pub struct WriteOutcome(pub Result<(), String>);
 
 #[derive(Component)]
 pub struct BrewfileTemplate(pub String);
@@ -96,7 +96,7 @@ fn cancel(
         } else {
             request
                 .remove::<WriteRequest>()
-                .insert(WriteResult(Err("tool storage write canceled".into())));
+                .insert(WriteOutcome(Err("tool storage write canceled".into())));
         }
     }
 }
@@ -120,7 +120,7 @@ fn begin(
         }
         commands
             .entity(entity)
-            .remove::<(WriteResult, Failure)>()
+            .remove::<(WriteOutcome, Failure)>()
             .insert((
                 Active,
                 Writing,
@@ -176,13 +176,13 @@ fn lease(
 }
 
 fn migrate(
-    requests: Query<(Entity, &MigrationResult), (With<Active>, With<Migrate>, Idle)>,
+    requests: Query<(Entity, &MigrationOutcome), (With<Active>, With<Migrate>, Idle)>,
     mut commands: Commands,
 ) {
     for (entity, result) in &requests {
         commands
             .entity(entity)
-            .remove::<(Migrate, MigrationResult)>();
+            .remove::<(Migrate, MigrationOutcome)>();
         match &result.0 {
             Ok(()) => {
                 commands.entity(entity).insert(WriteManifest);
@@ -359,7 +359,7 @@ fn finish(
         }
         commands
             .entity(entity)
-            .insert(WriteResult(result))
+            .insert(WriteOutcome(result))
             .remove::<(
                 Active,
                 Writing,
@@ -371,7 +371,7 @@ fn finish(
                 Failure,
                 ManifestOnly,
                 BrewfileTemplate,
-                MigrationResult,
+                MigrationOutcome,
             )>();
         commands.entity(entity).remove::<(
             BrewfileWritten,

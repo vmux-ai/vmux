@@ -6,7 +6,7 @@ use vmux_ecs::{JobWake, TaskPoll};
 
 use super::{
     CompletionIndex, CompletionPhase, CompletionRoot, PendingProjectCompletion, ROOT_WALK_TTL,
-    RootWalkBuiltAt, RootWalkResult, RootWalkTask, Sources,
+    RootWalkBuiltAt, RootWalkOutcome, RootWalkTask, Sources,
 };
 
 pub(super) struct IndexPlugin;
@@ -36,7 +36,7 @@ fn sync_roots(
     existing_roots: Query<(
         Entity,
         &CompletionRoot,
-        Option<&RootWalkResult>,
+        Option<&RootWalkOutcome>,
         Option<&RootWalkBuiltAt>,
         Has<RootWalkTask>,
     )>,
@@ -115,7 +115,7 @@ mod tests {
     use vmux_test::{TestJobWake, TestTempDir};
 
     use super::*;
-    use crate::host::command_bar::completion::RootWalkResult;
+    use crate::host::command_bar::completion::RootWalkOutcome;
     use crate::host::snapshot::{
         CommandBarProjectRoots, CommandBarWorkSnapshot, CommandBarWorkspaceSnapshot,
     };
@@ -152,7 +152,7 @@ mod tests {
                 CompletionRoot(std::path::PathBuf::from("/tmp/vmux-walk-test")),
                 RootWalkTask(bevy_tasks::IoTaskPool::get().spawn(async move {
                     Gate(gate_task).await;
-                    RootWalkResult::default()
+                    RootWalkOutcome::default()
                 })),
             ))
             .id();
@@ -189,7 +189,7 @@ mod tests {
             .spawn((
                 CompletionRoot(std::path::PathBuf::from("/tmp/vmux-unwanted-root")),
                 RootWalkTask(
-                    bevy_tasks::IoTaskPool::get().spawn(async { RootWalkResult::default() }),
+                    bevy_tasks::IoTaskPool::get().spawn(async { RootWalkOutcome::default() }),
                 ),
             ))
             .id();

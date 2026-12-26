@@ -12,7 +12,7 @@ use vmux_tool::io::{
     CleanupPath, CleanupPathOutcome, LinkPath, LinkPathOutcome, PathReceipt, PathReceiptOps,
     UnlinkPath, UnlinkPathOutcome,
 };
-use vmux_tool::storage::{ManifestOnly, ReadRequest, WriteRequest, WriteResult};
+use vmux_tool::storage::{ManifestOnly, ReadRequest, WriteOutcome, WriteRequest};
 
 pub(super) struct RecoverPlugin;
 
@@ -152,13 +152,13 @@ fn rollback(
 }
 
 fn restored_config(
-    work: Query<(Entity, &WriteResult), With<RestoringConfig>>,
+    work: Query<(Entity, &WriteOutcome), With<RestoringConfig>>,
     mut commands: Commands,
 ) {
     for (entity, result) in &work {
         commands
             .entity(entity)
-            .remove::<(WriteResult, RestoringConfig)>();
+            .remove::<(WriteOutcome, RestoringConfig)>();
         match &result.0 {
             Ok(()) => {
                 commands.entity(entity).insert(ConfigRestored);

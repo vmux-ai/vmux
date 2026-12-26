@@ -30,7 +30,11 @@ impl Plugin for McpFinishPlugin {
 
 fn complete_list(
     requests: Query<
-        (Entity, &crate::McpResolveResult, &crate::McpResolvedServers),
+        (
+            Entity,
+            &crate::McpResolveOutcome,
+            &crate::McpResolvedServers,
+        ),
         (With<WaitingMcpList>, Without<CliResult>),
     >,
     mut commands: Commands,
@@ -65,7 +69,7 @@ fn complete_list(
             .insert(CliResult::default())
             .remove::<(
                 WaitingMcpList,
-                crate::McpResolveResult,
+                crate::McpResolveOutcome,
                 crate::McpResolvedServers,
             )>();
     }
@@ -85,7 +89,7 @@ fn advance_trust(
                 ))))
                 .remove::<(
                     WaitingMcpTrust,
-                    crate::McpResolveResult,
+                    crate::McpResolveOutcome,
                     crate::McpResolvedServers,
                 )>();
             continue;
@@ -97,7 +101,7 @@ fn advance_trust(
                 .insert(CliResult::default())
                 .remove::<(
                     WaitingMcpTrust,
-                    crate::McpResolveResult,
+                    crate::McpResolveOutcome,
                     crate::McpResolvedServers,
                 )>();
             continue;
@@ -106,7 +110,7 @@ fn advance_trust(
             .entity(entity)
             .remove::<(
                 WaitingMcpTrust,
-                crate::McpResolveResult,
+                crate::McpResolveOutcome,
                 crate::McpResolvedServers,
             )>()
             .insert((
@@ -144,7 +148,7 @@ fn complete_auth(
             .insert(CliResult(outcome))
             .remove::<(
                 WaitingMcpAuth,
-                crate::McpResolveResult,
+                crate::McpResolveOutcome,
                 crate::McpResolvedServers,
             )>();
     }
@@ -155,7 +159,7 @@ fn complete_doctor(
         (
             Entity,
             &WaitingMcpDoctor,
-            &crate::McpResolveResult,
+            &crate::McpResolveOutcome,
             &crate::McpResolvedServers,
         ),
         Without<CliResult>,
@@ -178,7 +182,7 @@ fn complete_doctor(
             .insert(CliResult::default())
             .remove::<(
                 WaitingMcpDoctor,
-                crate::McpResolveResult,
+                crate::McpResolveOutcome,
                 crate::McpResolvedServers,
             )>();
     }
@@ -230,7 +234,7 @@ fn complete_sync(
             .insert(CliResult(outcome))
             .remove::<(
                 WaitingMcpSync,
-                crate::McpResolveResult,
+                crate::McpResolveOutcome,
                 crate::McpResolvedServers,
             )>();
     }
@@ -238,7 +242,7 @@ fn complete_sync(
 
 fn complete_mutation(
     requests: Query<
-        (Entity, &crate::McpMutationResult),
+        (Entity, &crate::McpMutationOutcome),
         (With<WaitingMcpMutation>, Without<CliResult>),
     >,
     mut commands: Commands,
@@ -254,7 +258,7 @@ fn complete_mutation(
         commands.entity(entity).insert(result).remove::<(
             WaitingMcpMutation,
             McpCliTarget,
-            crate::McpMutationResult,
+            crate::McpMutationOutcome,
         )>();
     }
 }

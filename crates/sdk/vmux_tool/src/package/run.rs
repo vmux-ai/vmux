@@ -7,7 +7,7 @@ use super::{
 };
 use crate::ToolStore;
 use crate::io::{Execute, ExecuteOutcome};
-use crate::storage::{ReadRequest, ReadResult, StoreLease, WriteRequest, WriteResult};
+use crate::storage::{ReadOutcome, ReadRequest, StoreLease, WriteOutcome, WriteRequest};
 
 pub(super) struct RunPlugin;
 
@@ -53,11 +53,11 @@ fn begin(
 }
 
 fn read(
-    operations: Query<(Entity, &ReadResult, &OperationState), With<Change>>,
+    operations: Query<(Entity, &ReadOutcome, &OperationState), With<Change>>,
     mut commands: Commands,
 ) {
     for (entity, result, state) in &operations {
-        commands.entity(entity).remove::<ReadResult>();
+        commands.entity(entity).remove::<ReadOutcome>();
         if *state != OperationState::Running {
             continue;
         }
@@ -171,7 +171,7 @@ fn reconcile(
         (
             With<Ready>,
             Without<WriteRequest>,
-            Without<WriteResult>,
+            Without<WriteOutcome>,
             Without<Outcome>,
         ),
     >,
@@ -202,11 +202,11 @@ fn reconcile(
     }
 }
 
-fn written(operations: Query<(Entity, &WriteResult), With<Change>>, mut commands: Commands) {
+fn written(operations: Query<(Entity, &WriteOutcome), With<Change>>, mut commands: Commands) {
     for (entity, result) in &operations {
         commands
             .entity(entity)
-            .remove::<WriteResult>()
+            .remove::<WriteOutcome>()
             .insert(Outcome(result.0.clone()));
     }
 }

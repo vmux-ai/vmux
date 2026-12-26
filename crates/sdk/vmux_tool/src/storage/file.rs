@@ -14,7 +14,7 @@ impl Plugin for FileReadPlugin {
 pub struct FileReadRequest(pub PathBuf);
 
 #[derive(Component)]
-pub struct FileReadResult(pub Result<String, String>);
+pub struct FileReadOutcome(pub Result<String, String>);
 
 #[derive(Component)]
 pub(super) struct FileBytes(pub(super) String);
@@ -35,12 +35,12 @@ fn read(
         if let Some(bytes) = bytes {
             commands
                 .entity(entity)
-                .insert(FileReadResult(Ok(bytes.0.clone())))
+                .insert(FileReadOutcome(Ok(bytes.0.clone())))
                 .remove::<(FileReadRequest, FileBytes)>();
         } else if let Some(error) = error {
             commands
                 .entity(entity)
-                .insert(FileReadResult(Err(error.to_string())))
+                .insert(FileReadOutcome(Err(error.to_string())))
                 .remove::<(FileReadRequest, TaskError<FileBytes>)>();
         } else {
             let path = request.0.clone();

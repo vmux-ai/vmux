@@ -8,7 +8,7 @@ use tracing::warn;
 use super::{
     Attempt, CleanupFailure, CurrentAttempt, EncodedDuration, Failure, FinishSubmitted,
     GifPublished, Mp4Published, OpenSubmitted, OutputPaths, ParentPrepared, Phase, RecordingPhase,
-    ReservedTemporaryDirectory, Source, StopIntent, StopReceipt, TemporaryOutputs, TerminalResult,
+    ReservedTemporaryDirectory, Source, StopIntent, StopReceipt, TemporaryOutputs, TerminalOutcome,
 };
 use crate::platform::{CapturePlatform, Host};
 use crate::recording::ports::CaptureHandle;
@@ -217,7 +217,7 @@ fn measure(
             Ok(bytes) => {
                 commands
                     .entity(entity)
-                    .insert(TerminalResult(Ok(CapturedRecording {
+                    .insert(TerminalOutcome(Ok(CapturedRecording {
                         mp4_path: paths.mp4.clone(),
                         gif_path: paths.gif.clone(),
                         duration_ms: duration.0,
@@ -301,7 +301,7 @@ fn cleanup(
             let error = failure.map_or("recording canceled", |failure| failure.0.as_str());
             commands
                 .entity(entity)
-                .insert(TerminalResult(Err(error.into())));
+                .insert(TerminalOutcome(Err(error.into())));
             *phase = Phase::Failed;
         }
     }
@@ -309,7 +309,7 @@ fn cleanup(
 
 fn respond(
     receipts: Query<(Entity, &StopReceipt)>,
-    results: Query<&TerminalResult, With<Attempt>>,
+    results: Query<&TerminalOutcome, With<Attempt>>,
     mut responses: MessageWriter<CaptureRecordingStopResponse>,
     mut commands: Commands,
 ) {

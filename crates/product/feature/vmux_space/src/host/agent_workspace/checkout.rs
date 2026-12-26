@@ -17,7 +17,7 @@ use vmux_worktree::{
 use super::super::workspace::AgentWorkspaceState;
 use super::{
     Actors, AppliedCheckout, BranchIntent, CheckoutFinishSet, CheckoutPrepareSet, CreateIntent,
-    PlainReply, WaitingCheckout, WaitingRebind, WorkspaceFailure, WorkspaceResult,
+    PlainReply, WaitingCheckout, WaitingRebind, WorkspaceFailure, WorkspaceOutcome,
 };
 
 pub(super) struct WorkspaceCheckoutPlugin;
@@ -329,7 +329,7 @@ fn finish(
                 .try_remove::<OperationRetained>();
             commands
                 .entity(operation)
-                .insert(WorkspaceResult(AgentCommandResult::Error(
+                .insert(WorkspaceOutcome(AgentCommandResult::Error(
                     message.to_owned(),
                 )))
                 .remove::<WaitingCheckout>();
@@ -357,7 +357,7 @@ fn finish(
                     .try_remove::<OperationRetained>();
                 commands
                     .entity(operation)
-                    .insert(WorkspaceResult(AgentCommandResult::Text(text)))
+                    .insert(WorkspaceOutcome(AgentCommandResult::Text(text)))
                     .remove::<WaitingCheckout>();
             }
             Some(OperationState::Canceled) => {
@@ -366,7 +366,7 @@ fn finish(
                     .try_remove::<OperationRetained>();
                 commands
                     .entity(operation)
-                    .insert(WorkspaceResult(AgentCommandResult::Error(
+                    .insert(WorkspaceOutcome(AgentCommandResult::Error(
                         "worktree activation was canceled".into(),
                     )))
                     .remove::<WaitingCheckout>();
@@ -377,7 +377,7 @@ fn finish(
                     .try_remove::<OperationRetained>();
                 commands
                     .entity(operation)
-                    .insert(WorkspaceResult(AgentCommandResult::Error(
+                    .insert(WorkspaceOutcome(AgentCommandResult::Error(
                         "worktree activation failed".into(),
                     )))
                     .remove::<WaitingCheckout>();
