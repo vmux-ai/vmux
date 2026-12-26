@@ -71,7 +71,6 @@ fn admit(
     mut requests: MessageReader<WorkspaceCommitRequest>,
     existing: Query<&Commit>,
     mut admission: CommitAdmission,
-    requesters: Query<Option<&OperationState>>,
     schema: CommitSchema,
     mut replies: MessageWriter<WorkspaceCommitCompleted>,
     mut commands: Commands,
@@ -116,17 +115,14 @@ fn admit(
                 continue;
             }
         };
+        let requester_ok = admission.requester_active(request.requester);
         let mut stores = admission.state.p1();
         let (_, _, _, mut state, filter, _) = stores.get_mut(store).unwrap();
-        let result = match requesters.get(request.requester) {
-            Err(_) => Err("Workspace commit requester is absent".to_string()),
-            Ok(Some(OperationState::Canceled | OperationState::Failed)) => {
-                Err("Workspace commit requester is canceled".to_string())
-            }
-            Ok(_) => schema
+        let result = requester_ok.and_then(|()| {
+            schema
                 .required(request.required, &filter.components)
-                .map(|_| ()),
-        };
+                .map(|_| ())
+        });
         if let Err(error) = result {
             replies.write(WorkspaceCommitCompleted {
                 request_id: request.request_id.clone(),

@@ -1,10 +1,10 @@
 use bevy::prelude::*;
 use vmux_ecs::{PageMetadata, UiEvent};
 
-use crate::presentation::{Context as ToolOperationContext, State as ToolPageState};
+use crate::presentation::State as ToolPageState;
 use vmux_tool::ToolStore;
 use vmux_tool::state::{
-    McpRegisterRequest, ToolForgetRequest, ToolOperationKey, ToolOperationKind,
+    McpDraftState, McpRegisterRequest, ToolForgetRequest, ToolOperationKey, ToolOperationKind,
     ToolOperationNotice, ToolProvider,
 };
 use vmux_tool::tool_inventory::{Registry as ToolRegistry, Sequence as OperationRequestSequence};
@@ -35,11 +35,61 @@ struct McpPageMutation {
     kind: ToolOperationKind,
 }
 
+impl From<&McpRegisterRequest> for McpServerSpec {
+    fn from(payload: &McpRegisterRequest) -> Self {
+        let target_value = payload.target.trim().to_string();
+        let args = payload
+            .args
+            .split_whitespace()
+            .map(str::to_string)
+            .collect::<Vec<_>>();
+        let bearer = (!payload.bearer_token_env_var.trim().is_empty())
+            .then(|| payload.bearer_token_env_var.trim().to_string());
+        let auth = if payload.oauth {
+            McpAuthSpec::OAuth { scopes: Vec::new() }
+        } else {
+            McpAuthSpec::None
+        };
+        match payload.transport.trim().to_ascii_lowercase().as_str() {
+            "http" => Self::Http {
+                url: target_value,
+                headers: Default::default(),
+                header_env: Default::default(),
+                bearer_token_env_var: bearer,
+                auth,
+                enabled: true,
+                agents: Vec::new(),
+                disclosure: crate::McpDisclosure::Compact,
+            },
+            "sse" => Self::Sse {
+                url: target_value,
+                headers: Default::default(),
+                header_env: Default::default(),
+                bearer_token_env_var: bearer,
+                auth,
+                enabled: true,
+                agents: Vec::new(),
+                disclosure: crate::McpDisclosure::Compact,
+            },
+            _ => Self::Stdio {
+                command: target_value,
+                args,
+                env: Default::default(),
+                cwd: None,
+                enabled: true,
+                agents: Vec::new(),
+                disclosure: crate::McpDisclosure::Compact,
+            },
+        }
+    }
+}
+
 fn register(
     trigger: On<UiEvent<McpRegisterRequest>>,
     mut registries: Query<(Entity, &ToolStore, &mut OperationRequestSequence), With<ToolRegistry>>,
-    mut pages: crate::presentation::PageStates,
+    mut states: Query<&mut ToolPageState>,
     metadata: Query<&PageMetadata>,
+    mut commands: Commands,
 ) {
     let target = trigger.event_target();
     let Ok(metadata) = metadata.get(target) else {
@@ -54,69 +104,46 @@ fn register(
     let payload = &trigger.event().payload;
     let operation_id = sequence.0;
     sequence.0 = sequence.0.wrapping_add(1);
-    let generation = match pages.states.get_mut(target) {
+    let generation = match states.get_mut(target) {
         Ok(mut page) => {
-            crate::presentation::PageStates::bind_state(&mut page, registry, store, operation_id);
-            crate::presentation::PageStates::navigate_state(&mut page, &route);
-            let generation = page.generation;
-            pages.clear_mcp_draft(target);
-            pages.begin(target);
-            generation
+            if !page
+                .source
+                .as_ref()
+                .is_some_and(|(source, captured)| *source == registry && captured == store)
+            {
+                page.source = Some((registry, store.clone()));
+                page.generation = operation_id;
+            }
+            if page.route != route.id() {
+                page.route = route.id().to_string();
+                page.selected = None;
+                page.confirm_extension = None;
+            }
+            let transport = if page.mcp_draft.transport.is_empty() {
+                "http".to_string()
+            } else {
+                page.mcp_draft.transport.clone()
+            };
+            page.mcp_draft = McpDraftState {
+                transport,
+                ..Default::default()
+            };
+            page.notice = None;
+            page.revision = page.revision.wrapping_add(1).max(1);
+            page.generation
         }
         Err(_) => {
             let mut page = ToolPageState::new(operation_id);
-            crate::presentation::PageStates::bind_state(&mut page, registry, store, operation_id);
-            crate::presentation::PageStates::navigate_state(&mut page, &route);
-            pages.commands.entity(target).insert(page);
+            page.source = Some((registry, store.clone()));
+            page.route = route.id().to_string();
+            page.revision = page.revision.wrapping_add(1).max(1);
+            commands.entity(target).insert(page);
             operation_id
         }
     };
     let id = payload.id.trim().to_string();
-    let target_value = payload.target.trim().to_string();
-    let args = payload
-        .args
-        .split_whitespace()
-        .map(str::to_string)
-        .collect::<Vec<_>>();
-    let bearer = (!payload.bearer_token_env_var.trim().is_empty())
-        .then(|| payload.bearer_token_env_var.trim().to_string());
-    let auth = if payload.oauth {
-        McpAuthSpec::OAuth { scopes: Vec::new() }
-    } else {
-        McpAuthSpec::None
-    };
-    let spec = match payload.transport.trim().to_ascii_lowercase().as_str() {
-        "http" => McpServerSpec::Http {
-            url: target_value,
-            headers: Default::default(),
-            header_env: Default::default(),
-            bearer_token_env_var: bearer,
-            auth,
-            enabled: true,
-            agents: Vec::new(),
-            disclosure: crate::McpDisclosure::Compact,
-        },
-        "sse" => McpServerSpec::Sse {
-            url: target_value,
-            headers: Default::default(),
-            header_env: Default::default(),
-            bearer_token_env_var: bearer,
-            auth,
-            enabled: true,
-            agents: Vec::new(),
-            disclosure: crate::McpDisclosure::Compact,
-        },
-        _ => McpServerSpec::Stdio {
-            command: target_value,
-            args,
-            env: Default::default(),
-            cwd: None,
-            enabled: true,
-            agents: Vec::new(),
-            disclosure: crate::McpDisclosure::Compact,
-        },
-    };
-    pages.commands.spawn((
+    let spec = McpServerSpec::from(payload);
+    commands.spawn((
         McpPageMutation {
             target,
             generation,
@@ -164,12 +191,13 @@ fn forget_config(
 fn drain_mutations(
     mutations: Query<(Entity, Option<&McpPageMutation>, &McpMutationOutcome)>,
     mut registry: Query<(Entity, &ToolStore, &mut ToolRegistry)>,
-    mut pages: crate::presentation::PageStates,
+    mut states: Query<&mut ToolPageState>,
     wake: Option<Res<vmux_ecs::JobWake>>,
+    mut commands: Commands,
 ) {
     let Ok((registry_entity, store, mut state)) = registry.single_mut() else {
         for (entity, _, _) in &mutations {
-            pages.commands.entity(entity).despawn();
+            commands.entity(entity).despawn();
         }
         return;
     };
@@ -183,27 +211,23 @@ fn drain_mutations(
                 }
                 Err(error) => (false, error.clone()),
             };
-            let context = ToolOperationContext {
-                operation_id: 0,
-                target: mutation.target,
-                generation: mutation.generation,
-                operation: ToolOperationKey::new(
-                    ToolProvider::new("mcp"),
-                    mutation.kind,
-                    mutation.id.clone(),
-                ),
-                registry: mutation.registry,
-                store: mutation.store.clone(),
-            };
-            pages.complete(
-                mutation.target,
-                &context,
-                ToolOperationNotice {
-                    operation: context.operation.clone(),
+            if let Ok(mut page) = states.get_mut(mutation.target)
+                && page.generation == mutation.generation
+                && page.source.as_ref().is_some_and(|(source, captured)| {
+                    *source == mutation.registry && captured == &mutation.store
+                })
+            {
+                page.notice = Some(ToolOperationNotice {
+                    operation: ToolOperationKey::new(
+                        ToolProvider::new("mcp"),
+                        mutation.kind,
+                        mutation.id.clone(),
+                    ),
                     success,
                     message,
-                },
-            );
+                });
+                page.revision = page.revision.wrapping_add(1).max(1);
+            }
             if refresh && mutation.registry == registry_entity && &mutation.store == store {
                 state.dirty = true;
                 state.generation = state.generation.wrapping_add(1);
@@ -218,6 +242,6 @@ fn drain_mutations(
                 wake.0.wake_by_ref();
             }
         }
-        pages.commands.entity(entity).despawn();
+        commands.entity(entity).despawn();
     }
 }

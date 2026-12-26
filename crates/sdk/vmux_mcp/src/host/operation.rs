@@ -60,8 +60,9 @@ impl Plugin for OperationHostPlugin {
 fn request<R>(
     trigger: On<UiEvent<R>>,
     mut registries: Query<(Entity, &ToolStore, &mut OperationRequestSequence), With<ToolRegistry>>,
-    mut pages: crate::presentation::PageStates,
+    mut states: Query<&mut ToolPageState>,
     metadata: Query<&PageMetadata>,
+    mut commands: Commands,
 ) where
     R: Clone + Send + Sync + 'static,
     ToolOperationKey: From<R>,
@@ -80,23 +81,35 @@ fn request<R>(
     let operation = ToolOperationKey::from(request.clone());
     let operation_id = sequence.0;
     sequence.0 = sequence.0.wrapping_add(1);
-    let generation = match pages.states.get_mut(target) {
+    let generation = match states.get_mut(target) {
         Ok(mut page) => {
-            crate::presentation::PageStates::bind_state(&mut page, registry, store, operation_id);
-            crate::presentation::PageStates::navigate_state(&mut page, &route);
-            let generation = page.generation;
-            pages.begin(target);
-            generation
+            if !page
+                .source
+                .as_ref()
+                .is_some_and(|(source, captured)| *source == registry && captured == store)
+            {
+                page.source = Some((registry, store.clone()));
+                page.generation = operation_id;
+            }
+            if page.route != route.id() {
+                page.route = route.id().to_string();
+                page.selected = None;
+                page.confirm_extension = None;
+            }
+            page.notice = None;
+            page.revision = page.revision.wrapping_add(1).max(1);
+            page.generation
         }
         Err(_) => {
             let mut page = ToolPageState::new(operation_id);
-            crate::presentation::PageStates::bind_state(&mut page, registry, store, operation_id);
-            crate::presentation::PageStates::navigate_state(&mut page, &route);
-            pages.commands.entity(target).insert(page);
+            page.source = Some((registry, store.clone()));
+            page.route = route.id().to_string();
+            page.revision = page.revision.wrapping_add(1).max(1);
+            commands.entity(target).insert(page);
             operation_id
         }
     };
-    pages.commands.spawn((
+    commands.spawn((
         PendingToolOperation,
         ToolOperationContext {
             operation_id,
@@ -226,23 +239,28 @@ fn drain_succeeded(
         With<ToolOperationFinished>,
     >,
     mut registry: Query<(Entity, &ToolStore, &mut ToolRegistry)>,
-    mut pages: crate::presentation::PageStates,
+    mut states: Query<&mut ToolPageState>,
     mut changed: MessageWriter<ToolInventoryChanged>,
     wake: Option<Res<vmux_ecs::JobWake>>,
+    mut commands: Commands,
 ) {
     let Ok((registry, store, mut state)) = registry.single_mut() else {
         return;
     };
     for (entity, operation, completion, published) in &operations {
-        pages.complete(
-            operation.target,
-            operation,
-            ToolOperationNotice {
+        if let Ok(mut page) = states.get_mut(operation.target)
+            && page.generation == operation.generation
+            && page.source.as_ref().is_some_and(|(source, captured)| {
+                *source == operation.registry && captured == &operation.store
+            })
+        {
+            page.notice = Some(ToolOperationNotice {
                 operation: operation.operation.clone(),
                 success: true,
                 message: completion.0.clone(),
-            },
-        );
+            });
+            page.revision = page.revision.wrapping_add(1).max(1);
+        }
         if !published && operation.registry == registry && &operation.store == store {
             state.dirty = true;
             state.generation = state.generation.wrapping_add(1);
@@ -251,10 +269,7 @@ fn drain_succeeded(
                 wake.0.wake_by_ref();
             }
         }
-        pages
-            .commands
-            .entity(entity)
-            .remove::<ToolOperationContext>();
+        commands.entity(entity).remove::<ToolOperationContext>();
     }
 }
 
@@ -263,36 +278,45 @@ fn drain_failed(
         (Entity, &ToolOperationContext, &ToolOperationFailed),
         With<ToolOperationFinished>,
     >,
-    mut pages: crate::presentation::PageStates,
+    mut states: Query<&mut ToolPageState>,
+    mut commands: Commands,
 ) {
     for (entity, operation, failure) in &operations {
-        pages.complete(
-            operation.target,
-            operation,
-            ToolOperationNotice {
+        if let Ok(mut page) = states.get_mut(operation.target)
+            && page.generation == operation.generation
+            && page.source.as_ref().is_some_and(|(source, captured)| {
+                *source == operation.registry && captured == &operation.store
+            })
+        {
+            page.notice = Some(ToolOperationNotice {
                 operation: operation.operation.clone(),
                 success: false,
                 message: failure.0.clone(),
-            },
-        );
-        pages
-            .commands
-            .entity(entity)
-            .remove::<ToolOperationContext>();
+            });
+            page.revision = page.revision.wrapping_add(1).max(1);
+        }
+        commands.entity(entity).remove::<ToolOperationContext>();
     }
 }
 
 fn drain_canceled(
     operations: Query<(Entity, &ToolOperationContext, &OperationState)>,
-    mut pages: crate::presentation::PageStates,
+    mut states: Query<&mut ToolPageState>,
+    mut commands: Commands,
 ) {
     for (entity, operation, state) in &operations {
         if *state != OperationState::Canceled {
             continue;
         }
-        pages.canceled(operation.target, operation);
-        pages
-            .commands
+        if let Ok(mut page) = states.get_mut(operation.target)
+            && page.generation == operation.generation
+            && page.source.as_ref().is_some_and(|(source, captured)| {
+                *source == operation.registry && captured == &operation.store
+            })
+        {
+            page.revision = page.revision.wrapping_add(1).max(1);
+        }
+        commands
             .entity(entity)
             .remove::<(ToolOperationContext, PendingToolOperation)>();
     }

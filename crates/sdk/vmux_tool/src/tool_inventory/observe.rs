@@ -127,11 +127,19 @@ fn drain(
         (Entity, &OperationState),
         (With<crate::observation::Observation>, Without<Observed>),
     >,
-    native: crate::observation::InFlight,
+    native: Query<&OperationTarget>,
+    owners: Query<&EntityTarget<crate::observation::Observation>>,
     mut commands: Commands,
 ) {
     for (entity, state) in &observations {
-        if *state == OperationState::Canceled && !native.pending(entity) {
+        let pending = native.iter().any(|target| {
+            let owner = target.entity();
+            owner == entity
+                || owners
+                    .get(owner)
+                    .is_ok_and(|o| vmux_ecs::EntityTargetOps(*o).entity() == entity)
+        });
+        if *state == OperationState::Canceled && !pending {
             commands.entity(entity).insert(Observed);
         }
     }

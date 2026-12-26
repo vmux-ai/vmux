@@ -1,4 +1,3 @@
-use bevy::ecs::system::SystemParam;
 use bevy::prelude::*;
 use bevy::prelude::{ChildOf, Commands, Entity, On, Query, With};
 use vmux_api::command_bar::{CommandBarResultItem, OpenRequest};
@@ -295,9 +294,17 @@ struct McpContribution(String);
 #[derive(Component)]
 struct McpCommandBar(String);
 
-fn query(trigger: On<CommandBarQueryChanged>, mut results: McpResults) {
+fn query(
+    trigger: On<CommandBarQueryChanged>,
+    existing: Query<(Entity, &ChildOf), With<McpContribution>>,
+    mut commands: Commands,
+) {
     let event = trigger.event();
-    results.clear(event.target);
+    for (entity, parent) in &existing {
+        if parent.parent() == event.target {
+            commands.entity(entity).despawn();
+        }
+    }
     let trimmed = event.query.trim();
     let filter = trimmed
         .strip_prefix("/connectors")
@@ -313,17 +320,13 @@ fn query(trigger: On<CommandBarQueryChanged>, mut results: McpResults) {
             }
         });
     let Some(filter) = filter else {
-        results
-            .commands
-            .entity(event.target)
-            .remove::<McpCommandBar>();
+        commands.entity(event.target).remove::<McpCommandBar>();
         return;
     };
-    results
-        .commands
+    commands
         .entity(event.target)
         .insert(McpCommandBar(filter.to_string()));
-    results.commands.trigger(McpSnapshotRequest {
+    commands.trigger(McpSnapshotRequest {
         target: event.target,
     });
 }
@@ -331,14 +334,19 @@ fn query(trigger: On<CommandBarQueryChanged>, mut results: McpResults) {
 fn receive(
     trigger: On<McpServersSnapshot>,
     active: Query<&McpCommandBar>,
-    mut results: McpResults,
+    existing: Query<(Entity, &ChildOf), With<McpContribution>>,
+    mut commands: Commands,
 ) {
     let snapshot = trigger.event();
     let target = snapshot.target;
     let Ok(active) = active.get(target) else {
         return;
     };
-    results.clear(target);
+    for (entity, parent) in &existing {
+        if parent.parent() == target {
+            commands.entity(entity).despawn();
+        }
+    }
     let filter = active.0.to_ascii_lowercase();
     for (rank, server) in snapshot
         .servers
@@ -351,7 +359,7 @@ fn receive(
         })
         .enumerate()
     {
-        results.commands.spawn((
+        commands.spawn((
             Name::new(format!("MCP command-bar row: {}", server.id)),
             CommandBarContribution {
                 row: CommandBarResultItem {
@@ -389,20 +397,4 @@ fn activate(
             id: contribution.0.clone(),
         },
     });
-}
-
-#[derive(SystemParam)]
-struct McpResults<'w, 's> {
-    existing: Query<'w, 's, (Entity, &'static ChildOf), With<McpContribution>>,
-    commands: Commands<'w, 's>,
-}
-
-impl McpResults<'_, '_> {
-    fn clear(&mut self, target: Entity) {
-        for (entity, parent) in &self.existing {
-            if parent.parent() == target {
-                self.commands.entity(entity).despawn();
-            }
-        }
-    }
 }

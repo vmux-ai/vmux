@@ -15,9 +15,8 @@ use vmux_ecs::ui::UiIpcReady;
 use vmux_ecs::{UiState, UiStateWrite};
 use vmux_feature::settings::SettingsSaveRequest;
 
-use crate::settings::{SpaceConfigRead, SpaceConfigWrite};
+use crate::settings::{SpaceConfig, SpaceConfigRead, SpaceKey};
 
-use super::super::identity::SpaceIdentity;
 use super::super::spaces::{SpaceSelection, Spaces, SpacesPageSnapshot};
 use super::{SpaceListRow, SpaceWindow};
 use crate::event::{
@@ -67,13 +66,27 @@ fn reset_sent(
     commands.entity(entity).remove::<SpacesListSent>();
 }
 
+const PLANETS: &[&str] = &[
+    "mercury", "venus", "earth", "mars", "jupiter", "saturn", "uranus", "neptune", "ceres",
+    "pluto", "haumea", "makemake", "eris",
+];
+
 fn open_form(
     trigger: On<vmux_ecs::UiEvent<SpaceFormOpenRequest>>,
-    identity: SpaceIdentity,
+    names: Query<&Name, With<Space>>,
     mut commands: Commands,
 ) {
     let suggestion = if trigger.event().payload.space_id.is_none() {
-        identity.suggested(&[])
+        let start = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map(|duration| duration.subsec_nanos() as usize)
+            .unwrap_or_default()
+            % PLANETS.len();
+        (0..PLANETS.len())
+            .map(|offset| PLANETS[(start + offset) % PLANETS.len()].to_string())
+            .chain((2usize..).map(|suffix| format!("{}-{suffix}", PLANETS[start])))
+            .find(|candidate| !names.iter().any(|existing| existing.as_str() == candidate))
+            .unwrap_or_default()
     } else {
         String::new()
     };
@@ -117,14 +130,27 @@ fn edit_form(
 
 fn regenerate_form(
     trigger: On<vmux_ecs::UiEvent<SpaceFormRegenerateRequest>>,
-    identity: SpaceIdentity,
+    names: Query<&Name, With<Space>>,
     mut forms: Query<&mut SpaceForm>,
     mut commands: Commands,
 ) {
     let Ok(mut form) = forms.get_mut(trigger.event().page) else {
         return;
     };
-    let suggestion = identity.suggested(&[&form.0.draft, &form.0.suggestion]);
+    let start = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|duration| duration.subsec_nanos() as usize)
+        .unwrap_or_default()
+        % PLANETS.len();
+    let suggestion = (0..PLANETS.len())
+        .map(|offset| PLANETS[(start + offset) % PLANETS.len()].to_string())
+        .chain((2usize..).map(|suffix| format!("{}-{suffix}", PLANETS[start])))
+        .find(|candidate| {
+            candidate != &form.0.draft
+                && candidate != &form.0.suggestion
+                && !names.iter().any(|existing| existing.as_str() == candidate)
+        })
+        .unwrap_or_default();
     form.0.draft.clone_from(&suggestion);
     form.0.suggestion = suggestion;
     commands
@@ -302,7 +328,8 @@ fn project_activate(
     space_of_pane: SpaceOfPane,
     scope: WindowScope,
     spaces: Query<&SpaceId, With<Space>>,
-    mut settings: SpaceConfigWrite,
+    mut config: Option<ResMut<SpaceConfig>>,
+    mut saves: MessageWriter<SettingsSaveRequest>,
 ) {
     let webview = trigger.event().page;
     let pane_id = trigger.event().payload.pane_id;
@@ -323,8 +350,29 @@ fn project_activate(
     let Some(space_id) = space.and_then(|space| spaces.get(space).ok()) else {
         return;
     };
-    if settings.activate_space_project(&space_id.0, trigger.event().payload.path.trim()) {
-        settings.saves.write(SettingsSaveRequest);
+    let Some(config) = config.as_mut() else {
+        return;
+    };
+    let inner = config.bypass_change_detection();
+    let path = trigger.event().payload.path.trim();
+    let Some(key) = SpaceKey(space_id.0.clone()).find_key(&inner.spaces) else {
+        return;
+    };
+    let Some(overrides) = inner.spaces.get_mut(&key) else {
+        return;
+    };
+    let Some(in_use) = overrides
+        .projects
+        .iter()
+        .find(|p| p.in_use() == path || p.path == path)
+        .map(|p| p.in_use().to_string())
+    else {
+        return;
+    };
+    if overrides.active_project.as_deref() != Some(in_use.as_str()) {
+        overrides.active_project = Some(in_use);
+        config.set_changed();
+        saves.write(SettingsSaveRequest);
     }
 }
 
@@ -333,7 +381,8 @@ fn project_forget(
     active: FocusedSpace,
     scope: WindowScope,
     spaces: Query<&SpaceId, With<Space>>,
-    mut settings: SpaceConfigWrite,
+    mut config: Option<ResMut<SpaceConfig>>,
+    mut saves: MessageWriter<SettingsSaveRequest>,
 ) {
     let webview = trigger.event().page;
     let space = if webview == Entity::PLACEHOLDER {
@@ -344,8 +393,17 @@ fn project_forget(
     let Some(space_id) = space.and_then(|space| spaces.get(space).ok()) else {
         return;
     };
-    if settings.forget_space_project(&space_id.0, trigger.event().payload.path.trim()) {
-        settings.saves.write(SettingsSaveRequest);
+    let Some(config) = config.as_mut() else {
+        return;
+    };
+    let inner = config.bypass_change_detection();
+    let changed = SpaceKey(space_id.0.clone())
+        .find_key(&inner.spaces)
+        .and_then(|key| inner.spaces.get_mut(&key))
+        .is_some_and(|overrides| overrides.forget_project(trigger.event().payload.path.trim()));
+    if changed {
+        config.set_changed();
+        saves.write(SettingsSaveRequest);
     }
 }
 

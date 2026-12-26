@@ -8,8 +8,7 @@ use super::super::method::{
     ExtensionApiSet, ExtensionMethodPlugin, ExtensionRequest, ExtensionResponse,
 };
 use super::super::model::{ExtensionModel, ExtensionWindowSnapshot};
-use super::read::WindowRead;
-use super::resolve::WindowLookup;
+use super::read::{ReadWindowResponse, WindowRead};
 use super::{FALLBACK_HOST_WINDOW_ID, LastFocusedExtensionWindow, WindowQueryOptions};
 
 pub(super) struct ListPlugin;
@@ -23,9 +22,7 @@ impl Plugin for ListPlugin {
         .add_systems(
             Update,
             (
-                get_last_focused
-                    .pipe(apply_responses)
-                    .run_if(any_with_component::<GetLastFocusedMethod>),
+                get_last_focused.run_if(any_with_component::<GetLastFocusedMethod>),
                 get_all
                     .pipe(apply_responses)
                     .run_if(any_with_component::<GetAllMethod>),
@@ -52,14 +49,13 @@ fn get_last_focused(
     >,
     model: Single<&ExtensionModel>,
     last_focused: Single<&LastFocusedExtensionWindow>,
-    mut reader: WindowRead,
-) -> Vec<(Entity, Result<Value, crate::protocol::ExtensionApiError>)> {
-    let mut outcomes = Vec::new();
+    reader: WindowRead,
+    mut commands: Commands,
+) {
     for (entity, pending, method) in &requests {
         let caller_id = pending.request.caller_context.extension_id();
         let own_focused = || {
             reader
-                .lookup
                 .windows
                 .iter()
                 .filter(|(_, _, snapshot, _, owner, ..)| {
@@ -70,21 +66,23 @@ fn get_last_focused(
         };
         let id = last_focused
             .0
-            .filter(|id| reader.lookup.contains_id_for(*id, caller_id, &model))
+            .filter(|id| {
+                reader.windows.iter().any(|(_, wid, _, _, owner, ..)| {
+                    wid.0 == *id && owner.is_some_and(|owner| owner.0 == caller_id)
+                }) || model.windows.iter().any(|window| window.id == *id)
+            })
             .or_else(own_focused)
-            .or_else(|| WindowLookup::focused_host_id(&model))
+            .or_else(|| model.windows.iter().find(|w| w.focused).map(|w| w.id))
             .or_else(|| model.windows.first().map(|window| window.id))
             .unwrap_or(FALLBACK_HOST_WINDOW_ID);
-        let result = reader.value_by_id(
+        commands.queue(ReadWindowResponse {
+            entity,
             id,
-            Some(&method.0),
-            &model,
-            &pending.request,
-            &pending.authorization,
-        );
-        outcomes.push((entity, result));
+            options: Some(method.0.clone()),
+            request: pending.request.clone(),
+            authorization: pending.authorization.clone(),
+        });
     }
-    outcomes
 }
 
 fn get_all(
@@ -97,7 +95,6 @@ fn get_all(
         let options = &method.0;
         let caller_id = pending.request.caller_context.extension_id();
         let mut ordered: Vec<_> = reader
-            .lookup
             .windows
             .iter()
             .filter(|(_, _, _, _, owner, ..)| owner.is_some_and(|owner| owner.0 == caller_id))
@@ -109,7 +106,7 @@ fn get_all(
         let mut virtual_values = Vec::new();
         for (_, window_entity) in ordered {
             let Ok((_, wid, snapshot, urls, _, host, popup_url)) =
-                reader.lookup.windows.get(window_entity)
+                reader.windows.get(window_entity)
             else {
                 continue;
             };

@@ -10,7 +10,7 @@ use super::super::model::{
     ExtensionModel, ExtensionModelEvent, ExtensionWindowId, ExtensionWindowSnapshot,
     VirtualWindowModelEvent,
 };
-use super::resolve::WindowLookup;
+use super::read::WindowRead;
 use super::{
     LastFocusedExtensionWindow, UpdateHostWindowRequest, VirtualExtensionWindow,
     VirtualWindowOwner, VirtualWindowSnapshot, VirtualWindowTabs, WINDOW_ID_NONE, WindowUpdateInfo,
@@ -94,7 +94,11 @@ impl<'a>
         if patch.focused == Some(false) && was_focused {
             snapshot.focused = false;
             after.focused = false;
-            let fallback = WindowLookup::focused_host_id(model).unwrap_or(WINDOW_ID_NONE);
+            let fallback = model
+                .windows
+                .iter()
+                .find(|w| w.focused)
+                .map_or(WINDOW_ID_NONE, |w| w.id);
             fallback_focus = Some(fallback);
             events.retain(|event| !matches!(event, ExtensionModelEvent::WindowFocusChanged { .. }));
             events.push(ExtensionModelEvent::WindowFocusChanged {
@@ -173,7 +177,7 @@ fn update(
     model: Single<&ExtensionModel>,
     mut last_focused: Single<&mut LastFocusedExtensionWindow>,
     mut windows: ParamSet<(
-        WindowLookup,
+        WindowRead,
         Query<
             (
                 Entity,

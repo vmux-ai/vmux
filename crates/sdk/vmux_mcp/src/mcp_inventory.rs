@@ -444,9 +444,28 @@ mod tests {
             );
             std::thread::sleep(std::time::Duration::from_millis(2));
         }
-        let mut view =
-            bevy::ecs::system::SystemState::<vmux_tool::catalog::Inventory>::new(app.world_mut());
-        let snapshot = view.get(app.world()).unwrap().snapshot(registry).unwrap();
+        let mut query = app
+            .world_mut()
+            .query_filtered::<vmux_tool::catalog::ItemData, With<vmux_tool::catalog::Item>>();
+        let collected: Vec<(u32, vmux_tool::state::ToolItem)> = query
+            .iter(app.world())
+            .filter(|row| row.11.parent() == registry)
+            .map(
+                |(_, p, id, name, order, version, icon, detail, status, ops, managed, _)| {
+                    (
+                        order.0,
+                        vmux_tool::state::ToolItem::from((
+                            p, id, name, version, icon, detail, status, ops, managed,
+                        )),
+                    )
+                },
+            )
+            .collect();
+        let catalog = app
+            .world()
+            .get::<vmux_tool::catalog::Catalog>(registry)
+            .unwrap();
+        let snapshot = vmux_tool::state::ToolsSnapshot::from((catalog, collected.as_slice()));
         let items = &snapshot.categories[0].items;
         assert_eq!(
             items

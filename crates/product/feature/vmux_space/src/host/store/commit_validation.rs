@@ -7,12 +7,12 @@ use bevy_ecs::resource::IsResource;
 use bevy_ecs::system::SystemParam;
 use bevy_world_serialization::WorldFilter;
 use moonshine_save::prelude::Save;
-use vmux_ecs::EntityTarget;
 use vmux_ecs::profile::{ActiveProfile, ActiveProfileQuery};
 use vmux_ecs::store::{
     AutoSave, Phase, State, StorePath, WorkspaceCommitRequest, WorkspaceRestore, WorkspaceStore,
     WorkspaceStored,
 };
+use vmux_ecs::{EntityTarget, OperationState};
 
 use super::commit::Commit;
 use super::persistence::SaveAdmission;
@@ -59,9 +59,20 @@ pub(super) struct CommitAdmission<'w, 's> {
         ),
     >,
     profiles: Query<'w, 's, ActiveProfileQuery>,
+    requesters: Query<'w, 's, Option<&'static OperationState>>,
 }
 
 impl CommitAdmission<'_, '_> {
+    pub(super) fn requester_active(&self, requester: Entity) -> Result<(), String> {
+        match self.requesters.get(requester) {
+            Err(_) => Err("Workspace commit requester is absent".to_string()),
+            Ok(Some(OperationState::Canceled | OperationState::Failed)) => {
+                Err("Workspace commit requester is canceled".to_string())
+            }
+            Ok(_) => Ok(()),
+        }
+    }
+
     pub(super) fn source(&mut self, request: &WorkspaceCommitRequest) -> Result<Entity, String> {
         let current = self.profiles.single().ok();
         if !current.is_some_and(|profile| {

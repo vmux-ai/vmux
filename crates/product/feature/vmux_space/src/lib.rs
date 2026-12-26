@@ -13,7 +13,7 @@ pub use settings::{
     KnownProject, KnownProjectCheckout, KnownProjectId, KnownProjectLabel, KnownProjectOrder,
     KnownProjectPath, RememberSpaceProject, RenameKnownProject, SpaceActiveProject,
     SpaceBindingCheckout, SpaceBindingOrder, SpaceBindingProject, SpaceBindingTarget, SpaceConfig,
-    SpaceConfigRead, SpaceConfigWrite, SpaceKey, SpaceOverrides, SpaceProject, SpaceProjectBinding,
+    SpaceConfigRead, SpaceKey, SpaceOverrides, SpaceProject, SpaceProjectBinding,
     SpaceProjectRecord, SpaceSetting, SpaceSettingKey, SpaceSettings, SpaceSettingsPolicyPlugin,
     SpaceSettingsPolicySet, SpaceStartupUrl, StartupDir,
 };

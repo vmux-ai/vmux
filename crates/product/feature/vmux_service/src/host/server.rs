@@ -1,6 +1,5 @@
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
-use bevy_ecs::system::SystemParam;
 use std::future::IntoFuture;
 use std::sync::Arc;
 use std::time::Instant;
@@ -51,26 +50,15 @@ struct Shutdown(mpsc::Sender<()>);
 #[derive(Component)]
 pub(super) struct Client;
 
-type DaemonState<'w, 's> = Single<
-    'w,
-    's,
-    (
-        Entity,
-        &'static Executor,
-        &'static Wake,
-        &'static ProcessRuntimeHandle,
-        &'static Protocols,
-        &'static Shutdown,
-        &'static StartedAt,
-    ),
+type ReadyDaemon = (
     With<Daemon>,
->;
-
-#[derive(SystemParam)]
-struct DaemonRuntime<'w, 's> {
-    state: DaemonState<'w, 's>,
-    inbox: Single<'w, 's, &'static mut ConnectionInbox, With<Daemon>>,
-}
+    With<Executor>,
+    With<Wake>,
+    With<ProcessRuntimeHandle>,
+    With<Protocols>,
+    With<Shutdown>,
+    With<StartedAt>,
+);
 
 impl Plugin for ServiceDaemonPlugin {
     fn build(&self, app: &mut App) {
@@ -160,13 +148,14 @@ fn start(
 }
 
 fn start_clients(
-    mut runtime: DaemonRuntime,
+    mut daemon: Single<(Entity, &mut ConnectionInbox), ReadyDaemon>,
     policies: Query<&TrustedDesktop>,
     mut commands: Commands,
 ) {
-    let (root, _, _, _, _, _, _) = *runtime.state;
+    let (root, inbox) = &mut *daemon;
+    let root = *root;
     let policy = policies.get(root).ok();
-    while let Ok(stream) = runtime.inbox.0.try_recv() {
+    while let Ok(stream) = inbox.0.try_recv() {
         let requirement = policy.and_then(|policy| policy.requirement.as_ref());
         let peer = match LocalPeer::inspect(&stream, requirement) {
             Ok(peer) => peer,

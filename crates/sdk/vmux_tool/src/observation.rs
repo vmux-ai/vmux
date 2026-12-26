@@ -108,29 +108,6 @@ impl ObservedPackage {
     }
 }
 
-#[derive(bevy_ecs::system::SystemParam)]
-pub struct InFlight<'w, 's> {
-    native: Query<'w, 's, &'static vmux_ecs::OperationTarget>,
-    owners: Query<'w, 's, &'static vmux_ecs::EntityTarget<Observation>>,
-}
-
-impl InFlight<'_, '_> {
-    pub fn pending(&self, observation: Entity) -> bool {
-        for target in &self.native {
-            let owner = target.entity();
-            if owner == observation
-                || self
-                    .owners
-                    .get(owner)
-                    .is_ok_and(|owner| vmux_ecs::EntityTargetOps(*owner).entity() == observation)
-            {
-                return true;
-            }
-        }
-        false
-    }
-}
-
 impl From<(ToolStatus, bool, bool)> for Operations {
     fn from((status, managed, removable): (ToolStatus, bool, bool)) -> Self {
         let mut operations = Vec::new();

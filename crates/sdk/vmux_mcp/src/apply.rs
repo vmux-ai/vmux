@@ -2,9 +2,9 @@ use bevy::prelude::*;
 use vmux_ecs::{OperationBundle, OperationRetained, OperationState, OperationTarget, Order};
 
 use crate::dotfiles::{AppliedEnabledDotfiles, ApplyEnabledDotfiles};
-use vmux_tool::catalog::Inventory;
+use vmux_tool::catalog::{Catalog, Item, ItemData};
 use vmux_tool::observation::PackageProvider;
-use vmux_tool::state::{ToolApplyRequest, ToolInstallRequest, ToolStatus};
+use vmux_tool::state::{ToolApplyRequest, ToolInstallRequest, ToolItem, ToolStatus, ToolsSnapshot};
 use vmux_tool::tool_inventory::Registry;
 use vmux_tool::{
     ExternalToolOperation, ToolOperationFailed, ToolOperationFinished, ToolOperationRequest,
@@ -68,22 +68,32 @@ fn route(
             Without<ToolOperationFinished>,
         ),
     >,
-    registries: Query<Entity, With<Registry>>,
+    registries: Query<(Entity, &Catalog), With<Registry>>,
     stores: Query<&ToolStore>,
     providers: Query<(Entity, &ToolProviderId), With<PackageProvider>>,
-    inventory: Inventory,
+    items: Query<ItemData, With<Item>>,
     wake: Option<Res<vmux_ecs::JobWake>>,
     mut commands: Commands,
 ) {
-    let Ok(registry) = registries.single() else {
+    let Ok((registry, catalog)) = registries.single() else {
         return;
     };
-    let Some(snapshot) = inventory.snapshot(registry) else {
-        return;
-    };
-    if !snapshot.loaded {
+    if !catalog.loaded {
         return;
     }
+    let collected: Vec<(u32, ToolItem)> = items
+        .iter()
+        .filter(|row| row.11.parent() == registry)
+        .map(
+            |(_, p, id, name, order, version, icon, detail, status, ops, managed, _)| {
+                (
+                    order.0,
+                    ToolItem::from((p, id, name, version, icon, detail, status, ops, managed)),
+                )
+            },
+        )
+        .collect();
+    let snapshot = ToolsSnapshot::from((catalog, collected.as_slice()));
     for (entity, target, state, retained) in &requests {
         if !matches!(state, OperationState::Pending | OperationState::Running) {
             continue;

@@ -67,7 +67,11 @@ fn accept(
     let Ok((registry, store)) = stores.single() else {
         return;
     };
-    if !crate::presentation::PageStates::is_bound(state, registry, store) {
+    if !state
+        .source
+        .as_ref()
+        .is_some_and(|(source, captured)| *source == registry && captured == store)
+    {
         return;
     }
     let path = PathBuf::from(trigger.event().payload.path.trim());
@@ -113,7 +117,9 @@ fn cancel(
     for (entity, work) in &work {
         let valid = pages.get(work.page).is_ok_and(|(state, metadata)| {
             state.generation == work.generation
-                && crate::presentation::PageStates::is_bound(state, work.registry, &work.store)
+                && state.source.as_ref().is_some_and(|(source, captured)| {
+                    *source == work.registry && captured == &work.store
+                })
                 && ToolRoute::parse(&metadata.url).is_some()
         }) && stores.get(work.registry).ok() == Some(&work.store);
         if !valid {
@@ -143,7 +149,9 @@ fn finish(
         }
         let valid = pages.get(work.page).is_ok_and(|(state, metadata)| {
             state.generation == work.generation
-                && crate::presentation::PageStates::is_bound(state, work.registry, &work.store)
+                && state.source.as_ref().is_some_and(|(source, captured)| {
+                    *source == work.registry && captured == &work.store
+                })
                 && ToolRoute::parse(&metadata.url).is_some()
         }) && stores.get(work.registry).ok() == Some(&work.store);
         if *state == OperationState::Running && valid {

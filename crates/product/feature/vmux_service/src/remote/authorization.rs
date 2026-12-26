@@ -3,7 +3,6 @@ use std::path::PathBuf;
 
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
-use bevy_ecs::system::SystemParam;
 use vmux_ecs::{Generation, GenerationPlugin};
 use vmux_transport::DeviceId;
 
@@ -104,63 +103,6 @@ struct DeviceTokenHash(TokenHash);
 #[derive(Component, Clone, Copy, Debug, Eq, PartialEq)]
 struct AuthorizedAt(i64);
 
-#[derive(SystemParam)]
-struct AuthorizedDevices<'w, 's> {
-    devices: Query<
-        'w,
-        's,
-        (
-            Entity,
-            &'static ChildOf,
-            &'static AuthorizedDeviceId,
-            &'static mut DeviceTokenHash,
-            &'static mut AuthorizedAt,
-        ),
-        With<AuthorizedDeviceEntity>,
-    >,
-    commands: Commands<'w, 's>,
-}
-
-impl AuthorizedDevices<'_, '_> {
-    fn matches(&self, authority: Entity, client_id: &DeviceId, token: &str) -> bool {
-        self.devices.iter().any(|(_, parent, id, hash, _)| {
-            parent.parent() == authority && id.0 == *client_id && hash.0.matches(token)
-        })
-    }
-
-    fn reconcile(&mut self, authority: Entity, stored_devices: Vec<StoredDevice>) {
-        let mut incoming: HashMap<DeviceId, StoredDevice> =
-            HashMap::with_capacity(stored_devices.len());
-        for device in stored_devices {
-            incoming.insert(device.id.clone(), device);
-        }
-        for (entity, parent, id, mut hash, mut authorized_at) in &mut self.devices {
-            if parent.parent() != authority {
-                continue;
-            }
-            if let Some(updated) = incoming.remove(&id.0) {
-                if hash.0 != updated.token_hash {
-                    hash.0 = updated.token_hash;
-                }
-                if authorized_at.0 != updated.authorized_at_unix {
-                    authorized_at.0 = updated.authorized_at_unix;
-                }
-            } else {
-                self.commands.entity(entity).despawn();
-            }
-        }
-        for device in incoming.into_values() {
-            self.commands.spawn((
-                AuthorizedDeviceEntity,
-                AuthorizedDeviceId(device.id),
-                DeviceTokenHash(device.token_hash),
-                AuthorizedAt(device.authorized_at_unix),
-                ChildOf(authority),
-            ));
-        }
-    }
-}
-
 fn sync_authority(
     mut authorities: Query<(
         Entity,
@@ -168,10 +110,20 @@ fn sync_authority(
         &mut Generation<AuthorizationAuthority>,
         &mut PairingCredential,
     )>,
-    mut devices: AuthorizedDevices,
+    mut devices: Query<
+        (
+            Entity,
+            &ChildOf,
+            &AuthorizedDeviceId,
+            &mut DeviceTokenHash,
+            &mut AuthorizedAt,
+        ),
+        With<AuthorizedDeviceEntity>,
+    >,
     pending_auth: Query<(), With<AuthenticateDevice>>,
     pending_pair: Query<(), With<PairDevice>>,
     pending_reval: Query<(), With<RevalidateAuthorization>>,
+    mut commands: Commands,
 ) {
     let has_pending =
         !pending_auth.is_empty() || !pending_pair.is_empty() || !pending_reval.is_empty();
@@ -213,20 +165,44 @@ fn sync_authority(
         };
         let (fingerprint, stored) = loaded;
         pairing.0 = stored.pairing_token;
-        devices.reconcile(authority_entity, stored.devices);
+        let mut incoming: HashMap<DeviceId, StoredDevice> = stored
+            .devices
+            .into_iter()
+            .map(|device| (device.id.clone(), device))
+            .collect();
+        for (entity, parent, id, mut hash, mut authorized_at) in &mut devices {
+            if parent.parent() != authority_entity {
+                continue;
+            }
+            if let Some(updated) = incoming.remove(&id.0) {
+                if hash.0 != updated.token_hash {
+                    hash.0 = updated.token_hash;
+                }
+                if authorized_at.0 != updated.authorized_at_unix {
+                    authorized_at.0 = updated.authorized_at_unix;
+                }
+            } else {
+                commands.entity(entity).despawn();
+            }
+        }
+        for device in incoming.into_values() {
+            commands.spawn((
+                AuthorizedDeviceEntity,
+                AuthorizedDeviceId(device.id),
+                DeviceTokenHash(device.token_hash),
+                AuthorizedAt(device.authorized_at_unix),
+                ChildOf(authority_entity),
+            ));
+        }
         authority.disk_fingerprint = Some(fingerprint);
         authority.initialized = true;
-        {
-            let g = &mut generation;
-            g.value = g.value.saturating_add(1);
-            g.value
-        };
+        generation.value = generation.value.saturating_add(1);
     }
 }
 
 fn process_authentications(
     authority: Single<(Entity, &AuthorizationAuthority)>,
-    devices: AuthorizedDevices,
+    devices: Query<(&ChildOf, &AuthorizedDeviceId, &DeviceTokenHash), With<AuthorizedDeviceEntity>>,
     mut device_auths: Query<(Entity, &mut AuthenticateDevice)>,
     mut commands: Commands,
 ) {
@@ -235,9 +211,12 @@ fn process_authentications(
         let outcome = if let Some(error) = &authority.last_sync_error {
             Err(std::io::Error::other(error.clone()))
         } else {
-            Ok(devices
-                .matches(authority_entity, &request.client_id, &request.device_token)
-                .then_some(AuthorizationOutcome::Accepted))
+            let matched = devices.iter().any(|(parent, id, hash)| {
+                parent.parent() == authority_entity
+                    && id.0 == request.client_id
+                    && hash.0.matches(&request.device_token)
+            });
+            Ok(matched.then_some(AuthorizationOutcome::Accepted))
         };
         if let Some(response) = request.response.take() {
             let _ = response.send(outcome);
@@ -253,12 +232,22 @@ fn process_pairings(
         &mut Generation<AuthorizationAuthority>,
         &mut PairingCredential,
     )>,
-    mut devices: AuthorizedDevices,
+    mut devices: Query<
+        (
+            Entity,
+            &ChildOf,
+            &AuthorizedDeviceId,
+            &mut DeviceTokenHash,
+            &mut AuthorizedAt,
+        ),
+        With<AuthorizedDeviceEntity>,
+    >,
     mut pairings: Query<(Entity, &mut PairDevice)>,
     mut commands: Commands,
 ) {
     let (authority_entity, authority, generation, pairing) = &mut *authorities;
     for (request_entity, mut request) in &mut pairings {
+        let mut reconciled: Option<Vec<StoredDevice>> = None;
         let outcome = if let Some(error) = &authority.last_sync_error {
             Err(std::io::Error::other(error.clone()))
         } else if pairing.0.is_empty() || !Token::secure_eq(&request.pairing_token, &pairing.0) {
@@ -295,14 +284,14 @@ fn process_pairings(
             match locked {
                 Err(error) => Err(error),
                 Ok(None) => {
-                    devices.reconcile(*authority_entity, Vec::new());
+                    reconciled = Some(Vec::new());
                     pairing.0.clear();
                     authority.disk_fingerprint = None;
                     generation.value = generation.value.saturating_add(1);
                     Ok(None)
                 }
                 Ok(Some((fingerprint, stored, paired))) => {
-                    devices.reconcile(*authority_entity, stored.devices);
+                    reconciled = Some(stored.devices);
                     pairing.0 = stored.pairing_token;
                     authority.disk_fingerprint = Some(fingerprint);
                     generation.value = generation.value.saturating_add(1);
@@ -310,6 +299,36 @@ fn process_pairings(
                 }
             }
         };
+        if let Some(stored_devices) = reconciled {
+            let mut incoming: HashMap<DeviceId, StoredDevice> = stored_devices
+                .into_iter()
+                .map(|device| (device.id.clone(), device))
+                .collect();
+            for (entity, parent, id, mut hash, mut authorized_at) in &mut devices {
+                if parent.parent() != *authority_entity {
+                    continue;
+                }
+                if let Some(updated) = incoming.remove(&id.0) {
+                    if hash.0 != updated.token_hash {
+                        hash.0 = updated.token_hash;
+                    }
+                    if authorized_at.0 != updated.authorized_at_unix {
+                        authorized_at.0 = updated.authorized_at_unix;
+                    }
+                } else {
+                    commands.entity(entity).despawn();
+                }
+            }
+            for device in incoming.into_values() {
+                commands.spawn((
+                    AuthorizedDeviceEntity,
+                    AuthorizedDeviceId(device.id),
+                    DeviceTokenHash(device.token_hash),
+                    AuthorizedAt(device.authorized_at_unix),
+                    ChildOf(*authority_entity),
+                ));
+            }
+        }
         if let Some(response) = request.response.take() {
             let _ = response.send(outcome);
         }
@@ -319,7 +338,7 @@ fn process_pairings(
 
 fn process_revalidations(
     authority: Single<(Entity, &AuthorizationAuthority)>,
-    devices: AuthorizedDevices,
+    devices: Query<(&ChildOf, &AuthorizedDeviceId, &DeviceTokenHash), With<AuthorizedDeviceEntity>>,
     mut revalidations: Query<(Entity, &mut RevalidateAuthorization)>,
     mut commands: Commands,
 ) {
@@ -328,7 +347,11 @@ fn process_revalidations(
         let outcome = if let Some(error) = &authority.last_sync_error {
             Err(std::io::Error::other(error.clone()))
         } else {
-            Ok(devices.matches(authority_entity, &request.client_id, &request.device_token))
+            Ok(devices.iter().any(|(parent, id, hash)| {
+                parent.parent() == authority_entity
+                    && id.0 == request.client_id
+                    && hash.0.matches(&request.device_token)
+            }))
         };
         if let Some(response) = request.response.take() {
             let _ = response.send(outcome);

@@ -256,13 +256,22 @@ fn commit(
         Has<Observed>,
     )>,
     providers: Query<&ToolProviderId>,
-    native: crate::observation::InFlight,
+    native: Query<&OperationTarget>,
+    owners: Query<&EntityTarget<crate::observation::Observation>>,
     mut registry: Query<(&mut Registry, &ToolStore, &mut ToolsManifest)>,
     mut commands: Commands,
 ) {
     for (entity, scan, target, state, store, manifest, mut snapshot) in &mut scans {
         if pending.iter().any(|(child, parent, _, _, observed)| {
-            parent.parent() == entity && (!observed || native.pending(child))
+            parent.parent() == entity
+                && (!observed
+                    || native.iter().any(|t| {
+                        let owner = t.entity();
+                        owner == child
+                            || owners
+                                .get(owner)
+                                .is_ok_and(|o| vmux_ecs::EntityTargetOps(*o).entity() == child)
+                    }))
         }) {
             continue;
         }

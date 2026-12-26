@@ -16,7 +16,7 @@ use vmux_git::{GitRuntime, GitTask};
 use vmux_project::Registered;
 
 use super::super::plugin::SpaceStartupSyncSet;
-use crate::settings::{SpaceConfig, SpaceConfigWrite, SpaceKey, SpaceProject};
+use crate::settings::{SpaceConfig, SpaceKey, SpaceProject, SpaceProjectRecord};
 
 pub(super) struct ProjectDiscoveryPlugin;
 
@@ -217,10 +217,14 @@ fn remember(
     )>,
     spaces: SpaceHierarchy,
     roots: Single<&RepoRoots>,
-    mut settings: SpaceConfigWrite,
+    mut config: Option<ResMut<SpaceConfig>>,
+    mut saves: MessageWriter<SettingsSaveRequest>,
     mut commands: Commands,
 ) {
-    if bound.is_empty() || settings.config.is_none() {
+    let Some(config) = config.as_mut() else {
+        return;
+    };
+    if bound.is_empty() {
         return;
     }
     for (tab_entity, workspace, worktree, tab) in &bound {
@@ -275,8 +279,10 @@ fn remember(
                 }
             }
         };
-        if settings.remember_space_project(&space_id, project) {
-            settings.saves.write(SettingsSaveRequest);
+        let record = SpaceProjectRecord { space_id, project };
+        if record.remember_into(config.bypass_change_detection()) {
+            config.set_changed();
+            saves.write(SettingsSaveRequest);
         }
     }
 }
@@ -311,7 +317,8 @@ fn finish_repo_root_resolutions(
     worktrees: Query<(), With<TabWorktree>>,
     spaces: SpaceHierarchy,
     mut roots: Single<&mut RepoRoots>,
-    mut settings: SpaceConfigWrite,
+    mut config: Option<ResMut<SpaceConfig>>,
+    mut saves: MessageWriter<SettingsSaveRequest>,
     mut commands: Commands,
 ) {
     for (entity, pending, mut task) in &mut tasks {
@@ -333,15 +340,17 @@ fn finish_repo_root_resolutions(
             && !worktrees.contains(entity)
             && spaces.get(entity) == Some(pending.space);
         if current
-            && settings.config.is_some()
+            && let Some(config) = config.as_mut()
             && let Some(space_id) = spaces.id(pending.space)
         {
             let project = match root {
                 Some(root) => SpaceProject::checked_out(&root, &pending.dir),
                 None => SpaceProject::at(&pending.dir),
             };
-            if settings.remember_space_project(&space_id, project) {
-                settings.saves.write(SettingsSaveRequest);
+            let record = SpaceProjectRecord { space_id, project };
+            if record.remember_into(config.bypass_change_detection()) {
+                config.set_changed();
+                saves.write(SettingsSaveRequest);
             }
         }
         commands

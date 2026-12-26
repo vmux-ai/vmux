@@ -1,7 +1,6 @@
 use bevy::ecs::lifecycle::Remove;
 use std::collections::{BTreeMap, HashMap, HashSet};
 
-use bevy::ecs::system::SystemParam;
 use bevy::prelude::{
     Added, App, Changed, ChildOf, Commands, Component, Entity, EntityEvent, Has,
     IntoScheduleConfigs, Name, On, Or, Plugin, Query, SystemSet, Update, With,
@@ -64,12 +63,12 @@ pub struct Detail(pub String);
 pub struct Status(pub ToolStatus);
 
 #[derive(Component)]
-struct Managed;
+pub struct Managed;
 
 #[derive(Component)]
 pub struct Operations(pub Vec<ToolOperationKind>);
 
-type ItemData = (
+pub type ItemData = (
     Entity,
     &'static ToolProviderId,
     &'static Id,
@@ -84,21 +83,48 @@ type ItemData = (
     &'static ChildOf,
 );
 
-#[derive(SystemParam)]
-pub struct Inventory<'w, 's> {
-    catalogs: Query<'w, 's, &'static Catalog>,
-    items: Query<'w, 's, ItemData, With<Item>>,
+impl
+    From<(
+        &ToolProviderId,
+        &Id,
+        &Name,
+        &Version,
+        &Icon,
+        &Detail,
+        &Status,
+        &Operations,
+        bool,
+    )> for ToolItem
+{
+    fn from(
+        (provider, id, name, version, icon, detail, status, operations, managed): (
+            &ToolProviderId,
+            &Id,
+            &Name,
+            &Version,
+            &Icon,
+            &Detail,
+            &Status,
+            &Operations,
+            bool,
+        ),
+    ) -> Self {
+        Self {
+            provider: provider.0.clone(),
+            id: id.0.clone(),
+            name: name.as_str().to_string(),
+            icon: icon.0.clone(),
+            version: version.0.clone(),
+            detail: detail.0.clone(),
+            status: status.0,
+            managed,
+            operations: operations.0.clone(),
+        }
+    }
 }
 
-#[derive(SystemParam)]
-pub struct InventoryView<'w, 's> {
-    catalogs: Query<'w, 's, &'static Catalog>,
-    items: Query<'w, 's, ItemData, With<Item>>,
-}
-
-impl InventoryView<'_, '_> {
-    pub fn view(&self, entity: Entity, route: &str, query: &str) -> Option<ToolsView> {
-        let catalog = self.catalogs.get(entity).ok()?;
+impl From<(&Catalog, &str, &str, &[(u32, ToolItem)])> for ToolsView {
+    fn from((catalog, route, query, items): (&Catalog, &str, &str, &[(u32, ToolItem)])) -> Self {
         let route = if route.is_empty() {
             catalog
                 .providers
@@ -108,7 +134,7 @@ impl InventoryView<'_, '_> {
         } else {
             route
         };
-        let mut view = ToolsView {
+        let mut view = Self {
             route: route.to_string(),
             query: query.to_string(),
             show_brewfile: catalog
@@ -136,34 +162,22 @@ impl InventoryView<'_, '_> {
                 continue;
             }
             let mut entries = Vec::new();
-            for (_, p, item_id, name, order, version, icon, detail, status, ops, managed, parent) in
-                &self.items
-            {
-                if parent.parent() != entity || &p.0 != id {
+            for (order, item) in items {
+                if &item.provider != id {
                     continue;
                 }
-                let lower = name.as_str().to_ascii_lowercase();
+                let lower = item.name.to_ascii_lowercase();
                 if !query.is_empty()
                     && !lower.contains(&query)
-                    && !item_id.0.to_ascii_lowercase().contains(&query)
-                    && !detail.0.to_ascii_lowercase().contains(&query)
+                    && !item.id.to_ascii_lowercase().contains(&query)
+                    && !item.detail.to_ascii_lowercase().contains(&query)
                     && !meta.title.to_ascii_lowercase().contains(&query)
                 {
                     continue;
                 }
                 entries.push((
-                    (status.0.display_order(), !managed, lower, order.0),
-                    ToolItem {
-                        provider: p.0.clone(),
-                        id: item_id.0.clone(),
-                        name: name.as_str().to_string(),
-                        icon: icon.0.clone(),
-                        version: version.0.clone(),
-                        detail: detail.0.clone(),
-                        status: status.0,
-                        managed,
-                        operations: ops.0.clone(),
-                    },
+                    (item.status.display_order(), !item.managed, lower, *order),
+                    item.clone(),
                 ));
             }
             if entries.is_empty() {
@@ -176,14 +190,13 @@ impl InventoryView<'_, '_> {
                 items: entries.into_iter().map(|(_, item)| item).collect(),
             });
         }
-        Some(view)
+        view
     }
 }
 
-impl Inventory<'_, '_> {
-    pub fn snapshot(&self, entity: Entity) -> Option<ToolsSnapshot> {
-        let catalog = self.catalogs.get(entity).ok()?;
-        let mut snapshot = ToolsSnapshot {
+impl From<(&Catalog, &[(u32, ToolItem)])> for ToolsSnapshot {
+    fn from((catalog, items): (&Catalog, &[(u32, ToolItem)])) -> Self {
+        let mut snapshot = Self {
             loaded: catalog.loaded,
             root: catalog.root.clone(),
             providers: catalog.providers.clone(),
@@ -191,25 +204,8 @@ impl Inventory<'_, '_> {
             ..Default::default()
         };
         let mut categories = BTreeMap::<ToolProvider, Vec<(u32, ToolItem)>>::new();
-        for (
-            _,
-            provider,
-            id,
-            name,
-            order,
-            version,
-            icon,
-            detail,
-            status,
-            operations,
-            managed,
-            parent,
-        ) in &self.items
-        {
-            if parent.parent() != entity {
-                continue;
-            }
-            match status.0 {
+        for (order, item) in items {
+            match item.status {
                 ToolStatus::Installed => snapshot.installed += 1,
                 ToolStatus::Outdated => {
                     snapshot.installed += 1;
@@ -218,34 +214,20 @@ impl Inventory<'_, '_> {
                 ToolStatus::Conflict => snapshot.conflicts += 1,
                 _ => {}
             }
-            categories.entry(provider.0.clone()).or_default().push((
-                order.0,
-                ToolItem {
-                    provider: provider.0.clone(),
-                    id: id.0.clone(),
-                    name: name.as_str().to_string(),
-                    icon: icon.0.clone(),
-                    version: version.0.clone(),
-                    detail: detail.0.clone(),
-                    status: status.0,
-                    managed,
-                    operations: operations.0.clone(),
-                },
-            ));
+            categories
+                .entry(item.provider.clone())
+                .or_default()
+                .push((*order, item.clone()));
         }
         for provider in &catalog.categories {
-            let mut items = categories.remove(provider).unwrap_or_default();
-            items.sort_by_key(|(order, _)| *order);
-            let mut category = ToolCategory {
+            let mut entries = categories.remove(provider).unwrap_or_default();
+            entries.sort_by_key(|(order, _)| *order);
+            snapshot.categories.push(ToolCategory {
                 provider: provider.clone(),
-                items: Vec::new(),
-            };
-            for (_, item) in items {
-                category.items.push(item);
-            }
-            snapshot.categories.push(category);
+                items: entries.into_iter().map(|(_, item)| item).collect(),
+            });
         }
-        Some(snapshot)
+        snapshot
     }
 }
 
@@ -362,7 +344,6 @@ fn remove(trigger: On<Remove<Item>>, parents: Query<&ChildOf>, mut catalogs: Que
 #[cfg(test)]
 mod tests {
     use super::*;
-    use bevy::ecs::system::SystemState;
 
     struct Fixture {
         app: App,
@@ -378,12 +359,26 @@ mod tests {
         }
 
         fn snapshot(&mut self) -> ToolsSnapshot {
-            let mut state = SystemState::<Inventory>::new(self.app.world_mut());
-            state
-                .get(self.app.world())
-                .unwrap()
-                .snapshot(self.root)
-                .unwrap()
+            let mut query = self
+                .app
+                .world_mut()
+                .query_filtered::<ItemData, With<Item>>();
+            let items: Vec<(u32, ToolItem)> = query
+                .iter(self.app.world())
+                .filter(|row| row.11.parent() == self.root)
+                .map(
+                    |(_, p, id, name, order, version, icon, detail, status, ops, managed, _)| {
+                        (
+                            order.0,
+                            ToolItem::from((
+                                p, id, name, version, icon, detail, status, ops, managed,
+                            )),
+                        )
+                    },
+                )
+                .collect();
+            let catalog = self.app.world().get::<Catalog>(self.root).unwrap();
+            ToolsSnapshot::from((catalog, items.as_slice()))
         }
 
         fn replace(&mut self, categories: Vec<ToolCategory>) -> ToolsSnapshot {

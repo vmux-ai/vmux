@@ -2,7 +2,7 @@ use bevy::prelude::*;
 use vmux_ecs::{OperationRetained, OperationState, OperationTarget};
 
 use super::{
-    Accepted, Change, Manifest, Notifications, Outcome, Published, Sources, Stage, Started,
+    Accepted, Change, Manifest, Outcome, PackageCompletion, Published, Stage, Started,
     ToolPackageRequester, Waiting,
 };
 use crate::state::{
@@ -12,7 +12,8 @@ use crate::state::{
 use crate::storage::{ReadRequest, WriteRequest};
 use crate::{
     ToolInventoryChanged, ToolOperationFailed, ToolOperationFinished, ToolOperationRequest,
-    ToolOperationSucceeded, ToolProviderTarget, ToolStore, ToolStoreTarget, ToolsManifest,
+    ToolOperationSucceeded, ToolProviderId, ToolProviderTarget, ToolStore, ToolStoreTarget,
+    ToolsManifest,
 };
 
 pub(super) struct LifecyclePlugin;
@@ -69,7 +70,8 @@ fn retire<R: Clone + Send + Sync + 'static>(
         ),
         With<Waiting>,
     >,
-    sources: Sources,
+    stores: Query<&ToolStore>,
+    providers: Query<&ToolProviderId, With<crate::observation::ManifestProvider>>,
 ) where
     ToolOperationKey: From<R>,
 {
@@ -83,7 +85,13 @@ fn retire<R: Clone + Send + Sync + 'static>(
                     && !finished
                     && matches!(state, OperationState::Pending | OperationState::Running)
                     && target.is_some_and(|target| target.entity() == change.store)
-                    && sources.current(change, captured, store, provider)
+                    && store.is_some_and(|s| vmux_ecs::EntityTargetOps(*s).entity() == change.store)
+                    && provider
+                        .is_some_and(|p| vmux_ecs::EntityTargetOps(*p).entity() == change.provider)
+                    && stores.get(change.store).ok() == Some(captured)
+                    && providers
+                        .get(change.provider)
+                        .is_ok_and(|p| p.0 == change.id)
                     && request.is_some_and(|request| {
                         let key = ToolOperationKey::from(request.0.clone());
                         key.item_id.trim() == change.item && key.provider == change.id
@@ -123,15 +131,15 @@ fn finish<R: Clone + Send + Sync + 'static>(
         ),
         With<Waiting>,
     >,
-    sources: Sources,
+    stores: Query<&ToolStore>,
+    providers: Query<&ToolProviderId, With<crate::observation::ManifestProvider>>,
     native: Query<&OperationTarget>,
     mut registry: Query<(
         &mut crate::tool_inventory::Registry,
         &ToolStore,
         &mut ToolsManifest,
     )>,
-    mut notifications: Notifications,
-    mut commands: Commands,
+    mut completion: PackageCompletion,
 ) where
     ToolOperationKey: From<R>,
 {
@@ -161,7 +169,14 @@ fn finish<R: Clone + Send + Sync + 'static>(
         let valid = *state == OperationState::Running
             && requester.is_some_and(|(_, state, request, target, provider)| {
                 *state == OperationState::Running
-                    && sources.current(change, store, target, provider)
+                    && target
+                        .is_some_and(|s| vmux_ecs::EntityTargetOps(*s).entity() == change.store)
+                    && provider
+                        .is_some_and(|p| vmux_ecs::EntityTargetOps(*p).entity() == change.provider)
+                    && stores.get(change.store).ok() == Some(store)
+                    && providers
+                        .get(change.provider)
+                        .is_ok_and(|p| p.0 == change.id)
                     && request.is_some_and(|request| {
                         let key = ToolOperationKey::from(request.0.clone());
                         key.item_id.trim() == change.item && key.provider == change.id
@@ -181,7 +196,7 @@ fn finish<R: Clone + Send + Sync + 'static>(
             }
         }
         if let Some((_, state, _, _, _)) = requester {
-            let mut requester = commands.entity(package_requester.0);
+            let mut requester = completion.commands.entity(package_requester.0);
             requester.remove::<Waiting>();
             if change.release_requester {
                 requester.remove::<OperationRetained>();
@@ -193,7 +208,7 @@ fn finish<R: Clone + Send + Sync + 'static>(
                 };
                 match result {
                     Ok(()) => {
-                        notifications
+                        completion
                             .changed
                             .write(ToolInventoryChanged(change.id.clone()));
                         requester
@@ -206,8 +221,8 @@ fn finish<R: Clone + Send + Sync + 'static>(
                 requester.insert(ToolOperationFinished);
             }
         }
-        commands.entity(work).despawn();
-        if let Some(wake) = &notifications.wake {
+        completion.commands.entity(work).despawn();
+        if let Some(wake) = &completion.wake {
             wake.0.wake_by_ref();
         }
     }
