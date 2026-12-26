@@ -1,12 +1,19 @@
+use std::collections::BTreeSet;
+
 use bevy::prelude::*;
 use vmux_acl::AclPlugin;
 use vmux_autostart::{AutostartConfig, AutostartPlugin};
 use vmux_crash::{CrashConfig, CrashPlugin, CrashSet};
 use vmux_dialog::DialogPlugin;
 use vmux_display::{DisplayPlugin, DisplaySet, DisplayWorkArea, PrimaryDisplay};
+use vmux_ecs::DomainSet;
 use vmux_ecs::profile::ActiveProfileQuery;
+use vmux_feature::command::{Keymap, Shortcut};
 use vmux_flag::{CONTEXT_APP_VERSION, CONTEXT_BUILD_PROFILE, FlagContext, FlagPlugin};
-use vmux_hotkey::{HotkeyPlugin, HotkeySet, HotkeyTriggered};
+use vmux_hotkey::{
+    HotkeyBindingSpec, HotkeyChord, HotkeyId, HotkeyKey, HotkeyModifiers, HotkeyPlugin, HotkeySet,
+    HotkeyTriggered, SyncHotkeysRequest,
+};
 use vmux_inspect::{
     InspectOverlayPlugin, InspectOverlaySet, RefreshInspectSnapshotRequest,
     ToggleInspectOverlayRequest,
@@ -25,6 +32,7 @@ use crate::deep_link::{DeepLinkProcessSet, ExternalUrlOpened};
 
 pub const INSPECT_OVERLAY_HOTKEY_ID: &str = "vmux.desktop.inspect_overlay.toggle";
 pub const DESKTOP_APP_ID: &str = "ai.vmux.desktop";
+const GLOBAL_HOTKEY_SCOPE: &str = "global";
 
 pub struct DesktopSdkHostPlugin;
 
@@ -36,6 +44,9 @@ pub enum DesktopSdkHostSet {
 
 #[derive(Component, Clone, Copy, Debug, Default, PartialEq, Eq)]
 struct DesktopDisplayWorkArea;
+
+#[derive(Component, Default)]
+struct SyncedGlobalHotkeys(Option<Vec<HotkeyBindingSpec>>);
 
 impl Plugin for DesktopSdkHostPlugin {
     fn build(&self, app: &mut App) {
@@ -78,12 +89,20 @@ impl Plugin for DesktopSdkHostPlugin {
                     .in_set(DesktopSdkHostSet::Bridge)
                     .after(ShellSet::Dispatch)
                     .before(DeepLinkProcessSet),
+                sync_global_hotkeys
+                    .in_set(DesktopSdkHostSet::Bridge)
+                    .after(DomainSet::Command)
+                    .before(HotkeySet::Reconcile),
                 toggle_inspect_overlay_hotkey
                     .in_set(DesktopSdkHostSet::Bridge)
                     .after(HotkeySet::Dispatch)
                     .before(InspectOverlaySet::Control),
             ),
         );
+        app.world_mut().spawn((
+            Name::new("Synced global hotkeys"),
+            SyncedGlobalHotkeys::default(),
+        ));
     }
 
     fn finish(&self, app: &mut App) {
@@ -188,6 +207,63 @@ fn forward_shell_deep_links(
     for event in received.read() {
         opened.write(ExternalUrlOpened(event.uri.clone()));
     }
+}
+
+fn sync_global_hotkeys(
+    keymap: Option<Single<Ref<Keymap>>>,
+    mut last_synced: Single<&mut SyncedGlobalHotkeys>,
+    mut sync_requests: MessageWriter<SyncHotkeysRequest>,
+) {
+    let Some(keymap) = keymap else {
+        return;
+    };
+    if !keymap.is_added() && !keymap.is_changed() {
+        return;
+    }
+    let mut seen = BTreeSet::new();
+    let mut specs = Vec::new();
+    for binding in keymap.bindings() {
+        if !keymap.recognizes(&binding.command) {
+            continue;
+        }
+        let is_global = binding
+            .when
+            .as_ref()
+            .is_some_and(|when| when.normalized() == GLOBAL_HOTKEY_SCOPE);
+        if !is_global || !seen.insert(binding.command.clone()) {
+            continue;
+        }
+        let Shortcut::Direct(combo) = &binding.shortcut else {
+            continue;
+        };
+        let debug = format!("{:?}", combo.key);
+        let token = debug.strip_prefix("Key").unwrap_or(&debug);
+        let Ok(key) = HotkeyKey::try_from(token) else {
+            continue;
+        };
+        specs.push(HotkeyBindingSpec {
+            id: HotkeyId::from(binding.command.as_str()),
+            chord: HotkeyChord {
+                modifiers: HotkeyModifiers {
+                    shift: combo.modifiers.shift,
+                    control: combo.modifiers.ctrl,
+                    alt: combo.modifiers.alt,
+                    super_key: combo.modifiers.super_key,
+                },
+                key,
+            },
+        });
+    }
+    specs.sort_by(|left, right| left.id.cmp(&right.id));
+    if last_synced.0.is_none() && specs.is_empty() {
+        last_synced.0 = Some(Vec::new());
+        return;
+    }
+    if last_synced.0.as_ref() == Some(&specs) {
+        return;
+    }
+    last_synced.0 = Some(specs.clone());
+    sync_requests.write(SyncHotkeysRequest { bindings: specs });
 }
 
 fn toggle_inspect_overlay_hotkey(

@@ -124,11 +124,11 @@ pub(in crate::host::editing) struct CollapseCaretsRequest {
 }
 
 #[derive(EntityEvent, Clone)]
-pub(in crate::host::editing) struct AddCaretRequest {
+pub(crate) struct AddCaretRequest {
     #[event_target]
-    pub(in crate::host::editing) entity: Entity,
-    pub(in crate::host::editing) document: Option<uuid::Uuid>,
-    pub(in crate::host::editing) direction: crate::edit::command::VerticalDirection,
+    pub(crate) entity: Entity,
+    pub(crate) document: Option<uuid::Uuid>,
+    pub(crate) direction: crate::edit::command::VerticalDirection,
 }
 
 #[derive(EntityEvent)]

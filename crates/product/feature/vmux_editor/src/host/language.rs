@@ -138,7 +138,7 @@ impl From<Entity> for EditorTypeDefinitionRequest {
 }
 
 #[derive(EntityEvent)]
-struct EditorImplementationRequest(#[event_target] Entity);
+pub(super) struct EditorImplementationRequest(#[event_target] Entity);
 
 impl From<Entity> for EditorImplementationRequest {
     fn from(entity: Entity) -> Self {
@@ -147,7 +147,7 @@ impl From<Entity> for EditorImplementationRequest {
 }
 
 #[derive(EntityEvent)]
-struct EditorFormatDocumentRequest(#[event_target] Entity);
+pub(super) struct EditorFormatDocumentRequest(#[event_target] Entity);
 
 impl From<Entity> for EditorFormatDocumentRequest {
     fn from(entity: Entity) -> Self {
@@ -165,7 +165,7 @@ impl From<Entity> for EditorFormatSelectionRequest {
 }
 
 #[derive(EntityEvent)]
-struct EditorCodeActionRequest(#[event_target] Entity);
+pub(super) struct EditorCodeActionRequest(#[event_target] Entity);
 
 impl From<Entity> for EditorCodeActionRequest {
     fn from(entity: Entity) -> Self {

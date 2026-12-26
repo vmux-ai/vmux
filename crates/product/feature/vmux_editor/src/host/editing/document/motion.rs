@@ -27,19 +27,19 @@ impl Plugin for MotionPlugin {
 }
 
 #[derive(EntityEvent, Clone)]
-pub(in crate::host::editing) struct MoveRequest {
+pub(crate) struct MoveRequest {
     #[event_target]
-    pub(in crate::host::editing) entity: Entity,
-    pub(in crate::host::editing) document: Option<uuid::Uuid>,
-    pub(in crate::host::editing) motion: Motion,
+    pub(crate) entity: Entity,
+    pub(crate) document: Option<uuid::Uuid>,
+    pub(crate) motion: Motion,
 }
 
 #[derive(EntityEvent, Clone)]
-pub(in crate::host::editing) struct SelectRequest {
+pub(crate) struct SelectRequest {
     #[event_target]
-    pub(in crate::host::editing) entity: Entity,
-    pub(in crate::host::editing) document: Option<uuid::Uuid>,
-    pub(in crate::host::editing) motion: Motion,
+    pub(crate) entity: Entity,
+    pub(crate) document: Option<uuid::Uuid>,
+    pub(crate) motion: Motion,
 }
 
 #[derive(EntityEvent, Clone)]
@@ -51,17 +51,17 @@ pub(in crate::host::editing) struct ModeRequest {
 }
 
 #[derive(EntityEvent, Clone)]
-pub(in crate::host::editing) struct UndoRequest {
+pub(crate) struct UndoRequest {
     #[event_target]
-    pub(in crate::host::editing) entity: Entity,
-    pub(in crate::host::editing) document: Option<uuid::Uuid>,
+    pub(crate) entity: Entity,
+    pub(crate) document: Option<uuid::Uuid>,
 }
 
 #[derive(EntityEvent, Clone)]
-pub(in crate::host::editing) struct RedoRequest {
+pub(crate) struct RedoRequest {
     #[event_target]
-    pub(in crate::host::editing) entity: Entity,
-    pub(in crate::host::editing) document: Option<uuid::Uuid>,
+    pub(crate) entity: Entity,
+    pub(crate) document: Option<uuid::Uuid>,
 }
 
 #[derive(EntityEvent, Clone)]

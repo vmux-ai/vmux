@@ -1,4 +1,4 @@
-use crate::edit::command::{EditCommand, Motion, Operator, Target, VerticalDirection};
+use crate::edit::command::{EditCommand, Motion, Operator, Target};
 use crate::keymap::KeyInput;
 use crate::platform::{EditorPlatform, Host};
 
@@ -9,17 +9,8 @@ pub(crate) struct VscodeKey<'a>(pub(crate) &'a KeyInput);
 impl VscodeKey<'_> {
     pub(crate) fn handle(&self) -> Vec<EditCommand> {
         let k = self.0;
-        if let Some(command) = k.lsp_action() {
-            return vec![command];
-        }
-        if k.mods.ctrl && !k.mods.meta && !k.mods.alt && k.key == " " {
-            return vec![TriggerCompletion];
-        }
         if k.key == "Escape" {
             return vec![CollapseCarets];
-        }
-        if let Some(commands) = self.handle_gui_chord() {
-            return commands;
         }
         if let Some(commands) = Host::vscode_platform_chord(k) {
             return commands;
@@ -34,58 +25,12 @@ impl VscodeKey<'_> {
         self.handle_navigation_key()
     }
 
-    fn selection_op(operator: Operator) -> EditCommand {
-        EditCommand::Op {
-            operator,
-            target: Target::Selection,
-            register: None,
-        }
-    }
-
     fn move_or_select(motion: Motion, select: bool) -> Vec<EditCommand> {
         if select {
             vec![Select(motion)]
         } else {
             vec![Move(motion)]
         }
-    }
-
-    fn handle_gui_chord(&self) -> Option<Vec<EditCommand>> {
-        let k = self.0;
-        let m = &k.mods;
-        if !Host::vscode_gui_modifier(m) {
-            return None;
-        }
-        if m.alt && !m.shift {
-            return match k.key.as_str() {
-                "ArrowUp" => Some(vec![AddCaretVertically(VerticalDirection::Up)]),
-                "ArrowDown" => Some(vec![AddCaretVertically(VerticalDirection::Down)]),
-                _ => None,
-            };
-        }
-        if m.shift && !m.alt {
-            match k.key.as_str() {
-                "[" | "{" => return Some(vec![FoldClose]),
-                "]" | "}" => return Some(vec![FoldOpen]),
-                "0" | ")" => return Some(vec![FoldAll]),
-                "j" | "J" => return Some(vec![UnfoldAll]),
-                _ => {}
-            }
-        }
-        if !m.alt {
-            return match k.key.to_ascii_lowercase().as_str() {
-                "c" => Some(vec![Self::selection_op(Operator::Yank)]),
-                "x" => Some(vec![Self::selection_op(Operator::Delete)]),
-                "v" => Some(vec![EditCommand::Paste]),
-                "a" => Some(vec![Move(Motion::DocStart), Select(Motion::DocEnd)]),
-                "s" => Some(vec![Save]),
-                "z" if m.shift => Some(vec![Redo]),
-                "z" => Some(vec![Undo]),
-                "y" => Some(vec![Redo]),
-                _ => None,
-            };
-        }
-        None
     }
 
     fn handle_navigation_key(&self) -> Vec<EditCommand> {
@@ -144,70 +89,29 @@ mod tests {
     }
 
     #[test]
-    fn the_gui_alt_arrows_add_a_caret() {
-        let gui_alt = Mods {
-            meta: true,
-            alt: true,
-            ..Default::default()
-        };
-        assert_eq!(
-            handle("ArrowDown", gui_alt),
-            vec![EditCommand::AddCaretVertically(VerticalDirection::Down)]
-        );
-        assert_eq!(
-            handle("ArrowUp", gui_alt),
-            vec![EditCommand::AddCaretVertically(VerticalDirection::Up)]
-        );
-        assert_eq!(
-            handle("ArrowDown", Mods::default()),
-            vec![EditCommand::Move(Motion::Down)]
-        );
-    }
-
-    #[test]
-    fn cmd_chords() {
+    fn declarative_editor_shortcuts_are_not_hardcoded_in_vscode_key() {
         let cmd = Mods {
             meta: true,
             ..Default::default()
         };
-        assert_eq!(
-            handle("c", cmd),
-            vec![VscodeKey::selection_op(Operator::Yank)]
-        );
-        assert_eq!(handle("s", cmd), vec![EditCommand::Save]);
         let cmd_shift = Mods {
             meta: true,
             shift: true,
             ..Default::default()
         };
-        assert_eq!(handle("z", cmd_shift), vec![EditCommand::Redo]);
-    }
-
-    #[test]
-    fn cmd_shift_bracket_folds() {
-        let cs = Mods {
-            meta: true,
-            shift: true,
+        let ctrl = Mods {
+            ctrl: true,
             ..Default::default()
         };
-        assert_eq!(handle("[", cs), vec![EditCommand::FoldClose]);
-        assert_eq!(handle("]", cs), vec![EditCommand::FoldOpen]);
-        assert_eq!(handle("J", cs), vec![EditCommand::UnfoldAll]);
-    }
-
-    #[test]
-    fn select_all_composes() {
-        let cmd = Mods {
-            meta: true,
-            ..Default::default()
-        };
-        assert_eq!(
-            handle("a", cmd),
-            vec![
-                EditCommand::Move(Motion::DocStart),
-                EditCommand::Select(Motion::DocEnd)
-            ]
-        );
+        assert!(handle("s", cmd).is_empty());
+        assert!(handle("z", cmd).is_empty());
+        assert!(handle("z", cmd_shift).is_empty());
+        assert!(handle("c", cmd).is_empty());
+        assert!(handle("a", cmd).is_empty());
+        assert!(handle("[", cmd_shift).is_empty());
+        assert!(handle("F12", Mods::default()).is_empty());
+        assert!(handle("F2", Mods::default()).is_empty());
+        assert!(handle(" ", ctrl).is_empty());
     }
 
     #[test]
@@ -281,42 +185,6 @@ mod tests {
             vec![EditCommand::Select(Motion::LineStart)]
         );
         assert_eq!(handle("E", cs), vec![EditCommand::Select(Motion::LineEnd)]);
-    }
-
-    #[cfg(target_os = "macos")]
-    #[test]
-    fn ctrl_is_not_gui_on_macos() {
-        let ctrl = Mods {
-            ctrl: true,
-            ..Default::default()
-        };
-        assert_eq!(handle("c", ctrl), Vec::<EditCommand>::new());
-        let meta = Mods {
-            meta: true,
-            ..Default::default()
-        };
-        assert_eq!(
-            handle("c", meta),
-            vec![VscodeKey::selection_op(Operator::Yank)]
-        );
-    }
-
-    #[test]
-    fn lsp_actions() {
-        assert_eq!(
-            handle("F12", Mods::default()),
-            vec![EditCommand::GotoDefinition]
-        );
-        let shift = Mods {
-            shift: true,
-            ..Default::default()
-        };
-        assert_eq!(handle("F12", shift), vec![EditCommand::FindReferences]);
-        let ctrl = Mods {
-            ctrl: true,
-            ..Default::default()
-        };
-        assert_eq!(handle(" ", ctrl), vec![EditCommand::TriggerCompletion]);
     }
 
     #[cfg(target_os = "macos")]

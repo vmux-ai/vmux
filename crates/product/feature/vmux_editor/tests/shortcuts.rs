@@ -1,0 +1,321 @@
+#![cfg(feature = "host")]
+
+use std::time::{Duration, Instant};
+
+use bevy_app::App;
+use bevy_cef::prelude::Browsers;
+use vmux_api::editor::KeymapKind;
+use vmux_editor::edit::buffer::TextBuffer;
+use vmux_editor::edit::document::{Carets, Revision};
+use vmux_editor::fold::{FoldRegion, FoldState};
+use vmux_editor::{EditorPlugin, EditorSettings, FileView};
+use vmux_feature::command::{
+    Binding, CommandDefinition, CommandInvocation, CommandRuntimePlugin, KeyCombo, KeyContext,
+    Keymap, Shortcut, Source, When,
+};
+
+fn editor_shortcut_app() -> App {
+    let mut app = App::new();
+    app.add_plugins((
+        bevy_app::TaskPoolPlugin::default(),
+        bevy_time::TimePlugin,
+        vmux_ecs::time::TimePlugin,
+        vmux_ecs::UiIpcPlugin,
+        vmux_ecs::page::PagePlugin,
+        vmux_feature::RegistryPlugin,
+        CommandRuntimePlugin,
+        vmux_job::JobsPlugin,
+        vmux_tool::io::ObservationIoPlugin,
+        vmux_lsp::LspPlugin,
+        EditorPlugin,
+    ))
+    .add_message::<vmux_ecs::ColorSchemeChanged>()
+    .add_message::<vmux_ecs::watch::FileWatchBatch>()
+    .add_message::<vmux_ecs::watch::FileWatchReconciled>()
+    .add_message::<vmux_ecs::page::HostHistoryTraversed>();
+    app.world_mut().insert_non_send(Browsers::default());
+    app.finish();
+    app.cleanup();
+    app.update();
+    app
+}
+
+fn build_keymap(app: &mut App) -> Keymap {
+    let definitions = app
+        .world_mut()
+        .query::<&CommandDefinition>()
+        .iter(app.world())
+        .cloned()
+        .collect::<Vec<_>>();
+    Keymap::defaults_with(&definitions)
+}
+
+#[test]
+fn editor_manifest_registers_vscode_and_lsp_shortcuts_with_scope_isolation_and_zero_conflicts() {
+    let mut app = editor_shortcut_app();
+    let keymap = build_keymap(&mut app);
+
+    assert!(
+        keymap.conflicts().is_empty(),
+        "default editor shortcuts must have zero conflicts: {:?}",
+        keymap.conflicts()
+    );
+
+    let dir_context: KeyContext = ["files"].into_iter().map(str::to_string).collect();
+    let vim_context: KeyContext = ["files", "files.editor"]
+        .into_iter()
+        .map(str::to_string)
+        .collect();
+    let vscode_context: KeyContext = ["files", "files.editor", "files.editor.vscode"]
+        .into_iter()
+        .map(str::to_string)
+        .collect();
+
+    for (combo, expected_id) in [
+        ("Super+s", "editor_save"),
+        ("Super+z", "editor_undo"),
+        ("Super+Shift+z", "editor_redo"),
+        ("Super+y", "editor_redo"),
+        ("Super+x", "editor_cut"),
+        ("Super+c", "editor_copy"),
+        ("Super+v", "editor_paste"),
+        ("Super+a", "editor_select_all"),
+        ("Super+Alt+ArrowUp", "editor_add_caret_above"),
+        ("Super+Alt+ArrowDown", "editor_add_caret_below"),
+        ("Super+Shift+BracketLeft", "editor_fold"),
+        ("Super+Shift+BracketRight", "editor_unfold"),
+        ("Super+Shift+0", "editor_fold_all"),
+        ("Super+Shift+j", "editor_unfold_all"),
+        ("Ctrl+Space", "editor_trigger_completion"),
+        ("Ctrl+g", "browser_open_goto_line"),
+    ] {
+        let parsed = KeyCombo::parse(combo).unwrap_or_else(|| panic!("invalid combo: {combo}"));
+        assert_eq!(
+            keymap.in_context(&vscode_context).scoped(&parsed),
+            Some(expected_id.to_string()),
+            "expected {combo} to resolve to {expected_id} in files.editor.vscode"
+        );
+        assert_eq!(
+            keymap.in_context(&vim_context).scoped(&parsed),
+            None,
+            "VSCode-only shortcut {combo} must not hijack modal Vim context"
+        );
+        assert_eq!(
+            keymap.in_context(&dir_context).scoped(&parsed),
+            None,
+            "VSCode-only shortcut {combo} must not fire in directory context"
+        );
+    }
+
+    for (combo, expected_id) in [
+        ("F12", "editor_goto_definition"),
+        ("Shift+F12", "editor_find_references"),
+        ("Super+F12", "editor_goto_implementation"),
+        ("F2", "editor_rename_symbol"),
+        ("Super+F2", "editor_change_all_occurrences"),
+        ("Shift+Alt+f", "editor_format_document"),
+        ("Ctrl+Shift+r", "editor_code_action"),
+    ] {
+        let parsed = KeyCombo::parse(combo).unwrap_or_else(|| panic!("invalid combo: {combo}"));
+        assert_eq!(
+            keymap.in_context(&vscode_context).scoped(&parsed),
+            Some(expected_id.to_string()),
+            "expected {combo} to resolve to {expected_id} in VSCode editor context"
+        );
+        assert_eq!(
+            keymap.in_context(&vim_context).scoped(&parsed),
+            Some(expected_id.to_string()),
+            "expected {combo} to resolve to {expected_id} in Vim editor context"
+        );
+        assert_eq!(
+            keymap.in_context(&dir_context).scoped(&parsed),
+            None,
+            "LSP shortcut {combo} must not fire in directory context"
+        );
+        assert_eq!(
+            keymap.in_context(&KeyContext::default()).scoped(&parsed),
+            None,
+            "LSP shortcut {combo} must not fire outside editor"
+        );
+    }
+}
+
+#[test]
+fn editor_shortcuts_respect_live_rebinding_overrides() {
+    let mut app = editor_shortcut_app();
+    let mut keymap = build_keymap(&mut app);
+    let vscode_context: KeyContext = ["files", "files.editor", "files.editor.vscode"]
+        .into_iter()
+        .map(str::to_string)
+        .collect();
+
+    keymap
+        .bindings
+        .retain(|(_, binding)| binding.command != "editor_save");
+    keymap.extend(
+        Source::User,
+        [Binding {
+            shortcut: Shortcut::Direct(KeyCombo::parse("Ctrl+Alt+s").unwrap()),
+            command: "editor_save".to_string(),
+            when: When::parse("files.editor.vscode"),
+            repeatable: false,
+        }],
+    );
+
+    assert_eq!(
+        keymap
+            .in_context(&vscode_context)
+            .scoped(&KeyCombo::parse("Super+s").unwrap()),
+        None
+    );
+    assert_eq!(
+        keymap
+            .in_context(&vscode_context)
+            .scoped(&KeyCombo::parse("Ctrl+Alt+s").unwrap()),
+        Some("editor_save".to_string())
+    );
+
+    keymap
+        .bindings
+        .retain(|(_, binding)| binding.command != "editor_goto_definition");
+    keymap.extend(
+        Source::User,
+        [Binding {
+            shortcut: Shortcut::Direct(KeyCombo::parse("Alt+d").unwrap()),
+            command: "editor_goto_definition".to_string(),
+            when: When::parse("files.editor"),
+            repeatable: false,
+        }],
+    );
+
+    assert_eq!(
+        keymap
+            .in_context(&vscode_context)
+            .scoped(&KeyCombo::parse("F12").unwrap()),
+        None
+    );
+    assert_eq!(
+        keymap
+            .in_context(&vscode_context)
+            .scoped(&KeyCombo::parse("Alt+d").unwrap()),
+        Some("editor_goto_definition".to_string())
+    );
+}
+
+#[test]
+fn editor_commands_dispatch_canonical_document_and_fold_mutations() {
+    let dir = vmux_test::TestTempDir::new("vmux-editor-shortcuts").expect("tempdir");
+    let path = dir.path().join("sample.rs");
+    std::fs::write(&path, "fn main() {\n    let x = 1;\n}\n").unwrap();
+
+    let mut app = editor_shortcut_app();
+    app.insert_resource(EditorSettings {
+        keymap: KeymapKind::Vscode,
+        ..Default::default()
+    });
+    let editor = app
+        .world_mut()
+        .spawn((
+            FileView { path: path.clone() },
+            vmux_ecs::PageMetadata::default(),
+        ))
+        .id();
+    let deadline = Instant::now() + Duration::from_secs(5);
+    while app.world().get::<TextBuffer>(editor).is_none() {
+        assert!(
+            Instant::now() < deadline,
+            "timed out waiting for FileView load"
+        );
+        app.update();
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    app.world_mut()
+        .get_mut::<FoldState>(editor)
+        .unwrap()
+        .regions
+        .push(FoldRegion { start: 0, end: 2 });
+
+    app.world_mut()
+        .write_message(CommandInvocation::new(editor, "editor_add_caret_below"));
+    app.update();
+    assert_eq!(
+        app.world().get::<Carets>(editor).unwrap().selections.len(),
+        2
+    );
+
+    app.world_mut()
+        .write_message(CommandInvocation::new(editor, "editor_select_all"));
+    app.update();
+    let carets = app.world().get::<Carets>(editor).unwrap();
+    let selection = carets.selections[0];
+    assert_eq!(selection.range().start, 0);
+    assert!(selection.range().end > 0);
+
+    app.world_mut()
+        .write_message(CommandInvocation::new(editor, "editor_cut"));
+    app.update();
+    assert_eq!(
+        app.world()
+            .get::<TextBuffer>(editor)
+            .unwrap()
+            .rope
+            .to_string(),
+        ""
+    );
+    assert!(app.world().get::<Revision>(editor).unwrap().dirty);
+
+    app.world_mut()
+        .write_message(CommandInvocation::new(editor, "editor_undo"));
+    app.update();
+    assert_eq!(
+        app.world()
+            .get::<TextBuffer>(editor)
+            .unwrap()
+            .rope
+            .to_string(),
+        "fn main() {\n    let x = 1;\n}\n"
+    );
+
+    app.world_mut()
+        .write_message(CommandInvocation::new(editor, "editor_redo"));
+    app.update();
+    assert_eq!(
+        app.world()
+            .get::<TextBuffer>(editor)
+            .unwrap()
+            .rope
+            .to_string(),
+        ""
+    );
+
+    app.world_mut()
+        .write_message(CommandInvocation::new(editor, "editor_undo"));
+    app.update();
+
+    app.world_mut()
+        .write_message(CommandInvocation::new(editor, "editor_fold_all"));
+    app.update();
+    assert!(
+        app.world()
+            .get::<FoldState>(editor)
+            .unwrap()
+            .collapsed
+            .contains(&0)
+    );
+
+    app.world_mut()
+        .write_message(CommandInvocation::new(editor, "editor_unfold_all"));
+    app.update();
+    assert!(
+        app.world()
+            .get::<FoldState>(editor)
+            .unwrap()
+            .collapsed
+            .is_empty()
+    );
+
+    app.world_mut()
+        .write_message(CommandInvocation::new(editor, "editor_save"));
+    app.update();
+    assert!(!app.world().get::<Revision>(editor).unwrap().dirty);
+}

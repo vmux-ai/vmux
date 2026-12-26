@@ -20,6 +20,7 @@ impl Plugin for EditorPlugin {
             FileToolPlugin,
             LspPlugin,
             app_key::KeyPlugin,
+            editor_commands::EditorCommandsPlugin,
             search::SearchPlugin,
             directory::DirectoryPlugin,
             command_bar::CommandBarPlugin,
@@ -85,6 +86,7 @@ mod delivery;
 pub(crate) mod directory;
 pub(crate) mod editing;
 pub(crate) mod editor;
+mod editor_commands;
 pub(crate) mod explorer;
 pub(crate) mod feedback;
 mod file_jobs;

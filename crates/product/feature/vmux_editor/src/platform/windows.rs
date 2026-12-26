@@ -6,7 +6,7 @@ use vmux_lsp::LspEnvConfig;
 
 use super::EditorPlatform;
 use crate::host::edit::command::{EditCommand, Motion};
-use crate::host::keymap::{KeyInput, Mods};
+use crate::host::keymap::KeyInput;
 
 pub(crate) struct Host;
 
@@ -31,10 +31,6 @@ impl EditorPlatform for Host {
 
     fn vim_desktop_shortcut(_input: &KeyInput) -> Option<Vec<EditCommand>> {
         None
-    }
-
-    fn vscode_gui_modifier(mods: &Mods) -> bool {
-        mods.meta || mods.ctrl
     }
 
     fn vscode_platform_chord(input: &KeyInput) -> Option<Vec<EditCommand>> {

@@ -1,13 +1,26 @@
 use dioxus::prelude::*;
+use vmux_api::editor::KeymapKind;
 use vmux_api::input::KeyContextRequest;
 use vmux_ecs::event::FilePanelState;
 use vmux_ui::hooks::Unclaimed;
 use vmux_ui::hooks::{KeyClaim, send, use_key_claim};
 
-pub(crate) fn use_file_keys(panel: ReadSignal<FilePanelState>) -> FileKeys {
+use super::workspace::Mode;
+
+pub(crate) fn use_file_keys(
+    panel: ReadSignal<FilePanelState>,
+    mode: ReadSignal<Mode>,
+    keymap: ReadSignal<KeymapKind>,
+) -> FileKeys {
     let keys = FileKeys {
         claim: use_key_claim(Unclaimed::Types, move || {
             let mut keys = vec!["files".to_string()];
+            if mode() == Mode::Text {
+                keys.push("files.editor".to_string());
+                if keymap() == KeymapKind::Vscode {
+                    keys.push("files.editor.vscode".to_string());
+                }
+            }
             if panel().content.is_some() {
                 keys.push("files.panel".to_string());
             }

@@ -7,17 +7,19 @@ use crate::keymap::vim::{Recorded, VimKeymap};
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
 use bevy_ecs::system::SystemParam;
+pub(crate) use commands::{
+    AddCaretRequest, CompletionInsertRequest, ReshapeRequest, SelectOccurrencesRequest,
+};
 pub(super) use commands::{
-    AddCaretRequest, BeginBlockInsertRequest, ChangeRequest, CollapseCaretsRequest,
-    CommittedTextRequest, FinishBlockInsertRequest, GotoMarkRequest, IncrementRequest, JumpRequest,
-    MarkRequest, PasteTextRequest, SelectObjectRequest, SwapSelectionRequest,
+    BeginBlockInsertRequest, ChangeRequest, CollapseCaretsRequest, CommittedTextRequest,
+    FinishBlockInsertRequest, GotoMarkRequest, IncrementRequest, JumpRequest, MarkRequest,
+    PasteTextRequest, SelectObjectRequest, SwapSelectionRequest,
 };
-pub(crate) use commands::{CompletionInsertRequest, ReshapeRequest, SelectOccurrencesRequest};
 pub(super) use motion::{
-    ClearSearchHighlightRequest, DeleteLinesRequest, ModeRequest, MoveRequest, RedoRequest,
-    SearchRequest, SearchWordRequest, SelectRequest, SubstituteRequest, UndoRequest,
-    UndoTimeRequest, YankLinesRequest,
+    ClearSearchHighlightRequest, DeleteLinesRequest, ModeRequest, SearchRequest, SearchWordRequest,
+    SubstituteRequest, UndoTimeRequest, YankLinesRequest,
 };
+pub(crate) use motion::{MoveRequest, RedoRequest, SelectRequest, UndoRequest};
 pub(super) use text::{
     DeleteBackRequest, DeleteForwardRequest, DeleteWordBackRequest, InsertNewlineRequest,
     InsertTabRequest, JoinLinesRequest, OpenLineRequest, OvertypeTextRequest, PutRequest,
