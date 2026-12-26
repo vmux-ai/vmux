@@ -37,14 +37,15 @@ pub struct MenuResolver<'w, 's> {
     definitions: Query<'w, 's, (Entity, &'static CommandDefinition)>,
     contributions: Query<'w, 's, &'static MenuContribution>,
     keymaps: Query<'w, 's, &'static Keymap>,
-    locale: Option<Res<'w, ResolvedLocale>>,
-    context: Option<Res<'w, CommandContext>>,
+    locale: Query<'w, 's, &'static ResolvedLocale>,
+    context: Query<'w, 's, &'static CommandContext, Without<MenuTarget>>,
 }
 
 impl MenuResolver<'_, '_> {
     pub fn resolved_locale(&self) -> Locale {
         self.locale
-            .as_deref()
+            .iter()
+            .next()
             .map(|resolved| resolved.0.clone())
             .unwrap_or_else(Locale::preferred)
     }
@@ -104,7 +105,7 @@ impl MenuResolver<'_, '_> {
     ) -> ResolvedMenu {
         let fallback_context = CommandContext::default();
         let active_context = context
-            .or(self.context.as_deref())
+            .or_else(|| self.context.iter().next())
             .unwrap_or(&fallback_context);
         let fallback_locale = self.resolved_locale();
         let active_locale = locale.unwrap_or(&fallback_locale);

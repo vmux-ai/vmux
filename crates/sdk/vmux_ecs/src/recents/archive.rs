@@ -19,9 +19,27 @@ pub struct ArchivePlugin<T: Clone + Send + Sync + 'static>(PhantomData<fn() -> T
 impl<T: Clone + Send + Sync + 'static> Plugin for ArchivePlugin<T> {
     fn build(&self, app: &mut App) {
         let set = ArchiveSet::of::<T>();
-        app.init_resource::<ArchiveConfig<T>>()
-            .init_resource::<ArchivedItems<T>>()
-            .add_message::<ArchiveItem<T>>()
+        let world = app.world_mut();
+        let entity = world
+            .query_filtered::<Entity, With<ArchivedItems<T>>>()
+            .iter(world)
+            .next()
+            .unwrap_or_else(|| {
+                world
+                    .spawn((Name::new("Archive"), ArchivedItems::<T>::default()))
+                    .id()
+            });
+        if world
+            .query::<&ArchiveConfig<T>>()
+            .iter(world)
+            .next()
+            .is_none()
+        {
+            world
+                .entity_mut(entity)
+                .insert(ArchiveConfig::<T>::default());
+        }
+        app.add_message::<ArchiveItem<T>>()
             .add_message::<RestoreLatestArchived<T>>()
             .add_message::<ArchiveRestored<T>>()
             .add_message::<ClearArchived<T>>()
@@ -38,7 +56,7 @@ impl<T: Clone + Send + Sync + 'static> Plugin for ArchivePlugin<T> {
     }
 }
 
-#[derive(Resource)]
+#[derive(Component)]
 pub struct ArchiveConfig<T: Clone + Send + Sync + 'static> {
     pub max_entries: usize,
     pub max_bytes: Option<usize>,
@@ -90,7 +108,7 @@ pub struct ArchivedEntry<T> {
     pub archived_at: i64,
 }
 
-#[derive(Resource, Clone, Debug, PartialEq, Eq)]
+#[derive(Component, Clone, Debug, PartialEq, Eq)]
 pub struct ArchivedItems<T: Clone + Send + Sync + 'static> {
     pub next_id: u64,
     pub total_bytes: usize,
@@ -157,10 +175,14 @@ impl<T: Clone + Send + Sync + 'static> fmt::Debug for ClearArchived<T> {
 
 fn push<T: Clone + Send + Sync + 'static>(
     mut requests: MessageReader<ArchiveItem<T>>,
-    config: Res<ArchiveConfig<T>>,
+    configs: Query<&ArchiveConfig<T>>,
     clock: Option<Res<Clock>>,
-    mut items: ResMut<ArchivedItems<T>>,
+    mut items_q: Query<&mut ArchivedItems<T>>,
 ) {
+    let Some(mut items) = items_q.iter_mut().next() else {
+        return;
+    };
+    let config = configs.iter().next().copied().unwrap_or_default();
     let now = clock.map_or_else(|| UnixMillis::now().0, |clock| clock.unix_millis());
     for request in requests.read() {
         if config.max_entries == 0 {
@@ -200,9 +222,12 @@ fn push<T: Clone + Send + Sync + 'static>(
 
 fn restore_latest<T: Clone + Send + Sync + 'static>(
     mut requests: MessageReader<RestoreLatestArchived<T>>,
-    mut items: ResMut<ArchivedItems<T>>,
+    mut items_q: Query<&mut ArchivedItems<T>>,
     mut restored: MessageWriter<ArchiveRestored<T>>,
 ) {
+    let Some(mut items) = items_q.iter_mut().next() else {
+        return;
+    };
     for _ in requests.read() {
         let Some(entry) = items.entries.pop_back() else {
             continue;
@@ -214,8 +239,11 @@ fn restore_latest<T: Clone + Send + Sync + 'static>(
 
 fn clear<T: Clone + Send + Sync + 'static>(
     mut requests: MessageReader<ClearArchived<T>>,
-    mut items: ResMut<ArchivedItems<T>>,
+    mut items_q: Query<&mut ArchivedItems<T>>,
 ) {
+    let Some(mut items) = items_q.iter_mut().next() else {
+        return;
+    };
     if requests.read().next().is_some() {
         items.entries.clear();
         items.total_bytes = 0;
@@ -233,12 +261,15 @@ mod tests {
         let clock = Clock::fake_at(Instant::now(), 9_000);
         let mut app = App::new();
         app.insert_resource(clock)
-            .add_plugins(ArchivePlugin::<String>::default())
-            .insert_resource(ArchiveConfig::<String> {
-                max_entries: 3,
-                max_bytes: Some(100),
-                marker: PhantomData,
-            });
+            .add_plugins(ArchivePlugin::<String>::default());
+        *app.world_mut()
+            .query::<&mut ArchiveConfig<String>>()
+            .single_mut(app.world_mut())
+            .unwrap() = ArchiveConfig::<String> {
+            max_entries: 3,
+            max_bytes: Some(100),
+            marker: PhantomData,
+        };
 
         app.world_mut().write_message(ArchiveItem {
             label: "oversized".into(),
@@ -262,7 +293,12 @@ mod tests {
         });
         app.update();
 
-        let items = app.world().resource::<ArchivedItems<String>>();
+        let items = app
+            .world_mut()
+            .query::<&ArchivedItems<String>>()
+            .single(app.world())
+            .unwrap()
+            .clone();
         assert_eq!(items.entries.len(), 2);
         assert_eq!(items.total_bytes, 80);
         assert_eq!(items.entries[0].payload, "two");
@@ -281,7 +317,12 @@ mod tests {
         assert_eq!(restored[0].entry.payload, "three");
         assert_eq!(restored[0].entry.archived_at, 9_000);
 
-        let items = app.world().resource::<ArchivedItems<String>>();
+        let items = app
+            .world_mut()
+            .query::<&ArchivedItems<String>>()
+            .single(app.world())
+            .unwrap()
+            .clone();
         assert_eq!(items.entries.len(), 1);
         assert_eq!(items.total_bytes, 40);
         assert_eq!(items.entries[0].payload, "two");
@@ -289,7 +330,12 @@ mod tests {
         app.world_mut()
             .write_message(ClearArchived::<String>::default());
         app.update();
-        let items = app.world().resource::<ArchivedItems<String>>();
+        let items = app
+            .world_mut()
+            .query::<&ArchivedItems<String>>()
+            .single(app.world())
+            .unwrap()
+            .clone();
         assert!(items.entries.is_empty());
         assert_eq!(items.total_bytes, 0);
     }
@@ -297,12 +343,15 @@ mod tests {
     #[test]
     fn entry_cap_evicts_oldest_when_byte_budget_is_unbounded() {
         let mut app = App::new();
-        app.add_plugins(ArchivePlugin::<String>::default())
-            .insert_resource(ArchiveConfig::<String> {
-                max_entries: 2,
-                max_bytes: None,
-                marker: PhantomData,
-            });
+        app.add_plugins(ArchivePlugin::<String>::default());
+        *app.world_mut()
+            .query::<&mut ArchiveConfig<String>>()
+            .single_mut(app.world_mut())
+            .unwrap() = ArchiveConfig::<String> {
+            max_entries: 2,
+            max_bytes: None,
+            marker: PhantomData,
+        };
 
         for name in ["a", "b", "c"] {
             app.world_mut().write_message(ArchiveItem {
@@ -313,7 +362,12 @@ mod tests {
         }
         app.update();
 
-        let items = app.world().resource::<ArchivedItems<String>>();
+        let items = app
+            .world_mut()
+            .query::<&ArchivedItems<String>>()
+            .single(app.world())
+            .unwrap()
+            .clone();
         assert_eq!(items.entries.len(), 2);
         assert_eq!(items.total_bytes, 20);
         assert_eq!(items.entries[0].payload, "b");

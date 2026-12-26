@@ -250,10 +250,11 @@ fn drain_picker_tasks(
     mut commands: Commands,
     mut continuations: MessageWriter<AgentContinuationRequest>,
     mut service_requests: MessageWriter<ServiceRequest>,
-    locale: Option<Res<ResolvedLocale>>,
+    locales: Query<&ResolvedLocale>,
 ) {
-    let locale = locale
-        .as_deref()
+    let locale = locales
+        .iter()
+        .next()
         .map(|resolved| resolved.0.clone())
         .unwrap_or_else(Locale::preferred);
     for (picker_entity, picker, result, state) in &pickers {

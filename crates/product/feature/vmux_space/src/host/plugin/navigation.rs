@@ -185,9 +185,9 @@ mod tests {
             SpaceLifecyclePlugin,
             SpaceNavigationPlugin,
         ))
-        .add_message::<TabLayoutSpawnRequest>()
-        .insert_resource(GlobalStartupUrl::default());
-        app.world_mut().spawn(SpaceConfig::default());
+        .add_message::<TabLayoutSpawnRequest>();
+        app.world_mut()
+            .spawn((SpaceConfig::default(), GlobalStartupUrl::default()));
         let window = app.world_mut().spawn((Window::default(), Active)).id();
         let root = app
             .world_mut()

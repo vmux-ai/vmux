@@ -324,8 +324,9 @@ fn disabled_and_checked_flags_evaluate_from_when_clauses_and_context_overrides()
 fn ecs_plugin_syncs_resolved_menu_and_dispatches_enabled_command_round_trip() {
     let mut app = App::new();
     app.add_plugins(CommandRuntimePlugin)
-        .add_message::<ToggleBookmarkMessage>()
-        .insert_resource(ResolvedLocale(Locale::from("en-US")));
+        .add_message::<ToggleBookmarkMessage>();
+    app.world_mut()
+        .spawn((Name::new("Locale"), ResolvedLocale(Locale::from("en-US"))));
 
     app.world_mut().spawn(
         CommandDefinition::new("bookmark_toggle", "Toggle Bookmark", "Bookmark")

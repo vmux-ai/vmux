@@ -15,11 +15,18 @@ impl Plugin for ConfirmPromptPlugin {
     }
 
     fn build(&self, app: &mut App) {
-        if app.world().contains_resource::<ConfirmPromptState>() {
+        if app
+            .world_mut()
+            .query_filtered::<Entity, With<ConfirmPromptState>>()
+            .iter(app.world())
+            .next()
+            .is_some()
+        {
             return;
         }
-        app.init_resource::<ConfirmPromptState>()
-            .add_message::<OpenConfirmPrompt>()
+        app.world_mut()
+            .spawn((Name::new("Confirm prompt"), ConfirmPromptState::default()));
+        app.add_message::<OpenConfirmPrompt>()
             .add_message::<ResolveConfirmPrompt>()
             .add_message::<ConfirmPromptOpened>()
             .add_message::<ConfirmPromptResolved>()
@@ -46,7 +53,7 @@ pub struct ConfirmRequest {
     pub correlation_key: String,
 }
 
-#[derive(Resource, Clone, Debug, PartialEq, Eq)]
+#[derive(Component, Clone, Debug, PartialEq, Eq)]
 pub struct ConfirmPromptState {
     pub next_id: u64,
     pub active: Option<ConfirmRequest>,
@@ -93,9 +100,12 @@ pub struct ConfirmPromptResolved {
 
 fn open(
     mut requests: MessageReader<OpenConfirmPrompt>,
-    mut state: ResMut<ConfirmPromptState>,
+    mut states: Query<&mut ConfirmPromptState>,
     mut opened: MessageWriter<ConfirmPromptOpened>,
 ) {
+    let Some(mut state) = states.iter_mut().next() else {
+        return;
+    };
     for request in requests.read() {
         let id = state.next_id;
         state.next_id = state.next_id.saturating_add(1);
@@ -119,10 +129,13 @@ fn open(
 
 fn resolve(
     mut requests: MessageReader<ResolveConfirmPrompt>,
-    mut state: ResMut<ConfirmPromptState>,
+    mut states: Query<&mut ConfirmPromptState>,
     mut opened: MessageWriter<ConfirmPromptOpened>,
     mut resolved: MessageWriter<ConfirmPromptResolved>,
 ) {
+    let Some(mut state) = states.iter_mut().next() else {
+        return;
+    };
     for request in requests.read() {
         let matches_active = state
             .active
@@ -186,7 +199,12 @@ mod tests {
         });
         app.update();
 
-        let state = app.world().resource::<ConfirmPromptState>();
+        let state = app
+            .world_mut()
+            .query::<&ConfirmPromptState>()
+            .single(app.world())
+            .unwrap()
+            .clone();
         assert_eq!(state.active.as_ref().map(|req| req.id), Some(1));
         assert_eq!(state.pending.len(), 1);
         assert_eq!(state.pending[0].id, 2);
@@ -197,7 +215,12 @@ mod tests {
         });
         app.update();
 
-        let state = app.world().resource::<ConfirmPromptState>();
+        let state = app
+            .world_mut()
+            .query::<&ConfirmPromptState>()
+            .single(app.world())
+            .unwrap()
+            .clone();
         assert_eq!(state.active.as_ref().map(|req| req.id), Some(2));
         assert!(state.pending.is_empty());
 
@@ -217,8 +240,10 @@ mod tests {
         app.update();
 
         assert!(
-            app.world()
-                .resource::<ConfirmPromptState>()
+            app.world_mut()
+                .query::<&ConfirmPromptState>()
+                .single(app.world())
+                .unwrap()
                 .active
                 .is_none()
         );

@@ -3,8 +3,8 @@ use std::path::{Path, PathBuf};
 
 use bevy_app::prelude::{App, Plugin, Update};
 use bevy_ecs::prelude::{
-    Commands, Component, Entity, Has, IntoScheduleConfigs, Message, MessageWriter, Populated,
-    PopulatedMessageReader, Query, Res, ResMut, Resource, Single,
+    Commands, Component, Entity, Has, IntoScheduleConfigs, Message, MessageWriter, Name, Populated,
+    PopulatedMessageReader, Query, ResMut, Resource, Single, With, Without,
 };
 use bevy_window::{PrimaryWindow, Window};
 use image::{DynamicImage, ImageFormat, Rgba, RgbaImage};
@@ -61,8 +61,19 @@ impl Plugin for CapturePlugin {
             .add_message::<CaptureScreenshotRequest>()
             .add_message::<CaptureScreenshotResponse>()
             .init_resource::<CaptureSequence>()
-            .init_resource::<AnnotationViewportInset>()
             .add_systems(Update, (enqueue, apply).chain().in_set(AnnotationSet::Sync));
+        let world = app.world_mut();
+        if world
+            .query_filtered::<Entity, (With<AnnotationViewportInset>, Without<Window>)>()
+            .iter(world)
+            .next()
+            .is_none()
+        {
+            world.spawn((
+                Name::new("Annotation viewport inset"),
+                AnnotationViewportInset::default(),
+            ));
+        }
     }
 }
 
@@ -280,7 +291,7 @@ fn enqueue(
         Has<PrimaryWindow>,
         Option<&AnnotationViewportInset>,
     )>,
-    fallback_inset: Option<Res<AnnotationViewportInset>>,
+    fallback_insets: Query<&AnnotationViewportInset, Without<Window>>,
     state: Single<&AnnotationState>,
     mut sequence: ResMut<CaptureSequence>,
     mut screenshots: MessageWriter<CaptureScreenshotRequest>,
@@ -306,7 +317,7 @@ fn enqueue(
     let scale = f64::from(scale_f32);
     let viewport_inset = window_inset
         .copied()
-        .or_else(|| fallback_inset.map(|value| *value))
+        .or_else(|| fallback_insets.iter().next().copied())
         .unwrap_or_default();
     let pane_crop = RegionCrop::pane_rect(size, viewport_inset, scale_f32);
     let output_dir = state

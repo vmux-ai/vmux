@@ -27,8 +27,10 @@ fn remove_bookmark_records_undo_and_restores_with_folder_and_recents() {
         },
     );
     assert_eq!(
-        app.world()
-            .resource::<RecentsList<String, PageMetadata>>()
+        app.world_mut()
+            .query::<&RecentsList<String, PageMetadata>>()
+            .single(app.world())
+            .unwrap()
             .entries
             .len(),
         1
@@ -38,14 +40,18 @@ fn remove_bookmark_records_undo_and_restores_with_folder_and_recents() {
 
     assert_eq!(count::<With<Bookmark>>(&mut app), 0);
     assert!(
-        app.world()
-            .resource::<RecentsList<String, PageMetadata>>()
+        app.world_mut()
+            .query::<&RecentsList<String, PageMetadata>>()
+            .single(app.world())
+            .unwrap()
             .entries
             .is_empty()
     );
     assert_eq!(
-        app.world()
-            .resource::<UndoToast<DeletedBookmark>>()
+        app.world_mut()
+            .query::<&UndoToast<DeletedBookmark>>()
+            .single(app.world())
+            .unwrap()
             .entry
             .as_ref()
             .map(|entry| entry.label.as_str()),
@@ -57,8 +63,10 @@ fn remove_bookmark_records_undo_and_restores_with_folder_and_recents() {
     assert_eq!(count::<(With<Bookmark>, With<ChildOf>)>(&mut app), 1);
     assert_eq!(bookmark_uuid(&mut app), uuid);
     assert_eq!(
-        app.world()
-            .resource::<RecentsList<String, PageMetadata>>()
+        app.world_mut()
+            .query::<&RecentsList<String, PageMetadata>>()
+            .single(app.world())
+            .unwrap()
             .entries
             .len(),
         1
@@ -67,8 +75,10 @@ fn remove_bookmark_records_undo_and_restores_with_folder_and_recents() {
     TestRequest::send(&mut app, RedoRequest::<DeletedBookmark>::default());
     assert_eq!(count::<With<Bookmark>>(&mut app), 0);
     assert!(
-        app.world()
-            .resource::<RecentsList<String, PageMetadata>>()
+        app.world_mut()
+            .query::<&RecentsList<String, PageMetadata>>()
+            .single(app.world())
+            .unwrap()
             .entries
             .is_empty()
     );

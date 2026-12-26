@@ -33,7 +33,6 @@ impl Plugin for OperationPlugin {
             .register_type::<OperationPolicy>()
             .register_type::<OperationTargetRevision>()
             .register_type::<OperationError>()
-            .init_resource::<OperationExpiry>()
             .init_resource::<Sequence>()
             .configure_sets(
                 Update,
@@ -55,6 +54,15 @@ impl Plugin for OperationPlugin {
                     .chain()
                     .in_set(OperationSet::Finish),
             );
+        let world = app.world_mut();
+        if world
+            .query_filtered::<Entity, With<OperationExpiry>>()
+            .iter(world)
+            .next()
+            .is_none()
+        {
+            world.spawn((Name::new("Operation expiry"), OperationExpiry::default()));
+        }
     }
 
     fn finish(&self, app: &mut App) {
@@ -74,12 +82,10 @@ struct Arrival(u64);
 #[derive(Component)]
 struct OperationExpiresAt(Instant);
 
-#[derive(Resource, Default)]
-struct OperationExpiry(Option<Instant>);
+const OPERATION_RETENTION: Duration = Duration::from_secs(300);
 
-impl OperationExpiry {
-    const RETENTION: Duration = Duration::from_secs(300);
-}
+#[derive(Component, Default)]
+struct OperationExpiry(Option<Instant>);
 
 type SupersedeEntryRow = (
     &'static OperationKind,
@@ -357,15 +363,18 @@ fn complete(
 fn finish(
     operations: Query<(Entity, &OperationState), (With<Operation>, Changed<OperationState>)>,
     clock: Res<Clock>,
-    mut expiry: ResMut<OperationExpiry>,
+    mut expiries: Query<&mut OperationExpiry>,
     mut commands: Commands,
 ) {
+    let mut expiry = expiries.iter_mut().next();
     for (entity, state) in &operations {
         if matches!(state, OperationState::Pending | OperationState::Running) {
             commands.entity(entity).try_remove::<OperationExpiresAt>();
         } else {
-            let deadline = clock.deadline(OperationExpiry::RETENTION);
-            if expiry.0.is_none_or(|current| deadline < current) {
+            let deadline = clock.deadline(OPERATION_RETENTION);
+            if let Some(expiry) = expiry.as_deref_mut()
+                && expiry.0.is_none_or(|current| deadline < current)
+            {
                 expiry.0 = Some(deadline);
             }
             commands
@@ -384,8 +393,11 @@ fn finish(
 fn on_release_retained(
     remove: On<Remove<OperationRetained>>,
     operations: Query<&OperationExpiresAt, With<Operation>>,
-    mut expiry: ResMut<OperationExpiry>,
+    mut expiries: Query<&mut OperationExpiry>,
 ) {
+    let Some(mut expiry) = expiries.iter_mut().next() else {
+        return;
+    };
     if let Ok(expires) = operations.get(remove.event_target())
         && expiry.0.is_none_or(|deadline| expires.0 < deadline)
     {
@@ -396,9 +408,12 @@ fn on_release_retained(
 fn cleanup(
     operations: Query<(Entity, &OperationExpiresAt, Has<OperationRetained>), With<Operation>>,
     clock: Res<Clock>,
-    mut expiry: ResMut<OperationExpiry>,
+    mut expiries: Query<&mut OperationExpiry>,
     mut commands: Commands,
 ) {
+    let Some(mut expiry) = expiries.iter_mut().next() else {
+        return;
+    };
     let now = clock.now();
     if expiry.0.is_none_or(|deadline| now < deadline) {
         return;

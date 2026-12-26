@@ -50,12 +50,7 @@ impl Plugin for StatePlugin {
             .add_observer(filter)
             .add_observer(reset)
             .add_observer(check_for_updates)
-            .add_systems(
-                Update,
-                clear_external_drafts
-                    .after(SettingsSyncSet::Pull)
-                    .run_if(resource_exists_and_changed::<SettingsDocument>),
-            );
+            .add_systems(Update, clear_external_drafts.after(SettingsSyncSet::Pull));
         let world = app.world_mut();
         if world
             .query::<&LocalEditApplied>()
@@ -112,11 +107,17 @@ fn issue_open_settings(
 fn settings_request(
     trigger: On<UiEvent<SettingsRequest>>,
     mut views: Query<&mut SettingsViewState, With<Settings>>,
-    registry: Res<SettingsRegistry>,
-    mut document: ResMut<SettingsDocument>,
+    registries: Query<&SettingsRegistry>,
+    mut documents: Query<&mut SettingsDocument>,
     mut local_edits: Query<&mut LocalEditApplied>,
     mut saves: MessageWriter<SettingsSaveRequest>,
 ) {
+    let Some(registry) = registries.iter().next() else {
+        return;
+    };
+    let Some(mut document) = documents.iter_mut().next() else {
+        return;
+    };
     let event = trigger.event();
     let evt = &event.payload;
     let value = match serde_json::Value::try_from(&evt.value) {
@@ -134,7 +135,7 @@ fn settings_request(
         value,
         from_agent: false,
     };
-    match patch.apply(&registry, &mut document) {
+    match patch.apply(registry, &mut document) {
         Ok(()) => {
             if let Ok(mut local_edit) = local_edits.single_mut() {
                 local_edit.0 = true;
@@ -186,12 +187,18 @@ impl NumericBounds {
 fn edit(
     trigger: On<UiEvent<SettingsEditRequest>>,
     mut views: Query<(Entity, &mut SettingsViewState, &SettingsRenderProjection), With<Settings>>,
-    registry: Res<SettingsRegistry>,
-    mut document: ResMut<SettingsDocument>,
+    registries: Query<&SettingsRegistry>,
+    mut documents: Query<&mut SettingsDocument>,
     appearance: Query<&AppearanceSettings>,
     mut local_edits: Query<&mut LocalEditApplied>,
     mut saves: MessageWriter<SettingsSaveRequest>,
 ) {
+    let Some(registry) = registries.iter().next() else {
+        return;
+    };
+    let Some(mut document) = documents.iter_mut().next() else {
+        return;
+    };
     let event = trigger.event();
     let Ok((_, mut view, projection)) = views.get_mut(event.page) else {
         return;
@@ -260,7 +267,7 @@ fn edit(
         value,
         from_agent: false,
     };
-    match patch.apply(&registry, &mut document) {
+    match patch.apply(registry, &mut document) {
         Ok(()) => {
             if let Ok(mut local_edit) = local_edits.single_mut() {
                 local_edit.0 = true;
@@ -283,9 +290,13 @@ fn edit(
 }
 
 fn clear_external_drafts(
+    changed_documents: Query<(), Changed<SettingsDocument>>,
     mut local_edits: Query<&mut LocalEditApplied>,
     mut views: Query<&mut SettingsViewState, With<Settings>>,
 ) {
+    if changed_documents.is_empty() {
+        return;
+    }
     if let Ok(mut local_edit) = local_edits.single_mut()
         && local_edit.0
     {
@@ -301,12 +312,18 @@ fn clear_external_drafts(
 fn reset(
     trigger: On<UiEvent<SettingsResetRequest>>,
     mut views: Query<&mut SettingsViewState, With<Settings>>,
-    registry: Res<SettingsRegistry>,
-    mut document: ResMut<SettingsDocument>,
+    registries: Query<&SettingsRegistry>,
+    mut documents: Query<&mut SettingsDocument>,
     mut local_edits: Query<&mut LocalEditApplied>,
     defaults: Query<&SettingsDefaults>,
     mut saves: MessageWriter<SettingsSaveRequest>,
 ) {
+    let Some(registry) = registries.iter().next() else {
+        return;
+    };
+    let Some(mut document) = documents.iter_mut().next() else {
+        return;
+    };
     let event = trigger.event();
     let path = &event.payload.path;
     let mut fallback = serde_json::Map::new();
@@ -332,7 +349,7 @@ fn reset(
         value: default_value,
         from_agent: false,
     };
-    match patch.apply(&registry, &mut document) {
+    match patch.apply(registry, &mut document) {
         Ok(()) => {
             if let Ok(mut local_edit) = local_edits.single_mut() {
                 local_edit.0 = true;
@@ -406,9 +423,9 @@ mod page_open_tests {
             vmux_feature::command::CommandRuntimePlugin,
             StatePlugin,
         ))
-        .add_message::<SettingsSaveRequest>()
-        .init_resource::<SettingsRegistry>()
-        .init_resource::<SettingsDocument>();
+        .add_message::<SettingsSaveRequest>();
+        app.world_mut()
+            .spawn((SettingsRegistry::default(), SettingsDocument::default()));
         AppearanceSettings::ensure_in(app.world_mut());
 
         let caller = app.world_mut().spawn_empty().id();

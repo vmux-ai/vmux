@@ -65,10 +65,13 @@ fn bootstrap(mut commands: Commands) {
         .devices()
         .unwrap_or_default();
     let persisted_enabled = RemoteExposureIo::persisted();
-    commands.insert_resource(RemoteHostBootstrap {
-        persisted_enabled,
-        devices,
-    });
+    commands.spawn((
+        Name::new("Remote host bootstrap"),
+        RemoteHostBootstrap {
+            persisted_enabled,
+            devices,
+        },
+    ));
 }
 
 fn sync_account_credential(

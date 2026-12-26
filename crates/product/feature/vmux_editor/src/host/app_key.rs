@@ -3,7 +3,7 @@ use bevy_app::prelude::*;
 use bevy_app::prelude::{App, Plugin};
 use bevy_ecs::prelude::*;
 use bevy_ecs::prelude::{
-    Children, Commands, Entity, Message, MessageReader, MessageWriter, On, Query, Res, With,
+    Children, Commands, Entity, Message, MessageReader, MessageWriter, On, Query, With,
 };
 use vmux_api::command_bar::{CommandBarPick, CommandBarPicker, PickRequest};
 use vmux_ecs::event::{
@@ -116,12 +116,13 @@ struct FileStatusPicked {
 
 fn open_bound_status_picker(
     mut requests: MessageReader<OpenStatusPickerRequest>,
-    locale: Option<Res<ResolvedLocale>>,
+    locales: Query<&ResolvedLocale>,
     mut open: MessageWriter<CommandBarOpenRequest>,
 ) {
     if let Some(request) = requests.read().last() {
-        let locale = locale
-            .as_deref()
+        let locale = locales
+            .iter()
+            .next()
             .map(|locale| locale.0.clone())
             .unwrap_or_else(Locale::preferred);
         open.write(CommandBarOpenRequest::from(EditorPicks {
@@ -240,7 +241,7 @@ fn dispatch_panel_dismiss_command(
 fn open_status_picker(
     trigger: On<UiEvent<FileStatusPickerOpen>>,
     views: Query<(), With<FileView>>,
-    locale: Option<Res<ResolvedLocale>>,
+    locales: Query<&ResolvedLocale>,
     mut open: MessageWriter<CommandBarOpenRequest>,
 ) {
     if !views.contains(trigger.event_target()) {
@@ -250,8 +251,9 @@ fn open_status_picker(
     if !crate::picker::EditorPickerId(&picker.0).is_owned() {
         return;
     }
-    let locale = locale
-        .as_deref()
+    let locale = locales
+        .iter()
+        .next()
         .map(|locale| locale.0.clone())
         .unwrap_or_else(Locale::preferred);
     open.write(CommandBarOpenRequest::from(EditorPicks {
@@ -263,7 +265,7 @@ fn open_status_picker(
 fn pick_status(
     trigger: On<UiEvent<PickRequest>>,
     focus: vmux_ecs::layout::stack::FocusedStack,
-    locale: Option<Res<ResolvedLocale>>,
+    locales: Query<&ResolvedLocale>,
     mut picked: MessageWriter<FileStatusPicked>,
     mut open: MessageWriter<CommandBarOpenRequest>,
     mut commands: Commands,
@@ -271,8 +273,9 @@ fn pick_status(
     let webview = trigger.event().page;
     match &trigger.event().payload.pick {
         CommandBarPick::Picker(next) => {
-            let locale = locale
-                .as_deref()
+            let locale = locales
+                .iter()
+                .next()
                 .map(|locale| locale.0.clone())
                 .unwrap_or_else(Locale::preferred);
             open.write(CommandBarOpenRequest::from(EditorPicks {

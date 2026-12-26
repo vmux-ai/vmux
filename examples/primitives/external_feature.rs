@@ -121,9 +121,12 @@ fn ExternalFeatureView() -> Element {
 
 fn on_evaluate_manifest(
     trigger: On<UiEvent<EvaluateManifestEvent>>,
-    registry: Res<Registry>,
+    registries: Query<&Registry>,
     mut eval: ResMut<EvaluationState>,
 ) {
+    let Some(registry) = registries.iter().next() else {
+        return;
+    };
     let preset = trigger.event().preset.as_str();
     eval.preset = preset.into();
     let source = match preset {
@@ -138,7 +141,7 @@ fn on_evaluate_manifest(
         }
         Ok(manifest) => {
             let storage_id = StorageFeature::MANIFEST
-                .registered(&registry)
+                .registered(registry)
                 .and_then(|m| m.metadata.as_ref())
                 .map(|m| m.id.as_str())
                 .unwrap_or("");
@@ -173,11 +176,14 @@ fn on_evaluate_manifest(
 
 fn publish_state(
     profiles: Query<&Profile>,
-    registry: Res<Registry>,
+    registries: Query<&Registry>,
     eval: Res<EvaluationState>,
     pages: Query<Entity, (With<HostedPage>, With<UiIpcReady>)>,
     mut writer: UiStateWriter<ExternalFeatureUiState>,
 ) {
+    let Some(registry) = registries.iter().next() else {
+        return;
+    };
     let profile_target = profiles
         .iter()
         .next()
@@ -185,8 +191,8 @@ fn publish_state(
         .unwrap_or_else(|| "headless".into());
     let mut features = Vec::new();
     for manifest in [
-        StorageFeature::MANIFEST.registered(&registry),
-        NotesFeature::MANIFEST.registered(&registry),
+        StorageFeature::MANIFEST.registered(registry),
+        NotesFeature::MANIFEST.registered(registry),
     ]
     .into_iter()
     .flatten()

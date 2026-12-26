@@ -119,9 +119,10 @@ fn drain_roots(
 
 fn select_roots(
     facts: Query<(Entity, &RenameRootFacts, &OperationState)>,
-    live_vault: Option<Res<LiveKnowledgeVault>>,
+    live_vaults: Query<&LiveKnowledgeVault>,
     mut commands: Commands,
 ) {
+    let has_live_vault = !live_vaults.is_empty();
     for (entity, facts, state) in &facts {
         commands.entity(entity).remove::<RenameRootFacts>();
         if !matches!(state, OperationState::Pending | OperationState::Running) {
@@ -130,7 +131,7 @@ fn select_roots(
                 .remove::<(RenamePending, OperationRetained)>();
             continue;
         }
-        if live_vault.is_some()
+        if has_live_vault
             && let Some(root) = facts.project.as_ref()
             && facts.vault.as_ref() == Some(root)
         {

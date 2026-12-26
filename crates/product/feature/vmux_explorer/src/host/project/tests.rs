@@ -55,11 +55,11 @@ impl ProjectPage {
             vmux_project::ProjectPlugin,
             ProjectPagePlugin,
         ))
-        .init_resource::<vmux_ecs::AppearanceState>()
         .add_message::<RepositoryProvisionCompleted>()
         .add_message::<RepositoryProvisionRequest>()
         .insert_non_send(bevy_cef::prelude::Browsers::default())
         .add_observer(Self::deliver_frame);
+        app.world_mut().spawn(vmux_ecs::AppearanceState::default());
         app.world_mut().spawn(vmux_ecs::profile::ProjectsRoot(
             vmux_ecs::profile::ProjectsDirectory::ensure_at(root.to_path_buf()).unwrap(),
         ));

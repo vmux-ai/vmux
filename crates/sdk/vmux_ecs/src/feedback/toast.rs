@@ -18,12 +18,23 @@ impl Plugin for ToastPlugin {
     }
 
     fn build(&self, app: &mut App) {
-        if app.world().contains_resource::<ToastQueue>() {
+        if app
+            .world_mut()
+            .query_filtered::<Entity, With<ToastQueue>>()
+            .iter(app.world())
+            .next()
+            .is_some()
+        {
             return;
         }
-        app.init_resource::<ToastConfig>()
-            .init_resource::<ToastQueue>()
-            .add_message::<PushToast>()
+        let world = app.world_mut();
+        let entity = world
+            .spawn((Name::new("Toast queue"), ToastQueue::default()))
+            .id();
+        if world.query::<&ToastConfig>().iter(world).next().is_none() {
+            world.entity_mut(entity).insert(ToastConfig::default());
+        }
+        app.add_message::<PushToast>()
             .add_message::<DismissToast>()
             .add_message::<DismissAllToasts>()
             .add_message::<TriggerToastAction>()
@@ -52,7 +63,7 @@ pub enum ToastSeverity {
     Error,
 }
 
-#[derive(Resource, Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Component, Clone, Copy, Debug, PartialEq, Eq)]
 pub struct ToastConfig {
     pub max_entries: usize,
     pub default_auto_dismiss_ms: Option<u64>,
@@ -79,7 +90,7 @@ pub struct ToastEntry {
     pub auto_dismiss_ms: Option<u64>,
 }
 
-#[derive(Resource, Clone, Debug, PartialEq, Eq)]
+#[derive(Component, Clone, Debug, PartialEq, Eq)]
 pub struct ToastQueue {
     pub next_id: u64,
     pub entries: VecDeque<ToastEntry>,
@@ -126,10 +137,14 @@ pub struct ToastActionTriggered {
 
 fn push(
     mut requests: MessageReader<PushToast>,
-    config: Res<ToastConfig>,
+    configs: Query<&ToastConfig>,
     clock: Option<Res<Clock>>,
-    mut queue: ResMut<ToastQueue>,
+    mut queues: Query<&mut ToastQueue>,
 ) {
+    let Some(mut queue) = queues.iter_mut().next() else {
+        return;
+    };
+    let config = configs.iter().next().copied().unwrap_or_default();
     let now = clock.map_or_else(|| UnixMillis::now().0, |clock| clock.unix_millis());
     for request in requests.read() {
         if config.max_entries == 0 {
@@ -159,13 +174,19 @@ fn push(
     }
 }
 
-fn dismiss(mut requests: MessageReader<DismissToast>, mut queue: ResMut<ToastQueue>) {
+fn dismiss(mut requests: MessageReader<DismissToast>, mut queues: Query<&mut ToastQueue>) {
+    let Some(mut queue) = queues.iter_mut().next() else {
+        return;
+    };
     for request in requests.read() {
         queue.entries.retain(|entry| entry.id != request.id);
     }
 }
 
-fn dismiss_all(mut requests: MessageReader<DismissAllToasts>, mut queue: ResMut<ToastQueue>) {
+fn dismiss_all(mut requests: MessageReader<DismissAllToasts>, mut queues: Query<&mut ToastQueue>) {
+    let Some(mut queue) = queues.iter_mut().next() else {
+        return;
+    };
     if requests.read().next().is_some() {
         queue.entries.clear();
     }
@@ -173,9 +194,12 @@ fn dismiss_all(mut requests: MessageReader<DismissAllToasts>, mut queue: ResMut<
 
 fn trigger_action(
     mut requests: MessageReader<TriggerToastAction>,
-    mut queue: ResMut<ToastQueue>,
+    mut queues: Query<&mut ToastQueue>,
     mut triggered: MessageWriter<ToastActionTriggered>,
 ) {
+    let Some(mut queue) = queues.iter_mut().next() else {
+        return;
+    };
     for request in requests.read() {
         let Some(index) = queue
             .entries
@@ -195,7 +219,10 @@ fn trigger_action(
     }
 }
 
-fn expire(clock: Option<Res<Clock>>, mut queue: ResMut<ToastQueue>) {
+fn expire(clock: Option<Res<Clock>>, mut queues: Query<&mut ToastQueue>) {
+    let Some(mut queue) = queues.iter_mut().next() else {
+        return;
+    };
     if queue.entries.is_empty() {
         return;
     }
@@ -220,11 +247,14 @@ mod tests {
         let clock = Clock::fake_at(Instant::now(), 10_000);
         let mut app = App::new();
         app.insert_resource(clock.clone())
-            .add_plugins((ToastPlugin, ToastPlugin))
-            .insert_resource(ToastConfig {
-                max_entries: 2,
-                default_auto_dismiss_ms: Some(4_000),
-            });
+            .add_plugins((ToastPlugin, ToastPlugin));
+        *app.world_mut()
+            .query::<&mut ToastConfig>()
+            .single_mut(app.world_mut())
+            .unwrap() = ToastConfig {
+            max_entries: 2,
+            default_auto_dismiss_ms: Some(4_000),
+        };
 
         for title in ["First", "Second", "Third"] {
             app.world_mut().write_message(PushToast {
@@ -235,22 +265,39 @@ mod tests {
         }
         app.update();
 
-        let titles: Vec<&str> = app
-            .world()
-            .resource::<ToastQueue>()
+        let titles: Vec<String> = app
+            .world_mut()
+            .query::<&ToastQueue>()
+            .single(app.world())
+            .unwrap()
             .entries
             .iter()
-            .map(|entry| entry.title.as_str())
+            .map(|entry| entry.title.clone())
             .collect();
         assert_eq!(titles, ["Second", "Third"]);
 
         clock.advance(Duration::from_secs(3));
         app.update();
-        assert_eq!(app.world().resource::<ToastQueue>().entries.len(), 2);
+        assert_eq!(
+            app.world_mut()
+                .query::<&ToastQueue>()
+                .single(app.world())
+                .unwrap()
+                .entries
+                .len(),
+            2
+        );
 
         clock.advance(Duration::from_secs(1));
         app.update();
-        assert!(app.world().resource::<ToastQueue>().entries.is_empty());
+        assert!(
+            app.world_mut()
+                .query::<&ToastQueue>()
+                .single(app.world())
+                .unwrap()
+                .entries
+                .is_empty()
+        );
 
         app.world_mut().write_message(PushToast {
             severity: ToastSeverity::Warning,
@@ -264,13 +311,26 @@ mod tests {
 
         clock.advance(Duration::from_secs(60));
         app.update();
-        let entry_id = app.world().resource::<ToastQueue>().entries[0].id;
+        let entry_id = app
+            .world_mut()
+            .query::<&ToastQueue>()
+            .single(app.world())
+            .unwrap()
+            .entries[0]
+            .id;
 
         app.world_mut()
             .write_message(TriggerToastAction { id: entry_id });
         app.update();
 
-        assert!(app.world().resource::<ToastQueue>().entries.is_empty());
+        assert!(
+            app.world_mut()
+                .query::<&ToastQueue>()
+                .single(app.world())
+                .unwrap()
+                .entries
+                .is_empty()
+        );
         let events: Vec<_> = app
             .world_mut()
             .resource_mut::<Messages<ToastActionTriggered>>()

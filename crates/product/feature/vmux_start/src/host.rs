@@ -150,7 +150,7 @@ struct StartPromptProjector<'w, 's> {
     work: Single<'w, 's, Ref<'static, CommandBarWorkSnapshot>>,
     tab_gather: TabGather<'w, 's>,
     projector: CommandBarProjector<'w, 's>,
-    locale: Option<Res<'w, ResolvedLocale>>,
+    locales: Query<'w, 's, Ref<'static, ResolvedLocale>>,
 }
 
 impl StartPromptProjector<'_, '_> {
@@ -160,8 +160,9 @@ impl StartPromptProjector<'_, '_> {
             || self.projects.is_changed()
             || self.work.is_changed()
             || self
-                .locale
-                .as_ref()
+                .locales
+                .iter()
+                .next()
                 .is_some_and(|locale| locale.is_changed())
     }
 
@@ -174,8 +175,9 @@ impl StartPromptProjector<'_, '_> {
         mut projects: Vec<vmux_api::space::ProjectRow>,
     ) -> CommandBarOpenEvent {
         let locale = self
-            .locale
-            .as_deref()
+            .locales
+            .iter()
+            .next()
             .map(|locale| locale.0.clone())
             .unwrap_or_else(Locale::preferred);
         let context_label = self.context.label.clone();

@@ -107,7 +107,10 @@ pub(super) fn test_app_at(root: std::path::PathBuf, space: &str) -> App {
         .unwrap()
         .store_root = Some(root);
     app.world_mut()
-        .insert_resource(ActiveAnnotationSpace(space.to_string()));
+        .query::<&mut ActiveAnnotationSpace>()
+        .single_mut(app.world_mut())
+        .unwrap()
+        .0 = space.to_string();
     app
 }
 

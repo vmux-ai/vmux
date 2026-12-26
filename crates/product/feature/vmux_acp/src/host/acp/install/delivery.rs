@@ -192,7 +192,7 @@ fn deliver_failures(
 
 #[derive(SystemParam)]
 struct DeliveryRuntime<'w, 's> {
-    default_shell: Option<Res<'w, DefaultShell>>,
+    default_shells: Query<'w, 's, &'static DefaultShell>,
     env_config: Option<Res<'w, AcpEnvConfig>>,
     wake: Option<Res<'w, vmux_ecs::JobWake>>,
     profiles: Query<'w, 's, ActiveProfileQuery>,
@@ -277,8 +277,9 @@ fn deliver(
             let spawn = SpawnMessage {
                 launch: launch.clone(),
                 default_shell: runtime
-                    .default_shell
-                    .as_deref()
+                    .default_shells
+                    .iter()
+                    .next()
                     .map(|shell| shell.0.clone()),
                 env_config: resolved_env,
             };

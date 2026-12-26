@@ -23,9 +23,9 @@ fn effective_startup_url_reflects_active_space_override() {
         (bevy_app::TaskPoolPlugin::default(), bevy_time::TimePlugin),
         LayoutContractPlugin,
     ))
-    .insert_resource(GlobalStartupUrl("https://global.example".into()))
     .add_systems(Update, update_effective_startup);
-    app.world_mut().spawn(settings);
+    app.world_mut()
+        .spawn((settings, GlobalStartupUrl("https://global.example".into())));
     let space = app
         .world_mut()
         .spawn((
@@ -428,9 +428,8 @@ fn effective_startup_dir_re_resolves_when_current_directory_disappears() {
         (bevy_app::TaskPoolPlugin::default(), bevy_time::TimePlugin),
         LayoutContractPlugin,
     ))
-    .insert_resource(document)
     .add_systems(Update, update_effective_startup);
-    app.world_mut().spawn(settings);
+    app.world_mut().spawn((settings, document));
     let space = app
         .world_mut()
         .spawn((Space, SpaceId("work".into()), Active))

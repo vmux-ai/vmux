@@ -182,16 +182,20 @@ mod tests {
         );
         assert!(Host::list(dir.path()).is_empty());
         assert_eq!(
-            app.world()
-                .resource::<UndoToast<DeletedTask>>()
+            app.world_mut()
+                .query::<&UndoToast<DeletedTask>>()
+                .single(app.world())
+                .unwrap()
                 .entry
                 .as_ref()
                 .map(|entry| entry.label.as_str()),
             Some("Wire undo stack")
         );
         assert_eq!(
-            app.world()
-                .resource::<ArchivedItems<DeletedTask>>()
+            app.world_mut()
+                .query::<&ArchivedItems<DeletedTask>>()
+                .single(app.world())
+                .unwrap()
                 .entries
                 .len(),
             1
@@ -252,7 +256,12 @@ mod tests {
         });
         app.update();
 
-        let queue = app.world().resource::<ToastQueue>();
+        let queue = app
+            .world_mut()
+            .query::<&ToastQueue>()
+            .single(app.world())
+            .unwrap()
+            .clone();
         assert_eq!(queue.entries.len(), 1);
         assert_eq!(queue.entries[0].title, "Toast undo task");
         assert_eq!(queue.entries[0].action_label.as_deref(), Some("Undo"));
@@ -263,7 +272,14 @@ mod tests {
         app.update();
         app.update();
 
-        assert!(app.world().resource::<ToastQueue>().entries.is_empty());
+        assert!(
+            app.world_mut()
+                .query::<&ToastQueue>()
+                .single(app.world())
+                .unwrap()
+                .entries
+                .is_empty()
+        );
         let board = app.world().get::<TasksBoard>(entity).unwrap();
         assert_eq!(board.tasks.len(), 1);
         assert_eq!(board.tasks[0].id, "TSK-1");

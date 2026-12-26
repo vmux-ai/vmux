@@ -145,7 +145,7 @@ pub struct AccountRelayAssertion {
     pub assertion: String,
 }
 
-#[derive(Resource, Clone, Debug, Default, Eq, PartialEq)]
+#[derive(Component, Clone, Debug, Default, Eq, PartialEq)]
 pub struct RemoteHostBootstrap {
     pub persisted_enabled: Option<bool>,
     pub devices: Vec<AuthorizedDevice>,

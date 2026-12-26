@@ -39,12 +39,13 @@ struct ManageSpacesContribution;
 
 fn open_command_bar(
     mut requests: PopulatedMessageReader<CommandBarSpaceOpenRequest>,
-    locale: Option<Res<ResolvedLocale>>,
+    locales: Query<&ResolvedLocale>,
     mut open: MessageWriter<CommandBarOpenRequest>,
 ) {
     requests.clear();
-    let locale = locale
-        .as_deref()
+    let locale = locales
+        .iter()
+        .next()
         .map(|locale| locale.0.clone())
         .unwrap_or_else(Locale::preferred);
     open.write(CommandBarOpenRequest::picker_with(

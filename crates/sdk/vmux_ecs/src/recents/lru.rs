@@ -23,9 +23,27 @@ impl<K: Clone + Eq + Send + Sync + 'static, T: Clone + Send + Sync + 'static> Pl
 {
     fn build(&self, app: &mut App) {
         let set = RecentsSet::of::<K, T>();
-        app.init_resource::<RecentsConfig<K, T>>()
-            .init_resource::<RecentsList<K, T>>()
-            .add_message::<RecordRecent<K, T>>()
+        let world = app.world_mut();
+        let entity = world
+            .query_filtered::<Entity, With<RecentsList<K, T>>>()
+            .iter(world)
+            .next()
+            .unwrap_or_else(|| {
+                world
+                    .spawn((Name::new("Recents"), RecentsList::<K, T>::default()))
+                    .id()
+            });
+        if world
+            .query::<&RecentsConfig<K, T>>()
+            .iter(world)
+            .next()
+            .is_none()
+        {
+            world
+                .entity_mut(entity)
+                .insert(RecentsConfig::<K, T>::default());
+        }
+        app.add_message::<RecordRecent<K, T>>()
             .add_message::<PinRecent<K, T>>()
             .add_message::<RemoveRecent<K, T>>()
             .add_message::<ClearRecents<K, T>>()
@@ -43,7 +61,7 @@ impl<K: Clone + Eq + Send + Sync + 'static, T: Clone + Send + Sync + 'static> Pl
     }
 }
 
-#[derive(Resource)]
+#[derive(Component)]
 pub struct RecentsConfig<K: Clone + Eq + Send + Sync + 'static, T: Clone + Send + Sync + 'static> {
     pub max_entries: usize,
     pub marker: PhantomData<fn() -> (K, T)>,
@@ -105,7 +123,7 @@ pub struct RecentEntry<K, T> {
     pub touched_at: i64,
 }
 
-#[derive(Resource, Clone, Debug, PartialEq, Eq)]
+#[derive(Component, Clone, Debug, PartialEq, Eq)]
 pub struct RecentsList<K: Clone + Eq + Send + Sync + 'static, T: Clone + Send + Sync + 'static> {
     pub entries: VecDeque<RecentEntry<K, T>>,
 }
@@ -240,10 +258,14 @@ impl<K: Clone + Eq + Send + Sync + 'static, T: Clone + Send + Sync + 'static> fm
 
 fn record<K: Clone + Eq + Send + Sync + 'static, T: Clone + Send + Sync + 'static>(
     mut requests: MessageReader<RecordRecent<K, T>>,
-    config: Res<RecentsConfig<K, T>>,
+    configs: Query<&RecentsConfig<K, T>>,
     clock: Option<Res<Clock>>,
-    mut list: ResMut<RecentsList<K, T>>,
+    mut lists: Query<&mut RecentsList<K, T>>,
 ) {
+    let Some(mut list) = lists.iter_mut().next() else {
+        return;
+    };
+    let config = configs.iter().next().copied().unwrap_or_default();
     let now = clock.map_or_else(|| UnixMillis::now().0, |clock| clock.unix_millis());
     for request in requests.read() {
         if config.max_entries == 0 {
@@ -277,8 +299,11 @@ fn record<K: Clone + Eq + Send + Sync + 'static, T: Clone + Send + Sync + 'stati
 
 fn pin<K: Clone + Eq + Send + Sync + 'static, T: Clone + Send + Sync + 'static>(
     mut requests: MessageReader<PinRecent<K, T>>,
-    mut list: ResMut<RecentsList<K, T>>,
+    mut lists: Query<&mut RecentsList<K, T>>,
 ) {
+    let Some(mut list) = lists.iter_mut().next() else {
+        return;
+    };
     for request in requests.read() {
         if let Some(entry) = list
             .entries
@@ -292,8 +317,11 @@ fn pin<K: Clone + Eq + Send + Sync + 'static, T: Clone + Send + Sync + 'static>(
 
 fn remove<K: Clone + Eq + Send + Sync + 'static, T: Clone + Send + Sync + 'static>(
     mut requests: MessageReader<RemoveRecent<K, T>>,
-    mut list: ResMut<RecentsList<K, T>>,
+    mut lists: Query<&mut RecentsList<K, T>>,
 ) {
+    let Some(mut list) = lists.iter_mut().next() else {
+        return;
+    };
     for request in requests.read() {
         list.entries.retain(|entry| entry.key != request.key);
     }
@@ -301,8 +329,11 @@ fn remove<K: Clone + Eq + Send + Sync + 'static, T: Clone + Send + Sync + 'stati
 
 fn clear<K: Clone + Eq + Send + Sync + 'static, T: Clone + Send + Sync + 'static>(
     mut requests: MessageReader<ClearRecents<K, T>>,
-    mut list: ResMut<RecentsList<K, T>>,
+    mut lists: Query<&mut RecentsList<K, T>>,
 ) {
+    let Some(mut list) = lists.iter_mut().next() else {
+        return;
+    };
     if requests.read().next().is_some() {
         list.entries.clear();
     }
@@ -316,11 +347,14 @@ mod tests {
     fn recents_app(clock: Clock, max_entries: usize) -> App {
         let mut app = App::new();
         app.insert_resource(clock)
-            .add_plugins(RecentsPlugin::<String, String>::default())
-            .insert_resource(RecentsConfig::<String, String> {
-                max_entries,
-                marker: PhantomData,
-            });
+            .add_plugins(RecentsPlugin::<String, String>::default());
+        *app.world_mut()
+            .query::<&mut RecentsConfig<String, String>>()
+            .single_mut(app.world_mut())
+            .unwrap() = RecentsConfig::<String, String> {
+            max_entries,
+            marker: PhantomData,
+        };
         app
     }
 
@@ -337,12 +371,14 @@ mod tests {
         }
         app.update();
 
-        let keys: Vec<&str> = app
-            .world()
-            .resource::<RecentsList<String, String>>()
+        let keys: Vec<String> = app
+            .world_mut()
+            .query::<&RecentsList<String, String>>()
+            .single(app.world())
+            .unwrap()
             .entries
             .iter()
-            .map(|entry| entry.key.as_str())
+            .map(|entry| entry.key.clone())
             .collect();
         assert_eq!(keys, ["c", "b", "a"]);
 
@@ -360,10 +396,13 @@ mod tests {
         });
         app.update();
 
-        let entries = &app
-            .world()
-            .resource::<RecentsList<String, String>>()
-            .entries;
+        let entries = app
+            .world_mut()
+            .query::<&RecentsList<String, String>>()
+            .single(app.world())
+            .unwrap()
+            .entries
+            .clone();
         let keys: Vec<&str> = entries.iter().map(|entry| entry.key.as_str()).collect();
         assert_eq!(keys, ["d", "c", "a"]);
         assert!(entries[2].pinned);
@@ -374,10 +413,13 @@ mod tests {
             value: "A2".to_string(),
         });
         app.update();
-        let entries = &app
-            .world()
-            .resource::<RecentsList<String, String>>()
-            .entries;
+        let entries = app
+            .world_mut()
+            .query::<&RecentsList<String, String>>()
+            .single(app.world())
+            .unwrap()
+            .entries
+            .clone();
         assert_eq!(entries[0].key, "a");
         assert_eq!(entries[0].value, "A2");
         assert!(entries[0].pinned);
@@ -388,12 +430,14 @@ mod tests {
                 marker: PhantomData,
             });
         app.update();
-        let keys: Vec<&str> = app
-            .world()
-            .resource::<RecentsList<String, String>>()
+        let keys: Vec<String> = app
+            .world_mut()
+            .query::<&RecentsList<String, String>>()
+            .single(app.world())
+            .unwrap()
             .entries
             .iter()
-            .map(|entry| entry.key.as_str())
+            .map(|entry| entry.key.clone())
             .collect();
         assert_eq!(keys, ["a", "d"]);
 
@@ -401,8 +445,10 @@ mod tests {
             .write_message(ClearRecents::<String, String>::default());
         app.update();
         assert!(
-            app.world()
-                .resource::<RecentsList<String, String>>()
+            app.world_mut()
+                .query::<&RecentsList<String, String>>()
+                .single(app.world())
+                .unwrap()
                 .entries
                 .is_empty()
         );

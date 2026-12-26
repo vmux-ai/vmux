@@ -28,7 +28,7 @@ pub(super) struct ProjectedCatalog {
 pub(super) struct CanonicalBindings<'w, 's> {
     keymaps: Query<'w, 's, Ref<'static, Keymap>>,
     definitions: Query<'w, 's, Ref<'static, CommandDefinition>>,
-    locale: Option<Res<'w, ResolvedLocale>>,
+    locales: Query<'w, 's, Ref<'static, ResolvedLocale>>,
     overrides: Query<'w, 's, Ref<'static, ShortcutOverridesDocument>>,
 }
 
@@ -56,8 +56,9 @@ impl CanonicalBindings<'_, '_> {
             return true;
         }
         if self
-            .locale
-            .as_ref()
+            .locales
+            .iter()
+            .next()
             .is_some_and(|locale| locale.is_added() || locale.is_changed())
         {
             return true;
@@ -80,8 +81,9 @@ impl CanonicalBindings<'_, '_> {
             };
         };
         let locale = self
-            .locale
-            .as_deref()
+            .locales
+            .iter()
+            .next()
             .map(|locale| locale.0.clone())
             .unwrap_or_else(Locale::preferred);
         let definitions = self.definitions.iter().collect::<Vec<_>>();

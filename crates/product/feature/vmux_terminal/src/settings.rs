@@ -17,18 +17,28 @@ pub struct TerminalSettingsPlugin;
 impl Plugin for TerminalSettingsPlugin {
     fn build(&self, app: &mut App) {
         app.add_plugins(SettingsSectionPlugin::<TerminalSettings>::default())
-            .init_resource::<vmux_ecs::GlobalStartupDir>()
             .add_systems(Startup, load_color_schemes)
             .add_systems(Startup, sync_contracts.after(LayoutStartupSet::Window))
             .add_systems(Update, (sync_contracts, sync_close_confirmation));
-        if app
-            .world_mut()
-            .query::<&TerminalColorSchemes>()
-            .iter(app.world())
+        let world = app.world_mut();
+        if world
+            .query::<&vmux_ecs::GlobalStartupDir>()
+            .iter(world)
             .next()
             .is_none()
         {
-            app.world_mut().spawn((
+            world.spawn((
+                Name::new("Global startup directory"),
+                vmux_ecs::GlobalStartupDir::default(),
+            ));
+        }
+        if world
+            .query::<&TerminalColorSchemes>()
+            .iter(world)
+            .next()
+            .is_none()
+        {
+            world.spawn((
                 Name::new("Terminal color schemes"),
                 TerminalColorSchemes::default(),
             ));
@@ -65,9 +75,9 @@ fn load_color_schemes(
 
 fn sync_contracts(
     settings: Query<Ref<TerminalSettings>>,
-    mut default_shell: Option<ResMut<DefaultShell>>,
-    mut font: Option<ResMut<MonospaceFont>>,
-    mut startup_dir: Option<ResMut<vmux_ecs::GlobalStartupDir>>,
+    mut default_shells: Query<&mut DefaultShell>,
+    mut fonts: Query<&mut MonospaceFont>,
+    mut startup_dirs: Query<&mut vmux_ecs::GlobalStartupDir>,
 ) {
     let Some(settings) = settings.iter().next() else {
         return;
@@ -75,25 +85,25 @@ fn sync_contracts(
     if !settings.is_changed() && !settings.is_added() {
         return;
     }
-    if let Some(startup_dir) = startup_dir.as_mut()
+    if let Some(mut startup_dir) = startup_dirs.iter_mut().next()
         && startup_dir.0 != settings.startup_dir
     {
         startup_dir.0.clone_from(&settings.startup_dir);
     }
     let theme = TerminalTheme::resolve_from(&settings, &settings.default_theme);
-    if let Some(default_shell) = default_shell.as_mut()
+    if let Some(mut default_shell) = default_shells.iter_mut().next()
         && default_shell.0 != theme.shell
     {
         default_shell.0.clone_from(&theme.shell);
     }
-    if let Some(font) = font.as_mut() {
+    if let Some(mut font) = fonts.iter_mut().next() {
         let next = MonospaceFont {
             font_family: theme.font_family.clone(),
             font_size: theme.font_size,
             line_height: theme.line_height,
         };
-        if **font != next {
-            **font = next;
+        if *font != next {
+            *font = next;
         }
     }
 }

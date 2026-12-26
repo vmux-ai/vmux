@@ -115,7 +115,7 @@ fn reset_sent(
 }
 
 fn load_defaults(
-    If(config): If<Res<ExplorerPanelConfig>>,
+    configs: Populated<&ExplorerPanelConfig>,
     mut panel: Single<&mut ExplorerPanelDefaults>,
     views: Query<Entity, With<ExplorerDocument>>,
     mut commands: Commands,
@@ -123,6 +123,9 @@ fn load_defaults(
     if panel.loaded {
         return;
     }
+    let Some(config) = configs.iter().next() else {
+        return;
+    };
     panel.default_visible = config.default_visible;
     panel.width = config.width.clamp(TreeWidth::MIN, TreeWidth::MAX);
     panel.loaded = true;

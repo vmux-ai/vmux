@@ -33,12 +33,14 @@ impl Plugin for CatalogPlugin {
 
 fn queue(
     mut queries: ProjectPageQueries,
-    settings: Res<vmux_ecs::AppearanceState>,
+    settings_q: Query<&vmux_ecs::AppearanceState>,
     projects: vmux_ecs::profile::Projects,
     registrations: vmux_project::Registrations,
     wake: Option<Res<JobWake>>,
     mut commands: Commands,
 ) {
+    let default_settings = vmux_ecs::AppearanceState::default();
+    let settings = settings_q.iter().next().unwrap_or(&default_settings);
     let mut ready = Vec::new();
     for (entity, mut page) in &mut queries.pages {
         let url = page.url.clone();
@@ -117,7 +119,7 @@ fn queue(
         let should_spawn = if ProjectRoute(&url).is_root() {
             queries.queue_root(entity, collection_view, &mut commands)
         } else {
-            queries.queue_detail(entity, &url, &root, &settings, registrations, &mut commands)
+            queries.queue_detail(entity, &url, &root, settings, registrations, &mut commands)
         };
         if should_spawn {
             let snapshot = registrations.snapshot(&root);
@@ -132,7 +134,7 @@ fn queue(
 }
 
 fn sync_icons(
-    settings: Res<vmux_ecs::AppearanceState>,
+    settings_q: Query<Ref<vmux_ecs::AppearanceState>>,
     mut pages: Query<(
         Entity,
         &mut vmux_ecs::PageMetadata,
@@ -140,6 +142,9 @@ fn sync_icons(
     )>,
     mut commands: Commands,
 ) {
+    let Some(settings) = settings_q.iter().next() else {
+        return;
+    };
     if !settings.is_changed() {
         return;
     }

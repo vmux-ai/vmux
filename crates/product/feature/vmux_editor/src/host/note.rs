@@ -106,7 +106,7 @@ struct PendingNoteEmit {
 fn render(
     request: On<RenderRequest>,
     mode: Single<&SharedFileViewMode>,
-    vault: Option<Res<vmux_ecs::knowledge::LiveKnowledgeVault>>,
+    vaults: Query<&vmux_ecs::knowledge::LiveKnowledgeVault>,
     notes: Query<
         (
             Entity,
@@ -157,8 +157,9 @@ fn render(
         editing: editing.is_some(),
         reveal_line: reveal.map(|line| line.0),
     };
-    if vault
-        .as_deref()
+    if vaults
+        .iter()
+        .next()
         .is_some_and(|vault| vault.loaded && file.path.starts_with(&vault.root))
     {
         let links = NoteBlockLinkCollector::collect(&note.blocks);
@@ -338,11 +339,11 @@ fn clear_editing(files: Query<Entity, Changed<FileView>>, mut commands: Commands
 }
 
 fn mark_notes_on_knowledge_change(
-    vault: Option<Res<vmux_ecs::knowledge::LiveKnowledgeVault>>,
+    vaults: Query<Ref<vmux_ecs::knowledge::LiveKnowledgeVault>>,
     files: Query<Entity, With<FileView>>,
     mut commands: Commands,
 ) {
-    let Some(vault) = vault else {
+    let Some(vault) = vaults.iter().next() else {
         return;
     };
     if !vault.is_changed() {

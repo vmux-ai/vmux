@@ -42,8 +42,12 @@ impl IdentityFixture {
         ))
         .add_message::<TabLayoutSpawnRequest>()
         .add_message::<SettingsSaveRequest>()
-        .add_message::<PageOpenRequest>()
-        .insert_resource(GlobalStartupUrl("about:blank".to_string()));
+        .add_message::<PageOpenRequest>();
+        app.world_mut()
+            .query::<&mut GlobalStartupUrl>()
+            .single_mut(app.world_mut())
+            .unwrap()
+            .0 = "about:blank".to_string();
         <SpaceConfig as vmux_feature::settings::SettingsSection>::set_in(
             test_settings(),
             app.world_mut(),

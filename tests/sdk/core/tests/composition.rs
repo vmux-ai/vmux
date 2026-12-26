@@ -94,9 +94,11 @@ fn public_feature_contributions_compose_without_product_adapters_and_preserve_ty
         Some(Storage::SOURCE),
     );
     consumer.finish().unwrap();
-    let manifest = Notes::MANIFEST
-        .registered(consumer.app.world().resource::<Registry>())
-        .unwrap();
+    let manifest = {
+        let world = consumer.app.world_mut();
+        let registry = world.query::<&Registry>().single(world).unwrap();
+        Notes::MANIFEST.registered(registry).unwrap().clone()
+    };
     assert_eq!(
         manifest
             .pages
@@ -246,11 +248,9 @@ fn host_capabilities_satisfy_explicit_requirements_without_an_extra_feature_regi
         Some(Storage::SOURCE),
     );
     consumer.finish().unwrap();
-    assert!(
-        Storage::MANIFEST
-            .registered(consumer.app.world().resource::<Registry>())
-            .is_some()
-    );
+    let world = consumer.app.world_mut();
+    let registry = world.query::<&Registry>().single(world).unwrap();
+    assert!(Storage::MANIFEST.registered(registry).is_some());
 }
 
 #[test]

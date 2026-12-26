@@ -147,9 +147,9 @@ fn match_contributions(
         &mut PaletteContributionRows,
     )>,
     contributions: Query<(Entity, &CommandBarContribution, Option<&ChildOf>)>,
-    locale: Option<Res<ResolvedLocale>>,
+    locales: Query<&ResolvedLocale>,
 ) {
-    let locale = locale.as_deref();
+    let locale = locales.iter().next();
     for (target, opened, input, snapshot, mut projected_contributions) in &mut palettes {
         if !input.surface.is_start() && !opened.0.open_id.is_open() {
             continue;

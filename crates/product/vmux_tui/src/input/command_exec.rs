@@ -1,7 +1,7 @@
 use std::path::PathBuf;
 
 use bevy::ecs::system::SystemParam;
-use bevy::prelude::{Entity, Has, MessageWriter, Query, Res, ResMut, Single, With};
+use bevy::prelude::{Entity, Has, MessageWriter, Query, Single, With};
 use serde_json::Value;
 use vmux_api::protocol::{ClientMessage, ProcessId};
 use vmux_api::space::{ProjectActivateRequest, ProjectForgetRequest};
@@ -110,8 +110,8 @@ impl
 #[derive(SystemParam)]
 struct PromptSettingsExec<'w, 's> {
     layout_settings: Query<'w, 's, &'static LayoutSettings>,
-    settings_registry: Res<'w, SettingsRegistry>,
-    settings_document: ResMut<'w, SettingsDocument>,
+    settings_registries: Query<'w, 's, &'static SettingsRegistry>,
+    settings_documents: Query<'w, 's, &'static mut SettingsDocument>,
 }
 
 impl PromptSettingsExec<'_, '_> {
@@ -121,13 +121,19 @@ impl PromptSettingsExec<'_, '_> {
         value: String,
         saves: &mut MessageWriter<SettingsSaveRequest>,
     ) -> Result<Option<String>, String> {
+        let Some(registry) = self.settings_registries.iter().next() else {
+            return Err("settings registry unavailable".to_string());
+        };
+        let Some(mut document) = self.settings_documents.iter_mut().next() else {
+            return Err("settings unavailable".to_string());
+        };
         let value = serde_json::from_str::<Value>(&value).unwrap_or_else(|_| Value::String(value));
         SettingsPatch {
             path,
             value,
             from_agent: false,
         }
-        .apply(&self.settings_registry, &mut self.settings_document)?;
+        .apply(registry, &mut document)?;
         saves.write(SettingsSaveRequest);
         Ok(None)
     }
@@ -147,7 +153,13 @@ impl PromptSettingsExec<'_, '_> {
                 )))
             }
             Some(path) => {
-                let root = Value::Object(self.settings_document.values.clone());
+                let values = self
+                    .settings_documents
+                    .iter()
+                    .next()
+                    .map(|doc| doc.values.clone())
+                    .unwrap_or_default();
+                let root = Value::Object(values);
                 Ok(Some(SettingsJsonPath(&root).format_lookup(path)?))
             }
         }

@@ -245,10 +245,10 @@ fn code_action(
 fn wiki_completion(
     trigger: On<WikiCompletionRequest>,
     views: Query<EditReadOnly>,
-    vault: Option<Res<vmux_ecs::knowledge::LiveKnowledgeVault>>,
+    vaults: Query<&vmux_ecs::knowledge::LiveKnowledgeVault>,
     mut commands: Commands,
 ) {
-    let Some(vault) = vault.filter(|vault| vault.loaded) else {
+    let Some(vault) = vaults.iter().next().filter(|vault| vault.loaded) else {
         return;
     };
     let entity = trigger.event_target();

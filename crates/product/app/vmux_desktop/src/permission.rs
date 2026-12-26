@@ -190,11 +190,13 @@ fn drain_media_requests(
     receiver: Res<MediaPermissionReceiver>,
     mut stores: Query<&mut MediaPermissionStore>,
     _main_thread: NonSendMarker,
-    locale: Res<ResolvedLocale>,
+    locales: Query<&ResolvedLocale>,
 ) {
     let Ok(mut store) = stores.single_mut() else {
         return;
     };
+    let fallback_locale = ResolvedLocale::default();
+    let locale = locales.iter().next().unwrap_or(&fallback_locale);
     while let Ok(request) = receiver.0.try_recv() {
         let categories = RequestCategories {
             camera: request.wants_camera,

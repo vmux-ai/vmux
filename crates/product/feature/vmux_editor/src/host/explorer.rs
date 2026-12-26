@@ -90,7 +90,7 @@ fn clear_removed_document(mut removed: RemovedComponents<FileView>, mut commands
 
 fn sync_settings(
     settings: Query<&EditorSettings>,
-    current: Option<ResMut<ExplorerPanelConfig>>,
+    mut current: Query<&mut ExplorerPanelConfig>,
     mut commands: Commands,
 ) {
     let Some(settings) = settings.iter().next() else {
@@ -100,14 +100,14 @@ fn sync_settings(
         default_visible: settings.explorer.visible(),
         width: settings.explorer.width(),
     };
-    match current {
+    match current.iter_mut().next() {
         Some(mut existing) => {
             if *existing != next {
                 *existing = next;
             }
         }
         None => {
-            commands.insert_resource(next);
+            commands.spawn((Name::new("Explorer panel config"), next));
         }
     }
 }

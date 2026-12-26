@@ -226,12 +226,13 @@ pub(super) struct AgentCredential {
 struct CredentialScan(bevy_tasks::Task<AgentCredential>);
 
 fn capture(
-    default_shell: Option<Res<DefaultShell>>,
+    default_shells: Query<&DefaultShell>,
     wake: Option<Res<vmux_ecs::JobWake>>,
     mut commands: Commands,
 ) {
-    let shell = default_shell
-        .as_deref()
+    let shell = default_shells
+        .iter()
+        .next()
         .map(|s| s.0.clone())
         .unwrap_or_else(|| DefaultShell::default().0);
     let wake = wake
@@ -354,7 +355,7 @@ mod tests {
 
     impl DeferredSettings {
         fn load(mut commands: Commands) {
-            commands.insert_resource(DefaultShell::default());
+            commands.spawn((Name::new("Default shell"), DefaultShell::default()));
         }
     }
 
@@ -373,7 +374,13 @@ mod tests {
 
         app.update();
 
-        assert!(app.world().contains_resource::<DefaultShell>());
+        assert!(
+            app.world_mut()
+                .query::<&DefaultShell>()
+                .iter(app.world())
+                .next()
+                .is_some()
+        );
         let mut discovery = app
             .world_mut()
             .query_filtered::<Entity, Or<(With<CredentialScan>, With<AgentCredential>)>>();

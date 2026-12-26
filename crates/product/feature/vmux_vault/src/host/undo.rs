@@ -218,14 +218,21 @@ mod tests {
         assert!(!secret_path.exists());
         assert!(app.world().get::<VaultRegistry>(registry).unwrap().dirty);
         assert_eq!(
-            app.world()
-                .resource::<UndoToast<DeletedVaultFile>>()
+            app.world_mut()
+                .query::<&UndoToast<DeletedVaultFile>>()
+                .single(app.world())
+                .unwrap()
                 .entry
                 .as_ref()
                 .map(|entry| entry.label.as_str()),
             Some("secrets/api.env")
         );
-        let archived = app.world().resource::<ArchivedItems<DeletedVaultFile>>();
+        let archived = app
+            .world_mut()
+            .query::<&ArchivedItems<DeletedVaultFile>>()
+            .single(app.world())
+            .unwrap()
+            .clone();
         assert_eq!(archived.entries.len(), 1);
         assert_eq!(archived.total_bytes, "TOKEN=top-secret\n".len());
 
@@ -288,12 +295,14 @@ mod tests {
         });
         app.update();
 
-        let keys: Vec<&str> = app
-            .world()
-            .resource::<RecentsList<String, VaultRecentTarget>>()
+        let keys: Vec<String> = app
+            .world_mut()
+            .query::<&RecentsList<String, VaultRecentTarget>>()
+            .single(app.world())
+            .unwrap()
             .entries
             .iter()
-            .map(|entry| entry.key.as_str())
+            .map(|entry| entry.key.clone())
             .collect();
         assert_eq!(
             keys,
@@ -322,7 +331,12 @@ mod tests {
         app.update();
 
         assert!(!secret_path.exists());
-        let queue = app.world().resource::<ToastQueue>();
+        let queue = app
+            .world_mut()
+            .query::<&ToastQueue>()
+            .single(app.world())
+            .unwrap()
+            .clone();
         assert_eq!(queue.entries.len(), 1);
         assert_eq!(queue.entries[0].title, "secrets/db.env");
         let toast_id = queue.entries[0].id;
@@ -332,7 +346,14 @@ mod tests {
         app.update();
         app.update();
 
-        assert!(app.world().resource::<ToastQueue>().entries.is_empty());
+        assert!(
+            app.world_mut()
+                .query::<&ToastQueue>()
+                .single(app.world())
+                .unwrap()
+                .entries
+                .is_empty()
+        );
         assert_eq!(
             std::fs::read_to_string(&secret_path).unwrap(),
             "DATABASE_URL=postgres://local\n"

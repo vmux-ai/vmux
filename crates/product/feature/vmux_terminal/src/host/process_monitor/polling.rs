@@ -385,7 +385,7 @@ fn broadcast_to_monitors(
         ),
     >,
     claimed: Query<(), (With<ProcessMonitorView>, Added<KeyboardOwner>)>,
-    locale: Option<Res<ResolvedLocale>>,
+    locales: Query<&ResolvedLocale>,
     mut commands: Commands,
 ) {
     if monitors.is_empty() {
@@ -399,8 +399,9 @@ fn broadcast_to_monitors(
     }
 
     let connected = connected.is_some();
-    let locale = locale
-        .as_deref()
+    let locale = locales
+        .iter()
+        .next()
         .map(|resolved| resolved.0.clone())
         .unwrap_or_else(Locale::preferred);
     let mut processes = rows.collect(&locale);

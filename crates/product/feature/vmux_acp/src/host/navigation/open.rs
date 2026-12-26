@@ -428,8 +428,9 @@ mod tests {
     fn deferred_attachment_owns_the_initial_prompt() {
         let mut app = App::new();
         app.insert_resource(bevy_time::Time::<()>::default())
-            .insert_resource(vmux_ecs::space::SpaceWorkspaces::default())
             .add_systems(Update, cold_sessions);
+        app.world_mut()
+            .spawn(vmux_ecs::space::SpaceWorkspaces::default());
         app.world_mut().spawn(crate::AgentSettings {
             acp: vec![crate::AcpAgentConfig {
                 id: "claude-acp".into(),

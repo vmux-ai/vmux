@@ -36,11 +36,27 @@ impl Plugin for AgentSettingsPlugin {
 
 fn update_settings(
     mut requests: MessageReader<AgentRequestMessage<AgentUpdateSettings>>,
-    registry: Res<SettingsRegistry>,
-    mut document: ResMut<SettingsDocument>,
+    registries: Query<&SettingsRegistry>,
+    mut documents: Query<&mut SettingsDocument>,
 ) -> (bool, Vec<AgentCommandResponse>) {
     let mut should_save = false;
     let mut responses = Vec::new();
+    let Some(registry) = registries.iter().next() else {
+        for request in requests.read() {
+            responses.push(request.reply.response(AgentCommandResult::Error(
+                "settings registry unavailable".to_string(),
+            )));
+        }
+        return (false, responses);
+    };
+    let Some(mut document) = documents.iter_mut().next() else {
+        for request in requests.read() {
+            responses.push(request.reply.response(AgentCommandResult::Error(
+                "settings unavailable".to_string(),
+            )));
+        }
+        return (false, responses);
+    };
     for request in requests.read() {
         let path = request.payload.path.trim();
         if path.is_empty() {
@@ -56,7 +72,7 @@ fn update_settings(
                     value,
                     from_agent: request.origin.is_agent(),
                 };
-                match patch.apply(&registry, &mut document) {
+                match patch.apply(registry, &mut document) {
                     Ok(()) => {
                         should_save = true;
                         AgentCommandResult::Ok

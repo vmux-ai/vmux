@@ -126,12 +126,15 @@ mod tests {
 
     impl Frozen {
         fn check(
-            registry: Option<bevy_ecs::prelude::Res<vmux_feature::manifest::Registry>>,
+            registries: bevy_ecs::prelude::Query<&vmux_feature::manifest::Registry>,
             frozen: bevy_ecs::prelude::Res<Self>,
             mut exits: bevy_ecs::prelude::MessageWriter<AppExit>,
         ) {
             assert!(
-                registry.is_some_and(|registry| Feature::MANIFEST.registered(&registry).is_some())
+                registries
+                    .iter()
+                    .next()
+                    .is_some_and(|registry| Feature::MANIFEST.registered(registry).is_some())
             );
             frozen.0.store(true, Ordering::SeqCst);
             exits.write(AppExit::Success);

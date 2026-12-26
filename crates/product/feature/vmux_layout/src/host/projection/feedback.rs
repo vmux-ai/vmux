@@ -37,11 +37,17 @@ impl Plugin for FeedbackProjectionPlugin {
 pub(super) struct FeedbackProjection(pub(super) FeedbackUiState);
 
 fn project(
-    queue: Res<ToastQueue>,
-    confirm: Res<ConfirmPromptState>,
+    queues: Query<Ref<ToastQueue>>,
+    confirms: Query<Ref<ConfirmPromptState>>,
     layouts: Query<(Entity, Option<&FeedbackProjection>), With<LayoutCef>>,
     mut commands: Commands,
 ) {
+    let Some(queue) = queues.iter().next() else {
+        return;
+    };
+    let Some(confirm) = confirms.iter().next() else {
+        return;
+    };
     let any_uninitialized = layouts.iter().any(|(_, previous)| previous.is_none());
     if !queue.is_changed() && !confirm.is_changed() && !any_uninitialized {
         return;

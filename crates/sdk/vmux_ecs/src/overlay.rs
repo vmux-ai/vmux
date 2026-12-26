@@ -1,4 +1,4 @@
-use bevy_ecs::prelude::{Component, Message, Resource};
+use bevy_ecs::prelude::{Component, Message};
 use vmux_flex::prelude::*;
 
 #[derive(Component, Clone, Copy, Debug, PartialEq, Eq)]
@@ -14,10 +14,10 @@ pub struct PopupDismissRequest;
 #[component(storage = "SparseSet")]
 pub struct OverlayShownInline;
 
-#[derive(Resource, Clone, Debug, Default, PartialEq, Eq)]
+#[derive(Component, Clone, Debug, Default, PartialEq, Eq)]
 pub struct ActiveAnnotationSpace(pub String);
 
-#[derive(Resource, Default, Clone, Copy, Debug, PartialEq)]
+#[derive(Component, Default, Clone, Copy, Debug, PartialEq)]
 pub struct AnnotationViewportInset {
     pub left_px: f32,
     pub top_px: f32,

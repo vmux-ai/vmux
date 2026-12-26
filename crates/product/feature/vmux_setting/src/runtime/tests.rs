@@ -18,7 +18,11 @@ fn test_registry() -> SettingsRegistry {
         SettingsSectionPlugin::<AppearanceSettings>::default(),
         SettingsSectionPlugin::<TestLayoutSettings>::default(),
     ));
-    app.world().resource::<SettingsRegistry>().clone()
+    app.world_mut()
+        .query::<&SettingsRegistry>()
+        .single(app.world())
+        .unwrap()
+        .clone()
 }
 
 fn defaults_map(registry: &SettingsRegistry) -> Map<String, Value> {
@@ -161,7 +165,12 @@ fn appearance_settings_sync_into_ecs_appearance_state() {
         appearance.locale = "en-US".to_string();
     }
     app.update();
-    let state = app.world().resource::<vmux_ecs::AppearanceState>();
+    let state = app
+        .world_mut()
+        .query::<&vmux_ecs::AppearanceState>()
+        .single(app.world())
+        .unwrap()
+        .clone();
     assert_eq!(state.mode, ColorScheme::Light);
     assert_eq!(state.preset, "ocean");
     assert_eq!(

@@ -40,7 +40,7 @@ fn begin(
     connected: Query<(), With<ServiceConnected>>,
     operations: Query<&vmux_ecs::OperationState, With<AcpCatalogRead>>,
     settings: Query<&AgentSettings>,
-    default_shell: Option<Res<DefaultShell>>,
+    default_shells: Query<&DefaultShell>,
     mut state: Single<(Entity, &mut CatalogControl)>,
     sources: Query<(Entity, &CatalogOrigin), With<CatalogSource>>,
     mut commands: Commands,
@@ -84,8 +84,9 @@ fn begin(
     control.generation = generation;
     commands.entity(*entity).insert(CatalogBatch {
         generation,
-        shell: default_shell
-            .as_deref()
+        shell: default_shells
+            .iter()
+            .next()
             .map(|s| s.0.clone())
             .unwrap_or_else(|| DefaultShell::default().0),
         cwd,

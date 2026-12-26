@@ -150,9 +150,12 @@ fn observe_ready(
 
 fn on_check_package(
     trigger: On<UiEvent<CheckPackageEvent>>,
-    contract: Res<Contract>,
+    contracts: Query<&Contract>,
     mut check: ResMut<HostCheckState>,
 ) {
+    let Some(contract) = contracts.iter().next() else {
+        return;
+    };
     let preset = trigger.event().preset.as_str();
     check.preset = preset.into();
     let source = match preset {
@@ -193,12 +196,15 @@ fn on_check_package(
 }
 
 fn publish_state(
-    contract: Res<Contract>,
+    contracts: Query<&Contract>,
     check: Res<HostCheckState>,
     hosted: Query<(&EffectiveStartupUrl, Option<&Ready>), With<HostedApplication>>,
     pages: Query<Entity, (With<HostedPage>, With<UiIpcReady>)>,
     mut writer: UiStateWriter<ManifestWebHostUiState>,
 ) {
+    let Some(contract) = contracts.iter().next() else {
+        return;
+    };
     let (startup_url, ready) = hosted
         .iter()
         .next()

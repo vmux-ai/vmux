@@ -281,13 +281,14 @@ pub(in crate::host) struct AgentRunContext<'w, 's> {
     sessions: Query<'w, 's, &'static vmux_ecs::Cwd, With<vmux_ecs::session::Session>>,
     pub(super) panes: AgentPanes<'w, 's>,
     tabs: Query<'w, 's, &'static Tab>,
-    settings: Option<Res<'w, vmux_feature::settings::SettingsDocument>>,
+    settings: Query<'w, 's, &'static vmux_feature::settings::SettingsDocument>,
 }
 
 impl AgentRunContext<'_, '_> {
     pub(super) fn allow_placement_override(&self) -> bool {
         self.settings
-            .as_deref()
+            .iter()
+            .next()
             .and_then(|doc| doc.values.get("agent"))
             .and_then(|agent| agent.get("allow_run_placement_override"))
             .and_then(serde_json::Value::as_bool)

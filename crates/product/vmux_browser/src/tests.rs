@@ -286,14 +286,15 @@ pub(crate) fn test_layout_settings_with_radius(radius: f32) -> LayoutSettings {
 fn appearance_change_updates_cef_color_scheme() {
     let mut app = App::new();
     app.add_plugins(MinimalPlugins)
-        .init_resource::<vmux_ecs::AppearanceState>()
         .init_resource::<CefColorScheme>()
         .add_message::<bevy_cef::core::prelude::WebviewCommittedNavigationEvent>()
         .add_plugins(crate::appearance::AppearancePlugin);
     app.world_mut().spawn(test_layout_settings_with_radius(0.0));
     app.update();
     app.world_mut()
-        .resource_mut::<vmux_ecs::AppearanceState>()
+        .query::<&mut vmux_ecs::AppearanceState>()
+        .single_mut(app.world_mut())
+        .unwrap()
         .mode = vmux_ecs::ColorScheme::Light;
     app.update();
     assert_eq!(

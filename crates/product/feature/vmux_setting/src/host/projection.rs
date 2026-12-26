@@ -135,7 +135,7 @@ fn project_schema(
 }
 
 fn project_fields(
-    document: Res<SettingsDocument>,
+    documents: Query<Ref<SettingsDocument>>,
     appearance: Query<Ref<AppearanceSettings>>,
     defaults: Query<Ref<SettingsDefaults>>,
     status: Single<Ref<CurrentUpdateCheckStatus>>,
@@ -148,6 +148,9 @@ fn project_fields(
         With<Settings>,
     >,
 ) {
+    let Some(document) = documents.iter().next() else {
+        return;
+    };
     let Ok(appearance) = appearance.single() else {
         return;
     };
@@ -232,13 +235,15 @@ mod projection_tests {
         values.insert("auto_update".to_string(), serde_json::json!(true));
         values.insert("update_channel".to_string(), serde_json::json!("stable"));
         app.add_plugins((bevy_app::TaskPoolPlugin::default(), ProjectionPlugin))
-            .insert_resource(SettingsDocument {
-                values,
-                ..Default::default()
-            })
             .init_resource::<Emitted>()
             .add_observer(record_settings_state);
-        app.world_mut().spawn(AppearanceSettings::default());
+        app.world_mut().spawn((
+            SettingsDocument {
+                values,
+                ..Default::default()
+            },
+            AppearanceSettings::default(),
+        ));
         let feature = vmux_feature::manifest::FeatureManifest::parse(include_str!("../vmux.ron"));
         let settings = feature
             .settings
@@ -306,9 +311,9 @@ mod projection_tests {
             include_str!("../../../../vmux_browser/src/vmux.ron"),
         ];
         let mut app = App::new();
-        app.add_plugins((bevy_app::TaskPoolPlugin::default(), ProjectionPlugin))
-            .init_resource::<SettingsDocument>();
-        app.world_mut().spawn(AppearanceSettings::default());
+        app.add_plugins((bevy_app::TaskPoolPlugin::default(), ProjectionPlugin));
+        app.world_mut()
+            .spawn((SettingsDocument::default(), AppearanceSettings::default()));
         let page = app.world_mut().spawn(Settings).id();
         for source in manifests {
             let feature = vmux_feature::manifest::FeatureManifest::parse(source);

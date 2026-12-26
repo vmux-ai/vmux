@@ -62,8 +62,12 @@ struct DesktopTrayState {
     last_locale: Locale,
 }
 
-fn configure(locale: Res<ResolvedLocale>, mut commands: Commands) {
-    let locale = locale.0.clone();
+fn configure(locales: Query<&ResolvedLocale>, mut commands: Commands) {
+    let locale = locales
+        .iter()
+        .next()
+        .map(|resolved| resolved.0.clone())
+        .unwrap_or_else(Locale::preferred);
     let non_release = env!("VMUX_BUILD_PROFILE") != "release";
     let profile_id = vmux_profile::Profile::current().id().to_owned();
     let build_label = if profile_id == "personal" {
@@ -149,9 +153,12 @@ fn sync_menu_state(
     mut state: Single<&mut DesktopTrayState>,
     windows: Query<&Window>,
     localized_items: Query<(&TrayItem, &LocalizedTrayItem)>,
-    locale: Res<ResolvedLocale>,
+    locales: Query<Ref<ResolvedLocale>>,
     mut updates: MessageWriter<TrayItemUpdate>,
 ) {
+    let Some(locale) = locales.iter().next() else {
+        return;
+    };
     let any_visible = windows.iter().any(|window| window.visible);
     if state.last_any_visible == Some(any_visible) && !locale.is_changed() {
         return;
@@ -190,8 +197,8 @@ mod tests {
             let locale = Locale::from(locale_tag);
             let mut app = App::new();
             app.add_message::<TrayItemUpdate>()
-                .insert_resource(ResolvedLocale(locale.clone()))
                 .add_systems(Update, sync_menu_state);
+            app.world_mut().spawn(ResolvedLocale(locale.clone()));
             app.world_mut().spawn(Window {
                 visible,
                 ..default()
@@ -225,8 +232,8 @@ mod tests {
 
         let mut app = App::new();
         app.add_message::<TrayItemUpdate>()
-            .insert_resource(ResolvedLocale(locale.clone()))
             .add_systems(Update, sync_menu_state);
+        app.world_mut().spawn(ResolvedLocale(locale.clone()));
         app.world_mut().spawn((
             TrayItem::new(ITEM_QUIT, "Quit", true, 5),
             LocalizedTrayItem("tray-quit"),
@@ -250,8 +257,8 @@ mod tests {
     #[test]
     fn configure_keeps_compact_tray_icon_and_build_info_for_non_release_builds() {
         let mut app = App::new();
-        app.insert_resource(ResolvedLocale(Locale::from("en-US")))
-            .add_systems(Startup, configure);
+        app.add_systems(Startup, configure);
+        app.world_mut().spawn(ResolvedLocale(Locale::from("en-US")));
         app.update();
 
         let config = app
@@ -282,7 +289,6 @@ mod tests {
     fn tray_selection_routes_through_typed_command_messages() {
         let mut app = App::new();
         app.add_plugins(CommandRuntimePlugin)
-            .insert_resource(ResolvedLocale(Locale::from("en-US")))
             .add_message::<TrayItemSelected>()
             .add_message::<ToggleWindowsRequest>()
             .add_message::<HideAllWindowsRequest>()
@@ -294,6 +300,7 @@ mod tests {
                 forward_selection.in_set(vmux_command::WriteCommandRequests),
             )
             .add_systems(Update, toggle_windows.in_set(ReadCommandRequests));
+        app.world_mut().spawn(ResolvedLocale(Locale::from("en-US")));
 
         let window = app
             .world_mut()

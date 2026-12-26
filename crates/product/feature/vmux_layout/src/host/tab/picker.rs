@@ -119,14 +119,15 @@ fn jump_to_node(
 
 fn open_choose_tree(
     mut requests: MessageReader<ChooseTreeRequest>,
-    locale: Option<Res<ResolvedLocale>>,
+    locales: Query<&ResolvedLocale>,
     mut open: MessageWriter<CommandBarOpenRequest>,
 ) {
     if requests.read().count() == 0 {
         return;
     }
-    let locale = locale
-        .as_deref()
+    let locale = locales
+        .iter()
+        .next()
         .map_or_else(Locale::preferred, |l| l.0.clone());
     open.write(CommandBarOpenRequest::picker_with(
         CommandBarPicker::new(CHOOSE_TREE_PICKER),
@@ -140,14 +141,15 @@ fn open_choose_tree(
 
 fn open_find_window(
     mut requests: MessageReader<FindWindowRequest>,
-    locale: Option<Res<ResolvedLocale>>,
+    locales: Query<&ResolvedLocale>,
     mut open: MessageWriter<CommandBarOpenRequest>,
 ) {
     if requests.read().count() == 0 {
         return;
     }
-    let locale = locale
-        .as_deref()
+    let locale = locales
+        .iter()
+        .next()
         .map_or_else(Locale::preferred, |l| l.0.clone());
     open.write(CommandBarOpenRequest::picker_with(
         CommandBarPicker::new(FIND_WINDOW_PICKER),
@@ -161,14 +163,15 @@ fn open_find_window(
 
 fn open_rename(
     mut requests: MessageReader<RenameTabPromptRequest>,
-    locale: Option<Res<ResolvedLocale>>,
+    locales: Query<&ResolvedLocale>,
     mut open: MessageWriter<CommandBarOpenRequest>,
 ) {
     if requests.read().count() == 0 {
         return;
     }
-    let locale = locale
-        .as_deref()
+    let locale = locales
+        .iter()
+        .next()
         .map_or_else(Locale::preferred, |l| l.0.clone());
     open.write(CommandBarOpenRequest::picker_with(
         CommandBarPicker::new(RENAME_TAB_PICKER),

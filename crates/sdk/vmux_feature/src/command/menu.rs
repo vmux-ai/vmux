@@ -1,6 +1,6 @@
 use std::collections::{BTreeMap, BTreeSet};
 
-use bevy_ecs::prelude::{Component, Entity, Message, Resource};
+use bevy_ecs::prelude::{Component, Entity, Message};
 use vmux_i18n::Locale;
 
 pub use plugin::{CommandMenuPlugin, MenuResolver};
@@ -52,7 +52,7 @@ pub struct MenuSection {
     pub order: i32,
 }
 
-#[derive(Resource, Clone, Debug, Default, PartialEq, Eq)]
+#[derive(Component, Clone, Debug, Default, PartialEq, Eq)]
 pub struct CommandContext {
     pub keys: BTreeSet<String>,
     pub disabled_commands: BTreeSet<String>,

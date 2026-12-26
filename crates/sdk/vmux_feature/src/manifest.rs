@@ -399,7 +399,11 @@ impl<M: 'static> FeaturePlugin<M> {
 impl<M: 'static> Plugin for FeaturePlugin<M> {
     fn build(&self, app: &mut App) {
         assert!(
-            !app.world().contains_resource::<Registry>(),
+            app.world_mut()
+                .query_filtered::<Entity, With<Registry>>()
+                .iter(app.world())
+                .next()
+                .is_none(),
             "feature registry is frozen"
         );
         let mut sources = app

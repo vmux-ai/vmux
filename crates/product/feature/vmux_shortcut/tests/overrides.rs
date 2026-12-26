@@ -94,9 +94,9 @@ impl OverridesFixture {
         ))
         .add_message::<vmux_feature::command::CommandInvocation>()
         .init_resource::<PublishedStates>()
-        .insert_resource(ResolvedLocale(Locale::from("en-US")))
         .add_plugins(ShortcutPlugin)
         .add_observer(record_published);
+        app.world_mut().spawn(ResolvedLocale(Locale::from("en-US")));
 
         if let Some(path) = store_path {
             let world = app.world_mut();
@@ -159,9 +159,9 @@ impl OverridesFixture {
         ))
         .add_message::<vmux_feature::command::CommandInvocation>()
         .init_resource::<PublishedStates>()
-        .insert_resource(ResolvedLocale(Locale::from("en-US")))
         .add_plugins(ShortcutPlugin)
         .add_observer(record_published);
+        app.world_mut().spawn(ResolvedLocale(Locale::from("en-US")));
 
         if let Some(path) = store_path {
             let world = app.world_mut();

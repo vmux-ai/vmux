@@ -193,10 +193,14 @@ fn render_document(
 
 fn resend_file_theme_on_change(
     sent: Query<Entity, With<FileThemeSent>>,
-    font: Option<Res<MonospaceFont>>,
+    fonts: Query<Ref<MonospaceFont>>,
     mut commands: Commands,
 ) {
-    if !font.is_some_and(|font| font.is_changed() && !font.is_added()) {
+    if !fonts
+        .iter()
+        .next()
+        .is_some_and(|font| font.is_changed() && !font.is_added())
+    {
         return;
     }
     for entity in &sent {
@@ -206,19 +210,19 @@ fn resend_file_theme_on_change(
 
 fn send_file_theme(
     pending: Query<Entity, ReadyUnsentTheme>,
-    font: Option<Res<MonospaceFont>>,
+    fonts: Query<&MonospaceFont>,
     browsers: Option<NonSend<bevy_cef::prelude::Browsers>>,
     mut commands: Commands,
 ) {
     let Some(browsers) = browsers.as_deref() else {
         return;
     };
+    let font = fonts.iter().next();
     for entity in &pending {
         if !browsers.can_emit_to(&entity) {
             continue;
         }
         let (font_family, font_size, line_height) = font
-            .as_deref()
             .map(|font| (font.font_family.clone(), font.font_size, font.line_height))
             .unwrap_or_else(|| (String::new(), 0.0, 0.0));
         commands.trigger(FileUiStateWrite::from_event(

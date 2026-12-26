@@ -6,14 +6,16 @@ use bevy_app::{App, Plugin, PreStartup, Startup, Update};
 use bevy_ecs::error::{ContextExt, Result as EcsResult, ResultSeverityExt};
 use bevy_ecs::message::Messages;
 use bevy_ecs::prelude::*;
+use bevy_ecs::schedule::common_conditions::any_with_component;
+use bevy_ecs::system::Command;
 use ron::value::RawValue;
 use serde::Deserialize;
-use serde_json::Map;
+use serde_json::{Map, Value};
 use tracing::{debug, error, info, warn};
 use vmux_ecs::watch::{FileWatch, FileWatchBatch, FileWatchSet, WatchTargetFile};
 use vmux_feature::command::ResolvedLocale;
 use vmux_feature::manifest::FeatureManifest;
-use vmux_feature::settings::{RawRonFields, SettingsRegistry, SettingsSection};
+use vmux_feature::settings::{RawRonFields, SettingsRegistry, SettingsSection, SettingsStore};
 pub use vmux_feature::settings::{SettingsReloaded, SettingsSaveRequest};
 
 use super::save::{SettingsSaveDebounce, SettingsSavePlugin, SettingsSaveSet};
@@ -49,7 +51,7 @@ impl Plugin for SettingsPersistencePlugin {
             )
             .add_systems(
                 Update,
-                sync_resolved_locale.run_if(resource_exists::<ResolvedLocale>),
+                sync_resolved_locale.run_if(any_with_component::<ResolvedLocale>),
             );
     }
 }
@@ -98,7 +100,9 @@ fn register_manifests(
 
 fn compose_defaults(world: &mut World) {
     let entries = world
-        .get_resource::<SettingsRegistry>()
+        .query::<&SettingsRegistry>()
+        .iter(world)
+        .next()
         .map(|reg| reg.entries.clone())
         .unwrap_or_default();
     let mut query = world.query::<(Option<&Name>, &FeatureManifest, Option<&SettingsManifest>)>();
@@ -160,7 +164,9 @@ fn load_settings(world: &mut World) {
         .map(|d| d.values.clone())
         .unwrap_or_default();
     let entries = world
-        .get_resource::<SettingsRegistry>()
+        .query::<&SettingsRegistry>()
+        .iter(world)
+        .next()
         .map(|r| r.entries.clone())
         .unwrap_or_default();
     let registry = SettingsRegistry {
@@ -216,24 +222,17 @@ fn load_settings(world: &mut World) {
             warn!("settings: sync section on load failed: {error}");
         }
     }
-    world.insert_resource(SettingsDocument {
+    CommitLoadedSettings {
         values,
         extra_ron,
-        pending_push: false,
-    });
+        locale_dir: profile_paths
+            .as_ref()
+            .map(|paths| paths.config().join("locales")),
+    }
+    .apply(world);
     if migrate {
         world.write_message(SettingsSaveRequest);
     }
-
-    let locale_str = AppearanceSettings::get_in(world)
-        .map(|a| a.locale.clone())
-        .unwrap_or_else(|| "system".to_string());
-    let locale = vmux_ui::i18n::Locale::requested(Some(&locale_str));
-    if let Some(paths) = &profile_paths {
-        locale.load_overrides(&paths.config().join("locales"));
-    }
-    locale.make_current();
-    world.insert_resource(ResolvedLocale(locale));
 
     if let (Some(entity), Some(path)) = (runtime_entity, active_path) {
         let watch_dir = path.parent().map(std::path::Path::to_path_buf);
@@ -246,6 +245,49 @@ fn load_settings(world: &mut World) {
                 .entity_mut(entity)
                 .insert((FileWatch::non_recursive(dir), WatchTargetFile::new(&path)));
         }
+    }
+}
+
+struct CommitLoadedSettings {
+    values: Map<String, Value>,
+    extra_ron: BTreeMap<String, String>,
+    locale_dir: Option<PathBuf>,
+}
+
+impl Command for CommitLoadedSettings {
+    type Out = ();
+
+    fn apply(self, world: &mut World) {
+        let store = world
+            .query_filtered::<Entity, With<SettingsStore>>()
+            .iter(world)
+            .next()
+            .unwrap_or_else(|| world.spawn((Name::new("Settings"), SettingsStore)).id());
+        let doc_entity = world
+            .query_filtered::<Entity, With<SettingsDocument>>()
+            .iter(world)
+            .next()
+            .unwrap_or(store);
+        world.entity_mut(doc_entity).insert(SettingsDocument {
+            values: self.values,
+            extra_ron: self.extra_ron,
+            pending_push: false,
+        });
+        let locale_str = AppearanceSettings::get_in(world)
+            .map_or_else(|| "system".to_string(), |a| a.locale.clone());
+        let locale = vmux_ui::i18n::Locale::requested(Some(&locale_str));
+        if let Some(dir) = self.locale_dir {
+            locale.load_overrides(&dir);
+        }
+        locale.make_current();
+        let locale_entity = world
+            .query_filtered::<Entity, With<ResolvedLocale>>()
+            .iter(world)
+            .next()
+            .unwrap_or(store);
+        world
+            .entity_mut(locale_entity)
+            .insert(ResolvedLocale(locale));
     }
 }
 
@@ -300,7 +342,9 @@ fn reload_settings_on_change(world: &mut World) -> EcsResult {
         .map(|d| d.values.clone())
         .unwrap_or_default();
     let registry = world
-        .get_resource::<SettingsRegistry>()
+        .query::<&SettingsRegistry>()
+        .iter(world)
+        .next()
         .cloned()
         .unwrap_or_default();
     let outcome = SettingsLoadOutcome::parse(&registry, &defaults, &text)
@@ -312,19 +356,12 @@ fn reload_settings_on_change(world: &mut World) -> EcsResult {
             warn!("settings: sync section on reload failed: {e}");
         }
     }
-    world.insert_resource(SettingsDocument {
+    CommitLoadedSettings {
         values: outcome.values,
         extra_ron: outcome.extra_ron,
-        pending_push: false,
-    });
-    let locale_str = AppearanceSettings::get_in(world)
-        .map_or_else(|| "system".to_string(), |a| a.locale.clone());
-    let locale = vmux_ui::i18n::Locale::requested(Some(&locale_str));
-    if let Some(parent) = path.parent() {
-        locale.load_overrides(&parent.join("locales"));
+        locale_dir: path.parent().map(|parent| parent.join("locales")),
     }
-    locale.make_current();
-    world.insert_resource(ResolvedLocale(locale));
+    .apply(world);
     if let Some(mut hash) = world.get_mut::<LastSelfWriteHash>(runtime_entity) {
         *hash = current_hash;
     }
@@ -337,9 +374,12 @@ fn reload_settings_on_change(world: &mut World) -> EcsResult {
 fn sync_resolved_locale(
     appearance: Query<&AppearanceSettings, Changed<AppearanceSettings>>,
     profiles: Query<vmux_ecs::profile::ActiveProfileQuery>,
-    mut resolved_locale: ResMut<ResolvedLocale>,
+    mut resolved_locales: Query<&mut ResolvedLocale>,
 ) {
     let Ok(appearance) = appearance.single() else {
+        return;
+    };
+    let Some(mut resolved_locale) = resolved_locales.iter_mut().next() else {
         return;
     };
     let next = vmux_ui::i18n::Locale::requested(Some(&appearance.locale));
