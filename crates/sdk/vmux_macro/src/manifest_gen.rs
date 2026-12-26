@@ -59,6 +59,10 @@ pub(crate) struct CliArgumentEntry {
     pub(crate) tool_arg: Option<String>,
 }
 
+pub(crate) fn cargo_env(key: &str) -> Option<std::ffi::OsString> {
+    std::env::var_os(key)
+}
+
 pub(crate) struct ManifestSource<'a>(pub(crate) Option<&'a LitStr>, pub(crate) Span);
 
 impl ManifestSource<'_> {
@@ -66,7 +70,7 @@ impl ManifestSource<'_> {
         &self,
         call_site_file: Option<&Path>,
     ) -> syn::Result<(ManifestFile, LitStr)> {
-        let manifest_root = std::env::var_os("CARGO_MANIFEST_DIR").map(PathBuf::from);
+        let manifest_root = cargo_env("CARGO_MANIFEST_DIR").map(PathBuf::from);
         self.load_in(call_site_file, manifest_root.as_deref())
     }
 

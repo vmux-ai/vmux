@@ -1,3 +1,4 @@
+use vmux_sdk::channel::ChannelSender;
 use vmux_sdk::ecs::{UiReceiveRaw, UiSurface};
 use vmux_sdk::prelude::*;
 
@@ -48,8 +49,21 @@ struct CounterSet;
 #[component(default, copy)]
 struct CounterValue(i32);
 
-#[relation(target = OwnedCounters)]
+#[derive(Component)]
+#[relationship(relationship_target = OwnedCounters)]
 struct CounterOf(Entity);
+
+#[derive(Component, Default)]
+#[relationship_target(relationship = CounterOf)]
+struct OwnedCounters(Vec<Entity>);
+
+#[channels]
+struct CounterChannels {
+    ticks: ChannelSender<i32>,
+}
+
+#[store(Name)]
+struct CounterStore;
 
 #[phantom_default]
 struct MarkerPlugin<T>(std::marker::PhantomData<fn() -> T>);
@@ -117,10 +131,15 @@ fn pure_sdk_consumer_bootstraps_and_expands_all_facade_macros_without_internal_d
         DefaultPlugins.set(DesktopPlugin::headless("Pure SDK")),
         CounterFeaturePlugin,
         AppMenu::PLUGIN,
+        SchemaPlugin::<CounterStore>::default(),
     ));
+    CounterChannels::add_channels(&mut app);
+    let (channels, receivers) = CounterChannels::open();
+    channels.ticks.send(1).unwrap();
+    app.world_mut().spawn(receivers);
     let owner = app.world_mut().spawn(CounterValue(0)).id();
-    let child = app.world_mut().spawn(CounterOf::new(owner)).id();
-    assert_eq!(app.world().get::<CounterOf>(child).unwrap().entity(), owner);
+    let child = app.world_mut().spawn(CounterOf(owner)).id();
+    assert_eq!(app.world().get::<CounterOf>(child).unwrap().0, owner);
 
     let page = app
         .world_mut()

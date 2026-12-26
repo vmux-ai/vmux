@@ -18,11 +18,8 @@ impl WirePaths {
         }
     }
 
-    pub(crate) fn sdk() -> Self {
-        Self {
-            serde: Some(parse_quote!(::vmux_sdk::__private::serde)),
-            rkyv: Some(parse_quote!(::vmux_sdk::__private::rkyv)),
-        }
+    pub(crate) fn new(serde: Option<Path>, rkyv: Option<Path>) -> Self {
+        Self { serde, rkyv }
     }
 
     pub(crate) fn serde_path(&self) -> Path {

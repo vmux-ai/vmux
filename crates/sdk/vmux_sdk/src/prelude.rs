@@ -135,20 +135,15 @@ pub use vmux_inspect::{
 #[cfg(feature = "lsp")]
 pub use vmux_lsp::LspPlugin;
 #[cfg(feature = "menu")]
-pub use vmux_macro::sdk_menu as menu;
+pub use vmux_macro::menu;
 #[cfg(feature = "page")]
-pub use vmux_macro::sdk_page as page;
+pub use vmux_macro::page;
 #[cfg(feature = "store")]
-pub use vmux_macro::sdk_store as store;
+pub use vmux_macro::store;
 #[cfg(feature = "ecs")]
-pub use vmux_macro::{
-    component, phantom_default, sdk_channels as channels, sdk_plugin as plugin, system_set,
-};
+pub use vmux_macro::{channels, component, phantom_default, plugin, system_set};
 #[cfg(feature = "contracts")]
-pub use vmux_macro::{
-    sdk_contract as contract, sdk_host_event as host_event, sdk_string_id as string_id,
-    sdk_ui_event as ui_event, sdk_ui_state as ui_state, sdk_ui_state_patch as ui_state_patch,
-};
+pub use vmux_macro::{contract, host_event, string_id, ui_event, ui_state, ui_state_patch};
 #[cfg(feature = "menu-native")]
 pub use vmux_menu::NativeMenuPlugin;
 #[cfg(feature = "menu")]
