@@ -1,18 +1,18 @@
 use bevy_ecs::prelude::*;
 use bevy_ecs::system::SystemParam;
-use vmux_ecs::team::{Profile, User};
-use vmux_ecs::{CreatedAt, EntityTarget, PageMetadata};
+use std::collections::HashSet;
+use vmux_ecs::CreatedAt;
+use vmux_ecs::team::Profile;
+use vmux_ecs::time::{Clock, Deadline};
 use vmux_session::{
     AgentConversationTitle, AgentId, AgentTurnMeta, ConversationEvent, EventIdentity,
-    MessageContent, PromptQueue, QueuedPromptReads, RunState, Session, SessionId, Transcripts,
+    MessageContent, PromptQueue, RunState,
 };
 
-use super::{Binding, PushState};
-use crate::event::ChatViewport;
-use crate::host::{
-    ChatAttachmentProjection, ChatSnapshotProjection, ChatSynced, ChatTranscriptProjection,
-    HandoffEvent, ImportedConversation, PendingAgentChoice, SessionView,
-};
+use super::context::{ConversationSources, SessionRunDetails};
+use super::publish::{PendingUpdate, PushViews};
+use super::{PushSchedule, PushState, StreamFlush};
+use crate::host::{HandoffEvent, ImportedConversation};
 
 pub(super) type SessionRow<'a> = (
     Entity,
@@ -28,15 +28,6 @@ pub(super) type SessionRow<'a> = (
     Option<Ref<'a, Children>>,
 );
 
-pub(super) struct QueuePushCheck<'a> {
-    pub(super) session: Entity,
-    pub(super) webview: Entity,
-    pub(super) initialized: bool,
-    pub(super) state_changed: bool,
-    pub(super) push: &'a PushState,
-    pub(super) context: [bool; 7],
-}
-
 pub(super) type ChangedSession = (
     Entity,
     Ref<'static, AgentId>,
@@ -51,48 +42,17 @@ pub(super) type ChangedSession = (
     Option<Ref<'static, Children>>,
 );
 
-pub(super) type ProjectionView = (
-    &'static mut ChatTranscriptProjection,
-    &'static mut ChatSnapshotProjection,
-    Option<&'static ChatAttachmentProjection>,
-);
+pub(super) struct PushPass<'a> {
+    pub(super) changed_transcripts: &'a HashSet<Entity>,
+    pub(super) loading_changes: &'a HashSet<Entity>,
+    pub(super) user_profile: Option<&'a Profile>,
+    pub(super) user_moved: bool,
+    pub(super) now: std::time::Instant,
+}
 
 #[derive(SystemParam)]
-pub(super) struct PushWorld<'w, 's> {
-    pub(super) sessions: Query<'w, 's, ChangedSession>,
-    pub(super) authentication: Query<'w, 's, Ref<'static, crate::Authentication>>,
-    pub(super) preparation: Query<'w, 's, Ref<'static, crate::Preparation>>,
-    pub(super) stacks: Query<
-        'w,
-        's,
-        (
-            Entity,
-            &'static EntityTarget<Session>,
-            &'static Children,
-            Option<Ref<'static, PageMetadata>>,
-        ),
-    >,
-    pub(super) chat_views:
-        Query<'w, 's, ProjectionView, (With<SessionView>, Without<vmux_ecs::UiIpcBlocked>)>,
-    pub(super) bindings:
-        Query<'w, 's, (Entity, &'static ChildOf, &'static EntityTarget<Session>), With<Binding>>,
-    pub(super) session_ids: Query<'w, 's, &'static SessionId, With<Session>>,
-    pub(super) viewports: Query<'w, 's, &'static ChatViewport, With<Session>>,
-    pub(super) choices: Query<'w, 's, Ref<'static, PendingAgentChoice>>,
-    pub(super) synced: Query<'w, 's, (), (With<SessionView>, With<ChatSynced>)>,
-    pub(super) user_profiles: Query<'w, 's, Ref<'static, Profile>, With<User>>,
-    pub(super) transcripts: Transcripts<'w, 's>,
-    pub(super) handoffs: Query<
-        'w,
-        's,
-        (
-            &'static ChildOf,
-            &'static vmux_ecs::Order,
-            &'static MessageContent,
-        ),
-        With<HandoffEvent>,
-    >,
-    pub(super) changed_events: Query<
+pub(super) struct TranscriptChanges<'w, 's> {
+    changed_events: Query<
         'w,
         's,
         &'static ChildOf,
@@ -107,7 +67,7 @@ pub(super) struct PushWorld<'w, 's> {
             )>,
         ),
     >,
-    pub(super) changed_handoffs: Query<
+    changed_handoffs: Query<
         'w,
         's,
         &'static ChildOf,
@@ -120,105 +80,131 @@ pub(super) struct PushWorld<'w, 's> {
             )>,
         ),
     >,
-    pub(super) loading_started: Query<'w, 's, Entity, Added<vmux_session::TranscriptLoading>>,
-    pub(super) loading_finished: RemovedComponents<'w, 's, vmux_session::TranscriptLoading>,
-    pub(super) approvals: Query<'w, 's, Ref<'static, crate::RunApproval>>,
-    pub(super) errors: Query<'w, 's, Ref<'static, crate::RunError>>,
-    pub(super) queued: QueuedPromptReads<'w, 's>,
-    pub(super) setup: Query<'w, 's, (), With<vmux_session::SetupPending>>,
-    pub(super) setup_started: Query<'w, 's, Entity, Added<vmux_session::SetupPending>>,
-    pub(super) setup_finished: RemovedComponents<'w, 's, vmux_session::SetupPending>,
+    loading_started: Query<'w, 's, Entity, Added<vmux_session::TranscriptLoading>>,
+    loading_finished: RemovedComponents<'w, 's, vmux_session::TranscriptLoading>,
+    setup_started: Query<'w, 's, Entity, Added<vmux_session::SetupPending>>,
+    setup_finished: RemovedComponents<'w, 's, vmux_session::SetupPending>,
 }
 
-impl PushWorld<'_, '_> {
-    pub(super) fn find_views(&self, session: Entity) -> Vec<(Entity, Entity)> {
-        let mut views = Vec::new();
-        for (stack, target, children, _) in &self.stacks {
-            if vmux_ecs::EntityTargetOps(*target).entity() != session {
-                continue;
-            }
-            for entity in children.iter() {
-                if self.chat_views.contains(entity) {
-                    views.push((entity, stack));
-                }
-            }
-        }
-        views
-    }
-
-    pub(super) fn find_view(&self, session: Entity) -> Option<(Entity, Entity)> {
-        self.find_views(session).into_iter().next()
-    }
-
-    pub(super) fn has_binding(&self, webview: Entity, session: Entity) -> bool {
-        self.bindings.iter().any(|(_, parent, target)| {
-            parent.parent() == webview && vmux_ecs::EntityTargetOps(*target).entity() == session
-        })
-    }
-
-    pub(super) fn rebind(&self, webview: Entity, session: Entity, commands: &mut Commands) {
-        for (binding, parent, _) in &self.bindings {
-            if parent.parent() == webview {
-                commands.entity(binding).despawn();
-            }
-        }
-        commands.spawn((
-            EntityTarget::<Session>::new(session),
-            ChildOf(webview),
-            Binding,
-        ));
-    }
-
-    pub(super) fn changed_sessions(
-        &self,
-    ) -> (
-        std::collections::HashSet<Entity>,
-        std::collections::HashSet<Entity>,
-    ) {
-        let mut transcripts = std::collections::HashSet::new();
+impl TranscriptChanges<'_, '_> {
+    pub(super) fn drain(&mut self) -> (HashSet<Entity>, HashSet<Entity>) {
+        let mut transcripts = HashSet::new();
         for parent in &self.changed_events {
             transcripts.insert(parent.parent());
         }
         for parent in &self.changed_handoffs {
             transcripts.insert(parent.parent());
         }
-        let mut loading = std::collections::HashSet::new();
+        let mut loading = HashSet::new();
         for session in &self.loading_started {
+            loading.insert(session);
+        }
+        for session in self.loading_finished.read() {
             loading.insert(session);
         }
         for session in &self.setup_started {
             loading.insert(session);
         }
+        for session in self.setup_finished.read() {
+            loading.insert(session);
+        }
         (transcripts, loading)
     }
+}
 
-    pub(super) fn push_queue_ready(&self, check: &QueuePushCheck<'_>) -> bool {
-        !check.state_changed
-            && !check.push.pending
-            && check.initialized
-            && self.synced.contains(check.webview)
-            && check.context == check.push.context
-    }
+#[derive(SystemParam)]
+pub(super) struct PushScheduleState<'w, 's> {
+    pub(super) pushes: Query<'w, 's, &'static mut PushState>,
+    pub(super) deadlines: Query<'w, 's, (), With<Deadline<StreamFlush>>>,
+    pub(super) clock: Option<Res<'w, Clock>>,
+}
 
-    pub(super) fn run_details_changed(&self, session: Entity) -> bool {
-        self.approvals
-            .get(session)
-            .ok()
-            .is_some_and(|approval| approval.is_changed())
-            || self
-                .errors
-                .get(session)
-                .ok()
-                .is_some_and(|error| error.is_changed())
-            || self
-                .preparation
-                .get(session)
-                .ok()
-                .is_some_and(|preparation| preparation.is_changed())
-            || self
-                .authentication
-                .get(session)
-                .ok()
-                .is_some_and(|authentication| authentication.is_changed())
+impl PushScheduleState<'_, '_> {
+    pub(super) fn collect_session(
+        &mut self,
+        item: &SessionRow<'_>,
+        pass: &PushPass<'_>,
+        details: &SessionRunDetails<'_, '_>,
+        sources: &ConversationSources<'_, '_>,
+        views: &PushViews<'_, '_>,
+        updates: &mut Vec<PendingUpdate>,
+    ) {
+        let sid = item.0;
+        let Ok(mut push) = self.pushes.get_mut(sid) else {
+            return;
+        };
+        let conv_changed = item.10.as_ref().is_some_and(|c| c.is_changed())
+            || pass.changed_transcripts.contains(&sid);
+        let details_changed = pass.loading_changes.contains(&sid) || details.changed(sid);
+        let ctx_changed =
+            SessionRunDetails::context_changed(pass.user_moved || details_changed, item);
+        let moved = ctx_changed || item.6.is_changed();
+        if !moved && !conv_changed && !push.pending {
+            return;
+        }
+        let target_views = views.find_views(sid);
+        if target_views.is_empty() {
+            push.pending = true;
+            return;
+        }
+        let mut any_full = false;
+        let elapsed = push
+            .last
+            .map(|last| pass.now.saturating_duration_since(last));
+        let due = PushSchedule::new(matches!(*item.3, RunState::Streaming), moved, elapsed).due();
+        for (webview, stack) in target_views {
+            let page_meta = views.stacks.get(stack).ok().and_then(|(_, _, _, m)| m);
+            let choice = views.choices.get(webview).ok();
+            let ctx = SessionRunDetails::session_context(
+                item,
+                pass.user_profile,
+                page_meta.as_ref(),
+                choice.as_ref(),
+            );
+            let init = views.bindings.iter().any(|(_, parent, target)| {
+                parent.parent() == webview && vmux_ecs::EntityTargetOps(*target).entity() == sid
+            });
+            let state_changed = ctx_changed
+                || conv_changed
+                || page_meta.as_ref().is_some_and(|m| m.is_changed())
+                || choice.as_ref().is_some_and(|c| c.is_changed());
+            let (queue_paused, projection) = if item.6.is_changed()
+                && !state_changed
+                && !push.pending
+                && init
+                && views.synced.contains(webview)
+                && ctx == push.context
+            {
+                (Some(item.6.paused), None)
+            } else if !due {
+                push.pending = true;
+                continue;
+            } else {
+                any_full = true;
+                (
+                    None,
+                    Some(sources.project_row(
+                        details,
+                        item,
+                        pass.user_profile,
+                        page_meta.as_deref(),
+                        choice.as_deref(),
+                        init,
+                    )),
+                )
+            };
+            updates.push(PendingUpdate {
+                session: sid,
+                webview,
+                queue_paused,
+                projection,
+                initialized: init,
+                context: ctx,
+                now: pass.now,
+            });
+        }
+        if any_full {
+            push.pending = false;
+        }
     }
 }

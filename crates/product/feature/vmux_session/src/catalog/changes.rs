@@ -10,7 +10,7 @@ use crate::{
 };
 
 #[derive(SystemParam)]
-pub(super) struct CatalogChanges<'w, 's> {
+pub(super) struct QueryUpdates<'w, 's> {
     sessions: Query<
         'w,
         's,
@@ -92,69 +92,101 @@ pub(super) struct CatalogChanges<'w, 's> {
     >,
     duplicates: Query<'w, 's, (), Or<(Added<SessionDuplicate>, Changed<SessionDuplicate>)>>,
     plan_summaries: Query<'w, 's, (), (With<Session>, Changed<vmux_api::session::PlanSummary>)>,
-    removed_sessions: RemovedComponents<'w, 's, Session>,
-    removed_ids: RemovedComponents<'w, 's, SessionId>,
-    removed_names: RemovedComponents<'w, 's, Name>,
-    removed_descriptions: RemovedComponents<'w, 's, Description>,
-    removed_cwds: RemovedComponents<'w, 's, Cwd>,
-    removed_stages: RemovedComponents<'w, 's, Stage>,
-    removed_created_at: RemovedComponents<'w, 's, CreatedAt>,
-    removed_activated_at: RemovedComponents<'w, 's, LastActivatedAt>,
-    removed_stage_changed_at: RemovedComponents<'w, 's, StageChangedAt>,
-    removed_stage_definitions: RemovedComponents<'w, 's, StageDefinition>,
-    removed_stage_ids: RemovedComponents<'w, 's, StageId>,
-    removed_orders: RemovedComponents<'w, 's, Order>,
-    removed_terminal: RemovedComponents<'w, 's, Terminal>,
-    removed_archived_at: RemovedComponents<'w, 's, ArchivedAt>,
-    removed_agents: RemovedComponents<'w, 's, AgentId>,
-    removed_profiles: RemovedComponents<'w, 's, vmux_ecs::team::Profile>,
-    removed_states: RemovedComponents<'w, 's, RunState>,
-    removed_titles: RemovedComponents<'w, 's, AgentConversationTitle>,
-    removed_events: RemovedComponents<'w, 's, ConversationEvent>,
-    removed_messages: RemovedComponents<'w, 's, MessageContent>,
-    removed_provider_stages: RemovedComponents<'w, 's, ProviderStage>,
-    removed_provider_archives: RemovedComponents<'w, 's, ProviderArchive>,
-    removed_duplicates: RemovedComponents<'w, 's, SessionDuplicate>,
-    removed_provider_kinds: RemovedComponents<'w, 's, ProviderKind>,
-    removed_provider_ids: RemovedComponents<'w, 's, ProviderSessionId>,
-    removed_plan_summaries: RemovedComponents<'w, 's, vmux_api::session::PlanSummary>,
 }
 
-impl CatalogChanges<'_, '_> {
-    pub(super) fn any(&mut self) -> bool {
-        let mut any = !self.sessions.is_empty()
+impl QueryUpdates<'_, '_> {
+    pub(super) fn any(&self) -> bool {
+        !self.sessions.is_empty()
             || !self.stages.is_empty()
             || !self.events.is_empty()
             || !self.provider_stages.is_empty()
             || !self.provider_archives.is_empty()
             || !self.duplicates.is_empty()
-            || !self.plan_summaries.is_empty();
-        any |= self.removed_sessions.read().count() > 0;
-        any |= self.removed_ids.read().count() > 0;
-        any |= self.removed_names.read().count() > 0;
-        any |= self.removed_descriptions.read().count() > 0;
-        any |= self.removed_cwds.read().count() > 0;
-        any |= self.removed_stages.read().count() > 0;
-        any |= self.removed_created_at.read().count() > 0;
-        any |= self.removed_activated_at.read().count() > 0;
-        any |= self.removed_stage_changed_at.read().count() > 0;
-        any |= self.removed_stage_definitions.read().count() > 0;
-        any |= self.removed_stage_ids.read().count() > 0;
-        any |= self.removed_orders.read().count() > 0;
-        any |= self.removed_terminal.read().count() > 0;
-        any |= self.removed_archived_at.read().count() > 0;
-        any |= self.removed_agents.read().count() > 0;
-        any |= self.removed_profiles.read().count() > 0;
-        any |= self.removed_states.read().count() > 0;
-        any |= self.removed_titles.read().count() > 0;
-        any |= self.removed_events.read().count() > 0;
-        any |= self.removed_messages.read().count() > 0;
-        any |= self.removed_provider_stages.read().count() > 0;
-        any |= self.removed_provider_archives.read().count() > 0;
-        any |= self.removed_duplicates.read().count() > 0;
-        any |= self.removed_provider_kinds.read().count() > 0;
-        any |= self.removed_provider_ids.read().count() > 0;
-        any |= self.removed_plan_summaries.read().count() > 0;
+            || !self.plan_summaries.is_empty()
+    }
+}
+
+#[derive(SystemParam)]
+pub(super) struct SessionRemovals<'w, 's> {
+    sessions: RemovedComponents<'w, 's, Session>,
+    ids: RemovedComponents<'w, 's, SessionId>,
+    names: RemovedComponents<'w, 's, Name>,
+    descriptions: RemovedComponents<'w, 's, Description>,
+    cwds: RemovedComponents<'w, 's, Cwd>,
+    stages: RemovedComponents<'w, 's, Stage>,
+    created_at: RemovedComponents<'w, 's, CreatedAt>,
+    activated_at: RemovedComponents<'w, 's, LastActivatedAt>,
+    stage_changed_at: RemovedComponents<'w, 's, StageChangedAt>,
+}
+
+impl SessionRemovals<'_, '_> {
+    pub(super) fn any(&mut self) -> bool {
+        let mut any = false;
+        any |= self.sessions.read().count() > 0;
+        any |= self.ids.read().count() > 0;
+        any |= self.names.read().count() > 0;
+        any |= self.descriptions.read().count() > 0;
+        any |= self.cwds.read().count() > 0;
+        any |= self.stages.read().count() > 0;
+        any |= self.created_at.read().count() > 0;
+        any |= self.activated_at.read().count() > 0;
+        any |= self.stage_changed_at.read().count() > 0;
+        any
+    }
+}
+
+#[derive(SystemParam)]
+pub(super) struct DetailRemovals<'w, 's> {
+    archived_at: RemovedComponents<'w, 's, ArchivedAt>,
+    agents: RemovedComponents<'w, 's, AgentId>,
+    profiles: RemovedComponents<'w, 's, vmux_ecs::team::Profile>,
+    states: RemovedComponents<'w, 's, RunState>,
+    titles: RemovedComponents<'w, 's, AgentConversationTitle>,
+    events: RemovedComponents<'w, 's, ConversationEvent>,
+    messages: RemovedComponents<'w, 's, MessageContent>,
+    plan_summaries: RemovedComponents<'w, 's, vmux_api::session::PlanSummary>,
+}
+
+impl DetailRemovals<'_, '_> {
+    pub(super) fn any(&mut self) -> bool {
+        let mut any = false;
+        any |= self.archived_at.read().count() > 0;
+        any |= self.agents.read().count() > 0;
+        any |= self.profiles.read().count() > 0;
+        any |= self.states.read().count() > 0;
+        any |= self.titles.read().count() > 0;
+        any |= self.events.read().count() > 0;
+        any |= self.messages.read().count() > 0;
+        any |= self.plan_summaries.read().count() > 0;
+        any
+    }
+}
+
+#[derive(SystemParam)]
+pub(super) struct StageProviderRemovals<'w, 's> {
+    stage_definitions: RemovedComponents<'w, 's, StageDefinition>,
+    stage_ids: RemovedComponents<'w, 's, StageId>,
+    orders: RemovedComponents<'w, 's, Order>,
+    terminal: RemovedComponents<'w, 's, Terminal>,
+    provider_stages: RemovedComponents<'w, 's, ProviderStage>,
+    provider_archives: RemovedComponents<'w, 's, ProviderArchive>,
+    duplicates: RemovedComponents<'w, 's, SessionDuplicate>,
+    provider_kinds: RemovedComponents<'w, 's, ProviderKind>,
+    provider_ids: RemovedComponents<'w, 's, ProviderSessionId>,
+}
+
+impl StageProviderRemovals<'_, '_> {
+    pub(super) fn any(&mut self) -> bool {
+        let mut any = false;
+        any |= self.stage_definitions.read().count() > 0;
+        any |= self.stage_ids.read().count() > 0;
+        any |= self.orders.read().count() > 0;
+        any |= self.terminal.read().count() > 0;
+        any |= self.provider_stages.read().count() > 0;
+        any |= self.provider_archives.read().count() > 0;
+        any |= self.duplicates.read().count() > 0;
+        any |= self.provider_kinds.read().count() > 0;
+        any |= self.provider_ids.read().count() > 0;
         any
     }
 }
