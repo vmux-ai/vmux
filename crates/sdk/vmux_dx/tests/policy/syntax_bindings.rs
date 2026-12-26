@@ -162,21 +162,32 @@ impl<'ast> Visit<'ast> for JobOutputs<'_> {
             return;
         };
         let inside = match handle.as_str() {
-            "Query" | "Single" | "Res" | "ResMut" | "NonSend" | "NonSendMut" | "On"
-            | "SystemState" | "MessageReader" | "MessageWriter" | "MessageMutator" => true,
-            "Ref" | "Mut" | "Option" => self.inside,
+            "Query"
+            | "Single"
+            | "Populated"
+            | "Res"
+            | "ResMut"
+            | "NonSend"
+            | "NonSendMut"
+            | "On"
+            | "SystemState"
+            | "MessageReader"
+            | "PopulatedMessageReader"
+            | "MessageWriter"
+            | "MessageMutator" => true,
+            "Ref" | "Mut" | "ContiguousRef" | "ContiguousMut" | "Option" | "If" => self.inside,
             "ParamSet" => false,
             _ => return,
         };
         if !inside && handle != "ParamSet" {
             return;
         }
-        let direct = if handle == "Option" {
+        let direct = if matches!(handle.as_str(), "Option" | "If") {
             self.direct
         } else {
             !matches!(
                 handle.as_str(),
-                "Query" | "Single" | "ParamSet" | "SystemState"
+                "Query" | "Single" | "Populated" | "ParamSet" | "SystemState"
             )
         };
         let previous = (self.inside, self.direct);
@@ -188,7 +199,7 @@ impl<'ast> Visit<'ast> for JobOutputs<'_> {
             for argument in &arguments.args {
                 if let syn::GenericArgument::Type(value) = argument {
                     self.visit_type(value);
-                    if matches!(handle.as_str(), "Query" | "Single") {
+                    if matches!(handle.as_str(), "Query" | "Single" | "Populated") {
                         break;
                     }
                 }

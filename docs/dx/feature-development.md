@@ -46,7 +46,7 @@ Physical layout guardrails enforced in CI:
 
 ### Conditional scheduling and piped outcome sinks
 
-Prefer Bevy run conditions (`.run_if(on_message::<M>)`, `.run_if(resource_changed::<R>)` / `.run_if(resource_exists_and_changed::<R>)`, `.run_if(any_with_component::<C>)`) on systems and phase `SystemSet`s over manual empty-reader, unchanged-resource, or empty-query early returns, while leaving systems unconditional when they take `NonSend`/`NonSendMut` parameters or must drain queues/advance state even on empty ticks. When request or completion systems repeat `Ok`/`Err` spawning, status recording, or notification emission, return typed outcomes and compose them with `IntoSystem::pipe` (`source.pipe(apply_outcomes)`) into a shared `In<...>` sink system so domain logic stays decoupled from side-effect emission and parameter counts stay small.
+Prefer Bevy 0.20 skip-on-empty system parameters (`PopulatedMessageReader<M>`, `Populated<D, F>`, `Single<D, F>`, `If<P>`) and Bevy run conditions (`.run_if(on_message::<M>)`, `.run_if(resource_changed::<R>)` / `.run_if(resource_exists_and_changed::<R>)`, `.run_if(any_with_component::<C>)`) on systems and phase `SystemSet`s over manual empty-reader, unchanged-resource, or empty-query early returns, while leaving systems unconditional when they must drain queues or advance state even on empty ticks. When request or completion systems repeat `Ok`/`Err` spawning, status recording, or notification emission, return typed outcomes and compose them with `IntoSystem::pipe` (`source.pipe(apply_outcomes)`) into a shared `In<...>` sink system so domain logic stays decoupled from side-effect emission and parameter counts stay small.
 
 ## Trace one interaction (Settings search)
 
@@ -94,15 +94,19 @@ crates/sdk/vmux_ui/src/components/button.stories.ron
 
 Register a story with one `#[story(metadata = "...", component = ...)]` entry in `crates/product/feature/vmux_gallery/src/catalog.rs`, and localize preset display labels under `gallery-preset-<kebab-name>` in every locale.
 
-## Bevy ECS idioms
+## Bevy 0.20 ECS idioms
 
-Follow these patterns when adding systems and components:
+Follow these patterns when adding systems, queries, relationships, and components (all re-exported in `vmux_sdk::prelude`):
 
-- **Fallible systems**: Return `Result` (`bevy_ecs::error::Result`) from systems that perform fallible lookups or conversions instead of swallowing errors; desktop and daemon apps install `vmux_ecs::ErrorHandlerPlugin` to log failures through Bevy's `FallbackErrorHandler`.
-- **Non-empty queries**: Use `Populated<D, F>` instead of `Query<D, F>` + `if query.is_empty() { return; }` so the scheduler skips the system when no matching entities exist.
+- **Skip-on-empty / conditional parameters**: Use `PopulatedMessageReader<M>` instead of `MessageReader<M>` when the whole system skips on zero unread messages, `Populated<D, F>` instead of `Query<D, F>` + `if query.is_empty() { return; }`, `Single<D, F>` instead of `Query<D, F>` + `let Ok(..) = query.single() else { return; }`, and `If<P>` (e.g. `If<Res<T>>`, `If<NonSend<T>>`) instead of `Option<P>` + `let Some(..) = param else { return; }`.
+- **Fallible systems**: Return `bevy_ecs::error::Result` (`EcsResult` in `vmux_sdk::prelude`) with `ContextExt` and `Severity` from systems and observers that perform fallible lookups or conversions instead of swallowing errors; apps install `vmux_ecs::ErrorHandlerPlugin` to route failures through Bevy's `FallbackErrorHandler`.
+- **Entity disabling**: Insert `Disabled` for non-destructive inactive or archived entities so standard queries skip them automatically; opt back in explicitly with `Allow<Disabled>` or inspect status with `Has<Disabled>`.
+- **Declarative spawning & templates**: Use `Spawn`, `SpawnIter`, `SpawnRelated`, `SpawnWith`, `children![...]`, `related![...]`, and `Template` / `FromTemplate` / `template!` instead of nested imperative `.with_children(...)` closures.
+- **Labels, observers, and contiguous access**: Use `NameOrEntity` for human-readable entity labels, `EventPattern` and `ObserverSystemExt` for filtered/scoped observers, `Discard` for pre-removal/replacement lifecycle observers, and `ContiguousRef` / `ContiguousMut` for contiguous change-detected slice access.
 - **High-churn markers**: Annotate transient tags and per-frame dirty/pending markers with `#[component(storage = "SparseSet")]` to avoid archetype table churn on frequent insert/remove cycles.
 - **Immutable identity and derived-state sync**: Annotate identity keys, configuration values, and one-shot trigger components with `#[component(immutable)]` and react through `On<Insert<C>>`, `On<Discard<C>>`, and `On<Remove<C>>` observers instead of polling `Changed<C>` / `RemovedComponents<C>` every frame. Keep `ApplyDeferred` in ordering sets where deferred commands from earlier systems must flush before downstream readers.
 - **Coarse lifecycle and mode states**: Model app-wide boot phases, modal/overlay lifecycles, and mutually exclusive operating modes with Bevy's `bevy_state` (`#[derive(States)]` / `#[derive(SubStates)]`, `init_state` / `insert_state`, `State<S>`, `NextState<S>`) and drive transitions with `OnEnter`/`OnExit`/`OnTransition`, `.run_if(in_state(...))`, and `DespawnOnExit(...)` for state-scoped transient entities instead of shadow diffing components or boolean flags. Compose `StatesPlugin` in top-level apps and headless test harnesses (`DefaultPlugins` includes it) and assert `app.is_plugin_added::<StatesPlugin>()` in `Plugin::finish`.
+- **Host ECS vs UI projection & focus**: Keep canonical domain state, subscriptions, and transitions in Host ECS and project one-way `UiState` snapshots/patches to UI views (matching Bevy's `bevy_extract` main-world -> render-world separation), while aligning input focus ownership with `bevy_input_focus` conventions so UI views only render projected state and emit typed `UiEvent` intent.
 
 ## Test your change
 

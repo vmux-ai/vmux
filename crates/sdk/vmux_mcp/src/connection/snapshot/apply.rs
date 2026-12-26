@@ -354,9 +354,7 @@ fn wake(
             Added<CredentialReadOutcome>,
         )>,
     >,
-    wake: Option<Res<vmux_ecs::JobWake>>,
+    If(wake): If<Res<vmux_ecs::JobWake>>,
 ) {
-    if let Some(wake) = wake {
-        wake.0.wake_by_ref();
-    }
+    wake.0.wake_by_ref();
 }

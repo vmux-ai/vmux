@@ -152,7 +152,7 @@ impl RepositoryStaging {
 }
 
 fn queue(
-    mut requests: MessageReader<RepositoryProvisionRequest>,
+    mut requests: PopulatedMessageReader<RepositoryProvisionRequest>,
     mut pending: Query<&mut PendingRepositoryProvision>,
     mut running: Query<&mut RepositoryProvisionTask>,
     mut completed: MessageWriter<RepositoryProvisionCompleted>,
@@ -233,7 +233,7 @@ fn queue(
 }
 
 fn start(
-    pending: Query<(Entity, &PendingRepositoryProvision)>,
+    pending: Populated<(Entity, &PendingRepositoryProvision)>,
     runtime: Res<GitRuntime>,
     wake: Option<Res<JobWake>>,
     mut commands: Commands,
@@ -263,7 +263,7 @@ fn start(
 }
 
 fn finish(
-    mut tasks: Query<(Entity, &mut RepositoryProvisionTask)>,
+    mut tasks: Populated<(Entity, &mut RepositoryProvisionTask)>,
     pending: Query<(), With<PendingRepositoryProvision>>,
     wake: Option<Res<JobWake>>,
     mut completed: MessageWriter<RepositoryProvisionCompleted>,

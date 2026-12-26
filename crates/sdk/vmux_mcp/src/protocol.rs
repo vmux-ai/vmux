@@ -148,13 +148,11 @@ pub struct McpServer {
 }
 
 fn receive_requests(
-    mut input: MessageReader<McpInput>,
-    mut servers: Query<(&mut McpServer, &McpConfig)>,
+    mut input: PopulatedMessageReader<McpInput>,
+    mut server: Single<(&mut McpServer, &McpConfig)>,
     mut commands: Commands,
 ) {
-    let Ok((mut server, config)) = servers.single_mut() else {
-        return;
-    };
+    let (ref mut server, config) = *server;
     for McpInput(message) in input.read() {
         let Some(id) = message.get("id").cloned() else {
             continue;
@@ -183,7 +181,7 @@ fn receive_requests(
 
 fn route_request(
     mut router: RequestRouter,
-    requests: Query<
+    requests: Populated<
         (Entity, &McpMethod, &McpParams, &McpRequestSequence),
         (With<ToolExecutionContext>, Without<McpRouted>),
     >,
@@ -280,7 +278,7 @@ fn route_request(
 
 fn finish_tool_errors(
     mut commands: Commands,
-    errors: Query<(Entity, &ToolDispatchError), (Added<ToolDispatchError>, With<McpRequestId>)>,
+    errors: Populated<(Entity, &ToolDispatchError), (Added<ToolDispatchError>, With<McpRequestId>)>,
 ) {
     for (entity, error) in &errors {
         commands
@@ -294,7 +292,7 @@ fn finish_tool_errors(
 
 fn finish_unclaimed_tools(
     mut commands: Commands,
-    unclaimed: Query<
+    unclaimed: Populated<
         (Entity, &Name),
         (
             Added<UnclaimedToolInvocation>,
@@ -319,7 +317,7 @@ fn finish_unclaimed_tools(
 fn start_list_tools_compact(
     mut commands: Commands,
     configs: Query<&McpConfig>,
-    requests: Query<
+    requests: Populated<
         (Entity, &ToolCatalog),
         (
             Added<ToolCatalog>,
@@ -348,7 +346,7 @@ fn start_list_tools_full(
     mut commands: Commands,
     executor: ToolExecutor,
     configs: Query<&McpConfig>,
-    requests: Query<
+    requests: Populated<
         (Entity, &ToolCatalog),
         (
             Added<ToolCatalog>,

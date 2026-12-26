@@ -117,7 +117,7 @@ fn observe(
 type OutcomeFilter<Out> = Or<(With<Out>, With<BlockingTaskFailed<Out>>)>;
 
 fn directories(
-    requests: Query<
+    requests: Populated<
         (
             (Entity, &OperationState),
             Option<&ReadDirectoryOutcome>,
@@ -188,7 +188,7 @@ fn directories(
 }
 
 fn receipts(
-    requests: Query<
+    requests: Populated<
         (
             (Entity, &Expected, &OperationState),
             Option<&ReadFileOutcome>,
@@ -220,19 +220,16 @@ fn receipts(
 }
 
 fn candidates(
-    observations: Query<
+    observations: Populated<
         (Entity, &OperationState, &Paths, Option<&WaitingCatalog>),
         (With<Reading>, Without<Candidates>, Without<Finished>),
     >,
     pending: Query<(&ChildOf, Has<ReadDone>), With<Expected>>,
     receipts: Query<(&Receipt, &ChildOf)>,
-    catalogs: Query<&Catalog>,
+    catalog: Single<&Catalog>,
     packages: Query<(Entity, &Package)>,
     mut commands: Commands,
 ) {
-    let Ok(catalog) = catalogs.single() else {
-        return;
-    };
     for (entity, state, paths, waiting) in &observations {
         if *state != OperationState::Running
             || !catalog.ready
@@ -298,7 +295,7 @@ fn candidates(
 }
 
 fn executables(
-    requests: Query<
+    requests: Populated<
         (
             (Entity, &OperationState, Has<Toolchain>),
             Option<&FindExecutableOutcome>,
@@ -336,7 +333,7 @@ fn executables(
 struct ReceiptsPublished;
 
 fn publish_receipts(
-    observations: Query<
+    observations: Populated<
         (Entity, &OperationState),
         (
             With<Candidates>,
@@ -391,7 +388,7 @@ fn publish_receipts(
 }
 
 fn publish(
-    observations: Query<
+    observations: Populated<
         (Entity, &OperationState),
         (With<Candidates>, With<ReceiptsPublished>, Without<Finished>),
     >,

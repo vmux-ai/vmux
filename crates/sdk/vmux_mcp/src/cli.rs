@@ -242,13 +242,10 @@ fn receive_stdio(
 }
 
 fn write_stdio(
-    mut output: MessageReader<McpOutput>,
-    mut servers: Query<&mut McpStdio>,
+    mut output: PopulatedMessageReader<McpOutput>,
+    mut stdio: Single<&mut McpStdio>,
     mut commands: Commands,
 ) {
-    let Ok(mut stdio) = servers.single_mut() else {
-        return;
-    };
     let stdout = io::stdout();
     let mut writer = stdout.lock();
     for McpOutput(value) in output.read() {
@@ -268,7 +265,7 @@ fn write_stdio(
 }
 
 fn finish_stdio(
-    mut servers: Query<(Entity, &McpStdio, &mut McpStdinWorker)>,
+    mut servers: Populated<(Entity, &McpStdio, &mut McpStdinWorker)>,
     mut commands: Commands,
 ) {
     for (server, stdio, mut worker) in &mut servers {

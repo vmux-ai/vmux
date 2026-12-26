@@ -113,10 +113,11 @@ fn spawn(existing: Query<Entity, With<Catalog>>, mut commands: Commands) {
     ));
 }
 
-fn request(mut requests: MessageReader<RefreshRequest>, mut catalogs: Query<&mut Catalog>) {
-    if requests.read().next().is_none() {
-        return;
-    }
+fn request(
+    mut requests: PopulatedMessageReader<RefreshRequest>,
+    mut catalogs: Query<&mut Catalog>,
+) {
+    requests.clear();
     for mut catalog in &mut catalogs {
         if !catalog.loading {
             catalog.requested = true;
@@ -131,10 +132,8 @@ fn restart(requests: Populated<Entity, With<Restart>>, mut commands: Commands) {
     }
 }
 
-fn wake(_changes: Populated<Entity, Changed<Catalog>>, wake: Option<Res<vmux_ecs::JobWake>>) {
-    if let Some(wake) = wake {
-        wake.0.wake_by_ref();
-    }
+fn wake(_changes: Populated<Entity, Changed<Catalog>>, If(wake): If<Res<vmux_ecs::JobWake>>) {
+    wake.0.wake_by_ref();
 }
 
 fn retire(
@@ -250,7 +249,7 @@ fn start(
 type OutcomeFilter<Out> = Or<(With<Out>, With<BlockingTaskFailed<Out>>)>;
 
 fn cached(
-    requests: Query<
+    requests: Populated<
         ((Entity, &Source, &OperationState), Option<&ReadFileOutcome>),
         (With<Reading>, OutcomeFilter<ReadFileOutcome>),
     >,
@@ -293,7 +292,7 @@ fn cached(
 }
 
 fn release(
-    requests: Query<
+    requests: Populated<
         ((Entity, &OperationState), Option<&GetOutcome>),
         (With<Release>, OutcomeFilter<GetOutcome>),
     >,
@@ -364,7 +363,7 @@ fn release(
 }
 
 fn archive(
-    requests: Query<
+    requests: Populated<
         ((Entity, &Archive, &OperationState), Option<&GetOutcome>),
         (Without<Release>, OutcomeFilter<GetOutcome>),
     >,
@@ -396,7 +395,7 @@ fn archive(
 }
 
 fn decoded(
-    requests: Query<
+    requests: Populated<
         (
             Entity,
             &Source,
@@ -448,7 +447,7 @@ fn decoded(
 }
 
 fn written(
-    requests: Query<
+    requests: Populated<
         ((Entity, &OperationState), Option<&WriteFileOutcome>),
         (With<Writing>, OutcomeFilter<WriteFileOutcome>),
     >,
@@ -470,7 +469,7 @@ fn written(
 }
 
 fn publish(
-    mut catalogs: Query<
+    mut catalogs: Populated<
         (Entity, &mut Catalog, &Received, &OperationState),
         (Without<Writing>, Without<Reading>),
     >,

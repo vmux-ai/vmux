@@ -99,7 +99,7 @@ struct Starting(Entity);
 type RootChanges = (With<Root>, Changed<Cwd>);
 
 fn reset(
-    roots: Query<(Entity, Ref<Cwd>), RootChanges>,
+    roots: Populated<(Entity, Ref<Cwd>), RootChanges>,
     servers: Query<(Entity, &ChildOf), With<Server>>,
     mut commands: Commands,
 ) {
@@ -116,7 +116,7 @@ fn reset(
 }
 
 fn restart(
-    mut requests: MessageReader<RestartServer>,
+    mut requests: PopulatedMessageReader<RestartServer>,
     servers: Query<(&ServerKey, &ChildOf), With<Server>>,
     roots: Query<&Cwd, With<Root>>,
     mut commands: Commands,
@@ -146,7 +146,7 @@ fn restart(
 }
 
 fn stop(
-    mut requests: MessageReader<StopServer>,
+    mut requests: PopulatedMessageReader<StopServer>,
     servers: Query<(), With<Server>>,
     documents: Query<(Entity, &ChildOf), With<Document>>,
     starts: Query<(Entity, &LaunchTicket, &OperationState)>,
@@ -177,7 +177,7 @@ fn stop(
 }
 
 fn accept(
-    servers: Query<
+    servers: Populated<
         (
             Entity,
             &ServerKey,
@@ -234,7 +234,7 @@ fn accept(
 type StartingServers = (With<Server>, With<Starting>);
 
 fn finish(
-    mut completed: Query<(Entity, &LaunchTicket, &mut ServerCompleted, &OperationState)>,
+    mut completed: Populated<(Entity, &LaunchTicket, &mut ServerCompleted, &OperationState)>,
     servers: Query<(&ServerKey, &ChildOf, &Starting), StartingServers>,
     roots: Query<&Cwd, With<Root>>,
     mut commands: Commands,
@@ -297,7 +297,7 @@ fn finish(
 }
 
 fn cancel_start(
-    servers: Query<(Entity, &Starting), With<Server>>,
+    servers: Populated<(Entity, &Starting), With<Server>>,
     operations: Query<&OperationState>,
     mut commands: Commands,
 ) {
@@ -313,7 +313,7 @@ fn cancel_start(
 }
 
 fn poll(
-    transports: Query<(Entity, &Transport), With<Server>>,
+    transports: Populated<(Entity, &Transport), With<Server>>,
     documents: Query<(Entity, &ChildOf), With<Document>>,
     mut commands: Commands,
 ) {
@@ -334,7 +334,7 @@ fn poll(
 }
 
 fn retire(
-    documents: Query<(Entity, &DocumentConnection, &ChildOf), With<Document>>,
+    documents: Populated<(Entity, &DocumentConnection, &ChildOf), With<Document>>,
     transports: Query<&Transport, With<Server>>,
     mut commands: Commands,
 ) {

@@ -55,7 +55,7 @@ struct Linking;
 struct Finished;
 
 fn route(
-    requests: Query<
+    requests: Populated<
         (
             Entity,
             &ToolStoreTarget,
@@ -68,16 +68,14 @@ fn route(
             Without<ToolOperationFinished>,
         ),
     >,
-    registries: Query<(Entity, &Catalog), With<Registry>>,
+    registry: Single<(Entity, &Catalog), With<Registry>>,
     stores: Query<&ToolStore>,
     providers: Query<(Entity, &ToolProviderId), With<PackageProvider>>,
     items: Query<ItemData, With<Item>>,
     wake: Option<Res<vmux_ecs::JobWake>>,
     mut commands: Commands,
 ) {
-    let Ok((registry, catalog)) = registries.single() else {
-        return;
-    };
+    let (registry, catalog) = *registry;
     if !catalog.loaded {
         return;
     }

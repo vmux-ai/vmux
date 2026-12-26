@@ -24,48 +24,36 @@ impl Plugin for ControlPlugin {
 }
 
 fn toggle(
-    mut requests: MessageReader<ToggleInspectOverlayRequest>,
-    mut states: Query<&mut InspectOverlayState>,
+    mut requests: PopulatedMessageReader<ToggleInspectOverlayRequest>,
+    mut state: Single<&mut InspectOverlayState>,
 ) {
-    let Ok(mut state) = states.single_mut() else {
-        return;
-    };
     for _ in requests.read() {
         state.open = !state.open;
     }
 }
 
 fn select_tab(
-    mut requests: MessageReader<SetInspectTabRequest>,
-    mut states: Query<&mut InspectOverlayState>,
+    mut requests: PopulatedMessageReader<SetInspectTabRequest>,
+    mut state: Single<&mut InspectOverlayState>,
 ) {
-    let Ok(mut state) = states.single_mut() else {
-        return;
-    };
     for req in requests.read() {
         state.active_tab = req.tab;
     }
 }
 
 fn update_filter(
-    mut requests: MessageReader<SetInspectFilterRequest>,
-    mut states: Query<&mut InspectOverlayState>,
+    mut requests: PopulatedMessageReader<SetInspectFilterRequest>,
+    mut state: Single<&mut InspectOverlayState>,
 ) {
-    let Ok(mut state) = states.single_mut() else {
-        return;
-    };
     for req in requests.read() {
         state.filter_query = req.query.clone();
     }
 }
 
 fn select_entity(
-    mut requests: MessageReader<SelectInspectEntityRequest>,
-    mut states: Query<&mut InspectOverlayState>,
+    mut requests: PopulatedMessageReader<SelectInspectEntityRequest>,
+    mut state: Single<&mut InspectOverlayState>,
 ) {
-    let Ok(mut state) = states.single_mut() else {
-        return;
-    };
     for req in requests.read() {
         state.selected_entity = req.entity_bits;
     }
@@ -73,18 +61,11 @@ fn select_entity(
 
 fn record_events(
     mut requests: MessageReader<RecordInspectEventRequest>,
-    states: Query<&InspectOverlayState>,
+    state: Single<&InspectOverlayState>,
     clock: Res<Clock>,
-    mut snapshots: Query<&mut InspectSnapshot>,
-    mut cursors: Query<&mut OverlayCursor>,
+    mut snapshot: Single<&mut InspectSnapshot>,
+    mut cursor: Single<&mut OverlayCursor>,
 ) {
-    let (Ok(state), Ok(mut snapshot), Ok(mut cursor)) = (
-        states.single(),
-        snapshots.single_mut(),
-        cursors.single_mut(),
-    ) else {
-        return;
-    };
     for req in requests.read() {
         cursor.next_event_seq = cursor.next_event_seq.saturating_add(1);
         let timestamp_ms = u64::try_from(clock.unix_millis()).unwrap_or(0);

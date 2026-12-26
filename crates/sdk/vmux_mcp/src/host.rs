@@ -75,13 +75,10 @@ enum DrainSet {
 }
 
 fn wake(
-    notification: Option<Res<vmux_ecs::JobWake>>,
+    If(notification): If<Res<vmux_ecs::JobWake>>,
     mut tasks: Query<&mut TaskWaker>,
     stores: Query<&ToolStore>,
 ) {
-    let Some(notification) = notification else {
-        return;
-    };
     for store in &stores {
         store.execution.bind_waker(notification.0.clone());
     }

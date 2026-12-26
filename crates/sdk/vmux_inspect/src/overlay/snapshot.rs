@@ -28,18 +28,13 @@ impl Plugin for SnapshotPlugin {
 
 fn capture(
     world: &World,
-    mut requests: MessageReader<RefreshInspectSnapshotRequest>,
-    overlays: Query<&InspectOverlayState>,
-    snapshots: Query<(Entity, &InspectSnapshot)>,
+    mut requests: PopulatedMessageReader<RefreshInspectSnapshotRequest>,
+    overlay: Single<&InspectOverlayState>,
+    snapshot: Single<(Entity, &InspectSnapshot)>,
     mut commands: Commands,
 ) {
-    if requests.read().count() == 0 {
-        return;
-    }
-    let (Ok(overlay), Ok((snapshot_entity, current))) = (overlays.single(), snapshots.single())
-    else {
-        return;
-    };
+    requests.clear();
+    let (snapshot_entity, current) = *snapshot;
     let filter = overlay.filter_query.trim().to_ascii_lowercase();
     let resource_entities: HashSet<Entity> = world
         .resource_entities()
@@ -123,14 +118,11 @@ fn capture(
 }
 
 fn notify(
-    snapshots: Query<&InspectSnapshot>,
-    mut cursors: Query<&mut OverlayCursor>,
+    snapshot: Single<&InspectSnapshot>,
+    mut cursor: Single<&mut OverlayCursor>,
     mut writer: MessageWriter<InspectSnapshotUpdated>,
     mut commands: Commands,
 ) {
-    let (Ok(snapshot), Ok(mut cursor)) = (snapshots.single(), cursors.single_mut()) else {
-        return;
-    };
     if snapshot.revision == cursor.last_notified_revision {
         return;
     }
@@ -144,17 +136,12 @@ fn notify(
 }
 
 fn export_json(
-    mut requests: MessageReader<ExportInspectJsonRequest>,
-    mut snapshots: Query<&mut InspectSnapshot>,
+    mut requests: PopulatedMessageReader<ExportInspectJsonRequest>,
+    mut snapshot: Single<&mut InspectSnapshot>,
 ) {
-    if requests.read().count() == 0 {
-        return;
-    }
-    let Ok(mut snapshot) = snapshots.single_mut() else {
-        return;
-    };
+    requests.clear();
     snapshot.json_export = None;
-    if let Ok(json) = serde_json::to_string_pretty(&*snapshot) {
+    if let Ok(json) = serde_json::to_string_pretty(&**snapshot) {
         snapshot.json_export = Some(json);
     }
 }

@@ -248,7 +248,7 @@ pub struct InspectTraceQueryResponse {
 }
 
 fn handle_control(
-    mut requests: MessageReader<InspectTraceControlRequest>,
+    mut requests: PopulatedMessageReader<InspectTraceControlRequest>,
     mut session: Single<&mut TraceSession>,
     mut ring: Single<&mut TraceRing>,
     mut responses: MessageWriter<InspectTraceControlResponse>,
@@ -269,7 +269,10 @@ fn handle_control(
     }
 }
 
-fn ingest_records(mut requests: MessageReader<TraceRecordRequest>, mut writer: TraceWriter) {
+fn ingest_records(
+    mut requests: PopulatedMessageReader<TraceRecordRequest>,
+    mut writer: TraceWriter,
+) {
     if !writer.session.recording {
         requests.clear();
         return;
@@ -280,7 +283,7 @@ fn ingest_records(mut requests: MessageReader<TraceRecordRequest>, mut writer: T
     }
 }
 
-fn ingest_audits(mut requests: MessageReader<TraceAuditRequest>, mut writer: TraceWriter) {
+fn ingest_audits(mut requests: PopulatedMessageReader<TraceAuditRequest>, mut writer: TraceWriter) {
     let now = UnixMillis::now().0;
     for req in requests.read() {
         writer.record(now, &req.0);
@@ -288,20 +291,19 @@ fn ingest_audits(mut requests: MessageReader<TraceAuditRequest>, mut writer: Tra
 }
 
 fn tap_operations(
-    changed: Query<(Entity, &Operation, Option<&Name>), Changed<Operation>>,
+    changed: Populated<(NameOrEntity, &Operation), Changed<Operation>>,
     mut writer: TraceWriter,
 ) {
     if !writer.session.recording {
         return;
     }
     let now = UnixMillis::now().0;
-    for (entity, operation, name) in &changed {
-        let label = name.map(|n| n.as_str()).unwrap_or("Operation").to_string();
+    for (target, operation) in &changed {
         let req = TraceRecordRequest {
             boundary: TraceBoundary::ProcessJob,
             type_name: std::any::type_name::<Operation>().to_string(),
-            summary: format!("{label}: {operation:?}"),
-            entity: Some(entity.to_bits()),
+            summary: format!("{target}: {operation:?}"),
+            entity: Some(target.entity.to_bits()),
             correlation_id: None,
             producer: "vmux_ecs::Operation".to_string(),
             consumer: "OperationLifecycle".to_string(),
@@ -312,7 +314,7 @@ fn tap_operations(
 }
 
 fn handle_queries(
-    mut requests: MessageReader<InspectTraceQueryRequest>,
+    mut requests: PopulatedMessageReader<InspectTraceQueryRequest>,
     reader: TraceReader,
     mut responses: MessageWriter<InspectTraceQueryResponse>,
 ) {
@@ -326,7 +328,7 @@ fn handle_queries(
 
 fn project_traces(
     reader: TraceReader,
-    mut subs: Query<(&InspectSubscription, &mut InspectProjection)>,
+    mut subs: Populated<(&InspectSubscription, &mut InspectProjection)>,
 ) {
     for (sub, mut projection) in &mut subs {
         if !sub.dirty && !reader.session.recording {

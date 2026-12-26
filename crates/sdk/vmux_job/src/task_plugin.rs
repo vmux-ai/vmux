@@ -313,7 +313,7 @@ fn cancel<Out: Component>(
 }
 
 fn collect<Out: Component>(
-    mut tasks: Query<(
+    mut tasks: Populated<(
         Entity,
         &mut BlockingTaskRunning<Out>,
         Option<&OperationState>,
@@ -360,7 +360,7 @@ fn collect<Out: Component>(
 }
 
 fn cleanup<Out: Component>(
-    tasks: Query<
+    tasks: Populated<
         (Entity, &OperationState),
         (
             With<Operation>,
@@ -379,13 +379,11 @@ fn cleanup<Out: Component>(
     }
 }
 
-fn wake_on_remove<T: Component>(_: On<Remove<T>>, wake: Option<Res<JobWake>>) {
-    if let Some(wake) = wake {
-        wake.0.wake_by_ref();
-    }
+fn wake_on_remove<T: Component>(_: On<Remove<T>>, If(wake): If<Res<JobWake>>) {
+    wake.0.wake_by_ref();
 }
 
-fn retire_in_flight(tasks: Query<(Entity, &BlockingTaskInFlight)>, mut commands: Commands) {
+fn retire_in_flight(tasks: Populated<(Entity, &BlockingTaskInFlight)>, mut commands: Commands) {
     for (entity, in_flight) in &tasks {
         if in_flight.canceled.load(Ordering::Acquire) && in_flight.finished.load(Ordering::Acquire)
         {

@@ -251,7 +251,7 @@ fn shutdown(
     }
 }
 
-fn finish_shutdown(mut processes: Query<(Entity, &mut ProcessPty)>, mut commands: Commands) {
+fn finish_shutdown(mut processes: Populated<(Entity, &mut ProcessPty)>, mut commands: Commands) {
     for (entity, mut pty) in &mut processes {
         Platform::kill_pty(pty.0.get());
         commands.entity(entity).despawn();

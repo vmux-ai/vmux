@@ -121,7 +121,7 @@ struct SnapshotServerFacts {
 }
 
 fn refresh_on_inventory_change(
-    mut changes: MessageReader<vmux_tool::ToolInventoryChanged>,
+    mut changes: PopulatedMessageReader<vmux_tool::ToolInventoryChanged>,
     pages: Query<(Entity, &McpPageState)>,
     mut commands: Commands,
 ) {
