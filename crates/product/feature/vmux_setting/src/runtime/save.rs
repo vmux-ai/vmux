@@ -1,6 +1,7 @@
 use std::time::Duration;
 
 use bevy_app::{App, AppExit, Last, Plugin, Update};
+use bevy_ecs::error::{ContextExt, Result as EcsResult, ResultSeverityExt};
 use bevy_ecs::message::MessageReader;
 use bevy_ecs::prelude::*;
 use tracing::warn;
@@ -58,22 +59,22 @@ fn flush(
     _trigger: On<DeadlineReached<SettingsSaveDebounce>>,
     codec: SettingsSparseCodec,
     mut writes: MessageWriter<SettingsWriteRequest>,
-) {
-    match codec.encode() {
-        Ok(ron_bytes) => {
-            writes.write(SettingsWriteRequest { ron_bytes });
-        }
-        Err(error) => warn!("settings: debounced save serialize failed: {error}"),
-    }
+) -> EcsResult {
+    let ron_bytes = codec
+        .encode()
+        .context("settings: debounced save serialize failed")
+        .warn()?;
+    writes.write(SettingsWriteRequest { ron_bytes });
+    Ok(())
 }
 
-fn flush_on_exit(world: &mut World) {
+fn flush_on_exit(world: &mut World) -> EcsResult {
     let debounce_entity = {
         let mut q = world.query_filtered::<Entity, With<Debounce<SettingsSaveDebounce>>>();
         q.iter(world).next()
     };
     let Some(debounce_entity) = debounce_entity else {
-        return;
+        return Ok(());
     };
     world
         .entity_mut(debounce_entity)
@@ -100,41 +101,33 @@ fn flush_on_exit(world: &mut World) {
         .next()
         .map(|d| d.values.clone())
         .unwrap_or_default();
-    let ron_bytes =
-        match SettingsSparseCodec::encode_from(&registry, &values, &defaults, &extra_ron) {
-            Ok(ron_bytes) => ron_bytes,
-            Err(error) => {
-                warn!("settings: exit save serialize failed: {error}");
-                return;
-            }
-        };
-    let Some(path) = world
+    let ron_bytes = SettingsSparseCodec::encode_from(&registry, &values, &defaults, &extra_ron)
+        .context("settings: exit save serialize failed")
+        .warn()?;
+    let path = world
         .query::<&SettingsFileLocation>()
         .iter(world)
         .next()
         .cloned()
-    else {
-        warn!("settings: no config path; cannot persist");
-        return;
-    };
+        .context("settings: no config path; cannot persist")
+        .warn()?;
     let hash_entity = world
         .query_filtered::<Entity, With<LastSelfWriteHash>>()
         .iter(world)
         .next();
     let bytes = ron_bytes.as_bytes();
-    match vmux_path::AtomicFile::write(&path.0, bytes) {
-        Ok(()) => {
-            if let Some(entity) = hash_entity
-                && let Some(mut last_hash) = world.get_mut::<LastSelfWriteHash>(entity)
-            {
-                *last_hash = LastSelfWriteHash::from(bytes);
-            }
-            if world.contains_resource::<Messages<SuppressWatchPath>>() {
-                world.write_message(SuppressWatchPath::new(&path.0).with_content_bytes(bytes));
-            }
-        }
-        Err(error) => warn!("settings: failed to persist {}: {error}", path.0.display()),
+    vmux_path::AtomicFile::write(&path.0, bytes)
+        .with_context(|| format!("settings: failed to persist {}", path.0.display()))
+        .warn()?;
+    if let Some(entity) = hash_entity
+        && let Some(mut last_hash) = world.get_mut::<LastSelfWriteHash>(entity)
+    {
+        *last_hash = LastSelfWriteHash::from(bytes);
     }
+    if world.contains_resource::<Messages<SuppressWatchPath>>() {
+        world.write_message(SuppressWatchPath::new(&path.0).with_content_bytes(bytes));
+    }
+    Ok(())
 }
 
 fn persist(

@@ -13,8 +13,8 @@ categories = ["game-engines", "asynchronous"]
 default = []
 records = ["bevy_ecs/serialize", "bevy_ecs/reflect_auto_register"]
 cli = []
-clipboard = ["dep:bevy_tasks", "dep:tracing", "dep:url", "dep:objc2-app-kit", "dep:objc2-foundation"]
-watch = ["dep:notify", "dep:tracing", "dep:vmux_path"]
+clipboard = ["dep:bevy_tasks", "dep:url", "dep:objc2-app-kit", "dep:objc2-foundation"]
+watch = ["dep:notify", "dep:vmux_path"]
 contracts = ["dep:rkyv", "dep:vmux_api"]
 product = ["contracts", "vmux_api/product", "vmux_transport?/service"]
 ui = ["contracts"]
@@ -31,7 +31,6 @@ headless-host = [
     "dep:vmux_profile",
     "dep:vmux_transport",
     "vmux_transport?/service",
-    "dep:tracing",
 ]
 host = [
     "headless-host",
@@ -57,7 +56,7 @@ rkyv = { workspace = true, optional = true }
 serde = { workspace = true }
 serde_json = { workspace = true }
 tokio = { workspace = true, optional = true }
-tracing = { version = "0.1", optional = true }
+tracing = "0.1"
 uuid = { workspace = true }
 web-time = { workspace = true }
 vmux_channel = { version = "=0.0.35", path = "../vmux_channel" }

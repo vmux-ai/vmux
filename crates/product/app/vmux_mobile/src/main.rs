@@ -62,17 +62,7 @@ impl Plugin for MobilePlugin {
         ));
         app.add_message::<InstallWindowWake>()
             .add_plugins((
-                vmux_ecs::ErrorHandlerPlugin::custom(|mut error, ctx| {
-                    if let Some(payload) = error.take_payload() {
-                        std::panic::resume_unwind(payload);
-                    }
-                    tracing::warn!(
-                        ecs_kind = ctx.kind(),
-                        ecs_name = %ctx.name(),
-                        error = %error,
-                        "ECS error handled"
-                    );
-                }),
+                vmux_ecs::ErrorHandlerPlugin::default(),
                 vmux_inspect::InspectProbePlugin,
                 vmux_bridge::BridgePlugin,
                 RemoteClientDomainPlugin,

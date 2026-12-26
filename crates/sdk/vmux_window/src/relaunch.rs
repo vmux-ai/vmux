@@ -3,6 +3,7 @@ use std::ffi::OsString;
 use std::path::Path;
 
 use bevy_app::{App, Plugin, Update};
+use bevy_ecs::error::{ContextExt, Result as EcsResult, ResultSeverityExt};
 use bevy_ecs::prelude::{
     IntoScheduleConfigs, Message, MessageReader, MessageWriter, Res, Resource,
 };
@@ -149,27 +150,31 @@ fn spawn(
     mut requests: MessageReader<RelaunchExeRequest>,
     env_config: Res<RelaunchEnvConfig>,
     mut spawned: MessageWriter<RelaunchExeSpawned>,
-) {
+) -> EcsResult {
     let Some(request) = requests.read().last().cloned() else {
-        return;
+        return Ok(());
     };
-    let Ok(exe) = env::current_exe() else {
-        tracing::error!("failed to spawn relauncher: current_exe() is unavailable");
-        return;
-    };
-    if let Err(error) = Host::spawn_relaunch(
+    let exe = env::current_exe()
+        .context("failed to spawn relauncher: current_exe() is unavailable")
+        .error()?;
+    Host::spawn_relaunch(
         &exe,
         &request.profile,
         env_config.data_dir.as_deref(),
         env_config.dyld_library_path.as_deref(),
-    ) {
-        tracing::error!(%error, profile = %request.profile, "failed to spawn relauncher");
-        return;
-    }
+    )
+    .with_context(|| {
+        format!(
+            "failed to spawn relauncher for profile '{}'",
+            request.profile
+        )
+    })
+    .error()?;
     spawned.write(RelaunchExeSpawned {
         profile: request.profile,
         restarting: request.restarting,
     });
+    Ok(())
 }
 
 #[cfg(test)]

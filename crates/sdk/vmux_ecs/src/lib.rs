@@ -29,6 +29,10 @@ pub use appearance::{ColorScheme, ColorSchemeChanged, ResolvedColorScheme, Resol
 pub use archive::{
     ArchivedPage, ArchivedPagePosition, ArchivedTabPage, PageArchiveRequest, PaneStep, SplitAxis,
 };
+pub use bevy_ecs::error::{
+    BevyError, ContextExt, ErrorContext, ErrorHandler, FallbackErrorHandler, Result as EcsResult,
+    ResultSeverityExt, Severity,
+};
 pub use cascade_remove::CascadeRemovePlugin;
 pub use component::{
     Active, Bookmark, BookmarkOrder, CheckUpdatesRequest, Collapsed, CollectionView, Cwd,
