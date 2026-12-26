@@ -163,8 +163,8 @@ impl Plugin for TuiSurfacePlugin {
         app.init_non_send::<TuiDomStore>()
             .add_plugins(DomInputPlugin)
             .add_observer(deliver_host_emit)
-            .add_observer(cleanup_removed_page)
-            .add_observer(cleanup_removed_registration)
+            .add_observer(cleanup_discarded_page)
+            .add_observer(cleanup_discarded_registration)
             .add_systems(PreUpdate, mount_pages.before(TuiInputSet::Route))
             .add_systems(PreUpdate, route_input.in_set(TuiInputSet::Route))
             .add_systems(Update, flush_outbound.in_set(UiIpcSet::Sync));
@@ -179,7 +179,7 @@ impl Plugin for TuiSurfacePlugin {
 }
 
 fn mount_pages(
-    mut pages: Query<(Entity, &mut TuiPage, Option<&UiIpcNavigationRevision>), Added<TuiPage>>,
+    mut pages: Query<(Entity, &mut TuiPage, Option<&UiIpcNavigationRevision>), Changed<TuiPage>>,
     palettes: Query<&TuiPalette>,
     mut store: NonSendMut<TuiDomStore>,
     wake: Option<Res<JobWake>>,
@@ -191,6 +191,9 @@ fn mount_pages(
         .unwrap_or_else(|| Waker::noop().clone());
     let active_palette = palettes.iter().next().copied().unwrap_or_default();
     for (entity, mut page, revision) in &mut pages {
+        if page.mounted {
+            continue;
+        }
         let Some(component) = store.pending_mounts.remove(&entity) else {
             continue;
         };
@@ -206,14 +209,14 @@ fn mount_pages(
     }
 }
 
-fn cleanup_removed_page(trigger: On<Remove<TuiPage>>, mut store: NonSendMut<TuiDomStore>) {
+fn cleanup_discarded_page(trigger: On<Discard<TuiPage>>, mut store: NonSendMut<TuiDomStore>) {
     let entity = trigger.event_target();
     store.pages.remove(&entity);
     store.pending_mounts.remove(&entity);
 }
 
-fn cleanup_removed_registration(
-    trigger: On<Remove<TuiPageRegistration>>,
+fn cleanup_discarded_registration(
+    trigger: On<Discard<TuiPageRegistration>>,
     mut store: NonSendMut<TuiDomStore>,
 ) {
     store.registrations.remove(&trigger.event_target());

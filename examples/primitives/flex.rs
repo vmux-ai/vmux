@@ -214,37 +214,35 @@ fn seed_layout(settings: Res<FlexSettings>, mut commands: Commands) {
             },
         ))
         .id();
-    let root = commands
-        .spawn((
-            DemoFlexRoot,
-            Node {
-                width: Val::Percent(100.0),
-                height: Val::Percent(100.0),
-                flex_direction: FlexDirection::Row,
-                padding: UiRect::all(Val::Px(settings.padding_px as f32)),
-                ..Default::default()
-            },
-            FlexViewport(viewport),
-        ))
-        .id();
     commands.spawn((
-        DemoSidebar,
+        DemoFlexRoot,
         Node {
-            width: Val::Px(settings.sidebar_px as f32),
+            width: Val::Percent(100.0),
             height: Val::Percent(100.0),
-            flex_shrink: 0.0,
+            flex_direction: FlexDirection::Row,
+            padding: UiRect::all(Val::Px(settings.padding_px as f32)),
             ..Default::default()
         },
-        ChildOf(root),
-    ));
-    commands.spawn((
-        DemoContent,
-        Node {
-            flex_grow: 1.0,
-            height: Val::Percent(100.0),
-            ..Default::default()
-        },
-        ChildOf(root),
+        FlexViewport(viewport),
+        children![
+            (
+                DemoSidebar,
+                Node {
+                    width: Val::Px(settings.sidebar_px as f32),
+                    height: Val::Percent(100.0),
+                    flex_shrink: 0.0,
+                    ..Default::default()
+                },
+            ),
+            (
+                DemoContent,
+                Node {
+                    flex_grow: 1.0,
+                    height: Val::Percent(100.0),
+                    ..Default::default()
+                },
+            ),
+        ],
     ));
 }
 

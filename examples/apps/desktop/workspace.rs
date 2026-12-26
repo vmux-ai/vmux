@@ -70,19 +70,6 @@ fn setup_workspace(windows: Query<Entity, With<HostWindow>>, mut commands: Comma
     let Ok(window) = windows.single() else {
         return;
     };
-    let root = commands.spawn((Name::new("Workspace"), WorkspaceRoot)).id();
-    let flex_root = commands
-        .spawn((
-            Node {
-                width: Val::Percent(100.0),
-                height: Val::Percent(100.0),
-                flex_direction: FlexDirection::Row,
-                ..Default::default()
-            },
-            FlexViewport(window),
-            ChildOf(window),
-        ))
-        .id();
     let left_page = commands
         .spawn((
             HostedPage::new(&LEFT_PANE_PAGE),
@@ -91,13 +78,8 @@ fn setup_workspace(windows: Query<Entity, With<HostWindow>>, mut commands: Comma
                 height: Val::Percent(100.0),
                 ..Default::default()
             },
-            ChildOf(flex_root),
         ))
         .id();
-    commands.queue(vmux_app::page::AttachHostedPage {
-        entity: left_page,
-        page: &LEFT_PANE_PAGE,
-    });
     let right_page = commands
         .spawn((
             HostedPage::new(&RIGHT_PANE_PAGE),
@@ -106,18 +88,37 @@ fn setup_workspace(windows: Query<Entity, With<HostWindow>>, mut commands: Comma
                 height: Val::Percent(100.0),
                 ..Default::default()
             },
-            ChildOf(flex_root),
         ))
         .id();
+    commands.spawn((
+        Node {
+            width: Val::Percent(100.0),
+            height: Val::Percent(100.0),
+            flex_direction: FlexDirection::Row,
+            ..Default::default()
+        },
+        FlexViewport(window),
+        ChildOf(window),
+        Children::spawn(WithRelated::new([left_page, right_page])),
+    ));
+    commands.queue(vmux_app::page::AttachHostedPage {
+        entity: left_page,
+        page: &LEFT_PANE_PAGE,
+    });
     commands.queue(vmux_app::page::AttachHostedPage {
         entity: right_page,
         page: &RIGHT_PANE_PAGE,
     });
-    let left = commands
-        .spawn((Pane, LeftPane, PanePage(left_page), ChildOf(root)))
-        .id();
-    let _right = commands
-        .spawn((Pane, RightPane, PanePage(right_page), ChildOf(root)))
+    let left = commands.spawn((Pane, LeftPane, PanePage(left_page))).id();
+    let root = commands
+        .spawn((
+            Name::new("Workspace"),
+            WorkspaceRoot,
+            Children::spawn((
+                WithOneRelated(left),
+                Spawn((Pane, RightPane, PanePage(right_page))),
+            )),
+        ))
         .id();
     commands.write_message(PaneSelectRequest { root, pane: left });
 }

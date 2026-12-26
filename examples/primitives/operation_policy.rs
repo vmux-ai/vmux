@@ -1,7 +1,7 @@
 use bevy_ecs::prelude::*;
 use dioxus::prelude::*;
 use vmux_app::ecs::{
-    Operation, OperationCompleted, OperationPolicy, OperationState, OperationTarget,
+    OperationBundle, OperationCompleted, OperationPolicy, OperationState, OperationTarget,
 };
 use vmux_app::prelude::*;
 

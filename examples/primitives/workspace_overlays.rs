@@ -196,24 +196,12 @@ fn seed_workspace(
     mut resize_panel: MessageWriter<ResizeSidePanel>,
     mut open_overlay: MessageWriter<OpenOverlay>,
 ) {
-    let root = commands
-        .spawn((
-            OverlayDemoRoot,
-            Name::new("Workspace"),
-            OverlayViewport::default(),
-        ))
-        .id();
     let main_tab = commands
-        .spawn((WorkspaceTab, WorkspaceTabId("main".into()), ChildOf(root)))
+        .spawn((WorkspaceTab, WorkspaceTabId("main".into())))
         .id();
     let logs_tab = commands
-        .spawn((WorkspaceTab, WorkspaceTabId("logs".into()), ChildOf(root)))
+        .spawn((WorkspaceTab, WorkspaceTabId("logs".into())))
         .id();
-    commands.spawn((
-        WorkspaceTab,
-        WorkspaceTabId("metrics".into()),
-        ChildOf(root),
-    ));
     let inspector = commands
         .spawn((
             DemoInspectorPanel,
@@ -222,7 +210,6 @@ fn seed_workspace(
             SidePanelMode::Docked,
             SidePanelOpen(false),
             SidePanelSize::default(),
-            ChildOf(root),
         ))
         .id();
     let palette = commands
@@ -236,7 +223,6 @@ fn seed_workspace(
             },
             OverlaySize::default(),
             OverlayBehavior::default(),
-            ChildOf(root),
         ))
         .id();
     let note = commands
@@ -257,7 +243,18 @@ fn seed_workspace(
                 blocking: false,
                 ..Default::default()
             },
-            ChildOf(root),
+        ))
+        .id();
+    let root = commands
+        .spawn((
+            OverlayDemoRoot,
+            Name::new("Workspace"),
+            OverlayViewport::default(),
+            Children::spawn((
+                WithRelated::new([main_tab, logs_tab]),
+                Spawn((WorkspaceTab, WorkspaceTabId("metrics".into()))),
+                WithRelated::new([inspector, palette, note]),
+            )),
         ))
         .id();
     select_tab.write(SelectWorkspaceTab {

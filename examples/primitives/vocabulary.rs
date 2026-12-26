@@ -157,17 +157,17 @@ fn VocabView() -> Element {
 }
 
 fn seed_workspace(mut commands: Commands) {
-    let root = commands
-        .spawn((
-            VocabRoot,
-            Name::new("Workspace"),
-            Icon::new("folder"),
-            Ready,
-        ))
-        .id();
-    commands.spawn((VocabItem(1), Name::new("Alpha"), Order(10), ChildOf(root)));
-    commands.spawn((VocabItem(2), Name::new("Beta"), Order(20), ChildOf(root)));
-    commands.spawn((VocabItem(3), Name::new("Gamma"), Order(30), ChildOf(root)));
+    commands.spawn((
+        VocabRoot,
+        Name::new("Workspace"),
+        Icon::new("folder"),
+        Ready,
+        children![
+            (VocabItem(1), Name::new("Alpha"), Order(10)),
+            (VocabItem(2), Name::new("Beta"), Order(20)),
+            (VocabItem(3), Name::new("Gamma"), Order(30)),
+        ],
+    ));
 }
 
 fn on_rename(

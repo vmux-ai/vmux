@@ -98,7 +98,7 @@ impl From<&CliInvocation> for DemoOptions {
     }
 }
 
-#[derive(Component, Clone, Debug)]
+#[derive(Component, Clone, Debug, FromTemplate)]
 pub struct DemoRunSpec {
     pub root_op: Entity,
     pub attempt: u64,
@@ -123,12 +123,12 @@ pub(crate) enum DemoRunPhase {
     Done,
 }
 
-#[derive(Component, Clone, Debug)]
+#[derive(Component, Clone, Debug, FromTemplate)]
 pub(crate) struct DemoRunBound {
-    pub(crate) root_op: Entity,
-    pub(crate) attempt: u64,
-    pub(crate) root: PathBuf,
-    pub(crate) options: DemoOptions,
+    pub root_op: Entity,
+    pub attempt: u64,
+    pub root: PathBuf,
+    pub options: DemoOptions,
 }
 
 #[derive(Component, Clone, Debug)]
@@ -137,15 +137,16 @@ pub(crate) struct DemoRunCatalog {
     pub(crate) wallpaper: PathBuf,
 }
 
-#[derive(Component, Clone, Debug, PartialEq, Eq)]
+#[derive(Component, Clone, Debug, Default, PartialEq, Eq)]
 pub(crate) enum DemoTaskPhase {
+    #[default]
     Queued,
     Running,
     Succeeded,
     Failed(String),
 }
 
-#[derive(Component, Clone, Debug)]
+#[derive(Component, Clone, Debug, Default, PartialEq, Eq)]
 pub(crate) struct DemoTask {
     pub(crate) slug: String,
     pub(crate) exclusive: bool,

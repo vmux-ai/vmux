@@ -1,7 +1,7 @@
 use bevy_app::{App, Plugin, PostUpdate, PreUpdate, Update};
 use bevy_ecs::prelude::{
-    Changed, ChildOf, Commands, Entity, EntityEvent, Has, IntoScheduleConfigs, MessageWriter, Name,
-    NonSendMut, On, Populated, Query, Remove, ResMut, Single, With, Without,
+    Changed, ChildOf, Commands, Discard, Entity, EntityEvent, Has, IntoScheduleConfigs,
+    MessageWriter, Name, NonSendMut, On, Populated, Query, ResMut, Single, With, Without,
 };
 #[cfg(native_host)]
 use bevy_ecs::prelude::{NonSend, Res};
@@ -62,7 +62,7 @@ impl Plugin for PageHostPlugin {
         }
         app.init_resource::<RegisteredPermissions>()
             .init_non_send::<crate::PageCatalog>()
-            .add_observer(on_remove)
+            .add_observer(on_discard)
             .add_plugins(PageHostInteractionPlugin)
             .configure_sets(PreUpdate, PageHostSet::Drain)
             .configure_sets(Update, PageHostSet::Manage)
@@ -148,7 +148,7 @@ fn sync_permissions(
     }
 }
 
-fn on_remove(trigger: On<Remove<HostedPage>>, mut catalog: NonSendMut<crate::PageCatalog>) {
+fn on_discard(trigger: On<Discard<HostedPage>>, mut catalog: NonSendMut<crate::PageCatalog>) {
     catalog.remove_hosted(trigger.event_target());
 }
 
@@ -471,7 +471,7 @@ fn drain_events(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use bevy_ecs::prelude::{On, Resource};
+    use bevy_ecs::prelude::{Children, On, Resource, children};
     use bevy_window::{PrimaryWindow, Window};
     use dioxus::prelude::*;
     use vmux_api::{BinEvent, UiStateFrame};
@@ -503,6 +503,9 @@ mod tests {
         .titled("Counter")
         .with_contract::<CounterUiState, ()>();
 
+    static REPLACEMENT_PAGE: Page =
+        Page::pane("app://replacement/", CounterPageView).titled("Replacement");
+
     #[test]
     fn headless_page_mounts_syncs_window_bounds_delivers_ui_state_and_tears_down() {
         let mut app = App::new();
@@ -522,17 +525,14 @@ mod tests {
                     ..Default::default()
                 },
                 PrimaryWindow,
+                children![(
+                    HostedPage::new(&COUNTER_PAGE),
+                    PageRoot,
+                    PageStylesheet("body{margin:0}".into()),
+                )],
             ))
             .id();
-        let page = app
-            .world_mut()
-            .spawn((
-                HostedPage::new(&COUNTER_PAGE),
-                PageRoot,
-                PageStylesheet("body{margin:0}".into()),
-                ChildOf(window),
-            ))
-            .id();
+        let page = app.world().get::<Children>(window).unwrap()[0];
         app.update();
 
         assert!(app.world().get::<UiIpcReady>(page).is_some());
@@ -626,15 +626,15 @@ mod tests {
         ));
         let window = app
             .world_mut()
-            .spawn(Window {
-                resolution: bevy_window::WindowResolution::new(800, 600),
-                ..Default::default()
-            })
+            .spawn((
+                Window {
+                    resolution: bevy_window::WindowResolution::new(800, 600),
+                    ..Default::default()
+                },
+                children![HostedPage::new(&COUNTER_PAGE)],
+            ))
             .id();
-        let page = app
-            .world_mut()
-            .spawn((HostedPage::new(&COUNTER_PAGE), ChildOf(window)))
-            .id();
+        let page = app.world().get::<Children>(window).unwrap()[0];
         app.update();
         assert_eq!(
             *app.world().get::<PageBounds>(page).unwrap(),
@@ -659,6 +659,60 @@ mod tests {
                 width: 1024.0,
                 height: 768.0,
             }
+        );
+    }
+
+    #[test]
+    fn replacing_hosted_page_discards_stale_catalog_entry_and_reattaches_cleanly() {
+        let mut app = App::new();
+        app.add_plugins((
+            vmux_test::TestCorePlugins,
+            FlexPlugin,
+            PageHostPlugin::headless(),
+        ));
+        let entity = app.world_mut().spawn_empty().id();
+        app.world_mut().commands().queue(AttachHostedPage {
+            entity,
+            page: &COUNTER_PAGE,
+        });
+        app.world_mut().flush();
+        assert_eq!(
+            app.world()
+                .non_send::<crate::PageCatalog>()
+                .hosted(entity)
+                .map(|page| page.url),
+            Some(COUNTER_PAGE.url)
+        );
+
+        app.world_mut()
+            .entity_mut(entity)
+            .insert(HostedPage::new(&REPLACEMENT_PAGE));
+        assert!(
+            app.world()
+                .non_send::<crate::PageCatalog>()
+                .hosted(entity)
+                .is_none()
+        );
+
+        app.world_mut().commands().queue(AttachHostedPage {
+            entity,
+            page: &REPLACEMENT_PAGE,
+        });
+        app.world_mut().flush();
+        assert_eq!(
+            app.world()
+                .non_send::<crate::PageCatalog>()
+                .hosted(entity)
+                .map(|page| page.url),
+            Some(REPLACEMENT_PAGE.url)
+        );
+
+        app.world_mut().entity_mut(entity).despawn();
+        assert!(
+            app.world()
+                .non_send::<crate::PageCatalog>()
+                .hosted(entity)
+                .is_none()
         );
     }
 }

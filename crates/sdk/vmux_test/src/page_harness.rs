@@ -1,5 +1,5 @@
 use bevy_app::App;
-use bevy_ecs::prelude::{ChildOf, Entity};
+use bevy_ecs::prelude::{ChildOf, Entity, children};
 use rkyv::api::high::{HighDeserializer, HighSerializer, HighValidator};
 use rkyv::bytecheck::CheckBytes;
 use rkyv::ser::allocator::ArenaHandle;
@@ -18,11 +18,6 @@ pub struct TestPageHandle(pub Entity);
 
 impl TestPageHandle {
     pub fn spawn(app: &mut App, url: &'static str, permissions: &'static [&'static str]) -> Self {
-        app.world_mut().spawn(UiEventPermissions {
-            url,
-            owns_subtree: false,
-            permissions,
-        });
         let entity = app
             .world_mut()
             .spawn((
@@ -34,6 +29,11 @@ impl TestPageHandle {
                     url: url.to_string(),
                     ..Default::default()
                 },
+                children![UiEventPermissions {
+                    url,
+                    owns_subtree: false,
+                    permissions,
+                }],
             ))
             .id();
         Self(entity)

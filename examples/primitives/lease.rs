@@ -174,8 +174,8 @@ fn publish_state(
         .iter()
         .map(|(entry, name, request, granted)| {
             let mode = granted
-                .map(LeaseGranted::mode)
-                .or_else(|| request.map(PendingLease::mode))
+                .map(|g| g.mode)
+                .or_else(|| request.map(|r| r.mode))
                 .unwrap_or(LeaseMode::Shared);
             LeaseRow {
                 id: entry.0,

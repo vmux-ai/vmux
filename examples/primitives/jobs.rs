@@ -1,6 +1,6 @@
 use bevy_ecs::prelude::*;
 use dioxus::prelude::*;
-use vmux_app::ecs::{Operation, OperationCompleted, OperationState};
+use vmux_app::ecs::{OperationBundle, OperationCompleted, OperationState};
 use vmux_app::job::{
     BlockingSubmit, BlockingTaskFailed, BlockingTaskPlugin, JobSet, JobsPlugin, Lane,
 };
@@ -162,22 +162,20 @@ fn on_submit_job(
     }
 }
 
-fn apply_results(
-    mut results: Query<
-        (
-            Entity,
-            &mut TrackedJob,
-            Option<&WordCountOutcome>,
-            Option<&BlockingTaskFailed<WordCountOutcome>>,
-            &OperationState,
-        ),
-        Or<(
-            With<WordCountOutcome>,
-            With<BlockingTaskFailed<WordCountOutcome>>,
-        )>,
-    >,
-    mut commands: Commands,
-) {
+type JobResultQuery<'a> = (
+    Entity,
+    &'a mut TrackedJob,
+    Option<&'a WordCountOutcome>,
+    Option<&'a BlockingTaskFailed<WordCountOutcome>>,
+    &'a OperationState,
+);
+
+type JobResultFilter = Or<(
+    With<WordCountOutcome>,
+    With<BlockingTaskFailed<WordCountOutcome>>,
+)>;
+
+fn apply_results(mut results: Query<JobResultQuery<'_>, JobResultFilter>, mut commands: Commands) {
     for (entity, mut job, outcome, failed, state) in &mut results {
         if !matches!(state, OperationState::Pending | OperationState::Running) {
             continue;
