@@ -116,6 +116,9 @@ impl SessionStarter<'_, '_> {
     }
 }
 
+#[derive(Component, Clone, Debug)]
+pub(crate) struct PendingStart(pub(crate) StartRequest);
+
 #[derive(Component)]
 struct CreationOperation(String);
 
@@ -131,7 +134,7 @@ fn start(
         ),
         With<Session>,
     >,
-    pending: Query<(Entity, &StartRequest, &vmux_ecs::OperationState)>,
+    pending: Query<(Entity, &PendingStart, &vmux_ecs::OperationState)>,
 ) {
     let mut existing = std::collections::HashMap::new();
     for (entity, id, prompt_submitted) in &sessions {
@@ -143,22 +146,22 @@ fn start(
             state,
             vmux_ecs::OperationState::Pending | vmux_ecs::OperationState::Running
         ) {
-            active.insert(request.create.id.clone(), entity);
+            active.insert(request.0.create.id.clone(), entity);
         }
     }
     for request in requests.read() {
         if let Some(&(session, prompt_submitted)) = existing.get(&request.create.id) {
             if let Some(entity) = active.remove(&request.create.id) {
-                starter
-                    .commands
-                    .entity(entity)
-                    .insert((request.clone(), vmux_ecs::OperationState::Succeeded));
+                starter.commands.entity(entity).insert((
+                    PendingStart(request.clone()),
+                    vmux_ecs::OperationState::Succeeded,
+                ));
             } else {
                 let entity = starter
                     .commands
                     .spawn((
                         vmux_ecs::OperationBundle::try_new("session.start").unwrap(),
-                        request.clone(),
+                        PendingStart(request.clone()),
                     ))
                     .id();
                 starter
@@ -178,7 +181,10 @@ fn start(
             continue;
         }
         if let Some(entity) = active.get(&request.create.id) {
-            starter.commands.entity(*entity).insert(request.clone());
+            starter
+                .commands
+                .entity(*entity)
+                .insert(PendingStart(request.clone()));
         } else {
             let entity = starter
                 .commands
@@ -186,7 +192,7 @@ fn start(
                     vmux_ecs::OperationBundle::try_new("session.start")
                         .unwrap()
                         .running(),
-                    request.clone(),
+                    PendingStart(request.clone()),
                 ))
                 .id();
             active.insert(request.create.id.clone(), entity);
@@ -201,7 +207,7 @@ fn start(
 
 fn track(
     mut requests: MessageReader<crate::mutation::Request>,
-    pending: Query<(Entity, &StartRequest, &vmux_ecs::OperationState)>,
+    pending: Query<(Entity, &PendingStart, &vmux_ecs::OperationState)>,
     mut commands: Commands,
 ) {
     for request in requests.read() {
@@ -209,7 +215,7 @@ fn track(
             continue;
         }
         for (entity, start, state) in &pending {
-            if start.create.id == request.session
+            if start.0.create.id == request.session
                 && matches!(
                     state,
                     vmux_ecs::OperationState::Pending | vmux_ecs::OperationState::Running
@@ -227,7 +233,7 @@ fn reject(
     mut rejected: MessageReader<crate::mutation::Rejected>,
     mut pending: Query<(
         Entity,
-        &StartRequest,
+        &PendingStart,
         &CreationOperation,
         &mut vmux_ecs::OperationState,
     )>,
@@ -235,7 +241,7 @@ fn reject(
 ) {
     for rejection in rejected.read() {
         for (entity, start, operation, mut state) in &mut pending {
-            if start.create.id != rejection.session
+            if start.0.create.id != rejection.session
                 || operation.0 != rejection.operation
                 || !matches!(
                     *state,
@@ -255,7 +261,7 @@ fn reject(
 fn open(
     trigger: On<Created>,
     sessions: Query<(&SessionId, Has<vmux_session::InitialPromptSubmitted>), With<Session>>,
-    mut pending: Query<(&StartRequest, &mut vmux_ecs::OperationState)>,
+    mut pending: Query<(&PendingStart, &mut vmux_ecs::OperationState)>,
     mut starter: SessionStarter,
 ) {
     let Ok((id, prompt_submitted)) = sessions.get(trigger.event().entity) else {
@@ -265,7 +271,7 @@ fn open(
         return;
     }
     let Some((created, mut state)) = pending.iter_mut().find(|(request, state)| {
-        request.create.id == *id
+        request.0.create.id == *id
             && matches!(
                 **state,
                 vmux_ecs::OperationState::Pending | vmux_ecs::OperationState::Running
@@ -275,14 +281,14 @@ fn open(
     };
     *state = vmux_ecs::OperationState::Succeeded;
     if !prompt_submitted {
-        starter.submit_initial_prompt(trigger.event().entity, &trigger.event().id, created);
+        starter.submit_initial_prompt(trigger.event().entity, &trigger.event().id, &created.0);
     }
-    if !created.background {
+    if !created.0.background {
         starter.open_target(
             trigger.event().entity,
             &trigger.event().id,
-            &created.target,
-            created.setup,
+            &created.0.target,
+            created.0.setup,
         );
     }
 }

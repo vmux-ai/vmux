@@ -98,7 +98,7 @@ pub struct RecoverPrompt {
     pub text: String,
 }
 
-#[derive(Component, Message, Clone, Debug)]
+#[derive(Message, Clone, Debug)]
 pub struct StartRequest {
     pub create: CreateRequest,
     pub target: PageOpenTarget,

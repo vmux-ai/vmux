@@ -7,6 +7,7 @@ use vmux_path::BoundedFile;
 
 use super::GateStatus;
 use super::spec_dag::{DetectedCycles, FlowchartGraph, MermaidBlock};
+use super::spec_schema::ResourceAntiPatternAudit;
 
 const MAX_SPEC_BYTES: u64 = 4 * 1024 * 1024;
 
@@ -71,6 +72,7 @@ pub enum SpecRuleKind {
     CrateName,
     DagCycle,
     UserImpactJargon,
+    ResourceAntiPattern,
 }
 
 impl fmt::Display for SpecRuleKind {
@@ -80,6 +82,7 @@ impl fmt::Display for SpecRuleKind {
             Self::CrateName => "crate_name",
             Self::DagCycle => "dag_cycle",
             Self::UserImpactJargon => "user_impact_jargon",
+            Self::ResourceAntiPattern => "resource_anti_pattern",
         })
     }
 }
@@ -157,6 +160,7 @@ struct ParsedSpec {
     found_numbers: BTreeSet<usize>,
     has_acceptance_criteria: bool,
     user_impact_lines: Vec<(usize, String)>,
+    ecs_schema_lines: Vec<(usize, String)>,
     mermaid_blocks: Vec<MermaidBlock>,
 }
 
@@ -164,8 +168,10 @@ impl From<&str> for ParsedSpec {
     fn from(source: &str) -> Self {
         let (mut sections_found, mut found_numbers) = (Vec::new(), BTreeSet::new());
         let (mut has_acceptance_criteria, mut in_glossary) = (false, false);
-        let (mut user_impact_lines, mut mermaid_blocks) = (Vec::new(), Vec::new());
-        let (mut fence, mut active_mermaid, mut section0_level) = (None, None, None);
+        let (mut user_impact_lines, mut ecs_schema_lines, mut mermaid_blocks) =
+            (Vec::new(), Vec::new(), Vec::new());
+        let (mut fence, mut active_mermaid, mut section0_level, mut section3_level) =
+            (None, None, None, None);
         for (idx, line) in source.lines().enumerate() {
             let (line_no, trimmed) = (idx + 1, line.trim());
             if let Some(m) = ["```", "~~~"].into_iter().find(|m| trimmed.starts_with(m)) {
@@ -215,6 +221,11 @@ impl From<&str> for ParsedSpec {
                         in_glossary = true;
                     }
                 }
+                if let Some(base) = section3_level
+                    && hashes <= base
+                {
+                    section3_level = None;
+                }
                 if let Some((ns, body)) = lower.split_once('.')
                     && let Ok(num) = ns.trim().parse::<usize>()
                     && REQUIRED_SECTIONS.iter().any(|&(n, _, al)| {
@@ -226,6 +237,8 @@ impl From<&str> for ParsedSpec {
                     if num == 0 {
                         section0_level = Some(hashes);
                         in_glossary = false;
+                    } else if num == 3 {
+                        section3_level = Some(hashes);
                     }
                 }
                 let stripped = lower
@@ -238,6 +251,8 @@ impl From<&str> for ParsedSpec {
                 }
             } else if section0_level.is_some() && !in_glossary {
                 user_impact_lines.push((line_no, line.to_owned()));
+            } else if section3_level.is_some() {
+                ecs_schema_lines.push((line_no, line.to_owned()));
             }
         }
         Self {
@@ -245,6 +260,7 @@ impl From<&str> for ParsedSpec {
             found_numbers,
             has_acceptance_criteria,
             user_impact_lines,
+            ecs_schema_lines,
             mermaid_blocks,
         }
     }
@@ -352,6 +368,7 @@ impl From<&str> for SpecAuditReport {
                 }
             }
         }
+        violations.extend(ResourceAntiPatternAudit::from(parsed.ecs_schema_lines.as_slice()).0);
         let CrateNameAudit(checked, crate_violations) = CrateNameAudit::from(source);
         violations.extend(crate_violations);
         let mut mermaid_graphs_checked = 0usize;
@@ -402,5 +419,99 @@ impl TryFrom<&Path> for SpecAuditReport {
         let mut report = Self::from(source.as_str());
         report.path = path.display().to_string();
         Ok(report)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{SpecAuditReport, SpecRuleKind};
+
+    fn spec_with_section3(section3: &str) -> String {
+        format!(
+            "## 0. User Impact\n\
+             Plain user outcome.\n\
+             \n\
+             ## 1. Crates & Dependencies\n\
+             `crates/sdk/vmux_net`\n\
+             \n\
+             ## 2. Plugins & Schedule\n\
+             `NetPlugin`\n\
+             \n\
+             ## 3. ECS Schema\n\
+             {section3}\n\
+             \n\
+             ## 4. Contracts\n\
+             Typed messages.\n\
+             \n\
+             ## 5. Lifecycle & Failures\n\
+             Explicit cleanup.\n\
+             \n\
+             ## 6. Phases\n\
+             Phase 1: `vmux_net`.\n\
+             \n\
+             ## 7. Tests & Demo\n\
+             Behavioral tests.\n\
+             \n\
+             ## 8. Decisions & Non-Goals\n\
+             Decided: entity-first.\n\
+             \n\
+             ## Acceptance Criteria\n\
+             - Passes spec audit.\n"
+        )
+    }
+
+    #[test]
+    fn resource_anti_pattern_flags_forbidden_resources_in_section_3() {
+        let doc = spec_with_section3(
+            "| Entity / Resource | Components / Fields | Ownership / Storage |\n\
+             | :--- | :--- | :--- |\n\
+             | `DeepLinkRegistry` (`Resource`) | Scheme map | `LinkPlugin` |\n\
+             | `SecretBackendConfig` | `Resource` | `SecretPlugin` |\n\
+             | Global `Resource` | `SessionStore` | `AuthPlugin` |\n\
+             - WorkerPool (Resource)\n\
+             - `TaskManager` (`Resource`)\n",
+        );
+        let report = SpecAuditReport::from(doc.as_str());
+        assert!(!report.ok);
+        let flagged: Vec<&str> = report
+            .violations
+            .iter()
+            .filter(|v| v.rule == SpecRuleKind::ResourceAntiPattern)
+            .map(|v| v.message.as_str())
+            .collect();
+        for expected in [
+            "DeepLinkRegistry",
+            "SecretBackendConfig",
+            "SessionStore",
+            "WorkerPool",
+            "TaskManager",
+        ] {
+            assert!(
+                flagged.iter().any(|msg| msg.contains(expected)),
+                "expected `{expected}` to be flagged; got {flagged:?}"
+            );
+        }
+        assert_eq!(
+            SpecRuleKind::ResourceAntiPattern.to_string(),
+            "resource_anti_pattern"
+        );
+    }
+
+    #[test]
+    fn resource_anti_pattern_allows_os_handle_resources_and_entity_components() {
+        let doc = spec_with_section3(
+            "| Entity / Resource | Components / Fields | Ownership / Storage |\n\
+             | :--- | :--- | :--- |\n\
+             | `DeepLinkIngress` (OS handle `Resource`) | reads `DeepLinkConfig` component | `LinkPlugin` |\n\
+             | Database entity | `DbConnection`, `DbConfig`, `DbPool` | `DbPlugin` |\n\
+             | Global `Resource` | Store process clock handle only | `ClockPlugin` |\n\
+             - Never declare `*Registry`, `*Manager`, `*Pool`, `*Store`, or `*Config` `Resource`s.\n",
+        );
+        let report = SpecAuditReport::from(doc.as_str());
+        assert!(
+            report.ok,
+            "expected clean spec, got violations: {:?}",
+            report.violations
+        );
     }
 }

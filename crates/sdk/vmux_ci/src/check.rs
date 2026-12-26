@@ -15,6 +15,7 @@ pub mod i18n;
 mod scope;
 pub mod spec;
 mod spec_dag;
+mod spec_schema;
 #[cfg(test)]
 mod tests;
 

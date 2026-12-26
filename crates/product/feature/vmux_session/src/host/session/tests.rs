@@ -37,10 +37,10 @@ impl StartFixture {
         let id = request.create.id.clone();
         self.0.world_mut().write_message(request);
         self.0.update();
-        let mut requests = self.0.world_mut().query::<(Entity, &StartRequest)>();
+        let mut requests = self.0.world_mut().query::<(Entity, &PendingStart)>();
         let entity = requests
             .iter(self.0.world())
-            .find(|(_, r)| r.create.id == id)
+            .find(|(_, r)| r.0.create.id == id)
             .unwrap()
             .0;
         (entity, id)
@@ -275,8 +275,9 @@ fn only_the_matching_creation_rejection_marks_the_start_failed() {
         fixture
             .0
             .world()
-            .get::<StartRequest>(operation)
+            .get::<PendingStart>(operation)
             .unwrap()
+            .0
             .prompt,
         "retained"
     );

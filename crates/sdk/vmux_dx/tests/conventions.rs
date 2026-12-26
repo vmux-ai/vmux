@@ -77,6 +77,8 @@ mod plugin_structure;
 mod pure_data_debt;
 #[path = "conventions/query_type_alias.rs"]
 mod query_type_alias;
+#[path = "conventions/resource_discipline.rs"]
+mod resource_discipline;
 #[path = "conventions/resource_hygiene.rs"]
 mod resource_hygiene;
 #[path = "conventions/safety_guards.rs"]

@@ -17,7 +17,7 @@ use vmux_feature::command::{
 use vmux_feature::manifest::{AgentWorkflow, FeatureManifest, WorkflowExecution, WorkflowSurface};
 use vmux_session::{AgentId, QueuedPrompts, Route, RunState, Session, SessionId};
 
-use super::session::StartRequest;
+use super::session::{PendingStart, StartRequest};
 
 #[cfg(test)]
 mod tests;
@@ -350,7 +350,7 @@ fn handle_command_bar_choice(
 fn sync_active_runs(
     mut runs: Query<(Entity, &mut WorkflowRun, Option<&WorkflowRunSession>)>,
     sessions: Query<(Entity, &SessionId, Option<&RunState>), With<Session>>,
-    starts: Query<(&StartRequest, &OperationState)>,
+    starts: Query<(&PendingStart, &OperationState)>,
     queues: QueuedPrompts,
     mut active_runs: Query<&mut ActiveWorkflowRun>,
     mut commands: Commands,
@@ -373,7 +373,7 @@ fn sync_active_runs(
         let has_queued =
             session.is_some_and(|(session_entity, _, _)| !queues.empty(session_entity));
         let creation_ended = starts.iter().any(|(start, op_state)| {
-            start.create.id.0 == run.run_id
+            start.0.create.id.0 == run.run_id
                 && matches!(
                     op_state,
                     OperationState::Failed | OperationState::Canceled | OperationState::Succeeded
