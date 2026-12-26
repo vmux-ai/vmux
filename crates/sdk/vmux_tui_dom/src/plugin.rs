@@ -4,6 +4,7 @@ use vmux_ecs::{ErrorHandlerPlugin, ScheduleExecutorPlugin, UiIpcPlugin};
 use vmux_flex::FlexPlugin;
 
 use crate::encoder::AnsiRenderPlugin;
+use crate::focus::TuiFocusPlugin;
 use crate::render::VirtualDomGridPlugin;
 use crate::terminal::TerminalOptions;
 use crate::terminal_plugin::{TerminalSurfacePlugin, TuiConfig};
@@ -68,6 +69,7 @@ impl Plugin for TuiDomPlugin {
             FlexPlugin,
             UiIpcPlugin,
             TerminalSurfacePlugin,
+            TuiFocusPlugin,
             VirtualDomGridPlugin,
             AnsiRenderPlugin,
         ));
