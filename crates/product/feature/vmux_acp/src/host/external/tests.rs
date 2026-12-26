@@ -45,8 +45,8 @@ use super::import::{ImportPlugin, ProviderResumeStatus};
 use super::state::{
     ConversationCursor, ConversationFile, ConversationLoadPending, ConversationLoadRevision,
     ConversationReadOutcome, ConversationRefreshRequested, ConversationRevision,
-    ConversationSourceScope, FailedConversationReadRequested, NativeReaders, Runtime,
-    ScanRequested, ScanTask, SourceKind, SourceWatch,
+    ConversationSourceScope, FailedReadRequested, NativeReaders, Runtime, ScanRequested, ScanTask,
+    SourceKind, SourceWatch,
 };
 use super::watch_state::{
     ConversationTarget, ConversationWatch, ProviderConversationChanged, SourceChange, SourceChanges,

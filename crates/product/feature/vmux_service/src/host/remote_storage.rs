@@ -4,9 +4,9 @@ use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
 use vmux_ecs::service::{
     PollRemoteAuthorizations, PrepareRemotePairing, PreparedRemotePairing, QueryRemotePairing,
-    RemoteAuthorizationsPolled, RemoteDeviceRevoked, RemoteExposureSaved, RemoteHostBootstrap,
-    RemotePairingPrepared, RemotePairingQueried, RevokeRemoteDevice, SetRemoteExposure,
-    SyncAccountRelayCredential, SyncAccountRelayCredentialResult,
+    RelayCredentialSynced, RemoteAuthorizationsPolled, RemoteDeviceRevoked, RemoteExposureSaved,
+    RemoteHostBootstrap, RemotePairingPrepared, RemotePairingQueried, RevokeRemoteDevice,
+    SetRemoteExposure, SyncAccountRelayCredential,
 };
 use vmux_ecs::{IoTask, IoTaskPlugin, JobWake, TaskError};
 
@@ -23,7 +23,7 @@ impl Plugin for RemoteStoragePlugin {
     fn build(&self, app: &mut App) {
         app.add_plugins(IoTaskPlugin::<PreparedPairingOutput>::default())
             .add_message::<SyncAccountRelayCredential>()
-            .add_message::<SyncAccountRelayCredentialResult>()
+            .add_message::<RelayCredentialSynced>()
             .add_message::<SetRemoteExposure>()
             .add_message::<RemoteExposureSaved>()
             .add_message::<PrepareRemotePairing>()
@@ -76,7 +76,7 @@ fn bootstrap(mut commands: Commands) {
 
 fn sync_account_credential(
     mut requests: PopulatedMessageReader<SyncAccountRelayCredential>,
-    mut results: MessageWriter<SyncAccountRelayCredentialResult>,
+    mut results: MessageWriter<RelayCredentialSynced>,
     wake: Option<Res<JobWake>>,
 ) {
     let mut wrote = false;
@@ -97,7 +97,7 @@ fn sync_account_credential(
                 true
             }
         };
-        results.write(SyncAccountRelayCredentialResult {
+        results.write(RelayCredentialSynced {
             target: request.target,
             credential: request.credential.clone(),
             ok,

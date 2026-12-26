@@ -5,10 +5,10 @@ use vmux_ecs::{Active, LastActivatedAt, PrimitivesPlugin};
 use vmux_layout::{
     ActivateExternalSurface, CloseExternalSurface, CloseExternalSurfacePane,
     ConfigureExternalSurface, ExternalAppId, ExternalSurfaceBounds, ExternalSurfaceId,
-    ExternalSurfaceKind, ExternalSurfacePane, ExternalSurfaceState, Hierarchy, LayoutPlugin,
-    MapExternalSurface, Pane, PaneId, PaneSplit, PaneSplitDirection,
-    RequestExternalSurfaceFullscreen, SelectRequest, TogglePaneZoom, UnmapExternalSurface,
-    UpdateExternalSurfaceAppId, UpdateExternalSurfaceTitle, WorkspaceTab, WorkspaceTabId,
+    ExternalSurfaceKind, ExternalSurfacePane, ExternalSurfaceState, FullscreenSurfaceRequest,
+    Hierarchy, LayoutPlugin, MapExternalSurface, Pane, PaneId, PaneSplit, PaneSplitDirection,
+    SelectRequest, TogglePaneZoom, UnmapExternalSurface, UpdateExternalSurfaceAppId,
+    UpdateExternalSurfaceTitle, WorkspaceTab, WorkspaceTabId,
 };
 
 struct Harness {
@@ -296,7 +296,7 @@ fn external_surfaces_tile_focus_zoom_fullscreen_close_and_unmap_cleanly() {
     harness
         .app
         .world_mut()
-        .write_message(RequestExternalSurfaceFullscreen {
+        .write_message(FullscreenSurfaceRequest {
             surface_id: ExternalSurfaceId(2),
             fullscreen: true,
         });
@@ -318,7 +318,7 @@ fn external_surfaces_tile_focus_zoom_fullscreen_close_and_unmap_cleanly() {
     harness
         .app
         .world_mut()
-        .write_message(RequestExternalSurfaceFullscreen {
+        .write_message(FullscreenSurfaceRequest {
             surface_id: ExternalSurfaceId(2),
             fullscreen: false,
         });

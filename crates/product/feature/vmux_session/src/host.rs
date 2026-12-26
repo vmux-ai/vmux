@@ -25,7 +25,7 @@ pub use conversation::{
 #[cfg(host)]
 pub use handoff::{HandoffEvent, HandoffEventBatch, ImportedConversation, SessionHandoffMessages};
 #[cfg(host)]
-pub use media::ChatAttachmentHydrationRequest;
+pub use media::AttachmentHydrationRequest;
 pub use model::{ChatModeStateChanged, ChatModelStateChanged, Models};
 #[cfg(host)]
 pub use onboarding::{ProvidersChanged, SetupTarget, SetupView};

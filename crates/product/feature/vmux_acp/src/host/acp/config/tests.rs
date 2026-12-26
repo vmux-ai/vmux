@@ -25,8 +25,7 @@ fn display_value_for(
 #[test]
 fn model_selection_emits_remembered_state_before_response() {
     let mut app = App::new();
-    app.world_mut()
-        .spawn(AcpSessionConfigRequestCounter::default());
+    app.world_mut().spawn(ConfigRequestCounter::default());
     app.add_message::<AcpSetSessionConfigRequest>()
         .add_message::<SessionConfigSelectRequest>()
         .add_message::<RememberModel>()
@@ -154,8 +153,7 @@ fn model_selection_emits_remembered_state_before_response() {
 #[test]
 fn mode_selection_updates_cached_state_before_response() {
     let mut app = App::new();
-    app.world_mut()
-        .spawn(AcpSessionConfigRequestCounter::default());
+    app.world_mut().spawn(ConfigRequestCounter::default());
     app.add_message::<AcpSetSessionConfigRequest>()
         .add_message::<SessionConfigSelectRequest>()
         .add_message::<RememberModel>()

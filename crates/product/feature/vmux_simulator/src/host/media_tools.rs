@@ -46,8 +46,8 @@ impl Plugin for SimulatorMediaToolsPlugin {
             .add_message::<SimulatorScreenshotRequest>()
             .add_message::<SimulatorScreenshotResponse>()
             .add_message::<SimulatorRecordVideoRequest>()
-            .add_message::<SimulatorVisualDiffToolRequest>()
-            .add_message::<SimulatorConsoleLogsToolRequest>()
+            .add_message::<VisualDiffToolRequest>()
+            .add_message::<ConsoleLogsToolRequest>()
             .add_message::<SimulatorUiConfigToolRequest>()
             .add_systems(
                 PostUpdate,
@@ -58,10 +58,10 @@ impl Plugin for SimulatorMediaToolsPlugin {
                         .run_if(on_message::<SimulatorRecordVideoRequest>),
                     handle_visual_diff_tool
                         .pipe(send_control_responses)
-                        .run_if(on_message::<SimulatorVisualDiffToolRequest>),
+                        .run_if(on_message::<VisualDiffToolRequest>),
                     handle_console_logs_tool
                         .pipe(send_control_responses)
-                        .run_if(on_message::<SimulatorConsoleLogsToolRequest>),
+                        .run_if(on_message::<ConsoleLogsToolRequest>),
                     handle_ui_config_tool
                         .pipe(send_control_responses)
                         .run_if(on_message::<SimulatorUiConfigToolRequest>),
@@ -119,7 +119,7 @@ pub struct SimulatorRecordVideoRequest {
 }
 
 #[derive(Message, Clone)]
-pub struct SimulatorVisualDiffToolRequest {
+pub struct VisualDiffToolRequest {
     pub request_id: [u8; 16],
     pub baseline: String,
     pub current: Option<String>,
@@ -127,7 +127,7 @@ pub struct SimulatorVisualDiffToolRequest {
 }
 
 #[derive(Message, Clone)]
-pub struct SimulatorConsoleLogsToolRequest {
+pub struct ConsoleLogsToolRequest {
     pub request_id: [u8; 16],
     pub seconds: u32,
     pub filter: Option<String>,
@@ -270,7 +270,7 @@ fn handle_record_tool(
 }
 
 fn handle_visual_diff_tool(
-    mut requests: MessageReader<SimulatorVisualDiffToolRequest>,
+    mut requests: MessageReader<VisualDiffToolRequest>,
     active: Query<Entity, With<ActiveSimulatorView>>,
     attachments: Query<(Entity, &SimulatorDevice, &Axe)>,
     wake: Option<Res<JobWake>>,
@@ -339,7 +339,7 @@ fn handle_visual_diff_tool(
 }
 
 fn handle_console_logs_tool(
-    mut requests: MessageReader<SimulatorConsoleLogsToolRequest>,
+    mut requests: MessageReader<ConsoleLogsToolRequest>,
     active: Query<Entity, With<ActiveSimulatorView>>,
     attachments: Query<(Entity, &SimulatorDevice)>,
     wake: Option<Res<JobWake>>,

@@ -18,8 +18,8 @@ use vmux_api::annotation::{
 use vmux_ecs::{DomainSet, PipelinePlugin, UiEvent};
 
 use super::enrich::{
-    AnnotationHoverSnapshotRequest, CachedDomNode, HOVER_CACHE_TTL_SECS, HoverHitQuery,
-    HoverSnapshotCache, NormalizedUrl,
+    CachedDomNode, HOVER_CACHE_TTL_SECS, HoverHitQuery, HoverSnapshotCache, HoverSnapshotRequest,
+    NormalizedUrl,
 };
 use super::store::{AnnotationRecord, AnnotationRecords, AnnotationState, WallTimestamp};
 
@@ -64,7 +64,7 @@ fn toggle_mode(
     mut requests: PopulatedMessageReader<AnnotateToggleRequest>,
     mut state: Single<&mut AnnotationState>,
     mut cache: Single<&mut HoverSnapshotCache>,
-    mut hover_requests: MessageWriter<AnnotationHoverSnapshotRequest>,
+    mut hover_requests: MessageWriter<HoverSnapshotRequest>,
 ) {
     for _ in requests.read() {
         state.mode_active = !state.mode_active;
@@ -75,7 +75,7 @@ fn toggle_mode(
             state.draft = None;
             cache.last_pointer = None;
         } else {
-            hover_requests.write(AnnotationHoverSnapshotRequest);
+            hover_requests.write(HoverSnapshotRequest);
         }
         state.dirty_ui = true;
     }
@@ -85,7 +85,7 @@ fn on_mode_toggle(
     trigger: On<UiEvent<AnnotationModeToggleRequest>>,
     mut state: Single<&mut AnnotationState>,
     mut cache: Single<&mut HoverSnapshotCache>,
-    mut hover_requests: MessageWriter<AnnotationHoverSnapshotRequest>,
+    mut hover_requests: MessageWriter<HoverSnapshotRequest>,
 ) {
     let req = &trigger.event().payload;
     if let Some(tool) = req.tool {
@@ -101,7 +101,7 @@ fn on_mode_toggle(
         cache.last_pointer = None;
     } else {
         state.tray_open = false;
-        hover_requests.write(AnnotationHoverSnapshotRequest);
+        hover_requests.write(HoverSnapshotRequest);
     }
     state.dirty_ui = true;
 }
@@ -135,7 +135,7 @@ fn on_pointer_move(
     trigger: On<UiEvent<AnnotationPointerMoveRequest>>,
     mut cache: Single<&mut HoverSnapshotCache>,
     cached_nodes: Query<&CachedDomNode>,
-    mut hover_requests: MessageWriter<AnnotationHoverSnapshotRequest>,
+    mut hover_requests: MessageWriter<HoverSnapshotRequest>,
     mut state: Single<&mut AnnotationState>,
 ) {
     if !state.mode_active || state.draft.is_some() {
@@ -184,7 +184,7 @@ fn on_pointer_move(
         && (!NormalizedUrl(&cache.url).matches(&req.url)
             || now.saturating_sub(cache.fetched_at_secs) >= HOVER_CACHE_TTL_SECS)
     {
-        hover_requests.write(AnnotationHoverSnapshotRequest);
+        hover_requests.write(HoverSnapshotRequest);
     }
     let next_hover = HoverHitQuery {
         cached_url: &cache.url,

@@ -9,7 +9,7 @@ pub struct CheckboxGroupPlugin;
 
 impl Plugin for CheckboxGroupPlugin {
     fn build(&self, app: &mut App) {
-        app.add_message::<CheckboxGroupToggleItemRequest>()
+        app.add_message::<ToggleItemRequest>()
             .add_message::<CheckboxGroupToggleAllRequest>()
             .configure_sets(Update, CheckboxGroupSet::Apply)
             .add_systems(
@@ -50,7 +50,7 @@ pub struct CheckboxGroupItem {
 pub struct CheckboxGroupChecked;
 
 #[derive(Message, Clone, Debug, PartialEq, Eq)]
-pub struct CheckboxGroupToggleItemRequest {
+pub struct ToggleItemRequest {
     pub group_id: String,
     pub value: String,
 }
@@ -61,7 +61,7 @@ pub struct CheckboxGroupToggleAllRequest {
 }
 
 fn toggle_item(
-    mut requests: MessageReader<CheckboxGroupToggleItemRequest>,
+    mut requests: MessageReader<ToggleItemRequest>,
     items: Query<(
         Entity,
         &CheckboxGroupItem,
@@ -176,11 +176,10 @@ mod tests {
             })
             .id();
 
-        app.world_mut()
-            .write_message(CheckboxGroupToggleItemRequest {
-                group_id: "perms".into(),
-                value: "read".into(),
-            });
+        app.world_mut().write_message(ToggleItemRequest {
+            group_id: "perms".into(),
+            value: "read".into(),
+        });
         app.update();
         app.update();
         assert_eq!(

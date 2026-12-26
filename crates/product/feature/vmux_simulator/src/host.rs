@@ -120,7 +120,7 @@ impl Plugin for SimulatorPlugin {
         .configure_sets(PostUpdate, SimulatorInputSet.in_set(SimulatorToolHandleSet))
         .add_message::<HardwareButtonRequest>()
         .add_message::<SimulatorClipboardRequest>()
-        .add_message::<SimulatorSoftwareKeyboardRequest>()
+        .add_message::<SoftwareKeyboardRequest>()
         .add_message::<SimulatorTapRequest>()
         .add_message::<SimulatorSwipeRequest>()
         .add_message::<SimulatorTypeTextRequest>()
@@ -199,7 +199,7 @@ pub struct SimulatorClipboardRequest {
 }
 
 #[derive(Message, Clone, Copy, Debug, PartialEq, Eq)]
-pub struct SimulatorSoftwareKeyboardRequest {
+pub struct SoftwareKeyboardRequest {
     pub view: Option<Entity>,
 }
 

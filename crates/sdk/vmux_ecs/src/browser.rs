@@ -48,7 +48,7 @@ pub struct BrowserSnapshotResponse {
 }
 
 #[derive(Message, Clone)]
-pub struct BrowserNavigationSnapshotResponse {
+pub struct NavigationSnapshotReply {
     pub request_id: [u8; 16],
     pub result: Result<String, String>,
 }
@@ -136,7 +136,7 @@ pub struct BrowserConsoleMessagesRequest {
 }
 
 #[derive(Message, Clone)]
-pub struct BrowserConsoleMessagesResponse {
+pub struct ConsoleMessagesReply {
     pub request_id: [u8; 16],
     pub result: Result<String, String>,
 }
@@ -151,7 +151,7 @@ pub struct BrowserNetworkRequestsRequest {
 }
 
 #[derive(Message, Clone)]
-pub struct BrowserNetworkRequestsResponse {
+pub struct NetworkRequestsReply {
     pub request_id: [u8; 16],
     pub result: Result<String, String>,
 }

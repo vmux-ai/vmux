@@ -4,8 +4,8 @@ use bevy_ecs::prelude::*;
 use bevy_ecs::system::SystemParam;
 use vmux_api::remote::{Live, RemotePhase};
 use vmux_ecs::service::{
-    AccountRelayAssertion, DeviceId, ServiceConnected, ServiceInbound, ServiceRequest,
-    SyncAccountRelayCredential, SyncAccountRelayCredentialResult,
+    AccountRelayAssertion, DeviceId, RelayCredentialSynced, ServiceConnected, ServiceInbound,
+    ServiceRequest, SyncAccountRelayCredential,
 };
 use vmux_ecs::{Active, JobWake, Ready};
 use vmux_flag::flag::Decision;
@@ -79,7 +79,7 @@ pub(super) struct ServiceObservation {
 }
 
 fn apply_credential_sync(
-    mut results: PopulatedMessageReader<SyncAccountRelayCredentialResult>,
+    mut results: PopulatedMessageReader<RelayCredentialSynced>,
     mut runtimes: Query<&mut PublishedAssertion, With<RemoteState>>,
 ) {
     for result in results.read() {

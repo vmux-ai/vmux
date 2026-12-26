@@ -2,9 +2,7 @@ use bevy::prelude::*;
 use bevy::prelude::{ChildOf, Commands, Entity, On, Query, With};
 use vmux_api::command_bar::{CommandBarResultItem, OpenRequest};
 use vmux_api::mcp::{McpServerRequest, McpServerStatus};
-use vmux_ecs::{
-    CommandBarContribution, CommandBarContributionActivated, CommandBarQueryChanged, UiEvent,
-};
+use vmux_ecs::{CommandBarContribution, CommandBarQueryChanged, ContributionActivated, UiEvent};
 use vmux_feature::manifest::FeatureManifest;
 use vmux_ui::i18n::translate;
 
@@ -192,14 +190,12 @@ mod tests {
                 .find(|(_, row, parent)| parent.parent() == self.view && row.value == url)
                 .unwrap()
                 .0;
-            self.app
-                .world_mut()
-                .trigger(CommandBarContributionActivated {
-                    target,
-                    webview: self.view,
-                    query: String::new(),
-                    open: Some(open),
-                });
+            self.app.world_mut().trigger(ContributionActivated {
+                target,
+                webview: self.view,
+                query: String::new(),
+                open: Some(open),
+            });
             self.app.world_mut().flush();
         }
     }
@@ -268,7 +264,7 @@ mod tests {
 }
 
 fn open_route(
-    trigger: On<CommandBarContributionActivated>,
+    trigger: On<ContributionActivated>,
     routes: Query<&CommandBarContribution, With<RouteContribution>>,
     mut commands: Commands,
 ) {
@@ -380,7 +376,7 @@ fn receive(
 }
 
 fn activate(
-    trigger: On<CommandBarContributionActivated>,
+    trigger: On<ContributionActivated>,
     contributions: Query<&McpContribution>,
     mut commands: Commands,
 ) {

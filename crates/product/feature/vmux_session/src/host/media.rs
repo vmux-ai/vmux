@@ -6,8 +6,8 @@ use vmux_ecs::{Cwd, OperationBundle, OperationState, OperationTarget};
 use vmux_job::{BlockingTaskFailed, JobSet};
 use vmux_window::dialog::{FilePickOutcome, FilePickSpec, NativeDialogPlugin, NativeDialogSet};
 
+pub use attachments::AttachmentHydrationRequest;
 use attachments::AttachmentsPlugin;
-pub use attachments::ChatAttachmentHydrationRequest;
 pub(crate) use hydration::AttachmentMedia;
 use hydration::AttachmentTasks;
 #[cfg(test)]

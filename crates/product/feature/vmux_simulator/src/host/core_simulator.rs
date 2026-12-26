@@ -1,7 +1,5 @@
 use super::attachment::Attempt;
-use super::{
-    ActiveSimulatorView, SimulatorDevice, SimulatorInputSet, SimulatorSoftwareKeyboardRequest,
-};
+use super::{ActiveSimulatorView, SimulatorDevice, SimulatorInputSet, SoftwareKeyboardRequest};
 use crate::platform::{Host, SimulatorPlatform};
 use crate::storage::simctl::KeyboardHelperProcess;
 use bevy_app::prelude::*;
@@ -110,7 +108,7 @@ fn initialize_hardware_keyboard(
 }
 
 fn update_hardware_keyboard(
-    mut toggles: MessageReader<SimulatorSoftwareKeyboardRequest>,
+    mut toggles: MessageReader<SoftwareKeyboardRequest>,
     active: Query<Entity, With<ActiveSimulatorView>>,
     mut devices: Populated<(Entity, &SimulatorDevice, &mut HardwareKeyboardState)>,
     wake: Option<Res<JobWake>>,

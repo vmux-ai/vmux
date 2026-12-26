@@ -10,7 +10,7 @@ use crate::{
 
 use super::{
     ActivateExternalSurface, ExternalAppId, ExternalSurfaceId, ExternalSurfacePane,
-    ExternalSurfaceSet, ExternalSurfaceState, MapExternalSurface, RequestExternalSurfaceFullscreen,
+    ExternalSurfaceSet, ExternalSurfaceState, FullscreenSurfaceRequest, MapExternalSurface,
     UnmapExternalSurface, UpdateExternalSurfaceAppId, UpdateExternalSurfaceTitle,
 };
 
@@ -233,7 +233,7 @@ fn update_app_id(
 }
 
 fn request_fullscreen(
-    mut requests: PopulatedMessageReader<RequestExternalSurfaceFullscreen>,
+    mut requests: PopulatedMessageReader<FullscreenSurfaceRequest>,
     mut surfaces: Query<(
         &ExternalSurfaceId,
         &ExternalSurfacePane,

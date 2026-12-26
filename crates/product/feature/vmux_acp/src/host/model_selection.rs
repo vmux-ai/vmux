@@ -18,13 +18,13 @@ impl bevy_app::prelude::Plugin for ModelSelectionPlugin {
 }
 
 #[derive(Component, Default)]
-pub(super) struct AcpSessionConfigRequestCounter(pub(super) u64);
+pub(super) struct ConfigRequestCounter(pub(super) u64);
 
-fn counter(existing: Query<(), With<AcpSessionConfigRequestCounter>>, mut commands: Commands) {
+fn counter(existing: Query<(), With<ConfigRequestCounter>>, mut commands: Commands) {
     if existing.is_empty() {
         commands.spawn((
             Name::new("ACP configuration requests"),
-            AcpSessionConfigRequestCounter::default(),
+            ConfigRequestCounter::default(),
         ));
     }
 }

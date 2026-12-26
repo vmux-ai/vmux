@@ -8,7 +8,7 @@ use super::{Binding, ChatProjection};
 use crate::event::{ChatViewport, ChatViewportState, QueuedPromptSnapshot};
 use crate::host::media::hydration::AttachmentHydrator;
 use crate::host::{
-    ChatAttachmentHydrationRequest, ChatAttachmentProjection, ChatSnapshotProjection, ChatSynced,
+    AttachmentHydrationRequest, ChatAttachmentProjection, ChatSnapshotProjection, ChatSynced,
     ChatTranscriptProjection, PendingAgentChoice, SessionView,
 };
 use crate::state::{ChatUiState, ChatUiStatePatch};
@@ -85,7 +85,7 @@ impl PushViews<'_, '_> {
         });
         commands.trigger(Write::from_event(webview, &snapshot.0));
         if let Some(paths) = paths.filter(|paths| !paths.is_empty()) {
-            commands.trigger(ChatAttachmentHydrationRequest { webview, paths });
+            commands.trigger(AttachmentHydrationRequest { webview, paths });
         }
         true
     }
@@ -132,7 +132,7 @@ impl PushViews<'_, '_> {
             .map(|a| AttachmentHydrator::hydration_paths(a, &transcript.state, &snapshot.0))
             .filter(|paths| !paths.is_empty())
         {
-            commands.trigger(ChatAttachmentHydrationRequest { webview, paths });
+            commands.trigger(AttachmentHydrationRequest { webview, paths });
         }
         if !initialized {
             for (binding, parent, _) in &self.bindings {

@@ -812,7 +812,7 @@ fn history_that_arrives_after_local_input_is_not_retried_as_a_new_snapshot() {
         fixture
             .app
             .world()
-            .get::<FailedConversationReadRequested>(fixture.session)
+            .get::<FailedReadRequested>(fixture.session)
             .is_none()
     );
     assert!(

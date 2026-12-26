@@ -12,7 +12,7 @@ use super::{Binding, ChatProjection, ReadySet};
 use crate::event::{ChatAttachments, ChatViewport, ChatViewportState};
 use crate::host::media::hydration::AttachmentHydrator;
 use crate::host::{
-    ChatAttachmentHydrationRequest, ChatAttachmentProjection, ChatSnapshotProjection, ChatSynced,
+    AttachmentHydrationRequest, ChatAttachmentProjection, ChatSnapshotProjection, ChatSynced,
     ChatTranscriptProjection, ImportedConversation, PendingAgentChoice, SessionView,
     TranscriptTail,
 };
@@ -258,7 +258,7 @@ fn sync_views(
             let paths =
                 AttachmentHydrator::hydration_paths(attachments, &transcript.state, &snapshot.0);
             if !paths.is_empty() {
-                commands.trigger(ChatAttachmentHydrationRequest { webview, paths });
+                commands.trigger(AttachmentHydrationRequest { webview, paths });
             }
         }
         commands.entity(webview).insert(ChatSynced);

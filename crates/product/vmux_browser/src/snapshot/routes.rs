@@ -3,15 +3,15 @@ use std::fmt::Write;
 use bevy::ecs::system::SystemParam;
 use bevy::prelude::*;
 use vmux_ecs::browser::{
-    BrowserInteractResponse, BrowserNavigationSnapshotResponse, BrowserScrollResponse,
-    BrowserSnapshotResponse,
+    BrowserInteractResponse, BrowserScrollResponse, BrowserSnapshotResponse,
+    NavigationSnapshotReply,
 };
 use vmux_layout::Browser;
 
 use crate::page_backend::PageDocRevision;
 
 #[derive(Component)]
-pub(super) struct NavigationSnapshotResponseRoute {
+pub(super) struct NavigationSnapshotRoute {
     pub(super) request_id: [u8; 16],
 }
 
@@ -69,7 +69,7 @@ pub(super) struct SnapshotRouteQueries<'w, 's> {
         's,
         (
             Entity,
-            &'static NavigationSnapshotResponseRoute,
+            &'static NavigationSnapshotRoute,
             Option<&'static SnapshotRouteTarget>,
         ),
     >,
@@ -201,7 +201,7 @@ impl SnapshotRouteQueries<'_, '_> {
 #[derive(SystemParam)]
 pub(super) struct SnapshotRouteReplies<'w> {
     writer: MessageWriter<'w, BrowserSnapshotResponse>,
-    navigation_writer: MessageWriter<'w, BrowserNavigationSnapshotResponse>,
+    navigation_writer: MessageWriter<'w, NavigationSnapshotReply>,
     scroll_writer: MessageWriter<'w, BrowserScrollResponse>,
     interact_writer: MessageWriter<'w, BrowserInteractResponse>,
 }
@@ -211,7 +211,7 @@ impl SnapshotRouteReplies<'_> {
         match kind {
             0 => {
                 self.navigation_writer
-                    .write(BrowserNavigationSnapshotResponse { request_id, result });
+                    .write(NavigationSnapshotReply { request_id, result });
             }
             1 => {
                 self.scroll_writer

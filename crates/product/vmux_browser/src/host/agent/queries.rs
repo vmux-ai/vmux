@@ -1,11 +1,10 @@
 use bevy::prelude::*;
 use vmux_api::protocol::{AgentCommandResult, AgentQueryResult, AgentRequestId, ClientMessage};
 use vmux_ecs::browser::{
-    BrowserClickRequest, BrowserConsoleMessagesRequest, BrowserConsoleMessagesResponse,
-    BrowserFillRequest, BrowserHoverRequest, BrowserInteractResponse,
-    BrowserNavigationSnapshotResponse, BrowserPressKeyRequest, BrowserScrollRequest,
-    BrowserScrollResponse, BrowserSelectRequest, BrowserSnapshotRequest, BrowserSnapshotResponse,
-    BrowserWaitForRequest, BrowserWaitForResponse,
+    BrowserClickRequest, BrowserConsoleMessagesRequest, BrowserFillRequest, BrowserHoverRequest,
+    BrowserInteractResponse, BrowserPressKeyRequest, BrowserScrollRequest, BrowserScrollResponse,
+    BrowserSelectRequest, BrowserSnapshotRequest, BrowserSnapshotResponse, BrowserWaitForRequest,
+    BrowserWaitForResponse, ConsoleMessagesReply, NavigationSnapshotReply,
 };
 use vmux_ecs::profile::Projects;
 use vmux_ecs::service::ServiceRequest;
@@ -483,7 +482,7 @@ fn forward_wait_for_responses(
 }
 
 fn forward_console_responses(
-    mut responses: PopulatedMessageReader<BrowserConsoleMessagesResponse>,
+    mut responses: PopulatedMessageReader<ConsoleMessagesReply>,
     mut service_requests: MessageWriter<ServiceRequest>,
 ) {
     for response in responses.read() {
@@ -503,7 +502,7 @@ fn forward_console_responses(
 }
 
 fn forward_snapshots(
-    mut responses: PopulatedMessageReader<BrowserNavigationSnapshotResponse>,
+    mut responses: PopulatedMessageReader<NavigationSnapshotReply>,
     mut service_requests: MessageWriter<ServiceRequest>,
 ) {
     for response in responses.read() {

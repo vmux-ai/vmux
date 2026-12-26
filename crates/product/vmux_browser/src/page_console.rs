@@ -1,5 +1,5 @@
 use bevy::prelude::*;
-use vmux_ecs::browser::{BrowserConsoleMessagesRequest, BrowserConsoleMessagesResponse};
+use vmux_ecs::browser::{BrowserConsoleMessagesRequest, ConsoleMessagesReply};
 
 use crate::page_backend::{PageAutomationSet, PageConsoleBuffer, PageConsoleEntry};
 use crate::scroll::PageInteractionTargets;
@@ -9,7 +9,7 @@ pub(crate) struct PageConsolePlugin;
 impl Plugin for PageConsolePlugin {
     fn build(&self, app: &mut App) {
         app.add_message::<BrowserConsoleMessagesRequest>()
-            .add_message::<BrowserConsoleMessagesResponse>()
+            .add_message::<ConsoleMessagesReply>()
             .add_systems(PostUpdate, query.in_set(PageAutomationSet::Complete));
     }
 }
@@ -20,11 +20,11 @@ fn query(
     mut buffers: Query<&mut PageConsoleBuffer>,
     metadata_q: Query<(Option<&vmux_ecs::PageMetadata>, Option<&ChildOf>)>,
     stack_meta_q: Query<&vmux_ecs::PageMetadata>,
-    mut writer: MessageWriter<BrowserConsoleMessagesResponse>,
+    mut writer: MessageWriter<ConsoleMessagesReply>,
 ) {
     for request in reader.read() {
         let Some(webview) = targets.resolve_webview(request.pane.as_deref()) else {
-            writer.write(BrowserConsoleMessagesResponse {
+            writer.write(ConsoleMessagesReply {
                 request_id: request.request_id,
                 result: Err("browser_console_messages: target page is unavailable".to_string()),
             });
@@ -63,7 +63,7 @@ fn query(
             "messages": messages,
         })
         .to_string();
-        writer.write(BrowserConsoleMessagesResponse {
+        writer.write(ConsoleMessagesReply {
             request_id: request.request_id,
             result: Ok(body),
         });

@@ -1,7 +1,7 @@
 use super::attachment::Attempt;
 use super::{
     ActiveSimulatorView, DevicePoints, HardwareButtonRequest, SimulatorClipboardRequest,
-    SimulatorInputSet, SimulatorSoftwareKeyboardRequest, ViewSelector,
+    SimulatorInputSet, SoftwareKeyboardRequest, ViewSelector,
 };
 use crate::event::{
     SimulatorClipboardCopyRequest, SimulatorClipboardCutRequest, SimulatorClipboardOperation,
@@ -38,7 +38,7 @@ impl Plugin for SimulatorInputPlugin {
                 .in_set(SimulatorInputSet),
         )
         .add_message::<SimulatorInputRequest>()
-        .add_message::<SimulatorClipboardInputRequest>()
+        .add_message::<ClipboardInputRequest>()
         .add_plugins((SimulatorNativeKeyPlugin, SimulatorControlPlugin))
         .add_systems(
             PostUpdate,
@@ -52,7 +52,7 @@ impl Plugin for SimulatorInputPlugin {
         .add_systems(
             PostUpdate,
             (
-                send_clipboard_requests.run_if(on_message::<SimulatorClipboardInputRequest>),
+                send_clipboard_requests.run_if(on_message::<ClipboardInputRequest>),
                 send_key_requests.run_if(on_message::<SimulatorInputRequest>),
             )
                 .chain()
@@ -101,7 +101,7 @@ struct SimulatorInputRequest {
 }
 
 #[derive(Message)]
-struct SimulatorClipboardInputRequest {
+struct ClipboardInputRequest {
     view: Option<Entity>,
     input: SimulatorClipboardInput,
 }
@@ -248,9 +248,9 @@ fn hardware_button(
 
 fn clipboard_copy(
     trigger: On<UiEvent<SimulatorClipboardCopyRequest>>,
-    mut requests: MessageWriter<SimulatorClipboardInputRequest>,
+    mut requests: MessageWriter<ClipboardInputRequest>,
 ) {
-    requests.write(SimulatorClipboardInputRequest {
+    requests.write(ClipboardInputRequest {
         view: Some(trigger.event_target()),
         input: SimulatorClipboardInput::Copy,
     });
@@ -258,9 +258,9 @@ fn clipboard_copy(
 
 fn clipboard_cut(
     trigger: On<UiEvent<SimulatorClipboardCutRequest>>,
-    mut requests: MessageWriter<SimulatorClipboardInputRequest>,
+    mut requests: MessageWriter<ClipboardInputRequest>,
 ) {
-    requests.write(SimulatorClipboardInputRequest {
+    requests.write(ClipboardInputRequest {
         view: Some(trigger.event_target()),
         input: SimulatorClipboardInput::Cut,
     });
@@ -268,9 +268,9 @@ fn clipboard_cut(
 
 fn clipboard_paste(
     trigger: On<UiEvent<SimulatorClipboardPasteRequest>>,
-    mut requests: MessageWriter<SimulatorClipboardInputRequest>,
+    mut requests: MessageWriter<ClipboardInputRequest>,
 ) {
-    requests.write(SimulatorClipboardInputRequest {
+    requests.write(ClipboardInputRequest {
         view: Some(trigger.event_target()),
         input: SimulatorClipboardInput::Paste,
     });
@@ -278,9 +278,9 @@ fn clipboard_paste(
 
 fn clipboard_select_all(
     trigger: On<UiEvent<SimulatorClipboardSelectAllRequest>>,
-    mut requests: MessageWriter<SimulatorClipboardInputRequest>,
+    mut requests: MessageWriter<ClipboardInputRequest>,
 ) {
-    requests.write(SimulatorClipboardInputRequest {
+    requests.write(ClipboardInputRequest {
         view: Some(trigger.event_target()),
         input: SimulatorClipboardInput::SelectAll,
     });
@@ -288,9 +288,9 @@ fn clipboard_select_all(
 
 fn software_keyboard(
     trigger: On<UiEvent<SimulatorSoftwareKeyboard>>,
-    mut requests: MessageWriter<SimulatorSoftwareKeyboardRequest>,
+    mut requests: MessageWriter<SoftwareKeyboardRequest>,
 ) {
-    requests.write(SimulatorSoftwareKeyboardRequest {
+    requests.write(SoftwareKeyboardRequest {
         view: Some(trigger.event_target()),
     });
 }
@@ -309,7 +309,7 @@ fn handle_button_requests(
 
 fn handle_clipboard_requests(
     mut requests: MessageReader<SimulatorClipboardRequest>,
-    mut inputs: MessageWriter<SimulatorClipboardInputRequest>,
+    mut inputs: MessageWriter<ClipboardInputRequest>,
 ) {
     for request in requests.read() {
         let input = match request.operation {
@@ -318,7 +318,7 @@ fn handle_clipboard_requests(
             SimulatorClipboardOperation::Paste => SimulatorClipboardInput::Paste,
             SimulatorClipboardOperation::SelectAll => SimulatorClipboardInput::SelectAll,
         };
-        inputs.write(SimulatorClipboardInputRequest {
+        inputs.write(ClipboardInputRequest {
             view: request.view,
             input,
         });
@@ -326,7 +326,7 @@ fn handle_clipboard_requests(
 }
 
 fn send_clipboard_requests(
-    mut requests: MessageReader<SimulatorClipboardInputRequest>,
+    mut requests: MessageReader<ClipboardInputRequest>,
     active: Query<Entity, With<ActiveSimulatorView>>,
     attachments: Query<(Entity, &SimulatorClipboard, &HidBroker, &DeviceTouchSession)>,
 ) {

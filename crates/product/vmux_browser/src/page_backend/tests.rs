@@ -1,11 +1,11 @@
 use bevy::ecs::message::Messages;
 use bevy::prelude::*;
 use vmux_ecs::browser::{
-    BrowserClickRequest, BrowserConsoleMessagesRequest, BrowserConsoleMessagesResponse,
-    BrowserEvaluateRequest, BrowserEvaluateResponse, BrowserFillRequest, BrowserHoverRequest,
-    BrowserInteractResponse, BrowserNetworkRequestsRequest, BrowserNetworkRequestsResponse,
-    BrowserPressKeyRequest, BrowserScrollRequest, BrowserScrollResponse, BrowserSelectRequest,
-    BrowserSnapshotRequest, BrowserSnapshotResponse, BrowserWaitForRequest, BrowserWaitForResponse,
+    BrowserClickRequest, BrowserConsoleMessagesRequest, BrowserEvaluateRequest,
+    BrowserEvaluateResponse, BrowserFillRequest, BrowserHoverRequest, BrowserInteractResponse,
+    BrowserNetworkRequestsRequest, BrowserPressKeyRequest, BrowserScrollRequest,
+    BrowserScrollResponse, BrowserSelectRequest, BrowserSnapshotRequest, BrowserSnapshotResponse,
+    BrowserWaitForRequest, BrowserWaitForResponse, ConsoleMessagesReply, NetworkRequestsReply,
 };
 use vmux_layout::Browser;
 use vmux_layout::pane::Pane;
@@ -437,7 +437,7 @@ fn browser_console_messages_filters_by_level_and_clears() {
 
     let results = app
         .world_mut()
-        .resource_mut::<Messages<BrowserConsoleMessagesResponse>>()
+        .resource_mut::<Messages<ConsoleMessagesReply>>()
         .drain()
         .collect::<Vec<_>>();
     assert_eq!(results.len(), 1);
@@ -459,7 +459,7 @@ fn browser_console_messages_filters_by_level_and_clears() {
 
     let after_clear = app
         .world_mut()
-        .resource_mut::<Messages<BrowserConsoleMessagesResponse>>()
+        .resource_mut::<Messages<ConsoleMessagesReply>>()
         .drain()
         .collect::<Vec<_>>();
     let parsed: serde_json::Value =
@@ -519,7 +519,7 @@ fn browser_network_requests_filters_by_kind_and_failed_only_and_clears() {
 
     let responses = app
         .world_mut()
-        .resource_mut::<Messages<BrowserNetworkRequestsResponse>>()
+        .resource_mut::<Messages<NetworkRequestsReply>>()
         .drain()
         .collect::<Vec<_>>();
     assert_eq!(responses.len(), 1);
@@ -542,7 +542,7 @@ fn browser_network_requests_filters_by_kind_and_failed_only_and_clears() {
     app.update();
     let cleared = app
         .world_mut()
-        .resource_mut::<Messages<BrowserNetworkRequestsResponse>>()
+        .resource_mut::<Messages<NetworkRequestsReply>>()
         .drain()
         .collect::<Vec<_>>();
     let parsed: serde_json::Value =

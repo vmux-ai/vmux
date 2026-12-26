@@ -14,7 +14,7 @@ use crate::host::acp::environment::{AcpEnvConfig, ProcessAcpEnv};
 use crate::host::external::state::{
     ConversationCursor, ConversationFile, ConversationLoadPending, ConversationLoadRevision,
     ConversationReadOutcome, ConversationRefreshRequested, FailedConversationRead,
-    FailedConversationReadRequested, NativeReaders,
+    FailedReadRequested, NativeReaders,
 };
 use crate::host::external::{ConversationSource, SourcePaths};
 
@@ -169,7 +169,7 @@ fn failed(
         (
             With<Session>,
             With<SessionId>,
-            Or<(Changed<RunState>, With<FailedConversationReadRequested>)>,
+            Or<(Changed<RunState>, With<FailedReadRequested>)>,
             Without<ConversationLoadPending>,
             Without<SessionDuplicate>,
         ),
@@ -196,9 +196,7 @@ fn failed(
     let vibe_session_root = resolved_env.mistral_vibe_session_root;
     for (session, kind, provider_sid, created_at, state, cursor, file) in &sessions {
         if !matches!(state, RunState::Errored) {
-            commands
-                .entity(session)
-                .remove::<FailedConversationReadRequested>();
+            commands.entity(session).remove::<FailedReadRequested>();
             continue;
         }
         let Some(source) = ConversationSource::for_failed(kind, provider_sid, created_at.0) else {
@@ -236,9 +234,7 @@ fn failed(
             .is_err()
         {
             commands.entity(operation).despawn();
-            commands
-                .entity(session)
-                .insert(FailedConversationReadRequested);
+            commands.entity(session).insert(FailedReadRequested);
             continue;
         }
         commands
@@ -247,7 +243,7 @@ fn failed(
                 ConversationLoadPending,
                 EntityTarget::<HistoryRead>::new(operation),
             ))
-            .remove::<FailedConversationReadRequested>();
+            .remove::<FailedReadRequested>();
         commands.entity(operation).insert((
             ChildOf(session),
             read,

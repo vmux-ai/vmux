@@ -38,7 +38,7 @@ impl Plugin for PaletteMediaPlugin {
             CommandBindingPlugin {
                 registrations: &[
                     CommandBarMediaNextBinding::COMMAND_BINDING,
-                    CommandBarMediaPreviousBinding::COMMAND_BINDING,
+                    MediaPreviousBinding::COMMAND_BINDING,
                     CommandBarMediaChooseBinding::COMMAND_BINDING,
                     CommandBarMediaDismissBinding::COMMAND_BINDING,
                 ],
@@ -108,8 +108,8 @@ struct PendingMediaQuery(Option<String>);
 #[crate::command]
 struct CommandBarMediaNextBinding;
 
-#[crate::command]
-struct CommandBarMediaPreviousBinding;
+#[crate::command(id = "command_bar_media_previous")]
+struct MediaPreviousBinding;
 
 #[crate::command]
 struct CommandBarMediaChooseBinding;
@@ -166,7 +166,7 @@ fn update(
 fn dispatch(
     trigger: On<CommandDispatch>,
     next: Query<(), With<CommandBarMediaNextBinding>>,
-    previous: Query<(), With<CommandBarMediaPreviousBinding>>,
+    previous: Query<(), With<MediaPreviousBinding>>,
     choose: Query<(), With<CommandBarMediaChooseBinding>>,
     dismiss: Query<(), With<CommandBarMediaDismissBinding>>,
     palettes: Query<&PaletteSnapshot>,

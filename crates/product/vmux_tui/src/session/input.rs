@@ -9,7 +9,7 @@ use vmux_ecs::service::ServiceRequest;
 use vmux_setting::SettingsSaveRequest;
 use vmux_shortcut::PendingPrefix;
 use vmux_space::SpaceConfig;
-use vmux_terminal::{DeletePasteBufferEntityRequest, PasteBufferEntityRequest};
+use vmux_terminal::{DeletePasteBufferRequest, PasteBufferEntityRequest};
 
 use crate::input::{
     CsiInput, DecodedKey, MouseEvent, PowerModalInput, PromptExecContext, RawKeyInput,
@@ -132,7 +132,7 @@ struct TuiModalWriters<'w, 's> {
     command_invocations: MessageWriter<'w, CommandInvocation>,
     settings_saves: MessageWriter<'w, SettingsSaveRequest>,
     paste_buffer_entities: MessageWriter<'w, PasteBufferEntityRequest>,
-    delete_buffer_entities: MessageWriter<'w, DeletePasteBufferEntityRequest>,
+    delete_buffer_entities: MessageWriter<'w, DeletePasteBufferRequest>,
     service_requests: MessageWriter<'w, ServiceRequest>,
 }
 

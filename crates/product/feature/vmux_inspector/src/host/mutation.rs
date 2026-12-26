@@ -3,9 +3,9 @@ use bevy_ecs::prelude::*;
 use vmux_api::inspect::{InspectorEffectKind, MutationActor};
 use vmux_ecs::{OperationTarget, UiEvent};
 use vmux_inspect::{
-    InspectMutateComponentRequest, InspectMutateComponentResponse, InspectMutationUnlockRequest,
-    InspectMutationUnlockResponse, InspectProbeUpdateSet, InspectRollbackMutationRequest,
-    InspectRollbackMutationResponse, MUTATION_BUILD_ENABLED,
+    InspectMutateComponentRequest, InspectMutationUnlockRequest, InspectMutationUnlockResponse,
+    InspectProbeUpdateSet, MUTATION_BUILD_ENABLED, MutateComponentReply, RollbackMutationReply,
+    RollbackMutationRequest,
 };
 
 use super::InspectorSession;
@@ -133,7 +133,7 @@ fn on_rollback(
     local: Query<&vmux_inspect::RuntimeIdentity>,
     mut sequence: ResMut<MutationSequence>,
     mut sessions: Query<&mut InspectorSession>,
-    mut requests: MessageWriter<InspectRollbackMutationRequest>,
+    mut requests: MessageWriter<RollbackMutationRequest>,
     mut commands: Commands,
 ) {
     let page = event.event_target();
@@ -160,7 +160,7 @@ fn on_rollback(
         MutationRequestId(correlation_id),
         OperationTarget::new(page),
     ));
-    requests.write(InspectRollbackMutationRequest {
+    requests.write(RollbackMutationRequest {
         correlation_id,
         mutation_id: event.payload.mutation_id.clone(),
         actor: event.payload.actor,
@@ -192,7 +192,7 @@ fn consume_unlock_responses(
 }
 
 fn consume_mutate_responses(
-    mut responses: PopulatedMessageReader<InspectMutateComponentResponse>,
+    mut responses: PopulatedMessageReader<MutateComponentReply>,
     pending: Query<(Entity, &MutationRequestId, &OperationTarget)>,
     mut sessions: Query<&mut InspectorSession>,
     mut commands: Commands,
@@ -233,7 +233,7 @@ fn consume_mutate_responses(
 }
 
 fn consume_rollback_responses(
-    mut responses: PopulatedMessageReader<InspectRollbackMutationResponse>,
+    mut responses: PopulatedMessageReader<RollbackMutationReply>,
     pending: Query<(Entity, &MutationRequestId, &OperationTarget)>,
     mut sessions: Query<&mut InspectorSession>,
     mut commands: Commands,

@@ -3,8 +3,8 @@ use bevy::ecs::system::SystemParam;
 use bevy::prelude::*;
 use vmux_api::command_bar::{CommandBarPicker, CommandBarResultItem};
 use vmux_ecs::{
-    Active, CommandBarContribution, CommandBarContributionActivated, CommandBarQueryChanged,
-    CommandSet, LastActivatedAt, PageIdentity, PageMetadata,
+    Active, CommandBarContribution, CommandBarQueryChanged, CommandSet, ContributionActivated,
+    LastActivatedAt, PageIdentity, PageMetadata,
 };
 use vmux_feature::command::{CommandBarDismiss, CommandBarOpenRequest, ResolvedLocale};
 use vmux_ui::i18n::Locale;
@@ -490,7 +490,7 @@ fn contribute(
 }
 
 fn activate_contribution(
-    trigger: On<CommandBarContributionActivated>,
+    trigger: On<ContributionActivated>,
     jumps: Query<&TreeJumpContribution>,
     renames: Query<&RenameTabContribution>,
     mut jump_requests: MessageWriter<JumpToNodeRequest>,

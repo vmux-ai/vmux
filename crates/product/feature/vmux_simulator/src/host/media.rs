@@ -18,8 +18,8 @@ pub(super) use super::media_logs::SimulatorConsoleLogsState;
 use super::media_logs::SimulatorMediaLogsPlugin;
 use super::media_tools::SimulatorMediaToolsPlugin;
 pub use super::media_tools::{
-    SimulatorConsoleLogsToolRequest, SimulatorRecordVideoRequest, SimulatorUiConfigToolRequest,
-    SimulatorVisualDiffToolRequest,
+    ConsoleLogsToolRequest, SimulatorRecordVideoRequest, SimulatorUiConfigToolRequest,
+    VisualDiffToolRequest,
 };
 use super::{Axe, SimulatorDevice};
 use crate::event::{

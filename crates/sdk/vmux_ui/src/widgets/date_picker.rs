@@ -8,7 +8,7 @@ pub struct DatePickerPlugin;
 impl Plugin for DatePickerPlugin {
     fn build(&self, app: &mut App) {
         app.add_message::<DatePickerSetOpenRequest>()
-            .add_message::<DatePickerNavigateMonthRequest>()
+            .add_message::<NavigateMonthRequest>()
             .add_message::<DatePickerSelectDateRequest>()
             .add_message::<DatePickerClearRequest>()
             .configure_sets(Update, DatePickerSet::Apply)
@@ -53,7 +53,7 @@ pub struct DatePickerSetOpenRequest {
 }
 
 #[derive(Message, Clone, Debug, PartialEq, Eq)]
-pub struct DatePickerNavigateMonthRequest {
+pub struct NavigateMonthRequest {
     pub id: String,
     pub delta_months: i32,
 }
@@ -83,7 +83,7 @@ fn set_open(
 }
 
 fn navigate_month(
-    mut requests: MessageReader<DatePickerNavigateMonthRequest>,
+    mut requests: MessageReader<NavigateMonthRequest>,
     mut pickers: Query<(&mut DatePickerEntry, Has<Disabled>)>,
 ) {
     for request in requests.read() {
@@ -202,11 +202,10 @@ mod tests {
             })
             .id();
 
-        app.world_mut()
-            .write_message(DatePickerNavigateMonthRequest {
-                id: "sprint".into(),
-                delta_months: 1,
-            });
+        app.world_mut().write_message(NavigateMonthRequest {
+            id: "sprint".into(),
+            delta_months: 1,
+        });
         app.update();
         let state = app.world().get::<DatePickerEntry>(entity).unwrap();
         assert_eq!((state.view_year, state.view_month), (2027, 1));
