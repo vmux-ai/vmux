@@ -42,12 +42,13 @@ impl bevy_app::prelude::Plugin for ImportPlugin {
 }
 
 #[derive(SystemParam)]
-struct ResumeOpener<'w> {
+struct ResumeDispatch<'w> {
     opens: MessageWriter<'w, PageOpenRequest>,
     tabs: MessageWriter<'w, TabLayoutSpawnRequest>,
+    imports: MessageWriter<'w, ImportRequested>,
 }
 
-impl ResumeOpener<'_> {
+impl ResumeDispatch<'_> {
     fn open(&mut self, destination: ResumeDestination, url: String) {
         if destination.open == OpenTarget::InNewTab
             && let (Some(space), Some(window)) = (destination.space, destination.window)
@@ -135,8 +136,7 @@ fn open(
         (With<Session>, Without<SessionDuplicate>),
     >,
     tombstones: ProviderSessionTombstones,
-    mut imports: MessageWriter<ImportRequested>,
-    mut opener: ResumeOpener,
+    mut dispatch: ResumeDispatch,
 ) {
     let request = &trigger.event().payload;
     if !request.kind.starts_with("acp:") {
@@ -161,13 +161,13 @@ fn open(
                         || resume.is_some_and(|resume| resume.0 == request.sid))
             })
     {
-        opener.open(destination, Route::Session(id.clone()).url());
+        dispatch.open(destination, Route::Session(id.clone()).url());
         return;
     }
     let Some(source) = catalog.resolve(&request.kind, &request.sid) else {
         return;
     };
-    imports.write(ImportRequested {
+    dispatch.imports.write(ImportRequested {
         entry: source.entity,
         agent: agents.resolve(&source.agent.0),
         destination,
@@ -318,7 +318,7 @@ fn publish_provider_status(
 fn opening(
     event: On<Opening>,
     imports: Query<(&SessionId, &ResumeDestination, &vmux_ecs::OperationState), With<Import>>,
-    mut opener: ResumeOpener,
+    mut dispatch: ResumeDispatch,
 ) {
     let Ok((id, destination, state)) = imports.get(event.entity) else {
         return;
@@ -327,7 +327,7 @@ fn opening(
         state,
         vmux_ecs::OperationState::Pending | vmux_ecs::OperationState::Running
     ) {
-        opener.open(*destination, Route::Session(id.clone()).url());
+        dispatch.open(*destination, Route::Session(id.clone()).url());
     }
 }
 
@@ -343,7 +343,7 @@ fn imported(
         With<Import>,
     >,
     sessions: Query<&ProviderSessionId, With<Session>>,
-    mut opener: ResumeOpener,
+    mut dispatch: ResumeDispatch,
     mut commands: Commands,
 ) {
     let Ok((id, destination, opened, state)) = imports.get(event.operation) else {
@@ -359,7 +359,7 @@ fn imported(
         .entity(event.entity)
         .insert(AcpSessionId(sid.0.clone()));
     if opened.is_none() {
-        opener.open(*destination, Route::Session(id.clone()).url());
+        dispatch.open(*destination, Route::Session(id.clone()).url());
     }
 }
 

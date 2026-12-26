@@ -4,7 +4,7 @@ use bevy_ecs::prelude::{
     With, Without,
 };
 use bevy_ecs::system::SystemParam;
-use vmux_ecs::profile::{ActiveProfileQuery, ProfilePaths};
+use vmux_ecs::profile::ActiveProfileQuery;
 use vmux_ecs::service::{ServiceConnected, ServiceRequest};
 use vmux_ecs::session::{AgentId, RunState, Session, SessionId, SessionMcpScope};
 use vmux_ecs::{Cwd, ProcessAnchor};
@@ -30,26 +30,6 @@ impl Plugin for DeliveryPlugin {
                 .chain()
                 .in_set(InstallPhase::Delivery),
         );
-    }
-}
-
-#[derive(SystemParam)]
-struct McpResolution<'w, 's> {
-    profiles: Query<'w, 's, ActiveProfileQuery>,
-    registry: Option<Res<'w, vmux_tool::McpRegistryInstalled>>,
-}
-
-impl McpResolution<'_, '_> {
-    fn paths(&self) -> Option<&ProfilePaths> {
-        self.registry.as_ref()?;
-        self.profiles
-            .single()
-            .ok()
-            .map(|current| &current.directories.0)
-    }
-
-    fn enabled(&self) -> bool {
-        self.paths().is_some()
     }
 }
 
@@ -102,7 +82,8 @@ fn resolve(
 }
 
 fn prepare_mcp(
-    mcp: McpResolution,
+    profiles: Query<ActiveProfileQuery>,
+    registry: Option<Res<vmux_tool::McpRegistryInstalled>>,
     jobs: Query<&AcpInstallJob>,
     waiters: Query<
         (Entity, &SessionId, &AgentId, &Cwd, &AcpInstallWaiter),
@@ -115,9 +96,13 @@ fn prepare_mcp(
     >,
     mut commands: Commands,
 ) {
-    let Some(paths) = mcp.paths() else {
+    if registry.is_none() {
+        return;
+    }
+    let Ok(profile) = profiles.single() else {
         return;
     };
+    let paths = &profile.directories.0;
     for (entity, sid, agent, cwd, waiter) in &waiters {
         if waiter.sid != sid.0 || waiter.agent_id != agent.0 {
             continue;
@@ -205,15 +190,22 @@ fn deliver_failures(
     }
 }
 
-#[derive(bevy_ecs::system::SystemParam)]
-struct DeliveryRuntime<'w> {
+#[derive(SystemParam)]
+struct DeliveryRuntime<'w, 's> {
     default_shell: Option<Res<'w, DefaultShell>>,
     env_config: Option<Res<'w, AcpEnvConfig>>,
     wake: Option<Res<'w, vmux_ecs::JobWake>>,
+    profiles: Query<'w, 's, ActiveProfileQuery>,
+    mcp_registry: Option<Res<'w, vmux_tool::McpRegistryInstalled>>,
+}
+
+impl DeliveryRuntime<'_, '_> {
+    fn mcp_enabled(&self) -> bool {
+        self.mcp_registry.is_some() && self.profiles.single().is_ok()
+    }
 }
 
 fn deliver(
-    mcp: McpResolution,
     connected: Option<Single<(), With<ServiceConnected>>>,
     runtime: DeliveryRuntime,
     mut jobs: Query<(Entity, &mut AcpInstallJob, Option<&AcpInstallWaiters>)>,
@@ -237,7 +229,7 @@ fn deliver(
     mut commands: Commands,
     mut service_requests: MessageWriter<ServiceRequest>,
 ) {
-    let has_profile = mcp.enabled();
+    let has_profile = runtime.mcp_enabled();
     for (job_entity, mut job, related) in &mut jobs {
         if !job
             .outcome

@@ -78,12 +78,11 @@ fn collect_details(
         With<DetailsIo>,
     >,
     mut media: Query<(&mut Media, &Home)>,
-    live: Live,
-    mut commands: Commands,
+    mut live: Live,
 ) {
     for (entity, mut output, joined, accepted, target) in &mut tasks {
         if let Some(target) = live.accepts(entity, accepted, target) {
-            commands.entity(target).remove::<Waiting>();
+            live.commands.entity(target).remove::<Waiting>();
             if let Ok(facts) = JoinedResult::from((&mut *output, joined)).0
                 && let Ok((mut media, home)) = media.get_mut(target)
             {
@@ -114,17 +113,14 @@ fn collect_details(
                 }
                 media.phase = MediaPhase::Preview;
             } else {
-                commands
+                live.commands
                     .entity(target)
                     .insert(Response(SharedResponse::Failed(SharedFailure::Internal)));
             }
-        } else if let Some(target) = live.matching(entity, accepted, target) {
-            commands
-                .entity(target)
-                .remove::<Waiting>()
-                .insert(Response(SharedResponse::Failed(SharedFailure::NoDesktop)));
+        } else {
+            live.fail_stale(entity, accepted, target);
         }
-        commands.entity(entity).despawn();
+        live.commands.entity(entity).despawn();
     }
 }
 
@@ -201,12 +197,11 @@ fn collect_thumbnails(
         &PreviewIo,
     )>,
     mut media: Query<&mut Media>,
-    live: Live,
-    mut commands: Commands,
+    mut live: Live,
 ) {
     for (entity, mut output, joined, accepted, target, preview) in &mut tasks {
         if let Some(target) = live.accepts(entity, accepted, target) {
-            commands.entity(target).remove::<Waiting>();
+            live.commands.entity(target).remove::<Waiting>();
             if let Ok(data) = JoinedResult::from((&mut *output, joined)).0
                 && !data.is_empty()
                 && let Ok(mut media) = media.get_mut(target)
@@ -216,13 +211,10 @@ fn collect_thumbnails(
                 entry.preview_data_url = data;
                 media.remaining = media.remaining.saturating_sub(size);
             }
-        } else if let Some(target) = live.matching(entity, accepted, target) {
-            commands
-                .entity(target)
-                .remove::<Waiting>()
-                .insert(Response(SharedResponse::Failed(SharedFailure::NoDesktop)));
+        } else {
+            live.fail_stale(entity, accepted, target);
         }
-        commands.entity(entity).despawn();
+        live.commands.entity(entity).despawn();
     }
 }
 

@@ -1,453 +1,150 @@
-use std::path::{Path, PathBuf};
-
-use crate::AgentSettings;
 use bevy_ecs::prelude::*;
 use bevy_ecs::system::SystemParam;
 use bevy_time::prelude::*;
-use vmux_api::protocol::AgentAttachment;
-use vmux_ecs::layout::surface::{RendererPool, SurfaceHandoff};
-use vmux_ecs::layout::tab::{Tab, TabWorkspace};
-use vmux_ecs::session::mutation::{Mutation, Request as SessionMutationRequest};
-use vmux_ecs::session::surface::{SessionView, SetupTarget, SetupView};
-use vmux_ecs::session::{
-    AgentId, ProviderKind, ProviderSessionId, QueuedPrompts, Route, Session, SessionId,
-    TranscriptLoading, Transcripts,
-};
-use vmux_ecs::space::WorkspaceCwd;
-use vmux_ecs::{
-    Cwd, EntityTarget, PageNavigation, PageOpenTask, PendingPrompt, PendingPromptAttachments,
-    ProcessAnchor,
-};
-use vmux_i18n::translate;
+use vmux_api::PageIcon;
+use vmux_ecs::layout::surface::{HostedPageBundle, RendererPool, SurfaceBlocked, SurfaceHandoff};
+use vmux_ecs::session::Session;
+use vmux_ecs::session::surface::{SessionManagerView, SessionView, SetupTarget, SetupView};
+use vmux_ecs::{EntityTarget, PageMetadata, PageOpenTask};
+use vmux_flex::Visibility;
 
 pub(super) use self::catalog::AcpCatalog;
+pub(super) use self::session::SessionOpener;
 pub(super) use self::workspace::AgentPageOpenWorkspace;
-use super::attach::AcpAgentAttachment;
-use super::attachment::{AcpResume, DeferredAttachmentPrompt};
-use crate::AcpSessionId;
 
 mod catalog;
-mod session_view;
-mod surface;
+mod session;
 mod workspace;
-
-#[derive(SystemParam)]
-pub(super) struct PageOpener<'w, 's> {
-    sessions: Query<
-        'w,
-        's,
-        (
-            Entity,
-            &'static SessionId,
-            &'static Name,
-            &'static Cwd,
-            Option<&'static AgentId>,
-            Option<&'static AcpSessionId>,
-            Option<&'static ProcessAnchor>,
-            Option<&'static ProviderKind>,
-            Option<&'static ProviderSessionId>,
-            Has<RetryRequested>,
-        ),
-        With<Session>,
-    >,
-    setup_targets: Query<'w, 's, &'static EntityTarget<Session>, With<SetupTarget>>,
-    setup_views: Query<'w, 's, (), With<SetupView>>,
-    children: Query<'w, 's, &'static Children>,
-    child_of: Query<'w, 's, &'static ChildOf>,
-    tabs: Query<'w, 's, &'static mut Tab>,
-    workspaces: Query<'w, 's, &'static mut TabWorkspace>,
-    handoffs: Query<'w, 's, &'static mut SurfaceHandoff>,
-    renderer_pool: RendererPool<'w, 's>,
-    queues: QueuedPrompts<'w, 's>,
-    transcripts: Transcripts<'w, 's>,
-    pub(super) commands: Commands<'w, 's>,
-    pub(super) settings: Res<'w, AgentSettings>,
-    time: Res<'w, Time>,
-    catalog: AcpCatalog<'w, 's>,
-}
-
-pub(super) enum PageOpenCompletion {
-    Complete,
-    PendingAttachment,
-}
 
 #[derive(Component)]
 #[component(storage = "SparseSet")]
 pub(super) struct RetryRequested;
 
-impl PageOpener<'_, '_> {
-    pub(super) fn waiting_for_installed(&self, task: &PageOpenTask) -> bool {
-        self.settings.acp.is_empty()
-            && self.catalog.pending()
-            && matches!(Route::parse(&task.url), Some(Route::Session(id)) if self.sessions.iter().any(|(_, candidate, _, _, agent, ..)| candidate == &id && agent.is_none()))
-    }
+#[derive(SystemParam)]
+pub(in crate::host) struct PageSurfaceOpener<'w, 's> {
+    children: Query<'w, 's, &'static Children>,
+    handoffs: Query<'w, 's, &'static mut SurfaceHandoff>,
+    renderer_pool: RendererPool<'w, 's>,
+    time: Res<'w, Time>,
+    setup_views: Query<'w, 's, (), With<SetupView>>,
+}
 
-    pub(super) fn default_cwd(
-        &self,
-        task: &PageOpenTask,
-        restoring: bool,
-        route: &Route,
-        workspace: &AgentPageOpenWorkspace,
-        launches: &Query<&vmux_ecs::terminal::TerminalLaunch>,
-        projects: &vmux_ecs::profile::Projects,
-    ) -> Result<PathBuf, String> {
-        if matches!(
-            route,
-            Route::Manager | Route::Provider { .. } | Route::Setup
-        ) {
-            return Ok(PathBuf::new());
-        }
-        if restoring && let Ok(launch) = launches.get(task.stack) {
-            return Ok(PathBuf::from(&launch.cwd));
-        }
-        let tab = self.tab(task.stack);
-        let dir = tab.as_ref().and_then(|(_, d)| d.as_deref());
-        if let Some(path) = WorkspaceCwd::from_tab(dir).map_err(|e| e.to_string())? {
-            return Ok(path);
-        }
-        if let Some(startup) = workspace.startup_dir(task.stack) {
-            return Ok(startup);
-        }
-        projects
-            .path()
-            .map(Path::to_path_buf)
-            .map_err(|e| e.to_string())
-    }
-
-    pub(super) fn tab(&self, entity: Entity) -> Option<(Entity, Option<String>)> {
-        let mut current = entity;
-        loop {
-            if let Ok(tab) = self.tabs.get(current) {
-                return Some((current, tab.startup_dir.clone()));
-            }
-            current = self.child_of.get(current).ok()?.parent();
-        }
-    }
-
-    pub(super) fn apply(
-        &mut self,
-        task_entity: Entity,
-        task: &PageOpenTask,
-        initial_prompt: Option<String>,
-        initial_attachments: Vec<AgentAttachment>,
-        transition_webview: Option<Entity>,
-        default_cwd: &Path,
-    ) -> Result<PageOpenCompletion, String> {
-        let Some(target) = Route::parse(&task.url) else {
-            return Err(format!("malformed agent URL '{}'", task.url));
-        };
-        match target {
-            Route::Manager => {
-                let url = Route::manager_url(&task.url).unwrap_or_else(|| Route::Manager.url());
-                self.open_manager(task_entity, task, transition_webview, &url);
-                Ok(PageOpenCompletion::Complete)
-            }
-            Route::Provider { .. } => {
-                self.open_provider(task, transition_webview);
-                Ok(PageOpenCompletion::Complete)
-            }
-            Route::Setup => {
-                let id = self
-                    .setup_targets
-                    .get(task.stack)
-                    .ok()
-                    .and_then(|t| {
-                        self.sessions
-                            .get(vmux_ecs::EntityTargetOps(*t).entity())
-                            .ok()
-                    })
-                    .map(|(_, id, ..)| id.clone());
-                if let Some(id) = id {
-                    let view = transition_webview.or_else(|| {
-                        self.children
-                            .get(task.stack)
-                            .ok()?
-                            .iter()
-                            .find(|child| self.setup_views.contains(*child))
-                    });
-                    return self.apply_session(
-                        task_entity,
-                        task,
-                        id,
-                        initial_prompt,
-                        initial_attachments,
-                        view,
-                        default_cwd,
-                    );
-                }
-                self.commands
-                    .entity(task.stack)
-                    .remove::<(EntityTarget<Session>, SetupTarget)>();
-                let title = translate("onboarding-setup");
-                let view = self.open_surface(
-                    task_entity,
-                    task,
-                    transition_webview,
-                    &Route::Setup.url(),
-                    &title,
-                );
-                self.commands.entity(view).insert(SetupView);
-                Ok(PageOpenCompletion::Complete)
-            }
-            Route::Session(id) => self.apply_session(
-                task_entity,
-                task,
-                id,
-                initial_prompt,
-                initial_attachments,
-                transition_webview,
-                default_cwd,
-            ),
-        }
-    }
-
-    fn apply_session(
-        &mut self,
-        task_entity: Entity,
-        task: &PageOpenTask,
-        id: SessionId,
-        initial_prompt: Option<String>,
-        initial_attachments: Vec<AgentAttachment>,
-        transition_webview: Option<Entity>,
-        default_cwd: &Path,
-    ) -> Result<PageOpenCompletion, String> {
-        let Some((
-            session_entity,
-            session_name,
-            stored_cwd,
-            selected_agent,
-            resume,
-            active,
-            provider_kind,
-            provider_sid,
-        )) = self.session_details(&id)
-        else {
-            return Err(format!("Session '{}' was not found", id.0));
-        };
-        let agent_id = selected_agent
-            .or_else(|| self.settings.acp.first().map(|config| config.id.clone()))
-            .or_else(|| self.catalog.installed_id())
-            .ok_or_else(|| "no ACP agent is configured or installed".to_string())?;
-        let config = self
-            .settings
-            .acp
-            .iter()
-            .find(|config| config.id == agent_id);
-        if config.is_none() && self.catalog.agent(&agent_id).is_none() {
-            return Err(format!("ACP agent unavailable for '{agent_id}'"));
-        }
-        let icon = self.catalog.icon(&agent_id);
-        let has_history = self
-            .transcripts
-            .read(session_entity, |transcript| !transcript.messages.is_empty());
-        let resume = AcpResume::for_agent(
-            &agent_id,
-            resume,
-            has_history,
-            provider_kind.as_ref().zip(provider_sid.as_ref()),
-        )
-        .0;
-        let agent_name = self.catalog.profile_name(&agent_id, config);
-        let cwd_missing = stored_cwd.as_os_str().is_empty();
-        let cwd = if cwd_missing {
-            default_cwd.to_path_buf()
-        } else {
-            stored_cwd
-        };
-        if let Some(anchor) = active {
-            self.reopen_active_session(
-                task,
-                (&id, session_entity, &session_name, &agent_id, anchor),
-                (cwd_missing, &cwd, resume.is_some() && !has_history),
-                (initial_prompt, initial_attachments),
-                transition_webview,
-            );
-            return Ok(PageOpenCompletion::Complete);
-        }
-        let request = AcpAgentAttachment::new(
-            (session_entity, task.stack),
-            agent_id,
-            &session_name,
-            agent_name,
-            id.0,
-            cwd,
-            icon,
-            resume,
-        );
-        let prompt = self.defer_initial_prompt(task.stack, initial_prompt, initial_attachments);
-        let operation = self
-            .commands
-            .spawn((
-                request,
-                PageNavigation::new(task.id),
-                prompt,
-                EntityTarget::<PageOpenTask>::new(task_entity),
-            ))
-            .id();
-        if let Some(webview) = transition_webview {
-            self.commands
-                .entity(operation)
-                .insert(EntityTarget::<SessionView>::new(webview));
-        }
-        Ok(PageOpenCompletion::PendingAttachment)
-    }
-
-    fn session_details(
-        &self,
-        id: &SessionId,
-    ) -> Option<(
-        Entity,
-        String,
-        PathBuf,
-        Option<String>,
-        Option<String>,
-        Option<vmux_api::protocol::ProcessId>,
-        Option<ProviderKind>,
-        Option<ProviderSessionId>,
-    )> {
-        self.sessions
-            .iter()
-            .find(|(_, candidate, ..)| *candidate == id)
-            .map(
-                |(entity, _, name, cwd, agent, resume, active, kind, provider_sid, retry)| {
-                    (
-                        entity,
-                        name.as_str().to_string(),
-                        cwd.0.clone(),
-                        agent.map(|agent| agent.0.clone()),
-                        resume.map(|resume| resume.0.clone()),
-                        active.filter(|_| !retry).map(|active| active.0),
-                        kind.cloned(),
-                        provider_sid.cloned(),
-                    )
-                },
-            )
-    }
-
-    fn reopen_active_session(
-        &mut self,
-        task: &PageOpenTask,
-        (id, session_entity, session_name, agent_id, anchor): (
-            &SessionId,
-            Entity,
-            &str,
-            &str,
-            vmux_api::protocol::ProcessId,
-        ),
-        (cwd_missing, cwd, mark_loading): (bool, &Path, bool),
-        (initial_prompt, initial_attachments): (Option<String>, Vec<AgentAttachment>),
-        transition_webview: Option<Entity>,
-    ) {
-        if cwd_missing {
-            self.commands.queue(SessionMutationRequest::local(
-                id.clone(),
-                Mutation::change_workspace(cwd.to_path_buf()),
-            ));
-        }
-        self.bind_workspace(task.stack, cwd);
-        self.commands
-            .entity(task.stack)
-            .insert(EntityTarget::<Session>::new(session_entity));
-        if mark_loading {
-            self.commands
-                .entity(session_entity)
-                .insert(TranscriptLoading);
-        }
-        self.enqueue_initial_prompt(
-            session_entity,
-            task.stack,
-            initial_prompt,
-            initial_attachments,
-        );
-        self.open_session_view(
-            task,
-            session_entity,
-            session_name,
-            agent_id,
-            anchor,
-            transition_webview,
-        );
-    }
-
-    fn defer_initial_prompt(
-        &mut self,
-        stack: Entity,
-        text: Option<String>,
-        attachments: Vec<AgentAttachment>,
-    ) -> DeferredAttachmentPrompt {
-        self.commands
-            .entity(stack)
-            .remove::<(PendingPrompt, PendingPromptAttachments)>();
-        DeferredAttachmentPrompt { text, attachments }
-    }
-
-    fn previous_surfaces(&self, stack: Entity, keep: Option<Entity>) -> Vec<Entity> {
+impl PageSurfaceOpener<'_, '_> {
+    pub(in crate::host) fn setup_view(&self, stack: Entity) -> Option<Entity> {
         self.children
             .get(stack)
-            .map(|children| {
-                children
-                    .iter()
-                    .filter(|child| Some(*child) != keep)
-                    .collect()
-            })
-            .unwrap_or_default()
+            .ok()?
+            .iter()
+            .find(|child| self.setup_views.contains(*child))
     }
-    fn new_handoff(&self, previous: Vec<Entity>, nav: vmux_ecs::PageOpenId) -> SurfaceHandoff {
+
+    pub(super) fn new_handoff(
+        &self,
+        previous: Vec<Entity>,
+        nav: vmux_ecs::PageOpenId,
+    ) -> SurfaceHandoff {
         SurfaceHandoff::new(previous, nav, 0, self.time.elapsed())
+    }
+
+    pub(in crate::host) fn acquire(
+        &mut self,
+        task: &PageOpenTask,
+        transition_webview: Option<Entity>,
+        url: &str,
+        title: &str,
+        pool_task: Option<Entity>,
+        commands: &mut Commands,
+    ) -> Entity {
+        if let Some(webview) = transition_webview {
+            let handoff = self.new_handoff(Vec::new(), task.id);
+            if let Ok(mut existing) = self.handoffs.get_mut(webview) {
+                existing.navigation = handoff.navigation;
+                existing.navigation_started = false;
+                existing.started_at = handoff.started_at;
+            }
+            return webview;
+        }
+        let previous: Vec<Entity> = self
+            .children
+            .get(task.stack)
+            .map(|children| children.iter().collect())
+            .unwrap_or_default();
+        for surface in &previous {
+            commands.entity(*surface).try_insert(SurfaceBlocked);
+        }
+        let handoff = self.new_handoff(previous, task.id);
+        if let Some(task_entity) = pool_task
+            && let Some(view) = self.renderer_pool.take(url, task_entity)
+        {
+            commands
+                .entity(view)
+                .insert((handoff, ChildOf(task.stack), Visibility::Hidden));
+            return view;
+        }
+        commands
+            .spawn((
+                HostedPageBundle::new(url, title),
+                handoff,
+                ChildOf(task.stack),
+            ))
+            .insert(Visibility::Hidden)
+            .id()
+    }
+
+    pub(in crate::host) fn open_session_view(
+        &mut self,
+        task: &PageOpenTask,
+        (session, anchor, setup): (Entity, vmux_ecs::ProcessId, bool),
+        (url, title, icon): (String, String, PageIcon),
+        transition_webview: Option<Entity>,
+        commands: &mut Commands,
+    ) {
+        let view = self.acquire(task, transition_webview, &url, &title, None, commands);
+        let metadata = PageMetadata {
+            url,
+            title,
+            bg_color: None,
+            icon,
+        };
+        let mut entity = commands.entity(view);
+        entity
+            .insert((metadata, SessionView, anchor))
+            .remove::<SessionManagerView>();
+        if setup {
+            entity.insert(SetupView);
+        } else {
+            entity.remove::<SetupView>();
+            commands.entity(task.stack).remove::<SetupTarget>();
+        }
+        commands
+            .entity(task.stack)
+            .insert(EntityTarget::<Session>::new(session));
     }
 }
 
 #[cfg(test)]
 mod tests {
+    use std::time::Duration;
+
     use bevy_ecs::system::RunSystemOnce;
 
     use super::*;
 
     #[test]
-    fn deferred_attachment_owns_the_initial_prompt() {
-        let mut world = World::new();
-        world.insert_resource(AgentSettings::default());
-        world.insert_resource(Time::<()>::default());
-        let attachment = AgentAttachment {
-            path: "/tmp/image.png".into(),
-            name: "image.png".into(),
-            mime_type: "image/png".into(),
-            size: 3,
-        };
-        let stack = world
-            .spawn((
-                PendingPrompt("prompt".into()),
-                PendingPromptAttachments(vec![attachment.clone()]),
-            ))
-            .id();
-        let expected_attachment = attachment.clone();
-
-        let deferred = world
-            .run_system_once(move |mut opener: PageOpener| {
-                opener.defer_initial_prompt(stack, Some("prompt".into()), vec![attachment.clone()])
-            })
-            .unwrap();
-
-        assert_eq!(deferred.text.as_deref(), Some("prompt"));
-        assert_eq!(deferred.attachments, vec![expected_attachment]);
-        assert!(world.get::<PendingPrompt>(stack).is_none());
-        assert!(world.get::<PendingPromptAttachments>(stack).is_none());
-    }
-
-    #[test]
     fn cold_session_handoff_times_out_if_the_page_never_paints() {
         let mut world = World::new();
-        world.insert_resource(AgentSettings::default());
         world.insert_resource(Time::<()>::default());
         let navigation = vmux_ecs::PageOpenId::new();
 
         let handoff = world
-            .run_system_once(move |opener: PageOpener| opener.new_handoff(Vec::new(), navigation))
+            .run_system_once(move |surfaces: PageSurfaceOpener| {
+                surfaces.new_handoff(Vec::new(), navigation)
+            })
             .unwrap();
 
         let now = world.resource::<Time>().elapsed();
         assert!(
-            now + std::time::Duration::from_secs(10)
+            now + Duration::from_secs(10)
                 >= handoff.started_at.saturating_add(SurfaceHandoff::TIMEOUT)
         );
     }

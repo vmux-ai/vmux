@@ -116,16 +116,32 @@ pub(super) struct CatalogBinding {
 }
 
 #[derive(SystemParam)]
-pub(super) struct CatalogWitness<'w, 's> {
+pub(super) struct CatalogContext<'w, 's> {
     pub(super) installed: Query<'w, 's, &'static Checked, With<InstalledAgent>>,
     pub(super) profiles: Query<'w, 's, ActiveProfileQuery>,
+    connected: Query<'w, 's, (), With<ServiceConnected>>,
+    clock: Option<Res<'w, Clock>>,
 }
 
-impl CatalogWitness<'_, '_> {
+impl CatalogContext<'_, '_> {
     pub(super) fn accepts(&self, binding: &CatalogBinding, source: &Checked) -> bool {
         self.profiles.single().ok().is_some_and(|profile| {
             profile.entity == source.profile && profile.directories.0.agents() == source.path
         }) && self.installed.get(binding.agent).ok() == Some(source)
+    }
+
+    pub(super) fn online(&self) -> bool {
+        !self.connected.is_empty()
+    }
+
+    pub(super) fn clock(&self) -> Option<&Clock> {
+        self.clock.as_deref()
+    }
+
+    pub(super) fn now(&self) -> Instant {
+        self.clock
+            .as_deref()
+            .map_or_else(Instant::now, |clock| clock.now())
     }
 }
 
@@ -318,8 +334,7 @@ fn fail_unavailable(
 }
 
 fn cancel(
-    witness: CatalogWitness,
-    connected: Query<(), With<ServiceConnected>>,
+    context: CatalogContext,
     mut state: Single<&mut CatalogControl>,
     mut requests: MessageWriter<ServiceRequest>,
     sources: Query<(Option<&EntityTarget<CatalogRead>>, Has<RetiringCatalog>), With<CatalogSource>>,
@@ -335,13 +350,10 @@ fn cancel(
         ),
         With<AcpCatalogRead>,
     >,
-    clock: Option<Res<Clock>>,
     mut commands: Commands,
 ) {
-    let now = clock
-        .as_deref()
-        .map_or_else(Instant::now, |clock| clock.now());
-    let online = !connected.is_empty();
+    let now = context.now();
+    let online = context.online();
     for (entity, parent, read, status, started, binding, has_deadline) in &operations {
         if !matches!(
             status,
@@ -354,11 +366,11 @@ fn cancel(
         let retiring = sources
             .get(parent.parent())
             .is_ok_and(|(_, retiring)| retiring);
-        let revoked = binding.is_some_and(|(binding, source)| !witness.accepts(binding, source));
+        let revoked = binding.is_some_and(|(binding, source)| !context.accepts(binding, source));
         if state.active && online && !timeout && !retiring && !revoked {
             if let Some(elapsed) = elapsed
                 && !has_deadline
-                && let Some(clock) = clock.as_deref()
+                && let Some(clock) = context.clock()
             {
                 commands
                     .entity(entity)

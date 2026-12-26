@@ -211,25 +211,19 @@ fn collect_claims(
         ),
         With<ClaimIo>,
     >,
-    live: Live,
-    mut commands: Commands,
+    mut live: Live,
 ) {
     for (entity, mut output, joined, accepted, target, lease, store, loan) in &mut native {
         let claimed = match JoinedResult::from((&mut *output, joined)).0 {
             Ok(claimed) => claimed,
             Err(_) => {
-                if let Some(target) = live.matching(entity, accepted, target) {
-                    commands
-                        .entity(target)
-                        .remove::<Waiting>()
-                        .insert(Response(SharedResponse::Failed(SharedFailure::NoDesktop)));
-                }
-                commands.entity(entity).despawn();
+                live.fail_stale(entity, accepted, target);
+                live.commands.entity(entity).despawn();
                 continue;
             }
         };
         if let Some(target) = live.accepts(entity, accepted, target) {
-            let mut target = commands.entity(target);
+            let mut target = live.commands.entity(target);
             target.remove::<Waiting>().remove::<NeedsClaim>();
             if claimed {
                 target.insert((lease.clone(), store.clone()));
@@ -240,17 +234,18 @@ fn collect_claims(
             let target = live.matching(entity, accepted, target);
             let store = store.0.clone();
             let id = lease.id.clone();
-            let release = commands
+            let release = live
+                .commands
                 .spawn(Output::spawn(loan, accepted.clone(), async move {
                     store.release(id).await
                 }))
                 .id();
-            commands.entity(release).insert(ReleaseIo);
+            live.commands.entity(release).insert(ReleaseIo);
             if let Some(target) = target {
-                commands
+                live.commands
                     .entity(release)
                     .insert(OperationTarget::new(target));
-                commands
+                live.commands
                     .entity(target)
                     .remove::<(ClaimLease, Operations)>()
                     .insert((
@@ -258,13 +253,10 @@ fn collect_claims(
                         Response(SharedResponse::Failed(SharedFailure::NoDesktop)),
                     ));
             }
-        } else if let Some(target) = live.matching(entity, accepted, target) {
-            commands
-                .entity(target)
-                .remove::<Waiting>()
-                .insert(Response(SharedResponse::Failed(SharedFailure::NoDesktop)));
+        } else {
+            live.fail_stale(entity, accepted, target);
         }
-        commands.entity(entity).despawn();
+        live.commands.entity(entity).despawn();
     }
 }
 
@@ -282,8 +274,7 @@ fn collect_broker(
         ),
         With<BrokerIo>,
     >,
-    live: Live,
-    mut commands: Commands,
+    mut live: Live,
 ) {
     for (entity, mut output, joined, accepted, target, lease, store, loan) in &mut native {
         let response = match JoinedResult::from((&mut *output, joined)).0 {
@@ -296,7 +287,7 @@ fn collect_broker(
             _ => SharedResponse::Failed(SharedFailure::NoDesktop),
         };
         if let Some(target) = live.accepts(entity, accepted, target) {
-            commands
+            live.commands
                 .entity(target)
                 .remove::<Waiting>()
                 .insert(Response(response));
@@ -308,17 +299,18 @@ fn collect_broker(
             {
                 let store = store.0.clone();
                 let id = lease.id.clone();
-                let release = commands
+                let release = live
+                    .commands
                     .spawn(Output::spawn(loan, accepted.clone(), async move {
                         store.release(id).await
                     }))
                     .id();
-                commands.entity(release).insert(ReleaseIo);
+                live.commands.entity(release).insert(ReleaseIo);
                 if let Some(target) = target {
-                    commands
+                    live.commands
                         .entity(release)
                         .insert(OperationTarget::new(target));
-                    commands
+                    live.commands
                         .entity(target)
                         .remove::<(ClaimLease, Operations)>()
                         .insert((
@@ -327,14 +319,14 @@ fn collect_broker(
                         ));
                 }
             } else if let Some(target) = target {
-                commands
+                live.commands
                     .entity(target)
                     .remove::<Waiting>()
                     .remove::<(ClaimLease, Operations)>()
                     .insert(Response(SharedResponse::Failed(SharedFailure::NoDesktop)));
             }
         }
-        commands.entity(entity).despawn();
+        live.commands.entity(entity).despawn();
     }
 }
 
@@ -392,18 +384,17 @@ fn collect_release(
         ),
         With<ReleaseIo>,
     >,
-    live: Live,
-    mut commands: Commands,
+    mut live: Live,
 ) {
     for (entity, mut output, joined, accepted, target) in &mut native {
         let result = JoinedResult::from((&mut *output, joined)).0;
         if let Some(target) = live.matching(entity, accepted, target) {
-            let mut target = commands.entity(target);
+            let mut target = live.commands.entity(target);
             target.remove::<Waiting>();
             if result.is_err() {
                 target.insert(Response(SharedResponse::Failed(SharedFailure::Internal)));
             }
         }
-        commands.entity(entity).despawn();
+        live.commands.entity(entity).despawn();
     }
 }

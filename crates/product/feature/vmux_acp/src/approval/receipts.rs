@@ -1,6 +1,5 @@
 use bevy_app::{App, Plugin as BevyPlugin};
 use bevy_ecs::prelude::*;
-use bevy_ecs::system::SystemParam;
 use vmux_ecs::session::{AgentId, Session};
 use vmux_ecs::{Active, BaseRevision, Cwd, EntityTarget, OperationError, OperationState, Revision};
 
@@ -287,50 +286,32 @@ fn apply(
     }
 }
 
-#[derive(SystemParam)]
-struct Acknowledgments<'w, 's> {
-    revisions: Query<'w, 's, &'static Revision>,
-    versions: ParamSet<
-        'w,
-        's,
-        (
-            Query<'w, 's, (&'static EntityTarget<File>, &'static BaseRevision)>,
-            Query<'w, 's, &'static mut BaseRevision>,
-        ),
-    >,
-}
-
-impl Acknowledgments<'_, '_> {
-    fn accepts(&mut self, operation: Entity, file: Entity, revision: u64) -> bool {
-        self.versions
-            .p0()
-            .get(operation)
-            .is_ok_and(|(target, base)| {
-                vmux_ecs::EntityTargetOps(*target).entity() == file && base.0 == revision
-            })
-            && self
-                .revisions
-                .get(file)
-                .is_ok_and(|current| revision <= current.0)
-    }
-}
-
 fn saved(
     mut receipt: On<Saved>,
-    mut files: Query<&mut File>,
-    mut acknowledgments: Acknowledgments,
+    mut files: Query<(&mut File, &Revision)>,
+    mut versions: ParamSet<(
+        Query<(&EntityTarget<File>, &BaseRevision)>,
+        Query<&mut BaseRevision>,
+    )>,
     rules: Query<(Entity, &ChildOf, &Revision), (With<Grant>, With<Explicit>)>,
     parents: Query<&ChildOf>,
     mut commands: Commands,
 ) {
     let receipt = receipt.event_mut();
-    if !acknowledgments.accepts(receipt.operation, receipt.file, receipt.revision) {
+    let accepted = versions
+        .p0()
+        .get(receipt.operation)
+        .is_ok_and(|(target, base)| {
+            vmux_ecs::EntityTargetOps(*target).entity() == receipt.file
+                && base.0 == receipt.revision
+        });
+    if !accepted {
         return;
     }
-    let Ok(mut file) = files.get_mut(receipt.file) else {
+    let Ok((mut file, current_revision)) = files.get_mut(receipt.file) else {
         return;
     };
-    if file.write != Some(receipt.operation) {
+    if receipt.revision > current_revision.0 || file.write != Some(receipt.operation) {
         return;
     }
     file.write = None;
@@ -338,7 +319,7 @@ fn saved(
         Ok(()) => {
             file.fingerprint = receipt.fingerprint;
             file.write_failed = false;
-            if let Ok(mut persisted) = acknowledgments.versions.p1().get_mut(receipt.file) {
+            if let Ok(mut persisted) = versions.p1().get_mut(receipt.file) {
                 persisted.0 = receipt.revision;
             }
             commands
