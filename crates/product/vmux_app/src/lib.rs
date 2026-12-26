@@ -124,7 +124,7 @@ mod knowledge_page;
 mod projects_page;
 #[cfg(feature = "menu")]
 pub mod menu {
-    pub use vmux_macro::app_menu as menu;
+    pub use vmux_macro::menu;
     #[cfg(feature = "menu-native")]
     pub use vmux_menu::NativeMenuPlugin;
     pub use vmux_menu::{

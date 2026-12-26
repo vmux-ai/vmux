@@ -662,8 +662,6 @@ impl Inventory {
                         matches!(
                             attr.key.as_str(),
                             "crates/sdk/vmux_macro/src/lib.rs||fn:store"
-                                | "crates/sdk/vmux_macro/src/lib.rs||fn:ecs_store"
-                                | "crates/sdk/vmux_macro/src/lib.rs||fn:sdk_store"
                                 | "crates/sdk/vmux_macro/src/lib.rs||fn:types"
                         ) && attr.reference_paths.contains("proc_macro_attribute")
                     })

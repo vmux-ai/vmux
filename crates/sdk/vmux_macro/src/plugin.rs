@@ -11,6 +11,7 @@ pub(crate) struct PluginPaths {
 }
 
 impl PluginPaths {
+    #[cfg(test)]
     pub(crate) fn direct() -> Self {
         Self {
             app: syn::parse_quote!(::bevy_app),
@@ -18,11 +19,8 @@ impl PluginPaths {
         }
     }
 
-    pub(crate) fn sdk() -> Self {
-        Self {
-            app: syn::parse_quote!(::vmux_sdk::bevy::app),
-            ecs: syn::parse_quote!(::vmux_sdk::ecs),
-        }
+    pub(crate) fn new(app: Path, ecs: Path) -> Self {
+        Self { app, ecs }
     }
 }
 
