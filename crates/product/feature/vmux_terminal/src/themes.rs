@@ -48,5 +48,5 @@ pub(crate) struct TerminalColorSchemesManifest {
     pub(crate) terminal_color_schemes: Vec<TerminalColorSchemeRon>,
 }
 
-#[derive(Clone, Debug, Default, Resource)]
+#[derive(Clone, Debug, Default, Component)]
 pub struct TerminalColorSchemes(pub Vec<TerminalColorScheme>);

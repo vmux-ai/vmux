@@ -57,8 +57,7 @@ impl Plugin for ContainerPlugin {
         if !app.world().contains_resource::<ContainerEnvConfig>() {
             app.insert_resource(ContainerEnvConfig::from(ProcessContainerEnv));
         }
-        app.init_resource::<Source>()
-            .add_plugins(FeaturePlugin::new(crate::Feature::MANIFEST))
+        app.add_plugins(FeaturePlugin::new(crate::Feature::MANIFEST))
             .add_plugins((
                 vmux_ecs::page::PageManifestPlugin::new(Self::manifest())
                     .hosted(HostedPage::page(Self::url(), "VM")),
@@ -94,6 +93,16 @@ impl Plugin for ContainerPlugin {
         ))
         .add_systems(Startup, spawn)
         .add_systems(Update, project.in_set(ContainerSet::Project));
+        if app
+            .world_mut()
+            .query::<&Source>()
+            .iter(app.world())
+            .next()
+            .is_none()
+        {
+            app.world_mut()
+                .spawn((Name::new("Container settings source"), Source::default()));
+        }
     }
 }
 
@@ -141,7 +150,7 @@ struct LastError {
 #[derive(Component, Default)]
 struct ConfigurationRevision(u64);
 
-#[derive(Resource)]
+#[derive(Component)]
 struct Source(PathBuf);
 
 impl Default for Source {
@@ -155,7 +164,7 @@ impl Default for Source {
 }
 
 fn spawn(
-    source: Res<Source>,
+    source: Single<&Source>,
     env_config: Res<ContainerEnvConfig>,
     clock: Option<Res<vmux_ecs::time::Clock>>,
     mut commands: Commands,

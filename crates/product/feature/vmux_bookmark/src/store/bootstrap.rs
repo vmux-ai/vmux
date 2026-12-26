@@ -46,7 +46,7 @@ pub(super) struct BookmarkSeed<'w, 's> {
     pub(super) folders:
         Query<'w, 's, (Entity, &'static Name, Option<&'static SmartBookmarkFolder>), With<Folder>>,
     pub(super) orders: Query<'w, 's, &'static BookmarkOrder, BookmarkFilter>,
-    pub(super) offered: ResMut<'w, OfferedBookmarkDefaults>,
+    pub(super) offered: Single<'w, 's, &'static mut OfferedBookmarkDefaults>,
     pub(super) auto: Single<'w, 's, (Entity, &'static mut State), With<AutoSave<BookmarkStore>>>,
     pub(super) commands: Commands<'w, 's>,
 }

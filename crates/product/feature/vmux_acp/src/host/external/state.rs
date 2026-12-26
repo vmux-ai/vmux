@@ -17,7 +17,7 @@ use super::archive;
 use super::conversation;
 use super::watch_state::{ConversationWatch, SourceChange, SourceChanges};
 
-#[derive(Resource)]
+#[derive(Component)]
 pub(super) struct ActivationDirty(pub(super) bool);
 
 impl Default for ActivationDirty {
@@ -127,7 +127,7 @@ pub(super) struct ConversationReadReady {
     pub(super) complete: bool,
 }
 
-#[derive(Resource, Clone, Default)]
+#[derive(Component, Clone, Default)]
 pub(super) struct NativeReaders(pub(super) Arc<Mutex<Option<conversation::ProcessReader>>>);
 
 #[derive(Component)]

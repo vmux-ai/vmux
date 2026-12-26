@@ -31,8 +31,8 @@ fn unsupported_icons_do_not_prevent_saved_bookmarks_from_loading() {
     let path = directory.write_file("bookmarks.ron", body).unwrap();
     let mut app = store_app();
     app.add_plugins(SchemaPlugin::<BookmarkStore>::default())
-        .insert_resource(OfferedBookmarkDefaults::default())
         .add_observer(load_on::<LoadWorld<BookmarkFilter>>);
+    app.world_mut().spawn(OfferedBookmarkDefaults::default());
     let load = BookmarkFile(&path).load().unwrap();
     app.world_mut().commands().trigger_load(load);
     TestDriver(&mut app).update_n(2);
@@ -104,11 +104,11 @@ fn save_then_load_round_trips_bookmarks_and_excludes_save_entities() {
     let mut save_app = store_app();
     save_app
         .add_plugins(SchemaPlugin::<BookmarkStore>::default())
-        .insert_resource(OfferedBookmarkDefaults {
-            urls: vec!["vmux://start/".into()],
-            ..Default::default()
-        })
         .add_observer(save_on::<SaveWorld<BookmarkFilter>>);
+    save_app.world_mut().spawn(OfferedBookmarkDefaults {
+        urls: vec!["vmux://start/".into()],
+        ..Default::default()
+    });
     save_app.world_mut().spawn((
         Folder,
         Uuid("f1".into()),
@@ -135,7 +135,6 @@ fn save_then_load_round_trips_bookmarks_and_excludes_save_entities() {
         move |mut c: Commands, types: Res<Types<BookmarkStore>>| {
             let mut s = SaveWorld::<BookmarkFilter>::into_file(p.clone());
             s.components = types.filter.clone();
-            s.resources = types.filter.clone();
             c.trigger_save(s);
         },
     );
@@ -150,8 +149,10 @@ fn save_then_load_round_trips_bookmarks_and_excludes_save_entities() {
     load_app
         .add_plugins(SchemaPlugin::<BookmarkStore>::default())
         .init_resource::<BookmarkDefaults>()
-        .init_resource::<OfferedBookmarkDefaults>()
         .add_observer(load_on::<LoadWorld<BookmarkFilter>>);
+    load_app
+        .world_mut()
+        .spawn(OfferedBookmarkDefaults::default());
     let p2 = path.clone();
     load_app.add_systems(Update, move |mut c: Commands| {
         c.trigger_load(LoadWorld::<BookmarkFilter>::from_file(p2.clone()));
@@ -181,17 +182,13 @@ fn save_then_load_round_trips_bookmarks_and_excludes_save_entities() {
         .iter(load_app.world())
         .any(|name| name.as_str() == "excluded-save-entity");
     assert!(!excluded, "Save-only entity excluded");
-    assert_eq!(
-        load_app.world().resource::<OfferedBookmarkDefaults>().urls,
-        ["vmux://start/"]
-    );
-    assert!(
-        load_app
-            .world()
-            .resource::<OfferedBookmarkDefaults>()
-            .folders
-            .is_empty()
-    );
+    let offered = load_app
+        .world_mut()
+        .query::<&OfferedBookmarkDefaults>()
+        .single(load_app.world())
+        .unwrap();
+    assert_eq!(offered.urls, ["vmux://start/"]);
+    assert!(offered.folders.is_empty());
 }
 
 #[test]
@@ -224,8 +221,8 @@ fn an_unavailable_icon_does_not_hide_other_bookmarks_or_rewrite_the_source() {
     let mut app = store_app();
     app.add_plugins(SchemaPlugin::<BookmarkStore>::default())
         .init_resource::<BookmarkDefaults>()
-        .init_resource::<OfferedBookmarkDefaults>()
         .add_observer(load_on::<LoadWorld<BookmarkFilter>>);
+    app.world_mut().spawn(OfferedBookmarkDefaults::default());
     let load = BookmarkFile(&path).load().unwrap();
     app.world_mut().commands().trigger_load(load);
     app.update();
@@ -255,13 +252,13 @@ fn migration_preserves_distinct_existing_vm_and_containers_pins() {
         folders: Vec::new(),
     };
     let mut app = store_app();
+    app.world_mut().spawn(OfferedBookmarkDefaults {
+        urls: vec!["vmux://vm/".into(), "vmux://vm/docker/containers".into()],
+        pin_order_revision: 5,
+        ..Default::default()
+    });
     app.add_plugins(BookmarkStorePlugin)
-        .insert_resource(defaults)
-        .insert_resource(OfferedBookmarkDefaults {
-            urls: vec!["vmux://vm/".into(), "vmux://vm/docker/containers".into()],
-            pin_order_revision: 5,
-            ..Default::default()
-        });
+        .insert_resource(defaults);
     app.world_mut().spawn(AutoSave::<BookmarkStore>::default());
     for (order, url) in ["vmux://vm/", "vmux://vm/docker/containers"]
         .into_iter()
@@ -280,8 +277,10 @@ fn migration_preserves_distinct_existing_vm_and_containers_pins() {
     app.world_mut().trigger(SeedBookmarkDefaults);
     app.world_mut().flush();
     assert_eq!(
-        app.world()
-            .resource::<OfferedBookmarkDefaults>()
+        app.world_mut()
+            .query::<&OfferedBookmarkDefaults>()
+            .single(app.world())
+            .unwrap()
             .vm_root_revision,
         1
     );
@@ -302,13 +301,13 @@ fn legacy_container_pin_moves_after_simulator_without_reordering_other_pins() {
         folders: Vec::new(),
     };
     let mut app = store_app();
+    app.world_mut().spawn(OfferedBookmarkDefaults {
+        urls: vec!["vmux://simulator/".into(), "vmux://containers/".into()],
+        pin_order_revision: 4,
+        ..Default::default()
+    });
     app.add_plugins(BookmarkStorePlugin)
-        .insert_resource(defaults)
-        .insert_resource(OfferedBookmarkDefaults {
-            urls: vec!["vmux://simulator/".into(), "vmux://containers/".into()],
-            pin_order_revision: 4,
-            ..Default::default()
-        });
+        .insert_resource(defaults);
     app.world_mut().spawn(AutoSave::<BookmarkStore>::default());
     let mut container = Entity::PLACEHOLDER;
     for (order, url) in [
@@ -366,7 +365,11 @@ fn legacy_container_pin_moves_after_simulator_without_reordering_other_pins() {
     assert_eq!(app.world().get::<BookmarkOrder>(container).unwrap().0, 10);
     app.world_mut().despawn(container);
     {
-        let mut offered = app.world_mut().resource_mut::<OfferedBookmarkDefaults>();
+        let mut offered = app
+            .world_mut()
+            .query::<&mut OfferedBookmarkDefaults>()
+            .single_mut(app.world_mut())
+            .unwrap();
         offered.pin_order_revision = 4;
         offered.vm_root_revision = 0;
         offered.urls = vec!["vmux://simulator/".into(), "vmux://containers/".into()];
@@ -392,13 +395,13 @@ fn new_folders_follow_root_bookmarks_after_vm_pin_migration() {
         }],
     };
     let mut app = store_app();
+    app.world_mut().spawn(OfferedBookmarkDefaults {
+        urls: vec!["vmux://simulator/".into()],
+        pin_order_revision: 4,
+        ..Default::default()
+    });
     app.add_plugins(BookmarkStorePlugin)
-        .insert_resource(defaults)
-        .insert_resource(OfferedBookmarkDefaults {
-            urls: vec!["vmux://simulator/".into()],
-            pin_order_revision: 4,
-            ..Default::default()
-        });
+        .insert_resource(defaults);
     app.world_mut().spawn(AutoSave::<BookmarkStore>::default());
     app.world_mut().spawn((
         Pin,
@@ -495,9 +498,11 @@ fn existing_bookmark_store_receives_missing_defaults() {
             bootstrap::BookmarkBootstrapPlugin,
         ))
         .insert_resource(defaults)
-        .init_resource::<OfferedBookmarkDefaults>()
         .add_observer(load_on::<LoadWorld<BookmarkFilter>>)
         .add_observer(seed_defaults);
+    load_app
+        .world_mut()
+        .spawn(OfferedBookmarkDefaults::default());
     load_app
         .world_mut()
         .commands()
@@ -523,7 +528,12 @@ fn existing_bookmark_store_receives_missing_defaults() {
         ]
     );
     assert_eq!(
-        load_app.world().resource::<OfferedBookmarkDefaults>().urls,
+        load_app
+            .world_mut()
+            .query::<&OfferedBookmarkDefaults>()
+            .single(load_app.world())
+            .unwrap()
+            .urls,
         ["vmux://start/", "vmux://terminal/"]
     );
     let mut folders = load_app
@@ -536,8 +546,10 @@ fn existing_bookmark_store_receives_missing_defaults() {
     assert_eq!(folders, ["Knowledge", "Projects"]);
     assert_eq!(
         load_app
-            .world()
-            .resource::<OfferedBookmarkDefaults>()
+            .world_mut()
+            .query::<&OfferedBookmarkDefaults>()
+            .single(load_app.world())
+            .unwrap()
             .folders,
         ["Projects", "Knowledge"]
     );
@@ -589,10 +601,10 @@ fn failed_bookmark_deserialization_recovers_store_to_ready_on_post_startup() {
         AutoSavePlugin::<BookmarkStore>::default(),
     ))
     .init_resource::<BookmarkDefaults>()
-    .init_resource::<OfferedBookmarkDefaults>()
     .add_observer(load_on::<LoadWorld<BookmarkFilter>>)
     .add_observer(seed_defaults)
     .add_systems(PostStartup, recover_failed_load);
+    app.world_mut().spawn(OfferedBookmarkDefaults::default());
 
     let store = app
         .world_mut()
@@ -645,8 +657,8 @@ fn startup_load_seeds_default_bookmarks_in_test_mode_without_writing_to_disk() {
         bootstrap::BookmarkBootstrapPlugin,
     ))
     .insert_resource(defaults)
-    .init_resource::<OfferedBookmarkDefaults>()
     .add_systems(Startup, load_bookmarks_on_startup);
+    app.world_mut().spawn(OfferedBookmarkDefaults::default());
 
     let store = app
         .world_mut()
@@ -670,4 +682,60 @@ fn startup_load_seeds_default_bookmarks_in_test_mode_without_writing_to_disk() {
     assert!(urls.iter().any(|url| url == "vmux://start/"));
     assert!(urls.iter().any(|url| url == "vmux://knowledge/"));
     assert!(!path.exists());
+}
+
+#[test]
+fn legacy_resource_offered_defaults_migrates_to_component_entity_on_load() {
+    let directory = TestTempDir::new("vmux-bm-legacy-offered").unwrap();
+    let body = r#"(
+        resources: {
+            "vmux_desktop::bookmark_persistence::OfferedBookmarkDefaults": (
+                urls: ["vmux://start/", "https://example.test/?q=\"quoted\"}"],
+                pin_order_revision: 5,
+                vm_root_revision: 1,
+                folders: ["Projects"],
+                folder_bookmarks: [],
+            ),
+        },
+        entities: {
+            1: (components: {
+                "vmux_ecs::Pin": (),
+                "vmux_ecs::Uuid": ("p1"),
+                "vmux_ecs::BookmarkOrder": (0),
+                "vmux_header::system::PageMetadata": (
+                    title: "Start",
+                    url: "vmux://start/",
+                    icon: None,
+                    bg_color: None,
+                ),
+            }),
+        },
+    )"#;
+    let path = directory.write_file("bookmarks.ron", body).unwrap();
+    let mut app = store_app();
+    app.add_plugins(SchemaPlugin::<BookmarkStore>::default())
+        .add_observer(load_on::<LoadWorld<BookmarkFilter>>);
+    let load = BookmarkFile(&path).load().unwrap();
+    app.world_mut().commands().trigger_load(load);
+    TestDriver(&mut app).update_n(2);
+    let offered = app
+        .world_mut()
+        .query::<&OfferedBookmarkDefaults>()
+        .single(app.world())
+        .unwrap();
+    assert_eq!(
+        offered.urls,
+        ["vmux://start/", "https://example.test/?q=\"quoted\"}"]
+    );
+    assert_eq!(offered.pin_order_revision, 5);
+    assert_eq!(offered.vm_root_revision, 1);
+    assert_eq!(offered.folders, ["Projects"]);
+    assert_eq!(
+        app.world_mut()
+            .query_filtered::<&Uuid, With<Pin>>()
+            .single(app.world())
+            .unwrap()
+            .0,
+        "p1"
+    );
 }

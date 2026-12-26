@@ -125,7 +125,7 @@ fn font_size(
 #[derive(SystemParam)]
 struct TerminalThemeSources<'w, 's> {
     settings: Res<'w, TerminalSettings>,
-    schemes: Option<Res<'w, TerminalColorSchemes>>,
+    schemes: Option<Single<'w, 's, &'static TerminalColorSchemes>>,
     appearance: Option<Single<'w, 's, &'static vmux_ecs::ResolvedColorScheme>>,
 }
 

@@ -17,17 +17,28 @@ pub struct TerminalSettingsPlugin;
 impl Plugin for TerminalSettingsPlugin {
     fn build(&self, app: &mut App) {
         app.add_plugins(SettingsSectionPlugin::<TerminalSettings>::default())
-            .init_resource::<TerminalColorSchemes>()
             .init_resource::<vmux_ecs::GlobalStartupDir>()
             .add_systems(Startup, load_color_schemes)
             .add_systems(Startup, sync_contracts.after(LayoutStartupSet::Window))
             .add_systems(Update, (sync_contracts, sync_close_confirmation));
+        if app
+            .world_mut()
+            .query::<&TerminalColorSchemes>()
+            .iter(app.world())
+            .next()
+            .is_none()
+        {
+            app.world_mut().spawn((
+                Name::new("Terminal color schemes"),
+                TerminalColorSchemes::default(),
+            ));
+        }
     }
 }
 
 fn load_color_schemes(
     manifests: Query<(Option<&Name>, &FeatureManifest)>,
-    mut schemes: ResMut<TerminalColorSchemes>,
+    mut schemes: Single<&mut TerminalColorSchemes>,
 ) {
     let mut manifests = manifests.iter().collect::<Vec<_>>();
     manifests.sort_by(|left, right| {
@@ -447,7 +458,11 @@ mod tests {
             TerminalSettingsPlugin,
         ));
         app.update();
-        let schemes = app.world().resource::<TerminalColorSchemes>();
+        let schemes = app
+            .world_mut()
+            .query::<&TerminalColorSchemes>()
+            .single(app.world())
+            .unwrap();
         assert!(
             schemes.0.len() >= 10,
             "expected built-in terminal color schemes from vmux_terminal/src/vmux.ron, found {}",

@@ -52,8 +52,6 @@ impl bevy_app::prelude::Plugin for ExternalPlugin {
             watch::WatchPlugin,
             scan::ScanPlugin,
         ))
-        .init_resource::<NativeReaders>()
-        .init_resource::<ActivationDirty>()
         .add_message::<ToolInventoryChanged>()
         .add_message::<ProviderConversationChanged>()
         .add_message::<vmux_ecs::session::OperationReceived>()
@@ -98,6 +96,30 @@ impl bevy_app::prelude::Plugin for ExternalPlugin {
             Update,
             request_changed_conversations.in_set(ExternalPhase::RequestChanged),
         );
+        if app
+            .world_mut()
+            .query::<&NativeReaders>()
+            .iter(app.world())
+            .next()
+            .is_none()
+        {
+            app.world_mut().spawn((
+                Name::new("External native readers"),
+                NativeReaders::default(),
+            ));
+        }
+        if app
+            .world_mut()
+            .query::<&ActivationDirty>()
+            .iter(app.world())
+            .next()
+            .is_none()
+        {
+            app.world_mut().spawn((
+                Name::new("External activation state"),
+                ActivationDirty::default(),
+            ));
+        }
     }
 }
 
