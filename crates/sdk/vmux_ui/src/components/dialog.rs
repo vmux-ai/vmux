@@ -1,4 +1,5 @@
 use crate::components::button::{Button, ButtonSize, ButtonVariant};
+pub use crate::components::confirm_dialog::ConfirmDialog;
 use crate::components::input::Input;
 use crate::components::motion::use_presence;
 use crate::components::popup::Dismissal;
@@ -253,73 +254,6 @@ pub fn PromptDialog(
                         disabled: submit_disabled,
                         onclick: move |_| on_submit.call(()),
                         "{submit_text}"
-                    }
-                }
-            }
-        }
-    }
-}
-
-#[component]
-pub fn ConfirmDialog(
-    open: bool,
-    title: String,
-    #[props(default)] description: String,
-    #[props(default)] description_class: String,
-    #[props(default)] confirm_label: String,
-    #[props(default)] cancel_label: String,
-    #[props(default = true)] destructive: bool,
-    #[props(default = ButtonSize::Xs)] button_size: ButtonSize,
-    #[props(default = ButtonVariant::Ghost)] cancel_variant: ButtonVariant,
-    #[props(default = "max-w-[360px] p-4".to_string())] content_class: String,
-    #[props(default = rsx! {})] children: Element,
-    on_confirm: EventHandler<()>,
-    on_dismiss: EventHandler<()>,
-) -> Element {
-    if !open {
-        return rsx! {};
-    }
-    let cancel_text = if cancel_label.is_empty() {
-        translate("common-cancel")
-    } else {
-        cancel_label
-    };
-    let confirm_text = if confirm_label.is_empty() {
-        translate("common-delete")
-    } else {
-        confirm_label
-    };
-    let confirm_variant = if destructive {
-        ButtonVariant::Destructive
-    } else {
-        ButtonVariant::Primary
-    };
-    rsx! {
-        DialogRoot {
-            open: true,
-            on_open_change: Callback::new(move |next: bool| {
-                if !next {
-                    on_dismiss.call(());
-                }
-            }),
-            DialogContent { class: content_class,
-                DialogTitle { "{title}" }
-                if !description.is_empty() {
-                    DialogDescription { class: description_class, "{description}" }
-                }
-                {children}
-                div { class: "flex justify-end gap-2",
-                    Button {
-                        size: button_size,
-                        variant: cancel_variant,
-                        onclick: move |_| on_dismiss.call(()),
-                        "{cancel_text}"
-                    }
-                    Button {
-                        size: button_size,
-                        variant: confirm_variant,
-                        onclick: move |_| on_confirm.call(()),
-                        "{confirm_text}"
                     }
                 }
             }
