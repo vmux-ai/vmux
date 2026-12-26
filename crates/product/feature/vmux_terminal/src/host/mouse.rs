@@ -1,6 +1,5 @@
 use std::time::{Duration, Instant};
 
-use bevy::ecs::system::SystemParam;
 use bevy::prelude::*;
 use vmux_api::protocol::{ClientMessage, ProcessId};
 use vmux_ecs::service::ServiceRequest;
@@ -17,7 +16,8 @@ pub(super) struct MousePlugin;
 impl Plugin for MousePlugin {
     fn build(&self, app: &mut App) {
         app.add_plugins(UiIpcEventPlugin::<(TermMouseEvent,)>::default())
-            .add_observer(term);
+            .add_observer(term)
+            .add_observer(term_drag);
     }
 }
 
@@ -38,109 +38,8 @@ struct MouseClickRecord {
     count: u8,
 }
 
-#[derive(SystemParam)]
-struct MouseInput<'w> {
-    clock: Option<Res<'w, Clock>>,
-    service_requests: MessageWriter<'w, ServiceRequest>,
-}
-
-impl MouseInput<'_> {
-    const MULTI_CLICK_WINDOW: Duration = Duration::from_millis(300);
-    const MULTI_CLICK_CELL_TOLERANCE: i32 = 1;
-
-    fn press(
-        &mut self,
-        state: &mut TerminalMouseState,
-        process_id: ProcessId,
-        event: &TermMouseEvent,
-        shift: bool,
-    ) {
-        let now = self.clock.as_deref().map(|clock| clock.now());
-        let count = match (now, state.last_click) {
-            (Some(now), Some(previous))
-                if now.duration_since(previous.when) <= Self::MULTI_CLICK_WINDOW
-                    && (previous.col as i32 - event.col as i32).abs()
-                        <= Self::MULTI_CLICK_CELL_TOLERANCE
-                    && (previous.row as i32 - event.row as i32).abs()
-                        <= Self::MULTI_CLICK_CELL_TOLERANCE =>
-            {
-                (previous.count % 3) + 1
-            }
-            _ => 1,
-        };
-        state.last_click = now.map(|when| MouseClickRecord {
-            when,
-            col: event.col,
-            row: event.row,
-            count,
-        });
-        state.drag_active = count == 1;
-        state.drag_visual_active = false;
-        state.last_extend_cell = Some((event.col, event.row));
-        state.pending_anchor = (count == 1 && !shift).then_some((event.col, event.row));
-        let message = match count {
-            1 if shift => ClientMessage::ExtendSelectionTo {
-                process_id,
-                col: event.col,
-                row: event.row,
-            },
-            1 => ClientMessage::SetSelection {
-                process_id,
-                range: None,
-            },
-            2 => ClientMessage::SelectWordAt {
-                process_id,
-                col: event.col,
-                row: event.row,
-            },
-            _ => ClientMessage::SelectLineAt {
-                process_id,
-                row: event.row,
-            },
-        };
-        self.service_requests.write(ServiceRequest(message));
-    }
-
-    fn drag(
-        &mut self,
-        state: &mut TerminalMouseState,
-        process_id: ProcessId,
-        event: &TermMouseEvent,
-        copy_mode: &mut TerminalCopyMode,
-    ) {
-        if state.last_extend_cell == Some((event.col, event.row)) {
-            return;
-        }
-        state.last_extend_cell = Some((event.col, event.row));
-        if let Some((start_col, start_row)) = state.pending_anchor.take() {
-            let enter_copy_mode = !copy_mode.active;
-            state.drag_visual_active = enter_copy_mode;
-            if enter_copy_mode {
-                copy_mode.active = true;
-                self.service_requests
-                    .write(ServiceRequest(ClientMessage::EnterCopyMode { process_id }));
-            }
-            self.service_requests
-                .write(ServiceRequest(ClientMessage::SetSelection {
-                    process_id,
-                    range: Some(TermSelectionRange {
-                        start_col,
-                        start_row,
-                        end_col: event.col,
-                        end_row: event.row,
-                        is_block: false,
-                    }),
-                }));
-            return;
-        }
-        self.service_requests
-            .write(ServiceRequest(ClientMessage::ExtendSelectionTo {
-                process_id,
-                col: event.col,
-                row: event.row,
-            }));
-    }
-}
+const MULTI_CLICK_WINDOW: Duration = Duration::from_millis(300);
+const MULTI_CLICK_CELL_TOLERANCE: i32 = 1;
 
 struct SgrMouse<'a>(&'a TermMouseEvent);
 
@@ -174,7 +73,8 @@ fn term(
         ),
         With<Terminal>,
     >,
-    mut mouse: MouseInput,
+    clock: Option<Res<Clock>>,
+    mut service_requests: MessageWriter<ServiceRequest>,
 ) {
     let entity = trigger.event_target();
     let event = &trigger.payload;
@@ -184,15 +84,13 @@ fn term(
     let process_id = *process_id;
 
     if event.button == 64 || event.button == 65 {
-        mouse
-            .service_requests
-            .write(ServiceRequest(ClientMessage::MouseWheel {
-                process_id,
-                up: event.button == 64,
-                col: event.col,
-                row: event.row,
-                modifiers: event.modifiers,
-            }));
+        service_requests.write(ServiceRequest(ClientMessage::MouseWheel {
+            process_id,
+            up: event.button == 64,
+            col: event.col,
+            row: event.row,
+            modifiers: event.modifiers,
+        }));
         return;
     }
 
@@ -201,40 +99,121 @@ fn term(
         || (selection.drag_active && (event.moving || !event.pressed));
     if !select_mode {
         if mode.mouse_capture {
-            mouse
-                .service_requests
-                .write(ServiceRequest(ClientMessage::ProcessInput {
-                    process_id,
-                    data: Vec::from(SgrMouse(event)),
-                }));
+            service_requests.write(ServiceRequest(ClientMessage::ProcessInput {
+                process_id,
+                data: Vec::from(SgrMouse(event)),
+            }));
         }
         return;
     }
     if event.pressed && !event.moving {
-        mouse.press(
-            &mut selection,
-            process_id,
-            event,
-            shift && !mode.mouse_capture,
-        );
+        let now = clock.as_deref().map(|clock| clock.now());
+        let shift_select = shift && !mode.mouse_capture;
+        let count = match (now, selection.last_click) {
+            (Some(now), Some(previous))
+                if now.duration_since(previous.when) <= MULTI_CLICK_WINDOW
+                    && (previous.col as i32 - event.col as i32).abs()
+                        <= MULTI_CLICK_CELL_TOLERANCE
+                    && (previous.row as i32 - event.row as i32).abs()
+                        <= MULTI_CLICK_CELL_TOLERANCE =>
+            {
+                (previous.count % 3) + 1
+            }
+            _ => 1,
+        };
+        selection.last_click = now.map(|when| MouseClickRecord {
+            when,
+            col: event.col,
+            row: event.row,
+            count,
+        });
+        selection.drag_active = count == 1;
+        selection.drag_visual_active = false;
+        selection.last_extend_cell = Some((event.col, event.row));
+        selection.pending_anchor = (count == 1 && !shift_select).then_some((event.col, event.row));
+        let message = match count {
+            1 if shift_select => ClientMessage::ExtendSelectionTo {
+                process_id,
+                col: event.col,
+                row: event.row,
+            },
+            1 => ClientMessage::SetSelection {
+                process_id,
+                range: None,
+            },
+            2 => ClientMessage::SelectWordAt {
+                process_id,
+                col: event.col,
+                row: event.row,
+            },
+            _ => ClientMessage::SelectLineAt {
+                process_id,
+                row: event.row,
+            },
+        };
+        service_requests.write(ServiceRequest(message));
         return;
     }
     if event.moving && selection.drag_active {
-        mouse.drag(&mut selection, process_id, event, &mut copy_mode);
         return;
     }
     if !event.pressed {
         if selection.drag_visual_active {
             *copy_mode = TerminalCopyMode::default();
             mode.copy_mode = false;
-            mouse
-                .service_requests
-                .write(ServiceRequest(ClientMessage::ExitCopyMode { process_id }));
+            service_requests.write(ServiceRequest(ClientMessage::ExitCopyMode { process_id }));
         }
         selection.drag_active = false;
         selection.drag_visual_active = false;
         selection.last_extend_cell = None;
         selection.pending_anchor = None;
+    }
+}
+
+fn term_drag(
+    trigger: On<UiEvent<TermMouseEvent>>,
+    mut terminals: Query<
+        (&ProcessId, &mut TerminalMouseState, &mut TerminalCopyMode),
+        With<Terminal>,
+    >,
+    mut service_requests: MessageWriter<ServiceRequest>,
+) {
+    let event = &trigger.payload;
+    if event.button == 64 || event.button == 65 || !event.moving {
+        return;
+    }
+    let Ok((process_id, mut selection, mut copy_mode)) = terminals.get_mut(trigger.event_target())
+    else {
+        return;
+    };
+    if !selection.drag_active || selection.last_extend_cell == Some((event.col, event.row)) {
+        return;
+    }
+    let process_id = *process_id;
+    selection.last_extend_cell = Some((event.col, event.row));
+    if let Some((start_col, start_row)) = selection.pending_anchor.take() {
+        let enter_copy_mode = !copy_mode.active;
+        selection.drag_visual_active = enter_copy_mode;
+        if enter_copy_mode {
+            copy_mode.active = true;
+            service_requests.write(ServiceRequest(ClientMessage::EnterCopyMode { process_id }));
+        }
+        service_requests.write(ServiceRequest(ClientMessage::SetSelection {
+            process_id,
+            range: Some(TermSelectionRange {
+                start_col,
+                start_row,
+                end_col: event.col,
+                end_row: event.row,
+                is_block: false,
+            }),
+        }));
+    } else {
+        service_requests.write(ServiceRequest(ClientMessage::ExtendSelectionTo {
+            process_id,
+            col: event.col,
+            row: event.row,
+        }));
     }
 }
 
@@ -256,7 +235,8 @@ mod tests {
             let clock = Clock::fake(0);
             app.insert_resource(clock.clone())
                 .add_message::<ServiceRequest>()
-                .add_observer(term);
+                .add_observer(term)
+                .add_observer(term_drag);
             let terminal = app
                 .world_mut()
                 .spawn((

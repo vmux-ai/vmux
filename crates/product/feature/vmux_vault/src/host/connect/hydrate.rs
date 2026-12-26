@@ -1,8 +1,7 @@
 use super::super::VaultOperationOutput;
 use super::super::key::AcceptedStorage;
 use super::super::process::{
-    GitProcessTask, GitProcesses, ProcessOutcome, RepoClaim, VaultOperationOutcome,
-    VaultStorageWake, VaultTasks, VaultWake,
+    GitProcessTask, ProcessOutcome, RepoClaim, VaultOperationOutcome, VaultStorageWake, VaultWake,
 };
 use super::super::reconcile::{
     ReconcileCounts, ReconcileDone, ReconcileInputs, ReconcileRetire, ReconcileRoot,
@@ -13,13 +12,15 @@ use super::{
     ConnectCheckoutBranch, ConnectCollectAfter, ConnectCollectBefore, ConnectCommitMessage,
     ConnectDecodeRemote, ConnectGitTask, ConnectKeyLoan, ConnectLocalBranch, ConnectLocalFiles,
     ConnectLockedRemote, ConnectPhase, ConnectRemoteBranch, ConnectRemoteFiles, ConnectRemoteUrl,
-    ConnectResultMessage, ConnectSetUpstream, ConnectWriteSnapshot, FailureRouter, OriginMutation,
+    ConnectResultMessage, ConnectSetUpstream, ConnectWriteSnapshot, FailConnect, OriginMutation,
     SnapshotLoadTask,
 };
-use crate::storage::{VaultRepositoryPath, VaultSync};
+use crate::storage::{VaultGitExec, VaultRepositoryPath, VaultSync};
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
 use std::collections::BTreeMap;
+use std::task::Waker;
+use vmux_ecs::{JobWake, TaskPoll};
 use zeroize::Zeroizing;
 
 pub(super) struct HydratePlugin;
@@ -62,8 +63,8 @@ fn submit_checkout_branch(
             Without<ConnectCanceling>,
         ),
     >,
-    mut failures: FailureRouter,
-    mut git: GitProcesses,
+    job_wake: Option<Res<JobWake>>,
+    mut commands: Commands,
 ) {
     for (entity, storage, remote, wake, has_origin) in &ops {
         let branch = remote
@@ -78,28 +79,33 @@ fn submit_checkout_branch(
                 .any(|ch| ch.is_whitespace() || ch.is_control())
             || remote.0.starts_with('-')
         {
-            git.commands
-                .entity(entity)
-                .remove::<ConnectCheckoutBranch>();
-            failures.fail(
+            commands.entity(entity).remove::<ConnectCheckoutBranch>();
+            commands.queue(FailConnect {
                 entity,
                 has_origin,
-                "Invalid remote Vault branch name.".to_string(),
-            );
-            git.notify(wake);
+                error: "Invalid remote Vault branch name.".to_string(),
+            });
+            wake.0
+                .as_ref()
+                .or(job_wake.as_deref().map(|w| &w.0))
+                .unwrap_or(Waker::noop())
+                .wake_by_ref();
             continue;
         }
-        let task = git.spawn(
+        let task = GitProcessTask::from((
             wake,
-            storage.0.repository().to_path_buf(),
-            vec![
-                "checkout".into(),
-                "-B".into(),
-                branch.clone(),
-                format!("refs/remotes/origin/{branch}"),
-            ],
-        );
-        git.commands
+            job_wake.as_deref(),
+            VaultGitExec {
+                dir: Some(storage.0.repository().to_path_buf()),
+                args: vec![
+                    "checkout".into(),
+                    "-B".into(),
+                    branch.clone(),
+                    format!("refs/remotes/origin/{branch}"),
+                ],
+            },
+        ));
+        commands
             .entity(entity)
             .insert((ConnectLocalBranch(branch), task));
     }
@@ -107,29 +113,32 @@ fn submit_checkout_branch(
 
 fn drain_checkout_branch(
     mut ops: Query<(ConnectGitTask, Has<OriginMutation>), With<ConnectCheckoutBranch>>,
-    mut failures: FailureRouter,
     mut commands: Commands,
-    tasks: VaultTasks,
+    job_wake: Option<Res<JobWake>>,
 ) {
     for (mut op, has_origin) in &mut ops {
         let (entity, wake, canceling, task) = (op.entity, op.wake, op.canceling, &mut op.task);
-        let Some(result) = tasks.poll(&mut task.0) else {
+        let Some(result) = TaskPoll(job_wake.as_deref()).poll(&mut task.0) else {
             continue;
         };
         commands
             .entity(entity)
             .remove::<(GitProcessTask, ConnectCheckoutBranch)>();
         if canceling {
-            tasks.notify(wake);
+            wake.0.as_ref().unwrap_or(Waker::noop()).wake_by_ref();
             continue;
         }
         match result.and_then(ProcessOutcome::text) {
             Ok(_) => {
                 commands.entity(entity).insert(ConnectSetUpstream);
             }
-            Err(error) => failures.fail(entity, has_origin, error),
+            Err(error) => commands.queue(FailConnect {
+                entity,
+                has_origin,
+                error,
+            }),
         }
-        tasks.notify(wake);
+        wake.0.as_ref().unwrap_or(Waker::noop()).wake_by_ref();
     }
 }
 
@@ -142,19 +151,22 @@ fn submit_set_upstream(
             Without<ConnectCanceling>,
         ),
     >,
-    git: GitProcesses,
+    job_wake: Option<Res<JobWake>>,
     mut commands: Commands,
 ) {
     for (entity, storage, remote, wake) in &ops {
-        let task = git.spawn(
+        let task = GitProcessTask::from((
             wake,
-            storage.0.repository().to_path_buf(),
-            vec![
-                "branch".into(),
-                "--set-upstream-to".into(),
-                remote.0.clone(),
-            ],
-        );
+            job_wake.as_deref(),
+            VaultGitExec {
+                dir: Some(storage.0.repository().to_path_buf()),
+                args: vec![
+                    "branch".into(),
+                    "--set-upstream-to".into(),
+                    remote.0.clone(),
+                ],
+            },
+        ));
         commands.entity(entity).insert(task);
     }
 }
@@ -173,19 +185,18 @@ fn drain_set_upstream(
         ),
         With<ConnectSetUpstream>,
     >,
-    mut failures: FailureRouter,
     mut commands: Commands,
-    tasks: VaultTasks,
+    job_wake: Option<Res<JobWake>>,
 ) {
     for (entity, result_message, url, locked, has_origin, wake, canceling, mut task) in &mut ops {
-        let Some(result) = tasks.poll(&mut task.0) else {
+        let Some(result) = TaskPoll(job_wake.as_deref()).poll(&mut task.0) else {
             continue;
         };
         commands
             .entity(entity)
             .remove::<(GitProcessTask, ConnectSetUpstream)>();
         if canceling {
-            tasks.notify(wake);
+            wake.0.as_ref().unwrap_or(Waker::noop()).wake_by_ref();
             continue;
         }
         match result.and_then(ProcessOutcome::text) {
@@ -209,9 +220,13 @@ fn drain_set_upstream(
                     ConnectDecodeRemote,
                 ));
             }
-            Err(error) => failures.fail(entity, has_origin, error),
+            Err(error) => commands.queue(FailConnect {
+                entity,
+                has_origin,
+                error,
+            }),
         }
-        tasks.notify(wake);
+        wake.0.as_ref().unwrap_or(Waker::noop()).wake_by_ref();
     }
 }
 
@@ -224,18 +239,18 @@ fn submit_decode_remote(
             Without<ConnectCanceling>,
         ),
     >,
-    tasks: VaultTasks,
+    job_wake: Option<Res<JobWake>>,
     mut commands: Commands,
 ) {
     for (entity, storage, loan, wake) in &ops {
         let repository = storage.0.repository().to_path_buf();
         let key = Zeroizing::new(loan.key.to_vec());
-        let task = tasks.spawn(wake, move || {
+        let task = SnapshotLoadTask::from((wake, job_wake.as_deref(), move || {
             VaultRepositoryPath::at(&repository)
                 .load_encrypted_snapshot(&key)
                 .map(|(_, files)| files)
-        });
-        commands.entity(entity).insert(SnapshotLoadTask(task));
+        }));
+        commands.entity(entity).insert(task);
     }
 }
 
@@ -250,19 +265,18 @@ fn drain_decode_remote(
         ),
         With<ConnectDecodeRemote>,
     >,
-    mut failures: FailureRouter,
     mut commands: Commands,
-    tasks: VaultTasks,
+    job_wake: Option<Res<JobWake>>,
 ) {
     for (entity, wake, has_origin, canceling, mut task) in &mut ops {
-        let Some(result) = tasks.poll(&mut task.0) else {
+        let Some(result) = TaskPoll(job_wake.as_deref()).poll(&mut task.0) else {
             continue;
         };
         commands
             .entity(entity)
             .remove::<(SnapshotLoadTask, ConnectDecodeRemote)>();
         if canceling {
-            tasks.notify(wake);
+            wake.0.as_ref().unwrap_or(Waker::noop()).wake_by_ref();
             continue;
         }
         match result {
@@ -271,9 +285,13 @@ fn drain_decode_remote(
                     .entity(entity)
                     .insert((ConnectRemoteFiles(files), ConnectCollectBefore));
             }
-            Err(error) => failures.fail(entity, has_origin, error),
+            Err(error) => commands.queue(FailConnect {
+                entity,
+                has_origin,
+                error,
+            }),
         }
-        tasks.notify(wake);
+        wake.0.as_ref().unwrap_or(Waker::noop()).wake_by_ref();
     }
 }
 
@@ -286,14 +304,16 @@ fn submit_collect_before(
             Without<ConnectCanceling>,
         ),
     >,
-    tasks: VaultTasks,
+    job_wake: Option<Res<JobWake>>,
     mut commands: Commands,
 ) {
     for op in &ops {
         let (entity, storage, wake) = (op.entity, op.storage, op.wake);
         let root = storage.0.root().to_path_buf();
-        let task = tasks.spawn(wake, move || VaultSync(&root).collect());
-        commands.entity(entity).insert(CollectFilesTask(task));
+        let task = CollectFilesTask::from((wake, job_wake.as_deref(), move || {
+            VaultSync(&root).collect()
+        }));
+        commands.entity(entity).insert(task);
     }
 }
 
@@ -310,25 +330,23 @@ fn drain_collect_before(
         ),
         With<ConnectCollectBefore>,
     >,
-    mut failures: FailureRouter,
-    mut tasks: VaultTasks,
+    job_wake: Option<Res<JobWake>>,
+    mut commands: Commands,
 ) {
     for (entity, storage, remote, wake, has_origin, canceling, mut task) in &mut ops {
-        let Some(result) = tasks.poll(&mut task.0) else {
+        let Some(result) = TaskPoll(job_wake.as_deref()).poll(&mut task.0) else {
             continue;
         };
-        tasks
-            .commands
+        commands
             .entity(entity)
             .remove::<(CollectFilesTask, ConnectCollectBefore)>();
         if canceling {
-            tasks.notify(wake);
+            wake.0.as_ref().unwrap_or(Waker::noop()).wake_by_ref();
             continue;
         }
         match result {
             Ok(local) => {
-                let session = tasks
-                    .commands
+                let session = commands
                     .spawn((
                         vmux_ecs::OperationBundle::try_new("vault.reconcile")
                             .unwrap()
@@ -347,14 +365,17 @@ fn drain_collect_before(
                         ReconcileSpawning,
                     ))
                     .id();
-                tasks
-                    .commands
+                commands
                     .entity(entity)
                     .insert(ConnectAwaitReconcile(session));
             }
-            Err(error) => failures.fail(entity, has_origin, error),
+            Err(error) => commands.queue(FailConnect {
+                entity,
+                has_origin,
+                error,
+            }),
         }
-        tasks.notify(wake);
+        wake.0.as_ref().unwrap_or(Waker::noop()).wake_by_ref();
     }
 }
 
@@ -367,8 +388,6 @@ fn adopt_reconcile(
         Has<ConnectCanceling>,
     )>,
     sessions: Query<&ReconcileDone>,
-    mut failures: FailureRouter,
-    tasks: VaultTasks,
     mut commands: Commands,
 ) {
     for (entity, wait, wake, has_origin, canceling) in &ops {
@@ -378,16 +397,20 @@ fn adopt_reconcile(
         commands.entity(wait.0).insert(ReconcileRetire);
         commands.entity(entity).remove::<ConnectAwaitReconcile>();
         if canceling {
-            tasks.notify(wake);
+            wake.0.as_ref().unwrap_or(Waker::noop()).wake_by_ref();
             continue;
         }
         match &done.0 {
             Ok(_) => {
                 commands.entity(entity).insert(ConnectCollectAfter);
             }
-            Err(error) => failures.fail(entity, has_origin, error.clone()),
+            Err(error) => commands.queue(FailConnect {
+                entity,
+                has_origin,
+                error: error.clone(),
+            }),
         }
-        tasks.notify(wake);
+        wake.0.as_ref().unwrap_or(Waker::noop()).wake_by_ref();
     }
 }
 
@@ -400,14 +423,16 @@ fn submit_collect_after(
             Without<ConnectCanceling>,
         ),
     >,
-    tasks: VaultTasks,
+    job_wake: Option<Res<JobWake>>,
     mut commands: Commands,
 ) {
     for op in &ops {
         let (entity, storage, wake) = (op.entity, op.storage, op.wake);
         let root = storage.0.root().to_path_buf();
-        let task = tasks.spawn(wake, move || VaultSync(&root).collect());
-        commands.entity(entity).insert(CollectFilesTask(task));
+        let task = CollectFilesTask::from((wake, job_wake.as_deref(), move || {
+            VaultSync(&root).collect()
+        }));
+        commands.entity(entity).insert(task);
     }
 }
 
@@ -422,19 +447,18 @@ fn drain_collect_after(
         ),
         With<ConnectCollectAfter>,
     >,
-    mut failures: FailureRouter,
     mut commands: Commands,
-    tasks: VaultTasks,
+    job_wake: Option<Res<JobWake>>,
 ) {
     for (entity, wake, has_origin, canceling, mut task) in &mut ops {
-        let Some(result) = tasks.poll(&mut task.0) else {
+        let Some(result) = TaskPoll(job_wake.as_deref()).poll(&mut task.0) else {
             continue;
         };
         commands
             .entity(entity)
             .remove::<(CollectFilesTask, ConnectCollectAfter)>();
         if canceling {
-            tasks.notify(wake);
+            wake.0.as_ref().unwrap_or(Waker::noop()).wake_by_ref();
             continue;
         }
         match result {
@@ -443,8 +467,12 @@ fn drain_collect_after(
                     .entity(entity)
                     .insert((ConnectLocalFiles(files), ConnectWriteSnapshot));
             }
-            Err(error) => failures.fail(entity, has_origin, error),
+            Err(error) => commands.queue(FailConnect {
+                entity,
+                has_origin,
+                error,
+            }),
         }
-        tasks.notify(wake);
+        wake.0.as_ref().unwrap_or(Waker::noop()).wake_by_ref();
     }
 }

@@ -19,7 +19,8 @@ use crate::state::{
 use crate::storage::GeneratedRecoveryKey;
 
 use super::super::key::{
-    AcceptedStorage, KeyCanceled, KeyPermissions, KeyPortAllocator, VaultNamespace,
+    AcceptedStorage, KeyAdmission, KeyCanceled, KeyNamespace, KeyOrigin, KeyPermissions, KeyPortIo,
+    VaultNamespace,
 };
 use super::super::process::{ActiveVaultOperation, VaultOperationOutcome};
 use super::super::{
@@ -64,7 +65,7 @@ fn connect_github(
         Added<ReadyVaultOperation>,
     >,
     namespaces: Query<VaultKeyNamespace, KeyNamespaceRegistry>,
-    mut ports: KeyPortAllocator,
+    mut admissions: Query<&mut KeyAdmission, With<KeyNamespace>>,
     wake: Option<Res<JobWake>>,
     mut commands: Commands,
 ) {
@@ -75,9 +76,19 @@ fn connect_github(
     for (entity, _request) in &operations {
         let storage = captured.0.clone();
         let wake = wake.as_deref().map(|wake: &JobWake| wake.0.clone());
-        let Some((keys, ingress)) = ports.open(namespace, generation.value, entity) else {
+        let Ok(mut admission) = admissions.get_mut(namespace) else {
             continue;
         };
+        admission.0 = admission.0.wrapping_add(1).max(1);
+        let (keys, ingress) = KeyPortIo::open(
+            KeyOrigin {
+                operation: entity,
+                namespace,
+                generation: generation.value,
+                admission: admission.0,
+            },
+            wake.clone(),
+        );
         let worker_storage = storage.clone();
         let completion_wake = wake.clone();
         let (sender, receiver) = mpsc::channel();
@@ -145,7 +156,7 @@ fn generate_recovery_key(
         Added<ReadyVaultOperation>,
     >,
     namespaces: Query<VaultKeyNamespace, KeyNamespaceRegistry>,
-    mut ports: KeyPortAllocator,
+    mut admissions: Query<&mut KeyAdmission, With<KeyNamespace>>,
     wake: Option<Res<JobWake>>,
     mut commands: Commands,
 ) {
@@ -156,9 +167,19 @@ fn generate_recovery_key(
     for (entity, _request) in &operations {
         let storage = captured.0.clone();
         let wake = wake.as_deref().map(|wake: &JobWake| wake.0.clone());
-        let Some((keys, ingress)) = ports.open(namespace, generation.value, entity) else {
+        let Ok(mut admission) = admissions.get_mut(namespace) else {
             continue;
         };
+        admission.0 = admission.0.wrapping_add(1).max(1);
+        let (keys, ingress) = KeyPortIo::open(
+            KeyOrigin {
+                operation: entity,
+                namespace,
+                generation: generation.value,
+                admission: admission.0,
+            },
+            wake.clone(),
+        );
         let completion_wake = wake.clone();
         let (_sender, receiver) = mpsc::channel();
         let canceled = Arc::new(AtomicBool::new(false));
@@ -210,7 +231,7 @@ fn create_recovery_key(
         Added<ReadyVaultOperation>,
     >,
     mut namespaces: Query<(VaultKeyNamespace, &mut VaultRecoveryState), KeyNamespaceRegistry>,
-    mut ports: KeyPortAllocator,
+    mut admissions: Query<&mut KeyAdmission, With<KeyNamespace>>,
     wake: Option<Res<JobWake>>,
     mut commands: Commands,
 ) {
@@ -221,9 +242,19 @@ fn create_recovery_key(
     for (entity, _request) in &operations {
         let storage = captured.0.clone();
         let wake = wake.as_deref().map(|wake: &JobWake| wake.0.clone());
-        let Some((keys, ingress)) = ports.open(namespace, generation.value, entity) else {
+        let Ok(mut admission) = admissions.get_mut(namespace) else {
             continue;
         };
+        admission.0 = admission.0.wrapping_add(1).max(1);
+        let (keys, ingress) = KeyPortIo::open(
+            KeyOrigin {
+                operation: entity,
+                namespace,
+                generation: generation.value,
+                admission: admission.0,
+            },
+            wake.clone(),
+        );
         let worker_keys = keys.clone();
         let completion_wake = wake.clone();
         let (_sender, receiver) = mpsc::channel();

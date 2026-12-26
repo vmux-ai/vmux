@@ -1,7 +1,6 @@
 use super::super::key::AcceptedStorage;
 use super::super::process::{
-    GitProcessTask, GitProcesses, ProcessOutcome, RepoClaim, VaultOperationOutcome,
-    VaultStorageWake, VaultTasks, VaultWake,
+    GitProcessTask, ProcessOutcome, RepoClaim, VaultOperationOutcome, VaultStorageWake, VaultWake,
 };
 use super::{
     SyncCanceling, SyncCheckMergeBase, SyncDecodeRemote, SyncFetch, SyncGitTask, SyncKeyLoan,
@@ -10,9 +9,12 @@ use super::{
 };
 use crate::storage::{
     INDEX_FILE, MANIFEST_FILE, OBJECTS_DIR, RECOVERY_DIR, RECOVERY_FILE, RemoteManifest,
+    VaultGitExec,
 };
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
+use std::task::Waker;
+use vmux_ecs::{JobWake, TaskPoll};
 
 pub(super) struct InspectPlugin;
 
@@ -49,16 +51,19 @@ fn submit_fetch(
             Without<SyncCanceling>,
         ),
     >,
-    git: GitProcesses,
+    job_wake: Option<Res<JobWake>>,
     mut commands: Commands,
 ) {
     for op in &ops {
         let (entity, storage, wake) = (op.entity, op.storage, op.wake);
-        let task = git.spawn(
+        let task = GitProcessTask::from((
             wake,
-            storage.0.repository().to_path_buf(),
-            vec!["fetch".into(), "origin".into()],
-        );
+            job_wake.as_deref(),
+            VaultGitExec {
+                dir: Some(storage.0.repository().to_path_buf()),
+                args: vec!["fetch".into(), "origin".into()],
+            },
+        ));
         commands.entity(entity).insert(task);
     }
 }
@@ -66,17 +71,17 @@ fn submit_fetch(
 fn drain_fetch(
     mut ops: Query<(Entity, &VaultWake, Has<SyncCanceling>, &mut GitProcessTask), With<SyncFetch>>,
     mut commands: Commands,
-    tasks: VaultTasks,
+    job_wake: Option<Res<JobWake>>,
 ) {
     for (entity, wake, canceling, mut task) in &mut ops {
-        let Some(result) = tasks.poll(&mut task.0) else {
+        let Some(result) = TaskPoll(job_wake.as_deref()).poll(&mut task.0) else {
             continue;
         };
         commands
             .entity(entity)
             .remove::<(GitProcessTask, SyncFetch)>();
         if canceling {
-            tasks.notify(wake);
+            wake.0.as_ref().unwrap_or(Waker::noop()).wake_by_ref();
             continue;
         }
         match result.and_then(ProcessOutcome::text) {
@@ -93,7 +98,7 @@ fn drain_fetch(
                     .insert(VaultOperationOutcome(Err(error)));
             }
         }
-        tasks.notify(wake);
+        wake.0.as_ref().unwrap_or(Waker::noop()).wake_by_ref();
     }
 }
 
@@ -106,20 +111,23 @@ fn submit_remote_head(
             Without<SyncCanceling>,
         ),
     >,
-    git: GitProcesses,
+    job_wake: Option<Res<JobWake>>,
     mut commands: Commands,
 ) {
     for op in &ops {
         let (entity, storage, wake) = (op.entity, op.storage, op.wake);
-        let task = git.spawn(
+        let task = GitProcessTask::from((
             wake,
-            storage.0.repository().to_path_buf(),
-            vec![
-                "symbolic-ref".into(),
-                "--short".into(),
-                "refs/remotes/origin/HEAD".into(),
-            ],
-        );
+            job_wake.as_deref(),
+            VaultGitExec {
+                dir: Some(storage.0.repository().to_path_buf()),
+                args: vec![
+                    "symbolic-ref".into(),
+                    "--short".into(),
+                    "refs/remotes/origin/HEAD".into(),
+                ],
+            },
+        ));
         commands.entity(entity).insert(task);
     }
 }
@@ -127,18 +135,18 @@ fn submit_remote_head(
 fn drain_remote_head(
     mut ops: Query<SyncGitTask, With<SyncResolveRemoteHead>>,
     mut commands: Commands,
-    tasks: VaultTasks,
+    job_wake: Option<Res<JobWake>>,
 ) {
     for mut op in &mut ops {
         let (entity, wake, canceling, task) = (op.entity, op.wake, op.canceling, &mut op.task);
-        let Some(result) = tasks.poll(&mut task.0) else {
+        let Some(result) = TaskPoll(job_wake.as_deref()).poll(&mut task.0) else {
             continue;
         };
         commands
             .entity(entity)
             .remove::<(GitProcessTask, SyncResolveRemoteHead)>();
         if canceling {
-            tasks.notify(wake);
+            wake.0.as_ref().unwrap_or(Waker::noop()).wake_by_ref();
             continue;
         }
         let mut candidates = Vec::new();
@@ -156,7 +164,7 @@ fn drain_remote_head(
         commands
             .entity(entity)
             .insert(SyncVerifyRemoteRef(candidates));
-        tasks.notify(wake);
+        wake.0.as_ref().unwrap_or(Waker::noop()).wake_by_ref();
     }
 }
 
@@ -165,7 +173,7 @@ fn submit_verify_remote_ref(
         (Entity, &AcceptedStorage, &SyncVerifyRemoteRef, &VaultWake),
         (Without<GitProcessTask>, Without<SyncCanceling>),
     >,
-    git: GitProcesses,
+    job_wake: Option<Res<JobWake>>,
     mut commands: Commands,
 ) {
     for (entity, storage, candidates, wake) in &ops {
@@ -174,14 +182,21 @@ fn submit_verify_remote_ref(
                 .entity(entity)
                 .remove::<SyncVerifyRemoteRef>()
                 .insert(SyncListRemoteRefs);
-            git.notify(wake);
+            wake.0
+                .as_ref()
+                .or(job_wake.as_deref().map(|w| &w.0))
+                .unwrap_or(Waker::noop())
+                .wake_by_ref();
             continue;
         };
-        let task = git.spawn(
+        let task = GitProcessTask::from((
             wake,
-            storage.0.repository().to_path_buf(),
-            vec!["rev-parse".into(), "--verify".into(), candidate.clone()],
-        );
+            job_wake.as_deref(),
+            VaultGitExec {
+                dir: Some(storage.0.repository().to_path_buf()),
+                args: vec!["rev-parse".into(), "--verify".into(), candidate.clone()],
+            },
+        ));
         commands.entity(entity).insert(task);
     }
 }
@@ -195,16 +210,16 @@ fn drain_verify_remote_ref(
         &mut GitProcessTask,
     )>,
     mut commands: Commands,
-    tasks: VaultTasks,
+    job_wake: Option<Res<JobWake>>,
 ) {
     for (entity, mut candidates, wake, canceling, mut task) in &mut ops {
-        let Some(result) = tasks.poll(&mut task.0) else {
+        let Some(result) = TaskPoll(job_wake.as_deref()).poll(&mut task.0) else {
             continue;
         };
         commands.entity(entity).remove::<GitProcessTask>();
         if canceling {
             commands.entity(entity).remove::<SyncVerifyRemoteRef>();
-            tasks.notify(wake);
+            wake.0.as_ref().unwrap_or(Waker::noop()).wake_by_ref();
             continue;
         }
         let checked = if candidates.0.is_empty() {
@@ -223,7 +238,7 @@ fn drain_verify_remote_ref(
                 .remove::<SyncVerifyRemoteRef>()
                 .insert(SyncListRemoteRefs);
         }
-        tasks.notify(wake);
+        wake.0.as_ref().unwrap_or(Waker::noop()).wake_by_ref();
     }
 }
 
@@ -236,20 +251,23 @@ fn submit_list_remote_refs(
             Without<SyncCanceling>,
         ),
     >,
-    git: GitProcesses,
+    job_wake: Option<Res<JobWake>>,
     mut commands: Commands,
 ) {
     for op in &ops {
         let (entity, storage, wake) = (op.entity, op.storage, op.wake);
-        let task = git.spawn(
+        let task = GitProcessTask::from((
             wake,
-            storage.0.repository().to_path_buf(),
-            vec![
-                "for-each-ref".into(),
-                "--format=%(refname:short)".into(),
-                "refs/remotes/origin".into(),
-            ],
-        );
+            job_wake.as_deref(),
+            VaultGitExec {
+                dir: Some(storage.0.repository().to_path_buf()),
+                args: vec![
+                    "for-each-ref".into(),
+                    "--format=%(refname:short)".into(),
+                    "refs/remotes/origin".into(),
+                ],
+            },
+        ));
         commands.entity(entity).insert(task);
     }
 }
@@ -257,18 +275,18 @@ fn submit_list_remote_refs(
 fn drain_list_remote_refs(
     mut ops: Query<SyncGitTask, With<SyncListRemoteRefs>>,
     mut commands: Commands,
-    tasks: VaultTasks,
+    job_wake: Option<Res<JobWake>>,
 ) {
     for mut op in &mut ops {
         let (entity, wake, canceling, task) = (op.entity, op.wake, op.canceling, &mut op.task);
-        let Some(result) = tasks.poll(&mut task.0) else {
+        let Some(result) = TaskPoll(job_wake.as_deref()).poll(&mut task.0) else {
             continue;
         };
         commands
             .entity(entity)
             .remove::<(GitProcessTask, SyncListRemoteRefs)>();
         if canceling {
-            tasks.notify(wake);
+            wake.0.as_ref().unwrap_or(Waker::noop()).wake_by_ref();
             continue;
         }
         let branches: Vec<String> = result
@@ -286,7 +304,7 @@ fn drain_list_remote_refs(
         } else {
             commands.entity(entity).insert(SyncDecodeRemote);
         }
-        tasks.notify(wake);
+        wake.0.as_ref().unwrap_or(Waker::noop()).wake_by_ref();
     }
 }
 
@@ -299,20 +317,23 @@ fn submit_validate_log(
             Without<SyncCanceling>,
         ),
     >,
-    git: GitProcesses,
+    job_wake: Option<Res<JobWake>>,
     mut commands: Commands,
 ) {
     for (entity, storage, remote, wake) in &ops {
-        let task = git.spawn(
+        let task = GitProcessTask::from((
             wake,
-            storage.0.repository().to_path_buf(),
-            vec![
-                "log".into(),
-                remote.0.clone(),
-                "--name-only".into(),
-                "--pretty=format:".into(),
-            ],
-        );
+            job_wake.as_deref(),
+            VaultGitExec {
+                dir: Some(storage.0.repository().to_path_buf()),
+                args: vec![
+                    "log".into(),
+                    remote.0.clone(),
+                    "--name-only".into(),
+                    "--pretty=format:".into(),
+                ],
+            },
+        ));
         commands.entity(entity).insert(task);
     }
 }
@@ -320,18 +341,18 @@ fn submit_validate_log(
 fn drain_validate_log(
     mut ops: Query<SyncGitTask, With<SyncValidateLog>>,
     mut commands: Commands,
-    tasks: VaultTasks,
+    job_wake: Option<Res<JobWake>>,
 ) {
     for mut op in &mut ops {
         let (entity, wake, canceling, task) = (op.entity, op.wake, op.canceling, &mut op.task);
-        let Some(result) = tasks.poll(&mut task.0) else {
+        let Some(result) = TaskPoll(job_wake.as_deref()).poll(&mut task.0) else {
             continue;
         };
         commands
             .entity(entity)
             .remove::<(GitProcessTask, SyncValidateLog)>();
         if canceling {
-            tasks.notify(wake);
+            wake.0.as_ref().unwrap_or(Waker::noop()).wake_by_ref();
             continue;
         }
         match result.and_then(ProcessOutcome::text) {
@@ -359,7 +380,7 @@ fn drain_validate_log(
                     .insert(VaultOperationOutcome(Err(error)));
             }
         }
-        tasks.notify(wake);
+        wake.0.as_ref().unwrap_or(Waker::noop()).wake_by_ref();
     }
 }
 
@@ -397,16 +418,19 @@ fn submit_validate_manifest(
             Without<SyncCanceling>,
         ),
     >,
-    git: GitProcesses,
+    job_wake: Option<Res<JobWake>>,
     mut commands: Commands,
 ) {
     for (entity, storage, remote, wake) in &ops {
         let spec = format!("{}:{MANIFEST_FILE}", remote.0);
-        let task = git.spawn(
+        let task = GitProcessTask::from((
             wake,
-            storage.0.repository().to_path_buf(),
-            vec!["show".into(), spec],
-        );
+            job_wake.as_deref(),
+            VaultGitExec {
+                dir: Some(storage.0.repository().to_path_buf()),
+                args: vec!["show".into(), spec],
+            },
+        ));
         commands.entity(entity).insert(task);
     }
 }
@@ -414,18 +438,18 @@ fn submit_validate_manifest(
 fn drain_validate_manifest(
     mut ops: Query<SyncGitTask, With<SyncValidateManifest>>,
     mut commands: Commands,
-    tasks: VaultTasks,
+    job_wake: Option<Res<JobWake>>,
 ) {
     for mut op in &mut ops {
         let (entity, wake, canceling, task) = (op.entity, op.wake, op.canceling, &mut op.task);
-        let Some(result) = tasks.poll(&mut task.0) else {
+        let Some(result) = TaskPoll(job_wake.as_deref()).poll(&mut task.0) else {
             continue;
         };
         commands
             .entity(entity)
             .remove::<(GitProcessTask, SyncValidateManifest)>();
         if canceling {
-            tasks.notify(wake);
+            wake.0.as_ref().unwrap_or(Waker::noop()).wake_by_ref();
             continue;
         }
         let manifest = result
@@ -442,6 +466,6 @@ fn drain_validate_manifest(
                     .insert(VaultOperationOutcome(Err(error)));
             }
         }
-        tasks.notify(wake);
+        wake.0.as_ref().unwrap_or(Waker::noop()).wake_by_ref();
     }
 }

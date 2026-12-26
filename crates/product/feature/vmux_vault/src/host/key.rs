@@ -8,12 +8,12 @@ use std::task::{Context, Poll, Waker};
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
 use bevy_ecs::system::SystemParam;
-use vmux_ecs::{EntityTarget, Generation, JobWake};
+use vmux_ecs::{EntityTarget, Generation};
 use zeroize::Zeroizing;
 
 use crate::storage::VaultStorage;
 pub(crate) use crate::storage::keys::port::KeyPort;
-use crate::storage::keys::port::{KeyIngress, KeyOrigin, KeyPortIo};
+pub(super) use crate::storage::keys::port::{KeyOrigin, KeyPortIo};
 use crate::storage::keys::{LOCKED, NativeKeyAccess};
 use call::NativeCall;
 
@@ -69,37 +69,6 @@ impl<T: Send + 'static> NativeCallPoll<'_, T> {
 
 #[derive(Component)]
 pub(crate) struct KeyNamespace(pub(super) NativeKeyAccess);
-
-#[derive(SystemParam)]
-pub(super) struct KeyPortAllocator<'w, 's> {
-    admissions: Query<'w, 's, &'static mut KeyAdmission, With<KeyNamespace>>,
-    job_wake: Option<Res<'w, JobWake>>,
-}
-
-impl KeyPortAllocator<'_, '_> {
-    pub(super) fn open(
-        &mut self,
-        namespace: Entity,
-        generation: u64,
-        operation: Entity,
-    ) -> Option<(KeyPort, KeyIngress)> {
-        let mut admission = self.admissions.get_mut(namespace).ok()?;
-        admission.0 = admission.0.wrapping_add(1).max(1);
-        let wake = self
-            .job_wake
-            .as_deref()
-            .map(|wake: &JobWake| wake.0.clone());
-        Some(KeyPortIo::open(
-            KeyOrigin {
-                operation,
-                namespace,
-                generation,
-                admission: admission.0,
-            },
-            wake,
-        ))
-    }
-}
 
 #[derive(Clone, Copy)]
 pub(crate) struct VaultNamespace;

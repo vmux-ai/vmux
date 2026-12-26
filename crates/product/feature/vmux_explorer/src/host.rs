@@ -24,7 +24,6 @@ impl Plugin for ExplorerPlugin {
 #[vmux_page::page(page = "projects")]
 struct ProjectsPage;
 
-mod delivery;
 pub(crate) mod explorer;
 pub(crate) mod feedback;
 pub(crate) mod project;

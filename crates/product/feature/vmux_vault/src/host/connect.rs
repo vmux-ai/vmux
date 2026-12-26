@@ -1,17 +1,15 @@
 use super::OperationSet;
-use super::key::{KeyAuthoritySet, KeyCanceled, KeyNamespace, VaultKey, VaultNamespace};
-use super::process::{RepoClaim, VaultOperationOutcome};
+use super::key::KeyAuthoritySet;
+use super::process::{RepoClaim, VaultOperationOutcome, VaultWake};
 use super::sync::SyncSet;
 use crate::storage::{LocalEntry, RemoteManifest, RepositoryVisibility};
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
 use bevy_ecs::query::QueryData;
-use bevy_ecs::system::SystemParam;
-use bevy_tasks::Task;
+use bevy_tasks::{IoTaskPool, Task};
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
-use std::sync::atomic::Ordering;
-use vmux_ecs::{Generation, OperationTarget, OperationTargetRevision};
+use vmux_ecs::JobWake;
 use vmux_window::dialog::{NativeDialogPlugin, NativeDialogSet};
 use zeroize::Zeroizing;
 
@@ -101,7 +99,7 @@ struct ConnectCanceling;
 #[query_data(mutable)]
 struct ConnectGitTask {
     entity: Entity,
-    wake: &'static super::process::VaultWake,
+    wake: &'static VaultWake,
     canceling: Has<ConnectCanceling>,
     task: &'static mut super::process::GitProcessTask,
 }
@@ -296,79 +294,149 @@ struct FolderDialogTask(Entity);
 #[derive(Component)]
 struct FsUnitTask(Task<Result<(), String>>);
 
+impl<F: FnOnce() -> Result<(), String> + Send + 'static> From<(&VaultWake, Option<&JobWake>, F)>
+    for FsUnitTask
+{
+    fn from((wake, job_wake, work): (&VaultWake, Option<&JobWake>, F)) -> Self {
+        let wake = wake.0.clone().or_else(|| job_wake.map(|w| w.0.clone()));
+        Self(IoTaskPool::get().spawn(async move {
+            let result = work();
+            if let Some(wake) = wake {
+                wake.wake();
+            }
+            result
+        }))
+    }
+}
+
 #[derive(Component)]
 struct InitCheckTask(Task<Result<Option<RemoteManifest>, String>>);
+
+impl<F: FnOnce() -> Result<Option<RemoteManifest>, String> + Send + 'static>
+    From<(&VaultWake, Option<&JobWake>, F)> for InitCheckTask
+{
+    fn from((wake, job_wake, work): (&VaultWake, Option<&JobWake>, F)) -> Self {
+        let wake = wake.0.clone().or_else(|| job_wake.map(|w| w.0.clone()));
+        Self(IoTaskPool::get().spawn(async move {
+            let result = work();
+            if let Some(wake) = wake {
+                wake.wake();
+            }
+            result
+        }))
+    }
+}
 
 #[derive(Component)]
 struct RecoveryCheckTask(Task<bool>);
 
+impl<F: FnOnce() -> bool + Send + 'static> From<(&VaultWake, Option<&JobWake>, F)>
+    for RecoveryCheckTask
+{
+    fn from((wake, job_wake, work): (&VaultWake, Option<&JobWake>, F)) -> Self {
+        let wake = wake.0.clone().or_else(|| job_wake.map(|w| w.0.clone()));
+        Self(IoTaskPool::get().spawn(async move {
+            let result = work();
+            if let Some(wake) = wake {
+                wake.wake();
+            }
+            result
+        }))
+    }
+}
+
 #[derive(Component)]
 struct SnapshotLoadTask(Task<Result<BTreeMap<String, LocalEntry>, String>>);
+
+impl<F: FnOnce() -> Result<BTreeMap<String, LocalEntry>, String> + Send + 'static>
+    From<(&VaultWake, Option<&JobWake>, F)> for SnapshotLoadTask
+{
+    fn from((wake, job_wake, work): (&VaultWake, Option<&JobWake>, F)) -> Self {
+        let wake = wake.0.clone().or_else(|| job_wake.map(|w| w.0.clone()));
+        Self(IoTaskPool::get().spawn(async move {
+            let result = work();
+            if let Some(wake) = wake {
+                wake.wake();
+            }
+            result
+        }))
+    }
+}
 
 #[derive(Component)]
 struct CollectFilesTask(Task<Result<BTreeMap<String, LocalEntry>, String>>);
 
+impl<F: FnOnce() -> Result<BTreeMap<String, LocalEntry>, String> + Send + 'static>
+    From<(&VaultWake, Option<&JobWake>, F)> for CollectFilesTask
+{
+    fn from((wake, job_wake, work): (&VaultWake, Option<&JobWake>, F)) -> Self {
+        let wake = wake.0.clone().or_else(|| job_wake.map(|w| w.0.clone()));
+        Self(IoTaskPool::get().spawn(async move {
+            let result = work();
+            if let Some(wake) = wake {
+                wake.wake();
+            }
+            result
+        }))
+    }
+}
+
 #[derive(Component)]
 struct SnapshotWriteTask(Task<Result<(), String>>);
+
+impl<F: FnOnce() -> Result<(), String> + Send + 'static> From<(&VaultWake, Option<&JobWake>, F)>
+    for SnapshotWriteTask
+{
+    fn from((wake, job_wake, work): (&VaultWake, Option<&JobWake>, F)) -> Self {
+        let wake = wake.0.clone().or_else(|| job_wake.map(|w| w.0.clone()));
+        Self(IoTaskPool::get().spawn(async move {
+            let result = work();
+            if let Some(wake) = wake {
+                wake.wake();
+            }
+            result
+        }))
+    }
+}
 
 #[derive(Component)]
 struct LocalStateWriteTask(Task<Result<(), String>>);
 
-#[derive(SystemParam)]
-struct ConnectValidity<'w, 's> {
-    namespaces: Query<'w, 's, &'static Generation<VaultNamespace>, With<KeyNamespace>>,
-    keys: Query<'w, 's, &'static Generation<VaultKey>, With<VaultKey>>,
-}
-
-impl ConnectValidity<'_, '_> {
-    fn valid(
-        &self,
-        target: &OperationTarget,
-        accepted: &OperationTargetRevision,
-        canceled: Option<&KeyCanceled>,
-        loan: Option<&ConnectKeyLoan>,
-    ) -> bool {
-        if canceled.is_some_and(|flag| flag.0.load(Ordering::Acquire)) {
-            return false;
-        }
-        let Ok(generation) = self.namespaces.get(target.entity()) else {
-            return false;
-        };
-        if generation.value != accepted.0 {
-            return false;
-        }
-        if let Some(loan) = loan
-            && let (Some(owner), Some(expected)) = (loan.owner, loan.generation)
-            && !self
-                .keys
-                .get(owner)
-                .is_ok_and(|current| current.value == expected)
-        {
-            return false;
-        }
-        true
+impl<F: FnOnce() -> Result<(), String> + Send + 'static> From<(&VaultWake, Option<&JobWake>, F)>
+    for LocalStateWriteTask
+{
+    fn from((wake, job_wake, work): (&VaultWake, Option<&JobWake>, F)) -> Self {
+        let wake = wake.0.clone().or_else(|| job_wake.map(|w| w.0.clone()));
+        Self(IoTaskPool::get().spawn(async move {
+            let result = work();
+            if let Some(wake) = wake {
+                wake.wake();
+            }
+            result
+        }))
     }
 }
 
-#[derive(SystemParam)]
-struct FailureRouter<'w, 's> {
-    commands: Commands<'w, 's>,
-    job_wake: Option<Res<'w, vmux_ecs::JobWake>>,
+struct FailConnect {
+    entity: Entity,
+    has_origin: bool,
+    error: String,
 }
 
-impl FailureRouter<'_, '_> {
-    fn fail(&mut self, entity: Entity, has_origin: bool, error: String) {
-        if has_origin {
-            self.commands
-                .entity(entity)
-                .insert((ConnectPendingFailure(error), ConnectRestoreOriginCheck));
-        } else {
-            self.commands
-                .entity(entity)
-                .remove::<(ConnectActive, RepoClaim, ConnectKeyLoan)>()
-                .insert(VaultOperationOutcome(Err(error)));
+impl Command for FailConnect {
+    type Out = ();
+
+    fn apply(self, world: &mut World) {
+        if let Ok(mut entity) = world.get_entity_mut(self.entity) {
+            if self.has_origin {
+                entity.insert((ConnectPendingFailure(self.error), ConnectRestoreOriginCheck));
+            } else {
+                entity
+                    .remove::<(ConnectActive, RepoClaim, ConnectKeyLoan)>()
+                    .insert(VaultOperationOutcome(Err(self.error)));
+            }
         }
-        if let Some(wake) = self.job_wake.as_deref() {
+        if let Some(wake) = world.get_resource::<JobWake>() {
             wake.0.wake_by_ref();
         }
     }

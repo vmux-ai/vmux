@@ -10,7 +10,7 @@ use crate::state::{
 };
 
 use super::super::job::{BranchFilesJob, GitForegroundRead};
-use super::super::job_runner::{GitJob, QueuedGitJobs};
+use super::super::job_runner::{CancelQueuedGitJobs, GitJob};
 use super::super::repository::{BranchFilesCatalog, GitRepository};
 use super::super::state::GitState;
 use super::{BranchDiffContinuationOf, BranchDiffCursor, DiffPhaseSet};
@@ -76,7 +76,6 @@ fn sync(
         &GitPageControllerState,
         Option<&GitBranchFilesQuery>,
     )>,
-    queued_jobs: QueuedGitJobs<BranchFilesJob>,
     mut commands: Commands,
 ) {
     for (entity, mut state, controller, current) in &mut pages {
@@ -116,7 +115,7 @@ fn sync(
         commands.trigger(vmux_ecs::UiStateWrite::<GitUiState>::from_event(
             entity, &patch,
         ));
-        queued_jobs.cancel_for(entity, &mut commands);
+        commands.queue(CancelQueuedGitJobs::<BranchFilesJob>::from(entity));
         commands.entity(entity).insert(GitBranchFilesQuery {
             repository: repo_root.clone(),
             reference: controller.selected_branch.clone(),

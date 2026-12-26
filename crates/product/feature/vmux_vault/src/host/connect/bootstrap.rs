@@ -1,18 +1,19 @@
 use super::super::key::{
     AcceptedStorage, CreateKey, EcsKeyRequest, KeyOutcome, KeyPort, KeyRequester, LoadKey, VaultId,
 };
-use super::super::process::{VaultStorageWake, VaultTasks, VaultWake};
+use super::super::process::{VaultStorageWake, VaultWake};
 use super::{
     ConnectCanceling, ConnectCollectAfter, ConnectGitAdd, ConnectInitAcquireKey, ConnectInitCheck,
     ConnectInitCreateKey, ConnectInitLoadPrevious, ConnectKeyError, ConnectKeyLoan,
     ConnectKeyRequest, ConnectLocalFiles, ConnectPhase, ConnectRemoteFiles, ConnectVaultId,
-    ConnectWriteSnapshot, FailureRouter, InitCheckTask, OriginMutation, RecoveryCheckTask,
+    ConnectWriteSnapshot, FailConnect, InitCheckTask, OriginMutation, RecoveryCheckTask,
     SnapshotLoadTask, SnapshotWriteTask,
 };
 use crate::storage::{Hex, RecoveryEnvelope, VaultRepositoryPath};
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
-use vmux_ecs::{OperationBundle, OperationRetained};
+use std::task::Waker;
+use vmux_ecs::{JobWake, OperationBundle, OperationRetained, TaskPoll};
 use zeroize::Zeroizing;
 
 pub(super) struct BootstrapPlugin;
@@ -47,13 +48,13 @@ fn submit_init_check(
             Without<ConnectCanceling>,
         ),
     >,
-    tasks: VaultTasks,
+    job_wake: Option<Res<JobWake>>,
     mut commands: Commands,
 ) {
     for op in &ops {
         let (entity, storage, wake) = (op.entity, op.storage, op.wake);
         let repository = storage.0.repository().to_path_buf();
-        let task = tasks.spawn(wake, move || {
+        let task = InitCheckTask::from((wake, job_wake.as_deref(), move || {
             let vault = VaultRepositoryPath::at(&repository);
             match vault.manifest() {
                 Ok(manifest) => Ok(Some(manifest)),
@@ -62,8 +63,8 @@ fn submit_init_check(
                     Ok(None)
                 }
             }
-        });
-        commands.entity(entity).insert(InitCheckTask(task));
+        }));
+        commands.entity(entity).insert(task);
     }
 }
 
@@ -78,19 +79,18 @@ fn drain_init_check(
         ),
         With<ConnectInitCheck>,
     >,
-    mut failures: FailureRouter,
     mut commands: Commands,
-    tasks: VaultTasks,
+    job_wake: Option<Res<JobWake>>,
 ) {
     for (entity, wake, has_origin, canceling, mut task) in &mut ops {
-        let Some(result) = tasks.poll(&mut task.0) else {
+        let Some(result) = TaskPoll(job_wake.as_deref()).poll(&mut task.0) else {
             continue;
         };
         commands
             .entity(entity)
             .remove::<(InitCheckTask, ConnectInitCheck)>();
         if canceling {
-            tasks.notify(wake);
+            wake.0.as_ref().unwrap_or(Waker::noop()).wake_by_ref();
             continue;
         }
         match result {
@@ -105,11 +105,19 @@ fn drain_init_check(
                         .entity(entity)
                         .insert((ConnectVaultId(vault_id), ConnectInitCreateKey));
                 }
-                Err(error) => failures.fail(entity, has_origin, error),
+                Err(error) => commands.queue(FailConnect {
+                    entity,
+                    has_origin,
+                    error,
+                }),
             },
-            Err(error) => failures.fail(entity, has_origin, error),
+            Err(error) => commands.queue(FailConnect {
+                entity,
+                has_origin,
+                error,
+            }),
         }
-        tasks.notify(wake);
+        wake.0.as_ref().unwrap_or(Waker::noop()).wake_by_ref();
     }
 }
 
@@ -129,7 +137,6 @@ fn submit_init_key(
             Without<ConnectCanceling>,
         ),
     >,
-    tasks: VaultTasks,
     mut commands: Commands,
 ) {
     for (entity, port, vault_id, creating, wake) in &ops {
@@ -161,7 +168,7 @@ fn submit_init_key(
                 .id()
         };
         commands.entity(entity).insert(ConnectKeyRequest(request));
-        tasks.notify(wake);
+        wake.0.as_ref().unwrap_or(Waker::noop()).wake_by_ref();
     }
 }
 
@@ -179,8 +186,7 @@ fn drain_init_key(
         Or<(With<ConnectInitAcquireKey>, With<ConnectInitCreateKey>)>,
     >,
     outcomes: Query<&KeyOutcome>,
-    mut failures: FailureRouter,
-    tasks: VaultTasks,
+    job_wake: Option<Res<JobWake>>,
     mut commands: Commands,
 ) {
     for (entity, storage, request, creating, has_origin, wake, canceling) in &ops {
@@ -193,7 +199,7 @@ fn drain_init_key(
             commands
                 .entity(entity)
                 .remove::<(ConnectInitAcquireKey, ConnectInitCreateKey)>();
-            tasks.notify(wake);
+            wake.0.as_ref().unwrap_or(Waker::noop()).wake_by_ref();
             continue;
         }
         match &outcome.result {
@@ -214,19 +220,23 @@ fn drain_init_key(
             }
             Err(error) if creating => {
                 commands.entity(entity).remove::<ConnectInitCreateKey>();
-                failures.fail(entity, has_origin, error.clone());
+                commands.queue(FailConnect {
+                    entity,
+                    has_origin,
+                    error: error.clone(),
+                });
             }
             Err(error) => {
                 let repository = storage.0.repository().to_path_buf();
-                let task = tasks.spawn(wake, move || {
+                let task = RecoveryCheckTask::from((wake, job_wake.as_deref(), move || {
                     RecoveryEnvelope::read(&repository).is_ok_and(|envelope| envelope.is_some())
-                });
+                }));
                 commands
                     .entity(entity)
-                    .insert((ConnectKeyError(error.clone()), RecoveryCheckTask(task)));
+                    .insert((ConnectKeyError(error.clone()), task));
             }
         }
-        tasks.notify(wake);
+        wake.0.as_ref().unwrap_or(Waker::noop()).wake_by_ref();
     }
 }
 
@@ -242,19 +252,18 @@ fn drain_init_recovery_check(
         ),
         With<ConnectInitAcquireKey>,
     >,
-    mut failures: FailureRouter,
     mut commands: Commands,
-    tasks: VaultTasks,
+    job_wake: Option<Res<JobWake>>,
 ) {
     for (entity, error, has_origin, wake, canceling, mut task) in &mut ops {
-        let Some(has_recovery) = tasks.poll(&mut task.0) else {
+        let Some(has_recovery) = TaskPoll(job_wake.as_deref()).poll(&mut task.0) else {
             continue;
         };
         commands
             .entity(entity)
             .remove::<(RecoveryCheckTask, ConnectKeyError, ConnectInitAcquireKey)>();
         if canceling {
-            tasks.notify(wake);
+            wake.0.as_ref().unwrap_or(Waker::noop()).wake_by_ref();
             continue;
         }
         let message = if !has_recovery {
@@ -263,8 +272,12 @@ fn drain_init_recovery_check(
         } else {
             error.0.clone()
         };
-        failures.fail(entity, has_origin, message);
-        tasks.notify(wake);
+        commands.queue(FailConnect {
+            entity,
+            has_origin,
+            error: message,
+        });
+        wake.0.as_ref().unwrap_or(Waker::noop()).wake_by_ref();
     }
 }
 
@@ -277,20 +290,20 @@ fn submit_init_load_previous(
             Without<ConnectCanceling>,
         ),
     >,
-    tasks: VaultTasks,
+    job_wake: Option<Res<JobWake>>,
     mut commands: Commands,
 ) {
     for (entity, storage, loan, wake) in &ops {
         let repository = storage.0.repository().to_path_buf();
         let key = Zeroizing::new(loan.key.to_vec());
-        let task = tasks.spawn(wake, move || {
+        let task = SnapshotLoadTask::from((wake, job_wake.as_deref(), move || {
             let files = VaultRepositoryPath::at(&repository)
                 .load_encrypted_snapshot(&key)
                 .map(|(_, files)| files)
                 .unwrap_or_default();
             Ok(files)
-        });
-        commands.entity(entity).insert(SnapshotLoadTask(task));
+        }));
+        commands.entity(entity).insert(task);
     }
 }
 
@@ -305,17 +318,17 @@ fn drain_init_load_previous(
         With<ConnectInitLoadPrevious>,
     >,
     mut commands: Commands,
-    tasks: VaultTasks,
+    job_wake: Option<Res<JobWake>>,
 ) {
     for (entity, wake, canceling, mut task) in &mut ops {
-        let Some(result) = tasks.poll(&mut task.0) else {
+        let Some(result) = TaskPoll(job_wake.as_deref()).poll(&mut task.0) else {
             continue;
         };
         commands
             .entity(entity)
             .remove::<(SnapshotLoadTask, ConnectInitLoadPrevious)>();
         if canceling {
-            tasks.notify(wake);
+            wake.0.as_ref().unwrap_or(Waker::noop()).wake_by_ref();
             continue;
         }
         if let Ok(files) = result
@@ -324,7 +337,7 @@ fn drain_init_load_previous(
             commands.entity(entity).insert(ConnectRemoteFiles(files));
         }
         commands.entity(entity).insert(ConnectCollectAfter);
-        tasks.notify(wake);
+        wake.0.as_ref().unwrap_or(Waker::noop()).wake_by_ref();
     }
 }
 
@@ -345,7 +358,7 @@ fn submit_write_snapshot(
             Without<ConnectCanceling>,
         ),
     >,
-    tasks: VaultTasks,
+    job_wake: Option<Res<JobWake>>,
     mut commands: Commands,
 ) {
     for (entity, storage, vault_id, loan, files, previous, wake) in &ops {
@@ -354,15 +367,15 @@ fn submit_write_snapshot(
         let key = Zeroizing::new(loan.key.to_vec());
         let files = files.0.clone();
         let previous = previous.map(|p| p.0.clone());
-        let task = tasks.spawn(wake, move || {
+        let task = SnapshotWriteTask::from((wake, job_wake.as_deref(), move || {
             VaultRepositoryPath::at(&repository).write_encrypted_snapshot(
                 &vault_id,
                 &key,
                 &files,
                 previous.as_ref(),
             )
-        });
-        commands.entity(entity).insert(SnapshotWriteTask(task));
+        }));
+        commands.entity(entity).insert(task);
     }
 }
 
@@ -377,27 +390,30 @@ fn drain_write_snapshot(
         ),
         With<ConnectWriteSnapshot>,
     >,
-    mut failures: FailureRouter,
     mut commands: Commands,
-    tasks: VaultTasks,
+    job_wake: Option<Res<JobWake>>,
 ) {
     for (entity, wake, has_origin, canceling, mut task) in &mut ops {
-        let Some(result) = tasks.poll(&mut task.0) else {
+        let Some(result) = TaskPoll(job_wake.as_deref()).poll(&mut task.0) else {
             continue;
         };
         commands
             .entity(entity)
             .remove::<(SnapshotWriteTask, ConnectWriteSnapshot, ConnectLocalFiles)>();
         if canceling {
-            tasks.notify(wake);
+            wake.0.as_ref().unwrap_or(Waker::noop()).wake_by_ref();
             continue;
         }
         match result {
             Ok(()) => {
                 commands.entity(entity).insert(ConnectGitAdd);
             }
-            Err(error) => failures.fail(entity, has_origin, error),
+            Err(error) => commands.queue(FailConnect {
+                entity,
+                has_origin,
+                error,
+            }),
         }
-        tasks.notify(wake);
+        wake.0.as_ref().unwrap_or(Waker::noop()).wake_by_ref();
     }
 }

@@ -1,4 +1,5 @@
 use bevy_app::prelude::*;
+use bevy_cef::prelude::Browsers;
 use bevy_ecs::prelude::*;
 use bevy_reflect::prelude::*;
 use vmux_api::editor::TreeWidth;
@@ -141,12 +142,12 @@ fn emit(
     visibility: Query<&StackExplorerVisibility>,
     panel_views: Query<&StackExplorerView>,
     panel: Single<&ExplorerPanelDefaults>,
-    browsers: crate::host::delivery::Surface,
+    browsers: Option<NonSend<Browsers>>,
     mut commands: Commands,
 ) {
-    if !browsers.available() {
+    let Some(browsers) = browsers.as_deref() else {
         return;
-    }
+    };
     for (entity, child_of, viewport) in &views {
         if !browsers.can_emit_to(&entity) {
             continue;

@@ -2,7 +2,7 @@ use bevy::prelude::*;
 use vmux_ecs::browser::{BrowserNetworkRequestsRequest, BrowserNetworkRequestsResponse};
 
 use crate::page_backend::{PageAutomationSet, PageNetworkBuffer, PageNetworkEntry};
-use crate::snapshot::BrowserTarget;
+use crate::scroll::PageInteractionTargets;
 
 pub(crate) struct PageNetworkPlugin;
 
@@ -16,14 +16,14 @@ impl Plugin for PageNetworkPlugin {
 
 fn query(
     mut reader: MessageReader<BrowserNetworkRequestsRequest>,
-    targets: BrowserTarget,
+    targets: PageInteractionTargets,
     mut buffers: Query<&mut PageNetworkBuffer>,
     metadata_q: Query<(Option<&vmux_ecs::PageMetadata>, Option<&ChildOf>)>,
     stack_meta_q: Query<&vmux_ecs::PageMetadata>,
     mut writer: MessageWriter<BrowserNetworkRequestsResponse>,
 ) {
     for request in reader.read() {
-        let Some(webview) = targets.resolve(None, request.pane.as_deref()) else {
+        let Some(webview) = targets.resolve_webview(request.pane.as_deref()) else {
             writer.write(BrowserNetworkRequestsResponse {
                 request_id: request.request_id,
                 result: Err("browser_network_requests: target page is unavailable".to_string()),

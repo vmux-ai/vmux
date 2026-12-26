@@ -1,3 +1,6 @@
+#[cfg(unix)]
+use std::os::unix::fs::PermissionsExt;
+
 use crate::settings::{TerminalSettings, TerminalTheme};
 use bevy::ecs::system::RunSystemOnce;
 use bevy::prelude::*;
@@ -13,7 +16,7 @@ use vmux_ecs::layout::pane::{Pane, PaneSplit, PlaceStackRequest, SpawnCounter};
 use vmux_ecs::profile::ProjectsDirectory;
 use vmux_ecs::space::WorkspaceCwd;
 
-use super::super::dispatch::{AllocateRun, PreparedRun, RunTargets};
+use super::super::dispatch::{AllocateRun, PreparedRun};
 use super::super::targeting::{RunTerminalCandidate, RunTerminals};
 use super::super::{
     AgentRun, AgentRunPlugin, AgentRunShell, AgentRunWithPlacementOverride, PlacementMode,
@@ -514,64 +517,78 @@ fn existing_agent_run_terminal_routes_input_through_terminal_queue() {
 
 #[test]
 fn pending_run_terminal_spawn_uses_selected_shell() {
-    let terminal = ProcessId::new();
-    let pane = Entity::from_bits(20);
-    let mut terminal_spawns = [TerminalStackSpawnRequest {
-        pane,
-        cwd: Some(std::env::temp_dir()),
-        shell: Some("/opt/homebrew/bin/nu".to_string()),
-        agent_run: true,
-        pending_input: Some(b"one\r".to_vec()),
-        process_id: Some(terminal),
-        activate: false,
-    }];
-
-    let picked = RunTargets::append_pending_input(
-        &mut terminal_spawns[0],
-        &std::env::temp_dir(),
-        "pwd",
-        Some("tok2"),
-    );
-
-    assert_eq!(picked, Some(terminal));
-    let input = String::from_utf8(terminal_spawns[0].pending_input.clone().unwrap()).unwrap();
+    let mut fixture = PlacementFixture::new();
+    let fake_shell_dir = TestTempDir::new("vmux-nu-shell").unwrap();
+    let fake_nu = fake_shell_dir.path().join("nu");
+    std::fs::write(&fake_nu, "#!/bin/sh\n").unwrap();
+    #[cfg(unix)]
+    std::fs::set_permissions(&fake_nu, std::fs::Permissions::from_mode(0o755)).unwrap();
+    let fake_nu_path = fake_nu.to_string_lossy().into_owned();
+    fixture
+        .app
+        .world_mut()
+        .resource_mut::<TerminalSettings>()
+        .themes = vec![
+        serde_json::from_value(serde_json::json!({ "name": "default", "shell": fake_nu_path }))
+            .unwrap(),
+    ];
+    fixture.request("one");
+    fixture.app.world_mut().write_message(AgentRequestInput {
+        request_id: AgentRequestId::new(),
+        origin: CommandOrigin::User,
+        request: AgentRequest::try_from(AgentPayload(&AgentRun {
+            anchor: Some(fixture.process),
+            command: "pwd".into(),
+            direction: AgentPaneDirection::Right,
+            focus: false,
+            beside: None,
+            mode: PlacementMode::Auto,
+            terminal: None,
+            target: None,
+            done_marker: Some("tok2".into()),
+        }))
+        .unwrap(),
+    });
+    fixture.app.update();
+    let spawns = fixture.app.world().resource::<NativeSpawns>().0.clone();
+    assert_eq!(spawns.len(), 1);
+    let input = String::from_utf8(spawns[0].1.pending_input.clone().unwrap()).unwrap();
+    assert!(input.contains("one\r"), "got: {input}");
     assert!(
-        input.starts_with("one\r$env.LAST_EXIT_CODE = 0; let __vmux_status"),
+        input.contains("$env.LAST_EXIT_CODE = 0; let __vmux_status"),
         "got: {input}"
     );
     assert_eq!(input.matches('\r').count(), 2);
     assert!(input.contains("print -rn"), "got: {input}");
     assert!(input.contains("]6973;tok2;"), "got: {input}");
-    assert_eq!(terminal_spawns.len(), 1);
 }
 
 #[test]
 fn pending_run_terminal_spawn_rejects_changed_cwd() {
-    let old_cwd = std::env::temp_dir().join(format!("vmux-old-cwd-{}", std::process::id()));
-    let new_cwd = std::env::temp_dir().join(format!("vmux-new-cwd-{}", std::process::id()));
-    std::fs::create_dir_all(&old_cwd).unwrap();
-    std::fs::create_dir_all(&new_cwd).unwrap();
-    let terminal = ProcessId::new();
-    let mut terminal_spawns = [TerminalStackSpawnRequest {
-        pane: Entity::from_bits(20),
-        cwd: Some(old_cwd.clone()),
-        shell: Some("/opt/homebrew/bin/nu".to_string()),
-        agent_run: true,
-        pending_input: Some(b"one\r".to_vec()),
-        process_id: Some(terminal),
-        activate: false,
-    }];
-
-    let picked =
-        RunTargets::append_pending_input(&mut terminal_spawns[0], &new_cwd, "pwd", Some("tok2"));
-
-    let _ = std::fs::remove_dir_all(&old_cwd);
-    let _ = std::fs::remove_dir_all(&new_cwd);
-    assert_eq!(picked, None);
-    assert_eq!(
-        terminal_spawns[0].pending_input.as_deref(),
-        Some(&b"one\r"[..])
+    let mut fixture = PlacementFixture::new();
+    let new_dir = TestTempDir::new("vmux-agent-run-new-cwd").unwrap();
+    let new_cwd = new_dir.path().to_string_lossy().into_owned();
+    let owner = fixture.owner;
+    fixture.app.add_observer(
+        move |_: On<PlaceStackRequest>,
+              mut launches: Query<&mut TerminalLaunch>,
+              mut tabs: Query<&mut vmux_ecs::layout::tab::Tab>| {
+            if let Ok(mut launch) = launches.get_mut(owner) {
+                launch.cwd = new_cwd.clone();
+            }
+            for mut tab in &mut tabs {
+                tab.startup_dir = Some(new_cwd.clone());
+            }
+        },
     );
+    fixture.request("one");
+    fixture.request("pwd");
+    fixture.app.update();
+    let spawns = fixture.app.world().resource::<NativeSpawns>().0.clone();
+    assert_eq!(spawns.len(), 2);
+    let first_input = String::from_utf8(spawns[0].1.pending_input.clone().unwrap()).unwrap();
+    assert!(first_input.contains("one"));
+    assert!(!first_input.contains("pwd"));
 }
 
 #[test]

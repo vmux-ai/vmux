@@ -23,9 +23,9 @@ use super::runtime::{GitRuntime, GitTask};
 #[cfg(feature = "ui")]
 use crate::event::GitOperationError;
 #[cfg(feature = "ui")]
-pub(super) use cache::Repositories;
+use cache::REPOSITORY_READ_CAPACITY;
 #[cfg(feature = "ui")]
-use cache::{REPOSITORY_READ_CAPACITY, RepositoryAlias, RepositoryRead};
+pub(super) use cache::{RepositoryAlias, RepositoryRead};
 pub use identity::SourceIdentity;
 #[cfg(feature = "ui")]
 pub(super) use identity::{PageRepositorySource, RepositoryRequestIdentity, SourceMatch};

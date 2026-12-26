@@ -2,7 +2,6 @@ use std::path::PathBuf;
 
 use bevy_app::{App, Plugin};
 use bevy_ecs::prelude::*;
-use bevy_ecs::system::SystemParam;
 use vmux_ecs::{UiEvent, UiPlugin};
 
 use crate::event::{
@@ -41,15 +40,16 @@ impl Plugin for DirectoryInputPlugin {
     }
 }
 
-#[derive(SystemParam)]
-struct DirectorySelection<'w, 's> {
-    navigation: Query<'w, 's, &'static mut GitDirectoryNavigation>,
-    commands: Commands<'w, 's>,
+struct SelectDirectoryIndex {
+    page: Entity,
+    index: usize,
 }
 
-impl DirectorySelection<'_, '_> {
-    fn apply_index(&mut self, page: Entity, index: usize) {
-        let Ok(mut navigation) = self.navigation.get_mut(page) else {
+impl Command for SelectDirectoryIndex {
+    type Out = ();
+
+    fn apply(self, world: &mut World) {
+        let Some(mut navigation) = world.get_mut::<GitDirectoryNavigation>(self.page) else {
             return;
         };
         let entries = navigation
@@ -57,7 +57,7 @@ impl DirectorySelection<'_, '_> {
             .as_ref()
             .map(|current| current.visible_entries(navigation.show_hidden))
             .unwrap_or_default();
-        navigation.selected = index.min(entries.len().saturating_sub(1));
+        navigation.selected = self.index.min(entries.len().saturating_sub(1));
         navigation.preview = None;
         navigation.preview_revision = navigation.preview_revision.wrapping_add(1).max(1);
         let preview = entries
@@ -67,21 +67,13 @@ impl DirectorySelection<'_, '_> {
                 revision: navigation.preview_revision,
                 path: PathBuf::from(&entry.path),
             });
-        let mut entity = self.commands.entity(page);
+        let Ok(mut entity) = world.get_entity_mut(self.page) else {
+            return;
+        };
         entity.remove::<(PendingDirectoryPreview, DirectoryPreviewTask)>();
         if let Some(preview) = preview {
             entity.insert(preview);
         }
-    }
-
-    fn selected_directory(&self, page: Entity) -> Option<String> {
-        let navigation = self.navigation.get(page).ok()?;
-        navigation
-            .current
-            .as_ref()?
-            .visible_entry(navigation.show_hidden, navigation.selected)
-            .filter(|entry| entry.is_dir)
-            .map(|entry| entry.path.clone())
     }
 }
 
@@ -93,35 +85,44 @@ fn open_request(trigger: On<UiEvent<GitDirectoryOpenRequest>>, mut commands: Com
     });
 }
 
-fn select_request(
-    trigger: On<UiEvent<GitDirectorySelectRequest>>,
-    mut selection: DirectorySelection,
-) {
+fn select_request(trigger: On<UiEvent<GitDirectorySelectRequest>>, mut commands: Commands) {
     let Ok(index) = usize::try_from(trigger.event().payload.index) else {
         return;
     };
-    selection.apply_index(trigger.event().page, index);
+    commands.queue(SelectDirectoryIndex {
+        page: trigger.event().page,
+        index,
+    });
 }
 
-fn next_request(trigger: On<UiEvent<GitDirectoryNextRequest>>, mut selection: DirectorySelection) {
+fn next_request(
+    trigger: On<UiEvent<GitDirectoryNextRequest>>,
+    navigation: Query<&GitDirectoryNavigation>,
+    mut commands: Commands,
+) {
     let page = trigger.event().page;
-    let Ok(navigation) = selection.navigation.get(page) else {
+    let Ok(navigation) = navigation.get(page) else {
         return;
     };
-    let next = navigation.selected.saturating_add(1);
-    selection.apply_index(page, next);
+    commands.queue(SelectDirectoryIndex {
+        page,
+        index: navigation.selected.saturating_add(1),
+    });
 }
 
 fn previous_request(
     trigger: On<UiEvent<GitDirectoryPreviousRequest>>,
-    mut selection: DirectorySelection,
+    navigation: Query<&GitDirectoryNavigation>,
+    mut commands: Commands,
 ) {
     let page = trigger.event().page;
-    let Ok(navigation) = selection.navigation.get(page) else {
+    let Ok(navigation) = navigation.get(page) else {
         return;
     };
-    let previous = navigation.selected.saturating_sub(1);
-    selection.apply_index(page, previous);
+    commands.queue(SelectDirectoryIndex {
+        page,
+        index: navigation.selected.saturating_sub(1),
+    });
 }
 
 fn ascend_request(
@@ -148,13 +149,23 @@ fn ascend_request(
 
 fn descend_request(
     trigger: On<UiEvent<GitDirectoryDescendRequest>>,
-    mut selection: DirectorySelection,
+    navigation: Query<&GitDirectoryNavigation>,
+    mut commands: Commands,
 ) {
     let page = trigger.event().page;
-    let Some(path) = selection.selected_directory(page) else {
+    let Ok(navigation) = navigation.get(page) else {
         return;
     };
-    selection.commands.trigger(DirectoryLoad {
+    let Some(path) = navigation
+        .current
+        .as_ref()
+        .and_then(|current| current.visible_entry(navigation.show_hidden, navigation.selected))
+        .filter(|entry| entry.is_dir)
+        .map(|entry| entry.path.clone())
+    else {
+        return;
+    };
+    commands.trigger(DirectoryLoad {
         webview: page,
         path,
         came_from: trigger.event().payload.target.clone(),
@@ -163,13 +174,23 @@ fn descend_request(
 
 fn activate_request(
     trigger: On<UiEvent<GitDirectoryActivateRequest>>,
-    mut selection: DirectorySelection,
+    navigation: Query<&GitDirectoryNavigation>,
+    mut commands: Commands,
 ) {
     let page = trigger.event().page;
-    let Some(path) = selection.selected_directory(page) else {
+    let Ok(navigation) = navigation.get(page) else {
         return;
     };
-    selection.commands.trigger(DirectoryLoad {
+    let Some(path) = navigation
+        .current
+        .as_ref()
+        .and_then(|current| current.visible_entry(navigation.show_hidden, navigation.selected))
+        .filter(|entry| entry.is_dir)
+        .map(|entry| entry.path.clone())
+    else {
+        return;
+    };
+    commands.trigger(DirectoryLoad {
         webview: page,
         path,
         came_from: String::new(),
@@ -199,13 +220,16 @@ fn parent_request(
 
 fn toggle_hidden(
     trigger: On<UiEvent<GitDirectoryToggleHiddenRequest>>,
-    mut selection: DirectorySelection,
+    mut navigation: Query<&mut GitDirectoryNavigation>,
+    mut commands: Commands,
 ) {
     let page = trigger.event().page;
-    let Ok(mut navigation) = selection.navigation.get_mut(page) else {
+    let Ok(mut navigation) = navigation.get_mut(page) else {
         return;
     };
     navigation.show_hidden = !navigation.show_hidden;
-    let selected = navigation.selected;
-    selection.apply_index(page, selected);
+    commands.queue(SelectDirectoryIndex {
+        page,
+        index: navigation.selected,
+    });
 }

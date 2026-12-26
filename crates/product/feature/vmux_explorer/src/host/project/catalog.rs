@@ -42,7 +42,12 @@ fn queue(
     let mut ready = Vec::new();
     for (entity, mut page) in &mut queries.pages {
         let url = page.url.clone();
-        let collection_view = queries.collection_views.get(entity);
+        let collection_view = queries
+            .hierarchy
+            .get(entity)
+            .and_then(|space| queries.collection_views.get(space).ok())
+            .copied()
+            .unwrap_or_default();
         if !ProjectRoute(&url).is_page() {
             let Ok(mut revision) = queries.revisions.get_mut(entity) else {
                 continue;
@@ -234,7 +239,12 @@ fn finish_catalogs(
             }
             ProjectView::Loading | ProjectView::Error(_) => {}
         }
-        state.collection_view = details.collections.get(entity);
+        state.collection_view = details
+            .hierarchy
+            .get(entity)
+            .and_then(|space| details.collection_views.get(space).ok())
+            .copied()
+            .unwrap_or_default();
         let state = state.identified();
         if let ProjectView::Catalog(catalog) = &state.view {
             commands.entity(entity).insert(ProjectPageCatalog {

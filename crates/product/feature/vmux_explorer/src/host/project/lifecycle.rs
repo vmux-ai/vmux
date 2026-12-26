@@ -11,9 +11,8 @@ use vmux_window::dialog::FolderPickResult;
 
 use super::{
     Deletion, DeletionOutcome, ImportDialog, PendingArchive, PendingProjectOperation,
-    PendingSource, ProjectCatalogTask, ProjectCollectionViews, ProjectDeleteTask, ProjectImport,
-    ProjectImportTask, ProjectPageCatalog, ProjectPageRevision, ProjectPostSet, ProjectUpdateSet,
-    Registration,
+    PendingSource, ProjectCatalogTask, ProjectDeleteTask, ProjectImport, ProjectImportTask,
+    ProjectPageCatalog, ProjectPageRevision, ProjectPostSet, ProjectUpdateSet, Registration,
 };
 use crate::host::project_store::{
     ProjectRegistrations, RemoveProjectRequest, SaveProjectRequest, WriteCompleted,
@@ -48,7 +47,8 @@ fn finish_archives(
     mut completed: MessageReader<WriteCompleted>,
     pending: Query<&PendingArchive>,
     mut states: Query<(Entity, &vmux_ecs::PageMetadata, &mut ProjectPageCatalog)>,
-    collection_views: ProjectCollectionViews,
+    hierarchy: vmux_ecs::layout::space::SpaceHierarchy,
+    collection_views: Query<&vmux_ecs::CollectionView, With<vmux_ecs::layout::space::Space>>,
     mut commands: Commands,
 ) {
     for completed in completed.read() {
@@ -85,7 +85,11 @@ fn finish_archives(
                     entries: catalog.entries.clone(),
                     operation_pending: catalog.operation_pending,
                 }),
-                collection_view: collection_views.get(entity),
+                collection_view: hierarchy
+                    .get(entity)
+                    .and_then(|space| collection_views.get(space).ok())
+                    .copied()
+                    .unwrap_or_default(),
             };
             commands.trigger(vmux_ecs::UiStateWrite::<ProjectUiState>::from_event(
                 entity, &current,

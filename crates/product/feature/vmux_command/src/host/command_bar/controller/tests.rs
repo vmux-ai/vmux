@@ -135,23 +135,66 @@ impl RevealFixture {
             last_retry: None,
         }
     }
+
+    fn reveal_app() -> App {
+        let mut app = App::new();
+        app.add_plugins(bevy_app::TaskPoolPlugin::default())
+            .add_systems(Update, reveal);
+        app
+    }
+
+    fn size_event() -> vmux_api::command_bar::CommandBarSizeEvent {
+        vmux_api::command_bar::CommandBarSizeEvent {
+            width: 500,
+            height: 300,
+            shell_left: 0,
+            shell_top: 0,
+            shell_width: 500,
+            shell_height: 300,
+        }
+    }
 }
 
 #[test]
 fn command_bar_open_payload_retries_until_rendered_ack() {
-    let pending = RevealFixture::waiting(0, OpenId(7));
-    assert!(CommandBarReveal::should_retry(&pending, None));
-    assert!(CommandBarReveal::should_retry(&pending, Some(OpenId(6))));
-    assert!(!CommandBarReveal::should_retry(&pending, Some(OpenId(7))));
+    let mut app = App::new();
+    app.add_plugins((
+        bevy_app::TaskPoolPlugin::default(),
+        vmux_ecs::UiIpcPlugin,
+        surface::SurfacePlugin,
+    ))
+    .insert_non_send(Browsers::default())
+    .insert_resource(EmittedToPage::default())
+    .add_observer(EmittedToPage::capture);
+    let bar = app
+        .world_mut()
+        .spawn((
+            CommandBar,
+            Visibility::Hidden,
+            RevealFixture::waiting(0, OpenId(7)),
+            CommandBarRenderedOpen(OpenId(7)),
+        ))
+        .id();
+    app.update();
+    assert!(
+        app.world()
+            .get::<PendingCommandBarReveal>(bar)
+            .unwrap()
+            .last_retry
+            .is_none()
+    );
 
-    let closed = RevealFixture::waiting(0, OpenId::NONE);
-    assert!(!CommandBarReveal::should_retry(&closed, None));
-
-    let empty = PendingCommandBarReveal {
-        payload: None,
-        ..RevealFixture::waiting(0, OpenId(7))
-    };
-    assert!(!CommandBarReveal::should_retry(&empty, None));
+    app.world_mut()
+        .entity_mut(bar)
+        .insert(CommandBarRenderedOpen(OpenId(6)));
+    app.update();
+    assert!(
+        app.world()
+            .get::<PendingCommandBarReveal>(bar)
+            .unwrap()
+            .last_retry
+            .is_none()
+    );
 }
 
 #[test]
@@ -239,216 +282,186 @@ fn ready_command_bar_modal_still_prewarms_hidden_and_renderable() {
 
 #[test]
 fn command_bar_reveal_waits_for_matching_open_id() {
+    let mut app = RevealFixture::reveal_app();
+    let modal = app
+        .world_mut()
+        .spawn((
+            CommandBar,
+            Visibility::Hidden,
+            RevealFixture::waiting(1, OpenId(7)),
+            CommandBarRenderedOpen(OpenId(6)),
+        ))
+        .id();
+    app.update();
     assert_eq!(
-        CommandBarReveal::next_frame(
-            &RevealFixture::waiting(1, OpenId(7)),
-            None,
-            false,
-            false,
-            false
-        ),
-        Some(2)
+        app.world()
+            .get::<PendingCommandBarReveal>(modal)
+            .unwrap()
+            .frames,
+        2
     );
     assert_eq!(
-        CommandBarReveal::next_frame(
-            &RevealFixture::waiting(1, OpenId(7)),
-            Some(OpenId(6)),
-            false,
-            false,
-            false,
-        ),
-        Some(2)
+        app.world().get::<Visibility>(modal),
+        Some(&Visibility::Hidden)
     );
+
+    app.world_mut()
+        .entity_mut(modal)
+        .insert(CommandBarRenderedOpen(OpenId(7)));
+    app.update();
+    assert!(app.world().get::<PendingCommandBarReveal>(modal).is_none());
     assert_eq!(
-        CommandBarReveal::next_frame(
-            &RevealFixture::waiting(0, OpenId(7)),
-            Some(OpenId(7)),
-            false,
-            false,
-            false,
-        ),
-        Some(1)
-    );
-    assert_eq!(
-        CommandBarReveal::next_frame(
-            &RevealFixture::waiting(2, OpenId(7)),
-            Some(OpenId(7)),
-            false,
-            false,
-            false,
-        ),
-        None
+        app.world().get::<Visibility>(modal),
+        Some(&Visibility::Visible)
     );
 }
 
 #[test]
 fn command_bar_reveal_falls_back_when_rendered_event_is_missing() {
+    let mut app = RevealFixture::reveal_app();
+    let modal = app
+        .world_mut()
+        .spawn((
+            CommandBar,
+            Visibility::Hidden,
+            RevealFixture::waiting(10, OpenId(7)),
+        ))
+        .id();
+    app.update();
+    assert!(app.world().get::<PendingCommandBarReveal>(modal).is_none());
     assert_eq!(
-        CommandBarReveal::next_frame(
-            &RevealFixture::waiting(0, OpenId(7)),
-            None,
-            false,
-            false,
-            false
-        ),
-        Some(1)
-    );
-    assert_eq!(
-        CommandBarReveal::next_frame(
-            &RevealFixture::waiting(10, OpenId(7)),
-            None,
-            false,
-            false,
-            false
-        ),
-        None
-    );
-    assert_eq!(
-        CommandBarReveal::next_frame(
-            &RevealFixture::waiting(10, OpenId(7)),
-            Some(OpenId(6)),
-            false,
-            false,
-            false,
-        ),
-        None
+        app.world().get::<Visibility>(modal),
+        Some(&Visibility::Visible)
     );
 }
 
 #[test]
 fn command_bar_reveal_does_not_require_texture_after_rendered_event() {
+    let mut app = RevealFixture::reveal_app();
+    let modal = app
+        .world_mut()
+        .spawn((
+            CommandBar,
+            Visibility::Hidden,
+            RevealFixture::waiting(2, OpenId(7)),
+            CommandBarRenderedOpen(OpenId(7)),
+        ))
+        .id();
+    app.update();
+    assert!(app.world().get::<PendingCommandBarReveal>(modal).is_none());
     assert_eq!(
-        CommandBarReveal::next_frame(
-            &RevealFixture::waiting(2, OpenId(7)),
-            Some(OpenId(7)),
-            false,
-            false,
-            false,
-        ),
-        None
+        app.world().get::<Visibility>(modal),
+        Some(&Visibility::Visible)
     );
 }
 
 #[test]
 fn native_command_bar_waits_for_size_and_rendered_ack() {
-    assert_eq!(
-        CommandBarReveal::next_frame(
-            &RevealFixture::waiting(10, OpenId(7)),
-            None,
-            true,
-            false,
-            true
-        ),
-        Some(11)
-    );
-    assert_eq!(
-        CommandBarReveal::next_frame(
-            &RevealFixture::waiting(10, OpenId(7)),
-            Some(OpenId(7)),
-            true,
-            false,
-            false,
-        ),
-        Some(11)
-    );
-    assert_eq!(
-        CommandBarReveal::next_frame(
-            &RevealFixture::waiting(2, OpenId(7)),
-            Some(OpenId(7)),
-            true,
-            false,
-            true,
-        ),
-        None
-    );
-}
-
-#[test]
-fn native_command_bar_aborts_stalled_reveal() {
-    let now = Instant::now();
-    let mut pending = RevealFixture::waiting(0, OpenId(7));
-    pending.started_at = Some(now - CommandBarReveal::NATIVE_REVEAL_TIMEOUT);
-
-    assert!(CommandBarReveal::timed_out(
-        &pending, now, None, true, false, false
-    ));
-    assert!(CommandBarReveal::timed_out(
-        &pending,
-        now,
-        Some(OpenId(7)),
-        true,
-        false,
-        false
-    ));
-    assert!(!CommandBarReveal::timed_out(
-        &pending,
-        now,
-        Some(OpenId(7)),
-        true,
-        false,
-        true
-    ));
-    assert!(!CommandBarReveal::timed_out(
-        &pending, now, None, false, false, false
-    ));
-
-    pending.started_at =
-        Some(now - (CommandBarReveal::NATIVE_REVEAL_TIMEOUT - Duration::from_millis(1)));
-    assert!(!CommandBarReveal::timed_out(
-        &pending, now, None, true, false, false
-    ));
-}
-
-#[test]
-fn native_overlay_waits_for_rendered_ack() {
-    assert_eq!(
-        CommandBarReveal::next_frame(
-            &RevealFixture::waiting(10, OpenId(7)),
-            None,
-            false,
-            true,
-            false
-        ),
-        Some(11)
-    );
-    assert_eq!(
-        CommandBarReveal::next_frame(
-            &RevealFixture::waiting(2, OpenId(7)),
-            Some(OpenId(7)),
-            false,
-            true,
-            false,
-        ),
-        None
-    );
-}
-
-#[test]
-fn native_command_bar_stalled_reveal_stays_hidden() {
-    let mut app = App::new();
-    app.add_plugins(bevy_app::TaskPoolPlugin::default())
-        .add_systems(Update, reveal);
+    let mut app = RevealFixture::reveal_app();
     let modal = app
         .world_mut()
         .spawn((
             CommandBar,
             WebviewWindowed,
             Visibility::Hidden,
-            PendingCommandBarReveal {
-                frames: u8::MAX,
-                open_id: OpenId(7),
-                payload: Some(CommandBarOpenEvent {
-                    open_id: OpenId(7),
-                    ..Default::default()
-                }),
-                started_at: Some(Instant::now() - CommandBarReveal::NATIVE_REVEAL_TIMEOUT),
-                last_retry: None,
+            RevealFixture::waiting(10, OpenId(7)),
+            CommandBarNativeSize {
+                width: 640.0,
+                height: 360.0,
+                shell_left: 0.0,
+                shell_top: 0.0,
+                shell_width: 640.0,
+                shell_height: 360.0,
             },
         ))
         .id();
-
     app.update();
+    assert_eq!(
+        app.world()
+            .get::<PendingCommandBarReveal>(modal)
+            .unwrap()
+            .frames,
+        11
+    );
 
+    app.world_mut()
+        .entity_mut(modal)
+        .insert(CommandBarRenderedOpen(OpenId(7)));
+    app.update();
+    assert!(app.world().get::<PendingCommandBarReveal>(modal).is_none());
+    assert_eq!(
+        app.world().get::<Visibility>(modal),
+        Some(&Visibility::Visible)
+    );
+}
+
+#[test]
+fn native_command_bar_aborts_stalled_reveal() {
+    let mut app = RevealFixture::reveal_app();
+    let now = Instant::now();
+    let mut pending = RevealFixture::waiting(0, OpenId(7));
+    pending.started_at = Some(now - (NATIVE_REVEAL_TIMEOUT - Duration::from_secs(1)));
+    let modal = app
+        .world_mut()
+        .spawn((CommandBar, WebviewWindowed, Visibility::Hidden, pending))
+        .id();
+    app.update();
+    assert!(app.world().get::<PendingCommandBarReveal>(modal).is_some());
+
+    app.world_mut()
+        .get_mut::<PendingCommandBarReveal>(modal)
+        .unwrap()
+        .started_at = Some(now - NATIVE_REVEAL_TIMEOUT);
+    app.update();
+    assert!(app.world().get::<PendingCommandBarReveal>(modal).is_none());
+    assert_eq!(
+        app.world().get::<Visibility>(modal),
+        Some(&Visibility::Hidden)
+    );
+}
+
+#[test]
+fn native_overlay_waits_for_rendered_ack() {
+    let mut app = RevealFixture::reveal_app();
+    let modal = app
+        .world_mut()
+        .spawn((
+            CommandBar,
+            WebviewNativeOverlay,
+            Visibility::Hidden,
+            RevealFixture::waiting(10, OpenId(7)),
+        ))
+        .id();
+    app.update();
+    assert_eq!(
+        app.world()
+            .get::<PendingCommandBarReveal>(modal)
+            .unwrap()
+            .frames,
+        11
+    );
+
+    app.world_mut()
+        .entity_mut(modal)
+        .insert(CommandBarRenderedOpen(OpenId(7)));
+    app.update();
+    assert!(app.world().get::<PendingCommandBarReveal>(modal).is_none());
+    assert_eq!(
+        app.world().get::<Visibility>(modal),
+        Some(&Visibility::Visible)
+    );
+}
+
+#[test]
+fn native_command_bar_stalled_reveal_stays_hidden() {
+    let mut app = RevealFixture::reveal_app();
+    let mut pending = RevealFixture::waiting(u8::MAX, OpenId(7));
+    pending.started_at = Some(Instant::now() - NATIVE_REVEAL_TIMEOUT);
+    let modal = app
+        .world_mut()
+        .spawn((CommandBar, WebviewWindowed, Visibility::Hidden, pending))
+        .id();
+    app.update();
     assert!(app.world().get::<PendingCommandBarReveal>(modal).is_none());
     assert_eq!(
         app.world().get::<Visibility>(modal),
@@ -458,32 +471,19 @@ fn native_command_bar_stalled_reveal_stays_hidden() {
 
 #[test]
 fn native_command_bar_does_not_timeout_from_rapid_updates() {
-    let mut app = App::new();
-    app.add_plugins(bevy_app::TaskPoolPlugin::default())
-        .add_systems(Update, reveal);
+    let mut app = RevealFixture::reveal_app();
     let modal = app
         .world_mut()
         .spawn((
             CommandBar,
             WebviewWindowed,
             Visibility::Hidden,
-            PendingCommandBarReveal {
-                frames: 0,
-                open_id: OpenId(7),
-                payload: Some(CommandBarOpenEvent {
-                    open_id: OpenId(7),
-                    ..Default::default()
-                }),
-                started_at: Some(Instant::now()),
-                last_retry: None,
-            },
+            RevealFixture::waiting(0, OpenId(7)),
         ))
         .id();
-
     for _ in 0..256 {
         app.update();
     }
-
     assert!(app.world().get::<PendingCommandBarReveal>(modal).is_some());
     assert_eq!(
         app.world().get::<Visibility>(modal),
@@ -493,30 +493,63 @@ fn native_command_bar_does_not_timeout_from_rapid_updates() {
 
 #[test]
 fn command_bar_reveal_without_payload_rejects_size() {
-    let pending = PendingCommandBarReveal {
-        payload: None,
-        ..RevealFixture::waiting(0, OpenId(7))
-    };
-    assert!(!CommandBarReveal::accepts_size(&pending));
+    let mut app = RevealFixture::reveal_app();
+    app.add_plugins((vmux_ecs::UiIpcPlugin, surface::SurfacePlugin));
+    let modal = app
+        .world_mut()
+        .spawn((
+            CommandBar,
+            Visibility::Hidden,
+            PendingCommandBarReveal {
+                payload: None,
+                ..RevealFixture::waiting(0, OpenId(7))
+            },
+        ))
+        .id();
+    app.finish();
+    app.cleanup();
+    app.world_mut().trigger(vmux_ecs::UiEvent {
+        page: modal,
+        payload: RevealFixture::size_event(),
+    });
+    app.world_mut().flush();
+    assert!(app.world().get::<CommandBarNativeSize>(modal).is_none());
 }
 
 #[test]
 fn native_command_bar_accepts_hidden_open_size() {
-    let pending = PendingCommandBarReveal {
-        frames: 0,
-        open_id: OpenId(7),
-        payload: Some(CommandBarOpenEvent {
-            open_id: OpenId(7),
-            ..Default::default()
-        }),
-        started_at: Some(Instant::now()),
-        last_retry: None,
-    };
-
-    assert!(CommandBarReveal::accepts_size(&pending));
+    let mut app = RevealFixture::reveal_app();
+    app.add_plugins((vmux_ecs::UiIpcPlugin, surface::SurfacePlugin));
+    let modal = app
+        .world_mut()
+        .spawn((
+            CommandBar,
+            WebviewWindowed,
+            Visibility::Hidden,
+            RevealFixture::waiting(0, OpenId(7)),
+        ))
+        .id();
+    app.finish();
+    app.cleanup();
+    app.world_mut().trigger(vmux_ecs::UiEvent {
+        page: modal,
+        payload: RevealFixture::size_event(),
+    });
+    app.world_mut().flush();
+    assert!(app.world().get::<CommandBarNativeSize>(modal).is_some());
     assert_eq!(
-        CommandBarReveal::next_frame(&pending, None, true, false, true),
-        Some(1)
+        app.world()
+            .get::<CommandBarRenderedOpen>(modal)
+            .map(|r| r.0),
+        Some(OpenId(7))
+    );
+    app.update();
+    assert_eq!(
+        app.world()
+            .get::<PendingCommandBarReveal>(modal)
+            .unwrap()
+            .frames,
+        1
     );
 }
 
@@ -933,18 +966,26 @@ fn command_bar_open_runs_after_tab_commands() {
 
 #[test]
 fn pending_reveal_is_active_only_with_real_open_id() {
-    assert!(!CommandBarReveal::is_active(&PendingCommandBarReveal {
-        frames: 0,
-        open_id: OpenId::NONE,
-        payload: None,
-        started_at: None,
-        last_retry: None,
-    }));
-    assert!(CommandBarReveal::is_active(&PendingCommandBarReveal {
-        frames: 0,
-        open_id: OpenId(7),
-        payload: None,
-        started_at: Some(Instant::now()),
-        last_retry: None,
-    }));
+    assert!(
+        !PendingCommandBarReveal {
+            frames: 0,
+            open_id: OpenId::NONE,
+            payload: None,
+            started_at: None,
+            last_retry: None,
+        }
+        .open_id
+        .is_open()
+    );
+    assert!(
+        PendingCommandBarReveal {
+            frames: 0,
+            open_id: OpenId(7),
+            payload: None,
+            started_at: Some(Instant::now()),
+            last_retry: None,
+        }
+        .open_id
+        .is_open()
+    );
 }

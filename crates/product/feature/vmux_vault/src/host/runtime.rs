@@ -132,10 +132,11 @@ fn start_scan(
             &mut VaultRegistry,
             &Generation<super::key::VaultNamespace>,
             &super::key::AcceptedStorage,
+            &mut super::key::KeyAdmission,
         ),
         With<super::key::KeyNamespace>,
     >,
-    mut ports: super::key::KeyPortAllocator,
+    job_wake: Option<Res<JobWake>>,
     busy: Query<
         (),
         Or<(
@@ -149,7 +150,9 @@ fn start_scan(
     >,
     mut commands: Commands,
 ) {
-    let Ok((namespace, mut state, namespace_generation, storage)) = registries.single_mut() else {
+    let Ok((namespace, mut state, namespace_generation, storage, mut admission)) =
+        registries.single_mut()
+    else {
         return;
     };
     if !state.dirty || !busy.is_empty() {
@@ -165,9 +168,17 @@ fn start_scan(
             vmux_ecs::OperationTargetRevision(namespace_generation.value),
         ))
         .id();
-    let Some((keys, ingress)) = ports.open(namespace, namespace_generation.value, entity) else {
-        return;
-    };
+    admission.0 = admission.0.wrapping_add(1).max(1);
+    let wake = job_wake.as_deref().map(|wake: &JobWake| wake.0.clone());
+    let (keys, ingress) = super::key::KeyPortIo::open(
+        super::key::KeyOrigin {
+            operation: entity,
+            namespace,
+            generation: namespace_generation.value,
+            admission: admission.0,
+        },
+        wake,
+    );
     commands.entity(entity).insert((
         keys,
         ingress,

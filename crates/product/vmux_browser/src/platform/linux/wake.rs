@@ -9,7 +9,7 @@ use super::super::linux_codec::{
     LinuxCefEnvironment, LinuxPresentationPolicy, LinuxWakeInput, LinuxWakeInterval,
 };
 use super::LinuxEnvProbe;
-use crate::input::{RECENT_INTERACTION_WINDOW, RecentInteractions};
+use crate::input::{RECENT_INTERACTION_WINDOW, RecentBrowserInteraction};
 
 pub(super) struct WakePlatformPlugin;
 
@@ -38,14 +38,17 @@ fn sync_policy(
     presentation: Single<&LinuxPresentationState>,
     focused_window: vmux_layout::window::FocusedWindow,
     pending_replies: Query<(), With<CefResponseHandle>>,
-    interactions: RecentInteractions,
+    clock: Option<Res<vmux_ecs::time::Clock>>,
+    interactions: Query<&RecentBrowserInteraction>,
     mut wake_state: ResMut<LinuxWakeState>,
     wake_policy: Option<Res<MessageLoopWakePolicy>>,
     proxy: Option<Res<EventLoopProxyWrapper>>,
 ) {
     let pending = !pending_replies.is_empty();
-    let now = interactions.now();
-    let interacting = interactions.interactions.iter().any(|interaction| {
+    let now = clock
+        .as_deref()
+        .map_or_else(|| vmux_ecs::time::Clock::real().now(), |clock| clock.now());
+    let interacting = interactions.iter().any(|interaction| {
         now.saturating_duration_since(interaction.at) < RECENT_INTERACTION_WINDOW
     });
     let interval = LinuxWakeInterval::from(LinuxWakeInput {

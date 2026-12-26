@@ -1,19 +1,20 @@
 use super::super::VaultOperationOutput;
 use super::super::key::AcceptedStorage;
 use super::super::process::{
-    GitProcessTask, GitProcesses, ProcessOutcome, RepoClaim, VaultOperationOutcome,
-    VaultStorageWake, VaultTasks, VaultWake,
+    GitProcessTask, ProcessOutcome, RepoClaim, VaultOperationOutcome, VaultStorageWake, VaultWake,
 };
 use super::{
     ConnectActive, ConnectAfterInitGhCreate, ConnectAfterInitPush, ConnectCanceling,
     ConnectCheckCreateOrigin, ConnectCommitMessage, ConnectCreateMode, ConnectGhRepoCreate,
     ConnectGitAdd, ConnectGitCommit, ConnectGitStatus, ConnectGitTask, ConnectInitOnly,
     ConnectKeyLoan, ConnectLocalBranch, ConnectPhase, ConnectPush, ConnectReadCurrentBranch,
-    ConnectWriteLocalState, FailureRouter, OriginMutation,
+    ConnectWriteLocalState, FailConnect, OriginMutation,
 };
-use crate::storage::RepositoryVisibility;
+use crate::storage::{RepositoryVisibility, VaultGhExec, VaultGitExec};
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
+use std::task::Waker;
+use vmux_ecs::{JobWake, TaskPoll};
 
 pub(super) struct PublishPlugin;
 
@@ -50,45 +51,51 @@ fn submit_git_add(
             Without<ConnectCanceling>,
         ),
     >,
-    git: GitProcesses,
+    job_wake: Option<Res<JobWake>>,
     mut commands: Commands,
 ) {
     for op in &ops {
         let (entity, storage, wake) = (op.entity, op.storage, op.wake);
-        let task = git.spawn(
+        let task = GitProcessTask::from((
             wake,
-            storage.0.repository().to_path_buf(),
-            vec!["add".into(), "--all".into()],
-        );
+            job_wake.as_deref(),
+            VaultGitExec {
+                dir: Some(storage.0.repository().to_path_buf()),
+                args: vec!["add".into(), "--all".into()],
+            },
+        ));
         commands.entity(entity).insert(task);
     }
 }
 
 fn drain_git_add(
     mut ops: Query<(ConnectGitTask, Has<OriginMutation>), With<ConnectGitAdd>>,
-    mut failures: FailureRouter,
     mut commands: Commands,
-    tasks: VaultTasks,
+    job_wake: Option<Res<JobWake>>,
 ) {
     for (mut op, has_origin) in &mut ops {
         let (entity, wake, canceling, task) = (op.entity, op.wake, op.canceling, &mut op.task);
-        let Some(result) = tasks.poll(&mut task.0) else {
+        let Some(result) = TaskPoll(job_wake.as_deref()).poll(&mut task.0) else {
             continue;
         };
         commands
             .entity(entity)
             .remove::<(GitProcessTask, ConnectGitAdd)>();
         if canceling {
-            tasks.notify(wake);
+            wake.0.as_ref().unwrap_or(Waker::noop()).wake_by_ref();
             continue;
         }
         match result.and_then(ProcessOutcome::text) {
             Ok(_) => {
                 commands.entity(entity).insert(ConnectGitStatus);
             }
-            Err(error) => failures.fail(entity, has_origin, error),
+            Err(error) => commands.queue(FailConnect {
+                entity,
+                has_origin,
+                error,
+            }),
         }
-        tasks.notify(wake);
+        wake.0.as_ref().unwrap_or(Waker::noop()).wake_by_ref();
     }
 }
 
@@ -101,16 +108,19 @@ fn submit_git_status(
             Without<ConnectCanceling>,
         ),
     >,
-    git: GitProcesses,
+    job_wake: Option<Res<JobWake>>,
     mut commands: Commands,
 ) {
     for op in &ops {
         let (entity, storage, wake) = (op.entity, op.storage, op.wake);
-        let task = git.spawn(
+        let task = GitProcessTask::from((
             wake,
-            storage.0.repository().to_path_buf(),
-            vec!["status".into(), "--porcelain".into()],
-        );
+            job_wake.as_deref(),
+            VaultGitExec {
+                dir: Some(storage.0.repository().to_path_buf()),
+                args: vec!["status".into(), "--porcelain".into()],
+            },
+        ));
         commands.entity(entity).insert(task);
     }
 }
@@ -129,17 +139,17 @@ fn drain_git_status(
         With<ConnectGitStatus>,
     >,
     mut commands: Commands,
-    tasks: VaultTasks,
+    job_wake: Option<Res<JobWake>>,
 ) {
     for (entity, gh_create, init_push, init_only, wake, canceling, mut task) in &mut ops {
-        let Some(result) = tasks.poll(&mut task.0) else {
+        let Some(result) = TaskPoll(job_wake.as_deref()).poll(&mut task.0) else {
             continue;
         };
         commands
             .entity(entity)
             .remove::<(GitProcessTask, ConnectGitStatus)>();
         if canceling {
-            tasks.notify(wake);
+            wake.0.as_ref().unwrap_or(Waker::noop()).wake_by_ref();
             continue;
         }
         let status = result
@@ -162,7 +172,7 @@ fn drain_git_status(
         } else {
             commands.entity(entity).insert(ConnectPush);
         }
-        tasks.notify(wake);
+        wake.0.as_ref().unwrap_or(Waker::noop()).wake_by_ref();
     }
 }
 
@@ -175,21 +185,24 @@ fn submit_git_commit(
             Without<ConnectCanceling>,
         ),
     >,
-    git: GitProcesses,
+    job_wake: Option<Res<JobWake>>,
     mut commands: Commands,
 ) {
     for (entity, storage, message, wake) in &ops {
-        let task = git.spawn(
+        let task = GitProcessTask::from((
             wake,
-            storage.0.repository().to_path_buf(),
-            vec![
-                "-c".into(),
-                "commit.gpgSign=false".into(),
-                "commit".into(),
-                "-m".into(),
-                message.0.clone(),
-            ],
-        );
+            job_wake.as_deref(),
+            VaultGitExec {
+                dir: Some(storage.0.repository().to_path_buf()),
+                args: vec![
+                    "-c".into(),
+                    "commit.gpgSign=false".into(),
+                    "commit".into(),
+                    "-m".into(),
+                    message.0.clone(),
+                ],
+            },
+        ));
         commands.entity(entity).insert(task);
     }
 }
@@ -208,20 +221,19 @@ fn drain_git_commit(
         ),
         With<ConnectGitCommit>,
     >,
-    mut failures: FailureRouter,
     mut commands: Commands,
-    tasks: VaultTasks,
+    job_wake: Option<Res<JobWake>>,
 ) {
     for (entity, gh_create, init_push, init_only, has_origin, wake, canceling, mut task) in &mut ops
     {
-        let Some(result) = tasks.poll(&mut task.0) else {
+        let Some(result) = TaskPoll(job_wake.as_deref()).poll(&mut task.0) else {
             continue;
         };
         commands
             .entity(entity)
             .remove::<(GitProcessTask, ConnectGitCommit)>();
         if canceling {
-            tasks.notify(wake);
+            wake.0.as_ref().unwrap_or(Waker::noop()).wake_by_ref();
             continue;
         }
         match result.and_then(ProcessOutcome::text) {
@@ -242,9 +254,13 @@ fn drain_git_commit(
             Ok(_) => {
                 commands.entity(entity).insert(ConnectPush);
             }
-            Err(error) => failures.fail(entity, has_origin, error),
+            Err(error) => commands.queue(FailConnect {
+                entity,
+                has_origin,
+                error,
+            }),
         }
-        tasks.notify(wake);
+        wake.0.as_ref().unwrap_or(Waker::noop()).wake_by_ref();
     }
 }
 
@@ -257,16 +273,19 @@ fn submit_check_create_origin(
             Without<ConnectCanceling>,
         ),
     >,
-    git: GitProcesses,
+    job_wake: Option<Res<JobWake>>,
     mut commands: Commands,
 ) {
     for op in &ops {
         let (entity, storage, wake) = (op.entity, op.storage, op.wake);
-        let task = git.spawn(
+        let task = GitProcessTask::from((
             wake,
-            storage.0.repository().to_path_buf(),
-            vec!["remote".into(), "get-url".into(), "origin".into()],
-        );
+            job_wake.as_deref(),
+            VaultGitExec {
+                dir: Some(storage.0.repository().to_path_buf()),
+                args: vec!["remote".into(), "get-url".into(), "origin".into()],
+            },
+        ));
         commands.entity(entity).insert(task);
     }
 }
@@ -274,18 +293,18 @@ fn submit_check_create_origin(
 fn drain_check_create_origin(
     mut ops: Query<ConnectGitTask, With<ConnectCheckCreateOrigin>>,
     mut commands: Commands,
-    tasks: VaultTasks,
+    job_wake: Option<Res<JobWake>>,
 ) {
     for mut op in &mut ops {
         let (entity, wake, canceling, task) = (op.entity, op.wake, op.canceling, &mut op.task);
-        let Some(result) = tasks.poll(&mut task.0) else {
+        let Some(result) = TaskPoll(job_wake.as_deref()).poll(&mut task.0) else {
             continue;
         };
         commands
             .entity(entity)
             .remove::<(GitProcessTask, ConnectCheckCreateOrigin)>();
         if canceling {
-            tasks.notify(wake);
+            wake.0.as_ref().unwrap_or(Waker::noop()).wake_by_ref();
             continue;
         }
         let origin = result
@@ -302,7 +321,7 @@ fn drain_check_create_origin(
                     "Vault already has an origin remote".to_string(),
                 )));
         }
-        tasks.notify(wake);
+        wake.0.as_ref().unwrap_or(Waker::noop()).wake_by_ref();
     }
 }
 
@@ -315,7 +334,7 @@ fn submit_gh_repo_create(
             Without<ConnectCanceling>,
         ),
     >,
-    git: GitProcesses,
+    job_wake: Option<Res<JobWake>>,
     mut commands: Commands,
 ) {
     for (entity, storage, mode, wake) in &ops {
@@ -331,25 +350,32 @@ fn submit_gh_repo_create(
                 .insert(VaultOperationOutcome(Err(
                     "invalid Vault repository name".to_string()
                 )));
-            git.notify(wake);
+            wake.0
+                .as_ref()
+                .or(job_wake.as_deref().map(|w| &w.0))
+                .unwrap_or(Waker::noop())
+                .wake_by_ref();
             continue;
         }
-        let task = git.spawn_gh(
+        let task = GitProcessTask::from((
             wake,
-            Some(storage.0.repository().to_path_buf()),
-            vec![
-                "repo".into(),
-                "create".into(),
-                visibility.into(),
-                "--source".into(),
-                root_arg,
-                "--remote".into(),
-                "origin".into(),
-                "--push".into(),
-                "--".into(),
-                mode.repository.clone(),
-            ],
-        );
+            job_wake.as_deref(),
+            VaultGhExec {
+                dir: Some(storage.0.repository().to_path_buf()),
+                args: vec![
+                    "repo".into(),
+                    "create".into(),
+                    visibility.into(),
+                    "--source".into(),
+                    root_arg,
+                    "--remote".into(),
+                    "origin".into(),
+                    "--push".into(),
+                    "--".into(),
+                    mode.repository.clone(),
+                ],
+            },
+        ));
         commands.entity(entity).insert(task);
     }
 }
@@ -357,18 +383,18 @@ fn submit_gh_repo_create(
 fn drain_gh_repo_create(
     mut ops: Query<ConnectGitTask, With<ConnectGhRepoCreate>>,
     mut commands: Commands,
-    tasks: VaultTasks,
+    job_wake: Option<Res<JobWake>>,
 ) {
     for mut op in &mut ops {
         let (entity, wake, canceling, task) = (op.entity, op.wake, op.canceling, &mut op.task);
-        let Some(result) = tasks.poll(&mut task.0) else {
+        let Some(result) = TaskPoll(job_wake.as_deref()).poll(&mut task.0) else {
             continue;
         };
         commands
             .entity(entity)
             .remove::<(GitProcessTask, ConnectGhRepoCreate)>();
         if canceling {
-            tasks.notify(wake);
+            wake.0.as_ref().unwrap_or(Waker::noop()).wake_by_ref();
             continue;
         }
         match result.and_then(ProcessOutcome::text) {
@@ -382,7 +408,7 @@ fn drain_gh_repo_create(
                     .insert(VaultOperationOutcome(Err(error)));
             }
         }
-        tasks.notify(wake);
+        wake.0.as_ref().unwrap_or(Waker::noop()).wake_by_ref();
     }
 }
 
@@ -395,36 +421,38 @@ fn submit_read_current_branch(
             Without<ConnectCanceling>,
         ),
     >,
-    git: GitProcesses,
+    job_wake: Option<Res<JobWake>>,
     mut commands: Commands,
 ) {
     for op in &ops {
         let (entity, storage, wake) = (op.entity, op.storage, op.wake);
-        let task = git.spawn(
+        let task = GitProcessTask::from((
             wake,
-            storage.0.repository().to_path_buf(),
-            vec!["branch".into(), "--show-current".into()],
-        );
+            job_wake.as_deref(),
+            VaultGitExec {
+                dir: Some(storage.0.repository().to_path_buf()),
+                args: vec!["branch".into(), "--show-current".into()],
+            },
+        ));
         commands.entity(entity).insert(task);
     }
 }
 
 fn drain_read_current_branch(
     mut ops: Query<(ConnectGitTask, Has<OriginMutation>), With<ConnectReadCurrentBranch>>,
-    mut failures: FailureRouter,
     mut commands: Commands,
-    tasks: VaultTasks,
+    job_wake: Option<Res<JobWake>>,
 ) {
     for (mut op, has_origin) in &mut ops {
         let (entity, wake, canceling, task) = (op.entity, op.wake, op.canceling, &mut op.task);
-        let Some(result) = tasks.poll(&mut task.0) else {
+        let Some(result) = TaskPoll(job_wake.as_deref()).poll(&mut task.0) else {
             continue;
         };
         commands
             .entity(entity)
             .remove::<(GitProcessTask, ConnectReadCurrentBranch)>();
         if canceling {
-            tasks.notify(wake);
+            wake.0.as_ref().unwrap_or(Waker::noop()).wake_by_ref();
             continue;
         }
         match result.and_then(ProcessOutcome::text) {
@@ -433,13 +461,17 @@ fn drain_read_current_branch(
                     .entity(entity)
                     .insert((ConnectLocalBranch(branch), ConnectPush));
             }
-            Ok(_) => failures.fail(
+            Ok(_) => commands.queue(FailConnect {
                 entity,
                 has_origin,
-                "Vault has no current branch".to_string(),
-            ),
-            Err(error) => failures.fail(entity, has_origin, error),
+                error: "Vault has no current branch".to_string(),
+            }),
+            Err(error) => commands.queue(FailConnect {
+                entity,
+                has_origin,
+                error,
+            }),
         }
-        tasks.notify(wake);
+        wake.0.as_ref().unwrap_or(Waker::noop()).wake_by_ref();
     }
 }

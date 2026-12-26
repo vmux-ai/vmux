@@ -10,14 +10,11 @@ use crate::host::job_runner::GitJob;
 use crate::host::repository::{GitRepository, test_repo};
 use crate::host::runtime::GitRuntime;
 use crate::host::state::{GitDiffRevealRanges, GitState};
-use crate::host::status::FileGit;
 use crate::state::{GitPageControllerState, GitPanel, GitUiState};
 
 use super::super::DiffPlugin;
 use super::super::branch_files::GitBranchFilesQuery;
-use super::super::requests::{
-    FileDiffIdentity, GitDiffQuery, GitDiffTarget, PendingGitDiff, PrefetchBudget,
-};
+use super::super::requests::{GitDiffQuery, GitDiffTarget, PendingGitDiff, PrefetchBudget};
 use super::BranchReads;
 
 #[test]
@@ -522,54 +519,5 @@ fn stale_next_request_cannot_prefetch_a_replaced_diff() {
             .iter(app.world())
             .count(),
         1
-    );
-}
-
-#[test]
-fn file_diff_query_rejects_previous_document_and_refresh() {
-    bevy_tasks::IoTaskPool::get_or_init(bevy_tasks::TaskPool::new);
-    let mut app = App::new();
-    let entity = app.world_mut().spawn(FileGit::new("/repo/a.rs", 7)).id();
-    let mut query = GitDiffQuery {
-        target: GitDiffTarget {
-            repo_root: "/repo".into(),
-            path: "/repo/a.rs".into(),
-            path_bytes: Vec::new(),
-            scope: DiffScope::file(),
-        },
-        generation: 3,
-        revision: 0,
-        file: Some(FileDiffIdentity {
-            document: 7,
-            refresh: 0,
-        }),
-        page_revision: None,
-        cached_source: None,
-        loading: false,
-    };
-
-    let mut states =
-        bevy_ecs::system::SystemState::<crate::host::status::FileGitStates>::new(app.world_mut());
-    assert!(
-        states
-            .get_mut(app.world_mut())
-            .unwrap()
-            .accepts_diff(entity, 3, &query)
-    );
-
-    query.file.as_mut().unwrap().refresh = 1;
-    assert!(
-        !states
-            .get_mut(app.world_mut())
-            .unwrap()
-            .accepts_diff(entity, 3, &query)
-    );
-
-    let replacement = app.world_mut().spawn(FileGit::new("/repo/a.rs", 8)).id();
-    assert!(
-        !states
-            .get_mut(app.world_mut())
-            .unwrap()
-            .accepts_diff(replacement, 3, &query)
     );
 }

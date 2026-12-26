@@ -16,7 +16,8 @@ use super::super::job::{
 };
 use super::super::job_runner::GitJob;
 use super::super::repository::GitRepository;
-use super::MutationAuthority;
+use super::super::state::GitState;
+use crate::state::GitPageControllerState;
 
 pub(super) struct OperationChangesPlugin;
 
@@ -40,13 +41,16 @@ impl Plugin for OperationChangesPlugin {
 
 fn amend_request(
     trigger: On<UiEvent<GitAmendRequest>>,
-    authority: MutationAuthority,
+    pages: Query<(&GitState, &GitPageControllerState)>,
     mut commands: Commands,
 ) {
     let entity = trigger.event().page;
-    let Some((state, controller)) = authority.page(entity) else {
+    let Ok((state, controller)) = pages.get(entity) else {
         return;
     };
+    if state.snapshot.loading {
+        return;
+    }
     let Some(repository) = state
         .snapshot
         .repository
@@ -64,14 +68,17 @@ fn amend_request(
 
 fn checkout_commit_request(
     trigger: On<UiEvent<GitCheckoutCommitRequest>>,
-    authority: MutationAuthority,
+    pages: Query<(&GitState, &GitPageControllerState)>,
     mut commands: Commands,
 ) {
     let request = &trigger.event().payload;
     let entity = trigger.event().page;
-    let Some((state, controller)) = authority.page(entity) else {
+    let Ok((state, controller)) = pages.get(entity) else {
         return;
     };
+    if state.snapshot.loading {
+        return;
+    }
     let Some(repository) = state.snapshot.repository.as_ref() else {
         return;
     };
@@ -89,14 +96,17 @@ fn checkout_commit_request(
 
 fn cherry_pick_request(
     trigger: On<UiEvent<GitCherryPickRequest>>,
-    authority: MutationAuthority,
+    pages: Query<(&GitState, &GitPageControllerState)>,
     mut commands: Commands,
 ) {
     let request = &trigger.event().payload;
     let entity = trigger.event().page;
-    let Some((state, controller)) = authority.page(entity) else {
+    let Ok((state, controller)) = pages.get(entity) else {
         return;
     };
+    if state.snapshot.loading {
+        return;
+    }
     let Some(repository) = state.snapshot.repository.as_ref() else {
         return;
     };
@@ -114,15 +124,18 @@ fn cherry_pick_request(
 
 fn create_branch_request(
     trigger: On<UiEvent<GitCreateBranchRequest>>,
-    authority: MutationAuthority,
+    pages: Query<(&GitState, &GitPageControllerState)>,
     mut pending: Query<&mut PendingBranchCheckout>,
     mut commands: Commands,
 ) {
     let request = &trigger.event().payload;
     let entity = trigger.event().page;
-    let Some((state, controller)) = authority.page(entity) else {
+    let Ok((state, controller)) = pages.get(entity) else {
         return;
     };
+    if state.snapshot.loading {
+        return;
+    }
     let Some(repository) = state.snapshot.repository.as_ref() else {
         return;
     };
@@ -159,14 +172,17 @@ fn create_branch_request(
 
 fn delete_branch_request(
     trigger: On<UiEvent<GitDeleteBranchRequest>>,
-    authority: MutationAuthority,
+    pages: Query<(&GitState, &GitPageControllerState)>,
     mut commands: Commands,
 ) {
     let request = &trigger.event().payload;
     let entity = trigger.event().page;
-    let Some((state, controller)) = authority.page(entity) else {
+    let Ok((state, controller)) = pages.get(entity) else {
         return;
     };
+    if state.snapshot.loading {
+        return;
+    }
     let Some(repository) = state.snapshot.repository.as_ref() else {
         return;
     };
@@ -184,14 +200,17 @@ fn delete_branch_request(
 
 fn fast_forward_request(
     trigger: On<UiEvent<GitFastForwardRequest>>,
-    authority: MutationAuthority,
+    pages: Query<(&GitState, &GitPageControllerState)>,
     mut commands: Commands,
 ) {
     let request = &trigger.event().payload;
     let entity = trigger.event().page;
-    let Some((state, controller)) = authority.page(entity) else {
+    let Ok((state, controller)) = pages.get(entity) else {
         return;
     };
+    if state.snapshot.loading {
+        return;
+    }
     let Some(repository) = state.snapshot.repository.as_ref() else {
         return;
     };
@@ -209,14 +228,17 @@ fn fast_forward_request(
 
 fn merge_request(
     trigger: On<UiEvent<GitMergeRequest>>,
-    authority: MutationAuthority,
+    pages: Query<(&GitState, &GitPageControllerState)>,
     mut commands: Commands,
 ) {
     let request = &trigger.event().payload;
     let entity = trigger.event().page;
-    let Some((state, controller)) = authority.page(entity) else {
+    let Ok((state, controller)) = pages.get(entity) else {
         return;
     };
+    if state.snapshot.loading {
+        return;
+    }
     let Some(repository) = state.snapshot.repository.as_ref() else {
         return;
     };
@@ -234,14 +256,17 @@ fn merge_request(
 
 fn rebase_request(
     trigger: On<UiEvent<GitRebaseRequest>>,
-    authority: MutationAuthority,
+    pages: Query<(&GitState, &GitPageControllerState)>,
     mut commands: Commands,
 ) {
     let request = &trigger.event().payload;
     let entity = trigger.event().page;
-    let Some((state, controller)) = authority.page(entity) else {
+    let Ok((state, controller)) = pages.get(entity) else {
         return;
     };
+    if state.snapshot.loading {
+        return;
+    }
     let Some(repository) = state.snapshot.repository.as_ref() else {
         return;
     };
@@ -259,14 +284,17 @@ fn rebase_request(
 
 fn revert_request(
     trigger: On<UiEvent<GitRevertRequest>>,
-    authority: MutationAuthority,
+    pages: Query<(&GitState, &GitPageControllerState)>,
     mut commands: Commands,
 ) {
     let request = &trigger.event().payload;
     let entity = trigger.event().page;
-    let Some((state, controller)) = authority.page(entity) else {
+    let Ok((state, controller)) = pages.get(entity) else {
         return;
     };
+    if state.snapshot.loading {
+        return;
+    }
     let Some(repository) = state.snapshot.repository.as_ref() else {
         return;
     };
@@ -284,14 +312,17 @@ fn revert_request(
 
 fn stash_drop_request(
     trigger: On<UiEvent<GitStashDropRequest>>,
-    authority: MutationAuthority,
+    pages: Query<(&GitState, &GitPageControllerState)>,
     mut commands: Commands,
 ) {
     let request = &trigger.event().payload;
     let entity = trigger.event().page;
-    let Some((state, controller)) = authority.page(entity) else {
+    let Ok((state, controller)) = pages.get(entity) else {
         return;
     };
+    if state.snapshot.loading {
+        return;
+    }
     let Some(repository) = state.snapshot.repository.as_ref() else {
         return;
     };
@@ -309,14 +340,17 @@ fn stash_drop_request(
 
 fn stash_pop_request(
     trigger: On<UiEvent<GitStashPopRequest>>,
-    authority: MutationAuthority,
+    pages: Query<(&GitState, &GitPageControllerState)>,
     mut commands: Commands,
 ) {
     let request = &trigger.event().payload;
     let entity = trigger.event().page;
-    let Some((state, controller)) = authority.page(entity) else {
+    let Ok((state, controller)) = pages.get(entity) else {
         return;
     };
+    if state.snapshot.loading {
+        return;
+    }
     let Some(repository) = state.snapshot.repository.as_ref() else {
         return;
     };
@@ -334,13 +368,16 @@ fn stash_pop_request(
 
 fn stash_push_request(
     trigger: On<UiEvent<GitStashPushRequest>>,
-    authority: MutationAuthority,
+    pages: Query<(&GitState, &GitPageControllerState)>,
     mut commands: Commands,
 ) {
     let entity = trigger.event().page;
-    let Some((state, controller)) = authority.page(entity) else {
+    let Ok((state, controller)) = pages.get(entity) else {
         return;
     };
+    if state.snapshot.loading {
+        return;
+    }
     let Some(repository) = state
         .snapshot
         .repository

@@ -2,15 +2,13 @@ use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 
 use bevy_app::prelude::*;
+use bevy_cef::prelude::Browsers;
 use bevy_ecs::prelude::*;
 use bevy_tasks::IoTaskPool;
 use vmux_ecs::event::*;
 use vmux_ecs::{JobWake, TaskPoll, UiPageReady};
 
-use super::{
-    ExplorerDirLoadRequest, ExplorerDirLoadTask, ExplorerFocusDispatch, ExplorerTreeActions,
-    TreeDirtyReady,
-};
+use super::{ExplorerDirLoadRequest, ExplorerDirLoadTask, ExplorerTreeActions, TreeDirtyReady};
 use crate::host::explorer::panel::StackExplorerVisibility;
 use crate::host::explorer::{
     EXPLORER_TREE_IDLE_CAPACITY, EXPLORER_TREE_WARM_AHEAD, ExplorerDirectoryEntries,
@@ -271,8 +269,9 @@ fn reveal_on_file_change(
     visibility: Query<&StackExplorerVisibility>,
     panel: Single<&ExplorerPanelDefaults>,
     mut actions: ExplorerTreeActions,
-    mut focus: ExplorerFocusDispatch,
+    browsers: Option<NonSend<Browsers>>,
 ) {
+    let browsers = browsers.as_deref();
     for (entity, view, mut state, tree_of) in &mut views {
         let scope = child_of.get(entity).map(ChildOf::parent).unwrap_or(entity);
         let visible = visibility
@@ -283,7 +282,17 @@ fn reveal_on_file_change(
             continue;
         }
         actions.reveal(entity, &view.path, &mut state, tree_of.0);
-        focus.focus(entity, &view.path, ExplorerReveal::Followed, &mut state);
+        if browsers.is_some_and(|browsers| browsers.can_emit_to(&entity)) {
+            state.focus_revision = state.focus_revision.wrapping_add(1).max(1);
+            let effect = vmux_ecs::event::ExplorerFocusEvent {
+                revision: state.focus_revision,
+                path: view.path.to_string_lossy().into_owned(),
+                reveal: ExplorerReveal::Followed,
+            };
+            actions
+                .commands
+                .trigger(vmux_ecs::FileUiStateWrite::from_event(entity, &effect));
+        }
     }
 }
 
@@ -297,14 +306,14 @@ fn emit(
         ),
         TreeDirtyReady,
     >,
-    actions: ExplorerTreeActions,
-    mut focus: ExplorerFocusDispatch,
+    mut actions: ExplorerTreeActions,
+    browsers: Option<NonSend<Browsers>>,
 ) {
-    if !focus.browsers.available() {
+    let Some(browsers) = browsers.as_deref() else {
         return;
-    }
+    };
     for (entity, view, mut state, tree_of) in &mut query {
-        if !focus.browsers.can_emit_to(&entity) {
+        if !browsers.can_emit_to(&entity) {
             continue;
         }
         let Ok((_, tree)) = actions.trees.get(tree_of.0) else {
@@ -370,7 +379,7 @@ fn emit(
         } else {
             None
         };
-        focus
+        actions
             .commands
             .trigger(vmux_ecs::FileUiStateWrite::from_event(
                 entity,
@@ -383,8 +392,19 @@ fn emit(
                 },
             ));
         if let Some(focus_path) = focus_path {
-            focus.focus(entity, &focus_path, ExplorerReveal::Followed, &mut state);
+            state.focus_revision = state.focus_revision.wrapping_add(1).max(1);
+            let effect = vmux_ecs::event::ExplorerFocusEvent {
+                revision: state.focus_revision,
+                path: focus_path.to_string_lossy().into_owned(),
+                reveal: ExplorerReveal::Followed,
+            };
+            actions
+                .commands
+                .trigger(vmux_ecs::FileUiStateWrite::from_event(entity, &effect));
         }
-        focus.commands.entity(entity).remove::<ExplorerTreeDirty>();
+        actions
+            .commands
+            .entity(entity)
+            .remove::<ExplorerTreeDirty>();
     }
 }

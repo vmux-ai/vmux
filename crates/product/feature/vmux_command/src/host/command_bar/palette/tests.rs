@@ -1,6 +1,7 @@
 use super::*;
 use crate::CommandInvocation;
 use crate::host::command_bar::CommandBarDismiss;
+use vmux_api::command_bar::PromptRequest;
 use vmux_api::command_bar::{
     CommandBarCommandEntry, CommandBarPage, CommandBarPick, CommandBarPickRow, CommandBarPicker,
     CommandBarTab, CommandBarUiState, CommandPaletteActivateRequest,
@@ -137,21 +138,16 @@ fn start_results_wait_for_the_latest_query_to_settle() {
         ..Default::default()
     };
 
-    PaletteDrafts::synchronize_results(&mut input, now);
+    let _ = DraftResultsSynced::from((&mut input, now));
     input.query = "co".to_string();
-    PaletteDrafts::synchronize_results(&mut input, now);
+    let _ = DraftResultsSynced::from((&mut input, now));
     input.query = "codex".to_string();
-    PaletteDrafts::synchronize_results(&mut input, now + Duration::from_millis(1));
+    let _ = DraftResultsSynced::from((&mut input, now + Duration::from_millis(1)));
 
     assert_eq!(input.result_query, "");
-    assert!(!PaletteDrafts::settle_results(
-        &mut input,
-        now + Duration::from_millis(120)
-    ));
-    assert!(PaletteDrafts::settle_results(
-        &mut input,
-        now + Duration::from_millis(121)
-    ));
+    let _ = DraftResultsSettled::from((&mut input, now + Duration::from_millis(120)));
+    assert_eq!(input.result_query, "");
+    let _ = DraftResultsSettled::from((&mut input, now + Duration::from_millis(121)));
     assert_eq!(input.result_query, "codex");
 }
 
@@ -164,7 +160,7 @@ fn modal_results_follow_input_without_debounce() {
     };
 
     input.query = ">close".to_string();
-    PaletteDrafts::synchronize_results(&mut input, Instant::now());
+    let _ = DraftResultsSynced::from((&mut input, Instant::now()));
 
     assert_eq!(input.result_query, ">close");
     assert!(input.result_pending.is_none());

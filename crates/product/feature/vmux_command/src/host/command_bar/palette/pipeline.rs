@@ -3,14 +3,14 @@ use super::menu::{
     ProjectMenuOpen,
 };
 use super::rows::{PaletteProjectionInput, PaletteQuery, PaletteRowsSnapshot};
-use super::{PaletteContext, PaletteDraftInput, PaletteDrafts, PaletteOpen, PaletteSnapshot};
+use super::{DraftResultsSynced, PaletteContext, PaletteDraftInput, PaletteOpen, PaletteSnapshot};
 use crate::ResolvedLocale;
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
-use bevy_ecs::system::SystemParam;
 use std::time::Instant;
 use vmux_api::command_bar::{
-    CommandBarPicker, CommandBarUiState, CommandPaletteProjection, CommandPaletteUiState, OpenId,
+    CommandBarPicker, CommandBarResultItem, CommandBarUiState, CommandPaletteProjection,
+    CommandPaletteUiState, OpenId,
 };
 use vmux_api::open_target::OpenTarget;
 use vmux_ecs::UiStateWrite;
@@ -30,6 +30,7 @@ impl Plugin for PalettePipelinePlugin {
                 query,
                 queue_results,
                 rows,
+                match_contributions,
                 project.in_set(PaletteProjection),
                 publish,
             )
@@ -50,107 +51,11 @@ pub(super) struct PublishedQuery {
 }
 
 #[derive(Component, Clone, Debug, Default, PartialEq, Eq)]
-pub(super) struct PaletteContributionRows(pub(super) Vec<Entity>);
-
-#[derive(SystemParam)]
-struct PaletteContributions<'w, 's> {
-    contributions: Query<
-        'w,
-        's,
-        (
-            Entity,
-            &'static CommandBarContribution,
-            Option<&'static ChildOf>,
-        ),
-    >,
-    locale: Option<Res<'w, ResolvedLocale>>,
-}
-
-impl PaletteContributions<'_, '_> {
-    fn matches(contribution: &CommandBarContribution, query: &str) -> bool {
-        if contribution.pre_filtered {
-            return true;
-        }
-        let query = query.trim();
-        let query = if contribution.query_prefix.is_empty() {
-            query
-        } else {
-            let Some(query) = query.strip_prefix(&contribution.query_prefix) else {
-                return false;
-            };
-            query.trim()
-        };
-        let query = query.to_ascii_lowercase();
-        query.is_empty()
-            || contribution.row.title.to_ascii_lowercase().contains(&query)
-            || contribution
-                .row
-                .subtitle
-                .to_ascii_lowercase()
-                .contains(&query)
-            || contribution
-                .keywords
-                .iter()
-                .any(|keyword| keyword.to_ascii_lowercase().contains(&query))
-    }
-
-    fn append_matching(
-        &self,
-        target: Entity,
-        opened: &PaletteOpen,
-        result_query: &str,
-        projected_contributions: &mut PaletteContributionRows,
-        projection: &mut CommandPaletteProjection,
-    ) -> Option<usize> {
-        let mut contributed: Vec<(Entity, &CommandBarContribution)> = Vec::new();
-        for (entity, contribution, parent) in &self.contributions {
-            if parent.is_none_or(|parent| parent.parent() == target)
-                && opened.0.picker == contribution.picker
-                && !PaletteQuery(result_query).only_files()
-                && Self::matches(contribution, result_query)
-            {
-                contributed.push((entity, contribution));
-            }
-        }
-        contributed.sort_by(|(left_entity, left), (right_entity, right)| {
-            left.rank
-                .cmp(&right.rank)
-                .then_with(|| left.row.title.cmp(&right.row.title))
-                .then_with(|| left_entity.cmp(right_entity))
-        });
-        let mut entities = Vec::with_capacity(contributed.len());
-        let mut preferred = None;
-        let mut numbered_count = 0;
-        let locale = self.locale.as_deref();
-        for (entity, contribution) in contributed.iter() {
-            if contribution.preferred && preferred.is_none() {
-                preferred = Some(projection.rows.len());
-            }
-            if contribution.numbered {
-                numbered_count += 1;
-            }
-            entities.push(*entity);
-            let mut row = contribution.row.clone();
-            if !contribution.title_message_id.is_empty() {
-                row.title = locale.map_or_else(
-                    || vmux_ui::i18n::translate(&contribution.title_message_id),
-                    |locale| locale.0.translate(&contribution.title_message_id),
-                );
-            }
-            if !contribution.subtitle_message_id.is_empty() {
-                row.subtitle = locale.map_or_else(
-                    || vmux_ui::i18n::translate(&contribution.subtitle_message_id),
-                    |locale| locale.0.translate(&contribution.subtitle_message_id),
-                );
-            }
-            projection.rows.push(row);
-        }
-        projection.numbered_count = numbered_count;
-        if projected_contributions.0 != entities {
-            projected_contributions.0 = entities;
-        }
-        preferred
-    }
+pub(super) struct PaletteContributionRows {
+    pub(super) entities: Vec<Entity>,
+    rows: Vec<CommandBarResultItem>,
+    preferred_offset: Option<usize>,
+    numbered_count: u32,
 }
 
 #[cfg(test)]
@@ -207,7 +112,7 @@ fn queue_results(
         if input.open_id != opened.0.open_id {
             continue;
         }
-        PaletteDrafts::synchronize_results(&mut input, now);
+        let _ = DraftResultsSynced::from((&mut *input, now));
     }
 }
 
@@ -233,34 +138,131 @@ fn rows(
     }
 }
 
-fn project(
+fn match_contributions(
     mut palettes: Query<(
         Entity,
+        &PaletteOpen,
+        &PaletteDraftInput,
+        &PaletteSnapshot,
+        &mut PaletteContributionRows,
+    )>,
+    contributions: Query<(Entity, &CommandBarContribution, Option<&ChildOf>)>,
+    locale: Option<Res<ResolvedLocale>>,
+) {
+    let locale = locale.as_deref();
+    for (target, opened, input, snapshot, mut projected_contributions) in &mut palettes {
+        if !input.surface.is_start() && !opened.0.open_id.is_open() {
+            continue;
+        }
+        if input.open_id != opened.0.open_id || snapshot.open_id != opened.0.open_id {
+            continue;
+        }
+        let result_query = input.result_query.as_str();
+        let mut contributed: Vec<(Entity, &CommandBarContribution)> = Vec::new();
+        if !PaletteQuery(result_query).only_files() {
+            let trimmed = result_query.trim();
+            for (entity, contribution, parent) in &contributions {
+                if !parent.is_none_or(|parent| parent.parent() == target)
+                    || opened.0.picker != contribution.picker
+                {
+                    continue;
+                }
+                let matched = if contribution.pre_filtered {
+                    true
+                } else {
+                    let query = if contribution.query_prefix.is_empty() {
+                        Some(trimmed)
+                    } else {
+                        trimmed
+                            .strip_prefix(&contribution.query_prefix)
+                            .map(str::trim)
+                    };
+                    query.is_some_and(|query| {
+                        let query = query.to_ascii_lowercase();
+                        query.is_empty()
+                            || contribution.row.title.to_ascii_lowercase().contains(&query)
+                            || contribution
+                                .row
+                                .subtitle
+                                .to_ascii_lowercase()
+                                .contains(&query)
+                            || contribution
+                                .keywords
+                                .iter()
+                                .any(|keyword| keyword.to_ascii_lowercase().contains(&query))
+                    })
+                };
+                if matched {
+                    contributed.push((entity, contribution));
+                }
+            }
+        }
+        contributed.sort_by(|(left_entity, left), (right_entity, right)| {
+            left.rank
+                .cmp(&right.rank)
+                .then_with(|| left.row.title.cmp(&right.row.title))
+                .then_with(|| left_entity.cmp(right_entity))
+        });
+        let mut next = PaletteContributionRows {
+            entities: Vec::with_capacity(contributed.len()),
+            rows: Vec::with_capacity(contributed.len()),
+            preferred_offset: None,
+            numbered_count: 0,
+        };
+        for (offset, (entity, contribution)) in contributed.iter().enumerate() {
+            if contribution.preferred && next.preferred_offset.is_none() {
+                next.preferred_offset = Some(offset);
+            }
+            if contribution.numbered {
+                next.numbered_count += 1;
+            }
+            next.entities.push(*entity);
+            let mut row = contribution.row.clone();
+            if !contribution.title_message_id.is_empty() {
+                row.title = locale.map_or_else(
+                    || vmux_ui::i18n::translate(&contribution.title_message_id),
+                    |locale| locale.0.translate(&contribution.title_message_id),
+                );
+            }
+            if !contribution.subtitle_message_id.is_empty() {
+                row.subtitle = locale.map_or_else(
+                    || vmux_ui::i18n::translate(&contribution.subtitle_message_id),
+                    |locale| locale.0.translate(&contribution.subtitle_message_id),
+                );
+            }
+            next.rows.push(row);
+        }
+        if *projected_contributions != next {
+            *projected_contributions = next;
+        }
+    }
+}
+
+fn project(
+    mut palettes: Query<(
         &PaletteOpen,
         &mut PaletteDraftInput,
         Option<&PaletteMenuCursor>,
         &mut PaletteContext,
         &mut PaletteSnapshot,
         &PaletteRowsSnapshot,
-        &mut PaletteContributionRows,
+        &PaletteContributionRows,
         Has<AgentMenuOpen>,
         Has<ModelMenuOpen>,
         Has<PermissionMenuOpen>,
         Has<ProjectMenuOpen>,
         Has<BranchMenuOpen>,
     )>,
-    contributions: PaletteContributions,
     #[cfg(test)] mut builds: Option<ResMut<ProjectionBuilds>>,
 ) {
     for (
-        target,
         opened,
         mut input,
         cursor,
         mut context,
         mut snapshot,
         projected_rows,
-        mut projected_contributions,
+        projected_contributions,
         agent_menu,
         model_menu,
         permission_menu,
@@ -298,14 +300,15 @@ fn project(
         });
         projection.history_recalling = input.history_cursor.is_some();
 
-        let preferred = contributions.append_matching(
-            target,
-            opened,
-            &input.result_query,
-            &mut projected_contributions,
-            &mut projection,
-        );
-        let selected = if projected_contributions.0.is_empty() {
+        let base_len = projection.rows.len();
+        projection
+            .rows
+            .extend(projected_contributions.rows.iter().cloned());
+        projection.numbered_count = projected_contributions.numbered_count;
+        let preferred = projected_contributions
+            .preferred_offset
+            .map(|offset| base_len + offset);
+        let selected = if projected_contributions.entities.is_empty() {
             input
                 .selected
                 .min(projected_rows.items.len().saturating_sub(1))

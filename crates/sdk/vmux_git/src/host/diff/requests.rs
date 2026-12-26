@@ -13,7 +13,7 @@ use super::super::job::{DiffJob, DiffScope, GitForegroundRead};
 use super::super::job_runner::GitJob;
 use super::super::repository::{DiffSource, GitRepository};
 use super::super::state::{GitDiffRevealRanges, GitState};
-use super::super::status::{FileGit, FileGitStates};
+use super::super::status::{FileGit, FileGitDiffProjected};
 use super::{BranchDiffCursor, BranchDiffs, GitDiffSource};
 
 pub(super) struct DiffRequestsPlugin;
@@ -237,7 +237,7 @@ fn reveal(
         request,
     )) {
         file.revealed_diff = next;
-        FileGitStates::project_diff(&mut file);
+        let _ = FileGitDiffProjected::from(&mut *file);
     }
 }
 

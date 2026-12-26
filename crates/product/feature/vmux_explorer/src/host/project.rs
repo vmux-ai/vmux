@@ -93,7 +93,9 @@ struct Details<'w, 's> {
     registrations: vmux_project::Registrations<'w, 's>,
     choices: Query<'w, 's, &'static Choices>,
     pending: Query<'w, 's, (), With<ProjectCatalogTask>>,
-    collections: ProjectCollectionViews<'w, 's>,
+    hierarchy: vmux_ecs::layout::space::SpaceHierarchy<'w, 's>,
+    collection_views:
+        Query<'w, 's, &'static vmux_ecs::CollectionView, With<vmux_ecs::layout::space::Space>>,
 }
 
 impl Details<'_, '_> {
@@ -112,29 +114,32 @@ impl Details<'_, '_> {
             None => registrations.resolve(&id.0, root)?.ok()?,
         };
         let complete = replacement.is_some();
-        let mut choices = replacement.unwrap_or_else(|| {
-            self.choices
-                .get(entity)
-                .map(|c| c.0.clone())
-                .unwrap_or_default()
-        });
+        let mut choices = replacement
+            .or_else(|| self.choices.get(entity).ok().map(|c| c.0.clone()))
+            .unwrap_or_default();
         let archived = registrations.snapshot(root).archived;
         for choice in &mut choices {
             choice.archived = archived.contains(&choice.url);
         }
+        let name = registered.map_or_else(|| page.title.clone(), |(n, _, _, _)| n.as_str().into());
+        let collection_view = self
+            .hierarchy
+            .get(entity)
+            .and_then(|space| self.collection_views.get(space).ok())
+            .copied()
+            .unwrap_or_default();
         Some(ProjectUiState {
             view: ProjectView::Detail(ProjectDetailView {
                 id: id.clone(),
                 identity: id.0.clone(),
-                name: registered
-                    .map_or_else(|| page.title.clone(), |(n, _, _, _)| n.as_str().to_string()),
+                name,
                 path: path.to_string_lossy().into_owned(),
                 repository: registered.and_then(|(_, _, r, _)| r.0.clone()),
                 revision: registered.map_or(0, |(_, _, _, r)| r.0),
                 choices,
                 choices_pending: !complete && self.pending.contains(entity),
             }),
-            collection_view: self.collections.get(entity),
+            collection_view,
         })
     }
 
@@ -144,15 +149,16 @@ impl Details<'_, '_> {
             if registry.hidden.contains(url) {
                 continue;
             }
+            let source = record
+                .repository
+                .clone()
+                .unwrap_or_else(|| vmux_path::DisplayPath::project(&record.directory));
             entries.push(ProjectEntry {
                 id: ProjectId(url.clone()),
                 url: url.clone(),
                 name: record.name.clone(),
                 path: record.directory.to_string_lossy().into_owned(),
-                source: record
-                    .repository
-                    .clone()
-                    .unwrap_or_else(|| vmux_path::DisplayPath::project(&record.directory)),
+                source,
                 repository: record.repository.clone(),
                 revision: record.revision,
                 archived: registry.archived.contains(url),
@@ -204,22 +210,6 @@ struct ProjectSources<'w, 's> {
     registrations: vmux_project::Registrations<'w, 's>,
 }
 
-#[derive(SystemParam)]
-struct ProjectCollectionViews<'w, 's> {
-    hierarchy: vmux_ecs::layout::space::SpaceHierarchy<'w, 's>,
-    values: Query<'w, 's, &'static vmux_ecs::CollectionView, With<vmux_ecs::layout::space::Space>>,
-}
-
-impl ProjectCollectionViews<'_, '_> {
-    fn get(&self, entity: Entity) -> vmux_ecs::CollectionView {
-        self.hierarchy
-            .get(entity)
-            .and_then(|space| self.values.get(space).ok())
-            .copied()
-            .unwrap_or_default()
-    }
-}
-
 #[derive(Component, Clone, Default)]
 struct ProjectPageCatalog {
     entries: Vec<ProjectEntry>,
@@ -243,7 +233,9 @@ struct ProjectPageQueries<'w, 's> {
     choices: Query<'w, 's, &'static Choices>,
     catalogs: Query<'w, 's, &'static ProjectPageCatalog>,
     revisions: Query<'w, 's, &'static mut ProjectPageRevision>,
-    collection_views: ProjectCollectionViews<'w, 's>,
+    hierarchy: vmux_ecs::layout::space::SpaceHierarchy<'w, 's>,
+    collection_views:
+        Query<'w, 's, &'static vmux_ecs::CollectionView, With<vmux_ecs::layout::space::Space>>,
 }
 
 #[derive(Component)]
@@ -308,7 +300,12 @@ impl ProjectPageQueries<'_, '_> {
         registrations: ProjectRegistrations<'_, '_, '_>,
         commands: &mut Commands,
     ) -> bool {
-        let collection_view = self.collection_views.get(entity);
+        let collection_view = self
+            .hierarchy
+            .get(entity)
+            .and_then(|space| self.collection_views.get(space).ok())
+            .copied()
+            .unwrap_or_default();
         let Ok((_, mut page)) = self.pages.get_mut(entity) else {
             return false;
         };

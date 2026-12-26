@@ -1,5 +1,5 @@
 use super::super::key::KeyCanceled;
-use super::super::process::{VaultTasks, VaultWake};
+use super::super::process::VaultWake;
 use super::{
     AutomaticMerge, AwaitingChildren, BaselineFile, CapturedLocal, FieldRoot, JsonMergeRequest,
     KeepLocalEntry, LocalTextMergeRequest, MergingReconcileSession, OpaqueConflict, ParentField,
@@ -15,6 +15,7 @@ use bevy_ecs::prelude::*;
 use std::collections::BTreeSet;
 use std::path::Path;
 use std::sync::atomic::Ordering;
+use std::task::Waker;
 use vmux_ecs::OperationTarget;
 
 pub(super) struct IntakePlugin;
@@ -48,7 +49,6 @@ fn cancel(
         ),
     >,
     owners: Query<Option<&KeyCanceled>>,
-    tasks: VaultTasks,
     mut commands: Commands,
 ) {
     for (session, target, wake) in &sessions {
@@ -68,7 +68,7 @@ fn cancel(
                     ReconcileApplying,
                 )>()
                 .insert(ReconcileCanceling);
-            tasks.notify(wake);
+            wake.0.as_ref().unwrap_or(Waker::noop()).wake_by_ref();
         }
     }
 }
@@ -82,7 +82,6 @@ fn spawn_entries(
             Without<ReconcileCanceling>,
         ),
     >,
-    tasks: VaultTasks,
     mut commands: Commands,
 ) {
     for (session, wake, mut inputs) in &mut sessions {
@@ -107,7 +106,7 @@ fn spawn_entries(
                 UnclassifiedEntry,
             ));
         }
-        tasks.notify(wake);
+        wake.0.as_ref().unwrap_or(Waker::noop()).wake_by_ref();
         commands
             .entity(session)
             .remove::<(ReconcileInputs, ReconcileSpawning)>()
@@ -128,7 +127,6 @@ fn classify_entries(
         (With<ReconcileEntry>, With<UnclassifiedEntry>),
     >,
     sessions: Query<&VaultWake, MergingReconcileSession>,
-    tasks: VaultTasks,
     mut commands: Commands,
 ) {
     for (entity, target, path, baseline, local, remote) in &entries {
@@ -188,7 +186,7 @@ fn classify_entries(
         } else {
             commands.entity(entity).insert(KeepLocalEntry);
         }
-        tasks.notify(wake);
+        wake.0.as_ref().unwrap_or(Waker::noop()).wake_by_ref();
     }
 }
 
@@ -204,7 +202,6 @@ fn start_ron_merge(
         (With<ReconcileEntry>, With<RonMergeRequest>),
     >,
     sessions: Query<&VaultWake, MergingReconcileSession>,
-    tasks: VaultTasks,
     mut commands: Commands,
 ) {
     for (entry, target, baseline, local, remote) in &entries {
@@ -214,7 +211,7 @@ fn start_ron_merge(
         commands.entity(entry).remove::<RonMergeRequest>();
         let (Some(local_entry), Some(remote_entry)) = (&local.0, &remote.0) else {
             commands.entity(entry).insert(OpaqueConflict);
-            tasks.notify(wake);
+            wake.0.as_ref().unwrap_or(Waker::noop()).wake_by_ref();
             continue;
         };
         let baseline_bytes = match &baseline.0 {
@@ -251,7 +248,7 @@ fn start_ron_merge(
                     .insert((LocalTextMergeRequest, RequireValidRon));
             }
         }
-        tasks.notify(wake);
+        wake.0.as_ref().unwrap_or(Waker::noop()).wake_by_ref();
     }
 }
 
@@ -262,7 +259,6 @@ fn expand_ron_fields(
     >,
     entries: Query<&OperationTarget, With<ReconcileEntry>>,
     sessions: Query<&VaultWake, With<ReconcileSession>>,
-    tasks: VaultTasks,
     mut commands: Commands,
 ) {
     for (entity, owner_entry, field) in &fields {
@@ -320,7 +316,7 @@ fn expand_ron_fields(
         if let Ok(session_target) = entries.get(owner_entry.entity())
             && let Ok(wake) = sessions.get(session_target.entity())
         {
-            tasks.notify(wake);
+            wake.0.as_ref().unwrap_or(Waker::noop()).wake_by_ref();
         }
     }
 }
@@ -330,7 +326,6 @@ fn assemble_ron_fields(
     children: Query<(Entity, &ParentField, &RonFieldKey, Option<&ResolvedRon>), With<RonField>>,
     entries: Query<&OperationTarget, With<ReconcileEntry>>,
     sessions: Query<&VaultWake, With<ReconcileSession>>,
-    tasks: VaultTasks,
     mut commands: Commands,
 ) {
     for (parent, owner_entry) in &parents {
@@ -363,7 +358,7 @@ fn assemble_ron_fields(
         if let Ok(session_target) = entries.get(owner_entry.entity())
             && let Ok(wake) = sessions.get(session_target.entity())
         {
-            tasks.notify(wake);
+            wake.0.as_ref().unwrap_or(Waker::noop()).wake_by_ref();
         }
     }
 }
@@ -372,7 +367,6 @@ fn finish_ron_merge(
     roots: Query<(Entity, &OperationTarget, &ResolvedRon), (With<RonField>, With<FieldRoot>)>,
     entries: Query<(&OperationTarget, &CapturedLocal), With<ReconcileEntry>>,
     sessions: Query<&VaultWake, With<ReconcileSession>>,
-    tasks: VaultTasks,
     mut commands: Commands,
 ) {
     for (root, target, resolved) in &roots {
@@ -407,7 +401,7 @@ fn finish_ron_merge(
             }
         }
         if let Ok(wake) = sessions.get(session_target.entity()) {
-            tasks.notify(wake);
+            wake.0.as_ref().unwrap_or(Waker::noop()).wake_by_ref();
         }
     }
 }

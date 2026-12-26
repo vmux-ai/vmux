@@ -28,68 +28,59 @@ pub(crate) struct FocusRing {
     pub(crate) rgb: [f32; 3],
 }
 
-#[derive(bevy::ecs::system::SystemParam)]
-pub(super) struct FocusRingResolver<'w, 's> {
-    focus: vmux_layout::stack::FocusedStack<'w, 's>,
-    settings: Res<'w, LayoutSettings>,
-}
-
-impl FocusRingResolver<'_, '_> {
-    pub(super) fn windowed_for(
-        &self,
-        stack: Entity,
-        pane_entity: Entity,
-        visible_pane_count: usize,
-        page_url: Option<&str>,
-        scale: f32,
-    ) -> (f32, [f32; 3]) {
-        Self::resolve(
-            stack,
-            &self.focus,
-            visible_pane_count,
-            self.focus.agent_in_pane(pane_entity),
-            page_url,
-            &self.settings,
-            scale,
-        )
-    }
-
-    pub(super) fn resolve(
-        stack: Entity,
-        focus: &ActiveStack,
-        visible_pane_count: usize,
-        agent: Option<(&str, ActiveStack)>,
-        page_url: Option<&str>,
-        settings: &LayoutSettings,
-        scale: f32,
-    ) -> (f32, [f32; 3]) {
+impl
+    From<(
+        Entity,
+        &ActiveStack,
+        usize,
+        Option<(&str, ActiveStack)>,
+        Option<&str>,
+        &LayoutSettings,
+        f32,
+    )> for FocusRing
+{
+    fn from(
+        (stack, focus, visible_pane_count, agent, page_url, settings, scale): (
+            Entity,
+            &ActiveStack,
+            usize,
+            Option<(&str, ActiveStack)>,
+            Option<&str>,
+            &LayoutSettings,
+            f32,
+        ),
+    ) -> Self {
         let width = settings.focus_ring.width * scale;
         let user = &settings.focus_ring.color;
         if focus.stack == Some(stack) && visible_pane_count > 1 {
-            return (width, [user.r, user.g, user.b]);
+            return Self {
+                width,
+                rgb: [user.r, user.g, user.b],
+            };
         }
-        if let Some((profile, _)) = agent
-            && !Self::is_own_session(profile, page_url)
-        {
-            return (width, vmux_api::avatar::IdenticonSpec::accent_rgb(profile));
+        if let Some((profile, _)) = agent {
+            let own_session = page_url
+                .and_then(vmux_api::VmuxRoute::parse)
+                .is_some_and(|route| {
+                    route.host() == "sessions"
+                        && route
+                            .path()
+                            .trim_matches('/')
+                            .split('/')
+                            .next()
+                            .is_some_and(|sid| !sid.is_empty() && sid == profile)
+                });
+            if !own_session {
+                return Self {
+                    width,
+                    rgb: vmux_api::avatar::IdenticonSpec::accent_rgb(profile),
+                };
+            }
         }
-        (0.0, [user.r, user.g, user.b])
-    }
-
-    fn is_own_session(profile: &str, page_url: Option<&str>) -> bool {
-        let Some(url) = page_url else {
-            return false;
-        };
-        let Some(route) = vmux_api::VmuxRoute::parse(url) else {
-            return false;
-        };
-        route.host() == "sessions"
-            && route
-                .path()
-                .trim_matches('/')
-                .split('/')
-                .next()
-                .is_some_and(|sid| !sid.is_empty() && sid == profile)
+        Self {
+            width: 0.0,
+            rgb: [user.r, user.g, user.b],
+        }
     }
 }
 
@@ -182,5 +173,82 @@ impl HiddenWebviewSizing {
         (pending_reveal || !matches!(visibility, Some(Visibility::Hidden)))
             && size_px.x > 0.0
             && size_px.y > 0.0
+    }
+}
+
+pub(super) struct SyncWindowedInteractivity {
+    pub(super) entity: Entity,
+    pub(super) current: Option<WindowedInteractivity>,
+    pub(super) generation: u64,
+    pub(super) interactive: bool,
+}
+
+impl Command for SyncWindowedInteractivity {
+    type Out = ();
+
+    fn apply(self, world: &mut World) {
+        let next = WindowedInteractivity {
+            generation: self.generation,
+            interactive: self.interactive,
+        };
+        if self.current == Some(next) {
+            return;
+        }
+        if let Some(browsers) = world.get_non_send::<bevy_cef::prelude::Browsers>() {
+            browsers.set_windowed_interactive(&self.entity, self.interactive);
+        }
+        if let Ok(mut entity) = world.get_entity_mut(self.entity) {
+            entity.insert(next);
+        }
+    }
+}
+
+pub(super) struct RecordWindowedVisibility {
+    pub(super) entity: Entity,
+    pub(super) shown: bool,
+    pub(super) was_visible: bool,
+    pub(super) was_raised: bool,
+    pub(super) was_tracked: bool,
+    pub(super) clear_frame: bool,
+}
+
+impl Command for RecordWindowedVisibility {
+    type Out = ();
+
+    fn apply(self, world: &mut World) {
+        if self.clear_frame
+            && let Ok(mut entity) = world.get_entity_mut(self.entity)
+        {
+            entity.remove::<(PaneFrame, FocusRing, AllCorners)>();
+        }
+        if self.shown {
+            let Ok(mut entity) = world.get_entity_mut(self.entity) else {
+                return;
+            };
+            if !self.was_visible {
+                entity.insert(WindowedFrameVisible);
+            }
+            if !self.was_tracked {
+                entity.insert(WindowedFrameTracked);
+            }
+            return;
+        }
+        if HiddenWebviewSizing::should_hide_windowed(
+            self.was_visible,
+            self.was_raised,
+            !self.was_tracked,
+        ) && let Some(browsers) = world.get_non_send::<bevy_cef::prelude::Browsers>()
+        {
+            browsers.set_windowed_hidden(&self.entity, true);
+        }
+        let Ok(mut entity) = world.get_entity_mut(self.entity) else {
+            return;
+        };
+        if self.was_visible {
+            entity.remove::<WindowedFrameVisible>();
+        }
+        if !self.was_tracked {
+            entity.insert(WindowedFrameTracked);
+        }
     }
 }

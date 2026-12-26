@@ -2,7 +2,6 @@ use std::collections::BTreeSet;
 
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
-use bevy_ecs::system::SystemParam;
 use vmux_ecs::{UiEvent, UiIpcEventPlugin, UiPageReady, UiStateWrite};
 
 use crate::state::{
@@ -72,26 +71,10 @@ impl VaultWorkflow {
     }
 }
 
-#[derive(SystemParam)]
-struct WorkflowProjector<'w, 's> {
-    registry: Query<'w, 's, &'static VaultRegistry>,
-    subscribers: Query<
-        'w,
-        's,
-        (
-            Entity,
-            &'static mut VaultSubscriber,
-            &'static mut VaultWorkflow,
-        ),
-    >,
-}
-
-impl WorkflowProjector<'_, '_> {
-    fn projected(
-        current: &VaultWorkflowState,
-        state: &VaultUiState,
-        snapshot_changed: bool,
-    ) -> VaultWorkflowState {
+impl From<(&VaultWorkflowState, &VaultUiState, bool)> for VaultWorkflowState {
+    fn from(
+        (current, state, snapshot_changed): (&VaultWorkflowState, &VaultUiState, bool),
+    ) -> Self {
         let vault = &state.vault;
         let mut p = current.clone();
         if !vault.github_owner.is_empty()
@@ -343,11 +326,15 @@ fn refresh(
     state.revision = state.revision.wrapping_add(1);
 }
 
-fn emit_state(mut projector: WorkflowProjector, mut commands: Commands) {
-    let Ok(state) = projector.registry.single() else {
+fn emit_state(
+    registry: Query<&VaultRegistry>,
+    mut subscribers: Query<(Entity, &mut VaultSubscriber, &mut VaultWorkflow)>,
+    mut commands: Commands,
+) {
+    let Ok(state) = registry.single() else {
         return;
     };
-    for (entity, mut subscriber, mut workflow) in &mut projector.subscribers {
+    for (entity, mut subscriber, mut workflow) in &mut subscribers {
         let snapshot_changed = if subscriber.snapshot_revision == state.revision {
             false
         } else {
@@ -357,7 +344,7 @@ fn emit_state(mut projector: WorkflowProjector, mut commands: Commands) {
             true
         };
         let projected =
-            WorkflowProjector::projected(&workflow.state, &subscriber.state, snapshot_changed);
+            VaultWorkflowState::from((&workflow.state, &subscriber.state, snapshot_changed));
         if workflow.state != projected {
             workflow.state = projected;
         }
@@ -455,7 +442,7 @@ mod tests {
             },
             ..Default::default()
         };
-        let workflow = WorkflowProjector::projected(&state.workflow, &state, true);
+        let workflow = VaultWorkflowState::from((&state.workflow, &state, true));
 
         assert_eq!(workflow.selected_owner, "jun");
         assert_eq!(workflow.repository_name, "vmux-vault-3");

@@ -24,7 +24,7 @@ use super::super::runtime::{GitRuntime, GitTask};
 #[cfg(feature = "ui")]
 use super::super::state::{GitRepositoryLoadRevision, GitState, GitStates};
 #[cfg(feature = "ui")]
-use super::super::status::{FileGit, FileGitStates};
+use super::super::status::{FileGit, GitStatusRefresh, STATUS_DEBOUNCE};
 #[cfg(feature = "ui")]
 use super::GitSubscriptionKind;
 use super::deadline::{SubscriptionDeadline, SubscriptionRetryDeadline};
@@ -112,12 +112,12 @@ impl GitWatchRefreshes<'_, '_> {
                 ));
             }
         } else if let Ok(mut file) = self.files.get_mut(entity) {
-            let refresh = FileGitStates::refresh(
+            let refresh = GitStatusRefresh::from((
                 file.bypass_change_detection(),
-                FileGitStates::STATUS_DEBOUNCE,
+                STATUS_DEBOUNCE,
                 self.wake.as_deref().map(|wake| wake.0.clone()),
                 true,
-            );
+            ));
             commands.entity(entity).insert(refresh);
         }
     }

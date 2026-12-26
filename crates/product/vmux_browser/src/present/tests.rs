@@ -35,7 +35,7 @@ fn the_user_ring_outranks_an_agent_ring_on_the_same_pane() {
     );
     let unfocused = ActiveStack::default();
 
-    let (width, rgb) = super::frame::FocusRingResolver::resolve(
+    let ring = FocusRing::from((
         stack,
         &unfocused,
         2,
@@ -43,15 +43,15 @@ fn the_user_ring_outranks_an_agent_ring_on_the_same_pane() {
         Some("https://docs.rs/bevy_ecs"),
         &settings,
         1.0,
-    );
-    assert!(width > 0.0, "an agent's active pane draws a ring");
+    ));
+    assert!(ring.width > 0.0, "an agent's active pane draws a ring");
     assert_ne!(
-        rgb,
+        ring.rgb,
         [user.r, user.g, user.b],
         "and it is not the user's colour"
     );
 
-    let (own_width, _) = super::frame::FocusRingResolver::resolve(
+    let own = FocusRing::from((
         stack,
         &unfocused,
         2,
@@ -59,13 +59,13 @@ fn the_user_ring_outranks_an_agent_ring_on_the_same_pane() {
         Some("vmux://sessions/claude"),
         &settings,
         1.0,
-    );
+    ));
     assert_eq!(
-        own_width, 0.0,
+        own.width, 0.0,
         "an agent looking at its own session pane must not draw an agent focus border"
     );
 
-    let (other_session_width, _) = super::frame::FocusRingResolver::resolve(
+    let other_session = FocusRing::from((
         stack,
         &unfocused,
         2,
@@ -73,9 +73,9 @@ fn the_user_ring_outranks_an_agent_ring_on_the_same_pane() {
         Some("vmux://sessions/other-session"),
         &settings,
         1.0,
-    );
+    ));
     assert!(
-        other_session_width > 0.0,
+        other_session.width > 0.0,
         "an agent looking at another session pane still draws a ring"
     );
 
@@ -83,7 +83,7 @@ fn the_user_ring_outranks_an_agent_ring_on_the_same_pane() {
         stack: Some(stack),
         ..Default::default()
     };
-    let (width, rgb) = super::frame::FocusRingResolver::resolve(
+    let ring = FocusRing::from((
         stack,
         &focused,
         2,
@@ -91,13 +91,12 @@ fn the_user_ring_outranks_an_agent_ring_on_the_same_pane() {
         Some("https://docs.rs/bevy_ecs"),
         &settings,
         1.0,
-    );
-    assert!(width > 0.0);
-    assert_eq!(rgb, [user.r, user.g, user.b]);
+    ));
+    assert!(ring.width > 0.0);
+    assert_eq!(ring.rgb, [user.r, user.g, user.b]);
 
-    let (width, _) =
-        super::frame::FocusRingResolver::resolve(stack, &focused, 1, None, None, &settings, 1.0);
-    assert_eq!(width, 0.0);
+    let single = FocusRing::from((stack, &focused, 1, None, None, &settings, 1.0));
+    assert_eq!(single.width, 0.0);
 }
 
 #[test]

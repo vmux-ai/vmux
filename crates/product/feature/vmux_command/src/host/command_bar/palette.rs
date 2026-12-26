@@ -13,15 +13,13 @@ use self::rows::PaletteRowsSnapshot;
 use crate::CommandPaletteSurface;
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
-use bevy_ecs::system::SystemParam;
 use std::time::{Duration, Instant};
 use vmux_api::command_bar::{
     CommandBarOpenEvent, CommandPaletteProjection, CommandPaletteRemoveAttachmentRequest,
-    HistoryEntry, OpenId, PathEntry, PromptRequest,
+    HistoryEntry, OpenId, PathEntry,
 };
 use vmux_api::prompt_media::{
-    ChatAttachment, ChatMediaEntry, ChatSubmitAttachment, PromptComposerAttachment,
-    PromptMediaOption,
+    ChatAttachment, ChatMediaEntry, PromptComposerAttachment, PromptMediaOption,
 };
 use vmux_api::space::ProjectBranch;
 use vmux_ecs::launcher::{HostsLauncher, RendersLauncherPanel};
@@ -148,76 +146,62 @@ struct PaletteDraftInput {
     result_due: Option<Instant>,
 }
 
-#[derive(SystemParam)]
-struct PaletteDrafts<'w, 's> {
-    palettes: Query<'w, 's, &'static mut PaletteDraftInput>,
-    clock: Option<Res<'w, Clock>>,
-}
+const START_RESULTS_DEBOUNCE: Duration = Duration::from_millis(120);
 
-impl PaletteDrafts<'_, '_> {
-    const START_RESULTS_DEBOUNCE: Duration = Duration::from_millis(120);
+struct DraftQueryReplaced;
 
-    fn replace_query(input: &mut PaletteDraftInput, query: &str) {
+impl From<(&mut PaletteDraftInput, &str)> for DraftQueryReplaced {
+    fn from((input, query): (&mut PaletteDraftInput, &str)) -> Self {
         input.query.clear();
         input.query.push_str(query);
         input.selected = 0;
         input.navigating = false;
         input.input_revision = input.input_revision.wrapping_add(1).max(1);
+        Self
     }
+}
 
-    fn bump_close_revision(input: &mut PaletteDraftInput) {
-        input.close_revision = input.close_revision.wrapping_add(1).max(1);
-    }
+struct DraftResultsSynced;
 
-    fn synchronize_results(input: &mut PaletteDraftInput, now: Instant) {
+impl From<(&mut PaletteDraftInput, Instant)> for DraftResultsSynced {
+    fn from((input, now): (&mut PaletteDraftInput, Instant)) -> Self {
         if !input.surface.is_start() {
             input.result_query.clone_from(&input.query);
             input.result_pending = None;
             input.result_due = None;
-            return;
+            return Self;
         }
         if input.result_query == input.query {
             input.result_pending = None;
             input.result_due = None;
-            return;
+            return Self;
         }
         if input.result_pending.as_ref() == Some(&input.query) {
-            return;
+            return Self;
         }
         input.result_pending = Some(input.query.clone());
-        input.result_due = Some(now + Self::START_RESULTS_DEBOUNCE);
+        input.result_due = Some(now + START_RESULTS_DEBOUNCE);
+        Self
     }
+}
 
-    fn settle_results(input: &mut PaletteDraftInput, now: Instant) -> bool {
+struct DraftResultsSettled;
+
+impl From<(&mut PaletteDraftInput, Instant)> for DraftResultsSettled {
+    fn from((input, now): (&mut PaletteDraftInput, Instant)) -> Self {
         let Some(due) = input.result_due else {
-            return false;
+            return Self;
         };
         if now < due {
-            return false;
+            return Self;
         }
         let Some(query) = input.result_pending.take() else {
             input.result_due = None;
-            return false;
+            return Self;
         };
         input.result_query = query;
         input.result_due = None;
-        true
-    }
-
-    fn prompt_request(
-        text: &str,
-        target_url: &str,
-        attachments: &[ChatAttachment],
-    ) -> PromptRequest {
-        let mut submitted = Vec::with_capacity(attachments.len());
-        for attachment in attachments {
-            submitted.push(ChatSubmitAttachment::from(attachment));
-        }
-        PromptRequest {
-            text: text.to_string(),
-            target_url: (!target_url.is_empty()).then(|| target_url.to_string()),
-            attachments: submitted,
-        }
+        Self
     }
 }
 
@@ -304,13 +288,12 @@ fn detach(
 #[derive(Component)]
 struct PendingPaletteRequest;
 
-fn settle_results(mut drafts: PaletteDrafts) {
-    let now = drafts
-        .clock
+fn settle_results(mut palettes: Query<&mut PaletteDraftInput>, clock: Option<Res<Clock>>) {
+    let now = clock
         .as_deref()
         .map_or_else(Instant::now, |clock| clock.now());
-    for mut input in &mut drafts.palettes {
-        PaletteDrafts::settle_results(&mut input, now);
+    for mut input in &mut palettes {
+        let _ = DraftResultsSettled::from((&mut *input, now));
     }
 }
 

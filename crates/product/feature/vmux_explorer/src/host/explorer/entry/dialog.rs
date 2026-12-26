@@ -1,7 +1,9 @@
 use std::path::{Path, PathBuf};
 
 use bevy_app::prelude::*;
+use bevy_cef::prelude::Browsers;
 use bevy_ecs::prelude::*;
+use bevy_ecs::system::SystemParam;
 use vmux_ecs::event::{
     ExplorerCreateDirectoryPromptRequest, ExplorerCreateFilePromptRequest,
     ExplorerDeletePromptRequest, ExplorerDocument, ExplorerPromptDismissRequest,
@@ -15,7 +17,9 @@ use super::{
     CreateDirectoryPrompt, CreateEntry, CreateFilePrompt, DeleteEntry, DeletePrompt, PromptDirty,
     PromptDraft, PromptTarget, RenameEntry, RenamePrompt,
 };
-use crate::host::explorer::{ExplorerTreeLookup, UsesExplorerTree};
+use crate::host::explorer::{
+    ExplorerDirectoryEntries, ExplorerTree, TreeDirectory, UsesExplorerTree,
+};
 
 pub(super) struct DialogPlugin;
 
@@ -32,17 +36,64 @@ impl Plugin for DialogPlugin {
     }
 }
 
+#[derive(SystemParam)]
+struct CreatePromptContext<'w, 's> {
+    views: Query<'w, 's, &'static UsesExplorerTree>,
+    trees: Query<'w, 's, &'static ExplorerTree>,
+    directories: Query<
+        'w,
+        's,
+        (
+            &'static ChildOf,
+            &'static TreeDirectory,
+            Option<&'static ExplorerDirectoryEntries>,
+        ),
+    >,
+}
+
+impl CreatePromptContext<'_, '_> {
+    fn create_parent(&self, entity: Entity, selected: &Path) -> Option<PathBuf> {
+        let tree = self.views.get(entity).ok()?.0;
+        let tree_state = self.trees.get(tree).ok()?;
+        let root = tree_state.root.as_path();
+        if selected.as_os_str().is_empty() {
+            return Some(root.to_path_buf());
+        }
+        if selected == root {
+            return Some(selected.to_path_buf());
+        }
+        for (parent, dir, entries) in &self.directories {
+            if parent.parent() != tree {
+                continue;
+            }
+            if dir.path == selected {
+                return Some(selected.to_path_buf());
+            }
+            if let Some(entries) = entries
+                && entries
+                    .0
+                    .iter()
+                    .any(|entry| entry.is_dir && Path::new(&entry.path) == selected)
+            {
+                return Some(selected.to_path_buf());
+            }
+        }
+        let parent = selected
+            .parent()
+            .filter(|parent| vmux_path::ScopedPath::resolve(root, parent).is_ok())
+            .map(Path::to_path_buf)
+            .unwrap_or_else(|| root.to_path_buf());
+        Some(parent)
+    }
+}
+
 fn open_file_prompt(
     trigger: On<UiEvent<ExplorerCreateFilePromptRequest>>,
-    views: Query<&UsesExplorerTree>,
-    trees: ExplorerTreeLookup,
+    prompts: CreatePromptContext,
     mut commands: Commands,
 ) {
     let entity = trigger.event().page;
-    let Ok(tree_of) = views.get(entity) else {
-        return;
-    };
-    let Some(parent) = trees.create_parent(tree_of.0, Path::new(&trigger.event().payload.path))
+    let Some(parent) = prompts.create_parent(entity, Path::new(&trigger.event().payload.path))
     else {
         return;
     };
@@ -69,15 +120,11 @@ fn open_file_prompt(
 
 fn open_directory_prompt(
     trigger: On<UiEvent<ExplorerCreateDirectoryPromptRequest>>,
-    views: Query<&UsesExplorerTree>,
-    trees: ExplorerTreeLookup,
+    prompts: CreatePromptContext,
     mut commands: Commands,
 ) {
     let entity = trigger.event().page;
-    let Ok(tree_of) = views.get(entity) else {
-        return;
-    };
-    let Some(parent) = trees.create_parent(tree_of.0, Path::new(&trigger.event().payload.path))
+    let Some(parent) = prompts.create_parent(entity, Path::new(&trigger.event().payload.path))
     else {
         return;
     };
@@ -270,14 +317,15 @@ fn project(
         ),
         (With<PromptDirty>, With<PageReady>),
     >,
-    browsers: crate::host::delivery::Surface,
+    browsers: Option<NonSend<Browsers>>,
+    documents: Query<(), With<ExplorerDocument>>,
     mut commands: Commands,
 ) {
-    if !browsers.available() {
+    let Some(browsers) = browsers.as_deref() else {
         return;
-    }
+    };
     for (entity, target, draft, create_file, create_directory, rename, delete) in &prompts {
-        if !browsers.can_emit_to(&entity) {
+        if !documents.contains(entity) || !browsers.can_emit_to(&entity) {
             continue;
         }
         let title_message_id = if create_file.is_some() {

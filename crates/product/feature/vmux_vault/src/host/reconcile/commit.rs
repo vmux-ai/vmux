@@ -1,4 +1,4 @@
-use super::super::process::{VaultTasks, VaultWake};
+use super::super::process::VaultWake;
 use super::{
     AppliedMutation, ApplyMutationTask, AutomaticMerge, CapturedLocal, ConflictCopyEntry,
     HostnameTask, JsonField, MergeProgress, OpaqueConflict, ProposedMutation, ReconcileApplying,
@@ -13,7 +13,8 @@ use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
 use std::collections::BTreeSet;
 use std::path::Path;
-use vmux_ecs::OperationTarget;
+use std::task::Waker;
+use vmux_ecs::{JobWake, OperationTarget, TaskPoll};
 
 pub(super) struct CommitPlugin;
 
@@ -52,7 +53,6 @@ fn advance_to_validate(
     conflicts: Query<&OperationTarget, (With<ReconcileEntry>, With<OpaqueConflict>)>,
     merges: Query<&OperationTarget, (With<ReconcileEntry>, With<AutomaticMerge>)>,
     copies: Query<&OperationTarget, (With<ReconcileEntry>, With<ConflictCopyEntry>)>,
-    tasks: VaultTasks,
     mut commands: Commands,
 ) {
     for (session, mut counts, wake) in &mut sessions {
@@ -69,7 +69,7 @@ fn advance_to_validate(
             .iter()
             .filter(|target| target.entity() == session)
             .count();
-        tasks.notify(wake);
+        wake.0.as_ref().unwrap_or(Waker::noop()).wake_by_ref();
         commands
             .entity(session)
             .remove::<ReconcileMerging>()
@@ -95,7 +95,6 @@ fn validate_tree(
         ),
         With<ReconcileEntry>,
     >,
-    tasks: VaultTasks,
     mut commands: Commands,
 ) {
     for (session, counts, wake) in &sessions {
@@ -146,7 +145,7 @@ fn validate_tree(
         } else {
             commands.entity(session).insert(ReconcileVerifying);
         }
-        tasks.notify(wake);
+        wake.0.as_ref().unwrap_or(Waker::noop()).wake_by_ref();
     }
 }
 
@@ -164,7 +163,7 @@ fn submit_verify_fingerprints(
         (&OperationTarget, &RelativePath, &CapturedLocal),
         (With<ReconcileEntry>, With<ProposedMutation>),
     >,
-    tasks: VaultTasks,
+    job_wake: Option<Res<JobWake>>,
     mut commands: Commands,
 ) {
     for (session, root, wake) in &sessions {
@@ -183,12 +182,10 @@ fn submit_verify_fingerprints(
             expected.push((path.0.clone(), fingerprint));
         }
         let root = root.0.clone();
-        let task = tasks.spawn(wake, move || {
+        let task = VerifyFingerprintsTask::from((wake, job_wake.as_deref(), move || {
             VaultFingerprintVerifier(&root).verify(&expected)
-        });
-        commands
-            .entity(session)
-            .insert(VerifyFingerprintsTask(task));
+        }));
+        commands.entity(session).insert(task);
     }
 }
 
@@ -202,18 +199,18 @@ fn drain_verify_fingerprints(
         ),
         With<ReconcileSession>,
     >,
-    tasks: VaultTasks,
+    job_wake: Option<Res<JobWake>>,
     mut commands: Commands,
 ) {
     for (session, wake, canceling, mut task) in &mut sessions {
-        let Some(result) = tasks.poll(&mut task.0) else {
+        let Some(result) = TaskPoll(job_wake.as_deref()).poll(&mut task.0) else {
             continue;
         };
         commands
             .entity(session)
             .remove::<(VerifyFingerprintsTask, ReconcileVerifying)>();
         if canceling {
-            tasks.notify(wake);
+            wake.0.as_ref().unwrap_or(Waker::noop()).wake_by_ref();
             continue;
         }
         match result {
@@ -224,7 +221,7 @@ fn drain_verify_fingerprints(
                 commands.entity(session).insert(ReconcileDone(Err(error)));
             }
         }
-        tasks.notify(wake);
+        wake.0.as_ref().unwrap_or(Waker::noop()).wake_by_ref();
     }
 }
 
@@ -246,7 +243,7 @@ fn submit_apply_mutation(
             Without<ApplyMutationTask>,
         ),
     >,
-    tasks: VaultTasks,
+    job_wake: Option<Res<JobWake>>,
     mut commands: Commands,
 ) {
     for (session, root, counts, wake) in &sessions {
@@ -267,16 +264,16 @@ fn submit_apply_mutation(
                 .entity(session)
                 .remove::<ReconcileApplying>()
                 .insert(ReconcileDone(Ok(*counts)));
-            tasks.notify(wake);
+            wake.0.as_ref().unwrap_or(Waker::noop()).wake_by_ref();
             continue;
         };
         let root = root.0.clone();
         let relative = relative.to_string();
         let entry = entry.clone();
-        let task = tasks.spawn(wake, move || {
+        let task = ApplyMutationTask::from((wake, job_wake.as_deref(), move || {
             VaultRoot(&root).apply_mutation(&relative, entry.as_ref())
-        });
-        commands.entity(entity).insert(ApplyMutationTask(task));
+        }));
+        commands.entity(entity).insert(task);
     }
 }
 
@@ -286,11 +283,11 @@ fn drain_apply_mutation(
         With<ReconcileEntry>,
     >,
     sessions: Query<(&VaultWake, Has<ReconcileCanceling>), With<ReconcileSession>>,
-    tasks: VaultTasks,
+    job_wake: Option<Res<JobWake>>,
     mut commands: Commands,
 ) {
     for (entity, target, mut task) in &mut apply_tasks {
-        let Some(result) = tasks.poll(&mut task.0) else {
+        let Some(result) = TaskPoll(job_wake.as_deref()).poll(&mut task.0) else {
             continue;
         };
         commands.entity(entity).remove::<ApplyMutationTask>();
@@ -298,7 +295,7 @@ fn drain_apply_mutation(
             continue;
         };
         if canceling {
-            tasks.notify(wake);
+            wake.0.as_ref().unwrap_or(Waker::noop()).wake_by_ref();
             continue;
         }
         match result {
@@ -312,7 +309,7 @@ fn drain_apply_mutation(
                     .insert(ReconcileDone(Err(error)));
             }
         }
-        tasks.notify(wake);
+        wake.0.as_ref().unwrap_or(Waker::noop()).wake_by_ref();
     }
 }
 
@@ -329,7 +326,6 @@ fn drain_canceled_session(
     >,
     text_tasks: Query<&OperationTarget, With<TextMergeTask>>,
     apply_tasks: Query<&OperationTarget, With<ApplyMutationTask>>,
-    tasks: VaultTasks,
     mut commands: Commands,
 ) {
     for (session, wake) in &sessions {
@@ -344,7 +340,7 @@ fn drain_canceled_session(
             .insert(ReconcileDone(Err(
                 "Vault reconciliation canceled".to_string()
             )));
-        tasks.notify(wake);
+        wake.0.as_ref().unwrap_or(Waker::noop()).wake_by_ref();
     }
 }
 

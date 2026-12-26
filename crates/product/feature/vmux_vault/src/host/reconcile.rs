@@ -1,12 +1,13 @@
+use super::process::VaultWake;
 use crate::storage::{LocalEntry, RonMap};
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
 use bevy_ecs::query::QueryFilter;
 use bevy_ecs::system::SystemParam;
-use bevy_tasks::Task;
+use bevy_tasks::{IoTaskPool, Task};
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::PathBuf;
-use vmux_ecs::OperationTarget;
+use vmux_ecs::{JobWake, OperationTarget};
 
 mod commit;
 mod intake;
@@ -168,6 +169,21 @@ struct ConflictLabel(String);
 #[derive(Component)]
 struct HostnameTask(Task<String>);
 
+impl<F: FnOnce() -> String + Send + 'static> From<(&VaultWake, Option<&JobWake>, F)>
+    for HostnameTask
+{
+    fn from((wake, job_wake, work): (&VaultWake, Option<&JobWake>, F)) -> Self {
+        let wake = wake.0.clone().or_else(|| job_wake.map(|w| w.0.clone()));
+        Self(IoTaskPool::get().spawn(async move {
+            let result = work();
+            if let Some(wake) = wake {
+                wake.wake();
+            }
+            result
+        }))
+    }
+}
+
 #[derive(Component)]
 struct UnionTextMergeRequest;
 
@@ -179,6 +195,21 @@ struct RequireValidRon;
 
 #[derive(Component)]
 struct TextMergeTask(Task<Result<Vec<u8>, String>>);
+
+impl<F: FnOnce() -> Result<Vec<u8>, String> + Send + 'static>
+    From<(&VaultWake, Option<&JobWake>, F)> for TextMergeTask
+{
+    fn from((wake, job_wake, work): (&VaultWake, Option<&JobWake>, F)) -> Self {
+        let wake = wake.0.clone().or_else(|| job_wake.map(|w| w.0.clone()));
+        Self(IoTaskPool::get().spawn(async move {
+            let result = work();
+            if let Some(wake) = wake {
+                wake.wake();
+            }
+            result
+        }))
+    }
+}
 
 #[derive(Component)]
 struct RonMergeRequest;
@@ -285,8 +316,38 @@ struct ResolvedJson(Option<serde_json::Value>);
 #[derive(Component)]
 struct VerifyFingerprintsTask(Task<Result<(), String>>);
 
+impl<F: FnOnce() -> Result<(), String> + Send + 'static> From<(&VaultWake, Option<&JobWake>, F)>
+    for VerifyFingerprintsTask
+{
+    fn from((wake, job_wake, work): (&VaultWake, Option<&JobWake>, F)) -> Self {
+        let wake = wake.0.clone().or_else(|| job_wake.map(|w| w.0.clone()));
+        Self(IoTaskPool::get().spawn(async move {
+            let result = work();
+            if let Some(wake) = wake {
+                wake.wake();
+            }
+            result
+        }))
+    }
+}
+
 #[derive(Component)]
 struct ApplyMutationTask(Task<Result<(), String>>);
+
+impl<F: FnOnce() -> Result<(), String> + Send + 'static> From<(&VaultWake, Option<&JobWake>, F)>
+    for ApplyMutationTask
+{
+    fn from((wake, job_wake, work): (&VaultWake, Option<&JobWake>, F)) -> Self {
+        let wake = wake.0.clone().or_else(|| job_wake.map(|w| w.0.clone()));
+        Self(IoTaskPool::get().spawn(async move {
+            let result = work();
+            if let Some(wake) = wake {
+                wake.wake();
+            }
+            result
+        }))
+    }
+}
 
 #[derive(SystemParam)]
 struct MergeProgress<'w, 's> {

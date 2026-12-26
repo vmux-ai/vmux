@@ -15,7 +15,7 @@ use super::super::repository::{GitRepository, RepositoryQuery};
 use super::super::runtime::{GitRuntime, GitTask};
 use super::super::watch::{GitWatch, GitWatchSubscription};
 use super::debounce::{GitStatusScheduler, ScheduledGitStatusWake};
-use super::{FileGit, FileGitStates, StatusSet};
+use super::{FileGit, FileGitStatusApplied, STATUS_DEBOUNCE, StatusSet};
 
 pub(super) struct StatusSchedulerPlugin;
 
@@ -206,35 +206,43 @@ impl GitStatusResults {
 
 fn file_added(
     trigger: On<Add<FileGit>>,
-    mut files: FileGitStates,
+    mut files: Query<&mut FileGit>,
     wake: Option<Res<vmux_ecs::JobWake>>,
+    mut commands: Commands,
 ) {
-    let Some(refresh) = files.schedule(
-        trigger.entity,
+    let Ok(mut file) = files.get_mut(trigger.entity) else {
+        return;
+    };
+    let refresh = GitStatusRefresh::from((
+        file.bypass_change_detection(),
         Duration::ZERO,
         wake.as_deref().map(|wake| wake.0.clone()),
         true,
-    ) else {
-        return;
-    };
-    files.commands.entity(trigger.entity).insert(refresh);
+    ));
+    commands.entity(trigger.entity).insert(refresh);
 }
 
 fn refresh_changed_sources(
     sources: Populated<(Entity, Ref<GitDiffSource>), (Changed<GitDiffSource>, With<FileGit>)>,
-    mut files: FileGitStates,
+    mut files: Query<&mut FileGit>,
     wake: Option<Res<vmux_ecs::JobWake>>,
+    mut commands: Commands,
 ) {
     let wake = wake.as_deref().map(|wake| wake.0.clone());
     for (entity, source) in &sources {
         if source.is_added() {
             continue;
         }
-        if let Some(refresh) =
-            files.schedule(entity, FileGitStates::STATUS_DEBOUNCE, wake.clone(), false)
-        {
-            files.commands.entity(entity).insert(refresh);
-        }
+        let Ok(mut file) = files.get_mut(entity) else {
+            continue;
+        };
+        let refresh = GitStatusRefresh::from((
+            file.bypass_change_detection(),
+            STATUS_DEBOUNCE,
+            wake.clone(),
+            false,
+        ));
+        commands.entity(entity).insert(refresh);
     }
 }
 
@@ -257,20 +265,27 @@ fn start_refreshes(
 
 fn poll_refreshes(
     refreshes: Populated<(Entity, &GitStatusRefresh, Option<&GitDiffSource>), With<FileGit>>,
-    mut files: FileGitStates,
+    mut files: Query<&mut FileGit>,
+    mut commands: Commands,
 ) {
     for (entity, refresh, source) in &refreshes {
         if Instant::now() < refresh.due {
             continue;
         }
-        files.commands.entity(entity).remove::<GitStatusRefresh>();
-        let Some((path, document, repo_root)) =
-            files.settle(entity, refresh.revision, refresh.discover_repository)
-        else {
+        commands.entity(entity).remove::<GitStatusRefresh>();
+        let Ok(mut file) = files.get_mut(entity) else {
             continue;
         };
+        if file.generation != refresh.revision {
+            continue;
+        }
+        file.state.refresh_revision = file.state.refresh_revision.wrapping_add(1).max(1);
+        let repo_root = (!refresh.discover_repository && !file.state.repo_root.is_empty())
+            .then(|| PathBuf::from(&file.state.repo_root));
+        let path = PathBuf::from(&file.state.path);
+        let document = file.document;
         let prepare_watch = refresh.discover_repository || repo_root.is_none();
-        files.commands.entity(entity).insert(PendingGitStatus {
+        commands.entity(entity).insert(PendingGitStatus {
             repo_root,
             path,
             document,
@@ -283,8 +298,9 @@ fn poll_refreshes(
 
 fn poll_tasks(
     mut tasks: Query<(Entity, &mut GitStatusTask)>,
-    mut files: FileGitStates,
+    mut files: Query<&mut FileGit>,
     mut watch: Option<NonSendMut<GitWatch>>,
+    mut commands: Commands,
 ) {
     for (entity, mut task) in &mut tasks {
         let Some(output) = task.task.poll() else {
@@ -306,17 +322,18 @@ fn poll_tasks(
             },
         };
         for result in results.values {
-            if !files.accepts(
-                result.identity.webview,
-                result.identity.document,
-                result.identity.revision,
-            ) {
+            let Ok(mut file) = files.get_mut(result.identity.webview) else {
+                continue;
+            };
+            if file.document != result.identity.document
+                || file.generation != result.identity.revision
+            {
                 continue;
             }
             match result.status {
                 Ok(status) => {
                     let path = status.path.clone();
-                    files.apply_status(result.identity.webview, status);
+                    let _ = FileGitStatusApplied::from((&mut *file, status));
                     let watch_error = match result.watch {
                         Ok(Some(subscription)) => watch.as_deref_mut().and_then(|watch| {
                             watch
@@ -331,23 +348,19 @@ fn poll_tasks(
                         Ok(None) => None,
                         Err(message) => Some(message),
                     };
-                    if let Some(message) = watch_error
-                        && let Ok(mut file) = files.files.get_mut(result.identity.webview)
-                    {
+                    if let Some(message) = watch_error {
                         file.state.message = message;
                     }
-                    files.commands.trigger(FileDiffRefresh {
+                    commands.trigger(FileDiffRefresh {
                         entity: result.identity.webview,
                     });
                 }
                 Err(message) => {
-                    if let Ok(mut file) = files.files.get_mut(result.identity.webview) {
-                        file.state.message = message;
-                    }
+                    file.state.message = message;
                 }
             }
         }
-        files.commands.entity(entity).despawn();
+        commands.entity(entity).despawn();
     }
 }
 
@@ -487,7 +500,7 @@ mod tests {
             .unwrap()
             .dirty = true;
         app.update();
-        rx.recv_timeout(FileGitStates::STATUS_DEBOUNCE + Duration::from_secs(2))
+        rx.recv_timeout(STATUS_DEBOUNCE + Duration::from_secs(2))
             .expect("debounced status wake must fire without an extra frame");
     }
 }

@@ -203,6 +203,135 @@ fn sync_keyboard_target(
     }
 }
 
+struct ApplyChildTransform {
+    browser: Entity,
+    presented: bool,
+    is_windowed: bool,
+    should_present: bool,
+    scale: Vec3,
+    translation: Vec3,
+    dip: Option<Vec2>,
+}
+
+impl Command for ApplyChildTransform {
+    type Out = ();
+
+    fn apply(self, world: &mut World) {
+        let ready = world.get::<PageReady>(self.browser).is_some();
+        let hosted = world
+            .get::<vmux_ecs::page::HostsPage>(self.browser)
+            .is_some();
+        let presentation_ready = world
+            .get::<vmux_layout::hosted_page::SurfacePresentationReady>(self.browser)
+            .is_some();
+        let Ok(mut entity) = world.get_entity_mut(self.browser) else {
+            return;
+        };
+        if self.should_present {
+            if !self.presented {
+                entity.insert(PagePresented);
+            }
+            if ready && !hosted && !self.is_windowed && !presentation_ready {
+                entity.insert(vmux_layout::hosted_page::SurfacePresentationReady);
+            }
+        } else if self.presented {
+            entity.remove::<PagePresented>();
+        }
+        if let Some(mut tf) = entity.get_mut::<Transform>() {
+            if tf.scale != self.scale {
+                tf.scale = self.scale;
+            }
+            if tf.translation != self.translation {
+                tf.translation = self.translation;
+            }
+        }
+        if let Some(dip) = self.dip
+            && let Some(mut webview_size) = entity.get_mut::<WebviewSize>()
+            && webview_size.0 != dip
+        {
+            webview_size.0 = dip;
+        }
+    }
+}
+
+type ChildTransformInput<'a> = (
+    (Entity, bool, Entity, Entity),
+    (ComputedNode, Vec2, &'a ComputedNode),
+    (PresentationLayer, bool, bool, bool),
+    (bool, bool, bool),
+    Option<&'a HistorySwipeVisualOffset>,
+    (bool, bool),
+);
+
+impl From<ChildTransformInput<'_>> for ApplyChildTransform {
+    fn from(
+        (
+            (browser, presented, parent, glass_entity),
+            (glass_rect, glass_size_px, computed),
+            (branch_presentation, under_inactive_tab, is_cef_ui, pending_reveal),
+            (is_status, is_side_sheet, is_modal),
+            history_swipe_visual,
+            (is_layout_cef, is_windowed),
+        ): ChildTransformInput<'_>,
+    ) -> Self {
+        let size_px = computed.size;
+        let is_active_stack = matches!(
+            branch_presentation,
+            PresentationLayer::Current | PresentationLayer::Incoming
+        );
+        let is_inactive_stack = parent != glass_entity
+            && !is_cef_ui
+            && branch_presentation == PresentationLayer::Hidden;
+        let should_present = !pending_reveal && !is_inactive_stack && !under_inactive_tab;
+        let scale = if pending_reveal || is_inactive_stack || under_inactive_tab {
+            Vec3::splat(1e-6)
+        } else {
+            Vec3::new(
+                size_px.x / glass_size_px.x,
+                size_px.y / glass_size_px.y,
+                1.0,
+            )
+        };
+        let delta_px = computed.center - glass_rect.center;
+        let tx = delta_px.x / glass_size_px.x;
+        let ty = -delta_px.y / glass_size_px.y;
+        let z = if is_modal {
+            VmuxWindow::WEBVIEW_Z_MODAL
+        } else if is_layout_cef || is_status {
+            VmuxWindow::WEBVIEW_Z_HEADER
+        } else if is_side_sheet {
+            VmuxWindow::WEBVIEW_Z_SIDE_SHEET
+        } else if parent != glass_entity {
+            if is_active_stack {
+                VmuxWindow::WEBVIEW_Z_MAIN
+            } else {
+                VmuxWindow::WEBVIEW_Z_MAIN - 0.01
+            }
+        } else {
+            VmuxWindow::WEBVIEW_Z_BASE
+        };
+        let history_swipe_tx = if parent != glass_entity && !is_cef_ui {
+            history_swipe_visual
+                .map(|visual| visual.offset_px / glass_size_px.x)
+                .unwrap_or(0.0)
+        } else {
+            0.0
+        };
+        let translation = Vec3::new(tx + history_swipe_tx, ty, z);
+        let dip = (!(is_modal && is_windowed))
+            .then(|| (size_px * computed.inverse_scale_factor).max(Vec2::splat(1.0)));
+        Self {
+            browser,
+            presented,
+            is_windowed,
+            should_present,
+            scale,
+            translation,
+            dip,
+        }
+    }
+}
+
 fn sync_children_to_ui(
     mut browser_q: Query<
         (
@@ -226,7 +355,7 @@ fn sync_children_to_ui(
     >,
     queries: WindowFrameQueries,
     roots: Query<(Entity, &HostWindow, &ComputedNode), With<VmuxWindow>>,
-    mut child_sync: ChildTransformSync,
+    mut commands: Commands,
 ) {
     for (
         browser,
@@ -258,10 +387,7 @@ fn sync_children_to_ui(
             glass.filter(|(_, _, size)| size.x > 0.0 && size.y > 0.0)
         else {
             if presented {
-                child_sync
-                    .commands
-                    .entity(browser)
-                    .remove::<PagePresented>();
+                commands.entity(browser).remove::<PagePresented>();
             }
             continue;
         };
@@ -285,17 +411,13 @@ fn sync_children_to_ui(
                 webview_size.0 = Vec2::ONE;
             }
             if presented {
-                child_sync
-                    .commands
-                    .entity(browser)
-                    .remove::<PagePresented>();
+                commands.entity(browser).remove::<PagePresented>();
             }
             continue;
         }
-        child_sync.sync(
-            (browser, parent, glass_entity),
+        commands.queue(ApplyChildTransform::from((
+            (browser, presented, parent, glass_entity),
             (glass_rect, glass_size_px, computed),
-            (&mut tf, &mut webview_size),
             (
                 branch_presentation,
                 under_inactive_tab,
@@ -304,113 +426,7 @@ fn sync_children_to_ui(
             ),
             (status.is_some(), side_sheet.is_some(), modal.is_some()),
             history_swipe_visual,
-            (is_layout_cef, is_windowed, presented),
-        );
-    }
-}
-
-#[derive(bevy::ecs::system::SystemParam)]
-struct ChildTransformSync<'w, 's> {
-    readiness: Query<
-        'w,
-        's,
-        (
-            Has<PageReady>,
-            Has<vmux_ecs::page::HostsPage>,
-            Has<vmux_layout::hosted_page::SurfacePresentationReady>,
-        ),
-        With<Browser>,
-    >,
-    commands: Commands<'w, 's>,
-}
-
-impl ChildTransformSync<'_, '_> {
-    fn sync(
-        &mut self,
-        (browser, parent, glass_entity): (Entity, Entity, Entity),
-        (glass_rect, glass_size_px, computed): (ComputedNode, Vec2, &ComputedNode),
-        (tf, webview_size): (&mut Transform, &mut WebviewSize),
-        (branch_presentation, under_inactive_tab, is_cef_ui, pending_reveal): (
-            PresentationLayer,
-            bool,
-            bool,
-            bool,
-        ),
-        surface_roles: (bool, bool, bool),
-        history_swipe_visual: Option<&HistorySwipeVisualOffset>,
-        flags: (bool, bool, bool),
-    ) {
-        let (is_status, is_side_sheet, is_modal) = surface_roles;
-        let (is_layout_cef, is_windowed, presented) = flags;
-        let (ready, hosted, presentation_ready) =
-            self.readiness.get(browser).unwrap_or((false, false, false));
-        let size_px = computed.size;
-        let is_active_stack = matches!(
-            branch_presentation,
-            PresentationLayer::Current | PresentationLayer::Incoming
-        );
-        let is_inactive_stack = parent != glass_entity
-            && !is_cef_ui
-            && branch_presentation == PresentationLayer::Hidden;
-        let is_inactive_tab = under_inactive_tab;
-        let should_present = !pending_reveal && !is_inactive_stack && !is_inactive_tab;
-        if should_present {
-            if !presented {
-                self.commands.entity(browser).insert(PagePresented);
-            }
-            if ready && !hosted && !is_windowed && !presentation_ready {
-                self.commands
-                    .entity(browser)
-                    .insert(vmux_layout::hosted_page::SurfacePresentationReady);
-            }
-        } else if presented {
-            self.commands.entity(browser).remove::<PagePresented>();
-        }
-        let sx = size_px.x / glass_size_px.x;
-        let sy = size_px.y / glass_size_px.y;
-        let new_scale = if pending_reveal || is_inactive_stack || is_inactive_tab {
-            Vec3::splat(1e-6)
-        } else {
-            Vec3::new(sx, sy, 1.0)
-        };
-        if tf.scale != new_scale {
-            tf.scale = new_scale;
-        }
-        let delta_px = computed.center - glass_rect.center;
-        let tx = delta_px.x / glass_size_px.x;
-        let ty = -delta_px.y / glass_size_px.y;
-        let z = if is_modal {
-            VmuxWindow::WEBVIEW_Z_MODAL
-        } else if is_layout_cef || is_status {
-            VmuxWindow::WEBVIEW_Z_HEADER
-        } else if is_side_sheet {
-            VmuxWindow::WEBVIEW_Z_SIDE_SHEET
-        } else if parent != glass_entity {
-            if is_active_stack {
-                VmuxWindow::WEBVIEW_Z_MAIN
-            } else {
-                VmuxWindow::WEBVIEW_Z_MAIN - 0.01
-            }
-        } else {
-            VmuxWindow::WEBVIEW_Z_BASE
-        };
-        let history_swipe_tx = if parent != glass_entity && !is_cef_ui {
-            history_swipe_visual
-                .map(|visual| visual.offset_px / glass_size_px.x)
-                .unwrap_or(0.0)
-        } else {
-            0.0
-        };
-        let translation = Vec3::new(tx + history_swipe_tx, ty, z);
-        if tf.translation != translation {
-            tf.translation = translation;
-        }
-        if is_modal && is_windowed {
-            return;
-        }
-        let dip = (size_px * computed.inverse_scale_factor).max(Vec2::splat(1.0));
-        if webview_size.0 != dip {
-            webview_size.0 = dip;
-        }
+            (is_layout_cef, is_windowed),
+        )));
     }
 }

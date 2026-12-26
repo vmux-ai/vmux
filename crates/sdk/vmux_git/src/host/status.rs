@@ -1,10 +1,8 @@
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::time::{Duration, Instant};
 
 use bevy_app::{App, Plugin, Update};
 use bevy_ecs::prelude::*;
-use bevy_ecs::system::SystemParam;
-use vmux_path::PathIdentity;
 
 use crate::event::{
     DiffKind, FileGitState, FileStatus, GitDiffRevealRequest, GitDiffRow, GitDiffViewport,
@@ -69,61 +67,33 @@ impl FileGit {
     }
 }
 
-#[derive(SystemParam)]
-pub(super) struct FileGitStates<'w, 's> {
-    pub(super) files: Query<'w, 's, &'static mut FileGit>,
-    pub(super) commands: Commands<'w, 's>,
+pub(super) const STATUS_DEBOUNCE: Duration = Duration::from_millis(120);
+
+impl From<(&mut FileGit, Duration, Option<std::task::Waker>, bool)> for GitStatusRefresh {
+    fn from(
+        (file, delay, wake, discover_repository): (
+            &mut FileGit,
+            Duration,
+            Option<std::task::Waker>,
+            bool,
+        ),
+    ) -> Self {
+        file.generation = file.generation.wrapping_add(1).max(1);
+        Self {
+            revision: file.generation,
+            due: Instant::now() + delay,
+            wake,
+            discover_repository,
+        }
+    }
 }
 
-impl FileGitStates<'_, '_> {
-    pub(super) const STATUS_DEBOUNCE: Duration = Duration::from_millis(120);
+pub(super) struct FileGitStatusApplied;
 
-    pub(super) fn repository_matches(&self, entity: Entity, repository: &Path) -> bool {
-        self.files.get(entity).is_ok_and(|file| {
-            !file.state.repo_root.is_empty()
-                && PathIdentity::lexical(Path::new(&file.state.repo_root))
-                    == PathIdentity::lexical(repository)
-        })
-    }
-
-    pub(super) fn accepts(&self, entity: Entity, document: u64, revision: u64) -> bool {
-        self.files
-            .get(entity)
-            .is_ok_and(|file| file.document == document && file.generation == revision)
-    }
-
-    pub(super) fn accepts_diff(
-        &self,
-        entity: Entity,
-        generation: u64,
-        query: &super::diff::GitDiffQuery,
-    ) -> bool {
-        query.generation == generation
-            && self.files.get(entity).is_ok_and(|file| {
-                query
-                    .file
-                    .is_some_and(|id| file.document == id.document && file.generation == id.refresh)
-            })
-    }
-
-    pub(super) fn schedule(
-        &mut self,
-        entity: Entity,
-        delay: Duration,
-        wake: Option<std::task::Waker>,
-        discover_repository: bool,
-    ) -> Option<GitStatusRefresh> {
-        let mut file = self.files.get_mut(entity).ok()?;
-        let raw = file.bypass_change_detection();
-        Some(Self::refresh(raw, delay, wake, discover_repository))
-    }
-
-    pub(super) fn apply_status(&mut self, entity: Entity, event: GitFileStatus) {
-        let Ok(mut file) = self.files.get_mut(entity) else {
-            return;
-        };
+impl From<(&mut FileGit, GitFileStatus)> for FileGitStatusApplied {
+    fn from((file, event): (&mut FileGit, GitFileStatus)) -> Self {
         if event.path != file.state.path {
-            return;
+            return Self;
         }
         let repository_changed = file.state.repo_root != event.repo_root;
         let branch_changed = file.state.branch != event.branch;
@@ -154,19 +124,21 @@ impl FileGitStates<'_, '_> {
         file.state.staged_count = event.staged_count;
         file.state.message.clear();
         if !file.state.has_diff {
-            Self::clear_diff(&mut file);
+            file.state.diff_loading = false;
+            file.state.diff_viewport = None;
+            file.state.diff_rows.clear();
+            file.revealed_diff.0.clear();
         }
+        Self
     }
+}
 
-    pub(super) fn apply_result(
-        &mut self,
-        entity: Entity,
-        event: GitOperationResult,
-        wake: Option<std::task::Waker>,
-    ) -> Option<GitStatusRefresh> {
-        let Ok(mut file) = self.files.get_mut(entity) else {
-            return None;
-        };
+pub(super) struct FileGitResultApplied(pub(super) GitStatusRefresh);
+
+impl From<(&mut FileGit, GitOperationResult, Option<std::task::Waker>)> for FileGitResultApplied {
+    fn from(
+        (file, event, wake): (&mut FileGit, GitOperationResult, Option<std::task::Waker>),
+    ) -> Self {
         if event.operation == "commit" {
             if event.ok && file.state.commit_message.trim() == file.state.commit_pending {
                 file.state.commit_message.clear();
@@ -180,13 +152,14 @@ impl FileGitStates<'_, '_> {
         };
         file.state.result = Some(event);
         file.state.result_sequence = file.state.result_sequence.wrapping_add(1).max(1);
-        Some(Self::refresh(&mut file, Duration::ZERO, wake, true))
+        Self(GitStatusRefresh::from((file, Duration::ZERO, wake, true)))
     }
+}
 
-    pub(super) fn fail_diff(&mut self, entity: Entity, generation: u64, message: String) {
-        let Ok(mut file) = self.files.get_mut(entity) else {
-            return;
-        };
+pub(super) struct FileGitDiffFailed;
+
+impl From<(&mut FileGit, u64, String)> for FileGitDiffFailed {
+    fn from((file, generation, message): (&mut FileGit, u64, String)) -> Self {
         file.state.diff_loading = false;
         file.state.diff_rows.clear();
         file.state.diff_viewport = Some(GitDiffViewport {
@@ -199,83 +172,45 @@ impl FileGitStates<'_, '_> {
             markers: Vec::new(),
             error: message,
         });
-    }
-
-    pub(super) fn start_diff(&mut self, entity: Entity, target_changed: bool) {
-        let Ok(mut file) = self.files.get_mut(entity) else {
-            return;
-        };
-        file.state.diff_loading = target_changed || file.state.diff_viewport.is_none();
-        if target_changed {
-            Self::clear_diff(&mut file);
-            file.state.diff_loading = true;
-        }
-    }
-
-    pub(super) fn apply_diff(&mut self, entity: Entity, event: GitDiffViewport) {
-        if let Ok(mut file) = self.files.get_mut(entity) {
-            file.state.diff_loading = false;
-            file.state.diff_viewport = Some(event);
-            file.revealed_diff.0.clear();
-            Self::project_diff(&mut file);
-        }
-    }
-
-    pub(super) fn settle(
-        &mut self,
-        entity: Entity,
-        revision: u64,
-        discover_repository: bool,
-    ) -> Option<(PathBuf, u64, Option<PathBuf>)> {
-        let Ok(mut file) = self.files.get_mut(entity) else {
-            return None;
-        };
-        if file.generation != revision {
-            return None;
-        }
-        file.state.refresh_revision = file.state.refresh_revision.wrapping_add(1).max(1);
-        let root = (!discover_repository && !file.state.repo_root.is_empty())
-            .then(|| PathBuf::from(&file.state.repo_root));
-        Some((PathBuf::from(&file.state.path), file.document, root))
-    }
-
-    pub(super) fn refresh(
-        file: &mut FileGit,
-        delay: Duration,
-        wake: Option<std::task::Waker>,
-        discover_repository: bool,
-    ) -> GitStatusRefresh {
-        file.generation = file.generation.wrapping_add(1).max(1);
-        GitStatusRefresh {
-            revision: file.generation,
-            due: Instant::now() + delay,
-            wake,
-            discover_repository,
-        }
-    }
-
-    fn clear_diff(file: &mut FileGit) {
-        file.state.diff_loading = false;
-        file.state.diff_viewport = None;
-        file.state.diff_rows.clear();
-        file.revealed_diff.0.clear();
-    }
-
-    pub(super) fn project_diff(file: &mut FileGit) {
-        file.state.diff_rows = ProjectedFileDiff::from((
-            file.state.diff_viewport.as_ref(),
-            file.revealed_diff.0.as_slice(),
-        ))
-        .0;
+        Self
     }
 }
 
-pub(super) struct ProjectedFileDiff(pub(super) Vec<GitDiffRow>);
+pub(super) struct FileGitDiffStarted;
 
-impl From<(Option<&GitDiffViewport>, &[(usize, usize)])> for ProjectedFileDiff {
-    fn from((viewport, revealed): (Option<&GitDiffViewport>, &[(usize, usize)])) -> Self {
-        let Some(viewport) = viewport else {
-            return Self(Vec::new());
+impl From<(&mut FileGit, bool)> for FileGitDiffStarted {
+    fn from((file, target_changed): (&mut FileGit, bool)) -> Self {
+        file.state.diff_loading = target_changed || file.state.diff_viewport.is_none();
+        if target_changed {
+            file.state.diff_loading = false;
+            file.state.diff_viewport = None;
+            file.state.diff_rows.clear();
+            file.revealed_diff.0.clear();
+            file.state.diff_loading = true;
+        }
+        Self
+    }
+}
+
+pub(super) struct FileGitDiffApplied;
+
+impl From<(&mut FileGit, GitDiffViewport)> for FileGitDiffApplied {
+    fn from((file, event): (&mut FileGit, GitDiffViewport)) -> Self {
+        file.state.diff_loading = false;
+        file.state.diff_viewport = Some(event);
+        file.revealed_diff.0.clear();
+        let _ = FileGitDiffProjected::from(&mut *file);
+        Self
+    }
+}
+
+pub(super) struct FileGitDiffProjected;
+
+impl From<&mut FileGit> for FileGitDiffProjected {
+    fn from(file: &mut FileGit) -> Self {
+        let Some(viewport) = file.state.diff_viewport.as_ref() else {
+            file.state.diff_rows.clear();
+            return Self;
         };
         let lines = &viewport.lines;
         let mut visible = vec![false; lines.len()];
@@ -287,7 +222,7 @@ impl From<(Option<&GitDiffViewport>, &[(usize, usize)])> for ProjectedFileDiff {
             let end = (index + FileGit::DIFF_CONTEXT_LINES + 1).min(lines.len());
             visible[start..end].fill(true);
         }
-        for (start, end) in revealed {
+        for (start, end) in &file.revealed_diff.0 {
             let start = (*start).min(lines.len());
             let end = (*end).min(lines.len());
             if start < end {
@@ -322,7 +257,8 @@ impl From<(Option<&GitDiffViewport>, &[(usize, usize)])> for ProjectedFileDiff {
                 reveal_end: reveal_end as u32,
             });
         }
-        Self(rows)
+        file.state.diff_rows = rows;
+        Self
     }
 }
 
@@ -370,16 +306,12 @@ mod tests {
         }
     }
 
-    fn project_test_diff(
-        entities: Query<Entity, With<FileGit>>,
-        mut files: FileGitStates,
-        mut diff: ResMut<TestDiff>,
-    ) {
+    fn project_test_diff(mut files: Query<&mut FileGit>, mut diff: ResMut<TestDiff>) {
         let Some(diff) = diff.0.take() else {
             return;
         };
-        for entity in &entities {
-            files.apply_diff(entity, diff.clone());
+        for mut file in &mut files {
+            let _ = FileGitDiffApplied::from((&mut *file, diff.clone()));
         }
     }
 
@@ -401,7 +333,7 @@ mod tests {
                 &reveal,
             )) {
                 file.revealed_diff = next;
-                FileGitStates::project_diff(&mut file);
+                let _ = FileGitDiffProjected::from(&mut *file);
             }
         }
     }
@@ -457,11 +389,12 @@ mod tests {
 
         let matches = app
             .world_mut()
-            .run_system_once(move |states: FileGitStates| {
+            .run_system_once(move |files: Query<&FileGit>| {
+                let file = files.get(entity).unwrap();
                 (
-                    states.accepts(entity, 7, 9),
-                    states.accepts(entity, 8, 9),
-                    states.accepts(entity, 7, 10),
+                    file.document == 7 && file.generation == 9,
+                    file.document == 8 && file.generation == 9,
+                    file.document == 7 && file.generation == 10,
                 )
             });
         assert_eq!(matches.unwrap(), (true, false, false));

@@ -7,7 +7,6 @@ use crate::{
 use bevy_app::prelude::*;
 use bevy_cef::prelude::*;
 use bevy_ecs::prelude::*;
-use bevy_ecs::system::SystemParam;
 use std::time::{Duration, Instant};
 use vmux_api::command_bar::{
     CommandBarOpenEvent, CommandBarReadyEvent, CommandBarRenderedEvent, CommandBarSizeEvent,
@@ -168,95 +167,10 @@ pub struct PendingCommandBarReveal {
     last_retry: Option<Instant>,
 }
 
-#[derive(SystemParam)]
-pub(super) struct CommandBarReveal<'w, 's> {
-    clock: Option<Res<'w, Clock>>,
-    bars: Query<
-        'w,
-        's,
-        (
-            Entity,
-            &'static mut Visibility,
-            &'static mut PendingCommandBarReveal,
-            Option<&'static CommandBarRenderedOpen>,
-            Option<&'static CommandBarNativeSize>,
-            Has<WebviewWindowed>,
-            Has<WebviewNativeOverlay>,
-        ),
-        With<CommandBar>,
-    >,
-}
-
-impl CommandBarReveal<'_, '_> {
-    const REVEAL_FRAMES: u8 = 2;
-    const REVEAL_FALLBACK_FRAMES: u8 = 10;
-    const NATIVE_REVEAL_TIMEOUT: Duration = Duration::from_secs(2);
-    pub(super) const OPEN_RETRY_INTERVAL: Duration = Duration::from_millis(100);
-
-    pub(super) fn is_active(reveal: &PendingCommandBarReveal) -> bool {
-        reveal.open_id.is_open()
-    }
-
-    fn next_frame(
-        reveal: &PendingCommandBarReveal,
-        rendered_open_id: Option<OpenId>,
-        native_windowed: bool,
-        native_overlay: bool,
-        has_native_size: bool,
-    ) -> Option<u8> {
-        if (native_windowed || native_overlay)
-            && reveal.open_id.is_open()
-            && (rendered_open_id != Some(reveal.open_id) || (native_windowed && !has_native_size))
-        {
-            return Some(reveal.frames.saturating_add(1));
-        }
-        if !reveal.open_id.is_open() {
-            return Some(reveal.frames);
-        }
-        if rendered_open_id != Some(reveal.open_id) {
-            if reveal.frames >= Self::REVEAL_FALLBACK_FRAMES {
-                return None;
-            }
-            return Some(reveal.frames + 1);
-        }
-        if reveal.frames >= Self::REVEAL_FRAMES {
-            None
-        } else {
-            Some(reveal.frames + 1)
-        }
-    }
-
-    fn timed_out(
-        reveal: &PendingCommandBarReveal,
-        now: Instant,
-        rendered_open_id: Option<OpenId>,
-        native_windowed: bool,
-        native_overlay: bool,
-        has_native_size: bool,
-    ) -> bool {
-        let elapsed = reveal
-            .started_at
-            .map(|started_at| now.duration_since(started_at))
-            .unwrap_or_default();
-        (native_windowed || native_overlay)
-            && reveal.open_id.is_open()
-            && elapsed >= Self::NATIVE_REVEAL_TIMEOUT
-            && (rendered_open_id != Some(reveal.open_id) || (native_windowed && !has_native_size))
-    }
-
-    pub(super) fn should_retry(
-        reveal: &PendingCommandBarReveal,
-        rendered_open_id: Option<OpenId>,
-    ) -> bool {
-        reveal.open_id.is_open()
-            && reveal.payload.is_some()
-            && rendered_open_id != Some(reveal.open_id)
-    }
-
-    pub(super) fn accepts_size(reveal: &PendingCommandBarReveal) -> bool {
-        reveal.open_id.is_open() && reveal.payload.is_some()
-    }
-}
+const REVEAL_FRAMES: u8 = 2;
+const REVEAL_FALLBACK_FRAMES: u8 = 10;
+const NATIVE_REVEAL_TIMEOUT: Duration = Duration::from_secs(2);
+pub(super) const OPEN_RETRY_INTERVAL: Duration = Duration::from_millis(100);
 
 #[derive(EntityEvent)]
 struct CommandBarPanelClose {
@@ -274,7 +188,7 @@ fn schedule_reveal_tick(
     mut commands: Commands,
 ) {
     for (entity, reveal, has_deadline) in &pending {
-        if CommandBarReveal::is_active(reveal) {
+        if reveal.open_id.is_open() {
             if !has_deadline && let Some(clock) = clock.as_deref() {
                 commands
                     .entity(entity)
@@ -453,23 +367,38 @@ fn dismiss_requested(
     }
 }
 
-fn reveal(mut commands: Commands, mut state: CommandBarReveal) {
-    let now = state
-        .clock
+fn reveal(
+    mut commands: Commands,
+    clock: Option<Res<Clock>>,
+    mut bars: Query<
+        (
+            Entity,
+            &mut Visibility,
+            &mut PendingCommandBarReveal,
+            Option<&CommandBarRenderedOpen>,
+            Option<&CommandBarNativeSize>,
+            Has<WebviewWindowed>,
+            Has<WebviewNativeOverlay>,
+        ),
+        With<CommandBar>,
+    >,
+) {
+    let now = clock
         .as_deref()
         .map_or_else(Instant::now, |clock| clock.now());
     for (entity, mut vis, mut pending, rendered, native_size, native_windowed, native_overlay) in
-        &mut state.bars
+        &mut bars
     {
         let rendered_open_id = rendered.map(|rendered| rendered.0);
-        if CommandBarReveal::timed_out(
-            &pending,
-            now,
-            rendered_open_id,
-            native_windowed,
-            native_overlay,
-            native_size.is_some(),
-        ) {
+        let has_native_size = native_size.is_some();
+        let waiting_native = (native_windowed || native_overlay)
+            && pending.open_id.is_open()
+            && (rendered_open_id != Some(pending.open_id) || (native_windowed && !has_native_size));
+        let elapsed = pending
+            .started_at
+            .map(|started_at| now.duration_since(started_at))
+            .unwrap_or_default();
+        if waiting_native && elapsed >= NATIVE_REVEAL_TIMEOUT {
             commands.entity(entity).remove::<PendingCommandBarReveal>();
             commands.trigger(vmux_ecs::UiEvent::<DismissRequest> {
                 page: entity,
@@ -477,13 +406,16 @@ fn reveal(mut commands: Commands, mut state: CommandBarReveal) {
             });
             continue;
         }
-        match CommandBarReveal::next_frame(
-            &pending,
-            rendered_open_id,
-            native_windowed,
-            native_overlay,
-            native_size.is_some(),
-        ) {
+        let next = if waiting_native {
+            Some(pending.frames.saturating_add(1))
+        } else if !pending.open_id.is_open() {
+            Some(pending.frames)
+        } else if rendered_open_id != Some(pending.open_id) {
+            (pending.frames < REVEAL_FALLBACK_FRAMES).then_some(pending.frames + 1)
+        } else {
+            (pending.frames < REVEAL_FRAMES).then_some(pending.frames + 1)
+        };
+        match next {
             Some(frames) => pending.frames = frames,
             None => {
                 *vis = Visibility::Visible;

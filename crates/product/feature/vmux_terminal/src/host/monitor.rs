@@ -40,12 +40,14 @@ struct TerminalActivityState {
 }
 
 #[derive(SystemParam)]
-struct MonitorTabs<'w, 's> {
+struct MonitorContext<'w, 's> {
     active_tab: ActiveTabParam<'w, 's>,
     tabs: TabHierarchy<'w, 's>,
+    real_time: Option<Res<'w, Time<Real>>>,
+    virtual_time: Option<Res<'w, Time>>,
 }
 
-impl MonitorTabs<'_, '_> {
+impl MonitorContext<'_, '_> {
     fn current(&self) -> Option<Entity> {
         self.active_tab.get()
     }
@@ -56,18 +58,6 @@ impl MonitorTabs<'_, '_> {
             .is_some_and(|tab| Some(tab) != current_tab)
     }
 
-    fn is_active(&self, entity: Entity, current_tab: Entity) -> bool {
-        self.tabs.entity(entity) == Some(current_tab)
-    }
-}
-
-#[derive(SystemParam)]
-struct MonitorClock<'w> {
-    real_time: Option<Res<'w, Time<Real>>>,
-    virtual_time: Option<Res<'w, Time>>,
-}
-
-impl MonitorClock<'_> {
     fn elapsed_secs_f64(&self) -> f64 {
         self.real_time
             .as_deref()
@@ -81,8 +71,7 @@ fn track_activity(
     mut viewport_updates: MessageReader<TerminalViewportUpdate>,
     process_index: Single<&TerminalProcessIndex>,
     settings: Option<Res<TerminalSettings>>,
-    tabs: MonitorTabs,
-    clock: MonitorClock,
+    context: MonitorContext,
     mut states: Query<
         (
             Option<&mut TerminalActivityState>,
@@ -92,9 +81,9 @@ fn track_activity(
     >,
     mut commands: Commands,
 ) {
-    let now = clock.elapsed_secs_f64();
+    let now = context.elapsed_secs_f64();
     let monitor_activity = settings.as_deref().is_some_and(|t| t.monitor_activity);
-    let current_tab = tabs.current();
+    let current_tab = context.current();
 
     for update in viewport_updates.read() {
         if update.patch.changed_lines.is_empty() {
@@ -118,7 +107,7 @@ fn track_activity(
                 });
             }
         }
-        if monitor_activity && tabs.is_background(entity, current_tab) {
+        if monitor_activity && context.is_background(entity, current_tab) {
             match existing_alert {
                 Some(mut alert) => alert.activity = true,
                 None => {
@@ -135,11 +124,12 @@ fn track_activity(
 fn track_bell(
     mut bells: MessageReader<BellReceived>,
     process_index: Single<&TerminalProcessIndex>,
-    tabs: MonitorTabs,
+    active_tab: ActiveTabParam,
+    tabs: TabHierarchy,
     mut states: Query<Option<&mut TerminalAlertUnseen>, LiveTerminal>,
     mut commands: Commands,
 ) {
-    let current_tab = tabs.current();
+    let current_tab = active_tab.get();
     for bell in bells.read() {
         let Some(entity) = process_index.by_process.get(&bell.process_id).copied() else {
             continue;
@@ -147,7 +137,10 @@ fn track_bell(
         let Ok(existing_alert) = states.get_mut(entity) else {
             continue;
         };
-        if tabs.is_background(entity, current_tab) {
+        if tabs
+            .entity(entity)
+            .is_some_and(|tab| Some(tab) != current_tab)
+        {
             match existing_alert {
                 Some(mut alert) => alert.bell = true,
                 None => {
@@ -163,8 +156,7 @@ fn track_bell(
 
 fn check_silence(
     settings: Option<Res<TerminalSettings>>,
-    tabs: MonitorTabs,
-    clock: MonitorClock,
+    context: MonitorContext,
     mut terminals: Query<
         (
             Entity,
@@ -179,14 +171,14 @@ fn check_silence(
     if silence_secs == 0 {
         return;
     }
-    let now = clock.elapsed_secs_f64();
-    let current_tab = tabs.current();
+    let now = context.elapsed_secs_f64();
+    let current_tab = context.current();
     for (entity, mut state, alert) in &mut terminals {
         if state.silence_triggered || now - state.last_output_secs < silence_secs as f64 {
             continue;
         }
         state.silence_triggered = true;
-        if tabs.is_background(entity, current_tab) {
+        if context.is_background(entity, current_tab) {
             match alert {
                 Some(mut alert) => alert.silence = true,
                 None => {
@@ -201,15 +193,16 @@ fn check_silence(
 }
 
 fn clear_alerts_on_focus(
-    tabs: MonitorTabs,
+    active_tab: ActiveTabParam,
+    tabs: TabHierarchy,
     alerted: Query<Entity, With<TerminalAlertUnseen>>,
     mut commands: Commands,
 ) {
-    let Some(current_tab) = tabs.current() else {
+    let Some(current_tab) = active_tab.get() else {
         return;
     };
     for entity in &alerted {
-        if tabs.is_active(entity, current_tab) {
+        if tabs.entity(entity) == Some(current_tab) {
             commands.entity(entity).remove::<TerminalAlertUnseen>();
         }
     }

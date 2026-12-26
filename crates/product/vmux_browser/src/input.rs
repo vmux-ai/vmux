@@ -88,22 +88,51 @@ fn initialize(
     }
 }
 
-#[derive(bevy::ecs::system::SystemParam)]
-struct ButtonForwarder<'w, 's> {
-    effects: MessageWriter<'w, PointerDispatch>,
-    commands: Commands<'w, 's>,
+struct ButtonDispatch {
+    layout: Entity,
+    effects: Vec<PointerEffect>,
+    dismiss_revision: Option<u64>,
 }
 
-impl ButtonForwarder<'_, '_> {
-    fn forward(
-        &mut self,
-        event: &PointerUpdated,
-        layout: Entity,
-        position: Vec2,
-        (in_region, inside, suppressed, dismisses): (bool, bool, bool, bool),
-        capture: &mut PointerCapture,
-        revision: &mut LayoutOverlayDismissRevision,
-    ) {
+impl Command for ButtonDispatch {
+    type Out = ();
+
+    fn apply(self, world: &mut World) {
+        if let Some(revision) = self.dismiss_revision {
+            world.trigger(
+                vmux_ecs::UiStateWrite::<vmux_layout::state::LayoutUiState>::from_event(
+                    self.layout,
+                    &vmux_layout::event::LayoutOverlayDismissEffect { revision },
+                ),
+            );
+        }
+        for effect in self.effects {
+            world.write_message(PointerDispatch(effect));
+        }
+    }
+}
+
+type ButtonDispatchInput<'a> = (
+    &'a PointerUpdated,
+    Entity,
+    Vec2,
+    (bool, bool, bool, bool),
+    &'a mut PointerCapture,
+    &'a mut LayoutOverlayDismissRevision,
+);
+
+impl From<ButtonDispatchInput<'_>> for ButtonDispatch {
+    fn from(input: ButtonDispatchInput<'_>) -> Self {
+        let (
+            event,
+            layout,
+            position,
+            (in_region, inside, suppressed, dismisses),
+            capture,
+            revision,
+        ) = input;
+        let mut effects = Vec::new();
+        let mut dismiss_revision = None;
         for (button, native, before, after) in [
             (
                 MouseButton::Left,
@@ -129,14 +158,7 @@ impl ButtonForwarder<'_, '_> {
             }
             if after && !suppressed && dismisses && !in_region {
                 revision.0 = revision.0.wrapping_add(1).max(1);
-                self.commands.trigger(
-                    vmux_ecs::UiStateWrite::<vmux_layout::state::LayoutUiState>::from_event(
-                        layout,
-                        &vmux_layout::event::LayoutOverlayDismissEffect {
-                            revision: revision.0,
-                        },
-                    ),
-                );
+                dismiss_revision = Some(revision.0);
             }
             if after && inside {
                 capture.claim.claim(layout, button);
@@ -145,22 +167,27 @@ impl ButtonForwarder<'_, '_> {
                 || capture.claim.owner == Some(layout)
                 || (event.cancelled && event.capture_owner == Some(layout))
             {
-                self.effects.write(PointerDispatch(PointerEffect::Move {
+                effects.push(PointerEffect::Move {
                     target: layout,
                     buttons: event.buttons,
                     position,
                     leave: !inside,
-                }));
-                self.effects.write(PointerDispatch(PointerEffect::Button {
+                });
+                effects.push(PointerEffect::Button {
                     target: layout,
                     position,
                     button: native,
                     released: !after,
-                }));
+                });
             }
             if !after {
                 capture.claim.release(button);
             }
+        }
+        Self {
+            layout,
+            effects,
+            dismiss_revision,
         }
     }
 }
@@ -175,13 +202,14 @@ fn forward(
             &HostWindow,
             &mut LayoutOverlayDismissRevision,
             &mut CefHoverPosition,
+            Option<&LayoutOverlayActive>,
         ),
         With<LayoutCef>,
     >,
-    overlays: Query<&LayoutOverlayActive>,
     captures: Query<(), (With<LayoutCef>, LayoutPointerCapture)>,
     regions: CefPointerRegions,
-    mut forwarder: ButtonForwarder,
+    mut effects: MessageWriter<PointerDispatch>,
+    mut commands: Commands,
 ) {
     for event in events.read() {
         let Ok((window, mut capture)) = windows.get_mut(event.window) else {
@@ -200,9 +228,9 @@ fn forward(
             continue;
         }
         let position = position / scale;
-        let Some((layout, _, mut revision, mut hover)) = layouts
+        let Some((layout, _, mut revision, mut hover, active_overlays)) = layouts
             .iter_mut()
-            .find(|(_, host, _, _)| host.0 == event.window)
+            .find(|(_, host, _, _, _)| host.0 == event.window)
         else {
             continue;
         };
@@ -211,34 +239,32 @@ fn forward(
             && !event.cancelled
             && (capture.claim.owner == Some(layout) || captures.contains(layout) || in_region);
         if (event.motion || (event.cancelled && hover.inside)) && (inside || hover.inside) {
-            forwarder
-                .effects
-                .write(PointerDispatch(PointerEffect::Move {
-                    target: layout,
-                    buttons: event.buttons,
-                    position,
-                    leave: !inside,
-                }));
+            effects.write(PointerDispatch(PointerEffect::Move {
+                target: layout,
+                buttons: event.buttons,
+                position,
+                leave: !inside,
+            }));
             hover.position = Some(position);
         }
         hover.inside = inside;
         if inside || capture.claim.owner == Some(layout) {
             capture.routed.push(event.sequence);
         }
-        let dismisses = overlays.get(layout).is_ok_and(|active| {
+        let dismisses = active_overlays.is_some_and(|active| {
             !active
                 .0
                 .values()
                 .any(|kind| *kind == vmux_layout::event::LayoutOverlayKind::Popover)
         });
-        forwarder.forward(
+        commands.queue(ButtonDispatch::from((
             event,
             layout,
             position,
             (in_region, inside, suppress.0, dismisses),
-            &mut capture,
-            &mut revision,
-        );
+            &mut *capture,
+            &mut *revision,
+        )));
         if suppress.0 || event.cancelled {
             capture.claim.clear();
         }
@@ -346,27 +372,6 @@ impl RecentBrowserInteraction {
 
     pub(crate) fn at(at: std::time::Instant) -> Self {
         Self { at }
-    }
-}
-
-#[derive(bevy::ecs::system::SystemParam)]
-pub(crate) struct RecentInteractions<'w, 's> {
-    clock: Option<Res<'w, vmux_ecs::time::Clock>>,
-    pub(crate) interactions: Query<'w, 's, &'static RecentBrowserInteraction>,
-}
-
-impl RecentInteractions<'_, '_> {
-    pub(crate) fn now(&self) -> std::time::Instant {
-        self.clock
-            .as_deref()
-            .map_or_else(|| vmux_ecs::time::Clock::real().now(), |clock| clock.now())
-    }
-
-    pub(crate) fn is_active(&self, entity: Entity) -> bool {
-        let Ok(interaction) = self.interactions.get(entity) else {
-            return false;
-        };
-        self.now().saturating_duration_since(interaction.at) < RECENT_INTERACTION_WINDOW
     }
 }
 

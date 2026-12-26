@@ -1,7 +1,6 @@
 use bevy_app::prelude::*;
 use bevy_cef::prelude::*;
 use bevy_ecs::prelude::*;
-use bevy_ecs::system::SystemParam;
 use std::time::Instant;
 use vmux_api::command_bar::{
     CommandBarReadyEvent, CommandBarRenderedEvent, CommandBarSizeEvent, DeactivateRequest,
@@ -13,7 +12,7 @@ use vmux_flex::{Display, Node, Visibility};
 
 use super::{
     CommandBarNativeSize, CommandBarOpenedOnce, CommandBarPanelClose, CommandBarReady,
-    CommandBarRecreating, CommandBarRenderedOpen, CommandBarReveal, ControllerSet,
+    CommandBarRecreating, CommandBarRenderedOpen, ControllerSet, OPEN_RETRY_INTERVAL,
     PendingCommandBarReveal,
 };
 use crate::CommandBar;
@@ -30,34 +29,6 @@ impl Plugin for SurfacePlugin {
             .add_observer(rendered)
             .add_observer(resize)
             .add_systems(Update, retry.after(ControllerSet::Open));
-    }
-}
-
-#[derive(SystemParam)]
-struct CommandBarBrowsers<'w, 's> {
-    browsers: Option<NonSend<'w, Browsers>>,
-    bars: Query<'w, 's, (), With<CommandBar>>,
-}
-
-impl CommandBarBrowsers<'_, '_> {
-    fn focus_input(&self, webview: Entity) {
-        let _ = &self.bars;
-        let Some(browsers) = self.browsers.as_deref() else {
-            return;
-        };
-        browsers.set_windowed_focus(&webview, true);
-        browsers.execute_js(
-            &webview,
-            "const input = document.getElementById('command-bar-input'); if (input) { input.focus({ preventScroll: true }); }",
-        );
-    }
-
-    fn can_emit_to(&self, webview: Entity) -> bool {
-        self.bars.contains(webview)
-            && self
-                .browsers
-                .as_deref()
-                .is_some_and(|browsers| browsers.can_emit_to(&webview))
     }
 }
 
@@ -139,11 +110,17 @@ fn ready(
 
 fn rendered(
     trigger: On<vmux_ecs::UiEvent<CommandBarRenderedEvent>>,
-    browsers: CommandBarBrowsers,
+    browsers: Option<NonSend<Browsers>>,
     mut commands: Commands,
 ) {
     let webview = trigger.event().page;
-    browsers.focus_input(webview);
+    if let Some(browsers) = browsers.as_deref() {
+        browsers.set_windowed_focus(&webview, true);
+        browsers.execute_js(
+            &webview,
+            "const input = document.getElementById('command-bar-input'); if (input) { input.focus({ preventScroll: true }); }",
+        );
+    }
     commands.entity(webview).insert((
         CommandBarRenderedOpen(trigger.event().payload.open_id),
         CommandBarOpenedOnce,
@@ -152,7 +129,7 @@ fn rendered(
 
 fn resize(
     trigger: On<vmux_ecs::UiEvent<CommandBarSizeEvent>>,
-    browsers: CommandBarBrowsers,
+    browsers: Option<NonSend<Browsers>>,
     state: Query<(
         &Visibility,
         Option<&PendingCommandBarReveal>,
@@ -166,7 +143,8 @@ fn resize(
         return;
     };
     if *visibility == Visibility::Hidden
-        && !pending_reveal.is_some_and(CommandBarReveal::accepts_size)
+        && !pending_reveal
+            .is_some_and(|pending| pending.open_id.is_open() && pending.payload.is_some())
     {
         return;
     }
@@ -176,7 +154,13 @@ fn resize(
             .filter(|pending| pending.open_id.is_open())
             .map(|pending| pending.open_id)
     {
-        browsers.focus_input(webview);
+        if let Some(browsers) = browsers.as_deref() {
+            browsers.set_windowed_focus(&webview, true);
+            browsers.execute_js(
+                &webview,
+                "const input = document.getElementById('command-bar-input'); if (input) { input.focus({ preventScroll: true }); }",
+            );
+        }
         commands
             .entity(webview)
             .insert((CommandBarRenderedOpen(open_id), CommandBarOpenedOnce));
@@ -203,7 +187,7 @@ fn resize(
 
 fn retry(
     mut commands: Commands,
-    browsers: CommandBarBrowsers,
+    browsers: Option<NonSend<Browsers>>,
     clock: Option<Res<Clock>>,
     mut query: Query<
         (
@@ -226,16 +210,19 @@ fn retry(
         let Some(payload) = pending.payload.as_ref() else {
             continue;
         };
-        if !CommandBarReveal::should_retry(&pending, rendered_open_id) {
+        if !pending.open_id.is_open() || rendered_open_id == Some(pending.open_id) {
             pending.last_retry = None;
             continue;
         }
-        if !browsers.can_emit_to(entity) {
+        if !browsers
+            .as_deref()
+            .is_some_and(|browsers| browsers.can_emit_to(&entity))
+        {
             continue;
         }
         if pending
             .last_retry
-            .is_some_and(|last| now.duration_since(last) < CommandBarReveal::OPEN_RETRY_INTERVAL)
+            .is_some_and(|last| now.duration_since(last) < OPEN_RETRY_INTERVAL)
         {
             continue;
         }

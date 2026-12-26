@@ -6,8 +6,8 @@ use vmux_git::{RepositoryProvisionCompleted, RepositoryProvisionRequest};
 use vmux_window::dialog::{FolderPickResult, NativeDialogSet};
 
 use super::{
-    Feedback, FolderTask, PendingCommit, PreparationTask, PreparedSave, SaveDraft, SavePlan,
-    SelectedFolder, ValidationTask,
+    FinishFormFeedback, FolderTask, PendingCommit, PreparationTask, PreparedSave,
+    ProjectFormSession, SaveDraft, SavePlan, SelectedFolder, ValidationTask,
 };
 use crate::host::project_store::{
     ProjectRegistrations, ProjectSaved, SaveProjectRequest, StoreSet, WriteCompleted,
@@ -37,7 +37,6 @@ impl Plugin for PipelinePlugin {
 fn prepare(
     drafts: Query<(Entity, &SaveDraft)>,
     registrations: vmux_project::Registrations,
-    mut feedback: Feedback,
     wake: Option<Res<JobWake>>,
     mut commands: Commands,
 ) {
@@ -47,12 +46,12 @@ fn prepare(
             Ok(false) => continue,
             Ok(true) => {}
             Err(error) => {
-                feedback.finish(
-                    draft.webview,
-                    &draft.request.request_id,
-                    Err(error.clone()),
-                    None,
-                );
+                commands.queue(FinishFormFeedback {
+                    webview: draft.webview,
+                    request_id: draft.request.request_id.clone(),
+                    result: Err(error.clone()),
+                    saved: None,
+                });
                 commands.entity(entity).remove::<SaveDraft>();
                 commands.trigger(OperationCompleted {
                     entity,
@@ -67,12 +66,12 @@ fn prepare(
                 .map_or(0, |(_, _, _, revision)| revision.0);
             if revision != draft.request.revision {
                 let error = vmux_i18n::translate("project-edit-conflict");
-                feedback.finish(
-                    draft.webview,
-                    &draft.request.request_id,
-                    Err(error.clone()),
-                    None,
-                );
+                commands.queue(FinishFormFeedback {
+                    webview: draft.webview,
+                    request_id: draft.request.request_id.clone(),
+                    result: Err(error.clone()),
+                    saved: None,
+                });
                 commands.entity(entity).remove::<SaveDraft>();
                 commands.trigger(OperationCompleted {
                     entity,
@@ -86,12 +85,12 @@ fn prepare(
                     let error = result
                         .and_then(Result::err)
                         .unwrap_or_else(|| vmux_i18n::translate("error-page-not-found"));
-                    feedback.finish(
-                        draft.webview,
-                        &draft.request.request_id,
-                        Err(error.clone()),
-                        None,
-                    );
+                    commands.queue(FinishFormFeedback {
+                        webview: draft.webview,
+                        request_id: draft.request.request_id.clone(),
+                        result: Err(error.clone()),
+                        saved: None,
+                    });
                     commands.entity(entity).remove::<SaveDraft>();
                     commands.trigger(OperationCompleted {
                         entity,
@@ -132,20 +131,28 @@ fn finish_picks(
         Option<&FolderPickResult>,
         &OperationState,
     )>,
-    mut feedback: Feedback,
+    sessions: Query<&ProjectFormSession>,
     mut commands: Commands,
 ) {
     for (entity, task, result, state) in &tasks {
+        let matches = sessions
+            .get(task.webview)
+            .is_ok_and(|session| session.state.request_id == task.request_id);
         let Some(result) = result else {
             if !matches!(state, OperationState::Pending | OperationState::Running) {
-                if feedback.matches(task.webview, &task.request_id) {
-                    feedback.finish(task.webview, &task.request_id, Ok(None), None);
+                if matches {
+                    commands.queue(FinishFormFeedback {
+                        webview: task.webview,
+                        request_id: task.request_id.clone(),
+                        result: Ok(None),
+                        saved: None,
+                    });
                 }
                 commands.entity(entity).despawn();
             }
             continue;
         };
-        if !feedback.matches(task.webview, &task.request_id) {
+        if !matches {
             commands.entity(entity).despawn();
             continue;
         }
@@ -162,7 +169,12 @@ fn finish_picks(
                 directory: directory.clone(),
             });
         }
-        feedback.finish(task.webview, &task.request_id, outcome, None);
+        commands.queue(FinishFormFeedback {
+            webview: task.webview,
+            request_id: task.request_id.clone(),
+            result: outcome,
+            saved: None,
+        });
         commands.entity(entity).despawn();
     }
 }
@@ -170,7 +182,6 @@ fn finish_picks(
 fn finish_preparations(
     mut tasks: Query<(Entity, &mut PreparationTask)>,
     mut requests: MessageWriter<RepositoryProvisionRequest>,
-    mut feedback: Feedback,
     wake: Option<Res<JobWake>>,
     mut commands: Commands,
 ) {
@@ -208,7 +219,12 @@ fn finish_preparations(
                 }
             }
             Err(error) => {
-                feedback.finish(task.webview, &task.request_id, Err(error.clone()), None);
+                commands.queue(FinishFormFeedback {
+                    webview: task.webview,
+                    request_id: task.request_id.clone(),
+                    result: Err(error.clone()),
+                    saved: None,
+                });
                 commands.trigger(OperationCompleted {
                     entity,
                     result: Err(error),
@@ -221,7 +237,6 @@ fn finish_preparations(
 fn finish_provisions(
     mut completed: MessageReader<RepositoryProvisionCompleted>,
     prepared: Query<&PreparedSave>,
-    mut feedback: Feedback,
     wake: Option<Res<JobWake>>,
     mut commands: Commands,
 ) {
@@ -232,7 +247,12 @@ fn finish_provisions(
         let webview = prepared.webview;
         let request_id = prepared.plan.request.request_id.clone();
         if let Err(error) = &completed.result {
-            feedback.finish(webview, &request_id, Err(error.clone()), None);
+            commands.queue(FinishFormFeedback {
+                webview,
+                request_id,
+                result: Err(error.clone()),
+                saved: None,
+            });
             commands
                 .entity(completed.requester)
                 .remove::<PreparedSave>();
@@ -264,7 +284,6 @@ fn finish_provisions(
 
 fn finish_validations(
     mut tasks: Query<(Entity, &mut ValidationTask)>,
-    mut feedback: Feedback,
     wake: Option<Res<JobWake>>,
     mut commands: Commands,
 ) {
@@ -296,7 +315,12 @@ fn finish_validations(
                 ));
             }
             Err(error) => {
-                feedback.finish(task.webview, &task.request_id, Err(error.clone()), None);
+                commands.queue(FinishFormFeedback {
+                    webview: task.webview,
+                    request_id: task.request_id.clone(),
+                    result: Err(error.clone()),
+                    saved: None,
+                });
                 commands.trigger(OperationCompleted {
                     entity,
                     result: Err(error),
@@ -309,7 +333,6 @@ fn finish_validations(
 fn finish_commits(
     mut completed: MessageReader<WriteCompleted>,
     pending: Query<&PendingCommit>,
-    mut feedback: Feedback,
     mut commands: Commands,
 ) {
     for completed in completed.read() {
@@ -317,16 +340,16 @@ fn finish_commits(
             continue;
         };
         let saved = completed.result.as_ref().ok().cloned().flatten();
-        feedback.finish(
-            task.webview,
-            &task.request_id,
-            completed
+        commands.queue(FinishFormFeedback {
+            webview: task.webview,
+            request_id: task.request_id.clone(),
+            result: completed
                 .result
                 .clone()
                 .map(|_| None)
                 .map_err(ProjectRegistrations::localize_error),
             saved,
-        );
+        });
         commands
             .entity(completed.requester)
             .remove::<PendingCommit>();

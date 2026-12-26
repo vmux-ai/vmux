@@ -1,11 +1,14 @@
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 use bevy_app::{App, Plugin, Update};
 use bevy_ecs::prelude::*;
 use bevy_ecs::system::SystemParam;
 use vmux_ecs::{UiEvent, UiPlugin};
+use vmux_path::PathIdentity;
 
-use crate::event::{GitDiffRevealRequest, GitDiffRow, GitDiffViewport, GitRepositoryRequest};
+use crate::event::{
+    GitDiffRevealRequest, GitDiffRow, GitDiffViewport, GitRepositoryRequest, GitRepositorySnapshot,
+};
 use crate::state::{
     CheckedOutBranch, GitDiffRowsPatch, GitDirectoryState, GitPageControllerState, GitPageSnapshot,
     GitUiState, RepositoryName, RepositoryPath,
@@ -20,8 +23,10 @@ use super::super::diff::{
 };
 use super::super::directory::GitDirectoryNavigation;
 use super::super::job::{GitForegroundRead, RepositoryJob};
-use super::super::job_runner::{GitJob, QueuedGitJobs};
-use super::super::read::{PageRepositorySource, Repositories, RepositoryRequestIdentity};
+use super::super::job_runner::{CancelQueuedGitJobs, GitJob, RepositoryOutput};
+use super::super::read::{
+    PageRepositorySource, RepositoryAlias, RepositoryRead, RepositoryRequestIdentity,
+};
 use super::super::watch::GitWatch;
 use super::{GitState, GitStates};
 
@@ -277,15 +282,53 @@ struct RepositoryViews<'w, 's> {
     >,
     diff_queries: Query<'w, 's, &'static mut GitDiffQuery>,
     branch_queries: Query<'w, 's, &'static mut GitBranchFilesQuery>,
+    aliases: Query<'w, 's, &'static RepositoryAlias>,
+    reads: Query<'w, 's, (&'static RepositoryRead, &'static RepositoryOutput)>,
+}
+
+impl RepositoryViews<'_, '_> {
+    fn cached(&self, path: &Path) -> Option<GitRepositorySnapshot> {
+        let requested = PathBuf::from(PathIdentity::lexical(path));
+        let mut latest = None;
+        for alias in &self.aliases {
+            if alias.requested != requested || !alias.source.matches(path) {
+                continue;
+            }
+            let Ok((read, output)) = self.reads.get(alias.read) else {
+                continue;
+            };
+            if !read.source.valid() {
+                continue;
+            }
+            let Ok(summary) = &output.0 else {
+                continue;
+            };
+            if latest.is_none_or(|(started, _)| read.started > started) {
+                latest = Some((read.started, summary));
+            }
+        }
+        for (read, output) in &self.reads {
+            if !read.source.matches(path) {
+                continue;
+            }
+            let Ok(summary) = &output.0 else {
+                continue;
+            };
+            if latest.is_none_or(|(started, _)| read.started > started) {
+                latest = Some((read.started, summary));
+            }
+        }
+        let mut snapshot = latest?.1.snapshot.clone();
+        snapshot.path = path.to_string_lossy().into_owned();
+        Some(snapshot)
+    }
 }
 
 fn repository_request(
     trigger: On<UiEvent<GitRepositoryRequest>>,
     mut views: RepositoryViews,
     watch: Option<NonSendMut<GitWatch>>,
-    loads: Repositories,
     mut states: GitStates,
-    queued_jobs: QueuedGitJobs<GitJob>,
     mut commands: Commands,
 ) {
     let webview = trigger.event().page;
@@ -294,7 +337,7 @@ fn repository_request(
         return;
     }
     let path: PathBuf = request.path.clone().into();
-    let cached = loads.cached(&path);
+    let cached = views.cached(&path);
     let Some(revision) = states.start_repository(webview, request) else {
         return;
     };
@@ -332,7 +375,7 @@ fn repository_request(
         PrefetchBudget,
         PageRepositorySource,
     )>();
-    queued_jobs.cancel_for(webview, &mut commands);
+    commands.queue(CancelQueuedGitJobs::<GitJob>::from(webview));
     if let Some(mut watch) = watch {
         watch.release_subscription(webview);
     }
