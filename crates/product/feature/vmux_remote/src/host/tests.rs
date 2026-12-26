@@ -2,7 +2,7 @@ use super::*;
 use vmux_api::remote::{Live, RemoteRequest, UiRemote};
 use vmux_ecs::service::ServiceInbound;
 use vmux_ecs::{Active, Ready, UiEvent};
-use vmux_feature::flag::Decision;
+use vmux_flag::flag::Decision;
 
 struct Fixture {
     app: App,
@@ -14,7 +14,7 @@ impl Fixture {
         let mut app = App::new();
         app.add_plugins((
             vmux_ecs::time::TimePlugin,
-            vmux_feature::FeaturePlugin,
+            vmux_flag::RuntimePlugin,
             RemotePlugin,
         ));
         let runtime = app
@@ -117,11 +117,11 @@ fn signed_out_enable_intent_is_refused_and_marks_account_required() {
     fixture.app.world_mut().spawn((
         Live,
         Decision {
-            value: vmux_feature::flag::Value::Boolean(true),
-            details: vmux_feature::flag::Details {
+            value: vmux_flag::flag::Value::Boolean(true),
+            details: vmux_flag::flag::Details {
                 variant: None,
-                reason: vmux_feature::flag::Reason::Default,
-                source: vmux_feature::flag::Source::Default,
+                reason: vmux_flag::flag::Reason::Default,
+                source: vmux_flag::flag::Source::Default,
                 snapshot: None,
                 context_generation: 0,
                 declaration_expiry: None,
@@ -155,11 +155,11 @@ fn signed_in_account_satisfies_relay_gate_and_sign_out_disables_remote() {
     fixture.app.world_mut().spawn((
         Live,
         Decision {
-            value: vmux_feature::flag::Value::Boolean(true),
-            details: vmux_feature::flag::Details {
+            value: vmux_flag::flag::Value::Boolean(true),
+            details: vmux_flag::flag::Details {
                 variant: None,
-                reason: vmux_feature::flag::Reason::Default,
-                source: vmux_feature::flag::Source::Default,
+                reason: vmux_flag::flag::Reason::Default,
+                source: vmux_flag::flag::Source::Default,
                 snapshot: None,
                 context_generation: 0,
                 declaration_expiry: None,

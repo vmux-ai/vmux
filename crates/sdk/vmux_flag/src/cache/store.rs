@@ -8,9 +8,9 @@ use super::{
     Artifact, Bind, Binding, DurableRevision, Environment, Handle, Installation, LastOperation,
     Location, Opening, Ready, Restored, Retained, Store, StoreFailure,
 };
+use crate::FlagDeclarations;
 use crate::cache_document::Envelope;
 use crate::flag::{Context, OfflinePolicy, Retention, Source, SubjectKind};
-use crate::manifest::FeatureManifest;
 use crate::runtime::{Lease, Now};
 use crate::{Definition, Generation, Provider, Receive, Set};
 
@@ -204,7 +204,7 @@ fn retention(
     definitions: Query<(Entity, &ChildOf, &Definition, Option<&Retention>)>,
     providers: Query<(&Name, &Binding), With<Provider>>,
     stores: Query<(Has<Ready>, Has<StoreFailure>), With<Store>>,
-    sources: Query<&FeatureManifest>,
+    sources: Query<&FlagDeclarations>,
     scopes: Query<&Context>,
     records: Query<(&Name, &Environment, &Installation, &Revision, &ChildOf), With<Retained>>,
     mut commands: Commands,
@@ -216,7 +216,7 @@ fn retention(
         let Ok(source) = sources.get(definition.source) else {
             continue;
         };
-        let Some(declaration) = source.flags.get(definition.index) else {
+        let Some(declaration) = source.0.get(definition.index) else {
             continue;
         };
         if declaration.offline != OfflinePolicy::RetainOff {

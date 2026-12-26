@@ -260,6 +260,7 @@ dioxus-ssr = "=0.7.9"
 rkyv = { workspace = true }
 tempfile = "3"
 tokio = { workspace = true, features = ["rt", "time"] }
+vmux_flag = { version = "=0.0.35", path = "../../sdk/vmux_flag", default-features = false, features = ["http"] }
 
 [[bin]]
 name = "vmux_service"

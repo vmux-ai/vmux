@@ -14,7 +14,7 @@ use vmux_ecs::service::{
 };
 use vmux_ecs::time::{Clock, Deadline, DeadlinePlugin, Pacer, ThrottlePolicy};
 use vmux_ecs::{CreatedAt, JobWake, Order, UiEvent};
-use vmux_feature::flag::Decision;
+use vmux_flag::flag::Decision;
 
 pub(super) const AUTHORIZATION_POLL_POLICY: ThrottlePolicy =
     ThrottlePolicy::new(Duration::from_secs(1));

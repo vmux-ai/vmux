@@ -2,7 +2,7 @@ use bevy_app::{App, Update};
 use bevy_ecs::prelude::*;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 use vmux_ecs::{JobWake, Revision};
-use vmux_feature::http::Credential;
+use vmux_flag::http::Credential;
 
 use super::{Context, ControlBroker, NextAt, Peer, Phase, ProvenDevice, Step, Unavailable};
 use crate::cloud::transport::Reply;

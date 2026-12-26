@@ -7,8 +7,8 @@ use std::time::Duration;
 use uuid::Uuid;
 use vmux_api::control::{CredentialOutcome, CredentialReply};
 use vmux_ecs::Revision;
-use vmux_feature::http::{Credential, CredentialSource, Endpoint};
-use vmux_feature::{InstallationScope, ReleaseProvider, Set};
+use vmux_flag::http::{Credential, CredentialSource, Endpoint};
+use vmux_flag::{InstallationScope, ReleaseProvider, Set};
 use vmux_job::JobSet;
 use vmux_transport::service_peer::CodeRequirement;
 
@@ -152,7 +152,7 @@ struct Current<'w, 's> {
         ),
         With<ReleaseProvider>,
     >,
-    scopes: Query<'w, 's, &'static vmux_feature::flag::Context, With<InstallationScope>>,
+    scopes: Query<'w, 's, &'static vmux_flag::flag::Context, With<InstallationScope>>,
     credentials: Query<'w, 's, (&'static Credential, &'static Revision)>,
 }
 
@@ -166,7 +166,7 @@ impl Current<'_, '_> {
         };
         name.as_str() == binding.environment
             && *endpoint == binding.endpoint
-            && vmux_feature::flag::ValidContext::try_from(context).is_ok()
+            && vmux_flag::flag::ValidContext::try_from(context).is_ok()
             && Uuid::parse_str(&context.subject.key).ok() == Some(binding.installation)
     }
 

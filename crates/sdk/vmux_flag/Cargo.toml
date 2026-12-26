@@ -1,6 +1,6 @@
 [package]
 name = "vmux_flag"
-description = "Pure Data-Oriented Bevy ECS feature flag evaluation, targeting, rollouts, and prerequisites"
+description = "Pure Data-Oriented Bevy ECS feature flag evaluation, targeting, rollouts, experiments, caching, and prerequisites"
 version.workspace = true
 edition.workspace = true
 license = "MIT OR Apache-2.0"
@@ -13,20 +13,33 @@ categories = ["config", "data-structures"]
 [features]
 default = ["ecs", "sync"]
 ecs = ["dep:bevy_app", "dep:bevy_ecs", "dep:vmux_ecs"]
-sync = ["ecs", "dep:serde_json", "dep:tracing", "dep:vmux_path", "vmux_ecs/store", "vmux_ecs/watch"]
+sync = ["ecs", "dep:tracing", "dep:vmux_path", "vmux_ecs/store", "vmux_ecs/watch"]
 profile = ["sync", "vmux_ecs/headless-host"]
+cache = ["ecs", "dep:vmux_job", "dep:vmux_path", "dep:uuid", "dep:async-io"]
+http = ["cache", "dep:vmux_api", "dep:vmux_http", "dep:url", "dep:async-io", "dep:getrandom", "dep:zeroize"]
 
 [dependencies]
+async-io = { version = "2", optional = true }
 bevy_app = { workspace = true, optional = true }
 bevy_ecs = { workspace = true, optional = true }
+chrono = { version = "0.4", default-features = false, features = ["std"] }
+getrandom = { version = "0.4", optional = true }
+semver = "1"
 serde = { workspace = true }
-serde_json = { workspace = true, optional = true }
+serde_json = { workspace = true }
 sha2 = "0.10"
 tracing = { version = "0.1", optional = true }
+url = { workspace = true, optional = true }
+uuid = { workspace = true, optional = true }
+vmux_api = { version = "=0.0.35", path = "../vmux_api", optional = true }
 vmux_ecs = { version = "=0.0.35", path = "../vmux_ecs", optional = true }
+vmux_http = { version = "=0.0.35", path = "../vmux_http", default-features = false, features = ["client"], optional = true }
+vmux_job = { version = "=0.0.35", path = "../vmux_job", optional = true }
 vmux_path = { version = "=0.0.35", path = "../vmux_path", optional = true }
+zeroize = { version = "1", optional = true }
 
 [dev-dependencies]
+tempfile = "3"
 vmux_test = { version = "=0.0.35", path = "../vmux_test" }
 
 [lints]

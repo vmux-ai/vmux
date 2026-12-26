@@ -60,6 +60,7 @@ dioxus-rsx = "=0.7.9"
 proc-macro2 = { version = "1", features = ["span-locations"] }
 quote = "1"
 syn = { version = "2", features = ["full", "visit", "visit-mut"] }
+vmux_flag = { version = "=0.0.35", path = "../vmux_flag", default-features = false }
 
 [lints]
 workspace = true

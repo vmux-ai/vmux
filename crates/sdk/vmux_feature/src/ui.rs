@@ -317,8 +317,8 @@ fn FeatureValue(value: Option<bool>) -> Element {
 fn ConfigurationValue(value: Option<String>) -> Element {
     let boolean = value
         .as_ref()
-        .and_then(|value| serde_json::from_str::<crate::flag::Configuration>(value).ok())
-        .and_then(|configuration| crate::flag::LegacyBoolean::try_from(&configuration).ok())
+        .and_then(|value| serde_json::from_str::<vmux_flag::flag::Configuration>(value).ok())
+        .and_then(|configuration| vmux_flag::flag::LegacyBoolean::try_from(&configuration).ok())
         .map(|boolean| boolean.0);
     rsx! {
         if let Some(boolean)=boolean { FeatureValue { value:Some(boolean) } }
@@ -508,9 +508,9 @@ mod tests {
                 FlagRow {
                     key: "visible.flag".into(),
                     published_configuration: Some(
-                        crate::flag::Configuration::boolean(false).to_string(),
+                        vmux_flag::flag::Configuration::boolean(false).to_string(),
                     ),
-                    configuration: crate::flag::Configuration::boolean(true).to_string(),
+                    configuration: vmux_flag::flag::Configuration::boolean(true).to_string(),
                     published: Some(false),
                     proposed: true,
                     changed: true,
@@ -519,9 +519,9 @@ mod tests {
                 FlagRow {
                     key: "other.flag".into(),
                     published_configuration: Some(
-                        crate::flag::Configuration::boolean(true).to_string(),
+                        vmux_flag::flag::Configuration::boolean(true).to_string(),
                     ),
-                    configuration: crate::flag::Configuration::boolean(false).to_string(),
+                    configuration: vmux_flag::flag::Configuration::boolean(false).to_string(),
                     published: Some(true),
                     proposed: false,
                     changed: true,

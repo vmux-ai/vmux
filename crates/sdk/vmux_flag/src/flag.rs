@@ -1,18 +1,19 @@
 use std::fmt;
 
-use serde::{Deserialize, Serialize};
-pub use vmux_flag::{
+pub use crate::model::{
     FlagClass as Class, FlagLifecycle as Lifecycle, FlagOfflinePolicy as OfflinePolicy,
     FlagType as ValueType, FlagValue,
 };
+use serde::{Deserialize, Serialize};
 
 pub use assignment::Assignment;
 #[cfg(feature = "cache")]
 pub(crate) use assignment::ValidatedAssignment;
 pub use context::{Attribute, Context, ContextFailure, Subject, SubjectKind, ValidContext};
 pub use decision::{CastError, Decision, Details, Reason, Retention, Snapshot, Source};
-pub use targeting::{Condition, Configuration, Operator, Rollout, Rule};
-pub(crate) use targeting::{LegacyBoolean, ValidConfiguration};
+pub use targeting::{
+    Condition, Configuration, LegacyBoolean, Operator, Rollout, Rule, ValidConfiguration,
+};
 
 mod assignment;
 mod context;

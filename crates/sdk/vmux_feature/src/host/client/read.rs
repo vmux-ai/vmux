@@ -51,7 +51,7 @@ fn submit_inspect(
             let result = (|| {
                 let path = format!("/v1/flags/snapshot?environment={}", client.environment);
                 let bytes = client.request(Method::GET, &path, None)?;
-                crate::snapshot::Document::try_from(bytes.as_slice())
+                vmux_flag::snapshot::Document::try_from(bytes.as_slice())
             })();
             InspectOutcome(Some(result))
         }) {

@@ -10,8 +10,9 @@ use super::{
     AuditReceived, Context, Declarations, Draft, Flag, FlagStatus, History, HostPhase,
     PublicationAttempt, Received, Selection,
 };
-use crate::flag::Configuration;
-use crate::state::{ChangeRow, FeaturesUiState, FlagRow, HistoryRow};
+use crate::state::{AssignmentRow, ChangeRow, FeaturesUiState, FlagRow, HistoryRow, InspectionRow};
+use vmux_flag::flag::Configuration;
+use vmux_flag::inspection::FlagInspection;
 
 pub(super) struct ProjectionPlugin;
 
@@ -236,11 +237,11 @@ fn emit(
         Entity,
         &Context,
         &Selection,
-        Option<&crate::inspection::OverrideOutcome>,
+        Option<&super::overrides::OverrideOutcome>,
     )>,
     values: PageValues,
     declarations: Declarations,
-    inspection: crate::inspection::Inspection,
+    inspection: FlagInspection,
     mut writer: UiStateWriter<FeaturesUiState>,
     access: crate::access::Access,
 ) {
@@ -257,8 +258,16 @@ fn emit(
             });
         let defaults = declarations.defaults(&environment);
         let mut state = FeaturesUiState {
-            assignments: inspection.generations(&environment),
-            inspection: inspection.rows(&environment),
+            assignments: inspection
+                .generations(&environment)
+                .into_iter()
+                .map(AssignmentRow::from)
+                .collect(),
+            inspection: inspection
+                .rows(&environment)
+                .into_iter()
+                .map(InspectionRow::from)
+                .collect(),
             can_override: inspection.allows_overrides(),
             override_error: outcome.map_or(String::new(), |outcome| outcome.0.clone()),
             environment: environment.clone(),

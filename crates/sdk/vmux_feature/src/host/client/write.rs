@@ -7,7 +7,7 @@ use vmux_http::Method;
 use vmux_job::{BlockingSubmit, BlockingTaskRunning, JobSet, Lane};
 
 use crate::administration::{self, Snapshot};
-use crate::flag::LegacyBoolean;
+use vmux_flag::flag::LegacyBoolean;
 
 use super::{Discard, Publish, Review, Rollback, Save, SnapshotOutcome, SubmittedOwner};
 

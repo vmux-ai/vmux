@@ -157,7 +157,10 @@ impl Endpoint {
         }
     }
 
-    pub(crate) fn with_captured(mut self, credential: Option<&crate::http::Credential>) -> Self {
+    pub(crate) fn with_captured(
+        mut self,
+        credential: Option<&vmux_flag::http::Credential>,
+    ) -> Self {
         self.captured = credential.map(|credential| credential.as_ref().token.clone());
         self
     }
@@ -309,7 +312,7 @@ impl AdminHttpClient {
 pub(super) struct Inspect(pub(super) AdminHttpClient);
 
 #[derive(Component)]
-pub(super) struct InspectOutcome(pub(super) Option<Result<crate::snapshot::Document, String>>);
+pub(super) struct InspectOutcome(pub(super) Option<Result<vmux_flag::snapshot::Document, String>>);
 
 #[derive(Component, Clone)]
 #[component(immutable, on_insert = wake_request)]

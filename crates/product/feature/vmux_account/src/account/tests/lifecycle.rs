@@ -200,7 +200,7 @@ fn a_current_off_cancels_cloud_work_and_preserves_accepted_local_writes_after_re
     let mut fixture = Fixture::at(data.path());
     fixture.gateway(Uuid::from_u128(99), true);
     fixture.app.add_plugins((
-        vmux_feature::FeaturePlugin,
+        vmux_flag::RuntimePlugin,
         crate::availability::AvailabilityPlugin,
     ));
     fixture
@@ -212,39 +212,33 @@ fn a_current_off_cancels_cloud_work_and_preserves_accepted_local_writes_after_re
         .app
         .world_mut()
         .spawn((
-            vmux_feature::ProviderBundle::new("production"),
-            vmux_feature::ReleaseProvider,
+            vmux_flag::ProviderBundle::new("production"),
+            vmux_flag::ReleaseProvider,
         ))
         .id();
     fixture.app.world_mut().spawn((
         Name::new("Installation flags"),
-        vmux_feature::InstallationScope,
-        vmux_feature::flag::Context::installation("device-a"),
+        vmux_flag::InstallationScope,
+        vmux_flag::flag::Context::installation("device-a"),
     ));
-    fixture
-        .app
-        .world_mut()
-        .write_message(vmux_feature::Tick(1000));
-    fixture
-        .app
-        .world_mut()
-        .write_message(vmux_feature::Receive {
-            receipt: None,
-            provider,
-            generation: 0,
-            document: vmux_feature::snapshot::Document {
-                schema_version: 1,
-                environment: "production".into(),
-                revision: 1,
-                issued_at: 1000,
-                valid_until: 1100,
-                flags: std::collections::BTreeMap::from([(
-                    "account.cloud".into(),
-                    vmux_feature::flag::Configuration::boolean(true),
-                )]),
-            },
-            source: vmux_feature::flag::Source::Cloud,
-        });
+    fixture.app.world_mut().write_message(vmux_flag::Tick(1000));
+    fixture.app.world_mut().write_message(vmux_flag::Receive {
+        receipt: None,
+        provider,
+        generation: 0,
+        document: vmux_flag::snapshot::Document {
+            schema_version: 1,
+            environment: "production".into(),
+            revision: 1,
+            issued_at: 1000,
+            valid_until: 1100,
+            flags: std::collections::BTreeMap::from([(
+                "account.cloud".into(),
+                vmux_flag::flag::Configuration::boolean(true),
+            )]),
+        },
+        source: vmux_flag::flag::Source::Cloud,
+    });
     fixture.app.update();
     fixture.connect();
     fixture.phase(Phase::Connected);
@@ -259,26 +253,23 @@ fn a_current_off_cancels_cloud_work_and_preserves_accepted_local_writes_after_re
         name: "Still local".into(),
     });
     fixture.app.update();
-    fixture
-        .app
-        .world_mut()
-        .write_message(vmux_feature::Receive {
-            receipt: None,
-            provider,
-            generation: 0,
-            document: vmux_feature::snapshot::Document {
-                schema_version: 1,
-                environment: "production".into(),
-                revision: 2,
-                issued_at: 1000,
-                valid_until: 1100,
-                flags: std::collections::BTreeMap::from([(
-                    "account.cloud".into(),
-                    vmux_feature::flag::Configuration::boolean(false),
-                )]),
-            },
-            source: vmux_feature::flag::Source::Cloud,
-        });
+    fixture.app.world_mut().write_message(vmux_flag::Receive {
+        receipt: None,
+        provider,
+        generation: 0,
+        document: vmux_flag::snapshot::Document {
+            schema_version: 1,
+            environment: "production".into(),
+            revision: 2,
+            issued_at: 1000,
+            valid_until: 1100,
+            flags: std::collections::BTreeMap::from([(
+                "account.cloud".into(),
+                vmux_flag::flag::Configuration::boolean(false),
+            )]),
+        },
+        source: vmux_flag::flag::Source::Cloud,
+    });
     fixture.result(rename).result.unwrap();
     assert!(fixture.connection().is_none());
     assert!(

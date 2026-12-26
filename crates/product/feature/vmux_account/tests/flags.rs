@@ -327,19 +327,18 @@ fn release_flags_plugin_syncs_installation_and_account_identity_into_vmux_flag_c
 
     let scope = app
         .world_mut()
-        .query_filtered::<Entity, With<vmux_feature::InstallationScope>>()
+        .query_filtered::<Entity, With<vmux_flag::InstallationScope>>()
         .single(app.world())
         .expect("installation scope");
     let provider = app
         .world_mut()
-        .query_filtered::<Entity, With<vmux_feature::ReleaseProvider>>()
+        .query_filtered::<Entity, With<vmux_flag::ReleaseProvider>>()
         .single(app.world())
         .expect("release provider");
-    let endpoint =
-        vmux_feature::http::Endpoint::new("http://127.0.0.1:9/v1/flags/snapshot").unwrap();
+    let endpoint = vmux_flag::http::Endpoint::new("http://127.0.0.1:9/v1/flags/snapshot").unwrap();
     app.world_mut()
         .entity_mut(provider)
-        .remove::<vmux_feature::http::Endpoint>()
+        .remove::<vmux_flag::http::Endpoint>()
         .insert(endpoint);
 
     let account = uuid::Uuid::new_v4();
@@ -348,7 +347,7 @@ fn release_flags_plugin_syncs_installation_and_account_identity_into_vmux_flag_c
         .world_mut()
         .spawn((
             Name::new("Daemon credential"),
-            vmux_feature::http::Credential::new(
+            vmux_flag::http::Credential::new(
                 "fixture-token".into(),
                 account,
                 uuid::Uuid::new_v4(),
@@ -362,10 +361,10 @@ fn release_flags_plugin_syncs_installation_and_account_identity_into_vmux_flag_c
         .id();
     app.world_mut()
         .entity_mut(provider)
-        .insert(vmux_feature::http::CredentialSource(source));
+        .insert(vmux_flag::http::CredentialSource(source));
     app.world_mut()
         .entity_mut(scope)
-        .insert(vmux_feature::flag::Context::installation(
+        .insert(vmux_flag::flag::Context::installation(
             "10000000-0000-0000-0000-000000000001",
         ));
 
@@ -419,7 +418,7 @@ fn release_flags_plugin_syncs_installation_and_account_identity_into_vmux_flag_c
 
     app.world_mut()
         .entity_mut(source)
-        .remove::<vmux_feature::http::Credential>();
+        .remove::<vmux_flag::http::Credential>();
     app.update();
 
     let ctx = app.world().resource::<FlagContext>();

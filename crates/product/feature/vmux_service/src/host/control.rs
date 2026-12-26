@@ -7,8 +7,8 @@ use vmux_api::control::{
 };
 use vmux_ecs::service::{Protocols, Register, Wake};
 use vmux_ecs::{OperationBundle, Revision, TokioTask};
-use vmux_feature::http::{Credential, CredentialSource, Endpoint};
-use vmux_feature::{InstallationScope, ReleaseProvider, Set};
+use vmux_flag::http::{Credential, CredentialSource, Endpoint};
+use vmux_flag::{InstallationScope, ReleaseProvider, Set};
 
 use super::peer::{ClientPeer, DesktopPeer, TrustedDesktop};
 use super::server::{Client, Daemon};
@@ -115,7 +115,7 @@ struct Current<'w, 's> {
     >,
     policies: Query<'w, 's, &'static TrustedDesktop, With<Daemon>>,
     sessions: Query<'w, 's, &'static Session>,
-    scopes: Query<'w, 's, &'static vmux_feature::flag::Context, With<InstallationScope>>,
+    scopes: Query<'w, 's, &'static vmux_flag::flag::Context, With<InstallationScope>>,
     providers: Query<'w, 's, (Entity, &'static Name, &'static Endpoint), With<ReleaseProvider>>,
 }
 
@@ -213,7 +213,7 @@ impl Current<'_, '_> {
     fn binding(&self, inst: Uuid, env: &str) -> ControlResult<Binding> {
         let unavail = CredentialOutcome::Unavailable;
         let ctx = self.scopes.single().map_err(|_| unavail)?;
-        if vmux_feature::flag::ValidContext::try_from(ctx).is_err()
+        if vmux_flag::flag::ValidContext::try_from(ctx).is_err()
             || Uuid::parse_str(&ctx.subject.key).ok() != Some(inst)
         {
             return Err(CredentialOutcome::Invalid);
@@ -251,7 +251,7 @@ impl Current<'_, '_> {
     }
 }
 
-fn sample(mut ticks: MessageReader<vmux_feature::Tick>, mut time: ResMut<ControlTime>) {
+fn sample(mut ticks: MessageReader<vmux_flag::Tick>, mut time: ResMut<ControlTime>) {
     for tick in ticks.read() {
         time.0 = tick.0;
     }

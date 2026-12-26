@@ -27,6 +27,7 @@ host = [
     "dep:url",
     "dep:uuid",
     "dep:vmux_ecs",
+    "dep:vmux_flag",
     "dep:vmux_inspect",
     "dep:vmux_job",
     "dep:vmux_path",
@@ -40,7 +41,8 @@ name = "vmux_service"
 path = "src/lib.rs"
 
 [dependencies]
-vmux_feature = { version = "=0.0.35", path = "../../../sdk/vmux_feature", default-features = false, features = ["ecs", "http"] }
+vmux_feature = { version = "=0.0.35", path = "../../../sdk/vmux_feature", default-features = false, features = ["ecs"] }
+vmux_flag = { version = "=0.0.35", path = "../../../sdk/vmux_flag", default-features = false, features = ["ecs", "http"], optional = true }
 rkyv = { workspace = true }
 ron = { workspace = true }
 serde = { workspace = true }

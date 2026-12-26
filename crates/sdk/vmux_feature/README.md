@@ -1,13 +1,13 @@
 # `vmux_feature`
 
-Feature manifest parsing, composition validation, and feature flags for Vmux.
+Feature manifest parsing, composition validation, commands, and page bindings for Vmux.
 
 Part of the [Vmux Framework](https://vmux.ai/docs/framework) pure-Rust Bevy ECS + Dioxus application SDK.
 For most external applications, depend on the [`vmux_sdk`](https://crates.io/crates/vmux_sdk) facade crate and enable the corresponding feature flag.
 
 ## Cargo features
 
-Optional features: `cache`, `ecs`, `hosting`, `http`, `manifest`, `page`, `page-binding`.
+Optional features: `command`, `ecs`, `hosting`, `manifest`, `page`, `page-binding`.
 
 ## Documentation
 

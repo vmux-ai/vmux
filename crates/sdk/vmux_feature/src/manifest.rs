@@ -48,7 +48,7 @@ pub struct FeatureManifest {
     #[serde(default)]
     pub flag: Option<String>,
     #[serde(default)]
-    pub flags: Vec<crate::flag::Declaration>,
+    pub flags: Vec<vmux_flag::flag::Declaration>,
     #[serde(default)]
     pub auth_providers: Vec<AuthProvider>,
     #[serde(default)]
@@ -191,7 +191,7 @@ impl TryFrom<&FeatureManifest> for ValidFeatureManifest {
             metadata.validate().map_err(fail)?;
         }
         if let Some(flag) = &manifest.flag
-            && !crate::flag::Declaration::is_valid_key(flag)
+            && !vmux_flag::flag::Declaration::is_valid_key(flag)
         {
             return Err(fail(format!("invalid feature flag key {flag}")));
         }
@@ -240,7 +240,7 @@ impl TryFrom<&FeatureManifest> for ValidFeatureManifest {
         }
         for command in &manifest.commands {
             if let Some(flag) = &command.flag
-                && !crate::flag::Declaration::is_valid_key(flag)
+                && !vmux_flag::flag::Declaration::is_valid_key(flag)
             {
                 return Err(fail(format!("invalid command flag key {flag}")));
             }
@@ -422,10 +422,12 @@ impl<M: 'static> Plugin for FeaturePlugin<M> {
             panic!("FeaturePlugin requires a manifest, declaration, or source");
         };
         ValidFeatureManifest::try_from(&manifest).expect("valid feature manifest");
+        let declarations = vmux_flag::FlagDeclarations(manifest.flags.clone());
         app.world_mut().spawn((
             Name::new(std::any::type_name::<M>()),
             FeatureId::of::<M>(),
             FeatureManifestOwner::<M>(PhantomData),
+            declarations,
             manifest,
         ));
         if let Some(declaration) = self.declaration

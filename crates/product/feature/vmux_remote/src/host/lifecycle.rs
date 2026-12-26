@@ -17,7 +17,7 @@ use vmux_ecs::service::{
 };
 use vmux_ecs::time::{Clock, Deadline, DeadlinePlugin, Throttle};
 use vmux_ecs::{JobWake, Order, UiEvent};
-use vmux_feature::flag::Decision;
+use vmux_flag::flag::Decision;
 
 pub(super) struct RegistrationPollDeadline;
 

@@ -191,7 +191,7 @@ impl WireDocument {
 
 #[derive(Serialize, Deserialize)]
 #[serde(untagged)]
-pub(crate) enum WireFlag {
+pub enum WireFlag {
     Boolean(bool),
     Typed(Configuration),
 }

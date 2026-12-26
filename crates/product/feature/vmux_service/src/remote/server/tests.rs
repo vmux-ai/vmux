@@ -28,10 +28,7 @@ impl Fixture {
         let mut app = App::new();
         app.add_plugins((
             (bevy_app::TaskPoolPlugin::default(), bevy_time::TimePlugin),
-            (
-                vmux_feature::FeaturePlugin,
-                vmux_feature::clock::ClockPlugin,
-            ),
+            (vmux_flag::RuntimePlugin, vmux_flag::clock::ClockPlugin),
             ServiceDaemonPlugin,
         ));
         let root = app
@@ -198,10 +195,10 @@ async fn unentitled_dialer_surfaces_unentitled_phase_and_stops_retrying() {
         Live,
         Decision {
             value: true,
-            details: vmux_feature::flag::Details {
+            details: vmux_flag::flag::Details {
                 variant: None,
-                reason: vmux_feature::flag::Reason::Default,
-                source: vmux_feature::flag::Source::Default,
+                reason: vmux_flag::flag::Reason::Default,
+                source: vmux_flag::flag::Source::Default,
                 snapshot: None,
                 context_generation: 0,
                 declaration_expiry: None,
@@ -287,10 +284,10 @@ async fn rotating_account_relay_credential_retires_active_dialer_and_spawns_fres
         Live,
         Decision {
             value: true,
-            details: vmux_feature::flag::Details {
+            details: vmux_flag::flag::Details {
                 variant: None,
-                reason: vmux_feature::flag::Reason::Default,
-                source: vmux_feature::flag::Source::Default,
+                reason: vmux_flag::flag::Reason::Default,
+                source: vmux_flag::flag::Source::Default,
                 snapshot: None,
                 context_generation: 0,
                 declaration_expiry: None,

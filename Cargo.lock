@@ -10700,6 +10700,7 @@ dependencies = [
  "vmux_demo",
  "vmux_ecs",
  "vmux_feature",
+ "vmux_flag",
  "vmux_job",
  "vmux_path",
  "vmux_tui_dom",
@@ -10897,14 +10898,12 @@ dependencies = [
 name = "vmux_feature"
 version = "0.0.35"
 dependencies = [
- "async-io",
  "bevy_app",
  "bevy_ecs",
  "bevy_input",
  "chrono",
  "dioxus",
  "dioxus-ssr",
- "getrandom 0.4.2",
  "rkyv",
  "ron",
  "semver",
@@ -10923,25 +10922,34 @@ dependencies = [
  "vmux_job",
  "vmux_macro",
  "vmux_page",
- "vmux_path",
  "vmux_test",
  "vmux_ui",
- "zeroize",
 ]
 
 [[package]]
 name = "vmux_flag"
 version = "0.0.35"
 dependencies = [
+ "async-io",
  "bevy_app",
  "bevy_ecs",
+ "chrono",
+ "getrandom 0.4.2",
+ "semver",
  "serde",
  "serde_json",
  "sha2",
+ "tempfile",
  "tracing",
+ "url",
+ "uuid",
+ "vmux_api",
  "vmux_ecs",
+ "vmux_http",
+ "vmux_job",
  "vmux_path",
  "vmux_test",
+ "zeroize",
 ]
 
 [[package]]
@@ -11562,6 +11570,7 @@ dependencies = [
  "vmux_api",
  "vmux_ecs",
  "vmux_feature",
+ "vmux_flag",
  "vmux_path",
  "vmux_profile",
  "vmux_test",
@@ -11672,6 +11681,7 @@ dependencies = [
  "vmux_api",
  "vmux_ecs",
  "vmux_feature",
+ "vmux_flag",
  "vmux_inspect",
  "vmux_job",
  "vmux_path",

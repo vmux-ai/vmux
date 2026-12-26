@@ -3,7 +3,7 @@ use bevy_ecs::prelude::*;
 use uuid::Uuid;
 use vmux_api::control::{ControlReady, CredentialOutcome, CredentialReply};
 use vmux_ecs::Revision;
-use vmux_feature::http::Credential;
+use vmux_flag::http::Credential;
 
 use super::bridge::{HelloInput, OfferInput, WithdrawInput};
 use super::{

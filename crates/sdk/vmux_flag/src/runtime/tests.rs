@@ -1,25 +1,83 @@
 use super::*;
-use crate::flag::{Attribute, Condition, Operator, Rule, Subject, SubjectKind};
-use crate::manifest::FeatureDeclaration;
+use crate::flag::{
+    Attribute, Class, Condition, Lifecycle, Operator, Rule, Subject, SubjectKind, ValueType,
+};
 
-struct FixtureFeature;
-
-impl FixtureFeature {
-    const MANIFEST: FeatureDeclaration<Self> = FeatureDeclaration::new(
-        r#"(flags: [
-        (key: "account.cloud", default: false),
-        (key: "remote.live", default: true, owner: "vmux", expiry: "2027-06-01T00:00:00Z", offline: RetainOff),
-        (key: "typed.string", class: Config, default: "default"),
-        (key: "typed.integer", class: Config, default: 0),
-        (key: "typed.float", class: Config, default: 0.0),
-        (key: "typed.json", type: Json, class: Config, default: {}),
-    ])"#,
-        || {
-            static CACHE: std::sync::OnceLock<crate::manifest::FeatureManifest> =
-                std::sync::OnceLock::new();
-            &CACHE
+fn fixture_declarations() -> Vec<Declaration> {
+    vec![
+        Declaration {
+            key: "account.cloud".into(),
+            value_type: ValueType::Boolean,
+            class: Class::Release,
+            default: Value::Boolean(false),
+            owner: String::new(),
+            description: String::new(),
+            requires: Vec::new(),
+            expiry: None,
+            lifecycle: Lifecycle::Permanent,
+            offline: OfflinePolicy::Default,
         },
-    );
+        Declaration {
+            key: "remote.live".into(),
+            value_type: ValueType::Boolean,
+            class: Class::Release,
+            default: Value::Boolean(true),
+            owner: "vmux".into(),
+            description: String::new(),
+            requires: Vec::new(),
+            expiry: Some("2027-06-01T00:00:00Z".into()),
+            lifecycle: Lifecycle::Temporary,
+            offline: OfflinePolicy::RetainOff,
+        },
+        Declaration {
+            key: "typed.string".into(),
+            value_type: ValueType::String,
+            class: Class::Config,
+            default: Value::String("default".into()),
+            owner: String::new(),
+            description: String::new(),
+            requires: Vec::new(),
+            expiry: None,
+            lifecycle: Lifecycle::Permanent,
+            offline: OfflinePolicy::Default,
+        },
+        Declaration {
+            key: "typed.integer".into(),
+            value_type: ValueType::Integer,
+            class: Class::Config,
+            default: Value::Integer(0),
+            owner: String::new(),
+            description: String::new(),
+            requires: Vec::new(),
+            expiry: None,
+            lifecycle: Lifecycle::Permanent,
+            offline: OfflinePolicy::Default,
+        },
+        Declaration {
+            key: "typed.float".into(),
+            value_type: ValueType::Float,
+            class: Class::Config,
+            default: Value::Float(0.0),
+            owner: String::new(),
+            description: String::new(),
+            requires: Vec::new(),
+            expiry: None,
+            lifecycle: Lifecycle::Permanent,
+            offline: OfflinePolicy::Default,
+        },
+        Declaration {
+            key: "typed.json".into(),
+            value_type: ValueType::Json,
+            class: Class::Config,
+            default: Value::Json(serde_json::json!({})),
+            owner: String::new(),
+            description: String::new(),
+            requires: Vec::new(),
+            expiry: None,
+            lifecycle: Lifecycle::Permanent,
+            offline: OfflinePolicy::Default,
+        },
+    ]
 }
 
 struct Fixture {
@@ -28,6 +86,7 @@ struct Fixture {
     flag: Entity,
     source: Entity,
     scope: Entity,
+    declarations: Vec<Declaration>,
 }
 
 impl Fixture {
@@ -39,22 +98,18 @@ impl Fixture {
                 self.source,
                 index,
                 scope,
-                &FixtureFeature::MANIFEST.manifest().flags[index],
+                &self.declarations[index],
             ))
             .id()
     }
     fn new() -> Self {
         let mut app = App::new();
-        app.add_plugins((
-            crate::RegistryPlugin,
-            FeaturePlugin,
-            crate::manifest::FeaturePlugin::new(FixtureFeature::MANIFEST),
-        ));
+        app.add_plugins(RuntimePlugin);
+        let declarations = fixture_declarations();
         let source = app
             .world_mut()
-            .query_filtered::<Entity, With<crate::manifest::FeatureManifestOwner<FixtureFeature>>>()
-            .single(app.world())
-            .unwrap();
+            .spawn(FlagDeclarations(declarations.clone()))
+            .id();
         let scope = app
             .world_mut()
             .spawn((
@@ -80,7 +135,7 @@ impl Fixture {
                 source,
                 0,
                 scope,
-                &FixtureFeature::MANIFEST.manifest().flags[0],
+                &declarations[0],
             ))
             .id();
         app.world_mut().write_message(Tick(1000));
@@ -91,6 +146,7 @@ impl Fixture {
             flag,
             source,
             scope,
+            declarations,
         }
     }
 
@@ -578,7 +634,7 @@ fn late_definitions_adopt_current_values_and_missing_keys_use_defaults() {
             fixture.source,
             0,
             fixture.scope,
-            &FixtureFeature::MANIFEST.manifest().flags[0],
+            &fixture.declarations[0],
         ))
         .id();
     fixture.app.update();

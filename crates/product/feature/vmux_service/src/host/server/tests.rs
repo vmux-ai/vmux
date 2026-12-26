@@ -22,10 +22,7 @@ async fn native_local_peer_is_materialized_before_dispatch_without_disabling_leg
         let mut app = App::new();
         app.add_plugins((
             (bevy_app::TaskPoolPlugin::default(), bevy_time::TimePlugin),
-            (
-                vmux_feature::FeaturePlugin,
-                vmux_feature::clock::ClockPlugin,
-            ),
+            (vmux_flag::RuntimePlugin, vmux_flag::clock::ClockPlugin),
             ServiceDaemonPlugin,
         ));
         app.world_mut().spawn((
@@ -375,8 +372,8 @@ fn daemon_plugin_initializes_update_schedule_with_reap_after_control() {
     app.add_plugins((
         bevy_app::TaskPoolPlugin::default(),
         bevy_time::TimePlugin,
-        vmux_feature::FeaturePlugin,
-        vmux_feature::clock::ClockPlugin,
+        vmux_flag::RuntimePlugin,
+        vmux_flag::clock::ClockPlugin,
         ServiceDaemonPlugin,
     ));
     app.update();

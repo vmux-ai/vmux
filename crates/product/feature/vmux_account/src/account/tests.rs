@@ -145,33 +145,33 @@ impl Fixture {
     #[cfg(feature = "profile-sync")]
     fn transfer(&mut self) {
         self.app.add_plugins((
-            vmux_feature::FeaturePlugin,
+            vmux_flag::RuntimePlugin,
             crate::sync_runtime::ProfileSyncPlugin,
         ));
         let provider = self
             .app
             .world_mut()
             .spawn((
-                vmux_feature::ProviderBundle::new("development"),
-                vmux_feature::ReleaseProvider,
+                vmux_flag::ProviderBundle::new("development"),
+                vmux_flag::ReleaseProvider,
             ))
             .id();
         self.app.world_mut().spawn((
             Name::new("Installation flags"),
-            vmux_feature::InstallationScope,
-            vmux_feature::flag::Context::installation("device-a"),
+            vmux_flag::InstallationScope,
+            vmux_flag::flag::Context::installation("device-a"),
         ));
-        self.app.world_mut().write_message(vmux_feature::Tick(1000));
-        let document = vmux_feature::snapshot::Document::try_from(
+        self.app.world_mut().write_message(vmux_flag::Tick(1000));
+        let document = vmux_flag::snapshot::Document::try_from(
             br#"{"schema_version":1,"environment":"development","revision":1,"issued_at":1000,"valid_until":2000,"flags":{"profile.sync":true}}"#.as_slice(),
         )
         .unwrap();
-        self.app.world_mut().write_message(vmux_feature::Receive {
+        self.app.world_mut().write_message(vmux_flag::Receive {
             receipt: None,
             provider,
             generation: 0,
             document,
-            source: vmux_feature::flag::Source::Cloud,
+            source: vmux_flag::flag::Source::Cloud,
         });
         self.app.update();
     }
@@ -180,7 +180,7 @@ impl Fixture {
     fn flag(&mut self, revision: u64, enabled: bool) {
         let world = self.app.world_mut();
         let provider = world
-            .query_filtered::<Entity, With<vmux_feature::Provider>>()
+            .query_filtered::<Entity, With<vmux_flag::Provider>>()
             .single(world)
             .unwrap();
         let bytes = serde_json::to_vec(&serde_json::json!({
@@ -192,12 +192,12 @@ impl Fixture {
             "flags": {"profile.sync": enabled}
         }))
         .unwrap();
-        world.write_message(vmux_feature::Receive {
+        world.write_message(vmux_flag::Receive {
             receipt: None,
             provider,
             generation: 0,
-            document: vmux_feature::snapshot::Document::try_from(bytes.as_slice()).unwrap(),
-            source: vmux_feature::flag::Source::Cloud,
+            document: vmux_flag::snapshot::Document::try_from(bytes.as_slice()).unwrap(),
+            source: vmux_flag::flag::Source::Cloud,
         });
         self.app.update();
     }

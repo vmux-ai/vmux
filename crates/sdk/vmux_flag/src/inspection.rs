@@ -1,59 +1,100 @@
-use bevy_app::prelude::*;
+use std::collections::BTreeMap;
+
 use bevy_ecs::prelude::*;
 use bevy_ecs::system::SystemParam;
-use vmux_ecs::{UiEvent, UiIpcEventPlugin};
 
-use crate::flag::{Context, Decision, Value};
-use crate::manifest::FeatureManifest;
-use crate::state::{
-    AssignmentRow, ContextRow, FeatureAssignmentRetireRequest, FeatureOverrideClearRequest,
-    FeatureOverrideRequest, InspectionRow,
-};
-use crate::{Definition, DevelopmentOverride, OverridePolicy, Provider};
+use crate::cache::{Binding, RetireAssignments};
+use crate::flag::{Assignment, Configuration, Context, Decision, Declaration, Value};
+use crate::{Definition, DevelopmentOverride, FlagDeclarations, Now, OverridePolicy, Provider};
 
-pub(crate) struct InspectionPlugin;
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct ContextEntry {
+    pub attribute: String,
+    pub value: String,
+}
 
-impl Plugin for InspectionPlugin {
-    fn build(&self, app: &mut App) {
-        app.add_plugins(UiIpcEventPlugin::<(
-            FeatureOverrideRequest,
-            FeatureOverrideClearRequest,
-            FeatureAssignmentRetireRequest,
-        )>::default())
-            .add_observer(apply)
-            .add_observer(clear)
-            .add_observer(retire);
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct InspectionEntry {
+    pub key: String,
+    pub scope: String,
+    pub scope_kind: String,
+    pub context_generation: u64,
+    pub value_type: String,
+    pub class: String,
+    pub owner: String,
+    pub expiry: String,
+    pub lifecycle: String,
+    pub default: String,
+    pub effective: String,
+    pub source: String,
+    pub reason: String,
+    pub variant: String,
+    pub snapshot_revision: u64,
+    pub valid_until: String,
+    pub snapshot_age: u64,
+    pub retained_revision: u64,
+    pub local_override: String,
+    pub context: Vec<ContextEntry>,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct AssignmentSummary {
+    pub key: String,
+    pub generation: String,
+    pub subjects: u64,
+    pub active: bool,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum OverrideError {
+    Unavailable,
+    InvalidValue,
+    AssignmentUnavailable,
+}
+
+impl From<&Declaration> for InspectionEntry {
+    fn from(declaration: &Declaration) -> Self {
+        Self {
+            key: declaration.key.clone(),
+            value_type: format!("{:?}", declaration.value_type),
+            class: format!("{:?}", declaration.class),
+            owner: declaration.owner.clone(),
+            expiry: declaration.expiry.clone().unwrap_or_default(),
+            lifecycle: format!("{:?}", declaration.lifecycle),
+            default: declaration.default.to_string(),
+            effective: String::new(),
+            source: "Default".into(),
+            reason: "Unbound".into(),
+            ..Default::default()
+        }
     }
 }
 
-#[derive(Component)]
-pub(crate) struct OverrideOutcome(pub(crate) String);
-
 impl
     From<(
-        &crate::flag::Declaration,
+        &Declaration,
         Option<&Context>,
         Option<&Decision<Value>>,
         Option<&DevelopmentOverride>,
         u64,
-    )> for InspectionRow
+    )> for InspectionEntry
 {
     fn from(
         (declaration, context, decision, local_override, now): (
-            &crate::flag::Declaration,
+            &Declaration,
             Option<&Context>,
             Option<&Decision<Value>>,
             Option<&DevelopmentOverride>,
             u64,
         ),
     ) -> Self {
-        let mut row = Self::from_declaration(declaration);
+        let mut row = Self::from(declaration);
         if let Some(context) = context {
             row.scope = context.subject.key.clone();
             row.scope_kind = context.subject.kind.as_str().into();
             row.context_generation = context.generation;
             for (attribute, value) in &context.attributes {
-                row.context.push(ContextRow {
+                row.context.push(ContextEntry {
                     attribute: format!("{attribute:?}"),
                     value: value.to_string(),
                 });
@@ -83,8 +124,8 @@ impl
 }
 
 #[derive(SystemParam)]
-pub(crate) struct Inspection<'w, 's> {
-    sources: Query<'w, 's, (Entity, &'static FeatureManifest)>,
+pub struct FlagInspection<'w, 's> {
+    sources: Query<'w, 's, (Entity, &'static FlagDeclarations)>,
     evaluations: Query<
         'w,
         's,
@@ -99,24 +140,15 @@ pub(crate) struct Inspection<'w, 's> {
     contexts: Query<'w, 's, &'static Context>,
     providers: Query<'w, 's, &'static Name, With<Provider>>,
     policy: Res<'w, OverridePolicy>,
-    now: Res<'w, crate::runtime::Now>,
-    environments:
-        Query<'w, 's, (Entity, &'static Name, &'static crate::cache::Binding), With<Provider>>,
-    assignments: Query<'w, 's, (&'static ChildOf, &'static crate::flag::Assignment)>,
-    configurations: Query<
-        'w,
-        's,
-        (
-            &'static Name,
-            &'static ChildOf,
-            &'static crate::flag::Configuration,
-        ),
-    >,
+    now: Res<'w, Now>,
+    environments: Query<'w, 's, (Entity, &'static Name, &'static Binding), With<Provider>>,
+    assignments: Query<'w, 's, (&'static ChildOf, &'static Assignment)>,
+    configurations: Query<'w, 's, (&'static Name, &'static ChildOf, &'static Configuration)>,
 }
 
-impl Inspection<'_, '_> {
-    pub(crate) fn generations(&self, environment: &str) -> Vec<AssignmentRow> {
-        let mut rows = std::collections::BTreeMap::<(String, String), AssignmentRow>::new();
+impl FlagInspection<'_, '_> {
+    pub fn generations(&self, environment: &str) -> Vec<AssignmentSummary> {
+        let mut rows = BTreeMap::<(String, String), AssignmentSummary>::new();
         for (provider, name, binding) in &self.environments {
             if name.as_str() != environment {
                 continue;
@@ -127,7 +159,7 @@ impl Inspection<'_, '_> {
                 }
                 let row = rows
                     .entry((assignment.flag.clone(), assignment.generation.clone()))
-                    .or_insert_with(|| AssignmentRow {
+                    .or_insert_with(|| AssignmentSummary {
                         key: assignment.flag.clone(),
                         generation: assignment.generation.clone(),
                         ..Default::default()
@@ -143,14 +175,14 @@ impl Inspection<'_, '_> {
         rows.into_values().collect()
     }
 
-    pub(crate) fn allows_overrides(&self) -> bool {
+    pub fn allows_overrides(&self) -> bool {
         self.policy.allowed
     }
 
-    pub(crate) fn rows(&self, environment: &str) -> Vec<InspectionRow> {
+    pub fn rows(&self, environment: &str) -> Vec<InspectionEntry> {
         let mut rows = Vec::new();
-        for (source, manifest) in &self.sources {
-            for (index, declaration) in manifest.flags.iter().enumerate() {
+        for (source, declarations) in &self.sources {
+            for (index, declaration) in declarations.0.iter().enumerate() {
                 let mut bound = false;
                 for (_, definition, parent, decision, local_override) in &self.evaluations {
                     let Ok(provider) = self.providers.get(parent.parent()) else {
@@ -163,7 +195,7 @@ impl Inspection<'_, '_> {
                         continue;
                     }
                     let context = self.contexts.get(definition.scope).ok();
-                    rows.push(InspectionRow::from((
+                    rows.push(InspectionEntry::from((
                         declaration,
                         context,
                         decision,
@@ -173,18 +205,49 @@ impl Inspection<'_, '_> {
                     bound = true;
                 }
                 if !bound {
-                    rows.push(InspectionRow::from_declaration(declaration))
+                    rows.push(InspectionEntry::from(declaration));
                 }
             }
         }
         rows.sort_by(|left, right| (&left.key, &left.scope).cmp(&(&right.key, &right.scope)));
         rows
     }
+
+    pub fn retire_assignments(
+        &self,
+        key: &str,
+        environment: &str,
+        generation: &str,
+        commands: &mut Commands,
+    ) -> Result<(), OverrideError> {
+        if !self.allows_overrides()
+            || !self.sources.iter().any(|(_, declarations)| {
+                declarations
+                    .0
+                    .iter()
+                    .any(|declaration| declaration.key == key)
+            })
+        {
+            return Err(OverrideError::AssignmentUnavailable);
+        }
+        for (_, provider_env, binding) in &self.environments {
+            if provider_env.as_str() != environment {
+                continue;
+            }
+            commands.write_message(RetireAssignments {
+                store: binding.store,
+                environment: environment.to_string(),
+                flag: key.to_string(),
+                generation: generation.to_string(),
+            });
+        }
+        Ok(())
+    }
 }
 
 #[derive(SystemParam)]
-struct OverrideTargets<'w, 's> {
-    sources: Query<'w, 's, (Entity, &'static FeatureManifest)>,
+pub struct OverrideTargets<'w, 's> {
+    sources: Query<'w, 's, (Entity, &'static FlagDeclarations)>,
     evaluations: Query<
         'w,
         's,
@@ -202,13 +265,13 @@ struct OverrideTargets<'w, 's> {
 }
 
 impl OverrideTargets<'_, '_> {
-    fn resolve(
+    pub fn resolve(
         &self,
         key: &str,
         environment: &str,
         scope: &str,
         generation: u64,
-    ) -> Option<(Entity, &crate::flag::Declaration)> {
+    ) -> Option<(Entity, &Declaration)> {
         if !self.policy.allowed {
             return None;
         }
@@ -229,8 +292,7 @@ impl OverrideTargets<'_, '_> {
             let Ok((_, source)) = self.sources.get(definition.source) else {
                 continue;
             };
-            let Some(declaration) = source.flags.get(definition.index).filter(|d| d.key == key)
-            else {
+            let Some(declaration) = source.0.get(definition.index).filter(|d| d.key == key) else {
                 continue;
             };
             if target.replace((entity, declaration)).is_some() {
@@ -239,109 +301,37 @@ impl OverrideTargets<'_, '_> {
         }
         target
     }
-}
 
-impl InspectionRow {
-    fn from_declaration(declaration: &crate::flag::Declaration) -> Self {
-        Self {
-            key: declaration.key.clone(),
-            value_type: format!("{:?}", declaration.value_type),
-            class: format!("{:?}", declaration.class),
-            owner: declaration.owner.clone(),
-            expiry: declaration.expiry.clone().unwrap_or_default(),
-            lifecycle: format!("{:?}", declaration.lifecycle),
-            default: declaration.default.to_string(),
-            effective: String::new(),
-            source: "Default".into(),
-            reason: "Unbound".into(),
-            ..Default::default()
-        }
+    pub fn apply(
+        &self,
+        key: &str,
+        environment: &str,
+        scope: &str,
+        generation: u64,
+        raw_value: &str,
+        commands: &mut Commands,
+    ) -> Result<(), OverrideError> {
+        let Some((target, declaration)) = self.resolve(key, environment, scope, generation) else {
+            return Err(OverrideError::Unavailable);
+        };
+        let value = Value::try_from((declaration.value_type, raw_value))
+            .map_err(|_| OverrideError::InvalidValue)?;
+        commands.entity(target).insert(DevelopmentOverride(value));
+        Ok(())
     }
-}
 
-fn apply(
-    trigger: On<UiEvent<FeatureOverrideRequest>>,
-    targets: OverrideTargets,
-    mut commands: Commands,
-) {
-    let request = &trigger.event().payload;
-    let Some((target, declaration)) = targets.resolve(
-        &request.key,
-        &request.environment,
-        &request.scope,
-        request.context_generation,
-    ) else {
-        commands
-            .entity(trigger.event().page)
-            .try_insert(OverrideOutcome("features-override-unavailable".into()));
-        return;
-    };
-    let value = match Value::try_from((declaration.value_type, request.value.as_str())) {
-        Ok(value) => value,
-        Err(_) => {
-            commands
-                .entity(trigger.event().page)
-                .try_insert(OverrideOutcome("features-override-invalid".into()));
-            return;
-        }
-    };
-    commands.entity(target).insert(DevelopmentOverride(value));
-    commands
-        .entity(trigger.event().page)
-        .try_insert(OverrideOutcome(String::new()));
-}
-
-fn clear(
-    trigger: On<UiEvent<FeatureOverrideClearRequest>>,
-    targets: OverrideTargets,
-    mut commands: Commands,
-) {
-    let request = &trigger.event().payload;
-    let Some((target, _)) = targets.resolve(
-        &request.key,
-        &request.environment,
-        &request.scope,
-        request.context_generation,
-    ) else {
-        commands
-            .entity(trigger.event().page)
-            .try_insert(OverrideOutcome("features-override-unavailable".into()));
-        return;
-    };
-    commands.entity(target).remove::<DevelopmentOverride>();
-    commands
-        .entity(trigger.event().page)
-        .try_insert(OverrideOutcome(String::new()));
-}
-
-fn retire(
-    trigger: On<UiEvent<FeatureAssignmentRetireRequest>>,
-    inspection: Inspection,
-    mut commands: Commands,
-) {
-    let request = &trigger.event().payload;
-    if !inspection.allows_overrides()
-        || !inspection.sources.iter().any(|(_, manifest)| {
-            manifest
-                .flags
-                .iter()
-                .any(|declaration| declaration.key == request.key)
-        })
-    {
-        commands
-            .entity(trigger.event().page)
-            .try_insert(OverrideOutcome("features-assignment-unavailable".into()));
-        return;
-    }
-    for (_, environment, binding) in &inspection.environments {
-        if environment.as_str() != request.environment {
-            continue;
-        }
-        commands.write_message(crate::cache::RetireAssignments {
-            store: binding.store,
-            environment: request.environment.clone(),
-            flag: request.key.clone(),
-            generation: request.generation.clone(),
-        });
+    pub fn clear(
+        &self,
+        key: &str,
+        environment: &str,
+        scope: &str,
+        generation: u64,
+        commands: &mut Commands,
+    ) -> Result<(), OverrideError> {
+        let Some((target, _)) = self.resolve(key, environment, scope, generation) else {
+            return Err(OverrideError::Unavailable);
+        };
+        commands.entity(target).remove::<DevelopmentOverride>();
+        Ok(())
     }
 }

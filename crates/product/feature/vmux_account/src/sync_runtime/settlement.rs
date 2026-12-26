@@ -5,7 +5,7 @@ use bevy_ecs::prelude::*;
 use bevy_ecs::schedule::common_conditions::not;
 use vmux_ecs::Uuid as Id;
 use vmux_ecs::time::DeadlineReached;
-use vmux_feature::Definition;
+use vmux_flag::Definition;
 use vmux_job::{BlockingTaskFailed, BlockingTaskRunning};
 
 pub(super) use super::settlement_jobs::{
@@ -33,7 +33,7 @@ impl bevy_app::Plugin for SettlementPlugin {
             .add_systems(
                 Update,
                 define
-                    .before(vmux_feature::Set::Accept)
+                    .before(vmux_flag::Set::Accept)
                     .run_if(not(any_with_component::<ProfileSyncFlag>)),
             )
             .add_systems(
@@ -67,8 +67,8 @@ impl bevy_app::Plugin for SettlementPlugin {
 }
 
 fn define(
-    providers: Query<Entity, With<vmux_feature::ReleaseProvider>>,
-    scopes: Query<Entity, With<vmux_feature::InstallationScope>>,
+    providers: Query<Entity, With<vmux_flag::ReleaseProvider>>,
+    scopes: Query<Entity, With<vmux_flag::InstallationScope>>,
     sources: Query<
         (Entity, &vmux_feature::manifest::FeatureManifest),
         With<vmux_feature::manifest::FeatureManifestOwner<crate::Feature>>,
@@ -407,7 +407,7 @@ mod tests {
         TestDriver(&mut app).init_harness(0);
         app.add_plugins((
             vmux_job::JobsPlugin,
-            vmux_feature::FeaturePlugin,
+            vmux_flag::RuntimePlugin,
             crate::AccountPlugin,
             crate::local::LocalPlugin,
             crate::sync_runtime::ProfileSyncPlugin,

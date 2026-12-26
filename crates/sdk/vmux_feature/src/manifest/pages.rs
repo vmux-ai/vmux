@@ -129,7 +129,7 @@ impl Page {
             placement.validate()?;
         }
         if let Some(flag) = &self.flag
-            && !crate::flag::Declaration::is_valid_key(flag)
+            && !vmux_flag::flag::Declaration::is_valid_key(flag)
         {
             return Err(ManifestError::ValidationFailed(format!(
                 "invalid page flag key {flag} for {}",

@@ -204,7 +204,7 @@ impl Tool {
             )));
         }
         if let Some(flag) = &self.flag
-            && !crate::flag::Declaration::is_valid_key(flag)
+            && !vmux_flag::flag::Declaration::is_valid_key(flag)
         {
             return Err(ManifestError::InvalidTool(format!(
                 "invalid tool flag key {flag} for {}",

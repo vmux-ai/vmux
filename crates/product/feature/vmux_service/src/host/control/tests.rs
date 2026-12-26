@@ -38,10 +38,7 @@ impl Fixture {
         let mut app = bevy_app::App::new();
         app.add_plugins((
             (bevy_app::TaskPoolPlugin::default(), bevy_time::TimePlugin),
-            (
-                vmux_feature::FeaturePlugin,
-                vmux_feature::clock::ClockPlugin,
-            ),
+            (vmux_flag::RuntimePlugin, vmux_flag::clock::ClockPlugin),
             super::super::server::ServiceDaemonPlugin,
         ));
         app.world_mut().spawn((
@@ -53,14 +50,14 @@ impl Fixture {
             TrustedDesktop::for_binary(policy_binary).unwrap(),
         ));
         app.world_mut().spawn((
-            vmux_feature::ProviderBundle::new("development"),
+            vmux_flag::ProviderBundle::new("development"),
             ReleaseProvider,
             Endpoint::new("http://127.0.0.1:9/v1/flags/snapshot").unwrap(),
         ));
         app.world_mut().spawn((
             Name::new("Control installation"),
             InstallationScope,
-            vmux_feature::flag::Context::installation(&installation.to_string()),
+            vmux_flag::flag::Context::installation(&installation.to_string()),
         ));
         app.update();
         let requirement = CodeRequirement::for_binary(&binary).unwrap();

@@ -7,7 +7,7 @@ use vmux_api::remote::{Live, Observation as RemoteObservation, RemotePhase};
 use vmux_ecs::channel::{ChannelDrain, ChannelReceived};
 use vmux_ecs::service::{Executor, Register, Remote, Wake};
 use vmux_ecs::{Revision, TokioTask};
-use vmux_feature::flag::Decision;
+use vmux_flag::flag::Decision;
 use vmux_transport::DeviceId;
 
 use crate::AccountRelayCredential;

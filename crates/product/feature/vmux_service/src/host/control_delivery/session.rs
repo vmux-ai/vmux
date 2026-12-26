@@ -4,8 +4,8 @@ use std::time::Duration;
 use uuid::Uuid;
 use vmux_api::control::ControlHello;
 use vmux_ecs::{JobWake, OperationBundle, TaskPoll};
-use vmux_feature::http::Endpoint;
-use vmux_feature::{InstallationScope, ReleaseProvider};
+use vmux_flag::http::Endpoint;
+use vmux_flag::{InstallationScope, ReleaseProvider};
 use vmux_job::BlockingTaskFailed;
 
 use super::jobs::{Connect, ConnectOutcome, Hello, HelloOutcome};
@@ -41,7 +41,7 @@ fn retire(
 fn prepare(
     target: Option<Res<ControlDeliveryTarget>>,
     providers: Query<(Entity, &Name, &Endpoint), With<ReleaseProvider>>,
-    scopes: Query<&vmux_feature::flag::Context, With<InstallationScope>>,
+    scopes: Query<&vmux_flag::flag::Context, With<InstallationScope>>,
     channels: Query<&Binding, With<Channel>>,
     mut commands: Commands,
 ) {
@@ -51,7 +51,7 @@ fn prepare(
     let Ok(context) = scopes.single() else {
         return;
     };
-    if vmux_feature::flag::ValidContext::try_from(context).is_err() {
+    if vmux_flag::flag::ValidContext::try_from(context).is_err() {
         return;
     }
     let Ok(installation) = Uuid::parse_str(&context.subject.key) else {

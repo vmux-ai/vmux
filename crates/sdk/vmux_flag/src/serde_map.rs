@@ -4,10 +4,10 @@ use std::fmt;
 use serde::de::{MapAccess, Visitor};
 use serde::{Deserialize, Deserializer};
 
-pub(crate) struct UniqueMap<K, V>(BTreeMap<K, V>);
+pub struct UniqueMap<K, V>(BTreeMap<K, V>);
 
 impl<K, V> UniqueMap<K, V> {
-    pub(crate) fn deserialize<'de, D>(deserializer: D) -> Result<BTreeMap<K, V>, D::Error>
+    pub fn deserialize<'de, D>(deserializer: D) -> Result<BTreeMap<K, V>, D::Error>
     where
         D: Deserializer<'de>,
         K: Deserialize<'de> + Ord,

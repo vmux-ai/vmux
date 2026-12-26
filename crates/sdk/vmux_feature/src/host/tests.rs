@@ -1,11 +1,11 @@
 use super::*;
-use crate::flag::Value;
 use std::io::{Read, Write};
 use std::sync::mpsc;
 use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 use vmux_api::BinEvent;
 use vmux_ecs::UiEvent;
+use vmux_flag::flag::Value;
 
 struct Server {
     url: String,
@@ -301,7 +301,7 @@ impl Fixture {
         app.add_plugins((
             vmux_ecs::UiIpcPlugin,
             vmux_job::JobsPlugin,
-            crate::FeaturePlugin,
+            vmux_flag::RuntimePlugin,
             FeatureHostPlugin,
         ));
         let endpoint = Endpoint::new(
@@ -314,7 +314,11 @@ impl Fixture {
         .unwrap();
         let owner = app
             .world_mut()
-            .spawn((Name::new("development"), crate::Provider, endpoint.clone()))
+            .spawn((
+                Name::new("development"),
+                vmux_flag::Provider,
+                endpoint.clone(),
+            ))
             .id();
         let page = app
             .world_mut()
@@ -427,9 +431,9 @@ fn inspector_includes_published_and_declared_flags_without_staging_defaults() {
     let scope = fixture
         .app
         .world_mut()
-        .spawn(crate::flag::Context::installation("inspection-fixture"))
+        .spawn(vmux_flag::flag::Context::installation("inspection-fixture"))
         .id();
-    fixture.app.world_mut().spawn(crate::Definition::bundle(
+    fixture.app.world_mut().spawn(vmux_flag::Definition::bundle(
         fixture.endpoint,
         source,
         0,
@@ -765,7 +769,7 @@ fn the_assignments_navigation_intent_selects_its_page_surface() {
     app.add_plugins((
         vmux_ecs::UiIpcPlugin,
         vmux_job::JobsPlugin,
-        crate::FeaturePlugin,
+        vmux_flag::RuntimePlugin,
         FeatureHostPlugin,
     ));
     let page = app.world_mut().spawn(Selection::default()).id();

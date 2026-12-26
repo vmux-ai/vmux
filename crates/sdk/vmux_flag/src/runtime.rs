@@ -9,12 +9,11 @@ use crate::flag::{
     Configuration, Context, ContextFailure, Decision, Declaration, Details, OfflinePolicy,
     Retention, Snapshot, Source, Value,
 };
-use crate::manifest::FeatureManifest;
 use crate::snapshot::Document;
 
-pub struct FeaturePlugin;
+pub struct RuntimePlugin;
 
-impl bevy_app::Plugin for FeaturePlugin {
+impl bevy_app::Plugin for RuntimePlugin {
     fn build(&self, app: &mut App) {
         app.init_resource::<Now>()
             .init_resource::<OverridePolicy>()
@@ -81,6 +80,10 @@ impl ProviderBundle {
         }
     }
 }
+
+#[derive(Component, Clone, Debug, Default, PartialEq)]
+#[component(immutable)]
+pub struct FlagDeclarations(pub Vec<Declaration>);
 
 #[derive(Component)]
 #[component(immutable)]
@@ -200,7 +203,7 @@ pub(crate) struct Lease {
 struct Published;
 
 #[derive(Resource, Default)]
-pub(crate) struct Now(pub(crate) u64);
+pub struct Now(pub u64);
 
 fn advance(mut ticks: MessageReader<Tick>, mut now: ResMut<Now>) {
     for tick in ticks.read() {
@@ -396,7 +399,7 @@ fn evaluate(
 
 #[derive(SystemParam)]
 pub(crate) struct Bindings<'w, 's> {
-    sources: Query<'w, 's, &'static FeatureManifest>,
+    sources: Query<'w, 's, &'static FlagDeclarations>,
     contexts: Query<'w, 's, &'static Context>,
     failures: Query<'w, 's, &'static ContextFailure>,
 }
@@ -411,7 +414,7 @@ impl Bindings<'_, '_> {
             .get(definition.source)
             .map_err(|_| EvaluationFailure("flag declaration source is missing".into()))?;
         let declaration = source
-            .flags
+            .0
             .get(definition.index)
             .ok_or_else(|| EvaluationFailure("flag declaration is missing".into()))?;
         let context = self.contexts.get(definition.scope).map_err(|_| {

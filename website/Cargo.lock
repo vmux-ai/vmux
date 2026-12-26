@@ -4574,12 +4574,10 @@ version = "0.0.35"
 dependencies = [
  "bevy_app",
  "bevy_ecs",
- "chrono",
  "ron",
  "semver",
  "serde",
  "serde_json",
- "sha2",
  "vmux_api",
  "vmux_ecs",
  "vmux_flag",
@@ -4592,7 +4590,10 @@ version = "0.0.35"
 dependencies = [
  "bevy_app",
  "bevy_ecs",
+ "chrono",
+ "semver",
  "serde",
+ "serde_json",
  "sha2",
  "vmux_ecs",
 ]

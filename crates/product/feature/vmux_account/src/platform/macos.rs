@@ -10,9 +10,9 @@ use bevy_app::{App, Plugin, Startup};
 #[cfg(feature = "feature-flags")]
 use bevy_ecs::prelude::*;
 #[cfg(feature = "feature-flags")]
-use vmux_feature::Provider;
+use vmux_flag::Provider;
 #[cfg(feature = "feature-flags")]
-use vmux_feature::http::Endpoint;
+use vmux_flag::http::Endpoint;
 #[cfg(feature = "cloud")]
 use zeroize::Zeroizing;
 
@@ -98,7 +98,7 @@ fn configure_endpoints(
         }
         None => {
             commands.spawn((
-                vmux_feature::ProviderBundle::new("production"),
+                vmux_flag::ProviderBundle::new("production"),
                 public,
                 snapshot,
             ));
@@ -144,7 +144,7 @@ fn configure_endpoints(
         return;
     }
     commands.spawn((
-        vmux_feature::ProviderBundle::new(&environment),
+        vmux_flag::ProviderBundle::new(&environment),
         endpoint,
         snapshot,
     ));
