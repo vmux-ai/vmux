@@ -1,0 +1,14 @@
+#![enable(implicit_some)]
+(
+    id: "empty-state",
+    title: "EmptyState",
+    category: "gallery-category-feedback",
+    components: ["EmptyState", "SkeletonRows"],
+    controls: ["disabled", "checked"],
+    defaults: (),
+    presets: [
+        (name: "Default", args: ()),
+        (name: "Running", args: (checked: true)),
+        (name: "Disabled", args: (disabled: true)),
+    ],
+)

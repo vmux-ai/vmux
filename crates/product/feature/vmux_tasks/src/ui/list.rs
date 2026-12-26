@@ -1,13 +1,14 @@
 use std::collections::BTreeMap;
 
 use dioxus::prelude::*;
+use vmux_ui::components::empty_state::EmptyState;
 use vmux_ui::hooks::send;
 use vmux_ui::i18n::translate;
 use vmux_ui::icon::{LineIcon, LineIconView};
 
 use crate::{
-    TaskItem, TasksDeleteRequest, TasksLaunchSessionRequest, TasksSelectRequest,
-    TasksUpdatePriorityRequest, TasksUpdateStatusRequest,
+    TaskItem, TasksDeleteRequest, TasksFormOpenRequest, TasksLaunchSessionRequest,
+    TasksSelectRequest, TasksUpdatePriorityRequest, TasksUpdateStatusRequest,
 };
 
 #[component]
@@ -18,8 +19,14 @@ pub(super) fn TasksListView(
 ) -> Element {
     if tasks.is_empty() {
         return rsx! {
-            div { class: "flex min-h-0 flex-1 items-center justify-center p-8 text-sm text-muted-foreground",
-                {translate("tasks-empty")}
+            EmptyState {
+                icon: Some(LineIcon::Inbox),
+                title: translate("tasks-empty"),
+                action_label: Some(translate("tasks-new")),
+                on_action: move |_| {
+                    let _ = send(&TasksFormOpenRequest);
+                },
+                class: "min-h-0 flex-1".to_string(),
             }
         };
     }

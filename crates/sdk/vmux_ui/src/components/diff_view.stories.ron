@@ -1,0 +1,14 @@
+#![enable(implicit_some)]
+(
+    id: "diff-view",
+    title: "DiffView",
+    category: "gallery-category-composition",
+    components: ["DiffView"],
+    controls: ["disabled", "checked"],
+    defaults: (),
+    presets: [
+        (name: "Default", args: ()),
+        (name: "Running", args: (checked: true)),
+        (name: "Disabled", args: (disabled: true)),
+    ],
+)

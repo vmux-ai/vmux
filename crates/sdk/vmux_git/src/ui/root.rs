@@ -2,6 +2,7 @@
 
 use dioxus::prelude::*;
 use vmux_api::input::KeyContextRequest;
+use vmux_ui::components::error_boundary::PaneErrorBoundary;
 use vmux_ui::dom::DomSelection;
 use vmux_ui::hooks::{Unclaimed, send, use_key_claim, use_theme, use_ui_state};
 use vmux_ui::i18n::translate;
@@ -84,10 +85,14 @@ pub fn Page() -> Element {
                     (stroke.mods.super_key || stroke.mods.alt) && !claimed
                 });
             },
-            if repository_loaded() {
-                GitDashboard {}
-            } else {
-                EmptyRepository {}
+            PaneErrorBoundary {
+                title: translate("git-title"),
+                class: "flex-1".to_string(),
+                if repository_loaded() {
+                    GitDashboard {}
+                } else {
+                    EmptyRepository {}
+                }
             }
             if branch_prompt_visible() {
                 BranchPromptDialog {}

@@ -8,7 +8,9 @@ use vmux_api::annotation::{
 use vmux_api::command_bar::OpenRequest;
 use vmux_ui::components::badge::Badge;
 use vmux_ui::components::button::{Button, ButtonSize, ButtonVariant};
+use vmux_ui::components::empty_state::EmptyState;
 use vmux_ui::components::input::{Input, InputSize};
+use vmux_ui::components::notice_banner::{NoticeBanner, NoticeTone};
 use vmux_ui::components::textarea::Textarea;
 use vmux_ui::hooks::{send, use_ui_state};
 use vmux_ui::i18n::translate;
@@ -279,8 +281,10 @@ pub(super) fn GitReviewDrawer(repo_root: String, default_path: String) -> Elemen
             }
             div { class: "min-h-0 flex-1 overflow-y-auto p-3",
                 if pending_total == 0 && state.remote_comments.is_empty() {
-                    div { class: "py-4 text-center text-xs text-muted-foreground",
-                        {translate("git-review-empty")}
+                    EmptyState {
+                        icon: Some(LineIcon::GitPullRequest),
+                        title: translate("git-review-empty"),
+                        class: "py-6".to_string(),
                     }
                 } else {
                     div { class: "flex flex-col gap-2",
@@ -372,9 +376,17 @@ pub(super) fn GitReviewDrawer(repo_root: String, default_path: String) -> Elemen
                     oninput: move |event: FormEvent| summary_input.set(event.value()),
                 }
                 if !state.error.is_empty() {
-                    div { class: "text-xs text-destructive", "{state.error}" }
+                    NoticeBanner {
+                        tone: NoticeTone::Error,
+                        title: state.error.clone(),
+                        compact: true,
+                    }
                 } else if !state.status.is_empty() {
-                    div { class: "text-xs text-success", "{state.status}" }
+                    NoticeBanner {
+                        tone: NoticeTone::Success,
+                        title: state.status.clone(),
+                        compact: true,
+                    }
                 }
                 div { class: "flex items-center gap-1.5",
                     if !diff_annotation_ids.is_empty() {

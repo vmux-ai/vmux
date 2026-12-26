@@ -4,7 +4,7 @@ use crate::{
 use dioxus::prelude::*;
 use vmux_ui::components::badge::Badge;
 use vmux_ui::components::data_table::{
-    DataTable, DataTableColumn, DataTableRow, SortDirection, SortSpec,
+    DataTable, DataTableAlign, DataTableColumn, DataTableRow, SortDirection, SortSpec,
 };
 use vmux_ui::components::pagination::{InfiniteSentinel, Pagination};
 use vmux_ui::components::tree_view::{FlatTreeRow, VirtualTree};
@@ -59,8 +59,14 @@ pub(crate) fn CollectionPreview(state: GalleryUiState) -> Element {
             .width("w-40 shrink-0"),
         DataTableColumn::new("version", "Version")
             .sortable()
+            .align(DataTableAlign::Right)
             .width("w-24 shrink-0"),
     ];
+    let hidden_columns = if state.choice == "three" {
+        vec!["license".to_string()]
+    } else {
+        Vec::new()
+    };
 
     rsx! {
         fieldset { disabled: state.disabled, class: "mx-auto w-full max-w-3xl space-y-6",
@@ -82,6 +88,13 @@ pub(crate) fn CollectionPreview(state: GalleryUiState) -> Element {
                             });
                         },
                         filter: state.text.clone(),
+                        hidden_columns,
+                        on_toggle_column: move |column_id: String| {
+                            let _ = send(&GalleryClickRequest {
+                                revision,
+                                label: format!("DataTable.column:{column_id}"),
+                            });
+                        },
                         selected_ids,
                         loading: state.checked,
                         has_more: true,
@@ -90,6 +103,12 @@ pub(crate) fn CollectionPreview(state: GalleryUiState) -> Element {
                             let _ = send(&GalleryClickRequest {
                                 revision,
                                 label: format!("DataTable.select:{id}"),
+                            });
+                        },
+                        on_toggle_all: move |selected: bool| {
+                            let _ = send(&GalleryClickRequest {
+                                revision,
+                                label: format!("DataTable.select_all:{selected}"),
                             });
                         },
                         on_row_click: move |id| {
@@ -414,5 +433,20 @@ mod tests {
         assert!(html.contains("aria-rowcount=\"200\""), "{html}");
         assert!(html.contains("aria-colcount=\"40\""), "{html}");
         assert!(!html.contains("Loading"), "{html}");
+    }
+
+    #[test]
+    fn data_table_gallery_story_renders_sortable_selectable_table() {
+        let state = GalleryUiState {
+            story: Story::DataTable,
+            choice: "two".into(),
+            ..Default::default()
+        };
+        let mut dom =
+            VirtualDom::new_with_props(CollectionPreview, CollectionPreviewProps { state });
+        dom.rebuild_in_place();
+        let html = dioxus_ssr::render(&dom);
+        assert!(html.contains("data-vmux-data-table"), "{html}");
+        assert!(html.contains("vmux_crate_000"), "{html}");
     }
 }

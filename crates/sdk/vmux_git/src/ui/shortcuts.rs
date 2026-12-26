@@ -1,6 +1,7 @@
 #![allow(non_snake_case)]
 
 use dioxus::prelude::*;
+use vmux_ui::components::a11y::FocusTrap;
 use vmux_ui::components::kbd::Kbd;
 use vmux_ui::hooks::send;
 use vmux_ui::i18n::translate;
@@ -15,9 +16,18 @@ pub(super) fn GitShortcutHelp() -> Element {
             onclick: move |_| {
                 let _ = send(&GitShortcutHelpRequest { visible: false });
             },
-            div {
-                class: "max-h-[min(42rem,calc(100vh-2rem))] w-full max-w-2xl overflow-y-auto rounded-2xl border border-foreground/10 bg-card p-4 shadow-2xl sm:p-5",
-                onclick: move |event| event.stop_propagation(),
+            FocusTrap {
+                active: true,
+                role: Some("dialog".to_string()),
+                aria_label: Some(translate("git-shortcut-title")),
+                aria_modal: Some(true),
+                class: "w-full max-w-2xl".to_string(),
+                on_escape: move |_| {
+                    let _ = send(&GitShortcutHelpRequest { visible: false });
+                },
+                div {
+                    class: "max-h-[min(42rem,calc(100vh-2rem))] w-full overflow-y-auto rounded-2xl border border-foreground/10 bg-card p-4 shadow-2xl sm:p-5",
+                    onclick: move |event| event.stop_propagation(),
                 div { class: "flex items-center justify-between gap-3",
                     div {
                         h2 { class: "text-base font-semibold", {translate("git-shortcut-title")} }
@@ -89,6 +99,7 @@ pub(super) fn GitShortcutHelp() -> Element {
                             ("d".to_string(), translate("git-stash-drop")),
                         ],
                     }
+                }
                 }
             }
         }

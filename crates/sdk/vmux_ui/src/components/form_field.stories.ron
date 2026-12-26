@@ -1,0 +1,14 @@
+#![enable(implicit_some)]
+(
+    id: "form-section",
+    title: "FormSection",
+    category: "gallery-category-forms",
+    components: ["FormSection", "FormField", "FormValidationSummary", "FormActions", "FormFooter"],
+    controls: ["disabled", "checked", "text"],
+    defaults: (),
+    presets: [
+        (name: "Default", args: ()),
+        (name: "Running", args: (checked: true, text: "workspace-prod")),
+        (name: "Disabled", args: (disabled: true)),
+    ],
+)

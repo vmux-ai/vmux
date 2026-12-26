@@ -1,6 +1,7 @@
 #![allow(non_snake_case)]
 
 use dioxus::prelude::*;
+use vmux_ui::components::empty_state::EmptyState;
 use vmux_ui::components::error_state::ErrorState;
 use vmux_ui::file_icon::TypeIcon;
 use vmux_ui::hooks::send;
@@ -212,7 +213,11 @@ fn RevisionDiffCard(
                     visible: true,
                 }
             } else {
-                div { class: "flex min-h-64 flex-1 items-center justify-center p-6 text-center text-sm text-muted-foreground", "{empty}" }
+                EmptyState {
+                    icon: Some(icon),
+                    title: empty,
+                    class: "min-h-64 flex-1".to_string(),
+                }
             }
         }
     }
@@ -240,8 +245,10 @@ pub(super) fn DiffCard(
             }
             }
             if selected_abs_path().is_empty() {
-                div { class: "flex min-h-64 flex-1 items-center justify-center p-6 text-center text-sm text-muted-foreground",
-                    {translate("git-select-file")}
+                EmptyState {
+                    icon: Some(LineIcon::File),
+                    title: translate("git-select-file"),
+                    class: "min-h-64 flex-1".to_string(),
                 }
             } else {
                 DiffView { repo_root, path: selected_abs_path, path_bytes: selected_path_bytes(), identity: selected_path(), viewport: diff_viewport, display_rows: diff_rows, rows_from, loading, visible: true, reveal_path: None }

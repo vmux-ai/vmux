@@ -2,6 +2,7 @@
 
 use dioxus::prelude::*;
 use vmux_ui::components::button::{Button, ButtonSize, ButtonVariant};
+use vmux_ui::components::empty_state::EmptyState;
 use vmux_ui::components::virtual_list::{VirtualList, VirtualListRow};
 use vmux_ui::hooks::send;
 use vmux_ui::i18n::translate;
@@ -31,7 +32,11 @@ pub(super) fn HistoryCard(
     let pinned_indices = selected_index.into_iter().collect::<Vec<_>>();
     let empty = (!progress.loading && !progress.failed).then(|| {
         rsx! {
-            div { class: "flex h-full min-h-32 items-center justify-center p-4 text-center text-xs text-muted-foreground", {translate("git-no-commits")} }
+            EmptyState {
+                icon: Some(LineIcon::GitCommit),
+                title: translate("git-no-commits"),
+                class: "h-full min-h-32 py-6".to_string(),
+            }
         }
     });
     let footer = progress.failed.then(|| {

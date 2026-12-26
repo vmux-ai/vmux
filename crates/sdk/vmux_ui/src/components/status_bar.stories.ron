@@ -1,0 +1,14 @@
+#![enable(implicit_some)]
+(
+    id: "status-bar",
+    title: "StatusBar",
+    category: "gallery-category-navigation",
+    components: ["StatusBar", "StatusBarSection", "StatusBarItem"],
+    controls: ["disabled", "checked"],
+    defaults: (),
+    presets: [
+        (name: "Default", args: ()),
+        (name: "Running", args: (checked: true)),
+        (name: "Disabled", args: (disabled: true)),
+    ],
+)

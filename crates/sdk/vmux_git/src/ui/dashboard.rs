@@ -13,7 +13,7 @@ use super::history::{HistoryCard, StashCard};
 use super::review::{GitReviewDrawer, GitReviewToggleButton};
 use super::shortcuts::GitShortcutHelp;
 use super::state::GitPageState;
-use super::status::RepositoryHeader;
+use super::status::{RepositoryHeader, RepositoryStatusBar};
 use crate::event::{GitBranchFileEntry, GitRepositorySnapshot};
 use crate::state::{GitCatalogProgress, GitOperationEligibility, GitPanel};
 
@@ -85,8 +85,41 @@ pub(super) fn GitDashboard() -> Element {
                     }
                 }
             }
+            GitStatusBar {}
         }
         GitShortcutOverlay {}
+    }
+}
+
+#[component]
+fn GitStatusBar() -> Element {
+    let state = use_context::<GitPageState>();
+    let snapshot = state.snapshot;
+    let controller = state.controller;
+    let status = use_memo(move || {
+        let snapshot = snapshot.read();
+        let controller = controller.read();
+        snapshot.repository.as_ref().map(|repo| {
+            (
+                repo.branch.clone(),
+                repo.files.len(),
+                repo.ahead,
+                repo.behind,
+                controller.focused_panel,
+            )
+        })
+    });
+    let Some((branch, changed_files, ahead, behind, focused_panel)) = status() else {
+        return rsx! {};
+    };
+    rsx! {
+        RepositoryStatusBar {
+            branch,
+            changed_files,
+            ahead,
+            behind,
+            focused_panel,
+        }
     }
 }
 

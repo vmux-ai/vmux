@@ -1,13 +1,15 @@
 #![allow(non_snake_case)]
 
 use dioxus::prelude::*;
-use vmux_ui::components::button::{Button, ButtonSize, ButtonVariant};
-use vmux_ui::components::dialog::{ConfirmDialog, PromptDialog};
+use vmux_ui::components::confirm_dialog::ConfirmDialog;
+use vmux_ui::components::dialog::PromptDialog;
+use vmux_ui::components::empty_state::EmptyState;
 use vmux_ui::components::error_state::ErrorState;
 use vmux_ui::components::manager::ManagerSearch;
 use vmux_ui::components::tree_row::FileTree;
 use vmux_ui::hooks::send;
 use vmux_ui::i18n::translate;
+use vmux_ui::icon::LineIcon;
 
 use crate::event::{
     GitBranchDraftRequest, GitBranchFileEntry, GitBranchFilesNextRequest,
@@ -100,19 +102,16 @@ pub(super) fn BranchesCard(
         })
     } else if !files_loading {
         Some(rsx! {
-            div { class: "flex flex-col items-center",
-                div { class: "flex min-h-24 items-center justify-center px-3 text-center text-xs text-muted-foreground", {translate("git-no-changes")} }
-                if files_has_more {
-                    Button {
-                        variant: ButtonVariant::Ghost,
-                        size: ButtonSize::Xs,
-                        class: "w-full".to_string(),
-                        onclick: move |_| {
-                            let _ = send(&GitBranchFilesNextRequest);
-                        },
-                        {translate("common-expand")}
-                    }
-                }
+            EmptyState {
+                icon: Some(LineIcon::GitBranch),
+                title: translate("git-no-changes"),
+                action_label: files_has_more.then(|| translate("common-expand")),
+                on_action: files_has_more.then(|| {
+                    EventHandler::new(move |_| {
+                        let _ = send(&GitBranchFilesNextRequest);
+                    })
+                }),
+                class: "min-h-24 py-6".to_string(),
             }
         })
     } else {
