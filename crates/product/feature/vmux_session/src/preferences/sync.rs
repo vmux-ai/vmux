@@ -153,13 +153,9 @@ fn write(
         if file.pending.is_some() || !file.retry_allowed || revision.0 == saved.0 {
             continue;
         }
-        let update = match super::codec::SectionUpdate::capture(&preferences, entity, *kind) {
-            Ok(update) => update,
-            Err(error) => {
-                file.retry_allowed = false;
-                tracing::warn!("preference snapshot encoding failed: {error}");
-                continue;
-            }
+        let update = match *kind {
+            Kind::Models => super::codec::SectionUpdate::from(preferences.file_models(entity)),
+            Kind::Modes => super::codec::SectionUpdate::from(preferences.file_modes(entity)),
         };
         let operation = commands
             .spawn((
@@ -425,12 +421,9 @@ fn write_exit(
     if revision.0 == saved.0 {
         return;
     }
-    let update = match super::codec::SectionUpdate::capture(&preferences, request.file, *kind) {
-        Ok(update) => update,
-        Err(error) => {
-            tracing::warn!("preference exit encoding failed: {error}");
-            return;
-        }
+    let update = match *kind {
+        Kind::Models => super::codec::SectionUpdate::from(preferences.file_models(request.file)),
+        Kind::Modes => super::codec::SectionUpdate::from(preferences.file_modes(request.file)),
     };
     match FileJob::write(path, *kind, update).execute_until(request.deadline) {
         Ok(Content::Written) => {

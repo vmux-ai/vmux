@@ -201,6 +201,34 @@ impl AgentPreferences<'_, '_> {
         AgentPreferenceCatalog(self).mode_catalogs()
     }
 
+    pub fn file_models(&self, file: Entity) -> Vec<AgentModels> {
+        let catalog = AgentPreferenceCatalog(self);
+        let mut rows = Vec::new();
+        for (entity, agent, selected, url) in catalog.records(file) {
+            rows.push(AgentModels {
+                agent_key: agent.0.clone(),
+                url: url.0.clone(),
+                selected: selected.0.clone(),
+                models: catalog.model_options(entity),
+            });
+        }
+        rows
+    }
+
+    pub fn file_modes(&self, file: Entity) -> Vec<AgentModes> {
+        let catalog = AgentPreferenceCatalog(self);
+        let mut rows = Vec::new();
+        for (entity, agent, selected, url) in catalog.records(file) {
+            rows.push(AgentModes {
+                agent_key: agent.0.clone(),
+                url: url.0.clone(),
+                selected: selected.0.clone(),
+                modes: catalog.mode_options(entity),
+            });
+        }
+        rows
+    }
+
     fn selected(&self, kind: Kind, agent: &str) -> Option<&str> {
         let file = self.file(kind)?;
         if !self.ready(kind) {
@@ -215,13 +243,10 @@ impl AgentPreferences<'_, '_> {
     }
 }
 
-pub struct AgentPreferenceCatalog<'a, 'w, 's>(pub &'a AgentPreferences<'w, 's>);
+struct AgentPreferenceCatalog<'a, 'w, 's>(&'a AgentPreferences<'w, 's>);
 
 impl<'a> AgentPreferenceCatalog<'a, '_, '_> {
-    pub fn records(
-        &self,
-        file: Entity,
-    ) -> Vec<(Entity, &'a AgentId, &'a Selection, &'a SourceUrl)> {
+    fn records(&self, file: Entity) -> Vec<(Entity, &'a AgentId, &'a Selection, &'a SourceUrl)> {
         let mut records = Vec::new();
         for (entity, parent, agent, selected, url) in &self.0.entries {
             if parent.parent() == file {
@@ -242,7 +267,7 @@ impl<'a> AgentPreferenceCatalog<'a, '_, '_> {
         ordered.into_iter().map(|(_, entity)| entity).collect()
     }
 
-    pub fn model_options(&self, entity: Entity) -> Vec<ModelOptionEntry> {
+    fn model_options(&self, entity: Entity) -> Vec<ModelOptionEntry> {
         let mut result = Vec::new();
         for option in self.options(entity) {
             let Ok((_, _, id, name, description, _, _)) = self.0.options.get(option) else {
@@ -257,7 +282,7 @@ impl<'a> AgentPreferenceCatalog<'a, '_, '_> {
         result
     }
 
-    pub fn mode_options(&self, entity: Entity) -> Vec<AcpModeOption> {
+    fn mode_options(&self, entity: Entity) -> Vec<AcpModeOption> {
         let mut result = Vec::new();
         for option in self.options(entity) {
             let Ok((_, _, id, name, description, _, described)) = self.0.options.get(option) else {
@@ -272,7 +297,7 @@ impl<'a> AgentPreferenceCatalog<'a, '_, '_> {
         result
     }
 
-    pub fn model_catalogs(&self) -> Vec<AgentModels> {
+    fn model_catalogs(&self) -> Vec<AgentModels> {
         let Some(file) = self.0.file(Kind::Models) else {
             return Vec::new();
         };
@@ -293,7 +318,7 @@ impl<'a> AgentPreferenceCatalog<'a, '_, '_> {
         result
     }
 
-    pub fn mode_catalogs(&self) -> Vec<AgentModes> {
+    fn mode_catalogs(&self) -> Vec<AgentModes> {
         let Some(file) = self.0.file(Kind::Modes) else {
             return Vec::new();
         };

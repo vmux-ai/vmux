@@ -1,13 +1,11 @@
 use bevy_app::{App, Plugin as BevyPlugin, Startup, Update};
 use bevy_ecs::prelude::*;
-pub use vmux_ecs::session::preferences::{
-    AgentPreferenceCatalog, AgentPreferences, ModelSelectionSet, ProfileSet,
-};
+pub use vmux_ecs::session::preferences::{AgentPreferences, ModelSelectionSet, ProfileSet};
 use vmux_ecs::{Active, BaseRevision, Cwd, Order, Revision, SessionSet};
 
 use apply::ApplyPlugin;
 pub(crate) use codec::Content;
-pub(crate) use state::{Drain, File, FilePath, Loaded, Queued, Ready, Root, Selection, SourceUrl};
+pub(crate) use state::{Drain, File, FilePath, Loaded, Queued, Ready, Root};
 pub use state::{
     Kind, ProfileRequested, RememberMode, RememberModel, RememberModels, RememberModes,
     RetryPreferences,
