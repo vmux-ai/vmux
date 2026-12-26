@@ -41,7 +41,7 @@ impl NewWindowWorkspace {
     }
 }
 
-struct WindowShellChromeSpawn {
+struct WindowShellFrameSpawn {
     window_entity: Entity,
     root: Entity,
     main_column: Entity,
@@ -52,7 +52,7 @@ struct WindowShellChromeSpawn {
     pad_bottom: f32,
 }
 
-impl Command for WindowShellChromeSpawn {
+impl Command for WindowShellFrameSpawn {
     type Out = ();
 
     fn apply(self, world: &mut World) {
@@ -253,7 +253,7 @@ fn setup(
                 ChildOf(main_column),
             ))
             .id();
-        commands.queue(WindowShellChromeSpawn {
+        commands.queue(WindowShellFrameSpawn {
             window_entity,
             root,
             main_column,
