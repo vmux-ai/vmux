@@ -1,14 +1,13 @@
-#![allow(non_snake_case)]
-
 use crate::event::{
     HistoryClearAllRequest, HistoryClearConfirmRequest, HistoryDeleteRequest, HistoryEntry,
     HistoryLoadMoreRequest, HistoryOpenRequest, HistoryQueryRequest, HistorySelectRequest,
 };
 use crate::state::HistoryUiState;
 use dioxus::prelude::*;
+use vmux_ui::components::button::{Button, ButtonSize, ButtonVariant};
+use vmux_ui::components::collection_toolbar::CollectionToolbar;
 use vmux_ui::components::dialog::ConfirmDialog;
 use vmux_ui::components::page::{PageContent, PageShell};
-use vmux_ui::components::page_address::{PageToolbar, ToolbarControl};
 use vmux_ui::components::tooltip::Tooltip;
 use vmux_ui::components::virtual_list::{VirtualList, VirtualListRow, VirtualScrollAlign};
 use vmux_ui::favicon::Favicon;
@@ -34,19 +33,15 @@ pub fn Page() -> Element {
     let snapshot = state();
     let query = snapshot.query.clone();
     let entry_count = snapshot.entries.len();
+    let total_count = (snapshot.total_count as usize).max(entry_count);
     let clear_confirm_open = snapshot.clear_confirm_open;
 
     rsx! {
         PageShell {
-            PageToolbar {
-                controls: vec![
-                    ToolbarControl::search(query, translate("history-search"), move |query| {
-                        let _ = send(&HistoryQueryRequest { query });
-                    }),
-                    ToolbarControl::button(translate("history-clear-all"), move |_| {
-                        let _ = send(&HistoryClearConfirmRequest { open: true });
-                    }).icon(LineIcon::Trash).disabled(entry_count == 0),
-                ],
+            HistoryToolbar {
+                query,
+                visible_count: entry_count,
+                total_count,
             }
             PageContent {
                 HistoryVirtualList {
@@ -68,6 +63,36 @@ pub fn Page() -> Element {
             on_dismiss: move |_| {
                 let _ = send(&HistoryClearConfirmRequest { open: false });
             },
+        }
+    }
+}
+
+#[component]
+fn HistoryToolbar(query: String, visible_count: usize, total_count: usize) -> Element {
+    let trailing = rsx! {
+        Button {
+            variant: ButtonVariant::Secondary,
+            size: ButtonSize::Xs,
+            disabled: visible_count == 0,
+            onclick: move |_| {
+                let _ = send(&HistoryClearConfirmRequest { open: true });
+            },
+            LineIconView { icon: LineIcon::Trash, class: "size-3.5".to_string() }
+            {translate("history-clear-all")}
+        }
+    };
+
+    rsx! {
+        CollectionToolbar {
+            toolbar_label: translate("history-title"),
+            search_query: query,
+            search_placeholder: translate("history-search"),
+            on_search_change: move |query| {
+                let _ = send(&HistoryQueryRequest { query });
+            },
+            visible_count: Some(visible_count),
+            total_count: Some(total_count),
+            trailing: Some(trailing),
         }
     }
 }
@@ -443,5 +468,23 @@ mod tests {
         assert!(html.contains("Page #5000"), "{html}");
         assert!(html.contains("data-vmux-virtual-skeleton"), "{html}");
         assert!(!html.contains("Loading"), "{html}");
+    }
+
+    #[test]
+    fn history_toolbar_renders_collection_toolbar_counts_and_clear_action() {
+        let mut dom = VirtualDom::new_with_props(
+            HistoryToolbar,
+            HistoryToolbarProps {
+                query: "bevy".into(),
+                visible_count: 12,
+                total_count: 48,
+            },
+        );
+        dom.rebuild_in_place();
+        let html = dioxus_ssr::render(&dom);
+        assert!(html.contains("data-vmux-collection-toolbar"), "{html}");
+        assert!(html.contains("role=\"toolbar\""), "{html}");
+        assert!(html.contains("12 / 48"), "{html}");
+        assert!(html.contains("data-vmux-collection-search-clear"), "{html}");
     }
 }

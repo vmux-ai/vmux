@@ -11,8 +11,10 @@ use crate::{
     InspectorSelectEntityRequest, InspectorSelectPluginRequest, InspectorSelectResourceRequest,
     InspectorSelectRuntimeRequest, InspectorSelectSectionRequest, InspectorSelectTraceRequest,
     InspectorSelectViewRequest, InspectorSnapshotCaptureRequest, InspectorSnapshotDeleteRequest,
-    InspectorSnapshotDiffRequest, InspectorSnapshotPinRequest, InspectorTraceClearRequest,
-    InspectorTraceFilterRequest, InspectorTraceLoadMoreRequest, InspectorTraceToggleRequest,
+    InspectorSnapshotDiffRequest, InspectorSnapshotPinRequest, InspectorToggleSidebarRequest,
+    InspectorTraceClearRequest, InspectorTraceFilterRequest, InspectorTraceLoadMoreRequest,
+    InspectorTraceStreamFollowRequest, InspectorTraceStreamLevelRequest,
+    InspectorTraceStreamModeRequest, InspectorTraceToggleRequest,
 };
 #[cfg(debug_assertions)]
 use crate::{
@@ -71,6 +73,12 @@ impl Plugin for InspectorPlugin {
                 InspectorTraceLoadMoreRequest,
                 InspectorEntitiesLoadMoreRequest,
                 InspectorLoadSnapshotFileRequest,
+            )>::default(),
+            UiIpcEventPlugin::<(
+                InspectorToggleSidebarRequest,
+                InspectorTraceStreamModeRequest,
+                InspectorTraceStreamFollowRequest,
+                InspectorTraceStreamLevelRequest,
             )>::default(),
             session::SessionPlugin,
             trace::TraceHostPlugin,

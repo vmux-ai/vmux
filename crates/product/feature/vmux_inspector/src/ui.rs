@@ -1,13 +1,12 @@
-#![allow(non_snake_case)]
-
 use dioxus::prelude::component;
 use dioxus::prelude::*;
 use vmux_api::inspect::{ConnectionStatus, EcsSection, InspectorView};
 use vmux_ui::components::badge::Badge;
 use vmux_ui::components::button::{Button, ButtonSize, ButtonVariant};
 use vmux_ui::components::manager::{
-    ManagerPage, ManagerSearch, ManagerSearchRow, ManagerSidebarItem, WorkspaceLayout,
+    ManagerPage, ManagerSearch, ManagerSearchRow, ManagerSidebarItem,
 };
+use vmux_ui::components::master_detail_shell::MasterDetailShell;
 use vmux_ui::components::page::PageContent;
 use vmux_ui::components::page_address::PageBreadcrumbs;
 use vmux_ui::components::segmented_control::{SegmentedControl, SegmentedControlItem};
@@ -18,7 +17,8 @@ use vmux_ui::icon::{LineIcon, LineIconView};
 use crate::{
     InspectorFilterRequest, InspectorMutationUnlockRequest, InspectorRefreshRequest,
     InspectorSelectPluginRequest, InspectorSelectRuntimeRequest, InspectorSelectSectionRequest,
-    InspectorSelectViewRequest, InspectorSnapshotCaptureRequest, InspectorUiState,
+    InspectorSelectViewRequest, InspectorSnapshotCaptureRequest, InspectorToggleSidebarRequest,
+    InspectorUiState,
 };
 use plugins::PluginsView;
 use snapshots::SnapshotsView;
@@ -30,7 +30,9 @@ mod mutation_modal;
 mod plugin_graph;
 mod plugins;
 mod snapshots;
+mod structured_payload;
 mod timeline;
+mod trace_stream;
 mod world;
 
 #[cfg(feature = "host")]
@@ -82,172 +84,185 @@ pub fn Page() -> Element {
         SegmentedControlItem::new("snapshots", translate("inspector-tab-snapshots")),
     ];
 
+    let header_bar = rsx! {
+        div { class: "flex flex-wrap items-center justify-between gap-1.5 px-3 py-2",
+            div { class: "flex flex-wrap items-center gap-1.5",
+                if current.runtimes.len() > 1 {
+                    SegmentedControl {
+                        active: current.active_runtime.clone(),
+                        items: current
+                            .runtimes
+                            .iter()
+                            .map(|rt| {
+                                let label = if rt.label.eq_ignore_ascii_case(&rt.target_profile) {
+                                    rt.label.clone()
+                                } else {
+                                    format!("{} ({})", rt.label, rt.target_profile)
+                                };
+                                SegmentedControlItem::new(rt.id.clone(), label)
+                            })
+                            .collect(),
+                        onselect: move |runtime_id: String| {
+                            let _ = send(&InspectorSelectRuntimeRequest { runtime_id });
+                        },
+                    }
+                } else {
+                    Badge { class: "rounded-md bg-foreground/[0.06] px-2 py-1 font-mono text-[11px] text-foreground",
+                        "{runtime_label}"
+                    }
+                }
+                if let Some(status) = runtime_status {
+                    Badge { class: "rounded-md bg-foreground/[0.04] px-2 py-1 font-mono text-[10px] text-muted-foreground",
+                        {match runtime_rev {
+                            Some(rev) => format!("{status} · {rev}"),
+                            None => status,
+                        }}
+                    }
+                } else if let Some(rev) = runtime_rev {
+                    Badge { class: "rounded-md bg-foreground/[0.04] px-2 py-1 font-mono text-[10px] text-muted-foreground",
+                        "{rev}"
+                    }
+                }
+                if current.mutation_build_enabled {
+                    {
+                        let unlocked = current.mutation_unlocked;
+                        rsx! {
+                            Button {
+                                variant: if unlocked { ButtonVariant::Destructive } else { ButtonVariant::Secondary },
+                                size: ButtonSize::Xs,
+                                onclick: move |_| {
+                                    let _ = send(&InspectorMutationUnlockRequest {
+                                        unlocked: !unlocked,
+                                    });
+                                },
+                                {translate(if unlocked {
+                                    "inspector-mutation-lock"
+                                } else {
+                                    "inspector-mutation-unlock"
+                                })}
+                            }
+                        }
+                    }
+                } else {
+                    Badge { class: "rounded-md bg-foreground/[0.04] px-2 py-1 text-[10px] font-medium uppercase tracking-wider text-muted-foreground",
+                        {translate("inspector-read-only")}
+                    }
+                }
+                SegmentedControl {
+                    active: active_tab,
+                    items: tabs,
+                    onselect: move |id: String| {
+                        let view = match id.as_str() {
+                            "ecs" => InspectorView::Ecs,
+                            "timeline" => InspectorView::Timeline,
+                            "snapshots" => InspectorView::Snapshots,
+                            _ => InspectorView::Plugins,
+                        };
+                        let _ = send(&InspectorSelectViewRequest { view });
+                    },
+                }
+            }
+            div { class: "flex items-center gap-1.5",
+                button {
+                    r#type: "button",
+                    title: translate("common-refresh"),
+                    aria_label: translate("common-refresh"),
+                    class: "inline-flex h-6 w-6 cursor-pointer items-center justify-center rounded-md border border-border/70 bg-card text-muted-foreground transition-colors hover:bg-foreground/[0.06] hover:text-foreground",
+                    onclick: move |_| {
+                        let _ = send(&InspectorRefreshRequest { force: true });
+                    },
+                    LineIconView { icon: LineIcon::RefreshCw, class: "size-3".to_string() }
+                }
+                Button {
+                    variant: ButtonVariant::Secondary,
+                    size: ButtonSize::Xs,
+                    onclick: move |_| {
+                        let _ = send(&InspectorSnapshotCaptureRequest {
+                            label: String::new(),
+                        });
+                    },
+                    {translate("inspector-capture-snapshot")}
+                }
+            }
+        }
+    };
+
     rsx! {
         document::Title { {translate("inspector-title")} }
         ManagerPage {
             PageBreadcrumbs { state: current.address.clone() }
-            WorkspaceLayout {
-                resizable: true,
-                search: rsx! {
-                    ManagerSearchRow {
-                        ManagerSearch {
-                            value: search_value,
-                            placeholder: translate("inspector-search"),
-                            onsearch: move |query| {
-                                let _ = send(&InspectorFilterRequest {
-                                    search: query,
-                                    component_filter: comp_filter.clone(),
-                                    plugin_owner: owner_filter.clone(),
-                                    offset: 0,
-                                });
+            MasterDetailShell {
+                sidebar_width: 248,
+                min_sidebar_width: 180,
+                max_sidebar_width: 420,
+                sidebar_open: !current.sidebar_collapsed,
+                sidebar_label: translate("inspector-title"),
+                detail_label: translate("inspector-title"),
+                on_toggle_sidebar: move |open| {
+                    let _ = send(&InspectorToggleSidebarRequest { open });
+                },
+                header: Some(header_bar),
+                sidebar: rsx! {
+                    div { class: "flex flex-col gap-1 px-1.5 py-2",
+                        ManagerSearchRow {
+                            ManagerSearch {
+                                value: search_value,
+                                placeholder: translate("inspector-search"),
+                                onsearch: move |query| {
+                                    let _ = send(&InspectorFilterRequest {
+                                        search: query,
+                                        component_filter: comp_filter.clone(),
+                                        plugin_owner: owner_filter.clone(),
+                                        offset: 0,
+                                    });
+                                },
+                            }
+                        }
+                        InspectorSidebar { state: current.clone() }
+                    }
+                },
+                detail: rsx! {
+                    PageContent { content_class: "@container/inspector mx-auto w-full max-w-7xl space-y-4",
+                        if current.mutation_build_enabled && current.mutation_unlocked {
+                            div {
+                                role: "status",
+                                class: "flex flex-wrap items-center justify-between gap-2 rounded-lg bg-warning/12 px-3 py-2 text-xs text-warning",
+                                span { {translate("inspector-mutation-banner")} }
+                                Button {
+                                    variant: ButtonVariant::Secondary,
+                                    size: ButtonSize::Xs,
+                                    onclick: move |_| {
+                                        let _ = send(&InspectorMutationUnlockRequest { unlocked: false });
+                                    },
+                                    {translate("inspector-mutation-lock")}
+                                }
+                            }
+                        }
+
+                        if let Some(error) = &current.status_error {
+                            div {
+                                role: "alert",
+                                class: "rounded-lg bg-destructive/10 px-3 py-2 text-xs text-destructive",
+                                "{error}"
+                            }
+                        }
+
+                        match current.view {
+                            InspectorView::Plugins => rsx! {
+                                PluginsView { state: current.clone() }
+                            },
+                            InspectorView::Ecs => rsx! {
+                                WorldView { state: current.clone() }
+                            },
+                            InspectorView::Snapshots => rsx! {
+                                SnapshotsView { state: current.clone() }
+                            },
+                            InspectorView::Timeline => rsx! {
+                                TimelineView { state: current.clone() }
                             },
                         }
                     }
                 },
-                sidebar: rsx! {
-                    InspectorSidebar { state: current.clone() }
-                },
-                PageContent { content_class: "@container/inspector mx-auto w-full max-w-7xl space-y-4",
-                    header { class: "flex flex-wrap items-center justify-between gap-1.5 pb-2",
-                        div { class: "flex flex-wrap items-center gap-1.5",
-                            if current.runtimes.len() > 1 {
-                                SegmentedControl {
-                                    active: current.active_runtime.clone(),
-                                    items: current
-                                        .runtimes
-                                        .iter()
-                                        .map(|rt| {
-                                            let label = if rt.label.eq_ignore_ascii_case(&rt.target_profile) {
-                                                rt.label.clone()
-                                            } else {
-                                                format!("{} ({})", rt.label, rt.target_profile)
-                                            };
-                                            SegmentedControlItem::new(rt.id.clone(), label)
-                                        })
-                                        .collect(),
-                                    onselect: move |runtime_id: String| {
-                                        let _ = send(&InspectorSelectRuntimeRequest { runtime_id });
-                                    },
-                                }
-                            } else {
-                                Badge { class: "rounded-md bg-foreground/[0.06] px-2 py-1 font-mono text-[11px] text-foreground",
-                                    "{runtime_label}"
-                                }
-                            }
-                            if let Some(status) = runtime_status {
-                                Badge { class: "rounded-md bg-foreground/[0.04] px-2 py-1 font-mono text-[10px] text-muted-foreground",
-                                    {match runtime_rev {
-                                        Some(rev) => format!("{status} · {rev}"),
-                                        None => status,
-                                    }}
-                                }
-                            } else if let Some(rev) = runtime_rev {
-                                Badge { class: "rounded-md bg-foreground/[0.04] px-2 py-1 font-mono text-[10px] text-muted-foreground",
-                                    "{rev}"
-                                }
-                            }
-                            if current.mutation_build_enabled {
-                                {
-                                    let unlocked = current.mutation_unlocked;
-                                    rsx! {
-                                        Button {
-                                            variant: if unlocked { ButtonVariant::Destructive } else { ButtonVariant::Secondary },
-                                            size: ButtonSize::Xs,
-                                            onclick: move |_| {
-                                                let _ = send(&InspectorMutationUnlockRequest {
-                                                    unlocked: !unlocked,
-                                                });
-                                            },
-                                            {translate(if unlocked {
-                                                "inspector-mutation-lock"
-                                            } else {
-                                                "inspector-mutation-unlock"
-                                            })}
-                                        }
-                                    }
-                                }
-                            } else {
-                                Badge { class: "rounded-md bg-foreground/[0.04] px-2 py-1 text-[10px] font-medium uppercase tracking-wider text-muted-foreground",
-                                    {translate("inspector-read-only")}
-                                }
-                            }
-                            SegmentedControl {
-                                active: active_tab,
-                                items: tabs,
-                                onselect: move |id: String| {
-                                    let view = match id.as_str() {
-                                        "ecs" => InspectorView::Ecs,
-                                        "timeline" => InspectorView::Timeline,
-                                        "snapshots" => InspectorView::Snapshots,
-                                        _ => InspectorView::Plugins,
-                                    };
-                                    let _ = send(&InspectorSelectViewRequest { view });
-                                },
-                            }
-                        }
-                        div { class: "flex items-center gap-1.5",
-                            button {
-                                r#type: "button",
-                                title: translate("common-refresh"),
-                                aria_label: translate("common-refresh"),
-                                class: "inline-flex h-6 w-6 cursor-pointer items-center justify-center rounded-md border border-border/70 bg-card text-muted-foreground transition-colors hover:bg-foreground/[0.06] hover:text-foreground",
-                                onclick: move |_| {
-                                    let _ = send(&InspectorRefreshRequest { force: true });
-                                },
-                                LineIconView { icon: LineIcon::RefreshCw, class: "size-3".to_string() }
-                            }
-                            Button {
-                                variant: ButtonVariant::Secondary,
-                                size: ButtonSize::Xs,
-                                onclick: move |_| {
-                                    let _ = send(&InspectorSnapshotCaptureRequest {
-                                        label: String::new(),
-                                    });
-                                },
-                                {translate("inspector-capture-snapshot")}
-                            }
-                        }
-                    }
-
-                    if current.mutation_build_enabled && current.mutation_unlocked {
-                        div {
-                            role: "status",
-                            class: "flex flex-wrap items-center justify-between gap-2 rounded-lg bg-warning/12 px-3 py-2 text-xs text-warning",
-                            span { {translate("inspector-mutation-banner")} }
-                            Button {
-                                variant: ButtonVariant::Secondary,
-                                size: ButtonSize::Xs,
-                                onclick: move |_| {
-                                    let _ = send(&InspectorMutationUnlockRequest { unlocked: false });
-                                },
-                                {translate("inspector-mutation-lock")}
-                            }
-                        }
-                    }
-
-                    if let Some(error) = &current.status_error {
-                        div {
-                            role: "alert",
-                            class: "rounded-lg bg-destructive/10 px-3 py-2 text-xs text-destructive",
-                            "{error}"
-                        }
-                    }
-
-                    match current.view {
-                        InspectorView::Plugins => rsx! {
-                            PluginsView { state: current.clone() }
-                        },
-                        InspectorView::Ecs => rsx! {
-                            WorldView { state: current.clone() }
-                        },
-                        InspectorView::Snapshots => rsx! {
-                            SnapshotsView { state: current.clone() }
-                        },
-                        InspectorView::Timeline => rsx! {
-                            TimelineView { state: current.clone() }
-                        },
-                    }
-                }
             }
         }
     }

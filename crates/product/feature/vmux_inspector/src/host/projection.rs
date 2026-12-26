@@ -1,5 +1,4 @@
-use vmux_api::address::{AddressCrumb, AddressIntent, AddressOption, PageAddress};
-use vmux_api::inspect::{InspectorView, RuntimeTargetRow};
+use vmux_api::inspect::RuntimeTargetRow;
 use vmux_inspect::MUTATION_BUILD_ENABLED;
 
 use super::InspectorSession;
@@ -9,49 +8,7 @@ impl From<(&InspectorSession, &str, Vec<RuntimeTargetRow>, bool)> for InspectorU
     fn from(
         (session, url, runtimes, non_local): (&InspectorSession, &str, Vec<RuntimeTargetRow>, bool),
     ) -> Self {
-        let options = [
-            InspectorView::Plugins,
-            InspectorView::Ecs,
-            InspectorView::Timeline,
-            InspectorView::Snapshots,
-        ]
-        .into_iter()
-        .map(|view| {
-            let route = DebugRoute { view };
-            AddressOption {
-                label_key: route.title_key().into(),
-                intent: Some(AddressIntent::Navigate {
-                    url: route.url().into(),
-                }),
-                ..Default::default()
-            }
-        })
-        .collect();
-        let current_route = DebugRoute { view: session.view };
-        let address = PageAddress {
-            url: url.to_string(),
-            current: AddressOption {
-                label_key: "inspector-title".into(),
-                icon: Some(vmux_api::BuiltinIcon::Activity),
-                intent: Some(AddressIntent::Navigate {
-                    url: "vmux://debug/".into(),
-                }),
-                ..Default::default()
-            },
-            fixed: vec![AddressCrumb {
-                entry: AddressOption {
-                    label_key: current_route.title_key().into(),
-                    intent: Some(AddressIntent::Navigate {
-                        url: current_route.url().into(),
-                    }),
-                    ..Default::default()
-                },
-                options,
-                active: true,
-                ..Default::default()
-            }],
-            ..Default::default()
-        };
+        let address = DebugRoute { view: session.view }.page_address(url);
         let active_runtime = if session.active_runtime.is_empty() {
             runtimes
                 .first()
@@ -97,6 +54,10 @@ impl From<(&InspectorSession, &str, Vec<RuntimeTargetRow>, bool)> for InspectorU
             trace_from_seq: session.trace_from_seq,
             trace_to_seq: session.trace_to_seq,
             selected_trace_seq: session.selected_trace_seq,
+            sidebar_collapsed: session.sidebar_collapsed,
+            trace_stream_mode: session.trace_stream_mode,
+            trace_stream_unfollow: session.trace_stream_unfollow,
+            trace_stream_level_mask: session.trace_stream_level_mask,
             mutation_build_enabled: MUTATION_BUILD_ENABLED,
             mutation_unlocked: MUTATION_BUILD_ENABLED && session.mutation_unlocked && !non_local,
             mutations: session.mutations.clone(),

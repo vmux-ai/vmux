@@ -7,7 +7,7 @@ use crate::ui::icons::IconLibrary;
 use crate::ui::previews::{
     AuxiliaryPreview, BasicPreview, CollectionPreview, ComposerPreview, EditingPreview,
     GuidelinesPreview, LayoutKitPreview, ManagementPreview, MenuPreview, NavigationPreview,
-    ParityPreview, SurfacePreview, ViewersPreview, WorkbenchPreview,
+    ParityPreview, ShellsPreview, SurfacePreview, ViewersPreview, WorkbenchPreview,
 };
 #[cfg(feature = "ui")]
 use dioxus::prelude::*;
@@ -102,9 +102,15 @@ pub enum Story {
     Slider,
     Tag,
     ToggleGroup,
+    MasterDetailShell,
+    CollectionToolbar,
+    StreamLogViewer,
+    StructuredDataViewer,
+    KeyRecorder,
+    ShortcutOverlay,
 }
 
-const STORY_SOURCES: [&str; 87] = [
+const STORY_SOURCES: [&str; 93] = [
     include_str!("../../../../sdk/vmux_ui/src/guidelines.stories.ron"),
     include_str!("../../../../sdk/vmux_ui/src/favicon.stories.ron"),
     include_str!("../../../../sdk/vmux_ui/src/file_icon.stories.ron"),
@@ -192,10 +198,16 @@ const STORY_SOURCES: [&str; 87] = [
     include_str!("../../../../sdk/vmux_ui/src/components/slider.stories.ron"),
     include_str!("../../../../sdk/vmux_ui/src/components/tag.stories.ron"),
     include_str!("../../../../sdk/vmux_ui/src/components/toggle_group.stories.ron"),
+    include_str!("../../../../sdk/vmux_ui/src/components/master_detail_shell.stories.ron"),
+    include_str!("../../../../sdk/vmux_ui/src/components/collection_toolbar.stories.ron"),
+    include_str!("../../../../sdk/vmux_ui/src/components/stream_log_viewer.stories.ron"),
+    include_str!("../../../../sdk/vmux_ui/src/components/structured_data_viewer.stories.ron"),
+    include_str!("../../../../sdk/vmux_ui/src/components/key_recorder.stories.ron"),
+    include_str!("../../../../sdk/vmux_ui/src/components/shortcut_overlay.stories.ron"),
 ];
 
 impl Story {
-    pub const ALL: [Self; 87] = [
+    pub const ALL: [Self; 93] = [
         Self::DesignSystem,
         Self::Favicon,
         Self::TypeIcon,
@@ -283,6 +295,12 @@ impl Story {
         Self::Slider,
         Self::Tag,
         Self::ToggleGroup,
+        Self::MasterDetailShell,
+        Self::CollectionToolbar,
+        Self::StreamLogViewer,
+        Self::StructuredDataViewer,
+        Self::KeyRecorder,
+        Self::ShortcutOverlay,
     ];
 
     pub const CATEGORIES: &'static [&'static str] = &[
@@ -400,8 +418,18 @@ pub(crate) fn RegisteredStory(state: GalleryUiState) -> Element {
         Story::DataTable | Story::Pagination | Story::VirtualList => {
             rsx! { CollectionPreview { state } }
         }
-        Story::DiffViewer | Story::LogViewer | Story::MarkdownView => {
+        Story::DiffViewer
+        | Story::LogViewer
+        | Story::MarkdownView
+        | Story::StreamLogViewer
+        | Story::StructuredDataViewer => {
             rsx! { ViewersPreview { state } }
+        }
+        Story::MasterDetailShell
+        | Story::CollectionToolbar
+        | Story::KeyRecorder
+        | Story::ShortcutOverlay => {
+            rsx! { ShellsPreview { state } }
         }
         Story::Icon => rsx! { IconLibrary { state } },
         Story::InlineEdit => rsx! { EditingPreview { state } },

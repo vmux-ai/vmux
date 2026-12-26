@@ -1,0 +1,13 @@
+#![enable(implicit_some)]
+(
+    id: "collection-toolbar",
+    title: "CollectionToolbar",
+    category: "gallery-category-composition",
+    components: ["CollectionToolbar"],
+    controls: ["disabled", "checked", "choice", "text"],
+    defaults: (),
+    presets: [
+        (name: "Default", args: ()),
+        (name: "WithContent", args: (checked: true, choice: "two", text: "ecs")),
+    ],
+)

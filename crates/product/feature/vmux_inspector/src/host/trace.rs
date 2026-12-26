@@ -7,7 +7,8 @@ use super::InspectorSession;
 use super::service_bridge::{RuntimeScope, ServiceInspectControlRequest};
 use crate::{
     InspectorSelectTraceRequest, InspectorTraceClearRequest, InspectorTraceFilterRequest,
-    InspectorTraceLoadMoreRequest, InspectorTraceToggleRequest,
+    InspectorTraceLoadMoreRequest, InspectorTraceStreamFollowRequest,
+    InspectorTraceStreamLevelRequest, InspectorTraceStreamModeRequest, InspectorTraceToggleRequest,
 };
 
 pub(super) struct TraceHostPlugin;
@@ -18,7 +19,10 @@ impl Plugin for TraceHostPlugin {
             .add_observer(on_clear)
             .add_observer(on_filter)
             .add_observer(on_select)
-            .add_observer(on_load_more);
+            .add_observer(on_load_more)
+            .add_observer(on_stream_mode)
+            .add_observer(on_stream_follow)
+            .add_observer(on_stream_level);
     }
 }
 
@@ -129,6 +133,36 @@ fn on_load_more(
         session.trace_limit = current.saturating_add(100).min(500);
         session.trace_loading_more = true;
         session.remote_refresh_needed = scope.is_external(&session);
+        session.dirty = true;
+    }
+}
+
+fn on_stream_mode(
+    event: On<UiEvent<InspectorTraceStreamModeRequest>>,
+    mut sessions: Query<&mut InspectorSession>,
+) {
+    if let Ok(mut session) = sessions.get_mut(event.event_target()) {
+        session.trace_stream_mode = event.payload.stream_mode;
+        session.dirty = true;
+    }
+}
+
+fn on_stream_follow(
+    event: On<UiEvent<InspectorTraceStreamFollowRequest>>,
+    mut sessions: Query<&mut InspectorSession>,
+) {
+    if let Ok(mut session) = sessions.get_mut(event.event_target()) {
+        session.trace_stream_unfollow = !event.payload.follow_tail;
+        session.dirty = true;
+    }
+}
+
+fn on_stream_level(
+    event: On<UiEvent<InspectorTraceStreamLevelRequest>>,
+    mut sessions: Query<&mut InspectorSession>,
+) {
+    if let Ok(mut session) = sessions.get_mut(event.event_target()) {
+        session.trace_stream_level_mask ^= event.payload.level_bit;
         session.dirty = true;
     }
 }

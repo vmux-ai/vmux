@@ -12,6 +12,7 @@ use vmux_ui::i18n::translate;
 
 use super::entity_matrix::EntityMatrixTable;
 use super::mutation_modal::{ComponentMutationControls, MutationHistoryPanel};
+use super::structured_payload::StructuredPayloadView;
 use crate::{
     InspectorAgentActionRequest, InspectorFilterRequest, InspectorOpenSourceRequest,
     InspectorSelectEntityRequest, InspectorSelectResourceRequest, InspectorUiState,
@@ -427,8 +428,13 @@ fn ComponentCard(
                 }
             }
             if !comp.value_json.is_empty() {
-                pre { class: "mt-2 max-h-60 overflow-auto whitespace-pre-wrap rounded-md bg-foreground/[0.03] p-2 font-mono text-[10px] leading-4 text-foreground/90",
-                    "{comp.value_json}"
+                div { class: "mt-2",
+                    StructuredPayloadView {
+                        json: comp.value_json.clone(),
+                        root_label: comp.short_name.clone(),
+                        default_expanded_depth: 1,
+                        max_height_class: "max-h-60".to_string(),
+                    }
                 }
             }
             if mutation_unlocked {
@@ -484,8 +490,11 @@ fn ResourceDetailPanel(detail: ResourceDetail) -> Element {
                     {translate("inspector-opaque")}
                 }
             } else {
-                pre { class: "max-h-96 overflow-auto whitespace-pre-wrap rounded-md bg-foreground/[0.03] p-3 font-mono text-[10px] leading-4 text-foreground/90",
-                    "{detail.value_json}"
+                StructuredPayloadView {
+                    json: detail.value_json,
+                    root_label: detail.short_name,
+                    default_expanded_depth: 2,
+                    max_height_class: "max-h-96".to_string(),
                 }
             }
         }
