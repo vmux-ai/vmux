@@ -24,6 +24,7 @@ impl Bundle {
         let skip_env = Self::SKIP_ENV;
         println!("cargo:rerun-if-env-changed={skip_env}");
         if std::env::var_os(Self::SKIP_ENV).is_some()
+            || std::env::var_os("CARGO_FEATURE_DIOXUS").is_none()
             || std::env::var("CARGO_CFG_TARGET_ARCH").as_deref() == Ok("wasm32")
         {
             return;

@@ -97,7 +97,7 @@ fn vmux_ecs_does_not_contain_ui_widget_state_modules() {
     let violations = audit_vmux_ecs_widget_modules(&src_dir);
     assert!(
         violations.is_empty(),
-        "UI widget ECS state machines belong in `crates/sdk/vmux_widget/src/`, not `crates/sdk/vmux_ecs/src/`:\n{}",
+        "UI widget ECS state machines belong in `crates/sdk/vmux_ui/src/widgets/`, not `crates/sdk/vmux_ecs/src/`:\n{}",
         violations.join("\n")
     );
 }
@@ -113,9 +113,9 @@ fn vmux_ecs_widget_module_guard_rejects_widget_state_files_and_dirs() {
     assert_eq!(
         audit_vmux_ecs_widget_module_names(&names),
         vec![
-            "crates/sdk/vmux_ecs/src/date_picker.rs: UI widget state module must live in `crates/sdk/vmux_widget/src/`".to_string(),
-            "crates/sdk/vmux_ecs/src/slider: UI widget state module must live in `crates/sdk/vmux_widget/src/`".to_string(),
-            "crates/sdk/vmux_ecs/src/toast.rs: UI widget state module must live in `crates/sdk/vmux_widget/src/`".to_string(),
+            "crates/sdk/vmux_ecs/src/date_picker.rs: UI widget state module must live in `crates/sdk/vmux_ui/src/widgets/`".to_string(),
+            "crates/sdk/vmux_ecs/src/slider: UI widget state module must live in `crates/sdk/vmux_ui/src/widgets/`".to_string(),
+            "crates/sdk/vmux_ecs/src/toast.rs: UI widget state module must live in `crates/sdk/vmux_ui/src/widgets/`".to_string(),
         ]
     );
 }
@@ -327,46 +327,40 @@ vmux_syntax = { path = "../vmux_syntax" }
         ]
     );
 
-    let ui_with_widget = r#"
+    let ui_with_unconditional_dioxus = r#"
+[package]
+name = "vmux_ui"
+
+[dependencies]
+dioxus = "0.7"
+vmux_i18n = { path = "../vmux_i18n" }
+vmux_widget = { path = "../vmux_widget" }
+"#;
+    assert_eq!(
+        audit_crate_boundaries("crates/sdk/vmux_ui/Cargo.toml", ui_with_unconditional_dioxus),
+        vec![
+            "crates/sdk/vmux_ui/Cargo.toml: `vmux_ui` must not depend on retired `vmux_widget`"
+                .to_string(),
+            "crates/sdk/vmux_ui/Cargo.toml: `vmux_ui` must keep `dioxus` optional = true so --no-default-features stays pure Bevy ECS"
+                .to_string(),
+            "crates/sdk/vmux_ui/Cargo.toml: `vmux_ui` must keep `vmux_i18n` optional = true so --no-default-features stays pure Bevy ECS"
+                .to_string(),
+        ]
+    );
+
+    let ui_with_optional_dioxus = r#"
 [package]
 name = "vmux_ui"
 
 [dependencies]
 bevy_app = "0.20"
 bevy_ecs = "0.20"
+dioxus = { version = "0.7", optional = true }
 vmux_ecs = { path = "../vmux_ecs" }
-vmux_widget = { path = "../vmux_widget" }
+vmux_i18n = { path = "../vmux_i18n", optional = true }
 "#;
-    assert_eq!(
-        audit_crate_boundaries("crates/sdk/vmux_ui/Cargo.toml", ui_with_widget),
-        vec![
-            "crates/sdk/vmux_ui/Cargo.toml: `vmux_ui` must not depend on `bevy_app` (use `vmux_widget`)"
-                .to_string(),
-            "crates/sdk/vmux_ui/Cargo.toml: `vmux_ui` must not depend on `bevy_ecs` (use `vmux_widget`)"
-                .to_string(),
-            "crates/sdk/vmux_ui/Cargo.toml: `vmux_ui` must not depend on `vmux_ecs` (use `vmux_widget`)"
-                .to_string(),
-            "crates/sdk/vmux_ui/Cargo.toml: `vmux_ui` must not depend on `vmux_widget` (use `vmux_widget`)"
-                .to_string(),
-        ]
-    );
-
-    let widget_with_ui = r#"
-[package]
-name = "vmux_widget"
-
-[dependencies]
-dioxus = "0.7"
-vmux_ui = { path = "../vmux_ui" }
-"#;
-    assert_eq!(
-        audit_crate_boundaries("crates/sdk/vmux_widget/Cargo.toml", widget_with_ui),
-        vec![
-            "crates/sdk/vmux_widget/Cargo.toml: `vmux_widget` must not depend on `dioxus`"
-                .to_string(),
-            "crates/sdk/vmux_widget/Cargo.toml: `vmux_widget` must not depend on `vmux_ui`"
-                .to_string(),
-        ]
+    assert!(
+        audit_crate_boundaries("crates/sdk/vmux_ui/Cargo.toml", ui_with_optional_dioxus).is_empty()
     );
 }
 
@@ -451,7 +445,7 @@ fn audit_vmux_ecs_widget_module_names(names: &BTreeSet<String>) -> Vec<String> {
         let stem = name.strip_suffix(".rs").unwrap_or(name.as_str());
         if FORBIDDEN_VMUX_ECS_WIDGET_MODULES.contains(&stem) {
             violations.push(format!(
-                "crates/sdk/vmux_ecs/src/{name}: UI widget state module must live in `crates/sdk/vmux_widget/src/`"
+                "crates/sdk/vmux_ecs/src/{name}: UI widget state module must live in `crates/sdk/vmux_ui/src/widgets/`"
             ));
         }
     }
@@ -534,26 +528,52 @@ fn audit_crate_boundaries(rel: &str, manifest_source: &str) -> Vec<String> {
                 ));
             }
         }
-        for forbidden in ["bevy_app", "bevy_ecs", "vmux_ecs", "vmux_widget"] {
-            if deps.contains(forbidden) {
-                violations.push(format!(
-                    "{rel}: `vmux_ui` must not depend on `{forbidden}` (use `vmux_widget`)"
-                ));
-            }
+        if deps.contains("vmux_widget") {
+            violations.push(format!(
+                "{rel}: `vmux_ui` must not depend on retired `vmux_widget`"
+            ));
         }
-    }
-
-    if crate_name == "vmux_widget" {
-        for forbidden in ["dioxus", "vmux_ui"] {
-            if deps.contains(forbidden) {
+        let unconditional = unconditional_dependencies(&table);
+        for optional_only in ["dioxus", "vmux_api", "vmux_i18n", "vmux_markdown"] {
+            if unconditional.contains(optional_only) {
                 violations.push(format!(
-                    "{rel}: `vmux_widget` must not depend on `{forbidden}`"
+                    "{rel}: `vmux_ui` must keep `{optional_only}` optional = true so --no-default-features stays pure Bevy ECS"
                 ));
             }
         }
     }
 
     violations
+}
+
+fn unconditional_dependencies(table: &toml::Table) -> BTreeSet<String> {
+    let mut deps = BTreeSet::new();
+    let collect = |section: &toml::Table, out: &mut BTreeSet<String>| {
+        for (key, value) in section {
+            let is_optional = value
+                .as_table()
+                .and_then(|dep| dep.get("optional"))
+                .and_then(toml::Value::as_bool)
+                .unwrap_or(false);
+            if !is_optional {
+                out.insert(key.clone());
+            }
+        }
+    };
+    if let Some(section) = table.get("dependencies").and_then(toml::Value::as_table) {
+        collect(section, &mut deps);
+    }
+    if let Some(targets) = table.get("target").and_then(toml::Value::as_table) {
+        for target_table in targets.values().filter_map(toml::Value::as_table) {
+            if let Some(section) = target_table
+                .get("dependencies")
+                .and_then(toml::Value::as_table)
+            {
+                collect(section, &mut deps);
+            }
+        }
+    }
+    deps
 }
 
 fn direct_dependencies(table: &toml::Table) -> BTreeSet<String> {

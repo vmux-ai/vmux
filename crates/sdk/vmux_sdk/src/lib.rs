@@ -103,12 +103,12 @@ pub use vmux_tui_dom as tui_dom;
 pub use vmux_typegen as typegen;
 #[cfg(feature = "ui")]
 pub use vmux_ui as ui;
+#[cfg(feature = "nav")]
+pub use vmux_ui::nav;
 #[cfg(feature = "update")]
 pub use vmux_update as update;
 #[cfg(feature = "webview")]
 pub use vmux_webview as webview;
-#[cfg(feature = "nav")]
-pub use vmux_widget::nav;
 #[cfg(feature = "window")]
 pub use vmux_window as window;
 

@@ -11576,7 +11576,6 @@ dependencies = [
  "vmux_test",
  "vmux_transport",
  "vmux_ui",
- "vmux_widget",
 ]
 
 [[package]]
@@ -11649,7 +11648,6 @@ dependencies = [
  "vmux_ui",
  "vmux_update",
  "vmux_webview",
- "vmux_widget",
  "vmux_window",
 ]
 
@@ -12169,6 +12167,8 @@ name = "vmux_ui"
 version = "0.0.35"
 dependencies = [
  "base64",
+ "bevy_app",
+ "bevy_ecs",
  "dioxus",
  "dioxus-html",
  "dioxus-ssr",
@@ -12183,6 +12183,7 @@ dependencies = [
  "unic-langid",
  "url",
  "vmux_api",
+ "vmux_ecs",
  "vmux_i18n",
  "vmux_markdown",
 ]
@@ -12266,15 +12267,6 @@ dependencies = [
  "serde_json",
  "vmux_ecs",
  "vmux_page",
-]
-
-[[package]]
-name = "vmux_widget"
-version = "0.0.35"
-dependencies = [
- "bevy_app",
- "bevy_ecs",
- "vmux_ecs",
 ]
 
 [[package]]

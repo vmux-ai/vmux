@@ -79,7 +79,7 @@ fn workspace_matches_root_architecture_ron() {
         "root architecture.ron violations:\n{}",
         report.format_summary()
     );
-    assert_eq!(report.outcomes.len(), 20);
+    assert_eq!(report.outcomes.len(), 19);
 }
 
 #[cfg(not(feature = "ci-syntax"))]

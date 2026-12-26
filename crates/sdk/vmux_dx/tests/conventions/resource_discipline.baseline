@@ -154,7 +154,6 @@ crates/sdk/vmux_update/src/model.rs::UpdateConfig|resource_config
 crates/sdk/vmux_update/src/model.rs::UpdateState|resource_app_state
 crates/sdk/vmux_webview/src/drag.rs::PublishedWindowDragRegions|resource_app_state
 crates/sdk/vmux_webview/src/frame.rs::WindowedPageFrames|resource_app_state
-crates/sdk/vmux_widget/src/palette.rs::PaletteState|resource_app_state
 crates/sdk/vmux_window/src/backdrop.rs::DetectedSystemAppearance|resource_app_state
 crates/sdk/vmux_window/src/lib.rs::ClosedWindowsThisFrame|resource_app_state
 crates/sdk/vmux_window/src/lib.rs::DesktopConfig|resource_config
