@@ -152,11 +152,12 @@ impl ProjectionPages {
 
     fn update(&mut self) -> ProjectionWrites {
         self.app.update();
+        let world = self.app.world_mut();
         let writes = std::mem::take(
-            &mut self
-                .app
-                .world_mut()
-                .resource_mut::<RecordedUiState<LayoutUiState>>()
+            &mut world
+                .query::<&mut RecordedUiState<LayoutUiState>>()
+                .single_mut(world)
+                .unwrap()
                 .writes,
         );
         ProjectionWrites(

@@ -12,8 +12,6 @@ use vmux_ecs::{OperationBundle, Order};
 use vmux_job::JobSet;
 
 use crate::execution::Failure;
-use jobs::CleanupQueue;
-use requests::Inheritance;
 use state::{After, Optional};
 
 mod assembly;
@@ -47,16 +45,7 @@ pub struct DebugPlugin;
 impl bevy_app::Plugin for DebugPlugin {
     fn build(&self, app: &mut App) {
         app.init_resource::<crate::environment::ProcessEnvironment>()
-            .init_resource::<CleanupQueue>();
-        if !app.world().contains_resource::<Inheritance>() {
-            let inheritance = Inheritance::from(
-                &app.world()
-                    .resource::<crate::environment::ProcessEnvironment>()
-                    .0,
-            );
-            app.insert_resource(inheritance);
-        }
-        app.add_message::<crate::tui::Notice>()
+            .add_message::<crate::tui::Notice>()
             .add_message::<crate::tui::ArtifactObserved>()
             .add_plugins((
                 (

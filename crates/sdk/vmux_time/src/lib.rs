@@ -14,6 +14,7 @@ pub use deadline::{
 pub use rate_limit::{
     RateLimitDecision, RateLimitPlugin, RateLimitPolicy, RateLimiter, RateLimiters,
 };
+use scheduler::DeadlineSchedulerIndex;
 pub use throttle::{Pacer, Throttle, ThrottleDecision, ThrottlePolicy};
 
 mod clock;
@@ -26,8 +27,23 @@ pub struct TimePlugin;
 
 impl Plugin for TimePlugin {
     fn build(&self, app: &mut App) {
+        let scheduler_entity = if let Some(entity) = app
+            .world_mut()
+            .query_filtered::<Entity, With<DeadlineScheduler>>()
+            .iter(app.world())
+            .next()
+        {
+            entity
+        } else {
+            app.world_mut()
+                .spawn((
+                    Name::new("Deadline scheduler"),
+                    DeadlineScheduler::default(),
+                ))
+                .id()
+        };
         app.init_resource::<Clock>()
-            .init_resource::<DeadlineScheduler>()
+            .insert_resource(DeadlineSchedulerIndex(scheduler_entity))
             .configure_sets(First, (DeadlineSet::Wake, DeadlineSet::Fire).chain())
             .configure_sets(Last, DeadlineSet::Sync)
             .add_systems(First, sync_wake.in_set(DeadlineSet::Wake));
@@ -46,7 +62,10 @@ fn bind_wake(world: DeferredWorld, context: HookContext) {
     let is_fake = world
         .get_resource::<Clock>()
         .is_some_and(|clock| clock.is_fake());
-    if let Some(scheduler) = world.get_resource::<DeadlineScheduler>() {
+    if let Some(scheduler) = world
+        .get_resource::<DeadlineSchedulerIndex>()
+        .and_then(|index| world.get::<DeadlineScheduler>(index.0))
+    {
         DeadlineSchedulerOps(scheduler).set_waker(Some(waker), !is_fake);
     }
 }
@@ -55,12 +74,19 @@ fn unbind_wake(world: DeferredWorld, _context: HookContext) {
     let is_fake = world
         .get_resource::<Clock>()
         .is_some_and(|clock| clock.is_fake());
-    if let Some(scheduler) = world.get_resource::<DeadlineScheduler>() {
+    if let Some(scheduler) = world
+        .get_resource::<DeadlineSchedulerIndex>()
+        .and_then(|index| world.get::<DeadlineScheduler>(index.0))
+    {
         DeadlineSchedulerOps(scheduler).set_waker(None, !is_fake);
     }
 }
 
-fn sync_wake(clock: Res<Clock>, scheduler: Res<DeadlineScheduler>, wake: Option<Res<TimeWake>>) {
+fn sync_wake(
+    clock: Res<Clock>,
+    scheduler: Single<Ref<DeadlineScheduler>>,
+    wake: Option<Res<TimeWake>>,
+) {
     let ops = DeadlineSchedulerOps(&scheduler);
     if let Some(wake) = wake {
         if wake.is_changed() || scheduler.is_added() || !ops.has_waker() {

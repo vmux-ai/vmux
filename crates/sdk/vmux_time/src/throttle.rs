@@ -5,7 +5,7 @@ use bevy_ecs::prelude::*;
 use bevy_ecs::world::DeferredWorld;
 use web_time::{Duration, Instant};
 
-use crate::scheduler::Key;
+use crate::scheduler::{DeadlineSchedulerIndex, Key};
 use crate::{
     BackoffPolicy, Clock, DeadlineScheduler, DeadlineSchedulerOps, Debounce, RetryBackoff,
 };
@@ -332,7 +332,10 @@ fn register<T: Send + Sync + 'static>(world: DeferredWorld, context: HookContext
     let is_fake = world
         .get_resource::<Clock>()
         .is_some_and(|clock| clock.is_fake());
-    if let Some(scheduler) = world.get_resource::<DeadlineScheduler>() {
+    if let Some(scheduler) = world
+        .get_resource::<DeadlineSchedulerIndex>()
+        .and_then(|index| world.get::<DeadlineScheduler>(index.0))
+    {
         match trailing {
             Some(at) => DeadlineSchedulerOps(scheduler).schedule(
                 Key::throttle::<T>(context.entity),
@@ -345,7 +348,10 @@ fn register<T: Send + Sync + 'static>(world: DeferredWorld, context: HookContext
 }
 
 fn unregister<T: Send + Sync + 'static>(world: DeferredWorld, context: HookContext) {
-    if let Some(scheduler) = world.get_resource::<DeadlineScheduler>() {
+    if let Some(scheduler) = world
+        .get_resource::<DeadlineSchedulerIndex>()
+        .and_then(|index| world.get::<DeadlineScheduler>(index.0))
+    {
         DeadlineSchedulerOps(scheduler).cancel(Key::throttle::<T>(context.entity));
     }
 }
@@ -414,7 +420,13 @@ mod tests {
         app.update();
         assert!(app.world().resource::<Fired>().0.is_empty());
         assert_eq!(
-            DeadlineSchedulerOps(app.world().resource::<DeadlineScheduler>()).pending_count(),
+            DeadlineSchedulerOps(
+                app.world()
+                    .iter_entities()
+                    .find_map(|entity| entity.get::<DeadlineScheduler>())
+                    .unwrap(),
+            )
+            .pending_count(),
             1
         );
 
@@ -475,7 +487,13 @@ mod tests {
             .unwrap();
         assert!(d2.is_suppressed());
         assert_eq!(
-            DeadlineSchedulerOps(app.world().resource::<DeadlineScheduler>()).pending_count(),
+            DeadlineSchedulerOps(
+                app.world()
+                    .iter_entities()
+                    .find_map(|entity| entity.get::<DeadlineScheduler>())
+                    .unwrap(),
+            )
+            .pending_count(),
             0
         );
 

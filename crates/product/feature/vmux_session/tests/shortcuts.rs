@@ -81,7 +81,9 @@ fn build_keymap(app: &mut App) -> Keymap {
 
 fn latest_manager_state(app: &App, view: Entity) -> ManagerUiState {
     app.world()
-        .resource::<RecordedUiState<ManagerUiState>>()
+        .iter_entities()
+        .find_map(|entity| entity.get::<RecordedUiState<ManagerUiState>>())
+        .expect("recorded manager state")
         .writes
         .iter()
         .rev()

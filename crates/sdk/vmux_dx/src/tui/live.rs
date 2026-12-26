@@ -206,7 +206,7 @@ fn render(
     let (cols, rows) = crate::platform::TerminalSize::from(()).0;
     let rmode = TerminalMode {
         width: cols,
-        ..*target.mode
+        ..**target.mode
     };
     let cmd = hud_session.map_or("build", |s| s.command.as_str());
     let branch = hud_session.and_then(|s| s.branch.as_deref());
@@ -274,13 +274,13 @@ fn render(
 type LiveBanner = (&'static str, Option<String>, Duration);
 
 #[derive(SystemParam)]
-struct LiveTarget<'w> {
-    mode: Res<'w, TerminalMode>,
-    hud: ResMut<'w, Hud>,
-    io: TerminalIo<'w>,
+struct LiveTarget<'w, 's> {
+    mode: Single<'w, 's, &'static TerminalMode>,
+    hud: Single<'w, 's, &'static mut Hud>,
+    io: TerminalIo<'w, 's>,
 }
 
-impl LiveTarget<'_> {
+impl LiveTarget<'_, '_> {
     fn resolve(
         &mut self,
         first_active_root: Option<Entity>,

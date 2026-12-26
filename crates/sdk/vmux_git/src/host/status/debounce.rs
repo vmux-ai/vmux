@@ -5,7 +5,7 @@ use std::time::Instant;
 
 use bevy_ecs::prelude::*;
 
-#[derive(Resource)]
+#[derive(Component)]
 pub(super) struct GitStatusScheduler {
     pub(super) sender: mpsc::Sender<ScheduledGitStatusWake>,
 }

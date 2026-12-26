@@ -220,7 +220,10 @@ fn request_settings_save_schedules_reactive_deadline_wake() {
     );
     assert_eq!(
         vmux_ecs::time::DeadlineSchedulerOps(
-            app.world().resource::<vmux_ecs::time::DeadlineScheduler>(),
+            app.world()
+                .iter_entities()
+                .find_map(|entity| entity.get::<vmux_ecs::time::DeadlineScheduler>())
+                .expect("deadline scheduler"),
         )
         .pending_count(),
         1

@@ -47,7 +47,7 @@ fn pick(
         With<HostsLauncher>,
     >,
     selections: Query<&Selection>,
-    root: Res<ManagedWorktreeRoot>,
+    root: Single<&ManagedWorktreeRoot>,
     mut requests: MessageWriter<SelectBranchCheckout>,
     mut cancels: MessageWriter<CancelCheckout>,
     mut commands: Commands,

@@ -36,7 +36,6 @@ pub struct PageContextPlugin;
 impl Plugin for PageContextPlugin {
     fn build(&self, app: &mut App) {
         app.init_resource::<ProjectActivations>()
-            .init_resource::<ManagedWorktreeRoot>()
             .add_plugins((
                 UiIpcEventPlugin::<(ProjectActivateRequest,)>::default(),
                 GitPagePlugin,
@@ -58,6 +57,18 @@ impl Plugin for PageContextPlugin {
                     .chain()
                     .after(ComputeFocusSet),
             );
+        if app
+            .world_mut()
+            .query_filtered::<Entity, With<ManagedWorktreeRoot>>()
+            .iter(app.world())
+            .next()
+            .is_none()
+        {
+            app.world_mut().spawn((
+                Name::new("Managed worktree root"),
+                ManagedWorktreeRoot::default(),
+            ));
+        }
     }
 }
 

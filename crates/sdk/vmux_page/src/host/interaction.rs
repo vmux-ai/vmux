@@ -1,7 +1,7 @@
 use bevy_app::{App, Plugin};
 #[cfg(native_host)]
 use bevy_ecs::prelude::NonSend;
-use bevy_ecs::prelude::{Add, EntityEvent, On, Query, Remove, Res, With};
+use bevy_ecs::prelude::{Add, EntityEvent, On, Query, Remove, Single, With};
 #[cfg(native_host)]
 use tracing::error;
 use vmux_api::UiEventPermissions;
@@ -40,7 +40,7 @@ fn deliver(
     >,
     blocked: Query<(), With<UiIpcBlocked>>,
     permissions: Query<&UiEventPermissions>,
-    mode: Res<BackendMode>,
+    mode: Single<&BackendMode>,
     #[cfg(native_host)] views: NonSend<crate::WryWebViews>,
 ) {
     let event = trigger.event();
@@ -97,7 +97,7 @@ fn deliver(
 fn evaluate_script(
     trigger: On<PageScriptRequest>,
     mut lifecycles: Query<&mut PageLifecycle, (With<HostedPage>, With<UiIpcReady>)>,
-    mode: Res<BackendMode>,
+    mode: Single<&BackendMode>,
     #[cfg(native_host)] views: NonSend<crate::WryWebViews>,
 ) {
     let request = trigger.event();
@@ -130,7 +130,7 @@ fn evaluate_script(
 fn focus(
     trigger: On<PageFocusRequest>,
     pages: Query<(), (With<HostedPage>, With<UiIpcReady>)>,
-    mode: Res<BackendMode>,
+    mode: Single<&BackendMode>,
     #[cfg(native_host)] views: NonSend<crate::WryWebViews>,
 ) {
     let entity = trigger.event().page;
@@ -153,7 +153,7 @@ fn block(
     trigger: On<Add<UiIpcBlocked>>,
     mut epochs: Query<&mut UiIpcEpoch, With<HostedPage>>,
     #[cfg(native_host)] mut states: Query<&mut crate::PageInteractiveState, With<HostedPage>>,
-    mode: Res<BackendMode>,
+    mode: Single<&BackendMode>,
 ) {
     let entity = trigger.event_target();
     let Ok(mut epoch) = epochs.get_mut(entity) else {
@@ -175,7 +175,7 @@ fn restore(
     trigger: On<Remove<UiIpcBlocked>>,
     mut epochs: Query<&mut UiIpcEpoch, With<HostedPage>>,
     #[cfg(native_host)] mut states: Query<&mut crate::PageInteractiveState, With<HostedPage>>,
-    mode: Res<BackendMode>,
+    mode: Single<&BackendMode>,
 ) {
     let entity = trigger.event_target();
     let Ok(mut epoch) = epochs.get_mut(entity) else {

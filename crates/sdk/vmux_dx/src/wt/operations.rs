@@ -267,11 +267,11 @@ fn create(
         (Entity, &'static WorktreeCreateSpec),
         (Without<WorktreeExecuted>, Without<CliOutcome>),
     >,
-    override_home: Option<Res<WorktreeHome>>,
+    override_home: Query<&WorktreeHome>,
     mut commands: Commands,
 ) {
     for (entity, request) in &requests {
-        let home = match override_home.as_ref() {
+        let home = match override_home.iter().next() {
             Some(configured) => configured.0.clone(),
             None => match Environment::current().get("HOME") {
                 Some(path) if !path.is_empty() => PathBuf::from(path),

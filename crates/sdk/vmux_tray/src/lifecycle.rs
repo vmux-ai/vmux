@@ -198,7 +198,7 @@ fn remove(
 
 fn record_actions(
     In(actions): In<Vec<TrayRecordedAction>>,
-    mut recorded: ResMut<TrayRecordedActions>,
+    mut recorded: Single<&mut TrayRecordedActions>,
 ) {
     recorded.actions.extend(actions);
 }

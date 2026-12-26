@@ -89,6 +89,15 @@ fn active_notifications(app: &mut App) -> Vec<ActiveNotification> {
     query.iter(world).cloned().collect()
 }
 
+fn dry_run_log(app: &mut App) -> NotificationDryRunLog {
+    let world = app.world_mut();
+    world
+        .query::<&NotificationDryRunLog>()
+        .single(world)
+        .expect("dry-run log entity")
+        .clone()
+}
+
 #[test]
 fn dry_run_delivery_spawns_active_entity_and_emits_message_and_observer() {
     let mut app = dry_run_app();
@@ -116,7 +125,7 @@ fn dry_run_delivery_spawns_active_entity_and_emits_message_and_observer() {
         }]
     );
 
-    let log = app.world().resource::<NotificationDryRunLog>();
+    let log = dry_run_log(&mut app);
     assert_eq!(log.dispatched, active);
     assert!(log.dismissed.is_empty());
 
@@ -165,7 +174,7 @@ fn validation_rejects_empty_title_or_body_and_normalizes_blank_subtitle() {
     assert_eq!(active[0].id, NotificationId(12));
     assert_eq!(active[0].subtitle, None);
 
-    let log = app.world().resource::<NotificationDryRunLog>();
+    let log = dry_run_log(&mut app);
     assert_eq!(log.dispatched.len(), 1);
     assert_eq!(log.dispatched[0].id, NotificationId(12));
 
@@ -200,12 +209,7 @@ fn permission_denied_rejects_delivery_without_spawning_or_logging() {
     app.update();
 
     assert!(active_notifications(&mut app).is_empty());
-    assert!(
-        app.world()
-            .resource::<NotificationDryRunLog>()
-            .dispatched
-            .is_empty()
-    );
+    assert!(dry_run_log(&mut app).dispatched.is_empty());
 
     let observed = app.world().resource::<ObservedEvents>();
     assert!(observed.delivered_messages.is_empty());
@@ -280,7 +284,7 @@ fn dismiss_request_despawns_active_entity_and_allows_id_reuse() {
     app.update();
 
     assert!(active_notifications(&mut app).is_empty());
-    let log = app.world().resource::<NotificationDryRunLog>();
+    let log = dry_run_log(&mut app);
     assert_eq!(log.dismissed, vec![NotificationId(30)]);
 
     let observed = app.world().resource::<ObservedEvents>();
@@ -352,8 +356,11 @@ fn click_message_and_trigger_both_despawn_active_notification() {
 #[test]
 fn dry_run_fail_next_emits_failure_and_recovers_for_next_request() {
     let mut app = dry_run_app();
-    app.world_mut()
-        .resource_mut::<NotificationDryRunLog>()
+    let world = app.world_mut();
+    world
+        .query::<&mut NotificationDryRunLog>()
+        .single_mut(world)
+        .expect("dry-run log entity")
         .fail_next = Some("simulated transport outage".to_string());
 
     app.world_mut().write_message(ShowNotificationRequest {

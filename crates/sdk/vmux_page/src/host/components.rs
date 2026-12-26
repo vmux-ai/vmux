@@ -22,7 +22,7 @@ pub enum PageHostMode {
     Headless,
 }
 
-#[derive(Resource, Clone, Copy)]
+#[derive(Component, Clone, Copy)]
 pub(super) struct BackendMode(pub(super) bool);
 
 #[derive(Resource, Default)]

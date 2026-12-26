@@ -134,7 +134,7 @@ fn menu_clicks(
 fn apply_menu_clicks(
     In((actions, events)): In<(Vec<TrayRecordedAction>, Vec<TrayMenuItemClicked>)>,
     mut commands: Commands,
-    mut recorded: ResMut<TrayRecordedActions>,
+    mut recorded: Single<&mut TrayRecordedActions>,
     mut clicked: MessageWriter<TrayMenuItemClicked>,
 ) {
     recorded.actions.extend(actions);

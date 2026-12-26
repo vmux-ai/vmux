@@ -16,6 +16,16 @@ pub(super) struct DrainPlugin;
 
 impl bevy_app::Plugin for DrainPlugin {
     fn build(&self, app: &mut App) {
+        if app
+            .world_mut()
+            .query_filtered::<Entity, With<CleanupQueue>>()
+            .iter(app.world())
+            .next()
+            .is_none()
+        {
+            app.world_mut()
+                .spawn((Name::new("Debug cleanup queue"), CleanupQueue::default()));
+        }
         app.add_systems(Update, (admit, ApplyDeferred).chain().in_set(Stage::Admit))
             .add_systems(
                 Update,
@@ -114,7 +124,7 @@ fn release(
     }
 }
 
-fn receive_cleanups(cleanup: Res<CleanupQueue>, mut commands: Commands) {
+fn receive_cleanups(cleanup: Single<&CleanupQueue>, mut commands: Commands) {
     while let Some((entity, data)) = cleanup.receiver.try_recv() {
         if let Ok(mut witness) = commands.get_entity(entity) {
             witness.insert(PendingReap::new(data));

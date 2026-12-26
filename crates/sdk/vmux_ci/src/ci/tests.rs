@@ -139,11 +139,14 @@ impl Fixture {
 
     pub(super) fn app(&self, operation: &str, arguments: &[&str]) -> (App, Entity) {
         let mut app = App::new();
-        app.insert_resource(Input {
-            root: self.root().canonicalize().unwrap(),
-            environment: self.environment.clone(),
-        })
-        .add_plugins((
+        app.world_mut().spawn((
+            Name::new("CI input"),
+            Input {
+                root: self.root().canonicalize().unwrap(),
+                environment: self.environment.clone(),
+            },
+        ));
+        app.add_plugins((
             vmux_ecs::time::TimePlugin,
             vmux_ecs::OperationPlugin,
             vmux_job::JobsPlugin,

@@ -515,9 +515,12 @@ fn closing_a_bound_document_drops_matching_pending_open_in_same_frame() {
 fn stalled_request_times_out_via_deadline_clock_without_wall_clock_sleep() {
     let mut harness = Harness::new();
     harness.app.insert_resource(Clock::fake(1_000));
-    harness.app.insert_resource(RequestPolicy {
-        timeout: Duration::from_secs(5),
-    });
+    let world = harness.app.world_mut();
+    world
+        .query::<&mut RequestPolicy>()
+        .single_mut(world)
+        .unwrap()
+        .timeout = Duration::from_secs(5);
     let request = harness.request_from(harness.owners[0]);
     harness.app.update();
     assert!(
@@ -547,9 +550,12 @@ fn stalled_request_times_out_via_deadline_clock_without_wall_clock_sleep() {
 fn request_timeout_ignores_wall_clock_sleep_and_fires_on_single_update_when_fake_clock_advances() {
     let mut harness = Harness::new();
     harness.app.insert_resource(Clock::fake(1_000));
-    harness.app.insert_resource(RequestPolicy {
-        timeout: Duration::from_millis(5),
-    });
+    let world = harness.app.world_mut();
+    world
+        .query::<&mut RequestPolicy>()
+        .single_mut(world)
+        .unwrap()
+        .timeout = Duration::from_millis(5);
     let request = harness.request_from(harness.owners[0]);
     harness.app.update();
 

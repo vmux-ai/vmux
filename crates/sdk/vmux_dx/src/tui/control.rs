@@ -5,7 +5,7 @@ use std::task::Waker;
 use std::thread;
 use std::time::Duration;
 
-use bevy_ecs::prelude::{Res, ResMut};
+use bevy_ecs::prelude::{Res, Single};
 use bevy_ecs::system::SystemParam;
 use vmux_job::JobWake;
 
@@ -14,13 +14,13 @@ use super::terminal::{FrameOutput, KeyReader, LiveWriter, RawTerminalGuard};
 use crate::tui_render::CockpitInput;
 
 #[derive(SystemParam)]
-pub(super) struct TerminalIo<'w> {
-    writer: ResMut<'w, LiveWriter>,
-    session: ResMut<'w, TerminalSession>,
+pub(super) struct TerminalIo<'w, 's> {
+    writer: Single<'w, 's, &'static mut LiveWriter>,
+    session: Single<'w, 's, &'static mut TerminalSession>,
     wake: Option<Res<'w, JobWake>>,
 }
 
-impl TerminalIo<'_> {
+impl TerminalIo<'_, '_> {
     pub(super) fn write_stdout(&mut self, text: &str) {
         self.clear_transient();
         FrameOutput::write_stdout(text);

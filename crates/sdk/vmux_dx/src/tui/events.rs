@@ -42,7 +42,7 @@ fn present_storage(
     mut reports: MessageReader<StorageReported>,
     mut sessions: Query<&mut HudSession>,
     preflight_steps: Query<&ChildOf, With<crate::steps::StoragePreflightStep>>,
-    mode: Res<TerminalMode>,
+    mode: Single<&TerminalMode>,
     mut output: TerminalIo,
 ) {
     for report in reports.read() {
@@ -91,8 +91,8 @@ fn present_storage(
                 StoragePhase::Report | StoragePhase::CleanPreview | StoragePhase::CleanApplied
             ) && let Some(cache) = report.cache_bytes
             {
-                let theme = crate::tui_render::TerminalModeOps(*mode).theme();
-                let gauge = crate::tui_render::BarRenderer(*mode).storage_gauge(
+                let theme = crate::tui_render::TerminalModeOps(**mode).theme();
+                let gauge = crate::tui_render::BarRenderer(**mode).storage_gauge(
                     report.free_bytes,
                     cache,
                     16,
@@ -139,7 +139,7 @@ fn present_storage(
 fn present_notices(
     mut notices: MessageReader<Notice>,
     sessions: Query<&HudSession>,
-    mode: Res<TerminalMode>,
+    mode: Single<&TerminalMode>,
     mut output: TerminalIo,
 ) {
     for notice in notices.read() {

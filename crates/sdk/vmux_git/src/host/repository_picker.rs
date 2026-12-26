@@ -133,7 +133,11 @@ mod tests {
 
         app.update();
 
-        let recorded = app.world().resource::<RecordedUiState<GitUiState>>();
+        let world = app.world_mut();
+        let recorded = world
+            .query::<&RecordedUiState<GitUiState>>()
+            .single(world)
+            .unwrap();
         assert_eq!(recorded.writes.len(), 1);
         assert_eq!(
             recorded

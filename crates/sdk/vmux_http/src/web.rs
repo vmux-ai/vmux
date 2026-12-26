@@ -6,9 +6,9 @@ use crate::{
 };
 use bevy_app::{App, Plugin, Startup, Update};
 #[cfg(feature = "ui-bridge")]
-use bevy_ecs::prelude::Name;
+use bevy_ecs::prelude::Res;
 use bevy_ecs::prelude::{
-    ChildOf, Commands, Component, Entity, EntityEvent, IntoScheduleConfigs, Query, Res, Resource,
+    ChildOf, Commands, Component, Entity, EntityEvent, IntoScheduleConfigs, Name, Query, Single,
     With, Without,
 };
 use bevy_ecs::schedule::ApplyDeferred;
@@ -103,20 +103,30 @@ impl WebPlugin {
 
 impl Plugin for WebPlugin {
     fn build(&self, app: &mut App) {
-        app.insert_resource(self.config.clone().unwrap_or_default())
-            .configure_sets(
-                Update,
-                (WebSet::Dispatch, WebSet::Route, WebSet::Fallback)
-                    .chain()
-                    .in_set(HttpServerSet::Serve),
-            )
-            .add_systems(
-                Update,
-                (
-                    (dispatch, ApplyDeferred).chain().in_set(WebSet::Dispatch),
-                    fallback.in_set(WebSet::Fallback),
-                ),
-            );
+        let config = self.config.clone().unwrap_or_default();
+        let existing = app
+            .world_mut()
+            .query_filtered::<Entity, With<WebConfig>>()
+            .iter(app.world())
+            .next();
+        if let Some(entity) = existing {
+            app.world_mut().entity_mut(entity).insert(config);
+        } else {
+            app.world_mut().spawn((Name::new("Web config"), config));
+        }
+        app.configure_sets(
+            Update,
+            (WebSet::Dispatch, WebSet::Route, WebSet::Fallback)
+                .chain()
+                .in_set(HttpServerSet::Serve),
+        )
+        .add_systems(
+            Update,
+            (
+                (dispatch, ApplyDeferred).chain().in_set(WebSet::Dispatch),
+                fallback.in_set(WebSet::Fallback),
+            ),
+        );
         #[cfg(feature = "ui-bridge")]
         app.add_plugins(crate::ui_bridge::WebSessionPlugin);
         if self.config.is_some() {
@@ -146,7 +156,7 @@ pub enum WebSet {
 #[derive(Component, Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct WebServer;
 
-#[derive(Resource, Clone, Debug, PartialEq, Eq)]
+#[derive(Component, Clone, Debug, PartialEq, Eq)]
 pub struct WebConfig {
     pub addr: SocketAddr,
     pub title: String,
@@ -332,7 +342,7 @@ impl WebRequest {
 
 #[derive(SystemParam)]
 pub struct WebResponder<'w, 's> {
-    config: Res<'w, WebConfig>,
+    config: Single<'w, 's, &'static WebConfig>,
     requests: Query<'w, 's, (&'static HttpCall, &'static mut HttpResponder)>,
 }
 
@@ -435,7 +445,7 @@ struct Dispatched;
 
 #[cfg(feature = "ui-bridge")]
 fn bind_server(
-    config: Res<WebConfig>,
+    config: Single<&WebConfig>,
     registered: Option<Res<vmux_ecs::RegisteredUiPermissions>>,
     mut commands: Commands,
 ) {
@@ -450,7 +460,7 @@ fn bind_server(
 }
 
 #[cfg(not(feature = "ui-bridge"))]
-fn bind_server(config: Res<WebConfig>, mut commands: Commands) {
+fn bind_server(config: Single<&WebConfig>, mut commands: Commands) {
     commands.spawn((HttpServer::bind(config.addr), WebServer));
 }
 

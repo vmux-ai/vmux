@@ -258,7 +258,7 @@ fn resolve(
 
 fn load_settings(
     mut requests: Query<PrepData, Prep<Without<SettingsLoaded>>>,
-    configured: Option<Res<DxConfiguredProject>>,
+    configured: Query<&DxConfiguredProject>,
     mut commands: Commands,
 ) {
     for (entity, invocation, dispatch, checkout, mut settings) in &mut requests {
@@ -275,7 +275,7 @@ fn load_settings(
             Ok(DxProjectConfig::load(&checkout.root).unwrap_or_default())
         } else if ProjectConfigLoader::has_manifest(&checkout.root) {
             DxProjectConfig::load(&checkout.root)
-        } else if let Some(configured) = configured.as_deref() {
+        } else if let Some(configured) = configured.iter().next() {
             Ok(configured.0.clone())
         } else {
             DxProjectConfig::load(&checkout.root)

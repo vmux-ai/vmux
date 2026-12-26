@@ -6,8 +6,8 @@ use bevy_ecs::prelude::*;
 use bevy_ecs::world::DeferredWorld;
 use web_time::{Duration, Instant};
 
-use crate::scheduler::Key;
 pub use crate::scheduler::{DeadlineScheduler, DeadlineSchedulerHandle, DeadlineSchedulerOps};
+use crate::scheduler::{DeadlineSchedulerIndex, Key};
 use crate::{Clock, Throttle, ThrottlePolicy, TimePlugin};
 
 #[cfg(test)]
@@ -319,13 +319,19 @@ fn register<T: Send + Sync + 'static>(world: DeferredWorld, context: HookContext
     let is_fake = world
         .get_resource::<Clock>()
         .is_some_and(|clock| clock.is_fake());
-    if let Some(scheduler) = world.get_resource::<DeadlineScheduler>() {
+    if let Some(scheduler) = world
+        .get_resource::<DeadlineSchedulerIndex>()
+        .and_then(|index| world.get::<DeadlineScheduler>(index.0))
+    {
         DeadlineSchedulerOps(scheduler).schedule(Key::deadline::<T>(context.entity), at, !is_fake);
     }
 }
 
 fn unregister<T: Send + Sync + 'static>(world: DeferredWorld, context: HookContext) {
-    if let Some(scheduler) = world.get_resource::<DeadlineScheduler>() {
+    if let Some(scheduler) = world
+        .get_resource::<DeadlineSchedulerIndex>()
+        .and_then(|index| world.get::<DeadlineScheduler>(index.0))
+    {
         DeadlineSchedulerOps(scheduler).cancel(Key::deadline::<T>(context.entity));
     }
 }
@@ -350,13 +356,19 @@ fn register_debounce<T: Send + Sync + 'static>(mut world: DeferredWorld, context
         None => candidate,
     };
     debounce.due_at = Some(at);
-    if let Some(scheduler) = world.get_resource::<DeadlineScheduler>() {
+    if let Some(scheduler) = world
+        .get_resource::<DeadlineSchedulerIndex>()
+        .and_then(|index| world.get::<DeadlineScheduler>(index.0))
+    {
         DeadlineSchedulerOps(scheduler).schedule(Key::debounce::<T>(context.entity), at, !is_fake);
     }
 }
 
 fn unregister_debounce<T: Send + Sync + 'static>(world: DeferredWorld, context: HookContext) {
-    if let Some(scheduler) = world.get_resource::<DeadlineScheduler>() {
+    if let Some(scheduler) = world
+        .get_resource::<DeadlineSchedulerIndex>()
+        .and_then(|index| world.get::<DeadlineScheduler>(index.0))
+    {
         DeadlineSchedulerOps(scheduler).cancel(Key::debounce::<T>(context.entity));
     }
 }
@@ -369,7 +381,10 @@ fn register_retry<T: Send + Sync + 'static>(world: DeferredWorld, context: HookC
     let is_fake = world
         .get_resource::<Clock>()
         .is_some_and(|clock| clock.is_fake());
-    if let Some(scheduler) = world.get_resource::<DeadlineScheduler>() {
+    if let Some(scheduler) = world
+        .get_resource::<DeadlineSchedulerIndex>()
+        .and_then(|index| world.get::<DeadlineScheduler>(index.0))
+    {
         match next {
             Some(at) => DeadlineSchedulerOps(scheduler).schedule(
                 Key::retry::<T>(context.entity),
@@ -382,14 +397,17 @@ fn register_retry<T: Send + Sync + 'static>(world: DeferredWorld, context: HookC
 }
 
 fn unregister_retry<T: Send + Sync + 'static>(world: DeferredWorld, context: HookContext) {
-    if let Some(scheduler) = world.get_resource::<DeadlineScheduler>() {
+    if let Some(scheduler) = world
+        .get_resource::<DeadlineSchedulerIndex>()
+        .and_then(|index| world.get::<DeadlineScheduler>(index.0))
+    {
         DeadlineSchedulerOps(scheduler).cancel(Key::retry::<T>(context.entity));
     }
 }
 
 fn fire<T: Send + Sync + 'static>(
     clock: Res<Clock>,
-    scheduler: Res<DeadlineScheduler>,
+    scheduler: Single<&DeadlineScheduler>,
     deadlines: Query<(Entity, &Deadline<T>)>,
     debounces: Query<(Entity, &Debounce<T>)>,
     mut retries: Query<(Entity, &mut RetryBackoff<T>)>,
@@ -439,7 +457,7 @@ fn fire<T: Send + Sync + 'static>(
 
 fn sync<T: Send + Sync + 'static>(
     clock: Res<Clock>,
-    scheduler: Res<DeadlineScheduler>,
+    scheduler: Single<&DeadlineScheduler>,
     deadlines: Query<(Entity, &Deadline<T>), Changed<Deadline<T>>>,
     mut debounces: Query<(Entity, &mut Debounce<T>), Changed<Debounce<T>>>,
     retries: Query<(Entity, &RetryBackoff<T>), Changed<RetryBackoff<T>>>,

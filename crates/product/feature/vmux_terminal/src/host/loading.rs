@@ -276,7 +276,11 @@ mod tests {
         app.advance(Duration::from_secs(15));
         assert!(app.app.world().get::<ShellLoading>(jumped).is_none());
         assert!(
-            app.assert_resource::<RecordedUiState<vmux_ecs::event::TerminalUiState>>()
+            app.app
+                .world()
+                .iter_entities()
+                .find_map(|entity| entity.get::<RecordedUiState<vmux_ecs::event::TerminalUiState>>())
+                .expect("recorded terminal state")
                 .writes
                 .iter()
                 .all(|(_, update)| update.loading.is_none())
@@ -295,7 +299,11 @@ mod tests {
                 .is_none()
         );
         let events: Vec<bool> = app
-            .assert_resource::<RecordedUiState<vmux_ecs::event::TerminalUiState>>()
+            .app
+            .world()
+            .iter_entities()
+            .find_map(|entity| entity.get::<RecordedUiState<vmux_ecs::event::TerminalUiState>>())
+            .expect("recorded terminal state")
             .writes
             .iter()
             .filter_map(|(_, update)| update.loading.as_ref().map(|event| event.loading))

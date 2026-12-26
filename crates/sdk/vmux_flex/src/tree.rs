@@ -33,7 +33,7 @@ pub(crate) struct FlexNode {
     pub(crate) viewport: Option<taffy::NodeId>,
 }
 
-#[derive(Resource, Default)]
+#[derive(Component, Default)]
 pub struct FlexTree {
     pub(crate) taffy: TaffyCell,
     pub(crate) entities: EntityHashMap<FlexNode>,
@@ -69,14 +69,14 @@ impl TaffyCell {
 
 #[derive(SystemParam)]
 pub(crate) struct FlexLayoutTree<'w, 's> {
-    pub(crate) tree: ResMut<'w, FlexTree>,
+    pub(crate) tree: Single<'w, 's, &'static mut FlexTree>,
     pub(crate) removed_nodes: RemovedComponents<'w, 's, Node>,
     pub(crate) removed_children: RemovedComponents<'w, 's, Children>,
 }
 
 impl FlexLayoutTree<'_, '_> {
     pub(crate) fn upsert(&mut self, entity: Entity, style: taffy::Style) {
-        let tree = &mut *self.tree;
+        let tree: &mut FlexTree = &mut self.tree;
         match tree.entities.get(&entity) {
             Some(existing) => {
                 let _ = tree.taffy.0.set_style(existing.id, style);
@@ -92,7 +92,7 @@ impl FlexLayoutTree<'_, '_> {
     }
 
     pub(crate) fn set_children(&mut self, entity: Entity, children: &[Entity]) {
-        let tree = &mut *self.tree;
+        let tree: &mut FlexTree = &mut self.tree;
         let Some(parent) = tree.entities.get(&entity).copied() else {
             return;
         };
@@ -106,7 +106,7 @@ impl FlexLayoutTree<'_, '_> {
     }
 
     pub(crate) fn remove(&mut self, entity: Entity) {
-        let tree = &mut *self.tree;
+        let tree: &mut FlexTree = &mut self.tree;
         tree.contexts.remove(&entity);
         let Some(node) = tree.entities.remove(&entity) else {
             return;
@@ -118,7 +118,7 @@ impl FlexLayoutTree<'_, '_> {
     }
 
     pub(crate) fn detach_viewport(&mut self, entity: Entity) {
-        let tree = &mut *self.tree;
+        let tree: &mut FlexTree = &mut self.tree;
         tree.contexts.remove(&entity);
         let Some(node) = tree.entities.get_mut(&entity) else {
             return;
@@ -130,7 +130,7 @@ impl FlexLayoutTree<'_, '_> {
     }
 
     pub(crate) fn compute(&mut self, context: &LayoutContext, entity: Entity) {
-        let tree = &mut *self.tree;
+        let tree: &mut FlexTree = &mut self.tree;
         let Some(node) = tree.entities.get(&entity).copied() else {
             return;
         };

@@ -82,7 +82,7 @@ pub enum TrayRecordedAction {
     },
 }
 
-#[derive(Resource, Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Component, Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct TrayRecordedActions {
     pub actions: Vec<TrayRecordedAction>,
 }

@@ -26,7 +26,6 @@ impl Plugin for ShellPlugin {
             platform::ShellPlatformPlugin,
         ))
         .init_resource::<ShellBackend>()
-        .init_resource::<ShellDryRunLog>()
         .add_message::<OpenExternalUrlRequest>()
         .add_message::<RevealPathRequest>()
         .add_message::<TrashPathRequest>()
@@ -74,6 +73,16 @@ impl Plugin for ShellPlugin {
             app.world_mut()
                 .spawn((Name::new("Deep link schemes"), DeepLinkSchemes::default()));
         }
+        if app
+            .world_mut()
+            .query_filtered::<Entity, With<ShellDryRunLog>>()
+            .iter(app.world())
+            .next()
+            .is_none()
+        {
+            app.world_mut()
+                .spawn((Name::new("Shell dry-run log"), ShellDryRunLog::default()));
+        }
     }
 }
 
@@ -87,7 +96,7 @@ fn dispatch_open_external(
     mut requests: MessageReader<OpenExternalUrlRequest>,
     allowed: Query<&AllowedUrlSchemes>,
     backend: Res<ShellBackend>,
-    mut dry_run_log: ResMut<ShellDryRunLog>,
+    mut dry_run_log: Single<&mut ShellDryRunLog>,
     mut completed: MessageWriter<ShellOperationCompleted>,
     mut commands: Commands,
 ) {
@@ -171,7 +180,7 @@ fn dispatch_open_external(
 fn dispatch_reveal_path(
     mut requests: MessageReader<RevealPathRequest>,
     backend: Res<ShellBackend>,
-    mut dry_run_log: ResMut<ShellDryRunLog>,
+    mut dry_run_log: Single<&mut ShellDryRunLog>,
     mut completed: MessageWriter<ShellOperationCompleted>,
     mut commands: Commands,
 ) {
@@ -218,7 +227,7 @@ fn dispatch_reveal_path(
 fn dispatch_trash_path(
     mut requests: MessageReader<TrashPathRequest>,
     backend: Res<ShellBackend>,
-    mut dry_run_log: ResMut<ShellDryRunLog>,
+    mut dry_run_log: Single<&mut ShellDryRunLog>,
     mut completed: MessageWriter<ShellOperationCompleted>,
     mut commands: Commands,
 ) {

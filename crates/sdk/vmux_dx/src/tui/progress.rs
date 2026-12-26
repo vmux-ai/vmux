@@ -101,8 +101,8 @@ fn track_locks(
         (Without<AcquiredLock>, Without<BootstrapAcquire>),
     >,
     mut sessions: Query<(Entity, &mut HudSession)>,
-    mode: Res<TerminalMode>,
-    mut hud: ResMut<Hud>,
+    mode: Single<&TerminalMode>,
+    mut hud: Single<&mut Hud>,
     mut output: TerminalIo,
     mut commands: Commands,
 ) {
@@ -169,8 +169,8 @@ fn track_bootstrap(
     compiling: Query<(Entity, Ref<crate::tooling::Compiling>)>,
     failed: Query<(), With<FailedDiagnostic>>,
     mut sessions: Query<(Entity, &mut HudSession)>,
-    mode: Res<TerminalMode>,
-    mut hud: ResMut<Hud>,
+    mode: Single<&TerminalMode>,
+    mut hud: Single<&mut Hud>,
     mut output: TerminalIo,
     mut commands: Commands,
 ) {
@@ -206,13 +206,13 @@ fn track_bootstrap(
 }
 
 #[derive(SystemParam)]
-struct StepHud<'w> {
-    mode: Res<'w, TerminalMode>,
-    hud: ResMut<'w, Hud>,
-    output: TerminalIo<'w>,
+struct StepHud<'w, 's> {
+    mode: Single<'w, 's, &'static TerminalMode>,
+    hud: Single<'w, 's, &'static mut Hud>,
+    output: TerminalIo<'w, 's>,
 }
 
-impl StepHud<'_> {
+impl StepHud<'_, '_> {
     fn deactivate_live(&mut self) {
         if self.hud.live_session_active {
             self.output.deactivate();
@@ -268,7 +268,7 @@ fn track_steps(
                 display.output.stop_ticker();
                 display.output.clear_transient();
                 let (done, total) = step_counts.get(&parent.parent()).copied().unwrap_or((0, 0));
-                let banner = crate::tui_render::ProgressRenderer(*display.mode).step_banner(
+                let banner = crate::tui_render::ProgressRenderer(**display.mode).step_banner(
                     done,
                     total,
                     name.as_str(),
@@ -306,7 +306,7 @@ fn track_steps(
             let _ = session.last_step_detail.take();
             if *state == OperationState::Failed {
                 display.deactivate_live();
-                let line = crate::tui_render::ProgressRenderer(*display.mode)
+                let line = crate::tui_render::ProgressRenderer(**display.mode)
                     .step_fail_line(name.as_str(), elapsed);
                 display.output.write_stderr(&line);
             }

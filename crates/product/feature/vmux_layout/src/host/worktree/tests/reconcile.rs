@@ -188,14 +188,17 @@ fn an_interrupted_restore_with_a_ready_checkout_releases_deferred_page_open() {
             .create("ready")
             .unwrap();
         let mut app = App::new();
+        app.world_mut().spawn((
+            Name::new("Managed worktree root"),
+            ManagedWorktreeRoot(managed.path().to_path_buf()),
+        ));
         app.add_plugins((
             MinimalPlugins,
             vmux_ecs::time::TimePlugin,
             vmux_ecs::OperationPlugin,
             vmux_worktree::JobsPlugin,
             WorktreePlugin,
-        ))
-        .insert_resource(ManagedWorktreeRoot(managed.path().to_path_buf()));
+        ));
         let tab = app
             .world_mut()
             .spawn((
@@ -264,13 +267,16 @@ fn reconcile_recovers_missing_worktree_without_dropping_metadata() {
     let checkout_dir = PathBuf::from(&activation.metadata.checkout_dir);
     std::fs::remove_dir_all(&checkout_dir).unwrap();
     let mut app = App::new();
+    app.world_mut().spawn((
+        Name::new("Managed worktree root"),
+        ManagedWorktreeRoot(managed_root.path().to_path_buf()),
+    ));
     app.add_plugins((
         vmux_ecs::time::TimePlugin,
         vmux_ecs::OperationPlugin,
         vmux_worktree::JobsPlugin,
         WorktreePlugin,
-    ))
-    .insert_resource(ManagedWorktreeRoot(managed_root.path().to_path_buf()));
+    ));
     let tab = app
         .world_mut()
         .spawn((
@@ -446,13 +452,16 @@ fn restore_reconciles_at_most_one_worktree_per_frame() {
     std::fs::remove_dir_all(&first.metadata.checkout_dir).unwrap();
     std::fs::remove_dir_all(&second.metadata.checkout_dir).unwrap();
     let mut app = App::new();
-    app.insert_resource(ManagedWorktreeRoot(managed_root.path().to_path_buf()))
-        .add_plugins((
-            vmux_ecs::time::TimePlugin,
-            vmux_ecs::OperationPlugin,
-            vmux_worktree::JobsPlugin,
-            WorktreePlugin,
-        ));
+    app.world_mut().spawn((
+        Name::new("Managed worktree root"),
+        ManagedWorktreeRoot(managed_root.path().to_path_buf()),
+    ));
+    app.add_plugins((
+        vmux_ecs::time::TimePlugin,
+        vmux_ecs::OperationPlugin,
+        vmux_worktree::JobsPlugin,
+        WorktreePlugin,
+    ));
     for activation in [first, second] {
         app.world_mut().spawn((
             Tab {

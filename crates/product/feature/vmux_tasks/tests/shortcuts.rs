@@ -65,7 +65,9 @@ fn build_keymap(app: &mut App) -> Keymap {
 
 fn latest_tasks_state(app: &App, page: Entity) -> TasksUiState {
     app.world()
-        .resource::<RecordedUiState<TasksUiState>>()
+        .iter_entities()
+        .find_map(|entity| entity.get::<RecordedUiState<TasksUiState>>())
+        .expect("recorded tasks state")
         .writes
         .iter()
         .rev()

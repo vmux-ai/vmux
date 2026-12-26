@@ -50,7 +50,7 @@ pub struct ReadyNativeStep {
 #[derive(SystemParam)]
 pub struct NativeRunner<'w, 's> {
     operations: Query<'w, 's, InputRow, Without<CliOutcome>>,
-    mailbox: Res<'w, Mailbox>,
+    mailbox: Single<'w, 's, &'static Mailbox>,
     commands: Commands<'w, 's>,
 }
 

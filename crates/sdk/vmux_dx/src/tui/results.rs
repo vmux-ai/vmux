@@ -31,8 +31,8 @@ fn present(
         (Added<CliOutcome>, Without<ResultPresented>),
     >,
     artifacts: Query<&Artifact, With<vmux_ecs::Ready>>,
-    mode: Res<TerminalMode>,
-    mut hud: ResMut<Hud>,
+    mode: Single<&TerminalMode>,
+    mut hud: Single<&mut Hud>,
     mut output: TerminalIo,
     mut commands: Commands,
 ) {
@@ -81,7 +81,7 @@ fn present(
                     } else {
                         s.command.as_str()
                     };
-                    let card = SummaryRenderer(*mode).summary_card(
+                    let card = SummaryRenderer(**mode).summary_card(
                         cmd,
                         (s.branch.as_deref(), s.commit.as_deref()),
                         s.profile.as_deref(),
@@ -94,12 +94,12 @@ fn present(
             }
             Ok(_) => {
                 if let Some(d) = diagnostic {
-                    let card = PromptRenderer(*mode).error_card(&d.0, ErrorHint(&d.0).suggest());
+                    let card = PromptRenderer(**mode).error_card(&d.0, ErrorHint(&d.0).suggest());
                     output.write_stderr(&card);
                 }
             }
             Err(error) => {
-                let card = PromptRenderer(*mode).error_card(error, ErrorHint(error).suggest());
+                let card = PromptRenderer(**mode).error_card(error, ErrorHint(error).suggest());
                 output.write_stderr(&card);
                 result.0 = Ok(1);
             }

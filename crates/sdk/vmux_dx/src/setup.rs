@@ -78,11 +78,11 @@ fn onboard(
             Without<CliOutcome>,
         ),
     >,
-    mode: Option<Res<TerminalMode>>,
+    mode: Query<&TerminalMode>,
     process_env: Res<ProcessEnvironment>,
     mut commands: Commands,
 ) {
-    let terminal_mode = mode.as_deref().copied();
+    let terminal_mode = mode.iter().next().copied();
     for (entity, invocation, dispatch, mut checkout, mut settings, hud_session) in &mut requests {
         if dispatch.is_some() || !(invocation.command == "dx.setup") {
             continue;

@@ -351,8 +351,8 @@ fn handoff(
     mut requests: Query<AdvanceRequestRow, AdvanceRequestFilter>,
     scope: Scope,
     headers: Query<(), With<crate::tui::HeaderShown>>,
-    mut hud: Option<ResMut<crate::tui::Hud>>,
-    mut terminal: Option<ResMut<crate::tui::TerminalSession>>,
+    mut hud: Query<&mut crate::tui::Hud>,
+    mut terminal: Query<&mut crate::tui::TerminalSession>,
     wake: Res<JobWake>,
     mut commands: Commands,
 ) {
@@ -376,6 +376,8 @@ fn handoff(
                 wake.0.wake_by_ref();
             }
             Phase::Handoff => {
+                let mut hud = hud.iter_mut().next();
+                let mut terminal = terminal.iter_mut().next();
                 let expanded = hud.as_deref().is_some_and(|hud| hud.expanded);
                 if let (Some(hud), Some(terminal)) = (hud.as_deref_mut(), terminal.as_deref_mut())
                     && hud.live_session_active
