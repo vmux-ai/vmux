@@ -16,7 +16,13 @@ impl Plugin for RegistryPlugin {
     }
 
     fn finish(&self, app: &mut App) {
-        if app.world().contains_resource::<Registry>() {
+        if app
+            .world_mut()
+            .query_filtered::<Entity, With<Registry>>()
+            .iter(app.world())
+            .next()
+            .is_some()
+        {
             return;
         }
         app.world_mut().run_schedule(Freeze);
@@ -107,12 +113,12 @@ impl RegisteredBindings<'_, '_> {
 }
 
 fn freeze(
-    registry: Option<Res<Registry>>,
+    registries: Query<&Registry>,
     sources: Query<(&FeatureId, &Name, &FeatureManifest)>,
     bindings: RegisteredBindings,
     mut commands: Commands,
 ) {
-    if registry.is_some() {
+    if !registries.is_empty() {
         return;
     }
     let mut entries = HashMap::new();
@@ -139,7 +145,7 @@ fn freeze(
             .validate_owner(*owner, &entry.manifest)
             .unwrap_or_else(|error| panic!("invalid feature registry: {error}"));
     }
-    commands.insert_resource(Registry(entries));
+    commands.spawn((Name::new("Feature registry"), Registry(entries)));
 }
 
 #[derive(serde::Deserialize)]
@@ -148,7 +154,7 @@ pub(crate) struct Entry {
     pub(crate) manifest: FeatureManifest,
 }
 
-#[derive(Resource)]
+#[derive(Component)]
 pub struct Registry(pub(crate) HashMap<FeatureId, Entry>);
 
 struct Claims<'a>(&'a mut HashMap<(&'static str, String), String>);
@@ -320,7 +326,13 @@ mod tests {
         isolated.finish();
         assert!(
             UnpermittedPage::MANIFEST
-                .registered(isolated.world().resource::<Registry>())
+                .registered(
+                    isolated
+                        .world_mut()
+                        .query::<&Registry>()
+                        .single(isolated.world())
+                        .unwrap()
+                )
                 .is_some()
         );
 
@@ -365,7 +377,12 @@ mod tests {
         app.finish();
         assert!(
             Feature::MANIFEST
-                .registered(app.world().resource::<Registry>())
+                .registered(
+                    app.world_mut()
+                        .query::<&Registry>()
+                        .single(app.world())
+                        .unwrap()
+                )
                 .is_some()
         );
         assert_eq!(
@@ -473,7 +490,12 @@ mod tests {
         app.cleanup();
         assert!(
             ExternalBindings::MANIFEST
-                .registered(app.world().resource::<Registry>())
+                .registered(
+                    app.world_mut()
+                        .query::<&Registry>()
+                        .single(app.world())
+                        .unwrap()
+                )
                 .is_some()
         );
     }

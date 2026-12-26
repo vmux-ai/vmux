@@ -61,12 +61,13 @@ struct InvokeCommand {
 
 fn open_terminal_path(
     trigger: On<OpenTerminalPath>,
-    locale: Option<Res<ResolvedLocale>>,
+    locales: Query<&ResolvedLocale>,
     mut terminal_spawn_requests: MessageWriter<TerminalSpawnRequest>,
 ) {
     let request = trigger.event();
-    let locale = locale
-        .as_deref()
+    let locale = locales
+        .iter()
+        .next()
         .map(|locale| locale.0.clone())
         .unwrap_or_else(Locale::preferred);
     terminal_spawn_requests.write(TerminalSpawnRequest {

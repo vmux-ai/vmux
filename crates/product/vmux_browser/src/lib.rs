@@ -230,11 +230,13 @@ impl From<&EmbeddedSchemeRoutes<'_>> for CefEmbeddedHosts {
 impl bevy::prelude::Plugin for BrowserPlugin {
     fn build(&self, app: &mut bevy::prelude::App) {
         let startup_locale_raw = app
-            .world()
-            .get_resource::<vmux_ecs::AppearanceState>()
-            .map(|appearance| appearance.locale.as_str())
-            .unwrap_or("system");
-        let startup_locale = vmux_ui::i18n::Locale::requested(Some(startup_locale_raw));
+            .world_mut()
+            .query::<&vmux_ecs::AppearanceState>()
+            .iter(app.world())
+            .next()
+            .map(|appearance| appearance.locale.clone())
+            .unwrap_or_else(|| "system".to_string());
+        let startup_locale = vmux_ui::i18n::Locale::requested(Some(&startup_locale_raw));
         let startup_accept_language_list = BrowserTheme::accept_language_list(&startup_locale);
         app.add_plugins((
             BrowserSettingsPlugin,

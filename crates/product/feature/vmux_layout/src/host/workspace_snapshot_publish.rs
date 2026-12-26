@@ -27,7 +27,7 @@ fn spawn(mut commands: Commands) {
 
 fn publish_workspace_snapshot(
     tab_gather: TabGather,
-    locale: Option<Res<ResolvedLocale>>,
+    locales: Query<&ResolvedLocale>,
     projects: Query<(&crate::tab::Tab, Option<&crate::tab::TabWorkspace>)>,
     context: Single<&CommandBarContextSnapshot>,
     mut state: Single<&mut CommandBarWorkspaceSnapshot>,
@@ -56,8 +56,9 @@ fn publish_workspace_snapshot(
         Some(dir.to_string())
     };
     let (_, pane, stack) = tab_gather.focus.resolve(active_tab);
-    let locale = locale
-        .as_deref()
+    let locale = locales
+        .iter()
+        .next()
         .map(|resolved| resolved.0.clone())
         .unwrap_or_else(Locale::preferred);
     let tabs = tab_gather.tabs(active_tab, &context.label, &locale);

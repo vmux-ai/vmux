@@ -20,10 +20,23 @@ pub struct UndoPlugin<T: Clone + Send + Sync + 'static>(PhantomData<fn() -> T>);
 impl<T: Clone + Send + Sync + 'static> Plugin for UndoPlugin<T> {
     fn build(&self, app: &mut App) {
         let set = UndoSet::of::<T>();
-        app.init_resource::<UndoConfig<T>>()
-            .init_resource::<UndoStack<T>>()
-            .init_resource::<UndoToast<T>>()
-            .add_message::<RecordUndo<T>>()
+        let world = app.world_mut();
+        let entity = world
+            .query_filtered::<Entity, With<UndoStack<T>>>()
+            .iter(world)
+            .next()
+            .unwrap_or_else(|| {
+                world
+                    .spawn((Name::new("Undo"), UndoStack::<T>::default()))
+                    .id()
+            });
+        if world.query::<&UndoConfig<T>>().iter(world).next().is_none() {
+            world.entity_mut(entity).insert(UndoConfig::<T>::default());
+        }
+        if world.query::<&UndoToast<T>>().iter(world).next().is_none() {
+            world.entity_mut(entity).insert(UndoToast::<T>::default());
+        }
+        app.add_message::<RecordUndo<T>>()
             .add_message::<UndoRequest<T>>()
             .add_message::<RedoRequest<T>>()
             .add_message::<ClearUndo<T>>()
@@ -46,7 +59,7 @@ impl<T: Clone + Send + Sync + 'static> Plugin for UndoPlugin<T> {
     }
 }
 
-#[derive(Resource)]
+#[derive(Component)]
 pub struct UndoConfig<T: Clone + Send + Sync + 'static> {
     pub max_entries: usize,
     pub toast_ttl: Duration,
@@ -97,7 +110,7 @@ pub struct UndoEntry<T> {
     pub recorded_at: i64,
 }
 
-#[derive(Resource, Clone, Debug, PartialEq, Eq)]
+#[derive(Component, Clone, Debug, PartialEq, Eq)]
 pub struct UndoStack<T: Clone + Send + Sync + 'static> {
     pub next_id: u64,
     pub undo: VecDeque<UndoEntry<T>>,
@@ -114,7 +127,7 @@ impl<T: Clone + Send + Sync + 'static> Default for UndoStack<T> {
     }
 }
 
-#[derive(Resource, Clone, Debug, PartialEq, Eq)]
+#[derive(Component, Clone, Debug, PartialEq, Eq)]
 pub struct UndoToast<T: Clone + Send + Sync + 'static> {
     pub entry: Option<UndoEntry<T>>,
     pub expires_at: Option<i64>,
@@ -219,11 +232,18 @@ impl<T: Clone + Send + Sync + 'static> fmt::Debug for DismissUndoToast<T> {
 
 fn record<T: Clone + Send + Sync + 'static>(
     mut requests: MessageReader<RecordUndo<T>>,
-    config: Res<UndoConfig<T>>,
+    configs: Query<&UndoConfig<T>>,
     clock: Option<Res<Clock>>,
-    mut stack: ResMut<UndoStack<T>>,
-    mut toast: ResMut<UndoToast<T>>,
+    mut stacks: Query<&mut UndoStack<T>>,
+    mut toasts: Query<&mut UndoToast<T>>,
 ) {
+    let Some(mut stack) = stacks.iter_mut().next() else {
+        return;
+    };
+    let Some(mut toast) = toasts.iter_mut().next() else {
+        return;
+    };
+    let config = configs.iter().next().copied().unwrap_or_default();
     let now = clock.map_or_else(|| UnixMillis::now().0, |clock| clock.unix_millis());
     let ttl_ms = config.toast_ttl.as_millis().min(i64::MAX as u128) as i64;
     for request in requests.read() {
@@ -258,11 +278,18 @@ fn record<T: Clone + Send + Sync + 'static>(
 
 fn undo<T: Clone + Send + Sync + 'static>(
     mut requests: MessageReader<UndoRequest<T>>,
-    config: Res<UndoConfig<T>>,
-    mut stack: ResMut<UndoStack<T>>,
-    mut toast: ResMut<UndoToast<T>>,
+    configs: Query<&UndoConfig<T>>,
+    mut stacks: Query<&mut UndoStack<T>>,
+    mut toasts: Query<&mut UndoToast<T>>,
     mut applied: MessageWriter<UndoApplied<T>>,
 ) {
+    let Some(mut stack) = stacks.iter_mut().next() else {
+        return;
+    };
+    let Some(mut toast) = toasts.iter_mut().next() else {
+        return;
+    };
+    let config = configs.iter().next().copied().unwrap_or_default();
     for _ in requests.read() {
         let Some(entry) = stack.undo.pop_back() else {
             continue;
@@ -281,11 +308,18 @@ fn undo<T: Clone + Send + Sync + 'static>(
 
 fn redo<T: Clone + Send + Sync + 'static>(
     mut requests: MessageReader<RedoRequest<T>>,
-    config: Res<UndoConfig<T>>,
-    mut stack: ResMut<UndoStack<T>>,
-    mut toast: ResMut<UndoToast<T>>,
+    configs: Query<&UndoConfig<T>>,
+    mut stacks: Query<&mut UndoStack<T>>,
+    mut toasts: Query<&mut UndoToast<T>>,
     mut applied: MessageWriter<RedoApplied<T>>,
 ) {
+    let Some(mut stack) = stacks.iter_mut().next() else {
+        return;
+    };
+    let Some(mut toast) = toasts.iter_mut().next() else {
+        return;
+    };
+    let config = configs.iter().next().copied().unwrap_or_default();
     for _ in requests.read() {
         let Some(entry) = stack.redo.pop_back() else {
             continue;
@@ -304,33 +338,42 @@ fn redo<T: Clone + Send + Sync + 'static>(
 
 fn clear<T: Clone + Send + Sync + 'static>(
     mut requests: MessageReader<ClearUndo<T>>,
-    mut stack: ResMut<UndoStack<T>>,
-    mut toast: ResMut<UndoToast<T>>,
+    mut stacks: Query<&mut UndoStack<T>>,
+    mut toasts: Query<&mut UndoToast<T>>,
 ) {
     if requests.read().next().is_none() {
         return;
     }
-    stack.undo.clear();
-    stack.redo.clear();
-    toast.entry = None;
-    toast.expires_at = None;
+    if let Some(mut stack) = stacks.iter_mut().next() {
+        stack.undo.clear();
+        stack.redo.clear();
+    }
+    if let Some(mut toast) = toasts.iter_mut().next() {
+        toast.entry = None;
+        toast.expires_at = None;
+    }
 }
 
 fn dismiss_toast<T: Clone + Send + Sync + 'static>(
     mut requests: MessageReader<DismissUndoToast<T>>,
-    mut toast: ResMut<UndoToast<T>>,
+    mut toasts: Query<&mut UndoToast<T>>,
 ) {
     if requests.read().next().is_none() {
         return;
     }
-    toast.entry = None;
-    toast.expires_at = None;
+    if let Some(mut toast) = toasts.iter_mut().next() {
+        toast.entry = None;
+        toast.expires_at = None;
+    }
 }
 
 fn expire_toast<T: Clone + Send + Sync + 'static>(
     clock: Option<Res<Clock>>,
-    mut toast: ResMut<UndoToast<T>>,
+    mut toasts: Query<&mut UndoToast<T>>,
 ) {
+    let Some(mut toast) = toasts.iter_mut().next() else {
+        return;
+    };
     let Some(expires_at) = toast.expires_at else {
         return;
     };
@@ -353,13 +396,32 @@ mod tests {
     fn undo_app(clock: Clock, max_entries: usize, toast_ttl: Duration) -> App {
         let mut app = App::new();
         app.insert_resource(clock)
-            .add_plugins(UndoPlugin::<TestOp>::default())
-            .insert_resource(UndoConfig::<TestOp> {
-                max_entries,
-                toast_ttl,
-                marker: PhantomData,
-            });
+            .add_plugins(UndoPlugin::<TestOp>::default());
+        *app.world_mut()
+            .query::<&mut UndoConfig<TestOp>>()
+            .single_mut(app.world_mut())
+            .unwrap() = UndoConfig::<TestOp> {
+            max_entries,
+            toast_ttl,
+            marker: PhantomData,
+        };
         app
+    }
+
+    fn stack_of(app: &mut App) -> UndoStack<TestOp> {
+        app.world_mut()
+            .query::<&UndoStack<TestOp>>()
+            .single(app.world())
+            .unwrap()
+            .clone()
+    }
+
+    fn toast_of(app: &mut App) -> UndoToast<TestOp> {
+        app.world_mut()
+            .query::<&UndoToast<TestOp>>()
+            .single(app.world())
+            .unwrap()
+            .clone()
     }
 
     #[test]
@@ -375,7 +437,7 @@ mod tests {
         }
         app.update();
 
-        let stack = app.world().resource::<UndoStack<TestOp>>();
+        let stack = stack_of(&mut app);
         assert_eq!(stack.undo.len(), 2);
         assert_eq!(stack.undo[0].payload, TestOp("second".into()));
         assert_eq!(stack.undo[1].payload, TestOp("third".into()));
@@ -384,7 +446,7 @@ mod tests {
         app.world_mut()
             .write_message(UndoRequest::<TestOp>::default());
         app.update();
-        assert_eq!(app.world().resource::<UndoStack<TestOp>>().redo.len(), 1);
+        assert_eq!(stack_of(&mut app).redo.len(), 1);
 
         app.world_mut().write_message(RecordUndo {
             label: "Delete fourth".into(),
@@ -392,7 +454,7 @@ mod tests {
         });
         app.update();
 
-        let stack = app.world().resource::<UndoStack<TestOp>>();
+        let stack = stack_of(&mut app);
         assert!(stack.redo.is_empty());
         assert_eq!(stack.undo.len(), 2);
         assert_eq!(stack.undo[0].payload, TestOp("second".into()));
@@ -426,7 +488,7 @@ mod tests {
         assert_eq!(undone.len(), 1);
         assert_eq!(undone[0].entry.payload, TestOp("B".into()));
         assert_eq!(undone[0].entry.label, "Remove B");
-        assert!(app.world().resource::<UndoToast<TestOp>>().entry.is_none());
+        assert!(toast_of(&mut app).entry.is_none());
 
         app.world_mut()
             .write_message(RedoRequest::<TestOp>::default());
@@ -439,7 +501,7 @@ mod tests {
             .collect();
         assert_eq!(redone.len(), 1);
         assert_eq!(redone[0].entry.payload, TestOp("B".into()));
-        let stack = app.world().resource::<UndoStack<TestOp>>();
+        let stack = stack_of(&mut app);
         assert_eq!(stack.undo.len(), 2);
         assert!(stack.redo.is_empty());
     }
@@ -455,7 +517,7 @@ mod tests {
         });
         app.update();
 
-        let toast = app.world().resource::<UndoToast<TestOp>>();
+        let toast = toast_of(&mut app);
         assert_eq!(
             toast.entry.as_ref().map(|entry| entry.label.as_str()),
             Some("Deleted item")
@@ -464,29 +526,29 @@ mod tests {
 
         clock.advance(Duration::from_secs(3));
         app.update();
-        assert!(app.world().resource::<UndoToast<TestOp>>().entry.is_some());
+        assert!(toast_of(&mut app).entry.is_some());
 
         clock.advance(Duration::from_secs(1));
         app.update();
-        assert!(app.world().resource::<UndoToast<TestOp>>().entry.is_none());
-        assert_eq!(app.world().resource::<UndoToast<TestOp>>().expires_at, None);
+        assert!(toast_of(&mut app).entry.is_none());
+        assert_eq!(toast_of(&mut app).expires_at, None);
 
         app.world_mut().write_message(RecordUndo {
             label: "Deleted item 2".into(),
             payload: TestOp("item-2".into()),
         });
         app.update();
-        assert!(app.world().resource::<UndoToast<TestOp>>().entry.is_some());
+        assert!(toast_of(&mut app).entry.is_some());
 
         app.world_mut()
             .write_message(DismissUndoToast::<TestOp>::default());
         app.update();
-        assert!(app.world().resource::<UndoToast<TestOp>>().entry.is_none());
+        assert!(toast_of(&mut app).entry.is_none());
 
         app.world_mut()
             .write_message(ClearUndo::<TestOp>::default());
         app.update();
-        let stack = app.world().resource::<UndoStack<TestOp>>();
+        let stack = stack_of(&mut app);
         assert!(stack.undo.is_empty());
         assert!(stack.redo.is_empty());
     }

@@ -86,7 +86,7 @@ fn open(
     trigger: On<OpenFromCommandBar>,
     focus: FocusedStack,
     pid_indexes: Query<&pid::PidToEntity>,
-    locale: Option<Res<ResolvedLocale>>,
+    locales: Query<&ResolvedLocale>,
     users: Query<Entity, With<vmux_ecs::team::User>>,
     mut spawn: MessageWriter<TerminalSpawnRequest>,
     mut invocations: MessageWriter<CommandInvocation>,
@@ -125,8 +125,9 @@ fn open(
                 .unwrap_or_else(|| PathBuf::from(value)),
         )
     };
-    let locale = locale
-        .as_deref()
+    let locale = locales
+        .iter()
+        .next()
         .map(|locale| locale.0.clone())
         .unwrap_or_else(Locale::preferred);
     if let Some(pane) = focus.pane {

@@ -259,7 +259,7 @@ fn opening_session_rebinds_the_ancestor_tab_workspace() {
     let mut world = World::new();
     world.spawn(AgentSettings::default());
     world.insert_resource(Time::<()>::default());
-    world.insert_resource(vmux_ecs::space::SpaceWorkspaces::default());
+    world.spawn(vmux_ecs::space::SpaceWorkspaces::default());
     let tab = world
         .spawn((
             Tab {

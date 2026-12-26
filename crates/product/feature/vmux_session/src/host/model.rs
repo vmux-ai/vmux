@@ -82,7 +82,7 @@ fn emit_picker(
 #[cfg(host)]
 fn publish_state(
     trigger: On<ChatModelStateChanged>,
-    locale: Option<Res<vmux_feature::command::ResolvedLocale>>,
+    locales: Query<&vmux_feature::command::ResolvedLocale>,
     mut commands: Commands,
 ) {
     let event = trigger.event();
@@ -95,8 +95,9 @@ fn publish_state(
             &event.state,
         ),
     );
-    let locale = locale
-        .as_deref()
+    let locale = locales
+        .iter()
+        .next()
         .map(|resolved| resolved.0.clone())
         .unwrap_or_else(vmux_ui::i18n::Locale::current);
     let commands_list =

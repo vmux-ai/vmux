@@ -18,7 +18,7 @@ const MAX_CATALOG_BYTES: u64 = 1024 * 1024;
 
 #[derive(SystemParam)]
 pub(crate) struct BrowserTheme<'w, 's> {
-    appearance: Res<'w, AppearanceState>,
+    appearances: Query<'w, 's, Ref<'static, AppearanceState>>,
     layout: Query<'w, 's, Ref<'static, LayoutSettings>>,
     resolved: Query<'w, 's, Ref<'static, ResolvedColorScheme>>,
 }
@@ -39,13 +39,29 @@ impl BrowserTheme<'_, '_> {
         format!("{locale},{language};q=0.9,en-US;q=0.8,en;q=0.7")
     }
     fn is_changed(&self) -> bool {
-        self.appearance.is_changed()
+        self.appearances
+            .iter()
+            .next()
+            .is_some_and(|a| a.is_changed())
             || self.layout.iter().next().is_some_and(|l| l.is_changed())
             || self.resolved.iter().next().is_some_and(|r| r.is_changed())
     }
 
+    fn locale_tag(&self) -> String {
+        self.appearances
+            .iter()
+            .next()
+            .map(|a| a.locale.clone())
+            .unwrap_or_else(|| AppearanceState::default().locale)
+    }
+
     fn color_mode(&self) -> CefColorMode {
-        match self.appearance.mode {
+        let mode = self
+            .appearances
+            .iter()
+            .next()
+            .map_or(ColorScheme::default(), |a| a.mode);
+        match mode {
             ColorScheme::Light => CefColorMode::Light,
             ColorScheme::Dark => CefColorMode::Dark,
             ColorScheme::Device => CefColorMode::System,
@@ -67,13 +83,20 @@ impl BrowserTheme<'_, '_> {
     }
 
     fn theme(&self) -> ThemeUiState {
-        let locale = Locale::requested(Some(&self.appearance.locale));
+        let default_appearance = AppearanceState::default();
+        let appearance = self
+            .appearances
+            .iter()
+            .next()
+            .map(Ref::into_inner)
+            .unwrap_or(&default_appearance);
+        let locale = Locale::requested(Some(&appearance.locale));
         let resolved = self
             .resolved
             .iter()
             .next()
             .map(|resolved| resolved.0)
-            .unwrap_or_else(|| ResolvedScheme::resolve(self.appearance.mode, None));
+            .unwrap_or_else(|| ResolvedScheme::resolve(appearance.mode, None));
         ThemeUiState {
             radius: self
                 .layout
@@ -86,8 +109,8 @@ impl BrowserTheme<'_, '_> {
                 ResolvedScheme::Light => ThemeScheme::Light,
                 ResolvedScheme::Dark => ThemeScheme::Dark,
             },
-            preset: ThemePreset::from_id(&self.appearance.preset).unwrap_or_default(),
-            project_icon: self.appearance.project_icon,
+            preset: ThemePreset::from_id(&appearance.preset).unwrap_or_default(),
+            project_icon: appearance.project_icon,
         }
     }
 }
@@ -96,8 +119,16 @@ pub(crate) struct AppearancePlugin;
 
 impl Plugin for AppearancePlugin {
     fn build(&self, app: &mut App) {
-        app.init_resource::<AppearanceState>()
-            .add_plugins(UiStatePlugin::<ThemeUiState>::default())
+        let world = app.world_mut();
+        if world
+            .query::<&AppearanceState>()
+            .iter(world)
+            .next()
+            .is_none()
+        {
+            world.spawn((Name::new("Appearance state"), AppearanceState::default()));
+        }
+        app.add_plugins(UiStatePlugin::<ThemeUiState>::default())
             .add_observer(webview_ready_send_theme)
             .add_systems(Update, sync_to_cef.before(CefSystems::CreateAndResize))
             .add_systems(Update, reassert_color_scheme);
@@ -156,7 +187,8 @@ fn sync_to_cef(
     if scheme.0 != mode {
         scheme.0 = mode;
     }
-    let locale = Locale::requested(Some(&theme.appearance.locale));
+    let locale_tag = theme.locale_tag();
+    let locale = Locale::requested(Some(&locale_tag));
     let next_accept_language_list = BrowserTheme::accept_language_list(&locale);
     if accept_language_list
         .as_deref()
@@ -190,24 +222,26 @@ mod appearance_bridge_tests {
     fn maps_color_scheme_to_cef_mode() {
         let mut world = World::new();
         world.spawn(LayoutSettings::default());
-        world.insert_resource(AppearanceState {
-            mode: ColorScheme::Light,
-            ..Default::default()
-        });
+        let appearance = world
+            .spawn(AppearanceState {
+                mode: ColorScheme::Light,
+                ..Default::default()
+            })
+            .id();
         assert_eq!(
             world
                 .run_system_once(|theme: BrowserTheme| theme.color_mode())
                 .unwrap(),
             CefColorMode::Light
         );
-        world.resource_mut::<AppearanceState>().mode = ColorScheme::Dark;
+        world.get_mut::<AppearanceState>(appearance).unwrap().mode = ColorScheme::Dark;
         assert_eq!(
             world
                 .run_system_once(|theme: BrowserTheme| theme.color_mode())
                 .unwrap(),
             CefColorMode::Dark
         );
-        world.resource_mut::<AppearanceState>().mode = ColorScheme::Device;
+        world.get_mut::<AppearanceState>(appearance).unwrap().mode = ColorScheme::Device;
         assert_eq!(
             world
                 .run_system_once(|theme: BrowserTheme| theme.color_mode())
@@ -235,8 +269,7 @@ mod appearance_bridge_tests {
     #[test]
     fn resolved_scheme_is_sent_to_pages() {
         let mut world = World::new();
-        world.spawn(LayoutSettings::default());
-        world.insert_resource(AppearanceState::default());
+        world.spawn((LayoutSettings::default(), AppearanceState::default()));
         let entity = world.spawn(ResolvedColorScheme(ResolvedScheme::Light)).id();
         assert_eq!(
             world

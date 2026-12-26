@@ -1,5 +1,3 @@
-#[cfg(feature = "contracts")]
-use bevy_ecs::prelude::Resource;
 use bevy_ecs::prelude::{Component, Message};
 use serde::{Deserialize, Serialize};
 
@@ -41,7 +39,7 @@ impl Default for ResolvedColorScheme {
 pub struct ColorSchemeChanged(pub ResolvedScheme);
 
 #[cfg(feature = "contracts")]
-#[derive(Resource, Clone, Debug, PartialEq, Eq)]
+#[derive(Component, Clone, Debug, PartialEq, Eq)]
 pub struct AppearanceState {
     pub mode: ColorScheme,
     pub preset: String,

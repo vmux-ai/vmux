@@ -121,15 +121,13 @@ pub(super) struct ObservedAvailability(pub(super) bool);
 
 fn spawn_runtime(
     pacer: Pacer<AuthorizationPollDeadline>,
-    bootstrap: Option<Res<RemoteHostBootstrap>>,
+    bootstraps: Query<&RemoteHostBootstrap>,
     mut commands: Commands,
 ) {
     let now = pacer.now();
-    let persisted = bootstrap
-        .as_deref()
-        .and_then(|bootstrap| bootstrap.persisted_enabled);
+    let bootstrap = bootstraps.iter().next();
+    let persisted = bootstrap.and_then(|bootstrap| bootstrap.persisted_enabled);
     let devices = bootstrap
-        .as_deref()
         .map(|bootstrap| bootstrap.devices.clone())
         .unwrap_or_default();
     let enabled = persisted == Some(true);

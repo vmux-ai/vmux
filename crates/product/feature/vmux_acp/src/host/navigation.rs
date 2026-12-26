@@ -127,7 +127,7 @@ struct TabWorkspacePrep<'w, 's> {
             Option<&'static TabDirDecided>,
         ),
     >,
-    spaces: vmux_ecs::space::SpaceWorkspaceRead<'w>,
+    spaces: vmux_ecs::space::SpaceWorkspaceRead<'w, 's>,
     active_space: FocusedSpace<'w, 's>,
 }
 

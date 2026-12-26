@@ -6,7 +6,7 @@ use vmux_api::knowledge::KnowledgeReference;
 
 pub const KNOWLEDGE_PAGE_URL: &str = "vmux://knowledge/";
 
-#[derive(Resource, Clone, Debug, Default, PartialEq, Eq)]
+#[derive(Component, Clone, Debug, Default, PartialEq, Eq)]
 pub struct LiveKnowledgeVault {
     pub root: PathBuf,
     pub loaded: bool,

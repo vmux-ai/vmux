@@ -109,8 +109,19 @@ pub struct BrowserSettingsPlugin;
 
 impl Plugin for BrowserSettingsPlugin {
     fn build(&self, app: &mut App) {
+        let world = app.world_mut();
+        if world
+            .query::<&vmux_ecs::GlobalStartupUrl>()
+            .iter(world)
+            .next()
+            .is_none()
+        {
+            world.spawn((
+                Name::new("Global startup URL"),
+                vmux_ecs::GlobalStartupUrl::default(),
+            ));
+        }
         app.add_plugins(SettingsSectionPlugin::<BrowserSettings>::default())
-            .init_resource::<vmux_ecs::GlobalStartupUrl>()
             .add_systems(Startup, init_entities.after(SettingsLoadSet))
             .add_systems(Update, sync_entities);
     }
@@ -118,7 +129,7 @@ impl Plugin for BrowserSettingsPlugin {
 
 fn init_entities(
     settings: Query<&BrowserSettings>,
-    mut startup_url: ResMut<vmux_ecs::GlobalStartupUrl>,
+    mut startup_urls: Query<&mut vmux_ecs::GlobalStartupUrl>,
     mut commands: Commands,
 ) {
     let Ok(settings) = settings.single() else {
@@ -128,7 +139,9 @@ fn init_entities(
         SearchEngineSetting(settings.search_engine.clone()),
         AutoRejectCookiesSetting(settings.auto_reject_cookies),
     ));
-    if startup_url.0 != settings.startup_url {
+    if let Some(mut startup_url) = startup_urls.iter_mut().next()
+        && startup_url.0 != settings.startup_url
+    {
         startup_url.0 = settings.startup_url.clone();
     }
 }
@@ -137,7 +150,7 @@ fn sync_entities(
     settings: Query<&BrowserSettings, Changed<BrowserSettings>>,
     mut search_engines: Query<&mut SearchEngineSetting>,
     mut auto_reject: Query<&mut AutoRejectCookiesSetting>,
-    mut startup_url: ResMut<vmux_ecs::GlobalStartupUrl>,
+    mut startup_urls: Query<&mut vmux_ecs::GlobalStartupUrl>,
 ) {
     let Ok(settings) = settings.single() else {
         return;
@@ -152,7 +165,9 @@ fn sync_entities(
             reject.0 = settings.auto_reject_cookies;
         }
     }
-    if startup_url.0 != settings.startup_url {
+    if let Some(mut startup_url) = startup_urls.iter_mut().next()
+        && startup_url.0 != settings.startup_url
+    {
         startup_url.0 = settings.startup_url.clone();
     }
 }

@@ -2,7 +2,7 @@ use std::collections::HashMap;
 
 use bevy_app::{App, Plugin, Update};
 use bevy_ecs::message::{MessageCursor, Messages};
-use bevy_ecs::prelude::{In, IntoScheduleConfigs, Resource, World};
+use bevy_ecs::prelude::{Component, Entity, In, IntoScheduleConfigs, Name, Resource, With, World};
 use bevy_ecs::system::SystemId;
 use vmux_api::{BinEvent, PageReady, UiEventPermissions};
 
@@ -22,7 +22,7 @@ pub enum UiIpcSet {
     Dispatch,
 }
 
-#[derive(Resource, Default)]
+#[derive(Component, Default)]
 struct UiReceiveCursor(MessageCursor<UiReceiveRaw>);
 
 #[derive(Resource, Clone, Debug, Default, PartialEq, Eq)]
@@ -41,23 +41,41 @@ impl Plugin for UiIpcPlugin {
             .register_type::<UiEmitEvent>()
             .register_type::<UiWireFormat>()
             .init_resource::<RegisteredUiPermissions>()
-            .init_resource::<UiReceiveCursor>()
             .init_resource::<UiEventDispatchers>()
             .add_message::<UiReceiveRaw>()
             .configure_sets(Update, (UiIpcSet::Sync, UiIpcSet::Dispatch).chain())
             .add_systems(Update, dispatch.in_set(UiIpcSet::Dispatch));
+        let world = app.world_mut();
+        if world
+            .query_filtered::<Entity, With<UiReceiveCursor>>()
+            .iter(world)
+            .next()
+            .is_none()
+        {
+            world.spawn((Name::new("UI receive cursor"), UiReceiveCursor::default()));
+        }
     }
 }
 
 fn dispatch(world: &mut World) {
+    let cursor_entity = world
+        .query_filtered::<Entity, With<UiReceiveCursor>>()
+        .iter(world)
+        .next()
+        .unwrap_or_else(|| {
+            world
+                .spawn((Name::new("UI receive cursor"), UiReceiveCursor::default()))
+                .id()
+        });
     let mut cursor = world
-        .remove_resource::<UiReceiveCursor>()
+        .entity_mut(cursor_entity)
+        .take::<UiReceiveCursor>()
         .unwrap_or_default();
     let batch: Vec<UiReceiveRaw> = world
         .get_resource::<Messages<UiReceiveRaw>>()
         .map(|messages| cursor.0.read(messages).cloned().collect())
         .unwrap_or_default();
-    world.insert_resource(cursor);
+    world.entity_mut(cursor_entity).insert(cursor);
 
     for event in batch {
         if event.id == PageReady::id() {

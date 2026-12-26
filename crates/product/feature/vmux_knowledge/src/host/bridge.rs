@@ -24,8 +24,19 @@ pub(super) struct KnowledgeBridgePlugin;
 
 impl Plugin for KnowledgeBridgePlugin {
     fn build(&self, app: &mut App) {
-        app.init_resource::<LiveKnowledgeVault>()
-            .add_plugins(KnowledgeRenamePlugin)
+        let world = app.world_mut();
+        if world
+            .query::<&LiveKnowledgeVault>()
+            .iter(world)
+            .next()
+            .is_none()
+        {
+            world.spawn((
+                Name::new("Live knowledge vault"),
+                LiveKnowledgeVault::default(),
+            ));
+        }
+        app.add_plugins(KnowledgeRenamePlugin)
             .add_systems(Update, (sync_live_vault, drain_rename_sources))
             .add_observer(create_note)
             .add_observer(complete_wiki)
@@ -50,9 +61,12 @@ struct VaultRenamePaths {
 
 fn sync_live_vault(
     indexes: Query<Ref<KnowledgeIndex>, With<LiveKnowledge>>,
-    mut vault: ResMut<LiveKnowledgeVault>,
+    mut vaults: Query<&mut LiveKnowledgeVault>,
 ) {
     let Ok(index) = indexes.single() else {
+        return;
+    };
+    let Some(mut vault) = vaults.iter_mut().next() else {
         return;
     };
     if !index.is_changed() && !index.is_added() {
@@ -405,7 +419,12 @@ mod tests {
             snapshot,
         });
         app.update();
-        let live = app.world().resource::<LiveKnowledgeVault>();
+        let live = app
+            .world_mut()
+            .query::<&LiveKnowledgeVault>()
+            .single(app.world())
+            .unwrap()
+            .clone();
         assert!(live.loaded);
         assert_eq!(live.root, root);
 

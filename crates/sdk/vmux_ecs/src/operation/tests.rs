@@ -22,7 +22,11 @@ fn retained_operation_survives_expiry_until_its_work_is_released() {
     app.world_mut()
         .entity_mut(entity)
         .insert(OperationExpiresAt(deadline));
-    app.world_mut().resource_mut::<OperationExpiry>().0 = Some(deadline);
+    app.world_mut()
+        .query::<&mut OperationExpiry>()
+        .single_mut(app.world_mut())
+        .unwrap()
+        .0 = Some(deadline);
     app.update();
     assert!(app.world().get_entity(entity).is_ok());
     assert!(app.world().get_entity(child).is_ok());
@@ -101,7 +105,11 @@ fn cleanup_retains_live_work_and_releases_expired_results() {
     app.world_mut()
         .entity_mut(completed)
         .insert(OperationExpiresAt(past));
-    app.world_mut().resource_mut::<OperationExpiry>().0 = Some(past);
+    app.world_mut()
+        .query::<&mut OperationExpiry>()
+        .single_mut(app.world_mut())
+        .unwrap()
+        .0 = Some(past);
     app.update();
 
     assert!(app.world().get_entity(completed).is_err());
@@ -126,7 +134,11 @@ fn resumed_work_cannot_be_removed_by_its_previous_expiry() {
     app.world_mut()
         .entity_mut(operation)
         .insert((OperationState::Running, OperationExpiresAt(past)));
-    app.world_mut().resource_mut::<OperationExpiry>().0 = Some(past);
+    app.world_mut()
+        .query::<&mut OperationExpiry>()
+        .single_mut(app.world_mut())
+        .unwrap()
+        .0 = Some(past);
     app.update();
     assert!(app.world().get_entity(operation).is_ok());
     assert!(app.world().get::<OperationExpiresAt>(operation).is_none());

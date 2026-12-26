@@ -130,7 +130,7 @@ pub(super) struct OpenSources<'w, 's> {
     pub(super) pages: Single<'w, 's, &'static CommandBarPagesSnapshot>,
     pub(super) work: Single<'w, 's, &'static CommandBarWorkSnapshot>,
     pub(super) projector: CommandBarProjector<'w, 's>,
-    locale: Option<Res<'w, ResolvedLocale>>,
+    locales: Query<'w, 's, &'static ResolvedLocale>,
 }
 
 impl OpenSources<'_, '_> {
@@ -163,8 +163,9 @@ impl OpenSources<'_, '_> {
     }
 
     pub(super) fn locale(&self) -> Locale {
-        self.locale
-            .as_deref()
+        self.locales
+            .iter()
+            .next()
             .map(|locale| locale.0.clone())
             .unwrap_or_else(Locale::preferred)
     }

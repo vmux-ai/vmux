@@ -101,9 +101,9 @@ impl Plugin for LayoutRuntimePlugin {
 
 fn sync_annotation_space(
     focused_space: crate::space::FocusedSpace,
-    target: Option<ResMut<vmux_ecs::overlay::ActiveAnnotationSpace>>,
+    mut targets: Query<&mut vmux_ecs::overlay::ActiveAnnotationSpace>,
 ) {
-    let Some(mut target) = target else {
+    let Some(mut target) = targets.iter_mut().next() else {
         return;
     };
     let Some(active) = focused_space.id() else {

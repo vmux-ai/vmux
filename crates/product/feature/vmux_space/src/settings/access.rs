@@ -1,4 +1,4 @@
-use std::collections::HashSet;
+use std::collections::{BTreeMap, HashSet};
 use std::path::PathBuf;
 
 use bevy_ecs::prelude::*;
@@ -100,8 +100,8 @@ impl SpaceProjectRecord {
 #[derive(SystemParam)]
 pub struct SpaceConfigRead<'w, 's> {
     pub config: Query<'w, 's, Ref<'static, SpaceConfig>>,
-    pub settings_document: Option<Res<'w, vmux_feature::settings::SettingsDocument>>,
-    pub global_url: Option<Res<'w, GlobalStartupUrl>>,
+    pub settings_document: Query<'w, 's, Ref<'static, vmux_feature::settings::SettingsDocument>>,
+    pub global_url: Query<'w, 's, Ref<'static, GlobalStartupUrl>>,
 }
 
 impl SpaceConfigRead<'_, '_> {
@@ -118,9 +118,14 @@ impl SpaceConfigRead<'_, '_> {
         self.config.iter().next().is_some_and(|c| c.is_changed())
             || self
                 .settings_document
-                .as_ref()
+                .iter()
+                .next()
                 .is_some_and(|d| d.is_changed())
-            || self.global_url.as_ref().is_some_and(|u| u.is_changed())
+            || self
+                .global_url
+                .iter()
+                .next()
+                .is_some_and(|u| u.is_changed())
     }
 
     pub fn space(&self, space_id: &str) -> Option<&SpaceOverrides> {
@@ -128,42 +133,39 @@ impl SpaceConfigRead<'_, '_> {
         SpaceKey(space_id.to_string()).find_in(&config.spaces)
     }
 
+    fn dir_inputs<'a>(
+        &'a self,
+        empty: &'a BTreeMap<String, SpaceOverrides>,
+    ) -> (&'a BTreeMap<String, SpaceOverrides>, Option<&'a str>) {
+        let doc = self.settings_document.iter().next().map(Ref::into_inner);
+        let spaces = self
+            .config
+            .iter()
+            .next()
+            .map_or(empty, |c| &c.into_inner().spaces);
+        (spaces, Self::global_startup_dir(doc))
+    }
+
     pub fn startup_url(&self, space_id: &str, default_url: &str) -> String {
         let global = self
             .global_url
-            .as_deref()
-            .map(|u| u.0.as_str())
-            .unwrap_or_default();
-        match self.config.iter().next() {
-            Some(config) => SpaceKey(space_id.to_string()).resolve_startup_url(
-                &config.spaces,
-                global,
-                default_url,
-            ),
-            None => {
-                let chosen = global.trim();
-                if chosen.is_empty() || ["vmux://sessions/", "vmux://sessions"].contains(&chosen) {
-                    default_url.to_string()
-                } else {
-                    chosen.to_string()
-                }
-            }
-        }
+            .iter()
+            .next()
+            .map_or("", |u| u.into_inner().0.as_str());
+        let empty = BTreeMap::new();
+        let (spaces, _) = self.dir_inputs(&empty);
+        SpaceKey(space_id.to_string()).resolve_startup_url(spaces, global, default_url)
     }
 
     pub fn startup_dir(&self, space_id: &str) -> Option<PathBuf> {
-        let global = Self::global_startup_dir(self.settings_document.as_deref());
-        let empty = std::collections::BTreeMap::new();
-        let config = self.config.iter().next().map(Ref::into_inner);
-        let spaces = config.map_or(&empty, |c| &c.spaces);
+        let empty = BTreeMap::new();
+        let (spaces, global) = self.dir_inputs(&empty);
         StartupDir::resolve(spaces, global, space_id, None).map(|dir| dir.path)
     }
 
     pub fn startup_dir_source(&self, space_id: &str, tab_dir: Option<&str>) -> Option<DirSource> {
-        let global = Self::global_startup_dir(self.settings_document.as_deref());
-        let empty = std::collections::BTreeMap::new();
-        let config = self.config.iter().next().map(Ref::into_inner);
-        let spaces = config.map_or(&empty, |c| &c.spaces);
+        let empty = BTreeMap::new();
+        let (spaces, global) = self.dir_inputs(&empty);
         StartupDir::resolve(spaces, global, space_id, tab_dir).map(|dir| dir.source)
     }
 
@@ -172,10 +174,8 @@ impl SpaceConfigRead<'_, '_> {
         space_id: &str,
         tab_dir: Option<&str>,
     ) -> Result<Option<PathBuf>, String> {
-        let global = Self::global_startup_dir(self.settings_document.as_deref());
-        let empty = std::collections::BTreeMap::new();
-        let config = self.config.iter().next().map(Ref::into_inner);
-        let spaces = config.map_or(&empty, |c| &c.spaces);
+        let empty = BTreeMap::new();
+        let (spaces, global) = self.dir_inputs(&empty);
         StartupDir::workspace_dir(spaces, global, space_id, tab_dir).map_err(|e| e.to_string())
     }
 

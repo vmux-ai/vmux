@@ -16,11 +16,18 @@ impl Plugin for DragDropPlugin {
     }
 
     fn build(&self, app: &mut App) {
-        if app.world().contains_resource::<DragSession>() {
+        if app
+            .world_mut()
+            .query_filtered::<Entity, With<DragSession>>()
+            .iter(app.world())
+            .next()
+            .is_some()
+        {
             return;
         }
-        app.init_resource::<DragSession>()
-            .add_message::<StartDrag>()
+        app.world_mut()
+            .spawn((Name::new("Drag session"), DragSession::default()));
+        app.add_message::<StartDrag>()
             .add_message::<UpdateDragTarget>()
             .add_message::<CompleteDrop>()
             .add_message::<CancelDrag>()
@@ -83,7 +90,7 @@ pub struct ActiveDrag {
     pub started_at_ms: i64,
 }
 
-#[derive(Resource, Clone, Debug, PartialEq, Eq)]
+#[derive(Component, Clone, Debug, PartialEq, Eq)]
 pub struct DragSession {
     pub next_session_id: u64,
     pub active: Option<ActiveDrag>,
@@ -144,10 +151,13 @@ pub struct DragCancelled {
 fn start(
     mut requests: MessageReader<StartDrag>,
     clock: Option<Res<Clock>>,
-    mut session: ResMut<DragSession>,
+    mut sessions: Query<&mut DragSession>,
     mut started: MessageWriter<DragStarted>,
     mut cancelled: MessageWriter<DragCancelled>,
 ) {
+    let Some(mut session) = sessions.iter_mut().next() else {
+        return;
+    };
     let now = clock.map_or_else(|| UnixMillis::now().0, |clock| clock.unix_millis());
     for request in requests.read() {
         if request.payload.items.is_empty() {
@@ -176,7 +186,13 @@ fn start(
     }
 }
 
-fn update_target(mut requests: MessageReader<UpdateDragTarget>, mut session: ResMut<DragSession>) {
+fn update_target(
+    mut requests: MessageReader<UpdateDragTarget>,
+    mut sessions: Query<&mut DragSession>,
+) {
+    let Some(mut session) = sessions.iter_mut().next() else {
+        return;
+    };
     for request in requests.read() {
         if let Some(active) = session.active.as_mut()
             && active.session_id == request.session_id
@@ -188,10 +204,13 @@ fn update_target(mut requests: MessageReader<UpdateDragTarget>, mut session: Res
 
 fn complete(
     mut requests: MessageReader<CompleteDrop>,
-    mut session: ResMut<DragSession>,
+    mut sessions: Query<&mut DragSession>,
     mut completed: MessageWriter<DropCompleted>,
     mut cancelled: MessageWriter<DragCancelled>,
 ) {
+    let Some(mut session) = sessions.iter_mut().next() else {
+        return;
+    };
     for request in requests.read() {
         let matches = session
             .active
@@ -223,9 +242,12 @@ fn complete(
 
 fn cancel(
     mut requests: MessageReader<CancelDrag>,
-    mut session: ResMut<DragSession>,
+    mut sessions: Query<&mut DragSession>,
     mut cancelled: MessageWriter<DragCancelled>,
 ) {
+    let Some(mut session) = sessions.iter_mut().next() else {
+        return;
+    };
     for request in requests.read() {
         let should_cancel = match (session.active.as_ref(), request.session_id) {
             (Some(_), None) => true,
@@ -290,11 +312,14 @@ mod tests {
         app.update();
 
         let active = app
-            .world()
-            .resource::<DragSession>()
+            .world_mut()
+            .query::<&DragSession>()
+            .single(app.world())
+            .unwrap()
             .active
             .as_ref()
-            .unwrap();
+            .unwrap()
+            .clone();
         assert_eq!(active.session_id, 1);
         assert_eq!(active.started_at_ms, 42_000);
         assert_eq!(active.source_entity, Some(source));
@@ -311,7 +336,14 @@ mod tests {
             .write_message(CompleteDrop { session_id: 1 });
         app.update();
 
-        assert!(app.world().resource::<DragSession>().active.is_none());
+        assert!(
+            app.world_mut()
+                .query::<&DragSession>()
+                .single(app.world())
+                .unwrap()
+                .active
+                .is_none()
+        );
         let dropped: Vec<_> = app
             .world_mut()
             .resource_mut::<Messages<DropCompleted>>()
@@ -346,7 +378,14 @@ mod tests {
             .write_message(CompleteDrop { session_id: 1 });
         app.update();
 
-        assert!(app.world().resource::<DragSession>().active.is_none());
+        assert!(
+            app.world_mut()
+                .query::<&DragSession>()
+                .single(app.world())
+                .unwrap()
+                .active
+                .is_none()
+        );
         let cancelled: Vec<_> = app
             .world_mut()
             .resource_mut::<Messages<DragCancelled>>()
@@ -365,7 +404,14 @@ mod tests {
         });
         app.update();
 
-        assert!(app.world().resource::<DragSession>().active.is_none());
+        assert!(
+            app.world_mut()
+                .query::<&DragSession>()
+                .single(app.world())
+                .unwrap()
+                .active
+                .is_none()
+        );
         let cancelled: Vec<_> = app
             .world_mut()
             .resource_mut::<Messages<DragCancelled>>()

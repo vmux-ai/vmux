@@ -3,8 +3,7 @@ use std::time::Duration;
 
 use bevy_app::{App, First, Plugin, Update};
 use bevy_ecs::prelude::{
-    Commands, Component, Entity, EntityEvent, IntoScheduleConfigs, On, Query, Res, Resource,
-    SystemSet,
+    Commands, Component, Entity, EntityEvent, IntoScheduleConfigs, Name, On, Query, Res, SystemSet,
 };
 use vmux_time::{Clock, Deadline, DeadlinePlugin, DeadlineSet, TimePlugin, TimeWake};
 
@@ -29,11 +28,19 @@ impl<M> SearchPlugin<M> {
 
 impl<M: Send + Sync + 'static> Plugin for SearchPlugin<M> {
     fn build(&self, app: &mut App) {
+        let world = app.world_mut();
+        if let Some(mut existing) = world.query::<&mut Debounce<M>>().iter_mut(world).next() {
+            existing.0 = self.debounce;
+        } else {
+            world.spawn((
+                Name::new("Search debounce"),
+                Debounce::<M>(self.debounce, PhantomData),
+            ));
+        }
         app.add_plugins((
             DeadlinePlugin::<Pending<M>>::default(),
             CascadeRemovePlugin::<State<M>, (Pending<M>, Deadline<Pending<M>>)>::default(),
         ))
-        .insert_resource(Debounce::<M>(self.debounce, PhantomData))
         .add_observer(request::<M>)
         .add_observer(cancel::<M>)
         .add_systems(First, sync_wake.before(DeadlineSet::Wake))
@@ -119,7 +126,7 @@ pub struct Ready<M: Send + Sync + 'static> {
     marker: PhantomData<fn() -> M>,
 }
 
-#[derive(Resource)]
+#[derive(Component)]
 struct Debounce<M>(Duration, PhantomData<fn() -> M>);
 
 #[derive(Component)]
@@ -144,10 +151,13 @@ fn sync_wake(
 fn request<M: Send + Sync + 'static>(
     trigger: On<Request<M>>,
     clock: Res<Clock>,
-    debounce: Res<Debounce<M>>,
+    debounces: Query<&Debounce<M>>,
     mut states: Query<&mut State<M>>,
     mut commands: Commands,
 ) {
+    let Some(debounce) = debounces.iter().next() else {
+        return;
+    };
     let event = trigger.event();
     let Ok(mut state) = states.get_mut(event.target) else {
         return;

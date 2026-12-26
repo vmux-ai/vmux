@@ -3,11 +3,11 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use bevy_app::prelude::{App, Plugin, Update};
 use bevy_ecs::prelude::{
-    Commands, Component, Entity, IntoScheduleConfigs, MessageReader, MessageWriter, Name, Or,
-    PopulatedMessageReader, Query, Res, Single, With,
+    Changed, Commands, Component, Entity, IntoScheduleConfigs, MessageReader, MessageWriter, Name,
+    Or, PopulatedMessageReader, Query, Single, With,
 };
 use bevy_ecs::schedule::SystemCondition;
-use bevy_ecs::schedule::common_conditions::{any_with_component, resource_changed};
+use bevy_ecs::schedule::common_conditions::any_with_component;
 use bevy_ecs::system::SystemParam;
 use serde::{Deserialize, Serialize};
 use vmux_api::annotation::{
@@ -58,13 +58,12 @@ impl Plugin for StorePlugin {
                 ..Default::default()
             },
         ))
-        .init_resource::<ActiveAnnotationSpace>()
         .add_systems(
             Update,
             (
                 apply_loaded_annotations,
                 observe_save_result,
-                sync_active_space.run_if(resource_changed::<ActiveAnnotationSpace>),
+                sync_active_space,
                 sync_document_path,
             )
                 .chain()
@@ -88,18 +87,29 @@ impl Plugin for StorePlugin {
                         .or_else(any_with_component::<PageMetadata>),
                 ),
         );
-        if app
-            .world_mut()
-            .query::<&AnnotationState>()
-            .iter(app.world())
+        let world = app.world_mut();
+        let space_entity = world
+            .query_filtered::<Entity, With<AnnotationState>>()
+            .iter(world)
+            .next()
+            .unwrap_or_else(|| {
+                world
+                    .spawn((
+                        Name::new("Annotation space"),
+                        AnnotationState::default(),
+                        super::enrich::HoverSnapshotCache::default(),
+                    ))
+                    .id()
+            });
+        if world
+            .query::<&ActiveAnnotationSpace>()
+            .iter(world)
             .next()
             .is_none()
         {
-            app.world_mut().spawn((
-                Name::new("Annotation space"),
-                AnnotationState::default(),
-                super::enrich::HoverSnapshotCache::default(),
-            ));
+            world
+                .entity_mut(space_entity)
+                .insert(ActiveAnnotationSpace::default());
         }
     }
 }
@@ -277,12 +287,15 @@ fn is_dirty(states: Query<&AnnotationState>) -> bool {
 }
 
 fn sync_active_space(
-    active: Res<ActiveAnnotationSpace>,
+    active_q: Query<&ActiveAnnotationSpace, Changed<ActiveAnnotationSpace>>,
     existing: Query<(Entity, &AnnotationRecord)>,
     mut state: Single<&mut AnnotationState>,
     mut document: Single<&mut AnnotationDocument>,
     mut commands: Commands,
 ) {
+    let Some(active) = active_q.iter().next() else {
+        return;
+    };
     if !active.0.is_empty() && state.active_space_id != active.0 {
         if state.dirty_store {
             let mut prev_items: Vec<AnnotationItem> = existing

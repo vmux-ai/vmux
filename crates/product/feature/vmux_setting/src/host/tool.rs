@@ -58,11 +58,12 @@ impl Plugin for SettingToolPlugin {
 
 fn answer_settings_queries(
     mut queries: MessageReader<ToolQueryMessage<AgentGetSettings>>,
-    document: Option<Res<crate::SettingsDocument>>,
+    documents: Query<&crate::SettingsDocument>,
 ) -> Vec<(AgentRequestId, Result<String, String>)> {
     let mut replies = Vec::new();
+    let document = documents.iter().next();
     for request in queries.read() {
-        let result = match document.as_deref() {
+        let result = match document {
             Some(document) => {
                 serde_json::to_string(&document.values).map_err(|error| error.to_string())
             }

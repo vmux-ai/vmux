@@ -82,9 +82,9 @@ impl LayoutCommandFixture {
         ))
         .add_message::<vmux_feature::command::CommandInvocation>()
         .init_resource::<PublishedStates>()
-        .insert_resource(ResolvedLocale(Locale::from("en-US")))
         .add_plugins(ShortcutPlugin)
         .add_observer(PublishedStates::record);
+        app.world_mut().spawn(ResolvedLocale(Locale::from("en-US")));
         app.insert_non_send(Browsers::default());
         app.world_mut().spawn((
             Keymap::default(),

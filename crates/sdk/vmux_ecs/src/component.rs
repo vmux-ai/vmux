@@ -217,10 +217,10 @@ pub enum TransitionType {
 #[derive(Component, Clone, Debug, Default, PartialEq, Eq)]
 pub struct EffectiveStartupUrl(pub String);
 
-#[derive(Resource, Clone, Debug, Default, PartialEq, Eq)]
+#[derive(Component, Clone, Debug, Default, PartialEq, Eq)]
 pub struct GlobalStartupUrl(pub String);
 
-#[derive(Resource, Clone, Debug, Default, PartialEq, Eq)]
+#[derive(Component, Clone, Debug, Default, PartialEq, Eq)]
 pub struct GlobalStartupDir(pub Option<String>);
 
 #[derive(Component, Clone, Copy, Debug, Default, PartialEq, Eq)]

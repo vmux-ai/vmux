@@ -108,7 +108,7 @@ fn push(
         Option<&ZenPeek>,
     )>,
     settings: Query<&LayoutSettings>,
-    mut annotation_inset: Option<ResMut<vmux_ecs::overlay::AnnotationViewportInset>>,
+    mut annotation_insets: Query<&mut vmux_ecs::overlay::AnnotationViewportInset, Without<Window>>,
 ) {
     let Some(target) = projection.target_for_revision(geometry_revision.0, false) else {
         return;
@@ -193,6 +193,7 @@ fn push(
     let is_focused = windows
         .get(host_window)
         .is_ok_and(|(w, ..)| w.focused || windows.iter().count() == 1);
+    let mut annotation_inset = annotation_insets.iter_mut().next();
     AnnotationInsetSync(&payload).apply(annotation_inset.as_deref_mut(), is_focused);
     let body = ron::ser::to_string(&payload).unwrap_or_default();
     if !projection.should_emit(target, body) {

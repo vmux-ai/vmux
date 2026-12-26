@@ -2,7 +2,7 @@ use std::marker::PhantomData;
 
 use bevy_app::{App, Plugin, Update};
 use bevy_ecs::prelude::{
-    Changed, Commands, Component, Entity, Has, IntoScheduleConfigs, Query, Res, Resource, With,
+    Changed, Commands, Component, Entity, Has, IntoScheduleConfigs, Name, Query, With,
 };
 
 use super::{HostedPage, HostsPage, PageManifest};
@@ -29,29 +29,44 @@ impl<M: Component + Default> Plugin for HostedUiPlugin<M> {
         } else {
             HostedPage::page(self.manifest.url, self.manifest.title)
         };
-        app.insert_resource(HostedUiManifest::<M> {
-            page: self.manifest,
-            marker: PhantomData,
-        })
-        .add_plugins(crate::page::PageManifestPlugin::new(self.manifest).hosted(hosted))
-        .add_systems(
-            Update,
-            sync_hosted_view::<M>.after(PageOpenSet::HandleKnownPages),
-        );
+        let world = app.world_mut();
+        if let Some(mut existing) = world
+            .query::<&mut HostedUiManifest<M>>()
+            .iter_mut(world)
+            .next()
+        {
+            existing.page = self.manifest;
+        } else {
+            world.spawn((
+                Name::new("Hosted UI manifest"),
+                HostedUiManifest::<M> {
+                    page: self.manifest,
+                    marker: PhantomData,
+                },
+            ));
+        }
+        app.add_plugins(crate::page::PageManifestPlugin::new(self.manifest).hosted(hosted))
+            .add_systems(
+                Update,
+                sync_hosted_view::<M>.after(PageOpenSet::HandleKnownPages),
+            );
     }
 }
 
-#[derive(Resource)]
+#[derive(Component)]
 struct HostedUiManifest<M> {
     page: PageManifest,
     marker: PhantomData<fn() -> M>,
 }
 
 fn sync_hosted_view<M: Component + Default>(
-    manifest: Res<HostedUiManifest<M>>,
+    manifests: Query<&HostedUiManifest<M>>,
     views: Query<(Entity, &PageMetadata, Has<M>), (With<HostsPage>, Changed<PageMetadata>)>,
     mut commands: Commands,
 ) {
+    let Some(manifest) = manifests.iter().next() else {
+        return;
+    };
     for (entity, page, marked) in &views {
         match (
             vmux_api::RoutePattern::new(manifest.page.url, manifest.page.owns_subtree)
@@ -136,11 +151,14 @@ mod tests {
             placement: PagePlacement::DEFAULT,
         };
         let mut app = App::new();
-        app.insert_resource(HostedUiManifest::<HostedView> {
-            page,
-            marker: PhantomData,
-        })
-        .add_systems(Update, sync_hosted_view::<HostedView>);
+        app.world_mut().spawn((
+            Name::new("Hosted UI manifest"),
+            HostedUiManifest::<HostedView> {
+                page,
+                marker: PhantomData,
+            },
+        ));
+        app.add_systems(Update, sync_hosted_view::<HostedView>);
         let view = app
             .world_mut()
             .spawn((

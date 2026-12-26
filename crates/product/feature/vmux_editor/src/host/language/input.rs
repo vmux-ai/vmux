@@ -295,7 +295,7 @@ fn request_references(
 fn request_completion(
     trigger: On<UiEvent<FileCompletionRequest>>,
     views: Query<EditReadOnly>,
-    vault: Option<Res<vmux_ecs::knowledge::LiveKnowledgeVault>>,
+    vaults: Query<&vmux_ecs::knowledge::LiveKnowledgeVault>,
     mut commands: Commands,
     manager: crate::lsp::manager::LspManager<'_, '_>,
 ) {
@@ -304,7 +304,7 @@ fn request_completion(
     let Ok(edit) = views.get(entity) else {
         return;
     };
-    if let Some(vault) = vault.filter(|vault| vault.loaded)
+    if let Some(vault) = vaults.iter().next().filter(|vault| vault.loaded)
         && edit.core.buffer.path.starts_with(&vault.root)
         && ParsedNote::supports(&edit.core.buffer.path)
         && let Some((line, replace_from_col, prefix)) = crate::host::edit::buffer::WikiPrefix::from(

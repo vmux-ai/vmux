@@ -84,11 +84,13 @@ impl WatchFixture {
         PathBuf::from(PathIdentity::resolve(self.directory.path()))
     }
 
-    fn registered(&self) -> Vec<(PathBuf, WatchMode)> {
+    fn registered(&mut self) -> Vec<(PathBuf, WatchMode)> {
         let mut entries: Vec<_> = self
             .app
-            .world()
-            .resource::<WatchedPaths>()
+            .world_mut()
+            .query::<&WatchedPaths>()
+            .single(self.app.world())
+            .unwrap()
             .0
             .iter()
             .map(|(path, mode)| (path.clone(), *mode))

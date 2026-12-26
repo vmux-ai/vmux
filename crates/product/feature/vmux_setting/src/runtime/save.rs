@@ -80,16 +80,16 @@ fn flush_on_exit(world: &mut World) {
         .remove::<Debounce<SettingsSaveDebounce>>();
 
     let registry = world
-        .get_resource::<SettingsRegistry>()
+        .query::<&SettingsRegistry>()
+        .iter(world)
+        .next()
         .cloned()
         .unwrap_or_default();
-    let mut values = world
-        .get_resource::<SettingsDocument>()
-        .map(|doc| doc.values.clone())
-        .unwrap_or_default();
-    let extra_ron = world
-        .get_resource::<SettingsDocument>()
-        .map(|doc| doc.extra_ron.clone())
+    let (mut values, extra_ron) = world
+        .query::<&SettingsDocument>()
+        .iter(world)
+        .next()
+        .map(|doc| (doc.values.clone(), doc.extra_ron.clone()))
         .unwrap_or_default();
     for entry in &registry.entries {
         let _ = (entry.snapshot_into_map)(world, &mut values);

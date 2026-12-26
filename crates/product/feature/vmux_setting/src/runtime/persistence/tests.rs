@@ -17,10 +17,14 @@ fn save_test_app() -> (App, Clock) {
             SettingsSectionPlugin::<AppearanceSettings>::default(),
             SettingsSavePlugin,
         ))
-        .init_resource::<SettingsDocument>()
         .add_message::<SettingsSaveRequest>()
         .add_message::<SettingsWriteRequest>();
-    let registry = app.world().resource::<SettingsRegistry>().clone();
+    let registry = app
+        .world_mut()
+        .query::<&SettingsRegistry>()
+        .single(app.world())
+        .unwrap()
+        .clone();
     let mut values = Map::new();
     for entry in &registry.entries {
         (entry.write_default)(&mut values).unwrap();
@@ -31,7 +35,12 @@ fn save_test_app() -> (App, Clock) {
             values: values.clone(),
         },
     ));
-    app.insert_resource(SettingsDocument {
+    let store = app
+        .world_mut()
+        .query_filtered::<Entity, With<SettingsStore>>()
+        .single(app.world())
+        .unwrap();
+    app.world_mut().entity_mut(store).insert(SettingsDocument {
         values,
         extra_ron: BTreeMap::new(),
         pending_push: false,
@@ -108,12 +117,14 @@ fn reload_settings_reacts_only_to_matching_watch_events() {
     let other = TestTempDir::new("vmux-setting-other").unwrap();
 
     let (mut app, _clock) = save_test_app();
-    app.add_plugins(FileWatchPlugin)
-        .insert_resource(ResolvedLocale(vmux_ui::i18n::Locale::requested(None)))
-        .add_systems(
-            Update,
-            reload_settings_on_change.after(FileWatchSet::Receive),
-        );
+    app.add_plugins(FileWatchPlugin).add_systems(
+        Update,
+        reload_settings_on_change.after(FileWatchSet::Receive),
+    );
+    app.world_mut().spawn((
+        Name::new("Locale"),
+        ResolvedLocale(vmux_ui::i18n::Locale::requested(None)),
+    ));
     let runtime = app
         .world_mut()
         .spawn((
@@ -182,12 +193,14 @@ fn reload_settings_loads_locale_overrides_from_config_locales_dir() {
         .unwrap();
 
     let (mut app, _clock) = save_test_app();
-    app.add_plugins(FileWatchPlugin)
-        .insert_resource(ResolvedLocale(vmux_ui::i18n::Locale::from("en-US")))
-        .add_systems(
-            Update,
-            reload_settings_on_change.after(FileWatchSet::Receive),
-        );
+    app.add_plugins(FileWatchPlugin).add_systems(
+        Update,
+        reload_settings_on_change.after(FileWatchSet::Receive),
+    );
+    app.world_mut().spawn((
+        Name::new("Locale"),
+        ResolvedLocale(vmux_ui::i18n::Locale::from("en-US")),
+    ));
     app.world_mut().spawn((
         SettingsFileLocation(config.clone()),
         FileWatch::non_recursive(dir.path()),
@@ -201,7 +214,13 @@ fn reload_settings_loads_locale_overrides_from_config_locales_dir() {
     ));
     app.update();
 
-    let resolved = &app.world().resource::<ResolvedLocale>().0;
+    let resolved = app
+        .world_mut()
+        .query::<&ResolvedLocale>()
+        .single(app.world())
+        .unwrap()
+        .0
+        .clone();
     assert_eq!(resolved.as_str(), "en-IE");
     assert_eq!(resolved.translate("menu-edit"), "Reloaded Edit");
 }

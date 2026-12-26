@@ -318,7 +318,7 @@ fn apply_config(
     mut space_config: Query<&mut SpaceConfig>,
     mut terminal_settings: Query<&mut TerminalSettings>,
     mut layout_settings: Query<&mut LayoutSettings>,
-    mut startup_url: ResMut<GlobalStartupUrl>,
+    mut startup_urls: Query<&mut GlobalStartupUrl>,
 ) {
     let Ok(mut config) = configs.single_mut() else {
         return;
@@ -342,7 +342,9 @@ fn apply_config(
         if let Some(spaces) = &config.spaces {
             *space_config = spaces.clone();
         }
-        if let Some(url) = &config.startup_url {
+        if let Some(url) = &config.startup_url
+            && let Some(mut startup_url) = startup_urls.iter_mut().next()
+        {
             startup_url.0.clone_from(url);
         }
     }

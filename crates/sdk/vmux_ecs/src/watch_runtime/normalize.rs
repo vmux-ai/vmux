@@ -31,13 +31,21 @@ pub(super) struct WatchNormalizePlugin;
 
 impl Plugin for WatchNormalizePlugin {
     fn build(&self, app: &mut App) {
-        app.init_resource::<AtomicSaveTracker>()
-            .add_message::<NormalizedEvent>()
+        let world = app.world_mut();
+        if world
+            .query_filtered::<Entity, With<AtomicSaveTracker>>()
+            .iter(world)
+            .next()
+            .is_none()
+        {
+            world.spawn((Name::new("Watch normalize"), AtomicSaveTracker::default()));
+        }
+        app.add_message::<NormalizedEvent>()
             .add_systems(Update, receive_events.in_set(WatchPipelineSet::Normalize));
     }
 }
 
-#[derive(Resource, Default)]
+#[derive(Component, Default)]
 struct AtomicSaveTracker {
     pending_by_dir: HashMap<PathBuf, Vec<Instant>>,
 }
@@ -53,10 +61,13 @@ pub(super) struct NormalizedEvent {
 fn receive_events(
     mut events: MessageReader<FileWatchEvent>,
     clock: Res<Clock>,
-    mut tracker: ResMut<AtomicSaveTracker>,
+    mut trackers: Query<&mut AtomicSaveTracker>,
     watches: Query<&FileWatch>,
     mut output: MessageWriter<NormalizedEvent>,
 ) {
+    let Some(mut tracker) = trackers.iter_mut().next() else {
+        return;
+    };
     let now = clock.now();
     tracker.pending_by_dir.retain(|_, expiries| {
         expiries.retain(|&expires_at| expires_at > now);

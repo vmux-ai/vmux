@@ -15,7 +15,7 @@ use vmux_ecs::{PageNavigation, PageOpenTask};
 pub(in crate::host) struct AgentPageOpenWorkspace<'w, 's> {
     active_space: FocusedSpace<'w, 's>,
     hierarchy: vmux_ecs::layout::space::SpaceHierarchy<'w, 's>,
-    spaces: SpaceWorkspaceRead<'w>,
+    spaces: SpaceWorkspaceRead<'w, 's>,
     tabs: Query<'w, 's, &'static mut Tab>,
     workspaces: Query<'w, 's, &'static mut TabWorkspace>,
     child_of: Query<'w, 's, &'static ChildOf>,

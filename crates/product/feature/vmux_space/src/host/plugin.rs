@@ -1,5 +1,6 @@
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
+use bevy_ecs::system::Command;
 use vmux_ecs::LastActivatedAt;
 use vmux_ecs::UiIpcEventPlugin;
 use vmux_ecs::event::ProjectNavigation;
@@ -76,12 +77,18 @@ impl Plugin for SpacePlugin {
             SpaceLifecyclePlugin,
             SpaceNavigationPlugin,
             SpaceSyncPlugin,
+            SettingsSectionPlugin::<SpaceConfig>::default(),
         ))
         .add_plugins((
-            SettingsSectionPlugin::<SpaceConfig>::default(),
             SpaceSettingsPolicyPlugin,
             SpaceToolPlugin,
             LayoutContractPlugin,
+            UiStatePlugin::<SpacesUiState>::default(),
+            UiStatePlugin::<ProjectNavigation>::default(),
+            HostedUiPlugin::<Spaces>::new(Self::manifest()),
+            SpaceKeyPlugin,
+            SpaceProjectPlugin,
+            SnapshotPlugin,
             vmux_feature::command::CommandMessagePlugin {
                 registrations: &[
                     OpenRequest::COMMAND_MESSAGE,
@@ -89,11 +96,25 @@ impl Plugin for SpacePlugin {
                     ToggleOfflineRequest::COMMAND_MESSAGE,
                 ],
             },
+            UiIpcEventPlugin::<(
+                SpaceAttachRequest,
+                SpaceCreateRequest,
+                SpaceDeleteRequest,
+                SpaceOpenPageRequest,
+                SpaceRenameRequest,
+                SpaceOfflineModeRequest,
+                SpaceFormOpenRequest,
+                SpaceFormInputRequest,
+                SpaceFormRegenerateRequest,
+                SpaceFormCloseRequest,
+            )>::default(),
+            UiIpcEventPlugin::<(
+                ProjectActivateRequest,
+                ProjectForgetRequest,
+                ProjectPickerRequest,
+                vmux_ecs::event::ProjectTreeToggle,
+            )>::default(),
         ))
-        .init_resource::<GlobalStartupUrl>()
-        .init_resource::<vmux_ecs::space::SpaceWorkspaces>()
-        .add_plugins(UiStatePlugin::<SpacesUiState>::default())
-        .add_plugins(UiStatePlugin::<ProjectNavigation>::default())
         .add_message::<SpaceAttachRequest>()
         .add_message::<SpaceCreateRequest>()
         .add_message::<SpaceDeleteRequest>()
@@ -103,6 +124,7 @@ impl Plugin for SpacePlugin {
         .add_message::<OpenRequest>()
         .add_message::<ToggleOfflineRequest>()
         .add_message::<CommandBarSpaceOpenRequest>()
+        .add_message::<SpacesPageSpawnRequest>()
         .add_systems(
             Update,
             (
@@ -112,6 +134,7 @@ impl Plugin for SpacePlugin {
                 relay_requests::<SpaceOpenPageRequest>,
                 relay_requests::<SpaceRenameRequest>,
                 relay_requests::<SpaceOfflineModeRequest>,
+                respond_spaces_spawn.in_set(DomainSet::Domain),
             ),
         )
         .add_systems(
@@ -135,41 +158,47 @@ impl Plugin for SpacePlugin {
                 .after(LayoutStartupSet::Window)
                 .after(LayoutStartupSet::Store)
                 .before(LayoutStartupSet::DefaultTab),
-        )
-        .add_message::<SpacesPageSpawnRequest>()
-        .add_systems(Update, respond_spaces_spawn.in_set(DomainSet::Domain))
-        .add_plugins((
-            HostedUiPlugin::<Spaces>::new(Self::manifest()),
-            SpaceKeyPlugin,
-            SpaceProjectPlugin,
-            SnapshotPlugin,
-            UiIpcEventPlugin::<(
-                SpaceAttachRequest,
-                SpaceCreateRequest,
-                SpaceDeleteRequest,
-                SpaceOpenPageRequest,
-                SpaceRenameRequest,
-                SpaceOfflineModeRequest,
-                SpaceFormOpenRequest,
-                SpaceFormInputRequest,
-                SpaceFormRegenerateRequest,
-                SpaceFormCloseRequest,
-            )>::default(),
-            UiIpcEventPlugin::<(
-                ProjectActivateRequest,
-                ProjectForgetRequest,
-                ProjectPickerRequest,
-                vmux_ecs::event::ProjectTreeToggle,
-            )>::default(),
-        ));
+        );
+        InitSpaceState.apply(app.world_mut());
+    }
+}
+
+struct InitSpaceState;
+
+impl Command for InitSpaceState {
+    type Out = ();
+
+    fn apply(self, world: &mut World) {
+        if world
+            .query::<&GlobalStartupUrl>()
+            .iter(world)
+            .next()
+            .is_none()
+        {
+            world.spawn((Name::new("Global startup URL"), GlobalStartupUrl::default()));
+        }
+        if world
+            .query::<&vmux_ecs::space::SpaceWorkspaces>()
+            .iter(world)
+            .next()
+            .is_none()
+        {
+            world.spawn((
+                Name::new("Space workspaces"),
+                vmux_ecs::space::SpaceWorkspaces::default(),
+            ));
+        }
     }
 }
 
 fn sync_workspaces(
     config: Query<Ref<SpaceConfig>>,
-    mut workspaces: ResMut<vmux_ecs::space::SpaceWorkspaces>,
+    mut workspaces_q: Query<&mut vmux_ecs::space::SpaceWorkspaces>,
 ) {
     let Some(config) = config.iter().next() else {
+        return;
+    };
+    let Some(mut workspaces) = workspaces_q.iter_mut().next() else {
         return;
     };
     if !config.is_changed() && !config.is_added() {

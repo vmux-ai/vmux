@@ -22,16 +22,19 @@ impl FeatureHostPlugin {
 impl Plugin for FeatureHostPlugin {
     fn build(&self, app: &mut App) {
         assert!(
-            !app.world().contains_resource::<Contract>(),
+            app.world_mut()
+                .query_filtered::<Entity, With<Contract>>()
+                .iter(app.world())
+                .next()
+                .is_none(),
             "web host contract is already selected"
         );
-        app.insert_resource(self.contract.clone())
-            .add_plugins(FeaturePlugin::<Namespace>::from_manifest(
-                self.package.manifest.clone(),
-            ))
-            .add_observer(validate)
-            .add_message::<HostedApplicationReady>()
-            .add_systems(Startup, publish);
+        app.add_plugins(FeaturePlugin::<Namespace>::from_manifest(
+            self.package.manifest.clone(),
+        ))
+        .add_observer(validate)
+        .add_message::<HostedApplicationReady>()
+        .add_systems(Startup, publish);
         let world = app.world_mut();
         let entity = world
             .query_filtered::<Entity, With<FeatureManifestOwner<Namespace>>>()
@@ -39,6 +42,7 @@ impl Plugin for FeatureHostPlugin {
             .expect("one web application manifest");
         world.entity_mut(entity).insert((
             HostedApplication,
+            self.contract.clone(),
             Header {
                 schema_version: self.package.schema_version,
                 sdk_revision: self.package.sdk_revision.clone(),
@@ -65,7 +69,7 @@ impl Plugin for FeatureHostPlugin {
     }
 }
 
-#[derive(Clone, Debug, Resource)]
+#[derive(Clone, Debug, Component)]
 pub struct Contract {
     pub sdk_revision: String,
     events: Vec<String>,
@@ -155,11 +159,10 @@ struct Published;
 
 fn validate(
     event: On<Validate>,
-    contract: Res<Contract>,
-    packages: Query<(&Header, &FeatureManifest), With<HostedApplication>>,
+    packages: Query<(&Header, &FeatureManifest, &Contract), With<HostedApplication>>,
     mut commands: Commands,
 ) {
-    let Ok((header, manifest)) = packages.get(event.entity) else {
+    let Ok((header, manifest, contract)) = packages.get(event.entity) else {
         return;
     };
     let mut entity = commands.entity(event.entity);

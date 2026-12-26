@@ -52,7 +52,7 @@ struct BookmarkMenuBuilder<'w, 's> {
             Option<&'static ChildOf>,
         ),
     >,
-    appearance: Option<Res<'w, vmux_ecs::AppearanceState>>,
+    appearances: Query<'w, 's, &'static vmux_ecs::AppearanceState>,
     context_menus: Query<'w, 's, Entity, With<ContextMenu>>,
     commands: Commands<'w, 's>,
 }
@@ -224,8 +224,9 @@ fn show(
         builder.commands.entity(entity).despawn();
     }
     let locale = builder
-        .appearance
-        .as_deref()
+        .appearances
+        .iter()
+        .next()
         .map(|appearance| Locale::requested(Some(&appearance.locale)))
         .unwrap_or_else(Locale::current);
     let folders = builder.folders();

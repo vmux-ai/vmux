@@ -378,7 +378,7 @@ pub struct ExplorerSearchCompleted {
     pub capped: bool,
 }
 
-#[derive(bevy_ecs::prelude::Resource, Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(bevy_ecs::prelude::Component, Clone, Copy, Debug, PartialEq, Eq)]
 pub struct ExplorerPanelConfig {
     pub default_visible: bool,
     pub width: u32,

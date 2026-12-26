@@ -98,9 +98,10 @@ impl From<RecordingIndicatorIcon> for TrayIconData {
     }
 }
 
-fn contribute_items(locale: Option<Res<ResolvedLocale>>, mut commands: Commands) {
-    let locale = locale
-        .as_deref()
+fn contribute_items(locales: Query<&ResolvedLocale>, mut commands: Commands) {
+    let locale = locales
+        .iter()
+        .next()
         .map(|resolved| resolved.0.clone())
         .unwrap_or_else(Locale::preferred);
     commands.spawn((
@@ -247,13 +248,13 @@ mod tests {
             CommandRuntimePlugin,
             RecordingTrayPlugin,
         ))
-        .insert_resource(ResolvedLocale(Locale::from("en-US")))
         .add_message::<TrayItemSelected>()
         .add_message::<TrayIconUpdate>()
         .add_message::<TrayItemUpdate>()
         .add_message::<CaptureRecordingPauseRequest>()
         .add_message::<CaptureRecordingResumeRequest>()
         .add_message::<CaptureRecordingFinishRequest>();
+        app.world_mut().spawn(ResolvedLocale(Locale::from("en-US")));
         app.update();
 
         app.world_mut()
@@ -277,7 +278,6 @@ mod tests {
             CommandRuntimePlugin,
             RecordingTrayPlugin,
         ))
-        .insert_resource(ResolvedLocale(Locale::from("en-US")))
         .add_message::<TrayItemSelected>()
         .add_message::<TrayIconUpdate>()
         .add_message::<TrayItemUpdate>()
@@ -288,6 +288,7 @@ mod tests {
             data: TrayIconData::from_rgba(vec![0; 16 * 16 * 4], 16, 16),
             template: true,
         });
+        app.world_mut().spawn(ResolvedLocale(Locale::from("en-US")));
         let status = app.world_mut().spawn(RecordingStatus::Idle).id();
         app.update();
         app.world_mut()

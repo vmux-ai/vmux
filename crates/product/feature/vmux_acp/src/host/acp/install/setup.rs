@@ -1,7 +1,7 @@
 use bevy_app::prelude::{App, Plugin, Update};
 use bevy_ecs::prelude::IntoScheduleConfigs;
 use bevy_ecs::prelude::{
-    ChildOf, Commands, Entity, Has, MessageReader, Name, Query, Res, With, Without,
+    ChildOf, Commands, Entity, Has, MessageReader, Name, Query, With, Without,
 };
 use bevy_ecs::system::SystemParam;
 use vmux_ecs::EntityTarget;
@@ -133,7 +133,7 @@ fn queue(
     context: InstallContext,
     eligibility: LaunchEligibility,
     settings: Query<&AgentSettings>,
-    default_shell: Option<Res<DefaultShell>>,
+    default_shells: Query<&DefaultShell>,
 ) {
     let Some(settings) = settings.iter().next() else {
         return;
@@ -145,8 +145,9 @@ fn queue(
         return;
     }
     let agents = paths.agents();
-    let shell = default_shell
-        .as_deref()
+    let shell = default_shells
+        .iter()
+        .next()
         .map(|s| s.0.clone())
         .unwrap_or_else(|| DefaultShell::default().0);
     let focused_session = eligibility.focused_session();

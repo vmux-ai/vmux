@@ -81,7 +81,7 @@ struct PageOpenDirectory<'w, 's> {
     pid_indexes: Query<'w, 's, &'static pid::PidToEntity>,
     tabs: TabHierarchy<'w, 's>,
     settings: Query<'w, 's, &'static TerminalSettings>,
-    spaces: SpaceWorkspaceRead<'w>,
+    spaces: SpaceWorkspaceRead<'w, 's>,
     active_space: FocusedSpace<'w, 's>,
     space_hierarchy: SpaceHierarchy<'w, 's>,
 }

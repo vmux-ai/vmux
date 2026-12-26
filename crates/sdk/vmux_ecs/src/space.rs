@@ -24,7 +24,7 @@ pub struct RepositoryNeedsWorktree;
 #[derive(Component, Clone, Debug, Default, PartialEq, Eq)]
 pub struct SpaceSelectorProjects(pub Vec<ProjectRow>);
 
-#[derive(Clone, Debug, Default, PartialEq, Eq, Resource)]
+#[derive(Clone, Debug, Default, PartialEq, Eq, Component)]
 pub struct SpaceWorkspaces {
     pub spaces: BTreeMap<String, SpaceOverrides>,
     pub projects: Vec<SpaceProject>,
@@ -488,23 +488,24 @@ impl TryFrom<&str> for WorkspaceCwd {
 }
 
 #[derive(SystemParam)]
-pub struct SpaceWorkspaceRead<'w> {
-    pub config: Option<Res<'w, SpaceWorkspaces>>,
-    pub global_startup_dir: Option<Res<'w, GlobalStartupDir>>,
+pub struct SpaceWorkspaceRead<'w, 's> {
+    pub config: Query<'w, 's, &'static SpaceWorkspaces>,
+    pub global_startup_dir: Query<'w, 's, &'static GlobalStartupDir>,
 }
 
-impl SpaceWorkspaceRead<'_> {
+impl SpaceWorkspaceRead<'_, '_> {
     pub fn space(&self, space_id: &str) -> Option<&SpaceOverrides> {
-        SpaceKey(space_id.to_string()).find_in(&self.config.as_deref()?.spaces)
+        SpaceKey(space_id.to_string()).find_in(&self.config.iter().next()?.spaces)
     }
 
     pub fn startup_dir(&self, space_id: &str) -> Option<PathBuf> {
         let global = self
             .global_startup_dir
-            .as_deref()
+            .iter()
+            .next()
             .and_then(|dir| dir.0.as_deref());
         let empty = BTreeMap::new();
-        let spaces = self.config.as_deref().map_or(&empty, |c| &c.spaces);
+        let spaces = self.config.iter().next().map_or(&empty, |c| &c.spaces);
         StartupDir::resolve(spaces, global, space_id, None).map(|dir| dir.path)
     }
 
@@ -515,10 +516,11 @@ impl SpaceWorkspaceRead<'_> {
     ) -> Result<Option<PathBuf>, WorkspaceDirError> {
         let global = self
             .global_startup_dir
-            .as_deref()
+            .iter()
+            .next()
             .and_then(|dir| dir.0.as_deref());
         let empty = BTreeMap::new();
-        let spaces = self.config.as_deref().map_or(&empty, |c| &c.spaces);
+        let spaces = self.config.iter().next().map_or(&empty, |c| &c.spaces);
         StartupDir::workspace_dir(spaces, global, space_id, tab_dir)
     }
 }

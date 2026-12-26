@@ -5,7 +5,7 @@ use std::marker::PhantomData;
 
 use bevy_app::{App, Plugin};
 use bevy_ecs::component::Mutable;
-use bevy_ecs::prelude::{Component, Entity, Message, Mut, Name, Resource, SystemSet, With, World};
+use bevy_ecs::prelude::{Component, Entity, Message, Mut, Name, SystemSet, With, World};
 use serde::Serialize;
 use serde::de::DeserializeOwned;
 use serde_json::{Map, Value};
@@ -444,14 +444,14 @@ pub struct SettingsSaveRequest;
 #[derive(Message, Clone, Copy, Debug, Default)]
 pub struct SettingsReloaded;
 
-#[derive(Resource, Clone, Debug, Default, PartialEq)]
+#[derive(Component, Clone, Debug, Default, PartialEq)]
 pub struct SettingsDocument {
     pub values: Map<String, Value>,
     pub extra_ron: BTreeMap<String, String>,
     pub pending_push: bool,
 }
 
-#[derive(Resource, Clone, Debug, PartialEq, Eq)]
+#[derive(Component, Clone, Debug, PartialEq, Eq)]
 pub struct DefaultShell(pub String);
 
 impl Default for DefaultShell {
@@ -460,14 +460,14 @@ impl Default for DefaultShell {
     }
 }
 
-#[derive(Resource, Clone, Debug, Default, PartialEq)]
+#[derive(Component, Clone, Debug, Default, PartialEq)]
 pub struct MonospaceFont {
     pub font_family: String,
     pub font_size: f32,
     pub line_height: f32,
 }
 
-#[derive(Resource, Default, Clone)]
+#[derive(Component, Default, Clone)]
 pub struct SettingsRegistry {
     pub entries: Vec<SettingsSectionDescriptor>,
 }
@@ -486,14 +486,27 @@ impl<T: SettingsSection> Plugin for SettingsSectionPlugin<T> {
     }
 
     fn build(&self, app: &mut App) {
-        app.init_resource::<SettingsRegistry>();
         T::ensure_in(app.world_mut());
+        let world = app.world_mut();
         let descriptor = SettingsSectionDescriptor::of::<T>();
-        let mut registry = app.world_mut().resource_mut::<SettingsRegistry>();
-        if !registry
-            .entries
-            .iter()
-            .any(|entry| entry.type_id == descriptor.type_id)
+        let entity = world
+            .query_filtered::<Entity, With<SettingsRegistry>>()
+            .iter(world)
+            .next()
+            .unwrap_or_else(|| {
+                let store = world
+                    .query_filtered::<Entity, With<SettingsStore>>()
+                    .iter(world)
+                    .next()
+                    .unwrap_or_else(|| world.spawn((Name::new("Settings"), SettingsStore)).id());
+                world.entity_mut(store).insert(SettingsRegistry::default());
+                store
+            });
+        if let Some(mut registry) = world.get_mut::<SettingsRegistry>(entity)
+            && !registry
+                .entries
+                .iter()
+                .any(|entry| entry.type_id == descriptor.type_id)
         {
             registry.entries.push(descriptor);
         }
@@ -633,7 +646,12 @@ mod tests {
             SettingsSectionPlugin::<SampleSection>::default(),
             SettingsSectionPlugin::<RootSample>::default(),
         ));
-        let registry = app.world().resource::<SettingsRegistry>().clone();
+        let registry = app
+            .world_mut()
+            .query::<&SettingsRegistry>()
+            .single(app.world())
+            .unwrap()
+            .clone();
         assert_eq!(registry.entries.len(), 2);
 
         let mut map = Map::new();

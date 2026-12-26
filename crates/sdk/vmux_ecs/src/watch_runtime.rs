@@ -25,7 +25,6 @@ impl Plugin for WatchRuntimePlugin {
             AsyncChannelPlugin::message::<FileWatchEvent>(),
             pipeline::WatchPipelinePlugin,
         ))
-        .init_resource::<WatchedPaths>()
         .add_message::<FileWatchReconciled>()
         .configure_sets(
             Update,
@@ -33,12 +32,21 @@ impl Plugin for WatchRuntimePlugin {
         )
         .add_systems(PreStartup, start)
         .add_systems(Update, reconcile.in_set(FileWatchSet::Reconcile));
+        let world = app.world_mut();
+        if world
+            .query_filtered::<Entity, With<WatchedPaths>>()
+            .iter(world)
+            .next()
+            .is_none()
+        {
+            world.spawn((Name::new("Watch runtime"), WatchedPaths::default()));
+        }
     }
 }
 
 struct WatchHandle(RecommendedWatcher);
 
-#[derive(Resource, Default)]
+#[derive(Component, Default)]
 pub(crate) struct WatchedPaths(pub(crate) HashMap<PathBuf, WatchMode>);
 
 fn start(world: &mut World) {
@@ -75,11 +83,14 @@ type WatchRow = (
 fn reconcile(
     watches: Query<WatchRow>,
     handle: Option<NonSendMut<WatchHandle>>,
-    mut registered: ResMut<WatchedPaths>,
+    mut registered_q: Query<&mut WatchedPaths>,
     mut reconciled: MessageWriter<FileWatchReconciled>,
     mut commands: Commands,
 ) {
     let Some(mut handle) = handle else {
+        return;
+    };
+    let Some(mut registered) = registered_q.iter_mut().next() else {
         return;
     };
     let mut desired: HashMap<PathBuf, (WatchMode, bool)> = HashMap::new();

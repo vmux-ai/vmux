@@ -50,7 +50,7 @@ fn only_a_pane_that_binds_the_chords_takes_the_menu_away_from_the_platform() {
 #[test]
 fn root_menu_titles_use_requested_locale() {
     let mut app = os_menu_app();
-    app.insert_resource(ResolvedLocale(Locale::from("en-US")));
+    app.world_mut().spawn(ResolvedLocale(Locale::from("en-US")));
     app.world_mut().run_schedule(PreStartup);
     for (id, group) in [
         ("layout_cmd", "Layout"),
@@ -63,7 +63,11 @@ fn root_menu_titles_use_requested_locale() {
     }
     app.world_mut().run_schedule(Startup);
 
-    app.world_mut().resource_mut::<ResolvedLocale>().0 = Locale::from("ja");
+    app.world_mut()
+        .query::<&mut ResolvedLocale>()
+        .single_mut(app.world_mut())
+        .unwrap()
+        .0 = Locale::from("ja");
     app.world_mut().run_schedule(Update);
 
     let world = app.world_mut();
@@ -97,7 +101,7 @@ fn os_menu_applies_custom_ftl_overrides_from_resolved_locale() {
     locale.load_overrides(dir.path());
 
     let mut app = os_menu_app();
-    app.insert_resource(ResolvedLocale(locale));
+    app.world_mut().spawn(ResolvedLocale(locale));
     app.world_mut().run_schedule(PreStartup);
     app.world_mut()
         .spawn(CommandDefinition::new("layout_cmd", "Layout Cmd", "Layout"));

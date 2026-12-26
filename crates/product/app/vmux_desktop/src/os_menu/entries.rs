@@ -147,7 +147,7 @@ fn setup(mut commands: Commands, resolver: MenuResolver, mut menu_state: Single<
 }
 
 fn sync_locale(
-    resolved_locale: Option<Res<ResolvedLocale>>,
+    resolved_locales: Query<Ref<ResolvedLocale>>,
     mut menu_state: Single<&mut OsMenuState>,
     mut submenus: Query<(&mut Submenu, &LocalizedSubmenu)>,
     mut close_entries: Query<&mut Entry, (With<HideWindowsMenuEntry>, Without<CommandMenuEntry>)>,
@@ -162,7 +162,7 @@ fn sync_locale(
     mut command_entries: Query<(&mut Entry, &CommandMenuEntry), Without<HideWindowsMenuEntry>>,
     definitions: Query<&CommandDefinition>,
 ) {
-    let Some(resolved) = resolved_locale else {
+    let Some(resolved) = resolved_locales.iter().next() else {
         return;
     };
     if !resolved.is_changed() && menu_state.locale == resolved.0 {
