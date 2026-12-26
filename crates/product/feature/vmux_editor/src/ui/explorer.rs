@@ -1,7 +1,6 @@
 #![allow(non_snake_case)]
 
 use search::SearchInput;
-use std::rc::Rc;
 use vmux_ui::hooks::{send, use_versioned_effect};
 use vmux_ui::i18n::{TranslationValue, translate_with};
 
@@ -14,14 +13,15 @@ use super::state::FileUi;
 use files::ExplorerFilesSection;
 use outline::{ExplorerContextMenu, ExplorerOutlineSection, ExplorerPromptDialog};
 use rows::{StickySection, TreeFocus, TreeRows};
-#[cfg(test)]
-use search::{PreviewSpan, SearchSummary};
 use search::{SearchState, SearchView};
 
 mod files;
 mod outline;
 mod rows;
 mod search;
+mod search_results;
+#[cfg(test)]
+mod tests;
 
 pub const SEARCH_INPUT_ID: &str = "explorer-search-input";
 
@@ -45,9 +45,8 @@ pub fn ExplorerPanel(
         generation: use_signal(|| 0u32),
     };
     let focus_generation = use_signal(|| 0u32);
-    let scroller = use_signal(|| None::<Rc<MountedData>>);
-    let files_sticky = StickySection::new(scroller);
-    let outline_sticky = StickySection::new(scroller);
+    let files_sticky = StickySection::new();
+    let outline_sticky = StickySection::new();
     let tree_focus = TreeFocus {
         key: use_signal(String::new),
     };
@@ -90,21 +89,9 @@ pub fn ExplorerPanel(
                 class: if view().is_search() {
                     "hidden"
                 } else {
-                    "group/tree min-h-0 flex-1 overflow-y-auto pb-4"
-                },
-                onmounted: move |event: Event<MountedData>| {
-                    let mut handle = scroller;
-                    handle.set(Some(event.data()));
-                    files_sticky.measure();
-                    outline_sticky.measure();
-                },
-                onscroll: move |_| {
-                    files_sticky.measure();
-                    outline_sticky.measure();
+                    "group/tree flex min-h-0 flex-1 flex-col overflow-hidden"
                 },
                 ExplorerFilesSection {
-                    visible,
-                    view,
                     show_files,
                     tree,
                     tree_focus,
@@ -112,9 +99,8 @@ pub fn ExplorerPanel(
                     menu,
                 }
                 ExplorerOutlineSection {
-                    visible,
-                    view,
                     caret_line,
+                    show_files,
                     show_outline,
                     outline_focus,
                     outline_sticky,
@@ -227,204 +213,5 @@ pub fn OutlineGlyph(kind: u8) -> Element {
     };
     rsx! {
         span { class: "inline-block w-6 shrink-0 text-center text-[9px] font-semibold text-primary/80", "{label}" }
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    struct TestFixture;
-
-    impl TestFixture {
-        fn span(name: &str, line: u32, end_line: u32, depth: u16) -> OutlineRow {
-            OutlineRow {
-                name: name.to_string(),
-                kind: 12,
-                line,
-                end_line,
-                depth,
-            }
-        }
-
-        fn hit_file(path: &str, lines: &[u32], capped: bool) -> ExplorerSearchFile {
-            let mut matches = Vec::new();
-            for line in lines {
-                matches.push(ExplorerSearchMatch {
-                    line: *line,
-                    col: 0,
-                    end_col: 1,
-                    preview: String::new(),
-                });
-            }
-            ExplorerSearchFile {
-                path: path.to_string(),
-                matches,
-                capped,
-            }
-        }
-    }
-
-    #[test]
-    fn the_caret_marks_the_innermost_symbol_holding_it_and_nothing_above_the_first() {
-        let rows = [
-            TestFixture::span("first", 0, 8, 0),
-            TestFixture::span("nested", 2, 6, 1),
-            TestFixture::span("second", 20, 30, 0),
-        ];
-        assert_eq!(TreeFocus::caret_symbol(&rows, 4), "2-nested");
-        assert_eq!(TreeFocus::caret_symbol(&rows, 7), "0-first");
-        assert_eq!(TreeFocus::caret_symbol(&rows, 12), "");
-        assert_eq!(TreeFocus::caret_symbol(&[], 3), "");
-    }
-
-    #[test]
-    fn a_symbol_with_no_extent_holds_the_caret_until_the_next_one_starts() {
-        let rows = [
-            TestFixture::span("open", 0, OutlineRow::OPEN_END, 0),
-            TestFixture::span("bounded", 4, 6, 1),
-            TestFixture::span("later", 40, OutlineRow::OPEN_END, 0),
-        ];
-        assert_eq!(TreeFocus::caret_symbol(&rows, 5), "4-bounded");
-        assert_eq!(TreeFocus::caret_symbol(&rows, 20), "0-open");
-        assert_eq!(TreeFocus::caret_symbol(&rows, 900), "40-later");
-    }
-
-    #[test]
-    fn the_highlight_lands_on_the_match_when_the_line_holds_astral_characters() {
-        let span = PreviewSpan::split("let \u{1F600} = \"needle\";", 10, 16);
-
-        assert_eq!(span.before, "let \u{1F600} = \"");
-        assert_eq!(span.hit, "needle");
-        assert_eq!(span.after, "\";");
-    }
-
-    #[test]
-    fn a_match_past_the_truncated_preview_highlights_nothing_and_loses_no_text() {
-        let span = PreviewSpan::split("short", 40, 46);
-
-        assert_eq!(span.before, "short");
-        assert!(span.hit.is_empty());
-        assert!(span.after.is_empty());
-    }
-
-    #[test]
-    fn a_total_reads_as_a_floor_when_either_the_sweep_or_any_file_was_capped() {
-        let whole = ExplorerSearchEvent {
-            root: "/r".to_string(),
-            query: "needle".to_string(),
-            regex: false,
-            case_sensitive: false,
-            whole_word: false,
-            files: vec![
-                TestFixture::hit_file("/r/a.rs", &[1, 2], false),
-                TestFixture::hit_file("/r/b.rs", &[7], false),
-            ],
-            capped: false,
-            collapsed: Vec::new(),
-            opened: String::new(),
-        };
-        assert_eq!(
-            SearchSummary::from(&whole),
-            SearchSummary {
-                total: 3,
-                files: 2,
-                floor: false,
-            }
-        );
-
-        let mut per_file = whole.clone();
-        per_file.files[1].capped = true;
-        assert!(SearchSummary::from(&per_file).floor);
-
-        let mut swept = whole.clone();
-        swept.capped = true;
-        assert!(SearchSummary::from(&swept).floor);
-    }
-
-    #[test]
-    fn a_group_shows_the_folder_under_the_root_and_nothing_for_a_root_level_file() {
-        assert_eq!(
-            SearchSummary::relative_parent("/r", "/r/src/host/lib.rs"),
-            "src/host"
-        );
-        assert_eq!(SearchSummary::relative_parent("/r", "/r/lib.rs"), "");
-        assert_eq!(
-            SearchSummary::relative_parent("/r", "/elsewhere/lib.rs"),
-            "/elsewhere"
-        );
-    }
-
-    #[test]
-    fn chain_is_the_enclosing_folders_outermost_first() {
-        let depths = [0, 1, 2, 3, 3, 1];
-        assert_eq!(StickySection::ancestor_chain(&depths, 4), vec![0, 1, 2]);
-        assert_eq!(StickySection::ancestor_chain(&depths, 5), vec![0]);
-    }
-
-    #[test]
-    fn chain_skips_siblings_and_deeper_rows_above() {
-        let depths = [0, 1, 2, 2, 1, 2];
-        assert_eq!(StickySection::ancestor_chain(&depths, 5), vec![0, 4]);
-    }
-
-    #[test]
-    fn chain_is_empty_at_the_first_row_and_past_the_end() {
-        let depths = [0, 1, 2];
-        assert!(StickySection::ancestor_chain(&depths, 0).is_empty());
-        assert!(StickySection::ancestor_chain(&depths, 3).is_empty());
-        assert!(StickySection::ancestor_chain(&[], 0).is_empty());
-    }
-
-    #[test]
-    fn chain_keeps_the_outermost_levels_within_the_cap() {
-        let depths: Vec<u16> = (0..12u16).collect();
-        let chain = StickySection::ancestor_chain(&depths, 11);
-        assert_eq!(chain.len(), StickySection::DEPTH_MAX);
-        assert_eq!(chain, vec![0, 1, 2, 3, 4]);
-    }
-
-    #[test]
-    fn tree_motion_merge_is_linear_ordered_and_marks_entries() {
-        let row = |path: &str| TreeRow {
-            name: path.to_string(),
-            path: path.to_string(),
-            depth: 0,
-            is_dir: false,
-            expanded: false,
-            loading: false,
-        };
-        let current = vec![row("a"), row("b"), row("c"), row("d")];
-        let next = vec![row("a"), row("x"), row("d")];
-        let merged = TreeRows::merge(&current, &next);
-        assert_eq!(
-            merged
-                .iter()
-                .map(|(row, visible)| (row.path.as_str(), *visible))
-                .collect::<Vec<_>>(),
-            vec![
-                ("a", true),
-                ("b", false),
-                ("c", false),
-                ("x", false),
-                ("d", true)
-            ]
-        );
-    }
-
-    #[test]
-    fn a_tree_arriving_into_nothing_is_entirely_hidden() {
-        let row = |path: &str| TreeRow {
-            name: path.to_string(),
-            path: path.to_string(),
-            depth: 0,
-            is_dir: false,
-            expanded: false,
-            loading: false,
-        };
-
-        let merged = TreeRows::merge(&[], &[row("a"), row("b")]);
-
-        assert!(merged.iter().all(|(_, visible)| !visible));
     }
 }

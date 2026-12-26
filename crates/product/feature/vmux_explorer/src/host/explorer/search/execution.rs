@@ -89,12 +89,13 @@ fn apply(
         }
         commands.trigger(ExplorerFindInFilesRequest { entity });
         let request = pending_request.request.clone();
-        if let Ok(mut query) = queries.get_mut(entity) {
+        let generation = if let Ok(mut query) = queries.get_mut(entity) {
             query.query = request.query;
             query.regex = request.regex;
             query.case_sensitive = request.case_sensitive;
             query.whole_word = request.whole_word;
             query.generation = query.generation.wrapping_add(1).max(1);
+            query.generation
         } else {
             commands.entity(entity).insert(ExplorerSearchQuery {
                 query: request.query,
@@ -103,9 +104,11 @@ fn apply(
                 whole_word: request.whole_word,
                 generation: 1,
             });
-        }
+            1
+        };
         commands.entity(entity).insert((
             ExplorerSearchResults {
+                generation,
                 root: request.root,
                 files: request.files,
                 capped: request.capped,
@@ -122,6 +125,7 @@ fn adopt_completed(
     trigger: On<ExplorerSearchCompleted>,
     views: Query<(Entity, Option<&ChildOf>), With<ExplorerDocument>>,
     queries: Query<&ExplorerSearchQuery>,
+    existing: Query<&ExplorerSearchResults>,
     visibility: Query<&StackExplorerVisibility>,
     panel: Option<Single<&ExplorerPanelDefaults>>,
     mut commands: Commands,
@@ -138,7 +142,17 @@ fn adopt_completed(
     {
         return;
     }
-    if let Ok((_, parent)) = views.get(entity) {
+    let previous = existing
+        .get(entity)
+        .ok()
+        .filter(|results| results.generation == trigger.generation);
+    let (collapsed, opened) = match previous {
+        Some(results) => (results.collapsed.clone(), results.opened.clone()),
+        None => (Vec::new(), String::new()),
+    };
+    if previous.is_none()
+        && let Ok((_, parent)) = views.get(entity)
+    {
         let scope = parent.map(ChildOf::parent).unwrap_or(entity);
         let default_visible = panel.is_some_and(|panel| panel.default_visible);
         let explorer_visible = visibility
@@ -160,11 +174,12 @@ fn adopt_completed(
     }
     commands.entity(entity).insert((
         ExplorerSearchResults {
+            generation: trigger.generation,
             root: trigger.root.clone(),
             files: trigger.files.clone(),
             capped: trigger.capped,
-            collapsed: Vec::new(),
-            opened: String::new(),
+            collapsed,
+            opened,
         },
         GlobalSearchDirty,
     ));

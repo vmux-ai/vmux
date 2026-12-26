@@ -41,6 +41,7 @@ pub fn Page() -> Element {
     use_ui_state::<vmux_api::address::PageAddressUiState>();
     use_ui_state::<vmux_api::page_location::PageLocationUiState>();
     use_ui_state::<vmux_api::input::KeyClaimsUiState>();
+    use_ui_state::<crate::event::ExplorerSearchPaginationUiState>();
     FileUi::use_root();
     rsx! { EditorWorkspace {} }
 }

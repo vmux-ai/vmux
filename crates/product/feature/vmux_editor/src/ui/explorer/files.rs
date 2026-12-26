@@ -1,11 +1,10 @@
-use super::SidebarView;
 use crate::ui::state::FileUi;
-use vmux_ui::platform::Platform;
-use vmux_ui::scroll::ScrollIntoView;
 
 use dioxus::prelude::*;
 use vmux_ecs::event::*;
 use vmux_ui::components::tree_row::{FILE_TREE_LIST_GROUP, FILE_TREE_ROW_BASE, TreeRowAccent};
+use vmux_ui::components::tree_view::{FlatTreeRow, VirtualTree};
+use vmux_ui::components::virtual_list::{VirtualListRow, VirtualRange};
 use vmux_ui::file_icon::TypeIcon;
 use vmux_ui::hooks::send;
 use vmux_ui::i18n::translate;
@@ -13,6 +12,10 @@ use vmux_ui::i18n::translate;
 use super::outline::{SectionHeader, StickyFolders, TitleButton, TitleGlyph};
 use super::rows::{StickySection, TreeFocus, TreeRows};
 use super::{ExplorerTreeSkeleton, MotionRow, TreeMenu};
+
+const EXPLORER_TREE_ROW_HEIGHT: f64 = 22.0;
+const EXPLORER_TREE_OVERSCAN: usize = 6;
+const EXPLORER_TREE_DEFAULT_VIEWPORT: f64 = 440.0;
 
 #[component]
 pub(super) fn ExplorerFilesHeader(
@@ -30,7 +33,7 @@ pub(super) fn ExplorerFilesHeader(
         div {
             id: "{TreeFocus::row_id(&root_path)}",
             tabindex: "-1",
-            class: if current_path == root_path { "vmux-directory-selection outline-none" } else { "outline-none" },
+            class: if current_path == root_path { "shrink-0 vmux-directory-selection outline-none" } else { "shrink-0 outline-none" },
             oncontextmenu: move |e: Event<MouseData>| {
                 e.prevent_default();
                 let coordinates = e.client_coordinates();
@@ -93,8 +96,6 @@ pub(super) fn ExplorerFilesHeader(
 
 #[component]
 pub(super) fn ExplorerFilesSection(
-    visible: Memo<bool>,
-    view: ReadSignal<SidebarView>,
     show_files: bool,
     tree: TreeRows,
     tree_focus: TreeFocus,
@@ -127,23 +128,6 @@ pub(super) fn ExplorerFilesSection(
         .unwrap_or_default();
     let root_loading = tree_state.read().as_ref().is_none_or(|tree| tree.loading);
     let rows = (tree.rows)();
-    use_effect(use_reactive!(|show_files| {
-        let _layout = (
-            visible(),
-            view().is_search(),
-            show_files,
-            tree.rows.read().len(),
-        );
-        spawn(async move {
-            Platform::sleep(TreeRows::MOTION_MS + 60).await;
-            files_sticky.measure();
-        });
-    }));
-    let files_body = if show_files {
-        "grid grid-rows-[1fr] opacity-100 transition-[grid-template-rows,opacity] duration-200 ease-out"
-    } else {
-        "grid grid-rows-[0fr] opacity-0 transition-[grid-template-rows,opacity] duration-200 ease-out"
-    };
     let mut depths = Vec::with_capacity(rows.len());
     for motion in &rows {
         depths.push(motion.row.depth);
@@ -155,44 +139,56 @@ pub(super) fn ExplorerFilesSection(
     let focused_path = tree_focus.key.cloned();
     let tree_empty = rows.is_empty();
     let tree_unpainted = !rows.iter().any(|row| row.visible);
+    let section_class = if show_files {
+        "flex min-h-0 flex-1 flex-col overflow-hidden"
+    } else {
+        "shrink-0"
+    };
 
     rsx! {
-        ExplorerFilesHeader {
-            root_name,
-            root_path,
-            current_path: current_path.clone(),
-            show_files,
-            tree_focus,
-            menu,
-        }
-        StickyFolders {
-            rows: sticky_files,
-            on_pick: move |path: String| {
-                ScrollIntoView::nearest(&TreeFocus::row_id(&path));
-            },
-        }
-        div { class: "{files_body}",
-            div {
-                class: "{FILE_TREE_LIST_GROUP} min-h-0 overflow-hidden",
-                onmounted: move |event: Event<MountedData>| files_sticky.mounted(event.data()),
-                if tree_empty || tree_unpainted {
-                    if root_loading || !tree_empty {
-                        ExplorerTreeSkeleton {}
-                    } else {
-                        div { class: "flex h-6 items-center px-3 text-foreground/45",
-                            {translate("editor-explorer-empty")}
-                        }
+        div { class: "{section_class}",
+            ExplorerFilesHeader {
+                root_name,
+                root_path,
+                current_path: current_path.clone(),
+                show_files,
+                tree_focus,
+                menu,
+            }
+            if show_files {
+                div {
+                    class: "{FILE_TREE_LIST_GROUP} relative flex min-h-0 flex-1 flex-col overflow-hidden",
+                    StickyFolders {
+                        rows: sticky_files,
+                        on_pick: move |path: String| {
+                            tree_focus.at(path);
+                        },
                     }
-                }
-                for motion in rows {
-                    ExplorerTreeItemRow {
-                        key: "{motion.row.path}",
-                        motion,
-                        current_path: current_path.clone(),
-                        focused_path: focused_path.clone(),
-                        tree,
-                        tree_focus,
-                        menu,
+                    if tree_empty || tree_unpainted {
+                        if root_loading || !tree_empty {
+                            ExplorerTreeSkeleton {}
+                        } else {
+                            div { class: "flex h-6 items-center px-3 text-foreground/45",
+                                {translate("editor-explorer-empty")}
+                            }
+                        }
+                    } else {
+                        ExplorerFilesVirtualTree {
+                            rows,
+                            current_path,
+                            focused_path,
+                            viewport_height: EXPLORER_TREE_DEFAULT_VIEWPORT,
+                            tree_focus,
+                            menu,
+                            on_range_change: Some(EventHandler::new(move |range: VirtualRange| {
+                                let visible_top = if range.start == 0 {
+                                    0
+                                } else {
+                                    range.start.saturating_add(EXPLORER_TREE_OVERSCAN)
+                                };
+                                files_sticky.set_top(visible_top);
+                            })),
+                        }
                     }
                 }
             }
@@ -201,23 +197,104 @@ pub(super) fn ExplorerFilesSection(
 }
 
 #[component]
-pub(super) fn ExplorerTreeItemRow(
-    motion: MotionRow,
+pub(super) fn ExplorerFilesVirtualTree(
+    rows: Vec<MotionRow>,
     current_path: String,
     focused_path: String,
-    tree: TreeRows,
+    viewport_height: f64,
+    tree_focus: TreeFocus,
+    menu: Signal<Option<TreeMenu>>,
+    #[props(default)] on_range_change: Option<EventHandler<VirtualRange>>,
+) -> Element {
+    let flat_rows: Vec<FlatTreeRow> = rows
+        .iter()
+        .map(|motion| FlatTreeRow {
+            id: motion.row.path.clone(),
+            label: motion.row.name.clone(),
+            badge: None,
+            depth: usize::from(motion.row.depth),
+            has_children: motion.row.is_dir,
+            expanded: motion.row.expanded,
+        })
+        .collect();
+    let selected_id = if !focused_path.is_empty() {
+        Some(focused_path.clone())
+    } else if !current_path.is_empty() {
+        Some(current_path.clone())
+    } else {
+        None
+    };
+    let activate_rows = rows.clone();
+    let render_rows = rows;
+    let total_rows = render_rows.len();
+
+    rsx! {
+        VirtualTree {
+            rows: flat_rows,
+            selected_id,
+            row_height: EXPLORER_TREE_ROW_HEIGHT,
+            viewport_height,
+            overscan: EXPLORER_TREE_OVERSCAN,
+            class: "min-h-0 flex-1 rounded-none! bg-transparent! ring-0! focus-visible:ring-0! [&>[data-vmux-virtual-list]]:h-full [&>[data-vmux-virtual-list]]:max-h-none!".to_string(),
+            on_range_change,
+            on_toggle_expand: move |path: String| {
+                let _ = send(&ExplorerTreeToggle { path });
+            },
+            on_select: move |path: String| {
+                tree_focus.at(path);
+            },
+            on_activate: move |path: String| {
+                tree_focus.at(path.clone());
+                let is_dir = activate_rows
+                    .iter()
+                    .find(|motion| motion.row.path == path)
+                    .is_some_and(|motion| motion.row.is_dir);
+                if is_dir {
+                    let _ = send(&ExplorerTreeToggle { path });
+                } else {
+                    let _ = send(&FileOpenEvent { path });
+                }
+            },
+            render_row: Some(Callback::new(move |(vrow, _flat): (VirtualListRow, FlatTreeRow)| {
+                let Some(motion) = render_rows.get(vrow.index) else {
+                    return rsx! {};
+                };
+                rsx! {
+                    ExplorerTreeItemRow {
+                        motion: motion.clone(),
+                        row_index: vrow.index,
+                        total_rows,
+                        current_path: current_path.clone(),
+                        focused_path: focused_path.clone(),
+                        tree_focus,
+                        menu,
+                    }
+                }
+            })),
+        }
+    }
+}
+
+#[component]
+pub(super) fn ExplorerTreeItemRow(
+    motion: MotionRow,
+    row_index: usize,
+    total_rows: usize,
+    current_path: String,
+    focused_path: String,
     tree_focus: TreeFocus,
     mut menu: Signal<Option<TreeMenu>>,
 ) -> Element {
     let row = motion.row;
     let path_click = row.path.clone();
-    let path_key = row.path.clone();
     let path_prefetch = row.path.clone();
     let path_menu = row.path.clone();
     let name_menu = row.name.clone();
     let is_dir = row.is_dir;
+    let is_selected = row.path == current_path || row.path == focused_path;
     let accent = TreeRowAccent::resolve(row.path == current_path, row.path == focused_path);
     let pad = (row.depth as u32) * 12 + 8;
+    let level = usize::from(row.depth).saturating_add(1);
     let motion_class = if motion.visible {
         "opacity-100 translate-y-0 transition-[opacity,translate] duration-150 ease-out"
     } else {
@@ -228,6 +305,12 @@ pub(super) fn ExplorerTreeItemRow(
             div { class: "min-h-0 overflow-hidden",
                 div {
                     id: "{TreeFocus::row_id(&row.path)}",
+                    role: "treeitem",
+                    aria_level: "{level}",
+                    aria_setsize: "{total_rows}",
+                    aria_posinset: "{row_index + 1}",
+                    aria_expanded: is_dir.then_some(row.expanded),
+                    aria_selected: is_selected,
                     tabindex: "-1",
                     class: "{FILE_TREE_ROW_BASE} {accent.classes()}",
                     style: "padding-left:{pad}px;",
@@ -252,32 +335,6 @@ pub(super) fn ExplorerTreeItemRow(
                             x: coordinates.x,
                             y: coordinates.y,
                         }));
-                    },
-                    onkeydown: move |e: Event<KeyboardData>| match e.key() {
-                        Key::ArrowDown => {
-                            e.prevent_default();
-                            e.stop_propagation();
-                            tree_focus.step(&tree.paths(), true);
-                        }
-                        Key::ArrowUp => {
-                            e.prevent_default();
-                            e.stop_propagation();
-                            tree_focus.step(&tree.paths(), false);
-                        }
-                        Key::Enter => {
-                            e.prevent_default();
-                            e.stop_propagation();
-                            if is_dir {
-                                let _ = send(&ExplorerTreeToggle {
-                                    path: path_key.clone(),
-                                });
-                            } else {
-                                let _ = send(&FileOpenEvent {
-                                    path: path_key.clone(),
-                                });
-                            }
-                        }
-                        _ => {}
                     },
                     onclick: move |_| {
                         tree_focus.at(path_click.clone());
