@@ -90,6 +90,7 @@ pub(super) fn Transcript(
     #[props(default)] filled: bool,
     #[props(default)] busy: bool,
     #[props(default)] reserve_details_toggle: bool,
+    #[props(default)] virtualized: bool,
     #[props(default)] on_mounted: Option<EventHandler<MountedEvent>>,
     #[props(default)] on_keydown: Option<EventHandler<KeyboardEvent>>,
     #[props(default)] on_scroll: Option<EventHandler<ScrollEvent>>,
@@ -105,6 +106,16 @@ pub(super) fn Transcript(
     } else {
         ""
     };
+    let scroll_mode = if virtualized {
+        "flex flex-col overflow-hidden"
+    } else {
+        "overflow-y-auto overscroll-contain"
+    };
+    let inner_class = if virtualized {
+        "mx-auto flex min-h-0 flex-1 w-full max-w-3xl flex-col gap-5 pt-3"
+    } else {
+        "mx-auto flex min-h-full w-full max-w-3xl flex-col gap-5 pt-3"
+    };
     rsx! {
         div {
             id,
@@ -113,7 +124,7 @@ pub(super) fn Transcript(
             "data-vmux-presentation-pending": placement_pending.then_some(""),
             "data-vmux-follow-scroll": at_bottom.to_string(),
             "data-vmux-preserve-scroll": "auto",
-            class: "relative z-10 min-h-0 flex-1 overflow-y-auto overscroll-contain scroll-pt-12 px-3 {bottom_padding} {toggle_space} outline-none sm:px-4 md:px-6",
+            class: "relative z-10 min-h-0 flex-1 {scroll_mode} scroll-pt-12 px-3 {bottom_padding} {toggle_space} outline-none sm:px-4 md:px-6",
             tabindex: "0",
             onmounted: move |event| { if let Some(handler) = on_mounted { handler.call(event); } },
             onkeydown: move |event| { if let Some(handler) = on_keydown { handler.call(event); } },
@@ -122,7 +133,7 @@ pub(super) fn Transcript(
             onwheel: move |event| { if let Some(handler) = on_wheel { handler.call(event); } },
             ontouchmove: move |event| { if let Some(handler) = on_touchmove { handler.call(event); } },
             div {
-                class: "mx-auto flex min-h-full w-full max-w-3xl flex-col gap-5 pt-3",
+                class: "{inner_class}",
                 style: filled.then_some("height:100%;"),
                 onresize: move |event| { if let Some(handler) = on_resize { handler.call(event); } },
                 {children}

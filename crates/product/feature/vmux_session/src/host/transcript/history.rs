@@ -219,14 +219,19 @@ fn apply_results(
                 && page.start <= page.end
                 && page.end <= page.total
             {
-                transcript
-                    .state
-                    .items
-                    .splice(0..0, page.items.iter().cloned());
+                if !page.items.is_empty() {
+                    transcript
+                        .state
+                        .items
+                        .splice(0..0, page.items.iter().cloned());
+                    transcript.state.prepend_revision =
+                        transcript.state.prepend_revision.wrapping_add(1).max(1);
+                }
                 transcript.state.loaded_start = page.start;
                 transcript.state.total = transcript.state.total.max(page.total);
-                transcript.state.prepend_revision =
-                    transcript.state.prepend_revision.wrapping_add(1).max(1);
+                if page.start > 0 {
+                    transcript.state.has_older = true;
+                }
                 let (subagents, tasks) =
                     <(u32, u32)>::from(ChatActivityCounts(&transcript.state.items));
                 transcript.state.active_subagents = subagents;
@@ -404,5 +409,66 @@ mod tests {
             .state;
         assert_eq!((state.loaded_start, state.items.len()), (1, 1));
         assert!(!state.loading);
+    }
+
+    #[test]
+    fn multi_page_upward_pagination_prepends_pages_without_duplicates_or_gaps() {
+        let (mut app, webview) = history_test_app();
+        let total_items: u32 = 2_040;
+        let initial_start: u32 = 2_000;
+        let tail_items: Vec<ChatItem> = (initial_start..total_items)
+            .map(|idx| ChatItem::user(format!("msg-{idx}")))
+            .collect();
+        assert!(merge_tail(
+            &mut app,
+            webview,
+            tail_items,
+            initial_start,
+            total_items
+        ));
+        let mut expected_revision = 0u64;
+        for step in 0..5u32 {
+            let (generation, request_id, before) = take_history_query(&mut app, webview);
+            let page_start = before.saturating_sub(CHAT_HISTORY_PAGE_SIZE);
+            let page_items: Vec<ChatItem> = (page_start..before)
+                .map(|idx| ChatItem::user(format!("msg-{idx}")))
+                .collect();
+            app.world_mut().spawn(ChatHistoryResult {
+                webview,
+                generation,
+                request_id,
+                page: Some(TranscriptPage {
+                    items: page_items,
+                    start: page_start,
+                    end: before,
+                    total: total_items,
+                }),
+            });
+            app.update();
+            expected_revision += 1;
+            let state = &app
+                .world()
+                .get::<ChatTranscriptProjection>(webview)
+                .unwrap()
+                .state;
+            assert_eq!(
+                state.loaded_start,
+                initial_start - (step + 1) * CHAT_HISTORY_PAGE_SIZE
+            );
+            assert_eq!(state.prepend_revision, expected_revision);
+            assert!(state.has_older);
+            assert!(!state.loading);
+        }
+        let state = &app
+            .world()
+            .get::<ChatTranscriptProjection>(webview)
+            .unwrap()
+            .state;
+        assert_eq!(state.loaded_start, 1_800);
+        assert_eq!(state.items.len(), 240);
+        for (offset, item) in state.items.iter().enumerate() {
+            let expected = format!("msg-{}", 1_800 + offset);
+            assert_eq!(item, &ChatItem::user(expected));
+        }
     }
 }

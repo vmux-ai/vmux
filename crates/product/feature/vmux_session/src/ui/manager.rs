@@ -34,8 +34,10 @@ mod actions;
 mod compare;
 mod filters;
 mod groups;
+mod items;
 mod meta;
 mod plan;
+mod virtual_plan;
 
 #[component]
 pub fn SessionsManager() -> Element {
@@ -248,7 +250,13 @@ fn SessionsManagerContent(
                     },
                 }
             },
-            div { id: "sessions-scroll", class: "flex min-h-0 flex-1 flex-col overflow-auto [scrollbar-gutter:stable]",
+            div {
+                id: "sessions-scroll",
+                class: if controls.view() == ManagerView::List && !presentation.loading && presentation.visible_sessions {
+                    "flex min-h-0 flex-1 flex-col overflow-hidden"
+                } else {
+                    "flex min-h-0 flex-1 flex-col overflow-auto [scrollbar-gutter:stable]"
+                },
             if presentation.loading {
                 SessionsSkeleton {}
             } else if presentation.snapshot.sessions.is_empty() || !presentation.visible_sessions {
@@ -262,7 +270,7 @@ fn SessionsManagerContent(
                     groups: presentation.groups.clone(),
                     repositories: presentation.repositories.clone(),
                     view: controls.view(),
-                    scrollable: false,
+                    scrollable: controls.view() == ManagerView::List,
                 }
             }
             }

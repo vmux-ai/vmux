@@ -36,6 +36,7 @@ impl TranscriptTailMerger<'_, '_> {
         transcript.state.loaded_start = tail.start;
         transcript.state.total = tail.total;
         transcript.state.loading = false;
+        transcript.state.has_older = tail.start > 0;
         let (subagents, tasks) = <(u32, u32)>::from(crate::host::projection::ChatActivityCounts(
             &transcript.state.items,
         ));
@@ -102,6 +103,9 @@ impl TranscriptTailMerger<'_, '_> {
             transcript.state.loading = false;
         }
         transcript.state.total = tail.total;
+        if transcript.state.loaded_start > 0 {
+            transcript.state.has_older = true;
+        }
         if transcript.state.loaded_start == 0 {
             transcript.state.loading = false;
         }

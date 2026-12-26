@@ -1,65 +1,19 @@
-use super::conversation::{Keys, Section, Turn};
-use super::item::UserAttachment;
+use super::conversation::{Keys, Turn};
 use super::state::Chat;
-use crate::event::{ChatCancelQueuedPrompt, ChatClearQueue, ChatResume};
 use crate::{Failure, FailureKind};
 use dioxus::prelude::*;
+use jump_rail::{TurnAnchor, TurnJumpRail};
+use queued::QueuedAttachments;
+pub(super) use queued::QueuedPrompts;
 use std::{cell::RefCell, rc::Rc};
-use vmux_api::prompt_media::ChatAttachment;
+use virtual_list::{TRANSCRIPT_TURN_HEIGHT, TranscriptTurnList};
 use vmux_ui::components::skeleton::Skeleton;
-use vmux_ui::hooks::send;
 use vmux_ui::i18n::{TranslationValue, translate, translate_with};
 use vmux_ui::icon::{LineIcon, LineIconView};
 
-#[component]
-fn QueuedAttachments(attachments: Vec<ChatAttachment>) -> Element {
-    let mut thumbs = Vec::new();
-    let mut plain = Vec::new();
-    let mut videos = Vec::new();
-    for attachment in attachments {
-        if attachment.mime_type.starts_with("video/") && !attachment.media_url.is_empty() {
-            videos.push(attachment);
-            continue;
-        }
-        match attachment.preview_data_url.is_empty() {
-            true => plain.push(attachment.name),
-            false => thumbs.push((
-                attachment.path,
-                attachment.name,
-                attachment.preview_data_url,
-            )),
-        }
-    }
-    rsx! {
-        if !videos.is_empty() {
-            div { class: "mt-1 flex flex-wrap gap-2",
-                for attachment in videos {
-                    UserAttachment { key: "q-video-{attachment.path}", attachment, onload: move |_| {} }
-                }
-            }
-        }
-        if !thumbs.is_empty() {
-            div { class: "mt-1 flex flex-wrap gap-1.5",
-                for (path , name , preview) in thumbs {
-                    img {
-                        key: "q-thumb-{path}",
-                        src: "{preview}",
-                        alt: "{name}",
-                        title: "{name}",
-                        loading: "lazy",
-                        decoding: "async",
-                        class: "h-16 w-auto max-w-48 rounded-lg object-cover",
-                    }
-                }
-            }
-        }
-        if !plain.is_empty() {
-            span { class: "block text-xs text-foreground/45",
-                {format!("{} {}", translate("agent-attached"), plain.join(", "))}
-            }
-        }
-    }
-}
+mod jump_rail;
+mod queued;
+mod virtual_list;
 
 #[component]
 fn SetupReplies(chat: Chat) -> Element {
@@ -122,6 +76,8 @@ pub(super) fn ChatTranscript(
     let setup = chat.setup_pending();
     let transcript_loading = !setup
         && (!chat.transcript.ready() || (chat.status() != "errored" && chat.transcript_loading()));
+    let generation = transcript.generation;
+    let prepend_revision = transcript.prepend_revision;
     let loaded_start = transcript.loaded_start;
     let history_loading = transcript.loading;
     let has_older = transcript.has_older;
@@ -134,17 +90,69 @@ pub(super) fn ChatTranscript(
     let user_name = chat.user.name();
     let user_color = chat.user.color();
     section_keys.borrow_mut().assign(&mut turns);
-    let turn_anchors: Vec<(String, String)> = turns
+    let turn_anchors: Vec<TurnAnchor> = turns
         .iter()
-        .filter_map(|turn| {
+        .enumerate()
+        .filter_map(|(turn_index, turn)| {
             let excerpt = turn.prompt()?;
             let label = excerpt.label();
-            (!label.is_empty()).then_some((excerpt.target, label))
+            (!label.is_empty()).then_some(TurnAnchor {
+                turn_index,
+                target: excerpt.target,
+                label,
+            })
         })
         .collect();
+    let has_turns = !transcript_loading && !turns.is_empty();
+    let awaiting_first_reply =
+        has_turns && chat.streaming() && turns.last().is_some_and(|turn| turn.awaiting_assistant());
+    let show_error_reply = !setup && chat.status() == "errored" && !chat.run.error().is_empty();
+    let header_el = (has_turns && (loaded_start > 0 || has_older)).then(|| {
+        rsx! { HistorySentinel { loading: history_loading } }
+    });
+    let footer_el = has_turns.then(|| {
+        rsx! {
+            if awaiting_first_reply {
+                StreamingThinkingSkeleton {
+                    agent_name: chat.header_name(),
+                }
+            }
+            if show_error_reply {
+                ErrorReply {
+                    agent_name: chat.header_name(),
+                    error: chat.run.error(),
+                }
+            }
+            div {
+                id: "chat-bottom",
+                class: "h-px shrink-0",
+                onmounted: move |_| {
+                    if *at_bottom.peek() {
+                        chat.transcript.follow();
+                    }
+                },
+            }
+            if chat.queue.paused() {
+                div { class: "flex items-center gap-3 py-1 text-xs text-muted-foreground",
+                    span { class: "h-px flex-1 bg-foreground/10" }
+                    span { class: "shrink-0", {translate("agent-interrupted")} }
+                    span { class: "h-px flex-1 bg-foreground/10" }
+                }
+            }
+        }
+    });
     rsx! {
         if !transcript_loading && turn_anchors.len() >= 2 {
-            TurnJumpRail { anchors: turn_anchors, chat }
+            TurnJumpRail {
+                anchors: turn_anchors,
+                on_jump: move |(turn_index, target): (usize, String)| {
+                    chat.transcript.reveal(&target);
+                    vmux_ui::scroll::ScrollIntoView::element_to_smooth(
+                        "chat-transcript-virtual-list",
+                        turn_index as f64 * TRANSCRIPT_TURN_HEIGHT,
+                    );
+                },
+            }
         }
         super::surface::Transcript {
             initial_scroll,
@@ -153,6 +161,7 @@ pub(super) fn ChatTranscript(
             filled: transcript_loading,
             busy: chat.in_use(),
             reserve_details_toggle,
+            virtualized: has_turns,
             on_mounted: move |e: MountedEvent| {
                 scroll_container.set(Some(e.data()));
                 if *at_bottom.peek() {
@@ -180,7 +189,7 @@ pub(super) fn ChatTranscript(
                 if setup { super::setup::ConnectedWelcome { chat } }
                 if transcript_loading {
                     TranscriptSkeleton {}
-                } else if loaded_start > 0 || has_older {
+                } else if !has_turns && (loaded_start > 0 || has_older) {
                     HistorySentinel { loading: history_loading }
                 }
                 if !transcript_loading {
@@ -205,87 +214,45 @@ pub(super) fn ChatTranscript(
                 } else if !transcript_loading && turns.is_empty() && chat.status() == "idle" {
                     ReadyIntro { chat }
                 }
-                if !transcript_loading {
-                    {
-                        let turn_count = turns.len();
-                        let awaiting_first_reply = chat.streaming()
-                            && turns.last().is_some_and(|turn| turn.awaiting_assistant());
-                        rsx! {
-                            for (idx, turn) in turns.into_iter().enumerate() {
-                                Section {
-                                    key: "{turn.key()}",
-                                    turn,
-                                    latest_index,
-                                    latest_turn: turn_count > 1 && idx + 1 == turn_count,
-                                    chat,
-                                }
+                if has_turns {
+                    TranscriptTurnList {
+                        turns,
+                        latest_index,
+                        chat,
+                        generation,
+                        prepend_revision,
+                        loaded_start,
+                        has_older,
+                        history_loading,
+                        at_bottom: at_bottom(),
+                        jump_target: None,
+                        header: header_el,
+                        footer: footer_el,
+                    }
+                } else {
+                    if show_error_reply && !transcript_loading {
+                        ErrorReply {
+                            agent_name: chat.header_name(),
+                            error: chat.run.error(),
+                        }
+                    }
+                    div {
+                        id: "chat-bottom",
+                        class: "h-px shrink-0",
+                        onmounted: move |_| {
+                            if *at_bottom.peek() {
+                                chat.transcript.follow();
                             }
-                            if awaiting_first_reply {
-                                StreamingThinkingSkeleton {
-                                    agent_name: chat.header_name(),
-                                }
-                            }
-                            if !setup && chat.status() == "errored" && !chat.run.error().is_empty() {
-                                ErrorReply {
-                                    agent_name: chat.header_name(),
-                                    error: chat.run.error(),
-                                }
-                            }
+                        },
+                    }
+                    if chat.queue.paused() {
+                        div { class: "flex items-center gap-3 py-1 text-xs text-muted-foreground",
+                            span { class: "h-px flex-1 bg-foreground/10" }
+                            span { class: "shrink-0", {translate("agent-interrupted")} }
+                            span { class: "h-px flex-1 bg-foreground/10" }
                         }
                     }
                 }
-                div {
-                    id: "chat-bottom",
-                    class: "h-px shrink-0",
-                    onmounted: move |_| {
-                        if *at_bottom.peek() {
-                            chat.transcript.follow();
-                        }
-                    },
-                }
-                if chat.queue.paused() {
-                    div { class: "flex items-center gap-3 py-1 text-xs text-muted-foreground",
-                        span { class: "h-px flex-1 bg-foreground/10" }
-                        span { class: "shrink-0", {translate("agent-interrupted")} }
-                        span { class: "h-px flex-1 bg-foreground/10" }
-                    }
-                }
-        }
-    }
-}
-
-#[component]
-fn TurnJumpRail(anchors: Vec<(String, String)>, chat: Chat) -> Element {
-    let title = translate("agent-jump-to-turn");
-    rsx! {
-        nav {
-            aria_label: "{title}",
-            class: "group/rail pointer-events-auto fixed right-1.5 top-1/2 z-20 flex -translate-y-1/2 items-center",
-            div { class: "flex flex-col items-end gap-1.5 rounded-full py-2 pl-3 pr-1",
-                for (index, (target, label)) in anchors.iter().enumerate() {
-                    span {
-                        key: "rail-tick-{index}-{target}",
-                        title: "{label}",
-                        class: "block h-0.5 w-2 rounded-full bg-foreground/20 transition-all group-hover/rail:w-3 group-hover/rail:bg-foreground/45",
-                    }
-                }
-            }
-            div { class: "pointer-events-none absolute right-4 top-1/2 max-h-72 w-56 -translate-y-1/2 overflow-y-auto rounded-xl border border-border bg-popover/95 p-1.5 opacity-0 shadow-lg backdrop-blur-md transition-opacity duration-150 group-hover/rail:pointer-events-auto group-hover/rail:opacity-100 group-focus-within/rail:pointer-events-auto group-focus-within/rail:opacity-100",
-                p { class: "px-2 py-1 text-[10px] font-medium uppercase tracking-[0.06em] text-muted-foreground",
-                    "{title}"
-                }
-                for (index, (target, label)) in anchors.into_iter().enumerate() {
-                    button {
-                        key: "rail-item-{index}-{target}",
-                        r#type: "button",
-                        class: "flex w-full cursor-pointer items-center gap-1.5 rounded-lg px-2 py-1.5 text-left text-xs text-muted-foreground transition-colors hover:bg-foreground/[0.06] hover:text-foreground",
-                        title: "{label}",
-                        onclick: move |_| chat.transcript.reveal(&target),
-                        span { class: "shrink-0 font-mono text-[10px] tabular-nums text-muted-foreground/70", "{index + 1}" }
-                        span { class: "min-w-0 flex-1 truncate", "{label}" }
-                    }
-                }
-            }
         }
     }
 }
@@ -423,73 +390,5 @@ fn ErrorReply(agent_name: String, error: String) -> Element {
     }
 }
 
-#[component]
-pub(super) fn QueuedPrompts(chat: Chat) -> Element {
-    let mut queued = chat.queue.queued();
-    if chat.setup_prompt().is_some() {
-        queued.remove(0);
-    }
-    if queued.is_empty() {
-        return rsx! {};
-    }
-    let paused = chat.queue.paused();
-    let count = queued.len();
-    rsx! {
-        div { class: "flex flex-col items-end gap-1.5",
-            for queued_prompt in queued.into_iter() {
-                div {
-                    key: "q{queued_prompt.id}",
-                    class: "group flex max-w-[80%] items-center gap-2 border-l-2 border-dashed border-foreground/20 py-2 pl-3 pr-2 text-sm text-muted-foreground",
-                    span { class: "shrink-0 text-[10px] uppercase tracking-wide text-foreground/40", {translate("agent-queued")} }
-                    span { class: "min-w-0 flex-1 whitespace-pre-wrap break-words",
-                        if !queued_prompt.text.is_empty() {
-                            "{queued_prompt.text}"
-                        }
-                        if !queued_prompt.attachments.is_empty() {
-                            QueuedAttachments {
-                                attachments: queued_prompt.attachments.clone(),
-                            }
-                        }
-                    }
-                    button {
-                        class: "flex shrink-0 items-center rounded-lg p-1 text-foreground/35 opacity-70 transition hover:bg-foreground/10 hover:text-foreground hover:opacity-100 focus:opacity-100",
-                        title: translate("agent-cancel-queued"),
-                        onclick: move |_| {
-                            let _ = send(&ChatCancelQueuedPrompt { id: queued_prompt.id });
-                        },
-                        LineIconView { icon: LineIcon::X, class: "h-3.5 w-3.5".to_string() }
-                    }
-                }
-            }
-            if paused {
-                div { class: "flex items-center gap-1",
-                    button {
-                        class: "flex items-center gap-1 rounded-lg px-2 py-1 text-xs text-muted-foreground transition hover:bg-foreground/10 hover:text-foreground",
-                        title: translate("agent-resume-queued"),
-                        onclick: move |_| {
-                            let _ = send(&ChatResume);
-                        },
-                        svg {
-                            class: "h-3.5 w-3.5",
-                            view_box: "0 0 24 24",
-                            fill: "currentColor",
-                            path { d: "M8 5v14l11-7z" }
-                        }
-                        span { class: "tabular-nums", "{count}" }
-                    }
-                    button {
-                        class: "flex items-center rounded-lg p-1 text-muted-foreground transition hover:bg-foreground/10 hover:text-foreground",
-                        title: translate("agent-clear-queue"),
-                        onclick: move |_| {
-                            let _ = send(&ChatClearQueue);
-                        },
-                        LineIconView { icon: LineIcon::X, class: "h-3.5 w-3.5".to_string() }
-                    }
-                }
-            }
-            div { class: "flex items-center gap-2 pr-1 text-[10px] text-foreground/40",
-                vmux_ui::components::composer::ShortcutHint { shortcut: "Esc", label: translate("agent-send-all-now") }
-            }
-        }
-    }
-}
+#[cfg(test)]
+mod tests;
