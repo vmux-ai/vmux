@@ -80,8 +80,8 @@ fn spawn_update_state(existing: Query<(), With<UpdateState>>, mut commands: Comm
     }
 }
 
-fn sync_policy(settings: Query<&GeneralSettings>, mut policy: ResMut<UpdatePolicy>) {
-    let Ok(settings) = settings.single() else {
+fn sync_policy(settings: Query<&GeneralSettings>, mut policy: Query<&mut UpdatePolicy>) {
+    let (Ok(settings), Ok(mut policy)) = (settings.single(), policy.single_mut()) else {
         return;
     };
     let channel = UpdatePlugin::channel_name(settings.update_channel);
@@ -103,11 +103,14 @@ fn forward_requests(
 }
 
 fn project_status(
-    status: Res<UpdateStatus>,
+    status: Query<Ref<UpdateStatus>>,
     env: Res<DesktopEnvConfig>,
     mut state: Single<&mut UpdateState>,
     mut check_status: Single<&mut CurrentUpdateCheckStatus>,
 ) {
+    let Ok(status) = status.single() else {
+        return;
+    };
     if !status.is_changed() {
         return;
     }
@@ -230,12 +233,19 @@ mod tests {
 
         app.update();
 
-        let policy = app.world().resource::<UpdatePolicy>();
+        let policy = app
+            .world_mut()
+            .query::<&UpdatePolicy>()
+            .single(app.world())
+            .expect("single UpdatePolicy")
+            .clone();
         assert_eq!(policy.active_channel, PREVIEW_CHANNEL);
         assert!(!policy.auto_check);
 
-        *app.world_mut().resource_mut::<UpdateStatus>() =
-            UpdateStatus::downloading("2.0.0".into(), 42, 100);
+        *app.world_mut()
+            .query::<&mut UpdateStatus>()
+            .single_mut(app.world_mut())
+            .expect("single UpdateStatus") = UpdateStatus::downloading("2.0.0".into(), 42, 100);
         app.update();
         let mut states = app.world_mut().query::<&UpdateState>();
         assert_eq!(
@@ -250,7 +260,10 @@ mod tests {
             }
         );
 
-        *app.world_mut().resource_mut::<UpdateStatus>() = UpdateStatus::failed("boom".into());
+        *app.world_mut()
+            .query::<&mut UpdateStatus>()
+            .single_mut(app.world_mut())
+            .expect("single UpdateStatus") = UpdateStatus::failed("boom".into());
         app.update();
         let mut states = app.world_mut().query::<&UpdateState>();
         assert_eq!(states.single(app.world()).unwrap().stage, UpdateStage::Idle);
@@ -260,8 +273,10 @@ mod tests {
             UpdateCheckStatus::Failed
         );
 
-        *app.world_mut().resource_mut::<UpdateStatus>() =
-            UpdateStatus::ready_to_restart("2.0.0".into());
+        *app.world_mut()
+            .query::<&mut UpdateStatus>()
+            .single_mut(app.world_mut())
+            .expect("single UpdateStatus") = UpdateStatus::ready_to_restart("2.0.0".into());
         app.update();
         let mut states = app.world_mut().query::<&UpdateState>();
         assert_eq!(

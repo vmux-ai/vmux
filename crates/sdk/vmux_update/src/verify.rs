@@ -21,8 +21,8 @@ impl Plugin for VerifyPlugin {
 
 fn inspect_staged(
     mut requests: MessageReader<VerifyStagedArtifactRequest>,
-    config: Res<UpdateConfig>,
-    mut state: ResMut<UpdateState>,
+    config: Single<&UpdateConfig>,
+    mut state: Single<&mut UpdateState>,
     mut verified: MessageWriter<UpdateArtifactVerified>,
     mut failed: MessageWriter<UpdateVerificationFailed>,
     mut commands: Commands,

@@ -96,7 +96,19 @@ impl TrayPlugin {
 impl Plugin for TrayPlugin {
     fn build(&self, app: &mut App) {
         if let Some(config) = &self.config {
-            app.insert_resource(config.clone());
+            let existing = app
+                .world_mut()
+                .query_filtered::<Entity, With<TrayConfig>>()
+                .iter(app.world())
+                .next();
+            if let Some(entity) = existing {
+                if let Some(mut slot) = app.world_mut().get_mut::<TrayConfig>(entity) {
+                    *slot = config.clone();
+                }
+            } else {
+                app.world_mut()
+                    .spawn((Name::new("Tray config"), config.clone()));
+            }
         }
         app.init_non_send::<TrayRuntime>()
             .add_message::<TrayItemUpdate>()
@@ -159,7 +171,7 @@ impl TrayIconData {
     }
 }
 
-#[derive(Resource, Clone, Debug, Default, PartialEq, Eq)]
+#[derive(Component, Clone, Debug, Default, PartialEq, Eq)]
 pub struct TrayConfig {
     pub tooltip: String,
     pub title: Option<String>,
@@ -256,13 +268,13 @@ pub struct TrayItemSelected {
 }
 
 fn setup(
-    config: Option<Res<TrayConfig>>,
+    configs: Query<&TrayConfig>,
     items: Query<(Entity, &TrayItem)>,
     sender: Res<EventSender>,
     mut runtime: NonSendMut<TrayRuntime>,
     mut commands: Commands,
 ) {
-    let Some(config) = config else {
+    let Some(config) = configs.iter().next() else {
         return;
     };
     let mut ordered: Vec<(Entity, &TrayItem)> = items.iter().collect();

@@ -2,7 +2,8 @@
 use bevy_app::{App, Plugin, Startup};
 #[cfg(feature = "native")]
 use bevy_ecs::prelude::{
-    Commands, Entity, Insert, IntoScheduleConfigs, On, Populated, Query, Res, Without,
+    Commands, Entity, Insert, IntoScheduleConfigs, Name, On, Populated, Query, Res, Single, With,
+    Without,
 };
 use bevy_ecs::prelude::{Component, Resource};
 #[cfg(feature = "native")]
@@ -100,7 +101,7 @@ pub struct BackdropEnvConfig {
     pub config_appearance: SystemAppearance,
 }
 
-#[derive(Resource, Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[derive(Component, Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct DetectedSystemAppearance(pub SystemAppearance);
 
 #[derive(Component, Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -116,16 +117,29 @@ impl Plugin for WindowBackdropPlugin {
         if !app.world().contains_resource::<BackdropEnvConfig>() {
             app.insert_resource(Host::read_backdrop_env());
         }
+        if app
+            .world_mut()
+            .query_filtered::<Entity, With<DetectedSystemAppearance>>()
+            .iter(app.world())
+            .next()
+            .is_none()
+        {
+            app.world_mut().spawn((
+                Name::new("Detected system appearance"),
+                DetectedSystemAppearance::default(),
+            ));
+        }
         app.add_observer(apply)
             .add_systems(Startup, (detect_appearance, apply_initial).chain());
     }
 }
 
 #[cfg(feature = "native")]
-fn detect_appearance(env: Res<BackdropEnvConfig>, mut commands: Commands) {
-    commands.insert_resource(DetectedSystemAppearance(Host::detect_system_appearance(
-        &env,
-    )));
+fn detect_appearance(
+    env: Res<BackdropEnvConfig>,
+    mut detected: Single<&mut DetectedSystemAppearance>,
+) {
+    detected.0 = Host::detect_system_appearance(&env);
 }
 
 #[cfg(feature = "native")]

@@ -106,7 +106,7 @@ impl CommandBarWindowedFrame {
 #[derive(bevy::ecs::system::SystemParam)]
 struct CommandBarWindowedSync<'w, 's> {
     browsers: NonSend<'w, Browsers>,
-    frames: Option<Res<'w, WindowedPageFrames>>,
+    frames: Query<'w, 's, &'static WindowedPageFrames>,
     route: ResMut<'w, CommandBarRoute>,
     commands: Commands<'w, 's>,
 }
@@ -140,7 +140,11 @@ impl CommandBarWindowedSync<'_, '_> {
         native_size: Option<&CommandBarNativeSize>,
     ) {
         let measured = native_size.map(|size| Vec2::new(size.shell_width, size.shell_height));
-        let bounds = self.frames.as_deref().and_then(|frames| frames.0.bounds());
+        let bounds = self
+            .frames
+            .iter()
+            .next()
+            .and_then(|frames| frames.0.bounds());
         let Some(frame) = CommandBarWindowedFrame::compute(
             window.resolution.physical_width() as f32,
             window.resolution.physical_height() as f32,

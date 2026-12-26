@@ -160,7 +160,7 @@ fn finish_manifest(
         ),
         Or<(Added<ManifestOutcome>, Added<TaskError<ManifestOutcome>>)>,
     >,
-    mut status: ResMut<UpdateStatus>,
+    mut status: Single<&mut UpdateStatus>,
     mut commands: Commands,
 ) {
     for (entity, mut checker, check, outcome, error) in &mut ready {
@@ -172,7 +172,7 @@ fn finish_manifest(
         if let Some(error) = error {
             checker.in_flight = false;
             tracing::debug!("update check failed: {error}");
-            *status = UpdateStatus::failed(error.to_string());
+            **status = UpdateStatus::failed(error.to_string());
             continue;
         }
         let Some(mut outcome) = outcome else {
@@ -181,7 +181,7 @@ fn finish_manifest(
         match outcome.0.take() {
             None => {
                 checker.in_flight = false;
-                *status = UpdateStatus::up_to_date();
+                **status = UpdateStatus::up_to_date();
                 tracing::debug!("no update available");
             }
             Some(release) => {
@@ -270,7 +270,7 @@ fn finish_download(
         ),
         Or<(Added<DownloadOutcome>, Added<TaskError<DownloadOutcome>>)>,
     >,
-    mut status: ResMut<UpdateStatus>,
+    mut status: Single<&mut UpdateStatus>,
     mut commands: Commands,
 ) {
     for (entity, mut checker, download, outcome, error) in &mut ready {
@@ -280,13 +280,13 @@ fn finish_download(
         if let Some(error) = error {
             checker.in_flight = false;
             tracing::debug!("update check failed: {error}");
-            *status = UpdateStatus::failed(error.to_string());
+            **status = UpdateStatus::failed(error.to_string());
             continue;
         }
         let Some(mut outcome) = outcome else {
             continue;
         };
-        *status = UpdateStatus::installing(download.version.clone());
+        **status = UpdateStatus::installing(download.version.clone());
         commands.entity(entity).insert(PendingInstall {
             version: download.version.clone(),
             archive: std::mem::take(&mut outcome.0),
@@ -362,7 +362,7 @@ fn finish_install(
         ),
         Or<(Added<InstallOutcome>, Added<TaskError<InstallOutcome>>)>,
     >,
-    mut status: ResMut<UpdateStatus>,
+    mut status: Single<&mut UpdateStatus>,
     mut commands: Commands,
 ) {
     for (entity, mut checker, outcome, error) in &mut ready {
@@ -372,10 +372,10 @@ fn finish_install(
         checker.in_flight = false;
         if let Some(error) = error {
             tracing::debug!("update check failed: {error}");
-            *status = UpdateStatus::failed(error.to_string());
+            **status = UpdateStatus::failed(error.to_string());
         } else if let Some(InstallOutcome(version)) = outcome {
             tracing::info!("update v{version} installed, will take effect on next launch");
-            *status = UpdateStatus::ready_to_restart(version.clone());
+            **status = UpdateStatus::ready_to_restart(version.clone());
             checker.done = true;
         }
     }

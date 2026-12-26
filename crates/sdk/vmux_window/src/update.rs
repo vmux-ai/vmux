@@ -38,9 +38,6 @@ impl Plugin for UpdatePlugin {
             IoTaskPlugin::<DownloadOutcome>::default(),
             IoTaskPlugin::<InstallOutcome>::default(),
         ))
-        .insert_resource(self.config.clone())
-        .init_resource::<UpdatePolicy>()
-        .init_resource::<UpdateStatus>()
         .add_message::<CheckUpdatesRequest>()
         .configure_sets(
             Update,
@@ -54,6 +51,39 @@ impl Plugin for UpdatePlugin {
                 .after(IoTaskSet::all()),
         )
         .add_plugins((schedule::SchedulePlugin, transfer::TransferPlugin));
+        let existing_config = app
+            .world_mut()
+            .query_filtered::<Entity, With<UpdateConfig>>()
+            .iter(app.world())
+            .next();
+        if let Some(entity) = existing_config {
+            if let Some(mut config) = app.world_mut().get_mut::<UpdateConfig>(entity) {
+                *config = self.config.clone();
+            }
+        } else {
+            app.world_mut()
+                .spawn((Name::new("Update config"), self.config.clone()));
+        }
+        if app
+            .world_mut()
+            .query_filtered::<Entity, With<UpdatePolicy>>()
+            .iter(app.world())
+            .next()
+            .is_none()
+        {
+            app.world_mut()
+                .spawn((Name::new("Update policy"), UpdatePolicy::default()));
+        }
+        if app
+            .world_mut()
+            .query_filtered::<Entity, With<UpdateStatus>>()
+            .iter(app.world())
+            .next()
+            .is_none()
+        {
+            app.world_mut()
+                .spawn((Name::new("Update status"), UpdateStatus::default()));
+        }
     }
 }
 
@@ -65,7 +95,7 @@ pub enum UpdateSet {
     Transfer,
 }
 
-#[derive(Resource, Clone, Debug, PartialEq, Eq)]
+#[derive(Component, Clone, Debug, PartialEq, Eq)]
 pub struct UpdateConfig {
     pub endpoints: BTreeMap<String, String>,
     pub pubkey: String,
@@ -131,7 +161,7 @@ impl UpdateConfig {
     }
 }
 
-#[derive(Resource, Clone, Debug, PartialEq, Eq)]
+#[derive(Component, Clone, Debug, PartialEq, Eq)]
 pub struct UpdatePolicy {
     pub active_channel: String,
     pub auto_check: bool,
@@ -159,7 +189,7 @@ pub enum UpdatePhase {
     Unavailable,
 }
 
-#[derive(Resource, Clone, Debug, Default, PartialEq, Eq)]
+#[derive(Component, Clone, Debug, Default, PartialEq, Eq)]
 pub struct UpdateStatus {
     pub phase: UpdatePhase,
     pub version: Option<String>,

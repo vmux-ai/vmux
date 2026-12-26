@@ -81,15 +81,18 @@ where
     }
 
     fn configure(&self, app: &mut App) {
-        if app.world().contains_resource::<InfiniteQueryDefaults<Q>>() {
+        let mut existing = app.world_mut().query::<&InfiniteQueryDefaults<Q>>();
+        if existing.iter(app.world()).next().is_some() {
             return;
         }
-        let fetch_page = self.fetch_page;
-        app.insert_resource(InfiniteQueryDefaults::<Q> {
-            policy: self.policy,
+        let (fetch_page, policy) = (self.fetch_page, self.policy);
+        let defaults = InfiniteQueryDefaults::<Q> {
+            policy,
             marker: PhantomData,
-        })
-        .add_plugins((
+        };
+        app.world_mut()
+            .spawn((Name::new("Infinite query defaults"), defaults));
+        app.add_plugins((
             BlockingTaskPlugin::<InfiniteTaskOutcome<Q, P, C, E>>::default(),
             InfiniteQuerySubscriptionPlugin::<Q, K>::default(),
             InfiniteInvalidatePlugin::<Q, K, C, P, E>::default(),
@@ -156,7 +159,7 @@ where
     }
 }
 
-#[derive(Resource)]
+#[derive(Component)]
 struct InfiniteQueryDefaults<Q: Send + Sync + 'static> {
     policy: QueryPolicy,
     marker: PhantomData<fn() -> Q>,
@@ -200,7 +203,7 @@ fn dispatch_initial<Q, K, C, P, E>(
         &mut QueryTags,
         Option<&InfiniteInFlight>,
     )>,
-    defaults: Res<InfiniteQueryDefaults<Q>>,
+    defaults: Single<&InfiniteQueryDefaults<Q>>,
     clock: Res<Clock>,
     mut commands: Commands,
 ) where

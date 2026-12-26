@@ -24,8 +24,8 @@ impl Plugin for CheckPlugin {
 
 fn begin(
     mut requests: MessageReader<CheckUpdateRequest>,
-    config: Res<UpdateConfig>,
-    mut state: ResMut<UpdateState>,
+    config: Single<&UpdateConfig>,
+    mut state: Single<&mut UpdateState>,
     mut failed: MessageWriter<UpdateCheckFailed>,
 ) {
     if requests.read().count() == 0 {
@@ -60,8 +60,8 @@ fn begin(
 
 fn evaluate_manifest(
     mut manifests: MessageReader<UpdateManifestReceived>,
-    config: Res<UpdateConfig>,
-    mut state: ResMut<UpdateState>,
+    config: Single<&UpdateConfig>,
+    mut state: Single<&mut UpdateState>,
     mut available: MessageWriter<UpdateAvailable>,
     mut up_to_date: MessageWriter<UpdateUpToDate>,
     mut failed: MessageWriter<UpdateCheckFailed>,
@@ -150,7 +150,10 @@ fn evaluate_manifest(
     }
 }
 
-fn record_failure(mut failures: MessageReader<UpdateCheckFailed>, mut state: ResMut<UpdateState>) {
+fn record_failure(
+    mut failures: MessageReader<UpdateCheckFailed>,
+    mut state: Single<&mut UpdateState>,
+) {
     for failure in failures.read() {
         state.phase = UpdatePhase::Failed;
         state.last_error = Some(failure.error.clone());

@@ -1,5 +1,5 @@
 use bevy_app::{App, Plugin, Startup, Update};
-use bevy_ecs::prelude::{Commands, Component, MessageReader, Name, Res, Resource, Single};
+use bevy_ecs::prelude::{Commands, Component, Entity, MessageReader, Name, Resource, Single, With};
 use vmux_ecs::notify::OsNotify;
 
 use crate::platform::{Host, WindowPlatform};
@@ -27,7 +27,7 @@ impl From<ProcessNotificationEnv> for NotificationEnvConfig {
     }
 }
 
-#[derive(Resource, Clone, Debug)]
+#[derive(Component, Clone, Debug)]
 pub struct NotificationConfig {
     pub identifier_prefix: String,
     pub disabled: bool,
@@ -68,8 +68,20 @@ impl Plugin for NotificationPlugin {
         if env_disabled {
             config.disabled = true;
         }
-        app.insert_resource(config)
-            .add_message::<OsNotify>()
+        let existing_config = app
+            .world_mut()
+            .query_filtered::<Entity, With<NotificationConfig>>()
+            .iter(app.world())
+            .next();
+        if let Some(entity) = existing_config {
+            if let Some(mut existing) = app.world_mut().get_mut::<NotificationConfig>(entity) {
+                *existing = config;
+            }
+        } else {
+            app.world_mut()
+                .spawn((Name::new("Notification config"), config));
+        }
+        app.add_message::<OsNotify>()
             .add_systems(Startup, (spawn_sequence, request_notification_auth))
             .add_systems(Update, post_os_notifications);
     }
@@ -85,7 +97,7 @@ fn spawn_sequence(mut commands: Commands) {
     ));
 }
 
-fn request_notification_auth(config: Res<NotificationConfig>) {
+fn request_notification_auth(config: Single<&NotificationConfig>) {
     if !config.disabled {
         Host::request_notification_auth();
     }
@@ -94,7 +106,7 @@ fn request_notification_auth(config: Res<NotificationConfig>) {
 fn post_os_notifications(
     mut reader: MessageReader<OsNotify>,
     mut sequence: Single<&mut NotificationSequence>,
-    config: Res<NotificationConfig>,
+    config: Single<&NotificationConfig>,
 ) {
     if config.disabled {
         reader.clear();
@@ -121,7 +133,11 @@ mod tests {
         app.add_plugins(NotificationPlugin::with_prefix("studio"));
         app.update();
 
-        let config = app.world().resource::<NotificationConfig>();
+        let config = app
+            .world_mut()
+            .query::<&NotificationConfig>()
+            .single(app.world())
+            .expect("single NotificationConfig");
         assert_eq!(config.identifier_prefix, "studio");
         assert_eq!(
             app.world_mut()
@@ -137,7 +153,13 @@ mod tests {
         let mut app = App::new();
         app.insert_resource(NotificationEnvConfig { disabled: true })
             .add_plugins(NotificationPlugin::with_prefix("studio"));
-        assert!(app.world().resource::<NotificationConfig>().disabled);
+        assert!(
+            app.world_mut()
+                .query::<&NotificationConfig>()
+                .single(app.world())
+                .expect("single NotificationConfig")
+                .disabled
+        );
 
         let mut enabled_app = App::new();
         enabled_app
@@ -145,8 +167,10 @@ mod tests {
             .add_plugins(NotificationPlugin::with_prefix("studio"));
         assert!(
             !enabled_app
-                .world()
-                .resource::<NotificationConfig>()
+                .world_mut()
+                .query::<&NotificationConfig>()
+                .single(enabled_app.world())
+                .expect("single NotificationConfig")
                 .disabled
         );
     }

@@ -42,9 +42,6 @@ impl Plugin for BridgePlugin {
         .init_resource::<BridgeBackend>()
         .init_resource::<BridgeRecorder>()
         .init_resource::<BridgeScript>()
-        .init_resource::<SafeAreaInsets>()
-        .init_resource::<BiometricAvailability>()
-        .init_resource::<PushRegistrationState>()
         .add_message::<SafeAreaInsetsUpdated>()
         .add_message::<TriggerHapticRequest>()
         .add_message::<BiometricAvailabilityUpdated>()
@@ -76,5 +73,39 @@ impl Plugin for BridgePlugin {
             BridgeSet::Retire.in_set(vmux_ecs::PresentSet::Present),
         )
         .add_plugins((dispatch::DispatchPlugin, ingest::IngestPlugin));
+        if app
+            .world_mut()
+            .query_filtered::<Entity, With<SafeAreaInsets>>()
+            .iter(app.world())
+            .next()
+            .is_none()
+        {
+            app.world_mut()
+                .spawn((Name::new("Safe area insets"), SafeAreaInsets::default()));
+        }
+        if app
+            .world_mut()
+            .query_filtered::<Entity, With<BiometricAvailability>>()
+            .iter(app.world())
+            .next()
+            .is_none()
+        {
+            app.world_mut().spawn((
+                Name::new("Biometric availability"),
+                BiometricAvailability::default(),
+            ));
+        }
+        if app
+            .world_mut()
+            .query_filtered::<Entity, With<PushRegistrationState>>()
+            .iter(app.world())
+            .next()
+            .is_none()
+        {
+            app.world_mut().spawn((
+                Name::new("Push registration state"),
+                PushRegistrationState::default(),
+            ));
+        }
     }
 }

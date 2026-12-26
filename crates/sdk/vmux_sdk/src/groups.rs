@@ -205,7 +205,14 @@ mod tests {
         assert!(app.is_plugin_added::<DesktopPlugin>());
         #[cfg(feature = "window-diagnostics")]
         assert!(app.is_plugin_added::<vmux_window::DiagnosticsPlugin>());
-        assert_eq!(app.world().resource::<DesktopConfig>().title, "SDK Test");
+        assert_eq!(
+            app.world_mut()
+                .query::<&DesktopConfig>()
+                .single(app.world())
+                .expect("single DesktopConfig")
+                .title,
+            "SDK Test"
+        );
 
         let mut trimmed = App::new();
         trimmed.add_plugins(
@@ -231,7 +238,12 @@ mod tests {
         app.update();
         assert!(app.is_plugin_added::<vmux_ecs::PrimitivesPlugin>());
         assert!(app.is_plugin_added::<DesktopPlugin>());
-        let config = app.world().resource::<DesktopConfig>();
+        let config = app
+            .world_mut()
+            .query::<&DesktopConfig>()
+            .single(app.world())
+            .expect("single DesktopConfig")
+            .clone();
         assert_eq!(config.title, "Window Sugar");
         assert_eq!((config.width, config.height), (640, 480));
         assert_eq!(config.stylesheet.as_deref(), Some("body { color: white; }"));
@@ -245,7 +257,12 @@ mod tests {
         );
         from_config.update();
         assert_eq!(
-            from_config.world().resource::<DesktopConfig>().title,
+            from_config
+                .world_mut()
+                .query::<&DesktopConfig>()
+                .single(from_config.world())
+                .expect("single DesktopConfig")
+                .title,
             "From Config"
         );
         assert!(!from_config.is_plugin_added::<vmux_ecs::OperationPlugin>());

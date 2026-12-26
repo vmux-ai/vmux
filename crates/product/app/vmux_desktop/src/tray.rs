@@ -82,7 +82,7 @@ fn configure(locale: Res<ResolvedLocale>, mut commands: Commands) {
         data: icon,
         template: true,
     });
-    commands.insert_resource(config);
+    commands.spawn((Name::new("Tray config"), config));
     if non_release {
         commands.spawn((
             Name::new("Tray item build info"),
@@ -254,7 +254,12 @@ mod tests {
             .add_systems(Startup, configure);
         app.update();
 
-        let config = app.world().resource::<TrayConfig>().clone();
+        let config = app
+            .world_mut()
+            .query::<&TrayConfig>()
+            .single(app.world())
+            .expect("single TrayConfig")
+            .clone();
         let mut items = app.world_mut().query::<&TrayItem>();
         let items: Vec<TrayItem> = items.iter(app.world()).cloned().collect();
         let build_info = items.iter().find(|item| item.id == ITEM_BUILD_INFO);

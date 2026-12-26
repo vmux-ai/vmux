@@ -161,7 +161,11 @@ fn desktop_preset_composes_window_ui_menu_query_store_clipboard_and_watch() {
     assert!(app.is_plugin_added::<MenuPlugin>());
     assert!(app.is_plugin_added::<vmux_sdk::window::DisplayRelocationPlugin>());
     assert_eq!(
-        app.world().resource::<DesktopConfig>().title,
+        app.world_mut()
+            .query::<&DesktopConfig>()
+            .single(app.world())
+            .expect("single DesktopConfig")
+            .title,
         "Desktop Preset"
     );
     assert_eq!(

@@ -7,7 +7,7 @@ use crate::wire::{BridgeHostEnvelope, BridgeNativeEnvelope};
 
 pub const BRIDGE_PROTOCOL_VERSION: u32 = 1;
 
-#[derive(Resource, Clone, Copy, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[derive(Component, Clone, Copy, Debug, Default, PartialEq, Serialize, Deserialize)]
 pub struct SafeAreaInsets {
     pub top: f32,
     pub right: f32,
@@ -49,7 +49,7 @@ pub enum BiometricKind {
     DeviceCredential,
 }
 
-#[derive(Resource, Clone, Copy, Debug, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[derive(Component, Clone, Copy, Debug, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub struct BiometricAvailability {
     pub kind: BiometricKind,
     pub enrolled: bool,
@@ -117,7 +117,7 @@ pub struct BarcodeScanCompleted {
     pub error: Option<String>,
 }
 
-#[derive(Resource, Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Component, Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct PushRegistrationState {
     pub token: Option<String>,
     pub authorized: bool,

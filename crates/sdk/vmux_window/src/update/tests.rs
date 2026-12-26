@@ -4,11 +4,19 @@ use vmux_test::TestDriver;
 
 use super::*;
 
+fn update_status(app: &mut App) -> UpdateStatus {
+    app.world_mut()
+        .query::<&UpdateStatus>()
+        .single(app.world())
+        .expect("single UpdateStatus")
+        .clone()
+}
+
 fn test_app(config: UpdateConfig, policy: UpdatePolicy) -> (App, Clock) {
     let mut app = App::new();
     let clock = TestDriver(&mut app).init_harness(1_000);
-    app.insert_resource(policy)
-        .add_plugins(UpdatePlugin::new(config));
+    app.world_mut().spawn((Name::new("Update policy"), policy));
+    app.add_plugins(UpdatePlugin::new(config));
     (app, clock)
 }
 
@@ -62,10 +70,7 @@ fn missing_endpoint_marks_status_unavailable() {
 
     app.update();
 
-    assert_eq!(
-        *app.world().resource::<UpdateStatus>(),
-        UpdateStatus::unavailable()
-    );
+    assert_eq!(update_status(&mut app), UpdateStatus::unavailable());
 }
 
 #[test]
@@ -88,7 +93,7 @@ fn progress_and_completion_channels_drive_status_transitions() {
     }
     app.update();
     assert_eq!(
-        *app.world().resource::<UpdateStatus>(),
+        update_status(&mut app),
         UpdateStatus::downloading("2.0.0".into(), 50, 100)
     );
 
@@ -108,7 +113,7 @@ fn progress_and_completion_channels_drive_status_transitions() {
     }
     app.update();
     assert_eq!(
-        *app.world().resource::<UpdateStatus>(),
+        update_status(&mut app),
         UpdateStatus::ready_to_restart("2.0.0".into())
     );
     let mut query = app.world_mut().query::<&UpdateChecker>();
@@ -147,10 +152,7 @@ fn failure_and_up_to_date_clear_in_flight_without_marking_done() {
         ));
     }
     app.update();
-    assert_eq!(
-        *app.world().resource::<UpdateStatus>(),
-        UpdateStatus::up_to_date()
-    );
+    assert_eq!(update_status(&mut app), UpdateStatus::up_to_date());
 
     {
         app.world_mut()
@@ -163,7 +165,7 @@ fn failure_and_up_to_date_clear_in_flight_without_marking_done() {
     }
     app.update();
     assert_eq!(
-        *app.world().resource::<UpdateStatus>(),
+        update_status(&mut app),
         UpdateStatus::failed("network down".into())
     );
     let mut query = app.world_mut().query::<&UpdateChecker>();
@@ -186,7 +188,11 @@ fn automatic_poll_arms_deadline_only_when_enabled() {
         clock.now() + Duration::from_secs(5)
     );
 
-    app.world_mut().resource_mut::<UpdatePolicy>().auto_check = false;
+    app.world_mut()
+        .query::<&mut UpdatePolicy>()
+        .single_mut(app.world_mut())
+        .expect("single UpdatePolicy")
+        .auto_check = false;
     app.update();
     let mut deadlines = app.world_mut().query::<&Deadline<UpdatePollDeadline>>();
     assert!(deadlines.single(app.world()).is_err());
@@ -216,10 +222,7 @@ fn channel_change_resets_done_and_force_request_checks_override_channel() {
             channel: Some("preview".into()),
         });
     app.update();
-    assert_eq!(
-        *app.world().resource::<UpdateStatus>(),
-        UpdateStatus::unavailable()
-    );
+    assert_eq!(update_status(&mut app), UpdateStatus::unavailable());
     let mut query = app.world_mut().query::<&UpdateChecker>();
     assert!(!query.single(app.world()).unwrap().done);
 }
@@ -242,7 +245,9 @@ fn channel_change_during_in_flight_check_survives_install_completion() {
         checker.in_flight = true;
     }
     app.world_mut()
-        .resource_mut::<UpdatePolicy>()
+        .query::<&mut UpdatePolicy>()
+        .single_mut(app.world_mut())
+        .expect("single UpdatePolicy")
         .active_channel = "preview".to_string();
     app.update();
 
@@ -258,10 +263,7 @@ fn channel_change_during_in_flight_check_survives_install_completion() {
     }
     app.update();
 
-    assert_eq!(
-        *app.world().resource::<UpdateStatus>(),
-        UpdateStatus::unavailable()
-    );
+    assert_eq!(update_status(&mut app), UpdateStatus::unavailable());
     let mut query = app.world_mut().query::<&UpdateChecker>();
     let checker = query.single(app.world()).unwrap();
     assert!(!checker.done);
