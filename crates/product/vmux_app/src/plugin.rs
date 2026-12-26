@@ -51,6 +51,8 @@ impl PluginGroup for DesktopAppPlugins {
             .add(vmux_annotation::AnnotationPlugin)
             .add(vmux_terminal::TerminalPlugin)
             .add(vmux_knowledge::KnowledgePlugin)
+            .add(vmux_explorer::ExplorerPlugin)
+            .add(crate::projects_page::ProjectsPage::plugin())
             .add(vmux_editor::EditorPlugin)
             .add(crate::knowledge_page::KnowledgePage::plugin())
             .add(vmux_extension::ExtensionHostPlugin)

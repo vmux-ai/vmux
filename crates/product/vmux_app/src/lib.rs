@@ -34,6 +34,8 @@ pub use vmux_bookmark as bookmark;
 pub use vmux_command as command;
 #[cfg(feature = "ecs")]
 pub use vmux_ecs as ecs;
+#[cfg(feature = "explorer")]
+pub use vmux_explorer as explorer;
 #[cfg(any(feature = "extension-core", feature = "extension"))]
 pub use vmux_extension as extension;
 #[cfg(feature = "manifest")]
@@ -118,6 +120,8 @@ mod host_runtime;
 mod inspect_probe;
 #[cfg(feature = "desktop")]
 mod knowledge_page;
+#[cfg(feature = "desktop")]
+mod projects_page;
 #[cfg(feature = "menu")]
 pub mod menu {
     pub use vmux_macro::app_menu as menu;

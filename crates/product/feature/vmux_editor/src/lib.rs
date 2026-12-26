@@ -1,10 +1,8 @@
 #[cfg(feature = "host")]
 pub use host::{
     ContractPlugin, EditorPlugin, FileView, FileViewModeRequest, GlobalSearchRequest, LspPlugin,
-    StackExplorerVisibility, contract, edit, encoding, fold, keymap, lsp, markdown, shape,
+    contract, edit, encoding, fold, keymap, lsp, markdown, shape,
 };
-#[cfg(feature = "host")]
-pub use project::ProjectRoute;
 pub use settings::{
     EXPLORER_DEFAULT_WIDTH, EXPLORER_MAX_WIDTH, EXPLORER_MIN_WIDTH, EditorSettings,
     ExplorerSettings, LspServerOverride, LspSettings,
@@ -20,8 +18,6 @@ pub(crate) struct Feature;
 pub(crate) mod event;
 #[cfg(feature = "host")]
 mod picker;
-#[cfg(feature = "host")]
-pub(crate) mod project;
 pub mod settings;
 #[cfg(feature = "host")]
 mod text;

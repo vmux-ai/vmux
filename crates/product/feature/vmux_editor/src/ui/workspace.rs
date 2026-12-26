@@ -13,7 +13,6 @@ use super::explorer::SidebarView;
 use super::input::{EditorFocus, EditorInput};
 use super::markdown_diff::MarkdownRevisionDiffView;
 use super::menu::{EditorContextMenu, ReferencesPanel};
-use super::project::ProjectPage;
 use super::sidebar::{ExplorerSidebar, PaneWidth};
 use super::state::FileUi;
 use super::status::EncodingRecovery;
@@ -43,12 +42,6 @@ pub fn Page() -> Element {
     use_ui_state::<vmux_api::page_location::PageLocationUiState>();
     use_ui_state::<vmux_api::input::KeyClaimsUiState>();
     FileUi::use_root();
-    let project_url = try_consume_context::<vmux_ecs::PageMetadata>()
-        .map(|metadata| metadata.url)
-        .unwrap_or_default();
-    if crate::project::ProjectRoute(&project_url).is_page() {
-        return rsx! { ProjectPage {} };
-    }
     rsx! { EditorWorkspace {} }
 }
 

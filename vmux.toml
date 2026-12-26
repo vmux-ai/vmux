@@ -694,6 +694,12 @@ tier = "product"
 in_sdk_closure = false
 
 [[publish.crates]]
+name = "vmux_explorer"
+dir = "crates/product/feature/vmux_explorer"
+tier = "product"
+in_sdk_closure = false
+
+[[publish.crates]]
 name = "vmux_start"
 dir = "crates/product/feature/vmux_start"
 tier = "product"

@@ -7,8 +7,9 @@ use bevy_ecs::prelude::{
 };
 use vmux_api::command_bar::{CommandBarPick, CommandBarPicker, PickRequest};
 use vmux_ecs::event::{
-    ExplorerGoto, FileEncoding, FileEncodingReopenRequest, FileEncodingSaveRequest, FileIndent,
-    FileLineEnding, FileShapeSet, FileStatusPickerOpen,
+    ExplorerFindInFilesRequest, ExplorerGoto, ExplorerRevealRequest, ExplorerToggleRequest,
+    FileEncoding, FileEncodingReopenRequest, FileEncodingSaveRequest, FileIndent, FileLineEnding,
+    FileShapeSet, FileStatusPickerOpen,
 };
 use vmux_ecs::{DomainSet, PipelinePlugin, UiEvent, UiIpcEventPlugin};
 use vmux_feature::command::{
@@ -20,9 +21,6 @@ use vmux_feature::manifest::FeaturePlugin;
 
 use crate::host::editing::FileFindOpenRequest;
 use crate::host::editor::FileView;
-use crate::host::explorer::{
-    ExplorerFindInFilesRequest, ExplorerRevealRequest, ExplorerToggleRequest,
-};
 use crate::host::panel::{
     FilePanelChooseRequest, FilePanelDismissRequest, FilePanelNextRequest, FilePanelPreviousRequest,
 };
@@ -141,9 +139,9 @@ fn toggle_explorer(
     if !keys.contains(trigger.event().command) {
         return;
     }
-    commands.trigger(ExplorerToggleRequest::from(
-        trigger.event().invocation.caller,
-    ));
+    commands.trigger(ExplorerToggleRequest {
+        entity: trigger.event().invocation.caller,
+    });
 }
 
 fn reveal_in_explorer(
@@ -154,9 +152,9 @@ fn reveal_in_explorer(
     if !keys.contains(trigger.event().command) {
         return;
     }
-    commands.trigger(ExplorerRevealRequest::from(
-        trigger.event().invocation.caller,
-    ));
+    commands.trigger(ExplorerRevealRequest {
+        entity: trigger.event().invocation.caller,
+    });
 }
 
 fn open_find(
@@ -181,9 +179,9 @@ fn open_find_in_files(
     if !keys.contains(trigger.event().command) {
         return;
     }
-    commands.trigger(ExplorerFindInFilesRequest::from(
-        trigger.event().invocation.caller,
-    ));
+    commands.trigger(ExplorerFindInFilesRequest {
+        entity: trigger.event().invocation.caller,
+    });
 }
 
 fn dispatch_panel_next_command(

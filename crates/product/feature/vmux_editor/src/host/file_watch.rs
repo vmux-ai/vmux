@@ -6,8 +6,9 @@ use bevy_ecs::prelude::*;
 use vmux_ecs::watch::{FileWatch, FileWatchPlugin, FileWatchSet};
 use vmux_path::PathIdentity;
 
+use vmux_ecs::event::{ExplorerDirectory, ExplorerDirectoryExpanded};
+
 use super::editor::FileView;
-use super::explorer::{ExplorerDirectory, ExplorerDirectoryExpanded};
 use super::file_lifecycle::FileChangesSet;
 
 pub(super) struct EditorFileWatchPlugin;

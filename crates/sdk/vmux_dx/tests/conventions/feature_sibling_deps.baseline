@@ -1,5 +1,4 @@
 vmux_acp|vmux_session|optional
-vmux_editor|vmux_session|optional
 vmux_remote|vmux_session|optional
 vmux_space|vmux_session|optional
 vmux_tasks|vmux_session|optional

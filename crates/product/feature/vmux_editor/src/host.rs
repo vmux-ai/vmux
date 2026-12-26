@@ -3,9 +3,9 @@ use bevy_app::prelude::*;
 pub use crate::tool::FileToolPlugin;
 pub use contract::ContractPlugin;
 pub use editor::FileView;
-pub use explorer::{GlobalSearchRequest, StackExplorerVisibility};
 pub use lsp::LspPlugin;
 pub use status::FileViewModeRequest;
+pub use vmux_ecs::event::GlobalSearchRequest;
 
 #[vmux_page::page]
 pub struct EditorPlugin;
@@ -13,11 +13,7 @@ pub struct EditorPlugin;
 impl Plugin for EditorPlugin {
     fn build(&self, app: &mut App) {
         #[cfg(feature = "ui")]
-        app.add_plugins((
-            crate::ui::FilePage::plugin(),
-            crate::ui::ProjectsPage::plugin(),
-            crate::ui::PdfPage::plugin(),
-        ));
+        app.add_plugins((crate::ui::FilePage::plugin(), crate::ui::PdfPage::plugin()));
         app.add_plugins((
             vmux_feature::settings::SettingsSectionPlugin::<crate::EditorSettings>::default(),
             ContractPlugin,
@@ -31,7 +27,6 @@ impl Plugin for EditorPlugin {
         .add_plugins(panel::PanelPlugin)
         .add_plugins((
             page_open::PageOpenPlugin,
-            project::ProjectPagePlugin,
             file_lifecycle::FileLifecyclePlugin,
             fold_store::FoldStorePlugin,
             workspace_edit::WorkspaceEditPlugin,
@@ -58,21 +53,12 @@ impl Plugin for EditorPlugin {
         .add_plugins((
             vmux_ecs::page::PageManifestPlugin::new(Self::manifest())
                 .route(vmux_ecs::host_spawn::HostSpawnRoute::scheme("file")),
-            vmux_ecs::page::PageManifestPlugin::new(ProjectsPage::manifest()).hosted(
-                vmux_ecs::page::HostedPage::subtree(
-                    ProjectsPage::url(),
-                    ProjectsPage::manifest().title,
-                ),
-            ),
             vmux_ecs::page::PageManifestPlugin::new(PdfPage::manifest()).hosted(
                 vmux_ecs::page::HostedPage::subtree(PdfPage::url(), PdfPage::manifest().title),
             ),
         ));
     }
 }
-
-#[vmux_page::page(page = "projects")]
-struct ProjectsPage;
 
 #[vmux_page::page(page = "pdf")]
 struct PdfPage;
@@ -118,9 +104,6 @@ pub(crate) mod panel;
 mod parked_edits;
 pub(crate) mod picker;
 pub(crate) mod preview;
-pub(crate) mod project;
-mod project_form;
-pub(crate) mod project_store;
 pub(crate) mod search;
 pub(crate) mod status;
 pub(crate) mod viewport;
@@ -149,11 +132,7 @@ mod tests {
         assert_sparse_set::<super::language::LspEditDirty>(&mut world);
         assert_sparse_set::<super::viewport::FoldsDirty>(&mut world);
         assert_sparse_set::<super::explorer::OutlineDirty>(&mut world);
-        assert_sparse_set::<super::explorer::ExplorerPanelSent>(&mut world);
         assert_sparse_set::<super::explorer::OpenEditorsDirty>(&mut world);
-        assert_sparse_set::<super::explorer::ExplorerTreeDirty>(&mut world);
-        assert_sparse_set::<super::explorer::ExplorerDirectoryExpanded>(&mut world);
-        assert_sparse_set::<super::explorer::ExplorerDirectoryLoading>(&mut world);
         assert_sparse_set::<super::note::NoteSent>(&mut world);
         assert_sparse_set::<super::note::NoteRevealLine>(&mut world);
         assert_sparse_set::<super::note::NoteEditing>(&mut world);

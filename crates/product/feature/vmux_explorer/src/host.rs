@@ -1,0 +1,91 @@
+use bevy_app::prelude::*;
+
+pub use explorer::StackExplorerVisibility;
+
+pub struct ExplorerPlugin;
+
+impl Plugin for ExplorerPlugin {
+    fn build(&self, app: &mut App) {
+        app.add_plugins((
+            vmux_feature::manifest::FeaturePlugin::new(crate::Feature::MANIFEST),
+            feedback::ExplorerFeedbackPlugin,
+            project::ProjectPagePlugin,
+            explorer::ExplorerHostPlugin,
+            vmux_ecs::page::PageManifestPlugin::new(ProjectsPage::manifest()).hosted(
+                vmux_ecs::page::HostedPage::subtree(
+                    ProjectsPage::url(),
+                    ProjectsPage::manifest().title,
+                ),
+            ),
+        ));
+    }
+}
+
+#[vmux_page::page(page = "projects")]
+struct ProjectsPage;
+
+mod delivery;
+pub(crate) mod explorer;
+pub(crate) mod feedback;
+pub(crate) mod project;
+mod project_form;
+pub(crate) mod project_store;
+
+#[cfg(test)]
+mod tests {
+    use bevy_ecs::component::StorageType;
+    use bevy_ecs::prelude::*;
+
+    fn assert_sparse_set<T: Component>(world: &mut World) {
+        let id = world.register_component::<T>();
+        assert_eq!(
+            world.components().get_info(id).unwrap().storage_type(),
+            StorageType::SparseSet,
+            "expected {} to use StorageType::SparseSet",
+            std::any::type_name::<T>(),
+        );
+    }
+
+    #[test]
+    fn transient_marker_components_use_sparse_set_storage() {
+        let mut world = World::new();
+
+        assert_sparse_set::<super::explorer::ExplorerPanelSent>(&mut world);
+        assert_sparse_set::<super::explorer::ExplorerTreeDirty>(&mut world);
+        assert_sparse_set::<vmux_ecs::event::ExplorerDirectoryExpanded>(&mut world);
+        assert_sparse_set::<super::explorer::ExplorerDirectoryLoading>(&mut world);
+    }
+
+    #[test]
+    fn projects_page_manifest_owns_subtree_and_declares_project_permissions() {
+        let manifest = super::ProjectsPage::manifest();
+        assert_eq!(manifest.url, "vmux://projects/");
+        assert!(manifest.owns_subtree);
+        let feature =
+            vmux_feature::manifest::FeatureManifest::parse(crate::Feature::MANIFEST.source);
+        let page = feature
+            .pages
+            .iter()
+            .find(|page| page.url == "vmux://projects/")
+            .expect("projects page in feature manifest");
+        for permission in [
+            "ProjectUiState",
+            "ProjectFormUiState",
+            "ProjectCreateRequest",
+            "ProjectImportRequest",
+            "ProjectCloneRequest",
+            "ProjectSaveRequest",
+            "ProjectArchiveRequest",
+            "ProjectDeleteRequest",
+            "ProjectCollectionViewRequest",
+            "ProjectFolderPickRequest",
+            "SessionScopeUiState",
+            "RepositorySummaryUiState",
+        ] {
+            assert!(
+                page.permissions.iter().any(|entry| entry == permission),
+                "Projects page manifest is missing permission {permission}"
+            );
+        }
+    }
+}

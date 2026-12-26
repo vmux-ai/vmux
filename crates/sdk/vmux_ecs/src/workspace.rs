@@ -1,7 +1,9 @@
-#[cfg(feature = "contracts")]
-use bevy_ecs::prelude::Event;
 use bevy_ecs::prelude::{Component, ReflectComponent};
+#[cfg(feature = "contracts")]
+use bevy_ecs::prelude::{Entity, EntityEvent, Event};
 use bevy_reflect::Reflect;
+#[cfg(feature = "contracts")]
+use std::path::PathBuf;
 
 #[derive(Component, Clone, Copy, Debug, Default, PartialEq, Eq, Reflect)]
 #[reflect(Component)]
@@ -62,4 +64,21 @@ pub struct TabWorktree {
 #[derive(Component, Clone, Debug, PartialEq, Eq)]
 pub struct TabWorktreeUnavailable {
     pub message: String,
+}
+
+#[cfg(feature = "contracts")]
+#[derive(EntityEvent, Clone, Debug)]
+pub struct ScopeProjectionRequest {
+    #[event_target]
+    pub webview: Entity,
+    pub cwd: Option<PathBuf>,
+}
+
+#[cfg(feature = "contracts")]
+#[derive(Component, Clone, Debug, Default, PartialEq, Eq)]
+pub struct ProjectSessionActivity {
+    pub session_id: String,
+    pub cwd: PathBuf,
+    pub ongoing: bool,
+    pub stale: bool,
 }

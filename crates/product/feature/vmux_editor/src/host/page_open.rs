@@ -15,12 +15,9 @@ use vmux_ecs::store::PageRestore;
 use vmux_ecs::{LastVisitedAt, PageMetadata, PageNavigation, Url};
 use vmux_flex::prelude::*;
 
-use crate::project::ProjectRoute;
-
 use super::editor::{FileNavigateRequest, FileView};
 use super::explorer::ExplorerState;
 use super::navigation::PendingGoto;
-use super::project_store::{ProjectRegistrations, StoreSet};
 use super::viewport::FileViewport;
 use target::FilePageTarget;
 
@@ -39,7 +36,6 @@ impl Plugin for PageOpenPlugin {
                 Update,
                 handle_file
                     .in_set(PageOpenSet::HandleKnownPages)
-                    .after(StoreSet::Load)
                     .after(vmux_ecs::LayoutSet::PrewarmPageOpen),
             );
     }
@@ -75,7 +71,6 @@ struct FileOpenContext<'w, 's> {
         (With<Url>, Without<FileView>),
     >,
     projects: Projects<'w, 's>,
-    registrations: vmux_project::Registrations<'w, 's>,
     commands: Commands<'w, 's>,
     record_writer: MessageWriter<'w, vmux_ecs::event::RecordVisitRequest>,
 }
@@ -117,31 +112,13 @@ impl FileOpenContext<'_, '_> {
             .then(|| self.workspace.directory(task.stack))
             .flatten()
             .map(|dir| CodeDirectory(&dir).select());
-        let target = if ProjectRoute(&task.url).is_page() {
-            let registrations = ProjectRegistrations(&self.registrations);
-            match self.projects.path() {
-                Ok(root) if matches!(registrations.ready(root), Ok(false)) => return None,
-                Ok(root) => match registrations.resolve(&task.url, root)? {
-                    Ok(path) => FilePageTarget {
-                        path: Some(path),
-                        error: String::new(),
-                    },
-                    Err(error) => FilePageTarget { path: None, error },
-                },
-                Err(error) => FilePageTarget {
-                    path: None,
-                    error: error.to_string(),
-                },
-            }
-        } else {
-            FilePageTarget::resolve(
-                &task.url,
-                self.projects.path().map_err(|e| e.to_string()),
-                knowledge_root,
-                knowledge_landing.as_deref(),
-                file_landing.as_deref(),
-            )?
-        };
+        let target = FilePageTarget::resolve(
+            &task.url,
+            self.projects.path().map_err(|e| e.to_string()),
+            knowledge_root,
+            knowledge_landing.as_deref(),
+            file_landing.as_deref(),
+        )?;
         let Some(path) = target.path else {
             return Some(Err(target.error));
         };

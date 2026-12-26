@@ -1,5 +1,5 @@
-use std::fs::{Metadata, OpenOptions};
-use std::os::unix::fs::{MetadataExt, OpenOptionsExt};
+use std::fs::OpenOptions;
+use std::os::unix::fs::OpenOptionsExt;
 use std::path::Path;
 use std::process::Command;
 
@@ -12,15 +12,6 @@ pub(crate) struct Host;
 impl EditorPlatform for Host {
     fn apply_nonblock(options: &mut OpenOptions) {
         options.custom_flags(libc::O_NONBLOCK);
-    }
-
-    fn same_file_entry(
-        _source: &Path,
-        _target: &Path,
-        source_meta: &Metadata,
-        target_meta: &Metadata,
-    ) -> bool {
-        source_meta.dev() == target_meta.dev() && source_meta.ino() == target_meta.ino()
     }
 
     fn open_external_command(path: &Path) -> Command {

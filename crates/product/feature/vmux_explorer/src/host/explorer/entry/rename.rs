@@ -1,0 +1,428 @@
+use std::path::Path;
+
+use bevy_app::prelude::*;
+use bevy_ecs::prelude::*;
+use bevy_tasks::IoTaskPool;
+use vmux_ecs::event::{ExplorerDocument, ExplorerFileRenamed, ExplorerNavigateRequest};
+use vmux_ecs::knowledge::{
+    ApplyVaultRename, CancelVaultRename, LiveKnowledgeVault, PrepareVaultRename,
+    VaultRenameCompleted, VaultRenamePrepared,
+};
+use vmux_ecs::{
+    JobWake, Operation, OperationBundle, OperationCompleted, OperationRetained, OperationState,
+    OperationTarget, Order, TaskPoll,
+};
+
+use super::{
+    BeginRename, CapturePending, ExplorerRenameOutcome, ExplorerRenameTask, RenameEntry,
+    RenameFinished, RenamePending, RenameRootFacts, RenameRootTask, RenameSequence,
+    VaultRenameActive, VaultRenamePreparedMarker, VaultRenameRoot,
+};
+use crate::host::explorer::fs::ExplorerFs;
+use crate::host::explorer::{
+    ExplorerTree, ExplorerTreeDirRefresh, ExplorerTreeDirty, ExplorerTreeSubtreeEvict,
+    UsesExplorerTree,
+};
+use crate::host::feedback::ExplorerFeedback;
+
+pub(super) struct RenamePlugin;
+
+impl Plugin for RenamePlugin {
+    fn build(&self, app: &mut App) {
+        app.add_systems(
+            Update,
+            (drain_roots, select_roots, start_snapshots, drain_completed).chain(),
+        )
+        .add_observer(rename)
+        .add_observer(begin_prepared)
+        .add_observer(begin)
+        .add_observer(complete_rewrites)
+        .add_observer(finish);
+    }
+}
+
+fn rename(
+    trigger: On<RenameEntry>,
+    views: Query<&UsesExplorerTree>,
+    trees: Query<&ExplorerTree>,
+    wake: Option<Res<JobWake>>,
+    mut sequence: ResMut<RenameSequence>,
+    mut commands: Commands,
+) {
+    let view = trigger.event_target();
+    let Ok(tree_of) = views.get(view) else { return };
+    let Ok(tree) = trees.get(tree_of.0) else {
+        return;
+    };
+    let root = tree.root.clone();
+    let old = trigger.event().path.clone();
+    sequence.0 = sequence.0.wrapping_add(1);
+    let entity = commands
+        .spawn((
+            OperationBundle::try_new("file.rename").unwrap().running(),
+            OperationTarget::new(view),
+            OperationRetained,
+            Order(sequence.0),
+        ))
+        .id();
+    let Some(parent) = old.parent().map(Path::to_path_buf) else {
+        commands.trigger(RenameFinished {
+            entity,
+            moved: None,
+            result: Err("Explorer root cannot be changed".to_string()),
+        });
+        return;
+    };
+    let vault = vmux_ecs::profile::ProfilePaths::current()
+        .config()
+        .join("knowledge");
+    commands.entity(entity).insert(RenamePending {
+        root: root.clone(),
+        old,
+        parent,
+        name: trigger.event().name.clone(),
+    });
+    let wake = wake.as_deref().map(|wake: &JobWake| wake.0.clone());
+    let task = IoTaskPool::get().spawn(async move {
+        let facts = RenameRootFacts {
+            project: root.canonicalize().ok(),
+            vault: vault.canonicalize().ok(),
+        };
+        if let Some(wake) = wake {
+            wake.wake();
+        }
+        facts
+    });
+    commands.entity(entity).insert(RenameRootTask(task));
+}
+
+fn drain_roots(
+    mut tasks: Query<(Entity, &mut RenameRootTask, &OperationState)>,
+    wake: Option<Res<JobWake>>,
+    mut commands: Commands,
+) {
+    let poll = TaskPoll(wake.as_deref());
+    for (entity, mut task, state) in &mut tasks {
+        let Some(facts) = poll.poll(&mut task.0) else {
+            continue;
+        };
+        commands.entity(entity).remove::<RenameRootTask>();
+        if !matches!(state, OperationState::Pending | OperationState::Running) {
+            commands
+                .entity(entity)
+                .remove::<(RenamePending, OperationRetained)>();
+            continue;
+        }
+        commands.entity(entity).insert(facts);
+    }
+}
+
+fn select_roots(
+    facts: Query<(Entity, &RenameRootFacts, &OperationState)>,
+    live_vault: Option<Res<LiveKnowledgeVault>>,
+    mut commands: Commands,
+) {
+    for (entity, facts, state) in &facts {
+        commands.entity(entity).remove::<RenameRootFacts>();
+        if !matches!(state, OperationState::Pending | OperationState::Running) {
+            commands
+                .entity(entity)
+                .remove::<(RenamePending, OperationRetained)>();
+            continue;
+        }
+        if live_vault.is_some()
+            && let Some(root) = facts.project.as_ref()
+            && facts.vault.as_ref() == Some(root)
+        {
+            commands
+                .entity(entity)
+                .insert((VaultRenameRoot(root.clone()), CapturePending));
+        } else {
+            commands.trigger(BeginRename { entity });
+        }
+    }
+}
+
+fn start_snapshots(
+    pending: Query<
+        (
+            Entity,
+            &VaultRenameRoot,
+            &RenamePending,
+            &Order,
+            &OperationState,
+        ),
+        With<CapturePending>,
+    >,
+    active: Query<&VaultRenameRoot, With<VaultRenameActive>>,
+    mut commands: Commands,
+) {
+    let mut held = std::collections::HashSet::new();
+    for root in &active {
+        held.insert(root.0.clone());
+    }
+    let mut waiting = pending.iter().collect::<Vec<_>>();
+    waiting.sort_by_key(|(_, _, _, order, _)| order.0);
+    for (entity, root, rename, _, state) in waiting {
+        if !matches!(state, OperationState::Pending | OperationState::Running) {
+            commands.entity(entity).remove::<(
+                RenamePending,
+                CapturePending,
+                VaultRenameRoot,
+                OperationRetained,
+            )>();
+            continue;
+        }
+        if !held.insert(root.0.clone()) {
+            continue;
+        }
+        commands
+            .entity(entity)
+            .remove::<CapturePending>()
+            .insert(VaultRenameActive);
+        commands.trigger(PrepareVaultRename {
+            entity,
+            root: root.0.clone(),
+            old: rename.old.clone(),
+            new: rename.old.with_file_name(rename.name.trim()),
+        });
+    }
+}
+
+fn begin_prepared(
+    trigger: On<VaultRenamePrepared>,
+    pending: Query<
+        &OperationState,
+        (
+            With<RenamePending>,
+            Without<ExplorerRenameTask>,
+            Without<ExplorerRenameOutcome>,
+        ),
+    >,
+    mut commands: Commands,
+) {
+    let entity = trigger.event_target();
+    let Ok(state) = pending.get(entity) else {
+        return;
+    };
+    if !matches!(state, OperationState::Pending | OperationState::Running) {
+        commands.trigger(CancelVaultRename { entity });
+        commands.entity(entity).remove::<(
+            RenamePending,
+            VaultRenameRoot,
+            VaultRenameActive,
+            VaultRenamePreparedMarker,
+            OperationRetained,
+        )>();
+        return;
+    }
+    match &trigger.event().result {
+        Ok(()) => {
+            commands.entity(entity).insert(VaultRenamePreparedMarker);
+            commands.trigger(BeginRename { entity });
+        }
+        Err(error) => {
+            commands.trigger(RenameFinished {
+                entity,
+                moved: None,
+                result: Err(error.clone()),
+            });
+        }
+    }
+}
+
+fn begin(
+    trigger: On<BeginRename>,
+    pending: Query<
+        (&RenamePending, &OperationState),
+        (Without<ExplorerRenameTask>, Without<ExplorerRenameOutcome>),
+    >,
+    wake: Option<Res<JobWake>>,
+    mut commands: Commands,
+) {
+    let Ok((pending, state)) = pending.get(trigger.entity) else {
+        return;
+    };
+    if !matches!(state, OperationState::Pending | OperationState::Running) {
+        commands.trigger(CancelVaultRename {
+            entity: trigger.entity,
+        });
+        commands.entity(trigger.entity).remove::<(
+            RenamePending,
+            VaultRenameRoot,
+            VaultRenameActive,
+            VaultRenamePreparedMarker,
+            OperationRetained,
+        )>();
+        return;
+    }
+    let root = pending.root.clone();
+    let old_path = pending.old.clone();
+    let parent = pending.parent.clone();
+    let name = pending.name.clone();
+    let wake = wake.as_deref().map(|wake: &JobWake| wake.0.clone());
+    let task = IoTaskPool::get().spawn(async move {
+        let result =
+            ExplorerFs::new(&root).and_then(|filesystem| filesystem.rename(&old_path, &name));
+        if let Some(wake) = wake {
+            wake.wake();
+        }
+        let (new_path, was_dir) = result?;
+        Ok(ExplorerRenameOutcome {
+            old_path,
+            new_path,
+            parent,
+            was_dir,
+        })
+    });
+    commands
+        .entity(trigger.entity)
+        .insert(ExplorerRenameTask(task));
+}
+
+fn complete_rewrites(
+    trigger: On<VaultRenameCompleted>,
+    outcomes: Query<&ExplorerRenameOutcome>,
+    mut commands: Commands,
+) {
+    let entity = trigger.event_target();
+    let Ok(outcome) = outcomes.get(entity) else {
+        return;
+    };
+    commands.trigger(RenameFinished {
+        entity,
+        moved: Some(outcome.clone()),
+        result: trigger.event().result.clone(),
+    });
+}
+
+fn drain_completed(
+    mut tasks: Query<(
+        Entity,
+        &mut ExplorerRenameTask,
+        &OperationState,
+        Has<VaultRenamePreparedMarker>,
+    )>,
+    wake: Option<Res<JobWake>>,
+    mut commands: Commands,
+) {
+    let poll = TaskPoll(wake.as_deref());
+    for (entity, mut task, state, prepared_vault) in &mut tasks {
+        let Some(result) = poll.poll(&mut task.0) else {
+            continue;
+        };
+        commands.entity(entity).remove::<ExplorerRenameTask>();
+        if !matches!(state, OperationState::Pending | OperationState::Running) {
+            let moved = result.ok();
+            commands.trigger(RenameFinished {
+                entity,
+                moved,
+                result: Err("Rename canceled".to_string()),
+            });
+            continue;
+        }
+        match result {
+            Ok(outcome) if prepared_vault => {
+                let old = outcome.old_path.clone();
+                let new = outcome.new_path.clone();
+                commands.entity(entity).insert(outcome);
+                commands.trigger(ApplyVaultRename { entity, old, new });
+            }
+            Ok(outcome) => {
+                commands.trigger(RenameFinished {
+                    entity,
+                    moved: Some(outcome),
+                    result: Ok(()),
+                });
+            }
+            Err(error) => {
+                commands.trigger(RenameFinished {
+                    entity,
+                    moved: None,
+                    result: Err(error),
+                });
+            }
+        }
+    }
+}
+
+fn finish(
+    trigger: On<RenameFinished>,
+    operations: Query<Option<&OperationTarget>, With<Operation>>,
+    views: Query<(&ExplorerDocument, &UsesExplorerTree)>,
+    mut commands: Commands,
+) {
+    let entity = trigger.entity;
+    commands.trigger(CancelVaultRename { entity });
+    commands.entity(entity).remove::<(
+        RenamePending,
+        ExplorerRenameOutcome,
+        VaultRenameRoot,
+        VaultRenameActive,
+        VaultRenamePreparedMarker,
+        OperationRetained,
+    )>();
+    let Ok(target) = operations.get(entity) else {
+        return;
+    };
+    commands.trigger(OperationCompleted::from_result(entity, &trigger.result));
+    let Some(target) = target else { return };
+    let webview = target.entity();
+    let Ok((file_view, tree_of)) = views.get(webview) else {
+        return;
+    };
+    let Some(outcome) = trigger.moved.clone() else {
+        if let Err(error) = &trigger.result {
+            commands.trigger(ExplorerFeedback {
+                target: webview,
+                ok: false,
+                message: error.clone(),
+            });
+        }
+        return;
+    };
+    let open_path = match file_view.path.strip_prefix(&outcome.old_path) {
+        Ok(suffix) => Some(outcome.new_path.join(suffix)),
+        Err(_) => None,
+    };
+    if outcome.was_dir {
+        commands.trigger(ExplorerTreeSubtreeEvict {
+            tree: tree_of.0,
+            path: outcome.old_path.clone(),
+        });
+    }
+    commands.trigger(ExplorerTreeDirRefresh {
+        tree: tree_of.0,
+        path: outcome.parent,
+    });
+    commands.entity(webview).insert(ExplorerTreeDirty);
+    commands.trigger(ExplorerFileRenamed {
+        entity: webview,
+        old_path: outcome.old_path.clone(),
+        new_path: outcome.new_path.clone(),
+    });
+    if let Some(path) = open_path {
+        commands.trigger(ExplorerNavigateRequest {
+            entity: webview,
+            path,
+            top_line: 0,
+            selection: None,
+        });
+    }
+    let message = match &trigger.result {
+        Ok(()) => format!(
+            "Renamed to {}",
+            outcome
+                .new_path
+                .file_name()
+                .unwrap_or_default()
+                .to_string_lossy()
+        ),
+        Err(error) => error.clone(),
+    };
+    commands.trigger(ExplorerFeedback {
+        target: webview,
+        ok: trigger.result.is_ok(),
+        message,
+    });
+}

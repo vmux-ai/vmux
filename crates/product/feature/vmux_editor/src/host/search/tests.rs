@@ -1,7 +1,7 @@
 use std::path::Path;
 
 use super::*;
-use vmux_ecs::UiEvent;
+use vmux_ecs::event::ExplorerSearchRequest;
 use vmux_test::{TestCorePlugins, TestTempDir};
 
 #[derive(Resource, Default)]
@@ -27,7 +27,6 @@ impl SearchFixture {
             ),
             crate::contract::ContractPlugin,
             SearchPlugin,
-            crate::host::explorer::ExplorerPlugin,
         ))
         .init_non_send::<bevy_cef::prelude::Browsers>()
         .init_resource::<CapturedResults>()
@@ -65,9 +64,13 @@ impl SearchFixture {
             .resource_mut::<CapturedResults>()
             .0
             .clear();
-        self.app.world_mut().trigger(UiEvent {
-            page: self.view,
-            payload: request,
+        self.app.world_mut().trigger(ExplorerSearchRunRequest {
+            entity: self.view,
+            generation: 1,
+            query: request.query,
+            regex: request.regex,
+            case_sensitive: request.case_sensitive,
+            whole_word: request.whole_word,
         });
         let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
         loop {
@@ -208,14 +211,13 @@ fn a_regex_query_matches_by_pattern() {
 fn blank_and_unparseable_queries_spawn_no_search_operation() {
     let mut project = SearchFixture::new();
     for (query, regex) in [("   ", false), ("[unclosed", true)] {
-        project.app.world_mut().trigger(UiEvent {
-            page: project.view,
-            payload: ExplorerSearchRequest {
-                query: query.to_string(),
-                regex,
-                case_sensitive: false,
-                whole_word: false,
-            },
+        project.app.world_mut().trigger(ExplorerSearchRunRequest {
+            entity: project.view,
+            generation: 1,
+            query: query.to_string(),
+            regex,
+            case_sensitive: false,
+            whole_word: false,
         });
         project.app.update();
         assert_eq!(
@@ -234,19 +236,21 @@ fn blank_and_unparseable_queries_spawn_no_search_operation() {
 fn clearing_search_cancels_active_search_and_drops_late_results() {
     let mut project = SearchFixture::new();
     project.write("src/lib.rs", "needle\n");
-    project.app.world_mut().trigger(UiEvent {
-        page: project.view,
-        payload: ExplorerSearchRequest {
-            query: "needle".to_string(),
-            regex: false,
-            case_sensitive: false,
-            whole_word: false,
-        },
+    project.app.world_mut().trigger(ExplorerSearchRunRequest {
+        entity: project.view,
+        generation: 1,
+        query: "needle".to_string(),
+        regex: false,
+        case_sensitive: false,
+        whole_word: false,
     });
-    project.app.world_mut().trigger(UiEvent {
-        page: project.view,
-        payload: vmux_ecs::event::ExplorerSearchClear,
-    });
+    project.app.world_mut().flush();
+    project
+        .app
+        .world_mut()
+        .trigger(ExplorerSearchCancelRequest {
+            entity: project.view,
+        });
     for _ in 0..50 {
         project.app.update();
         std::thread::sleep(std::time::Duration::from_millis(1));

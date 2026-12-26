@@ -256,7 +256,15 @@ const PLUGIN_GRAPH: &[(&str, &str, bool, &[&str], &[&str], &[&str])] = &[
         cfg!(feature = "editor"),
         &["vmux_editor::EditorPlugin"],
         &["desktop"],
-        &["layout_runtime", "project", "lsp", "knowledge", "tool"],
+        &["layout_runtime", "lsp", "knowledge", "tool"],
+    ),
+    (
+        "explorer",
+        "explorer",
+        cfg!(feature = "explorer"),
+        &["vmux_explorer::ExplorerPlugin"],
+        &["desktop"],
+        &["project", "git"],
     ),
     (
         "extension",

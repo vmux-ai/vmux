@@ -3,6 +3,7 @@ use std::path::{Path, PathBuf};
 use bevy_ecs::prelude::*;
 use bevy_ecs::system::SystemParam;
 use vmux_ecs::page::HostsPage;
+pub use vmux_ecs::workspace::ScopeProjectionRequest;
 use vmux_ecs::{EntityTarget, PageMetadata, PageTransition, UiState};
 use vmux_session::{AgentId, ProviderKind, ProviderSessionId, Route, Session, SessionId};
 
@@ -121,13 +122,6 @@ impl ManagerLocations<'_, '_> {
             }
         }
     }
-}
-
-#[derive(EntityEvent, Clone, Debug)]
-pub struct ScopeProjectionRequest {
-    #[event_target]
-    pub webview: Entity,
-    pub cwd: Option<PathBuf>,
 }
 
 #[derive(SystemParam)]

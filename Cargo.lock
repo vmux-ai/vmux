@@ -10190,6 +10190,10 @@ version = "0.0.35"
 dependencies = [
  "bevy_app",
  "bevy_ecs",
+ "dioxus",
+ "dioxus-html",
+ "dioxus-ssr",
+ "rkyv",
  "serde",
  "tempfile",
  "tokio",
@@ -10204,6 +10208,7 @@ dependencies = [
  "vmux_container",
  "vmux_ecs",
  "vmux_editor",
+ "vmux_explorer",
  "vmux_extension",
  "vmux_feature",
  "vmux_flag",
@@ -10788,13 +10793,11 @@ dependencies = [
  "vmux_path",
  "vmux_project",
  "vmux_runner",
- "vmux_session",
  "vmux_syntax",
  "vmux_test",
  "vmux_tool",
  "vmux_transport",
  "vmux_ui",
- "vmux_window",
  "yaml-rust2",
 ]
 
@@ -10822,6 +10825,37 @@ dependencies = [
  "vmux_sdk",
  "vmux_tui_app",
  "vmux_tui_dom",
+]
+
+[[package]]
+name = "vmux_explorer"
+version = "0.0.35"
+dependencies = [
+ "bevy_app",
+ "bevy_ecs",
+ "bevy_reflect",
+ "bevy_tasks",
+ "bevy_time",
+ "dioxus",
+ "dioxus-html",
+ "dioxus-ssr",
+ "rkyv",
+ "ron",
+ "tokio",
+ "url",
+ "uuid",
+ "vmux_api",
+ "vmux_cef",
+ "vmux_ecs",
+ "vmux_feature",
+ "vmux_git",
+ "vmux_i18n",
+ "vmux_page",
+ "vmux_path",
+ "vmux_project",
+ "vmux_test",
+ "vmux_ui",
+ "vmux_window",
 ]
 
 [[package]]

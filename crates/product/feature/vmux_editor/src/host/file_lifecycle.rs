@@ -13,10 +13,7 @@ use vmux_ecs::event::*;
 use vmux_ecs::watch::{FileWatchBatch, FileWatchReconciled, WatchSuppressions};
 
 use super::editor::FileView;
-use super::explorer::OutlineDirty;
-use super::explorer::{
-    ExplorerDirsChanged, ExplorerPanelSent, ExplorerTreeDirty, OpenEditorsDirty,
-};
+use super::explorer::{OpenEditorsDirty, OutlineDirty};
 pub(super) use super::file_loading::FileLoadTask;
 use super::file_watch::{EditorFileWatchPlugin, Watch as EditorWatch};
 use super::file_writes::FileWritesPlugin;
@@ -143,8 +140,6 @@ fn reset_sent(trigger: On<UiPageReady>, file_views: Query<&FileView>, mut comman
         .remove::<NoteSent>()
         .remove::<crate::lsp::manager::LspStatusSent>()
         .remove::<crate::lsp::manager::DiagSent>()
-        .remove::<ExplorerPanelSent>()
-        .insert(ExplorerTreeDirty)
         .insert(OpenEditorsDirty);
     if ParsedNote::supports(&file.path) {
         commands.entity(entity).insert(OutlineDirty);

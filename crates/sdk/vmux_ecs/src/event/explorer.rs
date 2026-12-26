@@ -279,3 +279,112 @@ pub struct GlobalSearchRequest {
     pub files: Vec<ExplorerSearchFile>,
     pub capped: bool,
 }
+
+#[derive(bevy_ecs::prelude::Component, Clone, Debug, PartialEq, Eq)]
+pub struct ExplorerDocument {
+    pub path: std::path::PathBuf,
+}
+
+#[derive(bevy_ecs::prelude::Component, Clone, Debug, PartialEq, Eq)]
+pub struct ExplorerDirectory {
+    pub path: std::path::PathBuf,
+}
+
+#[derive(bevy_ecs::prelude::Component, Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[component(storage = "SparseSet")]
+pub struct ExplorerDirectoryExpanded;
+
+#[derive(bevy_ecs::prelude::Message, Clone, Debug)]
+pub struct ExplorerDirsChanged(pub std::collections::HashSet<std::path::PathBuf>);
+
+#[derive(bevy_ecs::prelude::EntityEvent, Clone, Debug)]
+pub struct ExplorerNavigateRequest {
+    #[event_target]
+    pub entity: bevy_ecs::prelude::Entity,
+    pub path: std::path::PathBuf,
+    pub top_line: u32,
+    pub selection: Option<(u32, u32, u32)>,
+}
+
+#[derive(bevy_ecs::prelude::EntityEvent, Clone, Debug)]
+pub struct ExplorerGotoLineRequest {
+    #[event_target]
+    pub entity: bevy_ecs::prelude::Entity,
+    pub path: std::path::PathBuf,
+    pub line: u32,
+}
+
+#[derive(bevy_ecs::prelude::EntityEvent, Clone, Debug)]
+pub struct ExplorerFileDeleted {
+    #[event_target]
+    pub entity: bevy_ecs::prelude::Entity,
+    pub path: std::path::PathBuf,
+}
+
+#[derive(bevy_ecs::prelude::EntityEvent, Clone, Debug)]
+pub struct ExplorerFileRenamed {
+    #[event_target]
+    pub entity: bevy_ecs::prelude::Entity,
+    pub old_path: std::path::PathBuf,
+    pub new_path: std::path::PathBuf,
+}
+
+#[derive(bevy_ecs::prelude::EntityEvent, Clone, Copy, Debug)]
+pub struct ExplorerToggleRequest {
+    #[event_target]
+    pub entity: bevy_ecs::prelude::Entity,
+}
+
+#[derive(bevy_ecs::prelude::EntityEvent, Clone, Copy, Debug)]
+pub struct ExplorerRevealRequest {
+    #[event_target]
+    pub entity: bevy_ecs::prelude::Entity,
+}
+
+#[derive(bevy_ecs::prelude::EntityEvent, Clone, Copy, Debug)]
+pub struct ExplorerFindInFilesRequest {
+    #[event_target]
+    pub entity: bevy_ecs::prelude::Entity,
+}
+
+#[derive(bevy_ecs::prelude::EntityEvent, Clone, Debug)]
+pub struct ExplorerSearchRunRequest {
+    #[event_target]
+    pub entity: bevy_ecs::prelude::Entity,
+    pub generation: u64,
+    pub query: String,
+    pub regex: bool,
+    pub case_sensitive: bool,
+    pub whole_word: bool,
+}
+
+#[derive(bevy_ecs::prelude::EntityEvent, Clone, Copy, Debug)]
+pub struct ExplorerSearchCancelRequest {
+    #[event_target]
+    pub entity: bevy_ecs::prelude::Entity,
+}
+
+#[derive(bevy_ecs::prelude::EntityEvent, Clone, Debug)]
+pub struct ExplorerSearchCompleted {
+    #[event_target]
+    pub entity: bevy_ecs::prelude::Entity,
+    pub generation: u64,
+    pub root: String,
+    pub query: String,
+    pub regex: bool,
+    pub case_sensitive: bool,
+    pub whole_word: bool,
+    pub files: Vec<ExplorerSearchFile>,
+    pub capped: bool,
+}
+
+#[derive(bevy_ecs::prelude::Resource, Clone, Copy, Debug, PartialEq, Eq)]
+pub struct ExplorerPanelConfig {
+    pub default_visible: bool,
+    pub width: u32,
+}
+
+#[derive(bevy_ecs::prelude::Event, Clone, Copy, Debug, PartialEq, Eq)]
+pub struct ExplorerPanelWidthSaved {
+    pub width: u32,
+}
