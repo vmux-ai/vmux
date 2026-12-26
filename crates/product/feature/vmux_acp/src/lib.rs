@@ -1,5 +1,5 @@
 #[cfg(feature = "approvals")]
-pub use approval::{ApprovalPlugin, Grant, Grants, Remember, ScopeRequest, Scoped};
+pub use approval::{ApprovalPlugin, Grant, Grants, PendingScope, Remember, Scoped};
 #[cfg(feature = "app")]
 pub use host::AcpPlugin;
 #[cfg(feature = "service")]
@@ -60,7 +60,7 @@ mod tests {
         let mut world = World::new();
 
         #[cfg(feature = "approvals")]
-        assert_sparse_set::<crate::ScopeRequest>(&mut world);
+        assert_sparse_set::<crate::PendingScope>(&mut world);
 
         #[cfg(feature = "service")]
         assert_sparse_set::<crate::service::task::Joined>(&mut world);

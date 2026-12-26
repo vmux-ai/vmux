@@ -10,9 +10,9 @@ use vmux_ecs::{
 
 use super::Registrations;
 use super::model::{
-    Accepted, AliasCompleted, AliasRequest, AliasesReady, Aliasing, ArchiveProjectRequest, Clock,
-    Dispatched, HideAlias, LoadError, Persisting, Prepared, Proposal, ProposalData,
-    RemoveProjectRequest, RequestedProject, Root, SaveProjectRequest, WriteCompleted, WriteResult,
+    Accepted, AliasCompleted, AliasRequest, AliasesReady, Aliasing, Clock, Dispatched, HideAlias,
+    LoadError, PendingProjectArchive, PendingProjectRemoval, PendingProjectSave, Persisting,
+    Prepared, Proposal, ProposalData, RequestedProject, Root, WriteCompleted, WriteResult,
     WriteTaskRequest, Writing,
 };
 use crate::{ProjectId, Record, Snapshot};
@@ -32,15 +32,15 @@ fn write(
     requests: Query<
         (
             Entity,
-            Option<&SaveProjectRequest>,
-            Option<&RemoveProjectRequest>,
-            Option<&ArchiveProjectRequest>,
+            Option<&PendingProjectSave>,
+            Option<&PendingProjectRemoval>,
+            Option<&PendingProjectArchive>,
             Has<Operation>,
         ),
         Or<(
-            With<SaveProjectRequest>,
-            With<RemoveProjectRequest>,
-            With<ArchiveProjectRequest>,
+            With<PendingProjectSave>,
+            With<PendingProjectRemoval>,
+            With<PendingProjectArchive>,
         )>,
     >,
     registrations: Registrations,
@@ -65,9 +65,9 @@ fn write(
                 continue;
             }
             commands.entity(requester).remove::<(
-                SaveProjectRequest,
-                RemoveProjectRequest,
-                ArchiveProjectRequest,
+                PendingProjectSave,
+                PendingProjectRemoval,
+                PendingProjectArchive,
             )>();
             let validated = if let Some(save) = save {
                 registrations

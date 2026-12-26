@@ -62,7 +62,7 @@ impl AcpInstallJob {
 
 impl AcpInstallKey {
     fn fixture(agent_id: &str) -> Self {
-        Self::from(&AcpInstallRequest {
+        Self::from(&PendingAcpInstall {
             profile: None,
             agents: PathBuf::new(),
             catalog: None,
@@ -119,7 +119,7 @@ fn retiring_a_shared_install_wakes_the_pending_replacement() {
         .spawn((
             TestSession::bundle("agent", "next"),
             RunState::Idle,
-            AcpInstallRequest {
+            PendingAcpInstall {
                 profile: None,
                 agents: PathBuf::new(),
                 catalog: None,
@@ -133,7 +133,7 @@ fn retiring_a_shared_install_wakes_the_pending_replacement() {
         .id();
     app.update();
     assert!(app.world().get_entity(job).is_err());
-    assert!(app.world().get::<AcpInstallRequest>(session).is_some());
+    assert!(app.world().get::<PendingAcpInstall>(session).is_some());
     assert!(app.world().get::<AcpLaunchStarted>(session).is_none());
     assert!(wake.0.load(std::sync::atomic::Ordering::Acquire));
 }

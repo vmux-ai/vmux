@@ -116,7 +116,7 @@ pub struct GateDiagnostics {
 }
 
 #[derive(Component, Clone, Debug, PartialEq, Eq)]
-pub struct CheckWorkspaceRequest {
+pub struct CheckWorkspace {
     pub root: PathBuf,
     pub scope_all: bool,
     pub json: bool,
@@ -124,13 +124,13 @@ pub struct CheckWorkspaceRequest {
 }
 
 #[derive(Component, Clone, Debug, PartialEq, Eq)]
-pub struct CheckI18nRequest {
+pub struct CheckI18n {
     pub root: PathBuf,
     pub json: bool,
 }
 
 #[derive(Component, Clone, Debug, PartialEq, Eq)]
-pub struct CheckDemoRequest {
+pub struct CheckDemo {
     pub root: PathBuf,
     pub json: bool,
     pub spec: Option<PathBuf>,
@@ -141,7 +141,7 @@ pub struct CheckDemoRequest {
 }
 
 #[derive(Component, Clone, Debug, PartialEq, Eq)]
-pub struct CheckSpecRequest {
+pub struct CheckSpec {
     pub path: PathBuf,
     pub json: bool,
 }
@@ -273,7 +273,7 @@ fn parse(
                         json,
                         mode: "workspace",
                     },
-                    CheckWorkspaceRequest {
+                    CheckWorkspace {
                         root,
                         scope_all,
                         json,
@@ -282,10 +282,9 @@ fn parse(
                 ));
             }
             "dx.check.i18n" => {
-                commands.entity(entity).insert((
-                    CheckFormat { json, mode: "i18n" },
-                    CheckI18nRequest { root, json },
-                ));
+                commands
+                    .entity(entity)
+                    .insert((CheckFormat { json, mode: "i18n" }, CheckI18n { root, json }));
             }
             "dx.check.demo" => {
                 let spec = CliArgOsValue::from((invocation, "spec"))
@@ -299,7 +298,7 @@ fn parse(
                 let warn_only = CliFlag::from((invocation, "warn-only")).0;
                 commands.entity(entity).insert((
                     CheckFormat { json, mode: "demo" },
-                    CheckDemoRequest {
+                    CheckDemo {
                         root,
                         json,
                         spec,
@@ -323,10 +322,9 @@ fn parse(
                 } else {
                     root.join(candidate)
                 };
-                commands.entity(entity).insert((
-                    CheckFormat { json, mode: "spec" },
-                    CheckSpecRequest { path, json },
-                ));
+                commands
+                    .entity(entity)
+                    .insert((CheckFormat { json, mode: "spec" }, CheckSpec { path, json }));
             }
             _ => {}
         }

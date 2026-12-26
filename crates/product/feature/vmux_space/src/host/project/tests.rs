@@ -13,8 +13,8 @@ use vmux_feature::settings::SettingsSaveRequest;
 use vmux_git::worktree::CheckoutInfo;
 use vmux_path::DisplayPath;
 use vmux_project::{
-    ArchiveProjectRequest, Project, ProjectChanged, ProjectId, Registered, RemoveProjectRequest,
-    Repository, Root, SaveProjectRequest,
+    PendingProjectArchive, PendingProjectRemoval, PendingProjectSave, Project, ProjectChanged,
+    ProjectId, Registered, Repository, Root,
 };
 
 use crate::settings::{SpaceConfig, SpaceOverrides, SpaceProject};
@@ -472,9 +472,9 @@ fn directory_history_never_registers_a_project_or_supplies_selector_entries() {
             .app
             .world_mut()
             .query_filtered::<Entity, Or<(
-                With<SaveProjectRequest>,
-                With<RemoveProjectRequest>,
-                With<ArchiveProjectRequest>,
+                With<PendingProjectSave>,
+                With<PendingProjectRemoval>,
+                With<PendingProjectArchive>,
             )>>()
             .iter(fixture.app.world())
             .count(),

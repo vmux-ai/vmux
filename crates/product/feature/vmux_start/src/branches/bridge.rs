@@ -8,14 +8,14 @@ use vmux_git::worktree::{CheckoutInfo, WorktreeRegistration};
 use vmux_git::{GitTask, RepositorySource};
 
 #[derive(Component)]
-pub(super) struct CurrentRequest {
+pub(super) struct ActiveBranchQuery {
     pub(super) request_id: u64,
     pub(super) project: String,
     pub(super) page_url: Option<String>,
 }
 
 #[derive(Component)]
-pub(super) struct BranchRequest {
+pub(super) struct BranchQuery {
     pub(super) owner: Entity,
     pub(super) request_id: u64,
     pub(super) project: String,
@@ -24,11 +24,11 @@ pub(super) struct BranchRequest {
 }
 
 pub(super) struct CurrentRequestCheck<'a, 'w, 's, 'r, 'p>(
-    pub(super) &'a Query<'w, 's, (&'r CurrentRequest, Option<&'p PageMetadata>)>,
+    pub(super) &'a Query<'w, 's, (&'r ActiveBranchQuery, Option<&'p PageMetadata>)>,
 );
 
 impl CurrentRequestCheck<'_, '_, '_, '_, '_> {
-    pub(super) fn is_current(&self, request: &BranchRequest) -> bool {
+    pub(super) fn is_current(&self, request: &BranchQuery) -> bool {
         self.0.get(request.owner).is_ok_and(|(current, page)| {
             request.request_id == current.request_id
                 && request.project == current.project

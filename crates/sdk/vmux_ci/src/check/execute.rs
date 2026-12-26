@@ -11,8 +11,8 @@ use super::demo::DemoValidation;
 use super::i18n::I18nAuditReport;
 use super::spec::SpecValidation;
 use super::{
-    CheckDemoRequest, CheckExecuted, CheckGate, CheckI18nRequest, CheckPlanned, CheckScope,
-    CheckSet, CheckSpecRequest, CheckWorkspaceRequest, GateDiagnostics, GateKind, GateStatus,
+    CheckDemo, CheckExecuted, CheckGate, CheckI18n, CheckPlanned, CheckScope, CheckSet, CheckSpec,
+    CheckWorkspace, GateDiagnostics, GateKind, GateStatus,
 };
 use crate::Result;
 use vmux_dx::environment::Environment;
@@ -365,7 +365,7 @@ type ExecPending = (
 );
 
 fn run_workspace(
-    requests: Query<(Entity, &CheckWorkspaceRequest, &CheckScope), ExecPending>,
+    requests: Query<(Entity, &CheckWorkspace, &CheckScope), ExecPending>,
     mut gates: Query<GateRow, With<CheckGate>>,
     clock: Option<Res<Clock>>,
     mut commands: Commands,
@@ -417,7 +417,7 @@ fn run_workspace(
 }
 
 fn run_i18n(
-    requests: Query<(Entity, &CheckI18nRequest), ExecPending>,
+    requests: Query<(Entity, &CheckI18n), ExecPending>,
     mut gates: Query<GateRow, With<CheckGate>>,
     clock: Option<Res<Clock>>,
     mut commands: Commands,
@@ -441,7 +441,7 @@ fn run_i18n(
 }
 
 fn run_demo(
-    requests: Query<(Entity, &CheckDemoRequest), ExecPending>,
+    requests: Query<(Entity, &CheckDemo), ExecPending>,
     mut gates: Query<GateRow, With<CheckGate>>,
     clock: Option<Res<Clock>>,
     mut commands: Commands,
@@ -465,7 +465,7 @@ fn run_demo(
 }
 
 fn run_spec(
-    requests: Query<(Entity, &CheckSpecRequest), ExecPending>,
+    requests: Query<(Entity, &CheckSpec), ExecPending>,
     mut gates: Query<GateRow, With<CheckGate>>,
     clock: Option<Res<Clock>>,
     mut commands: Commands,

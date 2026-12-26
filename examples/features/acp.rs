@@ -2,7 +2,7 @@ use std::path::PathBuf;
 
 use bevy_ecs::prelude::*;
 use dioxus::prelude::*;
-use vmux_app::acp::{ApprovalPlugin, Grant, Grants, Remember, ScopeRequest, Scoped};
+use vmux_app::acp::{ApprovalPlugin, Grant, Grants, PendingScope, Remember, Scoped};
 use vmux_app::ecs::Cwd;
 use vmux_app::prelude::*;
 use vmux_app::session::{AgentId, Session};
@@ -151,10 +151,10 @@ fn flush_grant(
     state.status = format!("Requested approval grant for '{tool}'");
 }
 
-// Answers ScopeRequest queries with the demo repository directory.
+// Answers PendingScope queries with the demo repository directory.
 fn resolve_scope_requests(
     state: Res<AcpDemoState>,
-    pending: Query<(Entity, &ScopeRequest), Added<ScopeRequest>>,
+    pending: Query<(Entity, &PendingScope), Added<PendingScope>>,
     mut writer: MessageWriter<Scoped>,
 ) {
     for (operation, request) in &pending {

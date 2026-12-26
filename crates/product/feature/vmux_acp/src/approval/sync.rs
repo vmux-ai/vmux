@@ -14,7 +14,7 @@ use super::jobs::{
     ApprovalJobsPlugin, FileIoOutcome, FileJob, PendingFileIo, PendingScopeResolve, ResolvedScope,
     ScopeJob, ScopeResolveOutcome,
 };
-use super::{File, Loaded, Reconcile, Records, Saved, ScopeRequest, Scoped};
+use super::{File, Loaded, PendingScope, Reconcile, Records, Saved, Scoped};
 
 pub(crate) struct ApprovalSyncPlugin;
 
@@ -86,7 +86,7 @@ struct ScopeDispatched;
 fn scope(
     requests: Query<
         (Entity, &Cwd, &OperationState),
-        (With<ScopeRequest>, Without<ScopeDispatched>),
+        (With<PendingScope>, Without<ScopeDispatched>),
     >,
     mut commands: Commands,
 ) {
@@ -102,7 +102,7 @@ fn scope(
 
 fn write(
     grants: Records,
-    requests: Query<&ScopeRequest>,
+    requests: Query<&PendingScope>,
     mut files: Query<(Entity, &mut File, &Revision, &BaseRevision)>,
     wake: Option<Res<vmux_ecs::JobWake>>,
     mut commands: Commands,
@@ -246,7 +246,7 @@ fn finish_scope(
             Option<&BlockingTaskFailed<ScopeResolveOutcome>>,
         ),
         (
-            With<ScopeRequest>,
+            With<PendingScope>,
             Or<(
                 With<ScopeResolveOutcome>,
                 With<BlockingTaskFailed<ScopeResolveOutcome>>,
@@ -283,7 +283,7 @@ fn finish_scope(
                 });
                 commands
                     .entity(operation)
-                    .remove::<(ScopeRequest, ScopeDispatched)>()
+                    .remove::<(PendingScope, ScopeDispatched)>()
                     .insert((OperationState::Failed, op_error));
             }
         }
@@ -300,7 +300,7 @@ fn flush(world: &mut World) {
     let deadline = Instant::now() + Duration::from_secs(4);
     world.run_schedule(Reconcile);
     let requests: Vec<_> = world
-        .query::<(Entity, &ScopeRequest, &Cwd)>()
+        .query::<(Entity, &PendingScope, &Cwd)>()
         .iter(world)
         .filter(|(_, request, _)| request.consent)
         .map(|(entity, _, cwd)| (entity, cwd.0.clone()))

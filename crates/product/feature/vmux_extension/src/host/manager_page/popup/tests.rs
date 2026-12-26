@@ -4,7 +4,7 @@ use serde_json::{Value, json};
 use vmux_ecs::UiEvent;
 
 use crate::host::bridge::BridgeAuthorization;
-use crate::host::method::{ExtensionRequest, ExtensionResponse};
+use crate::host::method::{ExtensionCall, ExtensionResponse};
 use crate::host::model::{
     ExtensionModelEvent, ExtensionTabSnapshot, ExtensionWindowSnapshot, VirtualWindowModelEvent,
 };
@@ -124,7 +124,7 @@ impl Fixture {
     fn spawn_request(&mut self, method: &str, arguments: Value) -> Entity {
         self.app
             .world_mut()
-            .spawn(ExtensionRequest {
+            .spawn(ExtensionCall {
                 extension_id: ID.into(),
                 session_id: 1,
                 request: ApiRequest {

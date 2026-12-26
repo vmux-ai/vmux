@@ -6,7 +6,7 @@ use vmux_app::ecs::Ready;
 use vmux_app::prelude::*;
 use vmux_app::project::filesystem::FilesystemPlugin;
 use vmux_app::project::{
-    Project, ProjectId, ProjectRoute, ProjectSaved, Root, SaveProjectRequest, WriteCompleted,
+    PendingProjectSave, Project, ProjectId, ProjectRoute, ProjectSaved, Root, WriteCompleted,
 };
 
 fn main() {
@@ -52,7 +52,7 @@ static PROJECTS_PAGE: Page = Page::pane("app://feature-project/", ProjectsPageVi
         RenameProjectEvent::PERMISSION,
     ]);
 
-// Spawns a filesystem project Root and bridges UI register/rename events to SaveProjectRequest.
+// Spawns a filesystem project Root and bridges UI register/rename events to PendingProjectSave.
 struct ProjectDemoPlugin;
 
 impl Plugin for ProjectDemoPlugin {
@@ -132,7 +132,7 @@ fn handle_register(
     }
     workspace.next_index += 1;
     let url = format!("vmux://projects/demo-{}", workspace.next_index);
-    commands.spawn(SaveProjectRequest {
+    commands.spawn(PendingProjectSave {
         root: workspace.root.clone(),
         expected: 0,
         project: ProjectSaved {
@@ -161,7 +161,7 @@ fn handle_rename(
     let Some((_, revision)) = projects.iter().find(|(id, _)| id.0 == event.url) else {
         return;
     };
-    commands.spawn(SaveProjectRequest {
+    commands.spawn(PendingProjectSave {
         root: workspace.root.clone(),
         expected: revision.0,
         project: ProjectSaved {

@@ -63,7 +63,7 @@ pub struct BiometricAvailabilityUpdated {
     pub availability: BiometricAvailability,
 }
 
-#[derive(Message, Component, Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Message, Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct RequestBiometricAuthRequest {
     pub request_id: u64,
     pub reason: String,
@@ -77,7 +77,7 @@ pub struct BiometricAuthCompleted {
     pub error: Option<String>,
 }
 
-#[derive(Message, Component, Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Message, Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ShareContentRequest {
     pub request_id: u64,
     pub title: Option<String>,
@@ -102,7 +102,7 @@ pub enum BarcodeFormat {
     Pdf417,
 }
 
-#[derive(Message, Component, Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Message, Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct BarcodeScanRequest {
     pub request_id: u64,
     pub formats: Vec<BarcodeFormat>,

@@ -13,7 +13,7 @@ use vmux_git::{GitRuntime, RepositorySource};
 
 use super::BranchPhase;
 use super::bridge::{
-    BranchRead, BranchRequest, BranchSubscriber, BranchTask, BranchTaskError, CurrentRequest,
+    ActiveBranchQuery, BranchQuery, BranchRead, BranchSubscriber, BranchTask, BranchTaskError,
     CurrentRequestCheck, Discovered, DiscoveryOutput, LookupFailure, Observation, ReadRetired,
     RefsComplete, RefsOutput, RegistrationsComplete, RegistrationsOutput, RequestRefused,
     RequestRetired,
@@ -83,7 +83,7 @@ fn poll_task<T: Component>(
 
 fn request(
     trigger: On<UiEvent<StartBranchesRequest>>,
-    pages: Query<(Option<&CurrentRequest>, Option<&PageMetadata>)>,
+    pages: Query<(Option<&ActiveBranchQuery>, Option<&PageMetadata>)>,
     mut commands: Commands,
 ) {
     let owner = trigger.event_target();
@@ -99,7 +99,7 @@ fn request(
         return;
     }
     let source = RepositorySource::capture(Path::new(&project));
-    commands.entity(owner).insert(CurrentRequest {
+    commands.entity(owner).insert(ActiveBranchQuery {
         request_id: input.request_id,
         project: project.clone(),
         page_url: page.map(|page| page.url.clone()),
@@ -110,7 +110,7 @@ fn request(
         OperationBundle::try_new("start.branches").unwrap(),
         OperationTarget::new(owner),
         OperationRetained,
-        BranchRequest {
+        BranchQuery {
             owner,
             request_id: input.request_id,
             project,
@@ -143,8 +143,8 @@ fn cancel_retired(
 }
 
 fn retire(
-    requests: Query<(Entity, &BranchRequest), Without<RequestRetired>>,
-    current: Query<(&CurrentRequest, Option<&PageMetadata>)>,
+    requests: Query<(Entity, &BranchQuery), Without<RequestRetired>>,
+    current: Query<(&ActiveBranchQuery, Option<&PageMetadata>)>,
     reads: Query<(Entity, &BranchRead, Option<&Discovered>), Without<ReadRetired>>,
     subscribers: Query<(&BranchSubscriber, Has<RequestRetired>, Has<RequestRefused>)>,
     mut commands: Commands,
@@ -202,7 +202,7 @@ fn cleanup(
                     })
         }) {
             commands.entity(entity).remove::<(
-                BranchRequest,
+                BranchQuery,
                 BranchSubscriber,
                 RequestRetired,
                 OperationRetained,
@@ -287,7 +287,7 @@ fn read_registrations(
 }
 
 fn start(
-    requests: Query<(Entity, &BranchRequest), (Without<RequestRetired>, Without<BranchSubscriber>)>,
+    requests: Query<(Entity, &BranchQuery), (Without<RequestRetired>, Without<BranchSubscriber>)>,
     reads: Query<(
         Entity,
         &BranchRead,

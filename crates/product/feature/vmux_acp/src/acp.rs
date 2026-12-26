@@ -93,8 +93,8 @@ pub struct AcpSessions {
     subscriptions: SpawnSender<SubscribeAcpSession>,
     snapshots: SpawnSender<SnapshotAcpSession>,
     agent_infos: SpawnSender<AcpSessionAgentInfo>,
-    config_states: SpawnSender<AcpSessionConfigRequest>,
-    statuses: SpawnSender<AcpSessionStatusRequest>,
+    config_states: SpawnSender<AcpSessionConfigQuery>,
+    statuses: SpawnSender<AcpSessionStatusQuery>,
     lists: SpawnSender<ListAcpSessions>,
     lookups: SpawnSender<FindAcpSession>,
     rebinds: SpawnSender<RebindAcpSession>,
@@ -181,13 +181,13 @@ struct AcpSessionAgentInfo {
 }
 
 #[derive(Component)]
-struct AcpSessionConfigRequest {
+struct AcpSessionConfigQuery {
     sid: String,
     response: Option<oneshot::Sender<Option<ServiceMessage>>>,
 }
 
 #[derive(Component)]
-struct AcpSessionStatusRequest {
+struct AcpSessionStatusQuery {
     sid: String,
     response: Option<oneshot::Sender<Vec<ServiceMessage>>>,
 }

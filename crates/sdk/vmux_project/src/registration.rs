@@ -14,10 +14,10 @@ use write::RegistrationWritePlugin;
 #[cfg(feature = "filesystem")]
 pub(super) use model::Writing;
 pub use model::{
-    AliasCompleted, AliasRequest, ArchiveProjectRequest, Archived, Error, Hidden, LoadCompleted,
-    LoadError, LoadRequest, Project, ProjectChanged, ProjectSaved, Registered,
-    RemoveProjectRequest, Repository, Root, SaveProjectRequest, StoreSet, Ticket, WriteCompleted,
-    WriteResult, WriteTaskRequest,
+    AliasCompleted, AliasRequest, Archived, Error, Hidden, LoadCompleted, LoadError, LoadRequest,
+    PendingProjectArchive, PendingProjectRemoval, PendingProjectSave, Project, ProjectChanged,
+    ProjectSaved, Registered, Repository, Root, StoreSet, Ticket, WriteCompleted, WriteResult,
+    WriteTaskRequest,
 };
 
 mod commit;
@@ -232,19 +232,16 @@ impl Registrations<'_, '_> {
     }
 
     fn duplicate_directory(&self, owner: Entity, url: &str, directory: &Path) -> bool {
-        for (_, parent, id, _, current, _, _) in &self.records {
-            if parent.parent() == owner && id.0 != url && current.0 == directory {
-                return true;
-            }
-        }
-        false
+        self.records
+            .iter()
+            .any(|(_, p, id, _, dir, ..)| p.parent() == owner && id.0 != url && dir.0 == directory)
     }
 
     fn validate_save(
         &self,
         owner: Entity,
         root: &Path,
-        request: &SaveProjectRequest,
+        request: &PendingProjectSave,
     ) -> Result<(Option<Entity>, Revision), Error> {
         self.ready(root)?;
         self.save_target(owner, &request.project, request.expected)
@@ -295,7 +292,7 @@ impl Registrations<'_, '_> {
             Ticket,
             Option<Entity>,
         ),
-        request: &SaveProjectRequest,
+        request: &PendingProjectSave,
         revision: Revision,
         commands: &mut WorldCommands,
     ) -> Entity {
@@ -356,7 +353,7 @@ impl Registrations<'_, '_> {
             Ticket,
             Option<Entity>,
         ),
-        request: &ArchiveProjectRequest,
+        request: &PendingProjectArchive,
         commands: &mut WorldCommands,
     ) -> Entity {
         let lease = self.spawn_proposal_base(
@@ -377,9 +374,9 @@ impl Registrations<'_, '_> {
         context: (Entity, Entity, Entity, Ticket, Option<Entity>),
         root: &Path,
         intents: (
-            Option<(&SaveProjectRequest, Revision)>,
-            Option<&RemoveProjectRequest>,
-            Option<&ArchiveProjectRequest>,
+            Option<(&PendingProjectSave, Revision)>,
+            Option<&PendingProjectRemoval>,
+            Option<&PendingProjectArchive>,
         ),
         commands: &mut WorldCommands,
     ) -> Option<Entity> {
@@ -396,6 +393,6 @@ impl Registrations<'_, '_> {
     fn owns(&self, entity: Entity, root: &Path) -> bool {
         self.roots
             .get(entity)
-            .is_ok_and(|(_, directory, _, _)| directory.0 == root)
+            .is_ok_and(|(_, dir, ..)| dir.0 == root)
     }
 }

@@ -84,7 +84,7 @@ impl AutoUpdateSession {
         let mut app = App::new();
         app.insert_resource(ProcessEnvironment(environment))
             .add_plugins(UpdatesPlugin);
-        let operation = app.world_mut().spawn(Request::automatic()).id();
+        let operation = app.world_mut().spawn(UpdateSpec::automatic()).id();
         loop {
             app.update();
             if let Some(result) = app.world().get::<CliOutcome>(operation) {
@@ -104,14 +104,14 @@ impl AutoUpdateSession {
 }
 
 #[derive(Component, Clone)]
-pub(super) struct Request {
+pub(super) struct UpdateSpec {
     pub(super) automatic: bool,
     pub(super) check: bool,
     pub(super) channel: Option<Channel>,
     pub(super) enabled: Option<bool>,
 }
 
-impl Request {
+impl UpdateSpec {
     fn automatic() -> Self {
         Self {
             automatic: true,
@@ -412,9 +412,9 @@ pub(super) struct HandedOffProcess {
 }
 
 fn accept(
-    invocations: Query<(Entity, &CliInvocation), (Without<Request>, Without<CliOutcome>)>,
+    invocations: Query<(Entity, &CliInvocation), (Without<UpdateSpec>, Without<CliOutcome>)>,
     requests: Query<
-        (Entity, &Request, Option<&Installation>),
+        (Entity, &UpdateSpec, Option<&Installation>),
         (Without<Accepted>, Without<CliOutcome>),
     >,
     signals: Option<Res<Signals>>,
@@ -425,7 +425,7 @@ fn accept(
         if invocation.command == "dx.update" {
             commands
                 .entity(entity)
-                .insert(Request::invocation(invocation));
+                .insert(UpdateSpec::invocation(invocation));
             thread::current().unpark();
         }
     }
@@ -581,7 +581,7 @@ esac
             }
         }
 
-        fn run(&self, request: Request) -> bool {
+        fn run(&self, request: UpdateSpec) -> bool {
             let mut app = App::new();
             app.add_plugins(UpdatesPlugin);
             let operation = app
@@ -607,8 +607,8 @@ esac
             }
         }
 
-        fn manual(&self, channel: Channel) -> Request {
-            Request {
+        fn manual(&self, channel: Channel) -> UpdateSpec {
+            UpdateSpec {
                 automatic: false,
                 check: false,
                 channel: Some(channel),
@@ -630,7 +630,7 @@ esac
                 .0
                 .unwrap();
         let original = std::fs::read(&fixture.installation.executable).unwrap();
-        assert!(fixture.run(Request::automatic()));
+        assert!(fixture.run(UpdateSpec::automatic()));
         assert_eq!(
             std::fs::read(&fixture.installation.executable).unwrap(),
             original
@@ -715,7 +715,7 @@ esac
         fixture.installation.version = "9.0.0".into();
         let requests = fixture.requests();
         assert!(requests.contains("/nightly/updates-preview.json"));
-        assert!(fixture.run(Request::automatic()));
+        assert!(fixture.run(UpdateSpec::automatic()));
         assert_eq!(fixture.requests(), requests);
         let preferences = installer::LoadedPreferences::try_from(fixture.installation.root.clone())
             .unwrap()
@@ -764,7 +764,7 @@ esac
         installer::SavedPreferences::try_from((fixture.installation.root.clone(), disabled))
             .unwrap();
         let requests = fixture.requests();
-        assert!(fixture.run(Request::automatic()));
+        assert!(fixture.run(UpdateSpec::automatic()));
         assert_eq!(fixture.requests(), requests);
     }
 }

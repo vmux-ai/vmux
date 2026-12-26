@@ -527,12 +527,12 @@ fn stalled_request_times_out_via_deadline_clock_without_wall_clock_sleep() {
             .get::<Deadline<RequestTimeout>>(request)
             .is_some()
     );
-    assert!(harness.app.world().get::<Request>(request).is_some());
+    assert!(harness.app.world().get::<PendingCall>(request).is_some());
 
     TestDriver(&mut harness.app).advance(Duration::from_secs(5));
     harness.app.update();
 
-    assert!(harness.app.world().get::<Request>(request).is_none());
+    assert!(harness.app.world().get::<PendingCall>(request).is_none());
     assert!(
         harness
             .app
@@ -555,14 +555,14 @@ fn request_timeout_ignores_wall_clock_sleep_and_fires_on_single_update_when_fake
 
     std::thread::sleep(Duration::from_millis(20));
     harness.app.update();
-    assert!(harness.app.world().get::<Request>(request).is_some());
+    assert!(harness.app.world().get::<PendingCall>(request).is_some());
     assert!(matches!(
         TestDriver(&mut harness.app).operation_state(request),
         Some(OperationState::Pending | OperationState::Running)
     ));
 
     TestDriver(&mut harness.app).advance(Duration::from_millis(5));
-    assert!(harness.app.world().get::<Request>(request).is_none());
+    assert!(harness.app.world().get::<PendingCall>(request).is_none());
     assert!(
         harness
             .app

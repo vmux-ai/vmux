@@ -6,8 +6,7 @@ use serde_json::{Map, Value};
 use crate::protocol::ExtensionApiError;
 
 use super::method::{
-    ExtensionApiSet, ExtensionMethod, ExtensionMethodRegistration, ExtensionRequest,
-    ExtensionResponse,
+    ExtensionApiSet, ExtensionCall, ExtensionMethod, ExtensionMethodRegistration, ExtensionResponse,
 };
 
 pub struct ExtensionMethodPlugin<T: ExtensionMethod>(PhantomData<fn() -> T>);
@@ -36,17 +35,14 @@ impl<T: ExtensionMethod> Plugin for ExtensionMethodPlugin<T> {
                 Update,
                 decode::<T>
                     .in_set(ExtensionApiSet::Decode)
-                    .run_if(any_with_component::<ExtensionRequest>),
+                    .run_if(any_with_component::<ExtensionCall>),
             );
         }
     }
 }
 
 fn decode<T: ExtensionMethod>(
-    requests: Query<
-        (Entity, &ExtensionRequest),
-        (Added<ExtensionRequest>, Without<ExtensionResponse>),
-    >,
+    requests: Query<(Entity, &ExtensionCall), (Added<ExtensionCall>, Without<ExtensionResponse>)>,
     mut commands: Commands,
 ) {
     for (entity, pending) in &requests {

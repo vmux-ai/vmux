@@ -9,8 +9,8 @@ use bevy_tasks::futures_lite::future;
 use super::*;
 use crate::Repository;
 use crate::{
-    ArchiveProjectRequest, LoadError, LoadRequest, ProjectId, ProjectSaved, Registered,
-    Registrations, RemoveProjectRequest, Revision, SaveProjectRequest, WriteCompleted,
+    LoadError, LoadRequest, PendingProjectArchive, PendingProjectRemoval, PendingProjectSave,
+    ProjectId, ProjectSaved, Registered, Registrations, Revision, WriteCompleted,
 };
 use vmux_ecs::Ready;
 
@@ -138,7 +138,7 @@ fn completed_io_commits_on_the_frame_awakened_by_the_worker() {
         .single(app.world())
         .unwrap();
     assert_eq!(app.world().get::<Name>(project).unwrap().as_str(), "Ready");
-    app.world_mut().spawn(ArchiveProjectRequest {
+    app.world_mut().spawn(PendingProjectArchive {
         root: directory,
         url: url.into(),
         archived: true,
@@ -411,7 +411,7 @@ fn filesystem_aliases_cannot_create_a_second_owner_for_the_same_store() {
         assert!(std::time::Instant::now() < deadline);
         std::thread::yield_now();
     }
-    store.app.world_mut().spawn(ArchiveProjectRequest {
+    store.app.world_mut().spawn(PendingProjectArchive {
         root: alias.clone(),
         url: "duplicate".into(),
         archived: true,
@@ -429,7 +429,7 @@ fn legacy_archive_migrates_once_and_unarchive_survives_restart() {
     std::fs::write(root.path().join(".archive.ron"), &legacy).unwrap();
     let mut store = Store::at(root.path());
     assert!(store.snapshot().archived.contains(url));
-    store.app.world_mut().spawn(ArchiveProjectRequest {
+    store.app.world_mut().spawn(PendingProjectArchive {
         root: store.root.clone(),
         url: url.into(),
         archived: false,
@@ -475,7 +475,7 @@ impl Store {
     fn queue(&mut self, url: &str, revision: u64, name: &str, directory: &Path) -> Entity {
         self.app
             .world_mut()
-            .spawn(SaveProjectRequest {
+            .spawn(PendingProjectSave {
                 root: self.root.clone(),
                 expected: revision,
                 project: ProjectSaved {
@@ -588,7 +588,7 @@ fn writes_and_queries_stay_with_their_own_projects_root() {
     let second_root = second.path().canonicalize().unwrap();
     store.app.world_mut().spawn(Root(second_root.clone()));
     store.queue("vmux://projects/same", 0, "First root", &first_project);
-    store.app.world_mut().spawn(SaveProjectRequest {
+    store.app.world_mut().spawn(PendingProjectSave {
         root: second_root.clone(),
         expected: 0,
         project: ProjectSaved {
@@ -801,7 +801,7 @@ fn removal_restores_hidden_urls_without_deleting_checkout_files() {
     let url = "vmux://projects/stable";
     let mut store = Store::at(root.path());
     store.save(url, 0, "Project", &project);
-    store.app.world_mut().spawn(RemoveProjectRequest {
+    store.app.world_mut().spawn(PendingProjectRemoval {
         root: store.root.clone(),
         url: url.into(),
     });
@@ -837,7 +837,7 @@ fn removal_hides_relative_aliases_and_preserves_registered_alias_identities() {
     let mut store = Store::at(root.path());
     store.save(url, 0, "Removed", &project);
     store.save(retained, 0, "Retained", &other);
-    store.app.world_mut().spawn(RemoveProjectRequest {
+    store.app.world_mut().spawn(PendingProjectRemoval {
         root: store.root.clone(),
         url: url.into(),
     });
@@ -885,7 +885,7 @@ fn a_sole_symlink_root_preserves_alias_hides_after_removal() {
         assert!(std::time::Instant::now() < deadline);
         std::thread::yield_now();
     }
-    store.app.world_mut().spawn(RemoveProjectRequest {
+    store.app.world_mut().spawn(PendingProjectRemoval {
         root: store.root.clone(),
         url: url.into(),
     });
@@ -940,7 +940,7 @@ fn alias_read_failure_retains_committed_state_and_never_dispatches_a_write() {
         .unwrap();
     let requester = app
         .world_mut()
-        .spawn(RemoveProjectRequest {
+        .spawn(PendingProjectRemoval {
             root: directory,
             url: url.into(),
         })

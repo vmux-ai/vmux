@@ -352,7 +352,7 @@ fn publish(
         };
         let publication = commands
             .spawn((
-                publication::Request {
+                publication::Publication {
                     owner: entity,
                     lease: loans.get(scope.context).ok().map(|lease| lease.0.clone()),
                     context: scope.context,

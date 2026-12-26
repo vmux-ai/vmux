@@ -7,8 +7,8 @@ use vmux_artifact::store::Receipt;
 use vmux_ecs::OperationState;
 
 use super::{
-    AgentReceipt, Binary, CleanupFailure, Lease, Node, NpmConfig, Plan, PreparationPhase, Prepared,
-    RemoveRequest, Request, RetriedCleanup, Scopes, StagingFor, Uv,
+    AgentReceipt, Binary, CleanupFailure, Lease, Node, NpmConfig, PendingInstall, PendingRemoval,
+    Plan, PreparationPhase, Prepared, RetriedCleanup, Scopes, StagingFor, Uv,
 };
 use crate::host::acp::InstallState;
 use crate::host::acp::installer::ResolvedAgent;
@@ -29,7 +29,7 @@ impl Plugin for PlanPlugin {
 
 fn select(
     requests: Query<
-        (Entity, &Request, &OperationState),
+        (Entity, &PendingInstall, &OperationState),
         (
             Without<Plan>,
             Without<Binary>,
@@ -61,7 +61,7 @@ fn select(
 }
 
 fn binary(
-    requests: Query<(Entity, &Request), (With<Binary>, Without<Plan>, Without<Prepared>)>,
+    requests: Query<(Entity, &PendingInstall), (With<Binary>, Without<Plan>, Without<Prepared>)>,
     mut commands: Commands,
 ) {
     for (entity, request) in &requests {
@@ -150,7 +150,7 @@ fn binary(
 }
 
 fn node(
-    requests: Query<(Entity, &Request), (With<Node>, Without<Plan>, Without<Prepared>)>,
+    requests: Query<(Entity, &PendingInstall), (With<Node>, Without<Plan>, Without<Prepared>)>,
     mut commands: Commands,
 ) {
     for (entity, request) in &requests {
@@ -273,7 +273,7 @@ impl ResolvedAgent {
 }
 
 fn uv(
-    requests: Query<(Entity, &Request), (With<Uv>, Without<Plan>, Without<Prepared>)>,
+    requests: Query<(Entity, &PendingInstall), (With<Uv>, Without<Plan>, Without<Prepared>)>,
     mut commands: Commands,
 ) {
     for (entity, request) in &requests {
@@ -354,8 +354,8 @@ fn uv(
 }
 
 fn scopes(
-    installs: Query<(Entity, &Request, &Plan), Without<Scopes>>,
-    removals: Query<(Entity, &RemoveRequest), Without<Scopes>>,
+    installs: Query<(Entity, &PendingInstall, &Plan), Without<Scopes>>,
+    removals: Query<(Entity, &PendingRemoval), Without<Scopes>>,
     mut commands: Commands,
 ) {
     for (entity, request, plan) in &installs {

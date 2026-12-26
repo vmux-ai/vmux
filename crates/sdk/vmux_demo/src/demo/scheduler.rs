@@ -14,7 +14,7 @@ use crate::storage::jobs::{
 
 use super::batch::ScreenshotBatch;
 use super::{
-    DemoRunBound, DemoRunCatalog, DemoRunCompleted, DemoRunPhase, DemoRunRequest, DemoTask,
+    DemoRunBound, DemoRunCatalog, DemoRunCompleted, DemoRunPhase, DemoRunSpec, DemoTask,
     DemoTaskPhase, DemoTaskRecorded, DemoTaskShot, DemoTaskVideo,
 };
 
@@ -60,7 +60,7 @@ impl bevy_app::Plugin for DemoSchedulerPlugin {
 }
 
 fn intake(
-    requests: Query<(Entity, &DemoRunRequest), Without<DemoRunPhase>>,
+    requests: Query<(Entity, &DemoRunSpec), Without<DemoRunPhase>>,
     wake: Option<Res<JobWake>>,
     mut commands: Commands,
 ) {
@@ -80,7 +80,7 @@ fn intake(
         || options.sync_manifest.is_some()
         || options.publish_manifest.is_some();
     if is_utility {
-        commands.entity(entity).remove::<DemoRunRequest>().insert((
+        commands.entity(entity).remove::<DemoRunSpec>().insert((
             OperationBundle::named("demo.utility"),
             DemoRunPhase::Utility,
             bound,
@@ -90,7 +90,7 @@ fn intake(
             },
         ));
     } else {
-        commands.entity(entity).remove::<DemoRunRequest>().insert((
+        commands.entity(entity).remove::<DemoRunSpec>().insert((
             OperationBundle::named("demo.run"),
             DemoRunPhase::Loading,
             bound,

@@ -34,7 +34,7 @@ impl Plugin for ExtensionMethodRuntimePlugin {
             Update,
             reject_unsupported
                 .in_set(ExtensionApiSet::Decode)
-                .run_if(any_with_component::<ExtensionRequest>),
+                .run_if(any_with_component::<ExtensionCall>),
         )
         .add_systems(Update, ApplyDeferred.in_set(ExtensionApiSet::DecodeFlush))
         .add_systems(Update, ApplyDeferred.in_set(ExtensionApiSet::HandleFlush));
@@ -53,7 +53,7 @@ pub(crate) enum ExtensionApiSet {
 }
 
 #[derive(Component, Clone, Debug)]
-pub(crate) struct ExtensionRequest {
+pub(crate) struct ExtensionCall {
     pub(crate) extension_id: String,
     pub(crate) session_id: u64,
     pub(crate) request: ApiRequest,
@@ -83,10 +83,7 @@ pub trait ExtensionMethod: Component + serde::de::DeserializeOwned {
 }
 
 fn reject_unsupported(
-    requests: Query<
-        (Entity, &ExtensionRequest),
-        (Added<ExtensionRequest>, Without<ExtensionResponse>),
-    >,
+    requests: Query<(Entity, &ExtensionCall), (Added<ExtensionCall>, Without<ExtensionResponse>)>,
     registrations: Query<&ExtensionMethodRegistration>,
     matrix: Option<Single<&CapabilityMatrix>>,
     mut commands: Commands,
@@ -167,7 +164,7 @@ mod tests {
     ) -> Result<Value, ExtensionApiError> {
         let entity = app
             .world_mut()
-            .spawn(ExtensionRequest {
+            .spawn(ExtensionCall {
                 extension_id: "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa".into(),
                 session_id: 1,
                 request: ApiRequest {

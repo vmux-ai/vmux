@@ -51,7 +51,7 @@ fn removing_a_package_preserves_foreign_or_replaced_bin_entries() {
             .spawn((
                 OperationBundle::try_new("test.package.remove").unwrap(),
                 OperationRetained,
-                RemoveRequest {
+                PendingRemoval {
                     store: store.clone(),
                     name: foo.clone(),
                 },
@@ -155,7 +155,7 @@ fn cached_binary_reuse_is_bound_to_the_current_archive_and_digest() {
         let mut request = fixture
             .app
             .world()
-            .get::<Request>(fixture.operation)
+            .get::<PendingInstall>(fixture.operation)
             .unwrap()
             .clone();
         let target = request
@@ -235,7 +235,7 @@ fn an_existing_node_runtime_publishes_the_pin_only_after_configuration_succeeds(
             let mut request = fixture
                 .app
                 .world_mut()
-                .get_mut::<Request>(fixture.operation)
+                .get_mut::<PendingInstall>(fixture.operation)
                 .unwrap();
             request.agent.distribution = Distribution {
                 binary: None,
@@ -464,7 +464,7 @@ fn canceled_download_keeps_its_staging_and_lease_until_native_io_drains() {
             .spawn((
                 OperationBundle::try_new("test.acp.remove").unwrap(),
                 OperationRetained,
-                RemoveRequest {
+                PendingRemoval {
                     store: PackageStore::at(fixture.directory.path()),
                     name: PackageName::parse("agent").unwrap(),
                 },

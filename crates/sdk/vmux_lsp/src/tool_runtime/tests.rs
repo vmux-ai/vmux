@@ -457,7 +457,7 @@ fn a_pending_configuration_holds_the_package_scope_against_another_native_mutati
         .spawn((
             OperationBundle::try_new("lsp.competing.removal").unwrap(),
             OperationRetained,
-            removal::Request {
+            removal::PendingRemoval {
                 store: fixture.packages.clone(),
                 name: PackageName::parse("server").unwrap(),
             },

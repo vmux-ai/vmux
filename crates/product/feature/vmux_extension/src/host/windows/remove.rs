@@ -7,7 +7,7 @@ use serde_json::Value;
 use crate::protocol::ExtensionApiError;
 
 use super::super::method::{
-    ExtensionApiSet, ExtensionMethodPlugin, ExtensionRequest, ExtensionResponse,
+    ExtensionApiSet, ExtensionCall, ExtensionMethodPlugin, ExtensionResponse,
 };
 use super::super::model::{ExtensionModel, ExtensionModelEvent, VirtualWindowModelEvent};
 use super::read::WindowRead;
@@ -34,7 +34,7 @@ struct RemoveMethod {
 }
 
 fn remove(
-    requests: Query<(Entity, &ExtensionRequest, &RemoveMethod), Added<RemoveMethod>>,
+    requests: Query<(Entity, &ExtensionCall, &RemoveMethod), Added<RemoveMethod>>,
     model: Single<&ExtensionModel>,
     mut last_focused: Single<&mut LastFocusedExtensionWindow>,
     mut windows: WindowRead,

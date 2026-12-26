@@ -6,7 +6,7 @@ use bevy_app::prelude::{App, Plugin};
 use bevy_ecs::prelude::{
     Add, Commands, Component, Entity, Name, On, Query, Res, ResMut, Resource, With,
 };
-use vmux_artifact::activation::{Request as Activation, RestoreFailed};
+use vmux_artifact::activation::{Activation, RestoreFailed};
 use vmux_artifact::activation_io::{
     Activate, ActivateOutcome, ActivationIoPlugin, BackupOutcome, Restore,
 };
@@ -126,7 +126,7 @@ impl Fixture {
                 Name::new("Test package"),
                 OperationBundle::try_new("test.acp.package").unwrap(),
                 OperationRetained,
-                Request {
+                PendingInstall {
                     agent,
                     version: None,
                     store: PackageStore::at(directory.path()),

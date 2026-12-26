@@ -150,7 +150,7 @@ fn installed(
                 vmux_ecs::OperationBundle::try_new("acp.catalog.prepare").unwrap(),
                 vmux_ecs::OperationRetained,
                 vmux_ecs::OperationTarget::new(operation),
-                installed_launch::Request {
+                installed_launch::Preparation {
                     agent: agent_entity,
                     shell: batch.shell.clone(),
                 },

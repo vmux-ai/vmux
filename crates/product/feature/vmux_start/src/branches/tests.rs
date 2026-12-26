@@ -1,5 +1,5 @@
 use super::bridge::{
-    BranchRead, BranchRequest, BranchSubscriber, RefsComplete, RegistrationsComplete,
+    BranchQuery, BranchRead, BranchSubscriber, RefsComplete, RegistrationsComplete,
 };
 use super::*;
 use std::path::{Path, PathBuf};
@@ -173,7 +173,7 @@ impl BranchPages {
     fn operation(&mut self, owner: Entity) -> Entity {
         self.0
             .world_mut()
-            .query::<(Entity, &BranchRequest)>()
+            .query::<(Entity, &BranchQuery)>()
             .iter(self.0.world())
             .find(|(_, request)| request.owner == owner)
             .unwrap()
@@ -214,7 +214,7 @@ impl MetadataSwap {
                 With<RegistrationsComplete>,
             ),
         >,
-        requests: Query<(&BranchRequest, &BranchSubscriber)>,
+        requests: Query<(&BranchQuery, &BranchSubscriber)>,
         mut commands: Commands,
     ) {
         if completed.is_empty() {
@@ -458,7 +458,7 @@ fn the_last_closed_owner_retains_native_work_until_drain() {
     let operation = pages
         .0
         .world_mut()
-        .query_filtered::<Entity, With<BranchRequest>>()
+        .query_filtered::<Entity, With<BranchQuery>>()
         .single(pages.0.world())
         .unwrap();
     pages.0.world_mut().despawn(page);

@@ -121,7 +121,7 @@ struct AcpInstallWaiter {
 struct AcpInstallWaiters(Vec<Entity>);
 
 #[derive(Component, Clone)]
-struct AcpInstallRequest {
+struct PendingAcpInstall {
     profile: Option<Entity>,
     agents: PathBuf,
     catalog: Option<Entity>,

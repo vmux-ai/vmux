@@ -179,7 +179,7 @@ fn refused_restore_retains_the_backup_and_lease_until_a_new_request_retries() {
     let request = fixture
         .app
         .world()
-        .get::<Request>(fixture.operation)
+        .get::<PendingInstall>(fixture.operation)
         .unwrap()
         .clone();
     let next = fixture
@@ -425,7 +425,7 @@ fn failed_staging_cleanup_keeps_ownership_until_a_new_request_retries_it() {
         .spawn((
             OperationBundle::try_new("test.cleanup.retry").unwrap(),
             OperationRetained,
-            RemoveRequest {
+            PendingRemoval {
                 store: PackageStore::at(fixture.directory.path()),
                 name: PackageName::parse("agent").unwrap(),
             },

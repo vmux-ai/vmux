@@ -7,8 +7,8 @@ use vmux_ecs::Order;
 use vmux_ecs::cli::CliOutcome;
 
 use super::{
-    CheckDemoRequest, CheckGate, CheckI18nRequest, CheckPlanned, CheckScope, CheckSet,
-    CheckSpecRequest, CheckWorkspaceRequest, GateDiagnostics, GateKind, GateStatus,
+    CheckDemo, CheckGate, CheckI18n, CheckPlanned, CheckScope, CheckSet, CheckSpec, CheckWorkspace,
+    GateDiagnostics, GateKind, GateStatus,
 };
 use crate::Result;
 use crate::ci_scope::{ScopeFilesQuery, ScopedPackages};
@@ -83,7 +83,7 @@ fn resolve_workspace(
     requests: Query<
         '_,
         '_,
-        (Entity, &'static CheckWorkspaceRequest),
+        (Entity, &'static CheckWorkspace),
         (Without<CheckScope>, Without<CliOutcome>),
     >,
     mut commands: Commands,
@@ -150,7 +150,7 @@ fn plan_workspace(
         '_,
         (Entity, &'static CheckScope),
         (
-            With<CheckWorkspaceRequest>,
+            With<CheckWorkspace>,
             Without<CheckPlanned>,
             Without<CliOutcome>,
         ),
@@ -182,16 +182,7 @@ fn plan_workspace(
 }
 
 fn plan_i18n(
-    requests: Query<
-        '_,
-        '_,
-        Entity,
-        (
-            With<CheckI18nRequest>,
-            Without<CheckPlanned>,
-            Without<CliOutcome>,
-        ),
-    >,
+    requests: Query<'_, '_, Entity, (With<CheckI18n>, Without<CheckPlanned>, Without<CliOutcome>)>,
     mut commands: Commands,
 ) {
     for entity in &requests {
@@ -210,16 +201,7 @@ fn plan_i18n(
 }
 
 fn plan_demo(
-    requests: Query<
-        '_,
-        '_,
-        Entity,
-        (
-            With<CheckDemoRequest>,
-            Without<CheckPlanned>,
-            Without<CliOutcome>,
-        ),
-    >,
+    requests: Query<'_, '_, Entity, (With<CheckDemo>, Without<CheckPlanned>, Without<CliOutcome>)>,
     mut commands: Commands,
 ) {
     for entity in &requests {
@@ -238,14 +220,7 @@ fn plan_demo(
 }
 
 fn plan_spec(
-    requests: Query<
-        Entity,
-        (
-            With<CheckSpecRequest>,
-            Without<CheckPlanned>,
-            Without<CliOutcome>,
-        ),
-    >,
+    requests: Query<Entity, (With<CheckSpec>, Without<CheckPlanned>, Without<CliOutcome>)>,
     mut commands: Commands,
 ) {
     for entity in &requests {

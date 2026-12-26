@@ -11,8 +11,8 @@ use vmux_ecs::profile::Projects;
 use vmux_ecs::{OperationBundle, OperationState, OperationTarget};
 use vmux_feature::settings::SettingsSaveRequest;
 use vmux_project::{
-    ProjectChanged, ProjectId, ProjectRoute, ProjectSaved, Registrations, RemoveProjectRequest,
-    SaveProjectRequest, StoreSet,
+    PendingProjectRemoval, PendingProjectSave, ProjectChanged, ProjectId, ProjectRoute,
+    ProjectSaved, Registrations, StoreSet,
 };
 
 use crate::settings::{SpaceConfig, SpaceProject};
@@ -62,7 +62,7 @@ fn rename(
     };
     commands.spawn((
         OperationBundle::named("project.save").running(),
-        SaveProjectRequest {
+        PendingProjectSave {
             root: root.to_path_buf(),
             expected: revision.0,
             project: ProjectSaved {
@@ -96,7 +96,7 @@ fn remove(
     }
     commands.spawn((
         OperationBundle::named("project.delete").running(),
-        RemoveProjectRequest {
+        PendingProjectRemoval {
             root: root.to_path_buf(),
             url: id.clone(),
         },
@@ -262,7 +262,7 @@ fn finish_picks(
                         });
                     commands.spawn((
                         OperationBundle::named("project.save").running(),
-                        SaveProjectRequest {
+                        PendingProjectSave {
                             root: root.to_path_buf(),
                             expected: 0,
                             project: ProjectSaved {

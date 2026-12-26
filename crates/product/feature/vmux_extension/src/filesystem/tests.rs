@@ -8,7 +8,7 @@ use vmux_ecs::{OperationBundle, OperationState};
 use vmux_test::{TestCorePlugins, TestDriver, TestJobWake, TestTempDir};
 
 use crate::core::{
-    InstallRequest, LoadCompleted, LoadRequest, Root, Scope, WriteCompleted, WriteTaskRequest,
+    LoadCompleted, LoadRequest, PendingInstall, Root, Scope, WriteCompleted, WriteTaskRequest,
 };
 use crate::{Catalog, CorePlugin, Loaded, Pin};
 
@@ -153,7 +153,7 @@ impl Host {
                 OperationBundle::try_new("extension.install")
                     .unwrap()
                     .running(),
-                InstallRequest {
+                PendingInstall {
                     ticket: ticket.clone(),
                     profile: "personal".into(),
                     id: entry.id.clone(),
@@ -335,7 +335,7 @@ fn materialization_retains_source_ownership_until_io_completion() {
             OperationBundle::try_new("extension.install")
                 .unwrap()
                 .running(),
-            InstallRequest {
+            PendingInstall {
                 ticket: ticket.clone(),
                 profile: "personal".into(),
                 id: Host::ID.into(),

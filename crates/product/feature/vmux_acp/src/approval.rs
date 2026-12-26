@@ -159,7 +159,7 @@ struct Pending(Entity);
 
 #[derive(Component, Clone, Copy)]
 #[component(storage = "SparseSet")]
-pub struct ScopeRequest {
+pub struct PendingScope {
     pub file: Entity,
     pub session: Entity,
     pub consent: bool,
@@ -241,7 +241,7 @@ fn remember(
             OperationBundle::try_new("approval.remember")
                 .unwrap()
                 .running(),
-            ScopeRequest {
+            PendingScope {
                 file: request.file,
                 session: request.session,
                 consent: true,
@@ -257,7 +257,7 @@ fn remember(
 fn prepare(
     grants: Grants,
     sessions: Query<(Entity, &AgentId, &Cwd, Option<&Binding>, Option<&Pending>), With<Session>>,
-    requests: Query<(&ScopeRequest, &AgentId, &Cwd)>,
+    requests: Query<(&PendingScope, &AgentId, &Cwd)>,
     mut commands: Commands,
 ) {
     let Some(file) = grants.active() else {
@@ -286,7 +286,7 @@ fn prepare(
                 OperationBundle::try_new("approval.scope")
                     .unwrap()
                     .running(),
-                ScopeRequest {
+                PendingScope {
                     file,
                     session,
                     consent: false,
@@ -448,7 +448,7 @@ mod tests {
             let operations: Vec<_> = self
                 .app
                 .world_mut()
-                .query::<(Entity, &ScopeRequest)>()
+                .query::<(Entity, &PendingScope)>()
                 .iter(self.app.world())
                 .filter(|(_, request)| request.session == session)
                 .map(|(entity, _)| entity)
@@ -523,7 +523,7 @@ mod tests {
         let consent = fixture
             .app
             .world_mut()
-            .query::<(Entity, &ScopeRequest)>()
+            .query::<(Entity, &PendingScope)>()
             .iter(fixture.app.world())
             .find_map(|(entity, request)| {
                 (request.consent && request.session == session).then_some(entity)

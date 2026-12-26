@@ -90,7 +90,7 @@ pub struct Grants(pub ExtensionGrants);
 pub struct Installed;
 
 #[derive(Component, Clone, Debug)]
-pub struct InstallRequest {
+pub struct PendingInstall {
     pub ticket: Ticket,
     pub profile: String,
     pub id: String,

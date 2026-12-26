@@ -6,8 +6,8 @@ use vmux_job::BlockingTaskFailed;
 use super::jobs::{CloseStaging, CloseStagingOutcome, CreateStaging, Staging, StagingTransfer};
 use super::{
     CleanupFailure, ClosingStaging, ConfigurationPending, InspectRequest, Lease, OwnerRetired,
-    Prepared, Released, RemoveRequest, Removed, Request, RetiringStaging, Scopes, StagingFor,
-    Transfer,
+    PendingInstall, PendingRemoval, Prepared, Released, Removed, RetiringStaging, Scopes,
+    StagingFor, Transfer,
 };
 
 pub(super) struct CleanupPlugin;
@@ -196,13 +196,20 @@ fn release(
             &OperationState,
             Option<&Children>,
             Has<OwnerRetired>,
-            Has<RemoveRequest>,
+            Has<PendingRemoval>,
             Has<ConfigurationPending>,
             Has<StagingTransfer>,
         ),
-        (Or<(With<Request>, With<RemoveRequest>)>, Without<Released>),
+        (
+            Or<(With<PendingInstall>, With<PendingRemoval>)>,
+            Without<Released>,
+        ),
     >,
-    inputs: Query<(Option<&Request>, Option<&RemoveRequest>, Option<&Scopes>)>,
+    inputs: Query<(
+        Option<&PendingInstall>,
+        Option<&PendingRemoval>,
+        Option<&Scopes>,
+    )>,
     mut inspections: MessageWriter<InspectRequest>,
     captured: Query<&OperationTarget, With<vmux_job::JobCapture>>,
     staging: Query<&StagingFor>,

@@ -71,7 +71,7 @@ impl fmt::Display for DemoReviewError {
 impl std::error::Error for DemoReviewError {}
 
 #[derive(Component, Clone, Debug, PartialEq, Eq)]
-pub struct DemoReviewRequest {
+pub struct DemoReviewSpec {
     pub root: PathBuf,
     pub spec: PathBuf,
     pub demos_ron: PathBuf,
@@ -172,7 +172,7 @@ struct ReviewChapterMeta {
 }
 
 struct ReviewCtx<'a> {
-    req: &'a DemoReviewRequest,
+    req: &'a DemoReviewSpec,
     media: &'a Path,
     out: &'a Path,
 }
@@ -397,10 +397,10 @@ impl TryFrom<(&ReviewDemoMeta, Option<&RecordedDemo>, &ReviewCtx<'_>)> for Singl
     }
 }
 
-impl TryFrom<&DemoReviewRequest> for DemoReviewPack {
+impl TryFrom<&DemoReviewSpec> for DemoReviewPack {
     type Error = DemoReviewError;
 
-    fn try_from(req: &DemoReviewRequest) -> std::result::Result<Self, Self::Error> {
+    fn try_from(req: &DemoReviewSpec) -> std::result::Result<Self, Self::Error> {
         let res = |p: &Path| {
             if p.is_absolute() {
                 p.to_path_buf()
@@ -480,7 +480,7 @@ impl TryFrom<&DemoReviewRequest> for DemoReviewPack {
 }
 
 fn execute(
-    requests: Query<(Entity, &DemoReviewRequest), Without<DemoReviewOutcome>>,
+    requests: Query<(Entity, &DemoReviewSpec), Without<DemoReviewOutcome>>,
     mut completed: MessageWriter<DemoReviewCompleted>,
     mut commands: Commands,
 ) {
@@ -581,7 +581,7 @@ mod tests {
         app.add_plugins(DemoReviewPlugin);
         let entity = app
             .world_mut()
-            .spawn(DemoReviewRequest {
+            .spawn(DemoReviewSpec {
                 root: root.to_path_buf(),
                 spec: PathBuf::from("website/demo-scenarios.ron"),
                 demos_ron: PathBuf::from("website/demos.ron"),
@@ -626,7 +626,7 @@ mod tests {
         fs::remove_file(&video_path).expect("remove video");
         let missing_entity = app
             .world_mut()
-            .spawn(DemoReviewRequest {
+            .spawn(DemoReviewSpec {
                 root: root.to_path_buf(),
                 spec: PathBuf::from("website/demo-scenarios.ron"),
                 demos_ron: PathBuf::from("website/demos.ron"),

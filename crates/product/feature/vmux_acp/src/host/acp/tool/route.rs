@@ -103,7 +103,7 @@ fn install<R: Clone + Send + Sync + 'static>(
                 OperationRetained,
                 OperationTarget::new(entity),
                 package::ConfigurationPending,
-                package::Request {
+                package::PendingInstall {
                     agent,
                     version: None,
                     store: PackageStore::at(agents.clone()),
@@ -203,7 +203,7 @@ fn uninstall(
                 OperationRetained,
                 OperationTarget::new(entity),
                 package::ConfigurationPending,
-                package::RemoveRequest {
+                package::PendingRemoval {
                     store: PackageStore::at(agents.clone()),
                     name: name.clone(),
                 },

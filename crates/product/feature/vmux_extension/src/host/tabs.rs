@@ -6,7 +6,7 @@ use crate::match_pattern::ExtensionMatchPattern;
 use crate::protocol::{ApiRequest, ExtensionApiError};
 
 use super::bridge::BridgeAuthorization;
-use super::method::{ExtensionApiSet, ExtensionMethodPlugin, ExtensionRequest, ExtensionResponse};
+use super::method::{ExtensionApiSet, ExtensionCall, ExtensionMethodPlugin, ExtensionResponse};
 use super::model::{ExtensionModel, ExtensionTabSnapshot};
 use super::windows::WINDOW_ID_CURRENT;
 
@@ -65,7 +65,7 @@ struct CreateMethod {
 }
 
 fn query(
-    requests: Query<(Entity, &ExtensionRequest, &QueryMethod), Added<QueryMethod>>,
+    requests: Query<(Entity, &ExtensionCall, &QueryMethod), Added<QueryMethod>>,
     model: Single<&ExtensionModel>,
 ) -> Vec<(Entity, Result<Value, ExtensionApiError>)> {
     let focused_window = model
@@ -99,7 +99,7 @@ fn query(
 }
 
 fn get(
-    requests: Query<(Entity, &ExtensionRequest, &GetMethod), Added<GetMethod>>,
+    requests: Query<(Entity, &ExtensionCall, &GetMethod), Added<GetMethod>>,
     model: Single<&ExtensionModel>,
 ) -> Vec<(Entity, Result<Value, ExtensionApiError>)> {
     let mut outcomes = Vec::new();
@@ -122,7 +122,7 @@ fn get(
 }
 
 fn create(
-    requests: Query<(Entity, &ExtensionRequest, &CreateMethod), Added<CreateMethod>>,
+    requests: Query<(Entity, &ExtensionCall, &CreateMethod), Added<CreateMethod>>,
     mut stack: MessageWriter<vmux_ecs::OpenRequest>,
 ) -> Vec<(Entity, Result<Value, ExtensionApiError>)> {
     let mut outcomes = Vec::new();
@@ -455,7 +455,7 @@ mod tests {
             let entity = self
                 .app
                 .world_mut()
-                .spawn(ExtensionRequest {
+                .spawn(ExtensionCall {
                     extension_id: "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa".into(),
                     session_id: 1,
                     request: ApiRequest {

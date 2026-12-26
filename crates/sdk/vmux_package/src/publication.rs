@@ -60,7 +60,7 @@ pub(super) enum Stage {
 }
 
 #[derive(Component)]
-pub(crate) struct Request {
+pub(crate) struct Publication {
     pub owner: Entity,
     pub lease: Option<Arc<vmux_dx::target_lock::TargetLock>>,
     pub context: Entity,
@@ -177,7 +177,7 @@ impl Writer<'_, '_> {
 }
 
 fn initialize(
-    incoming: Query<(Entity, &Request), Without<OperationState>>,
+    incoming: Query<(Entity, &Publication), Without<OperationState>>,
     plans: Query<(&ChildOf, &Cwd, &Destination, &Order), With<Move>>,
     mut commands: Commands,
 ) {
@@ -212,7 +212,7 @@ fn initialize(
 }
 
 fn cancel(
-    requests: Query<(Entity, &Request, Option<&Failed>), Without<Drained>>,
+    requests: Query<(Entity, &Publication, Option<&Failed>), Without<Drained>>,
     owners: Query<(&Attempt, &ChildOf)>,
     states: Query<&OperationState>,
     mut commands: Commands,
@@ -236,7 +236,7 @@ fn cancel(
 }
 
 fn retire(
-    requests: Query<(Entity, &Request, Option<&Failed>), With<Drained>>,
+    requests: Query<(Entity, &Publication, Option<&Failed>), With<Drained>>,
     owners: Query<(), With<vmux_dx::Completed>>,
     existing: Query<()>,
     mut commands: Commands,
@@ -260,7 +260,10 @@ fn retire(
 }
 
 fn finish(
-    requests: Query<(Entity, Option<&Failed>), (With<Request>, With<Drained>, Without<Reported>)>,
+    requests: Query<
+        (Entity, Option<&Failed>),
+        (With<Publication>, With<Drained>, Without<Reported>),
+    >,
     moves: Query<(Entity, &ChildOf, &State), With<Move>>,
     mut commands: Commands,
 ) {
@@ -319,7 +322,7 @@ mod tests {
             let request = app
                 .world_mut()
                 .spawn((
-                    Request {
+                    Publication {
                         owner: step,
                         lease: None,
                         context,
@@ -449,7 +452,7 @@ mod tests {
         let owner = fixture
             .app
             .world()
-            .get::<Request>(fixture.request)
+            .get::<Publication>(fixture.request)
             .unwrap()
             .owner;
         fixture.app.world_mut().entity_mut(owner).despawn();

@@ -11,7 +11,7 @@ use vmux_ecs::{Cwd, ProcessAnchor};
 use super::environment::AcpEnvConfig;
 use super::mcp::McpLaunchSpec;
 use super::registry::{BinaryTarget, PackageDist};
-use super::{AcpInstallKey, AcpInstallRequest, AcpLaunch, InstallState};
+use super::{AcpInstallKey, AcpLaunch, InstallState, PendingAcpInstall};
 use crate::AcpSessionId;
 use crate::platform::{AcpPlatform, Host};
 
@@ -24,8 +24,8 @@ pub(super) struct ResolvedAgent {
     pub package_added: bool,
 }
 
-impl From<&AcpInstallRequest> for AcpInstallKey {
-    fn from(request: &AcpInstallRequest) -> Self {
+impl From<&PendingAcpInstall> for AcpInstallKey {
+    fn from(request: &PendingAcpInstall) -> Self {
         let fallback = request.fallback.as_ref();
         Self {
             profile: request.profile,

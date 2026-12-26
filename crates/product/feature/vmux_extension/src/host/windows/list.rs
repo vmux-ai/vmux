@@ -5,7 +5,7 @@ use serde::Deserialize;
 use serde_json::Value;
 
 use super::super::method::{
-    ExtensionApiSet, ExtensionMethodPlugin, ExtensionRequest, ExtensionResponse,
+    ExtensionApiSet, ExtensionCall, ExtensionMethodPlugin, ExtensionResponse,
 };
 use super::super::model::{ExtensionModel, ExtensionWindowSnapshot};
 use super::read::{ReadWindowResponse, WindowRead};
@@ -43,10 +43,7 @@ struct GetLastFocusedMethod(WindowQueryOptions);
 struct GetAllMethod(WindowQueryOptions);
 
 fn get_last_focused(
-    requests: Query<
-        (Entity, &ExtensionRequest, &GetLastFocusedMethod),
-        Added<GetLastFocusedMethod>,
-    >,
+    requests: Query<(Entity, &ExtensionCall, &GetLastFocusedMethod), Added<GetLastFocusedMethod>>,
     model: Single<&ExtensionModel>,
     last_focused: Single<&LastFocusedExtensionWindow>,
     reader: WindowRead,
@@ -86,7 +83,7 @@ fn get_last_focused(
 }
 
 fn get_all(
-    requests: Query<(Entity, &ExtensionRequest, &GetAllMethod), Added<GetAllMethod>>,
+    requests: Query<(Entity, &ExtensionCall, &GetAllMethod), Added<GetAllMethod>>,
     model: Single<&ExtensionModel>,
     mut reader: WindowRead,
 ) -> Vec<(Entity, Result<Value, crate::protocol::ExtensionApiError>)> {

@@ -15,7 +15,7 @@ use super::{
     ProjectPageCatalog, ProjectPageRevision, ProjectPostSet, ProjectUpdateSet, Registration,
 };
 use crate::host::project_store::{
-    ProjectRegistrations, RemoveProjectRequest, SaveProjectRequest, WriteCompleted,
+    PendingProjectRemoval, PendingProjectSave, ProjectRegistrations, WriteCompleted,
 };
 
 pub(super) struct LifecyclePlugin;
@@ -168,7 +168,7 @@ fn finish_deletes(
                 Deletion,
                 ProjectDeleteTask,
                 DeletionOutcome,
-                RemoveProjectRequest,
+                PendingProjectRemoval,
             )>();
             if let Some(webview) = current {
                 let wake = wake.as_deref().map(|wake: &JobWake| wake.0.clone());
@@ -330,7 +330,7 @@ fn finish_imports(
                 .remove::<(ChildOf, ProjectImportTask)>()
                 .insert((
                     Registration,
-                    SaveProjectRequest {
+                    PendingProjectSave {
                         root: operation.root.clone(),
                         expected: 0,
                         project: project.clone(),
@@ -421,7 +421,7 @@ fn finish_repository_operations(
                 .remove::<(ChildOf, PendingSource)>()
                 .insert((
                     Registration,
-                    SaveProjectRequest {
+                    PendingProjectSave {
                         root: operation.root.clone(),
                         expected: 0,
                         project: source.0.clone(),

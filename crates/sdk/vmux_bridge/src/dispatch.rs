@@ -68,14 +68,11 @@ fn biometrics(
             Ok(validated) => {
                 active_ids.insert(validated.request_id);
                 outbound.write(BridgeHostEnvelope::from(&validated));
-                commands.spawn((
-                    BridgeOperation {
-                        request_id: validated.request_id,
-                        kind: BridgeOperationKind::BiometricAuth,
-                        phase: BridgeOperationPhase::Pending,
-                    },
-                    validated.clone(),
-                ));
+                commands.spawn(BridgeOperation {
+                    request_id: validated.request_id,
+                    kind: BridgeOperationKind::BiometricAuth,
+                    phase: BridgeOperationPhase::Pending,
+                });
                 if *backend == BridgeBackend::Scripted
                     && let Some(mut response) = script.biometric_responses.pop_front()
                 {
@@ -125,14 +122,11 @@ fn share(
             Ok(validated) => {
                 active_ids.insert(validated.request_id);
                 outbound.write(BridgeHostEnvelope::from(&validated));
-                commands.spawn((
-                    BridgeOperation {
-                        request_id: validated.request_id,
-                        kind: BridgeOperationKind::ShareContent,
-                        phase: BridgeOperationPhase::Pending,
-                    },
-                    validated.clone(),
-                ));
+                commands.spawn(BridgeOperation {
+                    request_id: validated.request_id,
+                    kind: BridgeOperationKind::ShareContent,
+                    phase: BridgeOperationPhase::Pending,
+                });
                 if *backend == BridgeBackend::Scripted
                     && let Some(mut response) = script.share_responses.pop_front()
                 {
@@ -184,14 +178,11 @@ fn barcode(
             Ok(validated) => {
                 active_ids.insert(validated.request_id);
                 outbound.write(BridgeHostEnvelope::from(&validated));
-                commands.spawn((
-                    BridgeOperation {
-                        request_id: validated.request_id,
-                        kind: BridgeOperationKind::BarcodeScan,
-                        phase: BridgeOperationPhase::Pending,
-                    },
-                    validated.clone(),
-                ));
+                commands.spawn(BridgeOperation {
+                    request_id: validated.request_id,
+                    kind: BridgeOperationKind::BarcodeScan,
+                    phase: BridgeOperationPhase::Pending,
+                });
                 if *backend == BridgeBackend::Scripted
                     && let Some(mut response) = script.barcode_responses.pop_front()
                 {

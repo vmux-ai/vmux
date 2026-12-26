@@ -4,88 +4,85 @@ use tokio::sync::{broadcast, oneshot};
 use vmux_api::protocol::ServiceMessage;
 
 use super::{
-    AcpSessionAgentInfo, AcpSessionConfigRequest, AcpSessionStatusRequest, AcpSessions,
+    AcpSessionAgentInfo, AcpSessionConfigQuery, AcpSessionStatusQuery, AcpSessions,
     AuthenticateAcpSession, RebindAcpSession, SnapshotAcpSession, SubscribeAcpSession,
 };
 
 impl AcpSessions {
     pub async fn authenticate(&self, sid: String, method_id: String) -> bool {
-        let (response, receiver) = oneshot::channel();
-        let request = AuthenticateAcpSession {
+        let (tx, rx) = oneshot::channel();
+        let response = Some(tx);
+        let req = AuthenticateAcpSession {
             sid,
             method_id,
-            response: Some(response),
+            response,
         };
-        self.auths.send(request).is_ok() && receiver.await.unwrap_or(false)
+        self.auths.send(req).is_ok() && rx.await.unwrap_or(false)
     }
 
     pub async fn subscribe(&self, sid: String) -> Option<broadcast::Receiver<ServiceMessage>> {
-        let (response, receiver) = oneshot::channel();
-        self.subscriptions
-            .send(SubscribeAcpSession {
-                sid,
-                response: Some(response),
-            })
-            .ok()?;
-        receiver.await.ok().flatten()
+        let (tx, rx) = oneshot::channel();
+        let msg = SubscribeAcpSession {
+            sid,
+            response: Some(tx),
+        };
+        self.subscriptions.send(msg).ok()?;
+        rx.await.ok().flatten()
     }
 
     pub async fn snapshot(&self, sid: String) -> Option<ServiceMessage> {
-        let (response, receiver) = oneshot::channel();
-        self.snapshots
-            .send(SnapshotAcpSession {
-                sid,
-                response: Some(response),
-            })
-            .ok()?;
-        receiver.await.ok().flatten()
+        let (tx, rx) = oneshot::channel();
+        let msg = SnapshotAcpSession {
+            sid,
+            response: Some(tx),
+        };
+        self.snapshots.send(msg).ok()?;
+        rx.await.ok().flatten()
     }
 
     pub async fn agent_info(&self, sid: String) -> Option<ServiceMessage> {
-        let (response, receiver) = oneshot::channel();
-        self.agent_infos
-            .send(AcpSessionAgentInfo {
-                sid,
-                response: Some(response),
-            })
-            .ok()?;
-        receiver.await.ok().flatten()
+        let (tx, rx) = oneshot::channel();
+        let msg = AcpSessionAgentInfo {
+            sid,
+            response: Some(tx),
+        };
+        self.agent_infos.send(msg).ok()?;
+        rx.await.ok().flatten()
     }
 
     pub async fn config_state(&self, sid: String) -> Option<ServiceMessage> {
-        let (response, receiver) = oneshot::channel();
-        self.config_states
-            .send(AcpSessionConfigRequest {
-                sid,
-                response: Some(response),
-            })
-            .ok()?;
-        receiver.await.ok().flatten()
+        let (tx, rx) = oneshot::channel();
+        let msg = AcpSessionConfigQuery {
+            sid,
+            response: Some(tx),
+        };
+        self.config_states.send(msg).ok()?;
+        rx.await.ok().flatten()
     }
 
     pub async fn status(&self, sid: String) -> Vec<ServiceMessage> {
-        let (response, receiver) = oneshot::channel();
-        let request = AcpSessionStatusRequest {
+        let (tx, rx) = oneshot::channel();
+        let msg = AcpSessionStatusQuery {
             sid,
-            response: Some(response),
+            response: Some(tx),
         };
-        if self.statuses.send(request).is_err() {
+        if self.statuses.send(msg).is_err() {
             return Vec::new();
         }
-        receiver.await.unwrap_or_default()
+        rx.await.unwrap_or_default()
     }
 
     pub async fn rebind_cwd(&self, sid: String, cwd: PathBuf) -> Result<PathBuf, String> {
-        let (response, receiver) = oneshot::channel();
+        let (tx, rx) = oneshot::channel();
+        let msg = RebindAcpSession {
+            sid,
+            cwd,
+            response: Some(tx),
+        };
         self.rebinds
-            .send(RebindAcpSession {
-                sid,
-                cwd,
-                response: Some(response),
-            })
+            .send(msg)
             .map_err(|_| "ACP session runtime unavailable".to_string())?;
-        receiver
-            .await
+        rx.await
             .map_err(|_| "ACP workspace rebind was cancelled".to_string())?
     }
 }

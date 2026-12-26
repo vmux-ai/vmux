@@ -10,8 +10,8 @@ use vmux_ecs::{CreatedAt, Order, TokioTask};
 use super::projection::{AcpMessage, AcpTranscriptEntry, AcpTranscripts};
 use super::{
     AcpAgentName, AcpApprovalState, AcpCloseInput, AcpHistoryReplay, AcpRunState, AcpSessionAgent,
-    AcpSessionAgentInfo, AcpSessionClosing, AcpSessionConfigRequest, AcpSessionConfigs,
-    AcpSessionCwd, AcpSessionRuntime, AcpSessionShared, AcpSessionStatusRequest, ApproveAcpTool,
+    AcpSessionAgentInfo, AcpSessionClosing, AcpSessionConfigQuery, AcpSessionConfigs,
+    AcpSessionCwd, AcpSessionRuntime, AcpSessionShared, AcpSessionStatusQuery, ApproveAcpTool,
     AuthenticateAcpSession, CancelAcpSession, CloseAcpSession, FindAcpSession, ListAcpSessions,
     RebindAcpSession, RuntimePhase, SendAcpPrompt, SetAcpConfig, SnapshotAcpSession,
     SpawnAcpSession, SubscribeAcpSession,
@@ -66,8 +66,8 @@ fn read(
     transcripts: Query<(&ChildOf, &Order, &AcpMessage), With<AcpTranscriptEntry>>,
     mut snapshots: Query<(Entity, &mut SnapshotAcpSession)>,
     mut agent_infos: Query<(Entity, &mut AcpSessionAgentInfo)>,
-    mut config_states: Query<(Entity, &mut AcpSessionConfigRequest)>,
-    mut statuses: Query<(Entity, &mut AcpSessionStatusRequest)>,
+    mut config_states: Query<(Entity, &mut AcpSessionConfigQuery)>,
+    mut statuses: Query<(Entity, &mut AcpSessionStatusQuery)>,
     mut commands: Commands,
 ) {
     for (request_entity, mut request) in &mut snapshots {

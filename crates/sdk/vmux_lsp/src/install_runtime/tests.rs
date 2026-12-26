@@ -175,7 +175,7 @@ impl Fixture {
             .spawn((
                 OperationBundle::try_new("lsp.install.fixture").unwrap(),
                 OperationRetained,
-                Request {
+                PendingInstall {
                     package,
                     store: store.clone(),
                 },
@@ -224,7 +224,7 @@ impl Plugin for HoldPlugin {
 
 fn hold(
     trigger: On<Add<TemporaryDirectory>>,
-    owners: Query<&TemporaryDirectory, With<Request>>,
+    owners: Query<&TemporaryDirectory, With<PendingInstall>>,
     input: Res<HoldInput>,
     mut commands: Commands,
     mut submit: BlockingSubmit,
@@ -360,7 +360,7 @@ fn cancellation_retains_temporary_and_lease_until_native_holders_drain() {
             let package = fixture
                 .app
                 .world()
-                .get::<Request>(fixture.operation)
+                .get::<PendingInstall>(fixture.operation)
                 .unwrap()
                 .package;
             let mut package = fixture.app.world_mut().get_mut::<Package>(package).unwrap();
@@ -457,7 +457,7 @@ impl Fixture {
         let source = fixture
             .app
             .world()
-            .get::<Request>(fixture.operation)
+            .get::<PendingInstall>(fixture.operation)
             .unwrap()
             .package;
         fixture

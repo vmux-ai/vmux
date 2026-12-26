@@ -4,7 +4,7 @@ use serde::Deserialize;
 use crate::protocol::ExtensionApiError;
 
 use super::super::method::{
-    ExtensionApiSet, ExtensionMethodPlugin, ExtensionRequest, ExtensionResponse,
+    ExtensionApiSet, ExtensionCall, ExtensionMethodPlugin, ExtensionResponse,
 };
 use super::super::model::{
     ExtensionModel, ExtensionModelEvent, ExtensionWindowId, ExtensionWindowSnapshot,
@@ -72,7 +72,7 @@ impl<'a>
         &mut VirtualWindowSnapshot,
         &'a VirtualWindowTabs,
         &'a ExtensionModel,
-        &'a ExtensionRequest,
+        &'a ExtensionCall,
     )> for VirtualUpdateOutcome<'a>
 {
     fn from(
@@ -82,7 +82,7 @@ impl<'a>
             &mut VirtualWindowSnapshot,
             &'a VirtualWindowTabs,
             &'a ExtensionModel,
-            &'a ExtensionRequest,
+            &'a ExtensionCall,
         ),
     ) -> Self {
         let before = ExtensionWindowSnapshot::from((&*snapshot, id));
@@ -126,26 +126,18 @@ impl<'a>
 }
 
 struct HostUpdateOutcome<'a> {
-    _request: &'a ExtensionRequest,
+    _request: &'a ExtensionCall,
     value: serde_json::Value,
     events: Vec<ExtensionModelEvent>,
 }
 
-impl<'a>
-    TryFrom<(
-        &UpdateHostWindowRequest,
-        &ExtensionModel,
-        &'a ExtensionRequest,
-    )> for HostUpdateOutcome<'a>
+impl<'a> TryFrom<(&UpdateHostWindowRequest, &ExtensionModel, &'a ExtensionCall)>
+    for HostUpdateOutcome<'a>
 {
     type Error = ExtensionApiError;
 
     fn try_from(
-        (patch, model, pending): (
-            &UpdateHostWindowRequest,
-            &ExtensionModel,
-            &'a ExtensionRequest,
-        ),
+        (patch, model, pending): (&UpdateHostWindowRequest, &ExtensionModel, &'a ExtensionCall),
     ) -> Result<Self, Self::Error> {
         let id = patch.window_id;
         let before = model
@@ -173,7 +165,7 @@ impl<'a>
 }
 
 fn update(
-    requests: Query<(Entity, &ExtensionRequest, &UpdateMethod), Added<UpdateMethod>>,
+    requests: Query<(Entity, &ExtensionCall, &UpdateMethod), Added<UpdateMethod>>,
     model: Single<&ExtensionModel>,
     mut last_focused: Single<&mut LastFocusedExtensionWindow>,
     mut windows: ParamSet<(

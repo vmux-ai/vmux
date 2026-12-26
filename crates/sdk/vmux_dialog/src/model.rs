@@ -56,7 +56,7 @@ pub enum AlertKind {
     Error,
 }
 
-#[derive(Message, Component, Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Message, Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct OpenFileDialogRequest {
     pub id: DialogId,
     pub title: Option<String>,
@@ -66,7 +66,10 @@ pub struct OpenFileDialogRequest {
     pub pick_directories: bool,
 }
 
-#[derive(Message, Component, Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Component, Clone, Debug, PartialEq, Eq)]
+pub(crate) struct PendingOpenFileDialog(pub(crate) OpenFileDialogRequest);
+
+#[derive(Message, Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct SaveFileDialogRequest {
     pub id: DialogId,
     pub title: Option<String>,
@@ -75,7 +78,10 @@ pub struct SaveFileDialogRequest {
     pub filters: Vec<FileFilter>,
 }
 
-#[derive(Message, Component, Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Component, Clone, Debug, PartialEq, Eq)]
+pub(crate) struct PendingSaveFileDialog(pub(crate) SaveFileDialogRequest);
+
+#[derive(Message, Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct AlertDialogRequest {
     pub id: DialogId,
     pub title: String,
@@ -83,6 +89,9 @@ pub struct AlertDialogRequest {
     pub kind: AlertKind,
     pub buttons: Vec<String>,
 }
+
+#[derive(Component, Clone, Debug, PartialEq, Eq)]
+pub(crate) struct PendingAlertDialog(pub(crate) AlertDialogRequest);
 
 #[derive(Message, Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub struct CancelDialogRequest {

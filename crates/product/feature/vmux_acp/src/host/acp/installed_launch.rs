@@ -35,7 +35,7 @@ impl Plugin for InstalledLaunchPlugin {
 pub(in crate::host) struct PreparationSet;
 
 #[derive(Component)]
-pub(in crate::host) struct Request {
+pub(in crate::host) struct Preparation {
     pub(in crate::host) agent: Entity,
     pub(in crate::host) shell: String,
 }
@@ -99,7 +99,7 @@ fn submit_environment(
 fn invalidate(
     requests: Query<(
         Entity,
-        &Request,
+        &Preparation,
         &Checked,
         Option<&OperationTarget>,
         &OperationState,
@@ -129,7 +129,7 @@ fn invalidate(
 
 fn start(
     requests: Query<
-        (Entity, &Request, &Checked, &OperationState),
+        (Entity, &Preparation, &Checked, &OperationState),
         (Without<Prepared>, Without<Completed>),
     >,
     sources: Query<(&InstalledLaunch, &Receipt), With<InstalledAgent>>,
@@ -235,7 +235,7 @@ fn written(
 
 fn environment(
     requests: Query<
-        (Entity, &Request, &OperationState),
+        (Entity, &Preparation, &OperationState),
         (With<Written>, Without<Environment>, Without<Completed>),
     >,
     mut commands: Commands,
@@ -315,7 +315,7 @@ fn release(
             Has<Lease>,
             Has<BlockingTaskRunning<LoginEnvironmentOutcome>>,
         ),
-        With<Request>,
+        With<Preparation>,
     >,
     captures: Query<&OperationTarget, With<vmux_job::JobCapture>>,
     reads: Query<&OperationState, With<CatalogRead>>,

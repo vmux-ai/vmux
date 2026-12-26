@@ -382,7 +382,7 @@ fn review(
     for (entity, req) in &requests {
         #[cfg(feature = "demo")]
         {
-            let outcome = vmux_demo::DemoReviewPack::try_from(&vmux_demo::DemoReviewRequest {
+            let outcome = vmux_demo::DemoReviewPack::try_from(&vmux_demo::DemoReviewSpec {
                 root: req.root.clone(),
                 spec: req.spec.clone(),
                 demos_ron: req.demos_ron.clone(),
@@ -448,7 +448,7 @@ fn record(
             };
             commands.entity(entity).insert((
                 DemoCliAsync,
-                vmux_demo::DemoRunRequest {
+                vmux_demo::DemoRunSpec {
                     root_op: entity,
                     attempt: 1,
                     root: req.root.clone(),
@@ -491,7 +491,7 @@ fn publish(
             };
             commands.entity(entity).insert((
                 DemoCliAsync,
-                vmux_demo::DemoRunRequest {
+                vmux_demo::DemoRunSpec {
                     root_op: entity,
                     attempt: 1,
                     root: req.root.clone(),

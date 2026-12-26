@@ -5,7 +5,7 @@ use vmux_ecs::layout::stack::{CloseStackRequest, Stack};
 
 use crate::host::bridge::BridgeAuthorization;
 use crate::host::manager_page::popup;
-use crate::host::method::{ExtensionRequest, ExtensionResponse};
+use crate::host::method::{ExtensionCall, ExtensionResponse};
 use crate::host::model::{ExtensionModel, ExtensionModelEvent, ExtensionTabSnapshot};
 use crate::platform::{ExtensionPlatform, Host};
 use crate::protocol::{ApiRequest, ExtensionCallerContext};
@@ -85,7 +85,7 @@ impl Fixture {
         let entity = self
             .app
             .world_mut()
-            .spawn(ExtensionRequest {
+            .spawn(ExtensionCall {
                 extension_id: request.caller_context.extension_id().to_string(),
                 session_id: 1,
                 request: request.clone(),
@@ -696,7 +696,7 @@ fn multiple_focused_creates_in_one_update_leave_only_last_focused_window_focused
     let mut fixture = Fixture::with_default_model();
     let spawn = |app: &mut App, args: Value| {
         app.world_mut()
-            .spawn(ExtensionRequest {
+            .spawn(ExtensionCall {
                 extension_id: EXTENSION_ID.into(),
                 session_id: 1,
                 request: Fixture::request("create", args),

@@ -215,7 +215,7 @@ impl Fixture {
                 vmux_ecs::OperationBundle::try_new("fixture.catalog.prepare").unwrap(),
                 vmux_ecs::OperationRetained,
                 OperationTarget::new(read),
-                super::super::installed_launch::Request {
+                super::super::installed_launch::Preparation {
                     agent: self.agent,
                     shell: "/bin/sh".into(),
                 },
@@ -443,7 +443,7 @@ fn canceled_queued_catalog_write_retains_lease_until_drain_and_blocks_removal() 
         .spawn((
             vmux_ecs::OperationBundle::try_new("fixture.remove").unwrap(),
             vmux_ecs::OperationRetained,
-            super::super::package::RemoveRequest {
+            super::super::package::PendingRemoval {
                 store,
                 name: PackageName::parse("agent").unwrap(),
             },
@@ -504,7 +504,7 @@ fn native_package_pin_commit_reconciles_readiness_without_session_notification()
         .spawn((
             vmux_ecs::OperationBundle::try_new("fixture.pin").unwrap(),
             vmux_ecs::OperationRetained,
-            super::super::package::Request {
+            super::super::package::PendingInstall {
                 agent,
                 version: Some("1.2.3".into()),
                 store,
@@ -732,7 +732,7 @@ fn same_frame_package_removal_excludes_probe_and_catalog_launch_leases() {
             .spawn((
                 vmux_ecs::OperationBundle::try_new("fixture.remove").unwrap(),
                 vmux_ecs::OperationRetained,
-                super::super::package::RemoveRequest {
+                super::super::package::PendingRemoval {
                     store,
                     name: PackageName::parse("agent").unwrap(),
                 },
@@ -779,7 +779,7 @@ fn session_installer_consumes_package_result_without_losing_pin_notification() {
         vmux_ecs::Cwd(agents.clone()),
         vmux_ecs::ProcessAnchor(vmux_ecs::ProcessId::new()),
         vmux_ecs::session::RunState::Idle,
-        super::super::AcpInstallRequest {
+        super::super::PendingAcpInstall {
             profile: Some(fixture.profile),
             agents,
             catalog: Some(fixture.catalog),
@@ -825,7 +825,7 @@ fn session_installer_consumes_package_result_without_losing_pin_notification() {
         fixture
             .app
             .world_mut()
-            .query::<&super::super::package::Request>()
+            .query::<&super::super::package::PendingInstall>()
             .iter(fixture.app.world())
             .next()
             .is_none(),

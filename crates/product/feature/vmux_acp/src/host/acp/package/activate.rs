@@ -1,8 +1,6 @@
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
-use vmux_artifact::activation::{
-    self, Completed as ActivationComplete, Request as Activation, RestoreFailed,
-};
+use vmux_artifact::activation::{self, Activation, Completed as ActivationComplete, RestoreFailed};
 use vmux_ecs::{Operation, OperationState};
 use vmux_job::BlockingTaskFailed;
 use vmux_tool::io::{WriteFile, WriteFileOutcome};
@@ -10,9 +8,9 @@ use vmux_tool::io::{WriteFile, WriteFileOutcome};
 use super::jobs::{WriteReceipt, WriteReceiptOutcome};
 use super::{
     Activating, AgentReceipt, AgentWriting, ArtifactReceipt, BinLink, Configuring, Downloading,
-    Executables, Executing, Extracting, FileProbe, Lease, Node, NpmConfig, Plan, PreparationPhase,
-    Prepared, Publishing, Ready, ReceiptProbe, RemoveRequest, Request, RetriedRestore, Scopes,
-    Transfer, Uv,
+    Executables, Executing, Extracting, FileProbe, Lease, Node, NpmConfig, PendingInstall,
+    PendingRemoval, Plan, PreparationPhase, Prepared, Publishing, Ready, ReceiptProbe,
+    RetriedRestore, Scopes, Transfer, Uv,
 };
 use crate::host::acp::InstallState;
 
@@ -206,7 +204,7 @@ fn published(
     requests: Query<
         (
             Entity,
-            &Request,
+            &PendingInstall,
             &Plan,
             Option<&AgentReceipt>,
             &OperationState,
@@ -293,7 +291,7 @@ fn progress(
             Has<Uv>,
             Option<&Prepared>,
         ),
-        With<Request>,
+        With<PendingInstall>,
     >,
     wake: Option<Res<vmux_ecs::JobWake>>,
 ) {
@@ -347,7 +345,7 @@ fn progress(
 }
 
 fn cancel_children(
-    parents: Query<&OperationState, Or<(With<Request>, With<RemoveRequest>)>>,
+    parents: Query<&OperationState, Or<(With<PendingInstall>, With<PendingRemoval>)>>,
     mut children: Query<
         (&ChildOf, &mut OperationState),
         (
@@ -358,8 +356,8 @@ fn cancel_children(
                 With<BinLink>,
                 With<Executing>,
             )>,
-            Without<Request>,
-            Without<RemoveRequest>,
+            Without<PendingInstall>,
+            Without<PendingRemoval>,
         ),
     >,
 ) {
