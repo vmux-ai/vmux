@@ -12,9 +12,10 @@ use vmux_ecs::{PageMetadata, UiEvent};
 use vmux_feature::command::{CommandDefinition, KeyCombo, Keymap, Modifiers, ResolvedLocale};
 use vmux_i18n::Locale;
 use vmux_shortcut::{
-    ClearShortcutRequest, RebindShortcutRequest, ResetAllShortcutsRequest, ResetShortcutRequest,
-    ShortcutConflict, ShortcutOverridesDocument, ShortcutPlugin, ShortcutRebindTarget,
-    ShortcutRebindTargetRequest, ShortcutStroke, ShortcutUiState,
+    ClearShortcutRequest, GLOBAL_HOTKEY_SCOPE, GlobalHotkeyBinding, GlobalHotkeyBindings,
+    RebindShortcutRequest, ResetAllShortcutsRequest, ResetShortcutRequest, ShortcutConflict,
+    ShortcutOverridesDocument, ShortcutPlugin, ShortcutRebindTarget, ShortcutRebindTargetRequest,
+    ShortcutStroke, ShortcutUiState,
 };
 
 static NEXT_DIR_ID: AtomicU64 = AtomicU64::new(0);
@@ -557,4 +558,126 @@ fn rebind_recording_target_projects_to_ui_state_and_clears_on_commit() {
     let after = OverridesFixture::latest_state(&app, page);
     assert_eq!(after.recording_target, None);
     assert_eq!(after.customized_count, 1);
+}
+
+#[test]
+fn global_hotkey_bindings_project_live_rebinds_clears_and_cross_scope_conflicts() {
+    let (mut app, page) = OverridesFixture::app_with_page(None);
+    app.world_mut().spawn(
+        CommandDefinition::new(
+            "vmux.desktop.inspect_overlay.toggle",
+            "Toggle Inspect Overlay",
+            "Global",
+        )
+        .direct_when("Ctrl+Alt+F12", Some(GLOBAL_HOTKEY_SCOPE)),
+    );
+    app.world_mut().spawn(
+        CommandDefinition::new("git_refresh", "Refresh Repository", "Git > Files")
+            .direct_when("r", Some("page == git")),
+    );
+    app.world_mut().spawn(
+        CommandDefinition::new("vault_refresh", "Refresh Vault", "Vault")
+            .direct_when("r", Some("page == vault")),
+    );
+    app.world_mut().spawn(
+        CommandDefinition::new("global_launcher", "Global Launcher", "Global")
+            .direct_when("Alt+Space", Some(GLOBAL_HOTKEY_SCOPE)),
+    );
+    app.update();
+
+    let initial_globals = app.world().resource::<GlobalHotkeyBindings>();
+    assert_eq!(
+        initial_globals.bindings,
+        vec![
+            GlobalHotkeyBinding {
+                command_id: "global_launcher".to_string(),
+                chord: "Alt+Space".to_string(),
+            },
+            GlobalHotkeyBinding {
+                command_id: "vmux.desktop.inspect_overlay.toggle".to_string(),
+                chord: "Ctrl+Alt+F12".to_string(),
+            },
+        ]
+    );
+    let initial_state = OverridesFixture::latest_state(&app, page);
+    assert!(
+        initial_state.conflicts.is_empty(),
+        "page == git and page == vault sharing `r` must not conflict"
+    );
+
+    app.world_mut().trigger(UiEvent {
+        page,
+        payload: RebindShortcutRequest {
+            command_id: "vmux.desktop.inspect_overlay.toggle".to_string(),
+            strokes: vec![ShortcutStroke {
+                code: "Space".to_string(),
+                label: "Space".to_string(),
+                ctrl: false,
+                shift: false,
+                alt: true,
+                super_key: false,
+            }],
+            scope: Some(GLOBAL_HOTKEY_SCOPE.to_string()),
+        },
+    });
+    app.update();
+
+    let rebound_globals = app.world().resource::<GlobalHotkeyBindings>();
+    assert_eq!(
+        rebound_globals.bindings,
+        vec![
+            GlobalHotkeyBinding {
+                command_id: "global_launcher".to_string(),
+                chord: "Alt+Space".to_string(),
+            },
+            GlobalHotkeyBinding {
+                command_id: "vmux.desktop.inspect_overlay.toggle".to_string(),
+                chord: "Alt+Space".to_string(),
+            },
+        ]
+    );
+    let conflict_state = OverridesFixture::latest_state(&app, page);
+    assert!(conflict_state.conflicts.contains(&ShortcutConflict {
+        command_id: "vmux.desktop.inspect_overlay.toggle".to_string(),
+        chord: "⌥Space".to_string(),
+        scope: Some(GLOBAL_HOTKEY_SCOPE.to_string()),
+    }));
+
+    app.world_mut().trigger(UiEvent {
+        page,
+        payload: ClearShortcutRequest {
+            command_id: "vmux.desktop.inspect_overlay.toggle".to_string(),
+            scope: Some(GLOBAL_HOTKEY_SCOPE.to_string()),
+        },
+    });
+    app.update();
+    assert_eq!(
+        app.world().resource::<GlobalHotkeyBindings>().bindings,
+        vec![GlobalHotkeyBinding {
+            command_id: "global_launcher".to_string(),
+            chord: "Alt+Space".to_string(),
+        }]
+    );
+
+    app.world_mut().trigger(UiEvent {
+        page,
+        payload: ResetShortcutRequest {
+            command_id: "vmux.desktop.inspect_overlay.toggle".to_string(),
+            scope: Some(GLOBAL_HOTKEY_SCOPE.to_string()),
+        },
+    });
+    app.update();
+    assert_eq!(
+        app.world().resource::<GlobalHotkeyBindings>().bindings,
+        vec![
+            GlobalHotkeyBinding {
+                command_id: "global_launcher".to_string(),
+                chord: "Alt+Space".to_string(),
+            },
+            GlobalHotkeyBinding {
+                command_id: "vmux.desktop.inspect_overlay.toggle".to_string(),
+                chord: "Ctrl+Alt+F12".to_string(),
+            },
+        ]
+    );
 }

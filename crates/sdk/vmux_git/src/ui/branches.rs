@@ -137,6 +137,7 @@ pub(super) fn BranchesCard(
                     placeholder: translate("common-filter"),
                     onsearch: move |value| file_query.set(value),
                     onkeydown: move |event: KeyboardEvent| {
+                        event.stop_propagation();
                         if event.key() == Key::Escape {
                             event.prevent_default();
                             file_query.set(String::new());

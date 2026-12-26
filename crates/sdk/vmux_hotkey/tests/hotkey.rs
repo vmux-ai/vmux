@@ -2,9 +2,10 @@ use bevy_app::{App, PostUpdate};
 use bevy_ecs::prelude::*;
 use vmux_ecs::Active;
 use vmux_hotkey::{
-    HotkeyBackend, HotkeyChord, HotkeyHandleGuard, HotkeyId, HotkeyKey, HotkeyModifiers,
-    HotkeyPlugin, HotkeyRegistration, HotkeyRegistrationFailed, HotkeyTriggered, InjectHotkeyPress,
-    RegisterHotkeyRequest, UnregisterHotkeyRequest,
+    HotkeyBackend, HotkeyBindingSpec, HotkeyChord, HotkeyHandleGuard, HotkeyId, HotkeyKey,
+    HotkeyModifiers, HotkeyPlugin, HotkeyRegistration, HotkeyRegistrationFailed, HotkeyTriggered,
+    InjectHotkeyPress, RebindHotkeyRequest, RegisterHotkeyRequest, SyncHotkeysRequest,
+    UnregisterHotkeyRequest,
 };
 
 #[derive(Resource, Default)]
@@ -403,4 +404,164 @@ fn native_backend_handles_registration_or_reports_failure_cleanly() {
         assert_eq!(registered, 0);
         assert_eq!(failures, 1);
     }
+}
+
+#[test]
+fn rebind_updates_active_hotkey_and_preserves_old_on_conflict() {
+    let mut app = headless_app();
+    let old_chord = HotkeyChord::try_from("Alt+Space").expect("parse Alt+Space");
+    let new_chord = HotkeyChord::try_from("Ctrl+Alt+F2").expect("parse Ctrl+Alt+F2");
+    let other_chord = HotkeyChord::try_from("Ctrl+Alt+F3").expect("parse Ctrl+Alt+F3");
+
+    app.world_mut().write_message(RegisterHotkeyRequest {
+        id: HotkeyId::from("inspect_overlay"),
+        chord: old_chord,
+    });
+    app.world_mut().write_message(RegisterHotkeyRequest {
+        id: HotkeyId::from("quick_capture"),
+        chord: other_chord,
+    });
+    app.update();
+
+    app.world_mut().write_message(RebindHotkeyRequest {
+        id: HotkeyId::from("inspect_overlay"),
+        chord: other_chord,
+    });
+    app.update();
+    assert_eq!(app.world().resource::<RecordedFailures>().0.len(), 1);
+
+    app.world_mut()
+        .write_message(InjectHotkeyPress { chord: old_chord });
+    app.update();
+    assert_eq!(
+        app.world().resource::<RecordedTriggers>().0,
+        vec![HotkeyTriggered {
+            id: HotkeyId::from("inspect_overlay"),
+            chord: old_chord,
+        }]
+    );
+
+    app.world_mut().write_message(RebindHotkeyRequest {
+        id: HotkeyId::from("inspect_overlay"),
+        chord: new_chord,
+    });
+    app.update();
+    assert_eq!(app.world().resource::<RecordedFailures>().0.len(), 1);
+
+    app.world_mut().resource_mut::<RecordedTriggers>().0.clear();
+    app.world_mut()
+        .write_message(InjectHotkeyPress { chord: old_chord });
+    app.world_mut()
+        .write_message(InjectHotkeyPress { chord: new_chord });
+    app.update();
+
+    assert_eq!(
+        app.world().resource::<RecordedTriggers>().0,
+        vec![HotkeyTriggered {
+            id: HotkeyId::from("inspect_overlay"),
+            chord: new_chord,
+        }]
+    );
+}
+
+#[test]
+fn sync_hotkeys_reconciles_adds_updates_swaps_and_removals_without_churn() {
+    let mut app = headless_app();
+    let chord_a = HotkeyChord::try_from("Ctrl+Alt+F1").expect("parse Ctrl+Alt+F1");
+    let chord_b = HotkeyChord::try_from("Ctrl+Alt+F2").expect("parse Ctrl+Alt+F2");
+    let chord_c = HotkeyChord::try_from("Ctrl+Alt+F3").expect("parse Ctrl+Alt+F3");
+
+    app.world_mut().write_message(SyncHotkeysRequest {
+        bindings: vec![
+            HotkeyBindingSpec {
+                id: HotkeyId::from("global_a"),
+                chord: chord_a,
+            },
+            HotkeyBindingSpec {
+                id: HotkeyId::from("global_b"),
+                chord: chord_b,
+            },
+        ],
+    });
+    app.update();
+
+    let entity_a_initial = app
+        .world_mut()
+        .query::<(Entity, &HotkeyRegistration)>()
+        .iter(app.world())
+        .find(|(_, reg)| reg.id == HotkeyId::from("global_a"))
+        .map(|(entity, _)| entity)
+        .expect("global_a registered");
+
+    app.world_mut().write_message(SyncHotkeysRequest {
+        bindings: vec![
+            HotkeyBindingSpec {
+                id: HotkeyId::from("global_a"),
+                chord: chord_a,
+            },
+            HotkeyBindingSpec {
+                id: HotkeyId::from("global_b"),
+                chord: chord_c,
+            },
+        ],
+    });
+    app.update();
+
+    let entity_a_after = app
+        .world_mut()
+        .query::<(Entity, &HotkeyRegistration)>()
+        .iter(app.world())
+        .find(|(_, reg)| reg.id == HotkeyId::from("global_a"))
+        .map(|(entity, _)| entity)
+        .expect("global_a still registered");
+    assert_eq!(
+        entity_a_initial, entity_a_after,
+        "unchanged hotkey registration must not be churned"
+    );
+
+    app.world_mut().write_message(SyncHotkeysRequest {
+        bindings: vec![
+            HotkeyBindingSpec {
+                id: HotkeyId::from("global_a"),
+                chord: chord_c,
+            },
+            HotkeyBindingSpec {
+                id: HotkeyId::from("global_b"),
+                chord: chord_a,
+            },
+        ],
+    });
+    app.update();
+    assert!(app.world().resource::<RecordedFailures>().0.is_empty());
+
+    app.world_mut()
+        .write_message(InjectHotkeyPress { chord: chord_c });
+    app.world_mut()
+        .write_message(InjectHotkeyPress { chord: chord_a });
+    app.update();
+    assert_eq!(
+        app.world().resource::<RecordedTriggers>().0,
+        vec![
+            HotkeyTriggered {
+                id: HotkeyId::from("global_a"),
+                chord: chord_c,
+            },
+            HotkeyTriggered {
+                id: HotkeyId::from("global_b"),
+                chord: chord_a,
+            },
+        ]
+    );
+
+    app.world_mut().write_message(SyncHotkeysRequest {
+        bindings: Vec::new(),
+    });
+    app.update();
+    assert_eq!(
+        app.world_mut()
+            .query::<&HotkeyRegistration>()
+            .iter(app.world())
+            .count(),
+        0
+    );
 }

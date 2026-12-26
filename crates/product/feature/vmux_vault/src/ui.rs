@@ -11,6 +11,7 @@ use dioxus::prelude::*;
 use files_card::VaultFilesCard;
 use provider_icon::ProviderIcon;
 use recovery_card::RecoveryCard;
+use vmux_api::input::KeyContextRequest;
 use vmux_ui::components::checkbox::Checkbox;
 use vmux_ui::components::copy::CopyButton;
 use vmux_ui::components::input::{Input, InputGroup, InputSize};
@@ -19,7 +20,8 @@ use vmux_ui::components::manager::{
     ManagerSelectItem, ManagerSpinner,
 };
 use vmux_ui::components::page_address::{PageToolbar, ToolbarControl};
-use vmux_ui::hooks::{send, use_theme, use_ui_state};
+use vmux_ui::dom::DomSelection;
+use vmux_ui::hooks::{Unclaimed, send, use_key_claim, use_theme, use_ui_state};
 use vmux_ui::i18n::{TranslationValue, translate, translate_with};
 use vmux_ui::icon::{LineIcon, LineIconView};
 
@@ -30,7 +32,7 @@ mod recovery_card;
 #[cfg(feature = "host")]
 #[vmux_page::page(
     component = Page,
-    states = [vmux_api::address::PageAddressUiState, vmux_ui::theme::ThemeUiState, crate::state::VaultUiState],
+    states = [vmux_api::address::PageAddressUiState, vmux_ui::theme::ThemeUiState, crate::state::VaultUiState, vmux_api::input::KeyClaimsUiState],
     subtree,
     takes = vmux_ecs::PageMetadata
 )]
@@ -40,6 +42,12 @@ pub struct VaultPage;
 pub fn Page() -> Element {
     use_theme();
     let state = use_ui_state::<VaultUiState>().state;
+    let keys = use_key_claim(Unclaimed::Forwards, move || {
+        vec!["page == vault".to_string()]
+    });
+    use_drop(move || {
+        let _ = send(&KeyContextRequest { keys: Vec::new() });
+    });
     let mut recovery_key_copied = use_signal(|| false);
     let mut github_device_code_copied = use_signal(|| false);
 
@@ -55,41 +63,62 @@ pub fn Page() -> Element {
 
     let current = state();
     rsx! {
-        ManagerPage {
-            PageToolbar {
-                controls: vec![ToolbarControl::button(translate("common-refresh"), move |_| {
-                    let _ = send(&VaultRefreshRequest { load_repositories: false });
-                })],
-            }
-            ManagerList {
-                if current.vault.root.is_empty() {
-                    ManagerSpinner { detail: translate("common-loading") }
-                } else {
-                    if let Some(notice) = current.workflow.notice.as_ref() {
-                        div {
-                            class: if notice.success {
-                                "rounded-lg bg-success/10 px-4 py-3 text-xs text-success"
-                            } else {
-                                "rounded-lg bg-destructive/10 px-4 py-3 text-xs text-destructive"
-                            },
-                            {if notice.message_id.is_empty() {
-                                notice.message.clone()
-                            } else {
-                                translate(&notice.message_id)
-                            }}
+        div {
+            class: "h-full min-h-0 outline-none",
+            tabindex: "-1",
+            onkeydown: move |event: KeyboardEvent| {
+                let claimed = keys.command(&event).is_some();
+                keys.on_keydown(&event, |stroke| {
+                    if stroke.repeat {
+                        return true;
+                    }
+                    if stroke.mods.ctrl
+                        && !stroke.mods.alt
+                        && !stroke.mods.super_key
+                        && stroke.code == "KeyC"
+                        && DomSelection::in_document()
+                    {
+                        return true;
+                    }
+                    (stroke.mods.super_key || stroke.mods.alt) && !claimed
+                });
+            },
+            ManagerPage {
+                PageToolbar {
+                    controls: vec![ToolbarControl::button(translate("common-refresh"), move |_| {
+                        let _ = send(&VaultRefreshRequest { load_repositories: false });
+                    })],
+                }
+                ManagerList {
+                    if current.vault.root.is_empty() {
+                        ManagerSpinner { detail: translate("common-loading") }
+                    } else {
+                        if let Some(notice) = current.workflow.notice.as_ref() {
+                            div {
+                                class: if notice.success {
+                                    "rounded-lg bg-success/10 px-4 py-3 text-xs text-success"
+                                } else {
+                                    "rounded-lg bg-destructive/10 px-4 py-3 text-xs text-destructive"
+                                },
+                                {if notice.message_id.is_empty() {
+                                    notice.message.clone()
+                                } else {
+                                    translate(&notice.message_id)
+                                }}
+                            }
                         }
-                    }
-                    VaultPanel {
-                        vault: current.vault.clone(),
-                        workflow: current.workflow.clone(),
-                        github_device_code_copied,
-                        cloud_root: current.cloud_root.clone(),
-                        generated_recovery_key: current.generated_recovery_key.clone(),
-                        recovery_key_copied,
-                        recovery_upload_pending: current.recovery_upload_pending,
-                    }
-                    if current.workflow.connected {
-                        VaultFilesCard { vault: current.vault.clone() }
+                        VaultPanel {
+                            vault: current.vault.clone(),
+                            workflow: current.workflow.clone(),
+                            github_device_code_copied,
+                            cloud_root: current.cloud_root.clone(),
+                            generated_recovery_key: current.generated_recovery_key.clone(),
+                            recovery_key_copied,
+                            recovery_upload_pending: current.recovery_upload_pending,
+                        }
+                        if current.workflow.connected {
+                            VaultFilesCard { vault: current.vault.clone() }
+                        }
                     }
                 }
             }
@@ -342,6 +371,7 @@ fn VaultPanel(
                                                                     name: event.value(),
                                                                 });
                                                             },
+                                                            onkeydown: move |event: KeyboardEvent| event.stop_propagation(),
                                                         }
                                                     }
                                                 } else {
@@ -355,6 +385,7 @@ fn VaultPanel(
                                                                 name: event.value(),
                                                             });
                                                         },
+                                                        onkeydown: move |event: KeyboardEvent| event.stop_propagation(),
                                                     }
                                                 }
                                                 ManagerButton {

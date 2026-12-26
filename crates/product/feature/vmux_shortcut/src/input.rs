@@ -8,6 +8,8 @@ use vmux_feature::settings::SettingsSectionPlugin;
 use crate::overrides::ShortcutOverridesPlugin;
 use crate::settings::ShortcutSettings;
 
+pub use sync::{GLOBAL_HOTKEY_SCOPE, GlobalHotkeyBinding, GlobalHotkeyBindings};
+
 mod dispatch;
 mod sync;
 #[cfg(test)]

@@ -9,9 +9,11 @@ pub use model::{
     HotkeyModifiers, HotkeyRegistration, HotkeyRegistrationFailed, HotkeyTriggered,
     InjectHotkeyPress, RegisterHotkeyRequest, UnregisterHotkeyRequest,
 };
+pub use sync::{HotkeyBindingSpec, RebindHotkeyRequest, SyncHotkeysRequest};
 
 mod model;
 mod platform;
+mod sync;
 
 pub struct HotkeyPlugin;
 
@@ -27,12 +29,15 @@ impl Plugin for HotkeyPlugin {
             .configure_sets(
                 Update,
                 (
+                    HotkeySet::Reconcile,
                     HotkeySet::Unregister,
                     HotkeySet::Register,
+                    HotkeySet::Rebind,
                     HotkeySet::Dispatch,
                 )
                     .chain(),
             )
+            .add_plugins(sync::HotkeySyncPlugin)
             .add_systems(
                 Update,
                 unregister
@@ -57,13 +62,15 @@ impl Plugin for HotkeyPlugin {
 
 #[derive(SystemSet, Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum HotkeySet {
+    Reconcile,
     Unregister,
     Register,
+    Rebind,
     Dispatch,
 }
 
 #[derive(Resource, Default)]
-struct HotkeySequence(u32);
+pub(crate) struct HotkeySequence(pub(crate) u32);
 
 fn unregister(
     mut commands: Commands,
