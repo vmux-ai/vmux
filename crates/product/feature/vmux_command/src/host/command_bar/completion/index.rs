@@ -15,11 +15,7 @@ impl Plugin for IndexPlugin {
     fn build(&self, app: &mut App) {
         app.add_systems(Startup, spawn).add_systems(
             Update,
-            (
-                sync_roots,
-                ApplyDeferred,
-                poll_walks.run_if(any_with_component::<RootWalkTask>),
-            )
+            (sync_roots, ApplyDeferred, poll_walks)
                 .chain()
                 .in_set(CompletionPhase::Walks),
         );
@@ -82,7 +78,7 @@ fn sync_roots(
 }
 
 fn poll_walks(
-    mut tasks: Query<(Entity, &mut RootWalkTask)>,
+    mut tasks: Populated<(Entity, &mut RootWalkTask)>,
     mut index: Single<&mut CompletionIndex>,
     clock: Option<Res<vmux_ecs::time::Clock>>,
     wake: Option<Res<JobWake>>,

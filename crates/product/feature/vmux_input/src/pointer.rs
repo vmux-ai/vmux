@@ -51,7 +51,7 @@ impl Plugin for PointerPlugin {
 }
 
 fn initialize(
-    windows: Query<Entity, (With<Window>, Without<PointerState>)>,
+    windows: Populated<Entity, (With<Window>, Without<PointerState>)>,
     mut commands: Commands,
 ) {
     for entity in &windows {
@@ -64,13 +64,10 @@ fn initialize(
 }
 
 fn receive(
-    inboxes: Query<&PointerInbox>,
+    If(inbox): If<Single<&PointerInbox>>,
     mut windows: Query<(Entity, &mut PointerCapture), With<PointerState>>,
     mut writer: MessageWriter<PointerInput>,
 ) {
-    let Ok(inbox) = inboxes.single() else {
-        return;
-    };
     for (_, mut capture) in &mut windows {
         capture.consumed.clear();
         capture.suppressed.clear();
@@ -91,12 +88,9 @@ fn translate(
     mut cursors: MessageReader<CursorMoved>,
     mut buttons: MessageReader<MouseButtonInput>,
     windows: Query<(Entity, &Window, &PointerState)>,
-    inboxes: Query<&PointerInbox>,
+    If(inbox): If<Single<&PointerInbox>>,
     mut writer: MessageWriter<PointerInput>,
 ) {
-    let Ok(inbox) = inboxes.single() else {
-        return;
-    };
     let mut samples = Vec::<PointerInput>::new();
     for event in cursors.read() {
         if inbox.0.uses_native(event.window) {
@@ -166,7 +160,7 @@ fn translate(
 }
 
 fn translate_focus(
-    mut focus: MessageReader<WindowFocused>,
+    mut focus: PopulatedMessageReader<WindowFocused>,
     mut writer: MessageWriter<PointerInput>,
 ) {
     for event in focus.read() {
@@ -213,10 +207,7 @@ fn apply(
     }
 }
 
-fn publish(inboxes: Query<&PointerInbox>, windows: Query<(Entity, &Window, &PointerState)>) {
-    let Ok(inbox) = inboxes.single() else {
-        return;
-    };
+fn publish(If(inbox): If<Single<&PointerInbox>>, windows: Query<(Entity, &Window, &PointerState)>) {
     let mut origins = Vec::new();
     for (entity, native_window) in Host::native_windows(&windows) {
         if let Ok((_, _, pointer)) = windows.get(entity) {

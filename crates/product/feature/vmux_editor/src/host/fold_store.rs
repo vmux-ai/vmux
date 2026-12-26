@@ -64,8 +64,8 @@ fn bind(
 }
 
 fn attach(
-    roots: Query<(&Root, &Scope), With<ActiveProfile>>,
-    views: Query<(
+    If(root): If<Single<(&Root, &Scope), With<ActiveProfile>>>,
+    views: Populated<(
         Entity,
         &FileView,
         Ref<crate::edit::buffer::TextBuffer>,
@@ -73,9 +73,7 @@ fn attach(
     )>,
     mut commands: Commands,
 ) {
-    let Ok((path, scope)) = roots.single() else {
-        return;
-    };
+    let (path, scope) = root.into_inner();
     if path.0 != scope.0.path {
         return;
     }
@@ -101,7 +99,7 @@ fn attach(
 }
 
 fn forward(
-    views: Query<(Entity, &FileView, EditReadOnly, &Binding), With<FoldsDirty>>,
+    views: Populated<(Entity, &FileView, EditReadOnly, &Binding), With<FoldsDirty>>,
     roots: Query<(&Root, &Scope, Option<&Loaded>, &State)>,
     mut updates: MessageWriter<UpdateRequest>,
     mut retries: MessageWriter<RetryRequest>,
@@ -146,7 +144,7 @@ fn forward(
 fn project(
     roots: Query<(&Root, &Scope, Option<&Loaded>)>,
     records: Query<(&FileId, &Collapsed, &Revision, &ChildOf), With<Record>>,
-    mut views: Query<(Entity, &FileView, Edit, &mut Binding, Has<FoldsDirty>)>,
+    mut views: Populated<(Entity, &FileView, Edit, &mut Binding, Has<FoldsDirty>)>,
     mut commands: Commands,
 ) {
     for (entity, file, mut editor, mut binding, dirty) in &mut views {
@@ -207,7 +205,7 @@ fn project(
     }
 }
 
-fn report(roots: Query<(&Root, &State), Changed<State>>) {
+fn report(roots: Populated<(&Root, &State), Changed<State>>) {
     for (root, state) in &roots {
         if let Some(error) = state.error.as_deref() {
             tracing::warn!(path = %root.0.display(), "fold store failed: {error}");

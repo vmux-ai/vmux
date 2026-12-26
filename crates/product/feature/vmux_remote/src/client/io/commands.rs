@@ -4,7 +4,7 @@ use bevy_app::{App, Plugin as BevyPlugin, PreUpdate};
 use bevy_ecs::component::Component;
 use bevy_ecs::entity::Entity;
 use bevy_ecs::schedule::IntoScheduleConfigs;
-use bevy_ecs::system::{Commands, Query, Res};
+use bevy_ecs::system::{Commands, Populated, Res};
 use tokio::task::JoinHandle;
 use vmux_api::protocol::{
     AgentAttachment, AgentSelectModel, AgentSetEffort, ApprovalDecision, SharedMessage,
@@ -112,7 +112,7 @@ pub(crate) struct SetRemoteEffortReceipt(pub(crate) Result<(), ApiError>);
 struct SetRemoteEffortTask(JoinHandle<Result<(), ApiError>>);
 
 fn submit_send_prompt(
-    jobs: Query<(Entity, &SendPromptJob)>,
+    jobs: Populated<(Entity, &SendPromptJob)>,
     runtime: Res<TokioRuntime>,
     wake: Option<Res<JobWake>>,
     mut commands: Commands,
@@ -136,7 +136,10 @@ fn submit_send_prompt(
     }
 }
 
-fn collect_send_prompt(mut tasks: Query<(Entity, &mut SendPromptTask)>, mut commands: Commands) {
+fn collect_send_prompt(
+    mut tasks: Populated<(Entity, &mut SendPromptTask)>,
+    mut commands: Commands,
+) {
     for (entity, mut task) in &mut tasks {
         let result = match StreamHandle::poll_task(&mut task.0) {
             Poll::Ready(Some(value)) => value,
@@ -158,7 +161,7 @@ fn collect_send_prompt(mut tasks: Query<(Entity, &mut SendPromptTask)>, mut comm
 }
 
 fn submit_cancel_chat(
-    jobs: Query<(Entity, &CancelChatJob)>,
+    jobs: Populated<(Entity, &CancelChatJob)>,
     runtime: Res<TokioRuntime>,
     wake: Option<Res<JobWake>>,
     mut commands: Commands,
@@ -178,7 +181,10 @@ fn submit_cancel_chat(
     }
 }
 
-fn collect_cancel_chat(mut tasks: Query<(Entity, &mut CancelChatTask)>, mut commands: Commands) {
+fn collect_cancel_chat(
+    mut tasks: Populated<(Entity, &mut CancelChatTask)>,
+    mut commands: Commands,
+) {
     for (entity, mut task) in &mut tasks {
         let result = match StreamHandle::poll_task(&mut task.0) {
             Poll::Ready(Some(value)) => value,
@@ -200,7 +206,7 @@ fn collect_cancel_chat(mut tasks: Query<(Entity, &mut CancelChatTask)>, mut comm
 }
 
 fn submit_approve_call(
-    jobs: Query<(Entity, &ApproveCallJob)>,
+    jobs: Populated<(Entity, &ApproveCallJob)>,
     runtime: Res<TokioRuntime>,
     wake: Option<Res<JobWake>>,
     mut commands: Commands,
@@ -222,7 +228,10 @@ fn submit_approve_call(
     }
 }
 
-fn collect_approve_call(mut tasks: Query<(Entity, &mut ApproveCallTask)>, mut commands: Commands) {
+fn collect_approve_call(
+    mut tasks: Populated<(Entity, &mut ApproveCallTask)>,
+    mut commands: Commands,
+) {
     for (entity, mut task) in &mut tasks {
         let result = match StreamHandle::poll_task(&mut task.0) {
             Poll::Ready(Some(value)) => value,
@@ -244,7 +253,7 @@ fn collect_approve_call(mut tasks: Query<(Entity, &mut ApproveCallTask)>, mut co
 }
 
 fn submit_select_model(
-    jobs: Query<(Entity, &SelectRemoteModelJob)>,
+    jobs: Populated<(Entity, &SelectRemoteModelJob)>,
     runtime: Res<TokioRuntime>,
     wake: Option<Res<JobWake>>,
     mut commands: Commands,
@@ -268,7 +277,7 @@ fn submit_select_model(
 }
 
 fn collect_select_model(
-    mut tasks: Query<(Entity, &mut SelectRemoteModelTask)>,
+    mut tasks: Populated<(Entity, &mut SelectRemoteModelTask)>,
     mut commands: Commands,
 ) {
     for (entity, mut task) in &mut tasks {
@@ -292,7 +301,7 @@ fn collect_select_model(
 }
 
 fn submit_set_effort(
-    jobs: Query<(Entity, &SetRemoteEffortJob)>,
+    jobs: Populated<(Entity, &SetRemoteEffortJob)>,
     runtime: Res<TokioRuntime>,
     wake: Option<Res<JobWake>>,
     mut commands: Commands,
@@ -316,7 +325,7 @@ fn submit_set_effort(
 }
 
 fn collect_set_effort(
-    mut tasks: Query<(Entity, &mut SetRemoteEffortTask)>,
+    mut tasks: Populated<(Entity, &mut SetRemoteEffortTask)>,
     mut commands: Commands,
 ) {
     for (entity, mut task) in &mut tasks {

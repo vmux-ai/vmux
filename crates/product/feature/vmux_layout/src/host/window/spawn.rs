@@ -43,7 +43,7 @@ impl Plugin for LayoutSpawnPlugin {
 pub(crate) struct TabLayoutSpawnSet;
 
 fn spawn(
-    mut reader: MessageReader<TabLayoutSpawnRequest>,
+    mut reader: PopulatedMessageReader<TabLayoutSpawnRequest>,
     mut page_open_requests: MessageWriter<PageOpenRequest>,
     spaces: Query<&EffectiveStartupUrl, With<Space>>,
     active_tabs: Query<(Entity, &ChildOf), (With<Tab>, With<Active>)>,

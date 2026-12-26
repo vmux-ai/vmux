@@ -3,7 +3,7 @@ use bevy_ecs::entity::Entity;
 use bevy_ecs::message::MessageWriter;
 use bevy_ecs::query::With;
 use bevy_ecs::schedule::IntoScheduleConfigs;
-use bevy_ecs::system::{Commands, Query, Res};
+use bevy_ecs::system::{Commands, If, Populated, Query, Res, Single};
 use vmux_ecs::time::Clock;
 use vmux_ecs::{OperationBundle, OperationError, OperationRetained, OperationState};
 
@@ -41,23 +41,23 @@ impl BevyPlugin for ConnectionSyncPlugin {
 }
 
 fn schedule_refresh(
-    sources: Query<
-        (
-            Entity,
-            &AuthStage,
-            &SourceEpoch,
-            Option<&RefreshDeadline>,
-            &ActiveConnectionHandle,
-        ),
-        With<ConnectionSource>,
+    If(source): If<
+        Single<
+            (
+                Entity,
+                &AuthStage,
+                &SourceEpoch,
+                Option<&RefreshDeadline>,
+                &ActiveConnectionHandle,
+            ),
+            With<ConnectionSource>,
+        >,
     >,
     refreshes: Query<&CatalogRefreshOp, With<OperationRetained>>,
     clock: Res<Clock>,
     mut commands: Commands,
 ) {
-    let Ok((source, auth, epoch, deadline, active_handle)) = sources.single() else {
-        return;
-    };
+    let (source, auth, epoch, deadline, active_handle) = source.into_inner();
     if *auth != AuthStage::Paired || deadline.is_some_and(|deadline| clock.now() < deadline.at) {
         return;
     }
@@ -84,7 +84,7 @@ fn schedule_refresh(
 }
 
 fn adopt_refresh_sessions(
-    mut ops: Query<(Entity, &CatalogRefreshOp, &ReadSessionsReceipt)>,
+    mut ops: Populated<(Entity, &CatalogRefreshOp, &ReadSessionsReceipt)>,
     mut sources: Query<
         (
             &SourceEpoch,
@@ -156,7 +156,7 @@ fn adopt_refresh_sessions(
 }
 
 fn adopt_agents(
-    mut ops: Query<(Entity, &CatalogAgentsOp, &ReadAgentsReceipt)>,
+    mut ops: Populated<(Entity, &CatalogAgentsOp, &ReadAgentsReceipt)>,
     sources: Query<&SourceEpoch, With<ConnectionSource>>,
     mut reconcile: MessageWriter<ReconcileAgents>,
     mut commands: Commands,
@@ -188,7 +188,7 @@ fn adopt_agents(
 }
 
 fn adopt_upgraded_credential(
-    mut ops: Query<(Entity, &CredentialUpgradeOp, &ReadUpgradedCredentialReceipt)>,
+    mut ops: Populated<(Entity, &CredentialUpgradeOp, &ReadUpgradedCredentialReceipt)>,
     sources: Query<(&SourceEpoch, &CredentialsPath), With<ConnectionSource>>,
     mut commands: Commands,
 ) {
@@ -226,7 +226,7 @@ fn adopt_upgraded_credential(
 }
 
 fn adopt_persisted_credentials(
-    mut ops: Query<(Entity, &CredentialPersistOp, &PersistCredentialsReceipt)>,
+    mut ops: Populated<(Entity, &CredentialPersistOp, &PersistCredentialsReceipt)>,
     mut sources: Query<
         (
             &SourceEpoch,
@@ -268,7 +268,7 @@ fn adopt_persisted_credentials(
 }
 
 fn adopt_removed_credentials(
-    mut ops: Query<(Entity, &CredentialRemoveOp, &RemoveCredentialsReceipt)>,
+    mut ops: Populated<(Entity, &CredentialRemoveOp, &RemoveCredentialsReceipt)>,
     mut sources: Query<
         (
             &SourceEpoch,

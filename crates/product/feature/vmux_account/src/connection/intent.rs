@@ -19,24 +19,14 @@ impl bevy_app::Plugin for IntentPlugin {
     fn build(&self, app: &mut App) {
         app.add_systems(
             Update,
-            (
-                cancel.run_if(on_message::<CancelConnectRequest>),
-                disconnect.run_if(on_message::<DisconnectRequest>),
-                connect.run_if(on_message::<ConnectRequest>),
-            )
-                .chain()
-                .in_set(Flow::Intent),
+            (cancel, disconnect, connect).chain().in_set(Flow::Intent),
         )
         .add_systems(
             Update,
-            complete
-                .after(Set::Reply)
-                .before(Set::Publish)
-                .run_if(on_message::<MutationCompleted>)
-                .run_if(
-                    any_with_component::<PendingBinding>
-                        .or_else(any_with_component::<PendingDisconnect>),
-                ),
+            complete.after(Set::Reply).before(Set::Publish).run_if(
+                any_with_component::<PendingBinding>
+                    .or_else(any_with_component::<PendingDisconnect>),
+            ),
         );
     }
 }
@@ -45,7 +35,7 @@ impl bevy_app::Plugin for IntentPlugin {
 struct PendingDisconnect(Uuid);
 
 fn cancel(
-    mut requests: MessageReader<CancelConnectRequest>,
+    mut requests: PopulatedMessageReader<CancelConnectRequest>,
     catalog: Catalog,
     connections: Query<
         (Entity, &ChildOf, &vmux_ecs::Uuid),
@@ -69,7 +59,7 @@ fn cancel(
 }
 
 fn connect(
-    mut requests: MessageReader<ConnectRequest>,
+    mut requests: PopulatedMessageReader<ConnectRequest>,
     catalog: Catalog,
     roots: Query<
         (&Server, &Location),
@@ -144,7 +134,7 @@ fn connect(
 }
 
 fn disconnect(
-    mut requests: MessageReader<DisconnectRequest>,
+    mut requests: PopulatedMessageReader<DisconnectRequest>,
     catalog: Catalog,
     connections: Query<(Entity, &ChildOf), With<Connection>>,
     mut links: MessageWriter<LinkRequest>,
@@ -177,7 +167,7 @@ fn disconnect(
 }
 
 fn complete(
-    mut results: MessageReader<MutationCompleted>,
+    mut results: PopulatedMessageReader<MutationCompleted>,
     connections: Query<
         (
             Entity,

@@ -1,8 +1,8 @@
 use bevy::input::ButtonState;
 use bevy::input::keyboard::KeyboardInput;
 use bevy::prelude::{
-    App, Entity, IntoScheduleConfigs, Last, MessageReader, MessageWriter, Plugin, PreUpdate, Query,
-    Res, ResMut, Resource, Update, With,
+    App, Entity, IntoScheduleConfigs, Last, MessageWriter, Plugin, PopulatedMessageReader,
+    PreUpdate, Query, Res, ResMut, Resource, Update, With,
 };
 use vmux_api::input::KeyModifiers;
 use vmux_ecs::UnixMillis;
@@ -80,7 +80,7 @@ struct WindowsKeyboardBridge {
 
 fn bridge(
     mut state: ResMut<WindowsKeyboardBridge>,
-    mut raw_keys: MessageReader<KeyboardInput>,
+    mut raw_keys: PopulatedMessageReader<KeyboardInput>,
     clock: Option<Res<Clock>>,
     mut presses: MessageWriter<KeyboardPress>,
 ) {
@@ -147,7 +147,10 @@ fn retire(mut state: ResMut<WindowsKeyboardBridge>, streams: Query<Entity, With<
     }
 }
 
-fn apply(mut state: ResMut<WindowsKeyboardBridge>, mut effects: MessageReader<KeyboardEffect>) {
+fn apply(
+    mut state: ResMut<WindowsKeyboardBridge>,
+    mut effects: PopulatedMessageReader<KeyboardEffect>,
+) {
     for effect in effects.read() {
         if let Some(index) = state
             .pending
@@ -164,7 +167,7 @@ fn apply(mut state: ResMut<WindowsKeyboardBridge>, mut effects: MessageReader<Ke
 
 fn publish(
     mut state: ResMut<WindowsKeyboardBridge>,
-    mut hints: MessageReader<KeyboardSuppression>,
+    mut hints: PopulatedMessageReader<KeyboardSuppression>,
 ) {
     for hint in hints.read() {
         state.hint = Some(hint.clone());

@@ -55,7 +55,7 @@ impl Plugin for QueriesPlugin {
 }
 
 fn route_snapshot(
-    mut queries: MessageReader<ToolQueryMessage<AgentBrowserSnapshot>>,
+    mut queries: PopulatedMessageReader<ToolQueryMessage<AgentBrowserSnapshot>>,
     mut snapshots: MessageWriter<BrowserSnapshotRequest>,
     mut activate: MessageWriter<ActivatePane>,
     browse: AgentBrowserResolve,
@@ -84,7 +84,7 @@ fn route_snapshot(
 }
 
 fn route_page_read(
-    mut queries: MessageReader<ToolQueryMessage<AgentBrowserReadPage>>,
+    mut queries: PopulatedMessageReader<ToolQueryMessage<AgentBrowserReadPage>>,
     mut page_reads: MessageWriter<crate::page_read::PageReadRequest>,
     mut activate: MessageWriter<ActivatePane>,
     browse: AgentBrowserResolve,
@@ -113,7 +113,7 @@ fn route_page_read(
 }
 
 fn route_scroll(
-    mut queries: MessageReader<ToolQueryMessage<AgentBrowserScroll>>,
+    mut queries: PopulatedMessageReader<ToolQueryMessage<AgentBrowserScroll>>,
     mut scrolls: MessageWriter<BrowserScrollRequest>,
     mut activate: MessageWriter<ActivatePane>,
     browse: AgentBrowserResolve,
@@ -144,7 +144,7 @@ fn route_scroll(
 }
 
 fn route_click(
-    mut queries: MessageReader<ToolQueryMessage<AgentBrowserClick>>,
+    mut queries: PopulatedMessageReader<ToolQueryMessage<AgentBrowserClick>>,
     mut clicks: MessageWriter<BrowserClickRequest>,
     mut activate: MessageWriter<ActivatePane>,
     browse: AgentBrowserResolve,
@@ -173,7 +173,7 @@ fn route_click(
 }
 
 fn route_fill(
-    mut queries: MessageReader<ToolQueryMessage<AgentBrowserFill>>,
+    mut queries: PopulatedMessageReader<ToolQueryMessage<AgentBrowserFill>>,
     mut fills: MessageWriter<BrowserFillRequest>,
     mut activate: MessageWriter<ActivatePane>,
     browse: AgentBrowserResolve,
@@ -204,7 +204,7 @@ fn route_fill(
 }
 
 fn route_press_key(
-    mut queries: MessageReader<ToolQueryMessage<AgentBrowserPressKey>>,
+    mut queries: PopulatedMessageReader<ToolQueryMessage<AgentBrowserPressKey>>,
     mut press_keys: MessageWriter<BrowserPressKeyRequest>,
     mut activate: MessageWriter<ActivatePane>,
     browse: AgentBrowserResolve,
@@ -234,7 +234,7 @@ fn route_press_key(
 }
 
 fn route_hover(
-    mut queries: MessageReader<ToolQueryMessage<AgentBrowserHover>>,
+    mut queries: PopulatedMessageReader<ToolQueryMessage<AgentBrowserHover>>,
     mut hovers: MessageWriter<BrowserHoverRequest>,
     mut activate: MessageWriter<ActivatePane>,
     browse: AgentBrowserResolve,
@@ -263,7 +263,7 @@ fn route_hover(
 }
 
 fn route_select(
-    mut queries: MessageReader<ToolQueryMessage<AgentBrowserSelect>>,
+    mut queries: PopulatedMessageReader<ToolQueryMessage<AgentBrowserSelect>>,
     mut selects: MessageWriter<BrowserSelectRequest>,
     mut activate: MessageWriter<ActivatePane>,
     browse: AgentBrowserResolve,
@@ -293,7 +293,7 @@ fn route_select(
 }
 
 fn route_wait_for(
-    mut queries: MessageReader<ToolQueryMessage<AgentBrowserWaitFor>>,
+    mut queries: PopulatedMessageReader<ToolQueryMessage<AgentBrowserWaitFor>>,
     mut waits: MessageWriter<BrowserWaitForRequest>,
     mut activate: MessageWriter<ActivatePane>,
     browse: AgentBrowserResolve,
@@ -323,7 +323,7 @@ fn route_wait_for(
 }
 
 fn route_console_messages(
-    mut queries: MessageReader<ToolQueryMessage<AgentBrowserConsoleMessages>>,
+    mut queries: PopulatedMessageReader<ToolQueryMessage<AgentBrowserConsoleMessages>>,
     mut console: MessageWriter<BrowserConsoleMessagesRequest>,
     mut activate: MessageWriter<ActivatePane>,
     browse: AgentBrowserResolve,
@@ -353,7 +353,7 @@ fn route_console_messages(
 }
 
 fn answer_working_directory(
-    mut requests: MessageReader<ToolQueryMessage<AgentWorkingDirectory>>,
+    mut requests: PopulatedMessageReader<ToolQueryMessage<AgentWorkingDirectory>>,
     browse: AgentBrowserResolve,
     targets: vmux_layout::target::LayoutTargets,
     projects: Projects,
@@ -403,7 +403,7 @@ fn answer_working_directory(
 }
 
 fn forward_snapshot_responses(
-    mut responses: MessageReader<BrowserSnapshotResponse>,
+    mut responses: PopulatedMessageReader<BrowserSnapshotResponse>,
     mut service_requests: MessageWriter<ServiceRequest>,
 ) {
     for response in responses.read() {
@@ -423,7 +423,7 @@ fn forward_snapshot_responses(
 }
 
 fn forward_scroll_responses(
-    mut responses: MessageReader<BrowserScrollResponse>,
+    mut responses: PopulatedMessageReader<BrowserScrollResponse>,
     mut service_requests: MessageWriter<ServiceRequest>,
 ) {
     for response in responses.read() {
@@ -443,7 +443,7 @@ fn forward_scroll_responses(
 }
 
 fn forward_interact_responses(
-    mut responses: MessageReader<BrowserInteractResponse>,
+    mut responses: PopulatedMessageReader<BrowserInteractResponse>,
     mut service_requests: MessageWriter<ServiceRequest>,
 ) {
     for response in responses.read() {
@@ -463,7 +463,7 @@ fn forward_interact_responses(
 }
 
 fn forward_wait_for_responses(
-    mut responses: MessageReader<BrowserWaitForResponse>,
+    mut responses: PopulatedMessageReader<BrowserWaitForResponse>,
     mut service_requests: MessageWriter<ServiceRequest>,
 ) {
     for response in responses.read() {
@@ -483,7 +483,7 @@ fn forward_wait_for_responses(
 }
 
 fn forward_console_responses(
-    mut responses: MessageReader<BrowserConsoleMessagesResponse>,
+    mut responses: PopulatedMessageReader<BrowserConsoleMessagesResponse>,
     mut service_requests: MessageWriter<ServiceRequest>,
 ) {
     for response in responses.read() {
@@ -503,7 +503,7 @@ fn forward_console_responses(
 }
 
 fn forward_snapshots(
-    mut responses: MessageReader<BrowserNavigationSnapshotResponse>,
+    mut responses: PopulatedMessageReader<BrowserNavigationSnapshotResponse>,
     mut service_requests: MessageWriter<ServiceRequest>,
 ) {
     for response in responses.read() {

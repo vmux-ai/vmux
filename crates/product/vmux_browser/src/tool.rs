@@ -1,6 +1,6 @@
 use bevy_app::prelude::{App, Plugin, Startup, Update};
 use bevy_ecs::prelude::{
-    Added, Commands, Component, Entity, IntoScheduleConfigs, Name, Query, Res, Resource,
+    Added, Commands, Component, Entity, IntoScheduleConfigs, Name, Populated, Res, Resource,
 };
 use serde::Deserialize;
 use vmux_api::browser::AgentOpenBrowser;
@@ -162,7 +162,7 @@ struct BrowserHistorySearchTool {
 
 fn navigate(
     mut commands: Commands,
-    requests: Query<(Entity, &BrowserNavigateTool), AddedTool<BrowserNavigateTool>>,
+    requests: Populated<(Entity, &BrowserNavigateTool), AddedTool<BrowserNavigateTool>>,
 ) {
     for (entity, args) in &requests {
         let trimmed = args.url.trim();
@@ -187,7 +187,7 @@ fn navigate(
 
 fn go_back(
     mut commands: Commands,
-    requests: Query<(Entity, &BrowserGoBackTool), AddedTool<BrowserGoBackTool>>,
+    requests: Populated<(Entity, &BrowserGoBackTool), AddedTool<BrowserGoBackTool>>,
 ) {
     for (entity, args) in &requests {
         commands
@@ -207,7 +207,7 @@ fn go_back(
 
 fn go_forward(
     mut commands: Commands,
-    requests: Query<(Entity, &BrowserGoForwardTool), AddedTool<BrowserGoForwardTool>>,
+    requests: Populated<(Entity, &BrowserGoForwardTool), AddedTool<BrowserGoForwardTool>>,
 ) {
     for (entity, args) in &requests {
         commands
@@ -227,7 +227,7 @@ fn go_forward(
 
 fn history_search(
     mut commands: Commands,
-    requests: Query<(Entity, &BrowserHistorySearchTool), AddedTool<BrowserHistorySearchTool>>,
+    requests: Populated<(Entity, &BrowserHistorySearchTool), AddedTool<BrowserHistorySearchTool>>,
 ) {
     for (entity, args) in &requests {
         let command = if args.query.trim().is_empty() {
@@ -243,7 +243,7 @@ fn history_search(
 }
 
 fn route_open(
-    invocations: Query<(Entity, &CliInvocation, &BrowserOpen), Added<BrowserOpen>>,
+    invocations: Populated<(Entity, &CliInvocation, &BrowserOpen), Added<BrowserOpen>>,
     mut commands: Commands,
 ) {
     for (entity, invocation, command) in &invocations {
@@ -294,7 +294,10 @@ fn route_open(
     }
 }
 
-fn format_open(requests: Query<(Entity, &CliToolCall), CompletedCliTool>, mut commands: Commands) {
+fn format_open(
+    requests: Populated<(Entity, &CliToolCall), CompletedCliTool>,
+    mut commands: Commands,
+) {
     for (entity, request) in &requests {
         if request.command != "browser.open" {
             continue;

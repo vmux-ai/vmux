@@ -63,7 +63,7 @@ struct Win32WindowMetrics {
 }
 
 fn initialize_metrics(
-    windows: Query<Entity, (With<Window>, Without<Win32WindowMetrics>)>,
+    windows: Populated<Entity, (With<Window>, Without<Win32WindowMetrics>)>,
     mut commands: Commands,
 ) {
     for window in &windows {
@@ -76,7 +76,7 @@ fn initialize_metrics(
 fn sync_metrics(
     _non_send: NonSendMarker,
     focused_window: vmux_layout::window::FocusedWindow,
-    mut windows: Query<(Entity, &mut Win32WindowMetrics), With<Window>>,
+    mut windows: Populated<(Entity, &mut Win32WindowMetrics), With<Window>>,
 ) {
     let host_hwnd = unsafe { GetActiveWindow() };
     if host_hwnd.is_null() || unsafe { IsWindow(host_hwnd) == 0 } {
@@ -113,7 +113,7 @@ fn sync_metrics(
 }
 
 fn sync_wheel_metrics(
-    mut wheels: MessageReader<MouseWheel>,
+    mut wheels: PopulatedMessageReader<MouseWheel>,
     mut state: Single<&mut WindowsPresentationState>,
 ) {
     let _surface = state.policy.surface;

@@ -73,7 +73,10 @@ type ReadyNote = (
     With<FileInitialMetaSent>,
 );
 
-fn send(pending: Query<Entity, (ReadyNote, With<FileView>, With<Editor>)>, mut commands: Commands) {
+fn send(
+    pending: Populated<Entity, (ReadyNote, With<FileView>, With<Editor>)>,
+    mut commands: Commands,
+) {
     for entity in &pending {
         commands.trigger(RenderRequest::new(entity));
     }
@@ -332,23 +335,17 @@ fn commit_property(
     commands.entity(entity).remove::<NoteSent>();
 }
 
-fn clear_editing(files: Query<Entity, Changed<FileView>>, mut commands: Commands) {
+fn clear_editing(files: Populated<Entity, Changed<FileView>>, mut commands: Commands) {
     for entity in &files {
         commands.entity(entity).remove::<NoteEditing>();
     }
 }
 
 fn mark_notes_on_knowledge_change(
-    vaults: Query<Ref<vmux_ecs::knowledge::LiveKnowledgeVault>>,
-    files: Query<Entity, With<FileView>>,
+    _vaults: Populated<(), Changed<vmux_ecs::knowledge::LiveKnowledgeVault>>,
+    files: Populated<Entity, With<FileView>>,
     mut commands: Commands,
 ) {
-    let Some(vault) = vaults.iter().next() else {
-        return;
-    };
-    if !vault.is_changed() {
-        return;
-    }
     for entity in &files {
         commands.entity(entity).remove::<NoteSent>();
     }

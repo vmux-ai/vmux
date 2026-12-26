@@ -74,11 +74,7 @@ impl bevy_app::Plugin for TransportPlugin {
         .add_message::<CloseRequest>()
         .add_systems(
             Update,
-            (
-                submit_open.run_if(any_with_component::<Open>),
-                submit_round_trip.run_if(any_with_component::<RoundTrip>),
-            )
-                .in_set(JobSet::Submit),
+            (submit_open, submit_round_trip).in_set(JobSet::Submit),
         );
     }
 }
@@ -132,7 +128,7 @@ pub(super) struct RoundTripOwner(pub(super) Option<Entity>);
 pub(super) struct RoundTripOutcome(pub(super) Option<Result<Response, String>>);
 
 fn submit_open(
-    pending: Query<
+    pending: Populated<
         (Entity, &Open, Option<&ChildOf>, &OperationState),
         (With<Operation>, Without<BlockingTaskRunning<OpenOutcome>>),
     >,
@@ -191,7 +187,7 @@ fn submit_open(
 }
 
 fn submit_round_trip(
-    pending: Query<
+    pending: Populated<
         (Entity, &RoundTrip, Option<&ChildOf>, &OperationState),
         (
             With<Operation>,

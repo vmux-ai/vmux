@@ -25,12 +25,11 @@ impl bevy_app::Plugin for StagePlugin {
                 validate_scope,
                 validate_name,
                 select,
-                prepare_binding.run_if(any_with_component::<Selected>),
-                prepare.run_if(any_with_component::<Selected>),
+                prepare_binding,
+                prepare,
             )
                 .chain()
-                .in_set(Set::Prepare)
-                .run_if(any_with_component::<Operation>),
+                .in_set(Set::Prepare),
         );
     }
 }
@@ -70,7 +69,7 @@ type PendingFilter = (
 type AvailableRootFilter = (With<Root>, With<Ready>, Without<Writing>, Without<Error>);
 
 fn validate_scope(
-    pending: Query<PendingData, PendingFilter>,
+    pending: Populated<PendingData, PendingFilter>,
     catalog: Catalog,
     #[cfg(feature = "profile-sync")] context: crate::sync_runtime::Context,
     mut replies: MessageWriter<MutationCompleted>,
@@ -118,7 +117,7 @@ fn validate_scope(
 }
 
 fn validate_name(
-    pending: Query<PendingData, PendingFilter>,
+    pending: Populated<PendingData, PendingFilter>,
     catalog: Catalog,
     consent: Query<&SyncEnabled, With<Profile>>,
     mut replies: MessageWriter<MutationCompleted>,
@@ -160,7 +159,7 @@ fn validate_name(
 }
 
 fn select(
-    pending: Query<PendingData, PendingFilter>,
+    pending: Populated<PendingData, PendingFilter>,
     reserved: Query<&ChildOf, With<Selected>>,
     catalog: Catalog,
     available: Query<(), AvailableRootFilter>,
@@ -227,7 +226,7 @@ fn select(
 }
 
 fn prepare_binding(
-    pending: Query<PendingData, PendingFilter>,
+    pending: Populated<PendingData, (PendingFilter, With<Selected>)>,
     catalog: Catalog,
     available: Query<(), AvailableRootFilter>,
     revisions: Query<&Revision, With<Account>>,
@@ -276,7 +275,7 @@ fn prepare_binding(
 }
 
 fn prepare(
-    pending: Query<PendingData, PendingFilter>,
+    pending: Populated<PendingData, (PendingFilter, With<Selected>)>,
     catalog: Catalog,
     available: Query<(), AvailableRootFilter>,
     mut replies: MessageWriter<MutationCompleted>,

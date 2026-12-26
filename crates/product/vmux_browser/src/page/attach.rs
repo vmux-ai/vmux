@@ -90,14 +90,17 @@ impl From<&ErrorPageAttachment> for ErrorPageData {
     }
 }
 
-fn queue_cef_requests(mut reader: MessageReader<CefPageAttachRequest>, mut commands: Commands) {
+fn queue_cef_requests(
+    mut reader: PopulatedMessageReader<CefPageAttachRequest>,
+    mut commands: Commands,
+) {
     for request in reader.read() {
         commands.spawn(CefPageAttachment::from(request));
     }
 }
 
 fn classify_unclaimed(
-    tasks: Query<
+    tasks: Populated<
         (
             Entity,
             &PageOpenTask,
@@ -153,7 +156,7 @@ fn classify_unclaimed(
 }
 
 fn spawn_cef(
-    attachments: Query<(Entity, &CefPageAttachment, Option<&PageOpenTask>)>,
+    attachments: Populated<(Entity, &CefPageAttachment, Option<&PageOpenTask>)>,
     stacks: Query<(), (With<Stack>, Without<vmux_layout::presentation::Retiring>)>,
     stack_metadata: Query<&PageMetadata, With<Stack>>,
     children: Query<&Children>,
@@ -227,7 +230,7 @@ fn spawn_cef(
 }
 
 fn spawn_error(
-    attachments: Query<(Entity, &ErrorPageAttachment, Option<&PageOpenTask>)>,
+    attachments: Populated<(Entity, &ErrorPageAttachment, Option<&PageOpenTask>)>,
     stacks: Query<(), (With<Stack>, Without<vmux_layout::presentation::Retiring>)>,
     stack_metadata: Query<&PageMetadata, With<Stack>>,
     children: Query<&Children>,

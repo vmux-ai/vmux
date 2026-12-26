@@ -31,7 +31,7 @@ impl Plugin for OverlayStatePlugin {
 struct OverlayLayerCounter(u32);
 
 fn open(
-    mut requests: MessageReader<OpenOverlay>,
+    mut requests: PopulatedMessageReader<OpenOverlay>,
     mut counter: ResMut<OverlayLayerCounter>,
     mut overlays: Query<(&mut OverlayOpen, Option<&mut OverlayLayer>), With<Overlay>>,
     mut commands: Commands,
@@ -59,7 +59,7 @@ fn open(
 }
 
 fn close(
-    mut requests: MessageReader<CloseOverlay>,
+    mut requests: PopulatedMessageReader<CloseOverlay>,
     mut overlays: Query<
         (
             &mut OverlayOpen,
@@ -95,7 +95,7 @@ fn close(
 }
 
 fn dismiss_top(
-    mut requests: MessageReader<DismissTopOverlay>,
+    mut requests: PopulatedMessageReader<DismissTopOverlay>,
     mut overlays: Query<
         (
             Entity,
@@ -139,7 +139,7 @@ fn dismiss_top(
 }
 
 fn dismiss_outside(
-    mut requests: MessageReader<DismissOutsideOverlay>,
+    mut requests: PopulatedMessageReader<DismissOutsideOverlay>,
     mut overlays: Query<
         (
             Entity,
@@ -192,7 +192,7 @@ fn dismiss_outside(
 }
 
 fn move_surface(
-    mut requests: MessageReader<MoveOverlay>,
+    mut requests: PopulatedMessageReader<MoveOverlay>,
     mut overlays: Query<&mut OverlayPlacement, With<Overlay>>,
 ) {
     for request in requests.read() {
@@ -203,7 +203,7 @@ fn move_surface(
 }
 
 fn resize_surface(
-    mut requests: MessageReader<ResizeOverlay>,
+    mut requests: PopulatedMessageReader<ResizeOverlay>,
     mut overlays: Query<&mut OverlaySize, With<Overlay>>,
 ) {
     for request in requests.read() {

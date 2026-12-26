@@ -95,16 +95,14 @@ fn clear_on_pane_removal(
 }
 
 fn restore_on_commit(
-    mut committed: MessageReader<LayoutRestoreCommitted>,
+    mut committed: PopulatedMessageReader<LayoutRestoreCommitted>,
     zoomed: Query<(Entity, &Zoomed)>,
     panes: Query<(), LeafPane>,
     children: Query<&Children>,
     mut visibility: ZoomVisibility,
     mut commands: Commands,
 ) {
-    if committed.read().count() == 0 {
-        return;
-    }
+    committed.clear();
     for (tab, zoom) in &zoomed {
         if !panes.contains(zoom.leaf) {
             commands.entity(tab).remove::<Zoomed>();
@@ -141,7 +139,7 @@ fn restore_on_commit(
 }
 
 fn sync_visibility(
-    zoomed: Query<(Entity, &Zoomed), Added<Zoomed>>,
+    zoomed: Populated<(Entity, &Zoomed), Added<Zoomed>>,
     transitions: Query<(), With<PaneZoomTransition>>,
     mut visibility: ZoomVisibility,
 ) {
@@ -155,7 +153,7 @@ fn sync_visibility(
 
 fn animate(
     clock: Res<Clock>,
-    mut transitions: Query<(Entity, &mut PaneZoomTransition)>,
+    mut transitions: Populated<(Entity, &mut PaneZoomTransition)>,
     mut nodes: Query<&mut Node>,
     mut commands: Commands,
 ) {

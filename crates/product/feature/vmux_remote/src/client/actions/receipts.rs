@@ -3,7 +3,7 @@ use bevy_ecs::entity::Entity;
 use bevy_ecs::message::MessageWriter;
 use bevy_ecs::query::With;
 use bevy_ecs::schedule::IntoScheduleConfigs;
-use bevy_ecs::system::{Commands, Query, Res};
+use bevy_ecs::system::{Commands, If, Populated, Query, Res, Single};
 use vmux_api::session::{RemoteEvent, RemoteStatus, SessionId};
 use vmux_ecs::session::remote::{Models, Reported};
 use vmux_ecs::time::{Clock, Deadline, DeadlinePlugin};
@@ -39,7 +39,7 @@ impl BevyPlugin for ActionsReceiptsPlugin {
 }
 
 fn adopt_prompt_send(
-    ops: Query<(Entity, &PromptSendOp, &SendPromptReceipt)>,
+    ops: Populated<(Entity, &PromptSendOp, &SendPromptReceipt)>,
     roots: Query<&SessionGeneration, With<MobileRoot>>,
     sources: Query<&SourceEpoch, With<ConnectionSource>>,
     mut reported: MessageWriter<Reported>,
@@ -185,18 +185,20 @@ fn adopt_simple(
 }
 
 fn poll_models(
-    mut roots: Query<
-        (
-            &SessionGeneration,
-            Option<&SelectedSession>,
-            &mut ModelPollState,
-            Option<&Deadline<ModelPoll>>,
-        ),
-        With<MobileRoot>,
+    If(root): If<
+        Single<
+            (
+                &SessionGeneration,
+                &SelectedSession,
+                &mut ModelPollState,
+                Option<&Deadline<ModelPoll>>,
+            ),
+            With<MobileRoot>,
+        >,
     >,
     sessions: Query<&SessionId, With<RemoteSessionItem>>,
-    sources: Query<ActiveConnectionSource, With<ConnectionSource>>,
-    interests: Query<&MountInterest>,
+    If(source): If<Single<ActiveConnectionSource, With<ConnectionSource>>>,
+    interests: Populated<&MountInterest>,
     clock: Res<Clock>,
     mut commands: Commands,
 ) {
@@ -206,12 +208,7 @@ fn poll_models(
     if !has_chat_interest {
         return;
     }
-    let Ok((generation, selected, mut poll, deadline)) = roots.single_mut() else {
-        return;
-    };
-    let Some(selected) = selected else {
-        return;
-    };
+    let (generation, selected, mut poll, deadline) = root.into_inner();
     let Ok(session_id) = sessions.get(selected.0) else {
         return;
     };
@@ -221,9 +218,6 @@ fn poll_models(
     if deadline.is_some_and(|deadline| clock.now() < deadline.at) {
         return;
     }
-    let Ok(source) = sources.single() else {
-        return;
-    };
     let Some(handle) = source.handle.0.clone() else {
         return;
     };
@@ -247,7 +241,7 @@ fn poll_models(
 }
 
 fn adopt_models(
-    ops: Query<(Entity, &ModelsReadOp, &ReadModelsReceipt)>,
+    ops: Populated<(Entity, &ModelsReadOp, &ReadModelsReceipt)>,
     mut roots: Query<(Entity, &SessionGeneration, &mut ModelPollState), With<MobileRoot>>,
     sources: Query<&SourceEpoch, With<ConnectionSource>>,
     clock: Res<Clock>,

@@ -4,10 +4,10 @@ use std::rc::Rc;
 
 use bevy_app::{App, Plugin as BevyPlugin, PluginsState};
 use bevy_ecs::component::Component;
-use bevy_ecs::message::{Message, MessageReader};
+use bevy_ecs::message::{Message, PopulatedMessageReader};
 use bevy_ecs::name::Name;
 use bevy_ecs::schedule::ScheduleLabel;
-use bevy_ecs::system::Query;
+use bevy_ecs::system::{If, Single};
 use bevy_window::AppLifecycle;
 use vmux_api::page::UiStateEmit;
 use vmux_ui::hooks::transport::BytesListener;
@@ -182,12 +182,9 @@ struct PendingUiEmits(Vec<UiStateEmit>);
 struct CollectUiStateEmits;
 
 fn collect_ui_state(
-    mut emitted: MessageReader<UiStateEmit>,
-    mut pending: Query<&mut PendingUiEmits>,
+    mut emitted: PopulatedMessageReader<UiStateEmit>,
+    If(mut pending): If<Single<&mut PendingUiEmits>>,
 ) {
-    let Ok(mut pending) = pending.single_mut() else {
-        return;
-    };
     for emit in emitted.read() {
         pending.0.push(UiStateEmit {
             id: emit.id.clone(),
@@ -298,6 +295,7 @@ mod tests {
 
     use super::*;
     use bevy_app::{AppExit, Update};
+    use bevy_ecs::message::MessageReader;
     use bevy_ecs::resource::Resource;
     use bevy_ecs::system::ResMut;
 

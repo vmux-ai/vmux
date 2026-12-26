@@ -1,5 +1,5 @@
 use super::*;
-use bevy::prelude::{MinimalPlugins, ResMut, Resource, resource_exists};
+use bevy::prelude::{MessageReader, MinimalPlugins, ResMut, Resource, resource_exists};
 use bevy::window::WindowResolution;
 
 struct PlacementFixture {

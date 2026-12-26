@@ -40,7 +40,7 @@ struct PendingReply {
 }
 
 fn runtimes(
-    mut responses: MessageReader<InspectRuntimesResponse>,
+    mut responses: PopulatedMessageReader<InspectRuntimesResponse>,
     pending: Query<PendingReply>,
     mut service_requests: MessageWriter<ServiceRequest>,
     mut commands: Commands,
@@ -61,7 +61,7 @@ fn runtimes(
 }
 
 fn graph(
-    mut responses: MessageReader<InspectGraphResponse>,
+    mut responses: PopulatedMessageReader<InspectGraphResponse>,
     pending: Query<PendingReply>,
     mut service_requests: MessageWriter<ServiceRequest>,
     mut commands: Commands,
@@ -82,7 +82,7 @@ fn graph(
 }
 
 fn world(
-    mut responses: MessageReader<InspectWorldResponse>,
+    mut responses: PopulatedMessageReader<InspectWorldResponse>,
     pending: Query<PendingReply>,
     mut service_requests: MessageWriter<ServiceRequest>,
     mut commands: Commands,
@@ -103,7 +103,7 @@ fn world(
 }
 
 fn entity(
-    mut responses: MessageReader<InspectEntityResponse>,
+    mut responses: PopulatedMessageReader<InspectEntityResponse>,
     pending: Query<PendingReply>,
     mut service_requests: MessageWriter<ServiceRequest>,
     mut commands: Commands,
@@ -128,7 +128,7 @@ fn entity(
 }
 
 fn resource(
-    mut responses: MessageReader<InspectResourceResponse>,
+    mut responses: PopulatedMessageReader<InspectResourceResponse>,
     pending: Query<PendingReply>,
     mut service_requests: MessageWriter<ServiceRequest>,
     mut commands: Commands,
@@ -153,7 +153,7 @@ fn resource(
 }
 
 fn snapshot_capture(
-    mut responses: MessageReader<InspectSnapshotCaptured>,
+    mut responses: PopulatedMessageReader<InspectSnapshotCaptured>,
     pending: Query<PendingReply>,
     mut service_requests: MessageWriter<ServiceRequest>,
     mut commands: Commands,
@@ -178,7 +178,7 @@ fn snapshot_capture(
 }
 
 fn snapshot_list(
-    mut responses: MessageReader<InspectSnapshotsListed>,
+    mut responses: PopulatedMessageReader<InspectSnapshotsListed>,
     pending: Query<PendingReply>,
     mut service_requests: MessageWriter<ServiceRequest>,
     mut commands: Commands,
@@ -199,7 +199,7 @@ fn snapshot_list(
 }
 
 fn diff(
-    mut responses: MessageReader<InspectDiffPrepared>,
+    mut responses: PopulatedMessageReader<InspectDiffPrepared>,
     pending: Query<PendingReply>,
     mut service_requests: MessageWriter<ServiceRequest>,
     mut commands: Commands,
@@ -227,7 +227,7 @@ fn diff(
 }
 
 fn trace(
-    mut responses: MessageReader<InspectTraceQueryResponse>,
+    mut responses: PopulatedMessageReader<InspectTraceQueryResponse>,
     pending: Query<PendingReply>,
     mut service_requests: MessageWriter<ServiceRequest>,
     mut commands: Commands,

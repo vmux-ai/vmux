@@ -33,24 +33,18 @@ impl Plugin for RemoteDomainPlugin {
 }
 
 fn define(
-    providers: Query<Entity, With<ReleaseProvider>>,
-    scopes: Query<Entity, With<InstallationScope>>,
-    sources: Query<(Entity, &FeatureManifest), With<FeatureManifestOwner<crate::Feature>>>,
+    If(provider): If<Single<Entity, With<ReleaseProvider>>>,
+    If(scope): If<Single<Entity, With<InstallationScope>>>,
+    If(source): If<Single<(Entity, &FeatureManifest), With<FeatureManifestOwner<crate::Feature>>>>,
     existing: Query<(), With<Live>>,
     mut commands: Commands,
 ) {
     if !existing.is_empty() {
         return;
     }
-    let Ok(provider) = providers.single() else {
-        return;
-    };
-    let Ok(scope) = scopes.single() else {
-        return;
-    };
-    let Ok((source, manifest)) = sources.single() else {
-        return;
-    };
+    let provider = *provider;
+    let scope = *scope;
+    let (source, manifest) = source.into_inner();
     let (index, declaration) = manifest
         .flags
         .iter()
@@ -65,7 +59,7 @@ fn define(
 }
 
 fn publish(
-    values: Query<
+    values: Populated<
         (
             Entity,
             Option<&Decision<Value>>,

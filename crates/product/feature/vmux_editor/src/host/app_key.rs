@@ -3,7 +3,7 @@ use bevy_app::prelude::*;
 use bevy_app::prelude::{App, Plugin};
 use bevy_ecs::prelude::*;
 use bevy_ecs::prelude::{
-    Children, Commands, Entity, Message, MessageReader, MessageWriter, On, Query, With,
+    Children, Commands, Entity, Message, MessageWriter, On, PopulatedMessageReader, Query, With,
 };
 use vmux_api::command_bar::{CommandBarPick, CommandBarPicker, PickRequest};
 use vmux_ecs::event::{
@@ -115,7 +115,7 @@ struct FileStatusPicked {
 }
 
 fn open_bound_status_picker(
-    mut requests: MessageReader<OpenStatusPickerRequest>,
+    mut requests: PopulatedMessageReader<OpenStatusPickerRequest>,
     locales: Query<&ResolvedLocale>,
     mut open: MessageWriter<CommandBarOpenRequest>,
 ) {
@@ -294,7 +294,7 @@ fn pick_status(
 }
 
 fn apply_status_picks(
-    mut picked: MessageReader<FileStatusPicked>,
+    mut picked: PopulatedMessageReader<FileStatusPicked>,
     children: Query<&Children>,
     editors: Query<(), With<FileView>>,
     shapes: Query<EditReadOnly>,

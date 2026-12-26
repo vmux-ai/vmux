@@ -244,12 +244,10 @@ fn hard_reload(
 }
 
 fn dismiss_popups(
-    mut requests: MessageReader<vmux_ecs::overlay::PopupDismissRequest>,
+    mut requests: PopulatedMessageReader<vmux_ecs::overlay::PopupDismissRequest>,
     views: NonSend<WryWebViews>,
 ) {
-    if requests.read().count() == 0 {
-        return;
-    }
+    requests.clear();
     for surface in views.active.values() {
         let _ = surface
             .raw
@@ -296,13 +294,10 @@ fn drain_dirty_renders(
 }
 
 fn render(
-    mut dirty: MessageReader<PageRenderDirty>,
-    views: Option<NonSend<WryWebViews>>,
+    mut dirty: PopulatedMessageReader<PageRenderDirty>,
+    If(views): If<NonSend<WryWebViews>>,
     ready_spares: Query<(), (With<vmux_layout::warm_page::WarmPageSpare>, With<PageReady>)>,
 ) {
-    let Some(views) = views else {
-        return;
-    };
     for event in dirty.read() {
         let Some(surface) = views.active.get(&event.0) else {
             continue;
@@ -315,7 +310,7 @@ fn render(
 }
 
 fn focus(
-    mut requested: MessageReader<ResponderRequested>,
+    mut requested: PopulatedMessageReader<ResponderRequested>,
     attempts: Query<&FocusAttempt>,
     views: Option<NonSend<WryWebViews>>,
     mut completed: MessageWriter<ResponderCompleted>,
@@ -337,7 +332,7 @@ fn focus(
 
 fn forward_host_emit(
     host_emit: On<BinHostEmitEvent>,
-    views: Option<NonSend<WryWebViews>>,
+    If(views): If<NonSend<WryWebViews>>,
     hosted: Query<&HostedSurface>,
     authority: Query<(
         &BinIpcSurfaceGeneration,
@@ -347,9 +342,6 @@ fn forward_host_emit(
     permissions: Query<&UiEventPermissions>,
     blocked: Query<(), With<vmux_layout::hosted_page::SurfaceBlocked>>,
 ) {
-    let Some(views) = views else {
-        return;
-    };
     let Ok(page) = hosted.get(host_emit.webview()) else {
         return;
     };
@@ -403,12 +395,9 @@ fn sync_appearance(
 }
 
 fn sync_scale(
-    views: Option<NonSend<WryWebViews>>,
-    zoom: Query<(Entity, &ZoomLevel), Changed<ZoomLevel>>,
+    If(views): If<NonSend<WryWebViews>>,
+    zoom: Populated<(Entity, &ZoomLevel), Changed<ZoomLevel>>,
 ) {
-    let Some(views) = views else {
-        return;
-    };
     for (entity, level) in zoom.iter() {
         let scale = 1.2f64.powf(level.0);
         if let Some(surface) = views.active.get(&entity) {

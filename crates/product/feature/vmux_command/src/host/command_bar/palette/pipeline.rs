@@ -34,8 +34,7 @@ impl Plugin for PalettePipelinePlugin {
                 project.in_set(PaletteProjection),
                 publish,
             )
-                .chain()
-                .run_if(any_with_component::<PaletteSnapshot>),
+                .chain(),
         );
     }
 }
@@ -63,12 +62,15 @@ pub(super) struct PaletteContributionRows {
 pub(super) struct ProjectionBuilds(pub(super) u32);
 
 fn query(
-    mut palettes: Query<(
-        Entity,
-        &PaletteOpen,
-        &PaletteDraftInput,
-        &mut PublishedQuery,
-    )>,
+    mut palettes: Populated<
+        (
+            Entity,
+            &PaletteOpen,
+            &PaletteDraftInput,
+            &mut PublishedQuery,
+        ),
+        With<PaletteSnapshot>,
+    >,
     mut commands: Commands,
 ) {
     for (target, opened, input, mut published) in &mut palettes {
@@ -102,7 +104,7 @@ fn query(
 }
 
 fn queue_results(
-    mut palettes: Query<(&PaletteOpen, &mut PaletteDraftInput)>,
+    mut palettes: Populated<(&PaletteOpen, &mut PaletteDraftInput), With<PaletteSnapshot>>,
     clock: Option<Res<Clock>>,
 ) {
     let now = clock
@@ -117,7 +119,7 @@ fn queue_results(
 }
 
 fn rows(
-    mut palettes: Query<(
+    mut palettes: Populated<(
         &PaletteOpen,
         &PaletteDraftInput,
         &PaletteSnapshot,
@@ -139,7 +141,7 @@ fn rows(
 }
 
 fn match_contributions(
-    mut palettes: Query<(
+    mut palettes: Populated<(
         Entity,
         &PaletteOpen,
         &PaletteDraftInput,
@@ -239,7 +241,7 @@ fn match_contributions(
 }
 
 fn project(
-    mut palettes: Query<(
+    mut palettes: Populated<(
         &PaletteOpen,
         &mut PaletteDraftInput,
         Option<&PaletteMenuCursor>,
@@ -351,7 +353,7 @@ fn project(
 }
 
 fn publish(
-    snapshots: Query<(Entity, &PaletteSnapshot), Changed<PaletteSnapshot>>,
+    snapshots: Populated<(Entity, &PaletteSnapshot), Changed<PaletteSnapshot>>,
     mut commands: Commands,
 ) {
     for (target, snapshot) in &snapshots {

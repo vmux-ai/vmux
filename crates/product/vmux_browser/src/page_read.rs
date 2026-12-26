@@ -90,7 +90,7 @@ impl TryFrom<&str> for PageReadRequestId {
 }
 
 fn start(
-    mut reader: MessageReader<PageReadRequest>,
+    mut reader: PopulatedMessageReader<PageReadRequest>,
     targets: PageInteractionTargets,
     revisions: Query<&PageDocRevision>,
     clock: Option<Res<Clock>>,
@@ -179,7 +179,7 @@ impl PageReadResponder<'_, '_> {
 }
 
 fn step(
-    mut reader: MessageReader<PageSnapshotCompleted>,
+    mut reader: PopulatedMessageReader<PageSnapshotCompleted>,
     mut operations: Query<(Entity, &mut PageReadOperation)>,
     revisions: Query<&PageDocRevision>,
     clock: Option<Res<Clock>>,
@@ -310,7 +310,7 @@ fn on_timeout(
 }
 
 fn cancel_missing(
-    operations: Query<(Entity, &PageReadOperation)>,
+    operations: Populated<(Entity, &PageReadOperation)>,
     browsers: Query<(), With<Browser>>,
     mut service_requests: MessageWriter<ServiceRequest>,
     mut commands: Commands,

@@ -103,7 +103,7 @@ impl ResizeGrip {
 }
 
 fn publish_masks(
-    mut windows: Query<(Entity, &Window, &mut ResizeGripMasks)>,
+    mut windows: Populated<(Entity, &Window, &mut ResizeGripMasks)>,
     tabs: Query<
         (
             Entity,
@@ -186,12 +186,9 @@ fn publish_masks(
 }
 
 fn sync_split_gaps(
-    settings: Query<Ref<LayoutSettings>>,
-    mut splits: Query<(Ref<PaneSplit>, &mut Node), With<Pane>>,
+    If(settings): If<Single<Ref<LayoutSettings>>>,
+    mut splits: Populated<(Ref<PaneSplit>, &mut Node), With<Pane>>,
 ) {
-    let Ok(settings) = settings.single() else {
-        return;
-    };
     let settings_changed = settings.is_changed();
     let gap = settings.pane.gap;
     for (split, mut node) in &mut splits {

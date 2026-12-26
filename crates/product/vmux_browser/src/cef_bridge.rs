@@ -1,7 +1,7 @@
 use bevy::app::{App, Last, Plugin, PostUpdate, Update};
 use bevy::ecs::prelude::{
-    Add, Commands, Entity, EntityEvent, Has, IntoScheduleConfigs, MessageWriter, NonSend, On,
-    Query, Remove, Res, SystemSet, With, World,
+    Add, Commands, Entity, EntityEvent, Has, If, IntoScheduleConfigs, MessageWriter, NonSend, On,
+    Populated, Query, Remove, Res, SystemSet, With, World,
 };
 use bevy::ecs::schedule::ApplyDeferred;
 use bevy_cef::prelude::{
@@ -57,12 +57,9 @@ impl Plugin for CefUiBridgePlugin {
 }
 
 fn forward_inbound(
-    buffer: Option<Res<BinIpcEventRawBuffer>>,
+    If(buffer): If<Res<BinIpcEventRawBuffer>>,
     mut raw_events: MessageWriter<UiReceiveRaw>,
 ) {
-    let Some(buffer) = buffer else {
-        return;
-    };
     for event in &buffer.0 {
         let (Some(generation), Some(navigation_revision), Some(ipc_epoch)) = (
             event.surface_generation,
@@ -104,19 +101,13 @@ fn forward_page_activated(trigger: On<PageActivated>, mut commands: Commands) {
 
 fn forward_emit(
     trigger: On<UiEmitEvent>,
-    browsers: Option<NonSend<Browsers>>,
+    If(browsers): If<NonSend<Browsers>>,
     cef_targets: Query<(), With<BinIpcSurfaceGeneration>>,
     mut commands: Commands,
 ) {
     let event = trigger.event();
     let target = event.target;
-    if !cef_targets.contains(target) {
-        return;
-    }
-    let Some(browsers) = browsers else {
-        return;
-    };
-    if !browsers.can_emit_to(&target) {
+    if !cef_targets.contains(target) || !browsers.can_emit_to(&target) {
         return;
     }
     let bin_event = match (event.payload.typed(), event.payload.encoder()) {
@@ -147,7 +138,7 @@ fn forward_emit(
 }
 
 fn sync_authority(
-    targets: Query<(
+    targets: Populated<(
         Entity,
         &BinIpcSurfaceGeneration,
         &BinIpcNavigationRevision,

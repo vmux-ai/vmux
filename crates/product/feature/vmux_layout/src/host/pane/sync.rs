@@ -23,13 +23,13 @@ impl Plugin for SynchronizePanesPlugin {
 pub struct ToggleSynchronizePanesRequest;
 
 fn toggle(
-    mut requests: MessageReader<ToggleSynchronizePanesRequest>,
+    mut requests: PopulatedMessageReader<ToggleSynchronizePanesRequest>,
     active_tab: ActiveTabParam,
     synced: Query<(), With<SynchronizePanes>>,
     mut commands: Commands,
 ) {
     let count = requests.read().count();
-    if count == 0 || count.is_multiple_of(2) {
+    if count.is_multiple_of(2) {
         return;
     }
     let Some(tab) = active_tab.get() else {

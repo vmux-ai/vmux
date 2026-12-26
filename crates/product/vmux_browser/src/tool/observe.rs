@@ -1,5 +1,5 @@
 use bevy_app::prelude::{App, Plugin, Update};
-use bevy_ecs::prelude::{Added, Commands, Component, Entity, IntoScheduleConfigs, Query};
+use bevy_ecs::prelude::{Added, Commands, Component, Entity, IntoScheduleConfigs, Populated};
 use serde::Deserialize;
 use vmux_api::protocol::{AgentPayload, AgentRequest};
 use vmux_ecs::{ProcessAnchor, ToolCallSet};
@@ -133,7 +133,7 @@ struct BrowserEvaluateTool {
 
 fn snapshot(
     mut commands: Commands,
-    requests: Query<
+    requests: Populated<
         (Entity, Option<&ProcessAnchor>, &BrowserSnapshotTool),
         Added<BrowserSnapshotTool>,
     >,
@@ -157,7 +157,7 @@ fn snapshot(
 
 fn read_page(
     mut commands: Commands,
-    requests: Query<
+    requests: Populated<
         (Entity, Option<&ProcessAnchor>, &BrowserReadPageTool),
         Added<BrowserReadPageTool>,
     >,
@@ -182,7 +182,7 @@ fn read_page(
 
 fn wait_for(
     mut commands: Commands,
-    requests: Query<
+    requests: Populated<
         (Entity, Option<&ProcessAnchor>, &BrowserWaitForTool),
         Added<BrowserWaitForTool>,
     >,
@@ -210,7 +210,7 @@ fn wait_for(
 
 fn console_messages(
     mut commands: Commands,
-    requests: Query<
+    requests: Populated<
         (Entity, Option<&ProcessAnchor>, &BrowserConsoleMessagesTool),
         Added<BrowserConsoleMessagesTool>,
     >,
@@ -238,7 +238,7 @@ fn console_messages(
 
 fn network_requests(
     mut commands: Commands,
-    requests: Query<
+    requests: Populated<
         (Entity, Option<&ProcessAnchor>, &BrowserNetworkRequestsTool),
         Added<BrowserNetworkRequestsTool>,
     >,
@@ -267,7 +267,7 @@ fn network_requests(
 
 fn evaluate(
     mut commands: Commands,
-    requests: Query<
+    requests: Populated<
         (Entity, Option<&ProcessAnchor>, &BrowserEvaluateTool),
         Added<BrowserEvaluateTool>,
     >,

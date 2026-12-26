@@ -64,7 +64,10 @@ struct OpenFileTool {
 fn open_file(
     mut commands: Commands,
     executor: ToolExecutor,
-    requests: Query<(Entity, &Name, Option<&ProcessAnchor>, &OpenFileTool), Added<OpenFileTool>>,
+    requests: Populated<
+        (Entity, &Name, Option<&ProcessAnchor>, &OpenFileTool),
+        Added<OpenFileTool>,
+    >,
     protocol_requests: Query<&ToolExecutionContext>,
 ) {
     for (entity, name, anchor, args) in &requests {

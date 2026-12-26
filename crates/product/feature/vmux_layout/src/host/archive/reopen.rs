@@ -103,7 +103,7 @@ impl ReopenLayout<'_, '_> {
 }
 
 fn start(
-    mut reader: MessageReader<ReopenClosedPage>,
+    mut reader: PopulatedMessageReader<ReopenClosedPage>,
     archived: Query<
         (Entity, &CreatedAt, &topology::Origin),
         (
@@ -115,9 +115,7 @@ fn start(
     layout: ReopenLayout,
     mut commands: Commands,
 ) {
-    if reader.read().count() == 0 {
-        return;
-    }
+    reader.clear();
     let candidate = archived
         .iter()
         .max_by_key(|(root, closed_at, _)| (closed_at.0, root.to_bits()))
@@ -165,7 +163,11 @@ fn start(
     });
 }
 
-fn finish(pending: Query<(Entity, &PendingReopen)>, layout: ReopenLayout, mut commands: Commands) {
+fn finish(
+    pending: Populated<(Entity, &PendingReopen)>,
+    layout: ReopenLayout,
+    mut commands: Commands,
+) {
     for (entity, reopen) in &pending {
         commands.entity(entity).despawn();
         if reopen.handled.load(Ordering::Acquire) {

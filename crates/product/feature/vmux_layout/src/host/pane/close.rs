@@ -179,7 +179,7 @@ impl PaneCollapser<'_, '_> {
 }
 
 fn request(
-    mut reader: MessageReader<CloseRequest>,
+    mut reader: PopulatedMessageReader<CloseRequest>,
     active_tab: ActiveTabParam,
     focus: LayoutFocus,
     guard: PaneCloseGuard,
@@ -210,7 +210,7 @@ fn request(
 }
 
 fn close(
-    mut requests: MessageReader<PaneCloseRequest>,
+    mut requests: PopulatedMessageReader<PaneCloseRequest>,
     mut collapser: PaneCollapser,
     pane_times: Query<(Entity, &LastActivatedAt), With<Pane>>,
     child_of: Query<&ChildOf>,
@@ -300,7 +300,7 @@ fn close(
 }
 
 fn poll_dialogs(
-    dialogs: Query<(
+    dialogs: Populated<(
         Entity,
         &CloseDialogOperation,
         Option<&MessageDialogOutcome>,
@@ -325,7 +325,7 @@ fn poll_dialogs(
 }
 
 fn process_force_closes(
-    pending: Query<Entity, (With<ForcePaneClose>, With<Pane>)>,
+    pending: Populated<Entity, (With<ForcePaneClose>, With<Pane>)>,
     mut results: MessageWriter<CloseDialogResult>,
     mut commands: Commands,
 ) {
@@ -339,7 +339,7 @@ fn process_force_closes(
 }
 
 fn apply_dialog_results(
-    mut results: MessageReader<CloseDialogResult>,
+    mut results: PopulatedMessageReader<CloseDialogResult>,
     panes: Query<(), With<Pane>>,
     mut close_requests: MessageWriter<PaneCloseRequest>,
 ) {

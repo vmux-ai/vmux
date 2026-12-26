@@ -138,7 +138,7 @@ struct BookmarkUiProjection(BookmarkUiState);
 
 fn project_remote(
     source: Query<&vmux_api::remote::UiRemote>,
-    layouts: Query<(Entity, Option<&RemoteProjection>), With<LayoutCef>>,
+    layouts: Populated<(Entity, Option<&RemoteProjection>), With<LayoutCef>>,
     mut commands: Commands,
 ) {
     let value = source.single().cloned().unwrap_or_default();
@@ -153,7 +153,7 @@ fn project_remote(
 }
 
 fn publish_remote(
-    values: Query<(Entity, &RemoteProjection), Changed<RemoteProjection>>,
+    values: Populated<(Entity, &RemoteProjection), Changed<RemoteProjection>>,
     mut commands: Commands,
 ) {
     for (entity, value) in &values {
@@ -164,7 +164,7 @@ fn publish_remote(
 }
 
 fn publish_bookmark_edit(
-    values: Query<
+    values: Populated<
         (Entity, &BookmarkEditProjection),
         (Changed<BookmarkEditProjection>, With<LayoutCef>),
     >,
@@ -461,7 +461,7 @@ impl ActiveWorkspaceProject {
 }
 
 fn project_bookmark_ui(
-    layouts: Query<
+    layouts: Populated<
         (
             Entity,
             Option<&BookmarkProjection>,
@@ -492,7 +492,7 @@ fn project_bookmark_ui(
 }
 
 fn publish_bookmark_ui(
-    projections: Query<(Entity, &BookmarkUiProjection), Changed<BookmarkUiProjection>>,
+    projections: Populated<(Entity, &BookmarkUiProjection), Changed<BookmarkUiProjection>>,
     mut commands: Commands,
 ) {
     for (entity, projection) in &projections {

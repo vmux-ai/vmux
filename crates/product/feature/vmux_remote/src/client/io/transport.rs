@@ -4,7 +4,7 @@ use bevy_app::{App, Plugin as BevyPlugin, PreUpdate};
 use bevy_ecs::component::Component;
 use bevy_ecs::entity::Entity;
 use bevy_ecs::schedule::IntoScheduleConfigs;
-use bevy_ecs::system::{Commands, Query, Res};
+use bevy_ecs::system::{Commands, Populated, Res};
 use tokio::task::JoinHandle;
 use vmux_ecs::{JobWake, OperationRetained, OperationState, TokioRuntime};
 
@@ -73,7 +73,7 @@ pub(crate) struct ResetConnectionReceipt;
 struct ResetConnectionTask(JoinHandle<()>);
 
 fn submit_open_connection(
-    jobs: Query<(Entity, &OpenConnectionJob)>,
+    jobs: Populated<(Entity, &OpenConnectionJob)>,
     runtime: Res<TokioRuntime>,
     wake: Option<Res<JobWake>>,
     mut commands: Commands,
@@ -92,7 +92,7 @@ fn submit_open_connection(
 }
 
 fn collect_open_connection(
-    mut tasks: Query<(Entity, &mut OpenConnectionTask)>,
+    mut tasks: Populated<(Entity, &mut OpenConnectionTask)>,
     mut commands: Commands,
 ) {
     for (entity, mut task) in &mut tasks {
@@ -116,7 +116,7 @@ fn collect_open_connection(
 }
 
 fn submit_close_connection(
-    jobs: Query<(Entity, &CloseConnectionJob)>,
+    jobs: Populated<(Entity, &CloseConnectionJob)>,
     runtime: Res<TokioRuntime>,
     wake: Option<Res<JobWake>>,
     mut commands: Commands,
@@ -137,7 +137,7 @@ fn submit_close_connection(
 }
 
 fn collect_close_connection(
-    mut tasks: Query<(Entity, &mut CloseConnectionTask)>,
+    mut tasks: Populated<(Entity, &mut CloseConnectionTask)>,
     mut commands: Commands,
 ) {
     for (entity, mut task) in &mut tasks {
@@ -161,7 +161,7 @@ fn collect_close_connection(
 }
 
 fn submit_reset_connection(
-    jobs: Query<(Entity, &ResetConnectionJob)>,
+    jobs: Populated<(Entity, &ResetConnectionJob)>,
     runtime: Res<TokioRuntime>,
     wake: Option<Res<JobWake>>,
     mut commands: Commands,
@@ -181,7 +181,7 @@ fn submit_reset_connection(
 }
 
 fn collect_reset_connection(
-    mut tasks: Query<(Entity, &mut ResetConnectionTask)>,
+    mut tasks: Populated<(Entity, &mut ResetConnectionTask)>,
     mut commands: Commands,
 ) {
     for (entity, mut task) in &mut tasks {

@@ -54,7 +54,7 @@ impl Plugin for SnapshotPlugin {
 }
 
 fn start_snapshots(
-    mut reader: MessageReader<BrowserSnapshotRequest>,
+    mut reader: PopulatedMessageReader<BrowserSnapshotRequest>,
     targets: PageInteractionTargets,
     routes: SnapshotRouteQueries,
     mut dispatch: MessageWriter<PageSnapshotDispatch>,
@@ -107,7 +107,7 @@ fn start_snapshots(
 }
 
 fn shape_results(
-    mut reader: MessageReader<PageSnapshotCompleted>,
+    mut reader: PopulatedMessageReader<PageSnapshotCompleted>,
     routes: SnapshotRouteQueries,
     mut replies: SnapshotRouteReplies,
     mut commands: Commands,

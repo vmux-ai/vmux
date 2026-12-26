@@ -90,8 +90,7 @@ impl bevy_app::Plugin for ControllerPlugin {
                 Update,
                 prewarm
                     .in_set(ControllerSet::Prewarm)
-                    .before(CefSystems::CreateAndResize)
-                    .run_if(any_with_component::<CommandBar>),
+                    .before(CefSystems::CreateAndResize),
             )
             .add_systems(
                 Update,
@@ -108,19 +107,8 @@ impl bevy_app::Plugin for ControllerPlugin {
                     .before(vmux_ecs::workspace::ComputeFocusSet)
                     .run_if(on_message::<LauncherDismissRequest>),
             )
-            .add_systems(
-                PostUpdate,
-                reveal
-                    .chain()
-                    .after(LayoutSystems::Layout)
-                    .run_if(any_with_component::<PendingCommandBarReveal>),
-            )
-            .add_systems(
-                Update,
-                schedule_reveal_tick
-                    .after(CommandSet::ReadRequests)
-                    .run_if(any_with_component::<PendingCommandBarReveal>),
-            );
+            .add_systems(PostUpdate, reveal.chain().after(LayoutSystems::Layout))
+            .add_systems(Update, schedule_reveal_tick.after(CommandSet::ReadRequests));
     }
 }
 
@@ -179,7 +167,7 @@ struct CommandBarPanelClose {
 }
 
 fn schedule_reveal_tick(
-    pending: Query<(
+    pending: Populated<(
         Entity,
         &PendingCommandBarReveal,
         Has<Deadline<CommandBarRevealTick>>,
@@ -207,29 +195,28 @@ fn schedule_reveal_tick(
 
 fn prewarm(
     mut commands: Commands,
-    mut modal_q: Query<
-        (
-            Entity,
-            &mut Node,
-            &mut Visibility,
-            Has<KeyboardOwner>,
-            Has<PendingCommandBarReveal>,
-            Has<WebviewNativeOverlay>,
-        ),
-        With<CommandBar>,
+    If(modal): If<
+        Single<
+            (
+                Entity,
+                &mut Node,
+                &mut Visibility,
+                Has<KeyboardOwner>,
+                Has<PendingCommandBarReveal>,
+                Has<WebviewNativeOverlay>,
+            ),
+            With<CommandBar>,
+        >,
     >,
 ) {
-    let Ok((
+    let (
         modal_e,
         mut modal_node,
         mut modal_vis,
         has_keyboard_target,
         pending_reveal,
         native_overlay,
-    )) = modal_q.single_mut()
-    else {
-        return;
-    };
+    ) = modal.into_inner();
     if has_keyboard_target || pending_reveal {
         return;
     }
@@ -370,7 +357,7 @@ fn dismiss_requested(
 fn reveal(
     mut commands: Commands,
     clock: Option<Res<Clock>>,
-    mut bars: Query<
+    mut bars: Populated<
         (
             Entity,
             &mut Visibility,

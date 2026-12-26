@@ -15,19 +15,12 @@ impl Plugin for PaletteBranchPlugin {
     fn build(&self, app: &mut App) {
         app.add_observer(receive_branches)
             .add_observer(apply)
-            .add_systems(
-                PreUpdate,
-                attach.run_if(
-                    any_with_component::<RendersLauncherPanel>
-                        .or_else(any_with_component::<HostsLauncher>),
-                ),
-            )
+            .add_systems(PreUpdate, attach)
             .add_systems(
                 PostUpdate,
                 (update, request_branches)
                     .chain()
-                    .before(super::PaletteProjection)
-                    .run_if(any_with_component::<PaletteBranch>),
+                    .before(super::PaletteProjection),
             );
     }
 }
@@ -45,7 +38,7 @@ pub(super) struct PaletteBranch {
 struct BranchRevision(u64);
 
 fn attach(
-    pages: Query<
+    pages: Populated<
         Entity,
         (
             Or<(With<RendersLauncherPanel>, With<HostsLauncher>)>,
@@ -60,7 +53,7 @@ fn attach(
 }
 
 fn update(
-    mut palettes: Query<
+    mut palettes: Populated<
         (
             Entity,
             &PaletteContext,
@@ -138,7 +131,7 @@ fn apply(
 }
 
 fn request_branches(
-    mut palettes: Query<(Entity, &mut PaletteBranch, &mut BranchRevision)>,
+    mut palettes: Populated<(Entity, &mut PaletteBranch, &mut BranchRevision)>,
     mut commands: Commands,
 ) {
     for (target, mut branch, mut revision) in &mut palettes {

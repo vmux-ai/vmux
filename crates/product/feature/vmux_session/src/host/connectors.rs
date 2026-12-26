@@ -155,7 +155,7 @@ fn connected(
 
 fn project(
     views: SessionViews,
-    targets: Query<
+    targets: Populated<
         (
             Entity,
             Option<&ConnectorAccess>,

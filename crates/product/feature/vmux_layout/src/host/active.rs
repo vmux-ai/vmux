@@ -101,7 +101,7 @@ fn descendant_selection_changed(
 }
 
 fn clear_retiring(
-    selected: Query<Entity, (With<Retiring>, With<Active>, Or<(With<Tab>, With<Stack>)>)>,
+    selected: Populated<Entity, (With<Retiring>, With<Active>, Or<(With<Tab>, With<Stack>)>)>,
     mut commands: Commands,
 ) {
     for entity in &selected {
@@ -110,8 +110,8 @@ fn clear_retiring(
 }
 
 fn ensure_space(
-    mains: Query<&Children, With<crate::window::Main>>,
-    spaces: Query<(Entity, Option<&LastActivatedAt>, Has<Active>), With<Space>>,
+    mains: Populated<&Children, With<crate::window::Main>>,
+    spaces: Populated<(Entity, Option<&LastActivatedAt>, Has<Active>), With<Space>>,
     mut commands: Commands,
 ) {
     for children in &mains {
@@ -135,8 +135,8 @@ fn ensure_space(
 }
 
 fn ensure_tab(
-    spaces: Query<&Children, With<Space>>,
-    tabs: Query<(&LastActivatedAt, Has<Active>), LiveTab>,
+    spaces: Populated<&Children, With<Space>>,
+    tabs: Populated<(&LastActivatedAt, Has<Active>), LiveTab>,
     mut commands: Commands,
 ) {
     for children in &spaces {
@@ -160,8 +160,8 @@ fn ensure_tab(
 }
 
 fn ensure_stack(
-    leaves: Query<&Children, LeafPane>,
-    stacks: Query<(&LastActivatedAt, Has<Active>), LiveStack>,
+    leaves: Populated<&Children, LeafPane>,
+    stacks: Populated<(&LastActivatedAt, Has<Active>), LiveStack>,
     mut commands: Commands,
 ) {
     for children in &leaves {
@@ -185,8 +185,8 @@ fn ensure_stack(
 }
 
 fn ensure_branch(
-    splits: Query<&Children, With<PaneSplit>>,
-    branches: Query<(Option<&LastActivatedAt>, Has<Active>), With<Pane>>,
+    splits: Populated<&Children, With<PaneSplit>>,
+    branches: Populated<(Option<&LastActivatedAt>, Has<Active>), With<Pane>>,
     mut commands: Commands,
 ) {
     for children in &splits {

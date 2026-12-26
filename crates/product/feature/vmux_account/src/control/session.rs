@@ -20,13 +20,7 @@ impl bevy_app::Plugin for SessionPlugin {
     fn build(&self, app: &mut App) {
         app.add_systems(
             Update,
-            (
-                retire.run_if(any_with_component::<Peer>),
-                configure.run_if(any_with_component::<ControlBroker>),
-                stored.run_if(any_with_component::<StoredKeyPrepared>),
-                open.run_if(any_with_component::<TransportReady>),
-                handshake.run_if(any_with_component::<Reply>),
-            )
+            (retire, configure, stored, open, handshake)
                 .chain()
                 .in_set(Phase::Session),
         );
@@ -35,7 +29,7 @@ impl bevy_app::Plugin for SessionPlugin {
 
 fn retire(
     brokers: Query<(Entity, &ChildOf, &ControlBroker)>,
-    peers: Query<
+    peers: Populated<
         (
             Entity,
             &ChildOf,
@@ -70,7 +64,7 @@ fn retire(
 }
 
 fn configure(
-    brokers: Query<(Entity, &ChildOf, &ControlBroker, Option<&NextAt>)>,
+    brokers: Populated<(Entity, &ChildOf, &ControlBroker, Option<&NextAt>)>,
     peers: Query<&ChildOf, With<Peer>>,
     current: Current,
     clock: Option<Res<vmux_ecs::time::Clock>>,
@@ -120,7 +114,7 @@ fn configure(
 }
 
 fn stored(
-    mut prepared: Query<(Entity, &Step, &mut StoredKeyPrepared), With<Peer>>,
+    mut prepared: Populated<(Entity, &Step, &mut StoredKeyPrepared), With<Peer>>,
     mut opens: MessageWriter<OpenRequest>,
     servers: Query<&Server>,
     wake: Option<Res<JobWake>>,
@@ -166,7 +160,7 @@ fn stored(
 }
 
 fn open(
-    peers: Query<(Entity, &Step, &DeviceKey), (With<Peer>, With<TransportReady>)>,
+    peers: Populated<(Entity, &Step, &DeviceKey), (With<Peer>, With<TransportReady>)>,
     mut requests: MessageWriter<SendRequest>,
     wake: Option<Res<JobWake>>,
     mut commands: Commands,
@@ -192,7 +186,7 @@ fn open(
 }
 
 fn handshake(
-    mut peers: Query<(Entity, &Context, &Step, &DeviceKey, &mut Reply), With<Peer>>,
+    mut peers: Populated<(Entity, &Context, &Step, &DeviceKey, &mut Reply), With<Peer>>,
     mut requests: MessageWriter<SendRequest>,
     wake: Option<Res<JobWake>>,
     mut commands: Commands,

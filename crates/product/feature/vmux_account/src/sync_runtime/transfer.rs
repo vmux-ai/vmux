@@ -37,26 +37,10 @@ impl bevy_app::Plugin for TransferPlugin {
             BlockingTaskPlugin::<SealOutcome>::default(),
             WakeOnAddPlugin::<Seal>::default(),
         ))
+        .add_systems(Update, submit_seal.in_set(JobSet::Submit))
         .add_systems(
             Update,
-            submit_seal
-                .in_set(JobSet::Submit)
-                .run_if(any_with_component::<Seal>),
-        )
-        .add_systems(
-            Update,
-            (
-                seal.run_if(any_with_component::<Outbound>),
-                receive_seal.run_if(
-                    any_with_component::<SealOutcome>
-                        .or_else(any_with_component::<BlockingTaskFailed<SealOutcome>>),
-                ),
-                receive_upload
-                    .run_if(any_with_component::<Sending>)
-                    .run_if(any_with_component::<Reply>),
-                delay.run_if(any_with_component::<Pause>),
-                delay_discovery.run_if(any_with_component::<DiscoveryPause>),
-            )
+            (seal, receive_seal, receive_upload, delay, delay_discovery)
                 .chain()
                 .in_set(SyncPhase::Transfer),
         );
@@ -78,7 +62,7 @@ pub(super) struct Seal {
 pub(super) struct SealOutcome(pub(super) Option<Result<Pending, String>>);
 
 fn submit_seal(
-    pending: Query<
+    pending: Populated<
         (Entity, &Seal, Option<&ChildOf>, &OperationState),
         (With<Operation>, Without<BlockingTaskRunning<SealOutcome>>),
     >,
@@ -137,7 +121,7 @@ fn submit_seal(
 }
 
 fn seal(
-    pending: Query<
+    pending: Populated<
         '_,
         '_,
         (
@@ -220,7 +204,7 @@ fn seal(
 }
 
 fn receive_seal(
-    mut results: Query<
+    mut results: Populated<
         (
             Entity,
             Option<&mut SealOutcome>,
@@ -314,7 +298,7 @@ fn receive_seal(
 }
 
 fn receive_upload(
-    mut pending: Query<
+    mut pending: Populated<
         '_,
         '_,
         (
@@ -407,7 +391,7 @@ fn receive_upload(
 }
 
 fn delay(
-    pending: Query<(Entity, &Pause), Without<Delayed>>,
+    pending: Populated<(Entity, &Pause), Without<Delayed>>,
     clock: Option<Res<Clock>>,
     mut commands: Commands,
 ) {
@@ -421,7 +405,7 @@ fn delay(
 }
 
 fn delay_discovery(
-    pending: Query<(Entity, &DiscoveryPause), Without<DiscoveryDelayed>>,
+    pending: Populated<(Entity, &DiscoveryPause), Without<DiscoveryDelayed>>,
     clock: Option<Res<Clock>>,
     mut commands: Commands,
 ) {

@@ -1,4 +1,4 @@
-use bevy::prelude::{App, IntoScheduleConfigs, MessageReader, Plugin, Update};
+use bevy::prelude::{App, IntoScheduleConfigs, Plugin, PopulatedMessageReader, Update};
 use vmux_api::input::KeyModifiers;
 
 use super::InputPlatform;
@@ -33,7 +33,7 @@ impl Plugin for FallbackKeyboardPlugin {
     }
 }
 
-fn apply(mut effects: MessageReader<KeyboardEffect>) {
+fn apply(mut effects: PopulatedMessageReader<KeyboardEffect>) {
     for effect in effects.read() {
         let _ = (effect.stream, effect.token, effect.forward);
     }

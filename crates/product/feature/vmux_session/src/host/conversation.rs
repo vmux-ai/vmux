@@ -51,23 +51,22 @@ struct ConversationProjection;
 fn fold(
     mut submitted: MessageReader<Submitted>,
     mut reported: MessageReader<Reported>,
-    mut runtimes: Query<
-        (
-            Entity,
-            &mut Conversation,
-            &mut Log,
-            Option<&LogSession>,
-            &mut LiveTurn,
-        ),
-        With<ChatRuntime>,
+    If(runtime): If<
+        Single<
+            (
+                Entity,
+                &mut Conversation,
+                &mut Log,
+                Option<&LogSession>,
+                &mut LiveTurn,
+            ),
+            With<ChatRuntime>,
+        >,
     >,
     sessions: Query<(Entity, &SessionId), Without<vmux_ecs::OperationState>>,
     mut commands: Commands,
 ) {
-    let Ok((runtime, mut conversation, mut log, log_session, mut live)) = runtimes.single_mut()
-    else {
-        return;
-    };
+    let (runtime, mut conversation, mut log, log_session, mut live) = runtime.into_inner();
     let initial_log_session = log_session.map(|link| link.0);
     let mut current_log_session = initial_log_session;
     for Submitted in submitted.read() {
@@ -195,34 +194,33 @@ fn emit_snapshot(
 }
 
 fn project_transcript(
-    mut runtimes: Query<
-        (
-            Entity,
-            &Conversation,
-            &Log,
-            &LiveTurn,
-            &AttachmentPreviews,
-            &mut ConversationTranscript,
-            Option<&TranscriptSession>,
-        ),
-        (
-            With<ChatRuntime>,
-            Or<(
-                Changed<Conversation>,
-                Changed<Log>,
-                Changed<LiveTurn>,
-                Changed<AttachmentPreviews>,
-            )>,
-        ),
+    If(runtime): If<
+        Single<
+            (
+                Entity,
+                &Conversation,
+                &Log,
+                &LiveTurn,
+                &AttachmentPreviews,
+                &mut ConversationTranscript,
+                Option<&TranscriptSession>,
+            ),
+            (
+                With<ChatRuntime>,
+                Or<(
+                    Changed<Conversation>,
+                    Changed<Log>,
+                    Changed<LiveTurn>,
+                    Changed<AttachmentPreviews>,
+                )>,
+            ),
+        >,
     >,
     sessions: Query<(Entity, &SessionId), Without<vmux_ecs::OperationState>>,
     mut commands: Commands,
 ) {
-    let Ok((runtime, conversation, log, live, previews, mut transcript, transcript_session)) =
-        runtimes.single_mut()
-    else {
-        return;
-    };
+    let (runtime, conversation, log, live, previews, mut transcript, transcript_session) =
+        runtime.into_inner();
     let Some(session) = conversation.session.as_ref() else {
         transcript.state = ChatTranscriptState::default();
         if transcript_session.is_some() {
@@ -306,26 +304,26 @@ fn project_transcript(
 }
 
 fn project_snapshot(
-    mut runtimes: Query<
-        (
-            &Conversation,
-            &Agents,
-            &ConversationTranscript,
-            &mut Snapshot,
-        ),
-        (
-            With<ChatRuntime>,
-            Or<(
-                Changed<Conversation>,
-                Changed<Agents>,
-                Changed<ConversationTranscript>,
-            )>,
-        ),
+    If(runtime): If<
+        Single<
+            (
+                &Conversation,
+                &Agents,
+                &ConversationTranscript,
+                &mut Snapshot,
+            ),
+            (
+                With<ChatRuntime>,
+                Or<(
+                    Changed<Conversation>,
+                    Changed<Agents>,
+                    Changed<ConversationTranscript>,
+                )>,
+            ),
+        >,
     >,
 ) {
-    let Ok((conversation, agents, transcript, mut snapshot)) = runtimes.single_mut() else {
-        return;
-    };
+    let (conversation, agents, transcript, mut snapshot) = runtime.into_inner();
     let Some(session) = conversation.session.as_ref() else {
         snapshot.0 = ChatSnapshot::default();
         return;
@@ -358,15 +356,12 @@ fn project_snapshot(
 }
 
 fn receive_agents(
-    mut messages: MessageReader<Agents>,
-    mut runtimes: Query<&mut Agents, With<ChatRuntime>>,
+    mut messages: PopulatedMessageReader<Agents>,
+    If(mut agents): If<Single<&mut Agents, With<ChatRuntime>>>,
 ) {
-    let Ok(mut agents) = runtimes.single_mut() else {
-        return;
-    };
     for update in messages.read() {
-        if *agents != *update {
-            *agents = update.clone();
+        if **agents != *update {
+            **agents = update.clone();
         }
     }
 }

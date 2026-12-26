@@ -22,7 +22,7 @@ struct Win32FocusHandoff {
 }
 
 fn initialize(
-    windows: Query<Entity, (With<Window>, Without<Win32FocusHandoff>)>,
+    windows: Populated<Entity, (With<Window>, Without<Win32FocusHandoff>)>,
     mut commands: Commands,
 ) {
     for window in &windows {
@@ -36,7 +36,7 @@ fn apply_winit(
     focused_window: vmux_layout::window::FocusedWindow,
     active_popups: Query<(), (With<PopupWebview>, With<PopupPresented>)>,
     mut keys: ResMut<ButtonInput<KeyCode>>,
-    mut windows: Query<(Entity, &mut Win32FocusHandoff), With<Window>>,
+    mut windows: Populated<(Entity, &mut Win32FocusHandoff), With<Window>>,
 ) {
     let popup_active = !active_popups.is_empty();
     let host_hwnd = unsafe { GetActiveWindow() };

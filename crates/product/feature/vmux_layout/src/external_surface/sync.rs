@@ -34,7 +34,7 @@ impl Plugin for ExternalSurfaceSyncPlugin {
 }
 
 fn focus(
-    mut selected: MessageReader<SelectionChanged>,
+    mut selected: PopulatedMessageReader<SelectionChanged>,
     surfaces: Query<&ExternalSurfacePane>,
     hierarchy: Hierarchy,
     mut commands: Commands,
@@ -54,7 +54,7 @@ fn focus(
 }
 
 fn zoom(
-    mut surfaces: Query<(&ExternalSurfacePane, &mut ExternalSurfaceState)>,
+    mut surfaces: Populated<(&ExternalSurfacePane, &mut ExternalSurfaceState)>,
     zoomed: Query<&WorkspaceZoomed, With<Pane>>,
 ) {
     for (link, mut state) in &mut surfaces {
@@ -77,7 +77,7 @@ fn zoom(
 }
 
 fn close_pane(
-    mut requests: MessageReader<CloseExternalSurfacePane>,
+    mut requests: PopulatedMessageReader<CloseExternalSurfacePane>,
     mut surfaces: Query<(
         &ExternalSurfaceId,
         &ExternalSurfacePane,
@@ -100,7 +100,7 @@ fn close_pane(
 }
 
 fn detect_removed_pane(
-    mut surfaces: Query<(
+    mut surfaces: Populated<(
         &ExternalSurfaceId,
         &ExternalSurfacePane,
         &mut ExternalSurfaceState,
@@ -122,8 +122,8 @@ fn detect_removed_pane(
 
 #[cfg(feature = "geometry")]
 fn computed_bounds(
-    mut surfaces: Query<(&ExternalSurfacePane, &mut ExternalSurfaceBounds)>,
-    computed: Query<&vmux_flex::ComputedNode, (With<Pane>, Changed<vmux_flex::ComputedNode>)>,
+    mut surfaces: Populated<(&ExternalSurfacePane, &mut ExternalSurfaceBounds)>,
+    computed: Populated<&vmux_flex::ComputedNode, (With<Pane>, Changed<vmux_flex::ComputedNode>)>,
 ) {
     for (link, mut bounds) in &mut surfaces {
         let Ok(node) = computed.get(link.0) else {
@@ -156,7 +156,7 @@ fn computed_bounds(
 }
 
 fn emit_configure(
-    mut surfaces: Query<(
+    mut surfaces: Populated<(
         Entity,
         &ExternalSurfaceId,
         &ExternalSurfaceBounds,

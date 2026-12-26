@@ -119,7 +119,7 @@ impl Plugin for CefPageBackendPlugin {
 }
 
 fn sync_revisions(
-    mut committed: MessageReader<WebviewCommittedNavigationEvent>,
+    mut committed: PopulatedMessageReader<WebviewCommittedNavigationEvent>,
     mut revisions: Query<&mut PageDocRevision>,
     mut consoles: Query<&mut PageConsoleBuffer>,
     mut networks: Query<&mut PageNetworkBuffer>,
@@ -150,12 +150,9 @@ fn sync_revisions(
 }
 
 fn dispatch_scripts(
-    mut scripts: MessageReader<PageScriptDispatch>,
-    cef_browsers: Option<NonSend<Browsers>>,
+    mut scripts: PopulatedMessageReader<PageScriptDispatch>,
+    If(cef_browsers): If<NonSend<Browsers>>,
 ) {
-    let Some(cef_browsers) = cef_browsers else {
-        return;
-    };
     for dispatch in scripts.read() {
         if cef_browsers.has_browser(dispatch.webview) {
             cef_browsers.execute_js(&dispatch.webview, &dispatch.script);
@@ -164,14 +161,11 @@ fn dispatch_scripts(
 }
 
 fn dispatch_snapshots(
-    mut requests: MessageReader<PageSnapshotDispatch>,
-    cef_browsers: Option<NonSend<Browsers>>,
+    mut requests: PopulatedMessageReader<PageSnapshotDispatch>,
+    If(cef_browsers): If<NonSend<Browsers>>,
     mut dispatched: Single<&mut PageDispatchedSnapshots>,
     mut commands: Commands,
 ) {
-    let Some(cef_browsers) = cef_browsers else {
-        return;
-    };
     for request in requests.read() {
         if dispatched.claimed.contains(&request.request_id) {
             continue;
@@ -191,14 +185,11 @@ fn dispatch_snapshots(
 }
 
 fn dispatch_evals(
-    mut requests: MessageReader<PageEvalDispatch>,
-    cef_browsers: Option<NonSend<Browsers>>,
+    mut requests: PopulatedMessageReader<PageEvalDispatch>,
+    If(cef_browsers): If<NonSend<Browsers>>,
     mut dispatched: Single<&mut PageDispatchedEvals>,
     mut commands: Commands,
 ) {
-    let Some(cef_browsers) = cef_browsers else {
-        return;
-    };
     for request in requests.read() {
         if dispatched.claimed.contains(&request.request_id) {
             continue;
@@ -222,7 +213,7 @@ fn dispatch_evals(
 }
 
 fn drain_snapshots(
-    mut results: MessageReader<SnapshotResult>,
+    mut results: PopulatedMessageReader<SnapshotResult>,
     pending: Query<(Entity, &CefPendingSnapshot)>,
     mut completed: MessageWriter<PageSnapshotCompleted>,
     mut commands: Commands,
@@ -248,14 +239,11 @@ fn drain_snapshots(
 }
 
 fn drain_evals(
-    receiver: Option<Res<CefEvalResultReceiver>>,
+    If(receiver): If<Res<CefEvalResultReceiver>>,
     pending: Query<(Entity, &CefPendingEval)>,
     mut completed: MessageWriter<PageEvalCompleted>,
     mut commands: Commands,
 ) {
-    let Some(receiver) = receiver else {
-        return;
-    };
     while let Ok(event) = receiver.0.try_recv() {
         let Some((entity, item)) = pending
             .iter()
@@ -270,12 +258,9 @@ fn drain_evals(
 }
 
 fn drain_console(
-    receiver: Option<Res<CefConsoleReceiver>>,
+    If(receiver): If<Res<CefConsoleReceiver>>,
     mut recorded: MessageWriter<PageConsoleRecorded>,
 ) {
-    let Some(receiver) = receiver else {
-        return;
-    };
     while let Ok(event) = receiver.0.try_recv() {
         recorded.write(PageConsoleRecorded {
             webview: event.webview,
@@ -286,12 +271,9 @@ fn drain_console(
 }
 
 fn drain_network(
-    receiver: Option<Res<CefNetworkReceiver>>,
+    If(receiver): If<Res<CefNetworkReceiver>>,
     mut recorded: MessageWriter<PageNetworkRecorded>,
 ) {
-    let Some(receiver) = receiver else {
-        return;
-    };
     while let Ok(event) = receiver.0.try_recv() {
         recorded.write(PageNetworkRecorded {
             webview: event.webview,

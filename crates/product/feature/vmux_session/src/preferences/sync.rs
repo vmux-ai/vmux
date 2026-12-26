@@ -47,7 +47,10 @@ struct Unavailable;
 struct ExpectedRoot(Entity);
 
 fn cancel_reparented(
-    mut operations: Query<(Option<&ChildOf>, &ExpectedRoot, &mut OperationState), With<Operation>>,
+    mut operations: Populated<
+        (Option<&ChildOf>, &ExpectedRoot, &mut OperationState),
+        With<Operation>,
+    >,
 ) {
     for (parent, expected, mut state) in &mut operations {
         if matches!(*state, OperationState::Pending | OperationState::Running)
@@ -81,7 +84,7 @@ struct WriteBeforeExit {
 
 fn rearm(
     roots: Query<Ref<Active>, With<Root>>,
-    mut files: Query<(
+    mut files: Populated<(
         Entity,
         &ChildOf,
         &mut File,
@@ -107,7 +110,10 @@ fn rearm(
 
 fn read(
     roots: Query<(), (With<Root>, With<Active>)>,
-    mut files: Query<(Entity, &ChildOf, &Kind, &FilePath, &Revision, &mut File), Without<Ready>>,
+    mut files: Populated<
+        (Entity, &ChildOf, &Kind, &FilePath, &Revision, &mut File),
+        Without<Ready>,
+    >,
     mut commands: Commands,
 ) {
     for (entity, parent, kind, path, revision, mut file) in &mut files {
@@ -133,7 +139,7 @@ fn read(
 
 fn write(
     preferences: AgentPreferences,
-    mut files: Query<
+    mut files: Populated<
         (
             Entity,
             &ChildOf,
@@ -179,7 +185,7 @@ fn write(
 }
 
 fn finish(
-    mut jobs: Query<
+    mut jobs: Populated<
         (
             Entity,
             &EntityTarget<File>,
@@ -285,7 +291,7 @@ fn finish(
 }
 
 fn settle(
-    mut files: Query<(Entity, &mut File, Has<Ready>)>,
+    mut files: Populated<(Entity, &mut File, Has<Ready>)>,
     operations: Query<&OperationState, With<Operation>>,
     mut commands: Commands,
 ) {
@@ -311,7 +317,7 @@ fn settle(
 }
 
 fn flush_exit(
-    mut exits: MessageReader<AppExit>,
+    mut exits: PopulatedMessageReader<AppExit>,
     files: Query<
         (
             Entity,
@@ -325,9 +331,7 @@ fn flush_exit(
     active: Query<(), With<Active>>,
     mut commands: Commands,
 ) {
-    if exits.read().next().is_none() {
-        return;
-    }
+    exits.clear();
     let deadline = Instant::now() + Duration::from_secs(4);
     let mut ordered = Vec::new();
     for (file, parent, revision, saved, ready) in &files {
@@ -438,7 +442,7 @@ fn write_exit(
 }
 
 fn retire(
-    roots: Query<Entity, (With<Root>, Without<Active>)>,
+    roots: Populated<Entity, (With<Root>, Without<Active>)>,
     files: Query<(Entity, &ChildOf, &File, &Revision, &BaseRevision)>,
     queued: Query<&ChildOf, With<Queued>>,
     operations: Query<&ChildOf, With<Operation>>,

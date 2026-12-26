@@ -251,7 +251,7 @@ struct PendingServerStart {
 struct ServerStartOutcome(Option<Result<ServerClient, String>>);
 
 fn submit_server_starts(
-    pending: Query<
+    pending: Populated<
         (Entity, &PendingServerStart, &OperationState),
         (
             With<Operation>,
@@ -290,7 +290,7 @@ fn submit_server_starts(
 }
 
 fn finish_server_starts(
-    mut starts: Query<
+    mut starts: Populated<
         (
             Entity,
             &LspServerStartTask,

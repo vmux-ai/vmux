@@ -19,25 +19,12 @@ pub struct LocalPlugin;
 impl bevy_app::Plugin for LocalPlugin {
     fn build(&self, app: &mut App) {
         app.add_plugins((LocalReadPlugin, LocalWritePlugin))
+            .add_systems(Update, (read, write).in_set(Set::Dispatch))
             .add_systems(
                 Update,
                 (
-                    read.run_if(on_message::<ReadRequest>),
-                    write.run_if(on_message::<WriteRequest>),
-                )
-                    .in_set(Set::Dispatch),
-            )
-            .add_systems(
-                Update,
-                (
-                    receive_read.pipe(emit_read_completed).run_if(
-                        any_with_component::<ReadOutcome>
-                            .or_else(any_with_component::<BlockingTaskFailed<ReadOutcome>>),
-                    ),
-                    receive_write.pipe(emit_write_completed).run_if(
-                        any_with_component::<WriteOutcome>
-                            .or_else(any_with_component::<BlockingTaskFailed<WriteOutcome>>),
-                    ),
+                    receive_read.pipe(emit_read_completed),
+                    receive_write.pipe(emit_write_completed),
                 )
                     .in_set(JobSet::Apply),
             );
@@ -45,7 +32,7 @@ impl bevy_app::Plugin for LocalPlugin {
 }
 
 fn read(
-    mut requests: MessageReader<ReadRequest>,
+    mut requests: PopulatedMessageReader<ReadRequest>,
     locations: Query<&Location, With<Root>>,
     active: Query<&ChildOf, With<Operation>>,
     wake: Option<Res<JobWake>>,
@@ -71,7 +58,7 @@ fn read(
 }
 
 fn write(
-    mut requests: MessageReader<WriteRequest>,
+    mut requests: PopulatedMessageReader<WriteRequest>,
     locations: Query<&Location, With<Root>>,
     active: Query<&ChildOf, With<Operation>>,
     wake: Option<Res<JobWake>>,
@@ -112,7 +99,7 @@ fn write(
 }
 
 fn receive_read(
-    mut results: Query<
+    mut results: Populated<
         (
             Entity,
             Option<&mut ReadOutcome>,
@@ -161,7 +148,7 @@ fn emit_read_completed(
 }
 
 fn receive_write(
-    mut results: Query<
+    mut results: Populated<
         (
             Entity,
             Option<&mut WriteOutcome>,

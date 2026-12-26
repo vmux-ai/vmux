@@ -106,7 +106,7 @@ pub(super) struct FocusPhase;
 pub(super) struct ShiftPhase;
 
 fn forward_open_command(
-    mut commands: MessageReader<OpenCommandRequest>,
+    mut commands: PopulatedMessageReader<OpenCommandRequest>,
     mut opens: MessageWriter<OpenRequest>,
 ) {
     for request in commands.read() {
@@ -118,7 +118,7 @@ fn forward_open_command(
 }
 
 fn open(
-    mut reader: MessageReader<OpenRequest>,
+    mut reader: PopulatedMessageReader<OpenRequest>,
     active_tab_param: ActiveTabParam,
     focus: LayoutFocus,
     focused_space: crate::space::FocusedSpace,

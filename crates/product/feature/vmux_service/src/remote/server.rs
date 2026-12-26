@@ -109,7 +109,7 @@ impl std::task::Wake for DialerWaker {
 }
 
 fn retire(
-    mut tasks: Query<
+    mut tasks: Populated<
         (
             Entity,
             &mut TokioTask,
@@ -172,7 +172,10 @@ fn retire(
     }
 }
 
-fn start(servers: Query<StartingRemote<'static>, StartingRemoteFilter>, mut commands: Commands) {
+fn start(
+    servers: Populated<StartingRemote<'static>, StartingRemoteFilter>,
+    mut commands: Commands,
+) {
     for (entity, remote, wake) in &servers {
         if remote.0.is_none() {
             continue;
@@ -212,7 +215,7 @@ fn start(servers: Query<StartingRemote<'static>, StartingRemoteFilter>, mut comm
 }
 
 fn read(
-    mut requested: Query<(
+    mut requested: Populated<(
         Entity,
         &mut Requested,
         Option<&AccountRelayCredential>,
@@ -246,7 +249,7 @@ fn read(
 }
 
 fn refresh(
-    mut runtimes: Query<(
+    mut runtimes: Populated<(
         Entity,
         &RemoteLiveness,
         &Requested,
@@ -274,7 +277,7 @@ fn refresh(
 }
 
 fn dial(
-    runtimes: Query<(
+    runtimes: Populated<(
         Entity,
         &AccountRelayCredential,
         &RemoteExposure,
@@ -317,7 +320,7 @@ fn dial(
 }
 
 fn dispatch(
-    requests: Query<(Entity, &ChildOf, &DialCredential, &DialLiveness), Without<TokioTask>>,
+    requests: Populated<(Entity, &ChildOf, &DialCredential, &DialLiveness), Without<TokioTask>>,
     runtimes: Query<(
         &Executor,
         &RemoteAuthorizations,
@@ -407,7 +410,10 @@ fn disconnect(
 }
 
 fn observe(
-    mut observations: Query<(&ChildOf, &Epoch, &mut Revision, &mut RemotePhase), With<Observation>>,
+    mut observations: Populated<
+        (&ChildOf, &Epoch, &mut Revision, &mut RemotePhase),
+        With<Observation>,
+    >,
     runtimes: Query<(&RemoteExposure, &RemoteSessionPublisher, &ObservationSource)>,
     dialers: Query<&ChildOf, With<Dialer>>,
     sessions: Query<&ChildOf, With<RemoteSession>>,

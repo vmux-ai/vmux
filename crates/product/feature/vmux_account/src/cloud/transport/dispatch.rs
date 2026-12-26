@@ -20,21 +20,13 @@ impl bevy_app::Plugin for DispatchPlugin {
     fn build(&self, app: &mut App) {
         app.add_systems(
             Update,
-            (
-                close.run_if(on_message::<CloseRequest>),
-                open.run_if(on_message::<OpenRequest>),
-                send.run_if(on_message::<SendRequest>),
-                list.run_if(on_message::<ListRequest>),
-                upload.run_if(on_message::<UploadRequest>),
-                delay.run_if(on_message::<PollRequest>),
-            )
-                .in_set(Set::Dispatch),
+            (close, open, send, list, upload, delay).in_set(Set::Dispatch),
         );
     }
 }
 
 fn close(
-    mut requests: MessageReader<CloseRequest>,
+    mut requests: PopulatedMessageReader<CloseRequest>,
     peers: Query<(), With<NativePeer>>,
     mut commands: Commands,
 ) {
@@ -46,7 +38,7 @@ fn close(
 }
 
 fn open(
-    mut requests: MessageReader<OpenRequest>,
+    mut requests: PopulatedMessageReader<OpenRequest>,
     active: Query<Option<&LocalCertificate>, With<NativePeer>>,
     wake: Option<Res<JobWake>>,
     mut commands: Commands,
@@ -86,7 +78,7 @@ fn open(
 }
 
 fn send(
-    mut requests: MessageReader<SendRequest>,
+    mut requests: PopulatedMessageReader<SendRequest>,
     peers: Query<&Transport, With<NativePeer>>,
     wake: Option<Res<JobWake>>,
     mut commands: Commands,
@@ -108,7 +100,7 @@ fn send(
 }
 
 fn list(
-    mut requests: MessageReader<ListRequest>,
+    mut requests: PopulatedMessageReader<ListRequest>,
     peers: Query<&Transport, With<Connection>>,
     wake: Option<Res<JobWake>>,
     mut commands: Commands,
@@ -135,7 +127,7 @@ fn list(
 }
 
 fn upload(
-    mut requests: MessageReader<UploadRequest>,
+    mut requests: PopulatedMessageReader<UploadRequest>,
     #[cfg(feature = "profile-sync")] peers: Query<&Transport, With<Connection>>,
     #[cfg(feature = "profile-sync")] wake: Option<Res<JobWake>>,
     #[cfg(feature = "profile-sync")] context: crate::sync_runtime::Context,
@@ -178,7 +170,7 @@ fn upload(
 }
 
 fn delay(
-    mut requests: MessageReader<PollRequest>,
+    mut requests: PopulatedMessageReader<PollRequest>,
     active: Query<(), With<NativePeer>>,
     clock: Option<Res<Clock>>,
     mut commands: Commands,

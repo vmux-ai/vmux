@@ -32,34 +32,16 @@ impl Plugin for SimulatorToolPlugin {
         .add_systems(
             Update,
             (
-                screenshot
-                    .pipe(apply_queries)
-                    .run_if(any_with_component::<SimulatorScreenshot>),
-                tap.pipe(apply_queries)
-                    .run_if(any_with_component::<SimulatorTap>),
-                swipe
-                    .pipe(apply_queries)
-                    .run_if(any_with_component::<SimulatorSwipe>),
-                type_text
-                    .pipe(apply_queries)
-                    .run_if(any_with_component::<SimulatorType>),
-                key.pipe(apply_queries)
-                    .run_if(any_with_component::<SimulatorKey>),
-                button
-                    .pipe(apply_queries)
-                    .run_if(any_with_component::<SimulatorButtonInput>),
-                record_video
-                    .pipe(apply_queries)
-                    .run_if(any_with_component::<SimulatorRecordVideo>),
-                visual_diff
-                    .pipe(apply_queries)
-                    .run_if(any_with_component::<SimulatorVisualDiff>),
-                console_logs
-                    .pipe(apply_queries)
-                    .run_if(any_with_component::<SimulatorConsoleLogs>),
-                ui_config
-                    .pipe(apply_queries)
-                    .run_if(any_with_component::<SimulatorUiConfig>),
+                screenshot.pipe(apply_queries),
+                tap.pipe(apply_queries),
+                swipe.pipe(apply_queries),
+                type_text.pipe(apply_queries),
+                key.pipe(apply_queries),
+                button.pipe(apply_queries),
+                record_video.pipe(apply_queries),
+                visual_diff.pipe(apply_queries),
+                console_logs.pipe(apply_queries),
+                ui_config.pipe(apply_queries),
             )
                 .in_set(ToolCallSet::Dispatch),
         );
@@ -213,7 +195,7 @@ struct SimulatorUiConfig {
 }
 
 fn screenshot(
-    calls: Query<Entity, AddedTool<SimulatorScreenshot>>,
+    calls: Populated<Entity, AddedTool<SimulatorScreenshot>>,
 ) -> Vec<(Entity, Result<AgentRequest, String>)> {
     let mut outcomes = Vec::new();
     for entity in &calls {
@@ -226,7 +208,7 @@ fn screenshot(
 }
 
 fn tap(
-    requests: Query<(Entity, &SimulatorTap), AddedTool<SimulatorTap>>,
+    requests: Populated<(Entity, &SimulatorTap), AddedTool<SimulatorTap>>,
 ) -> Vec<(Entity, Result<AgentRequest, String>)> {
     let mut outcomes = Vec::new();
     for (entity, args) in &requests {
@@ -242,7 +224,7 @@ fn tap(
 }
 
 fn swipe(
-    requests: Query<(Entity, &SimulatorSwipe), AddedTool<SimulatorSwipe>>,
+    requests: Populated<(Entity, &SimulatorSwipe), AddedTool<SimulatorSwipe>>,
 ) -> Vec<(Entity, Result<AgentRequest, String>)> {
     let mut outcomes = Vec::new();
     for (entity, args) in &requests {
@@ -264,7 +246,7 @@ fn swipe(
 }
 
 fn type_text(
-    requests: Query<(Entity, &SimulatorType), AddedTool<SimulatorType>>,
+    requests: Populated<(Entity, &SimulatorType), AddedTool<SimulatorType>>,
 ) -> Vec<(Entity, Result<AgentRequest, String>)> {
     let mut outcomes = Vec::new();
     for (entity, args) in &requests {
@@ -283,7 +265,7 @@ fn type_text(
 }
 
 fn key(
-    requests: Query<(Entity, &SimulatorKey), AddedTool<SimulatorKey>>,
+    requests: Populated<(Entity, &SimulatorKey), AddedTool<SimulatorKey>>,
 ) -> Vec<(Entity, Result<AgentRequest, String>)> {
     let mut outcomes = Vec::new();
     for (entity, args) in &requests {
@@ -298,7 +280,7 @@ fn key(
 }
 
 fn button(
-    requests: Query<(Entity, &SimulatorButtonInput), AddedTool<SimulatorButtonInput>>,
+    requests: Populated<(Entity, &SimulatorButtonInput), AddedTool<SimulatorButtonInput>>,
 ) -> Vec<(Entity, Result<AgentRequest, String>)> {
     let mut outcomes = Vec::new();
     for (entity, args) in &requests {
@@ -382,7 +364,7 @@ impl SimulatorPathCheck<'_> {
 }
 
 fn record_video(
-    requests: Query<(Entity, &SimulatorRecordVideo), AddedTool<SimulatorRecordVideo>>,
+    requests: Populated<(Entity, &SimulatorRecordVideo), AddedTool<SimulatorRecordVideo>>,
 ) -> Vec<(Entity, Result<AgentRequest, String>)> {
     let mut outcomes = Vec::new();
     for (entity, args) in &requests {
@@ -401,7 +383,7 @@ fn record_video(
 }
 
 fn visual_diff(
-    requests: Query<(Entity, &SimulatorVisualDiff), AddedTool<SimulatorVisualDiff>>,
+    requests: Populated<(Entity, &SimulatorVisualDiff), AddedTool<SimulatorVisualDiff>>,
 ) -> Vec<(Entity, Result<AgentRequest, String>)> {
     let mut outcomes = Vec::new();
     for (entity, args) in &requests {
@@ -430,7 +412,7 @@ fn visual_diff(
 }
 
 fn console_logs(
-    requests: Query<(Entity, &SimulatorConsoleLogs), AddedTool<SimulatorConsoleLogs>>,
+    requests: Populated<(Entity, &SimulatorConsoleLogs), AddedTool<SimulatorConsoleLogs>>,
 ) -> Vec<(Entity, Result<AgentRequest, String>)> {
     let mut outcomes = Vec::new();
     for (entity, args) in &requests {
@@ -447,7 +429,7 @@ fn console_logs(
 }
 
 fn ui_config(
-    requests: Query<(Entity, &SimulatorUiConfig), AddedTool<SimulatorUiConfig>>,
+    requests: Populated<(Entity, &SimulatorUiConfig), AddedTool<SimulatorUiConfig>>,
 ) -> Vec<(Entity, Result<AgentRequest, String>)> {
     let mut outcomes = Vec::new();
     for (entity, args) in &requests {

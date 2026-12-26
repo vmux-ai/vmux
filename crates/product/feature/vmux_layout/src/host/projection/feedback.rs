@@ -37,9 +37,9 @@ impl Plugin for FeedbackProjectionPlugin {
 pub(super) struct FeedbackProjection(pub(super) FeedbackUiState);
 
 fn project(
-    queues: Query<Ref<ToastQueue>>,
-    confirms: Query<Ref<ConfirmPromptState>>,
-    layouts: Query<(Entity, Option<&FeedbackProjection>), With<LayoutCef>>,
+    queues: Populated<Ref<ToastQueue>>,
+    confirms: Populated<Ref<ConfirmPromptState>>,
+    layouts: Populated<(Entity, Option<&FeedbackProjection>), With<LayoutCef>>,
     mut commands: Commands,
 ) {
     let Some(queue) = queues.iter().next() else {
@@ -67,7 +67,7 @@ fn project(
 }
 
 fn publish(
-    projections: Query<(Entity, &FeedbackProjection), Changed<FeedbackProjection>>,
+    projections: Populated<(Entity, &FeedbackProjection), Changed<FeedbackProjection>>,
     mut commands: Commands,
 ) {
     for (entity, projection) in &projections {

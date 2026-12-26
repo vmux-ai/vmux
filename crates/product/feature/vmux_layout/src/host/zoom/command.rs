@@ -147,7 +147,7 @@ impl ZoomLayout<'_, '_> {
 
 fn toggle(
     clock: Res<Clock>,
-    mut toggle_requests: MessageReader<ToggleZoomRequest>,
+    mut toggle_requests: PopulatedMessageReader<ToggleZoomRequest>,
     active_tab: ActiveTabParam,
     focus: LayoutFocus,
     tabs: Query<(Option<&Zoomed>, Option<&PaneZoomTransition>), (With<Tab>, With<LastActivatedAt>)>,
@@ -155,9 +155,6 @@ fn toggle(
     mut commands: Commands,
 ) {
     let toggle_count = toggle_requests.read().count();
-    if toggle_count == 0 {
-        return;
-    }
     let (_, Some(active_pane), _) = focus.resolve(active_tab.get()) else {
         return;
     };

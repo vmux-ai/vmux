@@ -35,7 +35,7 @@ struct WindowButtonsEffect {
 fn project_visibility(
     headers: Query<(Entity, Has<crate::Open>), With<crate::Header>>,
     hierarchy: crate::window::WindowHierarchy,
-    windows: Query<
+    windows: Populated<
         (
             Entity,
             Ref<Window>,
@@ -67,7 +67,7 @@ fn project_visibility(
 }
 
 fn apply_visibility(
-    mut effects: MessageReader<WindowButtonsEffect>,
+    mut effects: PopulatedMessageReader<WindowButtonsEffect>,
     windows: Query<(), With<Window>>,
     mut commands: Commands,
     _non_send: NonSendMarker,

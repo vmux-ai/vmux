@@ -15,7 +15,7 @@ impl Plugin for PageConsolePlugin {
 }
 
 fn query(
-    mut reader: MessageReader<BrowserConsoleMessagesRequest>,
+    mut reader: PopulatedMessageReader<BrowserConsoleMessagesRequest>,
     targets: PageInteractionTargets,
     mut buffers: Query<&mut PageConsoleBuffer>,
     metadata_q: Query<(Option<&vmux_ecs::PageMetadata>, Option<&ChildOf>)>,

@@ -279,12 +279,9 @@ fn document_pending_push(documents: Query<&SettingsDocument>) -> bool {
 }
 
 fn sync_appearance_state(
-    appearance: Query<&AppearanceSettings, Changed<AppearanceSettings>>,
-    mut states: Query<&mut vmux_ecs::AppearanceState>,
+    If(appearance): If<Single<&AppearanceSettings, Changed<AppearanceSettings>>>,
+    mut states: Populated<&mut vmux_ecs::AppearanceState>,
 ) {
-    let Ok(appearance) = appearance.single() else {
-        return;
-    };
     let Some(mut state) = states.iter_mut().next() else {
         return;
     };

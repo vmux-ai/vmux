@@ -39,7 +39,7 @@ impl Plugin for ActivationPlugin {
 }
 
 fn selection_ready(
-    operations: Query<
+    operations: Populated<
         (
             Entity,
             &TargetCheckout,
@@ -140,7 +140,7 @@ fn checkout_prepared(
 }
 
 fn apply_selection(
-    operations: Query<(
+    operations: Populated<(
         Entity,
         &OperationTarget,
         &ResolvedWorkspace,
@@ -170,7 +170,7 @@ fn apply_selection(
 }
 
 fn commit_selection(
-    operations: Query<(
+    operations: Populated<(
         Entity,
         &OperationTarget,
         &OperationTargetRevision,
@@ -198,7 +198,7 @@ fn commit_selection(
 }
 
 fn finish_selection(
-    operations: Query<(
+    operations: Populated<(
         Entity,
         Option<&OperationTarget>,
         &ProjectActivation,
@@ -277,7 +277,7 @@ fn finish_selection(
 }
 
 fn cancel_drained(
-    operations: Query<(
+    operations: Populated<(
         Entity,
         Option<&OperationTarget>,
         &OperationTargetRevision,

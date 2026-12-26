@@ -148,7 +148,7 @@ impl<'a>
 }
 
 fn accept(
-    files: Query<
+    files: Populated<
         (Entity, &FileView, Option<&ForcedEncoding>),
         (
             Without<FileBuffer>,
@@ -202,7 +202,7 @@ fn accept(
 }
 
 fn cancel(
-    operations: Query<(Entity, &Source, &OperationState, Option<&OperationTarget>), With<Load>>,
+    operations: Populated<(Entity, &Source, &OperationState, Option<&OperationTarget>), With<Load>>,
     running: Query<
         &ChildOf,
         Or<(
@@ -261,7 +261,7 @@ struct OutcomeRow<O: Component> {
 type OutcomeFilter<O> = Or<(With<O>, With<BlockingTaskFailed<O>>)>;
 
 fn inspected(
-    jobs: Query<OutcomeRow<InspectOutcome>, OutcomeFilter<InspectOutcome>>,
+    jobs: Populated<OutcomeRow<InspectOutcome>, OutcomeFilter<InspectOutcome>>,
     operations: Query<LoadOperationRow, With<Load>>,
     views: Query<LoadViewRow>,
     mut commands: Commands,
@@ -286,7 +286,7 @@ fn inspected(
 }
 
 fn classify(
-    inspected: Query<(Entity, &Metadata), Without<ReadText>>,
+    inspected: Populated<(Entity, &Metadata), Without<ReadText>>,
     operations: Query<LoadOperationRow, With<Load>>,
     views: Query<LoadViewRow>,
     wake: Option<Res<JobWake>>,
@@ -327,7 +327,7 @@ fn classify(
 }
 
 fn prepare(
-    inspected: Query<(Entity, &Metadata, Has<Missing>), With<ReadText>>,
+    inspected: Populated<(Entity, &Metadata, Has<Missing>), With<ReadText>>,
     operations: Query<LoadOperationRow, With<Load>>,
     views: Query<LoadViewRow>,
     wake: Option<Res<JobWake>>,
@@ -379,7 +379,7 @@ fn prepare(
 }
 
 fn listed(
-    jobs: Query<OutcomeRow<DirectoryOutcome>, OutcomeFilter<DirectoryOutcome>>,
+    jobs: Populated<OutcomeRow<DirectoryOutcome>, OutcomeFilter<DirectoryOutcome>>,
     operations: Query<LoadOperationRow, With<Load>>,
     views: Query<LoadViewRow>,
     mut failures: MessageWriter<Failed>,
@@ -420,7 +420,7 @@ fn listed(
 }
 
 fn read(
-    jobs: Query<OutcomeRow<BytesOutcome>, OutcomeFilter<BytesOutcome>>,
+    jobs: Populated<OutcomeRow<BytesOutcome>, OutcomeFilter<BytesOutcome>>,
     operations: Query<LoadOperationRow, With<Load>>,
     views: Query<LoadViewRow>,
     mut failures: MessageWriter<Failed>,
@@ -462,7 +462,7 @@ fn read(
 }
 
 fn loaded(
-    texts: Query<(Entity, &Text, Has<Heavy>)>,
+    texts: Populated<(Entity, &Text, Has<Heavy>)>,
     operations: Query<LoadOperationRow, With<Load>>,
     views: Query<LoadViewRow>,
     settings: Query<&crate::EditorSettings>,
@@ -520,7 +520,7 @@ fn loaded(
 }
 
 fn failed(
-    mut failures: MessageReader<Failed>,
+    mut failures: PopulatedMessageReader<Failed>,
     operations: Query<LoadOperationRow, With<Load>>,
     views: Query<LoadViewRow>,
     mut commands: Commands,

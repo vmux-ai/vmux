@@ -60,10 +60,8 @@ impl Plugin for FallbackBrowserPlugin {
 #[derive(Component, Default)]
 struct MissingRendererReported(bool);
 
-fn report_missing_renderer(mut reported: Query<&mut MissingRendererReported>) {
-    if let Ok(mut reported) = reported.single_mut()
-        && !reported.0
-    {
+fn report_missing_renderer(If(mut reported): If<Single<&mut MissingRendererReported>>) {
+    if !reported.0 {
         reported.0 = true;
         warn!("browser_platform: no renderer on this platform, hosted pages will be missing");
     }

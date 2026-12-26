@@ -45,7 +45,7 @@ fn webview_added(
 fn reveal_webviews(
     mut commands: Commands,
     wake: Option<Res<JobWake>>,
-    mut query: Query<(
+    mut query: Populated<(
         Entity,
         &WebviewSource,
         &mut Visibility,

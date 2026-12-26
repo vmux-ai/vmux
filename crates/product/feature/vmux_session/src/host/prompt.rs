@@ -48,25 +48,20 @@ impl Plugin for ChatPromptPlugin {
 struct PromptProjection;
 
 fn receive_browsed(
-    mut messages: MessageReader<Browsed>,
-    mut runtimes: Query<&mut Browsed, With<ChatRuntime>>,
+    mut messages: PopulatedMessageReader<Browsed>,
+    If(mut browsed): If<Single<&mut Browsed, With<ChatRuntime>>>,
 ) {
-    let Ok(mut browsed) = runtimes.single_mut() else {
-        return;
-    };
     for update in messages.read() {
-        if *browsed != *update {
-            *browsed = update.clone();
+        if **browsed != *update {
+            **browsed = update.clone();
         }
     }
 }
 
 fn project_media(
-    mut runtimes: Query<(&Browsed, &mut Media), (With<ChatRuntime>, Changed<Browsed>)>,
+    If(runtime): If<Single<(&Browsed, &mut Media), (With<ChatRuntime>, Changed<Browsed>)>>,
 ) {
-    let Ok((browsed, mut media)) = runtimes.single_mut() else {
-        return;
-    };
+    let (browsed, mut media) = runtime.into_inner();
     let entries = browsed.entries.iter().map(ChatMediaEntry::from).collect();
     media.0 = ChatMediaState {
         request_id: browsed.request_id,
@@ -111,11 +106,12 @@ fn emit_attachments(
 }
 
 fn spend_attachments(
-    mut submitted: MessageReader<Submitted>,
+    mut submitted: PopulatedMessageReader<Submitted>,
     mut attachments: Single<&mut Attachments, With<ChatRuntime>>,
     mut focus: Single<&mut ChatPromptFocusRevision, With<ChatRuntime>>,
 ) {
-    if submitted.read().count() == 0 || attachments.0.is_empty() {
+    submitted.clear();
+    if attachments.0.is_empty() {
         return;
     }
     attachments.0.clear();
@@ -123,7 +119,7 @@ fn spend_attachments(
 }
 
 fn fold_attachments(
-    mut asked: MessageReader<Attach>,
+    mut asked: PopulatedMessageReader<Attach>,
     mut attachments: Single<&mut Attachments, With<ChatRuntime>>,
     mut previews: Single<&mut AttachmentPreviews, With<ChatRuntime>>,
     mut focus: Single<&mut ChatPromptFocusRevision, With<ChatRuntime>>,
@@ -149,7 +145,7 @@ fn fold_attachments(
 }
 
 fn remove_attachments(
-    mut removed: MessageReader<RemoveAttachment>,
+    mut removed: PopulatedMessageReader<RemoveAttachment>,
     mut attachments: Single<&mut Attachments, With<ChatRuntime>>,
     mut focus: Single<&mut ChatPromptFocusRevision, With<ChatRuntime>>,
 ) {

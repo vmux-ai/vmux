@@ -153,10 +153,10 @@ fn load(profiles: Query<ActiveProfileQuery>, mut commands: Commands) {
     ));
 }
 
-fn providers(mut updates: MessageReader<ProvidersChanged>, mut catalogs: Query<&mut Catalog>) {
-    let Ok(mut catalog) = catalogs.single_mut() else {
-        return;
-    };
+fn providers(
+    mut updates: PopulatedMessageReader<ProvidersChanged>,
+    If(mut catalog): If<Single<&mut Catalog>>,
+) {
     for update in updates.read() {
         if catalog.0 != update.0 {
             catalog.0.clone_from(&update.0);
@@ -164,16 +164,11 @@ fn providers(mut updates: MessageReader<ProvidersChanged>, mut catalogs: Query<&
     }
 }
 
-fn save(profiles: Query<ActiveProfileQuery>, mut drafts: Query<&mut Draft>) {
-    let Ok(mut draft) = drafts.single_mut() else {
-        return;
-    };
+fn save(If(profile): If<Single<ActiveProfileQuery>>, If(draft): If<Single<&mut Draft>>) {
+    let mut draft = draft.into_inner();
     if !draft.dirty {
         return;
     }
-    let Ok(profile) = profiles.single() else {
-        return;
-    };
     let stored = StoredOnboarding::from(&*draft);
     let result = FileJob::save_onboarding(
         &profile.directories.0.storage().session_preferences(),

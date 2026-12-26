@@ -413,7 +413,7 @@ fn load_more_project(
 }
 
 fn finish_project(
-    mut tasks: Query<(Entity, &SearchRun, &mut SearchTask, &OperationState)>,
+    mut tasks: Populated<(Entity, &SearchRun, &mut SearchTask, &OperationState)>,
     mut paged: Query<&mut SearchPagedState>,
     mut launcher: SearchPageLauncher,
 ) {

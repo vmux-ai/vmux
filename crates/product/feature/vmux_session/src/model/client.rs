@@ -15,7 +15,7 @@ impl Plugin for MetadataClientPlugin {
 
 fn project_views(
     sessions: Query<(&SessionId, Ref<Name>), With<Session>>,
-    views: Query<(Entity, Ref<EntityTarget<Session>>, Option<&Children>)>,
+    views: Populated<(Entity, Ref<EntityTarget<Session>>, Option<&Children>)>,
     mut metadata: Query<&mut PageMetadata>,
 ) {
     for (view, target, children) in &views {

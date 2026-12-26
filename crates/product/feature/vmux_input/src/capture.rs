@@ -156,7 +156,7 @@ struct RecordStopTool {
 
 fn screenshot(
     mut commands: Commands,
-    requests: Query<(Entity, &ScreenshotTool), AddedTool<ScreenshotTool>>,
+    requests: Populated<(Entity, &ScreenshotTool), AddedTool<ScreenshotTool>>,
 ) {
     for (entity, args) in &requests {
         let pane = match &args.target {
@@ -180,7 +180,7 @@ fn screenshot(
 
 fn record_start(
     mut commands: Commands,
-    requests: Query<(Entity, &RecordStartTool), AddedTool<RecordStartTool>>,
+    requests: Populated<(Entity, &RecordStartTool), AddedTool<RecordStartTool>>,
 ) {
     for (entity, args) in &requests {
         let pane = match &args.target {
@@ -209,7 +209,7 @@ fn record_start(
 
 fn record_stop(
     mut commands: Commands,
-    requests: Query<(Entity, &RecordStopTool), AddedTool<RecordStopTool>>,
+    requests: Populated<(Entity, &RecordStopTool), AddedTool<RecordStopTool>>,
 ) {
     for (entity, args) in &requests {
         let dir = match &args.dir {
@@ -243,7 +243,7 @@ fn record_stop(
 }
 
 fn route_screenshot_queries(
-    mut requests: MessageReader<ToolQueryMessage<AgentScreenshot>>,
+    mut requests: PopulatedMessageReader<ToolQueryMessage<AgentScreenshot>>,
     mut writer: MessageWriter<ScreenshotRequest>,
 ) {
     for request in requests.read() {
@@ -255,7 +255,7 @@ fn route_screenshot_queries(
 }
 
 fn route_record_start_queries(
-    mut requests: MessageReader<ToolQueryMessage<AgentRecordStart>>,
+    mut requests: PopulatedMessageReader<ToolQueryMessage<AgentRecordStart>>,
     mut writer: MessageWriter<RecordStartRequest>,
 ) {
     for request in requests.read() {
@@ -270,7 +270,7 @@ fn route_record_start_queries(
 }
 
 fn route_record_stop_queries(
-    mut requests: MessageReader<ToolQueryMessage<AgentRecordStop>>,
+    mut requests: PopulatedMessageReader<ToolQueryMessage<AgentRecordStop>>,
     mut writer: MessageWriter<RecordStopRequest>,
 ) {
     for request in requests.read() {
@@ -283,7 +283,7 @@ fn route_record_stop_queries(
 }
 
 fn forward_screenshot_responses(
-    mut responses: MessageReader<ScreenshotResponse>,
+    mut responses: PopulatedMessageReader<ScreenshotResponse>,
     mut service_requests: MessageWriter<ServiceRequest>,
 ) {
     for response in responses.read() {
@@ -308,7 +308,7 @@ fn forward_screenshot_responses(
 }
 
 fn forward_record_start_responses(
-    mut responses: MessageReader<RecordStartResponse>,
+    mut responses: PopulatedMessageReader<RecordStartResponse>,
     mut service_requests: MessageWriter<ServiceRequest>,
 ) {
     for response in responses.read() {
@@ -323,7 +323,7 @@ fn forward_record_start_responses(
 }
 
 fn forward_record_stop_responses(
-    mut responses: MessageReader<RecordStopResponse>,
+    mut responses: PopulatedMessageReader<RecordStopResponse>,
     mut service_requests: MessageWriter<ServiceRequest>,
 ) {
     for response in responses.read() {

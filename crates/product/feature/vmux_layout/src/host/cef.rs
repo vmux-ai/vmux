@@ -108,8 +108,8 @@ impl Plugin for LayoutCefPlugin {
 }
 
 fn mirror_metadata_to_url(
-    cef_q: Query<&PageMetadata, (Without<Url>, Changed<PageMetadata>)>,
-    mut urls: Query<&mut PageMetadata, With<Url>>,
+    cef_q: Populated<&PageMetadata, (Without<Url>, Changed<PageMetadata>)>,
+    mut urls: Populated<&mut PageMetadata, With<Url>>,
 ) {
     for tab_meta in cef_q.iter() {
         if tab_meta.url.is_empty() {

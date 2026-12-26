@@ -74,7 +74,7 @@ fn capture_tab_list(trigger: On<vmux_ecs::UiStateWrite<LayoutUiState>>, mut comm
 }
 
 fn project(
-    layouts: Query<
+    layouts: Populated<
         (
             Entity,
             &TabListProjection,
@@ -102,7 +102,7 @@ fn project(
 }
 
 fn publish(
-    projections: Query<(Entity, &TabStripProjection), Changed<TabStripProjection>>,
+    projections: Populated<(Entity, &TabStripProjection), Changed<TabStripProjection>>,
     mut commands: Commands,
 ) {
     for (entity, projection) in &projections {

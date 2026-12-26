@@ -193,7 +193,7 @@ impl From<ButtonDispatchInput<'_>> for ButtonDispatch {
 }
 
 fn forward(
-    mut events: MessageReader<PointerUpdated>,
+    mut events: PopulatedMessageReader<PointerUpdated>,
     mut windows: Query<(&Window, &mut PointerCapture)>,
     suppress: Res<CefSuppressPointerInput>,
     mut layouts: Query<
@@ -271,7 +271,7 @@ fn forward(
     }
 }
 
-fn send(mut effects: MessageReader<PointerDispatch>, browsers: NonSend<Browsers>) {
+fn send(mut effects: PopulatedMessageReader<PointerDispatch>, browsers: NonSend<Browsers>) {
     for effect in effects.read() {
         match effect.0 {
             PointerEffect::Move {
@@ -300,7 +300,7 @@ fn send(mut effects: MessageReader<PointerDispatch>, browsers: NonSend<Browsers>
 }
 
 fn project(
-    mut windows: Query<(Entity, &PointerState, &mut WindowPointerRegions)>,
+    mut windows: Populated<(Entity, &PointerState, &mut WindowPointerRegions)>,
     layouts: Query<(Entity, &HostWindow), With<LayoutCef>>,
     captures: Query<(), (With<LayoutCef>, LayoutPointerCapture)>,
     pages: Query<
@@ -335,7 +335,7 @@ fn project(
 }
 
 fn log_command_bar_keyboard(
-    mut events: MessageReader<KeyboardInput>,
+    mut events: PopulatedMessageReader<KeyboardInput>,
     overlay_surfaces: Query<
         (
             &Node,
@@ -402,7 +402,7 @@ fn track_pointer_interaction(
 }
 
 fn track_keyboard_interaction(
-    mut keyboard: MessageReader<KeyboardInput>,
+    mut keyboard: PopulatedMessageReader<KeyboardInput>,
     focus: vmux_layout::stack::FocusedStack,
     browsers: Query<&ChildOf, With<Browser>>,
     clock: Option<Res<vmux_ecs::time::Clock>>,

@@ -1,6 +1,5 @@
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
-use bevy_ecs::schedule::common_conditions::{any_with_component, on_message};
 use serde::Deserialize;
 use serde_json::Value;
 use vmux_api::protocol::{
@@ -33,27 +32,17 @@ impl Plugin for FlagToolPlugin {
         .add_systems(
             Update,
             (
-                dispatch_list
-                    .pipe(apply_queries)
-                    .run_if(any_with_component::<FlagsListTool>),
-                dispatch_set
-                    .pipe(apply_queries)
-                    .run_if(any_with_component::<FlagsSetTool>),
-                dispatch_reset
-                    .pipe(apply_queries)
-                    .run_if(any_with_component::<FlagsResetTool>),
+                dispatch_list.pipe(apply_queries),
+                dispatch_set.pipe(apply_queries),
+                dispatch_reset.pipe(apply_queries),
             )
                 .in_set(ToolCallSet::Dispatch),
         )
         .add_systems(
             Update,
             (
-                handle_set
-                    .pipe(send_query_results)
-                    .run_if(on_message::<ToolQueryMessage<AgentFlagsSet>>),
-                handle_reset
-                    .pipe(send_query_results)
-                    .run_if(on_message::<ToolQueryMessage<AgentFlagsReset>>),
+                handle_set.pipe(send_query_results),
+                handle_reset.pipe(send_query_results),
             )
                 .after(ToolQueryRouteSet)
                 .before(FlagSet::Register),
@@ -61,12 +50,8 @@ impl Plugin for FlagToolPlugin {
         .add_systems(
             PostUpdate,
             (
-                answer_list
-                    .pipe(send_query_results)
-                    .run_if(on_message::<ToolQueryMessage<AgentFlagsList>>),
-                finish_pending_replies
-                    .pipe(send_query_results)
-                    .run_if(any_with_component::<PendingFlagToolReply>),
+                answer_list.pipe(send_query_results),
+                finish_pending_replies.pipe(send_query_results),
             ),
         );
     }
@@ -113,7 +98,7 @@ struct PendingFlagToolReply {
 }
 
 fn dispatch_list(
-    calls: Query<Entity, AddedTool<FlagsListTool>>,
+    calls: Populated<Entity, AddedTool<FlagsListTool>>,
 ) -> Vec<(Entity, Result<AgentRequest, String>)> {
     let mut outcomes = Vec::new();
     for entity in &calls {
@@ -126,7 +111,7 @@ fn dispatch_list(
 }
 
 fn dispatch_set(
-    calls: Query<(Entity, &FlagsSetTool), AddedTool<FlagsSetTool>>,
+    calls: Populated<(Entity, &FlagsSetTool), AddedTool<FlagsSetTool>>,
 ) -> Vec<(Entity, Result<AgentRequest, String>)> {
     let mut outcomes = Vec::new();
     for (entity, args) in &calls {
@@ -140,7 +125,7 @@ fn dispatch_set(
 }
 
 fn dispatch_reset(
-    calls: Query<(Entity, &FlagsResetTool), AddedTool<FlagsResetTool>>,
+    calls: Populated<(Entity, &FlagsResetTool), AddedTool<FlagsResetTool>>,
 ) -> Vec<(Entity, Result<AgentRequest, String>)> {
     let mut outcomes = Vec::new();
     for (entity, args) in &calls {
@@ -162,7 +147,7 @@ fn apply_queries(
 }
 
 fn handle_set(
-    mut queries: MessageReader<ToolQueryMessage<AgentFlagsSet>>,
+    mut queries: PopulatedMessageReader<ToolQueryMessage<AgentFlagsSet>>,
     index: Option<Res<FlagIndex>>,
     env: Query<&FlagEnvOverrides>,
     definitions: Query<&FlagDefinition>,
@@ -242,7 +227,7 @@ fn handle_set(
 }
 
 fn handle_reset(
-    mut queries: MessageReader<ToolQueryMessage<AgentFlagsReset>>,
+    mut queries: PopulatedMessageReader<ToolQueryMessage<AgentFlagsReset>>,
     index: Option<Res<FlagIndex>>,
     env: Query<&FlagEnvOverrides>,
     mut clear_requests: Option<ResMut<Messages<ClearLocalFlagOverrideRequest>>>,
@@ -313,7 +298,7 @@ fn handle_reset(
 }
 
 fn answer_list(
-    mut queries: MessageReader<ToolQueryMessage<AgentFlagsList>>,
+    mut queries: PopulatedMessageReader<ToolQueryMessage<AgentFlagsList>>,
     index: Option<Res<FlagIndex>>,
     env: Query<&FlagEnvOverrides>,
     flags: Query<(&FlagDefinition, &FlagState)>,
@@ -343,7 +328,7 @@ fn answer_list(
 }
 
 fn finish_pending_replies(
-    pending: Query<(Entity, &PendingFlagToolReply)>,
+    pending: Populated<(Entity, &PendingFlagToolReply)>,
     index: Option<Res<FlagIndex>>,
     env: Query<&FlagEnvOverrides>,
     flags: Query<(&FlagDefinition, &FlagState)>,

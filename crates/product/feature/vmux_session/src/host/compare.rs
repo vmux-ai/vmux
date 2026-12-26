@@ -129,7 +129,7 @@ fn on_ui(
 }
 
 fn on_agent(
-    mut requests: MessageReader<AgentRequestMessage<AgentCompareSessions>>,
+    mut requests: PopulatedMessageReader<AgentRequestMessage<AgentCompareSessions>>,
     workspace: Option<Single<&vmux_feature::command::CommandBarWorkspaceSnapshot>>,
     mut starts: MessageWriter<StartRequest>,
     mut responses: MessageWriter<AgentCommandResponse>,

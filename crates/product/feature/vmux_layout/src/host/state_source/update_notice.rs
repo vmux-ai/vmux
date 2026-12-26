@@ -42,12 +42,9 @@ fn push(
     mut commands: Commands,
     browsers: Option<NonSend<Browsers>>,
     layout: FocusedLayout,
-    state: Option<Single<&UpdateState>>,
+    If(state): If<Single<&UpdateState>>,
     receipts: Query<(Has<UiIpcReady>, Option<&UpdateNoticeReceipt>), With<LayoutCef>>,
 ) {
-    let Some(state) = state else {
-        return;
-    };
     let Some((cef_e, page_ready_changed)) = layout.get() else {
         return;
     };

@@ -174,7 +174,10 @@ impl Command for SpawnWindowWorkspace {
 }
 
 fn setup(
-    windows: Query<(Entity, &Window, Option<&NewWindowWorkspace>), Without<vmux_ecs::TuiWindow>>,
+    windows: Populated<
+        (Entity, &Window, Option<&NewWindowWorkspace>),
+        Without<vmux_ecs::TuiWindow>,
+    >,
     roots: Query<&HostWindow, With<VmuxWindow>>,
     spaces: Query<&crate::space::SpaceId, With<crate::space::Space>>,
     source_spaces: Query<
@@ -185,12 +188,9 @@ fn setup(
         ),
         With<crate::space::Space>,
     >,
-    settings: Query<&LayoutSettings>,
+    If(settings): If<Single<&LayoutSettings>>,
     mut commands: Commands,
 ) {
-    let Ok(settings) = settings.single() else {
-        return;
-    };
     let mut existing_space_ids: std::collections::HashSet<String> =
         spaces.iter().map(|id| id.0.clone()).collect();
     let mut next_space_number = existing_space_ids.len() + 1;

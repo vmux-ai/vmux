@@ -1,6 +1,5 @@
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
-use bevy_ecs::schedule::common_conditions::any_with_component;
 use vmux_ecs::page::PageReady;
 use vmux_ecs::{UiEvent, UiIpcEventPlugin};
 use vmux_flag::{
@@ -27,12 +26,7 @@ impl Plugin for SettingsFlagsPlugin {
         .add_observer(filter)
         .add_observer(set_override)
         .add_observer(clear_override)
-        .add_systems(
-            PostUpdate,
-            (project, publish)
-                .chain()
-                .run_if(any_with_component::<Settings>),
-        );
+        .add_systems(PostUpdate, (project, publish).chain());
     }
 }
 
@@ -57,9 +51,9 @@ fn filter(
 fn set_override(
     trigger: On<UiEvent<SetFlagOverrideUiEvent>>,
     env: Query<&FlagEnvOverrides>,
-    index: Option<Res<FlagIndex>>,
+    If(index): If<Res<FlagIndex>>,
     definitions: Query<&FlagDefinition>,
-    requests: Option<ResMut<Messages<SetLocalFlagOverrideRequest>>>,
+    If(mut requests): If<ResMut<Messages<SetLocalFlagOverrideRequest>>>,
 ) {
     let payload = &trigger.event().payload;
     let key = payload.key.trim();
@@ -69,9 +63,6 @@ fn set_override(
     if env.single().is_ok_and(|env| env.0.contains_key(key)) {
         return;
     }
-    let Some(index) = index.as_deref() else {
-        return;
-    };
     let Some(&entity) = index.0.get(key) else {
         return;
     };
@@ -82,9 +73,6 @@ fn set_override(
     if FlagType::from(&value) != FlagType::from(&definition.default) {
         return;
     }
-    let Some(mut requests) = requests else {
-        return;
-    };
     requests.write(SetLocalFlagOverrideRequest {
         key: FlagKey::from(key),
         value,
@@ -94,8 +82,8 @@ fn set_override(
 fn clear_override(
     trigger: On<UiEvent<ClearFlagOverrideUiEvent>>,
     env: Query<&FlagEnvOverrides>,
-    index: Option<Res<FlagIndex>>,
-    requests: Option<ResMut<Messages<ClearLocalFlagOverrideRequest>>>,
+    If(index): If<Res<FlagIndex>>,
+    If(mut requests): If<ResMut<Messages<ClearLocalFlagOverrideRequest>>>,
 ) {
     let key = trigger.event().payload.key.trim();
     if key.is_empty() {
@@ -104,15 +92,9 @@ fn clear_override(
     if env.single().is_ok_and(|env| env.0.contains_key(key)) {
         return;
     }
-    let Some(index) = index.as_deref() else {
-        return;
-    };
     if !index.0.contains_key(key) {
         return;
     }
-    let Some(mut requests) = requests else {
-        return;
-    };
     requests.write(ClearLocalFlagOverrideRequest {
         key: FlagKey::from(key),
     });
@@ -121,7 +103,7 @@ fn clear_override(
 fn project(
     flags: Query<(&FlagDefinition, &FlagState)>,
     env: Query<&FlagEnvOverrides>,
-    mut views: Query<(&SettingsFlagsViewState, &mut SettingsFlagsProjection), With<Settings>>,
+    mut views: Populated<(&SettingsFlagsViewState, &mut SettingsFlagsProjection), With<Settings>>,
 ) {
     let env = env.single().ok();
     let mut all_rows: Vec<FlagRowSnapshot> = Vec::new();

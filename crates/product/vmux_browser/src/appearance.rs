@@ -136,13 +136,11 @@ impl Plugin for AppearancePlugin {
 }
 
 fn reassert_color_scheme(
-    mut committed: MessageReader<bevy_cef::core::prelude::WebviewCommittedNavigationEvent>,
+    mut committed: PopulatedMessageReader<bevy_cef::core::prelude::WebviewCommittedNavigationEvent>,
     theme: BrowserTheme,
     mut browsers: Option<NonSendMut<Browsers>>,
 ) {
-    if committed.read().count() == 0 {
-        return;
-    }
+    committed.clear();
     let Some(browsers) = browsers.as_deref_mut() else {
         return;
     };

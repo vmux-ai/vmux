@@ -1,5 +1,5 @@
 use bevy_app::prelude::{App, Plugin, Update};
-use bevy_ecs::prelude::{Added, Commands, Component, Entity, IntoScheduleConfigs, Query};
+use bevy_ecs::prelude::{Added, Commands, Component, Entity, IntoScheduleConfigs, Populated};
 use serde::Deserialize;
 use vmux_api::protocol::{AgentPayload, AgentRequest};
 use vmux_ecs::{ProcessAnchor, ToolCallSet};
@@ -151,7 +151,10 @@ struct BrowserSelectTool {
 
 fn scroll(
     mut commands: Commands,
-    requests: Query<(Entity, Option<&ProcessAnchor>, &BrowserScrollTool), Added<BrowserScrollTool>>,
+    requests: Populated<
+        (Entity, Option<&ProcessAnchor>, &BrowserScrollTool),
+        Added<BrowserScrollTool>,
+    >,
 ) {
     for (entity, anchor, args) in &requests {
         let query = if args.to.is_some() == args.delta.is_some() {
@@ -176,7 +179,10 @@ fn scroll(
 
 fn click(
     mut commands: Commands,
-    requests: Query<(Entity, Option<&ProcessAnchor>, &BrowserClickTool), Added<BrowserClickTool>>,
+    requests: Populated<
+        (Entity, Option<&ProcessAnchor>, &BrowserClickTool),
+        Added<BrowserClickTool>,
+    >,
 ) {
     for (entity, anchor, args) in &requests {
         let query = AgentRequest::try_from(AgentPayload(&AgentBrowserClick {
@@ -195,7 +201,7 @@ fn click(
 
 fn fill(
     mut commands: Commands,
-    requests: Query<(Entity, Option<&ProcessAnchor>, &BrowserFillTool), Added<BrowserFillTool>>,
+    requests: Populated<(Entity, Option<&ProcessAnchor>, &BrowserFillTool), Added<BrowserFillTool>>,
 ) {
     for (entity, anchor, args) in &requests {
         let query = AgentRequest::try_from(AgentPayload(&AgentBrowserFill {
@@ -216,7 +222,7 @@ fn fill(
 
 fn press_key(
     mut commands: Commands,
-    requests: Query<
+    requests: Populated<
         (Entity, Option<&ProcessAnchor>, &BrowserPressKeyTool),
         Added<BrowserPressKeyTool>,
     >,
@@ -244,7 +250,10 @@ fn press_key(
 
 fn hover(
     mut commands: Commands,
-    requests: Query<(Entity, Option<&ProcessAnchor>, &BrowserHoverTool), Added<BrowserHoverTool>>,
+    requests: Populated<
+        (Entity, Option<&ProcessAnchor>, &BrowserHoverTool),
+        Added<BrowserHoverTool>,
+    >,
 ) {
     for (entity, anchor, args) in &requests {
         let query = AgentRequest::try_from(AgentPayload(&AgentBrowserHover {
@@ -263,7 +272,10 @@ fn hover(
 
 fn select(
     mut commands: Commands,
-    requests: Query<(Entity, Option<&ProcessAnchor>, &BrowserSelectTool), Added<BrowserSelectTool>>,
+    requests: Populated<
+        (Entity, Option<&ProcessAnchor>, &BrowserSelectTool),
+        Added<BrowserSelectTool>,
+    >,
 ) {
     for (entity, anchor, args) in &requests {
         let query = AgentRequest::try_from(AgentPayload(&AgentBrowserSelect {

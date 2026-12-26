@@ -120,7 +120,7 @@ impl ArchiveWrites<'_, '_> {
 }
 
 fn archive(
-    mut requests: MessageReader<ArchiveRequest>,
+    mut requests: PopulatedMessageReader<ArchiveRequest>,
     mut mutations: MessageWriter<crate::mutation::Request>,
 ) {
     for request in requests.read() {
@@ -132,7 +132,7 @@ fn archive(
 }
 
 fn archive_provider(
-    mut requests: MessageReader<ProviderArchiveRequest>,
+    mut requests: PopulatedMessageReader<ProviderArchiveRequest>,
     mut sequence: ResMut<ArchiveSequence>,
     index: Res<ExternalIdentityIndex<ProviderKind, ProviderSessionId, ProviderArchive>>,
     mut overrides: Query<
@@ -225,7 +225,7 @@ fn archive_provider(
 }
 
 fn finish_provider_archives(
-    mut completed: MessageReader<ProviderArchiveCompleted>,
+    mut completed: PopulatedMessageReader<ProviderArchiveCompleted>,
     mut pending: Query<
         (
             Entity,
@@ -275,7 +275,7 @@ fn finish_provider_archives(
 }
 
 fn restore_tombstones(
-    mut requests: MessageReader<ProviderSessionRestoreRequest>,
+    mut requests: PopulatedMessageReader<ProviderSessionRestoreRequest>,
     tombstones: Query<(Entity, &ProviderKind, &ProviderSessionId), With<ProviderSessionTombstone>>,
     mut commands: Commands,
 ) {
@@ -294,7 +294,7 @@ fn restore_tombstones(
 }
 
 fn cleanup(
-    mut requests: MessageReader<CleanupRequest>,
+    mut requests: PopulatedMessageReader<CleanupRequest>,
     sessions: Query<
         (
             Entity,

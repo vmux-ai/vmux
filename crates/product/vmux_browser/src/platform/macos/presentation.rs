@@ -205,7 +205,7 @@ impl Placement<'_, '_> {
 }
 
 fn initialize(
-    surfaces: Query<
+    surfaces: Populated<
         Entity,
         (
             With<HostedSurface>,
@@ -221,17 +221,14 @@ fn initialize(
 }
 
 fn collect(
-    views: Option<NonSendMut<WryWebViews>>,
-    renderer: Option<NonSendMut<PageRenderer>>,
+    If(mut views): If<NonSendMut<WryWebViews>>,
+    If(mut renderer): If<NonSendMut<PageRenderer>>,
     all_hosted: Query<(), With<HostsPage>>,
     histories: Query<Entity, With<SurfaceHistory>>,
     clock: Res<Clock>,
     proxy: Option<Res<EventLoopProxyWrapper>>,
     mut commands: Commands,
 ) {
-    let (Some(mut views), Some(mut renderer)) = (views, renderer) else {
-        return;
-    };
     let now = clock.now();
     let stale = views
         .active
@@ -257,15 +254,12 @@ fn collect(
 }
 
 fn place(
-    views: Option<NonSend<WryWebViews>>,
-    mut hosted: Query<HostedPresentation, With<HostsPage>>,
+    If(views): If<NonSend<WryWebViews>>,
+    mut hosted: Populated<HostedPresentation, With<HostsPage>>,
     lookup: Placement,
     clock: Res<Clock>,
     mut commands: Commands,
 ) {
-    let Some(views) = views else {
-        return;
-    };
     let now = clock.now();
     for mut item in &mut hosted {
         let entity = item.entity;

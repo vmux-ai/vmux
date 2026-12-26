@@ -37,7 +37,7 @@ impl Plugin for RepositoryPlugin {
 }
 
 fn source_info(
-    operations: Query<(
+    operations: Populated<(
         Entity,
         &Cwd,
         &TargetCheckout,
@@ -103,7 +103,7 @@ fn source_info(
 }
 
 fn head(
-    operations: Query<(
+    operations: Populated<(
         Entity,
         &TargetCheckout,
         &ProjectActivation,
@@ -185,7 +185,7 @@ fn head(
 }
 
 fn git_directory(
-    operations: Query<(
+    operations: Populated<(
         Entity,
         &TargetCheckout,
         &ResolutionProgress,
@@ -249,7 +249,7 @@ fn git_directory(
 }
 
 fn project_root(
-    operations: Query<(
+    operations: Populated<(
         Entity,
         &TargetCheckout,
         &ResolutionProgress,
@@ -327,7 +327,7 @@ fn project_root(
 }
 
 fn configured_project_root(
-    operations: Query<(
+    operations: Populated<(
         Entity,
         &MainProject,
         &TargetCheckout,
@@ -368,7 +368,7 @@ fn configured_project_root(
 }
 
 fn canonical_project_root(
-    operations: Query<(
+    operations: Populated<(
         Entity,
         &MainProject,
         &RelativeProject,

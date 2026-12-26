@@ -201,7 +201,7 @@ struct WindowedFocus {
 }
 
 fn initialize(
-    windows: Query<Entity, (With<bevy::prelude::Window>, Without<WindowedFocus>)>,
+    windows: Populated<Entity, (With<bevy::prelude::Window>, Without<WindowedFocus>)>,
     mut commands: bevy::prelude::Commands,
 ) {
     for window in &windows {

@@ -25,7 +25,7 @@ impl bevy_app::Plugin for OperationPlugin {
 }
 
 fn hello(
-    mut inputs: Query<(Entity, &ChildOf, &mut HelloInput), Without<HelloReply>>,
+    mut inputs: Populated<(Entity, &ChildOf, &mut HelloInput), Without<HelloReply>>,
     mut sources: Query<(&ChildOf, &mut Epoch), With<ControlSource>>,
     current: Current,
     mut commands: Commands,
@@ -75,7 +75,7 @@ fn hello(
 }
 
 fn offer(
-    mut inputs: Query<(Entity, &ChildOf, &mut OfferInput), Without<LeaseReply>>,
+    mut inputs: Populated<(Entity, &ChildOf, &mut OfferInput), Without<LeaseReply>>,
     mut sources: Query<
         (
             &ChildOf,
@@ -189,7 +189,7 @@ fn offer(
 }
 
 fn withdraw(
-    mut inputs: Query<(Entity, &ChildOf, &mut WithdrawInput), Without<LeaseReply>>,
+    mut inputs: Populated<(Entity, &ChildOf, &mut WithdrawInput), Without<LeaseReply>>,
     mut sources: Query<(&ChildOf, &Epoch, &mut Revision, Option<&Installed>), With<ControlSource>>,
     current: Current,
     mut commands: Commands,

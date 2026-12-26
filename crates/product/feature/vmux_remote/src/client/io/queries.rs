@@ -4,7 +4,7 @@ use bevy_app::{App, Plugin as BevyPlugin, PreUpdate};
 use bevy_ecs::component::Component;
 use bevy_ecs::entity::Entity;
 use bevy_ecs::schedule::IntoScheduleConfigs;
-use bevy_ecs::system::{Commands, Query, Res};
+use bevy_ecs::system::{Commands, Populated, Res};
 use tokio::task::JoinHandle;
 use vmux_api::protocol::{AgentListModels, SharedMessage};
 use vmux_api::session::{ModelOptionEntry, RemoteMediaEntry, RemoteModelState, SessionId};
@@ -105,7 +105,7 @@ pub(crate) struct ReadTeamReceipt(pub(crate) Result<Vec<TeamMemberRow>, ApiError
 struct ReadTeamTask(JoinHandle<Result<Vec<TeamMemberRow>, ApiError>>);
 
 fn submit_read_models(
-    jobs: Query<(Entity, &ReadModelsJob)>,
+    jobs: Populated<(Entity, &ReadModelsJob)>,
     runtime: Res<TokioRuntime>,
     wake: Option<Res<JobWake>>,
     mut commands: Commands,
@@ -131,7 +131,10 @@ fn submit_read_models(
     }
 }
 
-fn collect_read_models(mut tasks: Query<(Entity, &mut ReadModelsTask)>, mut commands: Commands) {
+fn collect_read_models(
+    mut tasks: Populated<(Entity, &mut ReadModelsTask)>,
+    mut commands: Commands,
+) {
     for (entity, mut task) in &mut tasks {
         let receipt = match StreamHandle::poll_task(&mut task.0) {
             Poll::Ready(Some(value)) => value,
@@ -153,7 +156,7 @@ fn collect_read_models(mut tasks: Query<(Entity, &mut ReadModelsTask)>, mut comm
 }
 
 fn submit_read_media(
-    jobs: Query<(Entity, &ReadMediaJob)>,
+    jobs: Populated<(Entity, &ReadMediaJob)>,
     runtime: Res<TokioRuntime>,
     wake: Option<Res<JobWake>>,
     mut commands: Commands,
@@ -172,7 +175,7 @@ fn submit_read_media(
     }
 }
 
-fn collect_read_media(mut tasks: Query<(Entity, &mut ReadMediaTask)>, mut commands: Commands) {
+fn collect_read_media(mut tasks: Populated<(Entity, &mut ReadMediaTask)>, mut commands: Commands) {
     for (entity, mut task) in &mut tasks {
         let result = match StreamHandle::poll_task(&mut task.0) {
             Poll::Ready(Some(value)) => value,
@@ -194,7 +197,7 @@ fn collect_read_media(mut tasks: Query<(Entity, &mut ReadMediaTask)>, mut comman
 }
 
 fn submit_read_team(
-    jobs: Query<(Entity, &ReadTeamJob)>,
+    jobs: Populated<(Entity, &ReadTeamJob)>,
     runtime: Res<TokioRuntime>,
     wake: Option<Res<JobWake>>,
     mut commands: Commands,
@@ -214,7 +217,7 @@ fn submit_read_team(
     }
 }
 
-fn collect_read_team(mut tasks: Query<(Entity, &mut ReadTeamTask)>, mut commands: Commands) {
+fn collect_read_team(mut tasks: Populated<(Entity, &mut ReadTeamTask)>, mut commands: Commands) {
     for (entity, mut task) in &mut tasks {
         let result = match StreamHandle::poll_task(&mut task.0) {
             Poll::Ready(Some(value)) => value,

@@ -1,6 +1,5 @@
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
-use bevy_ecs::schedule::common_conditions::any_with_component;
 use serde::Deserialize;
 use serde_json::Value;
 use vmux_api::protocol::{
@@ -31,33 +30,23 @@ impl Plugin for SettingToolPlugin {
         .add_systems(
             Update,
             (
-                get_settings
-                    .pipe(apply_queries)
-                    .run_if(any_with_component::<GetSettingsTool>),
-                update_settings
-                    .pipe(apply_invocations)
-                    .run_if(any_with_component::<UpdateSettingsTool>),
+                get_settings.pipe(apply_queries),
+                update_settings.pipe(apply_invocations),
             )
                 .in_set(ToolCallSet::Dispatch),
         )
-        .add_systems(
-            PostUpdate,
-            answer_settings_queries
-                .pipe(send_query_results)
-                .run_if(on_message::<ToolQueryMessage<AgentGetSettings>>),
-        )
+        .add_systems(PostUpdate, answer_settings_queries.pipe(send_query_results))
         .add_systems(
             Update,
             format_get
                 .pipe(apply_rendered_outputs)
-                .in_set(CliToolSet::Format)
-                .run_if(any_with_component::<CliToolCompleted>),
+                .in_set(CliToolSet::Format),
         );
     }
 }
 
 fn answer_settings_queries(
-    mut queries: MessageReader<ToolQueryMessage<AgentGetSettings>>,
+    mut queries: PopulatedMessageReader<ToolQueryMessage<AgentGetSettings>>,
     documents: Query<&crate::SettingsDocument>,
 ) -> Vec<(AgentRequestId, Result<String, String>)> {
     let mut replies = Vec::new();
@@ -99,7 +88,7 @@ struct UpdateSettingsTool {
 }
 
 fn get_settings(
-    calls: Query<Entity, AddedTool<GetSettingsTool>>,
+    calls: Populated<Entity, AddedTool<GetSettingsTool>>,
 ) -> Vec<(Entity, Result<AgentRequest, String>)> {
     let mut outcomes = Vec::new();
     for request in &calls {
@@ -112,7 +101,7 @@ fn get_settings(
 }
 
 fn update_settings(
-    requests: Query<(Entity, &UpdateSettingsTool), AddedTool<UpdateSettingsTool>>,
+    requests: Populated<(Entity, &UpdateSettingsTool), AddedTool<UpdateSettingsTool>>,
 ) -> Vec<(Entity, Result<AgentRequest, String>)> {
     let mut outcomes = Vec::new();
     for (entity, args) in &requests {
@@ -148,7 +137,7 @@ fn apply_invocations(
 }
 
 fn format_get(
-    requests: Query<(Entity, &CliToolCall, &CliToolCompleted), CompletedCliTool>,
+    requests: Populated<(Entity, &CliToolCall, &CliToolCompleted), CompletedCliTool>,
     invocations: Query<&CliInvocation>,
 ) -> Vec<(Entity, Result<String, String>)> {
     let mut outcomes = Vec::new();

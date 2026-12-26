@@ -231,14 +231,17 @@ fn sync_agent(
     }
 }
 
-fn collect_snapshots(mut snapshots: MessageReader<SnapshotReceived>, mut commands: Commands) {
+fn collect_snapshots(
+    mut snapshots: PopulatedMessageReader<SnapshotReceived>,
+    mut commands: Commands,
+) {
     for request in snapshots.read() {
         commands.trigger(request.clone());
     }
 }
 
 fn collect_appends(
-    mut appended: MessageReader<ConversationAppendReceived>,
+    mut appended: PopulatedMessageReader<ConversationAppendReceived>,
     mut commands: Commands,
 ) {
     for request in appended.read() {
@@ -260,7 +263,7 @@ fn collect_operations(
 }
 
 fn accept(
-    mut received: MessageReader<Received>,
+    mut received: PopulatedMessageReader<Received>,
     reads: AcceptedReads,
     versions: Versions,
     mut committed: MessageWriter<Committed>,

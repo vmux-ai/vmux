@@ -19,9 +19,7 @@ impl Plugin for CoreSimulatorPlugin {
             .add_observer(initialize_hardware_keyboard)
             .add_systems(
                 PostUpdate,
-                update_hardware_keyboard
-                    .run_if(any_with_component::<HardwareKeyboardState>)
-                    .in_set(SimulatorInputSet),
+                update_hardware_keyboard.in_set(SimulatorInputSet),
             );
     }
 }
@@ -114,7 +112,7 @@ fn initialize_hardware_keyboard(
 fn update_hardware_keyboard(
     mut toggles: MessageReader<SimulatorSoftwareKeyboardRequest>,
     active: Query<Entity, With<ActiveSimulatorView>>,
-    mut devices: Query<(Entity, &SimulatorDevice, &mut HardwareKeyboardState)>,
+    mut devices: Populated<(Entity, &SimulatorDevice, &mut HardwareKeyboardState)>,
     wake: Option<Res<JobWake>>,
 ) {
     let poll = TaskPoll(wake.as_deref());

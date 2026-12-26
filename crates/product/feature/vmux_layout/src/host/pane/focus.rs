@@ -67,7 +67,7 @@ pub struct LastFocusedPane {
 }
 
 fn track_last(
-    mut tabs: Query<
+    mut tabs: Populated<
         (Entity, Option<&mut LastFocusedPane>),
         (
             With<crate::tab::Tab>,
@@ -162,7 +162,7 @@ impl DirectionalFocus<'_, '_> {
 }
 
 fn select(
-    mut reader: MessageReader<FocusRequest>,
+    mut reader: PopulatedMessageReader<FocusRequest>,
     active_tab_param: ActiveTabParam,
     focus_query: LayoutFocus,
     last_focused: Query<&LastFocusedPane>,
@@ -315,7 +315,7 @@ impl PointerFocusInput<'_, '_> {
 }
 
 fn initialize_pointer(
-    windows: Query<Entity, (With<Window>, Without<PointerFocus>)>,
+    windows: Populated<Entity, (With<Window>, Without<PointerFocus>)>,
     mut commands: Commands,
 ) {
     for window in &windows {
@@ -374,7 +374,7 @@ fn from_pointer(
 }
 
 fn warp_cursor_to_active(
-    pane_layout: Query<(Entity, &ComputedNode), (LeafPane, With<PendingCursorWarp>)>,
+    pane_layout: Populated<(Entity, &ComputedNode), (LeafPane, With<PendingCursorWarp>)>,
     hierarchy: crate::window::WindowHierarchy,
     mut windows: Query<&mut Window>,
     mut commands: Commands,

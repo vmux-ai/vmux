@@ -47,7 +47,7 @@ pub(super) struct TabWorktreeTask {
 struct ReconcileApplied;
 
 fn ensure_workspaces(
-    tabs: Query<(Entity, &Tab, Option<&TabWorktree>), Without<TabWorkspace>>,
+    tabs: Populated<(Entity, &Tab, Option<&TabWorktree>), Without<TabWorkspace>>,
     mut commands: Commands,
 ) {
     for (entity, tab, worktree) in &tabs {
@@ -79,7 +79,7 @@ fn queue_added(
 }
 
 fn retire(
-    pending: Query<(
+    pending: Populated<(
         Entity,
         &TabWorktreeTask,
         Option<&Tab>,
@@ -114,7 +114,7 @@ fn retire(
 }
 
 fn start(
-    pending: Query<Entity, (With<TabWorktreePending>, Without<TabWorktreeTask>)>,
+    pending: Populated<Entity, (With<TabWorktreePending>, Without<TabWorktreeTask>)>,
     tabs: Query<
         (
             &Tab,
@@ -270,7 +270,7 @@ fn commit(
 }
 
 fn resume_page_open(
-    waiting: Query<(Entity, &PageOpenWaitForWorktree)>,
+    waiting: Populated<(Entity, &PageOpenWaitForWorktree)>,
     tabs: Query<(
         Has<TabWorktreePending>,
         Has<TabWorktreeTask>,

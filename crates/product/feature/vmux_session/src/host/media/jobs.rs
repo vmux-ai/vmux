@@ -143,7 +143,7 @@ impl TryFrom<MediaDirectoryFilter<'_>> for (PathBuf, PathBuf, String) {
 }
 
 fn submit_list(
-    pending: Query<
+    pending: Populated<
         (Entity, &PendingChatMediaList, &OperationState),
         (
             With<Operation>,
@@ -243,7 +243,7 @@ fn submit_list(
 }
 
 fn submit_composer_file_query(
-    pending: Query<
+    pending: Populated<
         (Entity, &PendingComposerFileQuery, &OperationState),
         (
             With<Operation>,
@@ -272,7 +272,7 @@ fn submit_composer_file_query(
 }
 
 fn submit_preview(
-    pending: Query<
+    pending: Populated<
         (Entity, &PendingChatMediaPreview, &OperationState),
         (
             With<Operation>,
@@ -321,7 +321,7 @@ fn submit_preview(
 }
 
 fn submit_clipboard_image(
-    pending: Query<
+    pending: Populated<
         (Entity, &OperationState),
         (
             With<Operation>,

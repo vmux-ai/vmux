@@ -18,12 +18,7 @@ pub(super) struct LocalWritePlugin;
 impl Plugin for LocalWritePlugin {
     fn build(&self, app: &mut App) {
         app.add_plugins(BlockingTaskPlugin::<WriteOutcome>::default())
-            .add_systems(
-                Update,
-                submit
-                    .in_set(JobSet::Submit)
-                    .run_if(any_with_component::<WriteJob>),
-            );
+            .add_systems(Update, submit.in_set(JobSet::Submit));
     }
 }
 
@@ -225,7 +220,7 @@ impl AccountWriter {
 }
 
 fn submit(
-    pending: Query<
+    pending: Populated<
         (Entity, &WriteJob, Option<&ChildOf>, &OperationState),
         (With<Operation>, Without<BlockingTaskRunning<WriteOutcome>>),
     >,

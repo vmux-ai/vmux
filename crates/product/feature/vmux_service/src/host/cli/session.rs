@@ -130,7 +130,7 @@ impl SessionCliSpawner<'_, '_> {
 }
 
 fn list(
-    invocations: Query<(Entity, &CliInvocation), Added<CliInvocation>>,
+    invocations: Populated<(Entity, &CliInvocation), Added<CliInvocation>>,
     mut spawner: SessionCliSpawner,
 ) {
     for (entity, invocation) in &invocations {
@@ -155,7 +155,7 @@ fn list(
 }
 
 fn create(
-    invocations: Query<(Entity, &CliInvocation), Added<CliInvocation>>,
+    invocations: Populated<(Entity, &CliInvocation), Added<CliInvocation>>,
     env_config: Res<ServiceCliEnvConfig>,
     mut spawner: SessionCliSpawner,
 ) {
@@ -244,7 +244,7 @@ fn create(
 }
 
 fn attach(
-    invocations: Query<(Entity, &CliInvocation), Added<CliInvocation>>,
+    invocations: Populated<(Entity, &CliInvocation), Added<CliInvocation>>,
     mut spawner: SessionCliSpawner,
 ) {
     for (entity, invocation) in &invocations {
@@ -292,7 +292,7 @@ fn attach(
 }
 
 fn kill(
-    invocations: Query<(Entity, &CliInvocation), Added<CliInvocation>>,
+    invocations: Populated<(Entity, &CliInvocation), Added<CliInvocation>>,
     mut spawner: SessionCliSpawner,
 ) {
     for (entity, invocation) in &invocations {
@@ -347,7 +347,7 @@ fn kill(
 }
 
 fn check_exists(
-    invocations: Query<(Entity, &CliInvocation), Added<CliInvocation>>,
+    invocations: Populated<(Entity, &CliInvocation), Added<CliInvocation>>,
     mut spawner: SessionCliSpawner,
 ) {
     for (entity, invocation) in &invocations {
@@ -398,7 +398,7 @@ fn check_exists(
     }
 }
 
-fn poll_tasks(mut spawner: SessionCliSpawner, mut tasks: Query<(Entity, &mut SessionCliTask)>) {
+fn poll_tasks(mut spawner: SessionCliSpawner, mut tasks: Populated<(Entity, &mut SessionCliTask)>) {
     for (entity, mut task) in &mut tasks {
         let outcome = match task.receiver.try_recv() {
             Ok(outcome) => outcome,

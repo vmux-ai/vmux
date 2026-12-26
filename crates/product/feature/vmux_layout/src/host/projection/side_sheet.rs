@@ -124,7 +124,7 @@ impl SideSheetProjection {
 }
 
 fn project(
-    layouts: Query<
+    layouts: Populated<
         (
             Entity,
             &PaneTreeProjection,
@@ -152,7 +152,7 @@ fn project(
 }
 
 fn publish(
-    projections: Query<(Entity, &SideSheetProjection), Changed<SideSheetProjection>>,
+    projections: Populated<(Entity, &SideSheetProjection), Changed<SideSheetProjection>>,
     mut commands: Commands,
 ) {
     for (entity, projection) in &projections {

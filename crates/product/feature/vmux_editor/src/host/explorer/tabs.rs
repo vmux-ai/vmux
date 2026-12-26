@@ -342,7 +342,7 @@ fn restore(
 type OpenEditorsDirtyReady = (With<OpenEditorsDirty>, With<vmux_ecs::page::PageReady>);
 
 fn sync_open_editors(
-    mut query: Query<(Entity, &FileView, &mut ExplorerState), Changed<FileView>>,
+    mut query: Populated<(Entity, &FileView, &mut ExplorerState), Changed<FileView>>,
     mut commands: Commands,
 ) {
     for (entity, file_view, mut state) in &mut query {
@@ -359,7 +359,10 @@ fn sync_open_editors(
 }
 
 fn emit_open_editors(
-    query: Query<(Entity, &FileView, &ExplorerState, Option<EditReadOnly>), OpenEditorsDirtyReady>,
+    query: Populated<
+        (Entity, &FileView, &ExplorerState, Option<EditReadOnly>),
+        OpenEditorsDirtyReady,
+    >,
     children: Query<&Children>,
     parked: Query<
         (
@@ -369,12 +372,9 @@ fn emit_open_editors(
         ),
         With<Parked>,
     >,
-    browsers: Option<NonSend<Browsers>>,
+    If(browsers): If<NonSend<Browsers>>,
     mut commands: Commands,
 ) {
-    let Some(browsers) = browsers.as_deref() else {
-        return;
-    };
     for (entity, file_view, state, edit) in &query {
         if !browsers.can_emit_to(&entity) {
             continue;

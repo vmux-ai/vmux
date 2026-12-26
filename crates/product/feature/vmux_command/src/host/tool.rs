@@ -38,43 +38,25 @@ impl Plugin for CommandToolPlugin {
         .add_systems(
             Update,
             (
-                open.pipe(apply_invocations)
-                    .run_if(any_with_component::<OpenCommandBarTool>),
-                notify
-                    .pipe(apply_invocations)
-                    .run_if(any_with_component::<NotifyTool>),
-                dispatch
-                    .pipe(apply_invocations)
-                    .run_if(any_with_component::<UnclaimedToolInvocation>),
+                open.pipe(apply_invocations),
+                notify.pipe(apply_invocations),
+                dispatch.pipe(apply_invocations),
             )
                 .in_set(ToolCallSet::Dispatch),
         )
-        .add_systems(
-            PostUpdate,
-            answer
-                .pipe(send_query_results)
-                .run_if(on_message::<ToolQueryMessage<AgentListCommands>>),
-        )
-        .add_systems(
-            Update,
-            (
-                list_ui.run_if(any_with_component::<AgentUiList>),
-                invoke_ui.run_if(any_with_component::<AgentUi>),
-            )
-                .in_set(CliToolSet::Route),
-        )
+        .add_systems(PostUpdate, answer.pipe(send_query_results))
+        .add_systems(Update, (list_ui, invoke_ui).in_set(CliToolSet::Route))
         .add_systems(
             Update,
             format_ui
                 .pipe(apply_rendered_outputs)
-                .in_set(CliToolSet::Format)
-                .run_if(any_with_component::<CliToolCompleted>),
+                .in_set(CliToolSet::Format),
         );
     }
 }
 
 fn dispatch(
-    calls: Query<(Entity, &Name, &JsonArguments), Added<UnclaimedToolInvocation>>,
+    calls: Populated<(Entity, &Name, &JsonArguments), Added<UnclaimedToolInvocation>>,
 ) -> Vec<(Entity, Result<AgentRequest, String>)> {
     let mut outcomes = Vec::new();
     for (entity, name, arguments) in &calls {
@@ -90,7 +72,7 @@ fn dispatch(
 }
 
 fn answer(
-    mut queries: MessageReader<ToolQueryMessage<AgentListCommands>>,
+    mut queries: PopulatedMessageReader<ToolQueryMessage<AgentListCommands>>,
     commands: Query<&crate::CommandDefinition>,
 ) -> Vec<(AgentRequestId, Result<String, String>)> {
     let mut replies = Vec::new();
@@ -135,7 +117,7 @@ struct NotifyTool {
 }
 
 fn open(
-    requests: Query<(Entity, &OpenCommandBarTool), AddedTool<OpenCommandBarTool>>,
+    requests: Populated<(Entity, &OpenCommandBarTool), AddedTool<OpenCommandBarTool>>,
 ) -> Vec<(Entity, Result<AgentRequest, String>)> {
     let mut outcomes = Vec::new();
     for (entity, args) in &requests {
@@ -157,7 +139,7 @@ fn open(
 }
 
 fn notify(
-    requests: Query<(Entity, &NotifyTool), AddedTool<NotifyTool>>,
+    requests: Populated<(Entity, &NotifyTool), AddedTool<NotifyTool>>,
 ) -> Vec<(Entity, Result<AgentRequest, String>)> {
     let mut outcomes = Vec::new();
     for (entity, args) in &requests {
@@ -182,7 +164,7 @@ fn apply_invocations(
 }
 
 fn list_ui(
-    invocations: Query<(Entity, &CliInvocation), Added<AgentUiList>>,
+    invocations: Populated<(Entity, &CliInvocation), Added<AgentUiList>>,
     mut responder: CliResponder,
 ) {
     for (entity, invocation) in &invocations {
@@ -206,7 +188,7 @@ fn list_ui(
 }
 
 fn invoke_ui(
-    invocations: Query<(Entity, &CliInvocation, &AgentUi), Added<AgentUi>>,
+    invocations: Populated<(Entity, &CliInvocation, &AgentUi), Added<AgentUi>>,
     mut responder: CliResponder,
 ) {
     for (entity, invocation, command) in &invocations {
@@ -253,7 +235,7 @@ fn invoke_ui(
 }
 
 fn format_ui(
-    requests: Query<(Entity, &CliToolCall, &CliToolCompleted), CompletedCliTool>,
+    requests: Populated<(Entity, &CliToolCall, &CliToolCompleted), CompletedCliTool>,
 ) -> Vec<(Entity, Result<String, String>)> {
     let mut outcomes = Vec::new();
     for (entity, request, completed) in &requests {

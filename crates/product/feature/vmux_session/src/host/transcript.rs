@@ -143,7 +143,10 @@ impl PushSchedule {
 #[derive(Component)]
 pub(super) struct Binding;
 
-fn attach(sessions: Query<Entity, (With<Session>, Without<PushState>)>, mut commands: Commands) {
+fn attach(
+    sessions: Populated<Entity, (With<Session>, Without<PushState>)>,
+    mut commands: Commands,
+) {
     for session in &sessions {
         commands.entity(session).insert(PushState::default());
     }
@@ -193,7 +196,7 @@ pub(super) struct ChatProjection {
 fn track_turn_duration(
     real_time: Option<Res<Time<bevy_time::Real>>>,
     virtual_time: Option<Res<Time>>,
-    mut sessions: Query<(&RunState, &mut AgentTurnMeta), Changed<RunState>>,
+    mut sessions: Populated<(&RunState, &mut AgentTurnMeta), Changed<RunState>>,
 ) {
     let now = real_time
         .as_deref()
@@ -409,7 +412,7 @@ impl From<ChatProjectionInput<'_>> for ChatProjection {
 }
 
 fn reset_navigated(
-    views: Query<Entity, (With<SessionView>, With<ChatSynced>, Changed<PageMetadata>)>,
+    views: Populated<Entity, (With<SessionView>, With<ChatSynced>, Changed<PageMetadata>)>,
     mut commands: Commands,
 ) {
     for view in &views {

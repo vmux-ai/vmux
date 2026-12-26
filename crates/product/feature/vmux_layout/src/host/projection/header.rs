@@ -437,7 +437,7 @@ fn address_request(
 }
 
 fn publish(
-    projections: Query<(Entity, &HeaderProjection), Changed<HeaderProjection>>,
+    projections: Populated<(Entity, &HeaderProjection), Changed<HeaderProjection>>,
     mut commands: Commands,
 ) {
     for (entity, projection) in &projections {

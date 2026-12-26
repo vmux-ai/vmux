@@ -112,13 +112,10 @@ fn sync_allowlist(media: Query<&FileView, With<FileMedia>>, dirs: Query<&FileDir
 }
 
 fn send_initial(
-    media: Query<(Entity, &FileView, &FileMedia), ReadyMedia>,
-    browsers: Option<NonSend<bevy_cef::prelude::Browsers>>,
+    media: Populated<(Entity, &FileView, &FileMedia), ReadyMedia>,
+    If(browsers): If<NonSend<bevy_cef::prelude::Browsers>>,
     mut commands: Commands,
 ) {
-    let Some(browsers) = browsers.as_deref() else {
-        return;
-    };
     for (entity, file, media) in &media {
         if !browsers.can_emit_to(&entity) {
             continue;
@@ -137,12 +134,9 @@ fn send_initial(
 }
 
 fn attach_video_overlays(
-    media: Query<(Entity, &FileView, &FileMedia)>,
-    browsers: Option<NonSend<bevy_cef::prelude::Browsers>>,
+    media: Populated<(Entity, &FileView, &FileMedia)>,
+    If(browsers): If<NonSend<bevy_cef::prelude::Browsers>>,
 ) {
-    let Some(browsers) = browsers.as_deref() else {
-        return;
-    };
     for (entity, file, media) in &media {
         if media.kind != MediaKind::Video
             || !MediaKind::requires_native_video(&file.path.to_string_lossy())
@@ -292,7 +286,7 @@ fn load_file_preview(
 }
 
 fn drain_thumb_tasks(
-    tasks: Query<
+    tasks: Populated<
         (
             Entity,
             &ThumbTarget,

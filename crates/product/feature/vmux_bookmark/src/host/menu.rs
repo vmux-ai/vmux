@@ -182,7 +182,7 @@ impl Command for SpawnBookmarkMenu {
 
 fn show(
     _non_send: NonSendMarker,
-    mut reader: MessageReader<ShowBookmarkMenuRequest>,
+    mut reader: PopulatedMessageReader<ShowBookmarkMenuRequest>,
     windows: Query<(Entity, &Window, Has<Active>), Without<vmux_ecs::TuiWindow>>,
     mut builder: BookmarkMenuBuilder,
 ) {

@@ -41,7 +41,7 @@ struct AdoptedStreamEvent {
 }
 
 fn reset(
-    ops: Query<(Entity, &StreamResetOp), With<ResetConnectionReceipt>>,
+    ops: Populated<(Entity, &StreamResetOp), With<ResetConnectionReceipt>>,
     streams: Query<&StreamSession>,
     mut commands: Commands,
 ) {
@@ -60,7 +60,7 @@ fn reset(
 }
 
 fn open(
-    mut ops: Query<(Entity, &StreamOpenOp, &mut OpenStreamReceipt)>,
+    mut ops: Populated<(Entity, &StreamOpenOp, &mut OpenStreamReceipt)>,
     mut streams: Query<(&StreamSession, &StreamSource, &mut ActiveStreamHandle)>,
     mut roots: Query<(&SessionGeneration, &mut StreamConnected), With<MobileRoot>>,
     sources: Query<&SourceEpoch, With<ConnectionSource>>,
@@ -135,7 +135,7 @@ fn open(
 }
 
 fn read(
-    mut ops: Query<(Entity, &StreamReadOp, &mut ReadStreamEventReceipt)>,
+    mut ops: Populated<(Entity, &StreamReadOp, &mut ReadStreamEventReceipt)>,
     mut streams: Query<(&StreamSession, &StreamSource, &mut ActiveStreamHandle)>,
     mut roots: Query<
         (
@@ -234,7 +234,7 @@ fn read(
 }
 
 fn dispatch_read_events(
-    mut events: MessageReader<AdoptedStreamEvent>,
+    mut events: PopulatedMessageReader<AdoptedStreamEvent>,
     sessions: Query<&SessionId, With<RemoteSessionItem>>,
     mut reported: MessageWriter<Reported>,
     mut updates: MessageWriter<UpdateSessionItem>,

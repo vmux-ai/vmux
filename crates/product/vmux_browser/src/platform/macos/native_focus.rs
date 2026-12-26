@@ -1,7 +1,7 @@
 use bevy::prelude::{
     App, ChildOf, Commands, Component, Entity, EntityEvent, IntoScheduleConfigs, Message,
-    MessageReader, MessageWriter, Name, On, Plugin, PostUpdate, Query, Remove, SystemSet, Window,
-    With, Without,
+    MessageWriter, Name, On, Plugin, Populated, PopulatedMessageReader, PostUpdate, Query, Remove,
+    SystemSet, Window, With, Without,
 };
 use vmux_layout::window::FocusedWindow;
 use vmux_page::{Page, PagePlacement};
@@ -73,7 +73,7 @@ pub(crate) struct ResponderCompleted {
 }
 
 fn initialize(
-    windows: Query<Entity, (With<Window>, Without<HostedFocus>)>,
+    windows: Populated<Entity, (With<Window>, Without<HostedFocus>)>,
     mut commands: Commands,
 ) {
     for window in &windows {
@@ -148,7 +148,7 @@ fn select(
 }
 
 fn confirm(
-    mut completed: MessageReader<ResponderCompleted>,
+    mut completed: PopulatedMessageReader<ResponderCompleted>,
     attempts: Query<(&ChildOf, &FocusAttempt)>,
     hosted: Query<(&HostedSurface, &HostedSurfaceGeneration)>,
     intent: Query<&HostFocusIntent>,
@@ -226,7 +226,7 @@ fn retire_surface<T: Component>(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use bevy::prelude::{MinimalPlugins, ResMut, Resource};
+    use bevy::prelude::{MessageReader, MinimalPlugins, ResMut, Resource};
     use vmux_ecs::Active;
 
     #[derive(Resource, Default)]

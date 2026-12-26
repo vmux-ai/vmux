@@ -24,48 +24,21 @@ impl bevy_app::Plugin for CredentialsPlugin {
                 BlockingTaskPlugin::<ReadKeyOutcome>::default(),
                 BlockingTaskPlugin::<ReadStoredKeyOutcome>::default(),
             ))
+            .add_systems(Update, offer.in_set(Set::Publish))
             .add_systems(
                 Update,
-                offer
-                    .in_set(Set::Publish)
-                    .run_if(any_with_component::<Root>),
+                (submit_read_key, submit_read_stored_key).in_set(JobSet::Submit),
             )
-            .add_systems(
-                Update,
-                (
-                    submit_read_key.run_if(any_with_component::<ReadKey>),
-                    submit_read_stored_key.run_if(any_with_component::<ReadStoredKey>),
-                )
-                    .in_set(JobSet::Submit),
-            )
-            .add_systems(
-                Update,
-                (
-                    receive.run_if(
-                        any_with_component::<ReadKeyOutcome>
-                            .or_else(any_with_component::<BlockingTaskFailed<ReadKeyOutcome>>),
-                    ),
-                    receive_stored.run_if(
-                        any_with_component::<ReadStoredKeyOutcome>.or_else(
-                            any_with_component::<BlockingTaskFailed<ReadStoredKeyOutcome>>,
-                        ),
-                    ),
-                )
-                    .in_set(JobSet::Apply),
-            );
+            .add_systems(Update, (receive, receive_stored).in_set(JobSet::Apply));
         }
-        app.add_systems(
-            Update,
-            (
-                read.run_if(on_message::<KeyRequest>),
-                read_stored.run_if(on_message::<StoredKeyRequest>),
-            )
-                .in_set(Set::Dispatch),
-        );
+        app.add_systems(Update, (read, read_stored).in_set(Set::Dispatch));
     }
 }
 
-fn offer(roots: Query<Entity, (With<Root>, Without<SecureCredentials>)>, mut commands: Commands) {
+fn offer(
+    roots: Populated<Entity, (With<Root>, Without<SecureCredentials>)>,
+    mut commands: Commands,
+) {
     for root in &roots {
         commands.entity(root).insert(SecureCredentials);
     }
@@ -98,7 +71,7 @@ struct ReadStoredKeyOwner(Option<Entity>);
 struct ReadStoredKeyOutcome(Option<Result<Option<KeyMaterial>, String>>);
 
 fn submit_read_stored_key(
-    pending: Query<
+    pending: Populated<
         (Entity, &ReadStoredKey, Option<&ChildOf>, &OperationState),
         (
             With<Operation>,
@@ -150,7 +123,7 @@ fn submit_read_stored_key(
 }
 
 fn read_stored(
-    mut requests: MessageReader<StoredKeyRequest>,
+    mut requests: PopulatedMessageReader<StoredKeyRequest>,
     active: Query<(), With<NativePeer>>,
     wake: Option<Res<JobWake>>,
     mut commands: Commands,
@@ -178,7 +151,7 @@ fn read_stored(
 }
 
 fn receive_stored(
-    mut results: Query<
+    mut results: Populated<
         (
             Entity,
             Option<&mut ReadStoredKeyOutcome>,
@@ -218,7 +191,7 @@ fn receive_stored(
 }
 
 fn submit_read_key(
-    pending: Query<
+    pending: Populated<
         (Entity, &ReadKey, Option<&ChildOf>, &OperationState),
         (
             With<Operation>,
@@ -267,7 +240,7 @@ fn submit_read_key(
 }
 
 fn read(
-    mut requests: MessageReader<KeyRequest>,
+    mut requests: PopulatedMessageReader<KeyRequest>,
     active: Query<(), With<Connection>>,
     wake: Option<Res<JobWake>>,
     mut commands: Commands,
@@ -295,7 +268,7 @@ fn read(
 }
 
 fn receive(
-    mut ready: Query<
+    mut ready: Populated<
         (
             Entity,
             Option<&mut ReadKeyOutcome>,

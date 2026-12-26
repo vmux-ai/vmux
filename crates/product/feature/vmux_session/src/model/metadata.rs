@@ -39,7 +39,7 @@ fn sync_conversation_title(
 }
 
 fn rename(
-    mut requests: MessageReader<RenameRequest>,
+    mut requests: PopulatedMessageReader<RenameRequest>,
     mut mutations: MessageWriter<crate::mutation::Request>,
 ) {
     for request in requests.read() {
@@ -51,7 +51,7 @@ fn rename(
 }
 
 fn update_description(
-    mut requests: MessageReader<DescriptionUpdateRequest>,
+    mut requests: PopulatedMessageReader<DescriptionUpdateRequest>,
     mut mutations: MessageWriter<crate::mutation::Request>,
 ) {
     for request in requests.read() {

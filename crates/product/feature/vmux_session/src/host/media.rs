@@ -210,7 +210,7 @@ fn pick_files(trigger: On<vmux_ecs::UiEvent<ChatPickFiles>>, mut commands: Comma
 }
 
 fn finish_pick_files(
-    picks: Query<(
+    picks: Populated<(
         Entity,
         &PendingFilePick,
         Option<&FilePickOutcome>,
@@ -251,7 +251,7 @@ fn paste(
 }
 
 fn drain_clipboard_tasks(
-    tasks: Query<
+    tasks: Populated<
         (
             Entity,
             &ClipboardImageTask,
@@ -274,7 +274,7 @@ fn drain_clipboard_tasks(
 }
 
 fn drain_list_tasks(
-    tasks: Query<
+    tasks: Populated<
         (
             Entity,
             &ChatMediaListTask,
@@ -335,7 +335,7 @@ fn drain_list_tasks(
 }
 
 fn drain_preview_tasks(
-    tasks: Query<
+    tasks: Populated<
         (
             Entity,
             &ChatMediaPreviewTask,

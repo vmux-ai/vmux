@@ -40,7 +40,7 @@ impl Plugin for DiscoverPlugin {
 fn retire(
     pending: Query<&PendingWorkspaceSelection>,
     tabs: Query<(), LiveTab>,
-    operations: Query<
+    operations: Populated<
         (
             Entity,
             Option<&OperationTarget>,
@@ -77,7 +77,7 @@ fn retire(
 }
 
 fn canonical_project(
-    operations: Query<(Entity, &Cwd, &ResolutionProgress, Option<&ResolutionWork>)>,
+    operations: Populated<(Entity, &Cwd, &ResolutionProgress, Option<&ResolutionWork>)>,
     completed: Query<
         BlockingResultData<CanonicalizeOutcome>,
         BlockingResultFilter<CanonicalizeOutcome>,
@@ -125,7 +125,7 @@ fn canonical_project(
 }
 
 fn validate_project(
-    operations: Query<(Entity, &Cwd, &ResolutionProgress, Option<&ResolutionWork>)>,
+    operations: Populated<(Entity, &Cwd, &ResolutionProgress, Option<&ResolutionWork>)>,
     completed: Query<BlockingResultData<InspectOutcome>, BlockingResultFilter<InspectOutcome>>,
     mut commands: Commands,
 ) {
@@ -172,7 +172,7 @@ fn validate_project(
 }
 
 fn choose_checkout(
-    operations: Query<(
+    operations: Populated<(
         Entity,
         &ProjectActivation,
         &Cwd,
@@ -246,7 +246,7 @@ fn choose_checkout(
 }
 
 fn canonical_checkout(
-    operations: Query<(
+    operations: Populated<(
         Entity,
         &TargetDirectory,
         &ResolutionProgress,
@@ -299,7 +299,7 @@ fn canonical_checkout(
 }
 
 fn checkout_info(
-    operations: Query<(
+    operations: Populated<(
         Entity,
         &TargetDirectory,
         &ProjectActivation,

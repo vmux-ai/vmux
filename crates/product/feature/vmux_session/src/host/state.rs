@@ -55,12 +55,9 @@ fn spawn_runtime(mut commands: Commands) {
 }
 
 fn publish_composer_effects(
-    mut effects: MessageReader<PublishComposerEffect>,
-    mut runtimes: Query<&mut ChatUiStateProjection, With<ChatRuntime>>,
+    mut effects: PopulatedMessageReader<PublishComposerEffect>,
+    If(mut projection): If<Single<&mut ChatUiStateProjection, With<ChatRuntime>>>,
 ) {
-    let Ok(mut projection) = runtimes.single_mut() else {
-        return;
-    };
     for PublishComposerEffect(effect) in effects.read() {
         projection.patches.push(effect.clone().into());
     }
@@ -93,12 +90,10 @@ fn project_mcp(
 
 #[cfg(not(host))]
 fn emit_ui(
-    mut runtimes: Query<&mut ChatUiStateProjection, With<ChatRuntime>>,
+    If(projection): If<Single<&mut ChatUiStateProjection, With<ChatRuntime>>>,
     mut emits: MessageWriter<UiStateEmit>,
 ) {
-    let Ok(mut projection) = runtimes.single_mut() else {
-        return;
-    };
+    let mut projection = projection.into_inner();
     if projection.patches.is_empty() {
         return;
     }
@@ -114,19 +109,12 @@ fn emit_ui(
 
 #[cfg(host)]
 fn emit_ui(
-    mut runtimes: Query<&mut ChatUiStateProjection, With<ChatRuntime>>,
-    targets: Query<Entity, With<super::session::SessionView>>,
+    If(mut projection): If<Single<&mut ChatUiStateProjection, With<ChatRuntime>>>,
+    targets: Populated<Entity, With<super::session::SessionView>>,
     mut commands: Commands,
 ) {
-    let mut targets = targets.iter().peekable();
-    if targets.peek().is_none() {
-        return;
-    }
-    let Ok(mut projection) = runtimes.single_mut() else {
-        return;
-    };
     let patches = std::mem::take(&mut projection.patches);
-    for target in targets {
+    for target in &targets {
         for patch in &patches {
             commands.trigger(UiStateWrite::<ChatUiState>::from_event(target, patch));
         }

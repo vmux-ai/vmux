@@ -1,5 +1,5 @@
 use bevy_app::prelude::*;
-use bevy_ecs::message::{MessageReader, MessageWriter};
+use bevy_ecs::message::MessageWriter;
 use bevy_ecs::prelude::*;
 use bevy_window::{WindowTheme, WindowThemeChanged};
 pub use vmux_ecs::{ColorSchemeChanged, ResolvedColorScheme, ResolvedScheme};
@@ -10,14 +10,7 @@ impl Plugin for AppearancePlugin {
     fn build(&self, app: &mut App) {
         app.add_systems(Startup, spawn)
             .add_message::<ColorSchemeChanged>()
-            .add_systems(
-                Update,
-                (
-                    track_window_theme.run_if(on_message::<WindowThemeChanged>),
-                    resolve,
-                )
-                    .chain(),
-            );
+            .add_systems(Update, (track_window_theme, resolve).chain());
     }
 }
 
@@ -33,7 +26,7 @@ fn spawn(mut commands: Commands) {
 pub struct SystemAppearance(pub Option<ResolvedScheme>);
 
 fn track_window_theme(
-    mut reader: MessageReader<WindowThemeChanged>,
+    mut reader: PopulatedMessageReader<WindowThemeChanged>,
     mut system: Single<&mut SystemAppearance>,
 ) {
     for ev in reader.read() {
@@ -48,14 +41,11 @@ fn track_window_theme(
 }
 
 fn resolve(
-    appearance: Query<Ref<crate::AppearanceSettings>>,
+    If(appearance): If<Single<Ref<crate::AppearanceSettings>>>,
     system: Single<Ref<SystemAppearance>>,
     mut resolved: Single<&mut ResolvedColorScheme>,
     mut changed: MessageWriter<ColorSchemeChanged>,
 ) {
-    let Ok(appearance) = appearance.single() else {
-        return;
-    };
     if !appearance.is_changed() && !system.is_changed() {
         return;
     }

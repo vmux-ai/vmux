@@ -261,7 +261,7 @@ fn move_card(
 }
 
 fn publish_board(
-    mut directories: Query<
+    mut directories: Populated<
         (
             Entity,
             &FileView,
@@ -270,12 +270,9 @@ fn publish_board(
         ),
         With<PageReady>,
     >,
-    browsers: Option<NonSend<bevy_cef::prelude::Browsers>>,
+    If(browsers): If<NonSend<bevy_cef::prelude::Browsers>>,
     mut commands: Commands,
 ) {
-    let Some(browsers) = browsers.as_deref() else {
-        return;
-    };
     for (entity, file, directory, mode) in &mut directories {
         if !browsers.can_emit_to(&entity) {
             continue;

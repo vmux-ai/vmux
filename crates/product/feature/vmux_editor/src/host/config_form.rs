@@ -117,7 +117,7 @@ fn on_view_mode_set(
 }
 
 fn invalidate_on_buffer_change(
-    mut files: Query<
+    mut files: Populated<
         (
             Entity,
             &FileView,
@@ -153,7 +153,7 @@ fn invalidate_on_buffer_change(
 
 fn send(
     mode: Single<&SharedFileViewMode>,
-    pending: Query<(Entity, &FileView, &FileDocumentRevision, EditReadOnly), ReadyConfigFile>,
+    pending: Populated<(Entity, &FileView, &FileDocumentRevision, EditReadOnly), ReadyConfigFile>,
     browsers: NonSend<Browsers>,
     mut commands: Commands,
 ) {

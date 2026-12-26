@@ -36,14 +36,12 @@ impl Plugin for CommandPlugin {
             Update,
             invoke
                 .pipe(apply_agent_invocations)
-                .after(AgentRequestRouteSet)
-                .run_if(on_message::<AgentRequestMessage<AgentInvokeCommand>>),
+                .after(AgentRequestRouteSet),
         )
         .add_systems(
             Update,
             log.after(DomainSet::Command)
-                .before(DispatchCommandInvocations)
-                .run_if(on_message::<CommandInvocation>),
+                .before(DispatchCommandInvocations),
         )
         .add_systems(Last, wake.run_if(wake_needed));
         let world = app.world_mut();
@@ -55,16 +53,14 @@ impl Plugin for CommandPlugin {
 
 fn resolve(
     trigger: On<vmux_ecs::UiEvent<KeyStroke>>,
-    keymaps: Query<&Keymap>,
+    If(keymap): If<Single<&Keymap>>,
     contexts: Query<&KeyContext>,
     mut invocations: MessageWriter<CommandInvocation>,
 ) {
     let page = trigger.event_target();
-    let (Ok(keymap), Ok(context), Some(pressed)) = (
-        keymaps.single(),
-        contexts.get(page),
-        KeyCombo::from_stroke(&trigger.payload),
-    ) else {
+    let (Ok(context), Some(pressed)) =
+        (contexts.get(page), KeyCombo::from_stroke(&trigger.payload))
+    else {
         return;
     };
     let Some(command) = keymap.in_context(context).scoped(&pressed) else {
@@ -74,7 +70,7 @@ fn resolve(
 }
 
 fn invoke(
-    mut requests: MessageReader<AgentRequestMessage<AgentInvokeCommand>>,
+    mut requests: PopulatedMessageReader<AgentRequestMessage<AgentInvokeCommand>>,
     definitions: Query<&CommandDefinition>,
     agents: Query<(Entity, &Agent, Option<&vmux_ecs::ProcessId>)>,
     user: Query<Entity, With<User>>,
@@ -169,13 +165,10 @@ fn wake_needed(mut reader: MessageReader<CommandInvocation>, settles: Query<&Set
 }
 
 fn wake(
-    mut settles: Query<&mut Settle>,
+    If(mut settle): If<Single<&mut Settle>>,
     mut reader: MessageReader<CommandInvocation>,
     wake: Option<Res<vmux_ecs::JobWake>>,
 ) {
-    let Ok(mut settle) = settles.single_mut() else {
-        return;
-    };
     let now = std::time::Instant::now();
     if reader.read().count() > 0 {
         settle.until = Some(now + COMMAND_SETTLE_WINDOW);
@@ -210,7 +203,10 @@ fn wake(
     }));
 }
 
-fn log(mut reader: MessageReader<CommandInvocation>, profiles: Query<(&Profile, Has<User>)>) {
+fn log(
+    mut reader: PopulatedMessageReader<CommandInvocation>,
+    profiles: Query<(&Profile, Has<User>)>,
+) {
     for invocation in reader.read() {
         let who = profiles
             .get(invocation.caller)

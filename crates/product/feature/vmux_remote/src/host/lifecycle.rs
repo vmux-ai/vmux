@@ -44,7 +44,7 @@ impl Plugin for RemoteLifecyclePlugin {
 }
 
 fn reconcile(
-    mut states: Query<(
+    mut states: Populated<(
         Entity,
         &mut RemoteState,
         &mut ObservedAvailability,
@@ -123,21 +123,21 @@ fn reconcile(
 
 fn request(
     trigger: On<UiEvent<RemoteRequest>>,
-    mut states: Query<(
-        Entity,
-        &mut RemoteState,
-        &mut PairingVisibility,
-        Option<&ServiceObservation>,
-    )>,
+    If(state): If<
+        Single<(
+            Entity,
+            &mut RemoteState,
+            &mut PairingVisibility,
+            Option<&ServiceObservation>,
+        )>,
+    >,
     mut exposure: MessageWriter<SetRemoteExposure>,
     mut enable: MessageWriter<EnableRequest>,
     mut disable: MessageWriter<DisableRequest>,
     account: LiveAccountAccess,
     wake: Option<Res<JobWake>>,
 ) {
-    let Ok((entity, mut state, mut visibility, service)) = states.single_mut() else {
-        return;
-    };
+    let (entity, mut state, mut visibility, service) = state.into_inner();
     let enabled = trigger.event().payload.enabled;
     if enabled && !account.flag_enabled() {
         state.error = "Live is unavailable for this installation".into();
@@ -187,7 +187,7 @@ fn request(
 }
 
 fn apply_exposure_saved(
-    mut results: MessageReader<RemoteExposureSaved>,
+    mut results: PopulatedMessageReader<RemoteExposureSaved>,
     mut states: Query<(&mut RemoteState, Option<&ServiceObservation>)>,
     mut commands: Commands,
 ) {
@@ -230,7 +230,7 @@ fn apply_exposure_saved(
 }
 
 fn begin_enable(
-    mut requests: MessageReader<EnableRequest>,
+    mut requests: PopulatedMessageReader<EnableRequest>,
     states: Query<&RemoteState>,
     account: LiveAccountAccess,
     mut prepare: MessageWriter<PrepareRemotePairing>,
@@ -259,7 +259,7 @@ fn begin_enable(
 }
 
 fn disable(
-    mut requests: MessageReader<DisableRequest>,
+    mut requests: PopulatedMessageReader<DisableRequest>,
     mut states: Query<(
         &mut RemoteState,
         &mut PairingVisibility,
@@ -300,7 +300,7 @@ fn disable(
 }
 
 fn apply_prepared_pairing(
-    mut results: MessageReader<RemotePairingPrepared>,
+    mut results: PopulatedMessageReader<RemotePairingPrepared>,
     mut states: Query<(&mut RemoteState, Option<&ServiceObservation>)>,
     account: LiveAccountAccess,
     clock: Option<Res<Clock>>,
@@ -352,7 +352,7 @@ fn apply_prepared_pairing(
 }
 
 fn poll_registration(
-    mut states: Query<(
+    mut states: Populated<(
         Entity,
         &mut RemotePairingRegistration,
         Option<&Deadline<RegistrationPollDeadline>>,
@@ -386,7 +386,7 @@ fn poll_registration(
 }
 
 fn apply_queried_pairing(
-    mut results: MessageReader<RemotePairingQueried>,
+    mut results: PopulatedMessageReader<RemotePairingQueried>,
     devices: Query<(&Name, &ChildOf, &Order), With<Authorized>>,
     mut states: Query<(
         Entity,

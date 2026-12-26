@@ -24,7 +24,7 @@ fn spawn_local(mut commands: Commands) {
 }
 
 fn apply_requests(
-    mut reader: MessageReader<ActivatePane>,
+    mut reader: PopulatedMessageReader<ActivatePane>,
     mut profiles: Query<(&ProfileId, &mut ActiveStack)>,
     mut commands: Commands,
 ) {
@@ -64,7 +64,7 @@ fn apply_requests(
 }
 
 fn prune_entities(
-    mut profiles: Query<(Entity, &ProfileId, &mut ActiveStack)>,
+    mut profiles: Populated<(Entity, &ProfileId, &mut ActiveStack)>,
     panes: Query<(), LeafPane>,
     stacks: Query<
         &ChildOf,

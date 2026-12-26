@@ -46,19 +46,11 @@ impl bevy_app::Plugin for SettlementPlugin {
             .add_systems(
                 Update,
                 (
-                    reset
-                        .run_if(any_with_component::<Root>)
-                        .run_if(any_with_component::<Origin>),
-                    receive_ack.run_if(
-                        any_with_component::<AcknowledgeOutcome>
-                            .or_else(any_with_component::<BlockingTaskFailed<AcknowledgeOutcome>>),
-                    ),
-                    retry_ack.run_if(any_with_component::<Acknowledge>),
-                    receive_conflict
-                        .run_if(any_with_component::<SaveConflictOutcome>.or_else(
-                            any_with_component::<BlockingTaskFailed<SaveConflictOutcome>>,
-                        )),
-                    retry_conflict.run_if(any_with_component::<SaveConflict>),
+                    reset.run_if(any_with_component::<Origin>),
+                    receive_ack,
+                    retry_ack,
+                    receive_conflict,
+                    retry_conflict,
                 )
                     .chain()
                     .in_set(SyncPhase::Settlement),
@@ -67,23 +59,17 @@ impl bevy_app::Plugin for SettlementPlugin {
 }
 
 fn define(
-    providers: Query<Entity, With<vmux_flag::ReleaseProvider>>,
-    scopes: Query<Entity, With<vmux_flag::InstallationScope>>,
-    sources: Query<
-        (Entity, &vmux_feature::manifest::FeatureManifest),
-        With<vmux_feature::manifest::FeatureManifestOwner<crate::Feature>>,
+    If(provider): If<Single<Entity, With<vmux_flag::ReleaseProvider>>>,
+    If(scope): If<Single<Entity, With<vmux_flag::InstallationScope>>>,
+    If(source_manifest): If<
+        Single<
+            (Entity, &vmux_feature::manifest::FeatureManifest),
+            With<vmux_feature::manifest::FeatureManifestOwner<crate::Feature>>,
+        >,
     >,
     mut commands: Commands,
 ) {
-    let Ok(provider) = providers.single() else {
-        return;
-    };
-    let Ok(scope) = scopes.single() else {
-        return;
-    };
-    let Ok((source, manifest)) = sources.single() else {
-        return;
-    };
+    let (source, manifest) = source_manifest.into_inner();
     let (index, declaration) = manifest
         .flags
         .iter()
@@ -93,7 +79,7 @@ fn define(
     commands.spawn((
         ProfileSyncToggle,
         crate::flag_registry::BridgedToggle,
-        Definition::bundle(provider, source, index, scope, declaration),
+        Definition::bundle(*provider, source, index, *scope, declaration),
     ));
 }
 
@@ -180,7 +166,7 @@ fn on_discovery_pause(trigger: On<DeadlineReached<DiscoverySyncPause>>, mut comm
 }
 
 fn reset(
-    roots: Query<Entity, With<Root>>,
+    roots: Populated<Entity, With<Root>>,
     context: Context,
     profiles: Query<(Entity, &Owner, &Origin), With<Profile>>,
     accounts: Query<&ChildOf, With<Account>>,
@@ -212,7 +198,7 @@ fn reset(
 }
 
 fn receive_ack(
-    mut results: Query<
+    mut results: Populated<
         (
             Entity,
             Option<&mut AcknowledgeOutcome>,
@@ -296,7 +282,7 @@ fn receive_ack(
 }
 
 fn receive_conflict(
-    mut results: Query<
+    mut results: Populated<
         (
             Entity,
             Option<&mut SaveConflictOutcome>,
@@ -349,7 +335,7 @@ fn receive_conflict(
 }
 
 fn retry_ack(
-    pending: Query<
+    pending: Populated<
         '_,
         '_,
         Entity,
@@ -370,7 +356,7 @@ fn retry_ack(
 }
 
 fn retry_conflict(
-    pending: Query<
+    pending: Populated<
         '_,
         '_,
         Entity,

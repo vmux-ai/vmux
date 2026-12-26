@@ -67,7 +67,7 @@ impl bevy_app::Plugin for OnboardingPlugin {
 }
 
 fn begin(
-    drafts: Query<(Entity, &Draft), Without<Entered>>,
+    If(draft): If<Single<(Entity, &Draft), Without<Entered>>>,
     sessions: Query<
         (
             Entity,
@@ -85,9 +85,7 @@ fn begin(
     stacks: Query<(&vmux_ecs::PageMetadata, Has<vmux_ecs::Active>), With<vmux_ecs::PageNavigation>>,
     mut commands: Commands,
 ) {
-    let Ok((owner, draft)) = drafts.single() else {
-        return;
-    };
+    let (owner, draft) = draft.into_inner();
     if restore.iter().any(|restore| !restore.complete) {
         return;
     }
@@ -201,7 +199,7 @@ fn connect(
         (With<SetupView>, Without<vmux_ecs::page::PrewarmedPage>),
     >,
     targets: Query<(), With<SetupTarget>>,
-    mut state: Query<(&mut Draft, &Catalog)>,
+    If(state): If<Single<(&mut Draft, &Catalog)>>,
     projects: Projects,
     mut requests: ConversationRequests,
     sessions: Query<(Entity, &crate::SessionId, Option<&crate::AgentId>), With<crate::Session>>,
@@ -212,9 +210,7 @@ fn connect(
     if session_view || targets.contains(parent.parent()) {
         return;
     }
-    let Ok((mut draft, catalog)) = state.single_mut() else {
-        return;
-    };
+    let (mut draft, catalog) = state.into_inner();
     if draft.starting || key_pending.is_some_and(|pending| pending.0) {
         return;
     }
@@ -276,10 +272,7 @@ fn connect(
     requests.starts.write(request);
 }
 
-fn created(event: On<crate::Created>, mut drafts: Query<&mut Draft>) {
-    let Ok(mut draft) = drafts.single_mut() else {
-        return;
-    };
+fn created(event: On<crate::Created>, If(mut draft): If<Single<&mut Draft>>) {
     if draft.session_id == event.event().id.0 {
         draft.starting = false;
     }
@@ -288,12 +281,9 @@ fn created(event: On<crate::Created>, mut drafts: Query<&mut Draft>) {
 fn authentication_chosen(
     event: On<AuthenticationChosen>,
     sessions: Query<(&crate::SessionId, &crate::AgentId), With<crate::Session>>,
-    mut drafts: Query<&mut Draft>,
+    If(mut draft): If<Single<&mut Draft>>,
 ) {
     let Ok((id, agent)) = sessions.get(event.entity) else {
-        return;
-    };
-    let Ok(mut draft) = drafts.single_mut() else {
         return;
     };
     if draft.setup_started && !draft.paused && draft.session_id == id.0 && draft.agent_id == agent.0
@@ -317,7 +307,7 @@ fn request_key(
         (&crate::SessionId, &crate::AgentId, &crate::Authentication),
         With<crate::Session>,
     >,
-    mut drafts: Query<(&mut Draft, &Catalog)>,
+    If(state): If<Single<(&mut Draft, &Catalog)>>,
 ) {
     let Some(session) = views.session(event.page) else {
         return;
@@ -328,9 +318,7 @@ fn request_key(
     if !authentication.active || authentication.pending {
         return;
     }
-    let Ok((mut draft, catalog)) = drafts.single_mut() else {
-        return;
-    };
+    let (mut draft, catalog) = state.into_inner();
     if !draft.setup_started
         || draft.paused
         || draft.session_id != id.0
@@ -362,15 +350,12 @@ fn cancelled(
     input: On<UiEvent<crate::onboarding::ChatCancelSetup>>,
     views: super::SessionViews,
     sessions: Query<&crate::SessionId, With<crate::Session>>,
-    mut drafts: Query<&mut Draft>,
+    If(mut draft): If<Single<&mut Draft>>,
 ) {
     let Some(session) = views.session(input.event().page) else {
         return;
     };
     let Ok(id) = sessions.get(session) else {
-        return;
-    };
-    let Ok(mut draft) = drafts.single_mut() else {
         return;
     };
     if draft.session_id == id.0 {
@@ -383,15 +368,12 @@ fn resumed(
     input: On<UiEvent<crate::event::ChatRetrySession>>,
     views: super::SessionViews,
     sessions: Query<&crate::SessionId, With<crate::Session>>,
-    mut drafts: Query<&mut Draft>,
+    If(mut draft): If<Single<&mut Draft>>,
 ) {
     let Some(session) = views.session(input.event().page) else {
         return;
     };
     let Ok(id) = sessions.get(session) else {
-        return;
-    };
-    let Ok(mut draft) = drafts.single_mut() else {
         return;
     };
     if draft.session_id == id.0 {
@@ -405,7 +387,7 @@ fn choose_agent(
     parents: Query<&ChildOf, (With<SetupView>, With<super::SessionView>)>,
     targets: Query<&vmux_ecs::EntityTarget<crate::Session>, With<SetupTarget>>,
     sessions: Query<(&crate::SessionId, &crate::AgentId), With<crate::Session>>,
-    mut drafts: Query<&mut Draft>,
+    If(mut draft): If<Single<&mut Draft>>,
     mut commands: Commands,
 ) {
     let view = input.event().page;
@@ -416,9 +398,6 @@ fn choose_agent(
         return;
     };
     let Ok((id, agent)) = sessions.get(vmux_ecs::EntityTargetOps(*target).entity()) else {
-        return;
-    };
-    let Ok(mut draft) = drafts.single_mut() else {
         return;
     };
     if draft.session_id != id.0 || draft.agent_id != agent.0 {

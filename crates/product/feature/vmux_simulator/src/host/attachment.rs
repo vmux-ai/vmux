@@ -33,12 +33,7 @@ impl Plugin for AttachmentPlugin {
         app.add_plugins(vmux_ecs::TokioRuntimePlugin::default())
             .configure_sets(
                 Update,
-                (
-                    AdmitSet,
-                    ProvisionSet.run_if(any_with_component::<Attempt>),
-                    SessionSet.run_if(any_with_component::<Attempt>),
-                    RetireSet.run_if(any_with_component::<Attempt>),
-                )
+                (AdmitSet, ProvisionSet, SessionSet, RetireSet)
                     .chain()
                     .in_set(AttachmentSet),
             )
@@ -50,31 +45,21 @@ impl Plugin for AttachmentPlugin {
             .add_systems(
                 Update,
                 (
-                    poll::<Probe>.run_if(any_with_component::<NativeTask<Probe>>),
-                    poll::<Booted>.run_if(any_with_component::<NativeTask<Booted>>),
-                    poll::<Available>.run_if(any_with_component::<NativeTask<Available>>),
-                    poll::<Boot>.run_if(any_with_component::<NativeTask<Boot>>),
-                    poll::<BootReady>.run_if(any_with_component::<NativeTask<BootReady>>),
-                    poll::<Points>.run_if(any_with_component::<NativeTask<Points>>),
-                    poll::<Pixels>.run_if(any_with_component::<NativeTask<Pixels>>),
-                    poll::<HidBroker>.run_if(any_with_component::<NativeTask<HidBroker>>),
-                    poll::<SimulatorClipboard>
-                        .run_if(any_with_component::<NativeTask<SimulatorClipboard>>),
-                    poll::<SimulatorKeyboard>
-                        .run_if(any_with_component::<NativeTask<SimulatorKeyboard>>),
-                    poll::<StreamServer>.run_if(any_with_component::<NativeTask<StreamServer>>),
+                    poll::<Probe>,
+                    poll::<Booted>,
+                    poll::<Available>,
+                    poll::<Boot>,
+                    poll::<BootReady>,
+                    poll::<Points>,
+                    poll::<Pixels>,
+                    poll::<HidBroker>,
+                    poll::<SimulatorClipboard>,
+                    poll::<SimulatorKeyboard>,
+                    poll::<StreamServer>,
                 )
                     .before(AttachmentSet),
             )
-            .add_systems(
-                Update,
-                (
-                    admit.run_if(any_with_component::<PageReady>),
-                    cancel.run_if(any_with_component::<Attempt>),
-                )
-                    .chain()
-                    .in_set(AdmitSet),
-            )
+            .add_systems(Update, (admit, cancel).chain().in_set(AdmitSet))
             .add_systems(Update, retire.in_set(RetireSet));
     }
 }
@@ -94,7 +79,7 @@ struct RetireSet;
 type Attaching = (With<Attempt>, Without<Busy>, Without<Failure>);
 
 fn retire(
-    operations: Query<
+    operations: Populated<
         (
             Entity,
             &OperationState,
@@ -304,7 +289,7 @@ struct Points(Option<(f32, f32)>);
 struct Pixels(Option<(u32, u32)>);
 
 fn admit(
-    views: Query<
+    views: Populated<
         (
             Entity,
             &PageMetadata,
@@ -315,12 +300,9 @@ fn admit(
         ),
         With<PageReady>,
     >,
-    paths: Query<&NativePaths>,
+    If(paths): If<Single<&NativePaths>>,
     mut commands: Commands,
 ) {
-    let Ok(paths) = paths.single() else {
-        return;
-    };
     for (view, metadata, attached, device, pending, failed) in &views {
         let Ok(route) = SimulatorRoute::try_from(metadata.url.as_str()) else {
             continue;
@@ -395,7 +377,7 @@ fn admit(
 }
 
 fn cancel(
-    operations: Query<
+    operations: Populated<
         (
             Entity,
             Option<&OperationTarget>,
@@ -425,7 +407,7 @@ fn cancel(
 }
 
 fn poll<T: Component>(
-    mut tasks: Query<(Entity, &mut NativeTask<T>, &OperationState), With<Attempt>>,
+    mut tasks: Populated<(Entity, &mut NativeTask<T>, &OperationState), With<Attempt>>,
     wake: Option<Res<JobWake>>,
     mut commands: Commands,
 ) {

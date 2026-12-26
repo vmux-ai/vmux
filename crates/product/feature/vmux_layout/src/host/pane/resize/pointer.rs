@@ -33,7 +33,7 @@ impl Plugin for PointerResizePlugin {
 struct PointerCursor(u64);
 
 fn initialize(
-    windows: Query<Entity, (With<Window>, Without<PointerCursor>)>,
+    windows: Populated<Entity, (With<Window>, Without<PointerCursor>)>,
     mut commands: Commands,
 ) {
     for window in &windows {

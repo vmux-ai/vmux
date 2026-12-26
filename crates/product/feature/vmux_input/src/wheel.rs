@@ -71,13 +71,10 @@ pub struct WheelInbox {
 }
 
 fn receive(
-    inboxes: Query<&WheelInbox>,
+    If(inbox): If<Single<&WheelInbox>>,
     windows: Query<(), With<Window>>,
     mut inputs: MessageWriter<NativeWheelInput>,
 ) {
-    let Ok(inbox) = inboxes.single() else {
-        return;
-    };
     let (lost, pending) = {
         let mut pending = inbox
             .queue

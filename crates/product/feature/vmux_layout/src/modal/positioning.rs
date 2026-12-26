@@ -32,7 +32,7 @@ impl Plugin for OverlayPositioningPlugin {
 
 #[cfg(feature = "geometry")]
 fn sync_viewport(
-    contexts: Query<(Entity, &vmux_flex::LayoutContext), Changed<vmux_flex::LayoutContext>>,
+    contexts: Populated<(Entity, &vmux_flex::LayoutContext), Changed<vmux_flex::LayoutContext>>,
     mut viewports: Query<&mut OverlayViewport>,
     mut commands: Commands,
 ) {
@@ -63,7 +63,7 @@ fn compute_bounds(
     parents: Query<&ChildOf>,
     #[cfg(feature = "geometry")] targets: Query<&vmux_flex::ComputedNode>,
     #[cfg(not(feature = "geometry"))] targets: Query<&OverlayBounds, Without<Overlay>>,
-    mut overlays: Query<
+    mut overlays: Populated<
         (
             Entity,
             &OverlayPlacement,
@@ -228,7 +228,7 @@ impl OverlayOrigin {
 
 #[cfg(feature = "geometry")]
 fn sync_flex_node(
-    mut overlays: Query<
+    mut overlays: Populated<
         (&OverlayOpen, &OverlayBounds, &mut vmux_flex::Node),
         (
             With<Overlay>,

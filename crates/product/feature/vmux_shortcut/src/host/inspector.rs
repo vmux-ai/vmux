@@ -25,12 +25,7 @@ impl Plugin for ShortcutProbePlugin {
             .add_observer(probe_clear_request)
             .add_observer(probe_press)
             .add_observer(on_probe_deadline)
-            .add_systems(
-                Update,
-                expire_probe
-                    .in_set(ProbeExpireSet)
-                    .run_if(any_with_component::<Shortcuts>),
-            );
+            .add_systems(Update, expire_probe.in_set(ProbeExpireSet));
     }
 }
 
@@ -261,7 +256,7 @@ fn on_probe_deadline(
 }
 
 fn expire_probe(
-    mut views: Query<
+    mut views: Populated<
         (
             Entity,
             &mut ProbeSequence,

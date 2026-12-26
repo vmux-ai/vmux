@@ -224,7 +224,7 @@ impl HistoryClaims<'_, '_> {
 }
 
 fn initialize(
-    windows: Query<Entity, (With<Window>, Without<HistoryGesture>)>,
+    windows: Populated<Entity, (With<Window>, Without<HistoryGesture>)>,
     mut commands: Commands,
 ) {
     for window in &windows {
@@ -234,7 +234,7 @@ fn initialize(
 
 fn validate(
     regions: Query<&HistoryRegion, With<vmux_layout::Browser>>,
-    mut gestures: Query<(Entity, &mut HistoryGesture)>,
+    mut gestures: Populated<(Entity, &mut HistoryGesture)>,
 ) {
     for (window, mut state) in &mut gestures {
         let Some(gesture) = state.gesture.as_ref() else {
@@ -250,7 +250,7 @@ fn validate(
 }
 
 fn receive(
-    mut inputs: MessageReader<NativeWheelInput>,
+    mut inputs: PopulatedMessageReader<NativeWheelInput>,
     regions: Query<(Entity, &HistoryRegion), With<vmux_layout::Browser>>,
     mut gestures: Query<&mut HistoryGesture, With<Window>>,
 ) {

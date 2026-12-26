@@ -59,20 +59,17 @@ impl Plugin for PlanPlugin {
 
 #[cfg(feature = "app")]
 fn reset_runtime_bindings(
-    connected: Query<(), Added<ServiceConnected>>,
-    bindings: Query<Entity, (With<Session>, With<PlanRuntimeBinding>)>,
+    _connected: Populated<(), Added<ServiceConnected>>,
+    bindings: Populated<Entity, (With<Session>, With<PlanRuntimeBinding>)>,
     mut commands: Commands,
 ) {
-    if connected.is_empty() {
-        return;
-    }
     for entity in &bindings {
         commands.entity(entity).remove::<PlanRuntimeBinding>();
     }
 }
 
 fn apply(
-    mut updates: MessageReader<PlanUpdateReceived>,
+    mut updates: PopulatedMessageReader<PlanUpdateReceived>,
     mut committed: MessageWriter<PlanCommitted>,
     mut store: apply::PlanStore,
     mut commands: Commands,

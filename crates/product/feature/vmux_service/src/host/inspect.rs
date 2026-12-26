@@ -167,7 +167,7 @@ struct ProbeWriters<'w> {
 }
 
 fn register(
-    mut daemons: Query<(Entity, &Wake, &mut Protocols), (With<Daemon>, Without<InspectInbox>)>,
+    mut daemons: Populated<(Entity, &Wake, &mut Protocols), (With<Daemon>, Without<InspectInbox>)>,
     mut commands: Commands,
 ) {
     for (entity, wake, mut protocols) in &mut daemons {
@@ -178,7 +178,7 @@ fn register(
 }
 
 fn receive(
-    mut inboxes: Query<&mut InspectInbox, With<Daemon>>,
+    mut inboxes: Populated<&mut InspectInbox, With<Daemon>>,
     mut seq: ResMut<InspectCorrelationSeq>,
     mut writers: ProbeWriters,
     mut commands: Commands,
@@ -262,7 +262,7 @@ struct InspectReply {
 }
 
 fn reply_runtimes(
-    mut runtimes: MessageReader<InspectRuntimesResponse>,
+    mut runtimes: PopulatedMessageReader<InspectRuntimesResponse>,
     mut replies: MessageWriter<InspectReply>,
 ) {
     for resp in runtimes.read() {
@@ -274,7 +274,7 @@ fn reply_runtimes(
 }
 
 fn reply_graph(
-    mut graphs: MessageReader<InspectGraphResponse>,
+    mut graphs: PopulatedMessageReader<InspectGraphResponse>,
     mut replies: MessageWriter<InspectReply>,
 ) {
     for resp in graphs.read() {
@@ -286,7 +286,7 @@ fn reply_graph(
 }
 
 fn reply_world(
-    mut worlds: MessageReader<InspectWorldResponse>,
+    mut worlds: PopulatedMessageReader<InspectWorldResponse>,
     mut replies: MessageWriter<InspectReply>,
 ) {
     for resp in worlds.read() {
@@ -360,7 +360,7 @@ fn reply_snapshots(
 }
 
 fn deliver_replies(
-    mut replies: MessageReader<InspectReply>,
+    mut replies: PopulatedMessageReader<InspectReply>,
     mut pending: Query<(Entity, &mut PendingReply)>,
     mut commands: Commands,
 ) {

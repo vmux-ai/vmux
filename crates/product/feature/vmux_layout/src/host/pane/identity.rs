@@ -34,7 +34,7 @@ fn spawn_spawn_counter(mut commands: Commands) {
     commands.spawn((Name::new("Pane spawn counter"), SpawnCounter::default()));
 }
 
-fn assign_ids(panes: Query<Entity, (With<Pane>, Without<PaneId>)>, mut commands: Commands) {
+fn assign_ids(panes: Populated<Entity, (With<Pane>, Without<PaneId>)>, mut commands: Commands) {
     for entity in &panes {
         commands
             .entity(entity)
@@ -44,7 +44,7 @@ fn assign_ids(panes: Query<Entity, (With<Pane>, Without<PaneId>)>, mut commands:
 
 fn stamp_spawn_seq(
     mut counter: Single<&mut SpawnCounter>,
-    new_panes: Query<Entity, (With<Pane>, Without<SpawnSeq>)>,
+    new_panes: Populated<Entity, (With<Pane>, Without<SpawnSeq>)>,
     mut commands: Commands,
 ) {
     for pane in &new_panes {

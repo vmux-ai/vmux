@@ -163,7 +163,7 @@ impl WarmPageOpener<'_, '_> {
 }
 
 fn open(
-    pages: Query<&PrewarmPage>,
+    pages: Populated<&PrewarmPage>,
     manifests: Query<&PageManifest>,
     tasks: Populated<(Entity, &PageOpenTask), PendingPageOpen>,
     navigations: Query<&PageNavigation>,

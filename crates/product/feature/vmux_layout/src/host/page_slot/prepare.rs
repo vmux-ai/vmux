@@ -107,7 +107,7 @@ impl SlotMetadataResolver<'_, '_> {
 }
 
 fn prepare(
-    handoffs: Query<
+    handoffs: Populated<
         (
             Entity,
             &SurfaceHandoff,

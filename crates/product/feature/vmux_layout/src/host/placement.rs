@@ -81,7 +81,7 @@ struct Unplaced;
 struct Sequence(u32);
 
 fn admit_open(
-    mut requests: MessageReader<OpenBesideRequest>,
+    mut requests: PopulatedMessageReader<OpenBesideRequest>,
     topology: PlacementTopology,
     mut sequence: ResMut<Sequence>,
     mut commands: Commands,

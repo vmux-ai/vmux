@@ -5,10 +5,10 @@ use std::task::Poll;
 use bevy_app::{App, Plugin as BevyPlugin, PreUpdate, Update};
 use bevy_ecs::component::Component;
 use bevy_ecs::entity::Entity;
-use bevy_ecs::message::{MessageReader, MessageWriter};
+use bevy_ecs::message::{MessageWriter, PopulatedMessageReader};
 use bevy_ecs::name::Name;
 use bevy_ecs::schedule::IntoScheduleConfigs;
-use bevy_ecs::system::{Commands, Query, Res};
+use bevy_ecs::system::{Commands, If, Populated, Query, Res, Single};
 use serde::{Deserialize, Serialize};
 use tokio::task::JoinHandle;
 use vmux_ecs::store::{
@@ -130,20 +130,18 @@ struct RemoveCredentialsTask(JoinHandle<Result<(), String>>);
 fn submit_store(
     loads: Query<(Entity, &LoadCredentialsJob)>,
     persists: Query<(Entity, &PersistCredentialsJob)>,
-    mut actives: Query<&mut ActiveCredentialsIo>,
-    mut docs: Query<(
-        &mut DocumentStoreConfig<CredentialsDocument>,
-        &mut CredentialsDocument,
-    )>,
+    If(mut active): If<Single<&mut ActiveCredentialsIo>>,
+    If(doc): If<
+        Single<(
+            &mut DocumentStoreConfig<CredentialsDocument>,
+            &mut CredentialsDocument,
+        )>,
+    >,
     mut reload: MessageWriter<DocumentReloadRequest<CredentialsDocument>>,
     mut flush: MessageWriter<DocumentFlushRequest<CredentialsDocument>>,
     mut commands: Commands,
 ) {
-    let (Ok(mut active), Ok((mut config, mut document))) =
-        (actives.single_mut(), docs.single_mut())
-    else {
-        return;
-    };
+    let (mut config, mut document) = doc.into_inner();
     for (entity, job) in &loads {
         if job.path.is_none() {
             commands
@@ -188,16 +186,13 @@ fn submit_store(
 }
 
 fn collect_loads(
-    mut loaded: MessageReader<DocumentLoaded<CredentialsDocument>>,
-    docs: Query<&CredentialsDocument>,
-    mut actives: Query<&mut ActiveCredentialsIo>,
+    mut loaded: PopulatedMessageReader<DocumentLoaded<CredentialsDocument>>,
+    If(document): If<Single<&CredentialsDocument>>,
+    If(mut active): If<Single<&mut ActiveCredentialsIo>>,
     runtime: Res<TokioRuntime>,
     wake: Option<Res<JobWake>>,
     mut commands: Commands,
 ) {
-    let (Ok(document), Ok(mut active)) = (docs.single(), actives.single_mut()) else {
-        return;
-    };
     let mut woke = false;
     for event in loaded.read() {
         let Some(pending) = active.load.take_if(|pending| pending.path == event.path) else {
@@ -259,15 +254,12 @@ fn collect_loads(
 }
 
 fn collect_saves(
-    mut saved: MessageReader<DocumentSaved<CredentialsDocument>>,
-    mut actives: Query<&mut ActiveCredentialsIo>,
+    mut saved: PopulatedMessageReader<DocumentSaved<CredentialsDocument>>,
+    If(mut active): If<Single<&mut ActiveCredentialsIo>>,
     runtime: Res<TokioRuntime>,
     wake: Option<Res<JobWake>>,
     mut commands: Commands,
 ) {
-    let Ok(mut active) = actives.single_mut() else {
-        return;
-    };
     let mut woke = false;
     for event in saved.read() {
         let Some(pending) = active.save.take_if(|pending| pending.path == event.path) else {
@@ -305,19 +297,17 @@ fn collect_saves(
 fn collect_legacy(
     mut reads: Query<(Entity, &mut LegacyReadTask)>,
     mut backups: Query<(Entity, &mut LegacyBackupTask)>,
-    mut actives: Query<&mut ActiveCredentialsIo>,
-    mut docs: Query<(
-        &mut DocumentStoreConfig<CredentialsDocument>,
-        &mut CredentialsDocument,
-    )>,
+    If(mut active): If<Single<&mut ActiveCredentialsIo>>,
+    If(doc): If<
+        Single<(
+            &mut DocumentStoreConfig<CredentialsDocument>,
+            &mut CredentialsDocument,
+        )>,
+    >,
     mut flush: MessageWriter<DocumentFlushRequest<CredentialsDocument>>,
     mut commands: Commands,
 ) {
-    let (Ok(mut active), Ok((mut config, mut document))) =
-        (actives.single_mut(), docs.single_mut())
-    else {
-        return;
-    };
+    let (mut config, mut document) = doc.into_inner();
     for (entity, mut backup) in &mut backups {
         match StreamHandle::poll_task(&mut backup.task) {
             Poll::Ready(Some(())) => {
@@ -382,7 +372,7 @@ fn collect_legacy(
 }
 
 fn submit_remove(
-    jobs: Query<(Entity, &RemoveCredentialsJob)>,
+    jobs: Populated<(Entity, &RemoveCredentialsJob)>,
     runtime: Res<TokioRuntime>,
     wake: Option<Res<JobWake>>,
     mut commands: Commands,
@@ -406,7 +396,10 @@ fn submit_remove(
     }
 }
 
-fn collect_remove(mut tasks: Query<(Entity, &mut RemoveCredentialsTask)>, mut commands: Commands) {
+fn collect_remove(
+    mut tasks: Populated<(Entity, &mut RemoveCredentialsTask)>,
+    mut commands: Commands,
+) {
     for (entity, mut task) in &mut tasks {
         let result = match StreamHandle::poll_task(&mut task.0) {
             Poll::Ready(Some(value)) => value,

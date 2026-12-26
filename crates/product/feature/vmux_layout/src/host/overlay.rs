@@ -64,7 +64,7 @@ fn emit(
     overlays.0.remove(&event.id);
 }
 
-fn cleanup(active: Query<(Entity, &LayoutOverlayActive)>, mut commands: Commands) {
+fn cleanup(active: Populated<(Entity, &LayoutOverlayActive)>, mut commands: Commands) {
     for (entity, overlays) in &active {
         if overlays.0.is_empty() {
             commands.entity(entity).remove::<LayoutOverlayActive>();
@@ -73,11 +73,11 @@ fn cleanup(active: Query<(Entity, &LayoutOverlayActive)>, mut commands: Commands
 }
 
 fn adopt_window_overlays(
-    overlays: Query<
+    overlays: Populated<
         (Entity, Option<&HostWindow>, Option<&ChildOf>),
         (With<WindowOverlay>, Without<vmux_ecs::FixedWindowOverlay>),
     >,
-    roots: Query<(Entity, &HostWindow), With<VmuxWindow>>,
+    roots: Populated<(Entity, &HostWindow), With<VmuxWindow>>,
     focused_window: crate::window::FocusedWindow,
     mut commands: Commands,
 ) {

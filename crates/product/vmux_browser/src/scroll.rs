@@ -134,14 +134,11 @@ impl Plugin for ScrollPlugin {
 }
 
 fn auto_reject_banners(
-    mut loaded: MessageReader<crate::WebviewLoadCompleted>,
+    mut loaded: PopulatedMessageReader<crate::WebviewLoadCompleted>,
     setting: Option<Single<&crate::AutoRejectCookiesSetting>>,
     metadata: Query<&PageMetadata>,
-    browsers: Option<NonSend<Browsers>>,
+    If(browsers): If<NonSend<Browsers>>,
 ) {
-    let Some(browsers) = browsers else {
-        return;
-    };
     if setting.is_some_and(|flag| !flag.0) {
         return;
     }
@@ -159,7 +156,7 @@ fn auto_reject_banners(
 }
 
 fn run_scrolls(
-    mut reader: MessageReader<BrowserScrollRequest>,
+    mut reader: PopulatedMessageReader<BrowserScrollRequest>,
     targets: PageInteractionTargets,
     mut scripts: MessageWriter<PageScriptDispatch>,
     mut snap_writer: MessageWriter<BrowserSnapshotRequest>,
@@ -206,7 +203,7 @@ fn run_scrolls(
 }
 
 fn run_clicks(
-    mut reader: MessageReader<BrowserClickRequest>,
+    mut reader: PopulatedMessageReader<BrowserClickRequest>,
     targets: PageInteractionTargets,
     mut scripts: MessageWriter<PageScriptDispatch>,
     mut snap_writer: MessageWriter<BrowserSnapshotRequest>,
@@ -257,7 +254,7 @@ fn run_clicks(
 }
 
 fn run_fills(
-    mut reader: MessageReader<BrowserFillRequest>,
+    mut reader: PopulatedMessageReader<BrowserFillRequest>,
     targets: PageInteractionTargets,
     mut scripts: MessageWriter<PageScriptDispatch>,
     mut snap_writer: MessageWriter<BrowserSnapshotRequest>,
@@ -308,7 +305,7 @@ fn run_fills(
 }
 
 fn run_press_keys(
-    mut reader: MessageReader<BrowserPressKeyRequest>,
+    mut reader: PopulatedMessageReader<BrowserPressKeyRequest>,
     targets: PageInteractionTargets,
     mut scripts: MessageWriter<PageScriptDispatch>,
     mut snap_writer: MessageWriter<BrowserSnapshotRequest>,
@@ -365,7 +362,7 @@ fn run_press_keys(
 }
 
 fn run_hovers(
-    mut reader: MessageReader<BrowserHoverRequest>,
+    mut reader: PopulatedMessageReader<BrowserHoverRequest>,
     targets: PageInteractionTargets,
     mut scripts: MessageWriter<PageScriptDispatch>,
     mut snap_writer: MessageWriter<BrowserSnapshotRequest>,
@@ -406,7 +403,7 @@ fn run_hovers(
 }
 
 fn run_selects(
-    mut reader: MessageReader<BrowserSelectRequest>,
+    mut reader: PopulatedMessageReader<BrowserSelectRequest>,
     targets: PageInteractionTargets,
     mut scripts: MessageWriter<PageScriptDispatch>,
     mut snap_writer: MessageWriter<BrowserSnapshotRequest>,

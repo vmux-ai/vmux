@@ -102,7 +102,7 @@ impl DirectionalSplit<'_, '_> {
 }
 
 fn resolve_target(
-    mut reader: MessageReader<OpenRequest>,
+    mut reader: PopulatedMessageReader<OpenRequest>,
     active_tab: ActiveTabParam,
     focus: LayoutFocus,
     focused_space: FocusedSpace,
@@ -130,7 +130,7 @@ fn resolve_target(
 }
 
 fn launch_stack(
-    mut reader: MessageReader<ResolvedPaneOpen>,
+    mut reader: PopulatedMessageReader<ResolvedPaneOpen>,
     focus: LayoutFocus,
     pane_children: Query<&Children, With<Pane>>,
     stacks: Query<Entity, With<Stack>>,

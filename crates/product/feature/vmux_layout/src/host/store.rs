@@ -263,25 +263,21 @@ impl PersistedLayout<'_, '_> {
 }
 
 fn request_restore(
-    mut requests: MessageReader<LayoutRestoreRequest>,
+    mut requests: PopulatedMessageReader<LayoutRestoreRequest>,
     mut states: Query<&mut RestoreState>,
 ) {
-    if requests.read().count() > 0
-        && let Ok(mut state) = states.single_mut()
-    {
+    requests.clear();
+    if let Ok(mut state) = states.single_mut() {
         state.requested = true;
     }
 }
 
 fn restore_views(
     layout: PersistedLayout,
-    mut states: Query<&mut RestoreState>,
+    If(mut state): If<Single<&mut RestoreState>>,
     mut committed: MessageWriter<LayoutRestoreCommitted>,
     mut commands: Commands,
 ) {
-    let Ok(mut state) = states.single_mut() else {
-        return;
-    };
     if !state.requested {
         return;
     }

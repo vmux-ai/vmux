@@ -19,21 +19,11 @@ impl Plugin for SimulatorControlPlugin {
         app.add_systems(
             PostUpdate,
             (
-                handle_tap_requests
-                    .pipe(send_responses)
-                    .run_if(on_message::<SimulatorTapRequest>),
-                handle_swipe_requests
-                    .pipe(send_responses)
-                    .run_if(on_message::<SimulatorSwipeRequest>),
-                handle_type_text_requests
-                    .pipe(send_responses)
-                    .run_if(on_message::<SimulatorTypeTextRequest>),
-                handle_key_press_requests
-                    .pipe(send_responses)
-                    .run_if(on_message::<SimulatorKeyPressRequest>),
-                handle_button_press_requests
-                    .pipe(send_responses)
-                    .run_if(on_message::<SimulatorButtonPressRequest>),
+                handle_tap_requests.pipe(send_responses),
+                handle_swipe_requests.pipe(send_responses),
+                handle_type_text_requests.pipe(send_responses),
+                handle_key_press_requests.pipe(send_responses),
+                handle_button_press_requests.pipe(send_responses),
             )
                 .chain()
                 .in_set(ControlInputSet),
@@ -87,7 +77,7 @@ impl DeviceCoordinates {
 }
 
 fn handle_tap_requests(
-    mut requests: MessageReader<SimulatorTapRequest>,
+    mut requests: PopulatedMessageReader<SimulatorTapRequest>,
     active: Query<Entity, With<ActiveSimulatorView>>,
     attachments: Query<ControlAttachmentData, Without<Attempt>>,
 ) -> Vec<SimulatorControlResponse> {
@@ -131,7 +121,7 @@ fn handle_tap_requests(
 }
 
 fn handle_swipe_requests(
-    mut requests: MessageReader<SimulatorSwipeRequest>,
+    mut requests: PopulatedMessageReader<SimulatorSwipeRequest>,
     active: Query<Entity, With<ActiveSimulatorView>>,
     attachments: Query<ControlAttachmentData, Without<Attempt>>,
 ) -> Vec<SimulatorControlResponse> {
@@ -177,7 +167,7 @@ fn handle_swipe_requests(
 }
 
 fn handle_type_text_requests(
-    mut requests: MessageReader<SimulatorTypeTextRequest>,
+    mut requests: PopulatedMessageReader<SimulatorTypeTextRequest>,
     mut inputs: MessageWriter<SimulatorInputRequest>,
     active: Query<Entity, With<ActiveSimulatorView>>,
     attachments: Query<ControlAttachmentData, Without<Attempt>>,
@@ -216,7 +206,7 @@ fn handle_type_text_requests(
 }
 
 fn handle_key_press_requests(
-    mut requests: MessageReader<SimulatorKeyPressRequest>,
+    mut requests: PopulatedMessageReader<SimulatorKeyPressRequest>,
     mut inputs: MessageWriter<SimulatorInputRequest>,
     active: Query<Entity, With<ActiveSimulatorView>>,
     attachments: Query<ControlAttachmentData, Without<Attempt>>,
@@ -255,7 +245,7 @@ fn handle_key_press_requests(
 }
 
 fn handle_button_press_requests(
-    mut requests: MessageReader<SimulatorButtonPressRequest>,
+    mut requests: PopulatedMessageReader<SimulatorButtonPressRequest>,
     mut inputs: MessageWriter<SimulatorInputRequest>,
     active: Query<Entity, With<ActiveSimulatorView>>,
     attachments: Query<ControlAttachmentData, Without<Attempt>>,

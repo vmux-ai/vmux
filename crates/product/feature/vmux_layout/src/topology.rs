@@ -61,7 +61,7 @@ pub struct SelectionChanged {
 }
 
 fn select(
-    mut requests: MessageReader<SelectRequest>,
+    mut requests: PopulatedMessageReader<SelectRequest>,
     hierarchy: Hierarchy,
     mut accepted: MessageWriter<SelectionChanged>,
     mut commands: Commands,

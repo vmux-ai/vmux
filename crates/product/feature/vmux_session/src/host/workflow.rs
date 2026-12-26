@@ -328,7 +328,7 @@ fn sync_command_bar_entries(
 }
 
 fn handle_command_bar_choice(
-    mut chosen: MessageReader<ContributedCommandChosen>,
+    mut chosen: PopulatedMessageReader<ContributedCommandChosen>,
     mut commands: Commands,
 ) {
     for event in chosen.read() {

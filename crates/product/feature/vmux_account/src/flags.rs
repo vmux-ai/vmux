@@ -80,18 +80,14 @@ impl bevy_app::Plugin for ReleaseFlagsPlugin {
                 .after(vmux_flag::Set::Clock)
                 .after(vmux_api::control::ControlCredentialSet)
                 .before(vmux_flag::cache::Bind)
-                .before(crate::flag_registry::ContextSync)
-                .run_if(any_with_component::<FlagCache>)
-                .run_if(any_with_component::<vmux_flag::flag::Context>),
+                .before(crate::flag_registry::ContextSync),
         );
         #[cfg(feature = "cloud")]
         app.add_systems(
             Update,
             bind_credentials
                 .after(vmux_flag::Set::Clock)
-                .before(vmux_flag::Set::Prepare)
-                .run_if(any_with_component::<crate::Root>)
-                .run_if(any_with_component::<ReleaseProvider>),
+                .before(vmux_flag::Set::Prepare),
         );
         let world = app.world_mut();
         if world.query::<&WriterRole>().iter(world).next().is_none() {
@@ -108,11 +104,8 @@ impl bevy_app::Plugin for ReleaseFlagsPlugin {
 
 fn load_env_overrides(
     env_config: Res<ReleaseFlagsEnvConfig>,
-    mut env_overrides: Query<&mut vmux_flag::FlagEnvOverrides>,
+    If(mut env_overrides): If<Single<&mut vmux_flag::FlagEnvOverrides>>,
 ) {
-    let Ok(mut env_overrides) = env_overrides.single_mut() else {
-        return;
-    };
     if let Some(raw) = env_config.flag_overrides_raw.as_deref()
         && let Ok(overrides) = vmux_flag::FlagEnvOverrides::try_from(raw)
     {
@@ -248,33 +241,28 @@ impl CacheContext<'_, '_> {
 }
 
 fn bind_cache(
-    providers: Query<
-        (
-            Entity,
-            &Name,
-            Option<&Endpoint>,
-            Option<&vmux_flag::http::CredentialSource>,
-            Option<&vmux_flag::cache::Binding>,
-        ),
-        With<ReleaseProvider>,
+    If(provider): If<
+        Single<
+            (
+                Entity,
+                &Name,
+                Option<&Endpoint>,
+                Option<&vmux_flag::http::CredentialSource>,
+                Option<&vmux_flag::cache::Binding>,
+            ),
+            With<ReleaseProvider>,
+        >,
     >,
-    stores: Query<Entity, With<FlagCache>>,
-    scopes: Query<(Entity, &vmux_flag::flag::Context), With<InstallationScope>>,
+    If(store): If<Single<Entity, With<FlagCache>>>,
+    If(scope): If<Single<(Entity, &vmux_flag::flag::Context), With<InstallationScope>>>,
     identity: CacheContext,
     mut commands: Commands,
 ) {
-    let Ok(store) = stores.single() else {
-        return;
-    };
-    let Ok((scope, context)) = scopes.single() else {
-        return;
-    };
+    let (scope, context) = scope.into_inner();
     if vmux_flag::flag::ValidContext::try_from(context).is_err() {
         return;
     }
-    let Ok((provider, name, endpoint, source, existing)) = providers.single() else {
-        return;
-    };
+    let (provider, name, endpoint, source, existing) = provider.into_inner();
     let (identity, account, workspace) = identity.current(name.as_str(), endpoint, source);
     let mut updated = context.clone();
     for (attribute, value) in [
@@ -297,7 +285,7 @@ fn bind_cache(
         commands.entity(scope).insert(updated);
     }
     let binding = vmux_flag::cache::Binding {
-        store,
+        store: *store,
         identity,
         installation: context.subject.key.clone(),
     };
@@ -308,17 +296,15 @@ fn bind_cache(
 
 #[cfg(feature = "cloud")]
 fn bind_credentials(
-    providers: Query<
+    providers: Populated<
         (Entity, &Name, Option<&vmux_flag::http::CredentialSource>),
         With<ReleaseProvider>,
     >,
-    roots: Query<Entity, With<crate::Root>>,
+    If(root): If<Single<Entity, With<crate::Root>>>,
     brokers: Query<(Entity, &ChildOf, &crate::control::ControlBroker)>,
     mut commands: Commands,
 ) {
-    let Ok(root) = roots.single() else {
-        return;
-    };
+    let root = *root;
     for (provider, name, existing) in &providers {
         let mut selected = None;
         for (entity, owner, broker) in &brokers {

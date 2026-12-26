@@ -77,7 +77,7 @@ pub(super) struct CapturePage {
 }
 
 fn stack_close(
-    mut reader: MessageReader<CloseStackRequest>,
+    mut reader: PopulatedMessageReader<CloseStackRequest>,
     layout: TabArchiveLayout,
     mut writer: MessageWriter<PageArchiveRequest>,
 ) {
@@ -92,7 +92,7 @@ fn stack_close(
     }
 }
 
-fn enqueue(mut reader: MessageReader<PageArchiveRequest>, mut commands: Commands) {
+fn enqueue(mut reader: PopulatedMessageReader<PageArchiveRequest>, mut commands: Commands) {
     for request in reader.read() {
         if let Some(bundle) = PageCaptureIntent::new(request, UnixMillis::now().0, false) {
             let operation = commands

@@ -6,7 +6,6 @@ use bevy_app::{App, Plugin, PreStartup, Startup, Update};
 use bevy_ecs::error::{ContextExt, Result as EcsResult, ResultSeverityExt};
 use bevy_ecs::message::Messages;
 use bevy_ecs::prelude::*;
-use bevy_ecs::schedule::common_conditions::any_with_component;
 use bevy_ecs::system::Command;
 use ron::value::RawValue;
 use serde::Deserialize;
@@ -49,10 +48,7 @@ impl Plugin for SettingsPersistencePlugin {
                     .after(SettingsSaveSet)
                     .run_if(has_watch_events),
             )
-            .add_systems(
-                Update,
-                sync_resolved_locale.run_if(any_with_component::<ResolvedLocale>),
-            );
+            .add_systems(Update, sync_resolved_locale);
     }
 }
 
@@ -82,7 +78,7 @@ pub(crate) struct SettingsManifest {
 pub(super) struct SettingsFileLocation(pub(super) PathBuf);
 
 fn register_manifests(
-    manifests: Query<(Entity, &FeatureManifest), Added<FeatureManifest>>,
+    manifests: Populated<(Entity, &FeatureManifest), Added<FeatureManifest>>,
     mut commands: Commands,
 ) {
     for (entity, manifest) in &manifests {
@@ -372,13 +368,10 @@ fn reload_settings_on_change(world: &mut World) -> EcsResult {
 }
 
 fn sync_resolved_locale(
-    appearance: Query<&AppearanceSettings, Changed<AppearanceSettings>>,
+    If(appearance): If<Single<&AppearanceSettings, Changed<AppearanceSettings>>>,
     profiles: Query<vmux_ecs::profile::ActiveProfileQuery>,
-    mut resolved_locales: Query<&mut ResolvedLocale>,
+    mut resolved_locales: Populated<&mut ResolvedLocale>,
 ) {
-    let Ok(appearance) = appearance.single() else {
-        return;
-    };
     let Some(mut resolved_locale) = resolved_locales.iter_mut().next() else {
         return;
     };

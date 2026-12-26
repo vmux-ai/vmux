@@ -62,7 +62,7 @@ impl ZenPeek {
 }
 
 fn track(
-    mut events: MessageReader<PointerUpdated>,
+    mut events: PopulatedMessageReader<PointerUpdated>,
     mut windows: Query<
         (&Window, Option<&mut ZenPeek>),
         (With<LayoutHidden>, Without<LayoutTransition>),

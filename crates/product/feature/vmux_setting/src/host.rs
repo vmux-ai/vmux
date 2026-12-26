@@ -1,6 +1,5 @@
 pub use appearance::{ColorSchemeChanged, ResolvedColorScheme, ResolvedScheme, SystemAppearance};
 use bevy_app::prelude::*;
-use bevy_ecs::message::MessageReader;
 use bevy_ecs::prelude::*;
 pub use flag_tool::FlagToolPlugin;
 pub use flags::SettingsFlagsPlugin;
@@ -38,17 +37,12 @@ impl Plugin for SettingPlugin {
             appearance::AppearancePlugin,
         ))
         .add_message::<vmux_ecs::page::SettingsPageSpawnRequest>()
-        .add_systems(
-            Update,
-            respond_settings_spawn
-                .in_set(DomainSet::Domain)
-                .run_if(on_message::<vmux_ecs::page::SettingsPageSpawnRequest>),
-        );
+        .add_systems(Update, respond_settings_spawn.in_set(DomainSet::Domain));
     }
 }
 
 fn respond_settings_spawn(
-    mut reader: MessageReader<vmux_ecs::page::SettingsPageSpawnRequest>,
+    mut reader: PopulatedMessageReader<vmux_ecs::page::SettingsPageSpawnRequest>,
     mut page_open: MessageWriter<PageOpenRequest>,
 ) {
     for req in reader.read() {

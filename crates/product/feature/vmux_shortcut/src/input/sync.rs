@@ -216,12 +216,9 @@ fn rebuild_defaults(
 }
 
 fn apply_overrides(
-    overrides: Query<Ref<ShortcutOverridesDocument>>,
+    If(overrides): If<Single<Ref<ShortcutOverridesDocument>>>,
     mut keymap: Single<&mut Keymap>,
 ) {
-    let Ok(overrides) = overrides.single() else {
-        return;
-    };
     if overrides.overrides.is_empty() {
         return;
     }
@@ -283,15 +280,9 @@ fn apply_overrides(
 }
 
 fn project_global_hotkeys(
-    keymap: Single<Ref<Keymap>>,
-    mut global_hotkeys: Query<&mut GlobalHotkeyBindings>,
+    If(keymap): If<Single<&Keymap, Changed<Keymap>>>,
+    If(mut global_hotkeys): If<Single<&mut GlobalHotkeyBindings>>,
 ) {
-    if !keymap.is_added() && !keymap.is_changed() {
-        return;
-    }
-    let Ok(mut global_hotkeys) = global_hotkeys.single_mut() else {
-        return;
-    };
     let mut seen = BTreeSet::new();
     let mut bindings = Vec::new();
     for binding in keymap.bindings() {

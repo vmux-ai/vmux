@@ -28,14 +28,13 @@ impl Plugin for AgentSettingsPlugin {
                     .pipe(apply_updates)
                     .after(AgentRequestRouteSet)
                     .after(SettingsSyncSet::Pull)
-                    .before(SettingsSyncSet::Push)
-                    .run_if(on_message::<AgentRequestMessage<AgentUpdateSettings>>),
+                    .before(SettingsSyncSet::Push),
             );
     }
 }
 
 fn update_settings(
-    mut requests: MessageReader<AgentRequestMessage<AgentUpdateSettings>>,
+    mut requests: PopulatedMessageReader<AgentRequestMessage<AgentUpdateSettings>>,
     registries: Query<&SettingsRegistry>,
     mut documents: Query<&mut SettingsDocument>,
 ) -> (bool, Vec<AgentCommandResponse>) {

@@ -75,8 +75,8 @@ impl Plugin for TabPlugin {
 }
 
 fn dismiss_launcher(
-    opened: Query<
-        Entity,
+    _opened: Populated<
+        (),
         Or<(
             Added<Tab>,
             Added<crate::pane::Pane>,
@@ -85,9 +85,7 @@ fn dismiss_launcher(
     >,
     mut dismiss_launcher: MessageWriter<LauncherDismissRequest>,
 ) {
-    if !opened.is_empty() {
-        dismiss_launcher.write(LauncherDismissRequest);
-    }
+    dismiss_launcher.write(LauncherDismissRequest);
 }
 
 #[derive(Message, Clone, Copy)]
@@ -123,7 +121,7 @@ pub struct LastActiveTab {
 pub struct TabClosed;
 
 fn open(
-    mut requests: MessageReader<OpenRequest>,
+    mut requests: PopulatedMessageReader<OpenRequest>,
     tabs: Query<Entity, With<Tab>>,
     focused_window: crate::window::FocusedWindow,
     focused_space: crate::space::FocusedSpace,
@@ -158,7 +156,7 @@ fn open(
 }
 
 fn create(
-    mut requests: MessageReader<CreateRequest>,
+    mut requests: PopulatedMessageReader<CreateRequest>,
     tabs: Query<Entity, With<Tab>>,
     focused_window: crate::window::FocusedWindow,
     focused_space: crate::space::FocusedSpace,
@@ -185,7 +183,7 @@ fn create(
 }
 
 fn close(
-    mut requests: MessageReader<CloseRequest>,
+    mut requests: PopulatedMessageReader<CloseRequest>,
     active_tab: crate::stack::ActiveTabParam,
     mut close_requests: MessageWriter<CloseTabRequest>,
 ) {
@@ -198,7 +196,7 @@ fn close(
 }
 
 fn focus(
-    mut requests: MessageReader<FocusRequest>,
+    mut requests: PopulatedMessageReader<FocusRequest>,
     active_tab: crate::stack::ActiveTabParam,
     hierarchy: TabHierarchy,
     parents: Query<&ChildOf>,
@@ -260,8 +258,8 @@ fn focus(
 }
 
 fn track_last_active(
-    mut spaces: Query<(Entity, Option<&mut LastActiveTab>), With<crate::space::Space>>,
-    tabs: Query<(Entity, &ChildOf, Option<&LastActivatedAt>), LiveTab>,
+    mut spaces: Populated<(Entity, Option<&mut LastActiveTab>), With<crate::space::Space>>,
+    tabs: Populated<(Entity, &ChildOf, Option<&LastActivatedAt>), LiveTab>,
     mut commands: Commands,
 ) {
     for (space, history) in &mut spaces {
@@ -291,7 +289,7 @@ fn track_last_active(
 }
 
 fn shift(
-    mut requests: MessageReader<MoveRequest>,
+    mut requests: PopulatedMessageReader<MoveRequest>,
     active_tab: crate::stack::ActiveTabParam,
     tabs: Query<Entity, LiveTab>,
     child_of: Query<&ChildOf>,
@@ -340,7 +338,7 @@ fn shift(
 }
 
 fn rename(
-    mut requests: MessageReader<RenameTabRequest>,
+    mut requests: PopulatedMessageReader<RenameTabRequest>,
     active_tab: crate::stack::ActiveTabParam,
     mut tabs: Query<&mut Tab, Without<crate::presentation::Retiring>>,
     mut prompts: MessageWriter<RenameTabPromptRequest>,
@@ -377,7 +375,7 @@ fn rename(
 }
 
 fn new(
-    mut requests: MessageReader<vmux_ecs::NewTabRequest>,
+    mut requests: PopulatedMessageReader<vmux_ecs::NewTabRequest>,
     tabs: Query<Entity, With<Tab>>,
     focused_window: crate::window::FocusedWindow,
     focused_space: crate::space::FocusedSpace,
@@ -407,7 +405,7 @@ fn new(
 }
 
 fn order(
-    spaces: Query<&Children, (With<crate::space::Space>, Changed<Children>)>,
+    spaces: Populated<&Children, (With<crate::space::Space>, Changed<Children>)>,
     tab_q: Query<(), LiveTab>,
     mut order_q: Query<&mut Order>,
     mut commands: Commands,

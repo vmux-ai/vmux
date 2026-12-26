@@ -70,7 +70,7 @@ impl TryFrom<&str> for PageEvalRequestId {
 }
 
 fn start(
-    mut reader: MessageReader<BrowserEvaluateRequest>,
+    mut reader: PopulatedMessageReader<BrowserEvaluateRequest>,
     targets: PageInteractionTargets,
     clock: Option<Res<Clock>>,
     mut dispatch: MessageWriter<PageEvalDispatch>,
@@ -115,7 +115,7 @@ fn start(
 }
 
 fn observe(
-    mut reader: MessageReader<PageEvalCompleted>,
+    mut reader: PopulatedMessageReader<PageEvalCompleted>,
     operations: Query<(Entity, &PageEvalOperation)>,
     mut writer: MessageWriter<BrowserEvaluateResponse>,
     mut commands: Commands,
@@ -162,7 +162,7 @@ fn on_timeout(
 }
 
 fn cancel_missing(
-    operations: Query<(Entity, &PageEvalOperation)>,
+    operations: Populated<(Entity, &PageEvalOperation)>,
     browsers: Query<(), With<Browser>>,
     mut writer: MessageWriter<BrowserEvaluateResponse>,
     mut commands: Commands,

@@ -49,17 +49,15 @@ impl Plugin for FrameRatePlugin {
 
 fn keep_asset_replies_moving(
     _pending: Populated<(), With<CefResponseHandle>>,
-    proxy: Option<Res<EventLoopProxyWrapper>>,
+    If(proxy): If<Res<EventLoopProxyWrapper>>,
 ) {
-    if let Some(proxy) = proxy {
-        let _ = proxy.send_event(WinitUserEvent::WakeUp);
-    }
+    let _ = proxy.send_event(WinitUserEvent::WakeUp);
 }
 
 fn refresh_layout_hover(
     mut effects: MessageWriter<PointerDispatch>,
     pointers: Query<(&Window, &PointerState, &PointerCapture)>,
-    mut layouts: Query<(Entity, &HostWindow, &mut CefHoverPosition), With<LayoutCef>>,
+    mut layouts: Populated<(Entity, &HostWindow, &mut CefHoverPosition), With<LayoutCef>>,
     regions: CefPointerRegions,
     captures: Query<(), (With<LayoutCef>, LayoutPointerCapture)>,
     suppress: Res<CefSuppressPointerInput>,
@@ -111,7 +109,7 @@ fn refresh_active_windowed_hover(
         ),
         With<WindowOverlay>,
     >,
-    mut active_q: Query<
+    mut active_q: Populated<
         (
             Entity,
             &Transform,
@@ -261,7 +259,7 @@ impl LayoutFrameRatePolicy {
 }
 
 fn record_keyboard_activity(
-    mut key_events: MessageReader<KeyboardInput>,
+    mut key_events: PopulatedMessageReader<KeyboardInput>,
     pointers: Query<(), (With<PointerState>, With<WindowPointerRegions>)>,
     mut layout_q: Query<
         (&HostWindow, &mut LayoutFrameRateState),
@@ -274,9 +272,6 @@ fn record_keyboard_activity(
         .read()
         .map(|event| event.window)
         .collect::<Vec<_>>();
-    if keys.is_empty() {
-        return;
-    }
     let Some(focused) = focused_window.entity() else {
         return;
     };

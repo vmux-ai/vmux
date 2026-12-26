@@ -18,25 +18,16 @@ impl bevy_app::Plugin for LoadingPlugin {
     fn build(&self, app: &mut App) {
         app.add_systems(
             Update,
-            (
-                retry.run_if(on_message::<RetryRequest>),
-                load.run_if(any_with_component::<Root>),
-                receive
-                    .run_if(on_message::<ReadCompleted>)
-                    .run_if(any_with_component::<Load>),
-            )
+            (retry, load, receive.run_if(on_message::<ReadCompleted>))
                 .chain()
                 .in_set(Set::Receive),
         )
-        .add_systems(
-            Update,
-            seed.in_set(Set::Seed).run_if(any_with_component::<Fresh>),
-        );
+        .add_systems(Update, seed.in_set(Set::Seed));
     }
 }
 
 fn retry(
-    mut requests: MessageReader<RetryRequest>,
+    mut requests: PopulatedMessageReader<RetryRequest>,
     failed: Query<(), (With<Root>, With<Error>, Without<Writing>)>,
     mut commands: Commands,
 ) {
@@ -52,7 +43,7 @@ fn retry(
 }
 
 fn load(
-    roots: Query<Entity, (With<Root>, Without<Ready>, Without<Loading>, Without<Error>)>,
+    roots: Populated<Entity, (With<Root>, Without<Ready>, Without<Loading>, Without<Error>)>,
     mut requests: MessageWriter<ReadRequest>,
     mut commands: Commands,
 ) {
@@ -71,7 +62,7 @@ fn load(
 
 fn receive(
     mut results: MessageMutator<ReadCompleted>,
-    active: Query<&ChildOf, With<Load>>,
+    active: Populated<&ChildOf, With<Load>>,
     roots: Query<(), With<Root>>,
     mut commands: Commands,
 ) {
@@ -129,7 +120,7 @@ fn receive(
 }
 
 fn seed(
-    pending: Query<
+    pending: Populated<
         (Entity, &ChildOf),
         (
             With<Fresh>,

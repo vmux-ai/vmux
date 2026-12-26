@@ -121,12 +121,9 @@ impl Plugin for ShortcutOverridesPlugin {
 }
 
 fn sync_store_path(
-    profiles: Query<&ProfileDirectories, With<ActiveProfile>>,
-    mut configs: Query<&mut DocumentStoreConfig<ShortcutOverridesDocument>>,
+    If(dirs): If<Single<&ProfileDirectories, With<ActiveProfile>>>,
+    If(mut config): If<Single<&mut DocumentStoreConfig<ShortcutOverridesDocument>>>,
 ) {
-    let (Ok(dirs), Ok(mut config)) = (profiles.single(), configs.single_mut()) else {
-        return;
-    };
     let target = Some(dirs.0.profile().join("shortcuts.ron"));
     if config.path != target {
         config.path = target;
@@ -157,11 +154,8 @@ fn observe_store_events(
 
 fn on_rebind(
     trigger: On<UiEvent<RebindShortcutRequest>>,
-    mut docs: Query<&mut ShortcutOverridesDocument>,
+    If(mut doc): If<Single<&mut ShortcutOverridesDocument>>,
 ) {
-    let Ok(mut doc) = docs.single_mut() else {
-        return;
-    };
     let payload = &trigger.event().payload;
     let command_id = payload.command_id.trim();
     if command_id.is_empty() {
@@ -196,11 +190,8 @@ fn on_rebind(
 
 fn on_clear(
     trigger: On<UiEvent<ClearShortcutRequest>>,
-    mut docs: Query<&mut ShortcutOverridesDocument>,
+    If(mut doc): If<Single<&mut ShortcutOverridesDocument>>,
 ) {
-    let Ok(mut doc) = docs.single_mut() else {
-        return;
-    };
     let payload = &trigger.event().payload;
     let command_id = payload.command_id.trim();
     if command_id.is_empty() {
@@ -232,11 +223,8 @@ fn on_clear(
 
 fn on_reset(
     trigger: On<UiEvent<ResetShortcutRequest>>,
-    mut docs: Query<&mut ShortcutOverridesDocument>,
+    If(mut doc): If<Single<&mut ShortcutOverridesDocument>>,
 ) {
-    let Ok(mut doc) = docs.single_mut() else {
-        return;
-    };
     let payload = &trigger.event().payload;
     let command_id = payload.command_id.trim();
     if command_id.is_empty() {
@@ -266,11 +254,8 @@ fn on_reset(
 
 fn on_reset_all(
     _trigger: On<UiEvent<ResetAllShortcutsRequest>>,
-    mut docs: Query<&mut ShortcutOverridesDocument>,
+    If(mut doc): If<Single<&mut ShortcutOverridesDocument>>,
 ) {
-    let Ok(mut doc) = docs.single_mut() else {
-        return;
-    };
     if !doc.overrides.is_empty() {
         doc.overrides.clear();
         doc.version = SHORTCUT_OVERRIDES_SCHEMA_VERSION;

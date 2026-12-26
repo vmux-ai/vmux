@@ -93,7 +93,7 @@ impl From<PendingLoadSnapshotFile> for LoadSnapshotFileOutcome {
 }
 
 fn submit_discovery(
-    pending: Query<
+    pending: Populated<
         (Entity, &PendingSocketDiscovery, &OperationState),
         (
             With<Operation>,
@@ -153,7 +153,7 @@ fn submit_discovery(
 }
 
 fn submit_query(
-    pending: Query<
+    pending: Populated<
         (Entity, &PendingSocketQuery, &OperationState),
         (
             With<Operation>,
@@ -217,7 +217,7 @@ fn submit_query(
 }
 
 fn submit_load_snapshot_file(
-    pending: Query<
+    pending: Populated<
         (Entity, &PendingLoadSnapshotFile, &OperationState),
         (
             With<Operation>,

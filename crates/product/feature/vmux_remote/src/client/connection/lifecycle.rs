@@ -1,10 +1,10 @@
 use bevy_app::{App, Plugin as BevyPlugin, PreUpdate, Startup};
 use bevy_ecs::entity::Entity;
 use bevy_ecs::hierarchy::ChildOf;
-use bevy_ecs::message::{MessageReader, MessageWriter};
+use bevy_ecs::message::{MessageWriter, PopulatedMessageReader};
 use bevy_ecs::query::With;
 use bevy_ecs::schedule::IntoScheduleConfigs;
-use bevy_ecs::system::{Commands, Query, Res};
+use bevy_ecs::system::{Commands, If, Query, Res, Single};
 use vmux_ecs::time::Clock;
 use vmux_ecs::{OperationBundle, OperationRetained};
 use vmux_ui::i18n::translate;
@@ -120,12 +120,10 @@ fn spawn_root(
 }
 
 fn change_link(
-    mut requests: MessageReader<PairLinkChanged>,
-    mut sources: Query<(&mut PairDraft, &mut ConnectionNotice), With<ConnectionSource>>,
+    mut requests: PopulatedMessageReader<PairLinkChanged>,
+    If(source): If<Single<(&mut PairDraft, &mut ConnectionNotice), With<ConnectionSource>>>,
 ) {
-    let Ok((mut draft, mut notice)) = sources.single_mut() else {
-        return;
-    };
+    let (mut draft, mut notice) = source.into_inner();
     for request in requests.read() {
         draft.0.clone_from(&request.0);
         notice.0.clear();
@@ -133,16 +131,16 @@ fn change_link(
 }
 
 fn admit_scan(
-    mut requests: MessageReader<ScanRequest>,
-    mut sources: Query<
-        (Entity, &SourceEpoch, &mut ScanGeneration, &mut ActiveScan),
-        With<ConnectionSource>,
+    mut requests: PopulatedMessageReader<ScanRequest>,
+    If(source): If<
+        Single<
+            (Entity, &SourceEpoch, &mut ScanGeneration, &mut ActiveScan),
+            With<ConnectionSource>,
+        >,
     >,
     mut opened: MessageWriter<ScanOpened>,
 ) {
-    let Ok((source, epoch, mut scan_gen, mut active_scan)) = sources.single_mut() else {
-        return;
-    };
+    let (source, epoch, mut scan_gen, mut active_scan) = source.into_inner();
     for _ in requests.read() {
         if active_scan.0.is_some() {
             continue;
@@ -158,14 +156,12 @@ fn admit_scan(
 }
 
 fn admit_scan_completed(
-    mut completed: MessageReader<ScanCompleted>,
-    mut sources: Query<(&SourceEpoch, &mut ActiveScan), With<ConnectionSource>>,
+    mut completed: PopulatedMessageReader<ScanCompleted>,
+    If(source): If<Single<(&SourceEpoch, &mut ActiveScan), With<ConnectionSource>>>,
     mut pairs: MessageWriter<PairRequest>,
     mut failures: MessageWriter<PairingFailure>,
 ) {
-    let Ok((epoch, mut active_scan)) = sources.single_mut() else {
-        return;
-    };
+    let (epoch, mut active_scan) = source.into_inner();
     for event in completed.read() {
         let valid = active_scan.0 == Some(event.ticket) && event.ticket.source_epoch == epoch.0;
         if !valid {
@@ -184,13 +180,11 @@ fn admit_scan_completed(
 }
 
 fn cancel_scan(
-    mut cancels: MessageReader<CancelScan>,
+    mut cancels: PopulatedMessageReader<CancelScan>,
     mut sources: Query<(&mut ScanGeneration, &mut ActiveScan), With<ConnectionSource>>,
     mut scan_canceled: MessageWriter<ScanCanceled>,
 ) {
-    if cancels.read().count() == 0 {
-        return;
-    }
+    cancels.clear();
     let Ok((mut scan_gen, mut active_scan)) = sources.single_mut() else {
         return;
     };
@@ -200,12 +194,10 @@ fn cancel_scan(
 }
 
 fn admit_failure(
-    mut failures: MessageReader<PairingFailure>,
-    mut sources: Query<(&mut ConnectionNotice, &mut ConnectionPairing), With<ConnectionSource>>,
+    mut failures: PopulatedMessageReader<PairingFailure>,
+    If(source): If<Single<(&mut ConnectionNotice, &mut ConnectionPairing), With<ConnectionSource>>>,
 ) {
-    let Ok((mut notice, mut pairing)) = sources.single_mut() else {
-        return;
-    };
+    let (mut notice, mut pairing) = source.into_inner();
     for failure in failures.read() {
         notice.0.clone_from(&failure.0);
         pairing.0 = false;
@@ -213,30 +205,32 @@ fn admit_failure(
 }
 
 fn admit_pair(
-    mut requests: MessageReader<PairRequest>,
-    mut sources: Query<
-        (
-            Entity,
-            &mut SourceEpoch,
-            &mut AuthStage,
-            &mut PairDraft,
-            &mut ConnectionNotice,
-            &mut ConnectionReachable,
-            &mut PostConnectReadsSynced,
-            &mut ConnectionPairing,
-            &mut CredentialPersistence,
-            &mut ActiveConnectionHandle,
-            &mut ScanGeneration,
-            &mut ActiveScan,
-        ),
-        With<ConnectionSource>,
+    mut requests: PopulatedMessageReader<PairRequest>,
+    If(source): If<
+        Single<
+            (
+                Entity,
+                &mut SourceEpoch,
+                &mut AuthStage,
+                &mut PairDraft,
+                &mut ConnectionNotice,
+                &mut ConnectionReachable,
+                &mut PostConnectReadsSynced,
+                &mut ConnectionPairing,
+                &mut CredentialPersistence,
+                &mut ActiveConnectionHandle,
+                &mut ScanGeneration,
+                &mut ActiveScan,
+            ),
+            With<ConnectionSource>,
+        >,
     >,
     mut leaves: MessageWriter<LeaveSession>,
     mut invalidated: MessageWriter<SourceInvalidated>,
     mut scan_canceled: MessageWriter<ScanCanceled>,
     mut commands: Commands,
 ) {
-    let Ok((
+    let (
         source,
         mut epoch,
         mut auth,
@@ -249,10 +243,7 @@ fn admit_pair(
         mut handle,
         mut scan_gen,
         mut active_scan,
-    )) = sources.single_mut()
-    else {
-        return;
-    };
+    ) = source.into_inner();
     for request in requests.read() {
         epoch.0 = epoch.0.wrapping_add(1).max(1);
         let next_epoch = epoch.0;
@@ -289,7 +280,7 @@ fn admit_pair(
 }
 
 fn admit_disconnect(
-    mut requests: MessageReader<DisconnectRequest>,
+    mut requests: PopulatedMessageReader<DisconnectRequest>,
     mut sources: Query<
         (
             Entity,
@@ -313,9 +304,7 @@ fn admit_disconnect(
     mut scan_canceled: MessageWriter<ScanCanceled>,
     mut commands: Commands,
 ) {
-    if requests.read().count() == 0 {
-        return;
-    }
+    requests.clear();
     let Ok((
         source,
         mut epoch,
@@ -359,7 +348,7 @@ fn admit_disconnect(
 }
 
 fn handle_unauthorized(
-    mut unauthorized: MessageReader<SourceUnauthorized>,
+    mut unauthorized: PopulatedMessageReader<SourceUnauthorized>,
     mut sources: Query<
         (
             Entity,

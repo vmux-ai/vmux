@@ -62,15 +62,13 @@ impl Plugin for ShortcutPlugin {
             Update,
             normalize_alias
                 .after(PageOpenSet::ResolveTarget)
-                .before(PageOpenSet::HandleKnownPages)
-                .run_if(any_with_component::<PageOpenTask>),
+                .before(PageOpenSet::HandleKnownPages),
         )
         .add_systems(
             Update,
             publish_state
                 .after(crate::ShortcutSyncSet)
-                .after(ProbeExpireSet)
-                .run_if(any_with_component::<Shortcuts>),
+                .after(ProbeExpireSet),
         );
     }
 }
@@ -164,7 +162,7 @@ fn clear_rebind_on_reset_all(
 }
 
 fn publish_state(
-    views: Query<(
+    views: Populated<(
         Entity,
         Ref<Shortcuts>,
         Ref<ProbeSequence>,
@@ -197,7 +195,7 @@ fn publish_state(
     }
 }
 
-fn normalize_alias(mut tasks: Query<&mut PageOpenTask, Changed<PageOpenTask>>) {
+fn normalize_alias(mut tasks: Populated<&mut PageOpenTask, Changed<PageOpenTask>>) {
     let canonical = ShortcutPlugin::url();
     let canonical_trimmed = canonical.trim_end_matches('/');
     for mut task in &mut tasks {

@@ -118,7 +118,7 @@ pub struct SidePanelChanged {
 }
 
 fn toggle(
-    mut requests: MessageReader<ToggleSidePanel>,
+    mut requests: PopulatedMessageReader<ToggleSidePanel>,
     mut panels: Query<(&mut SidePanelOpen, &SidePanelSize, &SidePanelMode), With<SidePanel>>,
     mut changed: MessageWriter<SidePanelChanged>,
 ) {
@@ -137,7 +137,7 @@ fn toggle(
 }
 
 fn set_open(
-    mut requests: MessageReader<SetSidePanelOpen>,
+    mut requests: PopulatedMessageReader<SetSidePanelOpen>,
     mut panels: Query<(&mut SidePanelOpen, &SidePanelSize, &SidePanelMode), With<SidePanel>>,
     mut changed: MessageWriter<SidePanelChanged>,
 ) {
@@ -159,7 +159,7 @@ fn set_open(
 }
 
 fn resize(
-    mut requests: MessageReader<ResizeSidePanel>,
+    mut requests: PopulatedMessageReader<ResizeSidePanel>,
     mut panels: Query<(&SidePanelOpen, &mut SidePanelSize, &SidePanelMode), With<SidePanel>>,
     mut changed: MessageWriter<SidePanelChanged>,
 ) {
@@ -184,7 +184,7 @@ fn resize(
 }
 
 fn set_mode(
-    mut requests: MessageReader<SetSidePanelMode>,
+    mut requests: PopulatedMessageReader<SetSidePanelMode>,
     mut panels: Query<(&SidePanelOpen, &SidePanelSize, &mut SidePanelMode), With<SidePanel>>,
     mut changed: MessageWriter<SidePanelChanged>,
 ) {
@@ -207,7 +207,7 @@ fn set_mode(
 
 #[cfg(feature = "geometry")]
 fn sync_flex_node(
-    mut panels: Query<
+    mut panels: Populated<
         (
             &SidePanelEdge,
             &SidePanelMode,

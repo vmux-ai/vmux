@@ -347,7 +347,7 @@ fn render_cursor(
 }
 
 fn rehighlight_on_color_scheme(
-    mut changes: MessageReader<vmux_ecs::ColorSchemeChanged>,
+    mut changes: PopulatedMessageReader<vmux_ecs::ColorSchemeChanged>,
     mut schemes: Query<&mut HighlightScheme>,
     mut views: Query<(Entity, Edit), With<FileViewport>>,
     mut commands: Commands,
@@ -370,8 +370,8 @@ fn rehighlight_on_color_scheme(
 }
 
 fn sync_wrap_settings(
-    settings: Query<&crate::EditorSettings>,
-    mut views: Query<(
+    If(settings): If<Single<&crate::EditorSettings>>,
+    mut views: Populated<(
         Entity,
         &mut FileViewport,
         Option<Edit>,
@@ -381,9 +381,6 @@ fn sync_wrap_settings(
     browsers: Option<NonSend<Browsers>>,
     mut commands: Commands,
 ) {
-    let Ok(settings) = settings.single() else {
-        return;
-    };
     for (entity, mut viewport, edit, has_keymap, has_file_view) in &mut views {
         let wanted_column = settings.word_wrap_column.max(1);
         if viewport.word_wrap == settings.word_wrap && viewport.word_wrap_column == wanted_column {
@@ -483,7 +480,7 @@ fn file_fold_toggle(
 }
 
 fn apply_lsp_folds(
-    mut folds: MessageReader<crate::host::lsp::manager::LspFolds>,
+    mut folds: PopulatedMessageReader<crate::host::lsp::manager::LspFolds>,
     mut view_params: ParamSet<(
         crate::lsp::manager::LspManager,
         Query<(Edit, &FileView), (With<EditorKeymap>, With<FileViewport>)>,

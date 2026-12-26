@@ -245,7 +245,7 @@ impl FileViewBundle {
 }
 
 fn handle_file(
-    tasks: Query<(Entity, &PageOpenTask, Has<PageRestore>), PendingPageOpen>,
+    tasks: Populated<(Entity, &PageOpenTask, Has<PageRestore>), PendingPageOpen>,
     mut context: FileOpenContext,
     time: Res<Time>,
     mut renderers: RendererPool,

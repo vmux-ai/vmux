@@ -18,10 +18,7 @@ impl bevy_app::Plugin for AvailabilityPlugin {
         )
         .add_systems(
             Update,
-            (
-                evaluate.run_if(any_with_component::<Root>),
-                cancel.run_if(any_with_component::<Connection>),
-            )
+            (evaluate, cancel)
                 .chain()
                 .after(FlagSet::Evaluate)
                 .before(crate::connection::Flow::Intent),
@@ -43,20 +40,14 @@ pub struct AccountCloudToggle;
 pub(crate) struct SecureCredentials;
 
 fn define(
-    providers: Query<Entity, With<ReleaseProvider>>,
-    scopes: Query<Entity, With<InstallationScope>>,
-    sources: Query<(Entity, &FeatureManifest), With<FeatureManifestOwner<crate::Feature>>>,
+    If(provider): If<Single<Entity, With<ReleaseProvider>>>,
+    If(scope): If<Single<Entity, With<InstallationScope>>>,
+    If(source_manifest): If<
+        Single<(Entity, &FeatureManifest), With<FeatureManifestOwner<crate::Feature>>>,
+    >,
     mut commands: Commands,
 ) {
-    let Ok(provider) = providers.single() else {
-        return;
-    };
-    let Ok(scope) = scopes.single() else {
-        return;
-    };
-    let Ok((source, manifest)) = sources.single() else {
-        return;
-    };
+    let (source, manifest) = source_manifest.into_inner();
     let (index, declaration) = manifest
         .flags
         .iter()
@@ -66,13 +57,13 @@ fn define(
     commands.spawn((
         AccountCloudToggle,
         crate::flag_registry::BridgedToggle,
-        Definition::bundle(provider, source, index, scope, declaration),
+        Definition::bundle(*provider, source, index, *scope, declaration),
     ));
 }
 
 fn evaluate(
     flags: Flags,
-    roots: Query<(Entity, Has<SecureCredentials>, Has<CloudAvailable>), With<Root>>,
+    roots: Populated<(Entity, Has<SecureCredentials>, Has<CloudAvailable>), With<Root>>,
     mut commands: Commands,
 ) {
     let enabled = flags.enabled(ACCOUNT_CLOUD_FLAG);
@@ -89,7 +80,7 @@ fn evaluate(
 
 fn cancel(
     roots: Query<(), (With<Root>, With<CloudAvailable>)>,
-    connections: Query<(Entity, &ChildOf), With<Connection>>,
+    connections: Populated<(Entity, &ChildOf), With<Connection>>,
     mut commands: Commands,
 ) {
     for (connection, parent) in &connections {

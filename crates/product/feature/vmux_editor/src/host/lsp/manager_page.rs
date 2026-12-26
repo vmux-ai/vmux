@@ -226,7 +226,7 @@ fn start_install_jobs(
 }
 
 fn enqueue_package_installs(
-    mut requests: MessageReader<PackageInstallRequest>,
+    mut requests: PopulatedMessageReader<PackageInstallRequest>,
     mut commands: Commands,
 ) {
     for request in requests.read() {
@@ -239,7 +239,7 @@ fn enqueue_package_installs(
 }
 
 fn poll_install_jobs(
-    mut jobs: Query<(Entity, &mut PackageInstallJob)>,
+    mut jobs: Populated<(Entity, &mut PackageInstallJob)>,
     progress: Query<&install_runtime::Progress, Changed<install_runtime::Progress>>,
     completed: Query<&install_runtime::Completed>,
     released: Query<(), With<install_runtime::Released>>,
@@ -301,7 +301,7 @@ fn poll_install_jobs(
 }
 
 fn deliver_progress_outputs(
-    outputs: Query<(Entity, &PackageProgressOutput)>,
+    outputs: Populated<(Entity, &PackageProgressOutput)>,
     mut delivery: PackageDelivery,
 ) {
     for (output_entity, output) in &outputs {
@@ -320,7 +320,7 @@ fn deliver_progress_outputs(
 }
 
 fn deliver_status_outputs(
-    outputs: Query<(Entity, &PackageStatusOutput)>,
+    outputs: Populated<(Entity, &PackageStatusOutput)>,
     mut delivery: PackageDelivery,
 ) {
     for (output_entity, output) in &outputs {

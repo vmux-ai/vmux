@@ -15,7 +15,7 @@ impl bevy_app::Plugin for ReplyPlugin {
 }
 
 fn hello(
-    mut inputs: Query<(Entity, &mut HelloInput, &mut HelloReply)>,
+    mut inputs: Populated<(Entity, &mut HelloInput, &mut HelloReply)>,
     sessions: Query<&Session>,
     mut commands: Commands,
 ) {
@@ -38,7 +38,7 @@ fn hello(
 }
 
 fn offer(
-    mut inputs: Query<(Entity, &ChildOf, &mut OfferInput, &mut LeaseReply)>,
+    mut inputs: Populated<(Entity, &ChildOf, &mut OfferInput, &mut LeaseReply)>,
     sources: Query<(&Installed, &Revision), With<ControlSource>>,
     mut commands: Commands,
 ) {
@@ -62,7 +62,7 @@ fn offer(
 }
 
 fn withdraw(
-    mut inputs: Query<(Entity, &ChildOf, &mut WithdrawInput, &mut LeaseReply)>,
+    mut inputs: Populated<(Entity, &ChildOf, &mut WithdrawInput, &mut LeaseReply)>,
     sources: Query<(&Installed, &Revision), With<ControlSource>>,
     mut commands: Commands,
 ) {

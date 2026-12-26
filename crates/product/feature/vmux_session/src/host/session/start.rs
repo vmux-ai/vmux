@@ -123,7 +123,7 @@ pub(crate) struct PendingStart(pub(crate) StartRequest);
 struct CreationOperation(String);
 
 fn start(
-    mut requests: MessageReader<StartRequest>,
+    mut requests: PopulatedMessageReader<StartRequest>,
     mut creates: MessageWriter<CreateRequest>,
     mut starter: SessionStarter,
     sessions: Query<
@@ -206,7 +206,7 @@ fn start(
 }
 
 fn track(
-    mut requests: MessageReader<crate::mutation::Request>,
+    mut requests: PopulatedMessageReader<crate::mutation::Request>,
     pending: Query<(Entity, &PendingStart, &vmux_ecs::OperationState)>,
     mut commands: Commands,
 ) {
@@ -230,7 +230,7 @@ fn track(
 }
 
 fn reject(
-    mut rejected: MessageReader<crate::mutation::Rejected>,
+    mut rejected: PopulatedMessageReader<crate::mutation::Rejected>,
     mut pending: Query<(
         Entity,
         &PendingStart,

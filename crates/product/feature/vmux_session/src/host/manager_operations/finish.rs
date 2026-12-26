@@ -52,7 +52,7 @@ fn journal(
 }
 
 fn bind_native(
-    operations: Query<
+    operations: Populated<
         (
             Entity,
             &ArchiveOperation,
@@ -79,7 +79,7 @@ fn bind_native(
 }
 
 fn native(
-    mut results: MessageReader<crate::ProviderArchiveCompleted>,
+    mut results: PopulatedMessageReader<crate::ProviderArchiveCompleted>,
     operations: Query<(
         Entity,
         &NativeAttempt,
@@ -105,7 +105,7 @@ fn native(
 }
 
 fn stage(
-    operations: Query<
+    operations: Populated<
         (
             Entity,
             &StageOperation,
@@ -143,7 +143,7 @@ fn stage(
 }
 
 fn archive(
-    operations: Query<
+    operations: Populated<
         (
             Entity,
             &ArchiveOperation,
@@ -212,7 +212,7 @@ fn archive(
 }
 
 fn cleanup(
-    operations: Query<
+    operations: Populated<
         (
             Entity,
             &OperationState,
@@ -246,7 +246,7 @@ fn cleanup(
 }
 
 fn restore(
-    operations: Query<
+    operations: Populated<
         (
             Entity,
             &OperationState,

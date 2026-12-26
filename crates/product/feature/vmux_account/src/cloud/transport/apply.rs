@@ -22,28 +22,13 @@ impl bevy_app::Plugin for ApplyPlugin {
     fn build(&self, app: &mut App) {
         app.add_observer(on_poll_delay).add_systems(
             Update,
-            (
-                receive_open.run_if(
-                    any_with_component::<OpenOutcome>
-                        .or_else(any_with_component::<BlockingTaskFailed<OpenOutcome>>),
-                ),
-                (
-                    receive.run_if(
-                        any_with_component::<RoundTripOutcome>
-                            .or_else(any_with_component::<BlockingTaskFailed<RoundTripOutcome>>),
-                    ),
-                    translate.run_if(any_with_component::<Reply>),
-                )
-                    .chain(),
-                closed.run_if(any_with_component::<Transport>),
-            )
-                .in_set(JobSet::Apply),
+            (receive_open, (receive, translate).chain(), closed).in_set(JobSet::Apply),
         );
     }
 }
 
 fn receive_open(
-    mut results: Query<
+    mut results: Populated<
         (
             Entity,
             Option<&mut OpenOutcome>,
@@ -87,7 +72,7 @@ fn receive_open(
 }
 
 fn receive(
-    mut results: Query<
+    mut results: Populated<
         (
             Entity,
             Option<&mut RoundTripOutcome>,
@@ -125,7 +110,7 @@ fn receive(
 }
 
 fn translate(
-    mut replies: Query<(Entity, &mut Reply), With<Connection>>,
+    mut replies: Populated<(Entity, &mut Reply), With<Connection>>,
     clock: Option<Res<vmux_ecs::time::Clock>>,
     mut commands: Commands,
 ) {
@@ -235,7 +220,7 @@ fn on_poll_delay(
     }
 }
 
-fn closed(peers: Query<(Entity, &Transport), With<NativePeer>>, mut commands: Commands) {
+fn closed(peers: Populated<(Entity, &Transport), With<NativePeer>>, mut commands: Commands) {
     for (entity, peer) in &peers {
         if peer.connection.close_reason().is_some() {
             commands

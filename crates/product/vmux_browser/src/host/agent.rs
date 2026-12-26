@@ -113,7 +113,7 @@ impl Plugin for AgentBrowserPlugin {
 }
 
 fn open_history(
-    mut intents: MessageReader<HistoryOpenIntent>,
+    mut intents: PopulatedMessageReader<HistoryOpenIntent>,
     mut navigate: MessageWriter<AgentRequestMessage<AgentBrowserNavigate>>,
     mut open_in_new_stack: MessageWriter<AgentRequestMessage<AgentOpenInNewStack>>,
 ) {
@@ -141,7 +141,7 @@ fn open_history(
 }
 
 fn navigate(
-    mut requests: MessageReader<AgentRequestMessage<AgentBrowserNavigate>>,
+    mut requests: PopulatedMessageReader<AgentRequestMessage<AgentBrowserNavigate>>,
     mut navigate: MessageWriter<BrowserNavigateRequest>,
     mut open_beside: MessageWriter<OpenBesideRequest>,
     mut activate: MessageWriter<ActivatePane>,
@@ -202,7 +202,7 @@ fn navigate(
 }
 
 fn go_back(
-    mut requests: MessageReader<AgentRequestMessage<AgentBrowserGoBack>>,
+    mut requests: PopulatedMessageReader<AgentRequestMessage<AgentBrowserGoBack>>,
     mut go_back: MessageWriter<BrowserGoBackRequest>,
     mut activate: MessageWriter<ActivatePane>,
     browse: AgentBrowserResolve,
@@ -226,7 +226,7 @@ fn go_back(
 }
 
 fn go_forward(
-    mut requests: MessageReader<AgentRequestMessage<AgentBrowserGoForward>>,
+    mut requests: PopulatedMessageReader<AgentRequestMessage<AgentBrowserGoForward>>,
     mut go_forward: MessageWriter<BrowserGoForwardRequest>,
     mut activate: MessageWriter<ActivatePane>,
     browse: AgentBrowserResolve,
@@ -250,7 +250,7 @@ fn go_forward(
 }
 
 fn search_history(
-    mut requests: MessageReader<AgentRequestMessage<AgentBrowserHistorySearch>>,
+    mut requests: PopulatedMessageReader<AgentRequestMessage<AgentBrowserHistorySearch>>,
     urls: Query<
         (
             &vmux_ecs::PageMetadata,
@@ -318,7 +318,7 @@ fn search_history(
 }
 
 fn open_in_new_stack(
-    mut requests: MessageReader<AgentRequestMessage<AgentOpenInNewStack>>,
+    mut requests: PopulatedMessageReader<AgentRequestMessage<AgentOpenInNewStack>>,
     mut open: MessageWriter<OpenInNewStackRequest>,
     mut responses: MessageWriter<AgentCommandResponse>,
 ) {

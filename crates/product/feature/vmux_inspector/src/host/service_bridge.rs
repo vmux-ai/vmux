@@ -103,12 +103,9 @@ impl RemoteSender<'_, '_> {
 
 fn discover_service_runtime(
     watchers: Query<&InspectWatchers>,
-    mut probes: Query<&mut ServiceProbeState>,
+    If(mut probe): If<Single<&mut ServiceProbeState>>,
     mut sender: RemoteSender,
 ) {
-    let Ok(mut probe) = probes.single_mut() else {
-        return;
-    };
     if watchers.single().map_or(0, |w| w.count) == 0 {
         probe.probed = false;
         return;
@@ -126,8 +123,8 @@ fn discover_service_runtime(
 }
 
 fn dispatch_remote_queries(
-    service_targets: Query<&RuntimeTarget, With<ServiceRuntime>>,
-    mut sessions: Query<(Entity, &mut InspectorSession)>,
+    service_targets: Populated<&RuntimeTarget, With<ServiceRuntime>>,
+    mut sessions: Populated<(Entity, &mut InspectorSession)>,
     mut sender: RemoteSender,
 ) {
     let Some(service) = service_targets.iter().next() else {
@@ -183,7 +180,7 @@ fn dispatch_remote_queries(
 }
 
 fn dispatch_remote_trace_control(
-    mut requests: MessageReader<ServiceInspectControlRequest>,
+    mut requests: PopulatedMessageReader<ServiceInspectControlRequest>,
     mut sender: RemoteSender,
 ) {
     for req in requests.read() {
@@ -199,7 +196,7 @@ fn dispatch_remote_trace_control(
 }
 
 fn receive_remote_responses(
-    mut inbound: MessageReader<ServiceInbound>,
+    mut inbound: PopulatedMessageReader<ServiceInbound>,
     pending: Query<(Entity, &RemoteInspectOperation)>,
     mut service_targets: Query<&mut RuntimeTarget, With<ServiceRuntime>>,
     mut sessions: Query<&mut InspectorSession>,
@@ -298,7 +295,7 @@ fn receive_remote_responses(
 }
 
 fn reap_orphaned_operations(
-    pending: Query<(Entity, &RemoteInspectOperation)>,
+    pending: Populated<(Entity, &RemoteInspectOperation)>,
     sessions: Query<&InspectorSession>,
     watchers: Query<&InspectWatchers>,
     probes: Query<&ServiceProbeState>,

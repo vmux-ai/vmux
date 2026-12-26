@@ -2,7 +2,6 @@ use std::time::Duration;
 
 use bevy_app::{App, AppExit, Last, Plugin, Update};
 use bevy_ecs::error::{ContextExt, Result as EcsResult, ResultSeverityExt};
-use bevy_ecs::message::MessageReader;
 use bevy_ecs::prelude::*;
 use tracing::warn;
 use vmux_ecs::time::{DeadlinePlugin, DeadlineReached, Debounce, Pacer};
@@ -31,12 +30,7 @@ impl Plugin for SettingsSavePlugin {
             .add_message::<AppExit>()
             .add_systems(
                 Update,
-                (
-                    request.run_if(on_message::<SettingsSaveRequest>),
-                    persist
-                        .pipe(record_write_hashes)
-                        .run_if(on_message::<SettingsWriteRequest>),
-                )
+                (request, persist.pipe(record_write_hashes))
                     .chain()
                     .in_set(SettingsSaveSet)
                     .in_set(SettingsPersistenceSet),
@@ -46,13 +40,12 @@ impl Plugin for SettingsSavePlugin {
 }
 
 fn request(
-    mut reader: MessageReader<SettingsSaveRequest>,
+    mut reader: PopulatedMessageReader<SettingsSaveRequest>,
     runtime: Single<Entity, With<LastSelfWriteHash>>,
     mut pacer: Pacer<SettingsSaveDebounce>,
 ) {
-    if reader.read().count() > 0 {
-        pacer.debounce(*runtime, SAVE_DEBOUNCE_WINDOW);
-    }
+    reader.clear();
+    pacer.debounce(*runtime, SAVE_DEBOUNCE_WINDOW);
 }
 
 fn flush(
@@ -131,7 +124,7 @@ fn flush_on_exit(world: &mut World) -> EcsResult {
 }
 
 fn persist(
-    mut reader: MessageReader<SettingsWriteRequest>,
+    mut reader: PopulatedMessageReader<SettingsWriteRequest>,
     path: Option<Single<&SettingsFileLocation>>,
     mut suppressions: Option<MessageWriter<SuppressWatchPath>>,
 ) -> Vec<Result<LastSelfWriteHash, String>> {

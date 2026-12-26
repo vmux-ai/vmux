@@ -114,16 +114,14 @@ impl Plugin for ServicePlugin {
 }
 
 fn shutdown(
-    mut exits: MessageReader<AppExit>,
+    mut exits: PopulatedMessageReader<AppExit>,
     restarting: Option<Res<Restarting>>,
-    mut lifetimes: Query<&mut Lifetime>,
+    If(mut lifetime): If<Single<&mut Lifetime>>,
 ) {
-    if exits.read().count() == 0 || restarting.is_some() {
+    exits.clear();
+    if restarting.is_some() {
         return;
     }
-    let Ok(mut lifetime) = lifetimes.single_mut() else {
-        return;
-    };
     let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
     while lifetime.launched && (!lifetime.socket.exists() || !lifetime.lock.exists()) {
         if let Some(child) = &mut lifetime.child
@@ -221,13 +219,10 @@ fn start(mut commands: Commands, wake: Option<Res<JobWake>>) {
 }
 
 fn register(
-    registrations: Query<(Entity, &DaemonBinary, &ServiceRegistration)>,
+    registrations: Populated<(Entity, &DaemonBinary, &ServiceRegistration)>,
     mut commands: Commands,
-    mut lifetimes: Query<&mut Lifetime>,
+    If(mut lifetime): If<Single<&mut Lifetime>>,
 ) {
-    let Ok(mut lifetime) = lifetimes.single_mut() else {
-        return;
-    };
     for (entity, binary, registration) in &registrations {
         let result = Host::execute_registration(&registration.0, binary);
         let mut service = commands.entity(entity);
@@ -248,13 +243,10 @@ fn register(
 }
 
 fn launch_detached(
-    launches: Query<(Entity, &DaemonBinary), With<DetachedServiceLaunch>>,
+    launches: Populated<(Entity, &DaemonBinary), With<DetachedServiceLaunch>>,
     mut commands: Commands,
-    mut lifetimes: Query<&mut Lifetime>,
+    If(mut lifetime): If<Single<&mut Lifetime>>,
 ) {
-    let Ok(mut lifetime) = lifetimes.single_mut() else {
-        return;
-    };
     for (entity, binary) in &launches {
         Backend::prepare_detached_spawn(binary);
         let result = Host::spawn_detached(&binary.0);
@@ -290,7 +282,7 @@ type DisconnectedService = (
 );
 
 fn start_connection(
-    mut runtimes: Query<ConnectRuntime, DisconnectedService>,
+    mut runtimes: Populated<ConnectRuntime, DisconnectedService>,
     real_time: Option<Res<Time<Real>>>,
     virtual_time: Option<Res<Time>>,
     job_wake: Option<Res<JobWake>>,
@@ -382,7 +374,7 @@ fn start_connection(
 }
 
 fn finish_connection(
-    mut tasks: Query<(Entity, &mut ServiceConnectRetry, &ServiceConnectTask)>,
+    mut tasks: Populated<(Entity, &mut ServiceConnectRetry, &ServiceConnectTask)>,
     job_wake: Option<Res<JobWake>>,
     mut commands: Commands,
 ) {
@@ -431,7 +423,7 @@ fn finish_connection(
 }
 
 fn queue_requests(
-    mut requests: MessageReader<ServiceRequest>,
+    mut requests: PopulatedMessageReader<ServiceRequest>,
     mut runtimes: Query<&mut PendingServiceRequests>,
 ) {
     let Ok(mut pending) = runtimes.single_mut() else {
@@ -444,15 +436,12 @@ fn queue_requests(
 }
 
 fn send_requests(
-    mut runtimes: Query<
-        (Entity, &ServiceClient, &mut PendingServiceRequests),
-        Without<ServiceDisconnected>,
+    If(runtime): If<
+        Single<(Entity, &ServiceClient, &mut PendingServiceRequests), Without<ServiceDisconnected>>,
     >,
     mut commands: Commands,
 ) {
-    let Ok((entity, client, mut pending)) = runtimes.single_mut() else {
-        return;
-    };
+    let (entity, client, mut pending) = runtime.into_inner();
     while let Some(message) = pending.0.front().cloned() {
         if !client.0.send(message) {
             commands.entity(entity).insert(ServiceDisconnected);
@@ -463,13 +452,13 @@ fn send_requests(
 }
 
 fn receive_messages(
-    clients: Query<(Entity, &ServiceClient, &ServiceWakeCallback), Without<ServiceDisconnected>>,
+    If(client): If<
+        Single<(Entity, &ServiceClient, &ServiceWakeCallback), Without<ServiceDisconnected>>,
+    >,
     mut inbound: MessageWriter<ServiceInbound>,
     mut commands: Commands,
 ) {
-    let Ok((entity, client, wake)) = clients.single() else {
-        return;
-    };
+    let (entity, client, wake) = *client;
     let drained = client.0.drain_with_status();
     for message in drained.messages {
         inbound.write(ServiceInbound(message));
@@ -485,7 +474,7 @@ fn receive_messages(
 }
 
 fn reconnect_disconnected(
-    disconnected: Query<Entity, Added<ServiceDisconnected>>,
+    disconnected: Populated<Entity, Added<ServiceDisconnected>>,
     job_wake: Option<Res<JobWake>>,
     mut lifetimes: Query<&mut Lifetime>,
     mut commands: Commands,

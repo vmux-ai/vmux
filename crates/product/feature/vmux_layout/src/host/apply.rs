@@ -101,7 +101,7 @@ struct Reconcile {
 struct Completed(Result<(), String>);
 
 fn accept(
-    mut reader: MessageReader<LayoutApplyRequest>,
+    mut reader: PopulatedMessageReader<LayoutApplyRequest>,
     layout: CurrentLayout,
     mut commands: Commands,
 ) {
@@ -127,7 +127,7 @@ fn accept(
 }
 
 fn cancel(
-    mut requests: MessageReader<LayoutApplyCancelRequest>,
+    mut requests: PopulatedMessageReader<LayoutApplyCancelRequest>,
     operations: Query<(Entity, &Reconcile), Without<Completed>>,
     mut commands: Commands,
 ) {
@@ -266,7 +266,7 @@ impl Command for ApplyActivation {
 }
 
 fn respond(
-    operations: Query<(Entity, &Reconcile, &Completed)>,
+    operations: Populated<(Entity, &Reconcile, &Completed)>,
     snapshot_query: LayoutSnapshotQuery,
     focused: crate::stack::FocusedStack,
     mut writer: MessageWriter<LayoutApplyResponse>,
@@ -286,7 +286,7 @@ fn respond(
 }
 
 fn serve_snapshot_requests(
-    mut reader: MessageReader<LayoutSnapshotRequest>,
+    mut reader: PopulatedMessageReader<LayoutSnapshotRequest>,
     snapshot_query: LayoutSnapshotQuery,
     focused: crate::stack::FocusedStack,
     targets: LayoutTargets,

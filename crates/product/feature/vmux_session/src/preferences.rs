@@ -52,7 +52,7 @@ impl BevyPlugin for PreferencesPlugin {
 }
 
 fn bind(
-    mut requests: MessageReader<ProfileRequested>,
+    mut requests: PopulatedMessageReader<ProfileRequested>,
     roots: Query<(Entity, &Cwd, Has<Active>), With<Root>>,
     mut commands: Commands,
 ) {
@@ -100,7 +100,7 @@ fn bind(
 }
 
 fn retry(
-    mut requests: MessageReader<RetryPreferences>,
+    mut requests: PopulatedMessageReader<RetryPreferences>,
     preferences: AgentPreferences,
     mut files: Query<&mut File>,
     wake: Option<Res<vmux_ecs::JobWake>>,
@@ -120,16 +120,14 @@ fn retry(
 }
 
 fn enqueue<T: Component + Message + Clone, const MODES: bool>(
-    mut requests: MessageReader<T>,
-    roots: Query<Entity, (With<Root>, With<Active>)>,
+    mut requests: PopulatedMessageReader<T>,
+    If(root): If<Single<Entity, (With<Root>, With<Active>)>>,
     mut files: Query<(Entity, &ChildOf, &Kind, &mut File, Has<Ready>)>,
     mut pending: Query<(Entity, &ChildOf, &mut Order), With<Queued>>,
     wake: Option<Res<vmux_ecs::JobWake>>,
     mut commands: Commands,
 ) {
-    let Ok(root) = roots.single() else {
-        return;
-    };
+    let root = *root;
     for request in requests.read() {
         let Some((file_entity, _, _, mut file, ready)) =
             files.iter_mut().find(|(_, parent, kind, _, _)| {

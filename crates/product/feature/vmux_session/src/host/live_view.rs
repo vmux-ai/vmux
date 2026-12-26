@@ -51,7 +51,7 @@ fn sync_ready(
 }
 
 fn project(
-    sessions: Query<(Entity, &LiveViewPolicy), (With<Session>, Changed<LiveViewPolicy>)>,
+    sessions: Populated<(Entity, &LiveViewPolicy), (With<Session>, Changed<LiveViewPolicy>)>,
     stacks: Query<(&EntityTarget<Session>, &Children)>,
     views: Query<(), With<SessionView>>,
     mut commands: Commands,
