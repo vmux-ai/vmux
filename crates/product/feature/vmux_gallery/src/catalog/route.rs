@@ -2,10 +2,10 @@ use super::Story;
 use crate::GalleryUiState;
 use crate::ui::icons::IconLibrary;
 use crate::ui::previews::{
-    AuxiliaryPreview, BasicPreview, ChromeSuitePreview, CollectionPreview, ComposerPreview,
-    DataSuitePreview, EditingPreview, GuidelinesPreview, LayoutKitPreview, ManagementPreview,
-    MenuPreview, NavigationPreview, ParityPreview, ShellsPreview, SurfacePreview, ViewersPreview,
-    WorkbenchPreview,
+    AuxiliaryPreview, BasicPreview, CollectionPreview, ComposerPreview, DataSuitePreview,
+    EditingPreview, GuidelinesPreview, LayoutKitPreview, ManagementPreview, MenuPreview,
+    NavigationPreview, ParityPreview, ShellSuitePreview, ShellsPreview, SurfacePreview,
+    ViewersPreview, WorkbenchPreview,
 };
 use dioxus::prelude::*;
 
@@ -101,7 +101,7 @@ pub(crate) fn RegisteredStory(state: GalleryUiState) -> Element {
         | Story::EmptyState
         | Story::PaneErrorBoundary
         | Story::FocusTrap => {
-            rsx! { ChromeSuitePreview { state } }
+            rsx! { ShellSuitePreview { state } }
         }
         Story::Icon => rsx! { IconLibrary { state } },
         Story::InlineEdit => rsx! { EditingPreview { state } },

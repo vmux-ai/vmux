@@ -14,7 +14,7 @@ use vmux_ui::hooks::send;
 use vmux_ui::icon::LineIcon;
 
 #[component]
-pub(crate) fn ChromeSuitePreview(state: GalleryUiState) -> Element {
+pub(crate) fn ShellSuitePreview(state: GalleryUiState) -> Element {
     let disabled = state.disabled;
     rsx! {
         fieldset { disabled, class: "mx-auto w-full max-w-3xl space-y-6",
@@ -381,7 +381,7 @@ mod tests {
     use dioxus::core::VirtualDom;
 
     #[test]
-    fn chrome_suite_preview_renders_all_seven_primitives() {
+    fn shell_suite_preview_renders_all_seven_primitives() {
         for (story, expected_marker) in [
             (Story::NoticeBanner, "data-vmux-notice-banner"),
             (Story::ActionMenu, "data-vmux-action-menu"),
@@ -397,7 +397,7 @@ mod tests {
                 ..Default::default()
             };
             let mut dom =
-                VirtualDom::new_with_props(ChromeSuitePreview, ChromeSuitePreviewProps { state });
+                VirtualDom::new_with_props(ShellSuitePreview, ShellSuitePreviewProps { state });
             dom.rebuild_in_place();
             let html = dioxus_ssr::render(&dom);
             assert!(
