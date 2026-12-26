@@ -7,14 +7,18 @@ use bevy_time::prelude::*;
 use vmux_api::protocol::AgentAttachment;
 use vmux_ecs::layout::surface::{RendererPool, SurfaceHandoff};
 use vmux_ecs::layout::tab::{Tab, TabWorkspace};
+use vmux_ecs::session::mutation::{Mutation, Request as SessionMutationRequest};
+use vmux_ecs::session::surface::{SessionView, SetupTarget, SetupView};
+use vmux_ecs::session::{
+    AgentId, ProviderKind, ProviderSessionId, QueuedPrompts, Route, Session, SessionId,
+    TranscriptLoading, Transcripts,
+};
 use vmux_ecs::space::WorkspaceCwd;
 use vmux_ecs::{
     Cwd, EntityTarget, PageNavigation, PageOpenTask, PendingPrompt, PendingPromptAttachments,
     ProcessAnchor,
 };
 use vmux_i18n::translate;
-use vmux_session::host::{SessionView, SetupTarget, SetupView};
-use vmux_session::{AgentId, QueuedPrompts, Route, Session, SessionId};
 
 pub(super) use self::catalog::AcpCatalog;
 pub(super) use self::workspace::AgentPageOpenWorkspace;
@@ -40,8 +44,8 @@ pub(super) struct PageOpener<'w, 's> {
             Option<&'static AgentId>,
             Option<&'static AcpSessionId>,
             Option<&'static ProcessAnchor>,
-            Option<&'static vmux_session::ProviderKind>,
-            Option<&'static vmux_session::ProviderSessionId>,
+            Option<&'static ProviderKind>,
+            Option<&'static ProviderSessionId>,
             Has<RetryRequested>,
         ),
         With<Session>,
@@ -55,7 +59,7 @@ pub(super) struct PageOpener<'w, 's> {
     handoffs: Query<'w, 's, &'static mut SurfaceHandoff>,
     renderer_pool: RendererPool<'w, 's>,
     queues: QueuedPrompts<'w, 's>,
-    transcripts: vmux_session::Transcripts<'w, 's>,
+    transcripts: Transcripts<'w, 's>,
     pub(super) commands: Commands<'w, 's>,
     pub(super) settings: Res<'w, AgentSettings>,
     time: Res<'w, Time>,
@@ -129,9 +133,8 @@ impl PageOpener<'_, '_> {
         transition_webview: Option<Entity>,
         default_cwd: &Path,
     ) -> Result<PageOpenCompletion, String> {
-        let target = match Route::parse(&task.url) {
-            Some(target) => target,
-            None => return Err(format!("malformed agent URL '{}'", task.url)),
+        let Some(target) = Route::parse(&task.url) else {
+            return Err(format!("malformed agent URL '{}'", task.url));
         };
         match target {
             Route::Manager => {
@@ -299,8 +302,8 @@ impl PageOpener<'_, '_> {
         Option<String>,
         Option<String>,
         Option<vmux_api::protocol::ProcessId>,
-        Option<vmux_session::ProviderKind>,
-        Option<vmux_session::ProviderSessionId>,
+        Option<ProviderKind>,
+        Option<ProviderSessionId>,
     )> {
         self.sessions
             .iter()
@@ -336,9 +339,9 @@ impl PageOpener<'_, '_> {
         transition_webview: Option<Entity>,
     ) {
         if cwd_missing {
-            self.commands.queue(vmux_session::mutation::Request::local(
+            self.commands.queue(SessionMutationRequest::local(
                 id.clone(),
-                vmux_session::mutation::Mutation::change_workspace(cwd.to_path_buf()),
+                Mutation::change_workspace(cwd.to_path_buf()),
             ));
         }
         self.bind_workspace(task.stack, cwd);
@@ -348,7 +351,7 @@ impl PageOpener<'_, '_> {
         if mark_loading {
             self.commands
                 .entity(session_entity)
-                .insert(vmux_session::TranscriptLoading);
+                .insert(TranscriptLoading);
         }
         self.enqueue_initial_prompt(
             session_entity,

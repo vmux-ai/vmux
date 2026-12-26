@@ -54,7 +54,7 @@ pub(super) type ChangedSession = (
 pub(super) type ProjectionView = (
     &'static mut ChatTranscriptProjection,
     &'static mut ChatSnapshotProjection,
-    &'static ChatAttachmentProjection,
+    Option<&'static ChatAttachmentProjection>,
 );
 
 #[derive(SystemParam)]

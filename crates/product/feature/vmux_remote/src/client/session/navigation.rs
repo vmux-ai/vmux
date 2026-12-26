@@ -8,8 +8,8 @@ use bevy_ecs::query::With;
 use bevy_ecs::schedule::IntoScheduleConfigs;
 use bevy_ecs::system::{Commands, Query};
 use vmux_api::session::SessionId;
+use vmux_ecs::session::remote::{ChatRuntime, Conversation, LiveTurn, Log, LogSession};
 use vmux_ecs::{CreatedAt, Cwd, Order};
-use vmux_session::host::{ChatRuntime, Conversation, LiveTurn, Log, LogSession};
 use vmux_widget::nav::{DeclareTab, GoBack, NavigationSnapshot, PopToRoot, PushRoute};
 
 use super::{
@@ -345,7 +345,7 @@ mod tests {
     use crate::client::io::ConnectionHandle;
     use bevy_app::App;
     use vmux_api::session::{RemoteSession, RemoteStatus};
-    use vmux_session::host::{
+    use vmux_ecs::session::remote::{
         Agents, Attach, Attachments, Browsed, Models, PublishComposerEffect, RemoveAttachment,
         Reported, RepublishChatUiState, Submitted,
     };

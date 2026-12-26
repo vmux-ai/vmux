@@ -2,6 +2,7 @@ use bevy_app::{App, Plugin, Update};
 use bevy_ecs::prelude::*;
 use vmux_api::protocol::{AgentAttachment, ClientMessage, SharedMessage};
 use vmux_ecs::service::ServiceRequest;
+pub use vmux_ecs::session::surface::RecoverPrompt;
 use vmux_session::{AgentConversationTitle, QueuedPrompts, RunState, SessionId};
 
 use super::super::composer::ComposerEditor;
@@ -15,7 +16,8 @@ pub(crate) struct ChatPromptInputPlugin;
 
 impl Plugin for ChatPromptInputPlugin {
     fn build(&self, app: &mut App) {
-        app.add_message::<ServiceRequest>()
+        app.register_required_components::<SessionView, super::ChatPromptFocusRevision>()
+            .add_message::<ServiceRequest>()
             .add_message::<RecoverPrompt>()
             .add_plugins(vmux_ecs::UiIpcEventPlugin::<(
                 ChatSubmit,
@@ -42,12 +44,6 @@ impl Plugin for ChatPromptInputPlugin {
                     .after(vmux_ecs::PageOpenSet::HandleKnownPages),
             );
     }
-}
-
-#[derive(Message)]
-pub struct RecoverPrompt {
-    pub session: SessionId,
-    pub text: String,
 }
 
 #[derive(Component)]

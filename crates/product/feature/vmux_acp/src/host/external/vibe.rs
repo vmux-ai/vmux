@@ -3,7 +3,7 @@ use std::io::{BufReader, Write};
 use std::path::{Path, PathBuf};
 use std::time::{Duration, UNIX_EPOCH};
 
-use vmux_session::{ProviderSession, history::Received};
+use vmux_ecs::session::{ProviderSession, history::Received};
 
 use super::{BoundedLines, PromptText, Timestamp};
 use crate::storage::LocalFs;

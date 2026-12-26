@@ -5,8 +5,11 @@ use bevy_ecs::prelude::*;
 use bevy_ecs::system::SystemParam;
 use vmux_api::chat::ChatItem;
 use vmux_api::session::{
-    AssistantBlock, ConversationEvent, Message as ConversationMessage, RemoteAgent, RemoteApproval,
-    RemoteEvent, RemoteSession, RemoteStatus, SessionId,
+    AssistantBlock, Message as ConversationMessage, RemoteEvent, RemoteStatus, SessionId,
+};
+pub use vmux_ecs::session::remote::{
+    Agents, Conversation, LiveTurn, Log, LogSession, Reported, SessionConversationLogs, Snapshot,
+    Submitted,
 };
 
 use super::prompt::AttachmentPreviews;
@@ -42,31 +45,8 @@ impl Plugin for ChatConversationPlugin {
     }
 }
 
-#[derive(Message)]
-pub struct Reported(pub RemoteEvent);
-
-#[derive(Message)]
-pub struct Submitted;
-
 #[derive(SystemSet, Clone, Copy, Debug, PartialEq, Eq, Hash)]
 struct ConversationProjection;
-
-#[derive(Component, PartialEq)]
-pub struct Conversation {
-    pub session: Option<RemoteSession>,
-    pub status: RemoteStatus,
-    pub approval: Option<RemoteApproval>,
-}
-
-impl Default for Conversation {
-    fn default() -> Self {
-        Self {
-            session: None,
-            status: RemoteStatus::Idle,
-            approval: None,
-        }
-    }
-}
 
 #[derive(SystemParam)]
 struct ConversationSessions<'w, 's> {
@@ -189,29 +169,6 @@ fn fold(
         }
     }
 }
-
-#[derive(Component, Default, PartialEq)]
-pub struct Log {
-    pub through_seq: u64,
-    pub events: Vec<ConversationEvent>,
-}
-
-#[derive(Component, Clone, Copy, Debug, PartialEq, Eq)]
-#[relationship(relationship_target = SessionConversationLogs)]
-pub struct LogSession(pub Entity);
-
-#[derive(Component)]
-#[relationship_target(relationship = LogSession)]
-pub struct SessionConversationLogs(Vec<Entity>);
-
-#[derive(Component, Default, PartialEq)]
-pub struct LiveTurn(pub String);
-
-#[derive(Component, Message, Clone, Default, PartialEq)]
-pub struct Agents(pub Vec<RemoteAgent>);
-
-#[derive(Component, Default)]
-pub struct Snapshot(pub ChatSnapshot);
 
 #[derive(Component, Default)]
 pub(crate) struct ConversationTranscript {

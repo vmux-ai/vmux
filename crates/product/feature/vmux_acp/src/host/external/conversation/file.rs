@@ -4,7 +4,7 @@ use std::io::{BufRead, BufReader, Read, Seek, SeekFrom};
 use std::path::{Path, PathBuf};
 
 use vmux_api::session::Message;
-use vmux_session::history::{Boundary as HistoryBoundary, FileFacts, Received};
+use vmux_ecs::session::history::{Boundary as HistoryBoundary, FileFacts, Received};
 
 use super::ReadResult;
 use crate::host::external::{BoundedLines, PROVIDER_LINE_LIMIT};

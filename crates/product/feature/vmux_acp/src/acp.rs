@@ -14,9 +14,9 @@ use tokio::sync::{broadcast, mpsc, oneshot};
 use vmux_api::protocol::{AgentAttachment, AgentRunStatus, ApprovalDecision, ServiceMessage};
 use vmux_api::session::RemoteSession;
 use vmux_ecs::channel::SpawnSender;
+use vmux_ecs::session::SessionId;
 use vmux_ecs::{CreatedAt, ProcessId, TokioTask};
 use vmux_process::ProcessRuntime;
-use vmux_session::SessionId;
 
 use self::projection::{AcpProjectionOrder, AcpProjectionPlugin};
 pub(crate) use self::state::{

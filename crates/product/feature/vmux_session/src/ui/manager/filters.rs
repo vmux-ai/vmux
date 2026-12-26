@@ -139,10 +139,10 @@ fn SessionFilterMenu(
         },
         SessionFilterStep::Updated => rsx! { SessionUpdatedFilters { onstep } },
         SessionFilterStep::Date(comparison) => {
-            let candidate = UpdatedFilter::from_date(comparison, &value);
+            let candidate = crate::manager::UpdatedComparisonOps(comparison).parse_date(&value);
             rsx! {
                 SessionUpdatedFilterInput {
-                    title: format!("{} · {}", translate("common-updated"), comparison.label()),
+                    title: format!("{} · {}", translate("common-updated"), crate::manager::UpdatedComparisonOps(comparison).label()),
                     input_type: "date".to_string(),
                     value,
                     candidate,
@@ -153,10 +153,13 @@ fn SessionFilterMenu(
             }
         }
         SessionFilterStep::Within => {
-            let candidate = value.parse().ok().and_then(UpdatedFilter::within);
+            let candidate = value
+                .parse()
+                .ok()
+                .and_then(crate::manager::UpdatedComparisonOps::within);
             rsx! {
                 SessionUpdatedFilterInput {
-                    title: format!("{} · {}", translate("common-updated"), UpdatedComparison::Within.label()),
+                    title: format!("{} · {}", translate("common-updated"), crate::manager::UpdatedComparisonOps(UpdatedComparison::Within).label()),
                     input_type: "number".to_string(),
                     suffix: translate("common-days"),
                     value,
@@ -266,14 +269,14 @@ fn SessionUpdatedFilters(onstep: EventHandler<SessionFilterStep>) -> Element {
             for comparison in [UpdatedComparison::Before, UpdatedComparison::OnOrBefore, UpdatedComparison::After, UpdatedComparison::OnOrAfter] {
                 FilterOption {
                     key: "updated-{comparison:?}",
-                    label: comparison.label(),
-                    detail: comparison.detail(),
+                    label: crate::manager::UpdatedComparisonOps(comparison).label(),
+                    detail: crate::manager::UpdatedComparisonOps(comparison).detail(),
                     next: true,
                     onclick: move |_| onstep.call(SessionFilterStep::Date(comparison)),
                 }
             }
             FilterOption {
-                label: UpdatedComparison::Within.label(),
+                label: crate::manager::UpdatedComparisonOps(UpdatedComparison::Within).label(),
                 next: true,
                 onclick: move |_| onstep.call(SessionFilterStep::Within),
             }

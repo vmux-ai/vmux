@@ -4,6 +4,7 @@ use bevy_app::{App, Plugin, Update};
 use bevy_ecs::prelude::*;
 use bevy_ecs::system::SystemParam;
 use vmux_api::session::SessionId;
+pub use vmux_ecs::session::ProviderSessionTombstones;
 use vmux_ecs::{ArchivedAt, ExternalIdentityIndex};
 
 use super::{
@@ -114,65 +115,6 @@ impl ArchiveWrites<'_, '_> {
             selected = Some((pending.revision, archived));
         }
         selected
-    }
-}
-
-#[derive(SystemParam)]
-pub struct ProviderSessionTombstones<'w, 's> {
-    tombstones: Query<
-        'w,
-        's,
-        (Entity, &'static ProviderKind, &'static ProviderSessionId),
-        With<ProviderSessionTombstone>,
-    >,
-    index: Option<
-        Res<'w, ExternalIdentityIndex<ProviderKind, ProviderSessionId, ProviderSessionTombstone>>,
-    >,
-    changed: Query<
-        'w,
-        's,
-        (),
-        (
-            With<ProviderSessionTombstone>,
-            Or<(
-                Added<ProviderSessionTombstone>,
-                Changed<ProviderKind>,
-                Changed<ProviderSessionId>,
-            )>,
-        ),
-    >,
-    removed: RemovedComponents<'w, 's, ProviderSessionTombstone>,
-}
-
-impl ProviderSessionTombstones<'_, '_> {
-    pub fn contains_family(&self, family: &crate::AgentFamily, id: &str) -> bool {
-        self.tombstones.iter().any(|(_, kind, tid)| {
-            tid.0 == id
-                && crate::AgentFamily::of(kind.0.strip_prefix("acp:").unwrap_or(&kind.0)) == *family
-        })
-    }
-
-    pub fn contains(&self, kind: &str, id: &str) -> bool {
-        if let Some(index) = self.index.as_deref()
-            && self.changed.is_empty()
-            && self.removed.is_empty()
-        {
-            return index
-                .identities
-                .entity(&vmux_ecs::ExternalIdentity {
-                    provider: ProviderKind(kind.to_string()),
-                    id: ProviderSessionId(id.to_string()),
-                })
-                .is_ok_and(|entity| entity.is_some());
-        }
-        self.tombstones
-            .iter()
-            .any(|(_, entry_kind, entry_id)| entry_kind.0 == kind && entry_id.0 == id)
-    }
-
-    pub fn is_changed(&mut self) -> bool {
-        let removed = self.removed.read().count() > 0;
-        !self.changed.is_empty() || removed
     }
 }
 

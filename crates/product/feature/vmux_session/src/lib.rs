@@ -128,7 +128,6 @@ mod platform;
 #[cfg(host)]
 pub mod provider;
 mod route;
-mod route_manager;
 #[cfg(all(host, feature = "thumbnail"))]
 mod thumbnail;
 mod title;

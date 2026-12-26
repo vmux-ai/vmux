@@ -1,12 +1,12 @@
 use super::conversation::{Agents, Conversation, ConversationTranscript, LiveTurn, Log, Snapshot};
 use super::model::{Models, Picker};
 use super::prompt::{AttachmentPreviews, Attachments, Browsed, Media};
-use crate::event::ChatComposerEffect;
 use crate::state::{ChatUiState, ChatUiStatePatch};
 use bevy_app::{App, Last, Plugin, Startup, Update};
 use bevy_ecs::prelude::*;
 #[cfg(not(host))]
 use vmux_api::page::UiStateEmit;
+pub use vmux_ecs::session::remote::{ChatRuntime, PublishComposerEffect, RepublishChatUiState};
 #[cfg(host)]
 use vmux_ecs::{UiStatePlugin, UiStateWrite};
 
@@ -26,15 +26,6 @@ impl Plugin for ChatUiStatePlugin {
             .add_systems(Last, emit_ui);
     }
 }
-
-#[derive(Component)]
-pub struct ChatRuntime;
-
-#[derive(Message)]
-pub struct PublishComposerEffect(pub ChatComposerEffect);
-
-#[derive(Message)]
-pub struct RepublishChatUiState;
 
 #[derive(Component, Default)]
 pub struct ChatUiStateProjection {

@@ -7,18 +7,20 @@ use crate::host::media::hydration::AttachmentHydrator;
 use crate::state::ChatUiState;
 use vmux_ecs::UiStateWrite;
 
+type PendingUpdate = (
+    Entity,
+    Entity,
+    Option<bool>,
+    Option<ChatProjection>,
+    bool,
+    [bool; 7],
+    std::time::Instant,
+);
+
 impl PushWorld<'_, '_> {
     pub(super) fn publish_updates(
         &mut self,
-        updates: Vec<(
-            Entity,
-            Entity,
-            Option<bool>,
-            Option<ChatProjection>,
-            bool,
-            [bool; 7],
-            std::time::Instant,
-        )>,
+        updates: Vec<PendingUpdate>,
         pushes: &mut Query<&mut PushState>,
         commands: &mut Commands,
     ) {
@@ -55,14 +57,15 @@ impl PushWorld<'_, '_> {
         };
         snapshot.0.queued = self.queued.snapshot(session);
         snapshot.0.paused = paused;
-        AttachmentHydrator::hydrate_snapshot(attachments, &mut snapshot.0);
+        let paths = attachments.map(|a| {
+            AttachmentHydrator::hydrate_snapshot(a, &mut snapshot.0);
+            AttachmentHydrator::hydration_paths(a, &transcript.state, &snapshot.0)
+        });
         commands.trigger(UiStateWrite::<ChatUiState>::from_event(
             webview,
             &snapshot.0,
         ));
-        let paths =
-            AttachmentHydrator::hydration_paths(attachments, &transcript.state, &snapshot.0);
-        if !paths.is_empty() {
+        if let Some(paths) = paths.filter(|paths| !paths.is_empty()) {
             commands.trigger(ChatAttachmentHydrationRequest { webview, paths });
         }
         true

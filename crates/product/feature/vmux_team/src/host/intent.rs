@@ -119,7 +119,7 @@ fn open_request(
 fn member_focus_request(
     trigger: On<UiEvent<TeamMemberFocusRequest>>,
     agents: Query<Entity, With<Agent>>,
-    stacks: Query<(Entity, &EntityTarget<vmux_session::Session>), With<Stack>>,
+    stacks: Query<(Entity, &EntityTarget<vmux_ecs::session::Session>), With<Stack>>,
     spaces: SpaceHierarchy,
     current_spaces: Query<Entity, With<CurrentSpace>>,
     mut commands: Commands,

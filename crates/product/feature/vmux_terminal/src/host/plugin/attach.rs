@@ -1,10 +1,10 @@
 use bevy::prelude::*;
 use vmux_ecs::layout::pane::{Pane, PlaceStackRequest, PlacementStarting, StackPlaced};
 use vmux_ecs::layout::stack::Stack;
+use vmux_ecs::session::Session;
 use vmux_ecs::{
     EntityTarget, LastActivatedAt, LayoutSet, PageMetadata, ProcessPresentationRequest,
 };
-use vmux_session::Session;
 
 use super::TerminalPlugin;
 use super::bundles::ReattachedTerminalBundle;

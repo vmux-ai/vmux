@@ -108,7 +108,7 @@ impl Plugin for SessionClientPlugin {
                 crate::model::MetadataClientPlugin,
                 StoreValidatorPlugin::<SessionUrlStoreCheck>::new(
                     "Session URL",
-                    crate::Route::rejects_persisted_store,
+                    crate::route::SessionManagerRoute::rejects_persisted_store,
                 ),
             ))
             .add_systems(PreStartup, (spawn_store_validator, prewarm))

@@ -263,7 +263,7 @@ fn catalog_results_preserve_mismatched_requests_and_materialize_source_entries()
     app.update();
     let name = app
         .world_mut()
-        .run_system_once(|entries: vmux_session::provider::Entries| {
+        .run_system_once(|entries: vmux_ecs::session::provider::Entries| {
             entries
                 .get("acp:codex", "native-id")
                 .map(|entry| entry.name.as_str().to_string())

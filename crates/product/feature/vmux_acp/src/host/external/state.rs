@@ -5,13 +5,13 @@ use std::sync::{Arc, Mutex};
 use bevy_ecs::prelude::*;
 use bevy_ecs::system::SystemParam;
 use vmux_ecs::channel::AsyncChannel;
-use vmux_job::BlockingTask;
-use vmux_session::history::Received as HistoryReceived;
-use vmux_session::provider::{
+use vmux_ecs::session::history::Received as HistoryReceived;
+use vmux_ecs::session::provider::{
     Capability as CatalogCapability, Generation as CatalogGeneration, Origin as CatalogOrigin,
     Source as CatalogSource,
 };
-use vmux_session::{AgentFamily, AgentId, ProviderSession, ProviderSessionKey};
+use vmux_ecs::session::{AgentFamily, AgentId, ProviderSession, ProviderSessionKey};
+use vmux_job::BlockingTask;
 
 use super::archive;
 use super::conversation;

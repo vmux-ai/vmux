@@ -9,6 +9,7 @@ use vmux_ecs::ComputeFocusSet;
 use vmux_ecs::event::{FileTidyRequest, FileTidyState, TidyChoice};
 use vmux_ecs::layout::stack::CloseStackRequest;
 use vmux_ecs::notify::AgentAttention;
+use vmux_ecs::session::RunState;
 use vmux_ecs::team::Agent;
 use vmux_ecs::{
     FileUiStateWrite, LastActivatedAt, ProcessAnchor, ProcessId, UiEvent, UiIpcEventPlugin,
@@ -16,7 +17,6 @@ use vmux_ecs::{
 use vmux_feature::settings::SettingsSaveRequest;
 #[cfg(test)]
 use vmux_path::FileUrl;
-use vmux_session::RunState;
 
 use crate::AgentSettings;
 

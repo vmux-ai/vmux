@@ -4,7 +4,7 @@ use crate::host::external::conversation::FileConversation;
 use rusqlite::Connection;
 #[cfg(unix)]
 use std::os::unix::fs::symlink;
-use vmux_session::{ArchiveState, ProviderSession};
+use vmux_ecs::session::{ArchiveState, ProviderSession};
 
 #[test]
 fn bounded_initial_tail_backfills_every_message_through_the_first_prompt() {

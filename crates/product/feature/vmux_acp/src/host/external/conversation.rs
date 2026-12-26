@@ -1,5 +1,5 @@
 use vmux_api::session::{AssistantBlock, Message, ToolKind};
-use vmux_session::history::Received;
+use vmux_ecs::session::history::Received;
 
 pub(super) use self::file::FileConversation;
 pub(super) use self::process::{ProcessReader, ReadResult, SessionFileId, SessionFiles};

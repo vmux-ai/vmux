@@ -277,7 +277,7 @@ fn manager_creation_uses_the_requested_agent() {
             SessionManagerView,
             ChildOf(stack),
             PageMetadata {
-                url: Route::manager_for_agent(&AgentId("codex".into())),
+                url: Route::manager_for_agent(AgentId("codex".into())),
                 title: String::new(),
                 icon: Default::default(),
                 bg_color: None,

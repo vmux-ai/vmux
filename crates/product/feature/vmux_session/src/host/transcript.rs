@@ -26,8 +26,7 @@ use vmux_ecs::time::{Clock, Deadline, DeadlinePlugin};
 #[cfg(test)]
 use vmux_session::SessionId;
 use vmux_session::{
-    AgentConversationTitle, AgentId, AgentTurnMeta, PromptQueue, QueuedPromptReads, Route,
-    RunState, Session,
+    AgentConversationTitle, AgentId, AgentTurnMeta, PromptQueue, Route, RunState, Session,
 };
 
 use history::HistoryPlugin;
@@ -51,40 +50,43 @@ pub(super) struct TranscriptPlugin;
 
 impl bevy_app::prelude::Plugin for TranscriptPlugin {
     fn build(&self, app: &mut App) {
-        app.add_plugins((
-            DeadlinePlugin::<StreamFlush>::default(),
-            DespawnChildrenOnRemovePlugin::<SessionView, With<Binding>>::default(),
-            DespawnChildrenOnRemovePlugin::<ImportedConversation, With<HandoffEvent>>::default(),
-            UiIpcEventPlugin::<(
-                ChatHistoryMoreRequest,
-                ChatViewportChanged,
-                crate::event::ChatToolFileOpen,
-            )>::default(),
-            ReadyPlugin,
-            HistoryPlugin,
-        ))
-        .add_observer(open_file)
-        .configure_sets(
-            Update,
-            (PushSet, ReadySet, HistorySet)
-                .chain()
-                .after(ServiceMessageSet)
-                .after(vmux_ecs::PageOpenSet::HandleKnownPages)
-                .after(vmux_ecs::SessionSet::TranscriptReady)
-                .after(vmux_ecs::SessionSet::HistoryReady),
-        )
-        .add_systems(
-            Update,
-            (
-                track_turn_duration,
-                reset_navigated,
-                attach,
-                bevy_ecs::schedule::ApplyDeferred,
-                push_to_page,
+        app.register_required_components::<SessionView, super::session::ChatSnapshotProjection>()
+            .register_required_components::<SessionView, super::session::ChatTranscriptProjection>()
+            .add_plugins((
+                DeadlinePlugin::<StreamFlush>::default(),
+                DespawnChildrenOnRemovePlugin::<SessionView, With<Binding>>::default(),
+                DespawnChildrenOnRemovePlugin::<ImportedConversation, With<HandoffEvent>>::default(
+                ),
+                UiIpcEventPlugin::<(
+                    ChatHistoryMoreRequest,
+                    ChatViewportChanged,
+                    crate::event::ChatToolFileOpen,
+                )>::default(),
+                ReadyPlugin,
+                HistoryPlugin,
+            ))
+            .add_observer(open_file)
+            .configure_sets(
+                Update,
+                (PushSet, ReadySet, HistorySet)
+                    .chain()
+                    .after(ServiceMessageSet)
+                    .after(vmux_ecs::PageOpenSet::HandleKnownPages)
+                    .after(vmux_ecs::SessionSet::TranscriptReady)
+                    .after(vmux_ecs::SessionSet::HistoryReady),
             )
-                .chain()
-                .in_set(PushSet),
-        );
+            .add_systems(
+                Update,
+                (
+                    track_turn_duration,
+                    reset_navigated,
+                    attach,
+                    bevy_ecs::schedule::ApplyDeferred,
+                    push_to_page,
+                )
+                    .chain()
+                    .in_set(PushSet),
+            );
     }
 }
 
@@ -255,30 +257,6 @@ fn push_to_page(
         } else if deadlines.contains(session) {
             commands.entity(session).remove::<Deadline<StreamFlush>>();
         }
-    }
-}
-
-impl QueuedPromptReads<'_, '_> {
-    pub(super) fn snapshot(&self, session: Entity) -> Vec<QueuedPromptSnapshot> {
-        let mut queued = Vec::new();
-        for (id, text, media) in self.visible(session) {
-            let mut attachments = Vec::with_capacity(media.len());
-            for attachment in media {
-                attachments.push(crate::event::ChatAttachment {
-                    path: attachment.path.clone(),
-                    name: attachment.name.clone(),
-                    mime_type: attachment.mime_type.clone(),
-                    size: attachment.size,
-                    ..Default::default()
-                });
-            }
-            queued.push(QueuedPromptSnapshot {
-                id,
-                text: text.to_string(),
-                attachments,
-            });
-        }
-        queued
     }
 }
 

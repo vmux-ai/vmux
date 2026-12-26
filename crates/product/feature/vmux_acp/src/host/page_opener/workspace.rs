@@ -5,9 +5,9 @@ use bevy_ecs::system::SystemParam;
 use vmux_api::protocol::AgentAttachment;
 use vmux_ecs::layout::space::FocusedSpace;
 use vmux_ecs::layout::tab::TabWorkspace;
+use vmux_ecs::session::{AgentConversationTitle, TitlePending};
 use vmux_ecs::space::SpaceWorkspaceRead;
 use vmux_ecs::{PendingPrompt, PendingPromptAttachments};
-use vmux_session::AgentConversationTitle;
 
 use super::PageOpener;
 
@@ -58,9 +58,7 @@ impl PageOpener<'_, '_> {
             return;
         }
         if let Some(title) = AgentConversationTitle::from_prompt(&prompt) {
-            self.commands
-                .entity(session)
-                .insert((title, vmux_session::TitlePending));
+            self.commands.entity(session).insert((title, TitlePending));
         }
         self.queues
             .enqueue(session, prompt, initial_attachments, false);

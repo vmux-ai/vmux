@@ -4,8 +4,8 @@ use vmux_api::protocol::{ServiceMessage, SharedEvent};
 use vmux_api::session::{RemoteSession, RemoteStatus};
 use vmux_ecs::channel::SpawnReceiver;
 use vmux_ecs::service::{Shutdown, ShutdownComplete, ShutdownPending};
+use vmux_ecs::session::SessionId;
 use vmux_ecs::{CreatedAt, Order, TokioTask};
-use vmux_session::SessionId;
 
 use super::projection::{AcpMessage, AcpTranscriptEntry, AcpTranscripts};
 use super::{
@@ -171,7 +171,7 @@ fn list(
             result.push(RemoteSession {
                 id: sid.clone(),
                 url: format!("{}{}", vmux_api::VmuxRoute::SESSIONS_ROOT, sid.0),
-                title: vmux_session::ConversationTitle::from_messages(&messages, &name),
+                title: SessionQueryTitle::from((messages.as_slice(), name.as_str())).0,
                 name,
                 runtime: "acp".to_string(),
                 model: configs
@@ -201,7 +201,7 @@ fn list(
                 result = Some(RemoteSession {
                     id: sid.clone(),
                     url: format!("{}{}", vmux_api::VmuxRoute::SESSIONS_ROOT, sid.0),
-                    title: vmux_session::ConversationTitle::from_messages(&messages, &name),
+                    title: SessionQueryTitle::from((messages.as_slice(), name.as_str())).0,
                     name,
                     runtime: "acp".to_string(),
                     model: configs
@@ -328,4 +328,79 @@ fn shutdown(
             commands.entity(entity).despawn();
         }
     });
+}
+
+struct SessionQueryTitle(String);
+
+impl SessionQueryTitle {
+    const MAX_CHARS: usize = 44;
+
+    fn normalize(value: &str) -> String {
+        let mut title = String::new();
+        let mut count = 0;
+        let mut pending_space = false;
+        let mut truncated = false;
+        for character in value.chars() {
+            if character.is_whitespace() {
+                pending_space = !title.is_empty();
+                continue;
+            }
+            if character.is_control()
+                || matches!(
+                    character,
+                    '\u{00AD}'
+                        | '\u{034F}'
+                        | '\u{061C}'
+                        | '\u{180E}'
+                        | '\u{200B}'
+                        | '\u{200E}'..='\u{200F}'
+                        | '\u{202A}'..='\u{202E}'
+                        | '\u{2060}'..='\u{2064}'
+                        | '\u{2066}'..='\u{206F}'
+                        | '\u{FEFF}'
+                        | '\u{FFF9}'..='\u{FFFB}'
+                        | '\u{1BCA0}'..='\u{1BCA3}'
+                )
+            {
+                continue;
+            }
+            if pending_space {
+                if count >= Self::MAX_CHARS {
+                    truncated = true;
+                    break;
+                }
+                title.push(' ');
+                count += 1;
+                pending_space = false;
+            }
+            if count >= Self::MAX_CHARS {
+                truncated = true;
+                break;
+            }
+            title.push(character);
+            count += 1;
+        }
+        if truncated {
+            if let Some((start, _)) = title.char_indices().next_back() {
+                title.truncate(start);
+            }
+            title.push('…');
+        }
+        title
+    }
+}
+
+impl From<(&[vmux_api::session::Message], &str)> for SessionQueryTitle {
+    fn from((messages, fallback): (&[vmux_api::session::Message], &str)) -> Self {
+        for message in messages {
+            let vmux_api::session::Message::User { text, .. } = message else {
+                continue;
+            };
+            let title = Self::normalize(text);
+            if !title.is_empty() {
+                return Self(title);
+            }
+        }
+        Self(Self::normalize(fallback))
+    }
 }

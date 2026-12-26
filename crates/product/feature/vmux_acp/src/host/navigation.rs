@@ -10,14 +10,14 @@ use vmux_ecs::layout::space::FocusedSpace;
 use vmux_ecs::layout::tab::{
     Tab, TabDirDecided, TabWorkspace, TabWorktree, TabWorktreeUnavailable,
 };
+use vmux_ecs::session::event::ChatRetrySession;
+use vmux_ecs::session::state::{ChatUiState, SessionDetailUiState};
+use vmux_ecs::session::surface::{ImportedConversation, SessionManagerView, SessionView};
+use vmux_ecs::session::{AgentId, Cleanup, PromptQueue, Route, Session, SessionId};
 use vmux_ecs::{
     Cwd, EntityTarget, PageMetadata, PageOpenDeferred, PageOpenError, PageOpenHandled, PageOpenSet,
     PageOpenTask, UiIpcEventPlugin, UiState, UiStateWriter,
 };
-use vmux_session::event::ChatRetrySession;
-use vmux_session::host::{ImportedConversation, SessionManagerView, SessionView};
-use vmux_session::state::{ChatUiState, SessionDetailUiState};
-use vmux_session::{AgentId, Cleanup, PromptQueue, Route, Session, SessionId};
 use vmux_worktree::{
     PageOpenWaitForWorktree, TabWorktreeCurrent, TabWorktreePending, TabWorktreeReady,
 };
@@ -54,7 +54,7 @@ pub(super) struct NavigationPlugin;
 impl bevy_app::prelude::Plugin for NavigationPlugin {
     fn build(&self, app: &mut App) {
         app.init_resource::<vmux_git::GitRuntime>()
-            .add_message::<vmux_session::preferences::RetryPreferences>()
+            .add_message::<vmux_ecs::session::preferences::RetryPreferences>()
             .add_observer(cleanup)
             .add_plugins((
                 UiIpcEventPlugin::<(ChatRetrySession,)>::default(),
@@ -420,7 +420,9 @@ fn swap(
         ));
         if let Some((imported, messages, pending)) = imported {
             commands.entity(session_entity).insert((imported, pending));
-            for event in vmux_session::host::HandoffEventBatch::from((session_entity, messages)).0 {
+            for event in
+                vmux_ecs::session::surface::HandoffEventBatch::from((session_entity, messages)).0
+            {
                 commands.spawn(event);
             }
         }
@@ -438,8 +440,8 @@ impl SessionCommands<'_, '_, '_> {
             crate::host::acp::AcpSpawnQueued,
             crate::host::runtime::AcpSessionConfigState,
             crate::host::toast::ErrorSurfaced,
-            vmux_session::RunState,
-            vmux_session::AgentTurnMeta,
+            vmux_ecs::session::RunState,
+            vmux_ecs::session::AgentTurnMeta,
             ImportedConversation,
             super::handoff::HandoffSaved,
             super::handoff::PendingHandoff,

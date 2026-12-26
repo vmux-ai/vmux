@@ -31,21 +31,22 @@ pub(super) struct AttachmentsPlugin;
 
 impl Plugin for AttachmentsPlugin {
     fn build(&self, app: &mut App) {
-        app.add_plugins((
-            vmux_ecs::TokioRuntimePlugin::default(),
-            ChatAttachmentJobsPlugin,
-        ))
-        .init_resource::<VideoServer>()
-        .add_observer(attach_paths)
-        .add_observer(remove)
-        .add_observer(remove_command_bar_video)
-        .add_observer(clear_command_bar_videos)
-        .add_observer(clear_command_bar_videos_on_dismiss)
-        .add_observer(hydrate)
-        .add_observer(apply_selected)
-        .add_observer(apply_hydrated)
-        .add_systems(Update, drain.in_set(JobSet::Apply))
-        .add_systems(PostUpdate, project);
+        app.register_required_components::<SessionView, ChatAttachmentProjection>()
+            .add_plugins((
+                vmux_ecs::TokioRuntimePlugin::default(),
+                ChatAttachmentJobsPlugin,
+            ))
+            .init_resource::<VideoServer>()
+            .add_observer(attach_paths)
+            .add_observer(remove)
+            .add_observer(remove_command_bar_video)
+            .add_observer(clear_command_bar_videos)
+            .add_observer(clear_command_bar_videos_on_dismiss)
+            .add_observer(hydrate)
+            .add_observer(apply_selected)
+            .add_observer(apply_hydrated)
+            .add_systems(Update, drain.in_set(JobSet::Apply))
+            .add_systems(PostUpdate, project);
     }
 }
 

@@ -202,7 +202,7 @@ impl Fixture {
             .spawn((
                 vmux_ecs::OperationBundle::try_new("fixture.catalog").unwrap(),
                 vmux_ecs::OperationRetained,
-                vmux_session::provider::Read {
+                vmux_ecs::session::provider::Read {
                     generation: 1,
                     wire_id: 1,
                 },
@@ -773,12 +773,12 @@ fn session_installer_consumes_package_result_without_losing_pin_notification() {
         .clone();
     let agents = fixture.agents();
     fixture.app.world_mut().spawn((
-        vmux_session::Session,
-        vmux_session::SessionId("fixture-session".into()),
-        vmux_session::AgentId("agent".into()),
+        vmux_ecs::session::Session,
+        vmux_ecs::session::SessionId("fixture-session".into()),
+        vmux_ecs::session::AgentId("agent".into()),
         vmux_ecs::Cwd(agents.clone()),
         vmux_ecs::ProcessAnchor(vmux_ecs::ProcessId::new()),
-        vmux_session::RunState::Idle,
+        vmux_ecs::session::RunState::Idle,
         super::super::AcpInstallRequest {
             profile: Some(fixture.profile),
             agents,

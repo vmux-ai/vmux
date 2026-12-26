@@ -167,8 +167,7 @@ fn submit_thumbnails(
                             uuid: uuid.clone(),
                         },
                         move || {
-                            vmux_session::MediaThumbnail::read(
-                                &path,
+                            MediaThumbnailReader(&path).read(
                                 Media::MEDIA_THUMBNAIL_SOURCE_LIMIT,
                                 Media::MEDIA_THUMBNAIL_MAX_EDGE,
                             )
@@ -224,5 +223,39 @@ fn collect_thumbnails(
                 .insert(Response(SharedResponse::Failed(SharedFailure::NoDesktop)));
         }
         commands.entity(entity).despawn();
+    }
+}
+
+struct MediaThumbnailReader<'a>(&'a std::path::Path);
+
+impl MediaThumbnailReader<'_> {
+    fn read(self, limit: u64, edge: u32) -> String {
+        let Some(mime) = vmux_api::media::MediaKind::image_mime(&self.0.to_string_lossy()) else {
+            return String::new();
+        };
+        if mime == "image/svg+xml" || mime == "image/avif" {
+            return String::new();
+        }
+        let Ok(bytes) = vmux_path::BoundedFile::read_regular(self.0, limit) else {
+            return String::new();
+        };
+        let Ok(image) = image::load_from_memory(&bytes) else {
+            return String::new();
+        };
+        let thumbnail = image.thumbnail(edge, edge);
+        let mut output = std::io::Cursor::new(Vec::new());
+        if thumbnail
+            .write_to(&mut output, image::ImageFormat::Png)
+            .is_err()
+        {
+            return String::new();
+        }
+        format!(
+            "data:image/png;base64,{}",
+            base64::Engine::encode(
+                &base64::engine::general_purpose::STANDARD,
+                output.into_inner(),
+            )
+        )
     }
 }

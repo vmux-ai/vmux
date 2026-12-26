@@ -83,6 +83,7 @@ impl Echo {
             vmux_feature::RegistryPlugin,
             CommandRuntimePlugin,
             FeaturePlugin::new(crate::Feature::MANIFEST),
+            super::super::composer::ChatComposerPlugin,
             ChatKeyPlugin,
         ))
         .init_resource::<ListSelections>()

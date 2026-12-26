@@ -16,14 +16,14 @@ use vmux_api::session::{
 };
 use vmux_api::{BinEvent, UiState, UiStateFrame};
 use vmux_ecs::launcher::Roster;
-use vmux_ecs::time::Clock;
-use vmux_ecs::{OperationRetained, OperationState};
-use vmux_session::event::{ChatDraftChanged, ChatSubmit};
-use vmux_session::host::{
+use vmux_ecs::session::event::{ChatDraftChanged, ChatSubmit};
+use vmux_ecs::session::remote::{
     Agents, Attach, Attachments, Browsed, ChatRuntime, Conversation, LiveTurn, Log, Models,
     PublishComposerEffect, RemoveAttachment, Reported, RepublishChatUiState, Submitted,
 };
-use vmux_session::state::ChatUiState;
+use vmux_ecs::session::state::ChatUiState;
+use vmux_ecs::time::Clock;
+use vmux_ecs::{OperationRetained, OperationState};
 use vmux_transport::{ClientCredential, DeviceId};
 use vmux_ui::hooks::transport::HostBinding;
 

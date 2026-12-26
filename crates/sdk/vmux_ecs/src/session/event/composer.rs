@@ -2,7 +2,9 @@ use vmux_api::chat::{ChatItem, ResumableSessionEntry, SlashCommand, SlashCommand
 use vmux_api::prompt_media::ChatMediaEntry;
 use vmux_api::protocol::ApprovalDecision;
 use vmux_api::session::ModelOptionEntry;
-use vmux_ecs::event::ProjectBranch as ChatBranch;
+
+use super::super::model::{LiveViewPolicy, SessionMcpScope};
+use crate::event::{ProjectBranch as ChatBranch, ProjectRow};
 
 #[vmux_api::contract(Default, Eq)]
 pub struct ComposerContext {
@@ -17,7 +19,7 @@ pub struct ComposerContext {
     pub ahead: u32,
     pub can_manage_workspace: bool,
     pub auto_allow_count: u32,
-    pub projects: Vec<vmux_ecs::event::ProjectRow>,
+    pub projects: Vec<ProjectRow>,
 }
 
 #[vmux_api::contract(Default, Eq)]
@@ -189,8 +191,8 @@ pub struct LiveViewState {
     pub browser: bool,
 }
 
-impl From<crate::LiveViewPolicy> for LiveViewState {
-    fn from(policy: crate::LiveViewPolicy) -> Self {
+impl From<LiveViewPolicy> for LiveViewState {
+    fn from(policy: LiveViewPolicy) -> Self {
         Self {
             terminal: policy.terminal,
             editor: policy.editor,
@@ -206,8 +208,8 @@ pub struct SetLiveViewPolicy {
     pub browser: bool,
 }
 
-impl From<crate::LiveViewPolicy> for SetLiveViewPolicy {
-    fn from(policy: crate::LiveViewPolicy) -> Self {
+impl From<LiveViewPolicy> for SetLiveViewPolicy {
+    fn from(policy: LiveViewPolicy) -> Self {
         Self {
             terminal: policy.terminal,
             editor: policy.editor,
@@ -221,8 +223,8 @@ pub struct SessionMcpScopeState {
     pub disabled_servers: Vec<String>,
 }
 
-impl From<&crate::SessionMcpScope> for SessionMcpScopeState {
-    fn from(scope: &crate::SessionMcpScope) -> Self {
+impl From<&SessionMcpScope> for SessionMcpScopeState {
+    fn from(scope: &SessionMcpScope) -> Self {
         Self {
             disabled_servers: scope.disabled_servers.clone(),
         }

@@ -3,7 +3,7 @@ use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 use chrono::Utc;
-use vmux_session::ArchiveState;
+use vmux_ecs::session::ArchiveState;
 
 #[derive(Debug)]
 pub(crate) struct ArchiveFailure {

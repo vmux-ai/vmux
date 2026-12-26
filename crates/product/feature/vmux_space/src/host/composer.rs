@@ -13,14 +13,14 @@ use vmux_ecs::agent::{AgentRequestInput, CommandOrigin};
 use vmux_ecs::event::ProjectRow;
 use vmux_ecs::layout::tab::{Tab, TabWorkspace, TabWorktree};
 use vmux_ecs::page::PageReady;
+use vmux_ecs::session::event::{
+    ChatBranch, ChatBranchesRequest, ChatGoToBranch, ChatSelectWorkspace, ComposerContext,
+};
+use vmux_ecs::session::surface::{ChatBranchesProjection, ChatComposerContext, SessionView};
+use vmux_ecs::session::{ApprovalCount, Route, Session, SessionId};
 use vmux_ecs::{Cwd, EntityTarget, IdentityIndex, IdentityIndexSet, KeyboardOwner, ProcessAnchor};
 use vmux_git::worktree::RepoInfo;
 use vmux_git::{GitRuntime, GitTask, RepoInfoCache};
-use vmux_session::event::{
-    ChatBranch, ChatBranchesRequest, ChatGoToBranch, ChatSelectWorkspace, ComposerContext,
-};
-use vmux_session::host::{ChatBranchesProjection, ChatComposerContext, SessionView};
-use vmux_session::{ApprovalCount, Route, Session, SessionId};
 
 pub(super) struct SpaceComposerPlugin;
 
@@ -177,7 +177,7 @@ fn push_context_to_page(
             Ref<PageReady>,
             Has<KeyboardOwner>,
             &mut ChatComposerContext,
-            Option<&vmux_ecs::UiState<vmux_session::state::ChatUiState>>,
+            Option<&vmux_ecs::UiState<vmux_ecs::session::state::ChatUiState>>,
         ),
         With<SessionView>,
     >,
@@ -209,11 +209,9 @@ fn push_context_to_page(
             current.0.clone_from(&context);
         }
         if changed || ready.is_changed() || pending {
-            commands.trigger(
-                vmux_ecs::UiStateWrite::<vmux_session::state::ChatUiState>::from_event(
-                    webview, &context,
-                ),
-            );
+            commands.trigger(vmux_ecs::UiStateWrite::<
+                vmux_ecs::session::state::ChatUiState,
+            >::from_event(webview, &context));
         }
     }
 }
@@ -296,12 +294,9 @@ fn chat_branches_request(
     projection.0.branches.clear();
     projection.0.loading = true;
     let request_id = projection.0.request_id;
-    commands.trigger(
-        vmux_ecs::UiStateWrite::<vmux_session::state::ChatUiState>::from_event(
-            webview,
-            &projection.0,
-        ),
-    );
+    commands.trigger(vmux_ecs::UiStateWrite::<
+        vmux_ecs::session::state::ChatUiState,
+    >::from_event(webview, &projection.0));
     let root = std::path::PathBuf::from(&project);
     let wake = wake.as_deref().map(|wake| wake.0.clone());
     let Some(task) = runtime
@@ -333,12 +328,9 @@ fn chat_branches_request(
             projection.0.branches.clear();
             projection.0.loading = false;
         }
-        commands.trigger(
-            vmux_ecs::UiStateWrite::<vmux_session::state::ChatUiState>::from_event(
-                webview,
-                &projection.0,
-            ),
-        );
+        commands.trigger(vmux_ecs::UiStateWrite::<
+            vmux_ecs::session::state::ChatUiState,
+        >::from_event(webview, &projection.0));
         return;
     };
     commands.spawn(BranchRead {
@@ -374,12 +366,9 @@ fn drain_branch_reads(
         }
         projection.0.branches = branches.unwrap_or_default();
         projection.0.loading = false;
-        commands.trigger(
-            vmux_ecs::UiStateWrite::<vmux_session::state::ChatUiState>::from_event(
-                read.webview,
-                &projection.0,
-            ),
-        );
+        commands.trigger(vmux_ecs::UiStateWrite::<
+            vmux_ecs::session::state::ChatUiState,
+        >::from_event(read.webview, &projection.0));
     }
 }
 
@@ -466,7 +455,7 @@ mod tests {
 
     impl ContextWrites {
         fn record(
-            event: On<vmux_ecs::UiStateWrite<vmux_session::state::ChatUiState>>,
+            event: On<vmux_ecs::UiStateWrite<vmux_ecs::session::state::ChatUiState>>,
             mut writes: ResMut<Self>,
         ) {
             if event.update.composer.is_some() {
@@ -487,7 +476,7 @@ mod tests {
                 (bevy_app::TaskPoolPlugin::default(), bevy_time::TimePlugin),
                 IdentityIndexPlugin::<SessionId, Session>::default(),
                 SpaceComposerPlugin,
-                vmux_ecs::UiStatePlugin::<vmux_session::state::ChatUiState>::default(),
+                vmux_ecs::UiStatePlugin::<vmux_ecs::session::state::ChatUiState>::default(),
             ))
             .init_resource::<ContextWrites>()
             .add_observer(ContextWrites::record)
@@ -539,7 +528,7 @@ mod tests {
             let state = (self
                 .app
                 .world()
-                .get::<vmux_ecs::UiState<vmux_session::state::ChatUiState>>(self.view)
+                .get::<vmux_ecs::UiState<vmux_ecs::session::state::ChatUiState>>(self.view)
                 .unwrap())
             .retained
             .as_ref()
@@ -596,7 +585,7 @@ mod tests {
         page.app
             .world_mut()
             .entity_mut(page.view)
-            .remove::<vmux_ecs::UiState<vmux_session::state::ChatUiState>>();
+            .remove::<vmux_ecs::UiState<vmux_ecs::session::state::ChatUiState>>();
         page.app.update();
         assert_eq!(page.context().cwd, root.path().to_string_lossy());
         assert_eq!(page.app.world().resource::<ContextWrites>().0, 2);

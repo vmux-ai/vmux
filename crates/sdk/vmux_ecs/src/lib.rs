@@ -237,6 +237,8 @@ pub mod search;
 mod selection;
 #[cfg(all(host, feature = "headless-host"))]
 pub mod service;
+#[cfg(feature = "contracts")]
+pub mod session;
 mod shutdown;
 pub mod space;
 mod status;

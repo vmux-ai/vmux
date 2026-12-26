@@ -20,8 +20,10 @@ use crate::host::event::{
     AcpSessionTitleUpdated, AcpWorkspaceChanged,
 };
 use crate::policy::AcpWorkspacePolicy;
-use vmux_session::host::{ImportedConversation, SessionView};
-use vmux_session::{AgentId, QueuedPrompts, Route, RunState, Session, SessionId, TitlePending};
+use vmux_ecs::session::surface::{ImportedConversation, SessionView};
+use vmux_ecs::session::{
+    AgentId, QueuedPrompts, Route, RunState, Session, SessionId, TitlePending,
+};
 
 #[derive(SystemSet, Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub(super) struct AcpSessionConfigSet;
@@ -127,9 +129,9 @@ fn workspace(
             if session_id.0 != event.sid {
                 continue;
             }
-            commands.queue(vmux_session::mutation::Request::local(
+            commands.queue(vmux_ecs::session::mutation::Request::local(
                 session_id.clone(),
-                vmux_session::mutation::Mutation::change_workspace(cwd.clone()),
+                vmux_ecs::session::mutation::Mutation::change_workspace(cwd.clone()),
             ));
             let Some(stack) = session_views
                 .iter()
@@ -308,7 +310,10 @@ fn session(
     sessions: Query<(Entity, &SessionId), With<Session>>,
     stacks: Query<(&EntityTarget<Session>, &Children)>,
     mut page_meta: Query<
-        (&mut PageMetadata, Has<vmux_session::host::SetupView>),
+        (
+            &mut PageMetadata,
+            Has<vmux_ecs::session::surface::SetupView>,
+        ),
         With<SessionView>,
     >,
     mut commands: Commands,
@@ -349,16 +354,17 @@ fn session_title(
     mut commands: Commands,
 ) {
     for event in reader.read() {
-        let Some(title) = vmux_session::AgentConversationTitle::from_prompt(&event.title) else {
+        let Some(title) = vmux_ecs::session::AgentConversationTitle::from_prompt(&event.title)
+        else {
             continue;
         };
         for session_id in &sessions {
             if session_id.0 != event.sid {
                 continue;
             }
-            commands.queue(vmux_session::mutation::Request::local(
+            commands.queue(vmux_ecs::session::mutation::Request::local(
                 session_id.clone(),
-                vmux_session::mutation::Mutation::rename(title.0.clone()),
+                vmux_ecs::session::mutation::Mutation::rename(title.0.clone()),
             ));
         }
     }
@@ -377,15 +383,15 @@ fn input(
         &SessionId,
         &AgentId,
         &mut RunState,
-        Option<&vmux_session::RunError>,
+        Option<&vmux_ecs::session::RunError>,
         Has<AcpSpawnQueued>,
         Has<CliContextSent>,
         Option<&mut PendingHandoff>,
         Option<&mut ImportedConversation>,
         Option<&PreferencesBlocked>,
-        Option<&vmux_session::LiveViewPolicy>,
-        Option<&vmux_session::Preparation>,
-        Option<&vmux_session::Authentication>,
+        Option<&vmux_ecs::session::LiveViewPolicy>,
+        Option<&vmux_ecs::session::Preparation>,
+        Option<&vmux_ecs::session::Authentication>,
     )>,
     workspace: PromptWorkspace,
     local_policy: crate::host::local_models::LocalAgentPolicy,
@@ -411,7 +417,7 @@ fn input(
         authentication,
     ) in &mut q
     {
-        if preparation.is_some_and(|p| p.phase != vmux_session::PreparationPhase::Inactive)
+        if preparation.is_some_and(|p| p.phase != vmux_ecs::session::PreparationPhase::Inactive)
             || authentication.is_some_and(|auth| auth.active)
         {
             continue;
@@ -426,7 +432,9 @@ fn input(
                     && run_error.is_some_and(|error| error.0 == blocked.error)
                 {
                     *state = RunState::Idle;
-                    commands.entity(entity).remove::<vmux_session::RunError>();
+                    commands
+                        .entity(entity)
+                        .remove::<vmux_ecs::session::RunError>();
                 }
                 commands.entity(entity).remove::<PreferencesBlocked>();
             }
@@ -439,7 +447,7 @@ fn input(
                 *state = RunState::Errored;
                 let error = error.to_string();
                 commands.entity(entity).insert((
-                    vmux_session::RunError(error.clone()),
+                    vmux_ecs::session::RunError(error.clone()),
                     PreferencesBlocked { file, error },
                 ));
             }

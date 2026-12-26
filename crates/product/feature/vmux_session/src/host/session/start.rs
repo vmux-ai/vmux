@@ -3,6 +3,7 @@ use bevy_ecs::prelude::*;
 use bevy_ecs::system::SystemParam;
 use vmux_api::command_bar::PromptRequest;
 use vmux_ecs::launcher::{HostsLauncher, InlineTransitionRequested};
+pub use vmux_ecs::session::surface::StartRequest;
 use vmux_ecs::{
     EntityTarget, PageOpenRequest, PageOpenTarget, PendingPrompt, PendingPromptAttachments,
 };
@@ -35,88 +36,6 @@ impl Plugin for StartPlugin {
                     reject.after(crate::model::MutationSet),
                 ),
             );
-    }
-}
-
-#[derive(Component, Message, Clone, Debug)]
-pub struct StartRequest {
-    pub create: CreateRequest,
-    pub(crate) target: PageOpenTarget,
-    pub(crate) prompt: String,
-    attachments: Vec<vmux_api::protocol::AgentAttachment>,
-    background: bool,
-    setup: bool,
-}
-
-impl StartRequest {
-    pub fn for_setup(cwd: std::path::PathBuf, agent: AgentId, target: PageOpenTarget) -> Self {
-        let mut request = Self::from_prompt(String::new(), cwd, agent, target, Vec::new());
-        request.setup = true;
-        request
-    }
-
-    pub fn from_prompt(
-        prompt: impl Into<String>,
-        cwd: std::path::PathBuf,
-        agent: AgentId,
-        target: PageOpenTarget,
-        attachments: Vec<vmux_api::protocol::AgentAttachment>,
-    ) -> Self {
-        let prompt = prompt.into();
-        let name = AgentConversationTitle::from_prompt(&prompt)
-            .map(|title| title.0)
-            .unwrap_or_else(|| vmux_ui::i18n::translate("sessions-new"));
-        Self {
-            create: CreateRequest::new(name, String::new(), cwd, Some(agent)),
-            target,
-            prompt,
-            attachments,
-            background: false,
-            setup: false,
-        }
-    }
-
-    pub fn from_prompt_background(
-        prompt: impl Into<String>,
-        cwd: std::path::PathBuf,
-        agent: AgentId,
-    ) -> Self {
-        let prompt = prompt.into();
-        let name = AgentConversationTitle::from_prompt(&prompt)
-            .map(|title| title.0)
-            .unwrap_or_else(|| vmux_ui::i18n::translate("sessions-new"));
-        Self {
-            create: CreateRequest::new(name, String::new(), cwd, Some(agent)),
-            target: PageOpenTarget::NewStack,
-            prompt,
-            attachments: Vec::new(),
-            background: true,
-            setup: false,
-        }
-    }
-
-    pub fn from_prompt_with_id(
-        id: SessionId,
-        prompt: impl Into<String>,
-        cwd: std::path::PathBuf,
-        agent: AgentId,
-        target: PageOpenTarget,
-        attachments: Vec<vmux_api::protocol::AgentAttachment>,
-    ) -> Self {
-        let prompt = prompt.into();
-        let name = AgentConversationTitle::from_prompt(&prompt)
-            .map(|title| title.0)
-            .unwrap_or_else(|| vmux_ui::i18n::translate("sessions-new"));
-        let operation_id = format!("session.create:{}", id.0);
-        Self {
-            create: CreateRequest::with_id(id, name, String::new(), cwd, Some(agent))
-                .with_operation_id(operation_id),
-            target,
-            prompt,
-            attachments,
-            background: false,
-            setup: false,
-        }
     }
 }
 
@@ -272,7 +191,11 @@ fn start(
                 .id();
             active.insert(request.create.id.clone(), entity);
         }
-        creates.write(request.create.clone());
+        let mut create = request.create.clone();
+        if create.name.is_empty() {
+            create.name = vmux_ui::i18n::translate("sessions-new");
+        }
+        creates.write(create);
     }
 }
 
@@ -426,7 +349,7 @@ impl PromptSubmission<'_, '_> {
             .0
         {
             let mut created = false;
-            if let Some(agent) = Route::requested_agent(&url) {
+            if let Some(agent) = Route::requested_agent_id(&url).map(AgentId) {
                 self.session_starts.write(StartRequest::from_prompt(
                     prompt,
                     target.cwd(webview, stack),

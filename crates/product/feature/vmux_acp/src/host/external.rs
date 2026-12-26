@@ -4,13 +4,13 @@ use std::path::{Path, PathBuf};
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
 use vmux_ecs::SessionSet;
+#[cfg(test)]
+use vmux_ecs::session::history::FileFacts;
+use vmux_ecs::session::{AgentFamily, ProviderKind, ProviderSessionId, Session, SessionDuplicate};
 use vmux_ecs::watch::{
     FileWatch, FileWatchEventKind, FileWatchPlugin, FileWatchSet, WatchCoalesce, WatchMode,
 };
 use vmux_path::PathIdentity;
-#[cfg(test)]
-use vmux_session::history::FileFacts;
-use vmux_session::{AgentFamily, ProviderKind, ProviderSessionId, Session, SessionDuplicate};
 use vmux_tool::ToolInventoryChanged;
 
 use self::state::{
@@ -56,7 +56,7 @@ impl bevy_app::prelude::Plugin for ExternalPlugin {
         .init_resource::<ActivationDirty>()
         .add_message::<ToolInventoryChanged>()
         .add_message::<ProviderConversationChanged>()
-        .add_message::<vmux_session::OperationReceived>()
+        .add_message::<vmux_ecs::session::OperationReceived>()
         .add_systems(
             Update,
             reconcile_targets

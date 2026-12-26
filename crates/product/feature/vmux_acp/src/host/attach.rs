@@ -3,6 +3,9 @@ use bevy_ecs::prelude::*;
 use bevy_ecs::system::SystemParam;
 use vmux_api::protocol::ProcessId;
 use vmux_ecs::layout::tab::{Tab, TabWorkspace};
+use vmux_ecs::session::{
+    AgentConversationTitle, PromptQueue, QueuedPrompts, SessionId, TitlePending,
+};
 use vmux_ecs::{
     EntityTarget, PageMetadata, PageNavigation, PendingPrompt, PendingPromptAttachments,
     ProcessAnchor,
@@ -10,7 +13,6 @@ use vmux_ecs::{
 #[cfg(test)]
 use vmux_flex::Visibility;
 use vmux_i18n::{TranslationValue, translate_with};
-use vmux_session::{AgentConversationTitle, PromptQueue, QueuedPrompts, SessionId, TitlePending};
 
 use super::attach_view::AttachView;
 pub(super) use super::attachment::AcpAgentAttachment;
@@ -37,9 +39,9 @@ impl bevy_app::prelude::Plugin for AttachPlugin {
 #[derive(SystemParam)]
 struct AttachWorld<'w, 's> {
     entities: Query<'w, 's, ()>,
-    sessions: Query<'w, 's, (), With<vmux_session::Session>>,
+    sessions: Query<'w, 's, (), With<vmux_ecs::session::Session>>,
     titles: Query<'w, 's, (), With<AgentConversationTitle>>,
-    transcripts: vmux_session::Transcripts<'w, 's>,
+    transcripts: vmux_ecs::session::Transcripts<'w, 's>,
     navigations: Query<'w, 's, &'static PageNavigation>,
     open_tasks: Query<'w, 's, &'static vmux_ecs::PageOpenTask>,
     child_of: Query<'w, 's, &'static ChildOf>,
@@ -104,24 +106,25 @@ impl AttachWorld<'_, '_> {
         self.commands.entity(session_entity).insert((
             vmux_ecs::agent::AgentSessionRoot,
             ProcessAnchor(anchor),
-            vmux_session::RunState::Idle,
-            vmux_session::Preparation {
-                phase: vmux_session::PreparationPhase::Preparing,
+            vmux_ecs::session::RunState::Idle,
+            vmux_ecs::session::Preparation {
+                phase: vmux_ecs::session::PreparationPhase::Preparing,
                 ..Default::default()
             },
-            vmux_session::Authentication::default(),
+            vmux_ecs::session::Authentication::default(),
             vmux_ecs::team::Profile::registry(agent_name, agent_id).with_icon(profile_icon),
             vmux_ecs::team::Agent {
                 sid: sid.to_string(),
             },
         ));
-        self.commands.queue(vmux_session::mutation::Request::local(
-            SessionId(sid.to_string()),
-            vmux_session::mutation::Mutation::bind_agent(
-                vmux_session::AgentId(agent_id.to_string()),
-                cwd.to_path_buf(),
-            ),
-        ));
+        self.commands
+            .queue(vmux_ecs::session::mutation::Request::local(
+                SessionId(sid.to_string()),
+                vmux_ecs::session::mutation::Mutation::bind_agent(
+                    vmux_ecs::session::AgentId(agent_id.to_string()),
+                    cwd.to_path_buf(),
+                ),
+            ));
         self.commands
             .entity(session_entity)
             .entry::<PromptQueue>()
@@ -133,9 +136,9 @@ impl AttachWorld<'_, '_> {
                 .transcripts
                 .read(session_entity, |transcript| transcript.messages.is_empty())
             {
-                session.insert(vmux_session::TranscriptLoading);
+                session.insert(vmux_ecs::session::TranscriptLoading);
             } else {
-                session.remove::<vmux_session::TranscriptLoading>();
+                session.remove::<vmux_ecs::session::TranscriptLoading>();
             }
             if !prompt_title_inserted && !self.titles.contains(session_entity) {
                 session.insert((
@@ -146,7 +149,7 @@ impl AttachWorld<'_, '_> {
         } else {
             self.commands
                 .entity(session_entity)
-                .remove::<(AcpSessionId, vmux_session::TranscriptLoading)>();
+                .remove::<(AcpSessionId, vmux_ecs::session::TranscriptLoading)>();
         }
         anchor
     }
@@ -166,7 +169,7 @@ fn attach(
             &AcpAttachmentIcon,
             &AcpResume,
             Option<&EntityTarget<vmux_ecs::PageOpenTask>>,
-            Option<&EntityTarget<vmux_session::host::SessionView>>,
+            Option<&EntityTarget<vmux_ecs::session::surface::SessionView>>,
             Option<&PageNavigation>,
             Option<&DeferredAttachmentPrompt>,
         ),
@@ -204,12 +207,12 @@ fn attach(
         let setup = open_id
             .and_then(|id| world.open_tasks.get(id).ok())
             .is_some_and(|task| {
-                vmux_session::Route::parse(&task.url) == Some(vmux_session::Route::Setup)
+                vmux_ecs::session::Route::parse(&task.url) == Some(vmux_ecs::session::Route::Setup)
             });
         let url = if setup {
-            vmux_session::Route::Setup.url()
+            vmux_ecs::session::Route::Setup.url()
         } else {
-            vmux_session::Route::Session(SessionId(sid.to_string())).url()
+            vmux_ecs::session::Route::Session(SessionId(sid.to_string())).url()
         };
         let title = if setup {
             let args = [("agent", TranslationValue::String(agent_name))];
@@ -228,7 +231,9 @@ fn attach(
         world
             .commands
             .entity(stack)
-            .insert(EntityTarget::<vmux_session::Session>::new(session_entity));
+            .insert(EntityTarget::<vmux_ecs::session::Session>::new(
+                session_entity,
+            ));
         if navigation.is_none() {
             world.commands.entity(stack).insert(page_metadata.clone());
         }
@@ -288,7 +293,7 @@ mod tests {
             vmux_session::QueuePlugin,
         ));
         app.add_plugins(super::AttachPlugin);
-        let session = app.world_mut().spawn(vmux_session::Session).id();
+        let session = app.world_mut().spawn(vmux_ecs::session::Session).id();
         let stack = app.world_mut().spawn_empty().id();
         app.world_mut().spawn(AcpAgentAttachment::new(
             (session, stack),
@@ -319,7 +324,7 @@ mod tests {
         assert_eq!(
             vmux_ecs::EntityTargetOps(
                 *world
-                    .get::<EntityTarget<vmux_session::Session>>(stack)
+                    .get::<EntityTarget<vmux_ecs::session::Session>>(stack)
                     .unwrap()
             )
             .entity(),
@@ -336,7 +341,7 @@ mod tests {
         ));
         app.add_plugins(super::AttachPlugin);
         app.add_systems(Update, queue_prompt.before(attach));
-        let session = app.world_mut().spawn(vmux_session::Session).id();
+        let session = app.world_mut().spawn(vmux_ecs::session::Session).id();
         app.insert_resource(DeferredPrompt(session));
         let stack = app.world_mut().spawn_empty().id();
         app.world_mut().spawn(AcpAgentAttachment::new(
@@ -354,7 +359,7 @@ mod tests {
 
         let mut items = app
             .world_mut()
-            .query_filtered::<&PendingPrompt, With<vmux_session::QueuedPrompt>>();
+            .query_filtered::<&PendingPrompt, With<vmux_ecs::session::QueuedPrompt>>();
         assert_eq!(items.single(app.world()).unwrap().0, "first");
     }
 
@@ -366,7 +371,7 @@ mod tests {
             vmux_session::QueuePlugin,
         ));
         app.add_plugins(super::AttachPlugin);
-        let session = app.world_mut().spawn(vmux_session::Session).id();
+        let session = app.world_mut().spawn(vmux_ecs::session::Session).id();
         let stack = app.world_mut().spawn_empty().id();
         app.world_mut().spawn((
             AcpAgentAttachment::new(
@@ -403,7 +408,7 @@ mod tests {
             vmux_session::QueuePlugin,
         ));
         app.add_plugins(super::AttachPlugin);
-        let session = app.world_mut().spawn(vmux_session::Session).id();
+        let session = app.world_mut().spawn(vmux_ecs::session::Session).id();
         let stack = app.world_mut().spawn_empty().id();
         let task = app
             .world_mut()
@@ -411,7 +416,7 @@ mod tests {
                 vmux_ecs::PageOpenTask {
                     id: vmux_ecs::PageOpenId::new(),
                     stack,
-                    url: vmux_session::Route::Session(SessionId("sid-1".into())).url(),
+                    url: vmux_ecs::session::Route::Session(SessionId("sid-1".into())).url(),
                     request_id: None,
                 },
                 vmux_ecs::PageOpenDeferred,
@@ -449,7 +454,7 @@ mod tests {
             vmux_session::QueuePlugin,
         ));
         app.add_plugins(super::AttachPlugin);
-        let session = app.world_mut().spawn(vmux_session::Session).id();
+        let session = app.world_mut().spawn(vmux_ecs::session::Session).id();
         let navigation = vmux_ecs::PageOpenId::new();
         let stack = app.world_mut().spawn(PageNavigation::new(navigation)).id();
         let previous = app
@@ -515,7 +520,7 @@ mod tests {
             vmux_session::QueuePlugin,
         ));
         app.add_plugins(super::AttachPlugin);
-        let session = app.world_mut().spawn(vmux_session::Session).id();
+        let session = app.world_mut().spawn(vmux_ecs::session::Session).id();
         let current = vmux_ecs::PageOpenId::new();
         let stale = vmux_ecs::PageOpenId::new();
         let stack = app.world_mut().spawn(PageNavigation::new(current)).id();
@@ -551,7 +556,7 @@ mod tests {
             vmux_session::QueuePlugin,
         ));
         app.add_plugins(super::AttachPlugin);
-        let session = app.world_mut().spawn(vmux_session::Session).id();
+        let session = app.world_mut().spawn(vmux_ecs::session::Session).id();
         let stack = app.world_mut().spawn_empty().id();
         app.world_mut().entity_mut(session).despawn();
         let operation = app

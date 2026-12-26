@@ -1,5 +1,6 @@
 use super::*;
 use vmux_api::chat::ChatBlock;
+use vmux_api::session::{ConversationEvent, RemoteAgent, RemoteSession};
 
 struct Started {
     app: App,
@@ -17,8 +18,8 @@ impl Started {
         app.update();
         let session = app.world_mut().spawn(SessionId::from("s")).id();
         let mut started = Self { app, session };
-        started.insert(Conversation::with_agent("ada"));
-        started.insert(Log::sample());
+        started.insert(conversation_with_agent("ada"));
+        started.insert(sample_log());
         started
     }
 
@@ -102,70 +103,64 @@ impl Started {
     }
 }
 
-impl Conversation {
-    fn with_agent(name: &str) -> Self {
-        Self {
-            session: Some(RemoteSession {
-                id: SessionId::from("s"),
-                url: "vmux://sessions/s".to_string(),
-                title: String::new(),
-                name: name.to_string(),
-                runtime: String::new(),
-                model: None,
-                cwd: String::new(),
-                status: RemoteStatus::Idle,
-                approval: None,
-                created_at_ms: 0,
-            }),
-            ..Self::default()
-        }
+fn conversation_with_agent(name: &str) -> Conversation {
+    Conversation {
+        session: Some(RemoteSession {
+            id: SessionId::from("s"),
+            url: "vmux://sessions/s".to_string(),
+            title: String::new(),
+            name: name.to_string(),
+            runtime: String::new(),
+            model: None,
+            cwd: String::new(),
+            status: RemoteStatus::Idle,
+            approval: None,
+            created_at_ms: 0,
+        }),
+        ..Conversation::default()
     }
 }
 
-impl<const N: usize> From<[(&str, &str); N]> for Agents {
-    fn from(named: [(&str, &str); N]) -> Self {
-        let mut agents = Vec::with_capacity(named.len());
-        for (name, icon) in &named {
-            agents.push(RemoteAgent {
-                id: name.to_string(),
-                name: name.to_string(),
-                url: String::new(),
-                icon: icon.to_string(),
-            });
-        }
-        Self(agents)
+fn agents_from<const N: usize>(named: [(&str, &str); N]) -> Agents {
+    let mut agents = Vec::with_capacity(named.len());
+    for (name, icon) in &named {
+        agents.push(RemoteAgent {
+            id: name.to_string(),
+            name: name.to_string(),
+            url: String::new(),
+            icon: icon.to_string(),
+        });
     }
+    Agents(agents)
 }
 
-impl Log {
-    fn sample() -> Self {
-        Self {
-            through_seq: 0,
-            events: ConversationEvent::from_messages(
-                &SessionId::from("s"),
-                0,
-                &[
-                    ConversationMessage::user("hello"),
-                    ConversationMessage::Assistant {
-                        blocks: vec![AssistantBlock::Thinking("working".to_string())],
-                    },
-                    ConversationMessage::ToolResult {
-                        call_id: "tool-1".to_string(),
-                        content: "done".to_string(),
-                        is_error: false,
-                    },
-                    ConversationMessage::Assistant {
-                        blocks: vec![AssistantBlock::Text("answer".to_string())],
-                    },
-                ],
-            ),
-        }
+fn sample_log() -> Log {
+    Log {
+        through_seq: 0,
+        events: ConversationEvent::from_messages(
+            &SessionId::from("s"),
+            0,
+            &[
+                ConversationMessage::user("hello"),
+                ConversationMessage::Assistant {
+                    blocks: vec![AssistantBlock::Thinking("working".to_string())],
+                },
+                ConversationMessage::ToolResult {
+                    call_id: "tool-1".to_string(),
+                    content: "done".to_string(),
+                    is_error: false,
+                },
+                ConversationMessage::Assistant {
+                    blocks: vec![AssistantBlock::Text("answer".to_string())],
+                },
+            ],
+        ),
     }
 }
 
 fn project_log_items(log: Log, live_turn: &str, running: bool) -> Vec<ChatItem> {
     let mut started = Started::open();
-    let mut conversation = Conversation::with_agent("ada");
+    let mut conversation = conversation_with_agent("ada");
     conversation.status = if running {
         RemoteStatus::Streaming
     } else {
@@ -180,7 +175,7 @@ fn project_log_items(log: Log, live_turn: &str, running: bool) -> Vec<ChatItem> 
 
 #[test]
 fn groups_agent_activity_into_one_turn() {
-    let items = project_log_items(Log::sample(), "", false);
+    let items = project_log_items(sample_log(), "", false);
 
     assert_eq!(items.len(), 2);
     assert!(matches!(items[0], ChatItem::User { .. }));
@@ -192,7 +187,7 @@ fn groups_agent_activity_into_one_turn() {
 
 #[test]
 fn streaming_delta_extends_the_live_turn() {
-    let items = project_log_items(Log::sample(), "partial", true);
+    let items = project_log_items(sample_log(), "partial", true);
 
     let ChatItem::Turn(turn) = &items[1] else {
         panic!("expected a turn");
@@ -319,7 +314,7 @@ fn switching_sessions_drops_the_previous_log() {
     assert!(!started.log().events.is_empty());
     assert_eq!(started.log_session(), Some(started.session));
 
-    let mut moved = Conversation::with_agent("ada");
+    let mut moved = conversation_with_agent("ada");
     let session = moved.session.as_mut().expect("a session");
     session.id = SessionId::from("elsewhere");
     started.report(RemoteEvent::Session {
@@ -334,7 +329,7 @@ fn a_roster_that_arrives_late_still_names_the_speaker() {
     let mut started = Started::open();
     assert!(started.snapshot().agent_icon.is_empty());
 
-    started.insert(Agents::from([("grace", "G"), ("ada", "A")]));
+    started.insert(agents_from([("grace", "G"), ("ada", "A")]));
     assert_eq!(
         started.snapshot().agent_icon,
         "A",
@@ -361,8 +356,8 @@ fn log_and_transcript_relationships_link_to_session_and_clear_on_despawn() {
             .world()
             .get::<SessionConversationLogs>(first_session)
             .unwrap()
-            .0,
-        vec![runtime]
+            .collection(),
+        &[runtime]
     );
     assert_eq!(
         started
@@ -384,7 +379,7 @@ fn log_and_transcript_relationships_link_to_session_and_clear_on_despawn() {
         .world_mut()
         .spawn(SessionId::from("elsewhere"))
         .id();
-    let mut moved = Conversation::with_agent("ada");
+    let mut moved = conversation_with_agent("ada");
     let session = moved.session.as_mut().expect("a session");
     session.id = SessionId::from("elsewhere");
     started.report(RemoteEvent::Session {

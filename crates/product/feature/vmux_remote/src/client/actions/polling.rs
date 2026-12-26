@@ -6,10 +6,10 @@ use bevy_ecs::query::With;
 use bevy_ecs::schedule::IntoScheduleConfigs;
 use bevy_ecs::system::{Commands, Query, Res};
 use vmux_api::session::SessionId;
+use vmux_ecs::session::remote::Browsed;
 use vmux_ecs::team::Members;
 use vmux_ecs::time::{Clock, Deadline, DeadlinePlugin};
 use vmux_ecs::{OperationBundle, OperationRetained, OperationState};
-use vmux_session::host::Browsed;
 
 use super::{
     MediaOfferDetails, MediaOfferGeneration, MediaOfferItem, MediaOfferPath, MediaQueryState,

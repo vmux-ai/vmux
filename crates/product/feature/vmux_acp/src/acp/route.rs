@@ -1,6 +1,6 @@
 use bevy_app::{App, Plugin, Update};
 use bevy_ecs::prelude::{Commands, Entity, IntoScheduleConfigs, Query};
-use vmux_session::SessionId;
+use vmux_ecs::session::SessionId;
 
 use super::projection::RecordUserMessage;
 use super::{

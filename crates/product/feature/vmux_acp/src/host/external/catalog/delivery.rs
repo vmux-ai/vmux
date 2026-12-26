@@ -4,12 +4,12 @@ use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
 use vmux_ecs::EntityTarget;
 use vmux_ecs::service::{ServiceConnected, ServiceMessageSet, ServiceRequest};
-use vmux_ecs::time::{Clock, Deadline};
-use vmux_session::AgentId;
-use vmux_session::provider::{
+use vmux_ecs::session::AgentId;
+use vmux_ecs::session::provider::{
     Capability as CatalogCapability, Generation as CatalogGeneration, Origin as CatalogOrigin,
     Read as CatalogRead, Received as CatalogReceived, Source as CatalogSource,
 };
+use vmux_ecs::time::{Clock, Deadline};
 
 use super::{
     AcpCatalogRead, AcpCatalogReceived, CATALOG_CONCURRENCY, CATALOG_REQUEST_TIMEOUT,

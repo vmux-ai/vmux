@@ -1,5 +1,6 @@
 use bevy_app::{App, Plugin, PostUpdate, Update};
 use bevy_ecs::prelude::*;
+pub use vmux_ecs::session::surface::{SetupTarget, SetupView};
 use vmux_ecs::{PageOpenTarget, UiStateWriter};
 
 use super::OnboardingPhase;
@@ -26,13 +27,6 @@ impl Plugin for ViewsPlugin {
         );
     }
 }
-
-#[derive(Component)]
-#[require(crate::onboarding::KeyPending)]
-pub struct SetupView;
-
-#[derive(Component)]
-pub struct SetupTarget;
 
 #[derive(Component)]
 struct RouteSelection(String);

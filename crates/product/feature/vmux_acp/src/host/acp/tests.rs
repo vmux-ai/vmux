@@ -5,7 +5,7 @@ use vmux_ecs::Cwd;
 use vmux_ecs::event::InstallPhase;
 use vmux_ecs::profile::{ActiveProfile, Profile, ProfileDirectories, ProfilePaths};
 use vmux_ecs::service::ServiceConnected;
-use vmux_session::{AgentId, RunState, Session, SessionId};
+use vmux_ecs::session::{AgentId, RunState, Session, SessionId};
 use vmux_test::{TestDriver, TestTempDir};
 
 #[test]

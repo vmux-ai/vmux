@@ -136,10 +136,12 @@ pub struct ChatComposerPlugin;
 #[cfg(host)]
 impl Plugin for ChatComposerPlugin {
     fn build(&self, app: &mut App) {
-        app.add_plugins(vmux_ecs::UiIpcEventPlugin::<(
-            ChatDraftChanged,
-            ChatSlashCommandRequest,
-        )>::default())
+        app.register_required_components::<SessionView, ComposerState>()
+            .register_required_components::<SessionView, ComposerSelectors>()
+            .add_plugins(vmux_ecs::UiIpcEventPlugin::<(
+                ChatDraftChanged,
+                ChatSlashCommandRequest,
+            )>::default())
             .add_observer(draft_changed)
             .add_observer(slash_command)
             .add_observer(project_queries);

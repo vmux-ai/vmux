@@ -3,14 +3,14 @@ use std::collections::HashSet;
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
 use vmux_ecs::page::PageReady;
-use vmux_ecs::{CreatedAt, EntityTarget, SessionSet};
-use vmux_job::{BlockingSubmit, BlockingTaskPlugin, Lane};
-use vmux_session::history::{Read as HistoryRead, Versions as HistoryVersions};
-use vmux_session::host::{SessionView, SessionViews};
-use vmux_session::{
+use vmux_ecs::session::history::{Read as HistoryRead, Versions as HistoryVersions};
+use vmux_ecs::session::surface::{SessionView, SessionViews};
+use vmux_ecs::session::{
     ConversationAppendReceived, ProviderKind, ProviderSessionId, ProviderSessionKey, RunState,
     Session, SessionDuplicate, SessionId, SnapshotReceived, TranscriptLoading,
 };
+use vmux_ecs::{CreatedAt, EntityTarget, SessionSet};
+use vmux_job::{BlockingSubmit, BlockingTaskPlugin, Lane};
 
 pub(super) use self::jobs::{ConversationBeforeJob, ConversationReadJob};
 use super::state::{
@@ -35,7 +35,7 @@ impl bevy_app::prelude::Plugin for HistoryReadPlugin {
         ))
         .add_message::<SnapshotReceived>()
         .add_message::<ConversationAppendReceived>()
-        .add_message::<vmux_session::OperationReceived>()
+        .add_message::<vmux_ecs::session::OperationReceived>()
         .configure_sets(
             Update,
             (
@@ -92,7 +92,7 @@ fn reset_source(
                 ConversationFile,
                 ConversationWatchPaths,
                 ConversationRevision,
-                vmux_session::history::Window,
+                vmux_ecs::session::history::Window,
             )>();
         if matches!(state, Some(RunState::Errored)) {
             commands
@@ -112,9 +112,9 @@ fn cancel_pages(
         ),
     >,
     bindings: SessionViews,
-    reads: Query<(Entity, &ChildOf, &vmux_session::history::Page)>,
+    reads: Query<(Entity, &ChildOf, &vmux_ecs::session::history::Page)>,
     targets: Query<&EntityTarget<HistoryRead>>,
-    mut windows: Query<&mut vmux_session::history::Window>,
+    mut windows: Query<&mut vmux_ecs::session::history::Window>,
     mut commands: Commands,
 ) {
     let mut visible = HashSet::new();
@@ -146,7 +146,7 @@ fn cancel_pages(
 }
 
 fn start_reads(
-    mut requests: MessageReader<vmux_session::history::MoreRequest>,
+    mut requests: MessageReader<vmux_ecs::session::history::MoreRequest>,
     views: Query<
         Entity,
         (
@@ -164,7 +164,7 @@ fn start_reads(
             &ProviderSessionId,
             &CreatedAt,
             &ConversationFile,
-            &mut vmux_session::history::Window,
+            &mut vmux_ecs::session::history::Window,
         ),
         (
             With<Session>,
@@ -208,7 +208,7 @@ fn start_reads(
             continue;
         };
         (window.request_id, window.loading) = (request_id, true);
-        let page = vmux_session::history::Page {
+        let page = vmux_ecs::session::history::Page {
             generation: request.generation,
             request_id,
             before,

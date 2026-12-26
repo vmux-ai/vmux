@@ -20,7 +20,7 @@ use vmux_ecs::team::{Agent, Profile};
 use super::attention_context::AttentionContext;
 #[cfg(test)]
 use crate::host::event::AgentRequestInput;
-use vmux_session::SessionId;
+use vmux_ecs::session::SessionId;
 
 pub(super) struct AttentionPlugin;
 

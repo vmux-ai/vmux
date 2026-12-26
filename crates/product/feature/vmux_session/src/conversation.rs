@@ -322,7 +322,7 @@ fn accept(
                 messages.push(message);
             }
             entries = Vec::new();
-            for message in versions.unseen(session, messages) {
+            for message in crate::history::HistoryDiff(&versions.tail(session)).unseen(messages) {
                 entries.push((None, message));
             }
         } else if request.tail && entries.iter().any(|(id, _)| id.is_none()) {

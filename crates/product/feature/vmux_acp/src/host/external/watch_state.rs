@@ -5,7 +5,7 @@ use std::time::Duration;
 
 use bevy_ecs::prelude::*;
 use vmux_ecs::channel::ChannelSender;
-use vmux_session::{ProviderKind, ProviderSessionId, ProviderSessionKey};
+use vmux_ecs::session::{ProviderKind, ProviderSessionId, ProviderSessionKey};
 
 use super::{SourceKind, codex};
 

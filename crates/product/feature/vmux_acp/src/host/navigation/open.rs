@@ -2,15 +2,15 @@ use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
 use vmux_ecs::launcher::StartInlineTransition;
 use vmux_ecs::profile::Projects;
+use vmux_ecs::session::event::ChatRetrySession;
+use vmux_ecs::session::surface::{SessionManagerView, SessionView};
+use vmux_ecs::session::{Route, Session, SessionId};
 use vmux_ecs::store::PageRestore;
 use vmux_ecs::terminal::TerminalLaunch;
 use vmux_ecs::{
     EntityTarget, PageOpenDeferred, PageOpenError, PageOpenHandled, PageOpenTask, PendingPrompt,
     PendingPromptAttachments, UiEvent,
 };
-use vmux_session::event::ChatRetrySession;
-use vmux_session::host::{SessionManagerView, SessionView};
-use vmux_session::{Route, Session, SessionId};
 
 use super::transition::{
     AwaitingAgentTransitionPaint, InlineTransitionSnapshot, TransitionProjection,
@@ -36,11 +36,14 @@ impl bevy_app::prelude::Plugin for OpenPlugin {
 fn retry(
     trigger: On<UiEvent<ChatRetrySession>>,
     views: Query<&ChildOf, With<SessionView>>,
-    targets: Query<(&EntityTarget<Session>, Has<vmux_session::host::SetupTarget>)>,
-    setup_views: Query<(), With<vmux_session::host::SetupView>>,
+    targets: Query<(
+        &EntityTarget<Session>,
+        Has<vmux_ecs::session::surface::SetupTarget>,
+    )>,
+    setup_views: Query<(), With<vmux_ecs::session::surface::SetupView>>,
     sessions: Query<&SessionId, With<Session>>,
     mut opens: MessageWriter<vmux_ecs::PageOpenRequest>,
-    mut preferences: MessageWriter<vmux_session::preferences::RetryPreferences>,
+    mut preferences: MessageWriter<vmux_ecs::session::preferences::RetryPreferences>,
     mut commands: Commands,
 ) {
     let Ok(parent) = views.get(trigger.event_target()) else {
@@ -53,10 +56,10 @@ fn retry(
         return;
     };
     for kind in [
-        vmux_session::preferences::Kind::Models,
-        vmux_session::preferences::Kind::Modes,
+        vmux_ecs::session::preferences::Kind::Models,
+        vmux_ecs::session::preferences::Kind::Modes,
     ] {
-        preferences.write(vmux_session::preferences::RetryPreferences { kind });
+        preferences.write(vmux_ecs::session::preferences::RetryPreferences { kind });
     }
     commands
         .entity(vmux_ecs::EntityTargetOps(*target).entity())

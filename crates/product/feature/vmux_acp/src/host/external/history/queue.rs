@@ -1,13 +1,13 @@
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
-use vmux_ecs::{CreatedAt, EntityTarget};
-use vmux_job::{BlockingSubmit, Lane};
-use vmux_session::history::{Read as HistoryRead, Versions as HistoryVersions};
-use vmux_session::provider::Entries as ProviderEntries;
-use vmux_session::{
+use vmux_ecs::session::history::{Read as HistoryRead, Versions as HistoryVersions};
+use vmux_ecs::session::provider::Entries as ProviderEntries;
+use vmux_ecs::session::{
     ProviderKind, ProviderSessionId, RunState, Session, SessionDuplicate, SessionId,
     TranscriptLoading, Transcripts,
 };
+use vmux_ecs::{CreatedAt, EntityTarget};
+use vmux_job::{BlockingSubmit, Lane};
 
 use super::{ConversationReadJob, HistoryPhase};
 use crate::host::acp::environment::{AcpEnvConfig, ProcessAcpEnv};

@@ -1,11 +1,11 @@
 use std::collections::BTreeMap;
 
-use bevy_ecs::prelude::Entity;
 use serde::{Deserialize, Serialize};
+use vmux_api::command_bar::{AgentModels, AgentModes};
 use vmux_api::protocol::AcpModeOption;
 use vmux_api::session::ModelOptionEntry;
 
-use super::{AgentPreferences, Kind, Selection, SourceUrl};
+use super::Kind;
 
 #[derive(Clone, Debug, Default, PartialEq, Eq, Deserialize, Serialize)]
 pub(crate) struct StoredSetupReply {
@@ -56,32 +56,12 @@ pub(crate) struct StoredModel {
     pub(crate) models: Vec<ModelOptionEntry>,
 }
 
-impl StoredModel {
-    fn capture(selected: &Selection, url: &SourceUrl, models: Vec<ModelOptionEntry>) -> Self {
-        Self {
-            url: url.0.clone(),
-            selected: selected.0.clone(),
-            models,
-        }
-    }
-}
-
 #[derive(Clone, Default, Deserialize, Serialize)]
 pub(crate) struct StoredMode {
     #[serde(default)]
     pub(crate) url: String,
     pub(crate) selected: String,
     pub(crate) modes: Vec<AcpModeOption>,
-}
-
-impl StoredMode {
-    fn capture(selected: &Selection, url: &SourceUrl, modes: Vec<AcpModeOption>) -> Self {
-        Self {
-            url: url.0.clone(),
-            selected: selected.0.clone(),
-            modes,
-        }
-    }
 }
 
 #[derive(Clone, Deserialize, Serialize)]
@@ -172,33 +152,36 @@ impl Content {
     }
 }
 
-impl AgentPreferences<'_, '_> {
-    pub(super) fn capture_section(
-        &self,
-        file: Entity,
-        kind: Kind,
-    ) -> Result<SectionUpdate, String> {
-        match kind {
-            Kind::Models => {
-                let mut rows = BTreeMap::new();
-                for (entity, agent, selected, url) in self.records(file) {
-                    rows.insert(
-                        agent.0.clone(),
-                        StoredModel::capture(selected, url, self.model_options(entity)),
-                    );
-                }
-                Ok(SectionUpdate::Models(rows))
-            }
-            Kind::Modes => {
-                let mut rows = BTreeMap::new();
-                for (entity, agent, selected, url) in self.records(file) {
-                    rows.insert(
-                        agent.0.clone(),
-                        StoredMode::capture(selected, url, self.mode_options(entity)),
-                    );
-                }
-                Ok(SectionUpdate::Modes(rows))
-            }
+impl From<Vec<AgentModels>> for SectionUpdate {
+    fn from(models: Vec<AgentModels>) -> Self {
+        let mut rows = BTreeMap::new();
+        for entry in models {
+            rows.insert(
+                entry.agent_key,
+                StoredModel {
+                    url: entry.url,
+                    selected: entry.selected,
+                    models: entry.models,
+                },
+            );
         }
+        Self::Models(rows)
+    }
+}
+
+impl From<Vec<AgentModes>> for SectionUpdate {
+    fn from(modes: Vec<AgentModes>) -> Self {
+        let mut rows = BTreeMap::new();
+        for entry in modes {
+            rows.insert(
+                entry.agent_key,
+                StoredMode {
+                    url: entry.url,
+                    selected: entry.selected,
+                    modes: entry.modes,
+                },
+            );
+        }
+        Self::Modes(rows)
     }
 }

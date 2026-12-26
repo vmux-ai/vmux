@@ -219,7 +219,8 @@ fn date(
     if !views.contains(event.page) {
         return;
     }
-    let Some(filter) = UpdatedFilter::from_date(event.payload.comparison, &event.payload.value)
+    let Some(filter) = crate::manager::UpdatedComparisonOps(event.payload.comparison)
+        .parse_date(&event.payload.value)
     else {
         return;
     };
@@ -245,7 +246,7 @@ fn within(
     if !views.contains(event.page) {
         return;
     }
-    let Some(filter) = UpdatedFilter::within(event.payload.days) else {
+    let Some(filter) = crate::manager::UpdatedComparisonOps::within(event.payload.days) else {
         return;
     };
     let previous = filters.matching(event.page, &SessionFilter::Updated(filter.clone()));

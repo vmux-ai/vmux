@@ -3,16 +3,16 @@ use std::cmp::Reverse;
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
 use vmux_api::command_bar::CommandBarPage;
+#[cfg(test)]
+use vmux_ecs::session::SessionId;
+use vmux_ecs::session::{AgentId, Session};
 use vmux_ecs::{Cwd, DomainSet, EntityTarget, LastActivatedAt, PipelinePlugin};
 use vmux_feature::command::{CommandBarWorkDirectory, ContributedPage};
-#[cfg(test)]
-use vmux_session::SessionId;
-use vmux_session::{AgentId, Session};
 
 use super::acp::environment::AcpEnvConfig;
 use super::acp::installed::{InstalledAgent, InstalledSet};
 use super::acp::registry::RegistryAgent;
-use vmux_session::Route as SessionRoute;
+use vmux_ecs::session::Route as SessionRoute;
 
 pub(super) struct CommandBarPlugin;
 
@@ -102,7 +102,7 @@ fn publish(
                 id: agent.id.clone(),
                 rank: 0,
                 page: CommandBarPage {
-                    url: SessionRoute::manager_for_agent(&AgentId(agent.id.clone())),
+                    url: SessionRoute::manager_for_agent(&agent.id),
                     title: agent.name.clone(),
                     keywords: vec![agent.id.clone(), "acp".to_string(), "agent".to_string()],
                     icon: agent
