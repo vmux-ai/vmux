@@ -1,5 +1,3 @@
-use std::marker::PhantomData;
-
 use bevy_ecs::prelude::*;
 use dioxus::prelude::component;
 use dioxus::prelude::*;
@@ -16,10 +14,8 @@ fn main() {
     App::new()
         .add_plugins((
             DefaultPlugins.set(DesktopPlugin::new(config)),
-            vmux_sdk::job::JobsPlugin,
-            vmux_sdk::query::QueryRuntimePlugin,
-            QueryPlugin::<CrateInfoQuery, String, String>::new(|key| {
-                Ok(format!("{key} — MIT OR Apache-2.0 (loaded via vmux_query)"))
+            QueryPlugin::for_query(CrateInfoQuery, |key: String| {
+                Ok::<_, String>(format!("{key} — MIT OR Apache-2.0 (loaded via vmux_query)"))
             })
             .with_tags(|key| vec!["crates".into(), format!("crate:{key}")]),
             QueryExamplePlugin,
@@ -53,13 +49,9 @@ impl Plugin for QueryExamplePlugin {
 }
 
 fn seed_subscription(mut commands: Commands) {
-    commands.spawn(QuerySubscription::<CrateInfoQuery, String> {
-        key: "vmux_query".into(),
-        force: false,
-        policy: None,
-        tags: Vec::new(),
-        marker: PhantomData,
-    });
+    commands.spawn(QuerySubscription::<CrateInfoQuery, _>::from(
+        "vmux_query".to_string(),
+    ));
 }
 
 fn on_select_key(

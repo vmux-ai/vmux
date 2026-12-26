@@ -1,6 +1,5 @@
-use bevy_app::{App, Plugin, Update};
 use bevy_ecs::prelude::*;
-use vmux_job::{JobSet, JobsPlugin, Lane};
+use vmux_job::{JobsPlugin, Lane};
 use vmux_time::{DeadlinePlugin, TimePlugin};
 
 pub use cache::{
@@ -23,59 +22,29 @@ pub use query::{
     QueryInvalidate, QueryKey, QueryPlugin, QueryRetryAt, QuerySnapshot, QuerySubscription,
     QuerySubscriptionManaged,
 };
+pub use schedule::QuerySet;
 
-mod cache;
+pub mod cache;
 mod infinite;
 mod mutation;
 mod query;
+mod schedule;
 
 pub(crate) struct QueryRetryTimer;
 
 pub(crate) struct QueryGcTimer;
 
+#[vmux_ecs::plugin(
+    requires(
+        TimePlugin,
+        JobsPlugin,
+        DeadlinePlugin<QueryRetryTimer>,
+        DeadlinePlugin<QueryGcTimer>,
+        schedule::QuerySchedulePlugin,
+    ),
+    messages(QueryInvalidateTag),
+)]
 pub struct QueryRuntimePlugin;
-
-impl Plugin for QueryRuntimePlugin {
-    fn build(&self, app: &mut App) {
-        app.add_plugins((
-            DeadlinePlugin::<QueryRetryTimer>::default(),
-            DeadlinePlugin::<QueryGcTimer>::default(),
-        ))
-        .add_message::<QueryInvalidateTag>()
-        .configure_sets(
-            Update,
-            (QuerySet::Invalidate, QuerySet::Dispatch)
-                .chain()
-                .before(JobSet::Submit),
-        )
-        .configure_sets(
-            Update,
-            (QuerySet::Collect, QuerySet::Reconcile, QuerySet::Evict)
-                .chain()
-                .after(JobSet::Collect),
-        );
-    }
-
-    fn finish(&self, app: &mut App) {
-        assert!(
-            app.is_plugin_added::<TimePlugin>(),
-            "QueryRuntimePlugin requires TimePlugin"
-        );
-        assert!(
-            app.is_plugin_added::<JobsPlugin>(),
-            "QueryRuntimePlugin requires JobsPlugin"
-        );
-    }
-}
-
-#[vmux_ecs::system_set]
-pub enum QuerySet {
-    Invalidate,
-    Dispatch,
-    Collect,
-    Reconcile,
-    Evict,
-}
 
 #[derive(Component, Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum QueryPhase {

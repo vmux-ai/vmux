@@ -3,7 +3,7 @@ use std::hash::Hash;
 use std::marker::PhantomData;
 use std::time::Duration;
 
-use bevy_app::{App, Plugin, Update};
+use bevy_app::{App, Update};
 use bevy_ecs::prelude::*;
 use vmux_ecs::{Active, Operation, OperationBundle, OperationState};
 use vmux_job::{
@@ -22,6 +22,7 @@ use super::types::{
     QuerySnapshot, QuerySubscriptionManaged, QueryTaskOutcome,
 };
 
+#[vmux_ecs::plugin(requires(QueryRuntimePlugin), non_unique, configure)]
 pub struct QueryPlugin<
     Q: Send + Sync + 'static,
     K: Clone + Eq + Hash + Send + Sync + 'static,
@@ -50,6 +51,10 @@ where
         }
     }
 
+    pub fn for_query(_query: Q, fetch: fn(K) -> Result<V, E>) -> Self {
+        Self::new(fetch)
+    }
+
     pub fn with_policy(mut self, policy: QueryPolicy) -> Self {
         self.policy = policy;
         self
@@ -59,16 +64,8 @@ where
         self.tags = Some(tags);
         self
     }
-}
 
-impl<Q, K, V, E> Plugin for QueryPlugin<Q, K, V, E>
-where
-    Q: Send + Sync + 'static,
-    K: Clone + Eq + Hash + Send + Sync + 'static,
-    V: Clone + Send + Sync + 'static,
-    E: Clone + From<String> + Send + Sync + 'static,
-{
-    fn build(&self, app: &mut App) {
+    fn configure(&self, app: &mut App) {
         if app.world().contains_resource::<QueryDefaults<Q>>() {
             return;
         }
@@ -138,17 +135,6 @@ where
             );
         }
     }
-
-    fn finish(&self, app: &mut App) {
-        assert!(
-            app.is_plugin_added::<QueryRuntimePlugin>(),
-            "QueryPlugin requires QueryRuntimePlugin"
-        );
-    }
-
-    fn is_unique(&self) -> bool {
-        false
-    }
 }
 
 #[derive(Resource)]
@@ -194,13 +180,10 @@ fn dispatch<Q, K, V, E>(
             if !request.tags.is_empty() {
                 tags.tags = request.tags.clone();
             }
-            commands
-                .entity(entity)
-                .remove::<(QueryGcDeadline, Deadline<QueryGcTimer>)>();
+            let mut entity_commands = commands.entity(entity);
+            entity_commands.remove::<(QueryGcDeadline, Deadline<QueryGcTimer>)>();
             if request.managed {
-                commands
-                    .entity(entity)
-                    .insert((Active, QuerySubscriptionManaged));
+                entity_commands.insert((Active, QuerySubscriptionManaged));
             }
             let fresh = snapshot
                 .fetched_at_ms
@@ -248,28 +231,23 @@ fn dispatch<Q, K, V, E>(
                     },
                 ))
                 .id();
-            let spawned = commands
-                .spawn((
-                    Active,
-                    QueryKey::<Q, K> {
-                        key: request.key.clone(),
-                        marker: PhantomData,
-                    },
-                    QuerySnapshot::<Q, V, E>::default(),
-                    QueryPhase::Pending,
-                    policy,
-                    QueryTags {
-                        tags: request.tags.clone(),
-                    },
-                    QueryInFlight {
-                        job,
-                        attempt: 1,
-                        started_at_ms: now,
-                    },
-                ))
-                .id();
+            let mut spawned = commands.spawn((
+                Active,
+                QueryKey::<Q, K>::from(request.key.clone()),
+                QuerySnapshot::<Q, V, E>::default(),
+                QueryPhase::Pending,
+                policy,
+                QueryTags {
+                    tags: request.tags.clone(),
+                },
+                QueryInFlight {
+                    job,
+                    attempt: 1,
+                    started_at_ms: now,
+                },
+            ));
             if request.managed {
-                commands.entity(spawned).insert(QuerySubscriptionManaged);
+                spawned.insert(QuerySubscriptionManaged);
             }
         }
     }

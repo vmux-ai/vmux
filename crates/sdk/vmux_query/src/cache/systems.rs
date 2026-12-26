@@ -2,7 +2,7 @@ use std::collections::HashSet;
 use std::hash::Hash;
 use std::marker::PhantomData;
 
-use bevy_app::{App, Plugin, Update};
+use bevy_app::{App, Update};
 use bevy_ecs::prelude::*;
 use vmux_ecs::{Active, IoTask, IoTaskPlugin, IoTaskSet, TaskError};
 use vmux_time::{Clock, Deadline};
@@ -19,6 +19,7 @@ use super::types::{
 };
 
 #[vmux_ecs::phantom_default]
+#[vmux_ecs::plugin(requires(QueryRuntimePlugin), non_unique, configure)]
 pub struct QueryCachePlugin<
     K: Component + Clone + Eq + Hash,
     V: Component + Clone,
@@ -29,13 +30,13 @@ pub struct QueryCachePlugin<
     PhantomData<fn() -> E>,
 );
 
-impl<K, V, E> Plugin for QueryCachePlugin<K, V, E>
+impl<K, V, E> QueryCachePlugin<K, V, E>
 where
     K: Component + Clone + Eq + Hash,
     V: Component + Clone,
     E: Clone + From<String> + Send + Sync + 'static,
 {
-    fn build(&self, app: &mut App) {
+    fn configure(&self, app: &mut App) {
         if app.world().contains_resource::<RegisteredCache<K, V, E>>() {
             return;
         }
@@ -74,17 +75,6 @@ where
                 .chain()
                 .in_set(QuerySet::Dispatch),
         );
-    }
-
-    fn finish(&self, app: &mut App) {
-        assert!(
-            app.is_plugin_added::<QueryRuntimePlugin>(),
-            "QueryCachePlugin requires QueryRuntimePlugin"
-        );
-    }
-
-    fn is_unique(&self) -> bool {
-        false
     }
 }
 
