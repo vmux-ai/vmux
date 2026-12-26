@@ -17,7 +17,6 @@ use vmux_feature::manifest::FeaturePlugin;
 #[cfg(host)]
 use crate::platform::{Host, SessionPlatform};
 
-pub use SessionClientPlugin as SessionPlugin;
 #[cfg(host)]
 pub use catalog::{ScopeProjectionRequest, SessionCatalogView, SessionManagerView};
 pub use conversation::{
@@ -91,9 +90,9 @@ mod transcript;
 mod workflow;
 
 #[vmux_page::page]
-pub struct SessionClientPlugin;
+pub struct SessionPlugin;
 
-impl Plugin for SessionClientPlugin {
+impl Plugin for SessionPlugin {
     fn build(&self, app: &mut App) {
         app.add_plugins((
             state::ChatUiStatePlugin,

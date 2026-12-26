@@ -20,7 +20,7 @@ fn main() {
     App::new()
         .add_plugins((
             DefaultPlugins.set(DesktopPlugin::new(config)),
-            ExtensionPlugin,
+            ExtensionPlugin::default(),
             ExtensionDemoPlugin,
         ))
         .run();

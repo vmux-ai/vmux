@@ -13,7 +13,7 @@ use vmux_app::layout::{
 #[test]
 fn a_public_pane_plugin_selects_current_scoped_leaves_without_a_host() {
     let mut app = App::new();
-    app.add_plugins((VmuxEcsPlugin, LayoutPlugin));
+    app.add_plugins((VmuxEcsPlugin, LayoutPlugin::default()));
     let root = app.world_mut().spawn(Name::new("Application root")).id();
     let other = app.world_mut().spawn(Name::new("Other root")).id();
     let split = app
@@ -63,7 +63,7 @@ fn opt_in_pane_store_restores_the_historical_components_and_topology() {
     let mut app = App::new();
     app.add_plugins((
         VmuxEcsPlugin,
-        LayoutPlugin,
+        LayoutPlugin::default(),
         bevy_app::TaskPoolPlugin::default(),
         bevy_asset::AssetPlugin::default(),
         StorePlugin,
@@ -91,7 +91,7 @@ fn opt_in_pane_store_restores_the_historical_components_and_topology() {
     restored
         .add_plugins((
             VmuxEcsPlugin,
-            LayoutPlugin,
+            LayoutPlugin::default(),
             bevy_app::TaskPoolPlugin::default(),
             bevy_asset::AssetPlugin::default(),
             StorePlugin,

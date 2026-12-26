@@ -221,7 +221,11 @@ mod tests {
 
     fn test_app() -> (App, Entity, Entity, Entity) {
         let mut app = App::new();
-        app.add_plugins((MinimalPlugins, crate::LayoutPlugin, DisplayPanesPlugin));
+        app.add_plugins((
+            MinimalPlugins,
+            crate::LayoutPlugin { runtime: false },
+            DisplayPanesPlugin,
+        ));
         let space = app.world_mut().spawn((Space, Active)).id();
         let tab = app
             .world_mut()
