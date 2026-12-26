@@ -13,6 +13,7 @@ use crate::{
 pub use undo::DeletedTask;
 
 mod board;
+mod commands;
 mod sync;
 mod undo;
 
@@ -42,6 +43,7 @@ impl Plugin for TasksPagePlugin {
                 TasksLaunchSessionRequest,
             )>::default(),
             board::BoardPlugin,
+            commands::CommandsPlugin,
             sync::SyncPlugin,
         ));
         #[cfg(feature = "ui")]

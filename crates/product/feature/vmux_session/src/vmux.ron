@@ -399,6 +399,70 @@
               (shortcut: Direct("Ctrl+c"), when: "chat"),
             ],
           ),
+          (
+            id: "sessions_new",
+            label: "New Session",
+            group: "Sessions",
+            shortcuts: [
+              (shortcut: Direct("c"), when: "page == sessions"),
+            ],
+          ),
+          (
+            id: "sessions_view_list",
+            label: "List View",
+            group: "Sessions",
+            shortcuts: [
+              (shortcut: Direct("1"), when: "page == sessions"),
+            ],
+          ),
+          (
+            id: "sessions_view_board",
+            label: "Board View",
+            group: "Sessions",
+            shortcuts: [
+              (shortcut: Direct("2"), when: "page == sessions"),
+            ],
+          ),
+          (
+            id: "sessions_category_inbox",
+            label: "Inbox",
+            group: "Sessions",
+            shortcuts: [
+              (shortcut: Direct("i"), when: "page == sessions"),
+            ],
+          ),
+          (
+            id: "sessions_category_archived",
+            label: "Archived Sessions",
+            group: "Sessions",
+            shortcuts: [
+              (shortcut: Direct("a"), when: "page == sessions"),
+            ],
+          ),
+          (
+            id: "sessions_archive_selected",
+            label: "Archive Selected Sessions",
+            group: "Sessions",
+            shortcuts: [
+              (shortcut: Direct("e"), when: "page == sessions"),
+            ],
+          ),
+          (
+            id: "sessions_clear_selection",
+            label: "Clear Selection",
+            group: "Sessions",
+            shortcuts: [
+              (shortcut: Direct("Escape"), when: "page == sessions"),
+            ],
+          ),
+          (
+            id: "sessions_filter",
+            label: "Filter Sessions",
+            group: "Sessions",
+            shortcuts: [
+              (shortcut: Direct("/"), when: "page == sessions"),
+            ],
+          ),
     ],
     session: (
         default_stage: "in_progress",

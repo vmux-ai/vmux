@@ -7,9 +7,9 @@ use queued::QueuedAttachments;
 pub(super) use queued::QueuedPrompts;
 use std::{cell::RefCell, rc::Rc};
 use virtual_list::{TRANSCRIPT_TURN_HEIGHT, TranscriptTurnList};
+use vmux_ui::components::notice_banner::{NoticeBanner, NoticeTone};
 use vmux_ui::components::skeleton::Skeleton;
 use vmux_ui::i18n::{TranslationValue, translate, translate_with};
-use vmux_ui::icon::{LineIcon, LineIconView};
 
 mod jump_rail;
 mod queued;
@@ -374,18 +374,16 @@ fn ErrorReply(agent_name: String, error: String) -> Element {
             FailureKind::Setup => translate("onboarding-setup-failed"),
             FailureKind::Other => translate("sessions-operation-failed"),
         });
+    let (title, detail) = if agent_name.is_empty() {
+        (summary, None)
+    } else {
+        (agent_name, Some(summary))
+    };
     rsx! {
-        div { class: "flex items-start gap-2.5 rounded-xl border border-destructive/25 bg-destructive/[0.06] px-3.5 py-2.5 text-sm text-foreground",
-            LineIconView {
-                icon: LineIcon::AlertCircle,
-                class: "mt-0.5 size-4 shrink-0 text-destructive".to_string(),
-            }
-            div { class: "min-w-0 flex-1",
-                if !agent_name.is_empty() {
-                    p { class: "text-xs font-medium text-muted-foreground", "{agent_name}" }
-                }
-                p { class: "mt-0.5 break-words text-sm leading-relaxed text-foreground", "{summary}" }
-            }
+        NoticeBanner {
+            tone: NoticeTone::Error,
+            title,
+            detail,
         }
     }
 }

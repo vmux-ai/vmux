@@ -28,8 +28,85 @@
             "TasksDeleteRequest",
             "TasksLaunchSessionRequest",
             "PromptRequest",
+            "KeyContextRequest",
+            "KeyStroke",
+            "KeyClaimsUiState",
         ],
     )],
+    commands: [
+        (
+            id: "tasks_new",
+            label: "New Task",
+            group: "Tasks",
+            shortcuts: [(shortcut: Direct("c"), when: "page == tasks && !tasks.form")],
+        ),
+        (
+            id: "tasks_cycle_status",
+            label: "Cycle Status",
+            group: "Tasks",
+            shortcuts: [(shortcut: Direct("s"), when: "page == tasks && !tasks.form")],
+        ),
+        (
+            id: "tasks_cycle_priority",
+            label: "Cycle Priority",
+            group: "Tasks",
+            shortcuts: [(shortcut: Direct("p"), when: "page == tasks && !tasks.form")],
+        ),
+        (
+            id: "tasks_launch_session",
+            label: "Start Session",
+            group: "Tasks",
+            shortcuts: [(shortcut: Direct("Enter"), when: "page == tasks && !tasks.form")],
+        ),
+        (
+            id: "tasks_view_kanban",
+            label: "Kanban View",
+            group: "Tasks",
+            shortcuts: [(shortcut: Direct("1"), when: "page == tasks && !tasks.form")],
+        ),
+        (
+            id: "tasks_view_list",
+            label: "List View",
+            group: "Tasks",
+            shortcuts: [(shortcut: Direct("2"), when: "page == tasks && !tasks.form")],
+        ),
+        (
+            id: "tasks_view_cycle",
+            label: "Cycle View",
+            group: "Tasks",
+            shortcuts: [(shortcut: Direct("3"), when: "page == tasks && !tasks.form")],
+        ),
+        (
+            id: "tasks_select_next",
+            label: "Next Task",
+            group: "Tasks",
+            shortcuts: [
+                (shortcut: Direct("ArrowDown"), when: "page == tasks && !tasks.form"),
+                (shortcut: Direct("j"), when: "page == tasks && !tasks.form"),
+            ],
+        ),
+        (
+            id: "tasks_select_previous",
+            label: "Previous Task",
+            group: "Tasks",
+            shortcuts: [
+                (shortcut: Direct("ArrowUp"), when: "page == tasks && !tasks.form"),
+                (shortcut: Direct("k"), when: "page == tasks && !tasks.form"),
+            ],
+        ),
+        (
+            id: "tasks_refresh",
+            label: "Refresh Tasks",
+            group: "Tasks",
+            shortcuts: [(shortcut: Direct("r"), when: "page == tasks && !tasks.form")],
+        ),
+        (
+            id: "tasks_form_close",
+            label: "Close New Task Form",
+            group: "Tasks",
+            shortcuts: [(shortcut: Direct("Escape"), when: "page == tasks && tasks.form")],
+        ),
+    ],
     demos: [
         (
             slug: "tasks-board",
