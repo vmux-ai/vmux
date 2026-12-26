@@ -24,26 +24,6 @@ pub(crate) struct SideSheetLayoutPlugin;
 #[derive(Component)]
 pub struct SideSheet;
 
-#[derive(bevy::ecs::system::SystemParam)]
-pub struct SideSheetSections<'w, 's> {
-    hierarchy: super::space::SpaceHierarchy<'w, 's>,
-    expanded: Query<'w, 's, &'static SideSheetSectionsExpanded, With<super::space::Space>>,
-}
-
-impl SideSheetSections<'_, '_> {
-    pub fn space_of(&self, entity: Entity) -> Option<Entity> {
-        self.hierarchy.get(entity)
-    }
-
-    pub fn under(&self, entity: Entity) -> SideSheetSectionsExpanded {
-        let Some(space) = self.space_of(entity) else {
-            return SideSheetSectionsExpanded::default();
-        };
-
-        self.expanded.get(space).copied().unwrap_or_default()
-    }
-}
-
 #[derive(Component, Reflect, Default, Clone, Copy, Debug, PartialEq, Eq)]
 #[component(storage = "SparseSet")]
 #[reflect(Component)]

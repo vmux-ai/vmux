@@ -5,6 +5,7 @@ use bevy_app::{App, Plugin, PostUpdate};
 use bevy_ecs::prelude::*;
 use vmux_ecs::page::PageReady;
 use vmux_ecs::{KeyboardOwner, PageMetadata, UiStateWrite};
+use vmux_git::RepoInfoCache;
 use vmux_session::{CatalogSnapshot, Route, SessionSummaryProjection};
 
 use super::PublishSet;
@@ -130,7 +131,8 @@ impl NavigationProjection<'_> {
 
 fn publish(
     mut catalog: crate::SessionCatalog,
-    mut repositories: super::RepositoryProjection,
+    projects: vmux_ecs::profile::Projects,
+    mut cache: Option<Single<&mut RepoInfoCache>>,
     targets: Query<
         Entity,
         (
@@ -151,14 +153,19 @@ fn publish(
     mut commands: Commands,
 ) {
     let catalog_changed = catalog.is_changed();
-    if !catalog_changed && !repositories.is_changed() && claimed.is_empty() {
+    let cache_changed = cache.as_ref().is_some_and(|cache| cache.is_changed());
+    if !catalog_changed && !cache_changed && claimed.is_empty() {
         return;
     }
     if targets.is_empty() {
         return;
     }
     let snapshot = catalog.snapshot();
-    let repos = repositories.project(&snapshot);
+    let repos = SessionRepositories::from(super::RepositorySnapshot {
+        catalog: &snapshot,
+        projects_root: projects.path().ok(),
+        cache: cache.as_mut().map(|cache| cache.bypass_change_detection()),
+    });
     let loading = catalog.loading();
     for target in &targets {
         commands.trigger(UiStateWrite::<SessionCatalogUiState>::from_event(
@@ -228,16 +235,18 @@ struct DetailTargets<'w, 's> {
 
 fn detail(
     mut catalog: crate::SessionCatalog,
-    mut repositories: super::RepositoryProjection,
+    projects: vmux_ecs::profile::Projects,
+    mut cache: Option<Single<&mut RepoInfoCache>>,
     plans: crate::PlanProjection,
     mut plan_changes: crate::PlanChanges,
     views: DetailTargets,
     mut commands: Commands,
 ) {
     let catalog_changed = catalog.is_changed();
+    let cache_changed = cache.as_ref().is_some_and(|cache| cache.is_changed());
     let plans_dirty = plan_changes.is_dirty();
     if !catalog_changed
-        && !repositories.is_changed()
+        && !cache_changed
         && !plans_dirty
         && views.claimed.is_empty()
         && views.changed.is_empty()
@@ -248,7 +257,11 @@ fn detail(
         return;
     }
     let snapshot = catalog.snapshot();
-    let repos = repositories.project(&snapshot);
+    let repos = SessionRepositories::from(super::RepositorySnapshot {
+        catalog: &snapshot,
+        projects_root: projects.path().ok(),
+        cache: cache.as_mut().map(|cache| cache.bypass_change_detection()),
+    });
     for (target, page) in &views.targets {
         let plan = match Route::parse(&page.url) {
             Some(Route::Session(id)) => plans.snapshot(&id.0),

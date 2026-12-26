@@ -312,44 +312,22 @@ fn open_created(
     });
 }
 
-#[derive(bevy_ecs::system::SystemParam)]
-pub(super) struct RepositoryProjection<'w, 's> {
-    projects: vmux_ecs::profile::Projects<'w, 's>,
-    cache: Option<Single<'w, 's, &'static mut RepoInfoCache>>,
+pub(super) struct RepositorySnapshot<'a> {
+    pub(super) catalog: &'a CatalogSnapshot,
+    pub(super) projects_root: Option<&'a Path>,
+    pub(super) cache: Option<&'a mut RepoInfoCache>,
 }
 
-impl RepositoryProjection<'_, '_> {
-    pub(super) fn is_changed(&self) -> bool {
-        self.cache.as_ref().is_some_and(|cache| cache.is_changed())
-    }
-
-    pub(super) fn observe(
-        &mut self,
-        owners: impl IntoIterator<Item = Entity>,
-        catalog: &CatalogSnapshot,
-    ) {
-        let Some(cache) = self.cache.as_mut() else {
-            return;
-        };
-        let cache = cache.bypass_change_detection();
-        let mut paths = Vec::new();
-        let mut unique = HashSet::new();
-        for session in &catalog.sessions {
-            if !session.cwd.is_empty() && unique.insert(&session.cwd) {
-                paths.push(PathBuf::from(&session.cwd));
-            }
-        }
-        for owner in owners {
-            cache
-                .store
-                .observe_active_paths(owner, paths.iter().cloned());
-        }
-    }
-
-    pub(super) fn project(&mut self, catalog: &CatalogSnapshot) -> SessionRepositories {
+impl From<RepositorySnapshot<'_>> for SessionRepositories {
+    fn from(
+        RepositorySnapshot {
+            catalog,
+            projects_root,
+            mut cache,
+        }: RepositorySnapshot<'_>,
+    ) -> Self {
         let mut sessions = Vec::with_capacity(catalog.sessions.len());
         let mut directories: HashMap<(&str, bool), SessionRepository> = HashMap::new();
-        let projects_root = self.projects.path().ok();
         for session in &catalog.sessions {
             let key = (session.cwd.as_str(), session.managed);
             if let Some(repository) = directories.get(&key) {
@@ -359,10 +337,9 @@ impl RepositoryProjection<'_, '_> {
                 continue;
             }
             let path = Path::new(&session.cwd);
-            let info = self
-                .cache
-                .as_mut()
-                .and_then(|cache| cache.bypass_change_detection().store.cached(path));
+            let info = cache
+                .as_deref_mut()
+                .and_then(|cache| cache.store.cached(path));
             let repository = match info {
                 Some(info) => SessionRepository {
                     project_identity: info.main_worktree_root().to_string_lossy().into_owned(),
@@ -402,7 +379,7 @@ impl RepositoryProjection<'_, '_> {
             directories.insert(key, repository.clone());
             sessions.push(repository);
         }
-        SessionRepositories {
+        Self {
             ready: true,
             sessions,
         }
@@ -411,7 +388,7 @@ impl RepositoryProjection<'_, '_> {
 
 fn observe_repositories(
     mut catalog: crate::SessionCatalog,
-    mut repositories: RepositoryProjection,
+    mut cache: Option<Single<&mut RepoInfoCache>>,
     active: Query<
         Entity,
         (
@@ -436,11 +413,27 @@ fn observe_repositories(
     if active.is_empty() {
         return;
     }
-    if !catalog_changed && !repositories.is_changed() && claimed.is_empty() {
+    let cache_changed = cache.as_ref().is_some_and(|cache| cache.is_changed());
+    if !catalog_changed && !cache_changed && claimed.is_empty() {
         return;
     }
     let snapshot = catalog.snapshot();
-    repositories.observe(active.iter(), &snapshot);
+    let Some(cache) = cache.as_mut() else {
+        return;
+    };
+    let cache = cache.bypass_change_detection();
+    let mut paths = Vec::new();
+    let mut unique = HashSet::new();
+    for session in &snapshot.sessions {
+        if !session.cwd.is_empty() && unique.insert(&session.cwd) {
+            paths.push(PathBuf::from(&session.cwd));
+        }
+    }
+    for owner in &active {
+        cache
+            .store
+            .observe_active_paths(owner, paths.iter().cloned());
+    }
 }
 
 fn cleanup_inactive_views(

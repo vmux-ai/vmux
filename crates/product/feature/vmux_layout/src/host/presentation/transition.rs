@@ -4,7 +4,6 @@ use std::time::{Duration, Instant};
 use bevy::ecs::entity::EntityHashSet;
 use bevy::ecs::system::SystemParam;
 use bevy::prelude::*;
-use vmux_ecs::Active;
 pub use vmux_ecs::layout::tab::{Layer, LayerOps, Retiring};
 
 use crate::page_context::PendingWorkspaceSelection;
@@ -15,13 +14,13 @@ use crate::worktree::TabWorktreeReady;
 pub struct Transition {
     pub outgoing: Entity,
     pub retire: Vec<Entity>,
-    pub(super) reset_tab: Option<Entity>,
-    pub(super) timeout: TimeoutDisposition,
+    pub(crate) reset_tab: Option<Entity>,
+    pub(crate) timeout: TimeoutDisposition,
     pub(super) deadline: Instant,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(super) enum TimeoutDisposition {
+pub(crate) enum TimeoutDisposition {
     Rollback,
     Commit,
 }
@@ -138,109 +137,6 @@ pub(super) struct Retired;
 #[derive(Component)]
 #[component(storage = "SparseSet")]
 pub(crate) struct TransitionRollback;
-
-#[derive(SystemParam)]
-pub struct Projection<'w, 's> {
-    transitions: Query<'w, 's, (Entity, &'static Transition, Has<Active>)>,
-    retiring: Query<'w, 's, (), With<Retiring>>,
-}
-
-impl Projection<'_, '_> {
-    pub fn is_retiring(&self, entity: Entity) -> bool {
-        self.retiring.contains(entity)
-    }
-
-    pub fn outgoing(&self, incoming: Entity) -> Option<Entity> {
-        self.transitions
-            .get(incoming)
-            .ok()
-            .map(|(_, transition, _)| transition.outgoing)
-    }
-
-    pub(crate) fn cancelable(&self, incoming: Entity) -> bool {
-        self.transitions
-            .get(incoming)
-            .is_ok_and(|(_, transition, _)| {
-                transition.retire.is_empty()
-                    && transition.reset_tab.is_none()
-                    && transition.timeout == TimeoutDisposition::Rollback
-            })
-    }
-
-    pub fn visible(&self, selected: Entity, candidate: Entity) -> bool {
-        if selected == candidate {
-            return true;
-        }
-        let mut current = selected;
-        let mut visited = Vec::new();
-        for _ in 0..32 {
-            if visited.contains(&current) {
-                return false;
-            }
-            visited.push(current);
-            let Some(outgoing) = self.outgoing(current) else {
-                return false;
-            };
-            if outgoing == candidate {
-                return true;
-            }
-            current = outgoing;
-        }
-        false
-    }
-
-    pub fn retained(&self, selected: Entity) -> Option<Entity> {
-        let mut current = selected;
-        let mut retained = None;
-        let mut visited = Vec::new();
-        for _ in 0..32 {
-            if visited.contains(&current) {
-                break;
-            }
-            visited.push(current);
-            let Some(outgoing) = self.outgoing(current) else {
-                break;
-            };
-            retained = Some(outgoing);
-            current = outgoing;
-        }
-        retained
-    }
-
-    pub fn retaining(&self, candidate: Entity) -> Option<(Entity, Transition)> {
-        for (incoming, transition, active) in &self.transitions {
-            if !active || incoming == candidate || !self.visible(incoming, candidate) {
-                continue;
-            }
-            return Some((incoming, transition.clone()));
-        }
-        None
-    }
-
-    pub(super) fn cancelable_path(
-        &self,
-        selected: Entity,
-        retained: Entity,
-    ) -> Option<Vec<Entity>> {
-        let mut current = selected;
-        let mut owners = Vec::new();
-        for _ in 0..32 {
-            if current == retained {
-                return Some(owners);
-            }
-            let (_, transition, _) = self.transitions.get(current).ok()?;
-            let cancelable = transition.retire.is_empty()
-                && transition.reset_tab.is_none()
-                && transition.timeout == TimeoutDisposition::Rollback;
-            if !cancelable || owners.contains(&current) {
-                return None;
-            }
-            owners.push(current);
-            current = transition.outgoing;
-        }
-        None
-    }
-}
 
 #[cfg(test)]
 mod tests {

@@ -46,11 +46,19 @@ impl LeafStackReplacer<'_, '_> {
         closer: &StackCloser,
         commands: &mut Commands,
     ) {
-        let visible = closer
-            .presentation
-            .retained(target.stack)
-            .unwrap_or(target.stack);
-        let pending = closer.transitions.get(target.stack).ok();
+        let mut visible = target.stack;
+        let mut visited = Vec::new();
+        for _ in 0..32 {
+            if visited.contains(&visible) {
+                break;
+            }
+            visited.push(visible);
+            let Ok((_, step, _)) = closer.transitions.get(visible) else {
+                break;
+            };
+            visible = step.outgoing;
+        }
+        let pending = closer.transitions.get(target.stack).ok().map(|(_, t, _)| t);
         commands.entity(target.stack).insert(Retiring);
         commands
             .entity(target.tab)

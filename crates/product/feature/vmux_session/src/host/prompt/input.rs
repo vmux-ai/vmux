@@ -69,13 +69,9 @@ fn recover(
     }
 }
 
-fn restore(
-    targets: SessionViews,
-    drafts: Query<&RecoveredDraft>,
-    views: Query<Entity, With<SessionView>>,
-    mut editor: ComposerEditor,
-) {
-    for view in &views {
+fn restore(targets: SessionViews, drafts: Query<&RecoveredDraft>, mut editor: ComposerEditor) {
+    let views: Vec<Entity> = editor.views.iter().collect();
+    for view in views {
         let Some(session) = targets.session(view) else {
             continue;
         };
@@ -273,7 +269,6 @@ fn cancel(
 fn escape(
     trigger: On<vmux_ecs::UiEvent<ChatEscape>>,
     targets: SessionViews,
-    views: Query<(), With<SessionView>>,
     mut sessions: Query<(
         &mut RunState,
         &SessionId,
@@ -324,7 +319,7 @@ fn escape(
             },
         )));
     }
-    if !views.contains(webview) {
+    if !editor.views.contains(webview) {
         return;
     }
     let has_draft = editor

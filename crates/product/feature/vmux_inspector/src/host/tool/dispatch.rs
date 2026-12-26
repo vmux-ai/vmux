@@ -1,11 +1,8 @@
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
-use bevy_ecs::system::SystemParam;
 use serde::Deserialize;
 use vmux_api::inspect::{TraceBoundary, TraceQuery, WorldInspectQuery};
-use vmux_api::protocol::{
-    AgentPayload, AgentQueryResult, AgentRequest, AgentRequestId, ClientMessage,
-};
+use vmux_api::protocol::{AgentPayload, AgentQueryResult, AgentRequest, ClientMessage};
 use vmux_ecs::ToolCallSet;
 use vmux_ecs::service::ServiceRequest;
 use vmux_inspect::{
@@ -161,24 +158,6 @@ struct AgentInspectTrace {
     limit: u32,
 }
 
-#[derive(SystemParam)]
-struct ToolReplyClaimer<'w, 's> {
-    seq: ResMut<'w, InspectCorrelationSeq>,
-    commands: Commands<'w, 's>,
-}
-
-impl ToolReplyClaimer<'_, '_> {
-    fn claim(&mut self, request_id: AgentRequestId) -> u64 {
-        self.seq.0 = self.seq.0.wrapping_add(1);
-        let correlation_id = self.seq.0;
-        self.commands.spawn(PendingToolReply {
-            correlation_id,
-            request_id,
-        });
-        correlation_id
-    }
-}
-
 fn runtimes(mut commands: Commands, calls: Query<Entity, AddedTool<InspectRuntimesTool>>) {
     for entity in &calls {
         commands
@@ -290,33 +269,51 @@ fn trace(
 
 fn route_runtimes_query(
     mut requests: MessageReader<ToolQueryMessage<AgentInspectRuntimes>>,
-    mut claimer: ToolReplyClaimer,
+    mut seq: ResMut<InspectCorrelationSeq>,
+    mut commands: Commands,
     mut runtimes: MessageWriter<InspectRuntimesRequest>,
 ) {
     for request in requests.read() {
-        let correlation_id = claimer.claim(request.request_id);
+        seq.0 = seq.0.wrapping_add(1);
+        let correlation_id = seq.0;
+        commands.spawn(PendingToolReply {
+            correlation_id,
+            request_id: request.request_id,
+        });
         runtimes.write(InspectRuntimesRequest { correlation_id });
     }
 }
 
 fn route_graph_query(
     mut requests: MessageReader<ToolQueryMessage<AgentInspectGraph>>,
-    mut claimer: ToolReplyClaimer,
+    mut seq: ResMut<InspectCorrelationSeq>,
+    mut commands: Commands,
     mut graphs: MessageWriter<InspectGraphRequest>,
 ) {
     for request in requests.read() {
-        let correlation_id = claimer.claim(request.request_id);
+        seq.0 = seq.0.wrapping_add(1);
+        let correlation_id = seq.0;
+        commands.spawn(PendingToolReply {
+            correlation_id,
+            request_id: request.request_id,
+        });
         graphs.write(InspectGraphRequest { correlation_id });
     }
 }
 
 fn route_world_query(
     mut requests: MessageReader<ToolQueryMessage<AgentInspectWorld>>,
-    mut claimer: ToolReplyClaimer,
+    mut seq: ResMut<InspectCorrelationSeq>,
+    mut commands: Commands,
     mut worlds: MessageWriter<InspectWorldRequest>,
 ) {
     for request in requests.read() {
-        let correlation_id = claimer.claim(request.request_id);
+        seq.0 = seq.0.wrapping_add(1);
+        let correlation_id = seq.0;
+        commands.spawn(PendingToolReply {
+            correlation_id,
+            request_id: request.request_id,
+        });
         worlds.write(InspectWorldRequest {
             correlation_id,
             query: WorldInspectQuery {
@@ -332,20 +329,31 @@ fn route_world_query(
 
 fn route_entity_query(
     mut requests: MessageReader<ToolQueryMessage<AgentInspectEntity>>,
-    mut claimer: ToolReplyClaimer,
+    mut seq: ResMut<InspectCorrelationSeq>,
+    mut commands: Commands,
     mut entities: MessageWriter<InspectEntityRequest>,
     mut resources: MessageWriter<InspectResourceRequest>,
     mut service_requests: MessageWriter<ServiceRequest>,
 ) {
     for request in requests.read() {
         if let Some(entity) = request.payload.entity {
-            let correlation_id = claimer.claim(request.request_id);
+            seq.0 = seq.0.wrapping_add(1);
+            let correlation_id = seq.0;
+            commands.spawn(PendingToolReply {
+                correlation_id,
+                request_id: request.request_id,
+            });
             entities.write(InspectEntityRequest {
                 correlation_id,
                 entity,
             });
         } else if let Some(name) = &request.payload.resource {
-            let correlation_id = claimer.claim(request.request_id);
+            seq.0 = seq.0.wrapping_add(1);
+            let correlation_id = seq.0;
+            commands.spawn(PendingToolReply {
+                correlation_id,
+                request_id: request.request_id,
+            });
             resources.write(InspectResourceRequest {
                 correlation_id,
                 name: name.clone(),
@@ -363,12 +371,18 @@ fn route_entity_query(
 
 fn route_snapshot_query(
     mut requests: MessageReader<ToolQueryMessage<AgentInspectSnapshot>>,
-    mut claimer: ToolReplyClaimer,
+    mut seq: ResMut<InspectCorrelationSeq>,
+    mut commands: Commands,
     mut captures: MessageWriter<InspectSnapshotCaptureRequest>,
     mut lists: MessageWriter<InspectSnapshotsListRequest>,
 ) {
     for request in requests.read() {
-        let correlation_id = claimer.claim(request.request_id);
+        seq.0 = seq.0.wrapping_add(1);
+        let correlation_id = seq.0;
+        commands.spawn(PendingToolReply {
+            correlation_id,
+            request_id: request.request_id,
+        });
         if request.payload.capture {
             captures.write(InspectSnapshotCaptureRequest {
                 correlation_id,
@@ -382,11 +396,17 @@ fn route_snapshot_query(
 
 fn route_diff_query(
     mut requests: MessageReader<ToolQueryMessage<AgentInspectDiff>>,
-    mut claimer: ToolReplyClaimer,
+    mut seq: ResMut<InspectCorrelationSeq>,
+    mut commands: Commands,
     mut diffs: MessageWriter<InspectDiffPrepareRequest>,
 ) {
     for request in requests.read() {
-        let correlation_id = claimer.claim(request.request_id);
+        seq.0 = seq.0.wrapping_add(1);
+        let correlation_id = seq.0;
+        commands.spawn(PendingToolReply {
+            correlation_id,
+            request_id: request.request_id,
+        });
         diffs.write(InspectDiffPrepareRequest {
             correlation_id,
             before_id: request.payload.before.clone(),
@@ -398,7 +418,8 @@ fn route_diff_query(
 
 fn route_trace_query(
     mut requests: MessageReader<ToolQueryMessage<AgentInspectTrace>>,
-    mut claimer: ToolReplyClaimer,
+    mut seq: ResMut<InspectCorrelationSeq>,
+    mut commands: Commands,
     mut trace_controls: MessageWriter<InspectTraceControlRequest>,
     mut trace_queries: MessageWriter<InspectTraceQueryRequest>,
 ) {
@@ -422,7 +443,12 @@ fn route_trace_query(
             }
             _ => None,
         });
-        let correlation_id = claimer.claim(request.request_id);
+        seq.0 = seq.0.wrapping_add(1);
+        let correlation_id = seq.0;
+        commands.spawn(PendingToolReply {
+            correlation_id,
+            request_id: request.request_id,
+        });
         trace_queries.write(InspectTraceQueryRequest {
             correlation_id,
             query: TraceQuery {

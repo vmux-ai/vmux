@@ -37,11 +37,7 @@ struct ResumePending;
 #[derive(Component)]
 struct ResumeMore(String, usize);
 
-fn query(
-    trigger: On<CommandBarQueryChanged>,
-    mut states: Query<&mut ResumeState>,
-    mut results: ResumeResults,
-) {
+fn query(trigger: On<CommandBarQueryChanged>, mut results: ResumeResults) {
     let event = trigger.event();
     results.clear(event.target);
     let Some(ResumeQuery(filter)) = ResumeQuery::try_from(event.query.as_str())
@@ -54,18 +50,24 @@ fn query(
             .remove::<ResumeState>();
         return;
     };
-    if let Ok(mut state) = states.get_mut(event.target) {
+    if let Ok(mut state) = results.states.get_mut(event.target) {
         if state.filter != filter {
             state.visible.clear();
         }
         state.filter = filter.to_string();
-        results.spawn(event.target, &state.sessions, &state.filter, &state.visible);
-        if state.loading {
-            results.pending(event.target, state.sessions.len() as i32);
+        let sessions = state.sessions.clone();
+        let filter_owned = state.filter.clone();
+        let visible = state.visible.clone();
+        let loading = state.loading;
+        let len = sessions.len() as i32;
+        results.spawn(event.target, &sessions, &filter_owned, &visible);
+        if loading {
+            results.pending(event.target, len);
         }
         return;
     }
-    let request_id = states
+    let request_id = results
+        .states
         .get(event.target)
         .map(|state| state.request_id.wrapping_add(1).max(1))
         .unwrap_or(1);
@@ -91,7 +93,6 @@ fn query(
 
 fn receive(
     trigger: On<UiStateWrite<vmux_api::command_bar::CommandBarUiState>>,
-    mut states: Query<&mut ResumeState>,
     mut results: ResumeResults,
 ) {
     let Some(response) =
@@ -102,7 +103,7 @@ fn receive(
         return;
     };
     let target = trigger.event().webview;
-    let Ok(mut state) = states.get_mut(target) else {
+    let Ok(mut state) = results.states.get_mut(target) else {
         return;
     };
     if response.request_id != state.request_id
@@ -117,20 +118,28 @@ fn receive(
         state.sessions.extend(response.sessions.clone());
     }
     state.total = response.total;
-    results.clear(target);
-    results.spawn(target, &state.sessions, &state.filter, &state.visible);
+    let sessions = state.sessions.clone();
+    let filter = state.filter.clone();
+    let visible = state.visible.clone();
     let loaded = state.sessions.len() as u32;
-    if loaded >= state.total {
+    let request_id = state.request_id;
+    let done = loaded >= state.total;
+    if done {
         state.loading = false;
+    } else {
+        state.offset = loaded;
+        state.loading = true;
+    }
+    results.clear(target);
+    results.spawn(target, &sessions, &filter, &visible);
+    if done {
         return;
     }
-    state.offset = loaded;
-    state.loading = true;
     results.pending(target, loaded as i32);
     results.commands.trigger(vmux_ecs::UiEvent {
         page: target,
         payload: ResumeListRequest {
-            request_id: state.request_id,
+            request_id,
             query: String::new(),
             offset: loaded,
         },
@@ -141,31 +150,27 @@ fn activate(
     trigger: On<CommandBarContributionActivated>,
     contributions: Query<&ResumeContribution>,
     more: Query<&ResumeMore>,
-    mut states: Query<&mut ResumeState>,
     mut results: ResumeResults,
-    mut commands: Commands,
 ) {
     let event = trigger.event();
     if let Ok(more) = more.get(event.target) {
-        let Ok(mut state) = states.get_mut(event.webview) else {
+        let Ok(mut state) = results.states.get_mut(event.webview) else {
             return;
         };
         let count = state.visible.entry(more.0.clone()).or_insert(more.1);
         *count = count.saturating_add(5);
+        let sessions = state.sessions.clone();
+        let filter = state.filter.clone();
+        let visible = state.visible.clone();
         results.clear(event.webview);
-        results.spawn(
-            event.webview,
-            &state.sessions,
-            &state.filter,
-            &state.visible,
-        );
+        results.spawn(event.webview, &sessions, &filter, &visible);
         return;
     }
     let Ok(contribution) = contributions.get(event.target) else {
         return;
     };
     let session = &contribution.0;
-    commands.trigger(vmux_ecs::UiEvent {
+    results.commands.trigger(vmux_ecs::UiEvent {
         page: event.webview,
         payload: ResumeSession {
             kind: session.kind.clone(),
@@ -178,6 +183,7 @@ fn activate(
 
 #[derive(SystemParam)]
 struct ResumeResults<'w, 's> {
+    states: Query<'w, 's, &'static mut ResumeState>,
     existing: Query<
         'w,
         's,

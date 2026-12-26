@@ -3,13 +3,14 @@ use bevy::{
     prelude::*,
     window::{CursorIcon, Window},
 };
+use bevy_cef::prelude::HostWindow;
 use command::CommandResizePlugin;
 use moonshine_save::prelude::*;
 use pointer::PointerResizePlugin;
 use vmux_ecs::store::WorkspaceStoredPlugin;
 use vmux_flex::prelude::*;
 
-use super::{OverlayInput, Pane, PaneSplit, PaneSplitDirection, ResizeRequest};
+use super::{Pane, PaneSplit, PaneSplitDirection, ResizeRequest};
 use crate::settings::LayoutSettings;
 
 mod command;
@@ -120,13 +121,34 @@ fn publish_masks(
     spaces: Query<(), (With<crate::space::Space>, With<vmux_ecs::Active>)>,
     hierarchy: crate::window::WindowHierarchy,
     panes: crate::Hierarchy,
-    overlays: OverlayInput,
+    overlays: Query<
+        (
+            Option<&HostWindow>,
+            Option<&Node>,
+            Option<&Visibility>,
+            Has<vmux_ecs::KeyboardOwner>,
+            Has<vmux_ecs::OverlayShownInline>,
+        ),
+        With<vmux_ecs::WindowOverlay>,
+    >,
     splits: Query<(Entity, &PaneSplit, &Children), With<Pane>>,
     layouts: Query<&ComputedNode>,
 ) {
     for (window, native, mut masks) in &mut windows {
         masks.0.clear();
-        if !native.visible || !native.focused || overlays.owns(window) {
+        let overlay_owns = overlays
+            .iter()
+            .any(|(owner, node, visibility, keyboard, inline)| {
+                !owner.is_some_and(|owner| owner.0 != window)
+                    && vmux_ecs::OverlayState::resolve(
+                        node.map_or(Display::Flex, |node| node.display),
+                        visibility.copied().unwrap_or_default(),
+                        keyboard,
+                        inline,
+                    )
+                    .owns_input()
+            });
+        if !native.visible || !native.focused || overlay_owns {
             continue;
         }
         for (tab, parent, layer, node, visibility) in &tabs {

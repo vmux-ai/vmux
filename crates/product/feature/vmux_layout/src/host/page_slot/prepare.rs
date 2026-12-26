@@ -11,7 +11,7 @@ use crate::hosted_page::{
     SurfaceHandoff, SurfaceHandoffFailed, SurfacePaintReady, SurfacePresentationReady,
     SurfaceTransitionReady,
 };
-use crate::presentation::Projection;
+use crate::presentation::Transition as PresentationTransition;
 
 use super::SlotStep;
 use super::state::{AckKind, Current, SurfaceOpacity, Transition};
@@ -122,7 +122,7 @@ fn prepare(
     >,
     resolver: SlotMetadataResolver,
     hosted: Query<(), With<HostsPage>>,
-    presentation: Projection,
+    transitions: Query<&PresentationTransition>,
     navigations: Query<&PageNavigation>,
     clock: Option<Res<vmux_ecs::time::Clock>>,
     mut commands: Commands,
@@ -139,7 +139,20 @@ fn prepare(
         }) {
             continue;
         }
-        let previous_stack = presentation.retained(stack);
+        let mut current_stack = stack;
+        let mut previous_stack = None;
+        let mut visited = Vec::new();
+        for _ in 0..32 {
+            if visited.contains(&current_stack) {
+                break;
+            }
+            visited.push(current_stack);
+            let Ok(step) = transitions.get(current_stack) else {
+                break;
+            };
+            previous_stack = Some(step.outgoing);
+            current_stack = step.outgoing;
+        }
         let (current, pending, committed) =
             resolver.resolve(stack, incoming, handoff, previous_stack);
         let mut transition = Transition::new(handoff.navigation, incoming, Duration::from_secs(10));

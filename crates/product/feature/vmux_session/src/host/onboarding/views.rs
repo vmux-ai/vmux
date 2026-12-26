@@ -1,13 +1,23 @@
 use bevy_app::{App, Plugin, PostUpdate, Update};
 use bevy_ecs::prelude::*;
+use bevy_ecs::schedule::ApplyDeferred;
+use vmux_api::BuiltinIcon;
+use vmux_api::address::{AddressIntent, AddressOption, PageAddress, PageAddressPublish};
+use vmux_ecs::page::{HostsPage, PrewarmedPage};
 pub use vmux_ecs::session::surface::{SetupTarget, SetupView};
-use vmux_ecs::{PageOpenTarget, UiStateWriter};
+use vmux_ecs::{
+    EntityTarget, EntityTargetOps, PageMetadata, PageOpenRequest, PageOpenTarget, ProcessAnchor,
+    UiEvent, UiStateWrite, UiStateWriter,
+};
+use vmux_ui::i18n::{TranslationValue, translate, translate_with};
 
 use super::OnboardingPhase;
 use super::draft::{Catalog, Draft};
-use crate::RunState;
+use crate::event::{ChatComposerDraft, ChatSnapshot, ChatTranscriptState};
 use crate::host::{ChatSynced, SessionView};
 use crate::onboarding::OnboardingUiState;
+use crate::state::{ChatUiState, ChatUiStatePatch};
+use crate::{AgentId, Route, RunState, Session, SessionId, SetupPending};
 
 pub(super) struct ViewsPlugin;
 
@@ -15,7 +25,14 @@ impl Plugin for ViewsPlugin {
     fn build(&self, app: &mut App) {
         app.add_systems(
             Update,
-            (select_route, sync)
+            (
+                select_route,
+                sync_setup_views,
+                ApplyDeferred,
+                sync_targets,
+                ApplyDeferred,
+                sync_titles,
+            )
                 .chain()
                 .after(vmux_ecs::PageOpenSet::HandleKnownPages),
         )
@@ -33,11 +50,8 @@ struct RouteSelection(String);
 
 fn select_route(
     views: Query<
-        (Entity, &vmux_ecs::PageMetadata, Option<&RouteSelection>),
-        (
-            With<vmux_ecs::page::HostsPage>,
-            Without<vmux_ecs::page::PrewarmedPage>,
-        ),
+        (Entity, &PageMetadata, Option<&RouteSelection>),
+        (With<HostsPage>, Without<PrewarmedPage>),
     >,
     mut state: Query<(&mut Draft, &Catalog)>,
     mut commands: Commands,
@@ -68,98 +82,43 @@ fn select_route(
     }
 }
 
-#[derive(bevy_ecs::system::SystemParam)]
-struct PageOutput<'w, 's> {
-    commands: Commands<'w, 's>,
-    views: Query<'w, 's, Has<SetupView>, With<vmux_ecs::page::HostsPage>>,
-}
-
-impl PageOutput<'_, '_> {
-    fn publish(&mut self, view: Entity, url: &str, label_key: &str, intent_url: String) {
-        self.commands.trigger(vmux_ecs::UiEvent {
-            page: view,
-            payload: vmux_api::address::PageAddressPublish {
-                address: vmux_api::address::PageAddress {
-                    url: url.to_string(),
-                    current: vmux_api::address::AddressOption {
-                        label_key: label_key.to_string(),
-                        icon: Some(vmux_api::BuiltinIcon::MessagesRound),
-                        intent: Some(vmux_api::address::AddressIntent::Navigate {
-                            url: intent_url,
-                        }),
-                        ..Default::default()
-                    },
-                    ..Default::default()
-                },
-            },
-        });
-    }
-
-    fn reset(&mut self, view: Entity) {
-        if self.views.get(view).is_err() {
-            return;
+fn sync_setup_views(
+    views: Query<(Entity, &PageMetadata, Has<SetupView>), With<HostsPage>>,
+    mut commands: Commands,
+) {
+    for (view, metadata, setup) in &views {
+        if Route::parse(&metadata.url) == Some(Route::Setup) {
+            if !setup {
+                commands.entity(view).insert(SetupView);
+            }
+        } else if setup {
+            commands.entity(view).remove::<SetupView>();
         }
-        self.commands.trigger(
-            vmux_ecs::UiStateWrite::<crate::state::ChatUiState>::from_event(
-                view,
-                &crate::state::ChatUiStatePatch {
-                    snapshot: Some(Box::new(crate::event::ChatSnapshot {
-                        setup_pending: true,
-                        status: "preparing".into(),
-                        ..Default::default()
-                    })),
-                    transcript: Some(Box::new(crate::event::ChatTranscriptState::default())),
-                    composer_draft: Some(crate::event::ChatComposerDraft::default()),
-                    ..Default::default()
-                },
-            ),
-        );
     }
 }
 
-fn sync(
+fn sync_targets(
     mut views: Query<
-        (
-            Entity,
-            &mut vmux_ecs::PageMetadata,
-            &ChildOf,
-            Has<SetupView>,
-            Has<SessionView>,
-            Has<vmux_ecs::page::PrewarmedPage>,
-        ),
-        With<vmux_ecs::page::HostsPage>,
+        (Entity, &mut PageMetadata, &ChildOf, Has<SessionView>),
+        (With<HostsPage>, With<SetupView>, Without<PrewarmedPage>),
     >,
-    drafts: Query<(&Draft, &Catalog)>,
+    drafts: Query<&Draft>,
     sessions: Query<
         (
             Entity,
-            &crate::SessionId,
-            Option<&crate::AgentId>,
-            Has<crate::SetupPending>,
+            &SessionId,
+            Option<&AgentId>,
+            Has<SetupPending>,
             Option<&RunState>,
-            Has<vmux_ecs::ProcessAnchor>,
+            Has<ProcessAnchor>,
         ),
-        With<crate::Session>,
+        With<Session>,
     >,
-    targets: Query<(&vmux_ecs::EntityTarget<crate::Session>, Has<SetupTarget>)>,
-    mut output: PageOutput,
+    targets: Query<(&EntityTarget<Session>, Has<SetupTarget>)>,
+    mut commands: Commands,
 ) {
-    let setup_url = crate::Route::Setup.url();
-    let projected = drafts.single().ok();
-    let draft = projected.map(|(draft, _)| draft);
-    let setup_title = projected
-        .filter(|(draft, _)| draft.setup_started)
-        .and_then(|(draft, catalog)| catalog.0.iter().find(|a| a.id == draft.agent_id))
-        .map(|agent| {
-            vmux_ui::i18n::translate_with(
-                "onboarding-setup-agent",
-                &[(
-                    "agent",
-                    vmux_ui::i18n::TranslationValue::String(&agent.name),
-                )],
-            )
-        })
-        .unwrap_or_else(|| vmux_ui::i18n::translate("onboarding-setup"));
+    let setup_url = Route::Setup.url();
+    let draft = drafts.single().ok();
     let desired = draft
         .filter(|d| d.setup_started && !d.session_id.is_empty())
         .and_then(|d| {
@@ -167,80 +126,130 @@ fn sync(
                 .iter()
                 .find(|(_, id, a, ..)| id.0 == d.session_id && a.is_some_and(|a| a.0 == d.agent_id))
         });
-    for (view, mut metadata, parent, setup, session_view, prewarmed) in &mut views {
-        if crate::Route::parse(&metadata.url) != Some(crate::Route::Setup) {
-            if setup {
-                output.commands.entity(view).remove::<SetupView>();
-            }
-            continue;
-        }
-        if !setup {
-            output.commands.entity(view).insert(SetupView);
-        }
-        if prewarmed {
-            continue;
-        }
+    for (view, mut metadata, parent, session_view) in &mut views {
         let stack = parent.parent();
         let bound_target = targets
             .get(stack)
             .ok()
             .filter(|(_, s)| *s)
-            .map(|(t, _)| vmux_ecs::EntityTargetOps(*t).entity());
-        let desired = desired.filter(|(session, ..)| {
-            draft.is_some_and(|d| !d.paused) || (session_view && bound_target == Some(*session))
+            .map(|(t, _)| EntityTargetOps(*t).entity());
+        let desired = desired.filter(|(s, ..)| {
+            draft.is_some_and(|d| !d.paused) || (session_view && bound_target == Some(*s))
         });
-        if let Some((session, id, _, pending, state, attached)) = desired {
-            let bound = bound_target == Some(session);
-            let ready = matches!(
-                state,
-                Some(RunState::Idle | RunState::Streaming | RunState::AwaitingApproval)
-            );
-            if bound && session_view && !pending && attached && ready {
-                metadata.url = crate::Route::Session(id.clone()).url();
-                output.commands.entity(view).remove::<SetupView>();
-                output.commands.entity(stack).remove::<SetupTarget>();
-                output.publish(view, &metadata.url, "sessions-title", metadata.url.clone());
-                continue;
-            }
-            if !bound {
-                output
-                    .commands
-                    .entity(view)
-                    .remove::<(SessionView, ChatSynced)>();
-                output.reset(view);
-                output.commands.entity(stack).insert((
-                    vmux_ecs::EntityTarget::<crate::Session>::new(session),
-                    SetupTarget,
-                ));
-                output.commands.write_message(vmux_ecs::PageOpenRequest {
-                    target: PageOpenTarget::Stack(stack),
-                    url: setup_url.clone(),
-                    request_id: None,
-                });
-            }
-        } else {
-            output
-                .commands
+        let Some((session, id, _, pending, state, attached)) = desired else {
+            commands
                 .entity(stack)
-                .remove::<(vmux_ecs::EntityTarget<crate::Session>, SetupTarget)>();
+                .remove::<(EntityTarget<Session>, SetupTarget)>();
             if session_view {
-                output.commands.entity(view).remove::<SessionView>();
+                commands.entity(view).remove::<SessionView>();
             }
+            continue;
+        };
+        let bound = bound_target == Some(session);
+        let ready = matches!(
+            state,
+            Some(RunState::Idle | RunState::Streaming | RunState::AwaitingApproval)
+        );
+        if bound && session_view && !pending && attached && ready {
+            metadata.url = Route::Session(id.clone()).url();
+            commands.entity(view).remove::<SetupView>();
+            commands.entity(stack).remove::<SetupTarget>();
+            let intent = Some(AddressIntent::Navigate {
+                url: metadata.url.clone(),
+            });
+            let current = AddressOption {
+                label_key: "sessions-title".to_string(),
+                icon: Some(BuiltinIcon::MessagesRound),
+                intent,
+                ..Default::default()
+            };
+            let address = PageAddress {
+                url: metadata.url.clone(),
+                current,
+                ..Default::default()
+            };
+            commands.trigger(UiEvent {
+                page: view,
+                payload: PageAddressPublish { address },
+            });
+        } else if !bound {
+            commands.entity(view).remove::<(SessionView, ChatSynced)>();
+            let snapshot = ChatSnapshot {
+                setup_pending: true,
+                status: "preparing".into(),
+                ..Default::default()
+            };
+            let patch = ChatUiStatePatch {
+                snapshot: Some(Box::new(snapshot)),
+                transcript: Some(Box::new(ChatTranscriptState::default())),
+                composer_draft: Some(ChatComposerDraft::default()),
+                ..Default::default()
+            };
+            commands.trigger(UiStateWrite::<ChatUiState>::from_event(view, &patch));
+            commands
+                .entity(stack)
+                .insert((EntityTarget::<Session>::new(session), SetupTarget));
+            commands.write_message(PageOpenRequest {
+                target: PageOpenTarget::Stack(stack),
+                url: setup_url.clone(),
+                request_id: None,
+            });
         }
+    }
+}
+
+fn sync_titles(
+    mut views: Query<
+        (Entity, &mut PageMetadata, Ref<SetupView>),
+        (With<HostsPage>, Without<PrewarmedPage>),
+    >,
+    drafts: Query<(&Draft, &Catalog)>,
+    mut commands: Commands,
+) {
+    let setup_url = Route::Setup.url();
+    let setup_title = drafts
+        .single()
+        .ok()
+        .filter(|(d, _)| d.setup_started)
+        .and_then(|(d, cat)| cat.0.iter().find(|a| a.id == d.agent_id))
+        .map(|a| {
+            translate_with(
+                "onboarding-setup-agent",
+                &[("agent", TranslationValue::String(&a.name))],
+            )
+        })
+        .unwrap_or_else(|| translate("onboarding-setup"));
+    for (view, mut metadata, setup) in &mut views {
         if metadata.title != setup_title {
             metadata.title.clone_from(&setup_title);
         }
-        if setup && !metadata.is_changed() {
+        if !setup.is_added() && !metadata.is_changed() {
             continue;
         }
-        output.publish(view, &metadata.url, "onboarding-setup", setup_url.clone());
+        let current = AddressOption {
+            label_key: "onboarding-setup".to_string(),
+            icon: Some(BuiltinIcon::MessagesRound),
+            intent: Some(AddressIntent::Navigate {
+                url: setup_url.clone(),
+            }),
+            ..Default::default()
+        };
+        let address = PageAddress {
+            url: metadata.url.clone(),
+            current,
+            ..Default::default()
+        };
+        commands.trigger(UiEvent {
+            page: view,
+            payload: PageAddressPublish { address },
+        });
     }
 }
 
 fn publish_readiness(
     drafts: Query<&Draft>,
-    sessions: Query<(&crate::SessionId, Has<crate::SetupPending>), With<crate::Session>>,
-    pages: Query<(Entity, &vmux_ecs::PageMetadata), With<vmux_ecs::page::HostsPage>>,
+    sessions: Query<(&SessionId, Has<SetupPending>), With<Session>>,
+    pages: Query<(Entity, &PageMetadata), With<HostsPage>>,
     mut writer: UiStateWriter<vmux_api::session::SetupReadinessUiState>,
 ) {
     let Ok(draft) = drafts.single() else {
@@ -267,8 +276,8 @@ fn publish_readiness(
 fn publish(
     state: Query<(&Draft, &Catalog)>,
     views: Query<(Entity, &ChildOf, Has<SessionView>), Or<(With<SetupView>, With<SessionView>)>>,
-    targets: Query<(&vmux_ecs::EntityTarget<crate::Session>, Has<SetupTarget>)>,
-    sessions: Query<&crate::SessionId, With<crate::Session>>,
+    targets: Query<(&EntityTarget<Session>, Has<SetupTarget>)>,
+    sessions: Query<&SessionId, With<Session>>,
     mut writer: UiStateWriter<OnboardingUiState>,
 ) {
     let Ok((draft, catalog)) = state.single() else {
@@ -292,9 +301,7 @@ fn publish(
                 .get(parent.parent())
                 .ok()
                 .and_then(|(target, _)| {
-                    let id = sessions
-                        .get(vmux_ecs::EntityTargetOps(*target).entity())
-                        .ok()?;
+                    let id = sessions.get(EntityTargetOps(*target).entity()).ok()?;
                     (id.0 == draft.session_id).then(|| id.0.clone())
                 })
                 .unwrap_or_default()

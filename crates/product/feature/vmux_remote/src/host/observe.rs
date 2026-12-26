@@ -2,12 +2,13 @@ use super::{RemotePairingInfo, RemotePairingRegistration, RemoteState, RemoteUpd
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
 use bevy_ecs::system::SystemParam;
-use vmux_api::remote::RemotePhase;
+use vmux_api::remote::{Live, RemotePhase};
 use vmux_ecs::service::{
     AccountRelayAssertion, DeviceId, ServiceConnected, ServiceInbound, ServiceRequest,
     SyncAccountRelayCredential, SyncAccountRelayCredentialResult,
 };
 use vmux_ecs::{Active, JobWake, Ready};
+use vmux_flag::flag::Decision;
 
 pub(super) struct RemoteObservePlugin;
 
@@ -34,13 +35,9 @@ struct PublishedAssertion {
 }
 
 #[derive(SystemParam)]
-pub(super) struct AccountRelayAccess<'w, 's> {
-    roots: Query<
-        'w,
-        's,
-        (Entity, Option<&'static vmux_ecs::account::RelayAssertion>),
-        (With<vmux_ecs::account::Root>, With<Active>, With<Ready>),
-    >,
+pub(super) struct LiveAccountAccess<'w, 's> {
+    decision: Query<'w, 's, &'static Decision<bool>, With<Live>>,
+    roots: Query<'w, 's, Entity, (With<vmux_ecs::account::Root>, With<Active>, With<Ready>)>,
     accounts: Query<
         'w,
         's,
@@ -52,9 +49,13 @@ pub(super) struct AccountRelayAccess<'w, 's> {
     >,
 }
 
-impl AccountRelayAccess<'_, '_> {
+impl LiveAccountAccess<'_, '_> {
+    pub(super) fn flag_enabled(&self) -> bool {
+        self.decision.single().is_ok_and(|decision| decision.value)
+    }
+
     pub(super) fn signed_in(&self) -> bool {
-        let Ok((root, _)) = self.roots.single() else {
+        let Ok(root) = self.roots.single() else {
             return false;
         };
         self.accounts.iter().any(|(owner, binding)| {
@@ -66,22 +67,14 @@ impl AccountRelayAccess<'_, '_> {
         })
     }
 
-    fn assertion(&self) -> Option<&vmux_ecs::account::RelayAssertion> {
-        if !self.signed_in() {
-            return None;
-        }
-        let (_, assertion) = self.roots.single().ok()?;
-        assertion
-    }
-
-    pub(super) fn observation_known(observation: Option<&ServiceObservation>) -> bool {
-        observation.is_some_and(|observation| !observation.epoch.is_nil())
+    pub(super) fn available(&self) -> bool {
+        self.flag_enabled() && self.signed_in()
     }
 }
 
 #[derive(Component, Default)]
 pub(super) struct ServiceObservation {
-    epoch: uuid::Uuid,
+    pub(super) epoch: uuid::Uuid,
     revision: u64,
 }
 
@@ -101,17 +94,37 @@ fn apply_credential_sync(
 }
 
 fn sync_account_credential(
-    account: AccountRelayAccess,
+    roots: Query<
+        (Entity, Option<&vmux_ecs::account::RelayAssertion>),
+        (With<vmux_ecs::account::Root>, With<Active>, With<Ready>),
+    >,
+    accounts: Query<
+        (&ChildOf, Option<&vmux_ecs::account::Binding>),
+        With<vmux_ecs::account::Account>,
+    >,
     mut runtimes: Query<(Entity, Option<&mut PublishedAssertion>), With<RemoteState>>,
     mut requests: MessageWriter<SyncAccountRelayCredential>,
     wake: Option<Res<JobWake>>,
     mut commands: Commands,
 ) {
-    let root_ready = account.roots.single().is_ok();
-    let desired = account.assertion().map(|assertion| AccountRelayAssertion {
-        device_id: DeviceId::new(assertion.device_id.to_string()),
-        assertion: assertion.compact.clone(),
+    let root_entry = roots.single().ok();
+    let root_ready = root_entry.is_some();
+    let signed_in = root_entry.is_some_and(|(root, _)| {
+        accounts.iter().any(|(owner, binding)| {
+            owner.parent() == root
+                && binding.is_some_and(|binding| {
+                    let state = vmux_ecs::account::BindingState::from(binding);
+                    state.linked && state.valid
+                })
+        })
     });
+    let desired = signed_in
+        .then(|| root_entry.and_then(|(_, assertion)| assertion))
+        .flatten()
+        .map(|assertion| AccountRelayAssertion {
+            device_id: DeviceId::new(assertion.device_id.to_string()),
+            assertion: assertion.compact.clone(),
+        });
     let mut wrote = false;
     for (entity, published) in &mut runtimes {
         let changed = match &published {

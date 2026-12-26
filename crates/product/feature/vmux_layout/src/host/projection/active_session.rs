@@ -11,7 +11,8 @@ use crate::event::{
     StackNode, TabBoundary, TabBoundaryState,
 };
 use crate::hosted_page::StackSurface;
-use crate::side_sheet::{SideSheetSections, SideSheetSectionsExpanded};
+use crate::side_sheet::SideSheetSectionsExpanded;
+use crate::space::{Space, SpaceHierarchy};
 use crate::state::LayoutUiState;
 
 use super::{LayoutUiProjectionSet, PaneTreeProjection, ProjectProjection};
@@ -221,7 +222,8 @@ impl TaskProjection<'_, '_> {
 
 #[derive(SystemParam)]
 struct SectionsProjection<'w, 's> {
-    sections: SideSheetSections<'w, 's>,
+    spaces: SpaceHierarchy<'w, 's>,
+    expanded: Query<'w, 's, &'static SideSheetSectionsExpanded, With<Space>>,
     changed: Query<'w, 's, (), Changed<SideSheetSectionsExpanded>>,
     removed: RemovedComponents<'w, 's, SideSheetSectionsExpanded>,
 }
@@ -235,7 +237,12 @@ impl SectionsProjection<'_, '_> {
     }
 
     fn projects_expanded(&self, pane: Entity) -> bool {
-        self.sections.under(pane).projects
+        self.spaces
+            .get(pane)
+            .and_then(|space| self.expanded.get(space).ok())
+            .copied()
+            .unwrap_or_default()
+            .projects
     }
 }
 

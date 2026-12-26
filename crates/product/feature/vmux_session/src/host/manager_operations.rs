@@ -11,11 +11,11 @@ use dispatch::DispatchPlugin;
 use finish::FinishPlugin;
 use intake::IntakePlugin;
 
+use crate::StageId;
 #[cfg(test)]
 use crate::event::{SessionsArchive, SessionsCleanup, SessionsRestoreDeleted, SessionsStageChange};
 #[cfg(test)]
 use crate::{ProviderKind, ProviderSessionId};
-use crate::{Session, StageId};
 
 mod dispatch;
 mod finish;
@@ -66,9 +66,8 @@ pub(super) struct FinishSet;
 pub(super) struct Sequence(pub(super) u32);
 
 #[derive(bevy_ecs::system::SystemParam)]
-pub(super) struct StageReads<'w, 's> {
-    pub(super) current: Query<'w, 's, &'static crate::Stage, With<Session>>,
-    operations: Query<
+pub(super) struct MutationViews<'w, 's> {
+    stages: Query<
         'w,
         's,
         (
@@ -78,66 +77,6 @@ pub(super) struct StageReads<'w, 's> {
             &'static OperationState,
         ),
     >,
-}
-
-impl StageReads<'_, '_> {
-    pub(super) fn requested(&self, target: Entity) -> Option<&StageId> {
-        let mut latest = None;
-        for (owner, operation, order, state) in &self.operations {
-            if owner.entity() != target
-                || !matches!(state, OperationState::Pending | OperationState::Running)
-            {
-                continue;
-            }
-            if latest.is_none_or(|(previous, _)| order.0 > previous) {
-                latest = Some((order.0, &operation.stage));
-            }
-        }
-        latest.map(|(_, stage)| stage)
-    }
-}
-
-#[derive(bevy_ecs::system::SystemParam)]
-pub(super) struct ArchiveIntake<'w, 's> {
-    operations: Query<
-        'w,
-        's,
-        (
-            &'static OperationTarget,
-            &'static ArchiveOperation,
-            &'static vmux_ecs::Order,
-            &'static OperationState,
-        ),
-    >,
-    clock: Option<Res<'w, Clock>>,
-}
-
-impl ArchiveIntake<'_, '_> {
-    pub(super) fn requested(&self, target: Entity) -> Option<bool> {
-        let mut latest = None;
-        for (owner, operation, order, state) in &self.operations {
-            if owner.entity() != target
-                || !matches!(state, OperationState::Pending | OperationState::Running)
-            {
-                continue;
-            }
-            if latest.is_none_or(|(previous, _)| order.0 > previous) {
-                latest = Some((order.0, operation.archived));
-            }
-        }
-        latest.map(|(_, archived)| archived)
-    }
-
-    pub(super) fn now(&self) -> Instant {
-        self.clock
-            .as_deref()
-            .map_or_else(Instant::now, |clock| clock.now())
-    }
-}
-
-#[derive(bevy_ecs::system::SystemParam)]
-pub(super) struct MutationViews<'w, 's> {
-    stages: StageReads<'w, 's>,
     archives: Query<
         'w,
         's,
@@ -164,7 +103,18 @@ pub(super) struct MutationViews<'w, 's> {
 
 impl MutationViews<'_, '_> {
     pub(super) fn stage(&self, target: Entity) -> Option<&StageId> {
-        self.stages.requested(target)
+        let mut latest = None;
+        for (owner, operation, order, state) in &self.stages {
+            if owner.entity() != target
+                || !matches!(state, OperationState::Pending | OperationState::Running)
+            {
+                continue;
+            }
+            if latest.is_none_or(|(previous, _)| order.0 > previous) {
+                latest = Some((order.0, &operation.stage));
+            }
+        }
+        latest.map(|(_, stage)| stage)
     }
     pub(super) fn archive(&self, target: Entity) -> Option<&ArchiveOperation> {
         let mut latest = None;
