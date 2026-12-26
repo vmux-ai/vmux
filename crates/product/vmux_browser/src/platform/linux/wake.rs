@@ -17,13 +17,16 @@ impl Plugin for WakePlatformPlugin {
     fn build(&self, app: &mut App) {
         let env = LinuxCefEnvironment::from(LinuxEnvProbe);
         let policy = LinuxPresentationPolicy::from(&env);
-        app.insert_resource(LinuxPresentationState(policy))
-            .init_resource::<LinuxWakeState>()
+        app.init_resource::<LinuxWakeState>()
             .add_systems(Last, sync_policy.before(crate::input::PointerSendSet));
+        app.world_mut().spawn((
+            Name::new("Linux presentation"),
+            LinuxPresentationState(policy),
+        ));
     }
 }
 
-#[derive(Resource, Clone, Copy, Debug)]
+#[derive(Component, Clone, Copy, Debug)]
 struct LinuxPresentationState(LinuxPresentationPolicy);
 
 #[derive(Resource, Default, Clone, Copy, Debug)]
@@ -32,7 +35,7 @@ struct LinuxWakeState {
 }
 
 fn sync_policy(
-    presentation: Res<LinuxPresentationState>,
+    presentation: Single<&LinuxPresentationState>,
     focused_window: vmux_layout::window::FocusedWindow,
     pending_replies: Query<(), With<CefResponseHandle>>,
     interactions: RecentInteractions,

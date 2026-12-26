@@ -5,7 +5,7 @@ use bevy_ecs::reflect::{AppTypeRegistry, ReflectComponent};
 use vmux_api::inspect::{ComponentValueRow, EntityDetail, RelationshipLink, ResourceDetail};
 
 use crate::graph::SourcePath;
-use crate::redaction::{RedactedType, RedactedTypePlaceholder, RedactionRegistry};
+use crate::redaction::{RedactedType, RedactedTypePlaceholder, RedactionConfig};
 use crate::reflect::ReflectedJson;
 use crate::{
     InspectProbeSet, InspectProbeUpdateSet, InspectProjection, InspectSubscription, InspectWatchers,
@@ -86,7 +86,9 @@ impl Command for EntityDetailProbe {
             return;
         }
         let redaction = world
-            .get_resource::<RedactionRegistry>()
+            .query::<&RedactionConfig>()
+            .iter(world)
+            .next()
             .cloned()
             .unwrap_or_default();
         let mut entity_targets: Vec<(Option<u64>, Option<Entity>, u64)> = Vec::new();
@@ -151,7 +153,9 @@ impl Command for ResourceDetailProbe {
             return;
         }
         let redaction = world
-            .get_resource::<RedactionRegistry>()
+            .query::<&RedactionConfig>()
+            .iter(world)
+            .next()
             .cloned()
             .unwrap_or_default();
         let mut resource_targets: Vec<(Option<u64>, Option<Entity>, String)> = Vec::new();
@@ -187,7 +191,7 @@ impl Command for ResourceDetailProbe {
 
 struct EntityDetailRead {
     entity: Entity,
-    redaction: RedactionRegistry,
+    redaction: RedactionConfig,
 }
 
 impl Command for EntityDetailRead {
@@ -267,7 +271,7 @@ impl Command for EntityDetailRead {
 
 struct ResourceDetailRead {
     resource_name: String,
-    redaction: RedactionRegistry,
+    redaction: RedactionConfig,
 }
 
 impl Command for ResourceDetailRead {
@@ -317,7 +321,7 @@ impl Command for ResourceDetailRead {
 struct ReflectedValueRead {
     entity: Entity,
     comp_id: bevy_ecs::component::ComponentId,
-    redaction: RedactionRegistry,
+    redaction: RedactionConfig,
 }
 
 impl Command for ReflectedValueRead {
@@ -332,7 +336,7 @@ impl Command for ReflectedValueRead {
         };
         let full_name = info.name().to_string();
         if bool::from(RedactedType {
-            registry: &self.redaction,
+            config: &self.redaction,
             type_id: info.type_id(),
             type_name: &full_name,
         }) {

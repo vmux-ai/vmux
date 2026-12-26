@@ -11,7 +11,7 @@ use store::{
     PinSnapshotCommand,
 };
 
-use crate::redaction::RedactionRegistry;
+use crate::redaction::RedactionConfig;
 use crate::{
     InspectProbeSet, InspectProbeUpdateSet, InspectProjection, InspectSubscription, InspectWatchers,
 };
@@ -137,7 +137,9 @@ fn apply(world: &mut World) {
     }
 
     let redaction = world
-        .get_resource::<RedactionRegistry>()
+        .query::<&RedactionConfig>()
+        .iter(world)
+        .next()
         .cloned()
         .unwrap_or_default();
 
@@ -197,7 +199,9 @@ fn prepare_diffs(world: &mut World) {
         return;
     }
     let redaction = world
-        .get_resource::<RedactionRegistry>()
+        .query::<&RedactionConfig>()
+        .iter(world)
+        .next()
         .cloned()
         .unwrap_or_default();
     for req in diffs {

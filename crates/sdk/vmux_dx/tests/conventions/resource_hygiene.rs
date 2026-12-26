@@ -10,10 +10,6 @@ use syn::{
 use super::{Workspace, cfg_test, test_source, walk};
 
 const ALLOWLIST: &[(&str, &str)] = &[
-    (
-        "crates/product/vmux_browser/src/platform/macos/page_discovery.rs",
-        "OpenScratch",
-    ),
     ("crates/sdk/vmux_flex/src/tree.rs", "FlexTree"),
     ("crates/sdk/vmux_test/src/ui_recorder.rs", "RecordedUiState"),
     ("crates/sdk/vmux_tui_dom/src/render.rs", "TuiNodeIndex"),

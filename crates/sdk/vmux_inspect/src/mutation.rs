@@ -16,7 +16,7 @@ use crate::mutate_value::{
     InspectRollbackMutationRequest, InspectRollbackMutationResponse, MutationAudit, MutationPolicy,
     MutationRollbackEntry, RecordMutationCommand,
 };
-use crate::redaction::{RedactedType, RedactionRegistry};
+use crate::redaction::{RedactedType, RedactionConfig};
 use crate::reflect::ReflectedJson;
 use crate::snapshot::{InspectSnapshotCaptureRequest, InspectSnapshotCaptured, SnapshotApplySet};
 
@@ -294,7 +294,9 @@ impl Command for ApplyReflectedMutation {
         let entity = Entity::try_from_bits(req.entity)
             .ok_or_else(|| format!("invalid entity bits: {}", req.entity))?;
         let redaction = world
-            .get_resource::<RedactionRegistry>()
+            .query::<&RedactionConfig>()
+            .iter(world)
+            .next()
             .cloned()
             .unwrap_or_default();
         let registry = world
@@ -307,7 +309,7 @@ impl Command for ApplyReflectedMutation {
         };
         let (type_id, full_name, short_name) = resolve.apply(world)?;
         if bool::from(RedactedType {
-            registry: &redaction,
+            config: &redaction,
             type_id: Some(type_id),
             type_name: &full_name,
         }) {

@@ -1,8 +1,6 @@
 crates/product/app/vmux_desktop/src/permission.rs::MediaPermissionStore|resource_store
 crates/product/feature/vmux_editor/src/host/editing/execution.rs::ClipboardHandle|resource_handle
-crates/product/vmux_browser/src/platform/macos/simulator_frame.rs::SimulatorFramePool|resource_pool
 crates/sdk/vmux_feature/src/registry.rs::Registry|resource_registry
 crates/sdk/vmux_feature/src/settings.rs::SettingsRegistry|resource_registry
 crates/sdk/vmux_flag/src/sync.rs::FlagOverrideStore|resource_store
-crates/sdk/vmux_inspect/src/redaction.rs::RedactionRegistry|resource_registry
 crates/sdk/vmux_window/src/persistence.rs::WindowStateStore|resource_store

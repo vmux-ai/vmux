@@ -14,7 +14,7 @@ use vmux_api::inspect::{
 };
 
 use crate::detail::TypeName;
-use crate::redaction::{RedactedType, RedactionRegistry};
+use crate::redaction::{RedactedType, RedactionConfig};
 use crate::{
     InspectProbeSet, InspectProbeUpdateSet, InspectProjection, InspectSubscription, InspectWatchers,
 };
@@ -78,7 +78,9 @@ impl Command for WorldProbe {
             return;
         }
         let redaction = world
-            .get_resource::<RedactionRegistry>()
+            .query::<&RedactionConfig>()
+            .iter(world)
+            .next()
             .cloned()
             .unwrap_or_default();
         for req in reqs {
@@ -107,7 +109,7 @@ impl Command for WorldProbe {
 
 struct ReadWorldPage {
     query: WorldInspectQuery,
-    redaction: RedactionRegistry,
+    redaction: RedactionConfig,
 }
 
 impl Command for ReadWorldPage {
@@ -363,7 +365,7 @@ impl EntityReader<'_> {
 struct WorldCatalogReader<'a> {
     world: &'a World,
     registry: Option<&'a AppTypeRegistry>,
-    redaction: &'a RedactionRegistry,
+    redaction: &'a RedactionConfig,
 }
 
 impl WorldCatalogReader<'_> {
@@ -418,7 +420,7 @@ impl WorldCatalogReader<'_> {
                 continue;
             }
             let redacted = bool::from(RedactedType {
-                registry: self.redaction,
+                config: self.redaction,
                 type_id: info.type_id(),
                 type_name: &full_name,
             });

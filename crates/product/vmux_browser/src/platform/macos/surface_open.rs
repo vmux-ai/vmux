@@ -110,7 +110,15 @@ struct SurfaceOpenContext<'w, 's> {
         'w,
         's,
         (
-            Query<'w, 's, EntityRef<'static>, Without<bevy::ecs::resource::IsResource>>,
+            Query<
+                'w,
+                's,
+                EntityRef<'static>,
+                (
+                    Without<bevy::ecs::resource::IsResource>,
+                    Without<OpenScratch>,
+                ),
+            >,
             (
                 NonSendMut<'w, WryWebViews>,
                 NonSendMut<'w, PageRenderer>,
@@ -133,7 +141,7 @@ struct SurfaceOpenContext<'w, 's> {
     ticks: bevy::ecs::system::SystemChangeTick,
     time: Res<'w, Time>,
     clock: Res<'w, Clock>,
-    scratch: ResMut<'w, OpenScratch>,
+    scratch: Single<'w, 's, &'static mut OpenScratch>,
     commands: Commands<'w, 's>,
 }
 
@@ -471,7 +479,7 @@ fn retire_released_surfaces(
     mut browsers: NonSendMut<Browsers>,
     clock: Res<Clock>,
     proxy: Option<Res<EventLoopProxyWrapper>>,
-    mut scratch: ResMut<OpenScratch>,
+    mut scratch: Single<&mut OpenScratch>,
     mut commands: Commands,
 ) {
     let released = std::mem::take(&mut scratch.discovery.released);

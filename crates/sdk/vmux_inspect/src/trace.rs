@@ -7,7 +7,7 @@ use vmux_api::inspect::{TraceBoundary, TraceEntry, TracePage, TraceQuery};
 use vmux_ecs::{Operation, UnixMillis};
 
 use crate::detail::TypeName;
-use crate::redaction::{RedactedField, RedactedType, RedactionRegistry};
+use crate::redaction::{RedactedField, RedactedType, RedactionConfig};
 use crate::{InspectProbeSet, InspectProbeUpdateSet, InspectProjection, InspectSubscription};
 
 pub const MAX_TRACE_ENTRIES: usize = 2_048;
@@ -18,8 +18,7 @@ pub struct TraceTapPlugin;
 
 impl Plugin for TraceTapPlugin {
     fn build(&self, app: &mut App) {
-        app.init_resource::<TraceSession>()
-            .init_resource::<TraceRing>()
+        app.init_resource::<TraceRing>()
             .add_message::<TraceRecordRequest>()
             .add_message::<TraceAuditRequest>()
             .add_message::<InspectTraceControlRequest>()
@@ -43,10 +42,30 @@ impl Plugin for TraceTapPlugin {
                     .chain()
                     .in_set(InspectProbeSet::Collect),
             );
+        if app
+            .world_mut()
+            .query::<&TraceSession>()
+            .iter(app.world())
+            .next()
+            .is_none()
+        {
+            app.world_mut()
+                .spawn((Name::new("Inspect trace session"), TraceSession::default()));
+        }
+        if app
+            .world_mut()
+            .query::<&RedactionConfig>()
+            .iter(app.world())
+            .next()
+            .is_none()
+        {
+            app.world_mut()
+                .spawn((Name::new("Inspect redaction"), RedactionConfig::default()));
+        }
     }
 }
 
-#[derive(Resource, Clone, Debug, Default)]
+#[derive(Component, Clone, Debug, Default)]
 pub struct TraceSession {
     pub recording: bool,
     pub next_sequence: u64,
@@ -61,12 +80,12 @@ pub struct TraceRing {
 }
 
 #[derive(SystemParam)]
-struct TraceReader<'w> {
+struct TraceReader<'w, 's> {
     ring: Res<'w, TraceRing>,
-    session: Res<'w, TraceSession>,
+    session: Single<'w, 's, &'static TraceSession>,
 }
 
-impl TraceReader<'_> {
+impl TraceReader<'_, '_> {
     fn query(&self, filter: &TraceQuery) -> TracePage {
         let needle = filter.search.trim().to_ascii_lowercase();
         let limit = filter.effective_limit();
@@ -117,13 +136,13 @@ impl TraceReader<'_> {
 }
 
 #[derive(SystemParam)]
-struct TraceWriter<'w> {
-    session: ResMut<'w, TraceSession>,
+struct TraceWriter<'w, 's> {
+    session: Single<'w, 's, &'static mut TraceSession>,
     ring: ResMut<'w, TraceRing>,
-    redaction: Res<'w, RedactionRegistry>,
+    redaction: Single<'w, 's, &'static RedactionConfig>,
 }
 
-impl TraceWriter<'_> {
+impl TraceWriter<'_, '_> {
     fn estimate_bytes(entry: &TraceEntry) -> u64 {
         (entry.type_name.len()
             + entry.short_name.len()
@@ -153,12 +172,12 @@ impl TraceWriter<'_> {
 
     fn record(&mut self, timestamp_ms: i64, req: &TraceRecordRequest) {
         let type_redacted = bool::from(RedactedType {
-            registry: &self.redaction,
+            config: *self.redaction,
             type_id: None,
             type_name: &req.type_name,
         });
         let field_redacted = bool::from(RedactedField {
-            registry: &self.redaction,
+            config: *self.redaction,
             field_name: &req.summary,
         });
         let redacted = type_redacted || field_redacted;
@@ -230,7 +249,7 @@ pub struct InspectTraceQueryResponse {
 
 fn handle_control(
     mut requests: MessageReader<InspectTraceControlRequest>,
-    mut session: ResMut<TraceSession>,
+    mut session: Single<&mut TraceSession>,
     mut ring: ResMut<TraceRing>,
     mut responses: MessageWriter<InspectTraceControlResponse>,
 ) {

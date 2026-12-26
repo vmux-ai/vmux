@@ -1,7 +1,7 @@
 use std::any::TypeId;
 use std::collections::HashSet;
 
-use bevy_ecs::prelude::Resource;
+use bevy_ecs::prelude::Component;
 
 const SENSITIVE_TYPE_PATTERNS: &[&str] = &[
     "credential",
@@ -53,8 +53,8 @@ const SAFE_FIELD_ALLOWLIST: &[&str] = &[
     "oauth_supported",
 ];
 
-#[derive(Resource, Clone, Debug)]
-pub struct RedactionRegistry {
+#[derive(Component, Clone, Debug)]
+pub struct RedactionConfig {
     pub denied_types: HashSet<TypeId>,
     pub type_patterns: Vec<String>,
     pub field_patterns: Vec<String>,
@@ -64,7 +64,7 @@ pub struct RedactionRegistry {
     pub max_depth: usize,
 }
 
-impl Default for RedactionRegistry {
+impl Default for RedactionConfig {
     fn default() -> Self {
         Self {
             denied_types: HashSet::new(),
@@ -99,7 +99,7 @@ impl From<&str> for RedactedTypePlaceholder {
 
 #[derive(Clone, Copy)]
 pub(crate) struct RedactedType<'a> {
-    pub(crate) registry: &'a RedactionRegistry,
+    pub(crate) config: &'a RedactionConfig,
     pub(crate) type_id: Option<TypeId>,
     pub(crate) type_name: &'a str,
 }
@@ -107,12 +107,12 @@ pub(crate) struct RedactedType<'a> {
 impl From<RedactedType<'_>> for bool {
     fn from(check: RedactedType<'_>) -> Self {
         if let Some(id) = check.type_id
-            && check.registry.denied_types.contains(&id)
+            && check.config.denied_types.contains(&id)
         {
             return true;
         }
         let lower = check.type_name.to_ascii_lowercase();
-        for pattern in &check.registry.type_patterns {
+        for pattern in &check.config.type_patterns {
             if lower.contains(pattern) {
                 return true;
             }
@@ -123,17 +123,17 @@ impl From<RedactedType<'_>> for bool {
 
 #[derive(Clone, Copy)]
 pub(crate) struct RedactedField<'a> {
-    pub(crate) registry: &'a RedactionRegistry,
+    pub(crate) config: &'a RedactionConfig,
     pub(crate) field_name: &'a str,
 }
 
 impl From<RedactedField<'_>> for bool {
     fn from(check: RedactedField<'_>) -> Self {
         let lower = check.field_name.to_ascii_lowercase();
-        if check.registry.safe_fields.contains(&lower) {
+        if check.config.safe_fields.contains(&lower) {
             return false;
         }
-        for pattern in &check.registry.field_patterns {
+        for pattern in &check.config.field_patterns {
             if lower.contains(pattern) {
                 return true;
             }
@@ -144,18 +144,18 @@ impl From<RedactedField<'_>> for bool {
 
 #[derive(Clone, Copy)]
 pub(crate) struct TruncatedText<'a> {
-    pub(crate) registry: &'a RedactionRegistry,
+    pub(crate) config: &'a RedactionConfig,
     pub(crate) value: &'a str,
 }
 
 impl From<TruncatedText<'_>> for String {
     fn from(input: TruncatedText<'_>) -> Self {
-        if input.value.len() <= input.registry.max_string_bytes {
+        if input.value.len() <= input.config.max_string_bytes {
             return input.value.to_string();
         }
         let end = input
             .value
-            .floor_char_boundary(input.registry.max_string_bytes);
+            .floor_char_boundary(input.config.max_string_bytes);
         format!(
             "{}… ({} bytes truncated)",
             input.value.get(..end).unwrap_or_default(),

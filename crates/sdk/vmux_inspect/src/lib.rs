@@ -29,7 +29,7 @@ pub use overlay::{
     SetInspectTabRequest, ToggleInspectOverlayRequest,
 };
 pub use post_mortem::{MAX_POST_MORTEM_BYTES, MobileInspectOptIn, PostMortemArchive};
-pub use redaction::RedactionRegistry;
+pub use redaction::RedactionConfig;
 pub use snapshot::{
     InspectDiffPrepareRequest, InspectDiffPrepared, InspectSnapshotCaptureRequest,
     InspectSnapshotCaptured, InspectSnapshotDeleteRequest, InspectSnapshotDeleted,
@@ -62,8 +62,7 @@ pub struct InspectProbePlugin;
 
 impl Plugin for InspectProbePlugin {
     fn build(&self, app: &mut App) {
-        app.init_resource::<RedactionRegistry>()
-            .init_resource::<PluginGraphCatalog>()
+        app.init_resource::<PluginGraphCatalog>()
             .init_resource::<InspectWatchers>()
             .init_resource::<MobileInspectOptIn>()
             .configure_sets(Update, InspectProbeUpdateSet)
@@ -79,6 +78,16 @@ impl Plugin for InspectProbePlugin {
                 mutation::MutationProbePlugin,
                 TraceTapPlugin,
             ));
+        if app
+            .world_mut()
+            .query::<&RedactionConfig>()
+            .iter(app.world())
+            .next()
+            .is_none()
+        {
+            app.world_mut()
+                .spawn((Name::new("Inspect redaction"), RedactionConfig::default()));
+        }
         if app
             .world_mut()
             .query::<&RuntimeIdentity>()

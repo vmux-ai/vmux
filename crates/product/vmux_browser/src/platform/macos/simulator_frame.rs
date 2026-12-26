@@ -2,7 +2,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
-use bevy::prelude::{Resource, error};
+use bevy::prelude::{Component, error};
 use vmux_job::blocking::BlockingPool;
 use vmux_page::AssetReply;
 
@@ -11,7 +11,7 @@ use super::LoopbackHttpRequest;
 const SIMULATOR_FRAME_WORKER_COUNT: usize = 2;
 const SIMULATOR_FRAME_QUEUE_CAPACITY: usize = 16;
 
-#[derive(Resource, Clone)]
+#[derive(Component, Clone)]
 pub(super) struct SimulatorFramePool(pub(super) Arc<BlockingPool>);
 
 impl Default for SimulatorFramePool {

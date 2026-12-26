@@ -41,7 +41,6 @@ pub(super) struct PageEmbedderSources<'w, 's> {
     favicon: Option<Res<'w, FaviconProxySender>>,
     map_tile: Option<Res<'w, MapTileProxySender>>,
     dirty_renders: Option<Res<'w, PageRenderDirtySender>>,
-    simulator_frames: Option<Res<'w, SimulatorFramePool>>,
     mailboxes: Query<
         'w,
         's,
@@ -49,6 +48,7 @@ pub(super) struct PageEmbedderSources<'w, 's> {
             &'static PageMetadataSender,
             &'static PageLifecycleSender,
             &'static PageConsoleSender,
+            &'static SimulatorFramePool,
         ),
     >,
 }
@@ -64,14 +64,11 @@ impl PageEmbedderSources<'_, '_> {
         let Some(bin_ipc) = self.bin_ipc.as_deref().map(|sender| sender.0.clone()) else {
             return Err("no BinIpcEventRawSender resource, the cef ipc plugin has not built yet");
         };
-        let Ok((metadata, lifecycle, console)) = self.mailboxes.single() else {
+        let Ok((metadata, lifecycle, console, simulator_frames)) = self.mailboxes.single() else {
             return Err("no page metadata mailboxes");
         };
         let Some(dirty_renders) = self.dirty_renders.as_deref() else {
             return Err("no page render dirty sender");
-        };
-        let Some(simulator_frames) = self.simulator_frames.as_deref().cloned() else {
-            return Err("no simulator frame pool");
         };
         Ok(PageEmbedder {
             bin_ipc,
@@ -81,7 +78,7 @@ impl PageEmbedderSources<'_, '_> {
             requester,
             favicon: self.favicon.as_deref().cloned(),
             map_tile: self.map_tile.as_deref().cloned(),
-            simulator_frames,
+            simulator_frames: simulator_frames.clone(),
             waker: PageWaker::from_parts(proxy, Some(dirty_renders)),
         })
     }
