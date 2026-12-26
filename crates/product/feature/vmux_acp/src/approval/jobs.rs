@@ -48,7 +48,7 @@ pub(super) struct ResolvedScope {
 }
 
 fn submit_file_io(
-    pending: Query<
+    pending: Populated<
         (Entity, &PendingFileIo, &OperationState),
         (With<Operation>, Without<BlockingTaskRunning<FileIoOutcome>>),
     >,
@@ -76,7 +76,7 @@ fn submit_file_io(
 }
 
 fn submit_scope_resolve(
-    pending: Query<
+    pending: Populated<
         (Entity, &PendingScopeResolve, &OperationState),
         (
             With<Operation>,

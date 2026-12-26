@@ -2,11 +2,11 @@ use std::time::SystemTime;
 
 use bevy_app::prelude::{App, Plugin, Update};
 use bevy_ecs::prelude::{
-    Commands, Component, Entity, IntoScheduleConfigs, Message, MessageReader, MessageWriter, Query,
-    ResMut, Resource, Single,
+    Commands, Component, Entity, IntoScheduleConfigs, Message, MessageWriter,
+    PopulatedMessageReader, Query, ResMut, Resource, Single,
 };
 use bevy_ecs::schedule::SystemCondition;
-use bevy_ecs::schedule::common_conditions::{any_with_component, on_message};
+use bevy_ecs::schedule::common_conditions::any_with_component;
 use serde_json::Value;
 use vmux_api::annotation::{AnnotationAnchor, AnnotationHoverTarget};
 use vmux_ecs::browser::{BrowserSnapshotRequest, BrowserSnapshotResponse};
@@ -28,9 +28,9 @@ impl Plugin for EnrichPlugin {
             .add_systems(
                 Update,
                 (
-                    request.run_if(on_message::<AnnotationDomEnrichRequest>),
-                    request_hover.run_if(on_message::<AnnotationHoverSnapshotRequest>),
-                    apply.run_if(on_message::<BrowserSnapshotResponse>).run_if(
+                    request,
+                    request_hover,
+                    apply.run_if(
                         any_with_component::<PendingDomEnrich>
                             .or_else(any_with_component::<PendingHoverSnapshot>),
                     ),
@@ -226,7 +226,7 @@ impl SnapshotNodes<'_> {
 }
 
 fn request(
-    mut requests: MessageReader<AnnotationDomEnrichRequest>,
+    mut requests: PopulatedMessageReader<AnnotationDomEnrichRequest>,
     mut sequence: ResMut<EnrichSequence>,
     mut snapshots: MessageWriter<BrowserSnapshotRequest>,
     mut commands: Commands,
@@ -251,17 +251,14 @@ fn request(
 }
 
 fn request_hover(
-    mut requests: MessageReader<AnnotationHoverSnapshotRequest>,
+    mut requests: PopulatedMessageReader<AnnotationHoverSnapshotRequest>,
     mut sequence: ResMut<EnrichSequence>,
     mut cache: Single<&mut HoverSnapshotCache>,
     mut snapshots: MessageWriter<BrowserSnapshotRequest>,
     mut commands: Commands,
 ) {
-    let mut requested = false;
-    for _ in requests.read() {
-        requested = true;
-    }
-    if !requested || cache.inflight {
+    requests.clear();
+    if cache.inflight {
         return;
     }
     cache.inflight = true;
@@ -278,7 +275,7 @@ fn request_hover(
 }
 
 fn apply(
-    mut responses: MessageReader<BrowserSnapshotResponse>,
+    mut responses: PopulatedMessageReader<BrowserSnapshotResponse>,
     pending_enrich: Query<(Entity, &PendingDomEnrich)>,
     pending_hover: Query<(Entity, &PendingHoverSnapshot)>,
     existing_nodes: Query<Entity, bevy_ecs::prelude::With<CachedDomNode>>,

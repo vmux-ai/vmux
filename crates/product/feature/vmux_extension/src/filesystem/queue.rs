@@ -47,10 +47,10 @@ impl Plugin for QueuePlugin {
         .add_systems(
             Update,
             (
-                receive_reads.run_if(on_message::<LoadRequest>),
-                receive_cleanups.run_if(on_message::<CleanupRequest>),
-                receive_writes.run_if(on_message::<WriteTaskRequest>),
-                receive_materializations.run_if(on_message::<MaterializeRequest>),
+                receive_reads,
+                receive_cleanups,
+                receive_writes,
+                receive_materializations,
                 ApplyDeferred,
                 start.run_if(any_with_component::<Queued>),
             )
@@ -61,7 +61,7 @@ impl Plugin for QueuePlugin {
 }
 
 fn receive_reads(
-    mut requests: MessageReader<LoadRequest>,
+    mut requests: PopulatedMessageReader<LoadRequest>,
     roots: Query<(Entity, RootScope)>,
     mut completed: MessageWriter<LoadCompleted>,
     mut clock: ResMut<Clock>,
@@ -102,7 +102,7 @@ fn receive_reads(
 }
 
 fn receive_cleanups(
-    mut requests: MessageReader<CleanupRequest>,
+    mut requests: PopulatedMessageReader<CleanupRequest>,
     roots: Query<RootScope>,
     mut clock: ResMut<Clock>,
     mut commands: Commands,
@@ -132,7 +132,7 @@ fn receive_cleanups(
 }
 
 fn receive_writes(
-    mut requests: MessageReader<WriteTaskRequest>,
+    mut requests: PopulatedMessageReader<WriteTaskRequest>,
     roots: Query<RootScope>,
     mut clock: ResMut<Clock>,
     mut commands: Commands,
@@ -162,7 +162,7 @@ fn receive_writes(
 }
 
 fn receive_materializations(
-    mut requests: MessageReader<MaterializeRequest>,
+    mut requests: PopulatedMessageReader<MaterializeRequest>,
     roots: Query<RootScope>,
     mut clock: ResMut<Clock>,
     mut commands: Commands,

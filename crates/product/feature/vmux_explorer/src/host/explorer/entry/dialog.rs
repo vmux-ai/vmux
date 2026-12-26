@@ -286,7 +286,7 @@ fn dismiss_prompt(trigger: On<UiEvent<ExplorerPromptDismissRequest>>, mut comman
 }
 
 fn clear_prompt(
-    files: Query<Entity, (Changed<ExplorerDocument>, With<PromptTarget>)>,
+    files: Populated<Entity, (Changed<ExplorerDocument>, With<PromptTarget>)>,
     mut commands: Commands,
 ) {
     for entity in &files {
@@ -305,7 +305,7 @@ fn clear_prompt(
 }
 
 fn project(
-    prompts: Query<
+    prompts: Populated<
         (
             Entity,
             Option<&PromptTarget>,
@@ -317,13 +317,10 @@ fn project(
         ),
         (With<PromptDirty>, With<PageReady>),
     >,
-    browsers: Option<NonSend<Browsers>>,
+    If(browsers): If<NonSend<Browsers>>,
     documents: Query<(), With<ExplorerDocument>>,
     mut commands: Commands,
 ) {
-    let Some(browsers) = browsers.as_deref() else {
-        return;
-    };
     for (entity, target, draft, create_file, create_directory, rename, delete) in &prompts {
         if !documents.contains(entity) || !browsers.can_emit_to(&entity) {
             continue;

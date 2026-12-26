@@ -95,7 +95,7 @@ struct ProcessMonitorViewDirty;
 struct OpenServicesRequest;
 
 fn open_services(
-    mut requests: MessageReader<OpenServicesRequest>,
+    mut requests: PopulatedMessageReader<OpenServicesRequest>,
     mut stack_requests: MessageWriter<OpenRequest>,
 ) {
     for _ in requests.read() {
@@ -137,7 +137,7 @@ fn spawn(mut commands: Commands) {
 }
 
 fn reconcile_service_processes(
-    mut snapshots: MessageReader<ServiceProcessSnapshot>,
+    mut snapshots: PopulatedMessageReader<ServiceProcessSnapshot>,
     existing: Query<(Entity, &ProcessId), With<ServiceProcess>>,
     runtime: Query<Entity, With<ProcessMonitor>>,
     mut commands: Commands,

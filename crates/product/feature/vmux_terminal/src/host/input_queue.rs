@@ -88,11 +88,8 @@ fn spawn_process_index(mut commands: Commands) {
 
 fn remove_from_process_index<T: Component>(
     removed: On<Remove<T>>,
-    mut index: Option<Single<&mut TerminalProcessIndex>>,
+    If(mut index): If<Single<&mut TerminalProcessIndex>>,
 ) {
-    let Some(ref mut index) = index else {
-        return;
-    };
     let entity = removed.event_target();
     let Some(process_id) = index.by_entity.remove(&entity) else {
         return;
@@ -104,7 +101,7 @@ fn remove_from_process_index<T: Component>(
 
 fn sync_process_index(
     mut index: Single<&mut TerminalProcessIndex>,
-    changed: Query<
+    changed: Populated<
         (Entity, &ProcessId),
         (With<Terminal>, Or<(Changed<ProcessId>, Added<Terminal>)>),
     >,
@@ -129,7 +126,7 @@ fn spawn_input_sequence(mut commands: Commands) {
 }
 
 fn queue_input(
-    mut requests: MessageReader<QueueTerminalInput>,
+    mut requests: PopulatedMessageReader<QueueTerminalInput>,
     mut next: Single<&mut NextTerminalInputSequence>,
     mut commands: Commands,
 ) {
@@ -149,7 +146,7 @@ fn queue_input(
 }
 
 fn enqueue_reinput(
-    mut requests: MessageReader<TerminalReinputRequest>,
+    mut requests: PopulatedMessageReader<TerminalReinputRequest>,
     process_index: Single<&TerminalProcessIndex>,
     terminals: Query<(), With<Terminal>>,
     mut terminal_inputs: MessageWriter<QueueTerminalInput>,
@@ -169,7 +166,7 @@ fn enqueue_reinput(
 }
 
 fn flush_input(
-    inputs: Query<(Entity, &TerminalInput, &TerminalInputTarget)>,
+    inputs: Populated<(Entity, &TerminalInput, &TerminalInputTarget)>,
     terminals: Query<
         (
             &vmux_ecs::ProcessId,
@@ -180,13 +177,10 @@ fn flush_input(
         ),
         With<Terminal>,
     >,
-    connected: Option<Single<(), With<ServiceConnected>>>,
+    _connected: If<Single<(), With<ServiceConnected>>>,
     mut commands: Commands,
     mut service_requests: MessageWriter<ServiceRequest>,
 ) {
-    if connected.is_none() {
-        return;
-    }
     let mut pending = inputs.iter().collect::<Vec<_>>();
     pending.sort_by_key(|(_, input, _)| input.sequence);
 

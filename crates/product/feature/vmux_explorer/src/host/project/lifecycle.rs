@@ -44,7 +44,7 @@ impl Plugin for LifecyclePlugin {
 }
 
 fn finish_archives(
-    mut completed: MessageReader<WriteCompleted>,
+    mut completed: PopulatedMessageReader<WriteCompleted>,
     pending: Query<&PendingArchive>,
     mut states: Query<(Entity, &vmux_ecs::PageMetadata, &mut ProjectPageCatalog)>,
     hierarchy: vmux_ecs::layout::space::SpaceHierarchy,
@@ -99,7 +99,7 @@ fn finish_archives(
 }
 
 fn poll_deletes(
-    mut tasks: Query<(Entity, &mut ProjectDeleteTask)>,
+    mut tasks: Populated<(Entity, &mut ProjectDeleteTask)>,
     wake: Option<Res<JobWake>>,
     mut commands: Commands,
 ) {
@@ -115,7 +115,7 @@ fn poll_deletes(
 }
 
 fn finish_removals(
-    mut completed: MessageReader<WriteCompleted>,
+    mut completed: PopulatedMessageReader<WriteCompleted>,
     pending: Query<(), With<PendingProjectOperation>>,
     mut commands: Commands,
 ) {
@@ -375,7 +375,7 @@ fn finish_imports(
 }
 
 fn finish_repository_operations(
-    mut completed: MessageReader<RepositoryProvisionCompleted>,
+    mut completed: PopulatedMessageReader<RepositoryProvisionCompleted>,
     pending: Query<(
         &PendingProjectOperation,
         &OperationTarget,
@@ -468,7 +468,7 @@ fn finish_repository_operations(
 }
 
 fn finish_registrations(
-    mut completed: MessageReader<WriteCompleted>,
+    mut completed: PopulatedMessageReader<WriteCompleted>,
     pending: Query<(&OperationTarget, &OperationTargetRevision), With<Registration>>,
     pages: Query<(&vmux_ecs::PageMetadata, &ProjectPageRevision)>,
     mut commands: Commands,

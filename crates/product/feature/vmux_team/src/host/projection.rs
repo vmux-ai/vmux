@@ -36,12 +36,8 @@ impl Plugin for ProjectionPlugin {
                     sync_profiles
                         .run_if(any_with_component::<ActiveProfile>)
                         .run_if(any_with_component::<Space>),
-                    sync_user_profile_name.run_if(any_with_component::<User>),
-                    project.run_if(
-                        any_with_component::<LayoutCef>
-                            .or_else(any_with_component::<Team>)
-                            .or_else(any_with_component::<UiState<SpacesUiState>>),
-                    ),
+                    sync_user_profile_name,
+                    project,
                     publish.run_if(any_with_component::<TeamPresentation>),
                 )
                     .chain()
@@ -49,27 +45,19 @@ impl Plugin for ProjectionPlugin {
             )
             .add_systems(
                 Update,
-                list.pipe(send_responses)
-                    .after(AgentRequestRouteSet)
-                    .run_if(on_message::<AgentRequestMessage<AgentListTeam>>),
+                list.pipe(send_responses).after(AgentRequestRouteSet),
             )
             .add_plugins(AgentRequestRoutePlugin::<AgentListTeam>::default());
     }
 }
 
 fn sync_user_profile_name(
-    profiles: Query<vmux_ecs::profile::ActiveProfileQuery>,
-    mut user: Query<&mut Profile, With<User>>,
+    If(current): If<Single<vmux_ecs::profile::ActiveProfileQuery>>,
+    If(mut profile): If<Single<&mut Profile, With<User>>>,
 ) {
-    let Ok(current) = profiles.single() else {
-        return;
-    };
     let name = current.name.as_str();
-    let Ok(mut profile) = user.single_mut() else {
-        return;
-    };
     if profile.name != name {
-        *profile = Profile::user_named(name.to_string());
+        **profile = Profile::user_named(name.to_string());
     }
 }
 
@@ -200,7 +188,7 @@ impl TeamProjector<'_, '_> {
 }
 
 fn list(
-    mut reader: MessageReader<AgentRequestMessage<AgentListTeam>>,
+    mut reader: PopulatedMessageReader<AgentRequestMessage<AgentListTeam>>,
     projector: TeamProjector,
 ) -> Vec<AgentCommandResponse> {
     let mut responses = Vec::new();
@@ -225,7 +213,7 @@ fn send_responses(
 }
 
 fn project(
-    views: Query<Entity, Or<(With<LayoutCef>, With<Team>, With<UiState<SpacesUiState>>)>>,
+    views: Populated<Entity, Or<(With<LayoutCef>, With<Team>, With<UiState<SpacesUiState>>)>>,
     presentations: Query<&TeamPresentation>,
     forms: Query<&ProfileFormState>,
     profile_labels: Query<(&ProfileId, &Name, Has<Active>), With<ProfileLabel>>,

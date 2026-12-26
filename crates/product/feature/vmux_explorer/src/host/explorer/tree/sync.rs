@@ -51,7 +51,7 @@ fn reset_sent(
 }
 
 fn ensure_focus_state(
-    documents: Query<Entity, (With<ExplorerDocument>, Without<ExplorerFocusState>)>,
+    documents: Populated<Entity, (With<ExplorerDocument>, Without<ExplorerFocusState>)>,
     mut commands: Commands,
 ) {
     for entity in &documents {
@@ -62,7 +62,7 @@ fn ensure_focus_state(
 }
 
 fn init_state(
-    mut query: Query<(
+    mut query: Populated<(
         Entity,
         &ExplorerDocument,
         &mut ExplorerFocusState,
@@ -122,7 +122,7 @@ fn init_state(
 }
 
 fn refresh_changed_dirs(
-    mut changes: MessageReader<ExplorerDirsChanged>,
+    mut changes: PopulatedMessageReader<ExplorerDirsChanged>,
     mut actions: ExplorerTreeActions,
 ) {
     let mut changed_dirs = std::collections::HashSet::new();
@@ -297,7 +297,7 @@ fn reveal_on_file_change(
 }
 
 fn emit(
-    mut query: Query<
+    mut query: Populated<
         (
             Entity,
             &ExplorerDocument,
@@ -307,11 +307,8 @@ fn emit(
         TreeDirtyReady,
     >,
     mut actions: ExplorerTreeActions,
-    browsers: Option<NonSend<Browsers>>,
+    If(browsers): If<NonSend<Browsers>>,
 ) {
-    let Some(browsers) = browsers.as_deref() else {
-        return;
-    };
     for (entity, view, mut state, tree_of) in &mut query {
         if !browsers.can_emit_to(&entity) {
             continue;

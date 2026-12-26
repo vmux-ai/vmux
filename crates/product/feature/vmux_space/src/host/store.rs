@@ -248,7 +248,7 @@ fn write_autosave(
 }
 
 fn handle_save_requests(
-    mut requests: MessageReader<WorkspaceSaveRequest>,
+    mut requests: PopulatedMessageReader<WorkspaceSaveRequest>,
     save_entities: SpaceSaveEntities,
     store: Single<&SnapshotFilter, With<AutoSave<WorkspaceStore>>>,
     mut commands: Commands,

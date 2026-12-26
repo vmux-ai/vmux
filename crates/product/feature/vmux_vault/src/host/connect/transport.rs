@@ -41,7 +41,7 @@ impl Plugin for TransportPlugin {
 }
 
 fn submit_read_previous_origin(
-    ops: Query<
+    ops: Populated<
         VaultStorageWake,
         (
             With<ConnectReadPreviousOrigin>,
@@ -67,7 +67,7 @@ fn submit_read_previous_origin(
 }
 
 fn drain_read_previous_origin(
-    mut ops: Query<
+    mut ops: Populated<
         (
             Entity,
             &ConnectRemoteUrl,
@@ -107,7 +107,7 @@ fn drain_read_previous_origin(
 }
 
 fn submit_install_origin(
-    ops: Query<
+    ops: Populated<
         (Entity, &AcceptedStorage, &OriginMutation, &VaultWake),
         (
             With<ConnectInstallOrigin>,
@@ -145,7 +145,7 @@ fn submit_install_origin(
 }
 
 fn drain_install_origin(
-    mut ops: Query<ConnectGitTask, With<ConnectInstallOrigin>>,
+    mut ops: Populated<ConnectGitTask, With<ConnectInstallOrigin>>,
     mut commands: Commands,
     job_wake: Option<Res<JobWake>>,
 ) {
@@ -177,7 +177,7 @@ fn drain_install_origin(
 }
 
 fn submit_fetch(
-    ops: Query<
+    ops: Populated<
         VaultStorageWake,
         (
             With<ConnectFetch>,
@@ -203,7 +203,7 @@ fn submit_fetch(
 }
 
 fn drain_fetch(
-    mut ops: Query<(ConnectGitTask, Has<OriginMutation>), With<ConnectFetch>>,
+    mut ops: Populated<(ConnectGitTask, Has<OriginMutation>), With<ConnectFetch>>,
     mut commands: Commands,
     job_wake: Option<Res<JobWake>>,
 ) {
@@ -234,7 +234,7 @@ fn drain_fetch(
 }
 
 fn submit_set_head(
-    ops: Query<
+    ops: Populated<
         VaultStorageWake,
         (
             With<ConnectSetHead>,
@@ -265,7 +265,7 @@ fn submit_set_head(
 }
 
 fn drain_set_head(
-    mut ops: Query<ConnectGitTask, With<ConnectSetHead>>,
+    mut ops: Populated<ConnectGitTask, With<ConnectSetHead>>,
     mut commands: Commands,
     job_wake: Option<Res<JobWake>>,
 ) {
@@ -285,7 +285,7 @@ fn drain_set_head(
 }
 
 fn submit_remote_head(
-    ops: Query<
+    ops: Populated<
         VaultStorageWake,
         (
             With<ConnectResolveRemoteHead>,
@@ -315,7 +315,7 @@ fn submit_remote_head(
 }
 
 fn drain_remote_head(
-    mut ops: Query<ConnectGitTask, With<ConnectResolveRemoteHead>>,
+    mut ops: Populated<ConnectGitTask, With<ConnectResolveRemoteHead>>,
     mut commands: Commands,
     job_wake: Option<Res<JobWake>>,
 ) {
@@ -351,7 +351,7 @@ fn drain_remote_head(
 }
 
 fn submit_verify_remote_ref(
-    ops: Query<
+    ops: Populated<
         (
             Entity,
             &AcceptedStorage,
@@ -389,7 +389,7 @@ fn submit_verify_remote_ref(
 }
 
 fn drain_verify_remote_ref(
-    mut ops: Query<(
+    mut ops: Populated<(
         Entity,
         &mut ConnectVerifyRemoteRef,
         &VaultWake,

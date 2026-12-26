@@ -49,7 +49,7 @@ impl Plugin for FinalizePlugin {
 }
 
 fn submit_push(
-    ops: Query<
+    ops: Populated<
         (Entity, &AcceptedStorage, &ConnectLocalBranch, &VaultWake),
         (
             With<ConnectPush>,
@@ -81,7 +81,7 @@ fn submit_push(
 }
 
 fn drain_push(
-    mut ops: Query<(ConnectGitTask, Has<OriginMutation>), With<ConnectPush>>,
+    mut ops: Populated<(ConnectGitTask, Has<OriginMutation>), With<ConnectPush>>,
     mut commands: Commands,
     job_wake: Option<Res<JobWake>>,
 ) {
@@ -112,7 +112,7 @@ fn drain_push(
 }
 
 fn submit_local_state(
-    ops: Query<
+    ops: Populated<
         VaultStorageWake,
         (
             With<ConnectWriteLocalState>,
@@ -135,7 +135,7 @@ fn submit_local_state(
 }
 
 fn drain_local_state(
-    mut ops: Query<
+    mut ops: Populated<
         (
             Entity,
             Option<&ConnectResultMessage>,
@@ -187,7 +187,7 @@ fn drain_local_state(
 }
 
 fn submit_restore_origin_check(
-    ops: Query<
+    ops: Populated<
         VaultStorageWake,
         (
             With<ConnectRestoreOriginCheck>,
@@ -221,7 +221,7 @@ fn submit_restore_origin_check(
 }
 
 fn drain_restore_origin_check(
-    mut ops: Query<
+    mut ops: Populated<
         (
             Entity,
             &OriginMutation,
@@ -266,7 +266,7 @@ fn drain_restore_origin_check(
 }
 
 fn submit_restore_origin_apply(
-    ops: Query<
+    ops: Populated<
         (Entity, &AcceptedStorage, &OriginMutation, &VaultWake),
         (With<ConnectRestoreOriginApply>, Without<GitProcessTask>),
     >,
@@ -297,7 +297,7 @@ fn submit_restore_origin_apply(
 }
 
 fn drain_restore_origin_apply(
-    mut ops: Query<
+    mut ops: Populated<
         (
             Entity,
             &ConnectPendingFailure,
@@ -332,7 +332,7 @@ fn drain_restore_origin_apply(
 }
 
 fn finish_canceled(
-    ops: Query<
+    ops: Populated<
         (Entity, Has<OriginMutation>, &VaultWake),
         (
             With<ConnectCanceling>,

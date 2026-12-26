@@ -281,7 +281,7 @@ fn mark_removal_activation_dirty(
 }
 
 fn forward_events(
-    mut batches: MessageReader<FileWatchBatch>,
+    mut batches: PopulatedMessageReader<FileWatchBatch>,
     watches: Query<(), With<SourceWatch>>,
     mut runtime: Query<(&mut Runtime, &SourcePaths)>,
 ) {

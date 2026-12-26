@@ -20,7 +20,7 @@ impl Plugin for ExplorerQueryPlugin {
 }
 
 fn init_http_from_url(
-    pages: Query<
+    pages: Populated<
         (
             Entity,
             &PageMetadata,
@@ -95,7 +95,7 @@ fn init_http_from_url(
 }
 
 fn init_sql_from_url(
-    pages: Query<
+    pages: Populated<
         (
             Entity,
             &PageMetadata,

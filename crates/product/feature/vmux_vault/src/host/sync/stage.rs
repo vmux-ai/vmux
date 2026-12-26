@@ -49,7 +49,7 @@ impl Plugin for StagePlugin {
 }
 
 fn submit_merge_base(
-    ops: Query<
+    ops: Populated<
         (Entity, &AcceptedStorage, &SyncRemoteBranch, &VaultWake),
         (
             With<SyncCheckMergeBase>,
@@ -72,7 +72,7 @@ fn submit_merge_base(
 }
 
 fn drain_merge_base(
-    mut ops: Query<SyncGitTask, With<SyncCheckMergeBase>>,
+    mut ops: Populated<SyncGitTask, With<SyncCheckMergeBase>>,
     mut commands: Commands,
     job_wake: Option<Res<JobWake>>,
 ) {
@@ -103,7 +103,7 @@ fn drain_merge_base(
 }
 
 fn submit_reset_remote(
-    ops: Query<
+    ops: Populated<
         (Entity, &AcceptedStorage, &SyncRemoteBranch, &VaultWake),
         (
             With<SyncResetRemote>,
@@ -126,7 +126,7 @@ fn submit_reset_remote(
 }
 
 fn drain_reset_remote(
-    mut ops: Query<SyncGitTask, With<SyncResetRemote>>,
+    mut ops: Populated<SyncGitTask, With<SyncResetRemote>>,
     mut commands: Commands,
     job_wake: Option<Res<JobWake>>,
 ) {
@@ -158,7 +158,7 @@ fn drain_reset_remote(
 }
 
 fn submit_decode_remote(
-    ops: Query<
+    ops: Populated<
         (Entity, &AcceptedStorage, &SyncKeyLoan, &VaultWake),
         (
             With<SyncDecodeRemote>,
@@ -182,7 +182,7 @@ fn submit_decode_remote(
 }
 
 fn drain_decode_remote(
-    mut ops: Query<
+    mut ops: Populated<
         (
             Entity,
             &VaultWake,
@@ -218,7 +218,7 @@ fn drain_decode_remote(
 }
 
 fn submit_collect(
-    ops: Query<
+    ops: Populated<
         VaultStorageWake,
         (
             Or<(With<SyncCollectBefore>, With<SyncCollectAfter>)>,
@@ -240,7 +240,7 @@ fn submit_collect(
 }
 
 fn drain_collect_before(
-    mut ops: Query<
+    mut ops: Populated<
         (
             Entity,
             &AcceptedStorage,
@@ -301,7 +301,7 @@ fn drain_collect_before(
 }
 
 fn adopt_reconcile(
-    ops: Query<(
+    ops: Populated<(
         Entity,
         &AcceptedStorage,
         &SyncAwaitReconcile,
@@ -355,7 +355,7 @@ fn adopt_reconcile(
 }
 
 fn drain_persist_baseline(
-    mut ops: Query<
+    mut ops: Populated<
         (
             Entity,
             &VaultWake,
@@ -394,7 +394,7 @@ fn drain_persist_baseline(
 }
 
 fn drain_collect_after(
-    mut ops: Query<
+    mut ops: Populated<
         (
             Entity,
             &VaultWake,
@@ -435,7 +435,7 @@ fn drain_collect_after(
 }
 
 fn submit_write_snapshot(
-    ops: Query<
+    ops: Populated<
         (
             Entity,
             &AcceptedStorage,
@@ -475,7 +475,7 @@ fn submit_write_snapshot(
 }
 
 fn drain_write_snapshot(
-    mut ops: Query<
+    mut ops: Populated<
         (
             Entity,
             &VaultWake,

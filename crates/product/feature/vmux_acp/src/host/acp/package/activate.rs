@@ -39,7 +39,7 @@ impl Plugin for ActivatePlugin {
 }
 
 fn failed_activation(
-    requests: Query<(Entity, &Activating, &OperationState)>,
+    requests: Populated<(Entity, &Activating, &OperationState)>,
     failed: Query<&vmux_ecs::OperationError, With<RestoreFailed>>,
     mut commands: Commands,
 ) {
@@ -85,7 +85,7 @@ fn retry_restore(
 }
 
 fn activated(
-    requests: Query<(Entity, &Activating, &OperationState)>,
+    requests: Populated<(Entity, &Activating, &OperationState)>,
     activations: Query<&ActivationComplete>,
     mut commands: Commands,
 ) {
@@ -112,7 +112,7 @@ fn activated(
 }
 
 fn orphan_activation(
-    activations: Query<(Entity, &Activation), With<ActivationComplete>>,
+    activations: Populated<(Entity, &Activation), With<ActivationComplete>>,
     owners: Query<&Activating>,
     wake: Option<Res<vmux_ecs::JobWake>>,
     mut commands: Commands,
@@ -346,7 +346,7 @@ fn progress(
 
 fn cancel_children(
     parents: Query<&OperationState, Or<(With<PendingInstall>, With<PendingRemoval>)>>,
-    mut children: Query<
+    mut children: Populated<
         (&ChildOf, &mut OperationState),
         (
             With<Operation>,

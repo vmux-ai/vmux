@@ -34,7 +34,7 @@ impl bevy_app::prelude::Plugin for QueuePlugin {
 fn clear_loaded(
     _paths: Single<&SourcePaths>,
     entries: ProviderEntries,
-    sessions: Query<
+    sessions: Populated<
         (Entity, &ProviderKind, &ProviderSessionId, &CreatedAt),
         (
             With<Session>,

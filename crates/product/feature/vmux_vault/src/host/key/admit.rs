@@ -30,11 +30,11 @@ impl Plugin for AdmitPlugin {
         app.add_systems(
             Update,
             (
-                lock.run_if(on_message::<LockVault>),
+                lock,
                 retire_namespaces,
                 retire_requests,
-                receive_load.run_if(any_with_component::<KeyIngress>),
-                receive_observe.run_if(any_with_component::<KeyIngress>),
+                receive_load,
+                receive_observe,
                 materialize.run_if(any_with_component::<KeyRequester>),
                 reads.run_if(
                     any_with_component::<LoadKey>.or_else(any_with_component::<ObserveKey>),
@@ -49,7 +49,7 @@ impl Plugin for AdmitPlugin {
 }
 
 fn lock(
-    mut requests: MessageReader<LockVault>,
+    mut requests: PopulatedMessageReader<LockVault>,
     mut owners: Query<
         (
             &EntityTarget<KeyNamespace>,
@@ -163,7 +163,7 @@ fn retire_requests(
     }
 }
 
-fn receive_load(ingress: Query<&KeyIngress>, mut commands: Commands) {
+fn receive_load(ingress: Populated<&KeyIngress>, mut commands: Commands) {
     for ingress in &ingress {
         for request in ingress.load.try_iter() {
             commands.spawn((
@@ -180,7 +180,7 @@ fn receive_load(ingress: Query<&KeyIngress>, mut commands: Commands) {
     }
 }
 
-fn receive_observe(ingress: Query<&KeyIngress>, mut commands: Commands) {
+fn receive_observe(ingress: Populated<&KeyIngress>, mut commands: Commands) {
     for ingress in &ingress {
         for request in ingress.observe.try_iter() {
             commands.spawn((

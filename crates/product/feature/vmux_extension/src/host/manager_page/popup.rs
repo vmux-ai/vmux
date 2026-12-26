@@ -41,8 +41,8 @@ impl Plugin for PopupPlugin {
             .add_systems(
                 Update,
                 (
-                    open.run_if(on_message::<OpenRequest>),
-                    close.run_if(on_message::<CloseRequest>),
+                    open,
+                    close,
                     dispose.run_if(any_with_component::<ExtensionPopup>),
                 )
                     .chain()
@@ -254,7 +254,7 @@ impl PopupHost<'_, '_> {
     }
 }
 
-fn open(mut requests: MessageReader<OpenRequest>, mut host: If<PopupHost>) {
+fn open(mut requests: PopulatedMessageReader<OpenRequest>, mut host: If<PopupHost>) {
     for request in requests.read() {
         host.commands.trigger(request.clone());
     }
@@ -279,7 +279,7 @@ fn show(request: On<OpenRequest>, mut host: If<PopupHost>) {
     );
 }
 
-fn close(mut requests: MessageReader<CloseRequest>, mut host: PopupHost) {
+fn close(mut requests: PopulatedMessageReader<CloseRequest>, mut host: PopupHost) {
     for request in requests.read() {
         let mut targets = Vec::new();
         for (entity, popup, _, id) in &host.popups {

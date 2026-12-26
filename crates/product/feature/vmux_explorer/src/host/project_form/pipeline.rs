@@ -235,7 +235,7 @@ fn finish_preparations(
 }
 
 fn finish_provisions(
-    mut completed: MessageReader<RepositoryProvisionCompleted>,
+    mut completed: PopulatedMessageReader<RepositoryProvisionCompleted>,
     prepared: Query<&PreparedSave>,
     wake: Option<Res<JobWake>>,
     mut commands: Commands,
@@ -283,7 +283,7 @@ fn finish_provisions(
 }
 
 fn finish_validations(
-    mut tasks: Query<(Entity, &mut ValidationTask)>,
+    mut tasks: Populated<(Entity, &mut ValidationTask)>,
     wake: Option<Res<JobWake>>,
     mut commands: Commands,
 ) {
@@ -331,7 +331,7 @@ fn finish_validations(
 }
 
 fn finish_commits(
-    mut completed: MessageReader<WriteCompleted>,
+    mut completed: PopulatedMessageReader<WriteCompleted>,
     pending: Query<&PendingCommit>,
     mut commands: Commands,
 ) {

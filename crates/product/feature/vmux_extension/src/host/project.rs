@@ -214,7 +214,7 @@ fn rebuild_model(
 }
 
 fn commit_model(
-    mut incoming: MessageReader<ProjectedModel>,
+    mut incoming: PopulatedMessageReader<ProjectedModel>,
     mut current: Single<&mut ExtensionModel>,
     mut events: MessageWriter<ExtensionModelEvent>,
 ) {

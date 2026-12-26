@@ -2,9 +2,9 @@ use std::time::SystemTime;
 
 use bevy_app::prelude::{App, Plugin, Update};
 use bevy_ecs::prelude::{
-    Commands, Entity, IntoScheduleConfigs, Message, MessageReader, MessageWriter, On, Query, Single,
+    Commands, Entity, IntoScheduleConfigs, Message, MessageWriter, On, PopulatedMessageReader,
+    Query, Single,
 };
-use bevy_ecs::schedule::common_conditions::on_message;
 use vmux_api::annotation::{
     AnnotationAnchor, AnnotationClearResolvedRequest, AnnotationCreateRequest,
     AnnotationDeleteRequest, AnnotationDraft, AnnotationDraftBodyRequest,
@@ -52,12 +52,7 @@ impl Plugin for IntakePlugin {
         .add_observer(on_status)
         .add_observer(on_delete)
         .add_observer(on_clear_resolved)
-        .add_systems(
-            Update,
-            toggle_mode
-                .in_set(DomainSet::Domain)
-                .run_if(on_message::<AnnotateToggleRequest>),
-        );
+        .add_systems(Update, toggle_mode.in_set(DomainSet::Domain));
     }
 }
 
@@ -66,7 +61,7 @@ impl Plugin for IntakePlugin {
 struct AnnotateToggleRequest;
 
 fn toggle_mode(
-    mut requests: MessageReader<AnnotateToggleRequest>,
+    mut requests: PopulatedMessageReader<AnnotateToggleRequest>,
     mut state: Single<&mut AnnotationState>,
     mut cache: Single<&mut HoverSnapshotCache>,
     mut hover_requests: MessageWriter<AnnotationHoverSnapshotRequest>,

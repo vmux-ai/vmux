@@ -34,7 +34,7 @@ impl Plugin for InspectPlugin {
 }
 
 fn observe(
-    requests: Query<
+    requests: Populated<
         (Entity, &PendingInstall, &Plan, &OperationState),
         (With<Lease>, Without<Inspecting>, Without<Prepared>),
     >,
@@ -88,7 +88,7 @@ fn observe(
 }
 
 fn files(
-    requests: Query<
+    requests: Populated<
         (
             Entity,
             Option<&FileExistsOutcome>,
@@ -131,7 +131,7 @@ fn files(
 }
 
 fn receipts(
-    requests: Query<
+    requests: Populated<
         (
             Entity,
             &ChildOf,
@@ -184,7 +184,7 @@ fn receipts(
 }
 
 fn inspect(
-    mut requests: Query<
+    mut requests: Populated<
         (
             Entity,
             &PendingInstall,
@@ -277,7 +277,7 @@ fn inspect(
 }
 
 fn checksum(
-    mut requests: Query<
+    mut requests: Populated<
         (
             Entity,
             &PendingInstall,

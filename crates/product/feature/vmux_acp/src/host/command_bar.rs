@@ -30,7 +30,7 @@ impl Plugin for CommandBarPlugin {
 
 fn sync_work_directories(
     sessions: Query<Ref<Cwd>, With<Session>>,
-    stacks: Query<(
+    stacks: Populated<(
         Entity,
         Ref<EntityTarget<Session>>,
         Option<&CommandBarWorkDirectory>,
@@ -55,7 +55,7 @@ fn sync_work_directories(
 }
 
 fn retire(
-    agents: Query<
+    agents: Populated<
         Entity,
         (
             With<RegistryAgent>,

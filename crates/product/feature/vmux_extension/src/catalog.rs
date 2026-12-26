@@ -50,7 +50,7 @@ impl Plugin for ExtensionCatalogPlugin {
             );
 
         if Host::supports_manager_page() {
-            app.add_systems(Update, open_page.run_if(on_message::<OpenManagerRequest>));
+            app.add_systems(Update, open_page);
         }
     }
 }
@@ -185,7 +185,7 @@ fn pin(
 }
 
 fn finish(
-    operations: Query<
+    operations: Populated<
         (
             Entity,
             &OperationState,
@@ -270,7 +270,7 @@ fn filter(
 }
 
 fn open_page(
-    mut requests: MessageReader<OpenManagerRequest>,
+    mut requests: PopulatedMessageReader<OpenManagerRequest>,
     mut pages: MessageWriter<vmux_ecs::OpenRequest>,
 ) {
     for _ in requests.read() {

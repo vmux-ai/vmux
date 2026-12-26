@@ -321,7 +321,7 @@ fn apply_process_start(
 }
 
 fn apply_viewport_updates(
-    mut updates: MessageReader<TerminalViewportUpdate>,
+    mut updates: PopulatedMessageReader<TerminalViewportUpdate>,
     terminals: Query<
         (Has<vmux_ecs::ui::UiIpcReady>, Option<&vmux_ecs::Cwd>),
         ServiceTerminalFilter,
@@ -373,7 +373,7 @@ fn apply_viewport_updates(
 }
 
 fn apply_process_exits(
-    mut exited: MessageReader<ProcessExitedEvent>,
+    mut exited: PopulatedMessageReader<ProcessExitedEvent>,
     terminals: Query<
         (Entity, &ProcessId, &ChildOf, Has<RetainOnProcessExit>),
         ServiceTerminalFilter,
@@ -424,7 +424,7 @@ fn apply_process_exits(
 }
 
 fn apply_service_errors(
-    mut errors: MessageReader<TerminalServiceError>,
+    mut errors: PopulatedMessageReader<TerminalServiceError>,
     terminals: Query<
         (
             Has<crate::AgentRunTerminal>,
@@ -491,7 +491,7 @@ fn apply_service_errors(
 }
 
 fn copy_service_selection(
-    mut selections: MessageReader<TerminalSelectionText>,
+    mut selections: PopulatedMessageReader<TerminalSelectionText>,
     process_index: Single<&TerminalProcessIndex>,
     mut paste_buffers: Option<MessageWriter<PushPasteBuffer>>,
 ) {

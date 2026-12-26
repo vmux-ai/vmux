@@ -29,11 +29,9 @@ impl Plugin for ResolvePlugin {
                 cancel.run_if(
                     any_with_component::<Pending>.or_else(any_with_component::<PendingInstall>),
                 ),
-                restore.run_if(on_message::<LoadCompleted>),
-                finish
-                    .run_if(on_message::<WriteCompleted>)
-                    .run_if(any_with_component::<Writing>),
-                reconcile.run_if(on_message::<Reconcile>),
+                restore,
+                finish.run_if(any_with_component::<Writing>),
+                reconcile,
                 evidence.run_if(any_with_component::<PreparedEvidence>),
             )
                 .chain()
@@ -247,7 +245,7 @@ fn cancel(
 }
 
 fn restore(
-    mut completed: MessageReader<LoadCompleted>,
+    mut completed: PopulatedMessageReader<LoadCompleted>,
     mut roots: Query<(RootScope, &mut State, Has<Loaded>)>,
     mut updates: MessageWriter<Reconcile>,
     mut commands: Commands,
@@ -319,7 +317,7 @@ impl WriteEffects<'_, '_> {
 }
 
 fn finish(
-    mut completed: MessageReader<WriteCompleted>,
+    mut completed: PopulatedMessageReader<WriteCompleted>,
     mut roots: Query<(RootScope, &Writing, &mut State, &mut Revision)>,
     states: Query<&OperationState>,
     mut effects: WriteEffects,
@@ -405,7 +403,7 @@ fn finish(
     }
 }
 
-fn reconcile(mut updates: MessageReader<Reconcile>, mut reconciler: Reconciler) {
+fn reconcile(mut updates: PopulatedMessageReader<Reconcile>, mut reconciler: Reconciler) {
     for update in updates.read() {
         reconciler.apply(update);
     }

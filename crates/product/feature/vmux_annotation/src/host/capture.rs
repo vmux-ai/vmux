@@ -3,10 +3,9 @@ use std::path::{Path, PathBuf};
 
 use bevy_app::prelude::{App, Plugin, Update};
 use bevy_ecs::prelude::{
-    Commands, Component, Entity, Has, IntoScheduleConfigs, Message, MessageReader, MessageWriter,
-    Query, Res, ResMut, Resource, Single,
+    Commands, Component, Entity, Has, IntoScheduleConfigs, Message, MessageWriter, Populated,
+    PopulatedMessageReader, Query, Res, ResMut, Resource, Single,
 };
-use bevy_ecs::schedule::common_conditions::{any_with_component, on_message};
 use bevy_window::{PrimaryWindow, Window};
 use image::{DynamicImage, ImageFormat, Rgba, RgbaImage};
 use vmux_api::annotation::{AnnotationAnchor, VisualRegion};
@@ -63,17 +62,7 @@ impl Plugin for CapturePlugin {
             .add_message::<CaptureScreenshotResponse>()
             .init_resource::<CaptureSequence>()
             .init_resource::<AnnotationViewportInset>()
-            .add_systems(
-                Update,
-                (
-                    enqueue.run_if(on_message::<AnnotationCaptureRequest>),
-                    apply
-                        .run_if(on_message::<CaptureScreenshotResponse>)
-                        .run_if(any_with_component::<PendingCapture>),
-                )
-                    .chain()
-                    .in_set(AnnotationSet::Sync),
-            );
+            .add_systems(Update, (enqueue, apply).chain().in_set(AnnotationSet::Sync));
     }
 }
 
@@ -284,7 +273,7 @@ impl PixelRasterizer<'_> {
 }
 
 fn enqueue(
-    mut requests: MessageReader<AnnotationCaptureRequest>,
+    mut requests: PopulatedMessageReader<AnnotationCaptureRequest>,
     windows: Query<(
         Entity,
         &Window,
@@ -355,8 +344,8 @@ fn enqueue(
 }
 
 fn apply(
-    mut responses: MessageReader<CaptureScreenshotResponse>,
-    pending: Query<(Entity, &PendingCapture)>,
+    mut responses: PopulatedMessageReader<CaptureScreenshotResponse>,
+    pending: Populated<(Entity, &PendingCapture)>,
     mut records: Query<&mut AnnotationRecord>,
     mut state: Single<&mut AnnotationState>,
     mut commands: Commands,

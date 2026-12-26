@@ -283,7 +283,7 @@ fn orphaned(mut request: On<Orphaned>, mut commands: Commands) {
 }
 
 fn drain_writes(
-    mut writes: Query<(Entity, &mut PendingWrite), With<AutoSave<WorkspaceStore>>>,
+    mut writes: Populated<(Entity, &mut PendingWrite), With<AutoSave<WorkspaceStore>>>,
     mut commands: Commands,
 ) {
     for (entity, mut pending) in &mut writes {
@@ -302,7 +302,7 @@ fn drain_writes(
 }
 
 fn drain_orphans(
-    mut pending: Query<
+    mut pending: Populated<
         (
             Entity,
             &EntityTarget<AutoSave<WorkspaceStore>>,
@@ -328,8 +328,8 @@ fn drain_orphans(
 }
 
 fn flush_orphans(
-    mut exits: MessageReader<AppExit>,
-    mut pending: Query<
+    mut exits: PopulatedMessageReader<AppExit>,
+    mut pending: Populated<
         (
             Entity,
             &EntityTarget<AutoSave<WorkspaceStore>>,
@@ -339,9 +339,7 @@ fn flush_orphans(
     >,
     mut commands: Commands,
 ) {
-    if exits.read().next().is_none() {
-        return;
-    }
+    exits.clear();
     for (entity, target, mut write) in &mut pending {
         let result = super::snapshot::SnapshotWriter::finish_pending_write(&mut write);
         commands.trigger(WriteCompleted {
@@ -356,13 +354,11 @@ fn flush_orphans(
 }
 
 fn flush_attached(
-    mut exits: MessageReader<AppExit>,
-    mut pending: Query<(Entity, &mut PendingWrite), With<AutoSave<WorkspaceStore>>>,
+    mut exits: PopulatedMessageReader<AppExit>,
+    mut pending: Populated<(Entity, &mut PendingWrite), With<AutoSave<WorkspaceStore>>>,
     mut commands: Commands,
 ) {
-    if exits.read().next().is_none() {
-        return;
-    }
+    exits.clear();
     for (entity, mut write) in &mut pending {
         let result = super::snapshot::SnapshotWriter::finish_pending_write(&mut write);
         commands.trigger(WriteCompleted {

@@ -44,7 +44,7 @@ impl bevy_app::prelude::Plugin for ScanPlugin {
 
 fn cancel(
     runtimes: Query<&Runtime>,
-    sources: Query<
+    sources: Populated<
         (
             Entity,
             &SourceKind,
@@ -179,7 +179,7 @@ fn scan(
 }
 
 fn finish(
-    mut tasks: Query<(Entity, &ChildOf, &EntityTarget<Runtime>, &mut ScanTask)>,
+    mut tasks: Populated<(Entity, &ChildOf, &EntityTarget<Runtime>, &mut ScanTask)>,
     runtimes: Query<(), With<Runtime>>,
     sources: Query<Option<&EntityTarget<CatalogRead>>, With<CatalogSource>>,
     mut received: MessageWriter<CatalogReceived>,
@@ -229,7 +229,7 @@ fn complete_discovery(
 
 fn associate(
     entries: ProviderEntries,
-    sessions: Query<
+    sessions: Populated<
         (
             Entity,
             &AgentId,

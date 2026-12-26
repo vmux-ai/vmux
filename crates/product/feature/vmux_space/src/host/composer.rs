@@ -170,7 +170,7 @@ impl ComposerProjection<'_, '_> {
 }
 
 fn push_context_to_page(
-    mut views: Query<
+    mut views: Populated<
         (
             Entity,
             &ChildOf,
@@ -181,15 +181,12 @@ fn push_context_to_page(
         ),
         With<SessionView>,
     >,
-    browsers: Option<NonSend<Browsers>>,
+    If(browsers): If<NonSend<Browsers>>,
     mut projection: ComposerProjection,
     mut commands: Commands,
 ) {
     for (webview, parent, ready, active, mut current, ui) in &mut views {
-        if !browsers
-            .as_ref()
-            .is_some_and(|browsers| browsers.can_emit_to(&webview))
-        {
+        if !browsers.can_emit_to(&webview) {
             continue;
         }
         let pending = ui
@@ -342,7 +339,7 @@ fn chat_branches_request(
 }
 
 fn drain_branch_reads(
-    mut reads: Query<(Entity, &mut BranchRead)>,
+    mut reads: Populated<(Entity, &mut BranchRead)>,
     mut projections: Query<&mut ChatBranchesProjection, With<SessionView>>,
     browsers: Option<NonSend<Browsers>>,
     mut commands: Commands,

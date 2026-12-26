@@ -49,7 +49,7 @@ impl Plugin for HydratePlugin {
 }
 
 fn submit_checkout_branch(
-    ops: Query<
+    ops: Populated<
         (
             Entity,
             &AcceptedStorage,
@@ -112,7 +112,7 @@ fn submit_checkout_branch(
 }
 
 fn drain_checkout_branch(
-    mut ops: Query<(ConnectGitTask, Has<OriginMutation>), With<ConnectCheckoutBranch>>,
+    mut ops: Populated<(ConnectGitTask, Has<OriginMutation>), With<ConnectCheckoutBranch>>,
     mut commands: Commands,
     job_wake: Option<Res<JobWake>>,
 ) {
@@ -143,7 +143,7 @@ fn drain_checkout_branch(
 }
 
 fn submit_set_upstream(
-    ops: Query<
+    ops: Populated<
         (Entity, &AcceptedStorage, &ConnectRemoteBranch, &VaultWake),
         (
             With<ConnectSetUpstream>,
@@ -172,7 +172,7 @@ fn submit_set_upstream(
 }
 
 fn drain_set_upstream(
-    mut ops: Query<
+    mut ops: Populated<
         (
             Entity,
             Option<&ConnectResultMessage>,
@@ -231,7 +231,7 @@ fn drain_set_upstream(
 }
 
 fn submit_decode_remote(
-    ops: Query<
+    ops: Populated<
         (Entity, &AcceptedStorage, &ConnectKeyLoan, &VaultWake),
         (
             With<ConnectDecodeRemote>,
@@ -255,7 +255,7 @@ fn submit_decode_remote(
 }
 
 fn drain_decode_remote(
-    mut ops: Query<
+    mut ops: Populated<
         (
             Entity,
             &VaultWake,
@@ -296,7 +296,7 @@ fn drain_decode_remote(
 }
 
 fn submit_collect_before(
-    ops: Query<
+    ops: Populated<
         VaultStorageWake,
         (
             With<ConnectCollectBefore>,
@@ -318,7 +318,7 @@ fn submit_collect_before(
 }
 
 fn drain_collect_before(
-    mut ops: Query<
+    mut ops: Populated<
         (
             Entity,
             &AcceptedStorage,
@@ -380,7 +380,7 @@ fn drain_collect_before(
 }
 
 fn adopt_reconcile(
-    ops: Query<(
+    ops: Populated<(
         Entity,
         &ConnectAwaitReconcile,
         &VaultWake,
@@ -415,7 +415,7 @@ fn adopt_reconcile(
 }
 
 fn submit_collect_after(
-    ops: Query<
+    ops: Populated<
         VaultStorageWake,
         (
             With<ConnectCollectAfter>,
@@ -437,7 +437,7 @@ fn submit_collect_after(
 }
 
 fn drain_collect_after(
-    mut ops: Query<
+    mut ops: Populated<
         (
             Entity,
             &VaultWake,

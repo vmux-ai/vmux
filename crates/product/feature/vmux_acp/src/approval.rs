@@ -202,7 +202,7 @@ pub(crate) struct Saved {
 }
 
 fn initialize(
-    mut requests: MessageReader<StoreRequested>,
+    mut requests: PopulatedMessageReader<StoreRequested>,
     mut files: Query<(Entity, &File)>,
     mut commands: Commands,
 ) {
@@ -223,7 +223,7 @@ fn initialize(
 }
 
 fn remember(
-    mut requests: MessageReader<Remember>,
+    mut requests: PopulatedMessageReader<Remember>,
     mut files: Query<&mut File>,
     mut commands: Commands,
 ) {
@@ -341,7 +341,7 @@ fn receive_saves(mut saved: ResMut<Messages<Saved>>, mut commands: Commands) {
 }
 
 fn settle(
-    mut files: Query<(Entity, &mut File)>,
+    mut files: Populated<(Entity, &mut File)>,
     operations: Query<&OperationState>,
     mut commands: Commands,
 ) {
@@ -384,7 +384,7 @@ fn remove(event: On<Remove<Session>>, scopes: Query<(Entity, &Scope)>, mut comma
 
 fn counts(
     grants: Grants,
-    sessions: Query<(Entity, Option<&vmux_ecs::session::ApprovalCount>), With<Session>>,
+    sessions: Populated<(Entity, Option<&vmux_ecs::session::ApprovalCount>), With<Session>>,
     mut commands: Commands,
 ) {
     for (session, previous) in &sessions {

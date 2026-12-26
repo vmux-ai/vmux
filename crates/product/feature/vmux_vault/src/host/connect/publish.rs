@@ -43,7 +43,7 @@ impl Plugin for PublishPlugin {
 }
 
 fn submit_git_add(
-    ops: Query<
+    ops: Populated<
         VaultStorageWake,
         (
             With<ConnectGitAdd>,
@@ -69,7 +69,7 @@ fn submit_git_add(
 }
 
 fn drain_git_add(
-    mut ops: Query<(ConnectGitTask, Has<OriginMutation>), With<ConnectGitAdd>>,
+    mut ops: Populated<(ConnectGitTask, Has<OriginMutation>), With<ConnectGitAdd>>,
     mut commands: Commands,
     job_wake: Option<Res<JobWake>>,
 ) {
@@ -100,7 +100,7 @@ fn drain_git_add(
 }
 
 fn submit_git_status(
-    ops: Query<
+    ops: Populated<
         VaultStorageWake,
         (
             With<ConnectGitStatus>,
@@ -126,7 +126,7 @@ fn submit_git_status(
 }
 
 fn drain_git_status(
-    mut ops: Query<
+    mut ops: Populated<
         (
             Entity,
             Has<ConnectAfterInitGhCreate>,
@@ -177,7 +177,7 @@ fn drain_git_status(
 }
 
 fn submit_git_commit(
-    ops: Query<
+    ops: Populated<
         (Entity, &AcceptedStorage, &ConnectCommitMessage, &VaultWake),
         (
             With<ConnectGitCommit>,
@@ -265,7 +265,7 @@ fn drain_git_commit(
 }
 
 fn submit_check_create_origin(
-    ops: Query<
+    ops: Populated<
         VaultStorageWake,
         (
             With<ConnectCheckCreateOrigin>,
@@ -291,7 +291,7 @@ fn submit_check_create_origin(
 }
 
 fn drain_check_create_origin(
-    mut ops: Query<ConnectGitTask, With<ConnectCheckCreateOrigin>>,
+    mut ops: Populated<ConnectGitTask, With<ConnectCheckCreateOrigin>>,
     mut commands: Commands,
     job_wake: Option<Res<JobWake>>,
 ) {
@@ -326,7 +326,7 @@ fn drain_check_create_origin(
 }
 
 fn submit_gh_repo_create(
-    ops: Query<
+    ops: Populated<
         (Entity, &AcceptedStorage, &ConnectCreateMode, &VaultWake),
         (
             With<ConnectGhRepoCreate>,
@@ -381,7 +381,7 @@ fn submit_gh_repo_create(
 }
 
 fn drain_gh_repo_create(
-    mut ops: Query<ConnectGitTask, With<ConnectGhRepoCreate>>,
+    mut ops: Populated<ConnectGitTask, With<ConnectGhRepoCreate>>,
     mut commands: Commands,
     job_wake: Option<Res<JobWake>>,
 ) {
@@ -413,7 +413,7 @@ fn drain_gh_repo_create(
 }
 
 fn submit_read_current_branch(
-    ops: Query<
+    ops: Populated<
         VaultStorageWake,
         (
             With<ConnectReadCurrentBranch>,
@@ -439,7 +439,7 @@ fn submit_read_current_branch(
 }
 
 fn drain_read_current_branch(
-    mut ops: Query<(ConnectGitTask, Has<OriginMutation>), With<ConnectReadCurrentBranch>>,
+    mut ops: Populated<(ConnectGitTask, Has<OriginMutation>), With<ConnectReadCurrentBranch>>,
     mut commands: Commands,
     job_wake: Option<Res<JobWake>>,
 ) {

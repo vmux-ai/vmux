@@ -39,7 +39,7 @@ impl Plugin for ExecutePlugin {
 
 fn submit_read(
     authority: KeyAuthority,
-    jobs: Query<(Entity, &KeyIo), With<ReadReady>>,
+    jobs: Populated<(Entity, &KeyIo), With<ReadReady>>,
     mut commands: Commands,
 ) {
     for (entity, io) in &jobs {
@@ -59,7 +59,7 @@ fn submit_read(
 
 fn submit_observe(
     authority: KeyAuthority,
-    jobs: Query<(Entity, &KeyIo), With<ObserveReady>>,
+    jobs: Populated<(Entity, &KeyIo), With<ObserveReady>>,
     mut commands: Commands,
 ) {
     for (entity, io) in &jobs {
@@ -79,7 +79,7 @@ fn submit_observe(
 
 fn submit_generate(
     authority: KeyAuthority,
-    jobs: Query<(Entity, &KeyIo), With<GenerateReady>>,
+    jobs: Populated<(Entity, &KeyIo), With<GenerateReady>>,
     mut commands: Commands,
 ) {
     for (entity, io) in &jobs {
@@ -99,7 +99,7 @@ fn submit_generate(
 
 fn submit_store(
     authority: KeyAuthority,
-    jobs: Query<(Entity, &KeyIo, Option<&StoreBuffer>), With<StoreReady>>,
+    jobs: Populated<(Entity, &KeyIo, Option<&StoreBuffer>), With<StoreReady>>,
     mut commands: Commands,
 ) {
     for (entity, io, buffer) in &jobs {
@@ -121,7 +121,7 @@ fn submit_store(
     }
 }
 
-fn drain_read(mut jobs: Query<(Entity, &mut ReadTask)>, mut commands: Commands) {
+fn drain_read(mut jobs: Populated<(Entity, &mut ReadTask)>, mut commands: Commands) {
     for (entity, mut task) in &mut jobs {
         let Some(result) = super::NativeCallPoll(&mut task.0).poll() else {
             continue;
@@ -134,7 +134,7 @@ fn drain_read(mut jobs: Query<(Entity, &mut ReadTask)>, mut commands: Commands) 
 }
 
 fn drain_observe(
-    mut jobs: Query<(Entity, &KeyIo, &mut ObserveTask)>,
+    mut jobs: Populated<(Entity, &KeyIo, &mut ObserveTask)>,
     waiting_loads: Query<(Entity, &KeyWaiting), With<LoadKey>>,
     mut commands: Commands,
 ) {
@@ -162,7 +162,10 @@ fn drain_observe(
     }
 }
 
-fn drain_generate(mut jobs: Query<(Entity, &KeyIo, &mut GenerateTask)>, mut commands: Commands) {
+fn drain_generate(
+    mut jobs: Populated<(Entity, &KeyIo, &mut GenerateTask)>,
+    mut commands: Commands,
+) {
     for (entity, io, mut task) in &mut jobs {
         let Some(result) = super::NativeCallPoll(&mut task.0).poll() else {
             continue;
@@ -188,7 +191,7 @@ fn drain_generate(mut jobs: Query<(Entity, &KeyIo, &mut GenerateTask)>, mut comm
 
 fn drain_store(
     authority: KeyAuthority,
-    mut jobs: Query<(Entity, &KeyIo, Option<&StoreBuffer>, &mut StoreTask)>,
+    mut jobs: Populated<(Entity, &KeyIo, Option<&StoreBuffer>, &mut StoreTask)>,
     mut commands: Commands,
 ) {
     for (entity, io, buffer, mut task) in &mut jobs {
@@ -214,7 +217,7 @@ fn drain_store(
 
 fn adopt_jobs(
     authority: KeyAuthority,
-    jobs: Query<(Entity, &KeyIo, &PendingKeyOutcome)>,
+    jobs: Populated<(Entity, &KeyIo, &PendingKeyOutcome)>,
     owners: Query<Option<&KeyLoading>, With<VaultKey>>,
     waiting: Query<(Entity, &KeyWaiting)>,
     pending: Query<
@@ -271,7 +274,7 @@ fn adopt_jobs(
 
 fn deliver_replies(
     authority: KeyAuthority,
-    finished: Query<
+    finished: Populated<
         (
             Entity,
             &PendingKeyOutcome,

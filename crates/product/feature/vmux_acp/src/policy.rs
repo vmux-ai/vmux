@@ -50,7 +50,7 @@ impl AcpWorkspacePolicy {
 }
 
 fn load(
-    manifests: Query<
+    manifests: Populated<
         (Entity, &FeatureManifest),
         (
             Added<FeatureManifest>,

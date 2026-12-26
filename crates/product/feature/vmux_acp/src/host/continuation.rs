@@ -30,7 +30,7 @@ impl Plugin for ContinuationPlugin {
 struct PendingAgentContinuation(String);
 
 fn queue_continuations(
-    mut requests: MessageReader<AgentContinuationRequest>,
+    mut requests: PopulatedMessageReader<AgentContinuationRequest>,
     mut commands: Commands,
 ) {
     for request in requests.read() {
@@ -41,20 +41,17 @@ fn queue_continuations(
 }
 
 fn send_continuations(
-    mut sessions: Query<(
+    mut sessions: Populated<(
         Entity,
         &PendingAgentContinuation,
         Option<&SessionId>,
         Option<&mut RunState>,
     )>,
-    connected: Option<Single<(), With<ServiceConnected>>>,
+    _connected: If<Single<(), With<ServiceConnected>>>,
     mut commands: Commands,
     mut service_requests: MessageWriter<ServiceRequest>,
 ) {
     for (entity, continuation, acp, state) in &mut sessions {
-        if connected.is_none() {
-            continue;
-        }
         let (Some(session_id), Some(mut state)) = (acp, state) else {
             continue;
         };

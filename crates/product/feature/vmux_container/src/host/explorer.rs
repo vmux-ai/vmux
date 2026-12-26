@@ -63,7 +63,7 @@ fn on_log_filter(
 }
 
 fn project_log_filter_ui(
-    pages: Query<
+    pages: Populated<
         (
             Entity,
             &ContainerLogFilterState,

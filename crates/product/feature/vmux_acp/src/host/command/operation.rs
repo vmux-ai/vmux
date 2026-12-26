@@ -59,7 +59,7 @@ fn open_created_session(
 }
 
 fn reject_created_session(
-    mut rejected: MessageReader<vmux_ecs::session::mutation::Rejected>,
+    mut rejected: PopulatedMessageReader<vmux_ecs::session::mutation::Rejected>,
     pending: Query<(Entity, &SessionId, &PendingSessionCreation)>,
     mut responses: MessageWriter<AgentCommandResponse>,
     mut commands: Commands,
@@ -81,7 +81,7 @@ fn reject_created_session(
 }
 
 fn acknowledge_file_touched(
-    mut requests: MessageReader<AgentRequestReady>,
+    mut requests: PopulatedMessageReader<AgentRequestReady>,
     mut responses: MessageWriter<AgentCommandResponse>,
 ) {
     for request in requests.read() {
@@ -95,7 +95,7 @@ fn acknowledge_file_touched(
 }
 
 fn acknowledge_file_search(
-    mut requests: MessageReader<AgentRequestReady>,
+    mut requests: PopulatedMessageReader<AgentRequestReady>,
     mut responses: MessageWriter<AgentCommandResponse>,
 ) {
     for request in requests.read() {
@@ -109,7 +109,7 @@ fn acknowledge_file_search(
 }
 
 fn acknowledge_turn_ended(
-    mut requests: MessageReader<AgentRequestReady>,
+    mut requests: PopulatedMessageReader<AgentRequestReady>,
     mut responses: MessageWriter<AgentCommandResponse>,
 ) {
     for request in requests.read() {
@@ -123,7 +123,7 @@ fn acknowledge_turn_ended(
 }
 
 fn create_session(
-    mut requests: MessageReader<AgentRequestReady>,
+    mut requests: PopulatedMessageReader<AgentRequestReady>,
     contributed_pages: Query<&vmux_feature::command::ContributedPage>,
     mut session_requests: MessageWriter<StartRequest>,
     mut responses: MessageWriter<AgentCommandResponse>,
@@ -172,7 +172,7 @@ fn create_session(
 }
 
 fn list_agents(
-    mut requests: MessageReader<AgentRequestReady>,
+    mut requests: PopulatedMessageReader<AgentRequestReady>,
     catalog: Query<&RegistryAgent, With<InstalledAgent>>,
     mut responses: MessageWriter<AgentCommandResponse>,
 ) {

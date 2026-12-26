@@ -112,7 +112,7 @@ impl TerminalInputTargets<'_, '_> {
 }
 
 fn enter_copy_mode(
-    mut requests: MessageReader<CopyModeRequest>,
+    mut requests: PopulatedMessageReader<CopyModeRequest>,
     targets: TerminalInputTargets,
     focus: FocusedStack,
     process_index: Single<&TerminalProcessIndex>,
@@ -134,7 +134,7 @@ fn enter_copy_mode(
 }
 
 fn close_focused(
-    mut close_requests: MessageReader<TerminalCloseRequest>,
+    mut close_requests: PopulatedMessageReader<TerminalCloseRequest>,
     focus: FocusedStack,
     terminals: Query<&ChildOf, With<Terminal>>,
     mut stack_close_requests: MessageWriter<StackCloseRequest>,
@@ -177,7 +177,7 @@ fn focus_sibling(
 }
 
 fn clear(
-    mut requests: MessageReader<TerminalClearRequest>,
+    mut requests: PopulatedMessageReader<TerminalClearRequest>,
     focus: FocusedStack,
     terminals: Query<(Entity, &ProcessId, &ChildOf), LiveTerminal>,
     mut terminal_inputs: MessageWriter<QueueTerminalInput>,
@@ -203,7 +203,7 @@ fn clear(
 }
 
 fn send_prefix(
-    mut requests: MessageReader<SendPrefixRequest>,
+    mut requests: PopulatedMessageReader<SendPrefixRequest>,
     targets: TerminalInputTargets,
     focus: FocusedStack,
     process_index: Single<&TerminalProcessIndex>,
@@ -283,7 +283,7 @@ fn send_prefix(
 }
 
 fn respawn_pane(
-    mut requests: MessageReader<RespawnPaneRequest>,
+    mut requests: PopulatedMessageReader<RespawnPaneRequest>,
     focus: FocusedStack,
     terminals: Query<(Entity, &ChildOf), With<Terminal>>,
     mut commands: Commands,
@@ -303,7 +303,7 @@ fn respawn_pane(
 }
 
 fn apply_osc_title(
-    mut reader: MessageReader<OscTitleChanged>,
+    mut reader: PopulatedMessageReader<OscTitleChanged>,
     mut commands: Commands,
     process_index: Single<&TerminalProcessIndex>,
     terminals: Query<(Option<&PageIdentity>, Has<vmux_ecs::ui::UiIpcReady>), With<Terminal>>,
@@ -354,7 +354,7 @@ fn apply_osc_title(
 }
 
 fn clear_osc_title_on_exit(
-    mut reader: MessageReader<ProcessExitedEvent>,
+    mut reader: PopulatedMessageReader<ProcessExitedEvent>,
     mut commands: Commands,
     process_index: Single<&TerminalProcessIndex>,
     terminals: Query<(), (With<Terminal>, With<PageIdentity>)>,

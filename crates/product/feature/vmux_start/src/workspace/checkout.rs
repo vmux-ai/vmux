@@ -205,7 +205,7 @@ fn retire(
 }
 
 fn finish(
-    mut prepared: MessageReader<CheckoutPrepared>,
+    mut prepared: PopulatedMessageReader<CheckoutPrepared>,
     operations: Query<(
         &OperationTarget,
         &OperationTargetRevision,

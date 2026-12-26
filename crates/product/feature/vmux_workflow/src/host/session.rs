@@ -348,7 +348,7 @@ fn sync_url(mut pages: Populated<(&PageMetadata, &mut WorkflowSession), Changed<
     }
 }
 
-fn drain_runs(mut sessions: Query<&mut WorkflowSession>) {
+fn drain_runs(mut sessions: Populated<&mut WorkflowSession>) {
     for mut session in &mut sessions {
         let (mut drained, mut disconnected) = (Vec::new(), false);
         if let Some(rx) = &session.rx

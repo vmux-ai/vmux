@@ -70,7 +70,7 @@ impl PipePathSpec<'_> {
 }
 
 fn toggle(
-    mut requests: MessageReader<PipePaneRequest>,
+    mut requests: PopulatedMessageReader<PipePaneRequest>,
     focus: FocusedStack,
     terminals: Query<(Entity, &ProcessId, &ChildOf, Option<&PipePaneState>), With<Terminal>>,
     mut commands: Commands,
@@ -131,7 +131,7 @@ fn toggle(
 }
 
 fn forward_raw_output(
-    mut output: MessageReader<TerminalProcessOutput>,
+    mut output: PopulatedMessageReader<TerminalProcessOutput>,
     process_index: Single<&TerminalProcessIndex>,
     mut pipes: Query<&mut PipePaneState, With<Terminal>>,
 ) {
@@ -150,7 +150,7 @@ fn forward_raw_output(
 }
 
 fn forward_viewport_output(
-    mut updates: MessageReader<TerminalViewportUpdate>,
+    mut updates: PopulatedMessageReader<TerminalViewportUpdate>,
     process_index: Single<&TerminalProcessIndex>,
     mut pipes: Query<&mut PipePaneState, With<Terminal>>,
 ) {

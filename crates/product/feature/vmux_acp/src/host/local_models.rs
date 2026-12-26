@@ -288,7 +288,7 @@ type ProbeFilter = (
 );
 
 fn receive_probes(
-    probes: Query<ProbeRow, ProbeFilter>,
+    probes: Populated<ProbeRow, ProbeFilter>,
     mut endpoints: Query<(&LocalProviderEndpoint, &mut LocalProviderStatus)>,
     mut pacer: Pacer<LocalModelProbeDeadline>,
     mut commands: Commands,
@@ -367,7 +367,7 @@ fn receive_probes(
 }
 
 fn publish_providers(
-    endpoints: Query<(
+    endpoints: Populated<(
         Entity,
         &LocalProviderEndpoint,
         Ref<LocalProviderStatus>,

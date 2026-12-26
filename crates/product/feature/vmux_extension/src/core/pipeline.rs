@@ -47,7 +47,7 @@ impl Plugin for PipelinePlugin {
 }
 
 fn settle(
-    operations: Query<(Entity, &OperationState, &InstallOwner), With<PendingInstall>>,
+    operations: Populated<(Entity, &OperationState, &InstallOwner), With<PendingInstall>>,
     mut commands: Commands,
 ) {
     for (operation, state, owner) in &operations {
@@ -69,7 +69,7 @@ struct Releasing {
     entity: Entity,
 }
 
-fn release(released: Query<Entity, With<ReleasedInstall>>, mut commands: Commands) {
+fn release(released: Populated<Entity, With<ReleasedInstall>>, mut commands: Commands) {
     for entity in &released {
         commands.trigger(Releasing { entity });
     }
@@ -237,7 +237,7 @@ fn write_autosave(
 }
 
 fn queue(
-    requests: Query<Entity, (With<Pending>, Without<Queued>)>,
+    requests: Populated<Entity, (With<Pending>, Without<Queued>)>,
     mut clock: ResMut<Clock>,
     mut commands: Commands,
 ) {

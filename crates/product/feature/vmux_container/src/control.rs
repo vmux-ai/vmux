@@ -76,12 +76,13 @@ impl Default for Lifetime {
 }
 
 fn shutdown(
-    mut exits: MessageReader<AppExit>,
+    mut exits: PopulatedMessageReader<AppExit>,
     restarting: Option<Res<Restarting>>,
     lifetime: Single<&Lifetime>,
     configured: Query<&Settings, With<crate::host::EngineView>>,
 ) {
-    if exits.read().count() == 0 || restarting.is_some() {
+    let _ = exits.read().count();
+    if restarting.is_some() {
         return;
     }
     lifetime.owner.cancel();

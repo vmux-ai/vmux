@@ -95,11 +95,8 @@ struct Materializing;
 
 fn apply_progress(
     trigger: On<CatalogProgressUpdated>,
-    catalog: Option<Single<&mut ExtensionCatalog>>,
+    If(mut catalog): If<Single<&mut ExtensionCatalog>>,
 ) {
-    let Some(mut catalog) = catalog else {
-        return;
-    };
     let progress = trigger.event().0.clone();
     let current = catalog
         .installing
@@ -121,7 +118,7 @@ fn apply_progress(
 }
 
 fn start(
-    mut requests: MessageReader<ExtensionInstallRequest>,
+    mut requests: PopulatedMessageReader<ExtensionInstallRequest>,
     root: Single<Entity, With<Binding>>,
     source: Catalog,
     profiles: Query<vmux_ecs::profile::ActiveProfileQuery>,
@@ -183,7 +180,7 @@ fn start(
 }
 
 fn download(
-    ready: Query<
+    ready: Populated<
         (Entity, &Resolved, &PendingExtensionInstall, &OperationState),
         With<InstallOwner>,
     >,
@@ -216,7 +213,7 @@ fn download(
 }
 
 fn unpack(
-    operations: Query<(
+    operations: Populated<(
         Entity,
         &PendingExtensionInstall,
         &PendingInstall,
@@ -385,7 +382,7 @@ fn materialize(
 }
 
 fn finish(
-    operations: Query<
+    operations: Populated<
         (
             Entity,
             &PendingExtensionInstall,

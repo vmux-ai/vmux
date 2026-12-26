@@ -26,15 +26,10 @@ impl Plugin for KnowledgeIndexPlugin {
             .add_systems(
                 Update,
                 (
-                    drain_watch
-                        .after(FileWatchSet::Receive)
-                        .run_if(on_message::<FileWatchBatch>),
-                    finish.run_if(any_with_component::<KnowledgeIndexTask>),
+                    drain_watch.after(FileWatchSet::Receive),
+                    finish,
                     ApplyDeferred,
-                    start
-                        .run_if(any_with_component::<KnowledgeIndexDirty>)
-                        .run_if(any_with_component::<KnowledgeVault>)
-                        .run_if(not(any_with_component::<KnowledgeIndexTask>)),
+                    start.run_if(not(any_with_component::<KnowledgeIndexTask>)),
                 )
                     .chain(),
             );
@@ -83,7 +78,7 @@ struct KnowledgeIndexGeneration(u64);
 struct KnowledgeIndexDirty;
 
 fn drain_watch(
-    mut batches: MessageReader<FileWatchBatch>,
+    mut batches: PopulatedMessageReader<FileWatchBatch>,
     mut indexes: Query<&mut KnowledgeIndexGeneration, With<KnowledgeIndex>>,
     mut commands: Commands,
 ) {
@@ -99,17 +94,17 @@ fn drain_watch(
 }
 
 fn start(
-    indexes: Query<
-        (Entity, &KnowledgeIndexGeneration),
-        (With<KnowledgeIndex>, With<KnowledgeIndexDirty>),
+    If(index): If<
+        Single<
+            (Entity, &KnowledgeIndexGeneration),
+            (With<KnowledgeIndex>, With<KnowledgeIndexDirty>),
+        >,
     >,
     vault: Single<&KnowledgeVault>,
     wake: Option<Res<JobWake>>,
     mut commands: Commands,
 ) {
-    let Ok((entity, generation)) = indexes.single() else {
-        return;
-    };
+    let (entity, generation) = *index;
     let generation = generation.0;
     let root = vault.root.clone();
     let wake = wake.as_deref().map(|wake: &JobWake| wake.0.clone());
@@ -136,7 +131,7 @@ struct KnowledgeIndexTask {
 }
 
 fn finish(
-    mut tasks: Query<(Entity, &mut KnowledgeIndexTask)>,
+    mut tasks: Populated<(Entity, &mut KnowledgeIndexTask)>,
     indexes: Query<&KnowledgeIndexGeneration, With<KnowledgeIndex>>,
     wake: Option<Res<JobWake>>,
     mut commands: Commands,

@@ -14,10 +14,7 @@ impl bevy_app::Plugin for RosterPlugin {
             .add_message::<UiStateEmit>()
             .add_observer(project)
             .add_systems(Startup, spawn)
-            .add_systems(
-                Update,
-                (receive.run_if(on_message::<Members>), ApplyDeferred, emit).chain(),
-            );
+            .add_systems(Update, (receive, ApplyDeferred, emit).chain());
     }
 }
 
@@ -32,13 +29,11 @@ fn spawn(mut commands: Commands) {
 }
 
 fn receive(
-    mut messages: MessageReader<Members>,
-    runtimes: Query<(Entity, &Members), With<Runtime>>,
+    mut messages: PopulatedMessageReader<Members>,
+    If(runtime): If<Single<(Entity, &Members), With<Runtime>>>,
     mut commands: Commands,
 ) {
-    let Ok((entity, current)) = runtimes.single() else {
-        return;
-    };
+    let (entity, current) = *runtime;
     let mut latest = None;
     for update in messages.read() {
         latest = Some(update);

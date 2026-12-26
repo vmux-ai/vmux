@@ -25,13 +25,7 @@ impl Plugin for IngressPlugin {
     fn build(&self, app: &mut App) {
         app.add_systems(
             Update,
-            (
-                revoke.run_if(on_message::<BridgeAuthorizationRevoked>),
-                ApplyDeferred,
-                drain,
-                ApplyDeferred,
-                accept.run_if(any_with_component::<InboundApiCall>),
-            )
+            (revoke, ApplyDeferred, drain, ApplyDeferred, accept)
                 .chain()
                 .in_set(ExtensionApiSet::Ingress),
         );
@@ -46,7 +40,7 @@ struct InboundApiCall {
 }
 
 fn revoke(
-    mut revoked: MessageReader<BridgeAuthorizationRevoked>,
+    mut revoked: PopulatedMessageReader<BridgeAuthorizationRevoked>,
     subscriptions: Query<(Entity, &crate::Id), With<BridgeSubscription>>,
     pending: Query<(Entity, &crate::Id), With<PendingBridgeEvent>>,
     cached: Query<(Entity, &crate::Id), With<CachedBridgeResponse>>,
@@ -89,15 +83,12 @@ fn revoke(
 }
 
 fn drain(
-    bridge: Option<Single<&ExtensionBridgeServer>>,
+    If(bridge): If<Single<&ExtensionBridgeServer>>,
     seen: Query<(Entity, &crate::Id, &SeenBridgeCall)>,
     wake: Option<Res<JobWake>>,
     mut fatals: MessageWriter<BridgeFatalReply>,
     mut commands: Commands,
 ) {
-    let Some(bridge) = bridge.as_deref() else {
-        return;
-    };
     for _ in 0..MAX_MESSAGES_PER_UPDATE {
         let Some(inbound) = bridge.inbound_rx.try_recv() else {
             break;
@@ -234,17 +225,14 @@ impl SeenRequestLog<'_, '_> {
 }
 
 fn accept(
-    inbound: Query<(Entity, &InboundApiCall), Added<InboundApiCall>>,
-    bridge: Option<Single<&ExtensionBridgeServer>>,
+    inbound: Populated<(Entity, &InboundApiCall), Added<InboundApiCall>>,
+    If(bridge): If<Single<&ExtensionBridgeServer>>,
     model: Single<&ExtensionModel>,
     env_config: Res<super::super::ExtensionEnvConfig>,
     cached: Query<(&crate::Id, &CachedBridgeResponse)>,
     mut seen: SeenRequestLog,
     mut fatals: MessageWriter<BridgeFatalReply>,
 ) {
-    let Some(bridge) = bridge.as_deref() else {
-        return;
-    };
     for (entity, item) in &inbound {
         seen.commands.entity(entity).despawn();
         let extension_id = item.extension_id.as_str();

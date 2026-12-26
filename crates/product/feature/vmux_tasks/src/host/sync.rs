@@ -2,8 +2,9 @@ use std::collections::BTreeSet;
 use std::time::Duration;
 
 use bevy_app::prelude::{App, Last, Plugin, Update};
-use bevy_ecs::prelude::{Commands, Entity, Has, IntoScheduleConfigs, Name, Query, Res, With};
-use bevy_ecs::schedule::common_conditions::any_with_component;
+use bevy_ecs::prelude::{
+    Commands, Entity, Has, IntoScheduleConfigs, Name, Populated, Query, Res, With,
+};
 use bevy_time::Time;
 use vmux_api::address::{AddressOption, PageAddress};
 use vmux_ecs::session::{RunState, Session, SessionId};
@@ -21,13 +22,8 @@ pub(super) struct SyncPlugin;
 impl Plugin for SyncPlugin {
     fn build(&self, app: &mut App) {
         app.add_plugins(DeadlinePlugin::<TaskStartTimeout>::default())
-            .add_systems(Update, sessions.run_if(any_with_component::<TasksBoard>))
-            .add_systems(
-                Last,
-                publish_state
-                    .before(UiStateEmitSet)
-                    .run_if(any_with_component::<TasksBoard>),
-            );
+            .add_systems(Update, sessions)
+            .add_systems(Last, publish_state.before(UiStateEmitSet));
     }
 }
 
@@ -63,7 +59,7 @@ const STARTING_TIMEOUT_SECS: f64 = 15.0;
 
 fn sessions(
     sessions: Query<(&SessionId, &Name, Option<&RunState>), With<Session>>,
-    mut boards: Query<(Entity, &mut TasksBoard, Has<Deadline<TaskStartTimeout>>)>,
+    mut boards: Populated<(Entity, &mut TasksBoard, Has<Deadline<TaskStartTimeout>>)>,
     time: Option<Res<Time>>,
     clock: Option<Res<Clock>>,
     mut commands: Commands,
@@ -145,7 +141,7 @@ fn sessions(
     }
 }
 
-fn publish_state(mut boards: Query<(Entity, &mut TasksBoard)>, mut commands: Commands) {
+fn publish_state(mut boards: Populated<(Entity, &mut TasksBoard)>, mut commands: Commands) {
     for (entity, mut board) in &mut boards {
         if !board.dirty {
             continue;

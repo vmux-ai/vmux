@@ -338,7 +338,10 @@ fn update_effective_startup(
     }
 }
 
-fn relay_requests<T: Message + Clone>(mut reader: MessageReader<T>, mut commands: Commands) {
+fn relay_requests<T: Message + Clone>(
+    mut reader: PopulatedMessageReader<T>,
+    mut commands: Commands,
+) {
     for request in reader.read() {
         commands.trigger(vmux_ecs::UiEvent {
             page: Entity::PLACEHOLDER,
@@ -395,7 +398,7 @@ impl SpaceWindow<'_, '_> {
 }
 
 fn respond_spaces_spawn(
-    mut reader: MessageReader<SpacesPageSpawnRequest>,
+    mut reader: PopulatedMessageReader<SpacesPageSpawnRequest>,
     mut page_open: MessageWriter<PageOpenRequest>,
 ) {
     for req in reader.read() {

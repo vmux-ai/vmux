@@ -2,8 +2,8 @@ use bevy::ecs::schedule::ApplyDeferred;
 use bevy::ecs::schedule::common_conditions::on_message;
 use bevy::ecs::system::SystemParam;
 use bevy::prelude::{
-    Added, App, AppExit, Commands, Component, DetectChanges, Entity, IntoScheduleConfigs, Plugin,
-    Query, Ref, RemovedComponents, Res, Single, Update, Vec2, With,
+    Added, App, AppExit, Commands, Component, DetectChanges, Entity, If, IntoScheduleConfigs,
+    Plugin, Query, Ref, RemovedComponents, Res, Single, Update, Vec2, With,
 };
 use bevy::window::PrimaryWindow;
 use bevy_cef::prelude::{
@@ -77,14 +77,11 @@ fn stop_bridge_pages(
 fn spawn_bridge_pages(
     mut commands: Commands,
     prepared: Single<Ref<PreparedExtensions>>,
-    bridge: Option<Single<&ExtensionBridgeServer>>,
+    If(bridge): If<Single<&ExtensionBridgeServer>>,
     env_config: Option<Res<super::ExtensionEnvConfig>>,
     mut world: BridgePages,
     shutdown: Option<Res<CefShutdownState>>,
 ) {
-    let Some(bridge) = bridge.as_deref() else {
-        return;
-    };
     let endpoint = bridge.endpoint.as_str();
     let page_removed = world.removed_pages.read().count() > 0;
     let first_run = world.initialized.is_empty();

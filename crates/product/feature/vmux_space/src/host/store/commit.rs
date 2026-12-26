@@ -68,7 +68,7 @@ pub(super) struct SnapshotCaptured {
 }
 
 fn admit(
-    mut requests: MessageReader<WorkspaceCommitRequest>,
+    mut requests: PopulatedMessageReader<WorkspaceCommitRequest>,
     existing: Query<&Commit>,
     mut admission: CommitAdmission,
     schema: CommitSchema,

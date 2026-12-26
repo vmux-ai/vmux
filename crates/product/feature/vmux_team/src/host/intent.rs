@@ -60,19 +60,13 @@ impl Plugin for IntentPlugin {
                 Update,
                 rename_from_agent
                     .pipe(apply_agent_renames)
-                    .after(AgentRequestRouteSet)
-                    .run_if(on_message::<AgentRequestMessage<AgentRenameProfile>>),
+                    .after(AgentRequestRouteSet),
             )
             .add_systems(
                 Update,
                 (
-                    complete_profile
-                        .run_if(on_message::<MutationCompleted>)
-                        .run_if(any_with_component::<PendingProfile>),
-                    complete_agent
-                        .pipe(apply_agent_completions)
-                        .run_if(on_message::<MutationCompleted>)
-                        .run_if(any_with_component::<PendingAgent>),
+                    complete_profile,
+                    complete_agent.pipe(apply_agent_completions),
                 )
                     .in_set(DomainSet::Reconcile),
             );
@@ -281,7 +275,7 @@ fn retry_profiles(
 }
 
 fn rename_from_agent(
-    mut requests: MessageReader<AgentRequestMessage<AgentRenameProfile>>,
+    mut requests: PopulatedMessageReader<AgentRequestMessage<AgentRenameProfile>>,
     active: Query<&ActiveProfile>,
     binding: AccountBinding,
 ) -> Vec<Result<(PendingAgent, RenameRequest), AgentCommandResponse>> {
@@ -339,8 +333,8 @@ fn apply_agent_renames(
 }
 
 fn complete_profile(
-    mut events: MessageReader<MutationCompleted>,
-    mut views: Query<(Entity, &PendingProfile, Option<&mut ProfileFormState>)>,
+    mut events: PopulatedMessageReader<MutationCompleted>,
+    mut views: Populated<(Entity, &PendingProfile, Option<&mut ProfileFormState>)>,
     binding: AccountBinding,
     mut switches: MessageWriter<ProfileSwitchRequested>,
     mut commands: Commands,
@@ -386,8 +380,8 @@ fn complete_profile(
 }
 
 fn complete_agent(
-    mut events: MessageReader<MutationCompleted>,
-    agents: Query<(Entity, &PendingAgent)>,
+    mut events: PopulatedMessageReader<MutationCompleted>,
+    agents: Populated<(Entity, &PendingAgent)>,
 ) -> Vec<(Entity, AgentCommandResponse)> {
     let mut outcomes = Vec::new();
     for event in events.read() {

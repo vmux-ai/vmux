@@ -43,21 +43,21 @@ fn spawn(mut commands: Commands) {
     commands.spawn((Runtime, Roster::default(), Launcher::default()));
 }
 
-fn receive(mut messages: MessageReader<Roster>, mut runtimes: Query<&mut Roster, With<Runtime>>) {
-    let Ok(mut roster) = runtimes.single_mut() else {
-        return;
-    };
+fn receive(
+    mut messages: PopulatedMessageReader<Roster>,
+    If(mut roster): If<Single<&mut Roster, With<Runtime>>>,
+) {
     for update in messages.read() {
-        if *roster != *update {
-            *roster = update.clone();
+        if **roster != *update {
+            **roster = update.clone();
         }
     }
 }
 
-fn project(mut runtimes: Query<(&Roster, &mut Launcher), (With<Runtime>, Changed<Roster>)>) {
-    let Ok((roster, mut launcher)) = runtimes.single_mut() else {
-        return;
-    };
+fn project(
+    If(mut runtime): If<Single<(&Roster, &mut Launcher), (With<Runtime>, Changed<Roster>)>>,
+) {
+    let (roster, ref mut launcher) = *runtime;
     let mut tabs = Vec::with_capacity(roster.sessions.len());
     for (index, session) in roster.sessions.iter().enumerate() {
         let source = if session.cwd.contains("://") {

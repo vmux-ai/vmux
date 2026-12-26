@@ -173,7 +173,7 @@ fn pin(
 }
 
 fn release(
-    pages: Query<(Entity, &PageMetadata, Option<&Selection>), With<Pinned>>,
+    pages: Populated<(Entity, &PageMetadata, Option<&Selection>), With<Pinned>>,
     mut cancels: MessageWriter<CancelCheckout>,
     mut commands: Commands,
 ) {

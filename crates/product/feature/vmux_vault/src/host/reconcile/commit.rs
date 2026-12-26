@@ -40,7 +40,7 @@ impl Plugin for CommitPlugin {
 
 fn advance_to_validate(
     progress: MergeProgress,
-    mut sessions: Query<
+    mut sessions: Populated<
         (Entity, &mut ReconcileCounts, &VaultWake),
         (
             With<ReconcileSession>,
@@ -78,7 +78,7 @@ fn advance_to_validate(
 }
 
 fn validate_tree(
-    sessions: Query<
+    sessions: Populated<
         (Entity, &ReconcileCounts, &VaultWake),
         (
             With<ReconcileSession>,
@@ -150,7 +150,7 @@ fn validate_tree(
 }
 
 fn submit_verify_fingerprints(
-    sessions: Query<
+    sessions: Populated<
         (Entity, &ReconcileRoot, &VaultWake),
         (
             With<ReconcileSession>,
@@ -190,7 +190,7 @@ fn submit_verify_fingerprints(
 }
 
 fn drain_verify_fingerprints(
-    mut sessions: Query<
+    mut sessions: Populated<
         (
             Entity,
             &VaultWake,
@@ -226,7 +226,7 @@ fn drain_verify_fingerprints(
 }
 
 fn submit_apply_mutation(
-    sessions: Query<
+    sessions: Populated<
         (Entity, &ReconcileRoot, &ReconcileCounts, &VaultWake),
         (
             With<ReconcileSession>,
@@ -314,7 +314,7 @@ fn drain_apply_mutation(
 }
 
 fn drain_canceled_session(
-    sessions: Query<
+    sessions: Populated<
         (Entity, &VaultWake),
         (
             With<ReconcileSession>,
@@ -345,7 +345,7 @@ fn drain_canceled_session(
 }
 
 fn retire_completed(
-    sessions: Query<Entity, (With<ReconcileSession>, With<ReconcileRetire>)>,
+    sessions: Populated<Entity, (With<ReconcileSession>, With<ReconcileRetire>)>,
     entries: Query<(Entity, &OperationTarget), With<ReconcileEntry>>,
     ron_fields: Query<(Entity, &OperationTarget), With<RonField>>,
     toml_fields: Query<(Entity, &OperationTarget), With<TomlField>>,

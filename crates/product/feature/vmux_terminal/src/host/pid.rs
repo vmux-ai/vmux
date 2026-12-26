@@ -47,7 +47,10 @@ fn spawn_index(mut commands: Commands) {
     commands.spawn((Name::new("Terminal PID index"), PidToEntity::default()));
 }
 
-fn track_inserts(mut map: Single<&mut PidToEntity>, inserted: Query<(Entity, &Pid), Changed<Pid>>) {
+fn track_inserts(
+    mut map: Single<&mut PidToEntity>,
+    inserted: Populated<(Entity, &Pid), Changed<Pid>>,
+) {
     for (entity, Pid(pid)) in &inserted {
         if let Some(previous_pid) = map.by_entity.insert(entity, *pid) {
             map.by_pid.remove(&previous_pid);
@@ -60,10 +63,7 @@ fn track_inserts(mut map: Single<&mut PidToEntity>, inserted: Query<(Entity, &Pi
     }
 }
 
-fn on_remove(removed: On<Remove<Pid>>, mut map: Option<Single<&mut PidToEntity>>) {
-    let Some(ref mut map) = map else {
-        return;
-    };
+fn on_remove(removed: On<Remove<Pid>>, If(mut map): If<Single<&mut PidToEntity>>) {
     let entity = removed.event_target();
     let Some(pid) = map.by_entity.remove(&entity) else {
         return;

@@ -293,7 +293,7 @@ fn sync_pages(
     prompt_projector: StartPromptProjector,
     mut contributions: ContributionChanges,
     focused: vmux_ecs::layout::stack::FocusedStack,
-    starts: Query<
+    starts: Populated<
         (
             Entity,
             &PageMetadata,
@@ -463,7 +463,7 @@ fn focus_command_bar(
 }
 
 fn mark_launcher(
-    starts: Query<(
+    starts: Populated<(
         Entity,
         &PageMetadata,
         Has<vmux_ecs::page::HostsPage>,
@@ -495,7 +495,7 @@ fn mark_launcher(
 }
 
 fn begin_inline(
-    mut requests: MessageReader<InlineTransitionRequested>,
+    mut requests: PopulatedMessageReader<InlineTransitionRequested>,
     wake: Option<Res<vmux_ecs::JobWake>>,
     mut commands: Commands,
 ) {

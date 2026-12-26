@@ -137,7 +137,7 @@ fn on_run(
 }
 
 fn submit_tasks(
-    pending: Query<
+    pending: Populated<
         (Entity, &PendingSqlExplorer, &OperationState),
         (
             With<Operation>,
@@ -164,7 +164,7 @@ fn submit_tasks(
 }
 
 fn poll_tasks(
-    mut tasks: Query<
+    mut tasks: Populated<
         (
             Entity,
             &SqlExplorerTask,
@@ -222,7 +222,7 @@ fn poll_tasks(
 }
 
 fn project_ui(
-    pages: Query<
+    pages: Populated<
         (
             Entity,
             &SqlExplorerState,

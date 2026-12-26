@@ -93,7 +93,7 @@ fn observe(
 }
 
 fn directories(
-    requests: Query<
+    requests: Populated<
         (
             Entity,
             &OperationState,
@@ -171,7 +171,7 @@ fn directories(
 }
 
 fn receipts(
-    requests: Query<
+    requests: Populated<
         (
             Entity,
             &Expected,

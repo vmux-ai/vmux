@@ -1,7 +1,7 @@
 use bevy_app::prelude::{App, Plugin, Update};
 use bevy_ecs::prelude::{
-    Commands, Entity, IntoScheduleConfigs, MessageWriter, Query, RelationshipTarget, Res, Single,
-    With, Without,
+    Commands, Entity, IntoScheduleConfigs, MessageWriter, Populated, Query, RelationshipTarget,
+    Res, Single, With, Without,
 };
 use bevy_ecs::system::SystemParam;
 use vmux_ecs::profile::ActiveProfileQuery;
@@ -34,7 +34,7 @@ impl Plugin for DeliveryPlugin {
 }
 
 fn resolve(
-    mut jobs: Query<(
+    mut jobs: Populated<(
         Entity,
         &AcpInstallKey,
         &AcpInstallTaskOutcome,
@@ -130,7 +130,7 @@ fn prepare_mcp(
 
 fn deliver_failures(
     wake: Option<Res<vmux_ecs::JobWake>>,
-    mut jobs: Query<(Entity, &mut AcpInstallJob, Option<&AcpInstallWaiters>)>,
+    mut jobs: Populated<(Entity, &mut AcpInstallJob, Option<&AcpInstallWaiters>)>,
     mut waiters: Query<
         (
             Entity,

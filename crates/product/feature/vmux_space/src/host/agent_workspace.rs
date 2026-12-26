@@ -223,7 +223,7 @@ impl Actors<'_, '_> {
 }
 
 fn accept(
-    mut requests: MessageReader<AgentRequestAvailable>,
+    mut requests: PopulatedMessageReader<AgentRequestAvailable>,
     pending: Query<&PendingAgentInput>,
     gates: Query<&AgentRequestGate>,
     mut commands: Commands,
@@ -282,7 +282,7 @@ fn accept(
 }
 
 fn cancel_queued(
-    mut canceled: MessageReader<AgentRequestCanceled>,
+    mut canceled: PopulatedMessageReader<AgentRequestCanceled>,
     operations: Query<(Entity, &AgentRequestGate), With<WorkspaceOperation>>,
     mut commands: Commands,
 ) {
@@ -358,7 +358,7 @@ impl TryFrom<&AgentRequestInput> for WorkspaceChoice {
 }
 
 fn reply(
-    requests: Query<(Entity, &AgentRequestGate, &WorkspaceOutcome)>,
+    requests: Populated<(Entity, &AgentRequestGate, &WorkspaceOutcome)>,
     mut service: MessageWriter<ServiceRequest>,
     mut blocked: MessageWriter<AgentRequestBlocked>,
     mut failures: MessageWriter<AgentRequestGateFailed>,

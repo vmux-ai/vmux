@@ -40,7 +40,7 @@ impl Plugin for IntakePlugin {
 }
 
 fn cancel(
-    sessions: Query<
+    sessions: Populated<
         (Entity, &OperationTarget, &VaultWake),
         (
             With<ReconcileSession>,
@@ -74,7 +74,7 @@ fn cancel(
 }
 
 fn spawn_entries(
-    mut sessions: Query<
+    mut sessions: Populated<
         (Entity, &VaultWake, &mut ReconcileInputs),
         (
             With<ReconcileSession>,

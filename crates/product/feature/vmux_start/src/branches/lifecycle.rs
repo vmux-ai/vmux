@@ -45,7 +45,7 @@ impl Plugin for BranchLifecyclePlugin {
 }
 
 fn poll_task<T: Component>(
-    mut tasks: Query<(Entity, &mut BranchTask<T>, Has<ReadRetired>)>,
+    mut tasks: Populated<(Entity, &mut BranchTask<T>, Has<ReadRetired>)>,
     mut commands: Commands,
 ) {
     for (entity, mut task, retired) in &mut tasks {
@@ -227,7 +227,7 @@ fn cleanup(
 }
 
 fn read_refs(
-    reads: Query<
+    reads: Populated<
         (Entity, &Discovered),
         (
             Without<ReadRetired>,
@@ -257,7 +257,7 @@ fn read_refs(
 }
 
 fn read_registrations(
-    reads: Query<
+    reads: Populated<
         (Entity, &Discovered),
         (
             Without<ReadRetired>,
@@ -287,7 +287,10 @@ fn read_registrations(
 }
 
 fn start(
-    requests: Query<(Entity, &BranchQuery), (Without<RequestRetired>, Without<BranchSubscriber>)>,
+    requests: Populated<
+        (Entity, &BranchQuery),
+        (Without<RequestRetired>, Without<BranchSubscriber>),
+    >,
     reads: Query<(
         Entity,
         &BranchRead,

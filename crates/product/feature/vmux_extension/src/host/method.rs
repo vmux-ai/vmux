@@ -83,7 +83,10 @@ pub trait ExtensionMethod: Component + serde::de::DeserializeOwned {
 }
 
 fn reject_unsupported(
-    requests: Query<(Entity, &ExtensionCall), (Added<ExtensionCall>, Without<ExtensionResponse>)>,
+    requests: Populated<
+        (Entity, &ExtensionCall),
+        (Added<ExtensionCall>, Without<ExtensionResponse>),
+    >,
     registrations: Query<&ExtensionMethodRegistration>,
     matrix: Option<Single<&CapabilityMatrix>>,
     mut commands: Commands,

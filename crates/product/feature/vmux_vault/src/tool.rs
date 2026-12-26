@@ -24,14 +24,7 @@ impl Plugin for VaultToolPlugin {
         .add_message::<ToolQueryRequest>()
         .add_message::<ToolQueryHandled>()
         .add_message::<ServiceRequest>()
-        .add_systems(
-            Update,
-            (
-                status.run_if(any_with_component::<VaultStatusTool>),
-                open.run_if(any_with_component::<OpenVaultTool>),
-            )
-                .in_set(ToolCallSet::Dispatch),
-        );
+        .add_systems(Update, (status, open).in_set(ToolCallSet::Dispatch));
     }
 }
 
@@ -55,7 +48,7 @@ struct OpenVaultTool {
     provider: Option<VaultProvider>,
 }
 
-fn status(mut commands: Commands, calls: Query<Entity, AddedTool<VaultStatusTool>>) {
+fn status(mut commands: Commands, calls: Populated<Entity, AddedTool<VaultStatusTool>>) {
     for request in &calls {
         commands
             .entity(request)
@@ -67,7 +60,10 @@ fn status(mut commands: Commands, calls: Query<Entity, AddedTool<VaultStatusTool
 
 fn open(
     mut commands: Commands,
-    requests: Query<(Entity, &Name, Option<&ProcessAnchor>, &OpenVaultTool), Added<OpenVaultTool>>,
+    requests: Populated<
+        (Entity, &Name, Option<&ProcessAnchor>, &OpenVaultTool),
+        Added<OpenVaultTool>,
+    >,
 ) {
     for (entity, name, anchor, args) in &requests {
         let command = anchor

@@ -38,24 +38,23 @@ impl SpaceContribution {
 struct ManageSpacesContribution;
 
 fn open_command_bar(
-    mut requests: MessageReader<CommandBarSpaceOpenRequest>,
+    mut requests: PopulatedMessageReader<CommandBarSpaceOpenRequest>,
     locale: Option<Res<ResolvedLocale>>,
     mut open: MessageWriter<CommandBarOpenRequest>,
 ) {
-    if requests.read().count() > 0 {
-        let locale = locale
-            .as_deref()
-            .map(|locale| locale.0.clone())
-            .unwrap_or_else(Locale::preferred);
-        open.write(CommandBarOpenRequest::picker_with(
-            CommandBarPicker::new(SpaceContribution::PICKER_ID),
-            Vec::new(),
-            String::new(),
-            locale.translate("command-switch-space"),
-            false,
-            true,
-        ));
-    }
+    requests.clear();
+    let locale = locale
+        .as_deref()
+        .map(|locale| locale.0.clone())
+        .unwrap_or_else(Locale::preferred);
+    open.write(CommandBarOpenRequest::picker_with(
+        CommandBarPicker::new(SpaceContribution::PICKER_ID),
+        Vec::new(),
+        String::new(),
+        locale.translate("command-switch-space"),
+        false,
+        true,
+    ));
 }
 
 fn contribute(

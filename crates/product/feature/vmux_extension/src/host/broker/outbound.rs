@@ -22,8 +22,8 @@ impl Plugin for OutboundPlugin {
         app.add_plugins(PipelinePlugin).add_systems(
             PostUpdate,
             (
-                send_fatal.run_if(on_message::<BridgeFatalReply>),
-                resend_pending.run_if(on_message::<ResendPendingEvents>),
+                send_fatal,
+                resend_pending,
                 forward_model_events.run_if(
                     on_message::<ExtensionModelEvent>
                         .or_else(on_message::<super::super::model::VirtualWindowModelEvent>),
@@ -39,12 +39,9 @@ impl Plugin for OutboundPlugin {
 }
 
 fn send_fatal(
-    mut fatals: MessageReader<BridgeFatalReply>,
-    bridge: Option<Single<&ExtensionBridgeServer>>,
+    mut fatals: PopulatedMessageReader<BridgeFatalReply>,
+    If(bridge): If<Single<&ExtensionBridgeServer>>,
 ) {
-    let Some(bridge) = bridge.as_deref() else {
-        return;
-    };
     for fatal in fatals.read() {
         if let Err(error) = bridge.sessions.send_to_session(
             &fatal.extension_id,
@@ -57,13 +54,10 @@ fn send_fatal(
 }
 
 fn resend_pending(
-    mut requests: MessageReader<ResendPendingEvents>,
+    mut requests: PopulatedMessageReader<ResendPendingEvents>,
     pending: Query<(&crate::Id, &PendingBridgeEvent)>,
-    bridge: Option<Single<&ExtensionBridgeServer>>,
+    If(bridge): If<Single<&ExtensionBridgeServer>>,
 ) {
-    let Some(bridge) = bridge.as_deref() else {
-        return;
-    };
     for request in requests.read() {
         let mut events: Vec<_> = pending
             .iter()

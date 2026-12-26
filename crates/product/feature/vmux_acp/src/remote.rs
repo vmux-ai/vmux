@@ -169,7 +169,7 @@ impl Live<'_, '_> {
 }
 
 fn receive(
-    mut inboxes: Query<
+    mut inboxes: Populated<
         (
             Entity,
             &mut Inbox,
@@ -266,7 +266,7 @@ fn receive(
 }
 
 fn retire(
-    operations: Query<
+    operations: Populated<
         (Entity, &EntityTarget<AcpService>),
         (With<Reply>, Without<Response>, Without<Waiting>),
     >,
@@ -283,7 +283,7 @@ fn retire(
 }
 
 fn finish(
-    mut operations: Query<
+    mut operations: Populated<
         (Entity, &mut Response, &mut Reply),
         (
             Without<Waiting>,
@@ -311,7 +311,7 @@ fn finish(
 }
 
 fn release_retention(
-    operations: Query<(Entity, &Uuid), (With<Finished>, With<OperationRetained>)>,
+    operations: Populated<(Entity, &Uuid), (With<Finished>, With<OperationRetained>)>,
     native: Query<&Accepted>,
     mut commands: Commands,
 ) {
@@ -323,7 +323,7 @@ fn release_retention(
 }
 
 fn stop(
-    mut inboxes: Query<(
+    mut inboxes: Populated<(
         Entity,
         &mut Inbox,
         &vmux_ecs::service::Executor,

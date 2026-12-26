@@ -240,7 +240,10 @@ fn run(
     }
 }
 
-fn read(mut commands: Commands, requests: Query<(Entity, &ReadTerminal), AddedTool<ReadTerminal>>) {
+fn read(
+    mut commands: Commands,
+    requests: Populated<(Entity, &ReadTerminal), AddedTool<ReadTerminal>>,
+) {
     for (entity, args) in &requests {
         let terminal = args
             .terminal
@@ -294,7 +297,7 @@ fn read(mut commands: Commands, requests: Query<(Entity, &ReadTerminal), AddedTo
 
 fn dispatch(
     mut commands: Commands,
-    requests: Query<(Entity, &TerminalSend), AddedTool<TerminalSend>>,
+    requests: Populated<(Entity, &TerminalSend), AddedTool<TerminalSend>>,
 ) {
     for (entity, args) in &requests {
         let terminal = args

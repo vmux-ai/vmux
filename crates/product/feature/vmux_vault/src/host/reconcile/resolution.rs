@@ -139,7 +139,7 @@ fn drain_text_merge(
 }
 
 fn request_conflict_label(
-    sessions: Query<
+    sessions: Populated<
         (Entity, &VaultWake),
         (
             With<ReconcileSession>,
@@ -163,7 +163,7 @@ fn request_conflict_label(
 }
 
 fn drain_conflict_label(
-    mut sessions: Query<(Entity, &VaultWake, &mut HostnameTask), With<ReconcileSession>>,
+    mut sessions: Populated<(Entity, &VaultWake, &mut HostnameTask), With<ReconcileSession>>,
     job_wake: Option<Res<JobWake>>,
     mut commands: Commands,
 ) {
@@ -181,7 +181,7 @@ fn drain_conflict_label(
 
 fn allocate_conflict_copies(
     progress: MergeProgress,
-    sessions: Query<
+    sessions: Populated<
         (Entity, &ConflictLabel, &VaultWake),
         (
             With<ReconcileSession>,

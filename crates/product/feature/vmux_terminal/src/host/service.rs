@@ -152,7 +152,7 @@ impl Plugin for ServiceIngressPlugin {
 }
 
 fn project_viewport_patches(
-    mut patches: MessageReader<ProcessViewportPatch>,
+    mut patches: PopulatedMessageReader<ProcessViewportPatch>,
     mut updates: MessageWriter<TerminalViewportUpdate>,
 ) {
     for patch in patches.read() {
@@ -178,7 +178,7 @@ fn project_viewport_patches(
 }
 
 fn project_snapshots(
-    mut snapshots: MessageReader<ProcessSnapshot>,
+    mut snapshots: PopulatedMessageReader<ProcessSnapshot>,
     mut updates: MessageWriter<TerminalViewportUpdate>,
 ) {
     for snapshot in snapshots.read() {
@@ -210,7 +210,7 @@ fn project_snapshots(
 }
 
 fn project_process_exits(
-    mut inbound: MessageReader<ProcessExitedInput>,
+    mut inbound: PopulatedMessageReader<ProcessExitedInput>,
     mut exited: MessageWriter<ProcessExitedEvent>,
 ) {
     for message in inbound.read() {
@@ -221,7 +221,7 @@ fn project_process_exits(
 }
 
 fn project_process_titles(
-    mut inbound: MessageReader<ProcessTitleInput>,
+    mut inbound: PopulatedMessageReader<ProcessTitleInput>,
     mut titles: MessageWriter<OscTitleChanged>,
 ) {
     for message in inbound.read() {
@@ -233,7 +233,7 @@ fn project_process_titles(
 }
 
 fn project_command_lifecycle(
-    mut inbound: MessageReader<ProcessCommandLifecycle>,
+    mut inbound: PopulatedMessageReader<ProcessCommandLifecycle>,
     mut lifecycle: MessageWriter<CommandLifecycleEvent>,
 ) {
     for message in inbound.read() {
@@ -245,7 +245,7 @@ fn project_command_lifecycle(
 }
 
 fn project_process_list(
-    mut inbound: MessageReader<ProcessListInput>,
+    mut inbound: PopulatedMessageReader<ProcessListInput>,
     mut snapshots: MessageWriter<super::process_monitor::ServiceProcessSnapshot>,
 ) {
     for message in inbound.read() {
@@ -256,7 +256,7 @@ fn project_process_list(
 }
 
 fn project_bells(
-    mut inbound: MessageReader<ProcessBell>,
+    mut inbound: PopulatedMessageReader<ProcessBell>,
     mut bells: MessageWriter<vmux_ecs::notify::BellReceived>,
 ) {
     for message in inbound.read() {
@@ -267,7 +267,7 @@ fn project_bells(
 }
 
 fn project_modes(
-    mut inbound: MessageReader<ProcessTerminalMode>,
+    mut inbound: PopulatedMessageReader<ProcessTerminalMode>,
     process_index: Single<&TerminalProcessIndex>,
     mut terminals: Query<(&mut TerminalMode, &mut TerminalCopyMode), With<Terminal>>,
 ) {

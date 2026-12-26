@@ -4,7 +4,7 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 use bevy_app::prelude::{App, Plugin, Update};
 use bevy_ecs::prelude::{
     Commands, Component, Entity, IntoScheduleConfigs, MessageReader, MessageWriter, Name, Or,
-    Query, Res, Single, With,
+    PopulatedMessageReader, Query, Res, Single, With,
 };
 use bevy_ecs::schedule::SystemCondition;
 use bevy_ecs::schedule::common_conditions::{any_with_component, resource_changed};
@@ -378,7 +378,7 @@ fn apply_loaded_annotations(
 }
 
 fn observe_save_result(
-    mut saved: MessageReader<DocumentSaved<AnnotationDocument>>,
+    mut saved: PopulatedMessageReader<DocumentSaved<AnnotationDocument>>,
     mut state: Single<&mut AnnotationState>,
 ) {
     for event in saved.read() {

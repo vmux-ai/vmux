@@ -162,8 +162,8 @@ impl Drop for ConformanceWakeScheduler {
 }
 
 fn subscribe(
-    requests: Query<(Entity, &PendingSubscribe), Added<PendingSubscribe>>,
-    bridge: Option<Single<&ExtensionBridgeServer>>,
+    requests: Populated<(Entity, &PendingSubscribe), Added<PendingSubscribe>>,
+    If(bridge): If<Single<&ExtensionBridgeServer>>,
     model: Single<&ExtensionModel>,
     mut wake_scheduler: WakeScheduler,
     mut subscriptions: Query<(&crate::Id, &mut BridgeSubscription)>,
@@ -171,9 +171,6 @@ fn subscribe(
     mut resends: MessageWriter<ResendPendingEvents>,
     mut commands: Commands,
 ) {
-    let Some(bridge) = bridge.as_deref() else {
-        return;
-    };
     for (entity, item) in &requests {
         commands.entity(entity).despawn();
         let extension_id = item.extension_id.as_str();

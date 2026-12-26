@@ -156,7 +156,7 @@ fn removed(
 }
 
 fn respond_spawn(
-    mut reader: MessageReader<TerminalSpawnRequest>,
+    mut reader: PopulatedMessageReader<TerminalSpawnRequest>,
     mut commands: Commands,
     settings: Query<&TerminalSettings>,
     child_of_q: Query<&ChildOf>,
@@ -218,7 +218,7 @@ fn respond_spawn(
 }
 
 fn respond_stack_spawn(
-    mut reader: MessageReader<TerminalStackSpawnRequest>,
+    mut reader: PopulatedMessageReader<TerminalStackSpawnRequest>,
     mut spawn: SpawnTerminals,
 ) {
     for request in reader.read() {
@@ -298,7 +298,7 @@ impl SpawnTerminals<'_, '_> {
 }
 
 fn forward_pane_restart(
-    mut requests: MessageReader<PaneRestartRequest>,
+    mut requests: PopulatedMessageReader<PaneRestartRequest>,
     terminals: Query<(), With<Terminal>>,
     mut commands: Commands,
 ) {

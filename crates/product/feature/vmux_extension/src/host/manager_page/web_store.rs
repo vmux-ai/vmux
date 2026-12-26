@@ -180,7 +180,7 @@ impl WebStoreUrl<'_> {
 }
 
 fn inject_on_navigation(
-    mut events: MessageReader<WebviewCommittedNavigationEvent>,
+    mut events: PopulatedMessageReader<WebviewCommittedNavigationEvent>,
     mut injection: WebStoreInjection,
 ) {
     let mut frame_injectors = std::collections::HashMap::new();
@@ -198,7 +198,7 @@ fn inject_on_navigation(
 }
 
 fn inject_on_load(
-    mut events: MessageReader<vmux_browser::WebviewLoadCompleted>,
+    mut events: PopulatedMessageReader<vmux_browser::WebviewLoadCompleted>,
     browser_meta: Query<&vmux_ecs::PageMetadata, With<vmux_ecs::layout::surface::Browser>>,
     mut injection: WebStoreInjection,
 ) {
@@ -242,7 +242,7 @@ fn add(
 }
 
 fn emit_install_result(
-    mut completed: MessageReader<ExtensionInstallCompleted>,
+    mut completed: PopulatedMessageReader<ExtensionInstallCompleted>,
     injectors: Query<&WebStoreInjector>,
     browsers: NonSend<Browsers>,
 ) {

@@ -83,7 +83,7 @@ fn refresh(
 }
 
 fn finish(
-    mut tasks: Query<
+    mut tasks: Populated<
         (
             Entity,
             Option<&mut ArchiveRefreshOutcome>,

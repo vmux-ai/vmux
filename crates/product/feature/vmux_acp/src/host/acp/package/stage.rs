@@ -32,7 +32,7 @@ impl Plugin for StagePlugin {
 }
 
 fn staging(
-    requests: Query<
+    requests: Populated<
         (
             Entity,
             &Plan,
@@ -120,7 +120,7 @@ fn staging(
 }
 
 fn downloaded(
-    requests: Query<
+    requests: Populated<
         (
             Entity,
             &Plan,
@@ -177,7 +177,7 @@ fn downloaded(
 }
 
 fn extracted(
-    requests: Query<
+    requests: Populated<
         (
             Entity,
             &Plan,
@@ -242,7 +242,7 @@ fn extracted(
 }
 
 fn executable(
-    tasks: Query<
+    tasks: Populated<
         (
             Entity,
             Option<&MakeExecutableOutcome>,
@@ -281,7 +281,7 @@ fn executable(
 }
 
 fn receipt(
-    requests: Query<
+    requests: Populated<
         (Entity, &Plan, &Staging, &OperationState),
         (
             With<Executables>,
@@ -329,7 +329,7 @@ fn receipt(
 }
 
 fn receipted(
-    requests: Query<
+    requests: Populated<
         (
             Entity,
             &PendingInstall,

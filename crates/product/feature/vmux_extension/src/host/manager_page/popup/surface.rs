@@ -10,18 +10,13 @@ pub(super) struct SurfacePlugin;
 impl Plugin for SurfacePlugin {
     fn build(&self, app: &mut App) {
         app.add_plugins(PipelinePlugin)
-            .add_systems(
-                Update,
-                close_resized
-                    .in_set(DomainSet::Reconcile)
-                    .run_if(on_message::<WindowResized>),
-            )
+            .add_systems(Update, close_resized.in_set(DomainSet::Reconcile))
             .add_systems(PostUpdate, inject_sizing.in_set(PresentSet::Present));
     }
 }
 
 fn inject_sizing(
-    mut events: MessageReader<vmux_browser::WebviewLoadCompleted>,
+    mut events: PopulatedMessageReader<vmux_browser::WebviewLoadCompleted>,
     popups: Query<&ExtensionWindowId, With<ExtensionPopup>>,
     browsers: NonSend<Browsers>,
 ) {
@@ -37,7 +32,7 @@ fn inject_sizing(
 
 fn close_resized(
     popups: Query<(Entity, &HostWindow, &ExtensionWindowId), With<ExtensionPopup>>,
-    mut resized: MessageReader<WindowResized>,
+    mut resized: PopulatedMessageReader<WindowResized>,
     mut requests: MessageWriter<CloseRequest>,
     mut commands: Commands,
 ) {

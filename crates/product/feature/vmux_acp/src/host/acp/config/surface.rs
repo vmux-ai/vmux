@@ -18,7 +18,7 @@ impl bevy_app::prelude::Plugin for SurfacePlugin {
 }
 
 fn push_state_to_page(
-    sessions: Query<Entity, (With<Session>, Changed<AcpSessionConfigState>)>,
+    sessions: Populated<Entity, (With<Session>, Changed<AcpSessionConfigState>)>,
     stacks: Query<(&EntityTarget<Session>, &Children)>,
     chat_views: Query<(), With<SessionView>>,
     projection: AcpConfigProjection,

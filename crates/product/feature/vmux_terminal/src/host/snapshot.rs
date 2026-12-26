@@ -17,7 +17,7 @@ impl bevy::app::Plugin for SnapshotPlugin {
 }
 
 fn sync_work_directories(
-    changed: Query<(Entity, &TerminalLaunch), (With<Terminal>, Changed<TerminalLaunch>)>,
+    changed: Populated<(Entity, &TerminalLaunch), (With<Terminal>, Changed<TerminalLaunch>)>,
     mut commands: Commands,
 ) {
     for (entity, launch) in &changed {

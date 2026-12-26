@@ -93,7 +93,7 @@ fn track_last_active(
 }
 
 fn select_last(
-    mut reader: MessageReader<SpaceLastRequest>,
+    mut reader: PopulatedMessageReader<SpaceLastRequest>,
     space_window: SpaceWindow,
     histories: Query<&LastActiveSpace, With<Main>>,
     spaces: Query<(&SpaceId, Has<Active>, &ChildOf), With<Space>>,

@@ -377,7 +377,7 @@ fn reconcile_targets(
 }
 
 fn request_changed_conversations(
-    mut changed: MessageReader<ProviderConversationChanged>,
+    mut changed: PopulatedMessageReader<ProviderConversationChanged>,
     mut sessions: Query<
         (
             Entity,

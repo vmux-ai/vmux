@@ -65,7 +65,7 @@ struct PendingLoginEnvironment {
 struct LoginEnvironmentOutcome(Result<Vec<(String, String)>, String>);
 
 fn submit_environment(
-    pending: Query<
+    pending: Populated<
         (Entity, &PendingLoginEnvironment, &OperationState),
         (
             With<Operation>,
@@ -97,7 +97,7 @@ fn submit_environment(
 }
 
 fn invalidate(
-    requests: Query<(
+    requests: Populated<(
         Entity,
         &Preparation,
         &Checked,
@@ -187,7 +187,7 @@ fn start(
 }
 
 fn written(
-    requests: Query<
+    requests: Populated<
         (
             Entity,
             &OperationState,
@@ -234,7 +234,7 @@ fn written(
 }
 
 fn environment(
-    requests: Query<
+    requests: Populated<
         (Entity, &Preparation, &OperationState),
         (With<Written>, Without<Environment>, Without<Completed>),
     >,
@@ -253,7 +253,7 @@ fn environment(
 }
 
 fn completed(
-    requests: Query<
+    requests: Populated<
         (
             Entity,
             &InstalledLaunch,
@@ -307,7 +307,7 @@ fn completed(
 }
 
 fn release(
-    requests: Query<
+    requests: Populated<
         (
             Entity,
             &OperationState,
