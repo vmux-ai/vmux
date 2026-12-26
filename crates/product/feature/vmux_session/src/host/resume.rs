@@ -645,4 +645,56 @@ mod tests {
         assert_eq!(responses.chat_resumes[0].sessions.len(), 1);
         assert_eq!(responses.chat_resumes[0].sessions[0].sid, "session-1");
     }
+
+    #[test]
+    fn forward_cursor_pagination_walks_over_one_thousand_sessions_without_duplicates() {
+        let mut app = App::new();
+        app.init_resource::<Responses>()
+            .add_plugins(ResumePlugin)
+            .add_observer(Responses::command_bar);
+        let total_sessions: u32 = 1_050;
+        for index in 0..total_sessions {
+            app.world_mut().spawn((
+                Session,
+                SessionId(format!("session-{index:04}")),
+                Name::new(format!("History Session #{index}")),
+                Description(format!("Summary {index}")),
+                Cwd("/work/vmux".into()),
+                LastActivatedAt(1_700_000_000_000 + i64::from(index) * 1_000),
+                AgentId("codex".into()),
+            ));
+        }
+        let webview = app.world_mut().spawn_empty().id();
+        let mut seen = std::collections::HashSet::new();
+        let mut offset = 0u32;
+        let mut request_id = 1u64;
+        loop {
+            app.world_mut().trigger(vmux_ecs::UiEvent {
+                page: webview,
+                payload: ResumeListRequest {
+                    request_id,
+                    query: String::new(),
+                    offset,
+                },
+            });
+            app.world_mut().flush();
+            let page = app.world().resource::<Responses>().resumes.last().unwrap();
+            assert_eq!(page.total, total_sessions);
+            assert_eq!(page.offset, offset);
+            assert!(page.sessions.len() <= ResumableSessions::PAGE as usize);
+            for entry in &page.sessions {
+                assert!(
+                    seen.insert(entry.sid.clone()),
+                    "duplicate session across cursor pages: {}",
+                    entry.sid
+                );
+            }
+            if page.sessions.is_empty() || offset + (page.sessions.len() as u32) >= page.total {
+                break;
+            }
+            offset += page.sessions.len() as u32;
+            request_id += 1;
+        }
+        assert_eq!(seen.len(), total_sessions as usize);
+    }
 }
