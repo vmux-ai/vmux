@@ -1,21 +1,115 @@
+use std::collections::BTreeSet;
+
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
+use bevy_input::keyboard::KeyCode;
+use serde::{Deserialize, Serialize};
 use vmux_ecs::store::DocumentStoreSet;
 use vmux_ecs::{DomainSet, UiIpcSet};
-use vmux_feature::command::{Binding, CommandDefinition, Keymap, Shortcut, Source, When};
+use vmux_feature::command::{Binding, CommandDefinition, KeyCombo, Keymap, Shortcut, Source, When};
 
 use super::ShortcutSyncSet;
 use crate::overrides::{ShortcutOverrideEntry, ShortcutOverridesDocument};
 use crate::settings::{ResolvedKeyCombo, ResolvedShortcut, ShortcutDef, ShortcutSettings};
 
+pub const GLOBAL_HOTKEY_SCOPE: &str = "global";
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct GlobalHotkeyBinding {
+    pub command_id: String,
+    pub chord: String,
+}
+
+#[derive(Resource, Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct GlobalHotkeyBindings {
+    pub bindings: Vec<GlobalHotkeyBinding>,
+}
+
+impl TryFrom<(&str, &KeyCombo)> for GlobalHotkeyBinding {
+    type Error = ();
+
+    fn try_from((command_id, combo): (&str, &KeyCombo)) -> Result<Self, Self::Error> {
+        let key = match combo.key {
+            KeyCode::Space => "Space".to_string(),
+            KeyCode::Enter => "Enter".to_string(),
+            KeyCode::Escape => "Escape".to_string(),
+            KeyCode::Tab => "Tab".to_string(),
+            KeyCode::Backspace => "Backspace".to_string(),
+            KeyCode::Delete => "Delete".to_string(),
+            KeyCode::ArrowUp => "Up".to_string(),
+            KeyCode::ArrowDown => "Down".to_string(),
+            KeyCode::ArrowLeft => "Left".to_string(),
+            KeyCode::ArrowRight => "Right".to_string(),
+            KeyCode::Comma => "Comma".to_string(),
+            KeyCode::Period => "Period".to_string(),
+            KeyCode::Slash => "Slash".to_string(),
+            KeyCode::Semicolon => "Semicolon".to_string(),
+            KeyCode::Minus => "Minus".to_string(),
+            KeyCode::Equal => "Equal".to_string(),
+            KeyCode::BracketLeft => "BracketLeft".to_string(),
+            KeyCode::BracketRight => "BracketRight".to_string(),
+            KeyCode::Backslash => "Backslash".to_string(),
+            KeyCode::Backquote => "Grave".to_string(),
+            other => {
+                let debug = format!("{other:?}");
+                if let Some(letter) = debug.strip_prefix("Key") {
+                    letter.to_string()
+                } else if let Some(digit) = debug.strip_prefix("Digit") {
+                    digit.to_string()
+                } else if matches!(
+                    other,
+                    KeyCode::F1
+                        | KeyCode::F2
+                        | KeyCode::F3
+                        | KeyCode::F4
+                        | KeyCode::F5
+                        | KeyCode::F6
+                        | KeyCode::F7
+                        | KeyCode::F8
+                        | KeyCode::F9
+                        | KeyCode::F10
+                        | KeyCode::F11
+                        | KeyCode::F12
+                ) {
+                    debug
+                } else {
+                    return Err(());
+                }
+            }
+        };
+        let mut chord = String::new();
+        if combo.modifiers.ctrl {
+            chord.push_str("Ctrl+");
+        }
+        if combo.modifiers.alt {
+            chord.push_str("Alt+");
+        }
+        if combo.modifiers.shift {
+            chord.push_str("Shift+");
+        }
+        if combo.modifiers.super_key {
+            chord.push_str("Super+");
+        }
+        chord.push_str(&key);
+        Ok(Self {
+            command_id: command_id.to_string(),
+            chord,
+        })
+    }
+}
+
 pub(super) struct ShortcutSyncPlugin;
 
 impl Plugin for ShortcutSyncPlugin {
     fn build(&self, app: &mut App) {
-        app.add_systems(PostStartup, (rebuild_defaults, apply_overrides).chain())
+        app.init_resource::<GlobalHotkeyBindings>()
+            .add_systems(
+                PostStartup,
+                (rebuild_defaults, apply_overrides, project_global_hotkeys).chain(),
+            )
             .add_systems(
                 Update,
-                (rebuild_defaults, apply_overrides)
+                (rebuild_defaults, apply_overrides, project_global_hotkeys)
                     .chain()
                     .in_set(ShortcutSyncSet)
                     .after(UiIpcSet::Dispatch)
@@ -174,4 +268,36 @@ fn apply_overrides(
     if !user_bindings.is_empty() {
         keymap.extend(Source::User, user_bindings);
     }
+}
+
+fn project_global_hotkeys(
+    keymap: Single<Ref<Keymap>>,
+    mut global_hotkeys: ResMut<GlobalHotkeyBindings>,
+) {
+    if !keymap.is_added() && !keymap.is_changed() {
+        return;
+    }
+    let mut seen = BTreeSet::new();
+    let mut bindings = Vec::new();
+    for binding in keymap.bindings() {
+        if !keymap.recognizes(&binding.command) {
+            continue;
+        }
+        let is_global = binding
+            .when
+            .as_ref()
+            .is_some_and(|when| when.normalized() == GLOBAL_HOTKEY_SCOPE);
+        if !is_global || !seen.insert(binding.command.clone()) {
+            continue;
+        }
+        let Shortcut::Direct(combo) = &binding.shortcut else {
+            continue;
+        };
+        if let Ok(global_binding) = GlobalHotkeyBinding::try_from((binding.command.as_str(), combo))
+        {
+            bindings.push(global_binding);
+        }
+    }
+    bindings.sort_by(|left, right| left.command_id.cmp(&right.command_id));
+    global_hotkeys.set_if_neq(GlobalHotkeyBindings { bindings });
 }

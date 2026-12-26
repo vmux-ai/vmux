@@ -151,24 +151,24 @@ impl
 }
 
 #[derive(EntityEvent)]
-struct DispatchFileKey {
+pub(super) struct DispatchFileKey {
     #[event_target]
-    page: Entity,
-    key: String,
+    pub(super) page: Entity,
+    pub(super) key: String,
 }
 
 #[derive(EntityEvent)]
-struct DispatchBranchKey {
+pub(super) struct DispatchBranchKey {
     #[event_target]
-    page: Entity,
-    key: String,
+    pub(super) page: Entity,
+    pub(super) key: String,
 }
 
 #[derive(EntityEvent)]
-struct DispatchHistoryKey {
+pub(super) struct DispatchHistoryKey {
     #[event_target]
-    page: Entity,
-    key: String,
+    pub(super) page: Entity,
+    pub(super) key: String,
 }
 
 fn dispatch_file_key(

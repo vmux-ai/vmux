@@ -1,7 +1,10 @@
 #[cfg(feature = "host")]
 pub use host::{ShortcutCaptureSet, ShortcutPlugin};
 #[cfg(feature = "host")]
-pub use input::{PendingPrefix, ShortcutInputPlugin, ShortcutSyncSet};
+pub use input::{
+    GLOBAL_HOTKEY_SCOPE, GlobalHotkeyBinding, GlobalHotkeyBindings, PendingPrefix,
+    ShortcutInputPlugin, ShortcutSyncSet,
+};
 #[cfg(feature = "host")]
 pub use overrides::{ShortcutOverrideEntry, ShortcutOverrideRecord, ShortcutOverridesDocument};
 #[cfg(feature = "host")]

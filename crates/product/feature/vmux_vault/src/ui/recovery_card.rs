@@ -97,6 +97,7 @@ pub(super) fn RecoveryCard(
                                         value: event.value(),
                                     });
                                 },
+                                onkeydown: move |event: KeyboardEvent| event.stop_propagation(),
                             }
                             if workflow.pending == Some(VaultOperationKind::CreateRecoveryKey) {
                                 div { class: "text-[11px] text-primary", {translate("common-loading")} }
@@ -122,6 +123,7 @@ pub(super) fn RecoveryCard(
                                 value: event.value(),
                             });
                         },
+                        onkeydown: move |event: KeyboardEvent| event.stop_propagation(),
                     }
                     if workflow.pending == Some(VaultOperationKind::UnlockRecoveryKey) {
                         div { class: "text-[11px] text-primary", {translate("common-loading")} }

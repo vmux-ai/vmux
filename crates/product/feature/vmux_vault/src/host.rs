@@ -7,6 +7,7 @@ use bevy_ecs::prelude::*;
 use bevy_ecs::query::{QueryData, QueryFilter};
 use bevy_tasks::Task;
 use vmux_ecs::{UiState, UiStatePlugin};
+use vmux_feature::manifest::FeaturePlugin;
 
 use crate::state::{
     VaultAuthorization, VaultOperation, VaultOperationKind, VaultSnapshot, VaultUiState,
@@ -15,6 +16,7 @@ use crate::state::{
 
 pub use undo::{DeleteVaultFileRequest, DeletedVaultFile, VaultRecentTarget};
 
+mod commands;
 mod connect;
 pub(crate) mod key;
 mod operation;
@@ -48,6 +50,7 @@ impl Plugin for VaultPlugin {
                 <crate::platform::Platform as crate::platform::VaultPlatform>::read_env_config(),
             );
         }
+        app.add_plugins(FeaturePlugin::new(crate::Feature::MANIFEST));
         #[cfg(feature = "ui")]
         app.add_plugins(crate::ui::VaultPage::plugin()).add_plugins(
             vmux_ecs::page::PageManifestPlugin::new(Self::manifest()).hosted(
@@ -66,6 +69,7 @@ impl Plugin for VaultPlugin {
             RuntimePlugin,
             OperationPlugin,
             WorkflowPlugin,
+            commands::CommandsPlugin,
             undo::VaultUndoPlugin,
         ));
     }

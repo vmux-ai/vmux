@@ -1,15 +1,16 @@
 #![allow(non_snake_case)]
 
 use dioxus::prelude::*;
-use vmux_api::input::KeyModifiers;
-use vmux_ui::hooks::{send, use_theme, use_ui_state};
+use vmux_api::input::KeyContextRequest;
+use vmux_ui::dom::DomSelection;
+use vmux_ui::hooks::{Unclaimed, send, use_key_claim, use_theme, use_ui_state};
 use vmux_ui::i18n::translate;
 
 use super::branches::BranchPromptDialog;
 use super::dashboard::GitDashboard;
 use super::empty::EmptyRepository;
 use super::state::GitPageState;
-use crate::event::{GitKeyRequest, GitShortcutHelpRequest};
+use crate::state::GitPanel;
 
 #[component]
 pub fn Page() -> Element {
@@ -19,14 +20,32 @@ pub fn Page() -> Element {
     use_ui_state::<vmux_api::annotation::AnnotationUiState>();
     use_ui_state::<vmux_api::page_location::PageLocationUiState>();
     use_ui_state::<vmux_api::address::PageAddressUiState>();
-    use_ui_state::<vmux_api::annotation::AnnotationUiState>();
     let state = GitPageState::use_state();
     use_context_provider(|| state);
     let snapshot = state.snapshot;
     let controller = state.controller;
     let repository_loaded = use_memo(move || snapshot.read().repository.is_some());
-    let shortcut_help_visible = use_memo(move || controller.read().shortcut_help_visible);
     let branch_prompt_visible = use_memo(move || controller.read().branch_prompt.is_some());
+    let focused_panel = use_memo(move || controller.read().focused_panel);
+    let keys = use_key_claim(Unclaimed::Forwards, move || {
+        if branch_prompt_visible() {
+            return Vec::new();
+        }
+        let mut context = vec!["page == git".to_string()];
+        if repository_loaded() {
+            let panel = match focused_panel() {
+                GitPanel::Files => "git.files",
+                GitPanel::Branches => "git.branches",
+                GitPanel::Commits => "git.commits",
+                GitPanel::Stash => "git.stash",
+            };
+            context.push(panel.to_string());
+        }
+        context
+    });
+    use_drop(move || {
+        let _ = send(&KeyContextRequest { keys: Vec::new() });
+    });
 
     rsx! {
         document::Title { {translate("git-title")} }
@@ -35,29 +54,35 @@ pub fn Page() -> Element {
             tabindex: "-1",
             autofocus: true,
             onkeydown: move |event: KeyboardEvent| {
-                if event.key() == Key::Escape && shortcut_help_visible() {
-                    event.prevent_default();
-                    event.stop_propagation();
-                    let _ = send(&GitShortcutHelpRequest { visible: false });
-                    return;
-                }
-                let modifiers = event.modifiers();
-                let request = GitKeyRequest {
-                    key: event.key().to_string(),
-                    code: event.code().to_string(),
-                    modifiers: KeyModifiers {
-                        ctrl: modifiers.ctrl(),
-                        shift: modifiers.shift(),
-                        alt: modifiers.alt(),
-                        super_key: modifiers.meta(),
-                    },
-                    repeat: event.is_auto_repeating(),
-                };
-                let captured = request.captures_browser_default(repository_loaded());
-                if send(&request).is_ok() && captured {
-                    event.prevent_default();
-                    event.stop_propagation();
-                }
+                let claimed = keys.command(&event).is_some();
+                keys.on_keydown(&event, |stroke| {
+                    if branch_prompt_visible() {
+                        return true;
+                    }
+                    let navigation = !stroke.mods.alt
+                        && !stroke.mods.super_key
+                        && !stroke.mods.shift
+                        && if stroke.mods.ctrl {
+                            matches!(stroke.code.as_str(), "KeyN" | "KeyJ" | "KeyP" | "KeyK")
+                        } else {
+                            matches!(
+                                stroke.code.as_str(),
+                                "ArrowDown" | "ArrowUp" | "KeyJ" | "KeyK"
+                            )
+                        };
+                    if stroke.repeat && !navigation {
+                        return true;
+                    }
+                    if stroke.mods.ctrl
+                        && !stroke.mods.alt
+                        && !stroke.mods.super_key
+                        && stroke.code == "KeyC"
+                        && DomSelection::in_document()
+                    {
+                        return true;
+                    }
+                    (stroke.mods.super_key || stroke.mods.alt) && !claimed
+                });
             },
             if repository_loaded() {
                 GitDashboard {}

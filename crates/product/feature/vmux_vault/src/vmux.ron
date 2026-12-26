@@ -39,7 +39,42 @@
                 "VaultWorkflowConnectRequest",
                 "VaultRecoveryConfirmationRequest",
                 "VaultRecoveryInputRequest",
+                "KeyContextRequest",
+                "KeyStroke",
+                "KeyClaimsUiState",
             ],
+        ),
+    ],
+    commands: [
+        (
+            id: "vault_refresh",
+            label: "Refresh Vault",
+            group: "Vault",
+            shortcuts: [(shortcut: Direct("r"), when: "page == vault")],
+        ),
+        (
+            id: "vault_sync",
+            label: "Sync Vault",
+            group: "Vault",
+            shortcuts: [(shortcut: Direct("s"), when: "page == vault")],
+        ),
+        (
+            id: "vault_generate_recovery_key",
+            label: "Create Recovery Key",
+            group: "Vault",
+            shortcuts: [(shortcut: Direct("k"), when: "page == vault")],
+        ),
+        (
+            id: "vault_destination_create",
+            label: "Create Destination",
+            group: "Vault",
+            shortcuts: [(shortcut: Direct("1"), when: "page == vault")],
+        ),
+        (
+            id: "vault_destination_existing",
+            label: "Existing Destination",
+            group: "Vault",
+            shortcuts: [(shortcut: Direct("2"), when: "page == vault")],
         ),
     ],
     tools: [
