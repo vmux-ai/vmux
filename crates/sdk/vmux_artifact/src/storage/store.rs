@@ -1,7 +1,6 @@
 use std::collections::BTreeMap;
 use std::io;
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicU64, Ordering};
 
 use serde::{Deserialize, Serialize};
 use vmux_path::{AtomicFile, BoundedFile, Executable, FileCodecError};
@@ -11,8 +10,6 @@ use crate::platform::{ArtifactPlatform, Host};
 
 const REGISTRY_FILE: &str = "registry.json";
 pub const RECEIPT_FILE: &str = "vmux-receipt.json";
-
-static LINK_TMP_SEQ: AtomicU64 = AtomicU64::new(0);
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct PackageStore {
@@ -154,7 +151,7 @@ impl BinLinker<'_> {
                 format!("package binary does not exist: {}", self.target.display()),
             ));
         }
-        let seq = LINK_TMP_SEQ.fetch_add(1, Ordering::Relaxed);
+        let seq = AtomicFile::next_temp_sequence();
         let temporary = self.bin.join(format!(
             ".{}.{}.{}.tmp",
             link_name.as_str(),

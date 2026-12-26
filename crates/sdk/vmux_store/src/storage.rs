@@ -1,14 +1,11 @@
 use std::ffi::OsString;
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use serde::{Deserialize, Serialize, de::DeserializeOwned};
 use vmux_path::{AtomicFile, BoundedFile};
 
 use crate::document::{DocumentFormat, DocumentStoreConfig, DocumentStoreError, DocumentWriteMode};
-
-static CORRUPT_BACKUP_SEQ: AtomicU64 = AtomicU64::new(0);
 
 #[derive(Deserialize)]
 struct VersionHeader {
@@ -129,7 +126,7 @@ impl From<&Path> for CorruptBackupPath {
             .duration_since(UNIX_EPOCH)
             .unwrap_or_default()
             .as_millis();
-        let seq = CORRUPT_BACKUP_SEQ.fetch_add(1, Ordering::Relaxed);
+        let seq = AtomicFile::next_temp_sequence();
         let mut candidate = OsString::from(path.as_os_str());
         if seq == 0 {
             candidate.push(format!(".corrupt.{timestamp}.bak"));
@@ -139,7 +136,7 @@ impl From<&Path> for CorruptBackupPath {
         let target = PathBuf::from(candidate);
         if target.exists() {
             let mut fallback = OsString::from(path.as_os_str());
-            let extra = CORRUPT_BACKUP_SEQ.fetch_add(1, Ordering::Relaxed);
+            let extra = AtomicFile::next_temp_sequence();
             fallback.push(format!(".corrupt.{timestamp}-{extra}.bak"));
             return Self(PathBuf::from(fallback));
         }

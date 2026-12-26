@@ -93,6 +93,10 @@ impl AtomicFile {
         std::fs::create_dir_all(parent)
     }
 
+    pub fn next_temp_sequence() -> u64 {
+        STAGE_SEQUENCE.fetch_add(1, Ordering::Relaxed)
+    }
+
     pub fn stage_path(target: impl AsRef<Path>, fallback_name: &str) -> io::Result<PathBuf> {
         AtomicWriter(target.as_ref()).stage_path(fallback_name)
     }
@@ -136,7 +140,7 @@ impl AtomicWriter<'_> {
             .filter(|parent| !parent.as_os_str().is_empty())
             .unwrap_or_else(|| Path::new("."));
         std::fs::create_dir_all(parent)?;
-        let seq = STAGE_SEQUENCE.fetch_add(1, Ordering::Relaxed);
+        let seq = AtomicFile::next_temp_sequence();
         let name = self
             .0
             .file_name()
@@ -198,6 +202,39 @@ mod tests {
     #[derive(Debug, PartialEq, Eq, thiserror::Error)]
     #[error("encode failed: {0}")]
     struct FakeEncodeError(&'static str);
+
+    #[test]
+    fn next_temp_sequence_is_strictly_monotonic_and_unique_across_threads() {
+        let first = AtomicFile::next_temp_sequence();
+        let second = AtomicFile::next_temp_sequence();
+        let third = AtomicFile::next_temp_sequence();
+        assert!(second > first);
+        assert!(third > second);
+
+        let per_thread = 64usize;
+        let thread_count = 4usize;
+        let collected: Vec<u64> = std::thread::scope(|scope| {
+            let handles: Vec<_> = (0..thread_count)
+                .map(|_| {
+                    scope.spawn(|| {
+                        let mut values = Vec::with_capacity(per_thread);
+                        for _ in 0..per_thread {
+                            values.push(AtomicFile::next_temp_sequence());
+                        }
+                        values
+                    })
+                })
+                .collect();
+            let mut all = Vec::with_capacity(per_thread * thread_count);
+            for handle in handles {
+                all.extend(handle.join().unwrap());
+            }
+            all
+        });
+        let unique: std::collections::BTreeSet<u64> = collected.iter().copied().collect();
+        assert_eq!(unique.len(), per_thread * thread_count);
+        assert!(unique.iter().all(|&value| value > third));
+    }
 
     #[test]
     fn atomic_file_creates_parent_and_replaces_existing_contents() {

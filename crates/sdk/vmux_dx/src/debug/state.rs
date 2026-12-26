@@ -1,15 +1,12 @@
 use bevy_ecs::prelude::*;
 use std::ffi::OsString;
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicU64, Ordering};
-
-static STAGING_SEQUENCE: AtomicU64 = AtomicU64::new(0);
 
 pub(super) struct StagingPath<'a>(pub(super) &'a Path);
 
 impl StagingPath<'_> {
     pub(super) fn unique(&self) -> PathBuf {
-        let sequence = STAGING_SEQUENCE.fetch_add(1, Ordering::Relaxed);
+        let sequence = vmux_path::AtomicFile::next_temp_sequence();
         let pid = std::process::id();
         let name = self
             .0

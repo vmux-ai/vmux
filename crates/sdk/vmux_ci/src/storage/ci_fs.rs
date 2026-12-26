@@ -1,7 +1,6 @@
 use std::fs::OpenOptions;
 use std::io::{Read, Write};
 use std::path::{Component as PathComponent, PathBuf};
-use std::sync::atomic::{AtomicU64, Ordering};
 
 use bevy_ecs::prelude::Component;
 pub(crate) use directory::{DirectoryFact, DirectoryProbe, Print, RemoveDirectory};
@@ -127,10 +126,9 @@ impl TryFrom<(Publish, CancelToken)> for Payload<()> {
         std::fs::create_dir_all(parent).map_err(|error| error.to_string())?;
         let digest = format!("{:x}", Sha256::digest(&job.bytes));
         let fragment = digest.get(..16).unwrap_or(&digest).to_owned();
-        static STAGING_SEQ: AtomicU64 = AtomicU64::new(0);
         let mut opened = None;
         for _ in 0..16 {
-            let seq = STAGING_SEQ.fetch_add(1, Ordering::Relaxed);
+            let seq = vmux_path::AtomicFile::next_temp_sequence();
             let candidate =
                 parent.join(format!(".vmux-ci-{}-{seq}-{fragment}", std::process::id()));
             let mut options = OpenOptions::new();
