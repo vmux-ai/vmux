@@ -120,7 +120,9 @@ impl Command for GraphProbe {
             .collect();
         let active_watchers = self.0
             && world
-                .get_resource::<InspectWatchers>()
+                .query::<&InspectWatchers>()
+                .iter(world)
+                .next()
                 .is_some_and(|watchers| watchers.count > 0);
         let dirty_subs: Vec<Entity> = if active_watchers {
             let mut query = world.query::<(Entity, &InspectSubscription)>();
@@ -193,7 +195,9 @@ impl Command for ReadGraph {
         let Ok(profile) = FindProfile.apply(world);
         let Ok(manifests) = CollectManifests.apply(world);
         let catalog = world
-            .get_resource::<PluginGraphCatalog>()
+            .query::<&PluginGraphCatalog>()
+            .iter(world)
+            .next()
             .map(|catalog| catalog.entries.clone())
             .unwrap_or_default();
 
@@ -240,7 +244,9 @@ impl Command for FindProfile {
     fn apply(self, world: &mut World) -> Self::Out {
         let allow_mutate = crate::MUTATION_BUILD_ENABLED
             && world
-                .get_resource::<crate::MutationPolicy>()
+                .query::<&crate::MutationPolicy>()
+                .iter(world)
+                .next()
                 .is_none_or(|policy| policy.build_enabled);
         for archetype in world.archetypes().iter() {
             for entry in archetype.entities() {

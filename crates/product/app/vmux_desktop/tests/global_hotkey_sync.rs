@@ -146,13 +146,23 @@ fn global_keymap_changes_emit_sync_hotkeys_and_update_registrations_live() {
         )]
     );
 
-    assert!(!app.world().resource::<InspectOverlayState>().open);
+    assert!(
+        !app.world_mut()
+            .query::<&InspectOverlayState>()
+            .single(app.world())
+            .unwrap()
+            .open
+    );
     app.world_mut().write_message(InjectHotkeyPress {
         chord: initial_chord,
     });
     app.update();
     assert!(
-        !app.world().resource::<InspectOverlayState>().open,
+        !app.world_mut()
+            .query::<&InspectOverlayState>()
+            .single(app.world())
+            .unwrap()
+            .open,
         "old chord must no longer trigger after live rebind"
     );
 
@@ -166,7 +176,13 @@ fn global_keymap_changes_emit_sync_hotkeys_and_update_registrations_live() {
             .iter_current_update_messages()
             .any(|event| event.id.0 == INSPECT_OVERLAY_HOTKEY_ID && event.chord == rebound_chord)
     );
-    assert!(app.world().resource::<InspectOverlayState>().open);
+    assert!(
+        app.world_mut()
+            .query::<&InspectOverlayState>()
+            .single(app.world())
+            .unwrap()
+            .open
+    );
 
     {
         let mut keymap = app

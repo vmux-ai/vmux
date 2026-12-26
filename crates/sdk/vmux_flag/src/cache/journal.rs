@@ -78,17 +78,18 @@ impl From<Result<Written, String>> for WriteReceipt {
 fn retry(
     mut operations: Query<(Entity, &RetryAt, Option<&mut RetryWake>)>,
     wake: Option<Res<vmux_ecs::JobWake>>,
-    now: Res<Now>,
+    now: Query<&Now>,
     mut commands: Commands,
 ) {
     let Some(wake) = wake else {
         return;
     };
+    let now = now.single().map_or(0, |now| now.0);
     for (entity, deadline, timer) in &mut operations {
-        if deadline.0 <= now.0 {
+        if deadline.0 <= now {
             continue;
         }
-        let delay = Duration::from_secs(deadline.0 - now.0);
+        let delay = Duration::from_secs(deadline.0 - now);
         match timer {
             Some(mut timer) => {
                 let mut context = std::task::Context::from_waker(&wake.0);
@@ -120,10 +121,11 @@ fn send(
         Without<Waiting>,
     >,
     stores: Query<&Handle>,
-    now: Res<Now>,
+    now: Query<&Now>,
     #[cfg(feature = "http")] clears: Query<&Clear, Without<ClearCommitted>>,
     mut commands: Commands,
 ) {
+    let now = now.single().map_or(0, |now| now.0);
     for (entity, owner, plan, phase, temporary, retry, abandoned) in &operations {
         if abandoned && *phase == Phase::Write {
             if temporary.is_some() {
@@ -134,7 +136,7 @@ fn send(
             }
             continue;
         }
-        if retry.is_some_and(|retry| retry.0 > now.0) || *phase == Phase::Accepted {
+        if retry.is_some_and(|retry| retry.0 > now) || *phase == Phase::Accepted {
             continue;
         }
         let Ok(handle) = stores.get(owner.parent()) else {
@@ -223,9 +225,10 @@ fn adopt_write(
 fn written(
     mut inputs: Query<(Entity, &ChildOf, &SubmittedOwner, &mut WriteReceipt)>,
     operations: Query<(), With<Plan>>,
-    now: Res<Now>,
+    now: Query<&Now>,
     mut commands: Commands,
 ) {
+    let now = now.single().map_or(0, |now| now.0);
     for (entity, owner, accepted, mut result) in &mut inputs {
         let operation = owner.parent();
         if !operations.contains(operation) || accepted.0 != Some(owner.parent()) {
@@ -255,14 +258,14 @@ fn written(
                             target.insert((
                                 Phase::Cleanup,
                                 Temporary(path),
-                                RetryAt(now.0.saturating_add(1)),
+                                RetryAt(now.saturating_add(1)),
                             ));
                         } else {
-                            target.insert((Phase::Write, RetryAt(now.0.saturating_add(1))));
+                            target.insert((Phase::Write, RetryAt(now.saturating_add(1))));
                         }
                     }
                     None => {
-                        target.insert((Phase::Confirm, RetryAt(now.0.saturating_add(1))));
+                        target.insert((Phase::Confirm, RetryAt(now.saturating_add(1))));
                     }
                     Some(Stage::Durable) => unreachable!(),
                 }
@@ -286,9 +289,10 @@ fn confirmed(
         )>,
     >,
     operations: Query<(), With<Plan>>,
-    now: Res<Now>,
+    now: Query<&Now>,
     mut commands: Commands,
 ) {
+    let now = now.single().map_or(0, |now| now.0);
     for (entity, owner, accepted, outcome, failed) in &mut inputs {
         let operation = owner.parent();
         if !operations.contains(operation) || accepted.0 != Some(owner.parent()) {
@@ -311,7 +315,7 @@ fn confirmed(
                 target.insert(Phase::Accepted).remove::<WriteFailure>();
             }
             Err(error) => {
-                target.insert((WriteFailure(error), RetryAt(now.0.saturating_add(1))));
+                target.insert((WriteFailure(error), RetryAt(now.saturating_add(1))));
             }
         }
     }
@@ -332,9 +336,10 @@ fn cleaned(
         )>,
     >,
     operations: Query<(), With<Plan>>,
-    now: Res<Now>,
+    now: Query<&Now>,
     mut commands: Commands,
 ) {
+    let now = now.single().map_or(0, |now| now.0);
     for (entity, owner, accepted, outcome, failed) in &mut inputs {
         let operation = owner.parent();
         if !operations.contains(operation) || accepted.0 != Some(owner.parent()) {
@@ -357,7 +362,7 @@ fn cleaned(
                 target.insert(Phase::Write).remove::<Temporary>();
             }
             Err(error) => {
-                target.insert((WriteFailure(error), RetryAt(now.0.saturating_add(1))));
+                target.insert((WriteFailure(error), RetryAt(now.saturating_add(1))));
             }
         }
     }

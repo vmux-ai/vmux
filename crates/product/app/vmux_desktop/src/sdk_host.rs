@@ -113,7 +113,10 @@ impl Plugin for DesktopSdkHostPlugin {
     }
 }
 
-fn seed_flag_context(mut context: ResMut<FlagContext>) {
+fn seed_flag_context(mut contexts: Query<&mut FlagContext>) {
+    let Ok(mut context) = contexts.single_mut() else {
+        return;
+    };
     context.attributes.insert(
         CONTEXT_APP_VERSION.to_string(),
         env!("CARGO_PKG_VERSION").to_string(),
@@ -125,15 +128,17 @@ fn seed_flag_context(mut context: ResMut<FlagContext>) {
 }
 
 fn seed_host_configs(
-    mut crash: ResMut<CrashConfig>,
+    mut crashes: Query<&mut CrashConfig>,
     mut autostart: ResMut<AutostartConfig>,
     mut update: ResMut<UpdateConfig>,
 ) {
-    if crash.app_name.is_empty() {
-        crash.app_name = vmux_profile::Product::name().to_string();
-    }
-    if crash.app_version.is_empty() {
-        crash.app_version = env!("CARGO_PKG_VERSION").to_string();
+    if let Ok(mut crash) = crashes.single_mut() {
+        if crash.app_name.is_empty() {
+            crash.app_name = vmux_profile::Product::name().to_string();
+        }
+        if crash.app_version.is_empty() {
+            crash.app_version = env!("CARGO_PKG_VERSION").to_string();
+        }
     }
     if autostart.app_id.is_empty() {
         autostart.app_id = DESKTOP_APP_ID.to_string();
@@ -158,7 +163,13 @@ fn configure_window_state_store(
     }
 }
 
-fn configure_crash_report_dir(profiles: Query<ActiveProfileQuery>, mut crash: ResMut<CrashConfig>) {
+fn configure_crash_report_dir(
+    profiles: Query<ActiveProfileQuery>,
+    mut crashes: Query<&mut CrashConfig>,
+) {
+    let Ok(mut crash) = crashes.single_mut() else {
+        return;
+    };
     if !crash.report_dir.as_os_str().is_empty() {
         return;
     }

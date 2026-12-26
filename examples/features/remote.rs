@@ -48,7 +48,6 @@ impl Plugin for RemoteDemoPlugin {
             dev_override: String::from("none"),
             status: String::from("Booting remote.live feature flag evaluation"),
         })
-        .insert_resource(OverridePolicy::development())
         .init_resource::<PendingSnapshot>()
         .add_plugins((
             RuntimePlugin,
@@ -59,6 +58,10 @@ impl Plugin for RemoteDemoPlugin {
         .add_observer(on_push_cloud_flag)
         .add_observer(on_set_dev_override)
         .add_systems(Update, (flush_snapshot, publish_remote).chain());
+        let world = app.world_mut();
+        if let Ok(mut policy) = world.query::<&mut OverridePolicy>().single_mut(world) {
+            *policy = OverridePolicy::development();
+        }
     }
 }
 

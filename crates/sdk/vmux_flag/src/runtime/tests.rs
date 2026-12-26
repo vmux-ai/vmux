@@ -414,7 +414,11 @@ fn one_provider_evaluates_distinct_scopes_and_reacts_to_only_the_changed_context
 #[test]
 fn a_retention_scope_blocks_default_on_until_restore_and_rejects_enable_override() {
     let mut fixture = Fixture::new();
-    fixture.app.insert_resource(OverridePolicy::development());
+    let world = fixture.app.world_mut();
+    *world
+        .query::<&mut OverridePolicy>()
+        .single_mut(world)
+        .unwrap() = OverridePolicy::development();
     let live = fixture.bind(1, fixture.scope);
     fixture.app.update();
     assert!(
@@ -525,10 +529,18 @@ fn application_policy_restricts_overrides_to_development_composition() {
         .insert(DevelopmentOverride(Value::Boolean(true)));
     fixture.app.update();
     assert!(!fixture.enabled());
-    fixture.app.insert_resource(OverridePolicy::development());
+    let world = fixture.app.world_mut();
+    *world
+        .query::<&mut OverridePolicy>()
+        .single_mut(world)
+        .unwrap() = OverridePolicy::development();
     fixture.app.update();
     assert!(fixture.enabled());
-    fixture.app.insert_resource(OverridePolicy::default());
+    let world = fixture.app.world_mut();
+    *world
+        .query::<&mut OverridePolicy>()
+        .single_mut(world)
+        .unwrap() = OverridePolicy::default();
     fixture.app.update();
     assert!(!fixture.enabled());
 }

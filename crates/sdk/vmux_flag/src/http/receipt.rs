@@ -23,11 +23,15 @@ impl bevy_app::Plugin for ReceiptPlugin {
 #[derive(bevy_ecs::system::SystemParam)]
 struct ReceiptContext<'w, 's> {
     credentials: Query<'w, 's, (&'static Credential, &'static Revision)>,
-    now: Res<'w, Now>,
+    now: Query<'w, 's, &'static Now>,
     contexts: Query<'w, 's, &'static crate::flag::Context>,
 }
 
 impl ReceiptContext<'_, '_> {
+    fn now(&self) -> u64 {
+        self.now.single().map_or(0, |now| now.0)
+    }
+
     fn has_current_contexts(&self, pending: &Pending) -> bool {
         for (scope, captured) in &pending.contexts {
             if !self
@@ -76,14 +80,14 @@ fn receive(
                     .credentials
                     .get(source)
                     .is_ok_and(|(credential, current)| {
-                        current.0 == revision && credential.as_ref().expires_at > authority.now.0
+                        current.0 == revision && credential.as_ref().expires_at > authority.now()
                     })
             })
         {
             if state.pending == Some(entity) {
                 state.pending = None;
                 state.etag = None;
-                state.next_at = authority.now.0;
+                state.next_at = authority.now();
                 commands.entity(provider).remove::<Authentication>();
             }
             commands.entity(entity).despawn();
@@ -143,8 +147,7 @@ fn receive(
             });
         }
         state.next_at = authority
-            .now
-            .0
+            .now()
             .saturating_add(PollDelay::from((state.as_ref(), entropy)).0);
         commands.entity(entity).despawn();
     }
@@ -161,9 +164,10 @@ fn validate(
         &Candidate,
         &mut PollState,
     )>,
-    now: Res<Now>,
+    now: Query<&Now>,
     mut commands: Commands,
 ) {
+    let now = now.single().map_or(0, |now| now.0);
     let mut accepted = std::collections::BTreeMap::new();
     for receipt in receipts.read() {
         accepted.insert(receipt.provider, receipt);
@@ -201,9 +205,8 @@ fn validate(
             commands.entity(provider).remove::<Authentication>();
             state.etag = None;
             state.failures = state.failures.saturating_add(1);
-            state.next_at = now
-                .0
-                .saturating_add(PollDelay::from((state.as_ref(), candidate.entropy)).0);
+            state.next_at =
+                now.saturating_add(PollDelay::from((state.as_ref(), candidate.entropy)).0);
         }
         commands.entity(provider).remove::<Candidate>();
     }

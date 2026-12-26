@@ -434,6 +434,9 @@ impl Plugin for VmuxInspectPlugin {
                 },
             )
             .collect();
-        app.world_mut().resource_mut::<PluginGraphCatalog>().entries = entries;
+        let world = app.world_mut();
+        if let Ok(mut catalog) = world.query::<&mut PluginGraphCatalog>().single_mut(world) {
+            catalog.entries = entries;
+        }
     }
 }

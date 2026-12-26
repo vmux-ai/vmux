@@ -34,20 +34,30 @@ fn record_events(
 fn test_app(dir: &Path, max_retained_reports: usize, consent: CrashConsent) -> App {
     let mut app = App::new();
     app.insert_resource(Clock::fake(1_700_000_000_000))
-        .insert_resource(CrashConfig {
-            app_name: "vmux-test".to_string(),
-            app_version: "1.2.3".to_string(),
-            report_dir: dir.to_path_buf(),
-            max_retained_reports,
-            consent,
-        })
         .init_resource::<RecordedEvents>()
         .add_plugins((vmux_job::JobsPlugin, CrashPlugin))
         .add_systems(Update, record_events);
+    let world = app.world_mut();
+    *world.query::<&mut CrashConfig>().single_mut(world).unwrap() = CrashConfig {
+        app_name: "vmux-test".to_string(),
+        app_version: "1.2.3".to_string(),
+        report_dir: dir.to_path_buf(),
+        max_retained_reports,
+        consent,
+    };
     app
 }
 
-fn wait_until(app: &mut App, mut predicate: impl FnMut(&App) -> bool) {
+fn pending_reports(app: &mut App) -> PendingCrashReports {
+    let world = app.world_mut();
+    world
+        .query::<&PendingCrashReports>()
+        .single(world)
+        .unwrap()
+        .clone()
+}
+
+fn wait_until(app: &mut App, mut predicate: impl FnMut(&mut App) -> bool) {
     let deadline = Instant::now() + Duration::from_secs(5);
     loop {
         app.update();
@@ -78,7 +88,12 @@ fn sample_report(id: &str, message: &str, timestamp_unix_secs: u64) -> CrashRepo
 fn breadcrumb_ring_enforces_max_entries_bound_with_clock_timestamps() {
     let temp = TempDir::new().unwrap();
     let mut app = test_app(temp.path(), 8, CrashConsent::LocalOnly);
-    app.world_mut().resource_mut::<BreadcrumbRing>().max_entries = 3;
+    let world = app.world_mut();
+    world
+        .query::<&mut BreadcrumbRing>()
+        .single_mut(world)
+        .unwrap()
+        .max_entries = 3;
 
     for index in 0..5 {
         app.world_mut()
@@ -91,7 +106,12 @@ fn breadcrumb_ring_enforces_max_entries_bound_with_clock_timestamps() {
         app.update();
     }
 
-    let ring = app.world().resource::<BreadcrumbRing>();
+    let world = app.world_mut();
+    let ring = world
+        .query::<&BreadcrumbRing>()
+        .single(world)
+        .unwrap()
+        .clone();
     let messages: Vec<&str> = ring
         .entries
         .iter()
@@ -155,7 +175,7 @@ fn write_persists_json_and_scan_discovers_reports() {
         recovery_app.world().resource::<RecordedEvents>().discovered[0].count,
         1
     );
-    let pending = recovery_app.world().resource::<PendingCrashReports>();
+    let pending = pending_reports(&mut recovery_app);
     assert_eq!(pending.reports.len(), 1);
     assert_eq!(pending.reports[0].report_id, "crash-001");
     assert_eq!(pending.reports[0].message, "unexpected panic");
@@ -165,7 +185,11 @@ fn write_persists_json_and_scan_discovers_reports() {
 fn ron_format_round_trips_and_is_discovered_by_scan() {
     let temp = TempDir::new().unwrap();
     let mut app = test_app(temp.path(), 8, CrashConsent::LocalOnly);
-    app.insert_resource(CrashReportFormat::Ron);
+    let world = app.world_mut();
+    *world
+        .query::<&mut CrashReportFormat>()
+        .single_mut(world)
+        .unwrap() = CrashReportFormat::Ron;
 
     app.world_mut().write_message(WriteCrashReportRequest {
         report: sample_report("ron-001", "ron panic", 1_700_000_200),
@@ -199,14 +223,9 @@ fn ron_format_round_trips_and_is_discovered_by_scan() {
             .discovered
             .is_empty()
     });
-    assert_eq!(
-        app.world().resource::<PendingCrashReports>().reports.len(),
-        1
-    );
-    assert_eq!(
-        app.world().resource::<PendingCrashReports>().reports[0].report_id,
-        "ron-001"
-    );
+    let pending = pending_reports(&mut app);
+    assert_eq!(pending.reports.len(), 1);
+    assert_eq!(pending.reports[0].report_id, "ron-001");
 }
 
 #[test]
@@ -223,7 +242,7 @@ fn retention_evicts_oldest_reports_beyond_max_retained_reports() {
         });
     }
 
-    let pending = app.world().resource::<PendingCrashReports>();
+    let pending = pending_reports(&mut app);
     let ids: Vec<&str> = pending
         .reports
         .iter()
@@ -334,18 +353,10 @@ fn purge_removes_all_reports_from_disk_and_pending_state() {
             app.world().resource::<RecordedEvents>().persisted.len() == index
         });
     }
-    assert_eq!(
-        app.world().resource::<PendingCrashReports>().reports.len(),
-        3
-    );
+    assert_eq!(pending_reports(&mut app).reports.len(), 3);
 
     app.world_mut().write_message(PurgeCrashReportsRequest);
-    wait_until(&mut app, |app| {
-        app.world()
-            .resource::<PendingCrashReports>()
-            .reports
-            .is_empty()
-    });
+    wait_until(&mut app, |app| pending_reports(app).reports.is_empty());
 
     let remaining = std::fs::read_dir(temp.path()).unwrap().flatten().count();
     assert_eq!(remaining, 0);
@@ -418,14 +429,7 @@ fn consent_gating_only_emits_upload_requests_under_opt_in_upload() {
             .discovered
             .is_empty()
     });
-    assert_eq!(
-        disabled_scan_app
-            .world()
-            .resource::<PendingCrashReports>()
-            .reports
-            .len(),
-        1
-    );
+    assert_eq!(pending_reports(&mut disabled_scan_app).reports.len(), 1);
     assert!(
         disabled_scan_app
             .world()
@@ -503,6 +507,6 @@ fn same_second_fallback_report_ids_are_distinct_and_do_not_overwrite() {
     assert_eq!(first.report_id, persisted[0].report_id);
     assert_eq!(second.report_id, persisted[1].report_id);
 
-    let pending = app.world().resource::<PendingCrashReports>();
+    let pending = pending_reports(&mut app);
     assert_eq!(pending.reports.len(), 2);
 }

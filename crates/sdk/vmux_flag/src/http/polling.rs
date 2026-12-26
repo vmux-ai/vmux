@@ -46,9 +46,10 @@ fn authorization(
     >,
     credentials: Query<(&Credential, &Revision)>,
     contexts: Query<&crate::flag::Context>,
-    now: Res<Now>,
+    now: Query<&Now>,
     mut commands: Commands,
 ) {
+    let now = now.single().map_or(0, |now| now.0);
     for (
         provider,
         environment,
@@ -63,7 +64,7 @@ fn authorization(
     {
         let current = source.and_then(|source| {
             let (credential, revision) = credentials.get(source.0).ok()?;
-            if credential.as_ref().expires_at <= now.0
+            if credential.as_ref().expires_at <= now
                 || credential.as_ref().environment != environment.as_str()
             {
                 return None;
@@ -152,10 +153,11 @@ fn poll(
     credentials: Query<(&Credential, &Revision)>,
     definitions: Query<(&ChildOf, &crate::Definition)>,
     contexts: Query<&crate::flag::Context>,
-    now: Res<Now>,
+    now: Query<&Now>,
     wake: Option<Res<JobWake>>,
     mut commands: Commands,
 ) {
+    let now = now.single().map_or(0, |now| now.0);
     for (provider, environment, endpoint, generation, lease, mut state, deadline) in &mut providers
     {
         if state.generation != generation.0 {
@@ -179,9 +181,9 @@ fn poll(
                 .map(|(credential, _)| credential)
         });
         if state.requires_authorization && credential.is_none() {
-            state.next_at = now.0.saturating_add(60);
+            state.next_at = now.saturating_add(60);
         }
-        if state.pending.is_none() && now.0 >= state.next_at {
+        if state.pending.is_none() && now >= state.next_at {
             let mut captured = Vec::new();
             for (owner, definition) in &definitions {
                 if owner.parent() != provider
@@ -225,7 +227,7 @@ fn poll(
         }
         let mut at = state.next_at;
         if state.pending.is_some() {
-            at = now.0.saturating_add(5);
+            at = now.saturating_add(5);
         }
         if lease.available {
             at = at.min(lease.valid_until);
@@ -234,13 +236,13 @@ fn poll(
             at = at.min(credential.as_ref().expires_at);
         }
         let poll = TaskPoll(wake.as_deref());
-        let delay = Duration::from_secs(at.saturating_sub(now.0));
+        let delay = Duration::from_secs(at.saturating_sub(now));
         if let Some(mut deadline) = deadline {
             if deadline.at != at {
                 deadline.at = at;
                 deadline.timer = Timer::after(delay);
             }
-            if poll.poll(&mut deadline.timer).is_some() && at > now.0 {
+            if poll.poll(&mut deadline.timer).is_some() && at > now {
                 deadline.timer = Timer::after(delay);
                 let _ = poll.poll(&mut deadline.timer);
             }

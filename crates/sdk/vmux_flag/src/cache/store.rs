@@ -165,10 +165,11 @@ fn restore(
     providers: Query<(Entity, &Name, &Generation, &Binding, Option<&Restored>), With<Provider>>,
     stores: Query<(), With<Ready>>,
     artifacts: Query<(&Name, &ChildOf, &Artifact)>,
-    now: Res<Now>,
+    now: Query<&Now>,
     mut received: MessageWriter<Receive>,
     mut commands: Commands,
 ) {
+    let now = now.single().map_or(0, |now| now.0);
     for (provider, environment, generation, binding, restored) in &providers {
         if !stores.contains(binding.store)
             || restored.is_some_and(|restored| restored.generation == generation.0)
@@ -183,7 +184,7 @@ fn restore(
                 continue;
             }
             if let Ok(document) = crate::snapshot::Document::try_from(artifact.bytes.as_slice())
-                && document.is_valid(environment.as_str(), now.0)
+                && document.is_valid(environment.as_str(), now)
             {
                 received.write(Receive {
                     receipt: None,

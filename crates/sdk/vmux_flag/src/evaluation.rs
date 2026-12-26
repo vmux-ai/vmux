@@ -26,14 +26,14 @@ impl Plugin for FlagEvaluationPlugin {
 }
 
 #[derive(SystemParam)]
-struct FlagEvaluator<'w> {
-    env: Res<'w, FlagEnvOverrides>,
-    local: Res<'w, FlagLocalOverrides>,
-    cloud: Res<'w, FlagCloudSnapshot>,
-    context: Res<'w, FlagContext>,
+struct FlagEvaluator<'w, 's> {
+    env: Single<'w, 's, Ref<'static, FlagEnvOverrides>>,
+    local: Single<'w, 's, Ref<'static, FlagLocalOverrides>>,
+    cloud: Single<'w, 's, Ref<'static, FlagCloudSnapshot>>,
+    context: Single<'w, 's, Ref<'static, FlagContext>>,
 }
 
-impl FlagEvaluator<'_> {
+impl FlagEvaluator<'_, '_> {
     fn inputs_changed(&self) -> bool {
         self.env.is_changed()
             || self.local.is_changed()

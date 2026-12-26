@@ -139,8 +139,8 @@ pub struct FlagInspection<'w, 's> {
     >,
     contexts: Query<'w, 's, &'static Context>,
     providers: Query<'w, 's, &'static Name, With<Provider>>,
-    policy: Res<'w, OverridePolicy>,
-    now: Res<'w, Now>,
+    policy: Query<'w, 's, &'static OverridePolicy>,
+    now: Query<'w, 's, &'static Now>,
     environments: Query<'w, 's, (Entity, &'static Name, &'static Binding), With<Provider>>,
     assignments: Query<'w, 's, (&'static ChildOf, &'static Assignment)>,
     configurations: Query<'w, 's, (&'static Name, &'static ChildOf, &'static Configuration)>,
@@ -176,10 +176,11 @@ impl FlagInspection<'_, '_> {
     }
 
     pub fn allows_overrides(&self) -> bool {
-        self.policy.allowed
+        self.policy.single().is_ok_and(|policy| policy.allowed)
     }
 
     pub fn rows(&self, environment: &str) -> Vec<InspectionEntry> {
+        let now = self.now.single().map_or(0, |now| now.0);
         let mut rows = Vec::new();
         for (source, declarations) in &self.sources {
             for (index, declaration) in declarations.0.iter().enumerate() {
@@ -200,7 +201,7 @@ impl FlagInspection<'_, '_> {
                         context,
                         decision,
                         local_override,
-                        self.now.0,
+                        now,
                     )));
                     bound = true;
                 }
@@ -261,7 +262,7 @@ pub struct OverrideTargets<'w, 's> {
     >,
     contexts: Query<'w, 's, &'static Context>,
     providers: Query<'w, 's, &'static Name, With<Provider>>,
-    policy: Res<'w, OverridePolicy>,
+    policy: Query<'w, 's, &'static OverridePolicy>,
 }
 
 impl OverrideTargets<'_, '_> {
@@ -272,7 +273,7 @@ impl OverrideTargets<'_, '_> {
         scope: &str,
         generation: u64,
     ) -> Option<(Entity, &Declaration)> {
-        if !self.policy.allowed {
+        if !self.policy.single().is_ok_and(|policy| policy.allowed) {
             return None;
         }
         let mut target = None;

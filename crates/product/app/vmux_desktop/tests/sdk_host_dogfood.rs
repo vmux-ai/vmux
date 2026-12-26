@@ -159,7 +159,12 @@ fn desktop_sdk_host_installs_all_wave_a_plugins_and_processes_round_trips() {
     assert!(app.is_plugin_added::<WindowStatePlugin>());
     assert!(app.is_plugin_added::<WindowFileDropPlugin>());
 
-    let flag_context = app.world().resource::<FlagContext>();
+    let flag_context = app
+        .world_mut()
+        .query::<&FlagContext>()
+        .single(app.world())
+        .unwrap()
+        .clone();
     assert_eq!(
         flag_context.attributes.get(CONTEXT_APP_VERSION),
         Some(&env!("CARGO_PKG_VERSION").to_string())
@@ -364,7 +369,13 @@ fn desktop_sdk_host_installs_all_wave_a_plugins_and_processes_round_trips() {
         chord,
     });
     app.update();
-    assert!(!app.world().resource::<InspectOverlayState>().open);
+    assert!(
+        !app.world_mut()
+            .query::<&InspectOverlayState>()
+            .single(app.world())
+            .unwrap()
+            .open
+    );
 
     app.world_mut().write_message(InjectHotkeyPress { chord });
     app.update();
@@ -374,8 +385,21 @@ fn desktop_sdk_host_installs_all_wave_a_plugins_and_processes_round_trips() {
             .iter_current_update_messages()
             .any(|event| event.id.0 == INSPECT_OVERLAY_HOTKEY_ID)
     );
-    assert!(app.world().resource::<InspectOverlayState>().open);
-    assert!(app.world().resource::<InspectSnapshot>().revision >= 1);
+    assert!(
+        app.world_mut()
+            .query::<&InspectOverlayState>()
+            .single(app.world())
+            .unwrap()
+            .open
+    );
+    assert!(
+        app.world_mut()
+            .query::<&InspectSnapshot>()
+            .single(app.world())
+            .unwrap()
+            .revision
+            >= 1
+    );
 
     app.world_mut().write_message(OpenExternalUrlRequest {
         id: ShellOperationId(99),
@@ -608,7 +632,8 @@ fn desktop_sdk_host_installs_all_wave_b_plugins_and_processes_round_trips() {
     );
 
     {
-        let mut crash = app.world_mut().resource_mut::<CrashConfig>();
+        let world = app.world_mut();
+        let mut crash = world.query::<&mut CrashConfig>().single_mut(world).unwrap();
         assert_eq!(crash.app_version, env!("CARGO_PKG_VERSION"));
         assert!(!crash.app_name.is_empty());
         crash.report_dir = crash_dir.clone();
@@ -619,7 +644,15 @@ fn desktop_sdk_host_installs_all_wave_b_plugins_and_processes_round_trips() {
         message: "opened workspace".to_string(),
     });
     app.update();
-    assert_eq!(app.world().resource::<BreadcrumbRing>().entries.len(), 1);
+    assert_eq!(
+        app.world_mut()
+            .query::<&BreadcrumbRing>()
+            .single(app.world())
+            .unwrap()
+            .entries
+            .len(),
+        1
+    );
     app.world_mut().write_message(WriteCrashReportRequest {
         report: CrashReport {
             report_id: String::new(),
@@ -658,7 +691,12 @@ fn desktop_sdk_host_installs_all_wave_b_plugins_and_processes_round_trips() {
         },
     );
     assert_eq!(
-        app.world().resource::<PendingCrashReports>().reports.len(),
+        app.world_mut()
+            .query::<&PendingCrashReports>()
+            .single(app.world())
+            .unwrap()
+            .reports
+            .len(),
         1
     );
     app.world_mut().write_message(PurgeCrashReportsRequest);
@@ -667,8 +705,10 @@ fn desktop_sdk_host_installs_all_wave_b_plugins_and_processes_round_trips() {
         Duration::from_secs(5),
         "PendingCrashReports purged",
         |app| {
-            app.world()
-                .resource::<PendingCrashReports>()
+            app.world_mut()
+                .query::<&PendingCrashReports>()
+                .single(app.world())
+                .unwrap()
                 .reports
                 .is_empty()
         },

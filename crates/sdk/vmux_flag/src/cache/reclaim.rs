@@ -189,11 +189,12 @@ fn propose_clear(
     >,
     pending: Query<&Clear>,
     stores: Query<(), (With<Ready>, Without<StoreFailure>)>,
-    now: Res<Now>,
+    now: Query<&Now>,
     mut commands: Commands,
 ) {
+    let now = now.single().map_or(0, |now| now.0);
     for evaluation in &evaluations {
-        let Some(approval) = authority.approval(evaluation, now.0) else {
+        let Some(approval) = authority.approval(evaluation, now) else {
             continue;
         };
         if !stores.contains(approval.store) {
@@ -231,14 +232,15 @@ fn invalidate_clear(
     operations: Query<(Entity, &Clear, Has<Plan>), (Without<Abandoned>, Without<ClearCommitted>)>,
     authority: ClearAuthority,
     records: Query<(&Revision, &DurableRevision), With<Retained>>,
-    now: Res<Now>,
+    now: Query<&Now>,
     mut commands: Commands,
 ) {
+    let now = now.single().map_or(0, |now| now.0);
     for (entity, clear, planned) in &operations {
         let valid = records.get(clear.record).is_ok_and(|(revision, durable)| {
             revision.0 == clear.retained_revision && durable.0 == clear.retained_revision
         }) && authority
-            .approval(clear.evaluation, now.0)
+            .approval(clear.evaluation, now)
             .is_some_and(|current| current == clear.approval);
         if !valid {
             clear.permit.store(false, Ordering::Release);

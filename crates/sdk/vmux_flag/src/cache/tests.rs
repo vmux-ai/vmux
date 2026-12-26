@@ -471,9 +471,11 @@ fn pending_clear_restart_keeps_off_before_authority_loss_can_be_repaired() {
     let mut restored = Fixture::new(&interrupted, "account-b");
     restored.app.world_mut().write_message(Tick(u64::MAX - 100));
     restored.ready().unwrap();
-    restored
-        .app
-        .insert_resource(crate::OverridePolicy::development());
+    let world = restored.app.world_mut();
+    *world
+        .query::<&mut crate::OverridePolicy>()
+        .single_mut(world)
+        .unwrap() = crate::OverridePolicy::development();
     restored
         .app
         .world_mut()

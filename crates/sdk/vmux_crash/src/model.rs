@@ -17,14 +17,14 @@ pub enum CrashConsent {
     OptInUpload,
 }
 
-#[derive(Resource, Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Component, Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub enum CrashReportFormat {
     #[default]
     Json,
     Ron,
 }
 
-#[derive(Resource, Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Component, Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct CrashConfig {
     pub app_name: String,
     pub app_version: String,
@@ -52,7 +52,7 @@ pub struct CrashBreadcrumb {
     pub timestamp_unix_secs: u64,
 }
 
-#[derive(Resource, Clone, Debug, PartialEq, Eq)]
+#[derive(Component, Clone, Debug, PartialEq, Eq)]
 pub struct BreadcrumbRing {
     pub max_entries: usize,
     pub entries: VecDeque<CrashBreadcrumb>,
@@ -124,7 +124,7 @@ pub struct CrashReportSummary {
     pub timestamp_unix_secs: u64,
 }
 
-#[derive(Resource, Clone, Debug, Default, PartialEq, Eq)]
+#[derive(Component, Clone, Debug, Default, PartialEq, Eq)]
 pub struct PendingCrashReports {
     pub reports: Vec<CrashReportSummary>,
 }

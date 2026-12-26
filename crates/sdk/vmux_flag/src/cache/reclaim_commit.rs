@@ -89,9 +89,10 @@ fn admit_clear(
     >,
     committed: ClearCommit,
     authority: ClearAuthority,
-    now: Res<Now>,
+    now: Query<&Now>,
     mut commands: Commands,
 ) {
+    let now = now.single().map_or(0, |now| now.0);
     for (entity, parent, proposal, phase, clear, abandoned) in &proposals {
         let store = parent.parent();
         if *phase != Phase::Accepted
@@ -103,7 +104,7 @@ fn admit_clear(
         }
         let fresh = std::time::SystemTime::now()
             .duration_since(std::time::UNIX_EPOCH)
-            .map_or(now.0, |time| time.as_secs().max(now.0));
+            .map_or(now, |time| time.as_secs().max(now));
         if abandoned
             || !committed.current(clear.record, clear.retained_revision)
             || authority

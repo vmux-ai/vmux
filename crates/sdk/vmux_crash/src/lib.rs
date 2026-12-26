@@ -31,16 +31,15 @@ pub enum CrashSet {
 #[derive(Resource, Default)]
 struct CrashReportSequence(u64);
 
+#[derive(Component)]
+struct CrashRuntime;
+
 pub struct CrashPlugin;
 
 impl Plugin for CrashPlugin {
     fn build(&self, app: &mut App) {
         app.add_plugins(CrashJobsPlugin)
             .init_resource::<Clock>()
-            .init_resource::<CrashConfig>()
-            .init_resource::<CrashReportFormat>()
-            .init_resource::<BreadcrumbRing>()
-            .init_resource::<PendingCrashReports>()
             .init_resource::<CrashReportSequence>()
             .add_message::<RecordBreadcrumbRequest>()
             .add_message::<ScanCrashReportsRequest>()
@@ -66,13 +65,53 @@ impl Plugin for CrashPlugin {
                 Update,
                 (apply_write, apply_scan, apply_purge).in_set(CrashSet::Apply),
             );
+        let world = app.world_mut();
+        let runtime = world
+            .query_filtered::<Entity, With<CrashRuntime>>()
+            .iter(world)
+            .next()
+            .unwrap_or_else(|| world.spawn((Name::new("Crash runtime"), CrashRuntime)).id());
+        if world.query::<&CrashConfig>().iter(world).next().is_none() {
+            world.entity_mut(runtime).insert(CrashConfig::default());
+        }
+        if world
+            .query::<&CrashReportFormat>()
+            .iter(world)
+            .next()
+            .is_none()
+        {
+            world
+                .entity_mut(runtime)
+                .insert(CrashReportFormat::default());
+        }
+        if world
+            .query::<&BreadcrumbRing>()
+            .iter(world)
+            .next()
+            .is_none()
+        {
+            world.entity_mut(runtime).insert(BreadcrumbRing::default());
+        }
+        if world
+            .query::<&PendingCrashReports>()
+            .iter(world)
+            .next()
+            .is_none()
+        {
+            world
+                .entity_mut(runtime)
+                .insert(PendingCrashReports::default());
+        }
     }
 }
 
 fn schedule_startup_scan(
-    config: Res<CrashConfig>,
+    configs: Query<&CrashConfig>,
     mut requests: MessageWriter<ScanCrashReportsRequest>,
 ) {
+    let Ok(config) = configs.single() else {
+        return;
+    };
     if config.consent == CrashConsent::Disabled || config.report_dir.as_os_str().is_empty() {
         return;
     }
@@ -81,9 +120,12 @@ fn schedule_startup_scan(
 
 fn record_breadcrumb(
     mut requests: MessageReader<RecordBreadcrumbRequest>,
-    mut ring: ResMut<BreadcrumbRing>,
+    mut rings: Query<&mut BreadcrumbRing>,
     clock: Res<Clock>,
 ) {
+    let Ok(mut ring) = rings.single_mut() else {
+        return;
+    };
     let timestamp_unix_secs = u64::try_from(clock.unix_millis().max(0)).unwrap_or(0) / 1_000;
     for request in requests.read() {
         if ring.max_entries == 0 {
@@ -103,13 +145,18 @@ fn record_breadcrumb(
 
 fn dispatch_write(
     mut requests: MessageReader<WriteCrashReportRequest>,
-    config: Res<CrashConfig>,
-    format: Res<CrashReportFormat>,
-    ring: Res<BreadcrumbRing>,
+    configs: Query<&CrashConfig>,
+    formats: Query<&CrashReportFormat>,
+    rings: Query<&BreadcrumbRing>,
     clock: Res<Clock>,
     mut sequence: ResMut<CrashReportSequence>,
     mut commands: Commands,
 ) {
+    let Ok(config) = configs.single() else {
+        return;
+    };
+    let format = formats.single().copied().unwrap_or_default();
+    let ring = rings.single().ok();
     let now_secs = u64::try_from(clock.unix_millis().max(0)).unwrap_or(0) / 1_000;
     for request in requests.read() {
         if config.consent == CrashConsent::Disabled || config.report_dir.as_os_str().is_empty() {
@@ -131,7 +178,10 @@ fn dispatch_write(
         if report.timestamp_unix_secs == 0 {
             report.timestamp_unix_secs = now_secs;
         }
-        if report.breadcrumbs.is_empty() && !ring.entries.is_empty() {
+        if report.breadcrumbs.is_empty()
+            && let Some(ring) = ring
+            && !ring.entries.is_empty()
+        {
             report.breadcrumbs = ring.entries.iter().cloned().collect();
         }
         if report.report_id.is_empty() {
@@ -144,7 +194,7 @@ fn dispatch_write(
             WriteReportJob {
                 report_dir: config.report_dir.clone(),
                 max_retained_reports: config.max_retained_reports,
-                format: *format,
+                format,
                 report,
             },
         ));
@@ -153,9 +203,12 @@ fn dispatch_write(
 
 fn dispatch_scan(
     mut requests: MessageReader<ScanCrashReportsRequest>,
-    config: Res<CrashConfig>,
+    configs: Query<&CrashConfig>,
     mut commands: Commands,
 ) {
+    let Ok(config) = configs.single() else {
+        return;
+    };
     let mut requested = false;
     for _ in requests.read() {
         requested = true;
@@ -175,9 +228,12 @@ fn dispatch_scan(
 
 fn dispatch_purge(
     mut requests: MessageReader<PurgeCrashReportsRequest>,
-    config: Res<CrashConfig>,
+    configs: Query<&CrashConfig>,
     mut commands: Commands,
 ) {
+    let Ok(config) = configs.single() else {
+        return;
+    };
     let mut requested = false;
     for _ in requests.read() {
         requested = true;
@@ -209,20 +265,26 @@ fn apply_write(
             )>,
         ),
     >,
-    config: Res<CrashConfig>,
-    mut pending: ResMut<PendingCrashReports>,
+    configs: Query<&CrashConfig>,
+    mut pending: Query<&mut PendingCrashReports>,
     mut persisted: MessageWriter<CrashReportPersisted>,
     mut uploads: MessageWriter<CrashUploadRequested>,
     mut commands: Commands,
 ) {
+    let consent = configs
+        .single()
+        .map_or(CrashConsent::Disabled, |c| c.consent);
+    let mut pending = pending.single_mut().ok();
     for (entity, outcome, _failed) in &results {
         if let Some(WriteReportOutcome(Ok(written))) = outcome {
-            pending.reports = written.retained_reports.clone();
+            if let Some(pending) = pending.as_deref_mut() {
+                pending.reports = written.retained_reports.clone();
+            }
             persisted.write(CrashReportPersisted {
                 report_id: written.report_id.clone(),
                 path: written.path.clone(),
             });
-            if config.consent == CrashConsent::OptInUpload {
+            if consent == CrashConsent::OptInUpload {
                 uploads.write(CrashUploadRequested {
                     report_id: written.report_id.clone(),
                 });
@@ -247,23 +309,29 @@ fn apply_scan(
             )>,
         ),
     >,
-    config: Res<CrashConfig>,
-    mut pending: ResMut<PendingCrashReports>,
+    configs: Query<&CrashConfig>,
+    mut pending: Query<&mut PendingCrashReports>,
     mut discovered: MessageWriter<CrashReportsDiscovered>,
     mut uploads: MessageWriter<CrashUploadRequested>,
     mut commands: Commands,
 ) {
+    let consent = configs
+        .single()
+        .map_or(CrashConsent::Disabled, |c| c.consent);
+    let mut pending = pending.single_mut().ok();
     for (entity, outcome, _failed) in &results {
         if let Some(ScanReportsOutcome(Ok(scanned))) = outcome {
             let count = scanned.reports.len();
-            if config.consent == CrashConsent::OptInUpload {
+            if consent == CrashConsent::OptInUpload {
                 for summary in &scanned.reports {
                     uploads.write(CrashUploadRequested {
                         report_id: summary.report_id.clone(),
                     });
                 }
             }
-            pending.reports = scanned.reports.clone();
+            if let Some(pending) = pending.as_deref_mut() {
+                pending.reports = scanned.reports.clone();
+            }
             discovered.write(CrashReportsDiscovered { count });
         }
         commands.entity(entity).try_despawn();
@@ -285,11 +353,14 @@ fn apply_purge(
             )>,
         ),
     >,
-    mut pending: ResMut<PendingCrashReports>,
+    mut pending: Query<&mut PendingCrashReports>,
     mut commands: Commands,
 ) {
+    let mut pending = pending.single_mut().ok();
     for (entity, outcome, _failed) in &results {
-        if let Some(PurgeReportsOutcome(Ok(_))) = outcome {
+        if let Some(PurgeReportsOutcome(Ok(_))) = outcome
+            && let Some(pending) = pending.as_deref_mut()
+        {
             pending.reports.clear();
         }
         commands.entity(entity).try_despawn();

@@ -221,7 +221,7 @@ fn select(
 #[derive(SystemParam)]
 struct Exposures<'w, 's> {
     entries: Query<'w, 's, (&'static ChildOf, &'static Exposure)>,
-    now: Res<'w, crate::runtime::Now>,
+    now: Query<'w, 's, &'static crate::runtime::Now>,
 }
 
 fn activate(
@@ -233,6 +233,7 @@ fn activate(
     exposures: Exposures,
     mut commands: Commands,
 ) {
+    let now = exposures.now.single().map_or(0, |now| now.0);
     let mut accepted = std::collections::BTreeSet::new();
     for request in requests.read() {
         if request.activation.is_empty()
@@ -271,7 +272,7 @@ fn activate(
         let Some(snapshot) = &decision.details.snapshot else {
             continue;
         };
-        if !snapshot.is_valid(exposures.now.0) {
+        if !snapshot.is_valid(now) {
             continue;
         }
         let Ok((parent, assignment)) = assignments.get(selected.0) else {

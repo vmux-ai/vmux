@@ -6,7 +6,7 @@ use vmux_api::inspect::{
 
 pub const MAX_POST_MORTEM_BYTES: usize = 16 * 1024 * 1024;
 
-#[derive(Resource, Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[derive(Component, Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct MobileInspectOptIn {
     pub enabled: bool,
 }

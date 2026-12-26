@@ -156,8 +156,11 @@ fn precedence_enforces_env_over_local_over_cloud_over_default() {
     assert!(!from_local.enabled);
     assert_eq!(from_local.source, Some(FlagSource::Local));
 
-    app.world_mut()
-        .resource_mut::<FlagEnvOverrides>()
+    let world = app.world_mut();
+    world
+        .query::<&mut FlagEnvOverrides>()
+        .single_mut(world)
+        .unwrap()
         .0
         .insert("feature.search".to_string(), FlagValue::Bool(true));
     app.update();
@@ -166,8 +169,11 @@ fn precedence_enforces_env_over_local_over_cloud_over_default() {
     assert!(from_env.enabled);
     assert_eq!(from_env.source, Some(FlagSource::Env));
 
-    app.world_mut()
-        .resource_mut::<FlagEnvOverrides>()
+    let world = app.world_mut();
+    world
+        .query::<&mut FlagEnvOverrides>()
+        .single_mut(world)
+        .unwrap()
         .0
         .remove("feature.search");
     app.update();
@@ -304,7 +310,8 @@ fn cloud_targeting_and_sha256_rollout_bucketing_are_deterministic_and_monotonic(
         }));
     app.update();
 
-    let context_defaults = app.world().resource::<FlagContext>();
+    let world = app.world_mut();
+    let context_defaults = world.query::<&FlagContext>().single(world).unwrap().clone();
     assert_eq!(
         context_defaults
             .attributes
@@ -323,7 +330,8 @@ fn cloud_targeting_and_sha256_rollout_bucketing_are_deterministic_and_monotonic(
     assert!(!read_flag(&mut app, "ai.streaming").enabled);
 
     {
-        let mut ctx = app.world_mut().resource_mut::<FlagContext>();
+        let world = app.world_mut();
+        let mut ctx = world.query::<&mut FlagContext>().single_mut(world).unwrap();
         ctx.attributes
             .insert(CONTEXT_PLAN.to_string(), "pro".to_string());
         ctx.attributes
@@ -365,7 +373,8 @@ fn cloud_targeting_and_sha256_rollout_bucketing_are_deterministic_and_monotonic(
         for id in 0..400 {
             let subject = format!("install-{id}");
             {
-                let mut ctx = app.world_mut().resource_mut::<FlagContext>();
+                let world = app.world_mut();
+                let mut ctx = world.query::<&mut FlagContext>().single_mut(world).unwrap();
                 ctx.attributes.remove(CONTEXT_ACCOUNT_ID);
                 ctx.attributes
                     .insert(CONTEXT_INSTALLATION_ID.to_string(), subject.clone());
@@ -421,8 +430,11 @@ fn cloud_targeting_and_sha256_rollout_bucketing_are_deterministic_and_monotonic(
             rules: rules_50,
         }));
     for subject in &enabled_at_25 {
-        app.world_mut()
-            .resource_mut::<FlagContext>()
+        let world = app.world_mut();
+        world
+            .query::<&mut FlagContext>()
+            .single_mut(world)
+            .unwrap()
             .attributes
             .insert(CONTEXT_INSTALLATION_ID.to_string(), subject.clone());
         app.update();

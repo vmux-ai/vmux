@@ -57,15 +57,16 @@ fn receive(
     mut requests: MessageReader<SaveSnapshot>,
     stores: Query<Has<StoreFailure>, With<Store>>,
     existing: Query<(Entity, &ChildOf, &Save), Without<Plan>>,
-    now: Res<Now>,
+    now: Query<&Now>,
     mut commands: Commands,
 ) {
+    let now = now.single().map_or(0, |now| now.0);
     for request in requests.read() {
         if !stores.get(request.store).is_ok_and(|failed| !failed)
             || request.identity.is_empty()
             || !request
                 .document
-                .is_valid(&request.document.environment, now.0)
+                .is_valid(&request.document.environment, now)
         {
             continue;
         }

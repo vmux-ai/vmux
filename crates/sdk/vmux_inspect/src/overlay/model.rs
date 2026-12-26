@@ -14,7 +14,7 @@ pub enum InspectTab {
     Performance,
 }
 
-#[derive(Resource, Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Component, Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct InspectOverlayState {
     pub open: bool,
     pub active_tab: InspectTab,
@@ -56,7 +56,7 @@ pub struct InspectEventRecord {
     pub timestamp_ms: u64,
 }
 
-#[derive(Resource, Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Component, Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct InspectSnapshot {
     pub revision: u64,
     pub entity_count: usize,
@@ -102,7 +102,7 @@ pub struct InspectSnapshotUpdated {
     pub entity_count: usize,
 }
 
-#[derive(Resource, Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[derive(Component, Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub(super) struct OverlayCursor {
     pub(super) next_event_seq: u64,
     pub(super) last_notified_revision: u64,

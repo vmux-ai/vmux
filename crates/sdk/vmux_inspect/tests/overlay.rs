@@ -52,11 +52,29 @@ fn test_app() -> App {
     app
 }
 
+fn overlay_state(app: &mut App) -> InspectOverlayState {
+    let world = app.world_mut();
+    world
+        .query::<&InspectOverlayState>()
+        .single(world)
+        .unwrap()
+        .clone()
+}
+
+fn overlay_snapshot(app: &mut App) -> InspectSnapshot {
+    let world = app.world_mut();
+    world
+        .query::<&InspectSnapshot>()
+        .single(world)
+        .unwrap()
+        .clone()
+}
+
 #[test]
 fn overlay_toggle_tab_filter_and_entity_selection_update_state() {
     let mut app = test_app();
 
-    let initial = app.world().resource::<InspectOverlayState>();
+    let initial = overlay_state(&mut app);
     assert!(!initial.open);
     assert_eq!(initial.active_tab, InspectTab::Entities);
     assert!(initial.filter_query.is_empty());
@@ -76,7 +94,7 @@ fn overlay_toggle_tab_filter_and_entity_selection_update_state() {
     });
     app.update();
 
-    let state = app.world().resource::<InspectOverlayState>();
+    let state = overlay_state(&mut app);
     assert!(state.open);
     assert_eq!(state.active_tab, InspectTab::Resources);
     assert_eq!(state.filter_query, "pane");
@@ -90,7 +108,7 @@ fn overlay_toggle_tab_filter_and_entity_selection_update_state() {
         .write_message(SelectInspectEntityRequest { entity_bits: None });
     app.update();
 
-    let state = app.world().resource::<InspectOverlayState>();
+    let state = overlay_state(&mut app);
     assert!(!state.open);
     assert_eq!(state.active_tab, InspectTab::Performance);
     assert_eq!(state.selected_entity, None);
@@ -114,7 +132,7 @@ fn live_world_introspection_captures_named_entities_components_and_resources_det
     app.world_mut().write_message(RefreshInspectSnapshotRequest);
     app.update();
 
-    let snapshot = app.world().resource::<InspectSnapshot>();
+    let snapshot = overlay_snapshot(&mut app);
     assert_eq!(snapshot.revision, 1);
     assert_eq!(snapshot.entity_count, snapshot.entities.len());
     assert!(snapshot.entity_count >= 3);
@@ -165,9 +183,11 @@ fn live_world_introspection_captures_named_entities_components_and_resources_det
     sorted_resources.sort();
     assert_eq!(resource_names, sorted_resources);
     assert!(resource_names.contains(&"Scoreboard"));
-    assert!(resource_names.contains(&"InspectOverlayState"));
-    assert!(resource_names.contains(&"InspectSnapshot"));
     assert!(resource_names.contains(&"Clock"));
+    assert!(snapshot.entities.iter().any(|row| {
+        row.components.iter().any(|c| c == "InspectOverlayState")
+            && row.components.iter().any(|c| c == "InspectSnapshot")
+    }));
 }
 
 #[test]
@@ -190,7 +210,7 @@ fn substring_filter_scopes_entities_and_resources_case_insensitively() {
     app.world_mut().write_message(RefreshInspectSnapshotRequest);
     app.update();
 
-    let snapshot = app.world().resource::<InspectSnapshot>();
+    let snapshot = overlay_snapshot(&mut app);
     assert_eq!(snapshot.entity_count, 1);
     assert_eq!(snapshot.entities.len(), 1);
     assert_eq!(snapshot.entities[0].entity_bits, hero.to_bits());
@@ -202,7 +222,7 @@ fn substring_filter_scopes_entities_and_resources_case_insensitively() {
     app.world_mut().write_message(RefreshInspectSnapshotRequest);
     app.update();
 
-    let snapshot = app.world().resource::<InspectSnapshot>();
+    let snapshot = overlay_snapshot(&mut app);
     assert_eq!(snapshot.entity_count, 1);
     assert_eq!(snapshot.entities[0].name.as_deref(), Some("BetaVillain"));
 
@@ -212,7 +232,7 @@ fn substring_filter_scopes_entities_and_resources_case_insensitively() {
     app.world_mut().write_message(RefreshInspectSnapshotRequest);
     app.update();
 
-    let snapshot = app.world().resource::<InspectSnapshot>();
+    let snapshot = overlay_snapshot(&mut app);
     assert!(snapshot.entities.is_empty());
     assert_eq!(snapshot.resources.len(), 1);
     assert_eq!(snapshot.resources[0].type_name, "Scoreboard");
@@ -221,8 +241,11 @@ fn substring_filter_scopes_entities_and_resources_case_insensitively() {
 #[test]
 fn event_ring_uses_clock_and_enforces_max_event_log() {
     let mut app = test_app();
-    app.world_mut()
-        .resource_mut::<InspectOverlayState>()
+    let world = app.world_mut();
+    world
+        .query::<&mut InspectOverlayState>()
+        .single_mut(world)
+        .unwrap()
         .max_event_log = 3;
 
     for idx in 1..=5 {
@@ -236,7 +259,7 @@ fn event_ring_uses_clock_and_enforces_max_event_log() {
             .advance(Duration::from_millis(250));
     }
 
-    let snapshot = app.world().resource::<InspectSnapshot>();
+    let snapshot = overlay_snapshot(&mut app);
     assert_eq!(snapshot.recent_events.len(), 3);
     let seqs: Vec<u64> = snapshot.recent_events.iter().map(|e| e.seq).collect();
     assert_eq!(seqs, vec![3, 4, 5]);
@@ -256,16 +279,14 @@ fn event_ring_uses_clock_and_enforces_max_event_log() {
         vec![1_700_000_000_500, 1_700_000_000_750, 1_700_000_001_000]
     );
 
-    app.world_mut()
-        .resource_mut::<InspectOverlayState>()
+    let world = app.world_mut();
+    world
+        .query::<&mut InspectOverlayState>()
+        .single_mut(world)
+        .unwrap()
         .max_event_log = 0;
     app.update();
-    assert!(
-        app.world()
-            .resource::<InspectSnapshot>()
-            .recent_events
-            .is_empty()
-    );
+    assert!(overlay_snapshot(&mut app).recent_events.is_empty());
 }
 
 #[test]
@@ -289,7 +310,7 @@ fn json_export_round_trips_snapshot_and_delivers_message_and_observer_updates() 
     app.world_mut().write_message(ExportInspectJsonRequest);
     app.update();
 
-    let snapshot = app.world().resource::<InspectSnapshot>();
+    let snapshot = overlay_snapshot(&mut app);
     assert_eq!(snapshot.revision, 1);
     let entity_count = snapshot.entity_count;
     let json = snapshot
@@ -309,9 +330,8 @@ fn json_export_round_trips_snapshot_and_delivers_message_and_observer_updates() 
 
     app.world_mut().write_message(ExportInspectJsonRequest);
     app.update();
-    let reexported = app
-        .world()
-        .resource::<InspectSnapshot>()
+    let reexported_snapshot = overlay_snapshot(&mut app);
+    let reexported = reexported_snapshot
         .json_export
         .as_deref()
         .expect("re-exported json");

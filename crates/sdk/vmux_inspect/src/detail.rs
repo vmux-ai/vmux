@@ -70,7 +70,9 @@ impl Command for EntityDetailProbe {
             .collect();
         let active_watchers = self.0
             && world
-                .get_resource::<InspectWatchers>()
+                .query::<&InspectWatchers>()
+                .iter(world)
+                .next()
                 .is_some_and(|watchers| watchers.count > 0);
         let dirty_subs: Vec<(Entity, Option<u64>)> = if active_watchers {
             let mut query = world.query::<(Entity, &InspectSubscription)>();
@@ -137,7 +139,9 @@ impl Command for ResourceDetailProbe {
             .collect();
         let active_watchers = self.0
             && world
-                .get_resource::<InspectWatchers>()
+                .query::<&InspectWatchers>()
+                .iter(world)
+                .next()
                 .is_some_and(|watchers| watchers.count > 0);
         let dirty_subs: Vec<(Entity, Option<String>)> = if active_watchers {
             let mut query = world.query::<(Entity, &InspectSubscription)>();

@@ -252,10 +252,11 @@ mod tests {
             .spawn((Connection, ChildOf(fixture.root)))
             .id();
 
-        fixture
-            .app
-            .world_mut()
-            .resource_mut::<vmux_flag::FlagEnvOverrides>()
+        let world = fixture.app.world_mut();
+        world
+            .query::<&mut vmux_flag::FlagEnvOverrides>()
+            .single_mut(world)
+            .unwrap()
             .0
             .insert(
                 ACCOUNT_CLOUD_FLAG.to_string(),
@@ -265,10 +266,11 @@ mod tests {
         assert!(!fixture.available());
         assert!(fixture.app.world().get_entity(connection).is_err());
 
-        fixture
-            .app
-            .world_mut()
-            .resource_mut::<vmux_flag::FlagEnvOverrides>()
+        let world = fixture.app.world_mut();
+        world
+            .query::<&mut vmux_flag::FlagEnvOverrides>()
+            .single_mut(world)
+            .unwrap()
             .0
             .remove(ACCOUNT_CLOUD_FLAG);
         fixture.app.update();
@@ -287,9 +289,11 @@ mod tests {
     #[test]
     fn development_override_bridges_through_vmux_flag_without_clobbering_cloud_decision() {
         let mut fixture = Fixture::new(true);
-        fixture
-            .app
-            .insert_resource(vmux_flag::OverridePolicy::development());
+        let world = fixture.app.world_mut();
+        *world
+            .query::<&mut vmux_flag::OverridePolicy>()
+            .single_mut(world)
+            .unwrap() = vmux_flag::OverridePolicy::development();
         fixture.decision(1, false);
         assert!(!fixture.available());
 
@@ -311,8 +315,10 @@ mod tests {
         assert_eq!(
             fixture
                 .app
-                .world()
-                .resource::<vmux_flag::FlagLocalOverrides>()
+                .world_mut()
+                .query::<&vmux_flag::FlagLocalOverrides>()
+                .single(fixture.app.world())
+                .unwrap()
                 .0
                 .get(ACCOUNT_CLOUD_FLAG),
             Some(&vmux_flag::FlagValue::Bool(true))
@@ -328,8 +334,10 @@ mod tests {
         assert!(
             !fixture
                 .app
-                .world()
-                .resource::<vmux_flag::FlagLocalOverrides>()
+                .world_mut()
+                .query::<&vmux_flag::FlagLocalOverrides>()
+                .single(fixture.app.world())
+                .unwrap()
                 .0
                 .contains_key(ACCOUNT_CLOUD_FLAG)
         );

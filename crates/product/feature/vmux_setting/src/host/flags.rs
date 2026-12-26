@@ -56,7 +56,7 @@ fn filter(
 
 fn set_override(
     trigger: On<UiEvent<SetFlagOverrideUiEvent>>,
-    env: Option<Res<FlagEnvOverrides>>,
+    env: Query<&FlagEnvOverrides>,
     index: Option<Res<FlagIndex>>,
     definitions: Query<&FlagDefinition>,
     requests: Option<ResMut<Messages<SetLocalFlagOverrideRequest>>>,
@@ -66,7 +66,7 @@ fn set_override(
     if key.is_empty() {
         return;
     }
-    if env.as_deref().is_some_and(|env| env.0.contains_key(key)) {
+    if env.single().is_ok_and(|env| env.0.contains_key(key)) {
         return;
     }
     let Some(index) = index.as_deref() else {
@@ -93,7 +93,7 @@ fn set_override(
 
 fn clear_override(
     trigger: On<UiEvent<ClearFlagOverrideUiEvent>>,
-    env: Option<Res<FlagEnvOverrides>>,
+    env: Query<&FlagEnvOverrides>,
     index: Option<Res<FlagIndex>>,
     requests: Option<ResMut<Messages<ClearLocalFlagOverrideRequest>>>,
 ) {
@@ -101,7 +101,7 @@ fn clear_override(
     if key.is_empty() {
         return;
     }
-    if env.as_deref().is_some_and(|env| env.0.contains_key(key)) {
+    if env.single().is_ok_and(|env| env.0.contains_key(key)) {
         return;
     }
     let Some(index) = index.as_deref() else {
@@ -120,14 +120,13 @@ fn clear_override(
 
 fn project(
     flags: Query<(&FlagDefinition, &FlagState)>,
-    env: Option<Res<FlagEnvOverrides>>,
+    env: Query<&FlagEnvOverrides>,
     mut views: Query<(&SettingsFlagsViewState, &mut SettingsFlagsProjection), With<Settings>>,
 ) {
+    let env = env.single().ok();
     let mut all_rows: Vec<FlagRowSnapshot> = Vec::new();
     for (definition, state) in &flags {
-        let locked_by_env = env
-            .as_deref()
-            .is_some_and(|env| env.0.contains_key(&definition.key.0));
+        let locked_by_env = env.is_some_and(|env| env.0.contains_key(&definition.key.0));
         all_rows.push(FlagRowSnapshot::from((definition, state, locked_by_env)));
     }
     all_rows.sort_by(|left, right| left.key.cmp(&right.key));

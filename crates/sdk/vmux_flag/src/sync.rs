@@ -31,7 +31,7 @@ pub enum FlagOverrideSyncSet {
     Persist,
 }
 
-#[derive(Resource, Clone, Debug, Default, PartialEq, Eq)]
+#[derive(Component, Clone, Debug, Default, PartialEq, Eq)]
 pub struct FlagOverrideStore {
     pub path: Option<PathBuf>,
 }
@@ -43,7 +43,7 @@ struct FlagOverrideDocument(BTreeMap<String, FlagValue>);
 #[derive(Component, Clone, Copy, Debug, Default, PartialEq, Eq)]
 struct FlagOverrideWatch;
 
-#[derive(Resource, Clone, Debug, Default, PartialEq, Eq)]
+#[derive(Component, Clone, Debug, Default, PartialEq, Eq)]
 struct FlagOverrideSyncState {
     loaded_path: Option<PathBuf>,
     #[cfg(feature = "profile")]
@@ -67,6 +67,9 @@ impl FailureSink<'_, '_> {
     }
 }
 
+#[derive(Component)]
+struct FlagOverrideSyncRuntime;
+
 pub struct FlagOverrideSyncPlugin;
 
 impl Plugin for FlagOverrideSyncPlugin {
@@ -75,7 +78,13 @@ impl Plugin for FlagOverrideSyncPlugin {
     }
 
     fn build(&self, app: &mut App) {
-        if app.world().contains_resource::<FlagOverrideSyncState>() {
+        if app
+            .world_mut()
+            .query::<&FlagOverrideSyncState>()
+            .iter(app.world())
+            .next()
+            .is_some()
+        {
             return;
         }
         app.add_plugins((
@@ -93,8 +102,6 @@ impl Plugin for FlagOverrideSyncPlugin {
             auto_save_on_change: false,
             ..Default::default()
         })
-        .init_resource::<FlagOverrideStore>()
-        .init_resource::<FlagOverrideSyncState>()
         .configure_sets(
             Update,
             (FlagOverrideSyncSet::Reconcile, FlagOverrideSyncSet::Reload)
@@ -132,6 +139,29 @@ impl Plugin for FlagOverrideSyncPlugin {
             Update,
             persist_local_overrides.in_set(FlagOverrideSyncSet::Persist),
         );
+        let world = app.world_mut();
+        let runtime = world
+            .query_filtered::<Entity, With<FlagOverrideSyncRuntime>>()
+            .iter(world)
+            .next()
+            .unwrap_or_else(|| {
+                world
+                    .spawn((Name::new("Flag override sync"), FlagOverrideSyncRuntime))
+                    .id()
+            });
+        world
+            .entity_mut(runtime)
+            .insert(FlagOverrideSyncState::default());
+        if world
+            .query::<&FlagOverrideStore>()
+            .iter(world)
+            .next()
+            .is_none()
+        {
+            world
+                .entity_mut(runtime)
+                .insert(FlagOverrideStore::default());
+        }
         #[cfg(feature = "profile")]
         app.add_systems(
             Update,
@@ -143,10 +173,13 @@ impl Plugin for FlagOverrideSyncPlugin {
 #[cfg(feature = "profile")]
 fn bind_profile_override_store(
     profiles: Query<vmux_ecs::profile::ActiveProfileQuery>,
-    mut store: ResMut<FlagOverrideStore>,
-    mut state: ResMut<FlagOverrideSyncState>,
+    mut stores: Query<&mut FlagOverrideStore>,
+    mut states: Query<&mut FlagOverrideSyncState>,
 ) {
     let Ok(profile) = profiles.single() else {
+        return;
+    };
+    let (Ok(mut store), Ok(mut state)) = (stores.single_mut(), states.single_mut()) else {
         return;
     };
     let next = Some(profile.directories.0.storage().flag_overrides());
@@ -161,8 +194,11 @@ fn bind_profile_override_store(
 fn detect_watch_events(
     mut batches: MessageReader<FileWatchBatch>,
     watches: Query<(), With<FlagOverrideWatch>>,
-    mut state: ResMut<FlagOverrideSyncState>,
+    mut states: Query<&mut FlagOverrideSyncState>,
 ) {
+    let Ok(mut state) = states.single_mut() else {
+        return;
+    };
     for batch in batches.read() {
         if watches.contains(batch.watcher) {
             state.reload_pending = true;
@@ -171,13 +207,18 @@ fn detect_watch_events(
 }
 
 fn reconcile_watch(
-    store: Res<FlagOverrideStore>,
-    mut state: ResMut<FlagOverrideSyncState>,
+    stores: Query<&FlagOverrideStore>,
+    mut states: Query<&mut FlagOverrideSyncState>,
     mut doc_config: ResMut<DocumentStoreConfig<FlagOverrideDocument>>,
     watches: Query<(Entity, &FlagOverrideWatch)>,
-    mut local: ResMut<FlagLocalOverrides>,
+    mut locals: Query<&mut FlagLocalOverrides>,
     mut sink: FailureSink,
 ) {
+    let (Ok(store), Ok(mut state), Ok(mut local)) =
+        (stores.single(), states.single_mut(), locals.single_mut())
+    else {
+        return;
+    };
     if state.loaded_path == store.path {
         return;
     }
@@ -226,10 +267,13 @@ fn reconcile_watch(
 }
 
 fn dispatch_reload(
-    store: Res<FlagOverrideStore>,
-    mut state: ResMut<FlagOverrideSyncState>,
+    stores: Query<&FlagOverrideStore>,
+    mut states: Query<&mut FlagOverrideSyncState>,
     mut reload: MessageWriter<DocumentReloadRequest<FlagOverrideDocument>>,
 ) {
+    let (Ok(store), Ok(mut state)) = (stores.single(), states.single_mut()) else {
+        return;
+    };
     if !state.reload_pending {
         return;
     }
@@ -242,12 +286,15 @@ fn dispatch_reload(
 fn apply_loaded(
     mut loaded: MessageReader<DocumentLoaded<FlagOverrideDocument>>,
     doc: Res<FlagOverrideDocument>,
-    mut state: ResMut<FlagOverrideSyncState>,
+    mut states: Query<&mut FlagOverrideSyncState>,
     index: Res<FlagIndex>,
     definitions: Query<&FlagDefinition>,
-    mut local: ResMut<FlagLocalOverrides>,
+    mut locals: Query<&mut FlagLocalOverrides>,
     mut sink: FailureSink,
 ) {
+    let (Ok(mut state), Ok(mut local)) = (states.single_mut(), locals.single_mut()) else {
+        return;
+    };
     for event in loaded.read() {
         if state.loaded_path.as_ref() != Some(&event.path) {
             continue;
@@ -315,9 +362,12 @@ fn apply_loaded(
 
 fn apply_saved(
     mut saved: MessageReader<DocumentSaved<FlagOverrideDocument>>,
-    mut state: ResMut<FlagOverrideSyncState>,
+    mut states: Query<&mut FlagOverrideSyncState>,
     mut sink: FailureSink,
 ) {
+    let Ok(mut state) = states.single_mut() else {
+        return;
+    };
     for event in saved.read() {
         match &event.result {
             Ok(()) => {
@@ -337,15 +387,20 @@ fn apply_saved(
 }
 
 fn persist_local_overrides(
-    store: Res<FlagOverrideStore>,
-    local: Res<FlagLocalOverrides>,
-    mut dirty: ResMut<LocalOverrideDirty>,
+    stores: Query<&FlagOverrideStore>,
+    locals: Query<&FlagLocalOverrides>,
+    mut dirties: Query<&mut LocalOverrideDirty>,
     mut doc_config: ResMut<DocumentStoreConfig<FlagOverrideDocument>>,
     mut doc: ResMut<FlagOverrideDocument>,
     mut flush: MessageWriter<DocumentFlushRequest<FlagOverrideDocument>>,
     mut suppressions: MessageWriter<SuppressWatchPath>,
     mut sink: FailureSink,
 ) {
+    let (Ok(store), Ok(local), Ok(mut dirty)) =
+        (stores.single(), locals.single(), dirties.single_mut())
+    else {
+        return;
+    };
     if !dirty.0 {
         return;
     }
@@ -353,7 +408,7 @@ fn persist_local_overrides(
     let Some(path) = store.path.as_deref() else {
         return;
     };
-    let encoded = match String::try_from(&*local) {
+    let encoded = match String::try_from(local) {
         Ok(encoded) => encoded,
         Err(error) => {
             let error = FlagError::PersistFailed {

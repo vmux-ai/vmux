@@ -25,8 +25,11 @@ impl Plugin for ControlPlugin {
 
 fn toggle(
     mut requests: MessageReader<ToggleInspectOverlayRequest>,
-    mut state: ResMut<InspectOverlayState>,
+    mut states: Query<&mut InspectOverlayState>,
 ) {
+    let Ok(mut state) = states.single_mut() else {
+        return;
+    };
     for _ in requests.read() {
         state.open = !state.open;
     }
@@ -34,8 +37,11 @@ fn toggle(
 
 fn select_tab(
     mut requests: MessageReader<SetInspectTabRequest>,
-    mut state: ResMut<InspectOverlayState>,
+    mut states: Query<&mut InspectOverlayState>,
 ) {
+    let Ok(mut state) = states.single_mut() else {
+        return;
+    };
     for req in requests.read() {
         state.active_tab = req.tab;
     }
@@ -43,8 +49,11 @@ fn select_tab(
 
 fn update_filter(
     mut requests: MessageReader<SetInspectFilterRequest>,
-    mut state: ResMut<InspectOverlayState>,
+    mut states: Query<&mut InspectOverlayState>,
 ) {
+    let Ok(mut state) = states.single_mut() else {
+        return;
+    };
     for req in requests.read() {
         state.filter_query = req.query.clone();
     }
@@ -52,8 +61,11 @@ fn update_filter(
 
 fn select_entity(
     mut requests: MessageReader<SelectInspectEntityRequest>,
-    mut state: ResMut<InspectOverlayState>,
+    mut states: Query<&mut InspectOverlayState>,
 ) {
+    let Ok(mut state) = states.single_mut() else {
+        return;
+    };
     for req in requests.read() {
         state.selected_entity = req.entity_bits;
     }
@@ -61,11 +73,18 @@ fn select_entity(
 
 fn record_events(
     mut requests: MessageReader<RecordInspectEventRequest>,
-    state: Res<InspectOverlayState>,
+    states: Query<&InspectOverlayState>,
     clock: Res<Clock>,
-    mut snapshot: ResMut<InspectSnapshot>,
-    mut cursor: ResMut<OverlayCursor>,
+    mut snapshots: Query<&mut InspectSnapshot>,
+    mut cursors: Query<&mut OverlayCursor>,
 ) {
+    let (Ok(state), Ok(mut snapshot), Ok(mut cursor)) = (
+        states.single(),
+        snapshots.single_mut(),
+        cursors.single_mut(),
+    ) else {
+        return;
+    };
     for req in requests.read() {
         cursor.next_event_seq = cursor.next_event_seq.saturating_add(1);
         let timestamp_ms = u64::try_from(clock.unix_millis()).unwrap_or(0);

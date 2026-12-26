@@ -24,12 +24,12 @@ pub enum InspectOverlaySet {
     Export,
 }
 
+#[derive(Component)]
+struct InspectOverlayRuntime;
+
 impl Plugin for InspectOverlayPlugin {
     fn build(&self, app: &mut App) {
         app.init_resource::<Clock>()
-            .init_resource::<InspectOverlayState>()
-            .init_resource::<InspectSnapshot>()
-            .init_resource::<model::OverlayCursor>()
             .add_message::<ToggleInspectOverlayRequest>()
             .add_message::<SetInspectTabRequest>()
             .add_message::<SetInspectFilterRequest>()
@@ -49,5 +49,43 @@ impl Plugin for InspectOverlayPlugin {
                     .chain(),
             )
             .add_plugins((control::ControlPlugin, snapshot::SnapshotPlugin));
+        let world = app.world_mut();
+        let runtime = world
+            .query_filtered::<Entity, With<InspectOverlayRuntime>>()
+            .iter(world)
+            .next()
+            .unwrap_or_else(|| {
+                world
+                    .spawn((Name::new("Inspect overlay"), InspectOverlayRuntime))
+                    .id()
+            });
+        if world
+            .query::<&InspectOverlayState>()
+            .iter(world)
+            .next()
+            .is_none()
+        {
+            world
+                .entity_mut(runtime)
+                .insert(InspectOverlayState::default());
+        }
+        if world
+            .query::<&InspectSnapshot>()
+            .iter(world)
+            .next()
+            .is_none()
+        {
+            world.entity_mut(runtime).insert(InspectSnapshot::default());
+        }
+        if world
+            .query::<&model::OverlayCursor>()
+            .iter(world)
+            .next()
+            .is_none()
+        {
+            world
+                .entity_mut(runtime)
+                .insert(model::OverlayCursor::default());
+        }
     }
 }

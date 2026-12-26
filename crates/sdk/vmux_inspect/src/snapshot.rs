@@ -234,7 +234,9 @@ fn prepare_diffs(world: &mut World) {
 
 fn finish(world: &mut World) {
     if !world
-        .get_resource::<InspectWatchers>()
+        .query::<&InspectWatchers>()
+        .iter(world)
+        .next()
         .is_some_and(|watchers| watchers.count > 0)
     {
         return;

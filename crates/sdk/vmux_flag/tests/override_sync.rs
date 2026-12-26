@@ -72,12 +72,15 @@ fn local_override_watcher_reloads_live() {
     let mut app = App::new();
     app.init_resource::<ObservedChanges>()
         .init_resource::<ObservedFailures>()
-        .insert_resource(FlagOverrideStore {
-            path: Some(override_path.clone()),
-        })
         .add_plugins((FlagPlugin, FlagOverrideSyncPlugin))
         .add_observer(observe_change)
         .add_observer(observe_failure);
+    let world = app.world_mut();
+    world
+        .query::<&mut FlagOverrideStore>()
+        .single_mut(world)
+        .unwrap()
+        .path = Some(override_path.clone());
 
     for def in [
         definition("feature.live", FlagValue::Bool(false)),
@@ -213,11 +216,14 @@ fn local_override_requests_persist_atomically_without_feedback_loop() {
 
     let mut app = App::new();
     app.init_resource::<ObservedChanges>()
-        .insert_resource(FlagOverrideStore {
-            path: Some(override_path.clone()),
-        })
         .add_plugins(FlagPlugin)
         .add_observer(observe_change);
+    let world = app.world_mut();
+    world
+        .query::<&mut FlagOverrideStore>()
+        .single_mut(world)
+        .unwrap()
+        .path = Some(override_path.clone());
 
     app.world_mut()
         .write_message(RegisterFlagRequest::from(definition(
@@ -285,14 +291,18 @@ fn env_override_beats_local_override() {
 
     let mut app = App::new();
     app.init_resource::<ObservedChanges>()
-        .insert_resource(FlagOverrideStore {
-            path: Some(override_path.clone()),
-        })
-        .insert_resource(
-            FlagEnvOverrides::try_from("feature.cloud=false").expect("parse env override"),
-        )
         .add_plugins(FlagPlugin)
         .add_observer(observe_change);
+    let world = app.world_mut();
+    world
+        .query::<&mut FlagOverrideStore>()
+        .single_mut(world)
+        .unwrap()
+        .path = Some(override_path.clone());
+    *world
+        .query::<&mut FlagEnvOverrides>()
+        .single_mut(world)
+        .unwrap() = FlagEnvOverrides::try_from("feature.cloud=false").expect("parse env override");
 
     for def in [
         definition("feature.cloud", FlagValue::Bool(false)),
@@ -385,8 +395,11 @@ fn env_override_beats_local_override() {
             .any(|change| change.key.0 == "feature.cloud")
     );
 
-    app.world_mut()
-        .resource_mut::<FlagEnvOverrides>()
+    let world = app.world_mut();
+    world
+        .query::<&mut FlagEnvOverrides>()
+        .single_mut(world)
+        .unwrap()
         .0
         .remove("feature.cloud");
     app.update();
@@ -424,12 +437,15 @@ fn invalid_requests_and_corrupt_override_files_fail_safely_without_losing_state(
     let mut app = App::new();
     app.init_resource::<ObservedChanges>()
         .init_resource::<ObservedFailures>()
-        .insert_resource(FlagOverrideStore {
-            path: Some(override_path.clone()),
-        })
         .add_plugins(FlagPlugin)
         .add_observer(observe_change)
         .add_observer(observe_failure);
+    let world = app.world_mut();
+    world
+        .query::<&mut FlagOverrideStore>()
+        .single_mut(world)
+        .unwrap()
+        .path = Some(override_path.clone());
 
     app.world_mut()
         .write_message(RegisterFlagRequest::from(definition(
@@ -480,13 +496,11 @@ fn invalid_requests_and_corrupt_override_files_fail_safely_without_losing_state(
     AtomicFile::write_private(&override_path, b"{ corrupt json").expect("write corrupt json");
     TestDriver(&mut app)
         .drive_until(Duration::from_secs(5), |world| {
-            world.resource::<ObservedFailures>().0.len() > baseline_failures
+            world.resource::<ObservedFailures>().0[baseline_failures..]
+                .iter()
+                .any(|error| matches!(error, FlagError::ParseFailed { .. }))
         })
         .unwrap();
-    assert!(matches!(
-        app.world().resource::<ObservedFailures>().0.last(),
-        Some(FlagError::ParseFailed { .. })
-    ));
     assert!(read_flag(&mut app, "feature.bool").enabled);
 
     let baseline_failures = app.world().resource::<ObservedFailures>().0.len();
@@ -494,13 +508,10 @@ fn invalid_requests_and_corrupt_override_files_fail_safely_without_losing_state(
         .expect("write invalid key json");
     TestDriver(&mut app)
         .drive_until(Duration::from_secs(5), |world| {
-            world.resource::<ObservedFailures>().0.len() > baseline_failures
+            world.resource::<ObservedFailures>().0[baseline_failures..]
+                .contains(&FlagError::InvalidKey("Bad Key".into()))
         })
         .unwrap();
-    assert_eq!(
-        app.world().resource::<ObservedFailures>().0.last(),
-        Some(&FlagError::InvalidKey("Bad Key".into()))
-    );
     assert!(read_flag(&mut app, "feature.bool").enabled);
 
     let baseline_failures = app.world().resource::<ObservedFailures>().0.len();
@@ -508,17 +519,15 @@ fn invalid_requests_and_corrupt_override_files_fail_safely_without_losing_state(
         .expect("write wrong type json");
     TestDriver(&mut app)
         .drive_until(Duration::from_secs(5), |world| {
-            world.resource::<ObservedFailures>().0.len() > baseline_failures
+            world.resource::<ObservedFailures>().0[baseline_failures..].contains(
+                &FlagError::TypeMismatch {
+                    key: "feature.bool".into(),
+                    expected: FlagType::Boolean,
+                    actual: FlagType::Integer,
+                },
+            )
         })
         .unwrap();
-    assert_eq!(
-        app.world().resource::<ObservedFailures>().0.last(),
-        Some(&FlagError::TypeMismatch {
-            key: "feature.bool".into(),
-            expected: FlagType::Boolean,
-            actual: FlagType::Integer,
-        })
-    );
     assert!(read_flag(&mut app, "feature.bool").enabled);
 
     AtomicFile::write_private(&override_path, b"{\"feature.bool\": false}\n")

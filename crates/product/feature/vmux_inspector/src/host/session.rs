@@ -135,10 +135,12 @@ impl InspectorSessions<'_, '_> {
 
 fn on_add(
     event: On<Add<InspectorSession>>,
-    mut watchers: ResMut<InspectWatchers>,
+    mut watchers: Query<&mut InspectWatchers>,
     mut sessions: Query<(&mut InspectorSession, Option<&PageMetadata>)>,
 ) {
-    watchers.count = watchers.count.saturating_add(1);
+    if let Ok(mut watchers) = watchers.single_mut() {
+        watchers.count = watchers.count.saturating_add(1);
+    }
     if let Ok((mut session, metadata)) = sessions.get_mut(event.event_target()) {
         if let Some(metadata) = metadata {
             session.view = DebugRoute::from_url(&metadata.url).view;
@@ -147,8 +149,10 @@ fn on_add(
     }
 }
 
-fn on_remove(_event: On<Remove<InspectorSession>>, mut watchers: ResMut<InspectWatchers>) {
-    watchers.count = watchers.count.saturating_sub(1);
+fn on_remove(_event: On<Remove<InspectorSession>>, mut watchers: Query<&mut InspectWatchers>) {
+    if let Ok(mut watchers) = watchers.single_mut() {
+        watchers.count = watchers.count.saturating_sub(1);
+    }
 }
 
 fn on_select_view(

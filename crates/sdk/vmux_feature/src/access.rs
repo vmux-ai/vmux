@@ -23,7 +23,7 @@ impl Plugin for AdministrationAccessPlugin {
 pub(crate) struct Access<'w, 's> {
     sources: Query<'w, 's, &'static CredentialSource>,
     credentials: Query<'w, 's, (&'static Credential, &'static Revision)>,
-    now: Res<'w, Now>,
+    now: Query<'w, 's, &'static Now>,
 }
 
 impl Access<'_, '_> {
@@ -32,6 +32,7 @@ impl Access<'_, '_> {
         provider: Entity,
         endpoint: &Endpoint,
     ) -> Result<Option<&Credential>, String> {
+        let now = self.now.single().map_or(0, |now| now.0);
         let source = self.sources.get(provider).ok();
         match (source, endpoint.source) {
             (None, None) => Ok(None),
@@ -42,7 +43,7 @@ impl Access<'_, '_> {
                     .map_err(|_| "features-authorization-unavailable")?;
                 if current.0 != revision
                     || credential.as_ref().environment != endpoint.environment
-                    || credential.as_ref().expires_at <= self.now.0
+                    || credential.as_ref().expires_at <= now
                 {
                     return Err("features-authorization-unavailable".into());
                 }
@@ -70,15 +71,16 @@ impl Access<'_, '_> {
 fn bind(
     endpoints: Query<(Entity, &Endpoint, Option<&CredentialSource>)>,
     credentials: Query<(&Credential, &Revision)>,
-    now: Res<Now>,
+    now: Query<&Now>,
     mut commands: Commands,
 ) {
+    let now = now.single().map_or(0, |now| now.0);
     for (provider, endpoint, source) in &endpoints {
         let mut current = None;
         if let Some(source) = source
             && let Ok((credential, revision)) = credentials.get(source.0)
             && credential.as_ref().environment == endpoint.environment
-            && credential.as_ref().expires_at > now.0
+            && credential.as_ref().expires_at > now
         {
             current = Some((source.0, revision.0));
         }
