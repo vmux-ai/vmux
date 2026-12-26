@@ -48,26 +48,19 @@ import { VmuxProvider, useSendUiEvent, useUiState } from "@vmux/sdk/react";
 
 const CounterUiState = defineUiState({
   id: "counter_ui_state@1",
-  initial: { count: 0, locked: false },
+  initial: { count: 0 },
 });
 const IncrementCounter = defineUiEvent({ id: "increment_counter@1" });
-const ToggleLock = defineUiEvent({ id: "toggle_lock@1" });
 const client = createVmuxClient({ baseUrl: "http://127.0.0.1:3030" });
 
 function CounterView() {
   const state = useUiState(CounterUiState);
   const increment = useSendUiEvent(IncrementCounter);
-  const toggleLock = useSendUiEvent(ToggleLock);
 
   return (
     <div>
       <p>Count: {state.count}</p>
-      <button disabled={state.locked} onClick={() => increment({ delta: 1 })}>
-        +1
-      </button>
-      <button onClick={() => toggleLock({})}>
-        {state.locked ? "Unlock" : "Lock"}
-      </button>
+      <button onClick={() => increment({ delta: 1 })}>+1</button>
     </div>
   );
 }

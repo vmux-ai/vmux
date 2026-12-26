@@ -50,11 +50,11 @@ Write the spec directly in the Linear issue using the template below.
 
 ```mermaid
 flowchart LR
-  A["vmux_foo (sdk)"] --> B["vmux_bar (sdk)"]
-  C["vmux_baz (product)"] --> A
+  A["vmux_foo"] --> B["vmux_bar"]
+  C["vmux_baz"] --> A
 ```
 
-* Placement (`crates/sdk/`, `crates/product/feature/`, `crates/product/app/`), 2-word crate names, 0 cycles, 0 `sdk -> product` edges, 0 sibling feature edges, filename modules only (`src/vmux.ron` if feature), memory/platform budgets if any.
+* Placement (`crates/sdk/`, `crates/product/feature/`, `crates/product/app/`), 2-word crate names (do not repeat `(sdk)`/`(product)` on Mermaid node labels), 0 cycles, 0 `sdk -> product` edges, 0 sibling feature edges, filename modules only (`src/vmux.ron` if feature), memory/platform budgets if any.
 
 ## 2. Plugins & Schedule
 

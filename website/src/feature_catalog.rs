@@ -478,6 +478,7 @@ mod tests {
             "vmux_account",
             "vmux_bookmark",
             "vmux_cli",
+            "vmux_explorer",
             "vmux_feature",
             "vmux_flag",
             "vmux_git",
