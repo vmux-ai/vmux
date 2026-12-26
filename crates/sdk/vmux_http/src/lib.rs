@@ -218,7 +218,7 @@ fn clear_server_state(mut world: DeferredWorld, context: HookContext) {
 }
 
 fn start_servers(
-    mut pending: Query<
+    mut pending: Populated<
         (Entity, &mut HttpServer),
         (Without<ServerRuntime>, Without<HttpServerError>),
     >,
@@ -232,7 +232,7 @@ fn start_servers(
     }
 }
 
-fn reap_responded(requests: Query<(Entity, &HttpResponder)>, mut commands: Commands) {
+fn reap_responded(requests: Populated<(Entity, &HttpResponder)>, mut commands: Commands) {
     for (entity, responder) in &requests {
         if responder
             .tx
@@ -282,7 +282,7 @@ fn begin_shutdown(
 }
 
 fn sync_shutdown_barriers(
-    servers: Query<(Entity, &ServerRuntime), With<ShutdownBarrier>>,
+    servers: Populated<(Entity, &ServerRuntime), With<ShutdownBarrier>>,
     requests: Query<(&ChildOf, &HttpResponder), With<HttpCall>>,
     mut commands: Commands,
 ) {

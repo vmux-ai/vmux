@@ -58,6 +58,12 @@ Use caveman mode: terse, direct, no filler. Execute first, then report.
 - Omit redundant `*Marker` and `*Flag` suffixes on `Component` types (use plain nouns/adjectives like `Focused`, `Loading`); reserve `*State` for explicit state-machine enums (enforced shrink-only by `component_naming`).
 - Name completion components `*Outcome` (or past participles) rather than `*Result` to avoid `std::result::Result` collisions (enforced shrink-only by `component_naming`).
 - Reserve `*Request` for `Message` and `EntityEvent` intent; name entity-resident pending work as state nouns such as `Pending*` (enforced shrink-only by `component_naming`).
+- Adopt Bevy 0.20 ECS idioms over manual boilerplate:
+  - Prefer `PopulatedMessageReader<M>`, `Populated<D, F>`, `Single<D, F>`, and `If<P>` over empty-reader, empty-query, `query.single()`, or `Option<Res<T>>`/`Option<NonSend<T>>` early-return guards whenever the entire system should skip; keep unconditional parameters when the system has work on empty ticks.
+  - Return `bevy_ecs::error::Result` (`EcsResult`) from fallible systems/observers with `ContextExt` and `Severity`, routed through the centralized `ErrorHandlerPlugin` / `FallbackErrorHandler` instead of swallowing errors.
+  - Use `Disabled` with `Allow<Disabled>` (or `Has<Disabled>`) for non-destructive inactive/archived entities excluded from normal queries by default.
+  - Prefer declarative `Spawn`, `SpawnIter`, `SpawnRelated`, `SpawnWith`, `children![...]`, `related![...]`, and `Template` / `FromTemplate` / `template!` over imperative `.with_children` loops.
+  - Use `NameOrEntity` for entity display labels, `EventPattern` / `ObserverSystemExt` for filtered/scoped observers, `Discard` for pre-removal/replacement lifecycle observers, and `ContiguousRef` / `ContiguousMut` for contiguous change-detected slice access.
 - Chain consecutive `App` builder calls. Keep `world()`, `world_mut()`, `update()`, and conditional mutations separate.
 - Never use `UpdateMode::Continuous`. Use reactive modes and route missing wakes through `EventLoopProxy::send_event(WinitUserEvent::WakeUp)`; preserve CEF wake throttling.
 

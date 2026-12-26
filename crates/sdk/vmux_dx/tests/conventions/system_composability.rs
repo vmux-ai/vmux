@@ -545,11 +545,14 @@ fn type_has_bevy_system_param(ty: &Type) -> bool {
                 segment.ident.to_string().as_str(),
                 "Query"
                     | "Single"
+                    | "Populated"
                     | "Commands"
                     | "Res"
                     | "ResMut"
                     | "MessageReader"
+                    | "PopulatedMessageReader"
                     | "MessageWriter"
+                    | "MessageMutator"
                     | "EventReader"
                     | "EventWriter"
                     | "Local"
@@ -565,7 +568,7 @@ fn type_has_bevy_system_param(ty: &Type) -> bool {
             }
             if matches!(
                 segment.ident.to_string().as_str(),
-                "Option" | "ParamSet" | "If" | "Populated" | "StaticSystemParam"
+                "Option" | "ParamSet" | "If" | "StaticSystemParam"
             ) && let PathArguments::AngleBracketed(args) = &segment.arguments
             {
                 return args.args.iter().any(|arg| match arg {
@@ -588,7 +591,10 @@ fn count_message_readers(ty: &Type) -> usize {
             let Some(segment) = type_path.path.segments.last() else {
                 return 0;
             };
-            if segment.ident == "MessageReader" {
+            if matches!(
+                segment.ident.to_string().as_str(),
+                "MessageReader" | "PopulatedMessageReader"
+            ) {
                 return 1;
             }
             if matches!(

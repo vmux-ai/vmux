@@ -86,7 +86,7 @@ impl From<&McpRegisterRequest> for McpServerSpec {
 
 fn register(
     trigger: On<UiEvent<McpRegisterRequest>>,
-    mut registries: Query<(Entity, &ToolStore, &mut OperationRequestSequence), With<ToolRegistry>>,
+    mut registries: Single<(Entity, &ToolStore, &mut OperationRequestSequence), With<ToolRegistry>>,
     mut states: Query<&mut ToolPageState>,
     metadata: Query<&PageMetadata>,
     mut commands: Commands,
@@ -98,9 +98,7 @@ fn register(
     let Some(route) = crate::route::ToolRoute::parse(&metadata.url) else {
         return;
     };
-    let Ok((registry, store, mut sequence)) = registries.single_mut() else {
-        return;
-    };
+    let (registry, store, ref mut sequence) = *registries;
     let payload = &trigger.event().payload;
     let operation_id = sequence.0;
     sequence.0 = sequence.0.wrapping_add(1);
@@ -163,7 +161,7 @@ fn register(
 
 fn forget_config(
     trigger: On<UiEvent<ToolForgetRequest>>,
-    registries: Query<&ToolStore, With<ToolRegistry>>,
+    store: Single<&ToolStore, With<ToolRegistry>>,
     metadata: Query<&PageMetadata>,
     mut commands: Commands,
 ) {
@@ -177,9 +175,6 @@ fn forget_config(
     if crate::route::ToolRoute::parse(&metadata.url).is_none() {
         return;
     }
-    let Ok(store) = registries.single() else {
-        return;
-    };
     commands.spawn(McpDeleteEntry {
         path: store.paths.config_dir().join("mcp.ron"),
         id: payload.id.clone(),
@@ -189,7 +184,7 @@ fn forget_config(
 }
 
 fn drain_mutations(
-    mutations: Query<(Entity, Option<&McpPageMutation>, &McpMutationOutcome)>,
+    mutations: Populated<(Entity, Option<&McpPageMutation>, &McpMutationOutcome)>,
     mut registry: Query<(Entity, &ToolStore, &mut ToolRegistry)>,
     mut states: Query<&mut ToolPageState>,
     wake: Option<Res<vmux_ecs::JobWake>>,

@@ -304,7 +304,7 @@ fn progress(mut downloads: Query<(&Source, &Downloading, &mut Progress)>) {
 }
 
 fn retry(
-    mut requests: MessageReader<Retry>,
+    mut requests: PopulatedMessageReader<Retry>,
     activations: Query<&Activating>,
     failed: Query<(), With<activation::RestoreFailed>>,
     cleanup: Query<(Entity, &CleanupFor, &TemporaryDirectory), With<CleanupFailed>>,
@@ -333,7 +333,7 @@ fn retry(
 }
 
 fn drain(
-    requests: Query<
+    requests: Populated<
         '_,
         '_,
         (
@@ -422,7 +422,7 @@ fn drain(
 }
 
 fn closed(
-    cleanup: Query<
+    cleanup: Populated<
         '_,
         '_,
         (
@@ -491,11 +491,9 @@ fn wake(
     progress: Query<'_, '_, Entity, Or<(Changed<Progress>, Added<TemporaryDirectory>)>>,
     cleanup: Query<'_, '_, Entity, Or<(Added<CleanupFor>, Changed<CleanupFailed>)>>,
     complete: Query<'_, '_, Entity, Or<(Added<Completed>, Added<Released>)>>,
-    wake: Option<Res<vmux_ecs::JobWake>>,
+    If(wake): If<Res<vmux_ecs::JobWake>>,
 ) {
-    if (!progress.is_empty() || !cleanup.is_empty() || !complete.is_empty())
-        && let Some(wake) = wake
-    {
+    if !progress.is_empty() || !cleanup.is_empty() || !complete.is_empty() {
         wake.0.wake_by_ref();
     }
 }

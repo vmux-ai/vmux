@@ -106,7 +106,7 @@ fn close(
 }
 
 fn cleanup(
-    documents: Query<
+    documents: Populated<
         (
             Entity,
             &DocumentPath,
@@ -281,7 +281,7 @@ impl PendingDocuments<'_> {
 }
 
 fn open(
-    requests: Query<(Entity, &OpenDocument, Option<&DocumentBinding>)>,
+    requests: Populated<(Entity, &OpenDocument, Option<&DocumentBinding>)>,
     servers: Query<
         (
             Option<&Transport>,
@@ -350,7 +350,7 @@ fn open(
 }
 
 fn change(
-    mut requests: MessageReader<ChangeDocument>,
+    mut requests: PopulatedMessageReader<ChangeDocument>,
     bindings: Query<&DocumentBinding>,
     mut documents: Query<
         (

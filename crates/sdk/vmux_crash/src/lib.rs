@@ -106,12 +106,9 @@ impl Plugin for CrashPlugin {
 }
 
 fn schedule_startup_scan(
-    configs: Query<&CrashConfig>,
+    config: Single<&CrashConfig>,
     mut requests: MessageWriter<ScanCrashReportsRequest>,
 ) {
-    let Ok(config) = configs.single() else {
-        return;
-    };
     if config.consent == CrashConsent::Disabled || config.report_dir.as_os_str().is_empty() {
         return;
     }
@@ -119,13 +116,10 @@ fn schedule_startup_scan(
 }
 
 fn record_breadcrumb(
-    mut requests: MessageReader<RecordBreadcrumbRequest>,
-    mut rings: Query<&mut BreadcrumbRing>,
+    mut requests: PopulatedMessageReader<RecordBreadcrumbRequest>,
+    mut ring: Single<&mut BreadcrumbRing>,
     clock: Res<Clock>,
 ) {
-    let Ok(mut ring) = rings.single_mut() else {
-        return;
-    };
     let timestamp_unix_secs = u64::try_from(clock.unix_millis().max(0)).unwrap_or(0) / 1_000;
     for request in requests.read() {
         if ring.max_entries == 0 {
@@ -144,17 +138,14 @@ fn record_breadcrumb(
 }
 
 fn dispatch_write(
-    mut requests: MessageReader<WriteCrashReportRequest>,
-    configs: Query<&CrashConfig>,
+    mut requests: PopulatedMessageReader<WriteCrashReportRequest>,
+    config: Single<&CrashConfig>,
     formats: Query<&CrashReportFormat>,
     rings: Query<&BreadcrumbRing>,
     clock: Res<Clock>,
     mut sequence: ResMut<CrashReportSequence>,
     mut commands: Commands,
 ) {
-    let Ok(config) = configs.single() else {
-        return;
-    };
     let format = formats.single().copied().unwrap_or_default();
     let ring = rings.single().ok();
     let now_secs = u64::try_from(clock.unix_millis().max(0)).unwrap_or(0) / 1_000;
@@ -202,18 +193,12 @@ fn dispatch_write(
 }
 
 fn dispatch_scan(
-    mut requests: MessageReader<ScanCrashReportsRequest>,
-    configs: Query<&CrashConfig>,
+    mut requests: PopulatedMessageReader<ScanCrashReportsRequest>,
+    config: Single<&CrashConfig>,
     mut commands: Commands,
 ) {
-    let Ok(config) = configs.single() else {
-        return;
-    };
-    let mut requested = false;
-    for _ in requests.read() {
-        requested = true;
-    }
-    if !requested || config.report_dir.as_os_str().is_empty() {
+    requests.clear();
+    if config.report_dir.as_os_str().is_empty() {
         return;
     }
     commands.spawn((
@@ -227,18 +212,12 @@ fn dispatch_scan(
 }
 
 fn dispatch_purge(
-    mut requests: MessageReader<PurgeCrashReportsRequest>,
-    configs: Query<&CrashConfig>,
+    mut requests: PopulatedMessageReader<PurgeCrashReportsRequest>,
+    config: Single<&CrashConfig>,
     mut commands: Commands,
 ) {
-    let Ok(config) = configs.single() else {
-        return;
-    };
-    let mut requested = false;
-    for _ in requests.read() {
-        requested = true;
-    }
-    if !requested || config.report_dir.as_os_str().is_empty() {
+    requests.clear();
+    if config.report_dir.as_os_str().is_empty() {
         return;
     }
     commands.spawn((
@@ -251,7 +230,7 @@ fn dispatch_purge(
 }
 
 fn apply_write(
-    results: Query<
+    results: Populated<
         (
             Entity,
             Option<&WriteReportOutcome>,
@@ -295,7 +274,7 @@ fn apply_write(
 }
 
 fn apply_scan(
-    results: Query<
+    results: Populated<
         (
             Entity,
             Option<&ScanReportsOutcome>,
@@ -339,7 +318,7 @@ fn apply_scan(
 }
 
 fn apply_purge(
-    results: Query<
+    results: Populated<
         (
             Entity,
             Option<&PurgeReportsOutcome>,

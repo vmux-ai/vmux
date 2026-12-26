@@ -120,7 +120,7 @@ struct RequestTask {
 }
 
 fn list(
-    mut requests: MessageReader<ToolQueryMessage<AgentConnectorTools>>,
+    mut requests: PopulatedMessageReader<ToolQueryMessage<AgentConnectorTools>>,
     contexts: Query<(&ProcessId, &ConnectorAccess)>,
     credentials: Query<&McpCredentials>,
     proxy: Option<Res<bevy::winit::EventLoopProxyWrapper>>,
@@ -187,7 +187,7 @@ fn list(
 }
 
 fn invoke(
-    mut requests: MessageReader<ToolQueryMessage<AgentConnectorCall>>,
+    mut requests: PopulatedMessageReader<ToolQueryMessage<AgentConnectorCall>>,
     contexts: Query<(&ProcessId, &ConnectorAccess)>,
     credentials: Query<&McpCredentials>,
     proxy: Option<Res<bevy::winit::EventLoopProxyWrapper>>,
@@ -257,7 +257,7 @@ fn invoke(
 }
 
 fn finish(
-    mut tasks: Query<(Entity, &mut RequestTask)>,
+    mut tasks: Populated<(Entity, &mut RequestTask)>,
     mut replies: MessageWriter<ServiceRequest>,
     wake: Option<Res<JobWake>>,
     mut commands: Commands,

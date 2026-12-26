@@ -239,13 +239,10 @@ fn sync_page_subscriptions(
 }
 
 fn sync_retry_deadline(
-    watch: Option<NonSendMut<GitWatch>>,
+    If(mut watch): If<NonSendMut<GitWatch>>,
     deadlines: Query<Entity, With<SubscriptionDeadline>>,
     mut commands: Commands,
 ) {
-    let Some(mut watch) = watch else {
-        return;
-    };
     if !watch.dirty_retry_deadline {
         return;
     }
@@ -325,7 +322,7 @@ fn reconcile_targets(
 
 fn drain(
     watch: Option<NonSendMut<GitWatch>>,
-    mut batches: MessageReader<FileWatchBatch>,
+    mut batches: PopulatedMessageReader<FileWatchBatch>,
     registrations: Query<(), With<TargetRegistration>>,
     mut repo_info: Single<&mut RepoInfoCache>,
     #[cfg(feature = "ui")] mut refreshes: GitWatchRefreshes,
@@ -418,7 +415,7 @@ fn drain(
 }
 
 fn start_relevance_tasks(
-    pending: Query<(Entity, &PendingGitWatchRelevance), Without<GitWatchRelevanceTask>>,
+    pending: Populated<(Entity, &PendingGitWatchRelevance), Without<GitWatchRelevanceTask>>,
     runtime: Res<GitRuntime>,
     wake: Option<Res<vmux_ecs::JobWake>>,
     mut commands: Commands,
@@ -441,15 +438,12 @@ fn start_relevance_tasks(
 }
 
 fn poll_relevance_tasks(
-    mut tasks: Query<(Entity, &mut GitWatchRelevanceTask)>,
-    watch: Option<NonSend<GitWatch>>,
+    mut tasks: Populated<(Entity, &mut GitWatchRelevanceTask)>,
+    If(watch): If<NonSend<GitWatch>>,
     mut repo_info: Single<&mut RepoInfoCache>,
     #[cfg(feature = "ui")] mut refreshes: GitWatchRefreshes,
     mut commands: Commands,
 ) {
-    let Some(watch) = watch else {
-        return;
-    };
     for (task_entity, mut task) in &mut tasks {
         let Some(output) = task.task.poll() else {
             continue;

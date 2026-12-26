@@ -74,8 +74,8 @@ impl Inventory {
                     prefix,
                     "bevy_app" | "bevy_app::prelude" | "bevy::app" | "bevy::prelude"
                 ),
-                "Query" | "Single" | "Res" | "ResMut" | "NonSend" | "NonSendMut" | "ParamSet"
-                | "SystemParam" | "SystemState" | "Command" => {
+                "Query" | "Single" | "Populated" | "If" | "Res" | "ResMut" | "NonSend"
+                | "NonSendMut" | "ParamSet" | "SystemParam" | "SystemState" | "Command" => {
                     matches!(
                         prefix,
                         "bevy_ecs::system"
@@ -201,20 +201,34 @@ impl Inventory {
                         | "bevy::ecs::prelude"
                         | "bevy::prelude"
                 ),
-                "MessageReader" | "MessageWriter" | "MessageMutator" => matches!(
-                    prefix,
-                    "bevy_ecs::message"
-                        | "bevy_ecs::prelude"
-                        | "bevy::ecs::message"
-                        | "bevy::ecs::prelude"
-                        | "bevy::prelude"
-                ),
-                "With" | "Without" | "Added" | "Changed" | "Or" | "Has" | "QueryData"
+                "MessageReader" | "PopulatedMessageReader" | "MessageWriter" | "MessageMutator" => {
+                    matches!(
+                        prefix,
+                        "bevy_ecs::message"
+                            | "bevy_ecs::prelude"
+                            | "bevy::ecs::message"
+                            | "bevy::ecs::prelude"
+                            | "bevy::prelude"
+                    )
+                }
+                "With" | "Without" | "Added" | "Changed" | "Allow" | "Or" | "Has" | "QueryData"
                 | "QueryFilter" => matches!(
                     prefix,
                     "bevy_ecs::query"
                         | "bevy_ecs::prelude"
                         | "bevy::ecs::query"
+                        | "bevy::ecs::prelude"
+                        | "bevy::prelude"
+                ),
+                "Disabled" => matches!(
+                    prefix,
+                    "bevy_ecs::entity_disabling" | "bevy::ecs::entity_disabling"
+                ),
+                "Discard" => matches!(
+                    prefix,
+                    "bevy_ecs::lifecycle"
+                        | "bevy_ecs::prelude"
+                        | "bevy::ecs::lifecycle"
                         | "bevy::ecs::prelude"
                         | "bevy::prelude"
                 ),
@@ -234,7 +248,7 @@ impl Inventory {
                         | "bevy::ecs::prelude"
                         | "bevy::prelude"
                 ),
-                "Name" => matches!(
+                "Name" | "NameOrEntity" => matches!(
                     prefix,
                     "bevy_ecs::name"
                         | "bevy_ecs::prelude"
@@ -258,7 +272,7 @@ impl Inventory {
                         | "bevy::reflect::prelude"
                         | "bevy::prelude"
                 ),
-                "Ref" | "Mut" => matches!(
+                "Ref" | "Mut" | "ContiguousRef" | "ContiguousMut" => matches!(
                     prefix,
                     "bevy_ecs::change_detection"
                         | "bevy_ecs::prelude"
@@ -350,6 +364,8 @@ impl Inventory {
                 | "PluginGroup"
                 | "Query"
                 | "Single"
+                | "Populated"
+                | "If"
                 | "Res"
                 | "ResMut"
                 | "NonSend"
@@ -402,22 +418,29 @@ impl Inventory {
                 | "load_on_default_event"
                 | "On"
                 | "MessageReader"
+                | "PopulatedMessageReader"
                 | "MessageWriter"
                 | "MessageMutator"
                 | "With"
                 | "Without"
                 | "Added"
                 | "Changed"
+                | "Allow"
                 | "Or"
                 | "Has"
                 | "QueryData"
                 | "QueryFilter"
+                | "Disabled"
+                | "Discard"
                 | "Entity"
                 | "ChildOf"
                 | "Children"
                 | "Name"
+                | "NameOrEntity"
                 | "Transform"
                 | "Reflect"
+                | "ContiguousRef"
+                | "ContiguousMut"
                 | "Ref"
                 | "Mut"
                 | "Option"

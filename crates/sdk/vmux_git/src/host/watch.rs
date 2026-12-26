@@ -85,13 +85,10 @@ fn spawn_repo_info_cache(proxy: Option<Res<vmux_ecs::JobWake>>, mut commands: Co
 }
 
 fn sync_wake(
-    wake: Option<Res<vmux_ecs::JobWake>>,
+    If(wake): If<Res<vmux_ecs::JobWake>>,
     mut watch: Option<NonSendMut<GitWatch>>,
     mut caches: Query<&mut RepoInfoCache>,
 ) {
-    let Some(wake) = wake else {
-        return;
-    };
     let watch_missing = watch.as_ref().is_some_and(|watch| watch.wake.is_none());
     let cache_missing = caches.iter().any(|cache| cache.wake.is_none());
     if !wake.is_changed() && !watch_missing && !cache_missing {

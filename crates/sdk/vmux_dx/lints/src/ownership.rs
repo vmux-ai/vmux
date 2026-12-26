@@ -482,7 +482,8 @@ impl<'tcx> Ownership<'tcx> {
                             }
                         }
                         "Res" | "ResMut" | "NonSend" | "NonSendMut" | "MessageReader"
-                        | "MessageWriter" | "MessageMutator" | "RemovedComponents" => {
+                        | "PopulatedMessageReader" | "MessageWriter" | "MessageMutator"
+                        | "RemovedComponents" => {
                             if let Some(data) = arguments.types().next() {
                                 self.root(cx, data);
                             }
@@ -493,7 +494,12 @@ impl<'tcx> Ownership<'tcx> {
                                     && cx.tcx.crate_name(event.did().krate).as_str() == "bevy_ecs"
                                     && matches!(
                                         cx.tcx.item_name(event.did()).as_str(),
-                                        "Add" | "Insert" | "Remove" | "Replace" | "Despawn"
+                                        "Add"
+                                            | "Insert"
+                                            | "Remove"
+                                            | "Replace"
+                                            | "Discard"
+                                            | "Despawn"
                                     )
                                 {
                                     for inner in event_args.types() {
@@ -510,7 +516,7 @@ impl<'tcx> Ownership<'tcx> {
                                 }
                             }
                         }
-                        "ParamSet" => {
+                        "ParamSet" | "If" => {
                             for data in arguments.types() {
                                 self.parameter(cx, data, function, visiting);
                             }
@@ -555,7 +561,12 @@ impl<'tcx> Ownership<'tcx> {
             TyKind::Adt(owner, arguments) => {
                 let package = cx.tcx.crate_name(owner.did().krate);
                 let name = cx.tcx.item_name(owner.did());
-                if package.as_str() == "bevy_ecs" && matches!(name.as_str(), "Ref" | "Mut") {
+                if package.as_str() == "bevy_ecs"
+                    && matches!(
+                        name.as_str(),
+                        "Ref" | "Mut" | "ContiguousRef" | "ContiguousMut"
+                    )
+                {
                     if let Some(value) = arguments.types().next() {
                         self.root(cx, value);
                     }
@@ -593,7 +604,7 @@ impl<'tcx> Ownership<'tcx> {
                 let name = cx.tcx.item_name(owner.did());
                 if package.as_str() == "bevy_ecs" {
                     match name.as_str() {
-                        "With" | "Without" | "Added" | "Changed" => {
+                        "With" | "Without" | "Added" | "Changed" | "Allow" => {
                             if let Some(value) = arguments.types().next() {
                                 self.marker_filter(value);
                             }

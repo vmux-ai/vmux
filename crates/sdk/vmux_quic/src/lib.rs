@@ -210,7 +210,7 @@ fn clear_server_state(mut world: DeferredWorld, context: HookContext) {
 }
 
 fn start_servers(
-    mut pending: Query<
+    mut pending: Populated<
         (Entity, &mut QuicServer, Option<&RateLimiter<IpAddr>>),
         (Without<ServerRuntime>, Without<QuicServerError>),
     >,

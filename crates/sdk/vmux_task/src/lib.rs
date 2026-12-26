@@ -312,12 +312,9 @@ impl<T: Send + Sync + 'static> Command for Discard<T> {
 }
 
 fn bind_waker<T: Send + Sync + 'static>(
-    wake: Option<Res<TaskWake>>,
-    mut wakers: Query<&mut TaskWaker, With<AsyncTask<T>>>,
+    If(wake): If<Res<TaskWake>>,
+    mut wakers: Populated<&mut TaskWaker, With<AsyncTask<T>>>,
 ) {
-    let Some(wake) = wake else {
-        return;
-    };
     for mut waker in &mut wakers {
         if waker.0.is_none() {
             let bound = wake.0.clone();
@@ -328,7 +325,7 @@ fn bind_waker<T: Send + Sync + 'static>(
 }
 
 fn collect<T: Send + Sync + 'static>(
-    mut tasks: Query<(Entity, &mut AsyncTask<T>)>,
+    mut tasks: Populated<(Entity, &mut AsyncTask<T>)>,
     tokens: Query<&TaskToken>,
     wakers: Query<&TaskWaker>,
     mut commands: Commands,
@@ -375,7 +372,7 @@ fn collect<T: Send + Sync + 'static>(
 }
 
 fn discard<T: Send + Sync + 'static>(
-    results: Query<(Entity, &TaskOutcome<T>)>,
+    results: Populated<(Entity, &TaskOutcome<T>)>,
     tokens: Query<&TaskToken>,
     mut commands: Commands,
 ) {

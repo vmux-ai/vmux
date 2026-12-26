@@ -139,7 +139,7 @@ fn cancel(
 }
 
 fn start(
-    pending: Query<
+    pending: Populated<
         (Entity, &ToolOperationContext, &OperationState),
         (With<PendingToolOperation>, Without<ToolOperationFinished>),
     >,
@@ -192,7 +192,7 @@ fn start(
 }
 
 fn refuse_unsupported<R: Clone + Send + Sync + 'static>(
-    operations: Query<
+    operations: Populated<
         (
             Entity,
             &ToolOperationSpec<R>,
@@ -229,7 +229,7 @@ fn refuse_unsupported<R: Clone + Send + Sync + 'static>(
 }
 
 fn drain_succeeded(
-    operations: Query<
+    operations: Populated<
         (
             Entity,
             &ToolOperationContext,
@@ -238,15 +238,13 @@ fn drain_succeeded(
         ),
         With<ToolOperationFinished>,
     >,
-    mut registry: Query<(Entity, &ToolStore, &mut ToolRegistry)>,
+    mut registry: Single<(Entity, &ToolStore, &mut ToolRegistry)>,
     mut states: Query<&mut ToolPageState>,
     mut changed: MessageWriter<ToolInventoryChanged>,
     wake: Option<Res<vmux_ecs::JobWake>>,
     mut commands: Commands,
 ) {
-    let Ok((registry, store, mut state)) = registry.single_mut() else {
-        return;
-    };
+    let (registry, store, ref mut state) = *registry;
     for (entity, operation, completion, published) in &operations {
         if let Ok(mut page) = states.get_mut(operation.target)
             && page.generation == operation.generation

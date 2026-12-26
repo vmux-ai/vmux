@@ -53,7 +53,7 @@ struct Work {
 fn accept(
     trigger: On<UiEvent<ToolOpenRequest>>,
     pages: Query<(&State, &PageMetadata)>,
-    stores: Query<(Entity, &ToolStore), With<Registry>>,
+    store: Single<(Entity, &ToolStore), With<Registry>>,
     mut requests: MessageWriter<PageOpenRequest>,
     mut commands: Commands,
 ) {
@@ -64,9 +64,7 @@ fn accept(
     if ToolRoute::parse(&metadata.url).is_none() {
         return;
     }
-    let Ok((registry, store)) = stores.single() else {
-        return;
-    };
+    let (registry, store) = *store;
     if !state
         .source
         .as_ref()

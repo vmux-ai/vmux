@@ -252,7 +252,7 @@ pub(crate) type PeerSlotFilter = (
 );
 
 fn notify_disconnections(
-    mut closed: MessageReader<PeerClosed>,
+    mut closed: PopulatedMessageReader<PeerClosed>,
     peers: Query<(), (With<QuicPeer>, Without<PeerClosing>)>,
     mut disconnected: MessageWriter<QuicPeerDisconnected>,
     mut commands: Commands,
@@ -270,7 +270,7 @@ fn notify_disconnections(
     }
 }
 
-fn reap(closing: Query<Entity, With<PeerClosing>>, mut commands: Commands) {
+fn reap(closing: Populated<Entity, With<PeerClosing>>, mut commands: Commands) {
     for entity in &closing {
         commands.entity(entity).try_despawn();
     }
@@ -306,7 +306,7 @@ fn begin_shutdown(
 }
 
 fn sync_shutdown_barriers(
-    servers: Query<(Entity, &ServerRuntime), With<ShutdownBarrier>>,
+    servers: Populated<(Entity, &ServerRuntime), With<ShutdownBarrier>>,
     slots: Query<&ChildOf, PeerSlotFilter>,
     mut commands: Commands,
 ) {

@@ -198,7 +198,7 @@ fn prepare<T: Component, E: Send + Sync + 'static>(mut world: DeferredWorld, con
 }
 
 fn poll<T: Component, E: Send + Sync + 'static>(
-    mut tasks: Query<(Entity, &mut IoTask<T, E>)>,
+    mut tasks: Populated<(Entity, &mut IoTask<T, E>)>,
     wake: Option<Res<TaskWake>>,
     mut commands: Commands,
 ) {

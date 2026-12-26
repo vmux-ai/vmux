@@ -78,12 +78,19 @@ pub use vmux_display::{
     PrimaryDisplay, RefreshDisplaysRequest, SortedDisplays,
 };
 #[cfg(feature = "ecs")]
+pub use vmux_ecs::bevy_ecs::entity_disabling::Disabled;
+#[cfg(feature = "ecs")]
+pub use vmux_ecs::bevy_ecs::error::Result as EcsResult;
+#[cfg(feature = "ecs")]
 pub use vmux_ecs::bevy_ecs::prelude::{
-    Add, Added, AnyOf, Bundle, Changed, ChildOf, Children, Command, Commands, Component, Despawn,
-    Discard, Entity, EntityCommands, EntityEvent, EntityRef, EntityWorldMut, Event, Has, Insert,
+    Add, Added, Allow, AnyOf, BevyError, Bundle, Changed, ChildOf, Children, Command, Commands,
+    Component, ContextExt, ContiguousMut, ContiguousRef, Despawn, Discard, Entity, EntityCommands,
+    EntityEvent, EntityRef, EntityWorldMut, Event, EventPattern, FromTemplate, Has, If, Insert,
     IntoScheduleConfigs, Local, Message, MessageMutator, MessageReader, MessageWriter, Mut, Name,
-    NonSend, NonSendMut, On, Or, ParamSet, Populated, Query, Ref, Remove, RemovedComponents, Res,
-    ResMut, Resource, Single, SpawnRelated, SystemSet, With, Without, World, children, related,
+    NameOrEntity, NonSend, NonSendMut, ObserverSystemExt, On, Or, ParamSet, Populated,
+    PopulatedMessageReader, Query, Ref, Remove, RemovedComponents, Res, ResMut, Resource,
+    ResultSeverityExt, Severity, Single, Spawn, SpawnIter, SpawnRelated, SpawnWith, SystemSet,
+    Template, With, WithOneRelated, WithRelated, Without, World, children, related, template,
 };
 #[cfg(feature = "ecs")]
 pub use vmux_ecs::bevy_ecs::query::{QueryData, QueryFilter};
