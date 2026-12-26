@@ -1,6 +1,6 @@
 use std::io::{self, Write};
 
-use bevy_ecs::prelude::Resource;
+use bevy_ecs::prelude::Component;
 
 use crate::platform::{Host, TuiPlatform};
 use crate::tty_session::{TerminalEnterSequence, TerminalExitSequence, TtyTerminalModes};
@@ -47,7 +47,7 @@ impl Drop for RawGuard {
     }
 }
 
-#[derive(Resource)]
+#[derive(Component)]
 pub(crate) struct TerminalDriver {
     _guard: RawGuard,
     pub(crate) pending_input: Vec<u8>,

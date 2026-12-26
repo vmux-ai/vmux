@@ -180,7 +180,7 @@ impl Plugin for TuiSurfacePlugin {
 
 fn mount_pages(
     mut pages: Query<(Entity, &mut TuiPage, Option<&UiIpcNavigationRevision>), Added<TuiPage>>,
-    palette: Option<Res<TuiPalette>>,
+    palettes: Query<&TuiPalette>,
     mut store: NonSendMut<TuiDomStore>,
     wake: Option<Res<JobWake>>,
     mut commands: Commands,
@@ -189,7 +189,7 @@ fn mount_pages(
         .as_deref()
         .map(|wake| wake.0.clone())
         .unwrap_or_else(|| Waker::noop().clone());
-    let active_palette = palette.as_deref().copied().unwrap_or_default();
+    let active_palette = palettes.iter().next().copied().unwrap_or_default();
     for (entity, mut page, revision) in &mut pages {
         let Some(component) = store.pending_mounts.remove(&entity) else {
             continue;

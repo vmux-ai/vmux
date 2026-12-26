@@ -150,12 +150,12 @@ pub(crate) struct CommandPromptModal {
     pub notice: Option<String>,
 }
 
-#[derive(Resource, Clone, Debug, Default)]
+#[derive(Component, Clone, Debug, Default)]
 pub(crate) struct CommandPromptHistory {
     pub entries: Vec<String>,
 }
 
-#[derive(Resource, Clone, Debug, Default)]
+#[derive(Component, Clone, Debug, Default)]
 pub(crate) struct TuiPasteBuffers {
     pub entries: Vec<String>,
 }

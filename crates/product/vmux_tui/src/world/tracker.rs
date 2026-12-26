@@ -26,8 +26,17 @@ pub(super) struct CommandTrackerPlugin;
 
 impl Plugin for CommandTrackerPlugin {
     fn build(&self, app: &mut App) {
-        app.init_resource::<CommandTracker>()
-            .add_message::<TuiQuitRequest>()
+        if app
+            .world_mut()
+            .query::<&CommandTracker>()
+            .iter(app.world())
+            .next()
+            .is_none()
+        {
+            app.world_mut()
+                .spawn((Name::new("CommandTracker"), CommandTracker::default()));
+        }
+        app.add_message::<TuiQuitRequest>()
             .add_message::<TuiOpenSettingsRequest>()
             .add_systems(
                 Update,
@@ -67,8 +76,11 @@ struct TuiOpenSettingsRequest;
 fn watch_stack_closes(
     mut stack_closes: MessageReader<StackCloseRequest>,
     mut direct_stack_closes: MessageReader<CloseStackRequest>,
-    mut tracker: ResMut<CommandTracker>,
+    mut trackers: Query<&mut CommandTracker>,
 ) {
+    let Ok(mut tracker) = trackers.single_mut() else {
+        return;
+    };
     let has_stack_close = stack_closes.read().count() > 0;
     let has_direct_stack_close = direct_stack_closes
         .read()
@@ -81,8 +93,11 @@ fn watch_stack_closes(
 fn watch_pane_tab_closes(
     mut pane_closes: MessageReader<PaneCloseRequest>,
     mut tab_closes: MessageReader<TabCloseRequest>,
-    mut tracker: ResMut<CommandTracker>,
+    mut trackers: Query<&mut CommandTracker>,
 ) {
+    let Ok(mut tracker) = trackers.single_mut() else {
+        return;
+    };
     let has_pane_close = pane_closes.read().count() > 0;
     let has_tab_close = tab_closes.read().count() > 0;
     if has_pane_close || has_tab_close {
@@ -96,8 +111,11 @@ fn watch_last_pane_exit(
     focus: LayoutFocus,
     pane_children: Query<&Children, With<Pane>>,
     stacks: Query<(), ActiveStackFilter>,
-    mut tracker: ResMut<CommandTracker>,
+    mut trackers: Query<&mut CommandTracker>,
 ) {
+    let Ok(mut tracker) = trackers.single_mut() else {
+        return;
+    };
     let close_requested = std::mem::take(&mut tracker.close_requested);
     let space = focused_space.entity();
     let mut active_pages = 0usize;
@@ -122,8 +140,11 @@ fn watch_last_pane_exit(
 
 fn track_commands(
     mut invocations: MessageReader<CommandInvocation>,
-    mut tracker: ResMut<CommandTracker>,
+    mut trackers: Query<&mut CommandTracker>,
 ) {
+    let Ok(mut tracker) = trackers.single_mut() else {
+        return;
+    };
     for invocation in invocations.read() {
         tracker.dispatched = true;
         if TuiQuitRequest::try_from(invocation).is_ok() {
@@ -136,8 +157,11 @@ fn track_commands(
 
 fn track_choose_tree(
     mut choose_tree: MessageReader<ChooseTreeRequest>,
-    mut tracker: ResMut<CommandTracker>,
+    mut trackers: Query<&mut CommandTracker>,
 ) {
+    let Ok(mut tracker) = trackers.single_mut() else {
+        return;
+    };
     if choose_tree.read().count() > 0 {
         tracker.choose_tree_requested = true;
     }
@@ -145,8 +169,11 @@ fn track_choose_tree(
 
 fn track_find_window(
     mut find_window: MessageReader<FindWindowRequest>,
-    mut tracker: ResMut<CommandTracker>,
+    mut trackers: Query<&mut CommandTracker>,
 ) {
+    let Ok(mut tracker) = trackers.single_mut() else {
+        return;
+    };
     for req in find_window.read() {
         tracker.find_window_requested = true;
         tracker.find_window_query = req.query.clone();
@@ -155,8 +182,11 @@ fn track_find_window(
 
 fn track_rename_prompt(
     mut rename_prompts: MessageReader<RenameTabPromptRequest>,
-    mut tracker: ResMut<CommandTracker>,
+    mut trackers: Query<&mut CommandTracker>,
 ) {
+    let Ok(mut tracker) = trackers.single_mut() else {
+        return;
+    };
     for prompt in rename_prompts.read() {
         tracker.rename_tab_requested = Some((prompt.tab, prompt.current_name.clone()));
     }
@@ -164,8 +194,11 @@ fn track_rename_prompt(
 
 fn track_command_bar(
     mut requests: MessageReader<CommandBarOpenRequest>,
-    mut tracker: ResMut<CommandTracker>,
+    mut trackers: Query<&mut CommandTracker>,
 ) {
+    let Ok(mut tracker) = trackers.single_mut() else {
+        return;
+    };
     for _ in requests.read() {
         if !tracker.choose_tree_requested
             && !tracker.find_window_requested

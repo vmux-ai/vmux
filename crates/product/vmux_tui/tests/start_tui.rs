@@ -173,7 +173,11 @@ fn start_tui_welcome_prompt_stream_approval_cancel_and_exit_lifecycle() {
         })
         .expect("expected SpawnAcpAgent after submitting prompt");
     assert!(
-        app.world().resource::<TuiAnimationActive>().0,
+        app.world_mut()
+            .query::<&TuiAnimationActive>()
+            .single(app.world())
+            .unwrap()
+            .0,
         "expected MatrixRain animation active while starting"
     );
 

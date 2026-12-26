@@ -375,27 +375,42 @@ fn tty_session_plugin_initializes_profile_and_syncs_login_spec_in_ecs() {
             ..TtyEnvironment::default()
         }),
     });
-    app.insert_resource(LoginSessionSpec {
-        user: Some("alice".to_owned()),
-        target: LoginSessionTarget::Greetd,
-        ..LoginSessionSpec::default()
-    });
+    app.world_mut().spawn((
+        bevy_ecs::prelude::Name::new("LoginSessionSpec"),
+        LoginSessionSpec {
+            user: Some("alice".to_owned()),
+            target: LoginSessionTarget::Greetd,
+            ..LoginSessionSpec::default()
+        },
+    ));
     app.finish();
     app.cleanup();
     app.update();
 
-    let profile = app.world().resource::<TtySessionProfile>();
+    let profile = app
+        .world_mut()
+        .query::<&TtySessionProfile>()
+        .single(app.world())
+        .unwrap();
     assert_eq!(profile.mode, TtySessionMode::LinuxVirtualConsole);
     assert_eq!(profile.color_profile, TerminalColorProfile::Ansi16);
     assert_eq!(profile.box_drawing, BoxDrawingMode::Ascii);
     assert!(profile.login_session);
     assert!(!profile.supports_mouse_sgr);
 
-    let signal_state = app.world().resource::<TtySignalState>();
+    let signal_state = app
+        .world_mut()
+        .query::<&TtySignalState>()
+        .single(app.world())
+        .unwrap();
     assert!(!signal_state.terminated);
     assert_eq!(signal_state.signal_code, None);
 
-    let status = app.world().resource::<LoginSessionStatus>();
+    let status = app
+        .world_mut()
+        .query::<&LoginSessionStatus>()
+        .single(app.world())
+        .unwrap();
     let (invocation, snippet) = status.result.as_ref().expect("valid greetd spec");
     assert!(invocation.argv.contains(&"--login-session".to_owned()));
     assert!(snippet.content.contains("user = \"alice\""));
@@ -433,7 +448,11 @@ fn cli_invocation_maps_login_session_and_fallback_flags_into_launch_options() {
     app.cleanup();
     app.update();
 
-    let profile = app.world().resource::<TtySessionProfile>();
+    let profile = app
+        .world_mut()
+        .query::<&TtySessionProfile>()
+        .single(app.world())
+        .unwrap();
     assert!(profile.login_session);
     assert!(!profile.supports_mouse_sgr);
     assert_eq!(profile.box_drawing, BoxDrawingMode::Ascii);

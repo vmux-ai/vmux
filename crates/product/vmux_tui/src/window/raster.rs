@@ -88,7 +88,7 @@ impl CachedGlyph {
     }
 }
 
-#[derive(Resource)]
+#[derive(Component)]
 pub(super) struct TuiGlyphAtlas {
     pub(super) font: TuiMonoFont,
     pub(super) cache: HashMap<(char, u32), CachedGlyph>,
@@ -145,7 +145,7 @@ pub(super) struct TuiFramebuffer {
 
 #[derive(bevy::ecs::system::SystemParam)]
 pub(super) struct TuiGridRenderer<'w, 's> {
-    pub(super) atlas: ResMut<'w, TuiGlyphAtlas>,
+    pub(super) atlas: Query<'w, 's, &'static mut TuiGlyphAtlas>,
     pub(super) windows: Query<
         'w,
         's,

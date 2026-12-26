@@ -599,7 +599,12 @@ fn prompt_supports_cursor_editing_history_completion_settings_and_tmux_commands(
         app.update();
     }
     assert!(
-        !app.world().resource::<TuiPasteBuffers>().entries.is_empty(),
+        !app.world_mut()
+            .query::<&TuiPasteBuffers>()
+            .single(app.world())
+            .unwrap()
+            .entries
+            .is_empty(),
         ":list-keys must populate bindings output"
     );
 

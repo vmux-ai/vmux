@@ -327,16 +327,17 @@ fn compose(
 }
 
 fn flush(
-    driver: Option<Res<TerminalDriver>>,
-    profile: Option<Res<TtySessionProfile>>,
+    drivers: Query<&TerminalDriver>,
+    profiles: Query<&TtySessionProfile>,
     mut frames: Query<&mut RenderedFrame, With<PrimaryWindow>>,
 ) {
-    let Some(_driver) = driver else {
+    if drivers.is_empty() {
         return;
-    };
+    }
+    let profile = profiles.iter().next();
     for mut frame in &mut frames {
         if frame.pending_flush {
-            if let Some(profile) = profile.as_deref() {
+            if let Some(profile) = profile {
                 let degraded = DegradedFrame::from((frame.content.as_str(), profile));
                 Host::write_frame(frame.full_clear, &degraded.0);
             } else {

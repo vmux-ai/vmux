@@ -46,7 +46,7 @@ impl Plugin for WorkspacePlugin {
 }
 
 // Seeds the flex viewport and two initial split panes (Editor and Terminal).
-fn setup_workspace(config: Res<TuiHostConfig>, mut commands: Commands) {
+fn setup_workspace(config: Single<&TuiHostConfig>, mut commands: Commands) {
     let body_h = config.rows.saturating_sub(2).max(4);
     let viewport = commands
         .spawn(LayoutContext {
@@ -344,7 +344,7 @@ fn render_workspace(
 }
 
 fn print_headless_snapshot(
-    config: Res<TuiHostConfig>,
+    config: Single<&TuiHostConfig>,
     screens: Query<(Entity, &TuiScreen, &TuiFrame), Without<SnapshotPrinted>>,
     mut commands: Commands,
 ) {

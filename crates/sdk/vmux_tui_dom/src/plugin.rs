@@ -1,4 +1,5 @@
 use bevy_app::{App, Plugin};
+use bevy_ecs::prelude::Name;
 use vmux_ecs::{ErrorHandlerPlugin, ScheduleExecutorPlugin, UiIpcPlugin};
 use vmux_flex::FlexPlugin;
 
@@ -50,16 +51,25 @@ impl TuiDomPlugin {
 
 impl Plugin for TuiDomPlugin {
     fn build(&self, app: &mut App) {
-        app.insert_resource(self.config)
-            .insert_resource(TuiPalette(self.palette))
-            .add_plugins((
-                ErrorHandlerPlugin::default(),
-                ScheduleExecutorPlugin::default(),
-                FlexPlugin,
-                UiIpcPlugin,
-                TerminalSurfacePlugin,
-                VirtualDomGridPlugin,
-                AnsiRenderPlugin,
-            ));
+        let world = app.world_mut();
+        if let Ok(mut existing) = world.query::<&mut TuiConfig>().single_mut(world) {
+            *existing = self.config;
+        } else {
+            world.spawn((Name::new("TuiConfig"), self.config));
+        }
+        if let Ok(mut existing) = world.query::<&mut TuiPalette>().single_mut(world) {
+            *existing = TuiPalette(self.palette);
+        } else {
+            world.spawn((Name::new("TuiPalette"), TuiPalette(self.palette)));
+        }
+        app.add_plugins((
+            ErrorHandlerPlugin::default(),
+            ScheduleExecutorPlugin::default(),
+            FlexPlugin,
+            UiIpcPlugin,
+            TerminalSurfacePlugin,
+            VirtualDomGridPlugin,
+            AnsiRenderPlugin,
+        ));
     }
 }

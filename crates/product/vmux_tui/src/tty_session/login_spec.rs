@@ -1,6 +1,6 @@
 use std::fmt;
 
-use bevy_ecs::prelude::Resource;
+use bevy_ecs::prelude::Component;
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum LoginSessionTarget {
@@ -11,7 +11,7 @@ pub enum LoginSessionTarget {
     DesktopSessionEntry,
 }
 
-#[derive(Resource, Clone, Debug, PartialEq, Eq)]
+#[derive(Component, Clone, Debug, PartialEq, Eq)]
 pub struct LoginSessionSpec {
     pub binary_path: String,
     pub user: Option<String>,
@@ -234,7 +234,7 @@ impl TryFrom<&LoginSessionSpec> for LoginSessionSnippet {
     }
 }
 
-#[derive(Resource, Clone, Debug, PartialEq, Eq)]
+#[derive(Component, Clone, Debug, PartialEq, Eq)]
 pub struct LoginSessionStatus {
     pub result: Result<(LoginSessionInvocation, LoginSessionSnippet), LoginSessionValidationError>,
 }

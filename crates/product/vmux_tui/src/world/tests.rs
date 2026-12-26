@@ -210,8 +210,10 @@ fn headless_desktop_plugins_project_ui_state_and_handle_shortcuts() {
         app.update();
     }
     assert!(
-        app.world()
-            .resource::<CommandTracker>()
+        app.world_mut()
+            .query::<&CommandTracker>()
+            .single(app.world())
+            .unwrap()
             .space_picker_requested
     );
 
@@ -221,11 +223,23 @@ fn headless_desktop_plugins_project_ui_state_and_handle_shortcuts() {
         app.update();
     }
     assert_eq!(projection_pane_count(&mut app), before);
-    assert!(!app.world().resource::<CommandTracker>().exit_requested);
+    assert!(
+        !app.world_mut()
+            .query::<&CommandTracker>()
+            .single(app.world())
+            .unwrap()
+            .exit_requested
+    );
 
     press_key(&mut app, b"\x02");
     press_key(&mut app, b"x");
-    assert!(app.world().resource::<CommandTracker>().exit_requested);
+    assert!(
+        app.world_mut()
+            .query::<&CommandTracker>()
+            .single(app.world())
+            .unwrap()
+            .exit_requested
+    );
 }
 
 #[test]
@@ -257,13 +271,24 @@ fn exiting_sole_shell_process_requests_tui_exit() {
             data: b"exit\r".to_vec(),
         }));
     let exit_deadline = std::time::Instant::now() + std::time::Duration::from_secs(3);
-    while !app.world().resource::<CommandTracker>().exit_requested
+    while !app
+        .world_mut()
+        .query::<&CommandTracker>()
+        .single(app.world())
+        .unwrap()
+        .exit_requested
         && std::time::Instant::now() < exit_deadline
     {
         app.update();
         std::thread::sleep(std::time::Duration::from_millis(15));
     }
-    assert!(app.world().resource::<CommandTracker>().exit_requested);
+    assert!(
+        app.world_mut()
+            .query::<&CommandTracker>()
+            .single(app.world())
+            .unwrap()
+            .exit_requested
+    );
 }
 
 #[test]
@@ -327,7 +352,11 @@ fn closing_one_of_two_panes_keeps_tui_open() {
     }
     assert_eq!(projection_pane_count(&mut app), 1);
     assert!(
-        !app.world().resource::<CommandTracker>().exit_requested,
+        !app.world_mut()
+            .query::<&CommandTracker>()
+            .single(app.world())
+            .unwrap()
+            .exit_requested,
         "exiting one of two panes must not exit the TUI"
     );
 
@@ -347,7 +376,11 @@ fn closing_one_of_two_panes_keeps_tui_open() {
     }
     assert_eq!(projection_pane_count(&mut app), 1);
     assert!(
-        !app.world().resource::<CommandTracker>().exit_requested,
+        !app.world_mut()
+            .query::<&CommandTracker>()
+            .single(app.world())
+            .unwrap()
+            .exit_requested,
         "closing stack in one of two panes must not exit the TUI"
     );
 }

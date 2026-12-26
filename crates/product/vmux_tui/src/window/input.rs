@@ -12,7 +12,17 @@ pub(super) struct TuiWindowInputPlugin;
 
 impl Plugin for TuiWindowInputPlugin {
     fn build(&self, app: &mut App) {
-        app.init_resource::<TuiModifierState>().add_systems(
+        if app
+            .world_mut()
+            .query::<&TuiModifierState>()
+            .iter(app.world())
+            .next()
+            .is_none()
+        {
+            app.world_mut()
+                .spawn((Name::new("TuiModifierState"), TuiModifierState::default()));
+        }
+        app.add_systems(
             PreUpdate,
             (
                 forward_keyboard,
@@ -22,7 +32,7 @@ impl Plugin for TuiWindowInputPlugin {
     }
 }
 
-#[derive(Resource, Default)]
+#[derive(Component, Default)]
 struct TuiModifierState {
     super_left: bool,
     super_right: bool,
@@ -47,11 +57,14 @@ fn forward_keyboard(
     mut events: MessageReader<KeyboardInput>,
     mut focus_events: MessageReader<bevy::window::WindowFocused>,
     keys: Res<ButtonInput<KeyCode>>,
-    mut modifiers: ResMut<TuiModifierState>,
+    mut modifiers: Query<&mut TuiModifierState>,
     windows: Query<(Entity, &Window), With<TuiWindow>>,
     mut sessions: NonSendMut<TuiWindowSessions>,
     mut commands: Commands,
 ) {
+    let Ok(mut modifiers) = modifiers.single_mut() else {
+        return;
+    };
     for focus in focus_events.read() {
         if !focus.focused {
             modifiers.super_left = false;

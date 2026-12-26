@@ -308,13 +308,15 @@ impl TuiSessionLaunch {
             .next()
             .is_some_and(|d| d.focus_follows_mouse);
         let profile = app
-            .world()
-            .get_resource::<TtySessionProfile>()
+            .world_mut()
+            .query::<&TtySessionProfile>()
+            .iter(app.world())
+            .next()
             .cloned()
             .unwrap_or_default();
         let modes = TtyTerminalModes::from((&profile, focus_follows_mouse));
         let driver = TerminalDriver::try_from(modes).map_err(|error| error.to_string())?;
-        app.insert_resource(driver);
+        app.world_mut().spawn((Name::new("TerminalDriver"), driver));
         loop {
             app.update();
             let outcome = app

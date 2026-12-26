@@ -62,8 +62,8 @@ impl Plugin for TuiSessionInputPlugin {
 #[derive(SystemParam)]
 pub(super) struct TuiInputWriters<'w, 's> {
     pub(super) keyboard: ResMut<'w, Messages<KeyboardInput>>,
-    pub(super) tracker: ResMut<'w, CommandTracker>,
-    driver: Option<ResMut<'w, TerminalDriver>>,
+    pub(super) tracker: Query<'w, 's, &'static mut CommandTracker>,
+    driver: Query<'w, 's, &'static mut TerminalDriver>,
     power: PowerOverlayState<'w, 's>,
     pub(super) service_requests: MessageWriter<'w, ServiceRequest>,
 }
@@ -72,7 +72,7 @@ impl TuiInputWriters<'_, '_> {
     fn retain_incomplete(&mut self, rest: &[u8], flush: bool) -> bool {
         let incomplete = !flush
             && (CsiInput(rest).is_incomplete_escape() || RawKeyInput(rest).is_incomplete_utf8());
-        if incomplete && let Some(driver) = self.driver.as_mut() {
+        if incomplete && let Ok(mut driver) = self.driver.single_mut() {
             driver.pending_input.extend_from_slice(rest);
         }
         incomplete
@@ -87,7 +87,9 @@ impl TuiInputWriters<'_, '_> {
         modals: &mut TuiModals,
     ) {
         self.flush_pty(pty_batch, projection, modals);
-        self.tracker.dispatched = false;
+        if let Ok(mut tracker) = self.tracker.single_mut() {
+            tracker.dispatched = false;
+        }
         self.keyboard
             .write_batch(decoded.keyboard_events(ButtonState::Pressed, window));
     }
@@ -123,9 +125,9 @@ impl TuiInputWriters<'_, '_> {
 
 #[derive(SystemParam)]
 struct TuiModalWriters<'w, 's> {
-    boot: Res<'w, BootConfig>,
+    boot: Query<'w, 's, &'static BootConfig>,
     space_config: ResMut<'w, SpaceConfig>,
-    driver: Option<ResMut<'w, TerminalDriver>>,
+    driver: Query<'w, 's, &'static mut TerminalDriver>,
     power_modals: PowerModalInput<'w, 's>,
     command_invocations: MessageWriter<'w, CommandInvocation>,
     settings_saves: MessageWriter<'w, SettingsSaveRequest>,
@@ -138,7 +140,7 @@ impl TuiModalWriters<'_, '_> {
     fn retain_incomplete(&mut self, rest: &[u8], flush: bool) -> bool {
         let incomplete = !flush
             && (CsiInput(rest).is_incomplete_escape() || RawKeyInput(rest).is_incomplete_utf8());
-        if incomplete && let Some(driver) = self.driver.as_mut() {
+        if incomplete && let Ok(mut driver) = self.driver.single_mut() {
             driver.pending_input.extend_from_slice(rest);
         }
         incomplete
@@ -164,11 +166,14 @@ impl TuiModalWriters<'_, '_> {
         ) {
             return Some(consumed);
         }
+        let Ok(boot) = self.boot.single() else {
+            return None;
+        };
         modals.handle_modal_key(
             prompt_ctx,
             rest,
             display,
-            &self.boot,
+            boot,
             projection,
             &mut self.space_config,
             (
@@ -250,7 +255,7 @@ fn consume_copy_mode(
     >,
     prefixes: Query<&PendingPrefix>,
     projection: LayoutProjection,
-    mut driver: Option<ResMut<TerminalDriver>>,
+    mut drivers: Query<&mut TerminalDriver>,
     mut service_requests: MessageWriter<ServiceRequest>,
 ) {
     let Ok((mut display, mut queue, mut copy_state)) = windows.single_mut() else {
@@ -271,7 +276,7 @@ fn consume_copy_mode(
         if !flush
             && (CsiInput(rest).is_incomplete_escape() || RawKeyInput(rest).is_incomplete_utf8())
         {
-            if let Some(driver) = driver.as_mut() {
+            if let Ok(mut driver) = drivers.single_mut() {
                 driver.pending_input.extend_from_slice(rest);
             }
             return;

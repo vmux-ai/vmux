@@ -55,9 +55,10 @@ impl TuiRunner {
                 return Ok(exit);
             }
             let animated = app
-                .world()
-                .get_resource::<TuiAnimationActive>()
-                .is_some_and(|active| active.0);
+                .world_mut()
+                .query::<&TuiAnimationActive>()
+                .iter(app.world())
+                .any(|active| active.0);
             let wait = if animated {
                 Self::ANIMATION_INTERVAL
             } else {

@@ -381,7 +381,7 @@ fn project(
     mut sessions: Query<(Entity, &mut StartSession)>,
     connected: Query<(), With<ServiceConnected>>,
     mut ui_states: UiStateWriter<StartTuiUiState>,
-    animation: Option<ResMut<TuiAnimationActive>>,
+    mut animations: Query<&mut TuiAnimationActive>,
 ) {
     let service_connected = !connected.is_empty();
     let mut any_animating = false;
@@ -416,7 +416,7 @@ fn project(
         let snapshot = StartTuiUiState::project(&session, service_connected);
         ui_states.sync(entity, snapshot);
     }
-    if let Some(mut active) = animation
+    if let Ok(mut active) = animations.single_mut()
         && active.0 != any_animating
     {
         active.0 = any_animating;
@@ -542,8 +542,11 @@ mod tests {
             vmux_ecs::UiIpcPlugin,
             vmux_ecs::UiPlugin::<StartTuiUiState, ()>::default(),
         ))
-        .init_resource::<TuiAnimationActive>()
         .add_systems(Update, project);
+        app.world_mut().spawn((
+            Name::new("TuiAnimationActive"),
+            TuiAnimationActive::default(),
+        ));
         let mut session = StartSession::from_init(&StartInitRequest {
             workspace: "/tmp".to_string(),
             agent: None,
@@ -569,7 +572,13 @@ mod tests {
         let conn = app.world_mut().spawn(ServiceConnected).id();
 
         app.update();
-        assert!(app.world().resource::<TuiAnimationActive>().0);
+        assert!(
+            app.world_mut()
+                .query::<&TuiAnimationActive>()
+                .single(app.world())
+                .unwrap()
+                .0
+        );
 
         app.world_mut().entity_mut(conn).despawn();
         app.update();
@@ -581,7 +590,13 @@ mod tests {
         assert!(state.pending_prompts.is_empty());
         assert!(state.pending_approval.is_none());
         assert!(state.error_message.is_some());
-        assert!(!app.world().resource::<TuiAnimationActive>().0);
+        assert!(
+            !app.world_mut()
+                .query::<&TuiAnimationActive>()
+                .single(app.world())
+                .unwrap()
+                .0
+        );
     }
 
     #[test]
