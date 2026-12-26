@@ -1,5 +1,3 @@
-#![allow(non_snake_case)]
-
 use std::rc::Rc;
 
 use crate::event::SettingsFilterRequest;
@@ -13,10 +11,9 @@ use flags::FlagsSection;
 use vmux_api::BuiltinIcon;
 use vmux_api::address::{AddressCrumb, AddressIntent, AddressOption, PageAddress};
 use vmux_api::page_location::PageLocationUiState;
-use vmux_ui::components::manager::{
-    ManagerEmpty, ManagerSearch, ManagerSearchRow, ManagerSidebarItem, ManagerSkeleton,
-    WorkspaceLayout,
-};
+use vmux_ui::components::collection_toolbar::CollectionToolbar;
+use vmux_ui::components::manager::{ManagerEmpty, ManagerSidebarItem, ManagerSkeleton};
+use vmux_ui::components::master_detail_shell::MasterDetailShell;
 use vmux_ui::components::page_address::PageBreadcrumbs;
 use vmux_ui::components::video_preview::DemoVideoPreview;
 use vmux_ui::hooks::{send, use_theme, use_ui_state, use_versioned_effect};
@@ -145,25 +142,23 @@ pub fn Page() -> Element {
                     }
                 },
             }
-            WorkspaceLayout {
-                search: rsx! {
-                    ManagerSearchRow {
-                        ManagerSearch {
-                            value: query.clone(),
-                            placeholder: translate("command-search"),
-                            onsearch: move |query| {
-                                let _ = send(&SettingsFilterRequest { query });
-                            },
-                            onkeydown: move |event: KeyboardEvent| {
-                                if event.key() == Key::Escape {
-                                    let _ = send(&SettingsFilterRequest { query: String::new() });
-                                }
-                            },
-                        }
+            MasterDetailShell {
+                sidebar_width: 240,
+                mobile_detail_active: true,
+                header: Some(rsx! {
+                    CollectionToolbar {
+                        search_query: query.clone(),
+                        search_placeholder: translate("command-search"),
+                        on_search_change: EventHandler::new(move |query| {
+                            let _ = send(&SettingsFilterRequest { query });
+                        }),
+                        visible_count: Some(section_entries.len()),
+                        total_count: Some(section_entries.len()),
+                        class: "border-b-0 bg-transparent".to_string(),
                     }
-                },
+                }),
                 sidebar: rsx! {
-                    nav { class: "flex flex-col gap-0.5 py-4",
+                    nav { class: "flex flex-col gap-0.5 px-2 py-3",
                         for (id, title) in &section_entries {
                             ManagerSidebarItem {
                                 key: "{id}",
@@ -181,46 +176,48 @@ pub fn Page() -> Element {
                         }
                     }
                 },
-                main {
-                    id: SETTINGS_SCROLL_ID,
-                    class: "min-h-0 min-w-0 flex-1 overflow-y-auto",
-                    onmounted: move |_| navigation.measure(),
-                    onscroll: move |_| navigation.measure(),
-                    onresize: move |_| navigation.measure(),
-                    div { class: "mx-auto max-w-3xl px-4 py-5 sm:px-6 sm:py-6 lg:px-10",
-                        if sections.is_empty() && !show_flags {
-                            if query.is_empty() {
-                                ManagerSkeleton {}
-                            } else {
-                                ManagerEmpty {
-                                    title: translate("common-no-results"),
-                                    detail: String::new(),
+                detail: rsx! {
+                    div {
+                        id: SETTINGS_SCROLL_ID,
+                        class: "min-h-0 min-w-0 flex-1 overflow-y-auto",
+                        onmounted: move |_| navigation.measure(),
+                        onscroll: move |_| navigation.measure(),
+                        onresize: move |_| navigation.measure(),
+                        div { class: "mx-auto max-w-3xl px-4 py-5 sm:px-6 sm:py-6 lg:px-10",
+                            if sections.is_empty() && !show_flags {
+                                if query.is_empty() {
+                                    ManagerSkeleton {}
+                                } else {
+                                    ManagerEmpty {
+                                        title: translate("common-no-results"),
+                                        detail: String::new(),
+                                    }
                                 }
                             }
-                        }
-                        div { class: "mb-8 lg:hidden",
-                            p { class: "text-sm text-muted-foreground",
-                                {translate("settings-stored")}
-                            }
-                        }
-                        div { class: "flex flex-col",
-                            for (index, section) in sections.into_iter().enumerate() {
-                                SectionView {
-                                    key: "{section.id}",
-                                    index,
-                                    section,
-                                    catalog: catalog.clone(),
+                            div { class: "mb-8 lg:hidden",
+                                p { class: "text-sm text-muted-foreground",
+                                    {translate("settings-stored")}
                                 }
                             }
-                            if show_flags {
-                                FlagsSection {
-                                    index: labs_index,
-                                    state: flags_state,
+                            div { class: "flex flex-col",
+                                for (index, section) in sections.into_iter().enumerate() {
+                                    SectionView {
+                                        key: "{section.id}",
+                                        index,
+                                        section,
+                                        catalog: catalog.clone(),
+                                    }
+                                }
+                                if show_flags {
+                                    FlagsSection {
+                                        index: labs_index,
+                                        state: flags_state,
+                                    }
                                 }
                             }
                         }
                     }
-                }
+                },
             }
         }
     }
@@ -519,6 +516,8 @@ mod tests {
             host.publish(state);
             SettingsHost::settle(&mut dom);
             let html = dioxus_ssr::render(&dom);
+            assert!(html.contains("data-vmux-master-detail"));
+            assert!(html.contains("data-vmux-collection-toolbar"));
             assert_eq!(html.matches("type=\"search\"").count(), 1);
             assert!(html.contains(&format!("value=\"{query}\"")));
             assert!(html.contains(&visible));

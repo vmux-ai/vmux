@@ -1,8 +1,5 @@
-#![allow(non_snake_case)]
-
 use std::collections::BTreeMap;
 
-use dioxus::prelude::component;
 use dioxus::prelude::*;
 use vmux_ui::components::badge::Badge;
 use vmux_ui::hooks::send;

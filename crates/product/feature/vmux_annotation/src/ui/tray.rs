@@ -1,5 +1,3 @@
-#![allow(non_snake_case)]
-
 use dioxus::prelude::*;
 use vmux_api::annotation::{
     AnnotationAnchor, AnnotationClearResolvedRequest, AnnotationCreateRequest,
@@ -9,6 +7,7 @@ use vmux_api::annotation::{
     AnnotationQuickNoteBodyRequest, AnnotationStatus, AnnotationStatusRequest, AnnotationTool,
     AnnotationTrayToggleRequest, AnnotationUiState, VisualRegion,
 };
+use vmux_ui::components::collection_toolbar::{CollectionToolbar, FilterChip};
 use vmux_ui::components::dropdown::{Dropdown, DropdownAlign, DropdownPopup};
 use vmux_ui::hooks::{send, use_ui_state};
 use vmux_ui::i18n::{TranslationValue, translate, translate_with};
@@ -29,6 +28,27 @@ pub fn AnnotationTray(
     let tray_open = state.tray_open;
     let mode_active = state.mode_active;
     let open_count = state.open_count;
+    let total_count = state.items.len();
+    let tool_chips = vec![
+        FilterChip {
+            id: "auto".into(),
+            label: translate("annotate-tool-auto"),
+            active: state.tool == AnnotationTool::Auto,
+            count: None,
+        },
+        FilterChip {
+            id: "pin".into(),
+            label: translate("annotate-tool-pin"),
+            active: state.tool == AnnotationTool::Pin,
+            count: None,
+        },
+        FilterChip {
+            id: "box".into(),
+            label: translate("annotate-tool-box"),
+            active: state.tool == AnnotationTool::Box,
+            count: None,
+        },
+    ];
     let has_resolved = state
         .items
         .iter()
@@ -96,38 +116,51 @@ pub fn AnnotationTray(
                 DropdownPopup {
                     align: DropdownAlign::End,
                     class: "w-96 max-w-[calc(100vw-1rem)] overflow-hidden rounded-xl border border-border/70 bg-popover p-0 shadow-xl",
-                    header { class: "flex items-center justify-between gap-2 border-b border-border/60 px-3 py-2.5",
-                        div { class: "flex min-w-0 items-center gap-2",
-                            LineIconView { icon: LineIcon::SquareMousePointer, class: "size-3.5 shrink-0 text-muted-foreground".to_string() }
-                            span { class: "truncate text-xs font-semibold text-foreground",
-                                "{translate(\"annotate-title\")}"
-                            }
-                            if open_count > 0 {
-                                span { class: "rounded-full bg-foreground/[0.08] px-1.5 py-px font-mono text-[10px] text-foreground",
-                                    "{open_count}"
+                    CollectionToolbar {
+                        toolbar_label: translate("annotate-title"),
+                        visible_count: Some(open_count as usize),
+                        total_count: Some(total_count),
+                        filters: tool_chips,
+                        on_toggle_filter: EventHandler::new(move |id: String| {
+                            let tool = match id.as_str() {
+                                "pin" => AnnotationTool::Pin,
+                                "box" => AnnotationTool::Box,
+                                _ => AnnotationTool::Auto,
+                            };
+                            let _ = send(&AnnotationModeToggleRequest {
+                                active: Some(true),
+                                tool: Some(tool),
+                            });
+                        }),
+                        class: "border-border/60 bg-transparent px-3 py-2.5".to_string(),
+                        trailing: Some(rsx! {
+                            div { class: "flex min-w-0 items-center gap-2",
+                                LineIconView { icon: LineIcon::SquareMousePointer, class: "size-3.5 shrink-0 text-muted-foreground".to_string() }
+                                span { class: "truncate text-xs font-semibold text-foreground",
+                                    "{translate(\"annotate-title\")}"
                                 }
                             }
-                        }
-                        button {
-                            r#type: "button",
-                            class: if mode_active {
-                                "inline-flex h-6 cursor-pointer items-center gap-1 rounded-md border border-primary/40 bg-primary/15 px-2 text-[10px] font-medium text-foreground"
-                            } else {
-                                "inline-flex h-6 cursor-pointer items-center gap-1 rounded-md border border-border/70 bg-card px-2 text-[10px] font-medium text-foreground transition-colors hover:bg-foreground/[0.06]"
-                            },
-                            onclick: move |_| {
-                                let _ = send(&AnnotationModeToggleRequest {
-                                    active: Some(!mode_active),
-                                    tool: None,
-                                });
-                            },
-                            LineIconView { icon: LineIcon::Plus, class: "size-2.5".to_string() }
-                            if mode_active {
-                                "{translate(\"annotate-stop\")}"
-                            } else {
-                                "{translate(\"annotate-pick-page\")}"
+                            button {
+                                r#type: "button",
+                                class: if mode_active {
+                                    "inline-flex h-6 cursor-pointer items-center gap-1 rounded-md border border-primary/40 bg-primary/15 px-2 text-[10px] font-medium text-foreground"
+                                } else {
+                                    "inline-flex h-6 cursor-pointer items-center gap-1 rounded-md border border-border/70 bg-card px-2 text-[10px] font-medium text-foreground transition-colors hover:bg-foreground/[0.06]"
+                                },
+                                onclick: move |_| {
+                                    let _ = send(&AnnotationModeToggleRequest {
+                                        active: Some(!mode_active),
+                                        tool: None,
+                                    });
+                                },
+                                LineIconView { icon: LineIcon::Plus, class: "size-2.5".to_string() }
+                                if mode_active {
+                                    "{translate(\"annotate-stop\")}"
+                                } else {
+                                    "{translate(\"annotate-pick-page\")}"
+                                }
                             }
-                        }
+                        }),
                     }
                     if let Some(draft) = state.draft.clone() {
                         TrayDraftComposer { draft }
