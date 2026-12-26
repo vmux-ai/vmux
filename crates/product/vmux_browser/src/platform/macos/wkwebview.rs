@@ -208,7 +208,7 @@ fn dispatch_snapshots(
     proxy: Option<Res<EventLoopProxyWrapper>>,
     metadata_q: Query<(Option<&vmux_ecs::PageMetadata>, Option<&ChildOf>)>,
     stack_meta_q: Query<&vmux_ecs::PageMetadata>,
-    mut dispatched: ResMut<PageDispatchedSnapshots>,
+    mut dispatched: Single<&mut PageDispatchedSnapshots>,
 ) {
     let Some(views) = views else {
         return;
@@ -263,7 +263,7 @@ fn dispatch_evals(
     committed: Query<&PageNavigationCommitted>,
     channel: Res<WkWebViewEvalChannel>,
     proxy: Option<Res<EventLoopProxyWrapper>>,
-    mut dispatched: ResMut<PageDispatchedEvals>,
+    mut dispatched: Single<&mut PageDispatchedEvals>,
 ) {
     let Some(views) = views else {
         return;

@@ -33,7 +33,7 @@ pub enum NotificationPermission {
     Denied,
 }
 
-#[derive(Resource, Clone, Copy, Debug, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[derive(Component, Clone, Copy, Debug, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub struct NotificationPermissionState {
     pub status: NotificationPermission,
 }

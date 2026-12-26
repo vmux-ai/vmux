@@ -104,12 +104,12 @@ pub struct PageEvalCompleted {
     pub result: Result<String, String>,
 }
 
-#[derive(Resource, Default)]
+#[derive(Component, Default)]
 pub struct PageDispatchedSnapshots {
     pub claimed: HashSet<String>,
 }
 
-#[derive(Resource, Default)]
+#[derive(Component, Default)]
 pub struct PageDispatchedEvals {
     pub claimed: HashSet<String>,
 }
@@ -118,9 +118,7 @@ pub struct WebviewAutomationPlugin;
 
 impl Plugin for WebviewAutomationPlugin {
     fn build(&self, app: &mut App) {
-        app.init_resource::<PageDispatchedSnapshots>()
-            .init_resource::<PageDispatchedEvals>()
-            .add_message::<PageSnapshotDispatch>()
+        app.add_message::<PageSnapshotDispatch>()
             .add_message::<PageSnapshotCompleted>()
             .add_message::<PageScriptDispatch>()
             .add_message::<PageConsoleRecorded>()
@@ -149,12 +147,36 @@ impl Plugin for WebviewAutomationPlugin {
                 PostUpdate,
                 (record_console, record_network).in_set(PageAutomationSet::Record),
             );
+        if app
+            .world_mut()
+            .query::<&PageDispatchedSnapshots>()
+            .iter(app.world())
+            .next()
+            .is_none()
+        {
+            app.world_mut().spawn((
+                Name::new("Page dispatched snapshots"),
+                PageDispatchedSnapshots::default(),
+            ));
+        }
+        if app
+            .world_mut()
+            .query::<&PageDispatchedEvals>()
+            .iter(app.world())
+            .next()
+            .is_none()
+        {
+            app.world_mut().spawn((
+                Name::new("Page dispatched evals"),
+                PageDispatchedEvals::default(),
+            ));
+        }
     }
 }
 
 fn clear_claimed(
-    mut dispatched: ResMut<PageDispatchedSnapshots>,
-    mut evals: ResMut<PageDispatchedEvals>,
+    mut dispatched: Single<&mut PageDispatchedSnapshots>,
+    mut evals: Single<&mut PageDispatchedEvals>,
 ) {
     dispatched.claimed.clear();
     evals.claimed.clear();
@@ -162,7 +184,7 @@ fn clear_claimed(
 
 fn reject_unclaimed(
     mut requests: MessageReader<PageSnapshotDispatch>,
-    dispatched: Res<PageDispatchedSnapshots>,
+    dispatched: Single<&PageDispatchedSnapshots>,
     mut completed: MessageWriter<PageSnapshotCompleted>,
 ) {
     for request in requests.read() {
@@ -180,7 +202,7 @@ fn reject_unclaimed(
 
 fn reject_unclaimed_evals(
     mut requests: MessageReader<PageEvalDispatch>,
-    dispatched: Res<PageDispatchedEvals>,
+    dispatched: Single<&PageDispatchedEvals>,
     mut completed: MessageWriter<PageEvalCompleted>,
 ) {
     for request in requests.read() {

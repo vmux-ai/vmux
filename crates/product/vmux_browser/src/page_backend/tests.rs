@@ -66,7 +66,7 @@ impl Plugin for FakePageBackendPlugin {
 
 fn fake_dispatch_evals(
     mut requests: MessageReader<PageEvalDispatch>,
-    mut dispatched: ResMut<PageDispatchedEvals>,
+    mut dispatched: Single<&mut PageDispatchedEvals>,
     mut fake: ResMut<FakePageBackend>,
     mut completed: MessageWriter<PageEvalCompleted>,
 ) {
@@ -100,7 +100,7 @@ fn fake_dispatch_scripts(
 
 fn fake_dispatch_snapshots(
     mut requests: MessageReader<PageSnapshotDispatch>,
-    mut dispatched: ResMut<PageDispatchedSnapshots>,
+    mut dispatched: Single<&mut PageDispatchedSnapshots>,
     mut fake: ResMut<FakePageBackend>,
     mut completed: MessageWriter<PageSnapshotCompleted>,
 ) {

@@ -26,7 +26,6 @@ pub enum NotifySet {
 impl Plugin for NotifyPlugin {
     fn build(&self, app: &mut App) {
         app.add_plugins(BlockingTaskPlugin::<dispatch::DeliveryOutcome>::default())
-            .init_resource::<NotificationPermissionState>()
             .init_resource::<NotificationBackend>()
             .init_resource::<NotificationDryRunLog>()
             .add_message::<ShowNotificationRequest>()
@@ -44,5 +43,17 @@ impl Plugin for NotifyPlugin {
                 ),
             )
             .add_plugins((dispatch::DispatchPlugin, retire::RetirePlugin));
+        if app
+            .world_mut()
+            .query::<&NotificationPermissionState>()
+            .iter(app.world())
+            .next()
+            .is_none()
+        {
+            app.world_mut().spawn((
+                Name::new("Notification permission state"),
+                NotificationPermissionState::default(),
+            ));
+        }
     }
 }
