@@ -1,9 +1,12 @@
+use std::marker::PhantomData;
+
 use bevy::prelude::*;
 
-use super::super::topology::{Id, Leaf, Slot, Split, Weight};
+use super::super::topology::{Split, Weight};
 use super::{
-    Allocated, Claimed, CleanupSet, ConsumeSet, Promotion, RestoreBinding, RestoreIntent,
-    ScaffoldOwner, Topology, TransferSet, Transferred,
+    Allocated, ApplyWeight, ArchivedPages, Claimed, CleanupSet, ConsumeSet, FocusRestored, InSpace,
+    InsertChildAt, OrderedChildren, Promotion, RefuseRestore, RestoreBinding, RestoreIntent,
+    ScaffoldOwner, TransferSet, Transferred, ValidateRestore, ValidateTopology,
 };
 
 pub(super) struct CommitPlugin;
@@ -17,26 +20,21 @@ impl Plugin for CommitPlugin {
 }
 
 fn transfer(world: &mut World, allocated: &mut QueryState<Entity, With<Allocated>>) {
-    let mut nodes = world.query::<(
-        Option<&Id>,
-        Option<&Weight>,
-        Has<Split>,
-        Has<Leaf>,
-        Has<Slot>,
-    )>();
     let operations = allocated.iter(world).collect::<Vec<_>>();
     for operation in operations {
         let Some(intent) = world.get::<RestoreIntent>(operation).copied() else {
             continue;
         };
-        let validation = Topology::validate(intent, world, operation, &mut nodes)
+        let validation = ValidateRestore { intent, operation }
+            .apply(world)
+            .and_then(|()| ValidateTopology(intent.root).apply(world))
             .and_then(|()| BindingValidation { intent, operation }.apply(world));
         if let Err(error) = validation {
-            Topology::refuse(world, operation, error);
+            RefuseRestore { operation, error }.apply(world);
             continue;
         }
         PromotionCommit { operation }.apply(world);
-        for archive in Topology::pages(intent.root, world) {
+        for archive in ArchivedPages(intent.root).apply(world).unwrap() {
             let stack = world.get::<RestoreBinding>(archive).unwrap().live;
             world.trigger(vmux_ecs::page::ArchiveRestoreRequest { archive, stack });
             world.entity_mut(archive).insert(Transferred);
@@ -59,7 +57,7 @@ impl Command for BindingValidation {
 
     fn apply(self, world: &mut World) -> Result<(), String> {
         let Self { intent, operation } = self;
-        let pages = Topology::pages(intent.root, world);
+        let pages = ArchivedPages(intent.root).apply(world).unwrap();
         if pages.is_empty() {
             return Err("archive has no pages".into());
         }
@@ -68,19 +66,18 @@ impl Command for BindingValidation {
             let Some(binding) = world.get::<RestoreBinding>(page) else {
                 return Err("archive page mapping is missing".into());
             };
+            let live = binding.live;
             if binding.operation != operation
-                || !targets.insert(binding.live)
-                || world.get::<crate::stack::Stack>(binding.live).is_none()
-                || !Topology::in_space(world, binding.live, intent.space)
+                || !targets.insert(live)
+                || world.get::<crate::stack::Stack>(live).is_none()
+                || !InSpace(live, intent.space).apply(world).unwrap()
                 || world
-                    .get::<ScaffoldOwner>(binding.live)
+                    .get::<ScaffoldOwner>(live)
                     .is_none_or(|owner| owner.0 != operation)
                 || world
-                    .get::<Children>(binding.live)
+                    .get::<Children>(live)
                     .is_some_and(|children| !children.is_empty())
-                || world
-                    .get::<vmux_ecs::PageNavigation>(binding.live)
-                    .is_some()
+                || world.get::<vmux_ecs::PageNavigation>(live).is_some()
             {
                 return Err("archive page mapping changed owner or scope".into());
             }
@@ -107,7 +104,9 @@ impl Command for PromotionCommit {
             .collect::<Vec<_>>();
         for (archive, live, direction) in pending {
             let survivor = SurvivorPromotion { live, operation }.apply(world).unwrap();
-            let target_order = Topology::ordered_children(world, archive)
+            let target_order = OrderedChildren(archive)
+                .apply(world)
+                .unwrap()
                 .into_iter()
                 .find_map(|child| {
                     world
@@ -117,7 +116,9 @@ impl Command for PromotionCommit {
                         .map(|order| order.0)
                 })
                 .unwrap_or(1);
-            let slot = Topology::ordered_children(world, archive)
+            let slot = OrderedChildren(archive)
+                .apply(world)
+                .unwrap()
                 .into_iter()
                 .find(|child| {
                     world
@@ -127,20 +128,21 @@ impl Command for PromotionCommit {
             let weight = slot
                 .and_then(|slot| world.get::<Weight>(slot))
                 .map_or(1.0, |weight| weight.0);
-            Topology::apply_weight(world, survivor, weight);
-            Topology::insert_at::<crate::pane::Pane>(
-                world,
+            ApplyWeight(survivor, weight).apply(world);
+            InsertChildAt::<crate::pane::Pane>(
                 live,
                 survivor,
                 if target_order == 0 { 1 } else { 0 },
-            );
+                PhantomData,
+            )
+            .apply(world);
             let live_weight = world
                 .get::<crate::pane::PaneSize>(live)
                 .map_or(1.0, |size| size.flex_grow);
             world
                 .entity_mut(live)
                 .insert(crate::pane::PaneSplit::bundle(direction));
-            Topology::apply_weight(world, live, live_weight);
+            ApplyWeight(live, live_weight).apply(world);
             world.entity_mut(archive).remove::<Promotion>();
         }
     }
@@ -232,7 +234,7 @@ fn consume(
             .remove::<ScaffoldOwner>()
             .insert(vmux_ecs::store::PageRestore);
         if world.get::<vmux_ecs::Active>(archive).is_some() {
-            Topology::focus(world, stack);
+            FocusRestored(stack).apply(world);
         }
         if let Some(launch) = page.launch {
             world.entity_mut(stack).insert(launch);
@@ -266,8 +268,12 @@ fn consume(
         let Some(intent) = world.get::<RestoreIntent>(operation).copied() else {
             continue;
         };
-        if !Topology::pages(intent.root, world).is_empty() {
-            Topology::refuse(world, operation, "archive transfer target retired".into());
+        if !ArchivedPages(intent.root).apply(world).unwrap().is_empty() {
+            RefuseRestore {
+                operation,
+                error: "archive transfer target retired".into(),
+            }
+            .apply(world);
             world.entity_mut(operation).remove::<Transferred>();
             continue;
         }

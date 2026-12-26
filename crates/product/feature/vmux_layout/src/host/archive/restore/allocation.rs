@@ -1,9 +1,12 @@
+use std::marker::PhantomData;
+
 use bevy::prelude::*;
 
 use super::super::topology::{Id, Leaf, Origin, Slot, Split, TabDirectory, TabGroup, Weight};
 use super::{
-    AllocateSet, Allocated, Prepared, Promotion, RestoreBinding, RestoreIntent, ScaffoldOwner,
-    Topology,
+    AllocatePages, AllocateSet, Allocated, ApplyWeight, FirstLeaf, InSpace, InsertChildAt,
+    OrderedChildren, Prepared, Promotion, RefuseRestore, RestoreBinding, RestoreIntent,
+    ScaffoldOwner, ValidateRestore, ValidateTopology,
 };
 
 pub(super) struct AllocationPlugin;
@@ -15,20 +18,16 @@ impl Plugin for AllocationPlugin {
 }
 
 fn allocate(world: &mut World, prepared: &mut QueryState<Entity, With<Prepared>>) {
-    let mut nodes = world.query::<(
-        Option<&Id>,
-        Option<&Weight>,
-        Has<Split>,
-        Has<Leaf>,
-        Has<Slot>,
-    )>();
     let prepared = prepared.iter(world).collect::<Vec<_>>();
     for operation in prepared {
         let Some(intent) = world.get::<RestoreIntent>(operation).copied() else {
             continue;
         };
-        if let Err(error) = Topology::validate(intent, world, operation, &mut nodes) {
-            Topology::refuse(world, operation, error);
+        if let Err(error) = (ValidateRestore { intent, operation })
+            .apply(world)
+            .and_then(|()| ValidateTopology(intent.root).apply(world))
+        {
+            RefuseRestore { operation, error }.apply(world);
             continue;
         }
         if world.get::<TabGroup>(intent.root).is_some() {
@@ -88,11 +87,11 @@ impl Command for GroupAllocation {
                 .get::<Origin>(intent.root)
                 .and_then(|origin| origin.tab_index)
         {
-            Topology::insert_at::<crate::tab::Tab>(world, intent.space, tab, index);
+            InsertChildAt::<crate::tab::Tab>(intent.space, tab, index, PhantomData).apply(world);
         }
         let mut pending = vec![(intent.root, tab)];
         while let Some((archive_parent, live_parent)) = pending.pop() {
-            let children = Topology::ordered_children(world, archive_parent);
+            let children = OrderedChildren(archive_parent).apply(world).unwrap();
             for archive in children {
                 if world.get::<vmux_ecs::ArchivedPage>(archive).is_some() {
                     continue;
@@ -123,7 +122,7 @@ impl Command for GroupAllocation {
                 world
                     .entity_mut(live)
                     .insert((crate::pane::PaneId(id), vmux_ecs::LastActivatedAt(0)));
-                Topology::apply_weight(world, live, weight);
+                ApplyWeight(live, weight).apply(world);
                 if archive_parent == intent.root {
                     world.entity_mut(live).insert((
                         bevy_cef::prelude::HostWindow(intent.window),
@@ -134,7 +133,12 @@ impl Command for GroupAllocation {
                     .entity_mut(archive)
                     .insert(RestoreBinding { operation, live });
                 if world.get::<Leaf>(archive).is_some() || world.get::<Slot>(archive).is_some() {
-                    Topology::allocate_pages(world, operation, archive, live);
+                    AllocatePages {
+                        operation,
+                        leaf: archive,
+                        live,
+                    }
+                    .apply(world);
                 } else {
                     pending.push((archive, live));
                 }
@@ -174,8 +178,8 @@ impl Command for SingleAllocation {
                     .collect::<Vec<_>>();
                 let live = candidates
                     .into_iter()
-                    .find(|leaf| Topology::in_space(world, *leaf, intent.space))
-                    .and_then(|leaf| Topology::first_leaf(world, leaf))
+                    .find(|&leaf| InSpace(leaf, intent.space).apply(world).unwrap())
+                    .and_then(|leaf| FirstLeaf(leaf).apply(world).unwrap())
                     .or_else(|| {
                         ReattachAllocation {
                             intent,
@@ -201,7 +205,8 @@ impl Command for SingleAllocation {
                                 .get::<Origin>(intent.root)
                                 .and_then(|origin| origin.tab_index)
                         {
-                            Topology::insert_at::<crate::tab::Tab>(world, intent.space, tab, index);
+                            InsertChildAt::<crate::tab::Tab>(intent.space, tab, index, PhantomData)
+                                .apply(world);
                         }
                         world
                             .spawn((
@@ -217,10 +222,15 @@ impl Command for SingleAllocation {
                 world
                     .entity_mut(node)
                     .insert(RestoreBinding { operation, live });
-                Topology::allocate_pages(world, operation, node, live);
+                AllocatePages {
+                    operation,
+                    leaf: node,
+                    live,
+                }
+                .apply(world);
                 break;
             }
-            nodes.extend(Topology::ordered_children(world, node));
+            nodes.extend(OrderedChildren(node).apply(world).unwrap());
         }
     }
 }
@@ -266,7 +276,7 @@ impl Command for ReattachAllocation {
             .filter_map(|(pane, value)| (value.0 == id).then_some(pane))
             .collect::<Vec<_>>()
             .into_iter()
-            .find(|pane| Topology::in_space(world, *pane, intent.space))
+            .find(|&pane| InSpace(pane, intent.space).apply(world).unwrap())
         else {
             return Ok(None);
         };
@@ -316,18 +326,18 @@ impl Command for ReattachAllocation {
                     )),
                 }
                 .id();
-                Topology::apply_weight(world, child, weight);
+                ApplyWeight(child, weight).apply(world);
                 let index = world
                     .get::<vmux_ecs::Order>(archive)
                     .map_or(usize::MAX, |order| order.0 as usize);
-                Topology::insert_at::<crate::pane::Pane>(world, live, child, index);
+                InsertChildAt::<crate::pane::Pane>(live, child, index, PhantomData).apply(world);
                 live = child;
             }
             world
                 .entity_mut(archive)
                 .insert(RestoreBinding { operation, live });
         }
-        Ok(Topology::first_leaf(world, live))
+        Ok(FirstLeaf(live).apply(world).unwrap())
     }
 }
 
@@ -355,7 +365,7 @@ impl Command for PromotionCheck {
         if live_split.direction != archived_split.0 {
             return Ok(true);
         }
-        let archived_children = Topology::ordered_children(world, parent).len();
+        let archived_children = OrderedChildren(parent).apply(world).unwrap().len();
         if archived_children != 2 {
             return Ok(false);
         }

@@ -152,20 +152,43 @@ fn late_and_rebound_layout_roots_follow_their_current_window_without_idle_writes
 #[test]
 fn scaffold_builds_tab_pane_stack_under_space() {
     let mut app = App::new();
-    let space = app.world_mut().spawn(crate::space::Space).id();
+    app.add_plugins((MinimalPlugins, LayoutSpawnPlugin));
+    let space = app
+        .world_mut()
+        .spawn((
+            crate::space::Space,
+            EffectiveStartupUrl("vmux://terminal/".into()),
+        ))
+        .id();
     let window = app.world_mut().spawn_empty().id();
-    let result = {
-        let world = app.world_mut();
-        let mut state = SystemState::<TabSpawner>::new(world);
-        let mut tabs = state.get_mut(world).unwrap();
-        let r = tabs.spawn(space, window, 8.0);
-        state.apply(world);
-        r
-    };
-    assert!(app.world().get::<Tab>(result.tab).is_some());
-    assert!(app.world().get::<Pane>(result.pane).is_some());
-    assert!(app.world().get::<Stack>(result.stack).is_some());
-    assert_eq!(app.world().get::<ChildOf>(result.tab).unwrap().get(), space);
+    app.world_mut().write_message(TabLayoutSpawnRequest {
+        space,
+        primary_window: window,
+        name: None,
+        startup_dir: None,
+        content: TabLayoutSpawnContent::startup_url_or_prompt(),
+        clear_pending_stack: false,
+        focus: true,
+        retire_tab: None,
+    });
+    app.update();
+    let tab = app
+        .world_mut()
+        .query_filtered::<Entity, With<Tab>>()
+        .single(app.world())
+        .unwrap();
+    let pane = app
+        .world_mut()
+        .query_filtered::<Entity, (With<Pane>, Without<crate::pane::PaneSplit>)>()
+        .single(app.world())
+        .unwrap();
+    let stack = app
+        .world_mut()
+        .query_filtered::<Entity, With<Stack>>()
+        .single(app.world())
+        .unwrap();
+    assert_eq!(app.world().get::<ChildOf>(tab).unwrap().get(), space);
+    assert_eq!(app.world().get::<ChildOf>(stack).unwrap().get(), pane);
 }
 
 static HOME_ENV_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());

@@ -1,4 +1,4 @@
-use crate::{TabLayoutSpawnContent, TabLayoutSpawnRequest, host::swap::SiblingOrder};
+use crate::{TabLayoutSpawnContent, TabLayoutSpawnRequest, host::swap::SwapSiblings};
 use bevy::ecs::{relationship::Relationship, system::Commands};
 use bevy::prelude::*;
 pub use command::{
@@ -295,7 +295,8 @@ fn shift(
     active_tab: crate::stack::ActiveTabParam,
     tabs: Query<Entity, LiveTab>,
     child_of: Query<&ChildOf>,
-    mut order: SiblingOrder,
+    children_query: Query<&Children>,
+    mut commands: Commands,
 ) {
     for request in requests.read() {
         let Some(active) = active_tab.get() else {
@@ -305,28 +306,35 @@ fn shift(
             continue;
         };
         let parent = child_of.get();
-        let (positions, active_index) = {
-            let Ok(children) = order.children.get(parent) else {
-                continue;
-            };
-            let positions = children
-                .iter()
-                .enumerate()
-                .filter(|(_, entity)| tabs.contains(*entity))
-                .map(|(index, _)| index)
-                .collect::<Vec<_>>();
-            let Some(active_index) = SiblingOrder::index(active, children, &positions) else {
-                continue;
-            };
-            (positions, active_index)
+        let Ok(children) = children_query.get(parent) else {
+            continue;
+        };
+        let positions = children
+            .iter()
+            .enumerate()
+            .filter(|(_, entity)| tabs.contains(*entity))
+            .map(|(index, _)| index)
+            .collect::<Vec<_>>();
+        let Some(active_index) = positions
+            .iter()
+            .position(|&position| children[position] == active)
+        else {
+            continue;
         };
         let pair = if request.0 == SiblingDirection::Previous {
-            SiblingOrder::previous(active_index)
+            active_index
+                .checked_sub(1)
+                .map(|previous| (active_index, previous))
         } else {
-            SiblingOrder::next(active_index, positions.len())
+            (active_index + 1 < positions.len()).then(|| (active_index, active_index + 1))
         };
-        if let Some((left, right)) = pair {
-            order.swap(parent, &positions, left, right);
+        if let Some((a, b)) = pair {
+            commands.queue(SwapSiblings {
+                parent,
+                kind_positions: positions,
+                a,
+                b,
+            });
         }
     }
 }

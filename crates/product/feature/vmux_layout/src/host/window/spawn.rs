@@ -6,7 +6,7 @@ use crate::{
     stack::Stack,
     tab::Tab,
 };
-use bevy::ecs::system::{Commands, SystemParam};
+use bevy::ecs::system::Commands;
 use bevy::prelude::*;
 use bevy_cef::prelude::HostWindow;
 use vmux_ecs::{
@@ -39,52 +39,61 @@ impl Plugin for LayoutSpawnPlugin {
 #[derive(SystemSet, Clone, Debug, PartialEq, Eq, Hash)]
 pub(crate) struct TabLayoutSpawnSet;
 
-#[derive(Clone, Copy)]
-pub(in crate::host) struct TabScaffold {
-    pub(in crate::host) tab: Entity,
-    pub(in crate::host) pane: Entity,
-    pub(in crate::host) stack: Entity,
-}
-
-#[derive(SystemParam)]
-pub(in crate::host) struct TabSpawner<'w, 's> {
-    settings: Option<Res<'w, LayoutSettings>>,
-    commands: Commands<'w, 's>,
-}
-
-impl TabSpawner<'_, '_> {
-    pub(in crate::host) fn gap_px(&self) -> f32 {
-        self.settings
-            .as_deref()
-            .map_or(crate::event::PANE_GAP_PX, |settings| settings.pane.gap)
-    }
-
-    pub(in crate::host) fn spawn(
-        &mut self,
-        space: Entity,
-        primary_window: Entity,
-        gap_px: f32,
-    ) -> TabScaffold {
-        let tab = self
-            .commands
+fn spawn(
+    mut reader: MessageReader<TabLayoutSpawnRequest>,
+    mut page_open_requests: MessageWriter<PageOpenRequest>,
+    spaces: Query<&EffectiveStartupUrl, With<crate::space::Space>>,
+    active_tabs: Query<(Entity, &ChildOf), (With<Tab>, With<Active>)>,
+    projection: crate::presentation::Projection,
+    transitions: Query<&crate::presentation::Transition>,
+    settings: Option<Res<LayoutSettings>>,
+    mut commands: Commands,
+) {
+    let gap_px = settings
+        .as_deref()
+        .map_or(crate::event::PANE_GAP_PX, |settings| settings.pane.gap);
+    let gap = PaneSplitDirection::Row.gaps(gap_px);
+    for request in reader.read() {
+        let Ok(startup_url) = spaces.get(request.space) else {
+            continue;
+        };
+        let previous = request.focus.then(|| {
+            active_tabs
+                .iter()
+                .find(|(_, parent)| parent.parent() == request.space)
+                .map(|(tab, _)| tab)
+        });
+        let startup_dir = request
+            .startup_dir
+            .as_ref()
+            .and_then(|dir| dir.canonicalize().ok())
+            .filter(|dir| dir.is_dir())
+            .and_then(|dir| dir.to_str().map(str::to_string));
+        let activated = if request.focus {
+            LastActivatedAt::now()
+        } else {
+            LastActivatedAt(0)
+        };
+        let tab_e = commands
             .spawn((
                 Tab::bundle(),
-                LastActivatedAt::now(),
+                activated,
                 CreatedAt::now(),
-                ChildOf(space),
+                ChildOf(request.space),
             ))
+            .insert(Tab {
+                name: request.name.clone().unwrap_or_default(),
+                startup_dir,
+            })
             .id();
-
-        let gap = PaneSplitDirection::Row.gaps(gap_px);
-        let split_root = self
-            .commands
+        let split_root = commands
             .spawn((
                 Pane,
                 PaneSplit {
                     direction: PaneSplitDirection::Row,
                 },
-                HostWindow(primary_window),
-                super::WindowHost(primary_window),
+                HostWindow(request.primary_window),
+                super::WindowHost(request.primary_window),
                 Transform::default(),
                 Node {
                     flex_grow: 1.0,
@@ -94,93 +103,30 @@ impl TabSpawner<'_, '_> {
                     row_gap: gap.row_gap,
                     ..default()
                 },
-                ChildOf(tab),
+                ChildOf(tab_e),
             ))
             .id();
-
-        let pane = self
-            .commands
-            .spawn((
-                PaneBundle::default(),
-                LastActivatedAt::now(),
-                ChildOf(split_root),
-            ))
+        let leaf = commands
+            .spawn((PaneBundle::default(), activated, ChildOf(split_root)))
             .id();
-
-        let stack = self
-            .commands
-            .spawn((
-                Stack::bundle(),
-                LastActivatedAt::now(),
-                CreatedAt::now(),
-                ChildOf(pane),
-            ))
+        let stack = commands
+            .spawn((Stack::bundle(), activated, CreatedAt::now(), ChildOf(leaf)))
             .id();
-
-        TabScaffold { tab, pane, stack }
-    }
-}
-
-fn spawn(
-    mut reader: MessageReader<TabLayoutSpawnRequest>,
-    mut page_open_requests: MessageWriter<PageOpenRequest>,
-    spaces: Query<&EffectiveStartupUrl, With<crate::space::Space>>,
-    active_tabs: Query<(Entity, &ChildOf), (With<Tab>, With<Active>)>,
-    projection: crate::presentation::Projection,
-    transitions: Query<&crate::presentation::Transition>,
-    mut tabs: TabSpawner,
-) {
-    let gap_px = tabs.gap_px();
-    for request in reader.read() {
-        let Ok(startup_url) = spaces.get(request.space) else {
-            continue;
-        };
-        let previous = request
-            .focus
-            .then(|| {
-                active_tabs
-                    .iter()
-                    .find(|(_, parent)| parent.parent() == request.space)
-                    .map(|(tab, _)| tab)
-            })
-            .flatten();
-        let startup_dir = request
-            .startup_dir
-            .as_ref()
-            .and_then(|startup_dir| startup_dir.canonicalize().ok())
-            .filter(|startup_dir| startup_dir.is_dir())
-            .and_then(|startup_dir| startup_dir.to_str().map(str::to_string));
-        let TabScaffold {
-            tab: tab_e,
-            pane: leaf,
-            stack,
-        } = tabs.spawn(request.space, request.primary_window, gap_px);
-        tabs.commands.entity(tab_e).insert(Tab {
-            name: request.name.clone().unwrap_or_default(),
-            startup_dir,
-        });
         if let Some(retired) = request.retire_tab {
             let visible = projection.retained(retired).unwrap_or(retired);
             let pending = transitions.get(retired).ok();
-            tabs.commands
+            commands
                 .entity(tab_e)
                 .insert(crate::presentation::Transition::retiring(
                     visible, retired, pending,
                 ));
-        } else if let Some(previous) = previous {
-            tabs.commands
+        } else if let Some(Some(previous)) = previous {
+            commands
                 .entity(tab_e)
                 .insert(crate::presentation::Transition::retain(previous));
         }
-        if !request.focus {
-            tabs.commands.entity(tab_e).insert(LastActivatedAt(0));
-            tabs.commands.entity(leaf).insert(LastActivatedAt(0));
-            tabs.commands.entity(stack).insert(LastActivatedAt(0));
-        }
         if let Some(prompt) = &request.content.pending_prompt {
-            tabs.commands
-                .entity(stack)
-                .insert(PendingPrompt(prompt.clone()));
+            commands.entity(stack).insert(PendingPrompt(prompt.clone()));
         }
         let url = request
             .content

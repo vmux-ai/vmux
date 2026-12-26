@@ -1,75 +1,83 @@
-use bevy::ecs::system::Commands;
-use bevy::ecs::system::SystemParam;
 use bevy::prelude::*;
 
-#[derive(SystemParam)]
-pub struct SiblingOrder<'w, 's> {
-    pub children: Query<'w, 's, &'static Children>,
-    commands: Commands<'w, 's>,
+pub(in crate::host) struct SwapSiblings {
+    pub(in crate::host) parent: Entity,
+    pub(in crate::host) kind_positions: Vec<usize>,
+    pub(in crate::host) a: usize,
+    pub(in crate::host) b: usize,
 }
 
-impl SiblingOrder<'_, '_> {
-    pub fn index(entity: Entity, children: &Children, kind_positions: &[usize]) -> Option<usize> {
-        kind_positions
-            .iter()
-            .position(|&position| children[position] == entity)
-    }
+impl Command for SwapSiblings {
+    type Out = ();
 
-    pub fn previous(active: usize) -> Option<(usize, usize)> {
-        active.checked_sub(1).map(|previous| (active, previous))
-    }
-
-    pub fn next(active: usize, len: usize) -> Option<(usize, usize)> {
-        (active + 1 < len).then(|| (active, active + 1))
-    }
-
-    pub fn swap(&mut self, parent: Entity, kind_positions: &[usize], a: usize, b: usize) {
-        if a == b {
+    fn apply(self, world: &mut World) {
+        if self.a == self.b {
             return;
         }
-        let Ok(children) = self.children.get(parent) else {
+        let Some(children) = world.get::<Children>(self.parent) else {
             return;
         };
-        let Some(&position_a) = kind_positions.get(a) else {
+        let Some(&position_a) = self.kind_positions.get(self.a) else {
             return;
         };
-        let Some(&position_b) = kind_positions.get(b) else {
+        let Some(&position_b) = self.kind_positions.get(self.b) else {
             return;
         };
         let mut reordered = children.iter().collect::<Vec<_>>();
         reordered.swap(position_a, position_b);
-        self.apply(parent, reordered);
+        for &child in &reordered {
+            if let Ok(mut entity) = world.get_entity_mut(child) {
+                entity.remove::<ChildOf>();
+            }
+        }
+        for child in reordered {
+            if let Ok(mut entity) = world.get_entity_mut(child) {
+                entity.insert(ChildOf(self.parent));
+            }
+        }
     }
+}
 
-    pub fn move_to(&mut self, parent: Entity, kind_positions: &[usize], from: usize, to: usize) {
-        if from == to {
+pub(in crate::host) struct MoveSibling {
+    pub(in crate::host) parent: Entity,
+    pub(in crate::host) kind_positions: Vec<usize>,
+    pub(in crate::host) from: usize,
+    pub(in crate::host) to: usize,
+}
+
+impl Command for MoveSibling {
+    type Out = ();
+
+    fn apply(self, world: &mut World) {
+        if self.from == self.to {
             return;
         }
-        let Ok(children) = self.children.get(parent) else {
+        let Some(children) = world.get::<Children>(self.parent) else {
             return;
         };
-        let mut kinds = kind_positions
+        let mut kinds = self
+            .kind_positions
             .iter()
             .map(|position| children[*position])
             .collect::<Vec<_>>();
-        if from >= kinds.len() || to >= kinds.len() {
+        if self.from >= kinds.len() || self.to >= kinds.len() {
             return;
         }
-        let moved = kinds.remove(from);
-        kinds.insert(to, moved);
+        let moved = kinds.remove(self.from);
+        kinds.insert(self.to, moved);
         let mut reordered = children.iter().collect::<Vec<_>>();
-        for (position, entity) in kind_positions.iter().zip(kinds) {
+        for (position, entity) in self.kind_positions.iter().zip(kinds) {
             reordered[*position] = entity;
         }
-        self.apply(parent, reordered);
-    }
-
-    fn apply(&mut self, parent: Entity, children: Vec<Entity>) {
-        for &child in &children {
-            self.commands.entity(child).remove::<ChildOf>();
+        for &child in &reordered {
+            if let Ok(mut entity) = world.get_entity_mut(child) {
+                entity.remove::<ChildOf>();
+            }
         }
-        for child in children {
-            self.commands.entity(child).insert(ChildOf(parent));
+        for child in reordered {
+            if let Ok(mut entity) = world.get_entity_mut(child) {
+                entity.insert(ChildOf(self.parent));
+            }
         }
     }
 }
@@ -77,7 +85,6 @@ impl SiblingOrder<'_, '_> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use bevy::ecs::system::RunSystemOnce;
 
     #[test]
     fn move_sibling_supports_arbitrary_reordering_without_moving_other_kinds() {
@@ -88,11 +95,13 @@ mod tests {
         let second = app.world_mut().spawn(ChildOf(parent)).id();
         let third = app.world_mut().spawn(ChildOf(parent)).id();
 
-        app.world_mut()
-            .run_system_once(move |mut order: SiblingOrder| {
-                order.move_to(parent, &[0, 2, 3], 0, 2);
-            })
-            .unwrap();
+        MoveSibling {
+            parent,
+            kind_positions: vec![0, 2, 3],
+            from: 0,
+            to: 2,
+        }
+        .apply(app.world_mut());
 
         assert_eq!(
             app.world()

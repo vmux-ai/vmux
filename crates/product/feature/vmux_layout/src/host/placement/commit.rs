@@ -10,8 +10,9 @@ use crate::stack::Stack;
 use super::fit::SplitFit;
 use super::query::Scope;
 use super::{
-    CreatedStack, OpenIntent, Pending, PlacementAdmissionSet, PlacementCommitSet, PlacementQuery,
-    PlacementStarting, PreviousNavigation, Routed, StackIntent, StackPlaced, Unplaced,
+    CreatedStack, OpenIntent, Pending, PlacementAdmissionSet, PlacementCommitSet, PlacementPolicy,
+    PlacementStacks, PlacementStarting, PlacementTopology, PreviousNavigation, Routed, StackIntent,
+    StackPlaced, Unplaced,
 };
 
 pub(super) struct PlacementCommitPlugin;
@@ -151,6 +152,23 @@ impl Writer<'_, '_> {
         self.commands.entity(operation).despawn();
     }
 
+    fn mark_routed(
+        &mut self,
+        operation: Entity,
+        stack: Entity,
+        navigation: Option<vmux_ecs::PageOpenId>,
+        created: bool,
+    ) {
+        self.commands.entity(operation).remove::<Pending>().insert((
+            EntityTarget::<Stack>::new(stack),
+            PreviousNavigation(navigation),
+            Routed,
+        ));
+        if created {
+            self.commands.entity(operation).insert(CreatedStack);
+        }
+    }
+
     fn refuse_stale(&mut self, operation: Entity, intent: &OpenIntent) {
         if let Some(request_id) = intent.request_id {
             self.responses.write(
@@ -168,7 +186,9 @@ fn open(
     event: On<CommitOpen>,
     operations: Query<(&EntityTarget<Pane>, &Scope, &OpenIntent, &OperationState)>,
     routed: Query<(Entity, &EntityTarget<Stack>), With<Routed>>,
-    layout: PlacementQuery,
+    topology: PlacementTopology,
+    stacks: PlacementStacks,
+    policy: PlacementPolicy,
     fit: SplitFit,
     mut writer: Writer,
 ) {
@@ -177,34 +197,41 @@ fn open(
         return;
     };
     if !matches!(state, OperationState::Pending | OperationState::Running)
-        || !layout.valid(vmux_ecs::EntityTargetOps(*origin).entity(), *scope)
+        || !topology.valid(vmux_ecs::EntityTargetOps(*origin).entity(), *scope)
     {
         writer.refuse_stale(operation, intent);
         return;
     }
     let anchor = vmux_ecs::EntityTargetOps(*origin).entity();
-    let reuse = layout.reuse(anchor, &intent.url, intent.direction.is_none());
+    let reuse = stacks.reuse(
+        anchor,
+        &intent.url,
+        intent.direction.is_none(),
+        &topology,
+        &policy,
+    );
     let (stack, pane, requested, created) = if let Some(stack) = reuse {
-        let pane = layout.parent(stack).unwrap_or(anchor);
-        let requested = layout.stack_url(stack) != Some(intent.url.as_str());
+        let pane = topology.parent(stack).unwrap_or(anchor);
+        let requested = policy.stack_url(stack, &stacks) != Some(intent.url.as_str());
         if requested {
             writer.open(stack, intent);
         }
-        (stack, pane, requested, layout.fresh(stack))
+        (stack, pane, requested, stacks.fresh(stack))
     } else {
         let (mut pane, split) = if let Some(direction) = intent.direction {
-            match layout.sibling(anchor, direction) {
+            match topology.sibling(anchor, direction) {
                 Some(sibling) => (sibling, None),
                 None => fit.constrain(
                     anchor,
                     anchor,
                     Some(PaneSplitDirection::from(direction)),
                     true,
+                    &topology,
                 ),
             }
         } else {
-            let (target, split) = layout.destination(anchor, &intent.url);
-            fit.constrain(anchor, target, split, false)
+            let (target, split) = policy.destination(anchor, &intent.url, &topology, &stacks, &fit);
+            fit.constrain(anchor, target, split, false, &topology)
         };
         let before = matches!(
             intent.direction,
@@ -217,12 +244,12 @@ fn open(
             pane = writer.split(
                 pane,
                 direction,
-                &layout.stacks(pane),
+                &stacks.stacks(pane, &topology),
                 intent.focus,
-                layout.is_split(pane),
+                topology.is_split(pane),
                 before,
             );
-        } else if layout.placement(&intent.url).refresh {
+        } else if policy.placement(&intent.url).refresh {
             writer.touch(pane);
         }
         let activity = if intent.focus {
@@ -242,7 +269,11 @@ fn open(
         (stack, pane, true, true)
     };
     if intent.focus {
-        writer.focus(stack, pane, layout.tab(pane).or_else(|| layout.tab(anchor)));
+        writer.focus(
+            stack,
+            pane,
+            topology.tab(pane).or_else(|| topology.tab(anchor)),
+        );
     }
     if !requested {
         writer.complete_reused(operation, intent);
@@ -253,18 +284,7 @@ fn open(
             writer.commands.entity(previous).despawn();
         }
     }
-    writer
-        .commands
-        .entity(operation)
-        .remove::<Pending>()
-        .insert((
-            EntityTarget::<Stack>::new(stack),
-            PreviousNavigation(layout.navigation(stack)),
-            Routed,
-        ));
-    if created {
-        writer.commands.entity(operation).insert(CreatedStack);
-    }
+    writer.mark_routed(operation, stack, stacks.navigation(stack), created);
 }
 
 fn place(
@@ -276,7 +296,9 @@ fn place(
         &StackIntent,
         &OperationState,
     )>,
-    layout: PlacementQuery,
+    topology: PlacementTopology,
+    stacks: PlacementStacks,
+    policy: PlacementPolicy,
     fit: SplitFit,
     mut writer: Writer,
 ) {
@@ -286,10 +308,10 @@ fn place(
     };
     let stack = vmux_ecs::EntityTargetOps(*target).entity();
     if !matches!(state, OperationState::Pending | OperationState::Running)
-        || !layout.valid(vmux_ecs::EntityTargetOps(*origin).entity(), *scope)
-        || !layout.unadmitted(stack)
+        || !topology.valid(vmux_ecs::EntityTargetOps(*origin).entity(), *scope)
+        || !stacks.unadmitted(stack, &topology)
     {
-        if layout.stack_exists(stack) && layout.parent(stack).is_some() {
+        if stacks.stack_exists(stack) && topology.parent(stack).is_some() {
             writer.commands.entity(stack).remove::<Unplaced>();
         }
         writer.commands.entity(operation).remove::<Pending>();
@@ -301,15 +323,19 @@ fn place(
         return;
     }
     let anchor = if intent.primary_anchor {
-        layout.primary(vmux_ecs::EntityTargetOps(*origin).entity())
+        policy.primary(
+            vmux_ecs::EntityTargetOps(*origin).entity(),
+            &topology,
+            &stacks,
+        )
     } else {
         vmux_ecs::EntityTargetOps(*origin).entity()
     };
     let (mut pane, split) = if let Some(direction) = intent.direction {
         (anchor, Some(PaneSplitDirection::from(direction)))
     } else if intent.automatic {
-        let (target, split) = layout.destination(anchor, &intent.url);
-        fit.constrain(anchor, target, split, false)
+        let (target, split) = policy.destination(anchor, &intent.url, &topology, &stacks, &fit);
+        fit.constrain(anchor, target, split, false, &topology)
     } else {
         (anchor, None)
     };
@@ -320,17 +346,17 @@ fn place(
         )
     );
     if let Some(direction) = split {
-        let stacks: Vec<_> = layout
-            .stacks(pane)
+        let existing: Vec<_> = stacks
+            .stacks(pane, &topology)
             .into_iter()
             .filter(|existing| *existing != stack)
             .collect();
         pane = writer.split(
             pane,
             direction,
-            &stacks,
+            &existing,
             intent.focus,
-            layout.is_split(pane),
+            topology.is_split(pane),
             before,
         );
     }
@@ -341,7 +367,11 @@ fn place(
         .remove::<Unplaced>();
     writer.touch(pane);
     if intent.focus {
-        writer.focus(stack, pane, layout.tab(pane).or_else(|| layout.tab(anchor)));
+        writer.focus(
+            stack,
+            pane,
+            topology.tab(pane).or_else(|| topology.tab(anchor)),
+        );
     }
     writer.commands.entity(operation).remove::<Pending>();
     writer.commands.trigger(StackPlaced {

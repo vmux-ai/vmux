@@ -165,6 +165,7 @@ struct HeaderAddresses<'w, 's> {
     pages: Query<'w, 's, (&'static AddressContribution, &'static PageMetadata)>,
     routes: Query<'w, 's, &'static PageManifest>,
     manifests: Query<'w, 's, &'static FeatureManifest>,
+    active_runs: Query<'w, 's, &'static vmux_ecs::ActiveWorkflowRun>,
 }
 
 impl HeaderAddresses<'_, '_> {
@@ -179,13 +180,12 @@ impl HeaderAddresses<'_, '_> {
             let mut specificity = None;
             for candidate in &self.routes {
                 let pattern = vmux_api::RoutePattern::new(candidate.route, candidate.owns_subtree);
-                if !pattern.matches(&metadata.url) {
-                    continue;
-                }
-                let rank = pattern.specificity(&metadata.url);
-                if route.is_none() || rank >= specificity {
-                    route = Some(candidate);
-                    specificity = rank;
+                if pattern.matches(&metadata.url) {
+                    let rank = pattern.specificity(&metadata.url);
+                    if route.is_none() || rank >= specificity {
+                        route = Some(candidate);
+                        specificity = rank;
+                    }
                 }
             }
             if let Some(route) = route {
@@ -214,12 +214,10 @@ impl HeaderAddresses<'_, '_> {
         for mut option in self.manifests.iter().collect::<AddressOptions>().0 {
             if let Some(vmux_api::address::AddressIntent::Navigate { url }) = &option.intent {
                 for candidate in contextual {
-                    let Some(vmux_api::address::AddressIntent::Navigate { url: target }) =
+                    if let Some(vmux_api::address::AddressIntent::Navigate { url: target }) =
                         &candidate.intent
-                    else {
-                        continue;
-                    };
-                    if vmux_api::RoutePattern::new(url, true).matches(target) {
+                        && vmux_api::RoutePattern::new(url, true).matches(target)
+                    {
                         option = candidate.clone();
                         break;
                     }
@@ -228,89 +226,15 @@ impl HeaderAddresses<'_, '_> {
             options.push(option);
         }
         for candidate in contextual {
-            if !options
-                .iter()
-                .any(|option| option.intent == candidate.intent)
-            {
+            if !options.iter().any(|o| o.intent == candidate.intent) {
                 options.push(candidate.clone());
             }
         }
         options
     }
-}
 
-#[derive(SystemParam)]
-struct ToolbarWorkflows<'w, 's> {
-    manifests: Query<'w, 's, &'static FeatureManifest>,
-    active: Query<'w, 's, &'static vmux_ecs::ActiveWorkflowRun>,
-}
-
-impl ToolbarWorkflows<'_, '_> {
     fn active_run(&self) -> Option<vmux_api::workflow::ActiveWorkflowRunRow> {
-        self.active.iter().find_map(|run| run.0.clone())
-    }
-
-    fn collect(&self, active_url: &str) -> Vec<vmux_api::workflow::WorkflowRow> {
-        let mut items = Vec::new();
-        for manifest in &self.manifests {
-            for workflow in &manifest.workflows {
-                if !workflow.exposed_in_pane_menu() || !workflow.matches_url(active_url) {
-                    continue;
-                }
-                let title = if workflow.title_message_id.is_empty() {
-                    workflow.title.clone()
-                } else {
-                    vmux_ui::i18n::translate(&workflow.title_message_id)
-                };
-                let description = if workflow.description_message_id.is_empty() {
-                    workflow.description.clone()
-                } else {
-                    vmux_ui::i18n::translate(&workflow.description_message_id)
-                };
-                items.push(vmux_api::workflow::WorkflowRow {
-                    id: workflow.id.clone(),
-                    slash: workflow.slash.clone(),
-                    title,
-                    description,
-                    icon: workflow.icon.clone(),
-                    default_tools: workflow.default_tools.clone(),
-                    optional_tools: workflow.optional_tools.clone(),
-                    background: workflow.execution
-                        == vmux_feature::manifest::WorkflowExecution::BackgroundOneShot,
-                });
-            }
-            for tool in &manifest.tools {
-                let Some(action) = &tool.pane_action else {
-                    continue;
-                };
-                if !action.matches_url(active_url) {
-                    continue;
-                }
-                let title = if action.title_message_id.is_empty() {
-                    action.title.clone()
-                } else {
-                    vmux_ui::i18n::translate(&action.title_message_id)
-                };
-                let description = if action.description_message_id.is_empty() {
-                    action.description.clone()
-                } else {
-                    vmux_ui::i18n::translate(&action.description_message_id)
-                };
-                items.push(vmux_api::workflow::WorkflowRow {
-                    id: format!("tool:{}", tool.name),
-                    slash: tool.name.clone(),
-                    title,
-                    description,
-                    icon: action.icon.clone(),
-                    default_tools: vec![tool.name.clone()],
-                    optional_tools: action.optional_tools.clone(),
-                    background: action.execution
-                        == vmux_feature::manifest::WorkflowExecution::BackgroundOneShot,
-                });
-            }
-        }
-        items.sort_by(|first, second| first.id.cmp(&second.id));
-        items
+        self.active_runs.iter().find_map(|run| run.0.clone())
     }
 }
 
@@ -366,7 +290,6 @@ fn project(
         With<LayoutCef>,
     >,
     addresses: HeaderAddresses,
-    toolbar_workflows: ToolbarWorkflows,
     mut changes: HeaderChanges,
     surface: HeaderSurface,
     #[cfg(test)] mut builds: Option<ResMut<HeaderBuilds>>,
@@ -377,7 +300,7 @@ fn project(
     let empty_team = TeamUiState::default();
     let active = surface.active();
     let changed = changes.take() || surface.is_changed();
-    let active_workflow = toolbar_workflows.active_run();
+    let active_workflow = addresses.active_run();
     for (entity, stacks, bookmarks, team, current, source) in &layouts {
         if current.is_some()
             && source.is_some_and(|source| source.0 == active)
@@ -411,7 +334,54 @@ fn project(
             .as_ref()
             .map(|row| row.url.as_str())
             .unwrap_or_default();
-        next.0.workflows = toolbar_workflows.collect(active_url);
+        let localized = |fallback: &str, key: &str| {
+            if key.is_empty() {
+                fallback.to_string()
+            } else {
+                vmux_ui::i18n::translate(key)
+            }
+        };
+        let mut workflows = Vec::new();
+        for manifest in &addresses.manifests {
+            for workflow in &manifest.workflows {
+                if !workflow.exposed_in_pane_menu() || !workflow.matches_url(active_url) {
+                    continue;
+                }
+                workflows.push(vmux_api::workflow::WorkflowRow {
+                    id: workflow.id.clone(),
+                    slash: workflow.slash.clone(),
+                    title: localized(&workflow.title, &workflow.title_message_id),
+                    description: localized(&workflow.description, &workflow.description_message_id),
+                    icon: workflow.icon.clone(),
+                    default_tools: workflow.default_tools.clone(),
+                    optional_tools: workflow.optional_tools.clone(),
+                    background: workflow.execution
+                        == vmux_feature::manifest::WorkflowExecution::BackgroundOneShot,
+                });
+            }
+            for tool in &manifest.tools {
+                let Some(action) = tool
+                    .pane_action
+                    .as_ref()
+                    .filter(|a| a.matches_url(active_url))
+                else {
+                    continue;
+                };
+                workflows.push(vmux_api::workflow::WorkflowRow {
+                    id: format!("tool:{}", tool.name),
+                    slash: tool.name.clone(),
+                    title: localized(&action.title, &action.title_message_id),
+                    description: localized(&action.description, &action.description_message_id),
+                    icon: action.icon.clone(),
+                    default_tools: vec![tool.name.clone()],
+                    optional_tools: action.optional_tools.clone(),
+                    background: action.execution
+                        == vmux_feature::manifest::WorkflowExecution::BackgroundOneShot,
+                });
+            }
+        }
+        workflows.sort_by(|first, second| first.id.cmp(&second.id));
+        next.0.workflows = workflows;
         next.0.active_workflow = active_workflow.clone();
         next.0.privacy_masked = surface.is_privacy_masked(entity, active, active_url);
         if let Some(owner) = active

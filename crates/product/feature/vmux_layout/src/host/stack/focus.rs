@@ -4,7 +4,7 @@ pub use vmux_ecs::layout::stack::{ActiveTabParam, LayoutFocus};
 
 use crate::active_pane::{ActiveStack, ProfileId};
 use crate::host::command::LayoutRequestSet;
-use crate::host::swap::SiblingOrder;
+use crate::host::swap::SwapSiblings;
 use crate::host::target::SiblingDirection;
 use crate::pane::PendingCursorWarp;
 
@@ -146,7 +146,7 @@ fn shift(
     active_tab_param: ActiveTabParam,
     focus: LayoutFocus,
     stack_q: Query<Entity, LiveStack>,
-    mut order: SiblingOrder,
+    mut commands: Commands,
 ) {
     for request in reader.read() {
         let (_, active_pane, active_stack) = focus.resolve(active_tab_param.get());
@@ -165,16 +165,26 @@ fn shift(
             .filter(|(_, entity)| stack_q.contains(*entity))
             .map(|(index, _)| index)
             .collect();
-        let Some(active_index) = SiblingOrder::index(stack, children, &kind_positions) else {
+        let Some(active_index) = kind_positions
+            .iter()
+            .position(|&position| children[position] == stack)
+        else {
             continue;
         };
         let pair = if request.0 == SiblingDirection::Previous {
-            SiblingOrder::previous(active_index)
+            active_index
+                .checked_sub(1)
+                .map(|previous| (active_index, previous))
         } else {
-            SiblingOrder::next(active_index, kind_positions.len())
+            (active_index + 1 < kind_positions.len()).then(|| (active_index, active_index + 1))
         };
-        if let Some((left, right)) = pair {
-            order.swap(pane, &kind_positions, left, right);
+        if let Some((a, b)) = pair {
+            commands.queue(SwapSiblings {
+                parent: pane,
+                kind_positions,
+                a,
+                b,
+            });
         }
     }
 }

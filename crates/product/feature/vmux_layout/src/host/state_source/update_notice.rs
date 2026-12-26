@@ -1,4 +1,6 @@
 use bevy::prelude::*;
+use bevy_cef::prelude::Browsers;
+use vmux_ecs::ui::UiIpcReady;
 use vmux_ecs::{CascadeRemovePlugin, UiStateWrite, UpdateStage, UpdateState};
 
 use crate::cef::LayoutCef;
@@ -6,7 +8,7 @@ use crate::event::{UpdateCleared, UpdateProgress, UpdateReady};
 use crate::projection::LayoutUiProjectionSet;
 use crate::state::LayoutUiState;
 
-use super::{FocusedLayout, LayoutDelivery};
+use super::FocusedLayout;
 
 pub(super) struct UpdateNoticePlugin;
 
@@ -38,10 +40,10 @@ impl UpdateNoticeReceipt {
 
 fn push(
     mut commands: Commands,
-    delivery: LayoutDelivery,
+    browsers: Option<NonSend<Browsers>>,
     layout: FocusedLayout,
     state: Option<Single<&UpdateState>>,
-    receipts: Query<&UpdateNoticeReceipt, With<LayoutCef>>,
+    receipts: Query<(Has<UiIpcReady>, Option<&UpdateNoticeReceipt>), With<LayoutCef>>,
 ) {
     let Some(state) = state else {
         return;
@@ -49,10 +51,17 @@ fn push(
     let Some((cef_e, page_ready_changed)) = layout.get() else {
         return;
     };
-    if !delivery.available(cef_e) {
+    let Ok((surface_ready, previous)) = receipts.get(cef_e) else {
+        return;
+    };
+    let delivery_ready = surface_ready
+        || browsers
+            .as_ref()
+            .is_some_and(|browsers| browsers.can_emit_to(&cef_e));
+    if !delivery_ready {
         return;
     }
-    let unchanged = receipts.get(cef_e).is_ok_and(|previous| {
+    let unchanged = previous.is_some_and(|previous| {
         previous.stage == state.stage
             && previous.version == state.version
             && previous.downloaded == state.downloaded

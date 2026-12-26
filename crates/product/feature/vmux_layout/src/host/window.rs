@@ -13,8 +13,6 @@ use bevy::winit::WINIT_WINDOWS;
 use bevy_cef::prelude::*;
 pub use shell::NewWindowWorkspace;
 use shell::WindowShellPlugin;
-#[cfg(test)]
-pub(super) use spawn::TabSpawner;
 pub(crate) use spawn::{LayoutSpawnPlugin, TabLayoutSpawnSet};
 use vmux_ecs::Active;
 pub use vmux_ecs::layout::window::{

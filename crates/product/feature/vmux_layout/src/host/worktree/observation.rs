@@ -1,6 +1,5 @@
 use std::path::{Path, PathBuf};
 
-use bevy::ecs::system::SystemParam;
 use bevy::prelude::*;
 use vmux_ecs::CascadeRemovePlugin;
 use vmux_git::worktree::CheckoutInfo;
@@ -41,12 +40,6 @@ pub(super) struct CheckoutIdentity {
     fingerprint: CheckoutFingerprint,
 }
 
-#[derive(SystemParam)]
-pub(super) struct CheckoutObservations<'w, 's> {
-    values: Query<'w, 's, &'static mut CheckoutObservation>,
-    commands: Commands<'w, 's>,
-}
-
 impl CheckoutIdentity {
     fn new(startup_dir: String, info: &CheckoutInfo) -> Option<Self> {
         Some(Self {
@@ -60,9 +53,7 @@ impl CheckoutIdentity {
         self.startup_dir == startup_dir
             && CheckoutFingerprint::read(&self.info).as_ref() == Some(&self.fingerprint)
     }
-}
 
-impl CheckoutObservations<'_, '_> {
     pub(super) fn observed_directory(path: &Path) -> Option<PathBuf> {
         if !path.is_absolute() || !path.exists() {
             return None;
@@ -78,24 +69,6 @@ impl CheckoutObservations<'_, '_> {
                 .take_while(|ancestor| *ancestor != root)
                 .any(|ancestor| ancestor.join(".git").exists())
     }
-
-    fn current(&self, tab: Entity, startup_dir: &str) -> Option<CheckoutInfo> {
-        let observation = self.values.get(tab).ok()?.0.as_ref()?;
-        if !observation.is_current(startup_dir) {
-            return None;
-        }
-        Some(observation.info.clone())
-    }
-
-    fn store(&mut self, tab: Entity, startup_dir: String, info: Option<&CheckoutInfo>) {
-        let next = info.and_then(|info| CheckoutIdentity::new(startup_dir, info));
-        match self.values.get_mut(tab) {
-            Ok(mut observation) => observation.0 = next,
-            Err(_) => {
-                self.commands.entity(tab).insert(CheckoutObservation(next));
-            }
-        }
-    }
 }
 
 fn rebind_directories(
@@ -103,11 +76,11 @@ fn rebind_directories(
     mut tabs: Query<&mut Tab>,
     mut workspaces: Query<&mut TabWorkspace>,
     managed: Query<(), With<TabWorktree>>,
-    mut checkouts: CheckoutObservations,
+    mut observations: Query<&mut CheckoutObservation>,
     mut commands: Commands,
 ) {
     for observed in reader.read() {
-        let Some(observed_dir) = CheckoutObservations::observed_directory(&observed.path) else {
+        let Some(observed_dir) = CheckoutIdentity::observed_directory(&observed.path) else {
             continue;
         };
         let Ok(mut tab) = tabs.get_mut(observed.tab) else {
@@ -119,17 +92,32 @@ fn rebind_directories(
         let Ok(current_dir) = Path::new(&current).canonicalize() else {
             continue;
         };
-        if CheckoutObservations::is_within(&observed_dir, &current_dir) {
+        if CheckoutIdentity::is_within(&observed_dir, &current_dir) {
             continue;
         }
         let Ok(observed_info) = CheckoutInfo::try_from(observed_dir.as_path()) else {
             continue;
         };
-        let current_info = match checkouts.current(observed.tab, &current) {
+        let cached = observations
+            .get(observed.tab)
+            .ok()
+            .and_then(|obs| obs.0.as_ref())
+            .filter(|obs| obs.is_current(&current))
+            .map(|obs| obs.info.clone());
+        let current_info = match cached {
             Some(info) => Some(info),
             None => {
                 let info = CheckoutInfo::try_from(Path::new(&current)).ok();
-                checkouts.store(observed.tab, current, info.as_ref());
+                let next = info
+                    .as_ref()
+                    .and_then(|info| CheckoutIdentity::new(current, info));
+                if let Ok(mut obs) = observations.get_mut(observed.tab) {
+                    obs.0 = next;
+                } else {
+                    commands
+                        .entity(observed.tab)
+                        .insert(CheckoutObservation(next));
+                }
                 info
             }
         };
@@ -141,7 +129,7 @@ fn rebind_directories(
             continue;
         }
         if current_info.as_ref().is_some_and(|current_info| {
-            CheckoutObservations::is_within(&observed_dir, &current_info.root)
+            CheckoutIdentity::is_within(&observed_dir, &current_info.root)
         }) {
             continue;
         }
@@ -169,7 +157,14 @@ fn rebind_directories(
             }
         }
         tab.startup_dir = Some(startup_dir.clone());
-        checkouts.store(observed.tab, startup_dir, Some(&observed_info));
+        let next = CheckoutIdentity::new(startup_dir, &observed_info);
+        if let Ok(mut obs) = observations.get_mut(observed.tab) {
+            obs.0 = next;
+        } else {
+            commands
+                .entity(observed.tab)
+                .insert(CheckoutObservation(next));
+        }
         if managed.contains(observed.tab) {
             commands
                 .entity(observed.tab)

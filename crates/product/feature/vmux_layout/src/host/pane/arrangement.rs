@@ -1,4 +1,4 @@
-use crate::host::swap::SiblingOrder;
+use crate::host::swap::SwapSiblings;
 use bevy::ecs::system::Commands;
 use bevy::{
     ecs::{relationship::Relationship, system::SystemParam},
@@ -31,7 +31,6 @@ fn arrange_from_commands(
     active_tab: ActiveTabParam,
     focus: LayoutFocus,
     mut tree: PaneTree,
-    mut order: SiblingOrder,
 ) {
     for request in reader.read() {
         let arrangement = request.0;
@@ -59,17 +58,27 @@ fn arrange_from_commands(
                     })
                     .map(|(index, _)| index)
                     .collect();
-                let Some(active_index) = SiblingOrder::index(active, children, &pane_positions)
+                let Some(active_index) = pane_positions
+                    .iter()
+                    .position(|&position| children[position] == active)
                 else {
                     continue;
                 };
                 let pair = if arrangement == PaneArrangement::SwapPrevious {
-                    SiblingOrder::previous(active_index)
+                    active_index
+                        .checked_sub(1)
+                        .map(|previous| (active_index, previous))
                 } else {
-                    SiblingOrder::next(active_index, pane_positions.len())
+                    (active_index + 1 < pane_positions.len())
+                        .then(|| (active_index, active_index + 1))
                 };
-                if let Some((from, to)) = pair {
-                    order.swap(parent, &pane_positions, from, to);
+                if let Some((a, b)) = pair {
+                    tree.commands.queue(SwapSiblings {
+                        parent,
+                        kind_positions: pane_positions,
+                        a,
+                        b,
+                    });
                 }
             }
             PaneArrangement::RotateForward | PaneArrangement::RotateBackward => {

@@ -9,7 +9,7 @@ use vmux_ecs::{EntityTarget, OperationBundle, OperationRetained, OperationState,
 use crate::pane::{OpenBesideRequest, Pane};
 use crate::stack::Stack;
 
-pub(crate) use query::PlacementQuery;
+pub(crate) use query::{PlacementPolicy, PlacementStacks, PlacementTopology};
 
 mod commit;
 mod fit;
@@ -82,13 +82,13 @@ struct Sequence(u32);
 
 fn admit_open(
     mut requests: MessageReader<OpenBesideRequest>,
-    layout: PlacementQuery,
+    topology: PlacementTopology,
     mut sequence: ResMut<Sequence>,
     mut commands: Commands,
     mut responses: MessageWriter<vmux_ecs::agent::AgentCommandResponse>,
 ) {
     for request in requests.read() {
-        let Some(scope) = layout.scope(request.pane) else {
+        let Some(scope) = topology.scope(request.pane) else {
             if let Some(request_id) = request.request_id {
                 responses.write(
                     vmux_ecs::agent::AgentReply::new(vmux_api::protocol::AgentRequestId(
@@ -125,7 +125,8 @@ fn admit_open(
 
 fn admit_stack(
     request: On<PlaceStackRequest>,
-    layout: PlacementQuery,
+    topology: PlacementTopology,
+    stacks: Query<(), With<Stack>>,
     states: Query<&OperationState>,
     mut sequence: ResMut<Sequence>,
     mut commands: Commands,
@@ -134,11 +135,11 @@ fn admit_stack(
     let valid = states
         .get(request.operation)
         .is_ok_and(|state| matches!(state, OperationState::Pending | OperationState::Running));
-    let scope = layout.scope(request.anchor);
+    let scope = topology.scope(request.anchor);
     if !valid
         || scope.is_none()
-        || !layout.stack_exists(request.stack)
-        || layout.parent(request.stack).is_some()
+        || !stacks.contains(request.stack)
+        || topology.parent(request.stack).is_some()
     {
         commands.trigger(StackPlaced {
             operation: request.operation,
