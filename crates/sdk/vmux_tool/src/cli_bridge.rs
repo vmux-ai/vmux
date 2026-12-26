@@ -5,7 +5,7 @@ use bevy_ecs::prelude::*;
 use bevy_ecs::system::SystemParam;
 use serde_json::{Value, json};
 use vmux_api::protocol::{AgentImage, ProcessId};
-use vmux_ecs::cli::{CliInvocation, CliResult};
+use vmux_ecs::cli::{CliInvocation, CliOutcome};
 use vmux_ecs::{JsonArguments, ProcessAnchor};
 
 use crate::ToolInvocation;
@@ -46,11 +46,11 @@ impl CliResponder<'_, '_> {
     pub fn fail(&mut self, invocation: Entity, json: bool, error: String) {
         if json {
             println!("{}", json!({ "ok": false, "error": error }));
-            self.commands.entity(invocation).insert(CliResult(Ok(1)));
+            self.commands.entity(invocation).insert(CliOutcome(Ok(1)));
         } else {
             self.commands
                 .entity(invocation)
-                .insert(CliResult(Err(error)));
+                .insert(CliOutcome(Err(error)));
         }
     }
 

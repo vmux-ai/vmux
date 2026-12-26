@@ -3,7 +3,7 @@ use std::time::Duration;
 use bevy_ecs::prelude::*;
 use bevy_tasks::{IoTaskPool, TaskPoolBuilder};
 use dioxus::prelude::*;
-use vmux_app::ecs::{AsyncTask, TaskPlugin, TaskResult, TaskToken, TaskWake, TaskWaker};
+use vmux_app::ecs::{AsyncTask, TaskOutcome, TaskPlugin, TaskToken, TaskWake, TaskWaker};
 use vmux_app::prelude::*;
 
 // Solves entity-owned async work on Bevy's IoTaskPool with race-free TaskToken cancellation
@@ -209,16 +209,15 @@ fn on_clear_finished(
     }
 }
 
-// Consumes completed TaskResult<String> components once and removes them.
 fn collect_results(
-    mut tasks: Query<(Entity, &mut TrackedTask, &mut TaskResult<String>)>,
+    mut tasks: Query<(Entity, &mut TrackedTask, &mut TaskOutcome<String>)>,
     mut commands: Commands,
 ) {
     for (entity, mut tracked, mut result) in &mut tasks {
         if let Some(Ok(payload)) = result.value.take() {
             tracked.outcome = Some(payload);
         }
-        commands.entity(entity).remove::<TaskResult<String>>();
+        commands.entity(entity).remove::<TaskOutcome<String>>();
     }
 }
 

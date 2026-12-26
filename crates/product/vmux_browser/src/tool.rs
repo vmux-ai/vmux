@@ -5,7 +5,7 @@ use bevy_ecs::prelude::{
 use serde::Deserialize;
 use vmux_api::browser::AgentOpenBrowser;
 use vmux_api::protocol::{AgentPayload, AgentRequest, ProcessId};
-use vmux_ecs::cli::{CliInvocation, CliResult, CliToolSet};
+use vmux_ecs::cli::{CliInvocation, CliOutcome, CliToolSet};
 use vmux_ecs::{ProcessAnchor, ToolCallSet};
 use vmux_feature::manifest::FeaturePlugin;
 use vmux_tool::{
@@ -254,14 +254,14 @@ fn route_open(
         {
             Ok(anchor) => anchor,
             Err(error) => {
-                commands.entity(entity).insert(CliResult(Err(format!(
+                commands.entity(entity).insert(CliOutcome(Err(format!(
                     "invalid browser launch anchor: {error}"
                 ))));
                 continue;
             }
         };
         if anchor.is_some() && command.source.is_none() {
-            commands.entity(entity).insert(CliResult(Err(
+            commands.entity(entity).insert(CliOutcome(Err(
                 "browser launch anchor requires a source conversation".into(),
             )));
             continue;
@@ -271,7 +271,7 @@ fn route_open(
             Err(error) => {
                 commands
                     .entity(entity)
-                    .insert(CliResult(Err(error.to_string())));
+                    .insert(CliOutcome(Err(error.to_string())));
                 continue;
             }
         };
@@ -438,7 +438,7 @@ mod tests {
 
         let error = app
             .world()
-            .get::<CliResult>(missing_source)
+            .get::<CliOutcome>(missing_source)
             .unwrap()
             .0
             .as_ref()

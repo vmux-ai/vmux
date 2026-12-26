@@ -4,7 +4,7 @@ use std::path::PathBuf;
 use bevy_app::{App, Plugin, Update};
 use bevy_ecs::prelude::*;
 use serde::{Deserialize, Serialize};
-use vmux_ecs::cli::{CliArgOsValue, CliArgValue, CliFlag, CliInvocation, CliResult};
+use vmux_ecs::cli::{CliArgOsValue, CliArgValue, CliFlag, CliInvocation, CliOutcome};
 
 use crate::Stage;
 
@@ -191,7 +191,7 @@ impl From<&ScaffoldJsonReport> for RenderedScaffoldReport {
 }
 
 fn parse(
-    requests: Query<(Entity, &CliInvocation), (Without<ScaffoldParsed>, Without<CliResult>)>,
+    requests: Query<(Entity, &CliInvocation), (Without<ScaffoldParsed>, Without<CliOutcome>)>,
     mut commands: Commands,
 ) {
     for (entity, invocation) in &requests {
@@ -207,7 +207,7 @@ fn parse(
                         commands.entity(entity).insert((
                             ScaffoldParsed,
                             ScaffoldFailure(error),
-                            CliResult(Err(message)),
+                            CliOutcome(Err(message)),
                         ));
                         continue;
                     }
@@ -217,7 +217,7 @@ fn parse(
                         commands.entity(entity).insert((
                             ScaffoldParsed,
                             ScaffoldFailure(error),
-                            CliResult(Err(message)),
+                            CliOutcome(Err(message)),
                         ));
                         continue;
                     }
@@ -234,7 +234,7 @@ fn parse(
             commands.entity(entity).insert((
                 ScaffoldParsed,
                 ScaffoldFailure(error),
-                CliResult(Err(message)),
+                CliOutcome(Err(message)),
             ));
             continue;
         };
@@ -253,7 +253,7 @@ fn parse(
                 commands.entity(entity).insert((
                     ScaffoldParsed,
                     ScaffoldFailure(failure),
-                    CliResult(Err(message)),
+                    CliOutcome(Err(message)),
                 ));
                 continue;
             }
@@ -272,7 +272,7 @@ fn parse(
 }
 
 fn report(
-    requests: Query<(Entity, &ScaffoldRequest), (With<ScaffoldWritten>, Without<CliResult>)>,
+    requests: Query<(Entity, &ScaffoldRequest), (With<ScaffoldWritten>, Without<CliOutcome>)>,
     targets: Query<
         (
             &ChildOf,
@@ -311,7 +311,7 @@ fn report(
                 Err(error) => {
                     commands
                         .entity(entity)
-                        .insert(CliResult(Err(error.to_string())));
+                        .insert(CliOutcome(Err(error.to_string())));
                     continue;
                 }
             }
@@ -321,6 +321,6 @@ fn report(
         println!("{rendered}");
         commands
             .entity(entity)
-            .insert((ScaffoldReportOutput(rendered), CliResult(Ok(0))));
+            .insert((ScaffoldReportOutput(rendered), CliOutcome(Ok(0))));
     }
 }

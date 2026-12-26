@@ -327,7 +327,7 @@ mod tests {
     use vmux_dx::storage_runtime::jobs::Capture;
     use vmux_ecs::OperationBundle;
     use vmux_ecs::Order;
-    use vmux_ecs::cli::CliResult;
+    use vmux_ecs::cli::CliOutcome;
 
     #[test]
     fn removing_a_step_drains_its_worker_and_restores_the_independent_keychain() {
@@ -434,18 +434,18 @@ mod tests {
             std::thread::sleep(Duration::from_millis(5));
         }
         app.world_mut().entity_mut(step).despawn();
-        assert!(app.world().get::<CliResult>(context).is_none());
+        assert!(app.world().get::<CliOutcome>(context).is_none());
         loop {
             app.update();
-            if app.world().get::<CliResult>(context).is_some() {
+            if app.world().get::<CliOutcome>(context).is_some() {
                 break;
             };
             assert!(Instant::now() < deadline, "keychain cleanup did not drain");
             std::thread::sleep(Duration::from_millis(5));
         }
         assert!(matches!(
-            app.world().get::<CliResult>(context),
-            Some(CliResult(Err(_)))
+            app.world().get::<CliOutcome>(context),
+            Some(CliOutcome(Err(_)))
         ));
         let calls = fs::read_to_string(root.join("cleanup")).unwrap();
         assert!(calls.starts_with("list-keychains -d user -s /fixture/login.keychain-db\n"));

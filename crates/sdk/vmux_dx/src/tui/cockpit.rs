@@ -6,7 +6,7 @@ use std::sync::atomic::AtomicBool;
 use bevy_app::{App, Update};
 use bevy_ecs::prelude::*;
 use bevy_ecs::system::SystemParam;
-use vmux_ecs::cli::{CliArgOsValue, CliArgValue, CliFlag, CliInvocation, CliResult};
+use vmux_ecs::cli::{CliArgOsValue, CliArgValue, CliFlag, CliInvocation, CliOutcome};
 use vmux_ecs::{OperationBundle, OperationState, Order};
 use vmux_job::{BlockingSubmit, BlockingTaskFailed, JobWake, Lane};
 use vmux_tui_dom::ThemePreset;
@@ -50,7 +50,7 @@ fn start(
         (
             Without<InspectJob>,
             Without<CockpitActive>,
-            Without<CliResult>,
+            Without<CliOutcome>,
         ),
     >,
     mut mode: ResMut<TerminalMode>,
@@ -73,32 +73,32 @@ fn start(
                 .theme()
                 .theme_list(mode.theme);
             output.write_stdout(&text);
-            commands.entity(entity).insert(CliResult::default());
+            commands.entity(entity).insert(CliOutcome::default());
             continue;
         }
         if let Some(name) = CliArgValue::from((invocation, "theme")).0 {
             let Some(preset) = ThemePreset::parse(name) else {
                 commands
                     .entity(entity)
-                    .insert(CliResult(Err(format!("Unknown TUI theme: {name}"))));
+                    .insert(CliOutcome(Err(format!("Unknown TUI theme: {name}"))));
                 continue;
             };
             mode.theme = preset;
             hud.saved_theme = preset;
             if let Err(error) = DxThemePrefs::new(&env.0).save(preset) {
-                commands
-                    .entity(entity)
-                    .insert(CliResult(Err(format!("Failed to save TUI theme: {error}"))));
+                commands.entity(entity).insert(CliOutcome(Err(format!(
+                    "Failed to save TUI theme: {error}"
+                ))));
                 continue;
             }
             if !mode.interactive {
                 output.write_stdout(&format!("CLI TUI theme set to {}\n", preset.id()));
-                commands.entity(entity).insert(CliResult::default());
+                commands.entity(entity).insert(CliOutcome::default());
                 continue;
             }
         }
         if !mode.interactive {
-            commands.entity(entity).insert(CliResult(Err(
+            commands.entity(entity).insert(CliOutcome(Err(
                 "Interactive TUI requires a terminal (TTY); run explicit subcommands like vmux desktop, vmux build, or vmux cache status".into(),
             )));
             continue;
@@ -112,7 +112,7 @@ fn start(
             Err(error) => {
                 commands
                     .entity(entity)
-                    .insert(CliResult(Err(error.to_string())));
+                    .insert(CliOutcome(Err(error.to_string())));
                 continue;
             }
         };
@@ -156,7 +156,7 @@ fn open(
             With<BlockingTaskFailed<InspectOutcome>>,
         )>,
     >,
-    requests: Query<&InspectJob, Without<CliResult>>,
+    requests: Query<&InspectJob, Without<CliOutcome>>,
     mut commands: Commands,
 ) {
     for (job_entity, outcome, failed, submitted_parent, parent) in &results {
@@ -176,13 +176,13 @@ fn open(
                 if !message.is_empty() {
                     commands.entity(root).insert(FailedDiagnostic(message));
                 }
-                commands.entity(root).insert(CliResult(Ok(e.code() as u8)));
+                commands.entity(root).insert(CliOutcome(Ok(e.code() as u8)));
                 continue;
             }
             (None, Some(f)) => {
                 commands
                     .entity(root)
-                    .insert(CliResult(Err(f.error.to_string())));
+                    .insert(CliOutcome(Err(f.error.to_string())));
                 continue;
             }
             (None, None) => continue,
@@ -231,9 +231,9 @@ fn open(
 }
 
 fn cancel(
-    inspecting: Query<(Entity, &InspectJob), Without<CliResult>>,
+    inspecting: Query<(Entity, &InspectJob), Without<CliOutcome>>,
     mut jobs: Query<(&Flight, &mut OperationState), With<InspectCockpit>>,
-    active: Query<(Entity, &CockpitActive), Without<CliResult>>,
+    active: Query<(Entity, &CockpitActive), Without<CliOutcome>>,
     mut session: TerminalIo,
     mut commands: Commands,
 ) {
@@ -251,7 +251,7 @@ fn cancel(
             commands
                 .entity(entity)
                 .remove::<InspectJob>()
-                .insert(CliResult(Ok(code)));
+                .insert(CliOutcome(Ok(code)));
         }
     }
     for (root, handle) in &active {
@@ -261,7 +261,7 @@ fn cancel(
         commands
             .entity(root)
             .remove::<CockpitActive>()
-            .insert(CliResult(Ok(code)));
+            .insert(CliOutcome(Ok(code)));
     }
 }
 
@@ -328,7 +328,7 @@ impl InteractivePanels<'_, '_> {
         self.session.deactivate();
         for (entity, parent, _, _) in &self.cockpits {
             self.commands.entity(entity).despawn();
-            let result = (FailedDiagnostic(message.clone()), CliResult(Ok(1)));
+            let result = (FailedDiagnostic(message.clone()), CliOutcome(Ok(1)));
             self.commands
                 .entity(parent.parent())
                 .remove::<CockpitActive>()
@@ -336,7 +336,7 @@ impl InteractivePanels<'_, '_> {
         }
         for (entity, parent, _) in &self.prompts {
             self.commands.entity(entity).despawn();
-            let result = (FailedDiagnostic(message.clone()), CliResult(Ok(1)));
+            let result = (FailedDiagnostic(message.clone()), CliOutcome(Ok(1)));
             self.commands
                 .entity(parent.parent())
                 .remove::<(CleanConfirming, PromptActive)>()
@@ -380,7 +380,7 @@ fn finish(
     mut decisions: MessageReader<CockpitDecided>,
     mut requests: Query<
         (&mut CliInvocation, &CockpitActive, Option<&mut HudSession>),
-        Without<CliResult>,
+        Without<CliOutcome>,
     >,
     mut mode: ResMut<TerminalMode>,
     mut io: TerminalIo,
@@ -403,7 +403,7 @@ fn finish(
                     theme.muted("See you next build.")
                 ));
             }
-            commands.entity(decision.root).insert(CliResult::default());
+            commands.entity(decision.root).insert(CliOutcome::default());
             continue;
         };
         invocation.command = command_id.into();

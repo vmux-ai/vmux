@@ -1,7 +1,7 @@
 use bevy_app::{App, Plugin, Update};
 use bevy_ecs::prelude::*;
 use vmux_ecs::OperationState;
-use vmux_ecs::cli::CliResult;
+use vmux_ecs::cli::CliOutcome;
 
 use super::{
     DotfileAdoptRequest, DotfileImportRequest, DotfileUnlinkRequest, HomebrewImportRequest,
@@ -111,18 +111,18 @@ fn complete_imports(
 ) {
     for (entity, npm, brew, failure, state) in &requests {
         let result = if state == Some(&OperationState::Canceled) {
-            CliResult(Err("tool operation was canceled".into()))
+            CliOutcome(Err("tool operation was canceled".into()))
         } else if let Some(failure) = failure {
-            CliResult(Err(failure.0.clone()))
+            CliOutcome(Err(failure.0.clone()))
         } else if let Some(npm) = npm {
             println!("imported {} NPM package(s)", npm.packages);
-            CliResult::default()
+            CliOutcome::default()
         } else if let Some(brew) = brew {
             println!(
                 "imported {} formulae and {} casks",
                 brew.formulae, brew.casks
             );
-            CliResult::default()
+            CliOutcome::default()
         } else {
             continue;
         };
@@ -176,14 +176,14 @@ fn complete_physical(
             continue;
         }
         let result = if state == Some(&OperationState::Canceled) {
-            CliResult(Err("dotfile import canceled".into()))
+            CliOutcome(Err("dotfile import canceled".into()))
         } else if !finished {
             continue;
         } else if let Some(failure) = failure {
-            CliResult(Err(failure.0.clone()))
+            CliOutcome(Err(failure.0.clone()))
         } else if let Some(imported) = imported {
             println!("imported {} dotfile package(s)", imported.packages);
-            CliResult::default()
+            CliOutcome::default()
         } else {
             continue;
         };
@@ -231,14 +231,14 @@ fn complete_adoption(
             continue;
         }
         let result = if state == Some(&OperationState::Canceled) {
-            CliResult(Err("dotfile adoption canceled".into()))
+            CliOutcome(Err("dotfile adoption canceled".into()))
         } else if !finished {
             continue;
         } else if let Some(failure) = failure {
-            CliResult(Err(failure.0.clone()))
+            CliOutcome(Err(failure.0.clone()))
         } else if let Some(adopted) = adopted {
             println!("{}", adopted.path.display());
-            CliResult::default()
+            CliOutcome::default()
         } else {
             continue;
         };
@@ -287,17 +287,17 @@ fn complete_dotfiles(
             continue;
         }
         let result = if state == Some(&OperationState::Canceled) {
-            CliResult(Err("dotfile operation canceled".into()))
+            CliOutcome(Err("dotfile operation canceled".into()))
         } else if !finished {
             continue;
         } else if let Some(failure) = failure {
-            CliResult(Err(failure.0.clone()))
+            CliOutcome(Err(failure.0.clone()))
         } else if let Some(applied) = applied {
             println!("linked {} file(s)", applied.files);
-            CliResult::default()
+            CliOutcome::default()
         } else if let Some(disabled) = disabled {
             println!("unlinked {} file(s)", disabled.files);
-            CliResult::default()
+            CliOutcome::default()
         } else {
             continue;
         };
@@ -329,14 +329,14 @@ fn complete_available(
             continue;
         }
         let result = if state == Some(&OperationState::Canceled) {
-            CliResult(Err("dotfile import canceled".into()))
+            CliOutcome(Err("dotfile import canceled".into()))
         } else if !finished {
             continue;
         } else if let Some(failure) = failure {
-            CliResult(Err(failure.0.clone()))
+            CliOutcome(Err(failure.0.clone()))
         } else if let Some(imported) = imported {
             println!("imported {} dotfile package(s)", imported.packages);
-            CliResult::default()
+            CliOutcome::default()
         } else {
             continue;
         };

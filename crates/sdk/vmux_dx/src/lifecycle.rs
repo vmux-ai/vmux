@@ -28,7 +28,7 @@ use bevy_app::Update;
 use bevy_ecs::prelude::*;
 use vmux_ecs::CreatedAt;
 use vmux_ecs::OperationState;
-use vmux_ecs::cli::CliResult;
+use vmux_ecs::cli::CliOutcome;
 
 pub(crate) struct LifecyclePlugin;
 
@@ -77,7 +77,7 @@ fn cancel(
     signals: Option<Res<signals::Signals>>,
     running: Query<&Started, With<Running>>,
     pending_drains: Query<&PendingDrain>,
-    mut operations: Query<(Entity, &mut OperationState), (With<Accepted>, Without<CliResult>)>,
+    mut operations: Query<(Entity, &mut OperationState), (With<Accepted>, Without<CliOutcome>)>,
     mut commands: Commands,
 ) {
     if signals.is_none() {
@@ -93,7 +93,7 @@ fn cancel(
         if !pending {
             commands
                 .entity(entity)
-                .insert(CliResult(Ok((128 + signal) as u8)));
+                .insert(CliOutcome(Ok((128 + signal) as u8)));
         }
     }
 }
@@ -123,7 +123,7 @@ impl Command for FailStep {
                 root.insert(FailedExit(self.code));
             }
         } else if let Ok(mut root) = world.get_entity_mut(self.root) {
-            root.insert(CliResult(Ok(self.code)));
+            root.insert(CliOutcome(Ok(self.code)));
         }
     }
 }
@@ -150,14 +150,16 @@ fn collect(
             commands.entity(completion.entity).despawn();
             if let Ok((_, mut state)) = operations.get_mut(completion.context) {
                 if *state == OperationState::Canceled {
-                    commands.entity(completion.context).insert(CliResult(Ok((128
-                        + crate::platform::SignalPending::from(()).0.unwrap_or(15))
-                        as u8)));
+                    commands
+                        .entity(completion.context)
+                        .insert(CliOutcome(Ok((128
+                            + crate::platform::SignalPending::from(()).0.unwrap_or(15))
+                            as u8)));
                 } else {
                     *state = OperationState::Failed;
                     commands
                         .entity(completion.context)
-                        .insert(CliResult(Err("Development step ownership changed".into())));
+                        .insert(CliOutcome(Err("Development step ownership changed".into())));
                 }
             }
             continue;
@@ -177,7 +179,7 @@ fn collect(
                 .entity(completion.entity)
                 .remove::<(Running, Lease)>()
                 .insert((Completed, OperationState::Failed));
-            commands.entity(completion.context).insert(CliResult(Err(
+            commands.entity(completion.context).insert(CliOutcome(Err(
                 "Development operation is no longer running".into(),
             )));
             continue;
@@ -226,7 +228,7 @@ fn apply(
             *state = OperationState::Failed;
             commands
                 .entity(root)
-                .insert(CliResult(Err("Development step ownership changed".into())));
+                .insert(CliOutcome(Err("Development step ownership changed".into())));
             continue;
         }
         if *state != OperationState::Running {
@@ -314,8 +316,8 @@ fn apply(
 }
 
 fn retire(
-    requests: Query<(Entity, &Retirement, &OperationState), Without<CliResult>>,
-    failed: Query<(Entity, &FailedExit), Without<CliResult>>,
+    requests: Query<(Entity, &Retirement, &OperationState), Without<CliOutcome>>,
+    failed: Query<(Entity, &FailedExit), Without<CliOutcome>>,
     running: Query<&Started, With<Running>>,
     pending_drains: Query<&PendingDrain>,
     mut commands: Commands,
@@ -327,11 +329,11 @@ fn retire(
             continue;
         };
         let result = if *state == OperationState::Canceled {
-            CliResult(Ok(
+            CliOutcome(Ok(
                 (128 + crate::platform::SignalPending::from(()).0.unwrap_or(15)) as u8,
             ))
         } else {
-            CliResult(Err(failure.0.to_string()))
+            CliOutcome(Err(failure.0.to_string()))
         };
         commands.entity(entity).insert(result);
     }
@@ -341,14 +343,14 @@ fn retire(
         {
             continue;
         }
-        commands.entity(entity).insert(CliResult(Ok(exit.0)));
+        commands.entity(entity).insert(CliOutcome(Ok(exit.0)));
     }
 }
 
 fn finish(
     operations: Query<
         (Entity, &Children, &OperationState),
-        (With<Accepted>, Without<AutoBuild>, Without<CliResult>),
+        (With<Accepted>, Without<AutoBuild>, Without<CliOutcome>),
     >,
     running: Query<&Started, With<Running>>,
     pending_drains: Query<&PendingDrain>,
@@ -377,7 +379,7 @@ fn finish(
         if ready {
             commands
                 .entity(entity)
-                .insert((OperationState::Succeeded, CliResult::default()));
+                .insert((OperationState::Succeeded, CliOutcome::default()));
         }
     }
 }

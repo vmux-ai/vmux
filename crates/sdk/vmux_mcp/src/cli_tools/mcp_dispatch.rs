@@ -2,7 +2,7 @@ use std::path::PathBuf;
 
 use bevy_app::{App, Plugin, Update};
 use bevy_ecs::prelude::*;
-use vmux_ecs::cli::{CliInvocation, CliResult};
+use vmux_ecs::cli::{CliInvocation, CliOutcome};
 
 use super::{
     McpCliTarget, Stage, WaitingMcpAuth, WaitingMcpDoctor, WaitingMcpList, WaitingMcpMutation,
@@ -48,7 +48,7 @@ fn route_read(
             }
             "tool.mcp.trust" => {
                 let Some(id) = vmux_ecs::cli::CliArgValue::from((invocation, "id")).0 else {
-                    target.insert(CliResult(Err("MCP server ID is required".into())));
+                    target.insert(CliOutcome(Err("MCP server ID is required".into())));
                     continue;
                 };
                 let cwd = vmux_ecs::cli::CliArgOsValue::from((invocation, "cwd"))
@@ -161,7 +161,7 @@ fn route_write(
         match invocation.command.as_str() {
             "tool.mcp.add" => {
                 let Some(id) = value("id") else {
-                    target.insert(CliResult(Err("MCP server ID is required".into())));
+                    target.insert(CliOutcome(Err("MCP server ID is required".into())));
                     continue;
                 };
                 match crate::McpServerSpec::try_from(invocation) {
@@ -178,13 +178,13 @@ fn route_write(
                         ));
                     }
                     Err(error) => {
-                        target.insert(CliResult(Err(error)));
+                        target.insert(CliOutcome(Err(error)));
                     }
                 }
             }
             "tool.mcp.remove" => {
                 let Some(id) = value("id") else {
-                    target.insert(CliResult(Err("MCP server ID is required".into())));
+                    target.insert(CliOutcome(Err("MCP server ID is required".into())));
                     continue;
                 };
                 target.insert((
@@ -200,7 +200,7 @@ fn route_write(
             }
             "tool.mcp.enable" | "tool.mcp.disable" => {
                 let Some(id) = value("id") else {
-                    target.insert(CliResult(Err("MCP server ID is required".into())));
+                    target.insert(CliOutcome(Err("MCP server ID is required".into())));
                     continue;
                 };
                 let enable = invocation.command == "tool.mcp.enable";
@@ -239,7 +239,7 @@ fn route_auth(
         match invocation.command.as_str() {
             "tool.mcp.auth" => {
                 let Some(id) = vmux_ecs::cli::CliArgValue::from((invocation, "id")).0 else {
-                    target.insert(CliResult(Err("MCP server ID is required".into())));
+                    target.insert(CliOutcome(Err("MCP server ID is required".into())));
                     continue;
                 };
                 let cwd = vmux_ecs::cli::CliArgOsValue::from((invocation, "cwd"))
@@ -263,7 +263,7 @@ fn route_auth(
             }
             "tool.mcp.logout" => {
                 let Some(id) = vmux_ecs::cli::CliArgValue::from((invocation, "id")).0 else {
-                    target.insert(CliResult(Err("MCP server ID is required".into())));
+                    target.insert(CliOutcome(Err("MCP server ID is required".into())));
                     continue;
                 };
                 let result = crate::McpOauthFlow::for_profile(profile, paths)
@@ -273,7 +273,7 @@ fn route_auth(
                         0
                     })
                     .map_err(|error| error.to_string());
-                target.insert(CliResult(result));
+                target.insert(CliOutcome(result));
             }
             _ => {}
         }
@@ -315,13 +315,13 @@ fn route_ops(
             "tool.mcp.sync" => {
                 let Some(agent_raw) = vmux_ecs::cli::CliArgValue::from((invocation, "agent")).0
                 else {
-                    target.insert(CliResult(Err("--agent is required".into())));
+                    target.insert(CliOutcome(Err("--agent is required".into())));
                     continue;
                 };
                 let agent = match crate::McpSyncAgent::parse(agent_raw) {
                     Ok(agent) => agent,
                     Err(error) => {
-                        target.insert(CliResult(Err(error.to_string())));
+                        target.insert(CliOutcome(Err(error.to_string())));
                         continue;
                     }
                 };
@@ -361,7 +361,7 @@ fn route_proxy(
         let Some(server_id) = vmux_ecs::cli::CliArgValue::from((invocation, "server")).0 else {
             commands
                 .entity(entity)
-                .insert(CliResult(Err("--server is required".into())));
+                .insert(CliOutcome(Err("--server is required".into())));
             continue;
         };
         let active_profile = vmux_ecs::cli::CliArgValue::from((invocation, "profile"))
@@ -388,6 +388,6 @@ fn route_proxy(
         .and_then(crate::McpProxy::run_stdio)
         .map(|()| 0)
         .map_err(|error| error.to_string());
-        commands.entity(entity).insert(CliResult(result));
+        commands.entity(entity).insert(CliOutcome(result));
     }
 }

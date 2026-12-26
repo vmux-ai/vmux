@@ -14,7 +14,7 @@ use vmux_ecs::time::{Clock, Deadline, DeadlinePlugin};
 use vmux_ecs::{OperationBundle, OperationState};
 #[cfg(feature = "tray")]
 use vmux_window::dialog::{
-    DialogButtons, DialogLevel, MessageDialogRequest, MessageDialogResult, NativeDialogPlugin,
+    DialogButtons, DialogLevel, MessageDialogOutcome, MessageDialogRequest, NativeDialogPlugin,
     NativeDialogSet,
 };
 pub use vmux_window::{HideAllWindowsRequest, ShowAllWindowsRequest};
@@ -383,7 +383,7 @@ fn request_quit(
 
 #[cfg(feature = "tray")]
 fn resolve_quit_confirmation(
-    confirmations: Query<(Option<&MessageDialogResult>, &OperationState), With<QuitConfirmation>>,
+    confirmations: Query<(Option<&MessageDialogOutcome>, &OperationState), With<QuitConfirmation>>,
     mut next_phase: ResMut<NextState<QuitConfirmationPhase>>,
     mut exits: MessageWriter<AppExit>,
 ) {
@@ -469,7 +469,7 @@ mod tests {
 
         app.world_mut()
             .entity_mut(entity)
-            .insert((OperationState::Running, MessageDialogResult(false)));
+            .insert((OperationState::Running, MessageDialogOutcome(false)));
         app.update();
         app.update();
         assert_eq!(

@@ -7,7 +7,7 @@ use vmux_ecs::{Revision, UiStateWriter};
 
 use super::client::{Endpoint, EndpointSummary};
 use super::{
-    AuditReceived, Context, Declarations, Draft, Flag, FlagStatus, History, HostPhase,
+    AuditReceived, Context, Declarations, Draft, FlagEntry, FlagStatus, History, HostPhase,
     PublicationAttempt, Received, Selection,
 };
 use crate::state::{AssignmentRow, ChangeRow, FeaturesUiState, FlagRow, HistoryRow, InspectionRow};
@@ -27,7 +27,7 @@ impl Plugin for ProjectionPlugin {
 
 #[derive(SystemParam)]
 struct PageValues<'w, 's> {
-    flags: Query<'w, 's, (&'static Name, &'static ChildOf, &'static Flag)>,
+    flags: Query<'w, 's, (&'static Name, &'static ChildOf, &'static FlagEntry)>,
     drafts: Query<
         'w,
         's,
@@ -131,8 +131,8 @@ fn adopt_audit(
 fn adopt(
     mut received: MessageReader<Received>,
     mut contexts: Query<(&mut Context, Option<&PublicationAttempt>)>,
-    owned: Query<(Entity, &ChildOf), Or<(With<Flag>, With<Draft>, With<History>)>>,
-    flags: Query<(&Name, &ChildOf, &Flag)>,
+    owned: Query<(Entity, &ChildOf), Or<(With<FlagEntry>, With<Draft>, With<History>)>>,
+    flags: Query<(&Name, &ChildOf, &FlagEntry)>,
     declarations: Declarations,
     mut commands: Commands,
     access: crate::access::Access,
@@ -193,7 +193,7 @@ fn adopt(
             commands.spawn((
                 Name::new(key),
                 ChildOf(received.page),
-                Flag {
+                FlagEntry {
                     published,
                     saved,
                     desired,
@@ -330,7 +330,7 @@ fn emit(
 }
 
 #[derive(Clone, Copy)]
-struct FlagRowBuilder<'a>(&'a Name, &'a Flag, Option<&'a Configuration>);
+struct FlagRowBuilder<'a>(&'a Name, &'a FlagEntry, Option<&'a Configuration>);
 
 impl FlagRowBuilder<'_> {
     fn build(self) -> FlagRow {

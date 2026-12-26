@@ -34,7 +34,7 @@ use bevy_app::Update;
 use bevy_ecs::prelude::*;
 use std::ffi::OsString;
 use vmux_ecs::OperationState;
-use vmux_ecs::cli::CliResult;
+use vmux_ecs::cli::CliOutcome;
 
 pub(super) struct OperationsPlugin;
 
@@ -288,7 +288,7 @@ fn plan_screenshot(operations: Query<PlanRow, PlanFilter>, mut commands: Command
                 Err(error) => {
                     commands
                         .entity(entity)
-                        .insert((OperationState::Failed, CliResult(Err(error.to_string()))));
+                        .insert((OperationState::Failed, CliOutcome(Err(error.to_string()))));
                     continue;
                 }
             };
@@ -355,7 +355,7 @@ fn plan_cli_release(operations: Query<PlanRow, PlanFilter>, mut commands: Comman
             _ => {
                 commands.entity(entity).insert((
                     OperationState::Failed,
-                    CliResult(Err(
+                    CliOutcome(Err(
                         "cli-release accepts only an optional preview channel".into()
                     )),
                 ));
@@ -410,7 +410,7 @@ fn plan_internal(operations: Query<PlanRow, PlanFilter>, mut commands: Commands)
         let Some(task) = vmux_ecs::cli::CliArgValue::from((invocation, "task")).0 else {
             commands.entity(entity).insert((
                 OperationState::Failed,
-                CliResult(Err("Missing integration task".into())),
+                CliOutcome(Err("Missing integration task".into())),
             ));
             continue;
         };
@@ -496,6 +496,6 @@ fn refuse_plan(operations: Query<PlanRow, PlanFilter>, mut commands: Commands) {
         };
         commands
             .entity(entity)
-            .insert((OperationState::Failed, CliResult(Err(error.into()))));
+            .insert((OperationState::Failed, CliOutcome(Err(error.into()))));
     }
 }

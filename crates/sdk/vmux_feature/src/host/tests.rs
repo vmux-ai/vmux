@@ -380,7 +380,10 @@ impl Fixture {
     }
 
     fn flags(&mut self) -> Vec<String> {
-        let mut flags = self.app.world_mut().query::<(&Name, &ChildOf, &Flag)>();
+        let mut flags = self
+            .app
+            .world_mut()
+            .query::<(&Name, &ChildOf, &FlagEntry)>();
         let mut names = Vec::new();
         for (name, owner, _) in flags.iter(self.app.world()) {
             if owner.parent() == self.page {
@@ -444,7 +447,7 @@ fn inspector_includes_published_and_declared_flags_without_staging_defaults() {
     server.release.send(()).unwrap();
     fixture.drain();
     assert_eq!(fixture.flags(), ["declared.flag", "published.flag"]);
-    let mut flags = fixture.app.world_mut().query::<(&Name, &Flag)>();
+    let mut flags = fixture.app.world_mut().query::<(&Name, &FlagEntry)>();
     let declared = flags
         .iter(fixture.app.world())
         .find(|(name, _)| name.as_str() == "declared.flag")
@@ -551,7 +554,7 @@ fn publication_refresh_unblocks_edits_only_after_the_reviewed_draft_is_retired()
             },
         });
         let world = fixture.app.world_mut();
-        let flag = world.query::<&Flag>().single(world).unwrap();
+        let flag = world.query::<&FlagEntry>().single(world).unwrap();
         assert_eq!(FlagStatus::from(flag).unsaved, editable);
         if !editable {
             assert_eq!(
@@ -663,7 +666,7 @@ fn a_publisher_can_rollback_without_manage_and_retry_keeps_the_operation_identit
     let world = fixture.app.world_mut();
     assert_eq!(
         world
-            .query::<&Flag>()
+            .query::<&FlagEntry>()
             .single(world)
             .unwrap()
             .published
@@ -720,7 +723,7 @@ fn older_audit_pages_append_without_changing_published_or_editable_values() {
         .filter(|(parent, _)| parent.parent() == fixture.page)
         .count();
     assert_eq!(entries, 130);
-    let flag = world.query::<&Flag>().single(world).unwrap();
+    let flag = world.query::<&FlagEntry>().single(world).unwrap();
     assert_eq!(flag.published.as_ref().unwrap().value, Value::Boolean(true));
     assert_eq!(flag.desired.value, Value::Boolean(false));
     let draft = world

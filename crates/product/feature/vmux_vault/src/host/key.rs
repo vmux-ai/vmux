@@ -149,9 +149,9 @@ pub(super) struct StoreKey(pub(super) Zeroizing<Vec<u8>>);
 struct KeyWaiting(Entity);
 
 #[derive(Component)]
-struct KeyResult(Result<Zeroizing<Vec<u8>>, String>);
+struct PendingKeyOutcome(Result<Zeroizing<Vec<u8>>, String>);
 
-impl KeyResult {
+impl PendingKeyOutcome {
     fn locked() -> Self {
         Self(Err(LOCKED.to_string()))
     }

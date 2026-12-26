@@ -5,7 +5,7 @@ use vmux_job::JobSet;
 
 use super::client::{self, AdminHttpClient, Endpoint, EndpointSummary};
 use super::{
-    Context, Declarations, Draft, Flag, FlagStatus, History, Pending, PublicationAttempt,
+    Context, Declarations, Draft, FlagEntry, FlagStatus, History, Pending, PublicationAttempt,
     ReadRequested, Selection,
 };
 use crate::administration::Capabilities;
@@ -30,7 +30,7 @@ fn load(
     mut requests: MessageReader<ReadRequested>,
     mut contexts: Query<&mut Context>,
     endpoints: Query<&Endpoint>,
-    owned: Query<(Entity, &ChildOf), Or<(With<Flag>, With<Draft>, With<History>)>>,
+    owned: Query<(Entity, &ChildOf), Or<(With<FlagEntry>, With<Draft>, With<History>)>>,
     access: crate::access::Access,
     mut commands: Commands,
 ) {
@@ -120,7 +120,7 @@ fn page_ready(
             commands.spawn((
                 Name::new(name),
                 ChildOf(page),
-                Flag {
+                FlagEntry {
                     published: None,
                     desired: value.clone(),
                     saved: value,
@@ -145,7 +145,7 @@ fn open(
     trigger: On<UiEvent<FeaturesOpenRequest>>,
     mut contexts: Query<&mut Context>,
     endpoints: Query<(Entity, &Endpoint)>,
-    flags: Query<(&ChildOf, &Flag)>,
+    flags: Query<(&ChildOf, &FlagEntry)>,
     attempts: Query<&PublicationAttempt>,
     mut commands: Commands,
 ) {

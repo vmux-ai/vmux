@@ -1,6 +1,6 @@
 use bevy_app::{App, Plugin, Update};
 use bevy_ecs::prelude::*;
-use vmux_ecs::cli::CliResult;
+use vmux_ecs::cli::CliOutcome;
 
 use super::{
     McpCliTarget, Stage, WaitingMcpAuth, WaitingMcpDoctor, WaitingMcpList, WaitingMcpMutation,
@@ -35,7 +35,7 @@ fn complete_list(
             &crate::McpResolveOutcome,
             &crate::McpResolvedServers,
         ),
-        (With<WaitingMcpList>, Without<CliResult>),
+        (With<WaitingMcpList>, Without<CliOutcome>),
     >,
     mut commands: Commands,
 ) {
@@ -66,7 +66,7 @@ fn complete_list(
         }
         commands
             .entity(entity)
-            .insert(CliResult::default())
+            .insert(CliOutcome::default())
             .remove::<(
                 WaitingMcpList,
                 crate::McpResolveOutcome,
@@ -76,14 +76,14 @@ fn complete_list(
 }
 
 fn advance_trust(
-    requests: Query<(Entity, &WaitingMcpTrust, &crate::McpResolvedServers), Without<CliResult>>,
+    requests: Query<(Entity, &WaitingMcpTrust, &crate::McpResolvedServers), Without<CliOutcome>>,
     mut commands: Commands,
 ) {
     for (entity, trust, servers) in &requests {
         let Some(server) = servers.0.iter().find(|server| server.id == trust.id) else {
             commands
                 .entity(entity)
-                .insert(CliResult(Err(format!(
+                .insert(CliOutcome(Err(format!(
                     "MCP server not found: {}",
                     trust.id
                 ))))
@@ -98,7 +98,7 @@ fn advance_trust(
             println!("{} does not require workspace trust", trust.id);
             commands
                 .entity(entity)
-                .insert(CliResult::default())
+                .insert(CliOutcome::default())
                 .remove::<(
                     WaitingMcpTrust,
                     crate::McpResolveOutcome,
@@ -126,7 +126,7 @@ fn advance_trust(
 }
 
 fn complete_auth(
-    requests: Query<(Entity, &WaitingMcpAuth, &crate::McpResolvedServers), Without<CliResult>>,
+    requests: Query<(Entity, &WaitingMcpAuth, &crate::McpResolvedServers), Without<CliOutcome>>,
     mut commands: Commands,
 ) {
     for (entity, auth, servers) in &requests {
@@ -145,7 +145,7 @@ fn complete_auth(
             .map_err(|error| error.to_string());
         commands
             .entity(entity)
-            .insert(CliResult(outcome))
+            .insert(CliOutcome(outcome))
             .remove::<(
                 WaitingMcpAuth,
                 crate::McpResolveOutcome,
@@ -162,7 +162,7 @@ fn complete_doctor(
             &crate::McpResolveOutcome,
             &crate::McpResolvedServers,
         ),
-        Without<CliResult>,
+        Without<CliOutcome>,
     >,
     mut commands: Commands,
 ) {
@@ -179,7 +179,7 @@ fn complete_doctor(
         }
         commands
             .entity(entity)
-            .insert(CliResult::default())
+            .insert(CliOutcome::default())
             .remove::<(
                 WaitingMcpDoctor,
                 crate::McpResolveOutcome,
@@ -189,7 +189,7 @@ fn complete_doctor(
 }
 
 fn complete_sync(
-    requests: Query<(Entity, &WaitingMcpSync, &crate::McpResolvedServers), Without<CliResult>>,
+    requests: Query<(Entity, &WaitingMcpSync, &crate::McpResolvedServers), Without<CliOutcome>>,
     mut commands: Commands,
 ) {
     for (entity, sync, servers) in &requests {
@@ -231,7 +231,7 @@ fn complete_sync(
             });
         commands
             .entity(entity)
-            .insert(CliResult(outcome))
+            .insert(CliOutcome(outcome))
             .remove::<(
                 WaitingMcpSync,
                 crate::McpResolveOutcome,
@@ -243,7 +243,7 @@ fn complete_sync(
 fn complete_mutation(
     requests: Query<
         (Entity, &crate::McpMutationOutcome),
-        (With<WaitingMcpMutation>, Without<CliResult>),
+        (With<WaitingMcpMutation>, Without<CliOutcome>),
     >,
     mut commands: Commands,
 ) {
@@ -251,9 +251,9 @@ fn complete_mutation(
         let result = match &outcome.0 {
             Ok(message) => {
                 println!("{message}");
-                CliResult::default()
+                CliOutcome::default()
             }
-            Err(error) => CliResult(Err(error.clone())),
+            Err(error) => CliOutcome(Err(error.clone())),
         };
         commands.entity(entity).insert(result).remove::<(
             WaitingMcpMutation,

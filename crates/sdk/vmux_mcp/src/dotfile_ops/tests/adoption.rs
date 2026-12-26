@@ -1,6 +1,6 @@
 use std::time::{Duration, Instant};
 
-use vmux_ecs::cli::{CliInvocation, CliResult};
+use vmux_ecs::cli::{CliInvocation, CliOutcome};
 use vmux_ecs::{OperationBundle, OperationState};
 
 use super::super::*;
@@ -178,11 +178,11 @@ fn adoption_restores_the_file_while_published_configuration_recovery_is_blocked(
     }
     assert_eq!(std::fs::read(&source).unwrap(), b"original content");
     assert!(fixture.store.execution.lease().is_none());
-    assert!(fixture.app.world().get::<CliResult>(request).is_none());
+    assert!(fixture.app.world().get::<CliOutcome>(request).is_none());
     std::fs::remove_dir(&manifest).unwrap();
     fixture.finish(request);
     let deadline = Instant::now() + Duration::from_secs(5);
-    while fixture.app.world().get::<CliResult>(request).is_none() {
+    while fixture.app.world().get::<CliOutcome>(request).is_none() {
         fixture.app.update();
         assert!(
             Instant::now() < deadline,
@@ -194,7 +194,7 @@ fn adoption_restores_the_file_while_published_configuration_recovery_is_blocked(
         fixture
             .app
             .world()
-            .get::<CliResult>(request)
+            .get::<CliOutcome>(request)
             .unwrap()
             .0
             .is_err()

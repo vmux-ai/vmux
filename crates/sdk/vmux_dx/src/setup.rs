@@ -2,7 +2,7 @@ use std::path::PathBuf;
 
 use bevy_app::{App, Update};
 use bevy_ecs::prelude::*;
-use vmux_ecs::cli::{CliInvocation, CliResult};
+use vmux_ecs::cli::{CliInvocation, CliOutcome};
 
 use crate::ExecutionSet;
 use crate::Settings;
@@ -75,7 +75,7 @@ fn onboard(
             With<intake::Preparing>,
             With<intake::ToolsPrepared>,
             Without<SetupOnboarding>,
-            Without<CliResult>,
+            Without<CliOutcome>,
         ),
     >,
     mode: Option<Res<TerminalMode>>,
@@ -117,11 +117,11 @@ fn onboard(
                 if let Some(signal) = crate::platform::SignalPending::from(()).0 {
                     commands
                         .entity(entity)
-                        .insert(CliResult(Ok((128 + signal) as u8)));
+                        .insert(CliOutcome(Ok((128 + signal) as u8)));
                 } else {
                     commands
                         .entity(entity)
-                        .insert(CliResult(Err(error.to_string())));
+                        .insert(CliOutcome(Err(error.to_string())));
                 }
                 continue;
             }
@@ -131,7 +131,7 @@ fn onboard(
             if let Err(error) = settings.0.load(&checkout.root) {
                 commands
                     .entity(entity)
-                    .insert(CliResult(Err(error.to_string())));
+                    .insert(CliOutcome(Err(error.to_string())));
                 continue;
             }
             match crate::repository::ConfiguredTarget::try_from((
@@ -146,7 +146,7 @@ fn onboard(
                 Err(error) => {
                     commands
                         .entity(entity)
-                        .insert(CliResult(Err(error.to_string())));
+                        .insert(CliOutcome(Err(error.to_string())));
                     continue;
                 }
             }

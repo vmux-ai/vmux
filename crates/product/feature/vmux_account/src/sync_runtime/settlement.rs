@@ -16,7 +16,7 @@ pub(super) use super::settlement_jobs::{
 pub(super) use super::settlement_jobs::{run_acknowledge_for_test, run_save_conflict_for_test};
 use super::{
     Attempts, Busy, Context, Delayed, DiscoveryDelayed, DiscoverySyncPause, Enumerated, Outbound,
-    Pause, ProfileSyncFlag, Refresh, RemoteDeleted, RemoteRevision, SyncPause, SyncPhase,
+    Pause, ProfileSyncToggle, Refresh, RemoteDeleted, RemoteRevision, SyncPause, SyncPhase,
     SyncedRevision, TaskOwner, TaskResultFilter,
 };
 use crate::mutations::{NoUpload, WriteRequest};
@@ -34,7 +34,7 @@ impl bevy_app::Plugin for SettlementPlugin {
                 Update,
                 define
                     .before(vmux_flag::Set::Accept)
-                    .run_if(not(any_with_component::<ProfileSyncFlag>)),
+                    .run_if(not(any_with_component::<ProfileSyncToggle>)),
             )
             .add_systems(
                 Update,
@@ -91,8 +91,8 @@ fn define(
         .find(|(_, declaration)| declaration.key == crate::PROFILE_SYNC_FLAG)
         .expect("Profile sync declaration");
     commands.spawn((
-        ProfileSyncFlag,
-        crate::flag_registry::BridgedFlag,
+        ProfileSyncToggle,
+        crate::flag_registry::BridgedToggle,
         Definition::bundle(provider, source, index, scope, declaration),
     ));
 }

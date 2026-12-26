@@ -12,7 +12,7 @@ use crate::event::{
 use crate::host::media::hydration::AttachmentHydrator;
 use crate::host::projection::ChatActivityCounts;
 use crate::host::{
-    ChatAttachmentHydrationRequest, ChatHistoryQuery, ChatHistoryResult, ChatSnapshotProjection,
+    ChatAttachmentHydrationRequest, ChatHistoryOutcome, ChatHistoryQuery, ChatSnapshotProjection,
     ChatTranscriptProjection, HandoffEvent, SessionHandoffMessages, SessionView, TranscriptPage,
 };
 
@@ -187,7 +187,7 @@ fn resolve_queries(
         commands
             .entity(entity)
             .remove::<ChatHistoryQuery>()
-            .insert(ChatHistoryResult {
+            .insert(ChatHistoryOutcome {
                 webview: query.webview,
                 generation: query.generation,
                 request_id: query.request_id,
@@ -197,7 +197,7 @@ fn resolve_queries(
 }
 
 fn apply_results(
-    results: Query<(Entity, &ChatHistoryResult)>,
+    results: Query<(Entity, &ChatHistoryOutcome)>,
     mut views: Query<(&mut ChatTranscriptProjection, &ChatSnapshotProjection), With<SessionView>>,
     mut hydrator: AttachmentHydrator,
 ) {
@@ -342,7 +342,7 @@ mod tests {
                 .state
                 .loading
         );
-        app.world_mut().spawn(ChatHistoryResult {
+        app.world_mut().spawn(ChatHistoryOutcome {
             webview,
             generation,
             request_id,
@@ -382,7 +382,7 @@ mod tests {
         );
         let (stale_gen, stale_req, _) = take_history_query(&mut app, webview);
         merge_tail(&mut app, webview, vec![ChatItem::user("replacement")], 1, 2);
-        app.world_mut().spawn(ChatHistoryResult {
+        app.world_mut().spawn(ChatHistoryOutcome {
             webview,
             generation: stale_gen,
             request_id: stale_req,
@@ -390,7 +390,7 @@ mod tests {
         });
         app.update();
         let (generation, request_id, before) = take_history_query(&mut app, webview);
-        app.world_mut().spawn(ChatHistoryResult {
+        app.world_mut().spawn(ChatHistoryOutcome {
             webview,
             generation,
             request_id,
@@ -433,7 +433,7 @@ mod tests {
             let page_items: Vec<ChatItem> = (page_start..before)
                 .map(|idx| ChatItem::user(format!("msg-{idx}")))
                 .collect();
-            app.world_mut().spawn(ChatHistoryResult {
+            app.world_mut().spawn(ChatHistoryOutcome {
                 webview,
                 generation,
                 request_id,

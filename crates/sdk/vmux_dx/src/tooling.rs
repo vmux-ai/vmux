@@ -4,7 +4,7 @@ use bevy_app::{App, PreUpdate, Update};
 use bevy_ecs::prelude::*;
 use bevy_ecs::system::SystemParam;
 use vmux_ecs::JobWake;
-use vmux_ecs::cli::CliResult;
+use vmux_ecs::cli::CliOutcome;
 use vmux_ecs::{OperationBundle, OperationState};
 use vmux_job::JobSet;
 
@@ -159,7 +159,7 @@ fn accept(event: On<Requested>, existing: Query<(), With<Waiting>>, mut commands
         Err(error) => {
             commands
                 .entity(event.entity)
-                .insert(CliResult(Err(error.to_string())));
+                .insert(CliOutcome(Err(error.to_string())));
             return;
         }
     };
@@ -302,7 +302,7 @@ fn finish(
             Some(failed) => {
                 commands.entity(caller.0).insert((
                     crate::tui::FailedDiagnostic(failed.0.to_string()),
-                    CliResult(Ok(failed.0.code() as u8)),
+                    CliOutcome(Ok(failed.0.code() as u8)),
                 ));
             }
             None => {

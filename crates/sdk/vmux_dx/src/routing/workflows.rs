@@ -32,7 +32,7 @@ use bevy_app::App;
 use bevy_app::Update;
 use bevy_ecs::prelude::*;
 use vmux_ecs::OperationState;
-use vmux_ecs::cli::CliResult;
+use vmux_ecs::cli::CliOutcome;
 
 pub(super) struct WorkflowsPlugin;
 
@@ -89,7 +89,7 @@ fn plan_run(
         if platform != "desktop" && no_build {
             commands.entity(entity).insert((
                 OperationState::Failed,
-                CliResult(Err(format!(
+                CliOutcome(Err(format!(
                     "--no-build is only supported for desktop runs, not {platform}"
                 ))),
             ));

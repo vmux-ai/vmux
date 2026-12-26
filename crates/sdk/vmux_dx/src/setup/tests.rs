@@ -6,7 +6,7 @@ use std::time::{Duration, Instant};
 
 use bevy_app::App;
 use bevy_ecs::prelude::{ChildOf, Name, With};
-use vmux_ecs::cli::{CliInvocation, CliResult};
+use vmux_ecs::cli::{CliInvocation, CliOutcome};
 use vmux_ecs::{OperationBundle, OperationState};
 use vmux_tui_dom::ThemePreset;
 
@@ -436,7 +436,7 @@ fn setup_hooks_step_installs_executable_pre_push_hook() {
     let deadline = Instant::now() + Duration::from_secs(5);
     loop {
         app.update();
-        if let Some(CliResult(Ok(code))) = app.world().get::<CliResult>(op) {
+        if let Some(CliOutcome(Ok(code))) = app.world().get::<CliOutcome>(op) {
             assert_eq!(*code, 0);
             break;
         }

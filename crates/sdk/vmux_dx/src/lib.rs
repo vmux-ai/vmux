@@ -22,7 +22,7 @@ use bevy_ecs::prelude::*;
 #[cfg(feature = "development")]
 use vmux_ecs::OperationState;
 #[cfg(feature = "development")]
-use vmux_ecs::cli::{CliInvocation, CliResult};
+use vmux_ecs::cli::{CliInvocation, CliOutcome};
 #[cfg(feature = "development")]
 use vmux_feature::manifest::FeaturePlugin;
 
@@ -397,7 +397,7 @@ pub(crate) type IncomingRow = (
 #[cfg(feature = "development")]
 pub(crate) type IncomingFilter = (
     Without<Accepted>,
-    Without<CliResult>,
+    Without<CliOutcome>,
     Without<tooling::Waiting>,
     Without<Admitting>,
     Without<intake::Preparing>,

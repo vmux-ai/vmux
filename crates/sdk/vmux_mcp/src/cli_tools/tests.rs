@@ -40,12 +40,12 @@ fn cli_adoption_uses_the_selected_home_and_commits_after_linking() {
         ))
         .id();
     let deadline = Instant::now() + Duration::from_secs(5);
-    while app.world().get::<CliResult>(request).is_none() {
+    while app.world().get::<CliOutcome>(request).is_none() {
         app.update();
         assert!(Instant::now() < deadline, "CLI adoption did not drain");
         std::thread::sleep(Duration::from_millis(1));
     }
-    assert_eq!(app.world().get::<CliResult>(request).unwrap().0, Ok(0));
+    assert_eq!(app.world().get::<CliOutcome>(request).unwrap().0, Ok(0));
     assert!(source.symlink_metadata().unwrap().file_type().is_symlink());
     assert_eq!(std::fs::read(&source).unwrap(), b"original");
     assert_eq!(
@@ -93,12 +93,12 @@ fn cli_available_import_uses_the_selected_store_and_preserves_other_packages() {
         ))
         .id();
     let deadline = Instant::now() + Duration::from_secs(5);
-    while app.world().get::<CliResult>(request).is_none() {
+    while app.world().get::<CliOutcome>(request).is_none() {
         app.update();
         assert!(Instant::now() < deadline, "available import did not drain");
         std::thread::sleep(Duration::from_millis(1));
     }
-    assert_eq!(app.world().get::<CliResult>(request).unwrap().0, Ok(0));
+    assert_eq!(app.world().get::<CliOutcome>(request).unwrap().0, Ok(0));
     let saved = ToolsManifest::read(&store.paths.manifest_path()).unwrap();
     assert_eq!(saved.dotfiles.packages, ["shell"]);
     assert_eq!(saved.packages["npm"], ["preserved"]);
@@ -137,7 +137,7 @@ fn cli_physical_import_uses_the_selected_store_and_refuses_duplicate_packages() 
             ))
             .id();
         let deadline = Instant::now() + Duration::from_secs(10);
-        while app.world().get::<CliResult>(request).is_none() {
+        while app.world().get::<CliOutcome>(request).is_none() {
             app.update();
             assert!(
                 Instant::now() < deadline,
@@ -146,7 +146,7 @@ fn cli_physical_import_uses_the_selected_store_and_refuses_duplicate_packages() 
             std::thread::sleep(Duration::from_millis(1));
         }
         assert_eq!(
-            app.world().get::<CliResult>(request).unwrap().0.is_err(),
+            app.world().get::<CliOutcome>(request).unwrap().0.is_err(),
             duplicate
         );
         assert_eq!(
@@ -194,12 +194,12 @@ fn cli_apply_and_unlink_share_dotfile_operations_for_the_selected_store() {
             ))
             .id();
         let deadline = Instant::now() + Duration::from_secs(5);
-        while app.world().get::<CliResult>(request).is_none() {
+        while app.world().get::<CliOutcome>(request).is_none() {
             app.update();
             assert!(Instant::now() < deadline, "{command} did not drain");
             std::thread::sleep(Duration::from_millis(1));
         }
-        assert_eq!(app.world().get::<CliResult>(request).unwrap().0, Ok(0));
+        assert_eq!(app.world().get::<CliOutcome>(request).unwrap().0, Ok(0));
         if command == "tool.apply" {
             assert_eq!(std::fs::read(&target).unwrap(), b"shell");
             assert_eq!(
@@ -254,12 +254,12 @@ fn cli_status_uses_canonical_dotfile_plans_for_the_selected_store() {
         ))
         .id();
     let deadline = Instant::now() + Duration::from_secs(5);
-    while app.world().get::<CliResult>(request).is_none() {
+    while app.world().get::<CliOutcome>(request).is_none() {
         app.update();
         assert!(Instant::now() < deadline, "CLI status did not complete");
         std::thread::sleep(Duration::from_millis(1));
     }
-    assert_eq!(app.world().get::<CliResult>(request).unwrap().0, Ok(0));
+    assert_eq!(app.world().get::<CliOutcome>(request).unwrap().0, Ok(0));
     assert_eq!(std::fs::read(store.paths.manifest_path()).unwrap(), before);
     assert!(store.execution.lease().is_some());
     assert!(
@@ -322,7 +322,7 @@ fn cli_status_cancellation_and_store_replacement_drain_owned_plans() {
                 directory.path().join("other-home"),
             ));
         }
-        while app.world().get::<CliResult>(request).is_none() {
+        while app.world().get::<CliOutcome>(request).is_none() {
             app.update();
             assert!(
                 Instant::now() < deadline,
@@ -331,7 +331,7 @@ fn cli_status_cancellation_and_store_replacement_drain_owned_plans() {
             std::thread::sleep(Duration::from_millis(1));
         }
         assert!(
-            app.world().get::<CliResult>(request).unwrap().0.is_err(),
+            app.world().get::<CliOutcome>(request).unwrap().0.is_err(),
             "{interruption}"
         );
         assert!(store.execution.lease().is_some(), "{interruption}");
@@ -376,12 +376,12 @@ fn cli_imports_use_the_selected_store_and_preserve_existing_packages_and_brewfil
             ))
             .id();
         let deadline = Instant::now() + Duration::from_secs(3);
-        while app.world().get::<CliResult>(entity).is_none() {
+        while app.world().get::<CliOutcome>(entity).is_none() {
             app.update();
             assert!(Instant::now() < deadline, "CLI import did not complete");
             std::thread::sleep(Duration::from_millis(2));
         }
-        assert_eq!(app.world().get::<CliResult>(entity).unwrap().0, Ok(0));
+        assert_eq!(app.world().get::<CliOutcome>(entity).unwrap().0, Ok(0));
         app.world_mut().despawn(entity);
     }
     let saved = ToolsManifest::read(&store.paths.manifest_path()).unwrap();
@@ -443,7 +443,7 @@ fn status_holds_one_store_read_until_all_link_counts_are_reported() {
             DisableDotfilePackage::new("shell"),
         ))
         .id();
-    while app.world().get::<CliResult>(status).is_none() {
+    while app.world().get::<CliOutcome>(status).is_none() {
         assert!(store.paths.home().join(".zshrc").symlink_metadata().is_ok());
         assert!(
             ToolsManifest::read(&store.paths.manifest_path())
@@ -456,7 +456,7 @@ fn status_holds_one_store_read_until_all_link_counts_are_reported() {
         assert!(Instant::now() < deadline, "shared status read deadlocked");
         std::thread::sleep(Duration::from_millis(1));
     }
-    assert_eq!(app.world().get::<CliResult>(status).unwrap().0, Ok(0));
+    assert_eq!(app.world().get::<CliOutcome>(status).unwrap().0, Ok(0));
     while app.world().get::<DisabledDotfilePackage>(disable).is_none() {
         app.update();
         assert!(
@@ -551,7 +551,7 @@ fn cancelled_cli_dotfile_requests_return_errors_before_and_after_admission() {
                 .insert(OperationState::Canceled);
             drop(blocker);
             let deadline = Instant::now() + Duration::from_secs(5);
-            while app.world().get::<CliResult>(request).is_none() {
+            while app.world().get::<CliOutcome>(request).is_none() {
                 app.update();
                 assert!(
                     Instant::now() < deadline,
@@ -559,7 +559,7 @@ fn cancelled_cli_dotfile_requests_return_errors_before_and_after_admission() {
                 );
                 std::thread::sleep(Duration::from_millis(1));
             }
-            assert!(app.world().get::<CliResult>(request).unwrap().0.is_err());
+            assert!(app.world().get::<CliOutcome>(request).unwrap().0.is_err());
             assert_eq!(std::fs::read(store.paths.manifest_path()).unwrap(), before);
             assert!(
                 store
@@ -609,12 +609,12 @@ fn status_read_failures_and_pre_cancel_release_the_store() {
                 .insert(OperationState::Canceled);
         }
         let deadline = Instant::now() + Duration::from_secs(5);
-        while app.world().get::<CliResult>(request).is_none() {
+        while app.world().get::<CliOutcome>(request).is_none() {
             app.update();
             assert!(Instant::now() < deadline, "status failure did not return");
             std::thread::sleep(Duration::from_millis(1));
         }
-        assert!(app.world().get::<CliResult>(request).unwrap().0.is_err());
+        assert!(app.world().get::<CliOutcome>(request).unwrap().0.is_err());
         assert!(store.execution.lease().is_some());
     }
 }
@@ -656,7 +656,7 @@ fn status_reports_package_directories_among_more_than_4096_ordinary_entries() {
         ))
         .id();
     let deadline = Instant::now() + Duration::from_secs(5);
-    while app.world().get::<CliResult>(request).is_none() {
+    while app.world().get::<CliOutcome>(request).is_none() {
         app.update();
         assert!(
             Instant::now() < deadline,
@@ -664,7 +664,7 @@ fn status_reports_package_directories_among_more_than_4096_ordinary_entries() {
         );
         std::thread::sleep(Duration::from_millis(1));
     }
-    assert_eq!(app.world().get::<CliResult>(request).unwrap().0, Ok(0));
+    assert_eq!(app.world().get::<CliOutcome>(request).unwrap().0, Ok(0));
     assert!(store.execution.lease().is_some());
     let before = std::fs::read(store.paths.manifest_path()).unwrap();
     let import = app
@@ -678,12 +678,12 @@ fn status_reports_package_directories_among_more_than_4096_ordinary_entries() {
         ))
         .id();
     let deadline = Instant::now() + Duration::from_secs(5);
-    while app.world().get::<CliResult>(import).is_none() {
+    while app.world().get::<CliOutcome>(import).is_none() {
         app.update();
         assert!(Instant::now() < deadline, "oversized import did not refuse");
         std::thread::sleep(Duration::from_millis(1));
     }
-    assert!(app.world().get::<CliResult>(import).unwrap().0.is_err());
+    assert!(app.world().get::<CliOutcome>(import).unwrap().0.is_err());
     assert_eq!(std::fs::read(store.paths.manifest_path()).unwrap(), before);
     assert!(store.execution.lease().is_some());
 }
@@ -711,7 +711,7 @@ fn missing_cli_import_path_refuses_without_creating_storage() {
             ))
             .id();
         app.update();
-        assert!(app.world().get::<CliResult>(entity).unwrap().0.is_err());
+        assert!(app.world().get::<CliOutcome>(entity).unwrap().0.is_err());
     }
     assert!(!store.paths.root().exists());
     assert!(!store.execution.is_busy());
@@ -751,12 +751,12 @@ fn cli_mcp_commands_add_disable_and_remove_servers_in_ron() {
         ))
         .id();
     let deadline = Instant::now() + Duration::from_secs(5);
-    while app.world().get::<CliResult>(add).is_none() {
+    while app.world().get::<CliOutcome>(add).is_none() {
         app.update();
         assert!(Instant::now() < deadline, "tool.mcp.add did not complete");
         std::thread::sleep(Duration::from_millis(1));
     }
-    assert_eq!(app.world().get::<CliResult>(add).unwrap().0, Ok(0));
+    assert_eq!(app.world().get::<CliOutcome>(add).unwrap().0, Ok(0));
     let global = crate::McpConfigFile::parse(
         &std::fs::read_to_string(store.paths.config_dir().join("mcp.ron")).unwrap(),
     )
@@ -777,7 +777,7 @@ fn cli_mcp_commands_add_disable_and_remove_servers_in_ron() {
         ))
         .id();
     let deadline = Instant::now() + Duration::from_secs(5);
-    while app.world().get::<CliResult>(disable).is_none() {
+    while app.world().get::<CliOutcome>(disable).is_none() {
         app.update();
         assert!(
             Instant::now() < deadline,
@@ -785,7 +785,7 @@ fn cli_mcp_commands_add_disable_and_remove_servers_in_ron() {
         );
         std::thread::sleep(Duration::from_millis(1));
     }
-    assert_eq!(app.world().get::<CliResult>(disable).unwrap().0, Ok(0));
+    assert_eq!(app.world().get::<CliOutcome>(disable).unwrap().0, Ok(0));
     let project =
         crate::McpConfigFile::parse(&std::fs::read_to_string(repo.join(".vmux/mcp.ron")).unwrap())
             .unwrap();
@@ -805,7 +805,7 @@ fn cli_mcp_commands_add_disable_and_remove_servers_in_ron() {
         ))
         .id();
     let deadline = Instant::now() + Duration::from_secs(5);
-    while app.world().get::<CliResult>(remove).is_none() {
+    while app.world().get::<CliOutcome>(remove).is_none() {
         app.update();
         assert!(
             Instant::now() < deadline,
@@ -813,7 +813,7 @@ fn cli_mcp_commands_add_disable_and_remove_servers_in_ron() {
         );
         std::thread::sleep(Duration::from_millis(1));
     }
-    assert_eq!(app.world().get::<CliResult>(remove).unwrap().0, Ok(0));
+    assert_eq!(app.world().get::<CliOutcome>(remove).unwrap().0, Ok(0));
     let global = crate::McpConfigFile::parse(
         &std::fs::read_to_string(store.paths.config_dir().join("mcp.ron")).unwrap(),
     )

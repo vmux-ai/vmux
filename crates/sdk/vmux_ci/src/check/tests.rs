@@ -4,7 +4,7 @@ use std::process::Command;
 
 use bevy_app::App;
 use bevy_ecs::prelude::*;
-use vmux_ecs::cli::{CliInvocation, CliResult};
+use vmux_ecs::cli::{CliInvocation, CliOutcome};
 
 use super::i18n::I18nAuditReport;
 use super::{
@@ -144,7 +144,7 @@ fn check_scopes_changed_crates_and_reports_gates() {
     assert_eq!(parsed.scope.lint_packages, vec!["alpha"]);
     assert_eq!(parsed.gates.len(), 7);
     assert_eq!(
-        app.world().get::<CliResult>(entity).expect("cli result").0,
+        app.world().get::<CliOutcome>(entity).expect("cli result").0,
         Ok(0)
     );
 
@@ -188,7 +188,7 @@ fn check_scopes_changed_crates_and_reports_gates() {
     assert!(!fail_report.ok);
     assert_eq!(fail_report.gates[0].status, GateStatus::Failed);
     assert_eq!(
-        fail_app.world().get::<CliResult>(fail_entity).unwrap().0,
+        fail_app.world().get::<CliOutcome>(fail_entity).unwrap().0,
         Ok(1)
     );
 }
@@ -264,7 +264,7 @@ fn check_i18n_flags_missing_keys_and_variable_mismatches() {
         .id();
     app.update();
 
-    assert_eq!(app.world().get::<CliResult>(entity).unwrap().0, Ok(1));
+    assert_eq!(app.world().get::<CliOutcome>(entity).unwrap().0, Ok(1));
     let rendered = &app.world().get::<CheckReportOutput>(entity).unwrap().0;
     let parsed: CheckJsonReport = serde_json::from_str(rendered).unwrap();
     assert!(!parsed.ok);
@@ -455,14 +455,14 @@ fn check_spec_and_i18n_flag_violations() {
 
     assert_eq!(
         app.world()
-            .get::<CliResult>(spec_ok_entity)
+            .get::<CliOutcome>(spec_ok_entity)
             .expect("ok result")
             .0,
         Ok(0)
     );
     assert_eq!(
         app.world()
-            .get::<CliResult>(spec_fail_entity)
+            .get::<CliOutcome>(spec_fail_entity)
             .expect("fail result")
             .0,
         Ok(1)
@@ -481,7 +481,7 @@ fn check_spec_and_i18n_flag_violations() {
 
     assert_eq!(
         app.world()
-            .get::<CliResult>(i18n_fail_entity)
+            .get::<CliOutcome>(i18n_fail_entity)
             .expect("i18n result")
             .0,
         Ok(1)

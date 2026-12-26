@@ -3,7 +3,7 @@ use bevy_ecs::prelude::*;
 use bevy_tasks::IoTaskPool;
 use vmux_ecs::{JobWake, OperationCompleted, OperationState, TaskPoll};
 use vmux_git::{RepositoryProvisionCompleted, RepositoryProvisionRequest};
-use vmux_window::dialog::{FolderPickResult, NativeDialogSet};
+use vmux_window::dialog::{FolderPickOutcome, NativeDialogSet};
 
 use super::{
     FinishFormFeedback, FolderTask, PendingCommit, PreparationTask, PreparedSave,
@@ -128,7 +128,7 @@ fn finish_picks(
     tasks: Query<(
         Entity,
         &FolderTask,
-        Option<&FolderPickResult>,
+        Option<&FolderPickOutcome>,
         &OperationState,
     )>,
     sessions: Query<&ProjectFormSession>,

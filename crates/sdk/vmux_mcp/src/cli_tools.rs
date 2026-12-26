@@ -2,7 +2,7 @@ use std::path::PathBuf;
 
 use bevy_app::{App, Plugin, Update};
 use bevy_ecs::prelude::*;
-use vmux_ecs::cli::{CliInvocation, CliResult};
+use vmux_ecs::cli::{CliInvocation, CliOutcome};
 use vmux_feature::manifest::FeaturePlugin;
 
 use vmux_tool::storage::ReadRequest;
@@ -179,14 +179,14 @@ fn route(
                 if let Some(path) = vmux_ecs::cli::CliArgOsValue::from((invocation, "path")).0 {
                     entity.insert((HomebrewImportRequest(PathBuf::from(path)), store.clone()));
                 } else {
-                    entity.insert(CliResult(Err("Brewfile path is required".into())));
+                    entity.insert(CliOutcome(Err("Brewfile path is required".into())));
                 }
             }
             "tool.import.npm" => {
                 if let Some(path) = vmux_ecs::cli::CliArgOsValue::from((invocation, "path")).0 {
                     entity.insert((NpmImportRequest(PathBuf::from(path)), store.clone()));
                 } else {
-                    entity.insert(CliResult(Err("package.json path is required".into())));
+                    entity.insert(CliOutcome(Err("package.json path is required".into())));
                 }
             }
             "tool.import.dotfiles" => {
@@ -212,7 +212,7 @@ fn route(
                         store.clone(),
                     ));
                 } else {
-                    entity.insert(CliResult(Err(
+                    entity.insert(CliOutcome(Err(
                         "dotfile path and package are required".into()
                     )));
                 }
@@ -221,7 +221,7 @@ fn route(
                 if let Some(package) = vmux_ecs::cli::CliArgValue::from((invocation, "package")).0 {
                     entity.insert((DotfileUnlinkRequest(package.to_string()), store.clone()));
                 } else {
-                    entity.insert(CliResult(Err("dotfile package is required".into())));
+                    entity.insert(CliOutcome(Err("dotfile package is required".into())));
                 }
             }
             _ => {}

@@ -11,7 +11,7 @@ use vmux_dx::repository::Checkout;
 use vmux_dx::storage::Storage;
 use vmux_dx::{Accepted, Attempt, DxPlugin, Settings, target_lock};
 use vmux_ecs::OperationState;
-use vmux_ecs::cli::CliResult;
+use vmux_ecs::cli::CliOutcome;
 
 use crate::CiWorkflowPlugin;
 
@@ -127,7 +127,7 @@ printf 'Filesystem 1024-blocks Used Available Capacity Mounted\nfixture 20971520
         self.app
             .world_mut()
             .entity_mut(self.operation)
-            .remove::<CliResult>()
+            .remove::<CliOutcome>()
             .insert(OperationState::Running);
         self.app.world_mut().spawn((
             work,
@@ -138,7 +138,7 @@ printf 'Filesystem 1024-blocks Used Available Capacity Mounted\nfixture 20971520
         let deadline = Instant::now() + Duration::from_secs(30);
         loop {
             self.app.update();
-            if let Some(result) = self.app.world().get::<CliResult>(self.operation) {
+            if let Some(result) = self.app.world().get::<CliOutcome>(self.operation) {
                 return result.0.as_ref().copied().unwrap_or(1);
             }
             assert!(

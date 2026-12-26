@@ -1,6 +1,6 @@
 use std::time::{Duration, Instant};
 
-use vmux_ecs::cli::{CliInvocation, CliResult};
+use vmux_ecs::cli::{CliInvocation, CliOutcome};
 use vmux_ecs::{OperationBundle, OperationState};
 
 use super::super::*;
@@ -471,7 +471,7 @@ fn queued_path_cleanup_survives_cancellation_and_suppressed_native_results() {
             fixture.app.update();
         }
         assert!(fixture.store.execution.lease().is_none());
-        assert!(fixture.app.world().get::<CliResult>(disable).is_none());
+        assert!(fixture.app.world().get::<CliOutcome>(disable).is_none());
         release_tx.send(()).unwrap();
         fixture.finish(disable);
         assert_eq!(

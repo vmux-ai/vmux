@@ -5,7 +5,7 @@ use bevy_app::{App, Plugin, Update};
 use bevy_ecs::prelude::*;
 use serde::{Deserialize, Serialize};
 use vmux_ecs::Order;
-use vmux_ecs::cli::{CliArgOsValue, CliArgValue, CliFlag, CliInvocation, CliResult};
+use vmux_ecs::cli::{CliArgOsValue, CliArgValue, CliFlag, CliInvocation, CliOutcome};
 
 use vmux_dx::Stage;
 
@@ -236,7 +236,7 @@ fn parse(
         '_,
         '_,
         (Entity, &'static CliInvocation),
-        (Without<CheckFormat>, Without<CliResult>),
+        (Without<CheckFormat>, Without<CliOutcome>),
     >,
     mut commands: Commands,
 ) {
@@ -256,7 +256,7 @@ fn parse(
             Err(error) => {
                 commands
                     .entity(entity)
-                    .insert(CliResult(Err(error.to_string())));
+                    .insert(CliOutcome(Err(error.to_string())));
                 continue;
             }
         };
@@ -314,7 +314,7 @@ fn parse(
                 let Some(file) = CliArgOsValue::from((invocation, "file")).0 else {
                     commands
                         .entity(entity)
-                        .insert(CliResult(Err("Missing spec markdown file path".into())));
+                        .insert(CliOutcome(Err("Missing spec markdown file path".into())));
                     continue;
                 };
                 let candidate = PathBuf::from(file);
@@ -338,7 +338,7 @@ fn report(
         '_,
         '_,
         (Entity, &'static CheckFormat, &'static CheckScope),
-        (With<CheckExecuted>, Without<CliResult>),
+        (With<CheckExecuted>, Without<CliOutcome>),
     >,
     gates: Query<
         '_,
@@ -391,7 +391,7 @@ fn report(
                 Err(error) => {
                     commands
                         .entity(entity)
-                        .insert(CliResult(Err(error.to_string())));
+                        .insert(CliOutcome(Err(error.to_string())));
                     continue;
                 }
             }
@@ -402,6 +402,6 @@ fn report(
         let code = if all_ok { 0 } else { 1 };
         commands
             .entity(entity)
-            .insert((CheckReportOutput(rendered), CliResult(Ok(code))));
+            .insert((CheckReportOutput(rendered), CliOutcome(Ok(code))));
     }
 }

@@ -25,7 +25,7 @@ pub(crate) struct ContextSync;
 
 #[cfg(feature = "cloud")]
 #[derive(Component)]
-pub(crate) struct BridgedFlag;
+pub(crate) struct BridgedToggle;
 
 #[cfg(feature = "cloud")]
 #[derive(Component)]
@@ -60,7 +60,7 @@ impl Plugin for FlagRegistryPlugin {
         app.add_systems(
             Update,
             (
-                bridge_release_flags.run_if(any_with_component::<BridgedFlag>),
+                bridge_release_flags.run_if(any_with_component::<BridgedToggle>),
                 clear_failed_bridges.run_if(
                     any_with_component::<BridgedCloud>.or_else(any_with_component::<BridgedLocal>),
                 ),
@@ -74,7 +74,7 @@ impl Plugin for FlagRegistryPlugin {
             sync_bridged_current
                 .after(FlagSet::Evaluate)
                 .before(crate::connection::Flow::Intent)
-                .run_if(any_with_component::<BridgedFlag>),
+                .run_if(any_with_component::<BridgedToggle>),
         );
     }
 }
@@ -169,7 +169,7 @@ fn bridge_release_flags(
             Has<BridgedLocal>,
         ),
         (
-            With<BridgedFlag>,
+            With<BridgedToggle>,
             Changed<vmux_flag::flag::Decision<vmux_flag::flag::Value>>,
         ),
     >,
@@ -239,7 +239,7 @@ fn clear_failed_bridges(
         '_,
         (Entity, &'static Name, Has<BridgedCloud>, Has<BridgedLocal>),
         (
-            With<BridgedFlag>,
+            With<BridgedToggle>,
             Without<vmux_flag::flag::Decision<vmux_flag::flag::Value>>,
             Or<(With<BridgedCloud>, With<BridgedLocal>)>,
         ),
@@ -268,7 +268,7 @@ fn clear_failed_bridges(
 #[cfg(feature = "cloud")]
 fn sync_bridged_current(
     flags: Flags,
-    mut bridged: Query<(&Name, &mut vmux_flag::Current), With<BridgedFlag>>,
+    mut bridged: Query<(&Name, &mut vmux_flag::Current), With<BridgedToggle>>,
 ) {
     for (name, mut current) in &mut bridged {
         let enabled = flags.enabled(name.as_str());

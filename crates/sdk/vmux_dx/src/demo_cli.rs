@@ -2,7 +2,7 @@ use std::path::PathBuf;
 
 use bevy_app::{App, Plugin, Update};
 use bevy_ecs::prelude::*;
-use vmux_ecs::cli::CliResult;
+use vmux_ecs::cli::CliOutcome;
 
 use crate::Stage;
 
@@ -97,13 +97,13 @@ pub struct DemoCliReportOutput(pub String);
 #[derive(Component, Clone, Debug, Default, PartialEq, Eq)]
 pub(super) struct DemoCliAsync;
 
-fn report(requests: Query<(Entity, &DemoCliOutput), Without<CliResult>>, mut commands: Commands) {
+fn report(requests: Query<(Entity, &DemoCliOutput), Without<CliOutcome>>, mut commands: Commands) {
     for (entity, output) in &requests {
         println!("{}", output.rendered);
         let code = if output.ok { 0 } else { 1 };
         commands.entity(entity).insert((
             DemoCliReportOutput(output.rendered.clone()),
-            CliResult(Ok(code)),
+            CliOutcome(Ok(code)),
         ));
     }
 }
@@ -119,7 +119,7 @@ fn collect_async(
             continue;
         }
         let result = event.result.as_ref().map(|()| 0).map_err(Clone::clone);
-        commands.entity(event.entity).insert(CliResult(result));
+        commands.entity(event.entity).insert(CliOutcome(result));
     }
 }
 
@@ -200,7 +200,7 @@ mod tests {
 
         assert_eq!(
             app.world()
-                .get::<CliResult>(check_entity)
+                .get::<CliOutcome>(check_entity)
                 .expect("result")
                 .0,
             Ok(0)
@@ -228,7 +228,7 @@ mod tests {
         app.update();
         assert_eq!(
             app.world()
-                .get::<CliResult>(stale_entity)
+                .get::<CliOutcome>(stale_entity)
                 .expect("stale result")
                 .0,
             Ok(1)
@@ -275,7 +275,7 @@ mod tests {
 
             assert_eq!(
                 app.world()
-                    .get::<CliResult>(review_entity)
+                    .get::<CliOutcome>(review_entity)
                     .expect("result")
                     .0,
                 Ok(0)

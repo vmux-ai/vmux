@@ -3,7 +3,7 @@ use std::path::PathBuf;
 
 use bevy::prelude::*;
 use bevy::window::PrimaryWindow;
-use vmux_ecs::cli::{CliInvocation, CliResult};
+use vmux_ecs::cli::{CliInvocation, CliOutcome};
 use vmux_ecs::profile::{Profile, ProfilePaths};
 use vmux_ecs::store::{AutoSave, StorePath, WorkspaceSaveRequest, WorkspaceStore};
 use vmux_layout::space::Space;
@@ -47,7 +47,7 @@ fn handle_interactive(
                 Err(error) => {
                     commands
                         .entity(entity)
-                        .insert(CliResult(Err(error.to_string())));
+                        .insert(CliOutcome(Err(error.to_string())));
                     continue;
                 }
             },
@@ -64,32 +64,32 @@ fn handle_interactive(
         if vmux_ecs::cli::CliFlag::from((invocation, "list-themes")).0 {
             let output = Theme::new(theme, color).theme_list(theme);
             Host::write_stdout(&output);
-            commands.entity(entity).insert(CliResult::default());
+            commands.entity(entity).insert(CliOutcome::default());
             continue;
         }
         if let Some(name) = vmux_ecs::cli::CliArgValue::from((invocation, "theme")).0 {
             let Some(preset) = ThemePreset::parse(name) else {
                 commands
                     .entity(entity)
-                    .insert(CliResult(Err(format!("Unknown TUI theme: {name}"))));
+                    .insert(CliOutcome(Err(format!("Unknown TUI theme: {name}"))));
                 continue;
             };
             if let Err(error) = ThemeStore::save(preset) {
-                commands
-                    .entity(entity)
-                    .insert(CliResult(Err(format!("Failed to save TUI theme: {error}"))));
+                commands.entity(entity).insert(CliOutcome(Err(format!(
+                    "Failed to save TUI theme: {error}"
+                ))));
                 continue;
             }
             theme = preset;
             explicit_theme = true;
             if !Host::is_tty() {
                 Host::write_stdout(&format!("CLI TUI theme set to {}\n", preset.id()));
-                commands.entity(entity).insert(CliResult::default());
+                commands.entity(entity).insert(CliOutcome::default());
                 continue;
             }
         }
         if !Host::is_tty() {
-            commands.entity(entity).insert(CliResult(Err(
+            commands.entity(entity).insert(CliOutcome(Err(
                 "Interactive TUI requires a terminal (TTY); run explicit subcommands like vmux desktop, vmux build, or vmux cache status".into(),
             )));
             continue;
@@ -110,7 +110,7 @@ fn handle_interactive(
             .send()
             .is_ok()
         {
-            commands.entity(entity).insert(CliResult::default());
+            commands.entity(entity).insert(CliOutcome::default());
             continue;
         }
         let store_dir = ProfilePaths::for_profile(config.profile.clone())
@@ -125,8 +125,8 @@ fn handle_interactive(
         })
         .run(config, store_dir)
         {
-            Ok(()) => CliResult::default(),
-            Err(error) => CliResult(Err(error)),
+            Ok(()) => CliOutcome::default(),
+            Err(error) => CliOutcome(Err(error)),
         };
         commands.entity(entity).insert(result);
     }
@@ -143,18 +143,18 @@ fn handle_start(
             _ => continue,
         };
         let result = match StartInitRequest::try_from(invocation) {
-            Err(error) => CliResult(Err(error)),
+            Err(error) => CliOutcome(Err(error)),
             Ok(init) => {
                 let flag = |id: &str| vmux_ecs::cli::CliFlag::from((invocation, id)).0;
                 if is_tui && !Host::is_tty() {
-                    CliResult(Err(
+                    CliOutcome(Err(
                         "vmux tui start requires a terminal (TTY); use vmux start for non-interactive CLI mode"
                             .into(),
                     ))
                 } else if !is_tui && !Host::is_tty() && !flag("interactive") {
                     let summary = StartCliSummary(&init).format();
                     Host::write_stdout(&summary);
-                    CliResult::default()
+                    CliOutcome::default()
                 } else {
                     PageLaunch::start(init, !flag("no-mouse")).run()
                 }
@@ -172,7 +172,7 @@ fn handle_pages(
         let result = match invocation.command.as_str() {
             "dx.tui.git" => match PageLaunch::from_git(invocation) {
                 Ok(launch) => launch.run(),
-                Err(error) => CliResult(Err(error)),
+                Err(error) => CliOutcome(Err(error)),
             },
             "dx.tui.edit" => match PageLaunch::resolve_workspace(invocation) {
                 Ok(path) => PageLaunch::open_url(
@@ -180,11 +180,11 @@ fn handle_pages(
                     !vmux_ecs::cli::CliFlag::from((invocation, "no-mouse")).0,
                 )
                 .run(),
-                Err(error) => CliResult(Err(error)),
+                Err(error) => CliOutcome(Err(error)),
             },
             "dx.tui.open" => match PageLaunch::from_open(invocation) {
                 Ok(launch) => launch.run(),
-                Err(error) => CliResult(Err(error)),
+                Err(error) => CliOutcome(Err(error)),
             },
             _ => continue,
         };

@@ -106,7 +106,7 @@ struct Selection {
 }
 
 #[derive(Component)]
-struct Flag {
+struct FlagEntry {
     published: Option<Configuration>,
     desired: Configuration,
     saved: Configuration,
@@ -119,8 +119,8 @@ struct FlagStatus {
     unsaved: bool,
 }
 
-impl From<&Flag> for FlagStatus {
-    fn from(flag: &Flag) -> Self {
+impl From<&FlagEntry> for FlagStatus {
+    fn from(flag: &FlagEntry) -> Self {
         Self {
             unsaved: flag.desired != flag.saved || (!flag.persisted && flag.staged),
         }

@@ -3,7 +3,7 @@ use std::time::Duration;
 use bevy_app::{App, Plugin, Update};
 use bevy_ecs::prelude::*;
 use vmux_api::protocol::{ClientMessage, ServiceMessage};
-use vmux_ecs::cli::{CliInvocation, CliResult};
+use vmux_ecs::cli::{CliInvocation, CliOutcome};
 use vmux_feature::manifest::FeaturePlugin;
 use vmux_profile::ServicePaths;
 use vmux_transport::service::ServiceCodec;
@@ -109,7 +109,7 @@ fn route(
                 {
                     entity.insert(RemoteRevokeRequest(client_id.to_string()));
                 } else {
-                    entity.insert(CliResult::from(Result::<i32, std::io::Error>::Err(
+                    entity.insert(CliOutcome::from(Result::<i32, std::io::Error>::Err(
                         std::io::Error::new(
                             std::io::ErrorKind::InvalidInput,
                             "client_id must be valid UTF-8",
@@ -128,7 +128,7 @@ fn status(requests: Query<Entity, Added<ServiceStatusRequest>>, mut commands: Co
         print!("{}", info.render());
         commands
             .entity(entity)
-            .insert(CliResult::from(Ok(if live { 0 } else { 1 })));
+            .insert(CliOutcome::from(Ok(if live { 0 } else { 1 })));
     }
 }
 
@@ -138,14 +138,14 @@ fn start(requests: Query<Entity, Added<ServiceStartRequest>>, mut commands: Comm
             ServiceStartWait::is_live,
             ServiceStartWait::wait_for_default,
         );
-        commands.entity(entity).insert(CliResult::from(result));
+        commands.entity(entity).insert(CliOutcome::from(result));
     }
 }
 
 fn stop(requests: Query<Entity, Added<ServiceStopRequest>>, mut commands: Commands) {
     for entity in &requests {
         let result = ServiceStop::current().map(|_| 0);
-        commands.entity(entity).insert(CliResult::from(result));
+        commands.entity(entity).insert(CliOutcome::from(result));
     }
 }
 
@@ -201,7 +201,7 @@ fn restart(requests: Query<Entity, Added<ServiceRestartRequest>>, mut commands: 
             ServiceStartWait::is_live,
             ServiceStartWait::wait_for_default,
         );
-        commands.entity(entity).insert(CliResult::from(result));
+        commands.entity(entity).insert(CliOutcome::from(result));
     }
 }
 
@@ -211,21 +211,21 @@ fn logs(
 ) {
     for (entity, request) in &requests {
         let result = Host::exec_service_logs(&ServicePaths::current().current_log(), request.0);
-        commands.entity(entity).insert(CliResult::from(result));
+        commands.entity(entity).insert(CliOutcome::from(result));
     }
 }
 
 fn install(requests: Query<Entity, Added<ServiceInstallRequest>>, mut commands: Commands) {
     for entity in &requests {
         let result = Host::cli_install_service();
-        commands.entity(entity).insert(CliResult::from(result));
+        commands.entity(entity).insert(CliOutcome::from(result));
     }
 }
 
 fn uninstall(requests: Query<Entity, Added<ServiceUninstallRequest>>, mut commands: Commands) {
     for entity in &requests {
         let result = Host::cli_uninstall_service();
-        commands.entity(entity).insert(CliResult::from(result));
+        commands.entity(entity).insert(CliOutcome::from(result));
     }
 }
 
@@ -235,14 +235,14 @@ fn pair(
 ) {
     for (entity, request) in &requests {
         let result = Host::cli_remote_pair(request.reset);
-        commands.entity(entity).insert(CliResult::from(result));
+        commands.entity(entity).insert(CliOutcome::from(result));
     }
 }
 
 fn list(requests: Query<Entity, Added<RemoteListRequest>>, mut commands: Commands) {
     for entity in &requests {
         let result = Host::cli_remote_list();
-        commands.entity(entity).insert(CliResult::from(result));
+        commands.entity(entity).insert(CliOutcome::from(result));
     }
 }
 
@@ -252,7 +252,7 @@ fn revoke(
 ) {
     for (entity, request) in &requests {
         let result = Host::cli_remote_revoke(&request.0);
-        commands.entity(entity).insert(CliResult::from(result));
+        commands.entity(entity).insert(CliOutcome::from(result));
     }
 }
 
@@ -436,8 +436,8 @@ mod tests {
 
         let result = app
             .world()
-            .get::<CliResult>(entity)
-            .expect("non-UTF-8 client_id should produce a CliResult error");
+            .get::<CliOutcome>(entity)
+            .expect("non-UTF-8 client_id should produce a CliOutcome error");
         assert!(result.0.is_err());
     }
 }

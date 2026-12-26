@@ -14,7 +14,7 @@ impl bevy_app::Plugin for AvailabilityPlugin {
             Update,
             define
                 .before(vmux_flag::Set::Accept)
-                .run_if(not(any_with_component::<AccountCloudFlag>)),
+                .run_if(not(any_with_component::<AccountCloudToggle>)),
         )
         .add_systems(
             Update,
@@ -37,7 +37,7 @@ impl bevy_app::Plugin for AvailabilityPlugin {
 }
 
 #[derive(Component)]
-pub struct AccountCloudFlag;
+pub struct AccountCloudToggle;
 
 #[derive(Component)]
 pub(crate) struct SecureCredentials;
@@ -64,8 +64,8 @@ fn define(
         .find(|(_, declaration)| declaration.key == ACCOUNT_CLOUD_FLAG)
         .expect("Account cloud declaration");
     commands.spawn((
-        AccountCloudFlag,
-        crate::flag_registry::BridgedFlag,
+        AccountCloudToggle,
+        crate::flag_registry::BridgedToggle,
         Definition::bundle(provider, source, index, scope, declaration),
     ));
 }
@@ -296,7 +296,7 @@ mod tests {
         let flag_entity = fixture
             .app
             .world_mut()
-            .query_filtered::<Entity, With<AccountCloudFlag>>()
+            .query_filtered::<Entity, With<AccountCloudToggle>>()
             .single(fixture.app.world())
             .unwrap();
         fixture

@@ -389,7 +389,7 @@ mod tests {
     use std::fs;
     use std::os::unix::fs::PermissionsExt;
     use std::time::{Duration, Instant};
-    use vmux_ecs::cli::CliResult;
+    use vmux_ecs::cli::CliOutcome;
 
     use vmux_dx::Settings;
     use vmux_dx::repository::Checkout;
@@ -475,7 +475,7 @@ mod tests {
         app.world_mut().entity_mut(step).despawn();
         loop {
             app.update();
-            if app.world().get::<CliResult>(context).is_some() {
+            if app.world().get::<CliOutcome>(context).is_some() {
                 break;
             };
             assert!(
@@ -485,8 +485,8 @@ mod tests {
             std::thread::sleep(Duration::from_millis(5));
         }
         assert!(matches!(
-            app.world().get::<CliResult>(context),
-            Some(CliResult(Err(_)))
+            app.world().get::<CliOutcome>(context),
+            Some(CliOutcome(Err(_)))
         ));
         assert_ne!(unsafe { libc::kill(pid, 0) }, 0);
     }
@@ -544,7 +544,7 @@ mod tests {
         let deadline = Instant::now() + Duration::from_secs(5);
         loop {
             app.update();
-            if let Some(CliResult(Ok(code))) = app.world().get::<CliResult>(operation) {
+            if let Some(CliOutcome(Ok(code))) = app.world().get::<CliOutcome>(operation) {
                 assert_ne!(*code, 0);
                 break;
             }

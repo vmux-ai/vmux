@@ -8,7 +8,7 @@ use std::time::Duration;
 use bevy_app::{App, AppExit, First, Last, Plugin, PreUpdate};
 use bevy_ecs::prelude::*;
 use clap::error::ErrorKind;
-use vmux_ecs::cli::{CliInvocation, CliResult, CliSet, CliWake};
+use vmux_ecs::cli::{CliInvocation, CliOutcome, CliSet, CliWake};
 use vmux_feature::manifest::FeatureManifest;
 
 use catalog::CliCatalog;
@@ -243,7 +243,7 @@ fn parse_arguments(
 }
 
 fn exit_with_result(
-    results: Query<(Entity, &CliResult), Added<CliResult>>,
+    results: Query<(Entity, &CliOutcome), Added<CliOutcome>>,
     mut exits: MessageWriter<AppExit>,
     mut commands: Commands,
 ) {

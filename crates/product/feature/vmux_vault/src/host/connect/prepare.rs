@@ -3,7 +3,7 @@ use bevy_ecs::prelude::*;
 use bevy_tasks::IoTaskPool;
 use std::task::Waker;
 use vmux_ecs::{JobWake, OperationState, TaskPoll};
-use vmux_window::dialog::FolderPickResult;
+use vmux_window::dialog::FolderPickOutcome;
 
 use super::super::process::{
     GitProcessTask, ProcessOutcome, RepoClaim, VaultOperationOutcome, VaultStorageWake, VaultWake,
@@ -140,7 +140,7 @@ fn drain_folder_dialog(
         Has<VaultOperationRequest<VaultChooseCloudFolderRequest>>,
         &FolderDialogTask,
     )>,
-    dialogs: Query<(Option<&FolderPickResult>, &OperationState)>,
+    dialogs: Query<(Option<&FolderPickOutcome>, &OperationState)>,
     mut commands: Commands,
 ) {
     for (entity, wake, canceling, require_existing, dialog) in &ops {

@@ -383,7 +383,7 @@ fn stale_completion_cannot_advance_the_current_attempt() {
         fixture
             .app
             .world()
-            .get::<CliResult>(fixture.operation)
+            .get::<CliOutcome>(fixture.operation)
             .is_none()
     );
     fixture.app.world_mut().write_message(Completion {

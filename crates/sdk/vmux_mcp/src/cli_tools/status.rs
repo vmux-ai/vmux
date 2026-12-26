@@ -1,7 +1,7 @@
 use bevy_app::{App, Plugin, Update};
 use bevy_ecs::prelude::*;
 use vmux_ecs::OperationState;
-use vmux_ecs::cli::CliResult;
+use vmux_ecs::cli::CliOutcome;
 
 use super::{
     Reported, Stage, StatusCancelled, StatusDiscovery, StatusPlan, StatusSnapshot, StatusSource,
@@ -49,7 +49,7 @@ fn execute(
             Err(error) => {
                 commands
                     .entity(entity)
-                    .insert(CliResult(Err(error.clone())))
+                    .insert(CliOutcome(Err(error.clone())))
                     .remove::<(StoreLease, StatusSource, StatusCancelled)>();
                 continue;
             }
@@ -57,7 +57,7 @@ fn execute(
         let Some(lease) = lease else {
             commands
                 .entity(entity)
-                .insert(CliResult(Err(
+                .insert(CliOutcome(Err(
                     "tool status read did not retain its store lease".into(),
                 )))
                 .remove::<(StatusSource, StatusCancelled)>();
@@ -68,7 +68,7 @@ fn execute(
         }) else {
             commands
                 .entity(entity)
-                .insert(CliResult(Err("tool status source changed".into())))
+                .insert(CliOutcome(Err("tool status source changed".into())))
                 .remove::<(StoreLease, StatusSource, StatusCancelled)>();
             continue;
         };
@@ -138,7 +138,7 @@ fn discovered(
             &StoreLease,
             Has<StatusCancelled>,
         ),
-        Without<CliResult>,
+        Without<CliOutcome>,
     >,
     work: Query<&crate::dotfile_ops::Work>,
     mut commands: Commands,
@@ -150,7 +150,7 @@ fn discovered(
         if cancelled && !work.iter().any(|item| item.requester == entity) {
             commands
                 .entity(parent.parent())
-                .insert(CliResult(Err("tool status source changed".into())))
+                .insert(CliOutcome(Err("tool status source changed".into())))
                 .remove::<(
                     StatusSource,
                     StatusSnapshot,
@@ -164,7 +164,7 @@ fn discovered(
         if let Some(error) = error {
             commands
                 .entity(parent.parent())
-                .insert(CliResult(Err(error.0.clone())))
+                .insert(CliOutcome(Err(error.0.clone())))
                 .remove::<(StatusSource, StatusSnapshot, ToolStore, StoreLease)>();
             commands.entity(entity).despawn();
             continue;
@@ -182,7 +182,7 @@ fn discovered(
         if names.is_empty() {
             commands
                 .entity(parent.parent())
-                .insert(CliResult::default())
+                .insert(CliOutcome::default())
                 .remove::<(StatusSource, StatusSnapshot, ToolStore, StoreLease)>();
         } else {
             println!("dotfiles ({})", names.len());
@@ -210,7 +210,7 @@ fn discovered(
 }
 
 fn reported(
-    status: Query<(Entity, &StatusSnapshot, Has<StatusCancelled>), Without<CliResult>>,
+    status: Query<(Entity, &StatusSnapshot, Has<StatusCancelled>), Without<CliOutcome>>,
     mut plans: Query<
         (
             Entity,
@@ -293,9 +293,9 @@ fn reported(
             }
         }
         let result = if cancelled {
-            CliResult(Err("tool status source changed".into()))
+            CliOutcome(Err("tool status source changed".into()))
         } else {
-            CliResult::default()
+            CliOutcome::default()
         };
         commands.entity(entity).insert(result).remove::<(
             StatusSource,
@@ -315,7 +315,7 @@ fn cancelled(
             Option<&ToolStore>,
             Option<&OperationState>,
         ),
-        Without<CliResult>,
+        Without<CliOutcome>,
     >,
     mut children: Query<
         (&ChildOf, &mut OperationState),

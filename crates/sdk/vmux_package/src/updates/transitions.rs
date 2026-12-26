@@ -2,7 +2,7 @@ use std::time::{SystemTime, UNIX_EPOCH};
 
 use bevy_app::{App, Update};
 use bevy_ecs::prelude::*;
-use vmux_ecs::cli::CliResult;
+use vmux_ecs::cli::CliOutcome;
 use vmux_ecs::{CreatedAt, OperationState};
 
 use super::{
@@ -40,7 +40,7 @@ impl bevy_app::Plugin for TransitionsPlugin {
 fn apply_failed(
     mut receipts: MessageReader<StepFailed>,
     steps: Query<(&ChildOf, &Attempt), With<ActiveRunning>>,
-    operations: Query<Entity, (With<Request>, Without<CliResult>)>,
+    operations: Query<Entity, (With<Request>, Without<CliOutcome>)>,
     mut commands: Commands,
 ) {
     for receipt in receipts.read() {
@@ -63,7 +63,7 @@ fn apply_failed(
         };
         commands
             .entity(entity)
-            .insert((state, CliResult(Ok(receipt.error.code() as u8))))
+            .insert((state, CliOutcome(Ok(receipt.error.code() as u8))))
             .remove::<Lease>();
     }
 }
@@ -71,7 +71,7 @@ fn apply_failed(
 fn apply_inspected(
     mut receipts: MessageReader<Inspected>,
     steps: Query<(&ChildOf, &Attempt), With<ActiveRunning>>,
-    operations: Query<Entity, (With<Request>, Without<CliResult>)>,
+    operations: Query<Entity, (With<Request>, Without<CliOutcome>)>,
     mut commands: Commands,
 ) {
     for receipt in receipts.read() {
@@ -90,7 +90,7 @@ fn apply_inspected(
             None => {
                 commands
                     .entity(entity)
-                    .insert((OperationState::Succeeded, CliResult::default()));
+                    .insert((OperationState::Succeeded, CliOutcome::default()));
             }
             Some((preferences, lease)) => {
                 commands
@@ -104,7 +104,7 @@ fn apply_inspected(
 fn apply_saved(
     mut receipts: MessageReader<Saved>,
     steps: Query<(&ChildOf, &Attempt), With<ActiveRunning>>,
-    operations: Query<Option<&CheckAfterSave>, (With<Request>, Without<CliResult>)>,
+    operations: Query<Option<&CheckAfterSave>, (With<Request>, Without<CliOutcome>)>,
     mut commands: Commands,
 ) {
     for receipt in receipts.read() {
@@ -128,7 +128,7 @@ fn apply_saved(
             println!("CLI update preferences saved");
             commands
                 .entity(entity)
-                .insert((OperationState::Succeeded, CliResult::default()))
+                .insert((OperationState::Succeeded, CliOutcome::default()))
                 .remove::<Lease>();
         }
     }
@@ -137,7 +137,7 @@ fn apply_saved(
 fn apply_checked(
     mut receipts: MessageReader<CheckedManifest>,
     steps: Query<(&ChildOf, &Attempt), With<ActiveRunning>>,
-    operations: Query<Entity, (With<Request>, Without<CliResult>)>,
+    operations: Query<Entity, (With<Request>, Without<CliOutcome>)>,
     mut commands: Commands,
 ) {
     for receipt in receipts.read() {
@@ -169,7 +169,7 @@ fn apply_checked(
 fn apply_downloaded(
     mut receipts: MessageReader<Downloaded>,
     steps: Query<(&ChildOf, &Attempt), With<ActiveRunning>>,
-    operations: Query<Entity, (With<Request>, Without<CliResult>)>,
+    operations: Query<Entity, (With<Request>, Without<CliOutcome>)>,
     mut commands: Commands,
 ) {
     for receipt in receipts.read() {
@@ -194,7 +194,7 @@ fn apply_downloaded(
 fn apply_published(
     mut receipts: MessageReader<PublishedArtifact>,
     steps: Query<(&ChildOf, &Attempt), With<ActiveRunning>>,
-    operations: Query<&Request, Without<CliResult>>,
+    operations: Query<&Request, Without<CliOutcome>>,
     mut commands: Commands,
 ) {
     for receipt in receipts.read() {
@@ -223,7 +223,7 @@ fn apply_published(
             }
             commands
                 .entity(entity)
-                .insert((OperationState::Succeeded, CliResult::default()))
+                .insert((OperationState::Succeeded, CliOutcome::default()))
                 .remove::<Lease>();
             commands.spawn((
                 ChildOf(entity),
@@ -239,7 +239,7 @@ fn apply_published(
 fn apply_handed_off(
     mut receipts: MessageReader<HandedOffProcess>,
     steps: Query<(&ChildOf, &Attempt), With<ActiveRunning>>,
-    operations: Query<Entity, (With<Request>, Without<CliResult>)>,
+    operations: Query<Entity, (With<Request>, Without<CliOutcome>)>,
     mut commands: Commands,
 ) {
     for receipt in receipts.read() {
@@ -261,7 +261,7 @@ fn apply_handed_off(
             } else {
                 OperationState::Failed
             },
-            CliResult(Ok(receipt.code)),
+            CliOutcome(Ok(receipt.code)),
         ));
     }
 }
@@ -269,7 +269,7 @@ fn apply_handed_off(
 fn select_release(
     operations: Query<
         (Entity, &Request, &Installation, &Release, Option<&Children>),
-        Without<CliResult>,
+        Without<CliOutcome>,
     >,
     steps: Query<Entity, With<ActiveStep>>,
     downloads: Query<(&Name, &Download, &ChildOf)>,
@@ -293,7 +293,7 @@ fn select_release(
             Err(error) => {
                 commands
                     .entity(entity)
-                    .insert((OperationState::Failed, CliResult(Err(error.to_string()))))
+                    .insert((OperationState::Failed, CliOutcome(Err(error.to_string()))))
                     .remove::<Lease>();
                 continue;
             }
@@ -312,12 +312,12 @@ fn select_release(
             }
             commands
                 .entity(entity)
-                .insert((OperationState::Succeeded, CliResult::default()))
+                .insert((OperationState::Succeeded, CliOutcome::default()))
                 .remove::<Lease>();
             continue;
         }
         if !InstallationPolicy::from(installation).standalone {
-            commands.entity(entity).insert((OperationState::Failed, CliResult(Err("Standalone release updates require the DX-only CLI; runtime, build-cache, and app-bundled executables retain their existing update owner".into())))).remove::<Lease>();
+            commands.entity(entity).insert((OperationState::Failed, CliOutcome(Err("Standalone release updates require the DX-only CLI; runtime, build-cache, and app-bundled executables retain their existing update owner".into())))).remove::<Lease>();
             continue;
         }
         let mut selected = None;
@@ -343,7 +343,7 @@ fn select_release(
                     .entity(entity)
                     .insert((
                         OperationState::Failed,
-                        CliResult(Err(format!(
+                        CliOutcome(Err(format!(
                             "No standalone CLI release for {}",
                             installation.platform
                         ))),
@@ -365,7 +365,7 @@ fn select(
             Option<&Checked>,
             Option<&Release>,
         ),
-        Without<CliResult>,
+        Without<CliOutcome>,
     >,
     steps: Query<Entity, With<ActiveStep>>,
     mut commands: Commands,
@@ -405,7 +405,7 @@ fn select(
         if request.automatic && !due {
             commands
                 .entity(entity)
-                .insert((OperationState::Succeeded, CliResult::default()))
+                .insert((OperationState::Succeeded, CliOutcome::default()))
                 .remove::<Lease>();
             continue;
         }

@@ -1,6 +1,6 @@
 use bevy_app::App;
 use bevy_ecs::prelude::Entity;
-use vmux_ecs::{AsyncTask, OperationState, TaskResult};
+use vmux_ecs::{AsyncTask, OperationState, TaskOutcome};
 
 use super::*;
 use crate::state::{ToolImportRequest, ToolProvider};
@@ -282,7 +282,7 @@ fn canceled_tool_work_cannot_publish_a_late_failure_or_hold_the_store_slot() {
         fixture
             .app
             .world()
-            .get::<TaskResult<Result<ImportedNpmManifest, String>>>(entity)
+            .get::<TaskOutcome<Result<ImportedNpmManifest, String>>>(entity)
             .is_none()
     );
 }

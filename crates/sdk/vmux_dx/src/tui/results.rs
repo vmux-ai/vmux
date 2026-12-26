@@ -2,7 +2,7 @@ use std::path::PathBuf;
 
 use bevy_app::{App, Update};
 use bevy_ecs::prelude::*;
-use vmux_ecs::cli::CliResult;
+use vmux_ecs::cli::CliOutcome;
 use vmux_ecs::time::Clock;
 
 use crate::Artifact;
@@ -23,12 +23,12 @@ fn present(
     mut results: Query<
         (
             Entity,
-            &mut CliResult,
+            &mut CliOutcome,
             Option<&HudSession>,
             Option<&FailedDiagnostic>,
             Option<&Children>,
         ),
-        (Added<CliResult>, Without<ResultPresented>),
+        (Added<CliOutcome>, Without<ResultPresented>),
     >,
     artifacts: Query<&Artifact, With<vmux_ecs::Ready>>,
     mode: Res<TerminalMode>,

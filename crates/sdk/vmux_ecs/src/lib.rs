@@ -13,8 +13,8 @@ pub use vmux_channel as channel;
 #[cfg(feature = "store")]
 pub use vmux_macro::store;
 pub use vmux_task::{
-    AsyncTask, IoTask, IoTaskPlugin, IoTaskSet, TaskApply, TaskError, TaskFailure, TaskPlugin,
-    TaskResult, TaskSet, TaskState, TaskToken, TaskWake, TaskWaker,
+    AsyncTask, IoTask, IoTaskPlugin, IoTaskSet, TaskApply, TaskError, TaskFailure, TaskOutcome,
+    TaskPlugin, TaskSet, TaskState, TaskToken, TaskWake, TaskWaker,
 };
 #[cfg(feature = "headless-host")]
 pub use vmux_task::{

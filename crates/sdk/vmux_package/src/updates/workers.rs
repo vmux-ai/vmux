@@ -2,7 +2,7 @@ use std::sync::Arc;
 
 use bevy_app::{App, Update};
 use bevy_ecs::prelude::*;
-use vmux_ecs::cli::CliResult;
+use vmux_ecs::cli::CliOutcome;
 
 use super::{
     ActiveRunning, Attempt, CheckStep, CheckedManifest, DownloadStep, Downloaded, Guard,
@@ -53,7 +53,7 @@ impl bevy_app::Plugin for WorkersPlugin {
 
 fn start_inspect(
     pending: Query<(Entity, &InspectStep, &ChildOf, &Attempt), Without<ActiveRunning>>,
-    installations: Query<(&Installation, Option<&Lease>), Without<CliResult>>,
+    installations: Query<(&Installation, Option<&Lease>), Without<CliOutcome>>,
     running: Query<Entity, With<ActiveRunning>>,
     mut commands: Commands,
 ) {
@@ -78,7 +78,7 @@ fn start_inspect(
 
 fn start_save(
     pending: Query<(Entity, &SaveStep, &ChildOf, &Attempt), Without<ActiveRunning>>,
-    installations: Query<(&Installation, Option<&Lease>), Without<CliResult>>,
+    installations: Query<(&Installation, Option<&Lease>), Without<CliOutcome>>,
     running: Query<Entity, With<ActiveRunning>>,
     mut commands: Commands,
 ) {
@@ -104,7 +104,7 @@ fn start_save(
 
 fn start_check(
     pending: Query<(Entity, &CheckStep, &ChildOf, &Attempt), Without<ActiveRunning>>,
-    installations: Query<(&Installation, Option<&Lease>), Without<CliResult>>,
+    installations: Query<(&Installation, Option<&Lease>), Without<CliOutcome>>,
     running: Query<Entity, With<ActiveRunning>>,
     mut commands: Commands,
 ) {
@@ -129,7 +129,7 @@ fn start_check(
 
 fn start_download(
     pending: Query<(Entity, &DownloadStep, &ChildOf, &Attempt), Without<ActiveRunning>>,
-    installations: Query<(&Installation, Option<&Lease>), Without<CliResult>>,
+    installations: Query<(&Installation, Option<&Lease>), Without<CliOutcome>>,
     running: Query<Entity, With<ActiveRunning>>,
     mut commands: Commands,
 ) {
@@ -155,7 +155,7 @@ fn start_download(
 
 fn start_publish(
     pending: Query<(Entity, &PublishStep, &ChildOf, &Attempt), Without<ActiveRunning>>,
-    installations: Query<(&Installation, Option<&Lease>), Without<CliResult>>,
+    installations: Query<(&Installation, Option<&Lease>), Without<CliOutcome>>,
     running: Query<Entity, With<ActiveRunning>>,
     mut commands: Commands,
 ) {
@@ -180,7 +180,7 @@ fn start_publish(
 
 fn start_handoff(
     pending: Query<(Entity, &HandoffStep, &ChildOf, &Attempt), Without<ActiveRunning>>,
-    installations: Query<(&Installation, Option<&Lease>), Without<CliResult>>,
+    installations: Query<(&Installation, Option<&Lease>), Without<CliOutcome>>,
     running: Query<Entity, With<ActiveRunning>>,
     mut commands: Commands,
 ) {

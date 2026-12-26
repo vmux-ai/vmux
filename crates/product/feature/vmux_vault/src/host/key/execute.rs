@@ -8,8 +8,8 @@ use crate::storage::keys::LOCKED;
 
 use super::{
     EcsKeyRequest, GenerateReady, KeyAuthority, KeyIo, KeyLoading, KeyOutcome, KeyPhase, KeyReply,
-    KeyRequester, KeyResult, KeyWaiting, LoadKey, Locked, ObserveReady, ReadReady, StoreBuffer,
-    StoreReady, UnlockedKey, VaultKey,
+    KeyRequester, KeyWaiting, LoadKey, Locked, ObserveReady, PendingKeyOutcome, ReadReady,
+    StoreBuffer, StoreReady, UnlockedKey, VaultKey,
 };
 
 pub(super) struct ExecutePlugin;
@@ -27,8 +27,8 @@ impl Plugin for ExecutePlugin {
                 drain_observe.run_if(any_with_component::<ObserveTask>),
                 drain_generate.run_if(any_with_component::<GenerateTask>),
                 drain_store.run_if(any_with_component::<StoreTask>),
-                adopt_jobs.run_if(any_with_component::<KeyResult>),
-                deliver_replies.run_if(any_with_component::<KeyResult>),
+                adopt_jobs.run_if(any_with_component::<PendingKeyOutcome>),
+                deliver_replies.run_if(any_with_component::<PendingKeyOutcome>),
                 cleanup.run_if(any_with_component::<KeyWaiting>),
             )
                 .chain()
@@ -45,9 +45,9 @@ fn submit_read(
     for (entity, io) in &jobs {
         commands.entity(entity).remove::<ReadReady>();
         if !authority.io_accepted(io, entity) {
-            commands
-                .entity(entity)
-                .insert(KeyResult(Err("Vault key operation retired".to_string())));
+            commands.entity(entity).insert(PendingKeyOutcome(Err(
+                "Vault key operation retired".to_string()
+            )));
             continue;
         }
         let io = io.clone();
@@ -65,9 +65,9 @@ fn submit_observe(
     for (entity, io) in &jobs {
         commands.entity(entity).remove::<ObserveReady>();
         if !authority.io_accepted(io, entity) {
-            commands
-                .entity(entity)
-                .insert(KeyResult(Err("Vault key operation retired".to_string())));
+            commands.entity(entity).insert(PendingKeyOutcome(Err(
+                "Vault key operation retired".to_string()
+            )));
             continue;
         }
         let io = io.clone();
@@ -85,9 +85,9 @@ fn submit_generate(
     for (entity, io) in &jobs {
         commands.entity(entity).remove::<GenerateReady>();
         if !authority.io_accepted_write(io, entity) {
-            commands
-                .entity(entity)
-                .insert(KeyResult(Err("Vault key operation retired".to_string())));
+            commands.entity(entity).insert(PendingKeyOutcome(Err(
+                "Vault key operation retired".to_string()
+            )));
             continue;
         }
         let io = io.clone();
@@ -105,9 +105,9 @@ fn submit_store(
     for (entity, io, buffer) in &jobs {
         commands.entity(entity).remove::<StoreReady>();
         if !authority.io_accepted_write(io, entity) {
-            commands
-                .entity(entity)
-                .insert(KeyResult(Err("Vault key operation retired".to_string())));
+            commands.entity(entity).insert(PendingKeyOutcome(Err(
+                "Vault key operation retired".to_string()
+            )));
             continue;
         }
         let Some(buffer) = buffer else {
@@ -129,7 +129,7 @@ fn drain_read(mut jobs: Query<(Entity, &mut ReadTask)>, mut commands: Commands) 
         commands
             .entity(entity)
             .remove::<ReadTask>()
-            .insert(KeyResult(result));
+            .insert(PendingKeyOutcome(result));
     }
 }
 
@@ -158,7 +158,7 @@ fn drain_observe(
                 }
             }
         }
-        commands.entity(entity).insert(KeyResult(result));
+        commands.entity(entity).insert(PendingKeyOutcome(result));
     }
 }
 
@@ -178,7 +178,9 @@ fn drain_generate(mut jobs: Query<(Entity, &KeyIo, &mut GenerateTask)>, mut comm
                 }
             }
             Err(error) => {
-                commands.entity(entity).insert(KeyResult(Err(error)));
+                commands
+                    .entity(entity)
+                    .insert(PendingKeyOutcome(Err(error)));
             }
         }
     }
@@ -206,16 +208,23 @@ fn drain_store(
             }
             Err(error) => Err(error),
         };
-        commands.entity(entity).insert(KeyResult(result));
+        commands.entity(entity).insert(PendingKeyOutcome(result));
     }
 }
 
 fn adopt_jobs(
     authority: KeyAuthority,
-    jobs: Query<(Entity, &KeyIo, &KeyResult)>,
+    jobs: Query<(Entity, &KeyIo, &PendingKeyOutcome)>,
     owners: Query<Option<&KeyLoading>, With<VaultKey>>,
     waiting: Query<(Entity, &KeyWaiting)>,
-    pending: Query<(), (With<KeyRequester>, Without<KeyWaiting>, Without<KeyResult>)>,
+    pending: Query<
+        (),
+        (
+            With<KeyRequester>,
+            Without<KeyWaiting>,
+            Without<PendingKeyOutcome>,
+        ),
+    >,
     mut commands: Commands,
 ) {
     let has_pending = !pending.is_empty();
@@ -251,7 +260,7 @@ fn adopt_jobs(
                 Ok(key) => Ok(Zeroizing::new(key.to_vec())),
                 Err(error) => Err(error.clone()),
             };
-            commands.entity(entity).insert(KeyResult(reply));
+            commands.entity(entity).insert(PendingKeyOutcome(reply));
         }
         commands.entity(job).despawn();
         if has_pending && let Some(wake) = &io.wake {
@@ -265,7 +274,7 @@ fn deliver_replies(
     finished: Query<
         (
             Entity,
-            &KeyResult,
+            &PendingKeyOutcome,
             Option<&EntityTarget<VaultKey>>,
             Option<&KeyReply>,
             Has<EcsKeyRequest>,
@@ -293,7 +302,7 @@ fn deliver_replies(
                 owner.and_then(|o| authority.owners.get(o).ok().map(|(_, g, _)| g.value));
             commands
                 .entity(entity)
-                .remove::<KeyResult>()
+                .remove::<PendingKeyOutcome>()
                 .insert(KeyOutcome {
                     result: outcome,
                     owner,
@@ -308,16 +317,20 @@ fn deliver_replies(
 fn cleanup(
     waiting: Query<
         (Entity, &KeyWaiting),
-        (With<KeyRequester>, Without<KeyResult>, Without<KeyOutcome>),
+        (
+            With<KeyRequester>,
+            Without<PendingKeyOutcome>,
+            Without<KeyOutcome>,
+        ),
     >,
     ios: Query<(), With<KeyIo>>,
     mut commands: Commands,
 ) {
     for (entity, link) in &waiting {
         if ios.get(link.0).is_err() {
-            commands
-                .entity(entity)
-                .insert(KeyResult(Err("Vault key operation retired".to_string())));
+            commands.entity(entity).insert(PendingKeyOutcome(Err(
+                "Vault key operation retired".to_string()
+            )));
         }
     }
 }

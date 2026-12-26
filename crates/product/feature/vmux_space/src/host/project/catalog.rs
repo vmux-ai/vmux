@@ -18,7 +18,7 @@ use vmux_project::{
 use crate::settings::{SpaceConfig, SpaceProject};
 use vmux_ui::i18n::translate;
 use vmux_window::dialog::{
-    FolderPickRequest, FolderPickResult, NativeDialogPlugin, NativeDialogSet,
+    FolderPickOutcome, FolderPickRequest, NativeDialogPlugin, NativeDialogSet,
 };
 
 pub(super) struct ProjectCatalogPlugin;
@@ -214,7 +214,7 @@ fn finish_picks(
     pending: Query<(
         Entity,
         &PendingProjectPicker,
-        Option<&FolderPickResult>,
+        Option<&FolderPickOutcome>,
         &OperationState,
     )>,
     projects: Projects,

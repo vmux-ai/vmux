@@ -5,7 +5,7 @@ use bevy_ecs::prelude::*;
 use bevy_ecs::system::Commands;
 use vmux_ecs::{
     Operation, OperationBundle, OperationCompleted, OperationState, OperationTarget, TaskApply,
-    TaskPlugin, TaskResult, TaskSet, TaskToken, ToolOperationSet,
+    TaskOutcome, TaskPlugin, TaskSet, TaskToken, ToolOperationSet,
 };
 
 use crate::state::{
@@ -252,7 +252,7 @@ fn completed(
 }
 
 fn finish_operation<T: Component>(
-    mut operations: Query<(Entity, &mut TaskResult<Result<T, String>>)>,
+    mut operations: Query<(Entity, &mut TaskOutcome<Result<T, String>>)>,
     mut commands: Commands,
 ) {
     for (entity, mut completion) in &mut operations {

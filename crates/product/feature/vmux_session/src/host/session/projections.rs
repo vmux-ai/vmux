@@ -53,7 +53,7 @@ pub struct ChatHistoryQuery {
 }
 
 #[derive(Component)]
-pub struct ChatHistoryResult {
+pub struct ChatHistoryOutcome {
     pub webview: Entity,
     pub generation: u64,
     pub request_id: u64,

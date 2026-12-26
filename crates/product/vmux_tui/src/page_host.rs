@@ -5,7 +5,7 @@ use std::path::PathBuf;
 use bevy_app::{App, AppExit, Plugin};
 use bevy_ecs::prelude::{ChildOf, Entity, With};
 use vmux_api::{BinEvent, PageReady, UiEventPermissions};
-use vmux_ecs::cli::{CliInvocation, CliResult};
+use vmux_ecs::cli::{CliInvocation, CliOutcome};
 use vmux_ecs::{PagePresented, RegisteredUiPermissions, UiReceiveRaw, UiSurface};
 use vmux_feature::manifest::{FeatureManifest, Page as ManifestPage};
 use vmux_git::event::GitRepositoryRequest;
@@ -131,7 +131,7 @@ impl PageLaunch {
         Ok(path.to_string_lossy().into_owned())
     }
 
-    pub(crate) fn run(self) -> CliResult {
+    pub(crate) fn run(self) -> CliOutcome {
         let env = TuiEnvConfig::from(ProcessTuiEnv);
         let options = TerminalOptions {
             mouse_enabled: self.mouse_enabled,
@@ -147,12 +147,12 @@ impl PageLaunch {
             TuiDomPlugin::interactive(options).with_palette(palette),
         ));
         if let Err(error) = self.configure(&mut app) {
-            return CliResult(Err(error));
+            return CliOutcome(Err(error));
         }
         match TuiRunner::new(options).run(app) {
-            Ok(AppExit::Success) => CliResult(Ok(0)),
-            Ok(AppExit::Error(code)) => CliResult(Ok(code.get())),
-            Err(error) => CliResult(Err(error.to_string())),
+            Ok(AppExit::Success) => CliOutcome(Ok(0)),
+            Ok(AppExit::Error(code)) => CliOutcome(Ok(code.get())),
+            Err(error) => CliOutcome(Err(error.to_string())),
         }
     }
 

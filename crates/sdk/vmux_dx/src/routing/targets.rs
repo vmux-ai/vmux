@@ -16,7 +16,7 @@ use bevy_app::Update;
 use bevy_ecs::prelude::*;
 use std::ffi::OsString;
 use vmux_ecs::OperationState;
-use vmux_ecs::cli::CliResult;
+use vmux_ecs::cli::CliOutcome;
 
 pub(super) struct TargetsPlugin;
 
@@ -468,7 +468,7 @@ fn refuse_build(operations: Query<PlanRow, PlanFilter>, mut commands: Commands) 
 
         commands.entity(entity).insert((
             OperationState::Failed,
-            CliResult(Err("Unsupported build platform".into())),
+            CliOutcome(Err("Unsupported build platform".into())),
         ));
         continue;
     }

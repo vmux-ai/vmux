@@ -15,7 +15,7 @@ use vmux_dx::Settings;
 use vmux_dx::environment::Environment;
 use vmux_dx::signals::Signals;
 use vmux_ecs::JobWake;
-use vmux_ecs::cli::{CliInvocation, CliResult, CliWake};
+use vmux_ecs::cli::{CliInvocation, CliOutcome, CliWake};
 use vmux_ecs::{CreatedAt, Cwd, OperationBundle, OperationState, Order};
 use vmux_feature::manifest::FeaturePlugin;
 use vmux_job::JobSet;
@@ -100,7 +100,7 @@ impl CiRun {
         let entity = app.world_mut().spawn(self.0).id();
         loop {
             app.update();
-            if let Some(result) = app.world_mut().entity_mut(entity).take::<CliResult>() {
+            if let Some(result) = app.world_mut().entity_mut(entity).take::<CliOutcome>() {
                 return result.0.map_err(Into::into);
             }
             thread::park_timeout(Duration::from_millis(5));
@@ -304,7 +304,7 @@ fn admit(
         '_,
         '_,
         (Entity, &'static CliInvocation),
-        (Without<Root>, Without<CliResult>),
+        (Without<Root>, Without<CliOutcome>),
     >,
     input: Res<Input>,
     mut commands: Commands,
@@ -327,7 +327,7 @@ fn admit(
         if !recognized {
             commands
                 .entity(entity)
-                .insert(CliResult(Err("Unknown CI operation".into())));
+                .insert(CliOutcome(Err("Unknown CI operation".into())));
             continue;
         }
         let root = vmux_ecs::cli::CliArgOsValue::from((invocation, "root"))
@@ -337,7 +337,7 @@ fn admit(
         let Ok(operation) = OperationBundle::try_new(&invocation.command) else {
             commands
                 .entity(entity)
-                .insert(CliResult(Err("Invalid CI operation".into())));
+                .insert(CliOutcome(Err("Invalid CI operation".into())));
             continue;
         };
         commands.entity(entity).insert((
@@ -388,7 +388,7 @@ fn failures(
             &'static OperationState,
         ),
     >,
-    roots: Query<'_, '_, Option<&'static Completed>, (With<Root>, Without<CliResult>)>,
+    roots: Query<'_, '_, Option<&'static Completed>, (With<Root>, Without<CliOutcome>)>,
     mut commands: Commands,
 ) {
     for (owner, parent, failure, state) in &failures {
@@ -413,7 +413,7 @@ fn failures(
     }
 }
 fn finish(
-    roots: Query<'_, '_, (Entity, &'static Completed), (With<Root>, Without<CliResult>)>,
+    roots: Query<'_, '_, (Entity, &'static Completed), (With<Root>, Without<CliOutcome>)>,
     flights: Query<'_, '_, (&'static Owner, &'static Flight)>,
     mut commands: Commands,
 ) {
@@ -430,6 +430,6 @@ fn finish(
         };
         commands
             .entity(root)
-            .insert((CliResult(complete.0.clone()), state));
+            .insert((CliOutcome(complete.0.clone()), state));
     }
 }

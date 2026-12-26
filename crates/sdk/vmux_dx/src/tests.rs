@@ -72,7 +72,7 @@ impl Fixture {
         let deadline = Instant::now() + Duration::from_secs(5);
         loop {
             self.app.update();
-            if let Some(CliResult(Ok(code))) = self.app.world().get::<CliResult>(self.operation) {
+            if let Some(CliOutcome(Ok(code))) = self.app.world().get::<CliOutcome>(self.operation) {
                 return *code;
             }
             assert!(Instant::now() < deadline, "operation did not finish");
@@ -238,7 +238,7 @@ fn lock_inheritance_uses_the_process_contract_and_rejects_configuration_override
         fixture
             .app
             .world()
-            .get::<CliResult>(fixture.operation)
+            .get::<CliOutcome>(fixture.operation)
             .is_none()
     );
     drop(held);
@@ -324,10 +324,10 @@ fn reparented_completion_cannot_mutate_an_unrelated_command() {
             .get("APPLE_SIGNING_IDENTITY")
             .is_none()
     );
-    assert!(fixture.app.world().get::<CliResult>(unrelated).is_none());
+    assert!(fixture.app.world().get::<CliOutcome>(unrelated).is_none());
     assert!(matches!(
-        fixture.app.world().get::<CliResult>(fixture.operation),
-        Some(CliResult(Err(_)))
+        fixture.app.world().get::<CliOutcome>(fixture.operation),
+        Some(CliOutcome(Err(_)))
     ));
 }
 
@@ -364,8 +364,8 @@ fn canceled_admission_reports_cancellation_when_its_storage_receipt_arrives() {
     });
     fixture.app.update();
     assert!(matches!(
-        fixture.app.world().get::<CliResult>(context),
-        Some(CliResult(Ok(143)))
+        fixture.app.world().get::<CliOutcome>(context),
+        Some(CliOutcome(Ok(143)))
     ));
 }
 
@@ -417,8 +417,8 @@ fn detached_or_changed_admission_reports_to_its_original_unaccepted_command() {
         });
         fixture.app.update();
         assert!(matches!(
-            fixture.app.world().get::<CliResult>(context),
-            Some(CliResult(Err(_)))
+            fixture.app.world().get::<CliOutcome>(context),
+            Some(CliOutcome(Err(_)))
         ));
         assert!(fixture.app.world().get::<Admitting>(context).is_none());
         assert!(fixture.app.world().get_entity(guard).is_err());

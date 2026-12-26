@@ -7,8 +7,8 @@ use vmux_ecs::launcher::{HostsLauncher, WorkspaceSelectionError, WorkspaceSelect
 use vmux_ecs::{OperationBundle, OperationState, OperationTarget, PageMetadata, UiEvent};
 use vmux_i18n::translate;
 use vmux_window::dialog::{
-    DialogButtons, FolderPickRequest, FolderPickResult, MessageDialogRequest, MessageDialogResult,
-    NativeDialogPlugin, NativeDialogSet,
+    DialogButtons, FolderPickOutcome, FolderPickRequest, MessageDialogOutcome,
+    MessageDialogRequest, NativeDialogPlugin, NativeDialogSet,
 };
 
 use super::WorkspacePhase;
@@ -116,7 +116,7 @@ fn select(
 }
 
 fn finish_pickers(
-    pending: Query<(Entity, &Picker, Option<&FolderPickResult>, &OperationState)>,
+    pending: Query<(Entity, &Picker, Option<&FolderPickOutcome>, &OperationState)>,
     pages: Query<(&PageMetadata, Option<&PickerRevision>), With<HostsLauncher>>,
     mut commands: Commands,
 ) {
@@ -203,7 +203,7 @@ fn finish_initialize_prompts(
     pending: Query<(
         Entity,
         &InitializePrompt,
-        Option<&MessageDialogResult>,
+        Option<&MessageDialogOutcome>,
         &OperationState,
     )>,
     pages: Query<(&PageMetadata, Option<&PickerRevision>), With<HostsLauncher>>,

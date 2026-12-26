@@ -7,7 +7,7 @@ use bevy_ecs::system::SystemParam;
 use serde_json::json;
 use tokio::sync::oneshot;
 use vmux_api::protocol::{ClientMessage, ProcessId};
-use vmux_ecs::cli::{CliInvocation, CliResult, CliWake};
+use vmux_ecs::cli::{CliInvocation, CliOutcome, CliWake};
 
 use super::attach::AttachSession;
 use super::daemon_client::{DaemonProcessMatcher, DaemonSessionClient, SessionListFormatter};
@@ -81,11 +81,11 @@ impl SessionCliSpawner<'_, '_> {
     fn fail(&mut self, invocation: Entity, json: bool, error: String) {
         if json {
             println!("{}", json!({ "ok": false, "error": error }));
-            self.commands.entity(invocation).insert(CliResult(Ok(1)));
+            self.commands.entity(invocation).insert(CliOutcome(Ok(1)));
         } else {
             self.commands
                 .entity(invocation)
-                .insert(CliResult(Err(error)));
+                .insert(CliOutcome(Err(error)));
         }
     }
 
@@ -416,7 +416,7 @@ fn poll_tasks(mut spawner: SessionCliSpawner, mut tasks: Query<(Entity, &mut Ses
                 spawner
                     .commands
                     .entity(task.invocation)
-                    .insert(CliResult(Ok(outcome.exit_code)));
+                    .insert(CliOutcome(Ok(outcome.exit_code)));
             }
             Err(error) => {
                 spawner.fail(task.invocation, task.json, error);

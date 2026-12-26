@@ -5,7 +5,7 @@ use std::path::Path;
 use bevy_app::App;
 use syn::visit::{self, Visit};
 use syn::{ExprMethodCall, Item, Type};
-use vmux_ecs::cli::{CliInvocation, CliResult};
+use vmux_ecs::cli::{CliInvocation, CliOutcome};
 use vmux_feature::manifest::FeatureManifest;
 
 use super::{
@@ -34,8 +34,8 @@ fn run_scaffold(command: &str, arguments: BTreeMap<String, Vec<OsString>>) -> Sc
 
     let result = app
         .world()
-        .get::<CliResult>(entity)
-        .expect("CliResult must be populated")
+        .get::<CliOutcome>(entity)
+        .expect("CliOutcome must be populated")
         .0
         .clone();
     let failure = app
