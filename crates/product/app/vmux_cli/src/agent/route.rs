@@ -13,7 +13,7 @@ use vmux_feature::cli::{
 };
 use vmux_feature::manifest::{FeatureManifest, FeaturePlugin};
 use vmux_mcp::protocol::McpRequest;
-use vmux_tool::{CliResponder, CliToolRequest, CliToolSet, ToolCommandFallback};
+use vmux_tool::{CliResponder, CliToolCall, CliToolSet, ToolCommandFallback};
 
 use crate::platform::{CliEnvConfig, CliPlatform, Platform};
 
@@ -332,7 +332,7 @@ fn forward(
 }
 
 fn configure_request(
-    mut requests: Query<(Entity, &mut CliToolRequest), Added<CliToolRequest>>,
+    mut requests: Query<(Entity, &mut CliToolCall), Added<CliToolCall>>,
     invocations: Query<&CliInvocation>,
     env_config: Res<CliEnvConfig>,
     mut router: DeclarativeRouter,

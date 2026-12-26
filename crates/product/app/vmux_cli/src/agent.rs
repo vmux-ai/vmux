@@ -10,7 +10,7 @@ use vmux_ecs::ProcessAnchor;
 use vmux_ecs::cli::{CliOutcome, CliWake};
 use vmux_mcp::protocol::McpExecution;
 use vmux_tool::{
-    CliEnvAnchor, CliRenderedOutput, CliResponder, CliToolCompleted, CliToolRequest, CliToolSet,
+    CliEnvAnchor, CliRenderedOutput, CliResponder, CliToolCall, CliToolCompleted, CliToolSet,
     ToolCall, ToolCommand, ToolDispatchError, ToolDispatchFlush, ToolInvocation, ToolQuery,
     ToolResolveSet,
 };
@@ -147,7 +147,7 @@ fn spawn_runtime(world: &mut World) {
 
 fn finish_errors(
     mut responder: CliResponder,
-    errors: Query<(Entity, &CliToolRequest, &ToolDispatchError), Added<ToolDispatchError>>,
+    errors: Query<(Entity, &CliToolCall, &ToolDispatchError), Added<ToolDispatchError>>,
 ) {
     for (entity, request, error) in &errors {
         responder.fail(request.invocation, request.json, error.0.clone());
@@ -159,12 +159,7 @@ fn start_commands(
     runtimes: Query<&CliToolRuntime>,
     wake: Res<CliWake>,
     requests: Query<
-        (
-            Entity,
-            &CliToolRequest,
-            Option<&ProcessAnchor>,
-            &ToolCommand,
-        ),
+        (Entity, &CliToolCall, Option<&ProcessAnchor>, &ToolCommand),
         Added<ToolCommand>,
     >,
     mut responder: CliResponder,
@@ -215,7 +210,7 @@ fn start_commands(
 fn start_queries(
     runtimes: Query<&CliToolRuntime>,
     wake: Res<CliWake>,
-    requests: Query<(Entity, &CliToolRequest, &ToolQuery), Added<ToolQuery>>,
+    requests: Query<(Entity, &CliToolCall, &ToolQuery), Added<ToolQuery>>,
     mut responder: CliResponder,
 ) {
     let Ok(runtime) = runtimes.single() else {
@@ -261,7 +256,7 @@ fn start_queries(
 
 fn poll_executions(
     mut responder: CliResponder,
-    requests: Query<(Entity, &CliToolRequest, &McpExecution)>,
+    requests: Query<(Entity, &CliToolCall, &McpExecution)>,
 ) {
     for (entity, request, execution) in &requests {
         let outcome = match execution.receiver.try_recv() {
@@ -317,7 +312,7 @@ fn poll_executions(
 
 fn poll_tasks(
     mut responder: CliResponder,
-    mut tasks: Query<(Entity, &CliToolRequest, &mut CliToolTask)>,
+    mut tasks: Query<(Entity, &CliToolCall, &mut CliToolTask)>,
 ) {
     for (entity, request, mut task) in &mut tasks {
         let outcome = match task.0.try_recv() {
@@ -346,7 +341,7 @@ fn poll_tasks(
 
 fn emit_output(
     mut responder: CliResponder,
-    outputs: Query<(Entity, &CliToolRequest, &CliRenderedOutput), Added<CliRenderedOutput>>,
+    outputs: Query<(Entity, &CliToolCall, &CliRenderedOutput), Added<CliRenderedOutput>>,
 ) {
     for (entity, request, output) in &outputs {
         match &output.0 {

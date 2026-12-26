@@ -1,5 +1,5 @@
 use super::super::key::{
-    AcceptedStorage, EcsKeyRequest, KeyOutcome, KeyPort, KeyRequester, LoadKey, VaultId,
+    AcceptedStorage, EcsKeyCall, KeyOutcome, KeyPort, KeyRequester, LoadKey, VaultId,
 };
 use super::super::process::{
     GitProcessTask, ProcessOutcome, RepoClaim, VaultOperationOutcome, VaultStorageWake, VaultWake,
@@ -7,7 +7,7 @@ use super::super::process::{
 use super::{
     BaselineReadTask, ManifestReadTask, PushAttempt, RecoveryCheckTask, SyncAcquireKey,
     SyncBaseline, SyncBranch, SyncCanceling, SyncCheckBranch, SyncCheckOrigin, SyncCheckRepo,
-    SyncFetch, SyncGitTask, SyncKeyError, SyncKeyLoan, SyncKeyRequest, SyncLoadBaseline,
+    SyncFetch, SyncGitTask, SyncKeyError, SyncKeyLoan, SyncKeyPending, SyncLoadBaseline,
     SyncManifest, SyncPhase,
 };
 use crate::storage::{RecoveryEnvelope, VaultGitExec, VaultLocalState, VaultRepositoryPath};
@@ -240,7 +240,7 @@ fn submit_key_load(
         (Entity, &KeyPort, &SyncManifest, &VaultWake),
         (
             With<SyncAcquireKey>,
-            Without<SyncKeyRequest>,
+            Without<SyncKeyPending>,
             Without<RecoveryCheckTask>,
             Without<SyncCanceling>,
         ),
@@ -257,10 +257,10 @@ fn submit_key_load(
                 KeyRequester(port.origin),
                 VaultId(manifest.0.vault_id.clone()),
                 LoadKey,
-                EcsKeyRequest,
+                EcsKeyCall,
             ))
             .id();
-        commands.entity(entity).insert(SyncKeyRequest(request));
+        commands.entity(entity).insert(SyncKeyPending(request));
         wake.0.as_ref().unwrap_or(Waker::noop()).wake_by_ref();
     }
 }
@@ -270,7 +270,7 @@ fn drain_key_load(
         (
             Entity,
             &AcceptedStorage,
-            &SyncKeyRequest,
+            &SyncKeyPending,
             &VaultWake,
             Has<SyncCanceling>,
         ),
@@ -285,7 +285,7 @@ fn drain_key_load(
             continue;
         };
         commands.entity(request.0).despawn();
-        commands.entity(entity).remove::<SyncKeyRequest>();
+        commands.entity(entity).remove::<SyncKeyPending>();
         if canceling {
             commands.entity(entity).remove::<SyncAcquireKey>();
             wake.0.as_ref().unwrap_or(Waker::noop()).wake_by_ref();

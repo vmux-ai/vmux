@@ -1,7 +1,7 @@
 use bevy_app::{App, Update};
 use bevy_ecs::prelude::*;
 use uuid::Uuid;
-use vmux_ecs::record::{Graph, RestoreRequest, Restored, StoreOwner};
+use vmux_ecs::record::{Graph, RestoreSpec, Restored, StoreOwner};
 use vmux_ecs::{OperationBundle, OperationCompleted, ProfileId, Ready};
 
 use super::{
@@ -123,7 +123,7 @@ fn receive(
         } else {
             commands
                 .entity(result.entity)
-                .insert(RestoreRequest(Graph(loaded.records)));
+                .insert(RestoreSpec(Graph(loaded.records)));
         }
     }
 }
@@ -134,7 +134,7 @@ fn seed(
         (
             With<Fresh>,
             With<Load>,
-            Without<RestoreRequest>,
+            Without<RestoreSpec>,
             Without<Restored>,
         ),
     >,

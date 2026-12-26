@@ -6,7 +6,7 @@ use vmux_ecs::{EntityTarget, OperationRetained, OperationState};
 use super::super::*;
 use crate::catalog::Catalog;
 use crate::state::ToolProvider;
-use crate::storage::WriteRequest;
+use crate::storage::WriteSpec;
 
 #[derive(Resource, Clone)]
 struct ImportProcess {
@@ -145,7 +145,7 @@ impl ImportFixture {
         let requester = app
             .world_mut()
             .spawn((
-                crate::ToolOperationRequest(crate::state::ToolImportRequest {
+                crate::ToolOperationSpec(crate::state::ToolImportRequest {
                     provider: ToolProvider::new("npm"),
                     value: String::new(),
                 }),
@@ -365,7 +365,7 @@ fn queued_import_writes_refuse_replaced_owners_and_preserve_committed_configurat
         let scan = fixture.wait_started();
         std::fs::remove_file(fixture.directory.path().join("hold")).unwrap();
         let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
-        while fixture.app.world().get::<WriteRequest>(scan).is_none() {
+        while fixture.app.world().get::<WriteSpec>(scan).is_none() {
             fixture.app.update();
             assert!(
                 std::time::Instant::now() < deadline,

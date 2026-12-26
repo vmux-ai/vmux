@@ -8,7 +8,7 @@ use vmux_ecs::{OperationState, Order};
 use vmux_dx::Settings;
 use vmux_dx::debug::jobs::{AcquiredLock, Done, FileBytes, ToolOutput};
 use vmux_dx::debug::{
-    Complete, DebugIoJobPlugin, Failed, Io, Request, Requested, Root, Sequence, Stage,
+    Complete, DebugIoJobPlugin, Failed, Io, Requested, Root, Sequence, Stage, Work,
 };
 use vmux_dx::execution::Failure;
 use vmux_dx::repository::Checkout;
@@ -38,7 +38,7 @@ impl bevy_app::Plugin for CompilerLintPlugin {
     }
 }
 
-fn accept(request: On<Requested<Run>>, requests: Query<(), With<Request>>, mut commands: Commands) {
+fn accept(request: On<Requested<Run>>, requests: Query<(), With<Work>>, mut commands: Commands) {
     if requests.contains(request.entity) {
         return;
     }
@@ -54,7 +54,7 @@ pub(super) enum Step {
 }
 
 #[derive(Component, Clone)]
-#[require(vmux_dx::debug::Request, Phase)]
+#[require(vmux_dx::debug::Work, Phase)]
 pub(crate) struct Run {
     pub fixtures: bool,
     pub arguments: Option<Vec<OsString>>,

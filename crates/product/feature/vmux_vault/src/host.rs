@@ -157,9 +157,9 @@ struct PendingVaultOperation;
 struct ReadyVaultOperation;
 
 #[derive(Component, Clone)]
-struct VaultOperationRequest<R: Send + Sync + 'static>(R);
+struct VaultOperationSpec<R: Send + Sync + 'static>(R);
 
-impl<R: Send + Sync + 'static> VaultOperationRequest<R> {
+impl<R: Send + Sync + 'static> VaultOperationSpec<R> {
     fn new(request: R) -> Self {
         Self(request)
     }

@@ -200,7 +200,7 @@ struct PendingProjectCompletion {
 }
 
 #[derive(Component)]
-struct PathCompletionRequest {
+struct PendingPathCompletion {
     request_id: u64,
     query: String,
 }

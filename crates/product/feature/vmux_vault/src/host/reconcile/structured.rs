@@ -1,9 +1,9 @@
 use super::super::process::VaultWake;
 use super::{
     AutomaticMerge, AwaitingChildren, BaselineFile, CapturedLocal, FieldRoot, JsonField,
-    JsonFieldKey, JsonMergeRequest, MergingReconcileSession, OpaqueConflict, ParentField,
-    ProposedMutation, ReconcileEntry, ReconcilePhase, ReconcileSession, RemoteFile, ResolvedJson,
-    ResolvedToml, TomlField, TomlFieldKey, TomlMergeRequest,
+    JsonFieldKey, MergingReconcileSession, OpaqueConflict, ParentField, PendingJsonMerge,
+    PendingTomlMerge, ProposedMutation, ReconcileEntry, ReconcilePhase, ReconcileSession,
+    RemoteFile, ResolvedJson, ResolvedToml, TomlField, TomlFieldKey,
 };
 use crate::storage::EntryKind;
 use bevy_app::prelude::*;
@@ -43,7 +43,7 @@ fn start_toml_merge(
             &CapturedLocal,
             &RemoteFile,
         ),
-        (With<ReconcileEntry>, With<TomlMergeRequest>),
+        (With<ReconcileEntry>, With<PendingTomlMerge>),
     >,
     sessions: Query<&VaultWake, MergingReconcileSession>,
     mut commands: Commands,
@@ -52,7 +52,7 @@ fn start_toml_merge(
         let Ok(wake) = sessions.get(target.entity()) else {
             continue;
         };
-        commands.entity(entry).remove::<TomlMergeRequest>();
+        commands.entity(entry).remove::<PendingTomlMerge>();
         let (Some(local_entry), Some(remote_entry)) = (&local.0, &remote.0) else {
             commands.entity(entry).insert(OpaqueConflict);
             wake.0.as_ref().unwrap_or(Waker::noop()).wake_by_ref();
@@ -252,7 +252,7 @@ fn start_json_merge(
             &CapturedLocal,
             &RemoteFile,
         ),
-        (With<ReconcileEntry>, With<JsonMergeRequest>),
+        (With<ReconcileEntry>, With<PendingJsonMerge>),
     >,
     sessions: Query<&VaultWake, MergingReconcileSession>,
     mut commands: Commands,
@@ -261,7 +261,7 @@ fn start_json_merge(
         let Ok(wake) = sessions.get(target.entity()) else {
             continue;
         };
-        commands.entity(entry).remove::<JsonMergeRequest>();
+        commands.entity(entry).remove::<PendingJsonMerge>();
         let (Some(local_entry), Some(remote_entry)) = (&local.0, &remote.0) else {
             commands.entity(entry).insert(OpaqueConflict);
             wake.0.as_ref().unwrap_or(Waker::noop()).wake_by_ref();

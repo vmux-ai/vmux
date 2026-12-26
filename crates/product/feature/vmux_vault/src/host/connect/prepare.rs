@@ -11,7 +11,7 @@ use super::super::process::{
 use crate::state::VaultChooseCloudFolderRequest;
 use crate::storage::{BareFolderInit, VaultGhExec, VaultGitExec, VaultRepositoryPath};
 
-use super::super::{VaultOperationRequest, key::AcceptedStorage};
+use super::super::{VaultOperationSpec, key::AcceptedStorage};
 use super::{
     ConnectActive, ConnectAfterInitGhCreate, ConnectCanceling, ConnectCommitMessage,
     ConnectCreateMode, ConnectEnsureRepo, ConnectFolderCheckBare, ConnectFolderInitBare,
@@ -137,7 +137,7 @@ fn drain_folder_dialog(
         Entity,
         &VaultWake,
         Has<ConnectCanceling>,
-        Has<VaultOperationRequest<VaultChooseCloudFolderRequest>>,
+        Has<VaultOperationSpec<VaultChooseCloudFolderRequest>>,
         &FolderDialogTask,
     )>,
     dialogs: Query<(Option<&FolderPickOutcome>, &OperationState)>,

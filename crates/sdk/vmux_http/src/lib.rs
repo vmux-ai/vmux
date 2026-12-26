@@ -10,7 +10,7 @@ use bevy_ecs::lifecycle::HookContext;
 use bevy_ecs::prelude::*;
 use bevy_ecs::world::DeferredWorld;
 pub use http::{HeaderMap, HeaderName, HeaderValue, Method, StatusCode, Uri};
-pub use message::{HttpReplyChannel, HttpRequest, HttpResponder, HttpResponse};
+pub use message::{HttpCall, HttpReplyChannel, HttpRequest, HttpResponder, HttpResponse};
 use server::ServerLauncher;
 use tokio::runtime::Handle;
 use tokio::sync::watch;
@@ -34,7 +34,7 @@ mod ui_bridge;
 #[cfg(any(feature = "web", feature = "ui-bridge"))]
 mod web;
 
-pub(crate) type IncomingRequest = (ChildOf, HttpRequest, HttpResponder);
+pub(crate) type IncomingRequest = (ChildOf, HttpCall, HttpResponder);
 
 pub struct HttpServerPlugin;
 
@@ -250,7 +250,7 @@ fn begin_shutdown(
         &mut ServerRuntime,
         Option<&SpawnReceiver<IncomingRequest>>,
     )>,
-    requests: Query<(&ChildOf, &HttpResponder), With<HttpRequest>>,
+    requests: Query<(&ChildOf, &HttpResponder), With<HttpCall>>,
     wake: Option<Res<ChannelWake>>,
     mut commands: Commands,
 ) {
@@ -283,7 +283,7 @@ fn begin_shutdown(
 
 fn sync_shutdown_barriers(
     servers: Query<(Entity, &ServerRuntime), With<ShutdownBarrier>>,
-    requests: Query<(&ChildOf, &HttpResponder), With<HttpRequest>>,
+    requests: Query<(&ChildOf, &HttpResponder), With<HttpCall>>,
     mut commands: Commands,
 ) {
     for (entity, runtime) in &servers {
@@ -301,7 +301,7 @@ fn sync_shutdown_barriers(
 }
 
 fn finish_shutdown(
-    requests: Query<Entity, With<HttpRequest>>,
+    requests: Query<Entity, With<HttpCall>>,
     servers: Query<Entity, With<ServerRuntime>>,
     mut commands: Commands,
 ) {

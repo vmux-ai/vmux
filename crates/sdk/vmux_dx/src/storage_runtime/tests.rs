@@ -73,11 +73,11 @@ impl Fixture {
         fs::write(self.checkout.root.join(".fixture-lsof"), opened).unwrap();
     }
 
-    fn run(&self, request: Request) -> u8 {
+    fn run(&self, request: Spec) -> u8 {
         self.run_with_batch(request, ScanBatch::default())
     }
 
-    fn run_with_batch(&self, request: Request, batch: ScanBatch) -> u8 {
+    fn run_with_batch(&self, request: Spec, batch: ScanBatch) -> u8 {
         let mut environment = crate::environment::Environment::current();
         let path = format!(
             "{}:/usr/bin:/bin:/usr/sbin:/sbin",
@@ -153,7 +153,7 @@ impl Fixture {
                         attempt: 1,
                     },
                     OperationState::Running,
-                    Request::new(RequestKind::Guard),
+                    Spec::new(RequestKind::Guard),
                     Captured {
                         root: operation,
                         attempt: 1,
@@ -256,7 +256,7 @@ fn cache_pruning_preserves_prepared_apps_and_runtime_libraries() {
     for profile in profiles {
         fixture.caches(profile);
     }
-    assert_eq!(fixture.run(Request::clean(true)), 0);
+    assert_eq!(fixture.run(Spec::clean(true)), 0);
     for profile in profiles {
         let path = fixture.checkout.target.join(profile);
         assert_eq!(
@@ -290,7 +290,7 @@ fn active_app_keeps_runtime_and_build_outputs_but_releases_incremental_cache() {
             .display()
     );
     fixture.observe("12 vmux_desktop", &opened);
-    assert_eq!(fixture.run(Request::clean(true)), 0);
+    assert_eq!(fixture.run(Spec::clean(true)), 0);
     assert!(
         fixture
             .checkout
@@ -329,7 +329,7 @@ fn raw_cargo_lock_prevents_cache_pruning() {
     fixture.caches("debug");
     let lock = File::create(fixture.checkout.target.join("debug/.cargo-lock")).unwrap();
     lock.lock().unwrap();
-    assert_eq!(fixture.run(Request::clean(true)), 0);
+    assert_eq!(fixture.run(Spec::clean(true)), 0);
     assert!(fixture.checkout.target.join("debug/deps/object.o").exists());
     assert!(
         fixture
@@ -352,7 +352,7 @@ fn untagged_target_is_not_pruned() {
     let fixture = Fixture::new();
     fixture.caches("debug");
     fs::remove_file(fixture.checkout.target.join("CACHEDIR.TAG")).unwrap();
-    assert_eq!(fixture.run(Request::clean(true)), 0);
+    assert_eq!(fixture.run(Spec::clean(true)), 0);
     assert!(fixture.checkout.target.join("debug/deps/object.o").exists());
 }
 
@@ -365,7 +365,7 @@ fn symlinks_do_not_expose_external_directories_to_cleanup() {
     fs::create_dir(&outside).unwrap();
     fs::write(outside.join("important"), "user data").unwrap();
     std::os::unix::fs::symlink(&outside, fixture.checkout.target.join("debug/examples")).unwrap();
-    assert_eq!(fixture.run(Request::clean(true)), 0);
+    assert_eq!(fixture.run(Spec::clean(true)), 0);
     assert_eq!(
         fs::read_to_string(outside.join("important")).unwrap(),
         "user data"
@@ -373,18 +373,18 @@ fn symlinks_do_not_expose_external_directories_to_cleanup() {
     let link = fixture.checkout.root.join("target-link");
     std::os::unix::fs::symlink(&fixture.checkout.target, &link).unwrap();
     fixture.checkout.target = link;
-    assert_ne!(fixture.run(Request::clean(true)), 0);
+    assert_ne!(fixture.run(Spec::clean(true)), 0);
     let dangling = fixture.checkout.root.join("dangling-target");
     std::os::unix::fs::symlink(fixture.checkout.root.join("missing"), &dangling).unwrap();
     fixture.checkout.target = dangling;
-    assert_ne!(fixture.run(Request::clean(true)), 0);
+    assert_ne!(fixture.run(Spec::clean(true)), 0);
 }
 
 #[test]
 fn cleanup_preview_keeps_cache_and_seed_marker() {
     let fixture = Fixture::new();
     fixture.caches("debug");
-    assert_eq!(fixture.run(Request::clean(false)), 0);
+    assert_eq!(fixture.run(Spec::clean(false)), 0);
     assert!(fixture.checkout.target.join("debug/deps/object.o").exists());
     assert!(
         fixture
@@ -423,7 +423,7 @@ fn app_retention_keeps_current_and_running_bundles() {
         apps[1].join("Contents/MacOS/vmux_desktop").display()
     );
     fixture.observe("12 vmux_desktop", &opened);
-    assert_eq!(fixture.run(Request::finish("local".into())), 0);
+    assert_eq!(fixture.run(Spec::finish("local".into())), 0);
     for (index, app) in apps.iter().enumerate() {
         assert_eq!(app.exists(), matches!(index, 0 | 1 | 5 | 6));
     }
@@ -451,7 +451,7 @@ fn cache_budget_cleanup_keeps_distribution_files() {
         "shipping app",
     );
     fixture.write("release/Vmux.dmg", "shipping image");
-    assert_eq!(fixture.run(Request::finish("release".into())), 0);
+    assert_eq!(fixture.run(Spec::finish("release".into())), 0);
     assert!(
         !fixture
             .checkout
@@ -471,7 +471,7 @@ fn warning_only_capacity_preserves_warm_caches() {
     let mut fixture = Fixture::new();
     fixture.caches("debug");
     fixture.storage.policy.warning = u64::MAX;
-    assert_eq!(fixture.run(Request::finish("dev".into())), 0);
+    assert_eq!(fixture.run(Spec::finish("dev".into())), 0);
     assert!(fixture.checkout.target.join("debug/deps/object.o").exists());
     assert!(
         fixture
@@ -493,7 +493,7 @@ fn incremental_budget_evicts_old_crates_while_an_app_is_running() {
         "ready app",
     );
     fixture.observe("12 vmux_desktop", &format!("p12\nn{}\n", app.display()));
-    assert_eq!(fixture.run(Request::finish("dev".into())), 0);
+    assert_eq!(fixture.run(Spec::finish("dev".into())), 0);
     assert!(!old.exists());
     assert_eq!(
         fs::read(recent.join("query-cache.bin")).unwrap(),
@@ -509,7 +509,7 @@ fn incremental_budget_does_not_evict_a_locked_compilation() {
     let cache = fixture.incremental("debug", "compiling-crate", 1);
     let lock = File::create(fixture.checkout.target.join("debug/.cargo-lock")).unwrap();
     lock.lock().unwrap();
-    assert_eq!(fixture.run(Request::finish("dev".into())), 0);
+    assert_eq!(fixture.run(Spec::finish("dev".into())), 0);
     assert_eq!(
         fs::read(cache.join("query-cache.bin")).unwrap(),
         vec![b'x'; 512 * 1024]
@@ -524,7 +524,7 @@ fn preflight_evicts_over_budget_incremental_while_capacity_keeps_warm_outputs() 
     fixture.storage.policy.cache_limit = 1;
     let old = fixture.incremental("debug", "old-crate", 1);
     let recent = fixture.incremental("debug", "recent-crate", 2);
-    assert_eq!(fixture.run(Request::new(RequestKind::Preflight)), 0);
+    assert_eq!(fixture.run(Spec::new(RequestKind::Preflight)), 0);
     assert!(!old.exists());
     assert_eq!(
         fs::read(recent.join("query-cache.bin")).unwrap(),
@@ -545,7 +545,7 @@ fn incremental_budget_preserves_recent_caches_within_budget() {
     let mut fixture = Fixture::new();
     fixture.storage.policy.incremental_limit = 2 * 1024 * 1024;
     let cache = fixture.incremental("debug", "warm-crate", 1);
-    assert_eq!(fixture.run(Request::finish("dev".into())), 0);
+    assert_eq!(fixture.run(Spec::finish("dev".into())), 0);
     assert_eq!(
         fs::read(cache.join("query-cache.bin")).unwrap(),
         vec![b'x'; 512 * 1024]
@@ -558,7 +558,7 @@ fn incremental_budget_evicts_the_oldest_crate_across_profiles() {
     fixture.storage.policy.incremental_limit = 768 * 1024;
     let recent = fixture.incremental("debug", "recent-crate", 2);
     let old = fixture.incremental("release", "old-crate", 1);
-    assert_eq!(fixture.run(Request::finish("dev".into())), 0);
+    assert_eq!(fixture.run(Spec::finish("dev".into())), 0);
     assert!(!old.exists());
     assert_eq!(
         fs::read(recent.join("query-cache.bin")).unwrap(),
@@ -572,7 +572,7 @@ fn workspace_and_outside_deletion_are_refused() {
     let file = fixture.checkout.root.join("source");
     fs::write(&file, "source code").unwrap();
     fixture.checkout.target = fixture.checkout.root.clone();
-    assert_ne!(fixture.run(Request::clean(true)), 0);
+    assert_ne!(fixture.run(Spec::clean(true)), 0);
     assert_eq!(fs::read_to_string(file).unwrap(), "source code");
 }
 
@@ -608,7 +608,7 @@ fn deps_budget_evicts_superseded_hashes_while_keeping_latest_and_running_app() {
         "ready app",
     );
     fixture.observe("12 vmux_desktop", &format!("p12\nn{}\n", app.display()));
-    assert_eq!(fixture.run(Request::finish("dev".into())), 0);
+    assert_eq!(fixture.run(Spec::finish("dev".into())), 0);
     assert!(!old.exists());
     assert!(!old_dep.exists());
     assert!(latest.is_file());
@@ -637,11 +637,11 @@ fn deps_budget_respects_cargo_lock_and_open_deps_files() {
     }
     let lock = File::create(fixture.checkout.target.join("debug/.cargo-lock")).unwrap();
     lock.lock().unwrap();
-    assert_eq!(fixture.run(Request::finish("dev".into())), 0);
+    assert_eq!(fixture.run(Spec::finish("dev".into())), 0);
     assert!(old.is_file());
     drop(lock);
     fixture.observe("12 policy", &format!("p12\nn{}\n", old.display()));
-    assert_eq!(fixture.run(Request::finish("dev".into())), 0);
+    assert_eq!(fixture.run(Spec::finish("dev".into())), 0);
     assert!(old.is_file());
 }
 
@@ -670,7 +670,7 @@ fn deps_budget_evicts_superseded_hashes_across_multiple_directory_batches() {
         latest.push(current);
     }
     assert_eq!(
-        fixture.run_with_batch(Request::new(RequestKind::Preflight), ScanBatch(2)),
+        fixture.run_with_batch(Spec::new(RequestKind::Preflight), ScanBatch(2)),
         0
     );
     for path in stale {
@@ -692,10 +692,7 @@ fn clean_prunes_all_deps_entries_across_multiple_directory_batches() {
         fs::write(&path, vec![b'x'; 1024]).unwrap();
         paths.push(path);
     }
-    assert_eq!(
-        fixture.run_with_batch(Request::clean(true), ScanBatch(2)),
-        0
-    );
+    assert_eq!(fixture.run_with_batch(Spec::clean(true), ScanBatch(2)), 0);
     assert_eq!(
         paths.iter().filter(|path| path.exists()).count(),
         0,

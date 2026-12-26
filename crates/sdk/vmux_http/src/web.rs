@@ -1,7 +1,7 @@
 use std::net::SocketAddr;
 
 use crate::{
-    HeaderName, HttpRequest, HttpResponder, HttpResponse, HttpServer, HttpServerPlugin,
+    HeaderName, HttpCall, HttpRequest, HttpResponder, HttpResponse, HttpServer, HttpServerPlugin,
     HttpServerSet, Method, StatusCode, TokioRuntimePlugin,
 };
 use bevy_app::{App, Plugin, Startup, Update};
@@ -333,12 +333,15 @@ impl WebRequest {
 #[derive(SystemParam)]
 pub struct WebResponder<'w, 's> {
     config: Res<'w, WebConfig>,
-    requests: Query<'w, 's, (&'static HttpRequest, &'static mut HttpResponder)>,
+    requests: Query<'w, 's, (&'static HttpCall, &'static mut HttpResponder)>,
 }
 
 impl WebResponder<'_, '_> {
     pub fn request(&self, entity: Entity) -> Option<&HttpRequest> {
-        self.requests.get(entity).ok().map(|(request, _)| request)
+        self.requests
+            .get(entity)
+            .ok()
+            .map(|(request, _)| &request.0)
     }
 
     pub fn is_responded(&self, entity: Entity) -> bool {
@@ -453,7 +456,7 @@ fn bind_server(config: Res<WebConfig>, mut commands: Commands) {
 
 fn dispatch(
     servers: Query<(), With<WebServer>>,
-    requests: Query<(Entity, &ChildOf, &HttpRequest, &HttpResponder), Without<Dispatched>>,
+    requests: Query<(Entity, &ChildOf, &HttpCall, &HttpResponder), Without<Dispatched>>,
     mut commands: Commands,
 ) {
     for (entity, child_of, request, responder) in &requests {

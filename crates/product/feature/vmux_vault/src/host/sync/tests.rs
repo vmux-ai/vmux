@@ -27,7 +27,7 @@ use crate::host::process::{
 use crate::storage::keys::{KeyWriteReceipt, NativeKeyAccess, NativeKeyFixture};
 use crate::storage::{VaultRepositoryPath, VaultStorage};
 
-use super::{RecoveryUnlockMode, RecoveryUnlockRequest, SyncActive, SyncPendingClaim, SyncPlugin};
+use super::{PendingRecoveryUnlock, RecoveryUnlockMode, SyncActive, SyncPendingClaim, SyncPlugin};
 
 mod lifecycle;
 mod merge;
@@ -289,7 +289,7 @@ impl VaultHarness {
         );
         self.app.world_mut().entity_mut(op).insert((
             SyncActive,
-            RecoveryUnlockRequest(recovery_key.to_string()),
+            PendingRecoveryUnlock(recovery_key.to_string()),
             RecoveryUnlockMode,
             SyncPendingClaim,
         ));

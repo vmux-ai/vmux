@@ -48,11 +48,7 @@ impl bevy_app::Plugin for CleanupPlugin {
 fn evict(
     requests: Query<
         (Entity, &super::Captured, &Phase),
-        (
-            With<super::Request>,
-            Without<Failed>,
-            Without<super::Complete>,
-        ),
+        (With<super::Spec>, Without<Failed>, Without<super::Complete>),
     >,
     facts: Query<super::queries::FactRow>,
     retention: Retention,

@@ -12,7 +12,7 @@ use vmux_tool::state::{
     ToolUpdateRequest,
 };
 use vmux_tool::{
-    ToolOperationFailed, ToolOperationFinished, ToolOperationRequest, ToolProviderTarget,
+    ToolOperationFailed, ToolOperationFinished, ToolOperationSpec, ToolProviderTarget,
     ToolStoreOperation, ToolStoreTarget,
 };
 
@@ -52,7 +52,7 @@ fn install<R: Clone + Send + Sync + 'static>(
     requests: Query<
         (
             Entity,
-            &ToolOperationRequest<R>,
+            &ToolOperationSpec<R>,
             &ToolStoreTarget,
             &ToolProviderTarget,
             &OperationState,
@@ -159,7 +159,7 @@ fn uninstall(
         '_,
         (
             Entity,
-            &'static ToolOperationRequest<ToolUninstallRequest>,
+            &'static ToolOperationSpec<ToolUninstallRequest>,
             &'static ToolStoreTarget,
             &'static ToolProviderTarget,
             &'static OperationState,

@@ -11,9 +11,7 @@ use vmux_ecs::{
 };
 use vmux_git::RepoInfoCache;
 use vmux_session::{CatalogSnapshot, CreateRequest, Created, Route, SessionId};
-use vmux_window::dialog::{
-    FolderPickOutcome, FolderPickRequest, NativeDialogPlugin, NativeDialogSet,
-};
+use vmux_window::dialog::{FolderPickOutcome, FolderPickSpec, NativeDialogPlugin, NativeDialogSet};
 
 use actions::ActionsPlugin;
 use publish::PublishPlugin;
@@ -257,7 +255,7 @@ fn choose_directory(
         OperationBundle::named("session.directory_picker"),
         OperationTarget::new(webview),
         PendingDirectoryPicker { webview },
-        FolderPickRequest::default()
+        FolderPickSpec::default()
             .titled(vmux_ui::i18n::translate("sessions-directory-choose"))
             .in_directory(initial),
     ));

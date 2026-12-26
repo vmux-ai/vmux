@@ -85,7 +85,7 @@ pub struct GeneratedFiles(pub Vec<GeneratedFile>);
 pub struct WorkspaceMemberHint(pub Option<String>);
 
 #[derive(Component, Clone, Debug, PartialEq, Eq)]
-pub struct ScaffoldRequest {
+pub struct ScaffoldSpec {
     pub kind: TargetKind,
     pub name: String,
     pub dir: PathBuf,
@@ -261,7 +261,7 @@ fn parse(
         let json = CliFlag::from((invocation, "json")).0;
         commands.entity(entity).insert((
             ScaffoldParsed,
-            ScaffoldRequest {
+            ScaffoldSpec {
                 kind,
                 name: name.to_owned(),
                 dir,
@@ -272,7 +272,7 @@ fn parse(
 }
 
 fn report(
-    requests: Query<(Entity, &ScaffoldRequest), (With<ScaffoldWritten>, Without<CliOutcome>)>,
+    requests: Query<(Entity, &ScaffoldSpec), (With<ScaffoldWritten>, Without<CliOutcome>)>,
     targets: Query<
         (
             &ChildOf,

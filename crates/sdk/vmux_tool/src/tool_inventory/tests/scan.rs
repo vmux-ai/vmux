@@ -7,7 +7,7 @@ use vmux_ecs::OperationState;
 use super::super::*;
 use crate::catalog::{Catalog, Item, ItemData};
 use crate::state::{ToolOperationKind, ToolProvider, ToolStatus, ToolsSnapshot};
-use crate::storage::WriteRequest;
+use crate::storage::WriteSpec;
 
 #[derive(Component)]
 struct FixtureProvider;
@@ -524,7 +524,7 @@ fn queued_inventory_writes_refuse_cancellation_and_drain_before_releasing_the_st
         let mut fixture = InventoryFixture::new("(version: 1)\n", false, "fixture");
         let scan = fixture.scan();
         let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
-        while fixture.app.world().get::<WriteRequest>(scan).is_none() {
+        while fixture.app.world().get::<WriteSpec>(scan).is_none() {
             fixture.app.update();
             assert!(
                 std::time::Instant::now() < deadline,

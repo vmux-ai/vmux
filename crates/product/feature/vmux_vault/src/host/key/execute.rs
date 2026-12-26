@@ -7,7 +7,7 @@ use super::call::{GenerateTask, NativeCall, ObserveTask, ReadTask, StoreTask};
 use crate::storage::keys::LOCKED;
 
 use super::{
-    EcsKeyRequest, GenerateReady, KeyAuthority, KeyIo, KeyLoading, KeyOutcome, KeyPhase, KeyReply,
+    EcsKeyCall, GenerateReady, KeyAuthority, KeyIo, KeyLoading, KeyOutcome, KeyPhase, KeyReply,
     KeyRequester, KeyWaiting, LoadKey, Locked, ObserveReady, PendingKeyOutcome, ReadReady,
     StoreBuffer, StoreReady, UnlockedKey, VaultKey,
 };
@@ -277,7 +277,7 @@ fn deliver_replies(
             &PendingKeyOutcome,
             Option<&EntityTarget<VaultKey>>,
             Option<&KeyReply>,
-            Has<EcsKeyRequest>,
+            Has<EcsKeyCall>,
         ),
         (Without<KeyIo>, Without<KeyOutcome>),
     >,

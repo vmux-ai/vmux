@@ -73,7 +73,7 @@ impl ReportData<'_, '_> {
 
 fn report(
     requests: Query<
-        (Entity, &super::Request, &super::Captured, &Phase),
+        (Entity, &super::Spec, &super::Captured, &Phase),
         (Without<Complete>, Without<Failed>),
     >,
     facts: Query<super::queries::FactRow>,
@@ -184,7 +184,7 @@ fn finish(
     requests: Query<
         (
             Entity,
-            &super::Request,
+            &super::Spec,
             &super::Captured,
             Option<&ChildOf>,
             Option<&Failed>,

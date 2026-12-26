@@ -16,9 +16,7 @@ use vmux_ecs::{
 use vmux_feature::command::ResolvedLocale;
 use vmux_git::worktree::CheckoutInfo;
 use vmux_ui::i18n::Locale;
-use vmux_window::dialog::{
-    FolderPickOutcome, FolderPickRequest, NativeDialogPlugin, NativeDialogSet,
-};
+use vmux_window::dialog::{FolderPickOutcome, FolderPickSpec, NativeDialogPlugin, NativeDialogSet};
 
 use super::super::agent_workspace::AgentWorkspaceRequestSet;
 use super::AgentWorkspaceState;
@@ -170,7 +168,7 @@ impl AgentWorkspacePicker<'_, '_> {
                 agent_entity: agent,
                 session_entity: session,
             },
-            FolderPickRequest::default()
+            FolderPickSpec::default()
                 .titled("Choose existing project")
                 .in_directory(initial_dir),
         ));

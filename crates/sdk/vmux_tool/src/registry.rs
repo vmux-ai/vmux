@@ -228,7 +228,7 @@ type RegisteredToolData = (
 );
 
 #[derive(Component, Clone, Copy)]
-pub struct ToolCatalogRequest;
+pub struct ToolCatalogQuery;
 
 #[derive(Component, Clone, Debug)]
 pub struct ToolCatalog(pub Vec<ToolDefinition>);
@@ -256,7 +256,7 @@ fn catalogs(
             Has<AcpSessionContext>,
             Has<AcpTerminalContext>,
         ),
-        Added<ToolCatalogRequest>,
+        Added<ToolCatalogQuery>,
     >,
     tools: Query<RegisteredToolData, With<RegisteredTool>>,
     mut commands: Commands,

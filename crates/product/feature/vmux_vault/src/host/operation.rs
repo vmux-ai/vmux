@@ -19,7 +19,7 @@ use crate::state::{
 use super::key::{KeyCanceled, VaultNamespace};
 use super::{
     OperationPlugin, OperationSet, PendingVaultOperation, ReadyVaultOperation, RuntimeSet,
-    VaultOperationContext, VaultOperationOutput, VaultOperationRequest, VaultOperationTask,
+    VaultOperationContext, VaultOperationOutput, VaultOperationSpec, VaultOperationTask,
     VaultRecoveryState, VaultRegistry, VaultScanTask, VaultSubscriber,
 };
 
@@ -206,7 +206,7 @@ fn cancel_superseded(
         (
             Entity,
             &VaultOperationContext,
-            Has<VaultOperationRequest<VaultConnectGithubRequest>>,
+            Has<VaultOperationSpec<VaultConnectGithubRequest>>,
         ),
         Added<PendingVaultOperation>,
     >,
@@ -214,14 +214,14 @@ fn cancel_superseded(
         (
             Entity,
             &VaultOperationContext,
-            Has<VaultOperationRequest<VaultConnectGithubRequest>>,
+            Has<VaultOperationSpec<VaultConnectGithubRequest>>,
         ),
         With<PendingVaultOperation>,
     >,
     active: Query<
         (Entity, &VaultOperationContext, Option<&VaultOperationTask>),
         (
-            With<VaultOperationRequest<VaultConnectGithubRequest>>,
+            With<VaultOperationSpec<VaultConnectGithubRequest>>,
             Without<PendingVaultOperation>,
         ),
     >,
@@ -295,8 +295,8 @@ fn drain(
         &OperationTarget,
         &OperationTargetRevision,
         &mut VaultOperationTask,
-        Has<VaultOperationRequest<VaultSyncRequest>>,
-        Has<VaultOperationRequest<VaultConnectGithubRequest>>,
+        Has<VaultOperationSpec<VaultSyncRequest>>,
+        Has<VaultOperationSpec<VaultConnectGithubRequest>>,
     )>,
     mut registry: Query<(
         &mut VaultRegistry,
@@ -387,7 +387,7 @@ fn drain_outcomes(
         &OperationTargetRevision,
         &VaultOperationOutcome,
         Option<&KeyCanceled>,
-        Has<VaultOperationRequest<VaultSyncRequest>>,
+        Has<VaultOperationSpec<VaultSyncRequest>>,
     )>,
     mut registry: Query<(&mut VaultRegistry, &Generation<VaultNamespace>)>,
     mut subscribers: OperationSubscribers,
@@ -570,7 +570,7 @@ mod tests {
                     webview: Some(Entity::PLACEHOLDER),
                     kind: VaultOperationKind::ConnectGithub,
                 },
-                VaultOperationRequest::new(VaultConnectGithubRequest),
+                VaultOperationSpec::new(VaultConnectGithubRequest),
                 VaultOperationTask {
                     task: IoTaskPool::get().spawn(async { Err(String::new()) }),
                     progress: Mutex::new(receiver),
@@ -587,7 +587,7 @@ mod tests {
                     webview: None,
                     kind: VaultOperationKind::Sync,
                 },
-                VaultOperationRequest::new(VaultSyncRequest),
+                VaultOperationSpec::new(VaultSyncRequest),
             ))
             .id();
 
@@ -640,7 +640,7 @@ mod tests {
                     webview: Some(webview),
                     kind: VaultOperationKind::CreateCloudFolder,
                 },
-                VaultOperationRequest::new(VaultCreateCloudFolderRequest {
+                VaultOperationSpec::new(VaultCreateCloudFolderRequest {
                     root: root.path().to_string_lossy().into_owned(),
                     folder_name: "../invalid".to_string(),
                 }),

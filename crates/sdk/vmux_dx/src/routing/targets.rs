@@ -268,7 +268,7 @@ fn plan_desktop_package(
         commands.queue(PushRequest::from((
             entity,
             "Prepare signing identity",
-            debug::IdentityRequest { print: false },
+            debug::ResolveIdentity { print: false },
         )));
         commands.queue(PushStep::from((
             entity,

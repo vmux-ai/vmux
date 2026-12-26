@@ -274,7 +274,7 @@ fn invalidate(
             commands.entity(entity).remove::<(
                 AcpInstallWaiter,
                 AcpLaunchStarted,
-                vmux_tool::McpResolveRequest,
+                vmux_tool::PendingMcpResolve,
                 vmux_tool::McpResolveOutcome,
             )>();
         }

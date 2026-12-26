@@ -11,7 +11,7 @@ use vmux_tool::state::{
 
 pub use vmux_tool::DotfilesManifest;
 use vmux_tool::{
-    ToolOperationFinished, ToolOperationRequest, ToolOperationRouteSet, ToolOperationSucceeded,
+    ToolOperationFinished, ToolOperationRouteSet, ToolOperationSpec, ToolOperationSucceeded,
     ToolProviderBinding, ToolProviderTarget, ToolStoreOperation, ToolStoreTarget, ToolTaskSet,
 };
 
@@ -75,7 +75,7 @@ fn route_import(
     requests: Query<
         (
             Entity,
-            &ToolOperationRequest<ToolImportRequest>,
+            &ToolOperationSpec<ToolImportRequest>,
             &ToolProviderTarget,
         ),
         Added<ToolStoreTarget>,
@@ -102,7 +102,7 @@ fn route_adopt(
     requests: Query<
         (
             Entity,
-            &ToolOperationRequest<ToolAdoptRequest>,
+            &ToolOperationSpec<ToolAdoptRequest>,
             &ToolProviderTarget,
         ),
         Added<ToolStoreTarget>,
@@ -129,7 +129,7 @@ fn route_install(
     requests: Query<
         (
             Entity,
-            &ToolOperationRequest<ToolInstallRequest>,
+            &ToolOperationSpec<ToolInstallRequest>,
             &ToolProviderTarget,
         ),
         Added<ToolStoreTarget>,
@@ -155,7 +155,7 @@ fn route_update(
     requests: Query<
         (
             Entity,
-            &ToolOperationRequest<ToolUpdateRequest>,
+            &ToolOperationSpec<ToolUpdateRequest>,
             &ToolProviderTarget,
         ),
         Added<ToolStoreTarget>,
@@ -181,7 +181,7 @@ fn route_link(
     requests: Query<
         (
             Entity,
-            &ToolOperationRequest<ToolLinkRequest>,
+            &ToolOperationSpec<ToolLinkRequest>,
             &ToolProviderTarget,
         ),
         Added<ToolStoreTarget>,
@@ -207,7 +207,7 @@ fn route_uninstall(
     requests: Query<
         (
             Entity,
-            &ToolOperationRequest<ToolUninstallRequest>,
+            &ToolOperationSpec<ToolUninstallRequest>,
             &ToolProviderTarget,
         ),
         Added<ToolStoreTarget>,
@@ -233,7 +233,7 @@ fn route_unlink(
     requests: Query<
         (
             Entity,
-            &ToolOperationRequest<ToolUnlinkRequest>,
+            &ToolOperationSpec<ToolUnlinkRequest>,
             &ToolProviderTarget,
         ),
         Added<ToolStoreTarget>,

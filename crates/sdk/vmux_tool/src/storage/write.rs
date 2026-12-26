@@ -6,7 +6,7 @@ use std::sync::{
 use vmux_ecs::{IoTask, TaskError};
 
 use super::io::{Brewfile, BrewfileMerge, BrewfileWritten, ManifestWritten, Paths, StorageIo};
-use super::migration::{MigrationOutcome, MigrationRequest};
+use super::migration::{MigrationOutcome, PendingMigration};
 use super::{
     AcquiredLease, Failure, Idle, RetainedHere, StoreLease, ToolStore, ToolsManifest, Writing,
 };
@@ -30,7 +30,7 @@ impl Plugin for WritePlugin {
 pub(super) struct WriteSet;
 
 #[derive(Component)]
-pub struct WriteRequest {
+pub struct WriteSpec {
     pub manifest: ToolsManifest,
     pub retain_lease: bool,
 }
@@ -77,7 +77,7 @@ struct Done;
 fn cancel(
     requests: Query<
         (Entity, &vmux_ecs::OperationState, Has<Active>),
-        (With<WriteRequest>, Idle, Without<MigrationRequest>),
+        (With<WriteSpec>, Idle, Without<PendingMigration>),
     >,
     mut commands: Commands,
 ) {
@@ -95,7 +95,7 @@ fn cancel(
                 .insert((Failure("tool storage write canceled".into()), Done));
         } else {
             request
-                .remove::<WriteRequest>()
+                .remove::<WriteSpec>()
                 .insert(WriteOutcome(Err("tool storage write canceled".into())));
         }
     }
@@ -104,11 +104,7 @@ fn cancel(
 fn begin(
     requests: Query<
         (Entity, &ToolStore, Has<vmux_ecs::OperationRetained>),
-        (
-            With<WriteRequest>,
-            Without<Active>,
-            Without<super::ReadRequest>,
-        ),
+        (With<WriteSpec>, Without<Active>, Without<super::ReadSpec>),
     >,
     mut commands: Commands,
 ) {
@@ -160,7 +156,7 @@ fn lease(
             commands
                 .entity(entity)
                 .remove::<Acquire>()
-                .insert((Migrate, MigrationRequest { for_write: true }));
+                .insert((Migrate, PendingMigration { for_write: true }));
         } else {
             let store = store.clone();
             commands.entity(entity).insert((
@@ -201,7 +197,7 @@ fn manifest(
         (
             Entity,
             &Paths,
-            &WriteRequest,
+            &WriteSpec,
             &ManifestReceipt,
             Has<ManifestOnly>,
             Option<&ManifestWritten>,
@@ -262,7 +258,7 @@ fn write(
         (
             Entity,
             &Paths,
-            &WriteRequest,
+            &WriteSpec,
             &Brewfile,
             Option<&BrewfileWritten>,
             Option<&TaskError<BrewfileWritten>>,
@@ -339,7 +335,7 @@ fn write(
 
 fn finish(
     requests: Query<
-        (Entity, &WriteRequest, Option<&Failure>, Has<AcquiredLease>),
+        (Entity, &WriteSpec, Option<&Failure>, Has<AcquiredLease>),
         (With<Active>, With<Done>, Idle),
     >,
     mut commands: Commands,
@@ -363,7 +359,7 @@ fn finish(
             .remove::<(
                 Active,
                 Writing,
-                WriteRequest,
+                WriteSpec,
                 Done,
                 Paths,
                 Brewfile,

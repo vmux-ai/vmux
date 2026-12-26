@@ -203,7 +203,7 @@ struct Reconciled;
 struct ProjectedCategory(crate::state::ToolCategory);
 
 #[derive(Component)]
-struct ImportRequest;
+struct PendingImport;
 
 #[derive(Component)]
 struct ImportWaiting {

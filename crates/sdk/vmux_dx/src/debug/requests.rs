@@ -1,4 +1,4 @@
-use super::Request;
+use super::Work;
 use crate::product::ProductMetadata;
 use crate::repository::Checkout;
 use bevy_ecs::prelude::*;
@@ -8,13 +8,13 @@ use std::path::Path;
 use std::path::PathBuf;
 
 #[derive(Component, Clone)]
-#[require(Request, AcquirePhase)]
+#[require(Work, AcquirePhase)]
 pub struct Acquire {
     pub inherit: bool,
 }
 
 #[derive(Component, Clone)]
-#[require(Request, ToolPhase)]
+#[require(Work, ToolPhase)]
 pub struct Tool {
     pub program: OsString,
     pub arguments: Vec<OsString>,
@@ -83,7 +83,7 @@ impl From<(&Inheritance, &Checkout)> for InheritedLockMatch {
 }
 
 #[derive(Component, Clone)]
-#[require(Request, CapacityPhase)]
+#[require(Work, CapacityPhase)]
 pub struct Capacity {
     pub minimum: u64,
 }
@@ -97,8 +97,8 @@ pub(super) enum CapacityPhase {
 }
 
 #[derive(Component, Clone)]
-#[require(Request, IdentityPhase)]
-pub struct IdentityRequest {
+#[require(Work, IdentityPhase)]
+pub struct ResolveIdentity {
     pub print: bool,
 }
 
@@ -115,7 +115,7 @@ pub(super) enum IdentityPhase {
 }
 
 #[derive(Component, Clone)]
-#[require(Request, ClearPhase)]
+#[require(Work, ClearPhase)]
 pub struct Clear;
 
 #[derive(Component, Default, Clone, Copy, Debug, PartialEq, Eq)]
@@ -127,7 +127,7 @@ pub(super) enum ClearPhase {
 }
 
 #[derive(Component, Clone)]
-#[require(Request, SignPhase)]
+#[require(Work, SignPhase)]
 pub struct Sign;
 
 #[derive(Component, Default, Clone, Copy, Debug, PartialEq, Eq)]
@@ -138,7 +138,7 @@ pub(super) enum SignPhase {
 }
 
 #[derive(Component, Clone)]
-#[require(Request, BundlePhase)]
+#[require(Work, BundlePhase)]
 pub struct Bundle;
 
 #[derive(Component, Default, Clone, Copy, Debug, PartialEq, Eq)]
@@ -158,7 +158,7 @@ pub(super) enum BundlePhase {
 }
 
 #[derive(Component, Clone)]
-#[require(Request, RunPhase)]
+#[require(Work, RunPhase)]
 pub struct Run {
     pub profile: String,
     pub platform: String,
@@ -265,7 +265,7 @@ pub(super) enum RunPhase {
 }
 
 #[derive(Component, Clone)]
-#[require(Request, StopPhase)]
+#[require(Work, StopPhase)]
 pub struct Stop;
 
 #[derive(Component, Default, Clone, Copy, Debug, PartialEq, Eq)]
@@ -277,7 +277,7 @@ pub(super) enum StopPhase {
 }
 
 #[derive(Component, Clone)]
-#[require(Request, CompilePhase)]
+#[require(Work, CompilePhase)]
 pub struct Compile {
     pub package: String,
     pub binary: String,
@@ -292,7 +292,7 @@ pub(super) enum CompilePhase {
 }
 
 #[derive(Component, Clone)]
-#[require(Request, SnapshotPhase)]
+#[require(Work, SnapshotPhase)]
 pub struct Snapshot {
     pub binary: String,
 }
@@ -307,7 +307,7 @@ pub(super) enum SnapshotPhase {
 }
 
 #[derive(Component, Clone)]
-#[require(Request, InvokePhase)]
+#[require(Work, InvokePhase)]
 pub struct Invoke {
     pub arguments: Vec<OsString>,
 }
@@ -320,7 +320,7 @@ pub(super) enum InvokePhase {
 }
 
 #[derive(Component, Clone)]
-#[require(Request, SignaturePhase)]
+#[require(Work, SignaturePhase)]
 pub struct Signature {
     pub path: PathBuf,
     pub binary: PathBuf,

@@ -7,8 +7,8 @@ use vmux_ecs::launcher::{HostsLauncher, WorkspaceSelectionError, WorkspaceSelect
 use vmux_ecs::{OperationBundle, OperationState, OperationTarget, PageMetadata, UiEvent};
 use vmux_i18n::translate;
 use vmux_window::dialog::{
-    DialogButtons, FolderPickOutcome, FolderPickRequest, MessageDialogOutcome,
-    MessageDialogRequest, NativeDialogPlugin, NativeDialogSet,
+    DialogButtons, FolderPickOutcome, FolderPickSpec, MessageDialogOutcome, MessageDialogSpec,
+    NativeDialogPlugin, NativeDialogSet,
 };
 
 use super::WorkspacePhase;
@@ -109,7 +109,7 @@ fn select(
         OperationBundle::named("start.workspace_picker"),
         OperationTarget::new(webview),
         Picker { webview, revision },
-        FolderPickRequest::default()
+        FolderPickSpec::default()
             .titled(translate("agent-project-choose"))
             .in_directory(initial_dir),
     ));
@@ -191,7 +191,7 @@ fn folder_picked(
             revision: event.revision,
             path,
         },
-        MessageDialogRequest::new(
+        MessageDialogSpec::new(
             translate("space-initialize-git-question"),
             translate("project-import-not-repository"),
         )

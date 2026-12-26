@@ -36,10 +36,7 @@ fn component_codecs_preserve_an_external_nested_schema_and_exclude_runtime_state
         value: expected.clone(),
     }];
     let mut app = RecordPlugin::fixture();
-    let request = app
-        .world_mut()
-        .spawn(RestoreRequest(Graph(vec![record])))
-        .id();
+    let request = app.world_mut().spawn(RestoreSpec(Graph(vec![record]))).id();
     app.update();
     let Restored(Ok(entities)) = app.world().get::<Restored>(request).unwrap() else {
         panic!("restore independent fixture")
@@ -51,7 +48,7 @@ fn component_codecs_preserve_an_external_nested_schema_and_exclude_runtime_state
         .expect("materialized typed component");
     assert_eq!(serde_json::to_value(preferences).unwrap(), expected);
     app.world_mut().entity_mut(entity).insert(Dirty);
-    app.world_mut().entity_mut(request).insert(CaptureRequest {
+    app.world_mut().entity_mut(request).insert(CaptureSpec {
         scope_id: scope,
         entities: vec![entity],
     });
@@ -64,14 +61,14 @@ fn component_codecs_preserve_an_external_nested_schema_and_exclude_runtime_state
     assert_eq!(records[0].components[0].version, 2);
     assert_eq!(records[0].components[0].value, expected);
     let records = records.clone();
-    let restored = app.world_mut().spawn(RestoreRequest(Graph(records))).id();
+    let restored = app.world_mut().spawn(RestoreSpec(Graph(records))).id();
     app.update();
     let Restored(Ok(entities)) = app.world().get::<Restored>(restored).unwrap() else {
         panic!("restore captured values")
     };
     let entity = entities[0];
     assert!(app.world().get::<Dirty>(entity).is_none());
-    app.world_mut().entity_mut(restored).insert(CaptureRequest {
+    app.world_mut().entity_mut(restored).insert(CaptureSpec {
         scope_id: scope,
         entities: vec![entity],
     });
@@ -132,7 +129,7 @@ fn store_systems_restore_child_of_capture_stable_ids_and_keep_newer_edits_dirty(
     let mut app = RecordPlugin::fixture();
     let request = app
         .world_mut()
-        .spawn(RestoreRequest(Graph(vec![
+        .spawn(RestoreSpec(Graph(vec![
             Record::fixture(scope, child, "Child", Some(root)),
             Record::fixture(scope, root, "Root", None),
         ])))
@@ -153,7 +150,7 @@ fn store_systems_restore_child_of_capture_stable_ids_and_keep_newer_edits_dirty(
         .entity_mut(child_entity)
         .insert(Name::new("Edited"));
     app.world_mut().get_mut::<Revision>(child_entity).unwrap().0 = 8;
-    app.world_mut().entity_mut(request).insert(CaptureRequest {
+    app.world_mut().entity_mut(request).insert(CaptureSpec {
         scope_id: scope,
         entities: vec![child_entity, root_entity],
     });
@@ -252,7 +249,7 @@ fn graph_restore_rejects_cycles_missing_targets_duplicate_ids_and_mixed_scopes_w
         vec![Record::fixture(scope, a, "A", None), invalid_value],
     ] {
         let mut app = RecordPlugin::fixture();
-        let request = app.world_mut().spawn(RestoreRequest(Graph(records))).id();
+        let request = app.world_mut().spawn(RestoreSpec(Graph(records))).id();
         app.update();
         assert!(matches!(
             app.world().get::<Restored>(request),
@@ -273,7 +270,7 @@ fn ambiguous_storage_keys_refuse_restore_and_capture_without_partial_entities() 
     let mut app = RecordPlugin::fixture();
     let original = app
         .world_mut()
-        .spawn(RestoreRequest(Graph(vec![Record::fixture(
+        .spawn(RestoreSpec(Graph(vec![Record::fixture(
             scope,
             Uuid::new_v4(),
             "Original",
@@ -288,14 +285,14 @@ fn ambiguous_storage_keys_refuse_restore_and_capture_without_partial_entities() 
     app.register_type::<ConflictingName>();
     let rejected = app
         .world_mut()
-        .spawn(RestoreRequest(Graph(vec![Record::fixture(
+        .spawn(RestoreSpec(Graph(vec![Record::fixture(
             scope,
             Uuid::new_v4(),
             "Rejected",
             None,
         )])))
         .id();
-    app.world_mut().entity_mut(original).insert(CaptureRequest {
+    app.world_mut().entity_mut(original).insert(CaptureSpec {
         scope_id: scope,
         entities: vec![entity],
     });

@@ -4,7 +4,7 @@ use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
 use vmux_ecs::{Cwd, OperationBundle, OperationState, OperationTarget};
 use vmux_job::{BlockingTaskFailed, JobSet};
-use vmux_window::dialog::{FilePickOutcome, FilePickRequest, NativeDialogPlugin, NativeDialogSet};
+use vmux_window::dialog::{FilePickOutcome, FilePickSpec, NativeDialogPlugin, NativeDialogSet};
 
 use attachments::AttachmentsPlugin;
 pub use attachments::ChatAttachmentHydrationRequest;
@@ -197,7 +197,7 @@ fn query(
 
 fn pick_files(trigger: On<vmux_ecs::UiEvent<ChatPickFiles>>, mut commands: Commands) {
     let webview = trigger.event().page;
-    let mut request = FilePickRequest::default().multiple(true);
+    let mut request = FilePickSpec::default().multiple(true);
     if let Some(home) = vmux_path::UserHome::current() {
         request = request.in_directory(PathBuf::from(home));
     }

@@ -9,7 +9,7 @@ use vmux_ecs::{
     Generation, JobWake, OperationBundle, OperationRetained, OperationState, OperationTarget,
     OperationTargetRevision,
 };
-use vmux_window::dialog::{FolderPickOutcome, FolderPickRequest};
+use vmux_window::dialog::{FolderPickOutcome, FolderPickSpec};
 
 use crate::platform::{Platform, VaultPlatform};
 use crate::state::{
@@ -25,7 +25,7 @@ use super::super::key::{
 use super::super::process::{ActiveVaultOperation, VaultOperationOutcome};
 use super::super::{
     KeyNamespaceRegistry, ReadyVaultOperation, VaultKeyNamespace, VaultOperationOutput,
-    VaultOperationRequest, VaultOperationTask, VaultRecoveryState, VaultStatusProjection,
+    VaultOperationSpec, VaultOperationTask, VaultRecoveryState, VaultStatusProjection,
 };
 use super::OperationPhase;
 
@@ -61,7 +61,7 @@ struct CloudFolderPick {
 
 fn connect_github(
     operations: Query<
-        (Entity, &VaultOperationRequest<VaultConnectGithubRequest>),
+        (Entity, &VaultOperationSpec<VaultConnectGithubRequest>),
         Added<ReadyVaultOperation>,
     >,
     namespaces: Query<VaultKeyNamespace, KeyNamespaceRegistry>,
@@ -149,10 +149,7 @@ fn connect_github(
 
 fn generate_recovery_key(
     operations: Query<
-        (
-            Entity,
-            &VaultOperationRequest<VaultGenerateRecoveryKeyRequest>,
-        ),
+        (Entity, &VaultOperationSpec<VaultGenerateRecoveryKeyRequest>),
         Added<ReadyVaultOperation>,
     >,
     namespaces: Query<VaultKeyNamespace, KeyNamespaceRegistry>,
@@ -224,10 +221,7 @@ fn generate_recovery_key(
 
 fn create_recovery_key(
     operations: Query<
-        (
-            Entity,
-            &VaultOperationRequest<VaultCreateRecoveryKeyRequest>,
-        ),
+        (Entity, &VaultOperationSpec<VaultCreateRecoveryKeyRequest>),
         Added<ReadyVaultOperation>,
     >,
     mut namespaces: Query<(VaultKeyNamespace, &mut VaultRecoveryState), KeyNamespaceRegistry>,
@@ -305,7 +299,7 @@ fn create_recovery_key(
 
 fn connect_cloud(
     operations: Query<
-        (Entity, &VaultOperationRequest<VaultConnectCloudRequest>),
+        (Entity, &VaultOperationSpec<VaultConnectCloudRequest>),
         Added<ReadyVaultOperation>,
     >,
     namespaces: Query<(Entity, &Generation<VaultNamespace>), KeyNamespaceRegistry>,
@@ -350,7 +344,7 @@ fn connect_cloud(
                         OperationBundle::named("vault.connect_cloud_folder"),
                         ChildOf(entity),
                         OperationTarget::new(namespace),
-                        FolderPickRequest::default().in_directory(initial),
+                        FolderPickSpec::default().in_directory(initial),
                     ))
                     .id();
                 commands.entity(entity).insert((

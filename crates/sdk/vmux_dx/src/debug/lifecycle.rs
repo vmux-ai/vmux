@@ -6,13 +6,13 @@ use super::publish::PublishPhase;
 use super::queries::{Facts, ScopeRequestRow};
 use super::requests::{
     Acquire, AcquirePhase, Bundle, BundlePhase, Capacity, CapacityPhase, Clear, ClearPhase,
-    Compile, CompilePhase, IdentityPhase, IdentityRequest, Inheritance, Invoke, InvokePhase, Run,
+    Compile, CompilePhase, IdentityPhase, Inheritance, Invoke, InvokePhase, ResolveIdentity, Run,
     RunPhase, Sign, SignPhase, Signature, SignaturePhase, Snapshot, SnapshotPhase, Stop, StopPhase,
     Tool, ToolPhase,
 };
 use super::{
-    Complete, DecideStage, DecideStep, Failed, Io, IoWriter, Owner, Publish, Request, Requested,
-    Root, Sequence,
+    Complete, DecideStage, DecideStep, Failed, Io, IoWriter, Owner, Publish, Requested, Root,
+    Sequence, Work,
 };
 use crate::Settings;
 use crate::debug::jobs::{AcquireTarget, AcquiredLock, RunProcess};
@@ -27,7 +27,7 @@ impl bevy_app::Plugin for LifecyclePlugin {
             .add_observer(accept::<Acquire>)
             .add_observer(accept::<Tool>)
             .add_observer(accept::<crate::cargo::Run>)
-            .add_observer(accept::<IdentityRequest>)
+            .add_observer(accept::<ResolveIdentity>)
             .add_observer(accept::<Clear>)
             .add_observer(accept::<Sign>)
             .add_observer(accept::<Bundle>)
@@ -50,7 +50,7 @@ impl bevy_app::Plugin for LifecyclePlugin {
 
 fn accept<T: Component + Clone>(
     request: On<Requested<T>>,
-    requests: Query<(), With<Request>>,
+    requests: Query<(), With<Work>>,
     mut commands: Commands,
 ) {
     if requests.contains(request.entity) {
@@ -62,7 +62,7 @@ fn accept<T: Component + Clone>(
 }
 
 fn initialize(
-    requests: Query<(Entity, &super::Captured), (With<Request>, Without<Root>)>,
+    requests: Query<(Entity, &super::Captured), (With<Work>, Without<Root>)>,
     mut commands: Commands,
 ) {
     for (entity, captured) in &requests {
@@ -200,10 +200,10 @@ fn tool(
 }
 
 fn cancel(
-    requests: Query<(Entity, &Root, &Owner, Option<&Failed>), (With<Request>, Without<Complete>)>,
+    requests: Query<(Entity, &Root, &Owner, Option<&Failed>), (With<Work>, Without<Complete>)>,
     roots: Query<&OperationState, Without<Io>>,
-    owners: Query<&Failed, With<Request>>,
-    scope_requests: Query<ScopeRequestRow, With<Request>>,
+    owners: Query<&Failed, With<Work>>,
+    scope_requests: Query<ScopeRequestRow, With<Work>>,
     mut effects: Query<(&ChildOf, &mut OperationState), With<Io>>,
     mut commands: Commands,
 ) {

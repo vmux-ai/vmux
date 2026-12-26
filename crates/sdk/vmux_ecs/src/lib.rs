@@ -76,7 +76,7 @@ pub use launcher::{
     RendersLauncherPanel, RestoreKeyboardToStack, StackInPaneChosen, StartInlineTransition,
     StartInlineTransitionView, WorkspaceSelectionStateOps,
 };
-pub use lease::{LeaseGranted, LeaseMode, LeasePlugin, LeaseRequest, LeaseSet};
+pub use lease::{LeaseGranted, LeaseMode, LeasePlugin, LeaseSet, PendingLease};
 pub use multi_select::{
     ClearSelection, MultiSelectPlugin, MultiSelectSet, MultiSelection, MultiSelectionChanged,
     PruneSelection, SelectAll, SelectRange, SelectSingle, ToggleSelection,

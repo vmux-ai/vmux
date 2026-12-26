@@ -6,7 +6,7 @@ use vmux_ecs::LastActivatedAt;
 use vmux_ecs::{OperationBundle, OperationState, PageOpenRequest, PageOpenTarget};
 use vmux_flex::prelude::*;
 use vmux_window::dialog::{
-    DialogButtons, MessageDialogOutcome, MessageDialogRequest, NativeDialogPlugin, NativeDialogSet,
+    DialogButtons, MessageDialogOutcome, MessageDialogSpec, NativeDialogPlugin, NativeDialogSet,
 };
 
 use crate::{
@@ -361,7 +361,7 @@ fn start_dialogs(
     commands.spawn((
         OperationBundle::named("layout.close_pane_confirm"),
         CloseDialogOperation { target },
-        MessageDialogRequest::new(
+        MessageDialogSpec::new(
             "Close terminal?",
             "A process is still running in this terminal. Close anyway?",
         )

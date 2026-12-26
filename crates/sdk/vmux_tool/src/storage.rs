@@ -2,13 +2,13 @@ use bevy::prelude::*;
 use vmux_ecs::{IoTask, IoTaskPlugin, IoTaskSet, JobWake};
 
 use crate::{ToolStore, ToolsManifest};
-pub use file::{FileReadOutcome, FileReadRequest};
+pub use file::{FileReadOutcome, PendingFileRead};
 pub use legacy::{LegacyMigrationError, LegacyToolsMigration};
 pub(crate) use local_fs::IoFs;
 pub use local_fs::LocalFs;
-pub use read::{ReadOutcome, ReadRequest};
+pub use read::{ReadOutcome, ReadSpec};
 pub use write::{
-    BrewfileTemplate, ManifestOnly, ManifestReceipt, ManifestReceiptOps, WriteOutcome, WriteRequest,
+    BrewfileTemplate, ManifestOnly, ManifestReceipt, ManifestReceiptOps, WriteOutcome, WriteSpec,
 };
 
 mod file;
@@ -81,8 +81,8 @@ struct Failure(String);
 fn admit(
     requests: Query<(
         Entity,
-        Option<&ReadRequest>,
-        Option<&WriteRequest>,
+        Option<&ReadSpec>,
+        Option<&WriteSpec>,
         Has<Reading>,
         Has<Writing>,
         Has<ToolStore>,
@@ -97,20 +97,20 @@ fn admit(
             if read.is_some() {
                 commands
                     .entity(entity)
-                    .remove::<ReadRequest>()
+                    .remove::<ReadSpec>()
                     .insert(ReadOutcome(Err("tool store is unavailable".into())));
             }
             if write.is_some() {
                 commands
                     .entity(entity)
-                    .remove::<WriteRequest>()
+                    .remove::<WriteSpec>()
                     .insert(WriteOutcome(Err("tool store is unavailable".into())));
             }
         } else if read.is_some() && write.is_some() {
             if !reading {
                 commands
                     .entity(entity)
-                    .remove::<ReadRequest>()
+                    .remove::<ReadSpec>()
                     .insert(ReadOutcome(Err(
                         "another storage request is already pending".into(),
                     )));
@@ -118,7 +118,7 @@ fn admit(
             if !writing {
                 commands
                     .entity(entity)
-                    .remove::<WriteRequest>()
+                    .remove::<WriteSpec>()
                     .insert(WriteOutcome(Err(
                         "another storage request is already pending".into(),
                     )));
@@ -132,10 +132,10 @@ fn wake(
         Entity,
         (
             Or<(
-                With<ReadRequest>,
-                With<WriteRequest>,
-                With<migration::MigrationRequest>,
-                With<FileReadRequest>,
+                With<ReadSpec>,
+                With<WriteSpec>,
+                With<migration::PendingMigration>,
+                With<PendingFileRead>,
                 Added<FileReadOutcome>,
                 Added<ReadOutcome>,
                 Added<WriteOutcome>,

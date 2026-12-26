@@ -4,7 +4,7 @@ use super::super::key::{
 };
 use super::super::process::{ActiveVaultOperation, VaultOperationOutcome, VaultWake};
 use super::super::{
-    KeyNamespaceRegistry, ReadyVaultOperation, VaultKeyNamespace, VaultOperationRequest,
+    KeyNamespaceRegistry, ReadyVaultOperation, VaultKeyNamespace, VaultOperationSpec,
     VaultStatusProjection,
 };
 use super::{
@@ -26,7 +26,7 @@ use vmux_ecs::{
     Generation, JobWake, OperationBundle, OperationRetained, OperationTarget,
     OperationTargetRevision,
 };
-use vmux_window::dialog::FolderPickRequest;
+use vmux_window::dialog::FolderPickSpec;
 
 pub(super) struct IntakePlugin;
 
@@ -50,7 +50,7 @@ impl Plugin for IntakePlugin {
 
 fn admit_create(
     operations: Query<
-        (Entity, &VaultOperationRequest<VaultCreateRequest>),
+        (Entity, &VaultOperationSpec<VaultCreateRequest>),
         Added<ReadyVaultOperation>,
     >,
     namespaces: Query<VaultKeyNamespace, KeyNamespaceRegistry>,
@@ -123,7 +123,7 @@ fn admit_create(
 
 fn admit_remote(
     operations: Query<
-        (Entity, &VaultOperationRequest<VaultConnectRequest>),
+        (Entity, &VaultOperationSpec<VaultConnectRequest>),
         Added<ReadyVaultOperation>,
     >,
     namespaces: Query<VaultKeyNamespace, KeyNamespaceRegistry>,
@@ -184,7 +184,7 @@ fn admit_folder(
     operations: Query<
         Entity,
         (
-            With<VaultOperationRequest<VaultConnectFolderRequest>>,
+            With<VaultOperationSpec<VaultConnectFolderRequest>>,
             Added<ReadyVaultOperation>,
         ),
     >,
@@ -220,7 +220,7 @@ fn admit_folder(
             .map(|home| home.join("Library/CloudStorage"))
             .filter(|path| path.is_dir())
             .or_else(|| env_config.home_dir.clone());
-        let mut dialog_request = FolderPickRequest::default();
+        let mut dialog_request = FolderPickSpec::default();
         if let Some(initial_dir) = initial_dir {
             dialog_request = dialog_request.in_directory(initial_dir);
         }
@@ -260,10 +260,7 @@ fn admit_folder(
 
 fn admit_create_cloud_folder(
     operations: Query<
-        (
-            Entity,
-            &VaultOperationRequest<VaultCreateCloudFolderRequest>,
-        ),
+        (Entity, &VaultOperationSpec<VaultCreateCloudFolderRequest>),
         Added<ReadyVaultOperation>,
     >,
     namespaces: Query<VaultKeyNamespace, KeyNamespaceRegistry>,
@@ -347,10 +344,7 @@ fn admit_create_cloud_folder(
 
 fn admit_choose_cloud_folder(
     operations: Query<
-        (
-            Entity,
-            &VaultOperationRequest<VaultChooseCloudFolderRequest>,
-        ),
+        (Entity, &VaultOperationSpec<VaultChooseCloudFolderRequest>),
         Added<ReadyVaultOperation>,
     >,
     namespaces: Query<VaultKeyNamespace, KeyNamespaceRegistry>,
@@ -379,7 +373,7 @@ fn admit_choose_cloud_folder(
             wake.0.clone(),
         );
         let initial_root = PathBuf::from(&request.0.root);
-        let mut dialog_request = FolderPickRequest::default();
+        let mut dialog_request = FolderPickSpec::default();
         if initial_root.is_dir() {
             dialog_request = dialog_request.in_directory(initial_root);
         }

@@ -166,7 +166,7 @@ struct ConnectKeyLoan {
 }
 
 #[derive(Component)]
-struct ConnectKeyRequest(Entity);
+struct ConnectKeyPending(Entity);
 
 #[derive(Component)]
 struct ConnectKeyError(String);

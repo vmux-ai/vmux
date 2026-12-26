@@ -37,7 +37,7 @@ pub(super) struct ExplorerTreeDirRefresh {
 }
 
 #[derive(Component)]
-struct ExplorerDirLoadRequest {
+struct PendingExplorerDirLoad {
     tree: Entity,
     directory: Entity,
     path: PathBuf,
@@ -126,7 +126,7 @@ impl ExplorerTreeActions<'_, '_> {
             self.commands
                 .entity(dir_entity)
                 .insert(ExplorerDirectoryLoading { generation });
-            self.commands.spawn(ExplorerDirLoadRequest {
+            self.commands.spawn(PendingExplorerDirLoad {
                 tree: tree_entity,
                 directory: dir_entity,
                 path: path.to_path_buf(),

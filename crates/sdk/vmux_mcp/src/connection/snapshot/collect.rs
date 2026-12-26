@@ -6,11 +6,11 @@ use vmux_ecs::{
 
 use super::super::{McpCatalogServer, auth};
 use super::{
-    CredentialLease, CredentialLeaseTask, CredentialReadOutcome, CredentialReadRequest,
-    CredentialReadTask, Reading, Ready, Refused, SnapshotContext, SnapshotMcp, SnapshotPaths,
+    CredentialLease, CredentialLeaseTask, CredentialReadOutcome, CredentialReadTask,
+    PendingCredentialRead, Reading, Ready, Refused, SnapshotContext, SnapshotMcp, SnapshotPaths,
     Stage,
 };
-use crate::{McpResolveOutcome, McpResolveRequest, McpResolvedServers};
+use crate::{McpResolveOutcome, McpResolvedServers, PendingMcpResolve};
 use vmux_tool::ToolStore;
 use vmux_tool::storage::StoreLease;
 
@@ -73,7 +73,7 @@ fn resolve(
         (
             With<SnapshotContext>,
             With<StoreLease>,
-            Without<McpResolveRequest>,
+            Without<PendingMcpResolve>,
             Without<McpResolveOutcome>,
             Without<SnapshotMcp>,
             Without<Ready>,
@@ -83,7 +83,7 @@ fn resolve(
     mut commands: Commands,
 ) {
     for (entity, paths) in &snapshots {
-        commands.entity(entity).insert(McpResolveRequest {
+        commands.entity(entity).insert(PendingMcpResolve {
             config_dir: paths.config_dir.clone(),
             profile_dir: paths.profile_dir.clone(),
             cwd: None,
@@ -180,7 +180,7 @@ fn schedule(
                 OperationRetained,
                 EntityTarget::<SnapshotContext>::new(entity),
                 EntityTarget::<McpCatalogServer>::new(server_entity),
-                CredentialReadRequest {
+                PendingCredentialRead {
                     id: server.id.clone(),
                     source_tick: server.last_changed(),
                     storage: credentials.0.storage.clone(),
@@ -218,7 +218,7 @@ fn poll_credentials(
         (
             Entity,
             &EntityTarget<SnapshotContext>,
-            &CredentialReadRequest,
+            &PendingCredentialRead,
         ),
         Without<CredentialReadTask>,
     >,
@@ -240,13 +240,13 @@ fn poll_credentials(
         if !snapshots.contains(vmux_ecs::EntityTargetOps(*parent).entity()) || !current {
             commands
                 .entity(entity)
-                .remove::<CredentialReadRequest>()
+                .remove::<PendingCredentialRead>()
                 .insert(CredentialReadOutcome(Err(
                     "MCP credential read canceled".into()
                 )));
             continue;
         }
-        let request = CredentialReadRequest {
+        let request = PendingCredentialRead {
             id: request.id.clone(),
             source_tick: request.source_tick,
             storage: request.storage.clone(),

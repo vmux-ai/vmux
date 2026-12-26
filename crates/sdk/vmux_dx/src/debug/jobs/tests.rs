@@ -258,7 +258,7 @@ fn discarded_process_result_keeps_its_loan_until_worker_cleanup_finishes() {
         .receiver
         .try_recv()
         .expect("discarded process must request cleanup");
-    let request = ReapRequest::new(data);
+    let request = PendingReap::new(data);
     let pool = vmux_job::blocking::BlockingPool::new("cleanup-fixture", 1, 1);
     let state = request.data.clone();
     let mut running = pool

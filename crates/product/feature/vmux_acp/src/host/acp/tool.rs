@@ -10,7 +10,7 @@ use vmux_tool::state::{
     ToolInstallRequest, ToolOperationKey, ToolUninstallRequest, ToolUpdateRequest,
 };
 use vmux_tool::{
-    ToolOperationFinished, ToolOperationRequest, ToolProviderId, ToolProviderTarget, ToolStore,
+    ToolOperationFinished, ToolOperationSpec, ToolProviderId, ToolProviderTarget, ToolStore,
     ToolStoreTarget,
 };
 
@@ -163,7 +163,7 @@ fn cancel<R: Clone + Send + Sync + 'static>(
     mut operations: Query<
         (
             &Selection,
-            Option<&ToolOperationRequest<R>>,
+            Option<&ToolOperationSpec<R>>,
             Option<&ToolStoreTarget>,
             Option<&ToolProviderTarget>,
             &mut OperationState,

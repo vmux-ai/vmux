@@ -564,7 +564,7 @@ fn search_debounce_starts_filesystem_path_completion_and_wakes_loop() {
 
     app.update();
 
-    assert!(app.world().get::<PathCompletionRequest>(surface).is_none());
+    assert!(app.world().get::<PendingPathCompletion>(surface).is_none());
     assert!(wakes.try_recv().is_ok());
 
     TestDriver(&mut app)

@@ -14,7 +14,7 @@ use vmux_ecs::time::{Clock, Deadline, DeadlinePlugin};
 use vmux_ecs::{OperationBundle, OperationState};
 #[cfg(feature = "tray")]
 use vmux_window::dialog::{
-    DialogButtons, DialogLevel, MessageDialogOutcome, MessageDialogRequest, NativeDialogPlugin,
+    DialogButtons, DialogLevel, MessageDialogOutcome, MessageDialogSpec, NativeDialogPlugin,
     NativeDialogSet,
 };
 pub use vmux_window::{HideAllWindowsRequest, ShowAllWindowsRequest};
@@ -137,7 +137,7 @@ fn start_quit_confirmation(
         };
         commands.entity(entity).insert((
             OperationBundle::named("desktop.quit_confirmation"),
-            MessageDialogRequest::new("Quit Vmux?", description)
+            MessageDialogSpec::new("Quit Vmux?", description)
                 .level(DialogLevel::Warning)
                 .buttons(DialogButtons::OkCancel),
         ));

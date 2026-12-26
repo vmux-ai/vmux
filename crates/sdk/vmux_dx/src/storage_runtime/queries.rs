@@ -26,12 +26,12 @@ use super::Purpose;
 use super::Queued;
 use super::Received;
 use super::Removed;
-use super::Request;
 use super::Root;
 use super::Search;
 use super::Seed;
 use super::SeedChecked;
 use super::Selected;
+use super::Spec;
 use super::Tagged;
 use super::Usage;
 use crate::Settings;
@@ -50,12 +50,7 @@ use bevy_ecs::system::SystemParam;
 use vmux_ecs::Cwd;
 use vmux_ecs::OperationState;
 
-pub(super) type RequestRow = (
-    Entity,
-    &'static Request,
-    &'static Captured,
-    &'static mut Phase,
-);
+pub(super) type RequestRow = (Entity, &'static Spec, &'static Captured, &'static mut Phase);
 
 pub(super) type ActiveRequest = (Without<Complete>, Without<Failed>);
 

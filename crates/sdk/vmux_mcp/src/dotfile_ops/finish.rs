@@ -11,7 +11,7 @@ use crate::dotfiles::{
     DiscoveredDotfilePackages, DotfilePlan, ImportAvailableDotfiles, ImportedAvailableDotfiles,
     LinkedDotfilePackage, UnlinkedDotfilePackage,
 };
-use vmux_tool::storage::ReadRequest;
+use vmux_tool::storage::ReadSpec;
 use vmux_tool::{ToolOperationFailed, ToolOperationFinished, ToolOperationSucceeded};
 
 pub(super) struct FinishPlugin;
@@ -36,7 +36,7 @@ fn read_only(
             Option<&DotfilePlan>,
             Option<&DiscoveryOutput>,
             Has<Ready>,
-            Has<ReadRequest>,
+            Has<ReadSpec>,
         ),
         Without<Mutation>,
     >,

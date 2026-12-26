@@ -551,7 +551,7 @@ fn a_second_typed_request_cannot_replace_an_accepted_workflow() {
         .set("APPLE_SIGNING_IDENTITY", "injected-second-request");
     fixture.app.world_mut().trigger(Requested {
         entity: step,
-        request: IdentityRequest { print: false },
+        request: ResolveIdentity { print: false },
     });
     let deadline = Instant::now() + Duration::from_secs(30);
     loop {

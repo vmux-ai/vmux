@@ -286,7 +286,7 @@ fn detach(
 }
 
 #[derive(Component)]
-struct PendingPaletteRequest;
+struct PendingPalette;
 
 fn settle_results(mut palettes: Query<&mut PaletteDraftInput>, clock: Option<Res<Clock>>) {
     let now = clock

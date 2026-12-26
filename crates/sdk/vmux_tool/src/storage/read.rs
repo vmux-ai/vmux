@@ -2,7 +2,7 @@ use bevy::prelude::*;
 use vmux_ecs::{IoTask, TaskError};
 
 use super::io::{Brewfile, BrewfileMerge, BrewfileWritten, ManifestBytes, Paths, StorageIo};
-use super::migration::{MigrationOutcome, MigrationRequest};
+use super::migration::{MigrationOutcome, PendingMigration};
 use super::{
     AcquiredLease, Failure, Idle, Reading, RetainedHere, StoreLease, ToolStore, ToolsManifest,
 };
@@ -26,7 +26,7 @@ impl Plugin for ReadPlugin {
 pub(super) struct ReadSet;
 
 #[derive(Component)]
-pub struct ReadRequest {
+pub struct ReadSpec {
     pub retain_lease: bool,
 }
 
@@ -53,7 +53,7 @@ struct Manifest(ToolsManifest);
 fn cancel(
     requests: Query<
         (Entity, &vmux_ecs::OperationState, Has<Active>),
-        (With<ReadRequest>, Idle, Without<MigrationRequest>),
+        (With<ReadSpec>, Idle, Without<PendingMigration>),
     >,
     mut commands: Commands,
 ) {
@@ -71,7 +71,7 @@ fn cancel(
                 .insert((Failure("tool storage read canceled".into()), Done));
         } else {
             request
-                .remove::<ReadRequest>()
+                .remove::<ReadSpec>()
                 .insert(ReadOutcome(Err("tool storage read canceled".into())));
         }
     }
@@ -80,11 +80,7 @@ fn cancel(
 fn begin(
     requests: Query<
         (Entity, &ToolStore, Has<vmux_ecs::OperationRetained>),
-        (
-            With<ReadRequest>,
-            Without<Active>,
-            Without<super::WriteRequest>,
-        ),
+        (With<ReadSpec>, Without<Active>, Without<super::WriteSpec>),
     >,
     mut commands: Commands,
 ) {
@@ -130,7 +126,7 @@ fn lease(
             commands
                 .entity(entity)
                 .remove::<Acquire>()
-                .insert((Migrate, MigrationRequest { for_write: false }));
+                .insert((Migrate, PendingMigration { for_write: false }));
         } else {
             let store = store.clone();
             commands.entity(entity).insert((
@@ -349,7 +345,7 @@ fn finish(
     requests: Query<
         (
             Entity,
-            &ReadRequest,
+            &ReadSpec,
             Option<&Manifest>,
             Option<&Failure>,
             Has<AcquiredLease>,
@@ -379,7 +375,7 @@ fn finish(
             .remove::<(
                 Active,
                 Reading,
-                ReadRequest,
+                ReadSpec,
                 Done,
                 Manifest,
                 Paths,

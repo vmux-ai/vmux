@@ -14,7 +14,7 @@ use super::jobs::{
 };
 use super::queries::Facts;
 use super::state::{CleanupWitness, Optional, Submitted};
-use super::{Admitted, Failed, Io, Lease, Owner, Queued, Request, Root, Stage};
+use super::{Admitted, Failed, Io, Lease, Owner, Queued, Root, Stage, Work};
 use crate::execution::Failure;
 
 pub struct DebugIoJobPlugin<J, V, D, P = Payload<V>>(PhantomData<fn() -> (J, V, D, P)>);
@@ -69,7 +69,7 @@ fn collect<J, V, D>(
             Without<D>,
         ),
     >,
-    roots: Query<(Entity, &Root, Option<&Failed>), With<Request>>,
+    roots: Query<(Entity, &Root, Option<&Failed>), With<Work>>,
     states: Query<&OperationState, Without<Io>>,
     facts: Facts,
     mut commands: Commands,

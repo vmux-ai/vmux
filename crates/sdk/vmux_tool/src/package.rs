@@ -8,8 +8,8 @@ use crate::state::{
     ToolProvider, ToolUninstallRequest, ToolUpdateRequest,
 };
 use crate::{
-    ToolInventoryChanged, ToolOperationFailed, ToolOperationFinished, ToolOperationRequest,
-    ToolOperationRouteSet, ToolProviderId, ToolProviderTarget, ToolStore, ToolStoreOperation,
+    ToolInventoryChanged, ToolOperationFailed, ToolOperationFinished, ToolOperationRouteSet,
+    ToolOperationSpec, ToolProviderId, ToolProviderTarget, ToolStore, ToolStoreOperation,
     ToolStoreTarget, ToolTaskSet, ToolsManifest,
 };
 
@@ -109,7 +109,7 @@ fn route<R: Clone + Send + Sync + 'static>(
     requests: Query<
         (
             Entity,
-            &ToolOperationRequest<R>,
+            &ToolOperationSpec<R>,
             &ToolStoreTarget,
             &ToolProviderTarget,
             &OperationState,

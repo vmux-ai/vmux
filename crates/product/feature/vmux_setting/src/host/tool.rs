@@ -11,7 +11,7 @@ use vmux_ecs::cli::{CliInvocation, CliToolSet};
 use vmux_ecs::service::ServiceRequest;
 use vmux_feature::manifest::FeaturePlugin;
 use vmux_tool::{
-    AddedTool, CliRenderedOutput, CliToolCompleted, CliToolRequest, CompletedCliTool, ToolCommand,
+    AddedTool, CliRenderedOutput, CliToolCall, CliToolCompleted, CompletedCliTool, ToolCommand,
     ToolInputPlugin, ToolQuery, ToolQueryMessage, ToolQueryPlugin,
 };
 
@@ -147,7 +147,7 @@ fn apply_invocations(
 }
 
 fn format_get(
-    requests: Query<(Entity, &CliToolRequest, &CliToolCompleted), CompletedCliTool>,
+    requests: Query<(Entity, &CliToolCall, &CliToolCompleted), CompletedCliTool>,
     invocations: Query<&CliInvocation>,
 ) -> Vec<(Entity, Result<String, String>)> {
     let mut outcomes = Vec::new();
@@ -253,7 +253,7 @@ mod tests {
         let req_plain = app
             .world_mut()
             .spawn((
-                CliToolRequest {
+                CliToolCall {
                     invocation: inv_plain,
                     command: "agent.settings.get".into(),
                     json: false,
@@ -281,7 +281,7 @@ mod tests {
         let req_json = app
             .world_mut()
             .spawn((
-                CliToolRequest {
+                CliToolCall {
                     invocation: inv_json,
                     command: "agent.settings.get".into(),
                     json: true,

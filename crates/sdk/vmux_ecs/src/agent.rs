@@ -55,7 +55,7 @@ pub struct AgentRequestGateFailed {
 }
 
 #[derive(Component)]
-pub struct PendingAgentRequest(pub AgentRequestInput);
+pub struct PendingAgentInput(pub AgentRequestInput);
 
 #[derive(Component)]
 struct QueuedOn(vmux_api::ProcessId);
@@ -107,7 +107,7 @@ impl Plugin for AgentRequestDispatchPlugin {
 
 fn fail_queued(
     mut failures: MessageReader<AgentRequestGateFailed>,
-    queued: Query<(Entity, &PendingAgentRequest, &QueuedOn)>,
+    queued: Query<(Entity, &PendingAgentInput, &QueuedOn)>,
     mut responses: MessageWriter<AgentCommandResponse>,
     mut canceled: MessageWriter<AgentRequestCanceled>,
     mut commands: Commands,
@@ -138,7 +138,7 @@ fn receive_requests(
         commands.spawn((
             Name::new("Accepted agent request"),
             ArrivalOrder(sequence.0),
-            PendingAgentRequest(input.clone()),
+            PendingAgentInput(input.clone()),
         ));
     }
 }
@@ -156,7 +156,7 @@ struct RequestAnchor {
 
 fn dispatch_requests(
     mut inputs: MessageReader<AgentRequestAvailable>,
-    pending: Query<&PendingAgentRequest>,
+    pending: Query<&PendingAgentInput>,
     mut gates: Query<&mut AgentRequestGate>,
     mut ready: MessageWriter<AgentRequestReady>,
     mut commands: Commands,
@@ -196,12 +196,7 @@ fn dispatch_requests(
 }
 
 fn release_requests(
-    pending: Query<(
-        Entity,
-        &ArrivalOrder,
-        &PendingAgentRequest,
-        Option<&QueuedOn>,
-    )>,
+    pending: Query<(Entity, &ArrivalOrder, &PendingAgentInput, Option<&QueuedOn>)>,
     gates: Query<&AgentRequestGate>,
     mut inputs: MessageWriter<AgentRequestAvailable>,
     mut commands: Commands,

@@ -1,7 +1,7 @@
 use bevy_ecs::prelude::{ChildOf, Entity};
 use vmux_ecs::UiSurface;
 use vmux_http::{
-    HeaderMap, HeaderName, HeaderValue, HttpReplyChannel, HttpRequest, HttpResponse,
+    HeaderMap, HeaderName, HeaderValue, HttpCall, HttpReplyChannel, HttpRequest, HttpResponse,
     HttpServerPlugin, Method, TokioRuntimePlugin, WebPlugin, WebSessionOps, WebSessionOutbox,
 };
 
@@ -14,7 +14,7 @@ pub struct TestHttpBridge {
 }
 
 impl TestHttpBridge {
-    fn request(method: Method, uri: &str, token: Option<&str>, body: Vec<u8>) -> HttpRequest {
+    fn request(method: Method, uri: &str, token: Option<&str>, body: Vec<u8>) -> HttpCall {
         let mut headers = HeaderMap::new();
         headers.insert(
             http::header::HOST,
@@ -24,13 +24,13 @@ impl TestHttpBridge {
             let value = HeaderValue::from_str(token).expect("valid token header");
             headers.insert(HeaderName::from_static("x-vmux-token"), value);
         }
-        HttpRequest {
+        HttpCall(HttpRequest {
             method,
             uri: uri.parse().expect("valid uri"),
             headers,
             body,
             remote_addr: Some("127.0.0.1:42424".parse().unwrap()),
-        }
+        })
     }
 }
 

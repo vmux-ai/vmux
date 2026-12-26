@@ -12,7 +12,7 @@ use vmux_tool::tool_inventory::{
 };
 use vmux_tool::{
     ExternalToolOperation, ToolInventoryChanged, ToolOperationCancelSet, ToolOperationFailed,
-    ToolOperationFinished, ToolOperationRequest, ToolOperationSucceeded, ToolProviderBinding,
+    ToolOperationFinished, ToolOperationSpec, ToolOperationSucceeded, ToolProviderBinding,
     ToolProviderId, ToolProviderTarget, ToolStore, ToolStoreTarget,
 };
 
@@ -119,7 +119,7 @@ fn request<R>(
             registry,
             store: store.clone(),
         },
-        ToolOperationRequest(request),
+        ToolOperationSpec(request),
     ));
 }
 
@@ -195,7 +195,7 @@ fn refuse_unsupported<R: Clone + Send + Sync + 'static>(
     operations: Query<
         (
             Entity,
-            &ToolOperationRequest<R>,
+            &ToolOperationSpec<R>,
             &ToolStoreTarget,
             Option<&OperationState>,
         ),

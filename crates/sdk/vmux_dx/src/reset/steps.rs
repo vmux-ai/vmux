@@ -4,8 +4,8 @@ use vmux_ecs::{Cwd, JobWake, Order};
 
 use super::{
     Candidate, Complete, DecideStep, Development, Enumerated, Failed, Io, IoBundle, Layout,
-    Observation, Owner, Phase, Purpose, PurposeKind, Receipts, Received, Request, Session, Store,
-    Submitted, Suffix,
+    Observation, Owner, PendingReset, Phase, Purpose, PurposeKind, Receipts, Received, Session,
+    Store, Submitted, Suffix,
 };
 use crate::execution::Failure;
 use crate::process_observation;
@@ -30,7 +30,7 @@ impl bevy_app::Plugin for StepsPlugin {
 }
 
 fn resolve(
-    mut requests: Query<(Entity, &Request, &mut Phase), (Without<Failed>, Without<Complete>)>,
+    mut requests: Query<(Entity, &PendingReset, &mut Phase), (Without<Failed>, Without<Complete>)>,
     paths: Query<&Cwd>,
     metadata: Query<(Entity, &Owner, &Purpose, &PathMetadata)>,
     canonical: Query<(Entity, &Owner, &Purpose, &CanonicalPath)>,
@@ -87,7 +87,7 @@ fn resolve(
 }
 
 fn observe(
-    mut requests: Query<(Entity, &Request, &mut Phase), (Without<Failed>, Without<Complete>)>,
+    mut requests: Query<(Entity, &PendingReset, &mut Phase), (Without<Failed>, Without<Complete>)>,
     paths: Query<&Cwd>,
     observations: Query<&Observation>,
     facts: process_observation::Facts,
@@ -117,7 +117,7 @@ fn observe(
         }
         let observation = commands
             .spawn((
-                process_observation::Request {
+                process_observation::Spec {
                     context: request.context,
                     attempt: request.attempt,
                 },
@@ -131,7 +131,7 @@ fn observe(
 }
 
 fn timestamp(
-    mut requests: Query<(Entity, &Request, &mut Phase), (Without<Failed>, Without<Complete>)>,
+    mut requests: Query<(Entity, &PendingReset, &mut Phase), (Without<Failed>, Without<Complete>)>,
     contexts: Query<CheckoutSettings>,
     results: Query<(Entity, &Owner, &Purpose, &ToolOutput)>,
     suffixes: Query<&Suffix>,
@@ -190,7 +190,7 @@ fn timestamp(
 }
 
 fn stores(
-    mut requests: Query<(Entity, &Request, &mut Phase), (Without<Failed>, Without<Complete>)>,
+    mut requests: Query<(Entity, &PendingReset, &mut Phase), (Without<Failed>, Without<Complete>)>,
     layout: Layout,
     receipts: Receipts,
     mut commands: Commands,
@@ -290,7 +290,7 @@ fn stores(
 }
 
 fn sessions(
-    mut requests: Query<(Entity, &Request, &mut Phase), (Without<Failed>, Without<Complete>)>,
+    mut requests: Query<(Entity, &PendingReset, &mut Phase), (Without<Failed>, Without<Complete>)>,
     layout: Layout,
     receipts: Receipts,
     mut commands: Commands,
@@ -394,7 +394,7 @@ fn sessions(
 }
 
 fn logs(
-    mut requests: Query<(Entity, &Request, &mut Phase), (Without<Failed>, Without<Complete>)>,
+    mut requests: Query<(Entity, &PendingReset, &mut Phase), (Without<Failed>, Without<Complete>)>,
     paths: Query<&Cwd>,
     metadata: Query<(Entity, &Owner, &Purpose, &PathMetadata)>,
     done: Query<(Entity, &Owner, &Purpose, &Done)>,

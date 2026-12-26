@@ -9,7 +9,7 @@ use vmux_api::protocol::{
 use vmux_ecs::agent::{
     AgentRequestAvailable, AgentRequestBlocked, AgentRequestCanceled, AgentRequestDispatchSet,
     AgentRequestGate, AgentRequestGateFailed, AgentRequestInput, AgentRequestPrerequisiteSet,
-    AgentRequestReleaseSet, CommandOrigin, PendingAgentRequest,
+    AgentRequestReleaseSet, CommandOrigin, PendingAgentInput,
 };
 use vmux_ecs::service::{ServiceInbound, ServiceMessageSet, ServiceRequest};
 use vmux_ecs::{DomainSet, PipelinePlugin};
@@ -224,7 +224,7 @@ impl Actors<'_, '_> {
 
 fn accept(
     mut requests: MessageReader<AgentRequestAvailable>,
-    pending: Query<&PendingAgentRequest>,
+    pending: Query<&PendingAgentInput>,
     gates: Query<&AgentRequestGate>,
     mut commands: Commands,
 ) {

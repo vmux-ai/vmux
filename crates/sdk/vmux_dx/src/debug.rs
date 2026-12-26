@@ -5,7 +5,7 @@ pub use io_job::DebugIoJobPlugin;
 pub use publish::Publish;
 pub use queries::Facts;
 pub use requests::{
-    Acquire, Bundle, Capacity, Clear, Compile, IdentityRequest, Invoke, Run, Sign, Snapshot, Stop,
+    Acquire, Bundle, Capacity, Clear, Compile, Invoke, ResolveIdentity, Run, Sign, Snapshot, Stop,
     Tool,
 };
 use vmux_ecs::{OperationBundle, Order};
@@ -179,7 +179,7 @@ pub(super) struct Queued;
 
 #[derive(Component, Default)]
 #[require(crate::Step)]
-pub struct Request;
+pub struct Work;
 
 #[derive(EntityEvent)]
 pub struct Requested<T: Component> {

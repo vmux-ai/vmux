@@ -118,10 +118,10 @@ pub struct LockVault(pub Entity);
 pub(super) struct KeyRequester(pub(super) KeyOrigin);
 
 #[derive(Component)]
-pub(super) struct EcsKeyRequest;
+pub(super) struct EcsKeyCall;
 
 #[derive(Component)]
-pub(super) struct StoreRequest;
+pub(super) struct StoreKeyPending;
 
 #[derive(Component)]
 pub(super) struct KeyOutcome {
@@ -220,7 +220,7 @@ struct KeyAuthority<'w, 's> {
             Has<LoadKey>,
             Has<ObserveKey>,
             Has<CreateKey>,
-            Has<StoreRequest>,
+            Has<StoreKeyPending>,
         ),
     >,
     ios: Query<'w, 's, &'static KeyIo>,

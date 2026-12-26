@@ -3,12 +3,12 @@ use bevy_ecs::prelude::*;
 use vmux_ecs::{JobWake, OperationState};
 
 use super::jobs::{
-    AcquiredLock, CleanupFlight, CleanupQueue, Flight, FlightPending, PendingValue, ProcessValue,
-    ReapRequest, TemporaryValue,
+    AcquiredLock, CleanupFlight, CleanupQueue, Flight, FlightPending, PendingReap, PendingValue,
+    ProcessValue, TemporaryValue,
 };
 use super::queries::Facts;
 use super::state::{After, CleanupWitness, OutputsDropped, Reaping, Released, Sent, Submitted};
-use super::{Admitted, Complete, Failed, Io, Lease, Queued, Request, Root, Stage};
+use super::{Admitted, Complete, Failed, Io, Lease, Queued, Root, Stage, Work};
 use crate::Completion;
 use crate::execution::Failure;
 
@@ -45,7 +45,7 @@ fn admit(
         ),
     >,
     active: Query<&OperationState, With<Io>>,
-    owners: Query<(Option<&Failed>, Option<&Complete>), With<Request>>,
+    owners: Query<(Option<&Failed>, Option<&Complete>), With<Work>>,
     states: Query<&OperationState>,
     facts: Facts,
     mut commands: Commands,
@@ -78,7 +78,7 @@ fn release(
     requests: Query<
         Entity,
         (
-            With<Request>,
+            With<Work>,
             Without<Released>,
             Or<(With<Complete>, With<Failed>)>,
         ),
@@ -117,14 +117,14 @@ fn release(
 fn receive_cleanups(cleanup: Res<CleanupQueue>, mut commands: Commands) {
     while let Some((entity, data)) = cleanup.receiver.try_recv() {
         if let Ok(mut witness) = commands.get_entity(entity) {
-            witness.insert(ReapRequest::new(data));
+            witness.insert(PendingReap::new(data));
         } else {
             commands.spawn((
                 Root(data.retained.route.root),
                 Flight(data.retained.io.clone()),
                 CleanupFlight(data.retained.route.flight.clone()),
                 CleanupWitness,
-                ReapRequest::new(data),
+                PendingReap::new(data),
             ));
         }
     }
@@ -133,7 +133,7 @@ fn receive_cleanups(cleanup: Res<CleanupQueue>, mut commands: Commands) {
 fn reap(
     runtime: Res<vmux_job::blocking::BlockingRuntime>,
     wake: Res<JobWake>,
-    pending: Query<(Entity, &ReapRequest), Without<Reaping>>,
+    pending: Query<(Entity, &PendingReap), Without<Reaping>>,
     mut commands: Commands,
 ) {
     for (entity, request) in &pending {
@@ -157,7 +157,7 @@ fn reap(
 fn collect_reaped(mut tasks: Query<(Entity, &mut Reaping)>, mut commands: Commands) {
     for (entity, mut task) in &mut tasks {
         if task.0.poll().is_some() {
-            commands.entity(entity).remove::<(Reaping, ReapRequest)>();
+            commands.entity(entity).remove::<(Reaping, PendingReap)>();
         }
     }
 }
@@ -166,7 +166,7 @@ fn released(
     requests: Query<
         Entity,
         (
-            With<Request>,
+            With<Work>,
             Without<Released>,
             Or<(With<Complete>, With<Failed>)>,
         ),
@@ -196,7 +196,7 @@ fn released(
 fn forget_cleanups(
     witnesses: Query<
         (Entity, &Flight, &CleanupFlight),
-        (With<CleanupWitness>, Without<ReapRequest>, Without<Reaping>),
+        (With<CleanupWitness>, Without<PendingReap>, Without<Reaping>),
     >,
     mut commands: Commands,
 ) {
@@ -210,7 +210,7 @@ fn forget_cleanups(
 fn finish(
     requests: Query<
         (Entity, &super::Captured, Option<&Complete>, Option<&Failed>),
-        (With<Request>, With<Released>, Without<Sent>),
+        (With<Work>, With<Released>, Without<Sent>),
     >,
     ownership: Query<(Option<&ChildOf>, Option<&Root>, Option<&crate::Attempt>)>,
     flights: Query<(&Root, &Flight)>,

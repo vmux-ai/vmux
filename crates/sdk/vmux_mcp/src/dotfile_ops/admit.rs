@@ -12,7 +12,7 @@ use crate::dotfiles::{
     AdoptDotfile, ApplyEnabledDotfiles, DisableDotfilePackage, DiscoverDotfilePackages,
     ImportAvailableDotfiles, LinkDotfilePackage, PlanDotfilePackage, UnlinkDotfilePackage,
 };
-use vmux_tool::storage::{ReadOutcome, ReadRequest, StoreLease};
+use vmux_tool::storage::{ReadOutcome, ReadSpec, StoreLease};
 use vmux_tool::{
     ExternalToolOperation, ToolOperationFailed, ToolOperationFinished, ToolStore,
     ToolStoreOperation, ToolStoreTarget,
@@ -480,7 +480,7 @@ fn begin(
         commands.entity(entity).insert((
             Loading,
             lease,
-            ReadRequest { retain_lease: true },
+            ReadSpec { retain_lease: true },
             OperationState::Running,
         ));
         if let Ok(mut requester) = commands.get_entity(original.requester) {

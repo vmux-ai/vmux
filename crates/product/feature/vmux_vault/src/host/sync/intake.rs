@@ -1,18 +1,17 @@
 use super::super::key::{
-    AcceptedStorage, EcsKeyRequest, KeyAdmission, KeyCanceled, KeyNamespace, KeyOrigin, KeyOutcome,
-    KeyPermissions, KeyPort, KeyPortIo, KeyRequester, StoreKey, StoreRequest, VaultId, VaultKey,
+    AcceptedStorage, EcsKeyCall, KeyAdmission, KeyCanceled, KeyNamespace, KeyOrigin, KeyOutcome,
+    KeyPermissions, KeyPort, KeyPortIo, KeyRequester, StoreKey, StoreKeyPending, VaultId, VaultKey,
     VaultNamespace,
 };
 use super::super::process::{ActiveVaultOperation, RepoClaim, VaultOperationOutcome, VaultWake};
 use super::super::{
-    KeyNamespaceRegistry, ReadyVaultOperation, VaultKeyNamespace, VaultOperationRequest,
+    KeyNamespaceRegistry, ReadyVaultOperation, VaultKeyNamespace, VaultOperationSpec,
     VaultStatusProjection,
 };
 use super::{
-    RecoveryDecrypt, RecoveryDecryptTask, RecoveryStoreKey, RecoveryUnlockMode,
-    RecoveryUnlockRequest, SyncActive, SyncBaseline, SyncCanceling, SyncCheckRepo,
-    SyncCollectBefore, SyncKeyLoan, SyncKeyRequest, SyncManifest, SyncPendingClaim, SyncPhase,
-    SyncRemoteFiles,
+    PendingRecoveryUnlock, RecoveryDecrypt, RecoveryDecryptTask, RecoveryStoreKey,
+    RecoveryUnlockMode, SyncActive, SyncBaseline, SyncCanceling, SyncCheckRepo, SyncCollectBefore,
+    SyncKeyLoan, SyncKeyPending, SyncManifest, SyncPendingClaim, SyncPhase, SyncRemoteFiles,
 };
 use crate::state::{VaultSyncRequest, VaultUnlockRecoveryKeyRequest};
 use crate::storage::VaultRecovery;
@@ -53,7 +52,7 @@ fn admit(
     operations: Query<
         Entity,
         (
-            With<VaultOperationRequest<VaultSyncRequest>>,
+            With<VaultOperationSpec<VaultSyncRequest>>,
             Added<ReadyVaultOperation>,
         ),
     >,
@@ -113,10 +112,7 @@ fn admit(
 
 fn admit_recovery_unlock(
     operations: Query<
-        (
-            Entity,
-            &VaultOperationRequest<VaultUnlockRecoveryKeyRequest>,
-        ),
+        (Entity, &VaultOperationSpec<VaultUnlockRecoveryKeyRequest>),
         Added<ReadyVaultOperation>,
     >,
     namespaces: Query<VaultKeyNamespace, KeyNamespaceRegistry>,
@@ -168,7 +164,7 @@ fn admit_recovery_unlock(
                     store: true,
                 },
                 wake.clone(),
-                RecoveryUnlockRequest(request.0.recovery_key.clone()),
+                PendingRecoveryUnlock(request.0.recovery_key.clone()),
                 RecoveryUnlockMode,
                 SyncPendingClaim,
             ));
@@ -261,7 +257,7 @@ fn claim_repo(
 
 fn submit_recovery_decrypt(
     ops: Query<
-        (Entity, &AcceptedStorage, &RecoveryUnlockRequest, &VaultWake),
+        (Entity, &AcceptedStorage, &PendingRecoveryUnlock, &VaultWake),
         (
             With<RecoveryDecrypt>,
             Without<RecoveryDecryptTask>,
@@ -317,15 +313,15 @@ fn drain_recovery_decrypt(
                         KeyRequester(port.origin),
                         VaultId(manifest.vault_id.clone()),
                         StoreKey(key),
-                        StoreRequest,
-                        EcsKeyRequest,
+                        StoreKeyPending,
+                        EcsKeyCall,
                     ))
                     .id();
                 commands.entity(entity).insert((
                     SyncManifest(manifest),
                     SyncBaseline(BTreeMap::new()),
                     SyncRemoteFiles(remote_files),
-                    SyncKeyRequest(request),
+                    SyncKeyPending(request),
                     RecoveryStoreKey,
                 ));
             }
@@ -341,7 +337,7 @@ fn drain_recovery_decrypt(
 }
 
 fn drain_recovery_store(
-    ops: Query<(Entity, &SyncKeyRequest, &VaultWake, Has<SyncCanceling>), With<RecoveryStoreKey>>,
+    ops: Query<(Entity, &SyncKeyPending, &VaultWake, Has<SyncCanceling>), With<RecoveryStoreKey>>,
     outcomes: Query<&KeyOutcome>,
     mut commands: Commands,
 ) {
@@ -352,7 +348,7 @@ fn drain_recovery_store(
         commands.entity(request.0).despawn();
         commands
             .entity(entity)
-            .remove::<(SyncKeyRequest, RecoveryStoreKey)>();
+            .remove::<(SyncKeyPending, RecoveryStoreKey)>();
         if canceling {
             wake.0.as_ref().unwrap_or(Waker::noop()).wake_by_ref();
             continue;

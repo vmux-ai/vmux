@@ -257,14 +257,7 @@ fn prune(
 }
 
 fn wake(
-    requests: Query<
-        Entity,
-        (
-            With<super::Request>,
-            Without<super::Complete>,
-            Without<Failed>,
-        ),
-    >,
+    requests: Query<Entity, (With<super::Spec>, Without<super::Complete>, Without<Failed>)>,
     io: Query<(&Root, &OperationState), With<Io>>,
     observations: Query<&Observation>,
     facts: crate::process_observation::Facts,
@@ -287,13 +280,7 @@ fn wake(
 }
 
 fn release(
-    requests: Query<
-        Entity,
-        (
-            With<super::Request>,
-            Or<(With<Failed>, With<super::Complete>)>,
-        ),
-    >,
+    requests: Query<Entity, (With<super::Spec>, Or<(With<Failed>, With<super::Complete>)>)>,
     flights: Query<(&Root, &Flight)>,
     observations: Query<&Observation>,
     facts: crate::process_observation::Facts,

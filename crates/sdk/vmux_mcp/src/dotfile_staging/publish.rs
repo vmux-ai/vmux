@@ -7,7 +7,7 @@ use super::{
     Failure, ObservingStaged, Package, Receipt, Saving, Stage, StagedPath, Staging,
 };
 use vmux_tool::io::{FileIdentity, MovePath, MovePathOutcome, ObservePath, ObservePathOutcome};
-use vmux_tool::storage::{ManifestOnly, ManifestReceipt, WriteOutcome, WriteRequest};
+use vmux_tool::storage::{ManifestOnly, ManifestReceipt, WriteOutcome, WriteSpec};
 
 pub(super) struct PublishPlugin;
 
@@ -254,7 +254,7 @@ fn save(
         commands.entity(entity).insert((
             Saving,
             ManifestOnly,
-            WriteRequest {
+            WriteSpec {
                 manifest,
                 retain_lease: true,
             },

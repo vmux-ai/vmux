@@ -4,8 +4,8 @@ use vmux_ecs::OperationState;
 use vmux_ecs::cli::CliOutcome;
 
 use super::{
-    Reported, Stage, StatusCancelled, StatusDiscovery, StatusPlan, StatusSnapshot, StatusSource,
-    ToolStatusRequest,
+    PendingToolStatus, Reported, Stage, StatusCancelled, StatusDiscovery, StatusPlan,
+    StatusSnapshot, StatusSource,
 };
 use crate::dotfiles::{
     DiscoverDotfilePackages, DiscoveredDotfilePackages, DotfilePlan, PlanDotfilePackage,
@@ -36,14 +36,14 @@ fn execute(
             Option<&StoreLease>,
             Has<StatusCancelled>,
         ),
-        With<ToolStatusRequest>,
+        With<PendingToolStatus>,
     >,
     mut commands: Commands,
 ) {
     for (entity, store, source, loaded, lease, cancelled) in &requests {
         commands
             .entity(entity)
-            .remove::<(ToolStatusRequest, ReadOutcome)>();
+            .remove::<(PendingToolStatus, ReadOutcome)>();
         let manifest = match &loaded.0 {
             Ok(manifest) => manifest,
             Err(error) => {

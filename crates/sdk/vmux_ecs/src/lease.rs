@@ -14,7 +14,7 @@ pub struct LeasePlugin<K: Clone + Eq + Hash + Send + Sync + 'static>(PhantomData
 impl<K: Clone + Eq + Hash + Send + Sync + 'static> Plugin for LeasePlugin<K> {
     fn build(&self, app: &mut App) {
         let set = LeaseSet::of::<K>();
-        app.add_plugins(CascadeRemovePlugin::<LeaseRequest<K>, LeaseTicket<K>>::default())
+        app.add_plugins(CascadeRemovePlugin::<PendingLease<K>, LeaseTicket<K>>::default())
             .init_resource::<LeaseClock<K>>()
             .add_observer(stamp::<K>)
             .add_observer(release::<K>)
@@ -65,12 +65,12 @@ impl LeaseMode {
 }
 
 #[derive(Component, Clone, Debug, PartialEq, Eq)]
-pub struct LeaseRequest<K: Send + Sync + 'static> {
+pub struct PendingLease<K: Send + Sync + 'static> {
     pub key: K,
     pub mode: LeaseMode,
 }
 
-impl<K: Send + Sync + 'static> LeaseRequest<K> {
+impl<K: Send + Sync + 'static> PendingLease<K> {
     pub const fn new(key: K, mode: LeaseMode) -> Self {
         Self { key, mode }
     }
@@ -127,7 +127,7 @@ impl<K: Send + Sync + 'static> LeaseTicket<K> {
 }
 
 fn stamp<K: Send + Sync + 'static>(
-    trigger: On<Insert<LeaseRequest<K>>>,
+    trigger: On<Insert<PendingLease<K>>>,
     mut clock: ResMut<LeaseClock<K>>,
     mut commands: Commands,
 ) {
@@ -141,7 +141,7 @@ fn stamp<K: Send + Sync + 'static>(
 fn release<K: Clone + Eq + Hash + Send + Sync + 'static>(
     trigger: On<Remove<LeaseGranted<K>>>,
     granted: Query<(Entity, &LeaseGranted<K>)>,
-    waiting: Query<(Entity, &LeaseRequest<K>, Option<&LeaseTicket<K>>), Without<LeaseGranted<K>>>,
+    waiting: Query<(Entity, &PendingLease<K>, Option<&LeaseTicket<K>>), Without<LeaseGranted<K>>>,
     mut clock: ResMut<LeaseClock<K>>,
     mut commands: Commands,
 ) {
@@ -182,7 +182,7 @@ fn release<K: Clone + Eq + Hash + Send + Sync + 'static>(
     for (entity, mode) in LeaseMode::select_grants(has_exclusive, shared_count, &mut queue) {
         commands
             .entity(entity)
-            .try_remove::<(LeaseRequest<K>, LeaseTicket<K>)>()
+            .try_remove::<(PendingLease<K>, LeaseTicket<K>)>()
             .try_insert(LeaseGranted {
                 key: key.clone(),
                 mode,
@@ -193,7 +193,7 @@ fn release<K: Clone + Eq + Hash + Send + Sync + 'static>(
 fn arbitrate<K: Clone + Eq + Hash + Send + Sync + 'static>(
     granted: Query<&LeaseGranted<K>>,
     waiting: Populated<
-        (Entity, &LeaseRequest<K>, Option<&LeaseTicket<K>>),
+        (Entity, &PendingLease<K>, Option<&LeaseTicket<K>>),
         Without<LeaseGranted<K>>,
     >,
     mut clock: ResMut<LeaseClock<K>>,
@@ -230,7 +230,7 @@ fn arbitrate<K: Clone + Eq + Hash + Send + Sync + 'static>(
         for (entity, mode) in LeaseMode::select_grants(has_exclusive, shared_count, &mut queue) {
             commands
                 .entity(entity)
-                .try_remove::<(LeaseRequest<K>, LeaseTicket<K>)>()
+                .try_remove::<(PendingLease<K>, LeaseTicket<K>)>()
                 .try_insert(LeaseGranted {
                     key: key.clone(),
                     mode,
@@ -253,19 +253,19 @@ mod tests {
 
         let reader_a = app
             .world_mut()
-            .spawn(LeaseRequest::shared(ResourceKey("doc")))
+            .spawn(PendingLease::shared(ResourceKey("doc")))
             .id();
         let reader_b = app
             .world_mut()
-            .spawn(LeaseRequest::shared(ResourceKey("doc")))
+            .spawn(PendingLease::shared(ResourceKey("doc")))
             .id();
         let writer = app
             .world_mut()
-            .spawn(LeaseRequest::exclusive(ResourceKey("doc")))
+            .spawn(PendingLease::exclusive(ResourceKey("doc")))
             .id();
         let late_reader = app
             .world_mut()
-            .spawn(LeaseRequest::shared(ResourceKey("doc")))
+            .spawn(PendingLease::shared(ResourceKey("doc")))
             .id();
 
         app.update();
@@ -342,19 +342,19 @@ mod tests {
 
         let alpha = app
             .world_mut()
-            .spawn(LeaseRequest::exclusive(ResourceKey("alpha")))
+            .spawn(PendingLease::exclusive(ResourceKey("alpha")))
             .id();
         let beta = app
             .world_mut()
-            .spawn(LeaseRequest::exclusive(ResourceKey("beta")))
+            .spawn(PendingLease::exclusive(ResourceKey("beta")))
             .id();
         let withdrawn = app
             .world_mut()
-            .spawn(LeaseRequest::exclusive(ResourceKey("alpha")))
+            .spawn(PendingLease::exclusive(ResourceKey("alpha")))
             .id();
         let next_alpha = app
             .world_mut()
-            .spawn(LeaseRequest::exclusive(ResourceKey("alpha")))
+            .spawn(PendingLease::exclusive(ResourceKey("alpha")))
             .id();
 
         app.update();
@@ -378,7 +378,7 @@ mod tests {
 
         app.world_mut()
             .entity_mut(withdrawn)
-            .remove::<LeaseRequest<ResourceKey>>();
+            .remove::<PendingLease<ResourceKey>>();
         assert!(
             app.world()
                 .get::<LeaseTicket<ResourceKey>>(withdrawn)

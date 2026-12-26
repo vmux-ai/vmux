@@ -70,7 +70,7 @@ pub(crate) struct Requested {
 
 #[derive(Component)]
 #[require(Phase)]
-pub(super) struct Request {
+pub(super) struct PendingReset {
     pub(super) context: Entity,
     pub(super) attempt: u64,
 }
@@ -227,12 +227,12 @@ struct Lifetimes<'w, 's> {
     observations: Query<'w, 's, &'static Observation>,
 }
 
-fn accept(event: On<Requested>, existing: Query<(), With<Request>>, mut commands: Commands) {
+fn accept(event: On<Requested>, existing: Query<(), With<PendingReset>>, mut commands: Commands) {
     if existing.contains(event.entity) {
         return;
     }
     commands.entity(event.entity).insert((
-        Request {
+        PendingReset {
             context: event.context,
             attempt: event.attempt,
         },
@@ -241,7 +241,7 @@ fn accept(event: On<Requested>, existing: Query<(), With<Request>>, mut commands
 }
 
 fn initialize(
-    incoming: Query<(Entity, &Request, &Phase), (Without<Cwd>, Without<Failed>)>,
+    incoming: Query<(Entity, &PendingReset, &Phase), (Without<Cwd>, Without<Failed>)>,
     contexts: Query<&Settings>,
     mut commands: Commands,
 ) {
@@ -283,7 +283,7 @@ fn initialize(
 }
 
 fn cancel(
-    requests: Query<(Entity, &Request, Option<&ChildOf>)>,
+    requests: Query<(Entity, &PendingReset, Option<&ChildOf>)>,
     owners: Query<(&Attempt, &ChildOf)>,
     states: Query<&OperationState>,
     io: Query<(Entity, &Owner), With<Io>>,
@@ -312,7 +312,7 @@ fn cancel(
 }
 
 fn wake(
-    mut requests: Query<(Entity, &Request, &mut Phase), (Without<Failed>, Without<Complete>)>,
+    mut requests: Query<(Entity, &PendingReset, &mut Phase), (Without<Failed>, Without<Complete>)>,
     pending: Query<(&Owner, &OperationState), With<Io>>,
     observations: Query<&Observation>,
     facts: process_observation::Facts,
@@ -341,7 +341,7 @@ fn wake(
 
 fn finish(
     requests: Query<
-        (Entity, &Request, Option<&ChildOf>, Option<&Failed>),
+        (Entity, &PendingReset, Option<&ChildOf>, Option<&Failed>),
         Or<(With<Failed>, With<Complete>)>,
     >,
     lifetimes: Lifetimes,
@@ -392,7 +392,7 @@ fn finish(
             attempt: request.attempt,
             result,
         });
-        commands.entity(entity).remove::<Request>();
+        commands.entity(entity).remove::<PendingReset>();
         wake.0.wake_by_ref();
     }
 }
@@ -506,7 +506,7 @@ mod tests {
                     Instant::now() < deadline,
                     "layout reset did not finish: phase {:?}, request {}, failed {}, step state {:?}",
                     self.app.world().get::<Phase>(self.step),
-                    self.app.world().get::<Request>(self.step).is_some(),
+                    self.app.world().get::<PendingReset>(self.step).is_some(),
                     self.app.world().get::<Failed>(self.step).is_some(),
                     self.app.world().get::<OperationState>(self.step)
                 );

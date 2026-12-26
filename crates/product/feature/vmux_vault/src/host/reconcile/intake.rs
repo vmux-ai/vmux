@@ -1,13 +1,13 @@
 use super::super::key::KeyCanceled;
 use super::super::process::VaultWake;
 use super::{
-    AutomaticMerge, AwaitingChildren, BaselineFile, CapturedLocal, FieldRoot, JsonMergeRequest,
-    KeepLocalEntry, LocalTextMergeRequest, MergingReconcileSession, OpaqueConflict, ParentField,
-    ProposedMutation, ReconcileApplying, ReconcileCanceling, ReconcileDone, ReconcileEntry,
-    ReconcileInputs, ReconcileMerging, ReconcilePhase, ReconcileSession, ReconcileSpawning,
-    ReconcileValidating, ReconcileVerifying, RelativePath, RemoteFile, RequireValidRon,
-    ResolvedRon, RonField, RonFieldKey, RonMergeRequest, TomlMergeRequest, UnclassifiedEntry,
-    UnionTextMergeRequest,
+    AutomaticMerge, AwaitingChildren, BaselineFile, CapturedLocal, FieldRoot, KeepLocalEntry,
+    MergingReconcileSession, OpaqueConflict, ParentField, PendingJsonMerge, PendingLocalTextMerge,
+    PendingRonMerge, PendingTomlMerge, PendingUnionTextMerge, ProposedMutation, ReconcileApplying,
+    ReconcileCanceling, ReconcileDone, ReconcileEntry, ReconcileInputs, ReconcileMerging,
+    ReconcilePhase, ReconcileSession, ReconcileSpawning, ReconcileValidating, ReconcileVerifying,
+    RelativePath, RemoteFile, RequireValidRon, ResolvedRon, RonField, RonFieldKey,
+    UnclassifiedEntry,
 };
 use crate::storage::{EntryKind, LocalEntry, RonMap};
 use bevy_app::prelude::*;
@@ -159,16 +159,16 @@ fn classify_entries(
                         .to_ascii_lowercase();
                     match extension.as_str() {
                         "md" | "markdown" if utf8 => {
-                            commands.entity(entity).insert(UnionTextMergeRequest);
+                            commands.entity(entity).insert(PendingUnionTextMerge);
                         }
                         "ron" if utf8 => {
-                            commands.entity(entity).insert(RonMergeRequest);
+                            commands.entity(entity).insert(PendingRonMerge);
                         }
                         "toml" => {
-                            commands.entity(entity).insert(TomlMergeRequest);
+                            commands.entity(entity).insert(PendingTomlMerge);
                         }
                         "json" => {
-                            commands.entity(entity).insert(JsonMergeRequest);
+                            commands.entity(entity).insert(PendingJsonMerge);
                         }
                         _ => {
                             commands.entity(entity).insert(OpaqueConflict);
@@ -199,7 +199,7 @@ fn start_ron_merge(
             &CapturedLocal,
             &RemoteFile,
         ),
-        (With<ReconcileEntry>, With<RonMergeRequest>),
+        (With<ReconcileEntry>, With<PendingRonMerge>),
     >,
     sessions: Query<&VaultWake, MergingReconcileSession>,
     mut commands: Commands,
@@ -208,7 +208,7 @@ fn start_ron_merge(
         let Ok(wake) = sessions.get(target.entity()) else {
             continue;
         };
-        commands.entity(entry).remove::<RonMergeRequest>();
+        commands.entity(entry).remove::<PendingRonMerge>();
         let (Some(local_entry), Some(remote_entry)) = (&local.0, &remote.0) else {
             commands.entity(entry).insert(OpaqueConflict);
             wake.0.as_ref().unwrap_or(Waker::noop()).wake_by_ref();
@@ -245,7 +245,7 @@ fn start_ron_merge(
             _ => {
                 commands
                     .entity(entry)
-                    .insert((LocalTextMergeRequest, RequireValidRon));
+                    .insert((PendingLocalTextMerge, RequireValidRon));
             }
         }
         wake.0.as_ref().unwrap_or(Waker::noop()).wake_by_ref();
@@ -397,7 +397,7 @@ fn finish_ron_merge(
             None => {
                 commands
                     .entity(target.entity())
-                    .insert((LocalTextMergeRequest, RequireValidRon));
+                    .insert((PendingLocalTextMerge, RequireValidRon));
             }
         }
         if let Ok(wake) = sessions.get(session_target.entity()) {

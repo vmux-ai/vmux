@@ -1,10 +1,10 @@
 use super::super::process::VaultWake;
 use super::{
     AutomaticMerge, BaselineFile, CapturedLocal, ConflictCopyEntry, ConflictLabel, HostnameTask,
-    LocalTextMergeRequest, MergeProgress, MergingReconcileSession, OpaqueConflict,
-    ProposedMutation, ReconcileCanceling, ReconcileDone, ReconcileEntry, ReconcileMerging,
-    ReconcilePhase, ReconcileSession, RelativePath, RemoteFile, RequireValidRon, TextMergeTask,
-    UnionTextMergeRequest,
+    MergeProgress, MergingReconcileSession, OpaqueConflict, PendingLocalTextMerge,
+    PendingUnionTextMerge, ProposedMutation, ReconcileCanceling, ReconcileDone, ReconcileEntry,
+    ReconcileMerging, ReconcilePhase, ReconcileSession, RelativePath, RemoteFile, RequireValidRon,
+    TextMergeTask,
 };
 use crate::platform::{Platform, VaultPlatform};
 use crate::storage::{EntryKind, LocalEntry, SnapshotPath, VaultTextMerge};
@@ -42,11 +42,11 @@ fn submit_text_merge(
             &BaselineFile,
             &CapturedLocal,
             &RemoteFile,
-            Has<UnionTextMergeRequest>,
+            Has<PendingUnionTextMerge>,
         ),
         (
             With<ReconcileEntry>,
-            Or<(With<UnionTextMergeRequest>, With<LocalTextMergeRequest>)>,
+            Or<(With<PendingUnionTextMerge>, With<PendingLocalTextMerge>)>,
         ),
     >,
     sessions: Query<&VaultWake, MergingReconcileSession>,
@@ -59,7 +59,7 @@ fn submit_text_merge(
         };
         commands
             .entity(entity)
-            .remove::<(UnionTextMergeRequest, LocalTextMergeRequest)>();
+            .remove::<(PendingUnionTextMerge, PendingLocalTextMerge)>();
         let (Some(local_entry), Some(remote_entry)) = (&local.0, &remote.0) else {
             commands.entity(entity).insert(OpaqueConflict);
             continue;

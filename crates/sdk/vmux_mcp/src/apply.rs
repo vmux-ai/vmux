@@ -7,8 +7,8 @@ use vmux_tool::observation::PackageProvider;
 use vmux_tool::state::{ToolApplyRequest, ToolInstallRequest, ToolItem, ToolStatus, ToolsSnapshot};
 use vmux_tool::tool_inventory::Registry;
 use vmux_tool::{
-    ExternalToolOperation, ToolOperationFailed, ToolOperationFinished, ToolOperationRequest,
-    ToolOperationRouteSet, ToolOperationSucceeded, ToolProviderId, ToolProviderTarget, ToolStore,
+    ExternalToolOperation, ToolOperationFailed, ToolOperationFinished, ToolOperationRouteSet,
+    ToolOperationSpec, ToolOperationSucceeded, ToolProviderId, ToolProviderTarget, ToolStore,
     ToolStoreOperation, ToolStoreTarget, ToolTaskSet,
 };
 
@@ -63,7 +63,7 @@ fn route(
             Has<OperationRetained>,
         ),
         (
-            With<ToolOperationRequest<ToolApplyRequest>>,
+            With<ToolOperationSpec<ToolApplyRequest>>,
             Without<Apply>,
             Without<ToolOperationFinished>,
         ),
@@ -120,7 +120,7 @@ fn route(
                     Order(order),
                     ChildOf(entity),
                     OperationRetained,
-                    ToolOperationRequest(ToolInstallRequest {
+                    ToolOperationSpec(ToolInstallRequest {
                         provider: item.provider.clone(),
                         id: item.id.clone(),
                     }),
@@ -181,7 +181,7 @@ fn next(
             Entity,
             &ChildOf,
             &Order,
-            &ToolOperationRequest<ToolInstallRequest>,
+            &ToolOperationSpec<ToolInstallRequest>,
             Has<Started>,
             Has<Counted>,
         ),
@@ -428,7 +428,7 @@ mod tests {
 
     fn observe(
         trigger: On<Add<ToolStoreTarget>>,
-        requests: Query<&ToolOperationRequest<ToolInstallRequest>>,
+        requests: Query<&ToolOperationSpec<ToolInstallRequest>>,
         mut effects: ResMut<Effects>,
     ) {
         if let Ok(request) = requests.get(trigger.event_target()) {
@@ -442,7 +442,7 @@ mod tests {
         installs: Query<
             (
                 Entity,
-                &ToolOperationRequest<ToolInstallRequest>,
+                &ToolOperationSpec<ToolInstallRequest>,
                 &OperationState,
             ),
             (With<ToolStoreTarget>, Without<ToolOperationFinished>),
@@ -566,7 +566,7 @@ mod tests {
                 .spawn((
                     OperationBundle::named("test.tools.apply"),
                     ToolStoreTarget::new(store),
-                    ToolOperationRequest(ToolApplyRequest { provider: npm }),
+                    ToolOperationSpec(ToolApplyRequest { provider: npm }),
                 ))
                 .id();
             Self {

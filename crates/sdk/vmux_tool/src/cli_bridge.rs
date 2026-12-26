@@ -16,7 +16,7 @@ pub use vmux_ecs::cli::CliToolSet;
 pub struct CliEnvAnchor(pub Option<String>);
 
 #[derive(Component, Clone, Debug)]
-pub struct CliToolRequest {
+pub struct CliToolCall {
     pub invocation: Entity,
     pub command: String,
     pub json: bool,
@@ -103,7 +103,7 @@ impl CliResponder<'_, '_> {
         arguments: Value,
     ) -> Entity {
         let mut request = self.commands.spawn((
-            CliToolRequest {
+            CliToolCall {
                 invocation,
                 command: command.to_string(),
                 json,

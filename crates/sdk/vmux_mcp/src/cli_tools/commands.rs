@@ -4,8 +4,8 @@ use vmux_ecs::OperationState;
 use vmux_ecs::cli::CliOutcome;
 
 use super::{
-    DotfileAdoptRequest, DotfileImportRequest, DotfileUnlinkRequest, HomebrewImportRequest,
-    NpmImportRequest, Stage, ToolApplyRequest, WaitingAdoption, WaitingAvailable, WaitingBrewfile,
+    PendingDotfileAdopt, PendingDotfileImport, PendingDotfileUnlink, PendingHomebrewImport,
+    PendingNpmImport, PendingToolApply, Stage, WaitingAdoption, WaitingAvailable, WaitingBrewfile,
     WaitingDotfiles, WaitingNpm, WaitingPhysical,
 };
 use crate::dotfiles::{
@@ -13,7 +13,7 @@ use crate::dotfiles::{
     DisableDotfilePackage, DisabledDotfilePackage, ImportAvailableDotfiles, ImportDotfiles,
     ImportedAvailableDotfiles, ImportedDotfiles,
 };
-use vmux_tool::storage::ReadRequest;
+use vmux_tool::storage::ReadSpec;
 use vmux_tool::{
     ImportBrewfile, ImportNpmManifest, ImportedBrewfile, ImportedNpmManifest, ToolOperationFailed,
     ToolStore, ToolStoreTarget,
@@ -44,16 +44,16 @@ impl Plugin for CommandCliPlugin {
     }
 }
 
-fn execute_apply(trigger: On<Add<ToolApplyRequest>>, mut commands: Commands) {
+fn execute_apply(trigger: On<Add<PendingToolApply>>, mut commands: Commands) {
     commands
         .entity(trigger.event_target())
-        .try_remove::<ToolApplyRequest>()
+        .try_remove::<PendingToolApply>()
         .try_insert((WaitingDotfiles, ApplyEnabledDotfiles));
 }
 
 fn execute_homebrew_import(
-    trigger: On<Add<HomebrewImportRequest>>,
-    requests: Query<(&HomebrewImportRequest, &ToolStore)>,
+    trigger: On<Add<PendingHomebrewImport>>,
+    requests: Query<(&PendingHomebrewImport, &ToolStore)>,
     mut commands: Commands,
 ) {
     let entity = trigger.event_target();
@@ -63,7 +63,7 @@ fn execute_homebrew_import(
     let store = commands.spawn((store.clone(), ChildOf(entity))).id();
     commands
         .entity(entity)
-        .try_remove::<HomebrewImportRequest>()
+        .try_remove::<PendingHomebrewImport>()
         .try_insert((
             WaitingBrewfile,
             ImportBrewfile::new(request.0.clone()),
@@ -72,8 +72,8 @@ fn execute_homebrew_import(
 }
 
 fn execute_npm_import(
-    trigger: On<Add<NpmImportRequest>>,
-    requests: Query<(&NpmImportRequest, &ToolStore)>,
+    trigger: On<Add<PendingNpmImport>>,
+    requests: Query<(&PendingNpmImport, &ToolStore)>,
     mut commands: Commands,
 ) {
     let entity = trigger.event_target();
@@ -83,7 +83,7 @@ fn execute_npm_import(
     let store = commands.spawn((store.clone(), ChildOf(entity))).id();
     commands
         .entity(entity)
-        .try_remove::<NpmImportRequest>()
+        .try_remove::<PendingNpmImport>()
         .try_insert((
             WaitingNpm,
             ImportNpmManifest::new(request.0.clone()),
@@ -102,9 +102,9 @@ fn complete_imports(
         ),
         (
             Or<(With<WaitingNpm>, With<WaitingBrewfile>)>,
-            Without<ReadRequest>,
-            Without<vmux_tool::storage::WriteRequest>,
-            Without<vmux_tool::storage::FileReadRequest>,
+            Without<ReadSpec>,
+            Without<vmux_tool::storage::WriteSpec>,
+            Without<vmux_tool::storage::PendingFileRead>,
         ),
     >,
     mut commands: Commands,
@@ -136,8 +136,8 @@ fn complete_imports(
 }
 
 fn execute_dotfile_import(
-    trigger: On<Add<DotfileImportRequest>>,
-    requests: Query<&DotfileImportRequest>,
+    trigger: On<Add<PendingDotfileImport>>,
+    requests: Query<&PendingDotfileImport>,
     mut commands: Commands,
 ) {
     let entity = trigger.event_target();
@@ -147,13 +147,13 @@ fn execute_dotfile_import(
     let Some(path) = &request.0 else {
         commands
             .entity(entity)
-            .try_remove::<DotfileImportRequest>()
+            .try_remove::<PendingDotfileImport>()
             .try_insert((WaitingAvailable, ImportAvailableDotfiles));
         return;
     };
     commands
         .entity(entity)
-        .try_remove::<DotfileImportRequest>()
+        .try_remove::<PendingDotfileImport>()
         .try_insert((WaitingPhysical, ImportDotfiles::new(path.clone())));
 }
 
@@ -195,8 +195,8 @@ fn complete_physical(
 }
 
 fn execute_adopt(
-    trigger: On<Add<DotfileAdoptRequest>>,
-    requests: Query<&DotfileAdoptRequest>,
+    trigger: On<Add<PendingDotfileAdopt>>,
+    requests: Query<&PendingDotfileAdopt>,
     mut commands: Commands,
 ) {
     let entity = trigger.event_target();
@@ -205,7 +205,7 @@ fn execute_adopt(
     };
     commands
         .entity(entity)
-        .try_remove::<DotfileAdoptRequest>()
+        .try_remove::<PendingDotfileAdopt>()
         .try_insert((
             WaitingAdoption,
             AdoptDotfile::new(request.path.clone(), request.package.clone()),
@@ -250,8 +250,8 @@ fn complete_adoption(
 }
 
 fn execute_unlink(
-    trigger: On<Add<DotfileUnlinkRequest>>,
-    requests: Query<&DotfileUnlinkRequest>,
+    trigger: On<Add<PendingDotfileUnlink>>,
+    requests: Query<&PendingDotfileUnlink>,
     mut commands: Commands,
 ) {
     let entity = trigger.event_target();
@@ -260,7 +260,7 @@ fn execute_unlink(
     };
     commands
         .entity(entity)
-        .try_remove::<DotfileUnlinkRequest>()
+        .try_remove::<PendingDotfileUnlink>()
         .try_insert((
             WaitingDotfiles,
             DisableDotfilePackage::new(request.0.clone()),

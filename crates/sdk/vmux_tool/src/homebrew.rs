@@ -8,7 +8,7 @@ use vmux_ecs::OperationState;
 
 use crate::manifest::{ToolStore, ToolsManifest};
 use crate::{
-    ToolOperationFailed, ToolOperationFinished, ToolOperationRequest, ToolOperationRouteSet,
+    ToolOperationFailed, ToolOperationFinished, ToolOperationRouteSet, ToolOperationSpec,
     ToolOperationSucceeded, ToolProviderBinding, ToolProviderId, ToolProviderTarget,
     ToolStoreOperation, ToolStoreTarget, ToolTaskSet,
 };
@@ -52,7 +52,7 @@ fn route(
     requests: Query<
         (
             Entity,
-            &ToolOperationRequest<ToolImportRequest>,
+            &ToolOperationSpec<ToolImportRequest>,
             &ToolProviderTarget,
         ),
         Added<ToolStoreTarget>,
@@ -152,7 +152,7 @@ fn import(
             Importing,
             store.clone(),
             vmux_ecs::OperationRetained,
-            crate::storage::ReadRequest { retain_lease: true },
+            crate::storage::ReadSpec { retain_lease: true },
         ));
     }
 }
@@ -194,7 +194,7 @@ fn read(
         };
         commands
             .entity(entity)
-            .insert((manifest, crate::storage::FileReadRequest(path)));
+            .insert((manifest, crate::storage::PendingFileRead(path)));
     }
 }
 
@@ -238,7 +238,7 @@ fn commit(
         commands.entity(entity).insert((
             BrewPlan { formulae, casks },
             crate::storage::BrewfileTemplate(source.clone()),
-            crate::storage::WriteRequest {
+            crate::storage::WriteSpec {
                 manifest: manifest.clone(),
                 retain_lease: true,
             },
@@ -287,9 +287,9 @@ fn drain(
         (
             With<Importing>,
             With<ToolOperationFinished>,
-            Without<crate::storage::ReadRequest>,
-            Without<crate::storage::WriteRequest>,
-            Without<crate::storage::FileReadRequest>,
+            Without<crate::storage::ReadSpec>,
+            Without<crate::storage::WriteSpec>,
+            Without<crate::storage::PendingFileRead>,
         ),
     >,
     mut commands: Commands,

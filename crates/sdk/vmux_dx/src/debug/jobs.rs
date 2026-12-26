@@ -153,12 +153,12 @@ impl Drop for CleanupData {
 }
 
 #[derive(Component)]
-pub struct ReapRequest {
+pub struct PendingReap {
     pub(super) data: Arc<Mutex<Option<CleanupData>>>,
     flight: Arc<AtomicBool>,
 }
 
-impl ReapRequest {
+impl PendingReap {
     pub fn new(data: CleanupData) -> Self {
         Self {
             flight: data.retained.route.flight.clone(),
@@ -167,7 +167,7 @@ impl ReapRequest {
     }
 }
 
-impl Drop for ReapRequest {
+impl Drop for PendingReap {
     fn drop(&mut self) {
         let data = self
             .data

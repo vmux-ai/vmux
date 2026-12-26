@@ -7,7 +7,7 @@ use vmux_ecs::cli::CliOutcome;
 
 use super::{
     BranchName, CleanDisposition, DirtyState, HeadCommit, ManagedWorktree, MergeStatus,
-    WorktreeCleanPlanned, WorktreeCleanRequest, WorktreeDiscovered, WorktreeListRequest,
+    WorktreeCleanPlanned, WorktreeCleanSpec, WorktreeDiscovered, WorktreeListSpec,
     WorktreeLockState, WorktreePath, WorktreeSet,
 };
 use crate::Result;
@@ -213,7 +213,7 @@ fn discover_list(
     requests: Query<
         '_,
         '_,
-        (Entity, &'static WorktreeListRequest),
+        (Entity, &'static WorktreeListSpec),
         (Without<WorktreeDiscovered>, Without<CliOutcome>),
     >,
     mut commands: Commands,
@@ -249,7 +249,7 @@ fn discover_clean(
     requests: Query<
         '_,
         '_,
-        (Entity, &'static WorktreeCleanRequest),
+        (Entity, &'static WorktreeCleanSpec),
         (Without<WorktreeDiscovered>, Without<CliOutcome>),
     >,
     mut commands: Commands,
@@ -287,7 +287,7 @@ fn plan_clean(
         '_,
         Entity,
         (
-            With<WorktreeCleanRequest>,
+            With<WorktreeCleanSpec>,
             With<WorktreeDiscovered>,
             Without<WorktreeCleanPlanned>,
             Without<CliOutcome>,

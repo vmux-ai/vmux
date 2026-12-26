@@ -419,7 +419,7 @@ fn plan_setup(
                     owner: entity,
                     name: "Prepare signing identity",
                     passthrough: false,
-                    request: debug::IdentityRequest { print: false },
+                    request: debug::ResolveIdentity { print: false },
                 });
             }
             if config

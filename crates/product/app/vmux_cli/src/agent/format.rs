@@ -1,9 +1,7 @@
 use bevy_app::{App, Plugin, Update};
 use bevy_ecs::prelude::*;
 use serde_json::{Value, json};
-use vmux_tool::{
-    CliRenderedOutput, CliToolCompleted, CliToolRequest, CliToolSet, CompletedCliTool,
-};
+use vmux_tool::{CliRenderedOutput, CliToolCall, CliToolCompleted, CliToolSet, CompletedCliTool};
 
 pub(super) struct FormatPlugin;
 
@@ -17,7 +15,7 @@ impl Plugin for FormatPlugin {
 }
 
 fn image(
-    requests: Query<(Entity, &CliToolRequest, &CliToolCompleted), CompletedCliTool>,
+    requests: Query<(Entity, &CliToolCall, &CliToolCompleted), CompletedCliTool>,
     mut commands: Commands,
 ) {
     for (entity, request, completed) in &requests {
@@ -49,7 +47,7 @@ fn image(
 }
 
 fn command_ok(
-    requests: Query<(Entity, &CliToolRequest, &CliToolCompleted), CompletedCliTool>,
+    requests: Query<(Entity, &CliToolCall, &CliToolCompleted), CompletedCliTool>,
     mut commands: Commands,
 ) {
     for (entity, request, completed) in &requests {
@@ -68,7 +66,7 @@ fn command_ok(
 }
 
 fn plain(
-    requests: Query<(Entity, &CliToolRequest, &CliToolCompleted), CompletedCliTool>,
+    requests: Query<(Entity, &CliToolCall, &CliToolCompleted), CompletedCliTool>,
     mut commands: Commands,
 ) {
     for (entity, request, completed) in &requests {
@@ -101,7 +99,7 @@ mod tests {
         let entity = app
             .world_mut()
             .spawn((
-                CliToolRequest {
+                CliToolCall {
                     invocation: Entity::PLACEHOLDER,
                     command: "agent.sample".into(),
                     json,

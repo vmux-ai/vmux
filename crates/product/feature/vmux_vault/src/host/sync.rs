@@ -74,7 +74,7 @@ pub(super) struct SyncActive;
 pub(super) struct SyncPendingClaim;
 
 #[derive(Component)]
-pub(super) struct RecoveryUnlockRequest(pub(super) String);
+pub(super) struct PendingRecoveryUnlock(pub(super) String);
 
 #[derive(Component)]
 struct RecoveryUnlockMode;
@@ -217,7 +217,7 @@ struct SyncBranch(String);
 pub(super) struct SyncRemoteBranch(pub(super) String);
 
 #[derive(Component)]
-struct SyncKeyRequest(Entity);
+struct SyncKeyPending(Entity);
 
 #[derive(Component)]
 struct SyncKeyError(String);

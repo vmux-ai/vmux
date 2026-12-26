@@ -120,7 +120,7 @@ pub struct ToolOperationCancelSet;
 struct ToolOperationRouteFlush;
 
 #[derive(Component, Clone)]
-pub struct ToolOperationRequest<R: Send + Sync + 'static>(pub R);
+pub struct ToolOperationSpec<R: Send + Sync + 'static>(pub R);
 
 #[derive(Component, Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct ExternalToolOperation;
@@ -197,9 +197,9 @@ fn cancel(
 }
 
 fn accept<R: Clone + Send + Sync + 'static>(
-    trigger: On<Add<ToolOperationRequest<R>>>,
+    trigger: On<Add<ToolOperationSpec<R>>>,
     requests: Query<(
-        &ToolOperationRequest<R>,
+        &ToolOperationSpec<R>,
         Option<&ToolStoreTarget>,
         Option<&OperationState>,
     )>,
@@ -332,7 +332,7 @@ fn route_external_operation<R: Clone + Send + Sync + 'static>(
         (Entity, Option<&OperationState>),
         (
             Added<ToolStoreTarget>,
-            With<ToolOperationRequest<R>>,
+            With<ToolOperationSpec<R>>,
             Without<ToolStoreOperation>,
         ),
     >,

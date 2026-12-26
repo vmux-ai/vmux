@@ -3,9 +3,9 @@ use super::Complete;
 use super::Failed;
 use super::Io;
 use super::Owner;
-use super::Request;
 use super::Root;
 use super::Sequence;
+use super::Work;
 use super::requests::Snapshot;
 use super::requests::SnapshotPhase;
 use super::state::BinarySlot;
@@ -125,7 +125,7 @@ pub struct Facts<'w, 's> {
         ),
     >,
     states: Query<'w, 's, (&'static OperationState, &'static ChildOf), With<Io>>,
-    pub(super) requests: Query<'w, 's, ScopeRequestRow, With<Request>>,
+    pub(super) requests: Query<'w, 's, ScopeRequestRow, With<Work>>,
     roots: Query<'w, 's, &'static OperationState, Without<Io>>,
 }
 

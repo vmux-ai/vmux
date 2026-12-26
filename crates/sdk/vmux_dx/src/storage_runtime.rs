@@ -100,14 +100,14 @@ pub(crate) enum Stage {
 }
 
 #[derive(Component, Clone)]
-pub(crate) struct Request {
+pub(crate) struct Spec {
     pub(super) kind: RequestKind,
     pub(super) profile: Option<String>,
     pub(super) apply: bool,
     pub(super) allowed_targets: Option<Vec<PathBuf>>,
 }
 
-impl Request {
+impl Spec {
     pub(crate) fn new(kind: RequestKind) -> Self {
         Self {
             kind,

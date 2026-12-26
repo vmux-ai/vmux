@@ -1,11 +1,11 @@
 use super::super::key::{
-    AcceptedStorage, CreateKey, EcsKeyRequest, KeyOutcome, KeyPort, KeyRequester, LoadKey, VaultId,
+    AcceptedStorage, CreateKey, EcsKeyCall, KeyOutcome, KeyPort, KeyRequester, LoadKey, VaultId,
 };
 use super::super::process::{VaultStorageWake, VaultWake};
 use super::{
     ConnectCanceling, ConnectCollectAfter, ConnectGitAdd, ConnectInitAcquireKey, ConnectInitCheck,
     ConnectInitCreateKey, ConnectInitLoadPrevious, ConnectKeyError, ConnectKeyLoan,
-    ConnectKeyRequest, ConnectLocalFiles, ConnectPhase, ConnectRemoteFiles, ConnectVaultId,
+    ConnectKeyPending, ConnectLocalFiles, ConnectPhase, ConnectRemoteFiles, ConnectVaultId,
     ConnectWriteSnapshot, FailConnect, InitCheckTask, OriginMutation, RecoveryCheckTask,
     SnapshotLoadTask, SnapshotWriteTask,
 };
@@ -132,7 +132,7 @@ fn submit_init_key(
         ),
         (
             Or<(With<ConnectInitAcquireKey>, With<ConnectInitCreateKey>)>,
-            Without<ConnectKeyRequest>,
+            Without<ConnectKeyPending>,
             Without<RecoveryCheckTask>,
             Without<ConnectCanceling>,
         ),
@@ -150,7 +150,7 @@ fn submit_init_key(
                     KeyRequester(port.origin),
                     VaultId(vault_id.0.clone()),
                     CreateKey,
-                    EcsKeyRequest,
+                    EcsKeyCall,
                 ))
                 .id()
         } else {
@@ -163,11 +163,11 @@ fn submit_init_key(
                     KeyRequester(port.origin),
                     VaultId(vault_id.0.clone()),
                     LoadKey,
-                    EcsKeyRequest,
+                    EcsKeyCall,
                 ))
                 .id()
         };
-        commands.entity(entity).insert(ConnectKeyRequest(request));
+        commands.entity(entity).insert(ConnectKeyPending(request));
         wake.0.as_ref().unwrap_or(Waker::noop()).wake_by_ref();
     }
 }
@@ -177,7 +177,7 @@ fn drain_init_key(
         (
             Entity,
             &AcceptedStorage,
-            &ConnectKeyRequest,
+            &ConnectKeyPending,
             Has<ConnectInitCreateKey>,
             Has<OriginMutation>,
             &VaultWake,
@@ -194,7 +194,7 @@ fn drain_init_key(
             continue;
         };
         commands.entity(request.0).despawn();
-        commands.entity(entity).remove::<ConnectKeyRequest>();
+        commands.entity(entity).remove::<ConnectKeyPending>();
         if canceling {
             commands
                 .entity(entity)

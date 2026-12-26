@@ -288,7 +288,7 @@ fn cancel(trigger: On<Remove<ProcessAnchor>>, mut commands: Commands) {
         AcpLaunchStarted,
         AcpSpawnQueued,
         PendingAcpInstall,
-        vmux_tool::McpResolveRequest,
+        vmux_tool::PendingMcpResolve,
         vmux_tool::McpResolveOutcome,
     )>();
 }

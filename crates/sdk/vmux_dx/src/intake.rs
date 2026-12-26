@@ -496,7 +496,7 @@ fn accept(
                 Attempt(1),
                 Running,
                 OperationState::Running,
-                storage_runtime::Request::new(storage_runtime::RequestKind::Validate),
+                storage_runtime::Spec::new(storage_runtime::RequestKind::Validate),
                 storage_runtime::Captured {
                     root: entity,
                     attempt: 1,

@@ -7,7 +7,7 @@ use super::{
 };
 use crate::ToolStore;
 use crate::io::{Execute, ExecuteOutcome};
-use crate::storage::{ReadOutcome, ReadRequest, StoreLease, WriteOutcome, WriteRequest};
+use crate::storage::{ReadOutcome, ReadSpec, StoreLease, WriteOutcome, WriteSpec};
 
 pub(super) struct RunPlugin;
 
@@ -43,7 +43,7 @@ fn begin(
         commands.entity(entity).insert((
             Started,
             StoreLease { _lease: lease },
-            ReadRequest { retain_lease: true },
+            ReadSpec { retain_lease: true },
             OperationState::Running,
         ));
         if let Ok(mut requester) = commands.get_entity(package_requester.0) {
@@ -170,7 +170,7 @@ fn reconcile(
         (Entity, &Change, &mut Manifest, &OperationState),
         (
             With<Ready>,
-            Without<WriteRequest>,
+            Without<WriteSpec>,
             Without<WriteOutcome>,
             Without<Outcome>,
         ),
@@ -195,7 +195,7 @@ fn reconcile(
             &change.item,
             change.enabled,
         );
-        commands.entity(entity).insert(WriteRequest {
+        commands.entity(entity).insert(WriteSpec {
             manifest: manifest.0.clone(),
             retain_lease: true,
         });

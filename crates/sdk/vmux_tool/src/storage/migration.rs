@@ -20,7 +20,7 @@ impl Plugin for MigrationPlugin {
 }
 
 #[derive(Component)]
-pub(super) struct MigrationRequest {
+pub(super) struct PendingMigration {
     pub(super) for_write: bool,
 }
 
@@ -31,7 +31,7 @@ pub(super) struct MigrationOutcome(pub(super) Result<(), String>);
 struct Active;
 
 fn cancel(
-    requests: Query<(Entity, &vmux_ecs::OperationState), (With<MigrationRequest>, Idle)>,
+    requests: Query<(Entity, &vmux_ecs::OperationState), (With<PendingMigration>, Idle)>,
     mut commands: Commands,
 ) {
     for (entity, state) in &requests {
@@ -43,7 +43,7 @@ fn cancel(
         }
         commands
             .entity(entity)
-            .remove::<(Active, MigrationRequest, Migrated, TaskError<Migrated>)>()
+            .remove::<(Active, PendingMigration, Migrated, TaskError<Migrated>)>()
             .insert(MigrationOutcome(Err(
                 "tool storage migration canceled".into()
             )));
@@ -51,7 +51,7 @@ fn cancel(
 }
 
 fn begin(
-    requests: Query<(Entity, &Paths, &MigrationRequest), (With<StoreLease>, Without<Active>, Idle)>,
+    requests: Query<(Entity, &Paths, &PendingMigration), (With<StoreLease>, Without<Active>, Idle)>,
     mut commands: Commands,
 ) {
     for (entity, paths, request) in &requests {
@@ -94,7 +94,7 @@ fn finish(
         };
         commands
             .entity(entity)
-            .remove::<(Active, MigrationRequest, Migrated, TaskError<Migrated>)>()
+            .remove::<(Active, PendingMigration, Migrated, TaskError<Migrated>)>()
             .insert(MigrationOutcome(result));
     }
 }

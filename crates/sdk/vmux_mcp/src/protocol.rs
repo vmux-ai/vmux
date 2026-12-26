@@ -9,7 +9,7 @@ use serde_json::{Value, json};
 use vmux_api::protocol::{AgentCommandResult, ServiceMessage};
 use vmux_ecs::ProcessAnchor;
 use vmux_tool::{
-    AsyncToolExecution, ToolCall, ToolCatalog, ToolCatalogRequest, ToolCommand, ToolCommandOutput,
+    AsyncToolExecution, ToolCall, ToolCatalog, ToolCatalogQuery, ToolCommand, ToolCommandOutput,
     ToolDispatchError, ToolDispatchFlush, ToolDispatchSet, ToolExecutionContext, ToolExecutor,
     ToolInvocation, ToolQuery, ToolRequestSet, ToolResolveSet, UnclaimedToolInvocation,
 };
@@ -338,7 +338,7 @@ fn start_list_tools_compact(
         };
         commands
             .entity(entity)
-            .remove::<ToolCatalogRequest>()
+            .remove::<ToolCatalogQuery>()
             .remove::<ToolCatalog>()
             .insert(McpOutcome(Ok(json!({ "tools": tools }))));
     }
@@ -366,7 +366,7 @@ fn start_list_tools_full(
         let gateway = config.as_ref().and_then(|cfg| cfg.gateway.clone());
         commands
             .entity(entity)
-            .remove::<ToolCatalogRequest>()
+            .remove::<ToolCatalogQuery>()
             .remove::<ToolCatalog>()
             .insert((
                 ListToolsResponse,

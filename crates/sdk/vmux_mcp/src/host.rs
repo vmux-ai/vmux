@@ -100,7 +100,7 @@ mod tests {
     use vmux_ecs::{OperationState, PageOpenRequest};
     use vmux_tool::state::ToolProvider;
     use vmux_tool::{
-        ExternalToolOperation, ToolOperationFailed, ToolOperationRequest, ToolStoreTarget,
+        ExternalToolOperation, ToolOperationFailed, ToolOperationSpec, ToolStoreTarget,
     };
 
     #[test]
@@ -121,7 +121,7 @@ mod tests {
             .world_mut()
             .spawn((
                 ToolStoreTarget::new(store_entity),
-                ToolOperationRequest(ToolInstallRequest {
+                ToolOperationSpec(ToolInstallRequest {
                     provider: ToolProvider::new("custom"),
                     id: "pkg".into(),
                 }),
