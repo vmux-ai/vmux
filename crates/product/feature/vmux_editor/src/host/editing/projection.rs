@@ -7,7 +7,7 @@ use crate::host::fold::{FoldIndent, FoldRegionsUpdated, FoldRevealed, FoldView};
 use crate::host::viewport::{AutoscrollTarget, ViewportScrollDelta};
 use bevy_app::prelude::{App, Plugin};
 use bevy_cef::prelude::Browsers;
-use bevy_ecs::prelude::{Commands, NonSend, On, Query, Res, With};
+use bevy_ecs::prelude::{Commands, NonSend, On, Query, With};
 use vmux_ecs::FileUiStateWrite;
 use vmux_ecs::scroll::{EDITOR_OVERSCAN_K, OVERSCAN_CAP, OVERSCAN_FLOOR, Overscan};
 
@@ -22,7 +22,7 @@ impl Plugin for ProjectionPlugin {
 fn project(
     trigger: On<Edited>,
     mut views: Query<(Edit, &mut FileViewport, &mut vmux_git::GitDiffSource), With<FileView>>,
-    clipboard: Option<Res<ClipboardHandle>>,
+    clipboard: Query<&ClipboardHandle>,
     browsers: Option<NonSend<Browsers>>,
     mut commands: Commands,
 ) {
@@ -47,7 +47,8 @@ fn project(
     }
     if let Some(value) = event.outcome.yank.as_ref()
         && clipboard
-            .as_deref()
+            .iter()
+            .next()
             .is_some_and(|h| h.0 && vmux_ecs::clipboard::Clipboard::write_blocking(&value.text))
     {
         edit.core.registers.clipboard_shadow.clone_from(&value.text);

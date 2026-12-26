@@ -53,7 +53,7 @@ pub(super) enum ChatAttachmentDelivery {
 pub(super) struct AttachmentTasks<'w, 's> {
     wake: Option<Res<'w, vmux_ecs::JobWake>>,
     runtime: Res<'w, vmux_ecs::TokioRuntime>,
-    video_server: ResMut<'w, VideoServer>,
+    video_servers: Query<'w, 's, &'static mut VideoServer>,
     pub(super) commands: Commands<'w, 's>,
 }
 
@@ -76,28 +76,29 @@ impl AttachmentTasks<'_, '_> {
                 vmux_api::media::MediaKind::from_path(&path.to_string_lossy())
                     == Some(vmux_api::media::MediaKind::Video)
             });
-        let video_server = if needs_video {
-            if self.video_server.state.is_none() {
-                match <(VideoServerHandle, vmux_ecs::TokioTaskHandle)>::try_from(VideoServerStart(
-                    self.runtime.clone(),
-                )) {
-                    Ok((handle, task)) => {
-                        self.video_server.state = Some(Ok(handle));
-                        self.video_server.task = Some(task);
-                    }
-                    Err(error) => {
-                        self.video_server.state = Some(Err(error.to_string()));
+        let video_server =
+            if needs_video && let Ok(mut video_server) = self.video_servers.single_mut() {
+                if video_server.state.is_none() {
+                    match <(VideoServerHandle, vmux_ecs::TokioTaskHandle)>::try_from(
+                        VideoServerStart(self.runtime.clone()),
+                    ) {
+                        Ok((handle, task)) => {
+                            video_server.state = Some(Ok(handle));
+                            video_server.task = Some(task);
+                        }
+                        Err(error) => {
+                            video_server.state = Some(Err(error.to_string()));
+                        }
                     }
                 }
-            }
-            self.video_server
-                .state
-                .as_ref()
-                .and_then(|state| state.as_ref().ok())
-                .cloned()
-        } else {
-            None
-        };
+                video_server
+                    .state
+                    .as_ref()
+                    .and_then(|state| state.as_ref().ok())
+                    .cloned()
+            } else {
+                None
+            };
         self.commands.spawn((
             OperationBundle::named("session.chat_attachment"),
             ChatAttachmentTask {

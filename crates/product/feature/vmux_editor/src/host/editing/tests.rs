@@ -223,7 +223,11 @@ mod input_lifecycle_tests {
                 app.world_mut(),
             );
             app.world_mut().insert_non_send(Browsers::default());
-            app.world_mut().insert_resource(ClipboardHandle(false));
+            app.world_mut()
+                .query::<&mut ClipboardHandle>()
+                .single_mut(app.world_mut())
+                .unwrap()
+                .0 = false;
             app.world_mut()
                 .spawn(SharedFileViewMode(FileViewMode::Editor));
             let entity = app

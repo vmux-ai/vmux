@@ -16,8 +16,7 @@ pub(super) struct ServiceInspectPlugin;
 
 impl Plugin for ServiceInspectPlugin {
     fn build(&self, app: &mut App) {
-        app.init_resource::<ServiceProbeState>()
-            .init_resource::<RemoteInspectSeq>()
+        app.init_resource::<RemoteInspectSeq>()
             .add_message::<ServiceRequest>()
             .add_message::<ServiceInbound>()
             .add_message::<ServiceInspectControlRequest>()
@@ -33,13 +32,25 @@ impl Plugin for ServiceInspectPlugin {
                 )
                     .chain(),
             );
+        let world = app.world_mut();
+        if world
+            .query::<&ServiceProbeState>()
+            .iter(world)
+            .next()
+            .is_none()
+        {
+            world.spawn((
+                Name::new("Service inspect probe"),
+                ServiceProbeState::default(),
+            ));
+        }
     }
 }
 
 #[derive(Component, Clone, Copy, Debug, Default)]
 pub(super) struct ServiceRuntime;
 
-#[derive(Resource, Default)]
+#[derive(Component, Default)]
 pub(super) struct ServiceProbeState {
     pub(super) probed: bool,
     pub(super) probe_generation: u64,
@@ -92,9 +103,12 @@ impl RemoteSender<'_, '_> {
 
 fn discover_service_runtime(
     watchers: Query<&InspectWatchers>,
-    mut probe: ResMut<ServiceProbeState>,
+    mut probes: Query<&mut ServiceProbeState>,
     mut sender: RemoteSender,
 ) {
+    let Ok(mut probe) = probes.single_mut() else {
+        return;
+    };
     if watchers.single().map_or(0, |w| w.count) == 0 {
         probe.probed = false;
         return;
@@ -287,13 +301,14 @@ fn reap_orphaned_operations(
     pending: Query<(Entity, &RemoteInspectOperation)>,
     sessions: Query<&InspectorSession>,
     watchers: Query<&InspectWatchers>,
-    probe: Res<ServiceProbeState>,
+    probes: Query<&ServiceProbeState>,
     mut commands: Commands,
 ) {
     let watcher_count = watchers.single().map_or(0, |w| w.count);
+    let probe_generation = probes.single().map_or(0, |probe| probe.probe_generation);
     for (op_entity, op) in &pending {
         let Some(page) = op.page else {
-            if watcher_count == 0 || op.generation != probe.probe_generation {
+            if watcher_count == 0 || op.generation != probe_generation {
                 commands.entity(op_entity).try_despawn();
             }
             continue;

@@ -17,33 +17,43 @@ impl Plugin for WakePlatformPlugin {
     fn build(&self, app: &mut App) {
         let env = LinuxCefEnvironment::from(LinuxEnvProbe);
         let policy = LinuxPresentationPolicy::from(&env);
-        app.init_resource::<LinuxWakeState>()
-            .add_systems(Last, sync_policy.before(crate::input::PointerSendSet));
-        app.world_mut().spawn((
-            Name::new("Linux presentation"),
-            LinuxPresentationState(policy),
-        ));
+        app.add_systems(Last, sync_policy.before(crate::input::PointerSendSet));
+        let world = app.world_mut();
+        if world
+            .query::<&LinuxPresentationState>()
+            .iter(world)
+            .next()
+            .is_none()
+        {
+            world.spawn((
+                Name::new("Linux presentation"),
+                LinuxPresentationState(policy),
+                LinuxWakeState::default(),
+            ));
+        }
     }
 }
 
 #[derive(Component, Clone, Copy, Debug)]
 struct LinuxPresentationState(LinuxPresentationPolicy);
 
-#[derive(Resource, Default, Clone, Copy, Debug)]
+#[derive(Component, Default, Clone, Copy, Debug)]
 struct LinuxWakeState {
     last_interval_ms: u64,
 }
 
 fn sync_policy(
-    presentation: Single<&LinuxPresentationState>,
+    mut presentations: Query<(&LinuxPresentationState, &mut LinuxWakeState)>,
     focused_window: vmux_layout::window::FocusedWindow,
     pending_replies: Query<(), With<CefResponseHandle>>,
     clock: Option<Res<vmux_ecs::time::Clock>>,
     interactions: Query<&RecentBrowserInteraction>,
-    mut wake_state: ResMut<LinuxWakeState>,
     wake_policy: Option<Res<MessageLoopWakePolicy>>,
     proxy: Option<Res<EventLoopProxyWrapper>>,
 ) {
+    let Ok((presentation, mut wake_state)) = presentations.single_mut() else {
+        return;
+    };
     let pending = !pending_replies.is_empty();
     let now = clock
         .as_deref()

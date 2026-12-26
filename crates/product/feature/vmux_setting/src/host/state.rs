@@ -29,8 +29,7 @@ impl Plugin for StatePlugin {
     fn build(&self, app: &mut App) {
         #[cfg(test)]
         app.add_plugins(FeaturePlugin::new(crate::Feature::MANIFEST));
-        app.init_resource::<LocalEditApplied>()
-            .add_message::<OpenRequest>()
+        app.add_message::<OpenRequest>()
             .add_observer(issue_open_settings)
             .add_message::<CheckForUpdatesRequest>()
             .add_plugins((
@@ -57,10 +56,22 @@ impl Plugin for StatePlugin {
                     .after(SettingsSyncSet::Pull)
                     .run_if(resource_exists_and_changed::<SettingsDocument>),
             );
+        let world = app.world_mut();
+        if world
+            .query::<&LocalEditApplied>()
+            .iter(world)
+            .next()
+            .is_none()
+        {
+            world.spawn((
+                Name::new("Settings local edit applied"),
+                LocalEditApplied::default(),
+            ));
+        }
     }
 }
 
-#[derive(Resource, Default)]
+#[derive(Component, Default)]
 struct LocalEditApplied(bool);
 
 #[derive(Component, Default)]
@@ -103,7 +114,7 @@ fn settings_request(
     mut views: Query<&mut SettingsViewState, With<Settings>>,
     registry: Res<SettingsRegistry>,
     mut document: ResMut<SettingsDocument>,
-    mut local_edit: ResMut<LocalEditApplied>,
+    mut local_edits: Query<&mut LocalEditApplied>,
     mut saves: MessageWriter<SettingsSaveRequest>,
 ) {
     let event = trigger.event();
@@ -125,7 +136,9 @@ fn settings_request(
     };
     match patch.apply(&registry, &mut document) {
         Ok(()) => {
-            local_edit.0 = true;
+            if let Ok(mut local_edit) = local_edits.single_mut() {
+                local_edit.0 = true;
+            }
             for mut view in &mut views {
                 view.drafts.remove(&evt.path);
                 view.errors.remove(&evt.path);
@@ -176,7 +189,7 @@ fn edit(
     registry: Res<SettingsRegistry>,
     mut document: ResMut<SettingsDocument>,
     appearance: Query<&AppearanceSettings>,
-    mut local_edit: ResMut<LocalEditApplied>,
+    mut local_edits: Query<&mut LocalEditApplied>,
     mut saves: MessageWriter<SettingsSaveRequest>,
 ) {
     let event = trigger.event();
@@ -249,7 +262,9 @@ fn edit(
     };
     match patch.apply(&registry, &mut document) {
         Ok(()) => {
-            local_edit.0 = true;
+            if let Ok(mut local_edit) = local_edits.single_mut() {
+                local_edit.0 = true;
+            }
             for (entity, mut view, _) in &mut views {
                 view.errors.remove(path);
                 if entity != event.page {
@@ -268,10 +283,12 @@ fn edit(
 }
 
 fn clear_external_drafts(
-    mut local_edit: ResMut<LocalEditApplied>,
+    mut local_edits: Query<&mut LocalEditApplied>,
     mut views: Query<&mut SettingsViewState, With<Settings>>,
 ) {
-    if local_edit.0 {
+    if let Ok(mut local_edit) = local_edits.single_mut()
+        && local_edit.0
+    {
         local_edit.0 = false;
         return;
     }
@@ -286,8 +303,8 @@ fn reset(
     mut views: Query<&mut SettingsViewState, With<Settings>>,
     registry: Res<SettingsRegistry>,
     mut document: ResMut<SettingsDocument>,
-    mut local_edit: ResMut<LocalEditApplied>,
-    defaults: Option<Res<SettingsDefaults>>,
+    mut local_edits: Query<&mut LocalEditApplied>,
+    defaults: Query<&SettingsDefaults>,
     mut saves: MessageWriter<SettingsSaveRequest>,
 ) {
     let event = trigger.event();
@@ -296,7 +313,7 @@ fn reset(
     for entry in &registry.entries {
         let _ = (entry.write_default)(&mut fallback);
     }
-    let baseline = match defaults.as_deref() {
+    let baseline = match defaults.iter().next() {
         Some(d) if !d.values.is_empty() => &d.values,
         _ => &fallback,
     };
@@ -317,7 +334,9 @@ fn reset(
     };
     match patch.apply(&registry, &mut document) {
         Ok(()) => {
-            local_edit.0 = true;
+            if let Ok(mut local_edit) = local_edits.single_mut() {
+                local_edit.0 = true;
+            }
             for mut view in &mut views {
                 view.drafts.remove(path);
                 view.errors.remove(path);

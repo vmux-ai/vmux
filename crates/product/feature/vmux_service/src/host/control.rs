@@ -35,8 +35,7 @@ struct ReplySet;
 
 impl bevy_app::Plugin for ControlPlugin {
     fn build(&self, app: &mut App) {
-        app.init_resource::<ControlTime>()
-            .add_plugins((OperationPlugin, ReplyPlugin))
+        app.add_plugins((OperationPlugin, ReplyPlugin))
             .configure_sets(
                 Update,
                 (PrepareSet, OperationSet, ReplySet)
@@ -50,10 +49,14 @@ impl bevy_app::Plugin for ControlPlugin {
                 Update,
                 (sample, bind, receive, expire).chain().in_set(PrepareSet),
             );
+        let world = app.world_mut();
+        if world.query::<&ControlTime>().iter(world).next().is_none() {
+            world.spawn((Name::new("Service control time"), ControlTime::default()));
+        }
     }
 }
 
-#[derive(Resource, Default)]
+#[derive(Component, Default)]
 struct ControlTime(u64);
 
 #[derive(Component)]
@@ -251,7 +254,10 @@ impl Current<'_, '_> {
     }
 }
 
-fn sample(mut ticks: MessageReader<vmux_flag::Tick>, mut time: ResMut<ControlTime>) {
+fn sample(mut ticks: MessageReader<vmux_flag::Tick>, mut times: Query<&mut ControlTime>) {
+    let Ok(mut time) = times.single_mut() else {
+        return;
+    };
     for tick in ticks.read() {
         time.0 = tick.0;
     }
@@ -324,12 +330,13 @@ fn receive(mut sources: Query<(Entity, &mut Inbox), With<ControlSource>>, mut co
 
 fn expire(
     sources: Query<(Entity, &Installed, &Credential), With<ControlSource>>,
-    now: Res<ControlTime>,
+    times: Query<&ControlTime>,
     current: Current,
     mut commands: Commands,
 ) {
+    let now = times.single().map_or(0, |time| time.0);
     for (source, installed, credential) in &sources {
-        if credential.as_ref().expires_at <= now.0
+        if credential.as_ref().expires_at <= now
             || current
                 .binding(
                     installed.binding.installation,

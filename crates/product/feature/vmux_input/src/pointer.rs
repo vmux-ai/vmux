@@ -22,8 +22,7 @@ pub struct PointerPlugin;
 
 impl Plugin for PointerPlugin {
     fn build(&self, app: &mut App) {
-        app.init_resource::<PointerInbox>()
-            .add_message::<PointerInput>()
+        app.add_message::<PointerInput>()
             .add_message::<PointerUpdated>()
             .configure_sets(
                 PreUpdate,
@@ -44,6 +43,10 @@ impl Plugin for PointerPlugin {
             )
             .add_systems(PreUpdate, apply.in_set(PointerSet::Apply))
             .add_systems(PostUpdate, publish.in_set(PointerSet::Publish));
+        let world = app.world_mut();
+        if world.query::<&PointerInbox>().iter(world).next().is_none() {
+            world.spawn((Name::new("Pointer inbox"), PointerInbox::default()));
+        }
     }
 }
 
@@ -61,10 +64,13 @@ fn initialize(
 }
 
 fn receive(
-    inbox: Res<PointerInbox>,
+    inboxes: Query<&PointerInbox>,
     mut windows: Query<(Entity, &mut PointerCapture), With<PointerState>>,
     mut writer: MessageWriter<PointerInput>,
 ) {
+    let Ok(inbox) = inboxes.single() else {
+        return;
+    };
     for (_, mut capture) in &mut windows {
         capture.consumed.clear();
         capture.suppressed.clear();
@@ -85,9 +91,12 @@ fn translate(
     mut cursors: MessageReader<CursorMoved>,
     mut buttons: MessageReader<MouseButtonInput>,
     windows: Query<(Entity, &Window, &PointerState)>,
-    inbox: Res<PointerInbox>,
+    inboxes: Query<&PointerInbox>,
     mut writer: MessageWriter<PointerInput>,
 ) {
+    let Ok(inbox) = inboxes.single() else {
+        return;
+    };
     let mut samples = Vec::<PointerInput>::new();
     for event in cursors.read() {
         if inbox.0.uses_native(event.window) {
@@ -204,7 +213,10 @@ fn apply(
     }
 }
 
-fn publish(inbox: Res<PointerInbox>, windows: Query<(Entity, &Window, &PointerState)>) {
+fn publish(inboxes: Query<&PointerInbox>, windows: Query<(Entity, &Window, &PointerState)>) {
+    let Ok(inbox) = inboxes.single() else {
+        return;
+    };
     let mut origins = Vec::new();
     for (entity, native_window) in Host::native_windows(&windows) {
         if let Ok((_, _, pointer)) = windows.get(entity) {

@@ -197,11 +197,11 @@ fn detach_native_input_handles(mut handles: NonSendMut<NativeInputHandles>) {
 fn install_activation_monitor(
     proxy: Option<Res<EventLoopProxyWrapper>>,
     mut handles: NonSendMut<NativeInputHandles>,
-    pointers: Res<PointerInbox>,
+    pointers: Query<&PointerInbox>,
     windows: NonSend<WindowInputInbox>,
-    wheel: Res<WheelInbox>,
+    wheels: Query<&WheelInbox>,
 ) {
-    let Some(proxy) = proxy else {
+    let (Some(proxy), Ok(pointers), Ok(wheel)) = (proxy, pointers.single(), wheels.single()) else {
         return;
     };
     let proxy = (**proxy).clone();
@@ -386,8 +386,8 @@ fn install_input_wake_monitor(
     proxy: Option<Res<EventLoopProxyWrapper>>,
     runtime: Option<Res<vmux_ecs::TokioRuntime>>,
     cef_wake_policy: Res<MessageLoopWakePolicy>,
-    pointer_inbox: Res<PointerInbox>,
-    wheel_inbox: Res<WheelInbox>,
+    pointer_inboxes: Query<&PointerInbox>,
+    wheel_inboxes: Query<&WheelInbox>,
     window_inputs: NonSend<WindowInputInbox>,
     windowed_frames: Query<&vmux_browser::WindowedPageFrames>,
     mut handles: NonSendMut<NativeInputHandles>,
@@ -395,7 +395,9 @@ fn install_input_wake_monitor(
     if Host::background_enabled() {
         return;
     }
-    let Some(proxy) = proxy else {
+    let (Some(proxy), Ok(pointer_inbox), Ok(wheel_inbox)) =
+        (proxy, pointer_inboxes.single(), wheel_inboxes.single())
+    else {
         return;
     };
     let proxy = (**proxy).clone();
@@ -468,11 +470,11 @@ fn install_input_wake_monitor(
 
 fn install_live_resize_monitor(
     proxy: Option<Res<EventLoopProxyWrapper>>,
-    pointers: Res<PointerInbox>,
+    pointers: Query<&PointerInbox>,
     window_inputs: NonSend<WindowInputInbox>,
     mut handles: NonSendMut<NativeInputHandles>,
 ) {
-    let Some(proxy) = proxy else {
+    let (Some(proxy), Ok(pointers)) = (proxy, pointers.single()) else {
         return;
     };
     let (start_name, end_name) = unsafe {

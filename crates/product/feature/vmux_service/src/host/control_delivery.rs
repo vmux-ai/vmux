@@ -57,7 +57,7 @@ impl bevy_app::Plugin for ControlDeliveryPlugin {
     }
 }
 
-#[derive(Resource, Clone)]
+#[derive(Component, Clone)]
 pub struct ControlDeliveryTarget {
     socket: PathBuf,
     requirement: CodeRequirement,
@@ -189,8 +189,8 @@ impl Current<'_, '_> {
     }
 }
 
-fn configure(target: Option<Res<ControlDeliveryTarget>>, mut commands: Commands) {
-    if target.is_some() {
+fn configure(targets: Query<(), With<ControlDeliveryTarget>>, mut commands: Commands) {
+    if !targets.is_empty() {
         return;
     }
     let result = super::daemon::DaemonBinary::current()
@@ -200,7 +200,7 @@ fn configure(target: Option<Res<ControlDeliveryTarget>>, mut commands: Commands)
         });
     match result {
         Ok(target) => {
-            commands.insert_resource(target);
+            commands.spawn((Name::new("Control delivery target"), target));
         }
         Err(_) => {
             commands.insert_resource(TargetUnavailable);

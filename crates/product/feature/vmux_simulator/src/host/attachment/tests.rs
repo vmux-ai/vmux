@@ -70,12 +70,15 @@ exit 1
             .unwrap();
         fs::set_permissions(&xcrun, fs::Permissions::from_mode(0o700)).unwrap();
         let mut app = App::new();
-        app.insert_resource(NativePaths {
-            executable: None,
-            xcrun,
-            axe: Some(axe),
-        })
-        .add_plugins((vmux_ecs::OperationPlugin, AttachmentPlugin));
+        app.world_mut().spawn((
+            Name::new("Simulator native paths"),
+            NativePaths {
+                executable: None,
+                xcrun,
+                axe: Some(axe),
+            },
+        ));
+        app.add_plugins((vmux_ecs::OperationPlugin, AttachmentPlugin));
         Self { app, directory }
     }
 

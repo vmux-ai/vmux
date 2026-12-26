@@ -148,8 +148,8 @@ fn save_then_load_round_trips_bookmarks_and_excludes_save_entities() {
     let mut load_app = store_app();
     load_app
         .add_plugins(SchemaPlugin::<BookmarkStore>::default())
-        .init_resource::<BookmarkDefaults>()
         .add_observer(load_on::<LoadWorld<BookmarkFilter>>);
+    load_app.world_mut().spawn(BookmarkDefaults::default());
     load_app
         .world_mut()
         .spawn(OfferedBookmarkDefaults::default());
@@ -220,8 +220,8 @@ fn an_unavailable_icon_does_not_hide_other_bookmarks_or_rewrite_the_source() {
     let path = directory.write_file("bookmarks.ron", body).unwrap();
     let mut app = store_app();
     app.add_plugins(SchemaPlugin::<BookmarkStore>::default())
-        .init_resource::<BookmarkDefaults>()
         .add_observer(load_on::<LoadWorld<BookmarkFilter>>);
+    app.world_mut().spawn(BookmarkDefaults::default());
     app.world_mut().spawn(OfferedBookmarkDefaults::default());
     let load = BookmarkFile(&path).load().unwrap();
     app.world_mut().commands().trigger_load(load);
@@ -252,13 +252,13 @@ fn migration_preserves_distinct_existing_vm_and_containers_pins() {
         folders: Vec::new(),
     };
     let mut app = store_app();
+    app.world_mut().spawn(defaults);
     app.world_mut().spawn(OfferedBookmarkDefaults {
         urls: vec!["vmux://vm/".into(), "vmux://vm/docker/containers".into()],
         pin_order_revision: 5,
         ..Default::default()
     });
-    app.add_plugins(BookmarkStorePlugin)
-        .insert_resource(defaults);
+    app.add_plugins(BookmarkStorePlugin);
     app.world_mut().spawn(AutoSave::<BookmarkStore>::default());
     for (order, url) in ["vmux://vm/", "vmux://vm/docker/containers"]
         .into_iter()
@@ -301,13 +301,13 @@ fn legacy_container_pin_moves_after_simulator_without_reordering_other_pins() {
         folders: Vec::new(),
     };
     let mut app = store_app();
+    app.world_mut().spawn(defaults);
     app.world_mut().spawn(OfferedBookmarkDefaults {
         urls: vec!["vmux://simulator/".into(), "vmux://containers/".into()],
         pin_order_revision: 4,
         ..Default::default()
     });
-    app.add_plugins(BookmarkStorePlugin)
-        .insert_resource(defaults);
+    app.add_plugins(BookmarkStorePlugin);
     app.world_mut().spawn(AutoSave::<BookmarkStore>::default());
     let mut container = Entity::PLACEHOLDER;
     for (order, url) in [
@@ -395,13 +395,13 @@ fn new_folders_follow_root_bookmarks_after_vm_pin_migration() {
         }],
     };
     let mut app = store_app();
+    app.world_mut().spawn(defaults);
     app.world_mut().spawn(OfferedBookmarkDefaults {
         urls: vec!["vmux://simulator/".into()],
         pin_order_revision: 4,
         ..Default::default()
     });
-    app.add_plugins(BookmarkStorePlugin)
-        .insert_resource(defaults);
+    app.add_plugins(BookmarkStorePlugin);
     app.world_mut().spawn(AutoSave::<BookmarkStore>::default());
     app.world_mut().spawn((
         Pin,
@@ -497,9 +497,9 @@ fn existing_bookmark_store_receives_missing_defaults() {
             SchemaPlugin::<BookmarkStore>::default(),
             bootstrap::BookmarkBootstrapPlugin,
         ))
-        .insert_resource(defaults)
         .add_observer(load_on::<LoadWorld<BookmarkFilter>>)
         .add_observer(seed_defaults);
+    load_app.world_mut().spawn(defaults);
     load_app
         .world_mut()
         .spawn(OfferedBookmarkDefaults::default());
@@ -600,10 +600,10 @@ fn failed_bookmark_deserialization_recovers_store_to_ready_on_post_startup() {
         SchemaPlugin::<BookmarkStore>::default(),
         AutoSavePlugin::<BookmarkStore>::default(),
     ))
-    .init_resource::<BookmarkDefaults>()
     .add_observer(load_on::<LoadWorld<BookmarkFilter>>)
     .add_observer(seed_defaults)
     .add_systems(PostStartup, recover_failed_load);
+    app.world_mut().spawn(BookmarkDefaults::default());
     app.world_mut().spawn(OfferedBookmarkDefaults::default());
 
     let store = app
@@ -656,8 +656,8 @@ fn startup_load_seeds_default_bookmarks_in_test_mode_without_writing_to_disk() {
         AutoSavePlugin::<BookmarkStore>::default(),
         bootstrap::BookmarkBootstrapPlugin,
     ))
-    .insert_resource(defaults)
     .add_systems(Startup, load_bookmarks_on_startup);
+    app.world_mut().spawn(defaults);
     app.world_mut().spawn(OfferedBookmarkDefaults::default());
 
     let store = app

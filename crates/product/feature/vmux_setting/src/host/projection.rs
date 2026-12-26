@@ -137,7 +137,7 @@ fn project_schema(
 fn project_fields(
     document: Res<SettingsDocument>,
     appearance: Query<Ref<AppearanceSettings>>,
-    defaults: Option<Res<SettingsDefaults>>,
+    defaults: Query<Ref<SettingsDefaults>>,
     status: Single<Ref<CurrentUpdateCheckStatus>>,
     mut views: Query<
         (
@@ -152,6 +152,7 @@ fn project_fields(
         return;
     };
     let locale = Locale::requested(Some(&appearance.locale));
+    let defaults = defaults.iter().next();
     let defaults_changed = defaults.as_ref().is_some_and(|d| d.is_changed());
     let fallback = Map::new();
     let baseline = defaults.as_deref().map_or(&fallback, |d| &d.values);

@@ -117,22 +117,27 @@ impl CliEntrypoint {
             app.world_mut().spawn((
                 bevy_ecs::name::Name::new("CLI runtime"),
                 vmux_inspect::RuntimeIdentity::local_cli(),
+                vmux_cli::CliPostMortem(path),
             ));
-            app.add_plugins(vmux_inspect::InspectProbePlugin)
-                .insert_resource(vmux_cli::CliPostMortem(path));
+            app.add_plugins(vmux_inspect::InspectProbePlugin);
         }
     }
 
     fn run(self) -> AppExit {
         vmux_ecs::TokioRuntime::new().handle.block_on(async {
             let mut app = App::new();
-            app.world_mut().spawn((
-                bevy_ecs::name::Name::new("CLI runtime"),
-                vmux_inspect::RuntimeIdentity::local_cli(),
-            ));
+            let runtime = app
+                .world_mut()
+                .spawn((
+                    bevy_ecs::name::Name::new("CLI runtime"),
+                    vmux_inspect::RuntimeIdentity::local_cli(),
+                ))
+                .id();
             app.add_plugins((vmux_inspect::InspectProbePlugin, vmux_cli::CliPlugin));
             if let Some(path) = self.snapshot_path {
-                app.insert_resource(vmux_cli::CliPostMortem(path));
+                app.world_mut()
+                    .entity_mut(runtime)
+                    .insert(vmux_cli::CliPostMortem(path));
             }
             app.run()
         })

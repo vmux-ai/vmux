@@ -41,7 +41,7 @@ struct ServiceLaunchCompleted;
 
 pub struct ServicePlugin;
 
-#[derive(Resource)]
+#[derive(Component)]
 struct Lifetime {
     socket: std::path::PathBuf,
     lock: std::path::PathBuf,
@@ -78,7 +78,6 @@ impl Plugin for ServicePlugin {
             super::control_delivery::ControlDeliveryPlugin,
             super::remote_storage::RemoteStoragePlugin,
         ))
-        .init_resource::<Lifetime>()
         .add_message::<ServiceRequest>()
         .add_message::<ServiceInbound>()
         .add_systems(
@@ -107,17 +106,24 @@ impl Plugin for ServicePlugin {
             (queue_requests, send_requests).chain().before(ShutdownSet),
         )
         .add_systems(Last, shutdown.in_set(ShutdownSet));
+        let world = app.world_mut();
+        if world.query::<&Lifetime>().iter(world).next().is_none() {
+            world.spawn((Name::new("Service lifetime"), Lifetime::default()));
+        }
     }
 }
 
 fn shutdown(
     mut exits: MessageReader<AppExit>,
     restarting: Option<Res<Restarting>>,
-    mut lifetime: ResMut<Lifetime>,
+    mut lifetimes: Query<&mut Lifetime>,
 ) {
     if exits.read().count() == 0 || restarting.is_some() {
         return;
     }
+    let Ok(mut lifetime) = lifetimes.single_mut() else {
+        return;
+    };
     let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
     while lifetime.launched && (!lifetime.socket.exists() || !lifetime.lock.exists()) {
         if let Some(child) = &mut lifetime.child
@@ -217,8 +223,11 @@ fn start(mut commands: Commands, wake: Option<Res<JobWake>>) {
 fn register(
     registrations: Query<(Entity, &DaemonBinary, &ServiceRegistration)>,
     mut commands: Commands,
-    mut lifetime: ResMut<Lifetime>,
+    mut lifetimes: Query<&mut Lifetime>,
 ) {
+    let Ok(mut lifetime) = lifetimes.single_mut() else {
+        return;
+    };
     for (entity, binary, registration) in &registrations {
         let result = Host::execute_registration(&registration.0, binary);
         let mut service = commands.entity(entity);
@@ -241,8 +250,11 @@ fn register(
 fn launch_detached(
     launches: Query<(Entity, &DaemonBinary), With<DetachedServiceLaunch>>,
     mut commands: Commands,
-    mut lifetime: ResMut<Lifetime>,
+    mut lifetimes: Query<&mut Lifetime>,
 ) {
+    let Ok(mut lifetime) = lifetimes.single_mut() else {
+        return;
+    };
     for (entity, binary) in &launches {
         Backend::prepare_detached_spawn(binary);
         let result = Host::spawn_detached(&binary.0);
@@ -283,8 +295,9 @@ fn start_connection(
     virtual_time: Option<Res<Time>>,
     job_wake: Option<Res<JobWake>>,
     mut commands: Commands,
-    mut lifetime: Option<ResMut<Lifetime>>,
+    mut lifetimes: Query<&mut Lifetime>,
 ) {
+    let mut lifetime = lifetimes.single_mut().ok();
     let delta = real_time.map_or_else(
         || virtual_time.map_or(std::time::Duration::ZERO, |time| time.delta()),
         |time| time.delta(),
@@ -474,9 +487,10 @@ fn receive_messages(
 fn reconnect_disconnected(
     disconnected: Query<Entity, Added<ServiceDisconnected>>,
     job_wake: Option<Res<JobWake>>,
-    mut lifetime: Option<ResMut<Lifetime>>,
+    mut lifetimes: Query<&mut Lifetime>,
     mut commands: Commands,
 ) {
+    let mut lifetime = lifetimes.single_mut().ok();
     for entity in &disconnected {
         if let Some(lifetime) = lifetime.as_deref_mut() {
             lifetime.launched = false;
@@ -513,13 +527,16 @@ mod tests {
         let mut app = App::new();
         app.add_plugins((vmux_feature::RegistryPlugin, ServicePlugin))
             .add_message::<AppExit>();
-        app.insert_resource(Lifetime {
+        *app.world_mut()
+            .query::<&mut Lifetime>()
+            .single_mut(app.world_mut())
+            .unwrap() = Lifetime {
             socket: socket.clone(),
             lock: lock.clone(),
             child: Some(child),
             launched: true,
             managed: Host::unmanaged_agent(),
-        });
+        };
         let server = std::thread::spawn(move || {
             std::thread::sleep(std::time::Duration::from_millis(50));
             let lease = std::fs::File::create(lock).unwrap();
@@ -542,7 +559,14 @@ mod tests {
         app.world_mut().write_message(AppExit::Success);
         app.world_mut().run_schedule(Last);
         server.join().unwrap();
-        assert!(app.world().resource::<Lifetime>().child.is_none());
+        assert!(
+            app.world_mut()
+                .query::<&Lifetime>()
+                .single(app.world())
+                .unwrap()
+                .child
+                .is_none()
+        );
         assert_eq!(
             vmux_process::ProcessSignal::liveness(pid),
             vmux_process::ProcessLiveness::NotFound
@@ -578,13 +602,16 @@ mod tests {
             let mut app = App::new();
             app.add_plugins((vmux_feature::RegistryPlugin, ServicePlugin))
                 .add_message::<AppExit>();
-            app.insert_resource(Lifetime {
+            *app.world_mut()
+                .query::<&mut Lifetime>()
+                .single_mut(app.world_mut())
+                .unwrap() = Lifetime {
                 socket,
                 lock: directory.path().join("own.lock"),
                 child: None,
                 launched: false,
                 managed: Host::unmanaged_agent(),
-            });
+            };
             if restarting {
                 app.insert_resource(Restarting);
             }
@@ -701,14 +728,14 @@ mod tests {
         let mut time = Time::<()>::default();
         time.advance_by(std::time::Duration::from_millis(60));
         app.insert_resource(time)
-            .insert_resource(Lifetime {
-                socket: directory.path().join("missing.sock"),
-                lock: directory.path().join("missing.lock"),
-                child: None,
-                launched: false,
-                managed: Host::unmanaged_agent(),
-            })
             .add_systems(Update, start_connection);
+        app.world_mut().spawn(Lifetime {
+            socket: directory.path().join("missing.sock"),
+            lock: directory.path().join("missing.lock"),
+            child: None,
+            launched: false,
+            managed: Host::unmanaged_agent(),
+        });
         let runtime = app
             .world_mut()
             .spawn((

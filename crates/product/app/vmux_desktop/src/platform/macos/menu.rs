@@ -12,8 +12,16 @@ pub(crate) struct MacosMenuPlugin;
 impl Plugin for MacosMenuPlugin {
     fn build(&self, app: &mut App) {
         app.init_non_send::<EditMenuHandles>()
-            .init_resource::<EditMenuEnabled>()
             .add_systems(Update, sync_edit_items.after(CommandSet::ReadRequests));
+        let world = app.world_mut();
+        if world
+            .query::<&EditMenuEnabled>()
+            .iter(world)
+            .next()
+            .is_none()
+        {
+            world.spawn((Name::new("macOS edit menu"), EditMenuEnabled::default()));
+        }
     }
 }
 
@@ -72,15 +80,18 @@ impl EditMenuHandles {
     }
 }
 
-#[derive(Resource, Default)]
+#[derive(Component, Default)]
 struct EditMenuEnabled(Option<bool>);
 
 fn sync_edit_items(
     mut handles: NonSendMut<EditMenuHandles>,
-    mut last_enabled: ResMut<EditMenuEnabled>,
+    mut last_enabled: Query<&mut EditMenuEnabled>,
     intent: Query<&HostFocusIntent>,
     chord_panes: Query<(), With<BindsEditingChords>>,
 ) {
+    let Ok(mut last_enabled) = last_enabled.single_mut() else {
+        return;
+    };
     let Ok(intent) = intent.single() else {
         return;
     };

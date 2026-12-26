@@ -21,7 +21,7 @@ use crate::host::fold::{
     FoldHeaderToggled, FoldIndent, FoldRegionsUpdated, FoldView, HidingFoldHeader, LineFoldGutter,
     StickyFoldHeaders,
 };
-use crate::host::highlight::HighlightScheme;
+use crate::host::highlight::{HighlightPlugin, HighlightScheme};
 use crate::host::keymap::EditorKeymap;
 use crate::keymap::KeymapKind;
 
@@ -29,25 +29,23 @@ pub(crate) struct ViewportPlugin;
 
 impl Plugin for ViewportPlugin {
     fn build(&self, app: &mut App) {
-        app.init_resource::<HighlightScheme>()
-            .add_plugins(UiIpcEventPlugin::<(
-                FileResizeEvent,
-                FileScrollEvent,
-                FileFoldToggle,
-            )>::default())
-            .add_systems(
-                Update,
-                (
-                    sync_wrap_settings.after(EditorFileLoadedSet),
-                    rehighlight_on_color_scheme,
-                    apply_lsp_folds.before(crate::host::fold_preferences::FoldSet::Project),
-                ),
-            )
-            .add_observer(file_resize)
-            .add_observer(file_scroll)
-            .add_observer(file_fold_toggle)
-            .add_observer(render)
-            .add_observer(render_cursor);
+        app.add_plugins((
+            HighlightPlugin,
+            UiIpcEventPlugin::<(FileResizeEvent, FileScrollEvent, FileFoldToggle)>::default(),
+        ))
+        .add_systems(
+            Update,
+            (
+                sync_wrap_settings.after(EditorFileLoadedSet),
+                rehighlight_on_color_scheme,
+                apply_lsp_folds.before(crate::host::fold_preferences::FoldSet::Project),
+            ),
+        )
+        .add_observer(file_resize)
+        .add_observer(file_scroll)
+        .add_observer(file_fold_toggle)
+        .add_observer(render)
+        .add_observer(render_cursor);
     }
 }
 
@@ -350,7 +348,7 @@ fn render_cursor(
 
 fn rehighlight_on_color_scheme(
     mut changes: MessageReader<vmux_ecs::ColorSchemeChanged>,
-    mut scheme: ResMut<HighlightScheme>,
+    mut schemes: Query<&mut HighlightScheme>,
     mut views: Query<(Entity, Edit), With<FileViewport>>,
     mut commands: Commands,
 ) {
@@ -358,7 +356,9 @@ fn rehighlight_on_color_scheme(
         return;
     };
     let dark = matches!(change.0, vmux_ecs::ResolvedScheme::Dark);
-    scheme.dark = dark;
+    if let Ok(mut scheme) = schemes.single_mut() {
+        scheme.dark = dark;
+    }
     for (entity, mut edit) in &mut views {
         let _ = HighlightSchemeUpdated::from((&mut *edit.hl, dark));
         if edit.is_note() {

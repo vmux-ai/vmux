@@ -39,13 +39,13 @@ fn retire(
 }
 
 fn prepare(
-    target: Option<Res<ControlDeliveryTarget>>,
+    targets: Query<&ControlDeliveryTarget>,
     providers: Query<(Entity, &Name, &Endpoint), With<ReleaseProvider>>,
     scopes: Query<&vmux_flag::flag::Context, With<InstallationScope>>,
     channels: Query<&Binding, With<Channel>>,
     mut commands: Commands,
 ) {
-    let Some(target) = target else {
+    let Some(target) = targets.iter().next() else {
         return;
     };
     let Ok(context) = scopes.single() else {
@@ -107,11 +107,13 @@ fn connect(
         (With<Channel>, Without<Pending>),
     >,
     current: Current,
-    target: Option<Res<ControlDeliveryTarget>>,
+    targets: Query<&ControlDeliveryTarget>,
     wake: Option<Res<JobWake>>,
     mut commands: Commands,
 ) {
-    let Some(target) = target else { return };
+    let Some(target) = targets.iter().next() else {
+        return;
+    };
     for (entity, binding, _, connected, nonce, retry) in &mut channels {
         if !current.valid(binding) || connected.is_some() && nonce.is_some() {
             continue;

@@ -45,7 +45,7 @@ impl Plugin for AttachmentPlugin {
             .add_plugins((AttachmentProvisionPlugin, AttachmentSessionPlugin))
             .add_systems(
                 Startup,
-                initialize.run_if(not(resource_exists::<NativePaths>)),
+                initialize.run_if(not(any_with_component::<NativePaths>)),
             )
             .add_systems(
                 Update,
@@ -206,7 +206,7 @@ impl From<Phase> for &'static str {
     }
 }
 
-#[derive(Resource)]
+#[derive(Component)]
 struct NativePaths {
     executable: Option<PathBuf>,
     xcrun: PathBuf,
@@ -214,11 +214,14 @@ struct NativePaths {
 }
 
 fn initialize(mut commands: Commands) {
-    commands.insert_resource(NativePaths {
-        executable: std::env::current_exe().ok(),
-        xcrun: PathBuf::from("xcrun"),
-        axe: None,
-    });
+    commands.spawn((
+        Name::new("Simulator native paths"),
+        NativePaths {
+            executable: std::env::current_exe().ok(),
+            xcrun: PathBuf::from("xcrun"),
+            axe: None,
+        },
+    ));
 }
 
 #[derive(Component)]
@@ -312,9 +315,12 @@ fn admit(
         ),
         With<PageReady>,
     >,
-    paths: Res<NativePaths>,
+    paths: Query<&NativePaths>,
     mut commands: Commands,
 ) {
+    let Ok(paths) = paths.single() else {
+        return;
+    };
     for (view, metadata, attached, device, pending, failed) in &views {
         let Ok(route) = SimulatorRoute::try_from(metadata.url.as_str()) else {
             continue;

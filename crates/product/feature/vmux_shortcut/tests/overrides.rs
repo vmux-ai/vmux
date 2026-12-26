@@ -585,7 +585,12 @@ fn global_hotkey_bindings_project_live_rebinds_clears_and_cross_scope_conflicts(
     );
     app.update();
 
-    let initial_globals = app.world().resource::<GlobalHotkeyBindings>();
+    let initial_globals = app
+        .world_mut()
+        .query::<&GlobalHotkeyBindings>()
+        .single(app.world())
+        .unwrap()
+        .clone();
     assert_eq!(
         initial_globals.bindings,
         vec![
@@ -622,7 +627,12 @@ fn global_hotkey_bindings_project_live_rebinds_clears_and_cross_scope_conflicts(
     });
     app.update();
 
-    let rebound_globals = app.world().resource::<GlobalHotkeyBindings>();
+    let rebound_globals = app
+        .world_mut()
+        .query::<&GlobalHotkeyBindings>()
+        .single(app.world())
+        .unwrap()
+        .clone();
     assert_eq!(
         rebound_globals.bindings,
         vec![
@@ -652,7 +662,11 @@ fn global_hotkey_bindings_project_live_rebinds_clears_and_cross_scope_conflicts(
     });
     app.update();
     assert_eq!(
-        app.world().resource::<GlobalHotkeyBindings>().bindings,
+        app.world_mut()
+            .query::<&GlobalHotkeyBindings>()
+            .single(app.world())
+            .unwrap()
+            .bindings,
         vec![GlobalHotkeyBinding {
             command_id: "global_launcher".to_string(),
             chord: "Alt+Space".to_string(),
@@ -668,7 +682,11 @@ fn global_hotkey_bindings_project_live_rebinds_clears_and_cross_scope_conflicts(
     });
     app.update();
     assert_eq!(
-        app.world().resource::<GlobalHotkeyBindings>().bindings,
+        app.world_mut()
+            .query::<&GlobalHotkeyBindings>()
+            .single(app.world())
+            .unwrap()
+            .bindings,
         vec![
             GlobalHotkeyBinding {
                 command_id: "global_launcher".to_string(),

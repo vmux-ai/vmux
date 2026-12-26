@@ -12,10 +12,19 @@ pub(super) struct CommandBarPresentationPlugin;
 
 impl Plugin for CommandBarPresentationPlugin {
     fn build(&self, app: &mut App) {
-        app.init_resource::<CommandBarRoute>().add_systems(
+        app.add_systems(
             PostUpdate,
             sync_windowed.in_set(crate::BrowserSystemSet::SyncWindowedCommandBar),
         );
+        let world = app.world_mut();
+        if world
+            .query::<&CommandBarRoute>()
+            .iter(world)
+            .next()
+            .is_none()
+        {
+            world.spawn((Name::new("Command bar route"), CommandBarRoute::default()));
+        }
     }
 }
 
@@ -107,7 +116,7 @@ impl CommandBarWindowedFrame {
 struct CommandBarWindowedSync<'w, 's> {
     browsers: NonSend<'w, Browsers>,
     frames: Query<'w, 's, &'static WindowedPageFrames>,
-    route: ResMut<'w, CommandBarRoute>,
+    route: Query<'w, 's, &'static mut CommandBarRoute>,
     commands: Commands<'w, 's>,
 }
 
@@ -118,7 +127,9 @@ impl CommandBarWindowedSync<'_, '_> {
         frame: Option<CommandBarWindowedFrame>,
         scale: f32,
     ) {
-        CommandBarWindowedFrame::publish_route(&mut self.route, owns_input, frame, scale);
+        if let Ok(mut route) = self.route.single_mut() {
+            CommandBarWindowedFrame::publish_route(&mut route, owns_input, frame, scale);
+        }
     }
 
     fn set_open(&mut self, entity: Entity, was_open: bool, open: bool) {

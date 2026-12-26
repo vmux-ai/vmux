@@ -46,7 +46,7 @@ impl Plugin for TrayPlugin {
 #[derive(Component, Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) struct LocalizedTrayItem(pub(crate) &'static str);
 
-#[derive(Resource, Clone)]
+#[derive(Component, Clone)]
 pub(crate) struct DefaultTrayIcon {
     pub(crate) data: TrayIconData,
     pub(crate) template: bool,
@@ -78,10 +78,6 @@ fn configure(locale: Res<ResolvedLocale>, mut commands: Commands) {
     };
     let icon = TrayIconData::from_png(vmux_profile::Product::tray_icon());
     let config = TrayConfig::new(tooltip).with_icon(icon.clone(), true);
-    commands.insert_resource(DefaultTrayIcon {
-        data: icon,
-        template: true,
-    });
     commands.spawn((Name::new("Tray config"), config));
     if non_release {
         commands.spawn((
@@ -115,6 +111,10 @@ fn configure(locale: Res<ResolvedLocale>, mut commands: Commands) {
         DesktopTrayState {
             last_any_visible: None,
             last_locale: locale,
+        },
+        DefaultTrayIcon {
+            data: icon,
+            template: true,
         },
     ));
 }

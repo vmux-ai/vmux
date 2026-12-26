@@ -22,8 +22,7 @@ pub(super) struct SocketInspectPlugin;
 
 impl Plugin for SocketInspectPlugin {
     fn build(&self, app: &mut App) {
-        app.init_resource::<SocketDiscoveryConfig>()
-            .add_plugins(SocketJobsPlugin)
+        app.add_plugins(SocketJobsPlugin)
             .add_observer(on_load_snapshot_file)
             .add_systems(
                 Update,
@@ -42,6 +41,18 @@ impl Plugin for SocketInspectPlugin {
                     .chain()
                     .in_set(JobSet::Apply),
             );
+        let world = app.world_mut();
+        if world
+            .query::<&SocketDiscoveryConfig>()
+            .iter(world)
+            .next()
+            .is_none()
+        {
+            world.spawn((
+                Name::new("Socket discovery config"),
+                SocketDiscoveryConfig::default(),
+            ));
+        }
     }
 }
 
@@ -54,7 +65,7 @@ pub(super) struct OnlineSocket(pub(super) PathBuf);
 #[derive(Component, Clone, Debug)]
 pub(super) struct OfflinePostMortem(pub(super) PostMortemSnapshot);
 
-#[derive(Resource, Default)]
+#[derive(Component, Default)]
 pub(super) struct SocketDiscoveryConfig {
     pub(super) sockets_dir: Option<PathBuf>,
     pub(super) probed: bool,
@@ -68,9 +79,12 @@ struct PendingSocketGeneration {
 
 fn discover_local_sockets(
     watchers: Query<&InspectWatchers>,
-    mut config: ResMut<SocketDiscoveryConfig>,
+    mut configs: Query<&mut SocketDiscoveryConfig>,
     mut commands: Commands,
 ) {
+    let Ok(mut config) = configs.single_mut() else {
+        return;
+    };
     if watchers.single().map_or(0, |w| w.count) == 0 {
         config.probed = false;
         return;
@@ -180,10 +194,13 @@ fn apply_load_snapshot_file(
             With<BlockingTaskFailed<LoadSnapshotFileOutcome>>,
         )>,
     >,
-    mut config: ResMut<SocketDiscoveryConfig>,
+    mut configs: Query<&mut SocketDiscoveryConfig>,
     mut sessions: Query<&mut InspectorSession>,
     mut commands: Commands,
 ) {
+    let Ok(mut config) = configs.single_mut() else {
+        return;
+    };
     for (entity, target, pending, outcome, failed) in &jobs {
         if let Ok(mut session) = sessions.get_mut(target.entity())
             && session.runtime_generation == pending.generation

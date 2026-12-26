@@ -20,7 +20,7 @@ pub struct GlobalHotkeyBinding {
     pub chord: String,
 }
 
-#[derive(Resource, Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Component, Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct GlobalHotkeyBindings {
     pub bindings: Vec<GlobalHotkeyBinding>,
 }
@@ -102,20 +102,31 @@ pub(super) struct ShortcutSyncPlugin;
 
 impl Plugin for ShortcutSyncPlugin {
     fn build(&self, app: &mut App) {
-        app.init_resource::<GlobalHotkeyBindings>()
-            .add_systems(
-                PostStartup,
-                (rebuild_defaults, apply_overrides, project_global_hotkeys).chain(),
-            )
-            .add_systems(
-                Update,
-                (rebuild_defaults, apply_overrides, project_global_hotkeys)
-                    .chain()
-                    .in_set(ShortcutSyncSet)
-                    .after(UiIpcSet::Dispatch)
-                    .after(DocumentStoreSet::Collect)
-                    .before(DomainSet::Command),
-            );
+        app.add_systems(
+            PostStartup,
+            (rebuild_defaults, apply_overrides, project_global_hotkeys).chain(),
+        )
+        .add_systems(
+            Update,
+            (rebuild_defaults, apply_overrides, project_global_hotkeys)
+                .chain()
+                .in_set(ShortcutSyncSet)
+                .after(UiIpcSet::Dispatch)
+                .after(DocumentStoreSet::Collect)
+                .before(DomainSet::Command),
+        );
+        let world = app.world_mut();
+        if world
+            .query::<&GlobalHotkeyBindings>()
+            .iter(world)
+            .next()
+            .is_none()
+        {
+            world.spawn((
+                Name::new("Global hotkey bindings"),
+                GlobalHotkeyBindings::default(),
+            ));
+        }
     }
 }
 
@@ -273,11 +284,14 @@ fn apply_overrides(
 
 fn project_global_hotkeys(
     keymap: Single<Ref<Keymap>>,
-    mut global_hotkeys: ResMut<GlobalHotkeyBindings>,
+    mut global_hotkeys: Query<&mut GlobalHotkeyBindings>,
 ) {
     if !keymap.is_added() && !keymap.is_changed() {
         return;
     }
+    let Ok(mut global_hotkeys) = global_hotkeys.single_mut() else {
+        return;
+    };
     let mut seen = BTreeSet::new();
     let mut bindings = Vec::new();
     for binding in keymap.bindings() {

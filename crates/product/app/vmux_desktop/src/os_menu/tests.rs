@@ -411,8 +411,6 @@ fn quit_menu_selection_reaches_app_exit_in_the_same_frame_with_settings_flush() 
     let mut app = App::new();
     app.insert_resource(bevy::winit::WinitSettings::default())
         .insert_resource(bevy_cef::core::prelude::MessageLoopWakePolicy::default())
-        .insert_resource(vmux_input::PointerInbox::default())
-        .insert_resource(vmux_input::WheelInbox::default())
         .add_message::<vmux_input::PointerUpdated>()
         .add_plugins((
             MinimalPlugins,
@@ -452,8 +450,6 @@ fn exit_guards_stop_power_mode_updates_on_app_exit() {
     let mut app = App::new();
     app.insert_resource(custom.clone())
         .insert_resource(bevy_cef::core::prelude::MessageLoopWakePolicy::default())
-        .insert_resource(vmux_input::PointerInbox::default())
-        .insert_resource(vmux_input::WheelInbox::default())
         .add_message::<vmux_input::PointerUpdated>()
         .add_plugins((
             MinimalPlugins,

@@ -107,11 +107,11 @@ impl Published {
 #[test]
 fn create_requests_a_session_and_opens_its_canonical_route() {
     let mut app = App::new();
-    app.init_resource::<PendingOpens>()
-        .add_message::<CreateRequest>()
+    app.add_message::<CreateRequest>()
         .add_message::<PageOpenRequest>()
         .add_observer(create)
         .add_observer(open_created);
+    app.world_mut().spawn(PendingOpens::default());
     let stack = app.world_mut().spawn_empty().id();
     let webview = app
         .world_mut()
@@ -158,9 +158,8 @@ fn create_requests_a_session_and_opens_its_canonical_route() {
 #[test]
 fn session_view_cannot_create_sessions() {
     let mut app = App::new();
-    app.init_resource::<PendingOpens>()
-        .add_message::<CreateRequest>()
-        .add_observer(create);
+    app.add_message::<CreateRequest>().add_observer(create);
+    app.world_mut().spawn(PendingOpens::default());
     let webview = app
         .world_mut()
         .spawn(super::super::session::SessionView)
@@ -267,9 +266,8 @@ fn stage_changes_use_the_canonical_target_instead_of_client_identity_fields() {
 #[test]
 fn manager_creation_uses_the_requested_agent() {
     let mut app = App::new();
-    app.init_resource::<PendingOpens>()
-        .add_message::<CreateRequest>()
-        .add_observer(create);
+    app.add_message::<CreateRequest>().add_observer(create);
+    app.world_mut().spawn(PendingOpens::default());
     let stack = app.world_mut().spawn_empty().id();
     let webview = app
         .world_mut()

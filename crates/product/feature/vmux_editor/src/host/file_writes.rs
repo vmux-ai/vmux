@@ -55,8 +55,12 @@ mod tests {
             crate::lsp::manager::ManagerPlugin,
         ))
         .insert_non_send(Browsers::default())
-        .insert_resource(ClipboardHandle(false))
         .add_message::<crate::lsp::manager_page::PackageInstallRequest>();
+        app.world_mut()
+            .query::<&mut ClipboardHandle>()
+            .single_mut(app.world_mut())
+            .unwrap()
+            .0 = false;
         app.world_mut().spawn(crate::EditorSettings::default());
         app.add_plugins(crate::lsp::registry::RegistryPlugin::<crate::Feature>::default());
         app.update();
@@ -192,8 +196,12 @@ mod tests {
                 FileLifecyclePlugin,
                 EditExecutionPlugin,
             ))
-            .insert_non_send(Browsers::default())
-            .insert_resource(ClipboardHandle(false));
+            .insert_non_send(Browsers::default());
+        app.world_mut()
+            .query::<&mut ClipboardHandle>()
+            .single_mut(app.world_mut())
+            .unwrap()
+            .0 = false;
         let view = app
             .world_mut()
             .spawn((

@@ -41,16 +41,29 @@ pub(crate) struct FallbackBrowserPlugin;
 
 impl Plugin for FallbackBrowserPlugin {
     fn build(&self, app: &mut App) {
-        app.init_resource::<MissingRendererReported>()
-            .add_systems(Update, report_missing_renderer);
+        app.add_systems(Update, report_missing_renderer);
+        let world = app.world_mut();
+        if world
+            .query::<&MissingRendererReported>()
+            .iter(world)
+            .next()
+            .is_none()
+        {
+            world.spawn((
+                Name::new("Fallback renderer"),
+                MissingRendererReported::default(),
+            ));
+        }
     }
 }
 
-#[derive(Resource, Default)]
+#[derive(Component, Default)]
 struct MissingRendererReported(bool);
 
-fn report_missing_renderer(mut reported: ResMut<MissingRendererReported>) {
-    if !reported.0 {
+fn report_missing_renderer(mut reported: Query<&mut MissingRendererReported>) {
+    if let Ok(mut reported) = reported.single_mut()
+        && !reported.0
+    {
         reported.0 = true;
         warn!("browser_platform: no renderer on this platform, hosted pages will be missing");
     }

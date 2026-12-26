@@ -598,8 +598,10 @@ fn native_queue_loss_invalidates_already_accumulated_input() {
     fixture.app.update();
     let inbox = fixture
         .app
-        .world()
-        .resource::<vmux_input::WheelInbox>()
+        .world_mut()
+        .query::<&vmux_input::WheelInbox>()
+        .single(fixture.app.world())
+        .unwrap()
         .clone();
     for _ in 0..257 {
         inbox.queue.record(NativeWheelInput {

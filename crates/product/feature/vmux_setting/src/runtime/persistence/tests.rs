@@ -18,7 +18,6 @@ fn save_test_app() -> (App, Clock) {
             SettingsSavePlugin,
         ))
         .init_resource::<SettingsDocument>()
-        .init_resource::<SettingsDefaults>()
         .add_message::<SettingsSaveRequest>()
         .add_message::<SettingsWriteRequest>();
     let registry = app.world().resource::<SettingsRegistry>().clone();
@@ -26,10 +25,13 @@ fn save_test_app() -> (App, Clock) {
     for entry in &registry.entries {
         (entry.write_default)(&mut values).unwrap();
     }
-    app.insert_resource(SettingsDefaults {
-        values: values.clone(),
-    })
-    .insert_resource(SettingsDocument {
+    app.world_mut().spawn((
+        Name::new("Settings defaults"),
+        SettingsDefaults {
+            values: values.clone(),
+        },
+    ));
+    app.insert_resource(SettingsDocument {
         values,
         extra_ron: BTreeMap::new(),
         pending_push: false,

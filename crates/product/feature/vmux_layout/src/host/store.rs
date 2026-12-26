@@ -20,7 +20,7 @@ pub enum LayoutStoreSet {
     Restore,
 }
 
-#[derive(Resource, Default)]
+#[derive(Component, Default)]
 struct RestoreState {
     requested: bool,
 }
@@ -36,13 +36,16 @@ impl Plugin for LayoutStorePlugin {
         .add_systems(PreStartup, register)
         .add_message::<LayoutRestoreRequest>()
         .add_message::<LayoutRestoreCommitted>()
-        .init_resource::<RestoreState>()
         .add_systems(
             Update,
             (request_restore, restore_views)
                 .chain()
                 .in_set(LayoutStoreSet::Restore),
         );
+        let world = app.world_mut();
+        if world.query::<&RestoreState>().iter(world).next().is_none() {
+            world.spawn((Name::new("Layout restore state"), RestoreState::default()));
+        }
     }
 }
 
@@ -261,19 +264,24 @@ impl PersistedLayout<'_, '_> {
 
 fn request_restore(
     mut requests: MessageReader<LayoutRestoreRequest>,
-    mut state: ResMut<RestoreState>,
+    mut states: Query<&mut RestoreState>,
 ) {
-    if requests.read().count() > 0 {
+    if requests.read().count() > 0
+        && let Ok(mut state) = states.single_mut()
+    {
         state.requested = true;
     }
 }
 
 fn restore_views(
     layout: PersistedLayout,
-    mut state: ResMut<RestoreState>,
+    mut states: Query<&mut RestoreState>,
     mut committed: MessageWriter<LayoutRestoreCommitted>,
     mut commands: Commands,
 ) {
+    let Ok(mut state) = states.single_mut() else {
+        return;
+    };
     if !state.requested {
         return;
     }

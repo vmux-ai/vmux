@@ -216,7 +216,13 @@ fn pointer_mailbox_overflow_cancels_ownership_and_keeps_the_final_release() {
         true,
     ));
     fixture.app.update();
-    let inbox = fixture.app.world().resource::<PointerInbox>().clone();
+    let inbox = fixture
+        .app
+        .world_mut()
+        .query::<&PointerInbox>()
+        .single(fixture.app.world())
+        .unwrap()
+        .clone();
     for _ in 0..super::inbox::POINTER_INBOX_CAPACITY {
         inbox.0.send(PointerInput::buttons(
             fixture.first,

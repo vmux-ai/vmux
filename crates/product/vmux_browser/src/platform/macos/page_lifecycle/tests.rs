@@ -1,5 +1,5 @@
 use super::super::native_focus::HostedSurfaceGeneration;
-use super::{OpenPageDropdown, PageLifecyclePlugin, PageLifecycleSet};
+use super::{PageLifecyclePlugin, PageLifecycleSet};
 use crate::present::PaneFrame;
 use bevy::prelude::{
     App, Commands, IntoScheduleConfigs, Local, MinimalPlugins, On, Res, ResMut, Resource, Update,
@@ -17,7 +17,7 @@ struct ReadyEvents(usize);
 #[test]
 fn a_handoff_waits_for_the_frame_from_its_new_navigation() {
     let mut app = App::new();
-    app.init_resource::<OpenPageDropdown>().add_plugins((
+    app.add_plugins((
         crate::native_history::NativeHistoryPlugin,
         PageLifecyclePlugin,
     ));
@@ -133,7 +133,6 @@ fn queue_ready_surface(
 fn first_paint_survives_an_interaction_epoch_change_before_mount_delivery() {
     let mut app = App::new();
     app.init_resource::<ReadyEvents>()
-        .init_resource::<OpenPageDropdown>()
         .add_plugins((
             crate::native_history::NativeHistoryPlugin,
             PageLifecyclePlugin,
@@ -202,7 +201,6 @@ fn first_paint_survives_an_interaction_epoch_change_before_mount_delivery() {
 fn stale_ready_does_not_activate_a_new_navigation() {
     let mut app = App::new();
     app.init_resource::<ReadyEvents>()
-        .init_resource::<OpenPageDropdown>()
         .add_plugins((
             crate::native_history::NativeHistoryPlugin,
             PageLifecyclePlugin,
@@ -248,7 +246,6 @@ fn stale_ready_does_not_activate_a_new_navigation() {
 fn document_reload_advances_the_authoritative_navigation_revision() {
     let mut app = App::new();
     app.init_resource::<ReadyEvents>()
-        .init_resource::<OpenPageDropdown>()
         .add_plugins((
             crate::native_history::NativeHistoryPlugin,
             PageLifecyclePlugin,
@@ -310,7 +307,6 @@ fn document_reload_advances_the_authoritative_navigation_revision() {
 fn newer_navigation_rejects_stale_lifecycle_in_the_same_batch() {
     let mut app = App::new();
     app.init_resource::<ReadyEvents>()
-        .init_resource::<OpenPageDropdown>()
         .add_plugins((
             crate::native_history::NativeHistoryPlugin,
             PageLifecyclePlugin,
@@ -365,7 +361,7 @@ fn newer_navigation_rejects_stale_lifecycle_in_the_same_batch() {
 #[test]
 fn exhausted_frame_recovery_fails_the_surface_handoff() {
     let mut app = App::new();
-    app.init_resource::<OpenPageDropdown>().add_plugins((
+    app.add_plugins((
         crate::native_history::NativeHistoryPlugin,
         PageLifecyclePlugin,
     ));
@@ -439,7 +435,6 @@ fn ready_waits_for_the_surface_components_queued_in_the_same_frame() {
     let mut app = App::new();
     let lifecycle = PageLifecycleMailbox::default();
     app.init_resource::<ReadyEvents>()
-        .init_resource::<OpenPageDropdown>()
         .insert_resource(LifecycleSender(lifecycle.clone()))
         .add_observer(record_ready)
         .add_plugins((

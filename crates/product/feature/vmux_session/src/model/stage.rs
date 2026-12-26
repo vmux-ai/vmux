@@ -27,7 +27,6 @@ impl Plugin for StagePlugin {
                 ExternalIdentityIndexSet::of::<ProviderKind, ProviderSessionId, ProviderStage>()
                     .before(crate::mutation::ReceiveSet),
             )
-            .init_resource::<Configuration>()
             .add_plugins((
                 WorkspaceStoredPlugin::<Stage>::default(),
                 WorkspaceStoredPlugin::<StageChangedAt>::default(),
@@ -42,10 +41,17 @@ impl Plugin for StagePlugin {
                     .chain()
                     .in_set(crate::mutation::ReceiveSet),
             );
+        let world = app.world_mut();
+        if world.query::<&Configuration>().iter(world).next().is_none() {
+            world.spawn((
+                Name::new("Session stage configuration"),
+                Configuration::default(),
+            ));
+        }
     }
 }
 
-#[derive(Resource)]
+#[derive(Component)]
 pub(super) struct Configuration {
     pub(super) default_stage: StageId,
     stages: Vec<StageSeed>,
@@ -53,12 +59,6 @@ pub(super) struct Configuration {
 
 impl Default for Configuration {
     fn default() -> Self {
-        Self::load()
-    }
-}
-
-impl Configuration {
-    fn load() -> Self {
         let session: SessionConfiguration = crate::Feature::MANIFEST
             .manifest()
             .session
@@ -107,13 +107,16 @@ struct StageSeed {
 }
 
 fn ensure(
-    configuration: Res<Configuration>,
+    configurations: Query<&Configuration>,
     definitions: Query<
         (Entity, &StageId, &Name, &Order, Has<vmux_ecs::Terminal>),
         With<StageDefinition>,
     >,
     mut commands: Commands,
 ) {
+    let Ok(configuration) = configurations.single() else {
+        return;
+    };
     for stage in &configuration.stages {
         if definitions.iter().any(|(_, id, _, _, _)| id.0 == stage.id) {
             continue;

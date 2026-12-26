@@ -4,7 +4,7 @@ use crate::launch::{AppIdentityConfig, CefLayoutQuery, DesktopRuntimeConfig};
 use crate::platform::{DesktopEnvConfig, DesktopPlatform, Host};
 
 #[cfg(feature = "native-glass")]
-#[derive(Resource, Clone, Default)]
+#[derive(Component, Clone, Default)]
 pub(super) struct BackgroundWallpaper(pub(super) Option<String>);
 
 pub struct DesktopPlatformPlugin;
@@ -18,7 +18,11 @@ impl Plugin for DesktopPlatformPlugin {
     }
 }
 
-fn configure(env: Res<DesktopEnvConfig>, mut commands: Commands) {
+fn configure(
+    env: Res<DesktopEnvConfig>,
+    existing: Query<Entity, With<DesktopRuntimeConfig>>,
+    mut commands: Commands,
+) {
     let layout = CefLayoutQuery {
         exe_path: std::env::current_exe().ok(),
         cef_path_env: env.cef_path.clone(),
@@ -31,17 +35,28 @@ fn configure(env: Res<DesktopEnvConfig>, mut commands: Commands) {
         profile_id: None,
     }
     .linux_app_id();
-    #[cfg(feature = "native-glass")]
-    commands.insert_resource(BackgroundWallpaper(env.background_wallpaper.clone()));
-    commands.insert_resource(DesktopRuntimeConfig {
+    let config = DesktopRuntimeConfig {
         app_id,
         cef_runtime_dir: layout.runtime_dir,
         cef_subprocess_exe: layout.subprocess_exe,
         cef_library_search_paths: layout.library_search_paths,
-    });
+    };
+    let entity = if let Some(entity) = existing.iter().next() {
+        commands.entity(entity).insert(config);
+        entity
+    } else {
+        commands.spawn((Name::new("Desktop runtime"), config)).id()
+    };
+    #[cfg(feature = "native-glass")]
+    commands
+        .entity(entity)
+        .insert(BackgroundWallpaper(env.background_wallpaper.clone()));
 }
 
-fn log_runtime(config: Res<DesktopRuntimeConfig>) {
+fn log_runtime(configs: Query<&DesktopRuntimeConfig>) {
+    let Ok(config) = configs.single() else {
+        return;
+    };
     bevy::log::debug!(
         app_id = %config.app_id,
         cef_runtime_dir = ?config.cef_runtime_dir,

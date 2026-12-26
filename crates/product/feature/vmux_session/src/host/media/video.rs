@@ -7,7 +7,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, Weak};
 use std::time::Duration;
 
-use bevy_ecs::prelude::Resource;
+use bevy_ecs::prelude::Component;
 use vmux_ecs::{TokioRuntime, TokioTaskHandle};
 
 use crate::platform::{Host, SessionPlatform};
@@ -23,7 +23,7 @@ struct RegisteredFile {
     mime: &'static str,
 }
 
-#[derive(Resource, Default)]
+#[derive(Component, Default)]
 pub(crate) struct VideoServer {
     pub(crate) state: Option<Result<VideoServerHandle, String>>,
     pub(crate) task: Option<TokioTaskHandle>,

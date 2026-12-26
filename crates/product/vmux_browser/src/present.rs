@@ -167,7 +167,7 @@ struct VisibleWindowedFrameApplier<'w, 's> {
     browsers: NonSend<'w, Browsers>,
     commands: Commands<'w, 's>,
     settings: Query<'w, 's, &'static LayoutSettings>,
-    clear_color: Res<'w, vmux_layout::window::WindowBackground>,
+    clear_colors: Query<'w, 's, &'static vmux_layout::window::WindowBackground>,
     frames: Query<'w, 's, &'static WindowedPageFrames>,
 }
 
@@ -237,7 +237,8 @@ impl VisibleWindowedFrameApplier<'_, '_> {
             AllCorners(all_corners),
         ));
         self.browsers.set_agent_badge(&entity, scale, None);
-        let c = self.clear_color.0.to_srgba();
+        let bg = self.clear_colors.single().copied().unwrap_or_default();
+        let c = bg.0.to_srgba();
         self.browsers.set_windowed_corner_cover(
             &entity,
             radius,
