@@ -3,10 +3,9 @@ use bevy_ecs::prelude::*;
 use vmux_ecs::session::history::{Read as HistoryRead, Versions as HistoryVersions};
 use vmux_ecs::session::provider::Entries as ProviderEntries;
 use vmux_ecs::session::{
-    ProviderKind, ProviderSessionId, RunState, Session, SessionDuplicate, SessionId,
-    TranscriptLoading, Transcripts,
+    ProviderKind, ProviderSessionId, RunState, Session, SessionDuplicate, SessionId, Transcripts,
 };
-use vmux_ecs::{CreatedAt, EntityTarget};
+use vmux_ecs::{CreatedAt, EntityTarget, Loading};
 use vmux_job::{BlockingSubmit, Lane};
 
 use super::{ConversationReadJob, HistoryPhase};
@@ -39,7 +38,7 @@ fn clear_loaded(
         (
             With<Session>,
             With<SessionId>,
-            With<TranscriptLoading>,
+            With<Loading>,
             Without<ConversationLoadPending>,
             Without<SessionDuplicate>,
         ),
@@ -55,7 +54,7 @@ fn clear_loaded(
             || entries.get(&kind.0, &provider_sid.0).is_none()
             || ConversationSource::new(kind, provider_sid, created_at.0).is_none()
         {
-            commands.entity(session).remove::<TranscriptLoading>();
+            commands.entity(session).remove::<Loading>();
         }
     }
 }
@@ -76,7 +75,7 @@ fn initial(
         (
             With<Session>,
             With<SessionId>,
-            With<TranscriptLoading>,
+            With<Loading>,
             Without<ConversationLoadPending>,
             Without<SessionDuplicate>,
         ),
@@ -268,7 +267,7 @@ fn refreshes(
         (
             With<Session>,
             With<SessionId>,
-            Without<TranscriptLoading>,
+            Without<Loading>,
             Without<ConversationLoadPending>,
             Without<SessionDuplicate>,
         ),

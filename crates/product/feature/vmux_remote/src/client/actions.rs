@@ -9,6 +9,7 @@ use bevy_ecs::query::With;
 use bevy_ecs::schedule::{IntoScheduleConfigs, SystemSet};
 use bevy_ecs::system::{Commands, If, Query, Single};
 use vmux_api::protocol::ApprovalDecision;
+use vmux_ecs::TextDraft;
 use vmux_ecs::time::Deadline;
 
 use crate::client::connection::{MobileRoot, SourceInvalidated};
@@ -127,9 +128,6 @@ pub(crate) struct SetEffortIntent {
 pub(crate) struct AttachPathsIntent {
     pub(crate) paths: Vec<String>,
 }
-
-#[derive(Component, Default)]
-pub(crate) struct ComposerDraft(pub(crate) String);
 
 #[derive(Component, Default)]
 pub(crate) struct ComposerEffectRevision(pub(crate) u64);
@@ -274,7 +272,7 @@ fn reset_for_session(
             Entity,
             &SessionGeneration,
             Option<&SelectedSession>,
-            &mut ComposerDraft,
+            &mut TextDraft,
             &mut MediaQueryState,
             &mut ModelPollState,
             &mut TeamPollState,
@@ -414,7 +412,7 @@ mod tests {
         assert_eq!(
             runtime.with_world_mut(|world| {
                 world
-                    .query_filtered::<&ComposerDraft, With<MobileRoot>>()
+                    .query_filtered::<&TextDraft, With<MobileRoot>>()
                     .single(world)
                     .unwrap()
                     .0
@@ -428,7 +426,7 @@ mod tests {
 
         let (draft, selected) = runtime.with_world_mut(|world| {
             let (draft, selected) = world
-                .query_filtered::<(&ComposerDraft, Option<&SelectedSession>), With<MobileRoot>>()
+                .query_filtered::<(&TextDraft, Option<&SelectedSession>), With<MobileRoot>>()
                 .single(world)
                 .unwrap();
             (draft.0.clone(), selected.cloned())
@@ -457,7 +455,7 @@ mod tests {
                 .unwrap();
             let (route, selected, draft) = {
                 let (route, selected, draft) = world
-                    .query_filtered::<(&MobileRoute, Option<&SelectedSession>, &ComposerDraft), With<MobileRoot>>()
+                    .query_filtered::<(&MobileRoute, Option<&SelectedSession>, &TextDraft), With<MobileRoot>>()
                     .single(world)
                     .unwrap();
                 (*route, selected.is_some(), draft.0.clone())

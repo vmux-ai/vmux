@@ -136,9 +136,9 @@ impl AttachWorld<'_, '_> {
                 .transcripts
                 .read(session_entity, |transcript| transcript.messages.is_empty())
             {
-                session.insert(vmux_ecs::session::TranscriptLoading);
+                session.insert(vmux_ecs::Loading);
             } else {
-                session.remove::<vmux_ecs::session::TranscriptLoading>();
+                session.remove::<vmux_ecs::Loading>();
             }
             if !prompt_title_inserted && !self.titles.contains(session_entity) {
                 session.insert((
@@ -149,7 +149,7 @@ impl AttachWorld<'_, '_> {
         } else {
             self.commands
                 .entity(session_entity)
-                .remove::<(AcpSessionId, vmux_ecs::session::TranscriptLoading)>();
+                .remove::<(AcpSessionId, vmux_ecs::Loading)>();
         }
         anchor
     }

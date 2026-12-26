@@ -164,9 +164,7 @@ fn draft_changed(
     composer.history_scratch.clear();
     composer.draft.clone_from(&trigger.event().payload.text);
     if let Some(session) = targets.session(webview) {
-        commands
-            .entity(session)
-            .remove::<super::prompt::RecoveredDraft>();
+        commands.entity(session).remove::<vmux_ecs::TextDraft>();
     }
     commands.trigger(ComposerChanged::new(webview));
 }

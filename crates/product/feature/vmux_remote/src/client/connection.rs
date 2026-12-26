@@ -77,9 +77,6 @@ pub(crate) enum AuthStage {
 pub(crate) struct SourceEpoch(pub(crate) u64);
 
 #[derive(Component, Default)]
-pub(crate) struct PairDraft(pub(crate) String);
-
-#[derive(Component, Default)]
 pub(crate) struct ConnectionReachable(pub(crate) bool);
 
 #[derive(Component, Default)]

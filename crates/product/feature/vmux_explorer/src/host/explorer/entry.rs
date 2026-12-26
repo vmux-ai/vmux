@@ -56,13 +56,6 @@ pub(super) struct PromptTarget {
     name: String,
 }
 
-#[derive(Component, Default)]
-struct PromptDraft(String);
-
-#[derive(Component)]
-#[component(storage = "SparseSet")]
-struct PromptDirty;
-
 #[derive(EntityEvent)]
 struct CreateEntry {
     #[event_target]

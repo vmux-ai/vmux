@@ -2,14 +2,13 @@ use std::collections::{HashMap, HashSet};
 
 use bevy_app::{App, Plugin, PostUpdate};
 use bevy_ecs::prelude::*;
-use vmux_ecs::{Order, UiStateWrite};
+use vmux_ecs::{FilterQuery, Order, UiStateWrite};
 use vmux_git::RepoInfoCache;
 
 use super::super::catalog::SessionManagerView;
 use super::input::FilterRecord;
 use super::{
-    Filter, ManagerDisplayMode, ManagerFilterOps, ManagerFilters, ManagerQuery, Project, Publish,
-    Selected,
+    Filter, ManagerDisplayMode, ManagerFilterOps, ManagerFilters, Project, Publish, Selected,
 };
 use crate::event::{ProviderSessionTarget, SessionRepositories};
 use crate::manager::{ManagerPresentation, SessionFilter};
@@ -31,20 +30,22 @@ pub(super) struct Membership {
     pub(super) target: Entity,
 }
 
-impl ManagerFilterOps<'_> {
-    fn project(
-        self,
-        snapshot: crate::CatalogSnapshot,
-        repositories: SessionRepositories,
-        query: &ManagerQuery,
-        grid: bool,
-        leaving: &HashSet<String>,
-    ) -> ManagerPresentation {
-        let filters = self.0;
-        let selected_archived = Self::archived_selected(filters);
-        let filter_requested = query.0.starts_with('#');
-        let filter_needle = query
-            .0
+struct ManagerProjection<'a> {
+    filters: ManagerFilterOps<'a>,
+    snapshot: crate::CatalogSnapshot,
+    repositories: SessionRepositories,
+    query: &'a str,
+    grid: bool,
+    leaving: &'a HashSet<String>,
+}
+
+impl ManagerProjection<'_> {
+    fn build(self) -> ManagerPresentation {
+        let filters = self.filters.0;
+        let selected_archived = ManagerFilterOps::archived_selected(filters);
+        let filter_requested = self.query.starts_with('#');
+        let filter_needle = self
+            .query
             .strip_prefix('#')
             .unwrap_or_default()
             .trim()
@@ -52,35 +53,40 @@ impl ManagerFilterOps<'_> {
         let search = if filter_requested {
             String::new()
         } else {
-            query.0.trim().to_ascii_lowercase()
+            self.query.trim().to_ascii_lowercase()
         };
         let mut active = Vec::new();
         let mut archived = Vec::new();
-        for session in &snapshot.sessions {
+        for session in &self.snapshot.sessions {
             if session.archived_at > 0 {
                 archived.push(session.clone());
-                if !selected_archived && leaving.contains(&session.id) {
+                if !selected_archived && self.leaving.contains(&session.id) {
                     active.push(session.clone());
                 }
             } else {
                 active.push(session.clone());
-                if selected_archived && leaving.contains(&session.id) {
+                if selected_archived && self.leaving.contains(&session.id) {
                     archived.push(session.clone());
                 }
             }
         }
-        let category_groups = Self::from_catalog(&snapshot.stages, &active, &search);
+        let category_groups =
+            ManagerFilterOps::from_catalog(&self.snapshot.stages, &active, &search);
         let mut groups = if selected_archived {
-            Self::filtered(&Self::archived(&archived, &search), filters, &repositories)
+            ManagerFilterOps::filtered(
+                &ManagerFilterOps::archived(&archived, &search),
+                filters,
+                &self.repositories,
+            )
         } else {
-            let groups = Self::filtered(&category_groups, filters, &repositories);
-            if Self::stage(filters).is_none() {
-                Self::inbox(&groups)
+            let groups = ManagerFilterOps::filtered(&category_groups, filters, &self.repositories);
+            if ManagerFilterOps::stage(filters).is_none() {
+                ManagerFilterOps::inbox(&groups)
             } else {
                 groups
             }
         };
-        if grid {
+        if self.grid {
             groups.sort_by_key(|group| match group.stage.id.as_str() {
                 "stale" => (0, 0),
                 _ => (1, group.stage.order),
@@ -93,20 +99,23 @@ impl ManagerFilterOps<'_> {
             }
         }
         ManagerPresentation {
-            query: query.0.clone(),
+            query: self.query.to_string(),
             filters: filters.to_vec(),
-            grid,
-            selected_stage: Self::stage(filters).map(str::to_string),
+            grid: self.grid,
+            selected_stage: ManagerFilterOps::stage(filters).map(str::to_string),
             selected_archived,
             archived_count: archived.len(),
             filter_requested,
             filter_needle,
             visible_sessions: !visible_ids.is_empty(),
             visible_ids,
-            agent_options: Self::agents(&snapshot.sessions),
-            project_options: Self::projects(&snapshot.sessions, &repositories),
-            snapshot,
-            repositories,
+            agent_options: ManagerFilterOps::agents(&self.snapshot.sessions),
+            project_options: ManagerFilterOps::projects(
+                &self.snapshot.sessions,
+                &self.repositories,
+            ),
+            snapshot: self.snapshot,
+            repositories: self.repositories,
             category_groups,
             groups,
             ..Default::default()
@@ -313,7 +322,7 @@ fn project(
     event: On<Publish>,
     views: Query<
         (
-            &ManagerQuery,
+            &FilterQuery,
             &ManagerFilters,
             &ManagerDisplayMode,
             &crate::provider::NativeContext,
@@ -389,8 +398,15 @@ fn project(
             .as_mut()
             .map(|cache| cache.bypass_change_detection()),
     });
-    let mut presentation =
-        ManagerFilterOps(&filter_values).project(snapshot, repositories, query, mode.0, &leaving);
+    let mut presentation = ManagerProjection {
+        filters: ManagerFilterOps(&filter_values),
+        snapshot,
+        repositories,
+        query: &query.0,
+        grid: mode.0,
+        leaving: &leaving,
+    }
+    .build();
     presentation.loading = sources.loading() && presentation.snapshot.sessions.is_empty();
     for (entity, parent, _, target, ..) in &projection.members {
         if parent.parent() != event.entity {

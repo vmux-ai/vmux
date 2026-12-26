@@ -54,10 +54,6 @@ struct ExplorerSearchResults {
 }
 
 #[derive(Component)]
-#[component(storage = "SparseSet")]
-struct GlobalSearchDirty;
-
-#[derive(Component)]
 struct PendingGlobalSearch {
     request: GlobalSearchRequest,
     retries_left: u8,

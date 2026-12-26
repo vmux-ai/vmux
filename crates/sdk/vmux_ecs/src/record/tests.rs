@@ -47,7 +47,7 @@ fn component_codecs_preserve_an_external_nested_schema_and_exclude_runtime_state
         .get::<Preferences>(entity)
         .expect("materialized typed component");
     assert_eq!(serde_json::to_value(preferences).unwrap(), expected);
-    app.world_mut().entity_mut(entity).insert(Dirty);
+    app.world_mut().entity_mut(entity).insert(Dirty::new());
     app.world_mut().entity_mut(request).insert(CaptureSpec {
         scope_id: scope,
         entities: vec![entity],

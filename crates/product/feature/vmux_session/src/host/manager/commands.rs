@@ -2,7 +2,7 @@ use bevy_app::{App, Plugin};
 use bevy_ecs::prelude::*;
 use vmux_api::command_bar::OpenRequest;
 use vmux_api::open_target::OpenTarget;
-use vmux_ecs::UiEvent;
+use vmux_ecs::{FilterQuery, UiEvent};
 use vmux_feature::command::{CommandBindingPlugin, CommandDispatch};
 
 use crate::event::{
@@ -12,7 +12,7 @@ use crate::event::{
 
 use super::super::catalog::SessionManagerView;
 use super::projection::Membership;
-use super::{ArchivedFilter, ManagerQuery, Selected};
+use super::{ArchivedFilter, Selected};
 
 pub(super) struct CommandsPlugin;
 
@@ -191,7 +191,7 @@ fn archive_selected(
 fn clear_selection(
     trigger: On<CommandDispatch>,
     bindings: Query<(), With<SessionsClearSelectionBinding>>,
-    views: Query<&ManagerQuery, With<SessionManagerView>>,
+    views: Query<&FilterQuery, With<SessionManagerView>>,
     mut commands: Commands,
 ) {
     if !bindings.contains(trigger.event_target()) {
@@ -218,7 +218,7 @@ fn clear_selection(
 fn toggle_filter(
     trigger: On<CommandDispatch>,
     bindings: Query<(), With<SessionsFilterBinding>>,
-    views: Query<&ManagerQuery, With<SessionManagerView>>,
+    views: Query<&FilterQuery, With<SessionManagerView>>,
     mut commands: Commands,
 ) {
     if !bindings.contains(trigger.event_target()) {

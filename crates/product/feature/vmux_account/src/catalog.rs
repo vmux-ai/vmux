@@ -71,9 +71,6 @@ pub struct DirectoryObservation {
 }
 
 #[derive(Component)]
-pub(crate) struct Loading;
-
-#[derive(Component)]
 pub(super) struct Load;
 
 #[derive(Component)]

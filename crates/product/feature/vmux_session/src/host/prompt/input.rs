@@ -1,6 +1,7 @@
 use bevy_app::{App, Plugin, Update};
 use bevy_ecs::prelude::*;
 use vmux_api::protocol::{AgentAttachment, ClientMessage, SharedMessage};
+use vmux_ecs::TextDraft;
 use vmux_ecs::service::ServiceRequest;
 pub use vmux_ecs::session::surface::RecoverPrompt;
 use vmux_session::{AgentConversationTitle, QueuedPrompts, RunState, SessionId};
@@ -46,10 +47,6 @@ impl Plugin for ChatPromptInputPlugin {
     }
 }
 
-#[derive(Component)]
-#[component(storage = "SparseSet")]
-pub(crate) struct RecoveredDraft(pub(super) String);
-
 fn recover(
     mut requests: PopulatedMessageReader<RecoverPrompt>,
     sessions: Query<(Entity, &SessionId), With<vmux_session::Session>>,
@@ -63,13 +60,13 @@ fn recover(
             if session == &request.session {
                 commands
                     .entity(entity)
-                    .insert(RecoveredDraft(request.text.clone()));
+                    .insert(TextDraft(request.text.clone()));
             }
         }
     }
 }
 
-fn restore(targets: SessionViews, drafts: Populated<&RecoveredDraft>, mut editor: ComposerEditor) {
+fn restore(targets: SessionViews, drafts: Populated<&TextDraft>, mut editor: ComposerEditor) {
     let views: Vec<Entity> = editor.views.iter().collect();
     for view in views {
         let Some(session) = targets.session(view) else {
@@ -79,7 +76,7 @@ fn restore(targets: SessionViews, drafts: Populated<&RecoveredDraft>, mut editor
             continue;
         };
         if draft.0.is_empty() {
-            editor.commands.entity(session).remove::<RecoveredDraft>();
+            editor.commands.entity(session).remove::<TextDraft>();
             continue;
         }
         if editor
@@ -152,7 +149,7 @@ fn submit(
             .insert((title, vmux_session::TitlePending));
     }
     queues.enqueue(session, text, attachments, false);
-    editor.commands.entity(session).remove::<RecoveredDraft>();
+    editor.commands.entity(session).remove::<TextDraft>();
     if matches!(*state, RunState::Errored) {
         *state = RunState::Idle;
         editor
@@ -327,10 +324,7 @@ fn escape(
         .get(webview)
         .is_ok_and(|composer| !composer.draft.is_empty());
     if !running && queues.empty(session_entity) && has_draft {
-        editor
-            .commands
-            .entity(session_entity)
-            .remove::<RecoveredDraft>();
+        editor.commands.entity(session_entity).remove::<TextDraft>();
         editor.apply(webview, String::new(), true, true);
     }
 }

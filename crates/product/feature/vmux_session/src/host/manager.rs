@@ -1,7 +1,7 @@
 use bevy_app::{App, Plugin};
 use bevy_ecs::prelude::*;
 use vmux_ecs::{
-    CascadeRemovePlugin, DespawnChildrenOnRemovePlugin, EntityTarget, PageMetadata,
+    CascadeRemovePlugin, DespawnChildrenOnRemovePlugin, EntityTarget, FilterQuery, PageMetadata,
     UiIpcEventPlugin, UiState, UiStatePlugin,
 };
 
@@ -44,7 +44,7 @@ impl Plugin for ManagerPlugin {
                 CascadeRemovePlugin::<
                     SessionManagerView,
                     (
-                        ManagerQuery,
+                        FilterQuery,
                         ManagerFilters,
                         ManagerDisplayMode,
                         UiState<ManagerUiState>,
@@ -67,9 +67,6 @@ impl Plugin for ManagerPlugin {
         .add_observer(attach);
     }
 }
-
-#[derive(Component, Default)]
-pub(super) struct ManagerQuery(pub(super) String);
 
 #[derive(Component, Default)]
 pub(super) struct ManagerFilters;
@@ -123,7 +120,7 @@ fn attach(
     let current = profiles.single().ok();
     let mut view = commands.entity(entity);
     view.insert((
-        ManagerQuery::default(),
+        FilterQuery::default(),
         ManagerFilters,
         ManagerDisplayMode::default(),
         crate::provider::NativeContext::capture(

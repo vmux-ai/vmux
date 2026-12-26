@@ -404,7 +404,7 @@ fn native_move_paths_reconcile_even_when_link_rewriting_reports_failure() {
 fn entry_transient_markers_use_sparse_set_storage() {
     let mut world = World::new();
     for id in [
-        world.register_component::<PromptDirty>(),
+        world.register_component::<vmux_ecs::Dirty<PromptTarget>>(),
         world.register_component::<VaultRenameActive>(),
         world.register_component::<VaultRenameReady>(),
         world.register_component::<CapturePending>(),

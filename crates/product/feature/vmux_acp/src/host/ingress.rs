@@ -90,9 +90,7 @@ fn project_transcripts(
         else {
             continue;
         };
-        commands
-            .entity(session)
-            .remove::<vmux_ecs::session::TranscriptLoading>();
+        commands.entity(session).remove::<vmux_ecs::Loading>();
         let has_existing = pending
             .get(&session)
             .is_some_and(|(_, messages)| !messages.is_empty())
@@ -294,7 +292,7 @@ fn project_statuses(
                             },
                         ))
                         .remove::<(
-                            vmux_ecs::session::TranscriptLoading,
+                            vmux_ecs::Loading,
                             vmux_ecs::session::RunApproval,
                             vmux_ecs::session::RunError,
                         )>();
@@ -309,10 +307,9 @@ fn project_statuses(
                     }
                 }
                 AgentRunStatus::Errored(message) => {
-                    commands.entity(session).remove::<(
-                        vmux_ecs::session::TranscriptLoading,
-                        vmux_ecs::session::RunApproval,
-                    )>();
+                    commands
+                        .entity(session)
+                        .remove::<(vmux_ecs::Loading, vmux_ecs::session::RunApproval)>();
                     if queue.flush_pending {
                         *state = RunState::Idle;
                         commands
@@ -509,11 +506,7 @@ mod tests {
         app.add_plugins(super::IngressPlugin);
         let session = app
             .world_mut()
-            .spawn((
-                Session,
-                SessionId("session-1".into()),
-                vmux_ecs::session::TranscriptLoading,
-            ))
+            .spawn((Session, SessionId("session-1".into()), vmux_ecs::Loading))
             .id();
         app.world_mut()
             .resource_mut::<Messages<AgentMessagesSnapshot>>()
@@ -524,11 +517,7 @@ mod tests {
 
         app.update();
 
-        assert!(
-            !app.world()
-                .entity(session)
-                .contains::<vmux_ecs::session::TranscriptLoading>()
-        );
+        assert!(!app.world().entity(session).contains::<vmux_ecs::Loading>());
         let snapshots = app
             .world_mut()
             .resource_mut::<Messages<SnapshotReceived>>()
@@ -546,11 +535,7 @@ mod tests {
         let session_id = SessionId("session-1".into());
         let session = app
             .world_mut()
-            .spawn((
-                Session,
-                session_id.clone(),
-                vmux_ecs::session::TranscriptLoading,
-            ))
+            .spawn((Session, session_id.clone(), vmux_ecs::Loading))
             .id();
         app.world_mut().spawn((
             vmux_ecs::session::ConversationEvent,
@@ -580,11 +565,7 @@ mod tests {
             .drain()
             .collect::<Vec<_>>();
         assert!(snapshots.is_empty());
-        assert!(
-            !app.world()
-                .entity(session)
-                .contains::<vmux_ecs::session::TranscriptLoading>()
-        );
+        assert!(!app.world().entity(session).contains::<vmux_ecs::Loading>());
     }
 
     #[test]
@@ -599,7 +580,7 @@ mod tests {
                 SessionId("session-1".into()),
                 RunState::Idle,
                 PromptQueue::default(),
-                vmux_ecs::session::TranscriptLoading,
+                vmux_ecs::Loading,
             ))
             .id();
         app.world_mut().write_message(AgentRunStatusChanged {
@@ -607,11 +588,7 @@ mod tests {
             status: AgentRunStatus::Errored("history unavailable".into()),
         });
         app.update();
-        assert!(
-            !app.world()
-                .entity(session)
-                .contains::<vmux_ecs::session::TranscriptLoading>()
-        );
+        assert!(!app.world().entity(session).contains::<vmux_ecs::Loading>());
         assert_eq!(
             app.world().get::<RunState>(session),
             Some(&RunState::Errored)

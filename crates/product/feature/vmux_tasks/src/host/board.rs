@@ -1,5 +1,4 @@
 use std::collections::HashMap;
-use std::marker::PhantomData;
 use std::path::PathBuf;
 
 use bevy_app::prelude::{App, Plugin};
@@ -10,7 +9,7 @@ use bevy_time::Time;
 use vmux_api::command_bar::PromptRequest;
 use vmux_ecs::store::{PageViewPrefsPlugin, SetViewFilter};
 use vmux_ecs::{
-    ArchiveItem, ClearSelection, MultiSelectPlugin, MultiSelection, RecordUndo, SelectSingle,
+    ArchiveItem, ClearSelection, CollectionSelectionPlugin, RecordUndo, SelectSingle, Selection,
     UiEvent, UiState, UiStatePlugin,
 };
 
@@ -30,7 +29,7 @@ impl Plugin for BoardPlugin {
     fn build(&self, app: &mut App) {
         app.add_plugins((
             UiStatePlugin::<TasksUiState>::default(),
-            MultiSelectPlugin::<String>::default(),
+            CollectionSelectionPlugin::<String>::default(),
             PageViewPrefsPlugin,
             TasksUndoPlugin,
         ))
@@ -52,7 +51,7 @@ impl Plugin for BoardPlugin {
 }
 
 #[derive(Component)]
-#[require(UiState<TasksUiState>, MultiSelection<String>)]
+#[require(UiState<TasksUiState>, Selection<String>)]
 pub(crate) struct TasksBoard {
     pub(super) root: PathBuf,
     pub(super) view_mode: TaskViewMode,
@@ -156,10 +155,7 @@ fn on_select(
             });
         }
         None => {
-            clear_selection.write(ClearSelection {
-                target,
-                marker: PhantomData,
-            });
+            clear_selection.write(ClearSelection::from(target));
         }
     }
     board.dirty = true;
@@ -585,7 +581,7 @@ mod tests {
         });
         app.update();
 
-        let selection = app.world().get::<MultiSelection<String>>(entity).unwrap();
+        let selection = app.world().get::<Selection<String>>(entity).unwrap();
         assert!(selection.selected.contains("TSK-42"));
         assert_eq!(selection.focus.as_deref(), Some("TSK-42"));
 

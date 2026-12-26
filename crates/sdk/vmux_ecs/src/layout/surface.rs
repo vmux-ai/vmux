@@ -6,6 +6,7 @@ use bevy_reflect::Reflect;
 use vmux_api::PageIcon;
 use vmux_flex::prelude::*;
 
+pub use crate::Loading;
 use crate::page::{HostsPage, PageReady, PrewarmedPage};
 use crate::{
     PageIdentity, PageMetadata, PageNavigation, PageNavigationOps, PageOpenId, PageOpenTask,
@@ -22,10 +23,6 @@ pub struct LayoutCef;
 
 #[derive(Component, Default)]
 pub struct ReloadRevision(pub u64);
-
-#[derive(Component)]
-#[component(storage = "SparseSet")]
-pub struct Loading;
 
 #[derive(Component, Clone, Debug, Reflect, Default)]
 #[reflect(Component)]

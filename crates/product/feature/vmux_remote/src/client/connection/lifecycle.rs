@@ -6,7 +6,7 @@ use bevy_ecs::query::With;
 use bevy_ecs::schedule::IntoScheduleConfigs;
 use bevy_ecs::system::{Commands, If, Query, Res, Single};
 use vmux_ecs::time::Clock;
-use vmux_ecs::{OperationBundle, OperationRetained};
+use vmux_ecs::{OperationBundle, OperationRetained, TextDraft};
 use vmux_ui::i18n::translate;
 
 use super::{
@@ -14,13 +14,12 @@ use super::{
     ClientOperationSequence, CloseConnectionRequest, ConnectionAttemptOrigin,
     ConnectionInvalidateSet, ConnectionNotice, ConnectionPairing, ConnectionReachable,
     ConnectionSource, CredentialPersistence, CredentialsLoadOp, DisconnectRequest, MobileRoot,
-    PairDraft, PairLinkChanged, PairRequest, PairingFailure, PostConnectReadsSynced,
-    RefreshDeadline, RemoveCredentialsRequest, ScanCanceled, ScanCompleted, ScanGeneration,
-    ScanOpened, ScanRequest, ScanTicket, SourceEpoch, SourceInvalidated, SourceUnauthorized,
-    SpawnConnectionAttempt,
+    PairLinkChanged, PairRequest, PairingFailure, PostConnectReadsSynced, RefreshDeadline,
+    RemoveCredentialsRequest, ScanCanceled, ScanCompleted, ScanGeneration, ScanOpened, ScanRequest,
+    ScanTicket, SourceEpoch, SourceInvalidated, SourceUnauthorized, SpawnConnectionAttempt,
 };
 use crate::client::actions::{
-    ComposerDraft, ComposerEffectRevision, MediaQueryState, ModelPollState, TeamPollState,
+    ComposerEffectRevision, MediaQueryState, ModelPollState, TeamPollState,
 };
 use crate::client::credentials::{Credentials, CredentialsPath};
 use crate::client::io::LoadCredentialsJob;
@@ -75,7 +74,7 @@ fn spawn_root(
                     StreamConnected::default(),
                     PublishedConnectionState::default(),
                     PublishedSessionState::default(),
-                    ComposerDraft::default(),
+                    TextDraft::default(),
                     ComposerEffectRevision::default(),
                     MediaQueryState::default(),
                     ModelPollState::default(),
@@ -93,7 +92,7 @@ fn spawn_root(
                     ConnectionSource,
                     AuthStage::Loading,
                     SourceEpoch(1),
-                    PairDraft::default(),
+                    TextDraft::default(),
                     ConnectionReachable::default(),
                     PostConnectReadsSynced::default(),
                     ConnectionPairing::default(),
@@ -121,7 +120,7 @@ fn spawn_root(
 
 fn change_link(
     mut requests: PopulatedMessageReader<PairLinkChanged>,
-    If(source): If<Single<(&mut PairDraft, &mut ConnectionNotice), With<ConnectionSource>>>,
+    If(source): If<Single<(&mut TextDraft, &mut ConnectionNotice), With<ConnectionSource>>>,
 ) {
     let (mut draft, mut notice) = source.into_inner();
     for request in requests.read() {
@@ -212,7 +211,7 @@ fn admit_pair(
                 Entity,
                 &mut SourceEpoch,
                 &mut AuthStage,
-                &mut PairDraft,
+                &mut TextDraft,
                 &mut ConnectionNotice,
                 &mut ConnectionReachable,
                 &mut PostConnectReadsSynced,
@@ -286,7 +285,7 @@ fn admit_disconnect(
             Entity,
             &mut SourceEpoch,
             &mut AuthStage,
-            &mut PairDraft,
+            &mut TextDraft,
             &mut ConnectionNotice,
             &mut ConnectionReachable,
             &mut PostConnectReadsSynced,
@@ -354,7 +353,7 @@ fn handle_unauthorized(
             Entity,
             &mut SourceEpoch,
             &mut AuthStage,
-            &mut PairDraft,
+            &mut TextDraft,
             &mut ConnectionNotice,
             &mut ConnectionReachable,
             &mut PostConnectReadsSynced,

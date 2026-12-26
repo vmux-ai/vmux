@@ -1,16 +1,13 @@
 use bevy_app::prelude::*;
 use bevy_cef::prelude::Browsers;
 use bevy_ecs::prelude::*;
-use vmux_ecs::UiEvent;
 use vmux_ecs::event::{
     ExplorerDocument, ExplorerFindInFilesRequest, ExplorerGoto, ExplorerGotoLineRequest,
     ExplorerSearchCompleted, ExplorerSearchEvent,
 };
+use vmux_ecs::{Dirty, UiEvent};
 
-use super::{
-    ExplorerSearchQuery, ExplorerSearchResults, GlobalSearchDirty, GlobalSearchRequest,
-    PendingGlobalSearch,
-};
+use super::{ExplorerSearchQuery, ExplorerSearchResults, GlobalSearchRequest, PendingGlobalSearch};
 use crate::host::explorer::panel::StackExplorerVisibility;
 use crate::host::explorer::{ExplorerPanelDefaults, ExplorerPanelSent};
 
@@ -26,7 +23,7 @@ impl Plugin for ExecutionPlugin {
 
 type GlobalSearchDirtyReady = (
     With<ExplorerSearchQuery>,
-    With<GlobalSearchDirty>,
+    With<Dirty<ExplorerSearchQuery>>,
     With<vmux_ecs::page::PageReady>,
 );
 
@@ -116,7 +113,7 @@ fn apply(
                 collapsed: Vec::new(),
                 opened: String::new(),
             },
-            GlobalSearchDirty,
+            Dirty::<ExplorerSearchQuery>::new(),
         ));
         commands.entity(pending_entity).despawn();
     }
@@ -182,7 +179,7 @@ fn adopt_completed(
             collapsed,
             opened,
         },
-        GlobalSearchDirty,
+        Dirty::<ExplorerSearchQuery>::new(),
     ));
 }
 
@@ -220,6 +217,8 @@ fn emit(
             },
         };
         commands.trigger(vmux_ecs::FileUiStateWrite::from_event(entity, &event));
-        commands.entity(entity).remove::<GlobalSearchDirty>();
+        commands
+            .entity(entity)
+            .remove::<Dirty<ExplorerSearchQuery>>();
     }
 }

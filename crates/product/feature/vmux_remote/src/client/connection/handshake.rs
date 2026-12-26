@@ -5,13 +5,13 @@ use bevy_ecs::query::With;
 use bevy_ecs::schedule::IntoScheduleConfigs;
 use bevy_ecs::system::{Commands, Populated, Query, Res};
 use vmux_ecs::time::Clock;
-use vmux_ecs::{OperationBundle, OperationRetained, OperationState};
+use vmux_ecs::{OperationBundle, OperationRetained, OperationState, TextDraft};
 use vmux_ui::i18n::translate;
 
 use super::{
     ActiveConnectionHandle, AuthStage, CatalogRefresh, CloseConnectionRequest, ConnectionAttempt,
     ConnectionAttemptOrigin, ConnectionCloseOp, ConnectionNotice, ConnectionPairing,
-    ConnectionReachable, ConnectionSource, CredentialsLoadOp, PairDraft, PostConnectReadsSynced,
+    ConnectionReachable, ConnectionSource, CredentialsLoadOp, PostConnectReadsSynced,
     RefreshDeadline, RemoveCredentialsRequest, SourceEpoch, SpawnConnectionAttempt,
     SpawnPostConnectReads,
 };
@@ -47,7 +47,7 @@ fn adopt_loaded_credentials(
         (
             &mut SourceEpoch,
             &mut AuthStage,
-            &mut PairDraft,
+            &mut TextDraft,
             &mut ConnectionNotice,
         ),
         With<ConnectionSource>,
@@ -158,7 +158,7 @@ fn adopt_attempt_success(
         (
             &SourceEpoch,
             &mut AuthStage,
-            &mut PairDraft,
+            &mut TextDraft,
             &mut ConnectionNotice,
             &mut ConnectionReachable,
             &mut PostConnectReadsSynced,
@@ -242,7 +242,7 @@ fn adopt_attempt_failure(
         (
             &SourceEpoch,
             &mut AuthStage,
-            &mut PairDraft,
+            &mut TextDraft,
             &mut ConnectionNotice,
             &mut ConnectionReachable,
             &mut PostConnectReadsSynced,

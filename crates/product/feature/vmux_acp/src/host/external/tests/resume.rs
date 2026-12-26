@@ -215,11 +215,11 @@ fn acp_history_loading_waits_for_protocol_replay() {
             ProviderKind("acp:codex-acp".into()),
             ProviderSessionId("provider".into()),
             CreatedAt(0),
-            TranscriptLoading,
+            Loading,
         ))
         .id();
     app.update();
-    assert!(app.world().entity(session).contains::<TranscriptLoading>());
+    assert!(app.world().entity(session).contains::<Loading>());
     assert!(
         app.world_mut()
             .query::<&ConversationLoadRevision>()

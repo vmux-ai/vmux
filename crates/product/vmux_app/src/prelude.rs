@@ -31,9 +31,14 @@ pub use vmux_api::{
 pub use vmux_browser::BrowserPlugin;
 #[cfg(feature = "ecs")]
 pub use vmux_ecs::{
-    Dirty, DirtyPlugin, FilePath, Generation, GenerationPlugin, IdentityIndex, IdentityIndexPlugin,
-    LeasePlugin, Operation, OperationCompleted, OperationPlugin, OperationPolicy, OperationState,
-    Revision, SelectRequest, Selected, SelectionPlugin, ShutdownPlugin, ShutdownRequest,
+    Busy, ClearSelection, ClearTextDraftRequest, CollectionSelectionPlugin, ContextMenuAnchor,
+    Dirty, DirtyPlugin, DismissContextMenuRequest, Failure, FilePath, FilterQuery, Generation,
+    GenerationPlugin, IdentityIndex, IdentityIndexPlugin, InteractionPlugin, LeasePlugin, Loading,
+    OpenContextMenuRequest, Operation, OperationCompleted, OperationPlugin, OperationPolicy,
+    OperationState, Progress, PruneSelection, Ready, Retired, Revision, SelectAll, SelectRange,
+    SelectRequest, SelectSingle, Selected, Selection, SelectionChanged, SelectionMode,
+    SelectionPlugin, SetFilterQueryRequest, SetTextDraftRequest, ShutdownPlugin, ShutdownRequest,
+    StatusPlugin, TextDraft, ToggleSelection,
 };
 #[cfg(any(feature = "ui", feature = "page-host"))]
 pub use vmux_ecs::{

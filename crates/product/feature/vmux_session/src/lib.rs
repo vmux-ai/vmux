@@ -52,9 +52,7 @@ pub use run_state::{
 pub use runtime::SessionHostPlugin;
 #[cfg(host)]
 pub use runtime::SessionHostPlugin as DomainPlugin;
-pub use session::{
-    AgentConversationTitle, ApprovalCount, ApprovalProjectionSet, TitlePending, TranscriptLoading,
-};
+pub use session::{AgentConversationTitle, ApprovalCount, ApprovalProjectionSet, TitlePending};
 #[cfg(all(host, feature = "thumbnail"))]
 pub use thumbnail::MediaThumbnail;
 pub use title::ConversationTitle;
@@ -154,7 +152,7 @@ mod tests {
     fn transient_marker_components_use_sparse_set_storage() {
         let mut world = World::new();
 
-        assert_sparse_set::<crate::TranscriptLoading>(&mut world);
+        assert_sparse_set::<vmux_ecs::Loading>(&mut world);
         assert_sparse_set::<crate::TitlePending>(&mut world);
         assert_sparse_set::<crate::RunApproval>(&mut world);
         assert_sparse_set::<crate::RunError>(&mut world);

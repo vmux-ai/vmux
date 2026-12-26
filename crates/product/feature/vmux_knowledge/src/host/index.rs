@@ -6,7 +6,7 @@ use bevy_ecs::prelude::*;
 use bevy_ecs::schedule::common_conditions::not;
 use bevy_tasks::{IoTaskPool, Task};
 use vmux_ecs::watch::{FileWatch, FileWatchBatch, FileWatchPlugin, FileWatchSet};
-use vmux_ecs::{JobWake, TaskPoll};
+use vmux_ecs::{Dirty, JobWake, TaskPoll};
 
 use crate::storage::{KnowledgeEnvConfig, ProcessKnowledgeEnv};
 use crate::{
@@ -51,7 +51,7 @@ fn initialize(env: Res<KnowledgeEnvConfig>, mut commands: Commands) {
             KnowledgeIndex::default(),
             LiveKnowledge,
             KnowledgeIndexGeneration(1),
-            KnowledgeIndexDirty,
+            Dirty::<KnowledgeIndex>::new(),
             vault.clone(),
         ))
         .id();
@@ -74,9 +74,6 @@ fn initialize(env: Res<KnowledgeEnvConfig>, mut commands: Commands) {
 #[derive(Component)]
 struct KnowledgeIndexGeneration(u64);
 
-#[derive(Component)]
-struct KnowledgeIndexDirty;
-
 fn drain_watch(
     mut batches: PopulatedMessageReader<FileWatchBatch>,
     mut indexes: Query<&mut KnowledgeIndexGeneration, With<KnowledgeIndex>>,
@@ -88,7 +85,9 @@ fn drain_watch(
             && dirty.insert(batch.watcher)
         {
             generation.0 = generation.0.wrapping_add(1);
-            commands.entity(batch.watcher).insert(KnowledgeIndexDirty);
+            commands
+                .entity(batch.watcher)
+                .insert(Dirty::<KnowledgeIndex>::new());
         }
     }
 }
@@ -97,7 +96,7 @@ fn start(
     If(index): If<
         Single<
             (Entity, &KnowledgeIndexGeneration),
-            (With<KnowledgeIndex>, With<KnowledgeIndexDirty>),
+            (With<KnowledgeIndex>, With<Dirty<KnowledgeIndex>>),
         >,
     >,
     vault: Single<&KnowledgeVault>,
@@ -115,7 +114,7 @@ fn start(
         }
         result
     });
-    commands.entity(entity).remove::<KnowledgeIndexDirty>();
+    commands.entity(entity).remove::<Dirty<KnowledgeIndex>>();
     commands.spawn(KnowledgeIndexTask {
         owner: entity,
         generation,
@@ -146,7 +145,9 @@ fn finish(
             continue;
         };
         if task.generation != generation.0 {
-            commands.entity(task.owner).insert(KnowledgeIndexDirty);
+            commands
+                .entity(task.owner)
+                .insert(Dirty::<KnowledgeIndex>::new());
             if let Some(wake) = wake.as_deref() {
                 wake.0.wake_by_ref();
             }
@@ -268,7 +269,7 @@ mod tests {
             fixture
                 .app
                 .world()
-                .get::<KnowledgeIndexDirty>(fixture.owner)
+                .get::<Dirty<KnowledgeIndex>>(fixture.owner)
                 .is_some()
         );
     }
@@ -330,7 +331,7 @@ mod tests {
             fixture
                 .app
                 .world()
-                .get::<KnowledgeIndexDirty>(fixture.owner)
+                .get::<Dirty<KnowledgeIndex>>(fixture.owner)
                 .is_none()
         );
 

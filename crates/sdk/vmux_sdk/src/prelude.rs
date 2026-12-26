@@ -100,10 +100,15 @@ pub use vmux_ecs::bevy_ecs::schedule::{ScheduleLabel, common_conditions};
 pub use vmux_ecs::bevy_ecs::system::SystemParam;
 #[cfg(feature = "ecs")]
 pub use vmux_ecs::{
-    Dirty, DirtyPlugin, ErrorHandlerPlugin, FilePath, FrameSchedulePlugin, FrameSet, Generation,
-    GenerationPlugin, IdentityIndex, IdentityIndexPlugin, LeasePlugin, Operation, OperationBundle,
-    OperationCompleted, OperationPlugin, OperationPolicy, OperationState, Revision, SelectRequest,
-    Selected, SelectionPlugin, ShutdownPlugin, ShutdownRequest,
+    Busy, ClearSelection, ClearTextDraftRequest, CollectionSelectionPlugin, ContextMenuAnchor,
+    Dirty, DirtyPlugin, DismissContextMenuRequest, ErrorHandlerPlugin, Failure, FilePath,
+    FilterQuery, FrameSchedulePlugin, FrameSet, Generation, GenerationPlugin, IdentityIndex,
+    IdentityIndexPlugin, InteractionPlugin, LeasePlugin, Loading, OpenContextMenuRequest,
+    Operation, OperationBundle, OperationCompleted, OperationPlugin, OperationPolicy,
+    OperationState, Progress, PruneSelection, Ready, Retired, Revision, SelectAll, SelectRange,
+    SelectRequest, SelectSingle, Selected, Selection, SelectionChanged, SelectionMode,
+    SelectionPlugin, SetFilterQueryRequest, SetTextDraftRequest, ShutdownPlugin, ShutdownRequest,
+    StatusPlugin, TextDraft, ToggleSelection,
 };
 #[cfg(any(feature = "ui", feature = "page-host", feature = "ui-bridge"))]
 pub use vmux_ecs::{
