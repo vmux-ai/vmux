@@ -1,6 +1,8 @@
 pub(crate) use basic::{AuxiliaryPreview, BasicPreview};
+pub(crate) use chrome_suite::ChromeSuitePreview;
 pub(crate) use collection::CollectionPreview;
 pub(crate) use composer::{ComposerPreview, EditingPreview, MenuPreview};
+pub(crate) use data_suite::DataSuitePreview;
 pub(crate) use guidelines::GuidelinesPreview;
 pub(crate) use layout_kit::LayoutKitPreview;
 pub(crate) use parity::ParityPreview;
@@ -10,8 +12,10 @@ pub(crate) use workbench::WorkbenchPreview;
 pub(crate) use workspace::{ManagementPreview, NavigationPreview, SurfacePreview};
 
 mod basic;
+mod chrome_suite;
 mod collection;
 mod composer;
+mod data_suite;
 mod guidelines;
 mod layout_kit;
 mod parity;

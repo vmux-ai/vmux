@@ -1,0 +1,14 @@
+#![enable(implicit_some)]
+(
+    id: "confirm-dialog",
+    title: "ConfirmDialog",
+    category: "gallery-category-feedback",
+    components: ["ConfirmDialog"],
+    controls: ["disabled", "checked", "dialog_open"],
+    defaults: (),
+    presets: [
+        (name: "Default", args: ()),
+        (name: "Running", args: (dialog_open: true, checked: true)),
+        (name: "Disabled", args: (disabled: true)),
+    ],
+)

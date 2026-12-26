@@ -1,0 +1,14 @@
+#![enable(implicit_some)]
+(
+    id: "pane-error-boundary",
+    title: "PaneErrorBoundary",
+    category: "gallery-category-feedback",
+    components: ["PaneErrorBoundary", "ErrorBoundaryCard"],
+    controls: ["disabled", "checked"],
+    defaults: (),
+    presets: [
+        (name: "Default", args: ()),
+        (name: "Running", args: (checked: true)),
+        (name: "Disabled", args: (disabled: true)),
+    ],
+)

@@ -4,8 +4,9 @@ use dioxus::prelude::*;
 use vmux_api::address::{AddressCrumb, AddressIntent, AddressOption, PageAddress};
 use vmux_ecs::event::space::ProjectActivateRequest;
 use vmux_ui::components::page_address::{PageBreadcrumbs, PageToolbar, ToolbarControl};
+use vmux_ui::components::status_bar::{StatusBar, StatusBarItem, StatusDotTone};
 use vmux_ui::hooks::send;
-use vmux_ui::i18n::translate;
+use vmux_ui::i18n::{TranslationValue, translate, translate_with};
 use vmux_ui::icon::LineIcon;
 
 use crate::event::*;
@@ -316,5 +317,63 @@ impl HeaderToolbar<'_> {
             );
         }
         toolbar
+    }
+}
+
+#[component]
+pub(super) fn RepositoryStatusBar(
+    branch: String,
+    changed_files: usize,
+    ahead: u32,
+    behind: u32,
+    focused_panel: GitPanel,
+) -> Element {
+    let panel_label = translate(match focused_panel {
+        GitPanel::Files => "git-changes",
+        GitPanel::Branches => "git-branch-changes",
+        GitPanel::Commits => "git-commits",
+        GitPanel::Stash => "git-stashes",
+    });
+    let sync_summary = match (ahead, behind) {
+        (0, 0) => String::new(),
+        (a, 0) => format!("↑{a}"),
+        (0, b) => format!("↓{b}"),
+        (a, b) => format!("↑{a} ↓{b}"),
+    };
+    let dot_tone = if changed_files > 0 {
+        StatusDotTone::Warning
+    } else {
+        StatusDotTone::Success
+    };
+    rsx! {
+        StatusBar {
+            aria_label: translate("git-status"),
+            leading: rsx! {
+                if !branch.is_empty() {
+                    StatusBarItem {
+                        label: branch,
+                        icon: Some(LineIcon::GitBranch),
+                        tone: Some(dot_tone),
+                    }
+                }
+                if !sync_summary.is_empty() {
+                    StatusBarItem {
+                        label: sync_summary,
+                    }
+                }
+            },
+            trailing: rsx! {
+                StatusBarItem {
+                    label: translate_with(
+                        "common-items",
+                        &[("count", TranslationValue::Number(changed_files as i64))],
+                    ),
+                }
+                StatusBarItem {
+                    label: panel_label,
+                    active: true,
+                }
+            },
+        }
     }
 }

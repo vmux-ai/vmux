@@ -2,6 +2,7 @@
 
 use dioxus::prelude::*;
 use vmux_ui::components::button::{Button, ButtonVariant};
+use vmux_ui::components::empty_state::EmptyState;
 use vmux_ui::components::textarea::{Textarea, TextareaVariant};
 use vmux_ui::components::virtual_list::{VirtualList, VirtualListRow};
 use vmux_ui::file_icon::TypeIcon;
@@ -122,9 +123,10 @@ pub(super) fn ChangesCard(
     let repo_root = repository.repo_root.clone();
     let files_empty = repository.files.is_empty();
     let empty = rsx! {
-        div { class: "flex h-full min-h-16 items-center justify-center gap-2 px-3 text-center text-xs text-muted-foreground",
-            LineIconView { icon: LineIcon::ShieldCheck, class: "h-4 w-4 shrink-0 text-success" }
-            div { class: "truncate font-medium text-foreground", {translate("git-repository-clean")} }
+        EmptyState {
+            icon: Some(LineIcon::ShieldCheck),
+            title: translate("git-repository-clean"),
+            class: "h-full min-h-16 py-4".to_string(),
         }
     };
 

@@ -6,7 +6,9 @@ use crate::state::{
 };
 use dioxus::prelude::*;
 use vmux_ui::components::copy::CopyButton;
+use vmux_ui::components::form_field::{FieldLayout, FormField};
 use vmux_ui::components::manager::{ManagerButton, ManagerButtonVariant};
+use vmux_ui::components::notice_banner::{NoticeBanner, NoticeTone};
 use vmux_ui::hooks::send;
 use vmux_ui::i18n::translate;
 
@@ -80,34 +82,46 @@ pub(super) fn RecoveryCard(
                     }
                     if recovery_key_copied() {
                         div { class: "space-y-2 transition-[opacity,transform] duration-300 ease-out starting:translate-y-1 starting:opacity-0",
-                            div { class: "text-xs leading-relaxed text-muted-foreground/70", {translate("vault-recovery-key-verify")} }
-                            input {
-                                autofocus: true,
-                                class: if workflow.recovery_confirmation_complete && !workflow.recovery_confirmation_matches {
-                                    "w-full rounded-xl bg-background/60 px-3 py-2.5 font-mono text-xs text-foreground outline-none ring-1 ring-inset ring-destructive/45 transition focus:ring-destructive/65"
-                                } else {
-                                    "w-full rounded-xl bg-background/60 px-3 py-2.5 font-mono text-xs text-foreground outline-none ring-1 ring-inset ring-foreground/10 transition focus:ring-primary/50"
-                                },
-                                r#type: "password",
-                                value: "{workflow.recovery_confirmation}",
-                                placeholder: translate("vault-recovery-key-verify-placeholder"),
+                            FormField {
+                                label: translate("vault-recovery-key-verify"),
+                                html_for: "vault-recovery-confirmation".to_string(),
+                                layout: FieldLayout::Stacked,
+                                error: (workflow.recovery_confirmation_complete
+                                    && !workflow.recovery_confirmation_matches)
+                                    .then(|| translate("vault-recovery-key-mismatch")),
                                 disabled: workflow.pending.is_some(),
-                                oninput: move |event| {
-                                    let _ = send(&VaultRecoveryConfirmationRequest {
-                                        value: event.value(),
-                                    });
-                                },
-                                onkeydown: move |event: KeyboardEvent| event.stop_propagation(),
+                                class: "py-0".to_string(),
+                                input {
+                                    id: "vault-recovery-confirmation",
+                                    autofocus: true,
+                                    class: if workflow.recovery_confirmation_complete && !workflow.recovery_confirmation_matches {
+                                        "w-full rounded-xl bg-background/60 px-3 py-2.5 font-mono text-xs text-foreground outline-none ring-1 ring-inset ring-destructive/45 transition focus:ring-destructive/65"
+                                    } else {
+                                        "w-full rounded-xl bg-background/60 px-3 py-2.5 font-mono text-xs text-foreground outline-none ring-1 ring-inset ring-foreground/10 transition focus:ring-primary/50"
+                                    },
+                                    r#type: "password",
+                                    value: "{workflow.recovery_confirmation}",
+                                    placeholder: translate("vault-recovery-key-verify-placeholder"),
+                                    disabled: workflow.pending.is_some(),
+                                    oninput: move |event| {
+                                        let _ = send(&VaultRecoveryConfirmationRequest {
+                                            value: event.value(),
+                                        });
+                                    },
+                                    onkeydown: move |event: KeyboardEvent| event.stop_propagation(),
+                                }
                             }
                             if workflow.pending == Some(VaultOperationKind::CreateRecoveryKey) {
                                 div { class: "text-[11px] text-primary", {translate("common-loading")} }
-                            } else if workflow.recovery_confirmation_complete && !workflow.recovery_confirmation_matches {
-                                div { class: "text-[11px] text-destructive", {translate("vault-recovery-key-mismatch")} }
                             }
                         }
                     }
                     if recovery_upload_pending {
-                        div { class: "text-[11px] leading-relaxed text-warning", {translate("vault-recovery-key-upload-pending")} }
+                        NoticeBanner {
+                            tone: NoticeTone::Warning,
+                            title: translate("vault-recovery-key-upload-pending"),
+                            compact: true,
+                        }
                     }
                 }
             } else if !vault.unlocked && vault.recovery_enabled {
@@ -132,7 +146,12 @@ pub(super) fn RecoveryCard(
             } else if vault.recovery_enabled {
                 div { class: "mt-3 text-xs font-medium text-success", {translate("vault-recovery-key-ready")} }
                 if recovery_upload_pending {
-                    div { class: "mt-2 text-[11px] leading-relaxed text-warning", {translate("vault-recovery-key-upload-pending")} }
+                    NoticeBanner {
+                        tone: NoticeTone::Warning,
+                        title: translate("vault-recovery-key-upload-pending"),
+                        compact: true,
+                        class: "mt-2".to_string(),
+                    }
                 }
             } else if !vault.unlocked {
                 div { class: "mt-3 inline-flex items-center gap-1.5 rounded-md bg-foreground/[0.05] px-2 py-1 text-[11px] text-muted-foreground",

@@ -1,0 +1,14 @@
+#![enable(implicit_some)]
+(
+    id: "action-menu",
+    title: "ActionMenu",
+    category: "gallery-category-navigation",
+    components: ["ActionMenu"],
+    controls: ["disabled", "checked"],
+    defaults: (),
+    presets: [
+        (name: "Default", args: ()),
+        (name: "Running", args: (checked: true)),
+        (name: "Disabled", args: (disabled: true)),
+    ],
+)

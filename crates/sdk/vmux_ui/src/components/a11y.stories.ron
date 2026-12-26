@@ -1,0 +1,14 @@
+#![enable(implicit_some)]
+(
+    id: "focus-trap",
+    title: "FocusTrap",
+    category: "gallery-category-primitives",
+    components: ["FocusTrap", "RovingGroup", "RovingTabindex"],
+    controls: ["disabled", "checked", "choice"],
+    defaults: (),
+    presets: [
+        (name: "Default", args: ()),
+        (name: "Running", args: (checked: true, choice: "two")),
+        (name: "Disabled", args: (disabled: true)),
+    ],
+)

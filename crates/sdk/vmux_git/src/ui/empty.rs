@@ -1,7 +1,9 @@
 use dioxus::prelude::*;
 use vmux_ecs::event::space::ProjectActivateRequest;
 use vmux_ui::components::dropdown::Dropdown;
+use vmux_ui::components::empty_state::{EmptyState, SkeletonRows};
 use vmux_ui::components::manager::{ManagerSearchRow, WorkspaceLayout};
+use vmux_ui::components::notice_banner::{NoticeBanner, NoticeTone};
 use vmux_ui::components::project_picker::ProjectSelectPopup;
 use vmux_ui::components::skeleton::Skeleton;
 use vmux_ui::components::tree_row::FileTreeSkeleton;
@@ -94,13 +96,18 @@ impl RepositoryEmpty {
 
 #[component]
 pub(super) fn RepositoryEmptyView(state: RepositoryEmpty) -> Element {
+    let icon = state.icon();
+    let title = state.title();
+    let detail = match state {
+        RepositoryEmpty::Branch { comparison } => comparison,
+        _ => String::new(),
+    };
     rsx! {
-        section { class: "flex min-h-0 flex-1 flex-col items-center justify-center gap-3 px-6 py-12 text-center",
-            LineIconView { icon: state.icon(), class: "size-6 text-muted-foreground" }
-            h2 { class: "text-base font-medium text-foreground", {state.title()} }
-            if let RepositoryEmpty::Branch { comparison } = state {
-                p { class: "max-w-full truncate font-mono text-xs text-muted-foreground", "{comparison}" }
-            }
+        EmptyState {
+            icon: Some(icon),
+            title,
+            detail,
+            class: "min-h-0 flex-1".to_string(),
         }
     }
 }
@@ -212,7 +219,12 @@ pub(super) fn EmptyRepository() -> Element {
                     }
                 }
                 if !message.is_empty() {
-                    p { class: "mt-3 text-ui text-destructive", "{message}" }
+                    NoticeBanner {
+                        tone: NoticeTone::Error,
+                        title: message,
+                        compact: true,
+                        class: "mt-3 text-left".to_string(),
+                    }
                 } else if !current_path.is_empty() {
                     p { class: "mt-3 max-w-full truncate font-mono text-[10px] text-muted-foreground", "{current_path}" }
                 }
@@ -253,10 +265,10 @@ fn GitLoadingSkeleton() -> Element {
                     }
                 },
                 section { class: "min-h-0 min-w-0 flex-1 overflow-hidden bg-transparent px-2.5 pb-2.5",
-                    div { class: "flex flex-col gap-1.5 px-3 py-3", aria_busy: true,
-                        for width in ["w-3/5", "w-[54%]", "w-[57%]", "w-3/4"] {
-                            Skeleton { class: "h-2.5 {width} rounded-sm bg-foreground/[0.055]" }
-                        }
+                    SkeletonRows {
+                        count: 4,
+                        row_height: 36,
+                        class: "px-3 py-3".to_string(),
                     }
                 }
             }
