@@ -38,7 +38,29 @@ mod core_tests {
         app.add_plugins(CliAppPlugins.build().disable::<crate::VmuxToolPlugin>());
         app.update();
         assert!(app.is_plugin_added::<VmuxEcsPlugin>());
+        assert!(app.is_plugin_added::<vmux_ecs::ErrorHandlerPlugin>());
+        assert!(
+            app.world()
+                .contains_resource::<vmux_ecs::FallbackErrorHandler>()
+        );
         assert!(!app.is_plugin_added::<crate::VmuxToolPlugin>());
+    }
+
+    #[cfg(feature = "cli")]
+    #[test]
+    fn cli_app_plugins_handle_fallible_system_without_panicking() {
+        fn fail_update() -> vmux_ecs::EcsResult {
+            Err(vmux_ecs::BevyError::warning("recoverable cli error"))
+        }
+
+        let mut app = App::new();
+        app.add_plugins(CliAppPlugins.build().disable::<crate::VmuxToolPlugin>())
+            .add_systems(bevy_app::Update, fail_update);
+        app.update();
+        assert!(
+            app.world()
+                .contains_resource::<vmux_ecs::FallbackErrorHandler>()
+        );
     }
 
     #[cfg(all(feature = "acp", feature = "tool"))]

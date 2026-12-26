@@ -49,3 +49,27 @@ fn open(
         }
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn fail_update() -> vmux_ecs::EcsResult {
+        Err(vmux_ecs::BevyError::warning("recoverable cli failure"))
+    }
+
+    #[test]
+    fn cli_plugin_installs_error_handler_and_handles_fallible_system() {
+        vmux_ecs::TokioRuntime::new().handle.block_on(async {
+            let mut app = App::new();
+            app.add_plugins(CliPlugin).add_systems(Update, fail_update);
+            app.update();
+
+            assert!(app.is_plugin_added::<vmux_ecs::ErrorHandlerPlugin>());
+            assert!(
+                app.world()
+                    .contains_resource::<vmux_ecs::FallbackErrorHandler>()
+            );
+        });
+    }
+}

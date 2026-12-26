@@ -202,6 +202,11 @@ mod tests {
             .add_plugins(bevy_cef::prelude::IpcPlugin)
             .add_plugins(desktop_plugins)
             .add_plugins(DesktopPluginGroup);
+            assert!(app.is_plugin_added::<vmux_ecs::ErrorHandlerPlugin>());
+            assert!(
+                app.world()
+                    .contains_resource::<bevy::ecs::error::FallbackErrorHandler>()
+            );
             assert!(app.is_plugin_added::<vmux_acp::AcpPlugin>());
             assert!(app.is_plugin_added::<vmux_mcp::McpPlugin>());
             assert!(app.is_plugin_added::<vmux_mcp::McpRegistryPlugin>());

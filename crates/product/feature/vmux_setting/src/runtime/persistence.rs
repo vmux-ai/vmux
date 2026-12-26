@@ -3,6 +3,7 @@ use std::hash::{Hash, Hasher};
 use std::path::PathBuf;
 
 use bevy_app::{App, Plugin, PreStartup, Startup, Update};
+use bevy_ecs::error::{ContextExt, Result as EcsResult, ResultSeverityExt};
 use bevy_ecs::message::Messages;
 use bevy_ecs::prelude::*;
 use ron::value::RawValue;
@@ -252,7 +253,7 @@ fn has_watch_events(batches: Option<Res<Messages<FileWatchBatch>>>) -> bool {
     batches.is_some_and(|messages| !messages.is_empty())
 }
 
-fn reload_settings_on_change(world: &mut World) {
+fn reload_settings_on_change(world: &mut World) -> EcsResult {
     let watched = world
         .query::<(Entity, &SettingsFileLocation)>()
         .iter(world)
@@ -263,7 +264,7 @@ fn reload_settings_on_change(world: &mut World) {
         .map(|mut messages| messages.drain().collect())
         .unwrap_or_default();
     let Some((runtime_entity, path)) = watched else {
-        return;
+        return Ok(());
     };
     let matched = batches.iter().any(|batch| {
         batch.watcher == runtime_entity
@@ -282,18 +283,15 @@ fn reload_settings_on_change(world: &mut World) {
         .is_some()
         || !matched
     {
-        return;
+        return Ok(());
     }
-    let Ok(text) =
-        vmux_path::BoundedFile::read_following_symlinks_to_string(&path, MAX_SETTINGS_BYTES)
-            .inspect_err(|e| warn!("Settings reload failed (read error): {e}"))
-    else {
-        return;
-    };
+    let text = vmux_path::BoundedFile::read_following_symlinks_to_string(&path, MAX_SETTINGS_BYTES)
+        .context("Settings reload failed (read error)")
+        .warn()?;
     let current_hash = LastSelfWriteHash::from(text.as_bytes());
     if world.get::<LastSelfWriteHash>(runtime_entity) == Some(&current_hash) {
         debug!("settings: skipping reload (matches last self-write)");
-        return;
+        return Ok(());
     }
     let defaults = world
         .query::<&SettingsDefaults>()
@@ -305,11 +303,9 @@ fn reload_settings_on_change(world: &mut World) {
         .get_resource::<SettingsRegistry>()
         .cloned()
         .unwrap_or_default();
-    let Ok(outcome) = SettingsLoadOutcome::parse(&registry, &defaults, &text)
-        .inspect_err(|e| warn!("Settings reload failed (parse error): {e}"))
-    else {
-        return;
-    };
+    let outcome = SettingsLoadOutcome::parse(&registry, &defaults, &text)
+        .context("Settings reload failed (parse error)")
+        .warn()?;
     info!("Settings reloaded from {}", path.display());
     for entry in &registry.entries {
         if let Err(e) = (entry.sync_from_map)(world, &outcome.values) {
@@ -335,6 +331,7 @@ fn reload_settings_on_change(world: &mut World) {
     if world.contains_resource::<Messages<SettingsReloaded>>() {
         world.write_message(SettingsReloaded);
     }
+    Ok(())
 }
 
 fn sync_resolved_locale(

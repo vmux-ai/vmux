@@ -1,6 +1,7 @@
 use std::collections::HashMap;
 
 use bevy_app::{App, Plugin, Startup, Update};
+use bevy_ecs::error::{ContextExt, Result as EcsResult, ResultSeverityExt};
 use bevy_ecs::prelude::*;
 use image::ImageFormat;
 use image::imageops::FilterType;
@@ -273,9 +274,9 @@ fn setup(
     sender: Res<EventSender>,
     mut runtime: NonSendMut<TrayRuntime>,
     mut commands: Commands,
-) {
+) -> EcsResult {
     let Some(config) = configs.iter().next() else {
-        return;
+        return Ok(());
     };
     let mut ordered: Vec<(Entity, &TrayItem)> = items.iter().collect();
     ordered.sort_by_key(|(_, item)| item.order);
@@ -294,17 +295,15 @@ fn setup(
         let menu = Menu::new();
         let mut native_items = HashMap::with_capacity(ordered.len());
         for ((_, spec), native_id) in ordered.iter().zip(&bindings) {
-            if spec.separator_before
-                && let Err(error) = menu.append(&PredefinedMenuItem::separator())
-            {
-                tracing::error!(%error, "failed to initialize system tray");
-                return;
+            if spec.separator_before {
+                menu.append(&PredefinedMenuItem::separator())
+                    .context("failed to initialize system tray")
+                    .error()?;
             }
             let item = MenuItem::with_id(native_id.clone(), &spec.label, spec.enabled, None);
-            if let Err(error) = menu.append(&item) {
-                tracing::error!(%error, "failed to initialize system tray");
-                return;
-            }
+            menu.append(&item)
+                .context("failed to initialize system tray")
+                .error()?;
             native_items.insert(spec.id.clone(), item);
         }
         let mut builder = TrayIconBuilder::new()
@@ -315,30 +314,24 @@ fn setup(
             builder = builder.with_title(title);
         }
         if !config.icon.is_empty() {
-            match NativeTrayIcon::try_from(&config.icon) {
-                Ok(icon) => builder = builder.with_icon(icon.0),
-                Err(error) => {
-                    tracing::error!(%error, "failed to initialize system tray");
-                    return;
-                }
-            }
+            let icon = NativeTrayIcon::try_from(&config.icon)
+                .context("failed to initialize system tray")
+                .error()?;
+            builder = builder.with_icon(icon.0);
         }
-        match builder.build() {
-            Ok(tray) => {
-                runtime.handle = Some(TrayHandle {
-                    tray,
-                    items: native_items,
-                });
-            }
-            Err(error) => {
-                tracing::error!(%error, "failed to initialize system tray");
-                return;
-            }
-        }
+        let tray = builder
+            .build()
+            .context("failed to initialize system tray")
+            .error()?;
+        runtime.handle = Some(TrayHandle {
+            tray,
+            items: native_items,
+        });
     }
     for ((entity, _), native_id) in ordered.into_iter().zip(bindings) {
         commands.entity(entity).insert(Entry::identified(native_id));
     }
+    Ok(())
 }
 
 fn dispatch_selections(
@@ -360,7 +353,7 @@ fn apply_updates(
     mut items: Query<&mut TrayItem>,
     mut item_updates: MessageReader<TrayItemUpdate>,
     mut icon_updates: MessageReader<TrayIconUpdate>,
-) {
+) -> EcsResult {
     for update in item_updates.read() {
         for mut item in &mut items {
             if item.id != update.id {
@@ -384,19 +377,19 @@ fn apply_updates(
             }
         }
     }
-    if let Some(update) = icon_updates.read().last()
-        && let Some(handle) = &runtime.handle
-    {
-        match NativeTrayIcon::try_from(&update.icon)
-            .and_then(|icon| Host::set_tray_icon(&handle.tray, icon.0, update.as_template))
-        {
-            Ok(()) => {}
-            Err(error) => tracing::error!(%error, "failed to update tray icon"),
-        }
-    }
+    let icon_result = icon_updates.read().last().and_then(|update| {
+        runtime.handle.as_ref().map(|handle| {
+            NativeTrayIcon::try_from(&update.icon)
+                .and_then(|icon| Host::set_tray_icon(&handle.tray, icon.0, update.as_template))
+        })
+    });
     if runtime.handle.is_some() {
         Host::pump_tray_events();
     }
+    if let Some(result) = icon_result {
+        result.context("failed to update tray icon").error()?;
+    }
+    Ok(())
 }
 
 #[cfg(test)]

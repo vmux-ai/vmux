@@ -2,6 +2,7 @@ use std::collections::BTreeMap;
 use std::path::PathBuf;
 
 use bevy_app::{App, Plugin, Update};
+use bevy_ecs::error::{BevyError, Result as EcsResult};
 use bevy_ecs::prelude::*;
 use bevy_ecs::system::SystemParam;
 use serde::{Deserialize, Serialize};
@@ -211,17 +212,17 @@ fn reconcile_watch(
     watches: Query<(Entity, &FlagOverrideWatch)>,
     mut locals: Query<&mut FlagLocalOverrides>,
     mut sink: FailureSink,
-) {
+) -> EcsResult {
     let (Ok(store), Ok(mut state), Ok(mut doc_config), Ok(mut local)) = (
         stores.single(),
         states.single_mut(),
         doc_configs.single_mut(),
         locals.single_mut(),
     ) else {
-        return;
+        return Ok(());
     };
     if state.loaded_path == store.path {
-        return;
+        return Ok(());
     }
     let had_previous = state.loaded_path.is_some();
     for (entity, _) in &watches {
@@ -236,7 +237,7 @@ fn reconcile_watch(
         if had_previous && !local.0.is_empty() {
             local.0.clear();
         }
-        return;
+        return Ok(());
     };
 
     if let Err(error) = AtomicFile::ensure_parent(path) {
@@ -244,10 +245,12 @@ fn reconcile_watch(
             path: path.display().to_string(),
             reason: error.to_string(),
         };
-        warn!(path = %path.display(), "flag override directory setup failed: {error}");
-        sink.emit(error);
+        sink.emit(error.clone());
         doc_config.path = None;
-        return;
+        return Err(BevyError::warning(format!(
+            "flag override directory setup failed ({}): {error}",
+            path.display()
+        )));
     }
 
     if let Some(parent) = path
@@ -265,6 +268,7 @@ fn reconcile_watch(
         local.0.clear();
     }
     doc_config.path = Some(path.to_path_buf());
+    Ok(())
 }
 
 fn dispatch_reload(
@@ -400,21 +404,21 @@ fn persist_local_overrides(
     mut flush: MessageWriter<DocumentFlushRequest<FlagOverrideDocument>>,
     mut suppressions: MessageWriter<SuppressWatchPath>,
     mut sink: FailureSink,
-) {
+) -> EcsResult {
     let (Ok(store), Ok(local), Ok(mut dirty), Ok((mut doc_config, mut doc))) = (
         stores.single(),
         locals.single(),
         dirties.single_mut(),
         docs.single_mut(),
     ) else {
-        return;
+        return Ok(());
     };
     if !dirty.0 {
-        return;
+        return Ok(());
     }
     dirty.0 = false;
     let Some(path) = store.path.as_deref() else {
-        return;
+        return Ok(());
     };
     let encoded = match String::try_from(local) {
         Ok(encoded) => encoded,
@@ -423,9 +427,11 @@ fn persist_local_overrides(
                 path: path.display().to_string(),
                 reason: error.to_string(),
             };
-            warn!(path = %path.display(), "flag override persist failed: {error}");
-            sink.emit(error);
-            return;
+            sink.emit(error.clone());
+            return Err(BevyError::warning(format!(
+                "flag override persist failed ({}): {error}",
+                path.display()
+            )));
         }
     };
     let content_hash = WatchContentHash::from(encoded.as_bytes());
@@ -433,4 +439,5 @@ fn persist_local_overrides(
     doc_config.path = Some(path.to_path_buf());
     doc.0 = local.0.clone();
     flush.write(DocumentFlushRequest::default());
+    Ok(())
 }

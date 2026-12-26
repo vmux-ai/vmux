@@ -2,6 +2,7 @@ use std::collections::HashMap;
 use std::path::PathBuf;
 
 use bevy_app::{App, Plugin, PreStartup, Update};
+use bevy_ecs::error::{ContextExt, Result as EcsResult, ResultSeverityExt};
 use bevy_ecs::prelude::*;
 use notify::{RecommendedWatcher, RecursiveMode, Watcher};
 use vmux_channel::{AsyncChannelPlugin, MessageSender};
@@ -41,27 +42,25 @@ struct WatchHandle(RecommendedWatcher);
 #[derive(Resource, Default)]
 pub(crate) struct WatchedPaths(pub(crate) HashMap<PathBuf, WatchMode>);
 
-fn start(world: &mut World) {
+fn start(world: &mut World) -> EcsResult {
     if world.contains_non_send::<WatchHandle>() {
-        return;
+        return Ok(());
     }
     let Some(sender) = world
         .get_resource::<MessageSender<FileWatchEvent>>()
         .cloned()
     else {
-        return;
+        return Ok(());
     };
     let watcher = notify::recommended_watcher(move |result: notify::Result<notify::Event>| {
         if let Some(event) = FileWatchEvent::from_notify(result) {
             let _ = sender.send(event);
         }
-    });
-    match watcher {
-        Ok(watcher) => {
-            world.insert_non_send(WatchHandle(watcher));
-        }
-        Err(error) => tracing::warn!("file watcher init failed: {error}"),
-    }
+    })
+    .context("file watcher init failed")
+    .warn()?;
+    world.insert_non_send(WatchHandle(watcher));
+    Ok(())
 }
 
 type WatchRow = (

@@ -2,6 +2,7 @@ use std::collections::HashSet;
 use std::marker::PhantomData;
 
 use bevy_app::prelude::*;
+use bevy_ecs::error::{BevyError, Result as EcsResult};
 use bevy_ecs::lifecycle::HookContext;
 use bevy_ecs::prelude::*;
 use bevy_ecs::world::DeferredWorld;
@@ -113,16 +114,19 @@ where
     world.commands().entity(entity).observe(forward::<T>);
 }
 
-fn forward<T>(trigger: On<CommandDispatch>, mut commands: Commands)
+fn forward<T>(trigger: On<CommandDispatch>, mut commands: Commands) -> EcsResult
 where
     T: Message + for<'a> TryFrom<&'a CommandInvocation>,
 {
     let invocation = &trigger.event().invocation;
     let Ok(message) = T::try_from(invocation) else {
-        warn!(command = %invocation.id, "command message rejected its registered definition");
-        return;
+        return Err(BevyError::warning(format!(
+            "command '{}' message rejected its registered definition",
+            invocation.id
+        )));
     };
     commands.write_message(message);
+    Ok(())
 }
 
 #[derive(Clone, Copy)]

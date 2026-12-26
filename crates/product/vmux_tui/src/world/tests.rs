@@ -883,3 +883,26 @@ fn detach_live_terminals_emits_detach_only_for_persistent_service_and_persists_p
         "persistent daemon mode must mark ServiceDetaching on detach"
     );
 }
+
+#[test]
+fn tui_runtime_installs_error_handler_and_handles_fallible_system() {
+    fn fail_update() -> vmux_ecs::EcsResult {
+        Err(vmux_ecs::BevyError::warning("recoverable tui failure"))
+    }
+
+    let dir = vmux_test::TestTempDir::new("vmux-tui-error-handler").unwrap();
+    let mut app = boot_test_app(
+        80,
+        24,
+        dir.path().to_path_buf(),
+        DesktopConfig::for_test(dir.path()),
+    );
+    app.add_systems(Update, fail_update);
+    app.update();
+
+    assert!(app.is_plugin_added::<vmux_ecs::ErrorHandlerPlugin>());
+    assert!(
+        app.world()
+            .contains_resource::<vmux_ecs::FallbackErrorHandler>()
+    );
+}
