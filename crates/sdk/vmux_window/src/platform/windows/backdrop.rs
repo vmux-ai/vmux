@@ -1,8 +1,6 @@
-use vmux_page::PageAppearance;
-
 use crate::backdrop::{
-    BackdropOutcome, SurfaceRgb, SystemAppearance, WindowBackdropConfig, WindowCornerStyle,
-    WindowGlassStyle,
+    BackdropOutcome, SurfaceRgb, SystemAppearance, WindowAppearance, WindowBackdropConfig,
+    WindowCornerStyle, WindowGlassStyle,
 };
 
 pub(crate) const DWMWA_USE_IMMERSIVE_DARK_MODE_PRE_20H1: u32 = 19;
@@ -128,9 +126,9 @@ pub(crate) struct DwmBackdropPlan {
 impl WindowsBackdropInput {
     fn dark_mode_call(self) -> Option<DwmAttributeCall> {
         let dark = match self.config.appearance {
-            PageAppearance::Dark => true,
-            PageAppearance::Light => false,
-            PageAppearance::System => !matches!(self.system_appearance, SystemAppearance::Light),
+            WindowAppearance::Dark => true,
+            WindowAppearance::Light => false,
+            WindowAppearance::System => !matches!(self.system_appearance, SystemAppearance::Light),
         };
         let attribute = if self.build.supports_dark_mode() {
             DWMWA_USE_IMMERSIVE_DARK_MODE
@@ -315,7 +313,7 @@ mod tests {
             let plan = DwmBackdropPlan::from(WindowsBackdropInput {
                 config: WindowBackdropConfig {
                     style,
-                    appearance: PageAppearance::Dark,
+                    appearance: WindowAppearance::Dark,
                     corners,
                     frameless: false,
                     caption_color: None,
@@ -356,7 +354,7 @@ mod tests {
         let mica = DwmBackdropPlan::from(WindowsBackdropInput {
             config: WindowBackdropConfig {
                 style: WindowGlassStyle::Mica,
-                appearance: PageAppearance::Light,
+                appearance: WindowAppearance::Light,
                 corners: WindowCornerStyle::Round,
                 frameless: true,
                 caption_color: Some(SurfaceRgb {
@@ -389,7 +387,7 @@ mod tests {
         let acrylic = DwmBackdropPlan::from(WindowsBackdropInput {
             config: WindowBackdropConfig {
                 style: WindowGlassStyle::Acrylic,
-                appearance: PageAppearance::System,
+                appearance: WindowAppearance::System,
                 corners: WindowCornerStyle::Round,
                 frameless: false,
                 caption_color: None,
@@ -432,7 +430,7 @@ mod tests {
         let win10_20h1 = DwmBackdropPlan::from(WindowsBackdropInput {
             config: WindowBackdropConfig {
                 style: WindowGlassStyle::Mica,
-                appearance: PageAppearance::System,
+                appearance: WindowAppearance::System,
                 corners: WindowCornerStyle::Round,
                 frameless: true,
                 caption_color: None,

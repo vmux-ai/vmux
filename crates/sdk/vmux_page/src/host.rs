@@ -1,10 +1,11 @@
-use bevy_app::{App, Plugin, PostUpdate, PreUpdate, Update};
-use bevy_ecs::prelude::{
-    Changed, ChildOf, Commands, Discard, Entity, EntityEvent, Has, IntoScheduleConfigs,
-    MessageWriter, Name, NonSendMut, On, Populated, Query, ResMut, Single, With, Without,
-};
+use bevy_app::{App, Plugin, PostUpdate, PreUpdate, Startup, Update};
 #[cfg(native_host)]
-use bevy_ecs::prelude::{NonSend, Res};
+use bevy_ecs::prelude::Res;
+use bevy_ecs::prelude::{
+    ChildOf, Commands, Discard, Entity, EntityEvent, Has, IntoScheduleConfigs, MessageWriter, Name,
+    NonSend, NonSendMut, On, Populated, Query, ResMut, Single, With, Without,
+};
+use bevy_window::PrimaryWindow;
 use vmux_api::UiEventPermissions;
 #[cfg(native_host)]
 use vmux_ecs::UiPageReady;
@@ -15,27 +16,63 @@ use vmux_ecs::{
 use vmux_flex::{ComputedNode, LayoutSystems, WindowViewportPlugin};
 
 pub use components::{
-    AttachHostedPage, HostedPage, PageAppearance, PageBounds, PageFocusRequest, PageHostMode,
-    PageHostSet, PageLifecycle, PageRoot, PageScriptRequest, PageStylesheet,
+    AttachHostedPage, HostedPage, PageAppearance, PageBounds, PageFocusRequest, PageHostConfig,
+    PageHostMode, PageHostSet, PageLifecycle, PageRoot, PageScriptRequest, PageStylesheet,
 };
 use components::{BackendMode, RegisteredPermissions, TargetWindows};
 use interaction::PageHostInteractionPlugin;
+use present::PageHostPresentPlugin;
+
+use crate::Page;
 
 mod components;
 mod interaction;
 #[cfg(native_host)]
 mod native;
+mod present;
 
 #[derive(Default)]
 pub struct PageHostPlugin {
     mode: PageHostMode,
+    startup_page: Option<&'static Page>,
+    config: PageHostConfig,
 }
 
 impl PageHostPlugin {
+    pub fn new(mode: PageHostMode, config: PageHostConfig) -> Self {
+        Self {
+            mode,
+            startup_page: None,
+            config,
+        }
+    }
+
     pub fn headless() -> Self {
         Self {
             mode: PageHostMode::Headless,
+            startup_page: None,
+            config: PageHostConfig::default(),
         }
+    }
+
+    pub fn page(mut self, page: &'static Page) -> Self {
+        self.startup_page = Some(page);
+        self
+    }
+
+    pub fn appearance(mut self, appearance: PageAppearance) -> Self {
+        self.config = self.config.appearance(appearance);
+        self
+    }
+
+    pub fn stylesheet(mut self, css: impl Into<String>) -> Self {
+        self.config = self.config.stylesheet(css);
+        self
+    }
+
+    pub fn asset_directory(mut self, directory: impl Into<FilePath>) -> Self {
+        self.config = self.config.asset_directory(directory);
+        self
     }
 }
 
@@ -60,10 +97,26 @@ impl Plugin for PageHostPlugin {
                 BackendMode(native_enabled),
             ));
         }
+        let existing_config = app
+            .world_mut()
+            .query_filtered::<Entity, With<PageHostConfig>>()
+            .iter(app.world())
+            .next();
+        if let Some(entity) = existing_config {
+            if let Some(mut config) = app.world_mut().get_mut::<PageHostConfig>(entity) {
+                *config = self.config.clone();
+            }
+        } else {
+            app.world_mut()
+                .spawn((Name::new("Page host config"), self.config.clone()));
+        }
+        if let Some(page) = self.startup_page {
+            page.register_contract(app);
+        }
         app.init_resource::<RegisteredPermissions>()
             .init_non_send::<crate::PageCatalog>()
             .add_observer(on_discard)
-            .add_plugins(PageHostInteractionPlugin)
+            .add_plugins((PageHostInteractionPlugin, PageHostPresentPlugin))
             .configure_sets(PreUpdate, PageHostSet::Drain)
             .configure_sets(Update, PageHostSet::Manage)
             .configure_sets(
@@ -72,29 +125,23 @@ impl Plugin for PageHostPlugin {
                     .after(LayoutSystems::Layout)
                     .after(UiStateFlushSet),
             )
+            .add_systems(Startup, attach_startup)
             .add_systems(PreUpdate, drain_events.in_set(PageHostSet::Drain))
             .add_systems(
                 Update,
                 (ensure_metadata, sync_permissions, unmount_retired, mount)
                     .chain()
                     .in_set(PageHostSet::Manage),
-            )
-            .add_systems(
-                PostUpdate,
-                (sync_bounds, render).chain().in_set(PageHostSet::Present),
             );
+        app.world_mut()
+            .non_send_mut::<crate::PageCatalog>()
+            .set_startup(self.startup_page);
         #[cfg(native_host)]
         app.init_non_send::<native::NativeRenderer>()
             .configure_sets(
                 PostUpdate,
                 PageHostSet::Present.after(crate::WryWebViewSet::Render),
-            )
-            .add_systems(
-                PostUpdate,
-                sync_appearance.before(crate::WryWebViewSet::Sync),
             );
-        #[cfg(not(native_host))]
-        app.add_systems(PostUpdate, sync_appearance.in_set(PageHostSet::Present));
     }
 
     fn finish(&self, app: &mut App) {
@@ -103,6 +150,37 @@ impl Plugin for PageHostPlugin {
             "PageHostPlugin requires UiIpcPlugin"
         );
     }
+}
+
+fn attach_startup(
+    catalog: NonSend<crate::PageCatalog>,
+    config: Single<&PageHostConfig>,
+    primary: Query<Entity, With<PrimaryWindow>>,
+    mut commands: Commands,
+) {
+    let Ok(window) = primary.single() else {
+        return;
+    };
+    let Some(page) = catalog.startup() else {
+        return;
+    };
+    let mut page_entity = commands.spawn((
+        HostedPage::new(page),
+        PageRoot,
+        config.appearance,
+        ChildOf(window),
+    ));
+    if let Some(css) = &config.stylesheet {
+        page_entity.insert(PageStylesheet(css.clone()));
+    }
+    if let Some(directory) = &config.asset_directory {
+        page_entity.insert(directory.clone());
+    }
+    let page_id = page_entity.id();
+    commands.queue(AttachHostedPage {
+        entity: page_id,
+        page,
+    });
 }
 
 fn ensure_metadata(
@@ -318,95 +396,6 @@ fn unmount_retired(
 #[cfg(not(native_host))]
 fn unmount_retired(_mode: Single<&BackendMode>) {}
 
-fn sync_bounds(
-    mut pages: Query<
-        (
-            Entity,
-            Option<&ChildOf>,
-            Option<&ComputedNode>,
-            Has<PageRoot>,
-            &mut PageBounds,
-        ),
-        (With<HostedPage>, With<UiIpcReady>),
-    >,
-    windows: TargetWindows,
-    mode: Single<&BackendMode>,
-    #[cfg(native_host)] mut native_pages: native::NativePages,
-) {
-    for (entity, child_of, computed, is_root, mut bounds) in &mut pages {
-        let next = if let Some(node) =
-            computed.filter(|node| !vmux_flex::NodeRect::from(*node).is_empty())
-        {
-            PageBounds::from_computed(node)
-        } else {
-            let Some(window) = windows
-                .target(child_of, is_root)
-                .and_then(|id| windows.get(id))
-            else {
-                continue;
-            };
-            PageBounds::from_window(window)
-        };
-        if *bounds != next {
-            *bounds = next;
-            #[cfg(native_host)]
-            if mode.0 {
-                native_pages.set_page_bounds(entity, next);
-            }
-            let _ = (entity, &mode);
-        }
-    }
-}
-
-#[cfg(native_host)]
-fn sync_appearance(
-    mut pages: Populated<
-        (&PageAppearance, &mut crate::PageSurfaceAppearance),
-        (With<HostedPage>, With<UiIpcReady>, Changed<PageAppearance>),
-    >,
-    mode: Single<&BackendMode>,
-) {
-    if !mode.0 {
-        return;
-    }
-    for (appearance, mut surface_appearance) in &mut pages {
-        let next = crate::Appearance::from(*appearance);
-        if surface_appearance.0 != next {
-            surface_appearance.0 = next;
-        }
-    }
-}
-
-#[cfg(not(native_host))]
-fn sync_appearance(
-    pages: Populated<
-        (Entity, &PageAppearance),
-        (With<HostedPage>, With<UiIpcReady>, Changed<PageAppearance>),
-    >,
-    mode: Single<&BackendMode>,
-) {
-    for (entity, appearance) in &pages {
-        let _ = (entity, appearance, &mode);
-    }
-}
-
-fn render(
-    mut lifecycles: Query<&mut PageLifecycle, (With<HostedPage>, With<UiIpcReady>)>,
-    mode: Single<&BackendMode>,
-    #[cfg(native_host)] views: NonSend<crate::WryWebViews>,
-) {
-    #[cfg(native_host)]
-    if mode.0 {
-        for view in views.active.values() {
-            view.flush_dom();
-        }
-    }
-    let _ = &mode;
-    for mut lifecycle in &mut lifecycles {
-        lifecycle.renders = lifecycle.renders.saturating_add(1);
-    }
-}
-
 #[cfg(native_host)]
 fn drain_events(
     mode: Single<&BackendMode>,
@@ -478,7 +467,7 @@ mod tests {
     use vmux_ecs::{UiEmitEvent, UiStateWrite};
     use vmux_flex::FlexPlugin;
 
-    use crate::{Page, PageContractPlugin};
+    use crate::PageContractPlugin;
 
     #[vmux_api::ui_state(Default, Eq)]
     struct CounterUiState {
@@ -714,5 +703,35 @@ mod tests {
                 .hosted(entity)
                 .is_none()
         );
+    }
+
+    #[test]
+    fn startup_page_mounts_as_child_of_primary_window_with_bounds() {
+        let mut app = App::new();
+        app.add_plugins((
+            vmux_test::TestCorePlugins,
+            FlexPlugin,
+            PageHostPlugin::headless()
+                .page(&COUNTER_PAGE)
+                .stylesheet("body{margin:0}"),
+        ));
+        app.world_mut().spawn((
+            Window {
+                resolution: (1024, 720).into(),
+                ..Default::default()
+            },
+            PrimaryWindow,
+        ));
+        app.update();
+
+        let world = app.world_mut();
+        let (page, bounds, parent) = world
+            .query_filtered::<(Entity, &PageBounds, &ChildOf), With<UiIpcReady>>()
+            .single(world)
+            .unwrap();
+        assert_eq!(bounds.width, 1024.0);
+        assert_eq!(bounds.height, 720.0);
+        assert!(world.get::<PrimaryWindow>(parent.parent()).is_some());
+        assert!(world.get::<HostedPage>(page).is_some());
     }
 }

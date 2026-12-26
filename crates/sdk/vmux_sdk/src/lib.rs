@@ -1,3 +1,5 @@
+#[cfg(feature = "window")]
+pub use desktop::{DesktopConfig, DesktopPlugin};
 #[cfg(feature = "ecs")]
 pub use groups::MinimalPlugins;
 #[cfg(feature = "mobile")]
@@ -153,6 +155,8 @@ pub mod __private {
     pub use serde;
 }
 
+#[cfg(feature = "window")]
+mod desktop;
 mod groups;
 #[cfg(feature = "jobs")]
 mod platform;

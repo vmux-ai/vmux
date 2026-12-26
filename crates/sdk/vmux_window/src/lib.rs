@@ -2,24 +2,22 @@ use std::collections::HashSet;
 
 use bevy_app::{App, AppExit, Plugin, Startup, Update};
 use bevy_ecs::prelude::{
-    ChildOf, Commands, Component, Entity, IntoScheduleConfigs, Message, MessageReader,
-    MessageWriter, Name, Query, Single, With,
+    Commands, Component, Entity, IntoScheduleConfigs, Message, MessageReader, MessageWriter, Name,
+    Query, Single, With,
 };
 use bevy_ecs::schedule::ApplyDeferred;
 use bevy_window::{
     CompositeAlphaMode, ExitCondition, MonitorSelection, PrimaryWindow, Window, WindowPlugin,
     WindowPosition, WindowResolution,
 };
-use vmux_ecs::{FilePath, ShutdownPlugin, ShutdownRequest};
-use vmux_page::{
-    AttachHostedPage, HostedPage, Page, PageAppearance, PageHostPlugin, PageRoot, PageStylesheet,
-};
+use vmux_ecs::{ShutdownPlugin, ShutdownRequest};
 
 #[cfg(feature = "native")]
 pub use backdrop::WindowBackdropPlugin;
 pub use backdrop::{
     BackdropEnvConfig, BackdropOutcome, DetectedSystemAppearance, SurfaceRgb, SystemAppearance,
-    WindowBackdropConfig, WindowBackdropState, WindowCornerStyle, WindowGlassStyle,
+    WindowAppearance, WindowBackdropConfig, WindowBackdropState, WindowCornerStyle,
+    WindowGlassStyle,
 };
 #[cfg(feature = "diagnostics")]
 pub use diagnostics::{DiagnosticsConfig, DiagnosticsPlugin};
@@ -29,8 +27,6 @@ pub use file_drop::{
     FileDragOutDispatched, FileDropPosition, PendingFileDragOut, StartFileDragOutRequest,
     WindowFileDropPlugin, WindowFileDropSet, WindowFileHoverState,
 };
-#[cfg(feature = "mobile")]
-pub use mobile::{MobileConfig, MobilePlugin, MobileRuntime};
 pub use persistence::{
     DisplayWorkArea, LoadWindowStatesRequest, PersistedWindowGeometry, RecordWindowGeometryRequest,
     SaveWindowStatesRequest, WindowGeometryClamp, WindowGeometryError, WindowPersistenceKey,
@@ -55,8 +51,6 @@ pub mod diagnostics;
 pub mod dialog;
 mod display;
 pub mod file_drop;
-#[cfg(feature = "mobile")]
-pub mod mobile;
 #[cfg(feature = "notify")]
 pub mod notify;
 pub mod persistence;
@@ -83,21 +77,17 @@ pub mod update;
 mod wake;
 
 #[derive(Component, Clone)]
-pub struct DesktopConfig {
+pub struct WindowHostConfig {
     pub title: String,
     pub width: u32,
     pub height: u32,
     pub transparent: bool,
     pub ime_enabled: bool,
     pub exit_on_last_window_close: bool,
-    pub startup_page: Option<&'static Page>,
-    pub appearance: PageAppearance,
-    pub stylesheet: Option<String>,
-    pub asset_directory: Option<FilePath>,
     pub headless: bool,
 }
 
-impl Default for DesktopConfig {
+impl Default for WindowHostConfig {
     fn default() -> Self {
         Self {
             title: String::from("Vmux App"),
@@ -106,16 +96,12 @@ impl Default for DesktopConfig {
             transparent: false,
             ime_enabled: true,
             exit_on_last_window_close: true,
-            startup_page: None,
-            appearance: PageAppearance::Dark,
-            stylesheet: None,
-            asset_directory: None,
             headless: false,
         }
     }
 }
 
-impl DesktopConfig {
+impl WindowHostConfig {
     pub fn new(title: impl Into<String>) -> Self {
         Self {
             title: title.into(),
@@ -139,33 +125,13 @@ impl DesktopConfig {
         self
     }
 
-    pub fn page(mut self, page: &'static Page) -> Self {
-        self.startup_page = Some(page);
-        self
-    }
-
-    pub fn appearance(mut self, appearance: PageAppearance) -> Self {
-        self.appearance = appearance;
-        self
-    }
-
-    pub fn stylesheet(mut self, css: impl Into<String>) -> Self {
-        self.stylesheet = Some(css.into());
-        self
-    }
-
-    pub fn asset_directory(mut self, directory: impl Into<FilePath>) -> Self {
-        self.asset_directory = Some(directory.into());
-        self
-    }
-
     pub fn headless(mut self) -> Self {
         self.headless = true;
         self
     }
 }
 
-pub struct WindowSpec<'a>(pub &'a DesktopConfig);
+pub struct WindowSpec<'a>(pub &'a WindowHostConfig);
 
 impl From<WindowSpec<'_>> for Window {
     fn from(spec: WindowSpec<'_>) -> Self {
@@ -188,24 +154,24 @@ impl From<WindowSpec<'_>> for Window {
 }
 
 #[derive(Default)]
-pub struct DesktopPlugin {
-    config: DesktopConfig,
+pub struct WindowHostPlugin {
+    config: WindowHostConfig,
 }
 
-impl DesktopPlugin {
-    pub fn new(config: DesktopConfig) -> Self {
+impl WindowHostPlugin {
+    pub fn new(config: WindowHostConfig) -> Self {
         Self { config }
     }
 
     pub fn titled(title: impl Into<String>) -> Self {
         Self {
-            config: DesktopConfig::new(title),
+            config: WindowHostConfig::new(title),
         }
     }
 
     pub fn headless(title: impl Into<String>) -> Self {
         Self {
-            config: DesktopConfig::new(title).headless(),
+            config: WindowHostConfig::new(title).headless(),
         }
     }
 
@@ -224,26 +190,6 @@ impl DesktopPlugin {
         self
     }
 
-    pub fn page(mut self, page: &'static Page) -> Self {
-        self.config = self.config.page(page);
-        self
-    }
-
-    pub fn appearance(mut self, appearance: PageAppearance) -> Self {
-        self.config = self.config.appearance(appearance);
-        self
-    }
-
-    pub fn stylesheet(mut self, css: impl Into<String>) -> Self {
-        self.config = self.config.stylesheet(css);
-        self
-    }
-
-    pub fn asset_directory(mut self, directory: impl Into<FilePath>) -> Self {
-        self.config = self.config.asset_directory(directory);
-        self
-    }
-
     fn window_plugin(&self) -> WindowPlugin {
         WindowPlugin {
             primary_window: Some(Window::from(WindowSpec(&self.config))),
@@ -258,7 +204,7 @@ impl DesktopPlugin {
     }
 }
 
-impl Plugin for DesktopPlugin {
+impl Plugin for WindowHostPlugin {
     fn build(&self, app: &mut App) {
         app.add_plugins(self.window_plugin());
         #[cfg(feature = "native")]
@@ -270,33 +216,28 @@ impl Plugin for DesktopPlugin {
                 vmux_runner::WinitWakePlugin,
             ));
         }
-        let page_host = if self.config.headless {
-            PageHostPlugin::headless()
-        } else {
-            PageHostPlugin::default()
-        };
-        app.add_plugins((page_host, DisplayRelocationPlugin))
+        app.add_plugins(DisplayRelocationPlugin)
             .add_message::<OpenWindowRequest>()
             .add_message::<CloseWindowRequest>()
             .add_message::<HideAllWindowsRequest>()
             .add_message::<ShowAllWindowsRequest>()
-            .add_systems(Startup, attach_startup_page)
+            .add_systems(Startup, mark_primary)
             .add_systems(
                 Update,
                 (open, close, ApplyDeferred, check_exit, hide_all, show_all).chain(),
             );
         let existing_config = app
             .world_mut()
-            .query_filtered::<Entity, With<DesktopConfig>>()
+            .query_filtered::<Entity, With<WindowHostConfig>>()
             .iter(app.world())
             .next();
         if let Some(entity) = existing_config {
-            if let Some(mut config) = app.world_mut().get_mut::<DesktopConfig>(entity) {
+            if let Some(mut config) = app.world_mut().get_mut::<WindowHostConfig>(entity) {
                 *config = self.config.clone();
             }
         } else {
             app.world_mut()
-                .spawn((Name::new("Desktop config"), self.config.clone()));
+                .spawn((Name::new("Window host config"), self.config.clone()));
         }
         if app
             .world_mut()
@@ -310,9 +251,6 @@ impl Plugin for DesktopPlugin {
                 ClosedWindowsThisFrame::default(),
             ));
         }
-        if let Some(page) = self.config.startup_page {
-            page.register_contract(app);
-        }
         #[cfg(all(feature = "native", feature = "menu-native"))]
         if !self.config.headless && Host::needs_native_menu_window() {
             app.add_systems(Update, attach_native_menu);
@@ -322,7 +260,7 @@ impl Plugin for DesktopPlugin {
     fn finish(&self, app: &mut App) {
         assert!(
             app.is_plugin_added::<ShutdownPlugin>(),
-            "DesktopPlugin requires ShutdownPlugin"
+            "WindowHostPlugin requires ShutdownPlugin"
         );
     }
 }
@@ -335,7 +273,6 @@ pub struct OpenWindowRequest {
     pub title: String,
     pub width: Option<u32>,
     pub height: Option<u32>,
-    pub page: Option<&'static Page>,
 }
 
 impl OpenWindowRequest {
@@ -344,13 +281,7 @@ impl OpenWindowRequest {
             title: title.into(),
             width: None,
             height: None,
-            page: None,
         }
-    }
-
-    pub fn with_page(mut self, page: &'static Page) -> Self {
-        self.page = Some(page);
-        self
     }
 }
 
@@ -363,35 +294,11 @@ pub struct HideAllWindowsRequest;
 #[derive(Message, Clone, Copy, Debug)]
 pub struct ShowAllWindowsRequest;
 
-fn attach_startup_page(
-    config: Single<&DesktopConfig>,
-    primary: Query<Entity, With<PrimaryWindow>>,
-    mut commands: Commands,
-) {
+fn mark_primary(primary: Query<Entity, With<PrimaryWindow>>, mut commands: Commands) {
     let Ok(window) = primary.single() else {
         return;
     };
     commands.entity(window).insert(HostWindow);
-    let Some(page) = config.startup_page else {
-        return;
-    };
-    let mut page_entity = commands.spawn((
-        HostedPage::new(page),
-        PageRoot,
-        config.appearance,
-        ChildOf(window),
-    ));
-    if let Some(css) = &config.stylesheet {
-        page_entity.insert(PageStylesheet(css.clone()));
-    }
-    if let Some(directory) = &config.asset_directory {
-        page_entity.insert(directory.clone());
-    }
-    let page_id = page_entity.id();
-    commands.queue(AttachHostedPage {
-        entity: page_id,
-        page,
-    });
 }
 
 #[derive(Component, Default)]
@@ -399,7 +306,7 @@ struct ClosedWindowsThisFrame(bool);
 
 fn open(
     mut requests: MessageReader<OpenWindowRequest>,
-    config: Single<&DesktopConfig>,
+    config: Single<&WindowHostConfig>,
     mut commands: Commands,
 ) {
     let config = *config;
@@ -412,26 +319,7 @@ fn open(
             let height = request.height.unwrap_or(config.height);
             window.resolution = WindowResolution::new(width, height);
         }
-        let entity = commands.spawn((window, HostWindow)).id();
-        if let Some(page) = request.page {
-            let mut page_entity = commands.spawn((
-                HostedPage::new(page),
-                PageRoot,
-                config.appearance,
-                ChildOf(entity),
-            ));
-            if let Some(css) = &config.stylesheet {
-                page_entity.insert(PageStylesheet(css.clone()));
-            }
-            if let Some(directory) = &config.asset_directory {
-                page_entity.insert(directory.clone());
-            }
-            let page_id = page_entity.id();
-            commands.queue(AttachHostedPage {
-                entity: page_id,
-                page,
-            });
-        }
+        commands.spawn((window, HostWindow));
     }
 }
 
@@ -455,7 +343,7 @@ fn close(
 fn check_exit(
     mut closed_this_frame: Single<&mut ClosedWindowsThisFrame>,
     windows: Query<Entity, With<Window>>,
-    config: Single<&DesktopConfig>,
+    config: Single<&WindowHostConfig>,
     mut shutdown: MessageWriter<ShutdownRequest>,
 ) {
     if !closed_this_frame.0 {
@@ -517,57 +405,40 @@ fn attach_native_menu(
 mod tests {
     use super::*;
     use bevy_ecs::message::Messages;
-    use dioxus::prelude::*;
-    use vmux_ecs::UiIpcReady;
-    use vmux_page::PageBounds;
     use vmux_test::{TestCorePlugins, TestDriver};
 
-    #[component]
-    fn DemoView() -> Element {
-        rsx! { div { "demo" } }
-    }
-
-    static DEMO_PAGE: Page = Page::pane("app://demo/", DemoView).titled("Demo");
-
     #[test]
-    fn startup_page_mounts_as_child_of_primary_window_with_bounds() {
+    fn primary_window_receives_host_marker_and_configured_resolution() {
         let mut app = App::new();
         app.add_plugins((
             TestCorePlugins,
-            DesktopPlugin::new(
-                DesktopConfig::new("Demo App")
-                    .size(1024, 720)
-                    .page(&DEMO_PAGE)
-                    .headless(),
-            ),
+            WindowHostPlugin::new(WindowHostConfig::new("Demo App").size(1024, 720).headless()),
         ));
         app.update();
 
         let world = app.world_mut();
-        let (page, bounds, parent) = world
-            .query_filtered::<(Entity, &PageBounds, &ChildOf), With<UiIpcReady>>()
+        let (window, _) = world
+            .query_filtered::<(&Window, &HostWindow), With<PrimaryWindow>>()
             .single(world)
             .unwrap();
-        assert_eq!(bounds.width, 1024.0);
-        assert_eq!(bounds.height, 720.0);
-        assert!(world.get::<PrimaryWindow>(parent.parent()).is_some());
-        assert!(world.get::<HostWindow>(parent.parent()).is_some());
-        assert!(world.get::<HostedPage>(page).is_some());
+        assert_eq!(window.title, "Demo App");
+        assert_eq!(window.resolution.physical_width(), 1024);
+        assert_eq!(window.resolution.physical_height(), 720);
     }
 
     #[test]
     fn open_close_and_hide_window_requests_manage_windows() {
         let mut app = App::new();
-        app.add_plugins((TestCorePlugins, DesktopPlugin::headless("Main")));
+        app.add_plugins((TestCorePlugins, WindowHostPlugin::headless("Main")));
         app.update();
 
         app.world_mut()
-            .write_message(OpenWindowRequest::new("Secondary").with_page(&DEMO_PAGE));
+            .write_message(OpenWindowRequest::new("Secondary"));
         TestDriver(&mut app).update_n(2);
 
         let world = app.world_mut();
         assert_eq!(world.query::<&Window>().iter(world).count(), 2);
-        assert_eq!(world.query::<&HostedPage>().iter(world).count(), 1);
+        assert_eq!(world.query::<&HostWindow>().iter(world).count(), 2);
 
         app.world_mut().write_message(HideAllWindowsRequest);
         app.update();
@@ -594,7 +465,7 @@ mod tests {
         let mut app = App::new();
         app.add_plugins((
             TestCorePlugins,
-            DesktopPlugin::new(DesktopConfig::new("Main").size(1280, 800).headless()),
+            WindowHostPlugin::new(WindowHostConfig::new("Main").size(1280, 800).headless()),
         ));
         app.update();
 
@@ -602,13 +473,11 @@ mod tests {
             title: "Narrow".into(),
             width: Some(640),
             height: None,
-            page: None,
         });
         app.world_mut().write_message(OpenWindowRequest {
             title: "Tall".into(),
             width: None,
             height: Some(900),
-            page: None,
         });
         app.update();
 
@@ -632,7 +501,7 @@ mod tests {
     #[test]
     fn duplicate_close_and_simultaneous_open_do_not_exit_prematurely() {
         let mut app = App::new();
-        app.add_plugins((TestCorePlugins, DesktopPlugin::headless("First")));
+        app.add_plugins((TestCorePlugins, WindowHostPlugin::headless("First")));
         app.update();
 
         let first = app

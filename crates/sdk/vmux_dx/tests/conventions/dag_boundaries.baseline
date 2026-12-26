@@ -37,9 +37,7 @@ sdk_depth|vmux_tool|7
 sdk_depth|vmux_tui_dom|5
 sdk_depth|vmux_vm|5
 sdk_depth|vmux_webview|6
-sdk_depth|vmux_window|6
+sdk_depth|vmux_window|5
 sdk_depth|vmux_worktree|8
 user_app_location|crates/product/vmux_tui
 user_app_name|vmux_tui_app
-window_dep|vmux_page
-window_dep|vmux_ui

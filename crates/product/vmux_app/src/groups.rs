@@ -12,7 +12,9 @@ mod tests {
     #[cfg(any(feature = "ecs", feature = "window"))]
     use bevy_app::PluginGroup;
     #[cfg(feature = "window")]
-    use vmux_window::{DesktopConfig, DesktopPlugin};
+    use vmux_sdk::DesktopPlugin;
+    #[cfg(feature = "window")]
+    use vmux_window::WindowHostConfig;
 
     #[cfg(feature = "window")]
     use super::DefaultPlugins;
@@ -59,9 +61,9 @@ mod tests {
         assert!(app.is_plugin_added::<DesktopPlugin>());
         let config = app
             .world_mut()
-            .query::<&DesktopConfig>()
+            .query::<&WindowHostConfig>()
             .single(app.world())
-            .expect("single DesktopConfig")
+            .expect("single WindowHostConfig")
             .clone();
         assert_eq!(config.title, "Bootstrap Test");
         assert!(config.headless);

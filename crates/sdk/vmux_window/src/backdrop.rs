@@ -8,7 +8,6 @@ use bevy_ecs::prelude::{
 use bevy_ecs::prelude::{Component, Resource};
 #[cfg(feature = "native")]
 use bevy_ecs::system::NonSendMarker;
-use vmux_page::PageAppearance;
 
 #[cfg(feature = "native")]
 use crate::platform::{Host, WindowPlatform};
@@ -59,6 +58,14 @@ impl From<[f32; 3]> for SurfaceRgb {
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum WindowAppearance {
+    Light,
+    #[default]
+    Dark,
+    System,
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum SystemAppearance {
     Light,
     #[default]
@@ -78,7 +85,7 @@ pub enum BackdropOutcome {
 #[component(immutable)]
 pub struct WindowBackdropConfig {
     pub style: WindowGlassStyle,
-    pub appearance: PageAppearance,
+    pub appearance: WindowAppearance,
     pub corners: WindowCornerStyle,
     pub frameless: bool,
     pub caption_color: Option<SurfaceRgb>,
