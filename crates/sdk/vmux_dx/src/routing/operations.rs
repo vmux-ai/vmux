@@ -453,7 +453,7 @@ fn plan_internal(operations: Query<PlanRow, PlanFilter>, mut commands: Commands)
                     owner: entity,
                     name: "Prepare signing identity",
                     passthrough: false,
-                    request: debug::IdentityRequest { print: true },
+                    request: debug::ResolveIdentity { print: true },
                 });
             }
             "debug-sign" => {

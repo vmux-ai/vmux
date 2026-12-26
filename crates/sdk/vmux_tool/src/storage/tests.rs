@@ -26,7 +26,7 @@ impl Fixture {
         let entity = self
             .app
             .world_mut()
-            .spawn((self.store.clone(), ReadRequest { retain_lease }))
+            .spawn((self.store.clone(), ReadSpec { retain_lease }))
             .id();
         let deadline = Instant::now() + Duration::from_secs(3);
         while self.app.world().get::<ReadOutcome>(entity).is_none() {
@@ -38,13 +38,10 @@ impl Fixture {
     }
 
     fn write(&mut self, entity: Entity, manifest: ToolsManifest) {
-        self.app
-            .world_mut()
-            .entity_mut(entity)
-            .insert(WriteRequest {
-                manifest,
-                retain_lease: true,
-            });
+        self.app.world_mut().entity_mut(entity).insert(WriteSpec {
+            manifest,
+            retain_lease: true,
+        });
         let deadline = Instant::now() + Duration::from_secs(3);
         while self.app.world().get::<WriteOutcome>(entity).is_none() {
             self.app.update();
@@ -67,7 +64,7 @@ fn canceled_pending_write_preserves_the_committed_manifest() {
         .spawn((
             fixture.store.clone(),
             vmux_ecs::OperationState::Canceled,
-            WriteRequest {
+            WriteSpec {
                 manifest: ToolsManifest::default(),
                 retain_lease: false,
             },
@@ -111,18 +108,14 @@ fn canceled_storage_work_drains_a_pending_lease_without_writing() {
                 .app
                 .world_mut()
                 .entity_mut(entity)
-                .insert(WriteRequest {
+                .insert(WriteSpec {
                     manifest: ToolsManifest::default(),
                     retain_lease: false,
                 });
         } else {
-            fixture
-                .app
-                .world_mut()
-                .entity_mut(entity)
-                .insert(ReadRequest {
-                    retain_lease: false,
-                });
+            fixture.app.world_mut().entity_mut(entity).insert(ReadSpec {
+                retain_lease: false,
+            });
         }
         fixture.app.update();
         assert!(
@@ -247,14 +240,14 @@ fn requests_without_a_store_fail_instead_of_waiting_forever() {
     let read = fixture
         .app
         .world_mut()
-        .spawn(ReadRequest {
+        .spawn(ReadSpec {
             retain_lease: false,
         })
         .id();
     let write = fixture
         .app
         .world_mut()
-        .spawn(WriteRequest {
+        .spawn(WriteSpec {
             manifest: ToolsManifest::default(),
             retain_lease: false,
         })
@@ -289,10 +282,10 @@ fn conflicting_requests_cannot_overwrite_one_anothers_io() {
         .world_mut()
         .spawn((
             fixture.store.clone(),
-            ReadRequest {
+            ReadSpec {
                 retain_lease: false,
             },
-            WriteRequest {
+            WriteSpec {
                 manifest: ToolsManifest::default(),
                 retain_lease: false,
             },
@@ -330,7 +323,7 @@ fn read_preserves_caller_retention_until_its_own_work_finishes() {
         .world_mut()
         .spawn((
             fixture.store.clone(),
-            ReadRequest {
+            ReadSpec {
                 retain_lease: false,
             },
             vmux_ecs::OperationRetained,

@@ -3,7 +3,7 @@ use bevy_ecs::prelude::*;
 use vmux_ecs::{OperationBundle, OperationTarget, UiEvent};
 use vmux_project::ProjectRoute;
 use vmux_project::contract::{ProjectFolderPickRequest, ProjectFormUiState, ProjectSaveRequest};
-use vmux_window::dialog::FolderPickRequest;
+use vmux_window::dialog::FolderPickSpec;
 
 use super::{FinishFormFeedback, FolderTask, ProjectFormSession, SaveDraft, SelectedFolder};
 
@@ -58,7 +58,7 @@ fn pick(
     commands.trigger(vmux_ecs::UiStateWrite::<ProjectFormUiState>::from_event(
         event.page, &published,
     ));
-    let mut request = FolderPickRequest::default().titled(vmux_i18n::translate("project-import"));
+    let mut request = FolderPickSpec::default().titled(vmux_i18n::translate("project-import"));
     if !event.payload.directory.is_empty() {
         request = request.in_directory(event.payload.directory.clone());
     }

@@ -5,7 +5,7 @@ use vmux_path::AtomicFile;
 
 use super::{
     GeneratedFiles, ScaffoldDirsReady, ScaffoldError, ScaffoldFailure, ScaffoldPlanned,
-    ScaffoldRequest, ScaffoldSet, ScaffoldTarget, ScaffoldWritten, TargetDir,
+    ScaffoldSet, ScaffoldSpec, ScaffoldTarget, ScaffoldWritten, TargetDir,
 };
 use crate::fs_jobs::CreateDirAll;
 
@@ -26,7 +26,7 @@ fn prepare_dirs(
     requests: Query<
         Entity,
         (
-            With<ScaffoldRequest>,
+            With<ScaffoldSpec>,
             With<ScaffoldPlanned>,
             Without<ScaffoldDirsReady>,
             Without<CliOutcome>,
@@ -77,7 +77,7 @@ fn write_files(
     requests: Query<
         Entity,
         (
-            With<ScaffoldRequest>,
+            With<ScaffoldSpec>,
             With<ScaffoldDirsReady>,
             Without<ScaffoldWritten>,
             Without<CliOutcome>,

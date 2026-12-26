@@ -179,7 +179,7 @@ impl Scenario {
                 KeyRequester(origin),
                 VaultId(vault_id.to_string()),
                 CreateKey,
-                EcsKeyRequest,
+                EcsKeyCall,
             ))
             .id()
     }
@@ -195,8 +195,8 @@ impl Scenario {
                 KeyRequester(origin),
                 VaultId(vault_id.to_string()),
                 StoreKey(Zeroizing::new(key.to_vec())),
-                StoreRequest,
-                EcsKeyRequest,
+                StoreKeyPending,
+                EcsKeyCall,
             ))
             .id()
     }

@@ -64,7 +64,7 @@ fn processes(
         }
         let observation = commands
             .spawn((
-                crate::process_observation::Request {
+                crate::process_observation::Spec {
                     context: captured.root,
                     attempt: captured.attempt,
                 },

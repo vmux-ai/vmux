@@ -11,7 +11,7 @@ impl Plugin for FileReadPlugin {
 }
 
 #[derive(Component)]
-pub struct FileReadRequest(pub PathBuf);
+pub struct PendingFileRead(pub PathBuf);
 
 #[derive(Component)]
 pub struct FileReadOutcome(pub Result<String, String>);
@@ -23,7 +23,7 @@ fn read(
     requests: Query<
         (
             Entity,
-            &FileReadRequest,
+            &PendingFileRead,
             Option<&FileBytes>,
             Option<&TaskError<FileBytes>>,
         ),
@@ -36,12 +36,12 @@ fn read(
             commands
                 .entity(entity)
                 .insert(FileReadOutcome(Ok(bytes.0.clone())))
-                .remove::<(FileReadRequest, FileBytes)>();
+                .remove::<(PendingFileRead, FileBytes)>();
         } else if let Some(error) = error {
             commands
                 .entity(entity)
                 .insert(FileReadOutcome(Err(error.to_string())))
-                .remove::<(FileReadRequest, TaskError<FileBytes>)>();
+                .remove::<(PendingFileRead, TaskError<FileBytes>)>();
         } else {
             let path = request.0.clone();
             commands.entity(entity).insert(IoTask::spawn(async move {

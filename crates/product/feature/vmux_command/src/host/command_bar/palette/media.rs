@@ -20,7 +20,7 @@ use crate::{CommandBindingPlugin, CommandDispatch};
 
 use super::request::{MediaRequestDelay, MediaResponsePending};
 use super::{
-    MediaRequestDebounce, OpenVersion, PaletteDraftInput, PaletteSnapshot, PendingPaletteRequest,
+    MediaRequestDebounce, OpenVersion, PaletteDraftInput, PaletteSnapshot, PendingPalette,
     RequestDelay, RequestGeneration,
 };
 
@@ -419,7 +419,7 @@ fn queue(
         let mut spawned = commands.spawn((
             Name::new("Command Palette Media Request"),
             delay,
-            PendingPaletteRequest,
+            PendingPalette,
         ));
         if let Some(clock) = clock.as_deref() {
             spawned.insert(Deadline::<MediaRequestDebounce>::after(
@@ -470,7 +470,7 @@ fn request(
             .entity(entity)
             .remove::<(
                 MediaRequestDelay,
-                PendingPaletteRequest,
+                PendingPalette,
                 Deadline<MediaRequestDebounce>,
             )>()
             .insert(MediaResponsePending {

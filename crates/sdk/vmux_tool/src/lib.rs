@@ -2,7 +2,7 @@ use std::path::PathBuf;
 
 use bevy_ecs::prelude::{Component, Event, Resource, SystemSet};
 pub use cli_bridge::{
-    CliEnvAnchor, CliRenderedOutput, CliResponder, CliToolCompleted, CliToolRequest, CliToolSet,
+    CliEnvAnchor, CliRenderedOutput, CliResponder, CliToolCall, CliToolCompleted, CliToolSet,
     CompletedCliTool,
 };
 pub use execution::{
@@ -26,7 +26,7 @@ pub use registry::*;
 #[cfg(feature = "host")]
 pub use runtime::{
     ExternalToolOperation, ToolInventoryChanged, ToolOperationCancelSet, ToolOperationFailed,
-    ToolOperationFinished, ToolOperationRequest, ToolOperationRouteSet, ToolOperationSucceeded,
+    ToolOperationFinished, ToolOperationRouteSet, ToolOperationSpec, ToolOperationSucceeded,
     ToolProviderTarget, ToolRuntimePlugin, ToolStoreOperation, ToolStoreTarget, ToolTaskSet,
 };
 pub use vmux_macro::input;
@@ -50,7 +50,7 @@ pub struct ConnectorConnectionCompleted(pub vmux_api::mcp::McpServerResult);
 pub struct McpRegistryInstalled;
 
 #[derive(Component, Clone, Debug)]
-pub struct McpResolveRequest {
+pub struct PendingMcpResolve {
     pub config_dir: PathBuf,
     pub profile_dir: PathBuf,
     pub cwd: Option<PathBuf>,

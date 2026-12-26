@@ -3,7 +3,7 @@ use std::net::SocketAddr;
 use bevy_ecs::prelude::*;
 use vmux_sdk::ecs::{UiEvent, UiIpcReady, UiIpcSet, UiPlugin, UiStateWriter};
 use vmux_sdk::http::{
-    HeaderName, HeaderValue, HttpRequest, HttpResponder, HttpResponse, HttpServerBound, Method,
+    HeaderName, HeaderValue, HttpCall, HttpResponder, HttpResponse, HttpServerBound, Method,
     StatusCode, WebSession, WebSessionOps, WebSet,
 };
 use vmux_sdk::prelude::*;
@@ -238,10 +238,7 @@ fn publish_state(
     writer.sync_all(pages, &snapshot);
 }
 
-fn serve_assets(
-    bridges: Query<&WebSession>,
-    mut requests: Query<(&HttpRequest, &mut HttpResponder)>,
-) {
+fn serve_assets(bridges: Query<&WebSession>, mut requests: Query<(&HttpCall, &mut HttpResponder)>) {
     let bridge = bridges.iter().next();
     let token = bridge
         .map(|bridge| bridge.token.as_str())

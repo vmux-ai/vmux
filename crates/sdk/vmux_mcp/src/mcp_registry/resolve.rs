@@ -12,7 +12,7 @@ use vmux_job::{
     BlockingSubmit, BlockingTaskFailed, BlockingTaskPlugin, BlockingTaskRunning, JobSet, Lane,
 };
 use vmux_tool::io::{ReadFile, ReadFileOutcome};
-use vmux_tool::{McpResolveOutcome, McpResolveRequest};
+use vmux_tool::{McpResolveOutcome, PendingMcpResolve};
 
 use super::{LayerKind, MCP_FILE_LIMIT, McpResolvedServers, Stage};
 use crate::mcp_config::{McpConfigFile, McpLayerInput, McpTrustStore, McpWorkspaceRoot};
@@ -140,7 +140,7 @@ struct LayerRead {
 struct LayerReadDone;
 
 fn start(
-    requests: Query<(Entity, &McpResolveRequest), Without<ResolveStarted>>,
+    requests: Query<(Entity, &PendingMcpResolve), Without<ResolveStarted>>,
     mut commands: Commands,
 ) {
     for (entity, request) in &requests {
@@ -197,7 +197,7 @@ fn workspace_ready(
 }
 
 fn spawn_layer_reads(
-    requests: Query<(Entity, &McpResolveRequest, &WorkspaceReady)>,
+    requests: Query<(Entity, &PendingMcpResolve, &WorkspaceReady)>,
     mut commands: Commands,
 ) {
     for (entity, request, ready) in &requests {
@@ -255,7 +255,7 @@ fn spawn_layer_reads(
 }
 
 fn collect(
-    requests: Query<(Entity, &McpResolveRequest, &ResolveLayers)>,
+    requests: Query<(Entity, &PendingMcpResolve, &ResolveLayers)>,
     reads: Query<
         (
             Entity,
@@ -354,7 +354,7 @@ fn collect(
         };
         commands
             .entity(entity)
-            .remove::<(McpResolveRequest, ResolveStarted, ResolveLayers)>()
+            .remove::<(PendingMcpResolve, ResolveStarted, ResolveLayers)>()
             .insert((
                 McpResolvedServers(servers),
                 McpResolveOutcome {

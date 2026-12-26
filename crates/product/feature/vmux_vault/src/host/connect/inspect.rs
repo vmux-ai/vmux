@@ -1,12 +1,12 @@
 use super::super::key::{
-    AcceptedStorage, EcsKeyRequest, KeyOutcome, KeyPort, KeyRequester, LoadKey, VaultId,
+    AcceptedStorage, EcsKeyCall, KeyOutcome, KeyPort, KeyRequester, LoadKey, VaultId,
 };
 use super::super::process::{GitProcessTask, ProcessOutcome, VaultStorageWake, VaultWake};
 use super::super::sync::VaultRepoPath;
 use super::{
     ConnectAfterInitPush, ConnectCanceling, ConnectCheckRecipients, ConnectCheckoutBranch,
     ConnectCommitMessage, ConnectGitTask, ConnectInitCheck, ConnectKeyError, ConnectKeyLoan,
-    ConnectKeyRequest, ConnectListRemoteRefs, ConnectLoadRemoteKey, ConnectLockedRemote,
+    ConnectKeyPending, ConnectListRemoteRefs, ConnectLoadRemoteKey, ConnectLockedRemote,
     ConnectPhase, ConnectReadRemoteManifest, ConnectRemoteBranch, ConnectValidateLog,
     ConnectVaultId, FailConnect, OriginMutation,
 };
@@ -252,7 +252,7 @@ fn submit_remote_key_load(
         (Entity, &KeyPort, &ConnectVaultId, &VaultWake),
         (
             With<ConnectLoadRemoteKey>,
-            Without<ConnectKeyRequest>,
+            Without<ConnectKeyPending>,
             Without<ConnectCanceling>,
         ),
     >,
@@ -268,10 +268,10 @@ fn submit_remote_key_load(
                 KeyRequester(port.origin),
                 VaultId(vault_id.0.clone()),
                 LoadKey,
-                EcsKeyRequest,
+                EcsKeyCall,
             ))
             .id();
-        commands.entity(entity).insert(ConnectKeyRequest(request));
+        commands.entity(entity).insert(ConnectKeyPending(request));
         wake.0.as_ref().unwrap_or(Waker::noop()).wake_by_ref();
     }
 }
@@ -280,7 +280,7 @@ fn drain_remote_key_load(
     ops: Query<
         (
             Entity,
-            &ConnectKeyRequest,
+            &ConnectKeyPending,
             &VaultWake,
             Has<ConnectCanceling>,
         ),
@@ -296,7 +296,7 @@ fn drain_remote_key_load(
         commands.entity(request.0).despawn();
         commands
             .entity(entity)
-            .remove::<(ConnectKeyRequest, ConnectLoadRemoteKey)>();
+            .remove::<(ConnectKeyPending, ConnectLoadRemoteKey)>();
         if canceling {
             wake.0.as_ref().unwrap_or(Waker::noop()).wake_by_ref();
             continue;

@@ -6,7 +6,7 @@ use super::queries::ActiveRequest;
 use super::queries::Facts;
 use super::queries::RequestRow;
 use super::requests::IdentityPhase;
-use super::requests::IdentityRequest;
+use super::requests::ResolveIdentity;
 use super::state::IdentitiesSlot;
 use super::state::Identity;
 use super::state::Keychain;
@@ -50,7 +50,7 @@ impl bevy_app::Plugin for CredentialsPlugin {
 }
 
 fn identity_start(
-    mut requests: Query<RequestRow<IdentityRequest, IdentityPhase>, ActiveRequest>,
+    mut requests: Query<RequestRow<ResolveIdentity, IdentityPhase>, ActiveRequest>,
     facts: Facts,
     mut io: IoWriter,
 ) {
@@ -59,7 +59,7 @@ fn identity_start(
             continue;
         }
 
-        let IdentityRequest { print } = request;
+        let ResolveIdentity { print } = request;
         if facts.pending(entity) {
             continue;
         }
@@ -129,7 +129,7 @@ fn identity_start(
 }
 
 fn identity_keychain(
-    mut requests: Query<RequestRow<IdentityRequest, IdentityPhase>, ActiveRequest>,
+    mut requests: Query<RequestRow<ResolveIdentity, IdentityPhase>, ActiveRequest>,
     facts: Facts,
     keychains: Query<&Keychain>,
     mut io: IoWriter,
@@ -181,7 +181,7 @@ fn identity_keychain(
 }
 
 fn identity_lookup(
-    mut requests: Query<RequestRow<IdentityRequest, IdentityPhase>, ActiveRequest>,
+    mut requests: Query<RequestRow<ResolveIdentity, IdentityPhase>, ActiveRequest>,
     facts: Facts,
     identities: Query<&Identity>,
     mut io: IoWriter,
@@ -191,7 +191,7 @@ fn identity_lookup(
             continue;
         }
 
-        let IdentityRequest { print } = request;
+        let ResolveIdentity { print } = request;
         if facts.pending(entity) {
             continue;
         }
@@ -234,7 +234,7 @@ fn identity_lookup(
 }
 
 fn create_certificate(
-    mut requests: Query<RequestRow<IdentityRequest, IdentityPhase>, ActiveRequest>,
+    mut requests: Query<RequestRow<ResolveIdentity, IdentityPhase>, ActiveRequest>,
     facts: Facts,
     identities: Query<&Identity>,
     mut io: IoWriter,
@@ -297,7 +297,7 @@ fn create_certificate(
 }
 
 fn import_identity(
-    mut requests: Query<RequestRow<IdentityRequest, IdentityPhase>, ActiveRequest>,
+    mut requests: Query<RequestRow<ResolveIdentity, IdentityPhase>, ActiveRequest>,
     facts: Facts,
     keychains: Query<&Keychain>,
     mut io: IoWriter,
@@ -378,7 +378,7 @@ fn import_identity(
 }
 
 fn trust_identity(
-    mut requests: Query<RequestRow<IdentityRequest, IdentityPhase>, ActiveRequest>,
+    mut requests: Query<RequestRow<ResolveIdentity, IdentityPhase>, ActiveRequest>,
     facts: Facts,
     identities: Query<&Identity>,
     keychains: Query<&Keychain>,
@@ -462,7 +462,7 @@ fn trust_identity(
 }
 
 fn identity_confirm(
-    mut requests: Query<RequestRow<IdentityRequest, IdentityPhase>, ActiveRequest>,
+    mut requests: Query<RequestRow<ResolveIdentity, IdentityPhase>, ActiveRequest>,
     facts: Facts,
     identities: Query<&Identity>,
     mut io: IoWriter,
@@ -472,7 +472,7 @@ fn identity_confirm(
             continue;
         }
 
-        let IdentityRequest { print } = request;
+        let ResolveIdentity { print } = request;
         if facts.pending(entity) {
             continue;
         }

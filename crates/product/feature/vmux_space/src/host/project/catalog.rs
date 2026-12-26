@@ -17,9 +17,7 @@ use vmux_project::{
 
 use crate::settings::{SpaceConfig, SpaceProject};
 use vmux_ui::i18n::translate;
-use vmux_window::dialog::{
-    FolderPickOutcome, FolderPickRequest, NativeDialogPlugin, NativeDialogSet,
-};
+use vmux_window::dialog::{FolderPickOutcome, FolderPickSpec, NativeDialogPlugin, NativeDialogSet};
 
 pub(super) struct ProjectCatalogPlugin;
 
@@ -204,7 +202,7 @@ fn pick(
             webview: event.page,
             pane_id: event.payload.pane_id,
         },
-        FolderPickRequest::default()
+        FolderPickSpec::default()
             .titled(translate("agent-project-choose"))
             .in_directory(initial),
     ));

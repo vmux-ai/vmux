@@ -43,7 +43,7 @@ impl TaskFixture {
             .app
             .world_mut()
             .spawn((
-                ToolOperationRequest(ToolImportRequest {
+                ToolOperationSpec(ToolImportRequest {
                     provider: ToolProvider::new("npm"),
                     value: String::new(),
                 }),
@@ -70,7 +70,7 @@ impl TaskFixture {
             .find_map(|(entity, binding)| (binding.index == 2).then_some(entity))
             .unwrap();
         let mut operation = self.app.world_mut().spawn((
-            ToolOperationRequest(ToolImportRequest {
+            ToolOperationSpec(ToolImportRequest {
                 provider: ToolProvider::new("npm"),
                 value: path.to_string_lossy().into_owned(),
             }),
@@ -119,7 +119,7 @@ impl TaskFixture {
             .app
             .world_mut()
             .spawn((
-                ToolOperationRequest(ToolImportRequest {
+                ToolOperationSpec(ToolImportRequest {
                     provider: ToolProvider::new("npm"),
                     value: String::new(),
                 }),
@@ -488,7 +488,7 @@ fn npm_provider_routes_request_and_updates_the_target_store() {
     let operation = app
         .world_mut()
         .spawn((
-            ToolOperationRequest(ToolImportRequest {
+            ToolOperationSpec(ToolImportRequest {
                 provider: ToolProvider::new("npm"),
                 value: package_json.to_string_lossy().into_owned(),
             }),

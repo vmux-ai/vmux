@@ -11,7 +11,7 @@ use vmux_project::contract::{
     ProjectCreateRequest, ProjectDeleteRequest, ProjectImportRequest, ProjectUiState, ProjectView,
 };
 use vmux_project::{ProjectId, ProjectRoute};
-use vmux_window::dialog::FolderPickRequest;
+use vmux_window::dialog::FolderPickSpec;
 
 use super::{
     Deletion, Details, GitHubRepository, ImportDialog, PendingArchive, PendingSource,
@@ -175,7 +175,7 @@ fn import(
             OperationBundle::try_new("project.import.dialog").unwrap(),
             ChildOf(operation),
             OperationTarget::new(webview),
-            FolderPickRequest::default().titled(vmux_i18n::translate("project-import")),
+            FolderPickSpec::default().titled(vmux_i18n::translate("project-import")),
         ))
         .id();
     commands.entity(operation).insert(ImportDialog(dialog));

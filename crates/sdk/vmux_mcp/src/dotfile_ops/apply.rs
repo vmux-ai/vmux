@@ -15,7 +15,7 @@ use crate::dotfiles::DotfileLinkState;
 use vmux_tool::io::{
     LinkPath, LinkPathOutcome, PathReceipt, PathReceiptOps, UnlinkPath, UnlinkPathOutcome,
 };
-use vmux_tool::storage::{ManifestOnly, ManifestReceipt, WriteOutcome, WriteRequest};
+use vmux_tool::storage::{ManifestOnly, ManifestReceipt, WriteOutcome, WriteSpec};
 use vmux_tool::{ToolOperationFailed, ToolOperationFinished};
 
 pub(super) struct ApplyPlugin;
@@ -389,7 +389,7 @@ fn save(
         commands.entity(entity).insert((
             Saving,
             ManifestOnly,
-            WriteRequest {
+            WriteSpec {
                 manifest: desired,
                 retain_lease: true,
             },

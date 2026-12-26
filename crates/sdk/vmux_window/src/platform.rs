@@ -19,7 +19,7 @@ use vmux_ecs::notify::OsNotify;
 #[cfg(feature = "native")]
 use crate::backdrop::{BackdropEnvConfig, BackdropOutcome, SystemAppearance, WindowBackdropConfig};
 #[cfg(feature = "dialog")]
-use crate::dialog::{MessageDialogOutcome, MessageDialogRequest};
+use crate::dialog::{MessageDialogOutcome, MessageDialogSpec};
 #[cfg(feature = "shutdown-signal")]
 use crate::shutdown_signal::ShutdownRequested;
 
@@ -112,8 +112,8 @@ pub(crate) type Host = macos::Platform;
 pub(crate) type Host = windows::Platform;
 
 #[cfg(feature = "dialog")]
-impl From<MessageDialogRequest> for MessageDialogOutcome {
-    fn from(request: MessageDialogRequest) -> Self {
+impl From<MessageDialogSpec> for MessageDialogOutcome {
+    fn from(request: MessageDialogSpec) -> Self {
         #[cfg(not(target_os = "ios"))]
         {
             let result: RfdMessageDialogResult = MessageDialog::new()

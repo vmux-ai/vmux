@@ -5,9 +5,8 @@ use bevy_ecs::prelude::*;
 use vmux_ecs::cli::CliOutcome;
 
 use super::{
-    GeneratedFile, GeneratedFiles, ScaffoldError, ScaffoldFailure, ScaffoldPlanned,
-    ScaffoldRequest, ScaffoldSet, ScaffoldTarget, TargetDir, TargetKind, TargetName,
-    WorkspaceMemberHint,
+    GeneratedFile, GeneratedFiles, ScaffoldError, ScaffoldFailure, ScaffoldPlanned, ScaffoldSet,
+    ScaffoldSpec, ScaffoldTarget, TargetDir, TargetKind, TargetName, WorkspaceMemberHint,
 };
 
 const RUST_KEYWORDS: &[&str] = &[
@@ -246,7 +245,7 @@ impl Plugin for PlanPlugin {
 
 type PlanFilter = (Without<ScaffoldPlanned>, Without<CliOutcome>);
 
-fn plan_app(requests: Query<(Entity, &ScaffoldRequest), PlanFilter>, mut commands: Commands) {
+fn plan_app(requests: Query<(Entity, &ScaffoldSpec), PlanFilter>, mut commands: Commands) {
     for (entity, request) in &requests {
         if request.kind != TargetKind::App {
             continue;
@@ -331,7 +330,7 @@ fn plan_app(requests: Query<(Entity, &ScaffoldRequest), PlanFilter>, mut command
     }
 }
 
-fn plan_crate(requests: Query<(Entity, &ScaffoldRequest), PlanFilter>, mut commands: Commands) {
+fn plan_crate(requests: Query<(Entity, &ScaffoldSpec), PlanFilter>, mut commands: Commands) {
     for (entity, request) in &requests {
         let (member_prefix, license, feature_path, categories, features_section, kind_label) =
             match request.kind {
@@ -422,7 +421,7 @@ fn plan_crate(requests: Query<(Entity, &ScaffoldRequest), PlanFilter>, mut comma
     }
 }
 
-fn plan_module(requests: Query<(Entity, &ScaffoldRequest), PlanFilter>, mut commands: Commands) {
+fn plan_module(requests: Query<(Entity, &ScaffoldSpec), PlanFilter>, mut commands: Commands) {
     for (entity, request) in &requests {
         if request.kind != TargetKind::Plugin {
             continue;

@@ -2,9 +2,7 @@ use bevy::prelude::*;
 use serde_json::{Map, Value};
 use vmux_api::protocol::{AgentBookmarkNode, AgentBookmarks};
 use vmux_ecs::cli::{CliInvocation, CliToolSet};
-use vmux_tool::{
-    CliRenderedOutput, CliResponder, CliToolCompleted, CliToolRequest, CompletedCliTool,
-};
+use vmux_tool::{CliRenderedOutput, CliResponder, CliToolCall, CliToolCompleted, CompletedCliTool};
 
 use crate::cli_commands::AgentBookmarkPin;
 
@@ -89,7 +87,7 @@ fn pin(
 }
 
 fn format_list(
-    requests: Query<(Entity, &CliToolRequest, &CliToolCompleted), CompletedCliTool>,
+    requests: Query<(Entity, &CliToolCall, &CliToolCompleted), CompletedCliTool>,
     mut commands: Commands,
 ) {
     for (entity, request, completed) in &requests {
@@ -165,7 +163,7 @@ mod tests {
         let plain = app
             .world_mut()
             .spawn((
-                CliToolRequest {
+                CliToolCall {
                     invocation: Entity::PLACEHOLDER,
                     command: "agent.bookmark.list".into(),
                     json: false,
@@ -182,7 +180,7 @@ mod tests {
         let json = app
             .world_mut()
             .spawn((
-                CliToolRequest {
+                CliToolCall {
                     invocation: Entity::PLACEHOLDER,
                     command: "agent.bookmark.list".into(),
                     json: true,

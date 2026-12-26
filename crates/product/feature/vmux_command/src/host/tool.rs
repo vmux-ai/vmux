@@ -11,7 +11,7 @@ use vmux_ecs::service::ServiceRequest;
 use vmux_ecs::{JsonArguments, ProcessAnchor, ToolCallSet};
 use vmux_feature::manifest::FeaturePlugin;
 use vmux_tool::{
-    AddedTool, CliRenderedOutput, CliResponder, CliToolCompleted, CliToolRequest, CompletedCliTool,
+    AddedTool, CliRenderedOutput, CliResponder, CliToolCall, CliToolCompleted, CompletedCliTool,
     ToolCommand, ToolCommandFallback, ToolInputPlugin, ToolQuery, ToolQueryMessage,
     ToolQueryPlugin, UnclaimedToolInvocation,
 };
@@ -190,7 +190,7 @@ fn list_ui(
             continue;
         };
         let mut request = responder.commands.spawn((
-            CliToolRequest {
+            CliToolCall {
                 invocation: entity,
                 command: invocation.command.clone(),
                 json,
@@ -253,7 +253,7 @@ fn invoke_ui(
 }
 
 fn format_ui(
-    requests: Query<(Entity, &CliToolRequest, &CliToolCompleted), CompletedCliTool>,
+    requests: Query<(Entity, &CliToolCall, &CliToolCompleted), CompletedCliTool>,
 ) -> Vec<(Entity, Result<String, String>)> {
     let mut outcomes = Vec::new();
     for (entity, request, completed) in &requests {
@@ -300,7 +300,7 @@ mod tests {
     use super::*;
     use vmux_ecs::JsonArguments;
     use vmux_tool::{
-        ToolCatalog, ToolCatalogRequest, ToolDispatchError, ToolInvocation, ToolRegistryPlugin,
+        ToolCatalog, ToolCatalogQuery, ToolDispatchError, ToolInvocation, ToolRegistryPlugin,
     };
 
     struct CommandToolFixture;
@@ -315,7 +315,7 @@ mod tests {
 
         fn definitions() -> Vec<String> {
             let mut app = Self::app();
-            let request = app.world_mut().spawn(ToolCatalogRequest).id();
+            let request = app.world_mut().spawn(ToolCatalogQuery).id();
             app.update();
             app.world_mut()
                 .entity_mut(request)
@@ -404,7 +404,7 @@ mod tests {
         let plain = app
             .world_mut()
             .spawn((
-                CliToolRequest {
+                CliToolCall {
                     invocation: Entity::PLACEHOLDER,
                     command: "agent.ui.list".into(),
                     json: false,
@@ -421,7 +421,7 @@ mod tests {
         let json_req = app
             .world_mut()
             .spawn((
-                CliToolRequest {
+                CliToolCall {
                     invocation: Entity::PLACEHOLDER,
                     command: "agent.ui.list".into(),
                     json: true,

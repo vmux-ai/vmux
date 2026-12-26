@@ -11,7 +11,7 @@ use vmux_ecs::{UiEvent, UiPlugin, UiStateWriter, UiSurface};
 use super::ops::TOKEN_HEADER;
 use super::{WebSessionOps, WebSessionOutbox};
 use crate::{
-    HeaderName, HeaderValue, HttpRequest, HttpResponder, HttpResponse, Method, StatusCode,
+    HeaderName, HeaderValue, HttpCall, HttpRequest, HttpResponder, HttpResponse, Method, StatusCode,
 };
 use crate::{HttpServerPlugin, TokioRuntimePlugin, WebPlugin};
 
@@ -46,13 +46,13 @@ fn spawn_http(
 ) -> oneshot::Receiver<HttpResponse> {
     let (tx, rx) = oneshot::channel();
     app.world_mut().spawn((
-        HttpRequest {
+        HttpCall(HttpRequest {
             method,
             uri: uri.parse().unwrap(),
             headers,
             body,
             remote_addr: Some("127.0.0.1:42424".parse().unwrap()),
-        },
+        }),
         HttpResponder { tx: Some(tx) },
     ));
     rx
@@ -240,7 +240,7 @@ fn http_bridge_enforces_token_host_origin_and_round_trips_events() {
     let (other_tx, mut other_rx) = oneshot::channel();
     app.world_mut().spawn((
         ChildOf(other_server),
-        HttpRequest {
+        HttpCall(HttpRequest {
             method: Method::POST,
             uri: "/__vmux/ui/event".parse().unwrap(),
             headers: authed_headers(&token, None),
@@ -250,7 +250,7 @@ fn http_bridge_enforces_token_host_origin_and_round_trips_events() {
             }))
             .unwrap(),
             remote_addr: Some("127.0.0.1:42424".parse().unwrap()),
-        },
+        }),
         HttpResponder { tx: Some(other_tx) },
     ));
     app.update();

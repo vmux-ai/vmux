@@ -67,7 +67,7 @@ impl ForgetFixture {
                 OperationBundle::try_new("test.npm.forget").unwrap(),
                 ToolStoreTarget::new(self.source),
                 ToolProviderTarget::new(self.provider),
-                ToolOperationRequest(ToolForgetRequest {
+                ToolOperationSpec(ToolForgetRequest {
                     provider: ToolProvider::new("npm"),
                     id: "remove".into(),
                 }),
@@ -310,7 +310,7 @@ impl Fixture {
         self.app
             .world_mut()
             .spawn((
-                ToolOperationRequest(request),
+                ToolOperationSpec(request),
                 ToolStoreTarget::new(self.source),
                 ToolProviderTarget::new(self.provider),
             ))
@@ -576,7 +576,7 @@ fn canceled_and_replaced_package_work_retains_its_lease_until_native_drain() {
                     .app
                     .world_mut()
                     .entity_mut(requester)
-                    .insert(ToolOperationRequest(ToolInstallRequest {
+                    .insert(ToolOperationSpec(ToolInstallRequest {
                         provider: fixture.id.clone(),
                         id: "beta".into(),
                     }));

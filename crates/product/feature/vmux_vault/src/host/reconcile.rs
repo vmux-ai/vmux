@@ -185,10 +185,10 @@ impl<F: FnOnce() -> String + Send + 'static> From<(&VaultWake, Option<&JobWake>,
 }
 
 #[derive(Component)]
-struct UnionTextMergeRequest;
+struct PendingUnionTextMerge;
 
 #[derive(Component)]
-struct LocalTextMergeRequest;
+struct PendingLocalTextMerge;
 
 #[derive(Component)]
 struct RequireValidRon;
@@ -212,13 +212,13 @@ impl<F: FnOnce() -> Result<Vec<u8>, String> + Send + 'static>
 }
 
 #[derive(Component)]
-struct RonMergeRequest;
+struct PendingRonMerge;
 
 #[derive(Component)]
-struct TomlMergeRequest;
+struct PendingTomlMerge;
 
 #[derive(Component)]
-struct JsonMergeRequest;
+struct PendingJsonMerge;
 
 #[derive(Component)]
 struct FieldRoot;
@@ -359,11 +359,11 @@ struct MergeProgress<'w, 's> {
             With<ReconcileEntry>,
             Or<(
                 With<UnclassifiedEntry>,
-                With<RonMergeRequest>,
-                With<TomlMergeRequest>,
-                With<JsonMergeRequest>,
-                With<UnionTextMergeRequest>,
-                With<LocalTextMergeRequest>,
+                With<PendingRonMerge>,
+                With<PendingTomlMerge>,
+                With<PendingJsonMerge>,
+                With<PendingUnionTextMerge>,
+                With<PendingLocalTextMerge>,
                 With<TextMergeTask>,
             )>,
         ),

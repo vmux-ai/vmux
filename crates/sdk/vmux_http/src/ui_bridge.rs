@@ -16,7 +16,7 @@ use vmux_ecs::{
 
 use crate::web::WebSet;
 use crate::{
-    HeaderName, HeaderValue, HttpRequest, HttpResponder, HttpResponse, HttpServerSet, Method,
+    HeaderName, HeaderValue, HttpCall, HttpResponder, HttpResponse, HttpServerSet, Method,
     StatusCode,
 };
 
@@ -141,7 +141,7 @@ impl BridgeResponder<'_, '_> {
         entity: Entity,
         bridge: (Entity, &WebSessionOutbox),
         origin: Option<String>,
-        request: &HttpRequest,
+        request: &HttpCall,
         clock: &Clock,
         active_polls: &mut HashMap<Entity, usize>,
     ) {
@@ -218,7 +218,7 @@ fn capture_emit(
 
 fn serve(
     requests: Query<
-        (Entity, Option<&ChildOf>, &HttpRequest),
+        (Entity, Option<&ChildOf>, &HttpCall),
         (
             With<HttpResponder>,
             Without<WebSession>,

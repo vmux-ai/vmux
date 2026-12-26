@@ -431,7 +431,7 @@ fn declarative_transforms_handle_out_file_input_file_json_payload_and_timeout() 
     );
     let mut query = app
         .world_mut()
-        .query::<(&Name, &JsonArguments, &CliToolRequest)>();
+        .query::<(&Name, &JsonArguments, &CliToolCall)>();
     let (name, args, req) = query.single(app.world()).unwrap();
     assert_eq!(name.as_str(), "screenshot");
     assert_eq!(args.0, json!({ "target": "pane:1" }));

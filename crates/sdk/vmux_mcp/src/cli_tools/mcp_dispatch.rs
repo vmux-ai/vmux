@@ -37,7 +37,7 @@ fn route_read(
                     .or_else(|| std::env::current_dir().ok());
                 target.insert((
                     WaitingMcpList,
-                    crate::McpResolveRequest {
+                    crate::PendingMcpResolve {
                         config_dir: store.paths.config_dir().to_path_buf(),
                         profile_dir,
                         cwd,
@@ -60,7 +60,7 @@ fn route_read(
                         id: id.to_string(),
                         trust_path: profile_dir.join("mcp-trust.ron"),
                     },
-                    crate::McpResolveRequest {
+                    crate::PendingMcpResolve {
                         config_dir: store.paths.config_dir().to_path_buf(),
                         profile_dir,
                         cwd,
@@ -252,7 +252,7 @@ fn route_auth(
                         profile,
                         paths,
                     },
-                    crate::McpResolveRequest {
+                    crate::PendingMcpResolve {
                         config_dir: store.paths.config_dir().to_path_buf(),
                         profile_dir,
                         cwd,
@@ -303,7 +303,7 @@ fn route_ops(
                         profile,
                         paths,
                     },
-                    crate::McpResolveRequest {
+                    crate::PendingMcpResolve {
                         config_dir: store.paths.config_dir().to_path_buf(),
                         profile_dir,
                         cwd,
@@ -336,7 +336,7 @@ fn route_ops(
                         cwd: cwd.clone(),
                         dry_run: vmux_ecs::cli::CliFlag::from((invocation, "dry_run")).0,
                     },
-                    crate::McpResolveRequest {
+                    crate::PendingMcpResolve {
                         config_dir: store.paths.config_dir().to_path_buf(),
                         profile_dir,
                         cwd,

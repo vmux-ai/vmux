@@ -9,8 +9,8 @@ use vmux_path::{AtomicFile, GitCheckoutRoot};
 
 use super::{
     BranchName, CleanDisposition, DirtyState, HeadCommit, ManagedWorktree, MergeStatus,
-    WorktreeCleanPlanned, WorktreeCleanRequest, WorktreeCreateRequest, WorktreeExecuted,
-    WorktreeHome, WorktreeLockState, WorktreePath, WorktreeSet,
+    WorktreeCleanPlanned, WorktreeCleanSpec, WorktreeCreateSpec, WorktreeExecuted, WorktreeHome,
+    WorktreeLockState, WorktreePath, WorktreeSet,
 };
 use crate::Result;
 use crate::environment::Environment;
@@ -167,7 +167,7 @@ impl TryFrom<(&Path, &Environment)> for InstalledPrePushHook {
 }
 
 struct CreatedWorktreeSpec<'a> {
-    request: &'a WorktreeCreateRequest,
+    request: &'a WorktreeCreateSpec,
     home: PathBuf,
 }
 
@@ -264,7 +264,7 @@ fn create(
     requests: Query<
         '_,
         '_,
-        (Entity, &'static WorktreeCreateRequest),
+        (Entity, &'static WorktreeCreateSpec),
         (Without<WorktreeExecuted>, Without<CliOutcome>),
     >,
     override_home: Option<Res<WorktreeHome>>,
@@ -315,7 +315,7 @@ fn clean(
     requests: Query<
         '_,
         '_,
-        (Entity, &'static WorktreeCleanRequest),
+        (Entity, &'static WorktreeCleanSpec),
         (
             With<WorktreeCleanPlanned>,
             Without<WorktreeExecuted>,

@@ -60,7 +60,7 @@ struct EchoPayload {
     message: String,
 }
 
-fn handle_echo_requests(mut requests: Query<(&HttpRequest, &mut HttpResponder)>) {
+fn handle_echo_requests(mut requests: Query<(&HttpCall, &mut HttpResponder)>) {
     for (request, mut responder) in &mut requests {
         if request.method == Method::GET && request.uri.path() == "/hello" {
             let query = request.uri.query().unwrap_or("");
@@ -164,7 +164,7 @@ fn get_and_post_requests_roundtrip_through_ecs_systems() {
     app.update();
     let remaining = app
         .world_mut()
-        .query_filtered::<Entity, With<HttpRequest>>()
+        .query_filtered::<Entity, With<HttpCall>>()
         .iter(app.world())
         .count();
     assert_eq!(remaining, 0);
@@ -173,7 +173,7 @@ fn get_and_post_requests_roundtrip_through_ecs_systems() {
     wait_port_closed(addr);
 }
 
-fn despawn_unhandled_requests(requests: Query<Entity, With<HttpRequest>>, mut commands: Commands) {
+fn despawn_unhandled_requests(requests: Query<Entity, With<HttpCall>>, mut commands: Commands) {
     for entity in &requests {
         commands.entity(entity).despawn();
     }
@@ -239,7 +239,7 @@ fn publish_bound_addr(
 }
 
 fn hold_then_reply_during_shutdown(
-    mut requests: Query<(&HttpRequest, &mut HttpResponder)>,
+    mut requests: Query<(&HttpCall, &mut HttpResponder)>,
     mut state: ResMut<DelayedReply>,
     mut shutdown: MessageWriter<ShutdownRequest>,
 ) {
@@ -354,7 +354,7 @@ fn oversized_request_body_returns_413_without_spawning_entity() {
     app.update();
     assert_eq!(
         app.world_mut()
-            .query_filtered::<Entity, With<HttpRequest>>()
+            .query_filtered::<Entity, With<HttpCall>>()
             .iter(app.world())
             .count(),
         0
@@ -371,7 +371,7 @@ struct HoldGate {
 }
 
 fn handle_gated_requests(
-    mut requests: Query<(&HttpRequest, &mut HttpResponder)>,
+    mut requests: Query<(&HttpCall, &mut HttpResponder)>,
     mut gate: ResMut<HoldGate>,
 ) {
     for (request, mut responder) in &mut requests {
@@ -570,7 +570,7 @@ async fn request_timeout_returns_504_on_stalled_handler_and_408_on_stalled_body(
     let addr = client_task.await.unwrap();
     assert_eq!(
         app.world_mut()
-            .query_filtered::<Entity, With<HttpRequest>>()
+            .query_filtered::<Entity, With<HttpCall>>()
             .iter(app.world())
             .count(),
         0
@@ -579,7 +579,7 @@ async fn request_timeout_returns_504_on_stalled_handler_and_408_on_stalled_body(
 }
 
 fn serve_async_roundtrip(
-    mut requests: Query<(&HttpRequest, &mut HttpResponder)>,
+    mut requests: Query<(&HttpCall, &mut HttpResponder)>,
     mut shutdown: MessageWriter<ShutdownRequest>,
 ) {
     for (request, mut responder) in &mut requests {

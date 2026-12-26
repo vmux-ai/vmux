@@ -5,7 +5,7 @@ use bevy_ecs::prelude::*;
 use vmux_ecs::cli::{CliInvocation, CliOutcome};
 use vmux_feature::manifest::FeaturePlugin;
 
-use vmux_tool::storage::ReadRequest;
+use vmux_tool::storage::ReadSpec;
 use vmux_tool::{ToolRuntimePlugin, ToolStore, ToolsManifest};
 
 mod commands;
@@ -59,7 +59,7 @@ enum Stage {
 }
 
 #[derive(Component)]
-struct ToolStatusRequest;
+struct PendingToolStatus;
 
 #[derive(Component)]
 struct StatusSource(ToolStore);
@@ -80,7 +80,7 @@ struct Reported;
 struct StatusCancelled;
 
 #[derive(Component)]
-struct ToolApplyRequest;
+struct PendingToolApply;
 
 #[derive(Component)]
 struct WaitingDotfiles;
@@ -95,10 +95,10 @@ struct WaitingAdoption;
 struct WaitingPhysical;
 
 #[derive(Component)]
-struct HomebrewImportRequest(PathBuf);
+struct PendingHomebrewImport(PathBuf);
 
 #[derive(Component)]
-struct NpmImportRequest(PathBuf);
+struct PendingNpmImport(PathBuf);
 
 #[derive(Component)]
 struct WaitingNpm;
@@ -107,16 +107,16 @@ struct WaitingNpm;
 struct WaitingBrewfile;
 
 #[derive(Component)]
-struct DotfileImportRequest(Option<PathBuf>);
+struct PendingDotfileImport(Option<PathBuf>);
 
 #[derive(Component)]
-struct DotfileAdoptRequest {
+struct PendingDotfileAdopt {
     path: PathBuf,
     package: String,
 }
 
 #[derive(Component)]
-struct DotfileUnlinkRequest(String);
+struct PendingDotfileUnlink(String);
 
 #[derive(Component)]
 struct WaitingMcpList;
@@ -166,32 +166,32 @@ fn route(
         match invocation.command.as_str() {
             "tool.status" => {
                 entity.insert((
-                    ToolStatusRequest,
+                    PendingToolStatus,
                     store.clone(),
                     StatusSource(store.clone()),
-                    ReadRequest { retain_lease: true },
+                    ReadSpec { retain_lease: true },
                 ));
             }
             "tool.apply" => {
-                entity.insert((ToolApplyRequest, store.clone()));
+                entity.insert((PendingToolApply, store.clone()));
             }
             "tool.import.homebrew" => {
                 if let Some(path) = vmux_ecs::cli::CliArgOsValue::from((invocation, "path")).0 {
-                    entity.insert((HomebrewImportRequest(PathBuf::from(path)), store.clone()));
+                    entity.insert((PendingHomebrewImport(PathBuf::from(path)), store.clone()));
                 } else {
                     entity.insert(CliOutcome(Err("Brewfile path is required".into())));
                 }
             }
             "tool.import.npm" => {
                 if let Some(path) = vmux_ecs::cli::CliArgOsValue::from((invocation, "path")).0 {
-                    entity.insert((NpmImportRequest(PathBuf::from(path)), store.clone()));
+                    entity.insert((PendingNpmImport(PathBuf::from(path)), store.clone()));
                 } else {
                     entity.insert(CliOutcome(Err("package.json path is required".into())));
                 }
             }
             "tool.import.dotfiles" => {
                 entity.insert((
-                    DotfileImportRequest(
+                    PendingDotfileImport(
                         vmux_ecs::cli::CliArgOsValue::from((invocation, "path"))
                             .0
                             .map(PathBuf::from),
@@ -205,7 +205,7 @@ fn route(
                     vmux_ecs::cli::CliArgValue::from((invocation, "package")).0,
                 ) {
                     entity.insert((
-                        DotfileAdoptRequest {
+                        PendingDotfileAdopt {
                             path: PathBuf::from(path),
                             package: package.to_string(),
                         },
@@ -219,7 +219,7 @@ fn route(
             }
             "tool.unlink" => {
                 if let Some(package) = vmux_ecs::cli::CliArgValue::from((invocation, "package")).0 {
-                    entity.insert((DotfileUnlinkRequest(package.to_string()), store.clone()));
+                    entity.insert((PendingDotfileUnlink(package.to_string()), store.clone()));
                 } else {
                     entity.insert(CliOutcome(Err("dotfile package is required".into())));
                 }

@@ -8,7 +8,7 @@ use vmux_api::terminal_keys::SendKeysInput;
 use vmux_ecs::HostShell;
 use vmux_ecs::cli::{CliInvocation, CliToolSet};
 use vmux_tool::{
-    CliRenderedOutput, CliResponder, CliToolCompleted, CliToolRequest, CompletedCliTool,
+    CliRenderedOutput, CliResponder, CliToolCall, CliToolCompleted, CompletedCliTool,
     ToolExecutionContext, ToolExecutor,
 };
 
@@ -342,7 +342,7 @@ fn route_send(
         };
         if let Some(execution) = daemon_execution {
             responder.commands.spawn((
-                CliToolRequest {
+                CliToolCall {
                     invocation: entity,
                     command: invocation.command.clone(),
                     json: json_out,
@@ -366,7 +366,7 @@ fn route_send(
 }
 
 fn format_run(
-    requests: Query<(Entity, &CliToolRequest, &CliToolCompleted), CompletedCliTool>,
+    requests: Query<(Entity, &CliToolCall, &CliToolCompleted), CompletedCliTool>,
     mut commands: Commands,
 ) {
     for (entity, request, completed) in &requests {
@@ -425,7 +425,7 @@ mod tests {
         let entity = app
             .world_mut()
             .spawn((
-                CliToolRequest {
+                CliToolCall {
                     invocation: Entity::PLACEHOLDER,
                     command: "agent.terminal.run".into(),
                     json: true,

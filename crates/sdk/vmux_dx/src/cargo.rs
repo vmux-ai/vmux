@@ -32,7 +32,7 @@ pub(super) enum Step {
 }
 
 #[derive(Component, Clone)]
-#[require(crate::debug::Request, Phase)]
+#[require(crate::debug::Work, Phase)]
 pub struct Run {
     pub arguments: Vec<OsString>,
 }

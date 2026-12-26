@@ -178,10 +178,10 @@ impl Fixture {
         (operation, read, gate)
     }
 
-    fn read_request(&self) -> CredentialReadRequest {
+    fn read_request(&self) -> PendingCredentialRead {
         let entity = self.app.world().entity(self.server);
         let server = entity.get_ref::<McpCatalogServer>().unwrap();
-        CredentialReadRequest {
+        PendingCredentialRead {
             id: server.id.clone(),
             source_tick: server.last_changed(),
             storage: self

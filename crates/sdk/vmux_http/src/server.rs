@@ -24,8 +24,8 @@ use vmux_ecs::{ShutdownPhase, ShutdownState};
 use vmux_task::{TokioRuntime, TokioTask};
 
 use crate::{
-    HttpReplyChannel, HttpRequest, HttpResponse, HttpRuntime, HttpServer, HttpServerBound,
-    HttpServerError, IncomingRequest, ServerRuntime,
+    HttpCall, HttpReplyChannel, HttpRequest, HttpResponse, HttpRuntime, HttpServer,
+    HttpServerBound, HttpServerError, IncomingRequest, ServerRuntime,
 };
 
 #[derive(SystemParam)]
@@ -319,13 +319,13 @@ impl RequestTask {
                     .into();
             }
         };
-        let http_request = HttpRequest {
+        let http_request = HttpCall(HttpRequest {
             method: parts.method,
             uri: parts.uri,
             headers: parts.headers,
             body: collected,
             remote_addr: Some(self.peer_addr),
-        };
+        });
         let HttpReplyChannel {
             responder,
             receiver: rx,

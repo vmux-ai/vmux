@@ -8,7 +8,7 @@ use serde::Deserialize;
 use serde_json::{Value, json};
 use vmux_api::JsonSchema;
 use vmux_feature::manifest::ToolDisclosure;
-use vmux_tool::{ToolCatalog, ToolCatalogRequest, ToolDefinition, ToolExecutor};
+use vmux_tool::{ToolCatalog, ToolCatalogQuery, ToolDefinition, ToolExecutor};
 
 use crate::bridge::AgentBridge;
 use crate::mcp_proxy::{McpEnvConfig, ProcessMcpEnv};
@@ -420,7 +420,7 @@ fn start_discovery_list(
         let group_filter = query.group.clone();
         commands
             .entity(entity)
-            .remove::<ToolCatalogRequest>()
+            .remove::<ToolCatalogQuery>()
             .remove::<ToolCatalog>()
             .remove::<ListToolsQuery>()
             .insert(executor.spawn(async move {
@@ -478,7 +478,7 @@ fn start_discovery_describe(
         let external_servers: Vec<String> = external_servers.into_iter().collect();
         commands
             .entity(entity)
-            .remove::<ToolCatalogRequest>()
+            .remove::<ToolCatalogQuery>()
             .remove::<ToolCatalog>()
             .remove::<DescribeToolsQuery>()
             .insert(executor.spawn(async move {

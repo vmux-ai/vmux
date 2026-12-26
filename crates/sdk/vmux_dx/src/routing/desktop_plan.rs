@@ -73,7 +73,7 @@ impl Command for PushDesktopDevPlan {
             minify: false,
         };
         PushStep::from((entity, "Build Tailwind stylesheet", tailwind)).apply(world);
-        let identity = debug::IdentityRequest { print: false };
+        let identity = debug::ResolveIdentity { print: false };
         PushRequest::from((entity, "Prepare signing identity", identity)).apply(world);
         let has_cef = self
             .config

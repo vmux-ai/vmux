@@ -152,13 +152,13 @@ pub struct StoreOwner(pub Entity);
 pub struct StoreRoots(Vec<Entity>);
 
 #[derive(Component)]
-pub struct RestoreRequest(pub super::Graph);
+pub struct RestoreSpec(pub super::Graph);
 
 #[derive(Component)]
 pub struct Restored(pub Result<Vec<Entity>, String>);
 
 #[derive(Component)]
-pub struct CaptureRequest {
+pub struct CaptureSpec {
     pub scope_id: Uuid,
     pub entities: Vec<Entity>,
 }

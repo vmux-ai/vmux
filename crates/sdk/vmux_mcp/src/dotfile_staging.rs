@@ -7,7 +7,7 @@ use vmux_ecs::{OperationBundle, OperationRetained, OperationState, OperationTarg
 use crate::dotfiles::ImportDotfiles;
 use vmux_artifact::temporary::{TemporaryDirectory, TemporaryIoPlugin};
 use vmux_tool::io::PathReceipt;
-use vmux_tool::storage::{ReadOutcome, ReadRequest, StoreLease};
+use vmux_tool::storage::{ReadOutcome, ReadSpec, StoreLease};
 use vmux_tool::{
     ToolOperationFailed, ToolOperationFinished, ToolStore, ToolStoreOperation, ToolStoreTarget,
     ToolsManifest,
@@ -298,7 +298,7 @@ fn begin(
         commands.entity(entity).insert((
             Loading,
             StoreLease { _lease: lease },
-            ReadRequest { retain_lease: true },
+            ReadSpec { retain_lease: true },
             OperationState::Running,
         ));
         if let Ok(mut requester) = commands.get_entity(work.requester) {

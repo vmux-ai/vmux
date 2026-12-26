@@ -17,7 +17,7 @@ use vmux_tool::state::{
     ToolAdoptRequest, ToolForgetRequest, ToolInstallRequest, ToolUninstallRequest,
     ToolUpdateRequest,
 };
-use vmux_tool::{ToolOperationRequest, ToolOperationSucceeded};
+use vmux_tool::{ToolOperationSpec, ToolOperationSucceeded};
 
 #[derive(Resource)]
 struct NpmEndpoint(PathBuf);
@@ -37,7 +37,7 @@ impl Plugin for NativeFixturePlugin {
 }
 
 fn defer_adopt(
-    trigger: On<Add<ToolOperationRequest<ToolAdoptRequest>>>,
+    trigger: On<Add<ToolOperationSpec<ToolAdoptRequest>>>,
     requests: Query<&ToolStoreTarget, With<ConfigurationFor>>,
     mut delivery: ResMut<Delivery>,
     mut commands: Commands,
@@ -52,7 +52,7 @@ fn defer_adopt(
 }
 
 fn defer_forget(
-    trigger: On<Add<ToolOperationRequest<ToolForgetRequest>>>,
+    trigger: On<Add<ToolOperationSpec<ToolForgetRequest>>>,
     requests: Query<&ToolStoreTarget, With<ConfigurationFor>>,
     mut delivery: ResMut<Delivery>,
     mut commands: Commands,
@@ -188,7 +188,7 @@ binary.write_text("#!/bin/sh\nprintf language-ready")
             .world_mut()
             .spawn((
                 OperationBundle::try_new("lsp.tool.fixture").unwrap(),
-                ToolOperationRequest(request),
+                ToolOperationSpec(request),
                 ToolStoreTarget::new(self.source),
                 ToolProviderTarget::new(self.provider),
             ))

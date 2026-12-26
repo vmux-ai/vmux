@@ -7,7 +7,7 @@ use vmux_tool::state::{
     ToolUninstallRequest, ToolUpdateRequest,
 };
 use vmux_tool::{
-    ToolOperationFailed, ToolOperationFinished, ToolOperationRequest, ToolOperationSucceeded,
+    ToolOperationFailed, ToolOperationFinished, ToolOperationSpec, ToolOperationSucceeded,
     ToolProviderTarget, ToolStoreTarget,
 };
 
@@ -46,7 +46,7 @@ fn cancel<R: Clone + Send + Sync + 'static>(
     mut operations: Query<
         (
             &Selection,
-            Option<&ToolOperationRequest<R>>,
+            Option<&ToolOperationSpec<R>>,
             Option<&ToolStoreTarget>,
             Option<&ToolProviderTarget>,
             &mut OperationState,
@@ -171,7 +171,7 @@ fn prepared(
                 ConfigurationFor(entity),
                 ToolStoreTarget::new(selection.store_entity),
                 ToolProviderTarget::new(selection.provider),
-                ToolOperationRequest(ToolAdoptRequest {
+                ToolOperationSpec(ToolAdoptRequest {
                     provider,
                     id: selection.id.clone(),
                     value: String::new(),
@@ -237,7 +237,7 @@ fn removed(
                 ConfigurationFor(entity),
                 ToolStoreTarget::new(selection.store_entity),
                 ToolProviderTarget::new(selection.provider),
-                ToolOperationRequest(ToolForgetRequest {
+                ToolOperationSpec(ToolForgetRequest {
                     provider,
                     id: selection.id.clone(),
                 }),

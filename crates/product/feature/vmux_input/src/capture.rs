@@ -355,7 +355,7 @@ mod tests {
     use super::*;
     use vmux_ecs::JsonArguments;
     use vmux_tool::{
-        ToolCatalog, ToolCatalogRequest, ToolDispatchError, ToolInvocation, ToolRegistryPlugin,
+        ToolCatalog, ToolCatalogQuery, ToolDispatchError, ToolInvocation, ToolRegistryPlugin,
     };
 
     struct CaptureFixture;
@@ -370,7 +370,7 @@ mod tests {
 
         fn definitions() -> Vec<String> {
             let mut app = Self::app();
-            let request = app.world_mut().spawn(ToolCatalogRequest).id();
+            let request = app.world_mut().spawn(ToolCatalogQuery).id();
             app.update();
             app.world_mut()
                 .entity_mut(request)

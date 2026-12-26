@@ -13,7 +13,7 @@ use vmux_job::{
 };
 
 use super::jobs::Rename;
-use super::{Failed, Io, Owner, Received, Request, Stage, Submitted};
+use super::{Failed, Io, Owner, PendingReset, Received, Stage, Submitted};
 use crate::Lease;
 use crate::debug::jobs::{Flight, Guard};
 use crate::execution::Failure;
@@ -132,7 +132,7 @@ fn submit<J, V>(
             Without<BlockingTaskRunning<Outcome<J, V>>>,
         ),
     >,
-    requests: Query<&Request, Without<Failed>>,
+    requests: Query<&PendingReset, Without<Failed>>,
     loans: Query<&Lease>,
     wake: Res<JobWake>,
     mut submit: BlockingSubmit,

@@ -13,7 +13,7 @@ use super::{
 use crate::dotfiles::ImportedDotfiles;
 use vmux_artifact::temporary::{CloseTemporary, CloseTemporaryOutcome};
 use vmux_tool::io::{FileIdentity, MovePath, MovePathOutcome, PathReceipt};
-use vmux_tool::storage::{ManifestOnly, ReadRequest, WriteOutcome, WriteRequest};
+use vmux_tool::storage::{ManifestOnly, ReadSpec, WriteOutcome, WriteSpec};
 use vmux_tool::{ToolOperationFailed, ToolOperationFinished, ToolOperationSucceeded};
 
 pub(super) struct RecoveryPlugin;
@@ -50,8 +50,8 @@ fn rollback(
             Has<ConfigurationPublished>,
             Has<ConfigurationRestored>,
             Has<RestoringConfiguration>,
-            Has<ReadRequest>,
-            Has<WriteRequest>,
+            Has<ReadSpec>,
+            Has<WriteSpec>,
             Has<ConfigurationFailure>,
         ),
         (With<Failure>, Without<CleanupFailed>),
@@ -83,7 +83,7 @@ fn rollback(
             commands.entity(entity).insert((
                 RestoringConfiguration,
                 ManifestOnly,
-                WriteRequest {
+                WriteSpec {
                     manifest: before.0.clone(),
                     retain_lease: true,
                 },
@@ -125,8 +125,8 @@ fn return_packages(
             Without<CleanupFailed>,
             Without<Saving>,
             Without<RestoringConfiguration>,
-            Without<ReadRequest>,
-            Without<WriteRequest>,
+            Without<ReadSpec>,
+            Without<WriteSpec>,
         ),
     >,
     packages: Query<
@@ -234,8 +234,8 @@ fn close_staging(
             Has<Committed>,
             Has<Failure>,
             Has<ConfigurationRestored>,
-            Has<ReadRequest>,
-            Has<WriteRequest>,
+            Has<ReadSpec>,
+            Has<WriteSpec>,
             Has<CreatingStaging>,
         ),
         (Without<Closing>, Without<Done>, Without<CleanupFailed>),

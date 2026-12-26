@@ -15,7 +15,7 @@ use vmux_tool::io::{
     CleanupPath, FileIdentity, LinkPath, MovePath, MovePathOutcome, ObservePath,
     ObservePathOutcome, PathReceipt, UnlinkPath,
 };
-use vmux_tool::storage::{ReadRequest, WriteRequest};
+use vmux_tool::storage::{ReadSpec, WriteSpec};
 
 pub(super) struct AdoptPlugin;
 
@@ -381,8 +381,8 @@ fn return_file(
             Without<CleanupFailed>,
             Without<Saving>,
             Without<RestoringConfig>,
-            Without<ReadRequest>,
-            Without<WriteRequest>,
+            Without<ReadSpec>,
+            Without<WriteSpec>,
         ),
     >,
     files: Query<

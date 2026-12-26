@@ -50,7 +50,7 @@ pub(super) enum Step {
 
 #[derive(Component)]
 #[require(Phase)]
-pub struct Request {
+pub struct Spec {
     pub context: Entity,
     pub attempt: u64,
 }
@@ -107,7 +107,7 @@ pub(super) struct Read {
 
 #[derive(SystemParam)]
 pub struct Facts<'w, 's> {
-    ready: Query<'w, 's, (), (With<Request>, With<Ready>, With<Drained>, Without<Failed>)>,
+    ready: Query<'w, 's, (), (With<Spec>, With<Ready>, With<Drained>, Without<Failed>)>,
     errors: Query<'w, 's, &'static Failed>,
     drained: Query<'w, 's, (), With<Drained>>,
     commands: Query<'w, 's, (&'static Owner, &'static Name), With<Pid>>,

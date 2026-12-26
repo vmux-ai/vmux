@@ -9,7 +9,7 @@ use vmux_ecs::cli::{CliInvocation, CliOutcome, CliToolSet};
 use vmux_ecs::{ProcessAnchor, ToolCallSet};
 use vmux_feature::manifest::FeaturePlugin;
 use vmux_tool::{
-    AddedTool, CliRenderedOutput, CliToolRequest, CompletedCliTool, ToolCommand, ToolInputPlugin,
+    AddedTool, CliRenderedOutput, CliToolCall, CompletedCliTool, ToolCommand, ToolInputPlugin,
 };
 
 use crate::cli_commands::BrowserOpen;
@@ -276,7 +276,7 @@ fn route_open(
             }
         };
         let mut request = commands.spawn((
-            CliToolRequest {
+            CliToolCall {
                 invocation: entity,
                 command: invocation.command.clone(),
                 json: false,
@@ -294,10 +294,7 @@ fn route_open(
     }
 }
 
-fn format_open(
-    requests: Query<(Entity, &CliToolRequest), CompletedCliTool>,
-    mut commands: Commands,
-) {
+fn format_open(requests: Query<(Entity, &CliToolCall), CompletedCliTool>, mut commands: Commands) {
     for (entity, request) in &requests {
         if request.command != "browser.open" {
             continue;
@@ -424,7 +421,7 @@ mod tests {
 
         let mut query = app
             .world_mut()
-            .query::<(&CliToolRequest, &ToolCommand, Option<&ProcessAnchor>)>();
+            .query::<(&CliToolCall, &ToolCommand, Option<&ProcessAnchor>)>();
         let (request, command, routed_anchor) = query.single(app.world()).unwrap();
         assert_eq!(request.invocation, inv);
         assert_eq!(routed_anchor.map(|value| value.0), Some(anchor));
@@ -453,7 +450,7 @@ mod tests {
         let entity = app
             .world_mut()
             .spawn((
-                CliToolRequest {
+                CliToolCall {
                     invocation: Entity::PLACEHOLDER,
                     command: "browser.open".into(),
                     json: false,

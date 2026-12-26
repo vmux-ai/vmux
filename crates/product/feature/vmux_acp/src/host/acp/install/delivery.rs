@@ -90,7 +90,7 @@ fn prepare_mcp(
         (
             With<Session>,
             Without<crate::host::page_opener::RetryRequested>,
-            Without<vmux_tool::McpResolveRequest>,
+            Without<vmux_tool::PendingMcpResolve>,
             Without<vmux_tool::McpResolveOutcome>,
         ),
     >,
@@ -118,7 +118,7 @@ fn prepare_mcp(
         };
         commands
             .entity(entity)
-            .insert(vmux_tool::McpResolveRequest {
+            .insert(vmux_tool::PendingMcpResolve {
                 config_dir: paths.config(),
                 profile_dir: paths.profile(),
                 cwd: Some(cwd.0.clone()),
@@ -177,7 +177,7 @@ fn deliver_failures(
                     ))
                     .remove::<(
                         AcpInstallWaiter,
-                        vmux_tool::McpResolveRequest,
+                        vmux_tool::PendingMcpResolve,
                         vmux_tool::McpResolveOutcome,
                         vmux_ecs::session::TranscriptLoading,
                     )>();

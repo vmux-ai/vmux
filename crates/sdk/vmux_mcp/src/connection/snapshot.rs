@@ -89,7 +89,7 @@ struct CredentialLease {
 struct CredentialLeaseTask(Task<Result<CredentialLease, String>>);
 
 #[derive(Component)]
-struct CredentialReadRequest {
+struct PendingCredentialRead {
     id: String,
     source_tick: Tick,
     storage: McpCredentialStorage,

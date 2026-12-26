@@ -319,7 +319,7 @@ fn observe_publication(
             let observation = io
                 .commands
                 .spawn((
-                    vmux_dx::process_observation::Request {
+                    vmux_dx::process_observation::Spec {
                         context: scope.context,
                         attempt: scope.attempt,
                     },

@@ -9,7 +9,7 @@ use vmux_api::command_bar::{
 use vmux_ecs::{JobWake, TaskPoll, UiStateWrite};
 
 use super::{
-    CompletionIndex, CompletionPhase, CompletionRanker, CompletionRoot, PathCompletionRequest,
+    CompletionIndex, CompletionPhase, CompletionRanker, CompletionRoot, PendingPathCompletion,
     PendingProjectCompletion, RootWalkBuiltAt, RootWalkOutcome, RootWalkTask, Sources,
 };
 
@@ -23,7 +23,7 @@ impl Plugin for QueriesPlugin {
                 Update,
                 (
                     answer_index,
-                    start_paths.run_if(any_with_component::<PathCompletionRequest>),
+                    start_paths.run_if(any_with_component::<PendingPathCompletion>),
                     answer_paths,
                 )
                     .chain()
@@ -61,7 +61,7 @@ fn request(
         commands
             .entity(asking)
             .remove::<PendingProjectCompletion>()
-            .insert(PathCompletionRequest {
+            .insert(PendingPathCompletion {
                 request_id,
                 query: query.to_string(),
             });
@@ -119,7 +119,7 @@ fn request(
         if ready.is_empty() {
             commands
                 .entity(asking)
-                .remove::<PathCompletionRequest>()
+                .remove::<PendingPathCompletion>()
                 .remove::<PathCompletionOperation>();
             return;
         }
@@ -131,7 +131,7 @@ fn request(
     let Some(response) =
         CompletionRanker(&ready).rank(active.as_deref(), &recent, query, request_id)
     else {
-        commands.entity(asking).insert(PathCompletionRequest {
+        commands.entity(asking).insert(PendingPathCompletion {
             request_id,
             query: query.to_string(),
         });
@@ -142,7 +142,7 @@ fn request(
     };
     commands
         .entity(asking)
-        .remove::<PathCompletionRequest>()
+        .remove::<PendingPathCompletion>()
         .remove::<PathCompletionOperation>();
     commands.trigger(UiStateWrite::<CommandBarUiState>::from_event(
         asking, &response,
@@ -175,7 +175,7 @@ fn answer_index(
             commands
                 .entity(webview)
                 .remove::<PendingProjectCompletion>()
-                .remove::<PathCompletionRequest>()
+                .remove::<PendingPathCompletion>()
                 .remove::<PathCompletionOperation>();
             continue;
         }
@@ -219,7 +219,7 @@ fn answer_index(
         }
         let Some(response) = response else {
             if !walking_any {
-                commands.entity(webview).insert(PathCompletionRequest {
+                commands.entity(webview).insert(PendingPathCompletion {
                     request_id: waiting.request_id,
                     query: waiting.query.clone(),
                 });
@@ -231,7 +231,7 @@ fn answer_index(
         };
         commands
             .entity(webview)
-            .remove::<PathCompletionRequest>()
+            .remove::<PendingPathCompletion>()
             .remove::<PathCompletionOperation>();
         commands.trigger(UiStateWrite::<CommandBarUiState>::from_event(
             webview, &response,
@@ -240,7 +240,7 @@ fn answer_index(
 }
 
 fn start_paths(
-    requests: Query<(Entity, &PathCompletionRequest), Changed<PathCompletionRequest>>,
+    requests: Query<(Entity, &PendingPathCompletion), Changed<PendingPathCompletion>>,
     wake: Option<Res<JobWake>>,
     mut commands: Commands,
 ) {
@@ -317,7 +317,7 @@ fn start_paths(
         });
         commands
             .entity(webview)
-            .remove::<PathCompletionRequest>()
+            .remove::<PendingPathCompletion>()
             .insert(PathCompletionOperation { task });
     }
 }

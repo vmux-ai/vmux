@@ -8,7 +8,7 @@ use bevy_tasks::IoTaskPool;
 use vmux_ecs::event::*;
 use vmux_ecs::{JobWake, TaskPoll, UiPageReady};
 
-use super::{ExplorerDirLoadRequest, ExplorerDirLoadTask, ExplorerTreeActions, TreeDirtyReady};
+use super::{ExplorerDirLoadTask, ExplorerTreeActions, PendingExplorerDirLoad, TreeDirtyReady};
 use crate::host::explorer::panel::StackExplorerVisibility;
 use crate::host::explorer::{
     EXPLORER_TREE_IDLE_CAPACITY, EXPLORER_TREE_WARM_AHEAD, ExplorerDirectoryEntries,
@@ -105,7 +105,7 @@ fn init_state(
                         ExplorerDirectoryLoading { generation },
                     ))
                     .id();
-                actions.commands.spawn(ExplorerDirLoadRequest {
+                actions.commands.spawn(PendingExplorerDirLoad {
                     tree: tree_entity,
                     directory: dir_entity,
                     path: root,
@@ -154,7 +154,7 @@ fn refresh_changed_dirs(
 }
 
 fn start_dir_loads(
-    requests: Query<(Entity, &ExplorerDirLoadRequest), Added<ExplorerDirLoadRequest>>,
+    requests: Query<(Entity, &PendingExplorerDirLoad), Added<PendingExplorerDirLoad>>,
     wake: Option<Res<JobWake>>,
     mut commands: Commands,
 ) {
@@ -171,7 +171,7 @@ fn start_dir_loads(
         });
         commands
             .entity(entity)
-            .remove::<ExplorerDirLoadRequest>()
+            .remove::<PendingExplorerDirLoad>()
             .insert(ExplorerDirLoadTask {
                 tree: request.tree,
                 directory: request.directory,

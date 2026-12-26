@@ -4,9 +4,7 @@ use serde_json::{Map, Value, json};
 use vmux_api::protocol::AgentSpace;
 use vmux_api::target::TargetSpec;
 use vmux_ecs::cli::{CliInvocation, CliToolSet};
-use vmux_tool::{
-    CliRenderedOutput, CliResponder, CliToolCompleted, CliToolRequest, CompletedCliTool,
-};
+use vmux_tool::{CliRenderedOutput, CliResponder, CliToolCall, CliToolCompleted, CompletedCliTool};
 
 use crate::cli_commands::{AgentSpaceDelete, AgentSpaceList, AgentSpaceRename};
 
@@ -155,7 +153,7 @@ fn route_delete(
 }
 
 fn format_list(
-    requests: Query<(Entity, &CliToolRequest, &CliToolCompleted), CompletedCliTool>,
+    requests: Query<(Entity, &CliToolCall, &CliToolCompleted), CompletedCliTool>,
     mut commands: Commands,
 ) {
     for (entity, request, completed) in &requests {
@@ -195,7 +193,7 @@ mod tests {
         let plain = app
             .world_mut()
             .spawn((
-                CliToolRequest {
+                CliToolCall {
                     invocation: Entity::PLACEHOLDER,
                     command: "agent.space.list".into(),
                     json: false,
@@ -212,7 +210,7 @@ mod tests {
         let json = app
             .world_mut()
             .spawn((
-                CliToolRequest {
+                CliToolCall {
                     invocation: Entity::PLACEHOLDER,
                     command: "agent.space.list".into(),
                     json: true,

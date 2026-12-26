@@ -8,7 +8,7 @@ use serde_json::{Value, json};
 use vmux_api::protocol::ProcessId;
 use vmux_ecs::{HostShell, JsonArguments, ProcessAnchor};
 use vmux_tool::{
-    AcpSessionContext, AcpTerminalContext, ToolCatalogRequest, ToolCommandFallback, ToolExecutor,
+    AcpSessionContext, AcpTerminalContext, ToolCatalogQuery, ToolCommandFallback, ToolExecutor,
     ToolInvocation,
 };
 
@@ -36,7 +36,7 @@ pub(crate) struct RequestRouter<'w, 's> {
 impl RequestRouter<'_, '_> {
     pub(crate) fn attach_catalog(&mut self, entity: Entity, config: &McpConfig) {
         let mut request = self.commands.entity(entity);
-        request.insert((ToolCatalogRequest, HostShell(config.shell.clone())));
+        request.insert((ToolCatalogQuery, HostShell(config.shell.clone())));
         if config.acp_session {
             request.insert(AcpSessionContext);
         }

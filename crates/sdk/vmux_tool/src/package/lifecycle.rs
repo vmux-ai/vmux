@@ -9,9 +9,9 @@ use crate::state::{
     ToolAdoptRequest, ToolForgetRequest, ToolInstallRequest, ToolOperationKey,
     ToolUninstallRequest, ToolUpdateRequest,
 };
-use crate::storage::{ReadRequest, WriteRequest};
+use crate::storage::{ReadSpec, WriteSpec};
 use crate::{
-    ToolInventoryChanged, ToolOperationFailed, ToolOperationFinished, ToolOperationRequest,
+    ToolInventoryChanged, ToolOperationFailed, ToolOperationFinished, ToolOperationSpec,
     ToolOperationSucceeded, ToolProviderId, ToolProviderTarget, ToolStore, ToolStoreTarget,
     ToolsManifest,
 };
@@ -63,7 +63,7 @@ fn retire<R: Clone + Send + Sync + 'static>(
         (
             &Waiting,
             &OperationState,
-            Option<&ToolOperationRequest<R>>,
+            Option<&ToolOperationSpec<R>>,
             Option<&ToolStoreTarget>,
             Option<&ToolProviderTarget>,
             Has<ToolOperationFinished>,
@@ -115,8 +115,8 @@ fn finish<R: Clone + Send + Sync + 'static>(
             &OperationState,
             Option<&Manifest>,
             Option<&Outcome>,
-            Has<ReadRequest>,
-            Has<WriteRequest>,
+            Has<ReadSpec>,
+            Has<WriteSpec>,
             Has<Started>,
         ),
         With<Accepted<R>>,
@@ -125,7 +125,7 @@ fn finish<R: Clone + Send + Sync + 'static>(
         (
             &Waiting,
             &OperationState,
-            Option<&ToolOperationRequest<R>>,
+            Option<&ToolOperationSpec<R>>,
             Option<&ToolStoreTarget>,
             Option<&ToolProviderTarget>,
         ),

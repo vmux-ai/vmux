@@ -386,7 +386,7 @@ fn close_requiring_confirmation_starts_dialog_in_same_frame() {
     );
     assert_eq!(
         app.world_mut()
-            .query::<&MessageDialogRequest>()
+            .query::<&MessageDialogSpec>()
             .iter(app.world())
             .count(),
         1

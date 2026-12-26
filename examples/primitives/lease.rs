@@ -1,6 +1,6 @@
 use bevy_ecs::prelude::*;
 use dioxus::prelude::*;
-use vmux_app::ecs::{LeaseGranted, LeaseMode, LeasePlugin, LeaseRequest};
+use vmux_app::ecs::{LeaseGranted, LeaseMode, LeasePlugin, PendingLease};
 use vmux_app::prelude::*;
 
 // Solves FIFO reader/writer coordination on a shared resource key with automatic release
@@ -110,17 +110,17 @@ fn seed_leases(mut commands: Commands) {
     commands.spawn((
         LeaseEntry(1),
         Name::new("Writer #1"),
-        LeaseRequest::exclusive(FileKey("notes.md")),
+        PendingLease::exclusive(FileKey("notes.md")),
     ));
     commands.spawn((
         LeaseEntry(2),
         Name::new("Reader #2"),
-        LeaseRequest::shared(FileKey("notes.md")),
+        PendingLease::shared(FileKey("notes.md")),
     ));
     commands.spawn((
         LeaseEntry(3),
         Name::new("Reader #3"),
-        LeaseRequest::shared(FileKey("notes.md")),
+        PendingLease::shared(FileKey("notes.md")),
     ));
     commands.insert_resource(NextLeaseId(4));
 }
@@ -136,13 +136,13 @@ fn on_spawn(
         commands.spawn((
             LeaseEntry(id),
             Name::new(format!("Writer #{id}")),
-            LeaseRequest::exclusive(FileKey("notes.md")),
+            PendingLease::exclusive(FileKey("notes.md")),
         ));
     } else {
         commands.spawn((
             LeaseEntry(id),
             Name::new(format!("Reader #{id}")),
-            LeaseRequest::shared(FileKey("notes.md")),
+            PendingLease::shared(FileKey("notes.md")),
         ));
     }
 }
@@ -161,7 +161,7 @@ fn on_release(
 type LeaseEntryQuery<'a> = (
     &'a LeaseEntry,
     &'a Name,
-    Option<&'a LeaseRequest<FileKey>>,
+    Option<&'a PendingLease<FileKey>>,
     Option<&'a LeaseGranted<FileKey>>,
 );
 
@@ -175,7 +175,7 @@ fn publish_state(
         .map(|(entry, name, request, granted)| {
             let mode = granted
                 .map(LeaseGranted::mode)
-                .or_else(|| request.map(LeaseRequest::mode))
+                .or_else(|| request.map(PendingLease::mode))
                 .unwrap_or(LeaseMode::Shared);
             LeaseRow {
                 id: entry.0,

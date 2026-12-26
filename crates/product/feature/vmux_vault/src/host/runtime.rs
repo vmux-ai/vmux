@@ -16,7 +16,7 @@ use crate::state::{VaultOperationKind, VaultRepository, VaultSnapshot, VaultSync
 
 use super::{
     PendingVaultOperation, ReadyVaultOperation, RuntimePlugin, RuntimeSet, VaultAutoSync,
-    VaultOperationContext, VaultOperationRequest, VaultOperationTag, VaultOperationTask,
+    VaultOperationContext, VaultOperationSpec, VaultOperationTag, VaultOperationTask,
     VaultRecoveryState, VaultRegistry, VaultScanTask,
 };
 
@@ -35,7 +35,7 @@ impl Plugin for RuntimePlugin {
             (
                 drain_watch.after(FileWatchSet::Receive),
                 start_scan,
-                launch_scan.run_if(any_with_component::<VaultScanRequest>),
+                launch_scan.run_if(any_with_component::<PendingVaultScan>),
                 drain_scan.run_if(any_with_component::<VaultScanTask>),
                 queue_auto_sync,
             )
@@ -141,7 +141,7 @@ fn start_scan(
         (),
         Or<(
             With<VaultScanTask>,
-            With<VaultScanRequest>,
+            With<PendingVaultScan>,
             With<VaultOperationTask>,
             With<ActiveVaultOperation>,
             With<ReadyVaultOperation>,
@@ -192,7 +192,7 @@ fn start_scan(
             create: false,
             store: false,
         },
-        VaultScanRequest {
+        PendingVaultScan {
             generation: state.generation,
             load_repositories: state.load_repositories,
             previous: state.snapshot.clone(),
@@ -207,7 +207,7 @@ fn start_scan(
 }
 
 #[derive(Component)]
-struct VaultScanRequest {
+struct PendingVaultScan {
     generation: u64,
     load_repositories: bool,
     previous: VaultSnapshot,
@@ -217,11 +217,11 @@ fn launch_scan(
     requests: Query<
         (
             Entity,
-            &VaultScanRequest,
+            &PendingVaultScan,
             &super::key::KeyPort,
             &super::key::AcceptedStorage,
         ),
-        Added<VaultScanRequest>,
+        Added<PendingVaultScan>,
     >,
     wake: Option<Res<JobWake>>,
     mut commands: Commands,
@@ -242,7 +242,7 @@ fn launch_scan(
         });
         commands
             .entity(entity)
-            .remove::<VaultScanRequest>()
+            .remove::<PendingVaultScan>()
             .insert(VaultScanTask { generation, task });
     }
 }
@@ -367,21 +367,21 @@ fn queue_auto_sync(
         (),
         (
             Or<(With<VaultOperationTask>, With<ActiveVaultOperation>)>,
-            With<VaultOperationRequest<VaultSyncRequest>>,
+            With<VaultOperationSpec<VaultSyncRequest>>,
         ),
     >,
     ready: Query<
         (),
         (
             With<ReadyVaultOperation>,
-            With<VaultOperationRequest<VaultSyncRequest>>,
+            With<VaultOperationSpec<VaultSyncRequest>>,
         ),
     >,
     pending: Query<
         (),
         (
             With<PendingVaultOperation>,
-            With<VaultOperationRequest<VaultSyncRequest>>,
+            With<VaultOperationSpec<VaultSyncRequest>>,
         ),
     >,
     mut commands: Commands,
@@ -417,7 +417,7 @@ fn queue_auto_sync(
             webview: None,
             kind: VaultOperationKind::Sync,
         },
-        VaultOperationRequest::new(VaultSyncRequest),
+        VaultOperationSpec::new(VaultSyncRequest),
     ));
     auto_sync.requested = false;
     auto_sync.remote_check = false;

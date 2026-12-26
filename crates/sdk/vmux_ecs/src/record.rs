@@ -14,8 +14,8 @@ pub use crate::{Revision, Uuid as Id};
 pub use error::RecordError;
 pub use graph::Graph;
 pub use schema::{
-    CaptureRequest, Captured, Confirmed, Deleted, Dirty, Format, Persisted, Receipt,
-    ReflectRelationship, RestoreRequest, Restored, Scope, Set, StoreOwner, StoreRoots,
+    CaptureSpec, Captured, Confirmed, Deleted, Dirty, Format, Persisted, Receipt,
+    ReflectRelationship, RestoreSpec, Restored, Scope, Set, StoreOwner, StoreRoots,
     StoredComponent, StoredRelationship,
 };
 
@@ -332,14 +332,14 @@ impl Command for RestoreGraph {
     }
 }
 
-fn restore(world: &mut World, pending: &mut QueryState<Entity, With<RestoreRequest>>) {
+fn restore(world: &mut World, pending: &mut QueryState<Entity, With<RestoreSpec>>) {
     let requests = pending.iter(world).collect::<Vec<_>>();
     if requests.is_empty() {
         return;
     }
     let registry = world.resource::<AppTypeRegistry>().clone();
     for request in requests {
-        let Some(RestoreRequest(graph)) = world.entity_mut(request).take::<RestoreRequest>() else {
+        let Some(RestoreSpec(graph)) = world.entity_mut(request).take::<RestoreSpec>() else {
             continue;
         };
         let mut metadata = Vec::new();
@@ -436,7 +436,7 @@ impl TryFrom<(&TypeRegistry, Uuid, &World, Entity)> for Record {
     }
 }
 
-fn capture(world: &mut World, pending: &mut QueryState<Entity, With<CaptureRequest>>) {
+fn capture(world: &mut World, pending: &mut QueryState<Entity, With<CaptureSpec>>) {
     let requests = pending.iter(world).collect::<Vec<_>>();
     if requests.is_empty() {
         return;
@@ -444,7 +444,7 @@ fn capture(world: &mut World, pending: &mut QueryState<Entity, With<CaptureReque
     let registry = world.resource::<AppTypeRegistry>().clone();
     let registry = registry.read();
     for entity in requests {
-        let Some(request) = world.entity_mut(entity).take::<CaptureRequest>() else {
+        let Some(request) = world.entity_mut(entity).take::<CaptureSpec>() else {
             continue;
         };
         let mut records = Vec::new();

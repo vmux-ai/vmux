@@ -244,14 +244,14 @@ fn removing_process_anchor_clears_install_waiter() {
 #[test]
 fn deliver_injects_resolved_profile_and_project_mcp_servers_into_spawn_request() {
     fn resolve_fixture_mcp(
-        requests: Query<(Entity, &vmux_tool::McpResolveRequest)>,
+        requests: Query<(Entity, &vmux_tool::PendingMcpResolve)>,
         mut commands: Commands,
     ) {
         for (entity, request) in &requests {
             assert!(request.cwd.is_some());
             commands
                 .entity(entity)
-                .remove::<vmux_tool::McpResolveRequest>()
+                .remove::<vmux_tool::PendingMcpResolve>()
                 .insert(vmux_tool::McpResolveOutcome {
                     managed: vec![vmux_api::protocol::ManagedMcpServer {
                         name: "profile-http".into(),

@@ -2,11 +2,11 @@ use bevy::prelude::*;
 use vmux_ecs::{EntityTarget, OperationBundle, OperationRetained, OperationState, OperationTarget};
 
 use super::{
-    ImportOutcome, ImportRejected, ImportRequest, ImportSink, ImportWaiting, ImportWitness,
-    Manifest, Observed, Registry, Scan, ScanProvider, ScanSnapshot, Stage,
+    ImportOutcome, ImportRejected, ImportSink, ImportWaiting, ImportWitness, Manifest, Observed,
+    PendingImport, Registry, Scan, ScanProvider, ScanSnapshot, Stage,
 };
 use crate::state::ToolsSnapshot;
-use crate::storage::{ReadRequest, WriteOutcome, WriteRequest};
+use crate::storage::{ReadSpec, WriteOutcome, WriteSpec};
 use crate::{ToolProviderId, ToolStore, ToolsManifest};
 
 pub(super) struct ImportPlugin;
@@ -28,7 +28,7 @@ fn route(
     requests: Query<
         (
             Entity,
-            &crate::ToolOperationRequest<crate::state::ToolImportRequest>,
+            &crate::ToolOperationSpec<crate::state::ToolImportRequest>,
             &EntityTarget<ToolProviderId>,
         ),
         Added<EntityTarget<ToolStore>>,
@@ -48,7 +48,7 @@ fn route(
         {
             commands
                 .entity(entity)
-                .insert((crate::ToolStoreOperation, ImportRequest))
+                .insert((crate::ToolStoreOperation, PendingImport))
                 .remove::<crate::ExternalToolOperation>();
         }
     }
@@ -63,7 +63,7 @@ fn start(
             &OperationState,
         ),
         (
-            With<ImportRequest>,
+            With<PendingImport>,
             Without<ImportWaiting>,
             Without<crate::ToolOperationFinished>,
         ),
@@ -106,7 +106,7 @@ fn start(
                     crate::ToolOperationFailed("tool import owner is unavailable".into()),
                     crate::ToolOperationFinished,
                 ))
-                .remove::<ImportRequest>();
+                .remove::<PendingImport>();
             continue;
         };
         let Some(lease) = store.execution.lease() else {
@@ -120,7 +120,7 @@ fn start(
                 OperationTarget::new(store_entity),
                 store.clone(),
                 crate::storage::StoreLease { _lease: lease },
-                ReadRequest { retain_lease: true },
+                ReadSpec { retain_lease: true },
                 Scan {
                     generation: 0,
                     refresh_catalogs: false,
@@ -188,10 +188,10 @@ fn commit(
             &ScanSnapshot,
         ),
         (
-            Without<WriteRequest>,
+            Without<WriteSpec>,
             Without<WriteOutcome>,
             Without<ImportOutcome>,
-            Without<ReadRequest>,
+            Without<ReadSpec>,
         ),
     >,
     pending: Query<(Entity, &ChildOf, Has<Observed>), With<ScanProvider>>,
@@ -227,7 +227,7 @@ fn commit(
         if outcome.0.is_err() || manifest.original.as_ref() == Some(&manifest.desired) {
             commands.entity(entity).insert(outcome);
         } else {
-            commands.entity(entity).insert(WriteRequest {
+            commands.entity(entity).insert(WriteSpec {
                 manifest: manifest.desired.clone(),
                 retain_lease: true,
             });
@@ -258,8 +258,8 @@ fn drain(
         Option<&Manifest>,
         Option<&ImportOutcome>,
         Option<&ImportRejected>,
-        Has<ReadRequest>,
-        Has<WriteRequest>,
+        Has<ReadSpec>,
+        Has<WriteSpec>,
     )>,
     pending: Query<(Entity, &ChildOf, Has<Observed>), With<ScanProvider>>,
     native: Query<&OperationTarget>,
@@ -314,7 +314,7 @@ fn drain(
             continue;
         }
         let mut requester = commands.entity(sink.requester);
-        requester.remove::<(ImportWaiting, ImportRequest, OperationRetained)>();
+        requester.remove::<(ImportWaiting, PendingImport, OperationRetained)>();
         if *request_state == OperationState::Running {
             let result = match (valid, outcome) {
                 (true, Some(outcome)) => outcome.0.clone(),

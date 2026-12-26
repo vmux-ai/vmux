@@ -8,7 +8,7 @@ use super::{
 };
 use crate::catalog::{Catalog, Received};
 use crate::state::{ToolProvider, ToolProviderMetadata, ToolsSnapshot};
-use crate::storage::{ReadOutcome, ReadRequest, WriteOutcome, WriteRequest};
+use crate::storage::{ReadOutcome, ReadSpec, WriteOutcome, WriteSpec};
 use crate::{ToolProviderId, ToolProviderTarget, ToolStore, ToolsManifest};
 
 pub(super) struct ScanPlugin;
@@ -80,7 +80,7 @@ fn request(
             OperationRetained,
             crate::storage::StoreLease { _lease: lease },
             store.clone(),
-            ReadRequest { retain_lease: true },
+            ReadSpec { retain_lease: true },
             Scan {
                 generation: state.generation,
                 refresh_catalogs: state.refresh_catalogs,
@@ -243,7 +243,7 @@ fn commit(
             &mut ScanSnapshot,
         ),
         (
-            Without<WriteRequest>,
+            Without<WriteSpec>,
             Without<WriteOutcome>,
             Without<ImportSink>,
         ),
@@ -304,7 +304,7 @@ fn commit(
         }
         if let Some(original) = &manifest.original {
             if original != &manifest.desired {
-                commands.entity(entity).insert(WriteRequest {
+                commands.entity(entity).insert(WriteSpec {
                     manifest: manifest.desired.clone(),
                     retain_lease: true,
                 });

@@ -8,7 +8,7 @@ use vmux_ecs::{JobWake, OperationBundle, OperationState, Ready};
 use vmux_job::{BlockingSubmit, BlockingTaskFailed, BlockingTaskRunning, Lane};
 
 use super::{
-    Drained, Failed, Owner, Phase, Read, ReadOutcome, Received, Request, Step, Submitted,
+    Drained, Failed, Owner, Phase, Read, ReadOutcome, Received, Spec, Step, Submitted,
     SubmittedParent,
 };
 use crate::debug::jobs::{Flight, FlightPending, Guard};
@@ -30,7 +30,7 @@ impl bevy_app::Plugin for LifecyclePlugin {
 }
 
 fn initialize(
-    incoming: Query<(Entity, &Request, &ChildOf), (Without<OperationState>, Without<Failed>)>,
+    incoming: Query<(Entity, &Spec, &ChildOf), (Without<OperationState>, Without<Failed>)>,
     owners: Query<(&Attempt, &ChildOf)>,
     states: Query<&OperationState>,
     mut commands: Commands,
@@ -113,7 +113,7 @@ fn submit(
             Without<BlockingTaskRunning<ReadOutcome>>,
         ),
     >,
-    requests: Query<&Request, Without<Failed>>,
+    requests: Query<&Spec, Without<Failed>>,
     loans: Query<&Lease>,
     wake: Res<JobWake>,
     mut submit: BlockingSubmit,
@@ -151,7 +151,7 @@ fn submit(
 }
 
 fn cancel(
-    requests: Query<(Entity, &Request, &ChildOf), Without<Drained>>,
+    requests: Query<(Entity, &Spec, &ChildOf), Without<Drained>>,
     owners: Query<(&Attempt, &ChildOf)>,
     states: Query<&OperationState>,
     children: Query<(Entity, &Owner), With<Read>>,
@@ -183,7 +183,7 @@ fn drain(
     requests: Query<
         Entity,
         (
-            With<Request>,
+            With<Spec>,
             Without<Drained>,
             Or<(With<Failed>, With<Ready>)>,
         ),
@@ -211,7 +211,7 @@ fn drain(
 }
 
 fn wake(
-    requests: Query<Entity, (With<Request>, Without<Failed>, Without<Ready>)>,
+    requests: Query<Entity, (With<Spec>, Without<Failed>, Without<Ready>)>,
     io: Query<(&Owner, &OperationState), With<Read>>,
     wake: Res<JobWake>,
 ) {

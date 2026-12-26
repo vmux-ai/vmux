@@ -4,7 +4,7 @@ use std::time::{Duration, Instant};
 
 use crate::web::{WebDocument, WebPlugin, WebRequest, WebResponder, WebServer, WebSet};
 use crate::{
-    HttpRequest, HttpResponder, HttpResponse, HttpServer, HttpServerBound, HttpServerPlugin,
+    HttpCall, HttpResponder, HttpResponse, HttpServer, HttpServerBound, HttpServerPlugin,
     HttpServerSet, StatusCode, TokioRuntimePlugin,
 };
 use bevy_app::{App, Update};
@@ -191,7 +191,7 @@ fn serves_ssr_html_post_mutations_json_and_404_fallback() {
     app.update();
     assert_eq!(
         app.world_mut()
-            .query_filtered::<Entity, With<HttpRequest>>()
+            .query_filtered::<Entity, With<HttpCall>>()
             .iter(app.world())
             .count(),
         0
@@ -231,7 +231,7 @@ fn handle_second_observer(
     }
 }
 
-fn serve_custom_route(requests: Query<(Entity, &HttpRequest)>, mut web: WebResponder) {
+fn serve_custom_route(requests: Query<(Entity, &HttpCall)>, mut web: WebResponder) {
     for (entity, request) in &requests {
         if request.uri.path() == "/first" {
             assert!(web.is_responded(entity));
@@ -308,7 +308,7 @@ fn multiple_observers_and_route_systems_compose_without_clobbering() {
     app.world_mut().despawn(server);
 }
 
-fn handle_manual_http_server(mut requests: Query<(&HttpRequest, &mut HttpResponder)>) {
+fn handle_manual_http_server(mut requests: Query<(&HttpCall, &mut HttpResponder)>) {
     for (request, mut responder) in &mut requests {
         if request.uri.path() == "/manual"
             && let Some(tx) = responder.tx.take()

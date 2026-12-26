@@ -79,7 +79,7 @@ mod tests {
     use std::collections::BTreeMap;
     use std::time::{Duration, Instant};
 
-    use vmux_tool::{McpResolveOutcome, McpResolveRequest};
+    use vmux_tool::{McpResolveOutcome, PendingMcpResolve};
 
     use super::*;
     use crate::mcp_config::{McpAuthSpec, McpConfigScope, McpServerSpec};
@@ -198,7 +198,7 @@ mod tests {
         let resolve_entity = fixture
             .app
             .world_mut()
-            .spawn(McpResolveRequest {
+            .spawn(PendingMcpResolve {
                 config_dir: fixture.config_dir.clone(),
                 profile_dir: fixture.profile_dir.clone(),
                 cwd: Some(fixture.worktree.clone()),
@@ -243,7 +243,7 @@ mod tests {
         let resolve_after = fixture
             .app
             .world_mut()
-            .spawn(McpResolveRequest {
+            .spawn(PendingMcpResolve {
                 config_dir: fixture.config_dir.clone(),
                 profile_dir: fixture.profile_dir.clone(),
                 cwd: Some(fixture.worktree.clone()),

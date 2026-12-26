@@ -10,7 +10,7 @@ use tokio::sync::oneshot;
 use vmux_app::VmuxEcsPlugin;
 use vmux_app::ecs::{ShutdownPlugin, ShutdownRequest};
 use vmux_app::http::{
-    HttpRequest, HttpResponder, HttpResponse, HttpRuntime, HttpServer, HttpServerBound,
+    HttpCall, HttpResponder, HttpResponse, HttpRuntime, HttpServer, HttpServerBound,
     HttpServerPlugin, HttpServerSet, Method, StatusCode,
 };
 use vmux_app::job::JobsPlugin;
@@ -36,7 +36,7 @@ fn notify_bound(
 }
 
 fn serve_routes(
-    mut requests: Query<(&HttpRequest, &mut HttpResponder)>,
+    mut requests: Query<(&HttpCall, &mut HttpResponder)>,
     mut shutdown: MessageWriter<ShutdownRequest>,
 ) {
     for (request, mut responder) in &mut requests {

@@ -18,9 +18,7 @@ use crate::steps::ProducedArtifacts;
 
 use super::readiness::ReadinessTarget;
 use super::state::{CommitSlot, File, ForInput, ForLibrary, PathSlot, StagingPath};
-use super::{
-    Captured, Complete, DecideStage, Facts, Failed, Io, IoWriter, Request, Root, Sequence,
-};
+use super::{Captured, Complete, DecideStage, Facts, Failed, Io, IoWriter, Root, Sequence, Work};
 
 pub(super) struct PublishPlugin;
 
@@ -36,7 +34,7 @@ impl bevy_app::Plugin for PublishPlugin {
 }
 
 #[derive(Component, Clone)]
-#[require(Request, PublishPhase)]
+#[require(Work, PublishPhase)]
 pub struct Publish;
 
 #[derive(Component, Default, Clone, Copy, Debug, PartialEq, Eq)]

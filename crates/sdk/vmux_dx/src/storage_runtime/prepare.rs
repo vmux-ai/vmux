@@ -45,7 +45,7 @@ impl bevy_app::Plugin for PreparePlugin {
 }
 
 fn initialize(
-    incoming: Query<(Entity, &super::Captured), (With<super::Request>, Without<Cwd>)>,
+    incoming: Query<(Entity, &super::Captured), (With<super::Spec>, Without<Cwd>)>,
     facts: Query<super::queries::FactRow>,
     mut commands: Commands,
 ) {
@@ -277,7 +277,7 @@ fn capacity(
 }
 
 fn cancel(
-    requests: Query<(Entity, &super::Captured), (With<super::Request>, Without<super::Sent>)>,
+    requests: Query<(Entity, &super::Captured), (With<super::Spec>, Without<super::Sent>)>,
     parents: Query<&ChildOf>,
     attempts: Query<&crate::Attempt>,
     states: Query<&OperationState>,

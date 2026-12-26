@@ -118,7 +118,7 @@ pub struct CleanDisposition {
 }
 
 #[derive(Component, Clone, Debug, PartialEq, Eq)]
-pub struct WorktreeCreateRequest {
+pub struct WorktreeCreateSpec {
     pub root: PathBuf,
     pub name: String,
     pub branch: String,
@@ -127,14 +127,14 @@ pub struct WorktreeCreateRequest {
 }
 
 #[derive(Component, Clone, Debug, PartialEq, Eq)]
-pub struct WorktreeListRequest {
+pub struct WorktreeListSpec {
     pub root: PathBuf,
     pub base_ref: String,
     pub json: bool,
 }
 
 #[derive(Component, Clone, Debug, PartialEq, Eq)]
-pub struct WorktreeCleanRequest {
+pub struct WorktreeCleanSpec {
     pub root: PathBuf,
     pub base_ref: String,
     pub apply: bool,
@@ -238,7 +238,7 @@ fn parse(
                     .to_owned();
                 commands.entity(entity).insert((
                     WorktreeParsed,
-                    WorktreeCreateRequest {
+                    WorktreeCreateSpec {
                         root,
                         name: name.to_owned(),
                         branch,
@@ -250,7 +250,7 @@ fn parse(
             "list" => {
                 commands.entity(entity).insert((
                     WorktreeParsed,
-                    WorktreeListRequest {
+                    WorktreeListSpec {
                         root,
                         base_ref,
                         json,
@@ -261,7 +261,7 @@ fn parse(
                 let apply = CliFlag::from((invocation, "apply")).0;
                 commands.entity(entity).insert((
                     WorktreeParsed,
-                    WorktreeCleanRequest {
+                    WorktreeCleanSpec {
                         root,
                         base_ref,
                         apply,
@@ -278,7 +278,7 @@ fn report_create(
     requests: Query<
         '_,
         '_,
-        (Entity, &'static WorktreeCreateRequest),
+        (Entity, &'static WorktreeCreateSpec),
         (With<WorktreeExecuted>, Without<CliOutcome>),
     >,
     worktrees: Query<
@@ -344,7 +344,7 @@ fn report_list(
     requests: Query<
         '_,
         '_,
-        (Entity, &'static WorktreeListRequest),
+        (Entity, &'static WorktreeListSpec),
         (With<WorktreeDiscovered>, Without<CliOutcome>),
     >,
     worktrees: Query<
@@ -425,7 +425,7 @@ fn report_clean(
     requests: Query<
         '_,
         '_,
-        (Entity, &'static WorktreeCleanRequest),
+        (Entity, &'static WorktreeCleanSpec),
         (With<WorktreeExecuted>, Without<CliOutcome>),
     >,
     worktrees: Query<

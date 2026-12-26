@@ -17,7 +17,7 @@ use vmux_ecs::store::{
 };
 use vmux_ecs::{CreatedAt, EntityTarget, OperationBundle, PipelinePlugin, PresentSet};
 use vmux_ui::i18n::{TranslationValue, translate, translate_with};
-use vmux_window::dialog::{DialogLevel, MessageDialogRequest, NativeDialogPlugin};
+use vmux_window::dialog::{DialogLevel, MessageDialogSpec, NativeDialogPlugin};
 
 use super::LoadStoreSet;
 use super::hydration::DecodeSnapshot;
@@ -64,7 +64,7 @@ impl Command for Warning {
             translate_with(self.message, &[("path", TranslationValue::String(&path))]);
         world.spawn((
             OperationBundle::named("space.store_warning"),
-            MessageDialogRequest::new(translate("workspace-store-title"), description)
+            MessageDialogSpec::new(translate("workspace-store-title"), description)
                 .level(DialogLevel::Warning),
         ));
     }

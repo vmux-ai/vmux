@@ -2,7 +2,7 @@ use bevy_app::{App, Update};
 use bevy_ecs::prelude::*;
 use bevy_ecs::query::QueryData;
 use uuid::Uuid;
-use vmux_ecs::record::CaptureRequest;
+use vmux_ecs::record::CaptureSpec;
 use vmux_ecs::{Operation, Order, ProfileId, Ready, Revision, Uuid as Id};
 
 use super::{
@@ -267,7 +267,7 @@ fn prepare_binding(
             Prepared,
             Target(scope),
             Revision(revision),
-            CaptureRequest {
+            CaptureSpec {
                 scope_id: scope,
                 entities: catalog.entities(root),
             },
@@ -362,7 +362,7 @@ fn prepare(
             Target(target_id),
             ProfileId(directory),
             Revision(revision),
-            CaptureRequest {
+            CaptureSpec {
                 scope_id: scope,
                 entities,
             },

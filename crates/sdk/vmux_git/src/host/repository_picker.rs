@@ -3,9 +3,7 @@ use std::path::{Path, PathBuf};
 use bevy_app::{App, Plugin, Update};
 use bevy_ecs::prelude::*;
 use vmux_ecs::{OperationBundle, OperationState, OperationTarget, UiEvent, UiPlugin};
-use vmux_window::dialog::{
-    FolderPickOutcome, FolderPickRequest, NativeDialogPlugin, NativeDialogSet,
-};
+use vmux_window::dialog::{FolderPickOutcome, FolderPickSpec, NativeDialogPlugin, NativeDialogSet};
 
 use crate::event::GitRepositoryPickerRequest;
 use crate::state::{GitRepositoryPicked, GitUiState};
@@ -62,7 +60,7 @@ fn request(
         OperationBundle::named("git.repository_picker"),
         OperationTarget::new(webview),
         PendingGitRepositoryPicker { webview },
-        FolderPickRequest::default()
+        FolderPickSpec::default()
             .titled("Choose Git repository")
             .in_directory(initial),
     ));

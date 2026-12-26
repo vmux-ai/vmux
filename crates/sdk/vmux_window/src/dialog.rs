@@ -104,12 +104,12 @@ impl From<DialogButtons> for MessageButtons {
 }
 
 #[derive(Component, Clone, Debug, Default, PartialEq, Eq)]
-pub struct FolderPickRequest {
+pub struct FolderPickSpec {
     pub title: Option<String>,
     pub directory: Option<PathBuf>,
 }
 
-impl FolderPickRequest {
+impl FolderPickSpec {
     pub fn titled(mut self, title: impl Into<String>) -> Self {
         self.title = Some(title.into());
         self
@@ -122,13 +122,13 @@ impl FolderPickRequest {
 }
 
 #[derive(Component, Clone, Debug, Default, PartialEq, Eq)]
-pub struct FilePickRequest {
+pub struct FilePickSpec {
     pub title: Option<String>,
     pub directory: Option<PathBuf>,
     pub multiple: bool,
 }
 
-impl FilePickRequest {
+impl FilePickSpec {
     pub fn titled(mut self, title: impl Into<String>) -> Self {
         self.title = Some(title.into());
         self
@@ -146,14 +146,14 @@ impl FilePickRequest {
 }
 
 #[derive(Component, Clone, Debug, PartialEq, Eq)]
-pub struct MessageDialogRequest {
+pub struct MessageDialogSpec {
     pub title: String,
     pub description: String,
     pub level: DialogLevel,
     pub buttons: DialogButtons,
 }
 
-impl MessageDialogRequest {
+impl MessageDialogSpec {
     pub fn new(title: impl Into<String>, description: impl Into<String>) -> Self {
         Self {
             title: title.into(),
@@ -211,10 +211,7 @@ type PendingDialogFilter<T> = (
 );
 
 fn dispatch_folders(
-    mut pending: Query<
-        PendingDialogData<FolderPickRequest>,
-        PendingDialogFilter<FolderPickOutcome>,
-    >,
+    mut pending: Query<PendingDialogData<FolderPickSpec>, PendingDialogFilter<FolderPickOutcome>>,
     active: Query<(&OperationTarget, &OperationState), With<IoTask<FolderPickOutcome>>>,
     mut commands: Commands,
 ) {
@@ -231,7 +228,7 @@ fn dispatch_folders(
             && !busy.insert(owner)
         {
             *state = OperationState::Canceled;
-            commands.entity(entity).remove::<FolderPickRequest>();
+            commands.entity(entity).remove::<FolderPickSpec>();
             continue;
         }
         *state = OperationState::Running;
@@ -264,7 +261,7 @@ fn dispatch_folders(
 }
 
 fn dispatch_files(
-    mut pending: Query<PendingDialogData<FilePickRequest>, PendingDialogFilter<FilePickOutcome>>,
+    mut pending: Query<PendingDialogData<FilePickSpec>, PendingDialogFilter<FilePickOutcome>>,
     active: Query<(&OperationTarget, &OperationState), With<IoTask<FilePickOutcome>>>,
     mut commands: Commands,
 ) {
@@ -281,7 +278,7 @@ fn dispatch_files(
             && !busy.insert(owner)
         {
             *state = OperationState::Canceled;
-            commands.entity(entity).remove::<FilePickRequest>();
+            commands.entity(entity).remove::<FilePickSpec>();
             continue;
         }
         *state = OperationState::Running;
@@ -326,7 +323,7 @@ fn dispatch_files(
 
 fn dispatch_messages(
     mut pending: Query<
-        PendingDialogData<MessageDialogRequest>,
+        PendingDialogData<MessageDialogSpec>,
         PendingDialogFilter<MessageDialogOutcome>,
     >,
     active: Query<(&OperationTarget, &OperationState), With<IoTask<MessageDialogOutcome>>>,
@@ -345,7 +342,7 @@ fn dispatch_messages(
             && !busy.insert(owner)
         {
             *state = OperationState::Canceled;
-            commands.entity(entity).remove::<MessageDialogRequest>();
+            commands.entity(entity).remove::<MessageDialogSpec>();
             continue;
         }
         *state = OperationState::Running;
@@ -390,9 +387,9 @@ fn cancel_tasks(
             IoTask<FolderPickOutcome>,
             IoTask<FilePickOutcome>,
             IoTask<MessageDialogOutcome>,
-            FolderPickRequest,
-            FilePickRequest,
-            MessageDialogRequest,
+            FolderPickSpec,
+            FilePickSpec,
+            MessageDialogSpec,
         )>();
     }
 }
@@ -406,7 +403,7 @@ fn collect_folders(
     mut commands: Commands,
 ) {
     for (entity, state) in &succeeded {
-        commands.entity(entity).try_remove::<FolderPickRequest>();
+        commands.entity(entity).try_remove::<FolderPickSpec>();
         if matches!(state, OperationState::Pending | OperationState::Running) {
             commands.trigger(OperationCompleted::ok(entity));
         } else {
@@ -414,7 +411,7 @@ fn collect_folders(
         }
     }
     for (entity, state, error) in &failed {
-        commands.entity(entity).try_remove::<FolderPickRequest>();
+        commands.entity(entity).try_remove::<FolderPickSpec>();
         if matches!(state, OperationState::Pending | OperationState::Running) {
             commands.trigger(OperationCompleted::err(entity, error.to_string()));
         } else {
@@ -434,7 +431,7 @@ fn collect_files(
     mut commands: Commands,
 ) {
     for (entity, state) in &succeeded {
-        commands.entity(entity).try_remove::<FilePickRequest>();
+        commands.entity(entity).try_remove::<FilePickSpec>();
         if matches!(state, OperationState::Pending | OperationState::Running) {
             commands.trigger(OperationCompleted::ok(entity));
         } else {
@@ -442,7 +439,7 @@ fn collect_files(
         }
     }
     for (entity, state, error) in &failed {
-        commands.entity(entity).try_remove::<FilePickRequest>();
+        commands.entity(entity).try_remove::<FilePickSpec>();
         if matches!(state, OperationState::Pending | OperationState::Running) {
             commands.trigger(OperationCompleted::err(entity, error.to_string()));
         } else {
@@ -462,7 +459,7 @@ fn collect_messages(
     mut commands: Commands,
 ) {
     for (entity, state) in &succeeded {
-        commands.entity(entity).try_remove::<MessageDialogRequest>();
+        commands.entity(entity).try_remove::<MessageDialogSpec>();
         if matches!(state, OperationState::Pending | OperationState::Running) {
             commands.trigger(OperationCompleted::ok(entity));
         } else {
@@ -470,7 +467,7 @@ fn collect_messages(
         }
     }
     for (entity, state, error) in &failed {
-        commands.entity(entity).try_remove::<MessageDialogRequest>();
+        commands.entity(entity).try_remove::<MessageDialogSpec>();
         if matches!(state, OperationState::Pending | OperationState::Running) {
             commands.trigger(OperationCompleted::err(entity, error.to_string()));
         } else {
@@ -519,7 +516,7 @@ mod tests {
             .spawn((
                 OperationBundle::named("dialog.folder"),
                 OperationTarget::new(owner),
-                FolderPickRequest::default().titled("Choose"),
+                FolderPickSpec::default().titled("Choose"),
             ))
             .id();
 
@@ -530,7 +527,7 @@ mod tests {
             Some(OperationState::Running)
         );
         TestDriver(&mut app).assert_operation(duplicate, OperationState::Canceled);
-        assert!(app.world().get::<FolderPickRequest>(duplicate).is_none());
+        assert!(app.world().get::<FolderPickSpec>(duplicate).is_none());
     }
 
     #[test]

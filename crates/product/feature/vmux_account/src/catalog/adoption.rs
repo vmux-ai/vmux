@@ -1,7 +1,7 @@
 use bevy_app::{App, Update};
 use bevy_ecs::prelude::*;
 use uuid::Uuid;
-use vmux_ecs::record::{CaptureRequest, Persisted, Restored, Scope, StoreOwner};
+use vmux_ecs::record::{CaptureSpec, Persisted, Restored, Scope, StoreOwner};
 use vmux_ecs::{Active, EntityTarget, ProfileId, ProfileLabel, Ready, Revision};
 use vmux_profile::Profile as Directory;
 
@@ -211,7 +211,7 @@ fn adopt(
             commands.entity(operation).insert((
                 Initializing,
                 Target(scope),
-                CaptureRequest {
+                CaptureSpec {
                     scope_id: scope,
                     entities: captured.clone(),
                 },

@@ -11,11 +11,11 @@ use super::super::{
     McpServerFacts, auth,
 };
 use super::{
-    CredentialLease, CredentialLeaseTask, CredentialReadOutcome, CredentialReadRequest,
-    CredentialReadTask, Reading, Ready, Refused, SnapshotContext, SnapshotMcp, SnapshotPaths,
+    CredentialLease, CredentialLeaseTask, CredentialReadOutcome, CredentialReadTask,
+    PendingCredentialRead, Reading, Ready, Refused, SnapshotContext, SnapshotMcp, SnapshotPaths,
     SnapshotServerFacts, Stage,
 };
-use crate::{McpResolveOutcome, McpResolveRequest};
+use crate::{McpResolveOutcome, PendingMcpResolve};
 use vmux_tool::ToolStore;
 use vmux_tool::storage::StoreLease;
 
@@ -38,7 +38,7 @@ fn drain(
         &EntityTarget<SnapshotContext>,
         &EntityTarget<McpCatalogServer>,
         &CredentialReadOutcome,
-        Option<&CredentialReadRequest>,
+        Option<&PendingCredentialRead>,
     )>,
     snapshots: Query<(&SnapshotMcp, Has<Refused>)>,
     catalog: Query<Ref<McpCatalogServer>>,
@@ -46,7 +46,7 @@ fn drain(
 ) {
     for (entity, parent, server_entity, result, request) in &reads {
         commands.entity(entity).remove::<(
-            CredentialReadRequest,
+            PendingCredentialRead,
             CredentialReadOutcome,
             OperationRetained,
         )>();
@@ -247,7 +247,7 @@ fn finish(
         ),
         (
             Without<IoTask<StoreLease>>,
-            Without<McpResolveRequest>,
+            Without<PendingMcpResolve>,
             Without<CredentialLeaseTask>,
             Or<(With<Ready>, With<Refused>)>,
         ),
@@ -256,7 +256,7 @@ fn finish(
         Entity,
         &EntityTarget<SnapshotContext>,
         Has<CredentialReadTask>,
-        Has<CredentialReadRequest>,
+        Has<PendingCredentialRead>,
     )>,
     mut states: Query<&mut McpPageState>,
     mut versions: Query<&mut McpObservationVersion>,
@@ -346,7 +346,7 @@ fn wake(
         Or<(
             Added<SnapshotContext>,
             Added<StoreLease>,
-            Added<McpResolveRequest>,
+            Added<PendingMcpResolve>,
             Added<McpResolveOutcome>,
             Added<CredentialLeaseTask>,
             Added<CredentialLease>,

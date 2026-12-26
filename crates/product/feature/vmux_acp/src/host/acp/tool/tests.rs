@@ -33,7 +33,7 @@ fn native(trigger: On<Add<package::PendingInstall>>, mut effects: ResMut<Effects
 }
 
 fn configuration(
-    trigger: On<Add<ToolOperationRequest<ToolAdoptRequest>>>,
+    trigger: On<Add<ToolOperationSpec<ToolAdoptRequest>>>,
     mut effects: ResMut<Effects>,
 ) {
     effects.configured.push(trigger.event_target());
@@ -202,7 +202,7 @@ impl Fixture {
             .world_mut()
             .spawn((
                 OperationBundle::try_new("test.acp.tool").unwrap(),
-                ToolOperationRequest(ToolInstallRequest {
+                ToolOperationSpec(ToolInstallRequest {
                     provider: vmux_tool::state::ToolProvider::new("acp"),
                     id: "agent".into(),
                 }),
@@ -473,7 +473,7 @@ fn revoked_acp_configuration_preserves_manifest_and_native_lease_until_drain() {
                     .app
                     .world_mut()
                     .entity_mut(fixture.operation)
-                    .insert(ToolOperationRequest(ToolInstallRequest {
+                    .insert(ToolOperationSpec(ToolInstallRequest {
                         provider: vmux_tool::state::ToolProvider::new("acp"),
                         id: "replacement".into(),
                     }));

@@ -4,7 +4,7 @@ use bevy_app::{App, Update};
 use bevy_ecs::prelude::*;
 use vmux_ecs::{Cwd, OperationBundle, Ready};
 
-use super::{Failed, Opened, Owner, Phase, Pid, Read, Received, Request, Step, User};
+use super::{Failed, Opened, Owner, Phase, Pid, Read, Received, Spec, Step, User};
 use crate::execution::Failure;
 use crate::storage_runtime::jobs::ToolOutput;
 use crate::{CheckoutSettings, CheckoutSettingsItem};
@@ -21,10 +21,7 @@ impl bevy_app::Plugin for ObservePlugin {
 }
 
 fn parse(
-    mut requests: Query<
-        (Entity, &Request, &ChildOf, &mut Phase),
-        (Without<Failed>, Without<Ready>),
-    >,
+    mut requests: Query<(Entity, &Spec, &ChildOf, &mut Phase), (Without<Failed>, Without<Ready>)>,
     results: Query<(Entity, &Owner, &ToolOutput), With<Received>>,
     contexts: Query<CheckoutSettings>,
     mut commands: Commands,
@@ -110,10 +107,7 @@ fn parse(
 }
 
 fn parse_opened(
-    mut requests: Query<
-        (Entity, &Request, &ChildOf, &mut Phase),
-        (Without<Failed>, Without<Ready>),
-    >,
+    mut requests: Query<(Entity, &Spec, &ChildOf, &mut Phase), (Without<Failed>, Without<Ready>)>,
     results: Query<(Entity, &Owner, &ToolOutput), With<Received>>,
     existing: Query<(Entity, &Owner, &Pid)>,
     contexts: Query<CheckoutSettings>,
@@ -218,10 +212,7 @@ fn parse_opened(
 }
 
 fn inspect(
-    mut requests: Query<
-        (Entity, &Request, &ChildOf, &mut Phase),
-        (Without<Failed>, Without<Ready>),
-    >,
+    mut requests: Query<(Entity, &Spec, &ChildOf, &mut Phase), (Without<Failed>, Without<Ready>)>,
     contexts: Query<CheckoutSettings>,
     users: Query<&User>,
     pending: Query<&Owner, With<Read>>,

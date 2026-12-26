@@ -12,7 +12,7 @@ use vmux_tool::io::{
     CleanupPath, CleanupPathOutcome, LinkPath, LinkPathOutcome, PathReceipt, PathReceiptOps,
     UnlinkPath, UnlinkPathOutcome,
 };
-use vmux_tool::storage::{ManifestOnly, ReadRequest, WriteOutcome, WriteRequest};
+use vmux_tool::storage::{ManifestOnly, ReadSpec, WriteOutcome, WriteSpec};
 
 pub(super) struct RecoverPlugin;
 
@@ -44,8 +44,8 @@ fn rollback(
             Has<ConfigRestored>,
             Has<RestoringConfig>,
             Has<RemoveLinks>,
-            Has<ReadRequest>,
-            Has<WriteRequest>,
+            Has<ReadSpec>,
+            Has<WriteSpec>,
             Has<ConfigFailure>,
         ),
         (With<Mutation>, With<Failure>, Without<CleanupFailed>),
@@ -93,7 +93,7 @@ fn rollback(
             commands.entity(entity).insert((
                 RestoringConfig,
                 ManifestOnly,
-                WriteRequest {
+                WriteSpec {
                     manifest: before.0.clone(),
                     retain_lease: true,
                 },
@@ -380,8 +380,8 @@ fn mutation_completed(
             Has<ConfigPublished>,
             Has<ConfigRestored>,
             Has<Saved>,
-            Has<ReadRequest>,
-            Has<WriteRequest>,
+            Has<ReadSpec>,
+            Has<WriteSpec>,
         ),
         (
             With<Mutation>,

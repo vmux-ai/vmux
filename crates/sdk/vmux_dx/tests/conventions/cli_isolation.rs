@@ -235,7 +235,7 @@ fn cli_isolation_rejects_regressions_and_allows_generic_cli_code() {
     let clean_generic = syn::parse_file(
         r#"
         use vmux_ecs::cli::CliInvocation;
-        use vmux_tool::{CliResponder, CliToolRequest, CliToolSet};
+        use vmux_tool::{CliResponder, CliToolCall, CliToolSet};
         fn forward() {
             let _ = "json";
             let _ = "anchor";

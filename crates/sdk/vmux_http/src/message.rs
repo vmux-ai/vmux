@@ -7,13 +7,24 @@ use http_body_util::Full;
 use serde::Serialize;
 use tokio::sync::oneshot;
 
-#[derive(Component, Clone, Debug)]
+#[derive(Clone, Debug)]
 pub struct HttpRequest {
     pub method: Method,
     pub uri: Uri,
     pub headers: HeaderMap,
     pub body: Vec<u8>,
     pub remote_addr: Option<SocketAddr>,
+}
+
+#[derive(Component, Clone, Debug)]
+pub struct HttpCall(pub HttpRequest);
+
+impl std::ops::Deref for HttpCall {
+    type Target = HttpRequest;
+
+    fn deref(&self) -> &Self::Target {
+        &self.0
+    }
 }
 
 #[derive(Clone, Debug)]
