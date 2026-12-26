@@ -13,7 +13,9 @@ use dioxus::prelude::*;
 use keyboard::{BrowserCode, BrowserKey};
 use logs_pane::SimulatorLogsPane;
 use mirror::{Mirror, PointerRelease};
+use vmux_ui::MasterDetailShell;
 use vmux_ui::hooks::{send, use_theme, use_ui_state};
+use vmux_ui::i18n::translate;
 use waiting::Waiting;
 
 mod keyboard;
@@ -38,9 +40,29 @@ pub fn Page() -> Element {
         .and_then(|metadata| SimulatorRoute::try_from(metadata.url.as_str()).ok());
 
     let announced = ready();
+    let inspector = (announced.port != 0).then(|| {
+        rsx! {
+            SimulatorLogsPane {
+                filter: announced.logs_filter.clone(),
+                lines: announced.console_logs.clone(),
+            }
+        }
+    });
     rsx! {
-        div { class: "flex h-screen w-screen flex-row overflow-hidden bg-background",
-            div { class: "flex min-h-0 min-w-0 flex-1 items-center justify-center overflow-hidden",
+        MasterDetailShell {
+            sidebar_open: false,
+            sidebar: rsx! {},
+            detail_label: translate("simulator-title"),
+            inspector_label: translate("simulator-logs-title"),
+            inspector_width: 480,
+            min_inspector_width: 320,
+            max_inspector_width: 600,
+            inspector_open: announced.logs_open,
+            class: "h-screen w-screen".to_string(),
+            detail_class: "items-center justify-center".to_string(),
+            inspector_class: "bg-surface-elevated".to_string(),
+            inspector,
+            detail: rsx! {
                 if announced.port == 0 {
                     Waiting {
                         route,
@@ -62,13 +84,7 @@ pub fn Page() -> Element {
                         logs_open: announced.logs_open,
                     }
                 }
-            }
-            if announced.port != 0 && announced.logs_open {
-                SimulatorLogsPane {
-                    filter: announced.logs_filter.clone(),
-                    lines: announced.console_logs.clone(),
-                }
-            }
+            },
         }
     }
 }

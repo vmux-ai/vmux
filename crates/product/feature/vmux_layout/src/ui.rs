@@ -22,6 +22,7 @@ mod bookmark;
 mod browser_modal;
 mod error;
 mod extension;
+mod feedback;
 mod header;
 mod popup;
 mod remote;
@@ -123,6 +124,7 @@ pub fn Page() -> Element {
             ExtensionPopup {}
             AuthenticationPopup {}
             WorkflowPopup {}
+            feedback::FeedbackShell {}
         }
     }
 }

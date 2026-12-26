@@ -23,11 +23,13 @@ use crate::event::{
 use crate::state::LayoutUiState;
 
 use active_session::ActiveSessionPlugin;
+use feedback::FeedbackProjectionPlugin;
 use header::HeaderPlugin;
 use side_sheet::{SideSheetPlugin, SideSheetProjection};
 use tab_strip::TabStripPlugin;
 
 mod active_session;
+mod feedback;
 mod header;
 mod side_sheet;
 mod tab_strip;
@@ -84,6 +86,7 @@ impl Plugin for LayoutUiProjectionPlugin {
         )
         .add_plugins((
             ActiveSessionPlugin,
+            FeedbackProjectionPlugin,
             HeaderPlugin,
             TabStripPlugin,
             SideSheetPlugin,

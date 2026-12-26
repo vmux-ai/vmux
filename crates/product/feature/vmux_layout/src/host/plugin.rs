@@ -46,6 +46,7 @@ impl Plugin for LayoutRuntimePlugin {
                 LayoutContractPlugin,
                 LayoutRequestPlugin,
                 LayoutAgentPlugin,
+                vmux_ecs::feedback::FeedbackPlugin,
                 vmux_feature::settings::SettingsSectionPlugin::<settings::LayoutSettings>::default(
                 ),
             ))
