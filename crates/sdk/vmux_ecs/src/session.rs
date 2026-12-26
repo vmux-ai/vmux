@@ -89,10 +89,6 @@ impl AgentConversationTitle {
     }
 }
 
-#[derive(Component, Clone, Copy, Debug, Default, PartialEq, Eq)]
-#[component(storage = "SparseSet")]
-pub struct TranscriptLoading;
-
 #[derive(Component, Clone, Copy, Debug, Default, PartialEq, Eq, Reflect)]
 #[component(storage = "SparseSet")]
 #[reflect(Component)]

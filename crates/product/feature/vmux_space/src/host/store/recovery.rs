@@ -15,7 +15,7 @@ use vmux_ecs::store::{
     AutoSave, State, StoreDirty, StorePath, WorkspaceRestore, WorkspaceStore,
     WorkspaceStoreValidators,
 };
-use vmux_ecs::{CreatedAt, EntityTarget, OperationBundle, PipelinePlugin, PresentSet};
+use vmux_ecs::{CreatedAt, EntityTarget, Loading, OperationBundle, PipelinePlugin, PresentSet};
 use vmux_ui::i18n::{TranslationValue, translate, translate_with};
 use vmux_window::dialog::{DialogLevel, MessageDialogSpec, NativeDialogPlugin};
 
@@ -158,10 +158,6 @@ fn restore_children(
     }
 }
 
-#[derive(Component)]
-#[component(storage = "SparseSet")]
-pub(super) struct WorkspaceLoading;
-
 #[derive(EntityEvent)]
 struct RestoreReady {
     #[event_target]
@@ -179,13 +175,13 @@ fn resolve_ready(
 
 fn mark_restore_pending(
     _trigger: On<Loaded>,
-    If(store): If<Single<Entity, (With<AutoSave<WorkspaceStore>>, With<WorkspaceLoading>)>>,
+    If(store): If<Single<Entity, (With<AutoSave<WorkspaceStore>>, With<Loading>)>>,
     mut restore_requests: MessageWriter<LayoutRestoreRequest>,
     mut commands: Commands,
 ) {
     commands
         .entity(*store)
-        .remove::<WorkspaceLoading>()
+        .remove::<Loading>()
         .insert(RestorePending);
     commands.trigger(RestoreReady { store: *store });
     restore_requests.write(LayoutRestoreRequest);
@@ -318,7 +314,7 @@ fn begin_load(
         return;
     };
     state.phase = vmux_ecs::store::Phase::Materialize;
-    commands.entity(request.store).insert(WorkspaceLoading);
+    commands.entity(request.store).insert(Loading);
     commands.queue(DecodeSnapshot {
         target: EntityTarget::new(request.store),
         path: request.path.clone(),
@@ -361,7 +357,7 @@ mod tests {
                 .is_empty()
         );
 
-        app.world_mut().entity_mut(store).insert(WorkspaceLoading);
+        app.world_mut().entity_mut(store).insert(Loading);
         app.world_mut().trigger(Loaded {
             entity_map: Default::default(),
         });
@@ -371,7 +367,7 @@ mod tests {
             app.world().get::<State>(store).unwrap().phase,
             vmux_ecs::store::Phase::Resolve
         );
-        assert!(app.world().get::<WorkspaceLoading>(store).is_none());
+        assert!(app.world().get::<Loading>(store).is_none());
         assert!(app.world().get::<RestorePending>(store).is_some());
         assert_eq!(
             app.world_mut()

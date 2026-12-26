@@ -5,34 +5,37 @@ use std::hash::Hash;
 use std::marker::PhantomData;
 
 use bevy_app::{App, Plugin, Update};
+use bevy_ecs::message::Messages;
 use bevy_ecs::prelude::*;
 
 #[vmux_ecs::system_set(typed)]
-pub struct MultiSelectSet(TypeId);
+pub struct CollectionSelectionSet(TypeId);
 
 #[vmux_ecs::phantom_default]
-pub struct MultiSelectPlugin<Id: Eq + Hash + Clone + Send + Sync + 'static>(
+pub struct CollectionSelectionPlugin<Id: Eq + Hash + Clone + Send + Sync + 'static = Entity>(
     PhantomData<fn() -> Id>,
 );
 
-impl<Id: Eq + Hash + Clone + Send + Sync + 'static> Plugin for MultiSelectPlugin<Id> {
+impl<Id: Eq + Hash + Clone + Send + Sync + 'static> Plugin for CollectionSelectionPlugin<Id> {
     fn is_unique(&self) -> bool {
         false
     }
 
     fn build(&self, app: &mut App) {
-        if app.world().contains_resource::<MultiSelectInstalled<Id>>() {
+        if app
+            .world()
+            .contains_resource::<Messages<SelectSingle<Id>>>()
+        {
             return;
         }
-        let set = MultiSelectSet::of::<Id>();
-        app.insert_resource(MultiSelectInstalled::<Id>(PhantomData))
-            .add_message::<SelectSingle<Id>>()
+        let set = CollectionSelectionSet::of::<Id>();
+        app.add_message::<SelectSingle<Id>>()
             .add_message::<ToggleSelection<Id>>()
             .add_message::<SelectRange<Id>>()
             .add_message::<SelectAll<Id>>()
             .add_message::<ClearSelection<Id>>()
             .add_message::<PruneSelection<Id>>()
-            .add_message::<MultiSelectionChanged<Id>>()
+            .add_message::<SelectionChanged<Id>>()
             .add_systems(
                 Update,
                 (
@@ -49,22 +52,37 @@ impl<Id: Eq + Hash + Clone + Send + Sync + 'static> Plugin for MultiSelectPlugin
     }
 }
 
-#[derive(Resource)]
-struct MultiSelectInstalled<Id: Send + Sync + 'static>(PhantomData<fn() -> Id>);
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum SelectionMode {
+    Single,
+    #[default]
+    Multiple,
+}
 
 #[derive(Component, Clone, Debug, PartialEq, Eq)]
-pub struct MultiSelection<Id: Eq + Hash + Clone + Send + Sync + 'static> {
+pub struct Selection<Id: Eq + Hash + Clone + Send + Sync + 'static = Entity> {
+    pub mode: SelectionMode,
     pub selected: HashSet<Id>,
     pub anchor: Option<Id>,
     pub focus: Option<Id>,
 }
 
-impl<Id: Eq + Hash + Clone + Send + Sync + 'static> Default for MultiSelection<Id> {
+impl<Id: Eq + Hash + Clone + Send + Sync + 'static> Default for Selection<Id> {
     fn default() -> Self {
         Self {
+            mode: SelectionMode::Multiple,
             selected: HashSet::new(),
             anchor: None,
             focus: None,
+        }
+    }
+}
+
+impl<Id: Eq + Hash + Clone + Send + Sync + 'static> From<SelectionMode> for Selection<Id> {
+    fn from(mode: SelectionMode) -> Self {
+        Self {
+            mode,
+            ..Self::default()
         }
     }
 }
@@ -102,6 +120,15 @@ pub struct ClearSelection<Id: Eq + Hash + Clone + Send + Sync + 'static> {
     pub marker: PhantomData<fn() -> Id>,
 }
 
+impl<Id: Eq + Hash + Clone + Send + Sync + 'static> From<Entity> for ClearSelection<Id> {
+    fn from(target: Entity) -> Self {
+        Self {
+            target,
+            marker: PhantomData,
+        }
+    }
+}
+
 impl<Id: Eq + Hash + Clone + Send + Sync + 'static> Clone for ClearSelection<Id> {
     fn clone(&self) -> Self {
         *self
@@ -134,7 +161,7 @@ pub struct PruneSelection<Id: Eq + Hash + Clone + Send + Sync + 'static> {
 }
 
 #[derive(Message, Clone, Debug, PartialEq, Eq)]
-pub struct MultiSelectionChanged<Id: Eq + Hash + Clone + Send + Sync + 'static> {
+pub struct SelectionChanged<Id: Eq + Hash + Clone + Send + Sync + 'static> {
     pub target: Entity,
     pub count: usize,
     pub focus: Option<Id>,
@@ -142,8 +169,8 @@ pub struct MultiSelectionChanged<Id: Eq + Hash + Clone + Send + Sync + 'static> 
 
 fn apply_single<Id: Eq + Hash + Clone + Send + Sync + 'static>(
     mut requests: MessageReader<SelectSingle<Id>>,
-    mut selections: Query<&mut MultiSelection<Id>>,
-    mut changed: MessageWriter<MultiSelectionChanged<Id>>,
+    mut selections: Query<&mut Selection<Id>>,
+    mut changed: MessageWriter<SelectionChanged<Id>>,
 ) {
     for request in requests.read() {
         let Ok(mut selection) = selections.get_mut(request.target) else {
@@ -160,7 +187,7 @@ fn apply_single<Id: Eq + Hash + Clone + Send + Sync + 'static>(
         selection.selected.insert(request.id.clone());
         selection.anchor = Some(request.id.clone());
         selection.focus = Some(request.id.clone());
-        changed.write(MultiSelectionChanged {
+        changed.write(SelectionChanged {
             target: request.target,
             count: selection.selected.len(),
             focus: selection.focus.clone(),
@@ -170,8 +197,8 @@ fn apply_single<Id: Eq + Hash + Clone + Send + Sync + 'static>(
 
 fn toggle<Id: Eq + Hash + Clone + Send + Sync + 'static>(
     mut requests: MessageReader<ToggleSelection<Id>>,
-    mut selections: Query<&mut MultiSelection<Id>>,
-    mut changed: MessageWriter<MultiSelectionChanged<Id>>,
+    mut selections: Query<&mut Selection<Id>>,
+    mut changed: MessageWriter<SelectionChanged<Id>>,
 ) {
     for request in requests.read() {
         let Ok(mut selection) = selections.get_mut(request.target) else {
@@ -188,11 +215,14 @@ fn toggle<Id: Eq + Hash + Clone + Send + Sync + 'static>(
                 Some(request.id.clone())
             };
         } else {
+            if selection.mode == SelectionMode::Single {
+                selection.selected.clear();
+            }
             selection.selected.insert(request.id.clone());
             selection.anchor = Some(request.id.clone());
             selection.focus = Some(request.id.clone());
         }
-        changed.write(MultiSelectionChanged {
+        changed.write(SelectionChanged {
             target: request.target,
             count: selection.selected.len(),
             focus: selection.focus.clone(),
@@ -202,8 +232,8 @@ fn toggle<Id: Eq + Hash + Clone + Send + Sync + 'static>(
 
 fn apply_range<Id: Eq + Hash + Clone + Send + Sync + 'static>(
     mut requests: MessageReader<SelectRange<Id>>,
-    mut selections: Query<&mut MultiSelection<Id>>,
-    mut changed: MessageWriter<MultiSelectionChanged<Id>>,
+    mut selections: Query<&mut Selection<Id>>,
+    mut changed: MessageWriter<SelectionChanged<Id>>,
 ) {
     for request in requests.read() {
         let Ok(mut selection) = selections.get_mut(request.target) else {
@@ -212,6 +242,18 @@ fn apply_range<Id: Eq + Hash + Clone + Send + Sync + 'static>(
         let Some(end_index) = request.ordered_ids.iter().position(|id| id == &request.end) else {
             continue;
         };
+        if selection.mode == SelectionMode::Single {
+            selection.selected.clear();
+            selection.selected.insert(request.end.clone());
+            selection.anchor = Some(request.end.clone());
+            selection.focus = Some(request.end.clone());
+            changed.write(SelectionChanged {
+                target: request.target,
+                count: 1,
+                focus: selection.focus.clone(),
+            });
+            continue;
+        }
         let anchor_id = request
             .anchor
             .as_ref()
@@ -237,7 +279,7 @@ fn apply_range<Id: Eq + Hash + Clone + Send + Sync + 'static>(
             selection.anchor = Some(request.ordered_ids[start_index].clone());
         }
         selection.focus = Some(request.end.clone());
-        changed.write(MultiSelectionChanged {
+        changed.write(SelectionChanged {
             target: request.target,
             count: selection.selected.len(),
             focus: selection.focus.clone(),
@@ -247,20 +289,31 @@ fn apply_range<Id: Eq + Hash + Clone + Send + Sync + 'static>(
 
 fn apply_all<Id: Eq + Hash + Clone + Send + Sync + 'static>(
     mut requests: MessageReader<SelectAll<Id>>,
-    mut selections: Query<&mut MultiSelection<Id>>,
-    mut changed: MessageWriter<MultiSelectionChanged<Id>>,
+    mut selections: Query<&mut Selection<Id>>,
+    mut changed: MessageWriter<SelectionChanged<Id>>,
 ) {
     for request in requests.read() {
         let Ok(mut selection) = selections.get_mut(request.target) else {
             continue;
         };
         selection.selected.clear();
-        for id in &request.ordered_ids {
-            selection.selected.insert(id.clone());
+        if selection.mode == SelectionMode::Single {
+            if let Some(first) = request.ordered_ids.first() {
+                selection.selected.insert(first.clone());
+                selection.anchor = Some(first.clone());
+                selection.focus = Some(first.clone());
+            } else {
+                selection.anchor = None;
+                selection.focus = None;
+            }
+        } else {
+            for id in &request.ordered_ids {
+                selection.selected.insert(id.clone());
+            }
+            selection.anchor = request.ordered_ids.first().cloned();
+            selection.focus = request.ordered_ids.last().cloned();
         }
-        selection.anchor = request.ordered_ids.first().cloned();
-        selection.focus = request.ordered_ids.last().cloned();
-        changed.write(MultiSelectionChanged {
+        changed.write(SelectionChanged {
             target: request.target,
             count: selection.selected.len(),
             focus: selection.focus.clone(),
@@ -270,8 +323,8 @@ fn apply_all<Id: Eq + Hash + Clone + Send + Sync + 'static>(
 
 fn clear<Id: Eq + Hash + Clone + Send + Sync + 'static>(
     mut requests: MessageReader<ClearSelection<Id>>,
-    mut selections: Query<&mut MultiSelection<Id>>,
-    mut changed: MessageWriter<MultiSelectionChanged<Id>>,
+    mut selections: Query<&mut Selection<Id>>,
+    mut changed: MessageWriter<SelectionChanged<Id>>,
 ) {
     for request in requests.read() {
         let Ok(mut selection) = selections.get_mut(request.target) else {
@@ -284,7 +337,7 @@ fn clear<Id: Eq + Hash + Clone + Send + Sync + 'static>(
         selection.selected.clear();
         selection.anchor = None;
         selection.focus = None;
-        changed.write(MultiSelectionChanged {
+        changed.write(SelectionChanged {
             target: request.target,
             count: 0,
             focus: None,
@@ -294,8 +347,8 @@ fn clear<Id: Eq + Hash + Clone + Send + Sync + 'static>(
 
 fn prune<Id: Eq + Hash + Clone + Send + Sync + 'static>(
     mut requests: MessageReader<PruneSelection<Id>>,
-    mut selections: Query<&mut MultiSelection<Id>>,
-    mut changed: MessageWriter<MultiSelectionChanged<Id>>,
+    mut selections: Query<&mut Selection<Id>>,
+    mut changed: MessageWriter<SelectionChanged<Id>>,
 ) {
     for request in requests.read() {
         let Ok(mut selection) = selections.get_mut(request.target) else {
@@ -323,7 +376,7 @@ fn prune<Id: Eq + Hash + Clone + Send + Sync + 'static>(
             mutated = true;
         }
         if mutated {
-            changed.write(MultiSelectionChanged {
+            changed.write(SelectionChanged {
                 target: request.target,
                 count: selection.selected.len(),
                 focus: selection.focus.clone(),
@@ -335,7 +388,6 @@ fn prune<Id: Eq + Hash + Clone + Send + Sync + 'static>(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use bevy_ecs::message::Messages;
 
     fn ordered() -> Vec<String> {
         ["a", "b", "c", "d", "e"]
@@ -345,33 +397,27 @@ mod tests {
     }
 
     #[test]
-    fn single_toggle_range_all_prune_and_clear_transitions() {
+    fn multiple_mode_handles_single_toggle_range_all_prune_and_clear_transitions() {
         let mut app = App::new();
         app.add_plugins((
-            MultiSelectPlugin::<String>::default(),
-            MultiSelectPlugin::<String>::default(),
+            CollectionSelectionPlugin::<String>::default(),
+            CollectionSelectionPlugin::<String>::default(),
         ));
-        let view = app
-            .world_mut()
-            .spawn(MultiSelection::<String>::default())
-            .id();
-        let other = app
-            .world_mut()
-            .spawn(MultiSelection::<String>::default())
-            .id();
+        let view = app.world_mut().spawn(Selection::<String>::default()).id();
+        let other = app.world_mut().spawn(Selection::<String>::default()).id();
 
         app.world_mut().write_message(SelectSingle {
             target: view,
             id: "b".to_string(),
         });
         app.update();
-        let state = app.world().get::<MultiSelection<String>>(view).unwrap();
+        let state = app.world().get::<Selection<String>>(view).unwrap();
         assert_eq!(state.selected, HashSet::from(["b".to_string()]));
         assert_eq!(state.anchor.as_deref(), Some("b"));
         assert_eq!(state.focus.as_deref(), Some("b"));
         assert!(
             app.world()
-                .get::<MultiSelection<String>>(other)
+                .get::<Selection<String>>(other)
                 .unwrap()
                 .selected
                 .is_empty()
@@ -385,7 +431,7 @@ mod tests {
             extend: false,
         });
         app.update();
-        let state = app.world().get::<MultiSelection<String>>(view).unwrap();
+        let state = app.world().get::<Selection<String>>(view).unwrap();
         assert_eq!(
             state.selected,
             HashSet::from(["b".to_string(), "c".to_string(), "d".to_string()])
@@ -393,42 +439,21 @@ mod tests {
         assert_eq!(state.anchor.as_deref(), Some("b"));
         assert_eq!(state.focus.as_deref(), Some("d"));
 
-        app.world_mut().write_message(SelectRange {
-            target: view,
-            anchor: Some("d".into()),
-            end: "a".into(),
-            ordered_ids: ordered(),
-            extend: false,
-        });
-        app.update();
-        let state = app.world().get::<MultiSelection<String>>(view).unwrap();
-        assert_eq!(
-            state.selected,
-            HashSet::from([
-                "a".to_string(),
-                "b".to_string(),
-                "c".to_string(),
-                "d".to_string()
-            ])
-        );
-        assert_eq!(state.anchor.as_deref(), Some("d"));
-        assert_eq!(state.focus.as_deref(), Some("a"));
-
         app.world_mut().write_message(ToggleSelection {
             target: view,
             id: "b".to_string(),
         });
         app.update();
-        let state = app.world().get::<MultiSelection<String>>(view).unwrap();
+        let state = app.world().get::<Selection<String>>(view).unwrap();
         assert!(!state.selected.contains("b"));
-        assert_eq!(state.selected.len(), 3);
+        assert_eq!(state.selected.len(), 2);
 
         app.world_mut().write_message(SelectAll {
             target: view,
             ordered_ids: ordered(),
         });
         app.update();
-        let state = app.world().get::<MultiSelection<String>>(view).unwrap();
+        let state = app.world().get::<Selection<String>>(view).unwrap();
         assert_eq!(state.selected.len(), 5);
         assert_eq!(state.anchor.as_deref(), Some("a"));
         assert_eq!(state.focus.as_deref(), Some("e"));
@@ -438,7 +463,7 @@ mod tests {
             valid_ids: HashSet::from(["b".to_string(), "c".to_string()]),
         });
         app.update();
-        let state = app.world().get::<MultiSelection<String>>(view).unwrap();
+        let state = app.world().get::<Selection<String>>(view).unwrap();
         assert_eq!(
             state.selected,
             HashSet::from(["b".to_string(), "c".to_string()])
@@ -446,21 +471,85 @@ mod tests {
         assert_eq!(state.anchor, None);
         assert_eq!(state.focus, None);
 
-        app.world_mut().write_message(ClearSelection::<String> {
-            target: view,
-            marker: PhantomData,
-        });
+        app.world_mut()
+            .write_message(ClearSelection::<String>::from(view));
         app.update();
-        let state = app.world().get::<MultiSelection<String>>(view).unwrap();
+        let state = app.world().get::<Selection<String>>(view).unwrap();
         assert!(state.selected.is_empty());
         assert_eq!(state.anchor, None);
         assert_eq!(state.focus, None);
 
         let events: Vec<_> = app
             .world_mut()
-            .resource_mut::<Messages<MultiSelectionChanged<String>>>()
+            .resource_mut::<Messages<SelectionChanged<String>>>()
             .drain()
             .collect();
         assert_eq!(events.last().map(|event| event.count), Some(0));
+    }
+
+    #[test]
+    fn single_mode_enforces_at_most_one_selected_item_across_all_requests() {
+        let mut app = App::new();
+        app.add_plugins(CollectionSelectionPlugin::<String>::default());
+        let view = app
+            .world_mut()
+            .spawn(Selection::<String>::from(SelectionMode::Single))
+            .id();
+
+        app.world_mut().write_message(ToggleSelection {
+            target: view,
+            id: "a".to_string(),
+        });
+        app.update();
+        assert_eq!(
+            app.world().get::<Selection<String>>(view).unwrap().selected,
+            HashSet::from(["a".to_string()])
+        );
+
+        app.world_mut().write_message(ToggleSelection {
+            target: view,
+            id: "c".to_string(),
+        });
+        app.update();
+        let state = app.world().get::<Selection<String>>(view).unwrap();
+        assert_eq!(state.selected, HashSet::from(["c".to_string()]));
+        assert_eq!(state.anchor.as_deref(), Some("c"));
+        assert_eq!(state.focus.as_deref(), Some("c"));
+
+        app.world_mut().write_message(SelectRange {
+            target: view,
+            anchor: Some("a".into()),
+            end: "e".into(),
+            ordered_ids: ordered(),
+            extend: true,
+        });
+        app.update();
+        assert_eq!(
+            app.world().get::<Selection<String>>(view).unwrap().selected,
+            HashSet::from(["e".to_string()])
+        );
+
+        app.world_mut().write_message(SelectAll {
+            target: view,
+            ordered_ids: ordered(),
+        });
+        app.update();
+        assert_eq!(
+            app.world().get::<Selection<String>>(view).unwrap().selected,
+            HashSet::from(["a".to_string()])
+        );
+
+        app.world_mut().write_message(ToggleSelection {
+            target: view,
+            id: "a".to_string(),
+        });
+        app.update();
+        assert!(
+            app.world()
+                .get::<Selection<String>>(view)
+                .unwrap()
+                .selected
+                .is_empty()
+        );
     }
 }

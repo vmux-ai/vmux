@@ -26,13 +26,13 @@ use vmux_ecs::session::{
     AgentFamily, AgentId, ArchiveRequest, ArchiveState, ConversationAppendReceived, CreateRequest,
     Created, ProviderArchive, ProviderArchiveCompleted, ProviderArchiveWriteRequest, ProviderKind,
     ProviderSession, ProviderSessionId, ProviderSessionKey, Route, RunState, Session, SessionId,
-    SnapshotReceived, SourceUpdatedAt, TranscriptLoading, Transcripts,
+    SnapshotReceived, SourceUpdatedAt, Transcripts,
 };
 use vmux_ecs::watch::{
     FileWatch, FileWatchEventKind, FileWatchPlugin, FileWatchSet, WatchMode, Watching,
 };
 use vmux_ecs::{
-    ArchivedAt, CreatedAt, EntityTarget, PageMetadata, PageOpenRequest, PageOpenTarget,
+    ArchivedAt, CreatedAt, EntityTarget, Loading, PageMetadata, PageOpenRequest, PageOpenTarget,
 };
 use vmux_job::{BlockingRuntime, BlockingTask};
 

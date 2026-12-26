@@ -374,7 +374,7 @@ fn detect(
 ) {
     for (entity, revision, persisted) in &changed {
         if revision.0 > persisted.0 {
-            commands.entity(entity).insert(Dirty);
+            commands.entity(entity).insert(Dirty::new());
         }
     }
 }

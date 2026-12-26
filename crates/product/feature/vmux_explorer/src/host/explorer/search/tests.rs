@@ -407,7 +407,7 @@ fn global_search_replaces_existing_different_query() {
 #[test]
 fn global_search_dirty_uses_sparse_set_storage() {
     let mut world = World::new();
-    let id = world.register_component::<GlobalSearchDirty>();
+    let id = world.register_component::<vmux_ecs::Dirty<ExplorerSearchQuery>>();
     assert_eq!(
         world.components().get_info(id).unwrap().storage_type(),
         bevy_ecs::component::StorageType::SparseSet

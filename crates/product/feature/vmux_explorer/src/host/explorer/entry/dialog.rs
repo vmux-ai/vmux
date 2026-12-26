@@ -11,11 +11,11 @@ use vmux_ecs::event::{
     ExplorerRenamePromptRequest,
 };
 use vmux_ecs::page::PageReady;
-use vmux_ecs::{FileUiStateWrite, UiEvent};
+use vmux_ecs::{Dirty, FileUiStateWrite, TextDraft, UiEvent};
 
 use super::{
-    CreateDirectoryPrompt, CreateEntry, CreateFilePrompt, DeleteEntry, DeletePrompt, PromptDirty,
-    PromptDraft, PromptTarget, RenameEntry, RenamePrompt,
+    CreateDirectoryPrompt, CreateEntry, CreateFilePrompt, DeleteEntry, DeletePrompt, PromptTarget,
+    RenameEntry, RenamePrompt,
 };
 use crate::host::explorer::{
     ExplorerDirectoryEntries, ExplorerTree, TreeDirectory, UsesExplorerTree,
@@ -105,7 +105,7 @@ fn open_file_prompt(
             RenamePrompt,
             DeletePrompt,
             PromptTarget,
-            PromptDraft,
+            TextDraft,
         )>()
         .insert((
             CreateFilePrompt,
@@ -113,8 +113,8 @@ fn open_file_prompt(
                 path: parent,
                 name: String::new(),
             },
-            PromptDraft::default(),
-            PromptDirty,
+            TextDraft::default(),
+            Dirty::<PromptTarget>::new(),
         ));
 }
 
@@ -136,7 +136,7 @@ fn open_directory_prompt(
             RenamePrompt,
             DeletePrompt,
             PromptTarget,
-            PromptDraft,
+            TextDraft,
         )>()
         .insert((
             CreateDirectoryPrompt,
@@ -144,8 +144,8 @@ fn open_directory_prompt(
                 path: parent,
                 name: String::new(),
             },
-            PromptDraft::default(),
-            PromptDirty,
+            TextDraft::default(),
+            Dirty::<PromptTarget>::new(),
         ));
 }
 
@@ -160,7 +160,7 @@ fn open_rename_prompt(trigger: On<UiEvent<ExplorerRenamePromptRequest>>, mut com
             RenamePrompt,
             DeletePrompt,
             PromptTarget,
-            PromptDraft,
+            TextDraft,
         )>()
         .insert((
             RenamePrompt,
@@ -168,8 +168,8 @@ fn open_rename_prompt(trigger: On<UiEvent<ExplorerRenamePromptRequest>>, mut com
                 path: PathBuf::from(&request.path),
                 name: request.name.clone(),
             },
-            PromptDraft(request.name.clone()),
-            PromptDirty,
+            TextDraft(request.name.clone()),
+            Dirty::<PromptTarget>::new(),
         ));
 }
 
@@ -184,7 +184,7 @@ fn open_delete_prompt(trigger: On<UiEvent<ExplorerDeletePromptRequest>>, mut com
             RenamePrompt,
             DeletePrompt,
             PromptTarget,
-            PromptDraft,
+            TextDraft,
         )>()
         .insert((
             DeletePrompt,
@@ -192,14 +192,14 @@ fn open_delete_prompt(trigger: On<UiEvent<ExplorerDeletePromptRequest>>, mut com
                 path: PathBuf::from(&request.path),
                 name: request.name.clone(),
             },
-            PromptDraft::default(),
-            PromptDirty,
+            TextDraft::default(),
+            Dirty::<PromptTarget>::new(),
         ));
 }
 
 fn update_draft(
     trigger: On<UiEvent<ExplorerPromptDraftRequest>>,
-    mut drafts: Query<&mut PromptDraft>,
+    mut drafts: Query<&mut TextDraft>,
     mut commands: Commands,
 ) {
     let entity = trigger.event().page;
@@ -210,14 +210,14 @@ fn update_draft(
         return;
     }
     draft.0.clone_from(&trigger.event().payload.draft);
-    commands.entity(entity).insert(PromptDirty);
+    commands.entity(entity).insert(Dirty::<PromptTarget>::new());
 }
 
 fn submit_prompt(
     trigger: On<UiEvent<ExplorerPromptSubmitRequest>>,
     prompts: Query<(
         &PromptTarget,
-        &PromptDraft,
+        &TextDraft,
         Option<&CreateFilePrompt>,
         Option<&CreateDirectoryPrompt>,
         Option<&RenamePrompt>,
@@ -266,9 +266,9 @@ fn submit_prompt(
             RenamePrompt,
             DeletePrompt,
             PromptTarget,
-            PromptDraft,
+            TextDraft,
         )>()
-        .insert(PromptDirty);
+        .insert(Dirty::<PromptTarget>::new());
 }
 
 fn dismiss_prompt(trigger: On<UiEvent<ExplorerPromptDismissRequest>>, mut commands: Commands) {
@@ -280,9 +280,9 @@ fn dismiss_prompt(trigger: On<UiEvent<ExplorerPromptDismissRequest>>, mut comman
             RenamePrompt,
             DeletePrompt,
             PromptTarget,
-            PromptDraft,
+            TextDraft,
         )>()
-        .insert(PromptDirty);
+        .insert(Dirty::<PromptTarget>::new());
 }
 
 fn clear_prompt(
@@ -298,9 +298,9 @@ fn clear_prompt(
                 RenamePrompt,
                 DeletePrompt,
                 PromptTarget,
-                PromptDraft,
+                TextDraft,
             )>()
-            .insert(PromptDirty);
+            .insert(Dirty::<PromptTarget>::new());
     }
 }
 
@@ -309,13 +309,13 @@ fn project(
         (
             Entity,
             Option<&PromptTarget>,
-            Option<&PromptDraft>,
+            Option<&TextDraft>,
             Option<&CreateFilePrompt>,
             Option<&CreateDirectoryPrompt>,
             Option<&RenamePrompt>,
             Option<&DeletePrompt>,
         ),
-        (With<PromptDirty>, With<PageReady>),
+        (With<Dirty<PromptTarget>>, With<PageReady>),
     >,
     If(browsers): If<NonSend<Browsers>>,
     documents: Query<(), With<ExplorerDocument>>,
@@ -346,6 +346,6 @@ fn project(
                 destructive: delete.is_some(),
             },
         ));
-        commands.entity(entity).remove::<PromptDirty>();
+        commands.entity(entity).remove::<Dirty<PromptTarget>>();
     }
 }

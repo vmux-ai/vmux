@@ -2,14 +2,14 @@ use std::path::PathBuf;
 
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
-use vmux_ecs::UiEvent;
 use vmux_ecs::event::{
     ExplorerDocument, ExplorerNavigateRequest, ExplorerSearchCancelRequest, ExplorerSearchClear,
     ExplorerSearchCollapseAll, ExplorerSearchDraftRequest, ExplorerSearchGroupToggle,
     ExplorerSearchOpen, ExplorerSearchRequest, ExplorerSearchRunRequest,
 };
+use vmux_ecs::{Dirty, UiEvent};
 
-use super::{ExplorerSearchQuery, ExplorerSearchResults, GlobalSearchDirty};
+use super::{ExplorerSearchQuery, ExplorerSearchResults};
 
 pub(super) struct InputPlugin;
 
@@ -58,7 +58,7 @@ fn draft(
     commands
         .entity(entity)
         .remove::<ExplorerSearchResults>()
-        .insert(GlobalSearchDirty);
+        .insert(Dirty::<ExplorerSearchQuery>::new());
 }
 
 fn begin(
@@ -89,7 +89,7 @@ fn begin(
     commands
         .entity(entity)
         .remove::<ExplorerSearchResults>()
-        .insert(GlobalSearchDirty);
+        .insert(Dirty::<ExplorerSearchQuery>::new());
     commands.trigger(ExplorerSearchRunRequest {
         entity,
         generation,
@@ -110,7 +110,9 @@ fn open(
     if let Ok(mut search) = results.get_mut(entity) {
         search.opened =
             vmux_ecs::event::ExplorerSearchMatch::key_at(&request.path, request.line, request.col);
-        commands.entity(entity).insert(GlobalSearchDirty);
+        commands
+            .entity(entity)
+            .insert(Dirty::<ExplorerSearchQuery>::new());
     }
     let line = request.line.saturating_sub(1);
     commands.trigger(ExplorerNavigateRequest {
@@ -136,7 +138,9 @@ fn toggle_group(
     } else {
         search.collapsed.push(path.clone());
     }
-    commands.entity(entity).insert(GlobalSearchDirty);
+    commands
+        .entity(entity)
+        .insert(Dirty::<ExplorerSearchQuery>::new());
 }
 
 fn collapse_all(
@@ -153,7 +157,9 @@ fn collapse_all(
         collapsed.push(file.path.clone());
     }
     search.collapsed = collapsed;
-    commands.entity(entity).insert(GlobalSearchDirty);
+    commands
+        .entity(entity)
+        .insert(Dirty::<ExplorerSearchQuery>::new());
 }
 
 fn clear(
@@ -178,7 +184,7 @@ fn clear(
     commands
         .entity(entity)
         .remove::<ExplorerSearchResults>()
-        .insert(GlobalSearchDirty);
+        .insert(Dirty::<ExplorerSearchQuery>::new());
 }
 
 fn clear_opened_on_document_change(
@@ -198,6 +204,8 @@ fn clear_opened_on_document_change(
             continue;
         }
         search.opened.clear();
-        commands.entity(entity).insert(GlobalSearchDirty);
+        commands
+            .entity(entity)
+            .insert(Dirty::<ExplorerSearchQuery>::new());
     }
 }

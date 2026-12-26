@@ -467,7 +467,7 @@ fn history_loading_transitions_reach_a_synced_page_without_new_messages() {
             Name::new("Resume conversation"),
             RunState::Idle,
             PromptQueue::default(),
-            vmux_session::TranscriptLoading,
+            vmux_ecs::Loading,
         ))
         .id();
     app.world_mut().spawn(ChildOf(session));
@@ -486,11 +486,11 @@ fn history_loading_transitions_reach_a_synced_page_without_new_messages() {
         if loading {
             app.world_mut()
                 .entity_mut(session)
-                .insert(vmux_session::TranscriptLoading);
+                .insert(vmux_ecs::Loading);
         } else {
             app.world_mut()
                 .entity_mut(session)
-                .remove::<vmux_session::TranscriptLoading>();
+                .remove::<vmux_ecs::Loading>();
         }
         app.update();
         let state = &app.world().resource::<Published>().0;

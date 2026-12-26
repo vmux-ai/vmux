@@ -139,9 +139,7 @@ pub struct Scope(pub Uuid);
 #[derive(Component)]
 pub struct Persisted(pub u64);
 
-#[derive(Component)]
-#[component(storage = "SparseSet")]
-pub struct Dirty;
+pub type Dirty = crate::Dirty<super::Record>;
 
 #[derive(Component)]
 #[relationship(relationship_target = StoreRoots)]

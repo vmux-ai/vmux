@@ -3,13 +3,13 @@ use bevy_ecs::prelude::*;
 use bevy_ecs::query::QueryData;
 use bevy_ecs::reflect::AppTypeRegistry;
 use vmux_ecs::record::Captured;
-use vmux_ecs::{ProfileId, Revision, Uuid as Id};
+use vmux_ecs::{Loading, ProfileId, Revision, Uuid as Id};
 
 use super::{
     Creation, EnsureDirectory, Initializing, MutationCompleted, Sent, Target, WriteRequest, Writing,
 };
 use crate::account::Set;
-use crate::catalog::{Error, Loading, Root};
+use crate::catalog::{Error, Root};
 use crate::profile::{Binding, Failure, SyncEnabled};
 #[cfg(feature = "profile-sync")]
 use crate::sync::{CheckpointChange, ExpectedScope};

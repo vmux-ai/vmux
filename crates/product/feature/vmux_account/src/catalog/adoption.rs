@@ -2,10 +2,10 @@ use bevy_app::{App, Update};
 use bevy_ecs::prelude::*;
 use uuid::Uuid;
 use vmux_ecs::record::{CaptureSpec, Persisted, Restored, Scope, StoreOwner};
-use vmux_ecs::{Active, EntityTarget, ProfileId, ProfileLabel, Ready, Revision};
+use vmux_ecs::{Active, EntityTarget, Loading, ProfileId, ProfileLabel, Ready, Revision};
 use vmux_profile::Profile as Directory;
 
-use super::{Catalog, Error, Fresh, Load, Loading, Observed, ReadGeneration, Root};
+use super::{Catalog, Error, Fresh, Load, Observed, ReadGeneration, Root};
 use crate::account::Set;
 use crate::mutations::{EnsureDirectory, Initializing, Target, Writing};
 use crate::profile::{Account, Failure, Profile};

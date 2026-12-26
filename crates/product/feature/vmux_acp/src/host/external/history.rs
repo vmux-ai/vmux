@@ -7,9 +7,9 @@ use vmux_ecs::session::history::{Read as HistoryRead, Versions as HistoryVersion
 use vmux_ecs::session::surface::{SessionView, SessionViews};
 use vmux_ecs::session::{
     ConversationAppendReceived, ProviderKind, ProviderSessionId, ProviderSessionKey, RunState,
-    Session, SessionDuplicate, SessionId, SnapshotReceived, TranscriptLoading,
+    Session, SessionDuplicate, SessionId, SnapshotReceived,
 };
-use vmux_ecs::{CreatedAt, EntityTarget, SessionSet};
+use vmux_ecs::{CreatedAt, EntityTarget, Loading, SessionSet};
 use vmux_job::{BlockingSubmit, BlockingTaskPlugin, Lane};
 
 pub(super) use self::jobs::{ConversationBeforeJob, ConversationReadJob};
@@ -168,7 +168,7 @@ fn start_reads(
         ),
         (
             With<Session>,
-            Without<TranscriptLoading>,
+            Without<Loading>,
             Without<ConversationLoadPending>,
             Without<SessionDuplicate>,
         ),

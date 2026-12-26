@@ -10,13 +10,13 @@ use vmux_ecs::session::remote::{
     Attach, Attachments, Browsed, ChatRuntime, Conversation, PublishComposerEffect,
     RemoveAttachment, Reported, Submitted,
 };
-use vmux_ecs::{OperationBundle, OperationRetained};
+use vmux_ecs::{OperationBundle, OperationRetained, TextDraft};
 
 use super::{
     ActionsAdmitPhase, ApproveCallIntent, AttachPathsIntent, CancelChatIntent, ChangeDraftIntent,
-    ComposerDraft, ComposerEffectRevision, EscapeChatIntent, MediaOfferDetails,
-    MediaOfferGeneration, MediaOfferItem, MediaOfferPath, MediaQueryState, PromptSendOp,
-    RemoveAttachmentIntent, ScopedActionOp, SelectModelIntent, SetEffortIntent, SubmitPromptIntent,
+    ComposerEffectRevision, EscapeChatIntent, MediaOfferDetails, MediaOfferGeneration,
+    MediaOfferItem, MediaOfferPath, MediaQueryState, PromptSendOp, RemoveAttachmentIntent,
+    ScopedActionOp, SelectModelIntent, SetEffortIntent, SubmitPromptIntent,
 };
 use crate::client::catalog::RemoteSessionItem;
 use crate::client::connection::{ActiveConnectionSource, ConnectionSource, MobileRoot};
@@ -51,7 +51,7 @@ impl BevyPlugin for ActionsComposerPlugin {
 fn admit_draft(
     mut intents: PopulatedMessageReader<ChangeDraftIntent>,
     If(root): If<
-        Single<(&SessionGeneration, &mut ComposerDraft, &mut MediaQueryState), With<MobileRoot>>,
+        Single<(&SessionGeneration, &mut TextDraft, &mut MediaQueryState), With<MobileRoot>>,
     >,
     offers: Query<Entity, With<MediaOfferItem>>,
     mut browsed: MessageWriter<Browsed>,
@@ -133,7 +133,7 @@ fn admit_submit(
             (
                 &SessionGeneration,
                 &SelectedSession,
-                &mut ComposerDraft,
+                &mut TextDraft,
                 &mut ComposerEffectRevision,
             ),
             With<MobileRoot>,
@@ -237,7 +237,7 @@ fn admit_escape(
     mut roots: Query<
         (
             Option<&SelectedSession>,
-            &mut ComposerDraft,
+            &mut TextDraft,
             &mut ComposerEffectRevision,
         ),
         With<MobileRoot>,

@@ -401,7 +401,7 @@ fn idle_escape_clears_the_host_owned_composer_draft() {
         .app
         .world_mut()
         .entity_mut(fixture.session)
-        .insert(RecoveredDraft("draft".into()));
+        .insert(vmux_ecs::TextDraft::from("draft"));
     fixture
         .app
         .world_mut()
@@ -426,7 +426,7 @@ fn idle_escape_clears_the_host_owned_composer_draft() {
         fixture
             .app
             .world()
-            .get::<RecoveredDraft>(fixture.session)
+            .get::<vmux_ecs::TextDraft>(fixture.session)
             .is_none()
     );
 }

@@ -2,12 +2,12 @@ use std::collections::HashSet;
 
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
+use vmux_ecs::session::SessionId;
 use vmux_ecs::session::history::{
     Committed as HistoryCommitted, Read as HistoryRead, Received as HistoryReceived,
     Versions as HistoryVersions,
 };
-use vmux_ecs::session::{SessionId, TranscriptLoading};
-use vmux_ecs::{EntityTarget, PipelinePlugin, PresentSet};
+use vmux_ecs::{EntityTarget, Loading, PipelinePlugin, PresentSet};
 use vmux_job::BlockingTaskFailed;
 
 use super::HistoryPhase;
@@ -218,18 +218,18 @@ fn commit(
                             .insert(ConversationRefreshRequested(ready.revision));
                     }
                 }
-                commands.entity(session).remove::<TranscriptLoading>();
+                commands.entity(session).remove::<Loading>();
             }
             Ok(true) => {}
             Ok(false) if source_matches => {
                 if !failed && versions.has_events(session) {
-                    commands.entity(session).remove::<TranscriptLoading>();
+                    commands.entity(session).remove::<Loading>();
                 }
             }
             Ok(false) => {}
             Err(error) if source_matches => {
                 tracing::warn!("failed to read provider conversation: {error}");
-                commands.entity(session).remove::<TranscriptLoading>();
+                commands.entity(session).remove::<Loading>();
             }
             Err(_) => {}
         }

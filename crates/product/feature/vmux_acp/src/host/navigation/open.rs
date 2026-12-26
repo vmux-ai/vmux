@@ -5,11 +5,11 @@ use vmux_ecs::launcher::StartInlineTransition;
 use vmux_ecs::session::event::ChatRetrySession;
 use vmux_ecs::session::mutation::{Mutation, Request as SessionMutationRequest};
 use vmux_ecs::session::surface::{SessionManagerView, SessionView, SetupTarget, SetupView};
-use vmux_ecs::session::{Route, Session, SessionId, TranscriptLoading};
+use vmux_ecs::session::{Route, Session, SessionId};
 use vmux_ecs::store::PageRestore;
 use vmux_ecs::{
-    EntityTarget, PageMetadata, PageNavigation, PageOpenDeferred, PageOpenError, PageOpenHandled,
-    PageOpenTask, UiEvent,
+    EntityTarget, Loading, PageMetadata, PageNavigation, PageOpenDeferred, PageOpenError,
+    PageOpenHandled, PageOpenTask, UiEvent,
 };
 use vmux_i18n::{TranslationValue, translate, translate_with};
 
@@ -293,7 +293,7 @@ fn active_sessions(
         }
         workspace.bind(task.stack, &cwd, &mut commands);
         if resume.is_some() && !has_history {
-            commands.entity(s).insert(TranscriptLoading);
+            commands.entity(s).insert(Loading);
         }
         sessions.enqueue_initial_prompt(s, task.stack, &mut commands);
         let transition = workspace.transition_webview(task);

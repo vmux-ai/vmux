@@ -2,11 +2,11 @@ use bevy_app::{App, Update};
 use bevy_ecs::prelude::*;
 use uuid::Uuid;
 use vmux_ecs::record::{Graph, RestoreSpec, Restored, StoreOwner};
-use vmux_ecs::{OperationBundle, OperationCompleted, ProfileId, Ready};
+use vmux_ecs::{Loading, OperationBundle, OperationCompleted, ProfileId, Ready};
 
 use super::{
-    Error, Fresh, Load, Loading, Observed, ReadCompleted, ReadGeneration, ReadRequest,
-    RetryRequest, Root, Selection,
+    Error, Fresh, Load, Observed, ReadCompleted, ReadGeneration, ReadRequest, RetryRequest, Root,
+    Selection,
 };
 use crate::account::Set;
 use crate::mutations::{EnsureDirectory, Writing};

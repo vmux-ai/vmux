@@ -72,6 +72,11 @@ pub use generation::{
 pub use identity::{
     IdentityIndex, IdentityIndexPlugin, IdentityIndexSet, IdentityLookupError, IdentityMap,
 };
+pub use interaction::{
+    ClearTextDraftRequest, ContextMenuAnchor, DismissContextMenuRequest, FilterQuery,
+    InteractionPlugin, OpenContextMenuRequest, SetFilterQueryRequest, SetTextDraftRequest,
+    TextDraft,
+};
 pub use job_wake::{JobWake, TaskPoll, WakeOnAddPlugin};
 #[cfg(all(host, feature = "headless-host"))]
 pub use launcher::{
@@ -81,10 +86,6 @@ pub use launcher::{
     StartInlineTransitionView, WorkspaceSelectionStateOps,
 };
 pub use lease::{LeaseGranted, LeaseMode, LeasePlugin, LeaseSet, PendingLease};
-pub use multi_select::{
-    ClearSelection, MultiSelectPlugin, MultiSelectSet, MultiSelection, MultiSelectionChanged,
-    PruneSelection, SelectAll, SelectRange, SelectSingle, ToggleSelection,
-};
 #[cfg(feature = "contracts")]
 pub use notify::{AgentAttention, AgentDoneUnseen, BellReceived, OsNotify, TerminalAlertUnseen};
 pub use operation::{
@@ -126,7 +127,11 @@ pub use rename::{Icon, RenamePlugin, RenameRequest, Renamed};
 pub use resource_path::{ContentDigest, ContentDigestError, FilePath};
 pub use revision::{BaseRevision, Revision};
 pub use schedule::ScheduleExecutorPlugin;
-pub use selection::{SelectRequest, Selected, SelectionPlugin, SelectionSet};
+pub use selection::{
+    ClearSelection, CollectionSelectionPlugin, CollectionSelectionSet, PruneSelection, SelectAll,
+    SelectRange, SelectRequest, SelectSingle, Selected, Selection, SelectionChanged, SelectionMode,
+    SelectionPlugin, SelectionSet, ToggleSelection,
+};
 pub use shutdown::{
     Shutdown, ShutdownBarrier, ShutdownComplete, ShutdownPending, ShutdownPhase, ShutdownPlugin,
     ShutdownRequest, ShutdownSet, ShutdownState, ShutdownTimeout,
@@ -199,6 +204,7 @@ pub mod host_spawn;
 mod identity;
 #[cfg(all(host, feature = "host"))]
 pub mod input;
+pub mod interaction;
 mod job_wake;
 pub mod knowledge;
 #[cfg(feature = "contracts")]
@@ -206,7 +212,6 @@ pub mod launcher;
 #[cfg(all(host, feature = "host"))]
 pub mod layout;
 mod lease;
-pub mod multi_select;
 #[cfg(feature = "contracts")]
 pub mod notify;
 mod operation;
@@ -240,7 +245,7 @@ mod schedule;
 pub mod scroll;
 #[cfg(all(host, feature = "headless-host"))]
 pub mod search;
-mod selection;
+pub mod selection;
 #[cfg(all(host, feature = "headless-host"))]
 pub mod service;
 #[cfg(feature = "contracts")]
@@ -326,6 +331,7 @@ mod tests {
         assert_sparse_set::<crate::Collapsed>(&mut world);
         assert_sparse_set::<crate::Dirty>(&mut world);
         assert_sparse_set::<crate::Selected>(&mut world);
+        assert_sparse_set::<crate::ContextMenuAnchor>(&mut world);
         assert_sparse_set::<crate::Stale>(&mut world);
         assert_sparse_set::<crate::Loading>(&mut world);
         assert_sparse_set::<crate::Ready>(&mut world);

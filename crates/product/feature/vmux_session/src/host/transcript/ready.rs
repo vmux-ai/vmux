@@ -142,7 +142,7 @@ type SessionProjection = (
     &'static PromptQueue,
     Option<&'static ImportedConversation>,
     Option<&'static AgentConversationTitle>,
-    Has<vmux_session::TranscriptLoading>,
+    Has<vmux_ecs::Loading>,
 );
 
 #[derive(SystemParam)]

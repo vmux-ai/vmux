@@ -10,8 +10,6 @@ use crate::event::{ChatMediaState, ChatPromptFocusEffect};
 pub(crate) use input::ChatPromptInputPlugin;
 #[cfg(host)]
 pub use input::RecoverPrompt;
-#[cfg(host)]
-pub(super) use input::RecoveredDraft;
 pub use state::{Attach, Attachments, Browsed, Media, RemoveAttachment};
 pub(crate) use state::{AttachmentPreviews, ChatPromptFocusRevision};
 

@@ -10,11 +10,13 @@ use bevy_ecs::system::Query;
 use vmux_api::page::UiStateEmit;
 use vmux_api::session::SessionId;
 
+use vmux_ecs::TextDraft;
+
 use crate::client::ProjectSet;
 use crate::client::catalog::RemoteSessionItem;
 use crate::client::connection::{
     AuthStage, ConnectionNotice, ConnectionPairing, ConnectionReachable, ConnectionSource,
-    MobileRoot, PairDraft,
+    MobileRoot,
 };
 use crate::client::session::{MobileRoute, SelectedSession, StreamConnected};
 
@@ -91,7 +93,7 @@ fn project_connection(
     sources: Query<
         (
             &AuthStage,
-            &PairDraft,
+            &TextDraft,
             &ConnectionNotice,
             &ConnectionReachable,
             &ConnectionPairing,

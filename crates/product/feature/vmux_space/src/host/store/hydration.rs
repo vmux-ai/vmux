@@ -279,7 +279,7 @@ fn restore_failed(
     }
     commands
         .entity(request.store)
-        .remove::<super::recovery::WorkspaceLoading>()
+        .remove::<vmux_ecs::Loading>()
         .insert(failure);
 }
 

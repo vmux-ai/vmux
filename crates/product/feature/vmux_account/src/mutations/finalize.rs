@@ -2,7 +2,8 @@ use bevy_app::{App, Update};
 use bevy_ecs::prelude::*;
 use vmux_ecs::record::{Confirmed, Receipt};
 use vmux_ecs::{
-    Active, Operation, OperationCompleted, ProfileId, ProfileLabel, Ready, Revision, Uuid as Id,
+    Active, Loading, Operation, OperationCompleted, ProfileId, ProfileLabel, Ready, Revision,
+    Uuid as Id,
 };
 
 use super::{
@@ -10,7 +11,7 @@ use super::{
     Target, WriteCompleted, WriteFailure, Writing,
 };
 use crate::account::Set;
-use crate::catalog::{Catalog, Error, Loading, Root};
+use crate::catalog::{Catalog, Error, Root};
 use crate::profile::{Account, Binding, Failure, Profile, SyncEnabled};
 
 pub(super) struct FinalizePlugin;

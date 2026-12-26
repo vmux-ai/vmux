@@ -4,13 +4,13 @@ use bevy_app::{App, Plugin};
 use bevy_ecs::prelude::*;
 use bevy_ecs::query::QueryData;
 use bevy_ecs::system::SystemParam;
-use vmux_ecs::Order;
+use vmux_ecs::{FilterQuery, Order};
 
 use super::super::catalog::SessionManagerView;
 use super::projection::Membership;
 use super::{
     AgentFilter, ArchivedFilter, CurrentFilter, Filter, ManagerDisplayMode, ManagerFilterOps,
-    ManagerQuery, Project, ProjectFilter, Selected, StageFilter,
+    Project, ProjectFilter, Selected, StageFilter,
 };
 use crate::SessionSummary;
 use crate::event::{
@@ -74,7 +74,7 @@ impl ManagerFilterOps<'_> {
 
 fn query(
     event: On<vmux_ecs::UiEvent<ManagerQueryChanged>>,
-    mut queries: Query<&mut ManagerQuery, With<SessionManagerView>>,
+    mut queries: Query<&mut FilterQuery, With<SessionManagerView>>,
     mut commands: Commands,
 ) {
     let Ok(mut query) = queries.get_mut(event.page) else {
@@ -138,7 +138,7 @@ fn remove_filter(event: On<vmux_ecs::UiEvent<ManagerFilterRemoved>>, mut filters
 
 fn category(
     event: On<vmux_ecs::UiEvent<ManagerCategorySelected>>,
-    mut queries: Query<&mut ManagerQuery, With<SessionManagerView>>,
+    mut queries: Query<&mut FilterQuery, With<SessionManagerView>>,
     mut filters: FilterStore,
 ) {
     let Ok(mut query) = queries.get_mut(event.page) else {

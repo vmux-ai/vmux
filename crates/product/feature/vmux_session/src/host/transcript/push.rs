@@ -38,7 +38,7 @@ pub(super) type ChangedSession = (
     Ref<'static, PromptQueue>,
     Option<Ref<'static, ImportedConversation>>,
     Option<Ref<'static, AgentConversationTitle>>,
-    Has<vmux_session::TranscriptLoading>,
+    Has<vmux_ecs::Loading>,
     Option<Ref<'static, Children>>,
 );
 
@@ -80,8 +80,8 @@ pub(super) struct TranscriptChanges<'w, 's> {
             )>,
         ),
     >,
-    loading_started: Query<'w, 's, Entity, Added<vmux_session::TranscriptLoading>>,
-    loading_finished: RemovedComponents<'w, 's, vmux_session::TranscriptLoading>,
+    loading_started: Query<'w, 's, Entity, Added<vmux_ecs::Loading>>,
+    loading_finished: RemovedComponents<'w, 's, vmux_ecs::Loading>,
     setup_started: Query<'w, 's, Entity, Added<vmux_session::SetupPending>>,
     setup_finished: RemovedComponents<'w, 's, vmux_session::SetupPending>,
 }

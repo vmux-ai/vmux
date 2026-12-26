@@ -179,7 +179,7 @@ fn deliver_failures(
                         AcpInstallWaiter,
                         vmux_tool::PendingMcpResolve,
                         vmux_tool::McpResolveOutcome,
-                        vmux_ecs::session::TranscriptLoading,
+                        vmux_ecs::Loading,
                     )>();
             }
         }
@@ -440,7 +440,7 @@ mod tests {
                 Cwd(PathBuf::from("/tmp")),
                 ProcessAnchor(ProcessId::new()),
                 RunState::Idle,
-                vmux_ecs::session::TranscriptLoading,
+                vmux_ecs::Loading,
                 AcpInstallWaiter {
                     job,
                     sid: "s2".into(),
@@ -451,11 +451,7 @@ mod tests {
 
         app.update();
 
-        assert!(
-            app.world()
-                .get::<vmux_ecs::session::TranscriptLoading>(session)
-                .is_none()
-        );
+        assert!(app.world().get::<vmux_ecs::Loading>(session).is_none());
         assert_eq!(
             app.world().get::<RunState>(session),
             Some(&RunState::Errored)
