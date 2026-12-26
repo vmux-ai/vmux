@@ -78,98 +78,107 @@ impl From<&TuiRuntimePlugin> for BootConfig {
 
 impl Plugin for TuiRuntimePlugin {
     fn build(&self, app: &mut App) {
-        app.insert_resource(BootConfig::from(self))
-            .add_plugins((
-                MinimalPlugins,
-                AssetPlugin::default(),
-                BevyInputPlugin,
-                WindowPlugin {
-                    primary_window: None,
-                    close_when_requested: false,
-                    exit_condition: ExitCondition::DontExit,
-                    ..default()
-                },
-                vmux_ecs::ErrorHandlerPlugin::default(),
-                vmux_ecs::ScheduleExecutorPlugin::default(),
-                vmux_ecs::time::TimePlugin,
-                vmux_ecs::PrimitivesPlugin,
-                vmux_ecs::OperationPlugin,
-                vmux_ecs::ShutdownPlugin,
-                vmux_feature::RegistryPlugin,
-            ))
-            .add_plugins((
-                vmux_job::JobsPlugin,
-                vmux_flex::FlexPlugin,
-                vmux_flex::WindowViewportPlugin,
-                vmux_ecs::profile::ProfilePlugin,
-                vmux_ecs::UiIpcPlugin,
-                vmux_ecs::agent::AgentRequestDispatchPlugin,
-                vmux_ecs::page::PagePlugin,
-            ))
-            .add_plugins((
-                vmux_setting::SettingsPlugin,
-                vmux_command::CommandPlugin,
-                vmux_layout::LayoutPlugin,
-                vmux_layout::LayoutRuntimePlugin,
-                vmux_space::SpacePlugin,
-                vmux_shortcut::ShortcutPlugin,
-                ServiceBridgePlugin {
-                    prefer_daemon: self.prefer_daemon,
-                },
-                vmux_project::ProjectPlugin,
-                vmux_project::filesystem::FilesystemPlugin,
-                TerminalPlugin,
-                CommandTrackerPlugin,
-            ))
-            .add_message::<PageOpenRequest>()
-            .add_message::<TuiDetachRequest>()
-            .configure_sets(
-                Update,
+        let boot = BootConfig::from(self);
+        let world = app.world_mut();
+        if let Ok(mut existing) = world.query::<&mut BootConfig>().single_mut(world) {
+            *existing = boot;
+        } else {
+            world.spawn((Name::new("BootConfig"), boot));
+        }
+        app.add_plugins((
+            MinimalPlugins,
+            AssetPlugin::default(),
+            BevyInputPlugin,
+            WindowPlugin {
+                primary_window: None,
+                close_when_requested: false,
+                exit_condition: ExitCondition::DontExit,
+                ..default()
+            },
+            vmux_ecs::ErrorHandlerPlugin::default(),
+            vmux_ecs::ScheduleExecutorPlugin::default(),
+            vmux_ecs::time::TimePlugin,
+            vmux_ecs::PrimitivesPlugin,
+            vmux_ecs::OperationPlugin,
+            vmux_ecs::ShutdownPlugin,
+            vmux_feature::RegistryPlugin,
+        ))
+        .add_plugins((
+            vmux_job::JobsPlugin,
+            vmux_flex::FlexPlugin,
+            vmux_flex::WindowViewportPlugin,
+            vmux_ecs::profile::ProfilePlugin,
+            vmux_ecs::UiIpcPlugin,
+            vmux_ecs::agent::AgentRequestDispatchPlugin,
+            vmux_ecs::page::PagePlugin,
+        ))
+        .add_plugins((
+            vmux_setting::SettingsPlugin,
+            vmux_command::CommandPlugin,
+            vmux_layout::LayoutPlugin,
+            vmux_layout::LayoutRuntimePlugin,
+            vmux_space::SpacePlugin,
+            vmux_shortcut::ShortcutPlugin,
+            ServiceBridgePlugin {
+                prefer_daemon: self.prefer_daemon,
+            },
+            vmux_project::ProjectPlugin,
+            vmux_project::filesystem::FilesystemPlugin,
+            TerminalPlugin,
+            CommandTrackerPlugin,
+        ))
+        .add_message::<PageOpenRequest>()
+        .add_message::<TuiDetachRequest>()
+        .configure_sets(
+            Update,
+            (
+                CloseWatchSet.before(CloseStackSet),
+                CommandTrackSet.in_set(ReadCommandRequests),
+                ModalTrackSet.after(ReadCommandRequests),
                 (
-                    CloseWatchSet.before(CloseStackSet),
-                    CommandTrackSet.in_set(ReadCommandRequests),
-                    ModalTrackSet.after(ReadCommandRequests),
-                    (
-                        PageOpenSet::ResolveTarget,
-                        PageOpenSet::HandleKnownPages,
-                        PageOpenSet::Fallback,
-                        PageOpenSet::Respond,
-                    )
-                        .chain()
-                        .after(ReadCommandRequests),
-                ),
-            )
-            .add_systems(PreStartup, spawn_bootstrap)
-            .add_systems(
-                Startup,
-                (
-                    ensure_headless_permissions,
-                    (apply_config, seed_bootstrap_workspace, detect_appearance)
-                        .chain()
-                        .after(SettingsLoadSet)
-                        .after(LayoutStartupSet::Window)
-                        .after(LayoutStartupSet::Store)
-                        .before(LayoutStartupSet::DefaultTab),
-                ),
-            )
-            .add_observer(apply_login_shell)
-            .add_observer(accept_surface_emit)
-            .add_systems(PreUpdate, mark_ready)
-            .add_systems(
-                Update,
-                (
-                    mark_ready,
-                    bind_projects_root.before(vmux_project::StoreSet::Load),
-                    keep_confirm_disabled,
-                    resolve_page_opens.in_set(PageOpenSet::ResolveTarget),
-                    finish_page_opens.in_set(PageOpenSet::Respond),
-                    detach_terminals,
-                ),
-            );
+                    PageOpenSet::ResolveTarget,
+                    PageOpenSet::HandleKnownPages,
+                    PageOpenSet::Fallback,
+                    PageOpenSet::Respond,
+                )
+                    .chain()
+                    .after(ReadCommandRequests),
+            ),
+        )
+        .add_systems(PreStartup, spawn_bootstrap)
+        .add_systems(
+            Startup,
+            (
+                ensure_headless_permissions,
+                (apply_config, seed_bootstrap_workspace, detect_appearance)
+                    .chain()
+                    .after(SettingsLoadSet)
+                    .after(LayoutStartupSet::Window)
+                    .after(LayoutStartupSet::Store)
+                    .before(LayoutStartupSet::DefaultTab),
+            ),
+        )
+        .add_observer(apply_login_shell)
+        .add_observer(accept_surface_emit)
+        .add_systems(PreUpdate, mark_ready)
+        .add_systems(
+            Update,
+            (
+                mark_ready,
+                bind_projects_root.before(vmux_project::StoreSet::Load),
+                keep_confirm_disabled,
+                resolve_page_opens.in_set(PageOpenSet::ResolveTarget),
+                finish_page_opens.in_set(PageOpenSet::Respond),
+                detach_terminals,
+            ),
+        );
     }
 }
 
-fn spawn_bootstrap(boot: Res<BootConfig>, mut commands: Commands) {
+fn spawn_bootstrap(boots: Query<&BootConfig>, mut commands: Commands) {
+    let Ok(boot) = boots.single() else {
+        return;
+    };
     let (paths, projects_root) = if boot.isolated_config {
         let paths = ProfilePaths::isolated_at(boot.profile.clone(), boot.store_root.clone());
         (paths, boot.store_root.join("projects"))
@@ -216,9 +225,12 @@ fn keep_confirm_disabled(mut terminal: ResMut<TerminalSettings>) {
 
 fn apply_login_shell(
     trigger: On<Add<TerminalLaunch>>,
-    config: Res<BootConfig>,
+    configs: Query<&BootConfig>,
     mut launches: Query<&mut TerminalLaunch>,
 ) {
+    let Ok(config) = configs.single() else {
+        return;
+    };
     let Some(shell) = config.shell_override.as_deref() else {
         return;
     };
@@ -299,12 +311,15 @@ fn finish_page_opens(done: Query<Entity, FinishedPageOpens>, mut commands: Comma
 }
 
 fn apply_config(
-    mut config: ResMut<BootConfig>,
+    mut configs: Query<&mut BootConfig>,
     mut space_config: ResMut<SpaceConfig>,
     mut terminal_settings: ResMut<TerminalSettings>,
     mut layout_settings: ResMut<LayoutSettings>,
     mut startup_url: ResMut<GlobalStartupUrl>,
 ) {
+    let Ok(mut config) = configs.single_mut() else {
+        return;
+    };
     if config.isolated_config {
         if let Some(layout) = &config.layout {
             *layout_settings = layout.clone();
@@ -326,12 +341,15 @@ fn apply_config(
 }
 
 fn seed_bootstrap_workspace(
-    config: Res<BootConfig>,
+    configs: Query<&BootConfig>,
     mut space_config: ResMut<SpaceConfig>,
     restores: Query<&WorkspaceRestore>,
     mut bootstrap_spaces: Query<(&SpaceId, &mut EffectiveStartupDir), With<Space>>,
     mut commands: Commands,
 ) {
+    let Ok(config) = configs.single() else {
+        return;
+    };
     let store_restored = restores.iter().any(|restore| restore.store_present);
     let has_named_spaces = space_config.spaces.values().any(|overrides| {
         overrides

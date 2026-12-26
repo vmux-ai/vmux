@@ -18,7 +18,7 @@ pub enum TuiInputSet {
 #[vmux_ecs::system_set]
 pub struct TuiExitSet;
 
-#[derive(Resource, Clone, Copy, Debug, Default)]
+#[derive(Component, Clone, Copy, Debug, Default)]
 pub struct TuiConfig {
     pub headless_size: Option<(u16, u16)>,
     pub options: TerminalOptions,
@@ -34,7 +34,7 @@ pub struct TuiViewport {
     pub color_profile: ColorProfile,
 }
 
-#[derive(Resource, Default)]
+#[derive(Component, Default)]
 pub struct TuiAnimationActive(pub bool);
 
 pub struct TerminalSurfacePlugin;
@@ -43,10 +43,25 @@ pub type TuiTerminalPlugin = TerminalSurfacePlugin;
 
 impl Plugin for TerminalSurfacePlugin {
     fn build(&self, app: &mut App) {
-        app.init_resource::<TuiConfig>()
-            .init_resource::<TuiPalette>()
-            .init_resource::<TuiAnimationActive>()
-            .add_message::<TuiTerminalInput>()
+        let world = app.world_mut();
+        if world.query::<&TuiConfig>().iter(world).next().is_none() {
+            world.spawn((Name::new("TuiConfig"), TuiConfig::default()));
+        }
+        if world.query::<&TuiPalette>().iter(world).next().is_none() {
+            world.spawn((Name::new("TuiPalette"), TuiPalette::default()));
+        }
+        if world
+            .query::<&TuiAnimationActive>()
+            .iter(world)
+            .next()
+            .is_none()
+        {
+            world.spawn((
+                Name::new("TuiAnimationActive"),
+                TuiAnimationActive::default(),
+            ));
+        }
+        app.add_message::<TuiTerminalInput>()
             .configure_sets(PreUpdate, (TuiInputSet::Drain, TuiInputSet::Route).chain())
             .add_systems(First, ensure_session)
             .add_systems(PreUpdate, drain.in_set(TuiInputSet::Drain))
@@ -62,14 +77,16 @@ impl Plugin for TerminalSurfacePlugin {
 
 fn ensure_session(
     sessions: Query<(), With<TuiSession>>,
-    config: Res<TuiConfig>,
-    palette: Res<TuiPalette>,
+    configs: Query<&TuiConfig>,
+    palettes: Query<&TuiPalette>,
     driver: Option<NonSend<TerminalDriver>>,
     mut commands: Commands,
 ) {
     if !sessions.is_empty() {
         return;
     }
+    let config = configs.iter().next().copied().unwrap_or_default();
+    let palette = palettes.iter().next().copied().unwrap_or_default();
     let (cols, rows) = driver
         .as_ref()
         .map(|driver| driver.initial_size)
@@ -94,7 +111,7 @@ fn ensure_session(
         },
         CellGrid::new(cols, rows),
         TuiHitMap::default(),
-        TuiThemeRef::from(*palette),
+        TuiThemeRef::from(palette),
     ));
 }
 

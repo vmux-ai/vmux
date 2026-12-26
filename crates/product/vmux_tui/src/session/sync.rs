@@ -64,10 +64,10 @@ impl Plugin for TuiSessionSyncPlugin {
 }
 
 #[derive(SystemParam)]
-struct TuiLeaderWriters<'w> {
-    boot: Res<'w, BootConfig>,
+struct TuiLeaderWriters<'w, 's> {
+    boot: Query<'w, 's, &'static BootConfig>,
     layout_settings: ResMut<'w, LayoutSettings>,
-    prompt_history: Res<'w, CommandPromptHistory>,
+    prompt_history: Query<'w, 's, &'static CommandPromptHistory>,
     command_invocations: MessageWriter<'w, CommandInvocation>,
     service_requests: MessageWriter<'w, ServiceRequest>,
 }
@@ -91,7 +91,11 @@ fn resolve_pending_key(
     let bare = !state.decoded.ctrl && !state.decoded.alt && !state.decoded.super_key;
     let cancelled_with_escape =
         state.was_pending && !now_pending && bare && state.decoded.key == KeyCode::Escape;
-    if writers.tracker.dispatched || now_pending || cancelled_with_escape {
+    let dispatched = writers
+        .tracker
+        .single()
+        .is_ok_and(|tracker| tracker.dispatched);
+    if dispatched || now_pending || cancelled_with_escape {
         display.full_clear = true;
     } else if state.was_pending && !state.was_repeating && bare {
         if let [byte] = state.decoded.pty_bytes(&state.slice).as_slice() {
@@ -119,8 +123,10 @@ fn apply_leader_key(
             b'd' => display.exit = Some(Ok(())),
             b',' => modals.open_settings(&mut display),
             b'e' => {
-                let dir = projection.active_project_dir(&actions.boot.cwd);
-                modals.open_navigator(dir, NavigatorMode::Explore, &mut display);
+                if let Ok(boot) = actions.boot.single() {
+                    let dir = projection.active_project_dir(&boot.cwd);
+                    modals.open_navigator(dir, NavigatorMode::Explore, &mut display);
+                }
             }
             b'b' => {
                 actions
@@ -149,7 +155,12 @@ fn apply_leader_key(
             }
             b':' => {
                 buffer_picker.close_all();
-                modals.open_command_prompt(&actions.prompt_history.entries, &mut display);
+                let history = actions
+                    .prompt_history
+                    .single()
+                    .map(|history| history.entries.as_slice())
+                    .unwrap_or(&[]);
+                modals.open_command_prompt(history, &mut display);
             }
             b'[' => {
                 if let Some((terminal, pid)) = projection.focused_terminal() {
@@ -239,12 +250,15 @@ fn check_unavailable(
 }
 
 fn apply_tracker_requests(
-    mut tracker: ResMut<CommandTracker>,
+    mut trackers: Query<&mut CommandTracker>,
     mut windows: Query<&mut TuiDisplay, With<PrimaryWindow>>,
     projection: LayoutProjection,
     mut modals: TuiModals,
     mut power_spawner: PowerModalSpawner,
 ) {
+    let Ok(mut tracker) = trackers.single_mut() else {
+        return;
+    };
     let Ok(mut display) = windows.single_mut() else {
         return;
     };

@@ -19,14 +19,14 @@ mod profile;
 #[cfg(test)]
 mod tests;
 
-#[derive(Resource, Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[derive(Component, Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct TtySessionLaunchOptions {
     pub login_session_flag: bool,
     pub no_mouse_flag: bool,
     pub ascii_box_flag: bool,
 }
 
-#[derive(Resource, Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[derive(Component, Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct TtySignalState {
     pub terminated: bool,
     pub signal_code: Option<i32>,
@@ -47,16 +47,32 @@ pub struct TtySessionPlugin {
 
 impl Plugin for TtySessionPlugin {
     fn build(&self, app: &mut App) {
-        app.insert_resource(TtySessionLaunchOptions {
+        let launch_options = TtySessionLaunchOptions {
             login_session_flag: self.login_session_flag,
             no_mouse_flag: self.no_mouse_flag,
             ascii_box_flag: self.ascii_box_flag,
-        })
-        .init_resource::<TtySignalState>()
-        .add_message::<TtyTerminationSignal>()
-        .add_systems(PreStartup, detect)
-        .add_systems(PreUpdate, poll_signals)
-        .add_systems(Update, sync_login_spec);
+        };
+        let world = app.world_mut();
+        if let Ok(mut existing) = world
+            .query::<&mut TtySessionLaunchOptions>()
+            .single_mut(world)
+        {
+            *existing = launch_options;
+        } else {
+            world.spawn((Name::new("TtySessionLaunchOptions"), launch_options));
+        }
+        if world
+            .query::<&TtySignalState>()
+            .iter(world)
+            .next()
+            .is_none()
+        {
+            world.spawn((Name::new("TtySignalState"), TtySignalState::default()));
+        }
+        app.add_message::<TtyTerminationSignal>()
+            .add_systems(PreStartup, detect)
+            .add_systems(PreUpdate, poll_signals)
+            .add_systems(Update, sync_login_spec);
         if let Some(env_override) = &self.environment {
             app.insert_resource(env_override.clone());
         }
@@ -64,15 +80,16 @@ impl Plugin for TtySessionPlugin {
 }
 
 fn detect(
-    launch: Res<TtySessionLaunchOptions>,
+    launches: Query<&TtySessionLaunchOptions>,
     tui_env: Option<Res<TuiEnvConfig>>,
     existing_env: Option<Res<TtyEnvironment>>,
-    existing_profile: Option<Res<TtySessionProfile>>,
+    existing_profiles: Query<&TtySessionProfile>,
     mut commands: Commands,
 ) {
-    if existing_profile.is_some() {
+    if !existing_profiles.is_empty() {
         return;
     }
+    let launch = launches.iter().next().copied().unwrap_or_default();
     let env_snapshot = if let Some(existing) = existing_env {
         let mut merged = existing.clone();
         merged.login_session_flag |= launch.login_session_flag;
@@ -102,24 +119,30 @@ fn detect(
         captured
     };
     let profile = TtySessionProfile::from(&env_snapshot);
-    commands.insert_resource(profile);
+    commands.spawn((Name::new("TtySessionProfile"), profile));
 }
 
 fn poll_signals(
-    mut signal_state: ResMut<TtySignalState>,
+    mut signal_states: Query<&mut TtySignalState>,
     mut signals: MessageWriter<TtyTerminationSignal>,
     mut exits: MessageWriter<AppExit>,
 ) {
     if let Some(code) = Host::take_termination_signal() {
-        signal_state.terminated = true;
-        signal_state.signal_code = Some(code);
+        if let Ok(mut signal_state) = signal_states.single_mut() {
+            signal_state.terminated = true;
+            signal_state.signal_code = Some(code);
+        }
         signals.write(TtyTerminationSignal { code });
         exits.write(AppExit::Success);
     }
 }
 
-fn sync_login_spec(spec: Option<Res<LoginSessionSpec>>, mut commands: Commands) {
-    let Some(spec) = spec else {
+fn sync_login_spec(
+    specs: Query<Ref<LoginSessionSpec>>,
+    mut statuses: Query<&mut LoginSessionStatus>,
+    mut commands: Commands,
+) {
+    let Some(spec) = specs.iter().next() else {
         return;
     };
     if !spec.is_changed() {
@@ -132,5 +155,12 @@ fn sync_login_spec(spec: Option<Res<LoginSessionSpec>>, mut commands: Commands) 
         },
         Err(error) => Err(error),
     };
-    commands.insert_resource(LoginSessionStatus { result });
+    if let Ok(mut status) = statuses.single_mut() {
+        status.result = result;
+    } else {
+        commands.spawn((
+            Name::new("LoginSessionStatus"),
+            LoginSessionStatus { result },
+        ));
+    }
 }

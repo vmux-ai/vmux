@@ -1,4 +1,4 @@
-use bevy_ecs::prelude::Resource;
+use bevy_ecs::prelude::{Component, Resource};
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum TtySessionMode {
@@ -41,7 +41,7 @@ pub struct TtyEnvironment {
     pub ascii_box_flag: bool,
 }
 
-#[derive(Resource, Clone, Debug, PartialEq, Eq)]
+#[derive(Component, Clone, Debug, PartialEq, Eq)]
 pub struct TtySessionProfile {
     pub mode: TtySessionMode,
     pub color_profile: TerminalColorProfile,

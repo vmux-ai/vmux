@@ -14,7 +14,7 @@ pub enum TuiFrameSet {
     Flush,
 }
 
-#[derive(Resource, Clone, Debug)]
+#[derive(Component, Clone, Debug)]
 pub struct TuiHostConfig {
     pub title: String,
     pub cols: u16,
@@ -115,8 +115,10 @@ impl TuiHostPlugin {
 
     fn run_app(mut app: App) -> AppExit {
         let config = app
-            .world()
-            .get_resource::<TuiHostConfig>()
+            .world_mut()
+            .query::<&TuiHostConfig>()
+            .iter(app.world())
+            .next()
             .cloned()
             .unwrap_or_default();
         app.finish();
@@ -128,15 +130,17 @@ impl TuiHostPlugin {
         }
         app.update();
         let profile = app
-            .world()
-            .get_resource::<TtySessionProfile>()
+            .world_mut()
+            .query::<&TtySessionProfile>()
+            .iter(app.world())
+            .next()
             .cloned()
             .unwrap_or_default();
         let modes = TtyTerminalModes::from((&profile, config.mouse_motion));
         let Ok(driver) = TerminalDriver::try_from(modes) else {
             return AppExit::error();
         };
-        app.insert_resource(driver);
+        app.world_mut().spawn((Name::new("TerminalDriver"), driver));
         loop {
             app.update();
             if let Some(exit) = app.should_exit() {
@@ -149,8 +153,13 @@ impl TuiHostPlugin {
 
 impl Plugin for TuiHostPlugin {
     fn build(&self, app: &mut App) {
+        let world = app.world_mut();
+        if let Ok(mut existing) = world.query::<&mut TuiHostConfig>().single_mut(world) {
+            *existing = self.config.clone();
+        } else {
+            world.spawn((Name::new("TuiHostConfig"), self.config.clone()));
+        }
         app.add_plugins(TtySessionPlugin::default())
-            .insert_resource(self.config.clone())
             .add_message::<TuiKeyEvent>()
             .add_message::<TuiMouseEvent>()
             .add_message::<TuiResizeEvent>()
@@ -343,7 +352,7 @@ pub struct TuiFrame {
     pub clear: bool,
 }
 
-fn spawn_screen(config: Res<TuiHostConfig>, mut commands: Commands) {
+fn spawn_screen(config: Single<&TuiHostConfig>, mut commands: Commands) {
     commands.spawn((
         Name::new(config.title.clone()),
         TuiScreen {
@@ -358,15 +367,15 @@ fn spawn_screen(config: Res<TuiHostConfig>, mut commands: Commands) {
 }
 
 fn poll_input(
-    mut driver: Option<ResMut<TerminalDriver>>,
-    config: Res<TuiHostConfig>,
+    mut drivers: Query<&mut TerminalDriver>,
+    config: Single<&TuiHostConfig>,
     mut screens: Query<&mut TuiScreen>,
     mut keys: MessageWriter<TuiKeyEvent>,
     mut mice: MessageWriter<TuiMouseEvent>,
     mut resizes: MessageWriter<TuiResizeEvent>,
     mut exits: MessageWriter<AppExit>,
 ) {
-    let Some(driver) = driver.as_mut() else {
+    let Ok(mut driver) = drivers.single_mut() else {
         return;
     };
     let Ok(mut screen) = screens.single_mut() else {
@@ -421,16 +430,17 @@ fn poll_input(
 }
 
 fn flush_frame(
-    driver: Option<Res<TerminalDriver>>,
-    profile: Option<Res<TtySessionProfile>>,
+    drivers: Query<&TerminalDriver>,
+    profiles: Query<&TtySessionProfile>,
     mut screens: Query<(&mut TuiScreen, &mut TuiFrame)>,
 ) {
-    let Some(_driver) = driver else {
+    if drivers.is_empty() {
         return;
-    };
+    }
+    let profile = profiles.iter().next();
     for (mut screen, mut frame) in &mut screens {
         if frame.dirty {
-            if let Some(profile) = profile.as_deref() {
+            if let Some(profile) = profile {
                 let degraded = DegradedFrame::from((frame.content.as_str(), profile));
                 Host::write_frame(screen.full_clear || frame.clear, &degraded.0);
             } else {

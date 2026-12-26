@@ -63,9 +63,27 @@ impl Plugin for TuiSessionPlugin {
             self.explicit_theme,
             self.color,
         );
+        let world = app.world_mut();
+        if world
+            .query::<&CommandPromptHistory>()
+            .iter(world)
+            .next()
+            .is_none()
+        {
+            world.spawn((
+                Name::new("CommandPromptHistory"),
+                CommandPromptHistory::default(),
+            ));
+        }
+        if world
+            .query::<&TuiPasteBuffers>()
+            .iter(world)
+            .next()
+            .is_none()
+        {
+            world.spawn((Name::new("TuiPasteBuffers"), TuiPasteBuffers::default()));
+        }
         app.add_plugins((TuiRenderPlugin, TuiSessionInputPlugin, TuiSessionSyncPlugin))
-            .init_resource::<CommandPromptHistory>()
-            .init_resource::<TuiPasteBuffers>()
             .add_message::<PaneWeightResize>()
             .configure_sets(
                 PreUpdate,
@@ -125,7 +143,7 @@ impl Plugin for TuiSessionPlugin {
 fn init_display(
     layout: Res<LayoutSettings>,
     terminal: Res<TerminalSettings>,
-    profile: Option<Res<TtySessionProfile>>,
+    profiles: Query<&TtySessionProfile>,
     schemes: Query<&ResolvedColorScheme>,
     mut windows: Query<&mut TuiDisplay, With<PrimaryWindow>>,
 ) {
@@ -133,8 +151,9 @@ fn init_display(
         .iter()
         .next()
         .is_some_and(|scheme| scheme.0 == ResolvedScheme::Light);
-    let monochrome = profile
-        .as_deref()
+    let monochrome = profiles
+        .iter()
+        .next()
         .is_some_and(|session| session.color_profile == TerminalColorProfile::Monochrome);
     for mut display in &mut windows {
         display.focus_follows_mouse = layout.pane.focus_follows_mouse;
@@ -150,10 +169,10 @@ fn init_display(
 }
 
 fn sync_terminal_size(
-    driver: Option<Res<TerminalDriver>>,
+    drivers: Query<&TerminalDriver>,
     mut windows: Query<(&mut Window, &mut TuiDisplay), With<PrimaryWindow>>,
 ) {
-    if driver.is_none() {
+    if drivers.is_empty() {
         return;
     }
     let (new_cols, new_rows) = Host::terminal_size();
@@ -170,10 +189,10 @@ fn sync_terminal_size(
 }
 
 fn poll_terminal(
-    mut driver: Option<ResMut<TerminalDriver>>,
+    mut drivers: Query<&mut TerminalDriver>,
     mut windows: Query<(&mut TuiDisplay, &mut TuiInputQueue, &TuiPendingKey), With<PrimaryWindow>>,
 ) {
-    let Some(driver) = driver.as_mut() else {
+    let Ok(mut driver) = drivers.single_mut() else {
         return;
     };
     let Ok((mut display, mut queue, pending)) = windows.single_mut() else {

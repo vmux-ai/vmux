@@ -284,7 +284,7 @@ fn reconcile(
     pages: Query<Entity, With<TuiPage>>,
     mut store: NonSendMut<TuiDomStore>,
     mut sync: DomEntitySync,
-    mut animation: ResMut<TuiAnimationActive>,
+    mut animations: Query<&mut TuiAnimationActive>,
     wake: Option<Res<JobWake>>,
 ) {
     let Some((session, grid)) = sessions.iter().next() else {
@@ -321,7 +321,9 @@ fn reconcile(
         }
         sync.sync_dom_entities(page, session, dom.tree(), viewport_cols);
     }
-    animation.0 = has_animation;
+    if let Ok(mut animation) = animations.single_mut() {
+        animation.0 = has_animation;
+    }
 }
 
 fn apply_effects(

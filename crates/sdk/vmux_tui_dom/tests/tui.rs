@@ -281,7 +281,13 @@ fn text_input_paste_virtual_list_cjk_truncation_modal_trap_and_matrix_rain() {
     app.update();
     app.update();
 
-    assert!(app.world().resource::<TuiAnimationActive>().0);
+    assert!(
+        app.world_mut()
+            .query::<&TuiAnimationActive>()
+            .single(app.world())
+            .unwrap()
+            .0
+    );
     let initial = render_text(&mut app);
     assert!(initial.contains("日本語 …"), "cjk truncation:\n{initial}");
     assert!(initial.contains("hi"), "text input:\n{initial}");
@@ -896,8 +902,15 @@ fn tui_dom_renders_without_app_theme_storage() {
     assert_eq!(cell.style.fg, Color::from(palette.primary));
     assert_eq!(cell.style.bg, Color::from(palette.surface));
 
-    let ansi =
-        String::from_utf8(app.world().resource::<EncodedAnsiFrame>().0.clone()).expect("utf8 ansi");
+    let ansi = String::from_utf8(
+        app.world_mut()
+            .query::<&EncodedAnsiFrame>()
+            .single(app.world())
+            .expect("encoded ansi frame")
+            .0
+            .clone(),
+    )
+    .expect("utf8 ansi");
     let expected_fg = format!(
         "38;2;{};{};{}",
         palette.primary.0, palette.primary.1, palette.primary.2

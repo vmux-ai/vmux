@@ -10,14 +10,24 @@ use crate::style::{CellModifiers, CellStyle, Color, ColorProfile};
 use crate::terminal::TerminalDriver;
 use crate::terminal_plugin::{TuiSession, TuiViewport};
 
-#[derive(Resource, Clone, Debug, Default, PartialEq, Eq)]
+#[derive(Component, Clone, Debug, Default, PartialEq, Eq)]
 pub struct EncodedAnsiFrame(pub Vec<u8>);
 
 pub struct AnsiRenderPlugin;
 
 impl Plugin for AnsiRenderPlugin {
     fn build(&self, app: &mut App) {
-        app.init_resource::<EncodedAnsiFrame>().add_systems(
+        if app
+            .world_mut()
+            .query::<&EncodedAnsiFrame>()
+            .iter(app.world())
+            .next()
+            .is_none()
+        {
+            app.world_mut()
+                .spawn((Name::new("EncodedAnsiFrame"), EncodedAnsiFrame::default()));
+        }
+        app.add_systems(
             PostUpdate,
             (encode_frame, flush_terminal)
                 .chain()
@@ -29,8 +39,11 @@ impl Plugin for AnsiRenderPlugin {
 fn encode_frame(
     driver: Option<NonSend<TerminalDriver>>,
     sessions: Query<(&CellGrid, &TuiViewport), With<TuiSession>>,
-    mut encoded: ResMut<EncodedAnsiFrame>,
+    mut encoded: Query<&mut EncodedAnsiFrame>,
 ) {
+    let Ok(mut encoded) = encoded.single_mut() else {
+        return;
+    };
     let Some((grid, viewport)) = sessions.iter().next() else {
         encoded.0.clear();
         return;
@@ -43,13 +56,16 @@ fn encode_frame(
 
 fn flush_terminal(
     driver: Option<NonSend<TerminalDriver>>,
-    encoded: Res<EncodedAnsiFrame>,
+    encoded: Query<&EncodedAnsiFrame>,
     mut grids: Query<&mut CellGrid, With<TuiSession>>,
     mut exits: MessageWriter<AppExit>,
 ) {
     if driver.is_none() {
         return;
     }
+    let Ok(encoded) = encoded.single() else {
+        return;
+    };
     let Some(mut grid) = grids.iter_mut().next() else {
         return;
     };

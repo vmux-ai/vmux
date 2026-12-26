@@ -220,7 +220,7 @@ impl From<&vmux_ui::theme::ThemeUiState> for Palette {
 }
 
 #[cfg(feature = "dom")]
-#[derive(bevy_ecs::prelude::Resource, Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[derive(bevy_ecs::prelude::Component, Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct TuiPalette(pub Palette);
 
 #[cfg(feature = "dom")]

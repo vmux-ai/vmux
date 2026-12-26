@@ -28,8 +28,17 @@ struct TuiWindowTick;
 
 impl Plugin for TuiWindowPlugin {
     fn build(&self, app: &mut App) {
-        app.init_resource::<TuiGlyphAtlas>()
-            .init_non_send::<TuiWindowSessions>()
+        if app
+            .world_mut()
+            .query::<&TuiGlyphAtlas>()
+            .iter(app.world())
+            .next()
+            .is_none()
+        {
+            app.world_mut()
+                .spawn((Name::new("TuiGlyphAtlas"), TuiGlyphAtlas::default()));
+        }
+        app.init_non_send::<TuiWindowSessions>()
             .add_message::<OpenTuiWindowRequest>()
             .add_plugins((
                 AgentRequestRoutePlugin::<AgentTuiWindowOpen>::default(),
@@ -80,18 +89,21 @@ fn open_from_agent(
 
 fn open_windows(
     mut requests: MessageReader<OpenTuiWindowRequest>,
-    atlas: Res<TuiGlyphAtlas>,
+    atlases: Query<&TuiGlyphAtlas>,
     mut sessions: NonSendMut<TuiWindowSessions>,
     clock: Res<Clock>,
     mut commands: Commands,
 ) {
+    let Ok(atlas) = atlases.single() else {
+        return;
+    };
     for request in requests.read() {
         let width_logical = 1120u32;
         let height_logical = 720u32;
         let scale = 2.0f32;
         let phys_w = (width_logical as f32 * scale) as u32;
         let phys_h = (height_logical as f32 * scale) as u32;
-        let metrics = TuiCellMetrics::for_scale(&atlas, scale);
+        let metrics = TuiCellMetrics::for_scale(atlas, scale);
         let TuiGridDims(cols, rows) = TuiGridDims::from((&metrics, phys_w, phys_h));
         let cwd = request
             .cwd
@@ -137,6 +149,9 @@ fn tick(
     clock: Res<Clock>,
     mut commands: Commands,
 ) {
+    let Ok(mut atlas) = renderer.atlas.single_mut() else {
+        return;
+    };
     let mut exiting = Vec::new();
     for (window_entity, window, mut metrics, mut framebuffer) in &mut renderer.windows {
         let Some(host) = sessions.hosts.get_mut(&window_entity) else {
@@ -147,7 +162,7 @@ fn tick(
         let phys_h = window.resolution.physical_height().max(1);
         let target_px = (BASE_FONT_PT * scale.clamp(1.0, 4.0)).round();
         if (metrics.font_size_px - target_px).abs() >= 0.25 {
-            *metrics = TuiCellMetrics::for_scale(&renderer.atlas, scale);
+            *metrics = TuiCellMetrics::for_scale(&atlas, scale);
         }
         let TuiGridDims(cols, rows) = TuiGridDims::from((&*metrics, phys_w, phys_h));
         TuiWindowHostMut(host).resize(cols, rows);
@@ -156,7 +171,7 @@ fn tick(
         if changed || resized || framebuffer.needs_present {
             let bg = TuiWindowHostMut(host).background();
             TuiGridRenderer::render(
-                &mut renderer.atlas,
+                &mut atlas,
                 &metrics,
                 host.grid(),
                 phys_w as usize,

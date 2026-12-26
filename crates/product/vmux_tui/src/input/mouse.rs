@@ -39,7 +39,7 @@ struct MouseWindow {
 
 #[derive(SystemParam)]
 struct TuiMouseRouter<'w, 's> {
-    boot: Res<'w, BootConfig>,
+    boot: Query<'w, 's, &'static BootConfig>,
     layout_settings: Res<'w, LayoutSettings>,
     projection: LayoutProjection<'w, 's>,
     modals: TuiModals<'w, 's>,
@@ -194,15 +194,17 @@ impl TuiMouseRouter<'_, '_> {
     }
 
     fn primary_click(&mut self, mouse: &MouseEvent, win: &mut MouseWindowItem<'_, '_>) {
-        if self.modals.handle_primary_click(
-            mouse,
-            &mut win.display,
-            win.hits,
-            (&mut win.sidebar_drag, &mut win.pane_drag),
-            &self.boot,
-            &self.projection,
-            &mut self.select_requests,
-        ) {
+        if let Ok(boot) = self.boot.single()
+            && self.modals.handle_primary_click(
+                mouse,
+                &mut win.display,
+                win.hits,
+                (&mut win.sidebar_drag, &mut win.pane_drag),
+                boot,
+                &self.projection,
+                &mut self.select_requests,
+            )
+        {
             return;
         }
         if let Some((_, pane)) = self.modals.pane_at(mouse.col, mouse.row)
@@ -241,7 +243,7 @@ impl TuiMouseRouter<'_, '_> {
 
 fn dispatch_events(
     mut windows: Query<MouseWindow, With<PrimaryWindow>>,
-    mut driver: Option<ResMut<TerminalDriver>>,
+    mut drivers: Query<&mut TerminalDriver>,
     mut router: TuiMouseRouter,
 ) {
     let Ok(mut win) = windows.single_mut() else {
@@ -260,7 +262,7 @@ fn dispatch_events(
         let incomplete = !flush
             && (CsiInput(rest).is_incomplete_escape() || RawKeyInput(rest).is_incomplete_utf8());
         if incomplete {
-            if let Some(driver) = driver.as_mut() {
+            if let Ok(mut driver) = drivers.single_mut() {
                 driver.pending_input.extend_from_slice(rest);
             }
             return;
@@ -269,24 +271,27 @@ fn dispatch_events(
             break;
         };
         idx += mouse.consumed;
-        if router.modals.handle_modal_mouse(
-            &mouse,
-            &mut win.display,
-            win.hits,
-            (&mut win.sidebar_drag, &mut win.pane_drag),
-            &router.boot,
-            &router.projection,
-            &mut router.service_requests,
-        ) {
+        if let Ok(boot) = router.boot.single()
+            && router.modals.handle_modal_mouse(
+                &mouse,
+                &mut win.display,
+                win.hits,
+                (&mut win.sidebar_drag, &mut win.pane_drag),
+                boot,
+                &router.projection,
+                &mut router.service_requests,
+            )
+        {
             continue;
         }
         if (win.sidebar_drag.active.is_some() || !win.pane_drag.targets.is_empty())
+            && let Ok(boot) = router.boot.single()
             && router.modals.handle_active_drag(
                 &mouse,
                 &mut win.display,
                 &mut win.sidebar_drag,
                 &mut win.pane_drag,
-                &router.boot,
+                boot,
                 &router.projection,
                 &mut router.pane_resizes,
             )

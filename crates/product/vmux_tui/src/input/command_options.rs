@@ -1,5 +1,5 @@
 use bevy::ecs::system::SystemParam;
-use bevy::prelude::{Entity, MessageWriter, Query, ResMut};
+use bevy::prelude::{Entity, MessageWriter, Query, Single};
 use serde_json::{Value, json};
 use vmux_command::{CommandDefinition, CommandInvocation, Keymap};
 
@@ -11,7 +11,7 @@ use super::command_parse::PromptPathResolver;
 
 #[derive(SystemParam)]
 pub(crate) struct PromptOptionsExec<'w, 's> {
-    pub(crate) buffers: ResMut<'w, TuiPasteBuffers>,
+    pub(crate) buffers: Single<'w, 's, &'static mut TuiPasteBuffers>,
     pub(crate) definitions: Query<'w, 's, &'static CommandDefinition>,
     pub(crate) keymaps: Query<'w, 's, &'static Keymap>,
 }

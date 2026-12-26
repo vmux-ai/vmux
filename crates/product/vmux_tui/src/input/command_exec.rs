@@ -1,7 +1,7 @@
 use std::path::PathBuf;
 
 use bevy::ecs::system::SystemParam;
-use bevy::prelude::{Entity, Has, MessageWriter, Query, Res, ResMut, With};
+use bevy::prelude::{Entity, Has, MessageWriter, Query, Res, ResMut, Single, With};
 use serde_json::Value;
 use vmux_api::protocol::{ClientMessage, ProcessId};
 use vmux_api::space::{ProjectActivateRequest, ProjectForgetRequest};
@@ -129,7 +129,7 @@ impl PromptTerminalRouter<'_, '_> {
 
 #[derive(SystemParam)]
 pub(crate) struct PromptExecContext<'w, 's> {
-    pub(crate) history: ResMut<'w, CommandPromptHistory>,
+    pub(crate) history: Single<'w, 's, &'static mut CommandPromptHistory>,
     pub(crate) options: PromptOptionsExec<'w, 's>,
     pub(crate) router: PromptTerminalRouter<'w, 's>,
     pub(crate) layout_settings: Res<'w, LayoutSettings>,

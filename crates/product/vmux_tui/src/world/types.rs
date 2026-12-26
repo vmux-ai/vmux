@@ -194,7 +194,7 @@ impl DesktopConfig {
     }
 }
 
-#[derive(Resource, Clone)]
+#[derive(Component, Clone)]
 pub(crate) struct BootConfig {
     pub layout: Option<LayoutSettings>,
     pub terminal: Option<TerminalSettings>,
@@ -209,7 +209,7 @@ pub(crate) struct BootConfig {
     pub profile: Profile,
 }
 
-#[derive(Resource, Default)]
+#[derive(Component, Default)]
 pub(crate) struct CommandTracker {
     pub dispatched: bool,
     pub space_picker_requested: bool,
