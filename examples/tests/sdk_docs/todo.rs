@@ -1,6 +1,5 @@
-use bevy_ecs::prelude::*;
 use dioxus::prelude::*;
-use vmux_sdk::ecs::{CreatedAt, Order, UiIpcSet};
+use vmux_sdk::ecs::{CreatedAt, Order};
 use vmux_sdk::prelude::*;
 
 #[derive(Component)]
@@ -31,7 +30,12 @@ impl Plugin for TodoPlugin {
     fn build(&self, app: &mut App) {
         app.add_plugins(UiPlugin::<TodoUiState, AddTodo>::default())
             .add_observer(on_add)
-            .add_systems(Update, project_state.after(UiIpcSet::Dispatch));
+            .add_systems(
+                PostUpdate,
+                project_state
+                    .in_set(FrameSet::Project)
+                    .before(UiStateFlushSet),
+            );
     }
 }
 

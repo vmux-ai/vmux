@@ -313,7 +313,7 @@ pub(super) fn ExplorerPromptDialog(current: ExplorerPromptState) -> Element {
                 on_confirm: move |_| {
                     let _ = send(&ExplorerPromptSubmitRequest);
                 },
-                on_dismiss: move |_| {
+                on_cancel: move |_| {
                     let _ = send(&ExplorerPromptDismissRequest);
                 },
             }

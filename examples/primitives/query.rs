@@ -1,19 +1,16 @@
-use bevy_ecs::prelude::*;
-use dioxus::prelude::component;
-use dioxus::prelude::*;
+use dioxus::prelude::{component, *};
 use vmux_sdk::prelude::*;
 
 fn main() {
-    let mut config = DesktopConfig::new("ECS Primitive: vmux_query")
+    let mut window = WindowPlugins::new("ECS Primitive: vmux_query", &QUERY_PAGE)
         .size(760, 520)
-        .page(&QUERY_PAGE)
         .stylesheet(vmux_examples::STYLESHEET);
     if std::env::var_os("VMUX_EXAMPLE_HEADLESS").is_some() {
-        config = config.headless();
+        window = window.headless();
     }
     App::new()
         .add_plugins((
-            DefaultPlugins.set(DesktopPlugin::new(config)),
+            window,
             QueryPlugin::for_query(CrateInfoQuery, |key: String| {
                 Ok::<_, String>(format!("{key} — MIT OR Apache-2.0 (loaded via vmux_query)"))
             })
@@ -25,11 +22,7 @@ fn main() {
 
 static QUERY_PAGE: Page = Page::pane("app://primitive-query/", QueryDemoView)
     .titled("vmux_query SWR Cache")
-    .with_permissions(&[
-        QueryDemoUiState::PERMISSION,
-        QuerySelectKeyEvent::PERMISSION,
-        QueryRefreshEvent::PERMISSION,
-    ]);
+    .with_contract::<QueryDemoUiState, (QuerySelectKeyEvent, QueryRefreshEvent)>();
 
 struct CrateInfoQuery;
 
@@ -44,7 +37,12 @@ impl Plugin for QueryExamplePlugin {
             .add_systems(Startup, seed_subscription)
             .add_observer(on_select_key)
             .add_observer(on_refresh)
-            .add_systems(Update, publish_state.after(QuerySet::Collect));
+            .add_systems(
+                PostUpdate,
+                publish_state
+                    .in_set(FrameSet::Project)
+                    .before(UiStateFlushSet),
+            );
     }
 }
 
@@ -75,21 +73,16 @@ fn on_refresh(
 
 fn publish_state(
     subs: Query<&QuerySubscription<CrateInfoQuery, String>>,
-    entries: Query<(
-        &QueryKey<CrateInfoQuery, String>,
-        &QueryPhase,
-        &QuerySnapshot<CrateInfoQuery, String>,
-    )>,
+    client: QueryClient<CrateInfoQuery, String, String>,
     pages: Query<Entity, With<HostedPage>>,
     mut writer: UiStateWriter<QueryDemoUiState>,
 ) {
     let Some(active_key) = subs.iter().next().map(|s| s.key.clone()) else {
         return;
     };
-    let (phase, value, revision) = entries
-        .iter()
-        .find(|(k, _, _)| k.key == active_key)
-        .map(|(_, p, s)| {
+    let (phase, value, revision) = client
+        .snapshot(&active_key)
+        .map(|(p, s)| {
             (
                 format!("{p:?}"),
                 s.data.clone().unwrap_or_default(),

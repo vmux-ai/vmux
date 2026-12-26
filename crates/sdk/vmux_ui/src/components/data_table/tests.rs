@@ -1,6 +1,8 @@
 use super::*;
 use dioxus::core::{AttributeValue, Event, Mutation, VirtualDom};
-use dioxus_html::{EventData, SerializedHtmlEventConverter, SerializedMouseData};
+use dioxus_html::{
+    EventData, SerializedFormData, SerializedHtmlEventConverter, SerializedMouseData,
+};
 
 fn sample_columns() -> Vec<DataTableColumn> {
     vec![
@@ -98,12 +100,15 @@ fn visible_columns_preserves_original_cell_indices_when_hiding_columns() {
 fn InteractiveTableFixture() -> Element {
     let mut last_sort = use_signal(String::new);
     let mut last_col = use_signal(String::new);
+    let mut last_row = use_signal(String::new);
     rsx! {
         DataTable {
             columns: sample_columns(),
             rows: sample_rows(),
-            sort_field: Some("count".to_string()),
-            sort_descending: true,
+            sort: Some(SortSpec {
+                column_id: "count".to_string(),
+                direction: SortDirection::Descending,
+            }),
             hidden_columns: vec!["tier".to_string()],
             selected_ids: vec!["1".to_string()],
             virtualized: false,
@@ -112,10 +117,10 @@ fn InteractiveTableFixture() -> Element {
                 last_sort.set(text);
             },
             on_toggle_column: move |col| last_col.set(col),
-            on_toggle_row: move |_| {},
+            on_toggle_row: move |row| last_row.set(row),
             on_toggle_all: move |_| {},
         }
-        div { "sort={last_sort} toggled_col={last_col}" }
+        div { "sort={last_sort} toggled_col={last_col} toggled_row={last_row}" }
     }
 }
 
@@ -150,17 +155,28 @@ fn data_table_renders_aria_roles_sort_column_visibility_and_multiselect() {
     };
     let sort_btn = find_attr("data-vmux-sort-col", "name").expect("sort column button");
     let col_btn = find_attr("data-vmux-column-toggle", "tier").expect("column toggle button");
+    let row_checkbox = find_attr("data-vmux-select-row", "2").expect("row select checkbox");
     let click = || {
         Event::new(
             EventData::Mouse(SerializedMouseData::default()).into_any(),
             true,
         )
     };
+    let change = || {
+        Event::new(
+            EventData::Form(SerializedFormData::new(String::new(), Vec::new())).into_any(),
+            true,
+        )
+    };
     dom.runtime().handle_event("click", click(), sort_btn);
     dom.runtime().handle_event("click", click(), col_btn);
+    dom.runtime().handle_event("change", change(), row_checkbox);
     dom.render_immediate_to_vec();
     let updated = dioxus_ssr::render(&dom);
-    assert!(updated.contains("sort=name toggled_col=tier"), "{updated}");
+    assert!(
+        updated.contains("sort=name toggled_col=tier toggled_row=2"),
+        "{updated}"
+    );
 }
 
 #[component]

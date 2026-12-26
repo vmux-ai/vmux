@@ -1,7 +1,5 @@
 use std::net::SocketAddr;
 
-use bevy_ecs::prelude::*;
-use vmux_sdk::ecs::UiIpcSet;
 use vmux_sdk::prelude::*;
 
 #[derive(Component)]
@@ -24,7 +22,12 @@ impl Plugin for CounterPlugin {
         app.add_plugins(UiPlugin::<CounterUiState, IncrementCounter>::default())
             .add_systems(Startup, setup)
             .add_observer(on_increment)
-            .add_systems(Update, project_counter_state.after(UiIpcSet::Dispatch));
+            .add_systems(
+                PostUpdate,
+                project_counter_state
+                    .in_set(FrameSet::Project)
+                    .before(UiStateFlushSet),
+            );
     }
 }
 

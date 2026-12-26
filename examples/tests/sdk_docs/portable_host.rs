@@ -1,6 +1,5 @@
-use bevy_ecs::prelude::*;
 use dioxus::prelude::*;
-use vmux_sdk::ecs::{CreatedAt, Order, UiIpcSet};
+use vmux_sdk::ecs::{CreatedAt, Order};
 use vmux_sdk::prelude::*;
 
 #[derive(Component)]
@@ -25,7 +24,12 @@ impl Plugin for TodoPlugin {
     fn build(&self, app: &mut App) {
         app.add_plugins(UiPlugin::<TodoUiState, AddTodo>::default())
             .add_observer(on_add_todo)
-            .add_systems(Update, project_todo_state.after(UiIpcSet::Dispatch));
+            .add_systems(
+                PostUpdate,
+                project_todo_state
+                    .in_set(FrameSet::Project)
+                    .before(UiStateFlushSet),
+            );
     }
 }
 
@@ -66,11 +70,7 @@ pub fn TodoPageView() -> Element {
 pub fn run_local_desktop() {
     App::new()
         .add_plugins((
-            DefaultPlugins.set(
-                DesktopPlugin::titled("Todo")
-                    .size(960, 640)
-                    .page(TodoPageView::PAGE),
-            ),
+            WindowPlugins::new("Todo", TodoPageView::PAGE).size(960, 640),
             TodoPlugin,
         ))
         .run();

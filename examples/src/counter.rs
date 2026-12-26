@@ -3,7 +3,7 @@ use vmux_sdk::prelude::*;
 
 pub static COUNTER_PAGE: Page = Page::pane("app://counter/", CounterPageView)
     .titled("Counter")
-    .with_permissions(&[CounterUiState::PERMISSION, CounterDelta::PERMISSION]);
+    .with_contract::<CounterUiState, CounterDelta>();
 
 pub struct CounterPlugin;
 

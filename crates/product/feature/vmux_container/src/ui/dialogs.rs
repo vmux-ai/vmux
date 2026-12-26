@@ -97,12 +97,12 @@ pub(super) fn DeleteDialog(ids: Vec<String>, onclose: EventHandler<()>) -> Eleme
             confirm_label: translate("container-delete"),
             button_size: ButtonSize::Sm,
             cancel_variant: ButtonVariant::Secondary,
-            content_class: "max-w-[min(420px,calc(100vw-2rem))] p-4 sm:p-5".to_string(),
+            class: "max-w-[min(420px,calc(100vw-2rem))] p-4 sm:p-5".to_string(),
             on_confirm: move |_| {
                 controls.containers(ids.clone(), ContainerChangeOperation::Remove);
                 onclose.call(());
             },
-            on_dismiss: move |_| onclose.call(()),
+            on_cancel: move |_| onclose.call(()),
         }
     }
 }

@@ -1,4 +1,3 @@
-use bevy_ecs::prelude::*;
 use vmux_sdk::prelude::*;
 
 #[derive(Component)]
@@ -29,12 +28,6 @@ pub struct DeleteCounter {
     pub entity: Entity,
 }
 
-#[derive(SystemSet, Debug, Clone, PartialEq, Eq, Hash)]
-enum CounterPhase {
-    Handle,
-    Project,
-}
-
 pub struct CounterPlugin;
 
 impl Plugin for CounterPlugin {
@@ -43,15 +36,11 @@ impl Plugin for CounterPlugin {
             .add_message::<CreateCounter>()
             .add_message::<UpdateCount>()
             .add_message::<DeleteCounter>()
-            .configure_sets(
-                Update,
-                (CounterPhase::Handle, CounterPhase::Project).chain(),
-            )
             .add_systems(
                 Update,
-                (create_counter, update_count, delete_counter).in_set(CounterPhase::Handle),
+                (create_counter, update_count, delete_counter).in_set(FrameSet::Command),
             )
-            .add_systems(Update, project_total.in_set(CounterPhase::Project));
+            .add_systems(Update, project_total.in_set(FrameSet::Reconcile));
     }
 }
 

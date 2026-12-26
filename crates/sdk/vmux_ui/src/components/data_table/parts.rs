@@ -150,7 +150,6 @@ pub(super) fn DataTableRowView(
     columns: Vec<(usize, DataTableColumn)>,
     selectable: bool,
     selected: bool,
-    on_toggle_select: Option<EventHandler<String>>,
     on_toggle_row: Option<EventHandler<String>>,
     on_row_click: Option<EventHandler<String>>,
 ) -> Element {
@@ -187,9 +186,6 @@ pub(super) fn DataTableRowView(
                         class: "size-3.5 cursor-pointer rounded accent-primary",
                         onchange: move |_| {
                             if let Some(handler) = on_toggle_row {
-                                handler.call(row_id.clone());
-                            }
-                            if let Some(handler) = on_toggle_select {
                                 handler.call(row_id.clone());
                             }
                         },

@@ -15,9 +15,8 @@ version = "0.1.0"
 edition = "2024"
 
 [dependencies]
-bevy_ecs = "0.18"
 dioxus = "0.7"
-vmux_sdk = { version = "0.0.35", features = ["window-native", "ui"] }"#;
+vmux_sdk = { version = "0.0.35", features = ["desktop"] }"#;
 
 pub(super) const RUST_QS_MAIN: &str =
     include_str!("../../../examples/tests/sdk_docs/quickstart_desktop.rs");
@@ -37,8 +36,7 @@ version = "0.1.0"
 edition = "2024"
 
 [dependencies]
-bevy_ecs = "0.18"
-vmux_sdk = { version = "0.0.35", features = ["http-server", "runner", "ui-bridge"] }"#;
+vmux_sdk = { version = "0.0.35", features = ["server", "ui-bridge"] }"#;
 
 pub(super) const JS_QS_HOST: &str =
     include_str!("../../../examples/tests/sdk_docs/quickstart_js.rs");

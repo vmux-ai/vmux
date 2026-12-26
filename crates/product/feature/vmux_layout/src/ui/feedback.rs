@@ -82,7 +82,7 @@ fn ConfirmPromptOverlay(prompt: FeedbackConfirmPrompt) -> Element {
             ConfirmDialog {
                 open: true,
                 title: prompt.title,
-                body: prompt.body,
+                description: prompt.body,
                 confirm_label: prompt.confirm_label,
                 cancel_label: prompt.cancel_label,
                 destructive: prompt.destructive,
@@ -92,12 +92,12 @@ fn ConfirmPromptOverlay(prompt: FeedbackConfirmPrompt) -> Element {
                         confirmed: true,
                     });
                 },
-                on_cancel: Some(EventHandler::new(move |_| {
+                on_cancel: move |_| {
                     let _ = send(&ResolveConfirmPromptUiRequest {
                         id: cancel_id,
                         confirmed: false,
                     });
-                })),
+                },
             }
         }
     }

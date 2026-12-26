@@ -60,7 +60,7 @@ pub fn Page() -> Element {
             on_confirm: move |_| {
                 let _ = send(&HistoryClearAllRequest);
             },
-            on_dismiss: move |_| {
+            on_cancel: move |_| {
                 let _ = send(&HistoryClearConfirmRequest { open: false });
             },
         }

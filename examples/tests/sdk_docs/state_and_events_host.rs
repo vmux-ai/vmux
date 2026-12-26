@@ -1,6 +1,4 @@
-use bevy_ecs::prelude::*;
 use dioxus::prelude::*;
-use vmux_sdk::ecs::UiIpcSet;
 use vmux_sdk::prelude::*;
 
 #[derive(Component)]
@@ -34,7 +32,12 @@ impl Plugin for CounterUiPlugin {
             .add_systems(Startup, seed_counter)
             .add_observer(on_increment)
             .add_observer(on_toggle_lock)
-            .add_systems(Update, project_counter_state.after(UiIpcSet::Dispatch));
+            .add_systems(
+                PostUpdate,
+                project_counter_state
+                    .in_set(FrameSet::Project)
+                    .before(UiStateFlushSet),
+            );
     }
 }
 

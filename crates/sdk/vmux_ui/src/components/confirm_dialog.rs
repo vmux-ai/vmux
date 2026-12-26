@@ -10,7 +10,6 @@ use dioxus::prelude::*;
 pub fn ConfirmDialog(
     open: bool,
     title: String,
-    #[props(default)] body: String,
     #[props(default)] description: String,
     #[props(default)] description_class: String,
     #[props(default)] confirm_label: String,
@@ -18,16 +17,14 @@ pub fn ConfirmDialog(
     #[props(default = true)] destructive: bool,
     #[props(default = ButtonSize::Xs)] button_size: ButtonSize,
     #[props(default = ButtonVariant::Ghost)] cancel_variant: ButtonVariant,
-    #[props(default = "max-w-[360px] p-4".to_string())] content_class: String,
+    #[props(default = "max-w-[360px] p-4".to_string())] class: String,
     #[props(default = rsx! {})] children: Element,
     on_confirm: EventHandler<()>,
-    #[props(default)] on_cancel: Option<EventHandler<()>>,
-    #[props(default)] on_dismiss: Option<EventHandler<()>>,
+    on_cancel: EventHandler<()>,
 ) -> Element {
     if !open {
         return rsx! {};
     }
-    let body_text = if !body.is_empty() { body } else { description };
     let cancel_text = if cancel_label.is_empty() {
         translate("common-cancel")
     } else {
@@ -45,25 +42,17 @@ pub fn ConfirmDialog(
     } else {
         ButtonVariant::Primary
     };
-    let notify_cancel = move || {
-        if let Some(handler) = on_cancel {
-            handler.call(());
-        }
-        if let Some(handler) = on_dismiss {
-            handler.call(());
-        }
-    };
 
     rsx! {
         AlertDialogRoot {
             open: true,
             on_open_change: Callback::new(move |next: bool| {
                 if !next {
-                    notify_cancel();
+                    on_cancel.call(());
                 }
             }),
             AlertDialogContent {
-                class: content_class,
+                class,
                 "data-vmux-confirm-dialog": "",
                 "data-destructive": if destructive { "true" } else { "false" },
                 div {
@@ -72,7 +61,7 @@ pub fn ConfirmDialog(
                         if event.key() == Key::Escape {
                             event.prevent_default();
                             event.stop_propagation();
-                            notify_cancel();
+                            on_cancel.call(());
                         } else if event.key() == Key::Enter {
                             event.prevent_default();
                             event.stop_propagation();
@@ -80,8 +69,8 @@ pub fn ConfirmDialog(
                         }
                     },
                     AlertDialogTitle { "{title}" }
-                    if !body_text.is_empty() {
-                        AlertDialogDescription { class: description_class, "{body_text}" }
+                    if !description.is_empty() {
+                        AlertDialogDescription { class: description_class, "{description}" }
                     }
                     {children}
                     AlertDialogActions { class: "flex flex-row justify-end gap-2",
@@ -89,7 +78,7 @@ pub fn ConfirmDialog(
                             size: button_size,
                             variant: cancel_variant,
                             "data-vmux-confirm-cancel": "",
-                            onclick: move |_| notify_cancel(),
+                            onclick: move |_| on_cancel.call(()),
                             "{cancel_text}"
                         }
                         Button {
@@ -118,7 +107,7 @@ mod tests {
             ConfirmDialog {
                 open: false,
                 title: "Delete workspace".to_string(),
-                body: "This action cannot be undone.".to_string(),
+                description: "This action cannot be undone.".to_string(),
                 on_confirm: move |_| {},
                 on_cancel: move |_| {},
             }
@@ -133,10 +122,11 @@ mod tests {
             ConfirmDialog {
                 open: true,
                 title: "Delete secret".to_string(),
-                body: "Permanently remove API_KEY from vault?".to_string(),
+                description: "Permanently remove API_KEY from vault?".to_string(),
                 confirm_label: "Remove".to_string(),
                 cancel_label: "Keep".to_string(),
                 destructive: true,
+                class: "max-w-[420px] p-5".to_string(),
                 on_confirm: move |_| confirmed.set(confirmed() + 1),
                 on_cancel: move |_| canceled.set(canceled() + 1),
             }
@@ -153,7 +143,7 @@ mod tests {
                 description: "Grant read access to workspace files.".to_string(),
                 destructive: false,
                 on_confirm: move |_| {},
-                on_dismiss: move |_| {},
+                on_cancel: move |_| {},
             }
         }
     }
@@ -181,6 +171,7 @@ mod tests {
         assert!(html.contains("bg-popover"), "{html}");
         assert!(html.contains("data-destructive=\"true\""), "{html}");
         assert!(html.contains("bg-destructive"), "{html}");
+        assert!(html.contains("max-w-[420px] p-5"), "{html}");
         assert!(html.contains("Delete secret"), "{html}");
         assert!(
             html.contains("Permanently remove API_KEY from vault?"),
@@ -211,7 +202,7 @@ mod tests {
     }
 
     #[test]
-    fn non_destructive_confirm_dialog_uses_primary_variant_and_legacy_description() {
+    fn non_destructive_confirm_dialog_uses_primary_variant_and_description() {
         let mut dom = VirtualDom::new(StandardConfirmFixture);
         dom.rebuild_in_place();
         let html = dioxus_ssr::render(&dom);

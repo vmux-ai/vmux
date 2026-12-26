@@ -95,7 +95,7 @@ pub(super) fn SessionRowMenu(session: SessionSummary, title: String, children: E
                 confirm_open.set(false);
                 mutations.cleanup(cleanup.clone());
             },
-            on_dismiss: move |_| confirm_open.set(false),
+            on_cancel: move |_| confirm_open.set(false),
         }
     }
 }

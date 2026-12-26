@@ -298,7 +298,7 @@ pub(super) fn FormsSections() -> Element {
                             description: Some("Lowercase kebab-case identifier used in URLs and worktrees.".to_string()),
                             error: (field_name().trim().is_empty()).then(|| "Workspace slug is required.".to_string()),
                             layout: FieldLayout::Stacked,
-                            modified: field_name() != "pulse-api",
+                            dirty: field_name() != "pulse-api",
                             on_reset: move |()| field_name.set("pulse-api".to_string()),
                             Input {
                                 id: "demo-ws-slug",

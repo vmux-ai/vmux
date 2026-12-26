@@ -1,6 +1,5 @@
-use bevy_ecs::prelude::*;
 use dioxus::prelude::*;
-use vmux_sdk::ecs::{CreatedAt, Order, UiIpcPlugin, UiIpcSet, UiReceiveRaw};
+use vmux_sdk::ecs::{CreatedAt, Order, UiReceiveRaw};
 use vmux_sdk::prelude::*;
 use vmux_sdk::time::Clock;
 
@@ -26,7 +25,12 @@ impl Plugin for TodoPlugin {
     fn build(&self, app: &mut App) {
         app.add_plugins(UiPlugin::<TodoUiState, AddTodo>::default())
             .add_observer(on_add_todo)
-            .add_systems(Update, project_todo_state.after(UiIpcSet::Dispatch));
+            .add_systems(
+                PostUpdate,
+                project_todo_state
+                    .in_set(FrameSet::Project)
+                    .before(UiStateFlushSet),
+            );
     }
 }
 
@@ -69,14 +73,7 @@ fn add_todo_event_spawns_item_and_emits_ui_state_headlessly() {
     let mut app = App::new();
     app.insert_resource(Clock::fake(1_760_000_000_000))
         .add_plugins((
-            MinimalPlugins,
-            UiIpcPlugin,
-            FlexPlugin,
-            DesktopPlugin::new(
-                DesktopConfig::new("Todo")
-                    .page(TodoPageView::PAGE)
-                    .headless(),
-            ),
+            WindowPlugins::new("Todo", TodoPageView::PAGE).headless(),
             TodoPlugin,
         ));
     app.update();
