@@ -9,19 +9,60 @@ use vmux_ecs::browser::{
 };
 
 use crate::page_backend::{PageDocRevision, PageScriptDispatch};
-use crate::snapshot::{BrowserTarget, LastSnapshotRefs};
+use crate::snapshot::LastSnapshotRefs;
 pub use vmux_ecs::browser::SensitivePaneMask;
+use vmux_layout::active_pane::FocusedStack;
 use vmux_webview::scripts::{InteractionScript, KeyChordScript, ScrollScript};
 
 pub(crate) struct ScrollPlugin;
 
 #[derive(SystemParam)]
-pub(crate) struct SensitivePageGuard<'w, 's> {
+pub(crate) struct PageInteractionTargets<'w, 's> {
+    active: FocusedStack<'w, 's>,
+    targets: vmux_layout::target::BrowserTargets<'w, 's>,
     metadata: Query<'w, 's, &'static PageMetadata>,
     masked: Query<'w, 's, (), With<SensitivePaneMask>>,
+    refs_q: Query<'w, 's, &'static LastSnapshotRefs>,
+    revisions: Query<'w, 's, &'static PageDocRevision>,
 }
 
-impl SensitivePageGuard<'_, '_> {
+impl PageInteractionTargets<'_, '_> {
+    pub(crate) fn resolve_target(
+        &self,
+        webview: Option<Entity>,
+        pane: Option<&str>,
+    ) -> Option<Entity> {
+        if let Some(webview) = webview {
+            return self.targets.is_settled_webview(webview).then_some(webview);
+        }
+        let resolved_pane = |pane: Option<&str>| {
+            let target = match pane {
+                Some(target) => self.targets.target(target),
+                None => self
+                    .active
+                    .local()
+                    .pane
+                    .filter(|pane| self.targets.contains_pane(*pane))
+                    .map(vmux_layout::target::BrowserTarget::pane),
+            }?;
+            self.targets
+                .webview(target)
+                .filter(|webview| self.targets.is_settled_webview(*webview))
+        };
+        if pane.is_some() {
+            return resolved_pane(pane);
+        }
+        resolved_pane(None).or_else(|| {
+            self.targets
+                .most_recent_webview()
+                .filter(|webview| self.targets.is_settled_webview(*webview))
+        })
+    }
+
+    pub(crate) fn resolve_webview(&self, pane: Option<&str>) -> Option<Entity> {
+        self.resolve_target(None, pane)
+    }
+
     pub(crate) fn is_read_only(&self, webview: Entity) -> bool {
         if self.masked.contains(webview) {
             return true;
@@ -29,22 +70,10 @@ impl SensitivePageGuard<'_, '_> {
         self.metadata
             .get(webview)
             .ok()
-            .is_some_and(|meta| Self::is_sensitive_url(&meta.url))
+            .is_some_and(|meta| vmux_ecs::browser::SensitiveUrl(&meta.url).is_sensitive())
     }
 
-    fn is_sensitive_url(url: &str) -> bool {
-        vmux_ecs::browser::SensitiveUrl(url).is_sensitive()
-    }
-}
-
-#[derive(SystemParam)]
-struct RefResolver<'w, 's> {
-    refs_q: Query<'w, 's, &'static LastSnapshotRefs>,
-    revisions: Query<'w, 's, &'static PageDocRevision>,
-}
-
-impl RefResolver<'_, '_> {
-    fn resolve(&self, tool: &str, webview: Entity, reference: u32) -> Result<[i32; 4], String> {
+    fn resolve_ref(&self, tool: &str, webview: Entity, reference: u32) -> Result<[i32; 4], String> {
         let current = self.revisions.get(webview).copied().unwrap_or_default();
         let Some(last) = self.refs_q.get(webview).ok() else {
             return Err(format!(
@@ -131,27 +160,28 @@ fn auto_reject_banners(
 
 fn run_scrolls(
     mut reader: MessageReader<BrowserScrollRequest>,
-    targets: BrowserTarget,
-    refs: RefResolver,
+    targets: PageInteractionTargets,
     mut scripts: MessageWriter<PageScriptDispatch>,
     mut snap_writer: MessageWriter<BrowserSnapshotRequest>,
     mut scroll_writer: MessageWriter<BrowserScrollResponse>,
     mut commands: Commands,
 ) {
     for request in reader.read() {
-        let webview = targets.resolve(None, request.pane.as_deref());
+        let webview = targets.resolve_webview(request.pane.as_deref());
         if let Some(webview) = webview {
             let anchor = match request.reference {
-                Some(reference) => match refs.resolve("browser_scroll", webview, reference) {
-                    Ok(bbox) => Some(bbox),
-                    Err(error) => {
-                        scroll_writer.write(BrowserScrollResponse {
-                            request_id: request.request_id,
-                            result: Err(error),
-                        });
-                        continue;
+                Some(reference) => {
+                    match targets.resolve_ref("browser_scroll", webview, reference) {
+                        Ok(bbox) => Some(bbox),
+                        Err(error) => {
+                            scroll_writer.write(BrowserScrollResponse {
+                                request_id: request.request_id,
+                                result: Err(error),
+                            });
+                            continue;
+                        }
                     }
-                },
+                }
                 None => None,
             };
             let js = String::from(ScrollScript {
@@ -177,23 +207,21 @@ fn run_scrolls(
 
 fn run_clicks(
     mut reader: MessageReader<BrowserClickRequest>,
-    targets: BrowserTarget,
-    sensitive: SensitivePageGuard,
-    refs: RefResolver,
+    targets: PageInteractionTargets,
     mut scripts: MessageWriter<PageScriptDispatch>,
     mut snap_writer: MessageWriter<BrowserSnapshotRequest>,
     mut interact_writer: MessageWriter<BrowserInteractResponse>,
     mut commands: Commands,
 ) {
     for request in reader.read() {
-        let Some(webview) = targets.resolve(None, request.pane.as_deref()) else {
+        let Some(webview) = targets.resolve_webview(request.pane.as_deref()) else {
             interact_writer.write(BrowserInteractResponse {
                 request_id: request.request_id,
                 result: Err("browser_click: target page is unavailable".to_string()),
             });
             continue;
         };
-        if sensitive.is_read_only(webview) {
+        if targets.is_read_only(webview) {
             interact_writer.write(BrowserInteractResponse {
                 request_id: request.request_id,
                 result: Err(
@@ -203,7 +231,7 @@ fn run_clicks(
             });
             continue;
         }
-        let bbox = match refs.resolve("browser_click", webview, request.reference) {
+        let bbox = match targets.resolve_ref("browser_click", webview, request.reference) {
             Ok(bbox) => bbox,
             Err(error) => {
                 interact_writer.write(BrowserInteractResponse {
@@ -230,23 +258,21 @@ fn run_clicks(
 
 fn run_fills(
     mut reader: MessageReader<BrowserFillRequest>,
-    targets: BrowserTarget,
-    sensitive: SensitivePageGuard,
-    refs: RefResolver,
+    targets: PageInteractionTargets,
     mut scripts: MessageWriter<PageScriptDispatch>,
     mut snap_writer: MessageWriter<BrowserSnapshotRequest>,
     mut interact_writer: MessageWriter<BrowserInteractResponse>,
     mut commands: Commands,
 ) {
     for request in reader.read() {
-        let Some(webview) = targets.resolve(None, request.pane.as_deref()) else {
+        let Some(webview) = targets.resolve_webview(request.pane.as_deref()) else {
             interact_writer.write(BrowserInteractResponse {
                 request_id: request.request_id,
                 result: Err("browser_fill: target page is unavailable".to_string()),
             });
             continue;
         };
-        if sensitive.is_read_only(webview) {
+        if targets.is_read_only(webview) {
             interact_writer.write(BrowserInteractResponse {
                 request_id: request.request_id,
                 result: Err(
@@ -256,7 +282,7 @@ fn run_fills(
             });
             continue;
         }
-        let bbox = match refs.resolve("browser_fill", webview, request.reference) {
+        let bbox = match targets.resolve_ref("browser_fill", webview, request.reference) {
             Ok(bbox) => bbox,
             Err(error) => {
                 interact_writer.write(BrowserInteractResponse {
@@ -283,23 +309,21 @@ fn run_fills(
 
 fn run_press_keys(
     mut reader: MessageReader<BrowserPressKeyRequest>,
-    targets: BrowserTarget,
-    sensitive: SensitivePageGuard,
-    refs: RefResolver,
+    targets: PageInteractionTargets,
     mut scripts: MessageWriter<PageScriptDispatch>,
     mut snap_writer: MessageWriter<BrowserSnapshotRequest>,
     mut interact_writer: MessageWriter<BrowserInteractResponse>,
     mut commands: Commands,
 ) {
     for request in reader.read() {
-        let Some(webview) = targets.resolve(None, request.pane.as_deref()) else {
+        let Some(webview) = targets.resolve_webview(request.pane.as_deref()) else {
             interact_writer.write(BrowserInteractResponse {
                 request_id: request.request_id,
                 result: Err("browser_press_key: target page is unavailable".to_string()),
             });
             continue;
         };
-        if sensitive.is_read_only(webview) {
+        if targets.is_read_only(webview) {
             interact_writer.write(BrowserInteractResponse {
                 request_id: request.request_id,
                 result: Err(
@@ -310,7 +334,7 @@ fn run_press_keys(
             continue;
         }
         let bbox = match request.reference {
-            Some(reference) => match refs.resolve("browser_press_key", webview, reference) {
+            Some(reference) => match targets.resolve_ref("browser_press_key", webview, reference) {
                 Ok(bbox) => Some(bbox),
                 Err(error) => {
                     interact_writer.write(BrowserInteractResponse {
@@ -342,22 +366,21 @@ fn run_press_keys(
 
 fn run_hovers(
     mut reader: MessageReader<BrowserHoverRequest>,
-    targets: BrowserTarget,
-    refs: RefResolver,
+    targets: PageInteractionTargets,
     mut scripts: MessageWriter<PageScriptDispatch>,
     mut snap_writer: MessageWriter<BrowserSnapshotRequest>,
     mut interact_writer: MessageWriter<BrowserInteractResponse>,
     mut commands: Commands,
 ) {
     for request in reader.read() {
-        let Some(webview) = targets.resolve(None, request.pane.as_deref()) else {
+        let Some(webview) = targets.resolve_webview(request.pane.as_deref()) else {
             interact_writer.write(BrowserInteractResponse {
                 request_id: request.request_id,
                 result: Err("browser_hover: target page is unavailable".to_string()),
             });
             continue;
         };
-        let bbox = match refs.resolve("browser_hover", webview, request.reference) {
+        let bbox = match targets.resolve_ref("browser_hover", webview, request.reference) {
             Ok(bbox) => bbox,
             Err(error) => {
                 interact_writer.write(BrowserInteractResponse {
@@ -384,23 +407,21 @@ fn run_hovers(
 
 fn run_selects(
     mut reader: MessageReader<BrowserSelectRequest>,
-    targets: BrowserTarget,
-    sensitive: SensitivePageGuard,
-    refs: RefResolver,
+    targets: PageInteractionTargets,
     mut scripts: MessageWriter<PageScriptDispatch>,
     mut snap_writer: MessageWriter<BrowserSnapshotRequest>,
     mut interact_writer: MessageWriter<BrowserInteractResponse>,
     mut commands: Commands,
 ) {
     for request in reader.read() {
-        let Some(webview) = targets.resolve(None, request.pane.as_deref()) else {
+        let Some(webview) = targets.resolve_webview(request.pane.as_deref()) else {
             interact_writer.write(BrowserInteractResponse {
                 request_id: request.request_id,
                 result: Err("browser_select: target page is unavailable".to_string()),
             });
             continue;
         };
-        if sensitive.is_read_only(webview) {
+        if targets.is_read_only(webview) {
             interact_writer.write(BrowserInteractResponse {
                 request_id: request.request_id,
                 result: Err(
@@ -410,7 +431,7 @@ fn run_selects(
             });
             continue;
         }
-        let bbox = match refs.resolve("browser_select", webview, request.reference) {
+        let bbox = match targets.resolve_ref("browser_select", webview, request.reference) {
             Ok(bbox) => bbox,
             Err(error) => {
                 interact_writer.write(BrowserInteractResponse {
@@ -477,19 +498,20 @@ mod tests {
 
     #[test]
     fn sensitive_url_policy_detects_banking_and_billing_pages() {
-        assert!(SensitivePageGuard::is_sensitive_url(
-            "https://billing.stripe.com/p/login"
-        ));
-        assert!(SensitivePageGuard::is_sensitive_url(
-            "https://mybank.example.com/accounts"
-        ));
-        assert!(SensitivePageGuard::is_sensitive_url(
-            "https://app.example.com/settings/invoices"
-        ));
-        assert!(!SensitivePageGuard::is_sensitive_url(
-            "https://en.wikipedia.org/wiki/Budget"
-        ));
-        assert!(!SensitivePageGuard::is_sensitive_url("vmux://knowledge/"));
+        assert!(
+            vmux_ecs::browser::SensitiveUrl("https://billing.stripe.com/p/login").is_sensitive()
+        );
+        assert!(
+            vmux_ecs::browser::SensitiveUrl("https://mybank.example.com/accounts").is_sensitive()
+        );
+        assert!(
+            vmux_ecs::browser::SensitiveUrl("https://app.example.com/settings/invoices")
+                .is_sensitive()
+        );
+        assert!(
+            !vmux_ecs::browser::SensitiveUrl("https://en.wikipedia.org/wiki/Budget").is_sensitive()
+        );
+        assert!(!vmux_ecs::browser::SensitiveUrl("vmux://knowledge/").is_sensitive());
         assert!(vmux_ecs::browser::SensitiveUrl("https://chase.com/login").is_sensitive());
         assert!(vmux_ecs::browser::SensitiveUrl("https://coinbase.com/trade").is_sensitive());
         assert!(vmux_ecs::browser::SensitiveUrl("https://app.example.com/transfer").is_sensitive());

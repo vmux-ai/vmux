@@ -360,18 +360,28 @@ impl AgentRunContext<'_, '_> {
     }
 }
 
-#[derive(bevy::ecs::system::SystemParam)]
-pub(super) struct NextPaneSpawnSequence<'w, 's> {
-    counter: Single<'w, 's, &'static mut SpawnCounter>,
-    sequences: Query<'w, 's, &'static SpawnSeq>,
-}
+pub(super) struct TouchPaneSpawnSeq(pub(super) Entity);
 
-impl NextPaneSpawnSequence<'_, '_> {
-    pub(super) fn take(&mut self) -> SpawnSeq {
-        for sequence in &self.sequences {
-            self.counter.0 = self.counter.0.max(sequence.0);
+impl Command for TouchPaneSpawnSeq {
+    type Out = ();
+
+    fn apply(self, world: &mut World) {
+        let max_seq = world
+            .query::<&SpawnSeq>()
+            .iter(world)
+            .map(|sequence| sequence.0)
+            .max()
+            .unwrap_or(0);
+        let next = {
+            let mut counters = world.query::<&mut SpawnCounter>();
+            let Ok(mut counter) = counters.single_mut(world) else {
+                return;
+            };
+            counter.0 = counter.0.max(max_seq) + 1;
+            SpawnSeq(counter.0)
+        };
+        if let Ok(mut pane) = world.get_entity_mut(self.0) {
+            pane.insert(next);
         }
-        self.counter.0 += 1;
-        SpawnSeq(self.counter.0)
     }
 }

@@ -12,7 +12,7 @@ use vmux_ecs::layout::tab::Tab;
 use vmux_ecs::{LastActivatedAt, PageMetadata};
 
 use super::super::targeting::{
-    AgentPanes, AgentTerminalRegion, NextPaneSpawnSequence, RunTerminalCandidate, RunTerminals,
+    AgentPanes, AgentTerminalRegion, RunTerminalCandidate, RunTerminals, TouchPaneSpawnSeq,
 };
 use super::spawn_stack_in_pane;
 use crate::launch::TerminalLaunch;
@@ -265,13 +265,8 @@ struct ReusedRunPaneTouchInput {
     pane: Entity,
 }
 
-fn touch_reused_run_pane_spawn_seq(
-    input: Res<ReusedRunPaneTouchInput>,
-    mut commands: Commands,
-    mut next_sequence: NextPaneSpawnSequence,
-) {
-    let sequence = next_sequence.take();
-    commands.entity(input.pane).insert(sequence);
+fn touch_reused_run_pane_spawn_seq(input: Res<ReusedRunPaneTouchInput>, mut commands: Commands) {
+    commands.queue(TouchPaneSpawnSeq(input.pane));
 }
 
 #[test]

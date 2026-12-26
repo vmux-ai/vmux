@@ -2,7 +2,6 @@ use std::path::PathBuf;
 
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
-use bevy_ecs::system::SystemParam;
 use bevy_tasks::Task;
 #[cfg(test)]
 use vmux_ecs::UiEvent;
@@ -191,67 +190,24 @@ struct ProjectFormSession {
     state: ProjectFormUiState,
 }
 
-#[derive(SystemParam)]
-struct Feedback<'w, 's> {
-    sessions: Query<'w, 's, &'static mut ProjectFormSession>,
-    commands: Commands<'w, 's>,
+struct FinishFormFeedback {
+    webview: Entity,
+    request_id: String,
+    result: Result<Option<PathBuf>, String>,
+    saved: Option<ProjectId>,
 }
 
-impl Feedback<'_, '_> {
-    fn matches(&self, webview: Entity, request_id: &str) -> bool {
-        self.sessions
-            .get(webview)
-            .is_ok_and(|session| session.state.request_id == request_id)
-    }
+impl Command for FinishFormFeedback {
+    type Out = ();
 
-    fn start(&mut self, webview: Entity, request_id: &str) -> bool {
-        let published = match self.sessions.get_mut(webview) {
-            Ok(mut session) => {
-                if session.state.request_id == request_id && session.state.pending {
-                    return false;
-                }
-                if session.state.request_id != request_id {
-                    session.state.folder = None;
-                }
-                session.state.request_id = request_id.to_string();
-                session.state.pending = true;
-                session.state.error = None;
-                session.state.saved = None;
-                session.state.clone()
-            }
-            Err(_) => {
-                let state = ProjectFormUiState {
-                    request_id: request_id.to_string(),
-                    pending: true,
-                    ..Default::default()
-                };
-                self.commands.entity(webview).insert(ProjectFormSession {
-                    url: String::new(),
-                    state: state.clone(),
-                });
-                state
-            }
-        };
-        self.commands
-            .trigger(vmux_ecs::UiStateWrite::<ProjectFormUiState>::from_event(
-                webview, &published,
-            ));
-        true
-    }
-
-    fn finish(
-        &mut self,
-        webview: Entity,
-        request_id: &str,
-        result: Result<Option<PathBuf>, String>,
-        saved: Option<ProjectId>,
-    ) {
-        let published = if let Ok(mut session) = self.sessions.get_mut(webview) {
-            if session.state.request_id != request_id {
+    fn apply(self, world: &mut World) {
+        let published = if let Some(mut session) = world.get_mut::<ProjectFormSession>(self.webview)
+        {
+            if session.state.request_id != self.request_id {
                 return;
             }
             session.state.pending = false;
-            if let Ok(Some(path)) = &result {
+            if let Ok(Some(path)) = &self.result {
                 let folder = path.to_string_lossy().into_owned();
                 session.state.folder = Some(folder.clone());
                 session.state.directory = folder;
@@ -262,29 +218,30 @@ impl Feedback<'_, '_> {
                         .unwrap_or_default();
                 }
             }
-            session.state.error = result.err();
-            if saved.is_some() {
+            session.state.error = self.result.err();
+            if self.saved.is_some() {
                 session.state.open = false;
             }
-            session.state.saved = saved;
+            session.state.saved = self.saved;
             session.state.clone()
         } else {
             ProjectFormUiState {
-                request_id: request_id.to_string(),
-                folder: result
+                request_id: self.request_id,
+                folder: self
+                    .result
                     .as_ref()
                     .ok()
                     .and_then(|path| path.as_ref().map(|p| p.to_string_lossy().into_owned())),
                 pending: false,
-                error: result.err(),
-                saved,
+                error: self.result.err(),
+                saved: self.saved,
                 ..Default::default()
             }
         };
-        self.commands
-            .trigger(vmux_ecs::UiStateWrite::<ProjectFormUiState>::from_event(
-                webview, &published,
-            ));
+        world.trigger(vmux_ecs::UiStateWrite::<ProjectFormUiState>::from_event(
+            self.webview,
+            &published,
+        ));
     }
 }
 

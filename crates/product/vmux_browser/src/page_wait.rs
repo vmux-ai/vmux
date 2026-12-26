@@ -9,7 +9,8 @@ use vmux_layout::Browser;
 use crate::page_backend::{
     PageAutomationSet, PageDocRevision, PageSnapshotCompleted, PageSnapshotDispatch,
 };
-use crate::snapshot::{BrowserTarget, LastSnapshotRefs};
+use crate::scroll::PageInteractionTargets;
+use crate::snapshot::LastSnapshotRefs;
 use vmux_webview::dom_snapshot::{RawSnapshot, Snapshot};
 
 struct PageWaitPollDeadline;
@@ -86,13 +87,13 @@ impl TryFrom<&str> for PageWaitRequestId {
 
 fn start(
     mut reader: MessageReader<BrowserWaitForRequest>,
-    targets: BrowserTarget,
+    targets: PageInteractionTargets,
     clock: Option<Res<Clock>>,
     mut writer: MessageWriter<BrowserWaitForResponse>,
     mut commands: Commands,
 ) {
     for request in reader.read() {
-        let Some(webview) = targets.resolve(None, request.pane.as_deref()) else {
+        let Some(webview) = targets.resolve_webview(request.pane.as_deref()) else {
             writer.write(BrowserWaitForResponse {
                 request_id: request.request_id,
                 result: Err("browser_wait_for: target page is unavailable".to_string()),

@@ -44,7 +44,7 @@ impl SourceIdentity {
     }
 
     #[cfg(feature = "ui")]
-    pub(super) fn valid(&self) -> bool {
+    pub(in crate::host) fn valid(&self) -> bool {
         self.matches(self.path.as_path())
     }
 }

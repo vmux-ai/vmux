@@ -154,7 +154,7 @@ fn handle_navigation_requests(
         Has<Terminal>,
         Has<HandlesPaneRestart>,
     )>,
-    histories: crate::navigation::NavigationHistory,
+    histories: Query<&vmux_ecs::page::HostHistory>,
     mut host_history_steps: MessageWriter<HostHistoryStep>,
     mut pane_restarts: MessageWriter<PaneRestartRequest>,
     mut commands: Commands,
@@ -203,28 +203,31 @@ fn handle_navigation_requests(
             gesture.0 = Some(now);
         }
         match request.operation {
-            NavigationOperation::Back => {
+            NavigationOperation::Back | NavigationOperation::Forward => {
                 if is_terminal {
                     continue;
                 }
-                if let Some(owner) = histories.owner(active, webview, HostHistoryDelta::Back) {
-                    host_history_steps.write(HostHistoryStep {
-                        webview: owner,
-                        delta: HostHistoryDelta::Back,
-                    });
+                let delta = if request.operation == NavigationOperation::Back {
+                    HostHistoryDelta::Back
                 } else {
-                    commands.trigger(RequestGoBack { webview });
-                }
-            }
-            NavigationOperation::Forward => {
-                if is_terminal {
-                    continue;
-                }
-                if let Some(owner) = histories.owner(active, webview, HostHistoryDelta::Forward) {
+                    HostHistoryDelta::Forward
+                };
+                let accepts = |history: &vmux_ecs::page::HostHistory| match delta {
+                    HostHistoryDelta::Back => history.cursor > 0,
+                    HostHistoryDelta::Forward => history.cursor + 1 < history.entries.len(),
+                };
+                let owner = if histories.get(active).is_ok_and(accepts) {
+                    Some(active)
+                } else {
+                    histories.get(webview).is_ok_and(accepts).then_some(webview)
+                };
+                if let Some(owner) = owner {
                     host_history_steps.write(HostHistoryStep {
                         webview: owner,
-                        delta: HostHistoryDelta::Forward,
+                        delta,
                     });
+                } else if delta == HostHistoryDelta::Back {
+                    commands.trigger(RequestGoBack { webview });
                 } else {
                     commands.trigger(RequestGoForward { webview });
                 }

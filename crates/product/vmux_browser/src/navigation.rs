@@ -20,8 +20,8 @@ use vmux_layout::{
 };
 
 use crate::host::PageOpenResponse;
-use crate::input::RecentInteractions;
-use crate::snapshot::BrowserTarget;
+use crate::input::{RECENT_INTERACTION_WINDOW, RecentBrowserInteraction};
+use crate::scroll::PageInteractionTargets;
 
 pub(crate) struct NavigationPlugin;
 
@@ -190,16 +190,28 @@ fn sync_tab_metadata(
 
 fn go_back(
     mut reader: MessageReader<vmux_layout::BrowserGoBackRequest>,
-    targets: BrowserTarget,
-    histories: NavigationHistory,
+    targets: PageInteractionTargets,
+    histories: Query<&HostHistory>,
+    child_of: Query<&ChildOf>,
     mut host_history_steps: MessageWriter<HostHistoryStep>,
     mut commands: Commands,
 ) {
     for request in reader.read() {
-        let Some(webview) = targets.resolve(None, request.pane.as_deref()) else {
+        let Some(webview) = targets.resolve_webview(request.pane.as_deref()) else {
             continue;
         };
-        if let Some(owner) = histories.owner_for(webview, HostHistoryDelta::Back) {
+        let owner = child_of.get(webview).ok().and_then(|parent| {
+            let stack = parent.get();
+            if histories.get(stack).is_ok_and(|h| h.cursor > 0) {
+                Some(stack)
+            } else {
+                histories
+                    .get(webview)
+                    .is_ok_and(|h| h.cursor > 0)
+                    .then_some(webview)
+            }
+        });
+        if let Some(owner) = owner {
             host_history_steps.write(HostHistoryStep {
                 webview: owner,
                 delta: HostHistoryDelta::Back,
@@ -212,16 +224,29 @@ fn go_back(
 
 fn go_forward(
     mut reader: MessageReader<vmux_layout::BrowserGoForwardRequest>,
-    targets: BrowserTarget,
-    histories: NavigationHistory,
+    targets: PageInteractionTargets,
+    histories: Query<&HostHistory>,
+    child_of: Query<&ChildOf>,
     mut host_history_steps: MessageWriter<HostHistoryStep>,
     mut commands: Commands,
 ) {
     for request in reader.read() {
-        let Some(webview) = targets.resolve(None, request.pane.as_deref()) else {
+        let Some(webview) = targets.resolve_webview(request.pane.as_deref()) else {
             continue;
         };
-        if let Some(owner) = histories.owner_for(webview, HostHistoryDelta::Forward) {
+        let owner = child_of.get(webview).ok().and_then(|parent| {
+            let stack = parent.get();
+            let can_forward = |h: &HostHistory| h.cursor + 1 < h.entries.len();
+            if histories.get(stack).is_ok_and(can_forward) {
+                Some(stack)
+            } else {
+                histories
+                    .get(webview)
+                    .is_ok_and(can_forward)
+                    .then_some(webview)
+            }
+        });
+        if let Some(owner) = owner {
             host_history_steps.write(HostHistoryStep {
                 webview: owner,
                 delta: HostHistoryDelta::Forward,
@@ -229,40 +254,6 @@ fn go_forward(
             continue;
         }
         commands.trigger(bevy_cef::prelude::RequestGoForward { webview });
-    }
-}
-
-#[derive(SystemParam)]
-pub(crate) struct NavigationHistory<'w, 's> {
-    histories: Query<'w, 's, &'static HostHistory>,
-    child_of: Query<'w, 's, &'static ChildOf>,
-}
-
-impl NavigationHistory<'_, '_> {
-    pub(crate) fn owner_for(&self, webview: Entity, delta: HostHistoryDelta) -> Option<Entity> {
-        let stack = self.child_of.get(webview).ok().map(Relationship::get)?;
-        self.owner(stack, webview, delta)
-    }
-
-    pub(crate) fn owner(
-        &self,
-        stack: Entity,
-        webview: Entity,
-        delta: HostHistoryDelta,
-    ) -> Option<Entity> {
-        if self.histories.get(stack).is_ok_and(|history| match delta {
-            HostHistoryDelta::Back => history.cursor > 0,
-            HostHistoryDelta::Forward => history.cursor + 1 < history.entries.len(),
-        }) {
-            return Some(stack);
-        }
-        self.histories
-            .get(webview)
-            .is_ok_and(|history| match delta {
-                HostHistoryDelta::Back => history.cursor > 0,
-                HostHistoryDelta::Forward => history.cursor + 1 < history.entries.len(),
-            })
-            .then_some(webview)
     }
 }
 
@@ -301,13 +292,16 @@ fn open_in_new_stack(
     }
 }
 
-#[derive(bevy::ecs::system::SystemParam)]
-struct NavigateTargets<'w, 's> {
+#[derive(SystemParam)]
+struct NavigateContext<'w, 's> {
+    focus: vmux_layout::stack::FocusedStack<'w, 's>,
     targets: vmux_layout::target::BrowserTargets<'w, 's>,
     parents: Query<'w, 's, &'static ChildOf>,
+    clock: Option<Res<'w, vmux_ecs::time::Clock>>,
+    interactions: Query<'w, 's, &'static RecentBrowserInteraction>,
 }
 
-impl NavigateTargets<'_, '_> {
+impl NavigateContext<'_, '_> {
     fn resolve(&self, value: &str) -> Option<(Entity, Option<Entity>)> {
         let target = self.targets.target(value)?;
         match target.kind() {
@@ -323,15 +317,24 @@ impl NavigateTargets<'_, '_> {
             }
         }
     }
+
+    fn is_interaction_active(&self, entity: Entity) -> bool {
+        let Ok(interaction) = self.interactions.get(entity) else {
+            return false;
+        };
+        let now = self
+            .clock
+            .as_deref()
+            .map_or_else(|| vmux_ecs::time::Clock::real().now(), |clock| clock.now());
+        now.saturating_duration_since(interaction.at) < RECENT_INTERACTION_WINDOW
+    }
 }
 
 fn navigate(
     mut reader: MessageReader<vmux_layout::BrowserNavigateRequest>,
-    focus: vmux_layout::stack::FocusedStack,
-    nav_targets: NavigateTargets,
+    context: NavigateContext,
     mut commands: Commands,
     mut page_open_writer: MessageWriter<PageOpenRequest>,
-    recent_interactions: RecentInteractions,
     mut activate: MessageWriter<vmux_layout::active_pane::ActivatePane>,
     mut service_requests: MessageWriter<vmux_ecs::service::ServiceRequest>,
 ) {
@@ -344,12 +347,11 @@ fn navigate(
             profile,
         } = request.clone();
         if let Some(s) = pane.as_deref() {
-            if let Some((target, explicit_stack)) = nav_targets.resolve(s) {
-                let active_stack =
-                    explicit_stack.or_else(|| nav_targets.targets.active_stack(target));
+            if let Some((target, explicit_stack)) = context.resolve(s) {
+                let active_stack = explicit_stack.or_else(|| context.targets.active_stack(target));
                 if new_stack {
                     let activate_new =
-                        active_stack.is_none_or(|stack| !recent_interactions.is_active(stack));
+                        active_stack.is_none_or(|stack| !context.is_interaction_active(stack));
                     let stack = commands
                         .spawn((
                             Stack::bundle(),
@@ -392,15 +394,16 @@ fn navigate(
                     service_requests.write(response);
                 }
             }
-        } else if !new_stack && let Some(stack) = focus.stack {
+        } else if !new_stack && let Some(stack) = context.focus.stack {
             page_open_writer.write(PageOpenRequest {
                 target: PageOpenTarget::Stack(stack),
                 url,
                 request_id,
             });
-        } else if let Some(pane) = focus
+        } else if let Some(pane) = context
+            .focus
             .pane
-            .filter(|pane| nav_targets.targets.contains_pane(*pane))
+            .filter(|pane| context.targets.contains_pane(*pane))
         {
             page_open_writer.write(PageOpenRequest {
                 target: PageOpenTarget::NewStackInPane(pane),

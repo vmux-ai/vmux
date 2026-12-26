@@ -4,9 +4,8 @@ use std::task::Waker;
 
 use bevy_ecs::prelude::*;
 use bevy_ecs::query::QueryData;
-use bevy_ecs::system::SystemParam;
 use bevy_tasks::{IoTaskPool, Task};
-use vmux_ecs::{JobWake, TaskPoll};
+use vmux_ecs::JobWake;
 
 use super::VaultOperationOutput;
 use crate::storage::{VaultGhExec, VaultGitExec};
@@ -80,115 +79,34 @@ impl ProcessOutcome {
     }
 }
 
-#[derive(SystemParam)]
-pub(crate) struct VaultTasks<'w, 's> {
-    pub(crate) commands: Commands<'w, 's>,
-    job_wake: Option<Res<'w, JobWake>>,
-}
-
-impl VaultTasks<'_, '_> {
-    pub(crate) fn wake(&self) -> VaultWake {
-        VaultWake(
-            self.job_wake
-                .as_deref()
-                .map(|wake: &JobWake| wake.0.clone()),
-        )
-    }
-
-    pub(crate) fn notify(&self, wake: &VaultWake) {
-        if let Some(wake) = &wake.0 {
-            wake.wake_by_ref();
-        }
-    }
-
-    pub(crate) fn spawn<T: Send + 'static>(
-        &self,
-        wake: &VaultWake,
-        work: impl FnOnce() -> T + Send + 'static,
-    ) -> Task<T> {
-        let wake = wake
-            .0
-            .clone()
-            .or_else(|| self.job_wake.as_deref().map(|w| w.0.clone()));
-        IoTaskPool::get().spawn(async move {
-            let result = work();
-            if let Some(wake) = wake {
-                wake.wake();
-            }
-            result
-        })
-    }
-
-    pub(crate) fn poll<T>(&self, task: &mut Task<T>) -> Option<T> {
-        TaskPoll(self.job_wake.as_deref()).poll(task)
+impl From<Option<&JobWake>> for VaultWake {
+    fn from(job_wake: Option<&JobWake>) -> Self {
+        Self(job_wake.map(|wake| wake.0.clone()))
     }
 }
 
-#[derive(SystemParam)]
-pub(crate) struct GitProcesses<'w, 's> {
-    pub(crate) commands: Commands<'w, 's>,
-    job_wake: Option<Res<'w, JobWake>>,
-}
-
-impl GitProcesses<'_, '_> {
-    pub(crate) fn notify(&self, wake: &VaultWake) {
-        if let Some(wake) = wake.0.as_ref().or(self.job_wake.as_deref().map(|w| &w.0)) {
-            wake.wake_by_ref();
-        }
-    }
-
-    fn spawn_task(
-        &self,
-        wake: &VaultWake,
-        work: impl FnOnce() -> Result<ProcessOutcome, String> + Send + 'static,
-    ) -> GitProcessTask {
-        let wake = wake
-            .0
-            .clone()
-            .or_else(|| self.job_wake.as_deref().map(|w| w.0.clone()));
-        GitProcessTask(IoTaskPool::get().spawn(async move {
-            let result = work();
+impl From<(&VaultWake, Option<&JobWake>, VaultGitExec)> for GitProcessTask {
+    fn from((wake, job_wake, exec): (&VaultWake, Option<&JobWake>, VaultGitExec)) -> Self {
+        let wake = wake.0.clone().or_else(|| job_wake.map(|w| w.0.clone()));
+        Self(IoTaskPool::get().spawn(async move {
+            let result = exec.run().map(ProcessOutcome::from_output);
             if let Some(wake) = wake {
                 wake.wake();
             }
             result
         }))
     }
+}
 
-    pub(crate) fn spawn(
-        &self,
-        wake: &VaultWake,
-        dir: PathBuf,
-        args: Vec<String>,
-    ) -> GitProcessTask {
-        self.spawn_git(wake, Some(dir), args)
-    }
-
-    pub(crate) fn spawn_global(&self, wake: &VaultWake, args: Vec<String>) -> GitProcessTask {
-        self.spawn_git(wake, None, args)
-    }
-
-    fn spawn_git(
-        &self,
-        wake: &VaultWake,
-        dir: Option<PathBuf>,
-        args: Vec<String>,
-    ) -> GitProcessTask {
-        self.spawn_task(wake, move || {
-            let out = VaultGitExec { dir, args }.run()?;
-            Ok(ProcessOutcome::from_output(out))
-        })
-    }
-
-    pub(crate) fn spawn_gh(
-        &self,
-        wake: &VaultWake,
-        dir: Option<PathBuf>,
-        args: Vec<String>,
-    ) -> GitProcessTask {
-        self.spawn_task(wake, move || {
-            let out = VaultGhExec { dir, args }.run()?;
-            Ok(ProcessOutcome::from_output(out))
-        })
+impl From<(&VaultWake, Option<&JobWake>, VaultGhExec)> for GitProcessTask {
+    fn from((wake, job_wake, exec): (&VaultWake, Option<&JobWake>, VaultGhExec)) -> Self {
+        let wake = wake.0.clone().or_else(|| job_wake.map(|w| w.0.clone()));
+        Self(IoTaskPool::get().spawn(async move {
+            let result = exec.run().map(ProcessOutcome::from_output);
+            if let Some(wake) = wake {
+                wake.wake();
+            }
+            result
+        }))
     }
 }

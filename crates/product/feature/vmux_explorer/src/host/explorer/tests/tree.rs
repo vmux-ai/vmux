@@ -1,5 +1,5 @@
 use std::fs;
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 
 use vmux_ecs::UiEvent;
 
@@ -53,7 +53,9 @@ fn a_new_entry_uses_the_selected_directory_or_file_parent() {
     let root = PathBuf::from("/r");
     let source = root.join("src");
     let mut app = ExplorerApp::hidden();
+    app.add_plugins((vmux_ecs::UiIpcPlugin, ExplorerEntryPlugin));
     let tree = app.world_mut().spawn(ExplorerTree::from(root.clone())).id();
+    let page = app.world_mut().spawn(UsesExplorerTree(tree)).id();
     app.world_mut().spawn((
         ChildOf(tree),
         TreeDirectory { path: root.clone() },
@@ -70,12 +72,29 @@ fn a_new_entry_uses_the_selected_directory_or_file_parent() {
             },
         ]),
     ));
-    let mut state = bevy_ecs::system::SystemState::<ExplorerTreeLookup>::new(app.world_mut());
-    let lookup = state.get(app.world()).unwrap();
-    assert_eq!(lookup.create_parent(tree, &source), Some(source.clone()));
+    app.finish();
+    app.cleanup();
+    app.world_mut().trigger(UiEvent {
+        page,
+        payload: vmux_ecs::event::ExplorerCreateFilePromptRequest {
+            path: source.to_string_lossy().into_owned(),
+        },
+    });
+    app.world_mut().flush();
     assert_eq!(
-        lookup.create_parent(tree, &source.join("lib.rs")),
-        Some(source)
+        app.world().get::<entry::PromptTarget>(page).unwrap().path,
+        source
+    );
+    app.world_mut().trigger(UiEvent {
+        page,
+        payload: vmux_ecs::event::ExplorerCreateFilePromptRequest {
+            path: source.join("lib.rs").to_string_lossy().into_owned(),
+        },
+    });
+    app.world_mut().flush();
+    assert_eq!(
+        app.world().get::<entry::PromptTarget>(page).unwrap().path,
+        source
     );
 }
 
@@ -83,16 +102,32 @@ fn a_new_entry_uses_the_selected_directory_or_file_parent() {
 fn a_new_entry_uses_the_root_without_a_live_selection() {
     let root = PathBuf::from("/r");
     let mut app = ExplorerApp::hidden();
+    app.add_plugins((vmux_ecs::UiIpcPlugin, ExplorerEntryPlugin));
     let tree = app.world_mut().spawn(ExplorerTree::from(root.clone())).id();
-    let mut state = bevy_ecs::system::SystemState::<ExplorerTreeLookup>::new(app.world_mut());
-    let lookup = state.get(app.world()).unwrap();
+    let page = app.world_mut().spawn(UsesExplorerTree(tree)).id();
+    app.finish();
+    app.cleanup();
+    app.world_mut().trigger(UiEvent {
+        page,
+        payload: vmux_ecs::event::ExplorerCreateFilePromptRequest {
+            path: String::new(),
+        },
+    });
+    app.world_mut().flush();
     assert_eq!(
-        lookup.create_parent(tree, Path::new("")),
-        Some(root.clone())
+        app.world().get::<entry::PromptTarget>(page).unwrap().path,
+        root
     );
+    app.world_mut().trigger(UiEvent {
+        page,
+        payload: vmux_ecs::event::ExplorerCreateFilePromptRequest {
+            path: "/r/dropped".into(),
+        },
+    });
+    app.world_mut().flush();
     assert_eq!(
-        lookup.create_parent(tree, Path::new("/r/dropped")),
-        Some(root)
+        app.world().get::<entry::PromptTarget>(page).unwrap().path,
+        root
     );
 }
 

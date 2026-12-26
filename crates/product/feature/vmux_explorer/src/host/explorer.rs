@@ -17,7 +17,7 @@ use entry::ExplorerEntryPlugin;
 use panel::PanelPlugin;
 pub use panel::StackExplorerVisibility;
 use search::SearchPlugin;
-use tree::{ExplorerTreeDirRefresh, ExplorerTreeLookup, ExplorerTreeSubtreeEvict, TreePlugin};
+use tree::{ExplorerTreeDirRefresh, ExplorerTreeSubtreeEvict, TreePlugin};
 
 mod entry;
 mod fs;

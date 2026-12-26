@@ -149,12 +149,15 @@ fn dispatch_open_target(
 }
 
 #[derive(SystemParam)]
-struct SearchEngines<'w, 's> {
+struct OpenBarSources<'w, 's> {
     setting: Option<Single<'w, 's, &'static SearchEngineSetting>>,
     manifests: Query<'w, 's, &'static FeatureManifest>,
+    launcher_stacks: Query<'w, 's, &'static ChildOf, With<HostsLauncher>>,
+    claimed_urls: Query<'w, 's, &'static ClaimedUrl>,
+    workspace: Single<'w, 's, &'static CommandBarWorkspaceSnapshot>,
 }
 
-impl SearchEngines<'_, '_> {
+impl OpenBarSources<'_, '_> {
     fn resolve_active(&self) -> Option<SearchEngine> {
         let id = self
             .setting
@@ -227,21 +230,22 @@ impl SearchEngines<'_, '_> {
 
 fn open(
     trigger: On<vmux_ecs::UiEvent<CommandBarPageOpenRequest>>,
-    search_engines: SearchEngines,
-    launcher_stacks: Query<&ChildOf, With<HostsLauncher>>,
-    claimed_urls: Query<&ClaimedUrl>,
-    workspace: Single<&CommandBarWorkspaceSnapshot>,
+    sources: OpenBarSources,
     mut chosen_writer: MessageWriter<vmux_ecs::ContributedCommandChosen>,
     mut open_targets: MessageWriter<OpenPageTarget>,
     mut commands: Commands,
 ) {
-    let focus = &*workspace;
+    let focus = &*sources.workspace;
     let webview = trigger.event().page;
     let request = &trigger.event().payload;
     let mut custom_keyboard_restore = false;
-    let inline_stack = launcher_stacks.get(webview).ok().map(|parent| parent.0);
-    let value = search_engines.expanded_file_url(&request.value);
-    if let Some(expanded) = search_engines.resolve_explicit_path(&value)
+    let inline_stack = sources
+        .launcher_stacks
+        .get(webview)
+        .ok()
+        .map(|parent| parent.0);
+    let value = sources.expanded_file_url(&request.value);
+    if let Some(expanded) = sources.resolve_explicit_path(&value)
         && expanded.exists()
     {
         let directory = if expanded.is_dir() {
@@ -257,8 +261,8 @@ fn open(
             custom_keyboard_restore = true;
         }
     } else {
-        let search_engine = search_engines.resolve_active();
-        let url = search_engines.normalize_url(&value, search_engine.as_ref());
+        let search_engine = sources.resolve_active();
+        let url = sources.normalize_url(&value, search_engine.as_ref());
         let inline_transitioned = if matches!(request.open, None | Some(OpenTarget::InPlace))
             && VmuxRoute::parse(&url).is_some_and(|route| route.supports_inline_transition())
             && let Some(stack) = inline_stack
@@ -270,7 +274,7 @@ fn open(
         };
         let claimed = {
             let candidate = VmuxRoute::canonical(&url);
-            claimed_urls.iter().any(|claimed| {
+            sources.claimed_urls.iter().any(|claimed| {
                 match (VmuxRoute::canonical(&claimed.0), candidate.as_ref()) {
                     (Some(claimed), Some(candidate)) => &claimed == candidate,
                     _ => claimed.0 == url,

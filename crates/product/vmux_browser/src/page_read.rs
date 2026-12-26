@@ -12,7 +12,7 @@ use crate::page_backend::{
     PageAutomationSet, PageDocRevision, PageScriptDispatch, PageSnapshotCompleted,
     PageSnapshotDispatch,
 };
-use crate::snapshot::BrowserTarget;
+use crate::scroll::PageInteractionTargets;
 use vmux_webview::dom_snapshot::{PageDigest, RawSnapshot};
 use vmux_webview::scripts::ScrollScript;
 
@@ -91,7 +91,7 @@ impl TryFrom<&str> for PageReadRequestId {
 
 fn start(
     mut reader: MessageReader<PageReadRequest>,
-    targets: BrowserTarget,
+    targets: PageInteractionTargets,
     revisions: Query<&PageDocRevision>,
     clock: Option<Res<Clock>>,
     mut dispatch: MessageWriter<PageSnapshotDispatch>,
@@ -99,7 +99,7 @@ fn start(
     mut commands: Commands,
 ) {
     for request in reader.read() {
-        let Some(webview) = targets.resolve(None, request.pane.as_deref()) else {
+        let Some(webview) = targets.resolve_webview(request.pane.as_deref()) else {
             service_requests.write(ServiceRequest(ClientMessage::AgentQueryResult(
                 AgentQueryResult::text(
                     AgentRequestId(request.request_id),

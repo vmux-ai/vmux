@@ -86,32 +86,27 @@ impl Plugin for TerminalUpdatePlugin {
     }
 }
 
-#[derive(bevy::ecs::system::SystemParam)]
-struct TerminalServiceStatus<'w, 's> {
-    terminals: Query<'w, 's, Entity, With<Terminal>>,
-    commands: Commands<'w, 's>,
-}
-
-impl TerminalServiceStatus<'_, '_> {
-    fn broadcast(&mut self, message: String) {
-        let event = ServiceUnavailableEvent { message };
-        for entity in &self.terminals {
-            self.commands
-                .trigger(UiStateWrite::<TerminalUiState>::from_event(entity, &event));
-        }
-    }
-}
-
 fn publish_service_status(
     connected: Query<(), Added<ServiceConnected>>,
     unavailable: Query<&ServiceUnavailable, Changed<ServiceUnavailable>>,
-    mut status: TerminalServiceStatus,
+    terminals: Query<Entity, With<Terminal>>,
+    mut commands: Commands,
 ) {
     if !connected.is_empty() {
-        status.broadcast(String::new());
+        let event = ServiceUnavailableEvent {
+            message: String::new(),
+        };
+        for entity in &terminals {
+            commands.trigger(UiStateWrite::<TerminalUiState>::from_event(entity, &event));
+        }
     }
     for unavailable in &unavailable {
-        status.broadcast(unavailable.0.clone());
+        let event = ServiceUnavailableEvent {
+            message: unavailable.0.clone(),
+        };
+        for entity in &terminals {
+            commands.trigger(UiStateWrite::<TerminalUiState>::from_event(entity, &event));
+        }
     }
 }
 

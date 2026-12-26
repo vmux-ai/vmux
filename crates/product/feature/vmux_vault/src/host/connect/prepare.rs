@@ -1,14 +1,15 @@
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
-use vmux_ecs::OperationState;
+use bevy_tasks::IoTaskPool;
+use std::task::Waker;
+use vmux_ecs::{JobWake, OperationState, TaskPoll};
 use vmux_window::dialog::FolderPickResult;
 
 use super::super::process::{
-    GitProcessTask, GitProcesses, ProcessOutcome, RepoClaim, VaultOperationOutcome,
-    VaultStorageWake, VaultTasks, VaultWake,
+    GitProcessTask, ProcessOutcome, RepoClaim, VaultOperationOutcome, VaultStorageWake, VaultWake,
 };
 use crate::state::VaultChooseCloudFolderRequest;
-use crate::storage::{BareFolderInit, VaultRepositoryPath};
+use crate::storage::{BareFolderInit, VaultGhExec, VaultGitExec, VaultRepositoryPath};
 
 use super::super::{VaultOperationRequest, key::AcceptedStorage};
 use super::{
@@ -62,7 +63,6 @@ fn claim_repo(
         ),
     >,
     existing: Query<&RepoClaim>,
-    tasks: VaultTasks,
     mut commands: Commands,
 ) {
     let mut newly_claimed: Vec<RepoClaim> = Vec::new();
@@ -128,7 +128,7 @@ fn claim_repo(
                 commands.entity(entity).insert(ConnectEnsureRepo);
             }
         }
-        tasks.notify(wake);
+        wake.0.as_ref().unwrap_or(Waker::noop()).wake_by_ref();
     }
 }
 
@@ -141,14 +141,13 @@ fn drain_folder_dialog(
         &FolderDialogTask,
     )>,
     dialogs: Query<(Option<&FolderPickResult>, &OperationState)>,
-    tasks: VaultTasks,
     mut commands: Commands,
 ) {
     for (entity, wake, canceling, require_existing, dialog) in &ops {
         if canceling {
             commands.entity(dialog.0).try_despawn();
             commands.entity(entity).remove::<FolderDialogTask>();
-            tasks.notify(wake);
+            wake.0.as_ref().unwrap_or(Waker::noop()).wake_by_ref();
             continue;
         }
         let Ok((result, state)) = dialogs.get(dialog.0) else {
@@ -156,7 +155,7 @@ fn drain_folder_dialog(
                 .entity(entity)
                 .remove::<(FolderDialogTask, ConnectActive)>()
                 .insert(VaultOperationOutcome(Err(String::new())));
-            tasks.notify(wake);
+            wake.0.as_ref().unwrap_or(Waker::noop()).wake_by_ref();
             continue;
         };
         let picked = match result {
@@ -188,7 +187,7 @@ fn drain_folder_dialog(
                     .insert(VaultOperationOutcome(Err(String::new())));
             }
         }
-        tasks.notify(wake);
+        wake.0.as_ref().unwrap_or(Waker::noop()).wake_by_ref();
     }
 }
 fn submit_folder_bare_check(
@@ -200,7 +199,7 @@ fn submit_folder_bare_check(
             Without<ConnectCanceling>,
         ),
     >,
-    git: GitProcesses,
+    job_wake: Option<Res<JobWake>>,
     mut commands: Commands,
 ) {
     for (entity, remote, wake) in &ops {
@@ -212,7 +211,8 @@ fn submit_folder_bare_check(
         ]
         .map(str::to_string)
         .to_vec();
-        let task = git.spawn_global(wake, args);
+        let exec = VaultGitExec { dir: None, args };
+        let task = GitProcessTask::from((wake, job_wake.as_deref(), exec));
         commands.entity(entity).insert(task);
     }
 }
@@ -229,17 +229,17 @@ fn drain_folder_bare_check(
         With<ConnectFolderCheckBare>,
     >,
     mut commands: Commands,
-    tasks: VaultTasks,
+    job_wake: Option<Res<JobWake>>,
 ) {
     for (entity, remote, wake, canceling, mut task) in &mut ops {
-        let Some(result) = tasks.poll(&mut task.0) else {
+        let Some(result) = TaskPoll(job_wake.as_deref()).poll(&mut task.0) else {
             continue;
         };
         commands
             .entity(entity)
             .remove::<(GitProcessTask, ConnectFolderCheckBare)>();
         if canceling {
-            tasks.notify(wake);
+            wake.0.as_ref().unwrap_or(Waker::noop()).wake_by_ref();
             continue;
         }
         match result.and_then(ProcessOutcome::text) {
@@ -265,7 +265,7 @@ fn drain_folder_bare_check(
                     .insert(VaultOperationOutcome(Err(error)));
             }
         }
-        tasks.notify(wake);
+        wake.0.as_ref().unwrap_or(Waker::noop()).wake_by_ref();
     }
 }
 
@@ -278,18 +278,25 @@ fn submit_folder_init_bare(
             Without<ConnectCanceling>,
         ),
     >,
-    tasks: VaultTasks,
+    job_wake: Option<Res<JobWake>>,
     mut commands: Commands,
 ) {
     for (entity, mode, remote, wake) in &ops {
         let folder = mode.folder.clone();
         let remote_arg = remote.0.to_string_lossy().into_owned();
-        let task = GitProcessTask(tasks.spawn(wake, move || {
+        let wake = wake
+            .0
+            .clone()
+            .or_else(|| job_wake.as_deref().map(|w| w.0.clone()));
+        let task = GitProcessTask(IoTaskPool::get().spawn(async move {
             let output = BareFolderInit {
                 folder: &folder,
                 remote_arg: &remote_arg,
             }
             .run()?;
+            if let Some(wake) = wake {
+                wake.wake();
+            }
             Ok(ProcessOutcome::from_output(output))
         }));
         commands.entity(entity).insert(task);
@@ -308,17 +315,17 @@ fn drain_folder_init_bare(
         With<ConnectFolderInitBare>,
     >,
     mut commands: Commands,
-    tasks: VaultTasks,
+    job_wake: Option<Res<JobWake>>,
 ) {
     for (entity, remote, wake, canceling, mut task) in &mut ops {
-        let Some(result) = tasks.poll(&mut task.0) else {
+        let Some(result) = TaskPoll(job_wake.as_deref()).poll(&mut task.0) else {
             continue;
         };
         commands
             .entity(entity)
             .remove::<(GitProcessTask, ConnectFolderInitBare)>();
         if canceling {
-            tasks.notify(wake);
+            wake.0.as_ref().unwrap_or(Waker::noop()).wake_by_ref();
             continue;
         }
         match result.and_then(ProcessOutcome::text) {
@@ -337,7 +344,7 @@ fn drain_folder_init_bare(
                     .insert(VaultOperationOutcome(Err(error)));
             }
         }
-        tasks.notify(wake);
+        wake.0.as_ref().unwrap_or(Waker::noop()).wake_by_ref();
     }
 }
 
@@ -350,14 +357,16 @@ fn submit_ensure_repo(
             Without<ConnectCanceling>,
         ),
     >,
-    tasks: VaultTasks,
+    job_wake: Option<Res<JobWake>>,
     mut commands: Commands,
 ) {
     for op in &ops {
         let (entity, storage, wake) = (op.entity, op.storage, op.wake);
         let repository = storage.0.repository().to_path_buf();
-        let task = tasks.spawn(wake, move || VaultRepositoryPath::at(&repository).ensure());
-        commands.entity(entity).insert(FsUnitTask(task));
+        let task = FsUnitTask::from((wake, job_wake.as_deref(), move || {
+            VaultRepositoryPath::at(&repository).ensure()
+        }));
+        commands.entity(entity).insert(task);
     }
 }
 
@@ -374,17 +383,17 @@ fn drain_ensure_repo(
         With<ConnectEnsureRepo>,
     >,
     mut commands: Commands,
-    tasks: VaultTasks,
+    job_wake: Option<Res<JobWake>>,
 ) {
     for (entity, is_create, init_only, wake, canceling, mut task) in &mut ops {
-        let Some(result) = tasks.poll(&mut task.0) else {
+        let Some(result) = TaskPoll(job_wake.as_deref()).poll(&mut task.0) else {
             continue;
         };
         commands
             .entity(entity)
             .remove::<(FsUnitTask, ConnectEnsureRepo)>();
         if canceling {
-            tasks.notify(wake);
+            wake.0.as_ref().unwrap_or(Waker::noop()).wake_by_ref();
             continue;
         }
         match result {
@@ -402,7 +411,7 @@ fn drain_ensure_repo(
                     .insert(VaultOperationOutcome(Err(error)));
             }
         }
-        tasks.notify(wake);
+        wake.0.as_ref().unwrap_or(Waker::noop()).wake_by_ref();
     }
 }
 
@@ -415,7 +424,7 @@ fn submit_resolve_url(
             Without<ConnectCanceling>,
         ),
     >,
-    git: GitProcesses,
+    job_wake: Option<Res<JobWake>>,
     mut commands: Commands,
 ) {
     for (entity, mode, wake) in &ops {
@@ -427,7 +436,11 @@ fn submit_resolve_url(
                 .entity(entity)
                 .remove::<(ConnectResolveUrl, ConnectActive, RepoClaim)>()
                 .insert(VaultOperationOutcome(Err(err)));
-            git.notify(wake);
+            wake.0
+                .as_ref()
+                .or(job_wake.as_deref().map(|w| &w.0))
+                .unwrap_or(Waker::noop())
+                .wake_by_ref();
             continue;
         }
         if spec.is_direct_url() {
@@ -438,7 +451,11 @@ fn submit_resolve_url(
                     ConnectRemoteUrl(repository.into()),
                     ConnectReadPreviousOrigin,
                 ));
-            git.notify(wake);
+            wake.0
+                .as_ref()
+                .or(job_wake.as_deref().map(|w| &w.0))
+                .unwrap_or(Waker::noop())
+                .wake_by_ref();
             continue;
         }
         let args = [
@@ -446,7 +463,8 @@ fn submit_resolve_url(
         ]
         .map(str::to_string)
         .to_vec();
-        let task = git.spawn_gh(wake, None, args);
+        let exec = VaultGhExec { dir: None, args };
+        let task = GitProcessTask::from((wake, job_wake.as_deref(), exec));
         commands.entity(entity).insert(task);
     }
 }
@@ -454,18 +472,18 @@ fn submit_resolve_url(
 fn drain_resolve_url(
     mut ops: Query<ConnectGitTask, With<ConnectResolveUrl>>,
     mut commands: Commands,
-    tasks: VaultTasks,
+    job_wake: Option<Res<JobWake>>,
 ) {
     for mut op in &mut ops {
         let (entity, wake, canceling, task) = (op.entity, op.wake, op.canceling, &mut op.task);
-        let Some(result) = tasks.poll(&mut task.0) else {
+        let Some(result) = TaskPoll(job_wake.as_deref()).poll(&mut task.0) else {
             continue;
         };
         commands
             .entity(entity)
             .remove::<(GitProcessTask, ConnectResolveUrl)>();
         if canceling {
-            tasks.notify(wake);
+            wake.0.as_ref().unwrap_or(Waker::noop()).wake_by_ref();
             continue;
         }
         let resolved = result.and_then(ProcessOutcome::text).and_then(|url| {
@@ -488,6 +506,6 @@ fn drain_resolve_url(
                     .insert(VaultOperationOutcome(Err(error)));
             }
         }
-        tasks.notify(wake);
+        wake.0.as_ref().unwrap_or(Waker::noop()).wake_by_ref();
     }
 }

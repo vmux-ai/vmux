@@ -42,24 +42,9 @@ impl Plugin for MonitorPollingPlugin {
     }
 }
 
-#[derive(SystemParam)]
-struct PollDelta<'w> {
-    real_time: Option<Res<'w, Time<Real>>>,
-    virtual_time: Option<Res<'w, Time>>,
-}
-
-impl PollDelta<'_> {
-    fn delta(&self) -> Duration {
-        self.real_time
-            .as_deref()
-            .map(Time::delta)
-            .or_else(|| self.virtual_time.as_deref().map(Time::delta))
-            .unwrap_or_default()
-    }
-}
-
 fn request_process_list(
-    time: PollDelta,
+    real_time: Option<Res<Time<Real>>>,
+    virtual_time: Option<Res<Time>>,
     clock: Option<Res<Clock>>,
     mut runtime: Query<(Entity, &mut ProcessMonitor)>,
     connected: Option<Single<(), With<ServiceConnected>>>,
@@ -70,8 +55,13 @@ fn request_process_list(
     let Ok((entity, mut runtime)) = runtime.single_mut() else {
         return;
     };
+    let delta = real_time
+        .as_deref()
+        .map(Time::delta)
+        .or_else(|| virtual_time.as_deref().map(Time::delta))
+        .unwrap_or_default();
     let claimed = monitors.iter().any(|owner| owner.is_added());
-    runtime.process_poll.tick(time.delta());
+    runtime.process_poll.tick(delta);
     if (claimed || runtime.process_poll.just_finished()) && connected.is_some() {
         service_requests.write(ServiceRequest(ClientMessage::ListProcesses));
     }
@@ -282,110 +272,102 @@ impl ProcessRows<'_, '_> {
     }
 }
 
-#[derive(SystemParam)]
-struct MonitorBroadcast<'w, 's> {
-    monitors: Query<
-        'w,
-        's,
-        (
-            Entity,
-            &'static mut ProcessMonitorView,
-            Has<ProcessMonitorViewDirty>,
-        ),
-        (With<PageReady>, With<KeyboardOwner>),
-    >,
-    commands: Commands<'w, 's>,
+const MONITOR_HISTORY_LIMIT: usize = 72;
+
+struct BroadcastMonitorState {
+    entity: Entity,
+    dirty: bool,
+    connected: bool,
+    cpu_ready: bool,
+    processes: Vec<ProcessEntry>,
+    locale: Locale,
+    view_dirty: bool,
 }
 
-impl MonitorBroadcast<'_, '_> {
-    const HISTORY_LIMIT: usize = 72;
+impl Command for BroadcastMonitorState {
+    type Out = ();
 
-    fn emit(
-        &mut self,
-        dirty: bool,
-        connected: bool,
-        cpu_ready: bool,
-        processes: &[ProcessEntry],
-        locale: &Locale,
-    ) {
-        let total_count = processes.len() as u32;
-        let managed_count = processes.iter().filter(|p| p.managed).count() as u32;
-        let total_cpu: f32 = processes.iter().map(|p| p.cpu_percent).sum();
-        let total_mem: u64 = processes.iter().map(|p| p.mem_bytes).sum();
-        for (entity, mut monitor, view_dirty) in &mut self.monitors {
-            if dirty || monitor.cpu_history.is_empty() {
-                monitor.cpu_history.push_back(total_cpu.max(0.0));
-                monitor
-                    .memory_history_mb
-                    .push_back(total_mem as f32 / (1024.0 * 1024.0));
-                while monitor.cpu_history.len() > Self::HISTORY_LIMIT {
-                    monitor.cpu_history.pop_front();
-                }
-                while monitor.memory_history_mb.len() > Self::HISTORY_LIMIT {
-                    monitor.memory_history_mb.pop_front();
-                }
+    fn apply(self, world: &mut World) {
+        let Some(mut monitor) = world.get_mut::<ProcessMonitorView>(self.entity) else {
+            return;
+        };
+        let total_count = self.processes.len() as u32;
+        let managed_count = self.processes.iter().filter(|p| p.managed).count() as u32;
+        let total_cpu: f32 = self.processes.iter().map(|p| p.cpu_percent).sum();
+        let total_mem: u64 = self.processes.iter().map(|p| p.mem_bytes).sum();
+        if self.dirty || monitor.cpu_history.is_empty() {
+            monitor.cpu_history.push_back(total_cpu.max(0.0));
+            monitor
+                .memory_history_mb
+                .push_back(total_mem as f32 / (1024.0 * 1024.0));
+            while monitor.cpu_history.len() > MONITOR_HISTORY_LIMIT {
+                monitor.cpu_history.pop_front();
             }
-            let query = monitor.query.trim().to_ascii_lowercase();
-            let mut visible: Vec<_> = processes
-                .iter()
-                .filter(|p| {
-                    query.is_empty()
-                        || p.id.to_ascii_lowercase().contains(&query)
-                        || p.shell.to_ascii_lowercase().contains(&query)
-                        || p.cwd.to_ascii_lowercase().contains(&query)
-                        || p.pid.to_string().contains(&query)
-                })
-                .cloned()
-                .collect();
-            visible.sort_by(|l, r| {
-                r.cpu_percent
-                    .total_cmp(&l.cpu_percent)
-                    .then_with(|| r.mem_bytes.cmp(&l.mem_bytes))
-                    .then_with(|| l.pid.cmp(&r.pid))
-            });
-            let cpu_hist: Vec<_> = monitor.cpu_history.iter().copied().collect();
-            let mem_hist: Vec<_> = monitor.memory_history_mb.iter().copied().collect();
-            let peak_cpu = cpu_hist.iter().copied().fold(0.0_f32, f32::max);
-            let peak_mem =
-                (mem_hist.iter().copied().fold(0.0_f32, f32::max) * 1024.0 * 1024.0) as u64;
-            let cpu_graph = Sparkline::plot(&cpu_hist, 5.0);
-            let mem_graph = Sparkline::plot(&mem_hist, 64.0);
-            let cpu = if cpu_ready {
-                ProcessUsageUiState {
-                    label: "CPU".to_string(),
-                    value: format!("{total_cpu:.1}%"),
-                    peak: format!("↑ {peak_cpu:.1}%"),
-                    line: cpu_graph.line,
-                    area: cpu_graph.area,
-                }
-            } else {
-                ProcessUsageUiState {
-                    label: "CPU".to_string(),
-                    ..Default::default()
-                }
-            };
-            let state = ProcessesUiState {
-                connected,
-                query: monitor.query.clone(),
-                total_count,
-                managed_count,
-                cpu,
-                memory: ProcessUsageUiState {
-                    label: locale.translate("services-memory"),
-                    value: ProcessMemory(total_mem).label(),
-                    peak: format!("↑ {}", ProcessMemory(peak_mem).label()),
-                    line: mem_graph.line,
-                    area: mem_graph.area,
-                },
-                processes: visible,
-            };
-            self.commands
-                .trigger(UiStateWrite::<ProcessesUiState>::from_event(entity, &state));
-            if view_dirty {
-                self.commands
-                    .entity(entity)
-                    .remove::<ProcessMonitorViewDirty>();
+            while monitor.memory_history_mb.len() > MONITOR_HISTORY_LIMIT {
+                monitor.memory_history_mb.pop_front();
             }
+        }
+        let query = monitor.query.trim().to_ascii_lowercase();
+        let mut visible: Vec<_> = self
+            .processes
+            .into_iter()
+            .filter(|p| {
+                query.is_empty()
+                    || p.id.to_ascii_lowercase().contains(&query)
+                    || p.shell.to_ascii_lowercase().contains(&query)
+                    || p.cwd.to_ascii_lowercase().contains(&query)
+                    || p.pid.to_string().contains(&query)
+            })
+            .collect();
+        visible.sort_by(|l, r| {
+            r.cpu_percent
+                .total_cmp(&l.cpu_percent)
+                .then_with(|| r.mem_bytes.cmp(&l.mem_bytes))
+                .then_with(|| l.pid.cmp(&r.pid))
+        });
+        let cpu_hist: Vec<_> = monitor.cpu_history.iter().copied().collect();
+        let mem_hist: Vec<_> = monitor.memory_history_mb.iter().copied().collect();
+        let peak_cpu = cpu_hist.iter().copied().fold(0.0_f32, f32::max);
+        let peak_mem = (mem_hist.iter().copied().fold(0.0_f32, f32::max) * 1024.0 * 1024.0) as u64;
+        let cpu_graph = Sparkline::plot(&cpu_hist, 5.0);
+        let mem_graph = Sparkline::plot(&mem_hist, 64.0);
+        let cpu = if self.cpu_ready {
+            ProcessUsageUiState {
+                label: "CPU".to_string(),
+                value: format!("{total_cpu:.1}%"),
+                peak: format!("↑ {peak_cpu:.1}%"),
+                line: cpu_graph.line,
+                area: cpu_graph.area,
+            }
+        } else {
+            ProcessUsageUiState {
+                label: "CPU".to_string(),
+                ..Default::default()
+            }
+        };
+        let state = ProcessesUiState {
+            connected: self.connected,
+            query: monitor.query.clone(),
+            total_count,
+            managed_count,
+            cpu,
+            memory: ProcessUsageUiState {
+                label: self.locale.translate("services-memory"),
+                value: ProcessMemory(total_mem).label(),
+                peak: format!("↑ {}", ProcessMemory(peak_mem).label()),
+                line: mem_graph.line,
+                area: mem_graph.area,
+            },
+            processes: visible,
+        };
+        world.trigger(UiStateWrite::<ProcessesUiState>::from_event(
+            self.entity,
+            &state,
+        ));
+        if self.view_dirty
+            && let Ok(mut entity) = world.get_entity_mut(self.entity)
+        {
+            entity.remove::<ProcessMonitorViewDirty>();
         }
     }
 }
@@ -394,24 +376,25 @@ fn broadcast_to_monitors(
     runtime: Query<(Entity, &ProcessMonitor, Has<ProcessMonitorDirty>)>,
     rows: ProcessRows,
     connected: Option<Single<(), With<ServiceConnected>>>,
-    mut broadcast: MonitorBroadcast,
+    monitors: Query<
+        (Entity, Has<ProcessMonitorViewDirty>),
+        (
+            With<ProcessMonitorView>,
+            With<PageReady>,
+            With<KeyboardOwner>,
+        ),
+    >,
     claimed: Query<(), (With<ProcessMonitorView>, Added<KeyboardOwner>)>,
     locale: Option<Res<ResolvedLocale>>,
     mut commands: Commands,
 ) {
-    if broadcast.monitors.is_empty() {
+    if monitors.is_empty() {
         return;
     }
     let Ok((runtime_entity, runtime, dirty)) = runtime.single() else {
         return;
     };
-    if !dirty
-        && claimed.is_empty()
-        && broadcast
-            .monitors
-            .iter()
-            .all(|(_, _, view_dirty)| !view_dirty)
-    {
+    if !dirty && claimed.is_empty() && monitors.iter().all(|(_, view_dirty)| !view_dirty) {
         return;
     }
 
@@ -426,7 +409,17 @@ fn broadcast_to_monitors(
             process.cpu_label.clear();
         }
     }
-    broadcast.emit(dirty, connected, runtime.cpu_ready, &processes, &locale);
+    for (entity, view_dirty) in &monitors {
+        commands.queue(BroadcastMonitorState {
+            entity,
+            dirty,
+            connected,
+            cpu_ready: runtime.cpu_ready,
+            processes: processes.clone(),
+            locale: locale.clone(),
+            view_dirty,
+        });
+    }
     commands
         .entity(runtime_entity)
         .remove::<ProcessMonitorDirty>();

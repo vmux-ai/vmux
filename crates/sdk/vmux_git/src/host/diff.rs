@@ -10,6 +10,8 @@ use super::repository::{BranchFilesCatalog, DiffSource};
 use branch_files::BranchFilesPlugin;
 pub(super) use branch_files::GitBranchFilesQuery;
 use requests::DiffRequestsPlugin;
+#[cfg(test)]
+pub(super) use requests::{FileDiffIdentity, GitDiffTarget};
 pub(super) use requests::{
     FileDiffRefresh, GitDiffQuery, PendingGitDiff, PendingGitDiffSeek, PrefetchBudget,
 };

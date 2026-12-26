@@ -1,10 +1,9 @@
 use super::super::key::{
-    AcceptedStorage, EcsKeyRequest, KeyCanceled, KeyOutcome, KeyPermissions, KeyPort,
-    KeyPortAllocator, KeyRequester, StoreKey, StoreRequest, VaultId,
+    AcceptedStorage, EcsKeyRequest, KeyAdmission, KeyCanceled, KeyNamespace, KeyOrigin, KeyOutcome,
+    KeyPermissions, KeyPort, KeyPortIo, KeyRequester, StoreKey, StoreRequest, VaultId, VaultKey,
+    VaultNamespace,
 };
-use super::super::process::{
-    ActiveVaultOperation, RepoClaim, VaultOperationOutcome, VaultTasks, VaultWake,
-};
+use super::super::process::{ActiveVaultOperation, RepoClaim, VaultOperationOutcome, VaultWake};
 use super::super::{
     KeyNamespaceRegistry, ReadyVaultOperation, VaultKeyNamespace, VaultOperationRequest,
     VaultStatusProjection,
@@ -13,7 +12,7 @@ use super::{
     RecoveryDecrypt, RecoveryDecryptTask, RecoveryStoreKey, RecoveryUnlockMode,
     RecoveryUnlockRequest, SyncActive, SyncBaseline, SyncCanceling, SyncCheckRepo,
     SyncCollectBefore, SyncKeyLoan, SyncKeyRequest, SyncManifest, SyncPendingClaim, SyncPhase,
-    SyncRemoteFiles, SyncValidity,
+    SyncRemoteFiles,
 };
 use crate::state::{VaultSyncRequest, VaultUnlockRecoveryKeyRequest};
 use crate::storage::VaultRecovery;
@@ -21,8 +20,12 @@ use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
 use std::collections::BTreeMap;
 use std::sync::Arc;
-use std::sync::atomic::AtomicBool;
-use vmux_ecs::{OperationBundle, OperationRetained, OperationTarget, OperationTargetRevision};
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::task::Waker;
+use vmux_ecs::{
+    Generation, JobWake, OperationBundle, OperationRetained, OperationTarget,
+    OperationTargetRevision, TaskPoll,
+};
 use zeroize::Zeroizing;
 
 pub(super) struct IntakePlugin;
@@ -55,20 +58,30 @@ fn admit(
         ),
     >,
     namespaces: Query<VaultKeyNamespace, KeyNamespaceRegistry>,
-    mut ports: KeyPortAllocator,
-    tasks: VaultTasks,
+    mut admissions: Query<&mut KeyAdmission, With<KeyNamespace>>,
+    job_wake: Option<Res<JobWake>>,
     mut commands: Commands,
 ) {
     let Ok(ns) = namespaces.single() else {
         return;
     };
     let (namespace, generation, captured) = (ns.entity, ns.generation, ns.storage);
-    let wake = tasks.wake();
+    let wake = VaultWake::from(job_wake.as_deref());
     for entity in &operations {
         let storage = captured.0.clone();
-        let Some((keys, ingress)) = ports.open(namespace, generation.value, entity) else {
+        let Ok(mut admission) = admissions.get_mut(namespace) else {
             continue;
         };
+        admission.0 = admission.0.wrapping_add(1).max(1);
+        let (keys, ingress) = KeyPortIo::open(
+            KeyOrigin {
+                operation: entity,
+                namespace,
+                generation: generation.value,
+                admission: admission.0,
+            },
+            wake.0.clone(),
+        );
         let canceled = Arc::new(AtomicBool::new(false));
         commands.entity(namespace).remove::<VaultStatusProjection>();
         commands
@@ -94,7 +107,7 @@ fn admit(
                 wake.clone(),
                 SyncPendingClaim,
             ));
-        tasks.notify(&wake);
+        wake.0.as_ref().unwrap_or(Waker::noop()).wake_by_ref();
     }
 }
 
@@ -107,20 +120,30 @@ fn admit_recovery_unlock(
         Added<ReadyVaultOperation>,
     >,
     namespaces: Query<VaultKeyNamespace, KeyNamespaceRegistry>,
-    mut ports: KeyPortAllocator,
-    tasks: VaultTasks,
+    mut admissions: Query<&mut KeyAdmission, With<KeyNamespace>>,
+    job_wake: Option<Res<JobWake>>,
     mut commands: Commands,
 ) {
     let Ok(ns) = namespaces.single() else {
         return;
     };
     let (namespace, generation, captured) = (ns.entity, ns.generation, ns.storage);
-    let wake = tasks.wake();
+    let wake = VaultWake::from(job_wake.as_deref());
     for (entity, request) in &operations {
         let storage = captured.0.clone();
-        let Some((keys, ingress)) = ports.open(namespace, generation.value, entity) else {
+        let Ok(mut admission) = admissions.get_mut(namespace) else {
             continue;
         };
+        admission.0 = admission.0.wrapping_add(1).max(1);
+        let (keys, ingress) = KeyPortIo::open(
+            KeyOrigin {
+                operation: entity,
+                namespace,
+                generation: generation.value,
+                admission: admission.0,
+            },
+            wake.0.clone(),
+        );
         commands.entity(namespace).remove::<VaultStatusProjection>();
         commands
             .entity(entity)
@@ -149,12 +172,13 @@ fn admit_recovery_unlock(
                 RecoveryUnlockMode,
                 SyncPendingClaim,
             ));
-        tasks.notify(&wake);
+        wake.0.as_ref().unwrap_or(Waker::noop()).wake_by_ref();
     }
 }
 
 fn cancel(
-    validity: SyncValidity,
+    namespaces: Query<&Generation<VaultNamespace>, With<KeyNamespace>>,
+    keys: Query<&Generation<VaultKey>, With<VaultKey>>,
     ops: Query<
         (
             Entity,
@@ -170,15 +194,24 @@ fn cancel(
             Without<VaultOperationOutcome>,
         ),
     >,
-    tasks: VaultTasks,
     mut commands: Commands,
 ) {
     for (entity, target, accepted, canceled, loan, wake) in &ops {
-        if validity.valid(target, accepted, canceled, loan) {
+        let valid = !canceled.is_some_and(|flag| flag.0.load(Ordering::Acquire))
+            && namespaces
+                .get(target.entity())
+                .is_ok_and(|generation| generation.value == accepted.0)
+            && loan
+                .and_then(|loan| loan.owner.zip(loan.generation))
+                .is_none_or(|(owner, expected)| {
+                    keys.get(owner)
+                        .is_ok_and(|current| current.value == expected)
+                });
+        if valid {
             continue;
         }
         commands.entity(entity).insert(SyncCanceling);
-        tasks.notify(wake);
+        wake.0.as_ref().unwrap_or(Waker::noop()).wake_by_ref();
     }
 }
 
@@ -197,7 +230,6 @@ fn claim_repo(
         ),
     >,
     existing: Query<&RepoClaim>,
-    tasks: VaultTasks,
     mut commands: Commands,
 ) {
     let mut newly_claimed: Vec<RepoClaim> = Vec::new();
@@ -223,7 +255,7 @@ fn claim_repo(
         } else {
             commands.entity(entity).insert(SyncCheckRepo);
         }
-        tasks.notify(wake);
+        wake.0.as_ref().unwrap_or(Waker::noop()).wake_by_ref();
     }
 }
 
@@ -236,14 +268,16 @@ fn submit_recovery_decrypt(
             Without<SyncCanceling>,
         ),
     >,
-    tasks: VaultTasks,
+    job_wake: Option<Res<JobWake>>,
     mut commands: Commands,
 ) {
     for (entity, storage, request, wake) in &ops {
         let recovery = VaultRecovery::from_storage(&storage.0);
         let key_text = request.0.clone();
-        let task = tasks.spawn(wake, move || recovery.decrypt_for_unlock(&key_text));
-        commands.entity(entity).insert(RecoveryDecryptTask(task));
+        let task = RecoveryDecryptTask::from((wake, job_wake.as_deref(), move || {
+            recovery.decrypt_for_unlock(&key_text)
+        }));
+        commands.entity(entity).insert(task);
     }
 }
 
@@ -259,17 +293,17 @@ fn drain_recovery_decrypt(
         With<RecoveryDecrypt>,
     >,
     mut commands: Commands,
-    tasks: VaultTasks,
+    job_wake: Option<Res<JobWake>>,
 ) {
     for (entity, port, wake, canceling, mut task) in &mut ops {
-        let Some(result) = tasks.poll(&mut task.0) else {
+        let Some(result) = TaskPoll(job_wake.as_deref()).poll(&mut task.0) else {
             continue;
         };
         commands
             .entity(entity)
             .remove::<(RecoveryDecryptTask, RecoveryDecrypt)>();
         if canceling {
-            tasks.notify(wake);
+            wake.0.as_ref().unwrap_or(Waker::noop()).wake_by_ref();
             continue;
         }
         match result {
@@ -302,14 +336,13 @@ fn drain_recovery_decrypt(
                     .insert(VaultOperationOutcome(Err(error)));
             }
         }
-        tasks.notify(wake);
+        wake.0.as_ref().unwrap_or(Waker::noop()).wake_by_ref();
     }
 }
 
 fn drain_recovery_store(
     ops: Query<(Entity, &SyncKeyRequest, &VaultWake, Has<SyncCanceling>), With<RecoveryStoreKey>>,
     outcomes: Query<&KeyOutcome>,
-    tasks: VaultTasks,
     mut commands: Commands,
 ) {
     for (entity, request, wake, canceling) in &ops {
@@ -321,7 +354,7 @@ fn drain_recovery_store(
             .entity(entity)
             .remove::<(SyncKeyRequest, RecoveryStoreKey)>();
         if canceling {
-            tasks.notify(wake);
+            wake.0.as_ref().unwrap_or(Waker::noop()).wake_by_ref();
             continue;
         }
         match &outcome.result {
@@ -342,6 +375,6 @@ fn drain_recovery_store(
                     .insert(VaultOperationOutcome(Err(error.clone())));
             }
         }
-        tasks.notify(wake);
+        wake.0.as_ref().unwrap_or(Waker::noop()).wake_by_ref();
     }
 }

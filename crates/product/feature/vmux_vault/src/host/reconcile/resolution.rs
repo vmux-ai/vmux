@@ -1,4 +1,4 @@
-use super::super::process::{VaultTasks, VaultWake};
+use super::super::process::VaultWake;
 use super::{
     AutomaticMerge, BaselineFile, CapturedLocal, ConflictCopyEntry, ConflictLabel, HostnameTask,
     LocalTextMergeRequest, MergeProgress, MergingReconcileSession, OpaqueConflict,
@@ -10,10 +10,10 @@ use crate::platform::{Platform, VaultPlatform};
 use crate::storage::{EntryKind, LocalEntry, SnapshotPath, VaultTextMerge};
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
-use bevy_ecs::system::SystemParam;
 use std::collections::BTreeSet;
 use std::path::Path;
-use vmux_ecs::OperationTarget;
+use std::task::Waker;
+use vmux_ecs::{JobWake, OperationTarget, TaskPoll};
 
 pub(super) struct ResolutionPlugin;
 
@@ -50,7 +50,7 @@ fn submit_text_merge(
         ),
     >,
     sessions: Query<&VaultWake, MergingReconcileSession>,
-    tasks: VaultTasks,
+    job_wake: Option<Res<JobWake>>,
     mut commands: Commands,
 ) {
     for (entity, target, baseline, local, remote, union_strategy) in &entries {
@@ -73,7 +73,7 @@ fn submit_text_merge(
         let local_bytes = local_entry.data.clone();
         let remote_bytes = remote_entry.data.clone();
         let flag = if union_strategy { "--union" } else { "--ours" };
-        let task = tasks.spawn(wake, move || {
+        let task = TextMergeTask::from((wake, job_wake.as_deref(), move || {
             VaultTextMerge {
                 baseline: &baseline_bytes,
                 local: &local_bytes,
@@ -81,8 +81,8 @@ fn submit_text_merge(
                 flag,
             }
             .run()
-        });
-        commands.entity(entity).insert(TextMergeTask(task));
+        }));
+        commands.entity(entity).insert(task);
     }
 }
 
@@ -95,11 +95,11 @@ fn drain_text_merge(
         &mut TextMergeTask,
     )>,
     sessions: Query<(&VaultWake, Has<ReconcileCanceling>), With<ReconcileSession>>,
-    tasks: VaultTasks,
+    job_wake: Option<Res<JobWake>>,
     mut commands: Commands,
 ) {
     for (entity, target, local, require_ron, mut task) in &mut tasks_query {
-        let Some(result) = tasks.poll(&mut task.0) else {
+        let Some(result) = TaskPoll(job_wake.as_deref()).poll(&mut task.0) else {
             continue;
         };
         commands
@@ -109,7 +109,7 @@ fn drain_text_merge(
             continue;
         };
         if canceling {
-            tasks.notify(wake);
+            wake.0.as_ref().unwrap_or(Waker::noop()).wake_by_ref();
             continue;
         }
         match result {
@@ -134,7 +134,7 @@ fn drain_text_merge(
                     .insert(ReconcileDone(Err(error)));
             }
         }
-        tasks.notify(wake);
+        wake.0.as_ref().unwrap_or(Waker::noop()).wake_by_ref();
     }
 }
 
@@ -149,7 +149,7 @@ fn request_conflict_label(
         ),
     >,
     conflicts: Query<&OperationTarget, (With<ReconcileEntry>, With<OpaqueConflict>)>,
-    tasks: VaultTasks,
+    job_wake: Option<Res<JobWake>>,
     mut commands: Commands,
 ) {
     for (session, wake) in &sessions {
@@ -157,101 +157,25 @@ fn request_conflict_label(
         if !has_conflict {
             continue;
         }
-        let task = tasks.spawn(wake, Platform::conflict_label);
-        commands.entity(session).insert(HostnameTask(task));
+        let task = HostnameTask::from((wake, job_wake.as_deref(), Platform::conflict_label));
+        commands.entity(session).insert(task);
     }
 }
 
 fn drain_conflict_label(
     mut sessions: Query<(Entity, &VaultWake, &mut HostnameTask), With<ReconcileSession>>,
-    tasks: VaultTasks,
+    job_wake: Option<Res<JobWake>>,
     mut commands: Commands,
 ) {
     for (session, wake, mut task) in &mut sessions {
-        let Some(label) = tasks.poll(&mut task.0) else {
+        let Some(label) = TaskPoll(job_wake.as_deref()).poll(&mut task.0) else {
             continue;
         };
         commands
             .entity(session)
             .remove::<HostnameTask>()
             .insert(ConflictLabel(label));
-        tasks.notify(wake);
-    }
-}
-
-#[derive(SystemParam)]
-struct ConflictCollector<'w, 's> {
-    all_paths:
-        Query<'w, 's, (&'static OperationTarget, &'static RelativePath), With<ReconcileEntry>>,
-    conflict_entries: Query<
-        'w,
-        's,
-        (
-            Entity,
-            &'static OperationTarget,
-            &'static RelativePath,
-            &'static CapturedLocal,
-            &'static RemoteFile,
-        ),
-        (With<ReconcileEntry>, With<OpaqueConflict>),
-    >,
-}
-
-impl ConflictCollector<'_, '_> {
-    fn collect(
-        &self,
-        session: Entity,
-    ) -> (
-        BTreeSet<String>,
-        Vec<(Entity, String, Option<LocalEntry>, Option<LocalEntry>)>,
-    ) {
-        let occupied = self
-            .all_paths
-            .iter()
-            .filter(|(target, _)| target.entity() == session)
-            .map(|(_, path)| path.0.clone())
-            .collect();
-        let mut conflicts: Vec<_> = self
-            .conflict_entries
-            .iter()
-            .filter(|(_, target, _, _, _)| target.entity() == session)
-            .map(|(entity, _, path, local, remote)| {
-                (entity, path.0.clone(), local.0.clone(), remote.0.clone())
-            })
-            .collect();
-        conflicts.sort_by(|left, right| left.1.cmp(&right.1));
-        (occupied, conflicts)
-    }
-
-    fn allocate_path(
-        label: &str,
-        path: &str,
-        occupied: &mut BTreeSet<String>,
-    ) -> Result<String, String> {
-        let path = Path::new(path);
-        let parent = path.parent().unwrap_or_else(|| Path::new(""));
-        let stem = path
-            .file_stem()
-            .and_then(|stem| stem.to_str())
-            .unwrap_or("file");
-        let extension = path.extension().and_then(|extension| extension.to_str());
-        for index in 1..=u16::MAX {
-            let suffix = if index == 1 {
-                String::new()
-            } else {
-                format!(" {index}")
-            };
-            let file_name = match extension {
-                Some(extension) => format!("{stem} (Conflicted copy {label}){suffix}.{extension}"),
-                None => format!("{stem} (Conflicted copy {label}){suffix}"),
-            };
-            let candidate = parent.join(file_name).to_string_lossy().replace('\\', "/");
-            SnapshotPath(&candidate).validate()?;
-            if occupied.insert(candidate.clone()) {
-                return Ok(candidate);
-            }
-        }
-        Err("failed to allocate Vault conflict copy".to_string())
+        wake.0.as_ref().unwrap_or(Waker::noop()).wake_by_ref();
     }
 }
 
@@ -265,15 +189,37 @@ fn allocate_conflict_copies(
             Without<ReconcileCanceling>,
         ),
     >,
-    collector: ConflictCollector,
-    tasks: VaultTasks,
+    all_paths: Query<(&OperationTarget, &RelativePath), With<ReconcileEntry>>,
+    conflict_entries: Query<
+        (
+            Entity,
+            &OperationTarget,
+            &RelativePath,
+            &CapturedLocal,
+            &RemoteFile,
+        ),
+        (With<ReconcileEntry>, With<OpaqueConflict>),
+    >,
     mut commands: Commands,
 ) {
     for (session, label, wake) in &sessions {
         if progress.has_pending(session) {
             continue;
         }
-        let (mut occupied, conflicts) = collector.collect(session);
+        let mut occupied: BTreeSet<String> = all_paths
+            .iter()
+            .filter(|(target, _)| target.entity() == session)
+            .map(|(_, path)| path.0.clone())
+            .collect();
+        let mut conflicts: Vec<(Entity, String, Option<LocalEntry>, Option<LocalEntry>)> =
+            conflict_entries
+                .iter()
+                .filter(|(_, target, _, _, _)| target.entity() == session)
+                .map(|(entity, _, path, local, remote)| {
+                    (entity, path.0.clone(), local.0.clone(), remote.0.clone())
+                })
+                .collect();
+        conflicts.sort_by(|left, right| left.1.cmp(&right.1));
         if conflicts.is_empty() {
             continue;
         }
@@ -285,7 +231,37 @@ fn allocate_conflict_copies(
             let Some(local_entry) = local else {
                 continue;
             };
-            match ConflictCollector::allocate_path(&label.0, &path, &mut occupied) {
+            let source = Path::new(&path);
+            let parent = source.parent().unwrap_or_else(|| Path::new(""));
+            let stem = source
+                .file_stem()
+                .and_then(|stem| stem.to_str())
+                .unwrap_or("file");
+            let extension = source.extension().and_then(|extension| extension.to_str());
+            let mut allocated = Err("failed to allocate Vault conflict copy".to_string());
+            for index in 1..=u16::MAX {
+                let suffix = if index == 1 {
+                    String::new()
+                } else {
+                    format!(" {index}")
+                };
+                let file_name = match extension {
+                    Some(extension) => {
+                        format!("{stem} (Conflicted copy {}){suffix}.{extension}", label.0)
+                    }
+                    None => format!("{stem} (Conflicted copy {}){suffix}", label.0),
+                };
+                let candidate = parent.join(file_name).to_string_lossy().replace('\\', "/");
+                if let Err(error) = SnapshotPath(&candidate).validate() {
+                    allocated = Err(error);
+                    break;
+                }
+                if occupied.insert(candidate.clone()) {
+                    allocated = Ok(candidate);
+                    break;
+                }
+            }
+            match allocated {
                 Ok(copy_path) => {
                     commands.spawn((
                         ReconcileEntry,
@@ -307,6 +283,6 @@ fn allocate_conflict_copies(
                 }
             }
         }
-        tasks.notify(wake);
+        wake.0.as_ref().unwrap_or(Waker::noop()).wake_by_ref();
     }
 }

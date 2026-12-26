@@ -51,8 +51,8 @@ struct RenamePrompt;
 struct DeletePrompt;
 
 #[derive(Component)]
-struct PromptTarget {
-    path: PathBuf,
+pub(super) struct PromptTarget {
+    pub(super) path: PathBuf,
     name: String,
 }
 

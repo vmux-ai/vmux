@@ -1,17 +1,17 @@
 use std::collections::HashMap;
 
-use bevy::ecs::system::{Commands, SystemParam};
+use bevy::ecs::system::Commands;
 use bevy::prelude::*;
 use vmux_ecs::browser::{
     BrowserInteractResponse, BrowserNavigationSnapshotResponse, BrowserScrollResponse,
     BrowserSnapshotRequest, BrowserSnapshotResponse,
 };
 use vmux_layout::Browser;
-use vmux_layout::active_pane::FocusedStack;
 
 use crate::page_backend::{
     PageAutomationSet, PageDocRevision, PageSnapshotCompleted, PageSnapshotDispatch,
 };
+use crate::scroll::PageInteractionTargets;
 use pending_nav::PendingNavPlugin;
 #[cfg(test)]
 use routes::NavigationSnapshotResponseRoute;
@@ -55,7 +55,7 @@ impl Plugin for SnapshotPlugin {
 
 fn start_snapshots(
     mut reader: MessageReader<BrowserSnapshotRequest>,
-    targets: BrowserTarget,
+    targets: PageInteractionTargets,
     routes: SnapshotRouteQueries,
     mut dispatch: MessageWriter<PageSnapshotDispatch>,
     mut replies: SnapshotRouteReplies,
@@ -63,7 +63,7 @@ fn start_snapshots(
 ) {
     for request in reader.read() {
         let explicit_target = request.webview.is_some() || request.pane.is_some();
-        let webview = targets.resolve(request.webview, request.pane.as_deref());
+        let webview = targets.resolve_target(request.webview, request.pane.as_deref());
         let existing = routes.pending_route(request.request_id);
         if let Some(target) = webview {
             let doc_revision = routes.revisions.get(target).copied().unwrap_or_default();
@@ -103,43 +103,6 @@ fn start_snapshots(
             continue;
         }
         replies.send(3, request.request_id, result);
-    }
-}
-
-#[derive(SystemParam)]
-pub(crate) struct BrowserTarget<'w, 's> {
-    active: FocusedStack<'w, 's>,
-    targets: vmux_layout::target::BrowserTargets<'w, 's>,
-}
-
-impl BrowserTarget<'_, '_> {
-    pub(crate) fn resolve(&self, webview: Option<Entity>, pane: Option<&str>) -> Option<Entity> {
-        if let Some(webview) = webview {
-            return self.targets.is_settled_webview(webview).then_some(webview);
-        }
-        if pane.is_some() {
-            return self.resolve_pane(pane);
-        }
-        self.resolve_pane(None).or_else(|| {
-            self.targets
-                .most_recent_webview()
-                .filter(|webview| self.targets.is_settled_webview(*webview))
-        })
-    }
-
-    pub(crate) fn resolve_pane(&self, pane: Option<&str>) -> Option<Entity> {
-        let target = match pane {
-            Some(target) => self.targets.target(target),
-            None => self
-                .active
-                .local()
-                .pane
-                .filter(|pane| self.targets.contains_pane(*pane))
-                .map(vmux_layout::target::BrowserTarget::pane),
-        }?;
-        self.targets
-            .webview(target)
-            .filter(|webview| self.targets.is_settled_webview(*webview))
     }
 }
 

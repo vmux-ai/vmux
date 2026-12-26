@@ -1,13 +1,12 @@
 use std::path::PathBuf;
 
 use bevy_app::prelude::*;
+use bevy_cef::prelude::Browsers;
 use bevy_ecs::prelude::*;
 use vmux_ecs::UiEvent;
 use vmux_ecs::event::*;
 
-use super::{
-    ExplorerFocusDispatch, ExplorerTreeActions, ExplorerTreeDirRefresh, ExplorerTreeSubtreeEvict,
-};
+use super::{ExplorerTreeActions, ExplorerTreeDirRefresh, ExplorerTreeSubtreeEvict};
 use crate::host::explorer::{
     ExplorerFocusState, ExplorerTreeChanged, ExplorerTreeDirty, ExplorerTreeUsers, RevealCurrent,
     TreeDirectoryExpanded, UsesExplorerTree,
@@ -171,14 +170,27 @@ fn reveal_current(
         &UsesExplorerTree,
     )>,
     mut actions: ExplorerTreeActions,
-    mut focus: ExplorerFocusDispatch,
+    browsers: Option<NonSend<Browsers>>,
 ) {
     let entity = trigger.event().entity;
     let Ok((view, mut state, tree_of)) = query.get_mut(entity) else {
         return;
     };
     actions.reveal(entity, &view.path, &mut state, tree_of.0);
-    focus.focus(entity, &view.path, trigger.event().reveal, &mut state);
+    if browsers
+        .as_deref()
+        .is_some_and(|browsers| browsers.can_emit_to(&entity))
+    {
+        state.focus_revision = state.focus_revision.wrapping_add(1).max(1);
+        let effect = vmux_ecs::event::ExplorerFocusEvent {
+            revision: state.focus_revision,
+            path: view.path.to_string_lossy().into_owned(),
+            reveal: trigger.event().reveal,
+        };
+        actions
+            .commands
+            .trigger(vmux_ecs::FileUiStateWrite::from_event(entity, &effect));
+    }
 }
 
 fn collapse_all(

@@ -11,7 +11,7 @@ use vmux_git::worktree::RepoLabel;
 use vmux_project::contract::{ProjectCatalogView, ProjectUiState, ProjectView};
 use vmux_project::{ProjectId, ProjectRoute};
 
-use super::{PendingProjectOperation, ProjectCollectionViews, ProjectPageCatalog};
+use super::{PendingProjectOperation, ProjectPageCatalog};
 use crate::host::project_store::{ProjectSaved, Snapshot};
 use crate::storage::ExplorerStorage;
 
@@ -73,7 +73,9 @@ pub(super) struct ProjectOperationPages<'w, 's> {
     >,
     pending: Query<'w, 's, &'static OperationTarget, With<PendingProjectOperation>>,
     catalogs: Query<'w, 's, &'static ProjectPageCatalog>,
-    collection_views: ProjectCollectionViews<'w, 's>,
+    hierarchy: vmux_ecs::layout::space::SpaceHierarchy<'w, 's>,
+    collection_views:
+        Query<'w, 's, &'static vmux_ecs::CollectionView, With<vmux_ecs::layout::space::Space>>,
 }
 
 impl ProjectOperationPages<'_, '_> {
@@ -109,7 +111,12 @@ impl ProjectOperationPages<'_, '_> {
     }
 
     pub(super) fn pending_state(&self, webview: Entity) -> ProjectUiState {
-        let collection_view = self.collection_views.get(webview);
+        let collection_view = self
+            .hierarchy
+            .get(webview)
+            .and_then(|space| self.collection_views.get(space).ok())
+            .copied()
+            .unwrap_or_default();
         match self.catalogs.get(webview) {
             Ok(catalog) => ProjectUiState {
                 view: ProjectView::Catalog(ProjectCatalogView {

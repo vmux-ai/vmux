@@ -7,8 +7,7 @@ use vmux_ecs::time::{Clock, Deadline, DeadlinePlugin, DeadlineReached};
 use vmux_layout::Browser;
 
 use crate::page_backend::{PageAutomationSet, PageEvalCompleted, PageEvalDispatch};
-use crate::scroll::SensitivePageGuard;
-use crate::snapshot::BrowserTarget;
+use crate::scroll::PageInteractionTargets;
 
 struct PageEvalTimeoutDeadline;
 
@@ -72,22 +71,21 @@ impl TryFrom<&str> for PageEvalRequestId {
 
 fn start(
     mut reader: MessageReader<BrowserEvaluateRequest>,
-    targets: BrowserTarget,
-    sensitive: SensitivePageGuard,
+    targets: PageInteractionTargets,
     clock: Option<Res<Clock>>,
     mut dispatch: MessageWriter<PageEvalDispatch>,
     mut writer: MessageWriter<BrowserEvaluateResponse>,
     mut commands: Commands,
 ) {
     for request in reader.read() {
-        let Some(webview) = targets.resolve(None, request.pane.as_deref()) else {
+        let Some(webview) = targets.resolve_webview(request.pane.as_deref()) else {
             writer.write(BrowserEvaluateResponse {
                 request_id: request.request_id,
                 result: Err("browser_evaluate: target page is unavailable".to_string()),
             });
             continue;
         };
-        if sensitive.is_read_only(webview) {
+        if targets.is_read_only(webview) {
             writer.write(BrowserEvaluateResponse {
                 request_id: request.request_id,
                 result: Err(

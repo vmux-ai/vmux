@@ -1,4 +1,5 @@
 use bevy_app::prelude::*;
+use bevy_cef::prelude::Browsers;
 use bevy_ecs::prelude::*;
 use vmux_ecs::UiEvent;
 use vmux_ecs::event::{
@@ -190,14 +191,15 @@ fn emit(
         (Entity, &ExplorerSearchQuery, Option<&ExplorerSearchResults>),
         GlobalSearchDirtyReady,
     >,
-    browsers: crate::host::delivery::Surface,
+    browsers: Option<NonSend<Browsers>>,
+    documents: Query<(), With<ExplorerDocument>>,
     mut commands: Commands,
 ) {
-    if !browsers.available() {
+    let Some(browsers) = browsers.as_deref() else {
         return;
-    }
+    };
     for (entity, form, results) in &query {
-        if !browsers.can_emit_to(&entity) {
+        if !documents.contains(entity) || !browsers.can_emit_to(&entity) {
             continue;
         }
         let event = match results {

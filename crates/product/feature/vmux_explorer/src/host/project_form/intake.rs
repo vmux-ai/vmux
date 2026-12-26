@@ -1,12 +1,11 @@
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
-use bevy_ecs::system::SystemParam;
 use vmux_ecs::{OperationBundle, OperationTarget, UiEvent};
 use vmux_project::ProjectRoute;
-use vmux_project::contract::{ProjectFolderPickRequest, ProjectSaveRequest};
+use vmux_project::contract::{ProjectFolderPickRequest, ProjectFormUiState, ProjectSaveRequest};
 use vmux_window::dialog::FolderPickRequest;
 
-use super::{Feedback, FolderTask, SaveDraft, SelectedFolder};
+use super::{FinishFormFeedback, FolderTask, ProjectFormSession, SaveDraft, SelectedFolder};
 
 pub(super) struct IntakePlugin;
 
@@ -19,17 +18,46 @@ impl Plugin for IntakePlugin {
 fn pick(
     trigger: On<UiEvent<ProjectFolderPickRequest>>,
     pages: Query<&vmux_ecs::PageMetadata>,
-    mut feedback: Feedback,
+    mut sessions: Query<&mut ProjectFormSession>,
     mut commands: Commands,
 ) {
     let event = trigger.event();
     if !pages
         .get(event.page)
         .is_ok_and(|page| ProjectRoute(&page.url).is_page())
-        || !feedback.start(event.page, &event.payload.request_id)
     {
         return;
     }
+    let published = match sessions.get_mut(event.page) {
+        Ok(mut session) => {
+            if session.state.request_id == event.payload.request_id && session.state.pending {
+                return;
+            }
+            if session.state.request_id != event.payload.request_id {
+                session.state.folder = None;
+            }
+            session.state.request_id = event.payload.request_id.clone();
+            session.state.pending = true;
+            session.state.error = None;
+            session.state.saved = None;
+            session.state.clone()
+        }
+        Err(_) => {
+            let state = ProjectFormUiState {
+                request_id: event.payload.request_id.clone(),
+                pending: true,
+                ..Default::default()
+            };
+            commands.entity(event.page).insert(ProjectFormSession {
+                url: String::new(),
+                state: state.clone(),
+            });
+            state
+        }
+    };
+    commands.trigger(vmux_ecs::UiStateWrite::<ProjectFormUiState>::from_event(
+        event.page, &published,
+    ));
     let mut request = FolderPickRequest::default().titled(vmux_i18n::translate("project-import"));
     if !event.payload.directory.is_empty() {
         request = request.in_directory(event.payload.directory.clone());
@@ -45,42 +73,64 @@ fn pick(
     ));
 }
 
-#[derive(SystemParam)]
-struct SourceSelection<'w, 's> {
-    pages: Query<'w, 's, &'static vmux_ecs::PageMetadata>,
-    selected: Query<'w, 's, &'static SelectedFolder>,
-}
-
 fn save(
     trigger: On<UiEvent<ProjectSaveRequest>>,
     projects: vmux_ecs::profile::Projects,
-    selection: SourceSelection,
-    mut feedback: Feedback,
+    pages: Query<&vmux_ecs::PageMetadata>,
+    selected: Query<&SelectedFolder>,
+    mut sessions: Query<&mut ProjectFormSession>,
     mut commands: Commands,
 ) {
     let event = trigger.event();
-    if !selection
-        .pages
+    if !pages
         .get(event.page)
         .is_ok_and(|page| ProjectRoute(&page.url).is_page())
-        || !feedback.start(event.page, &event.payload.request_id)
     {
         return;
     }
+    let published = match sessions.get_mut(event.page) {
+        Ok(mut session) => {
+            if session.state.request_id == event.payload.request_id && session.state.pending {
+                return;
+            }
+            if session.state.request_id != event.payload.request_id {
+                session.state.folder = None;
+            }
+            session.state.request_id = event.payload.request_id.clone();
+            session.state.pending = true;
+            session.state.error = None;
+            session.state.saved = None;
+            session.state.clone()
+        }
+        Err(_) => {
+            let state = ProjectFormUiState {
+                request_id: event.payload.request_id.clone(),
+                pending: true,
+                ..Default::default()
+            };
+            commands.entity(event.page).insert(ProjectFormSession {
+                url: String::new(),
+                state: state.clone(),
+            });
+            state
+        }
+    };
+    commands.trigger(vmux_ecs::UiStateWrite::<ProjectFormUiState>::from_event(
+        event.page, &published,
+    ));
     let root = match projects.path() {
         Ok(root) => root.to_path_buf(),
         Err(error) => {
-            feedback.finish(
-                event.page,
-                &event.payload.request_id,
-                Err(error.to_string()),
-                None,
-            );
+            commands.queue(FinishFormFeedback {
+                webview: event.page,
+                request_id: event.payload.request_id.clone(),
+                result: Err(error.to_string()),
+                saved: None,
+            });
             return;
         }
     };
-    let chosen = selection
-        .selected
+    let chosen = selected
         .get(event.page)
         .ok()
         .filter(|selected| selected.request_id == event.payload.request_id)

@@ -1,119 +1,17 @@
 use std::path::{Path, PathBuf};
 
 use bevy_app::{App, Plugin};
+#[cfg(test)]
 use bevy_ecs::prelude::*;
-use bevy_ecs::system::SystemParam;
 #[cfg(test)]
 use vmux_path::PathIdentity;
 use vmux_path::ScopedPath;
 
-use crate::state::GitPageControllerState;
-
-use super::repository::RequestPath;
 use operations::OperationChangesPlugin;
 use working_tree::WorkingTreeChangesPlugin;
 
 mod operations;
 mod working_tree;
-
-#[derive(SystemParam)]
-pub(super) struct MutationAuthority<'w, 's> {
-    pages: Query<
-        'w,
-        's,
-        (
-            &'static super::state::GitState,
-            &'static GitPageControllerState,
-        ),
-    >,
-    files: Query<'w, 's, &'static super::status::FileGit>,
-}
-
-impl MutationAuthority<'_, '_> {
-    fn root(&self, entity: Entity) -> Option<PathBuf> {
-        if let Ok((state, _)) = self.pages.get(entity) {
-            if state.snapshot.loading {
-                return None;
-            }
-            return state
-                .snapshot
-                .repository
-                .as_ref()
-                .map(|repository| PathBuf::from(&repository.repo_root));
-        }
-        let file = self.files.get(entity).ok()?;
-        (!file.state.repo_root.is_empty()).then(|| PathBuf::from(&file.state.repo_root))
-    }
-
-    fn page(&self, entity: Entity) -> Option<(&super::state::GitState, &GitPageControllerState)> {
-        let (state, controller) = self.pages.get(entity).ok()?;
-        (!state.snapshot.loading).then_some((state, controller))
-    }
-
-    fn stage_file(
-        &self,
-        entity: Entity,
-        display: &str,
-        bytes: &[u8],
-    ) -> Option<(PathBuf, PathBuf)> {
-        self.resolve_file(
-            entity,
-            display,
-            bytes,
-            |entry| entry.staged || entry.unstaged,
-            |controller| controller.operations.toggle_stage,
-        )
-    }
-
-    fn discard_file(
-        &self,
-        entity: Entity,
-        display: &str,
-        bytes: &[u8],
-    ) -> Option<(PathBuf, PathBuf)> {
-        self.resolve_file(
-            entity,
-            display,
-            bytes,
-            |entry| entry.can_discard(),
-            |controller| controller.operations.discard,
-        )
-    }
-
-    fn resolve_file(
-        &self,
-        entity: Entity,
-        display: &str,
-        bytes: &[u8],
-        entry_eligible: impl FnOnce(&crate::event::GitFileEntry) -> bool,
-        selected_eligible: impl FnOnce(&GitPageControllerState) -> bool,
-    ) -> Option<(PathBuf, PathBuf)> {
-        let root = self.root(entity)?;
-        let requested = RequestPath::new(display, bytes).resolve(&root);
-        let path = RepoEntryPath(&root).resolve(&requested)?;
-        if let Ok(file) = self.files.get(entity) {
-            let file_path = RepoEntryPath(&root).resolve(Path::new(&file.state.path))?;
-            return (file_path == path).then_some((root, path));
-        }
-        let (state, controller) = self.pages.get(entity).ok()?;
-        let repository = state.snapshot.repository.as_ref()?;
-        if let Some(entry) = repository.files.iter().find(|entry| {
-            RepoEntryPath(&root)
-                .resolve(&RequestPath::new(&entry.path, &entry.path_bytes).resolve(&root))
-                .is_some_and(|candidate| candidate == path)
-        }) {
-            return entry_eligible(entry).then_some((root, path));
-        }
-        if !selected_eligible(controller) {
-            return None;
-        }
-        let selected = !controller.selected_abs_path.is_empty()
-            && RepoEntryPath(&root)
-                .resolve(Path::new(&controller.selected_abs_path))
-                .is_some_and(|candidate| candidate == path);
-        selected.then_some((root, path))
-    }
-}
 
 struct RepoEntryPath<'a>(&'a Path);
 
@@ -154,6 +52,7 @@ mod tests {
     use crate::host::job::StageJob;
     use crate::host::job_runner::GitJob;
     use crate::host::repository::{GitRepository, test_repo};
+    use crate::state::GitPageControllerState;
     use vmux_ecs::UiEvent;
 
     fn page(app: &mut App, root: &std::path::Path, file: &std::path::Path) -> Entity {

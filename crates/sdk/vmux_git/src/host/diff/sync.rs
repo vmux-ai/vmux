@@ -4,10 +4,10 @@ use bevy_ecs::prelude::*;
 use crate::state::GitPageControllerState;
 
 use super::super::job::{DiffJob, GitForegroundRead};
-use super::super::job_runner::{GitJob, QueuedGitJobs};
+use super::super::job_runner::{CancelQueuedGitJobs, GitJob};
 use super::super::repository::GitRepository;
 use super::super::state::{GitDiffRevealRanges, GitRepositoryRevision, GitState};
-use super::super::status::FileGitStates;
+use super::super::status::{FileGit, FileGitDiffStarted};
 use super::branch_files::GitBranchFilesQuery;
 use super::requests::{
     Generation, GitDiffQuery, GitDiffTarget, PendingGitDiff, PendingGitDiffSeek, PrefetchBudget,
@@ -44,7 +44,6 @@ fn page_targets(
         Option<&BranchDiffCursor>,
         Option<&BranchDiffPriority>,
     )>,
-    queued_diffs: QueuedGitJobs<DiffJob>,
     mut commands: Commands,
 ) {
     for (
@@ -74,7 +73,7 @@ fn page_targets(
             continue;
         }
         let Some(target) = GitDiffTarget::for_page(&state, &controller) else {
-            queued_diffs.cancel_for(entity, &mut commands);
+            commands.queue(CancelQueuedGitJobs::<DiffJob>::from(entity));
             if current.is_some() || pending.is_some() || state.snapshot.diff_viewport.is_some() {
                 state.snapshot.diff_loading = false;
                 state.snapshot.diff_viewport = None;
@@ -88,7 +87,7 @@ fn page_targets(
         let target_changed = current.is_some_and(|current| current.target != target)
             || pending.is_some_and(|pending| pending.target != target);
         if target_changed {
-            queued_diffs.cancel_for(entity, &mut commands);
+            commands.queue(CancelQueuedGitJobs::<DiffJob>::from(entity));
             state.snapshot.diff_loading = true;
             state.snapshot.diff_viewport = None;
             state.snapshot.diff_rows.clear();
@@ -145,9 +144,9 @@ fn start_requests(
     controllers: Query<&GitPageControllerState>,
     generations: Query<&Generation>,
     mut pages: Query<(&mut GitState, &mut GitDiffRevealRanges)>,
-    mut files: FileGitStates,
-    queued_diffs: QueuedGitJobs<DiffJob>,
+    mut files: Query<&mut FileGit>,
     branch_diffs: BranchDiffs,
+    mut commands: Commands,
 ) {
     for (entity, pending, current, source, branch_files) in &pending {
         let target_changed = current.is_none_or(|current| current.target != pending.target);
@@ -164,10 +163,10 @@ fn start_requests(
                 page.snapshot.diff_rows.clear();
                 revealed.0.clear();
             }
-        } else if files.files.contains(entity) {
-            files.start_diff(entity, target_changed);
+        } else if let Ok(mut file) = files.get_mut(entity) {
+            let _ = FileGitDiffStarted::from((&mut *file, target_changed));
         } else {
-            files.commands.entity(entity).remove::<PendingGitDiff>();
+            commands.entity(entity).remove::<PendingGitDiff>();
             continue;
         }
         let mut sequence = generations.get(entity).copied().unwrap_or_default();
@@ -177,8 +176,8 @@ fn start_requests(
         let content = source
             .filter(|source| source.dirty)
             .map(|source| source.content.clone());
-        queued_diffs.cancel_for(entity, &mut files.commands);
-        branch_diffs.clear_continuations(entity, &mut files.commands);
+        commands.queue(CancelQueuedGitJobs::<DiffJob>::from(entity));
+        branch_diffs.clear_continuations(entity, &mut commands);
         let query = GitDiffQuery {
             target: target.clone(),
             generation,
@@ -189,7 +188,7 @@ fn start_requests(
             loading: true,
         };
         let mut job = DiffJob::from((&query, 0, content));
-        let mut owner = files.commands.entity(entity);
+        let mut owner = commands.entity(entity);
         owner
             .remove::<(PendingGitDiff, PendingGitDiffSeek)>()
             .insert((query, sequence, PrefetchBudget::fresh()));
@@ -210,7 +209,7 @@ fn start_requests(
         } else {
             owner.remove::<(BranchDiffCursor, BranchDiffPriority)>();
         }
-        files.commands.spawn((
+        commands.spawn((
             GitJob::new(entity),
             GitForegroundRead,
             GitRepository::at(target.repo_root),

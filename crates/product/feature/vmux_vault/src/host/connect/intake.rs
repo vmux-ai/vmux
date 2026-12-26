@@ -1,13 +1,15 @@
-use super::super::key::{AcceptedStorage, KeyCanceled, KeyPermissions, KeyPortAllocator};
-use super::super::process::{ActiveVaultOperation, VaultOperationOutcome, VaultTasks, VaultWake};
+use super::super::key::{
+    AcceptedStorage, KeyAdmission, KeyCanceled, KeyNamespace, KeyOrigin, KeyPermissions, KeyPortIo,
+    VaultKey, VaultNamespace,
+};
+use super::super::process::{ActiveVaultOperation, VaultOperationOutcome, VaultWake};
 use super::super::{
     KeyNamespaceRegistry, ReadyVaultOperation, VaultKeyNamespace, VaultOperationRequest,
     VaultStatusProjection,
 };
 use super::{
     ConnectActive, ConnectCanceling, ConnectCreateMode, ConnectFolderMode, ConnectKeyLoan,
-    ConnectPendingClaim, ConnectPhase, ConnectRemoteMode, ConnectResultMessage, ConnectValidity,
-    FolderDialogTask,
+    ConnectPendingClaim, ConnectPhase, ConnectRemoteMode, ConnectResultMessage, FolderDialogTask,
 };
 use crate::state::{
     VaultChooseCloudFolderRequest, VaultConnectFolderRequest, VaultConnectRequest,
@@ -18,8 +20,12 @@ use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
-use std::sync::atomic::AtomicBool;
-use vmux_ecs::{OperationBundle, OperationRetained, OperationTarget, OperationTargetRevision};
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::task::Waker;
+use vmux_ecs::{
+    Generation, JobWake, OperationBundle, OperationRetained, OperationTarget,
+    OperationTargetRevision,
+};
 use vmux_window::dialog::FolderPickRequest;
 
 pub(super) struct IntakePlugin;
@@ -48,20 +54,30 @@ fn admit_create(
         Added<ReadyVaultOperation>,
     >,
     namespaces: Query<VaultKeyNamespace, KeyNamespaceRegistry>,
-    mut ports: KeyPortAllocator,
-    tasks: VaultTasks,
+    mut admissions: Query<&mut KeyAdmission, With<KeyNamespace>>,
+    job_wake: Option<Res<JobWake>>,
     mut commands: Commands,
 ) {
     let Ok(ns) = namespaces.single() else {
         return;
     };
     let (namespace, generation, captured) = (ns.entity, ns.generation, ns.storage);
-    let wake = tasks.wake();
+    let wake = VaultWake::from(job_wake.as_deref());
     for (entity, request) in &operations {
         let storage = captured.0.clone();
-        let Some((keys, ingress)) = ports.open(namespace, generation.value, entity) else {
+        let Ok(mut admission) = admissions.get_mut(namespace) else {
             continue;
         };
+        admission.0 = admission.0.wrapping_add(1).max(1);
+        let (keys, ingress) = KeyPortIo::open(
+            KeyOrigin {
+                operation: entity,
+                namespace,
+                generation: generation.value,
+                admission: admission.0,
+            },
+            wake.0.clone(),
+        );
         let visibility = if request.0.private {
             RepositoryVisibility::Private
         } else {
@@ -101,7 +117,7 @@ fn admit_create(
                 ConnectResultMessage(repository),
                 ConnectPendingClaim,
             ));
-        tasks.notify(&wake);
+        wake.0.as_ref().unwrap_or(Waker::noop()).wake_by_ref();
     }
 }
 
@@ -111,20 +127,30 @@ fn admit_remote(
         Added<ReadyVaultOperation>,
     >,
     namespaces: Query<VaultKeyNamespace, KeyNamespaceRegistry>,
-    mut ports: KeyPortAllocator,
-    tasks: VaultTasks,
+    mut admissions: Query<&mut KeyAdmission, With<KeyNamespace>>,
+    job_wake: Option<Res<JobWake>>,
     mut commands: Commands,
 ) {
     let Ok(ns) = namespaces.single() else {
         return;
     };
     let (namespace, generation, captured) = (ns.entity, ns.generation, ns.storage);
-    let wake = tasks.wake();
+    let wake = VaultWake::from(job_wake.as_deref());
     for (entity, request) in &operations {
         let storage = captured.0.clone();
-        let Some((keys, ingress)) = ports.open(namespace, generation.value, entity) else {
+        let Ok(mut admission) = admissions.get_mut(namespace) else {
             continue;
         };
+        admission.0 = admission.0.wrapping_add(1).max(1);
+        let (keys, ingress) = KeyPortIo::open(
+            KeyOrigin {
+                operation: entity,
+                namespace,
+                generation: generation.value,
+                admission: admission.0,
+            },
+            wake.0.clone(),
+        );
         commands.entity(namespace).remove::<VaultStatusProjection>();
         commands
             .entity(entity)
@@ -150,7 +176,7 @@ fn admit_remote(
                 ConnectRemoteMode(request.0.repository.clone()),
                 ConnectPendingClaim,
             ));
-        tasks.notify(&wake);
+        wake.0.as_ref().unwrap_or(Waker::noop()).wake_by_ref();
     }
 }
 
@@ -164,20 +190,30 @@ fn admit_folder(
     >,
     namespaces: Query<VaultKeyNamespace, KeyNamespaceRegistry>,
     env_config: Res<crate::platform::VaultEnvConfig>,
-    mut ports: KeyPortAllocator,
-    tasks: VaultTasks,
+    mut admissions: Query<&mut KeyAdmission, With<KeyNamespace>>,
+    job_wake: Option<Res<JobWake>>,
     mut commands: Commands,
 ) {
     let Ok(ns) = namespaces.single() else {
         return;
     };
     let (namespace, generation, captured) = (ns.entity, ns.generation, ns.storage);
-    let wake = tasks.wake();
+    let wake = VaultWake::from(job_wake.as_deref());
     for entity in &operations {
         let storage = captured.0.clone();
-        let Some((keys, ingress)) = ports.open(namespace, generation.value, entity) else {
+        let Ok(mut admission) = admissions.get_mut(namespace) else {
             continue;
         };
+        admission.0 = admission.0.wrapping_add(1).max(1);
+        let (keys, ingress) = KeyPortIo::open(
+            KeyOrigin {
+                operation: entity,
+                namespace,
+                generation: generation.value,
+                admission: admission.0,
+            },
+            wake.0.clone(),
+        );
         let initial_dir = env_config
             .home_dir
             .as_ref()
@@ -218,7 +254,7 @@ fn admit_folder(
                 wake.clone(),
                 FolderDialogTask(dialog),
             ));
-        tasks.notify(&wake);
+        wake.0.as_ref().unwrap_or(Waker::noop()).wake_by_ref();
     }
 }
 
@@ -231,15 +267,15 @@ fn admit_create_cloud_folder(
         Added<ReadyVaultOperation>,
     >,
     namespaces: Query<VaultKeyNamespace, KeyNamespaceRegistry>,
-    mut ports: KeyPortAllocator,
-    tasks: VaultTasks,
+    mut admissions: Query<&mut KeyAdmission, With<KeyNamespace>>,
+    job_wake: Option<Res<JobWake>>,
     mut commands: Commands,
 ) {
     let Ok(ns) = namespaces.single() else {
         return;
     };
     let (namespace, generation, captured) = (ns.entity, ns.generation, ns.storage);
-    let wake = tasks.wake();
+    let wake = VaultWake::from(job_wake.as_deref());
     for (entity, request) in &operations {
         let folder_name = request.0.folder_name.trim();
         let mut components = Path::new(folder_name).components();
@@ -259,13 +295,23 @@ fn admit_create_cloud_folder(
                         "invalid Vault cloud folder name or root".to_string()
                     )),
                 ));
-            tasks.notify(&wake);
+            wake.0.as_ref().unwrap_or(Waker::noop()).wake_by_ref();
             continue;
         }
         let storage = captured.0.clone();
-        let Some((keys, ingress)) = ports.open(namespace, generation.value, entity) else {
+        let Ok(mut admission) = admissions.get_mut(namespace) else {
             continue;
         };
+        admission.0 = admission.0.wrapping_add(1).max(1);
+        let (keys, ingress) = KeyPortIo::open(
+            KeyOrigin {
+                operation: entity,
+                namespace,
+                generation: generation.value,
+                admission: admission.0,
+            },
+            wake.0.clone(),
+        );
         let folder = root_path.join(folder_name);
         commands.entity(namespace).remove::<VaultStatusProjection>();
         commands
@@ -295,7 +341,7 @@ fn admit_create_cloud_folder(
                 },
                 ConnectPendingClaim,
             ));
-        tasks.notify(&wake);
+        wake.0.as_ref().unwrap_or(Waker::noop()).wake_by_ref();
     }
 }
 
@@ -308,20 +354,30 @@ fn admit_choose_cloud_folder(
         Added<ReadyVaultOperation>,
     >,
     namespaces: Query<VaultKeyNamespace, KeyNamespaceRegistry>,
-    mut ports: KeyPortAllocator,
-    tasks: VaultTasks,
+    mut admissions: Query<&mut KeyAdmission, With<KeyNamespace>>,
+    job_wake: Option<Res<JobWake>>,
     mut commands: Commands,
 ) {
     let Ok(ns) = namespaces.single() else {
         return;
     };
     let (namespace, generation, captured) = (ns.entity, ns.generation, ns.storage);
-    let wake = tasks.wake();
+    let wake = VaultWake::from(job_wake.as_deref());
     for (entity, request) in &operations {
         let storage = captured.0.clone();
-        let Some((keys, ingress)) = ports.open(namespace, generation.value, entity) else {
+        let Ok(mut admission) = admissions.get_mut(namespace) else {
             continue;
         };
+        admission.0 = admission.0.wrapping_add(1).max(1);
+        let (keys, ingress) = KeyPortIo::open(
+            KeyOrigin {
+                operation: entity,
+                namespace,
+                generation: generation.value,
+                admission: admission.0,
+            },
+            wake.0.clone(),
+        );
         let initial_root = PathBuf::from(&request.0.root);
         let mut dialog_request = FolderPickRequest::default();
         if initial_root.is_dir() {
@@ -357,12 +413,13 @@ fn admit_choose_cloud_folder(
                 wake.clone(),
                 FolderDialogTask(dialog),
             ));
-        tasks.notify(&wake);
+        wake.0.as_ref().unwrap_or(Waker::noop()).wake_by_ref();
     }
 }
 
 fn cancel(
-    validity: ConnectValidity,
+    namespaces: Query<&Generation<VaultNamespace>, With<KeyNamespace>>,
+    keys: Query<&Generation<VaultKey>, With<VaultKey>>,
     ops: Query<
         (
             Entity,
@@ -378,14 +435,23 @@ fn cancel(
             Without<VaultOperationOutcome>,
         ),
     >,
-    tasks: VaultTasks,
     mut commands: Commands,
 ) {
     for (entity, target, accepted, canceled, loan, wake) in &ops {
-        if validity.valid(target, accepted, canceled, loan) {
+        let valid = !canceled.is_some_and(|flag| flag.0.load(Ordering::Acquire))
+            && namespaces
+                .get(target.entity())
+                .is_ok_and(|generation| generation.value == accepted.0)
+            && loan
+                .and_then(|loan| loan.owner.zip(loan.generation))
+                .is_none_or(|(owner, expected)| {
+                    keys.get(owner)
+                        .is_ok_and(|current| current.value == expected)
+                });
+        if valid {
             continue;
         }
         commands.entity(entity).insert(ConnectCanceling);
-        tasks.notify(wake);
+        wake.0.as_ref().unwrap_or(Waker::noop()).wake_by_ref();
     }
 }

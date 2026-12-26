@@ -4,7 +4,6 @@ use std::path::PathBuf;
 use bevy_app::{App, Plugin, Update};
 use bevy_ecs::prelude::*;
 use bevy_ecs::query::QueryData;
-use bevy_ecs::system::SystemParam;
 use vmux_query::{InfiniteQuerySubscription, QuerySet};
 
 use crate::event::GitCatalog;
@@ -38,7 +37,12 @@ impl Plugin for CatalogSyncPlugin {
     fn build(&self, app: &mut App) {
         app.add_systems(
             Update,
-            (retry_focused, bevy_ecs::schedule::ApplyDeferred, reconcile)
+            (
+                retry_focused,
+                bevy_ecs::schedule::ApplyDeferred,
+                reconcile,
+                autoload_selected_commit,
+            )
                 .chain()
                 .in_set(GitUpdateSet::Catalog)
                 .before(QuerySet::Invalidate),
@@ -132,99 +136,90 @@ impl
 
 type Sub<Q> = InfiniteQuerySubscription<Q, GitCatalogKey>;
 
-#[derive(SystemParam)]
-struct CatalogSynchronizer<'w, 's> {
-    next_writers: CatalogNextWriters<'w>,
-    commands: Commands<'w, 's>,
+struct SetCatalogSubscription {
+    entity: Entity,
+    catalog: GitCatalog,
+    key: Option<GitCatalogKey>,
 }
 
-impl CatalogSynchronizer<'_, '_> {
-    fn insert_typed<Q: Send + Sync + 'static>(
-        &mut self,
-        entity: Entity,
-        key: GitCatalogKey,
-        max_pages: Option<usize>,
-    ) {
-        let tag = key.repo_root.to_string_lossy().into_owned();
-        self.commands.entity(entity).insert(Sub::<Q> {
-            key,
-            force: false,
-            policy: Some(CATALOG_POLICY),
-            max_pages,
-            tags: vec![tag],
-            marker: PhantomData,
-        });
-    }
+impl Command for SetCatalogSubscription {
+    type Out = ();
 
-    fn insert_sub(&mut self, entity: Entity, catalog: GitCatalog, key: GitCatalogKey) {
-        match catalog {
+    fn apply(self, world: &mut World) {
+        let Ok(mut target) = world.get_entity_mut(self.entity) else {
+            return;
+        };
+        let Some(key) = self.key else {
+            match self.catalog {
+                GitCatalog::LocalBranches => {
+                    target.remove::<Sub<LocalBranchesCatalog>>();
+                }
+                GitCatalog::RemoteBranches => {
+                    target.remove::<Sub<RemoteBranchesCatalog>>();
+                }
+                GitCatalog::Tags => {
+                    target.remove::<Sub<TagsCatalog>>();
+                }
+                GitCatalog::Commits => {
+                    target.remove::<Sub<CommitsCatalog>>();
+                }
+                GitCatalog::Stashes => {
+                    target.remove::<Sub<StashesCatalog>>();
+                }
+            }
+            return;
+        };
+        let tags = vec![key.repo_root.to_string_lossy().into_owned()];
+        match self.catalog {
             GitCatalog::LocalBranches => {
-                self.insert_typed::<LocalBranchesCatalog>(entity, key, None)
+                target.insert(Sub::<LocalBranchesCatalog> {
+                    key,
+                    force: false,
+                    policy: Some(CATALOG_POLICY),
+                    max_pages: None,
+                    tags,
+                    marker: PhantomData,
+                });
             }
             GitCatalog::RemoteBranches => {
-                self.insert_typed::<RemoteBranchesCatalog>(entity, key, None)
-            }
-            GitCatalog::Tags => self.insert_typed::<TagsCatalog>(entity, key, None),
-            GitCatalog::Commits => {
-                self.insert_typed::<CommitsCatalog>(entity, key, Some(COMMIT_MAX_PAGES))
-            }
-            GitCatalog::Stashes => self.insert_typed::<StashesCatalog>(entity, key, None),
-        }
-    }
-
-    fn remove_sub(&mut self, entity: Entity, catalog: GitCatalog) {
-        let mut target = self.commands.entity(entity);
-        match catalog {
-            GitCatalog::LocalBranches => target.remove::<Sub<LocalBranchesCatalog>>(),
-            GitCatalog::RemoteBranches => target.remove::<Sub<RemoteBranchesCatalog>>(),
-            GitCatalog::Tags => target.remove::<Sub<TagsCatalog>>(),
-            GitCatalog::Commits => target.remove::<Sub<CommitsCatalog>>(),
-            GitCatalog::Stashes => target.remove::<Sub<StashesCatalog>>(),
-        };
-    }
-
-    fn sync_subscriptions(
-        &mut self,
-        page: &mut CatalogPageItem<'_, '_>,
-        requested: &[GitCatalog],
-        repo_root: &str,
-        branch: &str,
-        patches: &mut Vec<GitCatalogPatch>,
-    ) {
-        let entity = page.entity;
-        for catalog in ALL_CATALOGS {
-            if !requested.contains(&catalog) && SubKeyLookup::from((&*page, catalog)).0.is_some() {
-                self.remove_sub(entity, catalog);
-            }
-        }
-        for &catalog in requested {
-            let progress = page.state.snapshot.catalog(catalog);
-            let desired_key =
-                GitCatalogKey::from((&mut *page.sync_state, catalog, repo_root, branch, progress));
-            let existing_key = SubKeyLookup::from((&*page, catalog)).0.cloned();
-            if !progress.loaded && !progress.loading && !progress.failed {
-                let next_progress = GitCatalogProgress {
-                    loading: true,
-                    ..progress
-                };
-                *page
-                    .state
-                    .bypass_change_detection()
-                    .snapshot
-                    .catalog_mut(catalog) = next_progress;
-                let slot = CatalogSlot::from(catalog).0;
-                page.sync_state.initialized[slot] = true;
-                page.sync_state.loading[slot] = true;
-                patches.push(GitCatalogPatch {
-                    catalog,
-                    offset: 0,
-                    entries: None,
-                    progress: next_progress,
-                    message: None,
+                target.insert(Sub::<RemoteBranchesCatalog> {
+                    key,
+                    force: false,
+                    policy: Some(CATALOG_POLICY),
+                    max_pages: None,
+                    tags,
+                    marker: PhantomData,
                 });
-                self.insert_sub(entity, catalog, desired_key);
-            } else if existing_key.as_ref().is_some_and(|key| key != &desired_key) {
-                self.insert_sub(entity, catalog, desired_key);
+            }
+            GitCatalog::Tags => {
+                target.insert(Sub::<TagsCatalog> {
+                    key,
+                    force: false,
+                    policy: Some(CATALOG_POLICY),
+                    max_pages: None,
+                    tags,
+                    marker: PhantomData,
+                });
+            }
+            GitCatalog::Commits => {
+                target.insert(Sub::<CommitsCatalog> {
+                    key,
+                    force: false,
+                    policy: Some(CATALOG_POLICY),
+                    max_pages: Some(COMMIT_MAX_PAGES),
+                    tags,
+                    marker: PhantomData,
+                });
+            }
+            GitCatalog::Stashes => {
+                target.insert(Sub::<StashesCatalog> {
+                    key,
+                    force: false,
+                    policy: Some(CATALOG_POLICY),
+                    max_pages: None,
+                    tags,
+                    marker: PhantomData,
+                });
             }
         }
     }
@@ -322,15 +317,19 @@ fn reconcile(
             Changed<GitCatalogRevision>,
         )>,
     >,
-    mut sync: CatalogSynchronizer,
+    mut commands: Commands,
 ) {
     for mut page in &mut pages {
         let entity = page.entity;
-        let (current_branch, repo_root, commit_offset, selected_commit_missing, has_staged) = {
+        let (current_branch, repo_root, has_staged) = {
             let Some(repository) = page.state.snapshot.repository.as_ref() else {
                 for catalog in ALL_CATALOGS {
                     if SubKeyLookup::from((&page, catalog)).0.is_some() {
-                        sync.remove_sub(entity, catalog);
+                        commands.queue(SetCatalogSubscription {
+                            entity,
+                            catalog,
+                            key: None,
+                        });
                     }
                 }
                 continue;
@@ -338,12 +337,6 @@ fn reconcile(
             (
                 repository.branch.clone(),
                 repository.repo_root.clone(),
-                repository.commits.len(),
-                !page.controller.selected_commit.is_empty()
-                    && !repository
-                        .commits
-                        .iter()
-                        .any(|entry| entry.sha == page.controller.selected_commit),
                 repository.files.iter().any(|entry| entry.staged),
             )
         };
@@ -365,14 +358,93 @@ fn reconcile(
             GitPanel::Files => {}
         }
         requested.dedup();
-        let mut patches = Vec::new();
-        sync.sync_subscriptions(
-            &mut page,
-            &requested,
-            &repo_root,
-            &current_branch,
-            &mut patches,
-        );
+        for catalog in ALL_CATALOGS {
+            if !requested.contains(&catalog) && SubKeyLookup::from((&page, catalog)).0.is_some() {
+                commands.queue(SetCatalogSubscription {
+                    entity,
+                    catalog,
+                    key: None,
+                });
+            }
+        }
+        for &catalog in &requested {
+            let progress = page.state.snapshot.catalog(catalog);
+            let desired_key = GitCatalogKey::from((
+                &mut *page.sync_state,
+                catalog,
+                repo_root.as_str(),
+                current_branch.as_str(),
+                progress,
+            ));
+            let existing_key = SubKeyLookup::from((&page, catalog)).0.cloned();
+            if !progress.loaded && !progress.loading && !progress.failed {
+                let next_progress = GitCatalogProgress {
+                    loading: true,
+                    ..progress
+                };
+                *page
+                    .state
+                    .bypass_change_detection()
+                    .snapshot
+                    .catalog_mut(catalog) = next_progress;
+                let slot = CatalogSlot::from(catalog).0;
+                page.sync_state.initialized[slot] = true;
+                page.sync_state.loading[slot] = true;
+                let patch = GitCatalogPatch {
+                    catalog,
+                    offset: 0,
+                    entries: None,
+                    progress: next_progress,
+                    message: None,
+                };
+                commands.trigger(vmux_ecs::UiStateWrite::<GitUiState>::from_event(
+                    entity, &patch,
+                ));
+                commands.queue(SetCatalogSubscription {
+                    entity,
+                    catalog,
+                    key: Some(desired_key),
+                });
+            } else if existing_key.as_ref().is_some_and(|key| key != &desired_key) {
+                commands.queue(SetCatalogSubscription {
+                    entity,
+                    catalog,
+                    key: Some(desired_key),
+                });
+            }
+        }
+    }
+}
+
+fn autoload_selected_commit(
+    mut pages: Query<
+        CatalogPage,
+        Or<(
+            Changed<GitState>,
+            Changed<GitPageControllerState>,
+            Changed<GitCatalogRevision>,
+        )>,
+    >,
+    mut next_writers: CatalogNextWriters,
+    mut commands: Commands,
+) {
+    for mut page in &mut pages {
+        let Some(repository) = page.state.snapshot.repository.as_ref() else {
+            continue;
+        };
+        let branch_files_pending = page.controller.focused_panel == GitPanel::Branches
+            && !page.controller.selected_branch.is_empty()
+            && page.state.snapshot.branch_files_error.is_empty()
+            && page.state.snapshot.branch_files_reference != page.controller.selected_branch;
+        if branch_files_pending {
+            continue;
+        }
+        let commit_offset = repository.commits.len();
+        let selected_commit_missing = !page.controller.selected_commit.is_empty()
+            && !repository
+                .commits
+                .iter()
+                .any(|entry| entry.sha == page.controller.selected_commit);
         let commits = page.state.snapshot.commits;
         if selected_commit_missing
             && CommitObjectId::from(page.controller.selected_commit.as_str()).0
@@ -389,20 +461,18 @@ fn reconcile(
             };
             page.state.bypass_change_detection().snapshot.commits = next_progress;
             page.sync_state.loading[CatalogSlot::from(GitCatalog::Commits).0] = true;
-            patches.push(GitCatalogPatch {
+            let patch = GitCatalogPatch {
                 catalog: GitCatalog::Commits,
                 offset: u32::try_from(commit_offset).unwrap_or(u32::MAX),
                 entries: None,
                 progress: next_progress,
                 message: None,
-            });
-            sync.next_writers.write(GitCatalog::Commits, key);
-        }
-        for patch in patches {
-            sync.commands
-                .trigger(vmux_ecs::UiStateWrite::<GitUiState>::from_event(
-                    entity, &patch,
-                ));
+            };
+            next_writers.write(GitCatalog::Commits, key);
+            commands.trigger(vmux_ecs::UiStateWrite::<GitUiState>::from_event(
+                page.entity,
+                &patch,
+            ));
         }
     }
 }

@@ -1,10 +1,10 @@
 use std::collections::{HashMap, HashSet};
+use std::marker::PhantomData;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use bevy_app::{App, Plugin, Update};
 use bevy_ecs::prelude::*;
-use bevy_ecs::system::SystemParam;
 use vmux_job::{JobSet, JobsPlugin};
 
 use crate::event::{
@@ -118,25 +118,43 @@ struct GitMutation;
 #[vmux_ecs::system_set]
 pub(super) struct RetirementSet;
 
-#[derive(SystemParam)]
-pub(super) struct QueuedGitJobs<'w, 's, J: Component> {
-    queues: Query<'w, 's, &'static GitJobs>,
-    matching: Query<'w, 's, (Has<GitJobRunning>, Has<GitMutation>), With<J>>,
+pub(super) struct CancelQueuedGitJobs<J: Component> {
+    webview: Entity,
+    marker: PhantomData<J>,
 }
 
-impl<J: Component> QueuedGitJobs<'_, '_, J> {
-    pub(super) fn cancel_for(&self, webview: Entity, commands: &mut Commands) {
-        let Ok(queue) = self.queues.get(webview) else {
+impl<J: Component> From<Entity> for CancelQueuedGitJobs<J> {
+    fn from(webview: Entity) -> Self {
+        Self {
+            webview,
+            marker: PhantomData,
+        }
+    }
+}
+
+impl<J: Component> Command for CancelQueuedGitJobs<J> {
+    type Out = ();
+
+    fn apply(self, world: &mut World) {
+        let Some(entities) = world
+            .get::<GitJobs>(self.webview)
+            .map(|queue| queue.iter().collect::<Vec<_>>())
+        else {
             return;
         };
-        for entity in queue.iter() {
-            let Ok((running, mutation)) = self.matching.get(entity) else {
+        for entity in entities {
+            if world.get::<J>(entity).is_none() {
+                continue;
+            }
+            let running = world.get::<GitJobRunning>(entity).is_some();
+            let mutation = world.get::<GitMutation>(entity).is_some();
+            let Ok(mut target) = world.get_entity_mut(entity) else {
                 continue;
             };
             if running || mutation {
-                commands.entity(entity).remove::<GitJob>();
+                target.remove::<GitJob>();
             } else {
-                commands.entity(entity).despawn();
+                target.despawn();
             }
         }
     }

@@ -3,6 +3,7 @@ use std::path::Path;
 use bevy_app::{App, Plugin, Update};
 use bevy_ecs::prelude::*;
 use vmux_ecs::OperationCompleted;
+use vmux_path::PathIdentity;
 
 use crate::event::{GitDiffNextRequest, GitDiffViewport, GitOperationError};
 use crate::state::{
@@ -21,7 +22,9 @@ use super::super::repository::RepositorySnapshot;
 use super::super::state::{
     GitCatalogRevision, GitDiffProjectionState, GitDiffRevealRanges, GitState, GitStates,
 };
-use super::super::status::FileGitStates;
+use super::super::status::{
+    FileGit, FileGitDiffApplied, FileGitDiffFailed, FileGitResultApplied, FileGitStatusApplied,
+};
 use super::super::watch::GitWatch;
 use super::{
     BranchFilesOutput, DiffOutput, FailureOutput, GitJob, GitMutation, JobPhaseSet,
@@ -120,22 +123,20 @@ fn repository_outputs(
                     {
                         page.url = url;
                     }
-                    page.title = match snapshot.branch.is_empty() {
-                        true => format!("Git · {}", snapshot.repo_name),
-                        false => format!("Git · {} · {}", snapshot.repo_name, snapshot.branch),
+                    page.title = if snapshot.branch.is_empty() {
+                        format!("Git · {}", snapshot.repo_name)
+                    } else {
+                        format!("Git · {} · {}", snapshot.repo_name, snapshot.branch)
                     };
                 }
                 if let Some(patch) =
                     states.set_repository(webview, snapshot, request.refresh_catalogs)
                 {
-                    commands.trigger(vmux_ecs::UiStateWrite::<GitUiState>::from_event(
-                        webview, &patch,
-                    ));
+                    let write = vmux_ecs::UiStateWrite::<GitUiState>::from_event(webview, &patch);
+                    commands.trigger(write);
                 }
             }
-            Err(error) => {
-                states.fail_repository(webview, error);
-            }
+            Err(error) => states.fail_repository(webview, error),
         }
         commands.entity(entity).despawn();
     }
@@ -149,41 +150,39 @@ fn diff_outputs(
         &mut GitDiffRevealRanges,
         &mut GitDiffProjectionState,
     )>,
-    mut files: FileGitStates,
+    mut files: Query<&mut FileGit>,
     mut diffs: Query<(&mut GitDiffQuery, Option<&mut PrefetchBudget>)>,
     mut branch_diffs: BranchDiffs,
+    mut commands: Commands,
 ) {
     for (entity, job, mut output) in &mut outputs {
         let webview = job.webview;
         let Ok((mut query, budget)) = diffs.get_mut(webview) else {
-            files.commands.entity(entity).despawn();
+            commands.entity(entity).despawn();
             continue;
         };
         let succeeded = output.viewport.error.is_empty();
         let mut event = GitDiffViewport::from(&mut *output);
         if query.generation != event.generation {
-            files.commands.entity(entity).despawn();
+            commands.entity(entity).despawn();
             continue;
         }
         query.loading = false;
         query.revision = query.revision.wrapping_add(1).max(1);
         event.revision = query.revision;
-        let next_request = GitDiffNextRequest {
-            generation: event.generation,
-            revision: event.revision,
-        };
         let loaded_lines = u32::try_from(event.lines.len()).unwrap_or(u32::MAX);
+        let meta = (
+            output.branch_top_line,
+            loaded_lines,
+            output.branch_page_complete,
+            succeeded,
+        );
         let branch_has_more = branch_diffs.complete(
             webview,
             &output.branch_paths,
-            (
-                output.branch_top_line,
-                loaded_lines,
-                output.branch_page_complete,
-                succeeded,
-            ),
+            meta,
             output.source.clone(),
-            &mut files.commands,
+            &mut commands,
         );
         if !output.branch_paths.is_empty() {
             event.has_more = branch_has_more;
@@ -201,11 +200,8 @@ fn diff_outputs(
                     .append_diff_patch(event, &revealed.0)
                     .expect("appendability was checked");
                 *projection = GitDiffProjectionState::from((&*snapshot, revealed.0.as_slice()));
-                files
-                    .commands
-                    .trigger(vmux_ecs::UiStateWrite::<GitUiState>::from_event(
-                        webview, &append,
-                    ));
+                let write = vmux_ecs::UiStateWrite::<GitUiState>::from_event(webview, &append);
+                commands.trigger(write);
             } else {
                 view.snapshot.diff_loading = false;
                 view.snapshot.diff_viewport = Some(event);
@@ -220,18 +216,26 @@ fn diff_outputs(
                     budget.batches > 0 && budget.rows > 0
                 })
             {
-                files.commands.trigger(vmux_ecs::UiEvent {
+                let payload = GitDiffNextRequest {
+                    generation: query.generation,
+                    revision: query.revision,
+                };
+                commands.trigger(vmux_ecs::UiEvent {
                     page: webview,
-                    payload: next_request,
+                    payload,
                 });
             }
-            files.commands.entity(entity).despawn();
+            commands.entity(entity).despawn();
             continue;
         }
-        if files.accepts_diff(webview, event.generation, &query) {
-            files.apply_diff(webview, event);
+        if let Ok(mut file) = files.get_mut(webview)
+            && query
+                .file
+                .is_some_and(|id| file.document == id.document && file.generation == id.refresh)
+        {
+            drop(FileGitDiffApplied::from((&mut *file, event)));
         }
-        files.commands.entity(entity).despawn();
+        commands.entity(entity).despawn();
     }
 }
 
@@ -298,10 +302,8 @@ fn branch_files_outputs(
             .snapshot
             .apply_branch_files_patch(&patch);
         revision.sequence = revision.sequence.wrapping_add(1).max(1);
-        commands.trigger(vmux_ecs::UiStateWrite::<GitUiState>::from_event(
-            job.webview,
-            &patch,
-        ));
+        let write = vmux_ecs::UiStateWrite::<GitUiState>::from_event(job.webview, &patch);
+        commands.trigger(write);
         commands.entity(entity).despawn();
     }
 }
@@ -311,8 +313,9 @@ fn operation_outputs(
     mut pending_branches: Query<&mut PendingBranchCheckout>,
     mut controllers: Query<&mut GitPageControllerState>,
     mut states: GitStates,
-    mut files: FileGitStates,
+    mut files: Query<&mut FileGit>,
     wake: Option<Res<vmux_ecs::JobWake>>,
+    mut commands: Commands,
 ) {
     let wake = wake.as_deref().map(|wake| wake.0.clone());
     for (entity, job, output) in &outputs {
@@ -321,11 +324,8 @@ fn operation_outputs(
         } else {
             Err(output.result.message.clone())
         };
-        files
-            .commands
-            .trigger(OperationCompleted { entity, result });
-        files
-            .commands
+        commands.trigger(OperationCompleted { entity, result });
+        commands
             .entity(entity)
             .remove::<(GitJob, OperationOutput, GitRepository)>();
         let webview = job.webview;
@@ -336,7 +336,7 @@ fn operation_outputs(
                 {
                     controller.commit_pending.clear();
                 } else if output.result.operation == "fetch" {
-                    files.commands.entity(webview).try_insert(ClearFetching);
+                    commands.entity(webview).try_insert(ClearFetching);
                 }
                 continue;
             }
@@ -353,7 +353,7 @@ fn operation_outputs(
                 .apply_result(webview, &output.result)
                 .unwrap_or_default();
             if let Some(branch) = branch {
-                files.commands.trigger(vmux_ecs::UiEvent {
+                commands.trigger(vmux_ecs::UiEvent {
                     page: webview,
                     payload: vmux_ecs::event::space::ProjectActivateRequest {
                         path: workspace.clone(),
@@ -367,7 +367,7 @@ fn operation_outputs(
                 states.apply_error(webview, error);
             }
             if !workspace.is_empty() {
-                files.commands.spawn((
+                commands.spawn((
                     GitJob::new(webview),
                     RepositoryRequestIdentity::capture(Path::new(&workspace)),
                     RepositoryJob {
@@ -377,24 +377,24 @@ fn operation_outputs(
                     },
                 ));
             }
-        } else if files.repository_matches(webview, &output.repository) {
-            let refresh = files.apply_result(webview, output.result.clone(), wake.clone());
-            match &output.status {
-                Some(Ok(status)) => files.apply_status(webview, status.clone()),
-                Some(Err(error)) => {
-                    if let Ok(mut file) = files.files.get_mut(webview) {
-                        file.state.message = error.message.clone();
+        } else if let Ok(mut file) = files.get_mut(webview) {
+            let matches_repo = !file.state.repo_root.is_empty()
+                && PathIdentity::lexical(Path::new(&file.state.repo_root))
+                    == PathIdentity::lexical(&output.repository);
+            if matches_repo {
+                let refresh =
+                    FileGitResultApplied::from((&mut *file, output.result.clone(), wake.clone())).0;
+                match &output.status {
+                    Some(Ok(status)) => {
+                        drop(FileGitStatusApplied::from((&mut *file, status.clone())))
                     }
+                    Some(Err(error)) => file.state.message.clone_from(&error.message),
+                    None => {}
                 }
-                None => {}
+                commands.entity(webview).insert(refresh);
+            } else if output.result.operation == "commit" {
+                file.state.commit_pending.clear();
             }
-            if let Some(refresh) = refresh {
-                files.commands.entity(webview).insert(refresh);
-            }
-        } else if output.result.operation == "commit"
-            && let Ok(mut file) = files.files.get_mut(webview)
-        {
-            file.state.commit_pending.clear();
         }
     }
 }
@@ -418,32 +418,28 @@ fn failure_outputs(
     mut diff_queries: Query<&mut GitDiffQuery>,
     mut controllers: Query<&mut GitPageControllerState>,
     mut states: GitStates,
-    mut files: FileGitStates,
+    mut files: Query<&mut FileGit>,
     operations: Query<(), With<GitMutation>>,
+    mut commands: Commands,
 ) {
     for item in &outputs {
-        let entity = item.entity;
-        let job = item.job;
-        let output = item.output;
+        let (entity, job, output) = (item.entity, item.job, item.output);
         let operation = operations.contains(entity);
         if operation {
-            files.commands.trigger(OperationCompleted {
-                entity,
-                result: Err(output.0.message.clone()),
-            });
-            files
-                .commands
+            let result = Err(output.0.message.clone());
+            commands.trigger(OperationCompleted { entity, result });
+            commands
                 .entity(entity)
                 .remove::<(GitJob, FailureOutput, GitRepository)>();
         }
         if item.fetch.is_some() {
-            files.commands.entity(job.webview).try_insert(ClearFetching);
+            commands.entity(job.webview).try_insert(ClearFetching);
         }
         if item.commit.is_some() {
             if let Ok(mut controller) = controllers.get_mut(job.webview) {
                 controller.commit_pending.clear();
             }
-            if let Ok(mut file) = files.files.get_mut(job.webview) {
+            if let Ok(mut file) = files.get_mut(job.webview) {
                 file.state.commit_pending.clear();
             }
         }
@@ -454,55 +450,53 @@ fn failure_outputs(
         } else if states.contains(job.webview) {
             let current = item
                 .authority
-                .is_some_and(|repository| states.repository_matches(job.webview, &repository.0));
-            if !current {
-                if !operation {
-                    files.commands.entity(entity).despawn();
+                .is_some_and(|repo| states.repository_matches(job.webview, &repo.0));
+            if current {
+                if let Some(bf) = item.branch_files
+                    && branch_queries
+                        .get(job.webview)
+                        .is_ok_and(|q| q.generation == bf.generation && q.reference == bf.reference)
+                {
+                    states.fail_branch_files(job.webview, &output.0);
+                } else if let Some(diff) = item.diff
+                    && let Ok(mut query) = diff_queries.get_mut(job.webview)
+                    && query.generation == diff.generation
+                {
+                    query.loading = false;
+                    query.revision = query.revision.wrapping_add(1).max(1);
+                    states.fail_diff(job.webview, diff.generation, &output.0);
+                } else if item.branch_files.is_none() && item.diff.is_none() {
+                    states.apply_error(job.webview, &output.0);
                 }
-                continue;
             }
-            if let Some(branch_files) = item.branch_files
-                && branch_queries.get(job.webview).is_ok_and(|query| {
-                    query.generation == branch_files.generation
-                        && query.reference == branch_files.reference
-                })
-            {
-                states.fail_branch_files(job.webview, &output.0);
-            } else if let Some(diff) = item.diff
-                && let Ok(mut query) = diff_queries.get_mut(job.webview)
-                && query.generation == diff.generation
-            {
-                query.loading = false;
-                query.revision = query.revision.wrapping_add(1).max(1);
-                states.fail_diff(job.webview, diff.generation, &output.0);
-            } else if item.branch_files.is_none() && item.diff.is_none() {
-                states.apply_error(job.webview, &output.0);
-            }
-        } else if files.files.contains(job.webview) {
-            let current = item
-                .authority
-                .is_some_and(|repository| files.repository_matches(job.webview, &repository.0));
-            if !current {
-                if !operation {
-                    files.commands.entity(entity).despawn();
+        } else if let Ok(mut file) = files.get_mut(job.webview) {
+            let current = item.authority.is_some_and(|repo| {
+                !file.state.repo_root.is_empty()
+                    && PathIdentity::lexical(Path::new(&file.state.repo_root))
+                        == PathIdentity::lexical(&repo.0)
+            });
+            if current {
+                if let Some(diff) = item.diff
+                    && let Ok(mut query) = diff_queries.get_mut(job.webview)
+                    && query.generation == diff.generation
+                    && query.file.is_some_and(|id| {
+                        file.document == id.document && file.generation == id.refresh
+                    })
+                {
+                    query.loading = false;
+                    query.revision = query.revision.wrapping_add(1).max(1);
+                    drop(FileGitDiffFailed::from((
+                        &mut *file,
+                        diff.generation,
+                        output.0.message.clone(),
+                    )));
+                } else if item.diff.is_none() {
+                    file.state.message.clone_from(&output.0.message);
                 }
-                continue;
-            }
-            if let Some(diff) = item.diff
-                && let Ok(mut query) = diff_queries.get_mut(job.webview)
-                && files.accepts_diff(job.webview, diff.generation, &query)
-            {
-                query.loading = false;
-                query.revision = query.revision.wrapping_add(1).max(1);
-                files.fail_diff(job.webview, diff.generation, output.0.message.clone());
-            } else if item.diff.is_none()
-                && let Ok(mut file) = files.files.get_mut(job.webview)
-            {
-                file.state.message = output.0.message.clone();
             }
         }
         if !operation {
-            files.commands.entity(entity).despawn();
+            commands.entity(entity).despawn();
         }
     }
 }
@@ -587,6 +581,100 @@ mod tests {
                 .unwrap()
                 .commit_pending
                 .is_empty()
+        );
+    }
+
+    #[test]
+    fn file_diff_query_rejects_previous_document_and_refresh() {
+        bevy_tasks::IoTaskPool::get_or_init(bevy_tasks::TaskPool::new);
+        let mut app = App::new();
+        app.add_plugins(DeliverPlugin);
+        let entity = app
+            .world_mut()
+            .spawn((
+                FileGit::new("/repo/a.rs", 7),
+                GitDiffQuery {
+                    target: crate::host::diff::GitDiffTarget {
+                        repo_root: "/repo".into(),
+                        path: "/repo/a.rs".into(),
+                        path_bytes: Vec::new(),
+                        scope: DiffScope::file(),
+                    },
+                    generation: 3,
+                    revision: 0,
+                    file: Some(crate::host::diff::FileDiffIdentity {
+                        document: 7,
+                        refresh: 1,
+                    }),
+                    page_revision: None,
+                    cached_source: None,
+                    loading: true,
+                },
+            ))
+            .id();
+        app.world_mut().spawn((
+            GitJob::new(entity),
+            DiffOutput {
+                viewport: GitDiffViewport {
+                    generation: 3,
+                    revision: 1,
+                    first_line: 0,
+                    total_lines: 0,
+                    has_more: false,
+                    lines: Vec::new(),
+                    markers: Vec::new(),
+                    error: String::new(),
+                },
+                branch_paths: Vec::new(),
+                source: None,
+                branch_top_line: 0,
+                branch_page_complete: false,
+            },
+        ));
+        app.update();
+        assert!(
+            app.world()
+                .get::<FileGit>(entity)
+                .unwrap()
+                .state
+                .diff_viewport
+                .is_none()
+        );
+
+        app.world_mut()
+            .get_mut::<GitDiffQuery>(entity)
+            .unwrap()
+            .file
+            .as_mut()
+            .unwrap()
+            .refresh = 0;
+        app.world_mut().spawn((
+            GitJob::new(entity),
+            DiffOutput {
+                viewport: GitDiffViewport {
+                    generation: 3,
+                    revision: 1,
+                    first_line: 0,
+                    total_lines: 0,
+                    has_more: false,
+                    lines: Vec::new(),
+                    markers: Vec::new(),
+                    error: String::new(),
+                },
+                branch_paths: Vec::new(),
+                source: None,
+                branch_top_line: 0,
+                branch_page_complete: false,
+            },
+        ));
+        app.update();
+        assert!(
+            app.world()
+                .get::<FileGit>(entity)
+                .unwrap()
+                .state
+                .diff_viewport
+                .is_some()
         );
     }
 }

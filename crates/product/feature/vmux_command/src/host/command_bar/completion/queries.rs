@@ -1,7 +1,6 @@
 use bevy_app::prelude::*;
 use bevy_cef::prelude::Browsers;
 use bevy_ecs::prelude::*;
-use bevy_ecs::system::SystemParam;
 use bevy_tasks::{IoTaskPool, Task};
 use std::path::{Path, PathBuf};
 use vmux_api::command_bar::{
@@ -38,56 +37,27 @@ struct PathCompletionOperation {
     task: Task<PathCompleteResponse>,
 }
 
-#[derive(SystemParam)]
-struct CompletionSurface<'w, 's> {
-    browsers: Option<NonSend<'w, Browsers>>,
-    index: Single<'w, 's, &'static CompletionIndex>,
-}
-
-impl CompletionSurface<'_, '_> {
-    fn can_emit_to(&self, entity: &Entity) -> bool {
-        self.browsers
-            .as_deref()
-            .is_some_and(|browsers| browsers.can_emit_to(entity))
-    }
-
-    fn generation(&self) -> u64 {
-        self.index.generation
-    }
-}
-
-#[derive(SystemParam)]
-struct RequestIndex<'w, 's> {
-    pending: Query<'w, 's, &'static PendingProjectCompletion>,
-    roots: Query<
-        'w,
-        's,
-        (
-            Entity,
-            &'static CompletionRoot,
-            Option<&'static RootWalkOutcome>,
-            Option<&'static RootWalkBuiltAt>,
-            Has<RootWalkTask>,
-        ),
-    >,
-}
-
 fn request(
     trigger: On<vmux_ecs::UiEvent<PathCompleteRequest>>,
     sources: Sources,
-    surface: CompletionSurface,
-    state: RequestIndex,
+    browsers: Option<NonSend<Browsers>>,
+    index: Single<&CompletionIndex>,
+    pending: Query<&PendingProjectCompletion>,
+    roots: Query<(&CompletionRoot, Option<&RootWalkOutcome>, Has<RootWalkTask>)>,
     wake: Option<Res<JobWake>>,
     mut commands: Commands,
 ) {
     let asking = trigger.event().page;
-    if !surface.can_emit_to(&asking) {
+    if !browsers
+        .as_deref()
+        .is_some_and(|browsers| browsers.can_emit_to(&asking))
+    {
         return;
     }
     let query = &trigger.event().payload.query;
     let request_id = trigger.event().payload.request_id;
-    let roots = sources.roots(query);
-    if roots.is_empty() {
+    let roots_for_query = sources.roots(query);
+    if roots_for_query.is_empty() {
         commands
             .entity(asking)
             .remove::<PendingProjectCompletion>()
@@ -101,20 +71,18 @@ fn request(
         return;
     }
     let mut wanted = sources.all();
-    for waiting in &state.pending {
+    for waiting in &pending {
         Sources::include(&mut wanted, &waiting.roots);
     }
-    Sources::include(&mut wanted, &roots);
+    Sources::include(&mut wanted, &roots_for_query);
 
     let mut walking_any = false;
     let mut ready: Vec<(&Path, &RootWalkOutcome)> = Vec::new();
     for root in &wanted {
-        if let Some((_, existing, result, _, walking)) = state
-            .roots
-            .iter()
-            .find(|(_, candidate, _, _, _)| &candidate.0 == root)
+        if let Some((existing, result, walking)) =
+            roots.iter().find(|(candidate, _, _)| &candidate.0 == root)
         {
-            if roots.contains(root) {
+            if roots_for_query.contains(root) {
                 walking_any |= walking;
                 if let Some(result) = result {
                     ready.push((existing.0.as_path(), result));
@@ -135,7 +103,7 @@ fn request(
                     ));
                 }
             });
-            if roots.contains(root) {
+            if roots_for_query.contains(root) {
                 walking_any = true;
             }
         }
@@ -145,8 +113,8 @@ fn request(
         commands.entity(asking).insert(PendingProjectCompletion {
             request_id,
             query: query.to_string(),
-            roots: roots.clone(),
-            answered_with: surface.generation(),
+            roots: roots_for_query.clone(),
+            answered_with: index.generation,
         });
         if ready.is_empty() {
             commands
@@ -183,7 +151,8 @@ fn request(
 
 fn answer_index(
     sources: Sources,
-    surface: CompletionSurface,
+    browsers: Option<NonSend<Browsers>>,
+    index: Single<&CompletionIndex>,
     existing_roots: Query<(
         Entity,
         &CompletionRoot,
@@ -197,9 +166,12 @@ fn answer_index(
 ) {
     let active = sources.active_root();
     let recent = sources.recent_paths();
-    let generation = surface.generation();
+    let generation = index.generation;
     for (webview, mut waiting) in &mut pending {
-        if !surface.can_emit_to(&webview) {
+        if !browsers
+            .as_deref()
+            .is_some_and(|browsers| browsers.can_emit_to(&webview))
+        {
             commands
                 .entity(webview)
                 .remove::<PendingProjectCompletion>()
@@ -351,7 +323,7 @@ fn start_paths(
 }
 
 fn answer_paths(
-    surface: CompletionSurface,
+    browsers: Option<NonSend<Browsers>>,
     mut paths: Query<(Entity, &mut PathCompletionOperation)>,
     wake: Option<Res<JobWake>>,
     mut commands: Commands,
@@ -361,7 +333,10 @@ fn answer_paths(
         let Some(response) = poll.poll(&mut pending.task) else {
             continue;
         };
-        if surface.can_emit_to(&webview) {
+        if browsers
+            .as_deref()
+            .is_some_and(|browsers| browsers.can_emit_to(&webview))
+        {
             commands.trigger(UiStateWrite::<CommandBarUiState>::from_event(
                 webview, &response,
             ));
