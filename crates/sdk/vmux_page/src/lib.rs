@@ -1,3 +1,4 @@
+pub use contract::PageContractPlugin;
 pub use event_request::{EventOutcome, EventRequest, EventRequestError};
 pub use history_swipe::{HistoryDirection, HistorySwipe};
 #[cfg(feature = "host")]
@@ -29,6 +30,7 @@ pub use webview::{
     WryWebViewSet, WryWebViewState, WryWebViews,
 };
 
+mod contract;
 mod event_request;
 mod history_swipe;
 #[cfg(feature = "host")]

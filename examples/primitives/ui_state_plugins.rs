@@ -24,21 +24,13 @@ fn main() {
 
 static PLUGINS_PAGE: Page = Page::pane("app://primitive-ui-state-plugins/", PluginsDemoView)
     .titled("ECS UI State Plugins")
-    .with_permissions(&[
-        PluginsDemoUiState::PERMISSION,
-        PushToastEvent::PERMISSION,
-        SwitchTabEvent::PERMISSION,
-    ]);
+    .with_contract::<PluginsDemoUiState, (PushToastEvent, SwitchTabEvent)>();
 
 struct UiStatePluginsExamplePlugin;
 
 impl Plugin for UiStatePluginsExamplePlugin {
     fn build(&self, app: &mut App) {
-        app.add_plugins(UiPlugin::<
-            PluginsDemoUiState,
-            (PushToastEvent, SwitchTabEvent),
-        >::default())
-            .add_systems(Startup, seed_tabs)
+        app.add_systems(Startup, seed_tabs)
             .add_observer(on_push_toast)
             .add_observer(on_switch_tab)
             .add_systems(

@@ -377,6 +377,7 @@ impl NativePage {
                 root_id: #root_id, root_class: #root_class, stylesheet: #stylesheet,
                 html_attributes: #html_attributes, body_class: #body_class,
                 transparent: #transparent, owns_subtree: #owns_subtree, permissions: &[],
+                contract: None,
             }
         };
         let permission_slice = quote!(&[#(#permissions),*]);

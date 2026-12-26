@@ -14,6 +14,7 @@ pub struct Page {
     pub transparent: bool,
     pub owns_subtree: bool,
     pub permissions: &'static [&'static str],
+    pub contract: Option<fn(&mut bevy_app::App)>,
 }
 
 impl Page {
@@ -69,6 +70,7 @@ impl Page {
             transparent: false,
             owns_subtree: false,
             permissions: &[],
+            contract: None,
             document_url: None,
         }
     }
@@ -81,6 +83,26 @@ impl Page {
     pub const fn with_permissions(mut self, permissions: &'static [&'static str]) -> Self {
         self.permissions = permissions;
         self
+    }
+
+    pub const fn with_contract<S: vmux_api::UiStateSet, E: vmux_api::UiEventSet>(mut self) -> Self {
+        self.permissions = vmux_api::UiContractPermissions::<S, E>::PERMISSIONS;
+        #[cfg(feature = "host")]
+        {
+            self.contract = Some(Self::install_contract::<S, E>);
+        }
+        self
+    }
+
+    pub fn register_contract(&self, app: &mut bevy_app::App) {
+        if let Some(install) = self.contract {
+            install(app);
+        }
+    }
+
+    #[cfg(feature = "host")]
+    fn install_contract<S: vmux_api::UiStateSet, E: vmux_api::UiEventSet>(app: &mut bevy_app::App) {
+        app.add_plugins(vmux_ecs::UiPlugin::<S, E>::default());
     }
 
     pub const fn without_favicon(mut self) -> Self {

@@ -18,6 +18,7 @@ pub use terminal::{
     FLAG_STRIKETHROUGH, FLAG_UNDERCURL, FLAG_UNDERLINE, LinkRange, RgbColor, TermColor, TermCursor,
     TermLine, TermSelectionRange, TermSpan,
 };
+pub use ui_contract::{MAX_UI_CONTRACT_PERMISSIONS, UiContractPermissions, UiPermissionTable};
 pub use ui_state::{
     UiState, UiStateFrame, UiStatePatch, UiStateProjection, UiStateRegistrar, UiStateSet,
 };
@@ -76,6 +77,7 @@ pub mod target;
 pub mod team;
 pub mod terminal;
 pub mod terminal_keys;
+mod ui_contract;
 mod ui_state;
 mod url_presentation;
 pub mod workflow;

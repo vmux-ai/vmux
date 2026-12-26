@@ -4,8 +4,7 @@ use std::task::{Context, Waker};
 use bevy_app::{App, Plugin};
 use bevy_ecs::prelude::{Add, Commands, Component, EntityEvent, On, Query, With};
 use dioxus::prelude::*;
-use vmux_api::BinEvent;
-use vmux_ecs::{UiEvent, UiIpcReady, UiPlugin, UiStateWriter};
+use vmux_ecs::{UiEvent, UiIpcReady, UiStateWriter};
 use vmux_page::{HostedPage, Page};
 use vmux_test::TestCorePlugins;
 use vmux_ui::hooks::{send as send_ui_event, use_ui_state};
@@ -30,9 +29,7 @@ struct SharedCounterPlugin;
 
 impl Plugin for SharedCounterPlugin {
     fn build(&self, app: &mut App) {
-        app.add_plugins(UiPlugin::<SharedCounterState, SharedCounterDelta>::default())
-            .add_observer(attach_counter)
-            .add_observer(apply_delta);
+        app.add_observer(attach_counter).add_observer(apply_delta);
     }
 }
 
@@ -74,10 +71,7 @@ fn SharedCounterView() -> Element {
 
 static SHARED_COUNTER_PAGE: Page = Page::pane("app://counter/", SharedCounterView)
     .titled("Counter")
-    .with_permissions(&[
-        SharedCounterState::PERMISSION,
-        SharedCounterDelta::PERMISSION,
-    ]);
+    .with_contract::<SharedCounterState, SharedCounterDelta>();
 
 fn flush_dom(dom: &mut VirtualDom) {
     let mut cx = Context::from_waker(Waker::noop());

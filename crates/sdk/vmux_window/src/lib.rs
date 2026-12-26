@@ -287,6 +287,9 @@ impl Plugin for DesktopPlugin {
                 Update,
                 (open, close, ApplyDeferred, check_exit, hide_all, show_all).chain(),
             );
+        if let Some(page) = self.config.startup_page {
+            page.register_contract(app);
+        }
         #[cfg(all(feature = "native", feature = "menu-native"))]
         if !self.config.headless && Host::needs_native_menu_window() {
             app.add_systems(Update, attach_native_menu);

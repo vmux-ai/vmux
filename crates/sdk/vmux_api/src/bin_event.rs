@@ -95,6 +95,8 @@ pub trait UiEventRegistrar {
 }
 
 pub trait UiEventSet: 'static {
+    const PERMISSIONS: crate::UiPermissionTable;
+
     fn register_all<R: UiEventRegistrar>(registrar: &mut R);
 }
 
@@ -104,22 +106,30 @@ where
     E::Archived: rkyv::Deserialize<E, rkyv::api::high::HighDeserializer<rkyv::rancor::Error>>
         + for<'a> rkyv::bytecheck::CheckBytes<rkyv::api::high::HighValidator<'a, rkyv::rancor::Error>>,
 {
+    const PERMISSIONS: crate::UiPermissionTable = crate::UiPermissionTable::single(E::PERMISSION);
+
     fn register_all<R: UiEventRegistrar>(registrar: &mut R) {
         registrar.register::<E>();
     }
 }
 
 impl UiEventSet for () {
+    const PERMISSIONS: crate::UiPermissionTable = crate::UiPermissionTable::EMPTY;
+
     fn register_all<R: UiEventRegistrar>(_registrar: &mut R) {}
 }
 
 impl<T0: UiEventSet> UiEventSet for (T0,) {
+    const PERMISSIONS: crate::UiPermissionTable = T0::PERMISSIONS;
+
     fn register_all<R: UiEventRegistrar>(registrar: &mut R) {
         T0::register_all(registrar);
     }
 }
 
 impl<T0: UiEventSet, T1: UiEventSet> UiEventSet for (T0, T1) {
+    const PERMISSIONS: crate::UiPermissionTable = T0::PERMISSIONS.with_table(T1::PERMISSIONS);
+
     fn register_all<R: UiEventRegistrar>(registrar: &mut R) {
         T0::register_all(registrar);
         T1::register_all(registrar);
@@ -127,6 +137,10 @@ impl<T0: UiEventSet, T1: UiEventSet> UiEventSet for (T0, T1) {
 }
 
 impl<T0: UiEventSet, T1: UiEventSet, T2: UiEventSet> UiEventSet for (T0, T1, T2) {
+    const PERMISSIONS: crate::UiPermissionTable = T0::PERMISSIONS
+        .with_table(T1::PERMISSIONS)
+        .with_table(T2::PERMISSIONS);
+
     fn register_all<R: UiEventRegistrar>(registrar: &mut R) {
         T0::register_all(registrar);
         T1::register_all(registrar);
@@ -137,6 +151,11 @@ impl<T0: UiEventSet, T1: UiEventSet, T2: UiEventSet> UiEventSet for (T0, T1, T2)
 impl<T0: UiEventSet, T1: UiEventSet, T2: UiEventSet, T3: UiEventSet> UiEventSet
     for (T0, T1, T2, T3)
 {
+    const PERMISSIONS: crate::UiPermissionTable = T0::PERMISSIONS
+        .with_table(T1::PERMISSIONS)
+        .with_table(T2::PERMISSIONS)
+        .with_table(T3::PERMISSIONS);
+
     fn register_all<R: UiEventRegistrar>(registrar: &mut R) {
         T0::register_all(registrar);
         T1::register_all(registrar);
@@ -148,6 +167,12 @@ impl<T0: UiEventSet, T1: UiEventSet, T2: UiEventSet, T3: UiEventSet> UiEventSet
 impl<T0: UiEventSet, T1: UiEventSet, T2: UiEventSet, T3: UiEventSet, T4: UiEventSet> UiEventSet
     for (T0, T1, T2, T3, T4)
 {
+    const PERMISSIONS: crate::UiPermissionTable = T0::PERMISSIONS
+        .with_table(T1::PERMISSIONS)
+        .with_table(T2::PERMISSIONS)
+        .with_table(T3::PERMISSIONS)
+        .with_table(T4::PERMISSIONS);
+
     fn register_all<R: UiEventRegistrar>(registrar: &mut R) {
         T0::register_all(registrar);
         T1::register_all(registrar);
@@ -160,6 +185,13 @@ impl<T0: UiEventSet, T1: UiEventSet, T2: UiEventSet, T3: UiEventSet, T4: UiEvent
 impl<T0: UiEventSet, T1: UiEventSet, T2: UiEventSet, T3: UiEventSet, T4: UiEventSet, T5: UiEventSet>
     UiEventSet for (T0, T1, T2, T3, T4, T5)
 {
+    const PERMISSIONS: crate::UiPermissionTable = T0::PERMISSIONS
+        .with_table(T1::PERMISSIONS)
+        .with_table(T2::PERMISSIONS)
+        .with_table(T3::PERMISSIONS)
+        .with_table(T4::PERMISSIONS)
+        .with_table(T5::PERMISSIONS);
+
     fn register_all<R: UiEventRegistrar>(registrar: &mut R) {
         T0::register_all(registrar);
         T1::register_all(registrar);
@@ -180,6 +212,14 @@ impl<
     T6: UiEventSet,
 > UiEventSet for (T0, T1, T2, T3, T4, T5, T6)
 {
+    const PERMISSIONS: crate::UiPermissionTable = T0::PERMISSIONS
+        .with_table(T1::PERMISSIONS)
+        .with_table(T2::PERMISSIONS)
+        .with_table(T3::PERMISSIONS)
+        .with_table(T4::PERMISSIONS)
+        .with_table(T5::PERMISSIONS)
+        .with_table(T6::PERMISSIONS);
+
     fn register_all<R: UiEventRegistrar>(registrar: &mut R) {
         T0::register_all(registrar);
         T1::register_all(registrar);
@@ -202,6 +242,15 @@ impl<
     T7: UiEventSet,
 > UiEventSet for (T0, T1, T2, T3, T4, T5, T6, T7)
 {
+    const PERMISSIONS: crate::UiPermissionTable = T0::PERMISSIONS
+        .with_table(T1::PERMISSIONS)
+        .with_table(T2::PERMISSIONS)
+        .with_table(T3::PERMISSIONS)
+        .with_table(T4::PERMISSIONS)
+        .with_table(T5::PERMISSIONS)
+        .with_table(T6::PERMISSIONS)
+        .with_table(T7::PERMISSIONS);
+
     fn register_all<R: UiEventRegistrar>(registrar: &mut R) {
         T0::register_all(registrar);
         T1::register_all(registrar);
@@ -226,6 +275,16 @@ impl<
     T8: UiEventSet,
 > UiEventSet for (T0, T1, T2, T3, T4, T5, T6, T7, T8)
 {
+    const PERMISSIONS: crate::UiPermissionTable = T0::PERMISSIONS
+        .with_table(T1::PERMISSIONS)
+        .with_table(T2::PERMISSIONS)
+        .with_table(T3::PERMISSIONS)
+        .with_table(T4::PERMISSIONS)
+        .with_table(T5::PERMISSIONS)
+        .with_table(T6::PERMISSIONS)
+        .with_table(T7::PERMISSIONS)
+        .with_table(T8::PERMISSIONS);
+
     fn register_all<R: UiEventRegistrar>(registrar: &mut R) {
         T0::register_all(registrar);
         T1::register_all(registrar);
@@ -252,6 +311,17 @@ impl<
     T9: UiEventSet,
 > UiEventSet for (T0, T1, T2, T3, T4, T5, T6, T7, T8, T9)
 {
+    const PERMISSIONS: crate::UiPermissionTable = T0::PERMISSIONS
+        .with_table(T1::PERMISSIONS)
+        .with_table(T2::PERMISSIONS)
+        .with_table(T3::PERMISSIONS)
+        .with_table(T4::PERMISSIONS)
+        .with_table(T5::PERMISSIONS)
+        .with_table(T6::PERMISSIONS)
+        .with_table(T7::PERMISSIONS)
+        .with_table(T8::PERMISSIONS)
+        .with_table(T9::PERMISSIONS);
+
     fn register_all<R: UiEventRegistrar>(registrar: &mut R) {
         T0::register_all(registrar);
         T1::register_all(registrar);
@@ -280,6 +350,18 @@ impl<
     T10: UiEventSet,
 > UiEventSet for (T0, T1, T2, T3, T4, T5, T6, T7, T8, T9, T10)
 {
+    const PERMISSIONS: crate::UiPermissionTable = T0::PERMISSIONS
+        .with_table(T1::PERMISSIONS)
+        .with_table(T2::PERMISSIONS)
+        .with_table(T3::PERMISSIONS)
+        .with_table(T4::PERMISSIONS)
+        .with_table(T5::PERMISSIONS)
+        .with_table(T6::PERMISSIONS)
+        .with_table(T7::PERMISSIONS)
+        .with_table(T8::PERMISSIONS)
+        .with_table(T9::PERMISSIONS)
+        .with_table(T10::PERMISSIONS);
+
     fn register_all<R: UiEventRegistrar>(registrar: &mut R) {
         T0::register_all(registrar);
         T1::register_all(registrar);
@@ -310,6 +392,19 @@ impl<
     T11: UiEventSet,
 > UiEventSet for (T0, T1, T2, T3, T4, T5, T6, T7, T8, T9, T10, T11)
 {
+    const PERMISSIONS: crate::UiPermissionTable = T0::PERMISSIONS
+        .with_table(T1::PERMISSIONS)
+        .with_table(T2::PERMISSIONS)
+        .with_table(T3::PERMISSIONS)
+        .with_table(T4::PERMISSIONS)
+        .with_table(T5::PERMISSIONS)
+        .with_table(T6::PERMISSIONS)
+        .with_table(T7::PERMISSIONS)
+        .with_table(T8::PERMISSIONS)
+        .with_table(T9::PERMISSIONS)
+        .with_table(T10::PERMISSIONS)
+        .with_table(T11::PERMISSIONS);
+
     fn register_all<R: UiEventRegistrar>(registrar: &mut R) {
         T0::register_all(registrar);
         T1::register_all(registrar);
