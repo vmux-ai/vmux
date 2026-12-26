@@ -9,7 +9,18 @@ pub use vmux_ecs::pane::{
 use crate::Hierarchy;
 
 #[vmux_ecs::types(Pane, PaneId, PaneSplit, PaneSplitDirection, PaneSize, SpawnSeq)]
-pub struct LayoutPlugin;
+struct TopologyTypes;
+
+#[derive(Clone, Copy, Debug)]
+pub struct LayoutPlugin {
+    pub runtime: bool,
+}
+
+impl Default for LayoutPlugin {
+    fn default() -> Self {
+        Self { runtime: true }
+    }
+}
 
 impl Plugin for LayoutPlugin {
     fn build(&self, app: &mut App) {
@@ -18,12 +29,16 @@ impl Plugin for LayoutPlugin {
             crate::SidePanelPlugin,
             crate::WorkspacePlugin,
             crate::ExternalSurfacePlugin,
-            TypesPlugin::<Self>::default(),
+            TypesPlugin::<TopologyTypes>::default(),
         ))
         .add_message::<SelectRequest>()
         .add_message::<SelectionChanged>()
         .configure_sets(Update, (PaneSet::Select, PaneSet::AfterSelect).chain())
         .add_systems(Update, select.in_set(PaneSet::Select));
+        #[cfg(feature = "host")]
+        if self.runtime {
+            app.add_plugins(crate::LayoutRuntimePlugin);
+        }
     }
 }
 
@@ -83,7 +98,7 @@ mod tests {
     impl Fixture {
         fn new() -> Self {
             let mut app = App::new();
-            app.add_plugins((vmux_ecs::PrimitivesPlugin, LayoutPlugin));
+            app.add_plugins((vmux_ecs::PrimitivesPlugin, LayoutPlugin { runtime: false }));
             let root = app.world_mut().spawn(Name::new("First root")).id();
             let other = app.world_mut().spawn(Name::new("Second root")).id();
             let split = app

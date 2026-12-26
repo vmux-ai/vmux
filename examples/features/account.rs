@@ -3,7 +3,6 @@ use std::path::PathBuf;
 use bevy_ecs::prelude::*;
 use dioxus::prelude::*;
 use uuid::Uuid;
-use vmux_app::account::local::LocalPlugin;
 use vmux_app::account::{
     AccountPlugin, CreateRequest, MutationCompleted, Profile, RenameRequest, Root, RootBundle,
 };
@@ -31,8 +30,7 @@ fn main() {
         })
         .add_plugins((
             DefaultPlugins.set(DesktopPlugin::new(config)),
-            AccountPlugin,
-            LocalPlugin,
+            AccountPlugin::default(),
             AccountDemoPlugin,
         ))
         .run();

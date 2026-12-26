@@ -14,9 +14,9 @@ pub(crate) mod runner;
 mod session;
 
 #[vmux_page::page]
-pub struct WorkflowPagePlugin;
+pub struct WorkflowPlugin;
 
-impl Plugin for WorkflowPagePlugin {
+impl Plugin for WorkflowPlugin {
     fn build(&self, app: &mut App) {
         app.add_plugins((
             FeaturePlugin::new(crate::Feature::MANIFEST),

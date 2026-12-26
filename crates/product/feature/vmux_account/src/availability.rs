@@ -118,7 +118,11 @@ mod tests {
     impl Fixture {
         fn new(supported: bool) -> Self {
             let mut app = App::new();
-            app.add_plugins((RuntimePlugin, crate::AccountPlugin, AvailabilityPlugin));
+            app.add_plugins((
+                RuntimePlugin,
+                crate::AccountPlugin::core(),
+                AvailabilityPlugin,
+            ));
             let provider = app
                 .world_mut()
                 .spawn((

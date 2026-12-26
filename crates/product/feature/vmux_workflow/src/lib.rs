@@ -1,5 +1,5 @@
 #[cfg(feature = "host")]
-pub use host::WorkflowPagePlugin;
+pub use host::WorkflowPlugin;
 use rkyv::{Archive, Deserialize as RkyvDeserialize, Serialize as RkyvSerialize};
 use serde::{Deserialize, Serialize};
 

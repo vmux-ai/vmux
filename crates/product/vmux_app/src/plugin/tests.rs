@@ -19,7 +19,7 @@ mod core_tests {
     #[test]
     fn core_selection_remains_headless_when_product_adapters_are_compiled() {
         let mut app = App::new();
-        app.add_plugins((VmuxEcsPlugin, vmux_layout::LayoutPlugin));
+        app.add_plugins((VmuxEcsPlugin, vmux_layout::LayoutPlugin { runtime: false }));
         let root = app
             .world_mut()
             .spawn(Name::new("Independent application"))
@@ -54,23 +54,22 @@ mod core_tests {
             vmux_flex::FlexPlugin,
             VmuxRuntimePlugin,
             vmux_command::CommandPlugin,
-            vmux_setting::SettingsPlugin,
-            vmux_session::SessionClientPlugin,
-            vmux_layout::LayoutPlugin,
+            vmux_setting::SettingPlugin,
+            vmux_session::SessionPlugin,
+            vmux_layout::LayoutPlugin::default(),
         ))
         .add_plugins((
-            vmux_layout::LayoutRuntimePlugin,
-            vmux_mcp::McpToolsPlugin,
+            vmux_mcp::McpPlugin,
             vmux_history::HistoryPlugin,
             vmux_knowledge::KnowledgePlugin,
-            vmux_service::plugin::ServicePlugin,
+            vmux_service::ServicePlugin,
             vmux_space::SpacePlugin,
             vmux_terminal::TerminalPlugin,
             vmux_editor::EditorPlugin,
             vmux_acp::AcpPlugin,
         ));
         assert!(app.is_plugin_added::<vmux_acp::AcpPlugin>());
-        assert!(app.is_plugin_added::<vmux_mcp::McpToolsPlugin>());
+        assert!(app.is_plugin_added::<vmux_mcp::McpPlugin>());
         assert!(app.is_plugin_added::<vmux_mcp::McpRegistryPlugin>());
         let mut schedules = app
             .world_mut()
@@ -105,7 +104,7 @@ mod core_tests {
             DesktopAppPlugins
                 .build()
                 .disable::<vmux_browser::BrowserPlugin>()
-                .disable::<vmux_extension::ExtensionHostPlugin>(),
+                .set(vmux_extension::ExtensionPlugin { host: false }),
         ));
         let mut schedules = app
             .world_mut()
@@ -148,8 +147,10 @@ mod composition_tests {
         app.add_plugins((
             VmuxEcsPlugin,
             vmux_job::JobsPlugin,
-            vmux_account::AccountPlugin,
-            vmux_account::local::LocalPlugin,
+            vmux_account::AccountPlugin {
+                local: true,
+                ..vmux_account::AccountPlugin::core()
+            },
         ));
         let root = app
             .world_mut()
@@ -333,10 +334,11 @@ mod account_tests {
         app.add_plugins((
             VmuxEcsPlugin,
             vmux_job::JobsPlugin,
-            vmux_account::AccountPlugin,
-            vmux_account::local::LocalPlugin,
-            vmux_account::flags::ReleaseFlagsPlugin,
-            vmux_account::cloud::AccountCloudPlugin,
+            vmux_account::AccountPlugin {
+                profile_binding: false,
+                feature_flags: false,
+                ..Default::default()
+            },
         ));
         app.finish();
         app.cleanup();
@@ -357,20 +359,14 @@ mod account_tests {
     #[test]
     fn cloud_gate_keeps_its_release_source_when_administration_adds_another_provider() {
         let mut app = App::new();
-        app.add_plugins((
-            VmuxEcsPlugin,
-            vmux_job::JobsPlugin,
-            vmux_account::AccountPlugin,
-            vmux_account::local::LocalPlugin,
-            vmux_account::flags::ReleaseFlagsPlugin,
-            vmux_account::cloud::AccountCloudPlugin,
-        ));
+        app.add_plugins((VmuxEcsPlugin, vmux_job::JobsPlugin));
         #[cfg(feature = "feature-flags")]
-        app.add_plugins((
-            vmux_flex::FlexPlugin,
-            VmuxRuntimePlugin,
-            vmux_account::flags::FeatureFlagsPlugin,
-        ));
+        app.add_plugins((vmux_flex::FlexPlugin, VmuxRuntimePlugin));
+        app.add_plugins(vmux_account::AccountPlugin {
+            profile_binding: false,
+            feature_flags: cfg!(feature = "feature-flags"),
+            ..Default::default()
+        });
         app.finish();
         app.cleanup();
         let deadline = Instant::now() + Duration::from_secs(5);

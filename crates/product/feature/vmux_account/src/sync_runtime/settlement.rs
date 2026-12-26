@@ -408,8 +408,10 @@ mod tests {
         app.add_plugins((
             vmux_job::JobsPlugin,
             vmux_flag::RuntimePlugin,
-            crate::AccountPlugin,
-            crate::local::LocalPlugin,
+            crate::AccountPlugin {
+                local: true,
+                ..crate::AccountPlugin::core()
+            },
             crate::sync_runtime::ProfileSyncPlugin,
         ));
         app

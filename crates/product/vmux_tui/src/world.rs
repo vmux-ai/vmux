@@ -115,10 +115,9 @@ impl Plugin for TuiRuntimePlugin {
             vmux_ecs::page::PagePlugin,
         ))
         .add_plugins((
-            vmux_setting::SettingsPlugin,
+            vmux_setting::SettingPlugin,
             vmux_command::CommandPlugin,
-            vmux_layout::LayoutPlugin,
-            vmux_layout::LayoutRuntimePlugin,
+            vmux_layout::LayoutPlugin::default(),
             vmux_space::SpacePlugin,
             vmux_shortcut::ShortcutPlugin,
             ServiceBridgePlugin {

@@ -1,11 +1,12 @@
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
 
 use syn::parse::Parser;
 use syn::punctuated::Punctuated;
 use syn::visit::{self, Visit};
 use syn::{
-    Attribute, ExprMethodCall, Item, ItemEnum, ItemImpl, ItemMod, ItemStruct, Meta, Token, Type,
+    Attribute, Expr, ExprMethodCall, ImplItem, Item, ItemEnum, ItemImpl, ItemMod, ItemStruct, Meta,
+    Token, Type,
 };
 
 use super::{Workspace, cfg_test, collect_paths, test_source, walk};
@@ -158,6 +159,131 @@ fn standard_plugin_group_audit_catches_duplicates_and_allows_reexports() {
     )
     .unwrap();
     assert!(collect_standard_group_definitions(&reexport).is_empty());
+}
+
+#[test]
+fn no_duplicate_vmux_plugin_declarations_across_vmux_app_and_vmux_desktop() {
+    let root = Workspace::current().0;
+    let mut desktop_declarations = Vec::new();
+    let mut app_declarations = Vec::new();
+
+    for (dir, target) in [
+        (
+            "crates/product/app/vmux_desktop/src",
+            &mut desktop_declarations,
+        ),
+        ("crates/product/vmux_app/src", &mut app_declarations),
+    ] {
+        walk(&root.join(dir), &mut |path, source| {
+            if test_source(path) {
+                return;
+            }
+            let Ok(file) = syn::parse_file(source) else {
+                return;
+            };
+            let rel = relative_path(&root, path);
+            for item in collect_named_type_declarations(&file, "VmuxPlugin") {
+                target.push(format!("{rel}: {item}"));
+            }
+        });
+    }
+
+    assert!(
+        desktop_declarations.is_empty(),
+        "vmux_desktop must name its root plugin VmuxDesktopPlugin rather than VmuxPlugin:\n{}",
+        desktop_declarations.join("\n")
+    );
+    let total_files: BTreeSet<&str> = desktop_declarations
+        .iter()
+        .chain(app_declarations.iter())
+        .filter_map(|entry| entry.split_once(':').map(|(file, _)| file))
+        .collect();
+    assert!(
+        total_files.len() <= 1,
+        "VmuxPlugin must not be declared in multiple crates across vmux_app and vmux_desktop:\n{}",
+        desktop_declarations
+            .iter()
+            .chain(app_declarations.iter())
+            .cloned()
+            .collect::<Vec<_>>()
+            .join("\n")
+    );
+}
+
+#[test]
+fn desktop_app_plugins_registers_at_most_one_entry_plugin_per_product_feature_crate() {
+    let root = Workspace::current().0;
+    let feature_crates = discover_product_feature_crates(&root);
+    assert!(
+        !feature_crates.is_empty(),
+        "expected product feature crates under crates/product/feature"
+    );
+    let plugin_path = root.join("crates/product/vmux_app/src/plugin.rs");
+    let source = std::fs::read_to_string(&plugin_path).expect("read vmux_app/src/plugin.rs");
+    let file = syn::parse_file(&source).expect("parse vmux_app/src/plugin.rs");
+    let violations = audit_desktop_app_feature_entries(&file, &feature_crates);
+    assert!(
+        violations.is_empty(),
+        "DesktopAppPlugins must register at most one crate-root entry plugin per product feature crate:\n{}",
+        violations.join("\n")
+    );
+}
+
+#[test]
+fn vmux_plugin_collision_and_feature_entry_audits_catch_violations() {
+    let collision = syn::parse_file(
+        r#"
+        pub struct VmuxPlugin;
+        impl Plugin for VmuxPlugin {
+            fn build(&self, _app: &mut App) {}
+        }
+    "#,
+    )
+    .unwrap();
+    assert_eq!(
+        collect_named_type_declarations(&collision, "VmuxPlugin"),
+        vec![
+            "struct VmuxPlugin".to_string(),
+            "impl Plugin for VmuxPlugin".to_string(),
+        ]
+    );
+
+    let sample = syn::parse_file(
+        r#"
+        impl PluginGroup for DesktopAppPlugins {
+            fn build(self) -> PluginGroupBuilder {
+                PluginGroupBuilder::start::<Self>()
+                    .add(vmux_account::AccountPlugin::default())
+                    .add(vmux_account::local::LocalPlugin)
+                    .add(vmux_service::plugin::ServicePlugin)
+                    .add(vmux_setting::SettingPlugin)
+            }
+        }
+    "#,
+    )
+    .unwrap();
+    let features = BTreeSet::from([
+        "vmux_account".to_string(),
+        "vmux_service".to_string(),
+        "vmux_setting".to_string(),
+    ]);
+    let violations = audit_desktop_app_feature_entries(&sample, &features);
+    assert_eq!(violations.len(), 3, "violations: {violations:?}");
+    assert!(
+        violations
+            .iter()
+            .any(|entry| entry.contains("vmux_account") && entry.contains("multiple"))
+    );
+    assert!(
+        violations
+            .iter()
+            .any(|entry| entry.contains("vmux_account::local::LocalPlugin"))
+    );
+    assert!(
+        violations
+            .iter()
+            .any(|entry| entry.contains("vmux_service::plugin::ServicePlugin"))
+    );
 }
 
 fn in_bin_dir(path: &Path) -> bool {
@@ -336,5 +462,198 @@ fn collect_group_items(items: &[Item], found: &mut Vec<String>) {
             }
             _ => {}
         }
+    }
+}
+
+fn collect_named_type_declarations(file: &syn::File, target: &str) -> Vec<String> {
+    let mut found = Vec::new();
+    collect_named_type_items(&file.items, target, &mut found);
+    found
+}
+
+fn collect_named_type_items(items: &[Item], target: &str, found: &mut Vec<String>) {
+    for item in items {
+        match item {
+            Item::Struct(item) if !cfg_test(&item.attrs) && item.ident == target => {
+                found.push(format!("struct {target}"));
+            }
+            Item::Enum(item) if !cfg_test(&item.attrs) && item.ident == target => {
+                found.push(format!("enum {target}"));
+            }
+            Item::Impl(item) if !cfg_test(&item.attrs) => {
+                let Type::Path(self_ty) = item.self_ty.as_ref() else {
+                    continue;
+                };
+                if self_ty
+                    .path
+                    .segments
+                    .last()
+                    .is_some_and(|segment| segment.ident == target)
+                {
+                    let trait_name = item
+                        .trait_
+                        .as_ref()
+                        .and_then(|(_, path, _)| path.segments.last())
+                        .map(|segment| format!("{} for ", segment.ident))
+                        .unwrap_or_default();
+                    found.push(format!("impl {trait_name}{target}"));
+                }
+            }
+            Item::Mod(module) if !cfg_test(&module.attrs) => {
+                if let Some((_, nested)) = &module.content {
+                    collect_named_type_items(nested, target, found);
+                }
+            }
+            _ => {}
+        }
+    }
+}
+
+fn discover_product_feature_crates(root: &Path) -> BTreeSet<String> {
+    let mut crates = BTreeSet::new();
+    let Ok(entries) = std::fs::read_dir(root.join("crates/product/feature")) else {
+        return crates;
+    };
+    for entry in entries.flatten() {
+        let path = entry.path();
+        if path.is_dir()
+            && path.join("Cargo.toml").is_file()
+            && let Some(name) = path.file_name().and_then(|name| name.to_str())
+        {
+            crates.insert(name.to_string());
+        }
+    }
+    crates
+}
+
+fn audit_desktop_app_feature_entries(
+    file: &syn::File,
+    feature_crates: &BTreeSet<String>,
+) -> Vec<String> {
+    let mut visitor = DesktopFeatureEntryAudit::default();
+    for item in &file.items {
+        let Item::Impl(item) = item else {
+            continue;
+        };
+        if cfg_test(&item.attrs) {
+            continue;
+        }
+        let Some((_, trait_path, _)) = &item.trait_ else {
+            continue;
+        };
+        if trait_path
+            .segments
+            .last()
+            .is_none_or(|segment| segment.ident != "PluginGroup")
+        {
+            continue;
+        }
+        let Type::Path(self_ty) = item.self_ty.as_ref() else {
+            continue;
+        };
+        if self_ty
+            .path
+            .segments
+            .last()
+            .is_none_or(|segment| segment.ident != "DesktopAppPlugins")
+        {
+            continue;
+        }
+        for member in &item.items {
+            if let ImplItem::Fn(method) = member
+                && method.sig.ident == "build"
+            {
+                visitor.visit_block(&method.block);
+            }
+        }
+    }
+
+    let mut per_crate: BTreeMap<String, Vec<String>> = BTreeMap::new();
+    let mut violations = Vec::new();
+    for segments in visitor.added_paths {
+        let Some(crate_name) = segments.first() else {
+            continue;
+        };
+        if !feature_crates.contains(crate_name) {
+            continue;
+        }
+        let rendered = segments.join("::");
+        if segments.len() != 2 {
+            violations.push(format!(
+                "product feature crate `{crate_name}` must be registered via a crate-root entry plugin, found `{rendered}`"
+            ));
+        }
+        per_crate
+            .entry(crate_name.clone())
+            .or_default()
+            .push(rendered);
+    }
+    for (crate_name, entries) in per_crate {
+        if entries.len() > 1 {
+            violations.push(format!(
+                "product feature crate `{crate_name}` registered multiple entry plugins in DesktopAppPlugins: {}",
+                entries.join(", ")
+            ));
+        }
+    }
+    violations
+}
+
+#[derive(Default)]
+struct DesktopFeatureEntryAudit {
+    added_paths: Vec<Vec<String>>,
+}
+
+impl<'ast> Visit<'ast> for DesktopFeatureEntryAudit {
+    fn visit_expr_method_call(&mut self, call: &'ast ExprMethodCall) {
+        if call.method == "add"
+            && let Some(arg) = call.args.first()
+            && let Some(path) = extract_plugin_type_path(arg)
+        {
+            self.added_paths.push(path);
+        }
+        visit::visit_expr_method_call(self, call);
+    }
+}
+
+fn extract_plugin_type_path(expr: &Expr) -> Option<Vec<String>> {
+    match expr {
+        Expr::Path(path) => Some(
+            path.path
+                .segments
+                .iter()
+                .map(|segment| segment.ident.to_string())
+                .collect(),
+        ),
+        Expr::Struct(expr_struct) => Some(
+            expr_struct
+                .path
+                .segments
+                .iter()
+                .map(|segment| segment.ident.to_string())
+                .collect(),
+        ),
+        Expr::Call(call) => {
+            let Expr::Path(func_path) = call.func.as_ref() else {
+                return None;
+            };
+            let mut segments: Vec<String> = func_path
+                .path
+                .segments
+                .iter()
+                .map(|segment| segment.ident.to_string())
+                .collect();
+            if segments.len() >= 3
+                && segments
+                    .last()
+                    .is_some_and(|s| s == "default" || s == "new")
+            {
+                segments.pop();
+            }
+            Some(segments)
+        }
+        Expr::Group(group) => extract_plugin_type_path(&group.expr),
+        Expr::Paren(paren) => extract_plugin_type_path(&paren.expr),
+        _ => None,
     }
 }
