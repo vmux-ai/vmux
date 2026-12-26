@@ -102,13 +102,6 @@ crates/sdk/vmux_tool/src/storage/migration.rs::MigrationRequest|component_reques
 crates/sdk/vmux_tool/src/storage/read.rs::ReadRequest|component_request
 crates/sdk/vmux_tool/src/storage/write.rs::WriteRequest|component_request
 crates/sdk/vmux_tool/src/tool_inventory.rs::ImportRequest|component_request
-crates/sdk/vmux_ui/src/agent_icon.rs::AgentIconView|vmux_ui_product_domain
-crates/sdk/vmux_ui/src/components/agent_menu.rs::AgentMenuRow|vmux_ui_product_domain
-crates/sdk/vmux_ui/src/components/agent_menu.rs::AgentMenu|vmux_ui_product_domain
-crates/sdk/vmux_ui/src/components/avatar.rs::AgentThumbnail|vmux_ui_product_domain
-crates/sdk/vmux_ui/src/components/project_picker.rs::BranchChangeStat|vmux_ui_product_domain
-crates/sdk/vmux_ui/src/components/project_picker.rs::BranchPicker|vmux_ui_product_domain
-crates/sdk/vmux_ui/src/icon/brands.rs::AcpIcon|vmux_ui_product_domain
 crates/sdk/vmux_vm/src/control.rs::Request|component_request
 crates/sdk/vmux_window/src/dialog.rs::FilePickRequest|component_request
 crates/sdk/vmux_window/src/dialog.rs::FilePickResult|component_result

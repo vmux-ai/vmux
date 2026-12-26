@@ -337,7 +337,7 @@ impl AgentIcon {
 }
 
 #[component]
-pub fn AgentIconView(
+pub fn ProviderIconView(
     icon: AgentIcon,
     #[props(default)] variant: AgentIconVariant,
     #[props(default)] class: String,

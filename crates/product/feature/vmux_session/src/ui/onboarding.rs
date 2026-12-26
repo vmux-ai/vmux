@@ -1,5 +1,5 @@
 use dioxus::prelude::*;
-use vmux_ui::components::avatar::AgentThumbnail;
+use vmux_ui::components::avatar::ProviderThumbnail;
 use vmux_ui::components::composer::ComposerButton;
 use vmux_ui::components::composer_bar::ComposerChip;
 use vmux_ui::components::manager::{ManagerSearch, ManagerSearchRow};
@@ -85,7 +85,7 @@ fn AgentSelector(state: OnboardingUiState) -> Element {
             disabled: false,
         });
         icons.push(rsx! {
-            AgentThumbnail {
+            ProviderThumbnail {
                 src: (!agent.icon.is_empty()).then_some(agent.icon.clone()),
                 seed: agent.id.clone(),
                 background: String::new(),

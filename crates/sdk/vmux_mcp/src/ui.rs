@@ -7,7 +7,7 @@ use dioxus::prelude::*;
 use vmux_api::address::{AddressCrumb, AddressIntent, AddressOption, PageAddress};
 use vmux_api::extension::ExtensionsUiState;
 use vmux_api::mcp::{McpServersRequest, McpServersUiState};
-use vmux_ui::components::avatar::AgentThumbnail;
+use vmux_ui::components::avatar::ProviderThumbnail;
 use vmux_ui::components::breadcrumb::BreadcrumbOption;
 use vmux_ui::components::manager::{
     ManagerList, ManagerPage, ManagerSidebarItem, ManagerThumbnail, ManagerView, WorkspaceLayout,
@@ -363,7 +363,7 @@ pub(super) fn ToolThumbnail(
 ) -> Element {
     if provider.provider.is("acp") {
         return rsx! {
-            AgentThumbnail {
+            ProviderThumbnail {
                 src: item.icon,
                 seed: item.id,
                 background: String::new(),

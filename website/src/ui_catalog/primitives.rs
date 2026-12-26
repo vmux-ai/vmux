@@ -1,5 +1,5 @@
 use dioxus::prelude::*;
-use vmux_ui::components::avatar::{AgentThumbnail, Avatar, Identicon, IdentityOrb};
+use vmux_ui::components::avatar::{Avatar, Identicon, IdentityOrb, ProviderThumbnail};
 use vmux_ui::components::badge::{Badge, BadgeTone};
 use vmux_ui::components::button::{Button, ButtonSize, ButtonVariant, IconButton, IconButtonSize};
 use vmux_ui::components::card::{Card, SectionCard};
@@ -28,13 +28,13 @@ fn ToolbarIcons() -> Element {
 }"#;
 
 const CODE_AVATAR: &str = r#"use dioxus::prelude::*;
-use vmux_ui::components::avatar::{AgentThumbnail, Avatar, Identicon, IdentityOrb};
+use vmux_ui::components::avatar::{Avatar, Identicon, IdentityOrb, ProviderThumbnail};
 
 #[component]
 fn IdentityAvatars() -> Element {
     rsx! {
         Avatar { src: None, seed: "gregor".into(), background: String::new(), alt: "Gregor".into(), class: "size-9".into() }
-        AgentThumbnail { src: None, seed: "mistral-vibe".into(), background: String::new(), alt: "Mistral Vibe".into(), class: "size-9".into() }
+        ProviderThumbnail { src: None, seed: "mistral-vibe".into(), background: String::new(), alt: "Mistral Vibe".into(), class: "size-9".into() }
         Identicon { seed: "vmux-core".into(), alt: "vmux-core".into(), class: "size-9".into() }
         IdentityOrb { seed: "personal".into(), alt: "personal".into(), class: "size-9".into() }
     }
@@ -167,7 +167,7 @@ pub(super) fn PrimitivesSections() -> Element {
             slug: "avatar",
             category: "Primitives",
             title: "Avatar",
-            description: "Deterministic SVG profile `Avatar`, ACP `AgentThumbnail`, project `Identicon`, and circular `IdentityOrb` components—all seeded locally with zero external image requests.",
+            description: "Deterministic SVG profile `Avatar`, ACP `ProviderThumbnail`, project `Identicon`, and circular `IdentityOrb` components—all seeded locally with zero external image requests.",
             code: CODE_AVATAR,
             preview: rsx! {
                 div { class: "divide-y divide-border rounded-2xl border border-border bg-surface/60",
@@ -195,7 +195,7 @@ pub(super) fn PrimitivesSections() -> Element {
                         }
                     }
                     div { class: "flex flex-col gap-3 px-6 py-5 sm:flex-row sm:items-center sm:gap-6",
-                        span { class: "w-32 shrink-0 font-mono text-[11px] font-medium text-text-muted", "AgentThumbnail" }
+                        span { class: "w-32 shrink-0 font-mono text-[11px] font-medium text-text-muted", "ProviderThumbnail" }
                         div { class: "flex flex-wrap items-center gap-6",
                             for (seed, label) in [
                                 ("mistral-vibe", "Mistral Vibe"),
@@ -204,7 +204,7 @@ pub(super) fn PrimitivesSections() -> Element {
                                 ("gemini-cli", "Gemini"),
                             ] {
                                 div { key: "agent-{seed}", class: "flex flex-col items-center gap-2",
-                                    AgentThumbnail {
+                                    ProviderThumbnail {
                                         src: None,
                                         seed: seed.to_string(),
                                         background: String::new(),

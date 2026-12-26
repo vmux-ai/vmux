@@ -1,6 +1,6 @@
 use dioxus::prelude::*;
 use dioxus_primitives::toast::{ToastOptions, use_toast};
-use vmux_ui::agent_icon::{AgentIcon, AgentIconVariant, AgentIconView};
+use vmux_ui::agent_icon::{AgentIcon, AgentIconVariant, ProviderIconView};
 use vmux_ui::components::button::{Button, ButtonSize, ButtonVariant};
 use vmux_ui::components::input::{Input, InputSize};
 
@@ -79,7 +79,7 @@ pub(super) fn AgentLogosSection() -> Element {
                                     ToastOptions::new(),
                                 );
                             },
-                            AgentIconView { icon, variant: active_variant, class: "size-6".to_string() }
+                            ProviderIconView { icon, variant: active_variant, class: "size-6".to_string() }
                             span { class: "max-w-full truncate text-xs font-medium text-text", "{icon.label()}" }
                             span { class: "max-w-full truncate font-mono text-[10px] text-text-faint", "{name}" }
                         }

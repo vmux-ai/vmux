@@ -4,7 +4,7 @@ use crate::onboarding::{
     ChatAuthenticate, ChatCancelSetup, ChatSaveKey, KeyEntryUiState, OnboardingChooseAgent,
 };
 use dioxus::prelude::*;
-use vmux_ui::components::avatar::AgentThumbnail;
+use vmux_ui::components::avatar::ProviderThumbnail;
 use vmux_ui::components::composer::{
     ComposerButton, ComposerFrame, ComposerNotice, PromptComposer, PromptComposerMode, ShortcutHint,
 };
@@ -22,7 +22,7 @@ pub(super) fn Turn(#[props(default)] agent_name: String, children: Element) -> E
     rsx! {
         MessageFrame {
             name: if agent_name.is_empty() { translate(Identity::NAME_KEY) } else { translate_with("onboarding-setup-agent", &[("agent", TranslationValue::String(&agent_name))]) },
-            name_icon: (!agent_name.is_empty()).then(|| rsx! { AgentThumbnail { src: None, seed: agent_name.clone(), background: String::new(), alt: String::new(), class: "size-3.5".to_string() } }),
+            name_icon: (!agent_name.is_empty()).then(|| rsx! { ProviderThumbnail { src: None, seed: agent_name.clone(), background: String::new(), alt: String::new(), class: "size-3.5".to_string() } }),
             seed: "vmux-setup-agent".to_string(),
             reserve_metadata: false,
             {children}

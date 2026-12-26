@@ -1,9 +1,9 @@
 use dioxus::prelude::*;
 use vmux_api::icon::{BuiltinIcon, PageIcon};
 
-use super::brands::{AcpIcon, BrandGlyph, HomebrewIcon, McpIcon, NpmIcon};
+use super::brands::{BrandGlyph, HomebrewIcon, McpIcon, NpmIcon, ProtocolIcon};
 use super::{GIT_ICON_URL, GitSymbol, LineIcon};
-use crate::components::avatar::AgentThumbnail;
+use crate::components::avatar::ProviderThumbnail;
 use crate::components::icon::Icon;
 use crate::favicon::Favicon;
 use crate::file_icon::TypeIcon;
@@ -201,7 +201,7 @@ pub fn BuiltinIconView(icon: BuiltinIcon, class: String) -> Element {
         BuiltinIcon::Zsh => {
             rsx! { BrandGlyph { class: class.clone(), d: "M11.415 5.038a.58.58 0 0 0-.543.197L.135 18.021a.58.58 0 0 0 .071.814.58.58 0 0 0 .815-.07L11.757 5.979a.58.58 0 0 0-.07-.815.6.6 0 0 0-.272-.126m-8.113.317a3.133 3.133 0 0 0-3.12 3.12 3.13 3.13 0 0 0 3.12 3.119A3.133 3.133 0 0 0 6.42 8.475a3.13 3.13 0 0 0-3.119-3.119m0 1.806a1.3 1.3 0 0 1 1.314 1.313 1.3 1.3 0 0 1-1.314 1.312A1.3 1.3 0 0 1 1.99 8.475a1.3 1.3 0 0 1 1.312-1.314m5.253 5.253a3.13 3.13 0 0 0-3.119 3.119 3.13 3.13 0 0 0 3.12 3.118 3.133 3.133 0 0 0 3.118-3.12 3.133 3.133 0 0 0-3.119-3.118m0 1.805a1.3 1.3 0 0 1 1.313 1.314c0 .735-.577 1.312-1.312 1.312a1.3 1.3 0 0 1-1.314-1.312 1.3 1.3 0 0 1 1.313-1.314m7.201 3.276a.58.58 0 0 0-.578.578.58.58 0 0 0 .578.578h7.666a.58.58 0 0 0 .579-.578.58.58 0 0 0-.579-.578Z" } }
         }
-        BuiltinIcon::Acp => rsx! { AcpIcon { class } },
+        BuiltinIcon::Acp => rsx! { ProtocolIcon { class } },
         BuiltinIcon::Homebrew => rsx! { HomebrewIcon { class } },
         BuiltinIcon::Mcp => rsx! { McpIcon { class } },
         BuiltinIcon::Npm => rsx! { NpmIcon { class } },
@@ -229,7 +229,7 @@ pub fn PageIconView(icon: PageIcon, url: String, img_class: String, icon_class: 
     if session_detail && !favicon_url.is_empty() {
         return rsx! {
             span { class: "inline-flex {img_class}",
-                AgentThumbnail {
+                ProviderThumbnail {
                     src: Some(favicon_url.clone()),
                     seed: favicon_url,
                     background: String::new(),

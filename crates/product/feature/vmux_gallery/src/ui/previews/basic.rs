@@ -7,7 +7,7 @@ use dioxus::prelude::*;
 use std::collections::HashMap;
 use vmux_ui::agent_logo::Logo;
 use vmux_ui::back::{BackButton, PageBack};
-use vmux_ui::components::avatar::{AgentThumbnail, Avatar, Identicon, IdentityOrb};
+use vmux_ui::components::avatar::{Avatar, Identicon, IdentityOrb, ProviderThumbnail};
 use vmux_ui::components::button::{Button, ButtonSize, ButtonVariant, IconButton};
 use vmux_ui::components::card::{
     Card, CardContent, CardDescription, CardHeader, CardTitle, CardVariant,
@@ -287,7 +287,7 @@ pub(crate) fn BasicPreview(state: GalleryUiState) -> Element {
                     }
                 }
                 div { class: "flex items-center gap-4",
-                    AgentThumbnail { seed: state.text.clone(), background: "", alt: "AgentThumbnail", class: "size-10" }
+                    ProviderThumbnail { seed: state.text.clone(), background: "", alt: "ProviderThumbnail", class: "size-10" }
                     Identicon { seed: state.text.clone(), alt: "Identicon", class: "size-10" }
                     IdentityOrb { seed: state.text.clone(), alt: "IdentityOrb", class: "size-10" }
                 }

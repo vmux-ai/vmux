@@ -7,7 +7,6 @@ use crate::{
 };
 use dioxus::prelude::component;
 use dioxus::prelude::*;
-use vmux_ui::components::agent_menu::AgentMenu;
 use vmux_ui::components::button::{Button, ButtonVariant};
 use vmux_ui::components::composer::{ComposerFrame, PromptComposer, PromptComposerMode};
 use vmux_ui::components::composer_bar::{
@@ -22,10 +21,11 @@ use vmux_ui::components::model_menu::ModelMenu;
 use vmux_ui::components::notice::Notice;
 use vmux_ui::components::permission_menu::PermissionMenu;
 use vmux_ui::components::project_picker::{
-    BranchPicker, ProjectPicker, ProjectSelectPopup, ProjectSelectTrigger,
+    GitRefPicker, ProjectPicker, ProjectSelectPopup, ProjectSelectTrigger,
 };
 use vmux_ui::components::prompt_box::{PromptBox, PromptPopup, PromptPopupPlacement};
 use vmux_ui::components::prompt_media_options::PromptMediaOptions;
+use vmux_ui::components::provider_menu::ProviderMenu;
 use vmux_ui::hooks::send;
 use vmux_ui::i18n::translate;
 
@@ -124,12 +124,12 @@ fn ComposerStrip(state: GalleryUiState) -> Element {
         div { class: "relative @container",
             ComposerBar {
                 opened,
-                agent: Some(ComposerChip { label: state.agent.clone(), title: "AgentMenu".into(), visual: ComposerChipVisual::Agent { icon: Default::default(), seed: state.agent.clone() }, loading: false, disabled: state.disabled, on_open: Some(EventHandler::new(move |_| { let _ = send(&GalleryMenuRequest { revision, menu: "agent".into() }); })) }),
+                agent: Some(ComposerChip { label: state.agent.clone(), title: "ProviderMenu".into(), visual: ComposerChipVisual::Agent { icon: Default::default(), seed: state.agent.clone() }, loading: false, disabled: state.disabled, on_open: Some(EventHandler::new(move |_| { let _ = send(&GalleryMenuRequest { revision, menu: "agent".into() }); })) }),
                 model: Some(ComposerChip { label: state.model.clone(), title: "ModelMenu".into(), visual: ComposerChipVisual::Kind, loading: false, disabled: state.disabled, on_open: Some(EventHandler::new(move |_| { let _ = send(&GalleryMenuRequest { revision, menu: "model".into() }); })) }),
                 effort: Some(ComposerChip { label: state.effort.clone(), title: "EffortMenu".into(), visual: ComposerChipVisual::Kind, loading: false, disabled: state.disabled, on_open: Some(EventHandler::new(move |_| { let _ = send(&GalleryMenuRequest { revision, menu: "effort".into() }); })) }),
                 permission: Some(ComposerChip { label: state.permission.clone(), title: "PermissionMenu".into(), visual: ComposerChipVisual::Kind, loading: false, disabled: state.disabled, on_open: Some(EventHandler::new(move |_| { let _ = send(&GalleryMenuRequest { revision, menu: "permission".into() }); })) }),
                 project: Some(ComposerChip { label: state.project.clone(), title: "ProjectPicker".into(), visual: ComposerChipVisual::Identity { seed: state.project.clone() }, loading: false, disabled: state.disabled, on_open: Some(EventHandler::new(move |_| { let _ = send(&GalleryMenuRequest { revision, menu: "project".into() }); })) }),
-                branch: Some(ComposerChip { label: state.branch.clone(), title: "BranchPicker".into(), visual: ComposerChipVisual::Kind, loading: false, disabled: state.disabled, on_open: Some(EventHandler::new(move |_| { let _ = send(&GalleryMenuRequest { revision, menu: "branch".into() }); })) }),
+                branch: Some(ComposerChip { label: state.branch.clone(), title: "GitRefPicker".into(), visual: ComposerChipVisual::Kind, loading: false, disabled: state.disabled, on_open: Some(EventHandler::new(move |_| { let _ = send(&GalleryMenuRequest { revision, menu: "branch".into() }); })) }),
                 is_git_repo: true, workspace_known: true, uncommitted: 3, ahead: 2,
                 status: state.status.clone(), active_subagents: 2, active_tasks: 1, queued_count: 3,
             }
@@ -287,9 +287,9 @@ pub(crate) fn MenuPreview(state: GalleryUiState) -> Element {
                     }
                 }
                 div { class: "relative min-h-80",
-                    Button { onclick: move |_| { let _ = send(&GalleryMenuRequest { revision, menu: "branch".into() }); }, "BranchPicker" }
+                    Button { onclick: move |_| { let _ = send(&GalleryMenuRequest { revision, menu: "branch".into() }); }, "GitRefPicker" }
                     if state.menu == "branch" {
-                        BranchPicker { project: state.project.clone(), branches: state.examples.branches.clone(), loaded: true,
+                        GitRefPicker { project: state.project.clone(), branches: state.examples.branches.clone(), loaded: true,
                             on_hover: move |cursor| { let _ = send(&GalleryCursorRequest { revision, cursor }); },
                             on_pick: move |pick: vmux_ui::components::project_picker::ProjectPick| { let _ = send(&GalleryBranchRequest { revision, value: pick.branch }); },
                             on_dismiss: move |_| { let _ = send(&GalleryMenuRequest { revision, menu: String::new() }); },
@@ -315,7 +315,7 @@ fn MenuPopup(state: GalleryUiState) -> Element {
         });
     });
     match state.story {
-        Story::AgentMenu => rsx! { AgentMenu {
+        Story::AgentMenu => rsx! { ProviderMenu {
             options: state.examples.agents, selected_url: state.agent, cursor: state.cursor,
             on_hover: hover, on_dismiss: dismiss,
             on_select: move |value| { let _ = send(&GalleryAgentRequest { revision, value }); },

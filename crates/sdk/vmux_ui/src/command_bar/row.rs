@@ -1,5 +1,5 @@
 use crate::cn::cn;
-use crate::components::avatar::AgentThumbnail;
+use crate::components::avatar::ProviderThumbnail;
 use crate::components::badge::Badge;
 use crate::components::skeleton::Skeleton;
 use crate::favicon::Favicon;
@@ -101,7 +101,7 @@ fn RowIcon(item: CommandBarResultItem) -> Element {
             item.favicon_url.clone()
         };
         return rsx! {
-            AgentThumbnail {
+            ProviderThumbnail {
                 src: (!icon.is_empty()).then_some(icon),
                 seed: item.title.clone(),
                 background: String::new(),

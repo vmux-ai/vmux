@@ -3,7 +3,7 @@
     id: "avatar",
     title: "Avatar",
     category: "gallery-category-primitives",
-    components: ["Avatar", "AgentThumbnail", "Identicon", "IdentityOrb"],
+    components: ["Avatar", "ProviderThumbnail", "Identicon", "IdentityOrb"],
     controls: ["text"],
     defaults: (),
     presets: [

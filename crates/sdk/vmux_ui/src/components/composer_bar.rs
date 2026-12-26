@@ -7,7 +7,7 @@ pub use types::{
 };
 
 use crate::cn::cn;
-use crate::components::avatar::{AgentThumbnail, IdentityOrb};
+use crate::components::avatar::{IdentityOrb, ProviderThumbnail};
 use crate::components::skeleton::Skeleton;
 use crate::i18n::{TranslationValue, translate, translate_with};
 
@@ -292,7 +292,7 @@ fn ComposerChipSlot(
         ComposerChipVisual::Agent { icon, seed } => {
             let icon_url = icon.favicon_url().to_string();
             rsx! {
-                AgentThumbnail {
+                ProviderThumbnail {
                     src: (!icon_url.is_empty()).then_some(icon_url),
                     seed,
                     background: String::new(),

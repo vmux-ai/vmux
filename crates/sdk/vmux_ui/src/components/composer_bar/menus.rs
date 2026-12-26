@@ -5,13 +5,13 @@ use super::types::{
     AgentMenuData, BranchMenuData, ComposerMenuKind, EffortMenuData, LiveViewMenuData,
     ModelMenuData, PermissionMenuData, ProjectMenuData,
 };
-use crate::components::agent_menu::AgentMenu;
 use crate::components::effort_menu::EffortMenu;
 use crate::components::live_view_menu::LiveViewMenu;
 use crate::components::model_menu::ModelMenu;
 use crate::components::permission_menu::PermissionMenu;
-use crate::components::project_picker::{BranchPicker, ProjectPick, ProjectPicker};
+use crate::components::project_picker::{GitRefPicker, ProjectPick, ProjectPicker};
 use crate::components::prompt_box::PromptPopupPlacement;
+use crate::components::provider_menu::ProviderMenu;
 
 #[derive(Clone, PartialEq, Props)]
 pub struct ComposerMenusProps {
@@ -59,7 +59,7 @@ pub fn ComposerMenus(props: ComposerMenusProps) -> Element {
     rsx! {
         if opened == Some(ComposerMenuKind::Agent) {
             if let Some(data) = agent {
-                AgentMenu {
+                ProviderMenu {
                     placement,
                     options: data.options,
                     selected_url: data.selected_url,
@@ -155,7 +155,7 @@ pub fn ComposerMenus(props: ComposerMenusProps) -> Element {
         }
         if opened == Some(ComposerMenuKind::Branch) {
             if let Some(data) = branch {
-                BranchPicker {
+                GitRefPicker {
                     placement,
                     project: data.project,
                     branches: data.branches,

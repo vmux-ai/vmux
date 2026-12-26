@@ -4,7 +4,7 @@ use vmux_api::command_bar::OpenRequest;
 use vmux_api::open_target::{OpenTarget, PaneDirection, PaneOpenMode, PaneTarget};
 use vmux_api::prompt_media::ChatAttachment;
 use vmux_markdown::{RichLinkLabel, TextUrlParts};
-use vmux_ui::components::avatar::{AgentThumbnail, Avatar};
+use vmux_ui::components::avatar::{Avatar, ProviderThumbnail};
 use vmux_ui::components::context_menu::ContextMenuTrigger;
 use vmux_ui::components::copy::CopyButton;
 use vmux_ui::components::message::MessageFrame;
@@ -76,7 +76,7 @@ pub fn AssistantTurn(
     rsx! {
         MessageFrame {
             name: name.clone(), compact, reserve_metadata: false, attributes,
-            avatar: Some(rsx! { AgentThumbnail {
+            avatar: Some(rsx! { ProviderThumbnail {
                 src: avatar_src, seed: agent_id, background: avatar_background,
                 alt: name.clone(), class: "mt-0.5 h-6 w-6 text-[8px]".to_string(),
             } }),
