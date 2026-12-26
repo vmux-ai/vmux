@@ -6,7 +6,9 @@ use bevy_ecs::prelude::*;
 use serde_json::Value;
 use vmux_ecs::cli::CliInvocation;
 
-use super::super::{Completed, Context, EnvText, Io, LatestRead, ReadFilter, ReadRow, Sequence};
+use super::super::{
+    Completed, Context, EnvText, IoRequest, LatestRead, ReadFilter, ReadRow, Sequence,
+};
 use super::{CheckStep, Matrix};
 use crate::ci::io::fs::{Publish, Written};
 use crate::ci::io::process::{Captured, CapturedText};
@@ -75,7 +77,7 @@ struct RecordTreeSlot;
 struct RecordWriteSlot;
 fn record_start(
     mut requests: Query<'_, '_, CiStepInvocation, (ActiveRoot, Without<Record>)>,
-    mut io: Io,
+    mut commands: Commands,
 ) {
     for CiStepInvocationItem {
         entity,
@@ -91,28 +93,28 @@ fn record_start(
         let name = match EnvText::try_from((&settings.0, "VMUX_CHECK_NAME")) {
             Ok(value) => value.0,
             Err(error) => {
-                io.fail(entity, error);
+                commands.entity(entity).insert(Completed::from(error));
                 continue;
             }
         };
         let tree = match EnvText::try_from((&settings.0, "VMUX_CHECK_TREE")) {
             Ok(value) => value.0,
             Err(error) => {
-                io.fail(entity, error);
+                commands.entity(entity).insert(Completed::from(error));
                 continue;
             }
         };
         let run = match EnvText::try_from((&settings.0, "GITHUB_RUN_ID")) {
             Ok(value) => value.0,
             Err(error) => {
-                io.fail(entity, error);
+                commands.entity(entity).insert(Completed::from(error));
                 continue;
             }
         };
         let attempt = match EnvText::try_from((&settings.0, "GITHUB_RUN_ATTEMPT")) {
             Ok(value) => value.0,
             Err(error) => {
-                io.fail(entity, error);
+                commands.entity(entity).insert(Completed::from(error));
                 continue;
             }
         };
@@ -125,20 +127,22 @@ fn record_start(
                 .filter(|value| *value > 0)
                 .is_none()
         {
-            io.fail(entity, "Invalid CI check claim identity");
+            commands
+                .entity(entity)
+                .insert(Completed::from("Invalid CI check claim identity"));
             continue;
         }
-        io.request(
+        commands.spawn(IoRequest::from((
             entity,
-            &mut sequence,
+            &mut *sequence,
             crate::ci::io::process::Capture::git(
                 &context.root,
                 &settings.0,
                 &["rev-parse", "HEAD^{tree}"],
             ),
             RecordTreeSlot,
-        );
-        io.commands.entity(entity).insert(Record {
+        )));
+        commands.entity(entity).insert(Record {
             name,
             tree,
             run,
@@ -158,7 +162,7 @@ fn record_write(
         ),
         (ActiveRoot, Without<RecordWrite>),
     >,
-    mut io: Io,
+    mut commands: Commands,
     record_tree_slot_captured: Query<ReadRow<Captured>, ReadFilter<RecordTreeSlot>>,
 ) {
     for (entity, context, record, mut sequence) in &mut requests {
@@ -171,11 +175,13 @@ fn record_write(
         match actual {
             Ok(value) if value.trim() == record.tree => {}
             Ok(_) => {
-                io.fail(entity, "CI claim checkout differs from planned inputs");
+                commands.entity(entity).insert(Completed::from(
+                    "CI claim checkout differs from planned inputs",
+                ));
                 continue;
             }
             Err(error) => {
-                io.fail(entity, error);
+                commands.entity(entity).insert(Completed::from(error));
                 continue;
             }
         }
@@ -183,26 +189,28 @@ fn record_write(
         let bytes = match serde_json::to_vec(&value) {
             Ok(bytes) => bytes,
             Err(error) => {
-                io.fail(entity, error.to_string());
+                commands
+                    .entity(entity)
+                    .insert(Completed::from(error.to_string()));
                 continue;
             }
         };
-        io.request(
+        commands.spawn(IoRequest::from((
             entity,
-            &mut sequence,
+            &mut *sequence,
             Publish {
                 location: crate::ci::io::fs::Location::new(&context.root, "ci-check-inputs.json"),
                 bytes,
                 executable: false,
             },
             RecordWriteSlot,
-        );
-        io.commands.entity(entity).insert(RecordWrite);
+        )));
+        commands.entity(entity).insert(RecordWrite);
     }
 }
 fn record_finish(
     requests: Query<'_, '_, Entity, (ActiveRoot, With<RecordWrite>)>,
-    mut io: Io,
+    mut commands: Commands,
     record_write_slot_written: Query<ReadRow<Written>, ReadFilter<RecordWriteSlot>>,
 ) {
     for entity in &requests {
@@ -210,7 +218,7 @@ fn record_finish(
             .0
             .is_some()
         {
-            io.commands.entity(entity).insert(Completed(Ok(0)));
+            commands.entity(entity).insert(Completed(Ok(0)));
         }
     }
 }
@@ -221,7 +229,7 @@ fn gate(
         (Entity, &'static CliInvocation, &'static Settings),
         (ActiveRoot, Without<Verification>),
     >,
-    mut io: Io,
+    mut commands: Commands,
 ) {
     for (entity, invocation, settings) in &requests {
         if !(invocation.command == "dx.ci.checks-gate") {
@@ -232,7 +240,7 @@ fn gate(
         }) {
             Ok(value) => value,
             Err(error) => {
-                io.fail(entity, error);
+                commands.entity(entity).insert(Completed::from(error));
                 continue;
             }
         };
@@ -240,23 +248,30 @@ fn gate(
             Ok(value) if value.0 == "true" => true,
             Ok(value) if value.0 == "false" => false,
             _ => {
-                io.fail(entity, "Invalid distribution policy");
+                commands
+                    .entity(entity)
+                    .insert(Completed::from("Invalid distribution policy"));
                 continue;
             }
         };
-        io.commands.entity(entity).insert(Verification {
+        commands.entity(entity).insert(Verification {
             results,
             distribution,
         });
     }
 }
-fn verify(requests: Query<'_, '_, (Entity, &'static Verification), ActiveRoot>, mut io: Io) {
+fn verify(
+    requests: Query<'_, '_, (Entity, &'static Verification), ActiveRoot>,
+    mut commands: Commands,
+) {
     for (entity, verification) in &requests {
         match VerificationCheck::try_from(verification) {
             Ok(_) => {
-                io.commands.entity(entity).insert(Completed(Ok(0)));
+                commands.entity(entity).insert(Completed(Ok(0)));
             }
-            Err(error) => io.fail(entity, error),
+            Err(error) => {
+                commands.entity(entity).insert(Completed::from(error));
+            }
         }
     }
 }

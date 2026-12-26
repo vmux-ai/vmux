@@ -127,7 +127,7 @@ fn change_directory(
             Some((entity, already_exited)) => {
                 let became_exited =
                     already_exited || poll.poll_entity(entity).is_none_or(|(exited, _)| exited);
-                match (poll.processes.get_mut(entity), poll.output.meta.get(entity)) {
+                match (poll.processes.get_mut(entity), poll.meta.get(entity)) {
                     (Ok(mut process), Ok((_, directory, _, _))) => {
                         let (pty, emulator) = (process.pty.0.get(), process.emulator.0.get());
                         let target = Path::new(&request.path);

@@ -12,7 +12,7 @@ use super::Witness;
 use super::queries::CleanupInputs;
 use super::queries::PublicationInputs;
 use super::queries::Receipts;
-use super::queries::Writer;
+use super::queries::{CaptureRequest, IoRequest};
 use super::state::Complete;
 use super::state::Failed;
 use super::state::Phase;
@@ -58,7 +58,7 @@ fn verify_desktop(
     verifications: Query<(), With<Verify>>,
     contexts: Query<CheckoutSettings>,
     bundles: Query<&Bundle>,
-    mut io: Writer,
+    mut commands: Commands,
 ) {
     let Receipts {
         paths,
@@ -86,7 +86,7 @@ fn verify_desktop(
                 PurposeKind::BundleForbidden => valid &= path.0.is_none(),
                 _ => continue,
             };
-            io.commands.entity(receipt).despawn();
+            commands.entity(receipt).despawn();
         }
         for (receipt, owner, purpose, bytes) in &files {
             if owner.0 != entity
@@ -95,7 +95,7 @@ fn verify_desktop(
                 continue;
             };
             valid &= !bytes.0.windows(11).any(|window| window == b"{{PROFILE}}");
-            io.commands.entity(receipt).despawn();
+            commands.entity(receipt).despawn();
         }
         let mut cli = None;
         let mut desktop = None;
@@ -108,22 +108,19 @@ fn verify_desktop(
                 PurposeKind::DesktopHash => desktop = Some(&hash.0),
                 _ => continue,
             };
-            io.commands.entity(receipt).despawn();
+            commands.entity(receipt).despawn();
         }
         if !valid || cli.is_none() || desktop.is_none() || cli == desktop {
-            io.fail(
-                entity,
-                Failure::message(
-                    "Package resources, LaunchAgent or executable identities failed validation",
-                ),
-            );
+            commands.entity(entity).insert(Failed(Failure::message(
+                "Package resources, LaunchAgent or executable identities failed validation",
+            )));
             continue;
         };
         if verifications.contains(entity) {
-            io.commands.entity(entity).insert(Complete);
+            commands.entity(entity).insert(Complete);
             continue;
         };
-        io.capture(
+        commands.spawn(CaptureRequest::from((
             entity,
             Purpose::new(PurposeKind::VerifyBundle),
             checkout,
@@ -135,15 +132,15 @@ fn verify_desktop(
                 "--strict".into(),
                 bundle.0.clone().into_os_string(),
             ],
-        );
-        io.request(
+        )));
+        commands.spawn(IoRequest::from((
             entity,
             Purpose::new(PurposeKind::CertificateDirectory),
             CreateTemporary {
                 parent: std::env::temp_dir(),
                 prefix: "vmux-signature-check".into(),
             },
-        );
+        )));
         *phase = Phase::Certificate;
     }
 }
@@ -154,7 +151,7 @@ fn extract_certificate(
     bundles: Query<&Bundle>,
     directories: Query<super::queries::ReplyRow<TemporaryDirectory>, With<super::state::Received>>,
     pending: Query<&super::state::Owner, super::queries::PendingFilter>,
-    mut io: Writer,
+    mut commands: Commands,
 ) {
     for (entity, scope, mut phase) in &mut requests {
         if *phase != Phase::Certificate || pending.iter().any(|owner| owner.0 == entity) {
@@ -171,10 +168,10 @@ fn extract_certificate(
             {
                 continue;
             };
-            io.commands
+            commands
                 .entity(entity)
                 .insert(CertificateDirectory(directory.0.clone()));
-            io.request(
+            commands.spawn(IoRequest::from((
                 entity,
                 Purpose::new(PurposeKind::Certificate),
                 Capture {
@@ -187,8 +184,8 @@ fn extract_certificate(
                         bundle.0.join("Contents/MacOS/vmux").into_os_string(),
                     ],
                 },
-            );
-            io.commands.entity(receipt).despawn();
+            )));
+            commands.entity(receipt).despawn();
         }
         *phase = Phase::Extracted;
     }
@@ -199,7 +196,7 @@ fn cleanup_keychain(
     cleanup: CleanupInputs,
     receipts: Receipts,
     flights: Query<(&Witness, &Flight)>,
-    mut io: Writer,
+    mut commands: Commands,
 ) {
     let CleanupInputs {
         keys,
@@ -239,12 +236,11 @@ fn cleanup_keychain(
                     .as_ref()
                     .is_some_and(|metadata| metadata.is_file() && metadata.len() > 0)
                 {
-                    io.fail(
-                        entity,
-                        Failure::message("Packaged CLI has no signing certificate"),
-                    );
+                    commands.entity(entity).insert(Failed(Failure::message(
+                        "Packaged CLI has no signing certificate",
+                    )));
                 }
-                io.commands.entity(receipt).despawn();
+                commands.entity(receipt).despawn();
             }
             if !checked
                 && !keys.entity(entity).is_some_and(|guard| {
@@ -253,16 +249,16 @@ fn cleanup_keychain(
                         .is_ok_and(|phase| *phase != CleanupPhase::Start)
                 })
             {
-                io.request(
+                commands.spawn(IoRequest::from((
                     entity,
                     Purpose::new(PurposeKind::Certificate),
                     Inspect(directory.0.path().join("codesign0")),
-                );
+                )));
                 continue;
             }
         }
         let Some(guard) = keys.entity(entity) else {
-            io.commands.entity(entity).insert(CleanupPhase::Done);
+            commands.entity(entity).insert(CleanupPhase::Done);
             continue;
         };
         if guard_phases
@@ -270,18 +266,18 @@ fn cleanup_keychain(
             .is_ok_and(|phase| *phase == CleanupPhase::Done)
         {
             if let Ok(error) = failures.get(guard) {
-                io.commands
+                commands
                     .entity(entity)
                     .insert(RecoveryFailure(error.0.clone()));
                 if failure.is_none() {
-                    io.fail(entity, error.0.clone());
+                    commands.entity(entity).insert(Failed(error.0.clone()));
                 }
             } else if failure.is_none() {
-                io.commands.entity(entity).insert(Phase::Publication);
+                commands.entity(entity).insert(Phase::Publication);
             }
-            io.commands.entity(entity).insert(CleanupPhase::Done);
+            commands.entity(entity).insert(CleanupPhase::Done);
         } else {
-            io.commands.entity(guard).insert(ReleaseKeychain);
+            commands.entity(guard).insert(ReleaseKeychain);
         }
     }
 }
@@ -291,7 +287,7 @@ fn observe_publication(
     artifacts: PublicationInputs,
     pending: Query<&super::state::Owner, super::queries::PendingFilter>,
     desktops: Query<(), With<Desktop>>,
-    mut io: Writer,
+    mut commands: Commands,
 ) {
     let PublicationInputs {
         observations,
@@ -309,15 +305,14 @@ fn observe_publication(
         };
         if let Ok(observation) = observations.get(entity) {
             if let Some(error) = processes.error(observation.0) {
-                io.fail(entity, error.clone());
+                commands.entity(entity).insert(Failed(error.clone()));
                 continue;
             };
             if !processes.ready(observation.0) {
                 continue;
             };
         } else {
-            let observation = io
-                .commands
+            let observation = commands
                 .spawn((
                     vmux_dx::process_observation::Spec {
                         context: scope.context,
@@ -326,16 +321,16 @@ fn observe_publication(
                     ChildOf(entity),
                 ))
                 .id();
-            io.commands.entity(entity).insert(Observation(observation));
+            commands.entity(entity).insert(Observation(observation));
             continue;
         }
         if let Ok(publication) = publications.get(entity)
             && let Ok((ready, failure)) = results.get(publication.0)
         {
             if let Some(failure) = failure {
-                io.fail(entity, failure.0.clone());
+                commands.entity(entity).insert(Failed(failure.0.clone()));
             } else if ready {
-                io.commands.entity(entity).insert(Complete);
+                commands.entity(entity).insert(Complete);
             }
         }
     }
@@ -347,7 +342,7 @@ fn publish_desktop(
     receipts: Receipts,
     loans: Query<&Lease>,
     desktops: Query<(), With<Desktop>>,
-    mut io: Writer,
+    mut commands: Commands,
 ) {
     let PublicationInputs {
         observations,
@@ -390,16 +385,12 @@ fn publish_desktop(
                 path.file_name()
                     .is_some_and(|name| processes.uses(observation.0, &release_dir.join(name)))
             }) {
-                io.fail(
-                    entity,
-                    Failure::message(
-                        "An artifact being replaced is running; quit that build first",
-                    ),
-                );
+                commands.entity(entity).insert(Failed(Failure::message(
+                    "An artifact being replaced is running; quit that build first",
+                )));
                 continue;
             }
-            let publication = io
-                .commands
+            let publication = commands
                 .spawn((
                     publication::Publication {
                         owner: entity,
@@ -420,7 +411,7 @@ fn publish_desktop(
                 if name == ".cargo-packager" {
                     continue;
                 };
-                io.commands.spawn((
+                commands.spawn((
                     publication::Move,
                     Cwd(path.clone()),
                     publication::Destination(release_dir.join(name)),
@@ -428,15 +419,15 @@ fn publish_desktop(
                     ChildOf(publication),
                 ));
             }
-            io.commands.entity(entity).insert(Published(publication));
-            io.commands.entity(receipt).despawn();
+            commands.entity(entity).insert(Published(publication));
+            commands.entity(receipt).despawn();
         }
         if !listed {
-            io.request(
+            commands.spawn(IoRequest::from((
                 entity,
                 Purpose::new(PurposeKind::Staging),
                 ReadDirectory(staging.0.path().into()),
-            );
+            )));
         }
     }
 }

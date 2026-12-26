@@ -66,41 +66,40 @@ pub(crate) struct NativeMenu {
     pub(crate) pending_context_show: Option<usize>,
 }
 
-#[derive(SystemParam)]
-struct NativeMenuState<'w> {
-    native: NonSendMut<'w, NativeMenu>,
-    sender: Res<'w, EventSender>,
+#[derive(Clone, Copy)]
+struct InstalledMenuHandler;
+
+impl From<(&mut NativeMenu, &EventSender)> for InstalledMenuHandler {
+    fn from((native, sender): (&mut NativeMenu, &EventSender)) -> Self {
+        if !native.handler_installed && native.available {
+            let sender = sender.clone();
+            MenuEvent::set_event_handler(Some(move |event: MenuEvent| {
+                sender.send(event.id.0);
+            }));
+            native.handler_installed = true;
+        }
+        Self
+    }
 }
 
-impl NativeMenuState<'_> {
-    fn ensure_handler(&mut self) {
-        if self.native.handler_installed || !self.native.available {
-            return;
-        }
-        let sender = self.sender.clone();
-        MenuEvent::set_event_handler(Some(move |event: MenuEvent| {
-            sender.send(event.id.0);
-        }));
-        self.native.handler_installed = true;
-    }
+struct BuiltMenuItem(MenuItem);
 
-    fn entry_id(entity: Entity, entry: &mut Entry, prefix: &str) -> String {
-        if let Some(id) = entry.id.as_deref() {
-            return id.to_string();
-        }
-        let generated = format!("{prefix}_{}", entity.to_bits());
-        entry.id = Some(generated.clone());
-        generated
-    }
-
-    fn build_item(entity: Entity, entry: &mut Entry, prefix: &str) -> MenuItem {
-        let id = Self::entry_id(entity, entry, prefix);
+impl From<(Entity, &mut Entry, &str)> for BuiltMenuItem {
+    fn from((entity, entry, prefix): (Entity, &mut Entry, &str)) -> Self {
+        let id = entry
+            .id
+            .get_or_insert_with(|| format!("{prefix}_{}", entity.to_bits()))
+            .clone();
         let accel = entry.accelerator.as_deref().and_then(|v| v.parse().ok());
-        MenuItem::with_id(id, &entry.label, entry.enabled, accel)
+        Self(MenuItem::with_id(id, &entry.label, entry.enabled, accel))
     }
+}
 
-    fn build_predefined(kind: Predefined, about: Option<&About>) -> PredefinedMenuItem {
-        match kind {
+struct BuiltPredefinedMenuItem(PredefinedMenuItem);
+
+impl From<(Predefined, Option<&About>)> for BuiltPredefinedMenuItem {
+    fn from((kind, about): (Predefined, Option<&About>)) -> Self {
+        let item = match kind {
             Predefined::About => PredefinedMenuItem::about(
                 None,
                 about.map(|metadata| AboutMetadata {
@@ -131,7 +130,8 @@ impl NativeMenuState<'_> {
             Predefined::Quit => PredefinedMenuItem::quit(None),
             Predefined::Services => PredefinedMenuItem::services(None),
             Predefined::BringAllToFront => PredefinedMenuItem::bring_all_to_front(None),
-        }
+        };
+        Self(item)
     }
 }
 
@@ -184,11 +184,11 @@ impl BarMenuTree<'_, '_> {
                 let _ = parent.append(&submenu);
                 native.submenus.insert(child, submenu);
             } else if let Ok((_, mut entry)) = self.entries.get_mut(child) {
-                let item = NativeMenuState::build_item(child, &mut entry, "vmux_menu_item");
+                let item = BuiltMenuItem::from((child, &mut *entry, "vmux_menu_item")).0;
                 let _ = parent.append(&item);
                 native.items.insert(child, item);
             } else if let Ok((kind, about)) = self.predefined.get(child) {
-                let _ = parent.append(&NativeMenuState::build_predefined(*kind, about));
+                let _ = parent.append(&BuiltPredefinedMenuItem::from((*kind, about)).0);
             } else if self.separators.contains(child) {
                 let _ = parent.append(&PredefinedMenuItem::separator());
             }
@@ -216,11 +216,11 @@ impl BarMenuTree<'_, '_> {
                 let _ = menu.append(&submenu);
                 native.submenus.insert(child, submenu);
             } else if let Ok((_, mut entry)) = self.entries.get_mut(child) {
-                let item = NativeMenuState::build_item(child, &mut entry, "vmux_menu_item");
+                let item = BuiltMenuItem::from((child, &mut *entry, "vmux_menu_item")).0;
                 let _ = menu.append(&item);
                 native.items.insert(child, item);
             } else if let Ok((kind, about)) = self.predefined.get(child) {
-                let _ = menu.append(&NativeMenuState::build_predefined(*kind, about));
+                let _ = menu.append(&BuiltPredefinedMenuItem::from((*kind, about)).0);
             } else if self.separators.contains(child) {
                 let _ = menu.append(&PredefinedMenuItem::separator());
             }
@@ -242,7 +242,9 @@ impl BarMenuTree<'_, '_> {
                 continue;
             }
             if let Ok((_, mut entry)) = self.entries.get_mut(child) {
-                let _ = NativeMenuState::entry_id(child, &mut entry, "vmux_menu_item");
+                let _ = entry
+                    .id
+                    .get_or_insert_with(|| format!("vmux_menu_item_{}", child.to_bits()));
             }
         }
     }
@@ -280,7 +282,10 @@ impl ContextMenuTree<'_, '_> {
                 }
                 let _ = parent.append(&submenu);
             } else if let Ok((_, mut entry)) = self.entries.get_mut(child) {
-                let id = NativeMenuState::entry_id(child, &mut entry, "os_context_menu");
+                let id = entry
+                    .id
+                    .get_or_insert_with(|| format!("os_context_menu_{}", child.to_bits()))
+                    .clone();
                 let item = MenuItem::with_id(id, &entry.label, entry.enabled, None);
                 let _ = parent.append(&item);
                 commands.entity(child).insert(Transient);
@@ -300,7 +305,10 @@ impl ContextMenuTree<'_, '_> {
                 }
                 let _ = menu.append(&submenu);
             } else if let Ok((_, mut entry)) = self.entries.get_mut(child) {
-                let id = NativeMenuState::entry_id(child, &mut entry, "os_context_menu");
+                let id = entry
+                    .id
+                    .get_or_insert_with(|| format!("os_context_menu_{}", child.to_bits()))
+                    .clone();
                 let item = MenuItem::with_id(id, &entry.label, entry.enabled, None);
                 let _ = menu.append(&item);
                 commands.entity(child).insert(Transient);
@@ -323,19 +331,22 @@ impl ContextMenuTree<'_, '_> {
                 continue;
             }
             if let Ok((_, mut entry)) = self.entries.get_mut(child) {
-                let _ = NativeMenuState::entry_id(child, &mut entry, "os_context_menu");
+                let _ = entry
+                    .id
+                    .get_or_insert_with(|| format!("os_context_menu_{}", child.to_bits()));
                 commands.entity(child).insert(Transient);
             }
         }
     }
 }
 
-fn install_handler(mut state: NativeMenuState) {
-    state.ensure_handler();
+fn install_handler(mut native: NonSendMut<NativeMenu>, sender: Res<EventSender>) {
+    let _ = InstalledMenuHandler::from((&mut *native, &*sender));
 }
 
 fn sync_bar(
-    mut state: NativeMenuState,
+    mut native: NonSendMut<NativeMenu>,
+    sender: Res<EventSender>,
     bars: Query<(
         Entity,
         Option<&Children>,
@@ -345,8 +356,8 @@ fn sync_bar(
     mut removed_children: RemovedComponents<Children>,
     mut tree: BarMenuTree,
 ) {
-    state.ensure_handler();
-    let native = &mut *state.native;
+    let native = &mut *native;
+    let _ = InstalledMenuHandler::from((&mut *native, &*sender));
     let Some((bar_entity, children, window, bar)) = bars.iter().next() else {
         removed_children.read().for_each(drop);
         if native.root_entity.is_some() {
@@ -411,12 +422,13 @@ fn sync_bar(
 
 fn present_context(
     mut commands: Commands,
-    mut state: NativeMenuState,
+    mut native: NonSendMut<NativeMenu>,
+    sender: Res<EventSender>,
     context_menus: Query<(Entity, &ContextMenu, &Children), Added<ContextMenu>>,
     mut tree: ContextMenuTree,
 ) {
-    state.ensure_handler();
-    let native = &mut *state.native;
+    let native = &mut *native;
+    let _ = InstalledMenuHandler::from((&mut *native, &*sender));
     for (root, context, children) in &context_menus {
         if let Some(previous) = native.context_root.replace(root)
             && previous != root

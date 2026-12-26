@@ -9,7 +9,7 @@ use super::Password;
 use super::SigningDirectory;
 use super::Staging;
 use super::queries::Receipts;
-use super::queries::Writer;
+use super::queries::{CaptureRequest, IoRequest};
 use super::state::Phase;
 use super::state::Purpose;
 use super::state::PurposeKind;
@@ -39,7 +39,7 @@ fn create_staging(
     receipts: Receipts,
     contexts: Query<CheckoutSettings>,
     names: Query<&Name>,
-    mut io: Writer,
+    mut commands: Commands,
 ) {
     let Receipts {
         temporary: directories,
@@ -65,32 +65,32 @@ fn create_staging(
             let Ok(name) = names.get(entity) else {
                 continue;
             };
-            io.commands.entity(entity).insert((
+            commands.entity(entity).insert((
                 Staging(directory.0.clone()),
                 Bundle(directory.0.path().join(format!("{}.app", name.as_str()))),
             ));
-            io.commands.entity(receipt).despawn();
+            commands.entity(receipt).despawn();
             created = true;
         }
         if created {
-            io.capture(
+            commands.spawn(CaptureRequest::from((
                 entity,
                 Purpose::new(PurposeKind::Keychains),
                 checkout,
                 settings,
                 "security",
                 vec!["list-keychains".into(), "-d".into(), "user".into()],
-            );
+            )));
             *phase = Phase::KeychainList;
         } else {
-            io.request(
+            commands.spawn(IoRequest::from((
                 entity,
                 Purpose::new(PurposeKind::Staging),
                 CreateTemporary {
                     parent: vmux_dx::repository::CheckoutDirectory::from((checkout, "release")).0,
                     prefix: ".vmux-package".into(),
                 },
-            );
+            )));
         }
     }
 }
@@ -100,7 +100,7 @@ fn provision_keychain(
     receipts: Receipts,
     loans: Query<&Lease>,
     contexts: Query<CheckoutSettings>,
-    mut io: Writer,
+    mut commands: Commands,
 ) {
     let Receipts {
         temporary: _directories,
@@ -122,8 +122,7 @@ fn provision_keychain(
             {
                 continue;
             };
-            let guard = io
-                .commands
+            let guard = commands
                 .spawn((
                     KeychainScope {
                         owner: entity,
@@ -141,33 +140,33 @@ fn provision_keychain(
                     vmux_ecs::CreatedAt::now(),
                 ))
                 .id();
-            io.commands.entity(entity).insert(GuardRef(guard));
+            commands.entity(entity).insert(GuardRef(guard));
             for (order, line) in String::from_utf8_lossy(&output.0.stdout)
                 .lines()
                 .enumerate()
             {
                 let path = line.trim().trim_matches('"');
                 if !path.is_empty() {
-                    io.commands.spawn((
+                    commands.spawn((
                         OriginalKeychain(path.into()),
                         Order(order as u32),
                         ChildOf(guard),
                     ));
                 }
             }
-            io.commands.entity(receipt).despawn();
+            commands.entity(receipt).despawn();
         }
         if settings.0.present("APPLE_CERTIFICATE")
             || settings.0.present("APPLE_CERTIFICATE_PASSWORD")
         {
-            io.request(
+            commands.spawn(IoRequest::from((
                 entity,
                 Purpose::new(PurposeKind::SigningDirectory),
                 CreateTemporary {
                     parent: std::env::temp_dir(),
                     prefix: "vmux-build".into(),
                 },
-            );
+            )));
             *phase = Phase::KeychainTemporary;
         } else {
             *phase = Phase::Packager
@@ -180,7 +179,7 @@ fn prepare_certificate(
     receipts: Receipts,
     keys: Keys,
     contexts: Query<CheckoutSettings>,
-    mut io: Writer,
+    mut commands: Commands,
 ) {
     let Receipts {
         temporary: directories,
@@ -207,18 +206,18 @@ fn prepare_certificate(
                 let Some(guard) = keys.entity(entity) else {
                     continue;
                 };
-                io.commands
+                commands
                     .entity(guard)
                     .insert(SigningDirectory(directory.0.clone()));
-                io.capture(
+                commands.spawn(CaptureRequest::from((
                     entity,
                     Purpose::new(PurposeKind::Password),
                     checkout,
                     settings,
                     "uuidgen",
                     Vec::new(),
-                );
-                io.commands.entity(receipt).despawn();
+                )));
+                commands.entity(receipt).despawn();
             }
             *phase = Phase::KeychainPassword;
         } else {
@@ -228,10 +227,10 @@ fn prepare_certificate(
                 {
                     continue;
                 };
-                io.commands.entity(entity).insert(Password(
+                commands.entity(entity).insert(Password(
                     String::from_utf8_lossy(&output.0.stdout).trim().into(),
                 ));
-                io.commands.entity(receipt).despawn();
+                commands.entity(receipt).despawn();
                 *phase = Phase::KeychainCreate;
             }
         }

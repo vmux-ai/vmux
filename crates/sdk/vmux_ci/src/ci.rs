@@ -1,7 +1,6 @@
 use crate::ci::io::fs::Print;
 use bevy_app::{App, PreStartup, Update};
 use bevy_ecs::prelude::*;
-use bevy_ecs::system::SystemParam;
 use io::{CiIoPlugin, Failed, Flight, Guard, Owner, PendingGuard};
 use std::collections::BTreeMap;
 use std::ffi::{OsStr, OsString};
@@ -131,6 +130,18 @@ struct Sequence(u32);
 #[derive(Component)]
 struct Completed(Result<u8, String>);
 
+impl From<String> for Completed {
+    fn from(error: String) -> Self {
+        Self(Err(error))
+    }
+}
+
+impl From<&str> for Completed {
+    fn from(error: &str) -> Self {
+        Self(Err(error.to_owned()))
+    }
+}
+
 #[derive(bevy_ecs::query::QueryFilter)]
 struct ActiveRoot {
     _root: With<Root>,
@@ -205,59 +216,54 @@ impl<'a, T: Component, S: Component> From<(&'a Query<'_, '_, ReadRow<T>, ReadFil
         Self(data)
     }
 }
-#[derive(SystemParam)]
-struct Io<'w, 's> {
-    commands: Commands<'w, 's>,
-    captures: Query<
-        'w,
-        's,
-        (
-            EntityRef<'static>,
-            &'static ChildOf,
-            &'static Order,
-            &'static OperationState,
-        ),
-        (With<Owner>, Without<Root>),
-    >,
+#[derive(Bundle)]
+struct IoRequest<J: Component, T: Component> {
+    job: J,
+    guard: PendingGuard,
+    flight: Flight,
+    owner: Owner,
+    parent: ChildOf,
+    order: Order,
+    slot: T,
+    operation: OperationBundle,
 }
-impl Io<'_, '_> {
-    fn request<J: Component, T: Component>(
-        &mut self,
-        root: Entity,
-        sequence: &mut Sequence,
-        job: J,
-        slot: T,
-    ) -> Entity {
+
+impl<J: Component, T: Component> From<(Entity, &mut Sequence, J, T)> for IoRequest<J, T> {
+    fn from((root, sequence, job, slot): (Entity, &mut Sequence, J, T)) -> Self {
         sequence.0 += 1;
         let pending = Arc::new(AtomicBool::new(true));
         let guard = Arc::new(Guard::new(pending.clone()));
-        let flight = Flight(pending);
-        self.commands
-            .spawn((
-                job,
-                PendingGuard(guard),
-                flight,
-                Owner(root),
-                ChildOf(root),
-                Order(sequence.0),
-                slot,
-                OperationBundle::try_new("dx.ci.io")
-                    .unwrap_or_else(|_| OperationBundle::named("dx.ci.io"))
-                    .running(),
-            ))
-            .id()
+        Self {
+            job,
+            guard: PendingGuard(guard),
+            flight: Flight(pending),
+            owner: Owner(root),
+            parent: ChildOf(root),
+            order: Order(sequence.0),
+            slot,
+            operation: OperationBundle::try_new("dx.ci.io")
+                .unwrap_or_else(|_| OperationBundle::named("dx.ci.io"))
+                .running(),
+        }
     }
-    fn emit<T: Component>(&mut self, root: Entity, sequence: &mut Sequence, job: Print, slot: T) {
+}
+
+#[derive(Bundle)]
+struct IoEmit<T: Component> {
+    request: IoRequest<Print, T>,
+    #[cfg(test)]
+    emission: Emission,
+}
+
+impl<T: Component> From<(Entity, &mut Sequence, Print, T)> for IoEmit<T> {
+    fn from((root, sequence, job, slot): (Entity, &mut Sequence, Print, T)) -> Self {
         #[cfg(test)]
         let emission = Emission(job.0.clone());
-        let _entity = self.request(root, sequence, job, slot);
-        #[cfg(test)]
-        self.commands.entity(_entity).insert(emission);
-    }
-    fn fail(&mut self, root: Entity, error: impl Into<String>) {
-        self.commands
-            .entity(root)
-            .insert(Completed(Err(error.into())));
+        Self {
+            request: IoRequest::from((root, sequence, job, slot)),
+            #[cfg(test)]
+            emission,
+        }
     }
 }
 struct ForwardArgs<'a>(&'a [OsString]);

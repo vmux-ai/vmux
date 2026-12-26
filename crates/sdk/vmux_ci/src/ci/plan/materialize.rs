@@ -4,7 +4,9 @@ use std::ffi::OsStr;
 use bevy_app::{App, Update};
 use bevy_ecs::prelude::*;
 
-use super::super::{Completed, Context, Io, LatestRead, ReadFilter, ReadRow, Sequence};
+use super::super::{
+    Completed, Context, IoEmit, IoRequest, LatestRead, ReadFilter, ReadRow, Sequence,
+};
 use super::PlanStep;
 use crate::ci::io::fs::{Print, Written};
 use crate::ci::io::process::{Captured, CapturedText};
@@ -67,7 +69,7 @@ struct CheckoutSlot;
 struct CheckoutPrintSlot;
 fn checkout_start(
     mut requests: Query<'_, '_, CiStepInvocation, (ActiveRoot, Without<Checkout>)>,
-    mut io: Io,
+    mut commands: Commands,
 ) {
     for CiStepInvocationItem {
         entity,
@@ -105,17 +107,17 @@ fn checkout_start(
             commit: String::new(),
         };
         if request.base.is_empty() {
-            io.request(
+            commands.spawn(IoRequest::from((
                 entity,
-                &mut sequence,
+                &mut *sequence,
                 crate::ci::io::process::Capture::git(
                     &context.root,
                     &settings.0,
                     &["rev-parse", "HEAD"],
                 ),
                 CommitSlot,
-            );
-            io.commands
+            )));
+            commands
                 .entity(entity)
                 .insert((request, CheckoutPhase::Commit));
             continue;
@@ -124,20 +126,22 @@ fn checkout_start(
             .iter()
             .any(|value| super::GitSha::try_from(value.as_str()).is_err())
         {
-            io.fail(entity, "Invalid CI checkout identifiers");
+            commands
+                .entity(entity)
+                .insert(Completed::from("Invalid CI checkout identifiers"));
             continue;
         }
-        io.request(
+        commands.spawn(IoRequest::from((
             entity,
-            &mut sequence,
+            &mut *sequence,
             crate::ci::io::process::Capture::git(
                 &context.root,
                 &settings.0,
                 &["merge-tree", "--write-tree", &request.base, &request.head],
             ),
             CheckoutTreeSlot,
-        );
-        io.commands
+        )));
+        commands
             .entity(entity)
             .insert((request, CheckoutPhase::Tree));
     }
@@ -154,7 +158,7 @@ fn checkout_tree(
         ),
         ActiveRoot,
     >,
-    mut io: Io,
+    mut commands: Commands,
     results: Results,
 ) {
     for (entity, context, settings, request, mut phase, mut sequence) in &mut requests {
@@ -170,24 +174,26 @@ fn checkout_tree(
         let value = match result {
             Ok(value) => value.lines().next().unwrap_or("").trim().to_owned(),
             Err(error) => {
-                io.fail(entity, error);
+                commands.entity(entity).insert(Completed::from(error));
                 continue;
             }
         };
         if value != request.tree {
-            io.fail(entity, "CI merge tree changed after planning");
+            commands
+                .entity(entity)
+                .insert(Completed::from("CI merge tree changed after planning"));
             continue;
         }
-        io.request(
+        commands.spawn(IoRequest::from((
             entity,
-            &mut sequence,
+            &mut *sequence,
             crate::ci::io::process::Capture::git(
                 &context.root,
                 &settings.0,
                 &["show", "-s", "--format=%cI", &request.head],
             ),
             DateSlot,
-        );
+        )));
         *phase = CheckoutPhase::Date;
     }
 }
@@ -203,7 +209,7 @@ fn checkout_date(
         ),
         ActiveRoot,
     >,
-    mut io: Io,
+    mut commands: Commands,
     results: Results,
 ) {
     for (entity, context, settings, request, mut phase, mut sequence) in &mut requests {
@@ -219,7 +225,7 @@ fn checkout_date(
         let date = match result {
             Ok(value) => value.trim().to_owned(),
             Err(error) => {
-                io.fail(entity, error);
+                commands.entity(entity).insert(Completed::from(error));
                 continue;
             }
         };
@@ -246,7 +252,12 @@ fn checkout_date(
             process.environment.set(key, value);
         }
         process.input = Some(b"CI merge validation\n".to_vec());
-        io.request(entity, &mut sequence, process, CommitSlot);
+        commands.spawn(IoRequest::from((
+            entity,
+            &mut *sequence,
+            process,
+            CommitSlot,
+        )));
         *phase = CheckoutPhase::Commit;
     }
 }
@@ -262,7 +273,7 @@ fn checkout_commit(
         ),
         ActiveRoot,
     >,
-    mut io: Io,
+    mut commands: Commands,
     results: Results,
 ) {
     for (entity, context, settings, mut request, mut phase, mut sequence) in &mut requests {
@@ -278,34 +289,34 @@ fn checkout_commit(
         let commit = match result {
             Ok(value) => value.trim().to_owned(),
             Err(error) => {
-                io.fail(entity, error);
+                commands.entity(entity).insert(Completed::from(error));
                 continue;
             }
         };
         if let Err(error) = super::GitSha::try_from(commit.as_str()) {
-            io.fail(entity, error);
+            commands.entity(entity).insert(Completed::from(error));
             continue;
         }
         request.commit = commit;
         if request.base.is_empty() {
-            io.emit(
+            commands.spawn(IoEmit::from((
                 entity,
-                &mut sequence,
+                &mut *sequence,
                 Print(format!("commit={}\n", request.commit).into_bytes()),
                 CheckoutPrintSlot,
-            );
+            )));
             *phase = CheckoutPhase::Printed;
         } else {
-            io.request(
+            commands.spawn(IoRequest::from((
                 entity,
-                &mut sequence,
+                &mut *sequence,
                 crate::ci::io::process::Capture::git(
                     &context.root,
                     &settings.0,
                     &["checkout", "--detach", &request.commit],
                 ),
                 CheckoutSlot,
-            );
+            )));
             *phase = CheckoutPhase::Checkout;
         }
     }
@@ -322,7 +333,7 @@ fn checkout_finish(
         ),
         ActiveRoot,
     >,
-    mut io: Io,
+    mut commands: Commands,
     results: Results,
 ) {
     for (entity, _, _, request, mut phase, mut sequence) in &mut requests {
@@ -334,22 +345,22 @@ fn checkout_finish(
                 continue;
             };
             if let Err(error) = result {
-                io.fail(entity, error);
+                commands.entity(entity).insert(Completed::from(error));
                 continue;
             }
-            io.emit(
+            commands.spawn(IoEmit::from((
                 entity,
-                &mut sequence,
+                &mut *sequence,
                 Print(format!("commit={}\n", request.commit).into_bytes()),
                 CheckoutPrintSlot,
-            );
+            )));
             *phase = CheckoutPhase::Printed;
         } else if *phase == CheckoutPhase::Printed
             && LatestRead::from((&results.checkout_print_slot_written, entity))
                 .0
                 .is_some()
         {
-            io.commands.entity(entity).insert(Completed(Ok(0)));
+            commands.entity(entity).insert(Completed(Ok(0)));
         }
     }
 }

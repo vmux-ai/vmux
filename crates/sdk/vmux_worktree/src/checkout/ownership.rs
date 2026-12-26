@@ -40,7 +40,7 @@ fn reserve(
         Has<RestoreMissing>,
         Has<BranchSelected>,
     )>,
-    leases: lease::Leases,
+    leases: Query<lease::LeaseRow, With<lease::Checkout>>,
     mut effects: Effects,
 ) {
     for (
@@ -58,15 +58,14 @@ fn reserve(
         if progress.0 != Phase::Claim || effects.stopped.contains(operation) {
             continue;
         }
-        let checkout = match leases.find(&destination.0) {
+        let checkout = match lease::LeaseLookup::from((&leases, destination.0.as_path())).0 {
             Some((checkout, lease::Phase::Released, _)) => checkout,
             Some((checkout, lease::Phase::Committed | lease::Phase::Retained, _))
                 if !existing
                     && (restored && missing || selected)
                     && leases
-                        .checkouts
                         .get(checkout)
-                        .is_ok_and(|(_, _, seen, _)| seen.0 == branch.0) =>
+                        .is_ok_and(|(_, _, seen, _, _)| seen.0 == branch.0) =>
             {
                 checkout
             }
@@ -118,7 +117,7 @@ fn claim(
         Has<Existing>,
         Has<Restored>,
     )>,
-    leases: lease::Leases,
+    leases: Query<lease::LeaseRow, With<lease::Checkout>>,
     holds: Query<(), With<CleanupHold>>,
     journals: Query<&lease::JournalPath, With<lease::Checkout>>,
     mut effects: Effects,
@@ -130,7 +129,7 @@ fn claim(
         if effects.stopped.contains(operation) {
             continue;
         }
-        match leases.find(&destination.0) {
+        match lease::LeaseLookup::from((&leases, destination.0.as_path())).0 {
             Some((checkout, lease::Phase::Prepared, Some(owner))) if holds.contains(owner) => {
                 effects
                     .commands
@@ -218,14 +217,17 @@ fn adopt(
     )>,
     identities: Query<&lease::Identity>,
     completed: Query<BlockingResultData<InspectOutcome>, BlockingResultFilter<InspectOutcome>>,
-    leases: lease::Leases,
+    lease_owners: Query<&OperationTarget, With<lease::Checkout>>,
     mut effects: Effects,
 ) {
     for (operation, checkout, destination, progress, job) in &operations {
         if progress.0 != Phase::Adopt {
             continue;
         }
-        if !leases.owns(checkout.0, operation) {
+        if !lease_owners
+            .get(checkout.0)
+            .is_ok_and(|owner| owner.entity() == operation)
+        {
             effects.commands.entity(operation).insert((
                 AbortRequested,
                 CleanupFinished,

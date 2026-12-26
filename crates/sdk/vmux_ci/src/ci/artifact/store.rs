@@ -4,7 +4,7 @@ use bevy_ecs::prelude::*;
 use vmux_ecs::cli::CliInvocation;
 
 use super::super::{
-    Completed, Context, ForwardArgs, Io, LatestRead, ReadFilter, ReadRow, Sequence,
+    Completed, Context, ForwardArgs, IoEmit, IoRequest, LatestRead, ReadFilter, ReadRow, Sequence,
 };
 use super::{
     ArtifactStep, BinarySlot, BinaryWriteSlot, CacheIdentity, CachedManifest, Identity,
@@ -76,7 +76,7 @@ fn reuse_start(
         ),
         (ActiveRoot, Without<Reuse>),
     >,
-    mut io: Io,
+    mut commands: Commands,
 ) {
     for (entity, invocation, context, mut sequence) in &mut requests {
         if !(invocation.command == "dx.ci.cli-reuse") {
@@ -84,21 +84,23 @@ fn reuse_start(
         }
         let values = ForwardArgs::from(invocation).0;
         if values != [std::ffi::OsString::from(".vmux/cli-cache")] {
-            io.fail(entity, "CLI cache must be runner-owned");
+            commands
+                .entity(entity)
+                .insert(Completed::from("CLI cache must be runner-owned"));
             continue;
         }
-        io.request(
+        commands.spawn(IoRequest::from((
             entity,
-            &mut sequence,
+            &mut *sequence,
             ReadFile {
                 location: crate::ci::io::fs::Location::new(&context.root, ".vmux/cli-inputs.json"),
                 limit: 32768,
             },
             ExpectedSlot,
-        );
-        io.request(
+        )));
+        commands.spawn(IoRequest::from((
             entity,
-            &mut sequence,
+            &mut *sequence,
             ProbeRead::from(ReadFile {
                 location: crate::ci::io::fs::Location::new(
                     &context.root,
@@ -107,17 +109,17 @@ fn reuse_start(
                 limit: 32768,
             }),
             ManifestSlot,
-        );
-        io.request(
+        )));
+        commands.spawn(IoRequest::from((
             entity,
-            &mut sequence,
+            &mut *sequence,
             ProbeRead::from(ReadFile {
                 location: crate::ci::io::fs::Location::new(&context.root, ".vmux/cli-cache/vmux"),
                 limit: 256 * 1024 * 1024,
             }),
             BinarySlot,
-        );
-        io.commands.entity(entity).insert((Reuse, ReusePhase::Read));
+        )));
+        commands.entity(entity).insert((Reuse, ReusePhase::Read));
     }
 }
 fn reuse_validate(
@@ -132,7 +134,7 @@ fn reuse_validate(
         ),
         ActiveRoot,
     >,
-    mut io: Io,
+    mut commands: Commands,
     results: Results,
 ) {
     for (entity, context, mut phase, mut sequence) in &mut requests {
@@ -152,7 +154,9 @@ fn reuse_validate(
         let expected: CacheIdentity = match serde_json::from_slice(&expected.0) {
             Ok(value) => value,
             Err(error) => {
-                io.fail(entity, error.to_string());
+                commands
+                    .entity(entity)
+                    .insert(Completed::from(error.to_string()));
                 continue;
             }
         };
@@ -172,24 +176,24 @@ fn reuse_validate(
             _ => None,
         };
         if let Some(bytes) = reused_binary {
-            io.request(
+            commands.spawn(IoRequest::from((
                 entity,
-                &mut sequence,
+                &mut *sequence,
                 Publish {
                     location: crate::ci::io::fs::Location::new(&context.root, ".vmux/bin/vmux"),
                     bytes,
                     executable: true,
                 },
                 BinaryWriteSlot,
-            );
+            )));
             *phase = ReusePhase::Install;
         } else {
-            io.emit(
+            commands.spawn(IoEmit::from((
                 entity,
-                &mut sequence,
+                &mut *sequence,
                 Print(b"reused=false\n".to_vec()),
                 ReusePrintSlot,
-            );
+            )));
             *phase = ReusePhase::Print;
         }
     }
@@ -201,7 +205,7 @@ fn reuse_finish(
         (Entity, &'static mut ReusePhase, &'static mut Sequence),
         (ActiveRoot, With<Reuse>),
     >,
-    mut io: Io,
+    mut commands: Commands,
     results: Results,
 ) {
     for (entity, mut phase, mut sequence) in &mut requests {
@@ -210,12 +214,12 @@ fn reuse_finish(
                 .0
                 .is_some()
         {
-            io.emit(
+            commands.spawn(IoEmit::from((
                 entity,
-                &mut sequence,
+                &mut *sequence,
                 Print(b"reused=true\n".to_vec()),
                 ReusePrintSlot,
-            );
+            )));
             *phase = ReusePhase::Print;
         } else if *phase == ReusePhase::Print
             && LatestRead::from((&results.reuse_print_slot_written, entity))
@@ -223,7 +227,7 @@ fn reuse_finish(
                 .is_some()
         {
             *phase = ReusePhase::Done;
-            io.commands.entity(entity).insert(Completed(Ok(0)));
+            commands.entity(entity).insert(Completed(Ok(0)));
         }
     }
 }
@@ -257,7 +261,7 @@ fn cache_publish_start(
         ),
         (ActiveRoot, Without<CachePublisher>),
     >,
-    mut io: Io,
+    mut commands: Commands,
 ) {
     for (entity, invocation, context, mut sequence) in &mut requests {
         if !(invocation.command == "dx.ci.cli-publish") {
@@ -265,37 +269,39 @@ fn cache_publish_start(
         }
         let values = ForwardArgs::from(invocation).0;
         if values != [std::ffi::OsString::from(".vmux/cli-cache")] {
-            io.fail(entity, "CLI cache must be runner-owned");
+            commands
+                .entity(entity)
+                .insert(Completed::from("CLI cache must be runner-owned"));
             continue;
         }
-        io.request(
+        commands.spawn(IoRequest::from((
             entity,
-            &mut sequence,
+            &mut *sequence,
             ReadFile {
                 location: crate::ci::io::fs::Location::new(&context.root, ".vmux/cli-inputs.json"),
                 limit: 32768,
             },
             ExpectedSlot,
-        );
-        io.request(
+        )));
+        commands.spawn(IoRequest::from((
             entity,
-            &mut sequence,
+            &mut *sequence,
             ReadFile {
                 location: crate::ci::io::fs::Location::new(&context.root, ".vmux/bin/vmux"),
                 limit: 256 * 1024 * 1024,
             },
             BinarySlot,
-        );
-        io.request(
+        )));
+        commands.spawn(IoRequest::from((
             entity,
-            &mut sequence,
+            &mut *sequence,
             RemoveLink(crate::ci::io::fs::Location::new(
                 &context.root,
                 ".vmux/cli-cache",
             )),
             RepairDirectorySlot,
-        );
-        io.commands
+        )));
+        commands
             .entity(entity)
             .insert((CachePublisher, CachePublishPhase::Directory));
     }
@@ -312,7 +318,7 @@ fn cache_publish_repair(
         ),
         ActiveRoot,
     >,
-    mut io: Io,
+    mut commands: Commands,
     results: Results,
 ) {
     for (entity, context, mut phase, mut sequence) in &mut requests {
@@ -321,24 +327,24 @@ fn cache_publish_repair(
                 .0
                 .is_some()
         {
-            io.request(
+            commands.spawn(IoRequest::from((
                 entity,
-                &mut sequence,
+                &mut *sequence,
                 RemoveLink(crate::ci::io::fs::Location::new(
                     &context.root,
                     ".vmux/cli-cache/vmux",
                 )),
                 RepairBinarySlot,
-            );
-            io.request(
+            )));
+            commands.spawn(IoRequest::from((
                 entity,
-                &mut sequence,
+                &mut *sequence,
                 RemoveLink(crate::ci::io::fs::Location::new(
                     &context.root,
                     ".vmux/cli-cache/manifest.json",
                 )),
                 RepairManifestSlot,
-            );
+            )));
             *phase = CachePublishPhase::Leaves;
         } else if *phase == CachePublishPhase::Leaves
             && LatestRead::from((&results.repair_binary_slot_written, entity))
@@ -364,7 +370,7 @@ fn cache_publish_write(
         ),
         (ActiveRoot, With<CachePublisher>, Without<CachePublished>),
     >,
-    mut io: Io,
+    mut commands: Commands,
     results: Results,
 ) {
     for (entity, context, phase, mut sequence) in &mut requests {
@@ -380,14 +386,16 @@ fn cache_publish_write(
         let identity: CacheIdentity = match serde_json::from_slice(&expected.0) {
             Ok(value) => value,
             Err(error) => {
-                io.fail(entity, error.to_string());
+                commands
+                    .entity(entity)
+                    .insert(Completed::from(error.to_string()));
                 continue;
             }
         };
         let sha256 = match Identity::checksum(&binary.0) {
             Ok(value) => value,
             Err(error) => {
-                io.fail(entity, error);
+                commands.entity(entity).insert(Completed::from(error));
                 continue;
             }
         };
@@ -395,24 +403,26 @@ fn cache_publish_write(
         let manifest_bytes = match serde_json::to_vec(&manifest) {
             Ok(bytes) => bytes,
             Err(error) => {
-                io.fail(entity, error.to_string());
+                commands
+                    .entity(entity)
+                    .insert(Completed::from(error.to_string()));
                 continue;
             }
         };
         let bytes = binary.0.clone();
-        io.request(
+        commands.spawn(IoRequest::from((
             entity,
-            &mut sequence,
+            &mut *sequence,
             Publish {
                 location: crate::ci::io::fs::Location::new(&context.root, ".vmux/cli-cache/vmux"),
                 bytes,
                 executable: true,
             },
             BinaryWriteSlot,
-        );
-        io.request(
+        )));
+        commands.spawn(IoRequest::from((
             entity,
-            &mut sequence,
+            &mut *sequence,
             Publish {
                 location: crate::ci::io::fs::Location::new(
                     &context.root,
@@ -422,13 +432,13 @@ fn cache_publish_write(
                 executable: false,
             },
             ManifestWriteSlot,
-        );
-        io.commands.entity(entity).insert(CachePublished);
+        )));
+        commands.entity(entity).insert(CachePublished);
     }
 }
 fn cache_publish_finish(
     requests: Query<'_, '_, Entity, (ActiveRoot, With<CachePublished>)>,
-    mut io: Io,
+    mut commands: Commands,
     results: Results,
 ) {
     for entity in &requests {
@@ -439,7 +449,7 @@ fn cache_publish_finish(
                 .0
                 .is_some()
         {
-            io.commands.entity(entity).insert(Completed(Ok(0)));
+            commands.entity(entity).insert(Completed(Ok(0)));
         }
     }
 }

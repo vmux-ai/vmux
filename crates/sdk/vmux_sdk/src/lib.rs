@@ -6,6 +6,8 @@ pub use groups::MobilePlugins;
 pub use groups::ServerPlugins;
 #[cfg(feature = "window")]
 pub use groups::{DefaultPlugins, WindowPlugins};
+#[cfg(feature = "ecs")]
+pub use prelude::{EcsComponent, EcsData, EcsKey, EcsResource, EcsValue};
 
 #[cfg(feature = "acl")]
 pub use vmux_acl as acl;

@@ -4,7 +4,9 @@ use bevy_ecs::prelude::*;
 use serde_json::Value;
 use vmux_ecs::Order;
 
-use super::super::{Completed, Context, Io, LatestRead, ReadFilter, ReadRow, Sequence};
+use super::super::{
+    Completed, Context, IoEmit, IoRequest, LatestRead, ReadFilter, ReadRow, Sequence,
+};
 use super::{CheckStep, Checks, Evidence, Phase, Profile, ProfileOwner};
 use crate::ci::io::fs::{Print, Written};
 use crate::ci::io::process::{ProbeCapture, ProbedCapture, ProbedText};
@@ -68,7 +70,7 @@ fn jobs(
         ),
         Without<crate::ci::io::Owner>,
     >,
-    mut io: Io,
+    mut commands: Commands,
     results: Results,
 ) {
     for (entity, mut checks, context, settings, mut phase, mut sequence) in &mut roots {
@@ -129,7 +131,7 @@ fn jobs(
                 evidence.settled = true;
                 continue;
             }
-            io.commands
+            commands
                 .entity(profile_entity)
                 .insert(MatchedJob { attempt });
             matched = true;
@@ -139,9 +141,9 @@ fn jobs(
                 "repos/{}/actions/runs/{current}/artifacts?per_page=100",
                 checks.repository
             );
-            io.request(
+            commands.spawn(IoRequest::from((
                 entity,
-                &mut sequence,
+                &mut *sequence,
                 ProbeCapture::from(crate::ci::io::process::Capture::process(
                     &context.root,
                     &settings.0,
@@ -149,7 +151,7 @@ fn jobs(
                     &["api", &endpoint],
                 )),
                 ArtifactsSlot,
-            );
+            )));
             *phase = Phase::Artifacts;
         } else {
             checks.cursor += 1;
@@ -170,7 +172,7 @@ fn artifacts(
         ),
         Without<crate::ci::io::Owner>,
     >,
-    mut io: Io,
+    mut commands: Commands,
     results: Results,
 ) {
     for (entity, mut checks, mut phase) in &mut roots {
@@ -232,7 +234,7 @@ fn artifacts(
                 evidence.reuse = current.to_string();
                 evidence.settled = true;
             }
-            io.commands.entity(profile_entity).remove::<MatchedJob>();
+            commands.entity(profile_entity).remove::<MatchedJob>();
         }
         checks.cursor += 1;
         *phase = Phase::Candidate;
@@ -255,7 +257,7 @@ fn emit(
             &'static Order,
         ),
     >,
-    mut io: Io,
+    mut commands: Commands,
 ) {
     for (entity, mut phase, mut sequence) in &mut roots {
         if *phase != Phase::Emit {
@@ -278,7 +280,9 @@ fn emit(
         let encoded_matrix = match serde_json::to_string(&matrix) {
             Ok(encoded) => encoded,
             Err(error) => {
-                io.fail(entity, error.to_string());
+                commands
+                    .entity(entity)
+                    .insert(Completed::from(error.to_string()));
                 continue;
             }
         };
@@ -286,13 +290,18 @@ fn emit(
             "tests={encoded_matrix}\ntest_count={}\n",
             matrix.include.len()
         ));
-        io.emit(entity, &mut sequence, Print(output.into_bytes()), PrintSlot);
+        commands.spawn(IoEmit::from((
+            entity,
+            &mut *sequence,
+            Print(output.into_bytes()),
+            PrintSlot,
+        )));
         *phase = Phase::Printed;
     }
 }
 fn printed(
     roots: Query<'_, '_, (Entity, &'static Phase), ActiveRoot>,
-    mut io: Io,
+    mut commands: Commands,
     results: Results,
 ) {
     for (entity, phase) in &roots {
@@ -301,7 +310,7 @@ fn printed(
                 .0
                 .is_some()
         {
-            io.commands.entity(entity).insert(Completed(Ok(0)));
+            commands.entity(entity).insert(Completed(Ok(0)));
         }
     }
 }

@@ -205,7 +205,7 @@ fn execution(
         BlockingResultFilter<CanonicalizeOutcome>,
     >,
     mut prepared: MessageWriter<CheckoutPrepared>,
-    leases: lease::Leases,
+    lease_owners: Query<&vmux_ecs::OperationTarget, With<lease::Checkout>>,
     mut effects: Effects,
 ) {
     for (operation, checkout, relative, source, metadata, progress, job, lease) in &operations {
@@ -225,7 +225,11 @@ fn execution(
             continue;
         };
         if effects.stopped.contains(operation)
-            || lease.is_some_and(|checkout| !leases.owns(checkout.0, operation))
+            || lease.is_some_and(|checkout| {
+                !lease_owners
+                    .get(checkout.0)
+                    .is_ok_and(|owner| owner.entity() == operation)
+            })
         {
             effects.finish(operation, job.0, Phase::Complete);
             continue;

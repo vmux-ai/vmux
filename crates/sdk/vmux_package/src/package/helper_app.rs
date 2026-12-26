@@ -1,7 +1,7 @@
 use super::Bundle;
 use super::DecideStep;
 use super::queries::Receipts;
-use super::queries::Writer;
+use super::queries::{CaptureRequest, CopyRequest, IoRequest, WriteRequest};
 use super::state::Phase;
 use super::state::Purpose;
 use super::state::PurposeKind;
@@ -34,7 +34,7 @@ fn resources(
     contexts: Query<CheckoutSettings>,
     bundles: Query<&Bundle>,
     pending: Query<&super::state::Owner, super::queries::PendingFilter>,
-    mut io: Writer,
+    mut commands: Commands,
 ) {
     for (entity, scope, mut phase) in &mut requests {
         if *phase != Phase::Resources || pending.iter().any(|owner| owner.0 == entity) {
@@ -48,7 +48,9 @@ fn resources(
         let product = match settings.0.product(&checkout.root) {
             Ok(product) => product,
             Err(error) => {
-                io.fail(entity, Failure::from_error(error));
+                commands
+                    .entity(entity)
+                    .insert(super::state::Failed(Failure::from_error(error)));
                 continue;
             }
         };
@@ -67,7 +69,7 @@ fn resources(
                 destination.join("crash_reporter.cfg"),
             ),
         ] {
-            io.copy(entity, source, destination);
+            commands.spawn(CopyRequest::from((entity, source, destination)));
         }
         *phase = Phase::Service;
     }
@@ -78,7 +80,7 @@ fn embed_service(
     contexts: Query<CheckoutSettings>,
     bundles: Query<&Bundle>,
     pending: Query<&super::state::Owner, super::queries::PendingFilter>,
-    mut io: Writer,
+    mut commands: Commands,
 ) {
     for (entity, scope, mut phase) in &mut requests {
         if *phase != Phase::Service || pending.iter().any(|owner| owner.0 == entity) {
@@ -92,7 +94,9 @@ fn embed_service(
         let product = match settings.0.product(&checkout.root) {
             Ok(product) => product,
             Err(error) => {
-                io.fail(entity, Failure::from_error(error));
+                commands
+                    .entity(entity)
+                    .insert(super::state::Failed(Failure::from_error(error)));
                 continue;
             }
         };
@@ -100,12 +104,16 @@ fn embed_service(
             .0
             .join("Contents/MacOS")
             .join(product.value("VMUX_HOST_SERVICE_NAME"));
-        io.request(entity, Purpose::new(PurposeKind::Service), Inspect(source));
-        io.request(
+        commands.spawn(IoRequest::from((
+            entity,
+            Purpose::new(PurposeKind::Service),
+            Inspect(source),
+        )));
+        commands.spawn(IoRequest::from((
             entity,
             Purpose::new(PurposeKind::Launch),
             ReadFile(checkout.root.join("packaging/macos/ai.vmux.service.plist")),
-        );
+        )));
         *phase = Phase::ServiceCopy;
     }
 }
@@ -116,7 +124,7 @@ fn remove_service(
     bundles: Query<&Bundle>,
     metadata: Query<super::queries::ReplyRow<PathMetadata>, With<super::state::Received>>,
     pending: Query<&super::state::Owner, super::queries::PendingFilter>,
-    mut io: Writer,
+    mut commands: Commands,
 ) {
     for (entity, scope, mut phase) in &mut requests {
         if *phase != Phase::ServiceCopy || pending.iter().any(|owner| owner.0 == entity) {
@@ -130,7 +138,9 @@ fn remove_service(
         let product = match settings.0.product(&checkout.root) {
             Ok(product) => product,
             Err(error) => {
-                io.fail(entity, Failure::from_error(error));
+                commands
+                    .entity(entity)
+                    .insert(super::state::Failed(Failure::from_error(error)));
                 continue;
             }
         };
@@ -157,16 +167,20 @@ fn remove_service(
                 .as_ref()
                 .is_some_and(|metadata| metadata.is_file())
             {
-                io.copy(entity, source.clone(), destination.clone());
-                io.commands.entity(entity).insert(RemoveService);
+                commands.spawn(CopyRequest::from((
+                    entity,
+                    source.clone(),
+                    destination.clone(),
+                )));
+                commands.entity(entity).insert(RemoveService);
             } else {
-                io.request(
+                commands.spawn(IoRequest::from((
                     entity,
                     Purpose::new(PurposeKind::Required),
                     Inspect(destination.clone()),
-                );
+                )));
             }
-            io.commands.entity(receipt).despawn();
+            commands.entity(receipt).despawn();
         }
         if inspected {
             *phase = Phase::ServiceConfig
@@ -183,7 +197,7 @@ fn configure_service(
     contexts: Query<CheckoutSettings>,
     bundles: Query<&Bundle>,
     removal: Query<(), With<RemoveService>>,
-    mut io: Writer,
+    mut commands: Commands,
 ) {
     let Receipts {
         files,
@@ -209,7 +223,7 @@ fn configure_service(
                 .join(product.value("VMUX_HOST_SERVICE_BUNDLE"))
                 .join("Contents");
             if removal.contains(entity) {
-                io.remove(
+                commands.spawn(CaptureRequest::from((
                     entity,
                     checkout,
                     settings,
@@ -217,7 +231,7 @@ fn configure_service(
                         .0
                         .join("Contents/MacOS")
                         .join(product.value("VMUX_HOST_SERVICE_NAME")),
-                );
+                )));
             }
             for (receipt, owner, purpose, metadata) in &metadata {
                 if owner.0 == entity
@@ -227,7 +241,7 @@ fn configure_service(
                     if !metadata.0.as_ref().is_some_and(|m| m.is_file()) {
                         return Err("Missing packaged service executable".into());
                     }
-                    io.commands.entity(receipt).despawn();
+                    commands.entity(receipt).despawn();
                 }
             }
             let mut prepared = false;
@@ -245,21 +259,25 @@ fn configure_service(
                     .to_string_lossy();
                 let (info_bytes, bytes) = ServicePlistTemplate(&bytes.0)
                     .service_plists(&product, &label, profile, &bundle_id)?;
-                io.write(entity, service.join("Info.plist"), info_bytes);
-                io.copy(
+                commands.spawn(WriteRequest::from((
+                    entity,
+                    service.join("Info.plist"),
+                    info_bytes,
+                )));
+                commands.spawn(CopyRequest::from((
                     entity,
                     product.value("VMUX_HOST_ICON").into(),
                     service.join("Resources/Vmux.icns"),
-                );
-                io.write(
+                )));
+                commands.spawn(WriteRequest::from((
                     entity,
                     bundle
                         .0
                         .join("Contents/Library/LaunchAgents")
                         .join(product.value("VMUX_HOST_AGENT_PLIST")),
                     bytes,
-                );
-                io.commands.entity(receipt).despawn();
+                )));
+                commands.entity(receipt).despawn();
                 prepared = true;
             }
             if !prepared {
@@ -268,7 +286,9 @@ fn configure_service(
             Ok(())
         })();
         if let Err(error) = result {
-            io.fail(entity, Failure::from_error(error));
+            commands
+                .entity(entity)
+                .insert(super::state::Failed(Failure::from_error(error)));
             continue;
         };
         *phase = Phase::SignScan;

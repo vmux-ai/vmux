@@ -67,36 +67,24 @@ impl IdentityOps {
     }
 }
 
-#[derive(bevy_ecs::system::SystemParam)]
-pub(super) struct Leases<'w, 's> {
-    pub(super) checkouts: Query<
-        'w,
-        's,
-        (
-            Entity,
-            &'static Cwd,
-            &'static CheckedOutBranch,
-            &'static Lease,
-        ),
-        With<Checkout>,
-    >,
-    owners: Query<'w, 's, &'static OperationTarget, With<Checkout>>,
-}
+pub(super) type LeaseRow = (
+    Entity,
+    &'static Cwd,
+    &'static CheckedOutBranch,
+    &'static Lease,
+    Option<&'static OperationTarget>,
+);
 
-impl Leases<'_, '_> {
-    pub(super) fn find(&self, path: &std::path::Path) -> Option<(Entity, Phase, Option<Entity>)> {
-        for (entity, cwd, _, lease) in &self.checkouts {
+#[derive(Clone, Copy)]
+pub(super) struct LeaseLookup(pub(super) Option<(Entity, Phase, Option<Entity>)>);
+
+impl From<(&Query<'_, '_, LeaseRow, With<Checkout>>, &std::path::Path)> for LeaseLookup {
+    fn from((leases, path): (&Query<'_, '_, LeaseRow, With<Checkout>>, &std::path::Path)) -> Self {
+        for (entity, cwd, _, lease, owner) in leases {
             if cwd.0 == path {
-                let owner = self.owners.get(entity).ok().map(OperationTarget::entity);
-                return Some((entity, lease.0, owner));
+                return Self(Some((entity, lease.0, owner.map(OperationTarget::entity))));
             }
         }
-        None
-    }
-
-    pub(super) fn owns(&self, checkout: Entity, operation: Entity) -> bool {
-        self.owners
-            .get(checkout)
-            .is_ok_and(|owner| owner.entity() == operation)
+        Self(None)
     }
 }

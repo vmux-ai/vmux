@@ -1,7 +1,7 @@
 use bevy_app::{App, Update};
 use bevy_ecs::prelude::*;
 
-use super::super::{Completed, Io, LatestRead, ReadFilter, ReadRow};
+use super::super::{Completed, IoEmit, IoRequest, LatestRead, ReadFilter, ReadRow};
 use super::{Phase, PlanFilter, PlanRow, PlanStep};
 use crate::ci::io::fs::{Print, Written};
 use crate::ci::io::process::{Captured, CapturedText};
@@ -42,15 +42,15 @@ struct AfterModeSlot;
 struct BeforeWorkflowSlot;
 #[derive(Component)]
 struct AfterWorkflowSlot;
-fn presentation_start(mut plans: Query<PlanRow, PlanFilter>, mut io: Io) {
+fn presentation_start(mut plans: Query<PlanRow, PlanFilter>, mut commands: Commands) {
     for (entity, context, settings, plan, mut phase, mut sequence) in &mut plans {
         if *phase != Phase::Presentation {
             continue;
         }
         let file = ".github/workflows/ci.yml";
-        io.request(
+        commands.spawn(IoRequest::from((
             entity,
-            &mut sequence,
+            &mut *sequence,
             crate::ci::io::process::Capture::git(
                 &context.root,
                 &settings.0,
@@ -65,47 +65,47 @@ fn presentation_start(mut plans: Query<PlanRow, PlanFilter>, mut io: Io) {
                 ],
             ),
             ChangedSlot,
-        );
-        io.request(
+        )));
+        commands.spawn(IoRequest::from((
             entity,
-            &mut sequence,
+            &mut *sequence,
             crate::ci::io::process::Capture::git(
                 &context.root,
                 &settings.0,
                 &["ls-tree", &plan.base, "--", file],
             ),
             BeforeModeSlot,
-        );
-        io.request(
+        )));
+        commands.spawn(IoRequest::from((
             entity,
-            &mut sequence,
+            &mut *sequence,
             crate::ci::io::process::Capture::git(
                 &context.root,
                 &settings.0,
                 &["ls-tree", &plan.tree, "--", file],
             ),
             AfterModeSlot,
-        );
-        io.request(
+        )));
+        commands.spawn(IoRequest::from((
             entity,
-            &mut sequence,
+            &mut *sequence,
             crate::ci::io::process::Capture::git(
                 &context.root,
                 &settings.0,
                 &["show", &format!("{}:{file}", plan.base)],
             ),
             BeforeWorkflowSlot,
-        );
-        io.request(
+        )));
+        commands.spawn(IoRequest::from((
             entity,
-            &mut sequence,
+            &mut *sequence,
             crate::ci::io::process::Capture::git(
                 &context.root,
                 &settings.0,
                 &["show", &format!("{}:{file}", plan.tree)],
             ),
             AfterWorkflowSlot,
-        );
+        )));
         *phase = Phase::Comparing;
     }
 }
@@ -156,22 +156,22 @@ fn presentation_compare(mut plans: Query<PlanRow, PlanFilter>, results: Results)
         *phase = Phase::Emit;
     }
 }
-fn emit(mut plans: Query<PlanRow, PlanFilter>, mut io: Io, results: Results) {
+fn emit(mut plans: Query<PlanRow, PlanFilter>, mut commands: Commands, results: Results) {
     for (entity, _, _, plan, mut phase, mut sequence) in &mut plans {
         if *phase == Phase::Emit {
-            io.emit(
+            commands.spawn(IoEmit::from((
                 entity,
-                &mut sequence,
+                &mut *sequence,
                 Print(plan.to_string().into_bytes()),
                 PrintSlot,
-            );
+            )));
             *phase = Phase::Printed;
         } else if *phase == Phase::Printed
             && LatestRead::from((&results.print_slot_written, entity))
                 .0
                 .is_some()
         {
-            io.commands.entity(entity).insert(Completed(Ok(0)));
+            commands.entity(entity).insert(Completed(Ok(0)));
         }
     }
 }

@@ -38,6 +38,11 @@ const ALLOWLISTED_TRAITS: &[(&str, &str)] = &[
     ("crates/sdk/vmux_api/src/ui_state.rs", "UiStateSet"),
     ("crates/sdk/vmux_ecs/src/types.rs", "Schema"),
     ("crates/sdk/vmux_feature/src/settings.rs", "SettingsSection"),
+    ("crates/sdk/vmux_sdk/src/prelude.rs", "EcsComponent"),
+    ("crates/sdk/vmux_sdk/src/prelude.rs", "EcsData"),
+    ("crates/sdk/vmux_sdk/src/prelude.rs", "EcsKey"),
+    ("crates/sdk/vmux_sdk/src/prelude.rs", "EcsResource"),
+    ("crates/sdk/vmux_sdk/src/prelude.rs", "EcsValue"),
     (
         "crates/sdk/vmux_store/src/file_store/types.rs",
         "FileStoreCodec",

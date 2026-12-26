@@ -1,7 +1,7 @@
 use super::Before;
 use super::Bundle;
 use super::DecideStep;
-use super::queries::Writer;
+use super::queries::CaptureRequest;
 use super::state::Complete;
 use super::state::Phase;
 use super::state::Purpose;
@@ -39,7 +39,7 @@ fn verify_signature(
     contexts: Query<CheckoutSettings>,
     bundles: Query<&Bundle>,
     pending: Query<&super::state::Owner, super::queries::PendingFilter>,
-    mut io: Writer,
+    mut commands: Commands,
 ) {
     for (entity, scope, mut phase) in &mut requests {
         if *phase != Phase::Signature || pending.iter().any(|owner| owner.0 == entity) {
@@ -50,7 +50,7 @@ fn verify_signature(
         else {
             continue;
         };
-        io.capture(
+        commands.spawn(CaptureRequest::from((
             entity,
             Purpose::new(PurposeKind::Copy),
             checkout,
@@ -62,7 +62,7 @@ fn verify_signature(
                 "--strict".into(),
                 bundle.0.clone().into_os_string(),
             ],
-        );
+        )));
         *phase = Phase::NotaryArchive;
     }
 }
@@ -73,7 +73,7 @@ fn notarize(
     bundles: Query<&Bundle>,
     outputs: Query<super::queries::ReplyRow<ToolOutput>, With<super::state::Received>>,
     pending: Query<&super::state::Owner, super::queries::PendingFilter>,
-    mut io: Writer,
+    mut commands: Commands,
 ) {
     for (entity, scope, mut phase) in &mut requests {
         if !matches!(
@@ -90,10 +90,10 @@ fn notarize(
         };
         if *phase == Phase::NotaryArchive {
             if settings.0.get("SKIP_NOTARIZE") == Some(OsStr::new("1")) {
-                io.commands.entity(entity).insert(Complete);
+                commands.entity(entity).insert(Complete);
                 *phase = Phase::Done;
             } else {
-                io.capture(
+                commands.spawn(CaptureRequest::from((
                     entity,
                     Purpose::new(PurposeKind::Copy),
                     checkout,
@@ -106,7 +106,7 @@ fn notarize(
                         bundle.0.clone().into_os_string(),
                         bundle.0.with_extension("notarize.zip").into_os_string(),
                     ],
-                );
+                )));
                 *phase = Phase::NotarySubmit;
             }
         } else if *phase == Phase::NotarySubmit {
@@ -128,18 +128,20 @@ fn notarize(
             })();
             match result {
                 Ok(arguments) => {
-                    io.capture(
+                    commands.spawn(CaptureRequest::from((
                         entity,
                         Purpose::new(PurposeKind::Notary),
                         checkout,
                         settings,
                         "xcrun",
                         arguments,
-                    );
+                    )));
                     *phase = Phase::NotaryReceipt;
                 }
                 Err(error) => {
-                    io.fail(entity, Failure::from_error(error));
+                    commands
+                        .entity(entity)
+                        .insert(super::state::Failed(Failure::from_error(error)));
                 }
             }
         } else {
@@ -156,12 +158,13 @@ fn notarize(
                 }) {
                     *phase = Phase::Staple;
                 } else {
-                    io.fail(
-                        entity,
-                        Failure::message("Notarization did not accept the app"),
-                    );
+                    commands
+                        .entity(entity)
+                        .insert(super::state::Failed(Failure::message(
+                            "Notarization did not accept the app",
+                        )));
                 }
-                io.commands.entity(receipt).despawn();
+                commands.entity(receipt).despawn();
             }
         }
     }
@@ -172,7 +175,7 @@ fn staple(
     contexts: Query<CheckoutSettings>,
     bundles: Query<&Bundle>,
     pending: Query<&super::state::Owner, super::queries::PendingFilter>,
-    mut io: Writer,
+    mut commands: Commands,
 ) {
     for (entity, scope, mut phase) in &mut requests {
         if *phase != Phase::Staple || pending.iter().any(|owner| owner.0 == entity) {
@@ -183,7 +186,7 @@ fn staple(
         else {
             continue;
         };
-        io.capture(
+        commands.spawn(CaptureRequest::from((
             entity,
             Purpose::new(PurposeKind::Copy),
             checkout,
@@ -194,7 +197,7 @@ fn staple(
                 "staple".into(),
                 bundle.0.clone().into_os_string(),
             ],
-        );
+        )));
         *phase = Phase::Assess;
     }
 }
@@ -204,7 +207,7 @@ fn assess(
     contexts: Query<CheckoutSettings>,
     bundles: Query<&Bundle>,
     pending: Query<&super::state::Owner, super::queries::PendingFilter>,
-    mut io: Writer,
+    mut commands: Commands,
 ) {
     for (entity, scope, mut phase) in &mut requests {
         if !matches!(*phase, Phase::Assess | Phase::NotaryCleanup)
@@ -218,7 +221,7 @@ fn assess(
             continue;
         };
         if *phase == Phase::Assess {
-            io.capture(
+            commands.spawn(CaptureRequest::from((
                 entity,
                 Purpose::new(PurposeKind::Copy),
                 checkout,
@@ -230,17 +233,17 @@ fn assess(
                     "execute".into(),
                     bundle.0.clone().into_os_string(),
                 ],
-            );
+            )));
             *phase = Phase::NotaryCleanup;
         } else {
-            io.capture(
+            commands.spawn(CaptureRequest::from((
                 entity,
                 Purpose::new(PurposeKind::Copy),
                 checkout,
                 settings,
                 "rm",
                 vec![bundle.0.with_extension("notarize.zip").into_os_string()],
-            );
+            )));
             *phase = Phase::Done;
         }
     }

@@ -50,6 +50,7 @@ impl bevy_app::Plugin for LifecyclePlugin {
             .add_observer(accept::<Before>)
             .add_observer(accept::<Desktop>)
             .add_observer(accept::<Verify>)
+            .add_observer(wake_on_io)
             .add_systems(PreUpdate, cancel)
             .add_systems(
                 Update,
@@ -57,6 +58,12 @@ impl bevy_app::Plugin for LifecyclePlugin {
             )
             .add_systems(Update, wake.in_set(DecideStep::End))
             .add_systems(Update, finish.in_set(Stage::Finish));
+    }
+}
+
+fn wake_on_io(_: On<Add<Io>>, wake: Option<Res<JobWake>>) {
+    if let Some(wake) = wake {
+        wake.0.wake_by_ref();
     }
 }
 

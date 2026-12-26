@@ -362,7 +362,7 @@ fn retain(
         Has<custody::Moved>,
         Has<custody::Returned>,
     )>,
-    leases: lease::Leases,
+    lease_owners: Query<&OperationTarget, With<lease::Checkout>>,
     mut effects: Effects,
 ) {
     for (operation, progress, checkout, reason, moved, returned) in &operations {
@@ -376,7 +376,10 @@ fn retain(
                 .insert(Progress(Phase::CleanupCustodyReturnCheck));
             continue;
         }
-        if leases.owns(checkout.0, operation) {
+        if lease_owners
+            .get(checkout.0)
+            .is_ok_and(|owner| owner.entity() == operation)
+        {
             effects
                 .commands
                 .entity(checkout.0)

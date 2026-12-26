@@ -8,7 +8,8 @@ use bevy_ecs::prelude::*;
 use vmux_ecs::cli::CliInvocation;
 
 use super::super::{
-    Completed, Context, ForwardArgs, Io, LatestRead, ReadFilter, ReadRow, Root, Sequence,
+    Completed, Context, ForwardArgs, IoEmit, IoRequest, LatestRead, ReadFilter, ReadRow, Root,
+    Sequence,
 };
 use super::{
     ArtifactStep, BinarySlot, BinaryWriteSlot, Identity, Manifest, ManifestSlot, ManifestWriteSlot,
@@ -77,7 +78,7 @@ enum InstallPhase {
 
 fn publish_start(
     mut requests: Query<'_, '_, CiStepInvocation, (ActiveRoot, Without<Publisher>)>,
-    mut io: Io,
+    mut commands: Commands,
 ) {
     for CiStepInvocationItem {
         entity,
@@ -92,32 +93,34 @@ fn publish_start(
         }
         let values = ForwardArgs::from(invocation).0;
         if values.len() != 2 {
-            io.fail(entity, "artifact-publish requires binary and directory");
+            commands.entity(entity).insert(Completed::from(
+                "artifact-publish requires binary and directory",
+            ));
             continue;
         }
         let directory = PathBuf::from(&values[1]);
-        io.request(
+        commands.spawn(IoRequest::from((
             entity,
-            &mut sequence,
+            &mut *sequence,
             crate::ci::io::process::Capture::git(
                 &context.root,
                 &settings.0,
                 &["rev-parse", "HEAD^{tree}"],
             ),
             TreeSlot,
-        );
-        io.request(
+        )));
+        commands.spawn(IoRequest::from((
             entity,
-            &mut sequence,
+            &mut *sequence,
             ReadFile {
                 location: crate::ci::io::fs::Location::new(&context.root, "rust-toolchain.toml"),
                 limit: 4096,
             },
             ToolchainSlot,
-        );
-        io.request(
+        )));
+        commands.spawn(IoRequest::from((
             entity,
-            &mut sequence,
+            &mut *sequence,
             ReadFile {
                 location: crate::ci::io::fs::Location::new(
                     &context.root,
@@ -126,15 +129,15 @@ fn publish_start(
                 limit: 256 * 1024 * 1024,
             },
             BinarySlot,
-        );
-        io.commands
+        )));
+        commands
             .entity(entity)
             .insert((Publisher { directory }, PublishPhase::Identity));
     }
 }
 fn install_start(
     mut requests: Query<'_, '_, CiStepInvocation, (ActiveRoot, Without<Installer>)>,
-    mut io: Io,
+    mut commands: Commands,
 ) {
     for CiStepInvocationItem {
         entity,
@@ -149,32 +152,34 @@ fn install_start(
         }
         let values = ForwardArgs::from(invocation).0;
         if values.len() != 1 {
-            io.fail(entity, "artifact-install requires directory");
+            commands
+                .entity(entity)
+                .insert(Completed::from("artifact-install requires directory"));
             continue;
         }
         let directory = PathBuf::from(&values[0]);
-        io.request(
+        commands.spawn(IoRequest::from((
             entity,
-            &mut sequence,
+            &mut *sequence,
             crate::ci::io::process::Capture::git(
                 &context.root,
                 &settings.0,
                 &["rev-parse", "HEAD^{tree}"],
             ),
             TreeSlot,
-        );
-        io.request(
+        )));
+        commands.spawn(IoRequest::from((
             entity,
-            &mut sequence,
+            &mut *sequence,
             ReadFile {
                 location: crate::ci::io::fs::Location::new(&context.root, "rust-toolchain.toml"),
                 limit: 4096,
             },
             ToolchainSlot,
-        );
-        io.request(
+        )));
+        commands.spawn(IoRequest::from((
             entity,
-            &mut sequence,
+            &mut *sequence,
             ReadFile {
                 location: crate::ci::io::fs::Location::new(
                     &context.root,
@@ -183,17 +188,17 @@ fn install_start(
                 limit: 32768,
             },
             ManifestSlot,
-        );
-        io.request(
+        )));
+        commands.spawn(IoRequest::from((
             entity,
-            &mut sequence,
+            &mut *sequence,
             ReadFile {
                 location: crate::ci::io::fs::Location::new(&context.root, directory.join("vmux")),
                 limit: 256 * 1024 * 1024,
             },
             BinarySlot,
-        );
-        io.commands
+        )));
+        commands
             .entity(entity)
             .insert((Installer, InstallPhase::Identity));
     }
@@ -210,7 +215,7 @@ fn identity(
             Without<Completed>,
         ),
     >,
-    mut io: Io,
+    mut commands: Commands,
     results: Results,
 ) {
     for (entity, settings) in &requests {
@@ -227,11 +232,11 @@ fn identity(
             match tree.and_then(|tree| Identity::from_inputs(settings, tree, &toolchain.0)) {
                 Ok(value) => value,
                 Err(error) => {
-                    io.fail(entity, error);
+                    commands.entity(entity).insert(Completed::from(error));
                     continue;
                 }
             };
-        io.commands.entity(entity).insert(Current(identity));
+        commands.entity(entity).insert(Current(identity));
     }
 }
 fn publish(
@@ -248,7 +253,7 @@ fn publish(
         ),
         ActiveRoot,
     >,
-    mut io: Io,
+    mut commands: Commands,
     results: Results,
 ) {
     for (entity, context, publisher, current, mut phase, mut sequence) in &mut requests {
@@ -261,7 +266,7 @@ fn publish(
         let checksum = match Identity::checksum(&binary.0) {
             Ok(value) => value,
             Err(error) => {
-                io.fail(entity, error);
+                commands.entity(entity).insert(Completed::from(error));
                 continue;
             }
         };
@@ -273,13 +278,15 @@ fn publish(
         let encoded = match serde_json::to_vec(&manifest) {
             Ok(value) => value,
             Err(error) => {
-                io.fail(entity, error.to_string());
+                commands
+                    .entity(entity)
+                    .insert(Completed::from(error.to_string()));
                 continue;
             }
         };
-        io.request(
+        commands.spawn(IoRequest::from((
             entity,
-            &mut sequence,
+            &mut *sequence,
             Publish {
                 location: crate::ci::io::fs::Location::new(
                     &context.root,
@@ -289,10 +296,10 @@ fn publish(
                 executable: true,
             },
             BinaryWriteSlot,
-        );
-        io.request(
+        )));
+        commands.spawn(IoRequest::from((
             entity,
-            &mut sequence,
+            &mut *sequence,
             Publish {
                 location: crate::ci::io::fs::Location::new(
                     &context.root,
@@ -302,7 +309,7 @@ fn publish(
                 executable: false,
             },
             ManifestWriteSlot,
-        );
+        )));
         *phase = PublishPhase::Write;
     }
 }
@@ -319,7 +326,7 @@ fn install(
         ),
         (ActiveRoot, With<Installer>),
     >,
-    mut io: Io,
+    mut commands: Commands,
     results: Results,
 ) {
     for (entity, context, current, mut phase, mut sequence) in &mut requests {
@@ -335,36 +342,42 @@ fn install(
         let manifest: Manifest = match serde_json::from_slice(&encoded.0) {
             Ok(value) => value,
             Err(error) => {
-                io.fail(entity, error.to_string());
+                commands
+                    .entity(entity)
+                    .insert(Completed::from(error.to_string()));
                 continue;
             }
         };
         if manifest.identity != current.0 {
-            io.fail(entity, "CLI artifact provenance differs from this job");
+            commands.entity(entity).insert(Completed::from(
+                "CLI artifact provenance differs from this job",
+            ));
             continue;
         }
         let checksum = match Identity::checksum(&binary.0) {
             Ok(value) => value,
             Err(error) => {
-                io.fail(entity, error);
+                commands.entity(entity).insert(Completed::from(error));
                 continue;
             }
         };
         if checksum != manifest.sha256 {
-            io.fail(entity, "CLI artifact checksum mismatch");
+            commands
+                .entity(entity)
+                .insert(Completed::from("CLI artifact checksum mismatch"));
             continue;
         }
         let bytes = binary.0.clone();
-        io.request(
+        commands.spawn(IoRequest::from((
             entity,
-            &mut sequence,
+            &mut *sequence,
             Publish {
                 location: crate::ci::io::fs::Location::new(&context.root, ".vmux/bin/vmux"),
                 bytes,
                 executable: true,
             },
             BinaryWriteSlot,
-        );
+        )));
         *phase = InstallPhase::Write;
     }
 }
@@ -381,7 +394,7 @@ fn finish(
         (Entity, &'static mut InstallPhase),
         (ActiveRoot, With<Installer>),
     >,
-    mut io: Io,
+    mut commands: Commands,
     results: Results,
 ) {
     for (entity, mut phase) in &mut publishers {
@@ -394,7 +407,7 @@ fn finish(
                 .is_some()
         {
             *phase = PublishPhase::Done;
-            io.commands.entity(entity).insert(Completed(Ok(0)));
+            commands.entity(entity).insert(Completed(Ok(0)));
         }
     }
     for (entity, mut phase) in &mut installers {
@@ -404,7 +417,7 @@ fn finish(
                 .is_some()
         {
             *phase = InstallPhase::Done;
-            io.commands.entity(entity).insert(Completed(Ok(0)));
+            commands.entity(entity).insert(Completed(Ok(0)));
         }
     }
 }
@@ -420,7 +433,11 @@ fn flags(
         ),
         ActiveRoot,
     >,
-    mut io: Io,
+    captures: Query<
+        (&ChildOf, Has<PrintSlot>),
+        (With<crate::ci::io::Owner>, Without<crate::ci::Root>),
+    >,
+    mut commands: Commands,
     results: Results,
 ) {
     for (entity, invocation, settings, mut sequence) in &mut requests {
@@ -431,12 +448,13 @@ fn flags(
             .0
             .is_some()
         {
-            io.commands.entity(entity).insert(Completed(Ok(0)));
+            commands.entity(entity).insert(Completed(Ok(0)));
             continue;
         }
-        if io.captures.iter().any(|(capture, parent, _, _)| {
-            parent.parent() == entity && capture.contains::<PrintSlot>()
-        }) {
+        if captures
+            .iter()
+            .any(|(parent, has_slot)| parent.parent() == entity && has_slot)
+        {
             continue;
         }
         let mut values = BTreeMap::from([("CARGO_PROFILE_DEV_LTO", "off".to_owned())]);
@@ -465,14 +483,21 @@ fn flags(
         let mut output = String::new();
         for (name, value) in values {
             if value.contains(['\r', '\n']) {
-                io.fail(entity, "Invalid multiline Rust flags");
+                commands
+                    .entity(entity)
+                    .insert(Completed::from("Invalid multiline Rust flags"));
                 output.clear();
                 break;
             }
             output.push_str(&format!("{name}={value}\n"));
         }
         if !output.is_empty() {
-            io.emit(entity, &mut sequence, Print(output.into_bytes()), PrintSlot);
+            commands.spawn(IoEmit::from((
+                entity,
+                &mut *sequence,
+                Print(output.into_bytes()),
+                PrintSlot,
+            )));
         }
     }
 }

@@ -1,6 +1,5 @@
 use bevy_app::{App, Update};
 use bevy_ecs::prelude::*;
-use bevy_ecs::system::SystemParam;
 
 use crate::cache::{AssignmentCapacity, Binding, SaveAssignment, StoreFailure};
 use crate::flag::{Assignment, Class, Configuration, Decision, Details, Lifecycle, Reason, Value};
@@ -44,59 +43,12 @@ struct Selecting(Assignment);
 #[derive(Component)]
 struct Selected(Entity);
 
-#[derive(SystemParam)]
-struct Catalog<'w, 's> {
-    configurations: Query<'w, 's, (&'static Name, &'static ChildOf, &'static Configuration)>,
-    assignments: Query<'w, 's, (Entity, &'static ChildOf, &'static Assignment)>,
-}
-
-impl Catalog<'_, '_> {
-    fn generation(&self, provider: Entity, key: &str) -> Option<&str> {
-        for (name, parent, configuration) in &self.configurations {
-            if parent.parent() == provider && name.as_str() == key {
-                return configuration.experiment_generation.as_deref();
-            }
-        }
-        None
-    }
-
-    fn assignment(
-        &self,
-        store: Entity,
-        environment: &str,
-        generation: &str,
-        key: &str,
-        subject: &crate::flag::Subject,
-    ) -> Option<(Entity, &Assignment)> {
-        for (entity, parent, assignment) in &self.assignments {
-            if parent.parent() == store && *assignment == (environment, generation, key, subject) {
-                return Some((entity, assignment));
-            }
-        }
-        None
-    }
-
-    fn is_experiment_candidate(&self, details: &Details) -> bool {
-        details.snapshot.as_ref().is_some_and(|snapshot| {
-            matches!(
-                snapshot.source,
-                crate::flag::Source::Cloud | crate::flag::Source::Cache
-            )
-        }) && !matches!(
-            details.reason,
-            Reason::ProviderUnavailable
-                | Reason::MissingContext
-                | Reason::TypeError
-                | Reason::DevelopmentOverride
-        )
-    }
-}
-
 fn restore(
     mut evaluations: Query<(Entity, &Definition, &ChildOf, &mut EvaluatedDecision)>,
     bindings: Bindings,
     providers: Query<(&Name, &Binding)>,
-    catalog: Catalog,
+    configurations: Query<(&Name, &ChildOf, &Configuration)>,
+    assignments: Query<(Entity, &ChildOf, &Assignment)>,
     mut commands: Commands,
 ) {
     for (entity, definition, parent, mut decision) in &mut evaluations {
@@ -109,19 +61,44 @@ fn restore(
         let Ok((environment, binding)) = providers.get(parent.parent()) else {
             continue;
         };
-        let Some(generation) = catalog.generation(parent.parent(), &declaration.key) else {
+        let Some(generation) = configurations
+            .iter()
+            .find_map(|(name, owner, configuration)| {
+                (owner.parent() == parent.parent() && name.as_str() == declaration.key)
+                    .then_some(configuration.experiment_generation.as_deref())
+                    .flatten()
+            })
+        else {
             continue;
         };
-        let Some((selected, assignment)) = catalog.assignment(
-            binding.store,
-            environment.as_str(),
-            generation,
-            &declaration.key,
-            &context.subject,
-        ) else {
+        let Some((selected, assignment)) =
+            assignments.iter().find_map(|(row, owner, assignment)| {
+                (owner.parent() == binding.store
+                    && *assignment
+                        == (
+                            environment.as_str(),
+                            generation,
+                            declaration.key.as_str(),
+                            &context.subject,
+                        ))
+                    .then_some((row, assignment))
+            })
+        else {
             continue;
         };
-        if !catalog.is_experiment_candidate(&decision.details) {
+        let candidate = decision.details.snapshot.as_ref().is_some_and(|snapshot| {
+            matches!(
+                snapshot.source,
+                crate::flag::Source::Cloud | crate::flag::Source::Cache
+            )
+        }) && !matches!(
+            decision.details.reason,
+            Reason::ProviderUnavailable
+                | Reason::MissingContext
+                | Reason::TypeError
+                | Reason::DevelopmentOverride
+        );
+        if !candidate {
             continue;
         }
         if assignment.value.value_type() != declaration.value_type {
@@ -153,7 +130,7 @@ fn select(
     )>,
     bindings: Bindings,
     providers: Query<(&Name, &Binding)>,
-    catalog: Catalog,
+    configurations: Query<(&Name, &ChildOf, &Configuration)>,
     failures: Query<(), Or<(With<StoreFailure>, With<AssignmentCapacity>)>>,
     mut requests: MessageWriter<SaveAssignment>,
     mut commands: Commands,
@@ -168,12 +145,29 @@ fn select(
         let Ok((environment, binding)) = providers.get(owner.parent()) else {
             continue;
         };
-        let Some(generation) = catalog.generation(owner.parent(), &declaration.key) else {
+        let Some(generation) = configurations
+            .iter()
+            .find_map(|(name, parent, configuration)| {
+                (parent.parent() == owner.parent() && name.as_str() == declaration.key)
+                    .then_some(configuration.experiment_generation.as_deref())
+                    .flatten()
+            })
+        else {
             continue;
         };
-        if !catalog.is_experiment_candidate(&decision.details)
-            || decision.details.reason == Reason::StickyAssignment
-        {
+        let candidate = decision.details.snapshot.as_ref().is_some_and(|snapshot| {
+            matches!(
+                snapshot.source,
+                crate::flag::Source::Cloud | crate::flag::Source::Cache
+            )
+        }) && !matches!(
+            decision.details.reason,
+            Reason::ProviderUnavailable
+                | Reason::MissingContext
+                | Reason::TypeError
+                | Reason::DevelopmentOverride
+        );
+        if !candidate || decision.details.reason == Reason::StickyAssignment {
             continue;
         }
         let matches = |assignment: &Assignment| {
@@ -218,22 +212,17 @@ fn select(
     }
 }
 
-#[derive(SystemParam)]
-struct Exposures<'w, 's> {
-    entries: Query<'w, 's, (&'static ChildOf, &'static Exposure)>,
-    now: Query<'w, 's, &'static crate::runtime::Now>,
-}
-
 fn activate(
     mut requests: MessageReader<Activate>,
     evaluations: Query<(&Definition, &ChildOf, &Decision<Value>, &Selected)>,
     bindings: Bindings,
     providers: Query<&Binding>,
     assignments: Query<(&ChildOf, &Assignment)>,
-    exposures: Exposures,
+    exposures: Query<(&ChildOf, &Exposure)>,
+    now: Query<&crate::runtime::Now>,
     mut commands: Commands,
 ) {
-    let now = exposures.now.single().map_or(0, |now| now.0);
+    let now = now.single().map_or(0, |now| now.0);
     let mut accepted = std::collections::BTreeSet::new();
     for request in requests.read() {
         if request.activation.is_empty()
@@ -264,7 +253,7 @@ fn activate(
         let Ok(binding) = providers.get(owner.parent()) else {
             continue;
         };
-        if exposures.entries.iter().any(|(parent, exposure)| {
+        if exposures.iter().any(|(parent, exposure)| {
             parent.parent() == request.evaluation && exposure.activation == request.activation
         }) {
             continue;

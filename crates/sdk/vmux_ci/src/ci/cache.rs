@@ -1,6 +1,6 @@
 use super::ActiveRoot;
 use super::sources::Configuration;
-use super::{Completed, Context, ForwardArgs, Io, LatestRead, Sequence, Stage};
+use super::{Completed, Context, ForwardArgs, IoRequest, LatestRead, Sequence, Stage};
 use crate::ci::io::cache::{RestoreFiles, StageFiles};
 use crate::ci::io::fs::{
     Bytes, CapturedSources, DirectoryFact, DirectoryProbe, ReadFile, SourceFacts, Written,
@@ -120,7 +120,7 @@ fn start(
         ),
         (ActiveRoot, Without<Transfer>),
     >,
-    mut io: Io,
+    mut commands: Commands,
 ) {
     for (entity, invocation, context, mut sequence) in &mut requests {
         let restore = match invocation.command.as_str() {
@@ -129,11 +129,15 @@ fn start(
             _ => continue,
         };
         let [partition] = ForwardArgs::from(invocation).0 else {
-            io.fail(entity, "Cache transfer requires one partition");
+            commands
+                .entity(entity)
+                .insert(Completed::from("Cache transfer requires one partition"));
             continue;
         };
         let Some(partition) = partition.to_str() else {
-            io.fail(entity, "Cache partition must be UTF-8");
+            commands
+                .entity(entity)
+                .insert(Completed::from("Cache partition must be UTF-8"));
             continue;
         };
         if partition.is_empty()
@@ -141,12 +145,14 @@ fn start(
                 .bytes()
                 .all(|byte| byte.is_ascii_alphanumeric() || b"_-".contains(&byte))
         {
-            io.fail(entity, "Invalid cache transfer partition");
+            commands
+                .entity(entity)
+                .insert(Completed::from("Invalid cache transfer partition"));
             continue;
         }
-        io.request(
+        commands.spawn(IoRequest::from((
             entity,
-            &mut sequence,
+            &mut *sequence,
             ReadFile {
                 location: crate::ci::io::fs::Location::new(
                     &context.root,
@@ -155,8 +161,8 @@ fn start(
                 limit: 8 * 1024 * 1024,
             },
             ConfigurationSlot,
-        );
-        io.commands.entity(entity).insert(Transfer {
+        )));
+        commands.entity(entity).insert(Transfer {
             partition: partition.into(),
             restore,
             configuration: None,
@@ -177,7 +183,7 @@ fn load(
         ActiveRoot,
     >,
     configurations: Query<super::ReadRow<Bytes>, super::ReadFilter<ConfigurationSlot>>,
-    mut io: Io,
+    mut commands: Commands,
 ) {
     for (entity, context, mut transfer, mut sequence) in &mut requests {
         if transfer.configuration.is_some() {
@@ -189,44 +195,48 @@ fn load(
         let configuration: Configuration = match serde_json::from_slice(&bytes.0) {
             Ok(value) => value,
             Err(error) => {
-                io.fail(entity, error.to_string());
+                commands
+                    .entity(entity)
+                    .insert(Completed::from(error.to_string()));
                 continue;
             }
         };
         if configuration.paths != format!(".vmux/workspace-cache-{}", transfer.partition)
             || configuration.snapshot != format!(".vmux/source-cache-{}.json", transfer.partition)
         {
-            io.fail(entity, "Cache staging identity differs from its partition");
+            commands.entity(entity).insert(Completed::from(
+                "Cache staging identity differs from its partition",
+            ));
             continue;
         }
         if let Err(error) =
             crate::ci::io::fs::Location::new(&context.root, &configuration.target).resolve()
         {
-            io.fail(entity, error);
+            commands.entity(entity).insert(Completed::from(error));
             continue;
         }
         if transfer.restore {
-            io.request(
+            commands.spawn(IoRequest::from((
                 entity,
-                &mut sequence,
+                &mut *sequence,
                 DirectoryProbe(crate::ci::io::fs::Location::new(
                     &context.root,
                     &configuration.paths,
                 )),
                 DirectorySlot,
-            );
+            )));
         } else {
-            io.request(
+            commands.spawn(IoRequest::from((
                 entity,
-                &mut sequence,
+                &mut *sequence,
                 SourceFacts {
                     root: context.root.clone(),
                     paths: Vec::new(),
                     target: Some(PathBuf::from(&configuration.target)),
                 },
                 FactsSlot,
-            );
-            io.commands.entity(entity).insert(Enumerating);
+            )));
+            commands.entity(entity).insert(Enumerating);
         }
         transfer.configuration = Some(configuration);
     }
@@ -245,7 +255,7 @@ fn probe(
         (ActiveRoot, Without<Enumerating>),
     >,
     directories: Query<super::ReadRow<DirectoryFact>, super::ReadFilter<DirectorySlot>>,
-    mut io: Io,
+    mut commands: Commands,
 ) {
     for (entity, context, transfer, mut sequence) in &mut requests {
         let Some(configuration) = &transfer.configuration else {
@@ -256,21 +266,25 @@ fn probe(
         };
         match directory.0 {
             None => {
-                io.commands.entity(entity).insert(Completed(Ok(0)));
+                commands.entity(entity).insert(Completed(Ok(0)));
             }
-            Some(false) => io.fail(entity, "Compiler cache staging path must be a directory"),
+            Some(false) => {
+                commands.entity(entity).insert(Completed::from(
+                    "Compiler cache staging path must be a directory",
+                ));
+            }
             Some(true) => {
-                io.request(
+                commands.spawn(IoRequest::from((
                     entity,
-                    &mut sequence,
+                    &mut *sequence,
                     SourceFacts {
                         root: context.root.clone(),
                         paths: Vec::new(),
                         target: Some(PathBuf::from(&configuration.paths)),
                     },
                     FactsSlot,
-                );
-                io.commands.entity(entity).insert(Enumerating);
+                )));
+                commands.entity(entity).insert(Enumerating);
             }
         }
     }
@@ -289,7 +303,7 @@ fn transfer(
         (ActiveRoot, With<Enumerating>, Without<Scheduled>),
     >,
     facts: Query<super::ReadRow<CapturedSources>, super::ReadFilter<FactsSlot>>,
-    mut io: Io,
+    mut commands: Commands,
 ) {
     for (entity, context, transfer, mut sequence) in &mut requests {
         let Some(facts) = LatestRead::from((&facts, entity)).0 else {
@@ -298,52 +312,54 @@ fn transfer(
         let files = match TransferFiles::try_from((transfer, facts)) {
             Ok(TransferFiles(files)) => files,
             Err(error) => {
-                io.fail(entity, error);
+                commands.entity(entity).insert(Completed::from(error));
                 continue;
             }
         };
         let Some(configuration) = transfer.configuration.as_ref() else {
-            io.fail(entity, "Missing cache configuration");
+            commands
+                .entity(entity)
+                .insert(Completed::from("Missing cache configuration"));
             continue;
         };
         let staging = crate::ci::io::fs::Location::new(&context.root, &configuration.paths);
         if transfer.restore {
-            io.request(
+            commands.spawn(IoRequest::from((
                 entity,
-                &mut sequence,
+                &mut *sequence,
                 RestoreFiles {
                     source: staging,
                     files,
                 },
                 TransferSlot,
-            );
+            )));
         } else {
             let mut locations = Vec::new();
             for file in files {
                 locations.push(crate::ci::io::fs::Location::new(&context.root, file));
             }
-            io.request(
+            commands.spawn(IoRequest::from((
                 entity,
-                &mut sequence,
+                &mut *sequence,
                 StageFiles {
                     destination: staging,
                     files: locations,
                 },
                 TransferSlot,
-            );
+            )));
         }
-        io.commands.entity(entity).insert(Scheduled);
+        commands.entity(entity).insert(Scheduled);
     }
 }
 
 fn finish(
     requests: Query<'_, '_, Entity, (ActiveRoot, With<Transfer>, With<Scheduled>)>,
     writes: Query<super::ReadRow<Written>, super::ReadFilter<TransferSlot>>,
-    mut io: Io,
+    mut commands: Commands,
 ) {
     for entity in &requests {
         if LatestRead::from((&writes, entity)).0.is_some() {
-            io.commands.entity(entity).insert(Completed(Ok(0)));
+            commands.entity(entity).insert(Completed(Ok(0)));
         }
     }
 }

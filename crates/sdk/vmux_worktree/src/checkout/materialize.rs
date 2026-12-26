@@ -108,7 +108,7 @@ fn evidence(
         BlockingResultData<io::WriteJournalOutcome>,
         BlockingResultFilter<io::WriteJournalOutcome>,
     >,
-    leases: lease::Leases,
+    lease_owners: Query<&vmux_ecs::OperationTarget, With<lease::Checkout>>,
     mut effects: Effects,
 ) {
     for (operation, id, repository, guard, destination, branch, journal, checkout, progress, job) in
@@ -117,7 +117,10 @@ fn evidence(
         if progress.0 != Phase::Evidence {
             continue;
         }
-        if !leases.owns(checkout.0, operation) {
+        if !lease_owners
+            .get(checkout.0)
+            .is_ok_and(|owner| owner.entity() == operation)
+        {
             effects.commands.entity(operation).insert((
                 AbortRequested,
                 CleanupFinished,

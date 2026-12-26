@@ -172,6 +172,36 @@ fn prelude_exposes_bevy_020_idioms_without_result_collision() {
     }
 }
 
+#[derive(Component, Clone, Default)]
+struct AliasedState;
+
+#[derive(Resource, Clone, Default)]
+struct AliasedConfig;
+
+#[test]
+fn prelude_and_root_expose_ergonomic_ecs_bound_trait_aliases() {
+    fn require_data<T: EcsData>() {}
+    fn require_value<T: EcsValue>() {}
+    fn require_key<T: EcsKey>() {}
+    fn require_component<T: EcsComponent>() {}
+    fn require_resource<T: EcsResource>() {}
+    fn require_root_aliases<
+        D: vmux_sdk::EcsData,
+        V: vmux_sdk::EcsValue,
+        K: vmux_sdk::EcsKey,
+        C: vmux_sdk::EcsComponent,
+        R: vmux_sdk::EcsResource,
+    >() {
+    }
+
+    require_data::<Counter>();
+    require_value::<String>();
+    require_key::<String>();
+    require_component::<AliasedState>();
+    require_resource::<AliasedConfig>();
+    require_root_aliases::<Counter, String, u64, AliasedState, AliasedConfig>();
+}
+
 #[test]
 fn unified_task_facade_exposes_async_primitives() {
     let mut app = App::new();

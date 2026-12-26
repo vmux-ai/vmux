@@ -1,6 +1,6 @@
 use super::Binaries;
 use super::DecideStep;
-use super::queries::Writer;
+use super::queries::{CaptureRequest, IoRequest};
 use super::state::CargoPhase;
 use super::state::CargoPreparation;
 use super::state::Optional;
@@ -48,7 +48,7 @@ fn prepare_cargo(
         ),
     >,
     mut contexts: Query<(&Checkout, &mut Settings)>,
-    mut io: Writer,
+    mut commands: Commands,
 ) {
     for (entity, scope) in &requests {
         let Ok((checkout, mut settings)) = contexts.get_mut(scope.context) else {
@@ -111,19 +111,21 @@ fn prepare_cargo(
         })();
         match result {
             Ok(Some(cache)) => {
-                io.request(
+                commands.spawn(IoRequest::from((
                     entity,
                     Purpose::new(PurposeKind::CargoCache),
                     CreateDirectory(cache),
-                );
+                )));
             }
             Ok(None) => {}
             Err(error) => {
-                io.fail(entity, Failure::from_error(error));
+                commands
+                    .entity(entity)
+                    .insert(super::state::Failed(Failure::from_error(error)));
                 continue;
             }
         }
-        io.commands.entity(entity).insert(CargoPreparation);
+        commands.entity(entity).insert(CargoPreparation);
     }
 }
 
@@ -138,7 +140,7 @@ fn probe_cargo(
     >,
     contexts: Query<CheckoutSettings>,
     pending: Query<&Owner, super::queries::PendingFilter>,
-    mut io: Writer,
+    mut commands: Commands,
 ) {
     for (entity, scope, mut phase) in &mut requests {
         if *phase != CargoPhase::Cache || pending.iter().any(|owner| owner.0 == entity) {
@@ -151,15 +153,17 @@ fn probe_cargo(
             *phase = CargoPhase::Ready;
             continue;
         };
-        let receipt = io.capture(
-            entity,
-            Purpose::new(PurposeKind::CargoProbe),
-            checkout,
-            settings,
-            "sccache",
-            vec!["--version".into()],
-        );
-        io.commands.entity(receipt).insert(Optional);
+        let receipt = commands
+            .spawn(CaptureRequest::from((
+                entity,
+                Purpose::new(PurposeKind::CargoProbe),
+                checkout,
+                settings,
+                "sccache",
+                vec!["--version".into()],
+            )))
+            .id();
+        commands.entity(receipt).insert(Optional);
         *phase = CargoPhase::Version;
     }
 }
@@ -177,7 +181,7 @@ fn configure_cargo(
     outputs: Query<super::queries::ReplyRow<ToolOutput>, With<Received>>,
     replies: Query<(Entity, &Owner, &Purpose), With<Received>>,
     pending: Query<&Owner, super::queries::PendingFilter>,
-    mut io: Writer,
+    mut commands: Commands,
 ) {
     for (entity, scope, mut phase) in &mut requests {
         if !matches!(*phase, CargoPhase::Version | CargoPhase::Compiler)
@@ -200,7 +204,7 @@ fn configure_cargo(
             if owner.0 == entity
                 && (purpose.kind == PurposeKind::CargoProbe && purpose.entity.is_none())
             {
-                io.commands.entity(receipt).despawn();
+                commands.entity(receipt).despawn();
             }
         }
         if *phase == CargoPhase::Version && success {
@@ -209,15 +213,17 @@ fn configure_cargo(
                 .get("RUSTC")
                 .unwrap_or(OsStr::new("rustc"))
                 .to_owned();
-            let receipt = io.capture(
-                entity,
-                Purpose::new(PurposeKind::CargoProbe),
-                checkout,
-                &settings,
-                "sccache",
-                vec![compiler, "-vV".into()],
-            );
-            io.commands.entity(receipt).insert(Optional);
+            let receipt = commands
+                .spawn(CaptureRequest::from((
+                    entity,
+                    Purpose::new(PurposeKind::CargoProbe),
+                    checkout,
+                    &*settings,
+                    "sccache",
+                    vec![compiler, "-vV".into()],
+                )))
+                .id();
+            commands.entity(receipt).insert(Optional);
             *phase = CargoPhase::Compiler;
         } else {
             if success {
@@ -244,7 +250,7 @@ fn compile(
     contexts: Query<CheckoutSettings>,
     outputs: Query<super::queries::ReplyRow<ToolOutput>, With<Received>>,
     pending: Query<&Owner, super::queries::PendingFilter>,
-    mut io: Writer,
+    mut commands: Commands,
 ) {
     for (entity, scope, mut phase) in &mut requests {
         if !cargo
@@ -260,8 +266,10 @@ fn compile(
                 && (purpose.kind == PurposeKind::Compile && purpose.entity.is_none())
             {
                 if !output.0.status.success() {
-                    io.fail(entity, Failure::status(output.0.status));
-                    io.commands.entity(receipt).despawn();
+                    commands
+                        .entity(entity)
+                        .insert(super::state::Failed(Failure::status(output.0.status)));
+                    commands.entity(receipt).despawn();
                     *phase = Phase::Done;
                     continue;
                 }
@@ -273,7 +281,7 @@ fn compile(
                     Phase::Helper => Phase::Web,
                     value => value,
                 };
-                io.commands.entity(receipt).despawn();
+                commands.entity(receipt).despawn();
             }
         }
         let Ok(CheckoutSettingsItem { checkout, settings }) = contexts.get(scope.context) else {
@@ -282,7 +290,9 @@ fn compile(
         let config = match vmux_dx::project_config::DxProjectConfig::load(&checkout.root) {
             Ok(config) => config,
             Err(error) => {
-                io.fail(entity, Failure::from_error(error));
+                commands
+                    .entity(entity)
+                    .insert(super::state::Failed(Failure::from_error(error)));
                 continue;
             }
         };
@@ -329,7 +339,7 @@ fn compile(
             .get("CARGO_BIN")
             .unwrap_or(OsStr::new("cargo"))
             .to_owned();
-        io.request(
+        commands.spawn(IoRequest::from((
             entity,
             Purpose::new(PurposeKind::Compile),
             Capture {
@@ -338,6 +348,6 @@ fn compile(
                 program,
                 arguments,
             },
-        );
+        )));
     }
 }
