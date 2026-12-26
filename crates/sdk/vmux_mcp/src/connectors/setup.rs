@@ -1,6 +1,6 @@
 use base64::Engine;
 use dioxus::prelude::*;
-use vmux_ui::components::avatar::AgentThumbnail;
+use vmux_ui::components::avatar::ProviderThumbnail;
 use vmux_ui::components::button::{Button, ButtonSize};
 use vmux_ui::components::composer::{PromptComposer, PromptComposerMode, ShortcutHint};
 use vmux_ui::components::progress::{LoadingIcon, Progress, ProgressIndicator};
@@ -11,7 +11,7 @@ use vmux_ui::icon::{LineIcon, LineIconView};
 pub(super) fn SetupTurn(children: Element) -> Element {
     rsx! {
         div { class: "chat-message-enter chat-assistant-turn group flex w-full gap-3 px-1 py-1 [contain-intrinsic-size:auto_160px] [contain:layout_paint_style] [content-visibility:auto]", "data-vmux-scroll-layout": "",
-            AgentThumbnail {
+            ProviderThumbnail {
                 src: Some(SetupGuide::avatar()), seed: SetupGuide::ID.to_string(),
                 background: SetupGuide::COLOR.to_string(), alt: SetupGuide::name(),
                 class: "mt-0.5 h-6 w-6 text-[8px]".to_string(),

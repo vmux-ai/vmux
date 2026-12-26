@@ -2,13 +2,13 @@ use dioxus::prelude::*;
 use vmux_api::composer::{CommandPaletteAgent, ProviderHealth};
 
 use crate::cn::cn;
-use crate::components::avatar::AgentThumbnail;
+use crate::components::avatar::ProviderThumbnail;
 use crate::components::prompt_box::{PromptMenuRow, PromptPopup, PromptPopupPlacement};
 use crate::i18n::translate;
 use crate::icon::{LineIcon, LineIconView};
 
 #[component]
-pub fn AgentMenu(
+pub fn ProviderMenu(
     #[props(default)] placement: PromptPopupPlacement,
     options: Vec<CommandPaletteAgent>,
     selected_url: String,
@@ -32,7 +32,7 @@ pub fn AgentMenu(
                 }
             }
             for (index , option) in options.into_iter().enumerate() {
-                AgentMenuRow {
+                ProviderMenuRow {
                     key: "{option.url}",
                     current: option.url == selected_url,
                     at_cursor: index == cursor,
@@ -51,7 +51,7 @@ pub fn AgentMenu(
 }
 
 #[component]
-fn AgentMenuRow(
+fn ProviderMenuRow(
     option: CommandPaletteAgent,
     current: bool,
     at_cursor: bool,
@@ -93,7 +93,7 @@ fn AgentMenuRow(
                     on_pick.call(url.clone());
                 }
             },
-            AgentThumbnail {
+            ProviderThumbnail {
                 src: (!icon.is_empty()).then_some(icon),
                 seed: option.title.clone(),
                 background: String::new(),

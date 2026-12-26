@@ -9,7 +9,7 @@ pub(super) const STORY_SOURCES: [&str; 105] = [
     include_str!("../../../../../sdk/vmux_ui/src/matrix_rain.stories.ron"),
     include_str!("../../../../../sdk/vmux_ui/src/back.stories.ron"),
     include_str!("../../../../../sdk/vmux_ui/src/components/address.stories.ron"),
-    include_str!("../../../../../sdk/vmux_ui/src/components/agent_menu.stories.ron"),
+    include_str!("../../../../../sdk/vmux_ui/src/components/provider_menu.stories.ron"),
     include_str!("../../../../../sdk/vmux_ui/src/components/alert_dialog.stories.ron"),
     include_str!("../../../../../sdk/vmux_ui/src/components/avatar.stories.ron"),
     include_str!("../../../../../sdk/vmux_ui/src/components/badge.stories.ron"),

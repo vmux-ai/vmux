@@ -1,8 +1,8 @@
-use crate::components::agent_menu::AgentMenu;
 use crate::components::model_menu::ModelMenu;
 use crate::components::permission_menu::PermissionMenu;
-use crate::components::project_picker::{BranchPicker, ProjectPicker};
+use crate::components::project_picker::{GitRefPicker, ProjectPicker};
 use crate::components::prompt_box::PromptPopupPlacement;
+use crate::components::provider_menu::ProviderMenu;
 use crate::hooks::send;
 use dioxus::prelude::*;
 use vmux_api::command_bar::{
@@ -30,7 +30,7 @@ pub fn CommandComposerMenus(
 
     rsx! {
         if menus.agent {
-            AgentMenu {
+            ProviderMenu {
                 placement: PromptPopupPlacement::Downward,
                 options: agents.clone(),
                 selected_url: composer.agent_url.clone(),
@@ -108,7 +108,7 @@ pub fn CommandComposerMenus(
             }
         }
         if menus.branch {
-            BranchPicker {
+            GitRefPicker {
                 placement: PromptPopupPlacement::Downward,
                 project: composer.project.clone(),
                 branches: branches.clone(),

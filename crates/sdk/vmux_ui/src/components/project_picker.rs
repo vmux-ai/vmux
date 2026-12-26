@@ -249,7 +249,7 @@ pub fn ProjectPicker(props: ProjectPickerProps) -> Element {
 }
 
 #[component]
-pub fn BranchPicker(
+pub fn GitRefPicker(
     #[props(default)] placement: PromptPopupPlacement,
     project: String,
     branches: Vec<ProjectBranch>,
@@ -375,7 +375,7 @@ fn ProjectBranchRow(
             onclick: move |_| on_pick.call(pick.clone()),
             span { class: "truncate font-mono text-foreground", "{branch.branch}" }
             div { class: "ml-auto flex shrink-0 items-center gap-2",
-                BranchChangeStat {
+                GitRefChangeStat {
                     insertions: branch.insertions,
                     deletions: branch.deletions,
                 }
@@ -390,7 +390,7 @@ fn ProjectBranchRow(
 }
 
 #[component]
-fn BranchChangeStat(insertions: u32, deletions: u32) -> Element {
+fn GitRefChangeStat(insertions: u32, deletions: u32) -> Element {
     if insertions == 0 && deletions == 0 {
         return rsx! {};
     }

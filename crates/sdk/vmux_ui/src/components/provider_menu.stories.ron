@@ -1,9 +1,9 @@
 #![enable(implicit_some)]
 (
     id: "agent-menu",
-    title: "AgentMenu",
+    title: "ProviderMenu",
     category: "gallery-category-composition",
-    components: ["AgentMenu"],
+    components: ["ProviderMenu"],
     controls: ["disabled", "menu", "cursor", "agent"],
     defaults: (),
     presets: [

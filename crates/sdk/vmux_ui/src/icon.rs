@@ -1,4 +1,4 @@
-pub use crate::agent_icon::{AgentIcon, AgentIconVariant, AgentIconView};
+pub use crate::agent_icon::{AgentIcon, AgentIconVariant, ProviderIconView};
 pub use views::{BuiltinIconView, GitIconView, GitSymbolView, LineIconView, PageIconView};
 
 mod brands;

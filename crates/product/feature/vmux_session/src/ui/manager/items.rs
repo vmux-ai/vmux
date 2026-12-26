@@ -1,6 +1,6 @@
 use dioxus::prelude::*;
 use vmux_session::{SessionSummary, StageSummary};
-use vmux_ui::components::avatar::{AgentThumbnail, IdentityOrb};
+use vmux_ui::components::avatar::{IdentityOrb, ProviderThumbnail};
 use vmux_ui::components::checkbox::{Checkbox, CheckboxTone};
 use vmux_ui::components::manager::ManagerView;
 use vmux_ui::components::motion::Collapse;
@@ -117,7 +117,7 @@ fn SessionListItem(
                 }
             }
             div { class: "flex min-w-0 shrink-0 items-center gap-1.5",
-                AgentThumbnail {
+                ProviderThumbnail {
                     src: presentation.agent.icon.clone(),
                     seed: presentation.agent.id.clone(),
                     background: presentation.agent.color.clone(),
@@ -195,7 +195,7 @@ fn SessionBoardItem(
                 p { class: "mt-1 max-h-8 overflow-hidden text-[10px] leading-4 text-muted-foreground/65", "{presentation.preview}" }
             }
             div { class: "mt-2 flex min-w-0 flex-wrap items-center gap-1.5",
-                AgentThumbnail {
+                ProviderThumbnail {
                     src: presentation.agent.icon.clone(),
                     seed: presentation.agent.id.clone(),
                     background: presentation.agent.color.clone(),

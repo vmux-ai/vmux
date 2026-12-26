@@ -9,8 +9,8 @@ use vmux_ui::file_icon::TypeIcon;
 use vmux_ui::hooks::send;
 use vmux_ui::i18n::translate;
 use vmux_ui::icon::{
-    AgentIcon, AgentIconVariant, AgentIconView, BuiltinIconView, GitIconView, GitSymbol,
-    GitSymbolView, LineIcon, LineIconView,
+    AgentIcon, AgentIconVariant, BuiltinIconView, GitIconView, GitSymbol, GitSymbolView, LineIcon,
+    LineIconView, ProviderIconView,
 };
 
 #[component]
@@ -239,7 +239,7 @@ pub(crate) fn IconLibrary(state: GalleryUiState) -> Element {
                         for (name, icon) in agents.iter().copied() {
                             IconTile {
                                 name: name.to_string(),
-                                AgentIconView { icon, variant: AgentIconVariant::Color, class: icon_class }
+                                ProviderIconView { icon, variant: AgentIconVariant::Color, class: icon_class }
                             }
                         }
                     }
@@ -247,7 +247,7 @@ pub(crate) fn IconLibrary(state: GalleryUiState) -> Element {
                         for (name, icon) in agents {
                             IconTile {
                                 name: name.to_string(),
-                                AgentIconView { icon, variant: AgentIconVariant::Mono, class: icon_class }
+                                ProviderIconView { icon, variant: AgentIconVariant::Mono, class: icon_class }
                             }
                         }
                     }

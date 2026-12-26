@@ -1,12 +1,12 @@
-use crate::agent_icon::{AgentIcon, AgentIconVariant, AgentIconView};
+use crate::agent_icon::{AgentIcon, AgentIconVariant, ProviderIconView};
 use crate::cn::cn;
 use crate::favicon::FaviconSource;
 use dioxus::prelude::*;
 use vmux_api::avatar::IdenticonSpec;
 
 const AVATAR: &str = "inline-flex shrink-0 items-center justify-center overflow-hidden rounded-full bg-[var(--avatar-background)] font-semibold text-white";
-const AGENT_THUMBNAIL: &str = "[&_img]:size-3/4 [&_img]:object-contain";
-const AGENT_MONO_REGISTRY: &str = "[&_img]:dark:invert";
+const PROVIDER_THUMBNAIL: &str = "[&_img]:size-3/4 [&_img]:object-contain";
+const PROVIDER_MONO_REGISTRY: &str = "[&_img]:dark:invert";
 const GENERATED_AVATAR_COLORS: [&str; 6] = [
     "#fda4af", "#fdba74", "#fde68a", "#86efac", "#67e8f9", "#c4b5fd",
 ];
@@ -85,7 +85,7 @@ pub fn Avatar(
 }
 
 #[component]
-pub fn AgentThumbnail(
+pub fn ProviderThumbnail(
     src: Option<String>,
     seed: String,
     background: String,
@@ -100,7 +100,7 @@ pub fn AgentThumbnail(
         ]);
         return rsx! {
             div { class,
-                AgentIconView {
+                ProviderIconView {
                     icon,
                     variant: AgentIconVariant::Color,
                     class: "size-3/4".to_string(),
@@ -108,8 +108,8 @@ pub fn AgentThumbnail(
             }
         };
     }
-    let src = AgentThumbnailSource { src, seed: &seed }.resolve();
-    let background = AgentThumbnailBackground {
+    let src = ProviderThumbnailSource { src, seed: &seed }.resolve();
+    let background = ProviderThumbnailBackground {
         fallback: &background,
         seed: &seed,
         has_src: src.is_some(),
@@ -119,23 +119,23 @@ pub fn AgentThumbnail(
         if inverted {
             "[&_img]:invert dark:[&_img]:invert-0"
         } else {
-            AGENT_MONO_REGISTRY
+            PROVIDER_MONO_REGISTRY
         }
     } else {
         ""
     };
-    let class = cn([AGENT_THUMBNAIL, theme_class, class.as_str()]);
+    let class = cn([PROVIDER_THUMBNAIL, theme_class, class.as_str()]);
     rsx! {
         Avatar { src, seed, background, alt, class }
     }
 }
 
-struct AgentThumbnailSource<'a> {
+struct ProviderThumbnailSource<'a> {
     src: Option<String>,
     seed: &'a str,
 }
 
-impl AgentThumbnailSource<'_> {
+impl ProviderThumbnailSource<'_> {
     fn resolve(self) -> Option<String> {
         if let Some(source) = self.src {
             if source.trim().is_empty() {
@@ -176,13 +176,13 @@ pub fn IdentityOrb(seed: String, #[props(default)] alt: String, class: String) -
     }
 }
 
-struct AgentThumbnailBackground<'a> {
+struct ProviderThumbnailBackground<'a> {
     fallback: &'a str,
     seed: &'a str,
     has_src: bool,
 }
 
-impl AgentThumbnailBackground<'_> {
+impl ProviderThumbnailBackground<'_> {
     fn resolve(self) -> String {
         if self.has_src {
             return "transparent".to_string();
@@ -321,15 +321,15 @@ impl AvatarRandom {
 #[cfg(test)]
 mod tests {
     use super::{
-        AgentIcon, AgentIconVariant, AgentThumbnail, AgentThumbnailBackground,
-        AgentThumbnailSource, GeneratedAvatar,
+        AgentIcon, AgentIconVariant, GeneratedAvatar, ProviderThumbnail,
+        ProviderThumbnailBackground, ProviderThumbnailSource,
     };
     use dioxus::prelude::*;
 
     #[test]
     fn known_agent_brand_overrides_a_generic_profile_icon() {
         assert_eq!(
-            AgentThumbnailSource {
+            ProviderThumbnailSource {
                 src: Some("vmux://acp/assets/favicons/acp.svg".into()),
                 seed: "codex",
             }
@@ -337,7 +337,7 @@ mod tests {
             Some(AgentIcon::Codex.data_uri(AgentIconVariant::Color))
         );
         assert_eq!(
-            AgentThumbnailSource {
+            ProviderThumbnailSource {
                 src: Some("custom.svg".into()),
                 seed: "custom-agent",
             }
@@ -345,7 +345,7 @@ mod tests {
             Some("custom.svg".into())
         );
         assert_eq!(
-            AgentThumbnailSource {
+            ProviderThumbnailSource {
                 src: Some("https://provider.example/claude.svg".into()),
                 seed: "claude-acp",
             }
@@ -355,9 +355,9 @@ mod tests {
     }
 
     #[test]
-    fn agent_thumbnail_renders_inline_component_icons_and_inverts_unlisted_registry_svgs() {
+    fn provider_thumbnail_renders_inline_component_icons_and_inverts_unlisted_registry_svgs() {
         let gemini_html = dioxus_ssr::render_element(rsx! {
-            AgentThumbnail {
+            ProviderThumbnail {
                 src: Some("https://cdn.agentclientprotocol.com/registry/v1/latest/gemini.svg".into()),
                 seed: "gemini".to_string(),
                 background: String::new(),
@@ -373,7 +373,7 @@ mod tests {
         );
 
         let unlisted_html = dioxus_ssr::render_element(rsx! {
-            AgentThumbnail {
+            ProviderThumbnail {
                 src: Some("https://cdn.agentclientprotocol.com/registry/v1/latest/unlisted-agent.svg".into()),
                 seed: "unlisted-agent".to_string(),
                 background: String::new(),
@@ -389,9 +389,9 @@ mod tests {
     }
 
     #[test]
-    fn agent_thumbnail_does_not_add_a_surface_behind_logos() {
+    fn provider_thumbnail_does_not_add_a_surface_behind_logos() {
         assert_eq!(
-            AgentThumbnailBackground {
+            ProviderThumbnailBackground {
                 fallback: "",
                 seed: "hey",
                 has_src: true,
@@ -400,7 +400,7 @@ mod tests {
             "transparent"
         );
         assert_eq!(
-            AgentThumbnailBackground {
+            ProviderThumbnailBackground {
                 fallback: "#123456",
                 seed: "hey",
                 has_src: true,

@@ -9,7 +9,7 @@ use vmux_api::team::{
     TeamProfileKeepLocalRequest, TeamProfileSwitchRequest, TeamProfileSyncRequest,
     TeamProfileUpdateRequest, TeamProfileUseRemoteRequest, TeamProfilesRetryRequest, TeamUiState,
 };
-use vmux_ui::components::avatar::{AgentThumbnail, Avatar};
+use vmux_ui::components::avatar::{Avatar, ProviderThumbnail};
 use vmux_ui::components::badge::Badge;
 use vmux_ui::components::dropdown::{DropdownAlign, DropdownOption, DropdownSelector};
 use vmux_ui::components::input::{Input, InputSize};
@@ -461,7 +461,7 @@ fn AgentAvatar(member: TeamMemberRow) -> Element {
 
     rsx! {
         div { class: "relative shrink-0",
-            AgentThumbnail {
+            ProviderThumbnail {
                 src,
                 seed: member.name.clone(),
                 background: member.color.clone(),

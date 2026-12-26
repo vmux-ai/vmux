@@ -1,7 +1,7 @@
 use dioxus::prelude::*;
 
 #[component]
-pub(super) fn AcpIcon(class: String) -> Element {
+pub(super) fn ProtocolIcon(class: String) -> Element {
     rsx! {
         svg {
             class: "{class}",

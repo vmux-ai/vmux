@@ -608,7 +608,7 @@ mod tests {
 
         for expected in [
             "Avatar",
-            "AgentThumbnail",
+            "ProviderThumbnail",
             "Identicon",
             "IdentityOrb",
             "Mistral Vibe",
