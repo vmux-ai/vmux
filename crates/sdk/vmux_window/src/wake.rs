@@ -2,9 +2,9 @@ use std::time::Duration;
 
 #[cfg(feature = "winit")]
 use bevy_app::{App, Plugin, Update};
-use bevy_ecs::prelude::Resource;
+use bevy_ecs::prelude::Component;
 #[cfg(feature = "winit")]
-use bevy_ecs::prelude::{DetectChanges, Query, Res, ResMut};
+use bevy_ecs::prelude::{DetectChanges, Entity, Name, Query, Ref, ResMut, Single, With};
 #[cfg(feature = "winit")]
 use bevy_window::Window;
 #[cfg(feature = "winit")]
@@ -18,21 +18,43 @@ pub struct ReactiveWakePlugin;
 impl Plugin for ReactiveWakePlugin {
     fn build(&self, app: &mut App) {
         let initial = app
-            .world()
-            .get_resource::<ReactiveWakePolicy>()
+            .world_mut()
+            .query::<&ReactiveWakePolicy>()
+            .iter(app.world())
+            .next()
             .copied()
             .unwrap_or_default();
-        app.init_resource::<ReactiveWakePolicy>()
-            .init_resource::<ReactivePowerState>()
-            .insert_resource(WinitSettings::from(ReactiveWakeRequest {
-                policy: initial,
-                mode: ReactiveWakeMode::FOREGROUND,
-            }))
-            .add_systems(Update, sync_power_mode);
+        if app
+            .world_mut()
+            .query_filtered::<Entity, With<ReactiveWakePolicy>>()
+            .iter(app.world())
+            .next()
+            .is_none()
+        {
+            app.world_mut()
+                .spawn((Name::new("Reactive wake policy"), initial));
+        }
+        if app
+            .world_mut()
+            .query_filtered::<Entity, With<ReactivePowerState>>()
+            .iter(app.world())
+            .next()
+            .is_none()
+        {
+            app.world_mut().spawn((
+                Name::new("Reactive power state"),
+                ReactivePowerState::default(),
+            ));
+        }
+        app.insert_resource(WinitSettings::from(ReactiveWakeRequest {
+            policy: initial,
+            mode: ReactiveWakeMode::FOREGROUND,
+        }))
+        .add_systems(Update, sync_power_mode);
     }
 }
 
-#[derive(Resource, Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Component, Clone, Copy, Debug, PartialEq, Eq)]
 pub struct ReactiveWakePolicy {
     pub focused_frame_interval: Duration,
     pub unfocused_frame_interval: Duration,
@@ -116,15 +138,15 @@ impl From<ReactiveWakeRequest> for WinitSettings {
 }
 
 #[cfg(feature = "winit")]
-#[derive(Resource, Default)]
+#[derive(Component, Default)]
 struct ReactivePowerState {
     mode: Option<ReactiveWakeMode>,
 }
 
 #[cfg(feature = "winit")]
 fn sync_power_mode(
-    policy: Res<ReactiveWakePolicy>,
-    mut state: ResMut<ReactivePowerState>,
+    policy: Single<Ref<ReactiveWakePolicy>>,
+    mut state: Single<&mut ReactivePowerState>,
     mut settings: ResMut<WinitSettings>,
     windows: Query<&Window>,
 ) {
@@ -138,7 +160,7 @@ fn sync_power_mode(
     }
     state.mode = Some(mode);
     let next = WinitSettings::from(ReactiveWakeRequest {
-        policy: *policy,
+        policy: **policy,
         mode,
     });
     if settings.focused_mode != next.focused_mode || settings.unfocused_mode != next.unfocused_mode
@@ -236,7 +258,11 @@ mod tests {
         let mut app = App::new();
         app.add_plugins(ReactiveWakePlugin);
 
-        let policy = *app.world().resource::<ReactiveWakePolicy>();
+        let policy = *app
+            .world_mut()
+            .query::<&ReactiveWakePolicy>()
+            .single(app.world())
+            .expect("single ReactiveWakePolicy");
         let initial = app.world().resource::<WinitSettings>();
         assert_eq!(
             initial.focused_mode,

@@ -142,7 +142,13 @@ fn safe_area_insets_update_from_native_envelope_and_direct_message() {
 
     app.update();
 
-    assert_eq!(*app.world().resource::<SafeAreaInsets>(), notch);
+    assert_eq!(
+        *app.world_mut()
+            .query::<&SafeAreaInsets>()
+            .single(app.world())
+            .expect("single SafeAreaInsets"),
+        notch
+    );
     assert_eq!(app.world().resource::<ObservedSafeAreas>().0.len(), 1);
     assert_eq!(
         app.world().resource::<ObservedSafeAreas>().0[0].insets,
@@ -160,7 +166,13 @@ fn safe_area_insets_update_from_native_envelope_and_direct_message() {
 
     app.update();
 
-    assert_eq!(*app.world().resource::<SafeAreaInsets>(), landscape);
+    assert_eq!(
+        *app.world_mut()
+            .query::<&SafeAreaInsets>()
+            .single(app.world())
+            .expect("single SafeAreaInsets"),
+        landscape
+    );
     assert_eq!(app.world().resource::<ObservedSafeAreas>().0.len(), 2);
 }
 
@@ -230,7 +242,11 @@ fn biometric_auth_delivers_to_both_message_reader_and_observer() {
 
     app.update();
 
-    let availability = app.world().resource::<BiometricAvailability>();
+    let availability = *app
+        .world_mut()
+        .query::<&BiometricAvailability>()
+        .single(app.world())
+        .expect("single BiometricAvailability");
     assert_eq!(availability.kind, BiometricKind::FaceId);
     assert!(availability.enrolled);
     assert!(availability.device_credential_available);
@@ -384,7 +400,12 @@ fn push_registration_token_and_message_delivery_work_end_to_end() {
 
     app.update();
 
-    let state = app.world().resource::<PushRegistrationState>();
+    let state = app
+        .world_mut()
+        .query::<&PushRegistrationState>()
+        .single(app.world())
+        .expect("single PushRegistrationState")
+        .clone();
     assert!(state.authorized);
     assert_eq!(state.token.as_deref(), Some("apns-token-987"));
     assert_eq!(

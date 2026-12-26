@@ -16,9 +16,7 @@ pub struct UpdatePlugin;
 
 impl Plugin for UpdatePlugin {
     fn build(&self, app: &mut App) {
-        app.init_resource::<UpdateConfig>()
-            .init_resource::<UpdateState>()
-            .add_message::<CheckUpdateRequest>()
+        app.add_message::<CheckUpdateRequest>()
             .add_message::<UpdateManifestReceived>()
             .add_message::<UpdateCheckFailed>()
             .add_message::<UpdateAvailable>()
@@ -31,6 +29,26 @@ impl Plugin for UpdatePlugin {
                 (UpdateSet::Request, UpdateSet::Evaluate, UpdateSet::Verify).chain(),
             )
             .add_plugins((check::CheckPlugin, verify::VerifyPlugin));
+        if app
+            .world_mut()
+            .query_filtered::<Entity, With<UpdateConfig>>()
+            .iter(app.world())
+            .next()
+            .is_none()
+        {
+            app.world_mut()
+                .spawn((Name::new("Update config"), UpdateConfig::default()));
+        }
+        if app
+            .world_mut()
+            .query_filtered::<Entity, With<UpdateState>>()
+            .iter(app.world())
+            .next()
+            .is_none()
+        {
+            app.world_mut()
+                .spawn((Name::new("Update state"), UpdateState::default()));
+        }
     }
 }
 

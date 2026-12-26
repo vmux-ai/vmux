@@ -1,6 +1,6 @@
 use std::sync::{Arc, Mutex};
 
-use bevy_ecs::prelude::Resource;
+use bevy_ecs::prelude::Component;
 use bevy_math::Vec2;
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -138,7 +138,7 @@ impl WindowedFrameMailbox {
     }
 }
 
-#[derive(Resource, Clone, Default)]
+#[derive(Component, Clone, Default)]
 pub struct WindowedPageFrames(pub WindowedFrameMailbox);
 
 #[cfg(test)]

@@ -30,8 +30,7 @@ pub(crate) struct PresentPlugin;
 
 impl Plugin for PresentPlugin {
     fn build(&self, app: &mut App) {
-        app.init_resource::<WindowedPageFrames>()
-            .add_message::<vmux_layout::presentation::NativeSelectionCommitted>()
+        app.add_message::<vmux_layout::presentation::NativeSelectionCommitted>()
             .add_plugins(crate::viewport::ViewportPlugin)
             .add_plugins((
                 crate::layout_placement::LayoutPlacementPlugin,
@@ -92,6 +91,18 @@ impl Plugin for PresentPlugin {
                     .chain()
                     .in_set(NativeSyncSet::WindowedFrames),
             );
+        if app
+            .world_mut()
+            .query_filtered::<Entity, With<WindowedPageFrames>>()
+            .iter(app.world())
+            .next()
+            .is_none()
+        {
+            app.world_mut().spawn((
+                Name::new("Windowed page frames"),
+                WindowedPageFrames::default(),
+            ));
+        }
     }
 }
 
@@ -157,7 +168,7 @@ struct VisibleWindowedFrameApplier<'w, 's> {
     commands: Commands<'w, 's>,
     settings: Query<'w, 's, &'static LayoutSettings>,
     clear_color: Res<'w, vmux_layout::window::WindowBackground>,
-    frames: Option<Res<'w, WindowedPageFrames>>,
+    frames: Query<'w, 's, &'static WindowedPageFrames>,
 }
 
 impl VisibleWindowedFrameApplier<'_, '_> {
@@ -391,7 +402,7 @@ fn sync_windowed_frames(
             &item, shown, was_raised, false,
         )));
     }
-    if let Some(frames) = applier.frames.as_deref() {
+    if let Some(frames) = applier.frames.iter().next() {
         frames.0.set_frames(visible_frames);
     }
 }

@@ -3,7 +3,7 @@ use std::collections::HashSet;
 use bevy_app::{App, AppExit, Plugin, Startup, Update};
 use bevy_ecs::prelude::{
     ChildOf, Commands, Component, Entity, IntoScheduleConfigs, Message, MessageReader,
-    MessageWriter, Query, Res, ResMut, Resource, With,
+    MessageWriter, Name, Query, Single, With,
 };
 use bevy_ecs::schedule::ApplyDeferred;
 use bevy_window::{
@@ -82,7 +82,7 @@ pub mod tray;
 pub mod update;
 mod wake;
 
-#[derive(Resource, Clone)]
+#[derive(Component, Clone)]
 pub struct DesktopConfig {
     pub title: String,
     pub width: u32,
@@ -275,9 +275,7 @@ impl Plugin for DesktopPlugin {
         } else {
             PageHostPlugin::default()
         };
-        app.insert_resource(self.config.clone())
-            .init_resource::<ClosedWindowsThisFrame>()
-            .add_plugins((page_host, DisplayRelocationPlugin))
+        app.add_plugins((page_host, DisplayRelocationPlugin))
             .add_message::<OpenWindowRequest>()
             .add_message::<CloseWindowRequest>()
             .add_message::<HideAllWindowsRequest>()
@@ -287,6 +285,31 @@ impl Plugin for DesktopPlugin {
                 Update,
                 (open, close, ApplyDeferred, check_exit, hide_all, show_all).chain(),
             );
+        let existing_config = app
+            .world_mut()
+            .query_filtered::<Entity, With<DesktopConfig>>()
+            .iter(app.world())
+            .next();
+        if let Some(entity) = existing_config {
+            if let Some(mut config) = app.world_mut().get_mut::<DesktopConfig>(entity) {
+                *config = self.config.clone();
+            }
+        } else {
+            app.world_mut()
+                .spawn((Name::new("Desktop config"), self.config.clone()));
+        }
+        if app
+            .world_mut()
+            .query_filtered::<Entity, With<ClosedWindowsThisFrame>>()
+            .iter(app.world())
+            .next()
+            .is_none()
+        {
+            app.world_mut().spawn((
+                Name::new("Closed windows this frame"),
+                ClosedWindowsThisFrame::default(),
+            ));
+        }
         if let Some(page) = self.config.startup_page {
             page.register_contract(app);
         }
@@ -341,7 +364,7 @@ pub struct HideAllWindowsRequest;
 pub struct ShowAllWindowsRequest;
 
 fn attach_startup_page(
-    config: Res<DesktopConfig>,
+    config: Single<&DesktopConfig>,
     primary: Query<Entity, With<PrimaryWindow>>,
     mut commands: Commands,
 ) {
@@ -371,16 +394,17 @@ fn attach_startup_page(
     });
 }
 
-#[derive(Resource, Default)]
+#[derive(Component, Default)]
 struct ClosedWindowsThisFrame(bool);
 
 fn open(
     mut requests: MessageReader<OpenWindowRequest>,
-    config: Res<DesktopConfig>,
+    config: Single<&DesktopConfig>,
     mut commands: Commands,
 ) {
+    let config = *config;
     for request in requests.read() {
-        let mut window = Window::from(WindowSpec(&config));
+        let mut window = Window::from(WindowSpec(config));
         window.title.clone_from(&request.title);
         window.position = WindowPosition::Automatic;
         if request.width.is_some() || request.height.is_some() {
@@ -414,7 +438,7 @@ fn open(
 fn close(
     mut requests: MessageReader<CloseWindowRequest>,
     windows: Query<Entity, With<Window>>,
-    mut closed_this_frame: ResMut<ClosedWindowsThisFrame>,
+    mut closed_this_frame: Single<&mut ClosedWindowsThisFrame>,
     mut commands: Commands,
 ) {
     let mut targets = HashSet::new();
@@ -429,9 +453,9 @@ fn close(
 }
 
 fn check_exit(
-    mut closed_this_frame: ResMut<ClosedWindowsThisFrame>,
+    mut closed_this_frame: Single<&mut ClosedWindowsThisFrame>,
     windows: Query<Entity, With<Window>>,
-    config: Res<DesktopConfig>,
+    config: Single<&DesktopConfig>,
     mut shutdown: MessageWriter<ShutdownRequest>,
 ) {
     if !closed_this_frame.0 {

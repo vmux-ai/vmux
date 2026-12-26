@@ -52,53 +52,56 @@ where
     }
 
     fn configure(&self, app: &mut App) {
-        if app.world().contains_resource::<MutationDefaults<M>>() {
+        let mut existing = app.world_mut().query::<&MutationDefaults<M>>();
+        if existing.iter(app.world()).next().is_some() {
             return;
         }
-        let run = self.run;
-        app.insert_resource(MutationDefaults::<M> {
-            lane: self.lane,
+        let (run, lane) = (self.run, self.lane);
+        let defaults = MutationDefaults::<M> {
+            lane,
             marker: PhantomData,
-        })
-        .add_plugins(BlockingTaskPlugin::<MutationTaskOutcome<M, O, E>>::default())
-        .add_message::<MutationRequest<M, I, R>>()
-        .add_message::<MutationCompleted<M, O>>()
-        .add_message::<MutationFailed<M, R, E>>()
-        .add_systems(Update, dispatch::<M, I, O, R, E>.in_set(QuerySet::Dispatch))
-        .add_systems(
-            Update,
-            (move |pending: Query<
-                (Entity, &PendingMutationRun<M, I>, &OperationState),
-                (
-                    With<Operation>,
-                    Without<BlockingTaskRunning<MutationTaskOutcome<M, O, E>>>,
-                ),
-            >,
-                   mut submit: BlockingSubmit,
-                   mut commands: Commands| {
-                for (entity, request, state) in &pending {
-                    if !matches!(state, OperationState::Pending | OperationState::Running) {
-                        continue;
-                    }
-                    let input = request.input.clone();
-                    if submit.spawn(
-                        entity,
-                        request.lane,
-                        move || MutationTaskOutcome::<M, O, E> {
+        };
+        app.world_mut()
+            .spawn((Name::new("Mutation defaults"), defaults));
+        app.add_plugins(BlockingTaskPlugin::<MutationTaskOutcome<M, O, E>>::default())
+            .add_message::<MutationRequest<M, I, R>>()
+            .add_message::<MutationCompleted<M, O>>()
+            .add_message::<MutationFailed<M, R, E>>()
+            .add_systems(Update, dispatch::<M, I, O, R, E>.in_set(QuerySet::Dispatch))
+            .add_systems(
+                Update,
+                (move |pending: Query<
+                    (Entity, &PendingMutationRun<M, I>, &OperationState),
+                    (
+                        With<Operation>,
+                        Without<BlockingTaskRunning<MutationTaskOutcome<M, O, E>>>,
+                    ),
+                >,
+                       mut submit: BlockingSubmit,
+                       mut commands: Commands| {
+                    for (entity, request, state) in &pending {
+                        if !matches!(state, OperationState::Pending | OperationState::Running) {
+                            continue;
+                        }
+                        let input = request.input.clone();
+                        if submit.spawn(entity, request.lane, move || MutationTaskOutcome::<
+                            M,
+                            O,
+                            E,
+                        > {
                             result: run(input),
                             marker: PhantomData,
-                        },
-                    ) {
-                        commands
-                            .entity(entity)
-                            .try_remove::<PendingMutationRun<M, I>>()
-                            .try_insert(OperationState::Running);
+                        }) {
+                            commands
+                                .entity(entity)
+                                .try_remove::<PendingMutationRun<M, I>>()
+                                .try_insert(OperationState::Running);
+                        }
                     }
-                }
-            })
-            .in_set(JobSet::Submit),
-        )
-        .add_systems(Update, collect::<M, I, O, R, E>.in_set(QuerySet::Collect));
+                })
+                .in_set(JobSet::Submit),
+            )
+            .add_systems(Update, collect::<M, I, O, R, E>.in_set(QuerySet::Collect));
         if let Some(extract_tags) = self.invalidate_tags {
             app.add_systems(
                 Update,
@@ -139,7 +142,7 @@ where
     }
 }
 
-#[derive(Resource)]
+#[derive(Component)]
 struct MutationDefaults<M: Send + Sync + 'static> {
     lane: Lane,
     marker: PhantomData<fn() -> M>,
@@ -317,7 +320,7 @@ struct MutationOutcomeWriters<
 
 fn dispatch<M, I, O, R, E>(
     mut requests: MessageReader<MutationRequest<M, I, R>>,
-    defaults: Res<MutationDefaults<M>>,
+    defaults: Single<&MutationDefaults<M>>,
     mut commands: Commands,
 ) where
     M: Send + Sync + 'static,

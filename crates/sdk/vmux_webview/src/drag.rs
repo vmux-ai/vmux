@@ -1,7 +1,7 @@
-use bevy_ecs::prelude::{Entity, Resource};
+use bevy_ecs::prelude::{Component, Entity};
 use bevy_math::Vec2;
 
-#[derive(Resource, Clone, Default)]
+#[derive(Component, Clone, Default)]
 pub struct PublishedWindowDragRegions {
     pub allowed: Vec<(Entity, WindowDragRegion)>,
     pub blocked: Vec<(Entity, WindowDragRegion)>,

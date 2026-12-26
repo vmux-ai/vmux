@@ -146,7 +146,11 @@ fn desktop_sdk_host_installs_all_wave_a_plugins_and_processes_round_trips() {
     let mut app = build_dogfood_app();
     let temp = vmux_test::TestTempDir::new("vmux-desktop-dogfood").expect("tempdir");
     let state_path = temp.path().join("window-state.json");
-    app.world_mut().resource_mut::<WindowStateStore>().path = state_path.clone();
+    app.world_mut()
+        .query::<&mut WindowStateStore>()
+        .single_mut(app.world_mut())
+        .expect("single WindowStateStore")
+        .path = state_path.clone();
 
     app.update();
 
@@ -288,7 +292,9 @@ fn desktop_sdk_host_installs_all_wave_a_plugins_and_processes_round_trips() {
     assert!(state_path.is_file());
 
     app.world_mut()
-        .resource_mut::<WindowStateStore>()
+        .query::<&mut WindowStateStore>()
+        .single_mut(app.world_mut())
+        .expect("single WindowStateStore")
         .entries
         .clear();
     app.world_mut().write_message(LoadWindowStatesRequest);
@@ -304,8 +310,10 @@ fn desktop_sdk_host_installs_all_wave_a_plugins_and_processes_round_trips() {
         },
     );
     assert!(
-        app.world()
-            .resource::<WindowStateStore>()
+        app.world_mut()
+            .query::<&WindowStateStore>()
+            .single(app.world())
+            .expect("single WindowStateStore")
             .entries
             .contains_key("main")
     );
@@ -715,7 +723,11 @@ fn desktop_sdk_host_installs_all_wave_b_plugins_and_processes_round_trips() {
     );
 
     {
-        let mut autostart = app.world_mut().resource_mut::<AutostartConfig>();
+        let mut autostart = app
+            .world_mut()
+            .query::<&mut AutostartConfig>()
+            .single_mut(app.world_mut())
+            .expect("single AutostartConfig");
         assert_eq!(autostart.app_id, DESKTOP_APP_ID);
         assert!(!autostart.display_name.is_empty());
         autostart.executable = PathBuf::from("/Applications/Vmux.app/Contents/MacOS/vmux_desktop");
@@ -723,7 +735,11 @@ fn desktop_sdk_host_installs_all_wave_b_plugins_and_processes_round_trips() {
     app.world_mut().write_message(EnableAutostartRequest);
     app.update();
     assert_eq!(
-        app.world().resource::<AutostartStatus>().state,
+        app.world_mut()
+            .query::<&AutostartStatus>()
+            .single(app.world())
+            .expect("single AutostartStatus")
+            .state,
         AutostartState::Enabled
     );
     assert!(
@@ -735,18 +751,30 @@ fn desktop_sdk_host_installs_all_wave_b_plugins_and_processes_round_trips() {
     app.world_mut().write_message(QueryAutostartRequest);
     app.update();
     assert_eq!(
-        app.world().resource::<AutostartStatus>().state,
+        app.world_mut()
+            .query::<&AutostartStatus>()
+            .single(app.world())
+            .expect("single AutostartStatus")
+            .state,
         AutostartState::Enabled
     );
     app.world_mut().write_message(DisableAutostartRequest);
     app.update();
     assert_eq!(
-        app.world().resource::<AutostartStatus>().state,
+        app.world_mut()
+            .query::<&AutostartStatus>()
+            .single(app.world())
+            .expect("single AutostartStatus")
+            .state,
         AutostartState::Disabled
     );
 
     {
-        let mut update = app.world_mut().resource_mut::<UpdateConfig>();
+        let mut update = app
+            .world_mut()
+            .query::<&mut UpdateConfig>()
+            .single_mut(app.world_mut())
+            .expect("single UpdateConfig");
         assert_eq!(update.current_version, env!("CARGO_PKG_VERSION"));
         update.current_version = "0.0.35".to_string();
         update.channel = UpdateChannel::Stable;
@@ -760,7 +788,11 @@ fn desktop_sdk_host_installs_all_wave_b_plugins_and_processes_round_trips() {
     app.world_mut().write_message(CheckUpdateRequest);
     app.update();
     assert_eq!(
-        app.world().resource::<UpdateState>().phase,
+        app.world_mut()
+            .query::<&UpdateState>()
+            .single(app.world())
+            .expect("single UpdateState")
+            .phase,
         UpdatePhase::Checking
     );
     let mut artifacts = BTreeMap::new();
@@ -784,7 +816,11 @@ fn desktop_sdk_host_installs_all_wave_b_plugins_and_processes_round_trips() {
     });
     app.update();
     assert_eq!(
-        app.world().resource::<UpdateState>().phase,
+        app.world_mut()
+            .query::<&UpdateState>()
+            .single(app.world())
+            .expect("single UpdateState")
+            .phase,
         UpdatePhase::Available
     );
     assert!(
@@ -800,7 +836,11 @@ fn desktop_sdk_host_installs_all_wave_b_plugins_and_processes_round_trips() {
     });
     app.update();
     assert_eq!(
-        app.world().resource::<UpdateState>().phase,
+        app.world_mut()
+            .query::<&UpdateState>()
+            .single(app.world())
+            .expect("single UpdateState")
+            .phase,
         UpdatePhase::Verified
     );
     assert!(

@@ -71,10 +71,18 @@ fn on_verified(trigger: On<UpdateArtifactVerified>, mut out: ResMut<RecordedOutp
     out.observed_verified.push(trigger.event().clone());
 }
 
+fn update_state(app: &mut App) -> UpdateState {
+    app.world_mut()
+        .query::<&UpdateState>()
+        .single(app.world())
+        .expect("single UpdateState")
+        .clone()
+}
+
 fn test_app(config: UpdateConfig) -> App {
     let mut app = App::new();
+    app.world_mut().spawn((Name::new("Update config"), config));
     app.add_plugins(UpdatePlugin)
-        .insert_resource(config)
         .init_resource::<RecordedOutputs>()
         .add_observer(on_available)
         .add_observer(on_verified)
@@ -146,7 +154,7 @@ fn check_request_transitions_to_checking_and_rejects_insecure_endpoint() {
     app.world_mut().write_message(CheckUpdateRequest);
     app.update();
 
-    let state = app.world().resource::<UpdateState>();
+    let state = update_state(&mut app);
     assert_eq!(state.phase, UpdatePhase::Checking);
     assert_eq!(state.last_error, None);
     assert!(
@@ -162,7 +170,7 @@ fn check_request_transitions_to_checking_and_rejects_insecure_endpoint() {
     insecure_app.world_mut().write_message(CheckUpdateRequest);
     insecure_app.update();
 
-    let state = insecure_app.world().resource::<UpdateState>();
+    let state = update_state(&mut insecure_app);
     assert_eq!(state.phase, UpdatePhase::Failed);
     assert!(
         state
@@ -199,7 +207,7 @@ fn newer_semver_emits_available_message_and_observer_event() {
         .write_message(UpdateManifestReceived { manifest: decoded });
     app.update();
 
-    let state = app.world().resource::<UpdateState>();
+    let state = update_state(&mut app);
     assert_eq!(state.phase, UpdatePhase::Available);
     assert_eq!(state.total_bytes, 4);
     assert_eq!(state.last_error, None);
@@ -231,7 +239,7 @@ fn equal_and_older_semver_emit_up_to_date_and_reject_downgrades() {
             .write_message(UpdateManifestReceived { manifest });
         app.update();
 
-        let state = app.world().resource::<UpdateState>();
+        let state = update_state(&mut app);
         assert_eq!(state.phase, UpdatePhase::UpToDate, "candidate={candidate}");
         assert_eq!(state.available, None, "candidate={candidate}");
         let out = app.world().resource::<RecordedOutputs>();
@@ -259,10 +267,7 @@ fn malformed_versions_missing_target_and_non_https_urls_emit_check_failed() {
         ),
     });
     app.update();
-    assert_eq!(
-        app.world().resource::<UpdateState>().phase,
-        UpdatePhase::Failed
-    );
+    assert_eq!(update_state(&mut app).phase, UpdatePhase::Failed);
     assert_eq!(
         app.world().resource::<RecordedOutputs>().check_failed.len(),
         1
@@ -278,10 +283,7 @@ fn malformed_versions_missing_target_and_non_https_urls_emit_check_failed() {
         ),
     });
     app.update();
-    assert_eq!(
-        app.world().resource::<UpdateState>().phase,
-        UpdatePhase::Failed
-    );
+    assert_eq!(update_state(&mut app).phase, UpdatePhase::Failed);
     assert_eq!(
         app.world().resource::<RecordedOutputs>().check_failed.len(),
         1
@@ -297,7 +299,7 @@ fn malformed_versions_missing_target_and_non_https_urls_emit_check_failed() {
         ),
     });
     app.update();
-    let state = app.world().resource::<UpdateState>();
+    let state = update_state(&mut app);
     assert_eq!(state.phase, UpdatePhase::Failed);
     assert!(
         state
@@ -328,7 +330,7 @@ fn malformed_versions_missing_target_and_non_https_urls_emit_check_failed() {
         });
         app.update();
         assert_eq!(
-            app.world().resource::<UpdateState>().phase,
+            update_state(&mut app).phase,
             UpdatePhase::Failed,
             "url={bad_url}"
         );
@@ -365,7 +367,7 @@ fn channel_filtering_blocks_mismatched_channels_and_accepts_matching_custom_chan
         });
         app.update();
         assert_eq!(
-            app.world().resource::<UpdateState>().phase,
+            update_state(&mut app).phase,
             UpdatePhase::UpToDate,
             "channel={mismatched:?}"
         );
@@ -393,10 +395,7 @@ fn channel_filtering_blocks_mismatched_channels_and_accepts_matching_custom_chan
         ),
     });
     app.update();
-    assert_eq!(
-        app.world().resource::<UpdateState>().phase,
-        UpdatePhase::Available
-    );
+    assert_eq!(update_state(&mut app).phase, UpdatePhase::Available);
     assert_eq!(
         app.world().resource::<RecordedOutputs>().available[0].version,
         "2.0.0-nightly.1"
@@ -426,7 +425,7 @@ fn valid_sha256_and_minisign_signature_emit_verified_for_single_and_multiline_ke
         });
         app.update();
 
-        let state = app.world().resource::<UpdateState>();
+        let state = update_state(&mut app);
         assert_eq!(state.phase, UpdatePhase::Verified);
         assert_eq!(state.last_error, None);
 
@@ -502,7 +501,7 @@ fn tampered_payload_bad_sha256_and_bad_or_legacy_signature_emit_verification_fai
         });
         app.update();
 
-        let state = app.world().resource::<UpdateState>();
+        let state = update_state(&mut app);
         assert_eq!(state.phase, UpdatePhase::Failed, "case={label}");
         assert!(state.last_error.is_some(), "case={label}");
 
@@ -525,7 +524,7 @@ fn verification_requires_selected_update_and_rejects_artifact_substitution() {
         });
     no_selection_app.update();
 
-    let state = no_selection_app.world().resource::<UpdateState>();
+    let state = update_state(&mut no_selection_app);
     assert_eq!(state.phase, UpdatePhase::Failed);
     assert!(
         state
@@ -562,7 +561,7 @@ fn verification_requires_selected_update_and_rejects_artifact_substitution() {
         });
     substituted_app.update();
 
-    let state = substituted_app.world().resource::<UpdateState>();
+    let state = update_state(&mut substituted_app);
     assert_eq!(state.phase, UpdatePhase::Failed);
     assert!(
         state
@@ -597,7 +596,7 @@ fn verification_requires_selected_update_and_rejects_artifact_substitution() {
         });
     matching_app.update();
 
-    let state = matching_app.world().resource::<UpdateState>();
+    let state = update_state(&mut matching_app);
     assert_eq!(state.phase, UpdatePhase::Verified);
     assert_eq!(state.last_error, None);
     let out = matching_app.world().resource::<RecordedOutputs>();

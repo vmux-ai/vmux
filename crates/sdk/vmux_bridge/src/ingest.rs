@@ -191,10 +191,10 @@ fn completion_events(
 fn apply_safe_area(
     mut commands: Commands,
     mut updates: MessageReader<SafeAreaInsetsUpdated>,
-    mut insets: ResMut<SafeAreaInsets>,
+    mut insets: Single<&mut SafeAreaInsets>,
 ) {
     for update in updates.read() {
-        *insets = update.insets;
+        **insets = update.insets;
         commands.trigger(*update);
     }
 }
@@ -202,10 +202,10 @@ fn apply_safe_area(
 fn apply_biometric_availability(
     mut commands: Commands,
     mut updates: MessageReader<BiometricAvailabilityUpdated>,
-    mut availability: ResMut<BiometricAvailability>,
+    mut availability: Single<&mut BiometricAvailability>,
 ) {
     for update in updates.read() {
-        *availability = update.availability;
+        **availability = update.availability;
         commands.trigger(*update);
     }
 }
@@ -214,7 +214,7 @@ fn apply_push_events(
     mut commands: Commands,
     mut tokens: MessageReader<PushTokenReceived>,
     mut messages: MessageReader<PushMessageReceived>,
-    mut state: ResMut<PushRegistrationState>,
+    mut state: Single<&mut PushRegistrationState>,
 ) {
     for token in tokens.read() {
         state.token = Some(token.token.clone());

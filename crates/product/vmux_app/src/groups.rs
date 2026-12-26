@@ -57,11 +57,14 @@ mod tests {
         assert!(app.is_plugin_added::<vmux_ecs::PrimitivesPlugin>());
         assert!(app.is_plugin_added::<vmux_flex::FlexPlugin>());
         assert!(app.is_plugin_added::<DesktopPlugin>());
-        assert_eq!(
-            app.world().resource::<DesktopConfig>().title,
-            "Bootstrap Test"
-        );
-        assert!(app.world().resource::<DesktopConfig>().headless);
+        let config = app
+            .world_mut()
+            .query::<&DesktopConfig>()
+            .single(app.world())
+            .expect("single DesktopConfig")
+            .clone();
+        assert_eq!(config.title, "Bootstrap Test");
+        assert!(config.headless);
 
         let mut no_window = App::new();
         no_window.add_plugins(DefaultPlugins.build().disable::<DesktopPlugin>());

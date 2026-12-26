@@ -17,6 +17,22 @@ use vmux_window::persistence::{
     WindowStatesSaved,
 };
 
+fn window_state_store(app: &mut App) -> WindowStateStore {
+    app.world_mut()
+        .query::<&WindowStateStore>()
+        .single(app.world())
+        .expect("single WindowStateStore")
+        .clone()
+}
+
+fn set_window_state_path(app: &mut App, path: PathBuf) {
+    app.world_mut()
+        .query::<&mut WindowStateStore>()
+        .single_mut(app.world_mut())
+        .expect("single WindowStateStore")
+        .path = path;
+}
+
 fn wait_for<M: bevy_ecs::message::Message>(app: &mut App) -> Vec<M> {
     TestDriver(app)
         .drive_until(Duration::from_secs(5), |world| {
@@ -131,13 +147,8 @@ fn record_geometry_clamps_undersized_rejects_zero_and_syncs_keyed_window() {
         },
     });
     app.update();
-    assert!(!app.world().resource::<WindowStateStore>().dirty);
-    assert!(
-        app.world()
-            .resource::<WindowStateStore>()
-            .entries
-            .is_empty()
-    );
+    assert!(!window_state_store(&mut app).dirty);
+    assert!(window_state_store(&mut app).entries.is_empty());
     assert!(app.world().get::<PersistedWindowGeometry>(window).is_none());
 
     app.world_mut().write_message(RecordWindowGeometryRequest {
@@ -163,7 +174,7 @@ fn record_geometry_clamps_undersized_rejects_zero_and_syncs_keyed_window() {
         fullscreen: false,
         display_id: Some("built-in".to_string()),
     };
-    let store = app.world().resource::<WindowStateStore>();
+    let store = window_state_store(&mut app);
     assert!(store.dirty);
     assert_eq!(store.entries.get("main"), Some(&expected));
     assert_eq!(
@@ -198,10 +209,7 @@ fn save_and_reload_round_trip_across_fresh_app() {
 
     let mut writer_app = App::new();
     writer_app.add_plugins(WindowStatePlugin);
-    writer_app
-        .world_mut()
-        .resource_mut::<WindowStateStore>()
-        .path = state_path.clone();
+    set_window_state_path(&mut writer_app, state_path.clone());
     writer_app
         .world_mut()
         .write_message(RecordWindowGeometryRequest {
@@ -222,7 +230,7 @@ fn save_and_reload_round_trip_across_fresh_app() {
         wait_for::<WindowStatesSaved>(&mut writer_app),
         vec![WindowStatesSaved { count: 2 }]
     );
-    assert!(!writer_app.world().resource::<WindowStateStore>().dirty);
+    assert!(!window_state_store(&mut writer_app).dirty);
     assert!(
         TestDriver(&mut writer_app)
             .drain_messages::<WindowStateIoFailed>()
@@ -231,10 +239,7 @@ fn save_and_reload_round_trip_across_fresh_app() {
 
     let mut reader_app = App::new();
     reader_app.add_plugins(WindowStatePlugin);
-    reader_app
-        .world_mut()
-        .resource_mut::<WindowStateStore>()
-        .path = state_path;
+    set_window_state_path(&mut reader_app, state_path);
     let main_window = reader_app
         .world_mut()
         .spawn(WindowPersistenceKey("main".to_string()))
@@ -247,7 +252,7 @@ fn save_and_reload_round_trip_across_fresh_app() {
         wait_for::<WindowStatesLoaded>(&mut reader_app),
         vec![WindowStatesLoaded { count: 2 }]
     );
-    let store = reader_app.world().resource::<WindowStateStore>();
+    let store = window_state_store(&mut reader_app);
     assert!(!store.dirty);
     assert_eq!(store.entries.get("main"), Some(&main_geometry));
     assert_eq!(store.entries.get("inspector"), Some(&inspector_geometry));
@@ -266,7 +271,7 @@ fn load_handles_missing_corrupt_json_and_zero_sized_entries() {
 
     let mut app = App::new();
     app.add_plugins(WindowStatePlugin);
-    app.world_mut().resource_mut::<WindowStateStore>().path = missing_path;
+    set_window_state_path(&mut app, missing_path);
     app.world_mut().write_message(LoadWindowStatesRequest);
 
     assert_eq!(
@@ -280,7 +285,7 @@ fn load_handles_missing_corrupt_json_and_zero_sized_entries() {
     );
 
     let corrupt_path = dir.write_file("corrupt.json", "{ invalid json").unwrap();
-    app.world_mut().resource_mut::<WindowStateStore>().path = corrupt_path;
+    set_window_state_path(&mut app, corrupt_path);
     app.world_mut().write_message(LoadWindowStatesRequest);
 
     let failures = wait_for::<WindowStateIoFailed>(&mut app);
@@ -296,14 +301,14 @@ fn load_handles_missing_corrupt_json_and_zero_sized_entries() {
         }"#,
         )
         .unwrap();
-    app.world_mut().resource_mut::<WindowStateStore>().path = mixed_path;
+    set_window_state_path(&mut app, mixed_path);
     app.world_mut().write_message(LoadWindowStatesRequest);
 
     assert_eq!(
         wait_for::<WindowStatesLoaded>(&mut app),
         vec![WindowStatesLoaded { count: 1 }]
     );
-    let store = app.world().resource::<WindowStateStore>();
+    let store = window_state_store(&mut app);
     assert!(!store.entries.contains_key("corrupt"));
     assert_eq!(
         store.entries.get("valid"),

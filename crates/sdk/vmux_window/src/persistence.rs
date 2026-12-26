@@ -4,8 +4,8 @@ use std::path::PathBuf;
 
 use bevy_app::{App, Plugin, Update};
 use bevy_ecs::prelude::{
-    Commands, Component, Entity, IntoScheduleConfigs, Message, MessageReader, MessageWriter, Query,
-    Res, ResMut, Resource,
+    Commands, Component, Entity, IntoScheduleConfigs, Message, MessageReader, MessageWriter, Name,
+    Query, Res, ResMut, Resource, Single, With,
 };
 use serde::{Deserialize, Serialize};
 use vmux_ecs::store::{
@@ -37,7 +37,6 @@ impl Plugin for WindowStatePlugin {
                 auto_save_on_change: false,
                 ..Default::default()
             })
-            .init_resource::<WindowStateStore>()
             .add_message::<RecordWindowGeometryRequest>()
             .add_message::<SaveWindowStatesRequest>()
             .add_message::<LoadWindowStatesRequest>()
@@ -64,6 +63,16 @@ impl Plugin for WindowStatePlugin {
                 Update,
                 (dispatch_load, dispatch_save).in_set(WindowStateSet::Dispatch),
             );
+        if app
+            .world_mut()
+            .query_filtered::<Entity, With<WindowStateStore>>()
+            .iter(app.world())
+            .next()
+            .is_none()
+        {
+            app.world_mut()
+                .spawn((Name::new("Window state store"), WindowStateStore::default()));
+        }
     }
 }
 
@@ -170,7 +179,7 @@ impl TryFrom<WindowGeometryClamp> for PersistedWindowGeometry {
     }
 }
 
-#[derive(Resource, Clone, Debug, PartialEq, Eq)]
+#[derive(Component, Clone, Debug, PartialEq, Eq)]
 pub struct WindowStateStore {
     pub path: PathBuf,
     pub entries: BTreeMap<String, PersistedWindowGeometry>,
@@ -223,7 +232,7 @@ pub struct WindowStateIoFailed {
 
 fn record(
     mut requests: MessageReader<RecordWindowGeometryRequest>,
-    mut store: ResMut<WindowStateStore>,
+    mut store: Single<&mut WindowStateStore>,
     work_areas: Query<&DisplayWorkArea>,
     keyed_windows: Query<(Entity, &WindowPersistenceKey)>,
     mut commands: Commands,
@@ -263,7 +272,7 @@ fn record(
 
 fn dispatch_save(
     mut requests: MessageReader<SaveWindowStatesRequest>,
-    store: Res<WindowStateStore>,
+    store: Single<&WindowStateStore>,
     mut config: ResMut<DocumentStoreConfig<WindowStateDocument>>,
     mut document: ResMut<WindowStateDocument>,
     mut flush: MessageWriter<DocumentFlushRequest<WindowStateDocument>>,
@@ -286,7 +295,7 @@ fn dispatch_save(
 fn finish_save(
     mut events: MessageReader<DocumentSaved<WindowStateDocument>>,
     document: Res<WindowStateDocument>,
-    mut store: ResMut<WindowStateStore>,
+    mut store: Single<&mut WindowStateStore>,
     mut saved: MessageWriter<WindowStatesSaved>,
     mut failed: MessageWriter<WindowStateIoFailed>,
 ) {
@@ -309,7 +318,7 @@ fn finish_save(
 
 fn dispatch_load(
     mut requests: MessageReader<LoadWindowStatesRequest>,
-    store: Res<WindowStateStore>,
+    store: Single<&WindowStateStore>,
     mut config: ResMut<DocumentStoreConfig<WindowStateDocument>>,
     mut reload: MessageWriter<DocumentReloadRequest<WindowStateDocument>>,
     mut failed: MessageWriter<WindowStateIoFailed>,
@@ -330,7 +339,7 @@ fn dispatch_load(
 fn finish_load(
     mut events: MessageReader<DocumentLoaded<WindowStateDocument>>,
     document: Res<WindowStateDocument>,
-    mut store: ResMut<WindowStateStore>,
+    mut store: Single<&mut WindowStateStore>,
     work_areas: Query<&DisplayWorkArea>,
     keyed_windows: Query<(Entity, &WindowPersistenceKey)>,
     mut loaded: MessageWriter<WindowStatesLoaded>,

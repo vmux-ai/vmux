@@ -1,4 +1,5 @@
 use bevy_app::{App, Plugin};
+use bevy_ecs::prelude::{Entity, Name, With};
 
 pub use automation::{
     PageAutomationSet, PageConsoleBuffer, PageConsoleEntry, PageConsoleRecorded,
@@ -33,8 +34,30 @@ pub struct WebviewPlugin;
 
 impl Plugin for WebviewPlugin {
     fn build(&self, app: &mut App) {
-        app.init_resource::<WindowedPageFrames>()
-            .init_resource::<PublishedWindowDragRegions>()
-            .add_plugins(WebviewAutomationPlugin);
+        app.add_plugins(WebviewAutomationPlugin);
+        if app
+            .world_mut()
+            .query_filtered::<Entity, With<WindowedPageFrames>>()
+            .iter(app.world())
+            .next()
+            .is_none()
+        {
+            app.world_mut().spawn((
+                Name::new("Windowed page frames"),
+                WindowedPageFrames::default(),
+            ));
+        }
+        if app
+            .world_mut()
+            .query_filtered::<Entity, With<PublishedWindowDragRegions>>()
+            .iter(app.world())
+            .next()
+            .is_none()
+        {
+            app.world_mut().spawn((
+                Name::new("Published window drag regions"),
+                PublishedWindowDragRegions::default(),
+            ));
+        }
     }
 }

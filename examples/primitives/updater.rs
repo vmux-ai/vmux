@@ -104,15 +104,23 @@ fn UpdaterView() -> Element {
     }
 }
 
-fn on_switch_channel(trigger: On<UiEvent<SwitchChannelEvent>>, mut policy: ResMut<UpdatePolicy>) {
-    policy.active_channel = trigger.event().channel.clone();
+fn on_switch_channel(
+    trigger: On<UiEvent<SwitchChannelEvent>>,
+    mut policy: Query<&mut UpdatePolicy>,
+) {
+    if let Ok(mut policy) = policy.single_mut() {
+        policy.active_channel = trigger.event().channel.clone();
+    }
 }
 
 fn on_trigger_check(
     _trigger: On<UiEvent<TriggerCheckEvent>>,
-    policy: Res<UpdatePolicy>,
+    policy: Query<&UpdatePolicy>,
     mut requests: MessageWriter<CheckUpdatesRequest>,
 ) {
+    let Ok(policy) = policy.single() else {
+        return;
+    };
     requests.write(CheckUpdatesRequest {
         force: true,
         channel: Some(policy.active_channel.clone()),
@@ -120,11 +128,14 @@ fn on_trigger_check(
 }
 
 fn publish_state(
-    policy: Res<UpdatePolicy>,
-    status: Res<UpdateStatus>,
+    policy: Query<&UpdatePolicy>,
+    status: Query<&UpdateStatus>,
     pages: Query<Entity, (With<HostedPage>, With<UiIpcReady>)>,
     mut writer: UiStateWriter<UpdaterDemoUiState>,
 ) {
+    let (Ok(policy), Ok(status)) = (policy.single(), status.single()) else {
+        return;
+    };
     let phase = format!("{:?}", status.phase);
     let detail = status
         .error

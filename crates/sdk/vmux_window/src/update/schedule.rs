@@ -22,14 +22,14 @@ impl Plugin for SchedulePlugin {
 }
 
 #[derive(SystemParam)]
-pub(super) struct UpdateSchedule<'w> {
-    config: Res<'w, UpdateConfig>,
-    policy: Res<'w, UpdatePolicy>,
+pub(super) struct UpdateSchedule<'w, 's> {
+    config: Single<'w, 's, &'static UpdateConfig>,
+    policy: Single<'w, 's, &'static UpdatePolicy>,
     clock: Res<'w, Clock>,
-    status: ResMut<'w, UpdateStatus>,
+    status: Single<'w, 's, &'static mut UpdateStatus>,
 }
 
-impl UpdateSchedule<'_> {
+impl UpdateSchedule<'_, '_> {
     pub(super) fn progress_step(downloaded: u64, total: u64, last_marker: u64) -> Option<u64> {
         let marker = match downloaded.saturating_mul(100).checked_div(total) {
             Some(pct) => pct.min(100),
@@ -70,7 +70,7 @@ impl UpdateSchedule<'_> {
     }
 }
 
-fn spawn_checker(mut commands: Commands, config: Res<UpdateConfig>) {
+fn spawn_checker(mut commands: Commands, config: Single<&UpdateConfig>) {
     let (sender, channel) = ChannelSender::unbounded();
     commands.spawn((
         Name::new("Update checker"),
@@ -98,10 +98,10 @@ fn on_poll_deadline(
 
 fn apply_progress(
     checker: Single<&AsyncChannel<UpdateStatus>, With<UpdateChecker>>,
-    mut status: ResMut<UpdateStatus>,
+    mut status: Single<&mut UpdateStatus>,
 ) {
     for progress in checker.drain() {
-        *status = progress;
+        **status = progress;
     }
 }
 
@@ -161,12 +161,12 @@ fn check(
     let Some(endpoint) = schedule.endpoint(target_channel).map(str::to_owned) else {
         UpdateSchedule::disarm(entity, &mut checker, has_deadline, &mut commands);
         if schedule.status.phase != UpdatePhase::Unavailable {
-            *schedule.status = UpdateStatus::unavailable();
+            **schedule.status = UpdateStatus::unavailable();
         }
         return;
     };
     if requested_channel.is_none() && schedule.status.phase == UpdatePhase::Unavailable {
-        *schedule.status = UpdateStatus::default();
+        **schedule.status = UpdateStatus::default();
     }
     let automatic_due = schedule.policy.auto_check && checker.poll_due;
     if !schedule.policy.auto_check {
@@ -191,7 +191,7 @@ fn check(
     UpdateSchedule::disarm(entity, &mut checker, has_deadline, &mut commands);
     checker.next_poll_delay = schedule.config.poll_interval;
     checker.in_flight = true;
-    *schedule.status = UpdateStatus::checking();
+    **schedule.status = UpdateStatus::checking();
     commands.entity(entity).insert(PendingManifestCheck {
         current_version: schedule.config.current_version.clone(),
         endpoint,

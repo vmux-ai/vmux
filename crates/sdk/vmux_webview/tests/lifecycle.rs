@@ -127,7 +127,12 @@ fn standalone_webview_plugin_initializes_frames_drag_regions_and_pure_helpers() 
     let mut app = App::new();
     app.add_plugins(WebviewPlugin);
 
-    let frames = app.world().resource::<WindowedPageFrames>().clone();
+    let frames = app
+        .world_mut()
+        .query::<&WindowedPageFrames>()
+        .single(app.world())
+        .expect("single WindowedPageFrames")
+        .clone();
     frames.0.set_frames(vec![WindowedFrameRect {
         left: 10.0,
         top: 20.0,
@@ -157,14 +162,19 @@ fn standalone_webview_plugin_initializes_frames_drag_regions_and_pure_helpers() 
     )
     .expect("drag region");
     app.world_mut()
-        .resource_mut::<PublishedWindowDragRegions>()
+        .query::<&mut PublishedWindowDragRegions>()
+        .single_mut(app.world_mut())
+        .expect("single PublishedWindowDragRegions")
         .allowed
         .push((window, region));
+    let published = app
+        .world_mut()
+        .query::<&PublishedWindowDragRegions>()
+        .single(app.world())
+        .expect("single PublishedWindowDragRegions")
+        .clone();
     assert!(WindowDragRegion::contains_point(
-        app.world().resource::<PublishedWindowDragRegions>(),
-        window,
-        50.0,
-        18.0
+        &published, window, 50.0, 18.0
     ));
 
     let snapshot = Snapshot::from(RawSnapshot {

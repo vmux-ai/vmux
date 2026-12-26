@@ -19,10 +19,21 @@ pub(crate) struct WindowDragPlugin;
 
 impl Plugin for WindowDragPlugin {
     fn build(&self, app: &mut App) {
-        app.init_resource::<PublishedWindowDragRegions>()
-            .add_systems(PreUpdate, initialize_regions)
+        app.add_systems(PreUpdate, initialize_regions)
             .add_observer(region)
             .add_systems(PostUpdate, publish_region.after(LayoutSystems::Layout));
+        if app
+            .world_mut()
+            .query_filtered::<Entity, With<PublishedWindowDragRegions>>()
+            .iter(app.world())
+            .next()
+            .is_none()
+        {
+            app.world_mut().spawn((
+                Name::new("Published window drag regions"),
+                PublishedWindowDragRegions::default(),
+            ));
+        }
     }
 }
 
@@ -161,8 +172,11 @@ impl WindowDragRegions<'_, '_> {
 fn publish_region(
     regions: WindowDragRegions,
     windows: Query<Entity, With<Window>>,
-    mut published: ResMut<PublishedWindowDragRegions>,
+    mut published: Query<&mut PublishedWindowDragRegions>,
 ) {
+    let Ok(mut published) = published.single_mut() else {
+        return;
+    };
     published.allowed.clear();
     published.blocked.clear();
     for window in &windows {
@@ -443,12 +457,17 @@ mod tests {
             })
             .unwrap();
         assert_eq!(allowed, [false, true]);
-        let published = app.world().resource::<PublishedWindowDragRegions>();
+        let published = app
+            .world_mut()
+            .query::<&PublishedWindowDragRegions>()
+            .single(app.world())
+            .expect("single PublishedWindowDragRegions")
+            .clone();
         assert!(!WindowDragRegion::contains_point(
-            published, first, 50.0, 20.0
+            &published, first, 50.0, 20.0
         ));
         assert!(WindowDragRegion::contains_point(
-            published, second, 50.0, 20.0
+            &published, second, 50.0, 20.0
         ));
         app.world_mut().entity_mut(overlay).remove::<ChildOf>();
         app.update();
@@ -462,12 +481,17 @@ mod tests {
             })
             .unwrap();
         assert_eq!(allowed, [false, false]);
-        let published = app.world().resource::<PublishedWindowDragRegions>();
+        let published = app
+            .world_mut()
+            .query::<&PublishedWindowDragRegions>()
+            .single(app.world())
+            .expect("single PublishedWindowDragRegions")
+            .clone();
         assert!(!WindowDragRegion::contains_point(
-            published, first, 50.0, 20.0
+            &published, first, 50.0, 20.0
         ));
         assert!(!WindowDragRegion::contains_point(
-            published, second, 50.0, 20.0
+            &published, second, 50.0, 20.0
         ));
     }
 }

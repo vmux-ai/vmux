@@ -129,8 +129,8 @@ fn seed_flag_context(mut contexts: Query<&mut FlagContext>) {
 
 fn seed_host_configs(
     mut crashes: Query<&mut CrashConfig>,
-    mut autostart: ResMut<AutostartConfig>,
-    mut update: ResMut<UpdateConfig>,
+    mut autostart: Query<&mut AutostartConfig>,
+    mut update: Query<&mut UpdateConfig>,
 ) {
     if let Ok(mut crash) = crashes.single_mut() {
         if crash.app_name.is_empty() {
@@ -140,21 +140,28 @@ fn seed_host_configs(
             crash.app_version = env!("CARGO_PKG_VERSION").to_string();
         }
     }
-    if autostart.app_id.is_empty() {
-        autostart.app_id = DESKTOP_APP_ID.to_string();
+    if let Ok(mut autostart) = autostart.single_mut() {
+        if autostart.app_id.is_empty() {
+            autostart.app_id = DESKTOP_APP_ID.to_string();
+        }
+        if autostart.display_name.is_empty() {
+            autostart.display_name = vmux_profile::Product::name().to_string();
+        }
     }
-    if autostart.display_name.is_empty() {
-        autostart.display_name = vmux_profile::Product::name().to_string();
-    }
-    if update.current_version.is_empty() {
+    if let Ok(mut update) = update.single_mut()
+        && update.current_version.is_empty()
+    {
         update.current_version = env!("CARGO_PKG_VERSION").to_string();
     }
 }
 
 fn configure_window_state_store(
     profiles: Query<ActiveProfileQuery>,
-    mut store: ResMut<WindowStateStore>,
+    mut store: Query<&mut WindowStateStore>,
 ) {
+    let Ok(mut store) = store.single_mut() else {
+        return;
+    };
     if !store.path.as_os_str().is_empty() {
         return;
     }

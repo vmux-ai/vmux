@@ -74,7 +74,7 @@ impl FromStr for UpdateManifest {
     }
 }
 
-#[derive(Resource, Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Component, Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct UpdateConfig {
     pub current_version: String,
     pub channel: UpdateChannel,
@@ -103,7 +103,7 @@ pub struct AvailableUpdate {
     pub artifact: UpdateArtifact,
 }
 
-#[derive(Resource, Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Component, Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct UpdateState {
     pub phase: UpdatePhase,
     pub available: Option<AvailableUpdate>,

@@ -2,10 +2,14 @@ use std::io::ErrorKind;
 use std::path::PathBuf;
 
 use bevy_app::{App, Plugin, Update};
+use bevy_ecs::component::Component;
+use bevy_ecs::entity::Entity;
 use bevy_ecs::message::{Message, MessageReader, MessageWriter};
+use bevy_ecs::name::Name;
+use bevy_ecs::query::With;
 use bevy_ecs::resource::Resource;
 use bevy_ecs::schedule::{IntoScheduleConfigs, SystemSet};
-use bevy_ecs::system::{Res, ResMut};
+use bevy_ecs::system::{Res, ResMut, Single};
 use serde::{Deserialize, Serialize};
 
 pub use codec::{
@@ -28,9 +32,7 @@ impl Plugin for AutostartPlugin {
                 default_root: Host::default_root(),
             });
         }
-        app.init_resource::<AutostartConfig>()
-            .init_resource::<AutostartStatus>()
-            .init_resource::<AutostartBackend>()
+        app.init_resource::<AutostartBackend>()
             .add_message::<EnableAutostartRequest>()
             .add_message::<DisableAutostartRequest>()
             .add_message::<QueryAutostartRequest>()
@@ -48,6 +50,26 @@ impl Plugin for AutostartPlugin {
             .add_systems(Update, enable.in_set(AutostartSet::Enable))
             .add_systems(Update, disable.in_set(AutostartSet::Disable))
             .add_systems(Update, query.in_set(AutostartSet::Query));
+        if app
+            .world_mut()
+            .query_filtered::<Entity, With<AutostartConfig>>()
+            .iter(app.world())
+            .next()
+            .is_none()
+        {
+            app.world_mut()
+                .spawn((Name::new("Autostart config"), AutostartConfig::default()));
+        }
+        if app
+            .world_mut()
+            .query_filtered::<Entity, With<AutostartStatus>>()
+            .iter(app.world())
+            .next()
+            .is_none()
+        {
+            app.world_mut()
+                .spawn((Name::new("Autostart status"), AutostartStatus::default()));
+        }
     }
 }
 
@@ -63,7 +85,7 @@ pub struct AutostartEnvConfig {
     pub default_root: Option<PathBuf>,
 }
 
-#[derive(Resource, Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Component, Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct AutostartConfig {
     pub app_id: String,
     pub display_name: String,
@@ -113,7 +135,7 @@ impl From<(&'static str, std::io::Error)> for AutostartError {
     }
 }
 
-#[derive(Resource, Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Component, Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct AutostartStatus {
     pub state: AutostartState,
     pub last_error: Option<AutostartError>,
@@ -169,25 +191,26 @@ pub struct SecondInstanceArgsReceived {
 
 fn enable(
     mut requests: MessageReader<EnableAutostartRequest>,
-    config: Res<AutostartConfig>,
+    config: Single<&AutostartConfig>,
     env_config: Res<AutostartEnvConfig>,
     mut backend: ResMut<AutostartBackend>,
-    mut status: ResMut<AutostartStatus>,
+    mut status: Single<&mut AutostartStatus>,
     mut changed: MessageWriter<AutostartChanged>,
 ) {
     if requests.read().count() == 0 {
         return;
     }
+    let config = *config;
     let outcome = match backend.kind {
-        AutostartBackendKind::Native => Host::enable(&config, env_config.default_root.as_deref()),
+        AutostartBackendKind::Native => Host::enable(config, env_config.default_root.as_deref()),
         AutostartBackendKind::Directory => match backend.root.as_deref() {
-            Some(root) => Host::enable(&config, Some(root)),
+            Some(root) => Host::enable(config, Some(root)),
             None => Err(AutostartError::MissingDirectoryRoot),
         },
         AutostartBackendKind::Memory => {
             if let Some(error) = backend.forced_error.clone() {
                 Err(error)
-            } else if let Err(error) = LaunchAgentPlist::try_from(&*config) {
+            } else if let Err(error) = LaunchAgentPlist::try_from(config) {
                 Err(AutostartError::from(error))
             } else {
                 backend.memory_state = AutostartState::Enabled;
@@ -213,25 +236,26 @@ fn enable(
 
 fn disable(
     mut requests: MessageReader<DisableAutostartRequest>,
-    config: Res<AutostartConfig>,
+    config: Single<&AutostartConfig>,
     env_config: Res<AutostartEnvConfig>,
     mut backend: ResMut<AutostartBackend>,
-    mut status: ResMut<AutostartStatus>,
+    mut status: Single<&mut AutostartStatus>,
     mut changed: MessageWriter<AutostartChanged>,
 ) {
     if requests.read().count() == 0 {
         return;
     }
+    let config = *config;
     let outcome = match backend.kind {
-        AutostartBackendKind::Native => Host::disable(&config, env_config.default_root.as_deref()),
+        AutostartBackendKind::Native => Host::disable(config, env_config.default_root.as_deref()),
         AutostartBackendKind::Directory => match backend.root.as_deref() {
-            Some(root) => Host::disable(&config, Some(root)),
+            Some(root) => Host::disable(config, Some(root)),
             None => Err(AutostartError::MissingDirectoryRoot),
         },
         AutostartBackendKind::Memory => {
             if let Some(error) = backend.forced_error.clone() {
                 Err(error)
-            } else if let Err(error) = LaunchAgentFileName::try_from(&*config) {
+            } else if let Err(error) = LaunchAgentFileName::try_from(config) {
                 Err(AutostartError::from(error))
             } else {
                 backend.memory_state = AutostartState::Disabled;
@@ -257,25 +281,26 @@ fn disable(
 
 fn query(
     mut requests: MessageReader<QueryAutostartRequest>,
-    config: Res<AutostartConfig>,
+    config: Single<&AutostartConfig>,
     env_config: Res<AutostartEnvConfig>,
     backend: Res<AutostartBackend>,
-    mut status: ResMut<AutostartStatus>,
+    mut status: Single<&mut AutostartStatus>,
     mut changed: MessageWriter<AutostartChanged>,
 ) {
     if requests.read().count() == 0 {
         return;
     }
+    let config = *config;
     let outcome = match backend.kind {
-        AutostartBackendKind::Native => Host::query(&config, env_config.default_root.as_deref()),
+        AutostartBackendKind::Native => Host::query(config, env_config.default_root.as_deref()),
         AutostartBackendKind::Directory => match backend.root.as_deref() {
-            Some(root) => Host::query(&config, Some(root)),
+            Some(root) => Host::query(config, Some(root)),
             None => Err(AutostartError::MissingDirectoryRoot),
         },
         AutostartBackendKind::Memory => {
             if let Some(error) = backend.forced_error.clone() {
                 Err(error)
-            } else if let Err(error) = LaunchAgentFileName::try_from(&*config) {
+            } else if let Err(error) = LaunchAgentFileName::try_from(config) {
                 Err(AutostartError::from(error))
             } else {
                 Ok(backend.memory_state)

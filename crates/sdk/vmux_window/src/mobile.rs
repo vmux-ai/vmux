@@ -5,7 +5,7 @@ use std::rc::Rc;
 use std::sync::Arc;
 
 use bevy_app::{App, AppExit, Plugin, PluginsState, Startup};
-use bevy_ecs::prelude::{Commands, Entity, On, Res, ResMut, Resource};
+use bevy_ecs::prelude::{Commands, Component, Entity, Name, On, Single, With};
 use bevy_window::AppLifecycle;
 #[cfg(feature = "mobile-native")]
 use dioxus::mobile::tao::event::Event;
@@ -60,11 +60,43 @@ impl MobilePlugin {
 impl Plugin for MobilePlugin {
     fn build(&self, app: &mut App) {
         app.add_message::<AppLifecycle>()
-            .insert_resource(ActiveMobileConfig(self.config.clone()))
-            .init_resource::<MobilePageSlot>()
-            .init_resource::<MobileEmitQueue>()
             .add_systems(Startup, spawn_mobile_page)
             .add_observer(collect_ui_emits);
+        let existing_config = app
+            .world_mut()
+            .query_filtered::<Entity, With<ActiveMobileConfig>>()
+            .iter(app.world())
+            .next();
+        if let Some(entity) = existing_config {
+            if let Some(mut config) = app.world_mut().get_mut::<ActiveMobileConfig>(entity) {
+                config.0 = self.config.clone();
+            }
+        } else {
+            app.world_mut().spawn((
+                Name::new("Active mobile config"),
+                ActiveMobileConfig(self.config.clone()),
+            ));
+        }
+        if app
+            .world_mut()
+            .query_filtered::<Entity, With<MobilePageSlot>>()
+            .iter(app.world())
+            .next()
+            .is_none()
+        {
+            app.world_mut()
+                .spawn((Name::new("Mobile page slot"), MobilePageSlot::default()));
+        }
+        if app
+            .world_mut()
+            .query_filtered::<Entity, With<MobileEmitQueue>>()
+            .iter(app.world())
+            .next()
+            .is_none()
+        {
+            app.world_mut()
+                .spawn((Name::new("Mobile emit queue"), MobileEmitQueue::default()));
+        }
         if let Some(page) = self.config.startup_page {
             page.register_contract(app);
         }
@@ -148,8 +180,10 @@ impl MobileRuntime {
         app.finish();
         app.cleanup();
         let config = app
-            .world()
-            .get_resource::<ActiveMobileConfig>()
+            .world_mut()
+            .query::<&ActiveMobileConfig>()
+            .iter(app.world())
+            .next()
             .map(|res| res.0.clone())
             .unwrap_or_default();
         let runtime = Self(Rc::new(MobileRuntimeInner {
@@ -172,9 +206,17 @@ impl MobileRuntime {
                 return;
             }
             app.update();
-            app.world_mut()
-                .get_resource_mut::<MobileEmitQueue>()
-                .map(|mut queue| std::mem::take(&mut queue.0))
+            let emit_entity = app
+                .world_mut()
+                .query_filtered::<Entity, With<MobileEmitQueue>>()
+                .iter(app.world())
+                .next();
+            emit_entity
+                .and_then(|entity| {
+                    app.world_mut()
+                        .get_mut::<MobileEmitQueue>(entity)
+                        .map(|mut queue| std::mem::take(&mut queue.0))
+                })
                 .unwrap_or_default()
         };
         for emit in emits {
@@ -214,8 +256,10 @@ impl From<MobileRuntime> for HostBinding {
                         return Err(EventListenerError::NoHost);
                     };
                     let Some(handle) = app
-                        .world()
-                        .get_resource::<MobilePageSlot>()
+                        .world_mut()
+                        .query::<&MobilePageSlot>()
+                        .iter(app.world())
+                        .next()
                         .and_then(|slot| slot.0.clone())
                     else {
                         return Err(EventListenerError::NoHost);
@@ -265,7 +309,7 @@ struct MobileRuntimeInner {
     lifecycle: RefCell<AppLifecycle>,
 }
 
-#[derive(Resource)]
+#[derive(Component)]
 struct ActiveMobileConfig(MobileConfig);
 
 #[derive(Clone)]
@@ -274,7 +318,7 @@ struct MobilePageHandle {
     url: String,
 }
 
-#[derive(Resource, Default)]
+#[derive(Component, Default)]
 struct MobilePageSlot(Option<MobilePageHandle>);
 
 #[derive(Clone)]
@@ -284,7 +328,7 @@ struct MobileUiEmit {
     typed: Option<Arc<dyn Any + Send + Sync>>,
 }
 
-#[derive(Resource, Default)]
+#[derive(Component, Default)]
 struct MobileEmitQueue(Vec<MobileUiEmit>);
 
 #[derive(Default)]
@@ -324,8 +368,8 @@ impl ListenerRegistry {
 }
 
 fn spawn_mobile_page(
-    config: Res<ActiveMobileConfig>,
-    mut slot: ResMut<MobilePageSlot>,
+    config: Single<&ActiveMobileConfig>,
+    mut slot: Single<&mut MobilePageSlot>,
     mut commands: Commands,
 ) {
     let Some(page) = config.0.startup_page else {
@@ -362,8 +406,8 @@ fn spawn_mobile_page(
 
 fn collect_ui_emits(
     trigger: On<UiEmitEvent>,
-    slot: Res<MobilePageSlot>,
-    mut queue: ResMut<MobileEmitQueue>,
+    slot: Single<&MobilePageSlot>,
+    mut queue: Single<&mut MobileEmitQueue>,
 ) {
     let event = trigger.event();
     if !slot

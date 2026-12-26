@@ -66,15 +66,24 @@ where
     }
 
     fn configure(&self, app: &mut App) {
-        if app.world().contains_resource::<QueryDefaults<Q>>() {
+        if app
+            .world_mut()
+            .query_filtered::<Entity, With<QueryDefaults<Q>>>()
+            .iter(app.world())
+            .next()
+            .is_some()
+        {
             return;
         }
         let fetch = self.fetch;
-        app.insert_resource(QueryDefaults::<Q> {
-            policy: self.policy,
-            marker: PhantomData,
-        })
-        .add_plugins((
+        app.world_mut().spawn((
+            Name::new("Query defaults"),
+            QueryDefaults::<Q> {
+                policy: self.policy,
+                marker: PhantomData,
+            },
+        ));
+        app.add_plugins((
             BlockingTaskPlugin::<QueryTaskOutcome<Q, V, E>>::default(),
             QuerySubscriptionPlugin::<Q, K>::default(),
             QueryInvalidatePlugin::<Q, K, V, E>::default(),
@@ -137,7 +146,7 @@ where
     }
 }
 
-#[derive(Resource)]
+#[derive(Component)]
 struct QueryDefaults<Q: Send + Sync + 'static> {
     policy: QueryPolicy,
     marker: PhantomData<fn() -> Q>,
@@ -154,7 +163,7 @@ fn dispatch<Q, K, V, E>(
         &mut QueryTags,
         Option<&QueryInFlight>,
     )>,
-    defaults: Res<QueryDefaults<Q>>,
+    defaults: Single<&QueryDefaults<Q>>,
     clock: Res<Clock>,
     mut commands: Commands,
 ) where

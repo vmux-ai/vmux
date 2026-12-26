@@ -233,10 +233,7 @@ fn publish(
 
 fn publish_drag_regions(
     inbox: NonSend<WindowInputInbox>,
-    drag_regions: Option<Res<vmux_browser::PublishedWindowDragRegions>>,
+    drag_regions: Query<&vmux_browser::PublishedWindowDragRegions>,
 ) {
-    inbox.mailbox_mut().drag_regions = drag_regions.map_or_else(
-        vmux_browser::PublishedWindowDragRegions::default,
-        |regions| regions.clone(),
-    );
+    inbox.mailbox_mut().drag_regions = drag_regions.iter().next().cloned().unwrap_or_default();
 }
