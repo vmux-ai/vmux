@@ -90,8 +90,8 @@ pub use vmux_menu::{
 };
 #[cfg(feature = "page-host")]
 pub use vmux_page::{
-    HostedPage, PageAppearance, PageBounds, PageFocusRequest, PageHostMode, PageHostPlugin,
-    PageHostSet, PageLifecycle, PageRoot, PageScriptRequest, PageStylesheet,
+    HostedPage, PageAppearance, PageBounds, PageFocusRequest, PageHostConfig, PageHostMode,
+    PageHostPlugin, PageHostSet, PageLifecycle, PageRoot, PageScriptRequest, PageStylesheet,
 };
 #[cfg(feature = "page")]
 pub use vmux_page::{Page, PagePlacement, PagePlugin, PageRegistration, page};
@@ -99,6 +99,8 @@ pub use vmux_page::{Page, PagePlacement, PagePlugin, PageRegistration, page};
 pub use vmux_project::ProjectPlugin;
 #[cfg(feature = "runner")]
 pub use vmux_runner::{HeadlessRunnerPlugin, TokioRuntime, TokioRuntimePlugin};
+#[cfg(feature = "window")]
+pub use vmux_sdk::{DesktopConfig, DesktopPlugin};
 #[cfg(feature = "service")]
 pub use vmux_service::ServicePlugin;
 #[cfg(feature = "store")]
@@ -114,7 +116,7 @@ pub use vmux_ui::hooks::{send as send_ui_event, use_ui_state};
 pub use vmux_window::ReactiveWakePlugin;
 #[cfg(feature = "window")]
 pub use vmux_window::{
-    CloseWindowRequest, DesktopConfig, DesktopPlugin, DisplayRelocationPlugin,
-    HideAllWindowsRequest, HostWindow, OpenWindowRequest, ReactiveWakePolicy,
-    ShowAllWindowsRequest,
+    CloseWindowRequest, DisplayRelocationPlugin, HideAllWindowsRequest, HostWindow,
+    OpenWindowRequest, ReactiveWakePolicy, ShowAllWindowsRequest, WindowAppearance,
+    WindowHostConfig, WindowHostPlugin,
 };

@@ -5,7 +5,7 @@ pub use crate::MobilePlugins;
 #[cfg(any(feature = "http-server", feature = "quic-server"))]
 pub use crate::ServerPlugins;
 #[cfg(feature = "window")]
-pub use crate::{DefaultPlugins, WindowPlugins};
+pub use crate::{DefaultPlugins, DesktopConfig, DesktopPlugin, WindowPlugins};
 pub use bevy_app::{
     App, AppExit, Plugin, PluginGroup, PluginGroupBuilder, PostUpdate, PreStartup, PreUpdate,
     Startup, Update,
@@ -172,9 +172,11 @@ pub use vmux_notify::{
 };
 #[cfg(feature = "page-host")]
 pub use vmux_page::{
-    HostedPage, PageAppearance, PageBounds, PageFocusRequest, PageHostMode, PageHostSet,
-    PageLifecycle, PageRoot, PageScriptRequest, PageStylesheet,
+    HostedPage, PageAppearance, PageBounds, PageFocusRequest, PageHostConfig, PageHostMode,
+    PageHostSet, PageLifecycle, PageRoot, PageScriptRequest, PageStylesheet,
 };
+#[cfg(feature = "mobile")]
+pub use vmux_page::{MobileConfig, MobilePlugin, MobileRuntime};
 #[cfg(feature = "page")]
 pub use vmux_page::{Page, PagePlacement, PagePlugin, PageRegistration};
 #[cfg(feature = "power")]
@@ -254,19 +256,17 @@ pub use vmux_webview::{
 pub use vmux_window::ReactiveWakePlugin;
 #[cfg(feature = "window")]
 pub use vmux_window::{
-    CloseWindowRequest, DesktopConfig, DesktopPlugin, FileDragCancelled, FileDragDropped,
-    FileDragHovered, FileDragOutCompleted, FileDragOutDispatched, FileDropPosition,
-    HideAllWindowsRequest, HostWindow, LoadWindowStatesRequest, OpenWindowRequest,
-    PendingFileDragOut, PersistedWindowGeometry, ReactiveWakePolicy, RecordWindowGeometryRequest,
-    SaveWindowStatesRequest, ShowAllWindowsRequest, StartFileDragOutRequest, WindowFileDropPlugin,
+    CloseWindowRequest, FileDragCancelled, FileDragDropped, FileDragHovered, FileDragOutCompleted,
+    FileDragOutDispatched, FileDropPosition, HideAllWindowsRequest, HostWindow,
+    LoadWindowStatesRequest, OpenWindowRequest, PendingFileDragOut, PersistedWindowGeometry,
+    ReactiveWakePolicy, RecordWindowGeometryRequest, SaveWindowStatesRequest,
+    ShowAllWindowsRequest, StartFileDragOutRequest, WindowAppearance, WindowFileDropPlugin,
     WindowFileDropSet, WindowFileHoverState, WindowGeometryClamp, WindowGeometryError,
-    WindowPersistenceKey, WindowStateIoFailed, WindowStatePlugin, WindowStateSet, WindowStateStore,
-    WindowStatesLoaded, WindowStatesSaved,
+    WindowHostConfig, WindowHostPlugin, WindowPersistenceKey, WindowStateIoFailed,
+    WindowStatePlugin, WindowStateSet, WindowStateStore, WindowStatesLoaded, WindowStatesSaved,
 };
 #[cfg(feature = "window-diagnostics")]
 pub use vmux_window::{DiagnosticsConfig, DiagnosticsPlugin};
-#[cfg(feature = "mobile")]
-pub use vmux_window::{MobilePlugin, MobileRuntime};
 
 #[cfg(feature = "ecs")]
 pub trait EcsData: Send + Sync + 'static {}

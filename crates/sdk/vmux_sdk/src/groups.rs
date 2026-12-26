@@ -1,3 +1,5 @@
+#[cfg(feature = "window")]
+use crate::desktop::{DesktopConfig, DesktopPlugin};
 #[cfg(any(
     feature = "ecs",
     feature = "window",
@@ -10,8 +12,6 @@ use bevy_app::{PluginGroup, PluginGroupBuilder};
 use vmux_ecs::FilePath;
 #[cfg(feature = "window")]
 use vmux_page::{Page, PageAppearance};
-#[cfg(feature = "window")]
-use vmux_window::{DesktopConfig, DesktopPlugin};
 
 #[cfg(feature = "ecs")]
 pub struct MinimalPlugins;
@@ -122,7 +122,7 @@ impl PluginGroup for MobilePlugins {
         PluginGroupBuilder::start::<Self>()
             .add_group(MinimalPlugins)
             .add(vmux_ecs::UiIpcPlugin)
-            .add(vmux_window::MobilePlugin::default())
+            .add(vmux_page::MobilePlugin::default())
     }
 }
 
@@ -149,10 +149,14 @@ impl PluginGroup for ServerPlugins {
 
 #[cfg(test)]
 mod tests {
+    #[cfg(feature = "window")]
+    use crate::desktop::{DesktopConfig, DesktopPlugin};
     #[cfg(feature = "ecs")]
     use bevy_app::{App, PluginGroup};
     #[cfg(feature = "window")]
-    use vmux_window::{DesktopConfig, DesktopPlugin};
+    use vmux_page::PageHostConfig;
+    #[cfg(feature = "window")]
+    use vmux_window::WindowHostConfig;
 
     #[cfg(feature = "ecs")]
     use super::MinimalPlugins;
@@ -207,9 +211,9 @@ mod tests {
         assert!(app.is_plugin_added::<vmux_window::DiagnosticsPlugin>());
         assert_eq!(
             app.world_mut()
-                .query::<&DesktopConfig>()
+                .query::<&WindowHostConfig>()
                 .single(app.world())
-                .expect("single DesktopConfig")
+                .expect("single WindowHostConfig")
                 .title,
             "SDK Test"
         );
@@ -238,16 +242,25 @@ mod tests {
         app.update();
         assert!(app.is_plugin_added::<vmux_ecs::PrimitivesPlugin>());
         assert!(app.is_plugin_added::<DesktopPlugin>());
-        let config = app
+        let window_config = app
             .world_mut()
-            .query::<&DesktopConfig>()
+            .query::<&WindowHostConfig>()
             .single(app.world())
-            .expect("single DesktopConfig")
+            .expect("single WindowHostConfig")
             .clone();
-        assert_eq!(config.title, "Window Sugar");
-        assert_eq!((config.width, config.height), (640, 480));
-        assert_eq!(config.stylesheet.as_deref(), Some("body { color: white; }"));
-        assert!(config.headless);
+        let page_config = app
+            .world_mut()
+            .query::<&PageHostConfig>()
+            .single(app.world())
+            .expect("single PageHostConfig")
+            .clone();
+        assert_eq!(window_config.title, "Window Sugar");
+        assert_eq!((window_config.width, window_config.height), (640, 480));
+        assert_eq!(
+            page_config.stylesheet.as_deref(),
+            Some("body { color: white; }")
+        );
+        assert!(window_config.headless);
 
         let mut from_config = App::new();
         from_config.add_plugins(
@@ -259,9 +272,9 @@ mod tests {
         assert_eq!(
             from_config
                 .world_mut()
-                .query::<&DesktopConfig>()
+                .query::<&WindowHostConfig>()
                 .single(from_config.world())
-                .expect("single DesktopConfig")
+                .expect("single WindowHostConfig")
                 .title,
             "From Config"
         );

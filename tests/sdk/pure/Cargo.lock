@@ -4289,7 +4289,6 @@ dependencies = [
  "serde",
  "tracing",
  "vmux_ecs",
- "vmux_page",
  "vmux_path",
  "vmux_runner",
 ]

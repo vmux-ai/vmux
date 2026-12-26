@@ -33,6 +33,8 @@ native = [
     "dep:vmux_runner",
 ]
 hot-reload = ["host", "vmux_ecs/watch"]
+mobile = ["host", "dep:dioxus"]
+mobile-native = ["mobile", "dioxus/mobile"]
 
 [dependencies]
 base64 = "0.22"
@@ -41,6 +43,7 @@ bevy_ecs = { workspace = true }
 bevy_window = { workspace = true, optional = true }
 bevy_winit = { workspace = true, optional = true }
 crossbeam-channel = { workspace = true, optional = true }
+dioxus = { workspace = true, optional = true }
 dioxus-core = "0.7.9"
 dioxus-html = { version = "0.7.9", features = ["serialize"] }
 dioxus-interpreter-js = { version = "0.7.9", features = [
@@ -110,6 +113,7 @@ objc2-ui-kit = { workspace = true, features = [
 
 [dev-dependencies]
 dioxus = { workspace = true }
+dioxus-ssr = "=0.7.9"
 rkyv = { workspace = true }
 vmux_test = { version = "=0.0.35", path = "../vmux_test" }
 

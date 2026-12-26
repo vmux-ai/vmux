@@ -1,8 +1,8 @@
-use vmux_page::PageAppearance;
-
 #[cfg(test)]
 use crate::backdrop::SurfaceRgb;
-use crate::backdrop::{BackdropOutcome, SystemAppearance, WindowBackdropConfig, WindowGlassStyle};
+use crate::backdrop::{
+    BackdropOutcome, SystemAppearance, WindowAppearance, WindowBackdropConfig, WindowGlassStyle,
+};
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub(crate) enum LinuxDisplayServer {
@@ -164,13 +164,13 @@ impl From<LinuxBackdropInput<'_>> for LinuxBackdropPlan {
                 input.config_appearance
             };
             match input.config.appearance {
-                PageAppearance::Dark => true,
-                PageAppearance::Light => false,
-                PageAppearance::System => !matches!(resolved_system, SystemAppearance::Light),
+                WindowAppearance::Dark => true,
+                WindowAppearance::Light => false,
+                WindowAppearance::System => !matches!(resolved_system, SystemAppearance::Light),
             }
         };
         #[cfg(not(test))]
-        let _ = (input.config_appearance, PageAppearance::Dark);
+        let _ = (input.config_appearance, WindowAppearance::Dark);
         let protocol = match (input.config.style, display_server) {
             (WindowGlassStyle::None, _) | (_, LinuxDisplayServer::Headless) => {
                 LinuxBackdropProtocol::SolidOpaque
@@ -356,7 +356,7 @@ mod tests {
             let plan = LinuxBackdropPlan::from(LinuxBackdropInput {
                 config: WindowBackdropConfig {
                     style,
-                    appearance: PageAppearance::Dark,
+                    appearance: WindowAppearance::Dark,
                     ..Default::default()
                 },
                 env,
@@ -374,7 +374,7 @@ mod tests {
         let light_plan = LinuxBackdropPlan::from(LinuxBackdropInput {
             config: WindowBackdropConfig {
                 style: WindowGlassStyle::Mica,
-                appearance: PageAppearance::System,
+                appearance: WindowAppearance::System,
                 fallback_background: SurfaceRgb {
                     r: 245,
                     g: 245,
@@ -402,7 +402,7 @@ mod tests {
 
         let env_overrides_config = LinuxBackdropPlan::from(LinuxBackdropInput {
             config: WindowBackdropConfig {
-                appearance: PageAppearance::System,
+                appearance: WindowAppearance::System,
                 ..Default::default()
             },
             env: LinuxEnvSnapshot {

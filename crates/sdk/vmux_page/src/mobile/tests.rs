@@ -1,11 +1,11 @@
 use std::future::Future;
 use std::task::{Context, Waker};
 
+use crate::{HostedPage, Page};
 use bevy_app::{App, Plugin};
 use bevy_ecs::prelude::{Add, Commands, Component, EntityEvent, On, Query, With};
 use dioxus::prelude::*;
 use vmux_ecs::{UiEvent, UiIpcReady, UiStateWriter};
-use vmux_page::{HostedPage, Page};
 use vmux_test::TestCorePlugins;
 use vmux_ui::hooks::{send as send_ui_event, use_ui_state};
 use vmux_ui::transport::HostBinding;

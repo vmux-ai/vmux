@@ -4,8 +4,9 @@ use std::collections::HashMap;
 use std::rc::Rc;
 use std::sync::Arc;
 
+use crate::{AttachHostedPage, HostedPage, Page, PageAppearance, PageRoot, PageStylesheet};
 use bevy_app::{App, AppExit, Plugin, PluginsState, Startup};
-use bevy_ecs::prelude::{Commands, Component, Entity, Name, On, Single, With};
+use bevy_ecs::prelude::{Commands, Component, Entity, Name, NonSend, NonSendMut, On, Single, With};
 use bevy_window::AppLifecycle;
 #[cfg(feature = "mobile-native")]
 use dioxus::mobile::tao::event::Event;
@@ -15,7 +16,6 @@ use vmux_ecs::{
     PageMetadata, ShutdownPlugin, UiEmitEvent, UiIpcEpoch, UiIpcGeneration,
     UiIpcNavigationRevision, UiIpcPlugin, UiIpcReady, UiReceiveRaw, UiWireFormat,
 };
-use vmux_page::{AttachHostedPage, HostedPage, Page, PageAppearance, PageRoot, PageStylesheet};
 use vmux_ui::hooks::EventListenerError;
 use vmux_ui::transport::{BytesListener, HostBinding, PageHost, TypedListener};
 
@@ -55,13 +55,58 @@ impl MobilePlugin {
         self.config = self.config.stylesheet(css);
         self
     }
+
+    fn run_headless(app: App) -> AppExit {
+        let runtime = MobileRuntime::from_app(app);
+        runtime.tick();
+        AppExit::Success
+    }
+
+    #[cfg(feature = "mobile-native")]
+    fn run_mobile(app: App) -> AppExit {
+        let runtime = MobileRuntime::from_app(app);
+        let background = match runtime.appearance() {
+            PageAppearance::Light => (248, 249, 250, 255),
+            PageAppearance::Dark | PageAppearance::System => (10, 10, 10, 255),
+        };
+        let event_runtime = runtime.clone();
+        let config = dioxus::mobile::Config::new()
+            .with_background_color(background)
+            .with_custom_event_handler(move |event, _| match event {
+                Event::Resumed => {
+                    event_runtime.report_lifecycle(AppLifecycle::Running);
+                    event_runtime.tick();
+                }
+                Event::Suspended => {
+                    event_runtime.report_lifecycle(AppLifecycle::Suspended);
+                    event_runtime.tick();
+                }
+                Event::MainEventsCleared => event_runtime.tick(),
+                _ => {}
+            });
+        let mut virtual_dom = VirtualDom::new(MobilePageRoot);
+        virtual_dom.insert_any_root_context(Box::new(runtime.clone()));
+        virtual_dom.insert_any_root_context(Box::new(HostBinding::from(runtime)));
+        dioxus::mobile::launch::launch_virtual_dom(virtual_dom, config)
+    }
+
+    #[cfg(not(feature = "mobile-native"))]
+    fn run_mobile(app: App) -> AppExit {
+        Self::run_headless(app)
+    }
 }
 
 impl Plugin for MobilePlugin {
     fn build(&self, app: &mut App) {
-        app.add_message::<AppLifecycle>()
-            .add_systems(Startup, spawn_mobile_page)
+        app.init_non_send::<crate::PageCatalog>()
+            .init_non_send::<MobileEmitQueue>()
+            .add_message::<AppLifecycle>()
+            .add_systems(Startup, spawn_startup)
             .add_observer(collect_ui_emits);
+        app.world_mut()
+            .non_send_mut::<crate::PageCatalog>()
+            .set_startup(self.config.startup_page);
+        let active_config = ActiveMobileConfig::from(&self.config);
         let existing_config = app
             .world_mut()
             .query_filtered::<Entity, With<ActiveMobileConfig>>()
@@ -69,13 +114,11 @@ impl Plugin for MobilePlugin {
             .next();
         if let Some(entity) = existing_config {
             if let Some(mut config) = app.world_mut().get_mut::<ActiveMobileConfig>(entity) {
-                config.0 = self.config.clone();
+                *config = active_config;
             }
         } else {
-            app.world_mut().spawn((
-                Name::new("Active mobile config"),
-                ActiveMobileConfig(self.config.clone()),
-            ));
+            app.world_mut()
+                .spawn((Name::new("Active mobile config"), active_config));
         }
         if app
             .world_mut()
@@ -87,23 +130,13 @@ impl Plugin for MobilePlugin {
             app.world_mut()
                 .spawn((Name::new("Mobile page slot"), MobilePageSlot::default()));
         }
-        if app
-            .world_mut()
-            .query_filtered::<Entity, With<MobileEmitQueue>>()
-            .iter(app.world())
-            .next()
-            .is_none()
-        {
-            app.world_mut()
-                .spawn((Name::new("Mobile emit queue"), MobileEmitQueue::default()));
-        }
         if let Some(page) = self.config.startup_page {
             page.register_contract(app);
         }
         if self.config.headless {
-            app.set_runner(run_headless);
+            app.set_runner(Self::run_headless);
         } else {
-            app.set_runner(run_mobile);
+            app.set_runner(Self::run_mobile);
         }
     }
 
@@ -179,12 +212,22 @@ impl MobileRuntime {
         }
         app.finish();
         app.cleanup();
+        let startup_page = app
+            .world()
+            .get_non_send::<crate::PageCatalog>()
+            .and_then(crate::PageCatalog::startup);
         let config = app
             .world_mut()
             .query::<&ActiveMobileConfig>()
             .iter(app.world())
             .next()
-            .map(|res| res.0.clone())
+            .map(|res| MobileConfig {
+                title: res.title.clone(),
+                startup_page,
+                appearance: res.appearance,
+                stylesheet: res.stylesheet.clone(),
+                headless: res.headless,
+            })
             .unwrap_or_default();
         let runtime = Self(Rc::new(MobileRuntimeInner {
             app: RefCell::new(app),
@@ -206,17 +249,9 @@ impl MobileRuntime {
                 return;
             }
             app.update();
-            let emit_entity = app
-                .world_mut()
-                .query_filtered::<Entity, With<MobileEmitQueue>>()
-                .iter(app.world())
-                .next();
-            emit_entity
-                .and_then(|entity| {
-                    app.world_mut()
-                        .get_mut::<MobileEmitQueue>(entity)
-                        .map(|mut queue| std::mem::take(&mut queue.0))
-                })
+            app.world_mut()
+                .get_non_send_mut::<MobileEmitQueue>()
+                .map(|mut queue| std::mem::take(&mut queue.0))
                 .unwrap_or_default()
         };
         for emit in emits {
@@ -309,8 +344,24 @@ struct MobileRuntimeInner {
     lifecycle: RefCell<AppLifecycle>,
 }
 
-#[derive(Component)]
-struct ActiveMobileConfig(MobileConfig);
+#[derive(Component, Clone)]
+struct ActiveMobileConfig {
+    title: String,
+    appearance: PageAppearance,
+    stylesheet: Option<String>,
+    headless: bool,
+}
+
+impl From<&MobileConfig> for ActiveMobileConfig {
+    fn from(config: &MobileConfig) -> Self {
+        Self {
+            title: config.title.clone(),
+            appearance: config.appearance,
+            stylesheet: config.stylesheet.clone(),
+            headless: config.headless,
+        }
+    }
+}
 
 #[derive(Clone)]
 struct MobilePageHandle {
@@ -328,7 +379,7 @@ struct MobileUiEmit {
     typed: Option<Arc<dyn Any + Send + Sync>>,
 }
 
-#[derive(Component, Default)]
+#[derive(Default)]
 struct MobileEmitQueue(Vec<MobileUiEmit>);
 
 #[derive(Default)]
@@ -367,19 +418,20 @@ impl ListenerRegistry {
     }
 }
 
-fn spawn_mobile_page(
+fn spawn_startup(
+    catalog: NonSend<crate::PageCatalog>,
     config: Single<&ActiveMobileConfig>,
     mut slot: Single<&mut MobilePageSlot>,
     mut commands: Commands,
 ) {
-    let Some(page) = config.0.startup_page else {
+    let Some(page) = catalog.startup() else {
         return;
     };
     commands.spawn(page.page_permissions());
     let mut entity_commands = commands.spawn((
         HostedPage::new(page),
         PageRoot,
-        config.0.appearance,
+        config.appearance,
         PageMetadata {
             url: page.url.to_string(),
             title: page.title.to_string(),
@@ -390,7 +442,7 @@ fn spawn_mobile_page(
         UiIpcEpoch(1),
         UiIpcReady,
     ));
-    if let Some(css) = &config.0.stylesheet {
+    if let Some(css) = &config.stylesheet {
         entity_commands.insert(PageStylesheet(css.clone()));
     }
     let page_id = entity_commands.id();
@@ -407,7 +459,7 @@ fn spawn_mobile_page(
 fn collect_ui_emits(
     trigger: On<UiEmitEvent>,
     slot: Single<&MobilePageSlot>,
-    mut queue: Single<&mut MobileEmitQueue>,
+    mut queue: NonSendMut<MobileEmitQueue>,
 ) {
     let event = trigger.event();
     if !slot
@@ -425,45 +477,6 @@ fn collect_ui_emits(
         bytes,
         typed,
     });
-}
-
-fn run_headless(app: App) -> AppExit {
-    let runtime = MobileRuntime::from_app(app);
-    runtime.tick();
-    AppExit::Success
-}
-
-#[cfg(feature = "mobile-native")]
-fn run_mobile(app: App) -> AppExit {
-    let runtime = MobileRuntime::from_app(app);
-    let background = match runtime.appearance() {
-        PageAppearance::Light => (248, 249, 250, 255),
-        PageAppearance::Dark | PageAppearance::System => (10, 10, 10, 255),
-    };
-    let event_runtime = runtime.clone();
-    let config = dioxus::mobile::Config::new()
-        .with_background_color(background)
-        .with_custom_event_handler(move |event, _| match event {
-            Event::Resumed => {
-                event_runtime.report_lifecycle(AppLifecycle::Running);
-                event_runtime.tick();
-            }
-            Event::Suspended => {
-                event_runtime.report_lifecycle(AppLifecycle::Suspended);
-                event_runtime.tick();
-            }
-            Event::MainEventsCleared => event_runtime.tick(),
-            _ => {}
-        });
-    let mut virtual_dom = VirtualDom::new(MobilePageRoot);
-    virtual_dom.insert_any_root_context(Box::new(runtime.clone()));
-    virtual_dom.insert_any_root_context(Box::new(HostBinding::from(runtime)));
-    dioxus::mobile::launch::launch_virtual_dom(virtual_dom, config)
-}
-
-#[cfg(not(feature = "mobile-native"))]
-fn run_mobile(app: App) -> AppExit {
-    run_headless(app)
 }
 
 #[cfg(feature = "mobile-native")]

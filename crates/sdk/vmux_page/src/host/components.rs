@@ -3,7 +3,7 @@ use std::collections::HashSet;
 use bevy_ecs::prelude::{ChildOf, Component, Entity, EntityEvent, Query, Resource, With, World};
 use bevy_ecs::system::{Command, SystemParam};
 use bevy_window::{PrimaryWindow, Window};
-use vmux_ecs::{UiIpcEpoch, UiIpcGeneration, UiIpcNavigationRevision};
+use vmux_ecs::{FilePath, UiIpcEpoch, UiIpcGeneration, UiIpcNavigationRevision};
 use vmux_flex::{ComputedNode, LogicalComputedNode};
 
 use crate::Page;
@@ -20,6 +20,30 @@ pub enum PageHostMode {
     #[default]
     Auto,
     Headless,
+}
+
+#[derive(Component, Clone, Default)]
+pub struct PageHostConfig {
+    pub appearance: PageAppearance,
+    pub stylesheet: Option<String>,
+    pub asset_directory: Option<FilePath>,
+}
+
+impl PageHostConfig {
+    pub fn appearance(mut self, appearance: PageAppearance) -> Self {
+        self.appearance = appearance;
+        self
+    }
+
+    pub fn stylesheet(mut self, css: impl Into<String>) -> Self {
+        self.stylesheet = Some(css.into());
+        self
+    }
+
+    pub fn asset_directory(mut self, directory: impl Into<FilePath>) -> Self {
+        self.asset_directory = Some(directory.into());
+        self
+    }
 }
 
 #[derive(Component, Clone, Copy)]

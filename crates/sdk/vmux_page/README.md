@@ -7,7 +7,7 @@ For most external applications, depend on the [`vmux_sdk`](https://crates.io/cra
 
 ## Cargo features
 
-Optional features: `host`, `hot-reload`, `native`.
+Optional features: `host`, `hot-reload`, `mobile`, `mobile-native`, `native`, `webview`.
 
 ## Documentation
 

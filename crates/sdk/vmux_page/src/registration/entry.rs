@@ -23,6 +23,7 @@ pub struct PageRegistrationId(pub usize);
 pub struct PageCatalog {
     registrations: Vec<(&'static Page, Option<ReadInstance>)>,
     hosted: HashMap<Entity, &'static Page>,
+    startup: Option<&'static Page>,
 }
 
 impl PageCatalog {
@@ -57,6 +58,14 @@ impl PageCatalog {
 
     pub fn remove_hosted(&mut self, entity: Entity) {
         self.hosted.remove(&entity);
+    }
+
+    pub fn set_startup(&mut self, page: Option<&'static Page>) {
+        self.startup = page;
+    }
+
+    pub fn startup(&self) -> Option<&'static Page> {
+        self.startup
     }
 }
 
