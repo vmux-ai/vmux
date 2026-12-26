@@ -17,8 +17,8 @@ use crate::storage::keys::port::KeyIngress;
 use super::super::{VaultRegistry, VaultStatusProjection};
 use super::{
     CreateKey, GenerateReady, KeyAdmission, KeyAuthority, KeyCanceled, KeyLoading, KeyManifest,
-    KeyNamespace, KeyOutcome, KeyPhase, KeyPort, KeyReply, KeyRequester, KeyResult, KeyWaiting,
-    LoadKey, LockCutoff, LockVault, Locked, ObserveKey, ObserveReady, ReadReady,
+    KeyNamespace, KeyOutcome, KeyPhase, KeyPort, KeyReply, KeyRequester, KeyWaiting, LoadKey,
+    LockCutoff, LockVault, Locked, ObserveKey, ObserveReady, PendingKeyOutcome, ReadReady,
     RepositoryDirectory, StoreBuffer, StoreKey, StoreReady, UnlockedKey, VaultId, VaultKey,
     VaultNamespace,
 };
@@ -139,7 +139,14 @@ fn retire_namespaces(
 fn retire_requests(
     authority: KeyAuthority,
     ports: Query<(&KeyPort, &KeyCanceled)>,
-    requests: Query<Entity, (With<KeyRequester>, Without<KeyResult>, Without<KeyOutcome>)>,
+    requests: Query<
+        Entity,
+        (
+            With<KeyRequester>,
+            Without<PendingKeyOutcome>,
+            Without<KeyOutcome>,
+        ),
+    >,
     mut commands: Commands,
 ) {
     for (port, canceled) in &ports {
@@ -149,9 +156,9 @@ fn retire_requests(
     }
     for entity in &requests {
         if !authority.request_valid(entity) {
-            commands
-                .entity(entity)
-                .insert(KeyResult(Err("Vault key operation retired".to_string())));
+            commands.entity(entity).insert(PendingKeyOutcome(Err(
+                "Vault key operation retired".to_string()
+            )));
         }
     }
 }
@@ -194,7 +201,7 @@ fn materialize(
     authority: KeyAuthority,
     requests: Query<
         (Entity, &KeyRequester, &VaultId),
-        (Without<EntityTarget<VaultKey>>, Without<KeyResult>),
+        (Without<EntityTarget<VaultKey>>, Without<PendingKeyOutcome>),
     >,
     existing_owners: Query<
         (
@@ -212,9 +219,9 @@ fn materialize(
     for (entity, requester, vault_id) in &requests {
         let origin = requester.0;
         if vault_id.0.is_empty() || !authority.request_valid(entity) {
-            commands
-                .entity(entity)
-                .insert(KeyResult(Err("Vault key request refused".to_string())));
+            commands.entity(entity).insert(PendingKeyOutcome(Err(
+                "Vault key request refused".to_string()
+            )));
             continue;
         }
         let existing = existing_owners.iter().find(|(_, id, target, _)| {
@@ -258,7 +265,7 @@ fn materialize(
         if cutoff.is_some_and(|cutoff| origin.admission <= cutoff) {
             commands
                 .entity(entity)
-                .insert(KeyResult(Err(LOCKED.to_string())));
+                .insert(PendingKeyOutcome(Err(LOCKED.to_string())));
             continue;
         }
         commands
@@ -279,7 +286,7 @@ fn reads(
         (
             Or<(With<LoadKey>, With<ObserveKey>)>,
             Without<KeyWaiting>,
-            Without<KeyResult>,
+            Without<PendingKeyOutcome>,
         ),
     >,
     owners: Query<(Option<&UnlockedKey>, Has<Locked>, Option<&KeyLoading>), With<VaultKey>>,
@@ -295,11 +302,11 @@ fn reads(
         if let Some(key) = unlocked {
             commands
                 .entity(entity)
-                .insert(KeyResult(Ok(Zeroizing::new(key.0.to_vec()))));
+                .insert(PendingKeyOutcome(Ok(Zeroizing::new(key.0.to_vec()))));
             continue;
         }
         if observing && locked {
-            commands.entity(entity).insert(KeyResult::locked());
+            commands.entity(entity).insert(PendingKeyOutcome::locked());
             continue;
         }
         if let Some(&job) = spawned_jobs.get(&owner) {
@@ -349,7 +356,11 @@ fn creates(
     authority: KeyAuthority,
     requests: Query<
         (Entity, &KeyRequester, &EntityTarget<VaultKey>),
-        (With<CreateKey>, Without<KeyWaiting>, Without<KeyResult>),
+        (
+            With<CreateKey>,
+            Without<KeyWaiting>,
+            Without<PendingKeyOutcome>,
+        ),
     >,
     owners: Query<Option<&KeyLoading>, With<VaultKey>>,
     create_jobs: Query<(), Or<(With<GenerateReady>, With<GenerateTask>, With<StoreBuffer>)>>,
@@ -407,7 +418,7 @@ fn stores(
     authority: KeyAuthority,
     requests: Query<
         (Entity, &KeyRequester, &EntityTarget<VaultKey>, &StoreKey),
-        (Without<KeyWaiting>, Without<KeyResult>),
+        (Without<KeyWaiting>, Without<PendingKeyOutcome>),
     >,
     mut commands: Commands,
 ) {

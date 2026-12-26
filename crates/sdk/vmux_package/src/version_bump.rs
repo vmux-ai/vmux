@@ -3,7 +3,7 @@ use std::path::{Path, PathBuf};
 use bevy_app::{App, Plugin, Update};
 use bevy_ecs::prelude::*;
 use semver::Version;
-use vmux_ecs::cli::{CliInvocation, CliResult};
+use vmux_ecs::cli::{CliInvocation, CliOutcome};
 
 use crate::Result;
 use vmux_dx::Stage;
@@ -18,7 +18,7 @@ impl Plugin for VersionBumpPlugin {
 }
 
 fn handle_bump_version(
-    requests: Query<(Entity, &CliInvocation), Without<CliResult>>,
+    requests: Query<(Entity, &CliInvocation), Without<CliOutcome>>,
     mut commands: Commands,
 ) {
     for (entity, invocation) in &requests {
@@ -37,7 +37,7 @@ fn handle_bump_version(
             Ok(()) => Ok(0),
             Err(error) => Err(error.to_string()),
         };
-        commands.entity(entity).insert(CliResult(outcome));
+        commands.entity(entity).insert(CliOutcome(outcome));
     }
 }
 

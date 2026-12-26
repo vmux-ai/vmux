@@ -7,7 +7,7 @@ use std::time::Duration;
 use bevy_app::{App, Update};
 use bevy_ecs::prelude::*;
 use serde::{Deserialize, Serialize};
-use vmux_ecs::cli::{CliInvocation, CliResult};
+use vmux_ecs::cli::{CliInvocation, CliOutcome};
 use vmux_ecs::{CreatedAt, OperationBundle, OperationState};
 
 use crate::Result;
@@ -87,7 +87,7 @@ impl AutoUpdateSession {
         let operation = app.world_mut().spawn(Request::automatic()).id();
         loop {
             app.update();
-            if let Some(result) = app.world().get::<CliResult>(operation) {
+            if let Some(result) = app.world().get::<CliOutcome>(operation) {
                 if let Some(handoff) = app.world().get::<HandedOff>(operation) {
                     return Some(handoff.0);
                 }
@@ -412,10 +412,10 @@ pub(super) struct HandedOffProcess {
 }
 
 fn accept(
-    invocations: Query<(Entity, &CliInvocation), (Without<Request>, Without<CliResult>)>,
+    invocations: Query<(Entity, &CliInvocation), (Without<Request>, Without<CliOutcome>)>,
     requests: Query<
         (Entity, &Request, Option<&Installation>),
-        (Without<Accepted>, Without<CliResult>),
+        (Without<Accepted>, Without<CliOutcome>),
     >,
     signals: Option<Res<Signals>>,
     process_env: Res<ProcessEnvironment>,
@@ -475,7 +475,7 @@ fn accept(
                     Err(error) => {
                         commands
                             .entity(entity)
-                            .insert(CliResult(Err(error.to_string())));
+                            .insert(CliOutcome(Err(error.to_string())));
                     }
                 }
                 continue;
@@ -483,7 +483,7 @@ fn accept(
         };
         let policy = InstallationPolicy::from(&installation);
         if request.automatic && (!policy.standalone || !policy.trusted) {
-            commands.entity(entity).insert(CliResult::default());
+            commands.entity(entity).insert(CliOutcome::default());
             continue;
         }
         if signals.is_none() {
@@ -494,7 +494,7 @@ fn accept(
                 Err(error) => {
                     commands
                         .entity(entity)
-                        .insert(CliResult(Err(error.to_string())));
+                        .insert(CliOutcome(Err(error.to_string())));
                     continue;
                 }
             }
@@ -591,7 +591,7 @@ esac
             let deadline = Instant::now() + Duration::from_secs(10);
             loop {
                 app.update();
-                if let Some(result) = app.world().get::<CliResult>(operation) {
+                if let Some(result) = app.world().get::<CliOutcome>(operation) {
                     assert!(matches!(
                         app.world().get::<OperationState>(operation),
                         Some(

@@ -6,7 +6,7 @@ use bevy_app::{App, Update};
 use bevy_ecs::prelude::*;
 use bevy_ecs::system::SystemParam;
 use vmux_ecs::OperationState;
-use vmux_ecs::cli::{CliInvocation, CliResult};
+use vmux_ecs::cli::{CliInvocation, CliOutcome};
 
 use crate::debug::jobs::{AcquireTarget, AcquiredLock};
 use crate::repository::Checkout;
@@ -48,7 +48,7 @@ fn track_sessions(
             Has<Accepted>,
             Option<&mut HudSession>,
         ),
-        Without<CliResult>,
+        Without<CliOutcome>,
     >,
     env_config: Res<TuiEnvConfig>,
     mut commands: Commands,

@@ -5,7 +5,7 @@ use bevy_app::{App, Plugin, Update};
 use bevy_ecs::prelude::*;
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
-use vmux_ecs::cli::CliResult;
+use vmux_ecs::cli::CliOutcome;
 use vmux_path::BoundedFile;
 
 #[cfg(feature = "demo")]
@@ -360,7 +360,7 @@ impl From<&Path> for FallbackDelegateResult {
 }
 
 fn check(
-    requests: Query<(Entity, &DemoCliCheck), (Without<DemoCliOutput>, Without<CliResult>)>,
+    requests: Query<(Entity, &DemoCliCheck), (Without<DemoCliOutput>, Without<CliOutcome>)>,
     mut commands: Commands,
 ) {
     for (entity, req) in &requests {
@@ -369,14 +369,14 @@ fn check(
                 commands.entity(entity).insert(output);
             }
             Err(error) => {
-                commands.entity(entity).insert(CliResult(Err(error)));
+                commands.entity(entity).insert(CliOutcome(Err(error)));
             }
         }
     }
 }
 
 fn review(
-    requests: Query<(Entity, &DemoCliReview), (Without<DemoCliOutput>, Without<CliResult>)>,
+    requests: Query<(Entity, &DemoCliReview), (Without<DemoCliOutput>, Without<CliOutcome>)>,
     mut commands: Commands,
 ) {
     for (entity, req) in &requests {
@@ -403,19 +403,19 @@ fn review(
                             .insert(DemoCliOutput { ok: true, rendered });
                     }
                     Err(e) => {
-                        commands.entity(entity).insert(CliResult(Err(e)));
+                        commands.entity(entity).insert(CliOutcome(Err(e)));
                     }
                 },
                 Err(e) => {
                     commands
                         .entity(entity)
-                        .insert(CliResult(Err(e.to_string())));
+                        .insert(CliOutcome(Err(e.to_string())));
                 }
             }
         }
         #[cfg(not(feature = "demo"))]
         {
-            commands.entity(entity).insert(CliResult(
+            commands.entity(entity).insert(CliOutcome(
                 FallbackDelegateResult::from(req.root.as_path()).0,
             ));
         }
@@ -423,7 +423,7 @@ fn review(
 }
 
 fn record(
-    requests: Query<(Entity, &DemoCliRecord), Without<CliResult>>,
+    requests: Query<(Entity, &DemoCliRecord), Without<CliOutcome>>,
     #[cfg(feature = "demo")] active: Query<(), With<DemoCliAsync>>,
     mut commands: Commands,
 ) {
@@ -458,7 +458,7 @@ fn record(
         }
         #[cfg(not(feature = "demo"))]
         {
-            commands.entity(entity).insert(CliResult(
+            commands.entity(entity).insert(CliOutcome(
                 FallbackDelegateResult::from(req.root.as_path()).0,
             ));
         }
@@ -466,7 +466,7 @@ fn record(
 }
 
 fn publish(
-    requests: Query<(Entity, &DemoCliPublish), Without<CliResult>>,
+    requests: Query<(Entity, &DemoCliPublish), Without<CliOutcome>>,
     #[cfg(feature = "demo")] active: Query<(), With<DemoCliAsync>>,
     mut commands: Commands,
 ) {
@@ -501,7 +501,7 @@ fn publish(
         }
         #[cfg(not(feature = "demo"))]
         {
-            commands.entity(entity).insert(CliResult(
+            commands.entity(entity).insert(CliOutcome(
                 FallbackDelegateResult::from(req.root.as_path()).0,
             ));
         }

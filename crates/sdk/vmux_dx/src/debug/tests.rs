@@ -7,7 +7,7 @@ use std::time::{Duration, Instant};
 
 use bevy_app::App;
 use sha2::{Digest, Sha256};
-use vmux_ecs::cli::CliResult;
+use vmux_ecs::cli::CliOutcome;
 use vmux_ecs::{OperationBundle, OperationState, Order};
 
 use super::requests::*;
@@ -119,7 +119,7 @@ impl Fixture {
         self.app
             .world_mut()
             .entity_mut(self.operation)
-            .remove::<CliResult>()
+            .remove::<CliOutcome>()
             .insert(OperationState::Running);
         self.app.world_mut().spawn((
             crate::Step,
@@ -131,7 +131,7 @@ impl Fixture {
         let deadline = Instant::now() + Duration::from_secs(30);
         loop {
             self.app.update();
-            if let Some(result) = self.app.world().get::<CliResult>(self.operation) {
+            if let Some(result) = self.app.world().get::<CliOutcome>(self.operation) {
                 return result.0.as_ref().copied().unwrap_or(1);
             }
             assert!(Instant::now() < deadline, "debug operation did not finish");
@@ -556,7 +556,7 @@ fn a_second_typed_request_cannot_replace_an_accepted_workflow() {
     let deadline = Instant::now() + Duration::from_secs(30);
     loop {
         fixture.app.update();
-        if let Some(result) = fixture.app.world().get::<CliResult>(fixture.operation) {
+        if let Some(result) = fixture.app.world().get::<CliOutcome>(fixture.operation) {
             assert_eq!(result.0.as_ref().copied().unwrap(), 0);
             break;
         }

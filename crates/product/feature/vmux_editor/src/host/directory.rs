@@ -233,7 +233,7 @@ mod tests {
     use super::*;
     use bevy_cef::prelude::Browsers;
     use std::fs;
-    use vmux_ecs::{AsyncTask, TaskResult, TaskToken};
+    use vmux_ecs::{AsyncTask, TaskOutcome, TaskToken};
 
     struct BreadcrumbFixture {
         app: App,
@@ -427,7 +427,7 @@ mod tests {
             fixture
                 .app
                 .world()
-                .get::<TaskResult<FileBreadcrumbState>>(fixture.entity)
+                .get::<TaskOutcome<FileBreadcrumbState>>(fixture.entity)
                 .is_none()
         );
         let state = fixture

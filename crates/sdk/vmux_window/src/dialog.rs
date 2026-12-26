@@ -25,9 +25,9 @@ impl Plugin for NativeDialogPlugin {
         }
         app.init_resource::<Installed>()
             .add_plugins((
-                IoTaskPlugin::<FolderPickResult>::default(),
-                IoTaskPlugin::<FilePickResult>::default(),
-                IoTaskPlugin::<MessageDialogResult>::default(),
+                IoTaskPlugin::<FolderPickOutcome>::default(),
+                IoTaskPlugin::<FilePickOutcome>::default(),
+                IoTaskPlugin::<MessageDialogOutcome>::default(),
             ))
             .configure_sets(Update, NativeDialogSet::Dispatch.after(OperationSet::Admit))
             .configure_sets(
@@ -175,16 +175,16 @@ impl MessageDialogRequest {
 }
 
 #[derive(Component, Clone, Debug, PartialEq, Eq)]
-pub struct FolderPickResult(pub Option<PathBuf>);
+pub struct FolderPickOutcome(pub Option<PathBuf>);
 
 #[derive(Component, Clone, Debug, PartialEq, Eq)]
-pub struct FilePickResult(pub Vec<PathBuf>);
+pub struct FilePickOutcome(pub Vec<PathBuf>);
 
 #[derive(Component, Clone, Debug, PartialEq, Eq)]
-pub struct MessageDialogResult(pub bool);
+pub struct MessageDialogOutcome(pub bool);
 
 #[cfg(not(target_os = "ios"))]
-impl From<(DialogButtons, RfdMessageDialogResult)> for MessageDialogResult {
+impl From<(DialogButtons, RfdMessageDialogResult)> for MessageDialogOutcome {
     fn from((buttons, result): (DialogButtons, RfdMessageDialogResult)) -> Self {
         let accepted = match buttons {
             DialogButtons::Ok | DialogButtons::OkCancel => {
@@ -211,8 +211,11 @@ type PendingDialogFilter<T> = (
 );
 
 fn dispatch_folders(
-    mut pending: Query<PendingDialogData<FolderPickRequest>, PendingDialogFilter<FolderPickResult>>,
-    active: Query<(&OperationTarget, &OperationState), With<IoTask<FolderPickResult>>>,
+    mut pending: Query<
+        PendingDialogData<FolderPickRequest>,
+        PendingDialogFilter<FolderPickOutcome>,
+    >,
+    active: Query<(&OperationTarget, &OperationState), With<IoTask<FolderPickOutcome>>>,
     mut commands: Commands,
 ) {
     let mut busy: HashSet<Entity> = active
@@ -249,20 +252,20 @@ fn dispatch_folders(
                     .pick_folder()
                     .await
                     .map(|folder| folder.path().to_path_buf());
-                Ok::<_, String>(FolderPickResult(selected))
+                Ok::<_, String>(FolderPickOutcome(selected))
             }
             #[cfg(target_os = "ios")]
             {
                 let _ = request;
-                Ok::<_, String>(FolderPickResult(None))
+                Ok::<_, String>(FolderPickOutcome(None))
             }
         }));
     }
 }
 
 fn dispatch_files(
-    mut pending: Query<PendingDialogData<FilePickRequest>, PendingDialogFilter<FilePickResult>>,
-    active: Query<(&OperationTarget, &OperationState), With<IoTask<FilePickResult>>>,
+    mut pending: Query<PendingDialogData<FilePickRequest>, PendingDialogFilter<FilePickOutcome>>,
+    active: Query<(&OperationTarget, &OperationState), With<IoTask<FilePickOutcome>>>,
     mut commands: Commands,
 ) {
     let mut busy: HashSet<Entity> = active
@@ -310,12 +313,12 @@ fn dispatch_files(
                         .map(|file| vec![file.path().to_path_buf()])
                         .unwrap_or_default()
                 };
-                Ok::<_, String>(FilePickResult(paths))
+                Ok::<_, String>(FilePickOutcome(paths))
             }
             #[cfg(target_os = "ios")]
             {
                 let _ = request;
-                Ok::<_, String>(FilePickResult(Vec::new()))
+                Ok::<_, String>(FilePickOutcome(Vec::new()))
             }
         }));
     }
@@ -324,9 +327,9 @@ fn dispatch_files(
 fn dispatch_messages(
     mut pending: Query<
         PendingDialogData<MessageDialogRequest>,
-        PendingDialogFilter<MessageDialogResult>,
+        PendingDialogFilter<MessageDialogOutcome>,
     >,
-    active: Query<(&OperationTarget, &OperationState), With<IoTask<MessageDialogResult>>>,
+    active: Query<(&OperationTarget, &OperationState), With<IoTask<MessageDialogOutcome>>>,
     mut commands: Commands,
 ) {
     let mut busy: HashSet<Entity> = active
@@ -357,12 +360,12 @@ fn dispatch_messages(
                     .set_buttons(MessageButtons::from(request.buttons))
                     .show()
                     .await;
-                Ok::<_, String>(MessageDialogResult::from((request.buttons, result)))
+                Ok::<_, String>(MessageDialogOutcome::from((request.buttons, result)))
             }
             #[cfg(target_os = "ios")]
             {
                 let _ = request;
-                Ok::<_, String>(MessageDialogResult(false))
+                Ok::<_, String>(MessageDialogOutcome(false))
             }
         }));
     }
@@ -372,9 +375,9 @@ fn cancel_tasks(
     tasks: Query<
         (Entity, &OperationState),
         Or<(
-            With<IoTask<FolderPickResult>>,
-            With<IoTask<FilePickResult>>,
-            With<IoTask<MessageDialogResult>>,
+            With<IoTask<FolderPickOutcome>>,
+            With<IoTask<FilePickOutcome>>,
+            With<IoTask<MessageDialogOutcome>>,
         )>,
     >,
     mut commands: Commands,
@@ -384,9 +387,9 @@ fn cancel_tasks(
             continue;
         }
         commands.entity(entity).try_remove::<(
-            IoTask<FolderPickResult>,
-            IoTask<FilePickResult>,
-            IoTask<MessageDialogResult>,
+            IoTask<FolderPickOutcome>,
+            IoTask<FilePickOutcome>,
+            IoTask<MessageDialogOutcome>,
             FolderPickRequest,
             FilePickRequest,
             MessageDialogRequest,
@@ -395,10 +398,10 @@ fn cancel_tasks(
 }
 
 fn collect_folders(
-    succeeded: Query<(Entity, &OperationState), Added<FolderPickResult>>,
+    succeeded: Query<(Entity, &OperationState), Added<FolderPickOutcome>>,
     failed: Query<
-        (Entity, &OperationState, &TaskError<FolderPickResult>),
-        Added<TaskError<FolderPickResult>>,
+        (Entity, &OperationState, &TaskError<FolderPickOutcome>),
+        Added<TaskError<FolderPickOutcome>>,
     >,
     mut commands: Commands,
 ) {
@@ -407,7 +410,7 @@ fn collect_folders(
         if matches!(state, OperationState::Pending | OperationState::Running) {
             commands.trigger(OperationCompleted::ok(entity));
         } else {
-            commands.entity(entity).try_remove::<FolderPickResult>();
+            commands.entity(entity).try_remove::<FolderPickOutcome>();
         }
     }
     for (entity, state, error) in &failed {
@@ -417,16 +420,16 @@ fn collect_folders(
         } else {
             commands
                 .entity(entity)
-                .try_remove::<TaskError<FolderPickResult>>();
+                .try_remove::<TaskError<FolderPickOutcome>>();
         }
     }
 }
 
 fn collect_files(
-    succeeded: Query<(Entity, &OperationState), Added<FilePickResult>>,
+    succeeded: Query<(Entity, &OperationState), Added<FilePickOutcome>>,
     failed: Query<
-        (Entity, &OperationState, &TaskError<FilePickResult>),
-        Added<TaskError<FilePickResult>>,
+        (Entity, &OperationState, &TaskError<FilePickOutcome>),
+        Added<TaskError<FilePickOutcome>>,
     >,
     mut commands: Commands,
 ) {
@@ -435,7 +438,7 @@ fn collect_files(
         if matches!(state, OperationState::Pending | OperationState::Running) {
             commands.trigger(OperationCompleted::ok(entity));
         } else {
-            commands.entity(entity).try_remove::<FilePickResult>();
+            commands.entity(entity).try_remove::<FilePickOutcome>();
         }
     }
     for (entity, state, error) in &failed {
@@ -445,16 +448,16 @@ fn collect_files(
         } else {
             commands
                 .entity(entity)
-                .try_remove::<TaskError<FilePickResult>>();
+                .try_remove::<TaskError<FilePickOutcome>>();
         }
     }
 }
 
 fn collect_messages(
-    succeeded: Query<(Entity, &OperationState), Added<MessageDialogResult>>,
+    succeeded: Query<(Entity, &OperationState), Added<MessageDialogOutcome>>,
     failed: Query<
-        (Entity, &OperationState, &TaskError<MessageDialogResult>),
-        Added<TaskError<MessageDialogResult>>,
+        (Entity, &OperationState, &TaskError<MessageDialogOutcome>),
+        Added<TaskError<MessageDialogOutcome>>,
     >,
     mut commands: Commands,
 ) {
@@ -463,7 +466,7 @@ fn collect_messages(
         if matches!(state, OperationState::Pending | OperationState::Running) {
             commands.trigger(OperationCompleted::ok(entity));
         } else {
-            commands.entity(entity).try_remove::<MessageDialogResult>();
+            commands.entity(entity).try_remove::<MessageDialogOutcome>();
         }
     }
     for (entity, state, error) in &failed {
@@ -473,7 +476,7 @@ fn collect_messages(
         } else {
             commands
                 .entity(entity)
-                .try_remove::<TaskError<MessageDialogResult>>();
+                .try_remove::<TaskError<MessageDialogOutcome>>();
         }
     }
 }
@@ -508,7 +511,7 @@ mod tests {
             .spawn((
                 OperationBundle::named("dialog.folder").running(),
                 OperationTarget::new(owner),
-                IoTask::new(pool.spawn(future::pending::<Result<FolderPickResult, String>>())),
+                IoTask::new(pool.spawn(future::pending::<Result<FolderPickOutcome, String>>())),
             ))
             .id();
         let duplicate = app
@@ -545,7 +548,7 @@ mod tests {
                 IoTask::new(pool.spawn(async move {
                     let _notice = DropNotice(dropped_tx);
                     started_tx.send(()).unwrap();
-                    future::pending::<Result<MessageDialogResult, String>>().await
+                    future::pending::<Result<MessageDialogOutcome, String>>().await
                 })),
             ))
             .id();
@@ -559,7 +562,7 @@ mod tests {
         dropped_rx.recv_timeout(Duration::from_secs(2)).unwrap();
         assert!(
             app.world()
-                .get::<IoTask<MessageDialogResult>>(entity)
+                .get::<IoTask<MessageDialogOutcome>>(entity)
                 .is_none()
         );
     }
@@ -579,7 +582,7 @@ mod tests {
             .spawn((
                 OperationBundle::named("dialog.folder").running(),
                 IoTask::new(
-                    pool.spawn(async move { Ok::<_, String>(FolderPickResult(Some(picked))) }),
+                    pool.spawn(async move { Ok::<_, String>(FolderPickOutcome(Some(picked))) }),
                 ),
             ))
             .id();
@@ -588,7 +591,7 @@ mod tests {
                 .spawn((
                     OperationBundle::named("dialog.files").running(),
                     IoTask::new(pool.spawn(async {
-                        Ok::<_, String>(FilePickResult(vec![PathBuf::from("/a")]))
+                        Ok::<_, String>(FilePickOutcome(vec![PathBuf::from("/a")]))
                     })),
                 ))
                 .id();
@@ -597,7 +600,7 @@ mod tests {
             .spawn((
                 OperationBundle::named("dialog.message").running(),
                 IoTask::new(
-                    pool.spawn(async { Err::<MessageDialogResult, String>("closed".into()) }),
+                    pool.spawn(async { Err::<MessageDialogOutcome, String>("closed".into()) }),
                 ),
             ))
             .id();
@@ -612,12 +615,12 @@ mod tests {
             .unwrap();
 
         assert_eq!(
-            app.world().get::<FolderPickResult>(folder_op),
-            Some(&FolderPickResult(Some(expected)))
+            app.world().get::<FolderPickOutcome>(folder_op),
+            Some(&FolderPickOutcome(Some(expected)))
         );
         assert_eq!(
-            app.world().get::<FilePickResult>(file_op),
-            Some(&FilePickResult(vec![PathBuf::from("/a")]))
+            app.world().get::<FilePickOutcome>(file_op),
+            Some(&FilePickOutcome(vec![PathBuf::from("/a")]))
         );
     }
 
@@ -631,14 +634,14 @@ mod tests {
             .spawn((
                 OperationBundle::named("dialog.folder"),
                 OperationTarget::new(owner),
-                FolderPickResult(Some(PathBuf::from("/tmp/stale"))),
+                FolderPickOutcome(Some(PathBuf::from("/tmp/stale"))),
             ))
             .insert(OperationState::Canceled)
             .id();
 
         app.update();
 
-        assert!(app.world().get::<FolderPickResult>(canceled).is_none());
+        assert!(app.world().get::<FolderPickOutcome>(canceled).is_none());
         TestDriver(&mut app).assert_operation(canceled, OperationState::Canceled);
     }
 }

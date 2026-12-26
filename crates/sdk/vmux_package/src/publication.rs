@@ -459,7 +459,7 @@ mod tests {
             if fixture
                 .app
                 .world()
-                .get::<vmux_ecs::cli::CliResult>(fixture.context)
+                .get::<vmux_ecs::cli::CliOutcome>(fixture.context)
                 .is_some()
             {
                 break;

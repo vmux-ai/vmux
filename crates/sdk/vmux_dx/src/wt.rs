@@ -5,7 +5,7 @@ use bevy_app::{App, Plugin, Update};
 use bevy_ecs::prelude::*;
 use serde::{Deserialize, Serialize};
 use vmux_ecs::Order;
-use vmux_ecs::cli::{CliArgOsValue, CliArgValue, CliFlag, CliInvocation, CliResult};
+use vmux_ecs::cli::{CliArgOsValue, CliArgValue, CliFlag, CliInvocation, CliOutcome};
 
 use crate::Stage;
 
@@ -195,7 +195,7 @@ fn parse(
         '_,
         '_,
         (Entity, &'static CliInvocation),
-        (Without<WorktreeParsed>, Without<CliResult>),
+        (Without<WorktreeParsed>, Without<CliOutcome>),
     >,
     mut commands: Commands,
 ) {
@@ -215,7 +215,7 @@ fn parse(
             Err(error) => {
                 commands
                     .entity(entity)
-                    .insert(CliResult(Err(error.to_string())));
+                    .insert(CliOutcome(Err(error.to_string())));
                 continue;
             }
         };
@@ -229,7 +229,7 @@ fn parse(
                 let Some(name) = CliArgValue::from((invocation, "name")).0 else {
                     commands
                         .entity(entity)
-                        .insert(CliResult(Err("Missing worktree name".into())));
+                        .insert(CliOutcome(Err("Missing worktree name".into())));
                     continue;
                 };
                 let branch = CliArgValue::from((invocation, "branch"))
@@ -279,7 +279,7 @@ fn report_create(
         '_,
         '_,
         (Entity, &'static WorktreeCreateRequest),
-        (With<WorktreeExecuted>, Without<CliResult>),
+        (With<WorktreeExecuted>, Without<CliOutcome>),
     >,
     worktrees: Query<
         '_,
@@ -321,7 +321,7 @@ fn report_create(
                 Err(error) => {
                     commands
                         .entity(entity)
-                        .insert(CliResult(Err(error.to_string())));
+                        .insert(CliOutcome(Err(error.to_string())));
                     continue;
                 }
             }
@@ -336,7 +336,7 @@ fn report_create(
         println!("{rendered}");
         commands
             .entity(entity)
-            .insert((WorktreeReportOutput(rendered), CliResult(Ok(0))));
+            .insert((WorktreeReportOutput(rendered), CliOutcome(Ok(0))));
     }
 }
 
@@ -345,7 +345,7 @@ fn report_list(
         '_,
         '_,
         (Entity, &'static WorktreeListRequest),
-        (With<WorktreeDiscovered>, Without<CliResult>),
+        (With<WorktreeDiscovered>, Without<CliOutcome>),
     >,
     worktrees: Query<
         '_,
@@ -393,7 +393,7 @@ fn report_list(
                 Err(error) => {
                     commands
                         .entity(entity)
-                        .insert(CliResult(Err(error.to_string())));
+                        .insert(CliOutcome(Err(error.to_string())));
                     continue;
                 }
             }
@@ -417,7 +417,7 @@ fn report_list(
         println!("{rendered}");
         commands
             .entity(entity)
-            .insert((WorktreeReportOutput(rendered), CliResult(Ok(0))));
+            .insert((WorktreeReportOutput(rendered), CliOutcome(Ok(0))));
     }
 }
 
@@ -426,7 +426,7 @@ fn report_clean(
         '_,
         '_,
         (Entity, &'static WorktreeCleanRequest),
-        (With<WorktreeExecuted>, Without<CliResult>),
+        (With<WorktreeExecuted>, Without<CliOutcome>),
     >,
     worktrees: Query<
         '_,
@@ -489,7 +489,7 @@ fn report_clean(
                 Err(error) => {
                     commands
                         .entity(entity)
-                        .insert(CliResult(Err(error.to_string())));
+                        .insert(CliOutcome(Err(error.to_string())));
                     continue;
                 }
             }
@@ -528,6 +528,6 @@ fn report_clean(
         println!("{rendered}");
         commands
             .entity(entity)
-            .insert((WorktreeReportOutput(rendered), CliResult(Ok(0))));
+            .insert((WorktreeReportOutput(rendered), CliOutcome(Ok(0))));
     }
 }

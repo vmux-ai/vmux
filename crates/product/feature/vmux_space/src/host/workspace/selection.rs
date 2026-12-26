@@ -17,7 +17,7 @@ use vmux_feature::command::ResolvedLocale;
 use vmux_git::worktree::CheckoutInfo;
 use vmux_ui::i18n::Locale;
 use vmux_window::dialog::{
-    FolderPickRequest, FolderPickResult, NativeDialogPlugin, NativeDialogSet,
+    FolderPickOutcome, FolderPickRequest, NativeDialogPlugin, NativeDialogSet,
 };
 
 use super::super::agent_workspace::AgentWorkspaceRequestSet;
@@ -192,7 +192,7 @@ impl AgentWorkspacePicker<'_, '_> {
                 agent_entity: agent,
                 session_entity: session,
             },
-            FolderPickResult(Some(path)),
+            FolderPickOutcome(Some(path)),
         ));
         if let Some(wake) = self.wake.as_deref() {
             wake.0.wake_by_ref();
@@ -244,7 +244,7 @@ fn drain_picker_tasks(
     pickers: Query<(
         Entity,
         &PendingWorkspacePicker,
-        Option<&FolderPickResult>,
+        Option<&FolderPickOutcome>,
         &OperationState,
     )>,
     chat_views: Query<(), With<SessionView>>,

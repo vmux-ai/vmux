@@ -4,7 +4,7 @@ use bevy_app::{App, Plugin, Update};
 use bevy_ecs::prelude::*;
 use vmux_ecs::{OperationBundle, OperationState, OperationTarget, UiEvent, UiPlugin};
 use vmux_window::dialog::{
-    FolderPickRequest, FolderPickResult, NativeDialogPlugin, NativeDialogSet,
+    FolderPickOutcome, FolderPickRequest, NativeDialogPlugin, NativeDialogSet,
 };
 
 use crate::event::GitRepositoryPickerRequest;
@@ -72,7 +72,7 @@ fn poll_repository_pickers(
     pending: Query<(
         Entity,
         &PendingGitRepositoryPicker,
-        Option<&FolderPickResult>,
+        Option<&FolderPickOutcome>,
         &OperationState,
     )>,
     mut commands: Commands,
@@ -130,7 +130,7 @@ mod tests {
             OperationBundle::named("git.repository_picker").running(),
             OperationTarget::new(webview),
             PendingGitRepositoryPicker { webview },
-            FolderPickResult(Some(PathBuf::from("/tmp/example-repo"))),
+            FolderPickOutcome(Some(PathBuf::from("/tmp/example-repo"))),
         ));
 
         app.update();

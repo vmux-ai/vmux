@@ -58,7 +58,7 @@ fn native_receipts_cannot_cross_their_captured_operation_when_a_step_is_reparent
             fixture
                 .app
                 .world()
-                .get::<CliResult>(fixture.operation)
+                .get::<CliOutcome>(fixture.operation)
                 .is_none()
         );
         fixture

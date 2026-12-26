@@ -181,7 +181,9 @@ impl Command for ReadWindowResponse {
 
     fn apply(self, world: &mut World) {
         let mut state = SystemState::<(Single<&ExtensionModel>, WindowRead)>::new(world);
-        let (model, mut reader) = state.get_mut(world);
+        let Ok((model, mut reader)) = state.get_mut(world) else {
+            return;
+        };
         let not_found = |msg| ExtensionApiError::new("window_not_found", msg);
         let populate = self
             .options

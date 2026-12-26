@@ -1,6 +1,6 @@
 use bevy_app::{App, Plugin, Update};
 use bevy_ecs::prelude::*;
-use vmux_ecs::cli::{CliInvocation, CliResult};
+use vmux_ecs::cli::{CliInvocation, CliOutcome};
 use vmux_feature::manifest::FeaturePlugin;
 
 use crate::command::CliRuntimePlugin;
@@ -45,7 +45,7 @@ fn open(
     for (entity, invocation) in &invocations {
         if invocation.command == "app.open" {
             let result = Platform::open_app(&env_config);
-            commands.entity(entity).insert(CliResult::from(result));
+            commands.entity(entity).insert(CliOutcome::from(result));
         }
     }
 }

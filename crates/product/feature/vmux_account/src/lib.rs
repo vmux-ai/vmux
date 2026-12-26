@@ -16,7 +16,7 @@ pub use profile::{Account, Binding, BindingState, Owner, Profile, SyncEnabled};
 pub use profile::{Failure, FailureKind};
 
 #[cfg(feature = "cloud")]
-pub use availability::AccountCloudFlag;
+pub use availability::AccountCloudToggle;
 #[cfg(all(feature = "profile-binding", not(target_os = "ios")))]
 pub use profile_binding::ProfileBindingPlugin;
 #[cfg(feature = "cloud")]

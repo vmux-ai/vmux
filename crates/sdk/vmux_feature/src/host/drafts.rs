@@ -5,7 +5,7 @@ use bevy_ecs::prelude::*;
 use vmux_ecs::{Revision, UiEvent};
 
 use super::client::{self, AdminHttpClient, Endpoint};
-use super::{Context, Draft, Flag, FlagStatus, Pending, PublicationAttempt};
+use super::{Context, Draft, FlagEntry, FlagStatus, Pending, PublicationAttempt};
 use crate::state::{
     DraftConfigurationEditRequest, DraftDiscardRequest, DraftEditRequest, DraftPublishRequest,
     DraftReviewRequest, DraftSaveRequest,
@@ -29,7 +29,7 @@ fn edit(
     trigger: On<UiEvent<DraftEditRequest>>,
     mut contexts: Query<&mut Context>,
     attempts: Query<&PublicationAttempt>,
-    mut flags: Query<(&Name, &ChildOf, &mut Flag)>,
+    mut flags: Query<(&Name, &ChildOf, &mut FlagEntry)>,
     drafts: Query<&ChildOf, With<Draft>>,
     mut commands: Commands,
 ) {
@@ -60,7 +60,7 @@ fn configure(
     trigger: On<UiEvent<DraftConfigurationEditRequest>>,
     mut contexts: Query<&mut Context>,
     attempts: Query<&PublicationAttempt>,
-    mut flags: Query<(&Name, &ChildOf, &mut Flag)>,
+    mut flags: Query<(&Name, &ChildOf, &mut FlagEntry)>,
     drafts: Query<&ChildOf, With<Draft>>,
     mut commands: Commands,
 ) {
@@ -106,7 +106,7 @@ fn save(
     mut contexts: Query<(&mut Context, Has<PublicationAttempt>)>,
     endpoints: Query<&Endpoint>,
     drafts: Query<(&Name, &Revision, &ChildOf, &Draft)>,
-    flags: Query<(&Name, &ChildOf, &Flag)>,
+    flags: Query<(&Name, &ChildOf, &FlagEntry)>,
     mut commands: Commands,
     access: crate::access::Access,
 ) {
@@ -174,7 +174,7 @@ fn review(
     mut contexts: Query<(&mut Context, Has<PublicationAttempt>)>,
     endpoints: Query<&Endpoint>,
     drafts: Query<(&Name, &Revision, &ChildOf, &Draft)>,
-    flags: Query<(&ChildOf, &Flag)>,
+    flags: Query<(&ChildOf, &FlagEntry)>,
     mut commands: Commands,
     access: crate::access::Access,
 ) {
@@ -242,7 +242,7 @@ fn publish(
     mut contexts: Query<(&mut Context, Option<&PublicationAttempt>)>,
     endpoints: Query<&Endpoint>,
     drafts: Query<(&Name, &Revision, &ChildOf, &Draft)>,
-    flags: Query<(&ChildOf, &Flag)>,
+    flags: Query<(&ChildOf, &FlagEntry)>,
     mut commands: Commands,
     access: crate::access::Access,
 ) {
@@ -327,7 +327,7 @@ fn discard(
     mut contexts: Query<(&mut Context, Has<PublicationAttempt>)>,
     endpoints: Query<&Endpoint>,
     drafts: Query<(Entity, &Name, &Revision, &ChildOf), With<Draft>>,
-    mut flags: Query<(&ChildOf, &mut Flag)>,
+    mut flags: Query<(&ChildOf, &mut FlagEntry)>,
     mut commands: Commands,
     access: crate::access::Access,
 ) {

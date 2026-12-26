@@ -3,7 +3,7 @@ use std::path::{Path, PathBuf};
 use std::process::Command;
 
 use bevy_app::App;
-use vmux_ecs::cli::{CliInvocation, CliResult};
+use vmux_ecs::cli::{CliInvocation, CliOutcome};
 
 use super::{
     DirtyState, MergeStatus, WorktreeCleanJsonReport, WorktreeHome, WorktreeJsonEntry,
@@ -68,8 +68,8 @@ fn run_wt_command(
     app.update();
     let result = app
         .world()
-        .get::<CliResult>(entity)
-        .expect("CliResult must be populated")
+        .get::<CliOutcome>(entity)
+        .expect("CliOutcome must be populated")
         .0
         .clone();
     let output = app

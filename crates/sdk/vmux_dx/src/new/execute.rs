@@ -1,6 +1,6 @@
 use bevy_app::{App, Plugin, Update};
 use bevy_ecs::prelude::*;
-use vmux_ecs::cli::CliResult;
+use vmux_ecs::cli::CliOutcome;
 use vmux_path::AtomicFile;
 
 use super::{
@@ -29,7 +29,7 @@ fn prepare_dirs(
             With<ScaffoldRequest>,
             With<ScaffoldPlanned>,
             Without<ScaffoldDirsReady>,
-            Without<CliResult>,
+            Without<CliOutcome>,
         ),
     >,
     targets: Query<(&ChildOf, &TargetDir, &GeneratedFiles), With<ScaffoldTarget>>,
@@ -66,7 +66,7 @@ fn prepare_dirs(
             let message = failure.to_string();
             commands
                 .entity(entity)
-                .insert((ScaffoldFailure(failure), CliResult(Err(message))));
+                .insert((ScaffoldFailure(failure), CliOutcome(Err(message))));
         } else {
             commands.entity(entity).insert(ScaffoldDirsReady);
         }
@@ -80,7 +80,7 @@ fn write_files(
             With<ScaffoldRequest>,
             With<ScaffoldDirsReady>,
             Without<ScaffoldWritten>,
-            Without<CliResult>,
+            Without<CliOutcome>,
         ),
     >,
     targets: Query<(&ChildOf, &TargetDir, &GeneratedFiles), With<ScaffoldTarget>>,
@@ -108,7 +108,7 @@ fn write_files(
             let message = failure.to_string();
             commands
                 .entity(entity)
-                .insert((ScaffoldFailure(failure), CliResult(Err(message))));
+                .insert((ScaffoldFailure(failure), CliOutcome(Err(message))));
         } else {
             commands.entity(entity).insert(ScaffoldWritten);
         }

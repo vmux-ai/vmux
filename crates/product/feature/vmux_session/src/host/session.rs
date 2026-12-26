@@ -35,8 +35,8 @@ pub(crate) use agent::{
 };
 pub use agent::{PendingAgentChoice, USER_CHOICE_REQUESTED};
 pub use projections::{
-    ChatAttachmentProjection, ChatBranchesProjection, ChatComposerContext, ChatHistoryQuery,
-    ChatHistoryResult, ChatMediaProjection, ChatResumeProjection, ChatSnapshotProjection,
+    ChatAttachmentProjection, ChatBranchesProjection, ChatComposerContext, ChatHistoryOutcome,
+    ChatHistoryQuery, ChatMediaProjection, ChatResumeProjection, ChatSnapshotProjection,
     ChatSynced, ChatTranscriptProjection, SessionView, SessionViews, TranscriptPage,
     TranscriptTail,
 };

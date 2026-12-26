@@ -12,7 +12,7 @@ use vmux_ecs::{
 use vmux_git::RepoInfoCache;
 use vmux_session::{CatalogSnapshot, CreateRequest, Created, Route, SessionId};
 use vmux_window::dialog::{
-    FolderPickRequest, FolderPickResult, NativeDialogPlugin, NativeDialogSet,
+    FolderPickOutcome, FolderPickRequest, NativeDialogPlugin, NativeDialogSet,
 };
 
 use actions::ActionsPlugin;
@@ -267,7 +267,7 @@ fn finish_directory_pickers(
     pending: Query<(
         Entity,
         &PendingDirectoryPicker,
-        Option<&FolderPickResult>,
+        Option<&FolderPickOutcome>,
         &OperationState,
     )>,
     mut revision: ResMut<DirectoryRevision>,

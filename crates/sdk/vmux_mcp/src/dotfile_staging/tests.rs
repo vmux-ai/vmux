@@ -2,7 +2,7 @@ use super::*;
 use crate::dotfiles::ImportedDotfiles;
 use std::time::{Duration, Instant};
 use vmux_ecs::OperationBundle;
-use vmux_ecs::cli::{CliInvocation, CliResult};
+use vmux_ecs::cli::{CliInvocation, CliOutcome};
 use vmux_tool::ToolOperationSucceeded;
 
 struct Fixture {
@@ -410,7 +410,7 @@ fn cli_waits_for_published_configuration_recovery_after_packages_return() {
         );
         std::thread::sleep(Duration::from_millis(1));
     }
-    assert!(fixture.app.world().get::<CliResult>(request).is_none());
+    assert!(fixture.app.world().get::<CliOutcome>(request).is_none());
     assert!(fixture.store.execution.lease().is_none());
     assert_eq!(
         std::fs::read(input.join("editor/.editor")).unwrap(),
@@ -418,7 +418,7 @@ fn cli_waits_for_published_configuration_recovery_after_packages_return() {
     );
     std::fs::remove_dir(&manifest).unwrap();
     fixture.finish(request);
-    while fixture.app.world().get::<CliResult>(request).is_none() {
+    while fixture.app.world().get::<CliOutcome>(request).is_none() {
         fixture.app.update();
         assert!(
             Instant::now() < deadline,
@@ -430,7 +430,7 @@ fn cli_waits_for_published_configuration_recovery_after_packages_return() {
         fixture
             .app
             .world()
-            .get::<CliResult>(request)
+            .get::<CliOutcome>(request)
             .unwrap()
             .0
             .is_err()

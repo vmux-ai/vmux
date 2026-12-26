@@ -7,7 +7,7 @@ use vmux_ecs::{
 use vmux_git::RepositoryProvisionCompleted;
 use vmux_project::ProjectRoute;
 use vmux_project::contract::{ProjectCatalogView, ProjectUiState, ProjectView};
-use vmux_window::dialog::FolderPickResult;
+use vmux_window::dialog::FolderPickOutcome;
 
 use super::{
     Deletion, DeletionOutcome, ImportDialog, PendingArchive, PendingProjectOperation,
@@ -225,7 +225,7 @@ fn start_imports(
         &ImportDialog,
         &OperationState,
     )>,
-    dialogs: Query<(&OperationState, Option<&FolderPickResult>)>,
+    dialogs: Query<(&OperationState, Option<&FolderPickOutcome>)>,
     pages: Query<(&vmux_ecs::PageMetadata, &ProjectPageRevision)>,
     wake: Option<Res<JobWake>>,
     registrations: vmux_project::Registrations,

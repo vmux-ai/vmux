@@ -2,7 +2,7 @@ use std::path::PathBuf;
 
 use bevy_app::{App, Plugin, Update};
 use bevy_ecs::prelude::*;
-use vmux_ecs::cli::{CliArgOsValue, CliArgValue, CliFlag, CliInvocation, CliResult};
+use vmux_ecs::cli::{CliArgOsValue, CliArgValue, CliFlag, CliInvocation, CliOutcome};
 
 use super::{
     DemoCliCheck, DemoCliParsed, DemoCliPublish, DemoCliRecord, DemoCliReview, DemoCliSet,
@@ -20,7 +20,7 @@ impl Plugin for ParsePlugin {
 }
 
 fn check_review(
-    requests: Query<(Entity, &CliInvocation), (Without<DemoCliParsed>, Without<CliResult>)>,
+    requests: Query<(Entity, &CliInvocation), (Without<DemoCliParsed>, Without<CliOutcome>)>,
     mut commands: Commands,
 ) {
     for (entity, invocation) in &requests {
@@ -39,7 +39,7 @@ fn check_review(
             Err(error) => {
                 commands
                     .entity(entity)
-                    .insert((DemoCliParsed, CliResult(Err(error.to_string()))));
+                    .insert((DemoCliParsed, CliOutcome(Err(error.to_string()))));
                 continue;
             }
         };
@@ -101,7 +101,7 @@ fn check_review(
 }
 
 fn record_publish(
-    requests: Query<(Entity, &CliInvocation), (Without<DemoCliParsed>, Without<CliResult>)>,
+    requests: Query<(Entity, &CliInvocation), (Without<DemoCliParsed>, Without<CliOutcome>)>,
     mut commands: Commands,
 ) {
     for (entity, invocation) in &requests {
@@ -120,7 +120,7 @@ fn record_publish(
             Err(error) => {
                 commands
                     .entity(entity)
-                    .insert((DemoCliParsed, CliResult(Err(error.to_string()))));
+                    .insert((DemoCliParsed, CliOutcome(Err(error.to_string()))));
                 continue;
             }
         };

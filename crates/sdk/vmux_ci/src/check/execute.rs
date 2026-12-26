@@ -4,7 +4,7 @@ use std::path::{Path, PathBuf};
 use bevy_app::{App, Plugin, Update};
 use bevy_ecs::prelude::*;
 use vmux_ecs::Order;
-use vmux_ecs::cli::CliResult;
+use vmux_ecs::cli::CliOutcome;
 use vmux_ecs::time::Clock;
 
 use super::demo::DemoValidation;
@@ -361,7 +361,7 @@ type GateRow = (
 type ExecPending = (
     With<CheckPlanned>,
     Without<CheckExecuted>,
-    Without<CliResult>,
+    Without<CliOutcome>,
 );
 
 fn run_workspace(
@@ -378,7 +378,7 @@ fn run_workspace(
             Err(error) => {
                 commands
                     .entity(entity)
-                    .insert(CliResult(Err(error.to_string())));
+                    .insert(CliOutcome(Err(error.to_string())));
                 continue;
             }
         };
@@ -388,7 +388,7 @@ fn run_workspace(
             Err(error) => {
                 commands
                     .entity(entity)
-                    .insert(CliResult(Err(error.to_string())));
+                    .insert(CliOutcome(Err(error.to_string())));
                 continue;
             }
         };

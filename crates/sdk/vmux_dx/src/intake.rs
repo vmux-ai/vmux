@@ -12,7 +12,7 @@ use crate::{
 };
 use bevy_app::{App, Update};
 use bevy_ecs::prelude::*;
-use vmux_ecs::cli::{CliInvocation, CliResult};
+use vmux_ecs::cli::{CliInvocation, CliOutcome};
 use vmux_ecs::{CreatedAt, Cwd, OperationBundle, OperationState};
 
 pub(crate) struct IntakePlugin;
@@ -59,7 +59,7 @@ impl bevy_app::Plugin for IntakePlugin {
     }
 }
 
-fn normalize(mut requests: Query<&mut CliInvocation, Without<CliResult>>) {
+fn normalize(mut requests: Query<&mut CliInvocation, Without<CliOutcome>>) {
     for mut invocation in &mut requests {
         if invocation.command == "dx.desktop" {
             invocation.command = "dx.run".into();
@@ -91,7 +91,7 @@ fn initialize(
             Err(error) => {
                 commands
                     .entity(entity)
-                    .insert(CliResult(Err(error.to_string())));
+                    .insert(CliOutcome(Err(error.to_string())));
             }
         }
     }
@@ -117,7 +117,7 @@ fn admit(
                 started.context == completion.context && started.attempt == completion.attempt
             });
         if !valid {
-            commands.entity(completion.context).insert(CliResult(Err(
+            commands.entity(completion.context).insert(CliOutcome(Err(
                 "Development admission ownership changed".into(),
             )));
         } else if states
@@ -127,7 +127,7 @@ fn admit(
             let code = (128 + crate::platform::SignalPending::from(()).0.unwrap_or(15)) as u8;
             commands
                 .entity(completion.context)
-                .insert(CliResult(Ok(code)));
+                .insert(CliOutcome(Ok(code)));
         } else {
             match &completion.result {
                 Ok(_) => {
@@ -138,7 +138,7 @@ fn admit(
                 Err(error) => {
                     commands
                         .entity(completion.context)
-                        .insert(CliResult(Err(error.to_string())));
+                        .insert(CliOutcome(Err(error.to_string())));
                 }
             }
         }
@@ -170,7 +170,7 @@ type PrepData = (
     &'static mut Settings,
 );
 
-type Prep<F> = (With<Preparing>, Without<CliResult>, F);
+type Prep<F> = (With<Preparing>, Without<CliOutcome>, F);
 
 fn resolve(
     requests: Query<IncomingRow, IncomingFilter>,
@@ -195,7 +195,7 @@ fn resolve(
             println!(
                 "Vmux development commands: tui, setup, new, init, desktop, build, run, serve, bundle, example, stop, test, lint, check, wt, doctor, cache\nUse vmux <command> --help."
             );
-            commands.entity(entity).insert(CliResult::default());
+            commands.entity(entity).insert(CliOutcome::default());
             continue;
         }
         let direct = match invocation.command.as_str() {
@@ -205,7 +205,7 @@ fn resolve(
         };
         if let Some(outcome) = direct {
             let result = outcome.map(|()| 0).map_err(|error| error.to_string());
-            commands.entity(entity).insert(CliResult(result));
+            commands.entity(entity).insert(CliOutcome(result));
             continue;
         }
         let resolved: Result<Checkout> = match provider {
@@ -246,7 +246,7 @@ fn resolve(
             Err(error) => {
                 commands
                     .entity(entity)
-                    .insert(CliResult(Err(error.to_string())));
+                    .insert(CliOutcome(Err(error.to_string())));
                 continue;
             }
         };
@@ -268,7 +268,7 @@ fn load_settings(
         {
             commands
                 .entity(entity)
-                .insert(CliResult(Err(error.to_string())));
+                .insert(CliOutcome(Err(error.to_string())));
             continue;
         }
         let config = if dispatch.is_some() {
@@ -285,7 +285,7 @@ fn load_settings(
             Err(error) => {
                 commands
                     .entity(entity)
-                    .insert(CliResult(Err(error.to_string())));
+                    .insert(CliOutcome(Err(error.to_string())));
                 continue;
             }
         };
@@ -295,7 +295,7 @@ fn load_settings(
         {
             commands
                 .entity(entity)
-                .insert(CliResult(Err(error.to_string())));
+                .insert(CliOutcome(Err(error.to_string())));
             continue;
         }
         commands.entity(entity).insert((config, SettingsLoaded));
@@ -349,7 +349,7 @@ fn configure_target(
                 Err(e) => {
                     commands
                         .entity(entity)
-                        .insert(CliResult(Err(e.to_string())));
+                        .insert(CliOutcome(Err(e.to_string())));
                     continue;
                 }
             }
@@ -464,14 +464,14 @@ fn accept(
             Err(error) => {
                 commands
                     .entity(entity)
-                    .insert(CliResult(Err(error.to_string())));
+                    .insert(CliOutcome(Err(error.to_string())));
                 continue;
             }
         };
         let Ok(operation) = OperationBundle::try_new(&invocation.command) else {
             commands
                 .entity(entity)
-                .insert(CliResult(Err("Invalid development command".into())));
+                .insert(CliOutcome(Err("Invalid development command".into())));
             continue;
         };
         if !validated

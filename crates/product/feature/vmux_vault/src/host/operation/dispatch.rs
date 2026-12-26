@@ -9,7 +9,7 @@ use vmux_ecs::{
     Generation, JobWake, OperationBundle, OperationRetained, OperationState, OperationTarget,
     OperationTargetRevision,
 };
-use vmux_window::dialog::{FolderPickRequest, FolderPickResult};
+use vmux_window::dialog::{FolderPickOutcome, FolderPickRequest};
 
 use crate::platform::{Platform, VaultPlatform};
 use crate::state::{
@@ -370,7 +370,7 @@ fn connect_cloud(
 
 fn finish_cloud_folder_pick(
     pending: Query<(Entity, &CloudFolderPick)>,
-    dialogs: Query<(&OperationState, Option<&FolderPickResult>)>,
+    dialogs: Query<(&OperationState, Option<&FolderPickOutcome>)>,
     mut commands: Commands,
 ) {
     for (entity, pick) in &pending {

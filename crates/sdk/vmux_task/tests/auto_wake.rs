@@ -6,7 +6,7 @@ use std::time::{Duration, Instant};
 
 use bevy_app::App;
 use bevy_tasks::TaskPoolBuilder;
-use vmux_task::{AsyncTask, TaskPlugin, TaskResult, TaskWake, TaskWaker};
+use vmux_task::{AsyncTask, TaskOutcome, TaskPlugin, TaskWake, TaskWaker};
 
 struct ChannelWake(mpsc::SyncSender<()>);
 
@@ -41,14 +41,14 @@ fn task_plugin_auto_binds_task_waker_from_task_wake_resource() {
     wake_rx.recv_timeout(Duration::from_secs(2)).unwrap();
     app.update();
     while wake_rx.try_recv().is_ok() {}
-    assert!(app.world().get::<TaskResult<u32>>(entity).is_none());
+    assert!(app.world().get::<TaskOutcome<u32>>(entity).is_none());
 
     release_tx.send(()).unwrap();
     wake_rx.recv_timeout(Duration::from_secs(2)).unwrap();
     app.update();
     assert_eq!(
         app.world_mut()
-            .get_mut::<TaskResult<u32>>(entity)
+            .get_mut::<TaskOutcome<u32>>(entity)
             .unwrap()
             .value
             .take(),
@@ -81,14 +81,14 @@ fn task_plugin_binds_unbound_waker_when_task_wake_arrives_later() {
     release_tx.send(()).unwrap();
     wake_rx.recv_timeout(Duration::from_secs(2)).unwrap();
     let deadline = Instant::now() + Duration::from_secs(2);
-    while app.world().get::<TaskResult<u32>>(entity).is_none() {
+    while app.world().get::<TaskOutcome<u32>>(entity).is_none() {
         assert!(Instant::now() < deadline);
         app.update();
         std::thread::yield_now();
     }
     assert_eq!(
         app.world_mut()
-            .get_mut::<TaskResult<u32>>(entity)
+            .get_mut::<TaskOutcome<u32>>(entity)
             .unwrap()
             .value
             .take(),

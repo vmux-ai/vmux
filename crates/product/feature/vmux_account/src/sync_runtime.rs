@@ -84,7 +84,7 @@ enum SyncPhase {
 }
 
 #[derive(Component)]
-pub struct ProfileSyncFlag;
+pub struct ProfileSyncToggle;
 
 #[derive(Component, Clone)]
 struct Pause {

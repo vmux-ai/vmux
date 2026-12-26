@@ -1,6 +1,6 @@
 use bevy_app::{App, Update};
 use bevy_ecs::prelude::*;
-use vmux_ecs::cli::{CliInvocation, CliResult};
+use vmux_ecs::cli::{CliInvocation, CliOutcome};
 use vmux_ecs::{CreatedAt, OperationState};
 
 use crate::debug;
@@ -161,4 +161,4 @@ pub(super) type PlanRow = (
     &'static Tail,
 );
 
-pub(super) type PlanFilter = (With<Accepted>, Without<Planned>, Without<CliResult>);
+pub(super) type PlanFilter = (With<Accepted>, Without<Planned>, Without<CliOutcome>);

@@ -3,7 +3,7 @@ use std::ffi::OsString;
 
 use bevy_app::{App, AppExit, PreStartup, PreUpdate};
 use bevy_ecs::prelude::*;
-use vmux_ecs::cli::{CliInvocation, CliResult, CliSet};
+use vmux_ecs::cli::{CliInvocation, CliOutcome, CliSet};
 use vmux_ecs::{Active, Order};
 use vmux_feature::cli::CliManifest;
 use vmux_feature::manifest::FeatureManifest;
@@ -201,7 +201,7 @@ fn report(probe: Option<Res<Probe>>, failure: Res<Failure>, mut exits: MessageWr
 }
 
 fn route(
-    requests: Query<(Entity, &CliInvocation), (Without<Dispatch>, Without<CliResult>)>,
+    requests: Query<(Entity, &CliInvocation), (Without<Dispatch>, Without<CliOutcome>)>,
     providers: Query<Entity, With<Validated>>,
     catalog: Catalog,
     mut commands: Commands,
@@ -287,7 +287,7 @@ fn route(
             .keys()
             .any(|key| !known.contains(key.as_str()))
         {
-            commands.entity(entity).insert(CliResult(Err(
+            commands.entity(entity).insert(CliOutcome(Err(
                 "Workspace provider argument is not declared".into(),
             )));
             continue;

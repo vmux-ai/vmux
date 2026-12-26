@@ -5,7 +5,7 @@ use bevy_ecs::prelude::*;
 use bevy_tasks::IoTaskPool;
 use vmux_ecs::event::{FileBreadcrumbRequest, FileBreadcrumbState, FilePreviewRequest};
 use vmux_ecs::{
-    AsyncTask, TaskApply, TaskPlugin, TaskResult, TaskSet, TaskToken, TaskWaker, UiEvent,
+    AsyncTask, TaskApply, TaskOutcome, TaskPlugin, TaskSet, TaskToken, TaskWaker, UiEvent,
 };
 
 use super::{
@@ -179,7 +179,7 @@ fn cancel_breadcrumbs(tasks: Query<(&FileView, &BreadcrumbPath, &TaskToken)>) {
 fn finish_breadcrumb(
     mut tasks: Query<(
         Entity,
-        &mut TaskResult<FileBreadcrumbState>,
+        &mut TaskOutcome<FileBreadcrumbState>,
         &BreadcrumbPath,
     )>,
     mut commands: Commands,

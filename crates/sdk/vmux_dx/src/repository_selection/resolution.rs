@@ -3,7 +3,7 @@ use std::collections::BTreeSet;
 use bevy_app::{App, Update};
 use bevy_ecs::prelude::*;
 use vmux_ecs::Cwd;
-use vmux_ecs::cli::CliResult;
+use vmux_ecs::cli::CliOutcome;
 
 use super::{Choice, Input, Inspected, Location, Scan, Scanned, Step, Worktree};
 use crate::Completed;
@@ -24,7 +24,7 @@ impl bevy_app::Plugin for ResolutionPlugin {
 }
 
 fn settle(
-    requests: Query<(Entity, &Children), (With<Scanned>, Without<Inspected>, Without<CliResult>)>,
+    requests: Query<(Entity, &Children), (With<Scanned>, Without<Inspected>, Without<CliOutcome>)>,
     completed: Query<Entity, (With<Scan>, With<Completed>)>,
     scans: Query<Entity, With<Scan>>,
     worktrees: Query<(Entity, &Cwd, &Worktree, &ChildOf)>,
@@ -50,7 +50,7 @@ fn settle(
 fn choose(
     requests: Query<
         (Entity, &Input, &Location),
-        (With<Inspected>, Without<Choice>, Without<CliResult>),
+        (With<Inspected>, Without<Choice>, Without<CliOutcome>),
     >,
     worktrees: Query<(Entity, &Cwd, &Worktree, &ChildOf)>,
     mut commands: Commands,
@@ -97,11 +97,11 @@ fn choose(
             };
             commands
                 .entity(request)
-                .insert(CliResult(Err(error.into())));
+                .insert(CliOutcome(Err(error.into())));
         } else if let Some((entity, _)) = best {
             commands.entity(request).insert(Choice(entity));
         } else {
-            commands.entity(request).insert(CliResult(Err(
+            commands.entity(request).insert(CliOutcome(Err(
                 "Branch has no worktree; create its worktree explicitly first".into(),
             )));
         }
@@ -109,7 +109,7 @@ fn choose(
 }
 
 fn finish(
-    requests: Query<(Entity, &Input, &Choice), (Without<Checkout>, Without<CliResult>)>,
+    requests: Query<(Entity, &Input, &Choice), (Without<Checkout>, Without<CliOutcome>)>,
     folders: Query<&Cwd>,
     process_env: Res<ProcessEnvironment>,
     mut commands: Commands,
@@ -138,7 +138,7 @@ fn finish(
             }
         }
         if !is_external && !ProjectConfigLoader::has_manifest(&root) {
-            commands.entity(entity).insert(CliResult(Err(
+            commands.entity(entity).insert(CliOutcome(Err(
                 "Selected checkout has no initialized Vmux project manifest (vmux.toml)".into(),
             )));
             continue;
@@ -148,7 +148,7 @@ fn finish(
             Err(error) => {
                 commands
                     .entity(entity)
-                    .insert(CliResult(Err(error.to_string())));
+                    .insert(CliOutcome(Err(error.to_string())));
                 continue;
             }
         };
@@ -167,7 +167,7 @@ fn finish(
             Err(error) => {
                 commands
                     .entity(entity)
-                    .insert(CliResult(Err(error.to_string())));
+                    .insert(CliOutcome(Err(error.to_string())));
             }
         }
     }

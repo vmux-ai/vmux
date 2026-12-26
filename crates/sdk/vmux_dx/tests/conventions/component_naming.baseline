@@ -1,6 +1,3 @@
-crates/product/feature/vmux_account/src/availability.rs::AccountCloudFlag|component_flag
-crates/product/feature/vmux_account/src/flag_registry.rs::BridgedFlag|component_flag
-crates/product/feature/vmux_account/src/sync_runtime.rs::ProfileSyncFlag|component_flag
 crates/product/feature/vmux_acp/src/acp.rs::AcpSessionConfigRequest|component_request
 crates/product/feature/vmux_acp/src/acp.rs::AcpSessionStatusRequest|component_request
 crates/product/feature/vmux_acp/src/approval.rs::ScopeRequest|component_request
@@ -30,13 +27,11 @@ crates/product/feature/vmux_service/src/host/cli.rs::ServiceStartRequest|compone
 crates/product/feature/vmux_service/src/host/cli.rs::ServiceStatusRequest|component_request
 crates/product/feature/vmux_service/src/host/cli.rs::ServiceStopRequest|component_request
 crates/product/feature/vmux_service/src/host/cli.rs::ServiceUninstallRequest|component_request
-crates/product/feature/vmux_session/src/host/session/projections.rs::ChatHistoryResult|component_result
 crates/product/feature/vmux_start/src/branches/bridge.rs::BranchRequest|component_request
 crates/product/feature/vmux_start/src/branches/bridge.rs::CurrentRequest|component_request
 crates/product/feature/vmux_vault/src/host.rs::VaultOperationRequest|component_request
 crates/product/feature/vmux_vault/src/host/connect.rs::ConnectKeyRequest|component_request
 crates/product/feature/vmux_vault/src/host/key.rs::EcsKeyRequest|component_request
-crates/product/feature/vmux_vault/src/host/key.rs::KeyResult|component_result
 crates/product/feature/vmux_vault/src/host/key.rs::StoreRequest|component_request
 crates/product/feature/vmux_vault/src/host/reconcile.rs::JsonMergeRequest|component_request
 crates/product/feature/vmux_vault/src/host/reconcile.rs::LocalTextMergeRequest|component_request
@@ -70,11 +65,9 @@ crates/sdk/vmux_dx/src/wt.rs::WorktreeCleanRequest|component_request
 crates/sdk/vmux_dx/src/wt.rs::WorktreeCreateRequest|component_request
 crates/sdk/vmux_dx/src/wt.rs::WorktreeListRequest|component_request
 crates/sdk/vmux_ecs/src/agent.rs::PendingAgentRequest|component_request
-crates/sdk/vmux_ecs/src/cli.rs::CliResult|component_result
 crates/sdk/vmux_ecs/src/lease.rs::LeaseRequest|component_request
 crates/sdk/vmux_ecs/src/record/schema.rs::CaptureRequest|component_request
 crates/sdk/vmux_ecs/src/record/schema.rs::RestoreRequest|component_request
-crates/sdk/vmux_feature/src/host.rs::Flag|component_flag
 crates/sdk/vmux_http/src/message.rs::HttpRequest|component_request
 crates/sdk/vmux_lsp/src/install_runtime.rs::Request|component_request
 crates/sdk/vmux_lsp/src/removal.rs::Request|component_request
@@ -92,7 +85,6 @@ crates/sdk/vmux_package/src/updates.rs::Request|component_request
 crates/sdk/vmux_project/src/registration/model.rs::ArchiveProjectRequest|component_request
 crates/sdk/vmux_project/src/registration/model.rs::RemoveProjectRequest|component_request
 crates/sdk/vmux_project/src/registration/model.rs::SaveProjectRequest|component_request
-crates/sdk/vmux_task/src/lib.rs::TaskResult|component_result
 crates/sdk/vmux_tool/src/cli_bridge.rs::CliToolRequest|component_request
 crates/sdk/vmux_tool/src/lib.rs::McpResolveRequest|component_request
 crates/sdk/vmux_tool/src/registry.rs::ToolCatalogRequest|component_request
@@ -104,8 +96,5 @@ crates/sdk/vmux_tool/src/storage/write.rs::WriteRequest|component_request
 crates/sdk/vmux_tool/src/tool_inventory.rs::ImportRequest|component_request
 crates/sdk/vmux_vm/src/control.rs::Request|component_request
 crates/sdk/vmux_window/src/dialog.rs::FilePickRequest|component_request
-crates/sdk/vmux_window/src/dialog.rs::FilePickResult|component_result
 crates/sdk/vmux_window/src/dialog.rs::FolderPickRequest|component_request
-crates/sdk/vmux_window/src/dialog.rs::FolderPickResult|component_result
 crates/sdk/vmux_window/src/dialog.rs::MessageDialogRequest|component_request
-crates/sdk/vmux_window/src/dialog.rs::MessageDialogResult|component_result

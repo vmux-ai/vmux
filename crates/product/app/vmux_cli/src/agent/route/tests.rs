@@ -4,7 +4,7 @@ use std::path::Path;
 
 use serde_json::{Value, json};
 use vmux_ecs::JsonArguments;
-use vmux_ecs::cli::{CliInvocation, CliResult};
+use vmux_ecs::cli::{CliInvocation, CliOutcome};
 use vmux_feature::CliCommandPlugin;
 use vmux_tool::ToolCommandFallback;
 
@@ -143,7 +143,13 @@ fn open_page_folds_container_variants_and_rejects_conflicting_flags() {
         "agent.layout.open_page",
         &[("target", &["tab"]), ("direction", &["left"])],
     );
-    assert!(app.world().get::<CliResult>(invocation).unwrap().0.is_err());
+    assert!(
+        app.world()
+            .get::<CliOutcome>(invocation)
+            .unwrap()
+            .0
+            .is_err()
+    );
 }
 
 #[test]
@@ -307,7 +313,7 @@ fn rejects_invalid_int_uint_bool_and_missing_required_arguments() {
         let (app, invocation) = dispatch_with_manifest("test.domain.run", pairs);
         let error = app
             .world()
-            .get::<CliResult>(invocation)
+            .get::<CliOutcome>(invocation)
             .unwrap()
             .0
             .as_ref()
@@ -389,7 +395,7 @@ fn typed_cli_command_macro_inserts_component_and_reports_parse_errors() {
     let (app, invocation) = dispatch_typed("test.typed.sample", &[("count", &["7"])], true);
     let error = app
         .world()
-        .get::<CliResult>(invocation)
+        .get::<CliOutcome>(invocation)
         .unwrap()
         .0
         .as_ref()
@@ -403,7 +409,7 @@ fn typed_cli_command_macro_inserts_component_and_reports_parse_errors() {
     );
     let error = app
         .world()
-        .get::<CliResult>(invocation)
+        .get::<CliOutcome>(invocation)
         .unwrap()
         .0
         .as_ref()
@@ -492,14 +498,20 @@ fn terminal_send_translates_tmux_keys_literal_hex_and_rejects_unknown_keys() {
     );
 
     let (app, invocation) = dispatch("agent.terminal.send", &[("text", &["C-invalid"])]);
-    assert!(app.world().get::<CliResult>(invocation).unwrap().0.is_err());
+    assert!(
+        app.world()
+            .get::<CliOutcome>(invocation)
+            .unwrap()
+            .0
+            .is_err()
+    );
 
     let (app, invocation) = dispatch(
         "agent.terminal.send",
         &[("text", &["C-invalid"]), ("json", &["true"])],
     );
     assert_eq!(
-        app.world().get::<CliResult>(invocation).unwrap().0,
+        app.world().get::<CliOutcome>(invocation).unwrap().0,
         Ok(1),
         "json mode must exit 1 with structured error"
     );
@@ -529,13 +541,25 @@ fn terminal_read_forwards_capture_flags_and_validates_target_and_bounds() {
     assert_eq!(args["alternate_screen"], true);
 
     let (app, invocation) = dispatch("agent.terminal.read", &[("target", &["bad:target:extra"])]);
-    assert!(app.world().get::<CliResult>(invocation).unwrap().0.is_err());
+    assert!(
+        app.world()
+            .get::<CliOutcome>(invocation)
+            .unwrap()
+            .0
+            .is_err()
+    );
 
     let (app, invocation) = dispatch(
         "agent.terminal.read",
         &[("terminal", &[&pid]), ("start", &["notanint"])],
     );
-    assert!(app.world().get::<CliResult>(invocation).unwrap().0.is_err());
+    assert!(
+        app.world()
+            .get::<CliOutcome>(invocation)
+            .unwrap()
+            .0
+            .is_err()
+    );
 }
 
 #[test]
@@ -600,16 +624,40 @@ fn targeted_layout_space_and_terminal_commands_forward_target_directly_in_one_ho
 #[test]
 fn layout_space_and_session_routes_fail_fast_on_invalid_targets_or_missing_args() {
     let (app, invocation) = dispatch("agent.layout.read", &[("target", &["work:.0"])]);
-    assert!(app.world().get::<CliResult>(invocation).unwrap().0.is_err());
+    assert!(
+        app.world()
+            .get::<CliOutcome>(invocation)
+            .unwrap()
+            .0
+            .is_err()
+    );
 
     let (app, invocation) = dispatch("agent.layout.select_tab", &[]);
-    assert!(app.world().get::<CliResult>(invocation).unwrap().0.is_err());
+    assert!(
+        app.world()
+            .get::<CliOutcome>(invocation)
+            .unwrap()
+            .0
+            .is_err()
+    );
 
     let (app, invocation) = dispatch("agent.space.delete", &[("target", &["a:b:c"])]);
-    assert!(app.world().get::<CliResult>(invocation).unwrap().0.is_err());
+    assert!(
+        app.world()
+            .get::<CliOutcome>(invocation)
+            .unwrap()
+            .0
+            .is_err()
+    );
 
     let (app, invocation) = dispatch("agent.session.kill", &[]);
-    assert!(app.world().get::<CliResult>(invocation).unwrap().0.is_err());
+    assert!(
+        app.world()
+            .get::<CliOutcome>(invocation)
+            .unwrap()
+            .0
+            .is_err()
+    );
 
     let (app, invocation) = dispatch(
         "agent.layout.open_page",
@@ -619,7 +667,13 @@ fn layout_space_and_session_routes_fail_fast_on_invalid_targets_or_missing_args(
             ("tmux_target", &["Work:0.0"]),
         ],
     );
-    assert!(app.world().get::<CliResult>(invocation).unwrap().0.is_err());
+    assert!(
+        app.world()
+            .get::<CliOutcome>(invocation)
+            .unwrap()
+            .0
+            .is_err()
+    );
 
     let (app, invocation) = dispatch(
         "agent.terminal.run",
@@ -629,5 +683,11 @@ fn layout_space_and_session_routes_fail_fast_on_invalid_targets_or_missing_args(
             ("target", &["Work:0.1"]),
         ],
     );
-    assert!(app.world().get::<CliResult>(invocation).unwrap().0.is_err());
+    assert!(
+        app.world()
+            .get::<CliOutcome>(invocation)
+            .unwrap()
+            .0
+            .is_err()
+    );
 }

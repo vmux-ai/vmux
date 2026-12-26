@@ -19,8 +19,7 @@ impl TuiModals<'_, '_> {
         service_requests: &mut MessageWriter<ServiceRequest>,
     ) -> bool {
         if !self.command_prompts.is_empty() {
-            sidebar_drag.active = None;
-            pane_drag.targets.clear();
+            (sidebar_drag.active, pane_drag.targets) = (None, Vec::new());
             return true;
         }
         if let Ok((nav_entity, mut nav)) = self.navigators.single_mut() {
@@ -53,8 +52,9 @@ impl TuiModals<'_, '_> {
             display.full_clear = true;
             return true;
         }
-        if let Ok((modal_entity, mut modal)) = self.settings_modals.single_mut() {
-            let state = self.settings_state();
+        if let Some(state) = (!self.settings_modals.is_empty()).then(|| self.settings_state())
+            && let Ok((modal_entity, mut modal)) = self.settings_modals.single_mut()
+        {
             (sidebar_drag.active, pane_drag.targets) = (None, Vec::new());
             if mouse.button == 64 || mouse.button == 65 {
                 let delta = if mouse.button == 64 { -1 } else { 1 };
@@ -78,8 +78,7 @@ impl TuiModals<'_, '_> {
             return true;
         }
         if !self.space_pickers.is_empty() {
-            sidebar_drag.active = None;
-            pane_drag.targets.clear();
+            (sidebar_drag.active, pane_drag.targets) = (None, Vec::new());
             return true;
         }
         false

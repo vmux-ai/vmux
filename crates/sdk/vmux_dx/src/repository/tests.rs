@@ -39,7 +39,7 @@ impl Fixture {
             }
             if app
                 .world()
-                .get::<vmux_ecs::cli::CliResult>(entity)
+                .get::<vmux_ecs::cli::CliOutcome>(entity)
                 .is_some()
             {
                 break;
@@ -52,7 +52,7 @@ impl Fixture {
         }
         Err(app
             .world()
-            .get::<vmux_ecs::cli::CliResult>(entity)
+            .get::<vmux_ecs::cli::CliOutcome>(entity)
             .unwrap()
             .0
             .as_ref()

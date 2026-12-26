@@ -9,7 +9,7 @@ use std::time::{Duration, Instant};
 use bevy_app::App;
 use bevy_ecs::prelude::*;
 use serde_json::Value;
-use vmux_ecs::cli::CliResult;
+use vmux_ecs::cli::CliOutcome;
 
 use super::{CiPlugin, CiRun, Emission, Input};
 use vmux_dx::environment::Environment;
@@ -165,7 +165,7 @@ impl Fixture {
         let deadline = Instant::now() + Duration::from_secs(30);
         loop {
             app.update();
-            if let Some(result) = app.world().get::<CliResult>(entity) {
+            if let Some(result) = app.world().get::<CliOutcome>(entity) {
                 let result = result.0.clone();
                 result?;
                 let mut query = app

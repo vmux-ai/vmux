@@ -2,7 +2,7 @@ use std::path::PathBuf;
 
 use bevy_app::{App, Plugin, Update};
 use bevy_ecs::prelude::*;
-use vmux_ecs::cli::CliResult;
+use vmux_ecs::cli::CliOutcome;
 
 use super::{
     GeneratedFile, GeneratedFiles, ScaffoldError, ScaffoldFailure, ScaffoldPlanned,
@@ -244,7 +244,7 @@ impl Plugin for PlanPlugin {
     }
 }
 
-type PlanFilter = (Without<ScaffoldPlanned>, Without<CliResult>);
+type PlanFilter = (Without<ScaffoldPlanned>, Without<CliOutcome>);
 
 fn plan_app(requests: Query<(Entity, &ScaffoldRequest), PlanFilter>, mut commands: Commands) {
     for (entity, request) in &requests {
@@ -273,7 +273,7 @@ fn plan_app(requests: Query<(Entity, &ScaffoldRequest), PlanFilter>, mut command
             let message = error.to_string();
             commands
                 .entity(entity)
-                .insert((ScaffoldFailure(error), CliResult(Err(message))));
+                .insert((ScaffoldFailure(error), CliOutcome(Err(message))));
             continue;
         }
         let target_dir = request.dir.join(input);
@@ -282,7 +282,7 @@ fn plan_app(requests: Query<(Entity, &ScaffoldRequest), PlanFilter>, mut command
             let message = error.to_string();
             commands
                 .entity(entity)
-                .insert((ScaffoldFailure(error), CliResult(Err(message))));
+                .insert((ScaffoldFailure(error), CliOutcome(Err(message))));
             continue;
         }
         let mut pascal = String::with_capacity(input.len());
@@ -367,7 +367,7 @@ fn plan_crate(requests: Query<(Entity, &ScaffoldRequest), PlanFilter>, mut comma
             let message = error.to_string();
             commands
                 .entity(entity)
-                .insert((ScaffoldFailure(error), CliResult(Err(message))));
+                .insert((ScaffoldFailure(error), CliOutcome(Err(message))));
             continue;
         };
         let member = format!("{member_prefix}/{input}");
@@ -377,7 +377,7 @@ fn plan_crate(requests: Query<(Entity, &ScaffoldRequest), PlanFilter>, mut comma
             let message = error.to_string();
             commands
                 .entity(entity)
-                .insert((ScaffoldFailure(error), CliResult(Err(message))));
+                .insert((ScaffoldFailure(error), CliOutcome(Err(message))));
             continue;
         }
         let mut pascal = String::with_capacity(noun.len());
@@ -452,7 +452,7 @@ fn plan_module(requests: Query<(Entity, &ScaffoldRequest), PlanFilter>, mut comm
             let message = error.to_string();
             commands
                 .entity(entity)
-                .insert((ScaffoldFailure(error), CliResult(Err(message))));
+                .insert((ScaffoldFailure(error), CliOutcome(Err(message))));
             continue;
         }
         let target_dir = if request.dir.file_name().and_then(|part| part.to_str()) == Some("src") {
@@ -466,7 +466,7 @@ fn plan_module(requests: Query<(Entity, &ScaffoldRequest), PlanFilter>, mut comm
             let message = error.to_string();
             commands
                 .entity(entity)
-                .insert((ScaffoldFailure(error), CliResult(Err(message))));
+                .insert((ScaffoldFailure(error), CliOutcome(Err(message))));
             continue;
         }
         let tests_path = target_dir.join(input).join("tests.rs");
@@ -475,7 +475,7 @@ fn plan_module(requests: Query<(Entity, &ScaffoldRequest), PlanFilter>, mut comm
             let message = error.to_string();
             commands
                 .entity(entity)
-                .insert((ScaffoldFailure(error), CliResult(Err(message))));
+                .insert((ScaffoldFailure(error), CliOutcome(Err(message))));
             continue;
         }
         let mut pascal = String::with_capacity(input.len());

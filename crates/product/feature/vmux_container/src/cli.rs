@@ -3,7 +3,7 @@ use std::path::PathBuf;
 
 use bevy_app::{App, Plugin, Update};
 use bevy_ecs::prelude::*;
-use vmux_ecs::cli::{CliInvocation, CliResult};
+use vmux_ecs::cli::{CliInvocation, CliOutcome};
 use vmux_feature::manifest::FeaturePlugin;
 use vmux_vm::Settings;
 
@@ -69,7 +69,7 @@ fn request(
             Err(error) => {
                 commands
                     .entity(entity)
-                    .insert(CliResult::from(Err::<i32, _>(error)));
+                    .insert(CliOutcome::from(Err::<i32, _>(error)));
                 continue;
             }
         };
@@ -114,7 +114,7 @@ fn started(
     };
     commands
         .entity(event.entity)
-        .insert(CliResult::from(result));
+        .insert(CliOutcome::from(result));
 }
 
 fn stopped(
@@ -132,7 +132,7 @@ fn stopped(
     };
     commands
         .entity(event.entity)
-        .insert(CliResult::from(result));
+        .insert(CliOutcome::from(result));
 }
 
 fn inspected(
@@ -159,7 +159,7 @@ fn inspected(
     };
     commands
         .entity(event.entity)
-        .insert(CliResult::from(result));
+        .insert(CliOutcome::from(result));
 }
 
 fn logged(
@@ -180,5 +180,5 @@ fn logged(
     };
     commands
         .entity(event.entity)
-        .insert(CliResult::from(result));
+        .insert(CliOutcome::from(result));
 }

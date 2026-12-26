@@ -4,7 +4,7 @@ use std::path::{Path, PathBuf};
 use bevy_app::{App, Plugin, Update};
 use bevy_ecs::prelude::*;
 use vmux_ecs::Order;
-use vmux_ecs::cli::CliResult;
+use vmux_ecs::cli::CliOutcome;
 use vmux_path::{AtomicFile, GitCheckoutRoot};
 
 use super::{
@@ -265,7 +265,7 @@ fn create(
         '_,
         '_,
         (Entity, &'static WorktreeCreateRequest),
-        (Without<WorktreeExecuted>, Without<CliResult>),
+        (Without<WorktreeExecuted>, Without<CliOutcome>),
     >,
     override_home: Option<Res<WorktreeHome>>,
     mut commands: Commands,
@@ -278,7 +278,7 @@ fn create(
                 _ => {
                     commands
                         .entity(entity)
-                        .insert(CliResult(Err("Missing HOME environment variable".into())));
+                        .insert(CliOutcome(Err("Missing HOME environment variable".into())));
                     continue;
                 }
             },
@@ -305,7 +305,7 @@ fn create(
             Err(error) => {
                 commands
                     .entity(entity)
-                    .insert(CliResult(Err(error.to_string())));
+                    .insert(CliOutcome(Err(error.to_string())));
             }
         }
     }
@@ -319,7 +319,7 @@ fn clean(
         (
             With<WorktreeCleanPlanned>,
             Without<WorktreeExecuted>,
-            Without<CliResult>,
+            Without<CliOutcome>,
         ),
     >,
     mut worktrees: Query<

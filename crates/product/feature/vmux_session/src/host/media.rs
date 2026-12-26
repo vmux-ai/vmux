@@ -4,7 +4,7 @@ use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
 use vmux_ecs::{Cwd, OperationBundle, OperationState, OperationTarget};
 use vmux_job::{BlockingTaskFailed, JobSet};
-use vmux_window::dialog::{FilePickRequest, FilePickResult, NativeDialogPlugin, NativeDialogSet};
+use vmux_window::dialog::{FilePickOutcome, FilePickRequest, NativeDialogPlugin, NativeDialogSet};
 
 use attachments::AttachmentsPlugin;
 pub use attachments::ChatAttachmentHydrationRequest;
@@ -213,7 +213,7 @@ fn finish_pick_files(
     picks: Query<(
         Entity,
         &PendingFilePick,
-        Option<&FilePickResult>,
+        Option<&FilePickOutcome>,
         &OperationState,
     )>,
     mut tasks: AttachmentTasks,

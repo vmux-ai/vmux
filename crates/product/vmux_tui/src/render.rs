@@ -124,14 +124,14 @@ impl RenderPowerOverlays<'_, '_> {
             tree_picker: self.tree_pickers.iter().next().map(|modal| {
                 (
                     modal.selected,
-                    WorkspaceTreeEntries::from((&self.state.nodes, &modal.collapsed)).0,
+                    WorkspaceTreeEntries::from((&self.state.nodes, &modal.collapsed)),
                 )
             }),
             find_window: self.find_windows.iter().next().map(|modal| {
                 (
                     modal.query.clone(),
                     modal.selected,
-                    WorkspaceWindowEntries::from((&self.state.nodes, modal.query.as_str())).0,
+                    WorkspaceWindowEntries::from((&self.state.nodes, modal.query.as_str())),
                 )
             }),
             rename_tab: self

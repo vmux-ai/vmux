@@ -44,7 +44,7 @@ fn poll_input(
         (With<Step>, Without<PassthroughStep>),
     >,
     modals: Query<(), Or<(With<Cockpit>, With<CleanPrompt>)>>,
-    sessions: Query<(Entity, &HudSession), Without<vmux_ecs::cli::CliResult>>,
+    sessions: Query<(Entity, &HudSession), Without<vmux_ecs::cli::CliOutcome>>,
     mut target: LiveTarget,
 ) {
     if !target.mode.interactive || !modals.is_empty() {

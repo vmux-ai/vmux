@@ -3,7 +3,7 @@ use std::path::{Path, PathBuf};
 
 use bevy_app::{App, Update};
 use bevy_ecs::prelude::*;
-use vmux_ecs::cli::{CliInvocation, CliResult};
+use vmux_ecs::cli::{CliInvocation, CliOutcome};
 use vmux_ecs::{CreatedAt, Cwd, OperationBundle, OperationState};
 use vmux_path::BoundedFile;
 
@@ -55,7 +55,7 @@ fn handle_list(requests: Query<IncomingRow, IncomingFilter>, mut commands: Comma
         let root = match WorkflowRoot::try_from(invocation) {
             Ok(WorkflowRoot(path)) => path,
             Err(error) => {
-                commands.entity(entity).insert(CliResult(Err(error)));
+                commands.entity(entity).insert(CliOutcome(Err(error)));
                 continue;
             }
         };
@@ -76,7 +76,7 @@ fn handle_list(requests: Query<IncomingRow, IncomingFilter>, mut commands: Comma
                 println!("{id:<18} {name:<24} {jobs} jobs, {steps} steps  ({rel})");
             }
         }
-        commands.entity(entity).insert(CliResult::default());
+        commands.entity(entity).insert(CliOutcome::default());
     }
 }
 
@@ -88,14 +88,14 @@ fn prepare_run(requests: Query<IncomingRow, IncomingFilter>, mut commands: Comma
         let root = match WorkflowRoot::try_from(invocation) {
             Ok(WorkflowRoot(path)) => path,
             Err(error) => {
-                commands.entity(entity).insert(CliResult(Err(error)));
+                commands.entity(entity).insert(CliOutcome(Err(error)));
                 continue;
             }
         };
         let Some(selector) = vmux_ecs::cli::CliArgValue::from((invocation, "name")).0 else {
             commands
                 .entity(entity)
-                .insert(CliResult(Err("Missing workflow name".into())));
+                .insert(CliOutcome(Err("Missing workflow name".into())));
             continue;
         };
         let (wf_name, jobs) = match WorkflowDagLoader(&root).load(
@@ -106,7 +106,7 @@ fn prepare_run(requests: Query<IncomingRow, IncomingFilter>, mut commands: Comma
             Err(error) => {
                 commands
                     .entity(entity)
-                    .insert(CliResult(Err(error.to_string())));
+                    .insert(CliOutcome(Err(error.to_string())));
                 continue;
             }
         };
@@ -116,7 +116,7 @@ fn prepare_run(requests: Query<IncomingRow, IncomingFilter>, mut commands: Comma
             Err(error) => {
                 commands
                     .entity(entity)
-                    .insert(CliResult(Err(error.to_string())));
+                    .insert(CliOutcome(Err(error.to_string())));
                 continue;
             }
         };

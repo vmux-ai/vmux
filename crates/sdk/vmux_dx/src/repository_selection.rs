@@ -4,7 +4,7 @@ use std::path::PathBuf;
 use bevy_app::{App, PreStartup, Update};
 use bevy_ecs::prelude::*;
 use vmux_ecs::JobWake;
-use vmux_ecs::cli::{CliInvocation, CliResult, CliWake};
+use vmux_ecs::cli::{CliInvocation, CliOutcome, CliWake};
 use vmux_ecs::{Cwd, OperationBundle, OperationState, Order};
 use vmux_job::{BlockingTaskPlugin, JobSet};
 
@@ -102,7 +102,7 @@ pub(super) struct Choice(pub(super) Entity);
 fn request(
     requests: Query<
         (Entity, &CliInvocation),
-        (Without<Input>, Without<Checkout>, Without<CliResult>),
+        (Without<Input>, Without<Checkout>, Without<CliOutcome>),
     >,
     mut commands: Commands,
 ) {
@@ -131,7 +131,7 @@ fn request(
                 Err(error) => {
                     commands
                         .entity(entity)
-                        .insert(CliResult(Err(error.to_string())));
+                        .insert(CliOutcome(Err(error.to_string())));
                     continue;
                 }
             },
@@ -150,7 +150,7 @@ fn request(
 }
 
 fn seed(
-    requests: Query<(Entity, &Input), (Without<Seeded>, Without<CliResult>)>,
+    requests: Query<(Entity, &Input), (Without<Seeded>, Without<CliOutcome>)>,
     mut commands: Commands,
 ) {
     for (entity, input) in &requests {
@@ -159,7 +159,7 @@ fn seed(
             Err(error) => {
                 commands
                     .entity(entity)
-                    .insert(CliResult(Err(error.to_string())));
+                    .insert(CliOutcome(Err(error.to_string())));
                 continue;
             }
         };
@@ -190,7 +190,7 @@ fn seed(
 }
 
 fn locate(
-    requests: Query<(Entity, &Input), (With<Seeded>, Without<Location>, Without<CliResult>)>,
+    requests: Query<(Entity, &Input), (With<Seeded>, Without<Location>, Without<CliOutcome>)>,
     directories: Query<(Entity, &Directory, &Order, &ChildOf)>,
     mut commands: Commands,
 ) {
@@ -218,7 +218,7 @@ fn locate(
                 };
                 commands
                     .entity(request)
-                    .insert(CliResult(Err(message.into())));
+                    .insert(CliOutcome(Err(message.into())));
             }
         }
     }
@@ -265,7 +265,7 @@ pub(super) struct Received(pub(super) String);
 pub(super) struct Missing;
 
 fn inspect(
-    requests: Query<(Entity, &Input, &Location), (Without<Scanned>, Without<CliResult>)>,
+    requests: Query<(Entity, &Input, &Location), (Without<Scanned>, Without<CliOutcome>)>,
     directories: Query<(&Cwd, &Directory)>,
     mut commands: Commands,
 ) {
@@ -298,7 +298,7 @@ fn cancel(
             With<Input>,
             Without<Checkout>,
             Without<crate::Accepted>,
-            Without<CliResult>,
+            Without<CliOutcome>,
         ),
     >,
     mut scans: Query<(Entity, &Scan, &mut OperationState), Without<Read>>,
@@ -314,7 +314,7 @@ fn cancel(
         if !pending.1 && !flights.iter().any(|flight| FlightPending::from(flight).0) {
             commands
                 .entity(entity)
-                .insert(CliResult(Ok((128 + signal) as u8)));
+                .insert(CliOutcome(Ok((128 + signal) as u8)));
         }
         for (scan_entity, scan, mut state) in &mut scans {
             if scan.owner != entity {

@@ -101,15 +101,15 @@ impl From<(&CliInvocation, &str)> for CliFlag {
 }
 
 #[derive(Component, Debug)]
-pub struct CliResult(pub Result<u8, String>);
+pub struct CliOutcome(pub Result<u8, String>);
 
-impl Default for CliResult {
+impl Default for CliOutcome {
     fn default() -> Self {
         Self(Ok(0))
     }
 }
 
-impl From<std::io::Result<i32>> for CliResult {
+impl From<std::io::Result<i32>> for CliOutcome {
     fn from(result: std::io::Result<i32>) -> Self {
         Self(
             result
@@ -119,7 +119,7 @@ impl From<std::io::Result<i32>> for CliResult {
     }
 }
 
-impl From<std::io::Result<()>> for CliResult {
+impl From<std::io::Result<()>> for CliOutcome {
     fn from(result: std::io::Result<()>) -> Self {
         Self(result.map(|()| 0).map_err(|error| error.to_string()))
     }

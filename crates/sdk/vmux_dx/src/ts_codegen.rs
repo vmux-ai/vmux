@@ -5,7 +5,7 @@ use bevy_app::{App, Plugin, Update};
 use bevy_ecs::prelude::*;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
-use vmux_ecs::cli::{CliInvocation, CliResult};
+use vmux_ecs::cli::{CliInvocation, CliOutcome};
 
 use crate::fs_jobs::CreateDirAll;
 use crate::ts_codegen_rust::RustContractScanner;
@@ -19,7 +19,10 @@ impl Plugin for TsCodegenPlugin {
     }
 }
 
-fn generate(requests: Query<(Entity, &CliInvocation), Without<CliResult>>, mut commands: Commands) {
+fn generate(
+    requests: Query<(Entity, &CliInvocation), Without<CliOutcome>>,
+    mut commands: Commands,
+) {
     for (entity, invocation) in &requests {
         if !(invocation.command == "dx.checks.codegen") {
             continue;
@@ -36,7 +39,7 @@ fn generate(requests: Query<(Entity, &CliInvocation), Without<CliResult>>, mut c
             Ok(()) => Ok(0),
             Err(error) => Err(error.to_string()),
         };
-        commands.entity(entity).insert(CliResult(outcome));
+        commands.entity(entity).insert(CliOutcome(outcome));
     }
 }
 

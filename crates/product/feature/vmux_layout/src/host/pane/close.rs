@@ -6,7 +6,7 @@ use vmux_ecs::LastActivatedAt;
 use vmux_ecs::{OperationBundle, OperationState, PageOpenRequest, PageOpenTarget};
 use vmux_flex::prelude::*;
 use vmux_window::dialog::{
-    DialogButtons, MessageDialogRequest, MessageDialogResult, NativeDialogPlugin, NativeDialogSet,
+    DialogButtons, MessageDialogOutcome, MessageDialogRequest, NativeDialogPlugin, NativeDialogSet,
 };
 
 use crate::{
@@ -297,7 +297,7 @@ fn poll_dialogs(
     dialogs: Query<(
         Entity,
         &CloseDialogOperation,
-        Option<&MessageDialogResult>,
+        Option<&MessageDialogOutcome>,
         &OperationState,
     )>,
     mut results: MessageWriter<CloseDialogResult>,

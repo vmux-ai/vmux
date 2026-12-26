@@ -3,7 +3,7 @@ use bevy_ecs::prelude::*;
 use vmux_ecs::UiEvent;
 
 use super::client::{self, AdminHttpClient, Endpoint, EndpointSummary};
-use super::{Context, Draft, Flag, History, Pending, PublicationAttempt, RollbackAttempt};
+use super::{Context, Draft, FlagEntry, History, Pending, PublicationAttempt, RollbackAttempt};
 use crate::state::FlagRollbackRequest;
 
 pub(super) struct HistoryPlugin;
@@ -19,7 +19,7 @@ fn rollback(
     contexts: Query<(&Context, Has<PublicationAttempt>)>,
     endpoints: Query<&Endpoint>,
     history: Query<(&ChildOf, &History)>,
-    mut flags: Query<(&Name, &ChildOf, &mut Flag)>,
+    mut flags: Query<(&Name, &ChildOf, &mut FlagEntry)>,
     drafts: Query<&ChildOf, With<Draft>>,
     mut commands: Commands,
 ) {

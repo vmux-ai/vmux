@@ -403,7 +403,7 @@ mod tests {
     use std::fs;
     use std::os::unix::fs::PermissionsExt;
     use std::time::{Duration, Instant};
-    use vmux_ecs::cli::CliResult;
+    use vmux_ecs::cli::CliOutcome;
 
     use crate::repository::Checkout;
 
@@ -497,7 +497,8 @@ mod tests {
             let deadline = Instant::now() + Duration::from_secs(10);
             loop {
                 self.app.update();
-                if let Some(CliResult(Ok(code))) = self.app.world().get::<CliResult>(self.operation)
+                if let Some(CliOutcome(Ok(code))) =
+                    self.app.world().get::<CliOutcome>(self.operation)
                 {
                     return *code;
                 }

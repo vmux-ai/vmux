@@ -7,7 +7,7 @@ use bevy_ecs::prelude::*;
 use tokio::sync::oneshot;
 use vmux_api::protocol::{AgentCommandResult, AgentImage, AgentQueryResult};
 use vmux_ecs::ProcessAnchor;
-use vmux_ecs::cli::{CliResult, CliWake};
+use vmux_ecs::cli::{CliOutcome, CliWake};
 use vmux_mcp::protocol::McpExecution;
 use vmux_tool::{
     CliEnvAnchor, CliRenderedOutput, CliResponder, CliToolCompleted, CliToolRequest, CliToolSet,
@@ -84,13 +84,13 @@ impl Plugin for AgentCliPlugin {
     }
 }
 
-struct CliOutcome {
+struct CliToolOutcome {
     text: String,
     image: Option<AgentImage>,
     command_ok: bool,
 }
 
-impl TryFrom<AgentCommandResult> for CliOutcome {
+impl TryFrom<AgentCommandResult> for CliToolOutcome {
     type Error = String;
 
     fn try_from(result: AgentCommandResult) -> Result<Self, Self::Error> {
@@ -110,7 +110,7 @@ impl TryFrom<AgentCommandResult> for CliOutcome {
     }
 }
 
-impl TryFrom<(AgentQueryResult, Option<PathBuf>)> for CliOutcome {
+impl TryFrom<(AgentQueryResult, Option<PathBuf>)> for CliToolOutcome {
     type Error = String;
 
     fn try_from(
@@ -134,7 +134,7 @@ impl TryFrom<(AgentQueryResult, Option<PathBuf>)> for CliOutcome {
 struct CliToolRuntime(tokio::runtime::Handle);
 
 #[derive(Component)]
-struct CliToolTask(oneshot::Receiver<Result<CliOutcome, String>>);
+struct CliToolTask(oneshot::Receiver<Result<CliToolOutcome, String>>);
 
 fn spawn_runtime(world: &mut World) {
     let anchor = world.resource::<CliEnvConfig>().anchor.clone();
@@ -200,7 +200,7 @@ fn start_commands(
             .and_then(|result| {
                 result
                     .map_err(|error| error.to_string())
-                    .and_then(CliOutcome::try_from)
+                    .and_then(CliToolOutcome::try_from)
             });
             let _ = sender.send(outcome);
             wake.0.unpark();
@@ -247,7 +247,7 @@ fn start_queries(
                     .and_then(|result| {
                         result
                             .map_err(|error| error.to_string())
-                            .and_then(|response| CliOutcome::try_from((response, out_path)))
+                            .and_then(|response| CliToolOutcome::try_from((response, out_path)))
                     });
             let _ = sender.send(outcome);
             wake.0.unpark();
@@ -282,7 +282,7 @@ fn poll_executions(
                     Err(text)
                 } else {
                     let command_ok = text == "ok";
-                    Ok(CliOutcome {
+                    Ok(CliToolOutcome {
                         text,
                         image: None,
                         command_ok,
@@ -357,7 +357,7 @@ fn emit_output(
                 responder
                     .commands
                     .entity(request.invocation)
-                    .insert(CliResult::default());
+                    .insert(CliOutcome::default());
             }
             Err(error) => {
                 responder.fail(request.invocation, request.json, error.clone());

@@ -8,7 +8,7 @@ use std::time::{Duration, Instant};
 use bevy_ecs::prelude::*;
 use sha2::{Digest, Sha256};
 use vmux_ecs::OperationState;
-use vmux_ecs::cli::CliResult;
+use vmux_ecs::cli::CliOutcome;
 
 use super::state::{Sent, Target};
 use super::tests::Fixture;
@@ -315,7 +315,7 @@ fn ownership_and_attempt_changes_refuse_launch_admission() {
             .app
             .world_mut()
             .entity_mut(operation)
-            .remove::<CliResult>()
+            .remove::<CliOutcome>()
             .insert(OperationState::Running);
         let step = fixture
             .app
@@ -335,7 +335,7 @@ fn ownership_and_attempt_changes_refuse_launch_admission() {
         let deadline = Instant::now() + Duration::from_secs(10);
         loop {
             fixture.app.update();
-            let settled = fixture.app.world().get::<CliResult>(operation).is_some()
+            let settled = fixture.app.world().get::<CliOutcome>(operation).is_some()
                 || (mutation == "root_canceled" && fixture.app.world().get::<Sent>(step).is_some());
             if settled {
                 break;
@@ -351,7 +351,7 @@ fn ownership_and_attempt_changes_refuse_launch_admission() {
             "{mutation} admitted launch"
         );
         if mutation != "root_canceled" {
-            let result = fixture.app.world().get::<CliResult>(operation).unwrap();
+            let result = fixture.app.world().get::<CliOutcome>(operation).unwrap();
             assert!(result.0.is_err(), "{mutation} unexpectedly succeeded");
         }
     }

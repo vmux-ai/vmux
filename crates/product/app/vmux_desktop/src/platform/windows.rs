@@ -4,7 +4,7 @@ use bevy::prelude::*;
 use bevy::winit::WINIT_WINDOWS;
 use bevy_cef::prelude::early_exit_if_subprocess;
 use raw_window_handle::{HasWindowHandle, RawWindowHandle};
-use vmux_window::dialog::{DialogButtons, DialogLevel, MessageDialogRequest, MessageDialogResult};
+use vmux_window::dialog::{DialogButtons, DialogLevel, MessageDialogOutcome, MessageDialogRequest};
 
 use crate::launch::{AppIdentityConfig, CefLayoutQuery, DesktopRuntimeConfig};
 use crate::platform::{DesktopEntry, DesktopEnvConfig, DesktopPlatform, ProcessDesktopEnv};
@@ -98,7 +98,7 @@ impl DesktopPlatform for Host {
         let request = MessageDialogRequest::new(title, description)
             .level(DialogLevel::Info)
             .buttons(DialogButtons::YesNo);
-        Some(MessageDialogResult::from(request).0)
+        Some(MessageDialogOutcome::from(request).0)
     }
 }
 

@@ -65,7 +65,7 @@ fn start(
     >,
     running: Query<(Entity, Has<Parallel>), With<Running>>,
     completed: Query<Entity, With<Completed>>,
-    operations: Query<InputRow, Without<vmux_ecs::cli::CliResult>>,
+    operations: Query<InputRow, Without<vmux_ecs::cli::CliOutcome>>,
     mailbox: Res<Mailbox>,
     reads: Query<&OperationState, With<crate::repository::Read>>,
     mut commands: Commands,

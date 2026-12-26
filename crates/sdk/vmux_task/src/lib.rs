@@ -196,7 +196,7 @@ fn bind<T: Send + Sync + 'static>(mut world: DeferredWorld, context: HookContext
 }
 
 #[derive(Component)]
-pub struct TaskResult<T: Send + Sync + 'static> {
+pub struct TaskOutcome<T: Send + Sync + 'static> {
     pub token: TaskToken,
     pub value: Option<Result<T, TaskFailure>>,
 }
@@ -222,7 +222,7 @@ pub struct TaskApply<T: Send + Sync + 'static, C: Command<Out = ()>> {
 }
 
 impl<T: Send + Sync + 'static, C: Command<Out = ()>> TaskApply<T, C> {
-    pub fn for_result(entity: Entity, result: &TaskResult<T>, command: C) -> Self {
+    pub fn for_result(entity: Entity, result: &TaskOutcome<T>, command: C) -> Self {
         Self {
             entity,
             token: result.token.clone(),
@@ -243,10 +243,10 @@ impl<T: Send + Sync + 'static, C: Command<Out = ()>> Command for TaskApply<T, C>
             return;
         }
         if world
-            .get::<TaskResult<T>>(self.entity)
+            .get::<TaskOutcome<T>>(self.entity)
             .is_some_and(|result| result.token.same(&self.token))
         {
-            world.entity_mut(self.entity).remove::<TaskResult<T>>();
+            world.entity_mut(self.entity).remove::<TaskOutcome<T>>();
         }
         self.command.apply(world);
     }
@@ -279,7 +279,7 @@ impl<T: Send + Sync + 'static> Command for Completion<T> {
         world
             .entity_mut(self.entity)
             .remove::<AsyncTask<T>>()
-            .insert(TaskResult {
+            .insert(TaskOutcome {
                 token: self.token,
                 value: Some(self.value),
             });
@@ -297,10 +297,10 @@ impl<T: Send + Sync + 'static> Command for Discard<T> {
 
     fn apply(self, world: &mut World) {
         if world
-            .get::<TaskResult<T>>(self.entity)
+            .get::<TaskOutcome<T>>(self.entity)
             .is_some_and(|result| result.token.same(&self.token))
         {
-            world.entity_mut(self.entity).remove::<TaskResult<T>>();
+            world.entity_mut(self.entity).remove::<TaskOutcome<T>>();
         }
         if world
             .get::<AsyncTask<T>>(self.entity)
@@ -375,7 +375,7 @@ fn collect<T: Send + Sync + 'static>(
 }
 
 fn discard<T: Send + Sync + 'static>(
-    results: Query<(Entity, &TaskResult<T>)>,
+    results: Query<(Entity, &TaskOutcome<T>)>,
     tokens: Query<&TaskToken>,
     mut commands: Commands,
 ) {
@@ -442,7 +442,7 @@ mod tests {
             let deadline = Instant::now() + Duration::from_secs(2);
             loop {
                 self.app.update();
-                if self.app.world().get::<TaskResult<u32>>(entity).is_some() {
+                if self.app.world().get::<TaskOutcome<u32>>(entity).is_some() {
                     return;
                 }
                 assert!(Instant::now() < deadline);
@@ -454,7 +454,7 @@ mod tests {
             let mut result = self
                 .app
                 .world_mut()
-                .get_mut::<TaskResult<u32>>(entity)
+                .get_mut::<TaskOutcome<u32>>(entity)
                 .unwrap();
             let value = result.value.take().unwrap().unwrap();
             TaskApply::for_result(entity, &result, Append(value))
@@ -498,7 +498,13 @@ mod tests {
         fixture.app.world_mut().flush();
         fixture.app.update();
         assert!(fixture.app.world().resource::<Applied>().0.is_empty());
-        assert!(fixture.app.world().get::<TaskResult<u32>>(entity).is_none());
+        assert!(
+            fixture
+                .app
+                .world()
+                .get::<TaskOutcome<u32>>(entity)
+                .is_none()
+        );
     }
 
     #[test]
@@ -509,7 +515,7 @@ mod tests {
         let mut result = fixture
             .app
             .world_mut()
-            .get_mut::<TaskResult<u32>>(entity)
+            .get_mut::<TaskOutcome<u32>>(entity)
             .unwrap();
         let value = result.value.take().unwrap().unwrap();
         let first = TaskApply::for_result(entity, &result, Append(value));
@@ -547,7 +553,7 @@ mod tests {
             fixture
                 .app
                 .world_mut()
-                .get_mut::<TaskResult<u32>>(entity)
+                .get_mut::<TaskOutcome<u32>>(entity)
                 .unwrap()
                 .value
                 .take(),
@@ -594,9 +600,21 @@ mod tests {
             ))
             .id();
         wake_rx.recv_timeout(Duration::from_secs(2)).unwrap();
-        assert!(fixture.app.world().get::<TaskResult<u32>>(entity).is_none());
+        assert!(
+            fixture
+                .app
+                .world()
+                .get::<TaskOutcome<u32>>(entity)
+                .is_none()
+        );
         fixture.app.update();
-        assert!(fixture.app.world().get::<TaskResult<u32>>(entity).is_none());
+        assert!(
+            fixture
+                .app
+                .world()
+                .get::<TaskOutcome<u32>>(entity)
+                .is_none()
+        );
         release_tx.send(()).unwrap();
         wake_rx.recv_timeout(Duration::from_secs(2)).unwrap();
         fixture.app.update();

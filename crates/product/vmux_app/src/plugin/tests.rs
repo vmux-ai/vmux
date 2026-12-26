@@ -393,7 +393,7 @@ mod account_tests {
         }
         let world = app.world_mut();
         let release = world
-            .query_filtered::<&ChildOf, With<vmux_account::AccountCloudFlag>>()
+            .query_filtered::<&ChildOf, With<vmux_account::AccountCloudToggle>>()
             .single(world)
             .unwrap()
             .parent();
@@ -441,7 +441,7 @@ mod account_tests {
             app.world_mut().run_schedule(Update);
             let world = app.world_mut();
             let current = world
-                .query_filtered::<&vmux_flag::Current, With<vmux_account::AccountCloudFlag>>()
+                .query_filtered::<&vmux_flag::Current, With<vmux_account::AccountCloudToggle>>()
                 .single(world)
                 .unwrap();
             assert_eq!(current.0, enabled);

@@ -8,7 +8,7 @@ use std::sync::atomic::AtomicBool;
 use bevy_app::{App, Update};
 use bevy_ecs::prelude::*;
 use vmux_ecs::JobWake;
-use vmux_ecs::cli::CliResult;
+use vmux_ecs::cli::CliOutcome;
 use vmux_ecs::{Cwd, OperationBundle, OperationState};
 use vmux_job::{BlockingSubmit, BlockingTaskFailed, BlockingTaskRunning, JobSet, Lane};
 
@@ -101,7 +101,7 @@ fn schedule(
         ),
         (Without<RootSetting>, Without<Completed>),
     >,
-    requests: Query<Entity, (With<Input>, Without<CliResult>)>,
+    requests: Query<Entity, (With<Input>, Without<CliOutcome>)>,
     reads: Query<&OperationState, With<Read>>,
     running: Query<Entity, With<crate::Running>>,
     wake: Res<JobWake>,
@@ -163,7 +163,7 @@ fn collect(
         ),
     >,
     scans: Query<(&Scan, &ChildOf)>,
-    requests: Query<Entity, (With<Input>, Without<CliResult>)>,
+    requests: Query<Entity, (With<Input>, Without<CliOutcome>)>,
     mut commands: Commands,
 ) {
     for (entity, root, outcome, failed, submitted_parent, parent) in &receipts {
@@ -192,7 +192,7 @@ fn collect(
             (None, Some(failed)) => {
                 commands
                     .entity(scan.owner)
-                    .insert(CliResult(Err(failed.error.to_string())));
+                    .insert(CliOutcome(Err(failed.error.to_string())));
                 commands
                     .entity(entity)
                     .insert((Completed, OperationState::Failed))
@@ -206,7 +206,7 @@ fn collect(
             Err(error) => {
                 commands
                     .entity(scan.owner)
-                    .insert(CliResult(Err(error.clone())));
+                    .insert(CliOutcome(Err(error.clone())));
                 commands
                     .entity(entity)
                     .insert((Completed, OperationState::Failed))
@@ -216,7 +216,7 @@ fn collect(
         };
         let missing = root && output.status.code() == Some(1);
         if !(output.status.success() || missing) {
-            commands.entity(scan.owner).insert(CliResult(Err(format!(
+            commands.entity(scan.owner).insert(CliOutcome(Err(format!(
                 "Git repository read failed: {}: {}",
                 output.status,
                 String::from_utf8_lossy(&output.stderr)
@@ -232,7 +232,7 @@ fn collect(
             Err(error) => {
                 commands
                     .entity(scan.owner)
-                    .insert(CliResult(Err(error.to_string())));
+                    .insert(CliOutcome(Err(error.to_string())));
                 commands
                     .entity(entity)
                     .insert((Completed, OperationState::Failed))
@@ -337,7 +337,7 @@ fn normalize(
                 Err(error) => {
                     commands
                         .entity(scan.owner)
-                        .insert(CliResult(Err(error.to_string())));
+                        .insert(CliOutcome(Err(error.to_string())));
                     continue;
                 }
             },
@@ -362,7 +362,7 @@ fn normalize(
                     Err(error) => {
                         commands
                             .entity(scan.owner)
-                            .insert(CliResult(Err(error.to_string())));
+                            .insert(CliOutcome(Err(error.to_string())));
                         break;
                     }
                 }
@@ -376,7 +376,7 @@ fn discover(
     scans: Query<(Entity, &Scan, &ChildOf), (With<Normalized>, Without<Completed>)>,
     known: Query<(&Cwd, &Scan)>,
     worktrees: Query<(&Cwd, &Origin), With<Worktree>>,
-    requests: Query<Entity, (With<Input>, Without<CliResult>)>,
+    requests: Query<Entity, (With<Input>, Without<CliOutcome>)>,
     wake: Res<JobWake>,
     mut commands: Commands,
 ) {

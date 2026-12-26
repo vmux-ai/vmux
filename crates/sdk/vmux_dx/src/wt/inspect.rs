@@ -3,7 +3,7 @@ use std::path::{Path, PathBuf};
 use bevy_app::{App, Plugin, Update};
 use bevy_ecs::prelude::*;
 use vmux_ecs::Order;
-use vmux_ecs::cli::CliResult;
+use vmux_ecs::cli::CliOutcome;
 
 use super::{
     BranchName, CleanDisposition, DirtyState, HeadCommit, ManagedWorktree, MergeStatus,
@@ -214,7 +214,7 @@ fn discover_list(
         '_,
         '_,
         (Entity, &'static WorktreeListRequest),
-        (Without<WorktreeDiscovered>, Without<CliResult>),
+        (Without<WorktreeDiscovered>, Without<CliOutcome>),
     >,
     mut commands: Commands,
 ) {
@@ -239,7 +239,7 @@ fn discover_list(
             Err(error) => {
                 commands
                     .entity(entity)
-                    .insert(CliResult(Err(error.to_string())));
+                    .insert(CliOutcome(Err(error.to_string())));
             }
         }
     }
@@ -250,7 +250,7 @@ fn discover_clean(
         '_,
         '_,
         (Entity, &'static WorktreeCleanRequest),
-        (Without<WorktreeDiscovered>, Without<CliResult>),
+        (Without<WorktreeDiscovered>, Without<CliOutcome>),
     >,
     mut commands: Commands,
 ) {
@@ -275,7 +275,7 @@ fn discover_clean(
             Err(error) => {
                 commands
                     .entity(entity)
-                    .insert(CliResult(Err(error.to_string())));
+                    .insert(CliOutcome(Err(error.to_string())));
             }
         }
     }
@@ -290,7 +290,7 @@ fn plan_clean(
             With<WorktreeCleanRequest>,
             With<WorktreeDiscovered>,
             Without<WorktreeCleanPlanned>,
-            Without<CliResult>,
+            Without<CliOutcome>,
         ),
     >,
     worktrees: Query<

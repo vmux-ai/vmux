@@ -9,7 +9,7 @@ use bevy_app::{App, Plugin, PreStartup, PreUpdate, Update};
 use bevy_ecs::name::Name;
 use bevy_ecs::prelude::*;
 use vmux_ecs::ProcessId;
-use vmux_ecs::cli::{CliInvocation, CliResult, CliSet, CliWake};
+use vmux_ecs::cli::{CliInvocation, CliOutcome, CliSet, CliWake};
 use vmux_feature::manifest::FeaturePlugin;
 
 use crate::disclosure::ToolDisclosureMode;
@@ -146,7 +146,7 @@ fn start_stdio(
             match McpConfig::from_invocation(invocation, profile.as_deref(), runtime.clone()) {
                 Ok(parsed) => parsed,
                 Err(error) => {
-                    commands.entity(entity).insert(CliResult(Err(error)));
+                    commands.entity(entity).insert(CliOutcome(Err(error)));
                     continue;
                 }
             };
@@ -182,7 +182,7 @@ fn start_stdio(
         let worker = match worker {
             Ok(worker) => worker,
             Err(error) => {
-                commands.entity(entity).insert(CliResult(Err(format!(
+                commands.entity(entity).insert(CliOutcome(Err(format!(
                     "failed to start MCP stdin worker: {error}"
                 ))));
                 continue;
@@ -232,7 +232,7 @@ fn receive_stdio(
                     stdio.failed = true;
                     commands
                         .entity(stdio.invocation)
-                        .try_insert(CliResult(Err(error)));
+                        .try_insert(CliOutcome(Err(error)));
                     break;
                 }
                 Err(TryRecvError::Empty) => break,
@@ -260,7 +260,7 @@ fn write_stdio(
             stdio.failed = true;
             commands
                 .entity(stdio.invocation)
-                .try_insert(CliResult(Err(error.to_string())));
+                .try_insert(CliOutcome(Err(error.to_string())));
             break;
         }
         stdio.pending = stdio.pending.saturating_sub(1);
@@ -283,7 +283,7 @@ fn finish_stdio(
         if !stdio.failed {
             commands
                 .entity(stdio.invocation)
-                .try_insert(CliResult::default());
+                .try_insert(CliOutcome::default());
         }
         commands.entity(server).despawn();
     }
@@ -315,7 +315,7 @@ mod tests {
 
         let invocation = app
             .world_mut()
-            .spawn(CliResult(Err("broken pipe".to_string())))
+            .spawn(CliOutcome(Err("broken pipe".to_string())))
             .id();
         let (_keep_open_tx, receiver) = std::sync::mpsc::sync_channel(1);
         let (unblock_tx, unblock_rx) = std::sync::mpsc::channel::<()>();
@@ -339,7 +339,7 @@ mod tests {
         app.update();
 
         assert!(app.world().get_entity(server).is_err());
-        let result = app.world().entity(invocation).get::<CliResult>().unwrap();
+        let result = app.world().entity(invocation).get::<CliOutcome>().unwrap();
         assert_eq!(result.0.as_ref().unwrap_err(), "broken pipe");
         let _ = unblock_tx.send(());
     }

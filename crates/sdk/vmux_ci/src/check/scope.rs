@@ -4,7 +4,7 @@ use std::path::{Path, PathBuf};
 use bevy_app::{App, Plugin, Update};
 use bevy_ecs::prelude::*;
 use vmux_ecs::Order;
-use vmux_ecs::cli::CliResult;
+use vmux_ecs::cli::CliOutcome;
 
 use super::{
     CheckDemoRequest, CheckGate, CheckI18nRequest, CheckPlanned, CheckScope, CheckSet,
@@ -84,7 +84,7 @@ fn resolve_workspace(
         '_,
         '_,
         (Entity, &'static CheckWorkspaceRequest),
-        (Without<CheckScope>, Without<CliResult>),
+        (Without<CheckScope>, Without<CliOutcome>),
     >,
     mut commands: Commands,
 ) {
@@ -105,7 +105,7 @@ fn resolve_workspace(
                 Err(error) => {
                     commands
                         .entity(entity)
-                        .insert(CliResult(Err(error.to_string())));
+                        .insert(CliOutcome(Err(error.to_string())));
                     continue;
                 }
             };
@@ -138,7 +138,7 @@ fn resolve_workspace(
             Err(error) => {
                 commands
                     .entity(entity)
-                    .insert(CliResult(Err(error.to_string())));
+                    .insert(CliOutcome(Err(error.to_string())));
             }
         }
     }
@@ -152,7 +152,7 @@ fn plan_workspace(
         (
             With<CheckWorkspaceRequest>,
             Without<CheckPlanned>,
-            Without<CliResult>,
+            Without<CliOutcome>,
         ),
     >,
     mut commands: Commands,
@@ -189,7 +189,7 @@ fn plan_i18n(
         (
             With<CheckI18nRequest>,
             Without<CheckPlanned>,
-            Without<CliResult>,
+            Without<CliOutcome>,
         ),
     >,
     mut commands: Commands,
@@ -217,7 +217,7 @@ fn plan_demo(
         (
             With<CheckDemoRequest>,
             Without<CheckPlanned>,
-            Without<CliResult>,
+            Without<CliOutcome>,
         ),
     >,
     mut commands: Commands,
@@ -243,7 +243,7 @@ fn plan_spec(
         (
             With<CheckSpecRequest>,
             Without<CheckPlanned>,
-            Without<CliResult>,
+            Without<CliOutcome>,
         ),
     >,
     mut commands: Commands,

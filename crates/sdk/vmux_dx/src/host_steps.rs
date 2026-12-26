@@ -6,7 +6,7 @@ use bevy_ecs::prelude::*;
 use bevy_ecs::query::{QueryData, QueryFilter};
 use bevy_ecs::system::SystemParam;
 use vmux_ecs::OperationState;
-use vmux_ecs::cli::CliResult;
+use vmux_ecs::cli::CliOutcome;
 
 use crate::debug;
 use crate::environment::Environment;
@@ -49,7 +49,7 @@ pub struct ReadyNativeStep {
 
 #[derive(SystemParam)]
 pub struct NativeRunner<'w, 's> {
-    operations: Query<'w, 's, InputRow, Without<CliResult>>,
+    operations: Query<'w, 's, InputRow, Without<CliOutcome>>,
     mailbox: Res<'w, Mailbox>,
     commands: Commands<'w, 's>,
 }
@@ -92,7 +92,7 @@ impl NativeRunner<'_, '_> {
                     .remove::<Lease>()
                     .insert((
                         OperationState::Failed,
-                        CliResult(Err("Development step ownership changed".into())),
+                        CliOutcome(Err("Development step ownership changed".into())),
                     ));
             }
             return false;

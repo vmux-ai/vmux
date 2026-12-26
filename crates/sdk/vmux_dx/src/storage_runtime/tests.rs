@@ -4,7 +4,7 @@ use std::path::PathBuf;
 use std::time::{Duration, SystemTime};
 
 use bevy_app::App;
-use vmux_ecs::cli::CliResult;
+use vmux_ecs::cli::CliOutcome;
 use vmux_ecs::{OperationBundle, OperationState};
 
 use super::*;
@@ -164,7 +164,7 @@ impl Fixture {
         let deadline = std::time::Instant::now() + Duration::from_secs(10);
         loop {
             app.update();
-            if let Some(CliResult(Ok(code))) = app.world().get::<CliResult>(operation) {
+            if let Some(CliOutcome(Ok(code))) = app.world().get::<CliOutcome>(operation) {
                 if *code == 0 {
                     assert!(
                         app.world().get::<Failed>(step).is_none(),
