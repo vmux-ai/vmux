@@ -48,7 +48,7 @@ impl fmt::Display for Configuration {
     }
 }
 
-pub(crate) struct LegacyBoolean(pub(crate) bool);
+pub struct LegacyBoolean(pub bool);
 
 impl TryFrom<&Configuration> for LegacyBoolean {
     type Error = &'static str;
@@ -67,7 +67,7 @@ impl TryFrom<&Configuration> for LegacyBoolean {
     }
 }
 
-pub(crate) struct ValidConfiguration;
+pub struct ValidConfiguration;
 
 impl TryFrom<&Configuration> for ValidConfiguration {
     type Error = String;

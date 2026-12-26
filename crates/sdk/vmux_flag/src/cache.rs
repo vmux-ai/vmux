@@ -12,9 +12,8 @@ pub use vmux_job::JobsPlugin;
 
 use crate::cache_document::{Envelope, OffRecord, SavedSnapshot};
 use crate::flag::{Assignment, Configuration, Context};
-use crate::manifest::FeatureManifest;
 use crate::runtime::Lease;
-use crate::{Generation, Provider, Set};
+use crate::{FlagDeclarations, Generation, Provider, Set};
 use io::Writer;
 
 mod allocations;
@@ -112,8 +111,8 @@ impl bevy_app::Plugin for CachePlugin {
 
     fn finish(&self, app: &mut App) {
         assert!(
-            app.is_plugin_added::<crate::FeaturePlugin>(),
-            "CachePlugin requires FeaturePlugin"
+            app.is_plugin_added::<crate::RuntimePlugin>(),
+            "CachePlugin requires RuntimePlugin"
         );
     }
 }
@@ -319,7 +318,7 @@ struct RetentionData<'w, 's> {
         ),
         With<Provider>,
     >,
-    sources: Query<'w, 's, &'static FeatureManifest>,
+    sources: Query<'w, 's, &'static FlagDeclarations>,
     contexts: Query<'w, 's, &'static Context>,
     configurations: Query<'w, 's, (&'static Name, &'static ChildOf, &'static Configuration)>,
 }

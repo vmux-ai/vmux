@@ -53,7 +53,7 @@ impl bevy_app::Plugin for ProfileSyncPlugin {
                     .chain()
                     .after(Set::Publish)
                     .after(FlagSet::Evaluate)
-                    .after(vmux_feature::Set::Publish),
+                    .after(vmux_flag::Set::Publish),
             )
             .add_plugins((
                 settlement::SettlementPlugin,

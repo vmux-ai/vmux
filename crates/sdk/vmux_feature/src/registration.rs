@@ -25,8 +25,8 @@ impl Plugin for FeaturePagePlugin {
 
     fn finish(&self, app: &mut App) {
         assert!(
-            app.is_plugin_added::<crate::FeaturePlugin>(),
-            "FeaturePagePlugin requires FeaturePlugin"
+            app.is_plugin_added::<vmux_flag::RuntimePlugin>(),
+            "FeaturePagePlugin requires vmux_flag::RuntimePlugin"
         );
     }
 }

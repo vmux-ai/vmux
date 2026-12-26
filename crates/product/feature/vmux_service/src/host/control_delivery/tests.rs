@@ -34,10 +34,7 @@ impl Fixture {
         let mut daemon = App::new();
         daemon.add_plugins((
             (bevy_app::TaskPoolPlugin::default(), bevy_time::TimePlugin),
-            (
-                vmux_feature::FeaturePlugin,
-                vmux_feature::clock::ClockPlugin,
-            ),
+            (vmux_flag::RuntimePlugin, vmux_flag::clock::ClockPlugin),
             ServiceDaemonPlugin,
         ));
         daemon.world_mut().spawn((
@@ -49,27 +46,27 @@ impl Fixture {
             TrustedDesktop::for_binary(&binary).unwrap(),
         ));
         daemon.world_mut().spawn((
-            vmux_feature::ProviderBundle::new("development"),
+            vmux_flag::ProviderBundle::new("development"),
             ReleaseProvider,
             Endpoint::new("http://127.0.0.1:9/v1/flags/snapshot").unwrap(),
         ));
         daemon.world_mut().spawn((
             Name::new("Daemon installation"),
             InstallationScope,
-            vmux_feature::flag::Context::installation(&installation.to_string()),
+            vmux_flag::flag::Context::installation(&installation.to_string()),
         ));
         daemon.update();
         let mut sender = App::new();
         sender.insert_resource(ControlDeliveryTarget::for_binary(socket.clone(), &binary).unwrap());
         sender.add_plugins((
             vmux_job::JobsPlugin,
-            vmux_feature::FeaturePlugin,
+            vmux_flag::RuntimePlugin,
             ControlDeliveryPlugin,
         ));
         let provider = sender
             .world_mut()
             .spawn((
-                vmux_feature::ProviderBundle::new("development"),
+                vmux_flag::ProviderBundle::new("development"),
                 ReleaseProvider,
                 Endpoint::new("http://127.0.0.1:9/v1/flags/snapshot").unwrap(),
             ))
@@ -77,7 +74,7 @@ impl Fixture {
         sender.world_mut().spawn((
             Name::new("Sender installation"),
             InstallationScope,
-            vmux_feature::flag::Context::installation(&installation.to_string()),
+            vmux_flag::flag::Context::installation(&installation.to_string()),
         ));
         let now = SystemTime::now()
             .duration_since(UNIX_EPOCH)

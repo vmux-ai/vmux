@@ -23,11 +23,30 @@ pub use requests::{
 pub use rules::{
     AttributeCondition, CloudFlagRule, FlagCloudSnapshot, MatchOperator, RolloutRule, TargetingRule,
 };
+#[cfg(feature = "ecs")]
+pub use runtime::{
+    Changed, Current, Decided, Definition, DevelopmentOverride, EvaluationFailure, Failure,
+    FlagDeclarations, Generation, InstallationScope, Now, OverridePolicy, Provider, ProviderBundle,
+    Receive, RefreshFailed, ReleaseProvider, RuntimePlugin, Set, SnapshotAccepted, Tick,
+};
 #[cfg(feature = "sync")]
 pub use sync::{FlagOverrideStore, FlagOverrideSyncPlugin, FlagOverrideSyncSet};
 
+#[cfg(feature = "cache")]
+pub mod cache;
+#[cfg(feature = "cache")]
+mod cache_document;
+#[cfg(feature = "ecs")]
+pub mod clock;
 #[cfg(feature = "ecs")]
 mod evaluation;
+#[cfg(feature = "cache")]
+pub mod experiment;
+pub mod flag;
+#[cfg(feature = "http")]
+pub mod http;
+#[cfg(feature = "cache")]
+pub mod inspection;
 #[cfg(feature = "ecs")]
 mod lifecycle;
 mod model;
@@ -36,6 +55,12 @@ mod query;
 #[cfg(feature = "ecs")]
 mod requests;
 mod rules;
+#[cfg(feature = "ecs")]
+mod runtime;
+pub mod serde_map;
+pub mod snapshot;
+#[cfg(feature = "cache")]
+mod storage;
 #[cfg(feature = "sync")]
 mod sync;
 

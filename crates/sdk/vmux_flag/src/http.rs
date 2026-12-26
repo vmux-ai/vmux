@@ -36,8 +36,8 @@ impl bevy_app::Plugin for HttpPlugin {
 
     fn finish(&self, app: &mut App) {
         assert!(
-            app.is_plugin_added::<crate::FeaturePlugin>(),
-            "HttpPlugin requires FeaturePlugin"
+            app.is_plugin_added::<crate::RuntimePlugin>(),
+            "HttpPlugin requires RuntimePlugin"
         );
         assert!(
             app.is_plugin_added::<crate::clock::ClockPlugin>(),

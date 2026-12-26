@@ -2,22 +2,28 @@ use std::sync::mpsc::Receiver;
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use super::*;
-use crate::flag::{Configuration, Context as FlagContext, Subject, SubjectKind};
-use crate::manifest::FeatureDeclaration;
+use crate::flag::{
+    Class, Configuration, Context as FlagContext, Declaration, Lifecycle, OfflinePolicy, Subject,
+    SubjectKind, Value, ValueType,
+};
 use crate::runtime::Lease;
 use crate::snapshot::Document;
-use crate::{Current, Definition, Tick};
+use crate::{Current, Definition, FlagDeclarations, Tick};
 use vmux_test::{MockHttpRequests, MockHttpServer, TestDriver, TestJobWake};
 
-struct FixtureFeature;
-
-impl FixtureFeature {
-    const MANIFEST: FeatureDeclaration<Self> =
-        FeatureDeclaration::new(r#"(flags:[(key:"account.cloud",default:false)])"#, || {
-            static CACHE: std::sync::OnceLock<crate::manifest::FeatureManifest> =
-                std::sync::OnceLock::new();
-            &CACHE
-        });
+fn fixture_declarations() -> Vec<Declaration> {
+    vec![Declaration {
+        key: "account.cloud".into(),
+        value_type: ValueType::Boolean,
+        class: Class::Release,
+        default: Value::Boolean(false),
+        owner: String::new(),
+        description: String::new(),
+        requires: Vec::new(),
+        expiry: None,
+        lifecycle: Lifecycle::Permanent,
+        offline: OfflinePolicy::Default,
+    }]
 }
 
 pub(crate) struct Server {
@@ -53,18 +59,16 @@ impl Fixture {
         let server = Server::new(replies);
         let mut app = App::new();
         app.add_plugins((
-            crate::RegistryPlugin,
             vmux_job::JobsPlugin,
-            crate::FeaturePlugin,
+            crate::RuntimePlugin,
             crate::clock::ClockPlugin,
             HttpPlugin,
-            crate::manifest::FeaturePlugin::new(FixtureFeature::MANIFEST),
         ));
+        let declarations = fixture_declarations();
         let source = app
             .world_mut()
-            .query_filtered::<Entity, With<crate::manifest::FeatureManifestOwner<FixtureFeature>>>()
-            .single(app.world())
-            .unwrap();
+            .spawn(FlagDeclarations(declarations.clone()))
+            .id();
         let scope = app
             .world_mut()
             .spawn((
@@ -93,7 +97,7 @@ impl Fixture {
                 source,
                 0,
                 scope,
-                &FixtureFeature::MANIFEST.manifest().flags[0],
+                &declarations[0],
             ))
             .id();
         Self {

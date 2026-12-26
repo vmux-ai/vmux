@@ -46,6 +46,19 @@ const FORBIDDEN_VMUX_ECS_WIDGET_MODULES: &[&str] = &[
     "tree",
 ];
 
+const FORBIDDEN_VMUX_FEATURE_FLAG_RUNTIME_MODULES: &[&str] = &[
+    "cache",
+    "cache_document",
+    "clock",
+    "experiment",
+    "flag",
+    "http",
+    "inspection",
+    "runtime",
+    "snapshot",
+    "storage",
+];
+
 #[test]
 fn workspace_crates_respect_dependency_direction_boundaries() {
     let root = Workspace::current().0;
@@ -103,6 +116,57 @@ fn vmux_ecs_widget_module_guard_rejects_widget_state_files_and_dirs() {
             "crates/sdk/vmux_ecs/src/date_picker.rs: UI widget state module must live in `crates/sdk/vmux_widget/src/`".to_string(),
             "crates/sdk/vmux_ecs/src/slider: UI widget state module must live in `crates/sdk/vmux_widget/src/`".to_string(),
             "crates/sdk/vmux_ecs/src/toast.rs: UI widget state module must live in `crates/sdk/vmux_widget/src/`".to_string(),
+        ]
+    );
+}
+
+#[test]
+fn vmux_feature_does_not_contain_flag_or_experiment_runtime_modules() {
+    let root = Workspace::current().0;
+    let feature_src = root.join("crates/sdk/vmux_feature/src");
+    let violations = audit_vmux_feature_flag_runtime_modules(&feature_src);
+    assert!(
+        violations.is_empty(),
+        "feature-flag and experiment evaluation runtime belongs in `crates/sdk/vmux_flag/src/`, not `crates/sdk/vmux_feature/src/`:\n{}",
+        violations.join("\n")
+    );
+    let flag_src = root.join("crates/sdk/vmux_flag/src");
+    for required in [
+        "flag.rs",
+        "runtime.rs",
+        "experiment.rs",
+        "cache.rs",
+        "http.rs",
+        "inspection.rs",
+        "snapshot.rs",
+        "clock.rs",
+    ] {
+        assert!(
+            flag_src.join(required).is_file(),
+            "expected `crates/sdk/vmux_flag/src/{required}` to own flag/experiment runtime"
+        );
+    }
+}
+
+#[test]
+fn vmux_feature_flag_runtime_guard_rejects_flag_runtime_files_and_dirs() {
+    let names = BTreeSet::from([
+        "manifest.rs".to_string(),
+        "flag.rs".to_string(),
+        "experiment.rs".to_string(),
+        "runtime".to_string(),
+        "inspection.rs".to_string(),
+        "cache".to_string(),
+        "flag_gate.rs".to_string(),
+    ]);
+    assert_eq!(
+        audit_vmux_feature_flag_runtime_module_names(&names),
+        vec![
+            "crates/sdk/vmux_feature/src/cache: flag/experiment runtime module must live in `crates/sdk/vmux_flag/src/`".to_string(),
+            "crates/sdk/vmux_feature/src/experiment.rs: flag/experiment runtime module must live in `crates/sdk/vmux_flag/src/`".to_string(),
+            "crates/sdk/vmux_feature/src/flag.rs: flag/experiment runtime module must live in `crates/sdk/vmux_flag/src/`".to_string(),
+            "crates/sdk/vmux_feature/src/inspection.rs: flag/experiment runtime module must live in `crates/sdk/vmux_flag/src/`".to_string(),
+            "crates/sdk/vmux_feature/src/runtime: flag/experiment runtime module must live in `crates/sdk/vmux_flag/src/`".to_string(),
         ]
     );
 }
@@ -340,6 +404,32 @@ fn meta_tools() -> Vec<ToolDefinition> {
 }
 "#;
     assert!(audit_declarative_disclosure_source(good).is_empty());
+}
+
+fn audit_vmux_feature_flag_runtime_modules(src_dir: &Path) -> Vec<String> {
+    let Ok(entries) = std::fs::read_dir(src_dir) else {
+        return vec![format!("missing {}", src_dir.display())];
+    };
+    let mut names = BTreeSet::new();
+    for entry in entries.flatten() {
+        if let Some(name) = entry.file_name().to_str() {
+            names.insert(name.to_string());
+        }
+    }
+    audit_vmux_feature_flag_runtime_module_names(&names)
+}
+
+fn audit_vmux_feature_flag_runtime_module_names(names: &BTreeSet<String>) -> Vec<String> {
+    let mut violations = Vec::new();
+    for name in names {
+        let stem = name.strip_suffix(".rs").unwrap_or(name.as_str());
+        if FORBIDDEN_VMUX_FEATURE_FLAG_RUNTIME_MODULES.contains(&stem) {
+            violations.push(format!(
+                "crates/sdk/vmux_feature/src/{name}: flag/experiment runtime module must live in `crates/sdk/vmux_flag/src/`"
+            ));
+        }
+    }
+    violations
 }
 
 fn audit_vmux_ecs_widget_modules(src_dir: &Path) -> Vec<String> {

@@ -110,7 +110,7 @@ impl ClearAuthority<'_, '_> {
             return None;
         }
         let source = self.data.sources.get(definition.source).ok()?;
-        let declaration = source.flags.get(definition.index)?;
+        let declaration = source.0.get(definition.index)?;
         if declaration.offline != OfflinePolicy::RetainOff {
             return None;
         }

@@ -1,7 +1,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 
-use vmux_feature::flag::Declaration;
 use vmux_feature::manifest::{FeatureManifest, ManifestLocation};
+use vmux_flag::flag::Declaration;
 
 use super::Workspace;
 

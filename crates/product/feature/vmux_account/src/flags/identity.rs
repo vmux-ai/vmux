@@ -4,8 +4,8 @@ use bevy_app::{App, Startup, Update};
 use bevy_ecs::prelude::*;
 use uuid::Uuid;
 use vmux_ecs::{Operation, OperationBundle, OperationState};
-use vmux_feature::flag::{Attribute, Context, ContextFailure as Failure, Value};
-use vmux_feature::{InstallationScope, Set};
+use vmux_flag::flag::{Attribute, Context, ContextFailure as Failure, Value};
+use vmux_flag::{InstallationScope, Set};
 use vmux_job::{
     BlockingSubmit, BlockingTaskFailed, BlockingTaskPlugin, BlockingTaskRunning, JobSet, Lane,
 };

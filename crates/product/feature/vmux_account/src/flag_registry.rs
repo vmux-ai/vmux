@@ -47,14 +47,14 @@ impl Plugin for FlagRegistryPlugin {
             .add_systems(Update, seed_context.before(FlagSet::Register));
         #[cfg(any(feature = "cloud", feature = "release-flags"))]
         app.init_resource::<SyncedContextKeys>()
-            .configure_sets(Update, FlagSet::Register.after(vmux_feature::Set::Publish))
+            .configure_sets(Update, FlagSet::Register.after(vmux_flag::Set::Publish))
             .add_systems(
                 Update,
                 sync_installation_context
                     .in_set(ContextSync)
-                    .after(vmux_feature::Set::Publish)
+                    .after(vmux_flag::Set::Publish)
                     .before(FlagSet::Register)
-                    .run_if(any_with_component::<vmux_feature::InstallationScope>),
+                    .run_if(any_with_component::<vmux_flag::InstallationScope>),
             );
         #[cfg(feature = "cloud")]
         app.add_systems(
@@ -66,7 +66,7 @@ impl Plugin for FlagRegistryPlugin {
                 ),
             )
                 .chain()
-                .after(vmux_feature::Set::Publish)
+                .after(vmux_flag::Set::Publish)
                 .before(FlagSet::Register),
         )
         .add_systems(
@@ -97,10 +97,10 @@ fn seed_context(mut context: ResMut<FlagContext>) {
 #[cfg(any(feature = "cloud", feature = "release-flags"))]
 fn sync_installation_context(
     scopes: Query<
-        &vmux_feature::flag::Context,
+        &vmux_flag::flag::Context,
         (
-            With<vmux_feature::InstallationScope>,
-            Changed<vmux_feature::flag::Context>,
+            With<vmux_flag::InstallationScope>,
+            Changed<vmux_flag::flag::Context>,
         ),
     >,
     mut flag_context: ResMut<FlagContext>,
@@ -110,20 +110,20 @@ fn sync_installation_context(
         return;
     };
     let read_string =
-        |attribute: vmux_feature::flag::Attribute| match context.attributes.get(&attribute) {
-            Some(vmux_feature::flag::Value::String(value)) => Some(value.clone()),
+        |attribute: vmux_flag::flag::Attribute| match context.attributes.get(&attribute) {
+            Some(vmux_flag::flag::Value::String(value)) => Some(value.clone()),
             _ => None,
         };
     let installation = match context.subject.kind {
-        vmux_feature::flag::SubjectKind::Installation => Some(context.subject.key.clone()),
-        _ => read_string(vmux_feature::flag::Attribute::Installation),
+        vmux_flag::flag::SubjectKind::Installation => Some(context.subject.key.clone()),
+        _ => read_string(vmux_flag::flag::Attribute::Installation),
     };
-    let account = read_string(vmux_feature::flag::Attribute::Account).or_else(|| {
-        (context.subject.kind == vmux_feature::flag::SubjectKind::Account)
+    let account = read_string(vmux_flag::flag::Attribute::Account).or_else(|| {
+        (context.subject.kind == vmux_flag::flag::SubjectKind::Account)
             .then(|| context.subject.key.clone())
     });
-    let workspace = read_string(vmux_feature::flag::Attribute::Workspace);
-    let plan = read_string(vmux_feature::flag::Attribute::EntitlementTier);
+    let workspace = read_string(vmux_flag::flag::Attribute::Workspace);
+    let plan = read_string(vmux_flag::flag::Attribute::EntitlementTier);
     for (key, next) in [
         (CONTEXT_INSTALLATION_ID, installation),
         (CONTEXT_ACCOUNT_ID, account),
@@ -145,11 +145,8 @@ fn sync_installation_context(
         }
     }
     for (key, attribute) in [
-        (CONTEXT_OS, vmux_feature::flag::Attribute::Platform),
-        (
-            CONTEXT_APP_VERSION,
-            vmux_feature::flag::Attribute::AppVersion,
-        ),
+        (CONTEXT_OS, vmux_flag::flag::Attribute::Platform),
+        (CONTEXT_APP_VERSION, vmux_flag::flag::Attribute::AppVersion),
     ] {
         if let Some(value) = read_string(attribute)
             && flag_context.attributes.get(key) != Some(&value)
@@ -167,13 +164,13 @@ fn bridge_release_flags(
         (
             Entity,
             &'static Name,
-            &'static vmux_feature::flag::Decision<vmux_feature::flag::Value>,
+            &'static vmux_flag::flag::Decision<vmux_flag::flag::Value>,
             Has<BridgedCloud>,
             Has<BridgedLocal>,
         ),
         (
             With<BridgedFlag>,
-            Changed<vmux_feature::flag::Decision<vmux_feature::flag::Value>>,
+            Changed<vmux_flag::flag::Decision<vmux_flag::flag::Value>>,
         ),
     >,
     mut snapshot: ResMut<FlagCloudSnapshot>,
@@ -187,7 +184,7 @@ fn bridge_release_flags(
             continue;
         };
         match decision.details.source {
-            vmux_feature::flag::Source::Cloud | vmux_feature::flag::Source::Cache => {
+            vmux_flag::flag::Source::Cloud | vmux_flag::flag::Source::Cache => {
                 if had_local {
                     clear_local.write(ClearLocalFlagOverrideRequest {
                         key: FlagKey::from(key),
@@ -208,7 +205,7 @@ fn bridge_release_flags(
                     commands.entity(entity).insert(BridgedCloud);
                 }
             }
-            vmux_feature::flag::Source::Development => {
+            vmux_flag::flag::Source::Development => {
                 set_local.write(SetLocalFlagOverrideRequest {
                     key: FlagKey::from(key),
                     value,
@@ -217,7 +214,7 @@ fn bridge_release_flags(
                     commands.entity(entity).insert(BridgedLocal);
                 }
             }
-            vmux_feature::flag::Source::Default | vmux_feature::flag::Source::Retained => {
+            vmux_flag::flag::Source::Default | vmux_flag::flag::Source::Retained => {
                 if had_local {
                     clear_local.write(ClearLocalFlagOverrideRequest {
                         key: FlagKey::from(key),
@@ -243,7 +240,7 @@ fn clear_failed_bridges(
         (Entity, &'static Name, Has<BridgedCloud>, Has<BridgedLocal>),
         (
             With<BridgedFlag>,
-            Without<vmux_feature::flag::Decision<vmux_feature::flag::Value>>,
+            Without<vmux_flag::flag::Decision<vmux_flag::flag::Value>>,
             Or<(With<BridgedCloud>, With<BridgedLocal>)>,
         ),
     >,
@@ -271,7 +268,7 @@ fn clear_failed_bridges(
 #[cfg(feature = "cloud")]
 fn sync_bridged_current(
     flags: Flags,
-    mut bridged: Query<(&Name, &mut vmux_feature::Current), With<BridgedFlag>>,
+    mut bridged: Query<(&Name, &mut vmux_flag::Current), With<BridgedFlag>>,
 ) {
     for (name, mut current) in &mut bridged {
         let enabled = flags.enabled(name.as_str());

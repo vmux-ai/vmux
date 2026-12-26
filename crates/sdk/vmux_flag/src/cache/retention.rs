@@ -57,7 +57,7 @@ fn detect(
         let Ok(source) = data.sources.get(definition.source) else {
             continue;
         };
-        let Some(declaration) = source.flags.get(definition.index) else {
+        let Some(declaration) = source.0.get(definition.index) else {
             continue;
         };
         if declaration.offline != OfflinePolicy::RetainOff {

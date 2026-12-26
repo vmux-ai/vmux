@@ -1687,12 +1687,10 @@ dependencies = [
 name = "vmux_feature"
 version = "0.0.35"
 dependencies = [
- "chrono",
  "ron",
  "semver",
  "serde",
  "serde_json",
- "sha2",
  "vmux_api",
  "vmux_flag",
  "vmux_macro",
@@ -1702,7 +1700,10 @@ dependencies = [
 name = "vmux_flag"
 version = "0.0.35"
 dependencies = [
+ "chrono",
+ "semver",
  "serde",
+ "serde_json",
  "sha2",
 ]
 

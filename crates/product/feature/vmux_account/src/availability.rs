@@ -2,8 +2,7 @@ use bevy_app::{App, Update};
 use bevy_ecs::prelude::*;
 use bevy_ecs::schedule::common_conditions::not;
 use vmux_feature::manifest::{FeatureManifest, FeatureManifestOwner};
-use vmux_feature::{Definition, InstallationScope, ReleaseProvider};
-use vmux_flag::{FlagSet, Flags};
+use vmux_flag::{Definition, FlagSet, Flags, InstallationScope, ReleaseProvider};
 
 use crate::{ACCOUNT_CLOUD_FLAG, CloudAvailable, Connection, Root};
 
@@ -14,7 +13,7 @@ impl bevy_app::Plugin for AvailabilityPlugin {
         app.add_systems(
             Update,
             define
-                .before(vmux_feature::Set::Accept)
+                .before(vmux_flag::Set::Accept)
                 .run_if(not(any_with_component::<AccountCloudFlag>)),
         )
         .add_systems(
@@ -104,9 +103,9 @@ fn cancel(
 mod tests {
     use std::collections::BTreeMap;
 
-    use vmux_feature::flag::{Configuration, Context, Source};
-    use vmux_feature::snapshot::Document;
-    use vmux_feature::{FeaturePlugin, Receive, RefreshFailed, Tick};
+    use vmux_flag::flag::{Configuration, Context, Source};
+    use vmux_flag::snapshot::Document;
+    use vmux_flag::{Receive, RefreshFailed, RuntimePlugin, Tick};
 
     use super::*;
 
@@ -119,11 +118,11 @@ mod tests {
     impl Fixture {
         fn new(supported: bool) -> Self {
             let mut app = App::new();
-            app.add_plugins((FeaturePlugin, crate::AccountPlugin, AvailabilityPlugin));
+            app.add_plugins((RuntimePlugin, crate::AccountPlugin, AvailabilityPlugin));
             let provider = app
                 .world_mut()
                 .spawn((
-                    vmux_feature::ProviderBundle::new("production"),
+                    vmux_flag::ProviderBundle::new("production"),
                     ReleaseProvider,
                 ))
                 .id();
@@ -290,7 +289,7 @@ mod tests {
         let mut fixture = Fixture::new(true);
         fixture
             .app
-            .insert_resource(vmux_feature::OverridePolicy::development());
+            .insert_resource(vmux_flag::OverridePolicy::development());
         fixture.decision(1, false);
         assert!(!fixture.available());
 
@@ -304,8 +303,8 @@ mod tests {
             .app
             .world_mut()
             .entity_mut(flag_entity)
-            .insert(vmux_feature::DevelopmentOverride(
-                vmux_feature::flag::Value::Boolean(true),
+            .insert(vmux_flag::DevelopmentOverride(
+                vmux_flag::flag::Value::Boolean(true),
             ));
         fixture.app.update();
         assert!(fixture.available());
@@ -323,7 +322,7 @@ mod tests {
             .app
             .world_mut()
             .entity_mut(flag_entity)
-            .remove::<vmux_feature::DevelopmentOverride>();
+            .remove::<vmux_flag::DevelopmentOverride>();
         fixture.app.update();
         assert!(!fixture.available());
         assert!(

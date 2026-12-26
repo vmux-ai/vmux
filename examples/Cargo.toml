@@ -110,6 +110,7 @@ feature-bookmark = [
 feature-remote = [
     "window",
     "vmux_app/remote-core",
+    "vmux_sdk/flag",
 ]
 feature-team = [
     "window",

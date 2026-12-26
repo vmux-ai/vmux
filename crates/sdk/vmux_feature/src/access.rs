@@ -3,16 +3,19 @@ use bevy_ecs::prelude::*;
 use bevy_ecs::system::SystemParam;
 
 use crate::host::client::Endpoint;
-use crate::http::{Credential, CredentialSource};
-use crate::runtime::Now;
 use vmux_ecs::Revision;
+use vmux_flag::Now;
+use vmux_flag::http::{Credential, CredentialSource};
 use vmux_job::JobSet;
 
 pub(crate) struct AdministrationAccessPlugin;
 
 impl Plugin for AdministrationAccessPlugin {
     fn build(&self, app: &mut App) {
-        app.add_systems(Update, bind.after(crate::Set::Clock).before(JobSet::Apply));
+        app.add_systems(
+            Update,
+            bind.after(vmux_flag::Set::Clock).before(JobSet::Apply),
+        );
     }
 }
 

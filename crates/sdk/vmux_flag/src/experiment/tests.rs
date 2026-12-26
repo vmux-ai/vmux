@@ -3,27 +3,36 @@ use std::time::{Duration, Instant};
 
 use super::*;
 use crate::cache::{CachePlugin, Location, Store};
-use crate::flag::{Context, Source};
-use crate::manifest::{FeatureDeclaration, FeatureManifestOwner};
-use crate::{EvaluationFailure, Generation, Receive, Tick};
+use crate::flag::{Context, Declaration, OfflinePolicy, Source, ValueType};
+use crate::{EvaluationFailure, FlagDeclarations, Generation, Receive, Tick};
 
-struct Feature;
-
-impl Feature {
-    const MANIFEST: FeatureDeclaration<Self> = FeatureDeclaration::new(
-        r#"(
-        flags: [(key: "experiment.navigation", class: Experiment,
-            default: "control", owner: "Navigation",
-            expiry: "2027-06-01T00:00:00Z"),
-            (key: "remote.live", default: true,
-            owner: "Remote", expiry: "2027-06-01T00:00:00Z", offline: RetainOff)]
-    )"#,
-        || {
-            static CACHE: std::sync::OnceLock<crate::manifest::FeatureManifest> =
-                std::sync::OnceLock::new();
-            &CACHE
+fn fixture_declarations() -> Vec<Declaration> {
+    vec![
+        Declaration {
+            key: "experiment.navigation".into(),
+            value_type: ValueType::String,
+            class: Class::Experiment,
+            default: Value::String("control".into()),
+            owner: "Navigation".into(),
+            description: String::new(),
+            requires: Vec::new(),
+            expiry: Some("2027-06-01T00:00:00Z".into()),
+            lifecycle: Lifecycle::Temporary,
+            offline: OfflinePolicy::Default,
         },
-    );
+        Declaration {
+            key: "remote.live".into(),
+            value_type: ValueType::Boolean,
+            class: Class::Release,
+            default: Value::Boolean(true),
+            owner: "Remote".into(),
+            description: String::new(),
+            requires: Vec::new(),
+            expiry: Some("2027-06-01T00:00:00Z".into()),
+            lifecycle: Lifecycle::Temporary,
+            offline: OfflinePolicy::RetainOff,
+        },
+    ]
 }
 
 struct Fixture {
@@ -39,18 +48,12 @@ struct Fixture {
 impl Fixture {
     fn new(path: &Path) -> Self {
         let mut app = App::new();
-        app.add_plugins((
-            crate::RegistryPlugin,
-            vmux_job::JobsPlugin,
-            crate::FeaturePlugin,
-            CachePlugin,
-            crate::manifest::FeaturePlugin::new(Feature::MANIFEST),
-        ));
+        app.add_plugins((vmux_job::JobsPlugin, crate::RuntimePlugin, CachePlugin));
+        let declarations = fixture_declarations();
         let source = app
             .world_mut()
-            .query_filtered::<Entity, With<FeatureManifestOwner<Feature>>>()
-            .single(app.world())
-            .unwrap();
+            .spawn(FlagDeclarations(declarations.clone()))
+            .id();
         let scope = app
             .world_mut()
             .spawn((
@@ -73,10 +76,15 @@ impl Fixture {
                 },
             ))
             .id();
-        let declaration = &Feature::MANIFEST.manifest().flags[0];
         let evaluation = app
             .world_mut()
-            .spawn(Definition::bundle(provider, source, 0, scope, declaration))
+            .spawn(Definition::bundle(
+                provider,
+                source,
+                0,
+                scope,
+                &declarations[0],
+            ))
             .id();
         let live = app
             .world_mut()
@@ -85,7 +93,7 @@ impl Fixture {
                 source,
                 1,
                 scope,
-                &Feature::MANIFEST.manifest().flags[1],
+                &declarations[1],
             ))
             .id();
         app.world_mut().write_message(Tick(1000));

@@ -1,24 +1,36 @@
 [package]
 name = "vmux_feature"
-description = "Feature manifest parsing, composition validation, and feature flags for Vmux"
+description = "Feature manifest parsing, composition validation, commands, and page bindings for Vmux"
 version.workspace = true
 edition.workspace = true
 license = "MIT OR Apache-2.0"
 homepage.workspace = true
 repository.workspace = true
 readme = "README.md"
-keywords = ["feature-flags", "manifest", "bevy", "ecs", "vmux"]
+keywords = ["manifest", "command", "bevy", "ecs", "vmux"]
 categories = ["config", "development-tools"]
 [features]
 default = ["ecs"]
 manifest = ["dep:ron", "dep:vmux_api", "dep:vmux_macro"]
 ecs = ["manifest", "dep:bevy_app", "dep:bevy_ecs", "dep:vmux_ecs", "vmux_flag/ecs", "vmux_ecs/cli"]
 command = ["ecs", "dep:bevy_input", "dep:tracing", "dep:vmux_i18n", "vmux_ecs/host"]
-cache = ["ecs", "dep:vmux_job", "dep:vmux_path", "dep:uuid", "dep:async-io"]
 hosting = ["ecs", "dep:url"]
 page-binding = ["ecs", "dep:vmux_page", "vmux_ecs/host", "vmux_ecs/product"]
-http = ["cache", "dep:vmux_api", "vmux_api/product", "dep:vmux_http", "dep:url", "dep:async-io", "dep:getrandom", "dep:zeroize"]
-page = ["page-binding", "http", "dep:vmux_api", "dep:vmux_macro", "dep:vmux_ui", "dep:dioxus", "dep:uuid", "dep:rkyv"]
+page = [
+    "page-binding",
+    "vmux_flag/http",
+    "dep:chrono",
+    "dep:dioxus",
+    "dep:rkyv",
+    "dep:sha2",
+    "dep:url",
+    "dep:uuid",
+    "dep:vmux_api",
+    "dep:vmux_http",
+    "dep:vmux_job",
+    "dep:vmux_macro",
+    "dep:vmux_ui",
+]
 
 [dependencies]
 url = { workspace = true, optional = true }
@@ -29,11 +41,8 @@ bevy_ecs = { workspace = true, optional = true }
 bevy_input = { workspace = true, features = ["keyboard"], optional = true }
 serde = { workspace = true }
 serde_json = { workspace = true }
-sha2 = "0.10"
+sha2 = { version = "0.10", optional = true }
 tracing = { version = "0.1", optional = true }
-async-io = { version = "2", optional = true }
-getrandom = { version = "0.4", optional = true }
-zeroize = { version = "1", optional = true }
 vmux_ecs = { version = "=0.0.35", path = "../vmux_ecs", optional = true }
 vmux_flag = { version = "=0.0.35", path = "../vmux_flag", default-features = false }
 vmux_i18n = { version = "=0.0.35", path = "../vmux_i18n", optional = true }
@@ -41,12 +50,11 @@ vmux_http = { version = "=0.0.35", path = "../vmux_http", default-features = fal
 vmux_job = { version = "=0.0.35", path = "../vmux_job", optional = true }
 dioxus = { workspace = true, optional = true }
 rkyv = { workspace = true, optional = true }
-chrono = { version = "0.4", default-features = false, features = ["std"] }
+chrono = { version = "0.4", default-features = false, features = ["std"], optional = true }
 uuid = { workspace = true, optional = true }
 vmux_api = { version = "=0.0.35", path = "../vmux_api", optional = true }
 vmux_macro = { version = "=0.0.35", path = "../vmux_macro", optional = true }
 vmux_page = { version = "=0.0.35", path = "../vmux_page", optional = true }
-vmux_path = { version = "=0.0.35", path = "../vmux_path", optional = true }
 vmux_ui = { version = "=0.0.35", path = "../vmux_ui", default-features = false, optional = true }
 
 [lints]

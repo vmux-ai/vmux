@@ -7,14 +7,15 @@ use vmux_ecs::{OperationBundle, Revision, UiIpcEventPlugin, UiStatePlugin};
 use vmux_job::JobSet;
 
 use crate::administration::{Capabilities, Publication, Snapshot};
-use crate::flag::Configuration;
 use crate::state::*;
 use client::{Endpoint, EndpointSummary};
+use vmux_flag::flag::Configuration;
 
 pub(crate) mod client;
 mod drafts;
 mod history;
 mod navigation;
+mod overrides;
 mod projection;
 mod receipts;
 #[cfg(test)]
@@ -25,7 +26,7 @@ pub(crate) struct FeatureHostPlugin;
 impl Plugin for FeatureHostPlugin {
     fn build(&self, app: &mut App) {
         app.add_plugins((
-            crate::inspection::InspectionPlugin,
+            overrides::OverridesPlugin,
             crate::access::AdministrationAccessPlugin,
             client::ClientPlugin,
             UiStatePlugin::<FeaturesUiState>::default(),
@@ -65,8 +66,8 @@ impl Plugin for FeatureHostPlugin {
 
     fn finish(&self, app: &mut App) {
         assert!(
-            app.is_plugin_added::<crate::FeaturePlugin>(),
-            "FeatureHostPlugin requires FeaturePlugin"
+            app.is_plugin_added::<vmux_flag::RuntimePlugin>(),
+            "FeatureHostPlugin requires vmux_flag::RuntimePlugin"
         );
     }
 }
@@ -228,8 +229,16 @@ struct AuditReceived {
 #[derive(SystemParam)]
 struct Declarations<'w, 's> {
     endpoints: Query<'w, 's, &'static Endpoint>,
-    definitions: Query<'w, 's, (&'static Name, &'static crate::Definition, &'static ChildOf)>,
-    providers: Query<'w, 's, &'static Name, With<crate::Provider>>,
+    definitions: Query<
+        'w,
+        's,
+        (
+            &'static Name,
+            &'static vmux_flag::Definition,
+            &'static ChildOf,
+        ),
+    >,
+    providers: Query<'w, 's, &'static Name, With<vmux_flag::Provider>>,
     sources: Query<'w, 's, &'static crate::manifest::FeatureManifest>,
 }
 

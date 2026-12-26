@@ -6,11 +6,11 @@ use vmux_ecs::{Revision, UiEvent};
 
 use super::client::{self, AdminHttpClient, Endpoint};
 use super::{Context, Draft, Flag, FlagStatus, Pending, PublicationAttempt};
-use crate::flag::{Configuration, ValidConfiguration, Value};
 use crate::state::{
     DraftConfigurationEditRequest, DraftDiscardRequest, DraftEditRequest, DraftPublishRequest,
     DraftReviewRequest, DraftSaveRequest,
 };
+use vmux_flag::flag::{Configuration, ValidConfiguration, Value};
 
 pub(super) struct DraftsPlugin;
 

@@ -8,8 +8,8 @@ use vmux_flag::{
     FlagDefinition, FlagKey, FlagKind, FlagPlugin, FlagSet, FlagValue, Flags, RegisterFlagRequest,
 };
 
-use crate::flag::{Declaration, Value};
 use crate::manifest::FeatureManifest;
+use vmux_flag::flag::{Declaration, Value};
 
 #[cfg(test)]
 mod tests;

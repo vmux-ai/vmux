@@ -3,13 +3,13 @@ use std::collections::BTreeMap;
 use bevy_ecs::prelude::*;
 use dioxus::prelude::*;
 use vmux_app::api::remote::Live;
-use vmux_app::feature::flag::{Configuration, Context, Decision, Source, Value};
-use vmux_app::feature::{
-    DevelopmentOverride, FeaturePlugin, Generation, InstallationScope, OverridePolicy, Provider,
-    Receive, ReleaseProvider, Tick,
-};
 use vmux_app::prelude::*;
 use vmux_app::remote::RemoteDomainPlugin;
+use vmux_sdk::flag::flag::{Configuration, Context, Decision, Source, Value};
+use vmux_sdk::flag::{
+    DevelopmentOverride, Generation, InstallationScope, OverridePolicy, ProviderBundle, Receive,
+    ReleaseProvider, RuntimePlugin, Tick,
+};
 
 fn main() {
     // Launch a live feature-flag evaluator for `remote.live` cloud snapshots and dev overrides.
@@ -51,7 +51,7 @@ impl Plugin for RemoteDemoPlugin {
         .insert_resource(OverridePolicy::development())
         .init_resource::<PendingSnapshot>()
         .add_plugins((
-            FeaturePlugin,
+            RuntimePlugin,
             RemoteDomainPlugin,
             UiPlugin::<RemoteDemoUiState, (PushCloudFlagEvent, SetDevOverrideEvent)>::default(),
         ))
@@ -123,10 +123,7 @@ fn seed_provider(
     mut commands: Commands,
 ) {
     let provider = commands
-        .spawn((
-            vmux_feature::ProviderBundle::new("production"),
-            ReleaseProvider,
-        ))
+        .spawn((ProviderBundle::new("production"), ReleaseProvider))
         .id();
     commands.spawn((
         Name::new("Installation"),
@@ -165,7 +162,7 @@ fn flush_snapshot(
         provider,
         generation,
         source: Source::Cloud,
-        document: vmux_app::feature::snapshot::Document {
+        document: vmux_sdk::flag::snapshot::Document {
             schema_version: 1,
             environment: "production".into(),
             revision,

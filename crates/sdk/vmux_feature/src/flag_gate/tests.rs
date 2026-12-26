@@ -439,7 +439,7 @@ fn untagged_flag_value_roundtrips_cleanly_in_ron_and_json() {
         FeatureManifest::try_parse(ConciseManifestFeature::SOURCE).expect("parse concise manifest");
     let json_catalog =
         serde_json::to_string(&manifest.flags).expect("serialize Declaration catalog to JSON");
-    let roundtrip_json: Vec<crate::flag::Declaration> =
+    let roundtrip_json: Vec<vmux_flag::flag::Declaration> =
         serde_json::from_str(&json_catalog).expect("deserialize Declaration catalog from JSON");
     assert_eq!(roundtrip_json, manifest.flags);
     assert!(json_catalog.contains("\"default\":false"));
@@ -448,7 +448,7 @@ fn untagged_flag_value_roundtrips_cleanly_in_ron_and_json() {
 
     let ron_catalog =
         ron::to_string(&manifest.flags).expect("serialize Declaration catalog to RON");
-    let roundtrip_ron: Vec<crate::flag::Declaration> = ron::Options::default()
+    let roundtrip_ron: Vec<vmux_flag::flag::Declaration> = ron::Options::default()
         .with_default_extension(ron::extensions::Extensions::IMPLICIT_SOME)
         .from_str(&ron_catalog)
         .expect("deserialize Declaration catalog from RON");

@@ -325,7 +325,7 @@ mod account_tests {
     use bevy_ecs::prelude::*;
     use std::collections::BTreeMap;
     use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
-    use vmux_feature::snapshot::Document;
+    use vmux_flag::snapshot::Document;
 
     #[test]
     fn cloud_composition_revokes_availability_without_an_accepted_release_snapshot() {
@@ -341,7 +341,7 @@ mod account_tests {
         app.finish();
         app.cleanup();
         app.world_mut()
-            .spawn(vmux_feature::ProviderBundle::new("production"));
+            .spawn(vmux_flag::ProviderBundle::new("production"));
         let root = app
             .world_mut()
             .spawn((vmux_account::Root, vmux_account::CloudAvailable))
@@ -379,8 +379,8 @@ mod account_tests {
             let world = app.world_mut();
             let ready = world
                 .query_filtered::<Entity, (
-                    With<vmux_feature::InstallationScope>,
-                    With<vmux_feature::flag::Context>,
+                    With<vmux_flag::InstallationScope>,
+                    With<vmux_flag::flag::Context>,
                 )>()
                 .iter(world)
                 .next()
@@ -400,10 +400,10 @@ mod account_tests {
         let environment = world.get::<Name>(release).unwrap().as_str().to_string();
         app.world_mut()
             .entity_mut(release)
-            .remove::<vmux_feature::http::Endpoint>();
+            .remove::<vmux_flag::http::Endpoint>();
         let other = app
             .world_mut()
-            .spawn(vmux_feature::ProviderBundle::new("administration-only"))
+            .spawn(vmux_flag::ProviderBundle::new("administration-only"))
             .id();
         let now = SystemTime::now()
             .duration_since(UNIX_EPOCH)
@@ -417,10 +417,10 @@ mod account_tests {
             ] {
                 let generation = app
                     .world()
-                    .get::<vmux_feature::Generation>(provider)
+                    .get::<vmux_flag::Generation>(provider)
                     .unwrap()
                     .0;
-                app.world_mut().write_message(vmux_feature::Receive {
+                app.world_mut().write_message(vmux_flag::Receive {
                     receipt: None,
                     provider,
                     generation,
@@ -432,16 +432,16 @@ mod account_tests {
                         valid_until: now + 600,
                         flags: BTreeMap::from([(
                             "account.cloud".into(),
-                            vmux_feature::flag::Configuration::boolean(decision),
+                            vmux_flag::flag::Configuration::boolean(decision),
                         )]),
                     },
-                    source: vmux_feature::flag::Source::Cloud,
+                    source: vmux_flag::flag::Source::Cloud,
                 });
             }
             app.world_mut().run_schedule(Update);
             let world = app.world_mut();
             let current = world
-                .query_filtered::<&vmux_feature::Current, With<vmux_account::AccountCloudFlag>>()
+                .query_filtered::<&vmux_flag::Current, With<vmux_account::AccountCloudFlag>>()
                 .single(world)
                 .unwrap();
             assert_eq!(current.0, enabled);
