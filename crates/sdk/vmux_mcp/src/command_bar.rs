@@ -42,7 +42,7 @@ fn routes(
         return;
     }
     let query = event.query.trim();
-    let root = crate::McpToolsPlugin::url().trim_end_matches('/');
+    let root = crate::McpPlugin::url().trim_end_matches('/');
     let lower = query.to_lowercase();
     let filter = if let Some(rest) = lower.strip_prefix(root) {
         if !rest.is_empty() && !rest.starts_with('/') {
@@ -89,7 +89,7 @@ fn routes(
         {
             continue;
         }
-        let url = format!("{}{route}", crate::McpToolsPlugin::url());
+        let url = format!("{}{route}", crate::McpPlugin::url());
         if filter.is_empty()
             && pages.iter().any(|page| {
                 page.command_bar
@@ -253,10 +253,7 @@ mod tests {
     #[test]
     fn registered_default_page_is_not_duplicated_and_other_contributions_are_preserved() {
         let mut palette = Palette::create();
-        palette
-            .app
-            .world_mut()
-            .spawn(crate::McpToolsPlugin::manifest());
+        palette.app.world_mut().spawn(crate::McpPlugin::manifest());
         let other = palette
             .app
             .world_mut()

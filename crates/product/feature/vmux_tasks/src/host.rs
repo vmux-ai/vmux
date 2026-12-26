@@ -18,9 +18,9 @@ mod sync;
 mod undo;
 
 #[vmux_page::page]
-pub struct TasksPagePlugin;
+pub struct TasksPlugin;
 
-impl Plugin for TasksPagePlugin {
+impl Plugin for TasksPlugin {
     fn build(&self, app: &mut App) {
         app.add_plugins((
             FeaturePlugin::new(crate::Feature::MANIFEST),

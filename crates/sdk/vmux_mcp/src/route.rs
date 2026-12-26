@@ -21,7 +21,7 @@ impl ToolRoute {
     }
 
     pub(crate) fn parse(url: &str) -> Option<Self> {
-        let root = VmuxRoute::parse(crate::McpToolsPlugin::url())?;
+        let root = VmuxRoute::parse(crate::McpPlugin::url())?;
         let route = VmuxRoute::parse(url)?.canonicalized();
         if route.host() != root.host() || route.query().is_some() || route.fragment().is_some() {
             return None;
@@ -36,7 +36,7 @@ impl ToolRoute {
     }
 
     pub(crate) fn url(&self) -> String {
-        format!("{}{}", crate::McpToolsPlugin::url(), self.id())
+        format!("{}{}", crate::McpPlugin::url(), self.id())
     }
 }
 
@@ -47,7 +47,7 @@ mod tests {
     #[test]
     fn routes_are_derived_from_the_tool_page() {
         assert_eq!(
-            ToolRoute::parse(crate::McpToolsPlugin::url()),
+            ToolRoute::parse(crate::McpPlugin::url()),
             Some(ToolRoute::named("acp"))
         );
         assert_eq!(

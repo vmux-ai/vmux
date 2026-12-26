@@ -22,7 +22,7 @@ use vmux_setting::event::{
     ClearFlagOverrideUiEvent, SetFlagOverrideUiEvent, SettingsFlagsFilterUiEvent,
 };
 use vmux_setting::state::{FlagRowSnapshot, FlagRowSource, FlagRowValue, SettingsFlagsUiState};
-use vmux_setting::{SettingToolPlugin, Settings, SettingsFlagsPlugin, SettingsPlugin};
+use vmux_setting::{SettingPlugin, SettingToolPlugin, Settings, SettingsFlagsPlugin};
 use vmux_test::{TestCorePlugins, TestDriver, TestPageHandle};
 use vmux_tool::{ToolInvocation, ToolQuery, ToolQueryRequest, ToolRegistryPlugin};
 use vmux_ui::transport::{BytesListener, HostBinding, PageHost};
@@ -562,7 +562,7 @@ fn settings_plugin_composes_cleanly_with_flag_plugin() {
             TestCorePlugins,
             vmux_feature::RegistryPlugin,
             FlagPlugin,
-            SettingsPlugin,
+            SettingPlugin,
         ));
     app.update();
     assert!(app.is_plugin_added::<SettingsFlagsPlugin>());

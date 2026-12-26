@@ -15,7 +15,7 @@ fn main() {
         .add_plugins((
             MinimalPlugins,
             FlexPlugin,
-            LayoutPlugin,
+            LayoutPlugin::default(),
             TuiHostPlugin::new(config),
             WorkspacePlugin,
         ))

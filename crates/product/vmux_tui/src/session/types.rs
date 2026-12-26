@@ -7,7 +7,7 @@ use bevy::prelude::*;
 use vmux_api::protocol::ProcessId;
 use vmux_ecs::PageMetadata;
 use vmux_setting::state::SettingsUiState;
-use vmux_setting::{Settings, SettingsPlugin};
+use vmux_setting::{SettingPlugin, Settings};
 
 use crate::input::DecodedKey;
 use crate::navigator::{FileNavigator, NavigatorMode};
@@ -206,15 +206,12 @@ impl TuiModals<'_, '_> {
         if let Some((entity, _)) = self.settings_entities.iter().next() {
             return entity;
         }
+        let page = PageMetadata {
+            url: SettingPlugin::url().to_string(),
+            ..Default::default()
+        };
         self.commands
-            .spawn((
-                Name::new("TUI settings"),
-                Settings,
-                PageMetadata {
-                    url: SettingsPlugin::url().to_string(),
-                    ..Default::default()
-                },
-            ))
+            .spawn((Name::new("TUI settings"), Settings, page))
             .id()
     }
 

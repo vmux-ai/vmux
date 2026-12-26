@@ -10,7 +10,7 @@ use vmux_feature::command::{
 };
 use vmux_tasks::{
     TaskPriority, TaskStatus, TaskViewMode, TasksCreateRequest, TasksFilterCycleRequest,
-    TasksPagePlugin, TasksRefreshRequest, TasksUiState,
+    TasksPlugin, TasksRefreshRequest, TasksUiState,
 };
 use vmux_test::{RecordedUiState, TestTempDir, UiStateRecorderPlugin};
 
@@ -41,7 +41,7 @@ fn tasks_command_app() -> App {
         vmux_ecs::page::PagePlugin,
         vmux_feature::RegistryPlugin,
         CommandRuntimePlugin,
-        TasksPagePlugin,
+        TasksPlugin,
         UiStateRecorderPlugin::<TasksUiState>::default(),
     ))
     .init_resource::<RecordedPrompts>()

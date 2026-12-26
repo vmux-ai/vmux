@@ -1,4 +1,6 @@
 #[cfg(feature = "host")]
+pub use host::plugin::ServicePlugin;
+#[cfg(feature = "host")]
 pub use host::{
     AccountRelayCredential, AccountRelayCredentialIo, AuthorizationOutcome, AuthorizedDevice,
     DaemonBinary, DaemonIdentity, DeviceId, LaunchAgent, RemoteAuthorizationStore,

@@ -59,9 +59,9 @@ impl From<ProcessExtensionEnv> for ExtensionEnvConfig {
     }
 }
 
-pub struct ExtensionPlugin;
+pub struct ExtensionHostPlugin;
 
-impl Plugin for ExtensionPlugin {
+impl Plugin for ExtensionHostPlugin {
     fn build(&self, app: &mut App) {
         let conformance = app
             .world_mut()

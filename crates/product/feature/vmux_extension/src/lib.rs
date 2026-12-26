@@ -3,7 +3,7 @@ pub use catalog::OpenManagerRequest;
 #[cfg(feature = "host")]
 pub use crx::ChromeExtensionId;
 #[cfg(feature = "host")]
-pub use host::ExtensionPlugin as ExtensionHostPlugin;
+pub use host::ExtensionHostPlugin;
 #[cfg(feature = "host")]
 pub use host::method::{ExtensionMethod, ExtensionMethodPlugin, ExtensionMethodRegistration};
 #[cfg(feature = "host")]
@@ -15,8 +15,6 @@ pub use tool::ExtensionToolPlugin;
 #[cfg(feature = "host")]
 pub use vmux_macro::extension_method as method;
 
-pub use core::CorePlugin as ExtensionPlugin;
-
 pub use core::{
     Association, Catalog, CatalogStore, Changed, CleanupCompleted, CleanupRequest, CorePlugin,
     Enabled, Evidence, ExtensionSchedule, ExtensionSet, Grant, GrantBundle, Grants,
@@ -26,6 +24,27 @@ pub use core::{
     Root, Save, SaveBundle, Seed, SourceHash, State, Ticket, Toggle, Uninstall, UninstallBundle,
     Version, WriteCompleted, WriteError, WriteTaskRequest,
 };
+
+#[derive(Clone, Copy, Debug)]
+pub struct ExtensionPlugin {
+    pub host: bool,
+}
+
+impl Default for ExtensionPlugin {
+    fn default() -> Self {
+        Self { host: true }
+    }
+}
+
+impl bevy_app::Plugin for ExtensionPlugin {
+    fn build(&self, app: &mut bevy_app::App) {
+        app.add_plugins(CorePlugin);
+        #[cfg(feature = "host")]
+        if self.host {
+            app.add_plugins(ExtensionHostPlugin);
+        }
+    }
+}
 
 extern crate self as vmux_extension;
 

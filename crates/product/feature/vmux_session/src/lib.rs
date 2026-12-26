@@ -22,9 +22,7 @@ pub use conversation::{
 #[cfg(host)]
 pub use history::{MoreRequest as ConversationHistoryMoreRequest, Window as ConversationHistory};
 #[cfg(feature = "app")]
-pub use host::SessionClientPlugin;
-#[cfg(feature = "app")]
-pub use host::SessionClientPlugin as SessionPlugin;
+pub use host::SessionPlugin;
 #[cfg(host)]
 pub use model::ProviderSessionTombstones;
 pub use model::{

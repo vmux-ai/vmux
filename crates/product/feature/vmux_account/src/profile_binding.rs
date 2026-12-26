@@ -143,7 +143,7 @@ mod tests {
         let paths = ProfilePaths::at(profile.clone(), dir.path().to_path_buf());
         let active_profile = ActiveProfile(profile);
         let mut app = App::new();
-        app.add_plugins((crate::AccountPlugin, ProfileBindingPlugin));
+        app.add_plugins((crate::AccountPlugin::core(), ProfileBindingPlugin));
         let active_entity = app
             .world_mut()
             .spawn((

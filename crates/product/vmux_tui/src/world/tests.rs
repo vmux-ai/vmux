@@ -9,7 +9,7 @@ use vmux_api::protocol::ProcessId;
 use vmux_ecs::service::ServiceRequest;
 use vmux_ecs::{PageMetadata, UiEvent, UiState};
 use vmux_layout::event::TabCreateRequest;
-use vmux_setting::SettingsPlugin;
+use vmux_setting::SettingPlugin;
 use vmux_setting::event::SettingsRequest;
 use vmux_shortcut::PendingPrefix;
 
@@ -560,7 +560,7 @@ fn headless_settings_ui_projects_sections_and_applies_live_updates() {
             Name::new("TUI settings"),
             Settings,
             PageMetadata {
-                url: SettingsPlugin::url().to_string(),
+                url: SettingPlugin::url().to_string(),
                 ..Default::default()
             },
         ))
