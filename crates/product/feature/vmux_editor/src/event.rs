@@ -61,3 +61,14 @@ pub(crate) struct DocumentConfigInput {
     pub revision: u64,
     pub edit: vmux_ecs::event::FileConfigEdit,
 }
+
+#[vmux_api::ui_event(Copy, Eq)]
+pub(crate) struct ExplorerSearchLoadMoreRequest;
+
+#[vmux_api::ui_state(Default, version = 1)]
+pub(crate) struct ExplorerSearchPaginationUiState {
+    pub generation: u64,
+    pub page_count: u32,
+    pub has_more: bool,
+    pub loading_more: bool,
+}

@@ -49,6 +49,7 @@ impl Plugin for EditorPlugin {
             knowledge_board::KnowledgeBoardPlugin,
             markdown_diff::MarkdownDiffPlugin,
             vmux_ecs::UiStatePlugin::<vmux_ecs::event::FileUiState>::default(),
+            vmux_ecs::UiStatePlugin::<crate::event::ExplorerSearchPaginationUiState>::default(),
         ))
         .add_plugins((
             vmux_ecs::page::PageManifestPlugin::new(Self::manifest())

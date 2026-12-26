@@ -7,6 +7,9 @@ use vmux_test::{TestCorePlugins, TestTempDir};
 #[derive(Resource, Default)]
 struct CapturedResults(Vec<ExplorerSearchCompleted>);
 
+#[derive(Resource, Default)]
+struct CapturedPagination(Vec<ExplorerSearchPaginationUiState>);
+
 struct SearchFixture {
     dir: TestTempDir,
     app: App,
@@ -30,7 +33,9 @@ impl SearchFixture {
         ))
         .init_non_send::<bevy_cef::prelude::Browsers>()
         .init_resource::<CapturedResults>()
-        .add_observer(Self::capture);
+        .init_resource::<CapturedPagination>()
+        .add_observer(Self::capture)
+        .add_observer(Self::capture_pagination);
         let view = app.world_mut().spawn(FileView { path: anchor }).id();
         Self { dir, app, view }
     }
@@ -47,6 +52,34 @@ impl SearchFixture {
             files: trigger.files.clone(),
             capped: trigger.capped,
         });
+    }
+
+    fn capture_pagination(
+        trigger: On<UiStateWrite<ExplorerSearchPaginationUiState>>,
+        mut states: ResMut<CapturedPagination>,
+    ) {
+        states.0.push(trigger.event().update.clone());
+    }
+
+    fn wait_completed(&mut self) -> ExplorerSearchCompleted {
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
+        loop {
+            self.app.update();
+            if let Some(found) = self
+                .app
+                .world_mut()
+                .resource_mut::<CapturedResults>()
+                .0
+                .pop()
+            {
+                return found;
+            }
+            assert!(
+                std::time::Instant::now() < deadline,
+                "search did not complete"
+            );
+            std::thread::sleep(std::time::Duration::from_millis(1));
+        }
     }
 
     fn write(&mut self, relative: &str, body: &str) -> &mut Self {
@@ -373,5 +406,113 @@ fn a_whole_word_regex_bounds_the_whole_alternation() {
     assert_eq!(
         project.words("one\\|two", true),
         vec!["bare.txt:1".to_string()]
+    );
+}
+
+#[test]
+fn paginated_search_loads_page_one_then_load_more_pages_without_duplicates() {
+    let mut project = SearchFixture::new();
+    project.app.world_mut().insert_resource(SearchPagePolicy {
+        page_matches: 3,
+        max_matches_per_file: 1,
+        max_pages: 10,
+    });
+    for index in 0..7 {
+        project.write(&format!("src/file_{index:02}.rs"), "needle\n");
+    }
+
+    let page_one = project.search(ExplorerSearchRequest {
+        query: "needle".to_string(),
+        regex: false,
+        case_sensitive: false,
+        whole_word: false,
+    });
+    assert_eq!(page_one.files.len(), 3);
+    assert!(page_one.capped);
+    let last_state = project
+        .app
+        .world()
+        .resource::<CapturedPagination>()
+        .0
+        .last()
+        .cloned()
+        .expect("pagination state");
+    assert_eq!(last_state.page_count, 1);
+    assert!(last_state.has_more);
+    assert!(!last_state.loading_more);
+
+    project.app.world_mut().trigger(UiEvent {
+        page: project.view,
+        payload: ExplorerSearchLoadMoreRequest,
+    });
+    let page_two = project.wait_completed();
+    assert_eq!(page_two.files.len(), 6);
+    assert!(page_two.capped);
+    let unique_two: HashSet<&str> = page_two.files.iter().map(|f| f.path.as_str()).collect();
+    assert_eq!(unique_two.len(), 6);
+
+    project.app.world_mut().trigger(UiEvent {
+        page: project.view,
+        payload: ExplorerSearchLoadMoreRequest,
+    });
+    let page_three = project.wait_completed();
+    assert_eq!(page_three.files.len(), 7);
+    assert!(!page_three.capped);
+    let unique_three: HashSet<&str> = page_three.files.iter().map(|f| f.path.as_str()).collect();
+    assert_eq!(unique_three.len(), 7);
+    let final_state = project
+        .app
+        .world()
+        .resource::<CapturedPagination>()
+        .0
+        .last()
+        .cloned()
+        .expect("final pagination state");
+    assert_eq!(final_state.page_count, 3);
+    assert!(!final_state.has_more);
+    assert!(!final_state.loading_more);
+}
+
+#[test]
+fn query_change_cancels_stale_in_flight_search_and_delivers_only_latest_generation() {
+    let mut project = SearchFixture::new();
+    for index in 0..20 {
+        project.write(
+            &format!("src/item_{index:02}.rs"),
+            "alpha_token\nbeta_token\n",
+        );
+    }
+    project.app.world_mut().trigger(ExplorerSearchRunRequest {
+        entity: project.view,
+        generation: 1,
+        query: "alpha_token".to_string(),
+        regex: false,
+        case_sensitive: false,
+        whole_word: false,
+    });
+    project.app.world_mut().flush();
+    project.app.world_mut().trigger(ExplorerSearchRunRequest {
+        entity: project.view,
+        generation: 2,
+        query: "beta_token".to_string(),
+        regex: false,
+        case_sensitive: false,
+        whole_word: false,
+    });
+    let completed = project.wait_completed();
+    assert_eq!(completed.generation, 2);
+    assert_eq!(completed.query, "beta_token");
+    assert_eq!(completed.files.len(), 20);
+    for _ in 0..20 {
+        project.app.update();
+        std::thread::sleep(std::time::Duration::from_millis(1));
+    }
+    assert!(
+        project
+            .app
+            .world()
+            .resource::<CapturedResults>()
+            .0
+            .is_empty()
     );
 }

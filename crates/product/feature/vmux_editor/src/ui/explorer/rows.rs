@@ -1,5 +1,4 @@
 use std::collections::{HashMap, HashSet};
-use std::rc::Rc;
 use vmux_ecs::event::{ExplorerGoto, ExplorerReveal};
 use vmux_ui::focus::FocusClaim;
 use vmux_ui::hooks::send;
@@ -76,14 +75,6 @@ impl TreeRows {
         id
     }
 
-    pub(super) fn paths(self) -> Vec<String> {
-        let mut paths = Vec::new();
-        for motion in self.rows.peek().iter() {
-            paths.push(motion.row.path.clone());
-        }
-        paths
-    }
-
     pub(super) fn merge(current: &[TreeRow], next: &[TreeRow]) -> Vec<(TreeRow, bool)> {
         let current_paths: HashSet<&str> = current.iter().map(|row| row.path.as_str()).collect();
         let next_indices: HashMap<&str, usize> = next
@@ -114,24 +105,21 @@ impl TreeRows {
 
 #[derive(Clone, Copy, PartialEq)]
 pub(super) struct StickySection {
-    pub(super) scroller: Signal<Option<Rc<MountedData>>>,
-    list: Signal<Option<Rc<MountedData>>>,
     pub(super) top: Signal<usize>,
-    measuring: Signal<bool>,
-    pending: Signal<bool>,
 }
 
 impl StickySection {
-    const ROW_HEIGHT: f64 = 22.0;
     pub(super) const DEPTH_MAX: usize = 5;
 
-    pub(super) fn new(scroller: Signal<Option<Rc<MountedData>>>) -> Self {
+    pub(super) fn new() -> Self {
         Self {
-            scroller,
-            list: use_signal(|| None::<Rc<MountedData>>),
             top: use_signal(|| 0usize),
-            measuring: use_signal(|| false),
-            pending: use_signal(|| false),
+        }
+    }
+
+    pub(super) fn set_top(mut self, index: usize) {
+        if *self.top.peek() != index {
+            self.top.set(index);
         }
     }
 
@@ -155,44 +143,6 @@ impl StickySection {
         chain.reverse();
         chain.truncate(Self::DEPTH_MAX);
         chain
-    }
-
-    pub(super) fn mounted(self, element: Rc<MountedData>) {
-        let mut list = self.list;
-        list.set(Some(element));
-        self.measure();
-    }
-
-    pub(super) fn measure(self) {
-        let mut pending = self.pending;
-        if *self.measuring.peek() {
-            pending.set(true);
-            return;
-        }
-        let scroller = self.scroller.peek().clone();
-        let list = self.list.peek().clone();
-        let (Some(scroller), Some(list)) = (scroller, list) else {
-            return;
-        };
-        let mut measuring = self.measuring;
-        let mut top = self.top;
-        measuring.set(true);
-        spawn(async move {
-            let outer = scroller.get_client_rect().await;
-            let inner = list.get_client_rect().await;
-            measuring.set(false);
-            if let (Ok(outer), Ok(inner)) = (outer, inner) {
-                let hidden = outer.origin.y - inner.origin.y;
-                let index = (hidden / Self::ROW_HEIGHT).floor().max(0.0) as usize;
-                if *top.peek() != index {
-                    top.set(index);
-                }
-            }
-            if *pending.peek() {
-                pending.set(false);
-                self.measure();
-            }
-        });
     }
 }
 

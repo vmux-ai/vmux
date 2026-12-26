@@ -1,8 +1,5 @@
-use super::SidebarView;
 use super::files::Chevron;
 use crate::ui::state::FileUi;
-use vmux_ui::platform::Platform;
-use vmux_ui::scroll::ScrollIntoView;
 
 use dioxus::prelude::*;
 use vmux_ecs::event::*;
@@ -11,56 +8,35 @@ use vmux_ui::components::dialog::{ConfirmDialog, PromptDialog};
 use vmux_ui::components::tree_row::{
     FILE_TREE_LIST_GROUP, FILE_TREE_ROW_BASE, FILE_TREE_STICKY_SURFACE, TreeRowAccent,
 };
+use vmux_ui::components::virtual_list::{
+    VirtualList, VirtualListRow, VirtualRange, VirtualScrollAlign,
+};
 use vmux_ui::hooks::send;
 use vmux_ui::i18n::{TranslationValue, translate, translate_with};
 use vmux_ui::icon::{LineIcon, LineIconView};
 
 use super::files::TreeIndentGuides;
-use super::rows::{StickySection, TreeFocus, TreeRows};
+use super::rows::{StickySection, TreeFocus};
 use super::{OutlineGlyph, TreeMenu};
+
+const OUTLINE_ROW_HEIGHT: f64 = 22.0;
+const OUTLINE_OVERSCAN: usize = 6;
+const OUTLINE_DEFAULT_VIEWPORT: f64 = 260.0;
 
 #[component]
 pub(super) fn ExplorerOutlineSection(
-    visible: Memo<bool>,
-    view: ReadSignal<SidebarView>,
     caret_line: u32,
+    show_files: bool,
     show_outline: bool,
     outline_focus: TreeFocus,
     outline_sticky: StickySection,
 ) -> Element {
     let outline_state = FileUi::current().use_value(|state| state.explorer.outline.as_ref());
-    let outline = use_memo(move || {
-        outline_state
-            .read()
-            .as_ref()
-            .map(|outline| outline.items.clone())
-            .unwrap_or_default()
-    });
-    use_effect(use_reactive!(|show_outline| {
-        let _layout = (
-            visible(),
-            view().is_search(),
-            show_outline,
-            outline.read().len(),
-        );
-        spawn(async move {
-            Platform::sleep(TreeRows::MOTION_MS + 60).await;
-            outline_sticky.measure();
-        });
-    }));
-    let caret_symbol = TreeFocus::caret_symbol(&outline.read(), caret_line);
-    let followed_symbol = caret_symbol.clone();
-    use_effect(use_reactive!(|(followed_symbol, show_outline)| {
-        if visible() && show_outline && !view().is_search() && !followed_symbol.is_empty() {
-            ScrollIntoView::nearest_vertical(&TreeFocus::row_id(&followed_symbol));
-        }
-    }));
-    let outline_body = if show_outline {
-        "grid grid-rows-[1fr] opacity-100 transition-[grid-template-rows,opacity] duration-200 ease-out"
-    } else {
-        "grid grid-rows-[0fr] opacity-0 transition-[grid-template-rows,opacity] duration-200 ease-out"
-    };
-    let items = outline();
+    let items = outline_state
+        .read()
+        .as_ref()
+        .map(|outline| outline.items.clone())
+        .unwrap_or_default();
     let mut depths = Vec::with_capacity(items.len());
     for row in &items {
         depths.push(row.depth);
@@ -70,38 +46,120 @@ pub(super) fn ExplorerOutlineSection(
         sticky_outline.push(items[index].clone());
     }
     let focused_symbol = outline_focus.key.cloned();
-    let mut keys = Vec::with_capacity(items.len());
-    for row in &items {
-        keys.push(TreeFocus::outline_key(row));
-    }
+    let section_class = if show_outline && !items.is_empty() {
+        if show_files {
+            "flex min-h-0 max-h-[42%] shrink-0 flex-col overflow-hidden"
+        } else {
+            "flex min-h-0 flex-1 flex-col overflow-hidden"
+        }
+    } else {
+        "shrink-0"
+    };
 
     rsx! {
-        SectionHeader {
-            title: translate("editor-outline"),
-            open: show_outline,
-            on_toggle: EventHandler::new(move |_| {
-                let _ = send(&ExplorerOutlineToggle);
-            }),
+        div { class: "{section_class}",
+            SectionHeader {
+                title: translate("editor-outline"),
+                open: show_outline,
+                on_toggle: EventHandler::new(move |_| {
+                    let _ = send(&ExplorerOutlineToggle);
+                }),
+            }
+            if show_outline && !items.is_empty() {
+                div {
+                    class: "{FILE_TREE_LIST_GROUP} relative flex min-h-0 flex-1 flex-col overflow-hidden",
+                    StickyOutline {
+                        rows: sticky_outline,
+                        on_pick: move |row: OutlineRow| {
+                            outline_focus.at(TreeFocus::outline_key(&row));
+                            TreeFocus::goto_line(row.line);
+                        },
+                    }
+                    ExplorerOutlineVirtualList {
+                        items,
+                        caret_line,
+                        focused_symbol,
+                        viewport_height: OUTLINE_DEFAULT_VIEWPORT,
+                        outline_focus,
+                        on_range_change: Some(EventHandler::new(move |range: VirtualRange| {
+                            let visible_top = if range.start == 0 {
+                                0
+                            } else {
+                                range.start.saturating_add(OUTLINE_OVERSCAN)
+                            };
+                            outline_sticky.set_top(visible_top);
+                        })),
+                    }
+                }
+            }
         }
-        StickyOutline {
-            rows: sticky_outline,
-            on_pick: move |line: u32| TreeFocus::goto_line(line),
+    }
+}
+
+#[component]
+pub(super) fn ExplorerOutlineVirtualList(
+    items: Vec<OutlineRow>,
+    caret_line: u32,
+    focused_symbol: String,
+    viewport_height: f64,
+    outline_focus: TreeFocus,
+    #[props(default)] on_range_change: Option<EventHandler<VirtualRange>>,
+) -> Element {
+    let caret_symbol = TreeFocus::caret_symbol(&items, caret_line);
+    let mut keys = Vec::with_capacity(items.len());
+    let mut caret_index = None;
+    let mut focused_index = None;
+    for (index, row) in items.iter().enumerate() {
+        let key = TreeFocus::outline_key(row);
+        if key == caret_symbol && caret_index.is_none() {
+            caret_index = Some(index);
         }
-        div { class: "{outline_body}",
-            div {
-                class: "{FILE_TREE_LIST_GROUP} min-h-0 overflow-hidden",
-                onmounted: move |event: Event<MountedData>| outline_sticky.mounted(event.data()),
-                for row in items {
+        if key == focused_symbol && focused_index.is_none() {
+            focused_index = Some(index);
+        }
+        keys.push(key);
+    }
+    let mut pinned_indices = Vec::new();
+    if let Some(index) = focused_index {
+        pinned_indices.push(index);
+    }
+    if let Some(index) = caret_index
+        && !pinned_indices.contains(&index)
+    {
+        pinned_indices.push(index);
+    }
+    let scroll_to_index = focused_index.or(caret_index);
+    let item_count = items.len();
+    let render_items = items;
+
+    rsx! {
+        VirtualList {
+            id: "explorer-outline-list".to_string(),
+            role: "tree".to_string(),
+            item_role: "treeitem".to_string(),
+            class: "min-h-0 flex-1 max-h-none! pb-2".to_string(),
+            item_count,
+            item_height: OUTLINE_ROW_HEIGHT,
+            viewport_height,
+            overscan: OUTLINE_OVERSCAN,
+            scroll_to_index,
+            scroll_align: VirtualScrollAlign::Nearest,
+            pinned_indices,
+            on_range_change,
+            render_row: move |vrow: VirtualListRow| {
+                let Some(row) = render_items.get(vrow.index) else {
+                    return rsx! {};
+                };
+                rsx! {
                     ExplorerOutlineItemRow {
-                        key: "{TreeFocus::outline_key(&row)}",
-                        row,
+                        row: row.clone(),
                         caret_symbol: caret_symbol.clone(),
                         focused_symbol: focused_symbol.clone(),
                         keys: keys.clone(),
                         outline_focus,
                     }
                 }
-            }
+            },
         }
     }
 }
@@ -288,7 +346,7 @@ pub(super) fn SectionHeader(
 ) -> Element {
     rsx! {
         div {
-            class: "group/section flex h-7 items-center gap-1 px-3 cursor-default text-[11px] font-bold uppercase tracking-wide text-foreground/70 transition-colors hover:text-foreground",
+            class: "group/section flex h-7 shrink-0 items-center gap-1 px-3 cursor-default text-[11px] font-bold uppercase tracking-wide text-foreground/70 transition-colors hover:text-foreground",
             onclick: move |_| on_toggle.call(()),
             Chevron { expanded: open, loading: false }
             span { class: "min-w-0 flex-1 truncate", "{title}" }
@@ -404,7 +462,7 @@ fn StickyFolderRow(row: TreeRow, on_pick: EventHandler<String>) -> Element {
 }
 
 #[component]
-pub(super) fn StickyOutline(rows: Vec<OutlineRow>, on_pick: EventHandler<u32>) -> Element {
+pub(super) fn StickyOutline(rows: Vec<OutlineRow>, on_pick: EventHandler<OutlineRow>) -> Element {
     if rows.is_empty() {
         return rsx! {};
     }
@@ -418,14 +476,14 @@ pub(super) fn StickyOutline(rows: Vec<OutlineRow>, on_pick: EventHandler<u32>) -
 }
 
 #[component]
-fn StickyOutlineRow(row: OutlineRow, on_pick: EventHandler<u32>) -> Element {
+fn StickyOutlineRow(row: OutlineRow, on_pick: EventHandler<OutlineRow>) -> Element {
     let pad = u32::from(row.depth) * 12 + 20;
-    let line = row.line;
+    let picked = row.clone();
     rsx! {
         div {
             class: "flex h-[22px] items-center gap-1 px-1 cursor-default text-foreground/80 transition-colors duration-100 hover:bg-foreground/[0.08]",
             style: "padding-left:{pad}px;",
-            onclick: move |_| on_pick.call(line),
+            onclick: move |_| on_pick.call(picked.clone()),
             OutlineGlyph { kind: row.kind }
             span { class: "truncate", "{row.name}" }
         }

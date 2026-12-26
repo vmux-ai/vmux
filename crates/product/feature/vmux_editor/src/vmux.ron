@@ -196,6 +196,8 @@
                 "ExplorerSearchOpen",
                 "ExplorerSearchDraftRequest",
                 "ExplorerSearchRequest",
+                "ExplorerSearchLoadMoreRequest",
+                "ExplorerSearchPaginationUiState",
                 "ExplorerSearchClear",
                 "ExplorerSearchGroupToggle",
                 "ExplorerSearchCollapseAll",
