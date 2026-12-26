@@ -21,7 +21,7 @@ use crate::{
     DebugRoute, InspectorEntitiesLoadMoreRequest, InspectorFilterRequest, InspectorRefreshRequest,
     InspectorSelectEntityRequest, InspectorSelectPluginRequest, InspectorSelectResourceRequest,
     InspectorSelectRuntimeRequest, InspectorSelectSectionRequest, InspectorSelectViewRequest,
-    InspectorUiState,
+    InspectorToggleSidebarRequest, InspectorUiState,
 };
 
 pub(super) struct SessionPlugin;
@@ -40,6 +40,7 @@ impl Plugin for SessionPlugin {
             .add_observer(on_select_entity)
             .add_observer(on_select_resource)
             .add_observer(on_refresh)
+            .add_observer(on_toggle_sidebar)
             .add_systems(Update, sync_url.after(UiIpcSet::Dispatch))
             .add_systems(Last, sync_subscriptions.before(InspectProbeSet::Collect))
             .add_systems(
@@ -88,6 +89,10 @@ pub(crate) struct InspectorSession {
     pub(crate) trace_from_seq: Option<u64>,
     pub(crate) trace_to_seq: Option<u64>,
     pub(crate) selected_trace_seq: Option<u64>,
+    pub(crate) sidebar_collapsed: bool,
+    pub(crate) trace_stream_mode: bool,
+    pub(crate) trace_stream_unfollow: bool,
+    pub(crate) trace_stream_level_mask: u8,
     pub(crate) mutation_unlocked: bool,
     pub(crate) mutations: Vec<MutationRecord>,
     pub(crate) status_error: Option<String>,
@@ -299,6 +304,16 @@ fn on_refresh(event: On<UiEvent<InspectorRefreshRequest>>, mut sessions: Inspect
     if let Ok(mut session) = sessions.sessions.get_mut(event.event_target()) {
         session.status_error = None;
         session.remote_refresh_needed = is_external;
+        session.dirty = true;
+    }
+}
+
+fn on_toggle_sidebar(
+    event: On<UiEvent<InspectorToggleSidebarRequest>>,
+    mut sessions: Query<&mut InspectorSession>,
+) {
+    if let Ok(mut session) = sessions.get_mut(event.event_target()) {
+        session.sidebar_collapsed = !event.payload.open;
         session.dirty = true;
     }
 }

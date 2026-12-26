@@ -1,8 +1,12 @@
-use crate::{GalleryCheckedRequest, GalleryClickRequest, GalleryUiState, Story};
+use crate::{
+    GalleryCheckedRequest, GalleryClickRequest, GalleryTextRequest, GalleryUiState, Story,
+};
 use dioxus::prelude::*;
 use vmux_ui::components::diff_viewer::{DiffLine, DiffLineKind, DiffViewMode, DiffViewer};
 use vmux_ui::components::log_viewer::{LogEntry, LogLevel, LogViewer};
 use vmux_ui::components::markdown_view::MarkdownView;
+use vmux_ui::components::stream_log_viewer::{StreamLogLine, StreamLogViewer};
+use vmux_ui::components::structured_data_viewer::{StructuredDataViewer, StructuredValue};
 use vmux_ui::hooks::send;
 
 #[component]
@@ -61,8 +65,9 @@ pub(crate) fn ViewersPreview(state: GalleryUiState) -> Element {
         DiffViewMode::Unified
     };
 
+    let disabled = state.disabled;
     rsx! {
-        fieldset { disabled: state.disabled, class: "mx-auto w-full max-w-3xl space-y-6",
+        fieldset { disabled, class: "mx-auto w-full max-w-3xl space-y-6",
             match state.story {
                 Story::LogViewer => rsx! {
                     LogViewer {
@@ -98,8 +103,138 @@ pub(crate) fn ViewersPreview(state: GalleryUiState) -> Element {
                         },
                     }
                 },
+                Story::StreamLogViewer => rsx! { StreamLogViewerShowcase { state } },
+                Story::StructuredDataViewer => rsx! { StructuredDataViewerShowcase { state } },
                 _ => rsx! {},
             }
+        }
+    }
+}
+
+#[component]
+fn StreamLogViewerShowcase(state: GalleryUiState) -> Element {
+    let revision = state.revision;
+    let lines: Vec<StreamLogLine> = (1..=120)
+        .map(|idx| StreamLogLine {
+            id: idx as u64,
+            line_number: idx,
+            timestamp: format!("14:20:{:02}.{:03}", idx % 60, (idx * 37) % 1000),
+            level: match idx % 5 {
+                0 => LogLevel::Error,
+                1 => LogLevel::Warn,
+                2 => LogLevel::Debug,
+                3 => LogLevel::Trace,
+                _ => LogLevel::Info,
+            },
+            source: if idx % 2 == 0 {
+                "host→ui".into()
+            } else {
+                "ecs".into()
+            },
+            message: format!("stream tick #{idx} synchronized query cache"),
+        })
+        .collect();
+
+    rsx! {
+        StreamLogViewer {
+            lines,
+            search_query: state.text.clone(),
+            on_search_change: move |text| {
+                let _ = send(&GalleryTextRequest { revision, text });
+            },
+            follow_tail: state.checked,
+            on_toggle_follow: move |checked| {
+                let _ = send(&GalleryCheckedRequest { revision, checked });
+            },
+            on_toggle_level: move |level: LogLevel| {
+                let _ = send(&GalleryClickRequest {
+                    revision,
+                    label: format!("StreamLogViewer.level:{}", level.badge_label()),
+                });
+            },
+            on_jump_to_bottom: move |_| {
+                let _ = send(&GalleryCheckedRequest {
+                    revision,
+                    checked: true,
+                });
+            },
+            streaming: state.checked,
+            viewport_height: 300.0,
+        }
+    }
+}
+
+#[component]
+fn StructuredDataViewerShowcase(state: GalleryUiState) -> Element {
+    let revision = state.revision;
+    let value = StructuredValue::Object(vec![
+        ("runtime".into(), StructuredValue::String("desktop".into())),
+        ("entities".into(), StructuredValue::Number("142".into())),
+        (
+            "mutation_unlocked".into(),
+            StructuredValue::Bool(state.checked),
+        ),
+        (
+            "plugins".into(),
+            StructuredValue::Array(vec![
+                StructuredValue::String("InspectorPlugin".into()),
+                StructuredValue::String("HistoryPlugin".into()),
+                StructuredValue::String("GalleryPlugin".into()),
+            ]),
+        ),
+        (
+            "metrics".into(),
+            StructuredValue::Object(vec![
+                ("frame_ms".into(), StructuredValue::Number("3.4".into())),
+                ("dropped".into(), StructuredValue::Null),
+            ]),
+        ),
+    ]);
+
+    rsx! {
+        StructuredDataViewer {
+            value,
+            root_label: "world".to_string(),
+            default_expanded_depth: if state.checked { 3 } else { 1 },
+            on_select_path: move |path| {
+                let _ = send(&GalleryClickRequest {
+                    revision,
+                    label: format!("StructuredDataViewer.select:{path}"),
+                });
+            },
+            on_copy_path: move |path| {
+                let _ = send(&GalleryClickRequest {
+                    revision,
+                    label: format!("StructuredDataViewer.copy_path:{path}"),
+                });
+            },
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use dioxus::core::VirtualDom;
+
+    #[test]
+    fn viewers_preview_renders_stream_log_and_structured_data_viewers() {
+        for (story, expected_marker) in [
+            (Story::StreamLogViewer, "data-vmux-stream-log-viewer"),
+            (Story::StructuredDataViewer, "data-vmux-structured-data"),
+        ] {
+            let state = GalleryUiState {
+                story,
+                checked: true,
+                ..Default::default()
+            };
+            let mut dom = VirtualDom::new_with_props(ViewersPreview, ViewersPreviewProps { state });
+            dom.rebuild_in_place();
+            let html = dioxus_ssr::render(&dom);
+            assert!(
+                html.contains(expected_marker),
+                "expected {expected_marker} for {story:?}, got: {html}"
+            );
         }
     }
 }

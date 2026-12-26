@@ -1,0 +1,14 @@
+#![enable(implicit_some)]
+(
+    id: "key-recorder",
+    title: "KeyRecorder",
+    category: "gallery-category-forms",
+    components: ["KeyRecorder"],
+    controls: ["disabled", "checked"],
+    defaults: (),
+    presets: [
+        (name: "Default", args: ()),
+        (name: "WithContent", args: (checked: true)),
+        (name: "Disabled", args: (disabled: true)),
+    ],
+)

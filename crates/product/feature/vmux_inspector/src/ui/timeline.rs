@@ -1,25 +1,54 @@
-#![allow(non_snake_case)]
-
 use dioxus::prelude::component;
 use dioxus::prelude::*;
 use vmux_api::inspect::{TraceBoundary, TraceEntry};
 use vmux_ui::components::badge::Badge;
 use vmux_ui::components::button::{Button, ButtonSize, ButtonVariant};
+use vmux_ui::components::collection_toolbar::{CollectionToolbar, FilterChip};
 use vmux_ui::components::property_grid::{PropertyEntry, PropertyGrid};
+use vmux_ui::components::segmented_control::{SegmentedControl, SegmentedControlItem};
 use vmux_ui::components::virtual_list::{VirtualList, VirtualListRow, VirtualScrollAlign};
 use vmux_ui::format::ByteSizeFormat;
 use vmux_ui::hooks::send;
 use vmux_ui::i18n::translate;
 
+use super::structured_payload::StructuredPayloadView;
+use super::trace_stream::TraceStreamLog;
 use crate::{
     InspectorSelectTraceRequest, InspectorTraceClearRequest, InspectorTraceFilterRequest,
-    InspectorTraceLoadMoreRequest, InspectorTraceToggleRequest, InspectorUiState,
+    InspectorTraceLoadMoreRequest, InspectorTraceStreamModeRequest, InspectorTraceToggleRequest,
+    InspectorUiState,
 };
 
 const TRACE_ROW_HEIGHT: f64 = 36.0;
 
+const TRACE_BOUNDARIES: [(TraceBoundary, &str, &str); 6] = [
+    (
+        TraceBoundary::UiToHost,
+        "ui-to-host",
+        "inspector-trace-ui-to-host",
+    ),
+    (
+        TraceBoundary::HostToUi,
+        "host-to-ui",
+        "inspector-trace-host-to-ui",
+    ),
+    (TraceBoundary::EcsMessage, "ecs", "inspector-trace-ecs"),
+    (TraceBoundary::ProcessJob, "job", "inspector-trace-job"),
+    (
+        TraceBoundary::ServiceIpc,
+        "service",
+        "inspector-trace-service",
+    ),
+    (
+        TraceBoundary::InspectorMutation,
+        "mutation",
+        "inspector-trace-mutation",
+    ),
+];
+
 #[component]
 pub(super) fn TimelineView(state: InspectorUiState) -> Element {
+    let stream_mode = state.trace_stream_mode;
     let recording = state.trace.recording;
     let active_boundary = state.trace_boundary;
     let search = state.trace_search.clone();
@@ -37,75 +66,102 @@ pub(super) fn TimelineView(state: InspectorUiState) -> Element {
         })
         .cloned();
 
-    let boundaries: [(Option<TraceBoundary>, &str); 7] = [
-        (None, "inspector-trace-all"),
-        (Some(TraceBoundary::UiToHost), "inspector-trace-ui-to-host"),
-        (Some(TraceBoundary::HostToUi), "inspector-trace-host-to-ui"),
-        (Some(TraceBoundary::EcsMessage), "inspector-trace-ecs"),
-        (Some(TraceBoundary::ProcessJob), "inspector-trace-job"),
-        (Some(TraceBoundary::ServiceIpc), "inspector-trace-service"),
-        (
-            Some(TraceBoundary::InspectorMutation),
-            "inspector-trace-mutation",
-        ),
-    ];
+    let filters: Vec<FilterChip> = TRACE_BOUNDARIES
+        .iter()
+        .map(|(boundary, id, label_key)| FilterChip {
+            id: (*id).to_string(),
+            label: translate(label_key),
+            active: active_boundary == Some(*boundary),
+            count: None,
+        })
+        .collect();
+    let search_for_toggle = search.clone();
+    let active_mode = if stream_mode { "stream" } else { "entries" }.to_string();
+    let trailing = rsx! {
+        Button {
+            variant: if recording { ButtonVariant::Destructive } else { ButtonVariant::Primary },
+            size: ButtonSize::Xs,
+            onclick: move |_| {
+                let _ = send(&InspectorTraceToggleRequest {
+                    recording: !recording,
+                });
+            },
+            {translate(if recording { "inspector-trace-pause" } else { "inspector-trace-record" })}
+        }
+        Button {
+            variant: ButtonVariant::Secondary,
+            size: ButtonSize::Xs,
+            onclick: move |_| {
+                let _ = send(&InspectorTraceClearRequest);
+            },
+            {translate("inspector-trace-clear")}
+        }
+        if state.trace.dropped_count > 0 {
+            Badge { class: "rounded-md bg-warning/15 px-2 py-0.5 font-mono text-[10px] text-warning",
+                "-{state.trace.dropped_count}"
+            }
+        }
+        SegmentedControl {
+            active: active_mode,
+            items: vec![
+                SegmentedControlItem::new("entries", translate("inspector-tab-timeline")),
+                SegmentedControlItem::new("stream", translate("common-output")),
+            ],
+            onselect: move |next: String| {
+                let _ = send(&InspectorTraceStreamModeRequest {
+                    stream_mode: next == "stream",
+                });
+            },
+        }
+    };
 
     rsx! {
         div { class: "space-y-4",
-            div { class: "flex flex-wrap items-center justify-between gap-2 rounded-xl bg-foreground/[0.025] p-3 text-xs",
-                div { class: "flex flex-wrap items-center gap-2",
-                    Button {
-                        variant: if recording { ButtonVariant::Destructive } else { ButtonVariant::Primary },
-                        size: ButtonSize::Xs,
-                        onclick: move |_| {
-                            let _ = send(&InspectorTraceToggleRequest {
-                                recording: !recording,
-                            });
-                        },
-                        {translate(if recording { "inspector-trace-pause" } else { "inspector-trace-record" })}
-                    }
-                    Button {
-                        variant: ButtonVariant::Secondary,
-                        size: ButtonSize::Xs,
-                        onclick: move |_| {
-                            let _ = send(&InspectorTraceClearRequest);
-                        },
-                        {translate("inspector-trace-clear")}
-                    }
-                    Badge { class: "rounded-md bg-foreground/[0.05] px-2 py-1 font-mono text-[11px] text-muted-foreground",
-                        "{state.trace.entries.len()} / {state.trace.total_recorded}"
-                    }
-                    if state.trace.dropped_count > 0 {
-                        Badge { class: "rounded-md bg-warning/15 px-2 py-1 font-mono text-[10px] text-warning",
-                            "-{state.trace.dropped_count}"
-                        }
-                    }
-                }
-                div { class: "flex flex-wrap items-center gap-1.5",
-                    for (boundary, label_key) in boundaries {
-                        {
-                            let is_active = active_boundary == boundary;
-                            let search_clone = search.clone();
-                            rsx! {
-                                Button {
-                                    key: "{label_key}",
-                                    variant: if is_active { ButtonVariant::Secondary } else { ButtonVariant::Ghost },
-                                    size: ButtonSize::Xs,
-                                    onclick: move |_| {
-                                        let _ = send(&InspectorTraceFilterRequest {
-                                            boundary,
-                                            search: search_clone.clone(),
-                                            entity: entity_filter,
-                                            from_seq,
-                                            to_seq,
-                                        });
-                                    },
-                                    {translate(label_key)}
-                                }
-                            }
-                        }
-                    }
-                }
+            CollectionToolbar {
+                class: "rounded-xl border border-border-subtle".to_string(),
+                toolbar_label: translate("inspector-tab-timeline"),
+                search_query: search.clone(),
+                search_placeholder: translate("inspector-search"),
+                on_search_change: move |next: String| {
+                    let _ = send(&InspectorTraceFilterRequest {
+                        boundary: active_boundary,
+                        search: next,
+                        entity: entity_filter,
+                        from_seq,
+                        to_seq,
+                    });
+                },
+                filters,
+                on_toggle_filter: move |id: String| {
+                    let clicked = TRACE_BOUNDARIES
+                        .iter()
+                        .find(|(_, chip_id, _)| *chip_id == id)
+                        .map(|(boundary, _, _)| *boundary);
+                    let next_boundary = if active_boundary == clicked {
+                        None
+                    } else {
+                        clicked
+                    };
+                    let _ = send(&InspectorTraceFilterRequest {
+                        boundary: next_boundary,
+                        search: search_for_toggle.clone(),
+                        entity: entity_filter,
+                        from_seq,
+                        to_seq,
+                    });
+                },
+                on_clear_filters: move |_| {
+                    let _ = send(&InspectorTraceFilterRequest {
+                        boundary: None,
+                        search: String::new(),
+                        entity: None,
+                        from_seq: None,
+                        to_seq: None,
+                    });
+                },
+                visible_count: Some(state.trace.entries.len()),
+                total_count: Some(state.trace.total_recorded as usize),
+                trailing: Some(trailing),
             }
 
             if from_seq.is_some() || to_seq.is_some() || entity_filter.is_some() {
@@ -130,7 +186,20 @@ pub(super) fn TimelineView(state: InspectorUiState) -> Element {
                 }
             }
 
-            if state.trace.entries.is_empty() {
+            if stream_mode {
+                TraceStreamLog {
+                    entries: state.trace.entries.clone(),
+                    search_query: state.trace_search.clone(),
+                    boundary: active_boundary,
+                    entity_filter,
+                    from_seq,
+                    to_seq,
+                    level_mask: state.trace_stream_level_mask,
+                    follow_tail: !state.trace_stream_unfollow,
+                    streaming: recording || state.trace_loading_more,
+                    viewport_height: 544.0,
+                }
+            } else if state.trace.entries.is_empty() {
                 section { class: "rounded-xl bg-foreground/[0.025] p-6 text-xs text-muted-foreground",
                     {translate("inspector-trace-empty")}
                 }
@@ -302,8 +371,11 @@ fn TraceDetailPanel(entry: TraceEntry) -> Element {
                 }
             }
             PropertyGrid { entries: properties }
-            pre { class: "max-h-60 overflow-auto rounded-lg bg-foreground/[0.04] p-2.5 font-mono text-[11px] text-foreground",
-                "{entry.summary}"
+            StructuredPayloadView {
+                json: entry.summary,
+                root_label: entry.short_name,
+                default_expanded_depth: 2,
+                max_height_class: "max-h-60".to_string(),
             }
         }
     }
@@ -356,5 +428,35 @@ mod tests {
         assert!(html.contains("Event5000"), "{html}");
         assert!(html.contains("data-vmux-virtual-skeleton"), "{html}");
         assert!(!html.contains("Loading"), "{html}");
+    }
+
+    #[test]
+    fn trace_detail_panel_dogfoods_structured_data_viewer() {
+        let entry = TraceEntry {
+            sequence: 42,
+            timestamp_ms: 43_210_125,
+            boundary: TraceBoundary::InspectorMutation,
+            type_name: "vmux::MutateComponent".into(),
+            short_name: "MutateComponent".into(),
+            producer: "ui".into(),
+            consumer: "host".into(),
+            entity: Some(7),
+            correlation_id: Some(9),
+            byte_size: 128,
+            summary: r#"{"entity":7,"field":"active","next":true}"#.into(),
+            redacted: false,
+        };
+        let mut detail_dom =
+            VirtualDom::new_with_props(TraceDetailPanel, TraceDetailPanelProps { entry });
+        detail_dom.rebuild_in_place();
+        let detail_html = dioxus_ssr::render(&detail_dom);
+        assert!(
+            detail_html.contains("data-vmux-structured-data"),
+            "{detail_html}"
+        );
+        assert!(
+            detail_html.contains("MutateComponent.field"),
+            "{detail_html}"
+        );
     }
 }

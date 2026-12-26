@@ -55,6 +55,51 @@ impl DebugRoute {
             InspectorView::Snapshots => "inspector-tab-snapshots",
         }
     }
+
+    pub(crate) fn page_address(self, url: &str) -> vmux_api::address::PageAddress {
+        let options = [
+            InspectorView::Plugins,
+            InspectorView::Ecs,
+            InspectorView::Timeline,
+            InspectorView::Snapshots,
+        ]
+        .into_iter()
+        .map(|view| {
+            let route = Self { view };
+            vmux_api::address::AddressOption {
+                label_key: route.title_key().into(),
+                intent: Some(vmux_api::address::AddressIntent::Navigate {
+                    url: route.url().into(),
+                }),
+                ..Default::default()
+            }
+        })
+        .collect();
+        vmux_api::address::PageAddress {
+            url: url.to_string(),
+            current: vmux_api::address::AddressOption {
+                label_key: "inspector-title".into(),
+                icon: Some(vmux_api::BuiltinIcon::Activity),
+                intent: Some(vmux_api::address::AddressIntent::Navigate {
+                    url: "vmux://debug/".into(),
+                }),
+                ..Default::default()
+            },
+            fixed: vec![vmux_api::address::AddressCrumb {
+                entry: vmux_api::address::AddressOption {
+                    label_key: self.title_key().into(),
+                    intent: Some(vmux_api::address::AddressIntent::Navigate {
+                        url: self.url().into(),
+                    }),
+                    ..Default::default()
+                },
+                options,
+                active: true,
+                ..Default::default()
+            }],
+            ..Default::default()
+        }
+    }
 }
 
 #[vmux_api::ui_state(Default)]
@@ -90,6 +135,10 @@ pub struct InspectorUiState {
     pub trace_from_seq: Option<u64>,
     pub trace_to_seq: Option<u64>,
     pub selected_trace_seq: Option<u64>,
+    pub sidebar_collapsed: bool,
+    pub trace_stream_mode: bool,
+    pub trace_stream_unfollow: bool,
+    pub trace_stream_level_mask: u8,
     pub mutation_build_enabled: bool,
     pub mutation_unlocked: bool,
     pub mutations: Vec<MutationRecord>,
@@ -200,6 +249,26 @@ pub struct InspectorSelectTraceRequest {
 
 #[vmux_api::ui_event]
 pub struct InspectorTraceLoadMoreRequest;
+
+#[vmux_api::ui_event]
+pub struct InspectorToggleSidebarRequest {
+    pub open: bool,
+}
+
+#[vmux_api::ui_event]
+pub struct InspectorTraceStreamModeRequest {
+    pub stream_mode: bool,
+}
+
+#[vmux_api::ui_event]
+pub struct InspectorTraceStreamFollowRequest {
+    pub follow_tail: bool,
+}
+
+#[vmux_api::ui_event]
+pub struct InspectorTraceStreamLevelRequest {
+    pub level_bit: u8,
+}
 
 #[vmux_api::ui_event]
 pub struct InspectorEntitiesLoadMoreRequest;
