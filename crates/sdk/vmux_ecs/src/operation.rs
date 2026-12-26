@@ -16,6 +16,8 @@ pub use components::{
 use components::{RetryDeadline, TimeoutDeadline};
 use recovery::OperationRecoveryPlugin;
 
+use crate::{FrameSchedulePlugin, FrameSet};
+
 mod components;
 mod recovery;
 #[cfg(test)]
@@ -25,7 +27,7 @@ pub struct OperationPlugin;
 
 impl Plugin for OperationPlugin {
     fn build(&self, app: &mut App) {
-        app.add_plugins(OperationRecoveryPlugin)
+        app.add_plugins((FrameSchedulePlugin, OperationRecoveryPlugin))
             .register_type::<Operation>()
             .register_type::<OperationKind>()
             .register_type::<OperationState>()
@@ -34,7 +36,12 @@ impl Plugin for OperationPlugin {
             .register_type::<OperationError>()
             .init_resource::<OperationExpiry>()
             .init_resource::<Sequence>()
-            .configure_sets(Update, (OperationSet::Policy, OperationSet::Admit).chain())
+            .configure_sets(
+                Update,
+                (OperationSet::Policy, OperationSet::Admit)
+                    .chain()
+                    .in_set(FrameSet::Command),
+            )
             .configure_sets(PostUpdate, OperationSet::Finish)
             .add_observer(complete)
             .add_observer(stamp_policy)
