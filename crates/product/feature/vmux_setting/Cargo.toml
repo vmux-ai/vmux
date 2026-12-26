@@ -14,6 +14,7 @@ ui = ["dep:dioxus", "dep:vmux_ui"]
 host = [
     "ui",
     "vmux_ecs/host",
+    "vmux_contract/host",
     "vmux_feature/command",
     "vmux_feature/page-binding",
     "dep:bevy_app",
@@ -21,6 +22,7 @@ host = [
     "dep:ron",
     "dep:tracing",
     "dep:vmux_ecs",
+    "dep:vmux_contract",
     "dep:vmux_flag",
     "dep:vmux_page",
     "dep:vmux_path",
@@ -42,6 +44,7 @@ serde = { workspace = true }
 serde_json = { workspace = true }
 tracing = { version = "0.1", optional = true }
 vmux_api = { version = "=0.0.35", path = "../../../sdk/vmux_api", features = ["product"] }
+vmux_contract = { version = "=0.0.35", path = "../../vmux_contract", default-features = false, features = ["headless-host", "product"], optional = true }
 vmux_ecs = { version = "=0.0.35", path = "../../../sdk/vmux_ecs", default-features = false, features = ["headless-host", "product"], optional = true }
 vmux_feature = { version = "=0.0.35", path = "../../../sdk/vmux_feature", default-features = false, features = ["ecs"] }
 vmux_flag = { version = "=0.0.35", path = "../../../sdk/vmux_flag", default-features = false, optional = true }

@@ -1,12 +1,12 @@
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
-use vmux_ecs::EntityTarget;
-use vmux_ecs::service::{ServiceMessageSet, ServiceRequest};
-use vmux_ecs::session::AgentId;
-use vmux_ecs::session::provider::{
+use vmux_contract::session::AgentId;
+use vmux_contract::session::provider::{
     Capability as CatalogCapability, Generation as CatalogGeneration, Origin as CatalogOrigin,
     Read as CatalogRead, Received as CatalogReceived, Source as CatalogSource,
 };
+use vmux_ecs::EntityTarget;
+use vmux_ecs::service::{ServiceMessageSet, ServiceRequest};
 use vmux_ecs::time::Deadline;
 
 use super::{

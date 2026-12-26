@@ -2,10 +2,11 @@ use std::path::Path;
 
 use bevy_app::App;
 use bevy_ecs::prelude::*;
+use vmux_app::contract::ProfileId;
 use vmux_app::ecs::{
     Busy, Collapsed, ContentDigest, Description, Disabled, Failure, FilePath, Icon, Loading,
-    Operation, OperationBundle, OperationPlugin, OperationState, OperationTarget, Order, OrderPlugin, Pin,
-    PrimitivesPlugin, ProfileId, Progress, Ready, RenamePlugin, RenameRequest, Renamed,
+    Operation, OperationBundle, OperationPlugin, OperationState, OperationTarget, Order,
+    OrderPlugin, Pin, PrimitivesPlugin, Progress, Ready, RenamePlugin, RenameRequest, Renamed,
     ReorderRequest, Reordered, Retired, StatusPlugin, Toggle, TogglePlugin, Toggled, TogglesPlugin,
 };
 

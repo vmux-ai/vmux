@@ -14,7 +14,7 @@ use vmux_ecs::event::{ExplorerCloseEditor, OpenEditorItem, OpenEditorsEvent};
 use super::{ExplorerState, OpenEditorsDirty, TabsPlugin};
 use crate::host::editor::{FileNavigateRequest, FileView};
 use crate::host::parked_edits::{Buffers, Parked};
-use vmux_ecs::store::WorkspaceStoredPlugin;
+use vmux_contract::store::WorkspaceStoredPlugin;
 
 impl Plugin for TabsPlugin {
     fn build(&self, app: &mut App) {

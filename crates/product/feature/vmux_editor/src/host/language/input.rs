@@ -295,7 +295,7 @@ fn request_references(
 fn request_completion(
     trigger: On<UiEvent<FileCompletionRequest>>,
     views: Query<EditReadOnly>,
-    vaults: Query<&vmux_ecs::knowledge::LiveKnowledgeVault>,
+    vaults: Query<&vmux_contract::knowledge::LiveKnowledgeVault>,
     mut commands: Commands,
     manager: crate::lsp::manager::LspManager<'_, '_>,
 ) {
@@ -312,7 +312,7 @@ fn request_completion(
         )
         .0
     {
-        commands.trigger(vmux_ecs::knowledge::KnowledgeCompletionRequest {
+        commands.trigger(vmux_contract::knowledge::KnowledgeCompletionRequest {
             entity,
             path: edit.core.buffer.path.clone(),
             prefix,

@@ -8,7 +8,7 @@ use serde::{Deserialize, Serialize};
 use vmux_api::session::{
     AssistantBlock, ClientOpId, ConversationEvent as SerializedEvent, EventId, Message,
 };
-pub use vmux_ecs::session::conversation::{
+pub use vmux_contract::session::conversation::{
     ConversationAppendReceived, ConversationEvent, Document, DocumentKind, EventIdentity,
     FileHistory, MaterializedEvent, Member, MessageContent, MessageDelivery, OperationCommitted,
     OperationReceived, Retired, SnapshotReceived, TranscriptReadySet,

@@ -1,9 +1,9 @@
 use bevy_ecs::prelude::*;
+use vmux_contract::session::Route;
+use vmux_contract::session::event::{ChatSnapshot, ChatTranscriptState};
+use vmux_contract::session::state::{ChatUiState, SessionDetailUiState};
+use vmux_contract::session::surface::{SessionManagerView, SessionView};
 use vmux_ecs::launcher::{StartInlineTransition, StartInlineTransitionView};
-use vmux_ecs::session::Route;
-use vmux_ecs::session::event::{ChatSnapshot, ChatTranscriptState};
-use vmux_ecs::session::state::{ChatUiState, SessionDetailUiState};
-use vmux_ecs::session::surface::{SessionManagerView, SessionView};
 use vmux_ecs::{PageMetadata, PageOpenId, UiState};
 use vmux_i18n::translate;
 
@@ -125,7 +125,7 @@ impl TransitionTarget<'_> {
                 ..Default::default()
             },
             Route::Manager => PageMetadata {
-                url: vmux_ecs::session::SessionManagerRoute(self.1)
+                url: vmux_contract::session::SessionManagerRoute(self.1)
                     .canonical_url()
                     .unwrap_or_else(|| Route::Manager.url()),
                 title: translate("sessions-title"),

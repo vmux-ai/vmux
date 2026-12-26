@@ -6,10 +6,10 @@ use bevy_cef::prelude::{
 };
 use vmux_api::PageIcon;
 use vmux_api::extension::{ExtRow, ExtensionPopupEvent, ExtensionPopupSizeEvent};
+use vmux_contract::{FixedWindowOverlay, WindowOverlay};
 use vmux_ecs::PageMetadata;
 use vmux_ecs::layout::projection::{ExtensionPopupProjection, ExtensionPopupSizeProjection};
 use vmux_ecs::layout::surface::Browser;
-use vmux_ecs::overlay::WindowOverlay;
 use vmux_flex::prelude::{Node, PositionType, Val, Visibility};
 
 use super::super::super::model::{ExtensionPopup, ExtensionWindowId};
@@ -30,8 +30,6 @@ impl PopupHost<'_, '_> {
         let mut entity = self.commands.spawn((
             PopupBrowserBundle::from((url, entry.name.as_str())),
             Name::new(format!("Extension popup: {}", entry.name)),
-            WindowOverlay,
-            vmux_ecs::FixedWindowOverlay,
             ExtensionPopup {
                 owner,
                 extension_id: entry.id.clone(),
@@ -83,6 +81,8 @@ impl PopupHost<'_, '_> {
 #[derive(Bundle)]
 struct PopupBrowserBundle {
     browser: Browser,
+    overlay: WindowOverlay,
+    fixed_overlay: FixedWindowOverlay,
     windowed: WebviewWindowed,
     native_focus: WebviewWindowedNativeFocus,
     opaque: WebviewOpaqueWindowedBackground,
@@ -99,6 +99,8 @@ impl From<(&str, &str)> for PopupBrowserBundle {
     fn from((url, title): (&str, &str)) -> Self {
         Self {
             browser: Browser,
+            overlay: WindowOverlay,
+            fixed_overlay: FixedWindowOverlay,
             windowed: WebviewWindowed,
             native_focus: WebviewWindowedNativeFocus,
             opaque: WebviewOpaqueWindowedBackground,

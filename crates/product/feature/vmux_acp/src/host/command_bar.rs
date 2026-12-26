@@ -4,15 +4,15 @@ use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
 use vmux_api::command_bar::CommandBarPage;
 #[cfg(test)]
-use vmux_ecs::session::SessionId;
-use vmux_ecs::session::{AgentId, Session};
+use vmux_contract::session::SessionId;
+use vmux_contract::session::{AgentId, Session};
 use vmux_ecs::{Cwd, DomainSet, EntityTarget, LastActivatedAt, PipelinePlugin};
 use vmux_feature::command::{CommandBarWorkDirectory, ContributedPage};
 
 use super::acp::environment::AcpEnvConfig;
 use super::acp::installed::{InstalledAgent, InstalledSet};
 use super::acp::registry::RegistryAgent;
-use vmux_ecs::session::Route as SessionRoute;
+use vmux_contract::session::Route as SessionRoute;
 
 pub(super) struct CommandBarPlugin;
 

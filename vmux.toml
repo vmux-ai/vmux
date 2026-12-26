@@ -507,6 +507,12 @@ tier = "sdk"
 in_sdk_closure = true
 
 [[publish.crates]]
+name = "vmux_contract"
+dir = "crates/product/vmux_contract"
+tier = "product"
+in_sdk_closure = false
+
+[[publish.crates]]
 name = "vmux_account"
 dir = "crates/product/feature/vmux_account"
 tier = "product"

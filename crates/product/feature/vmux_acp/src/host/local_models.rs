@@ -8,8 +8,8 @@ use bevy_ecs::system::SystemParam;
 use vmux_api::command_bar::{AgentModels, CommandBarPage, ProviderHealth};
 use vmux_api::session::ModelOptionEntry;
 use vmux_artifact::http::{LoopbackGet, LoopbackGetOutcome};
+use vmux_contract::session::{Route as SessionRoute, Session};
 use vmux_ecs::layout::space::{FocusedSpace, SpaceHierarchy};
-use vmux_ecs::session::{Route as SessionRoute, Session};
 use vmux_ecs::time::{DeadlinePlugin, Pacer, ThrottlePolicy};
 use vmux_ecs::{
     DomainSet, EntityTarget, OperationBundle, OperationRetained, OperationState, OperationTarget,
@@ -110,16 +110,16 @@ impl LocalAgentPolicy<'_, '_> {
         &self,
         session: Entity,
         agent_id: &str,
-        state: &mut vmux_ecs::session::RunState,
+        state: &mut vmux_contract::session::RunState,
         commands: &mut Commands,
     ) -> bool {
         if !self.blocks_session(session, agent_id) {
             return false;
         }
-        *state = vmux_ecs::session::RunState::Errored;
+        *state = vmux_contract::session::RunState::Errored;
         commands
             .entity(session)
-            .insert(vmux_ecs::session::RunError(translate(
+            .insert(vmux_contract::session::RunError(translate(
                 "space-offline-blocked-error",
             )));
         true

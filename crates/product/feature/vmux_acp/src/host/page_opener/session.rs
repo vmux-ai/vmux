@@ -1,8 +1,8 @@
 use crate::{AcpSessionId, AgentSettings};
 use bevy_ecs::prelude::*;
 use bevy_ecs::system::SystemParam;
-use vmux_ecs::session::surface::SetupTarget;
-use vmux_ecs::session::{
+use vmux_contract::session::surface::SetupTarget;
+use vmux_contract::session::{
     AgentConversationTitle, AgentId, ProviderKind, ProviderSessionId, QueuedPrompts, Route,
     Session, SessionId, TitlePending, Transcripts,
 };

@@ -4,7 +4,7 @@ use bevy::ecs::relationship::Relationship;
 use bevy::prelude::*;
 use bevy_cef::prelude::*;
 use vmux_command::PendingCommandBarReveal;
-use vmux_ecs::overlay::WindowOverlay;
+use vmux_contract::overlay::WindowOverlay;
 use vmux_ecs::page::PageReady;
 use vmux_ecs::{KeyboardOwner, PagePresented};
 use vmux_flex::prelude::*;

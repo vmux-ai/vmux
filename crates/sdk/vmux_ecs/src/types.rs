@@ -27,7 +27,7 @@ impl<S: Schema> Plugin for TypesPlugin<S> {
 #[cfg(test)]
 mod tests {
     #[cfg(feature = "store")]
-    use crate::store::{SchemaPlugin, StoreDomain, WorkspaceStore};
+    use crate::store::{SchemaPlugin, StoreDomain};
     use bevy_ecs::prelude::*;
     use bevy_ecs::reflect::ReflectComponent;
     use bevy_reflect::Reflect;
@@ -50,7 +50,10 @@ mod tests {
     struct Declaration;
 
     #[cfg(feature = "store")]
-    #[crate::store(domain = WorkspaceStore; Amount)]
+    enum TestStore {}
+
+    #[cfg(feature = "store")]
+    #[crate::store(domain = TestStore; Amount)]
     struct Durable;
 
     #[test]
@@ -98,7 +101,7 @@ mod tests {
                 registry
                     .get(TypeId::of::<Amount>())
                     .unwrap()
-                    .data::<StoreDomain<WorkspaceStore>>()
+                    .data::<StoreDomain<TestStore>>()
                     .is_none()
             );
         }
@@ -111,14 +114,14 @@ mod tests {
             registry
                 .get(TypeId::of::<Amount>())
                 .unwrap()
-                .data::<StoreDomain<WorkspaceStore>>()
+                .data::<StoreDomain<TestStore>>()
                 .is_some()
         );
         assert!(
             registry
                 .get(TypeId::of::<Label>())
                 .unwrap()
-                .data::<StoreDomain<WorkspaceStore>>()
+                .data::<StoreDomain<TestStore>>()
                 .is_none()
         );
         assert!(app.world().get::<Save>(entity).is_none());

@@ -120,11 +120,11 @@ impl Plugin for BrowserToolPlugin {
 fn register_agent_policy(env: Res<BrowserToolEnvConfig>, mut commands: Commands) {
     commands.spawn((
         Name::new("Browser agent policy"),
-        vmux_ecs::agent::AgentPromptContribution(
+        vmux_contract::agent::AgentPromptContribution(
             "Use the available vmux browser tools and layout tools to navigate web URLs and any registered vmux:// page (browser, terminal, git, knowledge, containers, simulator, workflows, settings, debug, ui, etc.), and discover specialized page tools gradually via vmux_list_tools / vmux_describe_tools / vmux_call_tool as needed. Do not look for a built-in web search or connector discovery. For website visuals, use code-native design or available project assets when no image tool is available."
                 .to_string(),
         ),
-        vmux_ecs::agent::AgentDisabledSkillRoot(
+        vmux_contract::agent::AgentDisabledSkillRoot(
             env.codex_home.join("plugins/cache/openai-bundled/browser"),
         ),
     ));
@@ -321,8 +321,8 @@ mod tests {
         app.update();
 
         let mut policies = app.world_mut().query::<(
-            &vmux_ecs::agent::AgentPromptContribution,
-            &vmux_ecs::agent::AgentDisabledSkillRoot,
+            &vmux_contract::agent::AgentPromptContribution,
+            &vmux_contract::agent::AgentDisabledSkillRoot,
         )>();
         let policies = policies.iter(app.world()).collect::<Vec<_>>();
         assert_eq!(policies.len(), 1);

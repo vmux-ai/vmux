@@ -2,20 +2,21 @@ use std::path::{Path, PathBuf};
 
 use bevy_ecs::prelude::*;
 use bevy_ecs::system::SystemParam;
+use vmux_contract::session::Route;
+use vmux_contract::space::{SpaceWorkspaces, WorkspaceCwd};
+use vmux_contract::terminal::TerminalLaunch;
 use vmux_ecs::launcher::StartInlineTransition;
 use vmux_ecs::layout::space::FocusedSpace;
 use vmux_ecs::layout::tab::{Tab, TabWorkspace};
 use vmux_ecs::profile::Projects;
-use vmux_ecs::session::Route;
-use vmux_ecs::space::{SpaceWorkspaceRead, WorkspaceCwd};
-use vmux_ecs::terminal::TerminalLaunch;
-use vmux_ecs::{PageNavigation, PageOpenTask};
+use vmux_ecs::{GlobalStartupDir, PageNavigation, PageOpenTask};
 
 #[derive(SystemParam)]
 pub(in crate::host) struct AgentPageOpenWorkspace<'w, 's> {
     active_space: FocusedSpace<'w, 's>,
     hierarchy: vmux_ecs::layout::space::SpaceHierarchy<'w, 's>,
-    spaces: SpaceWorkspaceRead<'w, 's>,
+    space_workspaces: Query<'w, 's, &'static SpaceWorkspaces>,
+    global_startup_dir: Query<'w, 's, &'static GlobalStartupDir>,
     tabs: Query<'w, 's, &'static mut Tab>,
     workspaces: Query<'w, 's, &'static mut TabWorkspace>,
     child_of: Query<'w, 's, &'static ChildOf>,
@@ -48,7 +49,11 @@ impl AgentPageOpenWorkspace<'_, '_> {
             .hierarchy
             .id(entity)
             .or_else(|| self.active_space.id().map(str::to_string))?;
-        self.spaces.startup_dir(&space_id)
+        WorkspaceCwd::startup_dir(
+            self.space_workspaces.iter().next(),
+            self.global_startup_dir.iter().next(),
+            &space_id,
+        )
     }
 
     fn tab(&self, entity: Entity) -> Option<(Entity, Option<String>)> {

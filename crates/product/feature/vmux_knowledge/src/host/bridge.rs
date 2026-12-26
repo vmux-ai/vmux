@@ -5,7 +5,7 @@ use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
 use bevy_tasks::{IoTaskPool, Task};
 use vmux_api::knowledge::KnowledgeReference;
-use vmux_ecs::knowledge::{
+use vmux_contract::knowledge::{
     ApplyVaultRename, CancelVaultRename, CreateKnowledgeNoteRequest, KnowledgeCompletionRequest,
     KnowledgeCompletionResponse, KnowledgeNoteCreated, LiveKnowledgeVault, NoteGraphResolved,
     PrepareVaultRename, ResolveNoteGraphRequest, VaultRenameCompleted, VaultRenamePrepared,

@@ -7,11 +7,11 @@ use bevy_ecs::resource::IsResource;
 use bevy_ecs::system::SystemParam;
 use bevy_world_serialization::WorldFilter;
 use moonshine_save::prelude::Save;
-use vmux_ecs::profile::{ActiveProfile, ActiveProfileQuery};
-use vmux_ecs::store::{
-    AutoSave, Phase, State, StorePath, WorkspaceCommitRequest, WorkspaceRestore, WorkspaceStore,
-    WorkspaceStored,
+use vmux_contract::store::{
+    WorkspaceCommitRequest, WorkspaceRestore, WorkspaceStore, WorkspaceStored,
 };
+use vmux_ecs::profile::{ActiveProfile, ActiveProfileQuery};
+use vmux_ecs::store::{AutoSave, Phase, State, StorePath};
 use vmux_ecs::{EntityTarget, OperationState};
 
 use super::commit::Commit;

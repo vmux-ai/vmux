@@ -22,7 +22,8 @@ use ring::signature::KeyPair;
 use std::io::{Read, Write};
 use std::time::Duration;
 use uuid::Uuid;
-use vmux_ecs::{ProfileId, Ready, Revision, Uuid as Id};
+use vmux_contract::ProfileId;
+use vmux_ecs::{Ready, Revision, Uuid as Id};
 use vmux_test::{TestCorePlugins, TestDriver, TestTempDir};
 
 mod lifecycle;

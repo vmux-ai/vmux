@@ -5,13 +5,14 @@ use bevy_ecs::system::SystemParam;
 use intent::IntentPlugin;
 use projection::ProjectionPlugin;
 use uuid::Uuid;
+use vmux_contract::ProfileId;
+use vmux_contract::agent::AgentRequestRoutePlugin;
+use vmux_contract::team::{Profile, Tester, User};
 use vmux_ecs::Active;
-use vmux_ecs::agent::AgentRequestRoutePlugin;
 use vmux_ecs::event::team::TeamProfileForm;
 use vmux_ecs::page::HostedUiPlugin;
 pub use vmux_ecs::profile::ProfileSwitchRequested;
-use vmux_ecs::profile::{ProfileId, SessionEnvironment};
-use vmux_ecs::team::{Profile, Tester, User};
+use vmux_ecs::profile::SessionEnvironment;
 
 mod intent;
 mod projection;
@@ -60,12 +61,12 @@ pub(super) struct AccountBinding<'w, 's> {
         's,
         Entity,
         (
-            With<vmux_ecs::account::Root>,
+            With<vmux_contract::account::Root>,
             With<Active>,
             With<vmux_ecs::Ready>,
         ),
     >,
-    accounts: Query<'w, 's, &'static ChildOf, With<vmux_ecs::account::Account>>,
+    accounts: Query<'w, 's, &'static ChildOf, With<vmux_contract::account::Account>>,
     profiles: Query<
         'w,
         's,
@@ -73,9 +74,9 @@ pub(super) struct AccountBinding<'w, 's> {
             &'static vmux_ecs::Uuid,
             &'static ProfileId,
             &'static Name,
-            &'static vmux_ecs::account::Owner,
+            &'static vmux_contract::account::Owner,
         ),
-        With<vmux_ecs::account::Profile>,
+        With<vmux_contract::account::Profile>,
     >,
 }
 
@@ -173,34 +174,34 @@ mod tests {
     fn account_binding_skips_orphaned_profile_entities_and_resolves_live_profile() {
         let mut world = World::new();
         let root = world
-            .spawn((vmux_ecs::account::Root, Active, vmux_ecs::Ready))
+            .spawn((vmux_contract::account::Root, Active, vmux_ecs::Ready))
             .id();
         let live_account = world
-            .spawn((vmux_ecs::account::Account, ChildOf(root)))
+            .spawn((vmux_contract::account::Account, ChildOf(root)))
             .id();
         let orphan_parent = world.spawn_empty().id();
         let valid_uuid = Uuid::new_v4();
 
         world.spawn((
-            vmux_ecs::account::Profile,
+            vmux_contract::account::Profile,
             vmux_ecs::Uuid("not-a-uuid".into()),
             ProfileId("personal".into()),
             Name::new("Orphan"),
-            vmux_ecs::account::Owner(orphan_parent),
+            vmux_contract::account::Owner(orphan_parent),
         ));
         world.spawn((
-            vmux_ecs::account::Profile,
+            vmux_contract::account::Profile,
             vmux_ecs::Uuid("invalid-uuid".into()),
             ProfileId("personal".into()),
             Name::new("BadUuid"),
-            vmux_ecs::account::Owner(live_account),
+            vmux_contract::account::Owner(live_account),
         ));
         world.spawn((
-            vmux_ecs::account::Profile,
+            vmux_contract::account::Profile,
             vmux_ecs::Uuid(valid_uuid.to_string()),
             ProfileId("personal".into()),
             Name::new("LiveProfile"),
-            vmux_ecs::account::Owner(live_account),
+            vmux_contract::account::Owner(live_account),
         ));
 
         let mut state = bevy_ecs::system::SystemState::<AccountBinding>::new(&mut world);

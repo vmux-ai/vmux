@@ -6,7 +6,6 @@ use bevy_ecs::prelude::*;
 use bevy_ecs::system::SystemParam;
 use vmux_profile::mcp_credentials::{McpCredentialAccess, McpCredentialStorage};
 
-pub use crate::{ProfileId, ProfileLabel};
 pub use bootstrap::ProfileBootstrapSpec;
 pub use migration::{MigrationRefusal, ProfileMigrationComplete, ProfileMigrationSpec};
 pub use vmux_profile::*;

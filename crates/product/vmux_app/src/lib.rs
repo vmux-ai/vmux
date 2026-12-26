@@ -33,6 +33,8 @@ pub use vmux_bookmark as bookmark;
 #[cfg(any(feature = "command", feature = "command-core"))]
 pub use vmux_command as command;
 #[cfg(feature = "ecs")]
+pub use vmux_contract as contract;
+#[cfg(feature = "ecs")]
 pub use vmux_ecs as ecs;
 #[cfg(feature = "explorer")]
 pub use vmux_explorer as explorer;

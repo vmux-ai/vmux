@@ -3,10 +3,10 @@ use std::path::Path;
 use crate::settings::SpaceConfig;
 use bevy_ecs::message::MessageCursor;
 use vmux_api::protocol::{AgentNotify, AgentPayload, AgentRequest, ServiceMessage};
-use vmux_ecs::agent::{AgentCommandResponse, AgentRequestReady};
+use vmux_contract::agent::{AgentCommandResponse, AgentRequestReady};
+use vmux_contract::session::{Session, SessionId};
 use vmux_ecs::layout::tab::{Tab, TabWorkspace, TabWorktree};
 use vmux_ecs::service::ServiceConnected;
-use vmux_ecs::session::{Session, SessionId};
 use vmux_ecs::{Cwd, EntityTarget};
 use vmux_test::{TestCorePlugins, TestTempDir};
 use vmux_worktree::ManagedWorktreeRoot;
@@ -63,7 +63,7 @@ impl WorkspaceFixture {
                 TestCorePlugins,
                 vmux_worktree::JobsPlugin,
             ),
-            vmux_ecs::agent::AgentRequestDispatchPlugin,
+            vmux_contract::agent::AgentRequestDispatchPlugin,
             vmux_worktree::CheckoutPlugin,
             AgentWorkspaceRequestPlugin,
         ));

@@ -1,9 +1,9 @@
 use bevy_app::{App, Plugin, Update};
 use bevy_ecs::prelude::*;
 use vmux_api::protocol::{AgentAttachment, ClientMessage, SharedMessage};
+pub use vmux_contract::session::surface::RecoverPrompt;
 use vmux_ecs::TextDraft;
 use vmux_ecs::service::ServiceRequest;
-pub use vmux_ecs::session::surface::RecoverPrompt;
 use vmux_session::{AgentConversationTitle, QueuedPrompts, RunState, SessionId};
 
 use super::super::composer::ComposerEditor;

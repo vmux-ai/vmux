@@ -1,10 +1,10 @@
 use bevy::input::keyboard::Key;
 use bevy::prelude::*;
 use vmux_api::protocol::CopyModeKey;
+use vmux_contract::store::WorkspaceStoredPlugin;
+use vmux_contract::terminal::TerminalSpawnRequest;
 use vmux_ecs::event::TerminalUiState;
 use vmux_ecs::service::ServiceRequest;
-use vmux_ecs::store::WorkspaceStoredPlugin;
-use vmux_ecs::terminal::TerminalSpawnRequest;
 
 pub(crate) use bundles::ShellOutputSeen;
 pub(super) use bundles::SpawnPlacedTerminal;

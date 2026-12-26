@@ -3,8 +3,8 @@ use crate::host::CommandBarRoute;
 use bevy::prelude::*;
 use bevy_cef::prelude::{Browsers, HostWindow, WebviewWindowed};
 use vmux_command::{CommandBar, CommandBarNativeSize};
+use vmux_contract::overlay::{OverlayState, WindowOverlay};
 use vmux_ecs::KeyboardOwner;
-use vmux_ecs::overlay::{OverlayState, WindowOverlay};
 use vmux_flex::prelude::{Display, Node, Visibility};
 use vmux_webview::WindowedPageFrames;
 
@@ -228,7 +228,7 @@ fn sync_windowed(
             &Visibility,
             Has<KeyboardOwner>,
             Has<WebviewWindowed>,
-            Has<vmux_ecs::overlay::OverlayShownInline>,
+            Has<vmux_contract::overlay::OverlayShownInline>,
             Has<CommandBarWindowedOpen>,
             Option<&HostWindow>,
             Option<&CommandBarNativeSize>,

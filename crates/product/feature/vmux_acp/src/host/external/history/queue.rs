@@ -1,8 +1,8 @@
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
-use vmux_ecs::session::history::{Read as HistoryRead, Versions as HistoryVersions};
-use vmux_ecs::session::provider::Entries as ProviderEntries;
-use vmux_ecs::session::{
+use vmux_contract::session::history::{Read as HistoryRead, Versions as HistoryVersions};
+use vmux_contract::session::provider::Entries as ProviderEntries;
+use vmux_contract::session::{
     ProviderKind, ProviderSessionId, RunState, Session, SessionDuplicate, SessionId, Transcripts,
 };
 use vmux_ecs::{CreatedAt, EntityTarget, Loading};

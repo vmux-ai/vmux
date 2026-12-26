@@ -22,7 +22,7 @@ impl Plugin for PlacementPlugin {
         app.init_resource::<Sequence>()
             .add_message::<OpenBesideRequest>()
             .add_message::<vmux_ecs::PageOpenRequest>()
-            .add_message::<vmux_ecs::agent::AgentCommandResponse>()
+            .add_message::<vmux_contract::agent::AgentCommandResponse>()
             .add_observer(admit_stack)
             .add_systems(Startup, ensure_counter.after(crate::LayoutStartupSet::Post))
             .add_systems(
@@ -30,7 +30,7 @@ impl Plugin for PlacementPlugin {
                 admit_open
                     .in_set(PlacementAdmissionSet)
                     .in_set(crate::host::command::LayoutRequestSet::Handle)
-                    .after(vmux_ecs::agent::AgentRequestApplySet),
+                    .after(vmux_contract::agent::AgentRequestApplySet),
             )
             .add_plugins(commit::PlacementCommitPlugin);
     }
@@ -85,13 +85,13 @@ fn admit_open(
     topology: PlacementTopology,
     mut sequence: ResMut<Sequence>,
     mut commands: Commands,
-    mut responses: MessageWriter<vmux_ecs::agent::AgentCommandResponse>,
+    mut responses: MessageWriter<vmux_contract::agent::AgentCommandResponse>,
 ) {
     for request in requests.read() {
         let Some(scope) = topology.scope(request.pane) else {
             if let Some(request_id) = request.request_id {
                 responses.write(
-                    vmux_ecs::agent::AgentReply::new(vmux_api::protocol::AgentRequestId(
+                    vmux_contract::agent::AgentReply::new(vmux_api::protocol::AgentRequestId(
                         request_id,
                     ))
                     .response(vmux_api::protocol::AgentCommandResult::Error(

@@ -2,8 +2,9 @@ use bevy_app::{App, Update};
 use bevy_ecs::prelude::*;
 use bevy_ecs::query::QueryData;
 use uuid::Uuid;
+use vmux_contract::ProfileId;
 use vmux_ecs::record::CaptureSpec;
-use vmux_ecs::{Operation, Order, ProfileId, Ready, Revision, Uuid as Id};
+use vmux_ecs::{Operation, Order, Ready, Revision, Uuid as Id};
 
 use super::{
     Accepted, AwaitReload, Creation, ExpectedBinding, MutationCompleted, Prepared, Proposal,

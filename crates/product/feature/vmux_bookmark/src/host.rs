@@ -2,8 +2,8 @@ use bevy::prelude::*;
 pub use vmux_api::bookmark::{
     BookmarkAddRequest as AddRequest, BookmarkRemoveRequest as RemoveRequest,
 };
-use vmux_ecs::agent::AgentRequestMessagePlugin;
-pub use vmux_ecs::bookmark::BookmarkRequestSet;
+use vmux_contract::agent::AgentRequestMessagePlugin;
+pub use vmux_contract::bookmark::BookmarkRequestSet;
 
 pub use request::{
     BookmarkContextMenuActive, BookmarkMenuKind, BookmarkMenuTarget, BookmarkTextInputActive,

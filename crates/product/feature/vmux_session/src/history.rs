@@ -1,7 +1,7 @@
 use bevy_app::{App, Plugin as BevyPlugin, Update};
 use bevy_ecs::prelude::*;
 use vmux_api::session::{AssistantBlock, Message};
-pub use vmux_ecs::session::history::{
+pub use vmux_contract::session::history::{
     Applied, Boundary, Committed, FileFacts, MoreRequest, Page, Prepare, Read, Ready, Received,
     Versions, Window,
 };

@@ -3,7 +3,7 @@ use bevy_ecs::prelude::*;
 use bevy_tasks::{IoTaskPool, Task};
 use vmux_api::input::KeyStroke;
 use vmux_api::protocol::AgentCommandResult;
-use vmux_ecs::agent::{
+use vmux_contract::agent::{
     AgentCommandResponse, AgentRequestMessage, AgentRequestRoutePlugin, AgentRequestRouteSet,
     CommandOrigin,
 };
@@ -14,7 +14,7 @@ use crate::{
     CommandDefinition, CommandInvocation, CommandRuntimePlugin, DispatchCommandInvocations,
     KeyCombo, KeyContext, Keymap,
 };
-use vmux_ecs::team::{Agent, Profile, User};
+use vmux_contract::team::{Agent, Profile, User};
 use vmux_ecs::{DomainSet, PipelinePlugin};
 
 pub struct CommandPlugin;
@@ -317,7 +317,7 @@ mod tests {
             app.add_plugins((
                 bevy_app::TaskPoolPlugin::default(),
                 vmux_ecs::UiIpcPlugin,
-                vmux_ecs::agent::AgentRequestDispatchPlugin,
+                vmux_contract::agent::AgentRequestDispatchPlugin,
                 vmux_feature::RegistryPlugin,
                 CommandPlugin,
             ));

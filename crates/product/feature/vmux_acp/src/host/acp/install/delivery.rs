@@ -4,9 +4,9 @@ use bevy_ecs::prelude::{
     Res, Single, With, Without,
 };
 use bevy_ecs::system::SystemParam;
+use vmux_contract::session::{AgentId, RunState, Session, SessionId, SessionMcpScope};
 use vmux_ecs::profile::ActiveProfileQuery;
 use vmux_ecs::service::{ServiceConnected, ServiceRequest};
-use vmux_ecs::session::{AgentId, RunState, Session, SessionId, SessionMcpScope};
 use vmux_ecs::{Cwd, ProcessAnchor};
 use vmux_feature::settings::DefaultShell;
 
@@ -172,8 +172,10 @@ fn deliver_failures(
                 commands
                     .entity(entity)
                     .insert((
-                        vmux_ecs::session::RunError(format!("ACP installation failed: {message}")),
-                        vmux_ecs::session::Preparation::default(),
+                        vmux_contract::session::RunError(format!(
+                            "ACP installation failed: {message}"
+                        )),
+                        vmux_contract::session::Preparation::default(),
                     ))
                     .remove::<(
                         AcpInstallWaiter,
@@ -290,8 +292,8 @@ fn deliver(
                 .entity(entity)
                 .insert((
                     AcpSpawnQueued,
-                    vmux_ecs::session::Preparation {
-                        phase: vmux_ecs::session::PreparationPhase::Preparing,
+                    vmux_contract::session::Preparation {
+                        phase: vmux_contract::session::PreparationPhase::Preparing,
                         ..Default::default()
                     },
                 ))

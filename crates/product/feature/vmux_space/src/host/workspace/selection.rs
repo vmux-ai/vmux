@@ -4,12 +4,12 @@ use std::path::{Path, PathBuf};
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
 use bevy_ecs::system::SystemParam;
-use vmux_ecs::agent::{AgentContinuationRequest, AgentSessionRoot};
+use vmux_contract::agent::{AgentContinuationRequest, AgentSessionRoot};
+use vmux_contract::session::event::ChatChoiceSelected;
+use vmux_contract::session::surface::{ChatSynced, PendingAgentChoice, SessionView};
 use vmux_ecs::layout::tab::Tab;
 use vmux_ecs::profile::Projects;
 use vmux_ecs::service::{ServiceMessageSet, ServiceRequest};
-use vmux_ecs::session::event::ChatChoiceSelected;
-use vmux_ecs::session::surface::{ChatSynced, PendingAgentChoice, SessionView};
 use vmux_ecs::{
     DomainSet, JobWake, OperationBundle, OperationState, OperationTarget, PipelinePlugin,
 };

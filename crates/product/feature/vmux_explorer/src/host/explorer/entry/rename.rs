@@ -3,11 +3,11 @@ use std::path::Path;
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
 use bevy_tasks::IoTaskPool;
-use vmux_ecs::event::{ExplorerDocument, ExplorerFileRenamed, ExplorerNavigateRequest};
-use vmux_ecs::knowledge::{
+use vmux_contract::knowledge::{
     ApplyVaultRename, CancelVaultRename, LiveKnowledgeVault, PrepareVaultRename,
     VaultRenameCompleted, VaultRenamePrepared,
 };
+use vmux_ecs::event::{ExplorerDocument, ExplorerFileRenamed, ExplorerNavigateRequest};
 use vmux_ecs::{
     JobWake, Operation, OperationBundle, OperationCompleted, OperationRetained, OperationState,
     OperationTarget, Order, TaskPoll,

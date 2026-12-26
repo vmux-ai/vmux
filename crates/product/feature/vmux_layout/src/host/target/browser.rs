@@ -1,7 +1,7 @@
 use bevy::ecs::system::SystemParam;
 use bevy::prelude::*;
+use vmux_contract::terminal::{ProcessExited, Terminal};
 pub use vmux_ecs::layout::pane::SiblingDirection;
-use vmux_ecs::terminal::{ProcessExited, Terminal};
 
 use crate::cef::Browser;
 use crate::hosted_page::StackSurface;

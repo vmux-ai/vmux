@@ -2,8 +2,8 @@ use crate::{OpenRequest, ZoomChange, ZoomRequest};
 use bevy::ecs::message::Messages;
 use bevy::prelude::*;
 use bevy_cef::prelude::RequestNavigate;
+use vmux_contract::terminal::Terminal;
 use vmux_ecs::page::{PaneFontZoomChange, PaneFontZoomRequest, PaneRestartRequest};
-use vmux_ecs::terminal::Terminal;
 use vmux_ecs::{LastActivatedAt, PageMetadata, PageOpenRequest, PageOpenTarget};
 use vmux_layout::Browser;
 use vmux_layout::pane::Pane;
@@ -21,7 +21,7 @@ fn build_app() -> App {
     app.add_plugins((
         MinimalPlugins,
         vmux_ecs::UiIpcPlugin,
-        vmux_ecs::agent::AgentRequestDispatchPlugin,
+        vmux_contract::agent::AgentRequestDispatchPlugin,
         vmux_feature::RegistryPlugin,
         vmux_ecs::PrimitivesPlugin,
         vmux_command::CommandPlugin,

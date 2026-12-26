@@ -8,7 +8,7 @@ use bevy::prelude::*;
 #[cfg(test)]
 use bevy::window::Window;
 use bevy_cef::prelude::HostWindow;
-use vmux_ecs::overlay::WindowOverlay;
+use vmux_contract::overlay::WindowOverlay;
 use vmux_ecs::{UiEvent, UiIpcEventPlugin};
 
 pub(crate) struct LayoutOverlayPlugin;
@@ -75,7 +75,10 @@ fn cleanup(active: Populated<(Entity, &LayoutOverlayActive)>, mut commands: Comm
 fn adopt_window_overlays(
     overlays: Populated<
         (Entity, Option<&HostWindow>, Option<&ChildOf>),
-        (With<WindowOverlay>, Without<vmux_ecs::FixedWindowOverlay>),
+        (
+            With<WindowOverlay>,
+            Without<vmux_contract::FixedWindowOverlay>,
+        ),
     >,
     roots: Populated<(Entity, &HostWindow), With<VmuxWindow>>,
     focused_window: crate::window::FocusedWindow,
@@ -182,7 +185,7 @@ mod tests {
             .world_mut()
             .spawn((
                 WindowOverlay,
-                vmux_ecs::FixedWindowOverlay,
+                vmux_contract::FixedWindowOverlay,
                 HostWindow(source),
                 ChildOf(source_root),
             ))

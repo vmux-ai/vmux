@@ -17,7 +17,7 @@ use crate::Failure;
 use crate::Set;
 #[cfg(any(feature = "cloud", all(test, feature = "local")))]
 use crate::wire::Request;
-pub use vmux_ecs::account::{
+pub use vmux_contract::account::{
     Authorization, CancelConnectRequest, CloudAvailable, ConnectRequest, Connection,
     ConnectionError, DisconnectRequest, Disconnecting, Phase,
 };

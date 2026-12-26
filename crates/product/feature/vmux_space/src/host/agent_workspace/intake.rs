@@ -4,9 +4,9 @@ use crate::settings::SpaceConfigRead;
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
 use vmux_api::protocol::AgentCommandResult;
-use vmux_ecs::agent::AgentRequestGate;
+use vmux_contract::agent::AgentRequestGate;
+use vmux_contract::session::surface::USER_CHOICE_REQUESTED;
 use vmux_ecs::layout::space::FocusedSpace;
-use vmux_ecs::session::surface::USER_CHOICE_REQUESTED;
 use vmux_git::worktree::CheckoutInfo;
 use vmux_worktree::WorktreeName;
 

@@ -4,7 +4,7 @@ use std::path::PathBuf;
 use std::sync::{Arc, Condvar, Mutex, MutexGuard};
 use std::time::{Duration, Instant};
 
-use vmux_ecs::store::WorkspaceStoredPlugin;
+use vmux_contract::store::WorkspaceStoredPlugin;
 use vmux_ecs::time::Clock;
 use vmux_test::{TestCorePlugins, TestDriver, TestTempDir};
 

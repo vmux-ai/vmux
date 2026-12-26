@@ -108,7 +108,10 @@ fn push(
         Option<&ZenPeek>,
     )>,
     settings: Query<&LayoutSettings>,
-    mut annotation_insets: Query<&mut vmux_ecs::overlay::AnnotationViewportInset, Without<Window>>,
+    mut annotation_insets: Query<
+        &mut vmux_contract::overlay::AnnotationViewportInset,
+        Without<Window>,
+    >,
 ) {
     let Some(target) = projection.target_for_revision(geometry_revision.0, false) else {
         return;
@@ -207,7 +210,11 @@ fn push(
 struct AnnotationInsetSync<'a>(&'a LayoutGeometry);
 
 impl AnnotationInsetSync<'_> {
-    fn apply(self, inset: Option<&mut vmux_ecs::overlay::AnnotationViewportInset>, active: bool) {
+    fn apply(
+        self,
+        inset: Option<&mut vmux_contract::overlay::AnnotationViewportInset>,
+        active: bool,
+    ) {
         let Some(inset) = inset.filter(|_| active) else {
             return;
         };
@@ -216,7 +223,7 @@ impl AnnotationInsetSync<'_> {
         } else {
             self.0.window_pad_top
         };
-        *inset = vmux_ecs::overlay::AnnotationViewportInset {
+        *inset = vmux_contract::overlay::AnnotationViewportInset {
             left_px: self.0.main_cef_left(),
             top_px,
             right_px: self.0.window_pad_right,

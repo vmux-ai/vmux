@@ -8,8 +8,8 @@ use vmux_api::bookmark::{
     BookmarkFolderChoice, BookmarkFolderRow, BookmarkNode, BookmarkRow, BookmarkStateEvent,
 };
 use vmux_api::space::{ProjectRow, ProjectRowKind};
+use vmux_contract::bookmark::BookmarkEditProjection;
 use vmux_ecs::PageMetadata;
-use vmux_ecs::bookmark::BookmarkEditProjection;
 pub use vmux_ecs::layout::projection::{
     ExtensionLayoutProjection, ExtensionPopupProjection, ExtensionPopupSizeProjection,
     ProjectProjection, SpaceFormProjection, SpacesProjection,

@@ -7,10 +7,9 @@ use vmux_api::protocol::{ClientMessage, SharedMessage};
 use vmux_api::workflow::{
     ActiveWorkflowRunRow, CancelWorkflowRunRequest, OpenWorkflowSessionRequest, RunWorkflowRequest,
 };
+use vmux_contract::ActiveWorkflowRun;
 use vmux_ecs::service::ServiceRequest;
-use vmux_ecs::{
-    ActiveWorkflowRun, ContributedCommandChosen, OperationState, PageOpenRequest, PageOpenTarget,
-};
+use vmux_ecs::{ContributedCommandChosen, OperationState, PageOpenRequest, PageOpenTarget};
 use vmux_feature::command::{
     CommandBarWorkspaceSnapshot, ContributedCommand, ContributedPage, ContributedPromptUrl,
 };

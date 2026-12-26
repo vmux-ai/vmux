@@ -10,8 +10,8 @@ use bevy_ecs::query::With;
 use bevy_ecs::schedule::IntoScheduleConfigs;
 use bevy_ecs::system::{Commands, If, Query, Single};
 use vmux_api::session::{RemoteAgent, RemoteApproval, RemoteSession, RemoteStatus, SessionId};
+use vmux_contract::session::remote::Agents;
 use vmux_ecs::launcher::Roster;
-use vmux_ecs::session::remote::Agents;
 use vmux_ecs::{CreatedAt, Cwd, Order};
 
 use crate::client::connection::{ConnectionSource, MobileRoot, SourceEpoch, SourceInvalidated};

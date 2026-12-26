@@ -3,7 +3,7 @@ use std::io::BufReader;
 use std::path::{Path, PathBuf};
 
 use serde::Deserialize;
-use vmux_ecs::session::ProviderSession;
+use vmux_contract::session::ProviderSession;
 
 use super::{BoundedLines, PromptText};
 use crate::storage::LocalFs;

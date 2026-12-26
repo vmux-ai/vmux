@@ -3,9 +3,10 @@ use std::path::PathBuf;
 
 use bevy::prelude::*;
 use bevy::window::PrimaryWindow;
+use vmux_contract::store::{WorkspaceSaveRequest, WorkspaceStore};
 use vmux_ecs::cli::{CliInvocation, CliOutcome};
 use vmux_ecs::profile::{Profile, ProfilePaths};
-use vmux_ecs::store::{AutoSave, StorePath, WorkspaceSaveRequest, WorkspaceStore};
+use vmux_ecs::store::{AutoSave, StorePath};
 use vmux_layout::space::Space;
 
 use crate::page_host::PageLaunch;

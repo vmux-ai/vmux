@@ -94,7 +94,7 @@ impl Command for GroupAllocation {
         while let Some((archive_parent, live_parent)) = pending.pop() {
             let children = OrderedChildren(archive_parent).apply(world).unwrap();
             for archive in children {
-                if world.get::<vmux_ecs::ArchivedPage>(archive).is_some() {
+                if world.get::<vmux_contract::ArchivedPage>(archive).is_some() {
                     continue;
                 }
                 let id = world

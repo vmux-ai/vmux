@@ -239,9 +239,9 @@ struct PointerFocusInput<'w, 's> {
             Option<&'static Node>,
             Option<&'static Visibility>,
             Has<vmux_ecs::KeyboardOwner>,
-            Has<vmux_ecs::OverlayShownInline>,
+            Has<vmux_contract::OverlayShownInline>,
         ),
-        With<vmux_ecs::WindowOverlay>,
+        With<vmux_contract::WindowOverlay>,
     >,
     focused_window: crate::window::FocusedWindow<'w, 's>,
     keys: Res<'w, ButtonInput<KeyCode>>,
@@ -291,7 +291,7 @@ impl PointerFocusInput<'_, '_> {
                 .iter()
                 .any(|(owner, node, visibility, keyboard, inline)| {
                     !owner.is_some_and(|owner| owner.0 != window_entity)
-                        && vmux_ecs::OverlayState::resolve(
+                        && vmux_contract::OverlayState::resolve(
                             node.map_or(Display::Flex, |node| node.display),
                             visibility.copied().unwrap_or_default(),
                             keyboard,

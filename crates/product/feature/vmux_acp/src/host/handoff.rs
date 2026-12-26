@@ -6,7 +6,7 @@ use bevy_ecs::prelude::*;
 use serde::{Deserialize, Serialize};
 use vmux_api::protocol::AgentPromptEnvelope;
 use vmux_api::session::Message;
-use vmux_ecs::session::surface::{
+use vmux_contract::session::surface::{
     HandoffEvent, HandoffEventBatch, ImportedConversation, SessionHandoffMessages,
 };
 use vmux_ecs::{CascadeRemovePlugin, Operation, OperationBundle, OperationState};
@@ -244,7 +244,7 @@ fn spawn(existing: Query<(), With<HandoffRoot>>, mut commands: Commands) {
 fn request_load(
     root: Single<&HandoffRoot>,
     sessions: Populated<
-        (Entity, &vmux_ecs::session::AgentId, &AcpSessionId),
+        (Entity, &vmux_contract::session::AgentId, &AcpSessionId),
         (Added<AcpSessionId>, Without<ImportedConversation>),
     >,
     mut commands: Commands,
@@ -276,7 +276,10 @@ fn apply_load(
             With<BlockingTaskFailed<LoadHandoffOutcome>>,
         )>,
     >,
-    sessions: Query<(&vmux_ecs::session::AgentId, &AcpSessionId), Without<ImportedConversation>>,
+    sessions: Query<
+        (&vmux_contract::session::AgentId, &AcpSessionId),
+        Without<ImportedConversation>,
+    >,
     mut commands: Commands,
 ) {
     for (operation, load, outcome, _) in &completed {
@@ -305,8 +308,8 @@ fn request_save(
     sessions: Query<
         (
             Entity,
-            &vmux_ecs::session::SessionId,
-            &vmux_ecs::session::AgentId,
+            &vmux_contract::session::SessionId,
+            &vmux_contract::session::AgentId,
             Option<&AcpSessionId>,
             &ImportedConversation,
         ),
@@ -316,7 +319,7 @@ fn request_save(
         (
             &ChildOf,
             &vmux_ecs::Order,
-            &vmux_ecs::session::MessageContent,
+            &vmux_contract::session::MessageContent,
         ),
         With<HandoffEvent>,
     >,
@@ -449,8 +452,8 @@ mod tests {
                 .app
                 .world_mut()
                 .spawn((
-                    vmux_ecs::session::SessionId(sid.into()),
-                    vmux_ecs::session::AgentId(agent_id.into()),
+                    vmux_contract::session::SessionId(sid.into()),
+                    vmux_contract::session::AgentId(agent_id.into()),
                     imported,
                 ))
                 .id();
@@ -481,7 +484,7 @@ mod tests {
                 .app
                 .world_mut()
                 .spawn((
-                    vmux_ecs::session::AgentId(agent_id.into()),
+                    vmux_contract::session::AgentId(agent_id.into()),
                     AcpSessionId(acp_session_id.into()),
                 ))
                 .id();
@@ -505,7 +508,7 @@ mod tests {
                         (
                             &ChildOf,
                             &vmux_ecs::Order,
-                            &vmux_ecs::session::MessageContent,
+                            &vmux_contract::session::MessageContent,
                         ),
                         With<HandoffEvent>,
                     >| {
@@ -673,7 +676,7 @@ mod tests {
             .app
             .world_mut()
             .spawn((
-                vmux_ecs::session::AgentId("claude".into()),
+                vmux_contract::session::AgentId("claude".into()),
                 AcpSessionId("acp-1".into()),
             ))
             .id();

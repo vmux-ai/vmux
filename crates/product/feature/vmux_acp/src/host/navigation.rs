@@ -4,19 +4,20 @@ use crate::AgentSettings;
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
 use bevy_ecs::system::SystemParam;
-use vmux_ecs::agent::SwapStackSession;
+use vmux_contract::agent::SwapStackSession;
+use vmux_contract::session::event::ChatRetrySession;
+use vmux_contract::session::state::{ChatUiState, SessionDetailUiState};
+use vmux_contract::session::surface::{ImportedConversation, SessionManagerView, SessionView};
+use vmux_contract::session::{AgentId, Cleanup, PromptQueue, Route, Session, SessionId};
+use vmux_contract::space::{RepositoryNeedsWorktree, SpaceWorkspaces, WorkspaceCwd};
 use vmux_ecs::launcher::{StartInlineTransition, StartInlineTransitionView};
 use vmux_ecs::layout::space::FocusedSpace;
 use vmux_ecs::layout::tab::{
     Tab, TabDirDecided, TabWorkspace, TabWorktree, TabWorktreeUnavailable,
 };
-use vmux_ecs::session::event::ChatRetrySession;
-use vmux_ecs::session::state::{ChatUiState, SessionDetailUiState};
-use vmux_ecs::session::surface::{ImportedConversation, SessionManagerView, SessionView};
-use vmux_ecs::session::{AgentId, Cleanup, PromptQueue, Route, Session, SessionId};
 use vmux_ecs::{
-    Cwd, EntityTarget, PageMetadata, PageOpenDeferred, PageOpenError, PageOpenHandled, PageOpenSet,
-    PageOpenTask, UiIpcEventPlugin, UiState, UiStateWriter,
+    Cwd, EntityTarget, GlobalStartupDir, PageMetadata, PageOpenDeferred, PageOpenError,
+    PageOpenHandled, PageOpenSet, PageOpenTask, UiIpcEventPlugin, UiState, UiStateWriter,
 };
 use vmux_worktree::{
     PageOpenWaitForWorktree, TabWorktreeCurrent, TabWorktreePending, TabWorktreeReady,
@@ -54,7 +55,7 @@ pub(super) struct NavigationPlugin;
 impl Plugin for NavigationPlugin {
     fn build(&self, app: &mut App) {
         app.init_resource::<vmux_git::GitRuntime>()
-            .add_message::<vmux_ecs::session::preferences::RetryPreferences>()
+            .add_message::<vmux_contract::session::preferences::RetryPreferences>()
             .add_observer(cleanup)
             .add_plugins((
                 UiIpcEventPlugin::<(ChatRetrySession,)>::default(),
@@ -127,7 +128,8 @@ struct TabWorkspacePrep<'w, 's> {
             Option<&'static TabDirDecided>,
         ),
     >,
-    spaces: vmux_ecs::space::SpaceWorkspaceRead<'w, 's>,
+    space_workspaces: Query<'w, 's, &'static SpaceWorkspaces>,
+    global_startup_dir: Query<'w, 's, &'static GlobalStartupDir>,
     active_space: FocusedSpace<'w, 's>,
 }
 
@@ -156,17 +158,16 @@ impl TabWorkspacePrep<'_, '_> {
             ));
             return;
         }
-        let configured_project_dir = {
-            let space_id = self
-                .space_hierarchy
-                .id(task.stack)
-                .or_else(|| self.active_space.id().map(str::to_string));
-            space_id.and_then(|space_id| {
-                self.spaces
-                    .startup_dir(&space_id)
-                    .map(|path| path.to_string_lossy().into_owned())
-            })
-        };
+        let (ws, global) = (
+            self.space_workspaces.iter().next(),
+            self.global_startup_dir.iter().next(),
+        );
+        let configured_project_dir = self
+            .space_hierarchy
+            .id(task.stack)
+            .or_else(|| self.active_space.id().map(str::to_string))
+            .and_then(|id| WorkspaceCwd::startup_dir(ws, global, &id))
+            .map(|path| path.to_string_lossy().into_owned());
         let Ok((_, mut tab, workspace, metadata, ready, decided)) = self.tabs.get_mut(tab_entity)
         else {
             return;
@@ -185,11 +186,11 @@ impl TabWorkspacePrep<'_, '_> {
             return;
         }
         if metadata.is_none()
-            && vmux_ecs::space::WorkspaceCwd::from_tab(tab.startup_dir.as_deref())
+            && WorkspaceCwd::from_tab(tab.startup_dir.as_deref())
                 .ok()
                 .flatten()
                 .is_none()
-            && vmux_ecs::space::WorkspaceCwd::from_tab(Some(&workspace.project_dir))
+            && WorkspaceCwd::from_tab(Some(&workspace.project_dir))
                 .ok()
                 .flatten()
                 .is_none()
@@ -199,7 +200,7 @@ impl TabWorkspacePrep<'_, '_> {
                 TabWorkspace,
                 TabDirDecided,
                 TabWorktreeUnavailable,
-                vmux_ecs::space::RepositoryNeedsWorktree,
+                RepositoryNeedsWorktree,
             )>();
             return;
         }
@@ -208,7 +209,7 @@ impl TabWorkspacePrep<'_, '_> {
             tab_commands.insert(workspace.clone());
         }
         if let Some(metadata) = metadata {
-            tab_commands.remove::<vmux_ecs::space::RepositoryNeedsWorktree>();
+            tab_commands.remove::<RepositoryNeedsWorktree>();
             if ready.is_some_and(|r| {
                 TabWorktreeCurrent::from((r, tab.startup_dir.as_deref(), &workspace, metadata)).0
             }) {
@@ -293,9 +294,9 @@ fn poll_workspace_checks(
         let mut tab = commands.entity(check_request.tab);
         tab.insert(TabDirDecided);
         if needs_worktree {
-            tab.insert(vmux_ecs::space::RepositoryNeedsWorktree);
+            tab.insert(RepositoryNeedsWorktree);
         } else {
-            tab.remove::<vmux_ecs::space::RepositoryNeedsWorktree>();
+            tab.remove::<RepositoryNeedsWorktree>();
         }
     }
 }
@@ -424,7 +425,8 @@ fn swap(
         if let Some((imported, messages, pending)) = imported {
             commands.entity(session_entity).insert((imported, pending));
             for event in
-                vmux_ecs::session::surface::HandoffEventBatch::from((session_entity, messages)).0
+                vmux_contract::session::surface::HandoffEventBatch::from((session_entity, messages))
+                    .0
             {
                 commands.spawn(event);
             }
@@ -443,14 +445,14 @@ impl SessionCommands<'_, '_, '_> {
             crate::host::acp::AcpSpawnQueued,
             crate::host::runtime::AcpSessionConfigState,
             crate::host::toast::ErrorSurfaced,
-            vmux_ecs::session::RunState,
-            vmux_ecs::session::AgentTurnMeta,
+            vmux_contract::session::RunState,
+            vmux_contract::session::AgentTurnMeta,
             ImportedConversation,
             super::handoff::HandoffSaved,
             super::handoff::PendingHandoff,
-            vmux_ecs::agent::AgentSessionRoot,
-            vmux_ecs::team::Agent,
-            vmux_ecs::team::Profile,
+            vmux_contract::agent::AgentSessionRoot,
+            vmux_contract::team::Agent,
+            vmux_contract::team::Profile,
         )>();
     }
 

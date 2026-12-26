@@ -12,7 +12,7 @@ pub(crate) struct WindowInputPlugin;
 impl Plugin for WindowInputPlugin {
     fn build(&self, app: &mut App) {
         app.init_non_send::<WindowInputInbox>()
-            .add_message::<vmux_ecs::overlay::PopupDismissRequest>()
+            .add_message::<vmux_contract::overlay::PopupDismissRequest>()
             .add_message::<WindowInput>()
             .add_message::<WindowEffect>()
             .add_message::<WindowGestureFinished>()
@@ -138,7 +138,7 @@ fn receive(
     inbox: NonSend<WindowInputInbox>,
     windows: Query<Entity, With<Window>>,
     mut inputs: MessageWriter<WindowInput>,
-    mut dismiss: MessageWriter<vmux_ecs::overlay::PopupDismissRequest>,
+    mut dismiss: MessageWriter<vmux_contract::overlay::PopupDismissRequest>,
 ) {
     let windows = windows.iter().collect::<Vec<_>>();
     let mut mailbox = inbox.mailbox_mut();

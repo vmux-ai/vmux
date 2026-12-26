@@ -7,7 +7,7 @@ use vmux_api::chat::ChatItem;
 use vmux_api::session::{
     AssistantBlock, Message as ConversationMessage, RemoteEvent, RemoteStatus, SessionId,
 };
-pub use vmux_ecs::session::remote::{
+pub use vmux_contract::session::remote::{
     Agents, Conversation, LiveTurn, Log, LogSession, Reported, SessionConversationLogs, Snapshot,
     Submitted,
 };

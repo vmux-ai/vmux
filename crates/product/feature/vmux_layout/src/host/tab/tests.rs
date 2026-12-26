@@ -557,7 +557,7 @@ fn command_test_app() -> App {
         MinimalPlugins,
         vmux_ecs::time::TimePlugin,
         vmux_ecs::UiIpcPlugin,
-        vmux_ecs::agent::AgentRequestDispatchPlugin,
+        vmux_contract::agent::AgentRequestDispatchPlugin,
         vmux_feature::RegistryPlugin,
         CommandRuntimePlugin,
     ));

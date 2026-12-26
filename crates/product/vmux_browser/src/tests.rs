@@ -2,7 +2,7 @@ use super::*;
 use crate::host::*;
 use bevy_cef::core::prelude::{Responser, WebviewCommittedNavigationEvent};
 use bevy_cef::prelude::WebviewCommittedNavigationReceiver;
-use vmux_ecs::overlay::WindowOverlay;
+use vmux_contract::overlay::WindowOverlay;
 use vmux_ecs::{
     PageIdentity, PageMetadata, PageOpenHandled, PageOpenRequest, PageOpenSet, PageOpenTarget,
     PageOpenTask,
@@ -292,10 +292,10 @@ fn appearance_change_updates_cef_color_scheme() {
     app.world_mut().spawn(test_layout_settings_with_radius(0.0));
     app.update();
     app.world_mut()
-        .query::<&mut vmux_ecs::AppearanceState>()
+        .query::<&mut vmux_contract::AppearanceState>()
         .single_mut(app.world_mut())
         .unwrap()
-        .mode = vmux_ecs::ColorScheme::Light;
+        .mode = vmux_contract::ColorScheme::Light;
     app.update();
     assert_eq!(
         app.world().resource::<CefColorScheme>().0,

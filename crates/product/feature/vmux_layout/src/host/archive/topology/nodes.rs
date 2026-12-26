@@ -1,6 +1,7 @@
 use bevy::prelude::*;
 use moonshine_save::prelude::Save;
-use vmux_ecs::{Order, SplitAxis};
+use vmux_contract::SplitAxis;
+use vmux_ecs::Order;
 
 use crate::pane::PaneSplitDirection;
 

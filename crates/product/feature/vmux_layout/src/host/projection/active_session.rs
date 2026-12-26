@@ -16,7 +16,7 @@ use crate::space::{Space, SpaceHierarchy};
 use crate::state::LayoutUiState;
 
 use super::{LayoutUiProjectionSet, PaneTreeProjection, ProjectProjection};
-use vmux_ecs::team::TeamProjection;
+use vmux_contract::team::TeamProjection;
 
 pub(super) struct ActiveSessionPlugin;
 

@@ -8,9 +8,9 @@ use vmux_api::chat::{
     ResumeListRequest, ResumeSession,
 };
 use vmux_api::command_bar::CommandBarUiState;
+use vmux_contract::team::Profile;
 #[cfg(test)]
 use vmux_ecs::EntityTarget;
-use vmux_ecs::team::Profile;
 use vmux_ecs::{Cwd, Description, LastActivatedAt, PageOpenRequest, PageOpenTarget, UiStateWrite};
 use vmux_git::RepoInfoCache;
 use vmux_session::{

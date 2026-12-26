@@ -131,7 +131,7 @@ impl ShortcutInput<'_, '_> {
 struct PrefixOutput<'w, 's> {
     bindings: Single<'w, 's, (Ref<'static, Keymap>, &'static mut PendingPrefix)>,
     invocations: MessageWriter<'w, vmux_feature::command::CommandInvocation>,
-    user: Query<'w, 's, Entity, With<vmux_ecs::team::User>>,
+    user: Query<'w, 's, Entity, With<vmux_contract::team::User>>,
 }
 
 impl PrefixOutput<'_, '_> {

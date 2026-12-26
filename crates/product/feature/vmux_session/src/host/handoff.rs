@@ -1,3 +1,3 @@
-pub use vmux_ecs::session::surface::{
+pub use vmux_contract::session::surface::{
     HandoffEvent, HandoffEventBatch, ImportedConversation, SessionHandoffMessages,
 };

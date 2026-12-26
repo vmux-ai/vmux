@@ -59,7 +59,11 @@ fn keyboard_reload_uses_the_selected_page_for_the_user_caller() {
         .init_resource::<ReloadedPages>()
         .add_observer(ReloadedPages::record)
         .add_observer(ReloadedPages::record_ignore_cache);
-    let user = fixture.app.world_mut().spawn(vmux_ecs::team::User).id();
+    let user = fixture
+        .app
+        .world_mut()
+        .spawn(vmux_contract::team::User)
+        .id();
     for id in ["browser_reload", "browser_hard_reload"] {
         fixture
             .app

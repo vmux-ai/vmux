@@ -109,7 +109,7 @@ struct PendingNoteEmit {
 fn render(
     request: On<RenderRequest>,
     mode: Single<&SharedFileViewMode>,
-    vaults: Query<&vmux_ecs::knowledge::LiveKnowledgeVault>,
+    vaults: Query<&vmux_contract::knowledge::LiveKnowledgeVault>,
     notes: Query<
         (
             Entity,
@@ -167,7 +167,7 @@ fn render(
     {
         let links = NoteBlockLinkCollector::collect(&note.blocks);
         commands.entity(entity).insert(pending);
-        commands.trigger(vmux_ecs::knowledge::ResolveNoteGraphRequest {
+        commands.trigger(vmux_contract::knowledge::ResolveNoteGraphRequest {
             entity,
             path: file.path.clone(),
             links,
@@ -183,7 +183,7 @@ fn render(
 }
 
 fn emit_resolved(
-    trigger: On<vmux_ecs::knowledge::NoteGraphResolved>,
+    trigger: On<vmux_contract::knowledge::NoteGraphResolved>,
     pending: Query<&PendingNoteEmit>,
     notes: Query<(&FileView, EditReadOnly), With<vmux_ecs::page::PageReady>>,
     browsers: NonSend<Browsers>,
@@ -342,7 +342,7 @@ fn clear_editing(files: Populated<Entity, Changed<FileView>>, mut commands: Comm
 }
 
 fn mark_notes_on_knowledge_change(
-    _vaults: Populated<(), Changed<vmux_ecs::knowledge::LiveKnowledgeVault>>,
+    _vaults: Populated<(), Changed<vmux_contract::knowledge::LiveKnowledgeVault>>,
     files: Populated<Entity, With<FileView>>,
     mut commands: Commands,
 ) {

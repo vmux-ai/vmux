@@ -1,5 +1,5 @@
 use bevy::prelude::*;
-use vmux_ecs::store::WorkspaceStoredPlugin;
+use vmux_contract::store::WorkspaceStoredPlugin;
 use vmux_flex::prelude::*;
 
 use super::agent::LayoutAgentPlugin;
@@ -101,7 +101,7 @@ impl Plugin for LayoutRuntimePlugin {
 
 fn sync_annotation_space(
     focused_space: crate::space::FocusedSpace,
-    mut targets: Populated<&mut vmux_ecs::overlay::ActiveAnnotationSpace>,
+    mut targets: Populated<&mut vmux_contract::overlay::ActiveAnnotationSpace>,
 ) {
     let Some(mut target) = targets.iter_mut().next() else {
         return;

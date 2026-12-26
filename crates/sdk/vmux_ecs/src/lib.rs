@@ -22,13 +22,6 @@ pub use vmux_task::{
 };
 pub use vmux_time as time;
 
-#[cfg(feature = "contracts")]
-pub use appearance::AppearanceState;
-pub use appearance::{ColorScheme, ColorSchemeChanged, ResolvedColorScheme, ResolvedScheme};
-#[cfg(all(host, feature = "headless-host"))]
-pub use archive::{
-    ArchivedPage, ArchivedPagePosition, ArchivedTabPage, PageArchiveRequest, PaneStep, SplitAxis,
-};
 pub use bevy_ecs::error::{
     BevyError, ContextExt, ErrorContext, ErrorHandler, FallbackErrorHandler, Result as EcsResult,
     ResultSeverityExt, Severity,
@@ -96,8 +89,6 @@ pub use operation::{
     OperationValidationError, TargetedOperations,
 };
 pub use order::{Order, OrderPlugin, OrderPosition, OrderSet, ReorderRequest, Reordered};
-#[cfg(all(host, feature = "host"))]
-pub use overlay::{FixedWindowOverlay, OverlayShownInline, OverlayState, WindowOverlay};
 #[cfg(feature = "contracts")]
 pub use page_metadata::{PageIdentity, PageMetadata};
 #[cfg(all(host, feature = "headless-host"))]
@@ -117,7 +108,6 @@ pub use primitives::PrimitivesPlugin;
 pub use process_id::ProcessId;
 #[cfg(all(host, feature = "headless-host"))]
 pub use process_id::ProcessPresentationRequest;
-pub use profile_identity::{ProfileId, ProfileLabel};
 pub use recents::{
     ArchiveConfig, ArchiveItem, ArchivePlugin, ArchiveRestored, ArchiveSet, ArchivedEntry,
     ArchivedItems, ClearArchived, ClearRecents, PinRecent, RecentEntry, RecentsConfig, RecentsList,
@@ -163,24 +153,12 @@ pub use undo::{
     ClearUndo, DismissUndoToast, RecordUndo, RedoApplied, RedoRequest, UndoApplied, UndoConfig,
     UndoEntry, UndoPlugin, UndoRequest, UndoSet, UndoStack, UndoToast,
 };
-pub use update::{UpdateStage, UpdateState};
-#[cfg(feature = "contracts")]
-pub use workflow::ActiveWorkflowRun;
 pub use workspace::WorkspaceKind;
 #[cfg(all(host, feature = "headless-host"))]
 pub use workspace::{ComputeFocusSet, LayoutStartupSet, StackCommandSet, TabCommandSet};
 
-#[cfg(feature = "records")]
-pub mod account;
 #[cfg(all(host, feature = "host"))]
 pub mod address;
-#[cfg(all(host, feature = "headless-host"))]
-pub mod agent;
-pub mod appearance;
-#[cfg(all(host, feature = "headless-host"))]
-mod archive;
-#[cfg(all(host, feature = "headless-host"))]
-pub mod bookmark;
 #[cfg(all(host, feature = "headless-host"))]
 pub mod browser;
 mod cascade_remove;
@@ -206,7 +184,6 @@ mod identity;
 pub mod input;
 pub mod interaction;
 mod job_wake;
-pub mod knowledge;
 #[cfg(feature = "contracts")]
 pub mod launcher;
 #[cfg(all(host, feature = "host"))]
@@ -216,8 +193,6 @@ mod lease;
 pub mod notify;
 mod operation;
 mod order;
-#[cfg(all(host, feature = "host"))]
-pub mod overlay;
 #[cfg(all(host, feature = "host"))]
 pub mod page;
 #[cfg(feature = "ui")]
@@ -234,7 +209,6 @@ mod primitives;
 pub mod process_id;
 #[cfg(all(host, feature = "headless-host"))]
 pub mod profile;
-mod profile_identity;
 pub mod recents;
 #[cfg(feature = "records")]
 pub mod record;
@@ -248,20 +222,12 @@ pub mod search;
 pub mod selection;
 #[cfg(all(host, feature = "headless-host"))]
 pub mod service;
-#[cfg(feature = "contracts")]
-pub mod session;
 mod shutdown;
-pub mod space;
 mod status;
 #[cfg(all(host, feature = "host"))]
 mod storage;
 #[cfg(feature = "store")]
 pub mod store {
-    pub use crate::workspace_store::{
-        PageRestore, StoreDirty, WorkspaceCommitCompleted, WorkspaceCommitRequest,
-        WorkspaceRestore, WorkspaceRestoreValidator, WorkspaceSaveRequest, WorkspaceStore,
-        WorkspaceStoreValidator, WorkspaceStoreValidators, WorkspaceStored, WorkspaceStoredPlugin,
-    };
     pub use vmux_store::raw;
     pub use vmux_store::{
         App, AutoSave, AutoSavePaused, AutoSavePlugin, AutoSavePolicy, AutoSaveSet, Dirty,
@@ -279,10 +245,6 @@ pub mod store {
         TypeRegistry, Types, ViewDensity, ViewPreference, With, WorldFilter,
     };
 }
-#[cfg(feature = "contracts")]
-pub mod team;
-#[cfg(feature = "contracts")]
-pub mod terminal;
 mod timestamp;
 mod toggle;
 pub mod types;
@@ -291,7 +253,6 @@ pub mod ui;
 #[cfg(feature = "ui")]
 mod ui_state;
 pub mod undo;
-pub mod update;
 #[cfg(feature = "clipboard")]
 pub mod clipboard {
     pub use crate::platform::clipboard::Clipboard;
@@ -300,11 +261,7 @@ pub mod clipboard {
 pub mod watch;
 #[cfg(all(host, feature = "watch"))]
 mod watch_runtime;
-#[cfg(feature = "contracts")]
-mod workflow;
 pub mod workspace;
-#[cfg(feature = "store")]
-mod workspace_store;
 
 #[cfg(test)]
 mod tests {
@@ -343,23 +300,18 @@ mod tests {
         assert_sparse_set::<crate::Disabled>(&mut world);
         assert_sparse_set::<crate::ShutdownBarrier>(&mut world);
         assert_sparse_set::<crate::ShutdownPending>(&mut world);
-        assert_sparse_set::<crate::space::PendingProject>(&mut world);
-        assert_sparse_set::<crate::space::RepositoryNeedsWorktree>(&mut world);
 
         #[cfg(all(host, feature = "headless-host"))]
         {
             assert_sparse_set::<crate::PageTransition>(&mut world);
             assert_sparse_set::<crate::PageOpenHandled>(&mut world);
             assert_sparse_set::<crate::PageOpenDeferred>(&mut world);
-            assert_sparse_set::<crate::bookmark::BookmarkTextInputActive>(&mut world);
-            assert_sparse_set::<crate::bookmark::BookmarkContextMenuActive>(&mut world);
             assert_sparse_set::<crate::browser::SensitivePaneMask>(&mut world);
             assert_sparse_set::<crate::service::ServiceConnected>(&mut world);
         }
 
         #[cfg(all(host, feature = "host"))]
         {
-            assert_sparse_set::<crate::OverlayShownInline>(&mut world);
             assert_sparse_set::<crate::page::PrewarmedPage>(&mut world);
             assert_sparse_set::<crate::layout::CloseRequiresConfirmation>(&mut world);
             assert_sparse_set::<crate::layout::Loading>(&mut world);
@@ -395,8 +347,5 @@ mod tests {
             assert_sparse_set::<crate::watch::Watching>(&mut world);
             assert_sparse_set::<crate::watch::WatchReset>(&mut world);
         }
-
-        #[cfg(feature = "store")]
-        assert_sparse_set::<crate::store::PageRestore>(&mut world);
     }
 }

@@ -1,7 +1,7 @@
 use bevy_app::{App, Plugin as BevyPlugin, PreUpdate};
 use bevy_ecs::prelude::*;
 use vmux_api::session::{RemoteEvent, SessionId};
-use vmux_ecs::session::remote::Reported;
+use vmux_contract::session::remote::Reported;
 use vmux_ecs::time::Clock;
 use vmux_ecs::{OperationRetained, OperationState};
 

@@ -1,6 +1,6 @@
 use bevy_ecs::prelude::*;
 use bevy_ecs::system::SystemParam;
-pub use vmux_ecs::session::conversation::{Transcript, TranscriptCache, Transcripts};
+pub use vmux_contract::session::conversation::{Transcript, TranscriptCache, Transcripts};
 use vmux_ecs::{CreatedAt, Order};
 
 use super::{ConversationEvent, EventIdentity, MessageContent, Retired};

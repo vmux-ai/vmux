@@ -19,7 +19,7 @@ use crate::{
 };
 
 pub use projection::SyncProjection;
-pub use vmux_ecs::account::{
+pub use vmux_contract::account::{
     Conflict, ImportRequest, KeepLocalRequest, RemoteDeleted, RemoteProfile, RemoteRevision,
     SyncedRevision, UseRemoteRequest,
 };

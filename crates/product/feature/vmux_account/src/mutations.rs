@@ -3,7 +3,7 @@ use crate::sync::{CheckpointChange, ExpectedScope};
 use bevy_app::App;
 use bevy_ecs::prelude::*;
 use uuid::Uuid;
-pub use vmux_ecs::account::{
+pub use vmux_contract::account::{
     CreateRequest, LinkRequest, MutationCompleted, RenameRequest, SyncRequest,
 };
 use vmux_ecs::record::{Receipt, Record};

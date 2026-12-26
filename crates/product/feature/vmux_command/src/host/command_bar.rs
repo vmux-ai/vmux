@@ -2,8 +2,8 @@ use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
 use bevy_transform::prelude::Transform;
 use vmux_api::deep_link::DeepLinkIntent;
+use vmux_contract::overlay::WindowOverlay;
 use vmux_ecs::event::DeepLinkReceived;
-use vmux_ecs::overlay::WindowOverlay;
 use vmux_flex::prelude::*;
 
 use crate::host::bundle::CommandBar;

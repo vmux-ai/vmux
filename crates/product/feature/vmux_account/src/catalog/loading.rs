@@ -1,8 +1,9 @@
 use bevy_app::{App, Update};
 use bevy_ecs::prelude::*;
 use uuid::Uuid;
+use vmux_contract::ProfileId;
 use vmux_ecs::record::{Graph, RestoreSpec, Restored, StoreOwner};
-use vmux_ecs::{Loading, OperationBundle, OperationCompleted, ProfileId, Ready};
+use vmux_ecs::{Loading, OperationBundle, OperationCompleted, Ready};
 
 use super::{
     Error, Fresh, Load, Observed, ReadCompleted, ReadGeneration, ReadRequest, RetryRequest, Root,

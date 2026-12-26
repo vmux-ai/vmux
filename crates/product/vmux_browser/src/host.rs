@@ -5,7 +5,7 @@ pub(crate) use agent::AgentBrowserPlugin;
 pub use agent_pane::AgentBrowserResolve;
 use bevy::prelude::*;
 use vmux_command::CommandBarPanelActive;
-use vmux_ecs::bookmark::BookmarkContextMenuActive;
+use vmux_contract::bookmark::BookmarkContextMenuActive;
 use vmux_flex::prelude::*;
 #[cfg(test)]
 pub(crate) use vmux_layout::state_source::{LayoutFixedOffsets, LayoutWindowPadding};

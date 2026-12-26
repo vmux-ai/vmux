@@ -4,7 +4,7 @@ use bevy::ecs::system::SystemParam;
 use bevy::prelude::*;
 use bevy_cef::prelude::{RequestReload, WebviewRendererTerminatedReceiver};
 use resolve::PageResolvePlugin;
-use vmux_ecs::store::PageRestore;
+use vmux_contract::store::PageRestore;
 use vmux_ecs::time::{Clock, Deadline, DeadlinePlugin};
 use vmux_ecs::{
     CefPageAttachRequest, DomainSet, PageMetadata, PageNavigation, PageOpenError, PageOpenHandled,

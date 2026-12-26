@@ -292,7 +292,7 @@ fn term_key(
     keymap: Single<&Keymap>,
     clock: Option<Res<Clock>>,
     mut command_invocations: MessageWriter<CommandInvocation>,
-    user_q: Query<Entity, With<vmux_ecs::team::User>>,
+    user_q: Query<Entity, With<vmux_contract::team::User>>,
     wake: Option<Res<JobWake>>,
     mut input: SynchronizedInput,
 ) {

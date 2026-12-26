@@ -1,1 +1,1 @@
-pub use vmux_ecs::space::BOOTSTRAP_SPACE_ID;
+pub use vmux_contract::space::BOOTSTRAP_SPACE_ID;

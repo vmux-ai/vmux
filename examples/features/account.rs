@@ -6,7 +6,8 @@ use uuid::Uuid;
 use vmux_app::account::{
     AccountPlugin, CreateRequest, MutationCompleted, Profile, RenameRequest, Root, RootBundle,
 };
-use vmux_app::ecs::{ProfileId, Ready, Uuid as RecordId};
+use vmux_app::contract::ProfileId;
+use vmux_app::ecs::{Ready, Uuid as RecordId};
 use vmux_app::prelude::*;
 
 fn main() {

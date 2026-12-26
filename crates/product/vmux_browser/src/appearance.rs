@@ -2,13 +2,11 @@ use bevy::ecs::system::{Commands, SystemParam};
 use bevy::prelude::*;
 use bevy_cef::core::prelude::WebviewCommittedNavigationEvent;
 use bevy_cef::prelude::*;
-use vmux_ecs::overlay::WindowOverlay;
+use vmux_contract::overlay::WindowOverlay;
+use vmux_contract::{AppearanceState, ColorScheme, ResolvedColorScheme, ResolvedScheme};
 use vmux_ecs::page::PageReady;
 use vmux_ecs::profile::ProfilePaths;
-use vmux_ecs::{
-    AppearanceState, ColorScheme, ResolvedColorScheme, ResolvedScheme, UiPageReady, UiStatePlugin,
-    UiStateWrite,
-};
+use vmux_ecs::{UiPageReady, UiStatePlugin, UiStateWrite};
 use vmux_layout::LayoutCef;
 use vmux_layout::settings::LayoutSettings;
 use vmux_path::BoundedFile;
@@ -212,7 +210,7 @@ mod appearance_bridge_tests {
     use bevy::ecs::system::RunSystemOnce;
     use bevy::prelude::*;
     use bevy_cef::prelude::CefColorMode;
-    use vmux_ecs::{AppearanceState, ColorScheme, ResolvedColorScheme, ResolvedScheme};
+    use vmux_contract::{AppearanceState, ColorScheme, ResolvedColorScheme, ResolvedScheme};
     use vmux_layout::settings::LayoutSettings;
     use vmux_ui::i18n::Locale;
     use vmux_ui::theme::ThemeScheme;

@@ -5,7 +5,7 @@ use bevy_ecs::prelude::*;
 #[cfg(feature = "app")]
 use bevy_ecs::system::SystemParam;
 use vmux_api::session::SessionId;
-pub use vmux_ecs::session::ProviderSessionTombstones;
+pub use vmux_contract::session::ProviderSessionTombstones;
 use vmux_ecs::{ArchivedAt, ExternalIdentityIndex};
 
 use super::{

@@ -3,8 +3,8 @@ use crate::platform::{Host, LayoutPlatform};
 #[cfg(test)]
 use crate::settings::LayoutSettings;
 use bevy::prelude::*;
+use vmux_contract::store::WorkspaceStoredPlugin;
 pub use vmux_ecs::layout::space::SideSheetSectionsExpanded;
-use vmux_ecs::store::WorkspaceStoredPlugin;
 use vmux_flex::prelude::*;
 
 impl Plugin for SideSheetLayoutPlugin {

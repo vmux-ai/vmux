@@ -2,7 +2,7 @@ use bevy::prelude::*;
 use bevy::window::WindowCloseRequested;
 use vmux_browser::OpenRequest;
 use vmux_command::{CommandDefinition, CommandInvocation, WriteCommandRequests};
-use vmux_ecs::team::User;
+use vmux_contract::team::User;
 use vmux_i18n::Locale;
 use vmux_layout::stack::CloseRequest;
 use vmux_menu::{MenuSet, MenuWake, Selection};

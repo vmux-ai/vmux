@@ -7,7 +7,7 @@ use bevy::prelude::{
 use bevy::window::WindowResized;
 use bevy::winit::{EventLoopProxyWrapper, WinitUserEvent};
 use bevy_cef::prelude::{Browsers, WebviewSize};
-use vmux_ecs::overlay::WindowOverlay;
+use vmux_contract::overlay::WindowOverlay;
 use vmux_layout::Browser;
 use vmux_layout::window::FocusedWindow;
 

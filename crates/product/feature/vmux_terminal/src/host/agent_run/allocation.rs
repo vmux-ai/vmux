@@ -4,7 +4,7 @@ use bevy::ecs::system::SystemParam;
 use bevy::prelude::*;
 use vmux_api::open_target::PaneDirection;
 use vmux_api::protocol::{AgentCommandResult, ProcessId};
-use vmux_ecs::agent::{AgentCommandResponse, AgentReply};
+use vmux_contract::agent::{AgentCommandResponse, AgentReply};
 use vmux_ecs::layout::pane::{Pane, PlaceStackRequest, PlacementStarting, StackPlaced};
 use vmux_ecs::layout::stack::Stack;
 use vmux_ecs::{LastActivatedAt, OperationState, PageMetadata, UnixMillis};

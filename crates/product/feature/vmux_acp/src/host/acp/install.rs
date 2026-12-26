@@ -210,8 +210,8 @@ fn poll(
     progress: Query<&InstallState, With<package::PendingInstall>>,
     sessions: Query<
         (
-            &vmux_ecs::session::SessionId,
-            &vmux_ecs::session::AgentId,
+            &vmux_contract::session::SessionId,
+            &vmux_contract::session::AgentId,
             &AcpInstallWaiter,
         ),
         Without<crate::host::page_opener::RetryRequested>,
@@ -255,13 +255,13 @@ fn poll(
                         && waiter.sid == sid.0
                         && waiter.agent_id == agent_id.0
                     {
-                        commands
-                            .entity(waiter_entity)
-                            .insert(vmux_ecs::session::Preparation {
-                                phase: vmux_ecs::session::PreparationPhase::Installing,
+                        commands.entity(waiter_entity).insert(
+                            vmux_contract::session::Preparation {
+                                phase: vmux_contract::session::PreparationPhase::Installing,
                                 detail: state.message.clone(),
                                 percent: state.pct,
-                            });
+                            },
+                        );
                     }
                 }
             }

@@ -246,7 +246,7 @@ fn code_action(
 fn wiki_completion(
     trigger: On<WikiCompletionRequest>,
     views: Query<EditReadOnly>,
-    vaults: Query<&vmux_ecs::knowledge::LiveKnowledgeVault>,
+    vaults: Query<&vmux_contract::knowledge::LiveKnowledgeVault>,
     mut commands: Commands,
 ) {
     let Some(vault) = vaults.iter().next().filter(|vault| vault.loaded) else {
@@ -266,7 +266,7 @@ fn wiki_completion(
     else {
         return;
     };
-    commands.trigger(vmux_ecs::knowledge::KnowledgeCompletionRequest {
+    commands.trigger(vmux_contract::knowledge::KnowledgeCompletionRequest {
         entity,
         path: edit.core.buffer.path.clone(),
         prefix,
@@ -277,7 +277,7 @@ fn wiki_completion(
 }
 
 fn apply_knowledge_completion(
-    trigger: On<vmux_ecs::knowledge::KnowledgeCompletionResponse>,
+    trigger: On<vmux_contract::knowledge::KnowledgeCompletionResponse>,
     mut commands: Commands,
 ) {
     let response = trigger.event();

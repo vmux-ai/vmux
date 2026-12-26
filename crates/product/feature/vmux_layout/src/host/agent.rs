@@ -2,11 +2,11 @@ use bevy::ecs::system::Commands;
 use bevy::prelude::*;
 use vmux_api::protocol::{AgentCommandResult, ProcessId};
 use vmux_api::target::TargetSpec;
-use vmux_ecs::AgentOpenBeside;
-use vmux_ecs::agent::{
+use vmux_contract::agent::{
     AgentCommandResponse, AgentRequestApplySet, AgentRequestBlocked, AgentRequestMessage,
     AgentRequestRoutePlugin, AgentRequestRouteSet,
 };
+use vmux_ecs::AgentOpenBeside;
 
 use crate::stack::FocusedStack;
 use crate::target::LayoutTargets;

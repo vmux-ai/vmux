@@ -1,0 +1,400 @@
+use std::collections::HashSet;
+use std::ops::Deref;
+
+use bevy_app::{App, Plugin, Update};
+use bevy_ecs::prelude::{
+    Commands, Component, Entity, IntoScheduleConfigs, Message, MessageReader, MessageWriter, Name,
+    Query, ResMut, Resource,
+};
+use vmux_api::protocol::{AgentCommandResult, AgentRequest, AgentRequestId};
+use vmux_ecs::service::ServiceMessageSet;
+
+pub use message::AgentRequestMessagePlugin;
+pub use routing::{
+    AgentRequestApplySet, AgentRequestBlocked, AgentRequestMessage, AgentRequestPrerequisiteSet,
+    AgentRequestRoutePlugin, AgentRequestRouteSet,
+};
+pub use types::{
+    AgentCommandResponse, AgentContinuationRequest, AgentDisabledSkillRoot,
+    AgentPromptContribution, AgentReply, AgentSessionRoot, CommandOrigin, McpServerConfig,
+    StackSessionHandoff, SwapStackSession,
+};
+
+mod message;
+mod routing;
+mod types;
+
+#[derive(Message, Clone)]
+pub struct AgentRequestInput {
+    pub request_id: AgentRequestId,
+    pub origin: CommandOrigin,
+    pub request: AgentRequest,
+}
+
+#[derive(Message, Clone)]
+pub struct AgentRequestReady(pub AgentRequestInput);
+
+impl Deref for AgentRequestReady {
+    type Target = AgentRequestInput;
+
+    fn deref(&self) -> &Self::Target {
+        &self.0
+    }
+}
+
+#[derive(Component)]
+pub struct AgentRequestGate {
+    pub anchor: vmux_api::ProcessId,
+    pub sid: Option<String>,
+    pub request_id: AgentRequestId,
+    pub active: bool,
+}
+
+#[derive(Message)]
+pub struct AgentRequestGateFailed {
+    pub anchor: vmux_api::ProcessId,
+    pub reason: String,
+}
+
+#[derive(Component)]
+pub struct PendingAgentInput(pub AgentRequestInput);
+
+#[derive(Component)]
+struct QueuedOn(vmux_api::ProcessId);
+
+#[derive(Message)]
+pub struct AgentRequestAvailable(pub Entity);
+
+#[derive(Message)]
+pub struct AgentRequestCanceled(pub AgentRequestId);
+
+#[derive(Resource, Default)]
+struct Sequence(u64);
+
+#[derive(Component, Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+struct ArrivalOrder(u64);
+
+pub struct AgentRequestDispatchPlugin;
+
+impl Plugin for AgentRequestDispatchPlugin {
+    fn build(&self, app: &mut App) {
+        app.init_resource::<Sequence>()
+            .add_message::<AgentRequestInput>()
+            .add_message::<AgentRequestReady>()
+            .add_message::<AgentRequestGateFailed>()
+            .add_message::<AgentRequestAvailable>()
+            .add_message::<AgentRequestCanceled>()
+            .add_message::<AgentCommandResponse>()
+            .configure_sets(
+                Update,
+                (
+                    AgentRequestReleaseSet,
+                    AgentRequestDispatchSet,
+                    AgentRequestRouteSet,
+                    AgentRequestPrerequisiteSet,
+                    AgentRequestApplySet,
+                )
+                    .chain()
+                    .after(ServiceMessageSet),
+            )
+            .add_systems(
+                Update,
+                (receive_requests, fail_queued, release_requests)
+                    .chain()
+                    .in_set(AgentRequestReleaseSet),
+            )
+            .add_systems(Update, dispatch_requests.in_set(AgentRequestDispatchSet));
+    }
+}
+
+fn fail_queued(
+    mut failures: MessageReader<AgentRequestGateFailed>,
+    queued: Query<(Entity, &PendingAgentInput, &QueuedOn)>,
+    mut responses: MessageWriter<AgentCommandResponse>,
+    mut canceled: MessageWriter<AgentRequestCanceled>,
+    mut commands: Commands,
+) {
+    let mut failed = HashSet::new();
+    for failure in failures.read() {
+        for (entity, request, queued_on) in &queued {
+            if queued_on.0 != failure.anchor || !failed.insert(entity) {
+                continue;
+            }
+            responses.write(
+                AgentReply::new(request.0.request_id)
+                    .response(AgentCommandResult::Error(failure.reason.clone())),
+            );
+            canceled.write(AgentRequestCanceled(request.0.request_id));
+            commands.entity(entity).try_despawn();
+        }
+    }
+}
+
+fn receive_requests(
+    mut inputs: MessageReader<AgentRequestInput>,
+    mut sequence: ResMut<Sequence>,
+    mut commands: Commands,
+) {
+    for input in inputs.read() {
+        sequence.0 = sequence.0.wrapping_add(1);
+        commands.spawn((
+            Name::new("Accepted agent request"),
+            ArrivalOrder(sequence.0),
+            PendingAgentInput(input.clone()),
+        ));
+    }
+}
+
+#[vmux_ecs::system_set]
+pub struct AgentRequestReleaseSet;
+
+#[vmux_ecs::system_set]
+pub struct AgentRequestDispatchSet;
+
+#[derive(serde::Deserialize)]
+struct RequestAnchor {
+    anchor: Option<vmux_api::ProcessId>,
+}
+
+fn dispatch_requests(
+    mut inputs: MessageReader<AgentRequestAvailable>,
+    pending: Query<&PendingAgentInput>,
+    mut gates: Query<&mut AgentRequestGate>,
+    mut ready: MessageWriter<AgentRequestReady>,
+    mut commands: Commands,
+) {
+    for available in inputs.read() {
+        let Ok(pending) = pending.get(available.0) else {
+            continue;
+        };
+        let input = &pending.0;
+        let (sid, explicit) = match &input.origin {
+            CommandOrigin::Agent { sid, anchor } => (sid.as_deref(), *anchor),
+            CommandOrigin::User => (None, None),
+        };
+        let anchor = explicit.or_else(|| {
+            serde_json::from_slice::<RequestAnchor>(&input.request.body)
+                .ok()
+                .and_then(|context| context.anchor)
+        });
+        let gate = gates.iter().find(|gate| {
+            gate.active
+                && gate.request_id != input.request_id
+                && (anchor == Some(gate.anchor)
+                    || sid.is_some_and(|sid| gate.sid.as_deref() == Some(sid)))
+        });
+        if let Some(gate) = gate {
+            commands.entity(available.0).insert(QueuedOn(gate.anchor));
+        } else {
+            for mut gate in &mut gates {
+                if gate.request_id == input.request_id {
+                    gate.active = true;
+                }
+            }
+            ready.write(AgentRequestReady(input.clone()));
+            commands.entity(available.0).try_despawn();
+        }
+    }
+}
+
+fn release_requests(
+    pending: Query<(Entity, &ArrivalOrder, &PendingAgentInput, Option<&QueuedOn>)>,
+    gates: Query<&AgentRequestGate>,
+    mut inputs: MessageWriter<AgentRequestAvailable>,
+    mut commands: Commands,
+) {
+    let mut available = Vec::new();
+    for (entity, order, request, queued_on) in &pending {
+        if queued_on.is_some_and(|queued| {
+            gates.iter().any(|gate| {
+                gate.active && gate.request_id != request.0.request_id && gate.anchor == queued.0
+            })
+        }) {
+            continue;
+        }
+        if queued_on.is_some() {
+            commands.entity(entity).remove::<QueuedOn>();
+        }
+        available.push((order.0, entity));
+    }
+    available.sort_by_key(|(order, _)| *order);
+    for (_, entity) in available {
+        inputs.write(AgentRequestAvailable(entity));
+    }
+}
+
+#[cfg(test)]
+mod dispatch_tests {
+    use bevy_ecs::message::{MessageCursor, Messages};
+    use vmux_api::protocol::{AgentNotify, AgentPayload};
+
+    use super::*;
+
+    struct DispatchFixture {
+        app: App,
+        ready: MessageCursor<AgentRequestReady>,
+    }
+
+    impl DispatchFixture {
+        fn new() -> Self {
+            let mut app = App::new();
+            app.add_plugins(AgentRequestDispatchPlugin);
+            Self {
+                app,
+                ready: Default::default(),
+            }
+        }
+
+        fn request(
+            &mut self,
+            anchor: Option<vmux_api::ProcessId>,
+            sid: Option<&str>,
+        ) -> AgentRequestId {
+            let request_id = AgentRequestId::new();
+            self.app.world_mut().write_message(AgentRequestInput {
+                request_id,
+                origin: CommandOrigin::Agent {
+                    sid: sid.map(str::to_string),
+                    anchor,
+                },
+                request: AgentRequest::try_from(AgentPayload(&AgentNotify {
+                    title: None,
+                    body: None,
+                }))
+                .unwrap(),
+            });
+            request_id
+        }
+
+        fn delivered(&mut self) -> Vec<AgentRequestId> {
+            self.ready
+                .read(self.app.world().resource::<Messages<AgentRequestReady>>())
+                .map(|request| request.request_id)
+                .collect()
+        }
+    }
+
+    #[test]
+    fn prerequisite_holds_following_requests_and_releases_them_in_arrival_order() {
+        let mut fixture = DispatchFixture::new();
+        let anchor = vmux_api::ProcessId::new();
+        let before = fixture.request(Some(anchor), None);
+        let first = fixture.request(Some(anchor), None);
+        let after = fixture.request(Some(anchor), None);
+        let last = fixture.request(Some(anchor), None);
+        let gate = fixture
+            .app
+            .world_mut()
+            .spawn(AgentRequestGate {
+                anchor,
+                sid: None,
+                request_id: first,
+                active: false,
+            })
+            .id();
+        fixture.app.update();
+        assert_eq!(fixture.delivered(), [before, first]);
+        fixture
+            .app
+            .world_mut()
+            .entity_mut(gate)
+            .remove::<AgentRequestGate>();
+        fixture.app.update();
+        assert_eq!(fixture.delivered(), [after, last]);
+    }
+
+    #[test]
+    fn session_gate_holds_anchorless_requests_without_blocking_another_session() {
+        let mut fixture = DispatchFixture::new();
+        let anchor = vmux_api::ProcessId::new();
+        let gate = fixture
+            .app
+            .world_mut()
+            .spawn(AgentRequestGate {
+                anchor,
+                sid: Some("held".into()),
+                request_id: AgentRequestId::new(),
+                active: true,
+            })
+            .id();
+        let held = fixture.request(None, Some("held"));
+        let other = fixture.request(None, Some("other"));
+        fixture.app.update();
+        assert_eq!(fixture.delivered(), [other]);
+        fixture
+            .app
+            .world_mut()
+            .entity_mut(gate)
+            .remove::<AgentRequestGate>();
+        fixture.app.update();
+        assert_eq!(fixture.delivered(), [held]);
+    }
+
+    #[test]
+    fn released_requests_keep_their_order_before_fresh_ingress() {
+        let mut fixture = DispatchFixture::new();
+        let anchor = vmux_api::ProcessId::new();
+        let gate = fixture
+            .app
+            .world_mut()
+            .spawn(AgentRequestGate {
+                anchor,
+                sid: None,
+                request_id: AgentRequestId::new(),
+                active: true,
+            })
+            .id();
+        let queued = fixture.request(Some(anchor), None);
+        fixture.app.update();
+        assert!(fixture.delivered().is_empty());
+        fixture.app.world_mut().entity_mut(gate).despawn();
+        let fresh = fixture.request(Some(anchor), None);
+        fixture.app.update();
+        assert_eq!(fixture.delivered(), [queued, fresh]);
+    }
+
+    #[test]
+    fn failed_prerequisite_returns_errors_instead_of_running_queued_commands() {
+        let mut fixture = DispatchFixture::new();
+        let anchor = vmux_api::ProcessId::new();
+        let gate = fixture
+            .app
+            .world_mut()
+            .spawn(AgentRequestGate {
+                anchor,
+                sid: None,
+                request_id: AgentRequestId::new(),
+                active: true,
+            })
+            .id();
+        let held = fixture.request(Some(anchor), None);
+        fixture.app.update();
+        assert!(fixture.delivered().is_empty());
+        fixture
+            .app
+            .world_mut()
+            .write_message(AgentRequestGateFailed {
+                anchor,
+                reason: "workspace failed".into(),
+            });
+        fixture
+            .app
+            .world_mut()
+            .entity_mut(gate)
+            .remove::<AgentRequestGate>();
+        fixture.app.update();
+        assert!(fixture.delivered().is_empty());
+        let mut cursor = MessageCursor::<AgentCommandResponse>::default();
+        let replies = fixture
+            .app
+            .world()
+            .resource::<Messages<AgentCommandResponse>>();
+        let reply = cursor
+            .read(replies)
+            .find(|reply| reply.request_id == held)
+            .unwrap();
+        assert!(
+            matches!(&reply.result, AgentCommandResult::Error(reason) if reason == "workspace failed")
+        );
+    }
+}

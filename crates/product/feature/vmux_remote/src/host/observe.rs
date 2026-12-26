@@ -37,15 +37,24 @@ struct PublishedAssertion {
 #[derive(SystemParam)]
 pub(super) struct LiveAccountAccess<'w, 's> {
     decision: Query<'w, 's, &'static Decision<bool>, With<Live>>,
-    roots: Query<'w, 's, Entity, (With<vmux_ecs::account::Root>, With<Active>, With<Ready>)>,
+    roots: Query<
+        'w,
+        's,
+        Entity,
+        (
+            With<vmux_contract::account::Root>,
+            With<Active>,
+            With<Ready>,
+        ),
+    >,
     accounts: Query<
         'w,
         's,
         (
             &'static ChildOf,
-            Option<&'static vmux_ecs::account::Binding>,
+            Option<&'static vmux_contract::account::Binding>,
         ),
-        With<vmux_ecs::account::Account>,
+        With<vmux_contract::account::Account>,
     >,
 }
 
@@ -61,7 +70,7 @@ impl LiveAccountAccess<'_, '_> {
         self.accounts.iter().any(|(owner, binding)| {
             owner.parent() == root
                 && binding.is_some_and(|binding| {
-                    let state = vmux_ecs::account::BindingState::from(binding);
+                    let state = vmux_contract::account::BindingState::from(binding);
                     state.linked && state.valid
                 })
         })
@@ -95,12 +104,16 @@ fn apply_credential_sync(
 
 fn sync_account_credential(
     roots: Query<
-        (Entity, Option<&vmux_ecs::account::RelayAssertion>),
-        (With<vmux_ecs::account::Root>, With<Active>, With<Ready>),
+        (Entity, Option<&vmux_contract::account::RelayAssertion>),
+        (
+            With<vmux_contract::account::Root>,
+            With<Active>,
+            With<Ready>,
+        ),
     >,
     accounts: Query<
-        (&ChildOf, Option<&vmux_ecs::account::Binding>),
-        With<vmux_ecs::account::Account>,
+        (&ChildOf, Option<&vmux_contract::account::Binding>),
+        With<vmux_contract::account::Account>,
     >,
     mut runtimes: Populated<(Entity, Option<&mut PublishedAssertion>), With<RemoteState>>,
     mut requests: MessageWriter<SyncAccountRelayCredential>,
@@ -113,7 +126,7 @@ fn sync_account_credential(
         accounts.iter().any(|(owner, binding)| {
             owner.parent() == root
                 && binding.is_some_and(|binding| {
-                    let state = vmux_ecs::account::BindingState::from(binding);
+                    let state = vmux_contract::account::BindingState::from(binding);
                     state.linked && state.valid
                 })
         })

@@ -12,7 +12,7 @@ use bevy::{
 };
 use bevy_cef::core::prelude::NativeMouseButtons;
 use bevy_cef::prelude::*;
-use vmux_ecs::overlay::{OverlayShownInline, OverlayState, WindowOverlay};
+use vmux_contract::overlay::{OverlayShownInline, OverlayState, WindowOverlay};
 use vmux_ecs::{KeyboardOwner, PointerSet};
 use vmux_flex::prelude::{ComputedNode, Node, Visibility};
 use vmux_input::{PointerButtons, PointerCapture, PointerState, PointerUpdated};

@@ -1,8 +1,8 @@
 use bevy::ecs::system::SystemParam;
 use bevy::prelude::*;
 use moonshine_save::prelude::*;
+use vmux_contract::store::WorkspaceStoredPlugin;
 use vmux_ecs::LastActivatedAt;
-use vmux_ecs::store::WorkspaceStoredPlugin;
 use vmux_flex::prelude::*;
 
 use crate::host::command::LayoutRequestSet;

@@ -8,8 +8,8 @@ use bevy::prelude::*;
 use bevy_cef::core::prelude::WebviewCommittedNavigationEvent;
 use bevy_cef::prelude::WebviewCommittedNavigationReceiver;
 use vmux_api::protocol::{AgentPayload, AgentRequest, AgentRequestId};
-use vmux_ecs::agent::{AgentRequestInput, CommandOrigin};
-use vmux_ecs::terminal::Terminal;
+use vmux_contract::agent::{AgentRequestInput, CommandOrigin};
+use vmux_contract::terminal::Terminal;
 use vmux_ecs::{
     LastActivatedAt, PageMetadata, PageOpenDeferred, PageOpenError, PageOpenHandled, PageOpenId,
     PageOpenSet, PageOpenTask,
@@ -55,7 +55,7 @@ impl Plugin for ConsumerPlugin {
     fn build(&self, app: &mut App) {
         app.add_plugins((
             TestCorePlugins,
-            vmux_ecs::agent::AgentRequestDispatchPlugin,
+            vmux_contract::agent::AgentRequestDispatchPlugin,
             vmux_feature::RegistryPlugin,
             vmux_layout::LayoutContractPlugin,
             crate::page::PagePlugin,

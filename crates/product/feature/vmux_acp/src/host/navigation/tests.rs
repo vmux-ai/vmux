@@ -247,7 +247,7 @@ fn workspace_check_runs_once_before_releasing_page_open() {
     assert!(app.world().get::<TabDirDecided>(tab).is_some());
     assert!(
         app.world()
-            .get::<vmux_ecs::space::RepositoryNeedsWorktree>(tab)
+            .get::<vmux_contract::space::RepositoryNeedsWorktree>(tab)
             .is_some()
     );
     assert!(app.world().get::<PendingWorkspaceCheck>(request).is_none());
@@ -259,7 +259,7 @@ fn opening_session_rebinds_the_ancestor_tab_workspace() {
     let mut world = World::new();
     world.spawn(AgentSettings::default());
     world.insert_resource(Time::<()>::default());
-    world.spawn(vmux_ecs::space::SpaceWorkspaces::default());
+    world.spawn(vmux_contract::space::SpaceWorkspaces::default());
     let tab = world
         .spawn((
             Tab {
@@ -299,8 +299,8 @@ fn runtime_cleanup_removes_every_transient_component() {
             AcpSessionId("acp-session".into()),
             vmux_ecs::ProcessAnchor(vmux_ecs::ProcessId::new()),
             crate::host::acp::AcpLaunchStarted,
-            vmux_ecs::session::RunState::default(),
-            vmux_ecs::session::AgentTurnMeta::default(),
+            vmux_contract::session::RunState::default(),
+            vmux_contract::session::AgentTurnMeta::default(),
             PromptQueue::default(),
             crate::host::runtime::AcpSessionConfigState::default(),
             crate::host::toast::ErrorSurfaced,
@@ -314,9 +314,9 @@ fn runtime_cleanup_removes_every_transient_component() {
                 context: String::new(),
                 sent: false,
             },
-            vmux_ecs::agent::AgentSessionRoot,
-            vmux_ecs::team::Agent { sid: "sid".into() },
-            vmux_ecs::team::Profile::registry("Codex", "codex"),
+            vmux_contract::agent::AgentSessionRoot,
+            vmux_contract::team::Agent { sid: "sid".into() },
+            vmux_contract::team::Profile::registry("Codex", "codex"),
         ))
         .id();
 
@@ -334,10 +334,14 @@ fn runtime_cleanup_removes_every_transient_component() {
             .get::<crate::host::acp::AcpLaunchStarted>(session)
             .is_none()
     );
-    assert!(world.get::<vmux_ecs::session::RunState>(session).is_none());
     assert!(
         world
-            .get::<vmux_ecs::session::AgentTurnMeta>(session)
+            .get::<vmux_contract::session::RunState>(session)
+            .is_none()
+    );
+    assert!(
+        world
+            .get::<vmux_contract::session::AgentTurnMeta>(session)
             .is_none()
     );
     assert!(world.get::<PromptQueue>(session).is_none());
@@ -359,11 +363,11 @@ fn runtime_cleanup_removes_every_transient_component() {
     );
     assert!(
         world
-            .get::<vmux_ecs::agent::AgentSessionRoot>(session)
+            .get::<vmux_contract::agent::AgentSessionRoot>(session)
             .is_none()
     );
-    assert!(world.get::<vmux_ecs::team::Agent>(session).is_none());
-    assert!(world.get::<vmux_ecs::team::Profile>(session).is_none());
+    assert!(world.get::<vmux_contract::team::Agent>(session).is_none());
+    assert!(world.get::<vmux_contract::team::Profile>(session).is_none());
 }
 
 #[test]
@@ -374,13 +378,13 @@ fn runtime_detach_preserves_queued_prompts() {
     let session = world
         .spawn((
             Session,
-            vmux_ecs::session::RunState::default(),
-            vmux_ecs::session::AgentTurnMeta::default(),
+            vmux_contract::session::RunState::default(),
+            vmux_contract::session::AgentTurnMeta::default(),
             PromptQueue::default(),
         ))
         .id();
     world
-        .run_system_once(move |mut queues: vmux_ecs::session::QueuedPrompts| {
+        .run_system_once(move |mut queues: vmux_contract::session::QueuedPrompts| {
             queues.enqueue(session, "keep me".into(), Vec::new(), false);
         })
         .unwrap();
@@ -392,15 +396,19 @@ fn runtime_detach_preserves_queued_prompts() {
     world.flush();
 
     let prompt = world
-        .run_system_once(move |queues: vmux_ecs::session::QueuedPromptReads| {
+        .run_system_once(move |queues: vmux_contract::session::QueuedPromptReads| {
             queues.visible(session)[0].1.to_string()
         })
         .unwrap();
     assert_eq!(prompt, "keep me");
-    assert!(world.get::<vmux_ecs::session::RunState>(session).is_none());
     assert!(
         world
-            .get::<vmux_ecs::session::AgentTurnMeta>(session)
+            .get::<vmux_contract::session::RunState>(session)
+            .is_none()
+    );
+    assert!(
+        world
+            .get::<vmux_contract::session::AgentTurnMeta>(session)
             .is_none()
     );
 }
@@ -604,7 +612,7 @@ fn selecting_an_agent_attaches_the_session_in_the_reused_setup_page() {
         .app
         .world_mut()
         .entity_mut(view)
-        .insert(vmux_ecs::session::surface::SetupView);
+        .insert(vmux_contract::session::surface::SetupView);
     fixture
         .app
         .world_mut()
@@ -618,13 +626,13 @@ fn selecting_an_agent_attaches_the_session_in_the_reused_setup_page() {
             Name::new("New session"),
             Cwd(PathBuf::from("/tmp")),
             AgentId("mistral-vibe".into()),
-            vmux_ecs::session::SetupPending,
+            vmux_contract::session::SetupPending,
             PromptQueue::default(),
         ))
         .id();
     fixture.app.world_mut().entity_mut(fixture.stack).insert((
         EntityTarget::<Session>::new(session),
-        vmux_ecs::session::surface::SetupTarget,
+        vmux_contract::session::surface::SetupTarget,
     ));
     let task = fixture.open();
     assert!(fixture.app.world().get::<PageOpenHandled>(task).is_some());
@@ -639,8 +647,8 @@ fn selecting_an_agent_attaches_the_session_in_the_reused_setup_page() {
         fixture
             .app
             .world()
-            .get::<vmux_ecs::session::RunState>(session),
-        Some(vmux_ecs::session::RunState::Idle)
+            .get::<vmux_contract::session::RunState>(session),
+        Some(vmux_contract::session::RunState::Idle)
     ));
     assert_eq!(fixture.view(), view);
     assert!(fixture.app.world().get::<SessionView>(view).is_some());
@@ -662,7 +670,9 @@ fn selecting_an_agent_attaches_the_session_in_the_reused_setup_page() {
         fixture
             .app
             .world_mut()
-            .run_system_once(move |queues: vmux_ecs::session::QueuedPrompts| queues.empty(session))
+            .run_system_once(
+                move |queues: vmux_contract::session::QueuedPrompts| queues.empty(session)
+            )
             .unwrap()
     );
 }
@@ -700,11 +710,11 @@ fn retry_reopens_the_same_session_and_preserves_its_resume_identity() {
         if setup == 1 {
             app.world_mut()
                 .entity_mut(view)
-                .insert(vmux_ecs::session::surface::SetupView);
+                .insert(vmux_contract::session::surface::SetupView);
         } else if setup == 2 {
             app.world_mut()
                 .entity_mut(stack)
-                .insert(vmux_ecs::session::surface::SetupTarget);
+                .insert(vmux_contract::session::surface::SetupTarget);
         }
         app.world_mut().trigger(UiEvent {
             page: view,

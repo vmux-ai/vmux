@@ -3,13 +3,13 @@ use bevy_ecs::prelude::*;
 #[cfg(feature = "app")]
 use bevy_ecs::schedule::ApplyDeferred;
 use vmux_api::session::{PlanEntryUpdate, PlanItemPriority, PlanItemStatus, PlanSummary};
-#[cfg(feature = "app")]
-use vmux_ecs::service::ServiceConnected;
-pub use vmux_ecs::session::plan::{
+pub use vmux_contract::session::plan::{
     Plan, PlanCommitted, PlanId, PlanItem, PlanItemId, PlanRevision, PlanRuntimeBinding, PlanSet,
     PlanSource, PlanSourceItemId, PlanUpdateReceived,
 };
-use vmux_ecs::store::WorkspaceStoredPlugin;
+use vmux_contract::store::WorkspaceStoredPlugin;
+#[cfg(feature = "app")]
+use vmux_ecs::service::ServiceConnected;
 use vmux_ecs::{CreatedAt, Order, UnixMillis, UpdatedAt};
 
 use crate::{Document, DocumentKind, Session};

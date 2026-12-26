@@ -46,14 +46,14 @@ impl DispatchFixture {
             super::RuntimePlugin,
         ));
         app.world_mut()
-            .write_message(vmux_ecs::session::preferences::ProfileRequested(
+            .write_message(vmux_contract::session::preferences::ProfileRequested(
                 directory.path().to_path_buf(),
             ));
         let session = app
             .world_mut()
             .spawn((
                 TestSession::bundle("mock", "queue-session", "/tmp"),
-                vmux_ecs::session::PromptQueue::default(),
+                vmux_contract::session::PromptQueue::default(),
                 state,
             ))
             .id();
@@ -109,21 +109,21 @@ fn queued_work_waits_for_preparation_and_authentication_to_finish() {
     for stage in 0..3 {
         let mut fixture = DispatchFixture::new(RunState::Idle);
         let preparation = match stage {
-            0 => vmux_ecs::session::Preparation {
-                phase: vmux_ecs::session::PreparationPhase::Preparing,
+            0 => vmux_contract::session::Preparation {
+                phase: vmux_contract::session::PreparationPhase::Preparing,
                 ..Default::default()
             },
-            1 => vmux_ecs::session::Preparation {
-                phase: vmux_ecs::session::PreparationPhase::Installing,
+            1 => vmux_contract::session::Preparation {
+                phase: vmux_contract::session::PreparationPhase::Installing,
                 detail: "Install".into(),
                 percent: None,
             },
-            _ => vmux_ecs::session::Preparation::default(),
+            _ => vmux_contract::session::Preparation::default(),
         };
         fixture.app.world_mut().entity_mut(fixture.session).insert((
             AcpSpawnQueued,
             preparation,
-            vmux_ecs::session::Authentication {
+            vmux_contract::session::Authentication {
                 active: stage == 2,
                 ..Default::default()
             },
@@ -132,8 +132,8 @@ fn queued_work_waits_for_preparation_and_authentication_to_finish() {
         fixture.app.update();
         assert!(fixture.requests().is_empty());
         fixture.app.world_mut().entity_mut(fixture.session).insert((
-            vmux_ecs::session::Preparation::default(),
-            vmux_ecs::session::Authentication::default(),
+            vmux_contract::session::Preparation::default(),
+            vmux_contract::session::Authentication::default(),
         ));
         fixture.app.update();
         assert!(
@@ -186,7 +186,7 @@ fn refused_dispatch_retains_the_prompt_until_the_session_is_rearmed() {
         .app
         .world_mut()
         .entity_mut(fixture.session)
-        .insert(vmux_ecs::session::RunError(
+        .insert(vmux_contract::session::RunError(
             "thread already has an active writer".into(),
         ));
     fixture.enqueue(fixture.session, "retained", Vec::new());
@@ -244,7 +244,7 @@ fn flushed_dispatch_keeps_attachment_order_and_other_sessions_separate() {
         .world_mut()
         .spawn((
             TestSession::bundle("mock", "other", "/tmp"),
-            vmux_ecs::session::PromptQueue::default(),
+            vmux_contract::session::PromptQueue::default(),
             RunState::Idle,
             AcpSpawnQueued,
         ))
@@ -306,7 +306,7 @@ fn queued_prompts_wait_for_stored_modes_and_use_current_agent_preferences_once()
         super::RuntimePlugin,
     ));
     app.world_mut()
-        .write_message(vmux_ecs::session::preferences::ProfileRequested(
+        .write_message(vmux_contract::session::preferences::ProfileRequested(
             directory.path().to_path_buf(),
         ));
     let mut entities = Vec::new();
@@ -340,7 +340,9 @@ fn queued_prompts_wait_for_stored_modes_and_use_current_agent_preferences_once()
             app.world_mut()
                 .run_system_once({
                     let entity = *entity;
-                    move |rows: vmux_ecs::session::QueuedPromptReads| rows.visible(entity).len()
+                    move |rows: vmux_contract::session::QueuedPromptReads| {
+                        rows.visible(entity).len()
+                    }
                 })
                 .unwrap(),
             1
@@ -389,7 +391,7 @@ fn queued_prompts_wait_for_stored_modes_and_use_current_agent_preferences_once()
             app.world_mut()
                 .run_system_once({
                     let entity = *entity;
-                    move |rows: vmux_ecs::session::QueuedPromptReads| {
+                    move |rows: vmux_contract::session::QueuedPromptReads| {
                         rows.visible(entity).is_empty()
                     }
                 })
@@ -409,7 +411,7 @@ fn queued_prompts_wait_for_stored_modes_and_use_current_agent_preferences_once()
         0
     );
     app.world_mut()
-        .write_message(vmux_ecs::session::preferences::RememberMode {
+        .write_message(vmux_contract::session::preferences::RememberMode {
             agent_id: "one".into(),
             mode_id: "ask".into(),
         });
@@ -542,7 +544,7 @@ fn ancestor_workspace_state_tracks_pending_and_bound_tab() {
     assert_eq!(state(app.world_mut()), Some(AcpWorkspaceState::Unbound));
     app.world_mut()
         .entity_mut(tab)
-        .insert(vmux_ecs::space::PendingProject("/repo".into()));
+        .insert(vmux_contract::space::PendingProject("/repo".into()));
     assert_eq!(
         state(app.world_mut()),
         Some(AcpWorkspaceState::PendingWorktree)
@@ -552,7 +554,7 @@ fn ancestor_workspace_state_tracks_pending_and_bound_tab() {
             name: "Tab 1".into(),
             startup_dir: Some("/repo".into()),
         },
-        vmux_ecs::space::RepositoryNeedsWorktree,
+        vmux_contract::space::RepositoryNeedsWorktree,
     ));
     assert_eq!(
         state(app.world_mut()),
@@ -563,7 +565,7 @@ fn ancestor_workspace_state_tracks_pending_and_bound_tab() {
         .insert(TabWorkspace {
             project_dir: "/repo".into(),
         })
-        .remove::<vmux_ecs::space::RepositoryNeedsWorktree>();
+        .remove::<vmux_contract::space::RepositoryNeedsWorktree>();
     assert_eq!(state(app.world_mut()), Some(AcpWorkspaceState::Bound));
 }
 

@@ -9,9 +9,10 @@ use bevy_cef::core::prelude::{
     BinIpcEpoch, BinIpcNavigationRevision, BinIpcSurfaceGeneration, Browsers,
 };
 use bevy_cef::prelude::HostWindow;
+use vmux_contract::ResolvedColorScheme;
+use vmux_ecs::PageMetadata;
 use vmux_ecs::page::PageReady;
 use vmux_ecs::time::Clock;
-use vmux_ecs::{PageMetadata, ResolvedColorScheme};
 use vmux_layout::presentation::Layer as PresentationLayer;
 use vmux_page::{
     LayoutOverlayRenderers, PageCatalog, PageInteractiveState, PageNavigationCommitted,

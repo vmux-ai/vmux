@@ -3,9 +3,9 @@ use bevy_ecs::prelude::*;
 #[cfg(test)]
 use vmux_api::protocol::ClientMessage;
 use vmux_api::protocol::SharedMessage;
-use vmux_ecs::agent::AgentContinuationRequest;
+use vmux_contract::agent::AgentContinuationRequest;
+use vmux_contract::session::{RunState, SessionId};
 use vmux_ecs::service::{ServiceConnected, ServiceMessageSet, ServiceRequest};
-use vmux_ecs::session::{RunState, SessionId};
 use vmux_ecs::{DomainSet, PipelinePlugin};
 
 pub(super) struct ContinuationPlugin;

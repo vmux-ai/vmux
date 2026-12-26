@@ -1,9 +1,9 @@
 use chrono::{Duration, Local, NaiveDate, TimeZone};
 use vmux_ui::i18n::{TranslationValue, translate, translate_humanized, translate_with};
 
-pub use vmux_ecs::session::state::ManagerUiState;
-pub use vmux_ecs::session::state::ManagerUiState as ManagerPresentation;
-pub use vmux_ecs::session::summary::{
+pub use vmux_contract::session::state::ManagerUiState;
+pub use vmux_contract::session::state::ManagerUiState as ManagerPresentation;
+pub use vmux_contract::session::summary::{
     SessionFilter, SessionFilterPresentation, StageGroup, StageSummary, UpdatedComparison,
     UpdatedFilter,
 };

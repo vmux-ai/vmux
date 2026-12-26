@@ -4,8 +4,8 @@ use bevy::window::{
     WindowPlugin as BevyWindowPlugin, WindowPosition, WindowResolution,
 };
 use bevy_cef::prelude::HostWindow;
+use vmux_contract::store::WorkspaceRestore;
 use vmux_ecs::WindowFullscreen;
-use vmux_ecs::store::WorkspaceRestore;
 use vmux_layout::window::{
     CloseFocusedWindowRequest, FocusedWindow, NewWindowRequest, NewWindowWorkspace, VmuxWindow,
     WindowGeometry,

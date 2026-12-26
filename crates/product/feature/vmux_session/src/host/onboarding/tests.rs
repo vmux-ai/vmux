@@ -576,10 +576,11 @@ fn existing_workspace_preserves_launcher_and_unfinished_setup_resumes_after_rest
                 .unwrap();
             app.world_mut().entity_mut(owner).insert(load_draft(&path));
         }
-        app.world_mut().spawn(vmux_ecs::store::WorkspaceRestore {
-            complete: true,
-            store_present,
-        });
+        app.world_mut()
+            .spawn(vmux_contract::store::WorkspaceRestore {
+                complete: true,
+                store_present,
+            });
         let stack = app
             .world_mut()
             .spawn((
@@ -617,7 +618,7 @@ fn first_launch_stays_on_start_until_explicit_setup_and_later_tabs_keep_the_laun
     app.add_plugins(OnboardingPlugin);
     let restore = app
         .world_mut()
-        .spawn(vmux_ecs::store::WorkspaceRestore::default())
+        .spawn(vmux_contract::store::WorkspaceRestore::default())
         .id();
     let stack = app
         .world_mut()
@@ -648,7 +649,7 @@ fn first_launch_stays_on_start_until_explicit_setup_and_later_tabs_keep_the_laun
         0
     );
     app.world_mut()
-        .get_mut::<vmux_ecs::store::WorkspaceRestore>(restore)
+        .get_mut::<vmux_contract::store::WorkspaceRestore>(restore)
         .unwrap()
         .complete = true;
     app.update();

@@ -1,5 +1,5 @@
 use bevy_ecs::prelude::*;
-pub use vmux_ecs::session::preferences::{
+pub use vmux_contract::session::preferences::{
     Choice, Described, File, FilePath, Kind, OptionId, Preference, ProfileRequested, Queued, Ready,
     RememberMode, RememberModel, RememberModels, RememberModes, RetryPreferences, Root, Selection,
     SourceUrl,

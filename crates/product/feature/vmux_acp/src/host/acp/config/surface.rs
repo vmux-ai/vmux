@@ -1,8 +1,8 @@
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
-use vmux_ecs::session::Session;
-use vmux_ecs::session::remote::{ChatModeStateChanged, ChatModelStateChanged};
-use vmux_ecs::session::surface::{SessionView, SessionViews};
+use vmux_contract::session::Session;
+use vmux_contract::session::remote::{ChatModeStateChanged, ChatModelStateChanged};
+use vmux_contract::session::surface::{SessionView, SessionViews};
 use vmux_ecs::{EntityTarget, UiPageReady};
 
 use crate::host::acp::config_projection::AcpConfigProjection;

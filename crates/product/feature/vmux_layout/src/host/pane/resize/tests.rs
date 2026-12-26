@@ -308,7 +308,7 @@ fn overlay_input_blocks_capture_and_cancels_an_existing_drag() {
         let overlay = fixture
             .app
             .world_mut()
-            .spawn((vmux_ecs::WindowOverlay, vmux_ecs::KeyboardOwner))
+            .spawn((vmux_contract::WindowOverlay, vmux_ecs::KeyboardOwner))
             .id();
         if scope != 1 {
             let window = if scope == 2 {

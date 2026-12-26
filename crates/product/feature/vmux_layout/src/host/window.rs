@@ -14,12 +14,12 @@ use bevy_cef::prelude::*;
 pub use shell::NewWindowWorkspace;
 use shell::WindowShellPlugin;
 pub(crate) use spawn::{LayoutSpawnPlugin, TabLayoutSpawnSet};
+use vmux_contract::store::WorkspaceStoredPlugin;
 use vmux_ecs::Active;
 pub use vmux_ecs::layout::window::{
     FocusedWindow, Main, MainColumn, VmuxWindow, WindowGeometry, WindowHierarchy, WindowHost,
     WindowScope,
 };
-use vmux_ecs::store::WorkspaceStoredPlugin;
 #[cfg(test)]
 use vmux_feature::manifest::FeaturePlugin;
 use vmux_flex::prelude::*;

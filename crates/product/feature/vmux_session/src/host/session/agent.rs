@@ -8,12 +8,12 @@ use vmux_api::ProcessId;
 use vmux_api::protocol::{
     AgentCommandResult, AgentPromptEnvelope, ApprovalDecision, ClientMessage, SharedMessage,
 };
-use vmux_ecs::agent::{
+use vmux_contract::agent::{
     AgentCommandResponse, AgentContinuationRequest, AgentRequestMessage, AgentRequestRoutePlugin,
     AgentRequestRouteSet, AgentSessionRoot, CommandOrigin,
 };
+pub use vmux_contract::session::surface::{PendingAgentChoice, USER_CHOICE_REQUESTED};
 use vmux_ecs::service::ServiceRequest;
-pub use vmux_ecs::session::surface::{PendingAgentChoice, USER_CHOICE_REQUESTED};
 use vmux_ecs::{Description, EntityTarget, PageOpenTarget};
 use vmux_session::{AgentId, Route, RunApproval, RunState, Session, SessionId};
 

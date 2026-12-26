@@ -3508,6 +3508,7 @@ version = "0.0.35"
 dependencies = [
  "bevy_app",
  "vmux_api",
+ "vmux_contract",
  "vmux_ecs",
  "vmux_extension",
  "vmux_feature",
@@ -3532,6 +3533,22 @@ dependencies = [
  "bevy_app",
  "bevy_ecs",
  "vmux_macro",
+]
+
+[[package]]
+name = "vmux_contract"
+version = "0.0.35"
+dependencies = [
+ "bevy_app",
+ "bevy_ecs",
+ "bevy_reflect",
+ "rkyv",
+ "serde",
+ "serde_json",
+ "uuid",
+ "vmux_api",
+ "vmux_ecs",
+ "vmux_store",
 ]
 
 [[package]]
@@ -3568,6 +3585,7 @@ dependencies = [
  "serde",
  "serde_json",
  "vmux_api",
+ "vmux_contract",
  "vmux_ecs",
  "vmux_feature",
 ]
@@ -3658,6 +3676,7 @@ dependencies = [
  "serde",
  "serde_json",
  "vmux_api",
+ "vmux_contract",
  "vmux_ecs",
  "vmux_feature",
  "vmux_project",

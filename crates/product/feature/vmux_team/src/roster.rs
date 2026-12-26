@@ -3,7 +3,7 @@ use bevy_ecs::prelude::*;
 use bevy_ecs::prelude::{Commands, Component};
 use vmux_api::page::UiStateEmit;
 use vmux_api::team::TeamUiState;
-pub use vmux_ecs::team::{Members, RepublishTeam};
+pub use vmux_contract::team::{Members, RepublishTeam};
 
 pub struct RosterPlugin;
 

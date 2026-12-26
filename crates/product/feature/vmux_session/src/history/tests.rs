@@ -10,7 +10,7 @@ use bevy_app::TaskPoolPlugin;
 use bevy_asset::AssetPlugin;
 use moonshine_save::prelude::Save;
 use moonshine_save::prelude::{LoadWorld, SaveWorld, TriggerLoad, TriggerSave};
-use vmux_ecs::store::WorkspaceStoredPlugin;
+use vmux_contract::store::WorkspaceStoredPlugin;
 
 struct Fixture {
     app: App,
@@ -160,7 +160,7 @@ impl Fixture {
             .world()
             .resource::<bevy_ecs::reflect::AppTypeRegistry>()
             .read();
-        let filter = vmux_ecs::store::WorkspaceStored::filter(&registry)
+        let filter = vmux_contract::store::WorkspaceStored::filter(&registry)
             .allow::<Save>()
             .allow::<ChildOf>()
             .allow::<Children>()

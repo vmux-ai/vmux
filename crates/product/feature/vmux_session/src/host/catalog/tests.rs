@@ -35,7 +35,7 @@ fn selecting_another_session_requests_the_full_open_lifecycle_in_the_current_sta
     let mut app = App::new();
     app.add_plugins((
         TestCorePlugins,
-        vmux_ecs::agent::AgentRequestDispatchPlugin,
+        vmux_contract::agent::AgentRequestDispatchPlugin,
         vmux_feature::RegistryPlugin,
         crate::SessionHostPlugin,
         CatalogPlugin,
@@ -307,7 +307,7 @@ fn page_ready_limits_full_catalog_to_manager_views() {
     app.add_plugins((
         vmux_ecs::time::TimePlugin,
         vmux_ecs::UiIpcPlugin,
-        vmux_ecs::agent::AgentRequestDispatchPlugin,
+        vmux_contract::agent::AgentRequestDispatchPlugin,
         vmux_feature::RegistryPlugin,
         vmux_ecs::OperationPlugin,
         crate::SessionHostPlugin,
@@ -345,7 +345,7 @@ fn transitioning_manager_route_gains_ownership_before_activation() {
     app.add_plugins((
         vmux_ecs::time::TimePlugin,
         vmux_ecs::UiIpcPlugin,
-        vmux_ecs::agent::AgentRequestDispatchPlugin,
+        vmux_contract::agent::AgentRequestDispatchPlugin,
         vmux_feature::RegistryPlugin,
         vmux_ecs::OperationPlugin,
         crate::SessionHostPlugin,
@@ -404,7 +404,7 @@ fn leaving_manager_drops_global_authority_before_the_new_page_paints() {
     app.add_plugins((
         vmux_ecs::time::TimePlugin,
         vmux_ecs::UiIpcPlugin,
-        vmux_ecs::agent::AgentRequestDispatchPlugin,
+        vmux_contract::agent::AgentRequestDispatchPlugin,
         vmux_feature::RegistryPlugin,
         vmux_ecs::OperationPlugin,
         crate::SessionHostPlugin,
@@ -449,7 +449,7 @@ fn hidden_prewarm_manager_route_stays_unclaimed() {
     app.add_plugins((
         vmux_ecs::time::TimePlugin,
         vmux_ecs::UiIpcPlugin,
-        vmux_ecs::agent::AgentRequestDispatchPlugin,
+        vmux_contract::agent::AgentRequestDispatchPlugin,
         vmux_feature::RegistryPlugin,
         vmux_ecs::OperationPlugin,
         crate::SessionHostPlugin,

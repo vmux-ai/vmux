@@ -3,16 +3,16 @@ use std::collections::{HashMap, HashSet};
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
 use bevy_ecs::system::SystemParam;
-use vmux_ecs::channel::ChannelSender;
-use vmux_ecs::page::{Activity, PageReady};
-use vmux_ecs::session::provider::{
+use vmux_contract::session::provider::{
     Capability as CatalogCapability, Entries as ProviderEntries, Source as CatalogSource,
 };
-use vmux_ecs::session::surface::{SessionManagerView, SessionView, SessionViews};
-use vmux_ecs::session::{
+use vmux_contract::session::surface::{SessionManagerView, SessionView, SessionViews};
+use vmux_contract::session::{
     AgentFamily, AgentId, ProviderKind, ProviderSessionId, ProviderSessionKey, RunState, Session,
     SourceUpdatedAt,
 };
+use vmux_ecs::channel::ChannelSender;
+use vmux_ecs::page::{Activity, PageReady};
 use vmux_ecs::watch::{FileWatchBatch, FileWatchEventKind};
 use vmux_ecs::{EntityTarget, JobWake};
 
@@ -330,7 +330,7 @@ fn watch(
     source_entries: Query<(Entity, &SourceKind), With<CatalogSource>>,
     mut entries: Query<
         (&ProviderSessionId, &AgentId, &mut SourceUpdatedAt),
-        With<vmux_ecs::session::provider::Entry>,
+        With<vmux_contract::session::provider::Entry>,
     >,
     mut catalogs: Single<&mut CatalogControl>,
     mut conversations: MessageWriter<ProviderConversationChanged>,

@@ -1,7 +1,7 @@
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
 use vmux_artifact::store::Receipt;
-use vmux_ecs::session::provider::Read as CatalogRead;
+use vmux_contract::session::provider::Read as CatalogRead;
 use vmux_ecs::{Operation, OperationState, OperationTarget};
 use vmux_job::{
     BlockingSubmit, BlockingTaskFailed, BlockingTaskPlugin, BlockingTaskRunning, JobSet, Lane,

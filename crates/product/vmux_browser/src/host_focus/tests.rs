@@ -1,6 +1,6 @@
 use super::*;
 use vmux_command::CommandBarPanelActive;
-use vmux_ecs::bookmark::{BookmarkContextMenuActive, BookmarkTextInputActive};
+use vmux_contract::bookmark::{BookmarkContextMenuActive, BookmarkTextInputActive};
 use vmux_layout::active_pane::ActiveStack;
 use vmux_layout::cef::LayoutCef;
 
@@ -378,7 +378,7 @@ fn an_overlay_the_layout_page_draws_leaves_the_caret_with_the_layout_view() {
         Node::default(),
         Visibility::Hidden,
         WebviewWindowed,
-        vmux_ecs::overlay::OverlayShownInline,
+        vmux_contract::overlay::OverlayShownInline,
     ));
     FocusFixture::set_focus(&mut app, stack);
     app.update();

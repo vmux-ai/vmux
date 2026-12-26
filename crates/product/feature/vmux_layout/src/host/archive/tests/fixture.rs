@@ -1,7 +1,8 @@
 use bevy::prelude::*;
 use bevy::window::PrimaryWindow;
+use vmux_contract::{ArchivedPage, PageArchiveRequest};
 use vmux_ecs::LastActivatedAt;
-use vmux_ecs::{ArchivedPage, PageArchiveRequest, PageMetadata, PageOpenRequest};
+use vmux_ecs::{PageMetadata, PageOpenRequest};
 
 use super::super::ArchivePlugin;
 use super::super::reopen::ReopenClosedPage;

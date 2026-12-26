@@ -8,13 +8,13 @@ use vmux_api::protocol::{
     AgentCommandResult, AgentPayload, AgentRequest, AgentRequestId, ProcessId,
 };
 use vmux_api::terminal::CursorStyle;
-use vmux_ecs::AgentPaneDirection;
-use vmux_ecs::agent::{
+use vmux_contract::agent::{
     AgentCommandResponse, AgentReply, AgentRequestBlocked, AgentRequestInput, CommandOrigin,
 };
+use vmux_contract::space::WorkspaceCwd;
+use vmux_ecs::AgentPaneDirection;
 use vmux_ecs::layout::pane::{Pane, PaneSplit, PlaceStackRequest, SpawnCounter};
 use vmux_ecs::profile::ProjectsDirectory;
-use vmux_ecs::space::WorkspaceCwd;
 
 use super::super::dispatch::{AllocateRun, PreparedRun};
 use super::super::targeting::{RunTerminalCandidate, RunTerminals};
@@ -129,7 +129,7 @@ fn agent_run_is_handled_by_the_terminal_feature() {
         .add_message::<TerminalStackSpawnRequest>()
         .add_message::<TerminalReinputRequest>()
         .add_plugins((
-            vmux_ecs::agent::AgentRequestDispatchPlugin,
+            vmux_contract::agent::AgentRequestDispatchPlugin,
             crate::host::plugin::attach::test_placement::TestPlacementPlugin,
             AgentRunPlugin,
         ));
@@ -197,7 +197,7 @@ fn agent_run_resolves_layout_target_without_anchor() {
         .add_message::<TerminalStackSpawnRequest>()
         .add_message::<TerminalReinputRequest>()
         .add_plugins((
-            vmux_ecs::agent::AgentRequestDispatchPlugin,
+            vmux_contract::agent::AgentRequestDispatchPlugin,
             crate::host::plugin::attach::test_placement::TestPlacementPlugin,
             AgentRunPlugin,
         ));

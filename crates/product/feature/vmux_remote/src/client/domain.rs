@@ -15,8 +15,8 @@ impl Plugin for RemoteClientDomainPlugin {
     fn build(&self, app: &mut BevyApp) {
         app.add_message::<vmux_ecs::launcher::Roster>()
             .add_message::<vmux_ecs::launcher::RepublishLauncher>()
-            .add_message::<vmux_ecs::team::Members>()
-            .add_message::<vmux_ecs::team::RepublishTeam>()
+            .add_message::<vmux_contract::team::Members>()
+            .add_message::<vmux_contract::team::RepublishTeam>()
             .add_plugins((
                 vmux_ecs::time::TimePlugin,
                 vmux_ecs::PrimitivesPlugin,

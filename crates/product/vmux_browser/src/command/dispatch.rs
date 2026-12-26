@@ -7,8 +7,8 @@ use bevy::prelude::*;
 use bevy_cef::prelude::*;
 use vmux_api::VmuxRoute;
 use vmux_api::deep_link::DeepLinkIntent;
+use vmux_contract::terminal::Terminal;
 use vmux_ecs::event::DeepLinkReceived;
-use vmux_ecs::terminal::Terminal;
 use vmux_ecs::{
     Active, DomainSet, PageOpenRequest, PageOpenTarget, PipelinePlugin,
     page::{
@@ -58,7 +58,7 @@ impl Plugin for CommandDispatchPlugin {
 #[derive(SystemParam)]
 struct BrowserRequestTarget<'w, 's> {
     focus: FocusedStack<'w, 's>,
-    users: Query<'w, 's, (), With<vmux_ecs::team::User>>,
+    users: Query<'w, 's, (), With<vmux_contract::team::User>>,
     focused_space: vmux_layout::space::FocusedSpace<'w, 's>,
     hierarchy: WindowHierarchy<'w, 's>,
     scope: WindowScope<'w, 's>,

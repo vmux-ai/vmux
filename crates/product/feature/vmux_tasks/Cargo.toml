@@ -15,7 +15,9 @@ ui = ["dep:dioxus", "dep:vmux_ui"]
 host = [
     "ui",
     "vmux_ecs/host",
+    "vmux_contract/host",
     "vmux_ecs/product",
+    "vmux_contract/product",
     "vmux_feature/command",
     "vmux_feature/page-binding",
     "dep:bevy_app",
@@ -32,6 +34,7 @@ dioxus = { workspace = true, optional = true }
 rkyv.workspace = true
 serde.workspace = true
 vmux_api = { version = "=0.0.35", path = "../../../sdk/vmux_api", features = ["product"] }
+vmux_contract = { version = "=0.0.35", path = "../../vmux_contract", default-features = false, features = ["contracts"] }
 vmux_ecs = { version = "=0.0.35", path = "../../../sdk/vmux_ecs", default-features = false, features = ["contracts"] }
 vmux_feature = { version = "=0.0.35", path = "../../../sdk/vmux_feature", default-features = false, features = ["ecs", "manifest"] }
 vmux_page = { version = "=0.0.35", path = "../../../sdk/vmux_page", optional = true }

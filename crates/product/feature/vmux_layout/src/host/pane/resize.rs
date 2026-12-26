@@ -7,7 +7,7 @@ use bevy_cef::prelude::HostWindow;
 use command::CommandResizePlugin;
 use moonshine_save::prelude::*;
 use pointer::PointerResizePlugin;
-use vmux_ecs::store::WorkspaceStoredPlugin;
+use vmux_contract::store::WorkspaceStoredPlugin;
 use vmux_flex::prelude::*;
 
 use super::{Pane, PaneSplit, PaneSplitDirection, ResizeRequest};
@@ -127,9 +127,9 @@ fn publish_masks(
             Option<&Node>,
             Option<&Visibility>,
             Has<vmux_ecs::KeyboardOwner>,
-            Has<vmux_ecs::OverlayShownInline>,
+            Has<vmux_contract::OverlayShownInline>,
         ),
-        With<vmux_ecs::WindowOverlay>,
+        With<vmux_contract::WindowOverlay>,
     >,
     splits: Query<(Entity, &PaneSplit, &Children), With<Pane>>,
     layouts: Query<&ComputedNode>,
@@ -140,7 +140,7 @@ fn publish_masks(
             .iter()
             .any(|(owner, node, visibility, keyboard, inline)| {
                 !owner.is_some_and(|owner| owner.0 != window)
-                    && vmux_ecs::OverlayState::resolve(
+                    && vmux_contract::OverlayState::resolve(
                         node.map_or(Display::Flex, |node| node.display),
                         visibility.copied().unwrap_or_default(),
                         keyboard,

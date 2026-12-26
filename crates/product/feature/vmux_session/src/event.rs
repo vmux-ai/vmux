@@ -1,4 +1,4 @@
-pub use vmux_ecs::session::event::*;
+pub use vmux_contract::session::event::*;
 
 #[cfg(test)]
 mod tests {

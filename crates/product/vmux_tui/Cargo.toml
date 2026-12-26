@@ -29,6 +29,7 @@ runtime = [
     "dep:vmux_api",
     "dep:vmux_command",
     "dep:vmux_ecs",
+    "dep:vmux_contract",
     "dep:vmux_feature",
     "dep:vmux_flex",
     "dep:vmux_git",
@@ -72,6 +73,7 @@ uuid = { workspace = true, optional = true }
 vmux_acp = { version = "=0.0.35", path = "../feature/vmux_acp", default-features = false, features = ["service"], optional = true }
 vmux_api = { version = "=0.0.35", path = "../../sdk/vmux_api", optional = true, features = ["product"] }
 vmux_command = { version = "=0.0.35", path = "../feature/vmux_command", optional = true }
+vmux_contract = { version = "=0.0.35", path = "../vmux_contract", features = ["host", "product"], optional = true }
 vmux_ecs = { version = "=0.0.35", path = "../../sdk/vmux_ecs", features = ["cli", "host", "product"], optional = true }
 vmux_feature = { version = "=0.0.35", path = "../../sdk/vmux_feature", default-features = false, features = ["ecs", "command"], optional = true }
 vmux_flex = { version = "=0.0.35", path = "../../sdk/vmux_flex", features = ["window"], optional = true }

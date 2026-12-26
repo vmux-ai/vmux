@@ -3,11 +3,11 @@ use std::path::PathBuf;
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
 use vmux_api::protocol::{AgentCommandResult, AgentRequestId, ClientMessage, ServiceMessage};
+use vmux_contract::agent::AgentRequestGate;
+use vmux_contract::session::Session;
 use vmux_ecs::Cwd;
-use vmux_ecs::agent::AgentRequestGate;
 use vmux_ecs::layout::tab::Tab;
 use vmux_ecs::service::{ServiceConnected, ServiceInbound, ServiceRequest};
-use vmux_ecs::session::Session;
 use vmux_worktree::{CheckoutTargetRevision, PreparedCheckout, ReleaseCheckout, RetainCheckout};
 
 use super::super::workspace::AgentWorkspaceState;

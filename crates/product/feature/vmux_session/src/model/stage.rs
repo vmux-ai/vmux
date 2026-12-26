@@ -3,7 +3,7 @@ use std::collections::{HashMap, HashSet};
 use bevy_app::{App, Plugin, Update};
 use bevy_ecs::prelude::*;
 use serde::Deserialize;
-use vmux_ecs::store::WorkspaceStoredPlugin;
+use vmux_contract::store::WorkspaceStoredPlugin;
 use vmux_ecs::{
     ExternalIdentityIndex, ExternalIdentityIndexPlugin, ExternalIdentityIndexSet, Order,
 };

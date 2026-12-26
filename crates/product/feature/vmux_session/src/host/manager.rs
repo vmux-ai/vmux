@@ -133,7 +133,7 @@ fn attach(
     if let Some(current) = current {
         view.insert((
             EntityTarget::<vmux_ecs::profile::ActiveProfile>::new(current.entity),
-            vmux_ecs::ProfileId(current.profile.0.id().to_string()),
+            vmux_contract::ProfileId(current.profile.0.id().to_string()),
         ));
     }
     for filter in filters {

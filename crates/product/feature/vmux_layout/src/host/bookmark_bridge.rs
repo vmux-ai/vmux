@@ -1,6 +1,6 @@
 use bevy::prelude::*;
+use vmux_contract::bookmark::{BookmarkToggleActiveRequest, PinUrlRequest, ToggleForUrlRequest};
 use vmux_ecs::PageMetadata;
-use vmux_ecs::bookmark::{BookmarkToggleActiveRequest, PinUrlRequest, ToggleForUrlRequest};
 #[cfg(test)]
 use vmux_feature::manifest::FeaturePlugin;
 

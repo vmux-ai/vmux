@@ -1,8 +1,8 @@
 use bevy_ecs::prelude::*;
 use bevy_ecs::system::SystemParam;
 use std::collections::HashSet;
+use vmux_contract::team::Profile;
 use vmux_ecs::CreatedAt;
-use vmux_ecs::team::Profile;
 use vmux_ecs::time::{Clock, Deadline};
 use vmux_session::{
     AgentConversationTitle, AgentId, AgentTurnMeta, ConversationEvent, EventIdentity,

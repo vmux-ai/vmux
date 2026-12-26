@@ -176,6 +176,7 @@ fn collect_sibling_product_crates(dir: &Path) -> BTreeSet<String> {
     let mut crates = BTreeSet::new();
     visit_product_manifests(dir, &mut crates);
     crates.remove("vmux_browser");
+    crates.remove("vmux_contract");
     crates
 }
 

@@ -339,7 +339,7 @@ mod tests {
     use crate::client::session::{LeaveSession, MobileRoute, OpenSession};
     use bevy_window::AppLifecycle;
     use vmux_api::session::{RemoteSession, RemoteStatus, SessionId};
-    use vmux_ecs::session::remote::{
+    use vmux_contract::session::remote::{
         Agents, Attach, Attachments, Browsed, ChatRuntime, Conversation, LiveTurn, Log, Models,
         PublishComposerEffect, RemoveAttachment, Reported, RepublishChatUiState, Submitted,
     };

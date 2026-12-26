@@ -101,7 +101,7 @@ fn workspace_store_persists_and_restores_active_space_across_tui_sessions() {
     }
     let save_path = first
         .world_mut()
-        .query_filtered::<&vmux_ecs::store::StorePath, With<vmux_ecs::store::AutoSave<vmux_ecs::store::WorkspaceStore>>>()
+        .query_filtered::<&vmux_ecs::store::StorePath, With<vmux_ecs::store::AutoSave<vmux_contract::store::WorkspaceStore>>>()
         .iter(first.world())
         .next()
         .expect("WorkspaceStore must be registered")
@@ -109,7 +109,7 @@ fn workspace_store_persists_and_restores_active_space_across_tui_sessions() {
         .clone();
     first
         .world_mut()
-        .write_message(vmux_ecs::store::WorkspaceSaveRequest {
+        .write_message(vmux_contract::store::WorkspaceSaveRequest {
             path: save_path.clone(),
         });
     first.update();
@@ -678,7 +678,7 @@ fn settings_spaces_seed_without_duplicating_bootstrap_space_and_survive_restore(
     }
     let save_path = first
         .world_mut()
-        .query_filtered::<&vmux_ecs::store::StorePath, With<vmux_ecs::store::AutoSave<vmux_ecs::store::WorkspaceStore>>>()
+        .query_filtered::<&vmux_ecs::store::StorePath, With<vmux_ecs::store::AutoSave<vmux_contract::store::WorkspaceStore>>>()
         .iter(first.world())
         .next()
         .expect("WorkspaceStore must be registered")
@@ -686,7 +686,7 @@ fn settings_spaces_seed_without_duplicating_bootstrap_space_and_survive_restore(
         .clone();
     first
         .world_mut()
-        .write_message(vmux_ecs::store::WorkspaceSaveRequest {
+        .write_message(vmux_contract::store::WorkspaceSaveRequest {
             path: save_path.clone(),
         });
     first.update();

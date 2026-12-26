@@ -7,18 +7,19 @@ use bevy_ecs::system::SystemParam;
 use vmux_api::avatar::AvatarSpec;
 use vmux_api::protocol::{AgentCommandResult, AgentListTeam};
 use vmux_api::space::SpacesUiState;
-use vmux_ecs::agent::{
+use vmux_contract::agent::{
     AgentCommandResponse, AgentRequestMessage, AgentRequestRoutePlugin, AgentRequestRouteSet,
 };
+use vmux_contract::session::{RunState, Session};
+use vmux_contract::team::TeamProjection as LayoutTeamProjection;
+use vmux_contract::team::{Agent, Profile, User};
+use vmux_contract::{ProfileId, ProfileLabel};
 use vmux_ecs::event::team::{ProfileRow, TeamMemberRow, TeamUiState};
 use vmux_ecs::layout::space::{CurrentSpace, Space, SpaceHierarchy, SpaceProfile};
 use vmux_ecs::layout::surface::LayoutCef;
 use vmux_ecs::layout::window::WindowHierarchy;
 use vmux_ecs::notify::AgentDoneUnseen;
-use vmux_ecs::profile::{ActiveProfile, ProfileId, ProfileLabel};
-use vmux_ecs::session::{RunState, Session};
-use vmux_ecs::team::TeamProjection as LayoutTeamProjection;
-use vmux_ecs::team::{Agent, Profile, User};
+use vmux_ecs::profile::ActiveProfile;
 use vmux_ecs::{
     Active, DomainSet, EntityTarget, PageMetadata, PipelinePlugin, UiPageReady, UiState,
     UiStatePlugin, UiStateWrite,
@@ -389,27 +390,27 @@ mod tests {
     fn space_profile_labels_follow_restored_and_refreshed_canonical_names() {
         let mut app = App::new();
         app.add_plugins((
-            vmux_ecs::agent::AgentRequestDispatchPlugin,
+            vmux_contract::agent::AgentRequestDispatchPlugin,
             ProjectionPlugin,
         ));
         let root = app
             .world_mut()
-            .spawn((vmux_ecs::account::Root, Active, vmux_ecs::Ready))
+            .spawn((vmux_contract::account::Root, Active, vmux_ecs::Ready))
             .id();
         let account = app
             .world_mut()
-            .spawn((vmux_ecs::account::Account, ChildOf(root)))
+            .spawn((vmux_contract::account::Account, ChildOf(root)))
             .id();
         app.world_mut()
             .spawn(ActiveProfile(StoredProfile::named("personal")));
         let canonical = app
             .world_mut()
             .spawn((
-                vmux_ecs::account::Profile,
+                vmux_contract::account::Profile,
                 vmux_ecs::Uuid(Uuid::new_v4().to_string()),
                 ProfileId("personal".into()),
                 Name::new("Restored"),
-                vmux_ecs::account::Owner(account),
+                vmux_contract::account::Owner(account),
             ))
             .id();
         let space = app
@@ -451,7 +452,7 @@ mod tests {
     fn team_view_owns_active_profile_and_agent_presentation() {
         let mut app = App::new();
         app.add_plugins((
-            vmux_ecs::agent::AgentRequestDispatchPlugin,
+            vmux_contract::agent::AgentRequestDispatchPlugin,
             ProjectionPlugin,
         ));
         let space = app.world_mut().spawn((Space, Active, CurrentSpace)).id();

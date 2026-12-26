@@ -129,7 +129,7 @@ fn font_size(
 struct TerminalThemeSources<'w, 's> {
     settings: Query<'w, 's, &'static TerminalSettings>,
     schemes: Option<Single<'w, 's, &'static TerminalColorSchemes>>,
-    appearance: Option<Single<'w, 's, &'static vmux_ecs::ResolvedColorScheme>>,
+    appearance: Option<Single<'w, 's, &'static vmux_contract::ResolvedColorScheme>>,
 }
 
 impl TerminalThemeSources<'_, '_> {
@@ -155,7 +155,7 @@ impl TerminalThemeSources<'_, '_> {
         let dark = self
             .appearance
             .as_deref()
-            .map(|scheme| matches!(scheme.0, vmux_ecs::ResolvedScheme::Dark))
+            .map(|scheme| matches!(scheme.0, vmux_contract::ResolvedScheme::Dark))
             .unwrap_or(true);
         let colors = Self::resolve_scheme(schemes, "github-dark", &settings.custom_themes)?;
         let counterpart = match dark {

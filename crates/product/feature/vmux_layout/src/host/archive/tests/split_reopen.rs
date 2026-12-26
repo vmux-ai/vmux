@@ -1,6 +1,7 @@
 use bevy::prelude::*;
+use vmux_contract::{ArchivedPage, ArchivedPagePosition, PaneStep, SplitAxis};
 use vmux_ecs::LastActivatedAt;
-use vmux_ecs::{ArchivedPage, ArchivedPagePosition, PageMetadata, PaneStep, SplitAxis, UnixMillis};
+use vmux_ecs::{PageMetadata, UnixMillis};
 
 use super::fixture::Fixture;
 use crate::pane::{Pane, PaneBundle, PaneId, PaneSplit, PaneSplitDirection};

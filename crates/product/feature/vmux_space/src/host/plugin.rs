@@ -1,6 +1,7 @@
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
 use bevy_ecs::system::Command;
+use vmux_contract::store::WorkspaceRestore;
 use vmux_ecs::LastActivatedAt;
 use vmux_ecs::UiIpcEventPlugin;
 use vmux_ecs::event::ProjectNavigation;
@@ -12,7 +13,6 @@ use vmux_ecs::layout::{LayoutContractPlugin, LayoutRestoreRequest};
 use vmux_ecs::page::HostedUiPlugin;
 use vmux_ecs::page::{PageManifest, SpacesPageSpawnRequest, StartupPage};
 use vmux_ecs::profile::ActiveProfileQuery;
-use vmux_ecs::store::WorkspaceRestore;
 use vmux_ecs::{
     Active, DomainSet, EffectiveStartupUrl, LayoutSet, LayoutStartupSet, Order, OrderPlugin,
     PageOpenRequest, PageOpenTarget, PipelinePlugin, RenamePlugin, UiStatePlugin,
@@ -178,14 +178,14 @@ impl Command for InitSpaceState {
             world.spawn((Name::new("Global startup URL"), GlobalStartupUrl::default()));
         }
         if world
-            .query::<&vmux_ecs::space::SpaceWorkspaces>()
+            .query::<&vmux_contract::space::SpaceWorkspaces>()
             .iter(world)
             .next()
             .is_none()
         {
             world.spawn((
                 Name::new("Space workspaces"),
-                vmux_ecs::space::SpaceWorkspaces::default(),
+                vmux_contract::space::SpaceWorkspaces::default(),
             ));
         }
     }
@@ -193,7 +193,7 @@ impl Command for InitSpaceState {
 
 fn sync_workspaces(
     config: Query<Ref<SpaceConfig>>,
-    mut workspaces_q: Query<&mut vmux_ecs::space::SpaceWorkspaces>,
+    mut workspaces_q: Query<&mut vmux_contract::space::SpaceWorkspaces>,
 ) {
     let Some(config) = config.iter().next() else {
         return;

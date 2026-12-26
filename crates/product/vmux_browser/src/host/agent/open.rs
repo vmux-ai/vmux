@@ -4,11 +4,11 @@ use bevy_cef::prelude::HostWindow;
 use vmux_api::browser::{AgentOpenBrowser, OpenExternalBrowserRequest, Url};
 use vmux_api::open_target::PaneDirection;
 use vmux_api::protocol::AgentCommandResult;
-use vmux_ecs::LastActivatedAt;
-use vmux_ecs::agent::{
+use vmux_contract::agent::{
     AgentCommandResponse, AgentRequestMessage, AgentRequestRoutePlugin, AgentRequestRouteSet,
     CommandOrigin,
 };
+use vmux_ecs::LastActivatedAt;
 use vmux_ecs::browser::{BrowserAuthTarget, BrowserOpenRequest, BrowserSource};
 use vmux_ecs::{PageOpenRequest, PageOpenTarget, UiEvent, UiIpcEventPlugin};
 use vmux_flex::prelude::ComputedNode;
@@ -34,7 +34,7 @@ impl Plugin for BrowserOpenPlugin {
         .add_systems(
             Update,
             (open, from_page)
-                .in_set(vmux_ecs::agent::AgentRequestApplySet)
+                .in_set(vmux_contract::agent::AgentRequestApplySet)
                 .after(AgentRequestRouteSet),
         );
     }

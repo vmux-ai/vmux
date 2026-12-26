@@ -1,4 +1,4 @@
-pub use vmux_ecs::session::{Route, SessionManagerRoute};
+pub use vmux_contract::session::{Route, SessionManagerRoute};
 
 #[cfg(test)]
 mod tests {

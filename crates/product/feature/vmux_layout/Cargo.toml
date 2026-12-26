@@ -10,9 +10,9 @@ keywords = ["layout", "panes", "workspace", "bevy", "vmux"]
 categories = ["gui"]
 [features]
 default = []
-contracts = ["dep:percent-encoding", "dep:rkyv", "dep:serde_json", "dep:vmux_api", "dep:vmux_project", "vmux_ecs/product"]
-geometry = ["vmux_ecs/flex", "dep:vmux_flex", "dep:bevy_transform"]
-store = ["vmux_ecs/store", "dep:moonshine-save"]
+contracts = ["dep:percent-encoding", "dep:rkyv", "dep:serde_json", "dep:vmux_api", "dep:vmux_project", "vmux_contract/product", "vmux_ecs/product"]
+geometry = ["vmux_contract/flex", "vmux_ecs/flex", "dep:vmux_flex", "dep:bevy_transform"]
+store = ["vmux_contract/store", "vmux_ecs/store", "dep:moonshine-save"]
 settings = ["contracts"]
 ui = [
     "contracts",
@@ -31,6 +31,7 @@ host = [
     "store",
     "settings",
     "vmux_ecs/host",
+    "vmux_contract/host",
     "dep:bevy",
     "dep:bevy_asset",
     "dep:bevy_cef",
@@ -65,6 +66,7 @@ serde.workspace = true
 serde_json = { workspace = true, optional = true }
 uuid = { workspace = true, optional = true }
 vmux_api = { version = "=0.0.35", path = "../../../sdk/vmux_api", optional = true, features = ["product"] }
+vmux_contract = { version = "=0.0.35", path = "../../vmux_contract" }
 vmux_ecs = { version = "=0.0.35", path = "../../../sdk/vmux_ecs" }
 vmux_flex = { version = "=0.0.35", path = "../../../sdk/vmux_flex", optional = true }
 vmux_git = { version = "=0.0.35", path = "../../../sdk/vmux_git", optional = true }

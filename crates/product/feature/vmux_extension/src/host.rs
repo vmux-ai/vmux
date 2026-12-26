@@ -9,7 +9,7 @@ use bevy::prelude::*;
 pub(crate) use load::{
     CatalogPermissionsMigration, PreparedExtensions, PreparedRuntimeLoader, PreparedRuntimeSnapshot,
 };
-use vmux_ecs::agent::{
+use vmux_contract::agent::{
     AgentCommandResponse, AgentRequestMessage, AgentRequestRoutePlugin, AgentRequestRouteSet,
 };
 use vmux_ecs::store::{AutoSave, AutoSavePolicy, StorePath};

@@ -2,16 +2,17 @@ use std::path::PathBuf;
 
 use bevy::prelude::*;
 use vmux_api::protocol::ProcessId;
+use vmux_contract::space::{BOOTSTRAP_SPACE_ID, SpaceWorkspaces, WorkspaceCwd};
+use vmux_contract::store::PageRestore;
 use vmux_ecs::StackCommandSet;
 use vmux_ecs::layout::TerminalLayoutSpawnRequest;
 use vmux_ecs::layout::space::{FocusedSpace, SpaceHierarchy};
 use vmux_ecs::layout::stack::Stack;
 use vmux_ecs::layout::tab::TabHierarchy;
 use vmux_ecs::service::ServicePersistent;
-use vmux_ecs::space::{BOOTSTRAP_SPACE_ID, SpaceWorkspaceRead, WorkspaceCwd};
-use vmux_ecs::store::PageRestore;
 use vmux_ecs::{
-    KeyboardOwner, PageMetadata, PageOpenError, PageOpenHandled, PageOpenSet, PageOpenTask,
+    GlobalStartupDir, KeyboardOwner, PageMetadata, PageOpenError, PageOpenHandled, PageOpenSet,
+    PageOpenTask,
 };
 use vmux_flex::Visibility;
 
@@ -43,7 +44,8 @@ impl Plugin for TerminalOpeningPlugin {
 fn spawn_layout_requested_content(
     mut reader: PopulatedMessageReader<TerminalLayoutSpawnRequest>,
     settings: Query<&TerminalSettings>,
-    spaces: SpaceWorkspaceRead,
+    space_workspaces: Query<&SpaceWorkspaces>,
+    global_startup_dir: Query<&GlobalStartupDir>,
     active_space: FocusedSpace,
     space_hierarchy: SpaceHierarchy,
     tabs: TabHierarchy,
@@ -58,7 +60,12 @@ fn spawn_layout_requested_content(
             .or_else(|| active_space.id().map(str::to_string))
             .unwrap_or_else(|| BOOTSTRAP_SPACE_ID.to_string());
         let tab_dir = tabs.startup_dir(request.stack);
-        let Ok(cwd) = spaces.workspace_dir(&space_id, tab_dir.as_deref()) else {
+        let Ok(cwd) = WorkspaceCwd::workspace_dir(
+            space_workspaces.iter().next(),
+            global_startup_dir.iter().next(),
+            &space_id,
+            tab_dir.as_deref(),
+        ) else {
             continue;
         };
         let terminal = commands
@@ -81,7 +88,8 @@ struct PageOpenDirectory<'w, 's> {
     pid_indexes: Query<'w, 's, &'static pid::PidToEntity>,
     tabs: TabHierarchy<'w, 's>,
     settings: Query<'w, 's, &'static TerminalSettings>,
-    spaces: SpaceWorkspaceRead<'w, 's>,
+    space_workspaces: Query<'w, 's, &'static SpaceWorkspaces>,
+    global_startup_dir: Query<'w, 's, &'static GlobalStartupDir>,
     active_space: FocusedSpace<'w, 's>,
     space_hierarchy: SpaceHierarchy<'w, 's>,
 }
@@ -151,9 +159,13 @@ impl PageOpenDirectory<'_, '_> {
             Option::from(WorkspaceCwd::try_from(cwd).map_err(|e| e.to_string())?)
         } else {
             let tab_dir = self.tabs.startup_dir(task.stack);
-            self.spaces
-                .workspace_dir(&space_id, tab_dir.as_deref())
-                .map_err(|e| e.to_string())?
+            WorkspaceCwd::workspace_dir(
+                self.space_workspaces.iter().next(),
+                self.global_startup_dir.iter().next(),
+                &space_id,
+                tab_dir.as_deref(),
+            )
+            .map_err(|e| e.to_string())?
         };
         let title = match cwd.as_deref() {
             Some(dir) => match dir

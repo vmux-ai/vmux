@@ -3,9 +3,9 @@ use std::collections::HashMap;
 use bevy::ecs::system::SystemParam;
 use bevy::prelude::*;
 use vmux_api::VmuxRoute;
+use vmux_contract::store::PageRestore;
 use vmux_ecs::LastActivatedAt;
 use vmux_ecs::page::{HostHistory, PageManifest, PageManifestMetadata};
-use vmux_ecs::store::PageRestore;
 use vmux_ecs::{
     PageNavigation, PageOpenHandled, PageOpenId, PageOpenRequest, PageOpenSet, PageOpenTarget,
     PageOpenTask,

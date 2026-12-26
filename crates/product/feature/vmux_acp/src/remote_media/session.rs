@@ -1,7 +1,7 @@
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
 use vmux_api::protocol::{SharedFailure, SharedResponse};
-use vmux_ecs::session::SessionId;
+use vmux_contract::session::SessionId;
 use vmux_ecs::{EntityTarget, OperationTarget, Uuid};
 
 use super::files::Home;

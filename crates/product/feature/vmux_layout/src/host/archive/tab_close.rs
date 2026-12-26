@@ -3,8 +3,9 @@ use std::collections::HashSet;
 use bevy::ecs::system::{SystemParam, SystemState};
 use bevy::prelude::*;
 use bevy::window::PrimaryWindow;
+use vmux_contract::SplitAxis;
 use vmux_ecs::LastActivatedAt;
-use vmux_ecs::{Active, CreatedAt, Order, SplitAxis, TabCommandSet, UnixMillis};
+use vmux_ecs::{Active, CreatedAt, Order, TabCommandSet, UnixMillis};
 
 use super::TabArchiveLayout;
 use super::page_capture::PageCaptureIntent;

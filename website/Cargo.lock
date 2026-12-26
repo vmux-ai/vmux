@@ -4516,6 +4516,7 @@ dependencies = [
  "rkyv",
  "serde",
  "vmux_api",
+ "vmux_contract",
  "vmux_ecs",
  "vmux_feature",
  "vmux_ui",
@@ -4549,6 +4550,21 @@ dependencies = [
 ]
 
 [[package]]
+name = "vmux_contract"
+version = "0.0.35"
+dependencies = [
+ "bevy_app",
+ "bevy_ecs",
+ "bevy_reflect",
+ "rkyv",
+ "serde",
+ "serde_json",
+ "uuid",
+ "vmux_api",
+ "vmux_ecs",
+]
+
+[[package]]
 name = "vmux_ecs"
 version = "0.0.35"
 dependencies = [
@@ -4559,6 +4575,7 @@ dependencies = [
  "rkyv",
  "serde",
  "serde_json",
+ "tracing",
  "uuid",
  "vmux_api",
  "vmux_channel",

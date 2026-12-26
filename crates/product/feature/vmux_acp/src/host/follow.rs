@@ -1,5 +1,5 @@
 use std::path::{Path, PathBuf};
-use vmux_ecs::agent::AgentRequestReady;
+use vmux_contract::agent::AgentRequestReady;
 
 use crate::AgentSettings;
 use bevy_app::prelude::*;
@@ -7,13 +7,13 @@ use bevy_ecs::prelude::*;
 use vmux_api::protocol::{
     AgentFileSearch, AgentFileTouched, AgentPayload, FileTouchKind, ProcessId,
 };
+use vmux_contract::session::{LiveViewPolicy, Session, SessionId};
 use vmux_ecs::event::{
     ExplorerSearchFile, ExplorerSearchMatch, FileViewMode, FileViewModeRequest, GlobalSearchRequest,
 };
 use vmux_ecs::layout::pane::OpenBesideRequest;
 use vmux_ecs::layout::stack::ActivatePane;
 use vmux_ecs::service::ServiceMessageSet;
-use vmux_ecs::session::{LiveViewPolicy, Session, SessionId};
 use vmux_ecs::{
     DomainSet, EntityTarget, LayoutSet, PageOpenRequest, PageOpenTarget, PipelinePlugin,
     ProcessAnchor, ProcessPresentationRequest,
@@ -49,7 +49,7 @@ impl Plugin for FollowPlugin {
                     .in_set(DomainSet::Command)
                     .after(ServiceMessageSet)
                     .after(super::command::CommandSet::Commands)
-                    .after(vmux_ecs::agent::AgentRequestDispatchSet),
+                    .after(vmux_contract::agent::AgentRequestDispatchSet),
             );
     }
 }

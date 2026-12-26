@@ -11,7 +11,7 @@ use bevy_cef::core::prelude::MessageLoopWakePolicy;
 use bevy_cef::prelude::*;
 use vmux_api::BinEvent;
 use vmux_api::command_bar::CommandBarUiState;
-use vmux_ecs::overlay::{OverlayShownInline, OverlayState, WindowOverlay};
+use vmux_contract::overlay::{OverlayShownInline, OverlayState, WindowOverlay};
 use vmux_ecs::time::{Clock, Deadline, DeadlinePlugin};
 use vmux_layout::Browser;
 use vmux_layout::{Header, LayoutCef, side_sheet::SideSheet, state::LayoutUiState};

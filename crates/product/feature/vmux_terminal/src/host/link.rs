@@ -229,7 +229,7 @@ mod tests {
             .init_resource::<Captured>()
             .add_observer(term_open)
             .add_systems(Update, capture);
-        let webview = app.world_mut().spawn(vmux_ecs::team::User).id();
+        let webview = app.world_mut().spawn(vmux_contract::team::User).id();
 
         app.world_mut().trigger(UiEvent::<TermLinkOpenRequest> {
             page: webview,
@@ -377,7 +377,7 @@ mod tests {
             .init_resource::<Captured>()
             .add_observer(term_open)
             .add_systems(Update, capture);
-        let webview = app.world_mut().spawn(vmux_ecs::team::User).id();
+        let webview = app.world_mut().spawn(vmux_contract::team::User).id();
 
         app.world_mut().trigger(UiEvent::<TermLinkOpenRequest> {
             page: webview,

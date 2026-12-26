@@ -234,7 +234,7 @@ impl Plugin for BrowserPlugin {
     fn build(&self, app: &mut App) {
         let startup_locale_raw = app
             .world_mut()
-            .query::<&vmux_ecs::AppearanceState>()
+            .query::<&vmux_contract::AppearanceState>()
             .iter(app.world())
             .next()
             .map(|appearance| appearance.locale.clone())

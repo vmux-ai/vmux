@@ -2,8 +2,8 @@ use crate::host::event::CommandOrigin;
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
 use vmux_api::protocol::{AgentCommandResult, AgentNotify, AgentPayload};
-use vmux_ecs::agent::AgentRequestReady;
-use vmux_ecs::agent::{AgentCommandResponse, AgentReply};
+use vmux_contract::agent::AgentRequestReady;
+use vmux_contract::agent::{AgentCommandResponse, AgentReply};
 use vmux_ecs::service::ServiceMessageSet;
 use vmux_ecs::{DomainSet, PipelinePlugin};
 
@@ -37,15 +37,19 @@ impl Plugin for CommandPlugin {
             Update,
             notify
                 .in_set(CommandSet::Commands)
-                .after(vmux_ecs::agent::AgentRequestDispatchSet),
+                .after(vmux_contract::agent::AgentRequestDispatchSet),
         );
     }
 }
 
 fn notify(
     mut requests: PopulatedMessageReader<AgentRequestReady>,
-    agents: Query<(Entity, &vmux_ecs::team::Agent, Option<&vmux_ecs::ProcessId>)>,
-    user: Query<Entity, With<vmux_ecs::team::User>>,
+    agents: Query<(
+        Entity,
+        &vmux_contract::team::Agent,
+        Option<&vmux_ecs::ProcessId>,
+    )>,
+    user: Query<Entity, With<vmux_contract::team::User>>,
     mut attention: MessageWriter<vmux_ecs::notify::AgentAttention>,
     mut responses: MessageWriter<AgentCommandResponse>,
 ) {

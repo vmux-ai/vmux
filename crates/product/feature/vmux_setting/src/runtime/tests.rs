@@ -167,7 +167,7 @@ fn appearance_settings_sync_into_ecs_appearance_state() {
     app.update();
     let state = app
         .world_mut()
-        .query::<&vmux_ecs::AppearanceState>()
+        .query::<&vmux_contract::AppearanceState>()
         .single(app.world())
         .unwrap()
         .clone();

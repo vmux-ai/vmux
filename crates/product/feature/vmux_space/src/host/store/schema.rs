@@ -5,7 +5,8 @@ use bevy_ecs::prelude::*;
 use bevy_reflect::TypeRegistry;
 use bevy_world_serialization::WorldFilter;
 use moonshine_save::prelude::Save;
-use vmux_ecs::store::{TrackDomainPlugin, With, WorkspaceStore};
+use vmux_contract::store::WorkspaceStore;
+use vmux_ecs::store::{TrackDomainPlugin, With};
 use vmux_ecs::{CreatedAt, PageMetadata};
 
 use crate::platform::{Host, SpacePlatform};

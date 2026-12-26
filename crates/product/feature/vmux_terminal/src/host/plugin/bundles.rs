@@ -15,7 +15,7 @@ use super::TerminalPlugin;
 use crate::Terminal;
 use crate::host::process_control::TerminalGridSize;
 use crate::launch::TerminalLaunch;
-pub use vmux_ecs::terminal::SavedTerminalProcess;
+pub use vmux_contract::terminal::SavedTerminalProcess;
 
 #[derive(EntityEvent, Clone)]
 pub(in crate::host) struct SpawnPlacedTerminal {

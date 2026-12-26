@@ -1,6 +1,6 @@
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
-use vmux_ecs::agent::AgentRequestReady;
+use vmux_contract::agent::AgentRequestReady;
 use vmux_ecs::{
     CascadeRemovePlugin, DespawnChildrenOnRemovePlugin, SessionSet, UiEvent, UiIpcEventPlugin,
 };
@@ -19,11 +19,11 @@ use vmux_api::protocol::{
     AgentSetEffort, ClientMessage,
 };
 use vmux_api::session::RemoteModelState;
+use vmux_contract::session::Route as SessionRoute;
+use vmux_contract::session::event::{ModelOptionEntry, SelectMode, SelectModel, SetAgentEffort};
+use vmux_contract::session::surface::SessionViews;
+use vmux_contract::session::{AgentId, Session, SessionId};
 use vmux_ecs::service::{ServiceMessageSet, ServiceRequest};
-use vmux_ecs::session::Route as SessionRoute;
-use vmux_ecs::session::event::{ModelOptionEntry, SelectMode, SelectModel, SetAgentEffort};
-use vmux_ecs::session::surface::SessionViews;
-use vmux_ecs::session::{AgentId, Session, SessionId};
 
 mod catalog;
 mod surface;
@@ -61,7 +61,7 @@ impl Plugin for ConfigPlugin {
                 (
                     answer_remote_model_commands
                         .after(ServiceMessageSet)
-                        .after(vmux_ecs::agent::AgentRequestDispatchSet),
+                        .after(vmux_contract::agent::AgentRequestDispatchSet),
                     apply_session_selection.before(SessionSet::ModelSelection),
                     apply_last_used_model
                         .after(crate::host::runtime::AcpSessionConfigSet)

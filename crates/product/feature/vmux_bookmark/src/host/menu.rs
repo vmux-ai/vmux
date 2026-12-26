@@ -52,7 +52,7 @@ struct BookmarkMenuBuilder<'w, 's> {
             Option<&'static ChildOf>,
         ),
     >,
-    appearances: Query<'w, 's, &'static vmux_ecs::AppearanceState>,
+    appearances: Query<'w, 's, &'static vmux_contract::AppearanceState>,
     context_menus: Query<'w, 's, Entity, With<ContextMenu>>,
     commands: Commands<'w, 's>,
 }

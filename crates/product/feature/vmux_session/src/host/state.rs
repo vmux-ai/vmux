@@ -6,7 +6,9 @@ use bevy_app::{App, Last, Plugin, Startup, Update};
 use bevy_ecs::prelude::*;
 #[cfg(not(host))]
 use vmux_api::page::UiStateEmit;
-pub use vmux_ecs::session::remote::{ChatRuntime, PublishComposerEffect, RepublishChatUiState};
+pub use vmux_contract::session::remote::{
+    ChatRuntime, PublishComposerEffect, RepublishChatUiState,
+};
 #[cfg(host)]
 use vmux_ecs::{UiStatePlugin, UiStateWrite};
 

@@ -3,7 +3,7 @@ use vmux_api::ProcessId;
 use vmux_api::protocol::{AcpSessionConfig, AgentRequestId, AgentRunStatus, JsonValue};
 
 pub use vmux_api::protocol::ApprovalDecision;
-pub use vmux_ecs::agent::{AgentRequestInput, CommandOrigin};
+pub use vmux_contract::agent::{AgentRequestInput, CommandOrigin};
 
 #[vmux_api::service_message(AgentToolCall)]
 pub struct AgentToolCallRequest {

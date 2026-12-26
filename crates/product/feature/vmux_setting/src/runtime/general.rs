@@ -1,5 +1,5 @@
 use serde::{Deserialize, Serialize};
-pub use vmux_ecs::ColorScheme;
+pub use vmux_contract::ColorScheme;
 use vmux_feature::settings::SettingsSection;
 pub use vmux_feature::settings::{DefaultShell, MonospaceFont};
 

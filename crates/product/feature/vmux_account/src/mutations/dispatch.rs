@@ -2,8 +2,9 @@ use bevy_app::{App, Update};
 use bevy_ecs::prelude::*;
 use bevy_ecs::query::QueryData;
 use bevy_ecs::reflect::AppTypeRegistry;
+use vmux_contract::ProfileId;
 use vmux_ecs::record::Captured;
-use vmux_ecs::{Loading, ProfileId, Revision, Uuid as Id};
+use vmux_ecs::{Loading, Revision, Uuid as Id};
 
 use super::{
     Creation, EnsureDirectory, Initializing, MutationCompleted, Sent, Target, WriteRequest, Writing,

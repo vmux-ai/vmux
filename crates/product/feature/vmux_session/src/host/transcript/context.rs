@@ -1,7 +1,7 @@
 use bevy_ecs::prelude::*;
 use bevy_ecs::system::SystemParam;
+use vmux_contract::team::{Profile, User};
 use vmux_ecs::PageMetadata;
-use vmux_ecs::team::{Profile, User};
 use vmux_session::{
     AgentConversationTitle, AgentId, AgentTurnMeta, MessageContent, PromptQueue, QueuedPromptReads,
     RunState, Session, Transcripts,

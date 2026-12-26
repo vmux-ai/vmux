@@ -6,10 +6,10 @@ use std::path::PathBuf;
 use bevy_reflect::PartialReflect;
 use bevy_world_serialization::{DynamicEntity, DynamicWorld};
 use vmux_api::session::Message;
+use vmux_contract::session::{ConversationEvent, MessageContent, Session, SessionId};
+use vmux_contract::store::{WorkspaceRestoreValidator, WorkspaceStoredPlugin};
 use vmux_ecs::layout::pane::PaneId;
 use vmux_ecs::layout::space::SpaceId;
-use vmux_ecs::session::{ConversationEvent, MessageContent, Session, SessionId};
-use vmux_ecs::store::{WorkspaceRestoreValidator, WorkspaceStoredPlugin};
 use vmux_ecs::{CreatedAt, PrimitivesPlugin};
 use vmux_path::AtomicFile;
 
@@ -500,7 +500,7 @@ fn cold_start_requests_layout_materialization_for_the_bootstrap_space() {
             bevy_time::TimePlugin,
             vmux_ecs::time::TimePlugin,
             vmux_ecs::UiIpcPlugin,
-            vmux_ecs::agent::AgentRequestDispatchPlugin,
+            vmux_contract::agent::AgentRequestDispatchPlugin,
             vmux_feature::RegistryPlugin,
         ),
         AssetPlugin::default(),

@@ -3,6 +3,7 @@ use std::collections::{HashMap, HashSet};
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
 use bevy_ecs::system::SystemParam;
+use vmux_contract::store::WorkspaceRestore;
 use vmux_ecs::LastActivatedAt;
 use vmux_ecs::layout::space::{
     EffectiveStartupDir, Space, SpaceBundle, SpaceId, SpaceProfile as Profile,
@@ -12,7 +13,6 @@ use vmux_ecs::layout::window::Main;
 use vmux_ecs::layout::{TabLayoutSpawnContent, TabLayoutSpawnRequest};
 use vmux_ecs::page::{PageManifest, StartupPage};
 use vmux_ecs::profile::ActiveProfileQuery;
-use vmux_ecs::store::WorkspaceRestore;
 use vmux_ecs::{Active, Order};
 use vmux_feature::settings::{SettingsReloaded, SettingsSaveRequest};
 

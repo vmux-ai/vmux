@@ -1,9 +1,9 @@
 use crate::settings::{SpaceConfig, SpaceKey, SpaceOverrides, SpaceProject};
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
+use vmux_contract::store::WorkspaceStoredPlugin;
 use vmux_ecs::event::{ProjectRow, ProjectRowKind};
 use vmux_ecs::layout::space::{FocusedSpace, Space, SpaceHierarchy, SpaceId};
-use vmux_ecs::store::WorkspaceStoredPlugin;
 
 use super::project_projection::SpaceProjectProjectionPlugin;
 use catalog::ProjectCatalogPlugin;
@@ -34,7 +34,7 @@ impl Plugin for SpaceProjectPlugin {
 }
 
 fn sync_selector_projects(
-    spaces: Query<(Entity, Option<&vmux_ecs::space::SpaceSelectorProjects>), With<Space>>,
+    spaces: Query<(Entity, Option<&vmux_contract::space::SpaceSelectorProjects>), With<Space>>,
     space_projects: SpaceProjects,
     mut commands: Commands,
 ) {
@@ -45,7 +45,7 @@ fn sync_selector_projects(
         }
         commands
             .entity(entity)
-            .insert(vmux_ecs::space::SpaceSelectorProjects(rows));
+            .insert(vmux_contract::space::SpaceSelectorProjects(rows));
     }
 }
 

@@ -491,7 +491,7 @@ fn opening_another_file_navigates_the_editor_already_in_the_stack() {
 
 #[test]
 fn knowledge_page_opens_its_landing_note() {
-    let mut stack = EditorStack::showing(vmux_ecs::knowledge::KNOWLEDGE_PAGE_URL);
+    let mut stack = EditorStack::showing(vmux_contract::knowledge::KNOWLEDGE_PAGE_URL);
     let page = stack.page();
     let root = vmux_ecs::profile::ProfilePaths::current()
         .config()
@@ -512,7 +512,7 @@ fn knowledge_page_opens_its_landing_note() {
 
 #[test]
 fn opening_the_same_knowledge_file_as_code_updates_its_workspace_context() {
-    let mut stack = EditorStack::showing(vmux_ecs::knowledge::KNOWLEDGE_PAGE_URL);
+    let mut stack = EditorStack::showing(vmux_contract::knowledge::KNOWLEDGE_PAGE_URL);
     let page = stack.page();
     let file_url = stack.url(page);
 
@@ -612,7 +612,7 @@ fn knowledge_landing_uses_welcome_before_the_directory() {
 
 #[test]
 fn selecting_a_note_updates_the_file_url() {
-    let mut stack = EditorStack::showing(vmux_ecs::knowledge::KNOWLEDGE_PAGE_URL);
+    let mut stack = EditorStack::showing(vmux_contract::knowledge::KNOWLEDGE_PAGE_URL);
     let page = stack.page();
 
     stack.select(page, Path::new("/tmp/note.md"));

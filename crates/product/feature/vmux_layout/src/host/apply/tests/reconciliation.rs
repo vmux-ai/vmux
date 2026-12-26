@@ -216,7 +216,7 @@ fn protected_descendant_refuses_closure_before_rename_or_archive() {
         fixture
             .app
             .world_mut()
-            .query::<&vmux_ecs::ArchivedPage>()
+            .query::<&vmux_contract::ArchivedPage>()
             .iter(fixture.app.world())
             .count(),
         0
@@ -262,7 +262,7 @@ fn deleting_an_omitted_page_flushes_archive_transfer_before_despawn() {
         fixture
             .app
             .world()
-            .get::<vmux_ecs::ArchivedPage>(owner)
+            .get::<vmux_contract::ArchivedPage>(owner)
             .unwrap()
             .url,
         "file:///work.txt"
@@ -330,7 +330,7 @@ fn moved_stack_preserves_unsaved_child_and_does_not_reopen_or_archive() {
         fixture
             .app
             .world_mut()
-            .query::<&vmux_ecs::ArchivedPage>()
+            .query::<&vmux_contract::ArchivedPage>()
             .iter(fixture.app.world())
             .count(),
         0

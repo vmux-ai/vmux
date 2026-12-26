@@ -1,11 +1,11 @@
 use bevy::ecs::message::Messages;
 use bevy::ecs::relationship::Relationship;
 use bevy::prelude::*;
+use vmux_contract::space::{BOOTSTRAP_SPACE_ID, SpaceOverrides, SpaceWorkspaces};
 use vmux_ecs::layout::TerminalLayoutSpawnRequest;
 use vmux_ecs::layout::stack::Stack;
 use vmux_ecs::layout::surface::Browser;
 use vmux_ecs::layout::tab::Tab;
-use vmux_ecs::space::{BOOTSTRAP_SPACE_ID, SpaceOverrides, SpaceWorkspaces};
 use vmux_ecs::{PageMetadata, PageOpenError, PageOpenHandled, PageOpenId, PageOpenTask};
 use vmux_flex::Visibility;
 
@@ -268,7 +268,7 @@ fn restore_reattaches_saved_process_id_when_persistent_service_is_active() {
         .world_mut()
         .spawn((
             Stack::bundle(),
-            vmux_ecs::store::PageRestore,
+            vmux_contract::store::PageRestore,
             crate::SavedTerminalProcess {
                 process_id: saved_pid.to_string(),
             },
