@@ -4,7 +4,7 @@ use bevy_app::App;
 use bevy_ecs::prelude::*;
 use vmux_ecs::time::Clock;
 use vmux_ecs::{Active, Order};
-use vmux_widget::{
+use vmux_ui::widgets::{
     KanbanCardEntry, KanbanCardOrder, KanbanMoveCardRequest, KanbanPlugin, PaletteCloseRequest,
     PaletteOpenRequest, PalettePlugin, PaletteQueryRequest, PaletteState, PaletteStepDirection,
     PaletteStepSelectionRequest, SplitPaneKey, SplitPlugin, SplitRatio, SplitResetRequest,
@@ -242,21 +242,47 @@ fn tree_split_kanban_and_palette_plugins_manage_canonical_ecs_state() {
         item_count: 3,
     });
     app.update();
-    assert!(app.world().resource::<PaletteState>().open);
+    assert!(
+        app.world_mut()
+            .query::<&PaletteState>()
+            .single(app.world())
+            .unwrap()
+            .open
+    );
     app.world_mut().write_message(PaletteStepSelectionRequest {
         direction: PaletteStepDirection::Previous,
     });
     app.update();
-    assert_eq!(app.world().resource::<PaletteState>().selected_index, 2);
+    assert_eq!(
+        app.world_mut()
+            .query::<&PaletteState>()
+            .single(app.world())
+            .unwrap()
+            .selected_index,
+        2
+    );
     app.world_mut().write_message(PaletteQueryRequest {
         query: "run".into(),
         item_count: 2,
     });
     app.update();
-    assert_eq!(app.world().resource::<PaletteState>().selected_index, 0);
+    assert_eq!(
+        app.world_mut()
+            .query::<&PaletteState>()
+            .single(app.world())
+            .unwrap()
+            .selected_index,
+        0
+    );
     app.world_mut().write_message(PaletteCloseRequest);
     app.update();
-    assert!(!app.world().resource::<PaletteState>().open);
+    assert!(
+        !app.world_mut()
+            .query::<&PaletteState>()
+            .single(app.world())
+            .unwrap()
+            .open
+    );
 }
 
 #[test]

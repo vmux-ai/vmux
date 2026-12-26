@@ -216,6 +216,12 @@ pub use vmux_ui::hooks::{
     DeferredSend, EventListenerError, UiStateBinding, send as send_ui_event,
     use_keyed_versioned_effect, use_selector, use_theme, use_ui_state, use_versioned_effect,
 };
+#[cfg(feature = "nav")]
+pub use vmux_ui::nav::{
+    DeclareTab, DismissModal, GoBack, NavDepth, NavTab, NavigationPlugin, NavigationSet,
+    NavigationSnapshot, PopToRoot, PresentRoute, Presentation, PresentedModal, PushRoute,
+    SelectTab, SelectedTab, Shows,
+};
 #[cfg(feature = "update")]
 pub use vmux_update::{
     AvailableUpdate, CheckUpdateRequest, UpdateArtifact, UpdateArtifactVerified, UpdateAvailable,
@@ -230,12 +236,6 @@ pub use vmux_webview::{
     PageSnapshotCompleted, PageSnapshotDispatch, PublishedWindowDragRegions,
     WebviewAutomationPlugin, WebviewPlugin, WindowDragRegion, WindowedFrameRect,
     WindowedPageFrames,
-};
-#[cfg(feature = "nav")]
-pub use vmux_widget::nav::{
-    DeclareTab, DismissModal, GoBack, NavDepth, NavTab, NavigationPlugin, NavigationSet,
-    NavigationSnapshot, PopToRoot, PresentRoute, Presentation, PresentedModal, PushRoute,
-    SelectTab, SelectedTab, Shows,
 };
 #[cfg(all(feature = "window-native", not(target_os = "ios")))]
 pub use vmux_window::ReactiveWakePlugin;

@@ -1,31 +1,51 @@
 [package]
 name = "vmux_ui"
-description = "Dioxus UI component kit, theme tokens, Fluent i18n, and state hooks for Vmux Framework"
+description = "Headless Bevy ECS widget/navigation state machines and Dioxus UI component kit for Vmux Framework"
 version.workspace = true
 edition.workspace = true
 license = "MIT OR Apache-2.0"
 homepage.workspace = true
 repository.workspace = true
 readme = "README.md"
-keywords = ["dioxus", "ui", "components", "i18n", "theme"]
+keywords = ["bevy", "ecs", "dioxus", "ui", "components"]
 categories = ["gui", "internationalization"]
 exclude = ["dist/", "src/**/*.stories.ron"]
+
 [features]
-default = []
-product = ["vmux_api/product", "vmux_i18n/product"]
+default = ["dioxus"]
+dioxus = [
+    "dep:base64",
+    "dep:dioxus",
+    "dep:gloo-timers",
+    "dep:js-sys",
+    "dep:rkyv",
+    "dep:serde",
+    "dep:serde_json",
+    "dep:tokio",
+    "dep:tracing",
+    "dep:unic-langid",
+    "dep:url",
+    "dep:vmux_api",
+    "dep:vmux_i18n",
+    "dep:vmux_markdown",
+]
+product = ["dioxus", "vmux_api/product", "vmux_i18n/product"]
 
 [dependencies]
-base64 = "0.22"
-dioxus = { workspace = true }
-rkyv = { workspace = true }
-serde = { workspace = true }
-serde_json = { workspace = true }
-tracing = "0.1"
-unic-langid = { workspace = true }
-url = { workspace = true }
-vmux_api = { version = "=0.0.35", path = "../vmux_api" }
-vmux_i18n = { version = "=0.0.35", path = "../vmux_i18n" }
-vmux_markdown = { version = "=0.0.35", path = "../vmux_markdown" }
+base64 = { version = "0.22", optional = true }
+bevy_app = { workspace = true }
+bevy_ecs = { workspace = true }
+dioxus = { workspace = true, optional = true }
+rkyv = { workspace = true, optional = true }
+serde = { workspace = true, optional = true }
+serde_json = { workspace = true, optional = true }
+tracing = { version = "0.1", optional = true }
+unic-langid = { workspace = true, optional = true }
+url = { workspace = true, optional = true }
+vmux_api = { version = "=0.0.35", path = "../vmux_api", optional = true }
+vmux_ecs = { version = "=0.0.35", path = "../vmux_ecs" }
+vmux_i18n = { version = "=0.0.35", path = "../vmux_i18n", optional = true }
+vmux_markdown = { version = "=0.0.35", path = "../vmux_markdown", optional = true }
 
 [build-dependencies]
 sha2 = { version = "0.10" }
@@ -34,11 +54,11 @@ sha2 = { version = "0.10" }
 path = "src/lib.rs"
 
 [target.'cfg(not(target_arch = "wasm32"))'.dependencies]
-tokio = { workspace = true, features = ["time"] }
+tokio = { workspace = true, features = ["time"], optional = true }
 
 [target.'cfg(target_arch = "wasm32")'.dependencies]
-gloo-timers = { version = "0.3", features = ["futures"] }
-js-sys = "0.3"
+gloo-timers = { version = "0.3", features = ["futures"], optional = true }
+js-sys = { version = "0.3", optional = true }
 
 [lints]
 workspace = true

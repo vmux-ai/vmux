@@ -1,13 +1,15 @@
 # `vmux_ui`
 
-Dioxus UI component kit, theme tokens, Fluent i18n, and state hooks for Vmux Framework.
+Headless Bevy ECS widget/navigation state machines and Dioxus UI component kit, theme tokens, Fluent i18n, and state hooks for Vmux Framework.
 
 Part of the [Vmux Framework](https://vmux.ai/docs/framework) pure-Rust Bevy ECS + Dioxus application SDK.
-For most external applications, depend on the [`vmux_sdk`](https://crates.io/crates/vmux_sdk) facade crate and enable the corresponding feature flag.
+For most external applications, depend on the [`vmux_sdk`](https://crates.io/crates/vmux_sdk) facade crate and enable the corresponding feature flag (`widgets`, `nav`, or `ui`).
 
 ## Cargo features
 
-Optional features: `product-components`.
+- `default-features = false`: pure Bevy ECS headless widget (`vmux_ui::widgets`) and navigation (`vmux_ui::nav`) state machines with zero Dioxus dependencies.
+- `dioxus` (default): Dioxus UI component kit, theme tokens, Fluent i18n, and state hooks.
+- `product`: product-specific extensions on top of `dioxus`.
 
 ## Documentation
 

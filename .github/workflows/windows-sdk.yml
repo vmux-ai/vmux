@@ -79,7 +79,7 @@ jobs:
             -p vmux_ui `
             -p vmux_tui_dom
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          cargo test --locked -p vmux_widget
+          cargo test --locked -p vmux_ui --no-default-features
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           cargo test --locked -p vmux_ecs --no-default-features --features contracts,store,records,ui,cli,watch --lib
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }

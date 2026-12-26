@@ -446,13 +446,6 @@ tier = "sdk"
 in_sdk_closure = true
 
 [[publish.crates]]
-name = "vmux_widget"
-dir = "crates/sdk/vmux_widget"
-tier = "sdk"
-in_sdk_closure = true
-
-
-[[publish.crates]]
 name = "vmux_page"
 dir = "crates/sdk/vmux_page"
 tier = "sdk"

@@ -36,7 +36,6 @@ client = [
     "dep:vmux_profile",
     "dep:vmux_transport",
     "dep:vmux_ui",
-    "dep:vmux_widget",
     "vmux_ecs/host",
     "vmux_ecs/product",
 ]
@@ -63,7 +62,6 @@ vmux_path = { version = "=0.0.35", path = "../../../sdk/vmux_path", optional = t
 vmux_profile = { version = "=0.0.35", path = "../../../sdk/vmux_profile", optional = true }
 vmux_transport = { version = "=0.0.35", path = "../../../sdk/vmux_transport", optional = true }
 vmux_ui = { version = "=0.0.35", path = "../../../sdk/vmux_ui", default-features = false, optional = true, features = ["product"] }
-vmux_widget = { version = "=0.0.35", path = "../../../sdk/vmux_widget", optional = true }
 
 [target.'cfg(unix)'.dependencies]
 libc = "0.2"

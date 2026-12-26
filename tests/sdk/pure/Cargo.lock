@@ -4259,6 +4259,8 @@ name = "vmux_ui"
 version = "0.0.35"
 dependencies = [
  "base64",
+ "bevy_app",
+ "bevy_ecs",
  "dioxus",
  "gloo-timers",
  "js-sys",
@@ -4271,6 +4273,7 @@ dependencies = [
  "unic-langid",
  "url",
  "vmux_api",
+ "vmux_ecs",
  "vmux_i18n",
  "vmux_markdown",
 ]
