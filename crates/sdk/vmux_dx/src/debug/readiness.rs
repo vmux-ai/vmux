@@ -13,7 +13,6 @@ use crate::product::ProductMetadata;
 use crate::project_config::DxProjectConfig;
 use crate::repository::Checkout;
 
-use super::queries::Scope;
 use super::requests::{Run, RunPhase};
 use super::state::{CommitSlot, Expected, File, ForInput, ForLibrary, PathSlot, StampSlot, Target};
 use super::{DecideStage, Facts, Failed, IoWriter};
@@ -197,7 +196,6 @@ struct StaleArtifact;
 fn inspect(
     mut requests: Query<super::queries::RequestRow<Run, RunPhase>, super::queries::ActiveRequest>,
     facts: Facts,
-    scope: Scope,
     wake: Res<JobWake>,
     mut io: IoWriter,
 ) {
@@ -211,7 +209,7 @@ fn inspect(
         if platform != "desktop" || profile != "dev" {
             continue;
         }
-        if facts.pending(entity) || !scope.live(entity) {
+        if facts.pending(entity) || !facts.live(entity) {
             continue;
         }
         let previous_phase = *phase;
@@ -267,7 +265,6 @@ fn inspect(
 fn read(
     mut requests: Query<super::queries::RequestRow<Run, RunPhase>, super::queries::ActiveRequest>,
     facts: Facts,
-    scope: Scope,
     wake: Res<JobWake>,
     mut io: IoWriter,
 ) {
@@ -281,7 +278,7 @@ fn read(
         if platform != "desktop" || profile != "dev" {
             continue;
         }
-        if facts.pending(entity) || !scope.live(entity) {
+        if facts.pending(entity) || !facts.live(entity) {
             continue;
         }
         let previous_phase = *phase;
@@ -374,7 +371,6 @@ struct ReadinessChecks<'w, 's> {
 fn verify(
     mut requests: Query<super::queries::RequestRow<Run, RunPhase>, super::queries::ActiveRequest>,
     facts: Facts,
-    scope: Scope,
     checks: ReadinessChecks,
     wake: Res<JobWake>,
     mut io: IoWriter,
@@ -389,7 +385,7 @@ fn verify(
         if platform != "desktop" || profile != "dev" {
             continue;
         }
-        if facts.pending(entity) || !scope.live(entity) {
+        if facts.pending(entity) || !facts.live(entity) {
             continue;
         }
         let previous_phase = *phase;

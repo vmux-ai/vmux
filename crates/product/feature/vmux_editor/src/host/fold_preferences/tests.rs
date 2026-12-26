@@ -1,5 +1,4 @@
 use super::*;
-use bevy_ecs::system::SystemState;
 use vmux_ecs::OperationState;
 
 struct Fixture {
@@ -29,12 +28,17 @@ impl Fixture {
     }
 
     fn change(&mut self, lines: &[u32]) -> SaveRequest {
-        let mut state = SystemState::<Preferences>::new(self.app.world_mut());
-        let expand = state
-            .get(self.app.world())
-            .unwrap()
-            .get(&self.ticket, Path::new("/files/shared.rs"))
-            .map(|(_, collapsed, _)| collapsed.0.clone())
+        let mut query = self
+            .app
+            .world_mut()
+            .query_filtered::<(&FileId, &Collapsed, &ChildOf), With<Record>>();
+        let expand = query
+            .iter(self.app.world())
+            .find_map(|(id, collapsed, parent)| {
+                (parent.parent() == self.ticket.owner
+                    && id.0 == std::path::Path::new("/files/shared.rs"))
+                .then(|| collapsed.0.clone())
+            })
             .unwrap_or_default();
         self.app.world_mut().write_message(UpdateRequest {
             ticket: self.ticket.clone(),
@@ -281,24 +285,23 @@ fn roots_isolate_file_identity_and_view_deltas_compose() {
         },
     });
     fixture.app.update();
-    let mut state = SystemState::<Preferences>::new(fixture.app.world_mut());
-    let preferences = state.get(fixture.app.world()).unwrap();
-    assert_eq!(
-        preferences
-            .get(&fixture.ticket, Path::new("/files/shared.rs"))
-            .unwrap()
-            .1
-            .0,
-        [2, 7].into()
-    );
-    assert_eq!(
-        preferences
-            .get(&ticket, Path::new("/files/shared.rs"))
-            .unwrap()
-            .1
-            .0,
-        [99].into()
-    );
+    let mut query = fixture
+        .app
+        .world_mut()
+        .query_filtered::<(&FileId, &Collapsed, &ChildOf), With<Record>>();
+    let mut first = None;
+    let mut second = None;
+    for (id, collapsed, parent) in query.iter(fixture.app.world()) {
+        if id.0 == std::path::Path::new("/files/shared.rs") {
+            if parent.parent() == fixture.ticket.owner {
+                first = Some(collapsed.0.clone());
+            } else if parent.parent() == ticket.owner {
+                second = Some(collapsed.0.clone());
+            }
+        }
+    }
+    assert_eq!(first.unwrap(), [2, 7].into());
+    assert_eq!(second.unwrap(), [99].into());
     assert_ne!(other, fixture.root);
 }
 

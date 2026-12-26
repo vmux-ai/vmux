@@ -2,7 +2,6 @@ use bevy_app::{App, Plugin, PostUpdate};
 use bevy_ecs::prelude::{
     ChildOf, Commands, Component, Entity, IntoScheduleConfigs, On, Query, With,
 };
-use bevy_ecs::system::SystemParam;
 use vmux_api::address::{
     AddressCrumb, AddressEffect, AddressIntent, AddressOption, PageAddress, PageAddressPublish,
     PageAddressUiState, PageAddressUiStatePatch,
@@ -57,80 +56,6 @@ impl From<&PageManifest> for AddressOption {
             }),
             ..Default::default()
         }
-    }
-}
-
-#[derive(SystemParam)]
-struct AddressRoutes<'w, 's> {
-    pages: Query<'w, 's, &'static PageManifest>,
-    commands: Commands<'w, 's>,
-}
-
-impl AddressRoutes<'_, '_> {
-    fn current(&self, url: &str) -> Option<AddressOption> {
-        let mut selected = None;
-        let mut specificity = None;
-        for page in &self.pages {
-            let pattern = vmux_api::RoutePattern::new(page.route, page.owns_subtree);
-            if !pattern.matches(url) {
-                continue;
-            }
-            let rank = pattern.specificity(url);
-            if selected.is_none() || rank > specificity {
-                selected = Some(AddressOption::from(page));
-                specificity = rank;
-            }
-        }
-        selected
-    }
-
-    fn accepts(&self, entry: &AddressOption, url: &str) -> bool {
-        let Some(AddressIntent::Navigate { url: base }) = &entry.intent else {
-            return true;
-        };
-        for page in &self.pages {
-            if (page.url == base || page.route == base)
-                && vmux_api::RoutePattern::new(page.route, page.owns_subtree).matches(url)
-            {
-                return true;
-            }
-        }
-        base == url
-    }
-
-    fn parents(&self, url: &str, current: &AddressOption) -> Vec<AddressCrumb> {
-        let Some(route) = vmux_api::VmuxRoute::parse(url) else {
-            return Vec::new();
-        };
-        let mut parents = Vec::new();
-        let root = format!("vmux://{}", route.host());
-        for (index, _) in route.path().match_indices('/') {
-            let path = if index == 0 {
-                "/"
-            } else {
-                route.path().get(..index).unwrap_or_default()
-            };
-            let parent = format!("{root}{path}");
-            let Some(entry) = self.current(&parent) else {
-                continue;
-            };
-            if entry.intent == current.intent
-                || !matches!(&entry.intent, Some(AddressIntent::Navigate { url }) if url == &parent)
-            {
-                continue;
-            }
-            if parents
-                .iter()
-                .any(|crumb: &AddressCrumb| crumb.entry.intent == entry.intent)
-            {
-                continue;
-            }
-            parents.push(AddressCrumb {
-                entry,
-                ..Default::default()
-            });
-        }
-        parents
     }
 }
 
@@ -211,7 +136,7 @@ fn retain(
 }
 
 fn project(
-    mut routes: AddressRoutes,
+    manifests: Query<&PageManifest>,
     pages: Query<
         (
             Entity,
@@ -222,24 +147,64 @@ fn project(
         ),
         With<HostsPage>,
     >,
+    mut commands: Commands,
 ) {
+    let resolve = |url: &str| {
+        manifests
+            .iter()
+            .filter_map(|page| {
+                let pattern = vmux_api::RoutePattern::new(page.route, page.owns_subtree);
+                pattern
+                    .matches(url)
+                    .then(|| (pattern.specificity(url), AddressOption::from(page)))
+            })
+            .max_by(|(left, _), (right, _)| left.cmp(right))
+            .map(|(_, option)| option)
+    };
     for (owner, metadata, current, automatic, _) in &pages {
         if let Some(current) = current
             && current.0.url == metadata.url
             && automatic.is_none_or(|automatic| automatic.0 != current.0)
         {
             if automatic.is_some() {
-                routes.commands.entity(owner).remove::<RouteAddress>();
+                commands.entity(owner).remove::<RouteAddress>();
             }
             continue;
         }
-        let Some(current_route) = routes.current(&metadata.url) else {
+        let Some(current_route) = resolve(&metadata.url) else {
             continue;
         };
+        let mut fixed = Vec::new();
+        if let Some(route) = vmux_api::VmuxRoute::parse(&metadata.url) {
+            let root = format!("vmux://{}", route.host());
+            for (index, _) in route.path().match_indices('/') {
+                let path = if index == 0 {
+                    "/"
+                } else {
+                    route.path().get(..index).unwrap_or_default()
+                };
+                let parent = format!("{root}{path}");
+                let Some(entry) = resolve(&parent) else {
+                    continue;
+                };
+                if entry.intent == current_route.intent
+                    || !matches!(&entry.intent, Some(AddressIntent::Navigate { url }) if url == &parent)
+                    || fixed
+                        .iter()
+                        .any(|crumb: &AddressCrumb| crumb.entry.intent == entry.intent)
+                {
+                    continue;
+                }
+                fixed.push(AddressCrumb {
+                    entry,
+                    ..Default::default()
+                });
+            }
+        }
         let mut address = PageAddress {
             owner: owner.to_bits(),
             url: metadata.url.clone(),
-            fixed: routes.parents(&metadata.url, &current_route),
+            fixed,
             current: current_route,
             ..Default::default()
         };
@@ -250,8 +215,7 @@ fn project(
         if current.is_some() {
             address.revision = address.revision.saturating_add(1);
         }
-        routes
-            .commands
+        commands
             .entity(owner)
             .insert((RouteAddress(address.clone()), AddressContribution(address)));
     }
@@ -260,7 +224,8 @@ fn project(
 fn publish(
     event: On<UiEvent<PageAddressPublish>>,
     pages: Query<(&PageMetadata, Option<&AddressContribution>)>,
-    mut routes: AddressRoutes,
+    manifests: Query<&PageManifest>,
+    mut commands: Commands,
 ) {
     let owner = event.page;
     let Ok((metadata, current)) = pages.get(owner) else {
@@ -269,12 +234,60 @@ fn publish(
     if !event.payload.address.url.is_empty() && event.payload.address.url != metadata.url {
         return;
     }
+    let resolve = |url: &str| {
+        manifests
+            .iter()
+            .filter_map(|page| {
+                let pattern = vmux_api::RoutePattern::new(page.route, page.owns_subtree);
+                pattern
+                    .matches(url)
+                    .then(|| (pattern.specificity(url), AddressOption::from(page)))
+            })
+            .max_by(|(left, _), (right, _)| left.cmp(right))
+            .map(|(_, option)| option)
+    };
     let mut address = event.payload.address.clone();
     address.url = metadata.url.clone();
-    if !routes.accepts(&address.current, &metadata.url)
-        && let Some(current_route) = routes.current(&metadata.url)
-    {
-        address.fixed = routes.parents(&metadata.url, &current_route);
+    let accepted = match &address.current.intent {
+        Some(AddressIntent::Navigate { url: base }) => {
+            base == &metadata.url
+                || manifests.iter().any(|page| {
+                    (page.url == base || page.route == base)
+                        && vmux_api::RoutePattern::new(page.route, page.owns_subtree)
+                            .matches(&metadata.url)
+                })
+        }
+        _ => true,
+    };
+    if !accepted && let Some(current_route) = resolve(&metadata.url) {
+        let mut fixed = Vec::new();
+        if let Some(route) = vmux_api::VmuxRoute::parse(&metadata.url) {
+            let root = format!("vmux://{}", route.host());
+            for (index, _) in route.path().match_indices('/') {
+                let path = if index == 0 {
+                    "/"
+                } else {
+                    route.path().get(..index).unwrap_or_default()
+                };
+                let parent = format!("{root}{path}");
+                let Some(entry) = resolve(&parent) else {
+                    continue;
+                };
+                if entry.intent == current_route.intent
+                    || !matches!(&entry.intent, Some(AddressIntent::Navigate { url }) if url == &parent)
+                    || fixed
+                        .iter()
+                        .any(|crumb: &AddressCrumb| crumb.entry.intent == entry.intent)
+                {
+                    continue;
+                }
+                fixed.push(AddressCrumb {
+                    entry,
+                    ..Default::default()
+                });
+            }
+        }
+        address.fixed = fixed;
         address.current = current_route;
     }
     address.owner = owner.to_bits();
@@ -285,20 +298,17 @@ fn publish(
     if current.is_some() {
         address.revision = address.revision.saturating_add(1);
     }
-    routes
-        .commands
+    commands
         .entity(owner)
         .remove::<RouteAddress>()
         .insert(AddressContribution(address.clone()));
-    routes
-        .commands
-        .trigger(UiStateWrite::<PageAddressUiState>::from_event(
-            owner,
-            &PageAddressUiStatePatch {
-                address: Some(address),
-                ..Default::default()
-            },
-        ));
+    commands.trigger(UiStateWrite::<PageAddressUiState>::from_event(
+        owner,
+        &PageAddressUiStatePatch {
+            address: Some(address),
+            ..Default::default()
+        },
+    ));
 }
 
 fn activate(

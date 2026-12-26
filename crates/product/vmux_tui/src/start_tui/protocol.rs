@@ -1,5 +1,3 @@
-use bevy::ecs::system::SystemParam;
-use bevy::prelude::{MessageWriter, Query};
 use uuid::Uuid;
 use vmux_api::ProcessId;
 use vmux_api::json::JsonValue;
@@ -11,22 +9,20 @@ use super::contract::{
     AgentOption, PendingApproval, StartPhase, StartTuiUiState, TranscriptEntry, TranscriptKind,
     WorkspaceSummary,
 };
-use super::state::{ConfiguredAgent, StartSession};
+use super::state::StartSession;
 
-#[derive(SystemParam)]
-pub(super) struct StartSessionSender<'w, 's> {
-    pub(super) sessions: Query<'w, 's, &'static mut StartSession>,
-    pub(super) requests: MessageWriter<'w, ServiceRequest>,
-}
+pub(super) struct SpawnAcpRequest(pub(super) Option<ServiceRequest>);
 
-impl StartSessionSender<'_, '_> {
-    pub(super) fn send_spawn(
-        requests: &mut MessageWriter<ServiceRequest>,
-        session: &mut StartSession,
-        resume_id: Option<String>,
-    ) {
-        let Some(agent) = Self::selected_agent(session).cloned() else {
-            return;
+impl From<(&mut StartSession, Option<String>)> for SpawnAcpRequest {
+    fn from((session, resume_id): (&mut StartSession, Option<String>)) -> Self {
+        let Some(agent) = session
+            .agents
+            .iter()
+            .find(|agent| agent.id == session.selected_agent_id)
+            .or_else(|| session.agents.first())
+            .cloned()
+        else {
+            return Self(None);
         };
         let sid = format!("tui-{}", Uuid::new_v4());
         session.active_session_id = Some(sid.clone());
@@ -34,7 +30,7 @@ impl StartSessionSender<'_, '_> {
         session.phase = StartPhase::Starting;
         session.error_message = None;
         session.dirty = true;
-        requests.write(ServiceRequest(ClientMessage::SpawnAcpAgent {
+        Self(Some(ServiceRequest(ClientMessage::SpawnAcpAgent {
             sid,
             agent_id: agent.id,
             command: agent.command,
@@ -45,18 +41,26 @@ impl StartSessionSender<'_, '_> {
             mcp_command: None,
             mcp_args: Vec::new(),
             resume_acp_session_id: resume_id,
-        }));
+        })))
     }
+}
 
-    pub(super) fn send_catalog(
-        requests: &mut MessageWriter<ServiceRequest>,
-        session: &mut StartSession,
-    ) {
-        let Some(agent) = Self::selected_agent(session).cloned() else {
-            return;
+pub(super) struct ListAcpCatalogRequest(pub(super) Option<ServiceRequest>);
+
+impl From<&mut StartSession> for ListAcpCatalogRequest {
+    fn from(session: &mut StartSession) -> Self {
+        let Some(agent) = session
+            .agents
+            .iter()
+            .find(|agent| agent.id == session.selected_agent_id)
+            .or_else(|| session.agents.first())
+            .cloned()
+        else {
+            return Self(None);
         };
-        let request_id = Self::next_id(session);
-        requests.write(ServiceRequest(ClientMessage::ListAcpSessions {
+        let request_id = session.next_request_id;
+        session.next_request_id = session.next_request_id.saturating_add(1);
+        Self(Some(ServiceRequest(ClientMessage::ListAcpSessions {
             request_id,
             agent_id: agent.id,
             agent_name: agent.name,
@@ -64,39 +68,25 @@ impl StartSessionSender<'_, '_> {
             args: agent.args,
             env: agent.env,
             cwd: session.workspace.clone(),
-        }));
+        })))
     }
+}
 
-    pub(super) fn send_config(
-        requests: &mut MessageWriter<ServiceRequest>,
-        session: &mut StartSession,
-        config_id: Option<String>,
-        value: String,
-    ) {
+pub(super) struct SetAcpConfigRequest(pub(super) Option<ServiceRequest>);
+
+impl From<(&mut StartSession, Option<String>, String)> for SetAcpConfigRequest {
+    fn from((session, config_id, value): (&mut StartSession, Option<String>, String)) -> Self {
         let Some(sid) = session.active_session_id.clone() else {
-            return;
+            return Self(None);
         };
-        let request_id = Self::next_id(session);
-        requests.write(ServiceRequest(ClientMessage::AcpSetSessionConfig {
+        let request_id = session.next_request_id;
+        session.next_request_id = session.next_request_id.saturating_add(1);
+        Self(Some(ServiceRequest(ClientMessage::AcpSetSessionConfig {
             sid,
             request_id,
             config_id,
             value,
-        }));
-    }
-
-    fn selected_agent(session: &StartSession) -> Option<&ConfiguredAgent> {
-        session
-            .agents
-            .iter()
-            .find(|agent| agent.id == session.selected_agent_id)
-            .or_else(|| session.agents.first())
-    }
-
-    fn next_id(session: &mut StartSession) -> u64 {
-        let id = session.next_request_id;
-        session.next_request_id = session.next_request_id.saturating_add(1);
-        id
+        })))
     }
 }
 

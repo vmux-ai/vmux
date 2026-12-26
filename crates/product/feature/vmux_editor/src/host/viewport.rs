@@ -1,6 +1,5 @@
 use crate::host::editor::{Edit, EditItem};
 use bevy_app::prelude::*;
-#[cfg(test)]
 use bevy_cef::prelude::Browsers;
 use bevy_ecs::prelude::*;
 use vmux_ecs::event::{
@@ -10,9 +9,11 @@ use vmux_ecs::event::{
 use vmux_ecs::scroll::{
     EDITOR_OVERSCAN_K, OVERSCAN_CAP, OVERSCAN_FLOOR, Overscan, ScrollWindow, ViewportRows,
 };
-use vmux_ecs::{UiEvent, UiIpcEventPlugin};
+use vmux_ecs::{FileUiStateWrite, UiEvent, UiIpcEventPlugin};
+use vmux_path::PathIdentity;
 
 use crate::host::edit::Selection;
+use crate::host::edit::buffer::{BufferCoords, BufferOffset, LineStart};
 use crate::host::edit::highlight_cache::{HighlightSchemeUpdated, HighlightedLines};
 use crate::host::editor::FileView;
 use crate::host::file_lifecycle::EditorFileLoadedSet;
@@ -22,6 +23,7 @@ use crate::host::fold::{
 };
 use crate::host::highlight::HighlightScheme;
 use crate::host::keymap::EditorKeymap;
+use crate::keymap::KeymapKind;
 
 pub(crate) struct ViewportPlugin;
 
@@ -126,11 +128,7 @@ impl From<(&FileViewport, &mut EditItem<'_, '_>)> for ScrolledCursorMoved {
             return Self(false);
         }
         let col = edit.core.char_at_cell(line as usize, cursor.col);
-        let at = crate::host::edit::buffer::BufferOffset::from((
-            &edit.core.buffer,
-            crate::host::edit::buffer::BufferCoords(line as usize, col),
-        ))
-        .0;
+        let at = BufferOffset::from((&edit.core.buffer, BufferCoords(line as usize, col))).0;
         if edit.core.mode.value.is_visual() {
             let anchor = edit.core.primary().anchor;
             edit.core.carets.selections = vec![Selection { anchor, head: at }];
@@ -196,13 +194,12 @@ impl From<(&FileViewport, &mut EditItem<'_, '_>)> for ViewportPatch {
                 let at = header as usize;
                 let mut window =
                     HighlightedLines::from((&mut *edit.hl, &edit.core.buffer.rope, at, at + 1)).0;
-                if window.is_empty() {
-                    continue;
+                if let Some(mut line) = window.drain(..).next() {
+                    line.fold = LineFoldGutter::from((&*edit.folds, header)).0;
+                    line.indent_levels =
+                        FoldIndent(&edit.core.buffer.rope).levels(indent_width, at);
+                    sticky.push(line);
                 }
-                let mut line = window.remove(0);
-                line.fold = LineFoldGutter::from((&*edit.folds, header)).0;
-                line.indent_levels = FoldIndent(&edit.core.buffer.rope).levels(indent_width, at);
-                sticky.push(line);
             }
         }
         Self(FileViewportPatch {
@@ -235,18 +232,18 @@ impl ViewportRenderRequest {
 
 fn render(
     trigger: On<ViewportRenderRequest>,
-    mut views: Query<(Edit, &FileViewport)>,
-    browsers: crate::host::delivery::Surface,
+    mut views: Query<(Edit, &FileViewport), With<FileView>>,
+    browsers: Option<NonSend<Browsers>>,
     mut commands: Commands,
 ) {
     let entity = trigger.entity;
-    if !browsers.can_emit_to(&entity) {
+    if !browsers.as_deref().is_some_and(|b| b.can_emit_to(&entity)) {
         return;
     }
     let Ok((mut edit, viewport)) = views.get_mut(entity) else {
         return;
     };
-    commands.trigger(vmux_ecs::FileUiStateWrite::from_event(
+    commands.trigger(FileUiStateWrite::from_event(
         entity,
         &ViewportPatch::from((viewport, &mut edit)).0,
     ));
@@ -266,12 +263,15 @@ impl CursorRenderRequest {
 
 fn render_cursor(
     trigger: On<CursorRenderRequest>,
-    mut views: Query<(Edit, &EditorKeymap, &FileViewport), With<crate::keymap::vim::VimKeymap>>,
-    browsers: crate::host::delivery::Surface,
+    mut views: Query<
+        (Edit, &EditorKeymap, &FileViewport),
+        (With<crate::keymap::vim::VimKeymap>, With<FileView>),
+    >,
+    browsers: Option<NonSend<Browsers>>,
     mut commands: Commands,
 ) {
     let entity = trigger.entity;
-    if !browsers.can_emit_to(&entity) {
+    if !browsers.as_deref().is_some_and(|b| b.can_emit_to(&entity)) {
         return;
     }
     let Ok((mut edit, keymap, viewport)) = views.get_mut(entity) else {
@@ -300,57 +300,39 @@ fn render_cursor(
         let rows = last_line.saturating_sub(first_line).saturating_add(1);
         (first_line, rows.min(u16::MAX as u32) as u16)
     };
-    let raw_selections = edit
-        .core
-        .sel_spans(span_first, span_rows)
-        .into_iter()
-        .filter(|selection| !view.is_hidden(selection.line))
-        .collect::<Vec<_>>();
-    let raw_word_highlights = edit
-        .core
-        .word_highlight_spans(span_first, span_rows)
-        .into_iter()
-        .filter(|span| !view.is_hidden(span.line))
-        .collect::<Vec<_>>();
+    let mut raw_selections = edit.core.sel_spans(span_first, span_rows);
+    raw_selections.retain(|s| !view.is_hidden(s.line));
+    let mut raw_word_highlights = edit.core.word_highlight_spans(span_first, span_rows);
+    raw_word_highlights.retain(|s| !view.is_hidden(s.line));
     edit.core.refresh_search_matches();
     let matches = edit.core.cached_search_matches();
-    let raw_search = edit
-        .core
-        .search_spans(matches, span_first, span_rows)
-        .into_iter()
-        .filter(|span| !view.is_hidden(span.line))
-        .collect::<Vec<_>>();
+    let mut raw_search = edit.core.search_spans(matches, span_first, span_rows);
+    raw_search.retain(|s| !view.is_hidden(s.line));
     let caret = edit.core.primary().head;
     let search_index = matches
         .iter()
-        .position(|found| found.contains(&caret) || found.start == caret)
-        .map(|at| at as u32 + 1)
-        .unwrap_or_default();
+        .position(|f| f.contains(&caret) || f.start == caret)
+        .map_or(0, |at| at as u32 + 1);
     let search_total = matches.len() as u32;
-    let raw_carets: Vec<_> = edit
-        .core
-        .cursor_positions()
-        .into_iter()
-        .filter(|caret| !view.is_hidden(caret.line))
-        .collect();
+    let mut carets = edit.core.cursor_positions();
+    carets.retain(|c| !view.is_hidden(c.line));
     let wrap = edit.wrapped_view(viewport);
     (primary.row, primary.col) = wrap.position(primary.line, primary.col);
-    let mut carets = raw_carets;
     for caret in &mut carets {
         (caret.row, caret.col) = wrap.position(caret.line, caret.col);
     }
     let selections = wrap.selections(raw_selections.iter().copied());
     let search = wrap.selections(raw_search.iter().copied());
     let word_highlights = wrap.selections(raw_word_highlights.iter().copied());
-    commands.trigger(vmux_ecs::FileUiStateWrite::from_event(
+    commands.trigger(FileUiStateWrite::from_event(
         entity,
         &FileCursorEvent {
             search_total,
             search_index,
             mode: edit.core.mode.value,
             mode_label: match keymap.0 {
-                crate::keymap::KeymapKind::Vim => edit.core.mode.value.label().to_string(),
-                crate::keymap::KeymapKind::Vscode => String::new(),
+                KeymapKind::Vim => edit.core.mode.value.label().to_string(),
+                KeymapKind::Vscode => String::new(),
             },
             primary,
             carets,
@@ -389,11 +371,17 @@ fn rehighlight_on_color_scheme(
 
 fn sync_wrap_settings(
     settings: Res<crate::EditorSettings>,
-    mut views: Query<(Entity, &mut FileViewport, Option<Edit>, Has<EditorKeymap>)>,
-    browsers: crate::host::delivery::Surface,
+    mut views: Query<(
+        Entity,
+        &mut FileViewport,
+        Option<Edit>,
+        Has<EditorKeymap>,
+        Has<FileView>,
+    )>,
+    browsers: Option<NonSend<Browsers>>,
     mut commands: Commands,
 ) {
-    for (entity, mut viewport, edit, has_keymap) in &mut views {
+    for (entity, mut viewport, edit, has_keymap, has_file_view) in &mut views {
         let wanted_column = settings.word_wrap_column.max(1);
         if viewport.word_wrap == settings.word_wrap && viewport.word_wrap_column == wanted_column {
             continue;
@@ -408,9 +396,10 @@ fn sync_wrap_settings(
             if viewport.rows > 0 {
                 if let Some(scroll) =
                     ViewportScrollDelta::from((&mut *viewport, wanted.unwrap_or(0))).0
-                    && browsers.can_emit_to(&entity)
+                    && has_file_view
+                    && browsers.as_deref().is_some_and(|b| b.can_emit_to(&entity))
                 {
-                    commands.trigger(vmux_ecs::FileUiStateWrite::from_event(entity, &scroll));
+                    commands.trigger(FileUiStateWrite::from_event(entity, &scroll));
                 }
                 edit.core.viewport.top_row = viewport.top_row;
             }
@@ -482,7 +471,7 @@ fn file_fold_toggle(
     let _ = FoldHeaderToggled::from((&mut *edit.folds, line));
     edit.sync_fold_view();
     if let Some(header) = HidingFoldHeader::from((&*edit.folds, caret_line)).0 {
-        let at = crate::host::edit::buffer::LineStart::from((&edit.core.buffer, header as usize)).0;
+        let at = LineStart::from((&edit.core.buffer, header as usize)).0;
         edit.core.set_caret(at);
     }
     commands.trigger(ViewportRenderRequest::new(entity));
@@ -509,17 +498,15 @@ fn apply_lsp_folds(
         let Ok((mut edit, file)) = views.get_mut(fold.entity) else {
             continue;
         };
-        if vmux_path::PathIdentity::resolve(&file.path)
-            != vmux_path::PathIdentity::resolve(&fold.path)
-        {
+        if PathIdentity::resolve(&file.path) != PathIdentity::resolve(&fold.path) {
             continue;
         }
-        if fold.regions.is_empty() {
-            let regions = FoldIndent(&edit.core.buffer.rope).regions();
-            let _ = FoldRegionsUpdated::from((&mut *edit.folds, regions));
+        let regions = if fold.regions.is_empty() {
+            FoldIndent(&edit.core.buffer.rope).regions()
         } else {
-            let _ = FoldRegionsUpdated::from((&mut *edit.folds, fold.regions.clone()));
-        }
+            fold.regions.clone()
+        };
+        let _ = FoldRegionsUpdated::from((&mut *edit.folds, regions));
         edit.sync_fold_view();
         commands.trigger(ViewportRenderRequest::new(fold.entity));
         commands.trigger(CursorRenderRequest::new(fold.entity));

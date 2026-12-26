@@ -17,7 +17,10 @@ use crate::theme::ThemeStore;
 use crate::world::{BootConfig, CommandTracker, LayoutProjection};
 
 use super::input::TuiInputWriters;
-use super::types::{CommandPromptHistory, PowerModalSpawner, TuiDisplay, TuiModals, TuiPendingKey};
+use super::types::{
+    AnyModalFilter, CommandPromptHistory, FindWindowModal, RenameTabModal, TreePickerModal,
+    TuiDisplay, TuiModals, TuiPendingKey,
+};
 
 #[derive(SystemSet, Debug, Clone, Copy, PartialEq, Eq, Hash)]
 enum SessionSyncSet {
@@ -254,7 +257,7 @@ fn apply_tracker_requests(
     mut windows: Query<&mut TuiDisplay, With<PrimaryWindow>>,
     projection: LayoutProjection,
     mut modals: TuiModals,
-    mut power_spawner: PowerModalSpawner,
+    all_modals: Query<Entity, AnyModalFilter>,
 ) {
     let Ok(mut tracker) = trackers.single_mut() else {
         return;
@@ -267,15 +270,33 @@ fn apply_tracker_requests(
     }
     if tracker.choose_tree_requested {
         tracker.choose_tree_requested = false;
-        power_spawner.open_tree_picker(&mut display);
+        for entity in &all_modals {
+            modals.commands.entity(entity).try_despawn();
+        }
+        modals.commands.spawn(TreePickerModal::default());
+        display.full_clear = true;
     }
     if tracker.find_window_requested {
         tracker.find_window_requested = false;
         let query = tracker.find_window_query.take();
-        power_spawner.open_find_window(query, &mut display);
+        for entity in &all_modals {
+            modals.commands.entity(entity).try_despawn();
+        }
+        modals.commands.spawn(FindWindowModal {
+            query: query.unwrap_or_default(),
+            selected: 0,
+        });
+        display.full_clear = true;
     }
     if let Some((tab, current_name)) = tracker.rename_tab_requested.take() {
-        power_spawner.open_rename_tab(tab, current_name, &mut display);
+        for entity in &all_modals {
+            modals.commands.entity(entity).try_despawn();
+        }
+        modals.commands.spawn(RenameTabModal {
+            tab,
+            draft: current_name,
+        });
+        display.full_clear = true;
     }
     if tracker.space_picker_requested {
         tracker.space_picker_requested = false;

@@ -8,15 +8,18 @@ use bevy_math::Vec2;
 use bevy_time::prelude::Time;
 use bevy_transform::components::Transform;
 use std::option::Option;
-use vmux_ecs::layout::surface::Browser;
+use vmux_ecs::event::RecordVisitRequest;
+use vmux_ecs::layout::surface::{Browser, RendererPool, SurfaceBlocked, SurfaceHandoff};
 use vmux_ecs::page_open::{PageOpenError, PageOpenHandled, PageOpenSet, PageOpenTask};
-use vmux_ecs::profile::Projects;
+use vmux_ecs::profile::{ProfilePaths, Projects};
 use vmux_ecs::store::PageRestore;
-use vmux_ecs::{LastVisitedAt, PageMetadata, PageNavigation, Url};
+use vmux_ecs::{
+    LastVisitedAt, PageMetadata, PageNavigation, PageNavigationOps, Url, WorkspaceKind,
+};
 use vmux_flex::prelude::*;
 
-use super::editor::{FileNavigateRequest, FileView};
-use super::explorer::ExplorerState;
+use super::editor::{FileNavigateRequest, FileView, FileViewPath};
+use super::explorer::{ExplorerState, RestoreEditors};
 use super::navigation::PendingGoto;
 use super::viewport::FileViewport;
 use target::FilePageTarget;
@@ -30,7 +33,7 @@ pub(super) struct PageOpenPlugin;
 
 impl Plugin for PageOpenPlugin {
     fn build(&self, app: &mut App) {
-        app.add_message::<vmux_ecs::event::RecordVisitRequest>()
+        app.add_message::<RecordVisitRequest>()
             .add_plugins(bootstrap::BootstrapPlugin)
             .add_systems(
                 Update,
@@ -57,13 +60,13 @@ struct FileOpenContext<'w, 's> {
         (
             &'static FileView,
             &'static mut PageMetadata,
-            Option<&'static vmux_ecs::WorkspaceKind>,
-            Has<vmux_ecs::layout::surface::SurfaceBlocked>,
-            Has<vmux_ecs::layout::surface::SurfaceHandoff>,
+            Option<&'static WorkspaceKind>,
+            Has<SurfaceBlocked>,
+            Has<SurfaceHandoff>,
             Has<vmux_ecs::PageTransition>,
         ),
     >,
-    stack_workspaces: Query<'w, 's, (Option<&'static vmux_ecs::WorkspaceKind>, Has<PageRestore>)>,
+    stack_workspaces: Query<'w, 's, (Option<&'static WorkspaceKind>, Has<PageRestore>)>,
     visits: Query<
         'w,
         's,
@@ -72,7 +75,7 @@ struct FileOpenContext<'w, 's> {
     >,
     projects: Projects<'w, 's>,
     commands: Commands<'w, 's>,
-    record_writer: MessageWriter<'w, vmux_ecs::event::RecordVisitRequest>,
+    record_writer: MessageWriter<'w, RecordVisitRequest>,
 }
 
 impl FileOpenContext<'_, '_> {
@@ -135,7 +138,7 @@ impl FileOpenContext<'_, '_> {
         restoring: bool,
         path: &Path,
         knowledge_root: &Path,
-    ) -> (vmux_ecs::WorkspaceKind, String) {
+    ) -> (WorkspaceKind, String) {
         let (persisted, stack_restoring) = self
             .stack_workspaces
             .get(task.stack)
@@ -143,19 +146,19 @@ impl FileOpenContext<'_, '_> {
         let workspace = if task.url.trim_end_matches('/')
             == vmux_ecs::knowledge::KNOWLEDGE_PAGE_URL.trim_end_matches('/')
         {
-            vmux_ecs::WorkspaceKind::Knowledge
+            WorkspaceKind::Knowledge
         } else if restoring || stack_restoring {
             persisted.copied().unwrap_or_else(|| {
                 let root = vmux_path::PathIdentity::resolve(knowledge_root);
                 let resolved = vmux_path::PathIdentity::resolve(path);
                 if resolved.as_path().starts_with(root.as_path()) {
-                    vmux_ecs::WorkspaceKind::Knowledge
+                    WorkspaceKind::Knowledge
                 } else {
-                    vmux_ecs::WorkspaceKind::Editor
+                    WorkspaceKind::Editor
                 }
             })
         } else {
-            vmux_ecs::WorkspaceKind::Editor
+            WorkspaceKind::Editor
         };
         let page_url = PageOpenUrl(&task.url).resolve(self.restored.contains(task.stack), path);
         (workspace, page_url)
@@ -173,7 +176,7 @@ impl PageOpenUrl<'_> {
         };
         let knowledge = vmux_ecs::knowledge::KNOWLEDGE_PAGE_URL.trim_end_matches('/');
         if CodeLanding(clean).is_root() || restored || clean.trim_end_matches('/') == knowledge {
-            crate::host::editor::FileViewPath(path).url()
+            FileViewPath(path).url()
         } else if let Some(fragment) = fragment
             && url::Url::parse(clean)
                 .is_ok_and(|url| url.scheme() == "vmux" && url.host_str() == Some("pdf"))
@@ -186,16 +189,16 @@ impl PageOpenUrl<'_> {
 }
 
 #[derive(Clone, Copy)]
-struct FileViewBundle(vmux_ecs::WorkspaceKind);
+struct FileViewBundle(WorkspaceKind);
 
 impl FileViewBundle {
     fn build(self, url: &str, path: PathBuf) -> impl Bundle {
         let file = FileView { path };
-        let icon = crate::host::editor::FileViewPath(&file.path).page_icon();
+        let icon = FileViewPath(&file.path).page_icon();
         let title = if url.starts_with("vmux://") {
             url.to_string()
         } else {
-            crate::host::editor::FileViewPath(&file.path).page_title()
+            FileViewPath(&file.path).page_title()
         };
         (
             (
@@ -241,99 +244,21 @@ impl FileViewBundle {
     }
 }
 
-#[derive(bevy_ecs::system::SystemParam)]
-struct FileViewPreparer<'w, 's> {
-    time: Res<'w, Time>,
-    renderers: vmux_ecs::layout::surface::RendererPool<'w, 's>,
-}
-
-impl FileViewPreparer<'_, '_> {
-    fn prepare(
-        &mut self,
-        context: &mut FileOpenContext,
-        entity: Entity,
-        task: &PageOpenTask,
-        path: PathBuf,
-        workspace: vmux_ecs::WorkspaceKind,
-        page_url: &str,
-    ) -> Entity {
-        if let Some(view) = context.reusable_view(task.stack) {
-            if let Ok((file_view, mut metadata, current_workspace, _, _, _)) =
-                context.views.get_mut(view)
-            {
-                if current_workspace.copied() != Some(workspace) {
-                    context.commands.entity(view).insert(workspace);
-                }
-                if file_view.path != path {
-                    let request = FileNavigateRequest::new(view, path, 0);
-                    let request = if page_url.starts_with("vmux://") {
-                        request.with_page_url(page_url.to_string())
-                    } else {
-                        request
-                    };
-                    context.commands.trigger(request);
-                } else if page_url.starts_with("vmux://") {
-                    metadata.title = page_url.to_string();
-                    metadata.url = page_url.to_string();
-                    metadata.icon = vmux_api::PageIcon::None;
-                }
-            }
-            return view;
-        }
-        let previous = context
-            .children
-            .get(task.stack)
-            .map(|c| c.iter().collect::<Vec<_>>())
-            .unwrap_or_default();
-        for surface in &previous {
-            context
-                .commands
-                .entity(*surface)
-                .try_insert(vmux_ecs::layout::surface::SurfaceBlocked);
-        }
-        let renderer = (workspace == vmux_ecs::WorkspaceKind::Editor)
-            .then(|| self.renderers.take("file://", entity))
-            .flatten();
-        let bundle = (
-            FileViewBundle(workspace).build(page_url, path),
-            ChildOf(task.stack),
-        );
-        let view = match renderer {
-            Some(view) => {
-                context.commands.entity(view).insert(bundle);
-                view
-            }
-            None => context.commands.spawn(bundle).id(),
-        };
-        context.commands.entity(view).insert((
-            vmux_ecs::layout::surface::SurfaceHandoff::new(
-                previous,
-                task.id,
-                0,
-                self.time.elapsed(),
-            ),
-            Visibility::Hidden,
-        ));
-        view
-    }
-}
-
 fn handle_file(
     tasks: Query<(Entity, &PageOpenTask, Has<PageRestore>), PendingPageOpen>,
     mut context: FileOpenContext,
-    mut preparer: FileViewPreparer,
+    time: Res<Time>,
+    mut renderers: RendererPool,
 ) {
+    let knowledge_root = ProfilePaths::current().config().join("knowledge");
     for (entity, task, restoring) in &tasks {
         if !context
             .navigations
             .get(task.stack)
-            .is_ok_and(|navigation| vmux_ecs::PageNavigationOps(*navigation).matches(task.id))
+            .is_ok_and(|nav| PageNavigationOps(*nav).matches(task.id))
         {
             continue;
         }
-        let knowledge_root = vmux_ecs::profile::ProfilePaths::current()
-            .config()
-            .join("knowledge");
         let Some(path) = context.path(task, &knowledge_root) else {
             continue;
         };
@@ -350,19 +275,65 @@ fn handle_file(
         let (workspace, page_url) = context.presentation(task, restoring, &path, &knowledge_root);
         context.commands.entity(task.stack).insert(workspace);
         if !path.is_dir() {
-            let title = crate::host::editor::FileViewPath(&path).page_title();
-            context
-                .record_writer
-                .write(vmux_ecs::event::RecordVisitRequest {
-                    url: page_url.clone(),
-                    title,
-                });
+            let title = FileViewPath(&path).page_title();
+            context.record_writer.write(RecordVisitRequest {
+                url: page_url.clone(),
+                title,
+            });
         }
         let pending = PendingGoto::from_url(&task.url);
-        let view = preparer.prepare(&mut context, entity, task, path, workspace, &page_url);
-        let restored_stack = task.stack;
-        context.commands.queue(super::explorer::RestoreEditors {
-            stack: restored_stack,
+        let view = if let Some(view) = context.reusable_view(task.stack) {
+            if let Ok((file_view, mut metadata, current_workspace, _, _, _)) =
+                context.views.get_mut(view)
+            {
+                if current_workspace.copied() != Some(workspace) {
+                    context.commands.entity(view).insert(workspace);
+                }
+                if file_view.path != path {
+                    let mut req = FileNavigateRequest::new(view, path, 0);
+                    if page_url.starts_with("vmux://") {
+                        req = req.with_page_url(page_url.clone());
+                    }
+                    context.commands.trigger(req);
+                } else if page_url.starts_with("vmux://") {
+                    metadata.title = page_url.clone();
+                    metadata.url = page_url.clone();
+                    metadata.icon = vmux_api::PageIcon::None;
+                }
+            }
+            view
+        } else {
+            let previous = context
+                .children
+                .get(task.stack)
+                .map(|c| c.iter().collect::<Vec<_>>())
+                .unwrap_or_default();
+            for &surface in &previous {
+                context.commands.entity(surface).try_insert(SurfaceBlocked);
+            }
+            let renderer = (workspace == WorkspaceKind::Editor)
+                .then(|| renderers.take("file://", entity))
+                .flatten();
+            let bundle = (
+                FileViewBundle(workspace).build(&page_url, path),
+                ChildOf(task.stack),
+            );
+            let view = match renderer {
+                Some(view) => {
+                    context.commands.entity(view).insert(bundle);
+                    view
+                }
+                None => context.commands.spawn(bundle).id(),
+            };
+            let handoff = SurfaceHandoff::new(previous, task.id, 0, time.elapsed());
+            context
+                .commands
+                .entity(view)
+                .insert((handoff, Visibility::Hidden));
+            view
+        };
+        context.commands.queue(RestoreEditors {
+            stack: task.stack,
             view,
         });
         if let Some(pending) = pending {

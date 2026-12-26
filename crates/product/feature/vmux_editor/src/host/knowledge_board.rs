@@ -270,12 +270,12 @@ fn publish_board(
         ),
         With<PageReady>,
     >,
-    browsers: crate::host::delivery::Surface,
+    browsers: Option<NonSend<bevy_cef::prelude::Browsers>>,
     mut commands: Commands,
 ) {
-    if !browsers.available() {
+    let Some(browsers) = browsers.as_deref() else {
         return;
-    }
+    };
     for (entity, file, directory, mode) in &mut directories {
         if !browsers.can_emit_to(&entity) {
             continue;

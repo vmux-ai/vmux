@@ -4,8 +4,8 @@ use std::path::PathBuf;
 
 use crate::host::fold_filesystem::{FileWake, FilesystemPlugin};
 use crate::host::fold_preferences::{
-    FileId, FoldPlugin, FoldSet, Mutation, Preferences, RetryRequest, Root, State, Ticket,
-    UpdateRequest,
+    Collapsed, FileId, FoldPlugin, FoldSet, Loaded, Mutation, Record, RetryRequest, Root, Scope,
+    State, Ticket, UpdateRequest,
 };
 use bevy_app::prelude::*;
 use bevy_app::prelude::{App, Plugin};
@@ -64,8 +64,7 @@ fn bind(
 }
 
 fn attach(
-    roots: Query<Entity, (With<Root>, With<ActiveProfile>)>,
-    preferences: Preferences,
+    roots: Query<(&Root, &Scope), With<ActiveProfile>>,
     views: Query<(
         Entity,
         &FileView,
@@ -74,12 +73,13 @@ fn attach(
     )>,
     mut commands: Commands,
 ) {
-    let Ok(root) = roots.single() else {
+    let Ok((path, scope)) = roots.single() else {
         return;
     };
-    let Some(ticket) = preferences.ticket(root) else {
+    if path.0 != scope.0.path {
         return;
-    };
+    }
+    let ticket = &scope.0;
     for (entity, file, buffer, binding) in &views {
         let path = PathBuf::from(vmux_path::PathIdentity::resolve(&file.path));
         if !buffer.is_added()
@@ -102,14 +102,18 @@ fn attach(
 
 fn forward(
     views: Query<(Entity, &FileView, EditReadOnly, &Binding), With<FoldsDirty>>,
-    preferences: Preferences,
-    roots: Query<&State, With<Root>>,
+    roots: Query<(&Root, &Scope, Option<&Loaded>, &State)>,
     mut updates: MessageWriter<UpdateRequest>,
     mut retries: MessageWriter<RetryRequest>,
     mut commands: Commands,
 ) {
     for (entity, file, editor, binding) in &views {
-        if !preferences.ready(&binding.ticket)
+        let Ok((root_path, scope, loaded, state)) = roots.get(binding.ticket.owner) else {
+            continue;
+        };
+        if root_path.0 != binding.ticket.path
+            || scope.0 != binding.ticket
+            || loaded.is_none()
             || vmux_path::PathIdentity::resolve(&file.path).as_path() != binding.path
         {
             continue;
@@ -132,10 +136,7 @@ fn forward(
             file: FileId(binding.path.clone()),
             mutation: Mutation { collapse, expand },
         });
-        if roots
-            .get(binding.ticket.owner)
-            .is_ok_and(|state| state.error.is_some())
-        {
+        if state.error.is_some() {
             retries.write(RetryRequest(binding.ticket.clone()));
         }
         commands.entity(entity).remove::<FoldsDirty>();
@@ -143,18 +144,31 @@ fn forward(
 }
 
 fn project(
-    preferences: Preferences,
+    roots: Query<(&Root, &Scope, Option<&Loaded>)>,
+    records: Query<(&FileId, &Collapsed, &Revision, &ChildOf), With<Record>>,
     mut views: Query<(Entity, &FileView, Edit, &mut Binding, Has<FoldsDirty>)>,
     mut commands: Commands,
 ) {
     for (entity, file, mut editor, mut binding, dirty) in &mut views {
-        if !preferences.ready(&binding.ticket)
-            || vmux_path::PathIdentity::resolve(&file.path).as_path() != binding.path
-        {
+        let ready = roots
+            .get(binding.ticket.owner)
+            .is_ok_and(|(path, scope, loaded)| {
+                path.0 == binding.ticket.path && scope.0 == binding.ticket && loaded.is_some()
+            });
+        if !ready || vmux_path::PathIdentity::resolve(&file.path).as_path() != binding.path {
             continue;
         }
-        let record = preferences.get(&binding.ticket, &binding.path);
-        let revision = record.map(|(_, _, revision)| *revision);
+        let mut record = None;
+        for (id, collapsed, revision, parent) in &records {
+            if parent.parent() == binding.ticket.owner && id.0 == binding.path {
+                if record.is_some() {
+                    record = None;
+                    break;
+                }
+                record = Some((collapsed, revision));
+            }
+        }
+        let revision = record.map(|(_, revision)| *revision);
         if binding.initialized && binding.revision == revision && !editor.is_changed() {
             continue;
         }
@@ -162,7 +176,7 @@ fn project(
             continue;
         }
         let mut projected = BTreeSet::new();
-        if let Some((_, collapsed, _)) = record {
+        if let Some((collapsed, _)) = record {
             for region in &editor.folds.regions {
                 if collapsed.0.contains(&region.start) {
                     projected.insert(region.start);

@@ -26,7 +26,6 @@ use crate::tui;
 use bevy_app::App;
 use bevy_app::Update;
 use bevy_ecs::prelude::*;
-use bevy_ecs::system::SystemParam;
 use vmux_ecs::CreatedAt;
 use vmux_ecs::OperationState;
 use vmux_ecs::cli::CliResult;
@@ -74,37 +73,10 @@ fn receive(mailbox: Res<Mailbox>, mut messages: MessageWriter<Completion>, mut c
 #[derive(Component)]
 struct FailedExit(u8);
 
-#[derive(SystemParam)]
-struct Drains<'w, 's> {
-    running: Query<'w, 's, (Entity, &'static Started), With<Running>>,
-    pending_drains: Query<'w, 's, &'static PendingDrain>,
-}
-
-impl Drains<'_, '_> {
-    fn pending(&self, context: Entity) -> bool {
-        self.running
-            .iter()
-            .any(|(_, started)| started.context == context)
-            || self
-                .pending_drains
-                .iter()
-                .any(|drain| drain.context == context)
-    }
-
-    fn pending_other(&self, context: Entity, excluding: Entity) -> bool {
-        self.running
-            .iter()
-            .any(|(entity, started)| entity != excluding && started.context == context)
-            || self
-                .pending_drains
-                .iter()
-                .any(|drain| drain.context == context)
-    }
-}
-
 fn cancel(
     signals: Option<Res<signals::Signals>>,
-    drains: Drains,
+    running: Query<&Started, With<Running>>,
+    pending_drains: Query<&PendingDrain>,
     mut operations: Query<(Entity, &mut OperationState), (With<Accepted>, Without<CliResult>)>,
     mut commands: Commands,
 ) {
@@ -116,7 +88,9 @@ fn cancel(
     };
     for (entity, mut state) in &mut operations {
         *state = OperationState::Canceled;
-        if !drains.pending(entity) {
+        let pending = running.iter().any(|started| started.context == entity)
+            || pending_drains.iter().any(|drain| drain.context == entity);
+        if !pending {
             commands
                 .entity(entity)
                 .insert(CliResult(Ok((128 + signal) as u8)));
@@ -235,7 +209,8 @@ fn apply(
     )>,
     mut operations: Query<(&mut Settings, &mut OperationState), With<Accepted>>,
     leases: Query<&Lease>,
-    drains: Drains,
+    running: Query<(Entity, &Started), With<Running>>,
+    pending_drains: Query<&PendingDrain>,
     mailbox: Res<Mailbox>,
     mut commands: Commands,
 ) {
@@ -327,7 +302,10 @@ fn apply(
                     step: entity,
                     code: error.code() as u8,
                     diagnostic: error.to_string(),
-                    defer_exit: drains.pending_other(root, entity),
+                    defer_exit: running
+                        .iter()
+                        .any(|(other, started)| other != entity && started.context == root)
+                        || pending_drains.iter().any(|drain| drain.context == root),
                 });
             }
         }
@@ -338,11 +316,14 @@ fn apply(
 fn retire(
     requests: Query<(Entity, &Retirement, &OperationState), Without<CliResult>>,
     failed: Query<(Entity, &FailedExit), Without<CliResult>>,
-    drains: Drains,
+    running: Query<&Started, With<Running>>,
+    pending_drains: Query<&PendingDrain>,
     mut commands: Commands,
 ) {
     for (entity, failure, state) in &requests {
-        if drains.pending(entity) {
+        if running.iter().any(|started| started.context == entity)
+            || pending_drains.iter().any(|drain| drain.context == entity)
+        {
             continue;
         };
         let result = if *state == OperationState::Canceled {
@@ -355,7 +336,9 @@ fn retire(
         commands.entity(entity).insert(result);
     }
     for (entity, exit) in &failed {
-        if drains.pending(entity) {
+        if running.iter().any(|started| started.context == entity)
+            || pending_drains.iter().any(|drain| drain.context == entity)
+        {
             continue;
         }
         commands.entity(entity).insert(CliResult(Ok(exit.0)));
@@ -367,13 +350,17 @@ fn finish(
         (Entity, &Children, &OperationState),
         (With<Accepted>, Without<AutoBuild>, Without<CliResult>),
     >,
-    drains: Drains,
+    running: Query<&Started, With<Running>>,
+    pending_drains: Query<&PendingDrain>,
     origins: Query<&Started>,
     completed: Query<Entity, With<Completed>>,
     mut commands: Commands,
 ) {
     for (entity, children, state) in &operations {
-        if *state == OperationState::Canceled || drains.pending(entity) {
+        if *state == OperationState::Canceled
+            || running.iter().any(|started| started.context == entity)
+            || pending_drains.iter().any(|drain| drain.context == entity)
+        {
             continue;
         }
         let mut ready = true;

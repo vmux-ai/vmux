@@ -82,7 +82,6 @@ mod address;
 pub(crate) mod app_key;
 mod command_bar;
 pub(crate) mod config_form;
-mod delivery;
 pub(crate) mod directory;
 pub(crate) mod editing;
 pub(crate) mod editor;

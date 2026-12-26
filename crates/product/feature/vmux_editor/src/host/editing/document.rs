@@ -1,8 +1,8 @@
-use super::PreviewAccess;
+use super::ClipboardHandle;
 use crate::edit::core::EditCoreItem;
 use crate::edit::register::Registers;
 use crate::edit::{EditCore, EditOutcome, RegisterValue};
-use crate::host::delivery::Clipboard;
+use crate::host::navigation::CheckoutContext;
 use crate::keymap::vim::{Recorded, VimKeymap};
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
@@ -71,8 +71,8 @@ struct EditApply<'w, 's> {
             Option<&'static super::FileViewport>,
         ),
     >,
-    preview: PreviewAccess<'w, 's>,
-    clipboard: Clipboard<'w, 's>,
+    preview: CheckoutContext<'w, 's>,
+    clipboard: Option<Res<'w, ClipboardHandle>>,
     commands: Commands<'w, 's>,
 }
 
@@ -99,7 +99,8 @@ impl EditApply<'_, '_> {
             core.viewport.top_row = viewport.top_row;
         }
         if flags & CLIPBOARD_REGISTER != 0
-            && let Some(text) = self.clipboard.read(entity)
+            && self.clipboard.as_deref().is_some_and(|handle| handle.0)
+            && let Some(text) = vmux_ecs::clipboard::Clipboard::read_text()
             && text != core.registers.clipboard_shadow
         {
             core.registers.clipboard_shadow.clone_from(&text);

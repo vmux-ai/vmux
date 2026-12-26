@@ -7,13 +7,15 @@ use super::Root;
 use super::Sequence;
 use super::queries::ActiveRequest;
 use super::queries::Facts;
-use super::queries::Layouts;
+use super::queries::Layout;
 use super::queries::RequestRow;
 use super::requests::Bundle;
 use super::requests::BundlePhase;
 use super::requests::Signature;
 use super::requests::SignaturePhase;
 use super::state::CopyFrom;
+use super::state::Destination;
+use super::state::Draft;
 use super::state::Input;
 use super::state::Linking;
 use super::state::Rpath;
@@ -52,7 +54,8 @@ impl bevy_app::Plugin for AssemblyPlugin {
 fn copy_resources(
     mut requests: Query<RequestRow<Bundle, BundlePhase>, ActiveRequest>,
     facts: Facts,
-    layouts: Layouts,
+    destinations: Query<&Destination>,
+    drafts: Query<&Layout, With<Draft>>,
     wake: Res<JobWake>,
     mut io: IoWriter,
 ) {
@@ -96,7 +99,7 @@ fn copy_resources(
             .and_then(|pkg| pkg.tray_icon_name.as_deref())
             .unwrap_or("tray.png");
 
-        let Some((layout, _, _)) = layouts.get(entity) else {
+        let Ok(layout) = destinations.get(entity).and_then(|d| drafts.get(d.0)) else {
             continue;
         };
         let contents = layout.app.join("Contents");
@@ -148,7 +151,8 @@ fn copy_resources(
 fn configure_service(
     mut requests: Query<RequestRow<Bundle, BundlePhase>, ActiveRequest>,
     facts: Facts,
-    layouts: Layouts,
+    destinations: Query<&Destination>,
+    drafts: Query<&Layout, With<Draft>>,
     wake: Res<JobWake>,
     mut io: IoWriter,
 ) {
@@ -173,11 +177,10 @@ fn configure_service(
         let _debug = crate::repository::CheckoutDirectory::from((checkout, "debug")).0;
         let mut previous = None;
 
-        let Some((layout, _, _)) = layouts.get(entity) else {
+        let Ok(layout) = destinations.get(entity).and_then(|d| drafts.get(d.0)) else {
             continue;
         };
-        let plist = &layout.plist;
-        let service_plist = layout.service.join("Contents/Info.plist");
+        let (plist, service_plist) = (&layout.plist, layout.service.join("Contents/Info.plist"));
         let service_name = match serde_json::to_string(product.value("VMUX_HOST_SERVICE_NAME")) {
             Ok(name) => name,
             Err(error) => {
@@ -252,7 +255,8 @@ fn bundle_service(
     mut requests: Query<RequestRow<Bundle, BundlePhase>, ActiveRequest>,
     facts: Facts,
     roots: Query<&Root>,
-    layouts: Layouts,
+    destinations: Query<&Destination>,
+    drafts: Query<&Layout, With<Draft>>,
     wake: Res<JobWake>,
     mut io: IoWriter,
 ) {
@@ -292,7 +296,7 @@ fn bundle_service(
             .unwrap_or("service");
         let debug = crate::repository::CheckoutDirectory::from((checkout, "debug")).0;
 
-        let Some((layout, _, _)) = layouts.get(entity) else {
+        let Ok(layout) = destinations.get(entity).and_then(|d| drafts.get(d.0)) else {
             continue;
         };
         let Ok(root) = roots.get(entity) else {
@@ -353,16 +357,12 @@ fn bundle_wait(
             continue;
         }
         let previous_phase = *phase;
-        let _product = match settings.0.product(&checkout.root) {
-            Ok(product) => product,
-            Err(error) => {
-                io.commands
-                    .entity(entity)
-                    .insert(Failed(Failure::message(error.to_string())));
-                continue;
-            }
-        };
-        let _debug = crate::repository::CheckoutDirectory::from((checkout, "debug")).0;
+        if let Err(error) = settings.0.product(&checkout.root) {
+            io.commands
+                .entity(entity)
+                .insert(Failed(Failure::message(error.to_string())));
+            continue;
+        }
         let mut previous = None;
 
         let mut pending = false;
@@ -413,7 +413,8 @@ fn bundle_desktop(
     mut requests: Query<RequestRow<Bundle, BundlePhase>, ActiveRequest>,
     facts: Facts,
     roots: Query<&Root>,
-    layouts: Layouts,
+    destinations: Query<&Destination>,
+    drafts: Query<&Layout, With<Draft>>,
     wake: Res<JobWake>,
     mut io: IoWriter,
 ) {
@@ -456,7 +457,7 @@ fn bundle_desktop(
         let Some(stdlib) = facts.text::<StdlibSlot>(entity) else {
             continue;
         };
-        let Some((layout, _, _)) = layouts.get(entity) else {
+        let Ok(layout) = destinations.get(entity).and_then(|d| drafts.get(d.0)) else {
             continue;
         };
         let Ok(root) = roots.get(entity) else {

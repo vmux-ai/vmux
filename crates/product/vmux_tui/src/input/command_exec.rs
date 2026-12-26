@@ -5,6 +5,7 @@ use bevy::prelude::{Entity, Has, MessageWriter, Query, Res, ResMut, Single, With
 use serde_json::Value;
 use vmux_api::protocol::{ClientMessage, ProcessId};
 use vmux_api::space::{ProjectActivateRequest, ProjectForgetRequest};
+use vmux_api::terminal_keys::SendKeysInput;
 use vmux_command::CommandInvocation;
 use vmux_ecs::service::ServiceRequest;
 use vmux_layout::pane::SynchronizePanes;
@@ -20,49 +21,15 @@ use crate::world::{BootConfig, LayoutProjection};
 use super::command_options::{PasteBufferSummary, PromptOptionsExec, SettingsJsonPath};
 use super::command_parse::{PromptPathResolver, TuiPromptCommand};
 
-#[derive(SystemParam)]
-pub(crate) struct PromptTerminalRouter<'w, 's> {
-    synced: Query<'w, 's, Has<SynchronizePanes>>,
-    exited_terminals: Query<'w, 's, (), With<ProcessExited>>,
-}
+struct TargetTerminals(Vec<(Entity, ProcessId)>);
 
-impl PromptTerminalRouter<'_, '_> {
-    pub(crate) fn is_synchronized(&self, projection: &LayoutProjection) -> bool {
-        projection
-            .active_tab()
-            .is_some_and(|tab| self.synced.get(tab).unwrap_or(false))
-    }
-
-    pub(crate) fn respawn_pane(
-        &self,
-        projection: &LayoutProjection,
-        kill: bool,
-        invocations: &mut MessageWriter<CommandInvocation>,
-    ) -> Result<Option<String>, String> {
-        let tab = projection.active_tab().ok_or("No active terminal pane")?;
-        let pane = projection
-            .focused_pane_in(tab)
-            .ok_or("No active terminal pane")?;
-        let stack = projection
-            .active_stack_of(pane)
-            .ok_or("No active terminal pane")?;
-        let terminal = projection
-            .terminal_of(stack)
-            .ok_or("No active terminal pane")?;
-        let (pid, ..) = projection
-            .terminals
-            .get(terminal)
-            .map_err(|_| "No active terminal pane")?;
-        if pid.is_some() && !self.exited_terminals.contains(terminal) && !kill {
-            return Err("Pane is still running; pass -k to kill and respawn".into());
+impl From<(&LayoutProjection<'_, '_>, bool)> for TargetTerminals {
+    fn from((projection, synced): (&LayoutProjection<'_, '_>, bool)) -> Self {
+        if !synced {
+            return Self(projection.focused_terminal().into_iter().collect());
         }
-        invocations.write(CommandInvocation::new(Entity::PLACEHOLDER, "respawn_pane"));
-        Ok(None)
-    }
-
-    fn active_tab_terminals(projection: &LayoutProjection) -> Vec<(Entity, ProcessId)> {
         let Some(tab) = projection.active_tab() else {
-            return Vec::new();
+            return Self(Vec::new());
         };
         let mut stack: Vec<Entity> = Vec::new();
         if let Ok(children) = projection.children.get(tab) {
@@ -97,33 +64,85 @@ impl PromptTerminalRouter<'_, '_> {
                 result.push((terminal, *pid));
             }
         }
-        result
+        Self(result)
+    }
+}
+
+struct RespawnCheck;
+
+impl
+    TryFrom<(
+        &LayoutProjection<'_, '_>,
+        &Query<'_, '_, (), With<ProcessExited>>,
+        bool,
+    )> for RespawnCheck
+{
+    type Error = String;
+
+    fn try_from(
+        (projection, exited, kill): (
+            &LayoutProjection<'_, '_>,
+            &Query<'_, '_, (), With<ProcessExited>>,
+            bool,
+        ),
+    ) -> Result<Self, String> {
+        let tab = projection.active_tab().ok_or("No active terminal pane")?;
+        let pane = projection
+            .focused_pane_in(tab)
+            .ok_or("No active terminal pane")?;
+        let stack = projection
+            .active_stack_of(pane)
+            .ok_or("No active terminal pane")?;
+        let terminal = projection
+            .terminal_of(stack)
+            .ok_or("No active terminal pane")?;
+        let (pid, ..) = projection
+            .terminals
+            .get(terminal)
+            .map_err(|_| "No active terminal pane")?;
+        if pid.is_some() && !exited.contains(terminal) && !kill {
+            return Err("Pane is still running; pass -k to kill and respawn".into());
+        }
+        Ok(Self)
+    }
+}
+
+#[derive(SystemParam)]
+struct PromptSettingsExec<'w> {
+    layout_settings: Res<'w, LayoutSettings>,
+    settings_registry: Res<'w, SettingsRegistry>,
+    settings_document: ResMut<'w, SettingsDocument>,
+}
+
+impl PromptSettingsExec<'_> {
+    fn set_option(
+        &mut self,
+        path: String,
+        value: String,
+        saves: &mut MessageWriter<SettingsSaveRequest>,
+    ) -> Result<Option<String>, String> {
+        let value = serde_json::from_str::<Value>(&value).unwrap_or_else(|_| Value::String(value));
+        SettingsPatch {
+            path,
+            value,
+            from_agent: false,
+        }
+        .apply(&self.settings_registry, &mut self.settings_document)?;
+        saves.write(SettingsSaveRequest);
+        Ok(None)
     }
 
-    fn send_bytes(
-        &self,
-        projection: &LayoutProjection,
-        data: Vec<u8>,
-        service_requests: &mut MessageWriter<ServiceRequest>,
-    ) -> Result<(), String> {
-        if data.is_empty() {
-            return Ok(());
+    fn show_options(&self, path: Option<&str>) -> Result<Option<String>, String> {
+        match path {
+            None => Ok(Some(format!(
+                "layout.pane.gap={} · layout.pane.focus_follows_mouse={}",
+                self.layout_settings.pane.gap, self.layout_settings.pane.focus_follows_mouse
+            ))),
+            Some(path) => {
+                let root = Value::Object(self.settings_document.values.clone());
+                Ok(Some(SettingsJsonPath(&root).format_lookup(path)?))
+            }
         }
-        let targets = if self.is_synchronized(projection) {
-            Self::active_tab_terminals(projection)
-        } else {
-            projection.focused_terminal().into_iter().collect()
-        };
-        if targets.is_empty() {
-            return Err("No active terminal pane".to_string());
-        }
-        for (_, pid) in targets {
-            service_requests.write(ServiceRequest(ClientMessage::ProcessInput {
-                process_id: pid,
-                data: data.clone(),
-            }));
-        }
-        Ok(())
     }
 }
 
@@ -131,10 +150,9 @@ impl PromptTerminalRouter<'_, '_> {
 pub(crate) struct PromptExecContext<'w, 's> {
     pub(crate) history: Single<'w, 's, &'static mut CommandPromptHistory>,
     pub(crate) options: PromptOptionsExec<'w, 's>,
-    pub(crate) router: PromptTerminalRouter<'w, 's>,
-    pub(crate) layout_settings: Res<'w, LayoutSettings>,
-    pub(crate) settings_registry: Res<'w, SettingsRegistry>,
-    pub(crate) settings_document: ResMut<'w, SettingsDocument>,
+    synced: Query<'w, 's, Has<SynchronizePanes>>,
+    exited_terminals: Query<'w, 's, (), With<ProcessExited>>,
+    settings: PromptSettingsExec<'w>,
 }
 
 impl PromptExecContext<'_, '_> {
@@ -146,7 +164,7 @@ impl PromptExecContext<'_, '_> {
         display: &mut TuiDisplay,
         boot: &BootConfig,
         space_config: &mut ResMut<SpaceConfig>,
-        (settings_saves, command_invocations, service_requests): (
+        (saves, cmds, reqs): (
             &mut MessageWriter<SettingsSaveRequest>,
             &mut MessageWriter<CommandInvocation>,
             &mut MessageWriter<ServiceRequest>,
@@ -157,82 +175,82 @@ impl PromptExecContext<'_, '_> {
             | TuiPromptCommand::RenameSpace { .. }
             | TuiPromptCommand::DeleteSpace { .. }
             | TuiPromptCommand::SwitchSpace { .. } => modals
-                .run_space(projection, cmd, boot, space_config, settings_saves)
+                .run_space(projection, cmd, boot, space_config, saves)
                 .map(|()| None),
             TuiPromptCommand::PipePane { path } => {
-                self.options
-                    .pipe_pane(projection, boot, path, command_invocations)
+                self.options.pipe_pane(projection, boot, path, cmds)
             }
             TuiPromptCommand::RespawnPane { kill } => {
-                self.router
-                    .respawn_pane(projection, kill, command_invocations)
+                RespawnCheck::try_from((projection, &self.exited_terminals, kill))?;
+                cmds.write(CommandInvocation::new(Entity::PLACEHOLDER, "respawn_pane"));
+                Ok(None)
             }
             TuiPromptCommand::SynchronizePanes { state } => {
-                let current = self.router.is_synchronized(projection);
-                let next = state.unwrap_or(!current);
-                if next != current {
-                    command_invocations.write(CommandInvocation::new(
+                let cur = projection
+                    .active_tab()
+                    .is_some_and(|t| self.synced.get(t).unwrap_or(false));
+                let next = state.unwrap_or(!cur);
+                if next != cur {
+                    cmds.write(CommandInvocation::new(
                         Entity::PLACEHOLDER,
                         "synchronize_panes",
                     ));
                 }
-                let label = if next { "on" } else { "off" };
-                Ok(Some(format!("synchronize-panes: {label}")))
+                Ok(Some(format!(
+                    "synchronize-panes: {}",
+                    if next { "on" } else { "off" }
+                )))
             }
             TuiPromptCommand::ListKeys => Ok(Some(self.options.list_keys())),
             TuiPromptCommand::SetOption { path, value } => {
-                let value =
-                    serde_json::from_str::<Value>(&value).unwrap_or_else(|_| Value::String(value));
-                SettingsPatch {
-                    path,
-                    value,
-                    from_agent: false,
-                }
-                .apply(&self.settings_registry, &mut self.settings_document)?;
-                settings_saves.write(SettingsSaveRequest);
-                Ok(None)
+                self.settings.set_option(path, value, saves)
             }
-            TuiPromptCommand::ShowOptions { path } => match path.as_deref() {
-                None => Ok(Some(format!(
-                    "layout.pane.gap={} · layout.pane.focus_follows_mouse={}",
-                    self.layout_settings.pane.gap, self.layout_settings.pane.focus_follows_mouse
-                ))),
-                Some(path) => {
-                    let root = Value::Object(self.settings_document.values.clone());
-                    Ok(Some(SettingsJsonPath(&root).format_lookup(path)?))
-                }
-            },
+            TuiPromptCommand::ShowOptions { path } => self.settings.show_options(path.as_deref()),
             TuiPromptCommand::CapturePane { print } => self.options.capture_pane(projection, print),
             TuiPromptCommand::SendKeys { keys, literal, hex } => {
-                let bytes = Vec::<u8>::try_from(vmux_api::terminal_keys::SendKeysInput {
+                let input = SendKeysInput {
                     tokens: &keys,
                     literal,
                     hex,
-                })?;
-                self.router
-                    .send_bytes(projection, bytes, service_requests)
-                    .map(|()| None)
+                };
+                self.send_bytes(projection, Vec::<u8>::try_from(input)?, reqs)
             }
             TuiPromptCommand::ListBuffers => Ok(Some(
                 PasteBufferSummary(&self.options.buffers.entries).format(),
             )),
             TuiPromptCommand::PasteBuffer { index } => {
-                let bytes = PasteBufferSummary(&self.options.buffers.entries).bytes_at(index)?;
-                self.router
-                    .send_bytes(projection, bytes, service_requests)
-                    .map(|()| None)
+                let data = PasteBufferSummary(&self.options.buffers.entries).bytes_at(index)?;
+                self.send_bytes(projection, data, reqs)
             }
             action => modals
-                .run_action(
-                    projection,
-                    action,
-                    display,
-                    boot,
-                    command_invocations,
-                    service_requests,
-                )
+                .run_action(projection, action, display, boot, cmds, reqs)
                 .map(|()| None),
         }
+    }
+
+    fn send_bytes(
+        &self,
+        projection: &LayoutProjection,
+        data: Vec<u8>,
+        reqs: &mut MessageWriter<ServiceRequest>,
+    ) -> Result<Option<String>, String> {
+        if data.is_empty() {
+            return Ok(None);
+        }
+        let synced = projection
+            .active_tab()
+            .is_some_and(|t| self.synced.get(t).unwrap_or(false));
+        let targets = TargetTerminals::from((projection, synced)).0;
+        if targets.is_empty() {
+            return Err("No active terminal pane".into());
+        }
+        for (_, process_id) in targets {
+            reqs.write(ServiceRequest(ClientMessage::ProcessInput {
+                process_id,
+                data: data.clone(),
+            }));
+        }
+        Ok(None)
     }
 }
 

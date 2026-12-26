@@ -27,7 +27,6 @@ use crate::storage_runtime;
 use bevy_app::App;
 use bevy_app::Update;
 use bevy_ecs::prelude::*;
-use bevy_ecs::system::SystemParam;
 use vmux_ecs::OperationState;
 
 pub(crate) struct LaunchPlugin;
@@ -134,98 +133,98 @@ fn start(
     }
 }
 
-#[derive(SystemParam)]
-struct StorageDispatcher<'w, 's> {
-    loans: Query<'w, 's, &'static Lease>,
-    commands: Commands<'w, 's>,
-}
-
-impl StorageDispatcher<'_, '_> {
-    fn assign(&mut self, entity: Entity, started: &Started, request: storage_runtime::Request) {
-        self.commands.entity(entity).insert((
+fn dispatch_storage_check(
+    requests: Query<(Entity, &StorageCheckStep, &Started, &Settings), ReadyNativeStep>,
+    loans: Query<&Lease>,
+    mut commands: Commands,
+) {
+    for (entity, _, started, _) in &requests {
+        commands.entity(entity).insert((
             Assigned,
-            request,
+            storage_runtime::Request::new(storage_runtime::RequestKind::Check),
             storage_runtime::Captured {
                 root: started.context,
                 attempt: started.attempt,
             },
-            storage_runtime::Loan(
-                self.loans
-                    .get(started.context)
-                    .ok()
-                    .map(|lease| lease.0.clone()),
-            ),
+            storage_runtime::Loan(loans.get(started.context).ok().map(|lease| lease.0.clone())),
         ));
-    }
-}
-
-fn dispatch_storage_check(
-    requests: Query<(Entity, &StorageCheckStep, &Started, &Settings), ReadyNativeStep>,
-    mut dispatcher: StorageDispatcher,
-) {
-    for (entity, _, started, _) in &requests {
-        dispatcher.assign(
-            entity,
-            started,
-            storage_runtime::Request::new(storage_runtime::RequestKind::Check),
-        );
     }
 }
 
 fn dispatch_storage_preflight(
     requests: Query<(Entity, &StoragePreflightStep, &Started, &Settings), ReadyNativeStep>,
-    mut dispatcher: StorageDispatcher,
+    loans: Query<&Lease>,
+    mut commands: Commands,
 ) {
     for (entity, _, started, _) in &requests {
-        dispatcher.assign(
-            entity,
-            started,
+        commands.entity(entity).insert((
+            Assigned,
             storage_runtime::Request::new(storage_runtime::RequestKind::Preflight),
-        );
+            storage_runtime::Captured {
+                root: started.context,
+                attempt: started.attempt,
+            },
+            storage_runtime::Loan(loans.get(started.context).ok().map(|lease| lease.0.clone())),
+        ));
     }
 }
 
 fn dispatch_storage_finish(
     requests: Query<(Entity, &StorageFinishStep, &Started, &Settings), ReadyNativeStep>,
-    mut dispatcher: StorageDispatcher,
+    loans: Query<&Lease>,
+    mut commands: Commands,
 ) {
     for (entity, step, started, _) in &requests {
-        dispatcher.assign(
-            entity,
-            started,
+        commands.entity(entity).insert((
+            Assigned,
             storage_runtime::Request::finish(step.0.clone()),
-        );
+            storage_runtime::Captured {
+                root: started.context,
+                attempt: started.attempt,
+            },
+            storage_runtime::Loan(loans.get(started.context).ok().map(|lease| lease.0.clone())),
+        ));
     }
 }
 
 fn dispatch_storage_status(
     requests: Query<(Entity, &StorageStatusStep, &Started, &Settings), ReadyNativeStep>,
-    mut dispatcher: StorageDispatcher,
+    loans: Query<&Lease>,
+    mut commands: Commands,
 ) {
     for (entity, _, started, _) in &requests {
-        dispatcher.assign(
-            entity,
-            started,
+        commands.entity(entity).insert((
+            Assigned,
             storage_runtime::Request::new(storage_runtime::RequestKind::Report),
-        );
+            storage_runtime::Captured {
+                root: started.context,
+                attempt: started.attempt,
+            },
+            storage_runtime::Loan(loans.get(started.context).ok().map(|lease| lease.0.clone())),
+        ));
     }
 }
 
 fn dispatch_storage_clean(
     requests: Query<(Entity, &StorageCleanStep, &Started, &Settings), ReadyNativeStep>,
-    mut dispatcher: StorageDispatcher,
+    loans: Query<&Lease>,
+    mut commands: Commands,
 ) {
     for (entity, step, started, settings) in &requests {
-        dispatcher.assign(
-            entity,
-            started,
+        commands.entity(entity).insert((
+            Assigned,
             storage_runtime::Request::clean_targets(
                 step.apply
                     || settings.0.get("VMUX_BUILD_STORAGE_APPLY")
                         == Some(std::ffi::OsStr::new("1")),
                 step.allowed_targets.clone(),
             ),
-        );
+            storage_runtime::Captured {
+                root: started.context,
+                attempt: started.attempt,
+            },
+            storage_runtime::Loan(loans.get(started.context).ok().map(|lease| lease.0.clone())),
+        ));
     }
 }
 

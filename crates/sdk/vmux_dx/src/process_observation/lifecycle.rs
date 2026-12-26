@@ -8,13 +8,13 @@ use vmux_ecs::{JobWake, OperationBundle, OperationState, Ready};
 use vmux_job::{BlockingSubmit, BlockingTaskFailed, BlockingTaskRunning, Lane};
 
 use super::{
-    Drained, Failed, Owner, Phase, Read, ReadOutcome, Received, Request, Scope, Step, Submitted,
+    Drained, Failed, Owner, Phase, Read, ReadOutcome, Received, Request, Step, Submitted,
     SubmittedParent,
 };
-use crate::Lease;
 use crate::debug::jobs::{Flight, FlightPending, Guard};
 use crate::execution::Failure;
 use crate::storage_runtime::jobs::{Capture, Payload, ToolOutput};
+use crate::{Attempt, Lease};
 
 pub(super) struct LifecyclePlugin;
 
@@ -31,11 +31,19 @@ impl bevy_app::Plugin for LifecyclePlugin {
 
 fn initialize(
     incoming: Query<(Entity, &Request, &ChildOf), (Without<OperationState>, Without<Failed>)>,
-    scope: Scope,
+    owners: Query<(&Attempt, &ChildOf)>,
+    states: Query<&OperationState>,
     mut commands: Commands,
 ) {
     for (entity, request, parent) in &incoming {
-        if !scope.valid(request, parent) {
+        let valid = owners.get(parent.parent()).is_ok_and(|(attempt, context)| {
+            attempt.0 == request.attempt
+                && context.parent() == request.context
+                && states
+                    .get(request.context)
+                    .is_ok_and(|state| *state == OperationState::Running)
+        });
+        if !valid {
             commands.entity(entity).insert((
                 Phase::Processes,
                 Failed(Failure::message("Process observation owner changed")),
@@ -144,12 +152,20 @@ fn submit(
 
 fn cancel(
     requests: Query<(Entity, &Request, &ChildOf), Without<Drained>>,
-    scope: Scope,
+    owners: Query<(&Attempt, &ChildOf)>,
+    states: Query<&OperationState>,
     children: Query<(Entity, &Owner), With<Read>>,
     mut commands: Commands,
 ) {
     for (entity, request, parent) in &requests {
-        if crate::platform::SignalPending::from(()).0.is_none() && scope.valid(request, parent) {
+        let valid = owners.get(parent.parent()).is_ok_and(|(attempt, context)| {
+            attempt.0 == request.attempt
+                && context.parent() == request.context
+                && states
+                    .get(request.context)
+                    .is_ok_and(|state| *state == OperationState::Running)
+        });
+        if crate::platform::SignalPending::from(()).0.is_none() && valid {
             continue;
         }
         commands.entity(entity).insert(Failed(Failure::interrupted(

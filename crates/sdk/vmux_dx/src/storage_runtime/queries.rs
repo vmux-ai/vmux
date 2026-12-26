@@ -7,7 +7,6 @@ use super::Complete;
 use super::Current;
 use super::DepFile;
 use super::Deps;
-use super::DepsBuffer;
 use super::DepsUsage;
 use super::Expanded;
 use super::Failed;
@@ -29,7 +28,6 @@ use super::Received;
 use super::Removed;
 use super::Request;
 use super::Root;
-use super::ScanBatch;
 use super::Search;
 use super::Seed;
 use super::SeedChecked;
@@ -120,21 +118,6 @@ pub(super) struct Scan<'w, 's> {
 }
 
 #[derive(SystemParam)]
-pub(super) struct DirectoryScans<'w, 's> {
-    pub(super) batches: Query<'w, 's, &'static ScanBatch>,
-    pub(super) deps: Query<'w, 's, &'static mut DepsBuffer>,
-}
-
-impl DirectoryScans<'_, '_> {
-    pub(super) fn batch(&self, request: Entity) -> usize {
-        self.batches
-            .get(request)
-            .map(|batch| batch.0)
-            .unwrap_or(crate::storage_runtime::jobs::DEFAULT_DIRECTORY_BATCH)
-    }
-}
-
-#[derive(SystemParam)]
 pub(super) struct Profiles<'w, 's> {
     pub(super) available: Query<
         'w,
@@ -146,6 +129,25 @@ pub(super) struct Profiles<'w, 's> {
     pub(super) locks: Query<'w, 's, &'static Lock>,
     pub(super) parents: Query<'w, 's, &'static ChildOf>,
     pub(super) active: Query<'w, 's, (), With<Protected>>,
+}
+
+impl Profiles<'_, '_> {
+    pub(super) fn lock_ancestor(
+        &self,
+        mut entity: Entity,
+        stop: Entity,
+    ) -> Option<(Entity, std::sync::Arc<std::fs::File>)> {
+        while let Ok(parent) = self.parents.get(entity) {
+            entity = parent.parent();
+            if let Ok(value) = self.locks.get(entity) {
+                return Some((entity, value.0.clone()));
+            }
+            if entity == stop {
+                break;
+            }
+        }
+        None
+    }
 }
 
 #[derive(SystemParam)]

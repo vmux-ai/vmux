@@ -74,12 +74,15 @@ impl PackageNoticeExpiry {
 }
 
 #[derive(bevy_ecs::system::SystemParam)]
-struct PackageTargets<'w, 's> {
+struct PackageDelivery<'w, 's> {
     views: Query<'w, 's, (Entity, &'static crate::host::editor::FileView)>,
     registry: Single<'w, 's, &'static LspRegistry>,
+    active: Query<'w, 's, (Entity, &'static PackageNotice)>,
+    clock: Option<Res<'w, Clock>>,
+    commands: Commands<'w, 's>,
 }
 
-impl PackageTargets<'_, '_> {
+impl PackageDelivery<'_, '_> {
     fn matching(&self, target: Entity, package: &str) -> Vec<Entity> {
         let mut targets = vec![target];
         for (entity, view) in &self.views {
@@ -107,37 +110,30 @@ impl PackageTargets<'_, '_> {
             .and_then(|extension| ResolvedPackage::from((*self.registry, extension)).0)
             == Some(package)
     }
-}
 
-#[derive(bevy_ecs::system::SystemParam)]
-struct PackageNotices<'w, 's> {
-    active: Query<'w, 's, (Entity, &'static PackageNotice)>,
-    clock: Option<Res<'w, Clock>>,
-}
-
-impl PackageNotices<'_, '_> {
     fn publish(
-        &self,
+        &mut self,
         target: Entity,
         progress: LspInstallProgress,
         installed: bool,
         duration: Option<Duration>,
-        commands: &mut Commands,
     ) {
         for (entity, notice) in &self.active {
             if notice.target == target {
-                commands.entity(entity).despawn();
+                self.commands.entity(entity).despawn();
             }
         }
-        commands.trigger(vmux_ecs::FileUiStateWrite::from_event(
-            target,
-            &LspInstallNotice {
-                progress: Some(progress),
-                installed,
-            },
-        ));
-        let mut notice =
-            commands.spawn((Name::new("LSP install notice"), PackageNotice { target }));
+        self.commands
+            .trigger(vmux_ecs::FileUiStateWrite::from_event(
+                target,
+                &LspInstallNotice {
+                    progress: Some(progress),
+                    installed,
+                },
+            ));
+        let mut notice = self
+            .commands
+            .spawn((Name::new("LSP install notice"), PackageNotice { target }));
         if let (Some(duration), Some(clock)) = (duration, self.clock.as_deref()) {
             notice.insert(Deadline::<PackageNoticeExpiry>::after(clock, duration));
         }
@@ -306,43 +302,34 @@ fn poll_install_jobs(
 
 fn deliver_progress_outputs(
     outputs: Query<(Entity, &PackageProgressOutput)>,
-    targets: PackageTargets,
-    notices: PackageNotices,
-    mut commands: Commands,
+    mut delivery: PackageDelivery,
 ) {
     for (output_entity, output) in &outputs {
-        for target in targets.matching(output.target, &output.progress.name) {
-            if targets.contains(target) {
+        for target in delivery.matching(output.target, &output.progress.name) {
+            if delivery.contains(target) {
                 let duration = match output.progress.phase {
                     InstallPhase::Done => Some(PackageNoticeExpiry::DONE),
                     InstallPhase::Failed => Some(PackageNoticeExpiry::FAILED),
                     _ => None,
                 };
-                notices.publish(
-                    target,
-                    output.progress.clone(),
-                    false,
-                    duration,
-                    &mut commands,
-                );
+                delivery.publish(target, output.progress.clone(), false, duration);
             }
         }
-        commands.entity(output_entity).despawn();
+        delivery.commands.entity(output_entity).despawn();
     }
 }
 
 fn deliver_status_outputs(
     outputs: Query<(Entity, &PackageStatusOutput)>,
-    targets: PackageTargets,
-    notices: PackageNotices,
-    mut commands: Commands,
+    mut delivery: PackageDelivery,
 ) {
     for (output_entity, output) in &outputs {
-        let matching = targets.matching(output.target, &output.status.name);
+        let matching = delivery.matching(output.target, &output.status.name);
         if output.status.status == LspPkgStatus::Installed {
             for target in matching.iter().copied() {
-                if targets.uses_package(target, &output.status.name) {
-                    commands
+                if delivery.uses_package(target, &output.status.name) {
+                    delivery
+                        .commands
                         .entity(target)
                         .remove::<crate::lsp::manager::LspOpened>()
                         .remove::<crate::lsp::manager::LspStatusSent>();
@@ -350,8 +337,8 @@ fn deliver_status_outputs(
             }
         }
         for target in matching {
-            if targets.contains(target) {
-                notices.publish(
+            if delivery.contains(target) {
+                delivery.publish(
                     target,
                     LspInstallProgress {
                         name: output.status.name.clone(),
@@ -361,25 +348,24 @@ fn deliver_status_outputs(
                     },
                     true,
                     Some(PackageNoticeExpiry::DONE),
-                    &mut commands,
                 );
             }
         }
-        commands.entity(output_entity).despawn();
+        delivery.commands.entity(output_entity).despawn();
     }
 }
 
 fn clear_notices(
     reached: On<DeadlineReached<PackageNoticeExpiry>>,
     notices: Query<&PackageNotice>,
-    targets: PackageTargets,
+    views: Query<(), With<crate::host::editor::FileView>>,
     mut commands: Commands,
 ) {
     let entity = reached.event_target();
     let Ok(notice) = notices.get(entity) else {
         return;
     };
-    if targets.contains(notice.target) {
+    if views.contains(notice.target) {
         commands.trigger(vmux_ecs::FileUiStateWrite::from_event(
             notice.target,
             &LspInstallNotice::default(),

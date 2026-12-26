@@ -3,7 +3,6 @@ use std::time::Duration;
 
 use bevy_app::{App, Plugin, PostUpdate, Update};
 use bevy_ecs::prelude::*;
-use bevy_ecs::system::SystemParam;
 use vmux_time::{Clock, Deadline, RetryBackoff, TimePlugin};
 use web_time::Instant;
 
@@ -82,85 +81,108 @@ impl OperationExpiry {
     const RETENTION: Duration = Duration::from_secs(300);
 }
 
-#[derive(SystemParam)]
-struct Supersede<'w, 's> {
-    targets: Query<'w, 's, &'static TargetedOperations>,
-    entries: Query<
-        'w,
-        's,
-        (
-            &'static OperationKind,
-            &'static OperationState,
-            Option<&'static OperationPolicy>,
-            Option<&'static OperationTarget>,
-            Option<&'static Arrival>,
-        ),
-        With<Operation>,
-    >,
-}
-
-impl Supersede<'_, '_> {
-    fn cancel_previous(&self, current: Entity, commands: &mut Commands) {
-        let Ok((kind, state, Some(OperationPolicy::SupersedePrevious), Some(target), _)) =
-            self.entries.get(current)
-        else {
-            return;
-        };
-        if !matches!(state, OperationState::Pending | OperationState::Running) {
-            return;
-        }
-        let Ok(members) = self.targets.get(target.entity()) else {
-            return;
-        };
-        for other in members.iter() {
-            if other == current {
-                continue;
-            }
-            let Ok((other_kind, other_state, ..)) = self.entries.get(other) else {
-                continue;
-            };
-            if other_kind == kind
-                && matches!(
-                    other_state,
-                    OperationState::Pending | OperationState::Running
-                )
-            {
-                commands
-                    .entity(other)
-                    .try_insert(OperationState::Canceled)
-                    .try_remove::<(
-                        OperationAdmitted,
-                        OperationRetryWaiting,
-                        Deadline<TimeoutDeadline>,
-                        RetryBackoff<RetryDeadline>,
-                    )>();
-            }
-        }
-    }
-}
+type SupersedeEntryRow = (
+    &'static OperationKind,
+    &'static OperationState,
+    Option<&'static OperationPolicy>,
+    Option<&'static OperationTarget>,
+    Option<&'static Arrival>,
+);
 
 fn stamp_policy(
     trigger: On<Insert<OperationPolicy>>,
-    supersede: Supersede,
+    targets: Query<&TargetedOperations>,
+    entries: Query<SupersedeEntryRow, With<Operation>>,
     mut sequence: ResMut<Sequence>,
     mut commands: Commands,
 ) {
     let entity = trigger.event_target();
-    if let Ok((_, _, _, _, arrival)) = supersede.entries.get(entity)
-        && arrival.is_none()
-    {
+    let Ok((kind, state, policy, target, arrival)) = entries.get(entity) else {
+        return;
+    };
+    if arrival.is_none() {
         sequence.0 = sequence.0.saturating_add(1);
         commands.entity(entity).try_insert(Arrival(sequence.0));
     }
-    supersede.cancel_previous(entity, &mut commands);
+    if policy != Some(&OperationPolicy::SupersedePrevious)
+        || !matches!(state, OperationState::Pending | OperationState::Running)
+    {
+        return;
+    }
+    let Some(target) = target else {
+        return;
+    };
+    let Ok(members) = targets.get(target.entity()) else {
+        return;
+    };
+    for other in members.iter() {
+        if other == entity {
+            continue;
+        }
+        let Ok((other_kind, other_state, ..)) = entries.get(other) else {
+            continue;
+        };
+        if other_kind == kind
+            && matches!(
+                other_state,
+                OperationState::Pending | OperationState::Running
+            )
+        {
+            commands
+                .entity(other)
+                .try_insert(OperationState::Canceled)
+                .try_remove::<(
+                    OperationAdmitted,
+                    OperationRetryWaiting,
+                    Deadline<TimeoutDeadline>,
+                    RetryBackoff<RetryDeadline>,
+                )>();
+        }
+    }
 }
 
 fn attach_target(
     trigger: On<Insert<OperationTarget>>,
-    supersede: Supersede,
+    targets: Query<&TargetedOperations>,
+    entries: Query<SupersedeEntryRow, With<Operation>>,
     mut commands: Commands,
 ) {
-    supersede.cancel_previous(trigger.event_target(), &mut commands);
+    let entity = trigger.event_target();
+    let Ok((kind, state, Some(OperationPolicy::SupersedePrevious), Some(target), _)) =
+        entries.get(entity)
+    else {
+        return;
+    };
+    if !matches!(state, OperationState::Pending | OperationState::Running) {
+        return;
+    }
+    let Ok(members) = targets.get(target.entity()) else {
+        return;
+    };
+    for other in members.iter() {
+        if other == entity {
+            continue;
+        }
+        let Ok((other_kind, other_state, ..)) = entries.get(other) else {
+            continue;
+        };
+        if other_kind == kind
+            && matches!(
+                other_state,
+                OperationState::Pending | OperationState::Running
+            )
+        {
+            commands
+                .entity(other)
+                .try_insert(OperationState::Canceled)
+                .try_remove::<(
+                    OperationAdmitted,
+                    OperationRetryWaiting,
+                    Deadline<TimeoutDeadline>,
+                    RetryBackoff<RetryDeadline>,
+                )>();
+        }
+    }
 }
 
 fn detach_target(

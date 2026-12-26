@@ -53,20 +53,19 @@ impl TuiModals<'_, '_> {
             display.full_clear = true;
             return true;
         }
-        if !self.settings_modals.modals.is_empty() {
+        if let Ok((modal_entity, mut modal)) = self.settings_modals.single_mut() {
             let state = self.settings_state();
-            sidebar_drag.active = None;
-            pane_drag.targets.clear();
+            (sidebar_drag.active, pane_drag.targets) = (None, Vec::new());
             if mouse.button == 64 || mouse.button == 65 {
                 let delta = if mouse.button == 64 { -1 } else { 1 };
-                self.settings_modals.handle_scroll(delta, &state);
+                crate::settings::SettingsPointerInput::handle_scroll(&mut modal, delta, &state);
                 display.full_clear = true;
-            } else if mouse.pressed
-                && mouse.button == 0
-                && let Some((modal_entity, close, mutation)) = self
-                    .settings_modals
-                    .handle_click(mouse.col, mouse.row, hits, &state)
-            {
+            } else if mouse.pressed && mouse.button == 0 {
+                let ptr = crate::settings::SettingsPointerInput {
+                    col: mouse.col,
+                    row: mouse.row,
+                };
+                let (close, mutation) = ptr.handle_click(&mut modal, hits, &state);
                 if let Some(mutation) = mutation {
                     self.apply_settings_mutation(mutation, display, boot, projection);
                 }

@@ -120,7 +120,7 @@ type DirtyOutline = (
 
 fn emit_markdown(
     query: Query<(Entity, EditReadOnly, &FileView), DirtyOutline>,
-    browsers: crate::host::delivery::Surface,
+    browsers: Option<NonSend<bevy_cef::prelude::Browsers>>,
     mut commands: Commands,
 ) {
     for (entity, edit, file) in &query {
@@ -128,7 +128,10 @@ fn emit_markdown(
             commands.entity(entity).remove::<OutlineDirty>();
             continue;
         }
-        if !browsers.can_emit_to(&entity) {
+        if !browsers
+            .as_deref()
+            .is_some_and(|browsers| browsers.can_emit_to(&entity))
+        {
             continue;
         }
         let items = Vec::from(OutlineRows::from_markdown(
@@ -144,9 +147,12 @@ fn emit_markdown(
 
 fn clear_on_file_change(
     query: Query<Entity, (With<FileView>, Changed<FileView>)>,
-    browsers: crate::host::delivery::Surface,
+    browsers: Option<NonSend<bevy_cef::prelude::Browsers>>,
     mut commands: Commands,
 ) {
+    let Some(browsers) = browsers.as_deref() else {
+        return;
+    };
     for entity in &query {
         if browsers.can_emit_to(&entity) {
             commands.trigger(vmux_ecs::FileUiStateWrite::from_event(

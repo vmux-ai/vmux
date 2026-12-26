@@ -1,7 +1,3 @@
-use bevy::ecs::system::SystemParam;
-use bevy::prelude::{Entity, Query, With};
-use vmux_ecs::UiState;
-use vmux_setting::Settings;
 use vmux_setting::state::SettingsUiState;
 
 use crate::render::HitMap;
@@ -11,71 +7,61 @@ use super::navigation::SettingsNavigation;
 use super::steps::SettingsValueStep;
 use super::{FocusColumn, SettingsModal, SettingsMutation, SettingsRow};
 
-#[derive(SystemParam)]
-pub struct SettingsPointerInput<'w, 's> {
-    pub(crate) modals: Query<'w, 's, (Entity, &'static mut SettingsModal)>,
-    pub(crate) settings_entities:
-        Query<'w, 's, (Entity, &'static UiState<SettingsUiState>), With<Settings>>,
+pub struct SettingsPointerInput {
+    pub col: u16,
+    pub row: u16,
 }
 
-impl SettingsPointerInput<'_, '_> {
-    pub fn handle_scroll(&mut self, delta: i32, state: &SettingsUiState) -> bool {
-        let Ok((_, mut modal)) = self.modals.single_mut() else {
-            return false;
-        };
-        let rows = SettingsValueStep::current_rows(&modal, state);
-        SettingsValueStep::clamp_indices(&mut modal, state.sections.len(), &rows);
+impl SettingsPointerInput {
+    pub fn handle_scroll(modal: &mut SettingsModal, delta: i32, state: &SettingsUiState) {
+        let rows = SettingsValueStep::current_rows(modal, state);
+        SettingsValueStep::clamp_indices(modal, state.sections.len(), &rows);
         if modal.focus == FocusColumn::Sections {
             SettingsNavigation {
                 delta: if delta < 0 { -1 } else { 1 },
             }
-            .move_vertical(&mut modal, state, &rows);
+            .move_vertical(modal, state, &rows);
         } else {
             let step = if delta < 0 { -3 } else { 3 };
-            SettingsNavigation { delta: step }.move_row(&mut modal, state, &rows);
+            SettingsNavigation { delta: step }.move_row(modal, state, &rows);
         }
-        true
     }
 
     pub fn handle_click(
-        &mut self,
-        col: u16,
-        row: u16,
+        self,
+        modal: &mut SettingsModal,
         hits: &HitMap,
         state: &SettingsUiState,
-    ) -> Option<(Entity, bool, Option<SettingsMutation>)> {
-        let Ok((entity, mut modal)) = self.modals.single_mut() else {
-            return None;
-        };
+    ) -> (bool, Option<SettingsMutation>) {
         if let Some(modal_rect) = hits.settings_modal_rect
-            && !modal_rect.contains(col, row)
+            && !modal_rect.contains(self.col, self.row)
         {
-            return Some((entity, true, None));
+            return (true, None);
         }
         for &(y, section_idx) in &hits.settings_section_rows {
-            if y == row && col < hits.settings_split_x {
+            if y == self.row && self.col < hits.settings_split_x {
                 modal.section_index = section_idx;
                 modal.row_index = 0;
                 modal.row_scroll = 0;
                 modal.editing = None;
                 modal.adjusting = false;
                 modal.focus = FocusColumn::Sections;
-                let rows = SettingsValueStep::current_rows(&modal, state);
-                SettingsNavigation::select_first_interactive(&mut modal, &rows);
-                return Some((entity, false, None));
+                let rows = SettingsValueStep::current_rows(modal, state);
+                SettingsNavigation::select_first_interactive(modal, &rows);
+                return (false, None);
             }
         }
         for &(y, row_idx) in &hits.settings_field_rows {
-            if y == row && col >= hits.settings_split_x {
+            if y == self.row && self.col >= hits.settings_split_x {
                 let same_row = modal.focus == FocusColumn::Fields && modal.row_index == row_idx;
                 modal.focus = FocusColumn::Fields;
                 modal.row_index = row_idx;
                 modal.editing = None;
-                let rows = SettingsValueStep::current_rows(&modal, state);
-                return Some((entity, false, Self::click_row(&mut modal, &rows, same_row)));
+                let rows = SettingsValueStep::current_rows(modal, state);
+                return (false, Self::click_row(modal, &rows, same_row));
             }
         }
-        Some((entity, false, None))
+        (false, None)
     }
 
     fn click_row(

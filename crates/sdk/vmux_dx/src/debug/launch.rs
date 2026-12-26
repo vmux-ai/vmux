@@ -4,7 +4,6 @@ use super::DecideStage;
 use super::Failed;
 use super::IoWriter;
 use super::queries::Facts;
-use super::queries::Scope;
 use super::requests::Run;
 use super::requests::RunPhase;
 use super::state::BranchSlot;
@@ -125,7 +124,6 @@ fn report_missing(
 fn run_verify(
     mut requests: Query<super::queries::RequestRow<Run, RunPhase>, super::queries::ActiveRequest>,
     facts: Facts,
-    scope: Scope,
     targets: Query<&Target>,
     wake: Res<JobWake>,
     mut io: IoWriter,
@@ -139,7 +137,7 @@ fn run_verify(
         if platform != "desktop" {
             continue;
         }
-        if facts.pending(entity) || !scope.live(entity) {
+        if facts.pending(entity) || !facts.live(entity) {
             continue;
         }
         let previous_phase = *phase;
@@ -205,7 +203,6 @@ fn run_verify(
 fn run_execute(
     mut requests: Query<super::queries::RequestRow<Run, RunPhase>, super::queries::ActiveRequest>,
     facts: Facts,
-    scope: Scope,
     targets: Query<&Target>,
     wake: Res<JobWake>,
     mut io: IoWriter,
@@ -221,7 +218,7 @@ fn run_execute(
         if platform != "desktop" {
             continue;
         }
-        if facts.pending(entity) || !scope.live(entity) {
+        if facts.pending(entity) || !facts.live(entity) {
             continue;
         }
         let previous_phase = *phase;

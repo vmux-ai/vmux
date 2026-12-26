@@ -129,13 +129,13 @@ impl BufferShape {
 
 fn file_set(
     trigger: On<UiEvent<FileShapeSet>>,
-    mut views: Query<Edit>,
-    browsers: crate::host::delivery::Surface,
+    mut views: Query<(Edit, Has<crate::host::editor::FileView>)>,
+    browsers: Option<NonSend<bevy_cef::prelude::Browsers>>,
     mut commands: Commands,
 ) {
     let entity = trigger.event().page;
     let wanted = trigger.event().payload;
-    let Ok(mut edit) = views.get_mut(entity) else {
+    let Ok((mut edit, has_file_view)) = views.get_mut(entity) else {
         return;
     };
     let shape = BufferShape {
@@ -148,7 +148,11 @@ fn file_set(
         document: Some(edit.core.revision.identity),
         shape,
     });
-    if !browsers.can_emit_to(&entity) {
+    if !has_file_view
+        || !browsers
+            .as_deref()
+            .is_some_and(|browsers| browsers.can_emit_to(&entity))
+    {
         return;
     }
     commands.trigger(vmux_ecs::FileUiStateWrite::from_event(

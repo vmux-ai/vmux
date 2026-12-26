@@ -12,7 +12,7 @@ use vmux_job::{
 use super::jobs::{
     CleanupFlight, CleanupQueue, CleanupRoute, Flight, Guard, Payload, TemporaryValue,
 };
-use super::queries::Scope;
+use super::queries::Facts;
 use super::state::{CleanupWitness, Optional, Submitted};
 use super::{Admitted, Failed, Io, Lease, Owner, Queued, Request, Root, Stage};
 use crate::execution::Failure;
@@ -71,7 +71,7 @@ fn collect<J, V, D>(
     >,
     roots: Query<(Entity, &Root, Option<&Failed>), With<Request>>,
     states: Query<&OperationState, Without<Io>>,
-    scope: Scope,
+    facts: Facts,
     mut commands: Commands,
 ) where
     J: Component,
@@ -82,7 +82,7 @@ fn collect<J, V, D>(
         let Ok((request, root, failed)) = roots.get(parent.parent()) else {
             continue;
         };
-        if !scope.live(request)
+        if !facts.live(request)
             || submitted_parent.0 != parent.parent()
             || failed.is_some()
             || !states
@@ -128,7 +128,7 @@ fn submit<J, V, P>(
             Without<BlockingTaskRunning<Outcome<J, V>>>,
         ),
     >,
-    scope: Scope,
+    facts: Facts,
     leases: Query<&Lease>,
     temporary: Query<(&TemporaryValue, &ChildOf)>,
     wake: Res<JobWake>,
@@ -141,10 +141,10 @@ fn submit<J, V, P>(
     P: TryFrom<(J, CancelToken, Arc<Guard>), Error = Failure> + Into<Payload<V>> + 'static,
 {
     for (entity, job, parent) in &pending {
-        if !scope.live(parent.parent()) {
+        if !facts.live(parent.parent()) {
             continue;
         }
-        let Ok(entry) = scope.requests.get(parent.parent()) else {
+        let Ok(entry) = facts.requests.get(parent.parent()) else {
             continue;
         };
         let root = entry.0.0;
@@ -160,7 +160,7 @@ fn submit<J, V, P>(
                     temporary_dirs.push(directory.0.clone());
                 }
             }
-            let Ok((req_root, owner, _, _, _, _)) = scope.requests.get(current) else {
+            let Ok((req_root, owner, _, _, _, _)) = facts.requests.get(current) else {
                 break;
             };
             if owner.0 == req_root.0 {

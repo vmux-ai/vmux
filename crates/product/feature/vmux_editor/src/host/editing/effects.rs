@@ -1,7 +1,9 @@
 use super::document::Edited;
 use super::*;
+use crate::host::editor::FileView;
 use bevy_app::prelude::{App, Plugin};
-use bevy_ecs::prelude::{Commands, Entity, EntityEvent, On, Query};
+use bevy_cef::prelude::Browsers;
+use bevy_ecs::prelude::{Commands, Entity, EntityEvent, NonSend, On, Query, Res, With};
 
 pub(super) struct EffectsPlugin;
 
@@ -95,9 +97,9 @@ pub(crate) struct UnfoldAllRequest {
 
 fn save(
     trigger: On<SaveRequest>,
-    mut views: Query<Edit>,
-    preview: PreviewAccess,
-    browsers: crate::host::delivery::Surface,
+    mut views: Query<Edit, With<FileView>>,
+    preview: crate::host::navigation::CheckoutContext,
+    browsers: Option<NonSend<Browsers>>,
     mut commands: Commands,
 ) {
     let event = trigger.event();
@@ -108,11 +110,7 @@ fn save(
     if event
         .document
         .is_some_and(|id| id != edit.core.revision.identity)
-        || preview.previews.contains(entity)
-        || preview
-            .checkout
-            .preview(entity, &edit.core.buffer.path)
-            .is_some()
+        || preview.read_only(entity, &edit.core.buffer.path)
     {
         return;
     }
@@ -123,7 +121,10 @@ fn save(
         Ok(bytes) => bytes,
         Err(unmappable) => {
             tracing::warn!(path = %path.display(), "editor save refused: {unmappable}");
-            if browsers.can_emit_to(&entity) {
+            if browsers
+                .as_deref()
+                .is_some_and(|browsers| browsers.can_emit_to(&entity))
+            {
                 commands.trigger(vmux_ecs::FileUiStateWrite::from_event(
                     entity,
                     &FileErrorEvent {
@@ -153,7 +154,11 @@ fn save(
                     },
                 });
             }
-            if (event.encoding.is_some() || encoding_changed) && browsers.can_emit_to(&entity) {
+            if (event.encoding.is_some() || encoding_changed)
+                && browsers
+                    .as_deref()
+                    .is_some_and(|browsers| browsers.can_emit_to(&entity))
+            {
                 commands.trigger(vmux_ecs::FileUiStateWrite::from_event(
                     entity,
                     &vmux_ecs::event::FileEncodingEvent { encoding },
@@ -166,7 +171,10 @@ fn save(
         }
         Err(e) => {
             tracing::warn!(path = %path.display(), "editor save failed: {e}");
-            if browsers.can_emit_to(&entity) {
+            if browsers
+                .as_deref()
+                .is_some_and(|browsers| browsers.can_emit_to(&entity))
+            {
                 commands.trigger(vmux_ecs::FileUiStateWrite::from_event(
                     entity,
                     &FileErrorEvent {
@@ -182,7 +190,7 @@ fn save(
 fn paste(
     trigger: On<PasteRequest>,
     documents: Query<&crate::edit::document::Revision>,
-    mut clipboard: crate::host::delivery::Clipboard,
+    clipboard: Option<Res<ClipboardHandle>>,
     mut commands: Commands,
 ) {
     let event = trigger.event();
@@ -192,7 +200,10 @@ fn paste(
     if event.document.is_some_and(|id| id != revision.identity) {
         return;
     }
-    let Some(text) = clipboard.read(event.entity) else {
+    if !clipboard.as_deref().is_some_and(|handle| handle.0) {
+        return;
+    }
+    let Some(text) = vmux_ecs::clipboard::Clipboard::read_text() else {
         return;
     };
     commands.trigger(super::document::PasteTextRequest {
@@ -204,8 +215,8 @@ fn paste(
 
 fn scroll(
     trigger: On<ScrollRequest>,
-    mut views: Query<(Edit, &mut FileViewport)>,
-    browsers: crate::host::delivery::Surface,
+    mut views: Query<(Edit, &mut FileViewport), With<FileView>>,
+    browsers: Option<NonSend<Browsers>>,
     mut commands: Commands,
 ) {
     let event = trigger.event();
@@ -223,7 +234,9 @@ fn scroll(
     let target = (vp.top_row as i64 + event.lines as i64).clamp(0, u32::MAX as i64) as u32;
     let target = ScrollWindow::new(visible, target, vp.rows).top();
     if let Some(scroll) = crate::host::viewport::ViewportScrollDelta::from((&mut *vp, target)).0
-        && browsers.can_emit_to(&entity)
+        && browsers
+            .as_deref()
+            .is_some_and(|browsers| browsers.can_emit_to(&entity))
     {
         commands.trigger(vmux_ecs::FileUiStateWrite::from_event(entity, &scroll));
     }
@@ -236,8 +249,8 @@ fn scroll(
 
 fn scroll_cursor(
     trigger: On<ScrollCursorRequest>,
-    mut views: Query<(Edit, &mut FileViewport)>,
-    browsers: crate::host::delivery::Surface,
+    mut views: Query<(Edit, &mut FileViewport), With<FileView>>,
+    browsers: Option<NonSend<Browsers>>,
     mut commands: Commands,
 ) {
     let event = trigger.event();
@@ -260,7 +273,9 @@ fn scroll_cursor(
         crate::edit::command::ScrollPlacement::Bottom => row.saturating_sub(rows - 1),
     };
     if let Some(scroll) = crate::host::viewport::ViewportScrollDelta::from((&mut *vp, target)).0
-        && browsers.can_emit_to(&entity)
+        && browsers
+            .as_deref()
+            .is_some_and(|browsers| browsers.can_emit_to(&entity))
     {
         commands.trigger(vmux_ecs::FileUiStateWrite::from_event(entity, &scroll));
     }

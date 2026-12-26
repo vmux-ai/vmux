@@ -1,5 +1,4 @@
 use crate::host::editor::EditReadOnly;
-#[cfg(test)]
 use bevy_cef::prelude::Browsers;
 use std::collections::HashSet;
 use std::path::PathBuf;
@@ -196,13 +195,15 @@ fn drain_file_changes(
 
 fn reload_changed_files(
     files: Query<(Entity, &FileView, Option<EditReadOnly>), With<FileReloadRequested>>,
-    browsers: crate::host::delivery::Surface,
+    browsers: Option<NonSend<Browsers>>,
     mut lsp_changes: Option<MessageWriter<vmux_lsp::CloseDocument>>,
     mut commands: Commands,
 ) {
     for (entity, file, edit) in &files {
         commands.entity(entity).remove::<FileReloadRequested>();
-        let ready = browsers.can_emit_to(&entity);
+        let ready = browsers
+            .as_deref()
+            .is_some_and(|browsers| browsers.can_emit_to(&entity));
 
         if file.path.is_dir() {
             let entries = crate::host::directory::DirectoryPath(&file.path).read();

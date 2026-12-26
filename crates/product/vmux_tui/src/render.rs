@@ -35,7 +35,7 @@ use crate::tty_session::{DegradedFrame, TtySessionProfile};
 use crate::world::SplitAxis;
 use crate::world::{
     Divider, LayoutProjection, PaneRect, PowerOverlayState, Rect, TerminalPtySize,
-    WorkspaceTreeQuery, WorkspaceWindowQuery,
+    WorkspaceTreeEntries, WorkspaceWindowEntries,
 };
 
 use frame::{FrameCanvas, FrameOverlays, FramePowerOverlays};
@@ -111,8 +111,6 @@ pub(crate) struct RenderedFrame {
 #[derive(SystemParam)]
 struct RenderPowerOverlays<'w, 's> {
     state: PowerOverlayState<'w, 's>,
-    tree: WorkspaceTreeQuery<'w, 's>,
-    windows: WorkspaceWindowQuery<'w, 's>,
     tree_pickers: Query<'w, 's, &'static TreePickerModal>,
     find_windows: Query<'w, 's, &'static FindWindowModal>,
     rename_tabs: Query<'w, 's, &'static RenameTabModal>,
@@ -123,16 +121,17 @@ impl RenderPowerOverlays<'_, '_> {
         FramePowerOverlays {
             synchronized: self.state.is_synchronized(),
             display_panes: self.state.active_display_panes(),
-            tree_picker: self
-                .tree_pickers
-                .iter()
-                .next()
-                .map(|modal| (modal.selected, self.tree.entries(&modal.collapsed))),
+            tree_picker: self.tree_pickers.iter().next().map(|modal| {
+                (
+                    modal.selected,
+                    WorkspaceTreeEntries::from((&self.state.nodes, &modal.collapsed)).0,
+                )
+            }),
             find_window: self.find_windows.iter().next().map(|modal| {
                 (
                     modal.query.clone(),
                     modal.selected,
-                    self.windows.entries(&modal.query),
+                    WorkspaceWindowEntries::from((&self.state.nodes, modal.query.as_str())).0,
                 )
             }),
             rename_tab: self

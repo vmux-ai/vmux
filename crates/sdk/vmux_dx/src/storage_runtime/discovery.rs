@@ -3,9 +3,9 @@ use super::Cache;
 use super::Candidate;
 use super::Deps;
 use super::Expanded;
+use super::Failed;
 use super::Increment;
 use super::Incremental;
-use super::IoWriter;
 use super::Metadata;
 use super::Phase;
 use super::Profile;
@@ -13,10 +13,11 @@ use super::Purpose;
 use super::PurposeKind;
 use super::RequestKind;
 use super::Root;
+use super::ScanBatch;
 use super::Search;
+use super::StorageIoJob;
 use super::Tagged;
 use super::Usage;
-use super::queries::DirectoryScans;
 use super::queries::Receipts;
 use super::queries::Scan;
 use crate::execution::Failure;
@@ -53,7 +54,7 @@ fn directory(
     mut requests: Query<super::queries::RequestRow, super::queries::ActiveRequest>,
     facts: Query<super::queries::FactRow>,
     receipts: Receipts,
-    mut io: IoWriter,
+    mut commands: Commands,
 ) {
     for (entity, request, captured, mut phase) in &mut requests {
         let Ok((checkout, _, _, _)) = facts.get(captured.root) else {
@@ -70,33 +71,32 @@ fn directory(
                     }
                     received = true;
                     if metadata.as_ref().is_some_and(|metadata| metadata.is_file()) {
-                        io.request(
-                            ReadFile(checkout.target.join("CACHEDIR.TAG")),
-                            entity,
-                            Purpose::new(PurposeKind::Tag),
-                        );
+                        commands.queue(StorageIoJob {
+                            job: ReadFile(checkout.target.join("CACHEDIR.TAG")),
+                            root: entity,
+                            purpose: Purpose::new(PurposeKind::Tag),
+                        });
                         *phase = Phase::TagRead;
                     } else {
                         if matches!(
                             request.kind,
                             RequestKind::Preflight | RequestKind::Clean | RequestKind::Finish
                         ) {
-                            io.notice(
-                                captured.root,
-                                crate::tui::NoticeTone::Stdout,
-                                "Build storage: no Cargo cache tag; cache deletion skipped".into(),
-                            );
+                            commands.write_message(crate::tui::Notice::stdout(
+                                Some(captured.root),
+                                "Build storage: no Cargo cache tag; cache deletion skipped",
+                            ));
                         }
                         *phase = Phase::Roots;
                     }
-                    io.commands.entity(receipt).despawn();
+                    commands.entity(receipt).despawn();
                 }
                 if !received && !receipts.pending.iter().any(|(root, _)| root.0 == entity) {
-                    io.request(
-                        Inspect(checkout.target.join("CACHEDIR.TAG")),
-                        entity,
-                        Purpose::new(PurposeKind::Tag),
-                    );
+                    commands.queue(StorageIoJob {
+                        job: Inspect(checkout.target.join("CACHEDIR.TAG")),
+                        root: entity,
+                        purpose: Purpose::new(PurposeKind::Tag),
+                    });
                 }
             }
             Phase::TagRead => {
@@ -110,26 +110,26 @@ fn directory(
                         Ok(text)
                             if text.contains("Signature: 8a477f597d28d172789f06886806bc55") =>
                         {
-                            io.commands.entity(entity).insert(Tagged);
+                            commands.entity(entity).insert(Tagged);
                         }
                         Ok(_) => {
                             if matches!(
                                 request.kind,
                                 RequestKind::Preflight | RequestKind::Clean | RequestKind::Finish
                             ) {
-                                io.notice(
-                                    captured.root,
-                                    crate::tui::NoticeTone::Stdout,
-                                    "Build storage: no Cargo cache tag; cache deletion skipped"
-                                        .into(),
-                                );
+                                commands.write_message(crate::tui::Notice::stdout(
+                                    Some(captured.root),
+                                    "Build storage: no Cargo cache tag; cache deletion skipped",
+                                ));
                             }
                         }
                         Err(error) => {
-                            io.fail(entity, Failure::message(error.to_string()));
+                            commands
+                                .entity(entity)
+                                .insert(Failed(Failure::message(error.to_string())));
                         }
                     }
-                    io.commands.entity(receipt).despawn();
+                    commands.entity(receipt).despawn();
                     *phase = Phase::Roots;
                 }
             }
@@ -143,8 +143,8 @@ fn scan_roots(
     facts: Query<super::queries::FactRow>,
     receipts: Receipts,
     scan: Scan,
-    directories: DirectoryScans,
-    mut io: IoWriter,
+    batches: Query<&ScanBatch>,
+    mut commands: Commands,
 ) {
     for (entity, _request, captured, mut phase) in &mut requests {
         let Ok((checkout, _, _, _)) = facts.get(captured.root) else {
@@ -154,11 +154,14 @@ fn scan_roots(
             continue;
         }
         if scan.missing.contains(entity) {
-            io.commands.entity(entity).insert(Usage(0));
+            commands.entity(entity).insert(Usage(0));
             *phase = Phase::Usage;
             continue;
         }
-        let batch_size = directories.batch(entity);
+        let batch_size = batches
+            .get(entity)
+            .map(|batch| batch.0)
+            .unwrap_or(super::jobs::DEFAULT_DIRECTORY_BATCH);
         let mut received = false;
         for (receipt, root, purpose, batch) in &receipts.entries {
             if root.0 != entity || !(purpose.kind == PurposeKind::Roots && purpose.entity.is_none())
@@ -170,7 +173,7 @@ fn scan_roots(
                 if metadata.is_dir()
                     && let Some(file_name) = path.file_name()
                 {
-                    io.commands.spawn((
+                    commands.spawn((
                         Search,
                         Root(entity),
                         Cwd(path.clone()),
@@ -181,35 +184,39 @@ fn scan_roots(
                 }
             }
             if let Some(next) = &batch.next {
-                io.request_batch(
-                    batch.path.clone(),
-                    Some(next.clone()),
-                    batch_size,
-                    entity,
-                    Purpose::new(PurposeKind::Roots),
-                );
+                commands.queue(StorageIoJob {
+                    job: super::jobs::ReadDirectoryBatch {
+                        path: batch.path.clone(),
+                        cursor: Some(next.clone()),
+                        batch: batch_size,
+                    },
+                    root: entity,
+                    purpose: Purpose::new(PurposeKind::Roots),
+                });
             } else {
                 *phase = Phase::Profiles;
             }
-            io.commands.entity(receipt).despawn();
+            commands.entity(receipt).despawn();
         }
         if !received
             && !receipts.pending.iter().any(|(root, _)| root.0 == entity)
             && !scan.searches.iter().any(|(_, root, _)| root.0 == entity)
         {
-            io.commands.spawn((
+            commands.spawn((
                 Search,
                 Root(entity),
                 Cwd(checkout.target.clone()),
                 ChildOf(entity),
             ));
-            io.request_batch(
-                checkout.target.clone(),
-                None,
-                batch_size,
-                entity,
-                Purpose::new(PurposeKind::Roots),
-            );
+            commands.queue(StorageIoJob {
+                job: super::jobs::ReadDirectoryBatch {
+                    path: checkout.target.clone(),
+                    cursor: None,
+                    batch: batch_size,
+                },
+                root: entity,
+                purpose: Purpose::new(PurposeKind::Roots),
+            });
         }
     }
 }
@@ -219,7 +226,7 @@ fn scan_profiles(
     facts: Query<super::queries::FactRow>,
     receipts: Receipts,
     scan: Scan,
-    mut io: IoWriter,
+    mut commands: Commands,
 ) {
     for (entity, _request, captured, mut phase) in &mut requests {
         let Ok((_checkout, _, _, _)) = facts.get(captured.root) else {
@@ -234,8 +241,7 @@ fn scan_profiles(
                 planned = true;
                 for name in ["debug", "release", "cef-helper"] {
                     let path = path.0.join(name);
-                    let candidate = io
-                        .commands
+                    let candidate = commands
                         .spawn((
                             Candidate,
                             Root(entity),
@@ -244,13 +250,13 @@ fn scan_profiles(
                             ChildOf(search),
                         ))
                         .id();
-                    io.request(
-                        Inspect(path),
-                        entity,
-                        Purpose::targeted(PurposeKind::Profiles, candidate),
-                    );
+                    commands.queue(StorageIoJob {
+                        job: Inspect(path),
+                        root: entity,
+                        purpose: Purpose::targeted(PurposeKind::Profiles, candidate),
+                    });
                 }
-                io.commands.entity(search).insert(Expanded);
+                commands.entity(search).insert(Expanded);
             }
             for (receipt, root, purpose, PathMetadata(metadata)) in &receipts.metadata {
                 if root.0 != entity {
@@ -265,16 +271,16 @@ fn scan_profiles(
                 };
                 match metadata {
                     Some(metadata) if metadata.is_dir() => {
-                        io.commands
+                        commands
                             .entity(*candidate)
                             .insert((Profile, Metadata(metadata.clone())))
                             .remove::<Candidate>();
                     }
                     _ => {
-                        io.commands.entity(*candidate).despawn();
+                        commands.entity(*candidate).despawn();
                     }
                 }
-                io.commands.entity(receipt).despawn();
+                commands.entity(receipt).despawn();
             }
             if !planned && !receipts.pending.iter().any(|(root, _)| root.0 == entity) {
                 *phase = Phase::Caches;
@@ -288,8 +294,8 @@ fn scan_caches(
     facts: Query<super::queries::FactRow>,
     receipts: Receipts,
     scan: Scan,
-    directories: DirectoryScans,
-    mut io: IoWriter,
+    batches: Query<&ScanBatch>,
+    mut commands: Commands,
 ) {
     for (entity, _request, captured, phase) in &mut requests {
         let Ok((_checkout, _, _, _)) = facts.get(captured.root) else {
@@ -298,7 +304,10 @@ fn scan_caches(
         if *phase != Phase::Caches {
             continue;
         }
-        let batch_size = directories.batch(entity);
+        let batch_size = batches
+            .get(entity)
+            .map(|batch| batch.0)
+            .unwrap_or(super::jobs::DEFAULT_DIRECTORY_BATCH);
 
         let mut _planned = false;
         for (profile, root, path) in &scan.profiles {
@@ -308,8 +317,7 @@ fn scan_caches(
             _planned = true;
             for name in [".fingerprint", "deps", "build", "incremental", "examples"] {
                 let path = path.0.join(name);
-                let candidate = io
-                    .commands
+                let candidate = commands
                     .spawn((
                         Candidate,
                         Root(entity),
@@ -318,22 +326,24 @@ fn scan_caches(
                         ChildOf(profile),
                     ))
                     .id();
-                io.request(
-                    Inspect(path),
-                    entity,
-                    Purpose::targeted(PurposeKind::Caches, candidate),
-                );
+                commands.queue(StorageIoJob {
+                    job: Inspect(path),
+                    root: entity,
+                    purpose: Purpose::targeted(PurposeKind::Caches, candidate),
+                });
             }
             if path.0.file_name() == Some(OsStr::new("release")) {
-                io.request_batch(
-                    path.0.clone(),
-                    None,
-                    batch_size,
-                    entity,
-                    Purpose::targeted(PurposeKind::CacheEntries, profile),
-                );
+                commands.queue(StorageIoJob {
+                    job: super::jobs::ReadDirectoryBatch {
+                        path: path.0.clone(),
+                        cursor: None,
+                        batch: batch_size,
+                    },
+                    root: entity,
+                    purpose: Purpose::targeted(PurposeKind::CacheEntries, profile),
+                });
             }
-            io.commands.entity(profile).insert(Expanded);
+            commands.entity(profile).insert(Expanded);
         }
         for (receipt, root, purpose, PathMetadata(metadata)) in &receipts.metadata {
             if root.0 != entity {
@@ -349,30 +359,32 @@ fn scan_caches(
 
             match metadata {
                 Some(metadata) if metadata.is_dir() => {
-                    io.commands
+                    commands
                         .entity(*candidate)
                         .insert((Cache, Metadata(metadata.clone())))
                         .remove::<Candidate>();
                     if let Ok(path) = scan.paths.get(*candidate) {
                         if path.0.file_name() == Some(OsStr::new("incremental")) {
-                            io.commands.entity(*candidate).insert(Incremental);
-                            io.request_batch(
-                                path.0.clone(),
-                                None,
-                                batch_size,
-                                entity,
-                                Purpose::targeted(PurposeKind::Increments, *candidate),
-                            );
+                            commands.entity(*candidate).insert(Incremental);
+                            commands.queue(StorageIoJob {
+                                job: super::jobs::ReadDirectoryBatch {
+                                    path: path.0.clone(),
+                                    cursor: None,
+                                    batch: batch_size,
+                                },
+                                root: entity,
+                                purpose: Purpose::targeted(PurposeKind::Increments, *candidate),
+                            });
                         } else if path.0.file_name() == Some(OsStr::new("deps")) {
-                            io.commands.entity(*candidate).insert(Deps);
+                            commands.entity(*candidate).insert(Deps);
                         }
                     }
                 }
                 _ => {
-                    io.commands.entity(*candidate).despawn();
+                    commands.entity(*candidate).despawn();
                 }
             }
-            io.commands.entity(receipt).despawn();
+            commands.entity(receipt).despawn();
         }
     }
 }
@@ -381,8 +393,8 @@ fn collect_caches(
     mut requests: Query<super::queries::RequestRow, super::queries::ActiveRequest>,
     facts: Query<super::queries::FactRow>,
     receipts: Receipts,
-    directories: DirectoryScans,
-    mut io: IoWriter,
+    batches: Query<&ScanBatch>,
+    mut commands: Commands,
 ) {
     for (entity, _request, captured, mut phase) in &mut requests {
         let Ok((checkout, settings, _, _)) = facts.get(captured.root) else {
@@ -397,7 +409,10 @@ fn collect_caches(
         if *phase != Phase::Caches {
             continue;
         }
-        let batch_size = directories.batch(entity);
+        let batch_size = batches
+            .get(entity)
+            .map(|batch| batch.0)
+            .unwrap_or(super::jobs::DEFAULT_DIRECTORY_BATCH);
         let mut continued = false;
         for (receipt, root, purpose, batch) in &receipts.entries {
             if root.0 != entity {
@@ -412,7 +427,7 @@ fn collect_caches(
                         if !metadata.is_dir() {
                             continue;
                         }
-                        io.commands.spawn((
+                        commands.spawn((
                             Increment,
                             Root(entity),
                             Cwd(path.clone()),
@@ -445,7 +460,7 @@ fn collect_caches(
                         {
                             continue;
                         }
-                        io.commands.spawn((
+                        commands.spawn((
                             Artifact,
                             Root(entity),
                             Cwd(path.clone()),
@@ -459,15 +474,17 @@ fn collect_caches(
             }
             if let Some(next) = &batch.next {
                 continued = true;
-                io.request_batch(
-                    batch.path.clone(),
-                    Some(next.clone()),
-                    batch_size,
-                    entity,
-                    *purpose,
-                );
+                commands.queue(StorageIoJob {
+                    job: super::jobs::ReadDirectoryBatch {
+                        path: batch.path.clone(),
+                        cursor: Some(next.clone()),
+                        batch: batch_size,
+                    },
+                    root: entity,
+                    purpose: *purpose,
+                });
             }
-            io.commands.entity(receipt).despawn();
+            commands.entity(receipt).despawn();
         }
 
         if !continued && !receipts.pending.iter().any(|(root, _)| root.0 == entity) {

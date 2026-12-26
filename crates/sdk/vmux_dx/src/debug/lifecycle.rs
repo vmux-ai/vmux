@@ -3,7 +3,7 @@ use bevy_ecs::prelude::*;
 use vmux_ecs::{JobWake, OperationState};
 
 use super::publish::PublishPhase;
-use super::queries::{Facts, Scope};
+use super::queries::{Facts, ScopeRequestRow};
 use super::requests::{
     Acquire, AcquirePhase, Bundle, BundlePhase, Capacity, CapacityPhase, Clear, ClearPhase,
     Compile, CompilePhase, IdentityPhase, IdentityRequest, Inheritance, Invoke, InvokePhase, Run,
@@ -203,13 +203,39 @@ fn cancel(
     requests: Query<(Entity, &Root, &Owner, Option<&Failed>), (With<Request>, Without<Complete>)>,
     roots: Query<&OperationState, Without<Io>>,
     owners: Query<&Failed, With<Request>>,
-    scope: Scope,
+    scope_requests: Query<ScopeRequestRow, With<Request>>,
     mut effects: Query<(&ChildOf, &mut OperationState), With<Io>>,
     mut commands: Commands,
 ) {
     for (entity, root, owner, failure) in &requests {
         let parent_failure = owners.get(owner.0).ok();
-        if scope.live(entity)
+        let mut cursor = entity;
+        let live = crate::platform::SignalPending::from(()).0.is_none()
+            && loop {
+                let Ok((req_root, req_owner, parent, req_failure, captured, attempt)) =
+                    scope_requests.get(cursor)
+                else {
+                    break false;
+                };
+                if req_failure.is_some() || req_owner.0 != parent.parent() {
+                    break false;
+                }
+                if let Some(captured) = captured
+                    && (captured.root != req_root.0
+                        || captured.root != parent.parent()
+                        || attempt.is_none_or(|current| current.0 != captured.attempt))
+                {
+                    break false;
+                }
+                if req_owner.0 == req_root.0 {
+                    break captured.is_some()
+                        && roots
+                            .get(req_root.0)
+                            .is_ok_and(|state| *state == OperationState::Running);
+                }
+                cursor = req_owner.0;
+            };
+        if live
             && roots
                 .get(root.0)
                 .is_ok_and(|state| *state == OperationState::Running)

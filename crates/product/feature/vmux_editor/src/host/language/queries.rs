@@ -89,8 +89,8 @@ fn references(
 
 fn rename(
     trigger: On<EditorRenameRequest>,
-    views: Query<EditReadOnly>,
-    browsers: crate::host::delivery::Surface,
+    views: Query<EditReadOnly, With<crate::host::editor::FileView>>,
+    browsers: Option<NonSend<bevy_cef::prelude::Browsers>>,
     mut commands: Commands,
 ) {
     let entity = trigger.event_target();
@@ -99,7 +99,11 @@ fn rename(
     };
     let (line, _, char_col, line_text) = edit.caret_lsp_position();
     let current = EditReadOnlyItem::word_at(&line_text, char_col);
-    if current.is_empty() || !browsers.can_emit_to(&entity) {
+    if current.is_empty()
+        || !browsers
+            .as_deref()
+            .is_some_and(|browsers| browsers.can_emit_to(&entity))
+    {
         return;
     }
     let prompt = FileRenamePrompt {

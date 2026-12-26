@@ -248,7 +248,7 @@ fn packaged_page_root_uses_resources_webview_host_dir() {
     let host_dir = root.join("webview-apps").join("terminal");
     std::fs::create_dir_all(&host_dir).unwrap();
 
-    let found = assets::PageAssetEmbedder::packaged_root(Some(&root), "terminal");
+    let found = assets::EmbedPageAssets::packaged_root(Some(&root), "terminal");
 
     let _ = std::fs::remove_dir_all(&root);
     assert_eq!(found, Some(host_dir));
@@ -262,7 +262,7 @@ fn packaged_page_root_ignores_missing_host_dir() {
     ));
     std::fs::create_dir_all(&root).unwrap();
 
-    let found = assets::PageAssetEmbedder::packaged_root(Some(&root), "terminal");
+    let found = assets::EmbedPageAssets::packaged_root(Some(&root), "terminal");
 
     let _ = std::fs::remove_dir_all(&root);
     assert_eq!(found, None);
@@ -329,7 +329,7 @@ fn registered_hosts_fall_back_to_the_stylesheet_bundle() {
     };
 
     assert_eq!(
-        assets::PageAssetEmbedder::page_root(&manifest, None),
+        assets::EmbedPageAssets::page_root(&manifest, None),
         PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../vmux_ui/dist")
     );
 }
@@ -343,7 +343,7 @@ fn packaged_page_root_falls_back_to_shared_webview_dist() {
     let shared = root.join("webview-apps").join("_shared");
     std::fs::create_dir_all(&shared).unwrap();
 
-    let found = assets::PageAssetEmbedder::packaged_root(Some(&root), "history");
+    let found = assets::EmbedPageAssets::packaged_root(Some(&root), "history");
 
     let _ = std::fs::remove_dir_all(&root);
     assert_eq!(found, Some(shared));
@@ -353,7 +353,7 @@ fn packaged_page_root_falls_back_to_shared_webview_dist() {
 fn macos_resources_dir_resolves_from_bundle_executable() {
     let exe = Path::new("/Applications/Vmux.app/Contents/MacOS/Vmux");
 
-    let resources = assets::PageAssetEmbedder::resources_from_exe(exe);
+    let resources = assets::EmbedPageAssets::resources_from_exe(exe);
 
     assert_eq!(
         resources,
@@ -375,21 +375,13 @@ fn embed_skips_symlink_loops_external_symlinks_and_fifos() {
     let cname = std::ffi::CString::new(fifo.as_os_str().as_encoded_bytes()).unwrap();
     assert_eq!(unsafe { libc::mkfifo(cname.as_ptr(), 0o600) }, 0);
 
-    let mut registry = bevy_asset::io::embedded::EmbeddedAssetRegistry::default();
-    let manifest = PageManifest {
-        route: "test",
-        url: "vmux://test/",
-        asset_host: "test",
-        owns_subtree: false,
-        title: "Test",
-        title_message_id: None,
-        replaces_command: None,
-        keywords: &[],
-        icon: None,
-        command_bar: false,
-        startup: false,
-        reports_title: false,
-        placement: PagePlacement::DEFAULT,
-    };
-    assets::PageAssetEmbedder::embed_page_assets(&mut registry, &manifest, dir.path()).unwrap();
+    let mut world = World::new();
+    world.insert_resource(bevy_asset::io::embedded::EmbeddedAssetRegistry::default());
+    bevy_ecs::prelude::Command::apply(
+        assets::EmbedPageAssets {
+            asset_host: "test",
+            root: dir.path().to_path_buf(),
+        },
+        &mut world,
+    );
 }
