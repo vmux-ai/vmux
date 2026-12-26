@@ -24,7 +24,7 @@ impl Plugin for PersistPlugin {
 }
 
 fn mutate(
-    mut requests: MessageReader<UpdateRequest>,
+    mut requests: PopulatedMessageReader<UpdateRequest>,
     mut roots: Query<(&Root, &Scope, Option<&mut State>), With<Loaded>>,
     mut records: Query<
         (
@@ -133,7 +133,7 @@ fn mutate(
 }
 
 fn finish(
-    mut completed: MessageReader<SaveCompleted>,
+    mut completed: PopulatedMessageReader<SaveCompleted>,
     mut roots: Query<(&Root, &Scope, &Saving, &mut State)>,
     mut commands: Commands,
 ) {
@@ -176,7 +176,7 @@ fn finish(
 }
 
 fn save(
-    mut roots: Query<(Entity, &Root, &Scope, &mut State, Has<Retry>), With<Loaded>>,
+    mut roots: Populated<(Entity, &Root, &Scope, &mut State, Has<Retry>), With<Loaded>>,
     records: Query<(&FileId, &Collapsed, &ChildOf), With<Record>>,
     mut requests: MessageWriter<SaveRequest>,
     mut commands: Commands,

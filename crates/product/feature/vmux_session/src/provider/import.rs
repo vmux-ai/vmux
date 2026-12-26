@@ -297,7 +297,7 @@ fn import(
 }
 
 fn maintain(
-    imports: Query<(Entity, &OperationState), With<Import>>,
+    imports: Populated<(Entity, &OperationState), With<Import>>,
     leases: ImportLeases,
     mut commands: Commands,
 ) {
@@ -367,7 +367,7 @@ fn finish(
 }
 
 fn reject(
-    mut rejected: MessageReader<crate::mutation::Rejected>,
+    mut rejected: PopulatedMessageReader<crate::mutation::Rejected>,
     imports: Query<(Entity, &SessionId, &vmux_ecs::Uuid, &OperationState), With<Import>>,
     mut commands: Commands,
 ) {

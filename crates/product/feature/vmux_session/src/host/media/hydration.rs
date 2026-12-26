@@ -123,7 +123,7 @@ impl AttachmentTasks<'_, '_> {
 }
 
 fn submit_attachments(
-    pending: Query<
+    pending: Populated<
         (Entity, &PendingChatAttachment, &OperationState),
         (
             With<Operation>,

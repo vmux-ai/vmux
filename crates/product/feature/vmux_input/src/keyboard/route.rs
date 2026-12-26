@@ -242,7 +242,7 @@ impl Routing<'_, '_> {
 }
 
 fn reset_stale_chords(
-    mut streams: Query<(Entity, &ChildOf, &mut NativeChord), With<KeyboardStream>>,
+    mut streams: Populated<(Entity, &ChildOf, &mut NativeChord), With<KeyboardStream>>,
     maps: Query<Ref<Keymap>>,
     routing: Routing,
 ) {
@@ -264,7 +264,7 @@ fn reset_stale_chords(
 }
 
 fn route(
-    mut packets: MessageReader<KeyboardPress>,
+    mut packets: PopulatedMessageReader<KeyboardPress>,
     mut streams: Query<(Entity, &ChildOf, &mut NativeChord), With<KeyboardStream>>,
     maps: Query<Ref<Keymap>>,
     routing: Routing,
@@ -334,7 +334,7 @@ fn route(
 }
 
 fn publish_suppression(
-    streams: Query<(Entity, &ChildOf, &NativeChord), With<KeyboardStream>>,
+    streams: Populated<(Entity, &ChildOf, &NativeChord), With<KeyboardStream>>,
     maps: Query<&Keymap>,
     contexts: Query<&KeyboardContext>,
     captures: Query<(), With<NativeKeyCapture>>,
@@ -437,7 +437,7 @@ impl From<(&KeyCombo, bool)> for NativeDirectCombo {
 }
 
 fn release_capture(
-    mut inputs: MessageReader<NativeKeyInput>,
+    mut inputs: PopulatedMessageReader<NativeKeyInput>,
     captures: Query<Entity, With<NativeKeyCapture>>,
     mut commands: Commands,
 ) {

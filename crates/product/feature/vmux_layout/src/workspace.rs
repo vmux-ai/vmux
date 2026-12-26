@@ -88,7 +88,7 @@ pub struct WorkspaceStackSelected {
 }
 
 fn select_tab(
-    mut requests: MessageReader<SelectWorkspaceTab>,
+    mut requests: PopulatedMessageReader<SelectWorkspaceTab>,
     tabs: Query<(Entity, &ChildOf), With<WorkspaceTab>>,
     mut selected: MessageWriter<WorkspaceTabSelected>,
     mut commands: Commands,
@@ -118,7 +118,7 @@ fn select_tab(
 }
 
 fn select_stack(
-    mut requests: MessageReader<SelectWorkspaceStack>,
+    mut requests: PopulatedMessageReader<SelectWorkspaceStack>,
     stacks: Query<(Entity, &ChildOf), With<WorkspaceStack>>,
     mut selected: MessageWriter<WorkspaceStackSelected>,
     mut commands: Commands,
@@ -148,7 +148,7 @@ fn select_stack(
 }
 
 fn toggle_zoom(
-    mut requests: MessageReader<TogglePaneZoom>,
+    mut requests: PopulatedMessageReader<TogglePaneZoom>,
     mut panes: Query<Option<&mut WorkspaceZoomed>, With<crate::Pane>>,
     mut commands: Commands,
 ) {

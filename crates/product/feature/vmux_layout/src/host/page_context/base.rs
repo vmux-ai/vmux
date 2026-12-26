@@ -33,7 +33,7 @@ impl Plugin for BasePlugin {
 }
 
 fn execution_directory(
-    operations: Query<(
+    operations: Populated<(
         Entity,
         &TargetCheckout,
         &GitDirectory,
@@ -98,7 +98,7 @@ fn execution_directory(
 }
 
 fn remote(
-    operations: Query<(
+    operations: Populated<(
         Entity,
         &TargetCheckout,
         &ResolutionProgress,
@@ -152,7 +152,7 @@ fn remote(
 }
 
 fn candidate(
-    operations: Query<(
+    operations: Populated<(
         Entity,
         &TargetCheckout,
         &BaseAttempt,
@@ -227,7 +227,7 @@ fn candidate(
 }
 
 fn configuration(
-    operations: Query<(
+    operations: Populated<(
         Entity,
         &TargetCheckout,
         &DefaultBase,
@@ -303,7 +303,7 @@ fn configuration(
 }
 
 fn verify(
-    operations: Query<(
+    operations: Populated<(
         Entity,
         &TargetCheckout,
         &DefaultBase,

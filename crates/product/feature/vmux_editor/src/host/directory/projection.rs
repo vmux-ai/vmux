@@ -43,7 +43,7 @@ type ReadyDirectory = (
 );
 
 fn initialize(
-    mut directories: Query<
+    mut directories: Populated<
         (
             Entity,
             &FileView,
@@ -76,7 +76,7 @@ fn initialize(
 }
 
 fn publish(
-    directories: Query<
+    directories: Populated<
         (
             Entity,
             &FileView,
@@ -85,12 +85,9 @@ fn publish(
         ),
         With<vmux_ecs::page::PageReady>,
     >,
-    browsers: Option<NonSend<bevy_cef::prelude::Browsers>>,
+    If(browsers): If<NonSend<bevy_cef::prelude::Browsers>>,
     mut commands: Commands,
 ) {
-    let Some(browsers) = browsers.as_deref() else {
-        return;
-    };
     for (entity, file, directory, navigation) in &directories {
         if !directory.is_changed() && !navigation.is_changed() {
             continue;
@@ -168,7 +165,7 @@ fn breadcrumb(
     ));
 }
 
-fn cancel_breadcrumbs(tasks: Query<(&FileView, &BreadcrumbPath, &TaskToken)>) {
+fn cancel_breadcrumbs(tasks: Populated<(&FileView, &BreadcrumbPath, &TaskToken)>) {
     for (view, requested, token) in &tasks {
         if !view.path.starts_with(&requested.0) {
             token.cancel();
@@ -177,7 +174,7 @@ fn cancel_breadcrumbs(tasks: Query<(&FileView, &BreadcrumbPath, &TaskToken)>) {
 }
 
 fn finish_breadcrumb(
-    mut tasks: Query<(
+    mut tasks: Populated<(
         Entity,
         &mut TaskOutcome<FileBreadcrumbState>,
         &BreadcrumbPath,

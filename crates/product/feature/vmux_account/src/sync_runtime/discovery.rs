@@ -24,14 +24,7 @@ impl bevy_app::Plugin for DiscoveryPlugin {
     fn build(&self, app: &mut App) {
         app.add_systems(
             Update,
-            (
-                seed.run_if(any_with_component::<Seed>),
-                enumerate.run_if(any_with_component::<Root>),
-                receive_list
-                    .run_if(any_with_component::<Reading>)
-                    .run_if(any_with_component::<Reply>),
-                reconcile.run_if(any_with_component::<Incoming>),
-            )
+            (seed, enumerate, receive_list, reconcile)
                 .chain()
                 .in_set(SyncPhase::Discovery),
         );
@@ -48,7 +41,7 @@ struct Reading;
 struct Incoming(Record);
 
 fn seed(
-    roots: Query<
+    roots: Populated<
         '_,
         '_,
         Entity,
@@ -112,7 +105,7 @@ fn seed(
 }
 
 fn enumerate(
-    roots: Query<
+    roots: Populated<
         '_,
         '_,
         (Entity, Option<&'static Enumerated>),
@@ -166,7 +159,7 @@ fn enumerate(
 }
 
 fn receive_list(
-    mut pending: Query<
+    mut pending: Populated<
         '_,
         '_,
         (
@@ -279,7 +272,7 @@ fn receive_list(
 }
 
 fn reconcile(
-    incoming: Query<(Entity, &ChildOf, &Origin, &Incoming), With<RemoteProfile>>,
+    incoming: Populated<(Entity, &ChildOf, &Origin, &Incoming), With<RemoteProfile>>,
     context: Context,
     mutations: Query<
         '_,

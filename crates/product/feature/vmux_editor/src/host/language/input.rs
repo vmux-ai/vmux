@@ -348,7 +348,7 @@ fn flush_lsp_changes(
     real_time: Option<Res<Time<Real>>>,
     virtual_time: Option<Res<Time>>,
     clock: Option<Res<Clock>>,
-    mut views: Query<
+    mut views: Populated<
         '_,
         '_,
         (

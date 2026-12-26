@@ -146,7 +146,7 @@ impl Plugin for WkWebViewPageBackendPlugin {
 }
 
 fn sync_revisions(
-    changed: Query<
+    changed: Populated<
         (
             Entity,
             &HostedSurfaceGeneration,
@@ -184,12 +184,9 @@ fn sync_revisions(
 }
 
 fn dispatch_scripts(
-    mut scripts: MessageReader<PageScriptDispatch>,
-    views: Option<NonSend<WryWebViews>>,
+    mut scripts: PopulatedMessageReader<PageScriptDispatch>,
+    If(views): If<NonSend<WryWebViews>>,
 ) {
-    let Some(views) = views else {
-        return;
-    };
     for dispatch in scripts.read() {
         if let Some(surface) = views.active.get(&dispatch.webview) {
             let _ = surface
@@ -201,8 +198,8 @@ fn dispatch_scripts(
 }
 
 fn dispatch_snapshots(
-    mut requests: MessageReader<PageSnapshotDispatch>,
-    views: Option<NonSend<WryWebViews>>,
+    mut requests: PopulatedMessageReader<PageSnapshotDispatch>,
+    If(views): If<NonSend<WryWebViews>>,
     committed: Query<&PageNavigationCommitted>,
     channel: Res<WkWebViewSnapshotChannel>,
     proxy: Option<Res<EventLoopProxyWrapper>>,
@@ -210,9 +207,6 @@ fn dispatch_snapshots(
     stack_meta_q: Query<&vmux_ecs::PageMetadata>,
     mut dispatched: Single<&mut PageDispatchedSnapshots>,
 ) {
-    let Some(views) = views else {
-        return;
-    };
     for request in requests.read() {
         if dispatched.claimed.contains(&request.request_id) {
             continue;
@@ -258,16 +252,13 @@ fn dispatch_snapshots(
 }
 
 fn dispatch_evals(
-    mut requests: MessageReader<PageEvalDispatch>,
-    views: Option<NonSend<WryWebViews>>,
+    mut requests: PopulatedMessageReader<PageEvalDispatch>,
+    If(views): If<NonSend<WryWebViews>>,
     committed: Query<&PageNavigationCommitted>,
     channel: Res<WkWebViewEvalChannel>,
     proxy: Option<Res<EventLoopProxyWrapper>>,
     mut dispatched: Single<&mut PageDispatchedEvals>,
 ) {
-    let Some(views) = views else {
-        return;
-    };
     for request in requests.read() {
         if dispatched.claimed.contains(&request.request_id) {
             continue;
@@ -325,7 +316,7 @@ fn drain_evals(
 }
 
 fn drain_console(
-    receivers: Query<&PageConsoleReceiver>,
+    receivers: Populated<&PageConsoleReceiver>,
     mut recorded: MessageWriter<PageConsoleRecorded>,
 ) {
     let mut updates: Vec<PageConsoleUpdate> = Vec::new();

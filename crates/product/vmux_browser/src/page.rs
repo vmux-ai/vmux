@@ -95,7 +95,7 @@ impl RendererRecovery {
 }
 
 fn recover_renderers(
-    receiver: Option<Res<WebviewRendererTerminatedReceiver>>,
+    If(receiver): If<Res<WebviewRendererTerminatedReceiver>>,
     recoveries: Query<(
         Entity,
         &RendererRecovery,
@@ -113,9 +113,6 @@ fn recover_renderers(
     clock: Option<Res<Clock>>,
     mut commands: Commands,
 ) {
-    let Some(receiver) = receiver else {
-        return;
-    };
     let now = clock
         .as_deref()
         .map_or_else(std::time::Instant::now, |clock| clock.now());
@@ -188,7 +185,7 @@ fn recover_renderers(
 }
 
 fn apply_pending_navigation(
-    mut updates: MessageReader<PendingNavigationUpdate>,
+    mut updates: PopulatedMessageReader<PendingNavigationUpdate>,
     existing: Query<(Entity, &PendingNavigationSnapshot)>,
     mut commands: Commands,
     mut service_requests: MessageWriter<vmux_ecs::service::ServiceRequest>,
@@ -235,7 +232,7 @@ impl PageClock<'_> {
 }
 
 fn respond_open_tasks(
-    tasks: Query<
+    tasks: Populated<
         (
             Entity,
             &PageOpenTask,

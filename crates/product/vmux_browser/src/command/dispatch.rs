@@ -134,7 +134,7 @@ impl BrowserRequestTarget<'_, '_> {
 pub(super) struct HistoryGestureCooldown(pub(super) Option<std::time::Instant>);
 
 fn initialize_gestures(
-    stacks: Query<Entity, (With<Stack>, Without<HistoryGestureCooldown>)>,
+    stacks: Populated<Entity, (With<Stack>, Without<HistoryGestureCooldown>)>,
     mut commands: Commands,
 ) {
     for stack in &stacks {
@@ -145,7 +145,7 @@ fn initialize_gestures(
 }
 
 fn handle_navigation_requests(
-    mut navigation_requests: MessageReader<NavigationRequest>,
+    mut navigation_requests: PopulatedMessageReader<NavigationRequest>,
     target: BrowserRequestTarget,
     surface_flags: Query<(
         Has<BinIpcBlocked>,
@@ -256,10 +256,8 @@ fn handle_navigation_requests(
     }
 }
 
-fn stop_loading(request: On<StopLoadingRequested>, browsers: Option<NonSend<Browsers>>) {
-    if let Some(browsers) = browsers {
-        browsers.stop_loading_webview(&request.webview);
-    }
+fn stop_loading(request: On<StopLoadingRequested>, If(browsers): If<NonSend<Browsers>>) {
+    browsers.stop_loading_webview(&request.webview);
 }
 
 fn on_deep_link(trigger: On<DeepLinkReceived>, mut open_requests: MessageWriter<OpenRequest>) {
@@ -274,7 +272,7 @@ fn on_deep_link(trigger: On<DeepLinkReceived>, mut open_requests: MessageWriter<
 }
 
 fn handle_open_requests(
-    mut open_requests: MessageReader<OpenRequest>,
+    mut open_requests: PopulatedMessageReader<OpenRequest>,
     target: BrowserRequestTarget,
     mut page_open_requests: MessageWriter<PageOpenRequest>,
 ) {
@@ -302,7 +300,7 @@ fn handle_open_requests(
 }
 
 fn handle_zoom_requests(
-    mut requests: MessageReader<ZoomRequest>,
+    mut requests: PopulatedMessageReader<ZoomRequest>,
     target: BrowserRequestTarget,
     font_zoom_panes: Query<(), With<HandlesPaneFontZoom>>,
     mut zoom_q: Query<&mut ZoomLevel, With<Browser>>,
@@ -352,7 +350,7 @@ fn handle_zoom_requests(
 }
 
 fn show_dev_tools(
-    mut requests: MessageReader<ShowDevToolsRequest>,
+    mut requests: PopulatedMessageReader<ShowDevToolsRequest>,
     target: BrowserRequestTarget,
     mut commands: Commands,
 ) {

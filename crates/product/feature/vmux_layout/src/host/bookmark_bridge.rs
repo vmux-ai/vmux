@@ -69,16 +69,13 @@ fn toggle_active(
 }
 
 fn pin_active(
-    mut pin_commands: MessageReader<BookmarkPinActiveCommand>,
+    mut pin_commands: PopulatedMessageReader<BookmarkPinActiveCommand>,
     active_tab_param: ActiveTabParam,
     focus: LayoutFocus,
     stack_meta: Query<&PageMetadata, With<Stack>>,
     mut pin_url: MessageWriter<PinUrlRequest>,
 ) {
     let pin_count = pin_commands.read().count();
-    if pin_count == 0 {
-        return;
-    }
     let (_, _, Some(stack)) = focus.resolve(active_tab_param.get()) else {
         return;
     };

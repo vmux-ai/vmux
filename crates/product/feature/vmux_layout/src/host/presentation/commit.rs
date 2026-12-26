@@ -100,14 +100,12 @@ impl Plugin for CommitPlugin {
     }
 }
 
-fn wake(_: On<Add<Transition>>, wake: Option<Res<TimeWake>>) {
-    if let Some(wake) = wake {
-        wake.0.wake_by_ref();
-    }
+fn wake(_: On<Add<Transition>>, If(wake): If<Res<TimeWake>>) {
+    wake.0.wake_by_ref();
 }
 
 fn expire(
-    pending: Query<(Entity, &Transition)>,
+    pending: Populated<(Entity, &Transition)>,
     clock: Option<Res<Clock>>,
     mut activated: Query<&mut LastActivatedAt>,
     mut commit: TransitionCommit,
@@ -147,7 +145,7 @@ fn expire(
 }
 
 fn schedule_deadline_wake(
-    changed: Query<
+    changed: Populated<
         (Entity, &Transition),
         Or<(Changed<Transition>, Without<Deadline<PresentationTimeout>>)>,
     >,
@@ -235,15 +233,12 @@ fn changed(mut changes: PresentationChanges) -> bool {
 }
 
 fn settle(
-    pending: Query<(Entity, &Transition, Has<Active>)>,
+    pending: Populated<(Entity, &Transition, Has<Active>)>,
     clock: Option<Res<Clock>>,
     readiness: PresentationReadiness,
     wake: Option<Res<TimeWake>>,
     mut commit: TransitionCommit,
 ) {
-    if pending.is_empty() {
-        return;
-    }
     let fallback = Clock::real();
     let now = (clock.as_deref().unwrap_or(&fallback)).now();
     let mut expired = HashSet::new();
@@ -338,7 +333,7 @@ fn settle(
     }
 }
 
-fn retire(retired: Query<Entity, With<Retired>>, mut commands: Commands) {
+fn retire(retired: Populated<Entity, With<Retired>>, mut commands: Commands) {
     for entity in &retired {
         if let Ok(mut entity) = commands.get_entity(entity) {
             entity.try_despawn();
@@ -347,7 +342,7 @@ fn retire(retired: Query<Entity, With<Retired>>, mut commands: Commands) {
 }
 
 fn settle_native(
-    mut reused: MessageReader<NativeSurfaceReused>,
+    mut reused: PopulatedMessageReader<NativeSurfaceReused>,
     pending: Query<(Entity, &Transition, Has<Active>)>,
     retiring: Query<(), With<Retiring>>,
     readiness: PresentationReadiness,

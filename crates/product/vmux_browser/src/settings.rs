@@ -128,13 +128,10 @@ impl Plugin for BrowserSettingsPlugin {
 }
 
 fn init_entities(
-    settings: Query<&BrowserSettings>,
+    If(settings): If<Single<&BrowserSettings>>,
     mut startup_urls: Query<&mut vmux_ecs::GlobalStartupUrl>,
     mut commands: Commands,
 ) {
-    let Ok(settings) = settings.single() else {
-        return;
-    };
     commands.spawn((
         SearchEngineSetting(settings.search_engine.clone()),
         AutoRejectCookiesSetting(settings.auto_reject_cookies),
@@ -147,14 +144,11 @@ fn init_entities(
 }
 
 fn sync_entities(
-    settings: Query<&BrowserSettings, Changed<BrowserSettings>>,
+    If(settings): If<Single<&BrowserSettings, Changed<BrowserSettings>>>,
     mut search_engines: Query<&mut SearchEngineSetting>,
     mut auto_reject: Query<&mut AutoRejectCookiesSetting>,
     mut startup_urls: Query<&mut vmux_ecs::GlobalStartupUrl>,
 ) {
-    let Ok(settings) = settings.single() else {
-        return;
-    };
     for mut engine in &mut search_engines {
         if engine.0 != settings.search_engine {
             engine.0 = settings.search_engine.clone();

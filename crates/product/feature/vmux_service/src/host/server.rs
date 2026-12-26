@@ -91,7 +91,7 @@ impl Plugin for ServiceDaemonPlugin {
 }
 
 fn prepare(
-    daemons: Query<(Entity, &Wake, Has<TrustedDesktop>), With<Daemon>>,
+    daemons: Populated<(Entity, &Wake, Has<TrustedDesktop>), With<Daemon>>,
     mut commands: Commands,
 ) {
     for (entity, wake, configured) in &daemons {
@@ -116,7 +116,7 @@ fn prepare(
 }
 
 fn start(
-    mut servers: Query<(Entity, &mut SocketListener, &ExitSignal, &Executor, &Wake)>,
+    mut servers: Populated<(Entity, &mut SocketListener, &ExitSignal, &Executor, &Wake)>,
     mut commands: Commands,
 ) {
     for (entity, mut listener, exit, executor, wake) in &mut servers {
@@ -191,7 +191,7 @@ fn start_clients(
 }
 
 fn dispatch_clients(
-    mut clients: Query<(
+    mut clients: Populated<(
         Entity,
         &ChildOf,
         &ClientPeer,
@@ -266,7 +266,7 @@ impl std::task::Wake for DaemonWaker {
 }
 
 fn reap_clients(
-    mut clients: Query<(Entity, &ChildOf, &mut TokioTask), With<Client>>,
+    mut clients: Populated<(Entity, &ChildOf, &mut TokioTask), With<Client>>,
     wakes: Query<&Wake, With<Daemon>>,
     mut commands: Commands,
 ) {

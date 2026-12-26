@@ -21,11 +21,7 @@ impl Plugin for QueriesPlugin {
             .add_observer(request)
             .add_systems(
                 Update,
-                (
-                    answer_index,
-                    start_paths.run_if(any_with_component::<PendingPathCompletion>),
-                    answer_paths,
-                )
+                (answer_index, ApplyDeferred, start_paths, answer_paths)
                     .chain()
                     .in_set(CompletionPhase::Queries),
             );
@@ -40,7 +36,7 @@ struct PathCompletionOperation {
 fn request(
     trigger: On<vmux_ecs::UiEvent<PathCompleteRequest>>,
     sources: Sources,
-    browsers: Option<NonSend<Browsers>>,
+    If(browsers): If<NonSend<Browsers>>,
     index: Single<&CompletionIndex>,
     pending: Query<&PendingProjectCompletion>,
     roots: Query<(&CompletionRoot, Option<&RootWalkOutcome>, Has<RootWalkTask>)>,
@@ -48,10 +44,7 @@ fn request(
     mut commands: Commands,
 ) {
     let asking = trigger.event().page;
-    if !browsers
-        .as_deref()
-        .is_some_and(|browsers| browsers.can_emit_to(&asking))
-    {
+    if !browsers.can_emit_to(&asking) {
         return;
     }
     let query = &trigger.event().payload.query;
@@ -240,7 +233,7 @@ fn answer_index(
 }
 
 fn start_paths(
-    requests: Query<(Entity, &PendingPathCompletion), Changed<PendingPathCompletion>>,
+    requests: Populated<(Entity, &PendingPathCompletion), Changed<PendingPathCompletion>>,
     wake: Option<Res<JobWake>>,
     mut commands: Commands,
 ) {
@@ -324,7 +317,7 @@ fn start_paths(
 
 fn answer_paths(
     browsers: Option<NonSend<Browsers>>,
-    mut paths: Query<(Entity, &mut PathCompletionOperation)>,
+    mut paths: Populated<(Entity, &mut PathCompletionOperation)>,
     wake: Option<Res<JobWake>>,
     mut commands: Commands,
 ) {

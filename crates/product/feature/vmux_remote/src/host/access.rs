@@ -60,10 +60,11 @@ pub(super) struct AuthorizedSnapshot {
     pub(super) devices: Vec<AuthorizedDevice>,
 }
 
-fn copy(_trigger: On<UiEvent<RemoteCopyEvent>>, state: Query<(&RemoteState, &RemotePairingInfo)>) {
-    let Ok((state, pairing)) = state.single() else {
-        return;
-    };
+fn copy(
+    _trigger: On<UiEvent<RemoteCopyEvent>>,
+    If(state): If<Single<(&RemoteState, &RemotePairingInfo)>>,
+) {
+    let (state, pairing) = state.into_inner();
     if state.phase == RemotePhase::Enabled {
         vmux_ecs::clipboard::Clipboard::write(pairing.pairing_url.clone());
     }
@@ -71,15 +72,12 @@ fn copy(_trigger: On<UiEvent<RemoteCopyEvent>>, state: Query<(&RemoteState, &Rem
 
 fn revoke(
     trigger: On<UiEvent<RemoteRevokeRequest>>,
-    states: Query<Entity, With<RemoteState>>,
+    If(runtime): If<Single<Entity, With<RemoteState>>>,
     mut requests: MessageWriter<RevokeRemoteDevice>,
     wake: Option<Res<JobWake>>,
 ) {
-    let Ok(runtime) = states.single() else {
-        return;
-    };
     requests.write(RevokeRemoteDevice {
-        target: runtime,
+        target: *runtime,
         client_id: DeviceId::new(&trigger.event().payload.client_id),
     });
     if let Some(wake) = wake.as_deref() {
@@ -88,7 +86,7 @@ fn revoke(
 }
 
 fn apply_revoked(
-    mut results: MessageReader<RemoteDeviceRevoked>,
+    mut results: PopulatedMessageReader<RemoteDeviceRevoked>,
     mut states: Query<&mut RemoteState>,
     devices: Query<(Entity, &Name, &ChildOf), With<Authorized>>,
     mut commands: Commands,
@@ -171,20 +169,13 @@ fn reconcile_devices(
 
 fn show_pairing(
     _trigger: On<UiEvent<RemotePairingShowRequest>>,
-    mut states: Query<(
-        Entity,
-        &RemoteState,
-        Option<&RemotePairingInfo>,
-        &mut PairingVisibility,
-    )>,
+    If(state): If<Single<(Entity, &RemoteState, &mut PairingVisibility), With<RemotePairingInfo>>>,
     clock: Option<Res<Clock>>,
     mut pacer: Pacer<AuthorizationPollDeadline>,
     mut commands: Commands,
 ) {
-    let Ok((entity, state, pairing, mut visibility)) = states.single_mut() else {
-        return;
-    };
-    if state.phase == RemotePhase::Enabled && pairing.is_some() {
+    let (entity, state, mut visibility) = state.into_inner();
+    if state.phase == RemotePhase::Enabled {
         let now = pacer.now();
         visibility.0 = Some(now + PairingVisibility::DURATION);
         if let Some(clock) = clock.as_deref() {
@@ -211,19 +202,19 @@ fn dismiss_pairing(
 }
 
 fn poll_authorizations(
-    states: Query<(
-        Entity,
-        &RemoteState,
-        Option<&RemotePairingInfo>,
-        &PairingVisibility,
-    )>,
+    If(state): If<
+        Single<(
+            Entity,
+            &RemoteState,
+            Option<&RemotePairingInfo>,
+            &PairingVisibility,
+        )>,
+    >,
     mut pacer: Pacer<AuthorizationPollDeadline>,
     mut polls: MessageWriter<PollRemoteAuthorizations>,
     wake: Option<Res<JobWake>>,
 ) {
-    let Ok((entity, state, pairing, visibility)) = states.single() else {
-        return;
-    };
+    let (entity, state, pairing, visibility) = state.into_inner();
     let active_pairing = state.phase == RemotePhase::Enabled && visibility.0.is_some();
     let policy = if active_pairing {
         AUTHORIZATION_POLL_POLICY
@@ -257,7 +248,7 @@ fn poll_authorizations(
 }
 
 fn apply_polled_authorizations(
-    mut results: MessageReader<RemoteAuthorizationsPolled>,
+    mut results: PopulatedMessageReader<RemoteAuthorizationsPolled>,
     mut states: Query<(
         Entity,
         &RemoteState,
@@ -353,7 +344,7 @@ fn expire_pairing(
 
 fn project(
     mut commands: Commands,
-    states: Query<(
+    states: Populated<(
         Entity,
         &RemoteState,
         Option<&RemotePairingInfo>,

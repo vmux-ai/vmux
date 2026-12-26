@@ -3,8 +3,8 @@ use std::sync::Arc;
 use bevy_app::prelude::{App, Plugin, Update};
 use bevy_ecs::lifecycle::HookContext;
 use bevy_ecs::prelude::{
-    Commands, Component, Entity, EntityEvent, IntoScheduleConfigs, MessageReader, MessageWriter,
-    On, Or, Query, ResMut, With, Without,
+    Commands, Component, Entity, EntityEvent, IntoScheduleConfigs, MessageWriter, On, Or,
+    Populated, PopulatedMessageReader, Query, ResMut, With, Without,
 };
 use bevy_ecs::world::DeferredWorld;
 use vmux_api::inspect::{InspectorEffectKind, SnapshotData, SnapshotDiff};
@@ -103,7 +103,7 @@ struct PendingSnapshotDiff {
 struct SnapshotDiffOutcome(SnapshotDiff);
 
 fn submit_diff_jobs(
-    pending: Query<
+    pending: Populated<
         (Entity, &PendingSnapshotDiff, &OperationState),
         (
             With<Operation>,
@@ -288,7 +288,7 @@ fn on_diff(
 }
 
 fn collect_captures(
-    mut captured: MessageReader<InspectSnapshotCaptured>,
+    mut captured: PopulatedMessageReader<InspectSnapshotCaptured>,
     pending: Query<(Entity, &PendingPageSnapshot), With<PendingPageCapture>>,
     mut sessions: Query<&mut InspectorSession>,
     mut commands: Commands,
@@ -333,7 +333,7 @@ fn collect_captures(
 }
 
 fn collect_deletes(
-    mut deleted: MessageReader<InspectSnapshotDeleted>,
+    mut deleted: PopulatedMessageReader<InspectSnapshotDeleted>,
     pending: Query<(Entity, &PendingPageSnapshot), With<PendingPageDelete>>,
     mut sessions: Query<&mut InspectorSession>,
     mut commands: Commands,
@@ -361,7 +361,7 @@ fn collect_deletes(
 }
 
 fn collect_pins(
-    mut pinned: MessageReader<InspectSnapshotPinned>,
+    mut pinned: PopulatedMessageReader<InspectSnapshotPinned>,
     pending: Query<(Entity, &PendingPageSnapshot), With<PendingPagePin>>,
     mut sessions: Query<&mut InspectorSession>,
     mut commands: Commands,
@@ -389,7 +389,7 @@ fn collect_pins(
 }
 
 fn collect_prepared_diffs(
-    mut prepared: MessageReader<InspectDiffPrepared>,
+    mut prepared: PopulatedMessageReader<InspectDiffPrepared>,
     pending: Query<(Entity, &PendingPageDiff)>,
     mut sessions: Query<&mut InspectorSession>,
     mut commands: Commands,
@@ -449,7 +449,7 @@ fn collect_prepared_diffs(
 }
 
 fn collect_diff_jobs(
-    jobs: Query<
+    jobs: Populated<
         (
             Entity,
             &OperationTarget,

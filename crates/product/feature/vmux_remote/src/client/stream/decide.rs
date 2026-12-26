@@ -27,28 +27,22 @@ impl BevyPlugin for StreamDecidePlugin {
 }
 
 fn ensure_active(
-    roots: Query<
-        (
-            Entity,
-            &SessionGeneration,
-            Option<&SelectedSession>,
-            Option<&StreamRestartPending>,
-        ),
-        With<MobileRoot>,
+    If(root): If<
+        Single<
+            (
+                Entity,
+                &SessionGeneration,
+                &SelectedSession,
+                Option<&StreamRestartPending>,
+            ),
+            With<MobileRoot>,
+        >,
     >,
-    sources: Query<ActiveConnectionSource, With<ConnectionSource>>,
+    If(source): If<Single<ActiveConnectionSource, With<ConnectionSource>>>,
     streams: Query<(&StreamSession, &StreamSource)>,
     mut commands: Commands,
 ) {
-    let Ok((root, generation, selected, restart_pending)) = roots.single() else {
-        return;
-    };
-    let Some(selected) = selected else {
-        return;
-    };
-    let Ok(source) = sources.single() else {
-        return;
-    };
+    let (root, generation, selected, restart_pending) = root.into_inner();
     if source.handle.0.is_none() {
         return;
     }
@@ -81,15 +75,17 @@ fn ensure_active(
 }
 
 fn advance(
-    mut streams: Query<(
-        Entity,
-        &StreamSession,
-        &StreamSource,
-        Has<StreamNeedsReset>,
-        &mut ActiveStreamHandle,
-        Option<&StreamReconnectDeadline>,
-        Option<&StreamTerminalRefusal>,
-    )>,
+    mut streams: Populated<
+        (
+            Entity,
+            &StreamSession,
+            &StreamSource,
+            Has<StreamNeedsReset>,
+            &mut ActiveStreamHandle,
+            Option<&StreamReconnectDeadline>,
+        ),
+        Without<StreamTerminalRefusal>,
+    >,
     sessions: Query<&SessionId, With<RemoteSessionItem>>,
     sources: Query<ActiveConnectionSource, With<ConnectionSource>>,
     resets: Query<&StreamResetOp>,
@@ -98,11 +94,7 @@ fn advance(
     clock: Res<Clock>,
     mut commands: Commands,
 ) {
-    for (owner, stream, stream_source, needs_reset, mut handle, deadline, terminal) in &mut streams
-    {
-        if terminal.is_some() {
-            continue;
-        }
+    for (owner, stream, stream_source, needs_reset, mut handle, deadline) in &mut streams {
         let Ok(source) = sources.get(stream_source.0) else {
             continue;
         };

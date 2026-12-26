@@ -29,11 +29,7 @@ impl bevy_app::Plugin for SettlementJobsPlugin {
         ))
         .add_systems(
             Update,
-            (
-                submit_acknowledge.run_if(any_with_component::<PendingAcknowledge>),
-                submit_save_conflict.run_if(any_with_component::<PendingSaveConflict>),
-            )
-                .in_set(JobSet::Submit),
+            (submit_acknowledge, submit_save_conflict).in_set(JobSet::Submit),
         );
     }
 }
@@ -66,7 +62,7 @@ pub(super) struct PendingSaveConflict;
 pub(super) struct SaveConflictOutcome(pub(super) Option<Result<(), String>>);
 
 fn submit_acknowledge(
-    pending: Query<
+    pending: Populated<
         (Entity, &Acknowledge, Option<&ChildOf>, &OperationState),
         (
             With<Operation>,
@@ -142,7 +138,7 @@ fn submit_acknowledge(
 }
 
 fn submit_save_conflict(
-    pending: Query<
+    pending: Populated<
         (Entity, &SaveConflict, Option<&ChildOf>, &OperationState),
         (
             With<Operation>,

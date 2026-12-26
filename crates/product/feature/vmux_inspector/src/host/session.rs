@@ -1,7 +1,7 @@
 use bevy_app::prelude::{App, Last, Plugin, Update};
 use bevy_ecs::prelude::{
-    Add, Changed, Commands, Component, Entity, EntityEvent, Has, IntoScheduleConfigs, On, Query,
-    Remove,
+    Add, Changed, Commands, Component, Entity, EntityEvent, Has, IntoScheduleConfigs, On,
+    Populated, Query, Remove,
 };
 use bevy_ecs::system::SystemParam;
 use vmux_api::inspect::{
@@ -326,7 +326,9 @@ fn on_toggle_sidebar(
     }
 }
 
-fn sync_url(mut sessions: Query<(&PageMetadata, &mut InspectorSession), Changed<PageMetadata>>) {
+fn sync_url(
+    mut sessions: Populated<(&PageMetadata, &mut InspectorSession), Changed<PageMetadata>>,
+) {
     for (metadata, mut session) in &mut sessions {
         let view = DebugRoute::from_url(&metadata.url).view;
         let query_component = metadata
@@ -360,7 +362,7 @@ fn sync_url(mut sessions: Query<(&PageMetadata, &mut InspectorSession), Changed<
 fn sync_subscriptions(
     targets: Query<&RuntimeTarget>,
     local: Query<&vmux_inspect::RuntimeIdentity>,
-    mut query: Query<(&InspectorSession, &mut InspectSubscription)>,
+    mut query: Populated<(&InspectorSession, &mut InspectSubscription)>,
 ) {
     for (session, mut sub) in &mut query {
         let is_external = !session.active_runtime.is_empty()
@@ -394,7 +396,7 @@ fn sync_subscriptions(
 fn publish_projections(
     targets: Query<(&RuntimeTarget, Has<ServiceRuntime>)>,
     local: Query<&vmux_inspect::RuntimeIdentity>,
-    mut sessions: Query<(
+    mut sessions: Populated<(
         Entity,
         &mut InspectorSession,
         &InspectProjection,

@@ -1,7 +1,7 @@
 use crate::native_history::HistoryClaims;
 use bevy::prelude::{
     App, Commands, Component, Entity, IntoScheduleConfigs, MessageReader, MessageWriter, NonSend,
-    Or, Plugin, Query, Res, Update, With, Without,
+    Or, Plugin, Populated, PopulatedMessageReader, Query, Res, Update, With, Without,
 };
 use bevy_cef::core::prelude::{HistorySwipeDirection, HistorySwipeRaw};
 use bevy_cef::prelude::{BinIpcBlocked, Browsers, HistorySwipeEventReceiver};
@@ -44,7 +44,7 @@ impl Installation {
 }
 
 fn initialize(
-    owners: Query<Entity, (With<vmux_layout::Browser>, Without<Installation>)>,
+    owners: Populated<Entity, (With<vmux_layout::Browser>, Without<Installation>)>,
     mut commands: Commands,
 ) {
     for owner in &owners {
@@ -88,7 +88,7 @@ fn invalidate(
 }
 
 fn install(
-    mut loaded: MessageReader<WebviewLoadCompleted>,
+    mut loaded: PopulatedMessageReader<WebviewLoadCompleted>,
     browsers: NonSend<Browsers>,
     #[cfg(test)] test_urls: Option<Res<tests::TestDocumentUrls>>,
     mut installations: Query<&mut Installation, With<vmux_layout::Browser>>,
@@ -127,7 +127,7 @@ fn install(
 }
 
 fn dispatch(
-    mut events: MessageReader<HistorySwipeRaw>,
+    mut events: PopulatedMessageReader<HistorySwipeRaw>,
     browsers: NonSend<Browsers>,
     #[cfg(test)] test_urls: Option<Res<tests::TestDocumentUrls>>,
     installations: Query<&Installation, With<vmux_layout::Browser>>,

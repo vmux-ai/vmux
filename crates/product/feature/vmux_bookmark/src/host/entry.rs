@@ -22,35 +22,26 @@ impl Plugin for EntryPlugin {
         app.add_systems(
             Update,
             (
-                toggle.run_if(on_message::<ToggleForUrlRequest>),
+                toggle,
                 ApplyDeferred,
-                add.run_if(on_message::<AddRequest>),
+                add,
                 ApplyDeferred,
-                remove.run_if(on_message::<RemoveRequest>),
+                remove,
                 ApplyDeferred,
-                rename.run_if(on_message::<RenameRequest>),
-                move_item.run_if(on_message::<MoveRequest>),
-                move_pin.run_if(on_message::<MovePinRequest>),
-                reorder_pin.run_if(on_message::<ReorderPinRequest>),
+                rename,
+                move_item,
+                move_pin,
+                reorder_pin,
             )
                 .chain()
                 .in_set(EntryPhase),
         )
-        .add_systems(
-            Update,
-            (
-                pin.run_if(on_message::<PinRequest>),
-                pin_url.run_if(on_message::<PinUrlRequest>),
-                unpin.run_if(on_message::<UnpinRequest>),
-            )
-                .chain()
-                .in_set(PinPhase),
-        );
+        .add_systems(Update, (pin, pin_url, unpin).chain().in_set(PinPhase));
     }
 }
 
 fn toggle(
-    mut reader: MessageReader<ToggleForUrlRequest>,
+    mut reader: PopulatedMessageReader<ToggleForUrlRequest>,
     entities: BookmarkEntities,
     bookmarks: Query<(Entity, &PageMetadata), With<Bookmark>>,
     pinned: Query<(Entity, &PageMetadata), With<Pin>>,
@@ -107,7 +98,7 @@ impl BookmarkUrlCheck<'_> {
 }
 
 fn add(
-    mut reader: MessageReader<AddRequest>,
+    mut reader: PopulatedMessageReader<AddRequest>,
     entities: BookmarkEntities,
     bookmarks: Query<(Entity, &PageMetadata), With<Bookmark>>,
     pinned: Query<(Entity, &PageMetadata), With<Pin>>,
@@ -165,7 +156,7 @@ fn add(
 }
 
 fn remove(
-    mut reader: MessageReader<RemoveRequest>,
+    mut reader: PopulatedMessageReader<RemoveRequest>,
     entities: BookmarkEntities,
     bookmarks: Query<(&PageMetadata, Option<&BookmarkOrder>), With<Bookmark>>,
     pinned: Query<(&PageMetadata, Option<&BookmarkOrder>), With<Pin>>,
@@ -216,7 +207,7 @@ fn remove(
 }
 
 fn rename(
-    mut reader: MessageReader<RenameRequest>,
+    mut reader: PopulatedMessageReader<RenameRequest>,
     entities: BookmarkEntities,
     bookmarks: Query<&PageMetadata, With<Bookmark>>,
     mut commands: Commands,
@@ -237,7 +228,7 @@ fn rename(
 }
 
 fn move_item(
-    mut reader: MessageReader<MoveRequest>,
+    mut reader: PopulatedMessageReader<MoveRequest>,
     entities: BookmarkEntities,
     bookmarks: Query<(), With<Bookmark>>,
     folders: Query<(), With<Folder>>,
@@ -260,7 +251,7 @@ fn move_item(
 }
 
 fn move_pin(
-    mut reader: MessageReader<MovePinRequest>,
+    mut reader: PopulatedMessageReader<MovePinRequest>,
     entities: BookmarkEntities,
     pinned: Query<(), With<Pin>>,
     folders: Query<(), With<Folder>>,
@@ -289,7 +280,7 @@ fn move_pin(
 }
 
 fn reorder_pin(
-    mut reader: MessageReader<ReorderPinRequest>,
+    mut reader: PopulatedMessageReader<ReorderPinRequest>,
     pin_orders: Query<(Entity, &Uuid, &BookmarkOrder), With<Pin>>,
     mut commands: Commands,
 ) {
@@ -332,7 +323,7 @@ fn reorder_pin(
 }
 
 fn pin(
-    mut reader: MessageReader<PinRequest>,
+    mut reader: PopulatedMessageReader<PinRequest>,
     entities: BookmarkEntities,
     bookmarks: Query<(), With<Bookmark>>,
     mut commands: Commands,
@@ -347,7 +338,7 @@ fn pin(
 }
 
 fn pin_url(
-    mut reader: MessageReader<PinUrlRequest>,
+    mut reader: PopulatedMessageReader<PinUrlRequest>,
     entities: BookmarkEntities,
     pinned: Query<(Entity, &PageMetadata), With<Pin>>,
     bookmarks: Query<(Entity, &PageMetadata), With<Bookmark>>,
@@ -383,7 +374,7 @@ fn pin_url(
 }
 
 fn unpin(
-    mut reader: MessageReader<UnpinRequest>,
+    mut reader: PopulatedMessageReader<UnpinRequest>,
     entities: BookmarkEntities,
     pinned: Query<(), With<Pin>>,
     bookmarks: Query<(), With<Bookmark>>,

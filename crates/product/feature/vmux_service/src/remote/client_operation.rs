@@ -119,7 +119,7 @@ pub(crate) struct ClientOperationOrder;
 
 fn release_client_operations(
     operations: Query<(Entity, &ClientOperationId)>,
-    mut requests: Query<(Entity, &mut ReleaseClientOperation)>,
+    mut requests: Populated<(Entity, &mut ReleaseClientOperation)>,
     mut commands: Commands,
 ) {
     let mut removed = Vec::new();
@@ -141,7 +141,7 @@ fn release_client_operations(
 fn claim_client_operations(
     operations: Query<(Entity, &ClientOperationId, &ClientOperationSequence)>,
     mut counter: Single<&mut SequenceCounter<ClientOperationOrder>>,
-    mut requests: Query<(Entity, &mut ClaimClientOperation)>,
+    mut requests: Populated<(Entity, &mut ClaimClientOperation)>,
     mut commands: Commands,
 ) {
     let mut claimed = Vec::new();

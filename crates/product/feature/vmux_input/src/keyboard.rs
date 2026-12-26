@@ -73,7 +73,7 @@ pub(crate) struct KeyboardSuppression {
 }
 
 fn initialize(
-    keymaps: Query<(Entity, Ref<Keymap>)>,
+    keymaps: Populated<(Entity, Ref<Keymap>)>,
     streams: Query<(Entity, &ChildOf), With<KeyboardStream>>,
     mut commands: Commands,
 ) {

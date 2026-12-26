@@ -122,10 +122,10 @@ fn clear_host_on_remove(trigger: On<Remove<HostWindow>>, mut commands: Commands)
 }
 
 fn sync_host_changes(
-    changed: Query<(Entity, &HostWindow, Option<&mut WindowHost>), Changed<HostWindow>>,
+    mut changed: Populated<(Entity, &HostWindow, Option<&mut WindowHost>), Changed<HostWindow>>,
     mut commands: Commands,
 ) {
-    for (entity, host, existing) in changed {
+    for (entity, host, existing) in &mut changed {
         match existing {
             Some(mut existing) => {
                 if existing.0 != host.0 {
@@ -177,7 +177,7 @@ impl Default for WindowBackground {
 }
 
 fn minimize_focused(
-    mut reader: MessageReader<MinimizeWindowRequest>,
+    mut reader: PopulatedMessageReader<MinimizeWindowRequest>,
     focused_window: FocusedWindow,
 ) {
     for _ in reader.read() {
@@ -202,7 +202,7 @@ impl From<&Window> for WindowMeters {
 }
 
 fn focused(
-    windows: Query<
+    windows: Populated<
         (Entity, &Window, Has<PrimaryWindow>, Has<Active>),
         Without<vmux_ecs::TuiWindow>,
     >,
@@ -266,7 +266,7 @@ fn request_default(
 }
 
 fn persist(
-    settings: Query<Ref<LayoutSettings>>,
+    If(settings): If<Single<&LayoutSettings, Changed<LayoutSettings>>>,
     transitions: Query<(), With<crate::toggle::LayoutTransition>>,
     hidden_windows: Query<(), With<crate::toggle::LayoutHidden>>,
     mut window_q: Query<
@@ -282,13 +282,6 @@ fn persist(
         (With<SideSheet>, Without<VmuxWindow>, Without<MainColumn>),
     >,
 ) {
-    let Ok(settings) = settings.single() else {
-        return;
-    };
-    if !settings.is_changed() {
-        return;
-    }
-
     let pad_top = settings.window.pad_top();
     let pad_right = settings.window.pad_right();
     let pad_bottom = settings.window.pad_bottom();
@@ -345,7 +338,7 @@ fn gap(
     >,
     hierarchy: WindowHierarchy,
     roots: Query<&HostWindow, With<VmuxWindow>>,
-    mut main_column_q: Query<(&ChildOf, &mut Node), With<MainColumn>>,
+    mut main_column_q: Populated<(&ChildOf, &mut Node), With<MainColumn>>,
 ) {
     for (parent, mut node) in &mut main_column_q {
         let pane_count = roots
@@ -375,7 +368,7 @@ fn gap(
 
 fn fit_to_screen(
     windows: Query<&Window>,
-    mut roots: Query<(&HostWindow, &mut Transform), With<VmuxWindow>>,
+    mut roots: Populated<(&HostWindow, &mut Transform), With<VmuxWindow>>,
 ) {
     for (host, mut transform) in &mut roots {
         let Ok(window) = windows.get(host.0) else {

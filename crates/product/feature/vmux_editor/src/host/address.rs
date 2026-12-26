@@ -275,7 +275,7 @@ impl SymbolCrumbs<'_> {
 }
 
 fn publish(
-    sources: Query<(
+    sources: Populated<(
         Entity,
         &AddressSource,
         &FileView,

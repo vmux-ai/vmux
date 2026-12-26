@@ -36,27 +36,21 @@ impl Plugin for ProfileBindingPlugin {
         if !app.world().contains_resource::<AccountEnvConfig>() {
             app.insert_resource(AccountEnvConfig::from(ProcessAccountEnv));
         }
-        app.add_systems(Startup, configure).add_systems(
-            Update,
-            bind.in_set(Set::Publish)
-                .run_if(any_with_component::<Root>)
-                .run_if(any_with_component::<Profile>),
-        );
+        app.add_systems(Startup, configure)
+            .add_systems(Update, bind.in_set(Set::Publish));
     }
 }
 
 fn configure(
     env_config: Res<AccountEnvConfig>,
-    profiles: Query<(&ActiveProfile, &ProfileDirectories)>,
+    If(profile_dirs): If<Single<(&ActiveProfile, &ProfileDirectories)>>,
     roots: Query<(), With<Root>>,
     mut commands: Commands,
 ) {
     if !roots.is_empty() {
         return;
     }
-    let Ok((profile, directories)) = profiles.single() else {
-        return;
-    };
+    let (profile, directories) = profile_dirs.into_inner();
     let allow_override = matches!(vmux_profile::BUILD_PROFILE, "dev" | "local");
     let host = if allow_override {
         env_config
@@ -101,13 +95,13 @@ fn configure(
 }
 
 fn bind(
-    roots: Query<Entity, (With<Root>, With<Active>, With<Ready>)>,
+    If(root): If<Single<Entity, (With<Root>, With<Active>, With<Ready>)>>,
     accounts: Query<&ChildOf, With<Account>>,
-    profiles: Query<(Entity, &ProfileId, &Name, &Owner, Has<Active>), With<Profile>>,
-    mut active: Query<(&ActiveProfile, &mut Name), Without<Profile>>,
+    profiles: Populated<(Entity, &ProfileId, &Name, &Owner, Has<Active>), With<Profile>>,
+    mut active: Populated<(&ActiveProfile, &mut Name), Without<Profile>>,
     mut commands: Commands,
 ) {
-    let Ok(root) = roots.single() else { return };
+    let root = *root;
     for (current, mut label) in &mut active {
         for (entity, id, name, owner, is_active) in &profiles {
             let Ok(parent) = accounts.get(owner.0) else {

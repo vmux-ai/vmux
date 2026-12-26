@@ -11,8 +11,7 @@ pub(super) struct PanelPlugin;
 
 impl Plugin for PanelPlugin {
     fn build(&self, app: &mut App) {
-        app.add_observer(active)
-            .add_systems(Update, sync_inline.run_if(any_with_component::<CommandBar>));
+        app.add_observer(active).add_systems(Update, sync_inline);
     }
 }
 
@@ -21,7 +20,7 @@ pub struct CommandBarPanelActive;
 
 fn sync_inline(
     panel_active: Query<(), (With<CommandBarPanelActive>, With<RendersLauncherPanel>)>,
-    bar_q: Query<(Entity, Has<OverlayShownInline>), With<CommandBar>>,
+    bar_q: Populated<(Entity, Has<OverlayShownInline>), With<CommandBar>>,
     mut commands: Commands,
 ) {
     let inline = !panel_active.is_empty();

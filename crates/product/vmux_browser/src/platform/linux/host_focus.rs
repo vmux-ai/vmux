@@ -19,7 +19,7 @@ struct LinuxFocusHandoff {
 }
 
 fn initialize(
-    windows: Query<Entity, (With<Window>, Without<LinuxFocusHandoff>)>,
+    windows: Populated<Entity, (With<Window>, Without<LinuxFocusHandoff>)>,
     mut commands: Commands,
 ) {
     for window in &windows {
@@ -32,7 +32,7 @@ fn apply_winit(
     focused_window: vmux_layout::window::FocusedWindow,
     active_popups: Query<(), (With<PopupWebview>, With<PopupPresented>)>,
     mut keys: ResMut<ButtonInput<KeyCode>>,
-    mut windows: Query<(Entity, &mut LinuxFocusHandoff), With<Window>>,
+    mut windows: Populated<(Entity, &mut LinuxFocusHandoff), With<Window>>,
 ) {
     let popup_active = !active_popups.is_empty();
     for (window, mut handoff) in &mut windows {

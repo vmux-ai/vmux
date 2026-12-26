@@ -74,7 +74,7 @@ impl Plugin for ChatKeyPlugin {
 fn project_selector(
     lists: ChatLists,
     composers: Query<&ComposerState>,
-    mut projections: Query<(Entity, &mut ChatSelectorProjection), With<SessionView>>,
+    mut projections: Populated<(Entity, &mut ChatSelectorProjection), With<SessionView>>,
     mut selections: Query<&mut ChatListSelection>,
     mut commands: Commands,
 ) {

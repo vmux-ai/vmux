@@ -24,26 +24,11 @@ impl Plugin for MediaToolsApplyPlugin {
         app.add_systems(
             PostUpdate,
             (
-                screenshot.run_if(
-                    any_with_component::<ScreenshotOutcome>
-                        .or_else(any_with_component::<BlockingTaskFailed<ScreenshotOutcome>>),
-                ),
-                stop_recording.pipe(forward).run_if(
-                    any_with_component::<StopRecordingOutcome>
-                        .or_else(any_with_component::<BlockingTaskFailed<StopRecordingOutcome>>),
-                ),
-                visual_diff.pipe(forward).run_if(
-                    any_with_component::<VisualDiffTaskOutcome>
-                        .or_else(any_with_component::<BlockingTaskFailed<VisualDiffTaskOutcome>>),
-                ),
-                console_logs.pipe(forward).run_if(
-                    any_with_component::<BoundedCommandOutcome>
-                        .or_else(any_with_component::<BlockingTaskFailed<BoundedCommandOutcome>>),
-                ),
-                ui_config.pipe(forward).run_if(
-                    any_with_component::<BoundedCommandOutcome>
-                        .or_else(any_with_component::<BlockingTaskFailed<BoundedCommandOutcome>>),
-                ),
+                screenshot,
+                stop_recording.pipe(forward),
+                visual_diff.pipe(forward),
+                console_logs.pipe(forward),
+                ui_config.pipe(forward),
             )
                 .in_set(SimulatorToolHandleSet),
         );
@@ -51,7 +36,7 @@ impl Plugin for MediaToolsApplyPlugin {
 }
 
 fn screenshot(
-    tasks: Query<
+    tasks: Populated<
         (
             Entity,
             &ToolScreenshot,
@@ -92,7 +77,7 @@ fn screenshot(
 }
 
 fn stop_recording(
-    tasks: Query<
+    tasks: Populated<
         (
             Entity,
             &ToolStopRecording,
@@ -126,7 +111,7 @@ fn stop_recording(
 }
 
 fn visual_diff(
-    tasks: Query<
+    tasks: Populated<
         (
             Entity,
             &ToolVisualDiff,
@@ -166,7 +151,7 @@ fn visual_diff(
 }
 
 fn console_logs(
-    tasks: Query<
+    tasks: Populated<
         (
             Entity,
             &ToolConsoleLogs,
@@ -227,7 +212,7 @@ fn console_logs(
 }
 
 fn ui_config(
-    mut tasks: Query<
+    mut tasks: Populated<
         (
             Entity,
             &mut ToolUiConfig,

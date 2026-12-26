@@ -43,7 +43,7 @@ struct LinuxWakeState {
 }
 
 fn sync_policy(
-    mut presentations: Query<(&LinuxPresentationState, &mut LinuxWakeState)>,
+    If(presentation): If<Single<(&LinuxPresentationState, &mut LinuxWakeState)>>,
     focused_window: vmux_layout::window::FocusedWindow,
     pending_replies: Query<(), With<CefResponseHandle>>,
     clock: Option<Res<vmux_ecs::time::Clock>>,
@@ -51,9 +51,7 @@ fn sync_policy(
     wake_policy: Option<Res<MessageLoopWakePolicy>>,
     proxy: Option<Res<EventLoopProxyWrapper>>,
 ) {
-    let Ok((presentation, mut wake_state)) = presentations.single_mut() else {
-        return;
-    };
+    let (presentation, mut wake_state) = presentation.into_inner();
     let pending = !pending_replies.is_empty();
     let now = clock
         .as_deref()

@@ -29,13 +29,7 @@ impl Plugin for PaletteSearchPlugin {
         .add_observer(receive_history)
         .add_observer(request_files)
         .add_observer(request_history)
-        .add_systems(
-            PreUpdate,
-            attach.run_if(
-                any_with_component::<RendersLauncherPanel>
-                    .or_else(any_with_component::<HostsLauncher>),
-            ),
-        );
+        .add_systems(PreUpdate, attach);
     }
 }
 
@@ -69,7 +63,7 @@ impl<'a> HistoryQuery<'a> {
 }
 
 fn attach(
-    pages: Query<
+    pages: Populated<
         Entity,
         (
             Or<(With<RendersLauncherPanel>, With<HostsLauncher>)>,

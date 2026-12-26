@@ -103,13 +103,10 @@ struct FinishDefaults {
 
 fn insert_defaults(
     _trigger: On<SeedBookmarkDefaults>,
-    settings: Query<&BookmarkDefaults>,
+    If(settings): If<Single<&BookmarkDefaults>>,
     running: Query<(), With<Seeding>>,
     mut seed: BookmarkSeed,
 ) {
-    let Ok(settings) = settings.single() else {
-        return;
-    };
     let entity = seed.auto.0;
     if running.contains(entity) {
         return;

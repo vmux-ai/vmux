@@ -53,7 +53,7 @@ impl Plugin for FileLifecyclePlugin {
 struct GitDocumentSequence(u64);
 
 fn sync_file_git(
-    views: Query<(Entity, &FileView), Or<(Added<FileView>, Changed<FileView>)>>,
+    views: Populated<(Entity, &FileView), Or<(Added<FileView>, Changed<FileView>)>>,
     mut documents: ResMut<GitDocumentSequence>,
     mut commands: Commands,
 ) {
@@ -194,7 +194,7 @@ fn drain_file_changes(
 }
 
 fn reload_changed_files(
-    files: Query<(Entity, &FileView, Option<EditReadOnly>), With<FileReloadRequested>>,
+    files: Populated<(Entity, &FileView, Option<EditReadOnly>), With<FileReloadRequested>>,
     browsers: Option<NonSend<Browsers>>,
     mut lsp_changes: Option<MessageWriter<vmux_lsp::CloseDocument>>,
     mut commands: Commands,

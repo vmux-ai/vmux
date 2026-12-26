@@ -83,7 +83,7 @@ impl GitPageContextWriter<'_, '_> {
 }
 
 fn bootstrap(
-    pages: Query<(Entity, Option<&UiState<GitUiState>>), (With<Browser>, With<PageReady>)>,
+    pages: Populated<(Entity, Option<&UiState<GitUiState>>), (With<Browser>, With<PageReady>)>,
     mut writer: GitPageContextWriter,
 ) {
     for (page, state) in &pages {
@@ -112,7 +112,7 @@ fn on_activated(trigger: On<PageActivated>, mut writer: GitPageContextWriter) {
 }
 
 fn sync(
-    pages: Query<Entity, (With<Browser>, Changed<PageMetadata>)>,
+    pages: Populated<Entity, (With<Browser>, Changed<PageMetadata>)>,
     mut writer: GitPageContextWriter,
 ) {
     for webview in &pages {

@@ -151,7 +151,7 @@ fn reconcile(
 }
 
 fn discard_superseded(
-    changed: Query<
+    changed: Populated<
         (Entity, &Transition, Option<&PageNavigation>),
         Or<(Changed<Transition>, Changed<PageNavigation>)>,
     >,
@@ -168,7 +168,7 @@ fn discard_superseded(
 }
 
 fn collect(
-    handoffs: Query<
+    handoffs: Populated<
         (
             Entity,
             &SurfaceHandoff,
@@ -214,7 +214,7 @@ fn collect(
 }
 
 fn refresh_pending(
-    metadata: Query<
+    metadata: Populated<
         (Entity, &PageMetadata, &ChildOf),
         (With<Browser>, Without<Stack>, Changed<PageMetadata>),
     >,
@@ -249,7 +249,7 @@ fn refresh_pending(
 }
 
 fn expire(
-    mut transitions: Query<(&Current, &mut Transition, Option<&Layer>)>,
+    mut transitions: Populated<(&Current, &mut Transition, Option<&Layer>)>,
     handoffs: Query<&SurfaceHandoff>,
     clock: Option<Res<vmux_ecs::time::Clock>>,
 ) {
@@ -278,7 +278,7 @@ fn expire(
 }
 
 fn apply(
-    mut acknowledgements: MessageReader<Ack>,
+    mut acknowledgements: PopulatedMessageReader<Ack>,
     parents: Query<&ChildOf>,
     navigations: Query<&PageNavigation>,
     mut transitions: Query<&mut Transition>,
@@ -311,7 +311,7 @@ fn apply(
 }
 
 fn schedule_deadline_wake(
-    changed: Query<
+    changed: Populated<
         (Entity, &Transition),
         Or<(Changed<Transition>, Without<Deadline<PageSlotTimeout>>)>,
     >,

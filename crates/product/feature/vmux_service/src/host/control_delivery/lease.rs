@@ -22,7 +22,7 @@ impl bevy_app::Plugin for LeasePlugin {
 }
 
 fn offered(
-    mut results: Query<
+    mut results: Populated<
         (
             Entity,
             &ChildOf,
@@ -80,7 +80,7 @@ fn offered(
 }
 
 fn withdrawn(
-    mut results: Query<
+    mut results: Populated<
         (
             Entity,
             &ChildOf,
@@ -145,7 +145,7 @@ fn withdrawn(
 }
 
 fn offer(
-    mut channels: Query<
+    mut channels: Populated<
         (
             Entity,
             &Binding,
@@ -226,7 +226,7 @@ fn offer(
 }
 
 fn withdraw(
-    mut channels: Query<
+    mut channels: Populated<
         (
             Entity,
             &Binding,

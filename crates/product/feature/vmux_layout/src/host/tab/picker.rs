@@ -69,7 +69,7 @@ const FIND_WINDOW_PICKER: &str = "find_window";
 const RENAME_TAB_PICKER: &str = "rename_tab";
 
 fn jump_to_node(
-    mut requests: MessageReader<JumpToNodeRequest>,
+    mut requests: PopulatedMessageReader<JumpToNodeRequest>,
     spaces: Query<(), With<Space>>,
     tabs: Query<&ChildOf, LiveTab>,
     panes: Query<(), LeafPane>,
@@ -118,13 +118,11 @@ fn jump_to_node(
 }
 
 fn open_choose_tree(
-    mut requests: MessageReader<ChooseTreeRequest>,
+    mut requests: PopulatedMessageReader<ChooseTreeRequest>,
     locales: Query<&ResolvedLocale>,
     mut open: MessageWriter<CommandBarOpenRequest>,
 ) {
-    if requests.read().count() == 0 {
-        return;
-    }
+    requests.clear();
     let locale = locales
         .iter()
         .next()
@@ -140,13 +138,11 @@ fn open_choose_tree(
 }
 
 fn open_find_window(
-    mut requests: MessageReader<FindWindowRequest>,
+    mut requests: PopulatedMessageReader<FindWindowRequest>,
     locales: Query<&ResolvedLocale>,
     mut open: MessageWriter<CommandBarOpenRequest>,
 ) {
-    if requests.read().count() == 0 {
-        return;
-    }
+    requests.clear();
     let locale = locales
         .iter()
         .next()
@@ -162,13 +158,11 @@ fn open_find_window(
 }
 
 fn open_rename(
-    mut requests: MessageReader<RenameTabPromptRequest>,
+    mut requests: PopulatedMessageReader<RenameTabPromptRequest>,
     locales: Query<&ResolvedLocale>,
     mut open: MessageWriter<CommandBarOpenRequest>,
 ) {
-    if requests.read().count() == 0 {
-        return;
-    }
+    requests.clear();
     let locale = locales
         .iter()
         .next()

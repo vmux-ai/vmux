@@ -40,7 +40,7 @@ impl Plugin for ClosePlugin {
 }
 
 fn forward_command(
-    mut commands: MessageReader<CloseCommandRequest>,
+    mut commands: PopulatedMessageReader<CloseCommandRequest>,
     mut requests: MessageWriter<CloseRequest>,
 ) {
     for _ in commands.read() {
@@ -345,7 +345,7 @@ impl StackCloseRunner<'_, '_> {
 }
 
 fn close(
-    mut reader: MessageReader<CloseRequest>,
+    mut reader: PopulatedMessageReader<CloseRequest>,
     active_tab_param: ActiveTabParam,
     focus: LayoutFocus,
     focused_space: FocusedSpace,
@@ -375,7 +375,7 @@ fn close(
 }
 
 fn drain_pending(
-    mut reader: MessageReader<CloseStackRequest>,
+    mut reader: PopulatedMessageReader<CloseStackRequest>,
     mut closer: StackCloser,
     mut runner: StackCloseRunner,
 ) {

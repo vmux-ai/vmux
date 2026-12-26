@@ -203,7 +203,7 @@ pub(super) struct PresentationUntil(pub(super) Instant);
 pub(super) struct PresentationExpired;
 
 fn arm_presentation(
-    operations: Query<
+    operations: Populated<
         (Entity, &PresentationUntil),
         (
             Added<PresentationUntil>,
@@ -211,18 +211,15 @@ fn arm_presentation(
             Without<Deadline<PresentationExpiry>>,
         ),
     >,
-    clock: Option<Res<Clock>>,
+    If(clock): If<Res<Clock>>,
     mut commands: Commands,
 ) {
-    let Some(clock) = clock.as_deref() else {
-        return;
-    };
     let now = clock.now();
     for (entity, until) in &operations {
         commands
             .entity(entity)
             .insert(Deadline::<PresentationExpiry>::after(
-                clock,
+                &clock,
                 until.0.saturating_duration_since(now),
             ));
     }
@@ -243,7 +240,7 @@ fn on_presentation_expired(
 }
 
 fn expire_presentation(
-    operations: Query<
+    operations: Populated<
         (Entity, &PresentationUntil, &ArchiveOperation),
         Without<PresentationExpired>,
     >,

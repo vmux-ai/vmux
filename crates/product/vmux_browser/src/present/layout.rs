@@ -126,7 +126,7 @@ fn sync_keyboard_target(
     modal_q: Query<(Entity, &Node, Has<KeyboardOwner>, Option<&HostWindow>), With<WindowOverlay>>,
     layout_keyboard_q: Query<(Entity, &HostWindow), LayoutKeyboardHost>,
     focused_window: vmux_layout::window::FocusedWindow,
-    content_q: Query<
+    content_q: Populated<
         (
             Entity,
             Has<KeyboardOwner>,
@@ -333,7 +333,7 @@ impl From<ChildTransformInput<'_>> for ApplyChildTransform {
 }
 
 fn sync_children_to_ui(
-    mut browser_q: Query<
+    mut browser_q: Populated<
         (
             Entity,
             &mut Transform,

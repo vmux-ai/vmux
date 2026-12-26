@@ -85,7 +85,7 @@ type PanelChanges = Or<(
 )>;
 
 fn refresh_changed(
-    mut panels: Query<(Entity, EditReadOnly, &mut FilePanel), PanelChanges>,
+    mut panels: Populated<(Entity, EditReadOnly, &mut FilePanel), PanelChanges>,
     mut commands: Commands,
 ) {
     for (entity, edit, mut panel) in &mut panels {
@@ -114,7 +114,7 @@ fn refresh_changed(
 }
 
 fn clear_navigated(
-    mut panels: Query<(Entity, &mut FilePanel), Changed<FileView>>,
+    mut panels: Populated<(Entity, &mut FilePanel), Changed<FileView>>,
     mut commands: Commands,
 ) {
     for (entity, mut panel) in &mut panels {

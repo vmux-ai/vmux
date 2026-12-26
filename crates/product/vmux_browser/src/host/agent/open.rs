@@ -188,7 +188,7 @@ impl OpenResolver<'_, '_> {
 }
 
 fn open(
-    mut requests: MessageReader<AgentRequestMessage<AgentOpenBrowser>>,
+    mut requests: PopulatedMessageReader<AgentRequestMessage<AgentOpenBrowser>>,
     target: OpenResolver,
     mut responses: MessageWriter<AgentCommandResponse>,
     mut beside: MessageWriter<OpenBesideRequest>,
@@ -301,7 +301,7 @@ impl BrowserOpening<'_, '_> {
 }
 
 fn from_page(
-    mut requests: MessageReader<BrowserOpenRequest>,
+    mut requests: PopulatedMessageReader<BrowserOpenRequest>,
     target: OpenResolver,
     mut opening: BrowserOpening,
 ) {

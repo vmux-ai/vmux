@@ -4,11 +4,11 @@ use bevy_app::{App, Plugin as BevyPlugin, PreUpdate};
 use bevy_ecs::component::Component;
 use bevy_ecs::entity::Entity;
 use bevy_ecs::hierarchy::ChildOf;
-use bevy_ecs::message::{Message, MessageReader, MessageWriter};
+use bevy_ecs::message::{Message, MessageWriter, PopulatedMessageReader};
 use bevy_ecs::name::Name;
 use bevy_ecs::query::With;
 use bevy_ecs::schedule::IntoScheduleConfigs;
-use bevy_ecs::system::{Commands, Query};
+use bevy_ecs::system::{Commands, If, Query, Single};
 use vmux_api::session::{RemoteAgent, RemoteApproval, RemoteSession, RemoteStatus, SessionId};
 use vmux_ecs::launcher::Roster;
 use vmux_ecs::session::remote::Agents;
@@ -131,7 +131,7 @@ pub(crate) struct UpdateSessionItem {
 }
 
 fn clear(
-    mut invalidated: MessageReader<SourceInvalidated>,
+    mut invalidated: PopulatedMessageReader<SourceInvalidated>,
     sessions: Query<(Entity, &ChildOf), With<RemoteSessionItem>>,
     agents: Query<(Entity, &ChildOf), With<RemoteAgentItem>>,
     mut commands: Commands,
@@ -139,9 +139,6 @@ fn clear(
     let mut cleared = HashSet::new();
     for event in invalidated.read() {
         cleared.insert(event.source);
-    }
-    if cleared.is_empty() {
-        return;
     }
     for (entity, parent) in &sessions {
         if cleared.contains(&parent.parent()) {
@@ -156,7 +153,7 @@ fn clear(
 }
 
 fn reconcile_sessions(
-    mut events: MessageReader<ReconcileSessions>,
+    mut events: PopulatedMessageReader<ReconcileSessions>,
     sources: Query<&SourceEpoch, With<ConnectionSource>>,
     mut existing: Query<
         (
@@ -234,7 +231,7 @@ fn reconcile_sessions(
 }
 
 fn reconcile_agents(
-    mut events: MessageReader<ReconcileAgents>,
+    mut events: PopulatedMessageReader<ReconcileAgents>,
     sources: Query<&SourceEpoch, With<ConnectionSource>>,
     mut existing: Query<
         (
@@ -303,7 +300,7 @@ fn reconcile_agents(
 }
 
 fn update_session(
-    mut events: MessageReader<UpdateSessionItem>,
+    mut events: PopulatedMessageReader<UpdateSessionItem>,
     sources: Query<&SourceEpoch, With<ConnectionSource>>,
     mut existing: Query<
         (
@@ -350,8 +347,8 @@ fn update_session(
 }
 
 fn project(
-    sources: Query<Entity, With<ConnectionSource>>,
-    mut roots: Query<(Entity, Option<&mut CatalogProjectionState>), With<MobileRoot>>,
+    If(source): If<Single<Entity, With<ConnectionSource>>>,
+    If(root): If<Single<(Entity, Option<&mut CatalogProjectionState>), With<MobileRoot>>>,
     sessions_query: Query<
         (
             &ChildOf,
@@ -372,12 +369,8 @@ fn project(
     mut agent_messages: MessageWriter<Agents>,
     mut commands: Commands,
 ) {
-    let Ok(source) = sources.single() else {
-        return;
-    };
-    let Ok((root, projection)) = roots.single_mut() else {
-        return;
-    };
+    let source = *source;
+    let (root, projection) = root.into_inner();
     let mut ordered_sessions = Vec::new();
     for (parent, order, id, name, cwd, created, details) in &sessions_query {
         if parent.parent() == source {

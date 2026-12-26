@@ -35,10 +35,10 @@ impl Plugin for SimulatorMediaJobsPlugin {
         .add_systems(
             Update,
             (
-                submit_stop_recording.run_if(any_with_component::<PendingStopRecording>),
-                submit_screenshot.run_if(any_with_component::<PendingScreenshot>),
-                submit_visual_diff.run_if(any_with_component::<PendingVisualDiff>),
-                submit_bounded_command.run_if(any_with_component::<PendingBoundedCommand>),
+                submit_stop_recording,
+                submit_screenshot,
+                submit_visual_diff,
+                submit_bounded_command,
             )
                 .in_set(JobSet::Submit),
         );
@@ -97,7 +97,7 @@ pub(super) struct PendingBoundedCommand {
 pub(super) struct BoundedCommandOutcome(pub(super) Result<(Vec<u8>, Vec<u8>, bool), String>);
 
 fn submit_stop_recording(
-    pending: Query<
+    pending: Populated<
         (Entity, &PendingStopRecording, &OperationState),
         (
             With<Operation>,
@@ -164,7 +164,7 @@ fn submit_stop_recording(
 }
 
 fn submit_screenshot(
-    pending: Query<
+    pending: Populated<
         (Entity, &PendingScreenshot, &OperationState),
         (
             With<Operation>,
@@ -193,7 +193,7 @@ fn submit_screenshot(
 }
 
 fn submit_visual_diff(
-    pending: Query<
+    pending: Populated<
         (Entity, &PendingVisualDiff, &OperationState),
         (
             With<Operation>,
@@ -255,7 +255,7 @@ fn submit_visual_diff(
 }
 
 fn submit_bounded_command(
-    pending: Query<
+    pending: Populated<
         (Entity, &PendingBoundedCommand, &OperationState),
         (
             With<Operation>,

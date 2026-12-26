@@ -78,7 +78,7 @@ fn on_edit_failure_expired(
 
 fn expire_edit_failure(
     time: Res<Time>,
-    mut notices: Query<(Entity, &mut EditFailureTimer)>,
+    mut notices: Populated<(Entity, &mut EditFailureTimer)>,
     mut commands: Commands,
 ) {
     for (entity, mut timer) in &mut notices {

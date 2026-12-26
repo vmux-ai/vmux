@@ -79,7 +79,7 @@ pub(super) struct ServiceObservation {
 }
 
 fn apply_credential_sync(
-    mut results: MessageReader<SyncAccountRelayCredentialResult>,
+    mut results: PopulatedMessageReader<SyncAccountRelayCredentialResult>,
     mut runtimes: Query<&mut PublishedAssertion, With<RemoteState>>,
 ) {
     for result in results.read() {
@@ -102,7 +102,7 @@ fn sync_account_credential(
         (&ChildOf, Option<&vmux_ecs::account::Binding>),
         With<vmux_ecs::account::Account>,
     >,
-    mut runtimes: Query<(Entity, Option<&mut PublishedAssertion>), With<RemoteState>>,
+    mut runtimes: Populated<(Entity, Option<&mut PublishedAssertion>), With<RemoteState>>,
     mut requests: MessageWriter<SyncAccountRelayCredential>,
     wake: Option<Res<JobWake>>,
     mut commands: Commands,
@@ -171,7 +171,7 @@ fn subscribe(
 }
 
 fn observe(
-    mut incoming: MessageReader<ServiceInbound>,
+    mut incoming: PopulatedMessageReader<ServiceInbound>,
     mut runtimes: Query<(Entity, &mut RemoteState, Option<&mut ServiceObservation>)>,
     mut commands: Commands,
 ) {

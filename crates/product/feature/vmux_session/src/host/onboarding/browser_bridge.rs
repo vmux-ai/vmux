@@ -21,7 +21,7 @@ impl Plugin for BrowserBridgePlugin {
 }
 
 fn sync_browser_sources(
-    targets: Query<
+    targets: Populated<
         (
             Entity,
             Option<&EntityTarget<Session>>,
@@ -55,7 +55,7 @@ fn sync_browser_sources(
 }
 
 fn sync_browser_auth_targets(
-    candidates: Query<
+    candidates: Populated<
         (Entity, Has<SessionView>, Option<&BrowserAuthTarget>),
         Or<(With<SessionView>, With<BrowserAuthTarget>)>,
     >,

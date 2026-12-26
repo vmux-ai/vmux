@@ -45,7 +45,7 @@ impl Plugin for FocusPlugin {
 }
 
 fn forward_command(
-    mut commands: MessageReader<FocusCommandRequest>,
+    mut commands: PopulatedMessageReader<FocusCommandRequest>,
     mut requests: MessageWriter<FocusRequest>,
 ) {
     for request in commands.read() {
@@ -54,7 +54,7 @@ fn forward_command(
 }
 
 fn forward_move_command(
-    mut commands: MessageReader<MoveCommandRequest>,
+    mut commands: PopulatedMessageReader<MoveCommandRequest>,
     mut requests: MessageWriter<MoveRequest>,
 ) {
     for request in commands.read() {
@@ -92,16 +92,13 @@ fn compute(
 }
 
 fn focus(
-    mut reader: MessageReader<FocusRequest>,
+    mut reader: PopulatedMessageReader<FocusRequest>,
     active_tab_param: ActiveTabParam,
     focus: LayoutFocus,
     stack_q: Query<Entity, LiveStack>,
     mut commands: Commands,
 ) {
     let requests: Vec<_> = reader.read().copied().collect();
-    if requests.is_empty() {
-        return;
-    }
     let (active_tab, active_pane, active_stack) = focus.resolve(active_tab_param.get());
     let Some(active_tab) = active_tab else {
         return;
@@ -142,7 +139,7 @@ fn focus(
 }
 
 fn shift(
-    mut reader: MessageReader<MoveRequest>,
+    mut reader: PopulatedMessageReader<MoveRequest>,
     active_tab_param: ActiveTabParam,
     focus: LayoutFocus,
     stack_q: Query<Entity, LiveStack>,

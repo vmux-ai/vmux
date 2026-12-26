@@ -15,7 +15,7 @@ impl Plugin for PageNetworkPlugin {
 }
 
 fn query(
-    mut reader: MessageReader<BrowserNetworkRequestsRequest>,
+    mut reader: PopulatedMessageReader<BrowserNetworkRequestsRequest>,
     targets: PageInteractionTargets,
     mut buffers: Query<&mut PageNetworkBuffer>,
     metadata_q: Query<(Option<&vmux_ecs::PageMetadata>, Option<&ChildOf>)>,

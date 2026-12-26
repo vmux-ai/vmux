@@ -261,17 +261,14 @@ fn knowledge_note_created(
 }
 
 fn apply(
-    mut messages: MessageReader<crate::lsp::manager::LspGoto>,
+    mut messages: PopulatedMessageReader<crate::lsp::manager::LspGoto>,
     mut view_params: ParamSet<(
         crate::lsp::manager::LspManager,
         Query<(Edit, &mut FileViewport, &FileView)>,
     )>,
-    browsers: Option<NonSend<Browsers>>,
+    If(browsers): If<NonSend<Browsers>>,
     mut commands: Commands,
 ) {
-    let Some(browsers) = browsers.as_deref() else {
-        return;
-    };
     for goto in messages.read() {
         if goto
             .origin
@@ -326,13 +323,10 @@ fn apply(
 }
 
 fn apply_pending(
-    mut views: Query<(Entity, Edit, &mut FileViewport, &PendingGoto), With<FileView>>,
-    browsers: Option<NonSend<Browsers>>,
+    mut views: Populated<(Entity, Edit, &mut FileViewport, &PendingGoto), With<FileView>>,
+    If(browsers): If<NonSend<Browsers>>,
     mut commands: Commands,
 ) {
-    let Some(browsers) = browsers.as_deref() else {
-        return;
-    };
     for (entity, mut edit, mut viewport, pending) in &mut views {
         let line =
             (pending.line as usize).min(edit.core.buffer.rope.len_lines().max(1).saturating_sub(1));

@@ -11,8 +11,8 @@ use bevy_app::prelude::{App, Plugin};
 use bevy_cef::prelude::Browsers;
 use bevy_ecs::prelude::*;
 use bevy_ecs::prelude::{
-    Commands, Component, Entity, EntityEvent, Message, MessageReader, MessageWriter, On, Query,
-    With,
+    Commands, Component, Entity, EntityEvent, Message, MessageWriter, On, Populated,
+    PopulatedMessageReader, Query, With,
 };
 use vmux_api::command_bar::ExRequest;
 use vmux_api::editor::KeymapKind;
@@ -102,7 +102,7 @@ pub(super) struct ExLineSubmitted {
 }
 
 fn open_ex(
-    mut requests: MessageReader<OpenExRequest>,
+    mut requests: PopulatedMessageReader<OpenExRequest>,
     mut open: MessageWriter<CommandBarOpenRequest>,
 ) {
     if requests.read().count() > 0 {
@@ -270,7 +270,7 @@ impl EditRequest {
 
 fn reapply_keymap_on_change(
     settings: Query<&EditorSettings>,
-    mut q: Query<(
+    mut q: Populated<(
         Entity,
         Edit,
         &mut EditorKeymap,
@@ -404,7 +404,7 @@ fn file_property_edit(
 }
 
 fn run_submitted_ex_lines(
-    mut submitted: MessageReader<ExLineSubmitted>,
+    mut submitted: PopulatedMessageReader<ExLineSubmitted>,
     children: Query<&Children>,
     q: Query<&crate::edit::document::Revision, (With<Editor>, With<EditorKeymap>)>,
     mut commands: Commands,

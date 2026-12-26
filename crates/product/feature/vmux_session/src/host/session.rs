@@ -91,7 +91,7 @@ fn report_tab_identity(
             )>,
         ),
     >,
-    stacks: Query<(Ref<EntityTarget<Session>>, Ref<Children>)>,
+    stacks: Populated<(Ref<EntityTarget<Session>>, Ref<Children>)>,
     views: Query<(Option<&PageIdentity>, Ref<SessionView>)>,
     mut commands: Commands,
 ) {

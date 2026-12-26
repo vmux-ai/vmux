@@ -17,19 +17,12 @@ impl Plugin for ClaimPlugin {
             .add_observer(receive)
             .add_systems(
                 Update,
-                (
-                    spawn,
-                    publish
-                        .after(crate::ShortcutSyncSet)
-                        .run_if(any_with_component::<Keymap>)
-                        .run_if(any_with_component::<KeyContext>),
-                )
-                    .chain(),
+                (spawn, publish.after(crate::ShortcutSyncSet)).chain(),
             );
     }
 }
 
-fn spawn(pages: Query<Entity, MissingKeyContext>, mut commands: Commands) {
+fn spawn(pages: Populated<Entity, MissingKeyContext>, mut commands: Commands) {
     for entity in pages.iter() {
         commands.entity(entity).insert((
             KeyContext::default(),
@@ -58,13 +51,10 @@ fn receive(
 }
 
 fn publish(
-    keymaps: Query<Ref<Keymap>>,
-    contexts: Query<(Entity, Ref<KeyContext>), PageHost>,
+    If(keymap): If<Single<Ref<Keymap>>>,
+    contexts: Populated<(Entity, Ref<KeyContext>), PageHost>,
     mut commands: Commands,
 ) {
-    let Ok(keymap) = keymaps.single() else {
-        return;
-    };
     for (entity, context) in contexts.iter() {
         if !keymap.is_changed() && !context.is_changed() {
             continue;

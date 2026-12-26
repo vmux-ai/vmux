@@ -120,7 +120,7 @@ impl PaneDetacher<'_, '_> {
 }
 
 fn extract(
-    mut requests: MessageReader<BreakPaneRequest>,
+    mut requests: PopulatedMessageReader<BreakPaneRequest>,
     active_tab: ActiveTabParam,
     focus: LayoutFocus,
     tabs: Query<&Tab, Without<crate::presentation::Retiring>>,

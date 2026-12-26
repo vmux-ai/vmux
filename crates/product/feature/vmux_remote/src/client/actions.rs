@@ -7,7 +7,7 @@ use bevy_ecs::hierarchy::ChildOf;
 use bevy_ecs::message::{Message, MessageReader};
 use bevy_ecs::query::With;
 use bevy_ecs::schedule::{IntoScheduleConfigs, SystemSet};
-use bevy_ecs::system::{Commands, Query};
+use bevy_ecs::system::{Commands, If, Query, Single};
 use vmux_api::protocol::ApprovalDecision;
 use vmux_ecs::time::Deadline;
 
@@ -232,13 +232,11 @@ struct TeamReadOp {
 fn track_mounts(
     mut added: MessageReader<MountInterestAdded>,
     mut retired: MessageReader<MountRetired>,
-    roots: Query<Entity, With<MobileRoot>>,
+    If(root): If<Single<Entity, With<MobileRoot>>>,
     interests: Query<(Entity, &MountInterest)>,
     mut commands: Commands,
 ) {
-    let Ok(root) = roots.single() else {
-        return;
-    };
+    let root = *root;
     let mut removed_mounts = Vec::new();
     for MountRetired(mount) in retired.read() {
         removed_mounts.push(*mount);

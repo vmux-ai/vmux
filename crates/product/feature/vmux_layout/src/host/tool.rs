@@ -96,7 +96,10 @@ struct OpenPageTool {
 
 fn open_page(
     mut commands: Commands,
-    requests: Query<(Entity, &Name, Option<&ProcessAnchor>, &OpenPageTool), Added<OpenPageTool>>,
+    requests: Populated<
+        (Entity, &Name, Option<&ProcessAnchor>, &OpenPageTool),
+        Added<OpenPageTool>,
+    >,
 ) {
     for (entity, name, anchor, args) in &requests {
         let target = args
@@ -134,7 +137,7 @@ fn open_page(
 }
 
 fn route_queries(
-    mut queries: MessageReader<ToolQueryRequest>,
+    mut queries: PopulatedMessageReader<ToolQueryRequest>,
     targets: LayoutTargets,
     mut snapshots: MessageWriter<LayoutSnapshotRequest>,
     mut handled: MessageWriter<ToolQueryHandled>,
@@ -177,7 +180,7 @@ fn route_queries(
 }
 
 fn forward_apply_responses(
-    mut responses: MessageReader<LayoutApplyResponse>,
+    mut responses: PopulatedMessageReader<LayoutApplyResponse>,
     mut service_requests: MessageWriter<ServiceRequest>,
 ) {
     for response in responses.read() {
@@ -196,7 +199,7 @@ fn forward_apply_responses(
 }
 
 fn forward_snapshots(
-    mut responses: MessageReader<LayoutSnapshotResponse>,
+    mut responses: PopulatedMessageReader<LayoutSnapshotResponse>,
     mut service_requests: MessageWriter<ServiceRequest>,
 ) {
     for response in responses.read() {
@@ -247,7 +250,7 @@ struct UpdateLayoutTool(layout::LayoutSnapshot);
 
 fn read(
     mut commands: Commands,
-    calls: Query<(Entity, Option<&ProcessAnchor>, &ReadLayoutTool), AddedTool<ReadLayoutTool>>,
+    calls: Populated<(Entity, Option<&ProcessAnchor>, &ReadLayoutTool), AddedTool<ReadLayoutTool>>,
 ) {
     for (request, anchor, args) in &calls {
         let target = args
@@ -270,7 +273,7 @@ fn read(
 
 fn update(
     mut commands: Commands,
-    requests: Query<(Entity, &UpdateLayoutTool), AddedTool<UpdateLayoutTool>>,
+    requests: Populated<(Entity, &UpdateLayoutTool), AddedTool<UpdateLayoutTool>>,
 ) {
     for (entity, args) in &requests {
         commands
@@ -285,7 +288,7 @@ fn update(
 
 fn select_tab(
     mut commands: Commands,
-    requests: Query<(Entity, &SelectTabTool), AddedTool<SelectTabTool>>,
+    requests: Populated<(Entity, &SelectTabTool), AddedTool<SelectTabTool>>,
 ) {
     for (entity, args) in &requests {
         let target = args
@@ -324,7 +327,7 @@ fn select_tab(
 }
 
 fn route_read(
-    invocations: Query<(Entity, &CliInvocation, &AgentLayoutRead), Added<AgentLayoutRead>>,
+    invocations: Populated<(Entity, &CliInvocation, &AgentLayoutRead), Added<AgentLayoutRead>>,
     mut responder: CliResponder,
 ) {
     for (entity, invocation, command) in &invocations {
@@ -352,7 +355,7 @@ fn route_read(
 }
 
 fn route_select_tab(
-    invocations: Query<
+    invocations: Populated<
         (Entity, &CliInvocation, &AgentLayoutSelectTab),
         Added<AgentLayoutSelectTab>,
     >,
@@ -407,7 +410,10 @@ fn route_select_tab(
 }
 
 fn route_open_page(
-    invocations: Query<(Entity, &CliInvocation, &AgentLayoutOpenPage), Added<AgentLayoutOpenPage>>,
+    invocations: Populated<
+        (Entity, &CliInvocation, &AgentLayoutOpenPage),
+        Added<AgentLayoutOpenPage>,
+    >,
     mut responder: CliResponder,
 ) {
     for (entity, invocation, command) in &invocations {

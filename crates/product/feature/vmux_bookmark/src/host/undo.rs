@@ -51,20 +51,14 @@ impl Plugin for BookmarkUndoPlugin {
         )
         .add_systems(
             Update,
-            (
-                restore_entry.run_if(on_message::<UndoApplied<DeletedBookmark>>),
-                reapply_entry.run_if(on_message::<RedoApplied<DeletedBookmark>>),
-            )
+            (restore_entry, reapply_entry)
                 .chain()
                 .after(entry_undo)
                 .before(recents),
         )
         .add_systems(
             Update,
-            (
-                restore_folder.run_if(on_message::<UndoApplied<DeletedFolder>>),
-                reapply_folder.run_if(on_message::<RedoApplied<DeletedFolder>>),
-            )
+            (restore_folder, reapply_folder)
                 .chain()
                 .after(folder_undo)
                 .before(SyncPhase),
@@ -73,7 +67,7 @@ impl Plugin for BookmarkUndoPlugin {
 }
 
 fn restore_entry(
-    mut applied: MessageReader<UndoApplied<DeletedBookmark>>,
+    mut applied: PopulatedMessageReader<UndoApplied<DeletedBookmark>>,
     entities: BookmarkEntities,
     folders: Query<(), With<Folder>>,
     mut recents: MessageWriter<RecordRecent<String, PageMetadata>>,
@@ -120,7 +114,7 @@ fn restore_entry(
 }
 
 fn reapply_entry(
-    mut applied: MessageReader<RedoApplied<DeletedBookmark>>,
+    mut applied: PopulatedMessageReader<RedoApplied<DeletedBookmark>>,
     entities: BookmarkEntities,
     bookmarks: Query<(), With<Bookmark>>,
     pinned: Query<(), With<Pin>>,
@@ -147,7 +141,7 @@ fn reapply_entry(
 }
 
 fn restore_folder(
-    mut applied: MessageReader<UndoApplied<DeletedFolder>>,
+    mut applied: PopulatedMessageReader<UndoApplied<DeletedFolder>>,
     entities: BookmarkEntities,
     folders: Query<(), With<Folder>>,
     mut commands: Commands,
@@ -183,7 +177,7 @@ fn restore_folder(
 }
 
 fn reapply_folder(
-    mut applied: MessageReader<RedoApplied<DeletedFolder>>,
+    mut applied: PopulatedMessageReader<RedoApplied<DeletedFolder>>,
     entities: BookmarkEntities,
     folders: Query<(), With<Folder>>,
     children: Query<&Children>,

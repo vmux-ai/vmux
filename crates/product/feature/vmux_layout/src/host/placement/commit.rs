@@ -381,7 +381,7 @@ fn place(
 }
 
 fn retire(
-    routed: Query<
+    routed: Populated<
         (
             Entity,
             &EntityTarget<Stack>,

@@ -23,12 +23,7 @@ impl Plugin for SimulatorNativeKeyPlugin {
                     .chain()
                     .after(SimulatorFocusSet),
             )
-            .add_systems(
-                Update,
-                handle_native_key
-                    .in_set(DomainSet::Domain)
-                    .run_if(on_message::<NativeKeyInput>),
-            );
+            .add_systems(Update, handle_native_key.in_set(DomainSet::Domain));
     }
 }
 
@@ -141,7 +136,7 @@ fn spawn_native_key_bindings(mut commands: Commands) {
 
 fn sync_native_key_bindings(
     simulator: Query<(), With<ActiveSimulatorView>>,
-    bindings: Query<(Entity, Has<Active>), With<SimulatorNativeKey>>,
+    bindings: Populated<(Entity, Has<Active>), With<SimulatorNativeKey>>,
     mut commands: Commands,
 ) {
     let enabled = !simulator.is_empty();
@@ -158,7 +153,7 @@ fn sync_native_key_bindings(
 }
 
 fn handle_native_key(
-    mut inputs: MessageReader<NativeKeyInput>,
+    mut inputs: PopulatedMessageReader<NativeKeyInput>,
     bindings: Query<
         (
             Option<&SimulatorHardwareKey>,

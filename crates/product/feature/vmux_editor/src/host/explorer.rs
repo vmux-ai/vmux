@@ -70,7 +70,7 @@ impl From<(&mut ExplorerState, &Path)> for OpenEditorNoted {
 }
 
 fn sync_document(
-    views: Query<(Entity, &FileView), Or<(Added<FileView>, Changed<FileView>)>>,
+    views: Populated<(Entity, &FileView), Or<(Added<FileView>, Changed<FileView>)>>,
     mut commands: Commands,
 ) {
     for (entity, view) in &views {
@@ -89,7 +89,7 @@ fn clear_removed_document(mut removed: RemovedComponents<FileView>, mut commands
 }
 
 fn sync_settings(
-    settings: Query<&EditorSettings>,
+    settings: Populated<&EditorSettings>,
     mut current: Query<&mut ExplorerPanelConfig>,
     mut commands: Commands,
 ) {

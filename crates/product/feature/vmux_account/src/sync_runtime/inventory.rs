@@ -31,24 +31,16 @@ impl bevy_app::Plugin for InventoryPlugin {
             BlockingTaskPlugin::<LoadOutcome>::default(),
             WakeOnAddPlugin::<PendingLoad>::default(),
         ))
-        .add_systems(
-            Update,
-            submit_load
-                .in_set(JobSet::Submit)
-                .run_if(any_with_component::<PendingLoad>),
-        )
+        .add_systems(Update, submit_load.in_set(JobSet::Submit))
         .add_systems(
             Update,
             (
-                refresh.run_if(on_message::<MutationCompleted>),
-                load.run_if(any_with_component::<Root>),
-                receive_load.run_if(
-                    any_with_component::<LoadOutcome>
-                        .or_else(any_with_component::<BlockingTaskFailed<LoadOutcome>>),
-                ),
-                restore_outbound.run_if(any_with_component::<Loaded>),
-                restore_checkpoints.run_if(any_with_component::<Loaded>),
-                finish_load.run_if(any_with_component::<Loaded>),
+                refresh,
+                load,
+                receive_load,
+                restore_outbound,
+                restore_checkpoints,
+                finish_load,
             )
                 .chain()
                 .in_set(SyncPhase::Inventory),
@@ -109,7 +101,7 @@ pub(super) struct PendingLoad;
 pub(super) struct LoadOutcome(pub(super) Option<Result<LoadedPage, String>>);
 
 fn submit_load(
-    pending: Query<
+    pending: Populated<
         (Entity, &Load, Option<&ChildOf>, &OperationState),
         (
             With<Operation>,
@@ -215,7 +207,7 @@ fn submit_load(
 }
 
 fn refresh(
-    mut completions: MessageReader<MutationCompleted>,
+    mut completions: PopulatedMessageReader<MutationCompleted>,
     roots: Query<(), With<Root>>,
     mut commands: Commands,
 ) {
@@ -227,7 +219,7 @@ fn refresh(
 }
 
 fn load(
-    roots: Query<
+    roots: Populated<
         '_,
         '_,
         (
@@ -280,7 +272,7 @@ fn load(
 }
 
 fn receive_load(
-    mut results: Query<
+    mut results: Populated<
         (
             Entity,
             Option<&mut LoadOutcome>,
@@ -356,7 +348,7 @@ fn receive_load(
 }
 
 fn restore_outbound(
-    pages: Query<(&Load, &Loaded, &ChildOf)>,
+    pages: Populated<(&Load, &Loaded, &ChildOf)>,
     outbound: Query<(Entity, &Id, &ChildOf), With<Outbound>>,
     mut commands: Commands,
 ) {
@@ -394,7 +386,7 @@ fn restore_outbound(
 }
 
 fn restore_checkpoints(
-    pages: Query<(&Load, &Loaded, &ChildOf)>,
+    pages: Populated<(&Load, &Loaded, &ChildOf)>,
     profiles: Query<
         '_,
         '_,
@@ -446,7 +438,7 @@ fn restore_checkpoints(
 }
 
 fn finish_load(
-    pages: Query<(Entity, &Load, &Loaded, &ChildOf)>,
+    pages: Populated<(Entity, &Load, &Loaded, &ChildOf)>,
     outbound: Query<
         '_,
         '_,

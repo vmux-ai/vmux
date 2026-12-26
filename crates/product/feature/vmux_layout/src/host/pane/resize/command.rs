@@ -152,7 +152,7 @@ impl PaneSizer<'_, '_> {
 }
 
 fn apply(
-    mut reader: MessageReader<ResizeRequest>,
+    mut reader: PopulatedMessageReader<ResizeRequest>,
     active_tab: ActiveTabParam,
     focus: LayoutFocus,
     target: ResizeTarget,

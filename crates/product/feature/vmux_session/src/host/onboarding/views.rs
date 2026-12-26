@@ -49,16 +49,14 @@ impl Plugin for ViewsPlugin {
 struct RouteSelection(String);
 
 fn select_route(
-    views: Query<
+    views: Populated<
         (Entity, &PageMetadata, Option<&RouteSelection>),
         (With<HostsPage>, Without<PrewarmedPage>),
     >,
-    mut state: Query<(&mut Draft, &Catalog)>,
+    If(state): If<Single<(&mut Draft, &Catalog)>>,
     mut commands: Commands,
 ) {
-    let Ok((mut draft, catalog)) = state.single_mut() else {
-        return;
-    };
+    let (mut draft, catalog) = state.into_inner();
     for (view, metadata, applied) in &views {
         let Some(requested) = vmux_api::session::AgentSetupRoute::parse(&metadata.url) else {
             if applied.is_some() {
@@ -83,7 +81,7 @@ fn select_route(
 }
 
 fn mark_setup(
-    views: Query<(Entity, &PageMetadata, Has<SetupView>), With<HostsPage>>,
+    views: Populated<(Entity, &PageMetadata, Has<SetupView>), With<HostsPage>>,
     mut commands: Commands,
 ) {
     for (view, metadata, setup) in &views {
@@ -98,7 +96,7 @@ fn mark_setup(
 }
 
 fn sync_targets(
-    mut views: Query<
+    mut views: Populated<
         (Entity, &mut PageMetadata, &ChildOf, Has<SessionView>),
         (With<HostsPage>, With<SetupView>, Without<PrewarmedPage>),
     >,
@@ -199,7 +197,7 @@ fn sync_targets(
 }
 
 fn sync_titles(
-    mut views: Query<
+    mut views: Populated<
         (Entity, &mut PageMetadata, Ref<SetupView>),
         (With<HostsPage>, Without<PrewarmedPage>),
     >,
@@ -247,14 +245,11 @@ fn sync_titles(
 }
 
 fn publish_readiness(
-    drafts: Query<&Draft>,
+    If(draft): If<Single<&Draft>>,
     sessions: Query<(&SessionId, Has<SetupPending>), With<Session>>,
-    pages: Query<(Entity, &PageMetadata), With<HostsPage>>,
+    pages: Populated<(Entity, &PageMetadata), With<HostsPage>>,
     mut writer: UiStateWriter<vmux_api::session::SetupReadinessUiState>,
 ) {
-    let Ok(draft) = drafts.single() else {
-        return;
-    };
     let pending = draft.paused
         || draft.starting
         || draft.failed
@@ -274,15 +269,16 @@ fn publish_readiness(
 }
 
 fn publish(
-    state: Query<(&Draft, &Catalog)>,
-    views: Query<(Entity, &ChildOf, Has<SessionView>), Or<(With<SetupView>, With<SessionView>)>>,
+    If(state): If<Single<(&Draft, &Catalog)>>,
+    views: Populated<
+        (Entity, &ChildOf, Has<SessionView>),
+        Or<(With<SetupView>, With<SessionView>)>,
+    >,
     targets: Query<(&EntityTarget<Session>, Has<SetupTarget>)>,
     sessions: Query<&SessionId, With<Session>>,
     mut writer: UiStateWriter<OnboardingUiState>,
 ) {
-    let Ok((draft, catalog)) = state.single() else {
-        return;
-    };
+    let (draft, catalog) = state.into_inner();
     let mut next = OnboardingUiState {
         agents: catalog.0.clone(),
         agent_id: draft.agent_id.clone(),

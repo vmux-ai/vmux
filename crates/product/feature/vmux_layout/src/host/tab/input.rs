@@ -44,7 +44,7 @@ fn request_create(
 }
 
 fn create_from_page(
-    mut requests: MessageReader<CreateFromPageRequest>,
+    mut requests: PopulatedMessageReader<CreateFromPageRequest>,
     scope: crate::window::WindowScope,
     hierarchy: crate::window::WindowHierarchy,
     spaces: Query<

@@ -72,7 +72,7 @@ impl CheckoutIdentity {
 }
 
 fn rebind_directories(
-    mut reader: MessageReader<TabDirectoryObserved>,
+    mut reader: PopulatedMessageReader<TabDirectoryObserved>,
     mut tabs: Query<&mut Tab>,
     mut workspaces: Query<&mut TabWorkspace>,
     managed: Query<(), With<TabWorktree>>,

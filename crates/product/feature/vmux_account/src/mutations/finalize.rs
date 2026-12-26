@@ -20,25 +20,16 @@ impl bevy_app::Plugin for FinalizePlugin {
         app.add_systems(
             Update,
             (
-                collect
-                    .run_if(on_message::<WriteCompleted>)
-                    .run_if(any_with_component::<Sent>),
-                initialize
-                    .run_if(any_with_component::<Committed>)
-                    .run_if(any_with_component::<Initializing>),
-                apply.run_if(any_with_component::<Committed>),
+                collect.run_if(on_message::<WriteCompleted>),
+                initialize,
+                apply,
             )
                 .chain()
                 .in_set(Set::Apply),
         )
         .add_systems(
             Update,
-            (
-                replayed.run_if(any_with_component::<AwaitReload>),
-                reply
-                    .pipe(send_mutation_replies)
-                    .run_if(any_with_component::<Accepted>),
-            )
+            (replayed, reply.pipe(send_mutation_replies))
                 .chain()
                 .in_set(Set::Reply),
         );
@@ -50,7 +41,7 @@ struct Committed(Commit);
 
 fn collect(
     mut events: MessageMutator<WriteCompleted>,
-    active: Query<
+    active: Populated<
         (
             &ChildOf,
             &Id,
@@ -152,7 +143,7 @@ fn collect(
 }
 
 fn initialize(
-    pending: Query<(Entity, &ChildOf, &Committed), (With<Sent>, With<Initializing>)>,
+    pending: Populated<(Entity, &ChildOf, &Committed), (With<Sent>, With<Initializing>)>,
     catalog: Catalog,
     mut commands: Commands,
 ) {
@@ -200,7 +191,7 @@ fn initialize(
 }
 
 fn apply(
-    pending: Query<(Entity, &Committed), (With<Sent>, Without<Initializing>)>,
+    pending: Populated<(Entity, &Committed), (With<Sent>, Without<Initializing>)>,
     active: Query<
         (
             &ChildOf,
@@ -298,7 +289,7 @@ fn apply(
 }
 
 fn replayed(
-    pending: Query<(Entity, &ChildOf, &AwaitReload), With<Operation>>,
+    pending: Populated<(Entity, &ChildOf, &AwaitReload), With<Operation>>,
     ready: Query<(), (With<Root>, With<Ready>)>,
     catalog: Catalog,
     mut commands: Commands,
@@ -329,7 +320,7 @@ fn replayed(
 }
 
 fn reply(
-    pending: Query<
+    pending: Populated<
         (
             Entity,
             &ChildOf,

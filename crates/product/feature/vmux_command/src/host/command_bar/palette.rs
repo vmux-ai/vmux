@@ -67,24 +67,9 @@ impl Plugin for PalettePlugin {
             ))
             .add_observer(attach_launcher)
             .add_observer(attach_panel)
-            .add_systems(
-                PreUpdate,
-                (
-                    attach.run_if(
-                        any_with_component::<RendersLauncherPanel>
-                            .or_else(any_with_component::<HostsLauncher>),
-                    ),
-                    detach.run_if(any_with_component::<PaletteSnapshot>),
-                ),
-            )
-            .add_systems(
-                Update,
-                settle_results.run_if(any_with_component::<PaletteDraftInput>),
-            )
-            .add_systems(
-                Last,
-                schedule_debounces.run_if(any_with_component::<PaletteDraftInput>),
-            );
+            .add_systems(PreUpdate, (attach, detach))
+            .add_systems(Update, settle_results)
+            .add_systems(Last, schedule_debounces);
     }
 }
 
@@ -206,7 +191,7 @@ impl From<(&mut PaletteDraftInput, Instant)> for DraftResultsSettled {
 }
 
 fn attach(
-    pages: Query<
+    pages: Populated<
         Entity,
         (
             Or<(With<RendersLauncherPanel>, With<HostsLauncher>)>,
@@ -245,7 +230,7 @@ fn attach_panel(
 }
 
 fn detach(
-    pages: Query<
+    pages: Populated<
         Entity,
         (
             With<PaletteSnapshot>,
@@ -288,7 +273,7 @@ fn detach(
 #[derive(Component)]
 struct PendingPalette;
 
-fn settle_results(mut palettes: Query<&mut PaletteDraftInput>, clock: Option<Res<Clock>>) {
+fn settle_results(mut palettes: Populated<&mut PaletteDraftInput>, clock: Option<Res<Clock>>) {
     let now = clock
         .as_deref()
         .map_or_else(Instant::now, |clock| clock.now());
@@ -298,7 +283,7 @@ fn settle_results(mut palettes: Query<&mut PaletteDraftInput>, clock: Option<Res
 }
 
 fn schedule_debounces(
-    inputs: Query<(Entity, &PaletteDraftInput)>,
+    inputs: Populated<(Entity, &PaletteDraftInput)>,
     mut sync: DeadlineSync<StartResultsDebounce>,
 ) {
     for (entity, input) in &inputs {

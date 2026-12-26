@@ -110,7 +110,7 @@ fn drain_committed(
 struct LastRecordedVisit(String);
 
 fn record_visits(
-    changed_tabs: Query<
+    changed_tabs: Populated<
         (Entity, &PageMetadata, Option<&LastRecordedVisit>),
         (With<Stack>, Changed<PageMetadata>),
     >,
@@ -134,7 +134,7 @@ fn record_visits(
 }
 
 fn sync_tab_metadata(
-    browser_q: Query<
+    browser_q: Populated<
         (
             Entity,
             &PageMetadata,
@@ -189,7 +189,7 @@ fn sync_tab_metadata(
 }
 
 fn go_back(
-    mut reader: MessageReader<vmux_layout::BrowserGoBackRequest>,
+    mut reader: PopulatedMessageReader<vmux_layout::BrowserGoBackRequest>,
     targets: PageInteractionTargets,
     histories: Query<&HostHistory>,
     child_of: Query<&ChildOf>,
@@ -223,7 +223,7 @@ fn go_back(
 }
 
 fn go_forward(
-    mut reader: MessageReader<vmux_layout::BrowserGoForwardRequest>,
+    mut reader: PopulatedMessageReader<vmux_layout::BrowserGoForwardRequest>,
     targets: PageInteractionTargets,
     histories: Query<&HostHistory>,
     child_of: Query<&ChildOf>,
@@ -258,7 +258,7 @@ fn go_forward(
 }
 
 fn open_history(
-    mut reader: MessageReader<OpenHistoryRequest>,
+    mut reader: PopulatedMessageReader<OpenHistoryRequest>,
     focus: vmux_layout::stack::FocusedStack,
     mut writer: MessageWriter<PageOpenRequest>,
 ) {
@@ -275,7 +275,7 @@ fn open_history(
 }
 
 fn open_in_new_stack(
-    mut reader: MessageReader<vmux_layout::OpenInNewStackRequest>,
+    mut reader: PopulatedMessageReader<vmux_layout::OpenInNewStackRequest>,
     focus: vmux_layout::stack::FocusedStack,
     panes: Query<Entity, (With<Pane>, Without<PaneSplit>)>,
     mut page_open_writer: MessageWriter<PageOpenRequest>,
@@ -331,7 +331,7 @@ impl NavigateContext<'_, '_> {
 }
 
 fn navigate(
-    mut reader: MessageReader<vmux_layout::BrowserNavigateRequest>,
+    mut reader: PopulatedMessageReader<vmux_layout::BrowserNavigateRequest>,
     context: NavigateContext,
     mut commands: Commands,
     mut page_open_writer: MessageWriter<PageOpenRequest>,

@@ -96,13 +96,10 @@ type ReadyUnsentKeymap = (With<FileView>, Without<FileKeymapSent>, With<PageRead
 type ReadySentKeymap = (With<FileView>, With<FileKeymapSent>, With<PageReady>);
 
 fn send_initial_meta(
-    buffers: Query<(Entity, &FileBuffer), (ReadyUnsentMeta, With<FileView>)>,
-    browsers: Option<NonSend<bevy_cef::prelude::Browsers>>,
+    buffers: Populated<(Entity, &FileBuffer), (ReadyUnsentMeta, With<FileView>)>,
+    If(browsers): If<NonSend<bevy_cef::prelude::Browsers>>,
     mut commands: Commands,
 ) {
-    let Some(browsers) = browsers.as_deref() else {
-        return;
-    };
     for (entity, buffer) in &buffers {
         if !browsers.can_emit_to(&entity) {
             continue;
@@ -123,7 +120,7 @@ fn send_initial_meta(
 }
 
 fn send_initial_text_meta(
-    files: Query<Entity, (ReadyUnsentMeta, With<FileView>, With<Editor>)>,
+    files: Populated<Entity, (ReadyUnsentMeta, With<FileView>, With<Editor>)>,
     mut commands: Commands,
 ) {
     for entity in &files {
@@ -192,15 +189,11 @@ fn render_document(
 }
 
 fn resend_file_theme_on_change(
-    sent: Query<Entity, With<FileThemeSent>>,
-    fonts: Query<Ref<MonospaceFont>>,
+    sent: Populated<Entity, With<FileThemeSent>>,
+    fonts: Populated<Ref<MonospaceFont>, Changed<MonospaceFont>>,
     mut commands: Commands,
 ) {
-    if !fonts
-        .iter()
-        .next()
-        .is_some_and(|font| font.is_changed() && !font.is_added())
-    {
+    if !fonts.iter().next().is_some_and(|font| !font.is_added()) {
         return;
     }
     for entity in &sent {
@@ -209,14 +202,11 @@ fn resend_file_theme_on_change(
 }
 
 fn send_file_theme(
-    pending: Query<Entity, ReadyUnsentTheme>,
+    pending: Populated<Entity, ReadyUnsentTheme>,
     fonts: Query<&MonospaceFont>,
-    browsers: Option<NonSend<bevy_cef::prelude::Browsers>>,
+    If(browsers): If<NonSend<bevy_cef::prelude::Browsers>>,
     mut commands: Commands,
 ) {
-    let Some(browsers) = browsers.as_deref() else {
-        return;
-    };
     let font = fonts.iter().next();
     for entity in &pending {
         if !browsers.can_emit_to(&entity) {
@@ -241,12 +231,9 @@ fn send_file_view_mode(
     state: Single<(Ref<SharedFileViewMode>, Ref<FileViewModeRevision>)>,
     pending: Query<Entity, ReadyUnsentViewMode>,
     sent: Query<Entity, ReadySentViewMode>,
-    browsers: Option<NonSend<bevy_cef::prelude::Browsers>>,
+    If(browsers): If<NonSend<bevy_cef::prelude::Browsers>>,
     mut commands: Commands,
 ) {
-    let Some(browsers) = browsers.as_deref() else {
-        return;
-    };
     let (mode, revision) = state.into_inner();
     let event = FileViewModeEvent {
         mode: mode.0,
@@ -273,12 +260,9 @@ fn send_file_keymap(
     settings: Query<Ref<EditorSettings>>,
     pending: Query<Entity, ReadyUnsentKeymap>,
     sent: Query<Entity, ReadySentKeymap>,
-    browsers: Option<NonSend<bevy_cef::prelude::Browsers>>,
+    If(browsers): If<NonSend<bevy_cef::prelude::Browsers>>,
     mut commands: Commands,
 ) {
-    let Some(browsers) = browsers.as_deref() else {
-        return;
-    };
     let settings = settings.iter().next();
     let event = FileKeymapEvent {
         keymap: KeymapConfig::resolve(settings.as_deref()).kind(),
@@ -304,7 +288,7 @@ fn send_file_keymap(
 }
 
 fn apply_file_view_mode_requests(
-    mut requests: MessageReader<FileViewModeRequest>,
+    mut requests: PopulatedMessageReader<FileViewModeRequest>,
     state: Single<(&mut SharedFileViewMode, &mut FileViewModeRevision)>,
     editing: Query<Entity, With<NoteEditing>>,
     mut commands: Commands,

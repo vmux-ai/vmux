@@ -372,7 +372,7 @@ impl Command for HandoffErrorSpawn {
 }
 
 fn finish(
-    handoffs: Query<(Entity, &SurfaceHandoff, &ChildOf)>,
+    handoffs: Populated<(Entity, &SurfaceHandoff, &ChildOf)>,
     currents: Query<&Current>,
     page_transitions: Query<(Entity, &Transition)>,
     navigations: Query<&PageNavigation>,

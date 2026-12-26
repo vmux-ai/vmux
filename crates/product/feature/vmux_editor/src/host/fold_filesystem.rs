@@ -69,7 +69,7 @@ struct Loading(BlockingTask<Result<Snapshot, String>>);
 struct Saving(BlockingTask<Result<(), String>>);
 
 fn queue_loads(
-    mut reads: MessageReader<LoadRequest>,
+    mut reads: PopulatedMessageReader<LoadRequest>,
     roots: Query<(Entity, &Root, &Scope)>,
     wake: Option<Res<FileWake>>,
     mut completed: MessageWriter<LoadCompleted>,
@@ -106,7 +106,7 @@ fn queue_loads(
 }
 
 fn queue_saves(
-    mut writes: MessageReader<SaveRequest>,
+    mut writes: PopulatedMessageReader<SaveRequest>,
     roots: Query<(&Root, &Scope)>,
     mut commands: Commands,
 ) {
@@ -129,7 +129,7 @@ fn queue_saves(
 }
 
 fn load(
-    queued: Query<(Entity, &FileId, &Load, &OperationState), Without<Loading>>,
+    queued: Populated<(Entity, &FileId, &Load, &OperationState), Without<Loading>>,
     active: Query<&FileId, Or<(With<Loading>, With<Saving>)>>,
     roots: Query<(&Root, &Scope)>,
     runtime: Res<BlockingRuntime>,
@@ -190,7 +190,7 @@ fn load(
 }
 
 fn save(
-    queued: Query<(Entity, &FileId, &Save, &OperationState), Without<Saving>>,
+    queued: Populated<(Entity, &FileId, &Save, &OperationState), Without<Saving>>,
     active: Query<&FileId, Or<(With<Loading>, With<Saving>)>>,
     roots: Query<(&Root, &Scope)>,
     runtime: Res<BlockingRuntime>,
@@ -249,7 +249,7 @@ fn save(
 }
 
 fn loaded(
-    mut tasks: Query<(Entity, &Load, &mut Loading)>,
+    mut tasks: Populated<(Entity, &Load, &mut Loading)>,
     mut loaded: MessageWriter<LoadCompleted>,
     mut commands: Commands,
 ) {
@@ -271,7 +271,7 @@ fn loaded(
 }
 
 fn saved(
-    mut tasks: Query<(Entity, &Save, &mut Saving)>,
+    mut tasks: Populated<(Entity, &Save, &mut Saving)>,
     mut saved: MessageWriter<SaveCompleted>,
     mut commands: Commands,
 ) {

@@ -3,7 +3,7 @@ use bevy_ecs::entity::Entity;
 use bevy_ecs::message::MessageWriter;
 use bevy_ecs::query::With;
 use bevy_ecs::schedule::IntoScheduleConfigs;
-use bevy_ecs::system::{Commands, Query, Res};
+use bevy_ecs::system::{Commands, Populated, Query, Res};
 use vmux_ecs::time::Clock;
 use vmux_ecs::{OperationBundle, OperationRetained, OperationState};
 use vmux_ui::i18n::translate;
@@ -42,7 +42,7 @@ impl BevyPlugin for ConnectionHandshakePlugin {
 }
 
 fn adopt_loaded_credentials(
-    mut ops: Query<(Entity, &CredentialsLoadOp, &mut LoadCredentialsReceipt)>,
+    mut ops: Populated<(Entity, &CredentialsLoadOp, &mut LoadCredentialsReceipt)>,
     mut sources: Query<
         (
             &mut SourceEpoch,
@@ -89,7 +89,7 @@ fn adopt_loaded_credentials(
 }
 
 fn adopt_opened(
-    mut ops: Query<(Entity, &mut ConnectionAttempt, &OpenConnectionReceipt)>,
+    mut ops: Populated<(Entity, &mut ConnectionAttempt, &OpenConnectionReceipt)>,
     mut sources: Query<
         (
             &SourceEpoch,
@@ -153,7 +153,7 @@ fn adopt_opened(
 }
 
 fn adopt_attempt_success(
-    mut ops: Query<(Entity, &mut ConnectionAttempt, &ReadSessionsReceipt)>,
+    mut ops: Populated<(Entity, &mut ConnectionAttempt, &ReadSessionsReceipt)>,
     mut sources: Query<
         (
             &SourceEpoch,
@@ -232,7 +232,7 @@ fn adopt_attempt_success(
 }
 
 fn adopt_attempt_failure(
-    mut ops: Query<(
+    mut ops: Populated<(
         Entity,
         &mut ConnectionAttempt,
         &ReadSessionsReceipt,
@@ -340,7 +340,7 @@ fn adopt_attempt_failure(
 }
 
 fn retire_closed(
-    ops: Query<Entity, (With<ConnectionCloseOp>, With<CloseConnectionReceipt>)>,
+    ops: Populated<Entity, (With<ConnectionCloseOp>, With<CloseConnectionReceipt>)>,
     mut commands: Commands,
 ) {
     for entity in &ops {

@@ -1,7 +1,7 @@
 use bevy_app::prelude::*;
 use bevy_app::prelude::{App, Plugin};
 use bevy_ecs::prelude::*;
-use bevy_ecs::prelude::{Commands, Entity, MessageReader, MessageWriter, Query, With};
+use bevy_ecs::prelude::{Commands, Entity, MessageWriter, Populated, PopulatedMessageReader, With};
 use vmux_ecs::PageMetadata;
 #[cfg(test)]
 use vmux_ecs::UiEvent;
@@ -26,7 +26,7 @@ impl Plugin for HistoryPlugin {
 }
 
 fn show_traversed_file_view(
-    mut traversed: MessageReader<HostHistoryTraversed>,
+    mut traversed: PopulatedMessageReader<HostHistoryTraversed>,
     mut commands: Commands,
 ) {
     for event in traversed.read() {
@@ -42,7 +42,7 @@ fn show_traversed_file_view(
 }
 
 fn record_file_view_visit(
-    views: Query<(Entity, &PageMetadata, &FileViewport, &HostHistory), With<FileView>>,
+    views: Populated<(Entity, &PageMetadata, &FileViewport, &HostHistory), With<FileView>>,
     mut observations: MessageWriter<HostHistoryObserve>,
 ) {
     for (entity, metadata, viewport, history) in &views {

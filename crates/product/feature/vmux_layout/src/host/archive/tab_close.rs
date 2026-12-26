@@ -135,7 +135,10 @@ impl TabCloseLayout<'_, '_> {
     }
 }
 
-fn handle_requests(mut reader: MessageReader<CloseTabRequest>, mut layout: TabCloseLayout) {
+fn handle_requests(
+    mut reader: PopulatedMessageReader<CloseTabRequest>,
+    mut layout: TabCloseLayout,
+) {
     let mut seen = HashSet::new();
     let requests: Vec<Entity> = reader
         .read()
@@ -243,7 +246,7 @@ fn capture(world: &mut World, tabs: &mut QueryState<(Entity, &TabCaptureIntent)>
     }
 }
 
-fn finish_tabs(pending: Query<(Entity, &PendingTabClose)>, mut commands: Commands) {
+fn finish_tabs(pending: Populated<(Entity, &PendingTabClose)>, mut commands: Commands) {
     for (tab, pending) in &pending {
         if pending.retire {
             commands

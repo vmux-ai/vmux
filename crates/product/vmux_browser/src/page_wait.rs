@@ -86,7 +86,7 @@ impl TryFrom<&str> for PageWaitRequestId {
 }
 
 fn start(
-    mut reader: MessageReader<BrowserWaitForRequest>,
+    mut reader: PopulatedMessageReader<BrowserWaitForRequest>,
     targets: PageInteractionTargets,
     clock: Option<Res<Clock>>,
     mut writer: MessageWriter<BrowserWaitForResponse>,
@@ -115,7 +115,7 @@ fn start(
 }
 
 fn drive(
-    mut operations: Query<&mut PageWaitOperation>,
+    mut operations: Populated<&mut PageWaitOperation>,
     revisions: Query<&PageDocRevision>,
     mut dispatch: MessageWriter<PageSnapshotDispatch>,
 ) {
@@ -138,7 +138,7 @@ fn drive(
 }
 
 fn observe(
-    mut reader: MessageReader<PageSnapshotCompleted>,
+    mut reader: PopulatedMessageReader<PageSnapshotCompleted>,
     mut operations: Query<(Entity, &mut PageWaitOperation)>,
     revisions: Query<&PageDocRevision>,
     clock: Option<Res<Clock>>,
@@ -273,7 +273,7 @@ fn on_timeout_deadline(
 }
 
 fn cancel_missing(
-    operations: Query<(Entity, &PageWaitOperation)>,
+    operations: Populated<(Entity, &PageWaitOperation)>,
     browsers: Query<(), With<Browser>>,
     mut writer: MessageWriter<BrowserWaitForResponse>,
     mut commands: Commands,

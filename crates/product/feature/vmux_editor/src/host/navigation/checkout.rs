@@ -16,7 +16,7 @@ impl Plugin for CheckoutPlugin {
 }
 
 fn refresh(
-    views: Query<(Entity, Ref<FileView>, Option<&CheckoutPreview>)>,
+    views: Populated<(Entity, Ref<FileView>, Option<&CheckoutPreview>)>,
     context: CheckoutContext,
     mut commands: Commands,
 ) {

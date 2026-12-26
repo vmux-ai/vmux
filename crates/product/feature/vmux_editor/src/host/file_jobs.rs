@@ -51,7 +51,7 @@ pub(crate) struct Bytes {
 pub(crate) struct BytesOutcome(pub io::Result<Vec<u8>>);
 
 fn submit_inspect(
-    pending: Query<
+    pending: Populated<
         (Entity, &Inspect, &OperationState),
         (
             With<Operation>,
@@ -78,7 +78,7 @@ fn submit_inspect(
 }
 
 fn submit_directory(
-    pending: Query<
+    pending: Populated<
         (Entity, &Directory, &OperationState),
         (
             With<Operation>,
@@ -128,7 +128,7 @@ fn submit_directory(
 }
 
 fn submit_bytes(
-    pending: Query<
+    pending: Populated<
         (Entity, &Bytes, &OperationState),
         (With<Operation>, Without<BlockingTaskRunning<BytesOutcome>>),
     >,

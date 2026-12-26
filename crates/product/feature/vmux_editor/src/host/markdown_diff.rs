@@ -47,7 +47,7 @@ pub(crate) struct MarkdownRevisionBaseline {
 }
 
 fn sync_baseline(
-    mut files: Query<
+    mut files: Populated<
         (
             Entity,
             &FileView,
@@ -78,7 +78,7 @@ fn sync_baseline(
 }
 
 fn publish_diff(
-    mut files: Query<
+    mut files: Populated<
         (
             Entity,
             &FileView,
@@ -87,12 +87,9 @@ fn publish_diff(
         ),
         (With<Editor>, With<PageReady>),
     >,
-    browsers: Option<NonSend<bevy_cef::prelude::Browsers>>,
+    If(browsers): If<NonSend<bevy_cef::prelude::Browsers>>,
     mut commands: Commands,
 ) {
-    let Some(browsers) = browsers.as_deref() else {
-        return;
-    };
     for (entity, file, edit, mut baseline) in &mut files {
         if !ParsedNote::supports(&file.path) || !browsers.can_emit_to(&entity) {
             continue;

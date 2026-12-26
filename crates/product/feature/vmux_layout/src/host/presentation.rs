@@ -50,7 +50,7 @@ pub(crate) struct FocusChanged {
 }
 
 fn retain_previous_focus(
-    mut changes: MessageReader<FocusChanged>,
+    mut changes: PopulatedMessageReader<FocusChanged>,
     transitions: Query<&Transition>,
     entities: Query<(), Or<(With<Tab>, With<Stack>)>>,
     parents: Query<&ChildOf>,
@@ -134,7 +134,7 @@ fn retain_previous_focus(
 }
 
 fn restore_keyboard_to_stack(
-    mut requests: MessageReader<RestoreKeyboardToStack>,
+    mut requests: PopulatedMessageReader<RestoreKeyboardToStack>,
     all_children: Query<&Children>,
     content_pages: Query<Entity, (With<Browser>, Without<Header>, Without<SideSheet>)>,
     mut commands: Commands,
@@ -152,7 +152,7 @@ fn restore_keyboard_to_stack(
 }
 
 fn focus_chosen_stack_in_pane(
-    mut chosen: MessageReader<StackInPaneChosen>,
+    mut chosen: PopulatedMessageReader<StackInPaneChosen>,
     stacks: Query<(), LiveStack>,
     mut commands: Commands,
 ) {

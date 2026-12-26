@@ -1,8 +1,8 @@
 use bevy::ecs::system::SystemParam;
 use bevy::prelude::{
-    App, ChildOf, Commands, Component, Entity, EntityEvent, Has, IntoScheduleConfigs, Message,
-    MessageReader, MessageWriter, Name, NonSend, On, Plugin, PostUpdate, Query, Remove, SystemSet,
-    Vec2, Window, With, Without,
+    App, ChildOf, Commands, Component, Entity, EntityEvent, Has, If, IntoScheduleConfigs, Message,
+    MessageWriter, Name, NonSend, On, Plugin, Populated, PopulatedMessageReader, PostUpdate, Query,
+    Remove, SystemSet, Vec2, Window, With, Without,
 };
 use bevy_cef::prelude::{BinIpcSurfaceGeneration, Browsers, HostWindow, WebviewWindowed};
 use vmux_layout::LayoutCef;
@@ -125,7 +125,7 @@ struct RaiseCompleted {
 }
 
 fn initialize(
-    owners: Query<Entity, (With<LayoutCef>, With<WebviewWindowed>, Without<History>)>,
+    owners: Populated<Entity, (With<LayoutCef>, With<WebviewWindowed>, Without<History>)>,
     mut commands: Commands,
 ) {
     for owner in &owners {
@@ -134,7 +134,7 @@ fn initialize(
 }
 
 fn select(
-    mut owners: Query<(Entity, &mut History), (With<LayoutCef>, With<WebviewWindowed>)>,
+    mut owners: Populated<(Entity, &mut History), (With<LayoutCef>, With<WebviewWindowed>)>,
     windows: Windows,
     mut requested: MessageWriter<PlacementRequested>,
     mut commands: Commands,
@@ -163,14 +163,11 @@ fn select(
 }
 
 fn match_window(
-    browsers: Option<NonSend<Browsers>>,
-    mut requested: MessageReader<PlacementRequested>,
+    If(browsers): If<NonSend<Browsers>>,
+    mut requested: PopulatedMessageReader<PlacementRequested>,
     attempts: Query<(&Placement, &ChildOf, Has<vmux_ecs::Active>)>,
     mut matched: MessageWriter<WindowMatched>,
 ) {
-    let Some(browsers) = browsers else {
-        return;
-    };
     for request in requested.read() {
         let Ok((target, parent, active)) = attempts.get(request.0) else {
             continue;
@@ -184,7 +181,7 @@ fn match_window(
 }
 
 fn place(
-    mut matched: MessageReader<WindowMatched>,
+    mut matched: PopulatedMessageReader<WindowMatched>,
     attempts: Query<(&Placement, &ChildOf)>,
     mut owners: Query<&mut History, (With<LayoutCef>, With<WebviewWindowed>)>,
     windows: Windows,
@@ -219,15 +216,12 @@ fn place(
 }
 
 fn apply(
-    browsers: Option<NonSend<Browsers>>,
+    If(browsers): If<NonSend<Browsers>>,
     windows: Windows,
-    mut requested: MessageReader<FrameRequested>,
+    mut requested: PopulatedMessageReader<FrameRequested>,
     attempts: Query<(&Placement, &ChildOf, Has<vmux_ecs::Active>)>,
     mut completed: MessageWriter<PlacementCompleted>,
 ) {
-    let Some(browsers) = browsers else {
-        return;
-    };
     for request in requested.read() {
         let Ok((target, parent, active)) = attempts.get(request.0) else {
             continue;
@@ -257,7 +251,7 @@ fn apply(
 }
 
 fn confirm(
-    mut completed: MessageReader<PlacementCompleted>,
+    mut completed: PopulatedMessageReader<PlacementCompleted>,
     attempts: Query<(&Placement, &ChildOf)>,
     mut owners: Query<&mut History, (With<LayoutCef>, With<WebviewWindowed>)>,
     windows: Windows,
@@ -296,15 +290,12 @@ fn confirm(
 }
 
 fn raise(
-    browsers: Option<NonSend<Browsers>>,
+    If(browsers): If<NonSend<Browsers>>,
     windows: Windows,
-    mut requested: MessageReader<RaiseRequested>,
+    mut requested: PopulatedMessageReader<RaiseRequested>,
     attempts: Query<(&Placement, &ChildOf, Has<vmux_ecs::Active>)>,
     mut completed: MessageWriter<RaiseCompleted>,
 ) {
-    let Some(browsers) = browsers else {
-        return;
-    };
     for request in requested.read() {
         let Ok((target, parent, active)) = attempts.get(request.0) else {
             continue;
@@ -322,7 +313,7 @@ fn raise(
 }
 
 fn finish(
-    mut completed: MessageReader<RaiseCompleted>,
+    mut completed: PopulatedMessageReader<RaiseCompleted>,
     attempts: Query<(&Placement, &ChildOf)>,
     mut owners: Query<&mut History, (With<LayoutCef>, With<WebviewWindowed>)>,
     windows: Windows,

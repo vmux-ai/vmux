@@ -174,7 +174,7 @@ impl CurrentFocus {
 }
 
 fn request_focus(
-    mut requests: MessageReader<AgentRequestMessage<AgentFocusPane>>,
+    mut requests: PopulatedMessageReader<AgentRequestMessage<AgentFocusPane>>,
     mut focus: MessageWriter<FocusPaneRequest>,
     mut responses: MessageWriter<AgentCommandResponse>,
 ) {
@@ -192,7 +192,7 @@ fn request_focus(
 }
 
 fn focus_pane(
-    mut requests: MessageReader<FocusPaneRequest>,
+    mut requests: PopulatedMessageReader<FocusPaneRequest>,
     panes: Query<(), With<crate::pane::Pane>>,
     mut commands: Commands,
 ) {
@@ -214,7 +214,7 @@ fn focus_pane(
 }
 
 fn select_tab(
-    mut requests: MessageReader<AgentRequestMessage<AgentSelectTab>>,
+    mut requests: PopulatedMessageReader<AgentRequestMessage<AgentSelectTab>>,
     targets: LayoutTargets,
     mut focus: MessageWriter<crate::tab::FocusRequest>,
     mut responses: MessageWriter<AgentCommandResponse>,
@@ -262,7 +262,7 @@ fn select_tab(
 }
 
 fn update(
-    mut requests: MessageReader<AgentRequestMessage<AgentUpdateLayout>>,
+    mut requests: PopulatedMessageReader<AgentRequestMessage<AgentUpdateLayout>>,
     focus: FocusedStack,
     mut apply: MessageWriter<crate::apply::LayoutApplyRequest>,
 ) {

@@ -22,10 +22,7 @@ impl Plugin for UiStatePlugin {
             .add_plugins(vmux_ecs::UiStatePlugin::<
                 vmux_api::command_bar::CommandBarUiState,
             >::default())
-            .add_systems(
-                PreUpdate,
-                attach.run_if(any_with_component::<RendersLauncherPanel>),
-            );
+            .add_systems(PreUpdate, attach);
     }
 }
 
@@ -36,7 +33,7 @@ fn spawn(mut commands: Commands) {
     ));
 }
 
-fn contribute(features: Query<&FeatureManifest>, mut commands: Commands) {
+fn contribute(features: Populated<&FeatureManifest>, mut commands: Commands) {
     let mut entries = Vec::new();
     for feature in &features {
         entries.extend(feature.command_bar.iter().cloned());
@@ -108,7 +105,7 @@ fn update(manifests: Query<&PageManifest>, mut snapshot: Single<&mut CommandBarP
 }
 
 fn attach(
-    pages: Query<Entity, (With<RendersLauncherPanel>, Without<CommandBarState>)>,
+    pages: Populated<Entity, (With<RendersLauncherPanel>, Without<CommandBarState>)>,
     mut commands: Commands,
 ) {
     for page in &pages {

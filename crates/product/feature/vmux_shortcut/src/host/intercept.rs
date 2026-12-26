@@ -22,15 +22,9 @@ impl Plugin for ShortcutInterceptPlugin {
                 Update,
                 sync_capture
                     .in_set(ShortcutCaptureSet)
-                    .after(ComputeFocusSet)
-                    .run_if(any_with_component::<ShortcutCapture>),
+                    .after(ComputeFocusSet),
             )
-            .add_systems(
-                Update,
-                capture_native_keys
-                    .in_set(DomainSet::Domain)
-                    .run_if(on_message::<NativeKeyInput>),
-            );
+            .add_systems(Update, capture_native_keys.in_set(DomainSet::Domain));
     }
 }
 
@@ -80,7 +74,7 @@ impl ShortcutCaptureFocus<'_, '_> {
 
 fn sync_capture(
     focus: ShortcutCaptureFocus,
-    mut captures: Query<(
+    mut captures: Populated<(
         Entity,
         Has<NativeKeyCapture>,
         &mut ShortcutCapture,
@@ -108,7 +102,7 @@ fn sync_capture(
 }
 
 fn capture_native_keys(
-    mut inputs: MessageReader<NativeKeyInput>,
+    mut inputs: PopulatedMessageReader<NativeKeyInput>,
     mut captures: Query<
         (
             Entity,

@@ -38,25 +38,20 @@ pub(super) struct ModeProjection(pub ModeState);
 pub(super) struct SlashCommandProjection(pub SlashCommands);
 
 fn receive_models(
-    mut messages: MessageReader<Models>,
-    mut runtimes: Query<&mut Models, With<ChatRuntime>>,
+    mut messages: PopulatedMessageReader<Models>,
+    If(mut models): If<Single<&mut Models, With<ChatRuntime>>>,
 ) {
-    let Ok(mut models) = runtimes.single_mut() else {
-        return;
-    };
     for update in messages.read() {
-        if *models != *update {
-            *models = update.clone();
+        if **models != *update {
+            **models = update.clone();
         }
     }
 }
 
 fn project_picker(
-    mut runtimes: Query<(&Models, &mut Picker), (With<ChatRuntime>, Changed<Models>)>,
+    If(runtime): If<Single<(&Models, &mut Picker), (With<ChatRuntime>, Changed<Models>)>>,
 ) {
-    let Ok((models, mut picker)) = runtimes.single_mut() else {
-        return;
-    };
+    let (models, mut picker) = runtime.into_inner();
     picker.0 = ModelState {
         current_model_id: models.0.selected_id.clone(),
         models: models.0.models.clone(),

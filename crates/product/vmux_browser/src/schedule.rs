@@ -49,7 +49,7 @@ impl Plugin for BrowserSchedulePlugin {
 }
 
 fn sync_cef_backend(
-    browser_entities: Query<Entity, With<Browser>>,
+    browser_entities: Populated<Entity, With<Browser>>,
     webviews: Query<
         (Entity, Has<WebviewNativeOverlay>, Has<WebviewWindowed>),
         (With<Browser>, With<WebviewSource>),

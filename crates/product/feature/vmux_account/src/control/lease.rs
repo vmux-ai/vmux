@@ -15,20 +15,16 @@ impl bevy_app::Plugin for LeasePlugin {
     fn build(&self, app: &mut App) {
         app.add_systems(
             Update,
-            (
-                receive.run_if(any_with_component::<Reply>),
-                refresh.run_if(any_with_component::<PollReady>),
-                fail.run_if(any_with_component::<Rejected>),
-            )
-                .chain()
-                .in_set(Phase::Lease)
-                .run_if(any_with_component::<Peer>),
+            (receive, refresh, fail).chain().in_set(Phase::Lease),
         );
     }
 }
 
 fn receive(
-    mut peers: Query<(Entity, &ChildOf, &Context, &Step, &ProvenDevice, &mut Reply), With<Peer>>,
+    mut peers: Populated<
+        (Entity, &ChildOf, &Context, &Step, &ProvenDevice, &mut Reply),
+        With<Peer>,
+    >,
     mut sources: Query<&mut Revision, With<ControlBroker>>,
     clock: Option<Res<vmux_ecs::time::Clock>>,
     mut polls: MessageWriter<PollRequest>,
@@ -135,7 +131,7 @@ fn receive(
 }
 
 fn refresh(
-    peers: Query<(Entity, &Context, &Step, &NextAt), (With<Peer>, With<PollReady>)>,
+    peers: Populated<(Entity, &Context, &Step, &NextAt), (With<Peer>, With<PollReady>)>,
     clock: Option<Res<vmux_ecs::time::Clock>>,
     mut requests: MessageWriter<SendRequest>,
     mut polls: MessageWriter<PollRequest>,
@@ -190,7 +186,7 @@ fn refresh(
 }
 
 fn fail(
-    peers: Query<(Entity, &ChildOf, &Rejected), With<Peer>>,
+    peers: Populated<(Entity, &ChildOf, &Rejected), With<Peer>>,
     clock: Option<Res<vmux_ecs::time::Clock>>,
     mut polls: MessageWriter<PollRequest>,
     mut closes: MessageWriter<crate::cloud::transport::CloseRequest>,

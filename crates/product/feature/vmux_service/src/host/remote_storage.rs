@@ -75,7 +75,7 @@ fn bootstrap(mut commands: Commands) {
 }
 
 fn sync_account_credential(
-    mut requests: MessageReader<SyncAccountRelayCredential>,
+    mut requests: PopulatedMessageReader<SyncAccountRelayCredential>,
     mut results: MessageWriter<SyncAccountRelayCredentialResult>,
     wake: Option<Res<JobWake>>,
 ) {
@@ -110,7 +110,7 @@ fn sync_account_credential(
 }
 
 fn set_exposure(
-    mut requests: MessageReader<SetRemoteExposure>,
+    mut requests: PopulatedMessageReader<SetRemoteExposure>,
     mut results: MessageWriter<RemoteExposureSaved>,
     wake: Option<Res<JobWake>>,
 ) {
@@ -134,7 +134,7 @@ fn set_exposure(
 }
 
 fn begin_prepare_pairing(
-    mut requests: MessageReader<PrepareRemotePairing>,
+    mut requests: PopulatedMessageReader<PrepareRemotePairing>,
     wake: Option<Res<JobWake>>,
     mut commands: Commands,
 ) {
@@ -167,7 +167,7 @@ fn begin_prepare_pairing(
 }
 
 fn finish_prepare_pairing(
-    completed: Query<
+    completed: Populated<
         (
             Entity,
             &PreparePairingTarget,
@@ -206,7 +206,7 @@ fn finish_prepare_pairing(
 }
 
 fn query_pairing(
-    mut requests: MessageReader<QueryRemotePairing>,
+    mut requests: PopulatedMessageReader<QueryRemotePairing>,
     mut results: MessageWriter<RemotePairingQueried>,
     wake: Option<Res<JobWake>>,
 ) {
@@ -230,7 +230,7 @@ fn query_pairing(
 }
 
 fn revoke_device(
-    mut requests: MessageReader<RevokeRemoteDevice>,
+    mut requests: PopulatedMessageReader<RevokeRemoteDevice>,
     mut results: MessageWriter<RemoteDeviceRevoked>,
     wake: Option<Res<JobWake>>,
 ) {
@@ -253,7 +253,7 @@ fn revoke_device(
 }
 
 fn poll_authorizations(
-    mut requests: MessageReader<PollRemoteAuthorizations>,
+    mut requests: PopulatedMessageReader<PollRemoteAuthorizations>,
     mut results: MessageWriter<RemoteAuthorizationsPolled>,
     wake: Option<Res<JobWake>>,
 ) {

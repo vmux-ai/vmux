@@ -41,7 +41,7 @@ impl Plugin for WindowDragPlugin {
 struct ReportedWindowDragRegions(std::collections::BTreeMap<String, WindowDragRegionEvent>);
 
 fn initialize_regions(
-    webviews: Query<
+    webviews: Populated<
         Entity,
         (
             Or<(Added<bevy_cef::prelude::WebviewSource>, Added<HostsPage>)>,
@@ -172,11 +172,8 @@ impl WindowDragRegions<'_, '_> {
 fn publish_region(
     regions: WindowDragRegions,
     windows: Query<Entity, With<Window>>,
-    mut published: Query<&mut PublishedWindowDragRegions>,
+    If(mut published): If<Single<&mut PublishedWindowDragRegions>>,
 ) {
-    let Ok(mut published) = published.single_mut() else {
-        return;
-    };
     published.allowed.clear();
     published.blocked.clear();
     for window in &windows {

@@ -27,7 +27,7 @@ impl bevy_app::Plugin for SessionPlugin {
 }
 
 fn retire(
-    channels: Query<(Entity, &Binding), With<Channel>>,
+    channels: Populated<(Entity, &Binding), With<Channel>>,
     current: Current,
     mut commands: Commands,
 ) {
@@ -39,19 +39,16 @@ fn retire(
 }
 
 fn prepare(
-    targets: Query<&ControlDeliveryTarget>,
-    providers: Query<(Entity, &Name, &Endpoint), With<ReleaseProvider>>,
-    scopes: Query<&vmux_flag::flag::Context, With<InstallationScope>>,
+    targets: Populated<&ControlDeliveryTarget>,
+    providers: Populated<(Entity, &Name, &Endpoint), With<ReleaseProvider>>,
+    If(context): If<Single<&vmux_flag::flag::Context, With<InstallationScope>>>,
     channels: Query<&Binding, With<Channel>>,
     mut commands: Commands,
 ) {
     let Some(target) = targets.iter().next() else {
         return;
     };
-    let Ok(context) = scopes.single() else {
-        return;
-    };
-    if vmux_flag::flag::ValidContext::try_from(context).is_err() {
+    if vmux_flag::flag::ValidContext::try_from(*context).is_err() {
         return;
     }
     let Ok(installation) = Uuid::parse_str(&context.subject.key) else {
@@ -95,7 +92,7 @@ fn prepare(
 }
 
 fn connect(
-    mut channels: Query<
+    mut channels: Populated<
         (
             Entity,
             &Binding,
@@ -107,7 +104,7 @@ fn connect(
         (With<Channel>, Without<Pending>),
     >,
     current: Current,
-    targets: Query<&ControlDeliveryTarget>,
+    targets: Populated<&ControlDeliveryTarget>,
     wake: Option<Res<JobWake>>,
     mut commands: Commands,
 ) {
@@ -145,7 +142,7 @@ fn connect(
 }
 
 fn connected(
-    mut results: Query<
+    mut results: Populated<
         (
             Entity,
             &ChildOf,
@@ -222,7 +219,7 @@ fn connected(
 }
 
 fn ready(
-    mut results: Query<
+    mut results: Populated<
         (
             Entity,
             &ChildOf,

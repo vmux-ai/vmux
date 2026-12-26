@@ -66,7 +66,7 @@ impl SurfaceTree<'_, '_> {
 }
 
 fn map(
-    mut requests: MessageReader<MapExternalSurface>,
+    mut requests: PopulatedMessageReader<MapExternalSurface>,
     existing_surfaces: Query<&ExternalSurfaceId>,
     tree: SurfaceTree,
     mut select: MessageWriter<SelectRequest>,
@@ -147,7 +147,7 @@ fn map(
 }
 
 fn unmap(
-    mut requests: MessageReader<UnmapExternalSurface>,
+    mut requests: PopulatedMessageReader<UnmapExternalSurface>,
     surfaces: Query<(Entity, &ExternalSurfaceId, &ExternalSurfacePane)>,
     panes: Query<Option<&PaneSplit>, With<Pane>>,
     children: Query<&Children>,
@@ -156,9 +156,6 @@ fn unmap(
 ) {
     let requested: HashSet<ExternalSurfaceId> =
         requests.read().map(|request| request.surface_id).collect();
-    if requested.is_empty() {
-        return;
-    }
 
     let mut panes_to_remove = HashSet::new();
     for (surface_entity, surface_id, link) in &surfaces {
@@ -200,7 +197,7 @@ fn unmap(
 }
 
 fn update_title(
-    mut requests: MessageReader<UpdateExternalSurfaceTitle>,
+    mut requests: PopulatedMessageReader<UpdateExternalSurfaceTitle>,
     surfaces: Query<(Entity, &ExternalSurfaceId, &ExternalSurfacePane)>,
     panes: Query<(), With<Pane>>,
     mut commands: Commands,
@@ -223,7 +220,7 @@ fn update_title(
 }
 
 fn update_app_id(
-    mut requests: MessageReader<UpdateExternalSurfaceAppId>,
+    mut requests: PopulatedMessageReader<UpdateExternalSurfaceAppId>,
     mut surfaces: Query<(&ExternalSurfaceId, &mut ExternalAppId)>,
 ) {
     for request in requests.read() {
@@ -236,7 +233,7 @@ fn update_app_id(
 }
 
 fn request_fullscreen(
-    mut requests: MessageReader<RequestExternalSurfaceFullscreen>,
+    mut requests: PopulatedMessageReader<RequestExternalSurfaceFullscreen>,
     mut surfaces: Query<(
         &ExternalSurfaceId,
         &ExternalSurfacePane,
@@ -264,7 +261,7 @@ fn request_fullscreen(
 }
 
 fn activate(
-    mut requests: MessageReader<ActivateExternalSurface>,
+    mut requests: PopulatedMessageReader<ActivateExternalSurface>,
     surfaces: Query<(&ExternalSurfaceId, &ExternalSurfacePane)>,
     tree: SurfaceTree,
     mut select: MessageWriter<SelectRequest>,

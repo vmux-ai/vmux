@@ -196,7 +196,7 @@ impl ReadyTargets<'_, '_> {
 }
 
 fn sync_views(
-    pending: Query<Entity, ReadyViewFilter>,
+    pending: Populated<Entity, ReadyViewFilter>,
     mut views: TranscriptTailMerger,
     details: SessionRunDetails,
     sources: ConversationSources,

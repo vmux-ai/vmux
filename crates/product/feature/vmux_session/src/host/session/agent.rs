@@ -106,7 +106,7 @@ impl AgentChatTarget<'_, '_> {
 }
 
 fn start(
-    mut requests: MessageReader<AgentRequestMessage<AgentStartSession>>,
+    mut requests: PopulatedMessageReader<AgentRequestMessage<AgentStartSession>>,
     mut starts: MessageWriter<StartRequest>,
     mut responses: MessageWriter<AgentCommandResponse>,
 ) {
@@ -163,7 +163,7 @@ fn start(
 }
 
 fn approve(
-    mut requests: MessageReader<AgentRequestMessage<AgentSessionApprove>>,
+    mut requests: PopulatedMessageReader<AgentRequestMessage<AgentSessionApprove>>,
     mut sessions: Query<(Entity, &SessionId, &mut RunState, Option<&RunApproval>), With<Session>>,
     mut service: MessageWriter<ServiceRequest>,
     mut responses: MessageWriter<AgentCommandResponse>,
@@ -225,7 +225,7 @@ fn approve(
 }
 
 fn request_user_choice(
-    mut requests: MessageReader<AgentRequestMessage<AgentRequestUserChoice>>,
+    mut requests: PopulatedMessageReader<AgentRequestMessage<AgentRequestUserChoice>>,
     targets: AgentChatTarget,
     choices: Query<(), With<PendingAgentChoice>>,
     views: Query<(), With<SessionView>>,
@@ -262,7 +262,7 @@ fn request_user_choice(
 }
 
 fn set_title(
-    mut requests: MessageReader<AgentRequestMessage<AgentSetSessionTitle>>,
+    mut requests: PopulatedMessageReader<AgentRequestMessage<AgentSetSessionTitle>>,
     mut responses: MessageWriter<AgentCommandResponse>,
     targets: AgentChatTarget,
     sessions: Query<&SessionId, With<Session>>,
@@ -299,7 +299,7 @@ fn set_title(
 }
 
 fn finalize_conversation_title(
-    sessions: Query<
+    sessions: Populated<
         (
             Entity,
             &SessionId,

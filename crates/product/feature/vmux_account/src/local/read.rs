@@ -18,12 +18,7 @@ pub(super) struct LocalReadPlugin;
 impl Plugin for LocalReadPlugin {
     fn build(&self, app: &mut App) {
         app.add_plugins(BlockingTaskPlugin::<ReadOutcome>::default())
-            .add_systems(
-                Update,
-                submit
-                    .in_set(JobSet::Submit)
-                    .run_if(any_with_component::<ReadJob>),
-            );
+            .add_systems(Update, submit.in_set(JobSet::Submit));
     }
 }
 
@@ -80,7 +75,7 @@ impl AccountReader {
 }
 
 fn submit(
-    pending: Query<
+    pending: Populated<
         (Entity, &ReadJob, Option<&ChildOf>, &OperationState),
         (With<Operation>, Without<BlockingTaskRunning<ReadOutcome>>),
     >,

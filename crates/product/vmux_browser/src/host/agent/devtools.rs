@@ -27,7 +27,7 @@ impl Plugin for DevToolsQueriesPlugin {
 }
 
 fn route_network_requests(
-    mut queries: MessageReader<ToolQueryMessage<AgentBrowserNetworkRequests>>,
+    mut queries: PopulatedMessageReader<ToolQueryMessage<AgentBrowserNetworkRequests>>,
     mut network_requests: MessageWriter<BrowserNetworkRequestsRequest>,
     mut activate: MessageWriter<ActivatePane>,
     browse: AgentBrowserResolve,
@@ -58,7 +58,7 @@ fn route_network_requests(
 }
 
 fn route_evaluate(
-    mut queries: MessageReader<ToolQueryMessage<AgentBrowserEvaluate>>,
+    mut queries: PopulatedMessageReader<ToolQueryMessage<AgentBrowserEvaluate>>,
     mut evaluates: MessageWriter<BrowserEvaluateRequest>,
     mut activate: MessageWriter<ActivatePane>,
     browse: AgentBrowserResolve,
@@ -87,7 +87,7 @@ fn route_evaluate(
 }
 
 fn forward_network_responses(
-    mut responses: MessageReader<BrowserNetworkRequestsResponse>,
+    mut responses: PopulatedMessageReader<BrowserNetworkRequestsResponse>,
     mut service_requests: MessageWriter<ServiceRequest>,
 ) {
     for response in responses.read() {
@@ -107,7 +107,7 @@ fn forward_network_responses(
 }
 
 fn forward_evaluate_responses(
-    mut responses: MessageReader<BrowserEvaluateResponse>,
+    mut responses: PopulatedMessageReader<BrowserEvaluateResponse>,
     mut service_requests: MessageWriter<ServiceRequest>,
 ) {
     for response in responses.read() {

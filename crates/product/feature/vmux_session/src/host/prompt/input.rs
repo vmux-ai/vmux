@@ -51,7 +51,7 @@ impl Plugin for ChatPromptInputPlugin {
 pub(crate) struct RecoveredDraft(pub(super) String);
 
 fn recover(
-    mut requests: MessageReader<RecoverPrompt>,
+    mut requests: PopulatedMessageReader<RecoverPrompt>,
     sessions: Query<(Entity, &SessionId), With<vmux_session::Session>>,
     mut commands: Commands,
 ) {
@@ -69,7 +69,7 @@ fn recover(
     }
 }
 
-fn restore(targets: SessionViews, drafts: Query<&RecoveredDraft>, mut editor: ComposerEditor) {
+fn restore(targets: SessionViews, drafts: Populated<&RecoveredDraft>, mut editor: ComposerEditor) {
     let views: Vec<Entity> = editor.views.iter().collect();
     for view in views {
         let Some(session) = targets.session(view) else {

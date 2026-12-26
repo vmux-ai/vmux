@@ -104,7 +104,7 @@ struct DeviceTokenHash(TokenHash);
 struct AuthorizedAt(i64);
 
 fn sync_authority(
-    mut authorities: Query<(
+    mut authorities: Populated<(
         Entity,
         &mut AuthorizationAuthority,
         &mut Generation<AuthorizationAuthority>,
@@ -203,7 +203,7 @@ fn sync_authority(
 fn process_authentications(
     authority: Single<(Entity, &AuthorizationAuthority)>,
     devices: Query<(&ChildOf, &AuthorizedDeviceId, &DeviceTokenHash), With<AuthorizedDeviceEntity>>,
-    mut device_auths: Query<(Entity, &mut AuthenticateDevice)>,
+    mut device_auths: Populated<(Entity, &mut AuthenticateDevice)>,
     mut commands: Commands,
 ) {
     let (authority_entity, authority) = *authority;
@@ -242,7 +242,7 @@ fn process_pairings(
         ),
         With<AuthorizedDeviceEntity>,
     >,
-    mut pairings: Query<(Entity, &mut PairDevice)>,
+    mut pairings: Populated<(Entity, &mut PairDevice)>,
     mut commands: Commands,
 ) {
     let (authority_entity, authority, generation, pairing) = &mut *authorities;
@@ -339,7 +339,7 @@ fn process_pairings(
 fn process_revalidations(
     authority: Single<(Entity, &AuthorizationAuthority)>,
     devices: Query<(&ChildOf, &AuthorizedDeviceId, &DeviceTokenHash), With<AuthorizedDeviceEntity>>,
-    mut revalidations: Query<(Entity, &mut RevalidateAuthorization)>,
+    mut revalidations: Populated<(Entity, &mut RevalidateAuthorization)>,
     mut commands: Commands,
 ) {
     let (authority_entity, authority) = *authority;

@@ -24,34 +24,24 @@ impl Plugin for SimulatorQueryBridgePlugin {
         app.add_systems(
             PostUpdate,
             (
-                route_screenshot_queries
-                    .run_if(on_message::<ToolQueryMessage<AgentSimulatorScreenshot>>),
-                route_tap_queries.run_if(on_message::<ToolQueryMessage<AgentSimulatorTap>>),
-                route_swipe_queries.run_if(on_message::<ToolQueryMessage<AgentSimulatorSwipe>>),
-                route_text_queries.run_if(on_message::<ToolQueryMessage<AgentSimulatorTypeText>>),
-                route_key_queries.run_if(on_message::<ToolQueryMessage<AgentSimulatorKeyPress>>),
-                route_button_queries
-                    .run_if(on_message::<ToolQueryMessage<AgentSimulatorButtonPress>>),
-                route_record_queries
-                    .run_if(on_message::<ToolQueryMessage<AgentSimulatorRecordVideo>>),
-                route_visual_diff_queries
-                    .run_if(on_message::<ToolQueryMessage<AgentSimulatorVisualDiff>>),
-                route_console_logs_queries
-                    .run_if(on_message::<ToolQueryMessage<AgentSimulatorConsoleLogs>>),
-                route_ui_config_queries
-                    .run_if(on_message::<ToolQueryMessage<AgentSimulatorUiConfig>>),
+                route_screenshot_queries,
+                route_tap_queries,
+                route_swipe_queries,
+                route_text_queries,
+                route_key_queries,
+                route_button_queries,
+                route_record_queries,
+                route_visual_diff_queries,
+                route_console_logs_queries,
+                route_ui_config_queries,
             )
                 .in_set(SimulatorQueryRouteSet),
         )
         .add_systems(
             PostUpdate,
             (
-                forward_control_responses
-                    .pipe(send_query_results)
-                    .run_if(on_message::<SimulatorControlResponse>),
-                forward_screenshot_responses
-                    .pipe(send_query_results)
-                    .run_if(on_message::<SimulatorScreenshotResponse>),
+                forward_control_responses.pipe(send_query_results),
+                forward_screenshot_responses.pipe(send_query_results),
             )
                 .in_set(SimulatorResponseForwardSet),
         );
@@ -59,7 +49,7 @@ impl Plugin for SimulatorQueryBridgePlugin {
 }
 
 fn route_screenshot_queries(
-    mut queries: MessageReader<ToolQueryMessage<AgentSimulatorScreenshot>>,
+    mut queries: PopulatedMessageReader<ToolQueryMessage<AgentSimulatorScreenshot>>,
     mut screenshots: MessageWriter<SimulatorScreenshotRequest>,
 ) {
     for request in queries.read() {
@@ -70,7 +60,7 @@ fn route_screenshot_queries(
 }
 
 fn route_tap_queries(
-    mut queries: MessageReader<ToolQueryMessage<AgentSimulatorTap>>,
+    mut queries: PopulatedMessageReader<ToolQueryMessage<AgentSimulatorTap>>,
     mut taps: MessageWriter<SimulatorTapRequest>,
 ) {
     for request in queries.read() {
@@ -83,7 +73,7 @@ fn route_tap_queries(
 }
 
 fn route_swipe_queries(
-    mut queries: MessageReader<ToolQueryMessage<AgentSimulatorSwipe>>,
+    mut queries: PopulatedMessageReader<ToolQueryMessage<AgentSimulatorSwipe>>,
     mut swipes: MessageWriter<SimulatorSwipeRequest>,
 ) {
     for request in queries.read() {
@@ -99,7 +89,7 @@ fn route_swipe_queries(
 }
 
 fn route_text_queries(
-    mut queries: MessageReader<ToolQueryMessage<AgentSimulatorTypeText>>,
+    mut queries: PopulatedMessageReader<ToolQueryMessage<AgentSimulatorTypeText>>,
     mut text: MessageWriter<SimulatorTypeTextRequest>,
 ) {
     for request in queries.read() {
@@ -111,7 +101,7 @@ fn route_text_queries(
 }
 
 fn route_key_queries(
-    mut queries: MessageReader<ToolQueryMessage<AgentSimulatorKeyPress>>,
+    mut queries: PopulatedMessageReader<ToolQueryMessage<AgentSimulatorKeyPress>>,
     mut keys: MessageWriter<SimulatorKeyPressRequest>,
 ) {
     for request in queries.read() {
@@ -123,7 +113,7 @@ fn route_key_queries(
 }
 
 fn route_button_queries(
-    mut queries: MessageReader<ToolQueryMessage<AgentSimulatorButtonPress>>,
+    mut queries: PopulatedMessageReader<ToolQueryMessage<AgentSimulatorButtonPress>>,
     mut buttons: MessageWriter<SimulatorButtonPressRequest>,
 ) {
     for request in queries.read() {
@@ -135,7 +125,7 @@ fn route_button_queries(
 }
 
 fn route_record_queries(
-    mut queries: MessageReader<ToolQueryMessage<AgentSimulatorRecordVideo>>,
+    mut queries: PopulatedMessageReader<ToolQueryMessage<AgentSimulatorRecordVideo>>,
     mut records: MessageWriter<SimulatorRecordVideoRequest>,
 ) {
     for request in queries.read() {
@@ -148,7 +138,7 @@ fn route_record_queries(
 }
 
 fn route_visual_diff_queries(
-    mut queries: MessageReader<ToolQueryMessage<AgentSimulatorVisualDiff>>,
+    mut queries: PopulatedMessageReader<ToolQueryMessage<AgentSimulatorVisualDiff>>,
     mut diffs: MessageWriter<SimulatorVisualDiffToolRequest>,
 ) {
     for request in queries.read() {
@@ -162,7 +152,7 @@ fn route_visual_diff_queries(
 }
 
 fn route_console_logs_queries(
-    mut queries: MessageReader<ToolQueryMessage<AgentSimulatorConsoleLogs>>,
+    mut queries: PopulatedMessageReader<ToolQueryMessage<AgentSimulatorConsoleLogs>>,
     mut logs: MessageWriter<SimulatorConsoleLogsToolRequest>,
 ) {
     for request in queries.read() {
@@ -176,7 +166,7 @@ fn route_console_logs_queries(
 }
 
 fn route_ui_config_queries(
-    mut queries: MessageReader<ToolQueryMessage<AgentSimulatorUiConfig>>,
+    mut queries: PopulatedMessageReader<ToolQueryMessage<AgentSimulatorUiConfig>>,
     mut configs: MessageWriter<SimulatorUiConfigToolRequest>,
 ) {
     for request in queries.read() {
@@ -189,7 +179,7 @@ fn route_ui_config_queries(
 }
 
 fn forward_control_responses(
-    mut responses: MessageReader<SimulatorControlResponse>,
+    mut responses: PopulatedMessageReader<SimulatorControlResponse>,
 ) -> Vec<AgentQueryResult> {
     let mut results = Vec::new();
     for response in responses.read() {
@@ -208,7 +198,7 @@ fn forward_control_responses(
 }
 
 fn forward_screenshot_responses(
-    mut responses: MessageReader<SimulatorScreenshotResponse>,
+    mut responses: PopulatedMessageReader<SimulatorScreenshotResponse>,
 ) -> Vec<AgentQueryResult> {
     let mut results = Vec::new();
     for response in responses.read() {

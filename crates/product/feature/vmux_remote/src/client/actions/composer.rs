@@ -1,9 +1,9 @@
 use bevy_app::{App, Plugin as BevyPlugin, PreUpdate};
 use bevy_ecs::entity::Entity;
-use bevy_ecs::message::{MessageReader, MessageWriter};
+use bevy_ecs::message::{MessageWriter, PopulatedMessageReader};
 use bevy_ecs::query::With;
 use bevy_ecs::schedule::IntoScheduleConfigs;
-use bevy_ecs::system::{Commands, Query};
+use bevy_ecs::system::{Commands, If, Query, Single};
 use vmux_api::prompt_media::{ChatAttachment, InlineMediaQuery};
 use vmux_api::session::{AgentAttachment, RemoteEvent, RemoteStatus, SessionId};
 use vmux_ecs::session::remote::{
@@ -49,18 +49,15 @@ impl BevyPlugin for ActionsComposerPlugin {
 }
 
 fn admit_draft(
-    mut intents: MessageReader<ChangeDraftIntent>,
-    mut roots: Query<
-        (&SessionGeneration, &mut ComposerDraft, &mut MediaQueryState),
-        With<MobileRoot>,
+    mut intents: PopulatedMessageReader<ChangeDraftIntent>,
+    If(root): If<
+        Single<(&SessionGeneration, &mut ComposerDraft, &mut MediaQueryState), With<MobileRoot>>,
     >,
     offers: Query<Entity, With<MediaOfferItem>>,
     mut browsed: MessageWriter<Browsed>,
     mut commands: Commands,
 ) {
-    let Ok((generation, mut draft, mut media)) = roots.single_mut() else {
-        return;
-    };
+    let (generation, mut draft, mut media) = root.into_inner();
     for intent in intents.read() {
         draft.0.clone_from(&intent.text);
         let query = InlineMediaQuery::parse(&intent.text)
@@ -90,17 +87,14 @@ fn admit_draft(
 }
 
 fn admit_attach(
-    mut intents: MessageReader<AttachPathsIntent>,
-    roots: Query<&SessionGeneration, With<MobileRoot>>,
+    mut intents: PopulatedMessageReader<AttachPathsIntent>,
+    If(generation): If<Single<&SessionGeneration, With<MobileRoot>>>,
     offers: Query<
         (&MediaOfferGeneration, &MediaOfferPath, &MediaOfferDetails),
         With<MediaOfferItem>,
     >,
     mut attach: MessageWriter<Attach>,
 ) {
-    let Ok(generation) = roots.single() else {
-        return;
-    };
     for intent in intents.read() {
         let mut resolved = Vec::with_capacity(intent.paths.len());
         for path in &intent.paths {
@@ -124,7 +118,7 @@ fn admit_attach(
 }
 
 fn admit_remove_attachment(
-    mut intents: MessageReader<RemoveAttachmentIntent>,
+    mut intents: PopulatedMessageReader<RemoveAttachmentIntent>,
     mut remove: MessageWriter<RemoveAttachment>,
 ) {
     for intent in intents.read() {
@@ -133,33 +127,27 @@ fn admit_remove_attachment(
 }
 
 fn admit_submit(
-    mut intents: MessageReader<SubmitPromptIntent>,
-    mut roots: Query<
-        (
-            &SessionGeneration,
-            Option<&SelectedSession>,
-            &mut ComposerDraft,
-            &mut ComposerEffectRevision,
-        ),
-        With<MobileRoot>,
+    mut intents: PopulatedMessageReader<SubmitPromptIntent>,
+    If(root): If<
+        Single<
+            (
+                &SessionGeneration,
+                &SelectedSession,
+                &mut ComposerDraft,
+                &mut ComposerEffectRevision,
+            ),
+            With<MobileRoot>,
+        >,
     >,
     sessions: Query<&SessionId, With<RemoteSessionItem>>,
-    sources: Query<ActiveConnectionSource, With<ConnectionSource>>,
+    If(source): If<Single<ActiveConnectionSource, With<ConnectionSource>>>,
     attachments_query: Query<&Attachments, With<ChatRuntime>>,
     mut submitted: MessageWriter<Submitted>,
     mut effects: MessageWriter<PublishComposerEffect>,
     mut commands: Commands,
 ) {
-    let Ok((generation, selected, mut draft, mut revision)) = roots.single_mut() else {
-        return;
-    };
-    let Some(selected) = selected else {
-        return;
-    };
+    let (generation, selected, mut draft, mut revision) = root.into_inner();
     let Ok(session_id) = sessions.get(selected.0) else {
-        return;
-    };
-    let Ok(source) = sources.single() else {
         return;
     };
     let Some(handle) = source.handle.0.clone() else {
@@ -209,15 +197,13 @@ fn admit_submit(
 }
 
 fn admit_cancel(
-    mut intents: MessageReader<CancelChatIntent>,
+    mut intents: PopulatedMessageReader<CancelChatIntent>,
     roots: Query<Option<&SelectedSession>, With<MobileRoot>>,
     sessions: Query<&SessionId, With<RemoteSessionItem>>,
     sources: Query<ActiveConnectionSource, With<ConnectionSource>>,
     mut commands: Commands,
 ) {
-    if intents.read().count() == 0 {
-        return;
-    }
+    intents.clear();
     let Ok(Some(selected)) = roots.single() else {
         return;
     };
@@ -247,7 +233,7 @@ fn admit_cancel(
 }
 
 fn admit_escape(
-    mut intents: MessageReader<EscapeChatIntent>,
+    mut intents: PopulatedMessageReader<EscapeChatIntent>,
     mut roots: Query<
         (
             Option<&SelectedSession>,
@@ -262,9 +248,7 @@ fn admit_escape(
     mut effects: MessageWriter<PublishComposerEffect>,
     mut commands: Commands,
 ) {
-    if intents.read().count() == 0 {
-        return;
-    }
+    intents.clear();
     let Ok((selected, mut draft, mut revision)) = roots.single_mut() else {
         return;
     };
@@ -311,20 +295,14 @@ fn admit_escape(
 }
 
 fn admit_approve(
-    mut intents: MessageReader<ApproveCallIntent>,
-    roots: Query<Option<&SelectedSession>, With<MobileRoot>>,
+    mut intents: PopulatedMessageReader<ApproveCallIntent>,
+    If(selected): If<Single<&SelectedSession, With<MobileRoot>>>,
     sessions: Query<&SessionId, With<RemoteSessionItem>>,
-    sources: Query<ActiveConnectionSource, With<ConnectionSource>>,
+    If(source): If<Single<ActiveConnectionSource, With<ConnectionSource>>>,
     mut reported: MessageWriter<Reported>,
     mut commands: Commands,
 ) {
-    let Ok(Some(selected)) = roots.single() else {
-        return;
-    };
     let Ok(session_id) = sessions.get(selected.0) else {
-        return;
-    };
-    let Ok(source) = sources.single() else {
         return;
     };
     let Some(handle) = source.handle.0.clone() else {
@@ -352,19 +330,13 @@ fn admit_approve(
 }
 
 fn admit_select_model(
-    mut intents: MessageReader<SelectModelIntent>,
-    roots: Query<Option<&SelectedSession>, With<MobileRoot>>,
+    mut intents: PopulatedMessageReader<SelectModelIntent>,
+    If(selected): If<Single<&SelectedSession, With<MobileRoot>>>,
     sessions: Query<&SessionId, With<RemoteSessionItem>>,
-    sources: Query<ActiveConnectionSource, With<ConnectionSource>>,
+    If(source): If<Single<ActiveConnectionSource, With<ConnectionSource>>>,
     mut commands: Commands,
 ) {
-    let Ok(Some(selected)) = roots.single() else {
-        return;
-    };
     let Ok(session_id) = sessions.get(selected.0) else {
-        return;
-    };
-    let Ok(source) = sources.single() else {
         return;
     };
     let Some(handle) = source.handle.0.clone() else {
@@ -390,19 +362,13 @@ fn admit_select_model(
 }
 
 fn admit_set_effort(
-    mut intents: MessageReader<SetEffortIntent>,
-    roots: Query<Option<&SelectedSession>, With<MobileRoot>>,
+    mut intents: PopulatedMessageReader<SetEffortIntent>,
+    If(selected): If<Single<&SelectedSession, With<MobileRoot>>>,
     sessions: Query<&SessionId, With<RemoteSessionItem>>,
-    sources: Query<ActiveConnectionSource, With<ConnectionSource>>,
+    If(source): If<Single<ActiveConnectionSource, With<ConnectionSource>>>,
     mut commands: Commands,
 ) {
-    let Ok(Some(selected)) = roots.single() else {
-        return;
-    };
     let Ok(session_id) = sessions.get(selected.0) else {
-        return;
-    };
-    let Ok(source) = sources.single() else {
         return;
     };
     let Some(handle) = source.handle.0.clone() else {

@@ -74,7 +74,7 @@ fn sync_application_key_bindings(
     context: Query<&KeyboardContext>,
     fullscreen: Query<&WindowFullscreen, (With<Window>, With<Active>)>,
     keymaps: Query<&Keymap>,
-    bindings: Query<
+    bindings: Populated<
         (
             Entity,
             &NativeKey,
@@ -118,7 +118,7 @@ fn sync_application_key_bindings(
 }
 
 fn publish_shortcuts(
-    mut inputs: MessageReader<NativeKeyInput>,
+    mut inputs: PopulatedMessageReader<NativeKeyInput>,
     mut bindings: Query<(Has<ExitFullscreenKey>, Option<&mut HideWindowsGesture>), With<Active>>,
     mut exit_fullscreen: MessageWriter<ExitFullscreenShortcut>,
     mut hide_windows: MessageWriter<HideWindowsShortcut>,

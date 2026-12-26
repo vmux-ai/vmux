@@ -168,7 +168,7 @@ fn on_rollback(
 }
 
 fn consume_unlock_responses(
-    mut responses: MessageReader<InspectMutationUnlockResponse>,
+    mut responses: PopulatedMessageReader<InspectMutationUnlockResponse>,
     pending: Query<(Entity, &MutationRequestId, &OperationTarget)>,
     mut sessions: Query<&mut InspectorSession>,
     mut commands: Commands,
@@ -192,7 +192,7 @@ fn consume_unlock_responses(
 }
 
 fn consume_mutate_responses(
-    mut responses: MessageReader<InspectMutateComponentResponse>,
+    mut responses: PopulatedMessageReader<InspectMutateComponentResponse>,
     pending: Query<(Entity, &MutationRequestId, &OperationTarget)>,
     mut sessions: Query<&mut InspectorSession>,
     mut commands: Commands,
@@ -233,7 +233,7 @@ fn consume_mutate_responses(
 }
 
 fn consume_rollback_responses(
-    mut responses: MessageReader<InspectRollbackMutationResponse>,
+    mut responses: PopulatedMessageReader<InspectRollbackMutationResponse>,
     pending: Query<(Entity, &MutationRequestId, &OperationTarget)>,
     mut sessions: Query<&mut InspectorSession>,
     mut commands: Commands,

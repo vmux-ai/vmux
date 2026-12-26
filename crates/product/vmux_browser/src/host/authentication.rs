@@ -30,11 +30,7 @@ impl bevy::prelude::Plugin for AuthenticationPlugin {
         .add_observer(dismiss)
         .add_systems(
             Update,
-            (
-                open,
-                dispose,
-                publish.run_if(any_with_component::<vmux_layout::LayoutCef>),
-            )
+            (open, dispose, publish)
                 .chain()
                 .after(vmux_ecs::agent::AgentRequestApplySet),
         )
@@ -198,7 +194,7 @@ fn bounds(
 }
 
 fn sync_focus(
-    popups: Query<
+    popups: Populated<
         (
             Entity,
             &HostWindow,
@@ -257,7 +253,7 @@ fn dispose(mut host: AuthenticationHost) {
 
 fn publish(
     popups: Query<(&AuthenticationPopup, &ChildOf, &PageMetadata)>,
-    layouts: Query<(Entity, Option<&PublishedBrowserModal>), With<vmux_layout::LayoutCef>>,
+    layouts: Populated<(Entity, Option<&PublishedBrowserModal>), With<vmux_layout::LayoutCef>>,
     mut writer: UiStateWriter<LayoutUiState>,
     mut commands: EcsCommands,
 ) {
@@ -299,7 +295,7 @@ fn dismiss(input: On<Receive<Dismiss>>, mut host: AuthenticationHost) {
 }
 
 fn install_escape(
-    mut loaded: MessageReader<crate::WebviewLoadCompleted>,
+    mut loaded: PopulatedMessageReader<crate::WebviewLoadCompleted>,
     popups: Query<(), With<AuthenticationPopup>>,
     browsers: NonSend<Browsers>,
 ) {

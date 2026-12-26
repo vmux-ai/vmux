@@ -145,7 +145,7 @@ impl LspManager<'_, '_> {
 }
 
 fn launch_servers(
-    mut launches: MessageReader<LaunchServer>,
+    mut launches: PopulatedMessageReader<LaunchServer>,
     context: Query<&LspContext>,
     operations: Query<&OperationState>,
     wake: Option<Res<JobWake>>,
@@ -188,7 +188,7 @@ fn launch_servers(
 }
 
 fn refresh_bindings(
-    views: Query<(
+    views: Populated<(
         Entity,
         &FileView,
         Option<&DocumentBinding>,
@@ -218,18 +218,15 @@ fn refresh_bindings(
 }
 
 fn prepare_servers(
-    q: Query<(Entity, &FileView, EditReadOnly), Without<LspOpened>>,
+    q: Populated<(Entity, &FileView, EditReadOnly), Without<LspOpened>>,
     unavailable: Query<(&ServerKey, Has<Stopped>), Or<(With<ServerFailure>, With<Stopped>)>>,
     registry: Single<&LspRegistry>,
-    settings: Query<&EditorSettings>,
+    If(settings): If<Single<&EditorSettings>>,
     manager: LspManager,
     wake: Option<Res<JobWake>>,
     mut commands: Commands,
 ) {
-    let Ok(settings) = settings.single() else {
-        return;
-    };
-    let overrides = LspManager::server_overrides(settings);
+    let overrides = LspManager::server_overrides(*settings);
     let mut pending_roots = Vec::<(PathBuf, Entity)>::new();
     let mut pending_servers = Vec::<(ServerKey, Entity)>::new();
     for (entity, view, _) in &q {
@@ -328,7 +325,7 @@ fn prepare_servers(
 struct DocumentLanguage(String);
 
 fn open_documents(
-    views: Query<
+    views: Populated<
         (
             Entity,
             &FileView,
@@ -368,7 +365,7 @@ fn open_documents(
 }
 
 fn acknowledge_documents(
-    views: Query<(Entity, &FileView, EditReadOnly, &vmux_lsp::DocumentApplied)>,
+    views: Populated<(Entity, &FileView, EditReadOnly, &vmux_lsp::DocumentApplied)>,
     lookup: vmux_lsp::Lookup,
     mut commands: Commands,
 ) {
@@ -398,7 +395,7 @@ fn acknowledge_documents(
 }
 
 fn refresh_metadata(
-    views: Query<(Entity, &DocumentBinding, &LspInitialized)>,
+    views: Populated<(Entity, &DocumentBinding, &LspInitialized)>,
     documents: Query<&OpenDoc>,
     mut commands: Commands,
 ) {
@@ -419,7 +416,7 @@ type UninitializedViews = (
 );
 
 fn sync_ready_buffers(
-    views: Query<
+    views: Populated<
         (Entity, &FileView, EditReadOnly, &LspSynced),
         (With<DocumentBinding>, Without<LspEditDirty>),
     >,
@@ -446,7 +443,7 @@ fn sync_ready_buffers(
 }
 
 fn initialize_views(
-    views: Query<(Entity, &FileView, EditReadOnly, &LspSynced), UninitializedViews>,
+    views: Populated<(Entity, &FileView, EditReadOnly, &LspSynced), UninitializedViews>,
     manager: LspManager,
     mut commands: Commands,
 ) {

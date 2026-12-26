@@ -23,21 +23,11 @@ impl bevy_app::Plugin for HandshakePlugin {
         app.add_systems(
             Update,
             (
-                guard,
-                key.run_if(any_with_component::<TransportReady>),
-                prepare.run_if(any_with_component::<KeyPrepared>),
-                authorize.run_if(any_with_component::<Authorized>),
-                poll.run_if(any_with_component::<Grant>),
-                register.run_if(any_with_component::<SessionToken>),
-                challenge.run_if(any_with_component::<Registered>),
-                verify.run_if(any_with_component::<Challenge>),
-                lookup.run_if(any_with_component::<Verified>),
-                bind.run_if(any_with_component::<RemoteAccount>),
-                reject.run_if(any_with_component::<Rejected>),
+                guard, key, prepare, authorize, poll, register, challenge, verify, lookup, bind,
+                reject,
             )
                 .chain()
-                .in_set(Flow::Progress)
-                .run_if(any_with_component::<Connection>),
+                .in_set(Flow::Progress),
         );
     }
 }
@@ -49,7 +39,7 @@ struct Reusing;
 struct PreparingKey;
 
 fn guard(
-    connections: Query<
+    connections: Populated<
         (
             Entity,
             &EntityTarget<Account>,
@@ -88,7 +78,7 @@ fn guard(
 }
 
 fn key(
-    connected: Query<
+    connected: Populated<
         (Entity, &Scope, &Server, &Revision, &Location),
         (
             With<Connection>,
@@ -110,7 +100,7 @@ fn key(
 }
 
 fn prepare(
-    mut ready: Query<(Entity, &mut KeyPrepared), (With<Connection>, With<TransportReady>)>,
+    mut ready: Populated<(Entity, &mut KeyPrepared), (With<Connection>, With<TransportReady>)>,
     mut send: MessageWriter<SendRequest>,
     mut commands: Commands,
 ) {
@@ -147,7 +137,10 @@ fn prepare(
 }
 
 fn authorize(
-    ready: Query<(Entity, &Phase, &Grant, &Authorization, &Server), With<Authorized>>,
+    ready: Populated<
+        (Entity, &Phase, &Grant, &Authorization, &Server),
+        (With<Connection>, With<Authorized>),
+    >,
     mut polls: MessageWriter<PollRequest>,
     mut commands: Commands,
 ) {
@@ -201,14 +194,17 @@ fn authorize(
 }
 
 fn poll(
-    mut pending: Query<(
-        Entity,
-        &Phase,
-        &mut Grant,
-        Has<Waiting>,
-        Has<Slowed>,
-        Has<PollReady>,
-    )>,
+    mut pending: Populated<
+        (
+            Entity,
+            &Phase,
+            &mut Grant,
+            Has<Waiting>,
+            Has<Slowed>,
+            Has<PollReady>,
+        ),
+        With<Connection>,
+    >,
     clock: Option<Res<vmux_ecs::time::Clock>>,
     mut polls: MessageWriter<PollRequest>,
     mut send: MessageWriter<SendRequest>,
@@ -252,7 +248,7 @@ fn poll(
 }
 
 fn register(
-    ready: Query<(Entity, &Phase, &SessionToken, &DeviceKey)>,
+    ready: Populated<(Entity, &Phase, &SessionToken, &DeviceKey), With<Connection>>,
     mut send: MessageWriter<SendRequest>,
     mut commands: Commands,
 ) {
@@ -289,7 +285,7 @@ fn register(
 }
 
 fn challenge(
-    ready: Query<(Entity, &Phase, &DeviceKey), With<Registered>>,
+    ready: Populated<(Entity, &Phase, &DeviceKey), (With<Connection>, With<Registered>)>,
     mut send: MessageWriter<SendRequest>,
     mut commands: Commands,
 ) {
@@ -311,7 +307,7 @@ fn challenge(
 }
 
 fn verify(
-    ready: Query<(Entity, &Phase, &Challenge, &DeviceKey)>,
+    ready: Populated<(Entity, &Phase, &Challenge, &DeviceKey), With<Connection>>,
     mut send: MessageWriter<SendRequest>,
     mut commands: Commands,
 ) {
@@ -342,7 +338,7 @@ fn verify(
 }
 
 fn lookup(
-    ready: Query<(Entity, &Phase), With<Verified>>,
+    ready: Populated<(Entity, &Phase), (With<Connection>, With<Verified>)>,
     mut send: MessageWriter<SendRequest>,
     mut commands: Commands,
 ) {
@@ -363,15 +359,18 @@ fn lookup(
 }
 
 fn bind(
-    ready: Query<(
-        Entity,
-        &ChildOf,
-        &Scope,
-        &Server,
-        &Revision,
-        &Phase,
-        &RemoteAccount,
-    )>,
+    ready: Populated<
+        (
+            Entity,
+            &ChildOf,
+            &Scope,
+            &Server,
+            &Revision,
+            &Phase,
+            &RemoteAccount,
+        ),
+        With<Connection>,
+    >,
     catalog: Catalog,
     mut links: MessageWriter<LinkRequest>,
     mut commands: Commands,
@@ -408,7 +407,7 @@ fn bind(
 }
 
 fn reject(
-    rejected: Query<(Entity, &ChildOf, &Phase, &Rejected, Has<Reusing>), With<Connection>>,
+    rejected: Populated<(Entity, &ChildOf, &Phase, &Rejected, Has<Reusing>), With<Connection>>,
     mut send: MessageWriter<SendRequest>,
     mut commands: Commands,
 ) {

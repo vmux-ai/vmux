@@ -40,7 +40,7 @@ impl Plugin for AttachmentSessionPlugin {
 }
 
 fn read_points(
-    requests: Query<
+    requests: Populated<
         (
             Entity,
             &Phase,
@@ -81,7 +81,7 @@ fn read_points(
 }
 
 fn read_pixels(
-    requests: Query<
+    requests: Populated<
         (
             Entity,
             &Phase,
@@ -127,7 +127,7 @@ fn read_pixels(
 }
 
 fn connect_hid(
-    requests: Query<
+    requests: Populated<
         (
             Entity,
             &Phase,
@@ -169,7 +169,7 @@ fn connect_hid(
 }
 
 fn connect_clipboard(
-    requests: Query<
+    requests: Populated<
         (
             Entity,
             &Phase,
@@ -208,7 +208,7 @@ fn connect_clipboard(
 }
 
 fn connect_keyboard(
-    requests: Query<
+    requests: Populated<
         (
             Entity,
             &Phase,
@@ -247,7 +247,7 @@ fn connect_keyboard(
 }
 
 fn start_stream(
-    requests: Query<
+    requests: Populated<
         (
             Entity,
             &Phase,
@@ -288,7 +288,7 @@ fn start_stream(
 }
 
 fn finish(
-    requests: Query<
+    requests: Populated<
         (
             Entity,
             &Phase,

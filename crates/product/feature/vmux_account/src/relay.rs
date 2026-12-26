@@ -27,13 +27,13 @@ impl bevy_app::Plugin for RelayAssertionPlugin {
                 retire.run_if(
                     any_with_component::<RelayAssertion>.or_else(any_with_component::<Peer>),
                 ),
-                configure.run_if(any_with_component::<SecureCredentials>),
-                stored.run_if(any_with_component::<StoredKeyPrepared>),
-                open.run_if(any_with_component::<TransportReady>),
-                handshake.run_if(any_with_component::<Reply>),
-                receive.run_if(any_with_component::<Reply>),
-                refresh.run_if(any_with_component::<PollReady>),
-                fail.run_if(any_with_component::<Rejected>),
+                configure,
+                stored,
+                open,
+                handshake,
+                receive,
+                refresh,
+                fail,
             )
                 .chain()
                 .after(crate::Set::Publish),
@@ -158,7 +158,7 @@ fn retire(
 }
 
 fn configure(
-    roots: Query<Entity, (With<Root>, With<SecureCredentials>)>,
+    roots: Populated<Entity, (With<Root>, With<SecureCredentials>)>,
     peers: Query<&ChildOf, With<Peer>>,
     current: Current,
     mut requests: MessageWriter<StoredKeyRequest>,
@@ -200,7 +200,7 @@ fn configure(
 }
 
 fn stored(
-    mut prepared: Query<(Entity, &Step, &mut StoredKeyPrepared), With<Peer>>,
+    mut prepared: Populated<(Entity, &Step, &mut StoredKeyPrepared), With<Peer>>,
     mut opens: MessageWriter<OpenRequest>,
     servers: Query<&Server>,
     wake: Option<Res<JobWake>>,
@@ -246,7 +246,7 @@ fn stored(
 }
 
 fn open(
-    peers: Query<(Entity, &Step, &DeviceKey), (With<Peer>, With<TransportReady>)>,
+    peers: Populated<(Entity, &Step, &DeviceKey), (With<Peer>, With<TransportReady>)>,
     mut requests: MessageWriter<SendRequest>,
     wake: Option<Res<JobWake>>,
     mut commands: Commands,
@@ -272,7 +272,7 @@ fn open(
 }
 
 fn handshake(
-    mut peers: Query<(Entity, &Step, &DeviceKey, &mut Reply), With<Peer>>,
+    mut peers: Populated<(Entity, &Step, &DeviceKey, &mut Reply), With<Peer>>,
     mut requests: MessageWriter<SendRequest>,
     wake: Option<Res<JobWake>>,
     mut commands: Commands,
@@ -332,7 +332,10 @@ fn handshake(
 }
 
 fn receive(
-    mut peers: Query<(Entity, &ChildOf, &Context, &Step, &ProvenDevice, &mut Reply), With<Peer>>,
+    mut peers: Populated<
+        (Entity, &ChildOf, &Context, &Step, &ProvenDevice, &mut Reply),
+        With<Peer>,
+    >,
     clock: Option<Res<vmux_ecs::time::Clock>>,
     mut polls: MessageWriter<PollRequest>,
     wake: Option<Res<JobWake>>,
@@ -398,7 +401,7 @@ fn receive(
 }
 
 fn refresh(
-    peers: Query<(Entity, &Step, &NextAt), (With<Peer>, With<PollReady>)>,
+    peers: Populated<(Entity, &Step, &NextAt), (With<Peer>, With<PollReady>)>,
     clock: Option<Res<vmux_ecs::time::Clock>>,
     mut requests: MessageWriter<SendRequest>,
     mut polls: MessageWriter<PollRequest>,
@@ -443,7 +446,7 @@ fn refresh(
 }
 
 fn fail(
-    peers: Query<(Entity, &ChildOf, &Rejected), With<Peer>>,
+    peers: Populated<(Entity, &ChildOf, &Rejected), With<Peer>>,
     clock: Option<Res<vmux_ecs::time::Clock>>,
     mut polls: MessageWriter<PollRequest>,
     mut closes: MessageWriter<crate::cloud::transport::CloseRequest>,

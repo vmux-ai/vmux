@@ -53,8 +53,7 @@ impl Plugin for FlagRegistryPlugin {
                     sync_installation_context
                         .in_set(ContextSync)
                         .after(vmux_flag::Set::Publish)
-                        .before(FlagSet::Register)
-                        .run_if(any_with_component::<vmux_flag::InstallationScope>),
+                        .before(FlagSet::Register),
                 );
             let world = app.world_mut();
             if world
@@ -72,12 +71,7 @@ impl Plugin for FlagRegistryPlugin {
         #[cfg(feature = "cloud")]
         app.add_systems(
             Update,
-            (
-                bridge_release_flags.run_if(any_with_component::<BridgedToggle>),
-                clear_failed_bridges.run_if(
-                    any_with_component::<BridgedCloud>.or_else(any_with_component::<BridgedLocal>),
-                ),
-            )
+            (bridge_release_flags, clear_failed_bridges)
                 .chain()
                 .after(vmux_flag::Set::Publish)
                 .before(FlagSet::Register),
@@ -86,16 +80,12 @@ impl Plugin for FlagRegistryPlugin {
             Update,
             sync_bridged_current
                 .after(FlagSet::Evaluate)
-                .before(crate::connection::Flow::Intent)
-                .run_if(any_with_component::<BridgedToggle>),
+                .before(crate::connection::Flow::Intent),
         );
     }
 }
 
-fn seed_context(mut contexts: Query<&mut FlagContext>) {
-    let Ok(mut context) = contexts.single_mut() else {
-        return;
-    };
+fn seed_context(If(mut context): If<Single<&mut FlagContext>>) {
     if !context.attributes.contains_key(CONTEXT_APP_VERSION) {
         context.attributes.insert(
             CONTEXT_APP_VERSION.to_string(),
@@ -112,25 +102,18 @@ fn seed_context(mut contexts: Query<&mut FlagContext>) {
 
 #[cfg(any(feature = "cloud", feature = "release-flags"))]
 fn sync_installation_context(
-    scopes: Query<
-        &vmux_flag::flag::Context,
-        (
-            With<vmux_flag::InstallationScope>,
-            Changed<vmux_flag::flag::Context>,
-        ),
+    If(context): If<
+        Single<
+            &vmux_flag::flag::Context,
+            (
+                With<vmux_flag::InstallationScope>,
+                Changed<vmux_flag::flag::Context>,
+            ),
+        >,
     >,
-    mut flag_contexts: Query<&mut FlagContext>,
-    mut synced: Query<&mut SyncedContextKeys>,
+    If(mut flag_context): If<Single<&mut FlagContext>>,
+    If(mut synced): If<Single<&mut SyncedContextKeys>>,
 ) {
-    let Ok(context) = scopes.single() else {
-        return;
-    };
-    let Ok(mut flag_context) = flag_contexts.single_mut() else {
-        return;
-    };
-    let Ok(mut synced) = synced.single_mut() else {
-        return;
-    };
     let read_string =
         |attribute: vmux_flag::flag::Attribute| match context.attributes.get(&attribute) {
             Some(vmux_flag::flag::Value::String(value)) => Some(value.clone()),
@@ -180,7 +163,7 @@ fn sync_installation_context(
 
 #[cfg(feature = "cloud")]
 fn bridge_release_flags(
-    changed: Query<
+    changed: Populated<
         '_,
         '_,
         (
@@ -195,14 +178,11 @@ fn bridge_release_flags(
             Changed<vmux_flag::flag::Decision<vmux_flag::flag::Value>>,
         ),
     >,
-    mut snapshots: Query<&mut FlagCloudSnapshot>,
+    If(mut snapshot): If<Single<&mut FlagCloudSnapshot>>,
     mut set_local: MessageWriter<SetLocalFlagOverrideRequest>,
     mut clear_local: MessageWriter<ClearLocalFlagOverrideRequest>,
     mut commands: Commands,
 ) {
-    let Ok(mut snapshot) = snapshots.single_mut() else {
-        return;
-    };
     for (entity, name, decision, had_cloud, had_local) in &changed {
         let key = name.as_str();
         let Ok(value) = FlagValue::try_from(&decision.value) else {
@@ -259,7 +239,7 @@ fn bridge_release_flags(
 
 #[cfg(feature = "cloud")]
 fn clear_failed_bridges(
-    cleared: Query<
+    cleared: Populated<
         '_,
         '_,
         (Entity, &'static Name, Has<BridgedCloud>, Has<BridgedLocal>),
@@ -269,13 +249,10 @@ fn clear_failed_bridges(
             Or<(With<BridgedCloud>, With<BridgedLocal>)>,
         ),
     >,
-    mut snapshots: Query<&mut FlagCloudSnapshot>,
+    If(mut snapshot): If<Single<&mut FlagCloudSnapshot>>,
     mut clear_local: MessageWriter<ClearLocalFlagOverrideRequest>,
     mut commands: Commands,
 ) {
-    let Ok(mut snapshot) = snapshots.single_mut() else {
-        return;
-    };
     for (entity, name, had_cloud, had_local) in &cleared {
         let key = name.as_str();
         if had_local {
@@ -296,7 +273,7 @@ fn clear_failed_bridges(
 #[cfg(feature = "cloud")]
 fn sync_bridged_current(
     flags: Flags,
-    mut bridged: Query<(&Name, &mut vmux_flag::Current), With<BridgedToggle>>,
+    mut bridged: Populated<(&Name, &mut vmux_flag::Current), With<BridgedToggle>>,
 ) {
     for (name, mut current) in &mut bridged {
         let enabled = flags.enabled(name.as_str());

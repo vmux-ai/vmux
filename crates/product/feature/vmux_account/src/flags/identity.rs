@@ -53,26 +53,10 @@ impl bevy_app::Plugin for IdentityPlugin {
             BlockingTaskPlugin::<CreateOutcome>::default(),
         ))
         .add_systems(Startup, start.after(Configured))
+        .add_systems(Update, (submit_read, submit_create).in_set(JobSet::Submit))
         .add_systems(
             Update,
-            (
-                submit_read.run_if(any_with_component::<PendingRead>),
-                submit_create.run_if(any_with_component::<PendingCreate>),
-            )
-                .in_set(JobSet::Submit),
-        )
-        .add_systems(
-            Update,
-            (
-                read.run_if(
-                    any_with_component::<ReadOutcome>
-                        .or_else(any_with_component::<BlockingTaskFailed<ReadOutcome>>),
-                ),
-                created.run_if(
-                    any_with_component::<CreateOutcome>
-                        .or_else(any_with_component::<BlockingTaskFailed<CreateOutcome>>),
-                ),
-            )
+            (read, created)
                 .chain()
                 .after(JobSet::Apply)
                 .before(Set::Evaluate),
@@ -90,7 +74,7 @@ struct Candidate(String);
 struct Retried;
 
 fn submit_read(
-    pending: Query<
+    pending: Populated<
         (Entity, &Read, Option<&ChildOf>, &OperationState),
         (
             With<Operation>,
@@ -125,7 +109,7 @@ fn submit_read(
 }
 
 fn submit_create(
-    pending: Query<
+    pending: Populated<
         (Entity, &Create, Option<&ChildOf>, &OperationState),
         (
             With<Operation>,
@@ -161,7 +145,7 @@ fn submit_create(
 }
 
 fn start(
-    scopes: Query<(Entity, Option<&Location>), With<InstallationScope>>,
+    scopes: Populated<(Entity, Option<&Location>), With<InstallationScope>>,
     mut commands: Commands,
 ) {
     for (entity, location) in &scopes {
@@ -182,7 +166,7 @@ fn start(
 }
 
 fn read(
-    mut results: Query<
+    mut results: Populated<
         (
             Entity,
             &ChildOf,
@@ -277,7 +261,7 @@ fn read(
 }
 
 fn created(
-    mut results: Query<
+    mut results: Populated<
         (
             Entity,
             &ChildOf,

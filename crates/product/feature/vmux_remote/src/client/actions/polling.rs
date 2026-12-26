@@ -4,7 +4,7 @@ use bevy_ecs::hierarchy::ChildOf;
 use bevy_ecs::message::MessageWriter;
 use bevy_ecs::query::With;
 use bevy_ecs::schedule::IntoScheduleConfigs;
-use bevy_ecs::system::{Commands, Query, Res};
+use bevy_ecs::system::{Commands, If, Populated, Query, Res, Single};
 use vmux_api::session::SessionId;
 use vmux_ecs::session::remote::Browsed;
 use vmux_ecs::team::Members;
@@ -40,31 +40,18 @@ impl BevyPlugin for ActionsPollingPlugin {
 }
 
 fn poll_media(
-    mut roots: Query<
-        (
-            &SessionGeneration,
-            Option<&SelectedSession>,
-            &mut MediaQueryState,
-        ),
-        With<MobileRoot>,
+    If(root): If<
+        Single<(&SessionGeneration, &SelectedSession, &mut MediaQueryState), With<MobileRoot>>,
     >,
     sessions: Query<&SessionId, With<RemoteSessionItem>>,
-    sources: Query<ActiveConnectionSource, With<ConnectionSource>>,
+    If(source): If<Single<ActiveConnectionSource, With<ConnectionSource>>>,
     mut commands: Commands,
 ) {
-    let Ok((generation, selected, mut media)) = roots.single_mut() else {
-        return;
-    };
+    let (generation, selected, mut media) = root.into_inner();
     if !media.dirty || media.query.is_empty() {
         return;
     }
-    let Some(selected) = selected else {
-        return;
-    };
     let Ok(session_id) = sessions.get(selected.0) else {
-        return;
-    };
-    let Ok(source) = sources.single() else {
         return;
     };
     let Some(handle) = source.handle.0.clone() else {
@@ -92,7 +79,7 @@ fn poll_media(
 }
 
 fn adopt_media(
-    ops: Query<(Entity, &MediaReadOp, &ReadMediaReceipt)>,
+    ops: Populated<(Entity, &MediaReadOp, &ReadMediaReceipt)>,
     roots: Query<(Entity, &SessionGeneration, &MediaQueryState), With<MobileRoot>>,
     sources: Query<&SourceEpoch, With<ConnectionSource>>,
     existing_offers: Query<Entity, With<MediaOfferItem>>,
@@ -169,9 +156,9 @@ fn adopt_media(
 }
 
 fn poll_team(
-    mut roots: Query<(&mut TeamPollState, Option<&Deadline<TeamPoll>>), With<MobileRoot>>,
-    sources: Query<(ActiveConnectionSource, &AuthStage), With<ConnectionSource>>,
-    interests: Query<&MountInterest>,
+    If(root): If<Single<(&mut TeamPollState, Option<&Deadline<TeamPoll>>), With<MobileRoot>>>,
+    If(source): If<Single<(ActiveConnectionSource, &AuthStage), With<ConnectionSource>>>,
+    interests: Populated<&MountInterest>,
     clock: Res<Clock>,
     mut commands: Commands,
 ) {
@@ -181,15 +168,11 @@ fn poll_team(
     if !has_team_interest {
         return;
     }
-    let Ok((mut poll, deadline)) = roots.single_mut() else {
-        return;
-    };
+    let (mut poll, deadline) = root.into_inner();
     if deadline.is_some_and(|deadline| clock.now() < deadline.at) {
         return;
     }
-    let Ok((source, auth)) = sources.single() else {
-        return;
-    };
+    let (source, auth) = source.into_inner();
     if *auth != AuthStage::Paired
         || poll.in_flight_epoch == Some(source.epoch.0)
         || poll.stopped_for_epoch == Some(source.epoch.0)
@@ -214,7 +197,7 @@ fn poll_team(
 }
 
 fn adopt_team(
-    ops: Query<(Entity, &TeamReadOp, &ReadTeamReceipt)>,
+    ops: Populated<(Entity, &TeamReadOp, &ReadTeamReceipt)>,
     mut roots: Query<(Entity, &mut TeamPollState), With<MobileRoot>>,
     sources: Query<&SourceEpoch, With<ConnectionSource>>,
     interests: Query<&MountInterest>,

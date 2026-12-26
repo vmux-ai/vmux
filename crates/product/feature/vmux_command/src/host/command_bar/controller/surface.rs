@@ -189,7 +189,7 @@ fn retry(
     mut commands: Commands,
     browsers: Option<NonSend<Browsers>>,
     clock: Option<Res<Clock>>,
-    mut query: Query<
+    mut query: Populated<
         (
             Entity,
             &mut PendingCommandBarReveal,

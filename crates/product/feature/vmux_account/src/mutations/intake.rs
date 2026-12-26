@@ -19,23 +19,12 @@ impl bevy_app::Plugin for IntakePlugin {
         app.add_systems(
             Update,
             (
-                create
-                    .pipe(send_mutation_failures)
-                    .run_if(on_message::<CreateRequest>),
-                rename
-                    .pipe(send_mutation_failures)
-                    .run_if(on_message::<RenameRequest>),
-                import_profile
-                    .pipe(send_mutation_failures)
-                    .run_if(on_message::<ImportProfileRequest>),
-                remote_rename
-                    .pipe(send_mutation_failures)
-                    .run_if(on_message::<RemoteRenameRequest>),
-                link.pipe(send_mutation_failures)
-                    .run_if(on_message::<LinkRequest>),
-                select_sync
-                    .pipe(send_mutation_failures)
-                    .run_if(on_message::<SyncRequest>),
+                create.pipe(send_mutation_failures),
+                rename.pipe(send_mutation_failures),
+                import_profile.pipe(send_mutation_failures),
+                remote_rename.pipe(send_mutation_failures),
+                link.pipe(send_mutation_failures),
+                select_sync.pipe(send_mutation_failures),
             )
                 .chain()
                 .in_set(Set::Receive),
@@ -74,7 +63,7 @@ impl Queue<'_, '_> {
 }
 
 fn create(
-    mut requests: MessageReader<CreateRequest>,
+    mut requests: PopulatedMessageReader<CreateRequest>,
     mut queue: Queue,
     mut commands: Commands,
 ) -> Vec<MutationCompleted> {
@@ -109,7 +98,7 @@ fn create(
 }
 
 fn rename(
-    mut requests: MessageReader<RenameRequest>,
+    mut requests: PopulatedMessageReader<RenameRequest>,
     mut queue: Queue,
     mut commands: Commands,
 ) -> Vec<MutationCompleted> {
@@ -144,7 +133,7 @@ fn rename(
 }
 
 fn import_profile(
-    mut requests: MessageReader<ImportProfileRequest>,
+    mut requests: PopulatedMessageReader<ImportProfileRequest>,
     mut queue: Queue,
     catalog: Catalog,
     mut commands: Commands,
@@ -192,7 +181,7 @@ fn import_profile(
 }
 
 fn remote_rename(
-    mut requests: MessageReader<RemoteRenameRequest>,
+    mut requests: PopulatedMessageReader<RemoteRenameRequest>,
     mut queue: Queue,
     mut commands: Commands,
 ) -> Vec<MutationCompleted> {
@@ -231,7 +220,7 @@ fn remote_rename(
 }
 
 fn link(
-    mut requests: MessageReader<LinkRequest>,
+    mut requests: PopulatedMessageReader<LinkRequest>,
     mut queue: Queue,
     catalog: Catalog,
     bindings: Query<&Binding, With<Account>>,
@@ -283,7 +272,7 @@ fn link(
 }
 
 fn select_sync(
-    mut requests: MessageReader<SyncRequest>,
+    mut requests: PopulatedMessageReader<SyncRequest>,
     mut queue: Queue,
     catalog: Catalog,
     available: Query<(), With<crate::CloudAvailable>>,

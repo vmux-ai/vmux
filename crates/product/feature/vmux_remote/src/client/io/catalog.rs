@@ -4,7 +4,7 @@ use bevy_app::{App, Plugin as BevyPlugin, PreUpdate};
 use bevy_ecs::component::Component;
 use bevy_ecs::entity::Entity;
 use bevy_ecs::schedule::IntoScheduleConfigs;
-use bevy_ecs::system::{Commands, Query, Res};
+use bevy_ecs::system::{Commands, Populated, Res};
 use tokio::task::JoinHandle;
 use vmux_api::protocol::{AgentNewChat, SharedMessage, SharedResponse};
 use vmux_api::session::{ClientOpId, RemoteAgent, RemoteEvent, RemoteSession, SessionId};
@@ -127,7 +127,7 @@ pub(crate) struct CreateChatReceipt(pub(crate) Result<SessionId, ApiError>);
 struct CreateChatTask(JoinHandle<Result<SessionId, ApiError>>);
 
 fn submit_read_sessions(
-    jobs: Query<(Entity, &ReadSessionsJob)>,
+    jobs: Populated<(Entity, &ReadSessionsJob)>,
     runtime: Res<TokioRuntime>,
     wake: Option<Res<JobWake>>,
     mut commands: Commands,
@@ -162,7 +162,7 @@ fn submit_read_sessions(
 }
 
 fn collect_read_sessions(
-    mut tasks: Query<(Entity, &mut ReadSessionsTask)>,
+    mut tasks: Populated<(Entity, &mut ReadSessionsTask)>,
     mut commands: Commands,
 ) {
     for (entity, mut task) in &mut tasks {
@@ -189,7 +189,7 @@ fn collect_read_sessions(
 }
 
 fn submit_read_agents(
-    jobs: Query<(Entity, &ReadAgentsJob)>,
+    jobs: Populated<(Entity, &ReadAgentsJob)>,
     runtime: Res<TokioRuntime>,
     wake: Option<Res<JobWake>>,
     mut commands: Commands,
@@ -209,7 +209,10 @@ fn submit_read_agents(
     }
 }
 
-fn collect_read_agents(mut tasks: Query<(Entity, &mut ReadAgentsTask)>, mut commands: Commands) {
+fn collect_read_agents(
+    mut tasks: Populated<(Entity, &mut ReadAgentsTask)>,
+    mut commands: Commands,
+) {
     for (entity, mut task) in &mut tasks {
         let result = match StreamHandle::poll_task(&mut task.0) {
             Poll::Ready(Some(value)) => value,
@@ -231,7 +234,7 @@ fn collect_read_agents(mut tasks: Query<(Entity, &mut ReadAgentsTask)>, mut comm
 }
 
 fn submit_read_upgraded(
-    jobs: Query<(Entity, &ReadUpgradedCredentialJob)>,
+    jobs: Populated<(Entity, &ReadUpgradedCredentialJob)>,
     runtime: Res<TokioRuntime>,
     wake: Option<Res<JobWake>>,
     mut commands: Commands,
@@ -250,7 +253,7 @@ fn submit_read_upgraded(
 }
 
 fn collect_read_upgraded(
-    mut tasks: Query<(Entity, &mut ReadUpgradedCredentialTask)>,
+    mut tasks: Populated<(Entity, &mut ReadUpgradedCredentialTask)>,
     mut commands: Commands,
 ) {
     for (entity, mut task) in &mut tasks {
@@ -274,7 +277,7 @@ fn collect_read_upgraded(
 }
 
 fn submit_open_stream(
-    jobs: Query<(Entity, &OpenStreamJob)>,
+    jobs: Populated<(Entity, &OpenStreamJob)>,
     runtime: Res<TokioRuntime>,
     wake: Option<Res<JobWake>>,
     mut commands: Commands,
@@ -293,7 +296,10 @@ fn submit_open_stream(
     }
 }
 
-fn collect_open_stream(mut tasks: Query<(Entity, &mut OpenStreamTask)>, mut commands: Commands) {
+fn collect_open_stream(
+    mut tasks: Populated<(Entity, &mut OpenStreamTask)>,
+    mut commands: Commands,
+) {
     for (entity, mut task) in &mut tasks {
         let result = match StreamHandle::poll_task(&mut task.0) {
             Poll::Ready(Some(value)) => value,
@@ -315,7 +321,7 @@ fn collect_open_stream(mut tasks: Query<(Entity, &mut OpenStreamTask)>, mut comm
 }
 
 fn submit_read_stream_event(
-    mut jobs: Query<(Entity, &mut ReadStreamEventJob, &StreamCancel)>,
+    mut jobs: Populated<(Entity, &mut ReadStreamEventJob, &StreamCancel)>,
     runtime: Res<TokioRuntime>,
     wake: Option<Res<JobWake>>,
     mut commands: Commands,
@@ -386,7 +392,7 @@ fn submit_read_stream_event(
 }
 
 fn collect_read_stream_event(
-    mut tasks: Query<(Entity, &mut ReadStreamEventTask)>,
+    mut tasks: Populated<(Entity, &mut ReadStreamEventTask)>,
     mut commands: Commands,
 ) {
     for (entity, mut task) in &mut tasks {
@@ -410,7 +416,7 @@ fn collect_read_stream_event(
 }
 
 fn submit_create_chat(
-    jobs: Query<(Entity, &CreateChatJob)>,
+    jobs: Populated<(Entity, &CreateChatJob)>,
     runtime: Res<TokioRuntime>,
     wake: Option<Res<JobWake>>,
     mut commands: Commands,
@@ -436,7 +442,10 @@ fn submit_create_chat(
     }
 }
 
-fn collect_create_chat(mut tasks: Query<(Entity, &mut CreateChatTask)>, mut commands: Commands) {
+fn collect_create_chat(
+    mut tasks: Populated<(Entity, &mut CreateChatTask)>,
+    mut commands: Commands,
+) {
     for (entity, mut task) in &mut tasks {
         let result = match StreamHandle::poll_task(&mut task.0) {
             Poll::Ready(Some(value)) => value,

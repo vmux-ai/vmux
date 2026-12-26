@@ -59,16 +59,14 @@ pub struct SelectPaneIndexRequest {
 pub struct DismissDisplayPanesRequest;
 
 fn open(
-    mut requests: MessageReader<DisplayPanesRequest>,
+    mut requests: PopulatedMessageReader<DisplayPanesRequest>,
     active_tab: ActiveTabParam,
     focus: LayoutFocus,
     clock: Res<Clock>,
     existing: Query<Entity, With<DisplayPanesOverlay>>,
     mut commands: Commands,
 ) {
-    if requests.read().count() == 0 {
-        return;
-    }
+    requests.clear();
     let Some(tab) = active_tab.get() else {
         return;
     };
@@ -90,7 +88,7 @@ fn open(
 }
 
 fn select_by_index(
-    mut requests: MessageReader<SelectPaneIndexRequest>,
+    mut requests: PopulatedMessageReader<SelectPaneIndexRequest>,
     active_tab: ActiveTabParam,
     overlays: Query<(Entity, &DisplayPanesOverlay)>,
     panes: Query<(), With<Pane>>,
@@ -151,7 +149,7 @@ impl DisplayPanesKey {
 }
 
 fn handle_keyboard(
-    mut keys: MessageReader<KeyboardInput>,
+    mut keys: PopulatedMessageReader<KeyboardInput>,
     active_tab: ActiveTabParam,
     overlays: Query<(Entity, &DisplayPanesOverlay)>,
     panes: Query<(), With<Pane>>,

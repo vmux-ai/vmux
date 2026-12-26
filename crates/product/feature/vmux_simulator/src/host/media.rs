@@ -49,18 +49,9 @@ impl Plugin for SimulatorMediaPlugin {
         .add_systems(
             Update,
             (
-                apply_stop_recording_ui.run_if(
-                    any_with_component::<StopRecordingOutcome>
-                        .or_else(any_with_component::<BlockingTaskFailed<StopRecordingOutcome>>),
-                ),
-                apply_save_baseline_ui.run_if(
-                    any_with_component::<ScreenshotOutcome>
-                        .or_else(any_with_component::<BlockingTaskFailed<ScreenshotOutcome>>),
-                ),
-                apply_visual_diff_ui.run_if(
-                    any_with_component::<VisualDiffTaskOutcome>
-                        .or_else(any_with_component::<BlockingTaskFailed<VisualDiffTaskOutcome>>),
-                ),
+                apply_stop_recording_ui,
+                apply_save_baseline_ui,
+                apply_visual_diff_ui,
             )
                 .in_set(JobSet::Apply),
         );
@@ -283,7 +274,7 @@ fn on_visual_diff_ui(
 }
 
 fn apply_stop_recording_ui(
-    tasks: Query<
+    tasks: Populated<
         (
             Entity,
             &MediaUiTarget,
@@ -335,7 +326,7 @@ fn apply_stop_recording_ui(
 }
 
 fn apply_save_baseline_ui(
-    tasks: Query<
+    tasks: Populated<
         (
             Entity,
             &MediaUiTarget,
@@ -395,7 +386,7 @@ fn apply_save_baseline_ui(
 }
 
 fn apply_visual_diff_ui(
-    tasks: Query<
+    tasks: Populated<
         (
             Entity,
             &MediaUiTarget,

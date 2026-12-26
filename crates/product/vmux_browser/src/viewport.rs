@@ -1,8 +1,8 @@
 use bevy::ecs::system::SystemParam;
 use bevy::prelude::{
-    Add, App, ChildOf, Commands, Component, Entity, EntityEvent, Has, IntoScheduleConfigs, Message,
-    MessageReader, MessageWriter, Name, NonSend, On, Plugin, PostUpdate, Query, Remove, Res,
-    SystemSet, Vec2, Window, With, Without,
+    Add, App, ChildOf, Commands, Component, Entity, EntityEvent, Has, If, IntoScheduleConfigs,
+    Message, MessageReader, MessageWriter, Name, NonSend, On, Plugin, Populated,
+    PopulatedMessageReader, PostUpdate, Query, Remove, Res, SystemSet, Vec2, Window, With, Without,
 };
 use bevy::window::WindowResized;
 use bevy::winit::{EventLoopProxyWrapper, WinitUserEvent};
@@ -94,7 +94,7 @@ struct ResizeCompleted {
 struct WakeRequested;
 
 fn initialize(
-    owners: Query<
+    owners: Populated<
         Entity,
         (
             With<Browser>,
@@ -114,7 +114,7 @@ fn initialize(
 
 fn observe(
     browsers: Option<NonSend<Browsers>>,
-    mut owners: Query<(Entity, &mut Available), (With<Browser>, Without<WindowOverlay>)>,
+    mut owners: Populated<(Entity, &mut Available), (With<Browser>, Without<WindowOverlay>)>,
 ) {
     for (owner, mut available) in &mut owners {
         let present = match &browsers {
@@ -200,14 +200,11 @@ fn request(
 }
 
 fn apply(
-    browsers: Option<NonSend<Browsers>>,
-    mut requests: MessageReader<ResizeRequested>,
+    If(browsers): If<NonSend<Browsers>>,
+    mut requests: PopulatedMessageReader<ResizeRequested>,
     attempts: Query<(&Resize, &ChildOf, Has<vmux_ecs::Active>)>,
     mut completed: MessageWriter<ResizeCompleted>,
 ) {
-    let Some(browsers) = browsers else {
-        return;
-    };
     for request in requests.read() {
         let Ok((target, parent, active)) = attempts.get(request.0) else {
             continue;
@@ -225,7 +222,7 @@ fn apply(
 }
 
 fn confirm(
-    mut completed: MessageReader<ResizeCompleted>,
+    mut completed: PopulatedMessageReader<ResizeCompleted>,
     attempts: Query<(&Resize, &ChildOf)>,
     mut owners: Query<
         (&WebviewSize, &Available, &mut Receipt),
@@ -262,10 +259,11 @@ fn confirm(
     }
 }
 
-fn wake(mut requests: MessageReader<WakeRequested>, proxy: Option<Res<EventLoopProxyWrapper>>) {
-    if requests.read().count() == 0 {
-        return;
-    }
+fn wake(
+    mut requests: PopulatedMessageReader<WakeRequested>,
+    proxy: Option<Res<EventLoopProxyWrapper>>,
+) {
+    requests.clear();
     if let Some(proxy) = proxy {
         let _ = proxy.send_event(WinitUserEvent::WakeUp);
     }

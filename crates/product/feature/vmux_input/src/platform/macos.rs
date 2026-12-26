@@ -5,7 +5,7 @@ use std::rc::Rc;
 use std::time::{Duration, Instant};
 
 use bevy::prelude::{
-    App, Entity, IntoScheduleConfigs, Last, MessageReader, MessageWriter, NonSend, Plugin,
+    App, Entity, IntoScheduleConfigs, Last, MessageWriter, NonSend, Plugin, PopulatedMessageReader,
     PreUpdate, Query, Res, Update, Window, With,
 };
 use bevy::winit::{EventLoopProxyWrapper, WINIT_WINDOWS, WinitUserEvent};
@@ -245,7 +245,10 @@ fn retire(transport: NonSend<NativeKeyboardTransport>, streams: Query<(), With<K
     }
 }
 
-fn apply(transport: NonSend<NativeKeyboardTransport>, mut effects: MessageReader<KeyboardEffect>) {
+fn apply(
+    transport: NonSend<NativeKeyboardTransport>,
+    mut effects: PopulatedMessageReader<KeyboardEffect>,
+) {
     for effect in effects.read() {
         let Some((stream, event)) = transport.queue.0.borrow_mut().held.remove(&effect.token)
         else {
@@ -285,7 +288,7 @@ fn apply(transport: NonSend<NativeKeyboardTransport>, mut effects: MessageReader
 
 fn publish(
     transport: NonSend<NativeKeyboardTransport>,
-    mut hints: MessageReader<KeyboardSuppression>,
+    mut hints: PopulatedMessageReader<KeyboardSuppression>,
     proxy: Option<Res<EventLoopProxyWrapper>>,
 ) {
     let Some(proxy) = proxy else {

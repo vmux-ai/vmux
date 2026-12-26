@@ -60,12 +60,7 @@ impl Plugin for BookmarkRuntimePlugin {
                     registrations: &[CreateFolderRequest::COMMAND_MESSAGE],
                 },
             ))
-            .add_systems(
-                Update,
-                sync_metadata
-                    .in_set(SyncPhase)
-                    .run_if(any_with_component::<Bookmark>.or_else(any_with_component::<Pin>)),
-            );
+            .add_systems(Update, sync_metadata.in_set(SyncPhase));
     }
 }
 
@@ -131,7 +126,7 @@ impl BookmarkEntities<'_, '_> {
 fn sync_metadata(
     pages: Query<&PageMetadata, (Changed<PageMetadata>, Without<Bookmark>, Without<Pin>)>,
     manifests: Query<Ref<PageManifest>>,
-    bookmarks: Query<(Entity, Ref<PageMetadata>), Or<(With<Bookmark>, With<Pin>)>>,
+    bookmarks: Populated<(Entity, Ref<PageMetadata>), Or<(With<Bookmark>, With<Pin>)>>,
     mut commands: Commands,
 ) {
     let manifests_changed = manifests

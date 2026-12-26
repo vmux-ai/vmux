@@ -166,7 +166,7 @@ pub(super) struct PendingPreferenceIo {
 pub(super) struct PreferenceIoOutcome(pub(super) Option<Result<Content, String>>);
 
 fn submit_preference_io(
-    pending: Query<
+    pending: Populated<
         (Entity, &PendingPreferenceIo, &OperationState),
         (
             With<Operation>,

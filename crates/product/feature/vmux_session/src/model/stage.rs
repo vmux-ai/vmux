@@ -107,16 +107,13 @@ struct StageSeed {
 }
 
 fn ensure(
-    configurations: Query<&Configuration>,
+    If(configuration): If<Single<&Configuration>>,
     definitions: Query<
         (Entity, &StageId, &Name, &Order, Has<vmux_ecs::Terminal>),
         With<StageDefinition>,
     >,
     mut commands: Commands,
 ) {
-    let Ok(configuration) = configurations.single() else {
-        return;
-    };
     for stage in &configuration.stages {
         if definitions.iter().any(|(_, id, _, _, _)| id.0 == stage.id) {
             continue;
@@ -134,7 +131,7 @@ fn ensure(
 }
 
 fn change(
-    mut requests: MessageReader<StageChangeRequest>,
+    mut requests: PopulatedMessageReader<StageChangeRequest>,
     mut mutations: MessageWriter<crate::mutation::Request>,
 ) {
     for request in requests.read() {
@@ -146,7 +143,7 @@ fn change(
 }
 
 fn change_provider(
-    mut requests: MessageReader<ProviderStageChangeRequest>,
+    mut requests: PopulatedMessageReader<ProviderStageChangeRequest>,
     definitions: Query<&StageId, With<StageDefinition>>,
     index: Res<ExternalIdentityIndex<ProviderKind, ProviderSessionId, ProviderStage>>,
     mut stages: Query<(&mut Stage, &mut StageChangedAt, &mut SourceUpdatedAt), With<ProviderStage>>,

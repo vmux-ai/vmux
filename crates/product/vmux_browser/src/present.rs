@@ -409,7 +409,7 @@ fn sync_windowed_frames(
 }
 
 fn cleanup_untracked_windowed_frames(
-    tracked_q: Query<Entity, With<WindowedFrameTracked>>,
+    tracked_q: Populated<Entity, With<WindowedFrameTracked>>,
     windowed_q: Query<
         (),
         (
@@ -438,15 +438,15 @@ fn cleanup_untracked_windowed_frames(
     }
 }
 
-fn apply_repaint_nudge(browsers: NonSend<Browsers>, ready: Query<Entity, Changed<PageReady>>) {
+fn apply_repaint_nudge(browsers: NonSend<Browsers>, ready: Populated<Entity, Changed<PageReady>>) {
     for entity in &ready {
         browsers.nudge_windowed_repaint(&entity);
     }
 }
 
 fn show_infrastructure(
-    browsers: Option<NonSend<Browsers>>,
-    webviews: Query<
+    If(browsers): If<NonSend<Browsers>>,
+    webviews: Populated<
         (Entity, &Visibility),
         (
             With<crate::InfrastructureWebview>,
@@ -455,9 +455,6 @@ fn show_infrastructure(
         ),
     >,
 ) {
-    let Some(browsers) = browsers else {
-        return;
-    };
     for (entity, visibility) in &webviews {
         if matches!(visibility, Visibility::Hidden) {
             browsers.set_osr_hidden(&entity);

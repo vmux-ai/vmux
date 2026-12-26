@@ -40,7 +40,7 @@ impl Plugin for PageResolvePlugin {
 }
 
 fn handle_open_requests(
-    mut reader: MessageReader<PageOpenRequest>,
+    mut reader: PopulatedMessageReader<PageOpenRequest>,
     target: PageOpenTargetResolver,
     mut split_columns: SplitColumnResolver,
     manifests: Query<&PageManifest>,
@@ -126,7 +126,7 @@ fn handle_open_requests(
 }
 
 fn discard_superseded_opens(
-    tasks: Query<(Entity, &PageOpenTask), Without<PageOpenHandled>>,
+    tasks: Populated<(Entity, &PageOpenTask), Without<PageOpenHandled>>,
     stacks: Query<(), (With<Stack>, Without<Retiring>)>,
     navigations: Query<&PageNavigation>,
     mut commands: Commands,

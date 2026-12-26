@@ -111,7 +111,7 @@ pub(super) struct Withdraw {
 pub(super) struct WithdrawOutcome(pub(super) Result<CredentialReply, String>);
 
 fn submit_connect(
-    pending: Query<
+    pending: Populated<
         (Entity, &Connect, &OperationState),
         (
             With<Operation>,
@@ -151,7 +151,7 @@ fn submit_connect(
 }
 
 fn submit_hello(
-    pending: Query<
+    pending: Populated<
         (Entity, &Hello, &OperationState),
         (With<Operation>, Without<BlockingTaskRunning<HelloOutcome>>),
     >,
@@ -183,7 +183,7 @@ fn submit_hello(
 }
 
 fn submit_offer(
-    pending: Query<
+    pending: Populated<
         (Entity, &Offer, &OperationState),
         (With<Operation>, Without<BlockingTaskRunning<OfferOutcome>>),
     >,
@@ -215,7 +215,7 @@ fn submit_offer(
 }
 
 fn submit_withdraw(
-    pending: Query<
+    pending: Populated<
         (Entity, &Withdraw, &OperationState),
         (
             With<Operation>,

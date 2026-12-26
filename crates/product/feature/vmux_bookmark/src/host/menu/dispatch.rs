@@ -26,8 +26,7 @@ impl Plugin for BookmarkMenuDispatchPlugin {
                 forward_message::<NewFolderInputRequest>,
                 forward_message::<RenameInputRequest>,
             )
-                .in_set(MenuSet::Dispatch)
-                .run_if(on_message::<Selection>),
+                .in_set(MenuSet::Dispatch),
         );
     }
 }
@@ -36,7 +35,7 @@ impl Plugin for BookmarkMenuDispatchPlugin {
 pub(super) struct BookmarkMenuMessage<M: Message>(pub(super) M);
 
 fn forward_message<M: Message + Clone>(
-    mut selections: MessageReader<Selection>,
+    mut selections: PopulatedMessageReader<Selection>,
     menu_messages: Query<&BookmarkMenuMessage<M>>,
     mut messages: MessageWriter<M>,
 ) {

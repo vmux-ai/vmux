@@ -138,7 +138,7 @@ fn invalidate_documents(
 }
 
 fn apply_semantic(
-    mut semantic: MessageReader<PageLifecycleEnvelope>,
+    mut semantic: PopulatedMessageReader<PageLifecycleEnvelope>,
     mut pages: Query<(
         &HostedSurfaceGeneration,
         &BinIpcEpoch,
@@ -148,13 +148,10 @@ fn apply_semantic(
     blocked: Query<(), With<vmux_layout::hosted_page::SurfaceBlocked>>,
     hierarchy: vmux_layout::window::WindowHierarchy,
     mut layouts: Query<(Entity, &HostWindow, &mut LayoutOverlayDismissRevision), With<LayoutCef>>,
-    mut open_dropdowns: Query<&mut OpenPageDropdown>,
+    If(mut open_dropdown): If<Single<&mut OpenPageDropdown>>,
     mut history: crate::native_history::HistoryClaims,
     mut commands: Commands,
 ) {
-    let Ok(mut open_dropdown) = open_dropdowns.single_mut() else {
-        return;
-    };
     for envelope in semantic.read() {
         let Ok((generation, epoch, mut navigation, mut page)) = pages.get_mut(envelope.webview)
         else {
@@ -238,7 +235,7 @@ fn apply_semantic(
 }
 
 fn apply_batches(
-    mut batches: MessageReader<PageLifecycleBatchEnvelope>,
+    mut batches: PopulatedMessageReader<PageLifecycleBatchEnvelope>,
     mut pages: Query<(
         &HostedSurfaceGeneration,
         &BinIpcEpoch,
@@ -365,15 +362,12 @@ fn apply_metadata(
 }
 
 fn dismiss_dropdowns(
-    mut opened: MessageReader<LayoutOverlayOpened>,
+    mut opened: PopulatedMessageReader<LayoutOverlayOpened>,
     layouts: Query<&HostWindow, With<LayoutCef>>,
     surfaces: Query<&HostedSurface>,
-    mut open_dropdowns: Query<&mut OpenPageDropdown>,
+    If(mut open_dropdown): If<Single<&mut OpenPageDropdown>>,
     mut commands: Commands,
 ) {
-    let Ok(mut open_dropdown) = open_dropdowns.single_mut() else {
-        return;
-    };
     for event in opened.read() {
         let Ok(host) = layouts.get(event.layout) else {
             continue;
@@ -394,7 +388,7 @@ fn dismiss_dropdowns(
 }
 
 fn mark_handoff_painted(
-    pending: Query<
+    pending: Populated<
         (
             Entity,
             &crate::HostedPageLifecycle,

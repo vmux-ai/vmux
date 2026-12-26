@@ -79,12 +79,9 @@ struct PendingSocketGeneration {
 
 fn discover_local_sockets(
     watchers: Query<&InspectWatchers>,
-    mut configs: Query<&mut SocketDiscoveryConfig>,
+    If(mut config): If<Single<&mut SocketDiscoveryConfig>>,
     mut commands: Commands,
 ) {
-    let Ok(mut config) = configs.single_mut() else {
-        return;
-    };
     if watchers.single().map_or(0, |w| w.count) == 0 {
         config.probed = false;
         return;
@@ -103,7 +100,7 @@ fn discover_local_sockets(
 }
 
 fn apply_socket_discovery(
-    jobs: Query<
+    jobs: Populated<
         (
             Entity,
             Option<&SocketDiscoveryOutcome>,
@@ -181,7 +178,7 @@ fn on_load_snapshot_file(
 }
 
 fn apply_load_snapshot_file(
-    jobs: Query<
+    jobs: Populated<
         (
             Entity,
             &OperationTarget,
@@ -194,13 +191,10 @@ fn apply_load_snapshot_file(
             With<BlockingTaskFailed<LoadSnapshotFileOutcome>>,
         )>,
     >,
-    mut configs: Query<&mut SocketDiscoveryConfig>,
+    If(mut config): If<Single<&mut SocketDiscoveryConfig>>,
     mut sessions: Query<&mut InspectorSession>,
     mut commands: Commands,
 ) {
-    let Ok(mut config) = configs.single_mut() else {
-        return;
-    };
     for (entity, target, pending, outcome, failed) in &jobs {
         if let Ok(mut session) = sessions.get_mut(target.entity())
             && session.runtime_generation == pending.generation
@@ -251,7 +245,7 @@ fn apply_load_snapshot_file(
 fn sync_external_sessions(
     offline_targets: Query<(&RuntimeTarget, &OfflinePostMortem)>,
     socket_targets: Query<(&RuntimeTarget, &OnlineSocket)>,
-    mut sessions: Query<(Entity, &mut InspectorSession)>,
+    mut sessions: Populated<(Entity, &mut InspectorSession)>,
     mut commands: Commands,
 ) {
     for (page, mut session) in &mut sessions {
@@ -311,7 +305,7 @@ fn sync_external_sessions(
 }
 
 fn apply_socket_query(
-    jobs: Query<
+    jobs: Populated<
         (
             Entity,
             &OperationTarget,

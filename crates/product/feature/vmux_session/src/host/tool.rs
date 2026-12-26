@@ -177,7 +177,7 @@ fn set_title(
 
 fn start(
     mut commands: Commands,
-    requests: Query<(Entity, &StartSessionTool), AddedTool<StartSessionTool>>,
+    requests: Populated<(Entity, &StartSessionTool), AddedTool<StartSessionTool>>,
 ) {
     for (entity, args) in &requests {
         let prompt = args.prompt.trim();
@@ -205,7 +205,7 @@ fn start(
 
 fn compare(
     mut commands: Commands,
-    requests: Query<(Entity, &CompareSessionsTool), AddedTool<CompareSessionsTool>>,
+    requests: Populated<(Entity, &CompareSessionsTool), AddedTool<CompareSessionsTool>>,
 ) {
     for (entity, args) in &requests {
         let command =
@@ -222,7 +222,7 @@ fn compare(
 
 fn status(
     mut commands: Commands,
-    requests: Query<(Entity, &SessionStatusTool), AddedTool<SessionStatusTool>>,
+    requests: Populated<(Entity, &SessionStatusTool), AddedTool<SessionStatusTool>>,
 ) {
     for (entity, args) in &requests {
         let sid = args.sid.trim();
@@ -239,7 +239,7 @@ fn status(
 
 fn approve(
     mut commands: Commands,
-    requests: Query<(Entity, &SessionApproveTool), AddedTool<SessionApproveTool>>,
+    requests: Populated<(Entity, &SessionApproveTool), AddedTool<SessionApproveTool>>,
 ) {
     for (entity, args) in &requests {
         let sid = args.sid.trim();
@@ -270,7 +270,7 @@ fn approve(
 }
 
 fn route_queries(
-    mut queries: MessageReader<ToolQueryRequest>,
+    mut queries: PopulatedMessageReader<ToolQueryRequest>,
     sessions: Query<
         (
             Entity,

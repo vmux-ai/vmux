@@ -10,17 +10,8 @@ pub(super) struct BookmarkCliPlugin;
 
 impl Plugin for BookmarkCliPlugin {
     fn build(&self, app: &mut App) {
-        app.add_systems(
-            Update,
-            pin.in_set(CliToolSet::Route)
-                .run_if(any_with_component::<AgentBookmarkPin>),
-        )
-        .add_systems(
-            Update,
-            format_list
-                .in_set(CliToolSet::Format)
-                .run_if(any_with_component::<CliToolCompleted>),
-        );
+        app.add_systems(Update, pin.in_set(CliToolSet::Route))
+            .add_systems(Update, format_list.in_set(CliToolSet::Format));
     }
 }
 
@@ -87,7 +78,7 @@ fn pin(
 }
 
 fn format_list(
-    requests: Query<(Entity, &CliToolCall, &CliToolCompleted), CompletedCliTool>,
+    requests: Populated<(Entity, &CliToolCall, &CliToolCompleted), CompletedCliTool>,
     mut commands: Commands,
 ) {
     for (entity, request, completed) in &requests {

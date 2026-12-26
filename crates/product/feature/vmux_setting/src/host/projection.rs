@@ -35,8 +35,7 @@ impl Plugin for ProjectionPlugin {
                 Update,
                 (localize_metadata, project_schema, project_fields, publish)
                     .chain()
-                    .after(SettingsSyncSet::Push)
-                    .run_if(any_with_component::<Settings>),
+                    .after(SettingsSyncSet::Push),
             );
     }
 }
@@ -52,12 +51,9 @@ fn spawn_status(mut commands: Commands) {
 pub(super) struct SettingsRenderProjection(pub(super) SettingsUiState);
 
 fn localize_metadata(
-    appearance: Query<&AppearanceSettings>,
-    mut views: Query<&mut PageMetadata, With<Settings>>,
+    If(appearance): If<Single<&AppearanceSettings>>,
+    mut views: Populated<&mut PageMetadata, With<Settings>>,
 ) {
-    let Ok(appearance) = appearance.single() else {
-        return;
-    };
     let locale = Locale::requested(Some(&appearance.locale));
     let title = locale.translate("settings-title");
     for mut metadata in &mut views {
@@ -68,15 +64,12 @@ fn localize_metadata(
 }
 
 fn project_schema(
-    appearance: Query<Ref<AppearanceSettings>>,
+    If(appearance): If<Single<Ref<AppearanceSettings>>>,
     manifests: Query<&SettingsManifest, Without<Settings>>,
     changed_manifests: Query<(), Changed<SettingsManifest>>,
     profiles: Query<vmux_ecs::profile::ActiveProfileQuery>,
-    mut views: Query<&mut SettingsSchema, With<Settings>>,
+    mut views: Populated<&mut SettingsSchema, With<Settings>>,
 ) {
-    let Ok(appearance) = appearance.single() else {
-        return;
-    };
     let added = views.iter_mut().any(|schema| schema.is_added());
     if !appearance.is_changed() && changed_manifests.is_empty() && !added {
         return;
@@ -136,10 +129,10 @@ fn project_schema(
 
 fn project_fields(
     documents: Query<Ref<SettingsDocument>>,
-    appearance: Query<Ref<AppearanceSettings>>,
+    If(appearance): If<Single<Ref<AppearanceSettings>>>,
     defaults: Query<Ref<SettingsDefaults>>,
     status: Single<Ref<CurrentUpdateCheckStatus>>,
-    mut views: Query<
+    mut views: Populated<
         (
             Ref<SettingsSchema>,
             Ref<SettingsViewState>,
@@ -149,9 +142,6 @@ fn project_fields(
     >,
 ) {
     let Some(document) = documents.iter().next() else {
-        return;
-    };
-    let Ok(appearance) = appearance.single() else {
         return;
     };
     let locale = Locale::requested(Some(&appearance.locale));
@@ -185,7 +175,7 @@ fn project_fields(
 }
 
 fn publish(
-    views: Query<(Entity, Ref<PageReady>, Ref<SettingsRenderProjection>), With<Settings>>,
+    views: Populated<(Entity, Ref<PageReady>, Ref<SettingsRenderProjection>), With<Settings>>,
     mut commands: Commands,
 ) {
     for (entity, ready, projection) in &views {

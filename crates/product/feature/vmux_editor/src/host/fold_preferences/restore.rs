@@ -21,7 +21,7 @@ impl Plugin for RestorePlugin {
 }
 
 fn retry(
-    mut requests: MessageReader<RetryRequest>,
+    mut requests: PopulatedMessageReader<RetryRequest>,
     roots: Query<(&Root, &Scope, &State)>,
     mut commands: Commands,
 ) {
@@ -42,7 +42,7 @@ fn retry(
 }
 
 fn reset(
-    roots: Query<(Entity, Ref<'static, Root>, Option<&Scope>, Has<Reload>)>,
+    roots: Populated<(Entity, Ref<'static, Root>, Option<&Scope>, Has<Reload>)>,
     records: Query<(Entity, &ChildOf), With<Record>>,
     mut clock: ResMut<vmux_ecs::store::StoreTicketClock>,
     mut loads: MessageWriter<LoadRequest>,
@@ -72,7 +72,7 @@ fn reset(
 
 fn cancel(
     roots: Query<(&Root, &Scope)>,
-    mut operations: Query<(Entity, &Accepted, &mut OperationState)>,
+    mut operations: Populated<(Entity, &Accepted, &mut OperationState)>,
     mut commands: Commands,
 ) {
     for (entity, accepted, mut state) in &mut operations {
@@ -91,7 +91,7 @@ fn cancel(
 }
 
 fn restore(
-    mut completed: MessageReader<LoadCompleted>,
+    mut completed: PopulatedMessageReader<LoadCompleted>,
     mut roots: Query<(&Root, &Scope, &Loading, &mut State)>,
     mut commands: Commands,
 ) {

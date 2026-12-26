@@ -30,7 +30,7 @@ impl Plugin for TreePlugin {
 
 fn sync_direction(
     settings: Query<&crate::settings::LayoutSettings>,
-    mut panes: Query<(&PaneSplit, &mut Node), Changed<PaneSplit>>,
+    mut panes: Populated<(&PaneSplit, &mut Node), Changed<PaneSplit>>,
 ) {
     let gap = settings
         .iter()

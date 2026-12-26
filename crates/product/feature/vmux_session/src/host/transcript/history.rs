@@ -112,7 +112,7 @@ fn request_more(
 fn sync(
     targets: super::super::session::SessionViews,
     sources: Query<(&SessionId, &vmux_session::ConversationHistory)>,
-    mut views: Query<
+    mut views: Populated<
         (Entity, &mut ChatTranscriptProjection),
         (With<SessionView>, With<vmux_ecs::page::PageReady>),
     >,
@@ -153,7 +153,7 @@ fn sync(
 }
 
 fn resolve_queries(
-    queries: Query<(Entity, &ChatHistoryQuery)>,
+    queries: Populated<(Entity, &ChatHistoryQuery)>,
     sessions: Query<(&RunState, Option<&AgentTurnMeta>)>,
     transcripts: Transcripts,
     handoffs: Query<(&ChildOf, &vmux_ecs::Order, &crate::MessageContent), With<HandoffEvent>>,
@@ -196,7 +196,10 @@ fn resolve_queries(
     }
 }
 
-fn apply_results(results: Query<(Entity, &ChatHistoryOutcome)>, mut hydrator: AttachmentHydrator) {
+fn apply_results(
+    results: Populated<(Entity, &ChatHistoryOutcome)>,
+    mut hydrator: AttachmentHydrator,
+) {
     for (entity, result) in &results {
         let Ok((mut transcript, snapshot)) = hydrator.views.get_mut(result.webview) else {
             hydrator.commands.entity(entity).despawn();

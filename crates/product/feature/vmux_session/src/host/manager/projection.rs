@@ -415,7 +415,7 @@ fn project(
     ));
 }
 
-fn sync(views: Query<Entity, With<SessionManagerView>>, mut commands: Commands) {
+fn sync(views: Populated<Entity, With<SessionManagerView>>, mut commands: Commands) {
     for entity in &views {
         commands.trigger(Project { entity });
     }

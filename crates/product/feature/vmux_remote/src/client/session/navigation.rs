@@ -2,11 +2,11 @@ use bevy_app::{App, Plugin as BevyPlugin, PreUpdate, Startup};
 use bevy_ecs::component::Component;
 use bevy_ecs::entity::Entity;
 use bevy_ecs::hierarchy::ChildOf;
-use bevy_ecs::message::{MessageReader, MessageWriter};
+use bevy_ecs::message::{MessageReader, MessageWriter, PopulatedMessageReader};
 use bevy_ecs::name::Name;
 use bevy_ecs::query::With;
 use bevy_ecs::schedule::IntoScheduleConfigs;
-use bevy_ecs::system::{Commands, Query};
+use bevy_ecs::system::{Commands, If, Populated, Query, Single};
 use vmux_api::session::SessionId;
 use vmux_ecs::session::remote::{ChatRuntime, Conversation, LiveTurn, Log, LogSession};
 use vmux_ecs::{CreatedAt, Cwd, Order};
@@ -57,14 +57,12 @@ fn declare_tab(mut tabs: MessageWriter<DeclareTab<MobileScreenRoute>>) {
 }
 
 fn sync(
-    roots: Query<(&MobileRoute, &NavigationSnapshot<MobileScreenRoute>), With<MobileRoot>>,
+    If(root): If<Single<(&MobileRoute, &NavigationSnapshot<MobileScreenRoute>), With<MobileRoot>>>,
     mut pushes: MessageWriter<PushRoute<MobileScreenRoute>>,
     mut backs: MessageWriter<GoBack>,
     mut resets: MessageWriter<PopToRoot>,
 ) {
-    let Ok((route, snapshot)) = roots.single() else {
-        return;
-    };
+    let (route, snapshot) = root.into_inner();
     let target = match route {
         MobileRoute::Start => MobileScreenRoute::Start,
         MobileRoute::Session => MobileScreenRoute::Session,
@@ -105,14 +103,12 @@ fn sync(
 }
 
 fn admit_switch_tab(
-    mut requests: MessageReader<SwitchTabIntent>,
-    sources: Query<Entity, With<ConnectionSource>>,
+    mut requests: PopulatedMessageReader<SwitchTabIntent>,
+    If(source): If<Single<Entity, With<ConnectionSource>>>,
     sessions: Query<(&ChildOf, &Order, &SessionId), With<RemoteSessionItem>>,
     mut openings: MessageWriter<OpenSession>,
 ) {
-    let Ok(source) = sources.single() else {
-        return;
-    };
+    let source = *source;
     for request in requests.read() {
         let Ok(target_order) = u32::try_from(request.index) else {
             continue;
@@ -129,11 +125,9 @@ fn admit_switch_tab(
 fn admit_team(
     mut open_team: MessageReader<OpenTeam>,
     mut close_team: MessageReader<CloseTeam>,
-    mut roots: Query<(&mut MobileRoute, Option<&SelectedSession>), With<MobileRoot>>,
+    If(root): If<Single<(&mut MobileRoute, Option<&SelectedSession>), With<MobileRoot>>>,
 ) {
-    let Ok((mut route, selected)) = roots.single_mut() else {
-        return;
-    };
+    let (mut route, selected) = root.into_inner();
     if open_team.read().count() > 0 {
         *route = MobileRoute::Team;
     }
@@ -147,13 +141,11 @@ fn admit_team(
 }
 
 fn admit_leave_screen(
-    mut requests: MessageReader<LeaveScreen>,
+    mut requests: PopulatedMessageReader<LeaveScreen>,
     mut roots: Query<&mut MobileRoute, With<MobileRoot>>,
     mut leaves: MessageWriter<LeaveSession>,
 ) {
-    if requests.read().count() == 0 {
-        return;
-    }
+    requests.clear();
     let Ok(mut route) = roots.single_mut() else {
         return;
     };
@@ -162,17 +154,19 @@ fn admit_leave_screen(
 }
 
 fn open(
-    mut requests: MessageReader<OpenSession>,
-    mut roots: Query<
-        (
-            Entity,
-            &mut MobileRoute,
-            &mut SessionGeneration,
-            &mut StreamConnected,
-        ),
-        With<MobileRoot>,
+    mut requests: PopulatedMessageReader<OpenSession>,
+    If(root): If<
+        Single<
+            (
+                Entity,
+                &mut MobileRoute,
+                &mut SessionGeneration,
+                &mut StreamConnected,
+            ),
+            With<MobileRoot>,
+        >,
     >,
-    sources: Query<(Entity, &ActiveConnectionHandle), With<ConnectionSource>>,
+    If(source): If<Single<(Entity, &ActiveConnectionHandle), With<ConnectionSource>>>,
     catalog: Query<
         (
             Entity,
@@ -185,22 +179,16 @@ fn open(
         ),
         With<RemoteSessionItem>,
     >,
-    mut chats: Query<(Entity, &mut Conversation, &mut Log, &mut LiveTurn), With<ChatRuntime>>,
+    If(chat): If<Single<(Entity, &mut Conversation, &mut Log, &mut LiveTurn), With<ChatRuntime>>>,
     mut opened: MessageWriter<SessionOpened>,
     mut commands: Commands,
 ) {
-    let Ok((root, mut route, mut generation, mut connected)) = roots.single_mut() else {
-        return;
-    };
-    let Ok((source, active_handle)) = sources.single() else {
-        return;
-    };
+    let (root, mut route, mut generation, mut connected) = root.into_inner();
+    let (source, active_handle) = source.into_inner();
     if active_handle.0.is_none() {
         return;
     }
-    let Ok((chat_entity, mut conversation, mut log, mut live)) = chats.single_mut() else {
-        return;
-    };
+    let (chat_entity, mut conversation, mut log, mut live) = chat.into_inner();
     for request in requests.read() {
         let target_sid = &request.0;
         let mut matched = None;
@@ -290,7 +278,7 @@ fn leave(
 struct IdleTransportReset;
 
 fn reap_idle_resets(
-    completed: Query<Entity, (With<IdleTransportReset>, With<ResetConnectionReceipt>)>,
+    completed: Populated<Entity, (With<IdleTransportReset>, With<ResetConnectionReceipt>)>,
     mut commands: Commands,
 ) {
     for entity in &completed {
@@ -299,7 +287,7 @@ fn reap_idle_resets(
 }
 
 fn restart(
-    mut requests: MessageReader<RestartSession>,
+    mut requests: PopulatedMessageReader<RestartSession>,
     mut roots: Query<
         (
             Entity,
@@ -313,9 +301,7 @@ fn restart(
     pending_resets: Query<(), With<IdleTransportReset>>,
     mut commands: Commands,
 ) {
-    if requests.read().count() == 0 {
-        return;
-    }
+    requests.clear();
     let Ok((root, mut generation, mut connected, selected)) = roots.single_mut() else {
         return;
     };

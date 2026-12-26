@@ -212,12 +212,9 @@ fn create(
     trigger: On<vmux_ecs::UiEvent<SessionsCreate>>,
     parents: Query<&ChildOf>,
     views: CatalogViews,
-    mut pending: Query<&mut PendingOpens>,
+    If(mut pending): If<Single<&mut PendingOpens>>,
     mut requests: MessageWriter<CreateRequest>,
 ) {
-    let Ok(mut pending) = pending.single_mut() else {
-        return;
-    };
     if !views.manager_contains(trigger.event().page) {
         return;
     }
@@ -268,7 +265,7 @@ fn choose_directory(
 }
 
 fn finish_directory_pickers(
-    pending: Query<(
+    pending: Populated<(
         Entity,
         &PendingDirectoryPicker,
         Option<&FolderPickOutcome>,
@@ -302,12 +299,9 @@ fn finish_directory_pickers(
 
 fn open_created(
     trigger: On<Created>,
-    mut pending: Query<&mut PendingOpens>,
+    If(mut pending): If<Single<&mut PendingOpens>>,
     mut opens: MessageWriter<PageOpenRequest>,
 ) {
-    let Ok(mut pending) = pending.single_mut() else {
-        return;
-    };
     let event = trigger.event();
     let Some(stack) = pending.0.remove(&event.id) else {
         return;
@@ -444,7 +438,7 @@ fn observe_repositories(
 }
 
 fn cleanup_inactive_views(
-    views: Query<
+    views: Populated<
         (
             Entity,
             Has<SessionManagerView>,

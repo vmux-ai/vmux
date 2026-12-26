@@ -320,7 +320,7 @@ fn drain(
     }
 }
 
-fn complete(mut in_flight: Query<(Entity, &mut FaviconInFlight)>, mut commands: Commands) {
+fn complete(mut in_flight: Populated<(Entity, &mut FaviconInFlight)>, mut commands: Commands) {
     for (entity, mut entry) in &mut in_flight {
         let result = match entry.task.poll() {
             Some(Ok(result)) => result,

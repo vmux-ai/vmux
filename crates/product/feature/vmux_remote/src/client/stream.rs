@@ -92,7 +92,7 @@ struct StreamReadOp {
 fn cancel_stale(
     roots: Query<(&SessionGeneration, Option<&SelectedSession>), With<MobileRoot>>,
     sources: Query<(Entity, &SourceEpoch), With<ConnectionSource>>,
-    mut streams: Query<(
+    mut streams: Populated<(
         Entity,
         Option<&StreamSession>,
         Option<&StreamSource>,

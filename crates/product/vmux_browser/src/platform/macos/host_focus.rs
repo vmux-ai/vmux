@@ -15,7 +15,7 @@ impl Plugin for HostFocusPlatformPlugin {
 }
 
 fn initialize(
-    windows: Query<Entity, (With<Window>, Without<KeyWindowHandoff>)>,
+    windows: Populated<Entity, (With<Window>, Without<KeyWindowHandoff>)>,
     mut commands: Commands,
 ) {
     for window in &windows {
@@ -28,7 +28,7 @@ fn apply_winit(
     intent: Single<&HostFocusIntent>,
     focused_window: vmux_layout::window::FocusedWindow,
     mut keys: ResMut<ButtonInput<KeyCode>>,
-    mut windows: Query<(Entity, &mut KeyWindowHandoff), With<Window>>,
+    mut windows: Populated<(Entity, &mut KeyWindowHandoff), With<Window>>,
 ) {
     for (window, mut handoff) in &mut windows {
         if intent.kind != HostFocusTarget::WinitHost || Some(window) != focused_window.entity() {

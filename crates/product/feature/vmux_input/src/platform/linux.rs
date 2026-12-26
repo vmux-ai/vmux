@@ -5,8 +5,8 @@ use std::ptr::null;
 use bevy::input::ButtonState;
 use bevy::input::keyboard::KeyboardInput;
 use bevy::prelude::{
-    App, Entity, IntoScheduleConfigs, Last, MessageReader, MessageWriter, Plugin, PreUpdate, Query,
-    Res, ResMut, Resource, Update, With,
+    App, Entity, IntoScheduleConfigs, Last, MessageWriter, Plugin, PopulatedMessageReader,
+    PreUpdate, Query, Res, ResMut, Resource, Update, With,
 };
 use vmux_api::input::KeyModifiers;
 use vmux_ecs::UnixMillis;
@@ -192,7 +192,7 @@ struct LinuxKeyboardBridge {
 
 fn bridge(
     mut state: ResMut<LinuxKeyboardBridge>,
-    mut raw_keys: MessageReader<KeyboardInput>,
+    mut raw_keys: PopulatedMessageReader<KeyboardInput>,
     clock: Option<Res<Clock>>,
     mut presses: MessageWriter<KeyboardPress>,
 ) {
@@ -259,7 +259,10 @@ fn retire(mut state: ResMut<LinuxKeyboardBridge>, streams: Query<Entity, With<Ke
     }
 }
 
-fn apply(mut state: ResMut<LinuxKeyboardBridge>, mut effects: MessageReader<KeyboardEffect>) {
+fn apply(
+    mut state: ResMut<LinuxKeyboardBridge>,
+    mut effects: PopulatedMessageReader<KeyboardEffect>,
+) {
     for effect in effects.read() {
         if let Some(index) = state
             .pending
@@ -274,7 +277,10 @@ fn apply(mut state: ResMut<LinuxKeyboardBridge>, mut effects: MessageReader<Keyb
     }
 }
 
-fn publish(mut state: ResMut<LinuxKeyboardBridge>, mut hints: MessageReader<KeyboardSuppression>) {
+fn publish(
+    mut state: ResMut<LinuxKeyboardBridge>,
+    mut hints: PopulatedMessageReader<KeyboardSuppression>,
+) {
     for hint in hints.read() {
         state.hint = Some(hint.clone());
     }

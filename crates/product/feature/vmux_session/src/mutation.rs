@@ -355,7 +355,7 @@ fn commit(event: On<Request>, journal: Journal, mut output: CommitOutput) {
     output.commit(request, next);
 }
 
-fn receive(mut requests: MessageReader<Request>, mut commands: Commands) {
+fn receive(mut requests: PopulatedMessageReader<Request>, mut commands: Commands) {
     for request in requests.read() {
         commands.queue(request.clone());
     }

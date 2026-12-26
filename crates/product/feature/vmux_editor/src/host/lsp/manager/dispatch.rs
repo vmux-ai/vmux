@@ -377,7 +377,7 @@ where
 }
 
 fn request_code_actions(
-    mut reader: MessageReader<LspCodeActionRequest>,
+    mut reader: PopulatedMessageReader<LspCodeActionRequest>,
     manager: LspManager,
     mut commands: Commands,
 ) {
@@ -402,7 +402,7 @@ fn request_code_actions(
 
 fn cancel_requests(
     manager: LspManager,
-    requests: Query<(Entity, &LspRequestOperation, &OperationState)>,
+    requests: Populated<(Entity, &LspRequestOperation, &OperationState)>,
     mut commands: Commands,
 ) {
     for (entity, request, state) in &requests {
@@ -418,7 +418,7 @@ fn cancel_requests(
 
 fn drain_requests(
     manager: LspManager,
-    mut requests: Query<(
+    mut requests: Populated<(
         Entity,
         &LspRequestOperation,
         &OperationState,
@@ -461,7 +461,7 @@ fn drain_requests(
 }
 
 fn apply_semantic_tokens(
-    mut reader: MessageReader<LspSemantic>,
+    mut reader: PopulatedMessageReader<LspSemantic>,
     mut view_params: ParamSet<(LspManager, Query<(Edit, &FileView)>)>,
     mut commands: Commands,
 ) {

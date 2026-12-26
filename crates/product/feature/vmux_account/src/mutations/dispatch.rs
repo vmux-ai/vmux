@@ -18,15 +18,7 @@ pub(super) struct DispatchPlugin;
 
 impl bevy_app::Plugin for DispatchPlugin {
     fn build(&self, app: &mut App) {
-        app.add_systems(
-            Update,
-            (
-                propose.run_if(any_with_component::<Captured>),
-                write.run_if(any_with_component::<Writable>),
-            )
-                .chain()
-                .in_set(Set::Write),
-        );
+        app.add_systems(Update, (propose, write).chain().in_set(Set::Write));
     }
 }
 
@@ -56,7 +48,7 @@ struct Capture {
 struct Writable;
 
 fn propose(
-    mut captures: Query<Capture, (Without<Sent>, Without<Writable>)>,
+    mut captures: Populated<Capture, (Without<Sent>, Without<Writable>)>,
     registry: Res<AppTypeRegistry>,
     mut commands: Commands,
 ) {
@@ -128,7 +120,7 @@ fn propose(
 }
 
 fn write(
-    mut captures: Query<Capture, (Without<Sent>, With<Writable>)>,
+    mut captures: Populated<Capture, (Without<Sent>, With<Writable>)>,
     generations: Query<&Revision, With<Root>>,
     mut requests: MessageWriter<WriteRequest>,
     mut replies: MessageWriter<MutationCompleted>,

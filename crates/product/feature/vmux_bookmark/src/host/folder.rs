@@ -17,14 +17,14 @@ impl Plugin for FolderPlugin {
         app.add_systems(
             Update,
             (
-                add.run_if(on_message::<CreateFolderRequest>),
+                add,
                 ApplyDeferred,
-                reparent.run_if(on_message::<MoveFolderRequest>),
+                reparent,
                 ApplyDeferred,
-                remove.run_if(on_message::<RemoveFolderRequest>),
+                remove,
                 ApplyDeferred,
-                rename.run_if(on_message::<RenameFolderRequest>),
-                toggle.run_if(on_message::<ToggleFolderRequest>),
+                rename,
+                toggle,
             )
                 .chain()
                 .in_set(FolderPhase),
@@ -33,7 +33,7 @@ impl Plugin for FolderPlugin {
 }
 
 fn add(
-    mut reader: MessageReader<CreateFolderRequest>,
+    mut reader: PopulatedMessageReader<CreateFolderRequest>,
     entities: BookmarkEntities,
     folders: Query<(), With<Folder>>,
     mut commands: Commands,
@@ -67,7 +67,7 @@ fn add(
 }
 
 fn reparent(
-    mut reader: MessageReader<MoveFolderRequest>,
+    mut reader: PopulatedMessageReader<MoveFolderRequest>,
     entities: BookmarkEntities,
     folders: Query<(), With<Folder>>,
     mut commands: Commands,
@@ -100,7 +100,7 @@ fn reparent(
 }
 
 fn remove(
-    mut reader: MessageReader<RemoveFolderRequest>,
+    mut reader: PopulatedMessageReader<RemoveFolderRequest>,
     entities: BookmarkEntities,
     folders: Query<(&Uuid, &Name, Option<&BookmarkOrder>, Has<Collapsed>), With<Folder>>,
     children: Query<&Children>,
@@ -159,7 +159,7 @@ fn remove(
 }
 
 fn rename(
-    mut reader: MessageReader<RenameFolderRequest>,
+    mut reader: PopulatedMessageReader<RenameFolderRequest>,
     entities: BookmarkEntities,
     folders: Query<(), With<Folder>>,
     mut commands: Commands,
@@ -180,7 +180,7 @@ fn rename(
 }
 
 fn toggle(
-    mut reader: MessageReader<ToggleFolderRequest>,
+    mut reader: PopulatedMessageReader<ToggleFolderRequest>,
     entities: BookmarkEntities,
     folders: Query<(), With<Folder>>,
     collapsed: Query<(), With<Collapsed>>,

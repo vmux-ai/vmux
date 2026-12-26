@@ -69,7 +69,7 @@ impl Plugin for ArchivePlugin {
     }
 }
 
-fn maintain(roots: Query<(Entity, &CreatedAt), With<topology::Root>>, mut commands: Commands) {
+fn maintain(roots: Populated<(Entity, &CreatedAt), With<topology::Root>>, mut commands: Commands) {
     let now = UnixMillis::now().0;
     let mut retained = Vec::new();
     for (root, closed_at) in &roots {

@@ -34,27 +34,16 @@ impl Plugin for BookmarkToolPlugin {
         .add_systems(
             Update,
             (
-                list.run_if(any_with_component::<BookmarkListTool>),
-                add.pipe(apply_commands)
-                    .run_if(any_with_component::<BookmarkAddTool>),
-                remove
-                    .pipe(apply_commands)
-                    .run_if(any_with_component::<BookmarkRemoveTool>),
-                pin.pipe(apply_commands)
-                    .run_if(any_with_component::<BookmarkPinTool>),
-                unpin
-                    .pipe(apply_commands)
-                    .run_if(any_with_component::<BookmarkUnpinTool>),
-                create_folder
-                    .pipe(apply_commands)
-                    .run_if(any_with_component::<BookmarkFolderCreateTool>),
+                list,
+                add.pipe(apply_commands),
+                remove.pipe(apply_commands),
+                pin.pipe(apply_commands),
+                unpin.pipe(apply_commands),
+                create_folder.pipe(apply_commands),
             )
                 .in_set(ToolCallSet::Dispatch),
         )
-        .add_systems(
-            PostUpdate,
-            answer_queries.run_if(on_message::<ToolQueryMessage<AgentBookmarkList>>),
-        );
+        .add_systems(PostUpdate, answer_queries);
     }
 }
 
@@ -120,7 +109,7 @@ struct BookmarkFolderCreateTool {
 #[vmux_api::agent]
 struct AgentBookmarkList;
 
-fn list(mut commands: Commands, calls: Query<Entity, AddedTool<BookmarkListTool>>) {
+fn list(mut commands: Commands, calls: Populated<Entity, AddedTool<BookmarkListTool>>) {
     for request in &calls {
         commands
             .entity(request)
@@ -157,7 +146,7 @@ fn apply_commands(
 }
 
 fn add(
-    requests: Query<(Entity, &BookmarkAddTool), AddedTool<BookmarkAddTool>>,
+    requests: Populated<(Entity, &BookmarkAddTool), AddedTool<BookmarkAddTool>>,
 ) -> Vec<(Entity, Result<AgentRequest, String>)> {
     let mut outcomes = Vec::new();
     for (entity, args) in &requests {
@@ -183,7 +172,7 @@ fn add(
 }
 
 fn remove(
-    requests: Query<(Entity, &BookmarkRemoveTool), AddedTool<BookmarkRemoveTool>>,
+    requests: Populated<(Entity, &BookmarkRemoveTool), AddedTool<BookmarkRemoveTool>>,
 ) -> Vec<(Entity, Result<AgentRequest, String>)> {
     let mut outcomes = Vec::new();
     for (entity, args) in &requests {
@@ -200,7 +189,7 @@ fn remove(
 }
 
 fn pin(
-    requests: Query<(Entity, &BookmarkPinTool), AddedTool<BookmarkPinTool>>,
+    requests: Populated<(Entity, &BookmarkPinTool), AddedTool<BookmarkPinTool>>,
 ) -> Vec<(Entity, Result<AgentRequest, String>)> {
     let mut outcomes = Vec::new();
     for (entity, args) in &requests {
@@ -238,7 +227,7 @@ fn pin(
 }
 
 fn unpin(
-    requests: Query<(Entity, &BookmarkUnpinTool), AddedTool<BookmarkUnpinTool>>,
+    requests: Populated<(Entity, &BookmarkUnpinTool), AddedTool<BookmarkUnpinTool>>,
 ) -> Vec<(Entity, Result<AgentRequest, String>)> {
     let mut outcomes = Vec::new();
     for (entity, args) in &requests {
@@ -255,7 +244,7 @@ fn unpin(
 }
 
 fn create_folder(
-    requests: Query<(Entity, &BookmarkFolderCreateTool), AddedTool<BookmarkFolderCreateTool>>,
+    requests: Populated<(Entity, &BookmarkFolderCreateTool), AddedTool<BookmarkFolderCreateTool>>,
 ) -> Vec<(Entity, Result<AgentRequest, String>)> {
     let mut outcomes = Vec::new();
     for (entity, args) in &requests {
@@ -388,7 +377,7 @@ impl BookmarkTree<'_, '_> {
 }
 
 fn answer_queries(
-    mut requests: MessageReader<ToolQueryMessage<AgentBookmarkList>>,
+    mut requests: PopulatedMessageReader<ToolQueryMessage<AgentBookmarkList>>,
     tree: BookmarkTree,
     mut service_requests: MessageWriter<ServiceRequest>,
 ) {

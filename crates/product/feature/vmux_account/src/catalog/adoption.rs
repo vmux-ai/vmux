@@ -16,11 +16,7 @@ impl bevy_app::Plugin for AdoptionPlugin {
     fn build(&self, app: &mut App) {
         app.add_systems(
             Update,
-            (validate, reconcile, adopt)
-                .chain()
-                .in_set(Set::Adopt)
-                .run_if(any_with_component::<Load>)
-                .run_if(any_with_component::<Restored>),
+            (validate, reconcile, adopt).chain().in_set(Set::Adopt),
         );
     }
 }
@@ -32,7 +28,7 @@ struct Validated;
 struct CaptureRequired;
 
 fn validate(
-    pending: Query<(Entity, &ChildOf, &Restored, &ReadGeneration, Has<Fresh>), With<Load>>,
+    pending: Populated<(Entity, &ChildOf, &Restored, &ReadGeneration, Has<Fresh>), With<Load>>,
     observations: Query<(&ChildOf, &ProfileId, Option<&Name>), With<Observed>>,
     catalog: Catalog,
     mut commands: Commands,
@@ -87,7 +83,7 @@ fn validate(
 }
 
 fn reconcile(
-    mut pending: Query<(Entity, &ChildOf, &mut Restored, Has<Fresh>), With<Load>>,
+    mut pending: Populated<(Entity, &ChildOf, &mut Restored, Has<Fresh>), With<Load>>,
     validated: Query<(&EntityTarget<Account>, &Scope), With<Validated>>,
     observations: Query<(&ChildOf, &ProfileId, Option<&Name>), With<Observed>>,
     catalog: Catalog,
@@ -160,7 +156,7 @@ fn reconcile(
 }
 
 fn adopt(
-    pending: Query<(Entity, &ChildOf, &Restored, &ReadGeneration, Has<Fresh>), With<Load>>,
+    pending: Populated<(Entity, &ChildOf, &Restored, &ReadGeneration, Has<Fresh>), With<Load>>,
     validated: Query<(&EntityTarget<Account>, &Scope), With<Validated>>,
     required: Query<(), With<CaptureRequired>>,
     catalog: Catalog,

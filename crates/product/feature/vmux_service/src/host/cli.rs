@@ -66,7 +66,7 @@ struct PendingRemoteList;
 struct PendingRemoteRevoke(String);
 
 fn route(
-    invocations: Query<(Entity, &CliInvocation), Added<CliInvocation>>,
+    invocations: Populated<(Entity, &CliInvocation), Added<CliInvocation>>,
     mut commands: Commands,
 ) {
     for (entity, invocation) in &invocations {
@@ -122,7 +122,7 @@ fn route(
     }
 }
 
-fn status(requests: Query<Entity, Added<PendingServiceStatus>>, mut commands: Commands) {
+fn status(requests: Populated<Entity, Added<PendingServiceStatus>>, mut commands: Commands) {
     for entity in &requests {
         let (info, live) = StatusInfo::current();
         print!("{}", info.render());
@@ -132,7 +132,7 @@ fn status(requests: Query<Entity, Added<PendingServiceStatus>>, mut commands: Co
     }
 }
 
-fn start(requests: Query<Entity, Added<PendingServiceStart>>, mut commands: Commands) {
+fn start(requests: Populated<Entity, Added<PendingServiceStart>>, mut commands: Commands) {
     for entity in &requests {
         let result = Host::cli_start_service(
             ServiceStartWait::is_live,
@@ -142,7 +142,7 @@ fn start(requests: Query<Entity, Added<PendingServiceStart>>, mut commands: Comm
     }
 }
 
-fn stop(requests: Query<Entity, Added<PendingServiceStop>>, mut commands: Commands) {
+fn stop(requests: Populated<Entity, Added<PendingServiceStop>>, mut commands: Commands) {
     for entity in &requests {
         let result = ServiceStop::current().map(|_| 0);
         commands.entity(entity).insert(CliOutcome::from(result));
@@ -194,7 +194,7 @@ impl ServiceStop {
     }
 }
 
-fn restart(requests: Query<Entity, Added<PendingServiceRestart>>, mut commands: Commands) {
+fn restart(requests: Populated<Entity, Added<PendingServiceRestart>>, mut commands: Commands) {
     for entity in &requests {
         let result = Host::cli_restart_service(
             ServiceStop::current,
@@ -206,7 +206,7 @@ fn restart(requests: Query<Entity, Added<PendingServiceRestart>>, mut commands: 
 }
 
 fn logs(
-    requests: Query<(Entity, &PendingServiceLogs), Added<PendingServiceLogs>>,
+    requests: Populated<(Entity, &PendingServiceLogs), Added<PendingServiceLogs>>,
     mut commands: Commands,
 ) {
     for (entity, request) in &requests {
@@ -215,14 +215,14 @@ fn logs(
     }
 }
 
-fn install(requests: Query<Entity, Added<PendingServiceInstall>>, mut commands: Commands) {
+fn install(requests: Populated<Entity, Added<PendingServiceInstall>>, mut commands: Commands) {
     for entity in &requests {
         let result = Host::cli_install_service();
         commands.entity(entity).insert(CliOutcome::from(result));
     }
 }
 
-fn uninstall(requests: Query<Entity, Added<PendingServiceUninstall>>, mut commands: Commands) {
+fn uninstall(requests: Populated<Entity, Added<PendingServiceUninstall>>, mut commands: Commands) {
     for entity in &requests {
         let result = Host::cli_uninstall_service();
         commands.entity(entity).insert(CliOutcome::from(result));
@@ -230,7 +230,7 @@ fn uninstall(requests: Query<Entity, Added<PendingServiceUninstall>>, mut comman
 }
 
 fn pair(
-    requests: Query<(Entity, &PendingRemotePair), Added<PendingRemotePair>>,
+    requests: Populated<(Entity, &PendingRemotePair), Added<PendingRemotePair>>,
     mut commands: Commands,
 ) {
     for (entity, request) in &requests {
@@ -239,7 +239,7 @@ fn pair(
     }
 }
 
-fn list(requests: Query<Entity, Added<PendingRemoteList>>, mut commands: Commands) {
+fn list(requests: Populated<Entity, Added<PendingRemoteList>>, mut commands: Commands) {
     for entity in &requests {
         let result = Host::cli_remote_list();
         commands.entity(entity).insert(CliOutcome::from(result));
@@ -247,7 +247,7 @@ fn list(requests: Query<Entity, Added<PendingRemoteList>>, mut commands: Command
 }
 
 fn revoke(
-    requests: Query<(Entity, &PendingRemoteRevoke), Added<PendingRemoteRevoke>>,
+    requests: Populated<(Entity, &PendingRemoteRevoke), Added<PendingRemoteRevoke>>,
     mut commands: Commands,
 ) {
     for (entity, request) in &requests {

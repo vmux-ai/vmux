@@ -254,17 +254,17 @@ impl Current<'_, '_> {
     }
 }
 
-fn sample(mut ticks: MessageReader<vmux_flag::Tick>, mut times: Query<&mut ControlTime>) {
-    let Ok(mut time) = times.single_mut() else {
-        return;
-    };
+fn sample(
+    mut ticks: PopulatedMessageReader<vmux_flag::Tick>,
+    If(mut time): If<Single<&mut ControlTime>>,
+) {
     for tick in ticks.read() {
         time.0 = tick.0;
     }
 }
 
 fn register(
-    mut daemons: Query<(Entity, &mut Protocols, &Wake), With<Daemon>>,
+    mut daemons: Populated<(Entity, &mut Protocols, &Wake), With<Daemon>>,
     sources: Query<&ChildOf, With<ControlSource>>,
     mut commands: Commands,
 ) {
@@ -287,13 +287,11 @@ fn register(
 }
 
 fn bind(
-    providers: Query<(Entity, Option<&CredentialSource>), With<ReleaseProvider>>,
-    sources: Query<Entity, With<ControlSource>>,
+    providers: Populated<(Entity, Option<&CredentialSource>), With<ReleaseProvider>>,
+    If(source): If<Single<Entity, With<ControlSource>>>,
     mut commands: Commands,
 ) {
-    let Ok(source) = sources.single() else {
-        return;
-    };
+    let source = *source;
     for (provider, existing) in &providers {
         if existing.is_none_or(|existing| existing.0 != source) {
             commands.entity(provider).insert(CredentialSource(source));
@@ -301,7 +299,10 @@ fn bind(
     }
 }
 
-fn receive(mut sources: Query<(Entity, &mut Inbox), With<ControlSource>>, mut commands: Commands) {
+fn receive(
+    mut sources: Populated<(Entity, &mut Inbox), With<ControlSource>>,
+    mut commands: Commands,
+) {
     for (source, mut inbox) in &mut sources {
         while let Ok(input) = inbox.hello.try_recv() {
             commands.spawn((
@@ -329,7 +330,7 @@ fn receive(mut sources: Query<(Entity, &mut Inbox), With<ControlSource>>, mut co
 }
 
 fn expire(
-    sources: Query<(Entity, &Installed, &Credential), With<ControlSource>>,
+    sources: Populated<(Entity, &Installed, &Credential), With<ControlSource>>,
     times: Query<&ControlTime>,
     current: Current,
     mut commands: Commands,

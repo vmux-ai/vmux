@@ -291,7 +291,7 @@ fn resolve_wanted(
 
 fn reuse_or_queue_wanted(
     mut open: SurfaceOpenContext,
-    mut resolved: MessageReader<ResolvedSurface>,
+    mut resolved: PopulatedMessageReader<ResolvedSurface>,
     mut pending: MessageWriter<PendingSurfaceBuild>,
 ) {
     let now = Duration::from_secs_f64(open.time.elapsed_secs_f64());
@@ -388,11 +388,8 @@ fn build_wanted(
     mut open: SurfaceOpenContext,
     embedder: PageEmbedderSources,
     appearance: Single<&ResolvedColorScheme>,
-    mut pending: MessageReader<PendingSurfaceBuild>,
+    mut pending: PopulatedMessageReader<PendingSurfaceBuild>,
 ) {
-    if pending.is_empty() {
-        return;
-    }
     let embedder = match embedder.load(open.proxy.as_deref()) {
         Ok(embedder) => embedder,
         Err(reason) => {

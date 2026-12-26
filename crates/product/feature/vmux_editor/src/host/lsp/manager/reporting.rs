@@ -199,7 +199,7 @@ fn binding_removed<C: Component>(trigger: On<Remove<C>>, mut commands: Commands)
 }
 
 fn emit_diagnostics(
-    q: Query<(Entity, &FileView, Option<&DiagSent>), With<PageReady>>,
+    q: Populated<(Entity, &FileView, Option<&DiagSent>), With<PageReady>>,
     lsp_diagnostics: Query<&LspDiagnostics>,
     lint_diagnostics: Query<&LintDiagnostics>,
     browsers: NonSend<Browsers>,
@@ -235,7 +235,7 @@ fn emit_diagnostics(
 }
 
 fn prune_diagnostics(
-    diagnostics: Query<(Entity, &LspDiagnostics)>,
+    diagnostics: Populated<(Entity, &LspDiagnostics)>,
     lookup: vmux_lsp::Lookup,
     mut commands: Commands,
 ) {
@@ -247,7 +247,7 @@ fn prune_diagnostics(
 }
 
 fn drain_diagnostics(
-    views: Query<(Entity, &FileView, EditReadOnly, Option<&LspDiagnostics>)>,
+    views: Populated<(Entity, &FileView, EditReadOnly, Option<&LspDiagnostics>)>,
     bindings: Query<&DocumentBinding>,
     diagnostics: Query<Ref<vmux_lsp::Diagnostics>>,
     synced: Query<&LspSynced>,
@@ -306,7 +306,7 @@ fn drain_lint(
 }
 
 fn lint_on_open(
-    q: Query<(Entity, &FileView, EditReadOnly), Without<LintRan>>,
+    q: Populated<(Entity, &FileView, EditReadOnly), Without<LintRan>>,
     outbox: Single<&LintDiagnosticsSender>,
     registry: Single<&LspRegistry>,
     wake: Option<Res<vmux_ecs::JobWake>>,
@@ -349,18 +349,15 @@ fn lint_on_open(
 }
 
 fn publish_status(
-    q: Query<(Entity, &FileView, Option<&LspStatusSent>), With<PageReady>>,
+    q: Populated<(Entity, &FileView, Option<&LspStatusSent>), With<PageReady>>,
     registry: Single<&LspRegistry>,
-    settings: Query<&EditorSettings>,
+    If(settings): If<Single<&EditorSettings>>,
     manager: LspManager,
     browsers: NonSend<Browsers>,
     mut installs: MessageWriter<crate::lsp::manager_page::PackageInstallRequest>,
     mut commands: Commands,
 ) {
-    let Ok(settings) = settings.single() else {
-        return;
-    };
-    let overrides = LspManager::server_overrides(settings);
+    let overrides = LspManager::server_overrides(*settings);
     let store = store::PackageStore::at(vmux_ecs::profile::ProfilePaths::current().lsp());
     for (entity, fv, sent) in &q {
         let Some(ext) = fv.path.extension().and_then(|e| e.to_str()) else {

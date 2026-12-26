@@ -47,7 +47,7 @@ pub struct CurrentSpaceSet;
 pub struct EffectiveStartupSet;
 
 fn sync_current(
-    spaces: Query<(Entity, Has<Active>, Has<CurrentSpace>), With<Space>>,
+    spaces: Populated<(Entity, Has<Active>, Has<CurrentSpace>), With<Space>>,
     focused_window: crate::window::FocusedWindow,
     hierarchy: crate::window::WindowHierarchy,
     mut commands: Commands,
@@ -81,7 +81,7 @@ fn sync_current(
 }
 
 fn sync_container_visibility(
-    mut spaces: Query<(&mut Node, &mut Visibility, Has<Active>), With<Space>>,
+    mut spaces: Populated<(&mut Node, &mut Visibility, Has<Active>), With<Space>>,
 ) {
     for (mut node, mut vis, active) in &mut spaces {
         let target_display = if active { Display::Flex } else { Display::None };

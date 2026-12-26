@@ -199,7 +199,7 @@ impl HostedPageWriter<'_, '_> {
 }
 
 fn open(
-    tasks: Query<(Entity, &PageOpenTask), PendingPageOpen>,
+    tasks: Populated<(Entity, &PageOpenTask), PendingPageOpen>,
     navigations: Query<&PageNavigation>,
     histories: Query<(), With<HostHistory>>,
     mut writer: HostedPageWriter,
@@ -269,7 +269,7 @@ fn open(
     }
 }
 
-fn retire_surfaces(retired: Query<Entity, With<RetiredSurface>>, mut commands: Commands) {
+fn retire_surfaces(retired: Populated<Entity, With<RetiredSurface>>, mut commands: Commands) {
     for entity in &retired {
         if let Ok(mut entity) = commands.get_entity(entity) {
             entity.try_despawn();
@@ -278,7 +278,7 @@ fn retire_surfaces(retired: Query<Entity, With<RetiredSurface>>, mut commands: C
 }
 
 fn open_traversed_history(
-    mut traversed: MessageReader<HostHistoryTraversed>,
+    mut traversed: PopulatedMessageReader<HostHistoryTraversed>,
     stacks: Query<(), With<Stack>>,
     mut requests: MessageWriter<PageOpenRequest>,
 ) {
@@ -295,7 +295,7 @@ fn open_traversed_history(
 }
 
 fn record_history(
-    stacks: Query<(Entity, &PageMetadata, &HostHistory), (With<Stack>, Changed<PageMetadata>)>,
+    stacks: Populated<(Entity, &PageMetadata, &HostHistory), (With<Stack>, Changed<PageMetadata>)>,
     surfaces: StackSurface,
     mut observations: MessageWriter<HostHistoryObserve>,
 ) {

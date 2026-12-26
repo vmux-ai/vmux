@@ -111,7 +111,7 @@ fn dispatch_invocation(
 }
 
 fn dispatch_open_target(
-    mut requests: MessageReader<OpenPageTarget>,
+    mut requests: PopulatedMessageReader<OpenPageTarget>,
     mut command_invocations: MessageWriter<CommandInvocation>,
 ) {
     for request in requests.read() {

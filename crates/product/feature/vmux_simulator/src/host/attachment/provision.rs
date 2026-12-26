@@ -17,14 +17,7 @@ impl Plugin for AttachmentProvisionPlugin {
     fn build(&self, app: &mut App) {
         app.add_systems(
             Update,
-            (
-                probe,
-                materialize
-                    .run_if(any_with_component::<Booted>.or_else(any_with_component::<Available>)),
-                select.run_if(any_with_component::<Selecting>),
-                boot.run_if(any_with_component::<Boot>),
-                wait_boot.run_if(any_with_component::<BootReady>),
-            )
+            (probe, materialize, select, boot, wait_boot)
                 .chain()
                 .in_set(ProvisionSet),
         );
@@ -32,7 +25,7 @@ impl Plugin for AttachmentProvisionPlugin {
 }
 
 fn probe(
-    mut requests: Query<
+    mut requests: Populated<
         (
             Entity,
             &Phase,
@@ -43,12 +36,9 @@ fn probe(
         Attaching,
     >,
     wake: Option<Res<JobWake>>,
-    paths: Query<&NativePaths>,
+    If(paths): If<Single<&NativePaths>>,
     mut commands: Commands,
 ) {
-    let Ok(paths) = paths.single() else {
-        return;
-    };
     for (entity, phase, state, mut candidates, result) in &mut requests {
         if *phase != Phase::Locating
             || !matches!(state, OperationState::Pending | OperationState::Running)
@@ -102,7 +92,7 @@ fn probe(
 }
 
 fn materialize(
-    requests: Query<
+    requests: Populated<
         (
             Entity,
             &Phase,
@@ -111,7 +101,7 @@ fn materialize(
             Option<&Booted>,
             Option<&Available>,
         ),
-        Attaching,
+        (Attaching, Or<(With<Booted>, With<Available>)>),
     >,
     mut commands: Commands,
 ) {
@@ -196,7 +186,7 @@ fn materialize(
 }
 
 fn select(
-    requests: Query<
+    requests: Populated<
         (Entity, &Phase, &OperationState, &AttachedRoute),
         (
             With<Attempt>,
@@ -206,13 +196,10 @@ fn select(
         ),
     >,
     candidates: Query<(Entity, &AttemptDevice, &Reported, &Order, &ChildOf)>,
-    paths: Query<&NativePaths>,
+    If(paths): If<Single<&NativePaths>>,
     wake: Option<Res<JobWake>>,
     mut commands: Commands,
 ) {
-    let Ok(paths) = paths.single() else {
-        return;
-    };
     for (entity, phase, state, route) in &requests {
         if !matches!(phase, Phase::Booted | Phase::Available)
             || !matches!(state, OperationState::Pending | OperationState::Running)
@@ -297,14 +284,11 @@ fn select(
 }
 
 fn boot(
-    requests: Query<(Entity, &Phase, &OperationState, &AttemptDevice, &Boot), Attaching>,
-    paths: Query<&NativePaths>,
+    requests: Populated<(Entity, &Phase, &OperationState, &AttemptDevice, &Boot), Attaching>,
+    If(paths): If<Single<&NativePaths>>,
     wake: Option<Res<JobWake>>,
     mut commands: Commands,
 ) {
-    let Ok(paths) = paths.single() else {
-        return;
-    };
     for (entity, phase, state, device, result) in &requests {
         if *phase != Phase::Booting
             || !matches!(state, OperationState::Pending | OperationState::Running)
@@ -331,7 +315,7 @@ fn boot(
 }
 
 fn wait_boot(
-    requests: Query<
+    requests: Populated<
         (
             Entity,
             &Phase,

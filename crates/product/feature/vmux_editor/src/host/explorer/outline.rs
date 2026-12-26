@@ -119,7 +119,7 @@ type DirtyOutline = (
 );
 
 fn emit_markdown(
-    query: Query<(Entity, EditReadOnly, &FileView), DirtyOutline>,
+    query: Populated<(Entity, EditReadOnly, &FileView), DirtyOutline>,
     browsers: Option<NonSend<bevy_cef::prelude::Browsers>>,
     mut commands: Commands,
 ) {
@@ -146,13 +146,10 @@ fn emit_markdown(
 }
 
 fn clear_on_file_change(
-    query: Query<Entity, (With<FileView>, Changed<FileView>)>,
-    browsers: Option<NonSend<bevy_cef::prelude::Browsers>>,
+    query: Populated<Entity, (With<FileView>, Changed<FileView>)>,
+    If(browsers): If<NonSend<bevy_cef::prelude::Browsers>>,
     mut commands: Commands,
 ) {
-    let Some(browsers) = browsers.as_deref() else {
-        return;
-    };
     for entity in &query {
         if browsers.can_emit_to(&entity) {
             commands.trigger(vmux_ecs::FileUiStateWrite::from_event(

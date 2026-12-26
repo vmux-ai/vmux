@@ -5,11 +5,11 @@ use bevy_ecs::component::Component;
 use bevy_ecs::entity::Entity;
 use bevy_ecs::event::EntityEvent;
 use bevy_ecs::hierarchy::ChildOf;
-use bevy_ecs::message::{MessageReader, MessageWriter};
+use bevy_ecs::message::{MessageWriter, PopulatedMessageReader};
 use bevy_ecs::observer::On;
 use bevy_ecs::query::With;
 use bevy_ecs::schedule::IntoScheduleConfigs;
-use bevy_ecs::system::{Commands, Query, Res};
+use bevy_ecs::system::{Commands, If, Populated, Query, Res, Single};
 use vmux_api::session::{ClientOpId, SessionId};
 use vmux_ecs::time::{Clock, Deadline, DeadlinePlugin};
 use vmux_ecs::{OperationBundle, OperationError, OperationRetained, OperationState};
@@ -86,17 +86,11 @@ fn finish_start_chat(trigger: On<FinishStartChat>, mut commands: Commands) {
 }
 
 fn admit_start_chat(
-    mut requests: MessageReader<StartChatRequest>,
-    mut roots: Query<&mut ClientOperationSequence, With<MobileRoot>>,
-    sources: Query<ActiveConnectionSource, With<ConnectionSource>>,
+    mut requests: PopulatedMessageReader<StartChatRequest>,
+    If(mut sequence): If<Single<&mut ClientOperationSequence, With<MobileRoot>>>,
+    If(source): If<Single<ActiveConnectionSource, With<ConnectionSource>>>,
     mut commands: Commands,
 ) {
-    let Ok(mut sequence) = roots.single_mut() else {
-        return;
-    };
-    let Ok(source) = sources.single() else {
-        return;
-    };
     let Some(handle) = source.handle.0.clone() else {
         return;
     };
@@ -130,7 +124,7 @@ fn admit_start_chat(
 }
 
 fn adopt_create_chat(
-    mut ops: Query<(Entity, &mut StartChatOperation, &CreateChatReceipt)>,
+    mut ops: Populated<(Entity, &mut StartChatOperation, &CreateChatReceipt)>,
     mut sources: Query<(&SourceEpoch, &mut ConnectionNotice), With<ConnectionSource>>,
     catalog: Query<(&ChildOf, &SessionId), With<RemoteSessionItem>>,
     mut openings: MessageWriter<OpenSession>,
@@ -196,7 +190,7 @@ fn adopt_create_chat(
 }
 
 fn poll_created(
-    mut ops: Query<(
+    mut ops: Populated<(
         Entity,
         &mut StartChatOperation,
         Option<&Deadline<StartChatPoll>>,
@@ -252,7 +246,7 @@ fn poll_created(
 }
 
 fn adopt_start_chat_poll(
-    mut ops: Query<(Entity, &mut StartChatOperation, &ReadSessionsReceipt)>,
+    mut ops: Populated<(Entity, &mut StartChatOperation, &ReadSessionsReceipt)>,
     mut sources: Query<(&SourceEpoch, &mut ConnectionNotice), With<ConnectionSource>>,
     clock: Res<Clock>,
     mut reconcile: MessageWriter<ReconcileSessions>,

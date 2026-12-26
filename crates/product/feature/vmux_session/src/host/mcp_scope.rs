@@ -66,7 +66,7 @@ fn sync_ready(
 }
 
 fn project(
-    sessions: Query<(Entity, &SessionMcpScope), (With<Session>, Changed<SessionMcpScope>)>,
+    sessions: Populated<(Entity, &SessionMcpScope), (With<Session>, Changed<SessionMcpScope>)>,
     stacks: Query<(&EntityTarget<Session>, &Children)>,
     views: Query<(), With<SessionView>>,
     mut commands: Commands,

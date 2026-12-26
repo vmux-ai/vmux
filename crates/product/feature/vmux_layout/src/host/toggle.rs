@@ -168,14 +168,11 @@ impl LayoutTransition {
 }
 
 fn sync_window_padding(
-    settings: Query<&LayoutSettings>,
+    If(settings): If<Single<&LayoutSettings>>,
     hidden_windows: Query<(), With<LayoutHidden>>,
     transitions: Query<(), With<LayoutTransition>>,
-    mut window_q: Query<(&HostWindow, &mut Node), With<VmuxWindow>>,
+    mut window_q: Populated<(&HostWindow, &mut Node), With<VmuxWindow>>,
 ) {
-    let Ok(settings) = settings.single() else {
-        return;
-    };
     for (host, mut node) in &mut window_q {
         if transitions.contains(host.0) {
             continue;
@@ -320,16 +317,13 @@ fn update_visibility(
 }
 
 fn start_visibility_transition(
-    mut requests: MessageReader<StartVisibilityTransition>,
+    mut requests: PopulatedMessageReader<StartVisibilityTransition>,
     existing: Query<&LayoutTransition>,
-    settings: Query<&LayoutSettings>,
+    If(settings): If<Single<&LayoutSettings>>,
     time: Res<Time>,
     bars: WindowBars,
     mut commands: Commands,
 ) {
-    let Ok(settings) = settings.single() else {
-        return;
-    };
     for request in requests.read() {
         let header_fallback = if request.hide {
             CEF_RESERVED_HEIGHT_PX
@@ -350,7 +344,7 @@ fn start_visibility_transition(
             side_sheet_start,
             insets,
             previous,
-            settings,
+            &settings,
         );
         let open_header = transition.header_end > 0.0;
         commands.entity(request.window).insert(transition);
@@ -366,7 +360,7 @@ fn start_visibility_transition(
 fn animate(
     time: Res<Time>,
     clock: Res<Clock>,
-    mut transitions: Query<(Entity, &mut LayoutTransition), With<Window>>,
+    mut transitions: Populated<(Entity, &mut LayoutTransition), With<Window>>,
     mut layout: ParamSet<(
         Query<(Entity, &mut Node), With<Header>>,
         Query<(Entity, &SideSheetPosition, &mut Node), With<SideSheet>>,

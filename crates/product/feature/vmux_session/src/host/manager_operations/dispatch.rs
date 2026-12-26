@@ -72,7 +72,7 @@ impl Accepted<'_, '_> {
 }
 
 fn stage(
-    operations: Query<
+    operations: Populated<
         (
             Entity,
             &StageOperation,
@@ -170,7 +170,7 @@ fn stage(
 }
 
 fn archive(
-    operations: Query<
+    operations: Populated<
         (
             Entity,
             &ArchiveOperation,
@@ -260,7 +260,7 @@ fn archive(
 }
 
 fn cleanup(
-    operations: Query<
+    operations: Populated<
         (
             Entity,
             Option<&OperationTarget>,
@@ -317,7 +317,7 @@ fn cleanup(
 }
 
 fn restore(
-    operations: Query<
+    operations: Populated<
         (
             Entity,
             &EntityTarget<crate::ProviderSessionTombstone>,

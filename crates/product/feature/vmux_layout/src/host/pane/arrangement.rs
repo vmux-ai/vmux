@@ -27,7 +27,7 @@ impl Plugin for ArrangementPlugin {
 }
 
 fn arrange_from_commands(
-    mut reader: MessageReader<ArrangeRequest>,
+    mut reader: PopulatedMessageReader<ArrangeRequest>,
     active_tab: ActiveTabParam,
     focus: LayoutFocus,
     mut tree: PaneTree,

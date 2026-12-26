@@ -1,6 +1,3 @@
-use bevy::prelude::{
-    App, Changed, Commands, MessageReader, MessageWriter, NonSend, Plugin, Query, Res, Time, With,
-};
 use bevy::{ecs::relationship::Relationship, prelude::*};
 use bevy_cef::prelude::*;
 use vmux_ecs::page::PageManifest;
@@ -36,7 +33,7 @@ impl Plugin for PageLifePlugin {
 }
 
 fn finish_windowed_handoffs(
-    mut completed: MessageReader<WebviewLoadCompleted>,
+    mut completed: PopulatedMessageReader<WebviewLoadCompleted>,
     handoffs: Query<(), With<vmux_layout::hosted_page::SurfaceHandoff>>,
     hosted: Query<(), With<vmux_ecs::page::HostsPage>>,
     mut commands: Commands,
@@ -61,7 +58,7 @@ fn receive(
 }
 
 fn drain_loading_state(
-    mut events: MessageReader<bevy_cef::core::prelude::WebviewLoadingStateEvent>,
+    mut events: PopulatedMessageReader<bevy_cef::core::prelude::WebviewLoadingStateEvent>,
     browsers: Option<NonSend<Browsers>>,
     time: Res<Time>,
     mut handoffs: Query<&mut vmux_layout::hosted_page::SurfaceHandoff>,
@@ -184,7 +181,7 @@ impl<'a> PopupNavigation<'a> {
 }
 
 fn apply_fallback_page_icons(
-    mut metas: Query<&mut PageMetadata, Changed<PageMetadata>>,
+    mut metas: Populated<&mut PageMetadata, Changed<PageMetadata>>,
     manifests: Query<&PageManifest>,
 ) {
     for mut meta in &mut metas {

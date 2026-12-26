@@ -28,25 +28,15 @@ impl bevy_app::Plugin for ConflictsPlugin {
             BlockingTaskPlugin::<ReplaceOutcome>::default(),
             WakeOnAddPlugin::<Replace>::default(),
         ))
-        .add_systems(
-            Update,
-            submit_replace
-                .in_set(JobSet::Submit)
-                .run_if(any_with_component::<Replace>),
-        )
+        .add_systems(Update, submit_replace.in_set(JobSet::Submit))
         .add_systems(
             Update,
             (
-                resolve_local.run_if(on_message::<KeepLocalRequest>),
-                resolve_remote.run_if(on_message::<UseRemoteRequest>),
-                import_remote.run_if(on_message::<ImportRequest>),
-                receive_resolution.run_if(
-                    any_with_component::<ReplaceOutcome>
-                        .or_else(any_with_component::<BlockingTaskFailed<ReplaceOutcome>>),
-                ),
-                finish_adoption
-                    .run_if(on_message::<MutationCompleted>)
-                    .run_if(any_with_component::<Adopting>),
+                resolve_local,
+                resolve_remote,
+                import_remote,
+                receive_resolution,
+                finish_adoption,
             )
                 .chain()
                 .in_set(SyncPhase::Conflicts),
@@ -69,7 +59,7 @@ struct Replace {
 struct ReplaceOutcome(Option<Result<(), String>>);
 
 fn submit_replace(
-    pending: Query<
+    pending: Populated<
         (Entity, &Replace, Option<&ChildOf>, &OperationState),
         (
             With<Operation>,
@@ -164,7 +154,7 @@ fn submit_replace(
 }
 
 fn resolve_local(
-    mut requests: MessageReader<KeepLocalRequest>,
+    mut requests: PopulatedMessageReader<KeepLocalRequest>,
     context: Context,
     roots: Query<&Location, With<Root>>,
     conflicts: Query<
@@ -255,7 +245,7 @@ fn resolve_local(
 }
 
 fn resolve_remote(
-    mut requests: MessageReader<UseRemoteRequest>,
+    mut requests: PopulatedMessageReader<UseRemoteRequest>,
     context: Context,
     conflicts: Query<
         '_,
@@ -345,7 +335,7 @@ fn resolve_remote(
 }
 
 fn import_remote(
-    mut requests: MessageReader<ImportRequest>,
+    mut requests: PopulatedMessageReader<ImportRequest>,
     context: Context,
     remote: Query<
         '_,
@@ -400,7 +390,7 @@ fn import_remote(
 }
 
 fn receive_resolution(
-    mut replaced: Query<
+    mut replaced: Populated<
         (
             Entity,
             Option<&mut ReplaceOutcome>,
@@ -444,8 +434,8 @@ fn receive_resolution(
 }
 
 fn finish_adoption(
-    mut completions: MessageReader<MutationCompleted>,
-    pending: Query<(Entity, &ChildOf, &Adopting)>,
+    mut completions: PopulatedMessageReader<MutationCompleted>,
+    pending: Populated<(Entity, &ChildOf, &Adopting)>,
     mut commands: Commands,
 ) {
     for completion in completions.read() {

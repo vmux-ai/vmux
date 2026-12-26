@@ -26,23 +26,8 @@ impl Plugin for SimulatorMediaLogsPlugin {
             .add_observer(on_logs_filter)
             .add_observer(on_logs_refresh)
             .add_observer(on_logs_clear)
-            .add_systems(
-                Update,
-                (
-                    sync_logs_query.run_if(any_with_component::<vmux_ecs::PageMetadata>),
-                    fetch_initial_logs
-                        .run_if(any_with_component::<SimulatorConsoleLogsState>)
-                        .run_if(any_with_component::<SimulatorDevice>),
-                )
-                    .chain(),
-            )
-            .add_systems(
-                Update,
-                apply_logs_ui_tasks.in_set(JobSet::Apply).run_if(
-                    any_with_component::<BoundedCommandOutcome>
-                        .or_else(any_with_component::<BlockingTaskFailed<BoundedCommandOutcome>>),
-                ),
-            );
+            .add_systems(Update, (sync_logs_query, fetch_initial_logs).chain())
+            .add_systems(Update, apply_logs_ui_tasks.in_set(JobSet::Apply));
     }
 }
 
@@ -65,7 +50,7 @@ struct PendingLogsUi {
 struct InitialLogsFetched;
 
 fn sync_logs_query(
-    pages: Query<(Entity, &vmux_ecs::PageMetadata), Without<SimulatorConsoleLogsState>>,
+    pages: Populated<(Entity, &vmux_ecs::PageMetadata), Without<SimulatorConsoleLogsState>>,
     mut commands: Commands,
 ) {
     for (entity, metadata) in &pages {
@@ -89,8 +74,8 @@ fn sync_logs_query(
 }
 
 fn fetch_initial_logs(
-    pages: Query<(Entity, &SimulatorConsoleLogsState), Without<InitialLogsFetched>>,
-    devices: Query<(), With<SimulatorDevice>>,
+    pages: Populated<(Entity, &SimulatorConsoleLogsState), Without<InitialLogsFetched>>,
+    devices: Populated<(), With<SimulatorDevice>>,
     pending: Query<&PendingLogsUi>,
     mut commands: Commands,
 ) {
@@ -231,7 +216,7 @@ fn on_logs_clear(
 }
 
 fn apply_logs_ui_tasks(
-    tasks: Query<
+    tasks: Populated<
         (
             Entity,
             &PendingLogsUi,
