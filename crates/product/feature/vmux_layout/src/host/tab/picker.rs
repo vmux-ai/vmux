@@ -178,10 +178,38 @@ fn open_rename(
     ));
 }
 
+struct SpawnPickerJump {
+    target: Entity,
+    picker: Option<CommandBarPicker>,
+    rank: i32,
+    row: CommandBarResultItem,
+    preferred: bool,
+    jump: TreeJumpContribution,
+}
+
+impl Command for SpawnPickerJump {
+    type Out = ();
+
+    fn apply(self, world: &mut World) {
+        world.spawn((
+            Name::new(format!("Picker row: {}", self.row.key)),
+            CommandBarContribution {
+                row: self.row,
+                rank: self.rank,
+                close: false,
+                picker: self.picker,
+                preferred: self.preferred,
+                pre_filtered: true,
+                ..Default::default()
+            },
+            self.jump,
+            ChildOf(self.target),
+        ));
+    }
+}
+
 #[derive(SystemParam)]
-struct TreePickerSources<'w, 's> {
-    spaces: Query<'w, 's, (Entity, &'static SpaceId, Has<Active>), With<Space>>,
-    tabs: Query<'w, 's, (Entity, &'static Tab, &'static ChildOf, Has<Active>), Without<Retiring>>,
+struct PaneSummaryQuery<'w, 's> {
     focus: LayoutFocus<'w, 's>,
     pane_stacks: PaneStacks<'w, 's>,
     surfaces: StackSurface<'w, 's>,
@@ -197,10 +225,9 @@ struct TreePickerSources<'w, 's> {
         ),
         With<Browser>,
     >,
-    active_panes: Query<'w, 's, Has<Active>, LeafPane>,
 }
 
-impl TreePickerSources<'_, '_> {
+impl PaneSummaryQuery<'_, '_> {
     fn pane_summary(&self, pane: Entity) -> (String, String, String) {
         let Some(stack) = self
             .focus
@@ -239,72 +266,57 @@ impl TreePickerSources<'_, '_> {
 }
 
 #[derive(SystemParam)]
-struct TabPaneContributor<'w, 's> {
-    sources: TreePickerSources<'w, 's>,
-    commands: Commands<'w, 's>,
+struct TreePickerRows<'w, 's> {
+    spaces: Query<'w, 's, (Entity, &'static SpaceId, Has<Active>), With<Space>>,
+    tabs: Query<'w, 's, (Entity, &'static Tab, &'static ChildOf, Has<Active>), Without<Retiring>>,
+    active_panes: Query<'w, 's, Has<Active>, LeafPane>,
 }
 
-impl TabPaneContributor<'_, '_> {
-    fn spawn_jump(
-        &mut self,
-        target: Entity,
-        picker: &Option<CommandBarPicker>,
-        rank: i32,
-        row: CommandBarResultItem,
-        preferred: bool,
-        jump: TreeJumpContribution,
-    ) {
-        self.commands.spawn((
-            Name::new(format!("Picker row: {}", row.key)),
-            CommandBarContribution {
-                row,
-                rank,
-                close: false,
-                picker: picker.clone(),
-                preferred,
-                pre_filtered: true,
-                ..Default::default()
-            },
-            jump,
-            ChildOf(target),
-        ));
-    }
-
+impl TreePickerRows<'_, '_> {
     fn contribute_tab(
-        &mut self,
-        target: Entity,
-        picker: &Option<CommandBarPicker>,
+        &self,
+        summaries: &PaneSummaryQuery,
+        commands: &mut Commands,
+        request: &CommandBarQueryChanged,
         space: (Entity, &str, bool),
         tab: (Entity, &str, &str, bool),
-        is_tree: bool,
         needle: &str,
         rank: &mut i32,
     ) {
+        let is_tree = request
+            .picker
+            .as_ref()
+            .is_some_and(|p| p.is(CHOOSE_TREE_PICKER));
         let (space_entity, space_name, space_active) = space;
         let (tab_entity, tab_label, tab_dir, tab_active) = tab;
-        let leaves = self.sources.focus.leaves(tab_entity);
+        let leaves = summaries.focus.leaves(tab_entity);
         if is_tree
             && (needle.is_empty()
                 || tab_label.to_ascii_lowercase().contains(needle)
                 || space_name.to_ascii_lowercase().contains(needle))
         {
-            let row = CommandBarResultItem {
-                key: format!("tree:tab:{}", tab_entity.to_bits()),
-                title: format!("  {tab_label}"),
-                subtitle: format!("{space_name} · {} panes", leaves.len()),
-                active: space_active && tab_active,
-                ..Default::default()
-            };
-            let jump = TreeJumpContribution {
-                space: Some(space_entity),
-                tab: Some(tab_entity),
-                pane: None,
-            };
-            self.spawn_jump(target, picker, *rank, row, false, jump);
+            commands.queue(SpawnPickerJump {
+                target: request.target,
+                picker: request.picker.clone(),
+                rank: *rank,
+                row: CommandBarResultItem {
+                    key: format!("tree:tab:{}", tab_entity.to_bits()),
+                    title: format!("  {tab_label}"),
+                    subtitle: format!("{space_name} · {} panes", leaves.len()),
+                    active: space_active && tab_active,
+                    ..Default::default()
+                },
+                preferred: false,
+                jump: TreeJumpContribution {
+                    space: Some(space_entity),
+                    tab: Some(tab_entity),
+                    pane: None,
+                },
+            });
             *rank += 1;
         }
         for leaf in leaves {
-            let (pane_title, pane_url, pane_cwd) = self.sources.pane_summary(leaf);
+            let (pane_title, pane_url, pane_cwd) = summaries.pane_summary(leaf);
             let haystack =
                 format!("{space_name} {tab_label} {pane_title} {pane_url} {pane_cwd} {tab_dir}")
                     .to_ascii_lowercase();
@@ -316,29 +328,34 @@ impl TabPaneContributor<'_, '_> {
             } else {
                 pane_cwd
             };
-            let row = CommandBarResultItem {
-                key: format!("tree:pane:{}", leaf.to_bits()),
-                title: if is_tree {
-                    format!("    {pane_title}")
-                } else {
-                    pane_title
+            commands.queue(SpawnPickerJump {
+                target: request.target,
+                picker: request.picker.clone(),
+                rank: *rank,
+                row: CommandBarResultItem {
+                    key: format!("tree:pane:{}", leaf.to_bits()),
+                    title: if is_tree {
+                        format!("    {pane_title}")
+                    } else {
+                        pane_title
+                    },
+                    subtitle: if detail.is_empty() {
+                        format!("{space_name} › {tab_label}")
+                    } else {
+                        format!("{space_name} › {tab_label} · {detail}")
+                    },
+                    active: space_active
+                        && tab_active
+                        && self.active_panes.get(leaf).unwrap_or(false),
+                    ..Default::default()
                 },
-                subtitle: if detail.is_empty() {
-                    format!("{space_name} › {tab_label}")
-                } else {
-                    format!("{space_name} › {tab_label} · {detail}")
+                preferred: !is_tree && *rank == 0,
+                jump: TreeJumpContribution {
+                    space: Some(space_entity),
+                    tab: Some(tab_entity),
+                    pane: Some(leaf),
                 },
-                active: space_active
-                    && tab_active
-                    && self.sources.active_panes.get(leaf).unwrap_or(false),
-                ..Default::default()
-            };
-            let jump = TreeJumpContribution {
-                space: Some(space_entity),
-                tab: Some(tab_entity),
-                pane: Some(leaf),
-            };
-            self.spawn_jump(target, picker, *rank, row, !is_tree && *rank == 0, jump);
+            });
             *rank += 1;
         }
     }
@@ -391,12 +408,14 @@ fn contribute_rename(
 fn contribute(
     trigger: On<CommandBarQueryChanged>,
     existing: Query<(Entity, &ChildOf), With<TreeJumpContribution>>,
-    mut contributor: TabPaneContributor,
+    rows: TreePickerRows,
+    summaries: PaneSummaryQuery,
+    mut commands: Commands,
 ) {
     let request = trigger.event();
     for (entity, parent) in &existing {
         if parent.parent() == request.target {
-            contributor.commands.entity(entity).despawn();
+            commands.entity(entity).despawn();
         }
     }
     let Some(picker) = request.picker.as_ref() else {
@@ -408,16 +427,14 @@ fn contribute(
     }
     let needle = request.query.trim().to_ascii_lowercase();
     let mut rank = 0i32;
-    let mut spaces: Vec<(Entity, String, bool)> = contributor
-        .sources
+    let mut spaces: Vec<(Entity, String, bool)> = rows
         .spaces
         .iter()
         .map(|(e, id, active)| (e, id.0.clone(), active))
         .collect();
     spaces.sort_by(|a, b| a.1.cmp(&b.1));
     for (space_entity, space_name, space_active) in spaces {
-        let mut space_tabs: Vec<(Entity, String, String, bool)> = contributor
-            .sources
+        let mut space_tabs: Vec<(Entity, String, String, bool)> = rows
             .tabs
             .iter()
             .filter(|(_, _, parent, _)| parent.parent() == space_entity)
@@ -437,35 +454,33 @@ fn contribute(
             .collect();
         space_tabs.sort_by_key(|(e, _, _, _)| e.to_bits());
         if is_tree && (needle.is_empty() || space_name.to_ascii_lowercase().contains(&needle)) {
-            let row = CommandBarResultItem {
-                key: format!("tree:space:{}", space_entity.to_bits()),
-                title: space_name.clone(),
-                subtitle: format!("{} tabs", space_tabs.len()),
-                active: space_active,
-                ..Default::default()
-            };
-            let jump = TreeJumpContribution {
-                space: Some(space_entity),
-                tab: None,
-                pane: None,
-            };
-            contributor.spawn_jump(
-                request.target,
-                &request.picker,
+            commands.queue(SpawnPickerJump {
+                target: request.target,
+                picker: request.picker.clone(),
                 rank,
-                row,
-                space_active && needle.is_empty(),
-                jump,
-            );
+                row: CommandBarResultItem {
+                    key: format!("tree:space:{}", space_entity.to_bits()),
+                    title: space_name.clone(),
+                    subtitle: format!("{} tabs", space_tabs.len()),
+                    active: space_active,
+                    ..Default::default()
+                },
+                preferred: space_active && needle.is_empty(),
+                jump: TreeJumpContribution {
+                    space: Some(space_entity),
+                    tab: None,
+                    pane: None,
+                },
+            });
             rank += 1;
         }
         for (tab_entity, tab_label, tab_dir, tab_active) in space_tabs {
-            contributor.contribute_tab(
-                request.target,
-                &request.picker,
+            rows.contribute_tab(
+                &summaries,
+                &mut commands,
+                request,
                 (space_entity, &space_name, space_active),
                 (tab_entity, &tab_label, &tab_dir, tab_active),
-                is_tree,
                 &needle,
                 &mut rank,
             );

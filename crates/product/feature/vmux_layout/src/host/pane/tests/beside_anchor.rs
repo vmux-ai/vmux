@@ -258,10 +258,12 @@ struct SplitAnchorOut(Option<Entity>);
 
 fn split_anchor_test_sys(
     input: Res<SplitAnchorInput>,
-    ctx: crate::placement::PlacementQuery,
+    topology: crate::placement::PlacementTopology,
+    stacks: crate::placement::PlacementStacks,
+    policy: crate::placement::PlacementPolicy,
     mut out: ResMut<SplitAnchorOut>,
 ) {
-    out.0 = Some(ctx.primary(input.anchor));
+    out.0 = Some(policy.primary(input.anchor, &topology, &stacks));
 }
 
 #[derive(Resource)]

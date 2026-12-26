@@ -6,13 +6,13 @@ use bevy::window::Window;
 use bevy_cef::prelude::HostWindow;
 use vmux_ecs::page::{PageManifest, PagePlacement, PageSplitAxis};
 use vmux_ecs::{EntityTarget, PageMetadata, PageOpenTask};
-use vmux_flex::ComputedNode;
 
-use crate::pane::{Pane, PaneSize, PaneSplit, PaneSplitDirection, SpawnSeq};
+use crate::pane::{Pane, PaneSplit, PaneSplitDirection, SpawnSeq};
 use crate::space::Space;
 use crate::stack::Stack;
 use crate::tab::Tab;
 
+use super::fit::SplitFit;
 use super::{CreatedStack, OpenIntent, Routed, Unplaced};
 
 #[derive(Component, Clone, Copy, PartialEq, Eq)]
@@ -23,7 +23,7 @@ pub(super) struct Scope {
 }
 
 #[derive(SystemParam)]
-pub(crate) struct PlacementQuery<'w, 's> {
+pub(crate) struct PlacementTopology<'w, 's> {
     panes: Query<'w, 's, (), With<Pane>>,
     splits: Query<'w, 's, &'static PaneSplit>,
     children: Query<'w, 's, &'static Children>,
@@ -32,28 +32,9 @@ pub(crate) struct PlacementQuery<'w, 's> {
     spaces: Query<'w, 's, (), With<Space>>,
     hosts: Query<'w, 's, &'static HostWindow>,
     windows: Query<'w, 's, (), With<Window>>,
-    stacks: Query<'w, 's, (), With<Stack>>,
-    unplaced: Query<'w, 's, (), With<Unplaced>>,
-    metadata: Query<'w, 's, &'static PageMetadata, With<Stack>>,
-    tasks: Query<'w, 's, &'static PageOpenTask>,
-    navigations: Query<'w, 's, &'static vmux_ecs::PageNavigation>,
-    routed: Query<
-        'w,
-        's,
-        (
-            &'static EntityTarget<Stack>,
-            &'static OpenIntent,
-            Has<CreatedStack>,
-        ),
-        With<Routed>,
-    >,
-    sequences: Query<'w, 's, &'static SpawnSeq>,
-    nodes: Query<'w, 's, &'static ComputedNode>,
-    weights: Query<'w, 's, &'static PaneSize>,
-    manifests: Query<'w, 's, &'static PageManifest>,
 }
 
-impl PlacementQuery<'_, '_> {
+impl PlacementTopology<'_, '_> {
     pub(super) fn scope(&self, pane: Entity) -> Option<Scope> {
         if !self.panes.contains(pane) {
             return None;
@@ -93,16 +74,6 @@ impl PlacementQuery<'_, '_> {
                 .is_none_or(|window| self.windows.contains(window))
     }
 
-    pub(super) fn stack_exists(&self, stack: Entity) -> bool {
-        self.stacks.contains(stack)
-    }
-
-    pub(super) fn unadmitted(&self, stack: Entity) -> bool {
-        self.stacks.contains(stack)
-            && self.unplaced.contains(stack)
-            && !self.parents.contains(stack)
-    }
-
     pub(super) fn parent(&self, entity: Entity) -> Option<Entity> {
         self.parents.get(entity).ok().map(ChildOf::parent)
     }
@@ -111,52 +82,8 @@ impl PlacementQuery<'_, '_> {
         self.splits.contains(pane)
     }
 
-    pub(super) fn placement(&self, url: &str) -> PagePlacement {
-        PagePlacement::from((self.manifests.iter(), url))
-    }
-
-    pub(super) fn navigation(&self, stack: Entity) -> Option<vmux_ecs::PageOpenId> {
-        self.navigations
-            .get(stack)
-            .ok()
-            .map(|nav| vmux_ecs::PageNavigationOps(*nav).id())
-    }
-
-    pub(super) fn stack_url(&self, stack: Entity) -> Option<&str> {
-        for (target, intent, _) in &self.routed {
-            if vmux_ecs::EntityTargetOps(*target).entity() == stack {
-                return Some(&intent.url);
-            }
-        }
-        for task in &self.tasks {
-            if task.stack == stack {
-                return Some(&task.url);
-            }
-        }
-        self.metadata.get(stack).ok().map(|page| page.url.as_str())
-    }
-
-    pub(super) fn fresh(&self, stack: Entity) -> bool {
-        self.routed
-            .iter()
-            .any(|(t, _, c)| c && vmux_ecs::EntityTargetOps(*t).entity() == stack)
-    }
-
-    pub(super) fn stacks(&self, pane: Entity) -> Vec<Entity> {
-        self.children
-            .get(pane)
-            .into_iter()
-            .flatten()
-            .copied()
-            .filter(|c| self.stacks.contains(*c) && !self.unplaced.contains(*c))
-            .collect()
-    }
-
     pub(super) fn leaves(&self, anchor: Entity) -> Vec<Entity> {
-        let root = self
-            .scope(anchor)
-            .and_then(|scope| scope.tab)
-            .unwrap_or(anchor);
+        let root = self.tab(anchor).unwrap_or(anchor);
         let mut leaves = Vec::new();
         let mut pending = vec![root];
         let mut visited = BTreeSet::new();
@@ -172,154 +99,6 @@ impl PlacementQuery<'_, '_> {
             }
         }
         leaves
-    }
-
-    fn groups(&self, pane: Entity) -> BTreeSet<&'static str> {
-        self.stacks(pane)
-            .into_iter()
-            .filter_map(|stack| self.stack_url(stack))
-            .map(|url| PagePlacement::from((self.manifests.iter(), url)).group)
-            .collect()
-    }
-
-    pub(super) fn reuse(&self, anchor: Entity, url: &str, include_pending: bool) -> Option<Entity> {
-        let scope = self.scope(anchor)?;
-        let root = scope.space.or(scope.tab)?;
-        let mut pending = vec![root];
-        let mut visited = BTreeSet::new();
-        while let Some(entity) = pending.pop() {
-            if !visited.insert(entity) {
-                continue;
-            }
-            if self.stacks.contains(entity)
-                && !self.unplaced.contains(entity)
-                && (include_pending || !self.fresh(entity))
-                && self.stack_url(entity).is_some_and(|current| {
-                    PagePlacement::reuses_urls(self.manifests.iter(), url, current)
-                })
-            {
-                return Some(entity);
-            }
-            if let Ok(children) = self.children.get(entity) {
-                pending.extend(children.iter().rev());
-            }
-        }
-        None
-    }
-
-    fn auxiliary(&self, pane: Entity) -> bool {
-        self.stacks(pane)
-            .into_iter()
-            .filter_map(|stack| self.stack_url(stack))
-            .any(|url| self.placement(url).auxiliary)
-    }
-
-    pub(crate) fn primary(&self, anchor: Entity) -> Entity {
-        let leaves = self.leaves(anchor);
-        leaves
-            .iter()
-            .copied()
-            .filter(|&pane| !self.auxiliary(pane))
-            .max_by_key(|&pane| self.sequences.get(pane).map_or(0, |s| s.0))
-            .or_else(|| leaves.first().copied())
-            .unwrap_or(anchor)
-    }
-
-    pub(super) fn destination(
-        &self,
-        anchor: Entity,
-        url: &str,
-    ) -> (Entity, Option<PaneSplitDirection>) {
-        let placement = self.placement(url);
-        let leaves = self.leaves(anchor);
-        for &pane in &leaves {
-            if self.groups(pane).is_empty() {
-                return (pane, None);
-            }
-        }
-        let mut same = None;
-        for &pane in &leaves {
-            let groups = self.groups(pane);
-            if groups.len() != 1 || !groups.contains(placement.group) {
-                continue;
-            }
-            let sequence = self.sequences.get(pane).map_or(0, |sequence| sequence.0);
-            if same.is_none_or(|(_, old)| sequence > old) {
-                same = Some((pane, sequence));
-            }
-        }
-        if let Some((pane, _)) = same {
-            return (pane, None);
-        }
-        if !placement.auxiliary
-            && let Some(preference) = placement.split
-        {
-            let mut valid = true;
-            let mut target = None;
-            for &pane in &leaves {
-                let groups = self.groups(pane);
-                valid &= groups
-                    .iter()
-                    .all(|group| preference.allowed_groups.contains(group));
-                if groups.len() == 1 && groups.contains(preference.anchor_group) {
-                    let sequence = self.sequences.get(pane).map_or(0, |sequence| sequence.0);
-                    if target.is_none_or(|(_, old)| sequence > old) {
-                        target = Some((pane, sequence));
-                    }
-                }
-            }
-            if valid && let Some((pane, _)) = target {
-                let direction = match preference.axis {
-                    PageSplitAxis::Row => PaneSplitDirection::Row,
-                    PageSplitAxis::Column => PaneSplitDirection::Column,
-                };
-                return (pane, Some(direction));
-            }
-        }
-        let primary = self.primary(anchor);
-        if placement.auxiliary && self.auxiliary(primary) {
-            return (anchor, None);
-        }
-        let size = self.size(primary);
-        let axis = if size.x >= size.y {
-            PaneSplitDirection::Row
-        } else {
-            PaneSplitDirection::Column
-        };
-        (primary, Some(axis))
-    }
-
-    pub(super) fn size(&self, pane: Entity) -> Vec2 {
-        let mut current = pane;
-        let mut scale = Vec2::ONE;
-        for _ in 0..128 {
-            if let Ok(node) = self.nodes.get(current)
-                && node.size != Vec2::ZERO
-            {
-                return node.size * scale;
-            }
-            let Some(parent) = self.parent(current) else {
-                break;
-            };
-            if let Ok(split) = self.splits.get(parent) {
-                let mut total = 0.0;
-                if let Ok(children) = self.children.get(parent) {
-                    for child in children {
-                        if self.panes.contains(*child) {
-                            total += self.weights.get(*child).map_or(1.0, |size| size.flex_grow);
-                        }
-                    }
-                }
-                let weight = self.weights.get(current).map_or(1.0, |size| size.flex_grow);
-                let factor = if total > 0.0 { weight / total } else { 1.0 };
-                match split.direction {
-                    PaneSplitDirection::Row => scale.x *= factor,
-                    PaneSplitDirection::Column => scale.y *= factor,
-                }
-            }
-            current = parent;
-        }
-        Vec2::ZERO
     }
 
     pub(super) fn sibling(
@@ -341,5 +120,216 @@ impl PlacementQuery<'_, '_> {
             | vmux_api::open_target::PaneDirection::Bottom => index + 1,
         };
         children.get(next).copied()
+    }
+}
+
+#[derive(SystemParam)]
+pub(crate) struct PlacementStacks<'w, 's> {
+    stacks: Query<'w, 's, (), With<Stack>>,
+    unplaced: Query<'w, 's, (), With<Unplaced>>,
+    tasks: Query<'w, 's, &'static PageOpenTask>,
+    navigations: Query<'w, 's, &'static vmux_ecs::PageNavigation>,
+    routed: Query<
+        'w,
+        's,
+        (
+            &'static EntityTarget<Stack>,
+            &'static OpenIntent,
+            Has<CreatedStack>,
+        ),
+        With<Routed>,
+    >,
+}
+
+impl PlacementStacks<'_, '_> {
+    pub(super) fn stack_exists(&self, stack: Entity) -> bool {
+        self.stacks.contains(stack)
+    }
+
+    pub(super) fn unadmitted(&self, stack: Entity, topology: &PlacementTopology) -> bool {
+        self.stacks.contains(stack)
+            && self.unplaced.contains(stack)
+            && topology.parent(stack).is_none()
+    }
+
+    pub(super) fn navigation(&self, stack: Entity) -> Option<vmux_ecs::PageOpenId> {
+        self.navigations
+            .get(stack)
+            .ok()
+            .map(|nav| vmux_ecs::PageNavigationOps(*nav).id())
+    }
+
+    fn pending_url(&self, stack: Entity) -> Option<&str> {
+        for (target, intent, _) in &self.routed {
+            if vmux_ecs::EntityTargetOps(*target).entity() == stack {
+                return Some(&intent.url);
+            }
+        }
+        for task in &self.tasks {
+            if task.stack == stack {
+                return Some(&task.url);
+            }
+        }
+        None
+    }
+
+    pub(super) fn fresh(&self, stack: Entity) -> bool {
+        self.routed
+            .iter()
+            .any(|(t, _, c)| c && vmux_ecs::EntityTargetOps(*t).entity() == stack)
+    }
+
+    pub(super) fn stacks(&self, pane: Entity, topology: &PlacementTopology) -> Vec<Entity> {
+        topology
+            .children
+            .get(pane)
+            .into_iter()
+            .flatten()
+            .copied()
+            .filter(|c| self.stacks.contains(*c) && !self.unplaced.contains(*c))
+            .collect()
+    }
+
+    pub(super) fn reuse(
+        &self,
+        anchor: Entity,
+        url: &str,
+        include_pending: bool,
+        topology: &PlacementTopology,
+        policy: &PlacementPolicy,
+    ) -> Option<Entity> {
+        let scope = topology.scope(anchor)?;
+        let root = scope.space.or(scope.tab)?;
+        let mut pending = vec![root];
+        let mut visited = BTreeSet::new();
+        while let Some(entity) = pending.pop() {
+            if !visited.insert(entity) {
+                continue;
+            }
+            if self.stacks.contains(entity)
+                && !self.unplaced.contains(entity)
+                && (include_pending || !self.fresh(entity))
+                && policy.stack_url(entity, self).is_some_and(|current| {
+                    PagePlacement::reuses_urls(policy.manifests.iter(), url, current)
+                })
+            {
+                return Some(entity);
+            }
+            if let Ok(children) = topology.children.get(entity) {
+                pending.extend(children.iter().rev());
+            }
+        }
+        None
+    }
+}
+
+#[derive(SystemParam)]
+pub(crate) struct PlacementPolicy<'w, 's> {
+    metadata: Query<'w, 's, &'static PageMetadata, With<Stack>>,
+    sequences: Query<'w, 's, &'static SpawnSeq>,
+    manifests: Query<'w, 's, &'static PageManifest>,
+}
+
+impl PlacementPolicy<'_, '_> {
+    pub(super) fn stack_url<'a>(
+        &'a self,
+        stack: Entity,
+        stacks: &'a PlacementStacks,
+    ) -> Option<&'a str> {
+        stacks
+            .pending_url(stack)
+            .or_else(|| self.metadata.get(stack).ok().map(|p| p.url.as_str()))
+    }
+
+    pub(super) fn placement(&self, url: &str) -> PagePlacement {
+        PagePlacement::from((self.manifests.iter(), url))
+    }
+
+    fn pane_info(
+        &self,
+        pane: Entity,
+        topology: &PlacementTopology,
+        stacks: &PlacementStacks,
+    ) -> (BTreeSet<&'static str>, bool) {
+        let (mut groups, mut auxiliary) = (BTreeSet::new(), false);
+        for stack in stacks.stacks(pane, topology) {
+            if let Some(url) = self.stack_url(stack, stacks) {
+                let placement = self.placement(url);
+                groups.insert(placement.group);
+                auxiliary |= placement.auxiliary;
+            }
+        }
+        (groups, auxiliary)
+    }
+
+    pub(crate) fn primary(
+        &self,
+        anchor: Entity,
+        topology: &PlacementTopology,
+        stacks: &PlacementStacks,
+    ) -> Entity {
+        let leaves = topology.leaves(anchor);
+        leaves
+            .iter()
+            .copied()
+            .filter(|&p| !self.pane_info(p, topology, stacks).1)
+            .max_by_key(|&p| self.sequences.get(p).map_or(0, |s| s.0))
+            .or_else(|| leaves.first().copied())
+            .unwrap_or(anchor)
+    }
+
+    pub(super) fn destination(
+        &self,
+        anchor: Entity,
+        url: &str,
+        topology: &PlacementTopology,
+        stacks: &PlacementStacks,
+        fit: &SplitFit,
+    ) -> (Entity, Option<PaneSplitDirection>) {
+        let placement = self.placement(url);
+        let leaves: Vec<_> = topology
+            .leaves(anchor)
+            .into_iter()
+            .map(|p| {
+                let (g, aux) = self.pane_info(p, topology, stacks);
+                (p, g, aux, self.sequences.get(p).map_or(0, |s| s.0))
+            })
+            .collect();
+        if let Some(&(empty, _, _, _)) = leaves.iter().find(|(_, g, _, _)| g.is_empty()) {
+            return (empty, None);
+        }
+        if let Some(&(pane, _, _, _)) = leaves
+            .iter()
+            .filter(|(_, g, _, _)| g.len() == 1 && g.contains(placement.group))
+            .max_by_key(|(_, _, _, seq)| *seq)
+        {
+            return (pane, None);
+        }
+        if !placement.auxiliary
+            && let Some(pref) = placement.split
+            && leaves
+                .iter()
+                .all(|(_, g, _, _)| g.iter().all(|k| pref.allowed_groups.contains(k)))
+            && let Some(&(pane, _, _, _)) = leaves
+                .iter()
+                .filter(|(_, g, _, _)| g.len() == 1 && g.contains(pref.anchor_group))
+                .max_by_key(|(_, _, _, seq)| *seq)
+        {
+            let dir = match pref.axis {
+                PageSplitAxis::Row => PaneSplitDirection::Row,
+                PageSplitAxis::Column => PaneSplitDirection::Column,
+            };
+            return (pane, Some(dir));
+        }
+        let primary = leaves
+            .iter()
+            .filter(|(_, _, aux, _)| !aux)
+            .max_by_key(|(_, _, _, seq)| *seq)
+            .or_else(|| leaves.first());
+        match primary {
+            Some(&(_, _, aux, _)) if placement.auxiliary && aux => (anchor, None),
+            Some(&(p, _, _, _)) => (p, Some(fit.axis(p))),
+            None => (anchor, Some(fit.axis(anchor))),
+        }
     }
 }

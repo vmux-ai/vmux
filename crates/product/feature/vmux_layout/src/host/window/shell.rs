@@ -3,7 +3,7 @@ use crate::{
     settings::LayoutSettings,
     side_sheet::{SideSheet, SideSheetPosition},
 };
-use bevy::ecs::system::{Commands, SystemParam};
+use bevy::ecs::system::Commands;
 use bevy::prelude::*;
 use bevy::window::Window;
 use bevy_cef::prelude::*;
@@ -41,115 +41,18 @@ impl NewWindowWorkspace {
     }
 }
 
-#[derive(SystemParam)]
-struct WindowShellSpawner<'w, 's> {
-    settings: Res<'w, LayoutSettings>,
-    commands: Commands<'w, 's>,
-}
-
-impl WindowShellSpawner<'_, '_> {
-    fn spawn(&mut self, window_entity: Entity, window: &Window) -> Entity {
-        let m = super::WindowMeters::from(window).0;
-        let pad_left = self.settings.window.pad_left();
-        let pad_right = self.settings.window.pad_right();
-        let pad_top = self.settings.window.pad_top();
-        let pad_bottom = self.settings.window.pad_bottom();
-        let side_sheet_width =
-            crate::event::SideSheetResizeEvent::live(self.settings.side_sheet.width).clamped();
-        let root = self
-            .commands
-            .spawn((
-                VmuxWindow,
-                HostWindow(window_entity),
-                super::WindowHost(window_entity),
-                FlexViewport(window_entity),
-                Transform {
-                    translation: Vec3::new(0.0, m.y * 0.5, 0.0),
-                    scale: Vec3::new(m.x, m.y, 1.0),
-                    ..default()
-                },
-                Node {
-                    width: Val::Percent(100.0),
-                    height: Val::Percent(100.0),
-                    position_type: PositionType::Relative,
-                    flex_direction: FlexDirection::Row,
-                    padding: UiRect {
-                        top: Val::Px(0.0),
-                        left: Val::Px(0.0),
-                        right: Val::Px(pad_right),
-                        bottom: Val::Px(pad_bottom),
-                    },
-                    column_gap: Val::Px(crate::event::SIDE_SHEET_GAP_PX),
-                    ..default()
-                },
-            ))
-            .id();
-        self.commands.queue(LeftSideSheetSpawn {
-            root,
-            width: side_sheet_width,
-        });
-        let main_column = self
-            .commands
-            .spawn((
-                MainColumn,
-                Transform::default(),
-                Node {
-                    flex_grow: 1.0,
-                    flex_basis: Val::Px(0.0),
-                    min_width: Val::Px(0.0),
-                    flex_direction: FlexDirection::Column,
-                    row_gap: Val::Px(0.0),
-                    ..default()
-                },
-                ChildOf(root),
-            ))
-            .id();
-        self.commands.spawn((
-            Header,
-            crate::Open,
-            Visibility::Visible,
-            Transform::default(),
-            Node {
-                height: Val::Px(crate::event::CEF_RESERVED_HEIGHT_PX),
-                flex_shrink: 0.0,
-                ..default()
-            },
-            ChildOf(main_column),
-        ));
-        let main = self
-            .commands
-            .spawn((
-                Main,
-                Transform::default(),
-                Node {
-                    flex_grow: 1.0,
-                    min_height: Val::Px(0.0),
-                    ..default()
-                },
-                ChildOf(main_column),
-            ))
-            .id();
-        self.commands.queue(SideSheetSpawn {
-            root,
-            pad_left,
-            pad_right,
-            pad_top,
-            pad_bottom,
-        });
-        self.commands.spawn((
-            crate::cef::LayoutCefBundle::new(window_entity),
-            ChildOf(root),
-        ));
-        main
-    }
-}
-
-struct LeftSideSheetSpawn {
+struct WindowShellChromeSpawn {
+    window_entity: Entity,
     root: Entity,
-    width: f32,
+    main_column: Entity,
+    side_sheet_width: f32,
+    pad_left: f32,
+    pad_right: f32,
+    pad_top: f32,
+    pad_bottom: f32,
 }
 
-impl Command for LeftSideSheetSpawn {
+impl Command for WindowShellChromeSpawn {
     type Out = ();
 
     fn apply(self, world: &mut World) {
@@ -160,7 +63,7 @@ impl Command for LeftSideSheetSpawn {
             Transform::default(),
             Visibility::Visible,
             Node {
-                width: Val::Px(self.width),
+                width: Val::Px(self.side_sheet_width),
                 min_height: Val::Px(0.0),
                 flex_shrink: 0.0,
                 flex_direction: FlexDirection::Column,
@@ -172,21 +75,18 @@ impl Command for LeftSideSheetSpawn {
             },
             ChildOf(self.root),
         ));
-    }
-}
-
-struct SideSheetSpawn {
-    root: Entity,
-    pad_left: f32,
-    pad_right: f32,
-    pad_top: f32,
-    pad_bottom: f32,
-}
-
-impl Command for SideSheetSpawn {
-    type Out = ();
-
-    fn apply(self, world: &mut World) {
+        world.spawn((
+            Header,
+            crate::Open,
+            Visibility::Visible,
+            Transform::default(),
+            Node {
+                height: Val::Px(crate::event::CEF_RESERVED_HEIGHT_PX),
+                flex_shrink: 0.0,
+                ..default()
+            },
+            ChildOf(self.main_column),
+        ));
         world.spawn((
             SideSheet,
             SideSheetPosition::Right,
@@ -217,6 +117,59 @@ impl Command for SideSheetSpawn {
             },
             ChildOf(self.root),
         ));
+        world.spawn((
+            crate::cef::LayoutCefBundle::new(self.window_entity),
+            ChildOf(self.root),
+        ));
+    }
+}
+
+struct SpawnWindowWorkspace {
+    window_entity: Entity,
+    main: Entity,
+    id: String,
+    name: String,
+    startup_dir: Option<std::path::PathBuf>,
+    startup_url: Option<String>,
+    expanded_sections: Option<crate::side_sheet::SideSheetSectionsExpanded>,
+}
+
+impl Command for SpawnWindowWorkspace {
+    type Out = ();
+
+    fn apply(self, world: &mut World) {
+        let mut space = world.spawn((
+            crate::space::SpaceId(self.id),
+            Name::new(self.name),
+            Order(0),
+            Active,
+            crate::space::EffectiveStartupDir(self.startup_dir.clone()),
+            EffectiveStartupUrl(self.startup_url.clone().unwrap_or_default()),
+            LastActivatedAt::now(),
+            crate::space::SpaceBundle::default(),
+            ChildOf(self.main),
+        ));
+        if let Some(expanded_sections) = self.expanded_sections {
+            space.insert(expanded_sections);
+        }
+        let space = space.id();
+        world.write_message(TabLayoutSpawnRequest {
+            space,
+            primary_window: self.window_entity,
+            name: None,
+            startup_dir: self.startup_dir,
+            content: self
+                .startup_url
+                .filter(|url| !url.is_empty())
+                .map(|url| TabLayoutSpawnContent::url(url, None))
+                .unwrap_or_else(TabLayoutSpawnContent::startup_url_or_prompt),
+            clear_pending_stack: false,
+            focus: true,
+            retire_tab: None,
+        });
+        if let Ok(mut window) = world.get_entity_mut(self.window_entity) {
+            window.remove::<NewWindowWorkspace>();
+        }
     }
 }
 
@@ -232,17 +185,84 @@ fn setup(
         ),
         With<crate::space::Space>,
     >,
-    mut requests: MessageWriter<TabLayoutSpawnRequest>,
-    mut shell: WindowShellSpawner,
+    settings: Res<LayoutSettings>,
+    mut commands: Commands,
 ) {
     let mut existing_space_ids: std::collections::HashSet<String> =
         spaces.iter().map(|id| id.0.clone()).collect();
     let mut next_space_number = existing_space_ids.len() + 1;
+    let pad_right = settings.window.pad_right();
+    let pad_bottom = settings.window.pad_bottom();
+    let side_sheet_width =
+        crate::event::SideSheetResizeEvent::live(settings.side_sheet.width).clamped();
     for (window_entity, window, new_workspace) in &windows {
         if roots.iter().any(|root| root.0 == window_entity) {
             continue;
         }
-        let main = shell.spawn(window_entity, window);
+        let m = super::WindowMeters::from(window).0;
+        let root = commands
+            .spawn((
+                VmuxWindow,
+                HostWindow(window_entity),
+                super::WindowHost(window_entity),
+                FlexViewport(window_entity),
+                Transform {
+                    translation: Vec3::new(0.0, m.y * 0.5, 0.0),
+                    scale: Vec3::new(m.x, m.y, 1.0),
+                    ..default()
+                },
+                Node {
+                    width: Val::Percent(100.0),
+                    height: Val::Percent(100.0),
+                    position_type: PositionType::Relative,
+                    flex_direction: FlexDirection::Row,
+                    padding: UiRect {
+                        right: Val::Px(pad_right),
+                        bottom: Val::Px(pad_bottom),
+                        ..default()
+                    },
+                    column_gap: Val::Px(crate::event::SIDE_SHEET_GAP_PX),
+                    ..default()
+                },
+            ))
+            .id();
+        let main_column = commands
+            .spawn((
+                MainColumn,
+                Transform::default(),
+                Node {
+                    flex_grow: 1.0,
+                    flex_basis: Val::Px(0.0),
+                    min_width: Val::Px(0.0),
+                    flex_direction: FlexDirection::Column,
+                    row_gap: Val::Px(0.0),
+                    ..default()
+                },
+                ChildOf(root),
+            ))
+            .id();
+        let main = commands
+            .spawn((
+                Main,
+                Transform::default(),
+                Node {
+                    flex_grow: 1.0,
+                    min_height: Val::Px(0.0),
+                    ..default()
+                },
+                ChildOf(main_column),
+            ))
+            .id();
+        commands.queue(WindowShellChromeSpawn {
+            window_entity,
+            root,
+            main_column,
+            side_sheet_width,
+            pad_left: settings.window.pad_left(),
+            pad_right,
+            pad_top: settings.window.pad_top(),
+            pad_bottom,
+        });
         if let Some(new_workspace) = new_workspace {
             while existing_space_ids.contains(&format!("space-{next_space_number}")) {
                 next_space_number += 1;
@@ -254,41 +274,15 @@ fn setup(
             let source = new_workspace
                 .0
                 .and_then(|space| source_spaces.get(space).ok());
-            let startup_dir = source.and_then(|(dir, _, _)| dir.0.clone());
-            let startup_url = source.map(|(_, url, _)| url.0.clone());
-            let expanded_sections = source.and_then(|(_, _, sections)| sections.copied());
-            let mut space = shell.commands.spawn((
-                crate::space::SpaceId(id),
-                Name::new(name),
-                Order(0),
-                Active,
-                crate::space::EffectiveStartupDir(startup_dir.clone()),
-                EffectiveStartupUrl(startup_url.clone().unwrap_or_default()),
-                LastActivatedAt::now(),
-                crate::space::SpaceBundle::default(),
-                ChildOf(main),
-            ));
-            if let Some(expanded_sections) = expanded_sections {
-                space.insert(expanded_sections);
-            }
-            let space = space.id();
-            requests.write(TabLayoutSpawnRequest {
-                space,
-                primary_window: window_entity,
-                name: None,
-                startup_dir,
-                content: startup_url
-                    .filter(|url| !url.is_empty())
-                    .map(|url| TabLayoutSpawnContent::url(url, None))
-                    .unwrap_or_else(TabLayoutSpawnContent::startup_url_or_prompt),
-                clear_pending_stack: false,
-                focus: true,
-                retire_tab: None,
+            commands.queue(SpawnWindowWorkspace {
+                window_entity,
+                main,
+                id,
+                name,
+                startup_dir: source.and_then(|(dir, _, _)| dir.0.clone()),
+                startup_url: source.map(|(_, url, _)| url.0.clone()),
+                expanded_sections: source.and_then(|(_, _, sections)| sections.copied()),
             });
-            shell
-                .commands
-                .entity(window_entity)
-                .remove::<NewWindowWorkspace>();
         }
     }
 }

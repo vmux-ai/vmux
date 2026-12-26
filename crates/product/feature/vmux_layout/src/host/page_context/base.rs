@@ -8,9 +8,9 @@ use vmux_worktree::io::{
 
 use super::ActivationStep;
 use super::state::{
-    BaseAttempt, ConfiguredBase, DefaultBase, ExecutionDirectory, GitDirectory, ObservedBranch,
-    RelativeProject, ResolutionEffects, ResolutionProgress, ResolutionWork, ResolvePhase,
-    ResolvedBase, TargetCheckout,
+    BaseAttempt, ConfiguredBase, DefaultBase, ExecutionDirectory, FailResolution,
+    FinishResolutionStep, GitDirectory, ObservedBranch, RelativeProject, ResolutionProgress,
+    ResolutionWork, ResolvePhase, ResolvedBase, SpawnResolutionIo, TargetCheckout,
 };
 
 pub(super) struct BasePlugin;
@@ -45,19 +45,17 @@ fn execution_directory(
         BlockingResultData<CanonicalizeOutcome>,
         BlockingResultFilter<CanonicalizeOutcome>,
     >,
-    mut effects: ResolutionEffects,
+    mut commands: Commands,
 ) {
     for (operation, checkout, git, relative, progress, job) in &operations {
         if progress.0 != ResolvePhase::ExecutionDirectory {
             continue;
         }
         let Some(job) = job else {
-            let task =
-                effects.request_io(operation, Canonicalize(checkout.0.root.join(&relative.0)));
-            effects
-                .commands
-                .entity(operation)
-                .insert(ResolutionWork(task));
+            commands.queue(SpawnResolutionIo {
+                operation,
+                request: Canonicalize(checkout.0.root.join(&relative.0)),
+            });
             continue;
         };
         let Ok((outcome, failed)) = completed.get(job.0) else {
@@ -65,8 +63,7 @@ fn execution_directory(
         };
         match (outcome, failed) {
             (Some(CanonicalizeOutcome(Ok(path))), _) if path.starts_with(&checkout.0.root) => {
-                effects
-                    .commands
+                commands
                     .entity(operation)
                     .insert(ExecutionDirectory(path.clone()));
                 let next = if git.0 == checkout.0.common_dir {
@@ -74,17 +71,27 @@ fn execution_directory(
                 } else {
                     ResolvePhase::DefaultBase
                 };
-                effects.finish(operation, job.0, next);
+                commands.queue(FinishResolutionStep {
+                    operation,
+                    job: job.0,
+                    next,
+                });
             }
-            (Some(CanonicalizeOutcome(Ok(_))), _) => effects.fail(
+            (Some(CanonicalizeOutcome(Ok(_))), _) => commands.queue(FailResolution {
                 operation,
-                Some(job.0),
-                "project directory escapes checkout".into(),
-            ),
-            (Some(CanonicalizeOutcome(Err(error))), _) => {
-                effects.fail(operation, Some(job.0), error.clone())
-            }
-            (None, Some(failed)) => effects.fail(operation, Some(job.0), failed.error.to_string()),
+                job: Some(job.0),
+                error: "project directory escapes checkout".into(),
+            }),
+            (Some(CanonicalizeOutcome(Err(error))), _) => commands.queue(FailResolution {
+                operation,
+                job: Some(job.0),
+                error: error.clone(),
+            }),
+            (None, Some(failed)) => commands.queue(FailResolution {
+                operation,
+                job: Some(job.0),
+                error: failed.error.to_string(),
+            }),
             (None, None) => {}
         }
     }
@@ -101,25 +108,21 @@ fn remote(
         BlockingResultData<RunCommandOutcome>,
         BlockingResultFilter<RunCommandOutcome>,
     >,
-    mut effects: ResolutionEffects,
+    mut commands: Commands,
 ) {
     for (operation, repository, progress, job) in &operations {
         if progress.0 != ResolvePhase::DefaultBase {
             continue;
         }
         let Some(job) = job else {
-            let task = effects.request_io(
+            commands.queue(SpawnResolutionIo {
                 operation,
-                RunCommand(WorktreeCommand {
+                request: RunCommand(WorktreeCommand {
                     directory: repository.0.root.clone(),
                     arguments: vec!["symbolic-ref".into(), "refs/remotes/origin/HEAD".into()],
                     guard: None,
                 }),
-            );
-            effects
-                .commands
-                .entity(operation)
-                .insert(ResolutionWork(task));
+            });
             continue;
         };
         let Ok((outcome, _failed)) = completed.get(job.0) else {
@@ -127,15 +130,22 @@ fn remote(
         };
         match outcome {
             Some(RunCommandOutcome(Ok((reference, _, true)))) if !reference.trim().is_empty() => {
-                effects
-                    .commands
+                commands
                     .entity(operation)
                     .insert(DefaultBase(reference.trim().to_string()));
-                effects.finish(operation, job.0, ResolvePhase::BaseConfiguration);
+                commands.queue(FinishResolutionStep {
+                    operation,
+                    job: job.0,
+                    next: ResolvePhase::BaseConfiguration,
+                });
             }
             _ => {
-                effects.commands.entity(operation).insert(BaseAttempt(0));
-                effects.finish(operation, job.0, ResolvePhase::BaseCandidate);
+                commands.entity(operation).insert(BaseAttempt(0));
+                commands.queue(FinishResolutionStep {
+                    operation,
+                    job: job.0,
+                    next: ResolvePhase::BaseCandidate,
+                });
             }
         }
     }
@@ -153,7 +163,7 @@ fn candidate(
         BlockingResultData<RunCommandOutcome>,
         BlockingResultFilter<RunCommandOutcome>,
     >,
-    mut effects: ResolutionEffects,
+    mut commands: Commands,
 ) {
     for (operation, repository, attempt, progress, job) in &operations {
         if progress.0 != ResolvePhase::BaseCandidate {
@@ -165,7 +175,7 @@ fn candidate(
             2 => "refs/heads/main",
             3 => "refs/heads/master",
             _ => {
-                effects.commands.entity(operation).insert((
+                commands.entity(operation).insert((
                     DefaultBase(String::new()),
                     ResolutionProgress(ResolvePhase::BaseConfiguration),
                 ));
@@ -173,9 +183,9 @@ fn candidate(
             }
         };
         let Some(job) = job else {
-            let task = effects.request_io(
+            commands.queue(SpawnResolutionIo {
                 operation,
-                RunCommand(WorktreeCommand {
+                request: RunCommand(WorktreeCommand {
                     directory: repository.0.root.clone(),
                     arguments: vec![
                         "rev-parse".into(),
@@ -185,11 +195,7 @@ fn candidate(
                     ],
                     guard: None,
                 }),
-            );
-            effects
-                .commands
-                .entity(operation)
-                .insert(ResolutionWork(task));
+            });
             continue;
         };
         let Ok((outcome, _failed)) = completed.get(job.0) else {
@@ -197,18 +203,24 @@ fn candidate(
         };
         match outcome {
             Some(RunCommandOutcome(Ok((_, _, true)))) => {
-                effects
-                    .commands
+                commands
                     .entity(operation)
                     .insert(DefaultBase(candidate.into()));
-                effects.finish(operation, job.0, ResolvePhase::BaseConfiguration);
+                commands.queue(FinishResolutionStep {
+                    operation,
+                    job: job.0,
+                    next: ResolvePhase::BaseConfiguration,
+                });
             }
             _ => {
-                effects
-                    .commands
+                commands
                     .entity(operation)
                     .insert(BaseAttempt(attempt.0 + 1));
-                effects.finish(operation, job.0, ResolvePhase::BaseCandidate);
+                commands.queue(FinishResolutionStep {
+                    operation,
+                    job: job.0,
+                    next: ResolvePhase::BaseCandidate,
+                });
             }
         }
     }
@@ -227,30 +239,30 @@ fn configuration(
         BlockingResultData<RunCommandOutcome>,
         BlockingResultFilter<RunCommandOutcome>,
     >,
-    mut effects: ResolutionEffects,
+    mut commands: Commands,
 ) {
     for (operation, repository, default, branch, progress, job) in &operations {
         if progress.0 != ResolvePhase::BaseConfiguration {
             continue;
         }
         let Some(branch) = branch else {
-            effects.commands.entity(operation).insert((
+            commands.entity(operation).insert((
                 ResolvedBase::native(&default.0),
                 ResolutionProgress(ResolvePhase::Ready),
             ));
             continue;
         };
         if branch.0.is_empty() {
-            effects.commands.entity(operation).insert((
+            commands.entity(operation).insert((
                 ResolvedBase::native(&default.0),
                 ResolutionProgress(ResolvePhase::Ready),
             ));
             continue;
         }
         let Some(job) = job else {
-            let task = effects.request_io(
+            commands.queue(SpawnResolutionIo {
                 operation,
-                RunCommand(WorktreeCommand {
+                request: RunCommand(WorktreeCommand {
                     directory: repository.0.root.clone(),
                     arguments: vec![
                         "config".into(),
@@ -259,11 +271,7 @@ fn configuration(
                     ],
                     guard: None,
                 }),
-            );
-            effects
-                .commands
-                .entity(operation)
-                .insert(ResolutionWork(task));
+            });
             continue;
         };
         let Ok((outcome, _failed)) = completed.get(job.0) else {
@@ -271,18 +279,24 @@ fn configuration(
         };
         match outcome {
             Some(RunCommandOutcome(Ok((reference, _, true)))) if !reference.trim().is_empty() => {
-                effects
-                    .commands
+                commands
                     .entity(operation)
                     .insert(ConfiguredBase(reference.trim().to_string()));
-                effects.finish(operation, job.0, ResolvePhase::BaseVerify);
+                commands.queue(FinishResolutionStep {
+                    operation,
+                    job: job.0,
+                    next: ResolvePhase::BaseVerify,
+                });
             }
             _ => {
-                effects
-                    .commands
+                commands
                     .entity(operation)
                     .insert(ResolvedBase::native(&default.0));
-                effects.finish(operation, job.0, ResolvePhase::Ready);
+                commands.queue(FinishResolutionStep {
+                    operation,
+                    job: job.0,
+                    next: ResolvePhase::Ready,
+                });
             }
         }
     }
@@ -301,16 +315,16 @@ fn verify(
         BlockingResultData<RunCommandOutcome>,
         BlockingResultFilter<RunCommandOutcome>,
     >,
-    mut effects: ResolutionEffects,
+    mut commands: Commands,
 ) {
     for (operation, repository, default, configured, progress, job) in &operations {
         if progress.0 != ResolvePhase::BaseVerify {
             continue;
         }
         let Some(job) = job else {
-            let task = effects.request_io(
+            commands.queue(SpawnResolutionIo {
                 operation,
-                RunCommand(WorktreeCommand {
+                request: RunCommand(WorktreeCommand {
                     directory: repository.0.root.clone(),
                     arguments: vec![
                         "rev-parse".into(),
@@ -320,11 +334,7 @@ fn verify(
                     ],
                     guard: None,
                 }),
-            );
-            effects
-                .commands
-                .entity(operation)
-                .insert(ResolutionWork(task));
+            });
             continue;
         };
         let Ok((outcome, _failed)) = completed.get(job.0) else {
@@ -334,10 +344,13 @@ fn verify(
             Some(RunCommandOutcome(Ok((_, _, true)))) => &configured.0,
             _ => &default.0,
         };
-        effects
-            .commands
+        commands
             .entity(operation)
             .insert(ResolvedBase::native(reference));
-        effects.finish(operation, job.0, ResolvePhase::Ready);
+        commands.queue(FinishResolutionStep {
+            operation,
+            job: job.0,
+            next: ResolvePhase::Ready,
+        });
     }
 }

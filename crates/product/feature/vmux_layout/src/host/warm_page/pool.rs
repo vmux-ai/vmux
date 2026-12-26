@@ -50,31 +50,6 @@ struct PoolRetry {
 }
 
 #[derive(SystemParam)]
-struct PoolWake<'w> {
-    time: Res<'w, Time<Real>>,
-    clock: Res<'w, Clock>,
-}
-
-impl PoolWake<'_> {
-    fn now(&self) -> Duration {
-        self.time.elapsed()
-    }
-
-    fn schedule(&self, commands: &mut Commands, pool: Entity, after: Duration, now: Duration) {
-        commands
-            .entity(pool)
-            .try_insert(Deadline::<PrewarmDelay>::after(
-                &self.clock,
-                after.saturating_sub(now),
-            ));
-    }
-
-    fn cancel(&self, commands: &mut Commands, pool: Entity) {
-        commands.entity(pool).try_remove::<Deadline<PrewarmDelay>>();
-    }
-}
-
-#[derive(SystemParam)]
 struct WarmPagePoolChanges<'w, 's> {
     changed_pages: Query<'w, 's, (), Or<(Added<PrewarmPage>, Changed<PrewarmPage>)>>,
     removed_pages: RemovedComponents<'w, 's, PrewarmPage>,
@@ -124,11 +99,21 @@ struct PagePoolReconciler<'w, 's> {
             Has<PageReady>,
         ),
     >,
-    wake: PoolWake<'w>,
+    time: Res<'w, Time<Real>>,
+    clock: Res<'w, Clock>,
     commands: Commands<'w, 's>,
 }
 
 impl PagePoolReconciler<'_, '_> {
+    fn schedule_delay(&mut self, pool: Entity, after: Duration, now: Duration) {
+        self.commands
+            .entity(pool)
+            .try_insert(Deadline::<PrewarmDelay>::after(
+                &self.clock,
+                after.saturating_sub(now),
+            ));
+    }
+
     fn reconcile_page(
         &mut self,
         page: &PrewarmPage,
@@ -182,7 +167,9 @@ impl PagePoolReconciler<'_, '_> {
             }
             if ready && !failed {
                 *retry = PoolRetry::default();
-                self.wake.cancel(&mut self.commands, node);
+                self.commands
+                    .entity(node)
+                    .try_remove::<Deadline<PrewarmDelay>>();
             }
             if retained >= limit {
                 self.commands.entity(entity).try_despawn();
@@ -191,11 +178,13 @@ impl PagePoolReconciler<'_, '_> {
             }
         }
         if let Some(after) = retry.after.filter(|after| now < *after) {
-            self.wake.schedule(&mut self.commands, node, after, now);
+            self.schedule_delay(node, after, now);
         } else if retained < limit && *remaining > 0 {
             *remaining -= 1;
             retry.after = None;
-            self.wake.cancel(&mut self.commands, node);
+            self.commands
+                .entity(node)
+                .try_remove::<Deadline<PrewarmDelay>>();
             let page_metadata =
                 PageManifestMetadata::from((self.manifests.iter(), page.url, page.title.as_str()))
                     .0;
@@ -211,12 +200,7 @@ impl PagePoolReconciler<'_, '_> {
                 .entity(webview)
                 .insert((WarmPageSpare { url: page.url }, ChildOf(node)));
         } else if retained < limit {
-            self.wake.schedule(
-                &mut self.commands,
-                node,
-                now + Duration::from_millis(16),
-                now,
-            );
+            self.schedule_delay(node, now + Duration::from_millis(16), now);
         }
         if fresh {
             self.commands.entity(node).insert(initial);
@@ -232,7 +216,7 @@ fn reconcile(
     mut pool: PagePoolReconciler,
     mut changes: WarmPagePoolChanges,
 ) {
-    let now = pool.wake.now();
+    let now = pool.time.elapsed();
     let retry_due = pool
         .pool_nodes
         .iter()
@@ -259,7 +243,9 @@ fn reconcile(
     }
     for (entity, node, _) in &pool.pool_nodes {
         if !desired.contains_key(node.url) {
-            pool.wake.cancel(&mut pool.commands, entity);
+            pool.commands
+                .entity(entity)
+                .try_remove::<Deadline<PrewarmDelay>>();
             pool.commands.entity(entity).try_despawn();
         }
     }

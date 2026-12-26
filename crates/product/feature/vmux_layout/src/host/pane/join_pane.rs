@@ -1,5 +1,4 @@
 use bevy::ecs::relationship::Relationship;
-use bevy::ecs::system::SystemParam;
 use bevy::prelude::*;
 use vmux_ecs::LastActivatedAt;
 use vmux_flex::prelude::*;
@@ -62,28 +61,19 @@ impl JoinDirectionSpec<'_> {
     }
 }
 
-#[derive(SystemParam)]
-struct PaneJoiner<'w, 's> {
-    tabs: Query<
-        'w,
-        's,
-        (&'static Tab, &'static LastActivatedAt),
-        Without<crate::presentation::Retiring>,
-    >,
-    detacher: PaneDetacher<'w, 's>,
+struct InsertJoinedPane {
+    source_pane: Entity,
+    target_leaf: Entity,
+    direction: PaneSplitDirection,
+    gap: f32,
 }
 
-impl PaneJoiner<'_, '_> {
-    fn insert_into_target(
-        &mut self,
-        source_pane: Entity,
-        target_leaf: Entity,
-        direction: PaneSplitDirection,
-    ) {
-        let Ok(target_parent) = self
-            .detacher
-            .parents
-            .get(target_leaf)
+impl Command for InsertJoinedPane {
+    type Out = ();
+
+    fn apply(self, world: &mut World) {
+        let Some(target_parent) = world
+            .get::<ChildOf>(self.target_leaf)
             .map(Relationship::get)
         else {
             return;
@@ -95,37 +85,30 @@ impl PaneJoiner<'_, '_> {
             justify_content: JustifyContent::Stretch,
             ..default()
         };
-        if self
-            .detacher
-            .splits
-            .get(target_parent)
-            .is_ok_and(|split| split.direction == direction)
+        if world
+            .get::<PaneSplit>(target_parent)
+            .is_some_and(|split| split.direction == self.direction)
         {
-            self.detacher.commands.entity(source_pane).insert((
-                ChildOf(target_parent),
-                PaneSize { flex_grow: 1.0 },
-                leaf_node,
-            ));
+            if let Ok(mut entity) = world.get_entity_mut(self.source_pane) {
+                entity.insert((
+                    ChildOf(target_parent),
+                    PaneSize { flex_grow: 1.0 },
+                    leaf_node,
+                ));
+            }
             return;
         }
-        let preserved_grow = self
-            .detacher
-            .pane_sizes
-            .get(target_leaf)
+        let preserved_grow = world
+            .get::<PaneSize>(self.target_leaf)
             .map_or(1.0, |s| s.flex_grow);
-        let gap = self
-            .detacher
-            .settings
-            .as_deref()
-            .map_or(crate::event::PANE_GAP_PX, |s| s.pane.gap);
-        let mut split_node = direction.split_node(preserved_grow, gap);
+        let mut split_node = self.direction.split_node(preserved_grow, self.gap);
         split_node.min_height = Val::Px(0.0);
-        let new_split = self
-            .detacher
-            .commands
+        let new_split = world
             .spawn((
                 Pane,
-                PaneSplit { direction },
+                PaneSplit {
+                    direction: self.direction,
+                },
                 PaneSize {
                     flex_grow: preserved_grow,
                 },
@@ -136,12 +119,14 @@ impl PaneJoiner<'_, '_> {
                 ChildOf(target_parent),
             ))
             .id();
-        for pane in [target_leaf, source_pane] {
-            self.detacher.commands.entity(pane).insert((
-                ChildOf(new_split),
-                PaneSize { flex_grow: 1.0 },
-                leaf_node.clone(),
-            ));
+        for pane in [self.target_leaf, self.source_pane] {
+            if let Ok(mut entity) = world.get_entity_mut(pane) {
+                entity.insert((
+                    ChildOf(new_split),
+                    PaneSize { flex_grow: 1.0 },
+                    leaf_node.clone(),
+                ));
+            }
         }
     }
 }
@@ -153,7 +138,8 @@ fn apply(
     tab_hierarchy: TabHierarchy,
     focus: LayoutFocus,
     pane_stacks: PaneStacks,
-    mut joiner: PaneJoiner,
+    tabs: Query<(&Tab, &LastActivatedAt), Without<crate::presentation::Retiring>>,
+    mut detacher: PaneDetacher,
 ) {
     let pending: Vec<(Option<String>, Option<String>)> = joins
         .read()
@@ -191,9 +177,7 @@ fn apply(
             } else {
                 let lower = raw.to_ascii_lowercase();
                 siblings.iter().copied().find(|&entity| {
-                    joiner
-                        .tabs
-                        .get(entity)
+                    tabs.get(entity)
                         .is_ok_and(|(tab, _)| tab.name.to_ascii_lowercase() == lower)
                 })
             }
@@ -202,7 +186,7 @@ fn apply(
                 .iter()
                 .copied()
                 .filter(|&entity| entity != source_tab)
-                .max_by_key(|&entity| joiner.tabs.get(entity).map(|(_, ts)| ts.0).unwrap_or(0))
+                .max_by_key(|&entity| tabs.get(entity).map(|(_, ts)| ts.0).unwrap_or(0))
         };
         let Some(target_tab) = target_tab else {
             continue;
@@ -218,30 +202,29 @@ fn apply(
         }
         let direction = JoinDirectionSpec(direction_spec.as_deref()).resolve();
         let sole_in_source = focus.leaves(source_tab).len() <= 1;
-        if !sole_in_source && !joiner.detacher.detach_from_split(source_pane) {
+        if !sole_in_source && !detacher.detach_from_split(source_pane) {
             continue;
         }
-        joiner.insert_into_target(source_pane, target_leaf, direction);
-        joiner
-            .detacher
-            .commands
-            .entity(source_tab)
-            .remove::<Zoomed>();
-        joiner
-            .detacher
-            .commands
-            .entity(target_tab)
-            .remove::<Zoomed>();
+        let gap = detacher
+            .settings
+            .as_deref()
+            .map_or(crate::event::PANE_GAP_PX, |s| s.pane.gap);
+        detacher.commands.queue(InsertJoinedPane {
+            source_pane,
+            target_leaf,
+            direction,
+            gap,
+        });
+        detacher.commands.entity(source_tab).remove::<Zoomed>();
+        detacher.commands.entity(target_tab).remove::<Zoomed>();
         if sole_in_source {
-            joiner.detacher.commands.entity(source_tab).despawn();
+            detacher.commands.entity(source_tab).despawn();
         }
-        joiner
-            .detacher
+        detacher
             .commands
             .entity(target_tab)
             .insert(LastActivatedAt::now());
-        joiner
-            .detacher
+        detacher
             .commands
             .entity(source_pane)
             .insert(LastActivatedAt::now());
@@ -249,7 +232,7 @@ fn apply(
             .stack(source_pane)
             .or_else(|| pane_stacks.first(source_pane))
             .unwrap_or(source_pane);
-        joiner.detacher.commands.trigger(vmux_ecs::ActivateRequest {
+        detacher.commands.trigger(vmux_ecs::ActivateRequest {
             entity: active_stack,
         });
     }

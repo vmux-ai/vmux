@@ -39,8 +39,18 @@ impl Plugin for DirtyPlugin {
         ))
         .add_systems(
             PostUpdate,
-            (detect_window_changes, detect_state_changes)
-                .chain()
+            (
+                detect_window_changes,
+                detect_state_changes,
+                detect_window_layout_removals,
+                detect_geometry_toggle_removals,
+                detect_page_removals,
+                detect_page_activity_removals,
+                detect_hierarchy_pane_removals,
+                detect_space_sheet_removals,
+                detect_bookmark_removals,
+                detect_folder_removals,
+            )
                 .in_set(LayoutStateSourceSet::MarkDirty),
         );
     }
@@ -160,124 +170,172 @@ impl StateChanges<'_, '_> {
     }
 }
 
-#[derive(SystemParam)]
-struct PageStateRemovals<'w, 's> {
-    current: RemovedComponents<'w, 's, Current>,
-    browser: RemovedComponents<'w, 's, Browser>,
-    child_of: RemovedComponents<'w, 's, ChildOf>,
-    children: RemovedComponents<'w, 's, Children>,
-    page_metadata: RemovedComponents<'w, 's, PageMetadata>,
-    page_identity: RemovedComponents<'w, 's, PageIdentity>,
-    page_ready: RemovedComponents<'w, 's, PageReady>,
-    navigation: RemovedComponents<'w, 's, NavigationState>,
-    history: RemovedComponents<'w, 's, HostHistory>,
-    loading: RemovedComponents<'w, 's, Loading>,
-    git_diff: RemovedComponents<'w, 's, GitDiffSource>,
-    done: RemovedComponents<'w, 's, AgentDoneUnseen>,
-    active: RemovedComponents<'w, 's, Active>,
-    header: RemovedComponents<'w, 's, Header>,
-    open: RemovedComponents<'w, 's, Open>,
-    side_sheet: RemovedComponents<'w, 's, SideSheet>,
-    side_sheet_position: RemovedComponents<'w, 's, SideSheetPosition>,
-    collapsed_pane: RemovedComponents<'w, 's, SideSheetCardCollapsed>,
-    vmux_window: RemovedComponents<'w, 's, VmuxWindow>,
-    window: RemovedComponents<'w, 's, Window>,
-    node: RemovedComponents<'w, 's, Node>,
-    layout_cef: RemovedComponents<'w, 's, LayoutCef>,
-    host_window: RemovedComponents<'w, 's, HostWindow>,
-    tab: RemovedComponents<'w, 's, Tab>,
-    stack: RemovedComponents<'w, 's, Stack>,
-    last_activated: RemovedComponents<'w, 's, LastActivatedAt>,
-    pane: RemovedComponents<'w, 's, Pane>,
-    pane_split: RemovedComponents<'w, 's, PaneSplit>,
-    zoomed: RemovedComponents<'w, 's, Zoomed>,
-    sync_panes: RemovedComponents<'w, 's, SynchronizePanes>,
-    space: RemovedComponents<'w, 's, Space>,
-    space_id: RemovedComponents<'w, 's, SpaceId>,
-    current_space: RemovedComponents<'w, 's, CurrentSpace>,
-    sections_expanded: RemovedComponents<'w, 's, SideSheetSectionsExpanded>,
-    uuid: RemovedComponents<'w, 's, Uuid>,
-    bookmark_order: RemovedComponents<'w, 's, BookmarkOrder>,
-    bookmark: RemovedComponents<'w, 's, Bookmark>,
-    pin: RemovedComponents<'w, 's, Pin>,
-    folder: RemovedComponents<'w, 's, Folder>,
-    name: RemovedComponents<'w, 's, Name>,
-    collapsed: RemovedComponents<'w, 's, Collapsed>,
-    smart_folder: RemovedComponents<'w, 's, SmartBookmarkFolder>,
-    layout_hidden: RemovedComponents<'w, 's, LayoutHidden>,
-    url_bar_hidden: RemovedComponents<'w, 's, UrlBarHidden>,
-    zen_peek: RemovedComponents<'w, 's, ZenPeek>,
-    retiring: RemovedComponents<'w, 's, Retiring>,
-}
-
-impl PageStateRemovals<'_, '_> {
-    fn changes(&mut self) -> PageStateRemovalChanges {
-        let header = self.header.read().count() > 0;
-        let open = self.open.read().count() > 0;
-        let side_sheet = self.side_sheet.read().count() > 0;
-        let side_sheet_position = self.side_sheet_position.read().count() > 0;
-        let vmux_window = self.vmux_window.read().count() > 0;
-        let window = self.window.read().count() > 0;
-        let node = self.node.read().count() > 0;
-        let host_window = self.host_window.read().count() > 0;
-        let layout_hidden = self.layout_hidden.read().count() > 0;
-        let url_bar_hidden = self.url_bar_hidden.read().count() > 0;
-        let zen_peek = self.zen_peek.read().count() > 0;
-        let geometry = header
-            || open
-            || side_sheet
-            || side_sheet_position
-            || vmux_window
-            || window
-            || node
-            || host_window
-            || layout_hidden
-            || url_bar_hidden
-            || zen_peek;
-        let mut state = geometry;
-        state |= self.current.read().count() > 0;
-        state |= self.browser.read().count() > 0;
-        state |= self.child_of.read().count() > 0;
-        state |= self.children.read().count() > 0;
-        state |= self.page_metadata.read().count() > 0;
-        state |= self.page_identity.read().count() > 0;
-        state |= self.page_ready.read().count() > 0;
-        state |= self.navigation.read().count() > 0;
-        state |= self.history.read().count() > 0;
-        state |= self.loading.read().count() > 0;
-        state |= self.git_diff.read().count() > 0;
-        state |= self.done.read().count() > 0;
-        state |= self.active.read().count() > 0;
-        state |= self.collapsed_pane.read().count() > 0;
-        state |= self.layout_cef.read().count() > 0;
-        state |= self.tab.read().count() > 0;
-        state |= self.stack.read().count() > 0;
-        state |= self.last_activated.read().count() > 0;
-        state |= self.pane.read().count() > 0;
-        state |= self.pane_split.read().count() > 0;
-        state |= self.zoomed.read().count() > 0;
-        state |= self.sync_panes.read().count() > 0;
-        state |= self.space.read().count() > 0;
-        state |= self.space_id.read().count() > 0;
-        state |= self.current_space.read().count() > 0;
-        state |= self.sections_expanded.read().count() > 0;
-        state |= self.uuid.read().count() > 0;
-        state |= self.bookmark_order.read().count() > 0;
-        state |= self.bookmark.read().count() > 0;
-        state |= self.pin.read().count() > 0;
-        state |= self.folder.read().count() > 0;
-        state |= self.name.read().count() > 0;
-        state |= self.collapsed.read().count() > 0;
-        state |= self.smart_folder.read().count() > 0;
-        state |= self.retiring.read().count() > 0;
-        PageStateRemovalChanges { state, geometry }
+fn detect_window_layout_removals(
+    mut header: RemovedComponents<Header>,
+    mut open: RemovedComponents<Open>,
+    mut side_sheet: RemovedComponents<SideSheet>,
+    mut side_sheet_position: RemovedComponents<SideSheetPosition>,
+    mut vmux_window: RemovedComponents<VmuxWindow>,
+    mut window: RemovedComponents<Window>,
+    mut revision: Single<(&mut StateRevision, &mut LayoutGeometryRevision)>,
+) {
+    let mut dirty = false;
+    dirty |= header.read().count() > 0;
+    dirty |= open.read().count() > 0;
+    dirty |= side_sheet.read().count() > 0;
+    dirty |= side_sheet_position.read().count() > 0;
+    dirty |= vmux_window.read().count() > 0;
+    dirty |= window.read().count() > 0;
+    if dirty {
+        let (state_revision, geometry_revision) = &mut *revision;
+        state_revision.0 = state_revision.0.wrapping_add(1);
+        geometry_revision.0 = geometry_revision.0.wrapping_add(1);
     }
 }
 
-#[derive(Clone, Copy)]
-struct PageStateRemovalChanges {
-    state: bool,
-    geometry: bool,
+fn detect_geometry_toggle_removals(
+    mut node: RemovedComponents<Node>,
+    mut host_window: RemovedComponents<HostWindow>,
+    mut layout_hidden: RemovedComponents<LayoutHidden>,
+    mut url_bar_hidden: RemovedComponents<UrlBarHidden>,
+    mut zen_peek: RemovedComponents<ZenPeek>,
+    mut revision: Single<(&mut StateRevision, &mut LayoutGeometryRevision)>,
+) {
+    let mut dirty = false;
+    dirty |= node.read().count() > 0;
+    dirty |= host_window.read().count() > 0;
+    dirty |= layout_hidden.read().count() > 0;
+    dirty |= url_bar_hidden.read().count() > 0;
+    dirty |= zen_peek.read().count() > 0;
+    if dirty {
+        let (state_revision, geometry_revision) = &mut *revision;
+        state_revision.0 = state_revision.0.wrapping_add(1);
+        geometry_revision.0 = geometry_revision.0.wrapping_add(1);
+    }
+}
+
+fn detect_page_removals(
+    mut current: RemovedComponents<Current>,
+    mut browser: RemovedComponents<Browser>,
+    mut page_metadata: RemovedComponents<PageMetadata>,
+    mut page_identity: RemovedComponents<PageIdentity>,
+    mut page_ready: RemovedComponents<PageReady>,
+    mut navigation: RemovedComponents<NavigationState>,
+    mut history: RemovedComponents<HostHistory>,
+    mut state_revision: Single<&mut StateRevision>,
+) {
+    let mut dirty = false;
+    dirty |= current.read().count() > 0;
+    dirty |= browser.read().count() > 0;
+    dirty |= page_metadata.read().count() > 0;
+    dirty |= page_identity.read().count() > 0;
+    dirty |= page_ready.read().count() > 0;
+    dirty |= navigation.read().count() > 0;
+    dirty |= history.read().count() > 0;
+    if dirty {
+        state_revision.0 = state_revision.0.wrapping_add(1);
+    }
+}
+
+fn detect_page_activity_removals(
+    mut loading: RemovedComponents<Loading>,
+    mut git_diff: RemovedComponents<GitDiffSource>,
+    mut done: RemovedComponents<AgentDoneUnseen>,
+    mut active: RemovedComponents<Active>,
+    mut layout_cef: RemovedComponents<LayoutCef>,
+    mut retiring: RemovedComponents<Retiring>,
+    mut state_revision: Single<&mut StateRevision>,
+) {
+    let mut dirty = false;
+    dirty |= loading.read().count() > 0;
+    dirty |= git_diff.read().count() > 0;
+    dirty |= done.read().count() > 0;
+    dirty |= active.read().count() > 0;
+    dirty |= layout_cef.read().count() > 0;
+    dirty |= retiring.read().count() > 0;
+    if dirty {
+        state_revision.0 = state_revision.0.wrapping_add(1);
+    }
+}
+
+fn detect_hierarchy_pane_removals(
+    mut child_of: RemovedComponents<ChildOf>,
+    mut children: RemovedComponents<Children>,
+    mut tab: RemovedComponents<Tab>,
+    mut stack: RemovedComponents<Stack>,
+    mut last_activated: RemovedComponents<LastActivatedAt>,
+    mut pane: RemovedComponents<Pane>,
+    mut pane_split: RemovedComponents<PaneSplit>,
+    mut state_revision: Single<&mut StateRevision>,
+) {
+    let mut dirty = false;
+    dirty |= child_of.read().count() > 0;
+    dirty |= children.read().count() > 0;
+    dirty |= tab.read().count() > 0;
+    dirty |= stack.read().count() > 0;
+    dirty |= last_activated.read().count() > 0;
+    dirty |= pane.read().count() > 0;
+    dirty |= pane_split.read().count() > 0;
+    if dirty {
+        state_revision.0 = state_revision.0.wrapping_add(1);
+    }
+}
+
+fn detect_space_sheet_removals(
+    mut zoomed: RemovedComponents<Zoomed>,
+    mut sync_panes: RemovedComponents<SynchronizePanes>,
+    mut space: RemovedComponents<Space>,
+    mut space_id: RemovedComponents<SpaceId>,
+    mut current_space: RemovedComponents<CurrentSpace>,
+    mut collapsed_pane: RemovedComponents<SideSheetCardCollapsed>,
+    mut sections_expanded: RemovedComponents<SideSheetSectionsExpanded>,
+    mut state_revision: Single<&mut StateRevision>,
+) {
+    let mut dirty = false;
+    dirty |= zoomed.read().count() > 0;
+    dirty |= sync_panes.read().count() > 0;
+    dirty |= space.read().count() > 0;
+    dirty |= space_id.read().count() > 0;
+    dirty |= current_space.read().count() > 0;
+    dirty |= collapsed_pane.read().count() > 0;
+    dirty |= sections_expanded.read().count() > 0;
+    if dirty {
+        state_revision.0 = state_revision.0.wrapping_add(1);
+    }
+}
+
+fn detect_bookmark_removals(
+    mut uuid: RemovedComponents<Uuid>,
+    mut bookmark_order: RemovedComponents<BookmarkOrder>,
+    mut bookmark: RemovedComponents<Bookmark>,
+    mut pin: RemovedComponents<Pin>,
+    mut state_revision: Single<&mut StateRevision>,
+) {
+    let mut dirty = false;
+    dirty |= uuid.read().count() > 0;
+    dirty |= bookmark_order.read().count() > 0;
+    dirty |= bookmark.read().count() > 0;
+    dirty |= pin.read().count() > 0;
+    if dirty {
+        state_revision.0 = state_revision.0.wrapping_add(1);
+    }
+}
+
+fn detect_folder_removals(
+    mut folder: RemovedComponents<Folder>,
+    mut name: RemovedComponents<Name>,
+    mut collapsed: RemovedComponents<Collapsed>,
+    mut smart_folder: RemovedComponents<SmartBookmarkFolder>,
+    mut state_revision: Single<&mut StateRevision>,
+) {
+    let mut dirty = false;
+    dirty |= folder.read().count() > 0;
+    dirty |= name.read().count() > 0;
+    dirty |= collapsed.read().count() > 0;
+    dirty |= smart_folder.read().count() > 0;
+    if dirty {
+        state_revision.0 = state_revision.0.wrapping_add(1);
+    }
 }
 
 type RevisionWindowTarget<'w, 's> = Single<
@@ -325,22 +383,20 @@ fn detect_window_changes(
 
 fn detect_state_changes(
     changes: StateChanges,
-    mut removals: PageStateRemovals,
     focused_stack: FocusedStack,
     settings: Option<Res<LayoutSettings>>,
     repo_info: Option<Single<Ref<RepoInfoCache>>>,
     mut revision: Single<(&mut StateRevision, &mut LayoutGeometryRevision)>,
 ) {
-    let removals = removals.changes();
     let settings_changed = settings.as_ref().is_some_and(|s| s.is_changed());
     let resource_changed = focused_stack.is_changed()
         || settings_changed
         || repo_info.as_ref().is_some_and(|value| value.is_changed());
     let (state_revision, geometry_revision) = &mut *revision;
-    if resource_changed || changes.any() || removals.state {
+    if resource_changed || changes.any() {
         state_revision.0 = state_revision.0.wrapping_add(1);
     }
-    if settings_changed || changes.geometry_any() || removals.geometry {
+    if settings_changed || changes.geometry_any() {
         geometry_revision.0 = geometry_revision.0.wrapping_add(1);
     }
 }

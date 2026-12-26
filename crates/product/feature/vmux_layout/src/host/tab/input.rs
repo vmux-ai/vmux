@@ -1,6 +1,6 @@
 use crate::event::{TabActivateRequest, TabCloseRequest, TabCreateRequest, TabReorderRequest};
-use crate::{TabLayoutSpawnContent, TabLayoutSpawnRequest, host::swap::SiblingOrder};
-use bevy::ecs::system::{Commands, SystemParam};
+use crate::{TabLayoutSpawnContent, TabLayoutSpawnRequest, host::swap::MoveSibling};
+use bevy::ecs::system::Commands;
 use bevy::prelude::*;
 use vmux_ecs::LastActivatedAt;
 use vmux_ecs::{UiEvent, UiIpcEventPlugin};
@@ -87,19 +87,23 @@ fn create_from_page(
 
 fn request_close(
     trigger: On<UiEvent<TabCloseRequest>>,
-    targets: TabTargets,
+    tabs: Query<(Entity, &LastActivatedAt), (With<Tab>, Without<crate::presentation::Retiring>)>,
+    scope: crate::window::WindowScope,
     active_tab_param: crate::stack::ActiveTabParam,
     mut close_requests: MessageWriter<CloseTabRequest>,
 ) {
+    let origin = trigger.event_target();
     let active_tab = active_tab_param.get();
     let requested = trigger.event().payload.tab_id.as_deref();
     let target = match requested {
-        Some(requested) => targets.resolve(requested, trigger.event_target()),
-        None => active_tab.filter(|tab| {
-            targets
-                .scope
-                .contains_current_space(trigger.event_target(), *tab)
-        }),
+        Some(requested) => requested
+            .parse()
+            .ok()
+            .and_then(Entity::try_from_bits)
+            .filter(|&entity| {
+                tabs.contains(entity) && scope.contains_current_space(origin, entity)
+            }),
+        None => active_tab.filter(|&tab| scope.contains_current_space(origin, tab)),
     };
     let Some(target) = target else { return };
     close_requests.write(CloseTabRequest { tab: target });
@@ -107,10 +111,19 @@ fn request_close(
 
 fn request_activate(
     trigger: On<UiEvent<TabActivateRequest>>,
-    targets: TabTargets,
+    tabs: Query<(Entity, &LastActivatedAt), (With<Tab>, Without<crate::presentation::Retiring>)>,
+    scope: crate::window::WindowScope,
     mut commands: Commands,
 ) {
-    let Some(target) = targets.resolve(&trigger.event().payload.tab_id, trigger.event_target())
+    let origin = trigger.event_target();
+    let Some(target) = trigger
+        .event()
+        .payload
+        .tab_id
+        .parse()
+        .ok()
+        .and_then(Entity::try_from_bits)
+        .filter(|&entity| tabs.contains(entity) && scope.contains_current_space(origin, entity))
     else {
         return;
     };
@@ -119,15 +132,30 @@ fn request_activate(
 
 fn request_reorder(
     trigger: On<UiEvent<TabReorderRequest>>,
-    targets: TabTargets,
+    tabs: Query<(Entity, &LastActivatedAt), (With<Tab>, Without<crate::presentation::Retiring>)>,
+    scope: crate::window::WindowScope,
     child_of: Query<&ChildOf>,
-    mut order: SiblingOrder,
+    children_query: Query<&Children>,
+    mut commands: Commands,
 ) {
+    let origin = trigger.event_target();
     let request = &trigger.event().payload;
-    let Some(source) = targets.resolve(&request.tab_id, trigger.event_target()) else {
+    let Some(source) = request
+        .tab_id
+        .parse()
+        .ok()
+        .and_then(Entity::try_from_bits)
+        .filter(|&entity| tabs.contains(entity) && scope.contains_current_space(origin, entity))
+    else {
         return;
     };
-    let Some(target) = targets.resolve(&request.target_tab_id, trigger.event_target()) else {
+    let Some(target) = request
+        .target_tab_id
+        .parse()
+        .ok()
+        .and_then(Entity::try_from_bits)
+        .filter(|&entity| tabs.contains(entity) && scope.contains_current_space(origin, entity))
+    else {
         return;
     };
     if source == target {
@@ -143,45 +171,34 @@ fn request_reorder(
         return;
     }
     let parent = source_parent.parent();
-    let (kind_positions, from, to) = {
-        let Ok(siblings) = order.children.get(parent) else {
-            return;
-        };
-        let kind_positions = siblings
-            .iter()
-            .enumerate()
-            .filter(|(_, entity)| targets.tabs.contains(*entity))
-            .map(|(index, _)| index)
-            .collect::<Vec<_>>();
-        let Some(from) = SiblingOrder::index(source, siblings, &kind_positions) else {
-            return;
-        };
-        let Some(to) = SiblingOrder::index(target, siblings, &kind_positions) else {
-            return;
-        };
-        (kind_positions, from, to)
+    let Ok(siblings) = children_query.get(parent) else {
+        return;
+    };
+    let kind_positions = siblings
+        .iter()
+        .enumerate()
+        .filter(|(_, entity)| tabs.contains(*entity))
+        .map(|(index, _)| index)
+        .collect::<Vec<_>>();
+    let Some(from) = kind_positions
+        .iter()
+        .position(|&position| siblings[position] == source)
+    else {
+        return;
+    };
+    let Some(to) = kind_positions
+        .iter()
+        .position(|&position| siblings[position] == target)
+    else {
+        return;
     };
     let destination = request
         .drop_placement
         .destination(from, to, kind_positions.len());
-    order.move_to(parent, &kind_positions, from, destination);
-}
-
-#[derive(SystemParam)]
-struct TabTargets<'w, 's> {
-    tabs: Query<
-        'w,
-        's,
-        (Entity, &'static LastActivatedAt),
-        (With<Tab>, Without<crate::presentation::Retiring>),
-    >,
-    scope: crate::window::WindowScope<'w, 's>,
-}
-
-impl TabTargets<'_, '_> {
-    fn resolve(&self, id: &str, origin: Entity) -> Option<Entity> {
-        let entity = Entity::try_from_bits(id.parse().ok()?)?;
-        (self.tabs.contains(entity) && self.scope.contains_current_space(origin, entity))
-            .then_some(entity)
-    }
+    commands.queue(MoveSibling {
+        parent,
+        kind_positions,
+        from,
+        to: destination,
+    });
 }

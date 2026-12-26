@@ -29,43 +29,6 @@ impl Plugin for PointerResizePlugin {
 #[derive(Component, Default)]
 struct PointerCursor(u64);
 
-#[derive(SystemParam)]
-struct PointerCursors<'w, 's> {
-    windows:
-        Query<'w, 's, (Option<&'static ResizeGrip>, Option<&'static CursorIcon>), With<Window>>,
-    commands: Commands<'w, 's>,
-}
-
-impl PointerCursors<'_, '_> {
-    fn publish(&mut self, window: Entity, mut grip: ResizeGrip, icon: CursorIcon) {
-        let Ok((current, cursor)) = self.windows.get(window) else {
-            return;
-        };
-        grip.previous_cursor = match current {
-            Some(current) => current.previous_cursor.clone(),
-            None => cursor.cloned(),
-        };
-        if current != Some(&grip) {
-            self.commands.entity(window).insert(grip);
-        }
-        if cursor != Some(&icon) {
-            self.commands.entity(window).insert(icon);
-        }
-    }
-
-    fn release(&mut self, window: Entity) {
-        let Ok((Some(grip), _)) = self.windows.get(window) else {
-            return;
-        };
-        self.commands.entity(window).remove::<ResizeGrip>();
-        if let Some(cursor) = &grip.previous_cursor {
-            self.commands.entity(window).insert(cursor.clone());
-        } else {
-            self.commands.entity(window).remove::<CursorIcon>();
-        }
-    }
-}
-
 fn initialize(
     windows: Query<Entity, (With<Window>, Without<PointerCursor>)>,
     mut commands: Commands,
@@ -98,17 +61,91 @@ struct ResizeScene<'w, 's> {
 
 #[derive(SystemParam)]
 struct ResizeControl<'w, 's> {
-    feedback: PointerCursors<'w, 's>,
     drags: Query<'w, 's, (Entity, &'static PaneDrag)>,
     captures: Query<'w, 's, &'static mut vmux_ecs::input::PointerCapture, With<Window>>,
     cursors: Query<'w, 's, &'static mut PointerCursor, With<Window>>,
     commands: Commands<'w, 's>,
 }
 
+struct ReleasePaneDrag {
+    split: Entity,
+    window: Option<Entity>,
+}
+
+impl Command for ReleasePaneDrag {
+    type Out = ();
+
+    fn apply(self, world: &mut World) {
+        if let Ok(mut split) = world.get_entity_mut(self.split) {
+            split.remove::<PaneDrag>();
+        }
+        if let Some(window) = self.window
+            && let Some(mut capture) = world.get_mut::<vmux_ecs::input::PointerCapture>(window)
+            && capture.claim.owner == Some(self.split)
+        {
+            capture.claim.release(MouseButton::Left);
+        }
+    }
+}
+
+struct PublishResizeCursor {
+    window: Entity,
+    grip: ResizeGrip,
+    icon: CursorIcon,
+}
+
+impl Command for PublishResizeCursor {
+    type Out = ();
+
+    fn apply(mut self, world: &mut World) {
+        if world.get::<Window>(self.window).is_none() {
+            return;
+        }
+        let current = world.get::<ResizeGrip>(self.window).cloned();
+        let cursor = world.get::<CursorIcon>(self.window).cloned();
+        self.grip.previous_cursor = match &current {
+            Some(current) => current.previous_cursor.clone(),
+            None => cursor.clone(),
+        };
+        if current.as_ref() != Some(&self.grip) {
+            world.entity_mut(self.window).insert(self.grip);
+        }
+        if cursor.as_ref() != Some(&self.icon) {
+            world.entity_mut(self.window).insert(self.icon);
+        }
+    }
+}
+
+struct ReleaseResizeCursor(Entity);
+
+impl Command for ReleaseResizeCursor {
+    type Out = ();
+
+    fn apply(self, world: &mut World) {
+        if world.get::<Window>(self.0).is_none() {
+            return;
+        }
+        let Some(previous) = world
+            .get::<ResizeGrip>(self.0)
+            .map(|grip| grip.previous_cursor.clone())
+        else {
+            return;
+        };
+        let mut entity = world.entity_mut(self.0);
+        entity.remove::<ResizeGrip>();
+        if let Some(cursor) = previous {
+            entity.insert(cursor);
+        } else {
+            entity.remove::<CursorIcon>();
+        }
+    }
+}
+
 #[derive(SystemParam)]
-struct ResizeSizes<'w, 's> {
+struct ResizeDrag<'w, 's> {
     nodes: Query<'w, 's, &'static mut Node, Without<vmux_ecs::WindowOverlay>>,
     panes: Query<'w, 's, &'static mut PaneSize>,
+    commands: Commands<'w, 's>,
 }
 
 impl ResizeScene<'_, '_> {
@@ -136,7 +173,7 @@ impl ResizeScene<'_, '_> {
         hit: Vec2,
         pressed: bool,
         control: &mut ResizeControl,
-        sizes: &ResizeSizes,
+        resize: &mut ResizeDrag,
     ) -> bool {
         let window = event.window;
         for (entity, split, children) in &self.splits {
@@ -170,7 +207,11 @@ impl ResizeScene<'_, '_> {
                         PaneSplitDirection::Column => SystemCursorIcon::RowResize,
                     }
                 };
-                control.feedback.publish(window, grip, icon.into());
+                resize.commands.queue(PublishResizeCursor {
+                    window,
+                    grip,
+                    icon: icon.into(),
+                });
                 if pressed {
                     if let Ok(mut capture) = control.captures.get_mut(window) {
                         capture.claim.claim(entity, MouseButton::Left);
@@ -187,11 +228,11 @@ impl ResizeScene<'_, '_> {
                             PaneSplitDirection::Row => hit.x,
                             PaneSplitDirection::Column => hit.y,
                         },
-                        previous_grow: sizes
+                        previous_grow: resize
                             .nodes
                             .get(previous_entity)
                             .map_or(1.0, |node| node.flex_grow),
-                        next_grow: sizes
+                        next_grow: resize
                             .nodes
                             .get(next_entity)
                             .map_or(1.0, |node| node.flex_grow),
@@ -205,16 +246,6 @@ impl ResizeScene<'_, '_> {
 }
 
 impl ResizeControl<'_, '_> {
-    fn release_drag(&mut self, split: Entity, window: Option<Entity>) {
-        self.commands.entity(split).remove::<PaneDrag>();
-        if let Some(window) = window
-            && let Ok(mut capture) = self.captures.get_mut(window)
-            && capture.claim.owner == Some(split)
-        {
-            capture.claim.release(MouseButton::Left);
-        }
-    }
-
     fn sample(
         &mut self,
         input: Option<vmux_ecs::input::PointerUpdated>,
@@ -236,12 +267,14 @@ impl ResizeControl<'_, '_> {
                 .then_some(event);
         }
         let Some(window) = scene.overlays.focused.entity() else {
-            let active: Vec<Entity> = self.drags.iter().map(|(split, _)| split).collect();
-            for split in active {
-                self.release_drag(split, scene.windows_for.get(split));
+            for (split, _) in &self.drags {
+                self.commands.queue(ReleasePaneDrag {
+                    split,
+                    window: scene.windows_for.get(split),
+                });
             }
             for (window, _, _) in &scene.windows {
-                self.feedback.release(window);
+                self.commands.queue(ReleaseResizeCursor(window));
             }
             return None;
         };
@@ -270,17 +303,16 @@ impl ResizeControl<'_, '_> {
         scene: &ResizeScene,
     ) {
         let window = scene.overlays.focused.entity();
-        let blocked = window.is_some_and(|window| scene.overlays.owns(window));
+        let blocked = window.is_some_and(|w| scene.overlays.owns(w));
         let tab = scene.active.get();
         let mut focused = false;
         for (entity, native, _) in &scene.windows {
             let is_focused = Some(entity) == window && native.focused;
             focused |= is_focused;
             if !is_focused || tab.is_none() || blocked {
-                self.feedback.release(entity);
+                self.commands.queue(ReleaseResizeCursor(entity));
             }
         }
-        let mut stale = Vec::new();
         for (split, drag) in &self.drags {
             if explicit
                 && scene.windows_for.get(split) == Some(event.window)
@@ -293,23 +325,23 @@ impl ResizeControl<'_, '_> {
             }
             let current = focused
                 && !blocked
-                && tab.is_some_and(|tab| scene.panes.contains(tab, split))
+                && tab.is_some_and(|t| scene.panes.contains(t, split))
                 && scene.windows_for.get(split) == window
                 && scene
                     .splits
                     .get(split)
-                    .is_ok_and(|(_, split, children)| scene.drag_matches(drag, split, children));
+                    .is_ok_and(|(_, s, c)| scene.drag_matches(drag, s, c));
             if !event.buttons.left || event.cancelled || !current {
-                stale.push(split);
+                self.commands.queue(ReleasePaneDrag {
+                    split,
+                    window: scene.windows_for.get(split),
+                });
             }
-        }
-        for split in stale {
-            self.release_drag(split, scene.windows_for.get(split));
         }
     }
 }
 
-impl ResizeSizes<'_, '_> {
+impl ResizeDrag<'_, '_> {
     fn dragging(
         &mut self,
         window: Entity,
@@ -341,13 +373,15 @@ impl ResizeSizes<'_, '_> {
                 {
                     capture.claim.release(MouseButton::Left);
                 }
-                control.feedback.release(window);
+                self.commands.queue(ReleaseResizeCursor(window));
                 continue;
             };
             let grip = ResizeGrip::between(split.direction, *previous, *next);
-            control
-                .feedback
-                .publish(window, grip, SystemCursorIcon::Grabbing.into());
+            self.commands.queue(PublishResizeCursor {
+                window,
+                grip,
+                icon: SystemCursorIcon::Grabbing.into(),
+            });
             let position = match split.direction {
                 PaneSplitDirection::Row => cursor.x,
                 PaneSplitDirection::Column => cursor.y,
@@ -421,7 +455,7 @@ fn drag(
     input: On<PointerResize>,
     scene: ResizeScene,
     mut control: ResizeControl,
-    mut sizes: ResizeSizes,
+    mut resize: ResizeDrag,
 ) {
     let explicit = input.0.is_some();
     let Some(event) = control.sample(input.0, &scene) else {
@@ -437,14 +471,16 @@ fn drag(
         return;
     };
     if !native.focused || scene.overlays.owns(window) {
-        let active: Vec<Entity> = control.drags.iter().map(|(split, _)| split).collect();
-        for split in active {
-            control.release_drag(split, scene.windows_for.get(split));
+        for (split, _) in &control.drags {
+            control.commands.queue(ReleasePaneDrag {
+                split,
+                window: scene.windows_for.get(split),
+            });
         }
         return;
     }
     let Some(cursor) = event.position_px else {
-        control.feedback.release(window);
+        resize.commands.queue(ReleaseResizeCursor(window));
         return;
     };
     let hit = if just_pressed {
@@ -452,15 +488,15 @@ fn drag(
     } else {
         cursor
     };
-    if pressed && sizes.dragging(window, tab, cursor, &scene, &mut control) {
+    if pressed && resize.dragging(window, tab, cursor, &scene, &mut control) {
         return;
     }
     if pressed && !just_pressed {
-        control.feedback.release(window);
+        resize.commands.queue(ReleaseResizeCursor(window));
         return;
     }
-    if scene.preview(&event, tab, hit, just_pressed, &mut control, &sizes) {
+    if scene.preview(&event, tab, hit, just_pressed, &mut control, &mut resize) {
         return;
     }
-    control.feedback.release(window);
+    resize.commands.queue(ReleaseResizeCursor(window));
 }

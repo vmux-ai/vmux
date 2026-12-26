@@ -234,118 +234,78 @@ fn changed(mut changes: PresentationChanges) -> bool {
     changes.take()
 }
 
-#[derive(SystemParam)]
-struct PendingTransitions<'w, 's> {
-    pending: Query<'w, 's, (Entity, &'static Transition, Has<Active>)>,
-    clock: Option<Res<'w, Clock>>,
-}
-
-impl PendingTransitions<'_, '_> {
-    fn resolve(
-        &self,
-    ) -> (
-        HashSet<Entity>,
-        HashSet<Entity>,
-        HashMap<Entity, Transition>,
-    ) {
-        let fallback = Clock::real();
-        let now = (self.clock.as_deref().unwrap_or(&fallback)).now();
-        let expired = self
-            .pending
-            .iter()
-            .filter_map(|(incoming, transition, _)| {
-                (now >= transition.deadline).then_some(incoming)
-            })
-            .collect::<HashSet<_>>();
-        let active_owners = self
-            .pending
-            .iter()
-            .filter(|(incoming, _, active)| *active && !expired.contains(incoming))
-            .map(|(incoming, transition, _)| (transition.outgoing, incoming))
-            .collect::<HashMap<_, _>>();
-        let superseded = self
-            .pending
-            .iter()
-            .filter(|(incoming, transition, active)| {
-                !*active
-                    && !expired.contains(incoming)
-                    && active_owners.contains_key(&transition.outgoing)
-            })
-            .map(|(incoming, _, _)| incoming)
-            .collect::<HashSet<_>>();
-        let mut effective = self
-            .pending
-            .iter()
-            .filter(|(incoming, _, _)| !expired.contains(incoming))
-            .map(|(incoming, transition, _)| (incoming, transition.clone()))
-            .collect::<HashMap<_, _>>();
-        for incoming in &superseded {
-            if let Some(transition) = effective.remove(incoming)
-                && let Some(owner) = active_owners.get(&transition.outgoing)
-                && let Some(owner_transition) = effective.get_mut(owner)
-            {
-                let mut retained = owner_transition
-                    .retire
-                    .iter()
-                    .copied()
-                    .collect::<HashSet<_>>();
-                for entity in &transition.retire {
-                    if retained.insert(*entity) {
-                        owner_transition.retire.push(*entity);
-                    }
-                }
-                if owner_transition.reset_tab.is_none() {
-                    owner_transition.reset_tab = transition.reset_tab;
-                }
-                if transition.timeout == TimeoutDisposition::Commit {
-                    owner_transition.timeout = TimeoutDisposition::Commit;
-                }
-            }
-        }
-        (expired, superseded, effective)
-    }
-}
-
 fn settle(
-    pending: PendingTransitions,
+    pending: Query<(Entity, &Transition, Has<Active>)>,
+    clock: Option<Res<Clock>>,
     readiness: PresentationReadiness,
     wake: Option<Res<TimeWake>>,
     mut commit: TransitionCommit,
 ) {
-    if pending.pending.is_empty() {
+    if pending.is_empty() {
         return;
     }
-    let (expired, superseded, effective) = pending.resolve();
-    for (incoming, transition, active) in &pending.pending {
+    let fallback = Clock::real();
+    let now = (clock.as_deref().unwrap_or(&fallback)).now();
+    let mut expired = HashSet::new();
+    let mut active_owners = HashMap::new();
+    let mut effective = HashMap::new();
+    for (incoming, transition, active) in &pending {
+        if now >= transition.deadline {
+            expired.insert(incoming);
+            continue;
+        }
+        if active {
+            active_owners.insert(transition.outgoing, incoming);
+        }
+        effective.insert(incoming, transition.clone());
+    }
+    let mut superseded = HashSet::new();
+    for (incoming, transition, active) in &pending {
+        if active
+            || expired.contains(&incoming)
+            || !active_owners.contains_key(&transition.outgoing)
+        {
+            continue;
+        }
+        superseded.insert(incoming);
+        if let Some(transition) = effective.remove(&incoming)
+            && let Some(owner) = active_owners.get(&transition.outgoing)
+            && let Some(owner_transition) = effective.get_mut(owner)
+        {
+            let mut retained: HashSet<Entity> = owner_transition.retire.iter().copied().collect();
+            for &entity in &transition.retire {
+                if retained.insert(entity) {
+                    owner_transition.retire.push(entity);
+                }
+            }
+            if owner_transition.reset_tab.is_none() {
+                owner_transition.reset_tab = transition.reset_tab;
+            }
+            if transition.timeout == TimeoutDisposition::Commit {
+                owner_transition.timeout = TimeoutDisposition::Commit;
+            }
+        }
+    }
+    let mut ready = HashSet::new();
+    let mut retained = Vec::new();
+    for (incoming, transition, active) in &pending {
         if active
             && let Some(merged) = effective.get(&incoming)
             && merged != transition
         {
             commit.commands.entity(incoming).insert(merged.clone());
         }
+        if expired.contains(&incoming) || superseded.contains(&incoming) {
+            continue;
+        }
+        if readiness.descendant(incoming) {
+            ready.insert(incoming);
+        } else {
+            retained.push((incoming, transition.outgoing));
+        }
     }
-    let ready = pending
-        .pending
-        .iter()
-        .filter_map(|(incoming, _, _)| {
-            if expired.contains(&incoming) || superseded.contains(&incoming) {
-                return None;
-            }
-            readiness.descendant(incoming).then_some(incoming)
-        })
-        .collect::<HashSet<_>>();
-    let retained = pending
-        .pending
-        .iter()
-        .filter(|(incoming, _, _)| {
-            !expired.contains(incoming)
-                && !superseded.contains(incoming)
-                && !ready.contains(incoming)
-        })
-        .map(|(incoming, transition, _)| (incoming, transition.outgoing))
-        .collect::<Vec<_>>();
     let mut retired = HashSet::new();
-    for (incoming, original, _) in &pending.pending {
+    for (incoming, original, _) in &pending {
         if expired.contains(&incoming) {
             continue;
         }
@@ -360,15 +320,14 @@ fn settle(
         commit.commands.entity(incoming).try_remove::<Transition>();
         commit.apply(transition, &mut retired);
     }
-    let retained_outgoing = retained
+    let retained_outgoing: HashSet<Entity> = retained
         .iter()
         .filter_map(|(owner, outgoing)| (!retired.contains(owner)).then_some(*outgoing))
-        .collect::<HashSet<_>>();
-    for entity in retired.iter().copied() {
-        if retained_outgoing.contains(&entity) {
-            continue;
-        }
-        if let Ok(mut entity) = commit.commands.get_entity(entity) {
+        .collect();
+    for entity in retired {
+        if !retained_outgoing.contains(&entity)
+            && let Ok(mut entity) = commit.commands.get_entity(entity)
+        {
             entity.try_insert(Retired);
         }
     }

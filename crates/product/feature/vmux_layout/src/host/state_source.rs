@@ -136,28 +136,9 @@ fn spawn_revision(mut commands: Commands) {
 }
 
 #[derive(SystemParam)]
-pub struct LayoutDelivery<'w, 's> {
-    browsers: Option<NonSend<'w, Browsers>>,
-    layouts: Query<'w, 's, Has<UiIpcReady>, With<LayoutCef>>,
-}
-
-impl LayoutDelivery<'_, '_> {
-    pub fn available(&self, entity: Entity) -> bool {
-        let Ok(surface_ready) = self.layouts.get(entity) else {
-            return false;
-        };
-        surface_ready
-            || self
-                .browsers
-                .as_ref()
-                .is_some_and(|browsers| browsers.can_emit_to(&entity))
-    }
-}
-
-#[derive(SystemParam)]
 pub struct LayoutProjection<'w, 's, T: Send + Sync + 'static> {
     pub commands: Commands<'w, 's>,
-    delivery: LayoutDelivery<'w, 's>,
+    browsers: Option<NonSend<'w, Browsers>>,
     pub layout: FocusedLayout<'w, 's>,
     revision: Single<'w, 's, &'static StateRevision>,
     receipts: Query<
@@ -165,6 +146,7 @@ pub struct LayoutProjection<'w, 's, T: Send + Sync + 'static> {
         's,
         (
             Ref<'static, LayoutCef>,
+            Has<UiIpcReady>,
             Option<&'static ProjectionReceipt<T>>,
         ),
     >,
@@ -192,10 +174,15 @@ impl<T: Send + Sync + 'static> LayoutProjection<'_, '_, T> {
         force: bool,
     ) -> Option<ProjectionTarget> {
         let (entity, ready_changed) = self.layout.get()?;
-        if !self.delivery.available(entity) {
+        let (owner, surface_ready, receipt) = self.receipts.get(entity).ok()?;
+        let delivery_ready = surface_ready
+            || self
+                .browsers
+                .as_ref()
+                .is_some_and(|browsers| browsers.can_emit_to(&entity));
+        if !delivery_ready {
             return None;
         }
-        let (owner, receipt) = self.receipts.get(entity).ok()?;
         let page_ready_changed = ready_changed || owner.is_added();
         if !force
             && !page_ready_changed
@@ -215,7 +202,7 @@ impl<T: Send + Sync + 'static> LayoutProjection<'_, '_, T> {
             .receipts
             .get(target.entity)
             .ok()
-            .and_then(|(_, receipt)| receipt);
+            .and_then(|(_, _, receipt)| receipt);
         let changed =
             target.page_ready_changed || previous.is_none_or(|previous| previous.body != body);
         self.commands

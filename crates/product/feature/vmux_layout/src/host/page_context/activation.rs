@@ -11,9 +11,9 @@ use vmux_worktree::io::{
 };
 
 use super::state::{
-    CheckoutWork, ErrorObserved, ExecutionDirectory, GitDirectory, MainProject, ObservedBranch,
-    ProjectActivation, ProjectActivationContext, ProjectActivationOutcome, RepositoryRoot,
-    ResolutionEffects, ResolutionError, ResolutionProgress, ResolutionWork, ResolvePhase,
+    CheckoutWork, ErrorObserved, ExecutionDirectory, FailResolution, GitDirectory, MainProject,
+    ObservedBranch, ProjectActivation, ProjectActivationContext, ProjectActivationOutcome,
+    RepositoryRoot, ResolutionError, ResolutionProgress, ResolutionWork, ResolvePhase,
     ResolvedBase, ResolvedWorkspace, TargetCheckout,
 };
 use super::{ActivationStep, PendingWorkspaceSelection};
@@ -53,7 +53,7 @@ fn selection_ready(
         ),
         Without<ResolvedWorkspace>,
     >,
-    mut effects: ResolutionEffects,
+    mut commands: Commands,
 ) {
     for (operation, checkout, git, directory, project, repository, branch, base, progress) in
         &operations
@@ -73,7 +73,11 @@ fn selection_ready(
             {
                 Ok(ready) => ready,
                 Err(error) => {
-                    effects.fail(operation, None, error.to_string());
+                    commands.queue(FailResolution {
+                        operation,
+                        job: None,
+                        error: error.to_string(),
+                    });
                     continue;
                 }
             };
@@ -81,15 +85,12 @@ fn selection_ready(
         } else {
             None
         };
-        effects
-            .commands
-            .entity(operation)
-            .insert(ResolvedWorkspace {
-                startup_dir: directory.0.to_string_lossy().into_owned(),
-                project_dir: project,
-                branch: branch.0.clone(),
-                worktree,
-            });
+        commands.entity(operation).insert(ResolvedWorkspace {
+            startup_dir: directory.0.to_string_lossy().into_owned(),
+            project_dir: project,
+            branch: branch.0.clone(),
+            worktree,
+        });
     }
 }
 
@@ -98,7 +99,7 @@ fn checkout_prepared(
     mut failed: MessageReader<CheckoutFailed>,
     operations: Query<(Entity, &CheckoutWork, &Cwd, &ResolutionProgress)>,
     checkouts: Query<&PreparedCheckout>,
-    mut effects: ResolutionEffects,
+    mut commands: Commands,
 ) {
     for prepared in prepared.read() {
         let Ok(checkout) = checkouts.get(prepared.operation) else {
@@ -109,7 +110,7 @@ fn checkout_prepared(
                 continue;
             }
             let activation = &checkout.activation;
-            effects.commands.entity(operation).insert((
+            commands.entity(operation).insert((
                 ResolvedWorkspace {
                     startup_dir: activation.execution_dir.to_string_lossy().into_owned(),
                     project_dir: project.0.to_string_lossy().into_owned(),
@@ -128,7 +129,11 @@ fn checkout_prepared(
                     ResolvePhase::AwaitCheckout | ResolvePhase::Committing
                 )
             {
-                effects.fail(operation, None, failure.error.clone());
+                commands.queue(FailResolution {
+                    operation,
+                    job: None,
+                    error: failure.error.clone(),
+                });
             }
         }
     }

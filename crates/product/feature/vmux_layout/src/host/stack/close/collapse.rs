@@ -2,18 +2,19 @@ use std::collections::HashSet;
 
 use bevy::ecs::system::{Commands, SystemParam};
 use bevy::prelude::*;
-use vmux_ecs::ActivateRequest;
+use vmux_ecs::{ActivateRequest, LastActivatedAt};
 use vmux_flex::prelude::*;
 
 use crate::event::PANE_GAP_PX;
 use crate::pane::{Pane, PaneSize, PaneSplit};
 
-use super::StackCloser;
+use super::{CloseBatch, StackCloser};
 
 #[derive(SystemParam)]
 pub(super) struct PaneSiblingCollapser<'w, 's> {
     pane_sizes: Query<'w, 's, &'static PaneSize>,
     nodes: Query<'w, 's, &'static mut Node, With<Pane>>,
+    pane_ts: Query<'w, 's, (Entity, &'static LastActivatedAt), With<Pane>>,
 }
 
 impl PaneSiblingCollapser<'_, '_> {
@@ -36,10 +37,29 @@ impl PaneSiblingCollapser<'_, '_> {
                 commands.entity(child).try_insert(ChildOf(parent));
             }
         }
-        let new_active_pane = if closer.splits.contains(sibling) {
-            self.promote_split_sibling(parent, sibling, closer, commands)
+        let new_active_pane = if let Ok(split) = closer.splits.get(sibling) {
+            let direction = split.direction;
+            let active_pane = closer.panes.first_leaf(sibling);
+            commands.entity(sibling).remove::<ChildOf>().try_despawn();
+            commands.entity(parent).insert(PaneSplit { direction });
+            if let Ok(mut node) = self.nodes.get_mut(parent) {
+                node.flex_direction = direction.flex_direction();
+                let gaps = direction.gaps(PANE_GAP_PX);
+                node.column_gap = gaps.column_gap;
+                node.row_gap = gaps.row_gap;
+            }
+            active_pane
         } else {
-            self.promote_leaf_sibling(parent, sibling, commands)
+            let flex_grow = self.pane_sizes.get(parent).map_or(1.0, |s| s.flex_grow);
+            commands.entity(parent).remove::<PaneSplit>().insert(Node {
+                flex_grow,
+                flex_basis: Val::Px(0.0),
+                align_items: AlignItems::Stretch,
+                justify_content: JustifyContent::Stretch,
+                ..default()
+            });
+            commands.entity(sibling).try_despawn();
+            parent
         };
         commands.entity(pane).try_despawn();
         let next = closer
@@ -56,53 +76,26 @@ impl PaneSiblingCollapser<'_, '_> {
         });
     }
 
-    fn promote_split_sibling(
-        &mut self,
-        parent: Entity,
-        sibling: Entity,
+    pub(super) fn close_among_siblings(
+        &self,
+        pane: Entity,
+        pane_siblings: &[Entity],
+        batch: &mut CloseBatch,
         closer: &StackCloser,
         commands: &mut Commands,
-    ) -> Entity {
-        let sibling_direction = closer
-            .splits
-            .get(sibling)
-            .map(|split| split.direction)
-            .unwrap_or_default();
-        let active_pane = closer.panes.first_leaf(sibling);
-        commands.entity(sibling).remove::<ChildOf>();
-        commands.entity(sibling).try_despawn();
-        commands.entity(parent).insert(PaneSplit {
-            direction: sibling_direction,
-        });
-        if let Ok(mut node) = self.nodes.get_mut(parent) {
-            node.flex_direction = sibling_direction.flex_direction();
-            let gaps = sibling_direction.gaps(PANE_GAP_PX);
-            node.column_gap = gaps.column_gap;
-            node.row_gap = gaps.row_gap;
-        }
-        active_pane
-    }
-
-    fn promote_leaf_sibling(
-        &self,
-        parent: Entity,
-        sibling: Entity,
-        commands: &mut Commands,
-    ) -> Entity {
-        let flex_grow = self
-            .pane_sizes
-            .get(parent)
-            .map(|size| size.flex_grow)
-            .unwrap_or(1.0);
-        commands.entity(parent).remove::<PaneSplit>();
-        commands.entity(parent).insert(Node {
-            flex_grow,
-            flex_basis: Val::Px(0.0),
-            align_items: AlignItems::Stretch,
-            justify_content: JustifyContent::Stretch,
-            ..default()
-        });
-        commands.entity(sibling).try_despawn();
-        parent
+    ) {
+        batch.closed_panes.insert(pane);
+        commands.entity(pane).try_despawn();
+        let newest = pane_siblings
+            .iter()
+            .copied()
+            .max_by_key(|&entity| self.pane_ts.get(entity).map(|(_, ts)| ts.0).unwrap_or(0))
+            .unwrap_or(pane_siblings[0]);
+        let leaf = closer.panes.first_leaf(newest);
+        let target = closer
+            .first_stack_to_activate(leaf)
+            .filter(|entity| !batch.closed.contains(entity))
+            .unwrap_or(leaf);
+        commands.trigger(ActivateRequest { entity: target });
     }
 }

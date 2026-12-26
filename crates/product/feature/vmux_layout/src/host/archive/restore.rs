@@ -1,4 +1,5 @@
-use bevy::ecs::system::SystemParam;
+use std::marker::PhantomData;
+
 use bevy::prelude::*;
 use bevy::window::Window;
 use vmux_ecs::EntityTarget;
@@ -99,20 +100,16 @@ impl Plugin for RestorePlugin {
     }
 }
 
-#[derive(SystemParam)]
-struct Topology<'w, 's> {
-    roots: Query<'w, 's, Option<&'static Claimed>, With<Root>>,
-    commands: Commands<'w, 's>,
-}
-
-fn admit(request: On<RestoreRequest>, mut topology: Topology) {
-    if topology
-        .roots
+fn admit(
+    request: On<RestoreRequest>,
+    roots: Query<Option<&Claimed>, With<Root>>,
+    mut commands: Commands,
+) {
+    if roots
         .get(request.root)
         .map_or(true, |claimed| claimed.is_some())
     {
-        topology
-            .commands
+        commands
             .entity(request.operation)
             .remove::<vmux_ecs::OperationRetained>()
             .insert((
@@ -121,7 +118,7 @@ fn admit(request: On<RestoreRequest>, mut topology: Topology) {
             ));
         return;
     }
-    topology.commands.entity(request.operation).insert((
+    commands.entity(request.operation).insert((
         RestoreIntent {
             root: request.root,
             space: request.space,
@@ -132,20 +129,12 @@ fn admit(request: On<RestoreRequest>, mut topology: Topology) {
         EntityTarget::<Root>::new(request.root),
         Pending,
     ));
-    topology
-        .commands
+    commands
         .entity(request.root)
         .insert(Claimed(request.operation));
 }
 
 fn preflight(world: &mut World, pending: &mut QueryState<Entity, With<Pending>>) {
-    let mut nodes = world.query::<(
-        Option<&Id>,
-        Option<&Weight>,
-        Has<Split>,
-        Has<Leaf>,
-        Has<Slot>,
-    )>();
     let pending = pending.iter(world).collect::<Vec<_>>();
     for operation in pending {
         let Some(intent) = world.get::<RestoreIntent>(operation).copied() else {
@@ -160,7 +149,10 @@ fn preflight(world: &mut World, pending: &mut QueryState<Entity, With<Pending>>)
                 )
             });
         let error = if active {
-            Topology::validate(intent, world, operation, &mut nodes).err()
+            ValidateRestore { intent, operation }
+                .apply(world)
+                .and_then(|()| ValidateTopology(intent.root).apply(world))
+                .err()
         } else {
             Some("archive restore was canceled".into())
         };
@@ -187,10 +179,14 @@ fn preflight(world: &mut World, pending: &mut QueryState<Entity, With<Pending>>)
     }
 }
 
-impl Topology<'_, '_> {
-    fn ordered_children(world: &World, parent: Entity) -> Vec<Entity> {
+pub(super) struct OrderedChildren(pub(super) Entity);
+
+impl Command for OrderedChildren {
+    type Out = Result<Vec<Entity>, std::convert::Infallible>;
+
+    fn apply(self, world: &mut World) -> Self::Out {
         let mut children = world
-            .get::<Children>(parent)
+            .get::<Children>(self.0)
             .map(|children| children.iter().collect::<Vec<_>>())
             .unwrap_or_default();
         children.sort_by_key(|child| {
@@ -201,26 +197,38 @@ impl Topology<'_, '_> {
                 child.to_bits(),
             )
         });
-        children
+        Ok(children)
     }
+}
 
-    fn first_leaf(world: &World, root: Entity) -> Option<Entity> {
-        let mut pending = vec![root];
+pub(super) struct FirstLeaf(pub(super) Entity);
+
+impl Command for FirstLeaf {
+    type Out = Result<Option<Entity>, std::convert::Infallible>;
+
+    fn apply(self, world: &mut World) -> Self::Out {
+        let mut pending = vec![self.0];
         while let Some(node) = pending.pop() {
             if world.get::<crate::pane::Pane>(node).is_some()
                 && world.get::<crate::pane::PaneSplit>(node).is_none()
             {
-                return Some(node);
+                return Ok(Some(node));
             }
             if let Some(children) = world.get::<Children>(node) {
                 pending.extend(children.iter().rev());
             }
         }
-        None
+        Ok(None)
     }
+}
 
-    fn focus(world: &mut World, node: Entity) {
-        let mut current = node;
+pub(super) struct FocusRestored(pub(super) Entity);
+
+impl Command for FocusRestored {
+    type Out = ();
+
+    fn apply(self, world: &mut World) {
+        let mut current = self.0;
         for _ in 0..128 {
             world
                 .entity_mut(current)
@@ -234,9 +242,19 @@ impl Topology<'_, '_> {
             }
         }
     }
+}
 
-    fn allocate_pages(world: &mut World, operation: Entity, leaf: Entity, live: Entity) {
-        for archive in Self::ordered_children(world, leaf) {
+pub(super) struct AllocatePages {
+    pub(super) operation: Entity,
+    pub(super) leaf: Entity,
+    pub(super) live: Entity,
+}
+
+impl Command for AllocatePages {
+    type Out = ();
+
+    fn apply(self, world: &mut World) {
+        for archive in OrderedChildren(self.leaf).apply(world).unwrap() {
             let Some(page) = world.get::<vmux_ecs::ArchivedPage>(archive).cloned() else {
                 continue;
             };
@@ -244,8 +262,8 @@ impl Topology<'_, '_> {
             let stack = world
                 .spawn((
                     crate::stack::Stack::bundle(),
-                    ChildOf(live),
-                    ScaffoldOwner(operation),
+                    ChildOf(self.live),
+                    ScaffoldOwner(self.operation),
                 ))
                 .id();
             world.entity_mut(stack).insert((
@@ -261,17 +279,29 @@ impl Topology<'_, '_> {
                 }),
             ));
             world.entity_mut(archive).insert(RestoreBinding {
-                operation,
+                operation: self.operation,
                 live: stack,
             });
             let index = world
                 .get::<vmux_ecs::Order>(archive)
                 .map_or(usize::MAX, |order| order.0 as usize);
-            Self::insert_at::<crate::stack::Stack>(world, live, stack, index);
+            InsertChildAt::<crate::stack::Stack>(self.live, stack, index, PhantomData).apply(world);
         }
     }
+}
 
-    fn insert_at<T: Component>(world: &mut World, parent: Entity, node: Entity, index: usize) {
+pub(super) struct InsertChildAt<T>(
+    pub(super) Entity,
+    pub(super) Entity,
+    pub(super) usize,
+    pub(super) PhantomData<T>,
+);
+
+impl<T: Component> Command for InsertChildAt<T> {
+    type Out = ();
+
+    fn apply(self, world: &mut World) {
+        let Self(parent, node, index, _) = self;
         let children = world
             .get::<Children>(parent)
             .map(|children| {
@@ -289,68 +319,100 @@ impl Topology<'_, '_> {
         let position = positions.get(index).copied().unwrap_or(children.len());
         world.entity_mut(parent).insert_children(position, &[node]);
     }
+}
 
-    fn in_space(world: &World, node: Entity, space: Entity) -> bool {
-        let mut current = node;
+pub(super) struct InSpace(pub(super) Entity, pub(super) Entity);
+
+impl Command for InSpace {
+    type Out = Result<bool, std::convert::Infallible>;
+
+    fn apply(self, world: &mut World) -> Self::Out {
+        let mut current = self.0;
         for _ in 0..128 {
             if world
                 .get::<crate::presentation::Retiring>(current)
                 .is_some()
             {
-                return false;
+                return Ok(false);
             }
             let Some(parent) = world.get::<ChildOf>(current) else {
-                return false;
+                return Ok(false);
             };
             current = parent.parent();
-            if current == space {
-                return world.get::<crate::presentation::Retiring>(space).is_none();
+            if current == self.1 {
+                return Ok(world.get::<crate::presentation::Retiring>(self.1).is_none());
             }
         }
-        false
+        Ok(false)
     }
+}
 
-    fn apply_weight(world: &mut World, entity: Entity, weight: f32) {
-        let mut entity = world.entity_mut(entity);
-        entity.insert(crate::pane::PaneSize { flex_grow: weight });
+pub(super) struct ApplyWeight(pub(super) Entity, pub(super) f32);
+
+impl Command for ApplyWeight {
+    type Out = ();
+
+    fn apply(self, world: &mut World) {
+        let mut entity = world.entity_mut(self.0);
+        entity.insert(crate::pane::PaneSize { flex_grow: self.1 });
         if let Some(mut node) = entity.get_mut::<vmux_flex::Node>() {
-            node.flex_grow = weight;
+            node.flex_grow = self.1;
         }
     }
+}
 
-    fn refuse(world: &mut World, operation: Entity, error: String) {
-        let op_error = vmux_ecs::OperationError::new(error)
+pub(super) struct RefuseRestore {
+    pub(super) operation: Entity,
+    pub(super) error: String,
+}
+
+impl Command for RefuseRestore {
+    type Out = ();
+
+    fn apply(self, world: &mut World) {
+        let op_error = vmux_ecs::OperationError::new(self.error)
             .unwrap_or_else(|_| vmux_ecs::OperationError::new("archive restore failed").unwrap());
         world
-            .entity_mut(operation)
+            .entity_mut(self.operation)
             .remove::<(Pending, Prepared, Allocated)>()
             .insert((vmux_ecs::OperationState::Failed, op_error));
     }
+}
 
-    fn pages(root: Entity, world: &World) -> Vec<Entity> {
-        let mut nodes = vec![root];
+pub(super) struct ArchivedPages(pub(super) Entity);
+
+impl Command for ArchivedPages {
+    type Out = Result<Vec<Entity>, std::convert::Infallible>;
+
+    fn apply(self, world: &mut World) -> Self::Out {
+        let mut nodes = vec![self.0];
         let mut pages = Vec::new();
         while let Some(node) = nodes.pop() {
             if world.get::<vmux_ecs::ArchivedPage>(node).is_some() {
                 pages.push(node);
             }
-            nodes.extend(Self::ordered_children(world, node).into_iter().rev());
+            nodes.extend(
+                OrderedChildren(node)
+                    .apply(world)
+                    .unwrap()
+                    .into_iter()
+                    .rev(),
+            );
         }
-        pages
+        Ok(pages)
     }
+}
 
-    fn validate(
-        intent: RestoreIntent,
-        world: &mut World,
-        operation: Entity,
-        nodes: &mut QueryState<(
-            Option<&Id>,
-            Option<&Weight>,
-            Has<Split>,
-            Has<Leaf>,
-            Has<Slot>,
-        )>,
-    ) -> Result<(), String> {
+pub(super) struct ValidateRestore {
+    pub(super) intent: RestoreIntent,
+    pub(super) operation: Entity,
+}
+
+impl Command for ValidateRestore {
+    type Out = Result<(), String>;
+
+    fn apply(self, world: &mut World) -> Result<(), String> {
+        let Self { intent, operation } = self;
         if world
             .get::<vmux_ecs::OperationState>(operation)
             .is_none_or(|state| {
@@ -391,20 +453,24 @@ impl Topology<'_, '_> {
         {
             return Err("archive restore Space changed windows".into());
         }
-        Self::validate_topology(intent.root, world, nodes)
+        Ok(())
     }
+}
 
-    fn validate_topology(
-        root: Entity,
-        world: &World,
-        topology: &mut QueryState<(
+pub(super) struct ValidateTopology(pub(super) Entity);
+
+impl Command for ValidateTopology {
+    type Out = Result<(), String>;
+
+    fn apply(self, world: &mut World) -> Result<(), String> {
+        let root = self.0;
+        let mut topology = world.query::<(
             Option<&Id>,
             Option<&Weight>,
             Has<Split>,
             Has<Leaf>,
             Has<Slot>,
-        )>,
-    ) -> Result<(), String> {
+        )>();
         let mut nodes = vec![root];
         let mut visited = std::collections::BTreeSet::new();
         let mut ids = std::collections::BTreeSet::new();

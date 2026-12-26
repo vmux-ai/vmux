@@ -2,16 +2,18 @@ use bevy::ecs::system::SystemParam;
 use bevy::prelude::*;
 use vmux_flex::{ComputedNode, LogicalComputedNode};
 
-use crate::pane::{Pane, PaneSplitDirection};
-use crate::tab::Tab;
+use crate::pane::{Pane, PaneSize, PaneSplit, PaneSplitDirection};
+
+use super::query::PlacementTopology;
 
 #[derive(SystemParam)]
 pub(super) struct SplitFit<'w, 's> {
     panes: Query<'w, 's, (), With<Pane>>,
-    tabs: Query<'w, 's, (), With<Tab>>,
+    splits: Query<'w, 's, &'static PaneSplit>,
     children: Query<'w, 's, &'static Children>,
     parents: Query<'w, 's, &'static ChildOf>,
     nodes: Query<'w, 's, &'static ComputedNode>,
+    weights: Query<'w, 's, &'static PaneSize>,
 }
 
 impl SplitFit<'_, '_> {
@@ -23,25 +25,22 @@ impl SplitFit<'_, '_> {
         target: Entity,
         split: Option<PaneSplitDirection>,
         horizontal_only: bool,
+        topology: &PlacementTopology,
     ) -> (Entity, Option<PaneSplitDirection>) {
         let Some(direction) = split else {
             return (target, None);
         };
-        if (!horizontal_only || direction == PaneSplitDirection::Row)
-            && !self.allows_auto_split(anchor)
-        {
-            return (anchor, None);
+        if !horizontal_only || direction == PaneSplitDirection::Row {
+            let width = self.container_width(anchor, topology);
+            if width > 0.0 && width < Self::MIN_AUTO_SPLIT_WIDTH {
+                return (anchor, None);
+            }
         }
         (target, Some(direction))
     }
 
-    pub(super) fn allows_auto_split(&self, anchor: Entity) -> bool {
-        let width = self.container_width(anchor);
-        width <= 0.0 || width >= Self::MIN_AUTO_SPLIT_WIDTH
-    }
-
-    fn container_width(&self, anchor: Entity) -> f32 {
-        let tab = self.ancestor_tab(anchor);
+    fn container_width(&self, anchor: Entity, topology: &PlacementTopology) -> f32 {
+        let tab = topology.tab(anchor);
         if let Some(tab) = tab
             && let Ok(node) = self.nodes.get(tab)
         {
@@ -80,14 +79,43 @@ impl SplitFit<'_, '_> {
         siblings.max(root_width)
     }
 
-    fn ancestor_tab(&self, anchor: Entity) -> Option<Entity> {
-        let mut current = anchor;
+    pub(super) fn axis(&self, pane: Entity) -> PaneSplitDirection {
+        let mut current = pane;
+        let mut scale = Vec2::ONE;
+        let mut size = Vec2::ZERO;
         for _ in 0..128 {
-            if self.tabs.contains(current) {
-                return Some(current);
+            if let Ok(node) = self.nodes.get(current)
+                && node.size != Vec2::ZERO
+            {
+                size = node.size * scale;
+                break;
             }
-            current = self.parents.get(current).ok()?.parent();
+            let Ok(parent) = self.parents.get(current) else {
+                break;
+            };
+            let parent = parent.parent();
+            if let Ok(split) = self.splits.get(parent) {
+                let mut total = 0.0;
+                if let Ok(children) = self.children.get(parent) {
+                    for child in children {
+                        if self.panes.contains(*child) {
+                            total += self.weights.get(*child).map_or(1.0, |s| s.flex_grow);
+                        }
+                    }
+                }
+                let weight = self.weights.get(current).map_or(1.0, |s| s.flex_grow);
+                let factor = if total > 0.0 { weight / total } else { 1.0 };
+                match split.direction {
+                    PaneSplitDirection::Row => scale.x *= factor,
+                    PaneSplitDirection::Column => scale.y *= factor,
+                }
+            }
+            current = parent;
         }
-        None
+        if size.x >= size.y {
+            PaneSplitDirection::Row
+        } else {
+            PaneSplitDirection::Column
+        }
     }
 }

@@ -113,49 +113,74 @@ pub(super) enum ResolvePhase {
     CancelDrain,
 }
 
-#[derive(SystemParam)]
-pub(super) struct ResolutionEffects<'w, 's> {
-    pub(super) progress: Query<'w, 's, &'static ResolutionProgress>,
-    pub(super) commands: Commands<'w, 's>,
+pub(super) struct SpawnResolutionIo<C> {
+    pub(super) operation: Entity,
+    pub(super) request: C,
 }
 
-impl ResolutionEffects<'_, '_> {
-    pub(super) fn is_phase(&self, operation: Entity, phase: ResolvePhase) -> bool {
-        self.progress
-            .get(operation)
-            .is_ok_and(|progress| progress.0 == phase)
-    }
+impl<C: Component> Command for SpawnResolutionIo<C> {
+    type Out = ();
 
-    pub(super) fn request_io<C: Component>(&mut self, operation: Entity, request: C) -> Entity {
-        self.commands
+    fn apply(self, world: &mut World) {
+        if world.get_entity(self.operation).is_err() {
+            return;
+        }
+        let task = world
             .spawn((
                 Name::new("Workspace resolution IO"),
                 OperationBundle::try_new("workspace.resolve.io").expect("fixed resolution IO kind"),
-                request,
-                ChildOf(operation),
+                self.request,
+                ChildOf(self.operation),
             ))
-            .id()
+            .id();
+        world
+            .entity_mut(self.operation)
+            .insert(ResolutionWork(task));
     }
+}
 
-    pub(super) fn finish(&mut self, operation: Entity, job: Entity, phase: ResolvePhase) {
-        self.commands.entity(job).try_despawn();
-        self.commands
-            .entity(operation)
-            .remove::<ResolutionWork>()
-            .insert(ResolutionProgress(phase));
-    }
+pub(super) struct FinishResolutionStep {
+    pub(super) operation: Entity,
+    pub(super) job: Entity,
+    pub(super) next: ResolvePhase,
+}
 
-    pub(super) fn fail(&mut self, operation: Entity, job: Option<Entity>, error: String) {
-        if let Some(job) = job {
-            self.commands.entity(job).try_despawn();
+impl Command for FinishResolutionStep {
+    type Out = ();
+
+    fn apply(self, world: &mut World) {
+        if let Ok(job) = world.get_entity_mut(self.job) {
+            job.despawn();
         }
-        self.commands
-            .entity(operation)
-            .remove::<ResolutionWork>()
-            .insert((
-                ResolutionError(error),
+        if let Ok(mut operation) = world.get_entity_mut(self.operation) {
+            operation
+                .remove::<ResolutionWork>()
+                .insert(ResolutionProgress(self.next));
+        }
+    }
+}
+
+pub(super) struct FailResolution {
+    pub(super) operation: Entity,
+    pub(super) job: Option<Entity>,
+    pub(super) error: String,
+}
+
+impl Command for FailResolution {
+    type Out = ();
+
+    fn apply(self, world: &mut World) {
+        if let Some(job) = self.job
+            && let Ok(job) = world.get_entity_mut(job)
+        {
+            job.despawn();
+        }
+        if let Ok(mut operation) = world.get_entity_mut(self.operation) {
+            operation.remove::<ResolutionWork>().insert((
+                ResolutionError(self.error),
                 ResolutionProgress(ResolvePhase::Failed),
             ));
+        }
     }
 }
 

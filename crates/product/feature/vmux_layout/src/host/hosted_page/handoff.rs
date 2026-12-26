@@ -58,12 +58,13 @@ fn state_changed(
 }
 
 #[derive(SystemParam)]
-struct PreviousSurfaces<'w, 's> {
+struct HandoffFailure<'w, 's> {
+    metadata: Query<'w, 's, &'static PageMetadata>,
     transitions: Query<'w, 's, (), With<PageTransition>>,
     handoffs: Query<'w, 's, (Entity, &'static SurfaceHandoff, &'static ChildOf)>,
 }
 
-impl PreviousSurfaces<'_, '_> {
+impl HandoffFailure<'_, '_> {
     fn restore_previous(
         &self,
         handoff: &SurfaceHandoff,
@@ -71,15 +72,15 @@ impl PreviousSurfaces<'_, '_> {
         commands: &mut Commands,
     ) -> bool {
         let mut restored = false;
-        for previous in &handoff.previous {
-            if self.transitions.contains(*previous) {
-                if current != Some(*previous) {
-                    commands.entity(*previous).try_despawn();
+        for &previous in &handoff.previous {
+            if self.transitions.contains(previous) {
+                if current != Some(previous) {
+                    commands.entity(previous).try_despawn();
                 }
                 continue;
             }
-            if let Ok(mut previous) = commands.get_entity(*previous) {
-                previous
+            if let Ok(mut entity) = commands.get_entity(previous) {
+                entity
                     .try_insert((Visibility::Visible, SurfaceInteractionRestore))
                     .try_remove::<(RetiredSurface, SurfaceBlocked, BinIpcBlocked)>();
                 restored = true;
@@ -88,7 +89,7 @@ impl PreviousSurfaces<'_, '_> {
         restored
     }
 
-    fn find_rollback_target(
+    fn rollback_target(
         &self,
         entity: Entity,
         stack: Entity,
@@ -100,115 +101,70 @@ impl PreviousSurfaces<'_, '_> {
                 .cloned()
                 .map(|fallback| (entity, fallback, handoff.previous.clone()));
         }
-        handoff.previous.iter().find_map(|previous| {
-            let (_, previous_handoff, previous_parent) = self.handoffs.get(*previous).ok()?;
-            if previous_parent.parent() != stack || !previous_handoff.retain_visible {
-                return None;
+        for &previous in &handoff.previous {
+            let Ok((_, prev_handoff, prev_parent)) = self.handoffs.get(previous) else {
+                continue;
+            };
+            if prev_parent.parent() != stack || !prev_handoff.retain_visible {
+                continue;
             }
-            let fallback = previous_handoff.fallback.clone()?;
-            let mut rollback_previous = handoff
+            let Some(fallback) = prev_handoff.fallback.clone() else {
+                continue;
+            };
+            let mut rollback_previous: Vec<Entity> = handoff
                 .previous
                 .iter()
                 .copied()
-                .filter(|candidate| candidate != previous)
-                .collect::<Vec<_>>();
-            for candidate in &previous_handoff.previous {
-                if *candidate != *previous && !rollback_previous.contains(candidate) {
-                    rollback_previous.push(*candidate);
+                .filter(|&candidate| candidate != previous)
+                .collect();
+            for &candidate in &prev_handoff.previous {
+                if candidate != previous && !rollback_previous.contains(&candidate) {
+                    rollback_previous.push(candidate);
                 }
             }
-            Some((*previous, fallback, rollback_previous))
-        })
+            return Some((previous, fallback, rollback_previous));
+        }
+        None
     }
-}
 
-#[derive(SystemParam)]
-struct HandoffFailure<'w, 's> {
-    metadata: Query<'w, 's, &'static PageMetadata>,
-    previous_surfaces: PreviousSurfaces<'w, 's>,
-}
-
-impl HandoffFailure<'_, '_> {
-    fn handle(
+    fn fallback(
         &self,
-        entity: Entity,
-        stack: Entity,
         handoff: &SurfaceHandoff,
         current: Option<&Current>,
-        intent: Option<&PageMetadata>,
-        now: Duration,
-        commands: &mut Commands,
-    ) {
-        if handoff.error_fallback {
-            self.previous_surfaces.restore_previous(
-                handoff,
-                current.and_then(|current| current.surface),
-                commands,
-            );
-            let mut stack_commands = commands.entity(stack);
-            if let Some(current) = current {
-                stack_commands.try_insert(current.metadata.clone());
-            }
-            stack_commands.try_remove::<(PageNavigation, Transition)>();
-            commands
-                .entity(entity)
-                .try_remove::<SurfaceOpacity>()
-                .try_despawn();
-            return;
-        }
-        let fallback = current
-            .map(|current| current.metadata.clone())
-            .filter(|metadata| !metadata.url.is_empty())
+    ) -> Option<PageMetadata> {
+        current
+            .map(|c| c.metadata.clone())
+            .filter(|m| !m.url.is_empty())
             .or_else(|| {
                 handoff
                     .previous
                     .iter()
-                    .filter(|previous| !self.previous_surfaces.transitions.contains(**previous))
-                    .find_map(|previous| self.metadata.get(*previous).ok().cloned())
-            });
-        if handoff.rollback {
-            commands.queue(HandoffErrorSpawn::from_handoff(
-                stack, entity, handoff, intent, now,
-            ));
-            return;
-        }
-        if let Some((rollback_surface, fallback, rollback_previous)) = self
-            .previous_surfaces
-            .find_rollback_target(entity, stack, handoff, fallback.as_ref())
-        {
-            commands.queue(HandoffRollback {
-                entity,
-                stack,
-                rollback_surface,
-                fallback,
-                rollback_previous,
-                now,
-            });
-            return;
-        }
-        let restored = self.previous_surfaces.restore_previous(
-            handoff,
-            current.and_then(|current| current.surface),
-            commands,
-        );
-        if restored {
+                    .filter(|p| !self.transitions.contains(**p))
+                    .find_map(|p| self.metadata.get(*p).ok().cloned())
+            })
+    }
+}
+
+struct ClearFailedHandoff(Entity, Entity, Option<PageMetadata>, Option<Entity>, bool);
+
+impl Command for ClearFailedHandoff {
+    type Out = ();
+
+    fn apply(self, world: &mut World) {
+        let Self(stack, entity, fallback, current_surface, update_current) = self;
+        if let Ok(mut stack) = world.get_entity_mut(stack) {
             if let Some(fallback) = fallback {
-                let surface = current.and_then(|current| current.surface);
-                commands
-                    .entity(stack)
-                    .try_insert((fallback.clone(), Current::new(surface, fallback)));
+                if update_current {
+                    stack.insert((fallback.clone(), Current::new(current_surface, fallback)));
+                } else {
+                    stack.insert(fallback);
+                }
             }
-            commands
-                .entity(stack)
-                .try_remove::<(PageNavigation, Transition)>();
-            commands
-                .entity(entity)
-                .try_remove::<SurfaceOpacity>()
-                .try_despawn();
-        } else {
-            commands.queue(HandoffErrorSpawn::from_handoff(
-                stack, entity, handoff, intent, now,
-            ));
+            stack.remove::<(PageNavigation, Transition)>();
+        }
+        if let Ok(mut entity) = world.get_entity_mut(entity) {
+            entity.remove::<SurfaceOpacity>();
+            entity.despawn();
         }
     }
 }
@@ -441,34 +397,27 @@ fn finish(
     }
     for (entity, handoff, parent) in &handoffs {
         let stack = parent.parent();
-        let transition = page_transitions
+        let transition = page_transitions.get(stack).ok().map(|(_, t)| t);
+        let slot_matches =
+            transition.is_some_and(|t| t.incoming == entity && t.request == handoff.navigation);
+        let navigation_matches = navigations
             .get(stack)
-            .ok()
-            .map(|(_, transition)| transition);
-        let slot_matches = transition.is_some_and(|transition| {
-            transition.incoming == entity && transition.request == handoff.navigation
-        });
-        let navigation_matches = navigations.get(stack).is_ok_and(|navigation| {
-            vmux_ecs::PageNavigationOps(*navigation).matches(handoff.navigation)
-        });
+            .is_ok_and(|n| vmux_ecs::PageNavigationOps(*n).matches(handoff.navigation));
         if slot_matches && !navigation_matches {
             continue;
         }
-        let is_current = slot_matches && navigation_matches;
-        if !is_current {
-            if retained_by_current.contains(&entity) {
-                continue;
-            }
-            for previous in &handoff.previous {
-                if retained_by_current.contains(previous) {
-                    continue;
+        if !(slot_matches && navigation_matches) {
+            if !retained_by_current.contains(&entity) {
+                for previous in &handoff.previous {
+                    if !retained_by_current.contains(previous) {
+                        commands
+                            .entity(*previous)
+                            .try_insert(SurfaceInteractionRestore)
+                            .try_remove::<(SurfaceBlocked, BinIpcBlocked)>();
+                    }
                 }
-                commands
-                    .entity(*previous)
-                    .try_insert(SurfaceInteractionRestore)
-                    .try_remove::<(SurfaceBlocked, BinIpcBlocked)>();
+                commands.entity(entity).try_despawn();
             }
-            commands.entity(entity).try_despawn();
             continue;
         }
         let Some(transition) = transition else {
@@ -477,20 +426,51 @@ fn finish(
         let current = currents.get(stack).ok();
         let intent = failure.metadata.get(stack).ok();
         if transition.phase == Phase::Failed {
-            failure.handle(
-                entity,
-                stack,
-                handoff,
-                current,
-                intent,
-                time.elapsed(),
-                &mut commands,
-            );
+            let now = time.elapsed();
+            let current_surface = current.and_then(|c| c.surface);
+            if handoff.error_fallback {
+                failure.restore_previous(handoff, current_surface, &mut commands);
+                commands.queue(ClearFailedHandoff(
+                    stack,
+                    entity,
+                    current.map(|c| c.metadata.clone()),
+                    current_surface,
+                    false,
+                ));
+                continue;
+            }
+            let fallback = failure.fallback(handoff, current);
+            if !handoff.rollback
+                && let Some((rollback_surface, fallback, rollback_previous)) =
+                    failure.rollback_target(entity, stack, handoff, fallback.as_ref())
+            {
+                commands.queue(HandoffRollback {
+                    entity,
+                    stack,
+                    rollback_surface,
+                    fallback,
+                    rollback_previous,
+                    now,
+                });
+            } else if !handoff.rollback
+                && failure.restore_previous(handoff, current_surface, &mut commands)
+            {
+                commands.queue(ClearFailedHandoff(
+                    stack,
+                    entity,
+                    fallback,
+                    current_surface,
+                    true,
+                ));
+            } else {
+                commands.queue(HandoffErrorSpawn::from_handoff(
+                    stack, entity, handoff, intent, now,
+                ));
+            }
             continue;
         }
-        if transition.phase != Phase::Committed {
-            continue;
+        if transition.phase == Phase::Committed {
+            commit.commit(entity, stack, handoff, current, intent, &mut commands);
         }
-        commit.commit(entity, stack, handoff, current, intent, &mut commands);
     }
 }

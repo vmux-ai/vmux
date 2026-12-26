@@ -239,28 +239,6 @@ impl SectionsProjection<'_, '_> {
     }
 }
 
-#[derive(SystemParam)]
-struct PendingSelectionProjection<'w, 's> {
-    selections: Query<'w, 's, Ref<'static, crate::page_context::PendingWorkspaceSelection>>,
-    removed: RemovedComponents<'w, 's, crate::page_context::PendingWorkspaceSelection>,
-}
-
-impl PendingSelectionProjection<'_, '_> {
-    fn is_changed(&mut self) -> bool {
-        let changed = self.selections.iter().any(|p| p.is_changed()) || !self.removed.is_empty();
-        self.removed.clear();
-        changed
-    }
-
-    fn for_tab(
-        &self,
-        tab: Option<Entity>,
-    ) -> Option<crate::page_context::PendingWorkspaceSelection> {
-        tab.and_then(|tab| self.selections.get(tab).ok())
-            .map(|pending| (*pending).clone())
-    }
-}
-
 fn publish(
     layouts: Query<
         (
@@ -275,7 +253,8 @@ fn publish(
     >,
     mut sections: SectionsProjection,
     focus: crate::stack::FocusedStack,
-    mut pending_selections: PendingSelectionProjection,
+    selections: Query<Ref<crate::page_context::PendingWorkspaceSelection>>,
+    mut removed_selections: RemovedComponents<crate::page_context::PendingWorkspaceSelection>,
     mut tasks: TaskProjection,
     mut git: GitSelectionProjection,
     mut commands: Commands,
@@ -288,7 +267,9 @@ fn publish(
     let tasks_changed = tasks.is_changed();
     let git_changed = git.is_changed();
     let sections_changed = sections.is_changed();
-    let pending_changed = pending_selections.is_changed();
+    let pending_changed =
+        selections.iter().any(|p| p.is_changed()) || !removed_selections.is_empty();
+    removed_selections.clear();
     let global_changed =
         tasks_changed || git_changed || sections_changed || pending_changed || focus.is_changed();
     for (entity, owner, panes, projects, team, current) in &layouts {
@@ -302,7 +283,10 @@ fn publish(
         let panes = panes.as_deref().map_or(&empty_panes, |v| &v.0);
         let projects = projects.as_deref().map_or(&empty_projects, |v| &v.0);
         let team = team.as_deref().map_or(&empty_team, |v| &v.0);
-        let pending_selection = pending_selections.for_tab(focus.tab);
+        let pending_selection = focus
+            .tab
+            .and_then(|tab| selections.get(tab).ok())
+            .map(|pending| (*pending).clone());
         let focused_pane = focus.pane.map(Entity::to_bits);
         let mut session = ActiveSession::from_projections(panes, projects, team).or_else(|| {
             let previous = current?.0.session.as_ref()?;

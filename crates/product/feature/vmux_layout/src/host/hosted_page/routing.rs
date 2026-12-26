@@ -92,45 +92,10 @@ fn cancel(
 }
 
 #[derive(SystemParam)]
-struct HostedSurfaces<'w, 's> {
+struct HostedPageWriter<'w, 's> {
     pages: Query<'w, 's, &'static HostedPage>,
     children: Query<'w, 's, &'static Children>,
-}
-
-impl HostedSurfaces<'_, '_> {
-    fn page(&self, url: &str) -> Option<&HostedPage> {
-        let mut selected = None;
-        let mut score = (false, 0);
-        for page in &self.pages {
-            let Some(specificity) =
-                vmux_api::RoutePattern::new(page.url, page.owns_subtree).specificity(url)
-            else {
-                continue;
-            };
-            if selected.is_none() || specificity >= score {
-                selected = Some(page);
-                score = specificity;
-            }
-        }
-        selected
-    }
-
-    fn previous(&self, stack: Entity, except: Option<Entity>) -> Vec<Entity> {
-        let mut previous = Vec::new();
-        let Ok(children) = self.children.get(stack) else {
-            return previous;
-        };
-        for child in children {
-            if Some(*child) != except {
-                previous.push(*child);
-            }
-        }
-        previous
-    }
-}
-
-#[derive(SystemParam)]
-struct HostedPageWriter<'w, 's> {
+    manifests: Query<'w, 's, &'static PageManifest>,
     hosted_pages: ParamSet<
         'w,
         's,
@@ -149,16 +114,42 @@ struct HostedPageWriter<'w, 's> {
 }
 
 impl HostedPageWriter<'_, '_> {
+    fn page(&self, url: &str) -> Option<&HostedPage> {
+        let mut selected = None;
+        let mut score = (false, 0);
+        for page in &self.pages {
+            let Some(specificity) =
+                vmux_api::RoutePattern::new(page.url, page.owns_subtree).specificity(url)
+            else {
+                continue;
+            };
+            if selected.is_none() || specificity >= score {
+                selected = Some(page);
+                score = specificity;
+            }
+        }
+        selected
+    }
+
+    fn previous(&self, stack: Entity, except: Option<Entity>) -> Vec<Entity> {
+        let Ok(children) = self.children.get(stack) else {
+            return Vec::new();
+        };
+        children
+            .iter()
+            .filter(|&child| Some(child) != except)
+            .collect()
+    }
+
     fn reuse(
         &mut self,
         browser: Entity,
         pending: bool,
         task: &PageOpenTask,
         next: PageMetadata,
-        surfaces: &HostedSurfaces,
         now: Duration,
     ) {
-        let previous = surfaces.previous(task.stack, Some(browser));
+        let previous = self.previous(task.stack, Some(browser));
         for surface in &previous {
             self.commands.entity(*surface).try_insert(SurfaceBlocked);
         }
@@ -192,23 +183,22 @@ impl HostedPageWriter<'_, '_> {
                 .entity(browser)
                 .insert(SurfaceHandoff::retaining(previous, task.id, now).with_fallback(fallback));
         }
-        self.commands
-            .entity(browser)
-            .remove::<SurfacePaintReady>()
-            .remove::<SurfacePresentationReady>()
-            .remove::<SurfaceTransitionReady>()
-            .remove::<SurfaceHandoffFailed>()
-            .remove::<PendingWebviewReveal>()
-            .remove::<PageIdentity>()
-            .remove::<(SurfaceBlocked, BinIpcBlocked)>();
+        self.commands.entity(browser).remove::<(
+            SurfacePaintReady,
+            SurfacePresentationReady,
+            SurfaceTransitionReady,
+            SurfaceHandoffFailed,
+            PendingWebviewReveal,
+            PageIdentity,
+            SurfaceBlocked,
+            BinIpcBlocked,
+        )>();
         self.commands
             .trigger(vmux_ecs::UiPageReady { page: browser });
     }
 }
 
 fn open(
-    surfaces: HostedSurfaces,
-    manifests: Query<&PageManifest>,
     tasks: Query<(Entity, &PageOpenTask), PendingPageOpen>,
     navigations: Query<&PageNavigation>,
     histories: Query<(), With<HostHistory>>,
@@ -224,13 +214,17 @@ fn open(
         {
             continue;
         }
-        let Some(page) = surfaces.page(&task.url) else {
+        let Some((page_url, owns_subtree, page_title)) = writer
+            .page(&task.url)
+            .map(|page| (page.url, page.owns_subtree, page.title))
+        else {
             continue;
         };
         if !opened.insert(task.stack) {
             continue;
         }
-        let next = PageManifestMetadata::from((manifests.iter(), task.url.as_str(), page.title)).0;
+        let next =
+            PageManifestMetadata::from((writer.manifests.iter(), task.url.as_str(), page_title)).0;
         if !histories.contains(task.stack) {
             writer
                 .commands
@@ -239,23 +233,26 @@ fn open(
         }
         let existing = {
             let hosted_browsers = writer.hosted_pages.p0();
-            surfaces.children.get(task.stack).ok().and_then(|children| {
+            writer.children.get(task.stack).ok().and_then(|children| {
                 children
                     .iter()
                     .filter_map(|child| {
                         let (surface, pending) = hosted_browsers.get(child).ok()?;
-                        (vmux_api::RoutePattern::new(page.url, page.owns_subtree)
-                            .matches(&surface.0)
-                            || PagePlacement::reuses_urls(manifests.iter(), &task.url, &surface.0))
+                        (vmux_api::RoutePattern::new(page_url, owns_subtree).matches(&surface.0)
+                            || PagePlacement::reuses_urls(
+                                writer.manifests.iter(),
+                                &task.url,
+                                &surface.0,
+                            ))
                         .then_some((child, pending))
                     })
                     .max_by_key(|(_, pending)| *pending)
             })
         };
         if let Some((browser, pending)) = existing {
-            writer.reuse(browser, pending, task, next, &surfaces, time.elapsed());
+            writer.reuse(browser, pending, task, next, time.elapsed());
         } else {
-            let previous = surfaces.previous(task.stack, None);
+            let previous = writer.previous(task.stack, None);
             for surface in &previous {
                 writer.commands.entity(*surface).try_insert(SurfaceBlocked);
             }

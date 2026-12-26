@@ -11,8 +11,9 @@ use vmux_worktree::io::{
 };
 
 use super::state::{
-    CheckoutWork, ProjectActivation, ResolutionEffects, ResolutionProgress, ResolutionWork,
-    ResolvePhase, ResolvedWorkspace, TargetCheckout, TargetDirectory,
+    CheckoutWork, FailResolution, FinishResolutionStep, ProjectActivation, ResolutionProgress,
+    ResolutionWork, ResolvePhase, ResolvedWorkspace, SpawnResolutionIo, TargetCheckout,
+    TargetDirectory,
 };
 use super::{ActivationStep, PendingWorkspaceSelection};
 
@@ -76,23 +77,22 @@ fn retire(
 }
 
 fn canonical_project(
-    operations: Query<(Entity, &Cwd, Option<&ResolutionWork>)>,
+    operations: Query<(Entity, &Cwd, &ResolutionProgress, Option<&ResolutionWork>)>,
     completed: Query<
         BlockingResultData<CanonicalizeOutcome>,
         BlockingResultFilter<CanonicalizeOutcome>,
     >,
-    mut effects: ResolutionEffects,
+    mut commands: Commands,
 ) {
-    for (operation, cwd, job) in &operations {
-        if !effects.is_phase(operation, ResolvePhase::CanonicalProject) {
+    for (operation, cwd, progress, job) in &operations {
+        if progress.0 != ResolvePhase::CanonicalProject {
             continue;
         }
         let Some(job) = job else {
-            let task = effects.request_io(operation, Canonicalize(cwd.0.clone()));
-            effects
-                .commands
-                .entity(operation)
-                .insert(ResolutionWork(task));
+            commands.queue(SpawnResolutionIo {
+                operation,
+                request: Canonicalize(cwd.0.clone()),
+            });
             continue;
         };
         let Ok((outcome, failed)) = completed.get(job.0) else {
@@ -100,13 +100,25 @@ fn canonical_project(
         };
         match (outcome, failed) {
             (Some(CanonicalizeOutcome(Ok(path))), _) => {
-                effects.commands.entity(operation).insert(Cwd(path.clone()));
-                effects.finish(operation, job.0, ResolvePhase::ValidateProject);
+                commands.entity(operation).insert(Cwd(path.clone()));
+                commands.queue(FinishResolutionStep {
+                    operation,
+                    job: job.0,
+                    next: ResolvePhase::ValidateProject,
+                });
             }
             (Some(CanonicalizeOutcome(Err(error))), _) => {
-                effects.fail(operation, Some(job.0), error.clone())
+                commands.queue(FailResolution {
+                    operation,
+                    job: Some(job.0),
+                    error: error.clone(),
+                });
             }
-            (None, Some(failed)) => effects.fail(operation, Some(job.0), failed.error.to_string()),
+            (None, Some(failed)) => commands.queue(FailResolution {
+                operation,
+                job: Some(job.0),
+                error: failed.error.to_string(),
+            }),
             (None, None) => {}
         }
     }
@@ -115,18 +127,17 @@ fn canonical_project(
 fn validate_project(
     operations: Query<(Entity, &Cwd, &ResolutionProgress, Option<&ResolutionWork>)>,
     completed: Query<BlockingResultData<InspectOutcome>, BlockingResultFilter<InspectOutcome>>,
-    mut effects: ResolutionEffects,
+    mut commands: Commands,
 ) {
     for (operation, cwd, progress, job) in &operations {
         if progress.0 != ResolvePhase::ValidateProject {
             continue;
         }
         let Some(job) = job else {
-            let task = effects.request_io(operation, Inspect(cwd.0.clone()));
-            effects
-                .commands
-                .entity(operation)
-                .insert(ResolutionWork(task));
+            commands.queue(SpawnResolutionIo {
+                operation,
+                request: Inspect(cwd.0.clone()),
+            });
             continue;
         };
         let Ok((outcome, failed)) = completed.get(job.0) else {
@@ -134,17 +145,27 @@ fn validate_project(
         };
         match (outcome, failed) {
             (Some(InspectOutcome(Ok(Some(metadata)))), _) if metadata.is_dir() => {
-                effects.finish(operation, job.0, ResolvePhase::ChooseCheckout)
+                commands.queue(FinishResolutionStep {
+                    operation,
+                    job: job.0,
+                    next: ResolvePhase::ChooseCheckout,
+                });
             }
-            (Some(InspectOutcome(Ok(_))), _) => effects.fail(
+            (Some(InspectOutcome(Ok(_))), _) => commands.queue(FailResolution {
                 operation,
-                Some(job.0),
-                "project path is not a directory".into(),
-            ),
-            (Some(InspectOutcome(Err(error))), _) => {
-                effects.fail(operation, Some(job.0), error.clone())
-            }
-            (None, Some(failed)) => effects.fail(operation, Some(job.0), failed.error.to_string()),
+                job: Some(job.0),
+                error: "project path is not a directory".into(),
+            }),
+            (Some(InspectOutcome(Err(error))), _) => commands.queue(FailResolution {
+                operation,
+                job: Some(job.0),
+                error: error.clone(),
+            }),
+            (None, Some(failed)) => commands.queue(FailResolution {
+                operation,
+                job: Some(job.0),
+                error: failed.error.to_string(),
+            }),
             (None, None) => {}
         }
     }
@@ -163,7 +184,7 @@ fn choose_checkout(
     completed: Query<BlockingResultData<InspectOutcome>, BlockingResultFilter<InspectOutcome>>,
     root: Res<ManagedWorktreeRoot>,
     mut requests: MessageWriter<SelectBranchCheckout>,
-    mut effects: ResolutionEffects,
+    mut commands: Commands,
 ) {
     for (operation, request, project, target, revision, progress, job) in &operations {
         if progress.0 != ResolvePhase::ChooseCheckout {
@@ -171,11 +192,10 @@ fn choose_checkout(
         }
         if !request.checkout.is_empty() {
             let Some(job) = job else {
-                let task = effects.request_io(operation, Inspect(PathBuf::from(&request.checkout)));
-                effects
-                    .commands
-                    .entity(operation)
-                    .insert(ResolutionWork(task));
+                commands.queue(SpawnResolutionIo {
+                    operation,
+                    request: Inspect(PathBuf::from(&request.checkout)),
+                });
                 continue;
             };
             let Ok((outcome, _failed)) = completed.get(job.0) else {
@@ -184,28 +204,27 @@ fn choose_checkout(
             if let Some(InspectOutcome(Ok(Some(metadata)))) = outcome
                 && (metadata.is_dir() || metadata.is_symlink())
             {
-                effects
-                    .commands
+                commands
                     .entity(operation)
                     .insert(TargetDirectory(request.checkout.clone().into()));
-                effects.finish(operation, job.0, ResolvePhase::CanonicalCheckout);
+                commands.queue(FinishResolutionStep {
+                    operation,
+                    job: job.0,
+                    next: ResolvePhase::CanonicalCheckout,
+                });
                 continue;
             }
-            effects.commands.entity(job.0).try_despawn();
-            effects
-                .commands
-                .entity(operation)
-                .remove::<ResolutionWork>();
+            commands.entity(job.0).try_despawn();
+            commands.entity(operation).remove::<ResolutionWork>();
         }
         if request.branch.is_empty() {
-            effects.commands.entity(operation).insert((
+            commands.entity(operation).insert((
                 TargetDirectory(project.0.clone()),
                 ResolutionProgress(ResolvePhase::CanonicalCheckout),
             ));
             continue;
         }
-        let checkout = effects
-            .commands
+        let checkout = commands
             .spawn((
                 Name::new("Project branch acquisition"),
                 OperationBundle::try_new("project.checkout").expect("fixed project checkout kind"),
@@ -219,7 +238,7 @@ fn choose_checkout(
             managed_root: root.0.clone(),
             branch: request.branch.clone(),
         });
-        effects.commands.entity(operation).insert((
+        commands.entity(operation).insert((
             CheckoutWork(checkout),
             ResolutionProgress(ResolvePhase::AwaitCheckout),
         ));
@@ -237,18 +256,17 @@ fn canonical_checkout(
         BlockingResultData<CanonicalizeOutcome>,
         BlockingResultFilter<CanonicalizeOutcome>,
     >,
-    mut effects: ResolutionEffects,
+    mut commands: Commands,
 ) {
     for (operation, directory, progress, job) in &operations {
         if progress.0 != ResolvePhase::CanonicalCheckout {
             continue;
         }
         let Some(job) = job else {
-            let task = effects.request_io(operation, Canonicalize(directory.0.clone()));
-            effects
-                .commands
-                .entity(operation)
-                .insert(ResolutionWork(task));
+            commands.queue(SpawnResolutionIo {
+                operation,
+                request: Canonicalize(directory.0.clone()),
+            });
             continue;
         };
         let Ok((outcome, failed)) = completed.get(job.0) else {
@@ -256,16 +274,25 @@ fn canonical_checkout(
         };
         match (outcome, failed) {
             (Some(CanonicalizeOutcome(Ok(path))), _) => {
-                effects
-                    .commands
+                commands
                     .entity(operation)
                     .insert(TargetDirectory(path.clone()));
-                effects.finish(operation, job.0, ResolvePhase::CheckoutInfo);
+                commands.queue(FinishResolutionStep {
+                    operation,
+                    job: job.0,
+                    next: ResolvePhase::CheckoutInfo,
+                });
             }
-            (Some(CanonicalizeOutcome(Err(error))), _) => {
-                effects.fail(operation, Some(job.0), error.clone())
-            }
-            (None, Some(failed)) => effects.fail(operation, Some(job.0), failed.error.to_string()),
+            (Some(CanonicalizeOutcome(Err(error))), _) => commands.queue(FailResolution {
+                operation,
+                job: Some(job.0),
+                error: error.clone(),
+            }),
+            (None, Some(failed)) => commands.queue(FailResolution {
+                operation,
+                job: Some(job.0),
+                error: failed.error.to_string(),
+            }),
             (None, None) => {}
         }
     }
@@ -280,18 +307,17 @@ fn checkout_info(
         Option<&ResolutionWork>,
     )>,
     completed: Query<BlockingResultData<IdentifyOutcome>, BlockingResultFilter<IdentifyOutcome>>,
-    mut effects: ResolutionEffects,
+    mut commands: Commands,
 ) {
     for (operation, directory, request, progress, job) in &operations {
         if progress.0 != ResolvePhase::CheckoutInfo {
             continue;
         }
         let Some(job) = job else {
-            let task = effects.request_io(operation, Identify(directory.0.clone()));
-            effects
-                .commands
-                .entity(operation)
-                .insert(ResolutionWork(task));
+            commands.queue(SpawnResolutionIo {
+                operation,
+                request: Identify(directory.0.clone()),
+            });
             continue;
         };
         let Ok((outcome, failed)) = completed.get(job.0) else {
@@ -299,29 +325,33 @@ fn checkout_info(
         };
         match (outcome, failed) {
             (Some(IdentifyOutcome(Ok(checkout))), _) => {
-                effects
-                    .commands
+                commands
                     .entity(operation)
                     .insert(TargetCheckout(checkout.clone()));
-                effects.finish(operation, job.0, ResolvePhase::SourceInfo);
+                commands.queue(FinishResolutionStep {
+                    operation,
+                    job: job.0,
+                    next: ResolvePhase::SourceInfo,
+                });
             }
             _ if request.branch.is_empty() => {
-                effects
-                    .commands
-                    .entity(operation)
-                    .insert(ResolvedWorkspace {
-                        startup_dir: directory.0.to_string_lossy().into_owned(),
-                        project_dir: directory.0.to_string_lossy().into_owned(),
-                        branch: String::new(),
-                        worktree: None,
-                    });
-                effects.finish(operation, job.0, ResolvePhase::Ready);
+                commands.entity(operation).insert(ResolvedWorkspace {
+                    startup_dir: directory.0.to_string_lossy().into_owned(),
+                    project_dir: directory.0.to_string_lossy().into_owned(),
+                    branch: String::new(),
+                    worktree: None,
+                });
+                commands.queue(FinishResolutionStep {
+                    operation,
+                    job: job.0,
+                    next: ResolvePhase::Ready,
+                });
             }
-            _ => effects.fail(
+            _ => commands.queue(FailResolution {
                 operation,
-                Some(job.0),
-                "branch checkout is no longer available".into(),
-            ),
+                job: Some(job.0),
+                error: "branch checkout is no longer available".into(),
+            }),
         }
     }
 }

@@ -12,7 +12,8 @@ use crate::presentation::{Projection, Retiring, Transition};
 use crate::space::FocusedSpace;
 use crate::tab::{CloseTabRequest, Tab};
 
-use self::last::{LastStackCloser, LastStackTarget};
+use self::collapse::PaneSiblingCollapser;
+use self::last::{LastStackTarget, LeafStackReplacer};
 use super::focus::{ActiveTabParam, LayoutFocus};
 use super::request::{CloseCommandRequest, CloseRequest, CloseStackReason, CloseStackRequest};
 use super::{ClosePhase, CloseStackSet, Stack};
@@ -216,85 +217,81 @@ struct CloseBatch {
 #[derive(SystemParam)]
 struct StackCloseRunner<'w, 's> {
     successor: StackSuccessor<'w, 's>,
-    last: LastStackCloser<'w, 's>,
+    collapser: PaneSiblingCollapser<'w, 's>,
+    replacer: LeafStackReplacer<'w, 's>,
     commands: Commands<'w, 's>,
 }
 
 impl StackCloseRunner<'_, '_> {
-    fn run(
+    fn close_last(
         &mut self,
-        request: CloseStackRequest,
-        requested: &HashSet<Entity>,
+        target: LastStackTarget,
         batch: &mut CloseBatch,
         closer: &mut StackCloser,
     ) {
-        if closer.retiring.contains(request.stack) {
+        if target.close_tab && closer.closes_tab(target.tab, target.stack, &batch.closed) {
             return;
         }
-        if let Some((incoming, transition)) = closer.presentation.retaining(request.stack) {
-            self.commands.entity(request.stack).insert(Retiring);
-            if !requested.contains(&incoming) {
-                self.commands
-                    .entity(incoming)
-                    .insert(transition.with_retired(request.stack));
+        let split_parent = closer
+            .child_of
+            .get(target.pane)
+            .map(Relationship::get)
+            .ok()
+            .filter(|parent| closer.splits.contains(*parent));
+        let leaf = match split_parent {
+            Some(parent)
+                if batch.collapsed_splits.contains(&parent)
+                    || batch.closed_panes.contains(&target.pane) =>
+            {
+                Some(parent)
             }
+            None => Some(target.pane),
+            Some(_) => None,
+        };
+        if let Some(leaf) = leaf {
+            self.replacer
+                .replace(leaf, target, closer, &mut self.commands);
             return;
         }
-        let Some(tab) = closer.tab(request.stack) else {
+        let Some(parent) = split_parent else {
             return;
         };
-        let Ok(pane) = closer.child_of.get(request.stack).map(Relationship::get) else {
+        self.commands.entity(target.stack).try_despawn();
+        let Some(siblings) = closer.panes.children(parent) else {
             return;
         };
-        let Some(children) = closer.panes.children(pane) else {
-            return;
-        };
-        let was_active = closer.active_stack(pane) == Some(request.stack);
-        if self
-            .successor
-            .try_cancel(request, was_active, requested, batch, &mut self.commands)
-        {
-            return;
-        }
-        let stacks_in_pane: Vec<Entity> = children
+        let pane_siblings: Vec<Entity> = siblings
             .iter()
             .filter(|&entity| {
-                closer.stacks.contains(entity)
-                    && !closer.retiring.contains(entity)
-                    && !batch.closed.contains(&entity)
+                entity != target.pane
+                    && !batch.closed_panes.contains(&entity)
+                    && (closer.panes.is_leaf(entity) || closer.splits.contains(entity))
             })
             .collect();
-        if request.reason == CloseStackReason::ResetPane {
-            let target = LastStackTarget {
-                pane,
-                stack: request.stack,
-                tab,
-                close_tab: false,
-            };
-            self.last
-                .close_last(target, batch, closer, &mut self.commands);
+        if pane_siblings.len() >= 2 {
+            self.collapser.close_among_siblings(
+                target.pane,
+                &pane_siblings,
+                batch,
+                closer,
+                &mut self.commands,
+            );
             return;
         }
-        if stacks_in_pane.len() <= 1 {
-            if request.reason == CloseStackReason::Tidying {
-                return;
-            }
-            let target = LastStackTarget {
-                pane,
-                stack: request.stack,
-                tab,
-                close_tab: request.reason != CloseStackReason::ResetPane,
-            };
-            self.last
-                .close_last(target, batch, closer, &mut self.commands);
+        let Some(sibling) = pane_siblings.into_iter().next() else {
             return;
-        }
-        if !was_active {
-            self.commands.entity(request.stack).try_despawn();
-            return;
-        }
-        self.successor
-            .activate(request.stack, &stacks_in_pane, &mut self.commands);
+        };
+        batch.closed_panes.insert(target.pane);
+        batch.closed_panes.insert(sibling);
+        batch.collapsed_splits.insert(parent);
+        self.collapser.collapse(
+            target.pane,
+            parent,
+            sibling,
+            closer,
+            &batch.closed,
+            &mut self.commands,
+        );
     }
 }
 
@@ -347,7 +344,65 @@ fn drain_pending(
     });
     let mut batch = CloseBatch::default();
     for request in requests {
-        runner.run(request, &requested, &mut batch, &mut closer);
+        if !closer.retiring.contains(request.stack) {
+            if let Some((incoming, transition)) = closer.presentation.retaining(request.stack) {
+                runner.commands.entity(request.stack).insert(Retiring);
+                if !requested.contains(&incoming) {
+                    runner
+                        .commands
+                        .entity(incoming)
+                        .insert(transition.with_retired(request.stack));
+                }
+            } else if let Some(tab) = closer.tab(request.stack)
+                && let Ok(pane) = closer.child_of.get(request.stack).map(Relationship::get)
+                && let Some(children) = closer.panes.children(pane)
+            {
+                let was_active = closer.active_stack(pane) == Some(request.stack);
+                if !runner.successor.try_cancel(
+                    request,
+                    was_active,
+                    &requested,
+                    &batch,
+                    &mut runner.commands,
+                ) {
+                    let stacks_in_pane: Vec<Entity> = children
+                        .iter()
+                        .filter(|&entity| {
+                            closer.stacks.contains(entity)
+                                && !closer.retiring.contains(entity)
+                                && !batch.closed.contains(&entity)
+                        })
+                        .collect();
+                    if request.reason == CloseStackReason::ResetPane {
+                        let target = LastStackTarget {
+                            pane,
+                            stack: request.stack,
+                            tab,
+                            close_tab: false,
+                        };
+                        runner.close_last(target, &mut batch, &mut closer);
+                    } else if stacks_in_pane.len() <= 1 {
+                        if request.reason != CloseStackReason::Tidying {
+                            let target = LastStackTarget {
+                                pane,
+                                stack: request.stack,
+                                tab,
+                                close_tab: true,
+                            };
+                            runner.close_last(target, &mut batch, &mut closer);
+                        }
+                    } else if !was_active {
+                        runner.commands.entity(request.stack).try_despawn();
+                    } else {
+                        runner.successor.activate(
+                            request.stack,
+                            &stacks_in_pane,
+                            &mut runner.commands,
+                        );
+                    }
+                }
+            }
+        }
         batch.closed.insert(request.stack);
     }
 }
