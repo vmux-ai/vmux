@@ -3,7 +3,6 @@ use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
 
 use bevy_ecs::prelude::*;
-use bevy_ecs::system::SystemParam;
 use vmux_ecs::channel::AsyncChannel;
 use vmux_ecs::session::history::Received as HistoryReceived;
 use vmux_ecs::session::provider::{
@@ -13,7 +12,6 @@ use vmux_ecs::session::provider::{
 use vmux_ecs::session::{AgentFamily, AgentId, ProviderSession, ProviderSessionKey};
 use vmux_job::BlockingTask;
 
-use super::archive;
 use super::conversation;
 use super::watch_state::{ConversationWatch, SourceChange, SourceChanges};
 
@@ -44,35 +42,6 @@ pub(super) struct Runtime {
 #[derive(Component)]
 #[component(storage = "SparseSet")]
 pub(super) struct ScanRequested;
-
-#[derive(SystemParam)]
-pub(super) struct NativeSources<'w, 's> {
-    pub(super) entries: Query<'w, 's, (Entity, &'static SourceKind), With<CatalogSource>>,
-    pub(super) commands: Commands<'w, 's>,
-}
-
-impl NativeSources<'_, '_> {
-    pub(super) fn entity(&mut self, kind: SourceKind) -> Entity {
-        if let Some((entity, _)) = self.entries.iter().find(|(_, found)| **found == kind) {
-            return entity;
-        }
-        self.commands.spawn(kind.bundle()).id()
-    }
-
-    pub(super) fn queue(&mut self, kind: SourceKind) {
-        let entity = self.entity(kind);
-        self.commands
-            .entity(entity)
-            .insert((ScanRequested, CatalogCapability::Pending));
-    }
-
-    pub(super) fn archives(&mut self, kind: SourceKind) {
-        let entity = self.entity(kind);
-        self.commands
-            .entity(entity)
-            .insert(archive::RefreshRequested);
-    }
-}
 
 #[derive(Component)]
 #[component(storage = "SparseSet")]

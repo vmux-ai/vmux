@@ -31,12 +31,6 @@ impl bevy_app::Plugin for CredentialsPlugin {
 }
 
 #[derive(bevy_ecs::system::SystemParam)]
-struct KeyEntry<'w, 's> {
-    progress: Query<'w, 's, &'static mut KeyPending>,
-    writer: UiStateWriter<'w, 's, KeyEntryUiState>,
-}
-
-#[derive(bevy_ecs::system::SystemParam)]
 struct Recovery<'w, 's> {
     views: SessionViews<'w, 's>,
     sessions: Query<
@@ -96,7 +90,8 @@ fn save(
     input: On<UiEvent<OnboardingSaveKey>>,
     views: Query<(), With<SessionManagerView>>,
     pending: Query<&Save>,
-    mut entry: KeyEntry,
+    mut progress: Query<&mut KeyPending>,
+    mut writer: UiStateWriter<KeyEntryUiState>,
     wake: Option<Res<vmux_ecs::JobWake>>,
     mut commands: Commands,
 ) {
@@ -105,7 +100,7 @@ fn save(
         return;
     }
     let request = &input.event().payload;
-    let Ok(mut progress) = entry.progress.get_mut(webview) else {
+    let Ok(mut progress) = progress.get_mut(webview) else {
         return;
     };
     if progress.0 {
@@ -122,7 +117,7 @@ fn save(
         return;
     };
     progress.0 = true;
-    entry.writer.push(
+    writer.push(
         webview,
         KeyEntryUiState {
             agent_id: request.agent_id.clone(),
@@ -152,7 +147,8 @@ fn replace(
         With<Session>,
     >,
     pending: Query<&Save>,
-    mut entry: KeyEntry,
+    mut progress: Query<&mut KeyPending>,
+    mut writer: UiStateWriter<KeyEntryUiState>,
     wake: Option<Res<vmux_ecs::JobWake>>,
     mut commands: Commands,
 ) {
@@ -171,7 +167,7 @@ fn replace(
     if !needs_credentials && !authentication.is_some_and(|authentication| authentication.active) {
         return;
     }
-    let Ok(mut progress) = entry.progress.get_mut(webview) else {
+    let Ok(mut progress) = progress.get_mut(webview) else {
         return;
     };
     if progress.0 {
@@ -188,7 +184,7 @@ fn replace(
         return;
     };
     progress.0 = true;
-    entry.writer.push(
+    writer.push(
         webview,
         KeyEntryUiState {
             agent_id: agent.0.clone(),
@@ -205,7 +201,8 @@ fn finish(
     mut keys: Query<&mut AgentCredential>,
     mut recovery: Recovery,
     managers: Query<(), With<SessionManagerView>>,
-    mut entry: KeyEntry,
+    mut progress: Query<&mut KeyPending>,
+    mut writer: UiStateWriter<KeyEntryUiState>,
     wake: Option<Res<vmux_ecs::JobWake>>,
     mut commands: Commands,
 ) {
@@ -269,7 +266,7 @@ fn finish(
                 }),
         };
         if active_view {
-            entry.writer.push(
+            writer.push(
                 save.webview,
                 KeyEntryUiState {
                     agent_id: agent.0.clone(),
@@ -279,7 +276,7 @@ fn finish(
                 },
             );
         }
-        if let Ok(mut progress) = entry.progress.get_mut(save.webview) {
+        if let Ok(mut progress) = progress.get_mut(save.webview) {
             progress.0 = false;
         }
         commands.entity(entity).despawn();

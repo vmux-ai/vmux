@@ -92,12 +92,11 @@ fn collect_file(
         With<PromptFileIo>,
     >,
     mut prompts: Query<(&mut Prompt, &Home)>,
-    live: Live,
-    mut commands: Commands,
+    mut live: Live,
 ) {
     for (entity, mut output, joined, accepted, target) in &mut tasks {
         if let Some(target) = live.accepts(entity, accepted, target) {
-            commands.entity(target).remove::<Waiting>();
+            live.commands.entity(target).remove::<Waiting>();
             let result = JoinedResult::from((&mut *output, joined)).0;
             let mut valid = false;
             if let Ok(facts) = result
@@ -120,17 +119,14 @@ fn collect_file(
                 valid = true;
             }
             if !valid {
-                commands
+                live.commands
                     .entity(target)
                     .insert(Response(SharedResponse::Failed(SharedFailure::Invalid)));
             }
-        } else if let Some(target) = live.matching(entity, accepted, target) {
-            commands
-                .entity(target)
-                .remove::<Waiting>()
-                .insert(Response(SharedResponse::Failed(SharedFailure::NoDesktop)));
+        } else {
+            live.fail_stale(entity, accepted, target);
         }
-        commands.entity(entity).despawn();
+        live.commands.entity(entity).despawn();
     }
 }
 

@@ -2,23 +2,47 @@ use std::path::{Path, PathBuf};
 
 use bevy_ecs::prelude::*;
 use bevy_ecs::system::SystemParam;
-use vmux_api::protocol::AgentAttachment;
+use vmux_ecs::launcher::StartInlineTransition;
 use vmux_ecs::layout::space::FocusedSpace;
-use vmux_ecs::layout::tab::TabWorkspace;
-use vmux_ecs::session::{AgentConversationTitle, TitlePending};
-use vmux_ecs::space::SpaceWorkspaceRead;
-use vmux_ecs::{PendingPrompt, PendingPromptAttachments};
-
-use super::PageOpener;
+use vmux_ecs::layout::tab::{Tab, TabWorkspace};
+use vmux_ecs::profile::Projects;
+use vmux_ecs::session::Route;
+use vmux_ecs::space::{SpaceWorkspaceRead, WorkspaceCwd};
+use vmux_ecs::terminal::TerminalLaunch;
+use vmux_ecs::{PageNavigation, PageOpenTask};
 
 #[derive(SystemParam)]
 pub(in crate::host) struct AgentPageOpenWorkspace<'w, 's> {
     active_space: FocusedSpace<'w, 's>,
     hierarchy: vmux_ecs::layout::space::SpaceHierarchy<'w, 's>,
     spaces: SpaceWorkspaceRead<'w>,
+    tabs: Query<'w, 's, &'static mut Tab>,
+    workspaces: Query<'w, 's, &'static mut TabWorkspace>,
+    child_of: Query<'w, 's, &'static ChildOf>,
+    launches: Query<'w, 's, &'static TerminalLaunch>,
+    projects: Projects<'w, 's>,
+    transitions: Query<'w, 's, &'static StartInlineTransition>,
+    navigations: Query<'w, 's, &'static PageNavigation>,
 }
 
 impl AgentPageOpenWorkspace<'_, '_> {
+    pub(in crate::host) fn matches_navigation(&self, task: &PageOpenTask) -> bool {
+        self.navigations
+            .get(task.stack)
+            .is_ok_and(|nav| vmux_ecs::PageNavigationOps(*nav).matches(task.id))
+    }
+
+    pub(in crate::host) fn transition_webview(&self, task: &PageOpenTask) -> Option<Entity> {
+        self.transitions
+            .get(task.stack)
+            .ok()
+            .map(|transition| transition.webview)
+            .filter(|_| {
+                vmux_api::VmuxRoute::parse(&task.url)
+                    .is_some_and(|route| route.supports_inline_transition())
+            })
+    }
+
     pub(in crate::host) fn startup_dir(&self, entity: Entity) -> Option<PathBuf> {
         let space_id = self
             .hierarchy
@@ -26,10 +50,47 @@ impl AgentPageOpenWorkspace<'_, '_> {
             .or_else(|| self.active_space.id().map(str::to_string))?;
         self.spaces.startup_dir(&space_id)
     }
-}
 
-impl PageOpener<'_, '_> {
-    pub(in crate::host) fn bind_workspace(&mut self, stack: Entity, cwd: &Path) {
+    fn tab(&self, entity: Entity) -> Option<(Entity, Option<String>)> {
+        let mut current = entity;
+        loop {
+            if let Ok(tab) = self.tabs.get(current) {
+                return Some((current, tab.startup_dir.clone()));
+            }
+            current = self.child_of.get(current).ok()?.parent();
+        }
+    }
+
+    pub(in crate::host) fn default_cwd(
+        &self,
+        task: &PageOpenTask,
+        restoring: bool,
+        route: &Route,
+    ) -> Result<PathBuf, String> {
+        if matches!(
+            route,
+            Route::Manager | Route::Provider { .. } | Route::Setup
+        ) {
+            return Ok(PathBuf::new());
+        }
+        if restoring && let Ok(launch) = self.launches.get(task.stack) {
+            return Ok(PathBuf::from(&launch.cwd));
+        }
+        let tab = self.tab(task.stack);
+        let dir = tab.as_ref().and_then(|(_, d)| d.as_deref());
+        if let Some(path) = WorkspaceCwd::from_tab(dir).map_err(|e| e.to_string())? {
+            return Ok(path);
+        }
+        if let Some(startup) = self.startup_dir(task.stack) {
+            return Ok(startup);
+        }
+        self.projects
+            .path()
+            .map(Path::to_path_buf)
+            .map_err(|e| e.to_string())
+    }
+
+    pub(in crate::host) fn bind(&mut self, stack: Entity, cwd: &Path, commands: &mut Commands) {
         let Some((tab_entity, _)) = self.tab(stack) else {
             return;
         };
@@ -40,30 +101,9 @@ impl PageOpener<'_, '_> {
         if let Ok(mut workspace) = self.workspaces.get_mut(tab_entity) {
             workspace.project_dir.clone_from(&cwd);
         } else {
-            self.commands
+            commands
                 .entity(tab_entity)
                 .insert(TabWorkspace { project_dir: cwd });
         }
-    }
-
-    pub(super) fn enqueue_initial_prompt(
-        &mut self,
-        session: Entity,
-        stack: Entity,
-        initial_prompt: Option<String>,
-        initial_attachments: Vec<AgentAttachment>,
-    ) {
-        let prompt = initial_prompt.unwrap_or_default();
-        if prompt.trim().is_empty() && initial_attachments.is_empty() {
-            return;
-        }
-        if let Some(title) = AgentConversationTitle::from_prompt(&prompt) {
-            self.commands.entity(session).insert((title, TitlePending));
-        }
-        self.queues
-            .enqueue(session, prompt, initial_attachments, false);
-        self.commands
-            .entity(stack)
-            .remove::<(PendingPrompt, PendingPromptAttachments)>();
     }
 }

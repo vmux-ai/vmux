@@ -5,7 +5,9 @@ use bevy_ecs::prelude::*;
 use bevy_ecs::system::SystemParam;
 use vmux_ecs::channel::ChannelSender;
 use vmux_ecs::page::{Activity, PageReady};
-use vmux_ecs::session::provider::Entries as ProviderEntries;
+use vmux_ecs::session::provider::{
+    Capability as CatalogCapability, Entries as ProviderEntries, Source as CatalogSource,
+};
 use vmux_ecs::session::surface::{SessionManagerView, SessionView, SessionViews};
 use vmux_ecs::session::{
     AgentFamily, AgentId, ProviderKind, ProviderSessionId, ProviderSessionKey, RunState, Session,
@@ -14,10 +16,11 @@ use vmux_ecs::session::{
 use vmux_ecs::watch::{FileWatchBatch, FileWatchEventKind};
 use vmux_ecs::{EntityTarget, JobWake};
 
+use super::archive;
 use super::catalog::CatalogControl;
 use super::codex;
 use super::state::{
-    ActivationDirty, ConversationFile, ConversationWatchPaths, NativeSources, Runtime, SourceKind,
+    ActivationDirty, ConversationFile, ConversationWatchPaths, Runtime, ScanRequested, SourceKind,
     SourceWatch,
 };
 use super::watch_state::{
@@ -46,13 +49,25 @@ impl bevy_app::prelude::Plugin for WatchPlugin {
 #[derive(SystemParam)]
 struct RuntimeActivation<'w, 's> {
     runtime: Query<'w, 's, (Entity, &'static mut Runtime, &'static SourcePaths)>,
-    native_sources: NativeSources<'w, 's>,
+    source_entries: Query<'w, 's, (Entity, &'static SourceKind), With<CatalogSource>>,
     env: Option<Res<'w, AcpEnvConfig>>,
     wake: Option<Res<'w, JobWake>>,
     commands: Commands<'w, 's>,
 }
 
 impl RuntimeActivation<'_, '_> {
+    fn queue_source(&mut self, kind: SourceKind) {
+        let entity = self
+            .source_entries
+            .iter()
+            .find(|(_, found)| **found == kind)
+            .map(|(entity, _)| entity)
+            .unwrap_or_else(|| self.commands.spawn(kind.bundle()).id());
+        self.commands
+            .entity(entity)
+            .insert((ScanRequested, CatalogCapability::Pending));
+    }
+
     fn apply(
         &mut self,
         sources: HashSet<SourceKind>,
@@ -83,7 +98,7 @@ impl RuntimeActivation<'_, '_> {
                 runtime.manager = manager;
                 runtime.watches_dirty = true;
                 for source in requested {
-                    self.native_sources.queue(source);
+                    self.queue_source(source);
                 }
             }
             return;
@@ -116,7 +131,7 @@ impl RuntimeActivation<'_, '_> {
         self.commands
             .spawn((Name::new("ACP provider session catalog"), runtime, paths));
         for source in sources {
-            self.native_sources.queue(source);
+            self.queue_source(source);
         }
     }
 }
@@ -312,13 +327,14 @@ fn forward_events(
 
 fn watch(
     runtime: Single<(Entity, &mut Runtime)>,
-    mut sources: NativeSources,
+    source_entries: Query<(Entity, &SourceKind), With<CatalogSource>>,
     mut entries: Query<
         (&ProviderSessionId, &AgentId, &mut SourceUpdatedAt),
         With<vmux_ecs::session::provider::Entry>,
     >,
     mut catalogs: Single<&mut CatalogControl>,
     mut conversations: MessageWriter<ProviderConversationChanged>,
+    mut commands: Commands,
 ) {
     let (_, mut runtime) = runtime.into_inner();
     let mut changes = std::mem::take(&mut runtime.pending_changes);
@@ -343,8 +359,15 @@ fn watch(
     if changes.scans.contains(&SourceKind::Codex) {
         changes.codex_archives = false;
     }
+    let mut spawned: HashMap<SourceKind, Entity> = source_entries
+        .iter()
+        .map(|(entity, kind)| (*kind, entity))
+        .collect();
     if changes.codex_archives && runtime.manager && runtime.sources.contains(&SourceKind::Codex) {
-        sources.archives(SourceKind::Codex);
+        let entity = *spawned
+            .entry(SourceKind::Codex)
+            .or_insert_with(|| commands.spawn(SourceKind::Codex.bundle()).id());
+        commands.entity(entity).insert(archive::RefreshRequested);
     }
     runtime.watches_dirty = true;
     for path in changes.codex_activity {
@@ -377,6 +400,11 @@ fn watch(
         return;
     }
     for source in changes.scans {
-        sources.queue(source);
+        let entity = *spawned
+            .entry(source)
+            .or_insert_with(|| commands.spawn(source.bundle()).id());
+        commands
+            .entity(entity)
+            .insert((ScanRequested, CatalogCapability::Pending));
     }
 }

@@ -6,10 +6,10 @@ use bevy_time::Time;
 use vmux_ecs::UiEvent;
 use vmux_test::{TestDriver, TestTempDir};
 
-use super::transition::{TransitionProjection, TransitionTarget};
+use super::transition::{BeginInlineTransition, CaptureTransitionSnapshot, TransitionTarget};
 use super::*;
 use crate::host::acp::registry::{Distribution, RegistryAgent};
-use crate::host::page_opener::{PageOpener, RetryRequested};
+use crate::host::page_opener::{AgentPageOpenWorkspace, RetryRequested};
 
 fn registry_agent(id: &str, name: &str, icon: Option<&str>) -> RegistryAgent {
     RegistryAgent {
@@ -259,6 +259,7 @@ fn opening_session_rebinds_the_ancestor_tab_workspace() {
     let mut world = World::new();
     world.insert_resource(AgentSettings::default());
     world.insert_resource(Time::<()>::default());
+    world.insert_resource(vmux_ecs::space::SpaceWorkspaces::default());
     let tab = world
         .spawn((
             Tab {
@@ -273,9 +274,11 @@ fn opening_session_rebinds_the_ancestor_tab_workspace() {
     let stack = world.spawn(ChildOf(tab)).id();
 
     world
-        .run_system_once(move |mut opener: PageOpener| {
-            opener.bind_workspace(stack, Path::new("/project"));
-        })
+        .run_system_once(
+            move |mut workspace: AgentPageOpenWorkspace, mut commands: Commands| {
+                workspace.bind(stack, Path::new("/project"), &mut commands);
+            },
+        )
         .unwrap();
 
     assert_eq!(
@@ -441,8 +444,8 @@ fn setup_route_does_not_prepare_a_work_conversation() {
 #[derive(Resource)]
 struct CaptureTarget(Entity);
 
-fn capture_transition(target: Res<CaptureTarget>, mut projection: TransitionProjection) {
-    projection.capture(target.0);
+fn capture_transition(target: Res<CaptureTarget>, mut commands: Commands) {
+    commands.queue(CaptureTransitionSnapshot { view: target.0 });
 }
 
 #[test]
@@ -773,11 +776,13 @@ fn stale_inline_transition_on_existing_session_view_preserves_page_ready() {
         request_id: None,
     };
 
-    app.world_mut()
-        .run_system_once(move |mut projection: TransitionProjection| {
-            projection.start_transition(&route, &task, view, None);
-        })
-        .unwrap();
+    app.world_mut().commands().queue(BeginInlineTransition {
+        route,
+        url: task.url,
+        stack: task.stack,
+        navigation: task.id,
+        view,
+    });
     app.world_mut().flush();
 
     assert!(app.world().get::<vmux_ecs::page::PageReady>(view).is_some());

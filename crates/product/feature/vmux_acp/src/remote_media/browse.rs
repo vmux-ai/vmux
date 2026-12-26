@@ -4,7 +4,7 @@ use std::sync::Arc;
 
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
-use vmux_api::protocol::{SharedFailure, SharedResponse};
+use vmux_api::protocol::SharedResponse;
 use vmux_api::session::RemoteMediaEntry;
 use vmux_ecs::{EntityTarget, OperationTarget, Uuid};
 
@@ -87,12 +87,11 @@ fn collect_file(
         With<MediaFileIo>,
     >,
     mut media: Query<(&mut Media, &Home)>,
-    live: Live,
-    mut commands: Commands,
+    mut live: Live,
 ) {
     for (entity, mut output, joined, accepted, target) in &mut tasks {
         if let Some(target) = live.accepts(entity, accepted, target) {
-            commands.entity(target).remove::<Waiting>();
+            live.commands.entity(target).remove::<Waiting>();
             let mut valid = false;
             if let Ok(facts) = JoinedResult::from((&mut *output, joined)).0
                 && let Ok((mut media, home)) = media.get_mut(target)
@@ -125,17 +124,14 @@ fn collect_file(
                 }
             }
             if !valid {
-                commands
+                live.commands
                     .entity(target)
                     .insert(Response(SharedResponse::Media(Vec::new())));
             }
-        } else if let Some(target) = live.matching(entity, accepted, target) {
-            commands
-                .entity(target)
-                .remove::<Waiting>()
-                .insert(Response(SharedResponse::Failed(SharedFailure::NoDesktop)));
+        } else {
+            live.fail_stale(entity, accepted, target);
         }
-        commands.entity(entity).despawn();
+        live.commands.entity(entity).despawn();
     }
 }
 
@@ -188,35 +184,31 @@ fn collect_directory(
         With<DirectoryIo>,
     >,
     mut media: Query<(&mut Media, &Home)>,
-    live: Live,
-    mut commands: Commands,
+    mut live: Live,
 ) {
     for (entity, mut output, joined, accepted, target) in &mut tasks {
         if let Some(target) = live.accepts(entity, accepted, target) {
-            commands.entity(target).remove::<Waiting>();
+            live.commands.entity(target).remove::<Waiting>();
             let mut valid = false;
             if let Ok(Ok(directory)) = JoinedResult::from((&mut *output, joined)).0
                 && let Ok((mut media, home)) = media.get_mut(target)
                 && directory.path.starts_with(&home.canonical)
             {
                 media.phase = MediaPhase::Read;
-                commands
+                live.commands
                     .entity(target)
                     .insert(DirectoryLease(Arc::new(directory)));
                 valid = true;
             }
             if !valid {
-                commands
+                live.commands
                     .entity(target)
                     .insert(Response(SharedResponse::Media(Vec::new())));
             }
-        } else if let Some(target) = live.matching(entity, accepted, target) {
-            commands
-                .entity(target)
-                .remove::<Waiting>()
-                .insert(Response(SharedResponse::Failed(SharedFailure::NoDesktop)));
+        } else {
+            live.fail_stale(entity, accepted, target);
         }
-        commands.entity(entity).despawn();
+        live.commands.entity(entity).despawn();
     }
 }
 
@@ -269,12 +261,11 @@ fn collect_batch(
         With<BatchIo>,
     >,
     mut media: Query<(&mut Media, &Home)>,
-    live: Live,
-    mut commands: Commands,
+    mut live: Live,
 ) {
     for (entity, mut output, joined, accepted, target) in &mut tasks {
         if let Some(target) = live.accepts(entity, accepted, target) {
-            commands.entity(target).remove::<Waiting>();
+            live.commands.entity(target).remove::<Waiting>();
             if let Ok(Ok(batch)) = JoinedResult::from((&mut *output, joined)).0
                 && let Ok((mut media, home)) = media.get_mut(target)
             {
@@ -332,19 +323,16 @@ fn collect_batch(
                 media.entries.truncate(100);
                 if batch.ended {
                     media.phase = MediaPhase::Details;
-                    commands.entity(target).remove::<DirectoryLease>();
+                    live.commands.entity(target).remove::<DirectoryLease>();
                 }
             } else {
-                commands
+                live.commands
                     .entity(target)
                     .insert(Response(SharedResponse::Media(Vec::new())));
             }
-        } else if let Some(target) = live.matching(entity, accepted, target) {
-            commands
-                .entity(target)
-                .remove::<Waiting>()
-                .insert(Response(SharedResponse::Failed(SharedFailure::NoDesktop)));
+        } else {
+            live.fail_stale(entity, accepted, target);
         }
-        commands.entity(entity).despawn();
+        live.commands.entity(entity).despawn();
     }
 }

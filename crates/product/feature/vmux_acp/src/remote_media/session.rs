@@ -140,8 +140,7 @@ fn collect_sessions(
         ),
         With<SessionsIo>,
     >,
-    live: Live,
-    mut commands: Commands,
+    mut live: Live,
 ) {
     for (entity, mut output, joined, accepted, target) in &mut tasks {
         let result = JoinedResult::from((&mut *output, joined)).0;
@@ -150,17 +149,14 @@ fn collect_sessions(
                 Ok(sessions) => SharedResponse::Sessions(sessions),
                 Err(_) => SharedResponse::Failed(SharedFailure::Internal),
             };
-            commands
+            live.commands
                 .entity(target)
                 .remove::<Waiting>()
                 .insert(Response(response));
-        } else if let Some(target) = live.matching(entity, accepted, target) {
-            commands
-                .entity(target)
-                .remove::<Waiting>()
-                .insert(Response(SharedResponse::Failed(SharedFailure::NoDesktop)));
+        } else {
+            live.fail_stale(entity, accepted, target);
         }
-        commands.entity(entity).despawn();
+        live.commands.entity(entity).despawn();
     }
 }
 
@@ -176,35 +172,33 @@ fn collect_lookup(
         With<LookupIo>,
     >,
     mut media: Query<&mut Media>,
-    live: Live,
-    mut commands: Commands,
+    mut live: Live,
 ) {
     for (entity, mut output, joined, accepted, target) in &mut tasks {
         let found = matches!(JoinedResult::from((&mut *output, joined)).0, Ok(Some(_)));
         if let Some(target) = live.accepts(entity, accepted, target) {
-            commands.entity(target).remove::<Waiting>();
+            live.commands.entity(target).remove::<Waiting>();
             if !found {
-                commands
+                live.commands
                     .entity(target)
                     .insert(Response(SharedResponse::Failed(SharedFailure::NotFound)));
             } else if let Ok(mut media) = media.get_mut(target) {
                 if media.query.len() > Media::MAX_MEDIA_QUERY_BYTES {
-                    commands
+                    live.commands
                         .entity(target)
                         .insert(Response(SharedResponse::Failed(SharedFailure::Invalid)));
                 } else {
                     media.phase = MediaPhase::Home;
                 }
             } else {
-                commands.entity(target).insert(Response(SharedResponse::Ok));
+                live.commands
+                    .entity(target)
+                    .insert(Response(SharedResponse::Ok));
             }
-        } else if let Some(target) = live.matching(entity, accepted, target) {
-            commands
-                .entity(target)
-                .remove::<Waiting>()
-                .insert(Response(SharedResponse::Failed(SharedFailure::NoDesktop)));
+        } else {
+            live.fail_stale(entity, accepted, target);
         }
-        commands.entity(entity).despawn();
+        live.commands.entity(entity).despawn();
     }
 }
 
@@ -219,8 +213,7 @@ fn collect_input(
         ),
         With<InputIo>,
     >,
-    live: Live,
-    mut commands: Commands,
+    mut live: Live,
 ) {
     for (entity, mut output, joined, accepted, target) in &mut tasks {
         let response = match JoinedResult::from((&mut *output, joined)).0 {
@@ -229,17 +222,14 @@ fn collect_input(
             Err(_) => SharedResponse::Failed(SharedFailure::Internal),
         };
         if let Some(target) = live.accepts(entity, accepted, target) {
-            commands
+            live.commands
                 .entity(target)
                 .remove::<Waiting>()
                 .insert(Response(response));
-        } else if let Some(target) = live.matching(entity, accepted, target) {
-            commands
-                .entity(target)
-                .remove::<Waiting>()
-                .insert(Response(SharedResponse::Failed(SharedFailure::NoDesktop)));
+        } else {
+            live.fail_stale(entity, accepted, target);
         }
-        commands.entity(entity).despawn();
+        live.commands.entity(entity).despawn();
     }
 }
 
@@ -294,15 +284,14 @@ fn collect_home(
     >,
     mut prompts: Query<&mut Prompt>,
     mut media: Query<&mut Media>,
-    live: Live,
-    mut commands: Commands,
+    mut live: Live,
 ) {
     for (entity, mut output, joined, accepted, target) in &mut tasks {
         let result = JoinedResult::from((&mut *output, joined)).0;
         if let Some(target) = live.accepts(entity, accepted, target) {
-            commands.entity(target).remove::<Waiting>();
+            live.commands.entity(target).remove::<Waiting>();
             if let Ok(Ok(home)) = result {
-                commands.entity(target).insert(home);
+                live.commands.entity(target).insert(home);
                 if let Ok(mut prompt) = prompts.get_mut(target) {
                     prompt.phase = PromptPhase::Files;
                 }
@@ -315,14 +304,11 @@ fn collect_home(
                 } else {
                     SharedResponse::Media(Vec::new())
                 };
-                commands.entity(target).insert(Response(response));
+                live.commands.entity(target).insert(Response(response));
             }
-        } else if let Some(target) = live.matching(entity, accepted, target) {
-            commands
-                .entity(target)
-                .remove::<Waiting>()
-                .insert(Response(SharedResponse::Failed(SharedFailure::NoDesktop)));
+        } else {
+            live.fail_stale(entity, accepted, target);
         }
-        commands.entity(entity).despawn();
+        live.commands.entity(entity).despawn();
     }
 }

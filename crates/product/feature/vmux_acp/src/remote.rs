@@ -112,6 +112,7 @@ pub(super) struct Live<'w, 's> {
         ),
     >,
     services: Query<'w, 's, (), (With<AcpService>, Without<Stopping>)>,
+    pub(super) commands: Commands<'w, 's>,
 }
 
 impl Live<'_, '_> {
@@ -150,6 +151,20 @@ impl Live<'_, '_> {
             return None;
         }
         Some(target)
+    }
+
+    pub(super) fn fail_stale(
+        &mut self,
+        native: Entity,
+        accepted: &Accepted,
+        target: Option<&OperationTarget>,
+    ) {
+        if let Some(target) = self.matching(native, accepted, target) {
+            self.commands
+                .entity(target)
+                .remove::<Waiting>()
+                .insert(Response(SharedResponse::Failed(SharedFailure::NoDesktop)));
+        }
     }
 }
 
