@@ -1,4 +1,4 @@
-use bevy_ecs::prelude::*;
+use vmux_sdk::ecs::{UiReceiveRaw, UiSurface};
 use vmux_sdk::prelude::*;
 
 #[ui_state(Default, Eq)]

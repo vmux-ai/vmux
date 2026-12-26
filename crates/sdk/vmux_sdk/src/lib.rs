@@ -1,11 +1,11 @@
-#[cfg(feature = "window")]
-pub use groups::DefaultPlugins;
 #[cfg(feature = "ecs")]
 pub use groups::MinimalPlugins;
 #[cfg(feature = "mobile")]
 pub use groups::MobilePlugins;
 #[cfg(any(feature = "http-server", feature = "quic-server"))]
 pub use groups::ServerPlugins;
+#[cfg(feature = "window")]
+pub use groups::{DefaultPlugins, WindowPlugins};
 
 #[cfg(feature = "acl")]
 pub use vmux_acl as acl;
@@ -71,6 +71,8 @@ pub use vmux_path as path;
 pub use vmux_power as power;
 #[cfg(feature = "host")]
 pub use vmux_profile as host;
+#[cfg(feature = "host")]
+pub use vmux_profile as profile;
 #[cfg(feature = "project")]
 pub use vmux_project as project;
 #[cfg(feature = "query")]
@@ -85,8 +87,8 @@ pub use vmux_shell as shell;
 pub use vmux_store as store;
 #[cfg(feature = "syntax")]
 pub use vmux_syntax as syntax;
-#[cfg(feature = "ecs")]
-pub use vmux_task as task;
+#[cfg(feature = "test-harness")]
+pub use vmux_test as test;
 #[cfg(feature = "test-harness")]
 pub use vmux_test as testing;
 #[cfg(feature = "ecs")]
@@ -109,6 +111,18 @@ pub use vmux_webview as webview;
 pub use vmux_widget::nav;
 #[cfg(feature = "window")]
 pub use vmux_window as window;
+
+#[cfg(feature = "ecs")]
+pub mod task {
+    #[cfg(feature = "jobs")]
+    pub use vmux_job::{
+        BlockingPool, BlockingPools, BlockingRuntime, BlockingSubmit, BlockingTask,
+        BlockingTaskError, BlockingTaskFailed, BlockingTaskPlugin, BlockingTaskRunning,
+        CancelBlockingGroup, CancelToken, CancellationGroup, JobCapture, JobSet, JobWake,
+        JobsPlugin, Lane, SpawnError, blocking, process,
+    };
+    pub use vmux_task::*;
+}
 
 pub mod bevy {
     pub use bevy_app as app;

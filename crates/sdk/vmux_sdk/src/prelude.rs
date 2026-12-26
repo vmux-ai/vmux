@@ -1,11 +1,11 @@
-#[cfg(feature = "window")]
-pub use crate::DefaultPlugins;
 #[cfg(feature = "ecs")]
 pub use crate::MinimalPlugins;
 #[cfg(feature = "mobile")]
 pub use crate::MobilePlugins;
 #[cfg(any(feature = "http-server", feature = "quic-server"))]
 pub use crate::ServerPlugins;
+#[cfg(feature = "window")]
+pub use crate::{DefaultPlugins, WindowPlugins};
 pub use bevy_app::{
     App, AppExit, Plugin, PluginGroup, PluginGroupBuilder, PostUpdate, PreStartup, PreUpdate,
     Startup, Update,
@@ -45,10 +45,7 @@ pub use vmux_bridge::{
 };
 #[cfg(feature = "capture-recording")]
 pub use vmux_capture::recording::{
-    CaptureRecordingCancelRequest, CaptureRecordingFinishRequest, CaptureRecordingPauseRequest,
-    CaptureRecordingResumeRequest, CaptureRecordingStartRequest, CaptureRecordingStartResponse,
-    CaptureRecordingStopRequest, CaptureRecordingStopResponse, CapturedRecording, RecordingPlugin,
-    RecordingSet, RecordingStatus,
+    CapturedRecording, RecordingPlugin, RecordingSet, RecordingStatus,
 };
 #[cfg(feature = "capture-screenshots")]
 pub use vmux_capture::screenshots::{
@@ -81,6 +78,20 @@ pub use vmux_display::{
     PrimaryDisplay, RefreshDisplaysRequest, SortedDisplays,
 };
 #[cfg(feature = "ecs")]
+pub use vmux_ecs::bevy_ecs::prelude::{
+    Add, Added, AnyOf, Bundle, Changed, ChildOf, Children, Command, Commands, Component, Despawn,
+    Discard, Entity, EntityCommands, EntityEvent, EntityRef, EntityWorldMut, Event, Has, Insert,
+    IntoScheduleConfigs, Local, Message, MessageMutator, MessageReader, MessageWriter, Mut, Name,
+    NonSend, NonSendMut, On, Or, ParamSet, Populated, Query, Ref, Remove, RemovedComponents, Res,
+    ResMut, Resource, Single, SpawnRelated, SystemSet, With, Without, World, children, related,
+};
+#[cfg(feature = "ecs")]
+pub use vmux_ecs::bevy_ecs::query::{QueryData, QueryFilter};
+#[cfg(feature = "ecs")]
+pub use vmux_ecs::bevy_ecs::schedule::{ScheduleLabel, common_conditions};
+#[cfg(feature = "ecs")]
+pub use vmux_ecs::bevy_ecs::system::SystemParam;
+#[cfg(feature = "ecs")]
 pub use vmux_ecs::{
     Dirty, DirtyPlugin, ErrorHandlerPlugin, FilePath, Generation, GenerationPlugin, IdentityIndex,
     IdentityIndexPlugin, LeasePlugin, Operation, OperationBundle, OperationCompleted,
@@ -89,9 +100,8 @@ pub use vmux_ecs::{
 };
 #[cfg(any(feature = "ui", feature = "page-host", feature = "ui-bridge"))]
 pub use vmux_ecs::{
-    RegisteredUiPermissions, UiEmitEvent, UiEvent, UiIpcBlocked, UiIpcEpoch, UiIpcGeneration,
-    UiIpcNavigationRevision, UiIpcReady, UiPageActivated, UiPageReady, UiPlugin, UiReceiveRaw,
-    UiState, UiStateEmitSet, UiStateFlushSet, UiStateWrite, UiStateWriter,
+    UiEmitEvent, UiEvent, UiIpcReady, UiPageActivated, UiPageReady, UiPlugin, UiState,
+    UiStateEmitSet, UiStateFlushSet, UiStateWrite, UiStateWriter,
 };
 #[cfg(feature = "flag")]
 pub use vmux_flag::{
@@ -172,11 +182,9 @@ pub use vmux_query::{
     InfinitePageDirection, InfinitePageOutput, InfinitePages, InfiniteQueryClient,
     InfiniteQueryKey, InfiniteQueryPlugin, InfiniteQuerySubscription, InfiniteRetryAt,
     MutationCompleted, MutationFailed, MutationPhase, MutationPlugin, MutationRecord,
-    MutationRequest, PagedListSnapshot, QueryCacheCancel, QueryCacheClient, QueryCacheFetch,
-    QueryCacheInvalidate, QueryCacheMeta, QueryCachePlugin, QueryCacheSubscription,
-    QueryCancelRequest, QueryClient, QueryFetchPending, QueryFetchRequest, QueryInvalidate,
-    QueryInvalidateTag, QueryKey, QueryPhase, QueryPlugin, QueryPolicy, QuerySet, QuerySnapshot,
-    QuerySubscription, QueryTags, RetryInfinitePage,
+    MutationRequest, PagedListSnapshot, QueryCancelRequest, QueryClient, QueryFetchRequest,
+    QueryInvalidate, QueryInvalidateTag, QueryKey, QueryPhase, QueryPlugin, QueryPolicy, QuerySet,
+    QuerySnapshot, QuerySubscription, QueryTags, RetryInfinitePage,
 };
 #[cfg(feature = "runner")]
 pub use vmux_runner::{HeadlessRunnerPlugin, TokioRuntime};
@@ -209,7 +217,10 @@ pub use vmux_typegen::{
     StructShape, TsType, TypeBody, TypeScriptModule, TypegenError, UiEventEntry, UiStateEntry,
 };
 #[cfg(feature = "ui")]
-pub use vmux_ui::hooks::{send as send_ui_event, use_ui_state};
+pub use vmux_ui::hooks::{
+    DeferredSend, EventListenerError, UiStateBinding, send as send_ui_event,
+    use_keyed_versioned_effect, use_selector, use_theme, use_ui_state, use_versioned_effect,
+};
 #[cfg(feature = "update")]
 pub use vmux_update::{
     AvailableUpdate, CheckUpdateRequest, UpdateArtifact, UpdateArtifactVerified, UpdateAvailable,
@@ -235,14 +246,14 @@ pub use vmux_widget::nav::{
 pub use vmux_window::ReactiveWakePlugin;
 #[cfg(feature = "window")]
 pub use vmux_window::{
-    CloseWindowRequest, DesktopConfig, DesktopPlugin, DisplayRelocationPlugin, FileDragCancelled,
-    FileDragDropped, FileDragHovered, FileDragOutCompleted, FileDragOutDispatched,
-    FileDropPosition, HideAllWindowsRequest, HostWindow, LoadWindowStatesRequest,
-    OpenWindowRequest, PendingFileDragOut, PersistedWindowGeometry, ReactiveWakePolicy,
-    RecordWindowGeometryRequest, SaveWindowStatesRequest, ShowAllWindowsRequest,
-    StartFileDragOutRequest, WindowFileDropPlugin, WindowFileDropSet, WindowFileHoverState,
-    WindowGeometryClamp, WindowGeometryError, WindowPersistenceKey, WindowStateIoFailed,
-    WindowStatePlugin, WindowStateSet, WindowStateStore, WindowStatesLoaded, WindowStatesSaved,
+    CloseWindowRequest, DesktopConfig, DesktopPlugin, FileDragCancelled, FileDragDropped,
+    FileDragHovered, FileDragOutCompleted, FileDragOutDispatched, FileDropPosition,
+    HideAllWindowsRequest, HostWindow, LoadWindowStatesRequest, OpenWindowRequest,
+    PendingFileDragOut, PersistedWindowGeometry, ReactiveWakePolicy, RecordWindowGeometryRequest,
+    SaveWindowStatesRequest, ShowAllWindowsRequest, StartFileDragOutRequest, WindowFileDropPlugin,
+    WindowFileDropSet, WindowFileHoverState, WindowGeometryClamp, WindowGeometryError,
+    WindowPersistenceKey, WindowStateIoFailed, WindowStatePlugin, WindowStateSet, WindowStateStore,
+    WindowStatesLoaded, WindowStatesSaved,
 };
 #[cfg(feature = "window-diagnostics")]
 pub use vmux_window::{DiagnosticsConfig, DiagnosticsPlugin};
