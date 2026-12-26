@@ -1,7 +1,6 @@
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
-use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use super::DemoPlatform;
@@ -11,7 +10,6 @@ use crate::demo::telemetry::{ProcessSample, SamplePhase};
 use crate::screenshot::{BackdropKind, CaptureFrame, DEFAULT_SETTLE_MS, ScreenshotRequest};
 
 const CAPTURE_SCRIPT: &str = include_str!("capture.swift");
-static NEXT_CAPTURE_ID: AtomicU64 = AtomicU64::new(0);
 
 struct ScratchDir(PathBuf);
 
@@ -41,7 +39,7 @@ impl DemoPlatform for Host {
             fs::create_dir_all(parent)?;
         }
         let nanos = SystemTime::now().duration_since(UNIX_EPOCH)?.as_nanos();
-        let seq = NEXT_CAPTURE_ID.fetch_add(1, Ordering::Relaxed);
+        let seq = vmux_path::AtomicFile::next_temp_sequence();
         let temp_dir = std::env::temp_dir().join(format!(
             "vmux-dx-screenshot-{}-{nanos}-{seq}",
             std::process::id()

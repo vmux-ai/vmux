@@ -12,12 +12,11 @@ categories = ["development-tools"]
 
 [features]
 default = ["development"]
-ci-runtime = ["vmux_dx/ci-runtime"]
+ci-runtime = ["dep:vmux_path", "vmux_dx/ci-runtime"]
 development = [
     "ci-runtime",
     "dep:ron",
     "dep:semver",
-    "dep:vmux_path",
     "vmux_dx/development",
 ]
 ci-syntax = ["dep:proc-macro2", "dep:syn"]

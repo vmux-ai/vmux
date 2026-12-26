@@ -5,14 +5,11 @@ use std::os::fd::{AsRawFd, FromRawFd};
 use std::os::unix::ffi::OsStrExt;
 use std::os::unix::fs::OpenOptionsExt;
 use std::path::{Component, Path};
-use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::{SystemTime, UNIX_EPOCH};
 
-use vmux_path::SecurePath;
+use vmux_path::{AtomicFile, SecurePath};
 
 use crate::Settings;
-
-static TEMP_SEQUENCE: AtomicU64 = AtomicU64::new(0);
 
 pub(crate) struct Root(File);
 
@@ -102,7 +99,7 @@ impl StagedWrite {
         let (temporary, fd) = {
             let mut created = None;
             for _ in 0..16 {
-                let seq = TEMP_SEQUENCE.fetch_add(1, Ordering::Relaxed);
+                let seq = AtomicFile::next_temp_sequence();
                 let candidate = CString::new(format!(".vmux-{}-{nonce}-{seq}", std::process::id()))
                     .map_err(io::Error::other)?;
                 let fd = unsafe {

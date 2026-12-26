@@ -1,16 +1,15 @@
 use std::fs;
 use std::io::{self, Read, Write};
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicU64, Ordering};
 
 use serde::{Deserialize, Serialize};
+use vmux_path::AtomicFile;
 use vmux_tui_dom::theme::{BarPosition, ThemePreset};
 
 use crate::platform::{Host, ProcessTuiEnv, TuiEnvConfig, TuiPlatform};
 
 const MAX_CONFIG_BYTES: u64 = 64 * 1024;
 const MAX_SHARED_SETTINGS_BYTES: u64 = 256 * 1024;
-static NEXT_TEMP_SEQ: AtomicU64 = AtomicU64::new(1);
 
 #[derive(Default, Serialize, Deserialize)]
 struct StoredPreferences {
@@ -258,7 +257,7 @@ impl BoundedConfigFile<'_> {
         }
         let mut attempt = 0u32;
         let (temp, mut file) = loop {
-            let seq = NEXT_TEMP_SEQ.fetch_add(1, Ordering::Relaxed);
+            let seq = AtomicFile::next_temp_sequence();
             let temp = self
                 .0
                 .with_extension(format!("{}.{seq}.ron.tmp", std::process::id()));
