@@ -42,7 +42,7 @@ pub struct CommandBarContribution {
 
 #[cfg(all(host, feature = "headless-host"))]
 #[derive(EntityEvent, Clone, Debug)]
-pub struct CommandBarContributionActivated {
+pub struct ContributionActivated {
     #[event_target]
     pub target: Entity,
     pub webview: Entity,

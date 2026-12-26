@@ -19,8 +19,8 @@ use vmux_ecs::{CommandSet, DomainSet, KeyboardOwner, PipelinePlugin};
 use vmux_flex::prelude::*;
 
 use requests::{
-    CommandBarCommandsRequest, CommandBarDismissOnCloseRequest, CommandBarDismissOnNavigateRequest,
-    CommandBarEditPageRequest, CommandBarPathRequest, CommandBarToggleRequest, OpenRequests,
+    CommandBarCommandsRequest, CommandBarEditPageRequest, CommandBarPathRequest,
+    CommandBarToggleRequest, DismissOnCloseRequest, DismissOnNavigateRequest, OpenRequests,
     OpenSources,
 };
 
@@ -52,8 +52,8 @@ impl bevy_app::Plugin for ControllerPlugin {
             .add_message::<CommandBarEditPageRequest>()
             .add_message::<CommandBarPathRequest>()
             .add_message::<CommandBarCommandsRequest>()
-            .add_message::<CommandBarDismissOnCloseRequest>()
-            .add_message::<CommandBarDismissOnNavigateRequest>()
+            .add_message::<DismissOnCloseRequest>()
+            .add_message::<DismissOnNavigateRequest>()
             .add_message::<CommandBarOpenRequest>()
             .configure_sets(
                 Update,

@@ -59,7 +59,7 @@ pub(super) struct FailedConversationRead;
 
 #[derive(Component)]
 #[component(storage = "SparseSet")]
-pub(super) struct FailedConversationReadRequested;
+pub(super) struct FailedReadRequested;
 
 #[derive(Component)]
 #[component(storage = "SparseSet")]

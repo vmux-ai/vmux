@@ -2,8 +2,8 @@ pub use external_surface::{
     ActivateExternalSurface, CloseExternalSurface, CloseExternalSurfacePane,
     ConfigureExternalSurface, ExternalAppId, ExternalSurfaceBounds, ExternalSurfaceId,
     ExternalSurfaceKind, ExternalSurfacePane, ExternalSurfacePlugin, ExternalSurfaceSet,
-    ExternalSurfaceState, MapExternalSurface, RequestExternalSurfaceFullscreen,
-    UnmapExternalSurface, UpdateExternalSurfaceAppId, UpdateExternalSurfaceTitle,
+    ExternalSurfaceState, FullscreenSurfaceRequest, MapExternalSurface, UnmapExternalSurface,
+    UpdateExternalSurfaceAppId, UpdateExternalSurfaceTitle,
 };
 #[cfg(feature = "geometry")]
 pub use geometry::{PaneBundle, PaneSplitGaps};

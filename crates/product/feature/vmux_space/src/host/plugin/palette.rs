@@ -4,7 +4,7 @@ use vmux_api::command_bar::{
     CommandBarPicker, CommandBarResultItem, OpenRequest as CommandBarOpenUrlRequest,
 };
 use vmux_ecs::{
-    CommandBarContribution, CommandBarContributionActivated, CommandBarQueryChanged, DomainSet,
+    CommandBarContribution, CommandBarQueryChanged, ContributionActivated, DomainSet,
     PipelinePlugin,
 };
 use vmux_feature::command::{CommandBarDismiss, CommandBarOpenRequest, ResolvedLocale};
@@ -167,7 +167,7 @@ fn contribute(
 }
 
 fn activate_contribution(
-    trigger: On<CommandBarContributionActivated>,
+    trigger: On<ContributionActivated>,
     spaces: Query<&SpaceContribution>,
     manage: Query<(), With<ManageSpacesContribution>>,
     mut commands: Commands,

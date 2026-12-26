@@ -7,8 +7,8 @@ use vmux_ecs::{
 
 use crate::host::event::AgentRequestInput;
 use crate::host::model_selection::{
-    AcpSessionConfigRequestCounter, AgentPreferences, Kind, RememberMode, RememberModel,
-    RememberModels, RememberModes,
+    AgentPreferences, ConfigRequestCounter, Kind, RememberMode, RememberModel, RememberModels,
+    RememberModes,
 };
 use crate::host::runtime::{
     AcpSessionConfigState, InitialAcpSessionConfig, PendingAcpSessionConfig,
@@ -183,7 +183,7 @@ fn apply_session_selection(
     mut reader: PopulatedMessageReader<SessionConfigSelectRequest>,
     mut sessions: Query<(Entity, &SessionId, &AgentId, &mut AcpSessionConfigState), With<Session>>,
     pending: Query<(Entity, &ChildOf, &PendingAcpSessionConfig)>,
-    mut counter: Single<&mut AcpSessionConfigRequestCounter>,
+    mut counter: Single<&mut ConfigRequestCounter>,
     mut remembered_models: MessageWriter<RememberModel>,
     mut remembered_modes: MessageWriter<RememberMode>,
     mut requests: MessageWriter<AcpSetSessionConfigRequest>,
@@ -429,7 +429,7 @@ fn apply_last_used_model(
     pending: Query<(&ChildOf, &PendingAcpSessionConfig)>,
     initial: Query<(&ChildOf, &InitialAcpSessionConfig)>,
     last_used: AgentPreferences,
-    mut counter: Single<&mut AcpSessionConfigRequestCounter>,
+    mut counter: Single<&mut ConfigRequestCounter>,
     mut requests: MessageWriter<AcpSetSessionConfigRequest>,
     mut commands: Commands,
 ) {

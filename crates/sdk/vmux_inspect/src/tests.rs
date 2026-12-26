@@ -10,14 +10,14 @@ use vmux_feature::manifest::{CompositionPlugin, FeaturePlugin, Profile};
 use crate::{
     DeclaredPlugin, INSPECT_MUTATE_PERMISSION, InspectDiffPrepareRequest, InspectDiffPrepared,
     InspectEntityRequest, InspectEntityResponse, InspectGraphRequest, InspectGraphResponse,
-    InspectMutateComponentRequest, InspectMutateComponentResponse, InspectMutationUnlockRequest,
-    InspectMutationUnlockResponse, InspectProbePlugin, InspectProjection, InspectResourceRequest,
-    InspectResourceResponse, InspectRollbackMutationRequest, InspectRollbackMutationResponse,
+    InspectMutateComponentRequest, InspectMutationUnlockRequest, InspectMutationUnlockResponse,
+    InspectProbePlugin, InspectProjection, InspectResourceRequest, InspectResourceResponse,
     InspectSnapshotCaptureRequest, InspectSnapshotCaptured, InspectSnapshotPinRequest,
     InspectSnapshotsListRequest, InspectSnapshotsListed, InspectSubscription,
     InspectTraceControlRequest, InspectTraceQueryRequest, InspectTraceQueryResponse,
     InspectWatchers, InspectWorldRequest, InspectWorldResponse, MAX_SNAPSHOTS, MAX_TRACE_ENTRIES,
-    MutationPolicy, PluginGraphCatalog, SnapshotRecord, TraceRecordRequest, TraceRing, diff,
+    MutateComponentReply, MutationPolicy, PluginGraphCatalog, RollbackMutationReply,
+    RollbackMutationRequest, SnapshotRecord, TraceRecordRequest, TraceRing, diff,
 };
 
 #[derive(Component, Reflect)]
@@ -622,7 +622,7 @@ fn mutation_refuses_release_mode_and_locked_session_with_audit_entries() {
 
     let mutated = app
         .world_mut()
-        .resource_mut::<bevy_ecs::message::Messages<InspectMutateComponentResponse>>()
+        .resource_mut::<bevy_ecs::message::Messages<MutateComponentReply>>()
         .drain()
         .next()
         .unwrap();
@@ -642,7 +642,7 @@ fn mutation_refuses_release_mode_and_locked_session_with_audit_entries() {
     app.update();
     let locked_resp = app
         .world_mut()
-        .resource_mut::<bevy_ecs::message::Messages<InspectMutateComponentResponse>>()
+        .resource_mut::<bevy_ecs::message::Messages<MutateComponentReply>>()
         .drain()
         .next()
         .unwrap();
@@ -705,7 +705,7 @@ fn mutation_applies_reflected_edit_captures_snapshot_and_rolls_back() {
 
     let responses: Vec<_> = app
         .world_mut()
-        .resource_mut::<bevy_ecs::message::Messages<InspectMutateComponentResponse>>()
+        .resource_mut::<bevy_ecs::message::Messages<MutateComponentReply>>()
         .drain()
         .collect();
     assert!(responses[0].result.is_err());
@@ -729,16 +729,15 @@ fn mutation_applies_reflected_edit_captures_snapshot_and_rolls_back() {
         .any(|snap| snap.id == record.snapshot_id);
     assert!(has_snapshot);
 
-    app.world_mut()
-        .write_message(InspectRollbackMutationRequest {
-            correlation_id: 4,
-            mutation_id: record.mutation_id.clone(),
-            actor: MutationActor::Human,
-        });
+    app.world_mut().write_message(RollbackMutationRequest {
+        correlation_id: 4,
+        mutation_id: record.mutation_id.clone(),
+        actor: MutationActor::Human,
+    });
     app.update();
     let rollback = app
         .world_mut()
-        .resource_mut::<bevy_ecs::message::Messages<InspectRollbackMutationResponse>>()
+        .resource_mut::<bevy_ecs::message::Messages<RollbackMutationReply>>()
         .drain()
         .next()
         .unwrap();
@@ -815,7 +814,7 @@ fn mutation_rollback_restores_long_strings_and_structs_with_unsupported_sibling_
     app.update();
     let record = app
         .world_mut()
-        .resource_mut::<bevy_ecs::message::Messages<InspectMutateComponentResponse>>()
+        .resource_mut::<bevy_ecs::message::Messages<MutateComponentReply>>()
         .drain()
         .next()
         .unwrap()
@@ -826,16 +825,15 @@ fn mutation_rollback_restores_long_strings_and_structs_with_unsupported_sibling_
         "short"
     );
 
-    app.world_mut()
-        .write_message(InspectRollbackMutationRequest {
-            correlation_id: 3,
-            mutation_id: record.mutation_id,
-            actor: MutationActor::Human,
-        });
+    app.world_mut().write_message(RollbackMutationRequest {
+        correlation_id: 3,
+        mutation_id: record.mutation_id,
+        actor: MutationActor::Human,
+    });
     app.update();
     let rollback = app
         .world_mut()
-        .resource_mut::<bevy_ecs::message::Messages<InspectRollbackMutationResponse>>()
+        .resource_mut::<bevy_ecs::message::Messages<RollbackMutationReply>>()
         .drain()
         .next()
         .unwrap();

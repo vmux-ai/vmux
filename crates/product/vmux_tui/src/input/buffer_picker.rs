@@ -1,7 +1,7 @@
 use bevy::ecs::system::SystemParam;
 use bevy::prelude::{Commands, Entity, MessageWriter, Query, With};
 use vmux_ecs::Order;
-use vmux_terminal::{DeletePasteBufferEntityRequest, PasteBuffer, PasteBufferEntityRequest};
+use vmux_terminal::{DeletePasteBufferRequest, PasteBuffer, PasteBufferEntityRequest};
 
 use crate::framework::{TuiKeyCode, TuiKeyOps};
 use crate::input::RawKeyInput;
@@ -44,7 +44,7 @@ impl TuiBufferPicker<'_, '_> {
         bytes: &[u8],
         display: &mut TuiDisplay,
         paste_requests: &mut MessageWriter<PasteBufferEntityRequest>,
-        delete_requests: &mut MessageWriter<DeletePasteBufferEntityRequest>,
+        delete_requests: &mut MessageWriter<DeletePasteBufferRequest>,
     ) -> Option<usize> {
         let Ok((modal_entity, mut picker)) = self.pickers.single_mut() else {
             return None;
@@ -62,7 +62,7 @@ impl TuiBufferPicker<'_, '_> {
             paste_requests.write(PasteBufferEntityRequest { entity });
         }
         if let Some(entity) = delete_entity {
-            delete_requests.write(DeletePasteBufferEntityRequest { entity });
+            delete_requests.write(DeletePasteBufferRequest { entity });
         }
         if close {
             self.commands.entity(modal_entity).try_despawn();

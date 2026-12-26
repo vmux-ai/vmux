@@ -7,10 +7,10 @@ pub use component::{
 };
 pub use contract::TerminalContractPlugin;
 pub use paste_buffer::{
-    BufferPickerOpenRequested, ChooseBufferRequest, DeleteBufferRequest,
-    DeletePasteBufferEntityRequest, ListBuffersRequest, MAX_PASTE_BUFFERS, PasteBuffer,
-    PasteBufferContent, PasteBufferEntityRequest, PasteBufferPreview, PasteBufferRequest,
-    PasteBufferStack, PushPasteBuffer,
+    BufferPickerOpenRequested, ChooseBufferRequest, DeleteBufferRequest, DeletePasteBufferRequest,
+    ListBuffersRequest, MAX_PASTE_BUFFERS, PasteBuffer, PasteBufferContent,
+    PasteBufferEntityRequest, PasteBufferPreview, PasteBufferRequest, PasteBufferStack,
+    PushPasteBuffer,
 };
 pub use pipe_pane::PipePaneState;
 pub use plugin::{

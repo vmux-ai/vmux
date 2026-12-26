@@ -32,7 +32,7 @@ impl Plugin for ExternalSurfacePlugin {
             .add_message::<UnmapExternalSurface>()
             .add_message::<UpdateExternalSurfaceTitle>()
             .add_message::<UpdateExternalSurfaceAppId>()
-            .add_message::<RequestExternalSurfaceFullscreen>()
+            .add_message::<FullscreenSurfaceRequest>()
             .add_message::<ActivateExternalSurface>()
             .add_message::<CloseExternalSurfacePane>()
             .add_message::<ConfigureExternalSurface>()
@@ -167,7 +167,7 @@ pub struct UpdateExternalSurfaceAppId {
 }
 
 #[derive(Message, Clone, Copy, Debug, PartialEq, Eq)]
-pub struct RequestExternalSurfaceFullscreen {
+pub struct FullscreenSurfaceRequest {
     pub surface_id: ExternalSurfaceId,
     pub fullscreen: bool,
 }

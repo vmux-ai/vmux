@@ -8,9 +8,9 @@ use rollback::RollbackMutationCommand;
 use crate::InspectProbeUpdateSet;
 use crate::detail::TypeName;
 use crate::mutate_value::{
-    InspectMutateComponentRequest, InspectMutateComponentResponse, InspectMutationUnlockRequest,
-    InspectMutationUnlockResponse, InspectRollbackMutationRequest, InspectRollbackMutationResponse,
-    MutationAudit, MutationPolicy,
+    InspectMutateComponentRequest, InspectMutationUnlockRequest, InspectMutationUnlockResponse,
+    MutateComponentReply, MutationAudit, MutationPolicy, RollbackMutationReply,
+    RollbackMutationRequest,
 };
 use crate::snapshot::{InspectSnapshotCaptureRequest, InspectSnapshotCaptured, SnapshotApplySet};
 
@@ -28,9 +28,9 @@ impl Plugin for MutationProbePlugin {
             .add_message::<InspectMutationUnlockRequest>()
             .add_message::<InspectMutationUnlockResponse>()
             .add_message::<InspectMutateComponentRequest>()
-            .add_message::<InspectMutateComponentResponse>()
-            .add_message::<InspectRollbackMutationRequest>()
-            .add_message::<InspectRollbackMutationResponse>()
+            .add_message::<MutateComponentReply>()
+            .add_message::<RollbackMutationRequest>()
+            .add_message::<RollbackMutationReply>()
             .add_systems(
                 Update,
                 stage_requests
@@ -95,8 +95,8 @@ fn stage_requests(world: &mut World) {
         .resource_mut::<bevy_ecs::message::Messages<InspectMutateComponentRequest>>()
         .drain()
         .collect();
-    let rollbacks: Vec<InspectRollbackMutationRequest> = world
-        .resource_mut::<bevy_ecs::message::Messages<InspectRollbackMutationRequest>>()
+    let rollbacks: Vec<RollbackMutationRequest> = world
+        .resource_mut::<bevy_ecs::message::Messages<RollbackMutationRequest>>()
         .drain()
         .collect();
 
@@ -110,7 +110,7 @@ fn stage_requests(world: &mut World) {
         let correlation_id = req.correlation_id;
         let mutation_id = req.mutation_id.clone();
         let result = RollbackMutationCommand(req).apply(world);
-        world.write_message(InspectRollbackMutationResponse {
+        world.write_message(RollbackMutationReply {
             correlation_id,
             mutation_id,
             result,
@@ -193,7 +193,7 @@ impl Command for StageMutateCommand {
                 req.actor,
                 format!("rejected: {error}"),
             ));
-            world.write_message(InspectMutateComponentResponse {
+            world.write_message(MutateComponentReply {
                 correlation_id: req.correlation_id,
                 result: Err(error),
             });
@@ -207,7 +207,7 @@ impl Command for StageMutateCommand {
                 req.actor,
                 format!("rejected mutation: {error}"),
             ));
-            world.write_message(InspectMutateComponentResponse {
+            world.write_message(MutateComponentReply {
                 correlation_id: req.correlation_id,
                 result: Err(error),
             });
@@ -312,7 +312,7 @@ fn finalize_mutations(world: &mut World) {
                 ));
             }
         }
-        world.write_message(InspectMutateComponentResponse {
+        world.write_message(MutateComponentReply {
             correlation_id: req.correlation_id,
             result,
         });

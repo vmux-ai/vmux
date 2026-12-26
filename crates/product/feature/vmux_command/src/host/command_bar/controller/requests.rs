@@ -32,7 +32,7 @@ pub(super) struct CommandBarCommandsRequest;
 
 #[crate::command(decode, "stack_close")]
 #[derive(Message, Clone, Copy, Debug, PartialEq, Eq)]
-pub(super) struct CommandBarDismissOnCloseRequest;
+pub(super) struct DismissOnCloseRequest;
 
 #[crate::command(
     decode,
@@ -44,7 +44,7 @@ pub(super) struct CommandBarDismissOnCloseRequest;
     "select_pane_down" => Self,
 )]
 #[derive(Message, Clone, Copy, Debug, PartialEq, Eq)]
-pub(super) struct CommandBarDismissOnNavigateRequest;
+pub(super) struct DismissOnNavigateRequest;
 
 type BrowserPageFilter = Or<(With<WebviewSource>, With<HostsPage>)>;
 
@@ -99,9 +99,9 @@ impl OpenRequests<'_, '_> {
             }
         }
         for invocation in self.invocations.read() {
-            if CommandBarDismissOnCloseRequest::try_from(invocation).is_ok() {
+            if DismissOnCloseRequest::try_from(invocation).is_ok() {
                 should_dismiss = true;
-            } else if CommandBarDismissOnNavigateRequest::try_from(invocation).is_ok() {
+            } else if DismissOnNavigateRequest::try_from(invocation).is_ok() {
                 should_dismiss_nav = true;
             }
         }

@@ -9,11 +9,10 @@ use lifecycle::RemoteLifecyclePlugin;
 use observe::RemoteObservePlugin;
 use vmux_api::remote::RemotePhase;
 use vmux_ecs::service::{
-    PollRemoteAuthorizations, PrepareRemotePairing, QueryRemotePairing, RemoteAuthorizationsPolled,
-    RemoteDeviceRevoked, RemoteExposureSaved, RemoteHostBootstrap, RemotePairingPrepared,
-    RemotePairingQueried, RevokeRemoteDevice, ServiceInbound, ServiceMessageIngressSet,
-    ServiceRequest, SetRemoteExposure, SyncAccountRelayCredential,
-    SyncAccountRelayCredentialResult,
+    PollRemoteAuthorizations, PrepareRemotePairing, QueryRemotePairing, RelayCredentialSynced,
+    RemoteAuthorizationsPolled, RemoteDeviceRevoked, RemoteExposureSaved, RemoteHostBootstrap,
+    RemotePairingPrepared, RemotePairingQueried, RevokeRemoteDevice, ServiceInbound,
+    ServiceMessageIngressSet, ServiceRequest, SetRemoteExposure, SyncAccountRelayCredential,
 };
 use vmux_ecs::time::{Pacer, Throttle};
 
@@ -33,7 +32,7 @@ impl Plugin for RemotePlugin {
             .add_message::<ServiceInbound>()
             .add_message::<ServiceRequest>()
             .add_message::<SyncAccountRelayCredential>()
-            .add_message::<SyncAccountRelayCredentialResult>()
+            .add_message::<RelayCredentialSynced>()
             .add_message::<SetRemoteExposure>()
             .add_message::<RemoteExposureSaved>()
             .add_message::<PrepareRemotePairing>()

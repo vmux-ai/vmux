@@ -3,8 +3,8 @@ use std::collections::HashMap;
 use bevy::ecs::system::Commands;
 use bevy::prelude::*;
 use vmux_ecs::browser::{
-    BrowserInteractResponse, BrowserNavigationSnapshotResponse, BrowserScrollResponse,
-    BrowserSnapshotRequest, BrowserSnapshotResponse,
+    BrowserInteractResponse, BrowserScrollResponse, BrowserSnapshotRequest,
+    BrowserSnapshotResponse, NavigationSnapshotReply,
 };
 use vmux_layout::Browser;
 
@@ -14,7 +14,7 @@ use crate::page_backend::{
 use crate::scroll::PageInteractionTargets;
 use pending_nav::PendingNavPlugin;
 #[cfg(test)]
-use routes::NavigationSnapshotResponseRoute;
+use routes::NavigationSnapshotRoute;
 use routes::{
     SnapshotResponseRoute, SnapshotRouteQueries, SnapshotRouteReplies, SnapshotRouteTarget,
 };
@@ -39,7 +39,7 @@ impl Plugin for SnapshotPlugin {
             .add_message::<BrowserSnapshotResponse>()
             .add_message::<BrowserScrollResponse>()
             .add_message::<BrowserInteractResponse>()
-            .add_message::<BrowserNavigationSnapshotResponse>()
+            .add_message::<NavigationSnapshotReply>()
             .add_systems(
                 PostUpdate,
                 start_snapshots.in_set(PageAutomationSet::Prepare),
@@ -247,7 +247,7 @@ mod tests {
             .add_message::<BrowserSnapshotResponse>()
             .add_message::<BrowserScrollResponse>()
             .add_message::<BrowserInteractResponse>()
-            .add_message::<BrowserNavigationSnapshotResponse>()
+            .add_message::<NavigationSnapshotReply>()
             .add_systems(Update, shape_results);
 
         let navigation_id = [1; 16];
@@ -255,7 +255,7 @@ mod tests {
         let scroll_id = [3; 16];
         let navigation_route = app
             .world_mut()
-            .spawn(NavigationSnapshotResponseRoute {
+            .spawn(NavigationSnapshotRoute {
                 request_id: navigation_id,
             })
             .id();
@@ -286,7 +286,7 @@ mod tests {
 
         let navigation = app
             .world_mut()
-            .resource_mut::<Messages<BrowserNavigationSnapshotResponse>>()
+            .resource_mut::<Messages<NavigationSnapshotReply>>()
             .drain()
             .collect::<Vec<_>>();
         let query = app
@@ -318,7 +318,7 @@ mod tests {
             .add_message::<BrowserSnapshotResponse>()
             .add_message::<BrowserScrollResponse>()
             .add_message::<BrowserInteractResponse>()
-            .add_message::<BrowserNavigationSnapshotResponse>()
+            .add_message::<NavigationSnapshotReply>()
             .add_systems(Update, shape_results);
         let request_id = [9; 16];
         app.world_mut()
@@ -349,7 +349,7 @@ mod tests {
             .add_message::<BrowserSnapshotResponse>()
             .add_message::<BrowserScrollResponse>()
             .add_message::<BrowserInteractResponse>()
-            .add_message::<BrowserNavigationSnapshotResponse>()
+            .add_message::<NavigationSnapshotReply>()
             .add_systems(Update, shape_results);
 
         let rev = PageDocRevision {

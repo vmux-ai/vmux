@@ -21,7 +21,7 @@ pub(super) struct EnrichPlugin;
 impl Plugin for EnrichPlugin {
     fn build(&self, app: &mut App) {
         app.add_message::<AnnotationDomEnrichRequest>()
-            .add_message::<AnnotationHoverSnapshotRequest>()
+            .add_message::<HoverSnapshotRequest>()
             .add_message::<BrowserSnapshotRequest>()
             .add_message::<BrowserSnapshotResponse>()
             .init_resource::<EnrichSequence>()
@@ -49,7 +49,7 @@ pub(super) struct AnnotationDomEnrichRequest {
 }
 
 #[derive(Message, Clone, Debug, Default)]
-pub(super) struct AnnotationHoverSnapshotRequest;
+pub(super) struct HoverSnapshotRequest;
 
 #[derive(Component, Clone, Debug, PartialEq, Eq)]
 pub(super) struct CachedDomNode {
@@ -251,7 +251,7 @@ fn request(
 }
 
 fn request_hover(
-    mut requests: PopulatedMessageReader<AnnotationHoverSnapshotRequest>,
+    mut requests: PopulatedMessageReader<HoverSnapshotRequest>,
     mut sequence: ResMut<EnrichSequence>,
     mut cache: Single<&mut HoverSnapshotCache>,
     mut snapshots: MessageWriter<BrowserSnapshotRequest>,

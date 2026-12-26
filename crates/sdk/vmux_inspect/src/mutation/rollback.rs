@@ -4,10 +4,10 @@ use bevy_reflect::serde::TypedReflectDeserializer;
 use serde::de::DeserializeSeed;
 
 use crate::mutate_value::{
-    InspectRollbackMutationRequest, MutationAudit, MutationPolicy, MutationRollbackEntry,
+    MutationAudit, MutationPolicy, MutationRollbackEntry, RollbackMutationRequest,
 };
 
-pub(super) struct RollbackMutationCommand(pub(super) InspectRollbackMutationRequest);
+pub(super) struct RollbackMutationCommand(pub(super) RollbackMutationRequest);
 
 impl Command for RollbackMutationCommand {
     type Out = Result<(), String>;
@@ -29,7 +29,7 @@ impl Command for RollbackMutationCommand {
         };
         if let Some(error) = rejection {
             world.write_message(MutationAudit::message(
-                "InspectRollbackMutationRequest",
+                "RollbackMutationRequest",
                 None,
                 req.actor,
                 format!("rejected rollback {}: {error}", req.mutation_id),
@@ -46,7 +46,7 @@ impl Command for RollbackMutationCommand {
         let Some((entry_entity, entry)) = rollback_entry else {
             let error = format!("mutation not found: {}", req.mutation_id);
             world.write_message(MutationAudit::message(
-                "InspectRollbackMutationRequest",
+                "RollbackMutationRequest",
                 None,
                 req.actor,
                 format!("rejected rollback: {error}"),

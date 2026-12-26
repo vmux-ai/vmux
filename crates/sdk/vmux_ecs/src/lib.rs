@@ -75,8 +75,8 @@ pub use identity::{
 pub use job_wake::{JobWake, TaskPoll, WakeOnAddPlugin};
 #[cfg(all(host, feature = "headless-host"))]
 pub use launcher::{
-    CommandBarContribution, CommandBarContributionActivated, CommandBarQueryChanged,
-    ContributedCommandChosen, HostsLauncher, InlineTransitionRequested, LauncherDismissRequest,
+    CommandBarContribution, CommandBarQueryChanged, ContributedCommandChosen,
+    ContributionActivated, HostsLauncher, InlineTransitionRequested, LauncherDismissRequest,
     RendersLauncherPanel, RestoreKeyboardToStack, StackInPaneChosen, StartInlineTransition,
     StartInlineTransitionView, WorkspaceSelectionStateOps,
 };

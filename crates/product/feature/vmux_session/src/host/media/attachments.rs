@@ -53,7 +53,7 @@ impl Plugin for AttachmentsPlugin {
 }
 
 #[derive(Event)]
-pub struct ChatAttachmentHydrationRequest {
+pub struct AttachmentHydrationRequest {
     pub webview: Entity,
     pub paths: Vec<String>,
 }
@@ -94,7 +94,7 @@ fn attach_paths(trigger: On<vmux_ecs::UiEvent<ChatAttachPaths>>, mut tasks: Atta
 }
 
 fn hydrate(
-    trigger: On<ChatAttachmentHydrationRequest>,
+    trigger: On<AttachmentHydrationRequest>,
     mut projections: Query<&mut ChatAttachmentProjection, With<SessionView>>,
     mut tasks: AttachmentTasks,
 ) {
@@ -254,7 +254,7 @@ fn apply_selected(
     }
     let paths = AttachmentHydrator::hydration_paths(&projection, &transcript.state, &snapshot.0);
     if !paths.is_empty() {
-        commands.trigger(ChatAttachmentHydrationRequest { webview, paths });
+        commands.trigger(AttachmentHydrationRequest { webview, paths });
     }
 }
 
@@ -335,7 +335,7 @@ fn apply_hydrated(
     }
     let paths = AttachmentHydrator::hydration_paths(&projection, &transcript.state, &snapshot.0);
     if !paths.is_empty() {
-        commands.trigger(ChatAttachmentHydrationRequest { webview, paths });
+        commands.trigger(AttachmentHydrationRequest { webview, paths });
     }
 }
 

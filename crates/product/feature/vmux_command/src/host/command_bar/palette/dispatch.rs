@@ -5,7 +5,7 @@ use vmux_api::command_bar::{
     InvokeRequest, OpenRequest, PaletteMode, PickRequest, PromptRequest, SwitchTabRequest,
 };
 use vmux_api::prompt_media::{ChatAttachPaths, ChatSubmitAttachment};
-use vmux_ecs::launcher::{CommandBarContribution, CommandBarContributionActivated};
+use vmux_ecs::launcher::{CommandBarContribution, ContributionActivated};
 
 use super::rows::{PaletteQuery, PaletteRow, PaletteRowKind, PaletteRowsSnapshot};
 use super::{
@@ -230,7 +230,7 @@ fn submit_input(
         .and_then(|index| contributed.entities.get(index).copied())
         && let Ok(contribution) = contributions.get(entity)
     {
-        commands.trigger(CommandBarContributionActivated {
+        commands.trigger(ContributionActivated {
             target: entity,
             webview: target,
             query: input.query.clone(),
@@ -328,7 +328,7 @@ fn activate(
         .and_then(|offset| contributed.entities.get(offset).copied())
         && let Ok(contribution) = contributions.get(entity)
     {
-        commands.trigger(CommandBarContributionActivated {
+        commands.trigger(ContributionActivated {
             target: entity,
             webview: target,
             query: input.query.clone(),

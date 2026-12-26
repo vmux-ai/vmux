@@ -5,12 +5,12 @@ use vmux_ecs::agent::{
     AgentRequestRouteSet, CommandOrigin,
 };
 use vmux_ecs::browser::{
-    BrowserClickRequest, BrowserConsoleMessagesRequest, BrowserConsoleMessagesResponse,
-    BrowserEvaluateRequest, BrowserEvaluateResponse, BrowserFillRequest, BrowserHoverRequest,
-    BrowserInteractResponse, BrowserNavigationSnapshotResponse, BrowserNetworkRequestsRequest,
-    BrowserNetworkRequestsResponse, BrowserPressKeyRequest, BrowserScrollRequest,
+    BrowserClickRequest, BrowserConsoleMessagesRequest, BrowserEvaluateRequest,
+    BrowserEvaluateResponse, BrowserFillRequest, BrowserHoverRequest, BrowserInteractResponse,
+    BrowserNetworkRequestsRequest, BrowserPressKeyRequest, BrowserScrollRequest,
     BrowserScrollResponse, BrowserSelectRequest, BrowserSnapshotRequest, BrowserSnapshotResponse,
-    BrowserWaitForRequest, BrowserWaitForResponse,
+    BrowserWaitForRequest, BrowserWaitForResponse, ConsoleMessagesReply, NavigationSnapshotReply,
+    NetworkRequestsReply,
 };
 use vmux_ecs::event::HistoryOpenIntent;
 use vmux_ecs::service::ServiceRequest;
@@ -88,12 +88,12 @@ impl Plugin for AgentBrowserPlugin {
         .add_message::<BrowserWaitForRequest>()
         .add_message::<BrowserWaitForResponse>()
         .add_message::<BrowserConsoleMessagesRequest>()
-        .add_message::<BrowserConsoleMessagesResponse>()
+        .add_message::<ConsoleMessagesReply>()
         .add_message::<BrowserNetworkRequestsRequest>()
-        .add_message::<BrowserNetworkRequestsResponse>()
+        .add_message::<NetworkRequestsReply>()
         .add_message::<BrowserEvaluateRequest>()
         .add_message::<BrowserEvaluateResponse>()
-        .add_message::<BrowserNavigationSnapshotResponse>()
+        .add_message::<NavigationSnapshotReply>()
         .add_message::<ActivatePane>()
         .add_systems(Update, open_history)
         .add_systems(

@@ -1,6 +1,6 @@
 use super::super::{
     ActiveSimulatorView, HardwareButtonRequest, SimulatorClipboardRequest, SimulatorFocusSet,
-    SimulatorSoftwareKeyboardRequest,
+    SoftwareKeyboardRequest,
 };
 use crate::event::{HardwareButton, SimulatorClipboardOperation};
 use bevy_app::prelude::*;
@@ -164,7 +164,7 @@ fn handle_native_key(
     >,
     mut buttons: MessageWriter<HardwareButtonRequest>,
     mut clipboard: MessageWriter<SimulatorClipboardRequest>,
-    mut keyboard: MessageWriter<SimulatorSoftwareKeyboardRequest>,
+    mut keyboard: MessageWriter<SoftwareKeyboardRequest>,
 ) {
     for input in inputs.read() {
         let Some(claim) = input.claim else { continue };
@@ -184,7 +184,7 @@ fn handle_native_key(
             });
         }
         if software_keyboard {
-            keyboard.write(SimulatorSoftwareKeyboardRequest { view: None });
+            keyboard.write(SoftwareKeyboardRequest { view: None });
         }
     }
 }
@@ -204,7 +204,7 @@ mod tests {
             app.add_plugins(bevy_app::TaskPoolPlugin::default())
                 .add_message::<HardwareButtonRequest>()
                 .add_message::<SimulatorClipboardRequest>()
-                .add_message::<SimulatorSoftwareKeyboardRequest>()
+                .add_message::<SoftwareKeyboardRequest>()
                 .add_plugins(SimulatorNativeKeyPlugin);
             app.world_mut().spawn(ActiveSimulatorView);
             app.update();

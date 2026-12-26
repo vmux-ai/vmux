@@ -67,20 +67,20 @@ pub struct InspectMutateComponentRequest {
 }
 
 #[derive(Message, Clone, Debug)]
-pub struct InspectMutateComponentResponse {
+pub struct MutateComponentReply {
     pub correlation_id: u64,
     pub result: Result<MutationRecord, String>,
 }
 
 #[derive(Message, Clone, Debug)]
-pub struct InspectRollbackMutationRequest {
+pub struct RollbackMutationRequest {
     pub correlation_id: u64,
     pub mutation_id: String,
     pub actor: MutationActor,
 }
 
 #[derive(Message, Clone, Debug)]
-pub struct InspectRollbackMutationResponse {
+pub struct RollbackMutationReply {
     pub correlation_id: u64,
     pub mutation_id: String,
     pub result: Result<(), String>,

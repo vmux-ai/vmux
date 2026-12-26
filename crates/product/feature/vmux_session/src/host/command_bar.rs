@@ -4,7 +4,7 @@ use bevy_ecs::system::SystemParam;
 use vmux_api::chat::{ResumableSessionEntry, ResumableSessions, ResumeListRequest, ResumeSession};
 use vmux_api::command_bar::{CommandBarResultItem, CommandBarSection, CommandBarUiStatePatch};
 use vmux_ecs::UiStateWrite;
-use vmux_ecs::{CommandBarContribution, CommandBarContributionActivated, CommandBarQueryChanged};
+use vmux_ecs::{CommandBarContribution, CommandBarQueryChanged, ContributionActivated};
 use vmux_ui::i18n::{TranslationValue, translate, translate_with};
 
 pub(super) struct CommandBarPlugin;
@@ -147,7 +147,7 @@ fn receive(
 }
 
 fn activate(
-    trigger: On<CommandBarContributionActivated>,
+    trigger: On<ContributionActivated>,
     contributions: Query<&ResumeContribution>,
     more: Query<&ResumeMore>,
     mut results: ResumeResults,
@@ -621,14 +621,12 @@ mod tests {
                 .find(|(_, parent, more)| parent.parent() == self.view && more.0 == key)
                 .unwrap()
                 .0;
-            self.app
-                .world_mut()
-                .trigger(CommandBarContributionActivated {
-                    target,
-                    webview: self.view,
-                    query: "/resume".to_string(),
-                    open: None,
-                });
+            self.app.world_mut().trigger(ContributionActivated {
+                target,
+                webview: self.view,
+                query: "/resume".to_string(),
+                open: None,
+            });
             self.app.update();
         }
     }

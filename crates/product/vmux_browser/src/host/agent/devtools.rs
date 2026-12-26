@@ -2,7 +2,7 @@ use bevy::prelude::*;
 use vmux_api::protocol::{AgentQueryResult, AgentRequestId, ClientMessage};
 use vmux_ecs::browser::{
     BrowserEvaluateRequest, BrowserEvaluateResponse, BrowserNetworkRequestsRequest,
-    BrowserNetworkRequestsResponse,
+    NetworkRequestsReply,
 };
 use vmux_ecs::service::ServiceRequest;
 use vmux_layout::active_pane::ActivatePane;
@@ -87,7 +87,7 @@ fn route_evaluate(
 }
 
 fn forward_network_responses(
-    mut responses: PopulatedMessageReader<BrowserNetworkRequestsResponse>,
+    mut responses: PopulatedMessageReader<NetworkRequestsReply>,
     mut service_requests: MessageWriter<ServiceRequest>,
 ) {
     for response in responses.read() {

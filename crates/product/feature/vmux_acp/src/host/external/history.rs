@@ -16,7 +16,7 @@ pub(super) use self::jobs::{ConversationBeforeJob, ConversationReadJob};
 use super::state::{
     ConversationCursor, ConversationFile, ConversationLoadPending, ConversationLoadRevision,
     ConversationReadOutcome, ConversationRevision, ConversationSourceScope, ConversationWatchPaths,
-    FailedConversationReadRequested,
+    FailedReadRequested,
 };
 use super::{ConversationSource, ExternalPhase};
 
@@ -95,9 +95,7 @@ fn reset_source(
                 vmux_ecs::session::history::Window,
             )>();
         if matches!(state, Some(RunState::Errored)) {
-            commands
-                .entity(session)
-                .insert(FailedConversationReadRequested);
+            commands.entity(session).insert(FailedReadRequested);
         }
     }
 }

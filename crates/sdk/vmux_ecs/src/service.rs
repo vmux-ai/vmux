@@ -158,7 +158,7 @@ pub struct SyncAccountRelayCredential {
 }
 
 #[derive(Message, Clone, Debug, Eq, PartialEq)]
-pub struct SyncAccountRelayCredentialResult {
+pub struct RelayCredentialSynced {
     pub target: Entity,
     pub credential: Option<AccountRelayAssertion>,
     pub ok: bool,

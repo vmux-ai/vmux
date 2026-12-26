@@ -17,9 +17,9 @@ pub use graph::{
     SourcePath,
 };
 pub use mutate_value::{
-    INSPECT_MUTATE_PERMISSION, InspectMutateComponentRequest, InspectMutateComponentResponse,
-    InspectMutationUnlockRequest, InspectMutationUnlockResponse, InspectRollbackMutationRequest,
-    InspectRollbackMutationResponse, MUTATION_BUILD_ENABLED, MutationPolicy, MutationRollbackEntry,
+    INSPECT_MUTATE_PERMISSION, InspectMutateComponentRequest, InspectMutationUnlockRequest,
+    InspectMutationUnlockResponse, MUTATION_BUILD_ENABLED, MutateComponentReply, MutationPolicy,
+    MutationRollbackEntry, RollbackMutationReply, RollbackMutationRequest,
 };
 pub use overlay::{
     DEFAULT_MAX_EVENT_LOG, ExportInspectJsonRequest, InspectEntitySummary, InspectEventRecord,

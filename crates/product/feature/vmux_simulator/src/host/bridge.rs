@@ -1,6 +1,6 @@
 use super::media::{
-    SimulatorConsoleLogsToolRequest, SimulatorRecordVideoRequest, SimulatorUiConfigToolRequest,
-    SimulatorVisualDiffToolRequest,
+    ConsoleLogsToolRequest, SimulatorRecordVideoRequest, SimulatorUiConfigToolRequest,
+    VisualDiffToolRequest,
 };
 use super::{
     AgentSimulatorButtonPress, AgentSimulatorConsoleLogs, AgentSimulatorKeyPress,
@@ -139,10 +139,10 @@ fn route_record_queries(
 
 fn route_visual_diff_queries(
     mut queries: PopulatedMessageReader<ToolQueryMessage<AgentSimulatorVisualDiff>>,
-    mut diffs: MessageWriter<SimulatorVisualDiffToolRequest>,
+    mut diffs: MessageWriter<VisualDiffToolRequest>,
 ) {
     for request in queries.read() {
-        diffs.write(SimulatorVisualDiffToolRequest {
+        diffs.write(VisualDiffToolRequest {
             request_id: request.request_id.0,
             baseline: request.payload.baseline.clone(),
             current: request.payload.current.clone(),
@@ -153,10 +153,10 @@ fn route_visual_diff_queries(
 
 fn route_console_logs_queries(
     mut queries: PopulatedMessageReader<ToolQueryMessage<AgentSimulatorConsoleLogs>>,
-    mut logs: MessageWriter<SimulatorConsoleLogsToolRequest>,
+    mut logs: MessageWriter<ConsoleLogsToolRequest>,
 ) {
     for request in queries.read() {
-        logs.write(SimulatorConsoleLogsToolRequest {
+        logs.write(ConsoleLogsToolRequest {
             request_id: request.request_id.0,
             seconds: request.payload.seconds,
             filter: request.payload.filter.clone(),

@@ -5,8 +5,8 @@ use vmux_ecs::clipboard::Clipboard;
 use vmux_ecs::layout::stack::FocusedStack;
 use vmux_ecs::service::{ServiceMessageSet, ServiceRequest};
 use vmux_ecs::{
-    CommandBarContribution, CommandBarContributionActivated, CommandBarQueryChanged, CreatedAt,
-    DomainSet, KeyboardOwner, Order,
+    CommandBarContribution, CommandBarQueryChanged, ContributionActivated, CreatedAt, DomainSet,
+    KeyboardOwner, Order,
 };
 use vmux_feature::command::CommandBarOpenRequest;
 
@@ -37,7 +37,7 @@ impl Plugin for PasteBufferPlugin {
         .add_message::<ListBuffersRequest>()
         .add_message::<DeleteBufferRequest>()
         .add_message::<PasteBufferEntityRequest>()
-        .add_message::<DeletePasteBufferEntityRequest>()
+        .add_message::<DeletePasteBufferRequest>()
         .add_message::<BufferPickerOpenRequested>()
         .add_message::<TerminalClipboardWrite>()
         .add_systems(Startup, spawn_stack_root)
@@ -97,7 +97,7 @@ pub struct PasteBufferEntityRequest {
 }
 
 #[derive(Message, Clone, Copy, Debug, PartialEq, Eq)]
-pub struct DeletePasteBufferEntityRequest {
+pub struct DeletePasteBufferRequest {
     pub entity: Entity,
 }
 
@@ -213,7 +213,7 @@ fn apply_selected(
 
 fn remove(
     mut top_requests: MessageReader<DeleteBufferRequest>,
-    mut entity_requests: MessageReader<DeletePasteBufferEntityRequest>,
+    mut entity_requests: MessageReader<DeletePasteBufferRequest>,
     buffers: Query<(Entity, &Order), With<PasteBuffer>>,
     mut commands: Commands,
 ) {
@@ -298,7 +298,7 @@ fn contribute(
 }
 
 fn activate(
-    trigger: On<CommandBarContributionActivated>,
+    trigger: On<ContributionActivated>,
     contributions: Query<&PasteBufferContribution>,
     mut paste_requests: MessageWriter<PasteBufferEntityRequest>,
 ) {

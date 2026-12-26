@@ -6,7 +6,7 @@ use vmux_layout::{Browser, Loading};
 
 use crate::host::PendingNavigationSnapshot;
 
-use super::routes::NavigationSnapshotResponseRoute;
+use super::routes::NavigationSnapshotRoute;
 
 struct NavSnapshotDeadline;
 
@@ -103,7 +103,7 @@ fn drive(
             commands
                 .entity(entity)
                 .remove::<(PendingNavigationSnapshot, Deadline<NavSnapshotDeadline>)>()
-                .insert(NavigationSnapshotResponseRoute {
+                .insert(NavigationSnapshotRoute {
                     request_id: nav.request_id,
                 });
         } else if let Some(clock) = time.clock() {

@@ -12,7 +12,7 @@ use crate::event::{
 use crate::host::media::hydration::AttachmentHydrator;
 use crate::host::projection::ChatActivityCounts;
 use crate::host::{
-    ChatAttachmentHydrationRequest, ChatHistoryOutcome, ChatHistoryQuery, ChatTranscriptProjection,
+    AttachmentHydrationRequest, ChatHistoryOutcome, ChatHistoryQuery, ChatTranscriptProjection,
     HandoffEvent, SessionHandoffMessages, SessionView, TranscriptPage,
 };
 
@@ -253,7 +253,7 @@ fn apply_results(
             let paths =
                 AttachmentHydrator::hydration_paths(attachments, &transcript.state, &snapshot.0);
             if !paths.is_empty() {
-                hydrator.commands.trigger(ChatAttachmentHydrationRequest {
+                hydrator.commands.trigger(AttachmentHydrationRequest {
                     webview: result.webview,
                     paths,
                 });

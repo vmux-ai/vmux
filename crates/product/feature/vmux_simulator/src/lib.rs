@@ -3,8 +3,8 @@ pub use host::{
     Axe, CoreSimulatorKeyboardHelper, HardwareButtonRequest, SimulatorButtonPressRequest,
     SimulatorClipboardRequest, SimulatorControlResponse, SimulatorDevice, SimulatorFocusSet,
     SimulatorInputSet, SimulatorKeyPressRequest, SimulatorScreenshot, SimulatorScreenshotRequest,
-    SimulatorScreenshotResponse, SimulatorSoftwareKeyboardRequest, SimulatorSwipeRequest,
-    SimulatorTapRequest, SimulatorToolPlugin, SimulatorTypeTextRequest,
+    SimulatorScreenshotResponse, SimulatorSwipeRequest, SimulatorTapRequest, SimulatorToolPlugin,
+    SimulatorTypeTextRequest, SoftwareKeyboardRequest,
 };
 
 #[vmux_feature::manifest]
