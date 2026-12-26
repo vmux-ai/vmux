@@ -55,8 +55,15 @@ impl Plugin for FrameSchedulePlugin {
                 vmux_store::DocumentStoreSet::Sync,
                 vmux_store::DocumentStoreSet::Dispatch,
             )
-                .chain()
-                .in_set(FrameSet::Io),
+                .chain(),
+        )
+        .configure_sets(
+            Update,
+            (
+                vmux_store::DocumentStoreSet::Collect.in_set(FrameSet::Io),
+                vmux_store::DocumentStoreSet::Sync.in_set(FrameSet::Reconcile),
+                vmux_store::DocumentStoreSet::Dispatch.in_set(FrameSet::Reconcile),
+            ),
         )
         .configure_sets(
             Update,
@@ -150,16 +157,22 @@ mod tests {
 
     #[cfg(feature = "store")]
     #[test]
-    fn document_and_file_store_sets_anchor_into_io_phase() {
+    fn document_and_file_store_sets_anchor_into_io_and_reconcile_phases() {
         let mut app = App::new();
         app.add_plugins(PrimitivesPlugin)
             .init_resource::<StageTrace>()
-            .add_systems(Update, record("reconcile").in_set(FrameSet::Reconcile))
+            .add_systems(PostUpdate, record("project").in_set(FrameSet::Project))
             .add_systems(
                 Update,
                 record("doc_dispatch").in_set(DocumentStoreSet::Dispatch),
             )
             .add_systems(Update, record("doc_sync").in_set(DocumentStoreSet::Sync))
+            .add_systems(
+                Update,
+                record("reconcile_persist")
+                    .in_set(FrameSet::Reconcile)
+                    .before(DocumentStoreSet::Sync),
+            )
             .add_systems(
                 Update,
                 record("doc_collect").in_set(DocumentStoreSet::Collect),
@@ -182,13 +195,14 @@ mod tests {
                 .unwrap_or_else(|| panic!("missing stage {label}"))
         };
         assert!(pos("sync") < pos("doc_collect"));
-        assert!(pos("doc_collect") < pos("doc_sync"));
+        assert!(pos("doc_collect") < pos("reconcile_persist"));
+        assert!(pos("reconcile_persist") < pos("doc_sync"));
         assert!(pos("doc_sync") < pos("doc_dispatch"));
-        assert!(pos("doc_dispatch") < pos("reconcile"));
+        assert!(pos("doc_dispatch") < pos("project"));
         assert!(pos("sync") < pos("file_collect"));
         assert!(pos("file_collect") < pos("file_admit"));
         assert!(pos("file_admit") < pos("file_dispatch"));
-        assert!(pos("file_dispatch") < pos("reconcile"));
+        assert!(pos("file_dispatch") < pos("reconcile_persist"));
     }
 
     #[cfg(feature = "ui")]
