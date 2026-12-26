@@ -149,64 +149,64 @@ impl Plugin for MacosBrowserPlugin {
         let lifecycle = PageLifecycleMailbox::default();
         let console = PageConsoleMailbox::default();
         let startup = Mutex::new(Some((metadata, lifecycle, console)));
-        app.init_resource::<SimulatorFramePool>()
-            .configure_sets(
-                PostUpdate,
-                WryWebViewSet::Sync.before(vmux_ecs::UiStateFlushSet),
+        app.configure_sets(
+            PostUpdate,
+            WryWebViewSet::Sync.before(vmux_ecs::UiStateFlushSet),
+        )
+        .configure_sets(
+            PostUpdate,
+            vmux_ecs::UiStateFlushSet
+                .after(vmux_flex::prelude::LayoutSystems::Layout)
+                .after(crate::BrowserSystemSet::SyncWindowedFrames),
+        )
+        .configure_sets(
+            PostUpdate,
+            crate::BrowserSystemSet::HostFocusApplied.after(presentation::NativeFinalizeSet),
+        )
+        .configure_sets(
+            Update,
+            (
+                PageDiscoverySet,
+                MacosUpdateSet::Retire,
+                MacosUpdateSet::Open,
+                PageLifecycleSet::Interaction,
+                PageLifecycleSet::Apply,
+                PageLifecycleSet::Metadata,
+                PageLifecycleSet::Dropdowns,
+                PageLifecycleSet::Paint,
+                MacosUpdateSet::Appearance,
             )
-            .configure_sets(
-                PostUpdate,
-                vmux_ecs::UiStateFlushSet
-                    .after(vmux_flex::prelude::LayoutSystems::Layout)
-                    .after(crate::BrowserSystemSet::SyncWindowedFrames),
-            )
-            .configure_sets(
-                PostUpdate,
-                crate::BrowserSystemSet::HostFocusApplied.after(presentation::NativeFinalizeSet),
-            )
-            .configure_sets(
-                Update,
-                (
-                    PageDiscoverySet,
-                    MacosUpdateSet::Retire,
-                    MacosUpdateSet::Open,
-                    PageLifecycleSet::Interaction,
-                    PageLifecycleSet::Apply,
-                    PageLifecycleSet::Metadata,
-                    PageLifecycleSet::Dropdowns,
-                    PageLifecycleSet::Paint,
-                    MacosUpdateSet::Appearance,
-                )
-                    .chain()
-                    .after(PageOpenSet::HandleKnownPages),
-            )
-            .add_message::<vmux_layout::presentation::NativeSurfaceReused>()
-            .add_message::<vmux_ecs::overlay::PopupDismissRequest>()
-            .add_message::<vmux_layout::presentation::NativeSelectionCommitted>()
-            .add_plugins((
-                WryWebViewPlugin,
-                NativeFocusPlugin,
-                SurfacePresentationPlugin,
-                PageLifecyclePlugin,
-                PageDiscoveryPlugin,
-                SurfaceOpenPlugin,
-                PageRendererPlugin,
-            ))
-            .add_systems(Startup, move |mut commands: Commands| {
-                let (metadata, lifecycle, console) = startup
-                    .lock()
-                    .unwrap()
-                    .take()
-                    .expect("page metadata runtime can only start once");
-                commands.spawn((
-                    Name::new("Page metadata"),
-                    PageMetadataSender(metadata.clone()),
-                    PageMetadataReceiver(metadata),
-                    PageLifecycleSender(lifecycle.clone()),
-                    PageLifecycleReceiver(lifecycle),
-                    PageConsoleSender(console.clone()),
-                    PageConsoleReceiver(console),
-                ));
-            });
+                .chain()
+                .after(PageOpenSet::HandleKnownPages),
+        )
+        .add_message::<vmux_layout::presentation::NativeSurfaceReused>()
+        .add_message::<vmux_ecs::overlay::PopupDismissRequest>()
+        .add_message::<vmux_layout::presentation::NativeSelectionCommitted>()
+        .add_plugins((
+            WryWebViewPlugin,
+            NativeFocusPlugin,
+            SurfacePresentationPlugin,
+            PageLifecyclePlugin,
+            PageDiscoveryPlugin,
+            SurfaceOpenPlugin,
+            PageRendererPlugin,
+        ))
+        .add_systems(Startup, move |mut commands: Commands| {
+            let (metadata, lifecycle, console) = startup
+                .lock()
+                .unwrap()
+                .take()
+                .expect("page metadata runtime can only start once");
+            commands.spawn((
+                Name::new("Page metadata"),
+                PageMetadataSender(metadata.clone()),
+                PageMetadataReceiver(metadata),
+                PageLifecycleSender(lifecycle.clone()),
+                PageLifecycleReceiver(lifecycle),
+                PageConsoleSender(console.clone()),
+                PageConsoleReceiver(console),
+                SimulatorFramePool::default(),
+            ));
+        });
     }
 }

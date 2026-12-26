@@ -10,7 +10,7 @@ use serde_json::{Map, Value};
 
 use crate::redaction::{
     REDACTED_FIELD_PLACEHOLDER, RedactedField, RedactedType, RedactedTypePlaceholder,
-    RedactionRegistry, TruncatedText,
+    RedactionConfig, TruncatedText,
 };
 
 pub(crate) struct ReflectedJson {
@@ -18,8 +18,8 @@ pub(crate) struct ReflectedJson {
     pub(crate) redacted: bool,
 }
 
-impl From<(&RedactionRegistry, &dyn PartialReflect)> for ReflectedJson {
-    fn from((redaction, value): (&RedactionRegistry, &dyn PartialReflect)) -> Self {
+impl From<(&RedactionConfig, &dyn PartialReflect)> for ReflectedJson {
+    fn from((redaction, value): (&RedactionConfig, &dyn PartialReflect)) -> Self {
         let mut state = ReflectState {
             redaction,
             had_redaction: false,
@@ -38,7 +38,7 @@ impl From<(&RedactionRegistry, &dyn PartialReflect)> for ReflectedJson {
 }
 
 struct ReflectState<'a> {
-    redaction: &'a RedactionRegistry,
+    redaction: &'a RedactionConfig,
     had_redaction: bool,
 }
 
@@ -56,7 +56,7 @@ impl From<ReflectedValue<'_, '_>> for Value {
             .get_represented_type_info()
             .map(|info| info.type_id());
         if bool::from(RedactedType {
-            registry: input.state.redaction,
+            config: input.state.redaction,
             type_id,
             type_name: type_path,
         }) {
@@ -68,7 +68,7 @@ impl From<ReflectedValue<'_, '_>> for Value {
         }
         if let Some(name) = input.value.try_downcast_ref::<bevy_ecs::name::Name>() {
             return Value::String(String::from(TruncatedText {
-                registry: input.state.redaction,
+                config: input.state.redaction,
                 value: name.as_str(),
             }));
         }
@@ -142,7 +142,7 @@ impl From<ReflectedStruct<'_, '_>> for Value {
                 .map(str::to_string)
                 .unwrap_or_else(|| index.to_string());
             if bool::from(RedactedField {
-                registry: input.state.redaction,
+                config: input.state.redaction,
                 field_name: &name,
             }) {
                 input.state.had_redaction = true;
@@ -266,7 +266,7 @@ impl From<ReflectedMap<'_, '_>> for Value {
                 other => other.to_string(),
             };
             if bool::from(RedactedField {
-                registry: input.state.redaction,
+                config: input.state.redaction,
                 field_name: &key_str,
             }) {
                 input.state.had_redaction = true;
@@ -335,7 +335,7 @@ impl From<ReflectedEnum<'_, '_>> for Value {
                         .map(str::to_string)
                         .unwrap_or_else(|| index.to_string());
                     if bool::from(RedactedField {
-                        registry: input.state.redaction,
+                        config: input.state.redaction,
                         field_name: &name,
                     }) {
                         input.state.had_redaction = true;
@@ -362,7 +362,7 @@ impl From<ReflectedEnum<'_, '_>> for Value {
 }
 
 struct ReflectedOpaque<'a> {
-    redaction: &'a RedactionRegistry,
+    redaction: &'a RedactionConfig,
     item: &'a dyn PartialReflect,
 }
 
@@ -373,13 +373,13 @@ impl From<ReflectedOpaque<'_>> for Value {
         }
         if let Some(v) = input.item.try_downcast_ref::<String>() {
             return Value::String(String::from(TruncatedText {
-                registry: input.redaction,
+                config: input.redaction,
                 value: v,
             }));
         }
         if let Some(v) = input.item.try_downcast_ref::<&str>() {
             return Value::String(String::from(TruncatedText {
-                registry: input.redaction,
+                config: input.redaction,
                 value: v,
             }));
         }
@@ -388,7 +388,7 @@ impl From<ReflectedOpaque<'_>> for Value {
             .try_downcast_ref::<std::borrow::Cow<'static, str>>()
         {
             return Value::String(String::from(TruncatedText {
-                registry: input.redaction,
+                config: input.redaction,
                 value: v,
             }));
         }
@@ -434,7 +434,7 @@ impl From<ReflectedOpaque<'_>> for Value {
         }
         let debug = format!("{:?}", input.item);
         Value::String(String::from(TruncatedText {
-            registry: input.redaction,
+            config: input.redaction,
             value: &debug,
         }))
     }

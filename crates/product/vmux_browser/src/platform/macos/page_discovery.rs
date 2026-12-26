@@ -17,12 +17,21 @@ pub(crate) struct PageDiscoveryPlugin;
 
 impl Plugin for PageDiscoveryPlugin {
     fn build(&self, app: &mut App) {
-        app.init_resource::<OpenScratch>()
-            .add_systems(Update, discover_claims.in_set(PageDiscoverySet))
+        app.add_systems(Update, discover_claims.in_set(PageDiscoverySet))
             .add_observer(mark_candidate_added::<HostsPage>)
             .add_observer(mark_candidate_removed::<HostsPage>)
             .add_observer(mark_candidate_added::<LayoutCef>)
             .add_observer(mark_candidate_removed::<LayoutCef>);
+        if app
+            .world_mut()
+            .query::<&OpenScratch>()
+            .iter(app.world())
+            .next()
+            .is_none()
+        {
+            app.world_mut()
+                .spawn((Name::new("Page discovery"), OpenScratch::default()));
+        }
     }
 }
 
@@ -160,7 +169,7 @@ impl PageDiscovery {
     }
 }
 
-#[derive(Resource, Default)]
+#[derive(Component, Default)]
 pub(crate) struct OpenScratch {
     initialized: bool,
     pub(crate) reported_waiting: bool,
@@ -198,13 +207,20 @@ fn mark_candidate_removed<C: Component>(event: On<Remove<C>>, mut commands: Comm
 
 fn discover_claims(
     mut state: ParamSet<(
-        Query<EntityRef, Without<bevy::ecs::resource::IsResource>>,
+        Query<
+            EntityRef,
+            (
+                Without<bevy::ecs::resource::IsResource>,
+                Without<OpenScratch>,
+            ),
+        >,
         Query<&mut SurfaceHandoff>,
         Query<
             EntityRef,
             (
                 Or<(With<HostsPage>, With<LayoutCef>)>,
                 Without<bevy::ecs::resource::IsResource>,
+                Without<OpenScratch>,
             ),
         >,
         Query<Entity, Or<(Changed<PageMetadata>, Changed<SurfaceHandoff>)>>,
@@ -212,7 +228,7 @@ fn discover_claims(
     mut changes: OpenChanges,
     frame_queries: WindowFrameQueries,
     time: Res<Time>,
-    mut scratch: ResMut<OpenScratch>,
+    mut scratch: Single<&mut OpenScratch>,
     mut commands: Commands,
 ) {
     let full_scan = changes.collect_candidates(&mut state, &mut scratch, &mut commands);
@@ -227,7 +243,7 @@ fn discover_claims(
         current_active,
         active_waiting,
         ..
-    } = &mut *scratch;
+    } = &mut **scratch;
     let (last_run, this_run) = (changes.ticks.last_run(), changes.ticks.this_run());
     {
         let entities = state.p0();
@@ -319,13 +335,20 @@ impl OpenChanges<'_, '_> {
     fn collect_candidates(
         &mut self,
         state: &mut ParamSet<(
-            Query<EntityRef, Without<bevy::ecs::resource::IsResource>>,
+            Query<
+                EntityRef,
+                (
+                    Without<bevy::ecs::resource::IsResource>,
+                    Without<OpenScratch>,
+                ),
+            >,
             Query<&mut SurfaceHandoff>,
             Query<
                 EntityRef,
                 (
                     Or<(With<HostsPage>, With<LayoutCef>)>,
                     Without<bevy::ecs::resource::IsResource>,
+                    Without<OpenScratch>,
                 ),
             >,
             Query<Entity, Or<(Changed<PageMetadata>, Changed<SurfaceHandoff>)>>,

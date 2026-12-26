@@ -10,7 +10,7 @@ use uuid::Uuid as RawUuid;
 use vmux_api::inspect::{MutationActor, MutationRecord, TraceBoundary};
 use vmux_ecs::UnixMillis;
 
-use crate::redaction::{RedactedField, RedactedType, RedactionRegistry};
+use crate::redaction::{RedactedField, RedactedType, RedactionConfig};
 use crate::reflect::ReflectedJson;
 use crate::trace::TraceAuditRequest;
 use crate::{RuntimeIdentity, TraceRecordRequest};
@@ -128,17 +128,17 @@ impl<'a> MutationAudit<'a> {
 
 struct MutableTypeCheck;
 
-impl TryFrom<(&RedactionRegistry, &dyn PartialReflect)> for MutableTypeCheck {
+impl TryFrom<(&RedactionConfig, &dyn PartialReflect)> for MutableTypeCheck {
     type Error = String;
 
     fn try_from(
-        (registry, value): (&RedactionRegistry, &dyn PartialReflect),
+        (config, value): (&RedactionConfig, &dyn PartialReflect),
     ) -> Result<Self, Self::Error> {
         let info = value.get_represented_type_info();
         let type_id = info.map(|i| i.type_id());
         let type_path = info.map_or_else(|| value.reflect_type_path(), |i| i.type_path());
         if bool::from(RedactedType {
-            registry,
+            config,
             type_id,
             type_name: type_path,
         }) {
@@ -150,13 +150,13 @@ impl TryFrom<(&RedactionRegistry, &dyn PartialReflect)> for MutableTypeCheck {
 
 pub(crate) struct FieldPathTarget<'a>(pub(crate) &'a mut dyn PartialReflect);
 
-impl<'a> TryFrom<(&RedactionRegistry, &'a mut dyn PartialReflect, &str)> for FieldPathTarget<'a> {
+impl<'a> TryFrom<(&RedactionConfig, &'a mut dyn PartialReflect, &str)> for FieldPathTarget<'a> {
     type Error = String;
 
     fn try_from(
-        (registry, mut current, path): (&RedactionRegistry, &'a mut dyn PartialReflect, &str),
+        (config, mut current, path): (&RedactionConfig, &'a mut dyn PartialReflect, &str),
     ) -> Result<Self, Self::Error> {
-        MutableTypeCheck::try_from((registry, current as &dyn PartialReflect))?;
+        MutableTypeCheck::try_from((config, current as &dyn PartialReflect))?;
         let trimmed = path.trim();
         if trimmed.is_empty() {
             return Ok(Self(current));
@@ -166,7 +166,7 @@ impl<'a> TryFrom<(&RedactionRegistry, &'a mut dyn PartialReflect, &str)> for Fie
                 return Err("field path exceeds maximum reflection depth".to_string());
             }
             if bool::from(RedactedField {
-                registry,
+                config,
                 field_name: segment,
             }) {
                 return Err(format!("refusing to mutate redacted field '{segment}'"));
@@ -188,7 +188,7 @@ impl<'a> TryFrom<(&RedactionRegistry, &'a mut dyn PartialReflect, &str)> for Fie
                     ));
                 }
             };
-            MutableTypeCheck::try_from((registry, current as &dyn PartialReflect))?;
+            MutableTypeCheck::try_from((config, current as &dyn PartialReflect))?;
         }
         Ok(Self(current))
     }
@@ -196,33 +196,26 @@ impl<'a> TryFrom<(&RedactionRegistry, &'a mut dyn PartialReflect, &str)> for Fie
 
 pub(crate) struct AppliedFieldMutation;
 
-impl TryFrom<(&RedactionRegistry, &mut dyn PartialReflect, &Value)> for AppliedFieldMutation {
+impl TryFrom<(&RedactionConfig, &mut dyn PartialReflect, &Value)> for AppliedFieldMutation {
     type Error = String;
 
     fn try_from(
-        (registry, target, json): (&RedactionRegistry, &mut dyn PartialReflect, &Value),
+        (config, target, json): (&RedactionConfig, &mut dyn PartialReflect, &Value),
     ) -> Result<Self, Self::Error> {
-        Self::try_from((registry, target, json, 0))
+        Self::try_from((config, target, json, 0))
     }
 }
 
-impl TryFrom<(&RedactionRegistry, &mut dyn PartialReflect, &Value, usize)>
-    for AppliedFieldMutation
-{
+impl TryFrom<(&RedactionConfig, &mut dyn PartialReflect, &Value, usize)> for AppliedFieldMutation {
     type Error = String;
 
     fn try_from(
-        (registry, target, json, depth): (
-            &RedactionRegistry,
-            &mut dyn PartialReflect,
-            &Value,
-            usize,
-        ),
+        (config, target, json, depth): (&RedactionConfig, &mut dyn PartialReflect, &Value, usize),
     ) -> Result<Self, Self::Error> {
         if depth >= MAX_REFLECTION_DEPTH {
             return Err("mutation value exceeds maximum reflection depth".to_string());
         }
-        MutableTypeCheck::try_from((registry, target as &dyn PartialReflect))?;
+        MutableTypeCheck::try_from((config, target as &dyn PartialReflect))?;
         match target.reflect_mut() {
             ReflectMut::Struct(item) => {
                 let obj = json
@@ -230,7 +223,7 @@ impl TryFrom<(&RedactionRegistry, &mut dyn PartialReflect, &Value, usize)>
                     .ok_or_else(|| "expected JSON object for struct component".to_string())?;
                 for (key, value) in obj {
                     if bool::from(RedactedField {
-                        registry,
+                        config,
                         field_name: key,
                     }) {
                         return Err(format!("refusing to mutate redacted field '{key}'"));
@@ -238,7 +231,7 @@ impl TryFrom<(&RedactionRegistry, &mut dyn PartialReflect, &Value, usize)>
                     let field = item
                         .field_mut(key)
                         .ok_or_else(|| format!("unknown struct field '{key}'"))?;
-                    Self::try_from((registry, field, value, depth + 1))?;
+                    Self::try_from((config, field, value, depth + 1))?;
                 }
                 Ok(Self)
             }
@@ -247,7 +240,7 @@ impl TryFrom<(&RedactionRegistry, &mut dyn PartialReflect, &Value, usize)>
                     && !json.is_array()
                     && let Some(inner) = item.field_mut(0)
                 {
-                    return Self::try_from((registry, inner, json, depth + 1));
+                    return Self::try_from((config, inner, json, depth + 1));
                 }
                 let arr = json
                     .as_array()
@@ -261,13 +254,13 @@ impl TryFrom<(&RedactionRegistry, &mut dyn PartialReflect, &Value, usize)>
                 }
                 for (index, val) in arr.iter().enumerate() {
                     if let Some(field) = item.field_mut(index) {
-                        Self::try_from((registry, field, val, depth + 1))?;
+                        Self::try_from((config, field, val, depth + 1))?;
                     }
                 }
                 Ok(Self)
             }
             ReflectMut::Enum(item) => {
-                AppliedEnumMutation::try_from((registry, item, json, depth + 1))?;
+                AppliedEnumMutation::try_from((config, item, json, depth + 1))?;
                 Ok(Self)
             }
             ReflectMut::Opaque(item) => {
@@ -284,11 +277,11 @@ impl TryFrom<(&RedactionRegistry, &mut dyn PartialReflect, &Value, usize)>
 
 struct AppliedEnumMutation;
 
-impl TryFrom<(&RedactionRegistry, &mut dyn Enum, &Value, usize)> for AppliedEnumMutation {
+impl TryFrom<(&RedactionConfig, &mut dyn Enum, &Value, usize)> for AppliedEnumMutation {
     type Error = String;
 
     fn try_from(
-        (registry, item, json, depth): (&RedactionRegistry, &mut dyn Enum, &Value, usize),
+        (config, item, json, depth): (&RedactionConfig, &mut dyn Enum, &Value, usize),
     ) -> Result<Self, Self::Error> {
         match item.variant_type() {
             VariantType::Struct => {
@@ -299,7 +292,7 @@ impl TryFrom<(&RedactionRegistry, &mut dyn Enum, &Value, usize)> for AppliedEnum
                     .ok_or_else(|| "expected matching enum struct variant JSON".to_string())?;
                 for (key, value) in obj {
                     if bool::from(RedactedField {
-                        registry,
+                        config,
                         field_name: key,
                     }) {
                         return Err(format!("refusing to mutate redacted field '{key}'"));
@@ -307,7 +300,7 @@ impl TryFrom<(&RedactionRegistry, &mut dyn Enum, &Value, usize)> for AppliedEnum
                     let field = item
                         .field_mut(key)
                         .ok_or_else(|| format!("unknown variant field '{key}'"))?;
-                    AppliedFieldMutation::try_from((registry, field, value, depth))?;
+                    AppliedFieldMutation::try_from((config, field, value, depth))?;
                 }
                 Ok(Self)
             }
@@ -394,7 +387,9 @@ impl Command for PrevalidateMutateCommand {
         let entity = Entity::try_from_bits(req.entity)
             .ok_or_else(|| format!("invalid entity bits: {}", req.entity))?;
         let redaction = world
-            .get_resource::<RedactionRegistry>()
+            .query::<&RedactionConfig>()
+            .iter(world)
+            .next()
             .cloned()
             .unwrap_or_default();
         let registry = world
@@ -407,7 +402,7 @@ impl Command for PrevalidateMutateCommand {
         }
         .apply(world)?;
         if bool::from(RedactedType {
-            registry: &redaction,
+            config: &redaction,
             type_id: Some(type_id),
             type_name: &full_name,
         }) {

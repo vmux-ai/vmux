@@ -450,7 +450,12 @@ fn offline_snapshot_clears_stale_state_projects_details_and_blocks_local_writes(
     });
     app.update();
 
-    assert!(!app.world().resource::<TraceSession>().recording);
+    assert!(
+        !app.world_mut()
+            .query::<&TraceSession>()
+            .iter(app.world())
+            .any(|session| session.recording)
+    );
     let local_snapshots = app
         .world_mut()
         .query::<&SnapshotRecord>()

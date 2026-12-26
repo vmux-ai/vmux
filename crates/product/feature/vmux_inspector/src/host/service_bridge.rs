@@ -359,12 +359,12 @@ fn reap_orphaned_operations(
 }
 
 fn tap_service_ipc_trace(
-    session: Option<Res<TraceSession>>,
+    session: Query<&TraceSession>,
     mut outbound: MessageReader<ServiceRequest>,
     mut inbound: MessageReader<ServiceInbound>,
     mut records: MessageWriter<TraceRecordRequest>,
 ) {
-    if !session.is_some_and(|s| s.recording) {
+    if !session.iter().any(|s| s.recording) {
         outbound.clear();
         inbound.clear();
         return;

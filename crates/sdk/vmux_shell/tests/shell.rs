@@ -101,8 +101,19 @@ fn open_external_url_enforces_scheme_allowlist_and_sanitizes_input() {
 #[test]
 fn open_external_url_respects_custom_allowed_schemes() {
     let mut app = dry_run_app();
-    app.insert_resource(AllowedUrlSchemes {
-        schemes: vec!["https".to_string(), "ssh".to_string()],
+    let existing: Vec<Entity> = app
+        .world_mut()
+        .query_filtered::<Entity, With<AllowedUrlSchemes>>()
+        .iter(app.world())
+        .collect();
+    for entity in existing {
+        app.world_mut().despawn(entity);
+    }
+    app.world_mut().spawn(AllowedUrlSchemes {
+        schemes: vec!["https".to_string()],
+    });
+    app.world_mut().spawn(AllowedUrlSchemes {
+        schemes: vec!["ssh".to_string()],
     });
 
     {
@@ -280,8 +291,8 @@ fn trash_path_completes_success_and_propagates_job_failure() {
 #[test]
 fn deep_link_dispatch_filters_registered_schemes_and_rejects_malformed_uris() {
     let mut app = dry_run_app();
-    app.insert_resource(DeepLinkSchemes {
-        schemes: vec!["vmux".to_string(), "my-app".to_string()],
+    app.world_mut().spawn(DeepLinkSchemes {
+        schemes: vec!["my-app".to_string()],
     });
 
     {

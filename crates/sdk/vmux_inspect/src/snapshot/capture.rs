@@ -11,14 +11,14 @@ use vmux_ecs::Uuid;
 
 use crate::SnapshotRecord;
 use crate::detail::TypeName;
-use crate::redaction::{RedactedType, RedactedTypePlaceholder, RedactionRegistry};
+use crate::redaction::{RedactedType, RedactedTypePlaceholder, RedactionConfig};
 use crate::reflect::ReflectedJson;
 
 const MAX_CAPTURED_ENTITIES: usize = 2000;
 
 pub(super) struct CaptureSnapshotCommand {
     pub(super) id: String,
-    pub(super) redaction: RedactionRegistry,
+    pub(super) redaction: RedactionConfig,
 }
 
 impl Command for CaptureSnapshotCommand {
@@ -85,7 +85,9 @@ impl Command for CaptureSnapshotCommand {
         }
 
         let trace_sequence = world
-            .get_resource::<crate::TraceSession>()
+            .query::<&crate::TraceSession>()
+            .iter(world)
+            .next()
             .map_or(0, |session| session.next_sequence);
         Ok(SnapshotData {
             id: self.id,
@@ -100,7 +102,7 @@ impl Command for CaptureSnapshotCommand {
 struct SnapshotEntityCapture<'a> {
     world: &'a World,
     registry: Option<&'a bevy_reflect::TypeRegistry>,
-    redaction: &'a RedactionRegistry,
+    redaction: &'a RedactionConfig,
 }
 
 impl SnapshotEntityCapture<'_> {
@@ -174,14 +176,14 @@ struct SnapshotValueSource<'a> {
     entity_ref: EntityRef<'a>,
     info: &'a bevy_ecs::component::ComponentInfo,
     registry: Option<&'a bevy_reflect::TypeRegistry>,
-    redaction: &'a RedactionRegistry,
+    redaction: &'a RedactionConfig,
 }
 
 impl From<SnapshotValueSource<'_>> for String {
     fn from(source: SnapshotValueSource<'_>) -> Self {
         let full_name = source.info.name().to_string();
         if bool::from(RedactedType {
-            registry: source.redaction,
+            config: source.redaction,
             type_id: source.info.type_id(),
             type_name: &full_name,
         }) {

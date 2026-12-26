@@ -33,19 +33,22 @@ impl Plugin for PresentationPlatformPlugin {
                 0,
             );
         }
-        app.insert_resource(WindowsPresentationState {
-            policy,
-            scroll_lines,
-            last_wheel: Win32NormalizedWheel::default(),
-        })
-        .add_systems(
+        app.add_systems(
             Update,
             (initialize_metrics, sync_metrics, sync_wheel_metrics).chain(),
         );
+        app.world_mut().spawn((
+            Name::new("Windows presentation"),
+            WindowsPresentationState {
+                policy,
+                scroll_lines,
+                last_wheel: Win32NormalizedWheel::default(),
+            },
+        ));
     }
 }
 
-#[derive(Resource, Clone, Copy, Debug)]
+#[derive(Component, Clone, Copy, Debug)]
 struct WindowsPresentationState {
     policy: WindowsPresentationPolicy,
     scroll_lines: u32,
@@ -111,7 +114,7 @@ fn sync_metrics(
 
 fn sync_wheel_metrics(
     mut wheels: MessageReader<MouseWheel>,
-    mut state: ResMut<WindowsPresentationState>,
+    mut state: Single<&mut WindowsPresentationState>,
 ) {
     let _surface = state.policy.surface;
     for wheel in wheels.read() {
