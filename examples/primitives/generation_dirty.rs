@@ -2,8 +2,8 @@ use bevy_app::PostUpdate;
 use bevy_ecs::prelude::*;
 use dioxus::prelude::*;
 use vmux_app::ecs::{
-    AtGeneration, Dirty, DirtyPlugin, DirtySet, Generation, GenerationPlugin, Operation,
-    OperationState, Stale,
+    AtGeneration, Dirty, DirtyPlugin, DirtySet, Generation, GenerationOps, GenerationPlugin,
+    OperationBundle, OperationState, Stale,
 };
 use vmux_app::prelude::*;
 
@@ -153,20 +153,17 @@ fn project_outline(mut query: Query<(&Title, &mut Outline), With<Dirty<OutlineVi
 
 fn seed_document(mut commands: Commands) {
     let epoch = Generation::<DocEpoch>::new(1);
-    let doc = commands
-        .spawn((
-            DocRoot,
-            epoch,
-            Title("hello world".into()),
-            Outline::default(),
-            Dirty::<OutlineView>::new(),
-        ))
-        .id();
     commands.spawn((
-        IndexOp(1),
-        OperationBundle::try_new("doc.index").unwrap().running(),
-        ChildOf(doc),
-        epoch.snapshot(),
+        DocRoot,
+        epoch,
+        Title("hello world".into()),
+        Outline::default(),
+        Dirty::<OutlineView>::new(),
+        children![(
+            IndexOp(1),
+            OperationBundle::try_new("doc.index").unwrap().running(),
+            GenerationOps(epoch).snapshot(),
+        )],
     ));
     commands.insert_resource(NextOpId(2));
 }
@@ -181,7 +178,7 @@ fn on_edit(
         return;
     }
     if let Ok((doc, mut epoch, mut title)) = docs.single_mut() {
-        epoch.advance();
+        epoch.value = epoch.value.wrapping_add(1);
         title.0 = next_title.to_string();
         commands.entity(doc).insert(Dirty::<OutlineView>::new());
     }
@@ -200,7 +197,7 @@ fn on_spawn_op(
             IndexOp(id),
             OperationBundle::try_new("doc.index").unwrap().running(),
             ChildOf(doc),
-            epoch.snapshot(),
+            GenerationOps(*epoch).snapshot(),
         ));
     }
 }
@@ -235,7 +232,7 @@ fn publish_state(
         .iter()
         .map(|(op, at, state, stale)| OpRow {
             id: op.0,
-            epoch: at.value(),
+            epoch: at.value,
             state: format!("{state:?}"),
             stale: stale.is_some(),
         })
@@ -246,7 +243,7 @@ fn publish_state(
         &GenDirtyUiState {
             title: title.0.clone(),
             outline: outline.0.clone(),
-            generation: epoch.value(),
+            generation: epoch.value,
             operations,
         },
     );

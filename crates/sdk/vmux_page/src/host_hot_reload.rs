@@ -188,7 +188,7 @@ mod tests {
     use super::*;
     use std::time::Duration;
 
-    use bevy_ecs::prelude::{On, ResMut, Resource};
+    use bevy_ecs::prelude::{On, ResMut, Resource, children};
     use dioxus::prelude::*;
 
     use crate::Page;
@@ -224,12 +224,16 @@ mod tests {
         ))
         .init_resource::<ReloadCount>()
         .add_observer(count_reloads);
-        let page = app.world_mut().spawn(HostedPage::new(&STYLED_PAGE)).id();
-        app.world_mut().spawn((
-            HotReloadStylesheet::from("theme"),
-            FilePath::from(css_path.as_path()),
-            ChildOf(page),
-        ));
+        let page = app
+            .world_mut()
+            .spawn((
+                HostedPage::new(&STYLED_PAGE),
+                children![(
+                    HotReloadStylesheet::from("theme"),
+                    FilePath::from(css_path.as_path()),
+                )],
+            ))
+            .id();
         app.update();
 
         std::fs::write(&css_path, "body{color:lime;}").unwrap();

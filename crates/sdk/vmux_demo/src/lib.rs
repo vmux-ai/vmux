@@ -3,7 +3,9 @@ pub use demo::review::{
     DemoReviewOutcome, DemoReviewPack, DemoReviewPlugin, DemoReviewSpec, REVIEW_PACK_FILE_NAME,
     ScreenshotReviewEntry,
 };
-pub use demo::{DemoEnvConfig, DemoOptions, DemoPlugin, DemoRunCompleted, DemoRunSpec};
+pub use demo::{
+    DemoEnvConfig, DemoOptions, DemoPlugin, DemoRunCompleted, DemoRunSpec, DemoRunSpecTemplate,
+};
 pub use screenshot::{ScreenshotOptions, ScreenshotRequest, StudioScreenshotPlan};
 
 pub mod demo;

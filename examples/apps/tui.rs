@@ -54,6 +54,8 @@ fn setup_workspace(config: Single<&TuiHostConfig>, mut commands: Commands) {
             scale_factor: 1.0,
         })
         .id();
+    let editor_node = commands.spawn(TuiPane::flex_node()).id();
+    let terminal_node = commands.spawn(TuiPane::flex_node()).id();
     let flex_row = commands
         .spawn((
             Node {
@@ -63,21 +65,8 @@ fn setup_workspace(config: Single<&TuiHostConfig>, mut commands: Commands) {
                 ..Default::default()
             },
             FlexViewport(viewport),
+            Children::spawn(WithRelated::new([editor_node, terminal_node])),
         ))
-        .id();
-    let layout_root = commands.spawn(Name::new("TUI Workspace")).id();
-    let split = commands
-        .spawn((
-            Pane,
-            PaneSplit {
-                direction: PaneSplitDirection::Row,
-            },
-            ChildOf(layout_root),
-        ))
-        .id();
-
-    let editor_node = commands
-        .spawn((TuiPane::flex_node(), ChildOf(flex_row)))
         .id();
     let editor = commands
         .spawn((
@@ -97,27 +86,35 @@ fn setup_workspace(config: Single<&TuiHostConfig>, mut commands: Commands) {
                 ],
                 editor_node,
             ),
-            ChildOf(split),
         ))
         .id();
-
-    let terminal_node = commands
-        .spawn((TuiPane::flex_node(), ChildOf(flex_row)))
+    let layout_root = commands
+        .spawn((
+            Name::new("TUI Workspace"),
+            children![(
+                Pane,
+                PaneSplit {
+                    direction: PaneSplitDirection::Row,
+                },
+                Children::spawn((
+                    WithOneRelated(editor),
+                    Spawn((
+                        Pane,
+                        PaneId("terminal".into()),
+                        TuiPane::new(
+                            "Terminal",
+                            vec![
+                                "$ cargo run -p vmux_examples --example tui".into(),
+                                "ECS TUI framework ready".into(),
+                                "Press s to split, t for theme, click to focus".into(),
+                            ],
+                            terminal_node,
+                        ),
+                    )),
+                )),
+            )],
+        ))
         .id();
-    commands.spawn((
-        Pane,
-        PaneId("terminal".into()),
-        TuiPane::new(
-            "Terminal",
-            vec![
-                "$ cargo run -p vmux_examples --example tui".into(),
-                "ECS TUI framework ready".into(),
-                "Press s to split, t for theme, click to focus".into(),
-            ],
-            terminal_node,
-        ),
-        ChildOf(split),
-    ));
 
     commands.spawn(TuiWorkspace {
         layout_root,

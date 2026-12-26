@@ -1,5 +1,5 @@
 use bevy_ecs::prelude::*;
-use dioxus::prelude::*;
+use dioxus::prelude::{component, *};
 use vmux_sdk::prelude::*;
 
 fn main() {

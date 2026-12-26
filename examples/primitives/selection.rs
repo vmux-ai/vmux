@@ -116,12 +116,19 @@ fn SelectionView() -> Element {
 }
 
 fn seed_items(mut commands: Commands, mut select: MessageWriter<SelectRequest<FileList>>) {
-    let list = commands.spawn((Name::new("Sidebar"), FileScopeRoot)).id();
-    let alpha = commands
-        .spawn((FileItem(1), Name::new("alpha.rs"), ChildOf(list)))
-        .id();
-    commands.spawn((FileItem(2), Name::new("beta.rs"), ChildOf(list)));
-    commands.spawn((FileItem(3), Name::new("main.rs"), ChildOf(list)));
+    let alpha = commands.spawn((FileItem(1), Name::new("alpha.rs"))).id();
+    commands.spawn((
+        Name::new("Sidebar"),
+        FileScopeRoot,
+        Children::spawn((
+            WithOneRelated(alpha),
+            SpawnIter(
+                [(2, "beta.rs"), (3, "main.rs")]
+                    .into_iter()
+                    .map(|(id, name)| (FileItem(id), Name::new(name))),
+            ),
+        )),
+    ));
     commands.insert_resource(NextFileId(4));
     select.write(SelectRequest::<FileList>::select(alpha));
 }

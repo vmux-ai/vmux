@@ -158,27 +158,27 @@ fn PanesView() -> Element {
 }
 
 fn seed_panes(mut commands: Commands, mut select: MessageWriter<PaneSelectRequest>) {
-    let root = commands.spawn((WorkspaceRoot, Name::new("Workspace"))).id();
-    let split = commands
-        .spawn((
-            RootSplit,
-            Pane,
-            PaneSplit {
-                direction: PaneSplitDirection::Row,
-            },
-            ChildOf(root),
-        ))
-        .id();
-    commands.spawn((Pane, PaneId("editor".into()), PaneOrder(1), ChildOf(split)));
     let terminal = commands
+        .spawn((Pane, PaneId("terminal".into()), PaneOrder(2)))
+        .id();
+    let root = commands
         .spawn((
-            Pane,
-            PaneId("terminal".into()),
-            PaneOrder(2),
-            ChildOf(split),
+            WorkspaceRoot,
+            Name::new("Workspace"),
+            children![(
+                RootSplit,
+                Pane,
+                PaneSplit {
+                    direction: PaneSplitDirection::Row,
+                },
+                Children::spawn((
+                    Spawn((Pane, PaneId("editor".into()), PaneOrder(1))),
+                    WithOneRelated(terminal),
+                    Spawn((Pane, PaneId("preview".into()), PaneOrder(3))),
+                )),
+            )],
         ))
         .id();
-    commands.spawn((Pane, PaneId("preview".into()), PaneOrder(3), ChildOf(split)));
     select.write(PaneSelectRequest {
         root,
         pane: terminal,

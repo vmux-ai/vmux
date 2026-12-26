@@ -207,40 +207,54 @@ fn collect_load(
                 .filter(|s| wanted(&s.slug))
                 .cloned()
                 .collect();
-            for batch in ScreenshotBatch::group_all(&selected_shots) {
-                finisher.commands.spawn((
-                    OperationBundle::named("demo.shot").retained(),
-                    Name::new(format!("demo-batch-{}", batch.id)),
-                    ChildOf(run_entity),
-                    DemoTask {
-                        slug: batch.id.clone(),
-                        exclusive: batch.exclusive,
-                    },
-                    DemoTaskPhase::Queued,
-                    DemoTaskShot(batch),
-                ));
-            }
+            let batches = ScreenshotBatch::group_all(&selected_shots);
+            finisher.commands.entity(run_entity).insert((
+                DemoRunCatalog {
+                    catalog: loaded.catalog,
+                    wallpaper: loaded.wallpaper,
+                },
+                Children::spawn(SpawnIter(batches.into_iter().map(|batch| {
+                    (
+                        OperationBundle::named("demo.shot").retained(),
+                        Name::new(format!("demo-batch-{}", batch.id)),
+                        DemoTask {
+                            slug: batch.id.clone(),
+                            exclusive: batch.exclusive,
+                        },
+                        DemoTaskPhase::Queued,
+                        DemoTaskShot(batch),
+                    )
+                }))),
+            ));
         } else {
-            for demo in loaded.catalog.demos.iter().filter(|d| wanted(&d.slug)) {
-                finisher.commands.spawn((
-                    OperationBundle::named("demo.video").retained(),
-                    Name::new(format!("demo-video-{}", demo.slug)),
-                    ChildOf(run_entity),
-                    DemoTask {
-                        slug: demo.slug.clone(),
-                        exclusive: demo.boot_vm,
-                    },
-                    DemoTaskPhase::Queued,
-                    DemoTaskVideo(demo.clone()),
-                ));
-            }
+            let demos: Vec<_> = loaded
+                .catalog
+                .demos
+                .iter()
+                .filter(|d| wanted(&d.slug))
+                .cloned()
+                .collect();
+            finisher.commands.entity(run_entity).insert((
+                DemoRunCatalog {
+                    catalog: loaded.catalog,
+                    wallpaper: loaded.wallpaper,
+                },
+                Children::spawn(SpawnIter(demos.into_iter().map(|demo| {
+                    (
+                        OperationBundle::named("demo.video").retained(),
+                        Name::new(format!("demo-video-{}", demo.slug)),
+                        DemoTask {
+                            slug: demo.slug.clone(),
+                            exclusive: demo.boot_vm,
+                        },
+                        DemoTaskPhase::Queued,
+                        DemoTaskVideo(demo),
+                    )
+                }))),
+            ));
         }
         run.options.out_dir = loaded.out_dir;
         *phase = DemoRunPhase::Executing;
-        finisher.commands.entity(run_entity).insert(DemoRunCatalog {
-            catalog: loaded.catalog,
-            wallpaper: loaded.wallpaper,
-        });
     }
 }
 
@@ -507,9 +521,10 @@ fn collect_finalize(
 mod tests {
     use std::path::PathBuf;
 
-    use super::super::DemoOptions;
     use super::super::spec::ScenarioCatalog;
+    use super::super::{DemoOptions, DemoRunBoundTemplate};
     use super::*;
+    use bevy_ecs::template::EntityTemplate;
 
     fn test_catalog() -> ScenarioCatalog {
         ron::Options::default()
@@ -539,71 +554,72 @@ mod tests {
     fn scheduler_respects_concurrency_cap_and_exclusive_tasks() {
         let mut app = App::new();
         app.add_systems(Update, dispatch);
+        let root_op = app.world_mut().spawn_empty().id();
+        let base_template = DemoRunBoundTemplate {
+            root_op: EntityTemplate::from(root_op),
+            attempt: 1,
+            root: PathBuf::from("/tmp"),
+            options: DemoOptions {
+                jobs: 1,
+                screenshots: true,
+                ..Default::default()
+            },
+        };
+        let mut patched = base_template.clone_template();
+        patched.options.jobs = 2;
+        let bound = app
+            .world_mut()
+            .spawn_empty()
+            .build_template(&patched)
+            .expect("build DemoRunBound from patched template");
         let run = app
             .world_mut()
             .spawn((
                 DemoRunPhase::Executing,
-                DemoRunBound {
-                    root_op: Entity::PLACEHOLDER,
-                    attempt: 1,
-                    root: PathBuf::from("/tmp"),
-                    options: DemoOptions {
-                        jobs: 2,
-                        screenshots: true,
-                        ..Default::default()
-                    },
-                },
+                bound,
                 DemoRunCatalog {
                     catalog: test_catalog(),
                     wallpaper: PathBuf::from("/tmp/wall.png"),
                 },
+                children![
+                    (
+                        DemoTask {
+                            slug: "sim".into(),
+                            exclusive: true,
+                        },
+                        DemoTaskPhase::Queued,
+                    ),
+                    (
+                        DemoTask {
+                            slug: "a".into(),
+                            exclusive: false,
+                        },
+                        DemoTaskPhase::Queued,
+                    ),
+                    (
+                        DemoTask {
+                            slug: "b".into(),
+                            exclusive: false,
+                        },
+                        DemoTaskPhase::Queued,
+                    ),
+                    (
+                        DemoTask {
+                            slug: "c".into(),
+                            exclusive: false,
+                        },
+                        DemoTaskPhase::Queued,
+                    ),
+                ],
             ))
             .id();
-
-        let sim = app
-            .world_mut()
-            .spawn((
-                ChildOf(run),
-                DemoTask {
-                    slug: "sim".into(),
-                    exclusive: true,
-                },
-                DemoTaskPhase::Queued,
-            ))
-            .id();
-        let a = app
-            .world_mut()
-            .spawn((
-                ChildOf(run),
-                DemoTask {
-                    slug: "a".into(),
-                    exclusive: false,
-                },
-                DemoTaskPhase::Queued,
-            ))
-            .id();
-        let b = app
-            .world_mut()
-            .spawn((
-                ChildOf(run),
-                DemoTask {
-                    slug: "b".into(),
-                    exclusive: false,
-                },
-                DemoTaskPhase::Queued,
-            ))
-            .id();
-        let c = app
-            .world_mut()
-            .spawn((
-                ChildOf(run),
-                DemoTask {
-                    slug: "c".into(),
-                    exclusive: false,
-                },
-                DemoTaskPhase::Queued,
-            ))
-            .id();
+        let task_entities: Vec<Entity> = app.world().get::<Children>(run).unwrap().iter().collect();
+        let [sim, a, b, c] = [
+            task_entities[0],
+            task_entities[1],
+            task_entities[2],
+            task_entities[3],
+        ];
 
         app.update();
         assert_eq!(
