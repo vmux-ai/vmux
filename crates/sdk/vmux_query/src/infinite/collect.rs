@@ -4,7 +4,6 @@ use std::time::Duration;
 
 use bevy_app::{App, Plugin, Update};
 use bevy_ecs::prelude::*;
-use bevy_ecs::system::SystemParam;
 use vmux_ecs::{Active, Operation};
 use vmux_job::BlockingTaskFailed;
 use vmux_time::{Clock, Deadline};
@@ -12,8 +11,8 @@ use vmux_time::{Clock, Deadline};
 use crate::{QueryGcDeadline, QueryGcTimer, QueryPhase, QueryPolicy, QueryRetryTimer, QuerySet};
 
 use super::types::{
-    InfiniteInFlight, InfinitePageDirection, InfinitePageOutput, InfinitePages, InfiniteQueryKey,
-    InfiniteRetryAt, InfiniteTaskOutcome,
+    InfiniteInFlight, InfinitePageDirection, InfinitePages, InfiniteQueryKey, InfiniteRetryAt,
+    InfiniteTaskOutcome,
 };
 
 #[vmux_ecs::phantom_default]
@@ -49,100 +48,6 @@ where
     }
 }
 
-#[derive(SystemParam)]
-struct PageCollector<'w, 's> {
-    clock: Res<'w, Clock>,
-    commands: Commands<'w, 's>,
-}
-
-impl PageCollector<'_, '_> {
-    fn apply_output<Q, C, P, E>(
-        &self,
-        pages: &mut InfinitePages<Q, P, C, E>,
-        direction: InfinitePageDirection,
-        output: &InfinitePageOutput<P, C>,
-    ) where
-        Q: Send + Sync + 'static,
-        C: Clone + Eq + Send + Sync + 'static,
-        P: Clone + Send + Sync + 'static,
-        E: Clone + Send + Sync + 'static,
-    {
-        let cursor_pair = (output.prev_cursor.clone(), output.next_cursor.clone());
-        match direction {
-            InfinitePageDirection::Initial => {
-                pages.pages.clear();
-                pages.page_cursors.clear();
-                pages.pages.push(output.page.clone());
-                pages.page_cursors.push(cursor_pair);
-                pages.total_hint = output.total_hint;
-            }
-            InfinitePageDirection::Next => {
-                pages.pages.push(output.page.clone());
-                pages.page_cursors.push(cursor_pair);
-                if let Some(limit) = pages.max_pages {
-                    let cap = limit.max(1);
-                    if pages.pages.len() > cap {
-                        let excess = pages.pages.len() - cap;
-                        pages.pages.drain(..excess);
-                        pages.page_cursors.drain(..excess);
-                    }
-                }
-                if output.total_hint.is_some() {
-                    pages.total_hint = output.total_hint;
-                }
-            }
-            InfinitePageDirection::Previous => {
-                pages.pages.insert(0, output.page.clone());
-                pages.page_cursors.insert(0, cursor_pair);
-                if let Some(limit) = pages.max_pages {
-                    let cap = limit.max(1);
-                    if pages.pages.len() > cap {
-                        pages.pages.truncate(cap);
-                        pages.page_cursors.truncate(cap);
-                    }
-                }
-                if output.total_hint.is_some() {
-                    pages.total_hint = output.total_hint;
-                }
-            }
-        }
-        pages.prev_cursor = pages
-            .page_cursors
-            .first()
-            .and_then(|(prev, _)| prev.clone());
-        pages.next_cursor = pages.page_cursors.last().and_then(|(_, next)| next.clone());
-        pages.has_prev = pages.prev_cursor.is_some();
-        pages.has_next = pages.next_cursor.is_some();
-        pages.error = None;
-        pages.failed_direction = None;
-        pages.fetched_at_ms = Some(self.clock.unix_millis());
-        pages.revision = pages.revision.saturating_add(1);
-    }
-
-    fn schedule_retry(
-        &mut self,
-        entity: Entity,
-        policy: &QueryPolicy,
-        in_flight: &InfiniteInFlight,
-    ) {
-        let now = self.clock.unix_millis();
-        let shift = in_flight.attempt.saturating_sub(1).min(30);
-        let factor = 1_i64.checked_shl(shift).unwrap_or(i64::MAX);
-        let base = policy.retry_base_ms.max(0);
-        let delay = base
-            .saturating_mul(factor)
-            .min(policy.retry_max_ms.max(base));
-        self.commands.entity(entity).insert((
-            InfiniteRetryAt {
-                retry_at_ms: now.saturating_add(delay),
-                attempt: in_flight.attempt.saturating_add(1),
-                direction: in_flight.direction,
-            },
-            Deadline::<QueryRetryTimer>::after(&self.clock, Duration::from_millis(delay as u64)),
-        ));
-    }
-}
-
 fn collect<Q, C, P, E>(
     completed: Query<
         (
@@ -166,7 +71,8 @@ fn collect<Q, C, P, E>(
         &InfiniteInFlight,
         Has<Active>,
     )>,
-    mut collector: PageCollector,
+    clock: Res<Clock>,
+    mut commands: Commands,
 ) where
     Q: Send + Sync + 'static,
     C: Clone + Eq + Send + Sync + 'static,
@@ -180,15 +86,49 @@ fn collect<Q, C, P, E>(
                 continue;
             }
             matched = true;
-            collector
-                .commands
-                .entity(entity)
-                .remove::<InfiniteInFlight>();
-            collector.commands.entity(job_entity).try_despawn();
+            commands.entity(entity).remove::<InfiniteInFlight>();
+            commands.entity(job_entity).try_despawn();
             let failure = if let Some(outcome) = outcome {
                 match &outcome.result {
                     Ok(output) => {
-                        collector.apply_output(&mut pages, in_flight.direction, output);
+                        let cursor_pair = (output.prev_cursor.clone(), output.next_cursor.clone());
+                        match in_flight.direction {
+                            InfinitePageDirection::Initial => {
+                                pages.pages = vec![output.page.clone()];
+                                pages.page_cursors = vec![cursor_pair];
+                                pages.total_hint = output.total_hint;
+                            }
+                            InfinitePageDirection::Next => {
+                                pages.pages.push(output.page.clone());
+                                pages.page_cursors.push(cursor_pair);
+                                if let Some(cap) = pages.max_pages.map(|l| l.max(1))
+                                    && pages.pages.len() > cap
+                                {
+                                    let excess = pages.pages.len() - cap;
+                                    pages.pages.drain(..excess);
+                                    pages.page_cursors.drain(..excess);
+                                }
+                                pages.total_hint = output.total_hint.or(pages.total_hint);
+                            }
+                            InfinitePageDirection::Previous => {
+                                pages.pages.insert(0, output.page.clone());
+                                pages.page_cursors.insert(0, cursor_pair);
+                                if let Some(cap) = pages.max_pages.map(|l| l.max(1))
+                                    && pages.pages.len() > cap
+                                {
+                                    pages.pages.truncate(cap);
+                                    pages.page_cursors.truncate(cap);
+                                }
+                                pages.total_hint = output.total_hint.or(pages.total_hint);
+                            }
+                        }
+                        pages.prev_cursor = pages.page_cursors.first().and_then(|(p, _)| p.clone());
+                        pages.next_cursor = pages.page_cursors.last().and_then(|(_, n)| n.clone());
+                        (pages.has_prev, pages.has_next) =
+                            (pages.prev_cursor.is_some(), pages.next_cursor.is_some());
+                        (pages.error, pages.failed_direction) = (None, None);
+                        pages.fetched_at_ms = Some(clock.unix_millis());
+                        pages.revision = pages.revision.saturating_add(1);
                         *phase = QueryPhase::Ready;
                         None
                     }
@@ -201,7 +141,24 @@ fn collect<Q, C, P, E>(
                 pages.error = Some(error);
                 pages.failed_direction = Some(in_flight.direction);
                 if is_active && in_flight.attempt <= policy.retry_max {
-                    collector.schedule_retry(entity, policy, in_flight);
+                    let base = policy.retry_base_ms.max(0);
+                    let factor = 1_i64
+                        .checked_shl(in_flight.attempt.saturating_sub(1).min(30))
+                        .unwrap_or(i64::MAX);
+                    let delay = base
+                        .saturating_mul(factor)
+                        .min(policy.retry_max_ms.max(base));
+                    commands.entity(entity).insert((
+                        InfiniteRetryAt {
+                            retry_at_ms: clock.unix_millis().saturating_add(delay),
+                            attempt: in_flight.attempt.saturating_add(1),
+                            direction: in_flight.direction,
+                        },
+                        Deadline::<QueryRetryTimer>::after(
+                            &clock,
+                            Duration::from_millis(delay as u64),
+                        ),
+                    ));
                     *phase = if pages.pages.is_empty() {
                         QueryPhase::Pending
                     } else {
@@ -214,7 +171,7 @@ fn collect<Q, C, P, E>(
             break;
         }
         if !matched {
-            collector.commands.entity(job_entity).try_despawn();
+            commands.entity(job_entity).try_despawn();
         }
     }
 }

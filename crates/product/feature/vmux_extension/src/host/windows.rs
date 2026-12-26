@@ -16,7 +16,6 @@ mod list;
 mod popup_windows;
 mod read;
 mod remove;
-mod resolve;
 mod snapshot;
 #[cfg(test)]
 mod tests;

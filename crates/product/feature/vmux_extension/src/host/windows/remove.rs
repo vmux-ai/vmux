@@ -11,8 +11,7 @@ use super::super::method::{
 };
 use super::super::model::{ExtensionModel, ExtensionModelEvent, VirtualWindowModelEvent};
 use super::read::WindowRead;
-use super::resolve::WindowLookup;
-use super::{CloseExtensionWindowRequest, LastFocusedExtensionWindow};
+use super::{CloseExtensionWindowRequest, LastFocusedExtensionWindow, WINDOW_ID_NONE};
 
 pub(super) struct RemovePlugin;
 
@@ -45,11 +44,8 @@ fn remove(
 ) {
     let mut removed = HashSet::new();
     for (entity, pending, method) in &requests {
-        let id = match windows.lookup.resolve_id(
-            method.window_id,
-            &pending.request.caller_context,
-            &model,
-        ) {
+        let id = match windows.resolve_id(method.window_id, &pending.request.caller_context, &model)
+        {
             Ok(id) => id,
             Err(error) => {
                 commands
@@ -65,15 +61,15 @@ fn remove(
             .flat_map(|(_, _, tabs)| tabs.0.iter().copied())
             .collect();
         let caller_id = pending.request.caller_context.extension_id();
-        let Some((target, _, snapshot, urls, _, host, popup_url)) = windows
-            .lookup
-            .windows
-            .iter()
-            .find(|(window_entity, wid, _, _, owner, ..)| {
-                wid.0 == id
-                    && !removed.contains(window_entity)
-                    && owner.is_some_and(|owner| owner.0 == caller_id)
-            })
+        let Some((target, _, snapshot, urls, _, host, popup_url)) =
+            windows
+                .windows
+                .iter()
+                .find(|(window_entity, wid, _, _, owner, ..)| {
+                    wid.0 == id
+                        && !removed.contains(window_entity)
+                        && owner.is_some_and(|owner| owner.0 == caller_id)
+                })
         else {
             commands
                 .entity(entity)
@@ -108,7 +104,11 @@ fn remove(
             event: ExtensionModelEvent::WindowRemoved { window_id: id },
         });
         if focused {
-            let fallback = WindowLookup::focus_fallback(host_window_id, &model);
+            let fallback = host_window_id
+                .filter(|id| model.windows.iter().any(|w| w.id == *id))
+                .or_else(|| model.windows.iter().find(|w| w.focused).map(|w| w.id))
+                .or_else(|| model.windows.first().map(|w| w.id))
+                .unwrap_or(WINDOW_ID_NONE);
             last_focused.0 = (fallback >= 0).then_some(fallback);
             virtual_events.write(VirtualWindowModelEvent {
                 owner: caller_id.to_string(),

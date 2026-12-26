@@ -4,10 +4,10 @@ use bevy_ecs::prelude::*;
 use crate::snapshot::{ExtEntry, ExtensionGrants};
 
 use super::model::{
-    Grants, HostPermissions, Icon, Id, OptionalHostPermissions, OptionalPermissions, Permissions,
-    Popup, PublicKey, SourceHash, Version,
+    Association, Grants, HostPermissions, Icon, Id, Installed, OptionalHostPermissions,
+    OptionalPermissions, Permissions, Popup, ProfileId, PublicKey, SourceHash, Version,
 };
-use super::pipeline::{Accepting, Prepared, Proposals, Provisional};
+use super::pipeline::{Accepting, Prepared, Proposals};
 use super::{Grant, Install, Pin, Save, Toggle, Uninstall};
 
 pub(super) struct MutatePlugin;
@@ -146,7 +146,8 @@ fn uninstall(
     event: On<Accepting>,
     inputs: Query<&Id, With<Uninstall>>,
     proposals: Proposals,
-    provisional: Provisional,
+    packages: Query<(&Id, &ChildOf)>,
+    associations: Query<(Entity, &ProfileId, &ChildOf), (With<Association>, Without<Installed>)>,
     mut commands: Commands,
 ) {
     let operation = event.entity;
@@ -156,10 +157,9 @@ fn uninstall(
     let Some((ticket, profile, base, snapshot)) = proposals.read(operation) else {
         return;
     };
-    for (entity, found, parent) in &provisional.associations {
+    for (entity, found, parent) in &associations {
         if found.0 == profile
-            && provisional
-                .packages
+            && packages
                 .get(parent.parent())
                 .is_ok_and(|(found, parent)| found.0 == id.0 && parent.parent() == ticket.owner)
         {

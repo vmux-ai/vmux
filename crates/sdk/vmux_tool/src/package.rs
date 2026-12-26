@@ -99,53 +99,10 @@ struct Outcome(Result<(), String>);
 pub struct Published;
 
 #[derive(bevy::ecs::system::SystemParam)]
-struct Notifications<'w> {
+struct PackageCompletion<'w, 's> {
     changed: MessageWriter<'w, ToolInventoryChanged>,
     wake: Option<Res<'w, vmux_ecs::JobWake>>,
-}
-
-#[derive(bevy::ecs::system::SystemParam)]
-struct Sources<'w, 's> {
-    stores: Query<'w, 's, &'static ToolStore>,
-    providers: Query<'w, 's, &'static ToolProviderId, With<crate::observation::ManifestProvider>>,
-}
-
-impl Sources<'_, '_> {
-    fn provider(&self, key: &ToolOperationKey, target: Entity) -> Option<&ToolProviderId> {
-        let id = self.providers.get(target).ok()?;
-        if key.provider != id.0 {
-            return None;
-        }
-        if id.0.is("mcp") {
-            return None;
-        }
-        let native = matches!(
-            key.kind,
-            ToolOperationKind::Install | ToolOperationKind::Update | ToolOperationKind::Uninstall
-        );
-        if native && !matches!(id.0.id(), "npm" | "homebrew-formula" | "homebrew-cask") {
-            return None;
-        }
-        Some(id)
-    }
-
-    fn current(
-        &self,
-        change: &Change,
-        captured: &ToolStore,
-        store: Option<&ToolStoreTarget>,
-        provider: Option<&ToolProviderTarget>,
-    ) -> bool {
-        store.is_some_and(|store| vmux_ecs::EntityTargetOps(*store).entity() == change.store)
-            && provider.is_some_and(|provider| {
-                vmux_ecs::EntityTargetOps(*provider).entity() == change.provider
-            })
-            && self.stores.get(change.store).ok() == Some(captured)
-            && self
-                .providers
-                .get(change.provider)
-                .is_ok_and(|provider| provider.0 == change.id)
-    }
+    commands: Commands<'w, 's>,
 }
 
 fn route<R: Clone + Send + Sync + 'static>(
@@ -164,7 +121,8 @@ fn route<R: Clone + Send + Sync + 'static>(
             Without<ToolOperationFinished>,
         ),
     >,
-    sources: Sources,
+    stores: Query<&ToolStore>,
+    providers: Query<&ToolProviderId, With<crate::observation::ManifestProvider>>,
     mut commands: Commands,
 ) where
     ToolOperationKey: From<R>,
@@ -174,17 +132,20 @@ fn route<R: Clone + Send + Sync + 'static>(
             continue;
         }
         let key = ToolOperationKey::from(request.0.clone());
-        let Some(id) = sources.provider(&key, vmux_ecs::EntityTargetOps(*provider).entity()) else {
+        let Ok(id) = providers.get(vmux_ecs::EntityTargetOps(*provider).entity()) else {
             continue;
         };
         let native = matches!(
             key.kind,
             ToolOperationKind::Install | ToolOperationKind::Update | ToolOperationKind::Uninstall
         );
-        let Ok(captured) = sources
-            .stores
-            .get(vmux_ecs::EntityTargetOps(*store).entity())
-        else {
+        if key.provider != id.0
+            || id.0.is("mcp")
+            || (native && !matches!(id.0.id(), "npm" | "homebrew-formula" | "homebrew-cask"))
+        {
+            continue;
+        }
+        let Ok(captured) = stores.get(vmux_ecs::EntityTargetOps(*store).entity()) else {
             continue;
         };
         let item = key.item_id.trim();

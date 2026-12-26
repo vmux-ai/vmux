@@ -20,7 +20,6 @@ mod agent_workspace;
 mod cli;
 mod composer;
 mod cwd;
-mod identity;
 mod key;
 mod plugin;
 mod project;

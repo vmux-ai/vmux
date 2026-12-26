@@ -2,7 +2,7 @@ use std::collections::VecDeque;
 
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
-use bevy_time::{Real, Time};
+use bevy_time::{Real, Time, Timer, TimerMode};
 
 use crate::DaemonBinary;
 use crate::platform::{Host, ServicePlatform};
@@ -16,7 +16,7 @@ use vmux_ecs::service::{
 use vmux_feature::manifest::FeaturePlugin;
 
 use super::client::{ServiceClient, ServiceHandle, ServiceWake};
-use super::retry::{ServiceConnectRetry, ServiceRetry};
+use super::retry::ServiceConnectRetry;
 
 #[derive(Component)]
 struct ServiceWakeCallback(Option<ServiceWake>);
@@ -281,7 +281,8 @@ fn start_connection(
     mut runtimes: Query<ConnectRuntime, DisconnectedService>,
     real_time: Option<Res<Time<Real>>>,
     virtual_time: Option<Res<Time>>,
-    mut retry_ops: ServiceRetry,
+    job_wake: Option<Res<JobWake>>,
+    mut commands: Commands,
     mut lifetime: Option<ResMut<Lifetime>>,
 ) {
     let delta = real_time.map_or_else(
@@ -291,7 +292,18 @@ fn start_connection(
     for (entity, mut retry, wake, binary) in &mut runtimes {
         retry.timer.tick(delta);
         if !retry.timer.just_finished() {
-            retry_ops.poll(&mut retry);
+            if let Some(wake) = job_wake.as_deref()
+                && std::pin::Pin::new(&mut retry.wake_timer)
+                    .poll(&mut std::task::Context::from_waker(&wake.0))
+                    .is_ready()
+            {
+                let remaining = retry.timer.remaining();
+                if !remaining.is_zero() {
+                    retry.wake_timer = async_io::Timer::after(remaining);
+                    let _ = std::pin::Pin::new(&mut retry.wake_timer)
+                        .poll(&mut std::task::Context::from_waker(&wake.0));
+                }
+            }
             continue;
         }
         if let Some(lt) = lifetime.as_deref_mut()
@@ -315,10 +327,7 @@ fn start_connection(
                 })
                 .is_ok()
             {
-                retry_ops
-                    .commands
-                    .entity(entity)
-                    .insert(ServiceConnectTask(receiver));
+                commands.entity(entity).insert(ServiceConnectTask(receiver));
                 continue;
             }
         } else if let (Some(binary), Some(lifetime)) = (binary, lifetime.as_deref_mut())
@@ -328,7 +337,7 @@ fn start_connection(
             let reg = Backend::requires_registration(binary, crate::ServicePaths::build_profile());
             if !(reg && lifetime.launched) {
                 lifetime.child = None;
-                let mut svc = retry_ops.commands.entity(entity);
+                let mut svc = commands.entity(entity);
                 if reg {
                     svc.insert(ServiceRegistration(Backend::for_binary(binary)));
                 } else {
@@ -336,30 +345,73 @@ fn start_connection(
                 }
             }
         }
-        retry_ops.fail(entity, &mut retry);
+        retry.remaining_attempts = retry.remaining_attempts.saturating_sub(1);
+        let unavailable =
+            (retry.remaining_attempts == 0 && !retry.reported_unavailable).then(|| {
+                retry.reported_unavailable = true;
+                "vmux service unavailable — run `vmux service logs` for details."
+            });
+        retry.next_delay_ms = (retry.next_delay_ms * 2).min(1600);
+        let delay = std::time::Duration::from_millis(retry.next_delay_ms);
+        retry.timer = Timer::new(delay, TimerMode::Once);
+        retry.wake_timer = async_io::Timer::after(delay);
+        if let Some(wake) = job_wake.as_deref() {
+            let _ = std::pin::Pin::new(&mut retry.wake_timer)
+                .poll(&mut std::task::Context::from_waker(&wake.0));
+        }
+        if let Some(message) = unavailable {
+            tracing::error!(message);
+            commands
+                .entity(entity)
+                .insert(ServiceUnavailable(message.to_string()));
+        }
     }
 }
 
 fn finish_connection(
     mut tasks: Query<(Entity, &mut ServiceConnectRetry, &ServiceConnectTask)>,
-    mut retry_ops: ServiceRetry,
+    job_wake: Option<Res<JobWake>>,
+    mut commands: Commands,
 ) {
     for (entity, mut retry, task) in &mut tasks {
         match task.0.try_recv() {
             Ok(Some(handle)) => {
-                retry_ops
-                    .commands
+                commands
                     .entity(entity)
                     .remove::<(ServiceConnectTask, ServiceConnectRetry, ServiceUnavailable)>()
                     .insert((ServiceClient(handle), ServiceConnected, ServicePersistent));
             }
             Err(crossbeam_channel::TryRecvError::Empty) => {}
             Ok(None) | Err(crossbeam_channel::TryRecvError::Disconnected) => {
-                retry_ops
-                    .commands
-                    .entity(entity)
-                    .remove::<ServiceConnectTask>();
-                retry_ops.fail(entity, &mut retry);
+                commands.entity(entity).remove::<ServiceConnectTask>();
+                retry.remaining_attempts = retry.remaining_attempts.saturating_sub(1);
+                let unavailable = (retry.remaining_attempts == 0 && !retry.reported_unavailable)
+                    .then(|| {
+                        retry.reported_unavailable = true;
+                        "vmux service unavailable — run `vmux service logs` for details."
+                    });
+                retry.next_delay_ms = (retry.next_delay_ms * 2).min(1600);
+                let delay = std::time::Duration::from_millis(retry.next_delay_ms);
+                retry.timer = Timer::new(delay, TimerMode::Once);
+                retry.wake_timer = async_io::Timer::after(delay);
+                if let Some(wake) = job_wake.as_deref()
+                    && std::pin::Pin::new(&mut retry.wake_timer)
+                        .poll(&mut std::task::Context::from_waker(&wake.0))
+                        .is_ready()
+                {
+                    let remaining = retry.timer.remaining();
+                    if !remaining.is_zero() {
+                        retry.wake_timer = async_io::Timer::after(remaining);
+                        let _ = std::pin::Pin::new(&mut retry.wake_timer)
+                            .poll(&mut std::task::Context::from_waker(&wake.0));
+                    }
+                }
+                if let Some(message) = unavailable {
+                    tracing::error!(message);
+                    commands
+                        .entity(entity)
+                        .insert(ServiceUnavailable(message.to_string()));
+                }
             }
         }
     }

@@ -153,13 +153,13 @@ fn sync(model: Single<Ref<ExtensionModel>>, mut reader: WindowRead) {
         return;
     }
     let mut ordered = Vec::new();
-    for (entity, wid, ..) in &reader.lookup.windows {
+    for (entity, wid, ..) in &reader.windows {
         ordered.push((wid.0, entity));
     }
     ordered.sort_unstable_by_key(|(id, _)| *id);
     let mut claimed = HashSet::new();
     for (_, entity) in ordered {
-        let Ok((_, wid, _, urls, _, _, popup_url)) = reader.lookup.windows.get(entity) else {
+        let Ok((_, wid, _, urls, _, _, popup_url)) = reader.windows.get(entity) else {
             continue;
         };
         let window_id = wid.0;

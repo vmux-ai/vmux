@@ -195,7 +195,8 @@ fn commit(
         ),
     >,
     pending: Query<(Entity, &ChildOf, Has<Observed>), With<ScanProvider>>,
-    native: crate::observation::InFlight,
+    native: Query<&OperationTarget>,
+    owners: Query<&EntityTarget<crate::observation::Observation>>,
     witness: ImportWitness,
     mut commands: Commands,
 ) {
@@ -203,7 +204,15 @@ fn commit(
         if *state != OperationState::Running
             || !witness.valid(entity, sink, store, target)
             || pending.iter().any(|(child, parent, observed)| {
-                parent.parent() == entity && (!observed || native.pending(child))
+                parent.parent() == entity
+                    && (!observed
+                        || native.iter().any(|t| {
+                            let owner = t.entity();
+                            owner == child
+                                || owners
+                                    .get(owner)
+                                    .is_ok_and(|o| vmux_ecs::EntityTargetOps(*o).entity() == child)
+                        }))
             })
         {
             continue;
@@ -253,7 +262,8 @@ fn drain(
         Has<WriteRequest>,
     )>,
     pending: Query<(Entity, &ChildOf, Has<Observed>), With<ScanProvider>>,
-    native: crate::observation::InFlight,
+    native: Query<&OperationTarget>,
+    owners: Query<&EntityTarget<crate::observation::Observation>>,
     witness: ImportWitness,
     mut registry: Query<(&mut Registry, &ToolStore, &mut ToolsManifest)>,
     mut changed: MessageWriter<crate::ToolInventoryChanged>,
@@ -265,7 +275,15 @@ fn drain(
         if reading
             || writing
             || pending.iter().any(|(child, parent, observed)| {
-                parent.parent() == entity && (!observed || native.pending(child))
+                parent.parent() == entity
+                    && (!observed
+                        || native.iter().any(|t| {
+                            let owner = t.entity();
+                            owner == child
+                                || owners
+                                    .get(owner)
+                                    .is_ok_and(|o| vmux_ecs::EntityTargetOps(*o).entity() == child)
+                        }))
             })
         {
             continue;

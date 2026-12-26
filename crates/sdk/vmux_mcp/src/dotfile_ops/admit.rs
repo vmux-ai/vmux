@@ -1,6 +1,6 @@
 use std::marker::PhantomData;
 
-use bevy::ecs::system::SystemParam;
+use bevy::ecs::system::Command;
 use bevy::prelude::*;
 use vmux_ecs::{OperationBundle, OperationRetained, OperationState, OperationTarget};
 
@@ -54,16 +54,6 @@ impl Plugin for AdmitPlugin {
     }
 }
 
-type PendingRequestData<R> = (
-    Entity,
-    &'static R,
-    Option<&'static ToolStoreTarget>,
-    Option<&'static ToolStore>,
-    Option<&'static OperationState>,
-    Has<OperationRetained>,
-    Option<(&'static SharedReadLease, &'static StoreLease)>,
-);
-
 type PendingRequestFilter<R> = (Without<Accepted<R>>, Without<ToolOperationFinished>);
 
 type ActiveWorkData<C = ()> = (
@@ -77,64 +67,51 @@ type ActiveWorkData<C = ()> = (
     Has<Failure>,
 );
 
-type SourceRequestData<R> = (
-    Option<&'static R>,
-    Option<&'static ToolStoreTarget>,
-    Option<&'static ToolStore>,
-    Option<&'static OperationState>,
-);
-
-type RequestRow<'a> = (
-    Entity,
-    Option<&'a ToolStoreTarget>,
-    Option<&'a ToolStore>,
-    Option<&'a OperationState>,
-    bool,
-    Option<(&'a SharedReadLease, &'a StoreLease)>,
-);
-
-type WorkRow<'a> = (
-    Entity,
-    &'a Work,
-    &'a ToolStore,
-    &'a OperationState,
-    bool,
-    bool,
-    bool,
-);
-
-#[derive(SystemParam)]
-struct AdmitWriter<'w, 's> {
-    stores: Query<'w, 's, &'static ToolStore>,
-    commands: Commands<'w, 's>,
+struct AdmitDotfile<R: Component, B: Bundle> {
+    entity: Entity,
+    read_only: bool,
+    extra: B,
+    marker: PhantomData<fn() -> R>,
 }
 
-impl AdmitWriter<'_, '_> {
-    fn admit<R: Component>(&mut self, row: RequestRow<'_>, read_only: bool, extra: impl Bundle) {
-        let (entity, target, direct, state, retained, shared) = row;
-        if state.is_some_and(|state| {
+impl<R: Component, B: Bundle> Command for AdmitDotfile<R, B> {
+    type Out = ();
+
+    fn apply(self, world: &mut World) {
+        let Ok(entity_ref) = world.get_entity(self.entity) else {
+            return;
+        };
+        if entity_ref.get::<OperationState>().is_some_and(|state| {
             !matches!(state, OperationState::Pending | OperationState::Running)
         }) {
             return;
         }
-        let source = match target {
-            Some(target) => self
-                .stores
-                .get(vmux_ecs::EntityTargetOps(*target).entity())
-                .ok(),
+        let target = entity_ref.get::<ToolStoreTarget>().copied();
+        let direct = entity_ref.get::<ToolStore>().cloned();
+        let retained = entity_ref.contains::<OperationRetained>();
+        let shared = entity_ref
+            .get::<SharedReadLease>()
+            .zip(entity_ref.get::<StoreLease>())
+            .map(|(shared, lease)| (shared.store.clone(), lease.clone()));
+        let store = match target {
+            Some(target) => world
+                .get::<ToolStore>(vmux_ecs::EntityTargetOps(target).entity())
+                .cloned(),
             None => direct,
         };
-        let Some(store) = source else {
-            self.commands.entity(entity).insert((
+        let Some(store) = store else {
+            world.entity_mut(self.entity).insert((
                 ToolOperationFailed("tool store is unavailable".into()),
                 ToolOperationFinished,
             ));
             return;
         };
-        if let Some((shared, lease)) = shared
-            && (!read_only || shared.store != *store || !store.execution.owns_lease(&lease._lease))
+        if let Some((shared_store, lease)) = &shared
+            && (!self.read_only
+                || *shared_store != store
+                || !store.execution.owns_lease(&lease._lease))
         {
-            self.commands.entity(entity).insert((
+            world.entity_mut(self.entity).insert((
                 ToolOperationFailed(
                     "dotfile read lease does not match the accepted request".into(),
                 ),
@@ -142,36 +119,36 @@ impl AdmitWriter<'_, '_> {
             ));
             return;
         }
-        let paths = match NativePaths::capture(store) {
+        let paths = match NativePaths::capture(&store) {
             Ok(paths) => paths,
             Err(error) => {
-                self.commands
-                    .entity(entity)
+                world
+                    .entity_mut(self.entity)
                     .insert((ToolOperationFailed(error), ToolOperationFinished));
                 return;
             }
         };
-        let mut observation = self.commands.spawn((
+        let mut observation = world.spawn((
             Name::new("Observe dotfile operation"),
             paths,
             OperationBundle::named("tool.dotfile.observe"),
             OperationRetained,
-            OperationTarget::new(entity),
+            OperationTarget::new(self.entity),
             Work {
-                requester: entity,
-                store: target.map(|target| vmux_ecs::EntityTargetOps(*target).entity()),
+                requester: self.entity,
+                store: target.map(|target| vmux_ecs::EntityTargetOps(target).entity()),
                 retained,
             },
-            store.clone(),
+            store,
             CapturedKind::<R>(PhantomData),
             EntryCount::default(),
-            extra,
+            self.extra,
         ));
         if let Some((_, lease)) = shared {
-            observation.insert(lease.clone());
+            observation.insert(lease);
         }
-        self.commands
-            .entity(entity)
+        world
+            .entity_mut(self.entity)
             .insert((
                 Accepted::<R>(PhantomData),
                 ToolStoreOperation,
@@ -181,49 +158,38 @@ impl AdmitWriter<'_, '_> {
     }
 }
 
-#[derive(SystemParam)]
-struct CancelWriter<'w, 's> {
-    stores: Query<'w, 's, &'static ToolStore>,
-    commands: Commands<'w, 's>,
+struct CancelDotfile {
+    entity: Entity,
+    requester: Entity,
+    expected_store: Option<Entity>,
+    store: ToolStore,
+    request_matches: bool,
+    saving: bool,
 }
 
-impl CancelWriter<'_, '_> {
-    fn cancel_if_invalid<R>(
-        &mut self,
-        row: WorkRow<'_>,
-        source: Result<
-            (
-                Option<&R>,
-                Option<&ToolStoreTarget>,
-                Option<&ToolStore>,
-                Option<&OperationState>,
-            ),
-            bevy::ecs::query::QueryEntityError,
-        >,
-        matches_request: impl FnOnce(Option<&R>) -> bool,
-    ) {
-        let (entity, original, store, state, saving, rolling_back, failed) = row;
-        if !matches!(state, OperationState::Pending | OperationState::Running) {
-            return;
-        }
-        let valid = source.is_ok_and(|(request, target, direct, state)| {
-            matches_request(request)
-                && state.is_none_or(|state| {
+impl Command for CancelDotfile {
+    type Out = ();
+
+    fn apply(self, world: &mut World) {
+        let valid = self.request_matches
+            && world.get_entity(self.requester).ok().is_some_and(|source| {
+                source.get::<OperationState>().is_none_or(|state| {
                     matches!(state, OperationState::Pending | OperationState::Running)
-                })
-                && match original.store {
-                    Some(source) => {
-                        target.is_some_and(|target| {
-                            vmux_ecs::EntityTargetOps(*target).entity() == source
-                        }) && self.stores.get(source).ok() == Some(store)
+                }) && match self.expected_store {
+                    Some(expected) => {
+                        source.get::<ToolStoreTarget>().is_some_and(|target| {
+                            vmux_ecs::EntityTargetOps(*target).entity() == expected
+                        }) && world.get::<ToolStore>(expected) == Some(&self.store)
                     }
-                    None => target.is_none() && direct == Some(store),
+                    None => {
+                        source.get::<ToolStoreTarget>().is_none()
+                            && source.get::<ToolStore>() == Some(&self.store)
+                    }
                 }
-        });
-        if !valid && !rolling_back && !failed {
-            let mut work = self.commands.entity(entity);
+            });
+        if !valid && let Ok(mut work) = world.get_entity_mut(self.entity) {
             work.insert(Failure("dotfile operation source changed".into()));
-            if !saving {
+            if !self.saving {
                 work.insert(OperationState::Canceled);
             }
         }
@@ -231,144 +197,166 @@ impl CancelWriter<'_, '_> {
 }
 
 fn accept_unit<R: Component>(
-    requests: Query<PendingRequestData<R>, PendingRequestFilter<R>>,
-    mut admission: AdmitWriter,
+    requests: Query<Entity, (With<R>, PendingRequestFilter<R>)>,
+    mut commands: Commands,
 ) {
     let read_only =
         std::any::TypeId::of::<R>() == std::any::TypeId::of::<DiscoverDotfilePackages>();
-    for (entity, _, target, direct, state, retained, shared) in &requests {
-        admission.admit::<R>(
-            (entity, target, direct, state, retained, shared),
+    for entity in &requests {
+        commands.queue(AdmitDotfile::<R, ()> {
+            entity,
             read_only,
-            (),
-        );
+            extra: (),
+            marker: PhantomData,
+        });
     }
 }
 
 fn accept_plan(
-    requests: Query<
-        PendingRequestData<PlanDotfilePackage>,
-        PendingRequestFilter<PlanDotfilePackage>,
-    >,
-    mut admission: AdmitWriter,
+    requests: Query<(Entity, &PlanDotfilePackage), PendingRequestFilter<PlanDotfilePackage>>,
+    mut commands: Commands,
 ) {
-    for (entity, request, target, direct, state, retained, shared) in &requests {
-        let extra = CapturedPackage(request.package.clone());
-        admission.admit::<PlanDotfilePackage>(
-            (entity, target, direct, state, retained, shared),
-            true,
-            extra,
-        );
+    for (entity, request) in &requests {
+        commands.queue(AdmitDotfile::<PlanDotfilePackage, CapturedPackage> {
+            entity,
+            read_only: true,
+            extra: CapturedPackage(request.package.clone()),
+            marker: PhantomData,
+        });
     }
 }
 
 fn accept_link(
-    requests: Query<
-        PendingRequestData<LinkDotfilePackage>,
-        PendingRequestFilter<LinkDotfilePackage>,
-    >,
-    mut admission: AdmitWriter,
+    requests: Query<(Entity, &LinkDotfilePackage), PendingRequestFilter<LinkDotfilePackage>>,
+    mut commands: Commands,
 ) {
-    for (entity, request, target, direct, state, retained, shared) in &requests {
-        let extra = CapturedPackage(request.package.clone());
-        admission.admit::<LinkDotfilePackage>(
-            (entity, target, direct, state, retained, shared),
-            false,
-            extra,
-        );
+    for (entity, request) in &requests {
+        commands.queue(AdmitDotfile::<LinkDotfilePackage, CapturedPackage> {
+            entity,
+            read_only: false,
+            extra: CapturedPackage(request.package.clone()),
+            marker: PhantomData,
+        });
     }
 }
 
 fn accept_disable(
-    requests: Query<
-        PendingRequestData<DisableDotfilePackage>,
-        PendingRequestFilter<DisableDotfilePackage>,
-    >,
-    mut admission: AdmitWriter,
+    requests: Query<(Entity, &DisableDotfilePackage), PendingRequestFilter<DisableDotfilePackage>>,
+    mut commands: Commands,
 ) {
-    for (entity, request, target, direct, state, retained, shared) in &requests {
-        let extra = CapturedPackage(request.package.clone());
-        admission.admit::<DisableDotfilePackage>(
-            (entity, target, direct, state, retained, shared),
-            false,
-            extra,
-        );
+    for (entity, request) in &requests {
+        commands.queue(AdmitDotfile::<DisableDotfilePackage, CapturedPackage> {
+            entity,
+            read_only: false,
+            extra: CapturedPackage(request.package.clone()),
+            marker: PhantomData,
+        });
     }
 }
 
 fn accept_unlink(
-    requests: Query<
-        PendingRequestData<UnlinkDotfilePackage>,
-        PendingRequestFilter<UnlinkDotfilePackage>,
-    >,
-    mut admission: AdmitWriter,
+    requests: Query<(Entity, &UnlinkDotfilePackage), PendingRequestFilter<UnlinkDotfilePackage>>,
+    mut commands: Commands,
 ) {
-    for (entity, request, target, direct, state, retained, shared) in &requests {
-        let extra = CapturedPackage(request.package.clone());
-        admission.admit::<UnlinkDotfilePackage>(
-            (entity, target, direct, state, retained, shared),
-            false,
-            extra,
-        );
+    for (entity, request) in &requests {
+        commands.queue(AdmitDotfile::<UnlinkDotfilePackage, CapturedPackage> {
+            entity,
+            read_only: false,
+            extra: CapturedPackage(request.package.clone()),
+            marker: PhantomData,
+        });
     }
 }
 
 fn accept_adopt(
-    requests: Query<PendingRequestData<AdoptDotfile>, PendingRequestFilter<AdoptDotfile>>,
-    mut admission: AdmitWriter,
+    requests: Query<(Entity, &AdoptDotfile), PendingRequestFilter<AdoptDotfile>>,
+    mut commands: Commands,
 ) {
-    for (entity, request, target, direct, state, retained, shared) in &requests {
-        let extra = (
-            CapturedAdoptPath(request.path.clone()),
-            CapturedPackage(request.package.clone()),
-        );
-        admission.admit::<AdoptDotfile>(
-            (entity, target, direct, state, retained, shared),
-            false,
-            extra,
+    for (entity, request) in &requests {
+        commands.queue(
+            AdmitDotfile::<AdoptDotfile, (CapturedAdoptPath, CapturedPackage)> {
+                entity,
+                read_only: false,
+                extra: (
+                    CapturedAdoptPath(request.path.clone()),
+                    CapturedPackage(request.package.clone()),
+                ),
+                marker: PhantomData,
+            },
         );
     }
 }
 
 fn cancel_unit<R: Component>(
     work: Query<ActiveWorkData, With<CapturedKind<R>>>,
-    requests: Query<SourceRequestData<R>>,
-    mut admission: CancelWriter,
+    requests: Query<&R>,
+    mut commands: Commands,
 ) {
     for (entity, original, (), store, state, saving, rolling_back, failed) in &work {
-        admission.cancel_if_invalid(
-            (entity, original, store, state, saving, rolling_back, failed),
-            requests.get(original.requester),
-            |request| request.is_some(),
-        );
+        if !matches!(state, OperationState::Pending | OperationState::Running)
+            || rolling_back
+            || failed
+        {
+            continue;
+        }
+        commands.queue(CancelDotfile {
+            entity,
+            requester: original.requester,
+            expected_store: original.store,
+            store: store.clone(),
+            request_matches: requests.contains(original.requester),
+            saving,
+        });
     }
 }
 
 fn cancel_plan(
     work: Query<ActiveWorkData<&'static CapturedPackage>, With<CapturedKind<PlanDotfilePackage>>>,
-    requests: Query<SourceRequestData<PlanDotfilePackage>>,
-    mut admission: CancelWriter,
+    requests: Query<&PlanDotfilePackage>,
+    mut commands: Commands,
 ) {
     for (entity, original, captured, store, state, saving, rolling_back, failed) in &work {
-        admission.cancel_if_invalid(
-            (entity, original, store, state, saving, rolling_back, failed),
-            requests.get(original.requester),
-            |request| request.is_some_and(|r| r.package == captured.0),
-        );
+        if !matches!(state, OperationState::Pending | OperationState::Running)
+            || rolling_back
+            || failed
+        {
+            continue;
+        }
+        commands.queue(CancelDotfile {
+            entity,
+            requester: original.requester,
+            expected_store: original.store,
+            store: store.clone(),
+            request_matches: requests
+                .get(original.requester)
+                .is_ok_and(|r| r.package == captured.0),
+            saving,
+        });
     }
 }
 
 fn cancel_link(
     work: Query<ActiveWorkData<&'static CapturedPackage>, With<CapturedKind<LinkDotfilePackage>>>,
-    requests: Query<SourceRequestData<LinkDotfilePackage>>,
-    mut admission: CancelWriter,
+    requests: Query<&LinkDotfilePackage>,
+    mut commands: Commands,
 ) {
     for (entity, original, captured, store, state, saving, rolling_back, failed) in &work {
-        admission.cancel_if_invalid(
-            (entity, original, store, state, saving, rolling_back, failed),
-            requests.get(original.requester),
-            |request| request.is_some_and(|r| r.package == captured.0),
-        );
+        if !matches!(state, OperationState::Pending | OperationState::Running)
+            || rolling_back
+            || failed
+        {
+            continue;
+        }
+        commands.queue(CancelDotfile {
+            entity,
+            requester: original.requester,
+            expected_store: original.store,
+            store: store.clone(),
+            request_matches: requests
+                .get(original.requester)
+                .is_ok_and(|r| r.package == captured.0),
+            saving,
+        });
     }
 }
 
@@ -377,29 +365,51 @@ fn cancel_disable(
         ActiveWorkData<&'static CapturedPackage>,
         With<CapturedKind<DisableDotfilePackage>>,
     >,
-    requests: Query<SourceRequestData<DisableDotfilePackage>>,
-    mut admission: CancelWriter,
+    requests: Query<&DisableDotfilePackage>,
+    mut commands: Commands,
 ) {
     for (entity, original, captured, store, state, saving, rolling_back, failed) in &work {
-        admission.cancel_if_invalid(
-            (entity, original, store, state, saving, rolling_back, failed),
-            requests.get(original.requester),
-            |request| request.is_some_and(|r| r.package == captured.0),
-        );
+        if !matches!(state, OperationState::Pending | OperationState::Running)
+            || rolling_back
+            || failed
+        {
+            continue;
+        }
+        commands.queue(CancelDotfile {
+            entity,
+            requester: original.requester,
+            expected_store: original.store,
+            store: store.clone(),
+            request_matches: requests
+                .get(original.requester)
+                .is_ok_and(|r| r.package == captured.0),
+            saving,
+        });
     }
 }
 
 fn cancel_unlink(
     work: Query<ActiveWorkData<&'static CapturedPackage>, With<CapturedKind<UnlinkDotfilePackage>>>,
-    requests: Query<SourceRequestData<UnlinkDotfilePackage>>,
-    mut admission: CancelWriter,
+    requests: Query<&UnlinkDotfilePackage>,
+    mut commands: Commands,
 ) {
     for (entity, original, captured, store, state, saving, rolling_back, failed) in &work {
-        admission.cancel_if_invalid(
-            (entity, original, store, state, saving, rolling_back, failed),
-            requests.get(original.requester),
-            |request| request.is_some_and(|r| r.package == captured.0),
-        );
+        if !matches!(state, OperationState::Pending | OperationState::Running)
+            || rolling_back
+            || failed
+        {
+            continue;
+        }
+        commands.queue(CancelDotfile {
+            entity,
+            requester: original.requester,
+            expected_store: original.store,
+            store: store.clone(),
+            request_matches: requests
+                .get(original.requester)
+                .is_ok_and(|r| r.package == captured.0),
+            saving,
+        });
     }
 }
 
@@ -408,15 +418,26 @@ fn cancel_adopt(
         ActiveWorkData<(&'static CapturedAdoptPath, &'static CapturedPackage)>,
         With<CapturedKind<AdoptDotfile>>,
     >,
-    requests: Query<SourceRequestData<AdoptDotfile>>,
-    mut admission: CancelWriter,
+    requests: Query<&AdoptDotfile>,
+    mut commands: Commands,
 ) {
     for (entity, original, (path, package), store, state, saving, rolling_back, failed) in &work {
-        admission.cancel_if_invalid(
-            (entity, original, store, state, saving, rolling_back, failed),
-            requests.get(original.requester),
-            |request| request.is_some_and(|r| r.path == path.0 && r.package == package.0),
-        );
+        if !matches!(state, OperationState::Pending | OperationState::Running)
+            || rolling_back
+            || failed
+        {
+            continue;
+        }
+        commands.queue(CancelDotfile {
+            entity,
+            requester: original.requester,
+            expected_store: original.store,
+            store: store.clone(),
+            request_matches: requests
+                .get(original.requester)
+                .is_ok_and(|r| r.path == path.0 && r.package == package.0),
+            saving,
+        });
     }
 }
 

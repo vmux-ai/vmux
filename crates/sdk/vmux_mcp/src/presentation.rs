@@ -1,13 +1,13 @@
-use bevy::ecs::system::SystemParam;
 use bevy::prelude::*;
 use vmux_ecs::{PageMetadata, UiEvent, UiPageReady, UiState, UiStateWrite};
 
 use crate::route::ToolRoute;
-use vmux_tool::catalog::{Catalog, Inventory, InventoryView, ProjectionSet};
+use vmux_tool::catalog::{Catalog, Item, ItemData, ProjectionSet};
 use vmux_tool::state::{
-    McpDraftState, McpDraftUpdateRequest, ToolOperationKey, ToolOperationNotice, ToolSelectionKey,
-    ToolsConfirmExtensionRequest, ToolsFilterRequest, ToolsNavigateRequest, ToolsRefreshRequest,
-    ToolsSelectRequest, ToolsUiState, ToolsViewModeRequest,
+    McpDraftState, McpDraftUpdateRequest, ToolItem, ToolOperationKey, ToolOperationNotice,
+    ToolSelectionKey, ToolsConfirmExtensionRequest, ToolsFilterRequest, ToolsNavigateRequest,
+    ToolsRefreshRequest, ToolsSelectRequest, ToolsSnapshot, ToolsUiState, ToolsView,
+    ToolsViewModeRequest,
 };
 use vmux_tool::tool_inventory::{Registry, Sequence};
 
@@ -36,14 +36,14 @@ impl Plugin for ToolPagePlugin {
 pub(crate) struct State {
     pub(crate) generation: u64,
     pub(crate) source: Option<(Entity, vmux_tool::ToolStore)>,
-    route: String,
+    pub(crate) route: String,
     query: String,
-    notice: Option<ToolOperationNotice>,
-    mcp_draft: McpDraftState,
+    pub(crate) notice: Option<ToolOperationNotice>,
+    pub(crate) mcp_draft: McpDraftState,
     grid_view: bool,
-    selected: Option<ToolSelectionKey>,
-    confirm_extension: Option<String>,
-    revision: u64,
+    pub(crate) selected: Option<ToolSelectionKey>,
+    pub(crate) confirm_extension: Option<String>,
+    pub(crate) revision: u64,
     emitted: u64,
     catalog: Option<u64>,
 }
@@ -66,101 +66,6 @@ impl State {
             revision: 1,
             emitted: 0,
             catalog: None,
-        }
-    }
-}
-
-#[derive(SystemParam)]
-pub(crate) struct PageStates<'w, 's> {
-    pub(crate) states: Query<'w, 's, &'static mut State>,
-    pub(crate) commands: Commands<'w, 's>,
-}
-
-impl PageStates<'_, '_> {
-    pub(crate) fn is_bound(state: &State, registry: Entity, store: &vmux_tool::ToolStore) -> bool {
-        state
-            .source
-            .as_ref()
-            .is_some_and(|(source, captured)| *source == registry && captured == store)
-    }
-
-    pub(crate) fn begin(&mut self, target: Entity) {
-        if let Ok(mut state) = self.states.get_mut(target) {
-            state.notice = None;
-            state.revision = state.revision.wrapping_add(1).max(1);
-        }
-    }
-
-    pub(crate) fn complete(
-        &mut self,
-        target: Entity,
-        context: &Context,
-        notice: ToolOperationNotice,
-    ) {
-        let Ok(mut state) = self.states.get_mut(target) else {
-            return;
-        };
-        if state.generation != context.generation
-            || !Self::is_bound(&state, context.registry, &context.store)
-        {
-            return;
-        }
-        state.notice = Some(notice);
-        state.revision = state.revision.wrapping_add(1).max(1);
-    }
-
-    pub(crate) fn canceled(&mut self, target: Entity, context: &Context) {
-        let Ok(mut state) = self.states.get_mut(target) else {
-            return;
-        };
-        if state.generation == context.generation
-            && Self::is_bound(&state, context.registry, &context.store)
-        {
-            state.revision = state.revision.wrapping_add(1).max(1);
-        }
-    }
-
-    pub(crate) fn bind_state(
-        state: &mut State,
-        registry: Entity,
-        store: &vmux_tool::ToolStore,
-        generation: u64,
-    ) {
-        if Self::is_bound(state, registry, store) {
-            return;
-        }
-        state.source = Some((registry, store.clone()));
-        state.generation = generation;
-        state.notice = None;
-        state.revision = state.revision.wrapping_add(1).max(1);
-    }
-
-    pub(crate) fn navigate_state(state: &mut State, route: &ToolRoute) {
-        if state.route == route.id() {
-            return;
-        }
-        state.route = route.id().to_string();
-        state.selected = None;
-        state.confirm_extension = None;
-        state.revision = state.revision.wrapping_add(1).max(1);
-    }
-
-    pub(crate) fn clear_mcp_draft(&mut self, target: Entity) {
-        let Ok(mut state) = self.states.get_mut(target) else {
-            return;
-        };
-        let transport = if state.mcp_draft.transport.is_empty() {
-            "http".to_string()
-        } else {
-            state.mcp_draft.transport.clone()
-        };
-        let cleared = McpDraftState {
-            transport,
-            ..Default::default()
-        };
-        if state.mcp_draft != cleared {
-            state.mcp_draft = cleared;
-            state.revision = state.revision.wrapping_add(1).max(1);
         }
     }
 }
@@ -192,23 +97,43 @@ fn ready(
     let mut refresh = None;
     if let Ok(mut state) = states.get_mut(entity) {
         if let Ok((registry, store, mut sequence)) = registries.single_mut() {
-            if !PageStates::is_bound(&state, registry, store) {
+            if !state
+                .source
+                .as_ref()
+                .is_some_and(|(source, captured)| *source == registry && captured == store)
+            {
                 let order = sequence.0;
                 sequence.0 = sequence.0.wrapping_add(1);
-                PageStates::bind_state(&mut state, registry, store, order);
+                state.source = Some((registry, store.clone()));
+                state.generation = order;
+                state.notice = None;
+                state.revision = state.revision.wrapping_add(1).max(1);
             }
             refresh = Some(registry);
         }
-        PageStates::navigate_state(&mut state, &route);
+        if state.route != route.id() {
+            state.route = route.id().to_string();
+            state.selected = None;
+            state.confirm_extension = None;
+            state.revision = state.revision.wrapping_add(1).max(1);
+        }
     } else {
         let mut state = State::new(0);
         if let Ok((registry, store, mut sequence)) = registries.single_mut() {
             let order = sequence.0;
             sequence.0 = sequence.0.wrapping_add(1);
-            PageStates::bind_state(&mut state, registry, store, order);
+            state.source = Some((registry, store.clone()));
+            state.generation = order;
+            state.notice = None;
+            state.revision = state.revision.wrapping_add(1).max(1);
             refresh = Some(registry);
         }
-        PageStates::navigate_state(&mut state, &route);
+        if state.route != route.id() {
+            state.route = route.id().to_string();
+            state.selected = None;
+            state.confirm_extension = None;
+            state.revision = state.revision.wrapping_add(1).max(1);
+        }
         commands.entity(entity).insert(state);
     }
     if let Some(registry) = refresh {
@@ -309,8 +234,13 @@ fn navigate(
     if ToolRoute::parse(&page.url).is_none() {
         return;
     }
-    if let Ok(mut state) = states.get_mut(entity) {
-        PageStates::navigate_state(&mut state, &route);
+    if let Ok(mut state) = states.get_mut(entity)
+        && state.route != route.id()
+    {
+        state.route = route.id().to_string();
+        state.selected = None;
+        state.confirm_extension = None;
+        state.revision = state.revision.wrapping_add(1).max(1);
     }
     page.url = route.url();
 }
@@ -335,8 +265,9 @@ fn refresh(
         let generation = sequence.0;
         sequence.0 = sequence.0.wrapping_add(1);
         let mut state = State::new(generation);
-        PageStates::bind_state(&mut state, registry, store, generation);
-        PageStates::navigate_state(&mut state, &route);
+        state.source = Some((registry, store.clone()));
+        state.route = route.id().to_string();
+        state.revision = state.revision.wrapping_add(1).max(1);
         commands.entity(trigger.event_target()).insert(state);
     }
     commands.trigger(vmux_tool::tool_inventory::RefreshRequest {
@@ -357,8 +288,7 @@ fn retire(pages: Query<(Entity, &PageMetadata), With<State>>, mut commands: Comm
 
 fn publish(
     mut registry: Query<(Entity, &Catalog, &vmux_tool::ToolStore, &mut Sequence), With<Registry>>,
-    inventory: Inventory,
-    views: InventoryView,
+    items: Query<ItemData, With<Item>>,
     mut states: Query<(Entity, &mut State)>,
     contexts: Query<&Context>,
     mut commands: Commands,
@@ -366,25 +296,48 @@ fn publish(
     let Ok((registry, catalog, store, mut sequence)) = registry.single_mut() else {
         return;
     };
-    let mut snapshot = None;
+    let mut collected: Option<Vec<(u32, ToolItem)>> = None;
+    let mut snapshot: Option<ToolsSnapshot> = None;
     for (entity, mut state) in &mut states {
-        if !PageStates::is_bound(&state, registry, store) {
+        if !state
+            .source
+            .as_ref()
+            .is_some_and(|(source, captured)| *source == registry && captured == store)
+        {
             let order = sequence.0;
             sequence.0 = sequence.0.wrapping_add(1);
-            PageStates::bind_state(&mut state, registry, store, order);
+            state.source = Some((registry, store.clone()));
+            state.generation = order;
+            state.notice = None;
+            state.revision = state.revision.wrapping_add(1).max(1);
         }
         if state.emitted == state.revision && state.catalog == Some(catalog.revision) {
             continue;
         }
-        if snapshot.is_none() {
-            snapshot = inventory.snapshot(registry);
-        }
-        let Some(snapshot) = &snapshot else {
-            continue;
-        };
-        let Some(view) = views.view(registry, &state.route, &state.query) else {
-            continue;
-        };
+        let collected_items = collected.get_or_insert_with(|| {
+            items
+                .iter()
+                .filter(|row| row.11.parent() == registry)
+                .map(
+                    |(_, p, id, name, order, version, icon, detail, status, ops, managed, _)| {
+                        (
+                            order.0,
+                            ToolItem::from((
+                                p, id, name, version, icon, detail, status, ops, managed,
+                            )),
+                        )
+                    },
+                )
+                .collect()
+        });
+        let snapshot = snapshot
+            .get_or_insert_with(|| ToolsSnapshot::from((catalog, collected_items.as_slice())));
+        let view = ToolsView::from((
+            catalog,
+            state.route.as_str(),
+            state.query.as_str(),
+            collected_items.as_slice(),
+        ));
         let mut pending = Vec::new();
         for context in &contexts {
             if context.target == entity

@@ -6,7 +6,7 @@ use bevy_ecs::system::SystemParam;
 use vmux_ecs::event::{ProjectRow, ProjectRowKind};
 use vmux_feature::settings::SettingsSaveRequest;
 
-use super::{SpaceConfig, SpaceConfigWrite, SpaceKey, SpaceProject};
+use super::{SpaceConfig, SpaceKey, SpaceProject, SpaceProjectRecord};
 
 pub struct SpaceSettingsPolicyPlugin;
 
@@ -262,73 +262,151 @@ impl SpaceSettings<'_, '_> {
 
 fn remember_project(
     mut requests: MessageReader<RememberSpaceProject>,
-    mut writer: SpaceConfigWrite,
+    mut config: Option<ResMut<SpaceConfig>>,
+    mut saves: MessageWriter<SettingsSaveRequest>,
 ) {
+    let Some(config) = config.as_mut() else {
+        requests.clear();
+        return;
+    };
     let mut changed = false;
     for request in requests.read() {
-        if writer.remember_space_project(&request.space_id, request.project.clone()) {
+        let record = SpaceProjectRecord {
+            space_id: request.space_id.clone(),
+            project: request.project.clone(),
+        };
+        if record.remember_into(config.bypass_change_detection()) {
             changed = true;
         }
     }
     if changed {
-        writer.saves.write(SettingsSaveRequest);
+        config.set_changed();
+        saves.write(SettingsSaveRequest);
     }
 }
 
 fn activate_project(
     mut requests: MessageReader<ActivateSpaceProject>,
-    mut writer: SpaceConfigWrite,
+    mut config: Option<ResMut<SpaceConfig>>,
+    mut saves: MessageWriter<SettingsSaveRequest>,
 ) {
+    let Some(config) = config.as_mut() else {
+        requests.clear();
+        return;
+    };
     let mut changed = false;
+    let inner = config.bypass_change_detection();
     for request in requests.read() {
-        if writer.activate_space_project(&request.space_id, &request.path) {
+        let Some(key) = SpaceKey(request.space_id.clone()).find_key(&inner.spaces) else {
+            continue;
+        };
+        let Some(overrides) = inner.spaces.get_mut(&key) else {
+            continue;
+        };
+        let Some(in_use) = overrides
+            .projects
+            .iter()
+            .find(|p| p.in_use() == request.path || p.path == request.path)
+            .map(|p| p.in_use().to_string())
+        else {
+            continue;
+        };
+        if overrides.active_project.as_deref() != Some(in_use.as_str()) {
+            overrides.active_project = Some(in_use);
             changed = true;
         }
     }
     if changed {
-        writer.saves.write(SettingsSaveRequest);
+        config.set_changed();
+        saves.write(SettingsSaveRequest);
     }
 }
 
-fn forget_project(mut requests: MessageReader<ForgetSpaceProject>, mut writer: SpaceConfigWrite) {
+fn forget_project(
+    mut requests: MessageReader<ForgetSpaceProject>,
+    mut config: Option<ResMut<SpaceConfig>>,
+    mut saves: MessageWriter<SettingsSaveRequest>,
+) {
+    let Some(config) = config.as_mut() else {
+        requests.clear();
+        return;
+    };
     let mut changed = false;
+    let inner = config.bypass_change_detection();
     for request in requests.read() {
-        if writer.forget_space_project(&request.space_id, &request.path) {
+        let forgot = SpaceKey(request.space_id.clone())
+            .find_key(&inner.spaces)
+            .and_then(|key| inner.spaces.get_mut(&key))
+            .is_some_and(|overrides| overrides.forget_project(&request.path));
+        if forgot {
             changed = true;
         }
     }
     if changed {
-        writer.saves.write(SettingsSaveRequest);
+        config.set_changed();
+        saves.write(SettingsSaveRequest);
     }
 }
 
 fn apply_rename_known_project(
     mut requests: MessageReader<RenameKnownProject>,
-    mut writer: SpaceConfigWrite,
+    mut config: Option<ResMut<SpaceConfig>>,
+    mut saves: MessageWriter<SettingsSaveRequest>,
 ) {
+    let Some(config) = config.as_mut() else {
+        requests.clear();
+        return;
+    };
     let mut changed = false;
+    let inner = config.bypass_change_detection();
     for request in requests.read() {
-        if writer.rename_project(&request.id, &request.name) {
-            changed = true;
+        let name = request.name.trim();
+        if name.is_empty() {
+            continue;
+        }
+        for project in inner
+            .projects
+            .iter_mut()
+            .chain(inner.spaces.values_mut().flat_map(|s| &mut s.projects))
+        {
+            if project.id == request.id && project.label.as_deref() != Some(name) {
+                project.label = Some(name.to_string());
+                changed = true;
+            }
         }
     }
     if changed {
-        writer.saves.write(SettingsSaveRequest);
+        config.set_changed();
+        saves.write(SettingsSaveRequest);
     }
 }
 
 fn apply_associate_known_project(
     mut requests: MessageReader<AssociateKnownProject>,
-    mut writer: SpaceConfigWrite,
+    mut config: Option<ResMut<SpaceConfig>>,
+    mut saves: MessageWriter<SettingsSaveRequest>,
 ) {
+    let Some(config) = config.as_mut() else {
+        requests.clear();
+        return;
+    };
     let mut changed = false;
+    let inner = config.bypass_change_detection();
     for request in requests.read() {
-        if writer.associate_project(&request.path, &request.id) {
-            changed = true;
+        for project in inner
+            .projects
+            .iter_mut()
+            .chain(inner.spaces.values_mut().flat_map(|s| &mut s.projects))
+        {
+            if project.path == request.path && project.id != request.id {
+                project.id = request.id.clone();
+                changed = true;
+            }
         }
     }
     if changed {
-        writer.saves.write(SettingsSaveRequest);
+        config.set_changed();
+        saves.write(SettingsSaveRequest);
     }
 }
 

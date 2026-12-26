@@ -370,9 +370,28 @@ mod tests {
             );
             std::thread::sleep(std::time::Duration::from_millis(2));
         }
-        let mut state =
-            bevy::ecs::system::SystemState::<crate::catalog::Inventory>::new(app.world_mut());
-        let snapshot = state.get(app.world()).unwrap().snapshot(registry).unwrap();
+        let mut query = app
+            .world_mut()
+            .query_filtered::<crate::catalog::ItemData, With<crate::catalog::Item>>();
+        let items: Vec<(u32, crate::state::ToolItem)> = query
+            .iter(app.world())
+            .filter(|row| row.11.parent() == registry)
+            .map(
+                |(_, p, id, name, order, version, icon, detail, status, ops, managed, _)| {
+                    (
+                        order.0,
+                        crate::state::ToolItem::from((
+                            p, id, name, version, icon, detail, status, ops, managed,
+                        )),
+                    )
+                },
+            )
+            .collect();
+        let catalog = app
+            .world()
+            .get::<crate::catalog::Catalog>(registry)
+            .unwrap();
+        let snapshot = crate::state::ToolsSnapshot::from((catalog, items.as_slice()));
         assert_eq!(snapshot.installed, 4);
         assert_eq!(snapshot.updates, 2);
         let casks = snapshot

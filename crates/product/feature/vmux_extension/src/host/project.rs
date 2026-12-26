@@ -20,8 +20,10 @@ use super::model::{
 use candidate::{PageCandidate, ProjectedTab, WindowCandidate};
 
 mod candidate;
-mod diff;
 mod popups;
+
+#[derive(Message)]
+struct ProjectedModel(ExtensionModel);
 
 pub(crate) struct ExtensionProjectPlugin;
 
@@ -32,6 +34,7 @@ impl Plugin for ExtensionProjectPlugin {
     fn build(&self, app: &mut App) {
         app.add_plugins(PipelinePlugin)
             .add_message::<ExtensionModelEvent>()
+            .add_message::<ProjectedModel>()
             .add_systems(Startup, spawn_model)
             .add_systems(
                 PostUpdate,
@@ -39,6 +42,7 @@ impl Plugin for ExtensionProjectPlugin {
                     assign_ids,
                     bevy::ecs::schedule::ApplyDeferred,
                     rebuild_model,
+                    commit_model,
                 )
                     .chain()
                     .in_set(ExtensionProjectionSet)
@@ -143,9 +147,10 @@ fn assign_ids(
 fn rebuild_model(
     projection: ProjectionData,
     focused_stack: FocusedStack,
-    mut diff_writer: diff::ModelDiffWriter,
+    current: Single<&ExtensionModel>,
+    mut projected: MessageWriter<ProjectedModel>,
 ) {
-    let previous = diff_writer.previous();
+    let previous = (*current).clone();
     let focused_stack = focused_stack.as_ref().and_then(|focused| focused.stack);
     let windows = projection.windows();
     let primary_window = windows
@@ -205,8 +210,81 @@ fn rebuild_model(
     }
     let mut windows = projected_windows;
     projection.append_browser_popups(&mut windows, &mut tabs);
-    let model = ExtensionModel { windows, tabs };
-    diff_writer.commit(model);
+    projected.write(ProjectedModel(ExtensionModel { windows, tabs }));
+}
+
+fn commit_model(
+    mut incoming: MessageReader<ProjectedModel>,
+    mut current: Single<&mut ExtensionModel>,
+    mut events: MessageWriter<ExtensionModelEvent>,
+) {
+    for ProjectedModel(next) in incoming.read() {
+        let old_windows: HashMap<_, _> = current.windows.iter().map(|w| (w.id, w)).collect();
+        let new_windows: HashMap<_, _> = next.windows.iter().map(|w| (w.id, w)).collect();
+        let old_tabs: HashMap<_, _> = current.tabs.iter().map(|t| (t.id, t)).collect();
+        let new_tabs: HashMap<_, _> = next.tabs.iter().map(|t| (t.id, t)).collect();
+        for old in &current.windows {
+            if !new_windows.contains_key(&old.id) {
+                events.write(ExtensionModelEvent::WindowRemoved { window_id: old.id });
+            }
+        }
+        for new in &next.windows {
+            match old_windows.get(&new.id) {
+                None => {
+                    events.write(ExtensionModelEvent::WindowCreated(new.clone()));
+                }
+                Some(old)
+                    if (old.left, old.top, old.width, old.height)
+                        != (new.left, new.top, new.width, new.height) =>
+                {
+                    events.write(ExtensionModelEvent::WindowBoundsChanged(new.clone()));
+                }
+                Some(_) => {}
+            }
+        }
+        let old_focused = current
+            .windows
+            .iter()
+            .find(|w| w.focused)
+            .map_or(-1, |w| w.id);
+        let new_focused = next.windows.iter().find(|w| w.focused).map_or(-1, |w| w.id);
+        if old_focused != new_focused {
+            events.write(ExtensionModelEvent::WindowFocusChanged {
+                window_id: new_focused,
+            });
+        }
+        for old in &current.tabs {
+            if !new_tabs.contains_key(&old.id) {
+                events.write(ExtensionModelEvent::TabRemoved {
+                    tab_id: old.id,
+                    window_id: old.window_id,
+                });
+            }
+        }
+        for new in &next.tabs {
+            match old_tabs.get(&new.id) {
+                None => {
+                    events.write(ExtensionModelEvent::TabCreated(new.clone()));
+                }
+                Some(old) if *old != new => {
+                    events.write(ExtensionModelEvent::TabUpdated {
+                        old: (*old).clone(),
+                        new: new.clone(),
+                    });
+                }
+                Some(_) => {}
+            }
+            if new.active && !old_tabs.get(&new.id).is_some_and(|old| old.active) {
+                events.write(ExtensionModelEvent::TabActivated {
+                    tab_id: new.id,
+                    window_id: new.window_id,
+                });
+            }
+        }
+        if **current != *next {
+            **current = next.clone();
+        }
+    }
 }
 
 impl ProjectionData<'_, '_> {

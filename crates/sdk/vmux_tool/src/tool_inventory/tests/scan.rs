@@ -5,7 +5,7 @@ use bevy::tasks::IoTaskPool;
 use vmux_ecs::OperationState;
 
 use super::super::*;
-use crate::catalog::{Catalog, Inventory};
+use crate::catalog::{Catalog, Item, ItemData};
 use crate::state::{ToolOperationKind, ToolProvider, ToolStatus, ToolsSnapshot};
 use crate::storage::WriteRequest;
 
@@ -209,12 +209,26 @@ impl InventoryFixture {
     }
 
     fn snapshot(&mut self) -> ToolsSnapshot {
-        let mut state = bevy::ecs::system::SystemState::<Inventory>::new(self.app.world_mut());
-        state
-            .get(self.app.world())
-            .unwrap()
-            .snapshot(self.registry)
-            .unwrap()
+        let mut query = self
+            .app
+            .world_mut()
+            .query_filtered::<ItemData, With<Item>>();
+        let items: Vec<(u32, crate::state::ToolItem)> = query
+            .iter(self.app.world())
+            .filter(|row| row.11.parent() == self.registry)
+            .map(
+                |(_, p, id, name, order, version, icon, detail, status, ops, managed, _)| {
+                    (
+                        order.0,
+                        crate::state::ToolItem::from((
+                            p, id, name, version, icon, detail, status, ops, managed,
+                        )),
+                    )
+                },
+            )
+            .collect();
+        let catalog = self.app.world().get::<Catalog>(self.registry).unwrap();
+        ToolsSnapshot::from((catalog, items.as_slice()))
     }
 }
 

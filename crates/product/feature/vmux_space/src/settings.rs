@@ -4,7 +4,7 @@ use bevy_ecs::prelude::Resource;
 use serde::{Deserialize, Serialize};
 use vmux_feature::settings::SettingsSection;
 
-pub use access::{SpaceConfigRead, SpaceConfigWrite, SpaceProjectRecord};
+pub use access::{SpaceConfigRead, SpaceProjectRecord};
 pub use policy::{
     ActivateSpaceProject, AssociateKnownProject, ForgetSpaceProject, KnownProject,
     KnownProjectCheckout, KnownProjectId, KnownProjectLabel, KnownProjectOrder, KnownProjectPath,

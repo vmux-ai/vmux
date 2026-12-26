@@ -25,7 +25,6 @@ use crate::settings::{GlobalStartupUrl, SpaceConfig, SpaceConfigRead, SpaceSetti
 use super::SpaceToolPlugin;
 use super::agent::SpaceAgentPlugin;
 use super::composer::SpaceComposerPlugin;
-use super::identity::SpaceIdentity;
 use super::key::SpaceKeyPlugin;
 use super::project::SpaceProjectPlugin;
 use super::snapshot_updater::SnapshotPlugin;
@@ -49,6 +48,7 @@ use sync::SpaceSyncPlugin;
 mod lifecycle;
 mod navigation;
 mod palette;
+mod spawn;
 mod surface;
 mod sync;
 #[cfg(test)]
@@ -253,7 +253,7 @@ fn ensure_bootstrap(
     }
     if initial.is_empty() {
         initial.push((
-            SpaceIdentity::bootstrap_id(),
+            SpaceId(crate::model::BOOTSTRAP_SPACE_ID.into()),
             "Personal".to_owned(),
             0,
             true,

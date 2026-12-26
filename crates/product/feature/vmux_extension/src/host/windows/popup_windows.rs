@@ -6,7 +6,7 @@ use super::super::model::{
     ExtensionModel, ExtensionModelEvent as ModelEvent, ExtensionWindowId, ExtensionWindowSnapshot,
     VirtualWindowModelEvent,
 };
-use super::resolve::WindowLookup;
+use super::WINDOW_ID_NONE;
 use super::{
     ExtensionWindowSequence, FIRST_VIRTUAL_WINDOW_ID, LastFocusedExtensionWindow,
     VirtualExtensionWindow, VirtualPopupUrl, VirtualWindowHost, VirtualWindowOwner,
@@ -114,7 +114,11 @@ impl PopupWindows<'_, '_> {
             ModelEvent::WindowRemoved { window_id: id },
         );
         if focused {
-            let fallback = WindowLookup::focus_fallback(host_id, model);
+            let fallback = host_id
+                .filter(|id| model.windows.iter().any(|w| w.id == *id))
+                .or_else(|| model.windows.iter().find(|w| w.focused).map(|w| w.id))
+                .or_else(|| model.windows.first().map(|w| w.id))
+                .unwrap_or(WINDOW_ID_NONE);
             self.last_focused.0 = (fallback >= 0).then_some(fallback);
             self.emit(
                 owner.as_deref(),

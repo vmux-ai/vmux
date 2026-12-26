@@ -3,22 +3,20 @@ use std::collections::HashSet;
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
 use bevy_ecs::system::SystemParam;
-use vmux_ecs::layout::space::{
-    EffectiveStartupDir, FocusedSpace, Space, SpaceBundle, SpaceId, SpaceOfflineMode,
-};
+use vmux_ecs::layout::space::{FocusedSpace, Space, SpaceBundle, SpaceId, SpaceOfflineMode};
 use vmux_ecs::layout::stack::{FocusedStack, Stack};
 use vmux_ecs::layout::tab::Tab;
 use vmux_ecs::layout::{TabLayoutSpawnContent, TabLayoutSpawnRequest};
 use vmux_ecs::page::{PageManifest, StartupPage};
 use vmux_ecs::{
-    ActivateRequest, Active, DomainSet, EffectiveStartupUrl, LastActivatedAt, Order, PageMetadata,
-    PageOpenRequest, PageOpenTarget, PipelinePlugin, RenameRequest, UiEvent,
+    ActivateRequest, Active, DomainSet, LastActivatedAt, Order, PageMetadata, PageOpenRequest,
+    PageOpenTarget, PipelinePlugin, RenameRequest, UiEvent,
 };
 use vmux_feature::settings::SettingsSaveRequest;
 
 use crate::settings::{SpaceConfig, SpaceConfigRead};
 
-use super::super::identity::SpaceIdentity;
+use super::spawn::SpawnSpace;
 use super::surface::OpenSpaceForm;
 use super::{OpenRequest, SpaceListRow, SpacePlugin, SpaceWindow, ToggleOfflineRequest};
 use crate::event::{
@@ -413,56 +411,25 @@ fn attach(
 
 fn create(
     trigger: On<UiEvent<SpaceCreateRequest>>,
-    identity: SpaceIdentity,
-    graph: SpaceGraph,
     space_window: SpaceWindow,
-    mut layout_requests: MessageWriter<TabLayoutSpawnRequest>,
-    settings: SpaceConfigRead,
     mut commands: Commands,
 ) {
     let Some((window, main)) = space_window.for_webview(trigger.event().page) else {
         return;
     };
-    let requested_name = trigger.event().payload.name.trim();
-    let name = if requested_name.is_empty() {
-        identity.suggested(&[])
-    } else {
-        requested_name.to_string()
-    };
-    let id = identity.unique(&name).0;
-    graph.deactivate_in_main(main, None, &mut commands);
-    let space = commands
-        .spawn((
-            SpaceId(id.clone()),
-            Name::new(id.clone()),
-            Order::END,
-            Active,
-            LastActivatedAt::now(),
-            SpaceBundle::default(),
-            ChildOf(main),
-        ))
-        .id();
-    let startup_dir = settings.startup_dir(&id);
-    layout_requests.write(TabLayoutSpawnRequest {
-        space,
-        primary_window: window,
-        name: None,
-        startup_dir,
-        content: TabLayoutSpawnContent::url(SpacePlugin::manifest().url, None),
-        clear_pending_stack: true,
-        focus: true,
-        retire_tab: None,
+    commands.queue(SpawnSpace {
+        window,
+        main,
+        requested_name: trigger.event().payload.name.trim().to_string(),
+        default_startup: None,
+        requested_url: None,
     });
 }
 
 fn handle_open_in_new(
     mut reader: MessageReader<OpenRequest>,
-    identity: SpaceIdentity,
-    graph: SpaceGraph,
     space_window: SpaceWindow,
-    settings: SpaceConfigRead,
     startup_pages: Query<&PageManifest, With<StartupPage>>,
-    mut layout_requests: MessageWriter<TabLayoutSpawnRequest>,
     mut commands: Commands,
 ) {
     let default_startup = startup_pages.single().ok().map_or("", |page| page.url);
@@ -470,45 +437,12 @@ fn handle_open_in_new(
         let Some((window, main)) = space_window.focused() else {
             continue;
         };
-
-        let name = identity.suggested(&[]);
-        let id = identity.unique(&name).0;
-        graph.deactivate_in_main(main, None, &mut commands);
-        let space = commands
-            .spawn((
-                SpaceId(id.clone()),
-                Name::new(id.clone()),
-                Order::END,
-                Active,
-                LastActivatedAt::now(),
-                SpaceBundle::default(),
-                ChildOf(main),
-            ))
-            .id();
-        let startup_dir = settings.startup_dir(&id);
-        let startup_url = settings.startup_url(&id, default_startup);
-        commands.entity(space).insert((
-            EffectiveStartupDir(startup_dir.clone()),
-            EffectiveStartupUrl(startup_url.clone()),
-        ));
-        let content = request
-            .url
-            .as_deref()
-            .filter(|url| !url.is_empty())
-            .map(|url| TabLayoutSpawnContent::url(url, None))
-            .or_else(|| {
-                (!startup_url.is_empty()).then(|| TabLayoutSpawnContent::url(&startup_url, None))
-            })
-            .unwrap_or_else(TabLayoutSpawnContent::startup_url_or_prompt);
-        layout_requests.write(TabLayoutSpawnRequest {
-            space,
-            primary_window: window,
-            name: None,
-            startup_dir,
-            content,
-            clear_pending_stack: true,
-            focus: true,
-            retire_tab: None,
+        commands.queue(SpawnSpace {
+            window,
+            main,
+            requested_name: String::new(),
+            default_startup: Some(default_startup),
+            requested_url: request.url.clone(),
         });
     }
 }

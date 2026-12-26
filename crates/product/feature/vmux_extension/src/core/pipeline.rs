@@ -10,10 +10,10 @@ use vmux_ecs::{
 use crate::snapshot::Index;
 
 use super::model::{
-    Association, CatalogStore, ExtensionSchedule, ExtensionSet, HostPermissions, Icon, Id,
-    InstallOwner, InstallRequest, Installed, Installing, Loaded, OptionalHostPermissions,
-    OptionalPermissions, Permissions, Popup, ProfileId, PublicKey, Scope, SourceHash, Ticket,
-    Version, WriteError, WriteTaskRequest,
+    CatalogStore, ExtensionSchedule, ExtensionSet, HostPermissions, Icon, Id, InstallOwner,
+    InstallRequest, Installed, Installing, Loaded, OptionalHostPermissions, OptionalPermissions,
+    Permissions, Popup, ProfileId, PublicKey, Scope, SourceHash, Ticket, Version, WriteError,
+    WriteTaskRequest,
 };
 use super::{
     Catalog, Clock, Grant, Install, Pending, Pin, Queued, RepairRequired, RepairSuspended, Save,
@@ -269,17 +269,6 @@ fn accept(
     for (_, entity) in ordered {
         commands.trigger(Accepting { entity });
     }
-}
-
-#[derive(SystemParam)]
-pub(super) struct Provisional<'w, 's> {
-    pub(super) packages: Query<'w, 's, (&'static Id, &'static ChildOf)>,
-    pub(super) associations: Query<
-        'w,
-        's,
-        (Entity, &'static ProfileId, &'static ChildOf),
-        (With<Association>, Without<Installed>),
-    >,
 }
 
 #[derive(SystemParam)]

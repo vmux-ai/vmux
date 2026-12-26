@@ -15,7 +15,7 @@ use vmux_project::{
     SaveProjectRequest, StoreSet,
 };
 
-use crate::settings::{SpaceConfigWrite, SpaceProject};
+use crate::settings::{SpaceConfig, SpaceProject};
 use vmux_ui::i18n::translate;
 use vmux_window::dialog::{
     FolderPickRequest, FolderPickResult, NativeDialogPlugin, NativeDialogSet,
@@ -107,11 +107,12 @@ fn associate(
     projects: Projects,
     registrations: Registrations,
     mut changed: MessageReader<ProjectChanged>,
-    mut settings: SpaceConfigWrite,
+    mut config: Option<ResMut<SpaceConfig>>,
+    mut saves: MessageWriter<SettingsSaveRequest>,
 ) {
     let updated = changed.read().count() > 0;
-    let is_changed = settings.config.as_ref().is_some_and(|s| s.is_changed());
-    let Some(config) = settings.config.as_deref() else {
+    let is_changed = config.as_ref().is_some_and(|s| s.is_changed());
+    let Some(config) = config.as_mut() else {
         return;
     };
     if !updated && !is_changed {
@@ -135,15 +136,26 @@ fn associate(
             .or_insert_with(|| project.clone());
     }
     let mut associated = false;
+    let inner = config.bypass_change_detection();
     for project in candidates.into_values() {
         let directory = Path::new(&project.path);
         let Some(id) = registrations.url_for_directory(&root, directory) else {
             continue;
         };
-        associated |= settings.associate_project(&project.path, &id);
+        for entry in inner
+            .projects
+            .iter_mut()
+            .chain(inner.spaces.values_mut().flat_map(|s| &mut s.projects))
+        {
+            if entry.path == project.path && entry.id != id {
+                entry.id = id.clone();
+                associated = true;
+            }
+        }
     }
     if associated {
-        settings.saves.write(SettingsSaveRequest);
+        config.set_changed();
+        saves.write(SettingsSaveRequest);
     }
 }
 
@@ -207,7 +219,8 @@ fn finish_picks(
     )>,
     projects: Projects,
     registrations: Registrations,
-    mut settings: SpaceConfigWrite,
+    mut config: Option<ResMut<SpaceConfig>>,
+    mut saves: MessageWriter<SettingsSaveRequest>,
     mut commands: Commands,
 ) {
     for (entity, picker, result, state) in &pending {
@@ -231,8 +244,7 @@ fn finish_picks(
                     id
                 } else {
                     let id = format!("{}{}", ProjectRoute::ROOT, uuid::Uuid::new_v4());
-                    let name = settings
-                        .config
+                    let name = config
                         .as_deref()
                         .and_then(|config| {
                             SpaceProject::find_in(
@@ -265,8 +277,24 @@ fn finish_picks(
                     ));
                     id
                 };
-                if settings.associate_project(&path.to_string_lossy(), &id) {
-                    settings.saves.write(SettingsSaveRequest);
+                if let Some(config) = config.as_mut() {
+                    let path_str = path.to_string_lossy();
+                    let inner = config.bypass_change_detection();
+                    let mut changed = false;
+                    for entry in inner
+                        .projects
+                        .iter_mut()
+                        .chain(inner.spaces.values_mut().flat_map(|s| &mut s.projects))
+                    {
+                        if entry.path == path_str.as_ref() && entry.id != id {
+                            entry.id = id.clone();
+                            changed = true;
+                        }
+                    }
+                    if changed {
+                        config.set_changed();
+                        saves.write(SettingsSaveRequest);
+                    }
                 }
             }
             commands.trigger(vmux_ecs::UiEvent {

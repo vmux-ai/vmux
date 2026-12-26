@@ -1,6 +1,5 @@
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
-use bevy_ecs::system::SystemParam;
 use vmux_api::protocol::{AgentCommandResult, ProcessId};
 use vmux_api::target::TargetSpec;
 use vmux_ecs::agent::{
@@ -82,54 +81,6 @@ impl Plugin for SpaceAgentPlugin {
     }
 }
 
-#[derive(SystemParam)]
-struct SpaceTargetResolution<'w, 's> {
-    spaces: Query<'w, 's, (&'static SpaceId, Option<&'static Name>), With<Space>>,
-    responses: MessageWriter<'w, AgentCommandResponse>,
-}
-
-impl SpaceTargetResolution<'_, '_> {
-    fn resolve(&self, space_id: Option<&str>, target: Option<&str>) -> Result<String, String> {
-        let target = target.map(str::trim).filter(|value| !value.is_empty());
-        let space_id = space_id.map(str::trim).filter(|value| !value.is_empty());
-        if let Some(raw_target) = target {
-            let spec = TargetSpec::parse(raw_target).map_err(|error| error.to_string())?;
-            let key = spec
-                .session
-                .as_deref()
-                .ok_or_else(|| "target must specify a space name or ID".to_string())?;
-            return self
-                .find_by_key(key)
-                .ok_or_else(|| format!("target space not found: {key}"));
-        }
-        let Some(id) = space_id else {
-            return Err("space_id or target is required".to_string());
-        };
-        if self.spaces.is_empty() {
-            return Ok(id.to_string());
-        }
-        self.find_by_key(id)
-            .ok_or_else(|| format!("target space not found: {id}"))
-    }
-
-    fn find_by_key(&self, key: &str) -> Option<String> {
-        let all: Vec<(&str, Option<&str>)> = self
-            .spaces
-            .iter()
-            .map(|(id, name)| (id.0.as_str(), name.map(Name::as_str)))
-            .collect();
-        all.iter()
-            .find(|(id, _)| *id == key)
-            .or_else(|| all.iter().find(|(id, _)| id.eq_ignore_ascii_case(key)))
-            .or_else(|| all.iter().find(|(_, name)| *name == Some(key)))
-            .or_else(|| {
-                all.iter()
-                    .find(|(_, name)| name.is_some_and(|n| n.eq_ignore_ascii_case(key)))
-            })
-            .map(|(id, _)| (*id).to_string())
-    }
-}
-
 fn create(
     mut requests: MessageReader<AgentRequestMessage<AgentSpaceCreate>>,
     mut create: MessageWriter<crate::SpaceCreateRequest>,
@@ -145,14 +96,65 @@ fn create(
 
 fn rename(
     mut requests: MessageReader<AgentRequestMessage<AgentSpaceRename>>,
-    mut resolution: SpaceTargetResolution,
+    spaces: Query<(&SpaceId, Option<&Name>), With<Space>>,
     mut rename: MessageWriter<crate::SpaceRenameRequest>,
+    mut responses: MessageWriter<AgentCommandResponse>,
 ) {
+    let all: Vec<(&str, Option<&str>)> = spaces
+        .iter()
+        .map(|(id, name)| (id.0.as_str(), name.map(Name::as_str)))
+        .collect();
     for request in requests.read() {
-        let result = match resolution.resolve(
-            request.payload.space_id.as_deref(),
-            request.payload.target.as_deref(),
-        ) {
+        let target = request
+            .payload
+            .target
+            .as_deref()
+            .map(str::trim)
+            .filter(|v| !v.is_empty());
+        let space_id = request
+            .payload
+            .space_id
+            .as_deref()
+            .map(str::trim)
+            .filter(|v| !v.is_empty());
+        let resolved = if let Some(raw) = target {
+            TargetSpec::parse(raw)
+                .map_err(|error| error.to_string())
+                .and_then(|spec| {
+                    let key = spec
+                        .session
+                        .as_deref()
+                        .ok_or_else(|| "target must specify a space name or ID".to_string())?;
+                    all.iter()
+                        .find(|(id, _)| *id == key)
+                        .or_else(|| all.iter().find(|(id, _)| id.eq_ignore_ascii_case(key)))
+                        .or_else(|| all.iter().find(|(_, name)| *name == Some(key)))
+                        .or_else(|| {
+                            all.iter()
+                                .find(|(_, name)| name.is_some_and(|n| n.eq_ignore_ascii_case(key)))
+                        })
+                        .map(|(id, _)| (*id).to_string())
+                        .ok_or_else(|| format!("target space not found: {key}"))
+                })
+        } else if let Some(id) = space_id {
+            if all.is_empty() {
+                Ok(id.to_string())
+            } else {
+                all.iter()
+                    .find(|(sid, _)| *sid == id)
+                    .or_else(|| all.iter().find(|(sid, _)| sid.eq_ignore_ascii_case(id)))
+                    .or_else(|| all.iter().find(|(_, name)| *name == Some(id)))
+                    .or_else(|| {
+                        all.iter()
+                            .find(|(_, name)| name.is_some_and(|n| n.eq_ignore_ascii_case(id)))
+                    })
+                    .map(|(sid, _)| (*sid).to_string())
+                    .ok_or_else(|| format!("target space not found: {id}"))
+            }
+        } else {
+            Err("space_id or target is required".to_string())
+        };
+        let result = match resolved {
             Ok(space_id) => {
                 rename.write(crate::SpaceRenameRequest {
                     space_id,
@@ -162,27 +164,78 @@ fn rename(
             }
             Err(error) => AgentCommandResult::Error(error),
         };
-        resolution.responses.write(request.reply.response(result));
+        responses.write(request.reply.response(result));
     }
 }
 
 fn delete(
     mut requests: MessageReader<AgentRequestMessage<AgentSpaceDelete>>,
-    mut resolution: SpaceTargetResolution,
+    spaces: Query<(&SpaceId, Option<&Name>), With<Space>>,
     mut delete: MessageWriter<crate::SpaceDeleteRequest>,
+    mut responses: MessageWriter<AgentCommandResponse>,
 ) {
+    let all: Vec<(&str, Option<&str>)> = spaces
+        .iter()
+        .map(|(id, name)| (id.0.as_str(), name.map(Name::as_str)))
+        .collect();
     for request in requests.read() {
-        let result = match resolution.resolve(
-            request.payload.space_id.as_deref(),
-            request.payload.target.as_deref(),
-        ) {
+        let target = request
+            .payload
+            .target
+            .as_deref()
+            .map(str::trim)
+            .filter(|v| !v.is_empty());
+        let space_id = request
+            .payload
+            .space_id
+            .as_deref()
+            .map(str::trim)
+            .filter(|v| !v.is_empty());
+        let resolved = if let Some(raw) = target {
+            TargetSpec::parse(raw)
+                .map_err(|error| error.to_string())
+                .and_then(|spec| {
+                    let key = spec
+                        .session
+                        .as_deref()
+                        .ok_or_else(|| "target must specify a space name or ID".to_string())?;
+                    all.iter()
+                        .find(|(id, _)| *id == key)
+                        .or_else(|| all.iter().find(|(id, _)| id.eq_ignore_ascii_case(key)))
+                        .or_else(|| all.iter().find(|(_, name)| *name == Some(key)))
+                        .or_else(|| {
+                            all.iter()
+                                .find(|(_, name)| name.is_some_and(|n| n.eq_ignore_ascii_case(key)))
+                        })
+                        .map(|(id, _)| (*id).to_string())
+                        .ok_or_else(|| format!("target space not found: {key}"))
+                })
+        } else if let Some(id) = space_id {
+            if all.is_empty() {
+                Ok(id.to_string())
+            } else {
+                all.iter()
+                    .find(|(sid, _)| *sid == id)
+                    .or_else(|| all.iter().find(|(sid, _)| sid.eq_ignore_ascii_case(id)))
+                    .or_else(|| all.iter().find(|(_, name)| *name == Some(id)))
+                    .or_else(|| {
+                        all.iter()
+                            .find(|(_, name)| name.is_some_and(|n| n.eq_ignore_ascii_case(id)))
+                    })
+                    .map(|(sid, _)| (*sid).to_string())
+                    .ok_or_else(|| format!("target space not found: {id}"))
+            }
+        } else {
+            Err("space_id or target is required".to_string())
+        };
+        let result = match resolved {
             Ok(space_id) => {
                 delete.write(crate::SpaceDeleteRequest { space_id });
                 AgentCommandResult::Ok
             }
             Err(error) => AgentCommandResult::Error(error),
         };
-        resolution.responses.write(request.reply.response(result));
+        responses.write(request.reply.response(result));
     }
 }
 
