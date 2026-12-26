@@ -40,6 +40,7 @@ pub use projections::{
     ChatSynced, ChatTranscriptProjection, SessionView, SessionViews, TranscriptPage,
     TranscriptTail,
 };
+pub(crate) use start::PendingStart;
 #[cfg(host)]
 use start::StartPlugin;
 pub use start::StartRequest;

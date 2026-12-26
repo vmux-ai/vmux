@@ -169,48 +169,27 @@ fn component_naming_rejects_forbidden_suffixes_and_allows_legitimate_types() {
 
 #[test]
 fn vmux_ui_domain_guard_rejects_product_prefixed_components_and_ignores_generic_and_test_ones() {
-    let source = r#"
-        #[component]
-        pub fn AgentBar() -> Element {
-            todo!()
-        }
-
-        #[dioxus::prelude::component]
-        fn AcpBadge() -> Element {
-            todo!()
-        }
-
-        #[cfg_attr(not(test), component)]
-        pub fn BranchSelector() -> Element {
-            todo!()
-        }
-
-        #[component]
-        fn BrowserFrame() -> Element {
-            todo!()
-        }
-
-        #[component]
-        pub fn Button() -> Element {
-            todo!()
-        }
-
-        fn AgentHelper() {}
-
-        #[cfg(test)]
-        #[component]
-        fn AgentTestFixture() -> Element {
-            todo!()
-        }
-
-        #[cfg(test)]
-        mod tests {
-            #[component]
-            fn BrowserMenu() -> Element {
-                todo!()
-            }
-        }
-    "#;
+    let source = concat!(
+        "#[component]\n",
+        "pub fn AgentBar() -> Element { todo!() }\n",
+        "#[dioxus::prelude::component]\n",
+        "fn AcpBadge() -> Element { todo!() }\n",
+        "#[cfg_attr(not(test), component)]\n",
+        "pub fn BranchSelector() -> Element { todo!() }\n",
+        "#[component]\n",
+        "fn BrowserFrame() -> Element { todo!() }\n",
+        "#[component]\n",
+        "pub fn Button() -> Element { todo!() }\n",
+        "fn AgentHelper() {}\n",
+        "#[cfg(test)]\n",
+        "#[component]\n",
+        "fn AgentTestFixture() -> Element { todo!() }\n",
+        "#[cfg(test)]\n",
+        "mod tests {\n",
+        "    #[component]\n",
+        "    fn BrowserMenu() -> Element { todo!() }\n",
+        "}\n",
+    );
     let file = syn::parse_file(source).expect("parse vmux_ui fixture");
     let found = collect_file_vmux_ui_domain_components("crates/sdk/vmux_ui/src/bar.rs", &file);
     assert_eq!(

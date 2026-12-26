@@ -35,7 +35,6 @@ crates/product/feature/vmux_service/src/host/cli.rs::ServiceStatusRequest|compon
 crates/product/feature/vmux_service/src/host/cli.rs::ServiceStopRequest|component_request
 crates/product/feature/vmux_service/src/host/cli.rs::ServiceUninstallRequest|component_request
 crates/product/feature/vmux_session/src/host/session/projections.rs::ChatHistoryResult|component_result
-crates/product/feature/vmux_session/src/host/session/start.rs::StartRequest|component_request
 crates/product/feature/vmux_space/src/host/agent_workspace.rs::WorkspaceResult|component_result
 crates/product/feature/vmux_start/src/branches/bridge.rs::BranchRequest|component_request
 crates/product/feature/vmux_start/src/branches/bridge.rs::CurrentRequest|component_request

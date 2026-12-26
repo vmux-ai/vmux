@@ -27,7 +27,7 @@ Write the spec directly in the Linear issue using the template below.
 * **Plain titles & naming**: Use the exact short headings in the template below—no hype adjectives or redundant parentheticals. Prefer plain, self-explanatory domain nouns for new crates, plugins, types, and modules over third-party nicknames or clever jargon (e.g., `MultiPathSocket`, `PathProbe`, `PeerDirectory`, `NetworkWatcher` instead of `MagicSock`, `Disco`, `NetMap`, `NetMon`).
 * **Plain language in Section 0**: Write `Capability`, `Before`, `After`, and `Entry Point` for ordinary users—zero protocol, OS, or crate jargon. Put technical terms in Sections 1–7, and add `### Glossary` whenever new domain or protocol terms appear.
 * **Concrete names**: Name real/proposed crates, modules, plugins, entities, components, messages, `UiState`, and `UiEvent` types.
-* **Automated spec gate**: Validate the draft spec with `vmux check spec <file> [--json]` (verifies all 9 sections + `Acceptance Criteria`, strict 2-word `vmux_<noun>` crate naming, Mermaid `flowchart` DAG acyclicity, and plain-language Section 0 with zero Rust/Bevy jargon).
+* **Automated spec gate**: Validate the draft spec with `vmux check spec <file> [--json]` (verifies all 9 sections + `Acceptance Criteria`, strict 2-word `vmux_<noun>` crate naming, Mermaid `flowchart` DAG acyclicity, plain-language Section 0 with zero Rust/Bevy jargon, and Section 3 Resource discipline with zero `*Registry`/`*Manager`/`*Pool`/`*Store`/`*Config` `Resource`s).
 * **Alignment pause**: Present `## 0. User Impact` and any `Open` items in `## 8. Decisions & Non-Goals` to the user before coding (unless autonomous execution was already approved).
 
 ### Spec Template
@@ -60,8 +60,8 @@ flowchart LR
 
 ```mermaid
 flowchart TD
-  Root["RootPlugin"] --> Child["ChildPlugin"]
-  Child --> Plat["PlatformPlugin (#[cfg(target_os = ...)])"]
+  Root["NetPlugin — owns sockets and routes"] --> Child["ProbePlugin — checks path health"]
+  Child --> Plat["MacNetPlugin — OS link watcher (#[cfg(target_os = ...)])"]
 ```
 
 ```mermaid
@@ -69,12 +69,16 @@ flowchart LR
   Ingest["FooSet::Ingest"] --> Reconcile["FooSet::Reconcile"] --> Apply["FooSet::Apply"] --> Project["PostUpdate::Project"]
 ```
 
+* Use plain, everyday 1–2 word plugin names (`NetPlugin`, `PreviewPlugin`, `SharePlugin`); avoid academic/jargon compounds and micro-plugin sprawl (group cohesive systems under one owner plugin; only split platform or independent lifecycle boundaries), and include a 1-line plain role label on every Mermaid plugin node.
+
 ## 3. ECS Schema
 
 | Entity / Resource | Components / Fields | Ownership / Storage |
 | :--- | :--- | :--- |
 | Entity archetype | Reuse `Name`, `Active`, `Order` + feature components (`SparseSet` if high-churn) | Owning plugin / `#[relationship]` / `on_remove` cleanup |
-| Global `Resource` | Strictly global facts or derived indexes | Owning plugin |
+| Global `Resource` | Strictly process-singleton OS/runtime handle or derived lookup cache | Owning plugin |
+
+* Enforce Entity/Component-first modeling for anything that can have >1 instance or an independent lifecycle (databases, stores, configs, middleware, routes, schemes, syntax packs, sessions, registries, queues, pools, handles). Never declare `*Registry`, `*Manager`, `*Pool`, `*Store`, or `*Config` `Resource`s unless truly a process-singleton OS/runtime handle (checked by `vmux check spec`).
 
 ## 4. Contracts
 
