@@ -8,8 +8,8 @@ use bevy_ecs::prelude::{Commands, Component, On, Query};
 use tokio::sync::{mpsc, oneshot};
 use vmux_api::protocol::{AcpSessionConfig, AgentRunStatus, ServiceMessage, SharedEvent};
 use vmux_api::session::RemoteApproval;
+use vmux_contract::session::SessionId;
 use vmux_ecs::channel::ChannelReceived;
-use vmux_ecs::session::SessionId;
 
 use super::projection::ApprovalDetailsRequest;
 use super::{AcpStartupFailed, AcpStartupReady};

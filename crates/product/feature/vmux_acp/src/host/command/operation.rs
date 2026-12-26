@@ -4,21 +4,21 @@ use vmux_api::protocol::{
     AgentCommandResult, AgentFileSearch, AgentFileTouched, AgentListAgents, AgentNewChat,
     AgentPayload, AgentTurnEnded,
 };
-use vmux_ecs::agent::{AgentCommandResponse, AgentReply, AgentRequestReady};
-use vmux_ecs::session::surface::StartRequest;
-use vmux_ecs::session::{Created, SessionId};
+use vmux_contract::agent::{AgentCommandResponse, AgentReply, AgentRequestReady};
+use vmux_contract::session::surface::StartRequest;
+use vmux_contract::session::{Created, SessionId};
 use vmux_ecs::{OperationBundle, PageOpenTarget};
 
 use super::CommandSet;
 use crate::host::acp::installed::InstalledAgent;
 use crate::host::acp::registry::RegistryAgent;
-use vmux_ecs::session::Route as SessionRoute;
+use vmux_contract::session::Route as SessionRoute;
 
 pub(super) struct OperationPlugin;
 
 impl Plugin for OperationPlugin {
     fn build(&self, app: &mut App) {
-        app.add_message::<vmux_ecs::session::mutation::Rejected>()
+        app.add_message::<vmux_contract::session::mutation::Rejected>()
             .add_observer(open_created_session)
             .add_systems(
                 Update,
@@ -32,7 +32,7 @@ impl Plugin for OperationPlugin {
                 )
                     .in_set(CommandSet::Commands)
                     .after(crate::host::acp::installed::InstalledSet)
-                    .after(vmux_ecs::agent::AgentRequestDispatchSet),
+                    .after(vmux_contract::agent::AgentRequestDispatchSet),
             );
     }
 }
@@ -59,7 +59,7 @@ fn open_created_session(
 }
 
 fn reject_created_session(
-    mut rejected: PopulatedMessageReader<vmux_ecs::session::mutation::Rejected>,
+    mut rejected: PopulatedMessageReader<vmux_contract::session::mutation::Rejected>,
     pending: Query<(Entity, &SessionId, &PendingSessionCreation)>,
     mut responses: MessageWriter<AgentCommandResponse>,
     mut commands: Commands,
@@ -142,7 +142,7 @@ fn create_session(
         .0
         .and_then(|url| {
             SessionRoute::requested_agent_id(&url)
-                .map(|agent| (url, vmux_ecs::session::AgentId(agent)))
+                .map(|agent| (url, vmux_contract::session::AgentId(agent)))
         }) {
             Some((_, agent)) => {
                 let create = StartRequest::from_prompt(

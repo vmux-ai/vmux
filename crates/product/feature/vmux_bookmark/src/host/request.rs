@@ -3,11 +3,11 @@ use vmux_api::bookmark::{
     BookmarkMenuEntryRequest, BookmarkMenuFolderRequest, BookmarkMenuPinRequest,
     BookmarkMenuRootRequest,
 };
-use vmux_ecs::PageMetadata;
-pub use vmux_ecs::bookmark::{
+pub use vmux_contract::bookmark::{
     BookmarkContextMenuActive, BookmarkTextInputActive, BookmarkToggleActiveRequest, PinUrlRequest,
     ToggleForUrlRequest,
 };
+use vmux_ecs::PageMetadata;
 
 #[vmux_feature::command::command("bookmark_new_folder")]
 #[vmux_api::agent(Eq, Message)]

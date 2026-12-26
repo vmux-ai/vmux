@@ -13,8 +13,8 @@ pub use policy::{
     SpaceSettingKey, SpaceSettings, SpaceSettingsPolicyPlugin, SpaceSettingsPolicySet,
     SpaceStartupUrl,
 };
+pub use vmux_contract::space::{DirSource, SpaceKey, SpaceOverrides, SpaceProject, StartupDir};
 pub use vmux_ecs::GlobalStartupUrl;
-pub use vmux_ecs::space::{DirSource, SpaceKey, SpaceOverrides, SpaceProject, StartupDir};
 
 mod access;
 mod policy;

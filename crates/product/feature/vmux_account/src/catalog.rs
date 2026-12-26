@@ -4,9 +4,10 @@ use bevy_app::App;
 use bevy_ecs::prelude::*;
 use bevy_ecs::system::SystemParam;
 use uuid::Uuid;
-pub use vmux_ecs::account::{Error, Location, RetryRequest, Root, Selection};
+use vmux_contract::ProfileId;
+pub use vmux_contract::account::{Error, Location, RetryRequest, Root, Selection};
 use vmux_ecs::record::{Record, Scope};
-use vmux_ecs::{Order, ProfileId, Revision, Uuid as Id};
+use vmux_ecs::{Order, Revision, Uuid as Id};
 use vmux_profile::Profile as Directory;
 
 mod adoption;

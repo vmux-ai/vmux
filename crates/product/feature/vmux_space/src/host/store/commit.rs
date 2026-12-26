@@ -1,11 +1,11 @@
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
 use bevy_ecs::schedule::ApplyDeferred;
-use vmux_ecs::profile::{ActiveProfile, ActiveProfileQuery};
-use vmux_ecs::store::{
-    AutoSave, Phase, State, StorePath, WorkspaceCommitCompleted, WorkspaceCommitRequest,
-    WorkspaceRestore, WorkspaceStore,
+use vmux_contract::store::{
+    WorkspaceCommitCompleted, WorkspaceCommitRequest, WorkspaceRestore, WorkspaceStore,
 };
+use vmux_ecs::profile::{ActiveProfile, ActiveProfileQuery};
+use vmux_ecs::store::{AutoSave, Phase, State, StorePath};
 use vmux_ecs::{
     EntityTarget, OperationBundle, OperationCompleted, OperationRetained, OperationState, Uuid,
 };

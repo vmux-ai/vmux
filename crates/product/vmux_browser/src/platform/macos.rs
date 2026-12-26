@@ -181,7 +181,7 @@ impl Plugin for MacosBrowserPlugin {
                 .after(PageOpenSet::HandleKnownPages),
         )
         .add_message::<vmux_layout::presentation::NativeSurfaceReused>()
-        .add_message::<vmux_ecs::overlay::PopupDismissRequest>()
+        .add_message::<vmux_contract::overlay::PopupDismissRequest>()
         .add_message::<vmux_layout::presentation::NativeSelectionCommitted>()
         .add_plugins((
             WryWebViewPlugin,

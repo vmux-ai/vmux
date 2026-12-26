@@ -1,7 +1,7 @@
 use bevy_app::{App, Plugin, PostUpdate, Startup};
 use bevy_ecs::prelude::*;
+pub use vmux_contract::session::surface::ProvidersChanged;
 use vmux_ecs::profile::ActiveProfileQuery;
-pub use vmux_ecs::session::surface::ProvidersChanged;
 
 use super::OnboardingPhase;
 use crate::onboarding::{AgentOption, SetupReply};

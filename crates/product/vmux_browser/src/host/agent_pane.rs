@@ -1,7 +1,7 @@
 use bevy::ecs::relationship::Relationship;
 use bevy::prelude::*;
 use vmux_api::protocol::NodeKind;
-use vmux_ecs::agent::CommandOrigin;
+use vmux_contract::agent::CommandOrigin;
 use vmux_layout::pane::Pane;
 
 #[derive(bevy::ecs::system::SystemParam)]

@@ -47,7 +47,7 @@ fn session_command_app() -> (App, TestTempDir) {
         bevy_time::TimePlugin,
         TestCorePlugins,
         vmux_job::JobsPlugin,
-        vmux_ecs::agent::AgentRequestDispatchPlugin,
+        vmux_contract::agent::AgentRequestDispatchPlugin,
         vmux_feature::RegistryPlugin,
         CommandRuntimePlugin,
         SessionPlugin,

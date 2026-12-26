@@ -2,7 +2,7 @@ pub use crate::{Hierarchy as PaneHierarchy, Pane, PaneBundle, PaneSplit, PaneSpl
 use bevy::prelude::Changed;
 use bevy::prelude::*;
 use moonshine_save::prelude::*;
-use vmux_ecs::store::WorkspaceStoredPlugin;
+use vmux_contract::store::WorkspaceStoredPlugin;
 use vmux_flex::prelude::*;
 
 #[derive(Component, Clone, Copy, Debug, PartialEq, Eq)]

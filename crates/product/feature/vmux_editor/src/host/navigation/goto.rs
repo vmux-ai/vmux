@@ -180,7 +180,7 @@ fn knowledge_link_open(
         .join("knowledge");
     let requested = PathBuf::from(&request.path);
     if request.create {
-        commands.trigger(vmux_ecs::knowledge::CreateKnowledgeNoteRequest {
+        commands.trigger(vmux_contract::knowledge::CreateKnowledgeNoteRequest {
             entity,
             path: requested,
             title: request.title.clone(),
@@ -217,7 +217,7 @@ fn knowledge_link_open(
 }
 
 fn knowledge_note_created(
-    trigger: On<vmux_ecs::knowledge::KnowledgeNoteCreated>,
+    trigger: On<vmux_contract::knowledge::KnowledgeNoteCreated>,
     mut goto: MessageWriter<crate::lsp::manager::LspGoto>,
     mut visits: MessageWriter<RecordVisitRequest>,
     views: Query<(), With<FileView>>,

@@ -40,7 +40,7 @@ impl Plugin for AgentProviderPlugin {
             tool::AcpToolPlugin,
         ))
         .add_message::<ServiceRequest>()
-        .add_message::<vmux_ecs::agent::SwapStackSession>()
+        .add_message::<vmux_contract::agent::SwapStackSession>()
         .add_systems(Startup, spawn_tool_provider);
     }
 }

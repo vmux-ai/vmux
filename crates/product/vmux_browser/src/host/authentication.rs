@@ -34,7 +34,7 @@ impl Plugin for AuthenticationPlugin {
             Update,
             (open, dispose, publish)
                 .chain()
-                .after(vmux_ecs::agent::AgentRequestApplySet),
+                .after(vmux_contract::agent::AgentRequestApplySet),
         )
         .add_systems(Update, install_escape.after(crate::BrowserLoadSet))
         .add_systems(PreUpdate, sync_focus.in_set(IngressSet::Input));
@@ -158,8 +158,8 @@ fn open(world: &mut World, state: &mut SystemState<(MessageReader<Open>, Authent
                     ChildOf(request.owner),
                     HostWindow(request.window),
                     vmux_layout::window::WindowHost(request.window),
-                    vmux_ecs::WindowOverlay,
-                    vmux_ecs::FixedWindowOverlay,
+                    vmux_contract::WindowOverlay,
+                    vmux_contract::FixedWindowOverlay,
                     crate::PopupWebview,
                     crate::InfrastructureWebview,
                     Visibility::Hidden,

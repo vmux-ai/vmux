@@ -2,8 +2,8 @@ use bevy_app::{App, Plugin, Update};
 use bevy_ecs::prelude::*;
 use bevy_ecs::system::SystemParam;
 use vmux_api::command_bar::PromptRequest;
+pub use vmux_contract::session::surface::StartRequest;
 use vmux_ecs::launcher::{HostsLauncher, InlineTransitionRequested};
-pub use vmux_ecs::session::surface::StartRequest;
 use vmux_ecs::{
     EntityTarget, PageOpenRequest, PageOpenTarget, PendingPrompt, PendingPromptAttachments,
 };

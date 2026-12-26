@@ -7,20 +7,20 @@ use bevy_time::prelude::*;
 #[cfg(test)]
 use vmux_api::protocol::AgentRequest;
 use vmux_api::protocol::{AgentPayload, AgentTurnEnded, ProcessId};
+use vmux_contract::agent::AgentRequestReady;
+use vmux_contract::team::{Agent, Profile};
 use vmux_ecs::ComputeFocusSet;
-use vmux_ecs::agent::AgentRequestReady;
 #[cfg(test)]
 use vmux_ecs::layout::stack::ActiveStack;
 #[cfg(test)]
 use vmux_ecs::layout::stack::Stack;
 use vmux_ecs::notify::{AgentAttention, AgentDoneUnseen, BellReceived, OsNotify};
 use vmux_ecs::service::ServiceMessageSet;
-use vmux_ecs::team::{Agent, Profile};
 
 use super::attention_context::AttentionContext;
 #[cfg(test)]
 use crate::host::event::AgentRequestInput;
-use vmux_ecs::session::SessionId;
+use vmux_contract::session::SessionId;
 
 pub(super) struct AttentionPlugin;
 
@@ -35,7 +35,7 @@ impl Plugin for AttentionPlugin {
                     bell,
                     handle_turn_ended
                         .in_set(TurnEndedSet)
-                        .after(vmux_ecs::agent::AgentRequestDispatchSet)
+                        .after(vmux_contract::agent::AgentRequestDispatchSet)
                         .after(ServiceMessageSet),
                 )
                     .chain()
@@ -220,7 +220,7 @@ mod tests {
             let mut app = App::new();
             app.add_plugins((
                 (bevy_app::TaskPoolPlugin::default(), bevy_time::TimePlugin),
-                vmux_ecs::agent::AgentRequestDispatchPlugin,
+                vmux_contract::agent::AgentRequestDispatchPlugin,
                 vmux_ecs::layout::LayoutContractPlugin,
                 AttentionPlugin,
             ))

@@ -151,7 +151,7 @@ fn saved_history_is_available_before_replay_and_replaced_without_duplicates() {
         .world()
         .resource::<bevy_ecs::reflect::AppTypeRegistry>()
         .read();
-    let filter = vmux_ecs::store::WorkspaceStored::filter(&registry)
+    let filter = vmux_contract::store::WorkspaceStored::filter(&registry)
         .allow::<Save>()
         .allow::<ChildOf>()
         .allow::<Children>()

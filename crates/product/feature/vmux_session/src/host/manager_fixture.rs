@@ -22,7 +22,7 @@ impl Default for ManagerFixture {
             bevy_app::TaskPoolPlugin::default(),
             bevy_time::TimePlugin,
             TestCorePlugins,
-            vmux_ecs::agent::AgentRequestDispatchPlugin,
+            vmux_contract::agent::AgentRequestDispatchPlugin,
             vmux_feature::RegistryPlugin,
             crate::SessionHostPlugin,
             super::catalog::CatalogPlugin,

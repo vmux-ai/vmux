@@ -2,7 +2,7 @@ use bevy_app::prelude::*;
 use bevy_ecs::message::MessageWriter;
 use bevy_ecs::prelude::*;
 use bevy_window::{WindowTheme, WindowThemeChanged};
-pub use vmux_ecs::{ColorSchemeChanged, ResolvedColorScheme, ResolvedScheme};
+pub use vmux_contract::{ColorSchemeChanged, ResolvedColorScheme, ResolvedScheme};
 
 pub struct AppearancePlugin;
 

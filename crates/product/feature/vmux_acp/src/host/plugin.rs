@@ -1,8 +1,8 @@
 use bevy_app::prelude::*;
+use vmux_contract::agent::SwapStackSession;
+use vmux_contract::store::WorkspaceStoredPlugin;
 use vmux_ecs::PageOpenRequest;
-use vmux_ecs::agent::SwapStackSession;
 use vmux_ecs::notify::{AgentAttention, BellReceived, OsNotify};
-use vmux_ecs::store::WorkspaceStoredPlugin;
 
 use crate::AcpSessionId;
 use crate::host::event::{AgentRequestInput, AgentToolCallRequest};

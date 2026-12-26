@@ -1,1 +1,1 @@
-pub use vmux_ecs::space::WorkspaceCwd;
+pub use vmux_contract::space::WorkspaceCwd;

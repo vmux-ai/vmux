@@ -2,6 +2,7 @@ use crate::settings::{TerminalSettings, TerminalTheme};
 use bevy::ecs::relationship::Relationship;
 use bevy::prelude::*;
 use vmux_api::protocol::{ClientMessage, ProcessId};
+use vmux_contract::terminal::{TerminalSpawnRequest, TerminalSpawnTarget};
 use vmux_ecs::LastActivatedAt;
 use vmux_ecs::layout::pane::Pane;
 use vmux_ecs::layout::stack::Stack;
@@ -9,7 +10,6 @@ use vmux_ecs::page::PaneRestartRequest;
 use vmux_ecs::service::{
     ServiceConnected, ServiceDetaching, ServiceMessageSet, ServicePersistent, ServiceRequest,
 };
-use vmux_ecs::terminal::{TerminalSpawnRequest, TerminalSpawnTarget};
 use vmux_ecs::{DomainSet, KeyboardOwner, PageMetadata, PipelinePlugin, PresentSet};
 
 use super::TerminalPlugin;

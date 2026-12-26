@@ -79,7 +79,7 @@ impl ProjectionHarness {
         let entity = app
             .world_mut()
             .spawn((
-                vmux_ecs::session::SessionId("s1".into()),
+                vmux_contract::session::SessionId("s1".into()),
                 crate::acp::AcpSessionShared(Arc::clone(&shared)),
                 crate::acp::AcpSessionCwd(PathBuf::from("/tmp")),
                 crate::acp::projection::AcpProjectionOrder::default(),

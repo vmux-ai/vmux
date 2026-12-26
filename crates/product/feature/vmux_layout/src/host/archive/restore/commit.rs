@@ -215,7 +215,7 @@ fn consume(
     world: &mut World,
     pages: &mut QueryState<
         (Entity, &RestoreBinding),
-        (With<vmux_ecs::ArchivedPage>, With<Transferred>),
+        (With<vmux_contract::ArchivedPage>, With<Transferred>),
     >,
 ) {
     let pending = pages
@@ -226,13 +226,13 @@ fn consume(
         if world.get::<Transferred>(operation).is_none() || world.get_entity(stack).is_err() {
             continue;
         }
-        let Some(page) = world.get::<vmux_ecs::ArchivedPage>(archive).cloned() else {
+        let Some(page) = world.get::<vmux_contract::ArchivedPage>(archive).cloned() else {
             continue;
         };
         world
             .entity_mut(stack)
             .remove::<ScaffoldOwner>()
-            .insert(vmux_ecs::store::PageRestore);
+            .insert(vmux_contract::store::PageRestore);
         if world.get::<vmux_ecs::Active>(archive).is_some() {
             FocusRestored(stack).apply(world);
         }

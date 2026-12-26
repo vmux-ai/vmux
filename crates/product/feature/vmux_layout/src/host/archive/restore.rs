@@ -256,7 +256,7 @@ impl Command for AllocatePages {
 
     fn apply(self, world: &mut World) {
         for archive in OrderedChildren(self.leaf).apply(world).unwrap() {
-            let Some(page) = world.get::<vmux_ecs::ArchivedPage>(archive).cloned() else {
+            let Some(page) = world.get::<vmux_contract::ArchivedPage>(archive).cloned() else {
                 continue;
             };
             let active = world.get::<vmux_ecs::Active>(archive).is_some();
@@ -389,7 +389,7 @@ impl Command for ArchivedPages {
         let mut nodes = vec![self.0];
         let mut pages = Vec::new();
         while let Some(node) = nodes.pop() {
-            if world.get::<vmux_ecs::ArchivedPage>(node).is_some() {
+            if world.get::<vmux_contract::ArchivedPage>(node).is_some() {
                 pages.push(node);
             }
             nodes.extend(
@@ -488,7 +488,7 @@ impl Command for ValidateTopology {
             {
                 return Err("archive node weight is invalid".into());
             }
-            if node != root && !slot && world.get::<vmux_ecs::ArchivedPage>(node).is_none() {
+            if node != root && !slot && world.get::<vmux_contract::ArchivedPage>(node).is_none() {
                 let Some(id) = id else {
                     return Err("archive node identity is missing".into());
                 };
@@ -499,7 +499,7 @@ impl Command for ValidateTopology {
                     return Err("archive node kind is invalid".into());
                 }
             }
-            if world.get::<vmux_ecs::ArchivedPage>(node).is_some() {
+            if world.get::<vmux_contract::ArchivedPage>(node).is_some() {
                 pages += 1;
                 if world
                     .get::<ChildOf>(node)
@@ -511,7 +511,7 @@ impl Command for ValidateTopology {
             let mut orders = std::collections::BTreeSet::new();
             if let Some(children) = world.get::<Children>(node) {
                 for child in children.iter() {
-                    if world.get::<vmux_ecs::ArchivedPage>(node).is_some() {
+                    if world.get::<vmux_contract::ArchivedPage>(node).is_some() {
                         continue;
                     }
                     let Some(order) = world.get::<vmux_ecs::Order>(child) else {
@@ -561,7 +561,7 @@ mod tests {
                 .id();
             let archive = app
                 .world_mut()
-                .spawn(vmux_ecs::ArchivedPage {
+                .spawn(vmux_contract::ArchivedPage {
                     url: "https://retained.example".into(),
                     space_id: "restore-test".into(),
                     closed_at: vmux_ecs::UnixMillis::now().0,
@@ -606,7 +606,7 @@ mod tests {
             assert_eq!(
                 self.app
                     .world()
-                    .get::<vmux_ecs::ArchivedPage>(self.archive)
+                    .get::<vmux_contract::ArchivedPage>(self.archive)
                     .unwrap()
                     .url,
                 "https://retained.example"
@@ -673,7 +673,7 @@ mod tests {
     fn disconnect(
         added: On<Add<Allocated>>,
         enabled: Option<Res<DisconnectOnAllocated>>,
-        pages: Query<(Entity, &RestoreBinding), With<vmux_ecs::ArchivedPage>>,
+        pages: Query<(Entity, &RestoreBinding), With<vmux_contract::ArchivedPage>>,
         mut commands: Commands,
     ) {
         if enabled.is_none() {
@@ -690,7 +690,7 @@ mod tests {
     fn occupy(
         added: On<Add<Allocated>>,
         enabled: Option<Res<OccupyOnAllocated>>,
-        pages: Query<&RestoreBinding, With<vmux_ecs::ArchivedPage>>,
+        pages: Query<&RestoreBinding, With<vmux_contract::ArchivedPage>>,
         mut commands: Commands,
     ) {
         if enabled.is_none() {
@@ -719,7 +719,7 @@ mod tests {
             fixture
                 .app
                 .world()
-                .get::<vmux_ecs::ArchivedPage>(fixture.archive)
+                .get::<vmux_contract::ArchivedPage>(fixture.archive)
                 .is_some()
         );
         let (_, parent) = fixture

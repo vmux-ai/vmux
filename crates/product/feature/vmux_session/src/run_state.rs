@@ -1,4 +1,4 @@
-pub use vmux_ecs::session::run_state::{
+pub use vmux_contract::session::run_state::{
     AgentTurnMeta, Authentication, Failure, FailureKind, Preparation, PreparationPhase,
     RunApproval, RunError, RunState,
 };

@@ -1,7 +1,7 @@
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
 use bevy_reflect::Reflect;
-use vmux_ecs::store::WorkspaceStoredPlugin;
+use vmux_contract::store::WorkspaceStoredPlugin;
 
 pub(crate) use agent::{
     AgentListKnowledge, AgentOutlineKnowledge, AgentPatchKnowledge, AgentReadKnowledge,

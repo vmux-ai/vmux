@@ -5,6 +5,9 @@ use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
 use bevy_ecs::schedule::ApplyDeferred;
 use moonshine_save::prelude::*;
+use vmux_contract::store::{
+    StoreDirty, WorkspaceRestore, WorkspaceSaveRequest, WorkspaceStore, WorkspaceStored,
+};
 use vmux_ecs::LayoutStartupSet;
 use vmux_ecs::layout::space::Space;
 use vmux_ecs::layout::stack::Stack;
@@ -13,9 +16,8 @@ use vmux_ecs::layout::{LayoutRestoreCommitted, LayoutRestoreRequest};
 use vmux_ecs::profile::ProfilePaths;
 use vmux_ecs::profile::{ActiveProfile, ActiveProfileQuery, SessionEnvironment};
 use vmux_ecs::store::{
-    AutoSave, AutoSavePaused, AutoSavePlugin, AutoSavePolicy, AutoSaveSet, Dirty, StoreDirty,
-    StorePath, StoreWriteRequest, StoreWriteResult, WorkspaceRestore, WorkspaceSaveRequest,
-    WorkspaceStore, WorkspaceStored,
+    AutoSave, AutoSavePaused, AutoSavePlugin, AutoSavePolicy, AutoSaveSet, Dirty, StorePath,
+    StoreWriteRequest, StoreWriteResult,
 };
 use vmux_ecs::time::BackoffPolicy;
 use vmux_ecs::{EntityTarget, PageMetadata, Uuid};

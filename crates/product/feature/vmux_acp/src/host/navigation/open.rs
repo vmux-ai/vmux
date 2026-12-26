@@ -1,12 +1,12 @@
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
 use vmux_api::PageIcon;
+use vmux_contract::session::event::ChatRetrySession;
+use vmux_contract::session::mutation::{Mutation, Request as SessionMutationRequest};
+use vmux_contract::session::surface::{SessionManagerView, SessionView, SetupTarget, SetupView};
+use vmux_contract::session::{Route, Session, SessionId};
+use vmux_contract::store::PageRestore;
 use vmux_ecs::launcher::StartInlineTransition;
-use vmux_ecs::session::event::ChatRetrySession;
-use vmux_ecs::session::mutation::{Mutation, Request as SessionMutationRequest};
-use vmux_ecs::session::surface::{SessionManagerView, SessionView, SetupTarget, SetupView};
-use vmux_ecs::session::{Route, Session, SessionId};
-use vmux_ecs::store::PageRestore;
 use vmux_ecs::{
     EntityTarget, Loading, PageMetadata, PageNavigation, PageOpenDeferred, PageOpenError,
     PageOpenHandled, PageOpenTask, UiEvent,
@@ -47,7 +47,7 @@ fn retry(
     setup_views: Query<(), With<SetupView>>,
     sessions: Query<&SessionId, With<Session>>,
     mut opens: MessageWriter<vmux_ecs::PageOpenRequest>,
-    mut preferences: MessageWriter<vmux_ecs::session::preferences::RetryPreferences>,
+    mut preferences: MessageWriter<vmux_contract::session::preferences::RetryPreferences>,
     mut commands: Commands,
 ) {
     let Ok(parent) = views.get(trigger.event_target()) else {
@@ -60,10 +60,10 @@ fn retry(
         return;
     };
     for kind in [
-        vmux_ecs::session::preferences::Kind::Models,
-        vmux_ecs::session::preferences::Kind::Modes,
+        vmux_contract::session::preferences::Kind::Models,
+        vmux_contract::session::preferences::Kind::Modes,
     ] {
-        preferences.write(vmux_ecs::session::preferences::RetryPreferences { kind });
+        preferences.write(vmux_contract::session::preferences::RetryPreferences { kind });
     }
     commands
         .entity(vmux_ecs::EntityTargetOps(*target).entity())
@@ -430,7 +430,7 @@ mod tests {
         app.insert_resource(bevy_time::Time::<()>::default())
             .add_systems(Update, cold_sessions);
         app.world_mut()
-            .spawn(vmux_ecs::space::SpaceWorkspaces::default());
+            .spawn(vmux_contract::space::SpaceWorkspaces::default());
         app.world_mut().spawn(crate::AgentSettings {
             acp: vec![crate::AcpAgentConfig {
                 id: "claude-acp".into(),
@@ -454,7 +454,7 @@ mod tests {
             SessionId("s1".into()),
             Name::new("Session 1"),
             vmux_ecs::Cwd("/tmp".into()),
-            vmux_ecs::session::AgentId("claude-acp".into()),
+            vmux_contract::session::AgentId("claude-acp".into()),
         ));
         let tab = app
             .world_mut()

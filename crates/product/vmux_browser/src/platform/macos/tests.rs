@@ -616,10 +616,10 @@ fn page_waker_routes_dirty_entities_through_ecs_channel_with_dedup() {
         super::native_focus::NativeFocusPlugin,
         PageRendererPlugin,
     ))
-    .add_message::<vmux_ecs::overlay::PopupDismissRequest>()
+    .add_message::<vmux_contract::overlay::PopupDismissRequest>()
     .init_non_send::<vmux_page::WryWebViews>();
-    app.world_mut().spawn(vmux_ecs::ResolvedColorScheme(
-        vmux_ecs::ResolvedScheme::Light,
+    app.world_mut().spawn(vmux_contract::ResolvedColorScheme(
+        vmux_contract::ResolvedScheme::Light,
     ));
     let page_a = app.world_mut().spawn_empty().id();
     let page_b = app.world_mut().spawn_empty().id();

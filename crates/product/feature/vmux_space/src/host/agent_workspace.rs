@@ -6,7 +6,7 @@ use bevy_ecs::prelude::*;
 use vmux_api::protocol::{
     AgentCommandResult, AgentPayload, AgentRequestId, ClientMessage, ProcessId,
 };
-use vmux_ecs::agent::{
+use vmux_contract::agent::{
     AgentRequestAvailable, AgentRequestBlocked, AgentRequestCanceled, AgentRequestDispatchSet,
     AgentRequestGate, AgentRequestGateFailed, AgentRequestInput, AgentRequestPrerequisiteSet,
     AgentRequestReleaseSet, CommandOrigin, PendingAgentInput,

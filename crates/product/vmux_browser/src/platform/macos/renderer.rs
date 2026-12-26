@@ -8,8 +8,8 @@ use bevy::winit::{EventLoopProxy, EventLoopProxyWrapper, WinitUserEvent};
 use bevy_cef::core::prelude::{BinIpcEpoch, BinIpcNavigationRevision, BinIpcSurfaceGeneration};
 use bevy_cef::prelude::{BinHostEmitEvent, RequestReload, RequestReloadIgnoreCache, ZoomLevel};
 use vmux_api::UiEventPermissions;
+use vmux_contract::{ResolvedColorScheme, ResolvedScheme};
 use vmux_ecs::page::PageReady;
-use vmux_ecs::{ResolvedColorScheme, ResolvedScheme};
 use vmux_job::blocking::BlockingPool;
 use vmux_page::{
     Appearance, PageSurfaceAppearance, PlatformWebView, WryWebView, WryWebViewSet, WryWebViews,
@@ -244,7 +244,7 @@ fn hard_reload(
 }
 
 fn dismiss_popups(
-    mut requests: PopulatedMessageReader<vmux_ecs::overlay::PopupDismissRequest>,
+    mut requests: PopulatedMessageReader<vmux_contract::overlay::PopupDismissRequest>,
     views: NonSend<WryWebViews>,
 ) {
     requests.clear();

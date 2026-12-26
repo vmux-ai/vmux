@@ -1,7 +1,7 @@
 use bevy::prelude::*;
+use vmux_contract::session::Session;
 use vmux_ecs::layout::pane::{Pane, PlaceStackRequest, PlacementStarting, StackPlaced};
 use vmux_ecs::layout::stack::Stack;
-use vmux_ecs::session::Session;
 use vmux_ecs::{
     EntityTarget, LastActivatedAt, LayoutSet, PageMetadata, ProcessPresentationRequest,
 };

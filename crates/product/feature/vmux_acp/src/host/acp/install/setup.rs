@@ -4,8 +4,8 @@ use bevy_ecs::prelude::{
     ChildOf, Commands, Entity, Has, MessageReader, Name, Query, With, Without,
 };
 use bevy_ecs::system::SystemParam;
+use vmux_contract::session::{AgentId, RunError, RunState, Session, SessionId};
 use vmux_ecs::EntityTarget;
-use vmux_ecs::session::{AgentId, RunError, RunState, Session, SessionId};
 use vmux_feature::settings::DefaultShell;
 
 use crate::AgentSettings;
@@ -39,7 +39,7 @@ struct OfflineBlocked;
 struct LaunchEligibility<'w, 's> {
     focused: vmux_ecs::layout::stack::FocusedStack<'w, 's>,
     targets: Query<'w, 's, &'static EntityTarget<Session>>,
-    queues: vmux_ecs::session::QueuedPrompts<'w, 's>,
+    queues: vmux_contract::session::QueuedPrompts<'w, 's>,
 }
 
 impl LaunchEligibility<'_, '_> {
@@ -62,7 +62,7 @@ fn gate_offline(
         (
             Entity,
             &AgentId,
-            Has<vmux_ecs::session::BackgroundWorkflow>,
+            Has<vmux_contract::session::BackgroundWorkflow>,
             Has<OfflineBlocked>,
             Option<&mut RunState>,
         ),
@@ -120,7 +120,11 @@ fn gate_offline(
 fn queue(
     mut commands: Commands,
     sessions: Query<
-        (Entity, &AgentId, Has<vmux_ecs::session::BackgroundWorkflow>),
+        (
+            Entity,
+            &AgentId,
+            Has<vmux_contract::session::BackgroundWorkflow>,
+        ),
         (
             With<Session>,
             Without<AcpLaunchStarted>,
@@ -238,8 +242,8 @@ fn start(
                     sid: session_id.0.clone(),
                     agent_id: agent_id.0.clone(),
                 },
-                vmux_ecs::session::Preparation {
-                    phase: vmux_ecs::session::PreparationPhase::Installing,
+                vmux_contract::session::Preparation {
+                    phase: vmux_contract::session::PreparationPhase::Installing,
                     detail: vmux_i18n::translate("agent-preparing"),
                     percent: None,
                 },
@@ -248,7 +252,7 @@ fn start(
 }
 
 fn invalidate(
-    mut swaps: MessageReader<vmux_ecs::agent::SwapStackSession>,
+    mut swaps: MessageReader<vmux_contract::agent::SwapStackSession>,
     targets: Query<&EntityTarget<Session>>,
     waiters: Query<(Entity, &SessionId, &AgentId, &AcpInstallWaiter)>,
     requests: Query<(Entity, &PendingAcpInstall)>,

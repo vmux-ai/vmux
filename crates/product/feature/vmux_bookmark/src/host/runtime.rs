@@ -5,7 +5,7 @@ use bevy::ecs::system::{Commands, SystemParam};
 use bevy::prelude::Changed;
 use bevy::prelude::*;
 use vmux_api::PageIcon;
-use vmux_ecs::bookmark::BookmarkRequestSet;
+use vmux_contract::bookmark::BookmarkRequestSet;
 use vmux_ecs::page::PageManifest;
 use vmux_ecs::{Bookmark, BookmarkOrder, NewTabRequest, OpenRequest, PageMetadata, Pin, Uuid};
 

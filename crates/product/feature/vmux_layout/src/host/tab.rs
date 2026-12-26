@@ -8,12 +8,13 @@ pub use command::{
 use input::TabInputPlugin;
 use picker::TabPickerPlugin;
 pub use picker::{JumpToNodeRequest, RenameTabPromptRequest};
+use vmux_contract::store::WorkspaceStore;
 use vmux_ecs::launcher::LauncherDismissRequest;
 pub use vmux_ecs::layout::tab::{
     LiveTab, Tab, TabCustomName, TabDirDecided, TabHierarchy, TabWorkspace, TabWorktree,
     TabWorktreeUnavailable,
 };
-use vmux_ecs::store::{SchemaPlugin, WorkspaceStore};
+use vmux_ecs::store::SchemaPlugin;
 pub use vmux_ecs::workspace::TabCommandSet;
 use vmux_ecs::{LastActivatedAt, Order};
 

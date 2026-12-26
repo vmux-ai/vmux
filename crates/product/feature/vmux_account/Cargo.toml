@@ -11,7 +11,7 @@ categories = ["authentication", "gui"]
 [features]
 default = []
 local = ["dep:rusqlite"]
-profile-binding = ["local", "vmux_ecs/headless-host"]
+profile-binding = ["local", "vmux_contract/headless-host", "vmux_ecs/headless-host"]
 cloud = ["dep:quinn", "dep:tokio", "dep:vmux_transport", "vmux_flag/http", "dep:vmux_api"]
 release-flags = ["vmux_flag/http", "dep:vmux_path", "dep:vmux_api", "vmux_api/bevy"]
 feature-flags = ["release-flags", "dep:tracing", "vmux_feature/manifest", "vmux_feature/page"]
@@ -26,6 +26,7 @@ bevy_reflect = { workspace = true }
 serde = { workspace = true }
 serde_json = { workspace = true }
 uuid = { workspace = true }
+vmux_contract = { version = "=0.0.35", path = "../../vmux_contract", features = ["records"] }
 vmux_ecs = { version = "=0.0.35", path = "../../../sdk/vmux_ecs", features = ["records"] }
 vmux_flag = { version = "=0.0.35", path = "../../../sdk/vmux_flag" }
 vmux_job = { version = "=0.0.35", path = "../../../sdk/vmux_job" }

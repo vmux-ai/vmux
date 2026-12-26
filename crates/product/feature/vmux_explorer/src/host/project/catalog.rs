@@ -33,13 +33,13 @@ impl Plugin for CatalogPlugin {
 
 fn queue(
     mut queries: ProjectPageQueries,
-    settings_q: Query<&vmux_ecs::AppearanceState>,
+    settings_q: Query<&vmux_contract::AppearanceState>,
     projects: vmux_ecs::profile::Projects,
     registrations: vmux_project::Registrations,
     wake: Option<Res<JobWake>>,
     mut commands: Commands,
 ) {
-    let default_settings = vmux_ecs::AppearanceState::default();
+    let default_settings = vmux_contract::AppearanceState::default();
     let settings = settings_q.iter().next().unwrap_or(&default_settings);
     let mut ready = Vec::new();
     for (entity, mut page) in &mut queries.pages {
@@ -134,7 +134,7 @@ fn queue(
 }
 
 fn sync_icons(
-    settings_q: Query<Ref<vmux_ecs::AppearanceState>>,
+    settings_q: Query<Ref<vmux_contract::AppearanceState>>,
     mut pages: Query<(
         Entity,
         &mut vmux_ecs::PageMetadata,

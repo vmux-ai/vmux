@@ -8,7 +8,7 @@ use bevy_ecs::prelude::*;
 #[cfg(host)]
 use vmux_api::session::SessionId;
 #[cfg(host)]
-use vmux_ecs::store::WorkspaceStoredPlugin;
+use vmux_contract::store::WorkspaceStoredPlugin;
 #[cfg(host)]
 use vmux_ecs::{
     ActivateRequest, ArchivedAt, EntityTarget, ExternalIdentityIndexPlugin,

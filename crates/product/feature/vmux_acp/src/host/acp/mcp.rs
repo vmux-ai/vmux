@@ -1,7 +1,7 @@
 use std::path::{Path, PathBuf};
 
+use vmux_contract::agent::McpServerConfig;
 use vmux_ecs::ProcessId;
-use vmux_ecs::agent::McpServerConfig;
 
 pub(crate) struct McpLaunchSpec {
     cwd: PathBuf,

@@ -1,4 +1,4 @@
-pub use vmux_ecs::session::onboarding::{
+pub use vmux_contract::session::onboarding::{
     AgentOption, AuthenticationChosen, ChatAuthenticate, ChatCancelSetup, ChatKeyEntryChanged,
     ChatSaveKey, KeyEntryUiState, KeyPending, OnboardingChooseAgent, OnboardingConnect,
     OnboardingSaveKey, OnboardingUiState, SetupReply,

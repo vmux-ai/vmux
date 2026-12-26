@@ -8,11 +8,11 @@ use bevy_math::Vec2;
 use bevy_time::prelude::Time;
 use bevy_transform::components::Transform;
 use std::option::Option;
+use vmux_contract::store::PageRestore;
 use vmux_ecs::event::RecordVisitRequest;
 use vmux_ecs::layout::surface::{Browser, RendererPool, SurfaceBlocked, SurfaceHandoff};
 use vmux_ecs::page_open::{PageOpenError, PageOpenHandled, PageOpenSet, PageOpenTask};
 use vmux_ecs::profile::{ProfilePaths, Projects};
-use vmux_ecs::store::PageRestore;
 use vmux_ecs::{
     LastVisitedAt, PageMetadata, PageNavigation, PageNavigationOps, Url, WorkspaceKind,
 };
@@ -100,7 +100,7 @@ impl FileOpenContext<'_, '_> {
     }
 
     fn path(&self, task: &PageOpenTask, knowledge_root: &Path) -> Option<Result<PathBuf, String>> {
-        let knowledge_url = vmux_ecs::knowledge::KNOWLEDGE_PAGE_URL.trim_end_matches('/');
+        let knowledge_url = vmux_contract::knowledge::KNOWLEDGE_PAGE_URL.trim_end_matches('/');
         let knowledge_landing = (task.url.trim_end_matches('/') == knowledge_url)
             .then(|| KnowledgeLanding(knowledge_root).select(self.visits.iter()))
             .flatten();
@@ -144,7 +144,7 @@ impl FileOpenContext<'_, '_> {
             .get(task.stack)
             .unwrap_or((None, false));
         let workspace = if task.url.trim_end_matches('/')
-            == vmux_ecs::knowledge::KNOWLEDGE_PAGE_URL.trim_end_matches('/')
+            == vmux_contract::knowledge::KNOWLEDGE_PAGE_URL.trim_end_matches('/')
         {
             WorkspaceKind::Knowledge
         } else if restoring || stack_restoring {
@@ -174,7 +174,7 @@ impl PageOpenUrl<'_> {
             Some((base, _)) => (base, None),
             None => (self.0, None),
         };
-        let knowledge = vmux_ecs::knowledge::KNOWLEDGE_PAGE_URL.trim_end_matches('/');
+        let knowledge = vmux_contract::knowledge::KNOWLEDGE_PAGE_URL.trim_end_matches('/');
         if CodeLanding(clean).is_root() || restored || clean.trim_end_matches('/') == knowledge {
             FileViewPath(path).url()
         } else if let Some(fragment) = fragment

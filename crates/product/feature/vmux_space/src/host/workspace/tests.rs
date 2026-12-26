@@ -1,6 +1,6 @@
 use bevy_ecs::system::RunSystemOnce;
-use vmux_ecs::session::event::ChatChoiceSelected;
-use vmux_ecs::session::surface::{PendingAgentChoice, SessionView};
+use vmux_contract::session::event::ChatChoiceSelected;
+use vmux_contract::session::surface::{PendingAgentChoice, SessionView};
 use vmux_ecs::{ProcessAnchor, ProcessId};
 use vmux_test::TestTempDir;
 use vmux_ui::i18n::Locale;

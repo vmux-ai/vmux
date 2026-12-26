@@ -8,11 +8,12 @@ use std::time::{Duration, Instant};
 use bevy_window::PrimaryWindow;
 use bevy_world_serialization::serde::WorldDeserializer;
 use serde::de::DeserializeSeed;
+use vmux_contract::store::{
+    WorkspaceCommitCompleted, WorkspaceCommitRequest, WorkspaceStoredPlugin,
+};
 use vmux_ecs::layout::window::WindowHost;
 use vmux_ecs::profile::{Profile, ProfileDirectories};
-use vmux_ecs::store::{
-    State, WorkspaceCommitCompleted, WorkspaceCommitRequest, WorkspaceStoredPlugin,
-};
+use vmux_ecs::store::State;
 use vmux_ecs::time::Clock;
 use vmux_ecs::{OperationBundle, OperationState};
 use vmux_test::{TestDriver, TestTempDir};

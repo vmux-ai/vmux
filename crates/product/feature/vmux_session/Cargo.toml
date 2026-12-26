@@ -19,6 +19,7 @@ ui = [
     "dep:vmux_markdown",
     "dep:vmux_ui",
     "vmux_ecs/ui",
+    "vmux_contract/ui",
 ]
 host = [
     "vmux_feature/command",
@@ -38,6 +39,7 @@ host = [
     "dep:vmux_window",
     "vmux_ecs/clipboard",
     "vmux_ecs/host",
+    "vmux_contract/host",
 ]
 app = ["host", "ui"]
 
@@ -66,6 +68,7 @@ unicode-segmentation = "1"
 url = { workspace = true }
 uuid = { workspace = true }
 vmux_diff = { version = "=0.0.35", path = "../../../sdk/vmux_diff", optional = true }
+vmux_contract = { version = "=0.0.35", path = "../../vmux_contract", default-features = false, features = ["contracts", "product", "store"] }
 vmux_ecs = { version = "=0.0.35", path = "../../../sdk/vmux_ecs", default-features = false, features = ["contracts", "product", "store"] }
 vmux_git = { version = "=0.0.35", path = "../../../sdk/vmux_git", optional = true }
 vmux_job = { version = "=0.0.35", path = "../../../sdk/vmux_job", optional = true }

@@ -5,7 +5,7 @@ use vmux_api::bookmark::{
     BookmarkEditSubmitRequest, BookmarkFolderEditOpenRequest, BookmarkFolderEditState,
     BookmarkRenameEditOpenRequest, BookmarkRenameEditState,
 };
-use vmux_ecs::bookmark::BookmarkEditProjection;
+use vmux_contract::bookmark::BookmarkEditProjection;
 use vmux_ecs::{UiEvent, UiIpcEventPlugin};
 
 use super::request::{CreateFolderRequest, RenameFolderRequest, RenameRequest};

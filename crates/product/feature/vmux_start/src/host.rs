@@ -274,7 +274,7 @@ impl ContributionChanges<'_, '_> {
 struct SpaceSelectorProjectRows<'w, 's> {
     active_space: vmux_ecs::layout::space::FocusedSpace<'w, 's>,
     hierarchy: vmux_ecs::layout::space::SpaceHierarchy<'w, 's>,
-    rows: Query<'w, 's, &'static vmux_ecs::space::SpaceSelectorProjects>,
+    rows: Query<'w, 's, &'static vmux_contract::space::SpaceSelectorProjects>,
 }
 
 impl SpaceSelectorProjectRows<'_, '_> {

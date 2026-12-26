@@ -14,7 +14,7 @@ use crate::hosted_page::StackSurface;
 use crate::state::LayoutUiState;
 
 use super::{BookmarkProjection, LayoutUiProjectionSet, StackProjection};
-use vmux_ecs::team::TeamProjection;
+use vmux_contract::team::TeamProjection;
 
 pub(super) struct HeaderPlugin;
 
@@ -116,7 +116,7 @@ struct HeaderChanges<'w, 's> {
             Changed<PageMetadata>,
             Changed<PageManifest>,
             Changed<FeatureManifest>,
-            Changed<vmux_ecs::ActiveWorkflowRun>,
+            Changed<vmux_contract::ActiveWorkflowRun>,
             Changed<vmux_ecs::browser::SensitivePaneMask>,
             Changed<ChildOf>,
             Changed<HostWindow>,
@@ -165,7 +165,7 @@ struct HeaderAddresses<'w, 's> {
     pages: Query<'w, 's, (&'static AddressContribution, &'static PageMetadata)>,
     routes: Query<'w, 's, &'static PageManifest>,
     manifests: Query<'w, 's, &'static FeatureManifest>,
-    active_runs: Query<'w, 's, &'static vmux_ecs::ActiveWorkflowRun>,
+    active_runs: Query<'w, 's, &'static vmux_contract::ActiveWorkflowRun>,
 }
 
 impl HeaderAddresses<'_, '_> {

@@ -7,12 +7,6 @@ pub use vmux_api::{
     TermLine, TermSelectionRange, TermSpan, command_bar::CommandBarPicker,
 };
 
-pub use crate::terminal::{
-    AgentPromptDraftEvent, CursorRowUpdate, MOD_ALT, MOD_CTRL, MOD_SHIFT, MOD_SUPER,
-    ServiceUnavailableEvent, TermLinkOpenRequest, TermLoadingEvent, TermMouseEvent,
-    TermResizeEvent, TermScrollEvent, TermThemeEvent, TermTitleEvent, TermViewportEvent,
-    TermViewportPatch, TerminalUiState, TerminalUiStatePatch, TerminalViewportState,
-};
 pub use config::*;
 pub use editor::*;
 pub use explorer::*;
@@ -21,6 +15,7 @@ pub use lsp::*;
 pub use note::*;
 #[cfg(host)]
 pub use page::*;
+pub use terminal::*;
 
 mod config;
 mod editor;
@@ -30,6 +25,7 @@ mod lsp;
 mod note;
 #[cfg(host)]
 mod page;
+mod terminal;
 
 #[cfg(test)]
 mod tests;

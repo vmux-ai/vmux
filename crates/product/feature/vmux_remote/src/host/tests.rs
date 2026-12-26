@@ -170,14 +170,14 @@ fn signed_in_account_satisfies_relay_gate_and_sign_out_disables_remote() {
     let root = fixture
         .app
         .world_mut()
-        .spawn((vmux_ecs::account::Root, Active, Ready))
+        .spawn((vmux_contract::account::Root, Active, Ready))
         .id();
     let account = fixture
         .app
         .world_mut()
         .spawn((
-            vmux_ecs::account::Account,
-            vmux_ecs::account::Binding {
+            vmux_contract::account::Account,
+            vmux_contract::account::Binding {
                 server: "accounts.vmux.ai:443".into(),
                 account_id: Some(uuid::Uuid::new_v4().to_string()),
                 credential_generation: 1,
@@ -193,7 +193,7 @@ fn signed_in_account_satisfies_relay_gate_and_sign_out_disables_remote() {
         .app
         .world_mut()
         .entity_mut(account)
-        .remove::<vmux_ecs::account::Binding>();
+        .remove::<vmux_contract::account::Binding>();
     let after_sign_out = fixture.project();
     assert!(!after_sign_out.available);
     assert!(after_sign_out.account_required);

@@ -11,8 +11,8 @@ use vmux_command::{
     ClaimedUrl, CommandBarDismiss, CommandBarWorkspaceSnapshot, CommandInvocation,
     ContributedCommand, ContributedPage, ResolvedLocale,
 };
+use vmux_contract::terminal::{TerminalSpawnRequest, TerminalSpawnTarget};
 use vmux_ecs::launcher::{HostsLauncher, InlineTransitionRequested};
-use vmux_ecs::terminal::{TerminalSpawnRequest, TerminalSpawnTarget};
 use vmux_ecs::{DomainSet, PageMetadata, PipelinePlugin};
 use vmux_feature::manifest::FeatureManifest;
 use vmux_ui::i18n::{Locale, TranslationValue};
@@ -103,7 +103,7 @@ fn wake_inline_transition(
 
 fn dispatch_invocation(
     trigger: On<InvokeCommand>,
-    users: Query<Entity, With<vmux_ecs::team::User>>,
+    users: Query<Entity, With<vmux_contract::team::User>>,
     mut invocations: MessageWriter<CommandInvocation>,
 ) {
     let caller = users.single().unwrap_or(Entity::PLACEHOLDER);

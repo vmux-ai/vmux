@@ -1,1 +1,1 @@
-pub use vmux_ecs::session::mutation::{Committed, Rejected, Rejection};
+pub use vmux_contract::session::mutation::{Committed, Rejected, Rejection};

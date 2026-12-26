@@ -86,7 +86,7 @@ impl FilePageTarget {
         file_landing: Option<&Path>,
     ) -> Option<Self> {
         if url.trim_end_matches('/')
-            == vmux_ecs::knowledge::KNOWLEDGE_PAGE_URL.trim_end_matches('/')
+            == vmux_contract::knowledge::KNOWLEDGE_PAGE_URL.trim_end_matches('/')
         {
             return Some(Self {
                 path: Some(knowledge_landing.unwrap_or(knowledge_root).to_path_buf()),

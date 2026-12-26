@@ -6,11 +6,13 @@ use bevy_ecs::prelude::Commands;
 #[cfg(host)]
 use bevy_reflect::Reflect;
 #[cfg(host)]
+use vmux_contract::store::WorkspaceRestoreValidator;
+#[cfg(host)]
 use vmux_ecs::host_spawn::HostSpawnRoute;
 #[cfg(host)]
 use vmux_ecs::page::PrewarmPage;
 #[cfg(host)]
-use vmux_ecs::store::{StoreValidatorPlugin, WorkspaceRestoreValidator};
+use vmux_ecs::store::StoreValidatorPlugin;
 #[cfg(host)]
 use vmux_feature::manifest::FeaturePlugin;
 

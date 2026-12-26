@@ -7,15 +7,13 @@ use bevy_ecs::system::RunSystemOnce;
 use bevy_reflect::TypePath;
 use bevy_window::PrimaryWindow;
 use vmux_api::{BuiltinIcon, PageIcon};
+use vmux_contract::store::WorkspaceStoredPlugin;
+use vmux_contract::{ArchivedPage, ArchivedPagePosition, ArchivedTabPage, PaneStep, SplitAxis};
 use vmux_ecs::layout::pane::{Pane, PaneId};
 use vmux_ecs::layout::space::{SideSheetSectionsExpanded, SpaceId};
 use vmux_ecs::layout::window::WindowGeometry;
 use vmux_ecs::layout::window::WindowHost;
-use vmux_ecs::store::WorkspaceStoredPlugin;
-use vmux_ecs::{
-    ArchivedPage, ArchivedPagePosition, ArchivedTabPage, CreatedAt, LastVisitedAt, PaneStep,
-    SplitAxis, TransitionType, Url, Visit, VisitCount, VisitedUrl,
-};
+use vmux_ecs::{CreatedAt, LastVisitedAt, TransitionType, Url, Visit, VisitCount, VisitedUrl};
 use vmux_test::{TestCorePlugins, TestTempDir};
 
 use super::super::schema::WorkspaceStoreSource;

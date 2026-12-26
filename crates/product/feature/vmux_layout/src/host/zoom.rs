@@ -6,7 +6,7 @@ use bevy::{
     prelude::*,
 };
 use moonshine_save::prelude::*;
-use vmux_ecs::store::WorkspaceStoredPlugin;
+use vmux_contract::store::WorkspaceStoredPlugin;
 use vmux_ecs::time::DeadlinePlugin;
 use vmux_feature::settings::SettingsSection;
 use vmux_flex::prelude::*;

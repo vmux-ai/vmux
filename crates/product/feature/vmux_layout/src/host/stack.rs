@@ -1,10 +1,10 @@
 use bevy::ecs::system::{Commands, SystemParam};
 use bevy::prelude::*;
 use bevy::window::{ClosingWindow, PrimaryWindow};
+use vmux_contract::store::WorkspaceStoredPlugin;
 use vmux_ecs::LastActivatedAt;
 pub use vmux_ecs::layout::stack::{LiveStack, Stack};
 use vmux_ecs::page::{PageManifest, PageManifestMetadata, PagePlacement};
-use vmux_ecs::store::WorkspaceStoredPlugin;
 pub use vmux_ecs::workspace::{ComputeFocusSet, StackCommandSet};
 use vmux_ecs::{PageMetadata, PageOpenRequest, PageOpenTarget};
 #[cfg(test)]

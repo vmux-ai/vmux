@@ -3,14 +3,14 @@ use std::path::PathBuf;
 use bevy::prelude::*;
 use vmux_api::protocol::AgentCommandResult;
 use vmux_api::target::TargetSpec;
-use vmux_ecs::agent::{
+use vmux_contract::agent::{
     AgentCommandResponse, AgentRequestMessage, AgentRequestRoutePlugin, AgentRequestRouteSet,
 };
+use vmux_contract::space::{SpaceWorkspaces, WorkspaceCwd};
 use vmux_ecs::layout::pane::{Pane, PaneSplit};
 use vmux_ecs::layout::stack::FocusedStack;
 use vmux_ecs::layout::target::LayoutTargets;
-use vmux_ecs::space::{SpaceWorkspaceRead, WorkspaceCwd};
-use vmux_ecs::{KeyboardOwner, LastActivatedAt, PageMetadata};
+use vmux_ecs::{GlobalStartupDir, KeyboardOwner, LastActivatedAt, PageMetadata};
 
 use crate::LiveTerminal;
 use crate::host::input_queue::TerminalProcessIndex;
@@ -73,12 +73,30 @@ struct ProcessStackSpawnRequest {
     activate: bool,
 }
 
+#[derive(bevy::ecs::system::SystemParam)]
+struct TabStartupDir<'w, 's> {
+    active_space: vmux_ecs::layout::space::FocusedSpace<'w, 's>,
+    space_workspaces: Query<'w, 's, &'static SpaceWorkspaces>,
+    global_startup_dir: Query<'w, 's, &'static GlobalStartupDir>,
+}
+
+impl TabStartupDir<'_, '_> {
+    fn resolve(&self) -> Option<PathBuf> {
+        self.active_space.id().and_then(|space_id| {
+            WorkspaceCwd::startup_dir(
+                self.space_workspaces.iter().next(),
+                self.global_startup_dir.iter().next(),
+                space_id,
+            )
+        })
+    }
+}
+
 fn open_tab(
     mut requests: PopulatedMessageReader<AgentRequestMessage<AgentNewTerminalTab>>,
     focus: FocusedStack,
     panes: Query<Entity, (With<Pane>, Without<PaneSplit>)>,
-    active_space: vmux_ecs::layout::space::FocusedSpace,
-    spaces: SpaceWorkspaceRead,
+    startup_dir: TabStartupDir,
     mut terminal_spawn: MessageWriter<super::TerminalStackSpawnRequest>,
     mut process_spawn: MessageWriter<ProcessStackSpawnRequest>,
     mut responses: MessageWriter<AgentCommandResponse>,
@@ -90,11 +108,7 @@ fn open_tab(
             Some(pane) => match WorkspaceCwd::try_from(request.payload.cwd.as_str()) {
                 Err(message) => AgentCommandResult::Error(message.to_string()),
                 Ok(cwd) => {
-                    let cwd = Option::from(cwd).or_else(|| {
-                        active_space
-                            .id()
-                            .and_then(|space_id| spaces.startup_dir(space_id))
-                    });
+                    let cwd = Option::from(cwd).or_else(|| startup_dir.resolve());
                     if request.payload.command.trim().is_empty() {
                         terminal_spawn.write(super::TerminalStackSpawnRequest {
                             pane,
@@ -172,8 +186,10 @@ fn send_to(
             )));
             continue;
         }
-        if matches!(request.origin, vmux_ecs::agent::CommandOrigin::Agent { .. })
-            && explicit_terminal.is_none()
+        if matches!(
+            request.origin,
+            vmux_contract::agent::CommandOrigin::Agent { .. }
+        ) && explicit_terminal.is_none()
             && explicit_target.is_none()
         {
             responses.write(request.reply.response(AgentCommandResult::Error(
@@ -298,7 +314,7 @@ fn respond_process_stack_spawn(
 mod tests {
     use super::*;
     use crate::Terminal;
-    use vmux_ecs::agent::{AgentReply, CommandOrigin};
+    use vmux_contract::agent::{AgentReply, CommandOrigin};
 
     #[test]
     fn send_to_reports_error_when_target_terminal_is_missing() {

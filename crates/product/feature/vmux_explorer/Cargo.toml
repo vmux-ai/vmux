@@ -21,6 +21,7 @@ host = [
     "dep:bevy_tasks",
     "dep:bevy_time",
     "dep:vmux_ecs",
+    "dep:vmux_contract",
     "dep:vmux_git",
     "dep:vmux_i18n",
     "dep:vmux_page",
@@ -43,6 +44,7 @@ dioxus = { workspace = true, optional = true }
 url = { workspace = true, optional = true }
 uuid.workspace = true
 vmux_api = { version = "=0.0.35", path = "../../../sdk/vmux_api", features = ["product"] }
+vmux_contract = { version = "=0.0.35", path = "../../vmux_contract", features = ["host", "product"], optional = true }
 vmux_ecs = { version = "=0.0.35", path = "../../../sdk/vmux_ecs", features = ["host", "product"], optional = true }
 vmux_feature = { version = "=0.0.35", path = "../../../sdk/vmux_feature", default-features = false, features = ["ecs"] }
 vmux_git = { version = "=0.0.35", path = "../../../sdk/vmux_git", optional = true }

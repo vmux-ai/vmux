@@ -13,8 +13,8 @@ use tokio::runtime::Handle;
 use tokio::sync::{broadcast, mpsc, oneshot};
 use vmux_api::protocol::{AgentAttachment, AgentRunStatus, ApprovalDecision, ServiceMessage};
 use vmux_api::session::RemoteSession;
+use vmux_contract::session::SessionId;
 use vmux_ecs::channel::SpawnSender;
-use vmux_ecs::session::SessionId;
 use vmux_ecs::{CreatedAt, ProcessId, TokioTask};
 use vmux_process::ProcessRuntime;
 

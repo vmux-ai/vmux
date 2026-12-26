@@ -1,6 +1,6 @@
 use vmux_api::address::{AddressCrumb, AddressIntent, AddressOption, PageAddress};
 
-pub use vmux_ecs::session::state::{
+pub use vmux_contract::session::state::{
     ChatUiState, ChatUiStatePatch, ManagerUiState, Navigation, NavigationProject,
     NavigationSession, PendingProvider, SessionCatalogUiState, SessionCatalogUiStatePatch,
     SessionDetailUiState, SessionScopeUiState,

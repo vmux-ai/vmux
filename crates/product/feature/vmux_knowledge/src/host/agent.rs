@@ -3,7 +3,7 @@ use crate::{KnowledgeGraph, KnowledgeVault, VaultIo};
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
 use vmux_api::protocol::{AgentCommandResult, ProcessId};
-use vmux_ecs::agent::{
+use vmux_contract::agent::{
     AgentCommandResponse, AgentRequestMessage, AgentRequestRoutePlugin, AgentRequestRouteSet,
 };
 
@@ -459,7 +459,7 @@ mod tests {
         RawSnapshot,
     };
     use vmux_api::protocol::AgentRequestId;
-    use vmux_ecs::agent::{AgentReply, CommandOrigin};
+    use vmux_contract::agent::{AgentReply, CommandOrigin};
     use vmux_test::{TestDriver, TestTempDir};
 
     #[test]
@@ -468,7 +468,7 @@ mod tests {
         let root = temp.path().to_path_buf();
         let mut app = App::new();
         app.add_plugins((
-            vmux_ecs::agent::AgentRequestDispatchPlugin,
+            vmux_contract::agent::AgentRequestDispatchPlugin,
             KnowledgeGraphPlugin,
             KnowledgeAgentPlugin,
         ))

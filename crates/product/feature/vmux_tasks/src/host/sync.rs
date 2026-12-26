@@ -7,7 +7,7 @@ use bevy_ecs::prelude::{
 };
 use bevy_time::Time;
 use vmux_api::address::{AddressOption, PageAddress};
-use vmux_ecs::session::{RunState, Session, SessionId};
+use vmux_contract::session::{RunState, Session, SessionId};
 use vmux_ecs::time::{Clock, Deadline, DeadlinePlugin};
 use vmux_ecs::{UiStateEmitSet, UiStateWrite};
 

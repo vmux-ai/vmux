@@ -7,7 +7,7 @@ use serde::{Deserialize, Serialize};
 use vmux_api::mcp::{
     McpServerOperation, McpServerSelectionRequest, McpServerStatus, McpServersUiState,
 };
-use vmux_ecs::store::WorkspaceStoredPlugin;
+use vmux_contract::store::WorkspaceStoredPlugin;
 use vmux_ecs::{
     IngressSet, PageOpenRequest, PageOpenTarget, PipelinePlugin, PresentSet, UiState, UiStateWrite,
 };

@@ -1,10 +1,8 @@
 use bevy_app::{App, Update};
 use bevy_ecs::prelude::*;
+use vmux_contract::{ProfileId, ProfileLabel};
 use vmux_ecs::record::{Confirmed, Receipt};
-use vmux_ecs::{
-    Active, Loading, Operation, OperationCompleted, ProfileId, ProfileLabel, Ready, Revision,
-    Uuid as Id,
-};
+use vmux_ecs::{Active, Loading, Operation, OperationCompleted, Ready, Revision, Uuid as Id};
 
 use super::{
     Accepted, AwaitReload, Commit, Creation, Initializing, MutationCompleted, Proposal, Sent,

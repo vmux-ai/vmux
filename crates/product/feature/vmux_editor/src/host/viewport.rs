@@ -347,7 +347,7 @@ fn render_cursor(
 }
 
 fn rehighlight_on_color_scheme(
-    mut changes: PopulatedMessageReader<vmux_ecs::ColorSchemeChanged>,
+    mut changes: PopulatedMessageReader<vmux_contract::ColorSchemeChanged>,
     mut schemes: Query<&mut HighlightScheme>,
     mut views: Query<(Entity, Edit), With<FileViewport>>,
     mut commands: Commands,
@@ -355,7 +355,7 @@ fn rehighlight_on_color_scheme(
     let Some(change) = changes.read().last().copied() else {
         return;
     };
-    let dark = matches!(change.0, vmux_ecs::ResolvedScheme::Dark);
+    let dark = matches!(change.0, vmux_contract::ResolvedScheme::Dark);
     if let Ok(mut scheme) = schemes.single_mut() {
         scheme.dark = dark;
     }

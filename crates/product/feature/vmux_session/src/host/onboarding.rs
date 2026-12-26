@@ -80,7 +80,7 @@ fn begin(
         With<crate::Session>,
     >,
     pending: Query<(), With<crate::SetupPending>>,
-    restore: Query<&vmux_ecs::store::WorkspaceRestore>,
+    restore: Query<&vmux_contract::store::WorkspaceRestore>,
     pages: Query<(&vmux_ecs::PageMetadata, &ChildOf), With<vmux_ecs::page::HostsPage>>,
     stacks: Query<(&vmux_ecs::PageMetadata, Has<vmux_ecs::Active>), With<vmux_ecs::PageNavigation>>,
     mut commands: Commands,

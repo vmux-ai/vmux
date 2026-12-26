@@ -1,7 +1,7 @@
 use std::time::Duration;
 
 use bevy::prelude::*;
-use vmux_ecs::{UpdateStage, UpdateState};
+use vmux_contract::{UpdateStage, UpdateState};
 use vmux_setting::{
     GeneralSettings, UpdateChannel,
     event::{CheckForUpdatesRequest, CurrentUpdateCheckStatus, UpdateCheckStatus},

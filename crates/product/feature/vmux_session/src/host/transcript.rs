@@ -17,11 +17,11 @@ use crate::host::{
     ChatSynced, HandoffEvent, ImportedConversation, PendingAgentChoice, SessionView, TranscriptTail,
 };
 use vmux_api::open_target::{OpenTarget, PaneDirection, PaneOpenMode, PaneTarget};
+use vmux_contract::team::Profile;
 #[cfg(test)]
 use vmux_ecs::EntityTarget;
 use vmux_ecs::PageMetadata;
 use vmux_ecs::service::ServiceMessageSet;
-use vmux_ecs::team::Profile;
 #[cfg(test)]
 use vmux_ecs::time::Clock;
 use vmux_ecs::time::{Deadline, DeadlinePlugin};

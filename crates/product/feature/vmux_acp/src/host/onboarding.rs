@@ -1,7 +1,7 @@
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
-use vmux_ecs::session::onboarding::AgentOption;
-use vmux_ecs::session::surface::ProvidersChanged;
+use vmux_contract::session::onboarding::AgentOption;
+use vmux_contract::session::surface::ProvidersChanged;
 use vmux_feature::settings::DefaultShell;
 
 use crate::AgentSettings;
@@ -9,9 +9,9 @@ use crate::platform::{AcpPlatform, Host};
 
 use super::acp::registry::RegistryAgent;
 use vmux_api::protocol::ClientMessage;
+use vmux_contract::session::onboarding::{ChatAuthenticate, ChatCancelSetup};
+use vmux_contract::session::{AgentId, RunState, Session, SessionId};
 use vmux_ecs::service::ServiceRequest;
-use vmux_ecs::session::onboarding::{ChatAuthenticate, ChatCancelSetup};
-use vmux_ecs::session::{AgentId, RunState, Session, SessionId};
 use vmux_ecs::{DomainSet, PipelinePlugin, TaskPoll, UiEvent, UiIpcEventPlugin};
 
 pub(super) struct OnboardingPlugin;
@@ -51,11 +51,11 @@ struct PublishedKeyEntry(SessionId, AgentId);
 fn support(
     views: Populated<
         (Entity, Option<&PublishedKeyEntry>),
-        With<vmux_ecs::session::surface::SessionView>,
+        With<vmux_contract::session::surface::SessionView>,
     >,
-    targets: vmux_ecs::session::surface::SessionViews,
+    targets: vmux_contract::session::surface::SessionViews,
     sessions: Query<(&SessionId, &AgentId), With<Session>>,
-    mut writer: vmux_ecs::UiStateWriter<vmux_ecs::session::onboarding::KeyEntryUiState>,
+    mut writer: vmux_ecs::UiStateWriter<vmux_contract::session::onboarding::KeyEntryUiState>,
     mut commands: Commands,
 ) {
     for (view, previous) in &views {
@@ -73,7 +73,7 @@ fn support(
             .insert(PublishedKeyEntry(session.clone(), agent.clone()));
         writer.push(
             view,
-            vmux_ecs::session::onboarding::KeyEntryUiState {
+            vmux_contract::session::onboarding::KeyEntryUiState {
                 agent_id: agent.0.clone(),
                 key_variable: AgentKey(&agent.0).input_variable(),
                 ..Default::default()
@@ -84,8 +84,8 @@ fn support(
 
 fn authenticate(
     input: On<UiEvent<ChatAuthenticate>>,
-    views: vmux_ecs::session::surface::SessionViews,
-    mut sessions: Query<(&SessionId, &mut vmux_ecs::session::Authentication), With<Session>>,
+    views: vmux_contract::session::surface::SessionViews,
+    mut sessions: Query<(&SessionId, &mut vmux_contract::session::Authentication), With<Session>>,
     mut requests: MessageWriter<ServiceRequest>,
     mut commands: Commands,
 ) {
@@ -108,7 +108,7 @@ fn authenticate(
         return;
     }
     authentication.pending = true;
-    commands.trigger(vmux_ecs::session::onboarding::AuthenticationChosen { entity: session });
+    commands.trigger(vmux_contract::session::onboarding::AuthenticationChosen { entity: session });
     requests.write(ServiceRequest(ClientMessage::AuthenticateAcpAgent {
         sid: id.0.clone(),
         method_id: method_id.clone(),
@@ -117,12 +117,12 @@ fn authenticate(
 
 fn cancel(
     input: On<UiEvent<ChatCancelSetup>>,
-    views: vmux_ecs::session::surface::SessionViews,
+    views: vmux_contract::session::surface::SessionViews,
     mut sessions: Query<
         (
             &mut RunState,
-            &vmux_ecs::session::Preparation,
-            &vmux_ecs::session::Authentication,
+            &vmux_contract::session::Preparation,
+            &vmux_contract::session::Authentication,
         ),
         With<Session>,
     >,
@@ -134,14 +134,16 @@ fn cancel(
     let Ok((mut state, preparation, authentication)) = sessions.get_mut(session) else {
         return;
     };
-    if preparation.phase != vmux_ecs::session::PreparationPhase::Inactive || authentication.active {
+    if preparation.phase != vmux_contract::session::PreparationPhase::Inactive
+        || authentication.active
+    {
         *state = RunState::Errored;
         commands
             .entity(session)
             .insert((
-                vmux_ecs::session::RunError("ACP setup cancelled".into()),
-                vmux_ecs::session::Authentication::default(),
-                vmux_ecs::session::Preparation::default(),
+                vmux_contract::session::RunError("ACP setup cancelled".into()),
+                vmux_contract::session::Authentication::default(),
+                vmux_contract::session::Preparation::default(),
                 super::page_opener::RetryRequested,
             ))
             .remove::<vmux_ecs::ProcessAnchor>();
@@ -364,7 +366,7 @@ mod tests {
         let mut app = App::new();
         app.add_plugins(bevy_app::TaskPoolPlugin::default())
             .add_plugins(vmux_ecs::UiStatePlugin::<
-                vmux_ecs::session::onboarding::KeyEntryUiState,
+                vmux_contract::session::onboarding::KeyEntryUiState,
             >::default())
             .add_systems(
                 Startup,

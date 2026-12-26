@@ -1,6 +1,6 @@
 use super::*;
+use vmux_contract::agent::{AgentReply, CommandOrigin};
 use vmux_ecs::AgentPaneDirection;
-use vmux_ecs::agent::{AgentReply, CommandOrigin};
 
 struct OpenBesideFixture {
     app: App,

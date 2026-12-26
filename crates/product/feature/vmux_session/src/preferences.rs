@@ -1,6 +1,6 @@
 use bevy_app::{App, Plugin as BevyPlugin, Startup, Update};
 use bevy_ecs::prelude::*;
-pub use vmux_ecs::session::preferences::{AgentPreferences, ModelSelectionSet, ProfileSet};
+pub use vmux_contract::session::preferences::{AgentPreferences, ModelSelectionSet, ProfileSet};
 use vmux_ecs::{Active, BaseRevision, Cwd, Order, Revision, SessionSet};
 
 use apply::ApplyPlugin;

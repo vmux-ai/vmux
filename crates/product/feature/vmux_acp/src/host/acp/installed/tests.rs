@@ -111,7 +111,7 @@ impl Fixture {
         );
         let mut app = App::new();
         app.insert_resource(runtime)
-            .add_message::<vmux_ecs::agent::SwapStackSession>()
+            .add_message::<vmux_contract::agent::SwapStackSession>()
             .add_message::<vmux_ecs::service::ServiceRequest>();
         let (wake, wakes) = TestJobWake::channel(64);
         app.insert_resource(wake).add_plugins((
@@ -202,7 +202,7 @@ impl Fixture {
             .spawn((
                 vmux_ecs::OperationBundle::try_new("fixture.catalog").unwrap(),
                 vmux_ecs::OperationRetained,
-                vmux_ecs::session::provider::Read {
+                vmux_contract::session::provider::Read {
                     generation: 1,
                     wire_id: 1,
                 },
@@ -773,12 +773,12 @@ fn session_installer_consumes_package_result_without_losing_pin_notification() {
         .clone();
     let agents = fixture.agents();
     fixture.app.world_mut().spawn((
-        vmux_ecs::session::Session,
-        vmux_ecs::session::SessionId("fixture-session".into()),
-        vmux_ecs::session::AgentId("agent".into()),
+        vmux_contract::session::Session,
+        vmux_contract::session::SessionId("fixture-session".into()),
+        vmux_contract::session::AgentId("agent".into()),
         vmux_ecs::Cwd(agents.clone()),
         vmux_ecs::ProcessAnchor(vmux_ecs::ProcessId::new()),
-        vmux_ecs::session::RunState::Idle,
+        vmux_contract::session::RunState::Idle,
         super::super::PendingAcpInstall {
             profile: Some(fixture.profile),
             agents,

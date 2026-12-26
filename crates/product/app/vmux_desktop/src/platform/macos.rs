@@ -103,7 +103,7 @@ impl Plugin for MacosRuntimePlugin {
             ))
             .add_observer(attach_activation)
             .add_systems(PostStartup, seed)
-            .add_message::<vmux_ecs::overlay::PopupDismissRequest>()
+            .add_message::<vmux_contract::overlay::PopupDismissRequest>()
             .add_message::<KeyWindowRequest>()
             .add_systems(Update, activate.run_if(not(on_message::<AppExit>)))
             .add_systems(

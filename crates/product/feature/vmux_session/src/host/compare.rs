@@ -5,7 +5,7 @@ use bevy_app::{App, Plugin, Update};
 use bevy_ecs::prelude::*;
 use serde_json::json;
 use vmux_api::protocol::AgentCommandResult;
-use vmux_ecs::agent::{
+use vmux_contract::agent::{
     AgentCommandResponse, AgentRequestMessage, AgentRequestRoutePlugin, AgentRequestRouteSet,
 };
 use vmux_ecs::{PageOpenId, PageOpenTarget};
@@ -232,7 +232,7 @@ mod tests {
             .add_message::<AgentCommandResponse>()
             .add_plugins((
                 vmux_ecs::UiIpcPlugin,
-                vmux_ecs::agent::AgentRequestDispatchPlugin,
+                vmux_contract::agent::AgentRequestDispatchPlugin,
                 CompareSessionsPlugin,
             ));
         let page = app.world_mut().spawn_empty().id();

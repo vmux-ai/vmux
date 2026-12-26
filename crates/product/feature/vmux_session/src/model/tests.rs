@@ -600,7 +600,7 @@ fn domain_plugin_registers_its_durable_components() {
     let mut app = App::new();
     app.add_plugins((vmux_ecs::OperationPlugin, crate::DomainPlugin));
     let registry = app.world().resource::<AppTypeRegistry>().read();
-    let filter = vmux_ecs::store::WorkspaceStored::filter(&registry);
+    let filter = vmux_contract::store::WorkspaceStored::filter(&registry);
 
     assert!(filter.is_allowed::<Session>());
     assert!(filter.is_allowed::<SetupPending>());

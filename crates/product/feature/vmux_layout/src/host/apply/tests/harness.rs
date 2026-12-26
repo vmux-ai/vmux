@@ -169,7 +169,7 @@ fn transfer_text(
     request: On<vmux_ecs::page::ArchiveCaptureRequest>,
     children: Query<&Children>,
     buffers: Query<&UnsavedText>,
-    archives: Query<&vmux_ecs::ArchivedPage>,
+    archives: Query<&vmux_contract::ArchivedPage>,
     mut commands: Commands,
 ) {
     let Ok(archive) = archives.get(request.archive) else {

@@ -92,7 +92,7 @@ fn present(
         (Entity, &PopupBounds, &HostWindow, Has<PopupPresented>),
         (
             With<crate::PopupWebview>,
-            With<vmux_ecs::WindowOverlay>,
+            With<vmux_contract::WindowOverlay>,
             With<WebviewWindowed>,
         ),
     >,

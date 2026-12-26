@@ -11,11 +11,11 @@ categories = ["gui", "asynchronous"]
 [features]
 default = []
 host = ["dep:vmux_profile"]
-contracts = ["ecs", "dep:vmux_api", "vmux_ecs/contracts", "vmux_project?/contracts", "vmux_layout?/contracts"]
-test-harness = ["contracts", "vmux_ecs/ui", "dep:vmux_test"]
-ui = ["contracts", "vmux_ecs/ui", "dep:vmux_ui"]
+contracts = ["ecs", "dep:vmux_api", "vmux_contract/contracts", "vmux_ecs/contracts", "vmux_project?/contracts", "vmux_layout?/contracts"]
+test-harness = ["contracts", "vmux_contract/ui", "vmux_ecs/ui", "dep:vmux_test"]
+ui = ["contracts", "vmux_contract/ui", "vmux_ecs/ui", "dep:vmux_ui"]
 page = ["contracts", "dep:vmux_page"]
-page-host = ["page", "vmux_ecs/ui", "flex", "vmux_page/host"]
+page-host = ["page", "vmux_contract/ui", "vmux_ecs/ui", "flex", "vmux_page/host"]
 page-hot-reload = ["page-host", "vmux_page/hot-reload"]
 page-host-native = ["page-host", "vmux_page/native"]
 window = ["page-host", "runner", "dep:vmux_window", "vmux_sdk/window"]
@@ -98,7 +98,9 @@ daemon = [
     "ecs",
     "runner",
     "vmux_ecs/headless-host",
+    "vmux_contract/headless-host",
     "vmux_ecs/product",
+    "vmux_contract/product",
     "vmux_runner/host",
     "dep:tokio",
     "dep:tracing",
@@ -113,7 +115,7 @@ capture = ["tool", "dep:vmux_input"]
 container = ["layout-runtime", "dep:vmux_container"]
 bookmark-core = ["ecs", "dep:vmux_bookmark"]
 bookmark = ["bookmark-core", "layout-runtime", "vmux_bookmark/host"]
-ecs = ["dep:vmux_ecs", "dep:vmux_sdk", "vmux_sdk/ecs", "vmux_feature/ecs"]
+ecs = ["dep:vmux_contract", "dep:vmux_ecs", "dep:vmux_sdk", "vmux_sdk/ecs", "vmux_feature/ecs"]
 release-flags = ["ecs", "jobs", "dep:vmux_account", "vmux_account/release-flags"]
 feature-flags = ["release-flags", "runtime", "jobs", "host", "dep:vmux_flag", "vmux_flag/profile", "vmux_account/feature-flags"]
 account = ["ecs", "dep:bevy_ecs", "dep:vmux_account"]
@@ -125,12 +127,12 @@ http-server = ["ecs", "dep:vmux_http", "vmux_sdk/http-server"]
 web = ["http-server", "runner", "vmux_http/web"]
 quic-server = ["ecs", "dep:vmux_quic", "vmux_sdk/quic-server"]
 runner = ["ecs", "dep:vmux_runner", "vmux_sdk/runner"]
-store = ["ecs", "dep:vmux_store", "vmux_ecs/store"]
+store = ["ecs", "dep:vmux_store", "vmux_contract/store", "vmux_ecs/store"]
 watch = ["ecs", "vmux_ecs/watch"]
 flex = ["ecs", "dep:vmux_flex", "vmux_sdk/flex"]
 menu = ["ecs", "dep:vmux_menu", "vmux_sdk/menu", "vmux_runner?/menu"]
 menu-native = ["menu", "vmux_menu/native"]
-runtime = ["flex", "jobs", "runner", "vmux_flex/window", "vmux_ecs/host", "vmux_ecs/product", "vmux_runner/winit"]
+runtime = ["flex", "jobs", "runner", "vmux_flex/window", "vmux_contract/host", "vmux_ecs/host", "vmux_contract/product", "vmux_ecs/product", "vmux_runner/winit"]
 command-core = ["ecs", "dep:vmux_command"]
 command = ["command-core", "runtime", "vmux_command/host"]
 setting-core = ["ecs", "dep:vmux_setting"]
@@ -206,6 +208,7 @@ vmux_annotation = { version = "=0.0.35", path = "../feature/vmux_annotation", de
 vmux_bookmark = { version = "=0.0.35", path = "../feature/vmux_bookmark", default-features = false, optional = true }
 vmux_browser = { version = "=0.0.35", path = "../vmux_browser", default-features = false, optional = true }
 vmux_command = { version = "=0.0.35", path = "../feature/vmux_command", default-features = false, optional = true }
+vmux_contract = { version = "=0.0.35", path = "../vmux_contract", optional = true }
 vmux_ecs = { version = "=0.0.35", path = "../../sdk/vmux_ecs", optional = true }
 vmux_editor = { version = "=0.0.35", path = "../feature/vmux_editor", default-features = false, optional = true }
 vmux_explorer = { version = "=0.0.35", path = "../feature/vmux_explorer", default-features = false, optional = true }

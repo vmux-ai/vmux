@@ -15,7 +15,7 @@ use crate::connection::{
 use crate::control::{StoredKeyPrepared, StoredKeyRequest};
 use crate::wire::{Request, Response};
 use crate::{Account, Binding, Location, Root, Server};
-pub use vmux_ecs::account::{RelayAssertion, RelayAssertionUnavailable, RelayAssertions};
+pub use vmux_contract::account::{RelayAssertion, RelayAssertionUnavailable, RelayAssertions};
 
 pub struct RelayAssertionPlugin;
 

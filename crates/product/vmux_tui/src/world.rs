@@ -6,12 +6,12 @@ use bevy::prelude::*;
 use bevy::window::{ExitCondition, PrimaryWindow, WindowPlugin, WindowResolution};
 use vmux_api::{BinEvent, UiEventPermissions};
 use vmux_command::ReadCommandRequests;
+use vmux_contract::store::WorkspaceRestore;
+use vmux_contract::terminal::TerminalLaunch;
 use vmux_ecs::LastActivatedAt;
 use vmux_ecs::event::TerminalUiState;
 use vmux_ecs::page::PageReady;
 use vmux_ecs::profile::{ProfileBootstrapSpec, ProfilePaths, ProjectsRoot};
-use vmux_ecs::store::WorkspaceRestore;
-use vmux_ecs::terminal::TerminalLaunch;
 use vmux_ecs::ui::{UiEmitEvent, UiIpcEpoch, UiIpcGeneration, UiIpcNavigationRevision, UiIpcReady};
 use vmux_ecs::{
     Active, PageNavigation, PageOpenError, PageOpenHandled, PageOpenId, PageOpenRequest,
@@ -111,7 +111,7 @@ impl Plugin for TuiRuntimePlugin {
             vmux_flex::WindowViewportPlugin,
             vmux_ecs::profile::ProfilePlugin,
             vmux_ecs::UiIpcPlugin,
-            vmux_ecs::agent::AgentRequestDispatchPlugin,
+            vmux_contract::agent::AgentRequestDispatchPlugin,
             vmux_ecs::page::PagePlugin,
         ))
         .add_plugins((

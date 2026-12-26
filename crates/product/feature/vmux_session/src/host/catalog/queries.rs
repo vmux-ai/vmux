@@ -14,7 +14,7 @@ use super::super::session::SessionView;
 use crate::event::SessionRepositories;
 use crate::state::{SessionCatalogUiState, SessionDetailUiState, SessionScopeUiState};
 
-pub use vmux_ecs::session::surface::{SessionCatalogView, SessionManagerView};
+pub use vmux_contract::session::surface::{SessionCatalogView, SessionManagerView};
 
 #[derive(Component, Clone)]
 pub(super) struct SessionManagerFallback {
@@ -128,7 +128,7 @@ pub(crate) struct CatalogViews<'w, 's> {
         's,
         (
             &'static EntityTarget<vmux_ecs::profile::ActiveProfile>,
-            &'static vmux_ecs::ProfileId,
+            &'static vmux_contract::ProfileId,
         ),
     >,
     managers: Query<'w, 's, Option<&'static PageMetadata>, With<SessionManagerView>>,
@@ -139,11 +139,15 @@ pub(crate) struct CatalogViews<'w, 's> {
 impl CatalogViews<'_, '_> {
     pub(crate) fn context(
         &self,
-    ) -> Option<(Entity, vmux_ecs::ProfileId, crate::provider::NativeContext)> {
+    ) -> Option<(
+        Entity,
+        vmux_contract::ProfileId,
+        crate::provider::NativeContext,
+    )> {
         let current = self.profiles.single().ok()?;
         Some((
             current.entity,
-            vmux_ecs::ProfileId(current.profile.0.id().to_string()),
+            vmux_contract::ProfileId(current.profile.0.id().to_string()),
             crate::provider::NativeContext::capture(
                 Some(current.entity),
                 Some(&current.profile.0),

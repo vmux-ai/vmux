@@ -3,12 +3,12 @@ use std::path::{Path, PathBuf};
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
 use vmux_api::protocol::ClientMessage;
-use vmux_ecs::agent::AgentContinuationRequest;
+use vmux_contract::agent::AgentContinuationRequest;
+use vmux_contract::session::{Session, SessionId};
 use vmux_ecs::layout::tab::{
     Tab, TabDirDecided, TabWorkspace, TabWorktree, TabWorktreeUnavailable,
 };
 use vmux_ecs::service::ServiceRequest;
-use vmux_ecs::session::{Session, SessionId};
 use vmux_ecs::{Cwd, EntityTarget};
 use vmux_git::worktree::CheckoutInfo;
 use vmux_worktree::{GeneratedTabName, TabWorktreeActivation, TabWorktreeReady};
@@ -17,7 +17,7 @@ pub(super) use candidates::ExistingWorktreeCandidates;
 pub(super) use selection::AgentWorkspacePicker;
 pub(crate) use selection::PendingWorkspacePicker;
 use selection::WorkspaceSelectionPlugin;
-pub use vmux_ecs::space::{PendingProject, RepositoryNeedsWorktree};
+pub use vmux_contract::space::{PendingProject, RepositoryNeedsWorktree};
 
 mod candidates;
 mod selection;

@@ -2,7 +2,7 @@ use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
 use vmux_api::protocol::{AgentCommandResult, ProcessId};
 use vmux_api::target::TargetSpec;
-use vmux_ecs::agent::{
+use vmux_contract::agent::{
     AgentCommandResponse, AgentRequestMessage, AgentRequestRoutePlugin, AgentRequestRouteSet,
 };
 use vmux_ecs::layout::space::{Space, SpaceId};
@@ -242,7 +242,7 @@ fn delete(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use vmux_ecs::agent::{AgentReply, CommandOrigin};
+    use vmux_contract::agent::{AgentReply, CommandOrigin};
 
     #[test]
     fn rename_and_delete_resolve_space_target_and_reject_missing() {

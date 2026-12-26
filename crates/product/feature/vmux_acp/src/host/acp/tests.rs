@@ -1,11 +1,11 @@
 use super::*;
 use bevy_app::prelude::App;
 use bevy_ecs::prelude::Name;
+use vmux_contract::session::{AgentId, RunState, Session, SessionId};
 use vmux_ecs::Cwd;
 use vmux_ecs::event::InstallPhase;
 use vmux_ecs::profile::{ActiveProfile, Profile, ProfileDirectories, ProfilePaths};
 use vmux_ecs::service::ServiceConnected;
-use vmux_ecs::session::{AgentId, RunState, Session, SessionId};
 use vmux_test::{TestDriver, TestTempDir};
 
 #[test]
@@ -31,7 +31,7 @@ impl InstallFixture {
             install::InstallPlugin,
         ))
         .add_message::<ServiceRequest>()
-        .add_message::<vmux_ecs::agent::SwapStackSession>();
+        .add_message::<vmux_contract::agent::SwapStackSession>();
         app.world_mut().spawn((
             Name::new("Test"),
             ActiveProfile(Profile::named("test")),
@@ -281,7 +281,7 @@ fn deliver_injects_resolved_profile_and_project_mcp_servers_into_spawn_request()
         ))
         .add_systems(Update, resolve_fixture_mcp)
         .add_message::<ServiceRequest>()
-        .add_message::<vmux_ecs::agent::SwapStackSession>();
+        .add_message::<vmux_contract::agent::SwapStackSession>();
     app.world_mut().spawn((
         Name::new("Test"),
         ActiveProfile(Profile::named("test")),

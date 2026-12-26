@@ -96,14 +96,14 @@ impl SyncProjection<'_, '_> {
 
 fn publish(
     projection: SyncProjection,
-    roots: Query<(Entity, Has<vmux_ecs::account::ProfileSyncAvailable>), With<crate::Root>>,
+    roots: Query<(Entity, Has<vmux_contract::account::ProfileSyncAvailable>), With<crate::Root>>,
     accounts: Query<&ChildOf, With<crate::Account>>,
     profiles: Query<
         (
             Entity,
             &Id,
             &crate::Owner,
-            Option<&vmux_ecs::account::ProfileSyncActivity>,
+            Option<&vmux_contract::account::ProfileSyncActivity>,
         ),
         (With<crate::Profile>, Without<crate::mutations::Proposal>),
     >,
@@ -112,7 +112,7 @@ fn publish(
             Entity,
             &ChildOf,
             &Id,
-            Has<vmux_ecs::account::RemoteProfileVisible>,
+            Has<vmux_contract::account::RemoteProfileVisible>,
         ),
         With<RemoteProfile>,
     >,
@@ -123,11 +123,11 @@ fn publish(
         if available && !has_available {
             commands
                 .entity(root)
-                .insert(vmux_ecs::account::ProfileSyncAvailable);
+                .insert(vmux_contract::account::ProfileSyncAvailable);
         } else if !available && has_available {
             commands
                 .entity(root)
-                .remove::<vmux_ecs::account::ProfileSyncAvailable>();
+                .remove::<vmux_contract::account::ProfileSyncAvailable>();
         }
     }
     for (entity, parent, id, has_visible) in &remotes {
@@ -135,11 +135,11 @@ fn publish(
         if visible && !has_visible {
             commands
                 .entity(entity)
-                .insert(vmux_ecs::account::RemoteProfileVisible);
+                .insert(vmux_contract::account::RemoteProfileVisible);
         } else if !visible && has_visible {
             commands
                 .entity(entity)
-                .remove::<vmux_ecs::account::RemoteProfileVisible>();
+                .remove::<vmux_contract::account::RemoteProfileVisible>();
         }
     }
     for (entity, id, owner, existing) in &profiles {
@@ -150,7 +150,7 @@ fn publish(
                 let (pending, active, _) = projection.activity(root, profile_id);
                 let conflict = projection.conflict(root, profile_id).map(
                     |(id, remote_revision, remote_deleted, remote_name)| {
-                        vmux_ecs::account::ProfileSyncConflict {
+                        vmux_contract::account::ProfileSyncConflict {
                             id,
                             remote_revision,
                             remote_deleted,
@@ -158,7 +158,7 @@ fn publish(
                         }
                     },
                 );
-                vmux_ecs::account::ProfileSyncActivity {
+                vmux_contract::account::ProfileSyncActivity {
                     pending,
                     active,
                     conflict,

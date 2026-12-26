@@ -12,8 +12,8 @@ use bevy_ecs::schedule::{NodeId, Schedules, SystemSet};
 use bevy_ecs::system::RunSystemOnce;
 use vmux_api::command_bar::{CommandBarOpenEvent, CommandBarUiState, CommandBarUiStatePatch};
 use vmux_api::open_target::OpenTarget;
+use vmux_contract::overlay::OverlayState;
 use vmux_ecs::launcher::HostsLauncher;
-use vmux_ecs::overlay::OverlayState;
 use vmux_ecs::page::HostsPage;
 use vmux_ecs::{PageMetadata, UiStateWrite};
 use vmux_ui::i18n::Locale;
@@ -217,7 +217,7 @@ fn hidden_prewarmed_modal_is_not_command_bar_open() {
         &Node,
         &Visibility,
         Has<KeyboardOwner>,
-        Has<vmux_ecs::overlay::OverlayShownInline>,
+        Has<vmux_contract::overlay::OverlayShownInline>,
     ), With<CommandBar>>();
     let open = OverlayState::from_surfaces(query.iter(app.world())).owns_input();
     assert!(!open);
@@ -770,7 +770,7 @@ fn deactivation_closes_the_panel_and_modal_without_restoring_keyboard_focus() {
         bevy_app::TaskPoolPlugin::default(),
         vmux_ecs::time::TimePlugin,
         vmux_ecs::UiIpcPlugin,
-        vmux_ecs::agent::AgentRequestDispatchPlugin,
+        vmux_contract::agent::AgentRequestDispatchPlugin,
         vmux_feature::RegistryPlugin,
         CommandPlugin,
         ControllerPlugin,
@@ -830,7 +830,7 @@ fn dismiss_action_closes_command_bar_modal_in_one_pass() {
         bevy_app::TaskPoolPlugin::default(),
         vmux_ecs::time::TimePlugin,
         vmux_ecs::UiIpcPlugin,
-        vmux_ecs::agent::AgentRequestDispatchPlugin,
+        vmux_contract::agent::AgentRequestDispatchPlugin,
         vmux_feature::RegistryPlugin,
         CommandPlugin,
     ))
@@ -935,7 +935,7 @@ fn command_bar_open_runs_after_tab_commands() {
         bevy_app::TaskPoolPlugin::default(),
         vmux_ecs::time::TimePlugin,
         vmux_ecs::UiIpcPlugin,
-        vmux_ecs::agent::AgentRequestDispatchPlugin,
+        vmux_contract::agent::AgentRequestDispatchPlugin,
         vmux_feature::RegistryPlugin,
         CommandPlugin,
     ))

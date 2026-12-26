@@ -3,8 +3,8 @@ use bevy_ecs::prelude::*;
 use bevy_ecs::schedule::ApplyDeferred;
 use vmux_api::BuiltinIcon;
 use vmux_api::address::{AddressIntent, AddressOption, PageAddress, PageAddressPublish};
+pub use vmux_contract::session::surface::{SetupTarget, SetupView};
 use vmux_ecs::page::{HostsPage, PrewarmedPage};
-pub use vmux_ecs::session::surface::{SetupTarget, SetupView};
 use vmux_ecs::{
     EntityTarget, EntityTargetOps, PageMetadata, PageOpenRequest, PageOpenTarget, ProcessAnchor,
     UiEvent, UiStateWrite, UiStateWriter,

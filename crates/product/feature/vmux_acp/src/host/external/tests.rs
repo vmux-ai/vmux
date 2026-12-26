@@ -9,25 +9,25 @@ use bevy_ecs::system::RunSystemOnce;
 use vmux_api::chat::ResumeSession;
 use vmux_api::open_target::OpenTarget;
 use vmux_api::protocol::AcpProviderSession;
-use vmux_ecs::layout::TabLayoutSpawnRequest;
-use vmux_ecs::page::PageReady;
-use vmux_ecs::profile::{ActiveProfile, Profile, ProfileDirectories, ProfilePaths};
-use vmux_ecs::service::{ServiceConnected, ServiceRequest};
-use vmux_ecs::session::history::{
+use vmux_contract::session::history::{
     Read as HistoryRead, Received as HistoryReceived, Versions as HistoryVersions,
 };
-use vmux_ecs::session::provider::{
+use vmux_contract::session::provider::{
     Capability as CatalogCapability, Entries as ProviderEntries, Generation as CatalogGeneration,
     Opening, Origin as CatalogOrigin, Read as CatalogRead, Received as CatalogReceived,
     Source as CatalogSource, Started as CatalogReadStarted,
 };
-use vmux_ecs::session::surface::{SessionManagerView, SessionView};
-use vmux_ecs::session::{
+use vmux_contract::session::surface::{SessionManagerView, SessionView};
+use vmux_contract::session::{
     AgentFamily, AgentId, ArchiveRequest, ArchiveState, ConversationAppendReceived, CreateRequest,
     Created, ProviderArchive, ProviderArchiveCompleted, ProviderArchiveWriteRequest, ProviderKind,
     ProviderSession, ProviderSessionId, ProviderSessionKey, Route, RunState, Session, SessionId,
     SnapshotReceived, SourceUpdatedAt, Transcripts,
 };
+use vmux_ecs::layout::TabLayoutSpawnRequest;
+use vmux_ecs::page::PageReady;
+use vmux_ecs::profile::{ActiveProfile, Profile, ProfileDirectories, ProfilePaths};
+use vmux_ecs::service::{ServiceConnected, ServiceRequest};
 use vmux_ecs::watch::{
     FileWatch, FileWatchEventKind, FileWatchPlugin, FileWatchSet, WatchMode, Watching,
 };
@@ -288,7 +288,7 @@ impl ImportFixture {
         app.update();
         let entry = app
             .world_mut()
-            .query_filtered::<Entity, With<vmux_ecs::session::provider::Entry>>()
+            .query_filtered::<Entity, With<vmux_contract::session::provider::Entry>>()
             .single(app.world())
             .unwrap();
         Self {

@@ -4,7 +4,7 @@ use bevy_reflect::prelude::*;
 use bevy_world_serialization::{DynamicEntity, DynamicWorld};
 use std::any::TypeId;
 use std::collections::HashSet;
-use vmux_ecs::session::AgentId;
+use vmux_contract::session::AgentId;
 use vmux_ecs::{Cwd, PageMetadata};
 
 pub(super) struct Snapshot(pub(super) DynamicWorld);
@@ -133,8 +133,9 @@ impl StoredPage<'_> {
 mod tests {
     use super::*;
     use bevy_ecs::relationship::RelationshipTarget;
-    use vmux_ecs::session::{Session, SessionId};
-    use vmux_ecs::store::{RestoreValidatorOps, WorkspaceRestoreValidator};
+    use vmux_contract::session::{Session, SessionId};
+    use vmux_contract::store::WorkspaceRestoreValidator;
+    use vmux_ecs::store::RestoreValidatorOps;
 
     #[test]
     fn recovery_refuses_duplicate_identities_before_discarding_orphaned_scaffolds() {

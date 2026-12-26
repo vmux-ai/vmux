@@ -4,8 +4,9 @@ use bevy::prelude::*;
 use bevy::window::PrimaryWindow;
 use bevy_cef::prelude::{Browsers, HostWindow};
 use vmux_api::input::KeyStroke;
+use vmux_contract::ArchivedPage;
 use vmux_ecs::event::{FileResizeEvent, FileUiState};
-use vmux_ecs::{ArchivedPage, PageMetadata, UiState};
+use vmux_ecs::{PageMetadata, UiState};
 use vmux_layout::{
     pane::PaneBundle,
     space::{Space, SpaceId},
@@ -25,7 +26,7 @@ impl ArchiveEditorFixture {
         let mut app = App::new();
         app.add_plugins(MinimalPlugins)
             .add_plugins(ArchiveTestHarnessPlugin)
-            .add_message::<vmux_ecs::ColorSchemeChanged>()
+            .add_message::<vmux_contract::ColorSchemeChanged>()
             .insert_non_send(Browsers::default())
             .insert_resource(vmux_job::BlockingRuntime::new(
                 vmux_job::BlockingPool::new("archive-files", 1, 1),
@@ -39,7 +40,7 @@ impl ArchiveEditorFixture {
             .add_plugins((
                 vmux_app::VmuxEcsPlugin,
                 vmux_ecs::UiIpcPlugin,
-                vmux_ecs::agent::AgentRequestDispatchPlugin,
+                vmux_contract::agent::AgentRequestDispatchPlugin,
                 vmux_ecs::page::PagePlugin,
                 vmux_job::JobsPlugin,
             ))
@@ -56,7 +57,7 @@ impl ArchiveEditorFixture {
                 vmux_editor::EditorPlugin,
             ));
         app.world_mut().spawn((
-            vmux_ecs::AppearanceState::default(),
+            vmux_contract::AppearanceState::default(),
             vmux_setting::MonospaceFont::default(),
         ));
         <vmux_editor::EditorSettings as vmux_feature::settings::SettingsSection>::set_in(
@@ -324,7 +325,7 @@ impl ArchiveEditorFixture {
                 .app
                 .world_mut()
                 .entity_mut(stack)
-                .take::<vmux_ecs::store::PageRestore>();
+                .take::<vmux_contract::store::PageRestore>();
             let mut task = self
                 .app
                 .world_mut()

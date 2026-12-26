@@ -32,7 +32,7 @@ impl ModalFixture {
             vmux_ecs::time::TimePlugin,
             vmux_ecs::PrimitivesPlugin,
             vmux_ecs::UiIpcPlugin,
-            vmux_ecs::agent::AgentRequestDispatchPlugin,
+            vmux_contract::agent::AgentRequestDispatchPlugin,
             vmux_ecs::UiStatePlugin::<vmux_layout::state::LayoutUiState>::with_post_update_flush(),
             BrowserOpenPlugin,
         ))
@@ -311,7 +311,7 @@ fn setup_sign_in_opens_a_source_window_modal_without_replacing_the_conversation(
         fixture
             .app
             .world()
-            .get::<vmux_ecs::FixedWindowOverlay>(popup)
+            .get::<vmux_contract::FixedWindowOverlay>(popup)
             .is_some()
     );
     assert!(
@@ -450,7 +450,7 @@ fn account_pages_preserve_the_source_and_choose_layout_from_logical_width() {
             vmux_ecs::time::TimePlugin,
             vmux_ecs::PrimitivesPlugin,
             vmux_ecs::UiIpcPlugin,
-            vmux_ecs::agent::AgentRequestDispatchPlugin,
+            vmux_contract::agent::AgentRequestDispatchPlugin,
         ))
         .add_plugins(
             vmux_ecs::UiStatePlugin::<vmux_layout::state::LayoutUiState>::with_post_update_flush(),

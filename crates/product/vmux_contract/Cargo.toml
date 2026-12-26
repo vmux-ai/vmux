@@ -1,0 +1,46 @@
+[package]
+name = "vmux_contract"
+description = "Shared product ECS contract types, messages, and store domains for Vmux"
+version.workspace = true
+edition.workspace = true
+license = "GPL-3.0-or-later"
+homepage.workspace = true
+repository.workspace = true
+keywords = ["bevy", "ecs", "vmux", "contracts"]
+categories = ["gui", "asynchronous"]
+
+[features]
+default = []
+records = ["bevy_ecs/serialize", "bevy_ecs/reflect_auto_register", "vmux_ecs/records"]
+contracts = ["dep:rkyv", "dep:serde_json", "dep:vmux_api", "vmux_ecs/contracts"]
+product = ["contracts", "vmux_api/product", "vmux_ecs/product"]
+ui = ["contracts", "vmux_ecs/ui"]
+store = ["dep:vmux_store", "vmux_ecs/store"]
+flex = ["dep:vmux_flex", "vmux_ecs/flex"]
+headless-host = [
+    "contracts",
+    "store",
+    "vmux_ecs/headless-host",
+]
+host = [
+    "headless-host",
+    "ui",
+    "flex",
+    "vmux_ecs/host",
+]
+
+[dependencies]
+bevy_app = { workspace = true }
+bevy_ecs = { workspace = true }
+bevy_reflect = { workspace = true }
+rkyv = { workspace = true, optional = true }
+serde = { workspace = true }
+serde_json = { workspace = true, optional = true }
+uuid = { workspace = true }
+vmux_api = { version = "=0.0.35", path = "../../sdk/vmux_api", features = ["bevy"], optional = true }
+vmux_ecs = { version = "=0.0.35", path = "../../sdk/vmux_ecs" }
+vmux_flex = { version = "=0.0.35", path = "../../sdk/vmux_flex", optional = true }
+vmux_store = { version = "=0.0.35", path = "../../sdk/vmux_store", optional = true }
+
+[lints]
+workspace = true

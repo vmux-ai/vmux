@@ -3,11 +3,11 @@ use std::path::{Path, PathBuf};
 use bevy::ecs::relationship::Relationship;
 use bevy::prelude::*;
 use vmux_api::protocol::ProcessId;
+use vmux_contract::space::WorkspaceCwd;
 use vmux_ecs::PageMetadata;
 use vmux_ecs::layout::pane::{Pane, PaneSplit, SpawnCounter, SpawnSeq};
 use vmux_ecs::layout::stack::Stack;
 use vmux_ecs::layout::tab::Tab;
-use vmux_ecs::space::WorkspaceCwd;
 
 use crate::launch::TerminalLaunch;
 use crate::{AgentRunTerminal, LiveTerminal, Terminal};
@@ -277,8 +277,9 @@ impl AgentPanes<'_, '_> {
 pub(in crate::host) struct AgentRunContext<'w, 's> {
     agent_terminals: Query<'w, 's, (Entity, &'static ProcessId, &'static ChildOf)>,
     pub(super) terminals: RunTerminals<'w, 's>,
-    session_targets: Query<'w, 's, &'static vmux_ecs::EntityTarget<vmux_ecs::session::Session>>,
-    sessions: Query<'w, 's, &'static vmux_ecs::Cwd, With<vmux_ecs::session::Session>>,
+    session_targets:
+        Query<'w, 's, &'static vmux_ecs::EntityTarget<vmux_contract::session::Session>>,
+    sessions: Query<'w, 's, &'static vmux_ecs::Cwd, With<vmux_contract::session::Session>>,
     pub(super) panes: AgentPanes<'w, 's>,
     tabs: Query<'w, 's, &'static Tab>,
     settings: Query<'w, 's, &'static vmux_feature::settings::SettingsDocument>,
@@ -333,11 +334,11 @@ impl AgentRunContext<'_, '_> {
 
     pub(super) fn resolve_explicit_terminal(
         &self,
-        origin: &vmux_ecs::agent::CommandOrigin,
+        origin: &vmux_contract::agent::CommandOrigin,
         anchor: Option<ProcessId>,
         process_id: ProcessId,
     ) -> Result<TerminalLaunch, String> {
-        let anchor_pane = if matches!(origin, vmux_ecs::agent::CommandOrigin::Agent { .. }) {
+        let anchor_pane = if matches!(origin, vmux_contract::agent::CommandOrigin::Agent { .. }) {
             let Some(anchor) = anchor else {
                 return Err("self process not found".to_string());
             };

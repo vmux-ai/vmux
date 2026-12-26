@@ -1,8 +1,8 @@
 use bevy_ecs::prelude::*;
 use bevy_ecs::system::SystemParam;
+use vmux_contract::session::{LiveViewPolicy, Session};
 use vmux_ecs::EntityTarget;
 use vmux_ecs::layout::tab::{Tab, TabWorkspace};
-use vmux_ecs::session::{LiveViewPolicy, Session};
 
 use crate::policy::AcpWorkspacePolicy;
 
@@ -21,8 +21,8 @@ pub(super) struct PromptWorkspace<'w, 's> {
     session_views: Query<'w, 's, (Entity, &'static EntityTarget<Session>)>,
     tabs: Query<'w, 's, &'static Tab>,
     workspaces: Query<'w, 's, (), With<TabWorkspace>>,
-    pending: Query<'w, 's, (), With<vmux_ecs::space::PendingProject>>,
-    worktrees: Query<'w, 's, (), With<vmux_ecs::space::RepositoryNeedsWorktree>>,
+    pending: Query<'w, 's, (), With<vmux_contract::space::PendingProject>>,
+    worktrees: Query<'w, 's, (), With<vmux_contract::space::RepositoryNeedsWorktree>>,
 }
 
 impl PromptWorkspace<'_, '_> {

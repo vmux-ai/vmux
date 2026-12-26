@@ -10,9 +10,10 @@ keywords = ["acp", "ai", "agent", "bevy", "vmux"]
 categories = ["development-tools", "asynchronous"]
 [features]
 default = ["host"]
-approvals = ["dep:bevy_app", "dep:bevy_ecs", "dep:ron", "dep:tracing", "dep:vmux_ecs", "dep:vmux_job"]
+approvals = ["dep:bevy_app", "dep:bevy_ecs", "dep:ron", "dep:tracing", "dep:vmux_contract", "dep:vmux_ecs", "dep:vmux_job"]
 service = [
     "vmux_ecs/headless-host",
+    "vmux_contract/headless-host",
     "dep:vmux_job",
     "dep:agent-client-protocol",
     "dep:base64",
@@ -25,6 +26,7 @@ service = [
     "dep:tracing",
     "dep:url",
     "dep:vmux_ecs",
+    "dep:vmux_contract",
     "dep:vmux_path",
     "dep:vmux_process",
     "dep:vmux_transport",
@@ -32,6 +34,7 @@ service = [
 host = [
     "approvals",
     "vmux_ecs/host",
+    "vmux_contract/host",
     "dep:base64",
     "dep:bevy_ecs",
     "dep:bevy_reflect",
@@ -53,6 +56,7 @@ host = [
     "dep:vmux_artifact",
     "vmux_feature/command",
     "dep:vmux_ecs",
+    "dep:vmux_contract",
     "dep:vmux_flex",
     "dep:vmux_git",
     "dep:vmux_path",
@@ -69,6 +73,7 @@ path = "src/lib.rs"
 [dependencies]
 vmux_feature = { version = "=0.0.35", path = "../../../sdk/vmux_feature", default-features = false, features = ["ecs"] }
 bevy_ecs = { workspace = true, optional = true }
+vmux_contract = { version = "=0.0.35", path = "../../vmux_contract", default-features = false, features = ["contracts", "product"], optional = true }
 vmux_ecs = { version = "=0.0.35", path = "../../../sdk/vmux_ecs", optional = true, default-features = false, features = ["contracts", "product"] }
 vmux_job = { version = "=0.0.35", path = "../../../sdk/vmux_job", optional = true }
 bevy_app = { workspace = true, optional = true }

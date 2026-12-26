@@ -5,8 +5,8 @@ use tokio::sync::{mpsc, oneshot};
 use vmux_api::protocol::{
     AgentListAgents, AgentListTeam, SharedFailure, SharedMessage, SharedResponse,
 };
+use vmux_contract::session::SessionId;
 use vmux_ecs::service::{Shutdown, ShutdownComplete, ShutdownPending};
-use vmux_ecs::session::SessionId;
 use vmux_ecs::{
     EntityTarget, OperationBundle, OperationCompleted, OperationRetained, OperationState,
     OperationTarget, TokioTask, Uuid,

@@ -1,6 +1,6 @@
 use bevy::prelude::*;
 use vmux_api::protocol::{AgentCommandResult, AgentRequestId};
-use vmux_ecs::agent::{
+use vmux_contract::agent::{
     AgentCommandResponse, AgentReply, AgentRequestMessage, AgentRequestRoutePlugin,
     AgentRequestRouteSet, CommandOrigin,
 };

@@ -1,6 +1,8 @@
 use bevy_app::{App, Plugin, Update};
 use bevy_ecs::prelude::*;
-pub use vmux_ecs::session::remote::{ChatModeStateChanged, ChatModelStateChanged, Models, Picker};
+pub use vmux_contract::session::remote::{
+    ChatModeStateChanged, ChatModelStateChanged, Models, Picker,
+};
 
 use super::state::{ChatRuntime, ChatUiStateProjection, RepublishChatUiState};
 #[cfg(all(test, host))]

@@ -17,7 +17,7 @@ use vmux_session::{RunState, Stage, StageDefinition, StageId};
 #[cfg(test)]
 use vmux_api::ProcessId;
 #[cfg(test)]
-use vmux_ecs::agent::{AgentContinuationRequest, AgentSessionRoot};
+use vmux_contract::agent::{AgentContinuationRequest, AgentSessionRoot};
 #[cfg(test)]
 use vmux_ecs::launcher::HostsLauncher;
 #[cfg(test)]

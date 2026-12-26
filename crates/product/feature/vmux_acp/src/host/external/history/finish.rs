@@ -2,8 +2,8 @@ use std::collections::HashSet;
 
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
-use vmux_ecs::session::SessionId;
-use vmux_ecs::session::history::{
+use vmux_contract::session::SessionId;
+use vmux_contract::session::history::{
     Committed as HistoryCommitted, Read as HistoryRead, Received as HistoryReceived,
     Versions as HistoryVersions,
 };
@@ -89,15 +89,15 @@ fn commit_pages(
     reads: Query<(
         &ChildOf,
         Option<&HistoryRead>,
-        &vmux_ecs::session::history::Page,
+        &vmux_contract::session::history::Page,
     )>,
     mut sessions: Query<(
         Option<&EntityTarget<HistoryRead>>,
-        Option<&mut vmux_ecs::session::history::Window>,
+        Option<&mut vmux_contract::session::history::Window>,
         Option<&SessionId>,
     )>,
     versions: HistoryVersions,
-    mut more: MessageWriter<vmux_ecs::session::history::MoreRequest>,
+    mut more: MessageWriter<vmux_contract::session::history::MoreRequest>,
     mut commands: Commands,
 ) {
     let mut handled = HashSet::new();
@@ -130,7 +130,7 @@ fn commit_pages(
                 })
                 && let Some(id) = session_id
             {
-                more.write(vmux_ecs::session::history::MoreRequest {
+                more.write(vmux_contract::session::history::MoreRequest {
                     session: id.clone(),
                     generation: window.generation,
                 });
@@ -157,7 +157,7 @@ fn commit(
             Option<&ConversationReadReady>,
             Has<FailedConversationRead>,
         ),
-        Without<vmux_ecs::session::history::Page>,
+        Without<vmux_contract::session::history::Page>,
     >,
     sessions: Query<(
         Option<&EntityTarget<HistoryRead>>,

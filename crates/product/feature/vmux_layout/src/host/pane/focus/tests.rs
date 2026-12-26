@@ -482,8 +482,8 @@ fn inline_command_bar_keeps_its_pane_until_closed() {
         .app
         .world_mut()
         .spawn((
-            vmux_ecs::WindowOverlay,
-            vmux_ecs::OverlayShownInline,
+            vmux_contract::WindowOverlay,
+            vmux_contract::OverlayShownInline,
             HostWindow(fixture.window),
             crate::window::WindowHost(fixture.window),
             Node {
@@ -502,7 +502,7 @@ fn inline_command_bar_keeps_its_pane_until_closed() {
         .app
         .world_mut()
         .entity_mut(bar)
-        .remove::<vmux_ecs::OverlayShownInline>();
+        .remove::<vmux_contract::OverlayShownInline>();
     fixture.app.update();
     assert_eq!(fixture.focused().stack, Some(fixture.right_stack));
     fixture.pointer(Vec2::new(402.0, 225.0), false);
@@ -514,7 +514,11 @@ fn inline_command_bar_keeps_its_pane_until_closed() {
 fn overlay_input_preserves_selection_and_consumes_modal_clicks() {
     for scope in 0..4 {
         let mut fixture = HoverFixture::new();
-        let overlay = fixture.app.world_mut().spawn(vmux_ecs::WindowOverlay).id();
+        let overlay = fixture
+            .app
+            .world_mut()
+            .spawn(vmux_contract::WindowOverlay)
+            .id();
         if scope != 3 {
             fixture
                 .app

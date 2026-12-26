@@ -9,7 +9,7 @@ use vmux_ecs::{ArchivedAt, CreatedAt, Cwd, Description, LastActivatedAt, UnixMil
 use record::CreationBundle;
 pub use record::{Creation, Mutation, MutationKind};
 pub use reply::{Committed, Rejected, Rejection};
-pub use vmux_ecs::session::mutation::Request;
+pub use vmux_contract::session::mutation::Request;
 
 use crate::{
     AgentConversationTitle, Created, LocalTask, Session, SessionId, Stage, StageChangedAt,
@@ -45,7 +45,7 @@ impl Plugin for MutationPlugin {
     }
 }
 
-#[vmux_ecs::store(domain = vmux_ecs::store::WorkspaceStore, track;
+#[vmux_ecs::store(domain = vmux_contract::store::WorkspaceStore, track;
     Cwd,
     Description,
     CreatedAt,

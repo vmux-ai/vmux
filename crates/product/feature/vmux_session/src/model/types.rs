@@ -1,4 +1,4 @@
-pub use vmux_ecs::session::model::{
+pub use vmux_contract::session::model::{
     AgentFamily, AgentId, ArchiveRequest, BackgroundWorkflow, Cleanup, CleanupRequest,
     CreateRequest, Created, DescriptionUpdateRequest, InitialPromptSubmitted, LiveViewPolicy,
     LiveViewPolicyOps, LocalTask, ProviderArchive, ProviderArchiveCompleted,

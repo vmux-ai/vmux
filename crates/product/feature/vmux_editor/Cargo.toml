@@ -18,6 +18,7 @@ tool = [
     "dep:serde_json",
     "dep:url",
     "dep:vmux_ecs",
+    "dep:vmux_contract",
     "dep:vmux_tool",
     "dep:vmux_transport",
 ]
@@ -92,6 +93,7 @@ unicode-segmentation = { version = "1", optional = true }
 url = { workspace = true, optional = true }
 vmux_api = { version = "=0.0.35", path = "../../../sdk/vmux_api", features = ["product"] }
 vmux_diff = { version = "=0.0.35", path = "../../../sdk/vmux_diff", optional = true }
+vmux_contract = { version = "=0.0.35", path = "../../vmux_contract", features = ["host", "product"], optional = true }
 vmux_ecs = { version = "=0.0.35", path = "../../../sdk/vmux_ecs", features = ["host", "product"], optional = true }
 vmux_flex = { version = "=0.0.35", path = "../../../sdk/vmux_flex", optional = true }
 vmux_git = { version = "=0.0.35", path = "../../../sdk/vmux_git", optional = true }

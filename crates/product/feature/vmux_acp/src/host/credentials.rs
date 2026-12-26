@@ -1,10 +1,12 @@
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
 use vmux_api::protocol::ClientMessage;
+use vmux_contract::session::onboarding::{
+    ChatSaveKey, KeyEntryUiState, KeyPending, OnboardingSaveKey,
+};
+use vmux_contract::session::surface::{SessionManagerView, SessionViews};
+use vmux_contract::session::{AgentId, Session, SessionId};
 use vmux_ecs::service::ServiceRequest;
-use vmux_ecs::session::onboarding::{ChatSaveKey, KeyEntryUiState, KeyPending, OnboardingSaveKey};
-use vmux_ecs::session::surface::{SessionManagerView, SessionViews};
-use vmux_ecs::session::{AgentId, Session, SessionId};
 use vmux_ecs::{TaskPoll, UiEvent, UiIpcEventPlugin, UiStateWriter};
 
 use super::onboarding::{AgentCredential, AgentKey};
@@ -18,7 +20,7 @@ impl bevy_app::Plugin for CredentialsPlugin {
             return;
         }
         app.add_plugins(UiIpcEventPlugin::<(OnboardingSaveKey, ChatSaveKey)>::default())
-            .add_message::<vmux_ecs::session::surface::RecoverPrompt>()
+            .add_message::<vmux_contract::session::surface::RecoverPrompt>()
             .add_observer(save)
             .add_observer(replace)
             .add_systems(
@@ -39,15 +41,15 @@ struct Recovery<'w, 's> {
         (
             &'static SessionId,
             &'static AgentId,
-            &'static vmux_ecs::session::RunState,
-            Option<&'static vmux_ecs::session::RunError>,
-            Option<&'static vmux_ecs::session::Authentication>,
+            &'static vmux_contract::session::RunState,
+            Option<&'static vmux_contract::session::RunError>,
+            Option<&'static vmux_contract::session::Authentication>,
         ),
         With<Session>,
     >,
-    transcripts: vmux_ecs::session::Transcripts<'w, 's>,
-    queues: vmux_ecs::session::QueuedPrompts<'w, 's>,
-    recoveries: MessageWriter<'w, vmux_ecs::session::surface::RecoverPrompt>,
+    transcripts: vmux_contract::session::Transcripts<'w, 's>,
+    queues: vmux_contract::session::QueuedPrompts<'w, 's>,
+    recoveries: MessageWriter<'w, vmux_contract::session::surface::RecoverPrompt>,
     requests: MessageWriter<'w, ServiceRequest>,
 }
 
@@ -140,9 +142,9 @@ fn replace(
         (
             &SessionId,
             &AgentId,
-            &vmux_ecs::session::RunState,
-            Option<&vmux_ecs::session::RunError>,
-            Option<&vmux_ecs::session::Authentication>,
+            &vmux_contract::session::RunState,
+            Option<&vmux_contract::session::RunError>,
+            Option<&vmux_contract::session::Authentication>,
         ),
         With<Session>,
     >,
@@ -162,8 +164,8 @@ fn replace(
     let Ok((session, agent, state, error, authentication)) = sessions.get(entity) else {
         return;
     };
-    let needs_credentials = matches!(state, vmux_ecs::session::RunState::Errored)
-        && error.is_some_and(|error| vmux_ecs::session::Failure(&error.0).needs_credentials());
+    let needs_credentials = matches!(state, vmux_contract::session::RunState::Errored)
+        && error.is_some_and(|error| vmux_contract::session::Failure(&error.0).needs_credentials());
     if !needs_credentials && !authentication.is_some_and(|authentication| authentication.active) {
         return;
     }
@@ -223,23 +225,23 @@ fn finish(
                     recovery.sessions.get(current)
                 && session == expected
                 && current_agent == agent
-                && ((matches!(state, vmux_ecs::session::RunState::Errored)
+                && ((matches!(state, vmux_contract::session::RunState::Errored)
                     && error.is_some_and(|error| {
-                        vmux_ecs::session::Failure(&error.0).needs_credentials()
+                        vmux_contract::session::Failure(&error.0).needs_credentials()
                     }))
                     || authentication.is_some_and(|authentication| authentication.active))
             {
-                if matches!(state, vmux_ecs::session::RunState::Errored)
+                if matches!(state, vmux_contract::session::RunState::Errored)
                     && recovery.queues.empty(current)
                 {
                     for message in recovery.transcripts.get(current).messages.iter().rev() {
                         if let vmux_api::session::Message::User { text, .. } = message {
-                            recovery
-                                .recoveries
-                                .write(vmux_ecs::session::surface::RecoverPrompt {
+                            recovery.recoveries.write(
+                                vmux_contract::session::surface::RecoverPrompt {
                                     session: session.clone(),
                                     text: text.clone(),
-                                });
+                                },
+                            );
                             break;
                         }
                     }
@@ -251,7 +253,7 @@ fn finish(
                     }));
                 commands.trigger(UiEvent {
                     page: save.webview,
-                    payload: vmux_ecs::session::event::ChatRetrySession,
+                    payload: vmux_contract::session::event::ChatRetrySession,
                 });
             }
         }

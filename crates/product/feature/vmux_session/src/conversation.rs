@@ -4,7 +4,7 @@ use bevy_app::{App, Plugin, PostUpdate, Update};
 use bevy_ecs::prelude::*;
 use vmux_api::service::ServiceMessageSet;
 use vmux_api::session::{MemberId, MemberKind, MemberRole};
-use vmux_ecs::store::WorkspaceStoredPlugin;
+use vmux_contract::store::WorkspaceStoredPlugin;
 use vmux_ecs::{IdentityIndexPlugin, IdentityIndexSet, Order, SessionSet};
 
 use history_index::AcceptedReads;

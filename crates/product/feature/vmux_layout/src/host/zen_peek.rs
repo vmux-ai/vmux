@@ -8,7 +8,7 @@ use crate::event::{HEADER_HEIGHT_PX, SideSheetResizeEvent};
 use crate::overlay::LayoutOverlayActive;
 use crate::settings::LayoutSettings;
 use crate::toggle::{LayoutHidden, LayoutTransition};
-use vmux_ecs::bookmark::BookmarkContextMenuActive;
+use vmux_contract::bookmark::BookmarkContextMenuActive;
 
 pub struct ZenPeekPlugin;
 

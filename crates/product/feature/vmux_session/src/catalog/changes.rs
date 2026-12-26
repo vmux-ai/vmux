@@ -28,7 +28,7 @@ pub(super) struct QueryUpdates<'w, 's> {
                 Changed<StageChangedAt>,
                 Changed<ArchivedAt>,
                 Changed<AgentId>,
-                Changed<vmux_ecs::team::Profile>,
+                Changed<vmux_contract::team::Profile>,
                 Changed<RunState>,
                 Changed<AgentConversationTitle>,
                 Changed<ProviderKind>,
@@ -139,7 +139,7 @@ impl SessionRemovals<'_, '_> {
 pub(super) struct DetailRemovals<'w, 's> {
     archived_at: RemovedComponents<'w, 's, ArchivedAt>,
     agents: RemovedComponents<'w, 's, AgentId>,
-    profiles: RemovedComponents<'w, 's, vmux_ecs::team::Profile>,
+    profiles: RemovedComponents<'w, 's, vmux_contract::team::Profile>,
     states: RemovedComponents<'w, 's, RunState>,
     titles: RemovedComponents<'w, 's, AgentConversationTitle>,
     events: RemovedComponents<'w, 's, ConversationEvent>,

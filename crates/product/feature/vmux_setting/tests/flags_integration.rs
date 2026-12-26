@@ -554,8 +554,8 @@ fn settings_plugin_composes_cleanly_with_flag_plugin() {
         .add_message::<bevy_window::WindowThemeChanged>()
         .add_message::<vmux_ecs::PageOpenRequest>()
         .add_message::<vmux_ecs::watch::FileWatchEvent>()
-        .add_message::<vmux_ecs::agent::AgentRequestReady>()
-        .add_message::<vmux_ecs::agent::AgentCommandResponse>()
+        .add_message::<vmux_contract::agent::AgentRequestReady>()
+        .add_message::<vmux_contract::agent::AgentCommandResponse>()
         .add_plugins((
             TaskPoolPlugin::default(),
             bevy_time::TimePlugin,

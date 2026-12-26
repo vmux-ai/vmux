@@ -49,7 +49,7 @@ pub(crate) struct CatalogSources<'w, 's> {
             &'static StageChangedAt,
             Option<&'static ArchivedAt>,
             Option<&'static AgentId>,
-            Option<&'static vmux_ecs::team::Profile>,
+            Option<&'static vmux_contract::team::Profile>,
             Option<&'static RunState>,
             (
                 Option<&'static AgentConversationTitle>,

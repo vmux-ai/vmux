@@ -5,6 +5,7 @@ use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
 use serde::{Deserialize, Serialize};
 use vmux_artifact::http::{Get, GetOutcome};
+use vmux_contract::space::{SpaceKey, SpaceWorkspaces};
 use vmux_ecs::profile::{ActiveProfile, ProfileDirectories, ProfilePaths};
 use vmux_ecs::store::{
     DocumentFlushRequest, DocumentFormat, DocumentLoaded, DocumentPlugin, DocumentReloadRequest,
@@ -188,7 +189,7 @@ fn start(
     policies: Query<&AcpRegistryPolicy>,
     profiles: Query<(Entity, &ProfileDirectories), With<ActiveProfile>>,
     focused_space: vmux_ecs::layout::space::FocusedSpace,
-    spaces: vmux_ecs::space::SpaceWorkspaceRead,
+    space_workspaces: Query<&SpaceWorkspaces>,
     mut cache_configs: Query<&mut DocumentStoreConfig<CachedRegistryDocument>>,
     mut reload: MessageWriter<DocumentReloadRequest<CachedRegistryDocument>>,
     mut commands: Commands,
@@ -206,7 +207,12 @@ fn start(
         .join("registry.json");
     let persisted_offline = focused_space
         .id()
-        .and_then(|id| spaces.space(id))
+        .and_then(|id| {
+            space_workspaces
+                .iter()
+                .next()
+                .and_then(|config| SpaceKey(id.to_string()).find_in(&config.spaces))
+        })
         .is_some_and(|overrides| overrides.offline_only);
     let offline_only = focused_space.offline_only() || persisted_offline;
     for (entity, mut catalog) in &mut catalogs {

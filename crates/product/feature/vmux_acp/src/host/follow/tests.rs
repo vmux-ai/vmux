@@ -19,7 +19,7 @@ fn workspace_prerequisites_compose_with_command_dispatch_and_file_follow() {
             bevy_app::TaskPoolPlugin::default(),
             bevy_time::TimePlugin,
             vmux_ecs::OperationPlugin,
-            vmux_ecs::agent::AgentRequestDispatchPlugin,
+            vmux_contract::agent::AgentRequestDispatchPlugin,
         ),
         super::super::command::CommandPlugin,
         FollowPlugin,
@@ -63,7 +63,10 @@ pub(crate) fn file_touch_test_app() -> App {
     .add_message::<GlobalSearchRequest>()
     .add_message::<AgentRequestInput>()
     .add_message::<PageOpenRequest>()
-    .add_plugins((vmux_ecs::agent::AgentRequestDispatchPlugin, FollowPlugin));
+    .add_plugins((
+        vmux_contract::agent::AgentRequestDispatchPlugin,
+        FollowPlugin,
+    ));
     app.world_mut().spawn(test_settings());
     app
 }
@@ -225,7 +228,10 @@ fn file_search_forwards_results_to_editor() {
         .add_message::<FileViewModeRequest>()
         .add_message::<GlobalSearchRequest>()
         .add_message::<AgentRequestInput>()
-        .add_plugins((vmux_ecs::agent::AgentRequestDispatchPlugin, FollowPlugin));
+        .add_plugins((
+            vmux_contract::agent::AgentRequestDispatchPlugin,
+            FollowPlugin,
+        ));
     app.world_mut().spawn(test_settings());
     let anchor = ProcessId::new();
     app.world_mut()
@@ -402,7 +408,10 @@ fn skill_file_read_does_not_open_follow_pane() {
     .add_message::<GlobalSearchRequest>()
     .add_message::<AgentRequestInput>()
     .add_message::<PageOpenRequest>()
-    .add_plugins((vmux_ecs::agent::AgentRequestDispatchPlugin, FollowPlugin));
+    .add_plugins((
+        vmux_contract::agent::AgentRequestDispatchPlugin,
+        FollowPlugin,
+    ));
     app.world_mut().spawn(test_settings());
 
     let tab = app.world_mut().spawn(Tab::default()).id();
@@ -453,7 +462,10 @@ fn file_touch_emits_tab_directory_observation_when_file_follow_is_disabled() {
     .add_message::<GlobalSearchRequest>()
     .add_message::<AgentRequestInput>()
     .add_message::<PageOpenRequest>()
-    .add_plugins((vmux_ecs::agent::AgentRequestDispatchPlugin, FollowPlugin));
+    .add_plugins((
+        vmux_contract::agent::AgentRequestDispatchPlugin,
+        FollowPlugin,
+    ));
     app.world_mut().spawn(settings);
 
     let tab = app.world_mut().spawn(Tab::default()).id();
@@ -517,7 +529,10 @@ fn file_touch_rejects_command_anchor_mismatched_with_origin() {
     .add_message::<GlobalSearchRequest>()
     .add_message::<AgentRequestInput>()
     .add_message::<PageOpenRequest>()
-    .add_plugins((vmux_ecs::agent::AgentRequestDispatchPlugin, FollowPlugin));
+    .add_plugins((
+        vmux_contract::agent::AgentRequestDispatchPlugin,
+        FollowPlugin,
+    ));
     app.world_mut().spawn(settings);
 
     let tab = app.world_mut().spawn(Tab::default()).id();
@@ -570,7 +585,7 @@ fn capture_run_cwd(
         }
         for (tab, mut captured) in &mut tabs {
             captured.0 =
-                vmux_ecs::space::WorkspaceCwd::resolve(tab.startup_dir.as_deref(), None).ok();
+                vmux_contract::space::WorkspaceCwd::resolve(tab.startup_dir.as_deref(), None).ok();
         }
     }
 }
@@ -606,7 +621,10 @@ fn edit_file_touch_rebinds_tab_in_same_frame() {
     .add_message::<GlobalSearchRequest>()
     .add_message::<AgentRequestInput>()
     .add_message::<PageOpenRequest>()
-    .add_plugins((vmux_ecs::agent::AgentRequestDispatchPlugin, FollowPlugin))
+    .add_plugins((
+        vmux_contract::agent::AgentRequestDispatchPlugin,
+        FollowPlugin,
+    ))
     .add_systems(Update, capture_run_cwd.after(LayoutSet::TabDirectoryRebind));
     app.world_mut().spawn(settings);
     let tab = app

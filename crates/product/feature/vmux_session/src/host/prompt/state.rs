@@ -1,4 +1,4 @@
-pub use vmux_ecs::session::remote::{
+pub use vmux_contract::session::remote::{
     Attach, AttachmentPreviews, Attachments, Browsed, ChatPromptFocusRevision, Media,
     RemoveAttachment,
 };

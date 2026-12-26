@@ -54,7 +54,7 @@ fn bookmark_plugin_without_current_profile_writes_nothing_to_disk() {
         MinimalPlugins,
         bevy::asset::AssetPlugin::default(),
         vmux_test::TestCorePlugins,
-        vmux_ecs::agent::AgentRequestDispatchPlugin,
+        vmux_contract::agent::AgentRequestDispatchPlugin,
         vmux_feature::RegistryPlugin,
         vmux_feature::command::CommandRuntimePlugin,
         BookmarkPlugin,

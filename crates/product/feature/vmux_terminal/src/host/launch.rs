@@ -1,1 +1,1 @@
-pub use vmux_ecs::terminal::TerminalLaunch;
+pub use vmux_contract::terminal::TerminalLaunch;

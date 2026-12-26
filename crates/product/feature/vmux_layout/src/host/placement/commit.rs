@@ -3,7 +3,7 @@ use bevy::ecs::system::SystemParam;
 use bevy::prelude::*;
 use vmux_api::open_target::PaneDirection;
 use vmux_api::protocol::{AgentCommandResult, AgentRequestId};
-use vmux_ecs::agent::{AgentCommandResponse, AgentReply};
+use vmux_contract::agent::{AgentCommandResponse, AgentReply};
 use vmux_ecs::{
     EntityTarget, EntityTargetOps, LastActivatedAt, OperationState, Order, PageMetadata,
     PageOpenRequest, PageOpenTarget,

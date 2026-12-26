@@ -7,9 +7,9 @@ use crate::host::acp::{
 };
 use bevy_app::prelude::App;
 use bevy_ecs::prelude::{Entity, Name};
+use vmux_contract::session::{AgentId, RunState, Session, SessionId};
 use vmux_ecs::profile::{ActiveProfile, Profile};
 use vmux_ecs::service::ServiceRequest;
-use vmux_ecs::session::{AgentId, RunState, Session, SessionId};
 use vmux_ecs::{Cwd, ProcessAnchor, ProcessId};
 
 struct InstallFixture {
@@ -30,7 +30,7 @@ impl InstallFixture {
             crate::host::acp::install::InstallPlugin,
         ))
         .add_message::<ServiceRequest>()
-        .add_message::<vmux_ecs::agent::SwapStackSession>();
+        .add_message::<vmux_contract::agent::SwapStackSession>();
         let paths = ProfilePaths::current();
         let agents = paths.agents();
         let profile = app
@@ -142,7 +142,7 @@ fn install_delivery_requires_the_original_profile_and_catalog() {
         current
             .app
             .world()
-            .get::<vmux_ecs::session::RunError>(current.session)
+            .get::<vmux_contract::session::RunError>(current.session)
             .map(|error| error.0.as_str()),
         Some("ACP installation failed: selected outcome")
     );
@@ -275,7 +275,7 @@ fn install_resolution_refuses_registry_failure_without_a_fallback_and_obsolete_r
         failure
             .app
             .world()
-            .get::<vmux_ecs::session::RunError>(failure.session)
+            .get::<vmux_contract::session::RunError>(failure.session)
             .map(|error| error.0.as_str()),
         Some("ACP installation failed: registry install refused")
     );

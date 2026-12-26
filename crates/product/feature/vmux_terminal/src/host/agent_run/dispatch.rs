@@ -4,7 +4,7 @@ use bevy::ecs::system::{SystemParam, SystemState};
 use bevy::prelude::*;
 use vmux_api::protocol::{AgentCommandResult, AgentPayload, ProcessId};
 use vmux_api::target::TargetSpec;
-use vmux_ecs::agent::{
+use vmux_contract::agent::{
     AgentCommandResponse, AgentReply, AgentRequestApplySet, AgentRequestBlocked, AgentRequestReady,
 };
 use vmux_ecs::layout::target::LayoutTargets;

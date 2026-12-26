@@ -4,7 +4,7 @@ use crate::runtime::{HideAllWindowsRequest, QuitRequest, ShowAllWindowsRequest};
 #[cfg(test)]
 use vmux_command::CommandRuntimePlugin;
 use vmux_command::{CommandDefinition, CommandInvocation, ReadCommandRequests, ResolvedLocale};
-use vmux_ecs::team::User;
+use vmux_contract::team::User;
 use vmux_i18n::Locale;
 use vmux_menu::MenuSet;
 use vmux_window::tray::{

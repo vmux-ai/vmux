@@ -2,17 +2,15 @@ use bevy::ecs::relationship::Relationship;
 use bevy::prelude::*;
 use bevy_cef::prelude::Browsers;
 use vmux_api::protocol::{ClientMessage, ProcessId};
+use vmux_contract::space::{BOOTSTRAP_SPACE_ID, SpaceWorkspaces, WorkspaceCwd};
 use vmux_ecs::clipboard::Clipboard;
 use vmux_ecs::event::TerminalUiState;
-use vmux_ecs::layout::CloseRequiresConfirmation;
 use vmux_ecs::layout::space::{FocusedSpace, SpaceHierarchy};
-use vmux_ecs::layout::stack::CloseStackRequest;
-use vmux_ecs::layout::tab::TabHierarchy;
+use vmux_ecs::layout::{CloseRequiresConfirmation, stack::CloseStackRequest, tab::TabHierarchy};
 use vmux_ecs::service::{
     ServiceConnected, ServiceMessageSet, ServicePersistent, ServiceRequest, ServiceUnavailable,
 };
-use vmux_ecs::space::{BOOTSTRAP_SPACE_ID, SpaceWorkspaceRead};
-use vmux_ecs::{DomainSet, PipelinePlugin, UiStateWrite};
+use vmux_ecs::{DomainSet, GlobalStartupDir, PipelinePlugin, UiStateWrite};
 
 use crate::settings::{MAX_HISTORY_LIMIT, TerminalSettings};
 
@@ -92,18 +90,15 @@ fn publish_service_status(
     terminals: Query<Entity, With<Terminal>>,
     mut commands: Commands,
 ) {
+    let mut messages = Vec::new();
     if !connected.is_empty() {
-        let event = ServiceUnavailableEvent {
-            message: String::new(),
-        };
-        for entity in &terminals {
-            commands.trigger(UiStateWrite::<TerminalUiState>::from_event(entity, &event));
-        }
+        messages.push(String::new());
     }
-    for unavailable in &unavailable {
-        let event = ServiceUnavailableEvent {
-            message: unavailable.0.clone(),
-        };
+    for entry in &unavailable {
+        messages.push(entry.0.clone());
+    }
+    for message in messages {
+        let event = ServiceUnavailableEvent { message };
         for entity in &terminals {
             commands.trigger(UiStateWrite::<TerminalUiState>::from_event(entity, &event));
         }
@@ -117,9 +112,14 @@ fn resolve_pending_cwd(
     >,
     tabs: TabHierarchy,
     space_hierarchy: SpaceHierarchy,
-    spaces: SpaceWorkspaceRead,
+    space_workspaces: Query<&SpaceWorkspaces>,
+    global_startup_dir: Query<&GlobalStartupDir>,
     active_space: FocusedSpace,
 ) {
+    let (ws, global) = (
+        space_workspaces.iter().next(),
+        global_startup_dir.iter().next(),
+    );
     for (entity, mut launch) in &mut pending {
         if !launch.cwd.is_empty() {
             continue;
@@ -129,10 +129,11 @@ fn resolve_pending_cwd(
             .id(entity)
             .or_else(|| active_space.id().map(str::to_string))
             .unwrap_or_else(|| BOOTSTRAP_SPACE_ID.to_string());
-        let Ok(Some(cwd)) = spaces.workspace_dir(&space_id, tab_dir.as_deref()) else {
-            continue;
-        };
-        launch.cwd = cwd.to_string_lossy().into_owned();
+        if let Ok(Some(cwd)) =
+            WorkspaceCwd::workspace_dir(ws, global, &space_id, tab_dir.as_deref())
+        {
+            launch.cwd = cwd.to_string_lossy().into_owned();
+        }
     }
 }
 
@@ -533,7 +534,7 @@ mod tests {
             MinimalPlugins,
             vmux_ecs::time::TimePlugin,
             vmux_ecs::UiIpcPlugin,
-            vmux_ecs::agent::AgentRequestDispatchPlugin,
+            vmux_contract::agent::AgentRequestDispatchPlugin,
             vmux_feature::RegistryPlugin,
             vmux_feature::command::CommandRuntimePlugin,
             vmux_ecs::PipelinePlugin,

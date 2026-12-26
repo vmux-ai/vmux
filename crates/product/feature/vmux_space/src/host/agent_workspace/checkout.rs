@@ -4,7 +4,7 @@ use std::path::PathBuf;
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
 use vmux_api::protocol::{AgentCommandResult, AgentRequestId, ClientMessage};
-use vmux_ecs::agent::AgentRequestGate;
+use vmux_contract::agent::AgentRequestGate;
 use vmux_ecs::service::{ServiceConnected, ServiceRequest};
 use vmux_ecs::{
     OperationBundle, OperationRetained, OperationState, OperationTarget, OperationTargetRevision,

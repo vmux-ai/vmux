@@ -21,7 +21,7 @@ impl AttachView<'_, '_> {
         (url, session_name, icon, page_metadata): (&str, &str, &vmux_api::PageIcon, PageMetadata),
         (setup, anchor): (bool, ProcessId),
         (webview, navigation): (
-            Option<&EntityTarget<vmux_ecs::session::surface::SessionView>>,
+            Option<&EntityTarget<vmux_contract::session::surface::SessionView>>,
             Option<&PageNavigation>,
         ),
     ) {
@@ -54,7 +54,7 @@ impl AttachView<'_, '_> {
                 .spawn((
                     bundle,
                     handoff,
-                    vmux_ecs::session::surface::SessionView,
+                    vmux_contract::session::surface::SessionView,
                     ChildOf(stack),
                     anchor,
                 ))
@@ -67,7 +67,7 @@ impl AttachView<'_, '_> {
                         session_name,
                         icon.clone(),
                     ),
-                    vmux_ecs::session::surface::SessionView,
+                    vmux_contract::session::surface::SessionView,
                     ChildOf(stack),
                     anchor,
                 ))
@@ -77,19 +77,19 @@ impl AttachView<'_, '_> {
         entity.insert((
             page_metadata,
             anchor,
-            vmux_ecs::session::surface::SessionView,
+            vmux_contract::session::surface::SessionView,
         ));
         if setup {
-            entity.insert(vmux_ecs::session::surface::SetupView);
+            entity.insert(vmux_contract::session::surface::SetupView);
         } else {
-            entity.remove::<vmux_ecs::session::surface::SetupView>();
+            entity.remove::<vmux_contract::session::surface::SetupView>();
             self.commands
                 .entity(stack)
-                .remove::<vmux_ecs::session::surface::SetupTarget>();
+                .remove::<vmux_contract::session::surface::SetupTarget>();
         }
         self.commands.entity(view).remove::<(
-            vmux_ecs::session::surface::SessionManagerView,
-            vmux_ecs::session::surface::SessionCatalogView,
+            vmux_contract::session::surface::SessionManagerView,
+            vmux_contract::session::surface::SessionCatalogView,
         )>();
         if webview.is_some() {
             self.commands.entity(view).remove::<(

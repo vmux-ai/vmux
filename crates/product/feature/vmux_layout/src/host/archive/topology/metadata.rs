@@ -1,6 +1,7 @@
 use bevy::prelude::*;
 use moonshine_save::prelude::Save;
-use vmux_ecs::{ArchivedPage, ArchivedTabPage, CreatedAt};
+use vmux_contract::{ArchivedPage, ArchivedTabPage};
+use vmux_ecs::CreatedAt;
 
 #[derive(Component, Reflect, Default)]
 #[reflect(Component)]

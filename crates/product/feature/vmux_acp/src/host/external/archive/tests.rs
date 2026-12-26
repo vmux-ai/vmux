@@ -2,9 +2,9 @@ use std::collections::HashMap;
 use std::time::{Duration, Instant};
 
 use bevy_ecs::system::RunSystemOnce;
+use vmux_contract::session::provider::{ArchiveRead, ArchiveWrite};
+use vmux_contract::session::{ArchiveState, ProviderKind, ProviderSessionId};
 use vmux_ecs::EntityTarget;
-use vmux_ecs::session::provider::{ArchiveRead, ArchiveWrite};
-use vmux_ecs::session::{ArchiveState, ProviderKind, ProviderSessionId};
 use vmux_job::{BlockingSubmit, BlockingTaskRunning, Lane};
 use vmux_test::{TestDriver, TestTempDir};
 

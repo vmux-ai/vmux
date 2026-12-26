@@ -1,7 +1,8 @@
 use bevy::prelude::*;
 use moonshine_save::prelude::Save;
-use vmux_ecs::store::WorkspaceStoredPlugin;
-use vmux_ecs::{ArchivedPage, ArchivedPagePosition, ArchivedTabPage, CreatedAt, Order, SplitAxis};
+use vmux_contract::store::WorkspaceStoredPlugin;
+use vmux_contract::{ArchivedPage, ArchivedPagePosition, ArchivedTabPage, SplitAxis};
+use vmux_ecs::{CreatedAt, Order};
 
 pub(super) use metadata::{InvalidTopology, Materialized, Origin, TabDirectory, TabGroup};
 pub(super) use nodes::{Id, Leaf, Slot, Split, Weight};

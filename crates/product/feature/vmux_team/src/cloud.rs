@@ -7,19 +7,19 @@ use vmux_api::team::{
     TeamAccountError, TeamAccountState, TeamProfileImportRequest, TeamProfileKeepLocalRequest,
     TeamProfileSyncRequest, TeamProfileUseRemoteRequest,
 };
-use vmux_ecs::account::{
+use vmux_contract::ProfileId;
+use vmux_contract::account::{
     Account, Authorization, Binding, CancelConnectRequest, CloudAvailable, ConnectRequest,
     Connection, ConnectionError, DisconnectRequest, Disconnecting, Failure, FailureKind,
     MutationCompleted, Owner, Phase, Profile, Root, SyncEnabled, SyncRequest,
 };
 #[cfg(feature = "profile-sync")]
-use vmux_ecs::account::{
+use vmux_contract::account::{
     ImportRequest, KeepLocalRequest, ProfileSyncActivity, ProfileSyncAvailable, RemoteDeleted,
     RemoteProfile, RemoteProfileVisible, RemoteRevision, UseRemoteRequest,
 };
 use vmux_ecs::{
-    Active, DomainSet, PipelinePlugin, ProfileId, Ready, Revision, UiEvent, UiIpcEventPlugin,
-    Uuid as Id,
+    Active, DomainSet, PipelinePlugin, Ready, Revision, UiEvent, UiIpcEventPlugin, Uuid as Id,
 };
 
 use crate::host::Team;

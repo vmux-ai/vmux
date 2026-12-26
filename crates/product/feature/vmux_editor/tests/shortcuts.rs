@@ -29,7 +29,7 @@ fn editor_shortcut_app() -> App {
         vmux_lsp::LspPlugin,
         EditorPlugin,
     ))
-    .add_message::<vmux_ecs::ColorSchemeChanged>()
+    .add_message::<vmux_contract::ColorSchemeChanged>()
     .add_message::<vmux_ecs::watch::FileWatchBatch>()
     .add_message::<vmux_ecs::watch::FileWatchReconciled>()
     .add_message::<vmux_ecs::page::HostHistoryTraversed>();

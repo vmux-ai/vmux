@@ -6,7 +6,7 @@ use bevy_ecs::schedule::IntoScheduleConfigs;
 use bevy_ecs::system::{Commands, If, Query, Single};
 use vmux_api::prompt_media::{ChatAttachment, InlineMediaQuery};
 use vmux_api::session::{AgentAttachment, RemoteEvent, RemoteStatus, SessionId};
-use vmux_ecs::session::remote::{
+use vmux_contract::session::remote::{
     Attach, Attachments, Browsed, ChatRuntime, Conversation, PublishComposerEffect,
     RemoveAttachment, Reported, Submitted,
 };
@@ -168,7 +168,7 @@ fn admit_submit(
             revision.0 = revision.0.wrapping_add(1).max(1);
             draft.0.clear();
             effects.write(PublishComposerEffect(
-                vmux_ecs::session::event::ChatComposerEffect {
+                vmux_contract::session::event::ChatComposerEffect {
                     revision: revision.0,
                     draft: String::new(),
                     focus: true,
@@ -265,7 +265,7 @@ fn admit_escape(
         revision.0 = revision.0.wrapping_add(1).max(1);
         draft.0.clear();
         effects.write(PublishComposerEffect(
-            vmux_ecs::session::event::ChatComposerEffect {
+            vmux_contract::session::event::ChatComposerEffect {
                 revision: revision.0,
                 draft: String::new(),
                 focus: true,

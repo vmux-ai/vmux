@@ -46,7 +46,7 @@ struct PaneRows<'w, 's> {
             Has<Loading>,
             Option<&'static PageIdentity>,
             Option<&'static GitDiffSource>,
-            Has<vmux_ecs::team::Agent>,
+            Has<vmux_contract::team::Agent>,
         ),
         With<Browser>,
     >,

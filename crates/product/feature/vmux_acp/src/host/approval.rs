@@ -1,9 +1,9 @@
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
 use vmux_api::protocol::{ClientMessage, SharedMessage};
+use vmux_contract::session::event::ChatApproval;
+use vmux_contract::session::{AgentId, RunState, Session, SessionId};
 use vmux_ecs::service::ServiceRequest;
-use vmux_ecs::session::event::ChatApproval;
-use vmux_ecs::session::{AgentId, RunState, Session, SessionId};
 use vmux_ecs::{Cwd, EntityTarget};
 
 use crate::approval::{Grants, Remember, StoreRequested};
@@ -65,7 +65,7 @@ fn reply(
     mut sessions: Query<
         (
             &mut RunState,
-            Option<&vmux_ecs::session::RunApproval>,
+            Option<&vmux_contract::session::RunApproval>,
             &SessionId,
             &AgentId,
             &Cwd,
@@ -112,7 +112,7 @@ fn reply(
     *state = RunState::Streaming;
     commands
         .entity(reply.session)
-        .remove::<vmux_ecs::session::RunApproval>();
+        .remove::<vmux_contract::session::RunApproval>();
 }
 
 fn auto_allow(
@@ -121,7 +121,7 @@ fn auto_allow(
             Entity,
             &SessionId,
             &mut RunState,
-            Option<&vmux_ecs::session::RunApproval>,
+            Option<&vmux_contract::session::RunApproval>,
         ),
         With<Session>,
     >,
@@ -149,7 +149,7 @@ fn auto_allow(
         *state = RunState::Streaming;
         commands
             .entity(session)
-            .remove::<vmux_ecs::session::RunApproval>();
+            .remove::<vmux_contract::session::RunApproval>();
     }
 }
 

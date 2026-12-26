@@ -26,7 +26,7 @@ fn build_in_pane_app() -> App {
         vmux_ecs::time::TimePlugin,
         vmux_ecs::TimestampPlugin,
         vmux_ecs::UiIpcPlugin,
-        vmux_ecs::agent::AgentRequestDispatchPlugin,
+        vmux_contract::agent::AgentRequestDispatchPlugin,
         vmux_feature::RegistryPlugin,
         CommandRuntimePlugin,
         LayoutRequestPlugin,

@@ -22,7 +22,7 @@ use vmux_ecs::store::{
 use vmux_ecs::{PageMetadata, UiState, UiStateEmitSet, UiStateWrite};
 
 use super::AnnotationSet;
-pub use vmux_ecs::overlay::ActiveAnnotationSpace;
+pub use vmux_contract::overlay::ActiveAnnotationSpace;
 
 const MAX_STORE_BYTES: u64 = 4 * 1024 * 1024;
 

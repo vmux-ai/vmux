@@ -51,7 +51,7 @@ fn registers_spaces_host_before_cef_embedded_hosts_are_read() {
             bevy_time::TimePlugin,
             vmux_ecs::time::TimePlugin,
             vmux_ecs::UiIpcPlugin,
-            vmux_ecs::agent::AgentRequestDispatchPlugin,
+            vmux_contract::agent::AgentRequestDispatchPlugin,
             vmux_feature::RegistryPlugin,
         ),
         SpacePlugin,

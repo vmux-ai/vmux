@@ -18,7 +18,9 @@ host = [
     "ui",
     "vmux_feature/command",
     "vmux_ecs/host",
+    "vmux_contract/host",
     "vmux_ecs/product",
+    "vmux_contract/product",
     "vmux_feature/page-binding",
     "dep:tracing",
     "dep:vmux_git",
@@ -39,6 +41,7 @@ dioxus = { workspace = true, optional = true }
 rkyv = { workspace = true }
 serde = { workspace = true }
 tracing = { version = "0.1", optional = true }
+vmux_contract = { version = "=0.0.35", path = "../../vmux_contract", default-features = false, features = ["contracts"] }
 vmux_ecs = { version = "=0.0.35", path = "../../../sdk/vmux_ecs", default-features = false, features = ["contracts"] }
 vmux_git = { version = "=0.0.35", path = "../../../sdk/vmux_git", optional = true }
 vmux_i18n = { version = "=0.0.35", path = "../../../sdk/vmux_i18n", features = ["product"] }

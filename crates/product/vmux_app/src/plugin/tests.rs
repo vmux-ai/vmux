@@ -192,7 +192,7 @@ mod composition_tests {
         }
         let world = app.world_mut();
         let (id, name) = world
-            .query_filtered::<(&vmux_ecs::ProfileId, &Name), With<vmux_account::Profile>>()
+            .query_filtered::<(&vmux_contract::ProfileId, &Name), With<vmux_account::Profile>>()
             .single(world)
             .unwrap();
         assert_eq!(id.0, "personal");

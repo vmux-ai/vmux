@@ -92,14 +92,14 @@ impl Plugin for SettingsRuntimePlugin {
             world.entity_mut(store).insert(MonospaceFont::default());
         }
         if world
-            .query::<&vmux_ecs::AppearanceState>()
+            .query::<&vmux_contract::AppearanceState>()
             .iter(world)
             .next()
             .is_none()
         {
             world
                 .entity_mut(store)
-                .insert(vmux_ecs::AppearanceState::default());
+                .insert(vmux_contract::AppearanceState::default());
         }
         if world
             .query::<&vmux_feature::command::ResolvedLocale>()
@@ -280,12 +280,12 @@ fn document_pending_push(documents: Query<&SettingsDocument>) -> bool {
 
 fn sync_appearance_state(
     If(appearance): If<Single<&AppearanceSettings, Changed<AppearanceSettings>>>,
-    mut states: Populated<&mut vmux_ecs::AppearanceState>,
+    mut states: Populated<&mut vmux_contract::AppearanceState>,
 ) {
     let Some(mut state) = states.iter_mut().next() else {
         return;
     };
-    let next = vmux_ecs::AppearanceState {
+    let next = vmux_contract::AppearanceState {
         mode: appearance.mode,
         preset: appearance.preset.as_str().to_string(),
         project_icon: appearance.project_icon,

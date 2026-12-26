@@ -1,8 +1,9 @@
 use bevy_app::{App, Update};
 use bevy_ecs::prelude::*;
 use uuid::Uuid;
+use vmux_contract::{ProfileId, ProfileLabel};
 use vmux_ecs::record::{CaptureSpec, Persisted, Restored, Scope, StoreOwner};
-use vmux_ecs::{Active, EntityTarget, Loading, ProfileId, ProfileLabel, Ready, Revision};
+use vmux_ecs::{Active, EntityTarget, Loading, Ready, Revision};
 use vmux_profile::Profile as Directory;
 
 use super::{Catalog, Error, Fresh, Load, Observed, ReadGeneration, Root};

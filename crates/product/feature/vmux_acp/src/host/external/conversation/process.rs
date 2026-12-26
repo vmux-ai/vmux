@@ -6,7 +6,7 @@ use bevy_tasks::{IoTaskPool, TaskPool};
 use crossbeam_channel::{Receiver, unbounded};
 #[cfg(test)]
 use vmux_api::session::Message;
-use vmux_ecs::session::history::Received;
+use vmux_contract::session::history::Received;
 use vmux_path::BoundedFile;
 
 use crate::host::external::PROVIDER_READ_LIMIT;

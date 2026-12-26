@@ -1,5 +1,5 @@
 use bevy_ecs::prelude::*;
-pub use vmux_ecs::session::surface::{
+pub use vmux_contract::session::surface::{
     ChatBranchesProjection, ChatComposerContext, ChatSynced, SessionView, SessionViews,
 };
 

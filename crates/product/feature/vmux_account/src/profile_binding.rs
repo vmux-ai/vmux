@@ -2,8 +2,9 @@ use std::net::IpAddr;
 
 use bevy_app::{App, Plugin, Startup, Update};
 use bevy_ecs::prelude::*;
+use vmux_contract::ProfileId;
 use vmux_ecs::profile::{ActiveProfile, ProfileDirectories};
-use vmux_ecs::{Active, ProfileId, Ready};
+use vmux_ecs::{Active, Ready};
 
 use crate::{Account, Owner, Profile, Root, RootBundle, Server, Set};
 

@@ -13,8 +13,8 @@ use frame::{
 use layout::LayoutPresentationPlugin;
 pub(crate) use layout::WindowFrameQueries;
 use vmux_command::CommandBarPanelActive;
-use vmux_ecs::bookmark::{BookmarkContextMenuActive, BookmarkTextInputActive};
-use vmux_ecs::overlay::WindowOverlay;
+use vmux_contract::bookmark::{BookmarkContextMenuActive, BookmarkTextInputActive};
+use vmux_contract::overlay::WindowOverlay;
 use vmux_ecs::page::PageReady;
 use vmux_flex::prelude::{ComputedNode, LayoutSystems, Visibility};
 use vmux_layout::settings::LayoutSettings;

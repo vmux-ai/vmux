@@ -6,8 +6,8 @@ use bevy_ecs::query::With;
 use bevy_ecs::schedule::IntoScheduleConfigs;
 use bevy_ecs::system::{Commands, If, Populated, Query, Res, Single};
 use vmux_api::session::SessionId;
-use vmux_ecs::session::remote::Browsed;
-use vmux_ecs::team::Members;
+use vmux_contract::session::remote::Browsed;
+use vmux_contract::team::Members;
 use vmux_ecs::time::{Clock, Deadline, DeadlinePlugin};
 use vmux_ecs::{OperationBundle, OperationRetained, OperationState};
 

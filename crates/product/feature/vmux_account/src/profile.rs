@@ -1,9 +1,10 @@
 use bevy_ecs::prelude::*;
 use uuid::Uuid;
+use vmux_contract::ProfileId;
 use vmux_ecs::record::{Persisted, Scope};
-use vmux_ecs::{ProfileId, Revision, Uuid as Id};
+use vmux_ecs::{Revision, Uuid as Id};
 
-pub use vmux_ecs::account::{
+pub use vmux_contract::account::{
     Account, Binding, BindingState, Failure, FailureKind, Owner, Profile, SyncEnabled,
 };
 

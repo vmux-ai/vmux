@@ -14,7 +14,9 @@ ui = ["dep:vmux_ui"]
 host = [
     "ui",
     "vmux_ecs/host",
+    "vmux_contract/host",
     "vmux_ecs/product",
+    "vmux_contract/product",
     "dep:async-io",
     "dep:bevy_cef",
     "dep:bevy_tasks",
@@ -44,6 +46,7 @@ serde_json = { workspace = true }
 tracing = "0.1"
 url = { workspace = true }
 vmux_api = { version = "=0.0.35", path = "../../../sdk/vmux_api", features = ["product"] }
+vmux_contract = { version = "=0.0.35", path = "../../vmux_contract", default-features = false }
 vmux_ecs = { version = "=0.0.35", path = "../../../sdk/vmux_ecs", default-features = false }
 vmux_feature = { version = "=0.0.35", path = "../../../sdk/vmux_feature", default-features = false, features = ["ecs", "command"] }
 vmux_flex = { version = "=0.0.35", path = "../../../sdk/vmux_flex", optional = true }

@@ -1,6 +1,6 @@
 use bevy_app::{App, Plugin as BevyPlugin};
 use bevy_ecs::prelude::*;
-use vmux_ecs::session::{AgentId, Session};
+use vmux_contract::session::{AgentId, Session};
 use vmux_ecs::{Active, BaseRevision, Cwd, EntityTarget, OperationError, OperationState, Revision};
 
 use super::grants::GrantCatalog;

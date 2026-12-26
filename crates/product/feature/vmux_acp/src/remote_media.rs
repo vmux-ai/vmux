@@ -5,7 +5,7 @@ use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
 use vmux_api::protocol::{AgentAttachment, ApprovalDecision};
 use vmux_api::session::RemoteMediaEntry;
-use vmux_ecs::session::SessionId;
+use vmux_contract::session::SessionId;
 
 use self::files::{Directory, Home};
 use super::remote::{RemoteSet, Response, Waiting};

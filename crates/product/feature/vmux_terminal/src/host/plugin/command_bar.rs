@@ -1,8 +1,8 @@
 use std::path::PathBuf;
 
 use bevy::prelude::*;
+use vmux_contract::terminal::{TerminalSpawnRequest, TerminalSpawnTarget};
 use vmux_ecs::layout::stack::FocusedStack;
-use vmux_ecs::terminal::{TerminalSpawnRequest, TerminalSpawnTarget};
 use vmux_ecs::{
     CommandBarContribution, CommandBarQueryChanged, ContributionActivated, PageMetadata,
 };
@@ -87,7 +87,7 @@ fn open(
     focus: FocusedStack,
     pid_indexes: Query<&pid::PidToEntity>,
     locales: Query<&ResolvedLocale>,
-    users: Query<Entity, With<vmux_ecs::team::User>>,
+    users: Query<Entity, With<vmux_contract::team::User>>,
     mut spawn: MessageWriter<TerminalSpawnRequest>,
     mut invocations: MessageWriter<CommandInvocation>,
     mut commands: Commands,

@@ -2,9 +2,9 @@ use bevy_ecs::prelude::*;
 use bevy_ecs::system::SystemParam;
 use bevy_time::prelude::*;
 use vmux_api::PageIcon;
+use vmux_contract::session::Session;
+use vmux_contract::session::surface::{SessionManagerView, SessionView, SetupTarget, SetupView};
 use vmux_ecs::layout::surface::{HostedPageBundle, RendererPool, SurfaceBlocked, SurfaceHandoff};
-use vmux_ecs::session::Session;
-use vmux_ecs::session::surface::{SessionManagerView, SessionView, SetupTarget, SetupView};
 use vmux_ecs::{EntityTarget, PageMetadata, PageOpenTask};
 use vmux_flex::Visibility;
 

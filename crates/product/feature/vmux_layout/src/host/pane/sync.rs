@@ -1,6 +1,6 @@
 use bevy::prelude::*;
+use vmux_contract::store::WorkspaceStoredPlugin;
 pub use vmux_ecs::layout::pane::SynchronizePanes;
-use vmux_ecs::store::WorkspaceStoredPlugin;
 
 use crate::host::command::LayoutRequestSet;
 use crate::stack::ActiveTabParam;

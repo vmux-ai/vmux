@@ -4,13 +4,13 @@ use std::path::PathBuf;
 
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
-use vmux_ecs::EntityTarget;
-use vmux_ecs::service::ServiceConnected;
-use vmux_ecs::session::provider::{
+use vmux_contract::session::provider::{
     Capability as CatalogCapability, Generation as CatalogGeneration, Origin as CatalogOrigin,
     Read as CatalogRead, Source as CatalogSource,
 };
-use vmux_ecs::session::{AgentFamily, AgentId};
+use vmux_contract::session::{AgentFamily, AgentId};
+use vmux_ecs::EntityTarget;
+use vmux_ecs::service::ServiceConnected;
 use vmux_feature::settings::DefaultShell;
 
 use crate::AgentSettings;

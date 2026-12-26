@@ -1,6 +1,7 @@
 use bevy_app::{App, Plugin, Update};
 use bevy_ecs::prelude::*;
-use vmux_ecs::{EntityTarget, OperationRetained, OperationState, OperationTarget, ProfileId, Uuid};
+use vmux_contract::ProfileId;
+use vmux_ecs::{EntityTarget, OperationRetained, OperationState, OperationTarget, Uuid};
 
 use super::{
     ArchiveOperation, CleanupOperation, DispatchSet, Dispatched, RestoreOperation, StageOperation,

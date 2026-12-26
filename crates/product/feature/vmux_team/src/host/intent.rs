@@ -6,13 +6,15 @@ use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
 use uuid::Uuid;
 use vmux_api::protocol::AgentCommandResult;
-use vmux_ecs::OpenRequest;
-use vmux_ecs::account::{
+use vmux_contract::account::{
     CreateRequest, FailureKind, MutationCompleted, RenameRequest, RetryRequest, Root,
 };
-use vmux_ecs::agent::{
+use vmux_contract::agent::{
     AgentCommandResponse, AgentReply, AgentRequestMessage, AgentRequestRouteSet,
 };
+use vmux_contract::team::Agent;
+use vmux_contract::{ProfileId, ProfileLabel};
+use vmux_ecs::OpenRequest;
 use vmux_ecs::event::team::{
     TeamMemberFocusRequest, TeamOpenRequest, TeamProfileCreateRequest, TeamProfileError,
     TeamProfileForm, TeamProfileFormCloseRequest, TeamProfileFormInputRequest,
@@ -21,8 +23,7 @@ use vmux_ecs::event::team::{
 };
 use vmux_ecs::layout::space::{CurrentSpace, SpaceHierarchy};
 use vmux_ecs::layout::stack::Stack;
-use vmux_ecs::profile::{ActiveProfile, Profile as StoredProfile, ProfileId, ProfileLabel};
-use vmux_ecs::team::Agent;
+use vmux_ecs::profile::{ActiveProfile, Profile as StoredProfile};
 use vmux_ecs::{
     ActivateRequest, Active, DomainSet, EntityTarget, PageMetadata, PipelinePlugin, UiEvent,
     UiIpcEventPlugin,
@@ -113,7 +114,7 @@ fn open_request(
 fn member_focus_request(
     trigger: On<UiEvent<TeamMemberFocusRequest>>,
     agents: Query<Entity, With<Agent>>,
-    stacks: Query<(Entity, &EntityTarget<vmux_ecs::session::Session>), With<Stack>>,
+    stacks: Query<(Entity, &EntityTarget<vmux_contract::session::Session>), With<Stack>>,
     spaces: SpaceHierarchy,
     current_spaces: Query<Entity, With<CurrentSpace>>,
     mut commands: Commands,
