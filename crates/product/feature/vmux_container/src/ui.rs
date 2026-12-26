@@ -1,5 +1,3 @@
-#![allow(non_snake_case)]
-
 use dioxus::prelude::*;
 use vmux_api::address::PageAddressUiState;
 use vmux_ui::components::button::{Button, ButtonSize};

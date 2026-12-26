@@ -828,3 +828,33 @@ fn engine_transitions_keep_the_side_sheet_while_the_start_surface_changes() {
         1
     );
 }
+
+#[test]
+fn container_logs_panel_renders_collection_toolbar_and_stream_log_viewer() {
+    let mut preview = Preview::new();
+    preview.publish(ContainerUiState {
+        supported: true,
+        running: true,
+        ready: true,
+        inventory_ready: true,
+        phase: "ready".into(),
+        data_directory: "/fixtures/data".into(),
+        containers: vec![ContainerEntry {
+            id: "aaaaaaaaaaaa".into(),
+            name: "api".into(),
+            image: "api:dev".into(),
+            state: "running".into(),
+            ..Default::default()
+        }],
+        log_id: "aaaaaaaaaaaa".into(),
+        container_logs_ready: true,
+        container_logs: "INFO server booted\nERROR database timeout\n".into(),
+        ..Default::default()
+    });
+    let html = preview.address("vmux://vm/docker/containers/aaaaaaaaaaaa/logs");
+    assert!(html.contains("data-vmux-collection-toolbar"), "{html}");
+    assert!(html.contains("data-vmux-stream-log-viewer"), "{html}");
+    assert!(html.contains("role=\"log\""), "{html}");
+    assert!(html.contains("server booted"), "{html}");
+    assert!(html.contains("database timeout"), "{html}");
+}

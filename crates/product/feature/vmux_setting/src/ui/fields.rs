@@ -1,5 +1,3 @@
-#![allow(non_snake_case)]
-
 use crate::event::{CheckForUpdatesEvent, SettingsResetRequest};
 use crate::state::{
     SettingsBindingRow, SettingsRenderField, SettingsRenderFieldId, SettingsRenderFieldKind,

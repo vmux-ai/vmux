@@ -1,9 +1,8 @@
-#![allow(non_snake_case)]
-
 use dioxus::prelude::*;
 use vmux_api::icon::BuiltinIcon;
 use vmux_ui::components::button::{Button, ButtonSize, ButtonVariant};
 use vmux_ui::components::copy::CopyButton;
+use vmux_ui::components::master_detail_shell::MasterDetailShell;
 use vmux_ui::components::page::PageShell;
 use vmux_ui::hooks::{send, use_theme, use_ui_state};
 use vmux_ui::i18n::translate;
@@ -89,13 +88,20 @@ pub fn SqlExplorerView() -> Element {
 
     rsx! {
         PageShell {
-            div { class: "flex h-full min-h-0 bg-background text-foreground",
-                SqlSidebar {
-                    connection: connection.clone(),
-                    tables: state.tables.clone(),
-                    history: state.history.clone(),
-                }
-                div { class: "flex min-w-0 flex-1 flex-col gap-3 overflow-hidden p-4",
+            MasterDetailShell {
+                sidebar_width: 224,
+                sidebar_label: translate("explorer-sql-tables"),
+                detail_label: translate("explorer-sql-results"),
+                mobile_detail_active: true,
+                sidebar: rsx! {
+                    SqlSidebar {
+                        connection: connection.clone(),
+                        tables: state.tables.clone(),
+                        history: state.history.clone(),
+                    }
+                },
+                detail: rsx! {
+                    div { class: "flex min-h-0 min-w-0 flex-1 flex-col gap-3 overflow-hidden p-4",
                     div { class: "flex flex-wrap items-center gap-2 rounded-xl border border-border/70 bg-card p-1.5",
                         div { class: "flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-foreground/[0.04] text-muted-foreground",
                             BuiltinIconView { icon: BuiltinIcon::Server, class: "size-3.5".to_string() }
@@ -254,7 +260,8 @@ pub fn SqlExplorerView() -> Element {
                             }
                         }
                     }
-                }
+                    }
+                },
             }
         }
     }
@@ -267,7 +274,7 @@ fn SqlSidebar(
     history: Vec<SqlHistoryRow>,
 ) -> Element {
     rsx! {
-        aside { class: "hidden w-56 shrink-0 flex-col gap-4 overflow-y-auto border-r border-border/60 bg-foreground/[0.015] p-3 md:flex",
+        div { class: "flex flex-col gap-4 p-3",
             if !tables.is_empty() {
                 div { class: "flex flex-col gap-1.5",
                     p { class: "px-1.5 text-[10px] font-semibold uppercase tracking-[0.08em] text-muted-foreground",

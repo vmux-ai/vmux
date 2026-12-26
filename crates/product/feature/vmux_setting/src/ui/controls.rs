@@ -1,5 +1,3 @@
-#![allow(non_snake_case)]
-
 use crate::event::{SettingsEditRequest, SettingsRequest};
 use crate::state::SettingsSelectOption;
 use dioxus::prelude::*;

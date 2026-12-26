@@ -1,5 +1,6 @@
 use dioxus::prelude::*;
 use vmux_ui::components::button::{Button, ButtonSize, ButtonVariant};
+use vmux_ui::components::collection_toolbar::CollectionToolbar;
 use vmux_ui::components::input::{Input, InputSize};
 use vmux_ui::components::switch::{Switch, SwitchSize};
 use vmux_ui::components::tag::{Tag, TagTone};
@@ -24,29 +25,28 @@ pub(super) fn FlagsSection(index: usize, state: SettingsFlagsUiState) -> Element
                     {translate("settings-flags-description")}
                 }
             }
-            div { class: "rounded-xl border border-border/70 bg-card/65 px-4 py-3",
-                div { class: "pb-3",
-                    Input {
-                        id: "vmux-settings-flags-search",
-                        r#type: "search",
-                        size: InputSize::Sm,
-                        value: state.query,
-                        placeholder: translate("settings-flags-search-placeholder"),
-                        oninput: move |event: FormEvent| {
-                            let _ = send(&SettingsFlagsFilterUiEvent {
-                                query: event.value(),
-                            });
-                        },
-                    }
+            div { class: "overflow-hidden rounded-xl border border-border/70 bg-card/65",
+                CollectionToolbar {
+                    search_query: state.query,
+                    search_placeholder: translate("settings-flags-search-placeholder"),
+                    on_search_change: EventHandler::new(move |query| {
+                        let _ = send(&SettingsFlagsFilterUiEvent { query });
+                    }),
+                    visible_count: Some(state.rows.len()),
+                    total_count: Some(state.total_count as usize),
+                    toolbar_label: translate("settings-flags-title"),
+                    class: "border-border/60 bg-transparent px-4 py-2.5".to_string(),
                 }
-                if state.rows.is_empty() {
-                    p { class: "py-4 text-center text-xs text-muted-foreground",
-                        {translate("settings-flags-empty")}
-                    }
-                } else {
-                    div { class: "flex flex-col divide-y divide-border",
-                        for row in state.rows {
-                            FlagRow { key: "{row.key}", row }
+                div { class: "px-4 py-2",
+                    if state.rows.is_empty() {
+                        p { class: "py-4 text-center text-xs text-muted-foreground",
+                            {translate("settings-flags-empty")}
+                        }
+                    } else {
+                        div { class: "flex flex-col divide-y divide-border",
+                            for row in state.rows {
+                                FlagRow { key: "{row.key}", row }
+                            }
                         }
                     }
                 }

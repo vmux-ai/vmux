@@ -1,5 +1,3 @@
-#![allow(non_snake_case)]
-
 pub use http::HttpExplorerView;
 pub use sql::SqlExplorerView;
 

@@ -4,9 +4,10 @@ use vmux_api::command_bar::{OpenRequest, PromptRequest};
 use vmux_api::open_target::OpenTarget;
 use vmux_ui::components::badge::Badge;
 use vmux_ui::components::button::{Button, ButtonSize, ButtonVariant};
-use vmux_ui::components::input::{Input, InputSize};
+use vmux_ui::components::collection_toolbar::CollectionToolbar;
 use vmux_ui::components::manager::{ManagerDetailField, ManagerDetailFieldLayout};
 use vmux_ui::components::progress::LoadingIcon;
+use vmux_ui::components::stream_log_viewer::{LogLevel, StreamLogLine, StreamLogViewer};
 use vmux_ui::hooks::{send, use_ui_state};
 use vmux_ui::i18n::translate;
 use vmux_ui::icon::{BuiltinIconView, LineIcon, LineIconView};
@@ -71,7 +72,6 @@ pub(super) fn Details(
 ) -> Element {
     let controls = Controls::current();
     let snapshot = controls.snapshot();
-    let log_filter = use_ui_state::<ContainerLogFilterUiState>().state;
     let group = selection.strip_prefix("project:").map(str::to_string);
     let mut members = Vec::new();
     for entry in entries {
@@ -82,80 +82,19 @@ pub(super) fn Details(
     if members.is_empty() {
         return rsx! { Empty { title: translate("container-no-selection"), description: String::new() } };
     }
-    let pattern_text = log_filter.read().pattern.clone();
-    let matched_lines = LogHighlightPattern(&pattern_text).matching_lines(&snapshot.container_logs);
-    let regex_invalid = matched_lines.is_err();
-    let match_count = matched_lines.as_ref().map_or(0, Vec::len);
-    let send_excerpt = matched_lines
-        .as_ref()
-        .map(|lines| {
-            let start = lines.len().saturating_sub(40);
-            lines[start..].join("\n")
-        })
-        .unwrap_or_else(|_| snapshot.container_logs.clone());
-    let container_label = members[0].name.clone();
     rsx! {
         if panel == "logs" && group.is_none() {
             if !snapshot.available() {
                 Empty { title: translate("container-service-not-running"), description: String::new() }
             } else {
-                div { class: "flex min-h-0 flex-1 flex-col px-4 py-3",
-                    div { class: "mb-2 flex shrink-0 flex-wrap items-center gap-2 text-[10px] text-muted-foreground/65",
-                        StateDot { state: "running" }
-                        span { {translate("container-live")} }
-                        div { class: "w-48 sm:w-64",
-                            Input {
-                                value: pattern_text.clone(),
-                                size: InputSize::Sm,
-                                placeholder: translate("logs-regex-placeholder"),
-                                oninput: move |event: FormEvent| {
-                                    let _ = send(&ContainerLogFilterRequest {
-                                        pattern: event.value(),
-                                    });
-                                },
-                            }
-                        }
-                        if !pattern_text.trim().is_empty() {
-                            if regex_invalid {
-                                Badge { {translate("logs-regex-invalid")} }
-                            } else {
-                                Badge { "{match_count}" }
-                            }
-                        }
-                        div { class: "flex-1" }
-                        Button {
-                            size: ButtonSize::Sm,
-                            variant: ButtonVariant::Secondary,
-                            disabled: send_excerpt.trim().is_empty(),
-                            onclick: move |_| {
-                                let text = format!(
-                                    "Investigate these logs from container `{container_label}`:\n```\n{send_excerpt}\n```"
-                                );
-                                let _ = send(&PromptRequest {
-                                    text,
-                                    target_url: None,
-                                    attachments: Vec::new(),
-                                });
-                            },
-                            {translate("logs-send-to-session")}
-                        }
-                        Button { size: ButtonSize::Sm, variant: ButtonVariant::Ghost, onclick: move |_| { let _ = send(&ContainerInspectRequest { id: selection.clone(), logs: true }); }, {translate("container-refresh-logs")} }
-                    }
-                    if snapshot.log_id != members[0].id || !snapshot.container_logs_ready {
-                        div { class: "flex-1 space-y-2 rounded-lg border border-border/60 bg-card/45 p-3",
-                            div { class: "h-3 w-3/4 animate-pulse rounded bg-muted/40" }
-                            div { class: "h-3 w-1/2 animate-pulse rounded bg-muted/30" }
-                        }
-                    } else if !snapshot.container_log_error.is_empty() {
-                        p { class: "text-xs text-destructive", "{snapshot.container_log_error}" }
-                    } else if snapshot.container_logs.is_empty() {
-                        p { class: "rounded-lg border border-border/60 bg-card/45 p-4 text-xs text-muted-foreground/60", {translate("container-log-empty")} }
-                    } else {
-                        HighlightedLogsView {
-                            logs: snapshot.container_logs.clone(),
-                            pattern: pattern_text,
-                        }
-                    }
+                ContainerLogsPanel {
+                    selection,
+                    container_id: members[0].id.clone(),
+                    container_label: members[0].name.clone(),
+                    log_id: snapshot.log_id.clone(),
+                    logs_ready: snapshot.container_logs_ready,
+                    log_error: snapshot.container_log_error.clone(),
+                    logs: snapshot.container_logs.clone(),
                 }
             }
         } else if group.is_some() {
@@ -197,25 +136,156 @@ pub(super) fn Details(
     }
 }
 
+struct ContainerLogStream<'a> {
+    logs: &'a str,
+    pattern: &'a str,
+    use_regex: bool,
+}
+
+impl From<ContainerLogStream<'_>> for Vec<StreamLogLine> {
+    fn from(input: ContainerLogStream<'_>) -> Self {
+        let matcher = LogHighlightPattern(input.pattern);
+        let mut lines = Vec::new();
+        for (idx, raw) in input.logs.lines().enumerate() {
+            if input.use_regex
+                && !input.pattern.trim().is_empty()
+                && matcher
+                    .matching_lines(raw)
+                    .is_ok_and(|hits| hits.is_empty())
+            {
+                continue;
+            }
+            let upper = raw.to_ascii_uppercase();
+            let level =
+                if upper.contains("ERROR") || upper.contains("FATAL") || upper.contains("FAIL") {
+                    LogLevel::Error
+                } else if upper.contains("WARN") {
+                    LogLevel::Warn
+                } else if upper.contains("DEBUG") {
+                    LogLevel::Debug
+                } else if upper.contains("TRACE") {
+                    LogLevel::Trace
+                } else {
+                    LogLevel::Info
+                };
+            lines.push(StreamLogLine {
+                id: idx as u64,
+                line_number: idx + 1,
+                timestamp: String::new(),
+                level,
+                source: String::new(),
+                message: raw.to_string(),
+            });
+        }
+        lines
+    }
+}
+
 #[component]
-fn HighlightedLogsView(logs: String, pattern: String) -> Element {
-    let highlighter = LogHighlightPattern(&pattern);
+fn ContainerLogsPanel(
+    selection: String,
+    container_id: String,
+    container_label: String,
+    log_id: String,
+    logs_ready: bool,
+    log_error: String,
+    logs: String,
+) -> Element {
+    let log_filter = use_ui_state::<ContainerLogFilterUiState>().state;
+    let pattern_text = log_filter.read().pattern.clone();
+    let matched_lines = LogHighlightPattern(&pattern_text).matching_lines(&logs);
+    let regex_invalid = matched_lines.is_err();
+    let match_count = matched_lines.as_ref().map_or(0, Vec::len);
+    let total_lines = logs.lines().count();
+    let send_excerpt = matched_lines
+        .as_ref()
+        .map(|lines| {
+            let start = lines.len().saturating_sub(40);
+            lines[start..].join("\n")
+        })
+        .unwrap_or_else(|_| logs.clone());
+    let loading = log_id != container_id || !logs_ready;
+    let has_regex_meta = pattern_text.chars().any(|ch| {
+        matches!(
+            ch,
+            '.' | '*' | '+' | '?' | '^' | '$' | '{' | '}' | '(' | ')' | '|' | '[' | ']' | '\\'
+        )
+    });
+    let use_regex = has_regex_meta && !regex_invalid;
+    let stream_lines = if loading || !log_error.is_empty() {
+        Vec::new()
+    } else {
+        Vec::<StreamLogLine>::from(ContainerLogStream {
+            logs: &logs,
+            pattern: &pattern_text,
+            use_regex,
+        })
+    };
+    let viewer_query = if use_regex || regex_invalid {
+        String::new()
+    } else {
+        pattern_text.clone()
+    };
+
     rsx! {
-        div { class: "min-h-0 flex-1 overflow-auto rounded-lg border border-border/60 bg-card/45 p-3 font-mono text-[11px] leading-relaxed text-foreground/85",
-            for (line_idx, line) in logs.lines().enumerate() {
-                div { key: "{line_idx}", class: "whitespace-pre-wrap break-all",
-                    for (seg_idx, (chunk, matched)) in highlighter
-                        .split_line(line)
-                        .unwrap_or_else(|_| vec![(line.to_string(), false)])
-                        .into_iter()
-                        .enumerate()
-                    {
-                        if matched {
-                            mark { key: "{seg_idx}", class: "rounded bg-warning/25 px-0.5 text-foreground", "{chunk}" }
-                        } else {
-                            span { key: "{seg_idx}", "{chunk}" }
-                        }
+        div { class: "flex min-h-0 flex-1 flex-col gap-2 px-4 py-3",
+            CollectionToolbar {
+                search_query: pattern_text.clone(),
+                search_placeholder: translate("logs-regex-placeholder"),
+                on_search_change: EventHandler::new(move |pattern| {
+                    let _ = send(&ContainerLogFilterRequest { pattern });
+                }),
+                visible_count: (!regex_invalid).then_some(match_count),
+                total_count: Some(total_lines),
+                toolbar_label: translate("container-service-logs"),
+                class: "rounded-lg border border-border-subtle".to_string(),
+                trailing: Some(rsx! {
+                    div { class: "flex items-center gap-1.5 text-[10px] text-muted-foreground/75",
+                        StateDot { state: "running" }
+                        span { {translate("container-live")} }
                     }
+                    if !pattern_text.trim().is_empty() && regex_invalid {
+                        Badge { {translate("logs-regex-invalid")} }
+                    }
+                    Button {
+                        size: ButtonSize::Sm,
+                        variant: ButtonVariant::Secondary,
+                        disabled: send_excerpt.trim().is_empty(),
+                        onclick: move |_| {
+                            let text = format!(
+                                "Investigate these logs from container `{container_label}`:\n```\n{send_excerpt}\n```"
+                            );
+                            let _ = send(&PromptRequest {
+                                text,
+                                target_url: None,
+                                attachments: Vec::new(),
+                            });
+                        },
+                        {translate("logs-send-to-session")}
+                    }
+                    Button {
+                        size: ButtonSize::Sm,
+                        variant: ButtonVariant::Ghost,
+                        onclick: move |_| {
+                            let _ = send(&ContainerInspectRequest {
+                                id: selection.clone(),
+                                logs: true,
+                            });
+                        },
+                        {translate("container-refresh-logs")}
+                    }
+                }),
+            }
+            if !log_error.is_empty() {
+                p { class: "text-xs text-destructive", "{log_error}" }
+            } else {
+                StreamLogViewer {
+                    lines: stream_lines,
+                    search_query: viewer_query,
+                    follow_tail: true,
+                    streaming: loading,
+                    empty_label: translate("container-log-empty"),
+                    class: "min-h-0 flex-1".to_string(),
                 }
             }
         }
