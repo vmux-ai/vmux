@@ -12,7 +12,9 @@ use super::{
     StagePhase, StoreFailure, Stored, Writing,
 };
 use crate::cache_document::{ClearJournal, OffRecord, SavedSnapshot};
-use crate::flag::{Context, OfflinePolicy, Retention, Snapshot, Source, SubjectKind, Value};
+use crate::flag::{
+    Context, Decision, OfflinePolicy, Retention, Snapshot, Source, SubjectKind, Value,
+};
 use crate::runtime::Now;
 use crate::{Definition, Provider};
 
@@ -141,16 +143,16 @@ impl ClearAuthority<'_, '_> {
             valid_until: lease.valid_until,
             source: Source::Cloud,
         };
-        let decision = declaration
-            .decide(
-                context,
-                Some(configuration),
-                Some(&snapshot),
-                None,
-                Retention::absent(),
-                now,
-            )
-            .ok()?;
+        let decision = Decision::try_from((
+            declaration,
+            context,
+            Some(configuration),
+            Some(&snapshot),
+            None,
+            Retention::absent(),
+            now,
+        ))
+        .ok()?;
         if decision.value != Value::Boolean(true) || decision.details.source != Source::Cloud {
             return None;
         }

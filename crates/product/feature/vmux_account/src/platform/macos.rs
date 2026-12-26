@@ -12,7 +12,7 @@ use bevy_ecs::prelude::*;
 #[cfg(feature = "feature-flags")]
 use vmux_flag::Provider;
 #[cfg(feature = "feature-flags")]
-use vmux_flag::http::Endpoint;
+use vmux_flag::http::{AdminEndpoint, AdminEndpointSpec, Endpoint, LoopbackAdminEndpoint};
 #[cfg(feature = "cloud")]
 use zeroize::Zeroizing;
 
@@ -80,9 +80,12 @@ fn configure_endpoints(
     mut commands: Commands,
     providers: Query<(Entity, &Name, Option<&Endpoint>), With<Provider>>,
 ) {
-    let public =
-        vmux_feature::registration::Endpoint::new("https://api.vmux.ai/", "production", None)
-            .expect("static public endpoint");
+    let public = AdminEndpoint::try_from(AdminEndpointSpec {
+        url: "https://api.vmux.ai/",
+        environment: "production",
+        credential: None,
+    })
+    .expect("static public endpoint");
     let snapshot =
         Endpoint::new("https://api.vmux.ai/v1/flags/snapshot").expect("static snapshot endpoint");
     let mut production = None;
@@ -115,10 +118,14 @@ fn configure_endpoints(
         .feature_admin_environment
         .clone()
         .unwrap_or_else(|| "development".into());
-    let endpoint = match vmux_feature::registration::Endpoint::new(url, &environment, credential)
-        .and_then(vmux_feature::registration::Endpoint::loopback)
+    let endpoint = match AdminEndpoint::try_from(AdminEndpointSpec {
+        url,
+        environment: &environment,
+        credential,
+    })
+    .and_then(LoopbackAdminEndpoint::try_from)
     {
-        Ok(endpoint) if environment != "production" => endpoint,
+        Ok(LoopbackAdminEndpoint(endpoint)) if environment != "production" => endpoint,
         _ => {
             tracing::warn!("local flag administration endpoint rejected");
             return;

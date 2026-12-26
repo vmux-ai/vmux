@@ -43,7 +43,7 @@ pub(crate) struct FlagRegistryPlugin;
 
 impl Plugin for FlagRegistryPlugin {
     fn build(&self, app: &mut App) {
-        app.add_plugins((FlagPlugin, vmux_feature::ManifestFlagGatePlugin))
+        app.add_plugins((FlagPlugin, vmux_flag::ManifestFlagGatePlugin))
             .add_systems(Update, seed_context.before(FlagSet::Register));
         #[cfg(any(feature = "cloud", feature = "release-flags"))]
         {

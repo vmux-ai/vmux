@@ -4,19 +4,18 @@ use bevy_ecs::system::SystemParam;
 use vmux_api::command_bar::CommandBarTab;
 use vmux_ecs::PageMetadata;
 use vmux_ecs::layout::pane::Pane;
-use vmux_ecs::layout::stack::{ActiveTabParam, LayoutFocus, Stack};
+use vmux_ecs::layout::stack::{LayoutFocus, Stack};
 use vmux_ecs::layout::surface::{Browser, StackSurface};
 use vmux_i18n::{Locale, TranslationValue};
 
 #[derive(SystemParam)]
-pub struct TabGather<'w, 's> {
-    pub active_tab: ActiveTabParam<'w, 's>,
-    pub focus: LayoutFocus<'w, 's>,
-    pub surfaces: StackSurface<'w, 's>,
-    pub pane_children: Query<'w, 's, &'static Children, With<Pane>>,
-    pub stack_q: Query<'w, 's, Entity, With<Stack>>,
-    pub browser_meta: Query<'w, 's, &'static PageMetadata, With<Browser>>,
-    pub child_of_q: Query<'w, 's, &'static ChildOf>,
+pub(crate) struct TabGather<'w, 's> {
+    pub(crate) focus: LayoutFocus<'w, 's>,
+    pub(crate) surfaces: StackSurface<'w, 's>,
+    pub(crate) pane_children: Query<'w, 's, &'static Children, With<Pane>>,
+    pub(crate) stack_q: Query<'w, 's, Entity, With<Stack>>,
+    pub(crate) browser_meta: Query<'w, 's, &'static PageMetadata, With<Browser>>,
+    pub(crate) child_of_q: Query<'w, 's, &'static ChildOf>,
 }
 
 impl TabGather<'_, '_> {

@@ -1,3 +1,5 @@
+use std::time::{SystemTime, UNIX_EPOCH};
+
 use bevy_app::{App, Plugin, Update};
 use bevy_ecs::prelude::*;
 use bevy_ecs::system::SystemParam;
@@ -6,7 +8,10 @@ use vmux_job::BlockingTaskFailed;
 
 use super::client::{self, Endpoint, EndpointSummary};
 use super::{AuditReceived, Context, HostPhase, Pending, Received};
-use crate::administration::{Capabilities, Snapshot};
+use crate::feature_flags::access::Access;
+use crate::feature_flags::administration::{
+    Capabilities, Discard, ListAudit, Publish, Review, Rollback, Save, Snapshot,
+};
 
 pub(super) struct ReceiptsPlugin;
 
@@ -28,13 +33,14 @@ struct SnapshotRequests<'w, 's> {
         'w,
         's,
         (
-            Option<&'static crate::administration::Save>,
-            Option<&'static crate::administration::Review>,
-            Option<&'static crate::administration::Publish>,
-            Option<&'static crate::administration::Discard>,
-            Option<&'static crate::administration::Rollback>,
+            Option<&'static Save>,
+            Option<&'static Review>,
+            Option<&'static Publish>,
+            Option<&'static Discard>,
+            Option<&'static Rollback>,
         ),
     >,
+    access: Access<'w, 's>,
 }
 
 impl SnapshotRequests<'_, '_> {
@@ -104,7 +110,6 @@ fn receive(
     requested: SnapshotRequests,
     mut received: MessageWriter<Received>,
     mut commands: Commands,
-    access: crate::access::Access,
 ) {
     for (operation, owner, pending, submitted, outcome, failed) in &mut results {
         let page = owner.parent();
@@ -126,7 +131,7 @@ fn receive(
             .get(pending.endpoint)
             .is_ok_and(|endpoint| {
                 EndpointSummary::from(endpoint).fingerprint == pending.configuration
-                    && access.current(pending.endpoint, endpoint)
+                    && requested.access.current(pending.endpoint, endpoint)
             })
         {
             context.capabilities = Capabilities::default();
@@ -183,9 +188,9 @@ fn receive_audit(
         )>,
     >,
     mut contexts: Query<&mut Context>,
-    requests: Query<&crate::administration::ListAudit>,
+    requests: Query<&ListAudit>,
     endpoints: Query<&Endpoint>,
-    access: crate::access::Access,
+    access: Access,
     mut received: MessageWriter<AuditReceived>,
     mut commands: Commands,
 ) {
@@ -267,7 +272,7 @@ fn inspect(
     endpoints: Query<&Endpoint>,
     mut received: MessageWriter<Received>,
     mut commands: Commands,
-    access: crate::access::Access,
+    access: Access,
 ) {
     for (operation, owner, pending, submitted, outcome, failed) in &mut results {
         let page = owner.parent();
@@ -294,8 +299,8 @@ fn inspect(
             commands.entity(operation).despawn();
             continue;
         }
-        let now = std::time::SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH)
+        let now = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
             .unwrap_or_default()
             .as_secs();
         let outcome = match (outcome, failed) {

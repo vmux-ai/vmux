@@ -910,15 +910,6 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "f079e83a288787bcd14a6aea84cee5c87a67c5a3e660c30f557a3d24761b3527"
 
 [[package]]
-name = "chrono"
-version = "0.4.45"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "1aa79e62e7697b8e29b513a68abacf485adcd1fe8284a4316c5ae868e6633327"
-dependencies = [
- "num-traits",
-]
-
-[[package]]
 name = "combine"
 version = "4.6.9"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -3996,22 +3987,7 @@ dependencies = [
  "serde_json",
  "vmux_api",
  "vmux_ecs",
- "vmux_flag",
  "vmux_macro",
-]
-
-[[package]]
-name = "vmux_flag"
-version = "0.0.35"
-dependencies = [
- "bevy_app",
- "bevy_ecs",
- "chrono",
- "semver",
- "serde",
- "serde_json",
- "sha2",
- "vmux_ecs",
 ]
 
 [[package]]

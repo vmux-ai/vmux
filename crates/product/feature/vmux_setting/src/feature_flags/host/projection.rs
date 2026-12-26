@@ -10,7 +10,10 @@ use super::{
     AuditReceived, Context, Declarations, Draft, FlagEntry, FlagStatus, History, HostPhase,
     PublicationAttempt, Received, Selection,
 };
-use crate::state::{AssignmentRow, ChangeRow, FeaturesUiState, FlagRow, HistoryRow, InspectionRow};
+use crate::feature_flags::access::Access;
+use crate::feature_flags::state::{
+    AssignmentRow, ChangeRow, FeaturesUiState, FlagRow, HistoryRow, InspectionRow,
+};
 use vmux_flag::flag::Configuration;
 use vmux_flag::inspection::FlagInspection;
 
@@ -81,7 +84,7 @@ fn adopt_audit(
     mut contexts: Query<&mut Context>,
     endpoints: Query<&Endpoint>,
     history: Query<(&ChildOf, &History)>,
-    access: crate::access::Access,
+    access: Access,
     mut commands: Commands,
 ) {
     for receipt in received.read() {
@@ -135,7 +138,7 @@ fn adopt(
     flags: Query<(&Name, &ChildOf, &FlagEntry)>,
     declarations: Declarations,
     mut commands: Commands,
-    access: crate::access::Access,
+    access: Access,
 ) {
     for received in received.read() {
         let Ok((mut context, attempt)) = contexts.get_mut(received.page) else {
@@ -243,7 +246,7 @@ fn emit(
     declarations: Declarations,
     inspection: FlagInspection,
     mut writer: UiStateWriter<FeaturesUiState>,
-    access: crate::access::Access,
+    access: Access,
 ) {
     for (page, context, selection, outcome) in &contexts {
         let environment = context.environment.clone();

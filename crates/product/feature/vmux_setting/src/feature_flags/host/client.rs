@@ -1,4 +1,3 @@
-use std::fmt;
 use std::time::Duration;
 
 use bevy_app::{App, Plugin, PostUpdate};
@@ -8,11 +7,13 @@ use bevy_ecs::world::DeferredWorld;
 use sha2::{Digest, Sha256};
 use url::Url;
 use vmux_ecs::{JobWake, Operation, OperationState};
+pub(crate) use vmux_flag::http::AdminEndpoint as Endpoint;
+use vmux_flag::snapshot::Document;
 use vmux_http::client::{HttpClient, HttpClientConfig, HttpClientRequest, RedirectPolicy};
 use vmux_http::{HeaderName, HeaderValue, Method};
 use vmux_job::{BlockingTaskPlugin, JobSet};
 
-use crate::administration::{self, Snapshot};
+use super::super::administration::{self, Snapshot};
 
 mod read;
 mod write;
@@ -65,106 +66,6 @@ fn cleanup_request<In: Component>(
 #[derive(Component)]
 #[component(immutable)]
 pub(super) struct SubmittedOwner(pub(super) Option<Entity>);
-
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub enum AdminEndpointError {
-    InvalidUrl(String),
-    InvalidEndpoint,
-    UnsupportedSchema(u32),
-    NotLoopback,
-}
-
-impl fmt::Display for AdminEndpointError {
-    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
-        match self {
-            Self::InvalidUrl(detail) => formatter.write_str(detail),
-            Self::InvalidEndpoint => formatter.write_str("Invalid feature administration endpoint"),
-            Self::UnsupportedSchema(_) => formatter.write_str("unsupported administration schema"),
-            Self::NotLoopback => {
-                formatter.write_str("feature administration endpoint must be loopback")
-            }
-        }
-    }
-}
-
-impl std::error::Error for AdminEndpointError {}
-
-#[derive(Component, Clone)]
-#[component(immutable)]
-pub struct Endpoint {
-    url: Url,
-    pub(crate) environment: String,
-    credential: Option<String>,
-    pub(crate) source: Option<(Entity, u64)>,
-    captured: Option<vmux_api::control::ControlToken>,
-    schema: u32,
-}
-
-impl Endpoint {
-    pub fn new(
-        url: &str,
-        environment: &str,
-        credential: Option<String>,
-    ) -> Result<Self, AdminEndpointError> {
-        let url =
-            Url::parse(url).map_err(|error| AdminEndpointError::InvalidUrl(error.to_string()))?;
-        let local = matches!(url.host_str(), Some("localhost" | "127.0.0.1" | "[::1]"));
-        if (url.scheme() != "https" && !(local && url.scheme() == "http"))
-            || !url.username().is_empty()
-            || url.password().is_some()
-            || url.query().is_some()
-            || url.fragment().is_some()
-            || url.path() != "/"
-            || environment.is_empty()
-            || environment.len() > 64
-            || !environment
-                .bytes()
-                .all(|byte| byte.is_ascii_alphanumeric() || byte == b'-')
-            || credential.as_ref().is_some_and(|token| {
-                token.is_empty()
-                    || token.len() > 256
-                    || !token.bytes().all(|byte| byte.is_ascii_graphic())
-            })
-        {
-            return Err(AdminEndpointError::InvalidEndpoint);
-        }
-        Ok(Self {
-            schema: if local { 1 } else { 2 },
-            source: None,
-            captured: None,
-            url,
-            environment: environment.into(),
-            credential,
-        })
-    }
-
-    pub fn schema(mut self, schema: u32) -> Result<Self, AdminEndpointError> {
-        if !matches!(schema, 1 | 2) {
-            return Err(AdminEndpointError::UnsupportedSchema(schema));
-        }
-        self.schema = schema;
-        Ok(self)
-    }
-
-    pub fn loopback(self) -> Result<Self, AdminEndpointError> {
-        if matches!(
-            self.url.host_str(),
-            Some("localhost" | "127.0.0.1" | "[::1]")
-        ) {
-            Ok(self)
-        } else {
-            Err(AdminEndpointError::NotLoopback)
-        }
-    }
-
-    pub(crate) fn with_captured(
-        mut self,
-        credential: Option<&vmux_flag::http::Credential>,
-    ) -> Self {
-        self.captured = credential.map(|credential| credential.as_ref().token.clone());
-        self
-    }
-}
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) struct EndpointSummary {
@@ -312,7 +213,7 @@ impl AdminHttpClient {
 pub(super) struct Inspect(pub(super) AdminHttpClient);
 
 #[derive(Component)]
-pub(super) struct InspectOutcome(pub(super) Option<Result<vmux_flag::snapshot::Document, String>>);
+pub(super) struct InspectOutcome(pub(super) Option<Result<Document, String>>);
 
 #[derive(Component, Clone)]
 #[component(immutable, on_insert = wake_request)]

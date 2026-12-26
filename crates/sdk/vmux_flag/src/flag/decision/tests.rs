@@ -11,6 +11,40 @@ struct Fixture {
     snapshot: Snapshot,
 }
 
+trait DeclarationDecideExt {
+    fn decide(
+        &self,
+        context: &Context,
+        configuration: Option<&Configuration>,
+        snapshot: Option<&Snapshot>,
+        development_override: Option<&Value>,
+        retention: Retention,
+        now: u64,
+    ) -> Result<Decision<Value>, FlagError>;
+}
+
+impl DeclarationDecideExt for Declaration {
+    fn decide(
+        &self,
+        context: &Context,
+        configuration: Option<&Configuration>,
+        snapshot: Option<&Snapshot>,
+        development_override: Option<&Value>,
+        retention: Retention,
+        now: u64,
+    ) -> Result<Decision<Value>, FlagError> {
+        Decision::try_from((
+            self,
+            context,
+            configuration,
+            snapshot,
+            development_override,
+            retention,
+            now,
+        ))
+    }
+}
+
 impl Fixture {
     fn new(default: Value) -> Self {
         Self {

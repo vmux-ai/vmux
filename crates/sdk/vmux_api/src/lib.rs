@@ -45,6 +45,7 @@ pub mod deep_link;
 pub mod editor;
 pub mod error;
 pub mod extension;
+pub mod flag;
 pub mod fs;
 pub mod git;
 pub mod icon;

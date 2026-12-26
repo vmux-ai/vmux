@@ -6,7 +6,7 @@ use vmux_flag::inspection::{
     OverrideTargets,
 };
 
-use crate::state::{
+use crate::feature_flags::state::{
     AssignmentRow, ContextRow, FeatureAssignmentRetireRequest, FeatureOverrideClearRequest,
     FeatureOverrideRequest, InspectionRow,
 };

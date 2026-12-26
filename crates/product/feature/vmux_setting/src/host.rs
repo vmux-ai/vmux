@@ -26,6 +26,10 @@ impl Plugin for SettingPlugin {
     fn build(&self, app: &mut App) {
         #[cfg(feature = "ui")]
         app.add_plugins(crate::ui::SettingsPage::plugin());
+        #[cfg(feature = "feature-flags")]
+        if app.is_plugin_added::<vmux_flag::RuntimePlugin>() {
+            app.add_plugins(crate::feature_flags::FeaturePagePlugin);
+        }
         app.add_plugins((
             PipelinePlugin,
             agent::AgentSettingsPlugin,

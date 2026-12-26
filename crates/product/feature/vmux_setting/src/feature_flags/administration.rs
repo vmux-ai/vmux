@@ -145,8 +145,8 @@ pub struct Publication<F = Configuration> {
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
-#[cfg_attr(feature = "ecs", derive(bevy_ecs::prelude::Component))]
-#[cfg_attr(feature = "ecs", component(immutable))]
+#[derive(bevy_ecs::prelude::Component)]
+#[component(immutable)]
 #[serde(bound(serialize = "F: Serialize", deserialize = "F: Deserialize<'de>"))]
 pub struct Save<F: Send + Sync + 'static = Configuration> {
     #[serde(default, skip_serializing_if = "String::is_empty")]
@@ -160,8 +160,8 @@ pub struct Save<F: Send + Sync + 'static = Configuration> {
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
-#[cfg_attr(feature = "ecs", derive(bevy_ecs::prelude::Component))]
-#[cfg_attr(feature = "ecs", component(immutable))]
+#[derive(bevy_ecs::prelude::Component)]
+#[component(immutable)]
 pub struct Review {
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub operation_id: String,
@@ -172,8 +172,8 @@ pub struct Review {
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
-#[cfg_attr(feature = "ecs", derive(bevy_ecs::prelude::Component))]
-#[cfg_attr(feature = "ecs", component(immutable))]
+#[derive(bevy_ecs::prelude::Component)]
+#[component(immutable)]
 pub struct Publish {
     pub operation_id: String,
     pub draft_id: String,
@@ -183,8 +183,8 @@ pub struct Publish {
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
-#[cfg_attr(feature = "ecs", derive(bevy_ecs::prelude::Component))]
-#[cfg_attr(feature = "ecs", component(immutable))]
+#[derive(bevy_ecs::prelude::Component)]
+#[component(immutable)]
 pub struct Discard {
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub operation_id: String,
@@ -247,8 +247,8 @@ impl TryFrom<Snapshot<WireFlag>> for Snapshot {
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
-#[cfg_attr(feature = "ecs", derive(bevy_ecs::prelude::Component))]
-#[cfg_attr(feature = "ecs", component(immutable))]
+#[derive(bevy_ecs::prelude::Component)]
+#[component(immutable)]
 pub struct Rollback {
     pub operation_id: String,
     pub base_revision: u64,
@@ -257,8 +257,8 @@ pub struct Rollback {
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
-#[cfg_attr(feature = "ecs", derive(bevy_ecs::prelude::Component))]
-#[cfg_attr(feature = "ecs", component(immutable))]
+#[derive(bevy_ecs::prelude::Component)]
+#[component(immutable)]
 pub struct ListAudit {
     pub before: Option<u64>,
     pub limit: u16,

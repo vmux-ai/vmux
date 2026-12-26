@@ -3,6 +3,7 @@ use std::collections::BTreeMap;
 use bevy_app::{App, Update};
 use bevy_ecs::prelude::*;
 use bevy_ecs::system::SystemParam;
+pub use vmux_api::flag::FlagDeclarations;
 use vmux_ecs::Revision;
 
 use crate::flag::{
@@ -90,10 +91,6 @@ impl ProviderBundle {
         }
     }
 }
-
-#[derive(Component, Clone, Debug, Default, PartialEq)]
-#[component(immutable)]
-pub struct FlagDeclarations(pub Vec<Declaration>);
 
 #[derive(Component)]
 #[component(immutable)]
@@ -379,14 +376,15 @@ fn evaluate(
             .allowed
             .then(|| development_override.map(|value| &value.0))
             .flatten();
-        match declaration.decide(
+        match Decision::try_from((
+            declaration,
             context,
             configuration,
             snapshot.as_ref(),
             development_override,
             retention,
             now.0,
-        ) {
+        )) {
             Ok(decision) => {
                 commands
                     .entity(entity)

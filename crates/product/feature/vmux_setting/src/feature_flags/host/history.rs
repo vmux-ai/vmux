@@ -4,7 +4,9 @@ use vmux_ecs::UiEvent;
 
 use super::client::{self, AdminHttpClient, Endpoint, EndpointSummary};
 use super::{Context, Draft, FlagEntry, History, Pending, PublicationAttempt, RollbackAttempt};
-use crate::state::FlagRollbackRequest;
+use crate::feature_flags::access::Access;
+use crate::feature_flags::administration::Rollback;
+use crate::feature_flags::state::FlagRollbackRequest;
 
 pub(super) struct HistoryPlugin;
 
@@ -63,7 +65,7 @@ fn restore(
     endpoints: Query<&Endpoint>,
     history: Query<(&ChildOf, &History)>,
     drafts: Query<&ChildOf, With<Draft>>,
-    access: crate::access::Access,
+    access: Access,
     mut commands: Commands,
 ) {
     let page = trigger.event().page;
@@ -108,7 +110,7 @@ fn restore(
         {
             attempt.request.clone()
         }
-        _ => crate::administration::Rollback {
+        _ => Rollback {
             operation_id: uuid::Uuid::new_v4().to_string(),
             base_revision: context.revision,
             target_revision: revision,

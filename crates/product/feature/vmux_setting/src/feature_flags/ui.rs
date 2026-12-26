@@ -1,6 +1,7 @@
 use dioxus::prelude::Element;
 use dioxus::prelude::*;
 use vmux_api::address::{AddressOption, PageAddress};
+use vmux_flag::flag::{Configuration, LegacyBoolean};
 use vmux_ui::components::manager::{
     ManagerButton, ManagerButtonVariant, ManagerDetailField, ManagerDetails, ManagerEmpty,
     ManagerList, ManagerPage, ManagerRow, ManagerSearch, ManagerSearchRow, ManagerSelect,
@@ -12,9 +13,9 @@ use vmux_ui::components::textarea::Textarea;
 use vmux_ui::hooks::{send, use_theme, use_ui_state};
 use vmux_ui::i18n::{TranslationValue, translate, translate_with};
 
-use crate::state::*;
+use super::state::*;
 
-#[vmux_page::page(owner=crate::registration::Feature,component=Page,states = [vmux_ui::theme::ThemeUiState, vmux_api::address::PageAddressUiState, crate::state::FeaturesUiState],subtree)]
+#[vmux_page::page(owner=crate::Feature,page="features",component=Page,states = [vmux_ui::theme::ThemeUiState, vmux_api::address::PageAddressUiState, crate::feature_flags::state::FeaturesUiState],subtree)]
 pub(crate) struct FeaturesPage;
 
 #[component]
@@ -317,8 +318,8 @@ fn FeatureValue(value: Option<bool>) -> Element {
 fn ConfigurationValue(value: Option<String>) -> Element {
     let boolean = value
         .as_ref()
-        .and_then(|value| serde_json::from_str::<vmux_flag::flag::Configuration>(value).ok())
-        .and_then(|configuration| vmux_flag::flag::LegacyBoolean::try_from(&configuration).ok())
+        .and_then(|value| serde_json::from_str::<Configuration>(value).ok())
+        .and_then(|configuration| LegacyBoolean::try_from(&configuration).ok())
         .map(|boolean| boolean.0);
     rsx! {
         if let Some(boolean)=boolean { FeatureValue { value:Some(boolean) } }
@@ -419,6 +420,7 @@ fn FeaturesActions(state: FeaturesUiState) -> Element {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use dioxus::core::{NoOpMutations, ScopeId};
     use vmux_ui::i18n::Locale;
 
     struct Fixture {
@@ -507,10 +509,8 @@ mod tests {
             flags: vec![
                 FlagRow {
                     key: "visible.flag".into(),
-                    published_configuration: Some(
-                        vmux_flag::flag::Configuration::boolean(false).to_string(),
-                    ),
-                    configuration: vmux_flag::flag::Configuration::boolean(true).to_string(),
+                    published_configuration: Some(Configuration::boolean(false).to_string()),
+                    configuration: Configuration::boolean(true).to_string(),
                     published: Some(false),
                     proposed: true,
                     changed: true,
@@ -518,10 +518,8 @@ mod tests {
                 },
                 FlagRow {
                     key: "other.flag".into(),
-                    published_configuration: Some(
-                        vmux_flag::flag::Configuration::boolean(true).to_string(),
-                    ),
-                    configuration: vmux_flag::flag::Configuration::boolean(false).to_string(),
+                    published_configuration: Some(Configuration::boolean(true).to_string()),
+                    configuration: Configuration::boolean(false).to_string(),
                     published: Some(true),
                     proposed: false,
                     changed: true,
@@ -585,7 +583,7 @@ mod tests {
                 initial: state_a.clone(),
             },
         );
-        let mut shared = dom.in_scope(dioxus::core::ScopeId::ROOT, || {
+        let mut shared = dom.in_scope(ScopeId::ROOT, || {
             let signal = Signal::new(state_a);
             provide_context(signal)
         });
@@ -595,8 +593,8 @@ mod tests {
         assert!(html_a.contains("override-alpha"), "{html_a}");
         assert!(!html_a.contains("config-beta"), "{html_a}");
 
-        dom.in_scope(dioxus::core::ScopeId::ROOT, || shared.set(state_b));
-        dom.render_immediate(&mut dioxus::core::NoOpMutations);
+        dom.in_scope(ScopeId::ROOT, || shared.set(state_b));
+        dom.render_immediate(&mut NoOpMutations);
         let html_b = dioxus_ssr::render(&dom);
         assert!(html_b.contains("config-beta"), "{html_b}");
         assert!(html_b.contains("override-beta"), "{html_b}");
