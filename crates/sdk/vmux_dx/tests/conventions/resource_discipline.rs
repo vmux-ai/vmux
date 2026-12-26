@@ -7,19 +7,23 @@ use syn::parse::Parser;
 use syn::punctuated::Punctuated;
 use syn::visit::{self, Visit};
 use syn::{
-    Attribute, File, ImplItem, Item, ItemEnum, ItemMod, ItemStruct, Meta, Path as SynPath, Token,
-    TraitItem,
+    Attribute, Fields, File, ImplItem, Item, ItemEnum, ItemMod, ItemStruct, Meta, Path as SynPath,
+    Token, TraitItem, Type,
 };
 
 use super::Workspace;
 
 const BASELINE_REL_PATH: &str = "crates/sdk/vmux_dx/tests/conventions/resource_discipline.baseline";
+const TEST_REL_PATH: &str = "crates/sdk/vmux_dx/tests/conventions/resource_discipline.rs";
+const STRICT_ALLOWLIST_MARKER: &str = "fn is_allowlisted_resource";
 
 const RULE_REGISTRY: &str = "resource_registry";
 const RULE_MANAGER: &str = "resource_manager";
 const RULE_POOL: &str = "resource_pool";
 const RULE_STORE: &str = "resource_store";
 const RULE_HANDLE: &str = "resource_handle";
+const RULE_CONFIG: &str = "resource_config";
+const RULE_APP_STATE: &str = "resource_app_state";
 
 const FORBIDDEN_RESOURCE_SUFFIXES: &[(&str, &str)] = &[
     ("Registry", RULE_REGISTRY),
@@ -27,6 +31,51 @@ const FORBIDDEN_RESOURCE_SUFFIXES: &[(&str, &str)] = &[
     ("Pool", RULE_POOL),
     ("Store", RULE_STORE),
     ("Handle", RULE_HANDLE),
+];
+
+const CONFIG_RESOURCE_SUFFIXES: &[&str] = &[
+    "Config",
+    "Configuration",
+    "Defaults",
+    "Options",
+    "Overrides",
+    "Policy",
+    "Prefs",
+    "Scheme",
+    "Schemes",
+    "Settings",
+];
+
+const ALLOWLIST_EXACT_NAMES: &[&str] = &["DiagnosticsConfig", "PowerState"];
+
+const ALLOWLIST_PREFIXES: &[&str] = &["Bridge", "EventLoop", "Next", "Shutdown", "Signal", "Time"];
+
+const ALLOWLIST_SUFFIXES: &[&str] = &[
+    "Backend",
+    "Bridge",
+    "Cache",
+    "Channel",
+    "Clock",
+    "Counter",
+    "Dispatchers",
+    "DryRun",
+    "EnvAnchor",
+    "EnvConfig",
+    "Environment",
+    "Epoch",
+    "Generation",
+    "Index",
+    "Mock",
+    "Permissions",
+    "Proxy",
+    "Receiver",
+    "Recorder",
+    "Revision",
+    "Runtime",
+    "Sender",
+    "Seq",
+    "Sequence",
+    "Wake",
 ];
 
 #[test]
@@ -38,7 +87,7 @@ fn ecs_resource_discipline_does_not_regress() {
 
     assert!(
         violations.is_empty(),
-        "ECS Resource types must not introduce new *Registry/*Manager/*Pool/*Store/*Handle anti-patterns; model multi-instance or lifecycle state as Entities + Components (shrink-only baseline in {BASELINE_REL_PATH}):\n{}",
+        "#[derive(Resource)] is restricted to (1) process-singleton OS/runtime/channel/wake/test handles, (2) derived O(1) indexes/caches/permissions/dispatchers & monotonic sequence counters, and (3) immutable startup *EnvConfig snapshots & zero-sized registration guards; model app state, UI state, and settings/configs as Entities + Components (shrink-only baseline in {BASELINE_REL_PATH}):\n{}",
         violations.join("\n")
     );
 }
@@ -49,7 +98,17 @@ fn resource_discipline_baseline_is_sorted_valid_and_does_not_grow() {
     let current = read_baseline(&root.join(BASELINE_REL_PATH));
     if let Some(base_text) = load_base_file(&root, BASELINE_REL_PATH) {
         let base = parse_baseline(&base_text).expect("valid base resource_discipline.baseline");
-        let added = evaluate_baseline_growth(&current, &base);
+        let base_enforces_strict = load_base_file(&root, TEST_REL_PATH)
+            .is_none_or(|source| source.contains(STRICT_ALLOWLIST_MARKER));
+        let comparable_current = if base_enforces_strict {
+            current
+        } else {
+            current
+                .into_iter()
+                .filter(|entry| is_legacy_suffix_entry(entry))
+                .collect()
+        };
+        let added = evaluate_baseline_growth(&comparable_current, &base);
         assert!(
             added.is_empty(),
             "do not add entries to {BASELINE_REL_PATH}; this baseline is shrink-only:\n{}",
@@ -59,13 +118,21 @@ fn resource_discipline_baseline_is_sorted_valid_and_does_not_grow() {
 }
 
 #[test]
-fn resource_discipline_rejects_forbidden_suffixes_and_allows_legitimate_types() {
+fn resource_discipline_enforces_strict_allowlist_and_ignores_non_resource_or_test_types() {
     let source = r#"
         #[derive(Resource)]
-        struct FooRegistry;
+        struct FooSettings {
+            a: u32,
+        }
+
+        #[derive(Resource)]
+        struct OpenDropdown(Option<Entity>);
+
+        #[derive(Resource)]
+        struct FooRegistry(HashMap<String, Entity>);
 
         #[derive(bevy_ecs::prelude::Resource, Clone)]
-        struct SessionManager;
+        struct SessionManager(u32);
 
         #[derive(bevy::prelude::Resource)]
         enum WorkerPool {
@@ -74,10 +141,57 @@ fn resource_discipline_rejects_forbidden_suffixes_and_allows_legitimate_types() 
         }
 
         #[cfg_attr(feature = "ecs", derive(Resource))]
-        struct SecretStore;
+        struct SecretStore {
+            path: String,
+        }
 
         #[derive(Resource)]
-        struct SocketHandle;
+        struct SocketHandle(u32);
+
+        #[derive(Resource)]
+        struct PrimitivesInstalled;
+
+        #[derive(Resource)]
+        struct RegisteredJob<J>(PhantomData<fn() -> J>);
+
+        #[derive(Resource)]
+        struct RegisteredMulti<A, B> {
+            a: std::marker::PhantomData<fn() -> A>,
+            b: core::marker::PhantomData<fn() -> B>,
+        }
+
+        #[derive(Resource)]
+        struct FooEnvConfig {
+            url: String,
+        }
+
+        #[derive(Resource)]
+        struct ProcessEnvironment(String);
+
+        #[derive(Resource)]
+        struct DiagnosticsConfig {
+            max_files: usize,
+        }
+
+        #[derive(Resource)]
+        struct TokioRuntime(Handle);
+
+        #[derive(Resource)]
+        struct IdentityIndex(HashMap<String, Entity>);
+
+        #[derive(Resource)]
+        struct CaptureSequence(u64);
+
+        #[derive(Resource)]
+        struct Time;
+
+        #[derive(Resource)]
+        struct PowerState {
+            battery: Option<u8>,
+        }
+
+        #[derive(Resource)]
+        struct NextPruneAt(i64);
 
         #[derive(Component)]
         struct DbHandle;
@@ -85,31 +199,32 @@ fn resource_discipline_rejects_forbidden_suffixes_and_allows_legitimate_types() 
         #[derive(Component)]
         struct RouteRegistry;
 
-        #[derive(Resource)]
-        struct Time;
-
         #[derive(Message)]
         struct PoolStore;
 
-        struct PlainManager;
+        struct PlainSettings {
+            a: u32,
+        }
 
         #[cfg(test)]
         #[derive(Resource)]
-        struct TestOnlyRegistry;
+        struct TestOnlySettings {
+            a: u32,
+        }
 
         #[cfg_attr(test, derive(Resource))]
-        struct TestDeriveHandle;
+        struct TestDeriveState(bool);
 
         #[cfg(test)]
         mod tests {
             #[derive(Resource)]
-            struct InTestModStore;
+            struct InTestModStore(u32);
         }
 
         #[test]
         fn unit_test() {
             #[derive(Resource)]
-            struct InTestFnPool;
+            struct InTestFnPool(u32);
         }
     "#;
     let file = syn::parse_file(source).expect("parse resource fixture");
@@ -118,6 +233,8 @@ fn resource_discipline_rejects_forbidden_suffixes_and_allows_legitimate_types() 
         found,
         BTreeSet::from([
             "crates/sdk/vmux_sample/src/lib.rs::FooRegistry|resource_registry".to_string(),
+            "crates/sdk/vmux_sample/src/lib.rs::FooSettings|resource_config".to_string(),
+            "crates/sdk/vmux_sample/src/lib.rs::OpenDropdown|resource_app_state".to_string(),
             "crates/sdk/vmux_sample/src/lib.rs::SecretStore|resource_store".to_string(),
             "crates/sdk/vmux_sample/src/lib.rs::SessionManager|resource_manager".to_string(),
             "crates/sdk/vmux_sample/src/lib.rs::SocketHandle|resource_handle".to_string(),
@@ -126,7 +243,7 @@ fn resource_discipline_rejects_forbidden_suffixes_and_allows_legitimate_types() 
     );
 
     let test_only_file =
-        syn::parse_file("#![cfg(test)]\n#[derive(Resource)]\nstruct FileTestRegistry;\n")
+        syn::parse_file("#![cfg(test)]\n#[derive(Resource)]\nstruct FileTestState(u32);\n")
             .expect("parse test-only file");
     assert!(
         collect_file_resource_violations("crates/sdk/vmux_sample/src/lib.rs", &test_only_file)
@@ -138,44 +255,52 @@ fn resource_discipline_rejects_forbidden_suffixes_and_allows_legitimate_types() 
 fn resource_discipline_ratchet_enforces_shrink_only_and_rejects_new_or_stale_entries() {
     let base_text = "\
 crates/sdk/vmux_a/src/lib.rs::LegacyHandle|resource_handle
-crates/sdk/vmux_b/src/lib.rs::LegacyRegistry|resource_registry
+crates/sdk/vmux_a/src/lib.rs::LegacySettings|resource_config
+crates/sdk/vmux_b/src/lib.rs::LegacyState|resource_app_state
 ";
     let base = parse_baseline(base_text).expect("valid baseline");
     assert!(evaluate_ratchet(&base, &base).is_empty());
 
     let grown = BTreeSet::from([
         "crates/sdk/vmux_a/src/lib.rs::LegacyHandle|resource_handle".to_string(),
-        "crates/sdk/vmux_a/src/lib.rs::NewPool|resource_pool".to_string(),
-        "crates/sdk/vmux_b/src/lib.rs::LegacyRegistry|resource_registry".to_string(),
+        "crates/sdk/vmux_a/src/lib.rs::LegacySettings|resource_config".to_string(),
+        "crates/sdk/vmux_a/src/lib.rs::NewDropdown|resource_app_state".to_string(),
+        "crates/sdk/vmux_b/src/lib.rs::LegacyState|resource_app_state".to_string(),
     ]);
     let new_violations = evaluate_ratchet(&grown, &base);
     assert_eq!(new_violations.len(), 1);
-    assert!(new_violations[0].contains("NewPool"));
+    assert!(new_violations[0].contains("NewDropdown"));
 
     let shrunk = BTreeSet::from([
-        "crates/sdk/vmux_b/src/lib.rs::LegacyRegistry|resource_registry".to_string(),
+        "crates/sdk/vmux_a/src/lib.rs::LegacySettings|resource_config".to_string(),
+        "crates/sdk/vmux_b/src/lib.rs::LegacyState|resource_app_state".to_string(),
     ]);
     let stale_violations = evaluate_ratchet(&shrunk, &base);
     assert_eq!(stale_violations.len(), 1);
     assert!(stale_violations[0].contains("stale"));
 
-    let shrunk_base =
-        parse_baseline("crates/sdk/vmux_b/src/lib.rs::LegacyRegistry|resource_registry\n")
-            .expect("valid shrunk baseline");
+    let shrunk_base = parse_baseline(
+        "\
+crates/sdk/vmux_a/src/lib.rs::LegacySettings|resource_config
+crates/sdk/vmux_b/src/lib.rs::LegacyState|resource_app_state
+",
+    )
+    .expect("valid shrunk baseline");
     assert!(evaluate_ratchet(&shrunk, &shrunk_base).is_empty());
     assert!(evaluate_baseline_growth(&shrunk_base, &base).is_empty());
 
     let grown_base = parse_baseline(
         "\
 crates/sdk/vmux_a/src/lib.rs::LegacyHandle|resource_handle
-crates/sdk/vmux_a/src/lib.rs::NewPool|resource_pool
-crates/sdk/vmux_b/src/lib.rs::LegacyRegistry|resource_registry
+crates/sdk/vmux_a/src/lib.rs::LegacySettings|resource_config
+crates/sdk/vmux_a/src/lib.rs::NewDropdown|resource_app_state
+crates/sdk/vmux_b/src/lib.rs::LegacyState|resource_app_state
 ",
     )
     .expect("valid grown baseline");
     let growth_violations = evaluate_baseline_growth(&grown_base, &base);
     assert_eq!(growth_violations.len(), 1);
-    assert!(growth_violations[0].contains("NewPool"));
+    assert!(growth_violations[0].contains("NewDropdown"));
 
     for invalid in [
         "crates/sdk/vmux_b/src/a.rs::B|resource_registry\ncrates/sdk/vmux_a/src/a.rs::A|resource_registry\n",
@@ -206,7 +331,7 @@ fn collect_workspace_resource_violations(root: &Path) -> BTreeSet<String> {
 }
 
 fn collect_file_resource_violations(rel_path: &str, file: &File) -> BTreeSet<String> {
-    let mut visitor = ResourceSuffixVisitor {
+    let mut visitor = ResourceDisciplineVisitor {
         rel_path,
         mod_stack: Vec::new(),
         entries: BTreeSet::new(),
@@ -215,29 +340,31 @@ fn collect_file_resource_violations(rel_path: &str, file: &File) -> BTreeSet<Str
     visitor.entries
 }
 
-struct ResourceSuffixVisitor<'a> {
+struct ResourceDisciplineVisitor<'a> {
     rel_path: &'a str,
     mod_stack: Vec<String>,
     entries: BTreeSet<String>,
 }
 
-impl ResourceSuffixVisitor<'_> {
-    fn record_if_forbidden(&mut self, attrs: &[Attribute], ident: &syn::Ident) {
+impl ResourceDisciplineVisitor<'_> {
+    fn record_if_disallowed(
+        &mut self,
+        attrs: &[Attribute],
+        ident: &syn::Ident,
+        is_zst_marker: bool,
+    ) {
         if !derives_resource(attrs) {
             return;
         }
         let name = ident.to_string();
-        for &(suffix, rule) in FORBIDDEN_RESOURCE_SUFFIXES {
-            if name.ends_with(suffix) {
-                self.entries
-                    .insert(format_entry(self.rel_path, &self.mod_stack, &name, rule));
-                return;
-            }
+        if let Some(rule) = classify_resource(&name, is_zst_marker) {
+            self.entries
+                .insert(format_entry(self.rel_path, &self.mod_stack, &name, rule));
         }
     }
 }
 
-impl<'ast> Visit<'ast> for ResourceSuffixVisitor<'_> {
+impl<'ast> Visit<'ast> for ResourceDisciplineVisitor<'_> {
     fn visit_file(&mut self, file: &'ast File) {
         if !is_test_only_cfg(&file.attrs) {
             visit::visit_file(self, file);
@@ -263,12 +390,12 @@ impl<'ast> Visit<'ast> for ResourceSuffixVisitor<'_> {
     }
 
     fn visit_item_struct(&mut self, item: &'ast ItemStruct) {
-        self.record_if_forbidden(&item.attrs, &item.ident);
+        self.record_if_disallowed(&item.attrs, &item.ident, is_zero_sized_marker(&item.fields));
         visit::visit_item_struct(self, item);
     }
 
     fn visit_item_enum(&mut self, item: &'ast ItemEnum) {
-        self.record_if_forbidden(&item.attrs, &item.ident);
+        self.record_if_disallowed(&item.attrs, &item.ident, false);
         visit::visit_item_enum(self, item);
     }
 
@@ -284,6 +411,62 @@ impl<'ast> Visit<'ast> for ResourceSuffixVisitor<'_> {
         if !is_test_only_cfg(attrs) && !has_test_attr(attrs) {
             visit::visit_trait_item(self, item);
         }
+    }
+}
+
+fn classify_resource(name: &str, is_zst_marker: bool) -> Option<&'static str> {
+    for &(suffix, rule) in FORBIDDEN_RESOURCE_SUFFIXES {
+        if name.ends_with(suffix) {
+            return Some(rule);
+        }
+    }
+    if is_allowlisted_resource(name, is_zst_marker) {
+        return None;
+    }
+    if CONFIG_RESOURCE_SUFFIXES
+        .iter()
+        .any(|suffix| name.ends_with(suffix))
+    {
+        return Some(RULE_CONFIG);
+    }
+    Some(RULE_APP_STATE)
+}
+
+fn is_allowlisted_resource(name: &str, is_zst_marker: bool) -> bool {
+    is_zst_marker
+        || ALLOWLIST_EXACT_NAMES.contains(&name)
+        || ALLOWLIST_PREFIXES
+            .iter()
+            .any(|prefix| name.starts_with(prefix))
+        || ALLOWLIST_SUFFIXES
+            .iter()
+            .any(|suffix| name.ends_with(suffix))
+}
+
+fn is_zero_sized_marker(fields: &Fields) -> bool {
+    match fields {
+        Fields::Unit => true,
+        Fields::Unnamed(unnamed) => unnamed
+            .unnamed
+            .iter()
+            .all(|field| is_phantom_data(&field.ty)),
+        Fields::Named(named) => named.named.iter().all(|field| is_phantom_data(&field.ty)),
+    }
+}
+
+fn is_phantom_data(ty: &Type) -> bool {
+    match ty {
+        Type::Path(type_path) => {
+            type_path.qself.is_none()
+                && type_path
+                    .path
+                    .segments
+                    .last()
+                    .is_some_and(|segment| segment.ident == "PhantomData")
+        }
+        Type::Paren(paren) => is_phantom_data(&paren.elem),
+        Type::Group(group) => is_phantom_data(&group.elem),
+        _ => false,
     }
 }
 
@@ -333,7 +516,7 @@ fn meta_derives_resource(meta: &Meta) -> bool {
 fn evaluate_ratchet(current: &BTreeSet<String>, baseline: &BTreeSet<String>) -> Vec<String> {
     let mut violations = Vec::new();
     for entry in current.difference(baseline) {
-        violations.push(format!("{entry}: new forbidden Resource anti-pattern"));
+        violations.push(format!("{entry}: new non-allowlisted Resource"));
     }
     for entry in baseline.difference(current) {
         violations.push(format!(
@@ -348,6 +531,15 @@ fn evaluate_baseline_growth(current: &BTreeSet<String>, base: &BTreeSet<String>)
         .difference(base)
         .map(|entry| format!("{entry}: new baseline entry"))
         .collect()
+}
+
+fn is_legacy_suffix_entry(entry: &str) -> bool {
+    let Some((_, rule)) = entry.split_once('|') else {
+        return false;
+    };
+    FORBIDDEN_RESOURCE_SUFFIXES
+        .iter()
+        .any(|&(_, suffix_rule)| suffix_rule == rule)
 }
 
 fn parse_baseline(content: &str) -> Result<BTreeSet<String>, String> {
@@ -390,7 +582,13 @@ fn parse_baseline(content: &str) -> Result<BTreeSet<String>, String> {
 fn is_valid_rule(rule: &str) -> bool {
     matches!(
         rule,
-        RULE_REGISTRY | RULE_MANAGER | RULE_POOL | RULE_STORE | RULE_HANDLE
+        RULE_REGISTRY
+            | RULE_MANAGER
+            | RULE_POOL
+            | RULE_STORE
+            | RULE_HANDLE
+            | RULE_CONFIG
+            | RULE_APP_STATE
     )
 }
 

@@ -75,10 +75,13 @@ flowchart LR
 
 | Entity / Resource | Components / Fields | Ownership / Storage |
 | :--- | :--- | :--- |
-| Entity archetype | Reuse `Name`, `Active`, `Order` + feature components (`SparseSet` if high-churn) | Owning plugin / `#[relationship]` / `on_remove` cleanup |
-| Global `Resource` | Strictly process-singleton OS/runtime handle or derived lookup cache | Owning plugin |
+| Entity archetype | Reuse `Name`, `Active`, `Order` + feature components (`SparseSet` if high-churn); all app state, UI state, and per-entity/profile settings/configs (`Single<&T>` / `Query<&T>`) | Owning plugin / `#[relationship]` / `on_remove` cleanup |
+| Global `Resource` | Strictly 3-category allowlist only: (1) process-singleton OS/runtime/channel/wake/test handle, (2) derived O(1) index/cache/permissions/dispatcher or monotonic sequence counter, (3) immutable startup `*EnvConfig`/`*Environment` snapshot or zero-sized (`PhantomData`/unit-struct) plugin registration guard | Owning plugin |
 
-* Enforce Entity/Component-first modeling for anything that can have >1 instance or an independent lifecycle (databases, stores, configs, middleware, routes, schemes, syntax packs, sessions, registries, queues, pools, handles). Never declare `*Registry`, `*Manager`, `*Pool`, `*Store`, or `*Config` `Resource`s unless truly a process-singleton OS/runtime handle (checked by `vmux check spec`).
+* **Strict Entity/Component-first Resource allowlist**: All app state, UI state, and per-entity/profile settings/configs MUST be Entities + Components (`Single<&T>` / `Query<&T>` with `Changed<T>` and automatic `despawn` cleanup)—never `Resource` (enforced shrink-only by `resource_discipline` and checked by `vmux check spec`). `#[derive(Resource)]` is strictly permitted ONLY for:
+  1. **OS / runtime / channel / wake / test-adapter handles** (`*Runtime`, `*Wake`, `*Channel`, `*Sender`, `*Receiver`, `*Proxy`, `*Backend`, `*Mock`, `*DryRun`, `*Recorder`, `*Clock`, `Time*`, `Shutdown*`, `PowerState`, `EventLoop*`, `Bridge*`, `*Bridge`, `Signal*`).
+  2. **O(1) derived lookup indexes, caches, permissions, dispatchers & monotonic sequence counters** (`*Index`, `*Cache`, `*Sequence`, `*Seq`, `*Counter`, `*Permissions`, `*Dispatchers`, `*Generation`, `*Epoch`, `*Revision`, `Next*`).
+  3. **Immutable startup env snapshots & zero-sized plugin registration guards** (`*EnvConfig`, `*Environment`, `DiagnosticsConfig`, `*EnvAnchor`, unit structs, or `PhantomData`-only structs).
 
 ## 4. Contracts
 
