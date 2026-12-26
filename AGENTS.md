@@ -53,12 +53,16 @@ Use caveman mode: terse, direct, no filler. Execute first, then report.
 - Gate platform imports/APIs and compose platform plugins separately. macOS is primary; Linux builds/tests in CI.
 - Use cohesive `SystemParam` capabilities for readability or parameter limits, at the narrowest visibility. Their methods may perform synchronous lookup, validation, selection, and scoped mutation. Keep request iteration, transitions, async ownership, multi-feature dispatch, and ordering in systems; avoid grab bags, hidden state, and large `run`/`handle`/`dispatch` facades. Inline one-off parameters without cohesive behavior; single-field `#[derive(SystemParam)]` wrappers are disallowed and enforced by `system_param_arity`.
 - Prefer inline `Query<...>` (1–3 fields) or `#[derive(QueryData)]` / `#[derive(QueryFilter)]` (4+ fields or shared queries) instead of `type ...<'w, 's> = Query<...>` aliases (enforced shrink-only by `query_type_alias`).
+- Omit redundant `*Marker` and `*Flag` suffixes on `Component` types (use plain nouns/adjectives like `Focused`, `Loading`); reserve `*State` for explicit state-machine enums (enforced shrink-only by `component_naming`).
+- Name completion components `*Outcome` (or past participles) rather than `*Result` to avoid `std::result::Result` collisions (enforced shrink-only by `component_naming`).
+- Reserve `*Request` for `Message` and `EntityEvent` intent; name entity-resident pending work as state nouns such as `Pending*` (enforced shrink-only by `component_naming`).
 - Chain consecutive `App` builder calls. Keep `world()`, `world_mut()`, `update()`, and conditional mutations separate.
 - Never use `UpdateMode::Continuous`. Use reactive modes and route missing wakes through `EventLoopProxy::send_event(WinitUserEvent::WakeUp)`; preserve CEF wake throttling.
 
 ## UI
 
 - Keep UI clients (both Rust Dioxus and JS `@vmux/sdk`) free of core logic: never add client-side data-fetching hooks (`use_query`, `useQuery`, `useEffect` mount-fetch, or UI-side `impl *Binding` adapters). Own fetch triggers, subscriptions, caching, pagination, and lifecycle in Bevy ECS (`vmux_query::QuerySubscription<Q>` / `InfiniteQuerySubscription<Q>` and registered systems); UI only reads projected `UiState` (`use_ui_state` / `useUiState`) and emits raw typed `UiEvent` intent (`send` / `send_ui_event` / `useSendUiEvent`).
+- Keep `crates/sdk/vmux_ui` domain-agnostic: no Vmux product-specific `#[component]` names (`Acp*`, `Agent*`, `Branch*`, `Browser*`), enforced shrink-only by `component_naming`.
 - Localize new user-facing strings through Fluent (`vmux_ui::i18n`) in every bundled locale, with matching IDs/variables. No untranslated literals or English fallback; external content and raw diagnostics are exempt.
 - Use skeletons or matrix rain instead of literal loading text. Layout, selection, focus, and routing respond in the input frame; do not wait for data, page readiness, fonts, or timers. Reserve loading geometry, preserve scroll/positions, and place initial transcripts before revealing messages.
 - Use themed page surfaces; pure black/white are reserved for media, QR codes, and scrims. Prefer flat hierarchy over decorative borders/shadows.

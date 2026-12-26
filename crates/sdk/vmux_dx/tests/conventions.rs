@@ -21,6 +21,8 @@ mod cli_isolation;
 mod clippy_dead_code_allows;
 #[path = "../src/compiler_inputs.rs"]
 mod compiler_inputs;
+#[path = "conventions/component_naming.rs"]
+mod component_naming;
 #[path = "conventions/crate_boundaries.rs"]
 mod crate_boundaries;
 #[path = "conventions/diff_boundary.rs"]
