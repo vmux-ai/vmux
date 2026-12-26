@@ -1,5 +1,19 @@
+pub use components::code_view::{CodeBlock, CodeLine, CodeSpan, CodeTokenTone, CodeView};
 pub use components::collection_toolbar::{
     BulkActionItem, CollectionSummary, CollectionToolbar, FilterChip, SortOption,
+};
+pub use components::confirm_dialog::ConfirmDialog;
+pub use components::data_table::{
+    DataTable, DataTableAlign, DataTableColumn, DataTableQuery, DataTableRow, SortDirection,
+    SortSpec,
+};
+pub use components::diff_view::{
+    DiffFileSection, DiffHunk, DiffLine, DiffLineKind, DiffSplitRow, DiffView, DiffViewMode,
+    DiffViewer,
+};
+pub use components::form_field::{
+    FieldDescription, FieldError, FieldLabel, FieldLayout, FormActions, FormField, FormFooter,
+    FormSection, FormValidationIssue, FormValidationSummary,
 };
 pub use components::key_recorder::{KeyRecorder, KeyRecorderConflict, RecordedChord};
 pub use components::master_detail_shell::{MasterDetailShell, MasterDetailWidth};
@@ -12,6 +26,7 @@ pub use components::stream_log_viewer::{
 pub use components::structured_data_viewer::{
     StructuredDataViewer, StructuredTree, StructuredTreeRow, StructuredValue,
 };
+pub use components::toast_host::{ToastHost, ToastItem, ToastPosition, ToastStack, ToastTone};
 pub use language_icon::LanguageIconPath;
 pub use runtime as platform;
 pub use vmux_i18n as i18n;

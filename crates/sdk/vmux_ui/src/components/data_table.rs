@@ -4,140 +4,33 @@ use crate::components::virtual_list::{VirtualList, VirtualListRow};
 use crate::i18n::translate;
 use dioxus::prelude::*;
 
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub enum SortDirection {
-    #[default]
-    Ascending,
-    Descending,
-}
+pub use model::{
+    DataTableAlign, DataTableColumn, DataTableQuery, DataTableRow, SortDirection, SortSpec,
+};
+use parts::{DataTableHeader, DataTableRowView};
 
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct SortSpec {
-    pub column_id: String,
-    pub direction: SortDirection,
-}
-
-impl SortSpec {
-    pub fn toggle(current: Option<&Self>, column_id: &str) -> Option<Self> {
-        match current {
-            Some(spec) if spec.column_id == column_id => match spec.direction {
-                SortDirection::Ascending => Some(Self {
-                    column_id: column_id.to_string(),
-                    direction: SortDirection::Descending,
-                }),
-                SortDirection::Descending => None,
-            },
-            _ => Some(Self {
-                column_id: column_id.to_string(),
-                direction: SortDirection::Ascending,
-            }),
-        }
-    }
-}
-
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct DataTableColumn {
-    pub id: String,
-    pub label: String,
-    pub sortable: bool,
-    pub width_class: String,
-}
-
-impl DataTableColumn {
-    pub fn new(id: impl Into<String>, label: impl Into<String>) -> Self {
-        Self {
-            id: id.into(),
-            label: label.into(),
-            sortable: false,
-            width_class: "flex-1 min-w-0".to_string(),
-        }
-    }
-
-    pub fn sortable(mut self) -> Self {
-        self.sortable = true;
-        self
-    }
-
-    pub fn width(mut self, width_class: impl Into<String>) -> Self {
-        self.width_class = width_class.into();
-        self
-    }
-}
-
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct DataTableRow {
-    pub id: String,
-    pub cells: Vec<String>,
-}
-
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
-pub struct DataTableQuery {
-    pub filter: String,
-    pub sort: Option<SortSpec>,
-}
-
-impl DataTableQuery {
-    pub fn visible_indices(
-        &self,
-        columns: &[DataTableColumn],
-        rows: &[DataTableRow],
-    ) -> Vec<usize> {
-        let needle = self.filter.trim().to_lowercase();
-        let mut indices: Vec<usize> = rows
-            .iter()
-            .enumerate()
-            .filter(|(_, row)| {
-                needle.is_empty()
-                    || row
-                        .cells
-                        .iter()
-                        .any(|cell| cell.to_lowercase().contains(&needle))
-            })
-            .map(|(index, _)| index)
-            .collect();
-
-        if let Some(spec) = &self.sort
-            && let Some(col_idx) = columns.iter().position(|col| col.id == spec.column_id)
-        {
-            indices.sort_by(|&a, &b| {
-                let left = rows
-                    .get(a)
-                    .and_then(|row| row.cells.get(col_idx))
-                    .map(String::as_str)
-                    .unwrap_or("");
-                let right = rows
-                    .get(b)
-                    .and_then(|row| row.cells.get(col_idx))
-                    .map(String::as_str)
-                    .unwrap_or("");
-                let left_num = left.trim().parse::<f64>().ok().filter(|v| v.is_finite());
-                let right_num = right.trim().parse::<f64>().ok().filter(|v| v.is_finite());
-                let ord = match (left_num, right_num) {
-                    (Some(l), Some(r)) => l.total_cmp(&r),
-                    (Some(_), None) => std::cmp::Ordering::Less,
-                    (None, Some(_)) => std::cmp::Ordering::Greater,
-                    (None, None) => left.cmp(right),
-                };
-                match spec.direction {
-                    SortDirection::Ascending => ord,
-                    SortDirection::Descending => ord.reverse(),
-                }
-            });
-        }
-        indices
-    }
-}
+mod model;
+mod parts;
+#[cfg(test)]
+mod tests;
 
 #[component]
 pub fn DataTable(
     columns: Vec<DataTableColumn>,
     rows: Vec<DataTableRow>,
     #[props(default)] sort: Option<SortSpec>,
+    #[props(default)] sort_field: Option<String>,
+    #[props(default)] sort_descending: bool,
     #[props(default)] on_sort_change: Option<EventHandler<Option<SortSpec>>>,
     #[props(default)] filter: String,
+    #[props(default)] hidden_columns: Vec<String>,
+    #[props(default)] on_toggle_column: Option<EventHandler<String>>,
     #[props(default)] selected_ids: Vec<String>,
     #[props(default)] on_toggle_select: Option<EventHandler<String>>,
+    #[props(default)] on_toggle_row: Option<EventHandler<String>>,
+    #[props(default)] on_toggle_all: Option<EventHandler<bool>>,
     #[props(default)] on_row_click: Option<EventHandler<String>>,
+    #[props(default = true)] virtualized: bool,
     #[props(default = 38.0)] row_height: f64,
     #[props(default = 320.0)] viewport_height: f64,
     #[props(default = 4)] overscan: usize,
@@ -148,72 +41,51 @@ pub fn DataTable(
     #[props(default)] empty_message: String,
     #[props(default)] class: String,
 ) -> Element {
-    let selectable = on_toggle_select.is_some();
+    let selectable = on_toggle_select.is_some() || on_toggle_row.is_some();
+    let effective_sort = sort.or_else(|| {
+        sort_field.map(|column_id| SortSpec {
+            column_id,
+            direction: if sort_descending {
+                SortDirection::Descending
+            } else {
+                SortDirection::Ascending
+            },
+        })
+    });
+    let visible_cols = DataTableQuery::visible_columns(&columns, &hidden_columns);
     let visible = DataTableQuery {
         filter,
-        sort: sort.clone(),
+        sort: effective_sort.clone(),
     }
     .visible_indices(&columns, &rows);
+    let total_visible = visible.len();
+    let selected_visible_count = visible
+        .iter()
+        .filter(|&&idx| {
+            rows.get(idx)
+                .is_some_and(|row| selected_ids.iter().any(|id| id == &row.id))
+        })
+        .count();
+    let all_selected = total_visible > 0 && selected_visible_count == total_visible;
+    let some_selected = selected_visible_count > 0 && selected_visible_count < total_visible;
     let empty_text = if empty_message.is_empty() {
         translate("data-table-empty")
     } else {
         empty_message
     };
-
-    let header_columns = columns.clone();
-    let header_sort = sort.clone();
+    let aria_colcount = visible_cols.len() + usize::from(selectable);
     let header = rsx! {
-        div {
-            role: "row",
-            class: "flex items-center border-b border-border-subtle bg-card/95 px-3 py-2 text-ui-xs font-medium text-muted-foreground backdrop-blur-xs",
-            if selectable {
-                div { class: "w-8 shrink-0" }
-            }
-            for column in header_columns {
-                {
-                    let col_id = column.id.clone();
-                    let active_dir = header_sort
-                        .as_ref()
-                        .filter(|spec| spec.column_id == col_id)
-                        .map(|spec| spec.direction);
-                    let aria_sort = match active_dir {
-                        Some(SortDirection::Ascending) => "ascending",
-                        Some(SortDirection::Descending) => "descending",
-                        None => "none",
-                    };
-                    let indicator = match active_dir {
-                        Some(SortDirection::Ascending) => "↑",
-                        Some(SortDirection::Descending) => "↓",
-                        None => "",
-                    };
-                    let current_sort = header_sort.clone();
-                    rsx! {
-                        div {
-                            key: "col-{column.id}",
-                            role: "columnheader",
-                            aria_sort,
-                            class: cn(["truncate pr-2", column.width_class.as_str()]),
-                            if column.sortable && on_sort_change.is_some() {
-                                button {
-                                    r#type: "button",
-                                    class: "inline-flex max-w-full cursor-pointer items-center gap-1 text-left transition-colors hover:text-foreground",
-                                    onclick: move |_| {
-                                        if let Some(handler) = on_sort_change {
-                                            handler.call(SortSpec::toggle(current_sort.as_ref(), &col_id));
-                                        }
-                                    },
-                                    span { class: "truncate", "{column.label}" }
-                                    if !indicator.is_empty() {
-                                        span { class: "shrink-0 text-[10px]", "{indicator}" }
-                                    }
-                                }
-                            } else {
-                                span { class: "truncate", "{column.label}" }
-                            }
-                        }
-                    }
-                }
-            }
+        DataTableHeader {
+            all_columns: columns.clone(),
+            visible_columns: visible_cols.clone(),
+            hidden_columns: hidden_columns.clone(),
+            sort: effective_sort,
+            selectable,
+            all_selected,
+            some_selected,
+            on_sort_change,
+            on_toggle_column,
+            on_toggle_all,
         }
     };
 
@@ -221,6 +93,7 @@ pub fn DataTable(
         return rsx! {
             div {
                 role: "table",
+                aria_colcount: "{aria_colcount}",
                 "data-vmux-data-table": "loading",
                 class: cn(["overflow-hidden rounded-lg bg-card ring-1 ring-border-subtle", class.as_str()]),
                 {header}
@@ -233,19 +106,62 @@ pub fn DataTable(
         };
     }
 
-    let row_columns = columns;
-    let total_visible = visible.len();
     let empty_slot = rsx! {
         div { class: "flex items-center justify-center px-4 py-10 text-ui-xs text-muted-foreground",
             "{empty_text}"
         }
     };
 
+    if !virtualized {
+        let scroll_style = format!("max-height: {viewport_height}px;");
+        return rsx! {
+            div {
+                role: "table",
+                aria_rowcount: "{total_visible + 1}",
+                aria_colcount: "{aria_colcount}",
+                "data-vmux-data-table": "",
+                "data-vmux-data-table-rows": "{total_visible}",
+                "data-vmux-data-table-virtualized": "false",
+                class: cn(["overflow-hidden rounded-lg bg-card ring-1 ring-border-subtle", class.as_str()]),
+                div {
+                    class: "relative overflow-y-auto overscroll-contain",
+                    style: "{scroll_style}",
+                    div { class: "sticky top-0 z-10", {header} }
+                    if total_visible == 0 {
+                        {empty_slot}
+                    } else {
+                        div { role: "rowgroup",
+                            for (position, row_idx) in visible.into_iter().enumerate() {
+                                if let Some(row) = rows.get(row_idx) {
+                                    DataTableRowView {
+                                        key: "dt-row-{row.id}",
+                                        row: row.clone(),
+                                        row_index: position + 2,
+                                        height: row_height,
+                                        columns: visible_cols.clone(),
+                                        selectable,
+                                        selected: selected_ids.iter().any(|id| id == &row.id),
+                                        on_toggle_select,
+                                        on_toggle_row,
+                                        on_row_click,
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        };
+    }
+
     rsx! {
         div {
             role: "table",
+            aria_rowcount: "{total_visible + 1}",
+            aria_colcount: "{aria_colcount}",
             "data-vmux-data-table": "",
             "data-vmux-data-table-rows": "{total_visible}",
+            "data-vmux-data-table-virtualized": "true",
             class: cn(["overflow-hidden rounded-lg bg-card ring-1 ring-border-subtle", class.as_str()]),
             VirtualList {
                 item_count: total_visible,
@@ -255,6 +171,7 @@ pub fn DataTable(
                 has_more,
                 loading_more,
                 on_load_more,
+                role: "rowgroup".to_string(),
                 header: Some(header),
                 empty: Some(empty_slot),
                 render_row: move |vrow: VirtualListRow| {
@@ -264,126 +181,22 @@ pub fn DataTable(
                     let Some(row) = rows.get(row_idx) else {
                         return rsx! {};
                     };
-                    let row_id = row.id.clone();
-                    let click_id = row.id.clone();
                     let is_selected = selected_ids.iter().any(|id| id == &row.id);
                     rsx! {
-                        div {
-                            role: "row",
-                            aria_selected: is_selected,
-                            style: "height: {vrow.height}px;",
-                            class: if is_selected {
-                                "flex items-center border-b border-border-subtle bg-primary-subtle px-3 text-ui-xs text-foreground"
-                            } else {
-                                "flex items-center border-b border-border-subtle px-3 text-ui-xs text-foreground transition-colors hover:bg-surface-subtle"
-                            },
-                            onclick: move |_| {
-                                if let Some(handler) = on_row_click {
-                                    handler.call(click_id.clone());
-                                }
-                            },
-                            if selectable {
-                                div {
-                                    class: "flex w-8 shrink-0 items-center",
-                                    onclick: move |event: MouseEvent| event.stop_propagation(),
-                                    input {
-                                        r#type: "checkbox",
-                                        checked: is_selected,
-                                        aria_label: translate("data-table-select-row"),
-                                        class: "size-3.5 cursor-pointer rounded accent-primary",
-                                        onchange: move |_| {
-                                            if let Some(handler) = on_toggle_select {
-                                                handler.call(row_id.clone());
-                                            }
-                                        },
-                                    }
-                                }
-                            }
-                            for (col_idx, column) in row_columns.iter().enumerate() {
-                                div {
-                                    key: "{row.id}-{column.id}",
-                                    role: "cell",
-                                    class: cn(["truncate pr-2", column.width_class.as_str()]),
-                                    "{row.cells.get(col_idx).map(String::as_str).unwrap_or_default()}"
-                                }
-                            }
+                        DataTableRowView {
+                            row: row.clone(),
+                            row_index: vrow.index + 2,
+                            height: vrow.height,
+                            columns: visible_cols.clone(),
+                            selectable,
+                            selected: is_selected,
+                            on_toggle_select,
+                            on_toggle_row,
+                            on_row_click,
                         }
                     }
                 },
             }
         }
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn sort_spec_cycles_ascending_descending_none_and_resets_on_column_switch() {
-        let first = SortSpec::toggle(None, "name");
-        assert_eq!(
-            first,
-            Some(SortSpec {
-                column_id: "name".into(),
-                direction: SortDirection::Ascending,
-            })
-        );
-        let second = SortSpec::toggle(first.as_ref(), "name");
-        assert_eq!(
-            second,
-            Some(SortSpec {
-                column_id: "name".into(),
-                direction: SortDirection::Descending,
-            })
-        );
-        assert_eq!(SortSpec::toggle(second.as_ref(), "name"), None);
-        assert_eq!(
-            SortSpec::toggle(second.as_ref(), "status"),
-            Some(SortSpec {
-                column_id: "status".into(),
-                direction: SortDirection::Ascending,
-            })
-        );
-    }
-
-    #[test]
-    fn data_table_query_filters_case_insensitively_and_sorts_by_column() {
-        let columns = vec![
-            DataTableColumn::new("name", "Name").sortable(),
-            DataTableColumn::new("tier", "Tier").sortable(),
-        ];
-        let rows = vec![
-            DataTableRow {
-                id: "1".into(),
-                cells: vec!["vmux_ui".into(), "sdk".into()],
-            },
-            DataTableRow {
-                id: "2".into(),
-                cells: vec!["vmux_query".into(), "sdk".into()],
-            },
-            DataTableRow {
-                id: "3".into(),
-                cells: vec!["vmux_desktop".into(), "product".into()],
-            },
-        ];
-
-        let query = DataTableQuery {
-            filter: "SDK".into(),
-            sort: Some(SortSpec {
-                column_id: "name".into(),
-                direction: SortDirection::Descending,
-            }),
-        };
-        assert_eq!(query.visible_indices(&columns, &rows), vec![0, 1]);
-
-        let asc = DataTableQuery {
-            filter: String::new(),
-            sort: Some(SortSpec {
-                column_id: "name".into(),
-                direction: SortDirection::Ascending,
-            }),
-        };
-        assert_eq!(asc.visible_indices(&columns, &rows), vec![2, 1, 0]);
     }
 }

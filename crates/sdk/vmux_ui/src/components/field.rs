@@ -19,6 +19,10 @@ pub fn FormField(
     #[props(default)] hint: Option<String>,
     #[props(default)] error: Option<String>,
     #[props(default)] layout: FieldLayout,
+    #[props(default)] required: bool,
+    #[props(default)] dirty: bool,
+    #[props(default)] touched: bool,
+    #[props(default)] disabled: bool,
     #[props(default)] modified: bool,
     #[props(default)] reset_label: String,
     #[props(default)] on_reset: Option<EventHandler<()>>,
@@ -30,6 +34,12 @@ pub fn FormField(
     let description_id =
         (!html_for.is_empty() && helper.is_some()).then(|| format!("{html_for}-description"));
     let error_id = (!html_for.is_empty() && error.is_some()).then(|| format!("{html_for}-error"));
+    let described_by = match (&description_id, &error_id) {
+        (Some(desc), Some(err)) => Some(format!("{desc} {err}")),
+        (Some(desc), None) => Some(desc.clone()),
+        (None, Some(err)) => Some(err.clone()),
+        (None, None) => None,
+    };
     let container_class = match layout {
         FieldLayout::Inline => {
             "group/field flex flex-wrap items-center justify-between gap-x-4 gap-y-2 rounded-md py-2.5 first:pt-0 last:pb-0 sm:flex-nowrap sm:gap-6"
@@ -39,30 +49,56 @@ pub fn FormField(
         }
     };
     let has_error = error.is_some();
-    let has_reset = modified && on_reset.is_some();
+    let is_dirty = dirty || modified;
+    let has_reset = is_dirty && !disabled && on_reset.is_some();
     let reset_title = if reset_label.is_empty() {
         translate("common-reset")
     } else {
         reset_label
     };
+    let disabled_class = if disabled {
+        "pointer-events-none opacity-60"
+    } else {
+        ""
+    };
     rsx! {
         div {
             "data-slot": "form-field",
             "data-invalid": has_error.then_some("true"),
-            "data-modified": modified.then_some("true"),
-            class: cn([container_class, class.as_str()]),
+            "data-modified": is_dirty.then_some("true"),
+            "data-dirty": is_dirty.then_some("true"),
+            "data-touched": touched.then_some("true"),
+            "data-required": required.then_some("true"),
+            "data-disabled": disabled.then_some("true"),
+            aria_invalid: has_error.then_some("true"),
+            aria_disabled: disabled.then_some("true"),
+            aria_describedby: described_by,
+            class: cn([container_class, disabled_class, class.as_str()]),
             div { class: "min-w-0 flex-1",
                 div { class: "flex items-center gap-1.5",
                     if let Some(target_id) = label_id {
                         label {
                             r#for: target_id,
-                            class: "cursor-pointer text-ui font-medium text-foreground",
+                            class: "inline-flex cursor-pointer items-center gap-1 text-ui font-medium text-foreground",
                             "{label}"
+                            if required {
+                                span { "aria-hidden": "true", class: "text-destructive", "*" }
+                            }
                         }
                     } else {
                         span {
-                            class: "text-ui font-medium text-foreground",
+                            class: "inline-flex items-center gap-1 text-ui font-medium text-foreground",
                             "{label}"
+                            if required {
+                                span { "aria-hidden": "true", class: "text-destructive", "*" }
+                            }
+                        }
+                    }
+                    if is_dirty {
+                        span {
+                            aria_hidden: "true",
+                            "data-vmux-field-dirty-dot": "",
+                            class: "size-1.5 shrink-0 rounded-full bg-primary",
                         }
                     }
                     if has_reset && let Some(handler) = on_reset {
