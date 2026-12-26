@@ -8,7 +8,7 @@ use std::collections::{HashMap, HashSet};
 use vmux_ecs::{ArchivedAt, CreatedAt, Cwd, Description, LastActivatedAt, Order, Terminal};
 
 #[cfg(all(host, feature = "app"))]
-use changes::CatalogChanges;
+use changes::{DetailRemovals, QueryUpdates, SessionRemovals, StageProviderRemovals};
 #[cfg(all(host, feature = "app"))]
 use summary::ConversationPreview;
 pub use summary::{
@@ -108,7 +108,10 @@ pub(crate) struct CatalogSources<'w, 's> {
 #[derive(SystemParam)]
 pub struct SessionCatalog<'w, 's> {
     sources: CatalogSources<'w, 's>,
-    changes: CatalogChanges<'w, 's>,
+    updated: QueryUpdates<'w, 's>,
+    removed_sessions: SessionRemovals<'w, 's>,
+    removed_details: DetailRemovals<'w, 's>,
+    removed_stage_providers: StageProviderRemovals<'w, 's>,
 }
 
 #[cfg(all(host, feature = "app"))]
@@ -117,8 +120,11 @@ impl SessionCatalog<'_, '_> {
         let providers = self.sources.providers.is_changed();
         let operations = self.sources.operations.is_changed();
         let tombstones = self.sources.tombstones.is_changed();
-        let changes = self.changes.any();
-        providers || operations || tombstones || changes
+        let updated = self.updated.any();
+        let sessions = self.removed_sessions.any();
+        let details = self.removed_details.any();
+        let stage_providers = self.removed_stage_providers.any();
+        providers || operations || tombstones || updated || sessions || details || stage_providers
     }
 
     pub fn snapshot(&self) -> CatalogSnapshot {

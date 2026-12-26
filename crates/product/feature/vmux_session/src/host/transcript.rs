@@ -22,23 +22,25 @@ use vmux_ecs::EntityTarget;
 use vmux_ecs::PageMetadata;
 use vmux_ecs::service::ServiceMessageSet;
 use vmux_ecs::team::Profile;
-use vmux_ecs::time::{Clock, Deadline, DeadlinePlugin};
+#[cfg(test)]
+use vmux_ecs::time::Clock;
+use vmux_ecs::time::{Deadline, DeadlinePlugin};
 #[cfg(test)]
 use vmux_session::SessionId;
 use vmux_session::{
     AgentConversationTitle, AgentId, AgentTurnMeta, PromptQueue, Route, RunState, Session,
 };
 
+use context::{ConversationSources, SessionRunDetails};
 use history::HistoryPlugin;
-use push::PushWorld;
+use publish::PushViews;
+use push::{ChangedSession, PushPass, PushScheduleState, TranscriptChanges};
 use ready::ReadyPlugin;
 #[cfg(test)]
 pub(crate) use ready::TranscriptTailMerger;
 
-mod collect;
 mod context;
 mod history;
-mod prepare;
 mod projection;
 mod publish;
 mod push;
@@ -100,7 +102,7 @@ pub(super) struct ReadySet;
 pub(super) struct HistorySet;
 
 #[derive(Default)]
-struct StreamFlush;
+pub(super) struct StreamFlush;
 
 #[derive(Component, Default)]
 pub(super) struct PushState {
@@ -110,7 +112,7 @@ pub(super) struct PushState {
 }
 
 impl PushState {
-    const STREAM_INTERVAL: std::time::Duration = std::time::Duration::from_millis(50);
+    pub(super) const STREAM_INTERVAL: std::time::Duration = std::time::Duration::from_millis(50);
 }
 
 #[derive(Clone, Copy)]
@@ -217,31 +219,59 @@ fn track_turn_duration(
 }
 
 fn push_to_page(
-    mut world: PushWorld,
-    mut pushes: Query<&mut PushState>,
-    deadlines: Query<(), With<Deadline<StreamFlush>>>,
-    clock: Option<Res<Clock>>,
+    mut changes: TranscriptChanges,
+    details: SessionRunDetails,
+    sources: ConversationSources,
+    mut views: PushViews,
+    sessions: Query<ChangedSession>,
+    mut schedule: PushScheduleState,
     mut commands: Commands,
 ) {
-    let (changed_transcripts, mut loading_changes) = world.changed_sessions();
-    for session in world.loading_finished.read() {
-        loading_changes.insert(session);
-    }
-    for session in world.setup_finished.read() {
-        loading_changes.insert(session);
-    }
-    let now = clock
+    let (changed_transcripts, loading_changes) = changes.drain();
+    let now = schedule
+        .clock
         .as_deref()
         .map_or_else(std::time::Instant::now, |clock| clock.now());
-    let updates = world.collect_updates(&mut pushes, &changed_transcripts, &loading_changes, now);
-    world.publish_updates(updates, &mut pushes, &mut commands);
-    for (session, _, _, _, _, _, _, _, _, _, _) in &world.sessions {
-        let Ok(push) = pushes.get(session) else {
+    let user_profile = sources.user_profiles.single().ok();
+    let pass = PushPass {
+        changed_transcripts: &changed_transcripts,
+        loading_changes: &loading_changes,
+        user_profile: user_profile.as_deref(),
+        user_moved: user_profile
+            .as_ref()
+            .is_some_and(|profile| profile.is_changed()),
+        now,
+    };
+    let mut updates = Vec::new();
+    for item in &sessions {
+        schedule.collect_session(&item, &pass, &details, &sources, &views, &mut updates);
+    }
+    for mut update in updates {
+        let Ok(mut push) = schedule.pushes.get_mut(update.session) else {
             continue;
         };
-        if push.pending && world.find_view(session).is_some() {
-            if let Some(clock) = clock.as_deref()
-                && !deadlines.contains(session)
+        if let Some(paused) = update.queue_paused {
+            let queued = sources.queued.snapshot(update.session);
+            if views.publish_queue_only(update.webview, queued, paused, &mut commands) {
+                push.last = Some(update.now);
+            }
+            continue;
+        }
+        if views.publish_full(&mut update, &mut commands) {
+            push.context = update.context;
+            push.last = Some(update.now);
+        } else {
+            push.pending = true;
+        }
+    }
+    for row in &sessions {
+        let session = row.0;
+        let Ok(push) = schedule.pushes.get(session) else {
+            continue;
+        };
+        if push.pending && !views.find_views(session).is_empty() {
+            if let Some(clock) = schedule.clock.as_deref()
+                && !schedule.deadlines.contains(session)
             {
                 let elapsed = push
                     .last
@@ -254,7 +284,7 @@ fn push_to_page(
                     .entity(session)
                     .insert(Deadline::<StreamFlush>::after(clock, remaining));
             }
-        } else if deadlines.contains(session) {
+        } else if schedule.deadlines.contains(session) {
             commands.entity(session).remove::<Deadline<StreamFlush>>();
         }
     }
