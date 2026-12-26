@@ -1,6 +1,7 @@
 use bevy::ecs::system::{Commands, SystemParam};
 use bevy::prelude::*;
 use bevy::window::Window;
+use bevy_cef::prelude::HostWindow;
 use std::time::Instant;
 use vmux_api::input::KeyModifiers;
 use vmux_ecs::LastActivatedAt;
@@ -230,14 +231,26 @@ struct PointerFocusInput<'w, 's> {
             &'static mut PointerFocus,
         ),
     >,
-    overlays: super::OverlayInput<'w, 's>,
+    overlay_owners: Query<
+        'w,
+        's,
+        (
+            Option<&'static HostWindow>,
+            Option<&'static Node>,
+            Option<&'static Visibility>,
+            Has<vmux_ecs::KeyboardOwner>,
+            Has<vmux_ecs::OverlayShownInline>,
+        ),
+        With<vmux_ecs::WindowOverlay>,
+    >,
+    focused_window: crate::window::FocusedWindow<'w, 's>,
     keys: Res<'w, ButtonInput<KeyCode>>,
     active_drags: Query<'w, 's, (), With<PaneDrag>>,
 }
 
 impl PointerFocusInput<'_, '_> {
     fn sample(&mut self) -> Option<(Entity, Vec2, bool)> {
-        let window_entity = self.overlays.focused.entity()?;
+        let window_entity = self.focused_window.entity()?;
         let (window, input, mut pointer) = self.windows.get_mut(window_entity).ok()?;
         if input.sequence == pointer.sequence {
             return None;
@@ -273,9 +286,22 @@ impl PointerFocusInput<'_, '_> {
                     || shift_held
             }
         };
+        let overlay_owns =
+            self.overlay_owners
+                .iter()
+                .any(|(owner, node, visibility, keyboard, inline)| {
+                    !owner.is_some_and(|owner| owner.0 != window_entity)
+                        && vmux_ecs::OverlayState::resolve(
+                            node.map_or(Display::Flex, |node| node.display),
+                            visibility.copied().unwrap_or_default(),
+                            keyboard,
+                            inline,
+                        )
+                        .owns_input()
+                });
         if input.cancelled
             || !window.focused
-            || self.overlays.owns(window_entity)
+            || overlay_owns
             || !self.active_drags.is_empty()
             || shift_held
         {

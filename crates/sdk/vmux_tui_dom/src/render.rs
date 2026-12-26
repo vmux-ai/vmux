@@ -5,7 +5,7 @@ use bevy_app::{App, Plugin, PostUpdate};
 use bevy_ecs::prelude::*;
 use bevy_ecs::schedule::ApplyDeferred;
 use dioxus_core::ElementId;
-use vmux_ecs::{JobWake, KeyboardOwner, UiStateFlushSet};
+use vmux_ecs::{JobWake, UiStateFlushSet};
 use vmux_flex::{FlexDirection, FlexViewport, LayoutSystems, Node, Val};
 
 use crate::dom::{TuiDomMut, TuiDomNode, TuiDomTree};
@@ -47,7 +47,7 @@ pub type TuiRenderPlugin = VirtualDomGridPlugin;
 impl Plugin for VirtualDomGridPlugin {
     fn build(&self, app: &mut App) {
         app.init_resource::<TuiNodeIndex>()
-            .add_plugins(TuiSurfacePlugin)
+            .add_plugins((TuiSurfacePlugin, effects::TuiEffectsPlugin))
             .configure_sets(
                 PostUpdate,
                 TuiRenderSet::Reconcile
@@ -70,13 +70,13 @@ impl Plugin for VirtualDomGridPlugin {
                     .chain()
                     .in_set(TuiRenderSet::Reconcile),
             )
-            .add_systems(PostUpdate, apply_effects.in_set(TuiRenderSet::ApplyEffects))
             .add_systems(PostUpdate, draw.in_set(TuiRenderSet::Paint));
     }
 }
 
 #[derive(bevy_ecs::system::SystemParam)]
 struct DomEntitySync<'w, 's> {
+    pages: Query<'w, 's, Entity, With<TuiPage>>,
     index: ResMut<'w, TuiNodeIndex>,
     commands: Commands<'w, 's>,
 }
@@ -281,7 +281,6 @@ impl FlexNodeSpec<'_> {
 
 fn reconcile(
     sessions: Query<(Entity, &CellGrid), With<TuiSession>>,
-    pages: Query<Entity, With<TuiPage>>,
     mut store: NonSendMut<TuiDomStore>,
     mut sync: DomEntitySync,
     mut animations: Query<&mut TuiAnimationActive>,
@@ -298,7 +297,7 @@ fn reconcile(
         .map(|wake| wake.0.clone())
         .unwrap_or_else(|| Waker::noop().clone());
     let mut has_animation = false;
-    let active_pages: Vec<Entity> = pages.iter().collect();
+    let active_pages: Vec<Entity> = sync.pages.iter().collect();
     sync.index.entities.retain(|(page, _), entity| {
         if active_pages.contains(page) {
             true
@@ -326,33 +325,12 @@ fn reconcile(
     }
 }
 
-fn apply_effects(
-    pages: Query<Entity, With<TuiPage>>,
-    mut store: NonSendMut<TuiDomStore>,
-    targets: effects::TuiEffectTargets,
-) {
-    for page in &pages {
-        let Some(dom) = store.pages.get_mut(&page) else {
-            continue;
-        };
-        for effect in dom.drain_effects() {
-            targets.apply(page, dom, effect);
-        }
-    }
-}
-
 fn draw(
-    focused_pages: Query<Entity, (With<TuiPage>, With<KeyboardOwner>)>,
-    all_pages: Query<Entity, With<TuiPage>>,
     mut sessions: Query<(&mut CellGrid, &mut TuiHitMap), With<TuiSession>>,
     mut painter: paint::TuiPainter,
     mut store: NonSendMut<TuiDomStore>,
 ) {
-    let Some(page) = focused_pages
-        .iter()
-        .next()
-        .or_else(|| all_pages.iter().next())
-    else {
+    let Some(page) = painter.active_page() else {
         return;
     };
     let Some((mut grid, mut hits)) = sessions.iter_mut().next() else {
@@ -392,6 +370,7 @@ mod tests {
     use crate::GridLayout;
     use crate::prelude::*;
     use dioxus::prelude::*;
+    use vmux_ecs::KeyboardOwner;
 
     #[component]
     fn WrappedParagraphPage() -> Element {

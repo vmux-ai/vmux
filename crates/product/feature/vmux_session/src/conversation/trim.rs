@@ -16,7 +16,7 @@ impl EventMaterializer<'_, '_> {
         let mut removed = HashMap::<Entity, HashSet<usize>>::new();
         for (entity, source, target) in bindings.iter() {
             if source.is_none_or(|slot| slot < length)
-                || self.imported.get(*entity).is_err()
+                || self.content.imported.get(*entity).is_err()
                 || self.content.protected.get(*entity).is_ok()
             {
                 continue;
@@ -24,21 +24,12 @@ impl EventMaterializer<'_, '_> {
             let Some(slot) = *target else {
                 continue;
             };
-            let mut shared = false;
-            for other in index.native_aliases.values() {
-                if other == bindings {
-                    continue;
-                }
-                for (owner, source, target) in other {
-                    if owner == entity && (source.is_none() || *target == Some(slot)) {
-                        shared = true;
-                        break;
-                    }
-                }
-                if shared {
-                    break;
-                }
-            }
+            let shared = index.native_aliases.values().any(|other| {
+                other != bindings
+                    && other
+                        .iter()
+                        .any(|(o, s, t)| o == entity && (s.is_none() || *t == Some(slot)))
+            });
             if !shared {
                 removed.entry(*entity).or_default().insert(slot);
             }

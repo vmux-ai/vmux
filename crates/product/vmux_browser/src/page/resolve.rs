@@ -11,7 +11,7 @@ use vmux_ecs::{
     PageOpenTask,
 };
 use vmux_layout::{
-    pane::{Pane, PaneSplit, PaneSplitDirection, PaneTree},
+    pane::{Pane, PaneBundle, PaneSplit, PaneSplitDirection, SplitEntrance},
     presentation::Retiring,
     stack::{LayoutFocus, Stack},
 };
@@ -60,14 +60,9 @@ fn handle_open_requests(
                 group,
                 index,
                 count,
-            } if count > 1 => split_columns.resolve(
-                group,
-                index,
-                count,
-                &target,
-                &mut split_groups,
-                &mut commands,
-            ),
+            } if count > 1 => {
+                split_columns.resolve(group, index, count, &target, &mut split_groups)
+            }
             _ => target.resolve(&request.target),
         };
         let stack = match resolved {
@@ -185,7 +180,7 @@ pub(super) struct PageOpenTargetResolver<'w, 's> {
     parents: Query<'w, 's, &'static ChildOf>,
     panes: Query<'w, 's, Entity, (With<Pane>, Without<PaneSplit>)>,
     stacks: Query<'w, 's, Entity, (With<Stack>, Without<Retiring>)>,
-    presentation: vmux_layout::presentation::Projection<'w, 's>,
+    transitions: Query<'w, 's, &'static vmux_layout::presentation::Transition>,
 }
 
 impl PageOpenTargetResolver<'_, '_> {
@@ -198,7 +193,19 @@ impl PageOpenTargetResolver<'_, '_> {
     }
 
     fn reveal_previous(&self, stack: Entity) -> Entity {
-        self.presentation.retained(stack).unwrap_or(stack)
+        let mut current = stack;
+        let mut visited = Vec::new();
+        for _ in 0..32 {
+            if visited.contains(&current) {
+                break;
+            }
+            visited.push(current);
+            let Ok(transition) = self.transitions.get(current) else {
+                break;
+            };
+            current = transition.outgoing;
+        }
+        current
     }
 
     pub(super) fn resolve(&self, target: &PageOpenTarget) -> Result<ResolvedOpenTarget, String> {
@@ -264,7 +271,7 @@ impl PageOpenTargetResolver<'_, '_> {
 
 #[derive(SystemParam)]
 struct SplitColumnResolver<'w, 's> {
-    tree: PaneTree<'w, 's>,
+    commands: Commands<'w, 's>,
     children: Query<'w, 's, &'static Children>,
     slots: Query<'w, 's, (Entity, &'static SplitColumnSlot)>,
 }
@@ -277,12 +284,11 @@ impl SplitColumnResolver<'_, '_> {
         count: usize,
         target: &PageOpenTargetResolver,
         same_frame: &mut HashMap<PageOpenId, Vec<Entity>>,
-        commands: &mut Commands,
     ) -> Result<ResolvedOpenTarget, String> {
         if let Some(panes) = same_frame.get(&group)
             && let Some(&pane) = panes.get(index).or_else(|| panes.last())
         {
-            commands.entity(pane).remove::<SplitColumnSlot>();
+            self.commands.entity(pane).remove::<SplitColumnSlot>();
             return Ok(ResolvedOpenTarget::create_in(pane, None));
         }
         if let Some((pane, _)) = self
@@ -290,7 +296,7 @@ impl SplitColumnResolver<'_, '_> {
             .iter()
             .find(|(_, slot)| slot.group == group && slot.index == index)
         {
-            commands.entity(pane).remove::<SplitColumnSlot>();
+            self.commands.entity(pane).remove::<SplitColumnSlot>();
             return Ok(ResolvedOpenTarget::create_in(pane, None));
         }
         let Some(anchor) = target
@@ -314,24 +320,47 @@ impl SplitColumnResolver<'_, '_> {
             .layout
             .stack(anchor)
             .map(|stack| target.reveal_previous(stack));
-        let (first, second) = self.tree.spawn_split(
-            anchor,
-            PaneSplitDirection::Row,
-            &existing_tabs,
-            false,
-            false,
-        );
+        let now = LastActivatedAt::now().0;
+        let entrance = SplitEntrance {
+            direction: PaneSplitDirection::Row,
+            before: false,
+        };
+        let first = self
+            .commands
+            .spawn((PaneBundle::default(), LastActivatedAt(now), ChildOf(anchor)))
+            .id();
+        let second = self
+            .commands
+            .spawn((
+                PaneBundle::default(),
+                LastActivatedAt(0),
+                entrance,
+                ChildOf(anchor),
+            ))
+            .id();
+        for tab in existing_tabs {
+            self.commands.entity(tab).insert(ChildOf(first));
+        }
+        self.commands
+            .entity(anchor)
+            .insert(PaneSplit::bundle(PaneSplitDirection::Row));
         let mut panes = vec![first, second];
         for _ in 2..count {
-            let extra =
-                self.tree
-                    .split_or_extend(anchor, PaneSplitDirection::Row, &[], false, true, false);
+            let extra = self
+                .commands
+                .spawn((
+                    PaneBundle::default(),
+                    LastActivatedAt(0),
+                    entrance,
+                    ChildOf(anchor),
+                ))
+                .id();
             panes.push(extra);
         }
         let chosen_idx = index.min(panes.len() - 1);
         for (slot_idx, &pane) in panes.iter().enumerate() {
             if slot_idx != chosen_idx {
-                commands.entity(pane).insert(SplitColumnSlot {
+                self.commands.entity(pane).insert(SplitColumnSlot {
                     group,
                     index: slot_idx,
                 });

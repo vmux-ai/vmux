@@ -13,8 +13,8 @@ use vmux_job::{
 
 use super::store::{SyncDb, SyncTx};
 use super::{
-    Adoption, Busy, Conflict, Context, ImportRequest, KeepLocalRequest, Outbound, Refresh,
-    RemoteProfile, SyncPhase, TaskOwner, TaskResultFilter, UseRemoteRequest,
+    Busy, Conflict, Context, ImportRequest, KeepLocalRequest, Outbound, Refresh, RemoteProfile,
+    SyncPhase, TaskOwner, TaskResultFilter, UseRemoteRequest,
 };
 use crate::mutations::{ImportProfileRequest, MutationCompleted, RemoteRenameRequest, Target};
 use crate::sync::{CheckpointChange, ExpectedScope, Origin, Pending};
@@ -273,7 +273,8 @@ fn resolve_remote(
     >,
     profiles: Query<(&Id, &Name, &Revision, &Owner), With<Profile>>,
     accounts: Query<&ChildOf, With<Account>>,
-    mut rename: Adoption,
+    mut rename: MessageWriter<RemoteRenameRequest>,
+    wake: Option<Res<JobWake>>,
     mut commands: Commands,
 ) {
     for request in requests.read() {
@@ -337,6 +338,9 @@ fn resolve_remote(
                 resolves: Some(request.conflict_id),
             },
         });
+        if let Some(wake) = wake.as_deref() {
+            wake.0.wake_by_ref();
+        }
     }
 }
 

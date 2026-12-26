@@ -182,7 +182,6 @@ fn dismiss_input(
 fn dismiss(
     trigger: On<DismissSelector>,
     menus: Query<&ActiveComposerMenu>,
-    views: Query<(), With<SessionView>>,
     mut selections: Query<&mut ChatListSelection>,
     mut editor: ComposerEditor,
 ) {
@@ -211,7 +210,7 @@ fn dismiss(
                 },
             ),
         );
-        if views.contains(caller)
+        if editor.views.contains(caller)
             && let Ok(composer) = editor.composers.get(caller)
         {
             let draft = composer.draft.clone();
@@ -219,7 +218,7 @@ fn dismiss(
         }
         return;
     }
-    if views.contains(caller) {
+    if editor.views.contains(caller) {
         editor.dismiss_selector(caller);
     }
 }

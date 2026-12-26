@@ -8,7 +8,7 @@ use crate::stack::{ActiveTabParam, LayoutFocus};
 use crate::tab::{Tab, TabHierarchy};
 
 use super::break_pane::PaneDetacher;
-use super::{ArrangementSet, Pane, PaneSize, PaneSplit, PaneSplitDirection, PaneStacks, Zoomed};
+use super::{ArrangementSet, Pane, PaneSize, PaneSplit, PaneSplitDirection, Zoomed};
 
 pub(super) struct JoinPanePlugin;
 
@@ -137,7 +137,6 @@ fn apply(
     active_tab: ActiveTabParam,
     tab_hierarchy: TabHierarchy,
     focus: LayoutFocus,
-    pane_stacks: PaneStacks,
     tabs: Query<(&Tab, &LastActivatedAt), Without<crate::presentation::Retiring>>,
     mut detacher: PaneDetacher,
 ) {
@@ -231,7 +230,7 @@ fn apply(
             .insert(LastActivatedAt::now());
         let active_stack = focus
             .stack(source_pane)
-            .or_else(|| pane_stacks.first(source_pane))
+            .or_else(|| detacher.first_stack(source_pane))
             .unwrap_or(source_pane);
         detacher.commands.trigger(vmux_ecs::ActivateRequest {
             entity: active_stack,

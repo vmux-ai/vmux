@@ -3,6 +3,7 @@ use std::collections::{HashMap, HashSet};
 use bevy_app::{App, Plugin, PostUpdate};
 use bevy_ecs::prelude::*;
 use vmux_ecs::{Order, UiStateWrite};
+use vmux_git::RepoInfoCache;
 
 use super::super::catalog::SessionManagerView;
 use super::input::FilterRecord;
@@ -207,7 +208,8 @@ fn reconcile(
 
 #[derive(bevy_ecs::system::SystemParam)]
 struct ProjectionReads<'w, 's> {
-    repositories: super::super::catalog::RepositoryProjection<'w, 's>,
+    projects: vmux_ecs::profile::Projects<'w, 's>,
+    cache: Option<Single<'w, 's, &'static mut RepoInfoCache>>,
     filters: Query<'w, 's, FilterRecord, With<Filter>>,
     members: Query<
         'w,
@@ -379,7 +381,14 @@ fn project(
         .iter()
         .map(|(_, value)| value.clone())
         .collect::<Vec<_>>();
-    let repositories = projection.repositories.project(&snapshot);
+    let repositories = SessionRepositories::from(super::super::catalog::RepositorySnapshot {
+        catalog: &snapshot,
+        projects_root: projection.projects.path().ok(),
+        cache: projection
+            .cache
+            .as_mut()
+            .map(|cache| cache.bypass_change_detection()),
+    });
     let mut presentation =
         ManagerFilterOps(&filter_values).project(snapshot, repositories, query, mode.0, &leaving);
     presentation.loading = sources.loading() && presentation.snapshot.sessions.is_empty();

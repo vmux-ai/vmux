@@ -251,7 +251,6 @@ fn composer_menu(
     trigger: On<vmux_ecs::UiEvent<ChatComposerMenuRequest>>,
     mut menus: Query<&mut ActiveComposerMenu>,
     mut selections: Query<&mut ChatListSelection>,
-    views: Query<(), With<SessionView>>,
     mut editor: ComposerEditor,
 ) {
     let webview = trigger.event().page;
@@ -281,7 +280,7 @@ fn composer_menu(
             None => {}
         }
     }
-    if menu.menu.is_some() && views.contains(webview) {
+    if menu.menu.is_some() && editor.views.contains(webview) {
         editor.dismiss_selector(webview);
     }
     editor.commands.trigger(

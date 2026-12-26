@@ -2,6 +2,7 @@ use std::collections::{HashMap, HashSet};
 
 use bevy_app::{App, Plugin, Update};
 use bevy_ecs::prelude::*;
+#[cfg(feature = "app")]
 use bevy_ecs::system::SystemParam;
 use vmux_api::session::SessionId;
 pub use vmux_ecs::session::ProviderSessionTombstones;
@@ -115,54 +116,6 @@ impl ArchiveWrites<'_, '_> {
             selected = Some((pending.revision, archived));
         }
         selected
-    }
-}
-
-#[derive(SystemParam)]
-struct TombstoneMutations<'w, 's> {
-    tombstones: Query<
-        'w,
-        's,
-        (Entity, &'static ProviderKind, &'static ProviderSessionId),
-        With<ProviderSessionTombstone>,
-    >,
-    commands: Commands<'w, 's>,
-}
-
-impl TombstoneMutations<'_, '_> {
-    fn cleanup(&mut self, entity: Entity) {
-        self.commands.trigger(Cleanup { entity });
-        self.commands.entity(entity).despawn();
-    }
-
-    fn dismiss(&mut self, keys: impl IntoIterator<Item = ProviderSessionKey>) {
-        let mut seen = HashSet::new();
-        for key in keys {
-            if !seen.insert(key.clone()) {
-                continue;
-            }
-            if self
-                .tombstones
-                .iter()
-                .any(|(_, kind, id)| *kind == key.kind && *id == key.id)
-            {
-                continue;
-            }
-            self.commands
-                .spawn((ProviderSessionTombstone, key.kind, key.id));
-        }
-    }
-
-    fn restore(&mut self, keys: impl IntoIterator<Item = ProviderSessionKey>) {
-        let targets: HashSet<ProviderSessionKey> = keys.into_iter().collect();
-        if targets.is_empty() {
-            return;
-        }
-        for (entity, kind, id) in &self.tombstones {
-            if targets.contains(&ProviderSessionKey::from_components(kind, id)) {
-                self.commands.entity(entity).despawn();
-            }
-        }
     }
 }
 
@@ -323,10 +276,20 @@ fn finish_provider_archives(
 
 fn restore_tombstones(
     mut requests: MessageReader<ProviderSessionRestoreRequest>,
-    mut tombstones: TombstoneMutations,
+    tombstones: Query<(Entity, &ProviderKind, &ProviderSessionId), With<ProviderSessionTombstone>>,
+    mut commands: Commands,
 ) {
+    let mut targets = HashSet::new();
     for request in requests.read() {
-        tombstones.restore(request.keys.iter().cloned());
+        targets.extend(request.keys.iter().cloned());
+    }
+    if targets.is_empty() {
+        return;
+    }
+    for (entity, kind, id) in &tombstones {
+        if targets.contains(&ProviderSessionKey::from_components(kind, id)) {
+            commands.entity(entity).despawn();
+        }
     }
 }
 
@@ -341,7 +304,8 @@ fn cleanup(
         ),
         With<Session>,
     >,
-    mut tombstones: TombstoneMutations,
+    tombstones: Query<(&ProviderKind, &ProviderSessionId), With<ProviderSessionTombstone>>,
+    mut commands: Commands,
 ) {
     let mut requested_sessions = HashSet::new();
     let mut dismissed_providers = HashSet::new();
@@ -378,8 +342,16 @@ fn cleanup(
         if requested_sessions.contains(&id)
             || provider.is_some_and(|provider| dismissed_providers.contains(&provider))
         {
-            tombstones.cleanup(entity);
+            commands.trigger(Cleanup { entity });
+            commands.entity(entity).despawn();
         }
     }
-    tombstones.dismiss(dismissed_providers);
+    for key in dismissed_providers {
+        if !tombstones
+            .iter()
+            .any(|(kind, id)| *kind == key.kind && *id == key.id)
+        {
+            commands.spawn((ProviderSessionTombstone, key.kind, key.id));
+        }
+    }
 }

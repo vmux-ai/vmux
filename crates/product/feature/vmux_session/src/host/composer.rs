@@ -31,6 +31,7 @@ pub(super) struct ComposerState {
 #[cfg(host)]
 #[derive(SystemParam)]
 pub(super) struct ComposerEditor<'w, 's> {
+    pub(super) views: Query<'w, 's, Entity, With<SessionView>>,
     pub(super) composers: Query<'w, 's, &'static mut ComposerState>,
     pub(super) commands: Commands<'w, 's>,
 }
@@ -173,12 +174,11 @@ fn draft_changed(
 #[cfg(host)]
 fn slash_command(
     trigger: On<vmux_ecs::UiEvent<ChatSlashCommandRequest>>,
-    views: Query<(), With<SessionView>>,
     mut editor: ComposerEditor,
 ) {
     let webview = trigger.event().page;
     let command = trigger.event().payload.command;
-    if !views.contains(webview) {
+    if !editor.views.contains(webview) {
         return;
     }
     let draft = match command {

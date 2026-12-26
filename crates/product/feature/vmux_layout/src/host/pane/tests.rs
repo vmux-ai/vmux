@@ -4,6 +4,7 @@ use crate::LauncherDismissRequest;
 use crate::settings::{
     FocusRingSettings, LayoutSettings, PaneSettings, SideSheetSettings, WindowSettings,
 };
+use crate::stack::Stack;
 use bevy::ecs::message::Messages;
 use vmux_ecs::LastActivatedAt;
 use vmux_ecs::page::{PageManifest, PagePlacement, PageSplitAxis, PageSplitPreference};

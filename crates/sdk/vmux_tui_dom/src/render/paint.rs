@@ -1,23 +1,34 @@
-use bevy_ecs::prelude::{Entity, Query, ResMut};
+use bevy_ecs::prelude::{Entity, Query, ResMut, With};
 use bevy_ecs::system::SystemParam;
 use dioxus_core::ElementId;
 use unicode_segmentation::UnicodeSegmentation;
+use vmux_ecs::KeyboardOwner;
 use vmux_flex::ComputedNode;
 
 use crate::dom::{TuiDomNode, TuiDomTree};
 use crate::elements::NodeKind;
 use crate::grid::{CellGrid, CellRect, GridLayout, HitRegion, TextCells, TuiHitMap};
 use crate::style::{BorderStyle, CellStyle, Color, Overflow, TextWrap};
+use crate::surface::TuiPage;
 
 use super::TuiNodeIndex;
 
 #[derive(SystemParam)]
 pub(super) struct TuiPainter<'w, 's> {
+    focused_pages: Query<'w, 's, Entity, (With<TuiPage>, With<KeyboardOwner>)>,
+    all_pages: Query<'w, 's, Entity, With<TuiPage>>,
     computed: Query<'w, 's, &'static ComputedNode>,
     pub(super) index: ResMut<'w, TuiNodeIndex>,
 }
 
 impl TuiPainter<'_, '_> {
+    pub(super) fn active_page(&self) -> Option<Entity> {
+        self.focused_pages
+            .iter()
+            .next()
+            .or_else(|| self.all_pages.iter().next())
+    }
+
     pub(super) fn paint_subtree(
         &self,
         (page, focused, tick): (Entity, Option<ElementId>, u64),

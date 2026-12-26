@@ -18,8 +18,8 @@ use vmux_job::{
     BlockingSubmit, BlockingTaskFailed, BlockingTaskPlugin, BlockingTaskRunning, JobSet, Lane,
 };
 
-use super::service_bridge::RuntimeScope;
 use super::session::InspectorSessions;
+use super::socket_bridge::RuntimeTarget;
 use super::{InspectCorrelationSeq, InspectorSession};
 use crate::{
     InspectorSnapshotCaptureRequest as UiSnapshotCaptureRequest,
@@ -138,7 +138,8 @@ fn submit_diff_jobs(
 
 fn on_capture(
     event: On<UiEvent<UiSnapshotCaptureRequest>>,
-    scope: RuntimeScope,
+    targets: Query<&RuntimeTarget>,
+    local: Query<&vmux_inspect::RuntimeIdentity>,
     mut sessions: Query<&mut InspectorSession>,
     mut seq: ResMut<InspectCorrelationSeq>,
     mut commands: Commands,
@@ -146,7 +147,9 @@ fn on_capture(
 ) {
     let page = event.event_target();
     if let Ok(mut session) = sessions.get_mut(page)
-        && scope.is_external(&session)
+        && !session.active_runtime.is_empty()
+        && (targets.iter().any(|t| t.0.id == session.active_runtime)
+            || (!local.is_empty() && !local.iter().any(|id| id.id == session.active_runtime)))
     {
         let message = "Snapshots are only supported for the local runtime";
         session.status_error = Some(message.to_string());
@@ -170,7 +173,8 @@ fn on_capture(
 
 fn on_delete(
     event: On<UiEvent<UiSnapshotDeleteRequest>>,
-    scope: RuntimeScope,
+    targets: Query<&RuntimeTarget>,
+    local: Query<&vmux_inspect::RuntimeIdentity>,
     mut sessions: Query<&mut InspectorSession>,
     mut seq: ResMut<InspectCorrelationSeq>,
     mut commands: Commands,
@@ -178,7 +182,9 @@ fn on_delete(
 ) {
     let page = event.event_target();
     if let Ok(mut session) = sessions.get_mut(page)
-        && scope.is_external(&session)
+        && !session.active_runtime.is_empty()
+        && (targets.iter().any(|t| t.0.id == session.active_runtime)
+            || (!local.is_empty() && !local.iter().any(|id| id.id == session.active_runtime)))
     {
         let message = "Snapshots are only supported for the local runtime";
         session.status_error = Some(message.to_string());
@@ -202,7 +208,8 @@ fn on_delete(
 
 fn on_pin(
     event: On<UiEvent<UiSnapshotPinRequest>>,
-    scope: RuntimeScope,
+    targets: Query<&RuntimeTarget>,
+    local: Query<&vmux_inspect::RuntimeIdentity>,
     mut sessions: Query<&mut InspectorSession>,
     mut seq: ResMut<InspectCorrelationSeq>,
     mut commands: Commands,
@@ -210,7 +217,9 @@ fn on_pin(
 ) {
     let page = event.event_target();
     if let Ok(mut session) = sessions.get_mut(page)
-        && scope.is_external(&session)
+        && !session.active_runtime.is_empty()
+        && (targets.iter().any(|t| t.0.id == session.active_runtime)
+            || (!local.is_empty() && !local.iter().any(|id| id.id == session.active_runtime)))
     {
         let message = "Snapshots are only supported for the local runtime";
         session.status_error = Some(message.to_string());
@@ -235,7 +244,8 @@ fn on_pin(
 
 fn on_diff(
     event: On<UiEvent<UiSnapshotDiffRequest>>,
-    scope: RuntimeScope,
+    targets: Query<&RuntimeTarget>,
+    local: Query<&vmux_inspect::RuntimeIdentity>,
     mut sessions: Query<&mut InspectorSession>,
     mut seq: ResMut<InspectCorrelationSeq>,
     mut commands: Commands,
@@ -245,7 +255,10 @@ fn on_diff(
     let mut runtime_generation = 0;
     let mut diff_generation = 0;
     if let Ok(mut session) = sessions.get_mut(page) {
-        if scope.is_external(&session) {
+        if !session.active_runtime.is_empty()
+            && (targets.iter().any(|t| t.0.id == session.active_runtime)
+                || (!local.is_empty() && !local.iter().any(|id| id.id == session.active_runtime)))
+        {
             let message = "Snapshots are only supported for the local runtime";
             session.status_error = Some(message.to_string());
             InspectorSessions::set_effect(&mut session, InspectorEffectKind::Error, message);

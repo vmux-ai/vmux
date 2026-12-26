@@ -219,7 +219,8 @@ fn open_project_page(
 fn toggle_section(
     trigger: On<UiEvent<SideSheetSectionRequest>>,
     leaf_panes: Query<Entity, (With<Pane>, Without<PaneSplit>)>,
-    sections_of: vmux_layout::side_sheet::SideSheetSections,
+    spaces: SpaceHierarchy,
+    sections_expanded: Query<&SideSheetSectionsExpanded, With<Space>>,
     scope: WindowScope,
     mut commands: Commands,
 ) {
@@ -241,10 +242,10 @@ fn toggle_section(
         }
         return;
     }
-    let Some(space) = sections_of.space_of(target_pane) else {
+    let Some(space) = spaces.get(target_pane) else {
         return;
     };
-    let mut state = sections_of.under(target_pane);
+    let mut state = sections_expanded.get(space).copied().unwrap_or_default();
     match request.path.as_str() {
         "projects" => state.projects = request.expanded,
         "bookmarks" => state.bookmarks = request.expanded,

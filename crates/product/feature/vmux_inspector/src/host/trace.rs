@@ -1,10 +1,11 @@
 use bevy_app::prelude::{App, Plugin};
-use bevy_ecs::prelude::{EntityEvent, MessageWriter, On, Query};
+use bevy_ecs::prelude::{EntityEvent, Has, MessageWriter, On, Query};
 use vmux_ecs::UiEvent;
 use vmux_inspect::InspectTraceControlRequest;
 
 use super::InspectorSession;
-use super::service_bridge::{RuntimeScope, ServiceInspectControlRequest};
+use super::service_bridge::{ServiceInspectControlRequest, ServiceRuntime};
+use super::socket_bridge::RuntimeTarget;
 use crate::{
     InspectorSelectTraceRequest, InspectorTraceClearRequest, InspectorTraceFilterRequest,
     InspectorTraceLoadMoreRequest, InspectorTraceStreamFollowRequest,
@@ -28,7 +29,8 @@ impl Plugin for TraceHostPlugin {
 
 fn on_toggle(
     event: On<UiEvent<InspectorTraceToggleRequest>>,
-    scope: RuntimeScope,
+    targets: Query<(&RuntimeTarget, Has<ServiceRuntime>)>,
+    local: Query<&vmux_inspect::RuntimeIdentity>,
     mut sessions: Query<&mut InspectorSession>,
     mut local_control: MessageWriter<InspectTraceControlRequest>,
     mut remote_control: MessageWriter<ServiceInspectControlRequest>,
@@ -37,14 +39,23 @@ fn on_toggle(
     let Ok(mut session) = sessions.get_mut(page) else {
         return;
     };
-    if scope.is_service(&session) {
+    let is_service = !session.active_runtime.is_empty()
+        && targets
+            .iter()
+            .any(|(t, is_svc)| is_svc && t.0.id == session.active_runtime);
+    let is_external = !session.active_runtime.is_empty()
+        && (targets
+            .iter()
+            .any(|(t, _)| t.0.id == session.active_runtime)
+            || (!local.is_empty() && !local.iter().any(|id| id.id == session.active_runtime)));
+    if is_service {
         remote_control.write(ServiceInspectControlRequest {
             page,
             generation: session.runtime_generation,
             recording: Some(event.payload.recording),
             clear: false,
         });
-    } else if scope.is_external(&session) {
+    } else if is_external {
         session.status_error = Some("Trace control is not supported for this runtime".to_string());
     } else {
         local_control.write(InspectTraceControlRequest {
@@ -58,7 +69,8 @@ fn on_toggle(
 
 fn on_clear(
     event: On<UiEvent<InspectorTraceClearRequest>>,
-    scope: RuntimeScope,
+    targets: Query<(&RuntimeTarget, Has<ServiceRuntime>)>,
+    local: Query<&vmux_inspect::RuntimeIdentity>,
     mut sessions: Query<&mut InspectorSession>,
     mut local_control: MessageWriter<InspectTraceControlRequest>,
     mut remote_control: MessageWriter<ServiceInspectControlRequest>,
@@ -67,7 +79,16 @@ fn on_clear(
     let Ok(mut session) = sessions.get_mut(page) else {
         return;
     };
-    if scope.is_service(&session) {
+    let is_service = !session.active_runtime.is_empty()
+        && targets
+            .iter()
+            .any(|(t, is_svc)| is_svc && t.0.id == session.active_runtime);
+    let is_external = !session.active_runtime.is_empty()
+        && (targets
+            .iter()
+            .any(|(t, _)| t.0.id == session.active_runtime)
+            || (!local.is_empty() && !local.iter().any(|id| id.id == session.active_runtime)));
+    if is_service {
         session.selected_trace_seq = None;
         session.trace_limit = 200;
         session.trace_loading_more = false;
@@ -77,7 +98,7 @@ fn on_clear(
             recording: None,
             clear: true,
         });
-    } else if scope.is_external(&session) {
+    } else if is_external {
         session.status_error = Some("Trace control is not supported for this runtime".to_string());
     } else {
         session.selected_trace_seq = None;
@@ -94,7 +115,8 @@ fn on_clear(
 
 fn on_filter(
     event: On<UiEvent<InspectorTraceFilterRequest>>,
-    scope: RuntimeScope,
+    targets: Query<&RuntimeTarget>,
+    local: Query<&vmux_inspect::RuntimeIdentity>,
     mut sessions: Query<&mut InspectorSession>,
 ) {
     if let Ok(mut session) = sessions.get_mut(event.event_target()) {
@@ -105,7 +127,9 @@ fn on_filter(
         session.trace_to_seq = event.payload.to_seq;
         session.trace_limit = 200;
         session.trace_loading_more = false;
-        session.remote_refresh_needed = scope.is_external(&session);
+        session.remote_refresh_needed = !session.active_runtime.is_empty()
+            && (targets.iter().any(|t| t.0.id == session.active_runtime)
+                || (!local.is_empty() && !local.iter().any(|id| id.id == session.active_runtime)));
         session.dirty = true;
     }
 }
@@ -122,7 +146,8 @@ fn on_select(
 
 fn on_load_more(
     event: On<UiEvent<InspectorTraceLoadMoreRequest>>,
-    scope: RuntimeScope,
+    targets: Query<&RuntimeTarget>,
+    local: Query<&vmux_inspect::RuntimeIdentity>,
     mut sessions: Query<&mut InspectorSession>,
 ) {
     if let Ok(mut session) = sessions.get_mut(event.event_target()) {
@@ -132,7 +157,9 @@ fn on_load_more(
         }
         session.trace_limit = current.saturating_add(100).min(500);
         session.trace_loading_more = true;
-        session.remote_refresh_needed = scope.is_external(&session);
+        session.remote_refresh_needed = !session.active_runtime.is_empty()
+            && (targets.iter().any(|t| t.0.id == session.active_runtime)
+                || (!local.is_empty() && !local.iter().any(|id| id.id == session.active_runtime)));
         session.dirty = true;
     }
 }

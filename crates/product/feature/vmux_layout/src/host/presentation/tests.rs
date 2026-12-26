@@ -1,7 +1,6 @@
 use std::time::{Duration, Instant};
 
 use bevy::ecs::message::Messages;
-use bevy::ecs::system::RunSystemOnce;
 use bevy_cef::prelude::HostWindow;
 use vmux_ecs::LastActivatedAt;
 use vmux_ecs::page::{HostsPage, PageReady};
@@ -572,49 +571,56 @@ fn retained_stack_surface_cannot_make_the_incoming_stack_ready() {
 #[test]
 fn projection_keeps_the_entire_outgoing_chain_visible() {
     let mut app = App::new();
-    let first = app.world_mut().spawn_empty().id();
-    let middle = app.world_mut().spawn(Transition::retain(first)).id();
-    let incoming = app.world_mut().spawn(Transition::retain(middle)).id();
-
-    let visible = app
+    app.add_plugins((MinimalPlugins, PresentationPlugin));
+    let first = app.world_mut().spawn((Stack::default(),)).id();
+    let middle = app
         .world_mut()
-        .run_system_once(move |projection: Projection| projection.visible(incoming, first))
-        .unwrap();
+        .spawn((Stack::default(), Transition::retain(first)))
+        .id();
+    let incoming = app
+        .world_mut()
+        .spawn((Stack::default(), Active, Transition::retain(middle)))
+        .id();
 
-    assert!(visible);
+    app.update();
+
+    assert_eq!(app.world().get::<Layer>(incoming), Some(&Layer::Incoming));
+    assert_eq!(app.world().get::<Layer>(middle), Some(&Layer::Retained));
+    assert_eq!(app.world().get::<Layer>(first), Some(&Layer::Retained));
 }
 
 #[test]
 fn retained_owner_prefers_the_active_transition() {
     let mut app = App::new();
-    let retained = app.world_mut().spawn_empty().id();
-    app.world_mut().spawn(Transition::retain(retained));
+    app.add_plugins((MinimalPlugins, PresentationPlugin));
+    let retained = app.world_mut().spawn(Stack::default()).id();
+    let inactive = app
+        .world_mut()
+        .spawn((Stack::default(), Transition::retain(retained)))
+        .id();
     let active = app
         .world_mut()
-        .spawn((Active, Transition::retain(retained)))
+        .spawn((Stack::default(), Active, Transition::retain(retained)))
         .id();
 
-    let owner = app
-        .world_mut()
-        .run_system_once(move |projection: Projection| projection.retaining(retained))
-        .unwrap()
-        .unwrap();
+    app.update();
 
-    assert_eq!(owner.0, active);
+    assert_eq!(app.world().get::<Layer>(active), Some(&Layer::Incoming));
+    assert_eq!(app.world().get::<Layer>(inactive), Some(&Layer::Hidden));
+    assert_eq!(app.world().get::<Layer>(retained), Some(&Layer::Retained));
 }
 
 #[test]
 fn inactive_transition_does_not_own_a_retained_stack() {
     let mut app = App::new();
-    let retained = app.world_mut().spawn_empty().id();
-    app.world_mut().spawn(Transition::retain(retained));
+    app.add_plugins((MinimalPlugins, PresentationPlugin));
+    let retained = app.world_mut().spawn(Stack::default()).id();
+    app.world_mut()
+        .spawn((Stack::default(), Transition::retain(retained)));
 
-    let owner = app
-        .world_mut()
-        .run_system_once(move |projection: Projection| projection.retaining(retained))
-        .unwrap();
+    app.update();
 
-    assert!(owner.is_none());
+    assert_eq!(app.world().get::<Layer>(retained), Some(&Layer::Hidden));
 }
 
 #[test]

@@ -7,11 +7,11 @@ use bevy_ecs::query::QueryData;
 use bevy_ecs::system::SystemParam;
 use uuid::Uuid;
 use vmux_ecs::record::{Deleted, Record};
-use vmux_ecs::{JobWake, Operation, Revision, Uuid as Id};
+use vmux_ecs::{Operation, Revision, Uuid as Id};
 use vmux_flag::{FlagSet, Flags};
 use vmux_job::BlockingTaskFailed;
 
-use crate::mutations::{RemoteRenameRequest, Target};
+use crate::mutations::Target;
 use crate::sync::{ExpectedScope, Origin};
 use crate::wire::ProfileChange;
 use crate::{
@@ -399,21 +399,6 @@ impl RemoteProfileRecord<'_> {
             return Ok(None);
         }
         Ok(Some(name.to_string()))
-    }
-}
-
-#[derive(SystemParam)]
-struct Adoption<'w> {
-    requests: MessageWriter<'w, RemoteRenameRequest>,
-    wake: Option<Res<'w, JobWake>>,
-}
-
-impl Adoption<'_> {
-    fn write(&mut self, request: RemoteRenameRequest) {
-        self.requests.write(request);
-        if let Some(wake) = &self.wake {
-            wake.0.wake_by_ref();
-        }
     }
 }
 
