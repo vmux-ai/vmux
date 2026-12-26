@@ -1,6 +1,7 @@
 #![allow(non_snake_case)]
 
 use dioxus::prelude::*;
+use vmux_api::input::KeyContextRequest;
 use vmux_ui::components::button::{Button, ButtonSize, ButtonVariant};
 use vmux_ui::components::error_boundary::PaneErrorBoundary;
 use vmux_ui::components::form_field::{FieldLayout, FormField, FormFooter, FormSection};
@@ -9,16 +10,16 @@ use vmux_ui::components::notice_banner::{NoticeBanner, NoticeTone};
 use vmux_ui::components::page_address::PageBreadcrumbs;
 use vmux_ui::components::status_bar::{StatusBar, StatusBarItem, StatusDotTone};
 use vmux_ui::components::tab_strip::{TabStrip, TabStripItem};
-use vmux_ui::hooks::{send, use_theme, use_ui_state};
+use vmux_ui::dom::DomSelection;
+use vmux_ui::hooks::{Unclaimed, send, use_key_claim, use_theme, use_ui_state};
 use vmux_ui::i18n::{TranslationValue, translate, translate_with};
 use vmux_ui::icon::{LineIcon, LineIconView};
 use vmux_ui::ime::use_ime_guard;
 
 use crate::{
     TaskFormState, TaskItem, TaskViewMode, TasksFilterCycleRequest, TasksFormCloseRequest,
-    TasksFormOpenRequest, TasksFormSubmitRequest, TasksFormUpdateRequest,
-    TasksLaunchSessionRequest, TasksRefreshRequest, TasksSelectRequest, TasksUiState,
-    TasksUpdatePriorityRequest, TasksUpdateStatusRequest, TasksViewModeRequest,
+    TasksFormOpenRequest, TasksFormSubmitRequest, TasksFormUpdateRequest, TasksRefreshRequest,
+    TasksUiState, TasksViewModeRequest,
 };
 use kanban::TasksKanbanView;
 use list::TasksListView;
@@ -29,7 +30,7 @@ mod list;
 #[cfg(feature = "host")]
 #[vmux_page::page(
     component = Page,
-    states = [vmux_api::address::PageAddressUiState, vmux_ui::theme::ThemeUiState, crate::TasksUiState],
+    states = [vmux_api::address::PageAddressUiState, vmux_ui::theme::ThemeUiState, crate::TasksUiState, vmux_api::input::KeyClaimsUiState],
     subtree
 )]
 pub(crate) struct TasksPage;
@@ -39,6 +40,17 @@ pub fn Page() -> Element {
     use_theme();
     let ime = use_ime_guard();
     let state = use_ui_state::<TasksUiState>().state;
+    let form_open_state = use_memo(move || state.read().form.open);
+    let keys = use_key_claim(Unclaimed::Forwards, move || {
+        if form_open_state() {
+            vec!["page == tasks".to_string(), "tasks.form".to_string()]
+        } else {
+            vec!["page == tasks".to_string()]
+        }
+    });
+    use_drop(move || {
+        let _ = send(&KeyContextRequest { keys: Vec::new() });
+    });
     let current = state();
     let form = current.form.clone();
     let form_open = form.open;
@@ -54,14 +66,12 @@ pub fn Page() -> Element {
         })
         .cloned()
         .collect();
-    let visible_keys = visible.clone();
     let visible_count = visible.len();
     let active_cycle_label = current
         .active_cycle
         .clone()
         .unwrap_or_else(|| translate("tasks-all-cycles"));
     let selected_id = current.selected_id.clone();
-    let selected_for_keys = selected_id.clone();
     let active_tab_id = match current.view_mode {
         TaskViewMode::Kanban => "kanban",
         TaskViewMode::List => "list",
@@ -103,80 +113,29 @@ pub fn Page() -> Element {
                     if ime.swallows(&event) {
                         return;
                     }
-                    let mods = event.modifiers();
-                    if mods.meta() || mods.ctrl() || mods.alt() {
-                        return;
-                    }
-                    if form_open {
-                        if event.key() == Key::Escape {
-                            let _ = send(&TasksFormCloseRequest);
+                    let claimed = keys.command(&event).is_some();
+                    keys.on_keydown(&event, |stroke| {
+                        let navigation = !stroke.mods.alt
+                            && !stroke.mods.super_key
+                            && !stroke.mods.ctrl
+                            && !stroke.mods.shift
+                            && matches!(
+                                stroke.code.as_str(),
+                                "ArrowDown" | "ArrowUp" | "KeyJ" | "KeyK"
+                            );
+                        if stroke.repeat && !navigation {
+                            return true;
                         }
-                        return;
-                    }
-                    let selected_task = selected_for_keys
-                        .as_deref()
-                        .and_then(|id| visible_keys.iter().find(|t| t.id == id))
-                        .or_else(|| visible_keys.first());
-                    match event.key() {
-                        Key::Character(ref ch) if ch.eq_ignore_ascii_case("c") => {
-                            event.prevent_default();
-                            let _ = send(&TasksFormOpenRequest);
+                        if stroke.mods.ctrl
+                            && !stroke.mods.alt
+                            && !stroke.mods.super_key
+                            && stroke.code == "KeyC"
+                            && DomSelection::in_document()
+                        {
+                            return true;
                         }
-                        Key::Character(ref ch) if ch.eq_ignore_ascii_case("s") => {
-                            if let Some(task) = selected_task {
-                                event.prevent_default();
-                                let _ = send(&TasksUpdateStatusRequest {
-                                    task_id: task.id.clone(),
-                                    status: task.status.next(),
-                                });
-                            }
-                        }
-                        Key::Character(ref ch) if ch.eq_ignore_ascii_case("p") => {
-                            if let Some(task) = selected_task {
-                                event.prevent_default();
-                                let _ = send(&TasksUpdatePriorityRequest {
-                                    task_id: task.id.clone(),
-                                    priority: task.priority.next(),
-                                });
-                            }
-                        }
-                        Key::Enter => {
-                            if let Some(task) = selected_task {
-                                event.prevent_default();
-                                let _ = send(&TasksLaunchSessionRequest {
-                                    task_id: task.id.clone(),
-                                });
-                            }
-                        }
-                        Key::Character(ref ch) if ch == "1" => {
-                            let _ = send(&TasksViewModeRequest { mode: TaskViewMode::Kanban });
-                        }
-                        Key::Character(ref ch) if ch == "2" => {
-                            let _ = send(&TasksViewModeRequest { mode: TaskViewMode::List });
-                        }
-                        Key::Character(ref ch) if ch == "3" => {
-                            let _ = send(&TasksViewModeRequest { mode: TaskViewMode::Cycle });
-                        }
-                        Key::ArrowDown => {
-                            if let Some(task) = selected_task
-                                && let Some(pos) = visible_keys.iter().position(|t| t.id == task.id)
-                                && let Some(next) = visible_keys.get(pos + 1)
-                            {
-                                event.prevent_default();
-                                let _ = send(&TasksSelectRequest { task_id: Some(next.id.clone()) });
-                            }
-                        }
-                        Key::ArrowUp => {
-                            if let Some(task) = selected_task
-                                && let Some(pos) = visible_keys.iter().position(|t| t.id == task.id)
-                                && let Some(prev) = pos.checked_sub(1).and_then(|i| visible_keys.get(i))
-                            {
-                                event.prevent_default();
-                                let _ = send(&TasksSelectRequest { task_id: Some(prev.id.clone()) });
-                            }
-                        }
-                        _ => {}
-                    }
+                        (stroke.mods.super_key || stroke.mods.alt) && !claimed
+                    });
                 },
                 PageBreadcrumbs { state: current.address.clone() }
                 header {
@@ -325,7 +284,11 @@ fn TaskCreateForm(form: TaskFormState) -> Element {
     rsx! {
         div {
             class: "border-b border-border/50 bg-card/50 px-4 py-3",
-            onkeydown: move |event: KeyboardEvent| event.stop_propagation(),
+            onkeydown: move |event: KeyboardEvent| {
+                if event.key() != Key::Escape {
+                    event.stop_propagation();
+                }
+            },
             div { class: "mx-auto max-w-3xl overflow-hidden rounded-xl border border-border-subtle bg-card",
                 FormSection {
                     title: translate("tasks-new"),

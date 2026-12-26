@@ -87,13 +87,11 @@ fn PendingSession(kind: String, sid: String) -> Element {
         main { class: "session-chat-page flex h-dvh flex-col overflow-hidden bg-background text-foreground",
             div { class: "mx-auto w-full max-w-3xl px-3 pt-3 sm:px-4 md:px-6",
                 if failed {
-                    vmux_ui::components::notice::Notice {
-                        message: vmux_ui::i18n::translate("sessions-history-unavailable"),
-                        kind: vmux_ui::components::notice::NoticeKind::Warning,
-                        actions: rsx! { vmux_ui::components::button::Button {
-                            onclick: move |_| vmux_ui::navigation::PageNavigation::replace(vmux_session::Route::Manager.url()),
-                            {vmux_ui::i18n::translate("sessions-title")}
-                        } },
+                    vmux_ui::components::notice_banner::NoticeBanner {
+                        tone: vmux_ui::components::notice_banner::NoticeTone::Warning,
+                        title: vmux_ui::i18n::translate("sessions-history-unavailable"),
+                        action_label: Some(vmux_ui::i18n::translate("sessions-title")),
+                        on_action: move |_| vmux_ui::navigation::PageNavigation::replace(vmux_session::Route::Manager.url()),
                     }
                 } else {
                     transcript::TranscriptSkeleton {}
@@ -163,10 +161,11 @@ fn SessionDetail(session_id: String, mut details_open: Signal<bool>) -> Element 
                     if let Some((session, repository, stages, plan)) = details {
                         manager::SessionMetaPanel { session, repository, stages, plan }
                     } else if details_open() {
-                        div { class: "flex w-[19rem] flex-col gap-4 px-4 py-4",
-                            vmux_ui::components::skeleton::Skeleton { class: "h-6 w-2/3" }
-                            vmux_ui::components::skeleton::Skeleton { class: "h-20 w-full" }
-                            vmux_ui::components::skeleton::Skeleton { class: "h-20 w-full" }
+                        vmux_ui::components::empty_state::SkeletonRows {
+                            count: 3,
+                            row_height: 52,
+                            show_trailing: false,
+                            class: "w-[19rem] p-4".to_string(),
                         }
                     }
                 }

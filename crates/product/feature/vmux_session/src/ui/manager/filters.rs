@@ -1,11 +1,11 @@
 use std::rc::Rc;
 
 use dioxus::prelude::*;
+use vmux_ui::components::empty_state::SkeletonRows;
 use vmux_ui::components::filter::{FilterMenu, FilterOption};
 use vmux_ui::components::manager::{
     ManagerFilterSearch, ManagerSidebarItem, ManagerSidebarSection,
 };
-use vmux_ui::components::skeleton::Skeleton;
 use vmux_ui::i18n::{translate, translate_humanized};
 use vmux_ui::icon::LineIcon;
 
@@ -25,6 +25,7 @@ pub(super) fn SessionSearch(
             filter_open: presentation.filter_requested,
             onsearch: move |query| controls.set_query(query),
             onkeydown: move |event: KeyboardEvent| {
+                event.stop_propagation();
                 if event.key() == Key::Backspace && controls.query().is_empty() {
                     controls.pop_filter();
                 }
@@ -304,6 +305,7 @@ fn SessionUpdatedFilterInput(
                         min: "1",
                         class: "h-full min-w-0 flex-1 bg-transparent px-2 text-[11px] text-foreground outline-none",
                         value,
+                        onkeydown: move |event: KeyboardEvent| event.stop_propagation(),
                         oninput: move |event| onvalue.call(event.value()),
                     }
                     if !suffix.is_empty() {
@@ -329,20 +331,12 @@ fn SessionUpdatedFilterInput(
 #[component]
 pub(super) fn SessionsSkeleton() -> Element {
     rsx! {
-        div { class: "min-w-[44rem] shrink-0 p-3", aria_busy: true, "data-vmux-loading-surface": "",
-            div { class: "flex h-8 items-center gap-2", Skeleton { class: "h-3 w-24" } }
-            for row in 0..10 {
-                div { key: "{row}", class: "flex h-11 items-center gap-2.5 px-2",
-                    Skeleton { class: "size-4 shrink-0 rounded-full" }
-                    Skeleton { class: "h-3 w-10 shrink-0" }
-                    div { class: "min-w-0 flex-1 space-y-1.5",
-                        Skeleton { class: "h-3 w-1/2" }
-                        Skeleton { class: "h-2 w-1/3" }
-                    }
-                    Skeleton { class: "h-4 w-20 shrink-0" }
-                    Skeleton { class: "h-3 w-10 shrink-0" }
-                }
-            }
+        SkeletonRows {
+            count: 10,
+            row_height: 44,
+            show_avatar: true,
+            show_trailing: true,
+            class: "min-w-[44rem] shrink-0 p-3".to_string(),
         }
     }
 }

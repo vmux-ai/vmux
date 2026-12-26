@@ -5,6 +5,7 @@ use vmux_ecs::{
     UiIpcEventPlugin, UiState, UiStatePlugin,
 };
 
+use commands::CommandsPlugin;
 use input::InputPlugin;
 use projection::{Membership, ProjectionPlugin};
 
@@ -19,6 +20,7 @@ use crate::{Route, SessionSummary, SessionSummaryProjection, StageSummary};
 
 use super::catalog::SessionManagerView;
 
+mod commands;
 mod filters;
 mod input;
 mod projection;
@@ -32,6 +34,7 @@ impl Plugin for ManagerPlugin {
         app.add_plugins(
             (
                 super::manager_operations::ManagerOperationsPlugin,
+                CommandsPlugin,
                 InputPlugin,
                 ProjectionPlugin,
                 DespawnChildrenOnRemovePlugin::<

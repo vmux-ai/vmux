@@ -6,13 +6,17 @@ use std::{
 use dioxus::prelude::component;
 use dioxus::prelude::*;
 use vmux_api::address::{AddressCrumb, AddressIntent, AddressOption, PageAddress};
+use vmux_api::input::KeyContextRequest;
 use vmux_session::StageSummary;
 #[cfg(test)]
 use vmux_session::{SessionSummary, SessionSummaryProjection};
 use vmux_ui::components::dialog::ConfirmDialog;
-use vmux_ui::components::manager::{ManagerEmpty, ManagerPage, ManagerView, WorkspaceLayout};
+use vmux_ui::components::empty_state::EmptyState;
+use vmux_ui::components::error_boundary::PaneErrorBoundary;
+use vmux_ui::components::manager::{ManagerPage, ManagerView, WorkspaceLayout};
 use vmux_ui::components::page_address::{PageBreadcrumbs, PageToolbar, ToolbarControl};
-use vmux_ui::hooks::{use_theme, use_ui_state};
+use vmux_ui::dom::DomSelection;
+use vmux_ui::hooks::{Unclaimed, send, use_key_claim, use_theme, use_ui_state};
 use vmux_ui::i18n::{translate, translate_humanized};
 use vmux_ui::icon::{LineIcon, LineIconView};
 use vmux_ui::navigation::PageNavigation;
@@ -55,14 +59,58 @@ pub fn SessionsManager() -> Element {
         mutations.reconcile(&presentation.read());
     });
     mutations.apply_optimistic(&mut state);
+    let delete_confirm_open = use_signal(|| false);
+    let compare_open = use_signal(|| false);
+    let dialog_open = use_memo(move || delete_confirm_open() || compare_open());
+    let keys = use_key_claim(Unclaimed::Forwards, move || {
+        if dialog_open() {
+            Vec::new()
+        } else {
+            vec!["page == sessions".to_string()]
+        }
+    });
+    use_drop(move || {
+        let _ = send(&KeyContextRequest { keys: Vec::new() });
+    });
     let selection = SessionSelection(ui.state);
     use_context_provider(|| mutations);
     use_context_provider(|| selection);
     use_context_provider(|| stage_catalog);
     let presentation = Rc::new(state);
     rsx! {
-        ManagerPage {
-            SessionsManagerContent { controls, filter_picker, presentation }
+        div {
+            class: "h-full min-h-0 outline-none",
+            tabindex: "-1",
+            onkeydown: move |event: KeyboardEvent| {
+                let claimed = keys.command(&event).is_some();
+                keys.on_keydown(&event, |stroke| {
+                    if dialog_open() || stroke.repeat {
+                        return true;
+                    }
+                    if stroke.mods.ctrl
+                        && !stroke.mods.alt
+                        && !stroke.mods.super_key
+                        && stroke.code == "KeyC"
+                        && DomSelection::in_document()
+                    {
+                        return true;
+                    }
+                    (stroke.mods.super_key || stroke.mods.alt) && !claimed
+                });
+            },
+            ManagerPage {
+                PaneErrorBoundary {
+                    title: translate("sessions-title"),
+                    class: "flex-1".to_string(),
+                    SessionsManagerContent {
+                        controls,
+                        filter_picker,
+                        presentation,
+                        delete_confirm_open,
+                        compare_open,
+                    }
+                }
+            }
         }
     }
 }
@@ -91,9 +139,9 @@ fn SessionsManagerActions(
     controls: SessionControls,
     location: PageAddress,
     presentation: Rc<ManagerPresentation>,
+    mut delete_confirm_open: Signal<bool>,
+    mut compare_open: Signal<bool>,
 ) -> Element {
-    let mut delete_confirm_open = use_signal(|| false);
-    let mut compare_open = use_signal(|| false);
     let selection = use_context::<SessionSelection>();
     let selected_sessions = selection.visible(&presentation);
     let selected_count = selected_sessions.len();
@@ -226,13 +274,21 @@ fn SessionsManagerContent(
     controls: SessionControls,
     filter_picker: SessionFilterPicker,
     presentation: Rc<ManagerPresentation>,
+    delete_confirm_open: Signal<bool>,
+    compare_open: Signal<bool>,
 ) -> Element {
     let location = SessionLocationBreadcrumb::new(&presentation);
     rsx! {
         WorkspaceLayout {
             search: rsx! { SessionSearch { controls, filter_picker, presentation: Rc::clone(&presentation) } },
             toolbar: rsx! {
-                SessionsManagerActions { controls, location: location.address(), presentation: Rc::clone(&presentation) }
+                SessionsManagerActions {
+                    controls,
+                    location: location.address(),
+                    presentation: Rc::clone(&presentation),
+                    delete_confirm_open,
+                    compare_open,
+                }
             },
             sidebar: rsx! {
                 SessionCategories {
@@ -260,10 +316,12 @@ fn SessionsManagerContent(
             if presentation.loading {
                 SessionsSkeleton {}
             } else if presentation.snapshot.sessions.is_empty() || !presentation.visible_sessions {
-                ManagerEmpty {
+                EmptyState {
+                    icon: Some(LineIcon::MessagesRound),
                     title: translate("sessions-inbox-empty"),
-                    detail: translate("sessions-inbox-empty-detail"),
-                    actions: rsx! { StartSessionButton {} },
+                    description: translate("sessions-inbox-empty-detail"),
+                    action: rsx! { StartSessionButton {} },
+                    class: "min-h-0 flex-1".to_string(),
                 }
             } else {
                 SessionGroups {
