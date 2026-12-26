@@ -5,6 +5,11 @@ pub use elements::{NodeKind, NodeSpec, ScrollWheelEvent, TextChangeEvent};
 #[cfg(feature = "dom")]
 pub use encoder::{AnsiRenderPlugin, EncodedAnsiFrame, FrameDiffEncoder};
 #[cfg(feature = "dom")]
+pub use focus::{
+    AutoFocus, FocusCause, FocusClear, FocusDirection, FocusGained, FocusLost, FocusNavigate,
+    FocusRequest, FocusRing, TabGroup, TabIndex, TuiFocusPlugin,
+};
+#[cfg(feature = "dom")]
 pub use grid::{Cell, CellGrid, CellRect, GridLayout, HitRegion, HitTest, TextCells, TuiHitMap};
 #[cfg(feature = "dom")]
 pub use input::{
@@ -47,6 +52,8 @@ pub mod elements;
 #[cfg(feature = "dom")]
 pub mod encoder;
 #[cfg(feature = "dom")]
+pub mod focus;
+#[cfg(feature = "dom")]
 pub mod grid;
 #[cfg(feature = "dom")]
 pub mod input;
@@ -82,6 +89,10 @@ pub mod prelude {
         VirtualList,
     };
     pub use crate::elements::{ScrollWheelEvent, TextChangeEvent};
+    pub use crate::focus::{
+        AutoFocus, FocusCause, FocusClear, FocusDirection, FocusGained, FocusLost, FocusNavigate,
+        FocusRequest, FocusRing, TabGroup, TabIndex, TuiFocusPlugin,
+    };
     pub use crate::input::{
         TuiKeyCode, TuiKeyEvent, TuiKeyModifiers, TuiMouseButton, TuiMouseEvent, TuiMouseKind,
         TuiTerminalInput,

@@ -1,5 +1,7 @@
 pub use contract::PageContractPlugin;
 pub use event_request::{EventOutcome, EventRequest, EventRequestError};
+#[cfg(feature = "host")]
+pub use extract::{ExtractUiStatePlugin, ExtractUiStateSet};
 pub use history_swipe::{HistoryDirection, HistorySwipe};
 #[cfg(feature = "host")]
 pub use host::{
@@ -32,6 +34,8 @@ pub use webview::{
 
 mod contract;
 mod event_request;
+#[cfg(feature = "host")]
+mod extract;
 mod history_swipe;
 #[cfg(feature = "host")]
 pub mod host;
