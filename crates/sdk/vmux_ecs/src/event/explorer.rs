@@ -1,3 +1,5 @@
+use bevy_ecs::prelude::Entity;
+
 #[vmux_api::contract(Eq)]
 pub struct TreeRow {
     pub name: String,
@@ -300,7 +302,7 @@ pub struct ExplorerDirsChanged(pub std::collections::HashSet<std::path::PathBuf>
 #[derive(bevy_ecs::prelude::EntityEvent, Clone, Debug)]
 pub struct ExplorerNavigateRequest {
     #[event_target]
-    pub entity: bevy_ecs::prelude::Entity,
+    pub entity: Entity,
     pub path: std::path::PathBuf,
     pub top_line: u32,
     pub selection: Option<(u32, u32, u32)>,
@@ -309,7 +311,7 @@ pub struct ExplorerNavigateRequest {
 #[derive(bevy_ecs::prelude::EntityEvent, Clone, Debug)]
 pub struct ExplorerGotoLineRequest {
     #[event_target]
-    pub entity: bevy_ecs::prelude::Entity,
+    pub entity: Entity,
     pub path: std::path::PathBuf,
     pub line: u32,
 }
@@ -317,14 +319,14 @@ pub struct ExplorerGotoLineRequest {
 #[derive(bevy_ecs::prelude::EntityEvent, Clone, Debug)]
 pub struct ExplorerFileDeleted {
     #[event_target]
-    pub entity: bevy_ecs::prelude::Entity,
+    pub entity: Entity,
     pub path: std::path::PathBuf,
 }
 
 #[derive(bevy_ecs::prelude::EntityEvent, Clone, Debug)]
 pub struct ExplorerFileRenamed {
     #[event_target]
-    pub entity: bevy_ecs::prelude::Entity,
+    pub entity: Entity,
     pub old_path: std::path::PathBuf,
     pub new_path: std::path::PathBuf,
 }
@@ -332,25 +334,25 @@ pub struct ExplorerFileRenamed {
 #[derive(bevy_ecs::prelude::EntityEvent, Clone, Copy, Debug)]
 pub struct ExplorerToggleRequest {
     #[event_target]
-    pub entity: bevy_ecs::prelude::Entity,
+    pub entity: Entity,
 }
 
 #[derive(bevy_ecs::prelude::EntityEvent, Clone, Copy, Debug)]
 pub struct ExplorerRevealRequest {
     #[event_target]
-    pub entity: bevy_ecs::prelude::Entity,
+    pub entity: Entity,
 }
 
 #[derive(bevy_ecs::prelude::EntityEvent, Clone, Copy, Debug)]
 pub struct ExplorerFindInFilesRequest {
     #[event_target]
-    pub entity: bevy_ecs::prelude::Entity,
+    pub entity: Entity,
 }
 
 #[derive(bevy_ecs::prelude::EntityEvent, Clone, Debug)]
 pub struct ExplorerSearchRunRequest {
     #[event_target]
-    pub entity: bevy_ecs::prelude::Entity,
+    pub entity: Entity,
     pub generation: u64,
     pub query: String,
     pub regex: bool,
@@ -361,13 +363,13 @@ pub struct ExplorerSearchRunRequest {
 #[derive(bevy_ecs::prelude::EntityEvent, Clone, Copy, Debug)]
 pub struct ExplorerSearchCancelRequest {
     #[event_target]
-    pub entity: bevy_ecs::prelude::Entity,
+    pub entity: Entity,
 }
 
 #[derive(bevy_ecs::prelude::EntityEvent, Clone, Debug)]
 pub struct ExplorerSearchCompleted {
     #[event_target]
-    pub entity: bevy_ecs::prelude::Entity,
+    pub entity: Entity,
     pub generation: u64,
     pub root: String,
     pub query: String,

@@ -1,6 +1,7 @@
 use crate::host::editor::EditReadOnly;
 use bevy_app::prelude::*;
 use bevy_app::prelude::{App, Plugin};
+use bevy_cef::prelude::Browsers;
 use bevy_ecs::prelude::*;
 use bevy_ecs::prelude::{Changed, Commands};
 use vmux_ecs::event::{OutlineEvent, OutlineRow};
@@ -120,7 +121,7 @@ type DirtyOutline = (
 
 fn emit_markdown(
     query: Populated<(Entity, EditReadOnly, &FileView), DirtyOutline>,
-    browsers: Option<NonSend<bevy_cef::prelude::Browsers>>,
+    browsers: Option<NonSend<Browsers>>,
     mut commands: Commands,
 ) {
     for (entity, edit, file) in &query {
@@ -147,7 +148,7 @@ fn emit_markdown(
 
 fn clear_on_file_change(
     query: Populated<Entity, (With<FileView>, Changed<FileView>)>,
-    If(browsers): If<NonSend<bevy_cef::prelude::Browsers>>,
+    If(browsers): If<NonSend<Browsers>>,
     mut commands: Commands,
 ) {
     for entity in &query {

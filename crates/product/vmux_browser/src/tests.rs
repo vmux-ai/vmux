@@ -1,5 +1,7 @@
 use super::*;
 use crate::host::*;
+use bevy_cef::core::prelude::{Responser, WebviewCommittedNavigationEvent};
+use bevy_cef::prelude::WebviewCommittedNavigationReceiver;
 use vmux_ecs::overlay::WindowOverlay;
 use vmux_ecs::{
     PageIdentity, PageMetadata, PageOpenHandled, PageOpenRequest, PageOpenSet, PageOpenTarget,
@@ -40,7 +42,7 @@ fn custom_scheme_proxy_rejects_invalid_favicon_and_map_requests_and_passes_throu
         .world()
         .resource::<scheme_proxy::map_tile::MapTileProxySender>()
         .clone();
-    let handle = |url: &str, responser: bevy_cef::core::prelude::Responser| {
+    let handle = |url: &str, responser: Responser| {
         scheme_proxy::favicon::FaviconProxyEnvelope::handle_cef(url, responser.clone(), &favicon)
             || scheme_proxy::map_tile::MapTileProxyEnvelope::handle_cef(url, responser, &map_tile)
     };
@@ -183,9 +185,7 @@ fn agent_cli_url_redirects_tab_to_session_id() {
         crate::page::PagePlugin,
         crate::navigation::NavigationPlugin,
     ))
-    .insert_resource(bevy_cef::prelude::WebviewCommittedNavigationReceiver(
-        receiver,
-    ));
+    .insert_resource(WebviewCommittedNavigationReceiver(receiver));
 
     let stack = app
         .world_mut()
@@ -287,7 +287,7 @@ fn appearance_change_updates_cef_color_scheme() {
     let mut app = App::new();
     app.add_plugins(MinimalPlugins)
         .init_resource::<CefColorScheme>()
-        .add_message::<bevy_cef::core::prelude::WebviewCommittedNavigationEvent>()
+        .add_message::<WebviewCommittedNavigationEvent>()
         .add_plugins(crate::appearance::AppearancePlugin);
     app.world_mut().spawn(test_layout_settings_with_radius(0.0));
     app.update();

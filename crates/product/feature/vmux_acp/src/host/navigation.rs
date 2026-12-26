@@ -51,7 +51,7 @@ pub(super) struct SwapSet;
 
 pub(super) struct NavigationPlugin;
 
-impl bevy_app::prelude::Plugin for NavigationPlugin {
+impl Plugin for NavigationPlugin {
     fn build(&self, app: &mut App) {
         app.init_resource::<vmux_git::GitRuntime>()
             .add_message::<vmux_ecs::session::preferences::RetryPreferences>()

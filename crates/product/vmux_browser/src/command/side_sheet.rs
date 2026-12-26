@@ -2,6 +2,7 @@ use bevy::prelude::*;
 use bevy::winit::{EventLoopProxyWrapper, WinitUserEvent};
 use vmux_ecs::LastActivatedAt;
 use vmux_ecs::{PageOpenRequest, PageOpenTarget, UiEvent};
+use vmux_flex::prelude::{Node, Val};
 use vmux_layout::event::{
     SideSheetProjectOpenRequest, SideSheetProjectPageOpenRequest, SideSheetResizeEvent,
     SideSheetSectionRequest, SideSheetStackActivateRequest, SideSheetStackCloseRequest,
@@ -32,7 +33,7 @@ impl Plugin for SideSheetCommandPlugin {
 
 fn resize(
     trigger: On<UiEvent<SideSheetResizeEvent>>,
-    mut sheets: Query<(Entity, &SideSheetPosition, &mut vmux_flex::prelude::Node), With<SideSheet>>,
+    mut sheets: Query<(Entity, &SideSheetPosition, &mut Node), With<SideSheet>>,
     scope: WindowScope,
     mut settings: Query<&mut vmux_layout::settings::LayoutSettings>,
     saves: Option<MessageWriter<vmux_feature::settings::SettingsSaveRequest>>,
@@ -43,8 +44,8 @@ fn resize(
     for (entity, position, mut node) in &mut sheets {
         if scope.contains(trigger.event_target(), entity) && *position == SideSheetPosition::Left {
             accepted = true;
-            if node.width != vmux_flex::prelude::Val::Px(next) {
-                node.width = vmux_flex::prelude::Val::Px(next);
+            if node.width != Val::Px(next) {
+                node.width = Val::Px(next);
             }
         }
     }

@@ -1,6 +1,7 @@
 use super::*;
 use crate::CommandInvocation;
 use crate::host::command_bar::CommandBarDismiss;
+use bevy_cef::prelude::{BinIpcEventRawBuffer, Browsers};
 use vmux_api::command_bar::PromptRequest;
 use vmux_api::command_bar::{
     CommandBarCommandEntry, CommandBarPage, CommandBarPick, CommandBarPickRow, CommandBarPicker,
@@ -94,7 +95,7 @@ impl CapturedPaletteOutputs {
             vmux_ecs::time::TimePlugin,
             crate::CommandRuntimePlugin,
         ))
-        .init_resource::<bevy_cef::prelude::BinIpcEventRawBuffer>()
+        .init_resource::<BinIpcEventRawBuffer>()
         .add_plugins(PalettePlugin)
         .add_observer(Self::capture_invoke)
         .add_observer(Self::capture_open)
@@ -470,11 +471,10 @@ fn palette_history_is_recalled_in_host_state() {
 fn selecting_a_page_closes_its_inline_panel_before_any_ui_round_trip() {
     for keyboard in [false, true] {
         let mut app = CapturedPaletteOutputs::app();
-        app.init_non_send::<bevy_cef::prelude::Browsers>()
-            .add_plugins((
-                super::super::controller::ControllerPlugin,
-                super::super::panel::PanelPlugin,
-            ));
+        app.init_non_send::<Browsers>().add_plugins((
+            super::super::controller::ControllerPlugin,
+            super::super::panel::PanelPlugin,
+        ));
         let stack = app.world_mut().spawn_empty().id();
         app.world_mut()
             .spawn(crate::host::snapshot::CommandBarWorkspaceSnapshot {

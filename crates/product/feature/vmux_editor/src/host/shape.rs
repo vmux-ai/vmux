@@ -1,5 +1,6 @@
 use crate::host::editor::Edit;
 use bevy_app::prelude::{App, Plugin};
+use bevy_cef::prelude::Browsers;
 use bevy_ecs::prelude::Commands;
 use bevy_ecs::prelude::*;
 use ropey::Rope;
@@ -130,7 +131,7 @@ impl BufferShape {
 fn file_set(
     trigger: On<UiEvent<FileShapeSet>>,
     mut views: Query<(Edit, Has<crate::host::editor::FileView>)>,
-    browsers: Option<NonSend<bevy_cef::prelude::Browsers>>,
+    browsers: Option<NonSend<Browsers>>,
     mut commands: Commands,
 ) {
     let entity = trigger.event().page;

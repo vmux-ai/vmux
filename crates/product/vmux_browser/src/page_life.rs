@@ -1,4 +1,5 @@
 use bevy::{ecs::relationship::Relationship, prelude::*};
+use bevy_cef::core::prelude::WebviewLoadingStateEvent;
 use bevy_cef::prelude::*;
 use vmux_ecs::page::PageManifest;
 use vmux_ecs::{PageMetadata, PageOpenRequest, PageOpenTarget};
@@ -14,21 +15,20 @@ pub(crate) struct PageLifePlugin;
 
 impl Plugin for PageLifePlugin {
     fn build(&self, app: &mut App) {
-        app.add_message::<bevy_cef::core::prelude::WebviewLoadingStateEvent>()
-            .add_systems(
-                Update,
-                (
-                    apply_fallback_page_icons
-                        .in_set(crate::BrowserSystemSet::ApplyFallbackPageIcons)
-                        .after(vmux_ecs::LayoutSet::CefStateApply),
-                    receive.before(drain_loading_state),
-                    drain_loading_state
-                        .in_set(crate::BrowserSystemSet::DrainLoadingState)
-                        .in_set(crate::BrowserLoadSet),
-                    finish_windowed_handoffs.after(crate::BrowserSystemSet::DrainLoadingState),
-                    spawn_popup_stacks.in_set(crate::BrowserSystemSet::SpawnPopupStacks),
-                ),
-            );
+        app.add_message::<WebviewLoadingStateEvent>().add_systems(
+            Update,
+            (
+                apply_fallback_page_icons
+                    .in_set(crate::BrowserSystemSet::ApplyFallbackPageIcons)
+                    .after(vmux_ecs::LayoutSet::CefStateApply),
+                receive.before(drain_loading_state),
+                drain_loading_state
+                    .in_set(crate::BrowserSystemSet::DrainLoadingState)
+                    .in_set(crate::BrowserLoadSet),
+                finish_windowed_handoffs.after(crate::BrowserSystemSet::DrainLoadingState),
+                spawn_popup_stacks.in_set(crate::BrowserSystemSet::SpawnPopupStacks),
+            ),
+        );
     }
 }
 
@@ -50,7 +50,7 @@ fn finish_windowed_handoffs(
 
 fn receive(
     receiver: Res<WebviewLoadingStateReceiver>,
-    mut events: MessageWriter<bevy_cef::core::prelude::WebviewLoadingStateEvent>,
+    mut events: MessageWriter<WebviewLoadingStateEvent>,
 ) {
     while let Ok(event) = receiver.0.try_recv() {
         events.write(event);
@@ -58,7 +58,7 @@ fn receive(
 }
 
 fn drain_loading_state(
-    mut events: PopulatedMessageReader<bevy_cef::core::prelude::WebviewLoadingStateEvent>,
+    mut events: PopulatedMessageReader<WebviewLoadingStateEvent>,
     browsers: Option<NonSend<Browsers>>,
     time: Res<Time>,
     mut handoffs: Query<&mut vmux_layout::hosted_page::SurfaceHandoff>,

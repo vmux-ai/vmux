@@ -102,6 +102,7 @@ fn sync_container_visibility(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use bevy_cef::prelude::HostWindow;
 
     use bevy::ecs::system::RunSystemOnce;
 
@@ -112,10 +113,7 @@ mod tests {
             .id();
         let root = app
             .world_mut()
-            .spawn((
-                bevy_cef::prelude::HostWindow(window),
-                crate::window::WindowHost(window),
-            ))
+            .spawn((HostWindow(window), crate::window::WindowHost(window)))
             .id();
         let main = app
             .world_mut()

@@ -1,5 +1,6 @@
 use super::super::*;
 use crate::protocol::{LayoutNode, SplitDirection, Stack as StackDto};
+use bevy_cef::prelude::HostWindow;
 use bevy_ecs::prelude::{ChildOf, Children, Entity};
 
 use crate::pane::{PaneBundle, PaneSplit, PaneSplitDirection};
@@ -276,10 +277,7 @@ fn new_layout_roots_inherit_the_canonical_host_window() {
     let host = fixture
         .app
         .world_mut()
-        .spawn((
-            bevy_cef::prelude::HostWindow(window),
-            crate::window::WindowHost(window),
-        ))
+        .spawn((HostWindow(window), crate::window::WindowHost(window)))
         .id();
     fixture
         .app
@@ -343,7 +341,7 @@ fn window_binding_changed_after_acceptance_refuses_before_mutation() {
         .app
         .world_mut()
         .spawn((
-            bevy_cef::prelude::HostWindow(first),
+            HostWindow(first),
             crate::window::WindowHost(first),
             RebindWindowAfterAccept(second),
         ))

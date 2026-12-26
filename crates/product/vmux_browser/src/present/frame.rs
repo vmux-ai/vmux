@@ -1,4 +1,5 @@
 use bevy::prelude::*;
+use bevy_cef::prelude::Browsers;
 use vmux_flex::prelude::{ComputedNode, Visibility};
 use vmux_layout::active_pane::ActiveStack;
 use vmux_layout::settings::LayoutSettings;
@@ -194,7 +195,7 @@ impl Command for SyncWindowedInteractivity {
         if self.current == Some(next) {
             return;
         }
-        if let Some(browsers) = world.get_non_send::<bevy_cef::prelude::Browsers>() {
+        if let Some(browsers) = world.get_non_send::<Browsers>() {
             browsers.set_windowed_interactive(&self.entity, self.interactive);
         }
         if let Ok(mut entity) = world.get_entity_mut(self.entity) {
@@ -237,7 +238,7 @@ impl Command for RecordWindowedVisibility {
             self.was_visible,
             self.was_raised,
             !self.was_tracked,
-        ) && let Some(browsers) = world.get_non_send::<bevy_cef::prelude::Browsers>()
+        ) && let Some(browsers) = world.get_non_send::<Browsers>()
         {
             browsers.set_windowed_hidden(&self.entity, true);
         }

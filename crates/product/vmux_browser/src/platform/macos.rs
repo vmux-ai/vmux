@@ -3,6 +3,7 @@ use std::net::{Ipv4Addr, SocketAddrV4, TcpStream};
 use std::process::Command;
 use std::sync::Mutex;
 use std::time::Duration;
+use vmux_flex::prelude::LayoutSystems;
 
 use bevy::prelude::*;
 use bevy::winit::WINIT_WINDOWS;
@@ -156,7 +157,7 @@ impl Plugin for MacosBrowserPlugin {
         .configure_sets(
             PostUpdate,
             vmux_ecs::UiStateFlushSet
-                .after(vmux_flex::prelude::LayoutSystems::Layout)
+                .after(LayoutSystems::Layout)
                 .after(crate::BrowserSystemSet::SyncWindowedFrames),
         )
         .configure_sets(

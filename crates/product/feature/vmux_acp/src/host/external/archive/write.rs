@@ -16,7 +16,7 @@ pub(super) struct ArchiveRetryDeadline;
 
 pub(super) struct WritePlugin;
 
-impl bevy_app::prelude::Plugin for WritePlugin {
+impl Plugin for WritePlugin {
     fn build(&self, app: &mut App) {
         app.add_plugins((
             DeadlinePlugin::<ArchiveRetryDeadline>::default(),

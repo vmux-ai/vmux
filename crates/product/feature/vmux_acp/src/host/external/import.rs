@@ -23,7 +23,7 @@ use crate::host::acp::registry::RegistryAgent;
 
 pub(super) struct ImportPlugin;
 
-impl bevy_app::prelude::Plugin for ImportPlugin {
+impl Plugin for ImportPlugin {
     fn build(&self, app: &mut App) {
         app.add_plugins(PipelinePlugin)
             .add_message::<PageOpenRequest>()

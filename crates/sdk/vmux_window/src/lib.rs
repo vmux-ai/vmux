@@ -5,6 +5,8 @@ use bevy_ecs::prelude::{
     Commands, Component, Entity, IntoScheduleConfigs, Message, MessageReader, MessageWriter, Name,
     Query, Single, With,
 };
+#[cfg(all(feature = "native", feature = "menu-native"))]
+use bevy_ecs::prelude::{Populated, Without};
 use bevy_ecs::schedule::ApplyDeferred;
 use bevy_window::{
     CompositeAlphaMode, ExitCondition, MonitorSelection, PrimaryWindow, Window, WindowPlugin,
@@ -379,11 +381,11 @@ fn show_all(mut requests: MessageReader<ShowAllWindowsRequest>, mut windows: Que
 fn attach_native_menu(
     _main_thread: bevy_ecs::system::NonSendMarker,
     primary: Query<Entity, With<PrimaryWindow>>,
-    bars: bevy_ecs::prelude::Populated<
+    bars: Populated<
         Entity,
         (
             With<vmux_menu::MenuBar>,
-            bevy_ecs::prelude::Without<vmux_menu::NativeMenuWindow>,
+            Without<vmux_menu::NativeMenuWindow>,
         ),
     >,
     mut commands: Commands,

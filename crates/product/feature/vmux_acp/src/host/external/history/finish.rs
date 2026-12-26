@@ -20,7 +20,7 @@ use crate::host::external::state::{
 
 pub(super) struct FinishPlugin;
 
-impl bevy_app::prelude::Plugin for FinishPlugin {
+impl Plugin for FinishPlugin {
     fn build(&self, app: &mut App) {
         app.add_plugins(PipelinePlugin)
             .add_systems(Update, finish.in_set(HistoryPhase::Finish))

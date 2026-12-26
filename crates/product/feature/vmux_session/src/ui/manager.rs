@@ -450,6 +450,8 @@ fn StartSessionButton() -> Element {
 mod tests {
     use super::*;
     #[cfg(feature = "app")]
+    use bevy_ecs::prelude::{Entity, With};
+    #[cfg(feature = "app")]
     use dioxus::core::{AttributeValue, ElementId, Mutation};
     #[cfg(feature = "app")]
     use dioxus_html::{
@@ -509,8 +511,21 @@ mod tests {
 
         fn load(&self) {
             let mut fixture = self.fixture.borrow_mut();
-            if fixture.app.world_mut().query_filtered::<bevy_ecs::prelude::Entity, bevy_ecs::prelude::With<crate::Session>>().iter(fixture.app.world()).next().is_none() {
-                for index in 0..90 { fixture.session(&format!("session-{index}"), &format!("Task {index}"), vmux_ecs::UnixMillis::now().0-4*24*60*60*1000); }
+            if fixture
+                .app
+                .world_mut()
+                .query_filtered::<Entity, With<crate::Session>>()
+                .iter(fixture.app.world())
+                .next()
+                .is_none()
+            {
+                for index in 0..90 {
+                    fixture.session(
+                        &format!("session-{index}"),
+                        &format!("Task {index}"),
+                        vmux_ecs::UnixMillis::now().0 - 4 * 24 * 60 * 60 * 1000,
+                    );
+                }
             }
             let state = fixture.update();
             drop(fixture);

@@ -1,5 +1,6 @@
 use bevy::ecs::system::Commands;
 use bevy::prelude::*;
+use bevy_cef::prelude::HostWindow;
 use vmux_api::browser::{AgentOpenBrowser, OpenExternalBrowserRequest, Url};
 use vmux_api::open_target::PaneDirection;
 use vmux_api::protocol::AgentCommandResult;
@@ -72,12 +73,7 @@ struct OpenResolver<'w, 's> {
             Without<vmux_layout::hosted_page::SurfaceBlocked>,
         ),
     >,
-    layouts: Query<
-        'w,
-        's,
-        (Entity, &'static bevy_cef::prelude::HostWindow),
-        With<vmux_layout::LayoutCef>,
-    >,
+    layouts: Query<'w, 's, (Entity, &'static HostWindow), With<vmux_layout::LayoutCef>>,
     nodes: Query<'w, 's, &'static ComputedNode>,
 }
 

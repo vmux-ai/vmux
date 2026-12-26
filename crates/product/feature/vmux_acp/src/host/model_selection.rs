@@ -9,7 +9,7 @@ pub(super) use vmux_ecs::session::preferences::{
 
 pub(super) struct ModelSelectionPlugin;
 
-impl bevy_app::prelude::Plugin for ModelSelectionPlugin {
+impl Plugin for ModelSelectionPlugin {
     fn build(&self, app: &mut App) {
         app.add_message::<ProfileRequested>()
             .add_systems(Startup, counter)

@@ -1,3 +1,4 @@
+use moonshine_save::prelude::Save;
 use std::collections::HashSet;
 use std::path::PathBuf;
 
@@ -25,7 +26,7 @@ use crate::host::acp::registry::RegistryAgent;
 
 pub(super) struct PreparePlugin;
 
-impl bevy_app::prelude::Plugin for PreparePlugin {
+impl Plugin for PreparePlugin {
     fn build(&self, app: &mut App) {
         app.add_systems(
             Update,
@@ -144,7 +145,7 @@ fn installed(
                 CatalogCapability::Pending,
                 EntityTarget::<CatalogRead>::new(operation),
             ))
-            .remove::<moonshine_save::prelude::Save>();
+            .remove::<Save>();
         let preparation = commands
             .spawn((
                 Name::new(format!("Prepare installed ACP catalog {}", agent.id)),
@@ -243,7 +244,7 @@ fn configured(
                 CatalogCapability::Pending,
                 EntityTarget::<CatalogRead>::new(operation),
             ))
-            .remove::<moonshine_save::prelude::Save>();
+            .remove::<Save>();
         let cwd = config
             .cwd
             .as_deref()

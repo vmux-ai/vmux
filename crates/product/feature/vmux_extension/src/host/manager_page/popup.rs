@@ -1,7 +1,7 @@
 use bevy::prelude::*;
 #[cfg(all(test, target_os = "macos"))]
 use bevy_cef::prelude::Browsers;
-use bevy_cef::prelude::{HostWindow, JsEmitEventPlugin};
+use bevy_cef::prelude::{HostWindow, JsEmitEventPlugin, RequestNavigate};
 use vmux_api::extension::{
     ExtRow, ExtensionPopupAnchor, ExtensionPopupBoundsRequest, ExtensionPopupCloseRequest,
     ExtensionPopupEvent, ExtensionPopupOpenRequest,
@@ -215,9 +215,7 @@ impl PopupHost<'_, '_> {
             self.virtual_windows.focus_popup(id);
             return Some(id);
         }
-        let (_, Some(host)) = self.layouts.get(owner).ok()? else {
-            return None;
-        };
+        let host = self.layouts.get(owner).ok()?.1?;
         let (_, _, id) = self.native_windows.get(host.0).ok()?;
         let window = self.model.windows.iter().find(|window| window.id == id.0)?;
         Some(self.virtual_windows.register_popup(url.to_string(), window))
@@ -241,7 +239,7 @@ impl PopupHost<'_, '_> {
             .entity(entity)
             .insert((ExtensionWindowId(id), KeyboardOwner));
         if explicit_window && previous_url != url {
-            self.commands.trigger(bevy_cef::prelude::RequestNavigate {
+            self.commands.trigger(RequestNavigate {
                 webview: entity,
                 url,
             });

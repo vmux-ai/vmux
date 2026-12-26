@@ -1,5 +1,6 @@
 use bevy_ecs::prelude::*;
 use bevy_ecs::system::SystemParam;
+use moonshine_save::prelude::Save;
 use vmux_ecs::{Description, Order, Revision};
 
 use super::state::{
@@ -76,7 +77,7 @@ impl Writes<'_, '_> {
                 Name::new(id.to_string()),
                 ChildOf(file),
             ))
-            .remove::<moonshine_save::prelude::Save>()
+            .remove::<Save>()
             .id()
     }
 
@@ -121,12 +122,11 @@ impl Writes<'_, '_> {
     }
 
     pub(super) fn accept(&mut self, file: Entity, changed: bool) {
-        let Ok((_, _, _, mut state, mut revision)) = self.files.get_mut(file) else {
-            return;
-        };
-        state.retry_allowed = true;
-        if changed && let Some(next) = revision.next() {
-            *revision = next;
+        if let Ok((_, _, _, mut state, mut revision)) = self.files.get_mut(file) {
+            state.retry_allowed = true;
+            if changed && let Some(next) = revision.next() {
+                *revision = next;
+            }
         }
     }
 }

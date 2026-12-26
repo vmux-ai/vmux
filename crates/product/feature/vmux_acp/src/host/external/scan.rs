@@ -25,7 +25,7 @@ use crate::AcpSessionId;
 
 pub(super) struct ScanPlugin;
 
-impl bevy_app::prelude::Plugin for ScanPlugin {
+impl Plugin for ScanPlugin {
     fn build(&self, app: &mut App) {
         app.add_systems(
             Update,

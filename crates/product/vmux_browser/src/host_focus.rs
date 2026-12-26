@@ -16,8 +16,8 @@ use vmux_flex::prelude::*;
 
 pub(crate) struct HostFocusPlugin;
 
-impl bevy::prelude::Plugin for HostFocusPlugin {
-    fn build(&self, app: &mut bevy::prelude::App) {
+impl Plugin for HostFocusPlugin {
+    fn build(&self, app: &mut App) {
         app.add_plugins(PipelinePlugin)
             .add_systems(Startup, spawn)
             .add_systems(
@@ -201,8 +201,8 @@ struct WindowedFocus {
 }
 
 fn initialize(
-    windows: Populated<Entity, (With<bevy::prelude::Window>, Without<WindowedFocus>)>,
-    mut commands: bevy::prelude::Commands,
+    windows: Populated<Entity, (With<Window>, Without<WindowedFocus>)>,
+    mut commands: Commands,
 ) {
     for window in &windows {
         commands.entity(window).insert(WindowedFocus::default());
@@ -213,7 +213,7 @@ fn initialize(
 struct WindowedFocusPlan<'w, 's> {
     intent: Single<'w, 's, &'static HostFocusIntent>,
     focused_window: vmux_layout::window::FocusedWindow<'w, 's>,
-    windows: Query<'w, 's, (Entity, &'static mut WindowedFocus), With<bevy::prelude::Window>>,
+    windows: Query<'w, 's, (Entity, &'static mut WindowedFocus), With<Window>>,
 }
 
 impl WindowedFocusPlan<'_, '_> {

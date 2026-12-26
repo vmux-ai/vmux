@@ -1,6 +1,7 @@
 use crate::host::editor::{Edit, EditReadOnly};
 use bevy_app::prelude::*;
 use bevy_app::prelude::{App, Plugin};
+use bevy_cef::prelude::Browsers;
 use bevy_ecs::prelude::Commands;
 use bevy_ecs::prelude::*;
 use vmux_ecs::FileUiStateWrite;
@@ -97,7 +98,7 @@ type ReadySentKeymap = (With<FileView>, With<FileKeymapSent>, With<PageReady>);
 
 fn send_initial_meta(
     buffers: Populated<(Entity, &FileBuffer), (ReadyUnsentMeta, With<FileView>)>,
-    If(browsers): If<NonSend<bevy_cef::prelude::Browsers>>,
+    If(browsers): If<NonSend<Browsers>>,
     mut commands: Commands,
 ) {
     for (entity, buffer) in &buffers {
@@ -143,7 +144,7 @@ impl DocumentRenderRequest {
 fn render_document(
     request: On<DocumentRenderRequest>,
     mut files: Query<(&FileView, &FileDocumentRevision, Edit, &FileViewport), With<PageReady>>,
-    browsers: Option<NonSend<bevy_cef::prelude::Browsers>>,
+    browsers: Option<NonSend<Browsers>>,
     mut commands: Commands,
 ) {
     let entity = request.entity;
@@ -204,7 +205,7 @@ fn resend_file_theme_on_change(
 fn send_file_theme(
     pending: Populated<Entity, ReadyUnsentTheme>,
     fonts: Query<&MonospaceFont>,
-    If(browsers): If<NonSend<bevy_cef::prelude::Browsers>>,
+    If(browsers): If<NonSend<Browsers>>,
     mut commands: Commands,
 ) {
     let font = fonts.iter().next();
@@ -231,7 +232,7 @@ fn send_file_view_mode(
     state: Single<(Ref<SharedFileViewMode>, Ref<FileViewModeRevision>)>,
     pending: Query<Entity, ReadyUnsentViewMode>,
     sent: Query<Entity, ReadySentViewMode>,
-    If(browsers): If<NonSend<bevy_cef::prelude::Browsers>>,
+    If(browsers): If<NonSend<Browsers>>,
     mut commands: Commands,
 ) {
     let (mode, revision) = state.into_inner();
@@ -260,7 +261,7 @@ fn send_file_keymap(
     settings: Query<Ref<EditorSettings>>,
     pending: Query<Entity, ReadyUnsentKeymap>,
     sent: Query<Entity, ReadySentKeymap>,
-    If(browsers): If<NonSend<bevy_cef::prelude::Browsers>>,
+    If(browsers): If<NonSend<Browsers>>,
     mut commands: Commands,
 ) {
     let settings = settings.iter().next();

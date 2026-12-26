@@ -1,3 +1,4 @@
+use bevy_cef::prelude::HostWindow;
 use std::marker::PhantomData;
 
 use bevy::prelude::*;
@@ -125,7 +126,7 @@ impl Command for GroupAllocation {
                 ApplyWeight(live, weight).apply(world);
                 if archive_parent == intent.root {
                     world.entity_mut(live).insert((
-                        bevy_cef::prelude::HostWindow(intent.window),
+                        HostWindow(intent.window),
                         crate::window::WindowHost(intent.window),
                     ));
                 }
@@ -212,7 +213,7 @@ impl Command for SingleAllocation {
                             .spawn((
                                 crate::pane::PaneBundle::default(),
                                 ChildOf(tab),
-                                bevy_cef::prelude::HostWindow(intent.window),
+                                HostWindow(intent.window),
                                 crate::window::WindowHost(intent.window),
                                 ScaffoldOwner(operation),
                             ))

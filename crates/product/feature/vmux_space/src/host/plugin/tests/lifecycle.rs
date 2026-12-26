@@ -1,4 +1,5 @@
 use crate::settings::{SpaceConfig, SpaceKey, SpaceOverrides};
+use bevy_cef::core::prelude::CefEmbeddedHost;
 use bevy_cef::core::prelude::CefEmbeddedHosts;
 use bevy_ecs::system::RunSystemOnce;
 use bevy_window::PrimaryWindow;
@@ -59,7 +60,7 @@ fn registers_spaces_host_before_cef_embedded_hosts_are_read() {
     let hosts = CefEmbeddedHosts(
         query
             .iter(app.world())
-            .map(|manifest| bevy_cef::core::prelude::CefEmbeddedHost {
+            .map(|manifest| CefEmbeddedHost {
                 host: manifest.asset_host.to_string(),
                 default_document: vmux_ecs::page::PageManifestDocument::from(manifest).0,
             })

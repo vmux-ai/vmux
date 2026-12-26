@@ -121,6 +121,7 @@ fn restore_archived(
 
 #[cfg(test)]
 mod tests {
+    use bevy_ecs::prelude::Entity;
     use vmux_ecs::{
         ArchivedItems, RedoRequest, RestoreLatestArchived, ToastQueue, TriggerToastAction, UiEvent,
         UndoRequest, UndoToast,
@@ -131,7 +132,7 @@ mod tests {
     use crate::host::board::BoardPlugin;
     use crate::{TaskPriority, TasksCreateRequest, TasksDeleteRequest};
 
-    fn board_app(root: &std::path::Path) -> (App, bevy_ecs::prelude::Entity) {
+    fn board_app(root: &std::path::Path) -> (App, Entity) {
         let mut app = App::new();
         app.add_plugins((
             bevy_app::TaskPoolPlugin::default(),

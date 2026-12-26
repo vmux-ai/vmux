@@ -13,7 +13,7 @@ use crate::host::external::{ExternalPhase, SourceKind, codex};
 
 pub(super) struct RefreshPlugin;
 
-impl bevy_app::prelude::Plugin for RefreshPlugin {
+impl Plugin for RefreshPlugin {
     fn build(&self, app: &mut App) {
         app.add_plugins(BlockingTaskPlugin::<ArchiveRefreshOutcome>::default())
             .add_systems(

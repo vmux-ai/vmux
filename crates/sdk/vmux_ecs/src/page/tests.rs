@@ -1,4 +1,6 @@
 use super::*;
+#[cfg(unix)]
+use bevy_ecs::prelude::Command;
 use bevy_ecs::{prelude::World, system::RunSystemOnce};
 use std::path::{Path, PathBuf};
 
@@ -377,7 +379,7 @@ fn embed_skips_symlink_loops_external_symlinks_and_fifos() {
 
     let mut world = World::new();
     world.insert_resource(bevy_asset::io::embedded::EmbeddedAssetRegistry::default());
-    bevy_ecs::prelude::Command::apply(
+    Command::apply(
         assets::EmbedPageAssets {
             asset_host: "test",
             root: dir.path().to_path_buf(),

@@ -1,6 +1,7 @@
 use super::*;
 use crate::NavigationRequest;
 use bevy::prelude::{App, MessageReader, MessageWriter, Plugin};
+use bevy_cef::prelude::HostWindow;
 use vmux_ecs::PageMetadata;
 
 struct HistoryFixturePlugin;
@@ -66,10 +67,7 @@ impl HistoryFixture {
         let window = app.world_mut().spawn(Window::default()).id();
         let stack = app
             .world_mut()
-            .spawn((
-                bevy_cef::prelude::HostWindow(window),
-                vmux_layout::window::WindowHost(window),
-            ))
+            .spawn((HostWindow(window), vmux_layout::window::WindowHost(window)))
             .id();
         let surface = app
             .world_mut()
@@ -259,7 +257,7 @@ fn interleaved_windows_have_independent_gestures_and_cancellation() {
         .app
         .world_mut()
         .spawn((
-            bevy_cef::prelude::HostWindow(second_window),
+            HostWindow(second_window),
             vmux_layout::window::WindowHost(second_window),
         ))
         .id();
@@ -524,10 +522,11 @@ fn current_surface_window_and_blocking_changes_refuse_claims_before_publication(
             }
             1 => {
                 let other = fixture.app.world_mut().spawn(Window::default()).id();
-                fixture.app.world_mut().entity_mut(stack).insert((
-                    bevy_cef::prelude::HostWindow(other),
-                    vmux_layout::window::WindowHost(other),
-                ));
+                fixture
+                    .app
+                    .world_mut()
+                    .entity_mut(stack)
+                    .insert((HostWindow(other), vmux_layout::window::WindowHost(other)));
             }
             2 => {
                 fixture
@@ -553,7 +552,7 @@ fn overlapping_current_surfaces_cannot_choose_a_history_owner() {
         .app
         .world_mut()
         .spawn((
-            bevy_cef::prelude::HostWindow(fixture.window),
+            HostWindow(fixture.window),
             vmux_layout::window::WindowHost(fixture.window),
         ))
         .id();

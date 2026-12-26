@@ -1,6 +1,7 @@
 use super::resolve::{PageOpenTargetResolver, PageResolvePlugin, ResolvedOpenTarget};
 use super::*;
 use bevy::ecs::system::SystemState;
+use bevy_cef::core::prelude::WebviewRendererTerminatedEvent;
 use vmux_ecs::{PageOpenId, PageOpenTarget};
 use vmux_layout::{Browser, pane::Pane, presentation::Retiring, stack::Stack};
 
@@ -246,7 +247,7 @@ fn exhausted_renderer_under_non_stack_parent_does_not_attach_error_page() {
         .id();
 
     for _ in 0..4 {
-        tx.send_blocking(bevy_cef::core::prelude::WebviewRendererTerminatedEvent {
+        tx.send_blocking(WebviewRendererTerminatedEvent {
             webview,
             status: 1,
             error_code: 9,

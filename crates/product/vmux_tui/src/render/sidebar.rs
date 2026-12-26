@@ -122,6 +122,7 @@ mod sanitize_tests {
     use super::{SanitizedTerminalText, SidebarCanvas};
     use crate::theme::{Theme, ThemePreset};
     use crate::world::{PaneView, Rect};
+    use bevy::prelude::Entity;
     use vmux_api::space::{SpaceRow, SpacesListEvent};
     use vmux_layout::event::{SideSheetPane, SideSheetState, StackNode};
     use vmux_layout::state::LayoutUiState;
@@ -152,7 +153,7 @@ mod sanitize_tests {
             ..Default::default()
         };
         let pane = PaneView {
-            pane: bevy::prelude::Entity::PLACEHOLDER,
+            pane: Entity::PLACEHOLDER,
             terminal: None,
             rect: Rect {
                 x: 1,
@@ -237,7 +238,7 @@ mod sanitize_tests {
             ..Default::default()
         };
         let pane = PaneView {
-            pane: bevy::prelude::Entity::PLACEHOLDER,
+            pane: Entity::PLACEHOLDER,
             terminal: None,
             rect: Rect {
                 x: 1,

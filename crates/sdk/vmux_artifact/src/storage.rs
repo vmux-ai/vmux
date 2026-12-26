@@ -1,4 +1,7 @@
 #[cfg(feature = "jobs")]
+use bevy_ecs::prelude::{Entity, Has, With, Without};
+
+#[cfg(feature = "jobs")]
 pub mod activation;
 pub mod archive;
 pub mod download;
@@ -10,24 +13,21 @@ pub mod temporary;
 
 #[cfg(feature = "jobs")]
 pub(crate) type PendingJobData<In> = (
-    bevy_ecs::prelude::Entity,
+    Entity,
     &'static In,
     &'static vmux_ecs::OperationState,
     Option<&'static vmux_ecs::OperationPolicy>,
-    bevy_ecs::prelude::Has<vmux_ecs::OperationAdmitted>,
+    Has<vmux_ecs::OperationAdmitted>,
 );
 
 #[cfg(feature = "jobs")]
 pub(crate) type PendingJobFilter<Out> = (
-    bevy_ecs::prelude::With<vmux_ecs::Operation>,
-    bevy_ecs::prelude::Without<vmux_job::BlockingTaskRunning<Out>>,
+    With<vmux_ecs::Operation>,
+    Without<vmux_job::BlockingTaskRunning<Out>>,
 );
 
 #[cfg(feature = "jobs")]
-pub(crate) type CleanupJobData = (bevy_ecs::prelude::Entity, &'static vmux_ecs::OperationState);
+pub(crate) type CleanupJobData = (Entity, &'static vmux_ecs::OperationState);
 
 #[cfg(feature = "jobs")]
-pub(crate) type CleanupJobFilter<In> = (
-    bevy_ecs::prelude::With<vmux_ecs::Operation>,
-    bevy_ecs::prelude::With<In>,
-);
+pub(crate) type CleanupJobFilter<In> = (With<vmux_ecs::Operation>, With<In>);

@@ -190,6 +190,7 @@ mod tests {
     use crate::{Catalog, CorePlugin, ExtensionSchedule, Root, Seed};
     use bevy::ecs::system::SystemState;
     use bevy::prelude::App;
+    use bevy::prelude::World;
 
     #[test]
     fn preparation_failure_disables_only_the_broken_extension() {
@@ -247,7 +248,7 @@ mod tests {
             source_hash: "source-hash".to_string(),
             ..Default::default()
         });
-        let mut world = bevy::prelude::World::new();
+        let mut world = World::new();
         let entity = world
             .spawn(PreparedExtensions(vec![PreparedRuntime::fixture(
                 id,

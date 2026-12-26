@@ -1,3 +1,4 @@
+use dioxus::prelude::try_consume_context;
 use std::rc::Rc;
 
 use crate::transport::event_listener::EventListenerError;
@@ -270,7 +271,7 @@ impl HostBinding {
 
     pub fn current() -> Option<Self> {
         if dioxus::core::Runtime::try_current().is_some() {
-            return dioxus::prelude::try_consume_context::<Self>();
+            return try_consume_context::<Self>();
         }
         None
     }

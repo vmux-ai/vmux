@@ -19,7 +19,7 @@ use crate::host::external::{ConversationSource, SourcePaths};
 
 pub(super) struct QueuePlugin;
 
-impl bevy_app::prelude::Plugin for QueuePlugin {
+impl Plugin for QueuePlugin {
     fn build(&self, app: &mut App) {
         app.add_systems(
             Update,

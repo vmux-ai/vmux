@@ -24,7 +24,7 @@ use crate::AcpSessionId;
 
 pub(super) struct AttachPlugin;
 
-impl bevy_app::prelude::Plugin for AttachPlugin {
+impl Plugin for AttachPlugin {
     fn build(&self, app: &mut App) {
         app.add_systems(
             Update,

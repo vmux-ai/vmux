@@ -3,7 +3,10 @@ use appearance::BrowserTheme;
 #[cfg(feature = "host")]
 use bevy::prelude::*;
 #[cfg(feature = "host")]
-use bevy_cef::core::prelude::{CefEmbeddedHosts, CefSchemeRoute, CommandLineConfig};
+use bevy_cef::core::prelude::{
+    CefEmbeddedHost, CefEmbeddedHosts, CefSchemeRoute, CommandLineConfig,
+    WebviewCommittedNavigationEvent, try_set_cef_embedded_page_config,
+};
 #[cfg(feature = "host")]
 use bevy_cef::prelude::*;
 #[cfg(feature = "host")]
@@ -217,7 +220,7 @@ impl From<&EmbeddedSchemeRoutes<'_>> for CefEmbeddedHosts {
             input
                 .1
                 .iter()
-                .map(|m| bevy_cef::core::prelude::CefEmbeddedHost {
+                .map(|m| CefEmbeddedHost {
                     host: m.asset_host.to_string(),
                     default_document: vmux_ecs::page::PageManifestDocument::from(m).0,
                 })
@@ -227,8 +230,8 @@ impl From<&EmbeddedSchemeRoutes<'_>> for CefEmbeddedHosts {
 }
 
 #[cfg(feature = "host")]
-impl bevy::prelude::Plugin for BrowserPlugin {
-    fn build(&self, app: &mut bevy::prelude::App) {
+impl Plugin for BrowserPlugin {
+    fn build(&self, app: &mut App) {
         let startup_locale_raw = app
             .world_mut()
             .query::<&vmux_ecs::AppearanceState>()
@@ -264,7 +267,7 @@ impl bevy::prelude::Plugin for BrowserPlugin {
             .to_vec();
         app.add_plugins(BrowserSchedulePlugin)
             .add_systems(Startup, sync_embedded_page_config)
-            .add_message::<bevy_cef::core::prelude::WebviewCommittedNavigationEvent>()
+            .add_message::<WebviewCommittedNavigationEvent>()
             .add_message::<WebviewLoadCompleted>()
             .add_plugins(vmux_layout::LayoutContractPlugin)
             .add_plugins((
@@ -350,7 +353,7 @@ fn sync_embedded_page_config(
     if let Some(mut current) = config {
         *current = next.clone();
     }
-    bevy_cef::core::prelude::try_set_cef_embedded_page_config(next);
+    try_set_cef_embedded_page_config(next);
 }
 
 #[cfg(all(test, feature = "host"))]

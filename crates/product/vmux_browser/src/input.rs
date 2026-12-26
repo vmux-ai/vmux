@@ -10,6 +10,7 @@ use bevy::{
     },
     prelude::*,
 };
+use bevy_cef::core::prelude::NativeMouseButtons;
 use bevy_cef::prelude::*;
 use vmux_ecs::overlay::{OverlayShownInline, OverlayState, WindowOverlay};
 use vmux_ecs::{KeyboardOwner, PointerSet};
@@ -281,7 +282,7 @@ fn send(mut effects: PopulatedMessageReader<PointerDispatch>, browsers: NonSend<
                 leave,
             } => browsers.send_native_mouse_move(
                 &target,
-                bevy_cef::core::prelude::NativeMouseButtons {
+                NativeMouseButtons {
                     left: buttons.left,
                     right: buttons.right,
                     middle: buttons.middle,

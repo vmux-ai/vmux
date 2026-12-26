@@ -1,3 +1,4 @@
+use bevy_cef::prelude::Browsers;
 use std::collections::BTreeSet;
 
 use vmux_ecs::{OperationState, UiEvent};
@@ -57,7 +58,7 @@ impl ProjectPage {
         ))
         .add_message::<RepositoryProvisionCompleted>()
         .add_message::<RepositoryProvisionRequest>()
-        .insert_non_send(bevy_cef::prelude::Browsers::default())
+        .insert_non_send(Browsers::default())
         .add_observer(Self::deliver_frame);
         app.world_mut().spawn(vmux_ecs::AppearanceState::default());
         app.world_mut().spawn(vmux_ecs::profile::ProjectsRoot(
@@ -91,7 +92,7 @@ impl ProjectPage {
             ))
             .id();
         app.world_mut()
-            .non_send_mut::<bevy_cef::prelude::Browsers>()
+            .non_send_mut::<Browsers>()
             .set_externally_hosted(view);
         app.world_mut().spawn(vmux_api::UiEventPermissions {
             url: ProjectRoute::ROOT,

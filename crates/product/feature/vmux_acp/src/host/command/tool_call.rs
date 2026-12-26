@@ -14,7 +14,7 @@ use super::CommandSet;
 
 pub(super) struct ToolCallPlugin;
 
-impl bevy_app::prelude::Plugin for ToolCallPlugin {
+impl Plugin for ToolCallPlugin {
     fn build(&self, app: &mut App) {
         app.add_message::<ServiceRequest>()
             .add_observer(forward_commands)

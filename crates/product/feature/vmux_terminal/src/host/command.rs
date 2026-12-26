@@ -35,6 +35,7 @@ pub struct PipePaneRequest {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use bevy::prelude::Entity;
 
     #[test]
     fn terminal_mcp_definitions_are_the_dispatchable_command_set() {
@@ -50,10 +51,8 @@ mod tests {
                 vmux_api::protocol::AgentCommandTool::try_from(definition).ok()
             })
             .filter(|tool| {
-                let invocation = vmux_feature::command::CommandInvocation::new(
-                    bevy::prelude::Entity::PLACEHOLDER,
-                    &tool.name,
-                );
+                let invocation =
+                    vmux_feature::command::CommandInvocation::new(Entity::PLACEHOLDER, &tool.name);
                 TerminalCloseRequest::try_from(&invocation).is_ok()
                     || TerminalNextRequest::try_from(&invocation).is_ok()
                     || TerminalPrevRequest::try_from(&invocation).is_ok()
@@ -78,10 +77,8 @@ mod tests {
             ],
         );
         for tool in tools {
-            let invocation = vmux_feature::command::CommandInvocation::new(
-                bevy::prelude::Entity::PLACEHOLDER,
-                tool.name,
-            );
+            let invocation =
+                vmux_feature::command::CommandInvocation::new(Entity::PLACEHOLDER, tool.name);
             let dispatches = TerminalCloseRequest::try_from(&invocation).is_ok()
                 || TerminalNextRequest::try_from(&invocation).is_ok()
                 || TerminalPrevRequest::try_from(&invocation).is_ok()

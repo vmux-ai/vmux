@@ -7,6 +7,7 @@ use crate::{
     CommandBarProjector, CommandDefinition, CommandInvocation, CommandPlugin, LocalizedCommandName,
     ReadCommandRequests,
 };
+use bevy_cef::prelude::BinIpcEventRawBuffer;
 use bevy_ecs::schedule::{NodeId, Schedules, SystemSet};
 use bevy_ecs::system::RunSystemOnce;
 use vmux_api::command_bar::{CommandBarOpenEvent, CommandBarUiState, CommandBarUiStatePatch};
@@ -774,7 +775,7 @@ fn deactivation_closes_the_panel_and_modal_without_restoring_keyboard_focus() {
         CommandPlugin,
         ControllerPlugin,
     ))
-    .init_resource::<bevy_cef::prelude::BinIpcEventRawBuffer>()
+    .init_resource::<BinIpcEventRawBuffer>()
     .init_resource::<EmittedToPage>()
     .add_observer(EmittedToPage::capture);
     let stack = app.world_mut().spawn_empty().id();
@@ -835,7 +836,7 @@ fn dismiss_action_closes_command_bar_modal_in_one_pass() {
     ))
     .add_plugins(ControllerPlugin)
     .add_message::<RestoreKeyboardToStack>()
-    .init_resource::<bevy_cef::prelude::BinIpcEventRawBuffer>();
+    .init_resource::<BinIpcEventRawBuffer>();
     app.world_mut()
         .spawn(CommandBarWorkspaceSnapshot::default());
 

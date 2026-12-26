@@ -4,7 +4,9 @@ use crate::present::PaneFrame;
 use bevy::prelude::{
     App, Commands, IntoScheduleConfigs, Local, MinimalPlugins, On, Res, ResMut, Resource, Update,
 };
+use bevy::prelude::{ChildOf, Entity, Messages, Vec2};
 use bevy_cef::core::prelude::{BinIpcEpoch, BinIpcNavigationRevision};
+use bevy_cef::prelude::HostWindow;
 use vmux_page::LifecycleUpdate;
 use vmux_webview::mailbox::{
     PageLifecycleEnvelope, PageLifecycleMailbox, PageLifecycleReceiver, PageMetadataMailbox,
@@ -47,7 +49,7 @@ fn a_handoff_waits_for_the_frame_from_its_new_navigation() {
                 ..Default::default()
             },
             handoff,
-            bevy::prelude::ChildOf(stack),
+            ChildOf(stack),
         ))
         .id();
 
@@ -404,8 +406,8 @@ fn exhausted_frame_recovery_fails_the_surface_handoff() {
 #[test]
 fn lifecycle_mailbox_preserves_all_interactions_in_order() {
     let lifecycle = PageLifecycleMailbox::default();
-    let first = bevy::prelude::Entity::from_bits(1);
-    let second = bevy::prelude::Entity::from_bits(2);
+    let first = Entity::from_bits(1);
+    let second = Entity::from_bits(2);
     for webview in [first, second] {
         lifecycle.send(PageLifecycleEnvelope {
             at: std::time::Instant::now(),
@@ -680,8 +682,8 @@ fn metadata_from_a_previous_interaction_epoch_is_rejected() {
 struct HistoryLifecycleFixture {
     app: App,
     mailbox: PageLifecycleMailbox,
-    window: bevy::prelude::Entity,
-    surface: bevy::prelude::Entity,
+    window: Entity,
+    surface: Entity,
     requests: bevy::ecs::message::MessageCursor<crate::NavigationRequest>,
 }
 
@@ -699,10 +701,7 @@ impl HistoryLifecycleFixture {
         let window = app.world_mut().spawn(bevy::window::Window::default()).id();
         let stack = app
             .world_mut()
-            .spawn((
-                bevy_cef::prelude::HostWindow(window),
-                vmux_layout::window::WindowHost(window),
-            ))
+            .spawn((HostWindow(window), vmux_layout::window::WindowHost(window)))
             .id();
         let surface = app
             .world_mut()
@@ -714,7 +713,7 @@ impl HistoryLifecycleFixture {
                     width: 200.0,
                     height: 100.0,
                 },
-                bevy::prelude::ChildOf(stack),
+                ChildOf(stack),
                 HostedSurfaceGeneration(4),
                 BinIpcNavigationRevision(1),
                 BinIpcEpoch(7),
@@ -742,8 +741,8 @@ impl HistoryLifecycleFixture {
             .world_mut()
             .write_message(vmux_input::NativeWheelInput {
                 window: Some(self.window),
-                position: bevy::prelude::Vec2::new(50.0, 50.0),
-                delta: bevy::prelude::Vec2::new(-240.0, 0.0),
+                position: Vec2::new(50.0, 50.0),
+                delta: Vec2::new(-240.0, 0.0),
                 phase: vmux_input::WheelPhase::Begin,
                 at,
                 has_native_event: true,
@@ -776,7 +775,7 @@ impl HistoryLifecycleFixture {
             .read(
                 self.app
                     .world()
-                    .resource::<bevy::prelude::Messages<crate::NavigationRequest>>(),
+                    .resource::<Messages<crate::NavigationRequest>>(),
             )
             .copied()
             .collect()

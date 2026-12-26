@@ -6,6 +6,7 @@ use bevy::prelude::{
     Plugin, Query, Ref, RemovedComponents, Res, Single, Update, Vec2, With,
 };
 use bevy::window::PrimaryWindow;
+use bevy_cef::prelude::CefSystems;
 use bevy_cef::prelude::{
     CefShutdownState, PrivatePreloadScripts, WebviewMaxFrameRate, WebviewSize, WebviewSource,
 };
@@ -27,7 +28,7 @@ impl Plugin for ExtensionBridgePagePlugin {
                 spawn_bridge_pages,
             )
                 .chain()
-                .before(bevy_cef::prelude::CefSystems::CreateAndResize),
+                .before(CefSystems::CreateAndResize),
         );
     }
 }

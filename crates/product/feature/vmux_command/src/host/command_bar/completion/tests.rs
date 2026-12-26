@@ -1,4 +1,5 @@
 use super::*;
+use bevy_cef::prelude::BinIpcEventRawBuffer;
 use bevy_cef::prelude::Browsers;
 use vmux_api::UiStatePatch;
 use vmux_api::command_bar::{CommandBarUiState, PathCompleteRequest};
@@ -9,7 +10,7 @@ use vmux_test::{TestDriver, TestJobWake, TestTempDir};
 fn completion_app(roots: CommandBarProjectRoots) -> (App, Entity) {
     let mut app = App::new();
     app.add_plugins((bevy_app::TaskPoolPlugin::default(), CompletionPlugin))
-        .init_resource::<bevy_cef::prelude::BinIpcEventRawBuffer>()
+        .init_resource::<BinIpcEventRawBuffer>()
         .init_resource::<RecordedResponses>()
         .add_observer(RecordedResponses::capture);
     app.insert_non_send(Browsers::default());

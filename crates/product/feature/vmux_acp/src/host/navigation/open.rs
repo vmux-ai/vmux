@@ -26,7 +26,7 @@ use crate::host::page_opener::{
 
 pub(super) struct OpenPlugin;
 
-impl bevy_app::prelude::Plugin for OpenPlugin {
+impl Plugin for OpenPlugin {
     fn build(&self, app: &mut App) {
         app.add_observer(retry)
             .add_systems(Update, release.in_set(NavigationPhase::Release))
