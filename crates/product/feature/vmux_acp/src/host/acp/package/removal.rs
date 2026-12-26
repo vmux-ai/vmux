@@ -26,7 +26,7 @@ impl Plugin for RemovalPlugin {
 }
 
 fn remove(
-    requests: Query<
+    requests: Populated<
         (Entity, &PendingRemoval, &OperationState),
         (With<Lease>, Without<RemovalRequested>, Without<Removed>),
     >,
@@ -57,7 +57,7 @@ fn remove(
 }
 
 fn links(
-    requests: Query<
+    requests: Populated<
         (Entity, &PendingRemoval, &OperationState),
         (
             With<RemovalRequested>,
@@ -125,7 +125,7 @@ fn links(
 }
 
 fn unlink(
-    links: Query<
+    links: Populated<
         (
             Entity,
             &BinLink,
@@ -189,7 +189,7 @@ fn unlink(
 }
 
 fn unlinked(
-    links: Query<
+    links: Populated<
         (
             Entity,
             Option<&UnlinkOutcome>,
@@ -222,7 +222,7 @@ fn unlinked(
 }
 
 fn delete_directory(
-    requests: Query<
+    requests: Populated<
         (Entity, &PendingRemoval, &OperationState),
         (With<LinksPlanned>, Without<Removing>, Without<Removed>),
     >,
@@ -263,7 +263,7 @@ fn delete_directory(
 }
 
 fn removed(
-    requests: Query<
+    requests: Populated<
         (
             Entity,
             Option<&RemoveOutcome>,

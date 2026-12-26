@@ -175,7 +175,7 @@ fn admit_recovery_unlock(
 fn cancel(
     namespaces: Query<&Generation<VaultNamespace>, With<KeyNamespace>>,
     keys: Query<&Generation<VaultKey>, With<VaultKey>>,
-    ops: Query<
+    ops: Populated<
         (
             Entity,
             &OperationTarget,
@@ -256,7 +256,7 @@ fn claim_repo(
 }
 
 fn submit_recovery_decrypt(
-    ops: Query<
+    ops: Populated<
         (Entity, &AcceptedStorage, &PendingRecoveryUnlock, &VaultWake),
         (
             With<RecoveryDecrypt>,
@@ -278,7 +278,7 @@ fn submit_recovery_decrypt(
 }
 
 fn drain_recovery_decrypt(
-    mut ops: Query<
+    mut ops: Populated<
         (
             Entity,
             &KeyPort,
@@ -337,7 +337,10 @@ fn drain_recovery_decrypt(
 }
 
 fn drain_recovery_store(
-    ops: Query<(Entity, &SyncKeyPending, &VaultWake, Has<SyncCanceling>), With<RecoveryStoreKey>>,
+    ops: Populated<
+        (Entity, &SyncKeyPending, &VaultWake, Has<SyncCanceling>),
+        With<RecoveryStoreKey>,
+    >,
     outcomes: Query<&KeyOutcome>,
     mut commands: Commands,
 ) {

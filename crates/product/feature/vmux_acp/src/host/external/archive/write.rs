@@ -298,7 +298,7 @@ struct CompletedWrite {
 }
 
 fn finish(
-    mut tasks: Query<
+    mut tasks: Populated<
         CompletedWrite,
         Or<(
             With<ArchiveWriteOutcome>,

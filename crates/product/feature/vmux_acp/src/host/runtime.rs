@@ -88,7 +88,7 @@ pub(super) struct InitialAcpSessionConfig {
 }
 
 fn info(
-    mut reader: MessageReader<AcpAgentInfo>,
+    mut reader: PopulatedMessageReader<AcpAgentInfo>,
     mut sessions: Query<(&SessionId, &AgentId, &mut Profile), With<Session>>,
 ) {
     for event in reader.read() {
@@ -106,7 +106,7 @@ fn info(
 }
 
 fn workspace(
-    mut reader: MessageReader<AcpWorkspaceChanged>,
+    mut reader: PopulatedMessageReader<AcpWorkspaceChanged>,
     sessions: Query<(Entity, &SessionId), With<Session>>,
     session_views: Query<(Entity, &EntityTarget<Session>)>,
     child_of: Query<&ChildOf>,
@@ -192,7 +192,7 @@ fn workspace(
 }
 
 fn config(
-    mut reader: MessageReader<AcpSessionConfigSnapshot>,
+    mut reader: PopulatedMessageReader<AcpSessionConfigSnapshot>,
     mut sessions: Query<(Entity, &SessionId, Option<&mut AcpSessionConfigState>), With<Session>>,
     pending: Query<(Entity, &ChildOf, &PendingAcpSessionConfig)>,
     initial: Query<(Entity, &ChildOf, &InitialAcpSessionConfig)>,
@@ -269,7 +269,7 @@ fn config(
 }
 
 fn selection(
-    mut reader: MessageReader<AcpSessionConfigSelectionResult>,
+    mut reader: PopulatedMessageReader<AcpSessionConfigSelectionResult>,
     mut sessions: Query<(Entity, &SessionId, &mut AcpSessionConfigState), With<Session>>,
     pending: Query<(Entity, &ChildOf, &PendingAcpSessionConfig)>,
     mut commands: Commands,
@@ -306,7 +306,7 @@ fn selection(
 }
 
 fn session(
-    mut reader: MessageReader<AcpSessionCreated>,
+    mut reader: PopulatedMessageReader<AcpSessionCreated>,
     sessions: Query<(Entity, &SessionId), With<Session>>,
     stacks: Query<(&EntityTarget<Session>, &Children)>,
     mut page_meta: Query<
@@ -349,7 +349,7 @@ fn session(
 struct CliContextSent;
 
 fn session_title(
-    mut reader: MessageReader<AcpSessionTitleUpdated>,
+    mut reader: PopulatedMessageReader<AcpSessionTitleUpdated>,
     sessions: Query<&SessionId, (With<Session>, With<TitlePending>)>,
     mut commands: Commands,
 ) {

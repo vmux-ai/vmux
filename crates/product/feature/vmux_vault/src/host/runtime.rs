@@ -214,7 +214,7 @@ struct PendingVaultScan {
 }
 
 fn launch_scan(
-    requests: Query<
+    requests: Populated<
         (
             Entity,
             &PendingVaultScan,
@@ -248,7 +248,7 @@ fn launch_scan(
 }
 
 fn drain_scan(
-    mut scans: Query<(
+    mut scans: Populated<(
         Entity,
         &vmux_ecs::OperationTarget,
         &vmux_ecs::OperationTargetRevision,

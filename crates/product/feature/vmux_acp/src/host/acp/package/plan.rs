@@ -28,7 +28,7 @@ impl Plugin for PlanPlugin {
 }
 
 fn select(
-    requests: Query<
+    requests: Populated<
         (Entity, &PendingInstall, &OperationState),
         (
             Without<Plan>,
@@ -61,7 +61,10 @@ fn select(
 }
 
 fn binary(
-    requests: Query<(Entity, &PendingInstall), (With<Binary>, Without<Plan>, Without<Prepared>)>,
+    requests: Populated<
+        (Entity, &PendingInstall),
+        (With<Binary>, Without<Plan>, Without<Prepared>),
+    >,
     mut commands: Commands,
 ) {
     for (entity, request) in &requests {
@@ -150,7 +153,7 @@ fn binary(
 }
 
 fn node(
-    requests: Query<(Entity, &PendingInstall), (With<Node>, Without<Plan>, Without<Prepared>)>,
+    requests: Populated<(Entity, &PendingInstall), (With<Node>, Without<Plan>, Without<Prepared>)>,
     mut commands: Commands,
 ) {
     for (entity, request) in &requests {
@@ -273,7 +276,7 @@ impl ResolvedAgent {
 }
 
 fn uv(
-    requests: Query<(Entity, &PendingInstall), (With<Uv>, Without<Plan>, Without<Prepared>)>,
+    requests: Populated<(Entity, &PendingInstall), (With<Uv>, Without<Plan>, Without<Prepared>)>,
     mut commands: Commands,
 ) {
     for (entity, request) in &requests {

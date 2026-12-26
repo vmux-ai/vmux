@@ -2,10 +2,9 @@ use std::time::SystemTime;
 
 use bevy_app::prelude::{App, Plugin, PostUpdate, Update};
 use bevy_ecs::prelude::{
-    Commands, Component, Entity, In, IntoScheduleConfigs, IntoSystem, MessageReader, MessageWriter,
-    Query, Single,
+    Commands, Component, Entity, In, IntoScheduleConfigs, IntoSystem, MessageWriter, Populated,
+    PopulatedMessageReader, Query, Single,
 };
-use bevy_ecs::schedule::common_conditions::{any_with_component, on_message};
 use serde::Deserialize;
 use vmux_api::annotation::{AnnotationAnchor, AnnotationItem, AnnotationStatus, VisualRegion};
 use vmux_api::protocol::{
@@ -36,30 +35,18 @@ impl Plugin for AnnotationToolPlugin {
         .add_systems(
             Update,
             (
-                dispatch_list
-                    .pipe(apply_queries)
-                    .run_if(any_with_component::<AnnotationListTool>),
-                dispatch_add
-                    .pipe(apply_queries)
-                    .run_if(any_with_component::<AnnotationAddTool>),
-                dispatch_resolve
-                    .pipe(apply_queries)
-                    .run_if(any_with_component::<AnnotationResolveTool>),
+                dispatch_list.pipe(apply_queries),
+                dispatch_add.pipe(apply_queries),
+                dispatch_resolve.pipe(apply_queries),
             )
                 .in_set(ToolCallSet::Dispatch),
         )
         .add_systems(
             PostUpdate,
             (
-                answer_list
-                    .pipe(send_query_results)
-                    .run_if(on_message::<ToolQueryMessage<AgentAnnotationList>>),
-                answer_add
-                    .pipe(send_query_results)
-                    .run_if(on_message::<ToolQueryMessage<AgentAnnotationAdd>>),
-                answer_resolve
-                    .pipe(send_query_results)
-                    .run_if(on_message::<ToolQueryMessage<AgentAnnotationResolve>>),
+                answer_list.pipe(send_query_results),
+                answer_add.pipe(send_query_results),
+                answer_resolve.pipe(send_query_results),
             ),
         );
     }
@@ -112,7 +99,7 @@ struct AgentAnnotationResolve {
 }
 
 fn dispatch_list(
-    calls: Query<Entity, AddedTool<AnnotationListTool>>,
+    calls: Populated<Entity, AddedTool<AnnotationListTool>>,
 ) -> Vec<(Entity, Result<AgentRequest, String>)> {
     let mut outcomes = Vec::new();
     for entity in &calls {
@@ -125,7 +112,7 @@ fn dispatch_list(
 }
 
 fn dispatch_add(
-    calls: Query<(Entity, &AnnotationAddTool), AddedTool<AnnotationAddTool>>,
+    calls: Populated<(Entity, &AnnotationAddTool), AddedTool<AnnotationAddTool>>,
 ) -> Vec<(Entity, Result<AgentRequest, String>)> {
     let mut outcomes = Vec::new();
     for (entity, args) in &calls {
@@ -145,7 +132,7 @@ fn dispatch_add(
 }
 
 fn dispatch_resolve(
-    calls: Query<(Entity, &AnnotationResolveTool), AddedTool<AnnotationResolveTool>>,
+    calls: Populated<(Entity, &AnnotationResolveTool), AddedTool<AnnotationResolveTool>>,
 ) -> Vec<(Entity, Result<AgentRequest, String>)> {
     let mut outcomes = Vec::new();
     for (entity, args) in &calls {
@@ -167,7 +154,7 @@ fn apply_queries(
 }
 
 fn answer_list(
-    mut queries: MessageReader<ToolQueryMessage<AgentAnnotationList>>,
+    mut queries: PopulatedMessageReader<ToolQueryMessage<AgentAnnotationList>>,
     records: Query<&AnnotationRecord>,
     state: Option<Single<&AnnotationState>>,
 ) -> Vec<(AgentRequestId, Result<String, String>)> {
@@ -195,7 +182,7 @@ fn answer_list(
 }
 
 fn answer_add(
-    mut queries: MessageReader<ToolQueryMessage<AgentAnnotationAdd>>,
+    mut queries: PopulatedMessageReader<ToolQueryMessage<AgentAnnotationAdd>>,
     mut state: Option<Single<&mut AnnotationState>>,
     mut commands: Commands,
     mut capture_writer: MessageWriter<super::capture::AnnotationCaptureRequest>,
@@ -239,7 +226,7 @@ fn answer_add(
 }
 
 fn answer_resolve(
-    mut queries: MessageReader<ToolQueryMessage<AgentAnnotationResolve>>,
+    mut queries: PopulatedMessageReader<ToolQueryMessage<AgentAnnotationResolve>>,
     mut records: Query<&mut AnnotationRecord>,
     mut state: Option<Single<&mut AnnotationState>>,
 ) -> Vec<(AgentRequestId, Result<String, String>)> {

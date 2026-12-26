@@ -95,7 +95,7 @@ fn discard<T: Send + Sync + 'static>(
 }
 
 fn claim(
-    requests: Query<
+    requests: Populated<
         (
             Entity,
             &Broker<AgentNewChat>,
@@ -198,7 +198,7 @@ fn submit<T>(
 }
 
 fn collect_claims(
-    mut native: Query<
+    mut native: Populated<
         (
             Entity,
             &mut Output<bool>,
@@ -261,7 +261,7 @@ fn collect_claims(
 }
 
 fn collect_broker(
-    mut native: Query<
+    mut native: Populated<
         (
             Entity,
             &mut Output<Result<AgentCommandResult, String>>,
@@ -331,7 +331,7 @@ fn collect_broker(
 }
 
 fn release(
-    operations: Query<
+    operations: Populated<
         (
             Entity,
             &Response,
@@ -374,7 +374,7 @@ fn release(
 }
 
 fn collect_release(
-    mut native: Query<
+    mut native: Populated<
         (
             Entity,
             &mut Output<()>,

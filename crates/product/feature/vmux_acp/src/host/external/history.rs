@@ -65,7 +65,7 @@ enum HistoryPhase {
 }
 
 fn reset_source(
-    sessions: Query<
+    sessions: Populated<
         (
             Entity,
             &ProviderKind,

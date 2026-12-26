@@ -68,7 +68,7 @@ impl MonitorContext<'_, '_> {
 }
 
 fn track_activity(
-    mut viewport_updates: MessageReader<TerminalViewportUpdate>,
+    mut viewport_updates: PopulatedMessageReader<TerminalViewportUpdate>,
     process_index: Single<&TerminalProcessIndex>,
     settings: Query<&TerminalSettings>,
     context: MonitorContext,
@@ -122,7 +122,7 @@ fn track_activity(
 }
 
 fn track_bell(
-    mut bells: MessageReader<BellReceived>,
+    mut bells: PopulatedMessageReader<BellReceived>,
     process_index: Single<&TerminalProcessIndex>,
     active_tab: ActiveTabParam,
     tabs: TabHierarchy,

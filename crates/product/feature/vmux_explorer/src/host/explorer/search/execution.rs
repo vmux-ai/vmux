@@ -46,14 +46,14 @@ fn goto(
     });
 }
 
-fn queue(mut reader: MessageReader<GlobalSearchRequest>, mut commands: Commands) {
+fn queue(mut reader: PopulatedMessageReader<GlobalSearchRequest>, mut commands: Commands) {
     for request in reader.read() {
         commands.spawn(PendingGlobalSearch::from(request.clone()));
     }
 }
 
 fn apply(
-    mut pending: Query<(Entity, &mut PendingGlobalSearch)>,
+    mut pending: Populated<(Entity, &mut PendingGlobalSearch)>,
     views: Query<(Entity, &ExplorerDocument, Option<&ChildOf>)>,
     mut queries: Query<&mut ExplorerSearchQuery>,
     visibility: Query<&StackExplorerVisibility>,
@@ -187,17 +187,14 @@ fn adopt_completed(
 }
 
 fn emit(
-    query: Query<
+    query: Populated<
         (Entity, &ExplorerSearchQuery, Option<&ExplorerSearchResults>),
         GlobalSearchDirtyReady,
     >,
-    browsers: Option<NonSend<Browsers>>,
+    If(browsers): If<NonSend<Browsers>>,
     documents: Query<(), With<ExplorerDocument>>,
     mut commands: Commands,
 ) {
-    let Some(browsers) = browsers.as_deref() else {
-        return;
-    };
     for (entity, form, results) in &query {
         if !documents.contains(entity) || !browsers.can_emit_to(&entity) {
             continue;

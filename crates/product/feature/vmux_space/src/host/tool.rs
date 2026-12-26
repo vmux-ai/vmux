@@ -61,7 +61,7 @@ impl Plugin for SpaceToolPlugin {
 }
 
 fn answer_queries(
-    mut queries: MessageReader<ToolQueryRequest>,
+    mut queries: PopulatedMessageReader<ToolQueryRequest>,
     spaces: Query<(Entity, &SpaceId, &Name, Has<Active>, Option<&Order>), With<Space>>,
     profiles: Query<vmux_ecs::profile::ActiveProfileQuery>,
     focused_window: FocusedWindow,
@@ -206,7 +206,7 @@ struct CreateWorktreeTool {
 
 fn list_spaces(
     mut commands: Commands,
-    calls: Query<(Entity, &ListSpacesTool), AddedTool<ListSpacesTool>>,
+    calls: Populated<(Entity, &ListSpacesTool), AddedTool<ListSpacesTool>>,
 ) {
     for (request, args) in &calls {
         let target = args
@@ -225,7 +225,7 @@ fn list_spaces(
 
 fn create(
     mut commands: Commands,
-    requests: Query<(Entity, &CreateSpaceTool), AddedTool<CreateSpaceTool>>,
+    requests: Populated<(Entity, &CreateSpaceTool), AddedTool<CreateSpaceTool>>,
 ) {
     for (entity, args) in &requests {
         commands
@@ -240,7 +240,7 @@ fn create(
 
 fn rename(
     mut commands: Commands,
-    requests: Query<(Entity, &RenameSpaceTool), AddedTool<RenameSpaceTool>>,
+    requests: Populated<(Entity, &RenameSpaceTool), AddedTool<RenameSpaceTool>>,
 ) {
     for (entity, args) in &requests {
         let space_id = args
@@ -274,7 +274,7 @@ fn rename(
 
 fn delete(
     mut commands: Commands,
-    requests: Query<(Entity, &DeleteSpaceTool), AddedTool<DeleteSpaceTool>>,
+    requests: Populated<(Entity, &DeleteSpaceTool), AddedTool<DeleteSpaceTool>>,
 ) {
     for (entity, args) in &requests {
         let space_id = args
@@ -302,7 +302,7 @@ fn delete(
 
 fn select_project(
     mut commands: Commands,
-    requests: Query<
+    requests: Populated<
         (Entity, &Name, Option<&ProcessAnchor>, &SelectProjectTool),
         Added<SelectProjectTool>,
     >,
@@ -333,7 +333,7 @@ fn select_project(
 
 fn create_worktree(
     mut commands: Commands,
-    requests: Query<
+    requests: Populated<
         (Entity, &Name, Option<&ProcessAnchor>, &CreateWorktreeTool),
         Added<CreateWorktreeTool>,
     >,

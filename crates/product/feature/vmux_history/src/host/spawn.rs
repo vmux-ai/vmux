@@ -20,8 +20,8 @@ impl Plugin for HistorySpawnPlugin {
         app.add_systems(
             Update,
             (
-                committed.run_if(on_message::<WebviewCommittedNavigationEvent>),
-                requested.run_if(on_message::<vmux_ecs::event::RecordVisitRequest>),
+                committed,
+                requested,
                 ready,
                 record.run_if(any_with_component::<Recording>),
             )
@@ -31,10 +31,7 @@ impl Plugin for HistorySpawnPlugin {
         #[cfg(not(feature = "host"))]
         app.add_systems(
             Update,
-            (
-                requested.run_if(on_message::<vmux_ecs::event::RecordVisitRequest>),
-                record.run_if(any_with_component::<Recording>),
-            )
+            (requested, record.run_if(any_with_component::<Recording>))
                 .chain()
                 .in_set(HistoryWriteSet),
         );
@@ -49,7 +46,7 @@ struct Recording;
 
 #[cfg(feature = "host")]
 fn committed(
-    mut events: MessageReader<WebviewCommittedNavigationEvent>,
+    mut events: PopulatedMessageReader<WebviewCommittedNavigationEvent>,
     orders: Query<&Order, With<Recording>>,
     browsers: Query<&PageMetadata, Without<Url>>,
     mut commands: Commands,
@@ -107,7 +104,7 @@ fn committed(
 }
 
 fn requested(
-    mut events: MessageReader<vmux_ecs::event::RecordVisitRequest>,
+    mut events: PopulatedMessageReader<vmux_ecs::event::RecordVisitRequest>,
     orders: Query<&Order, With<Recording>>,
     mut commands: Commands,
 ) {

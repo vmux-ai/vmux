@@ -84,7 +84,7 @@ struct SessionConfigSelectRequest {
 }
 
 fn answer_remote_model_commands(
-    mut reader: MessageReader<AgentRequestReady>,
+    mut reader: PopulatedMessageReader<AgentRequestReady>,
     sessions: Query<(Entity, &SessionId, &AcpSessionConfigState), With<Session>>,
     pending: Query<(&ChildOf, &PendingAcpSessionConfig)>,
     mut selects: MessageWriter<SessionConfigSelectRequest>,
@@ -180,7 +180,7 @@ fn answer_remote_model_commands(
 }
 
 fn apply_session_selection(
-    mut reader: MessageReader<SessionConfigSelectRequest>,
+    mut reader: PopulatedMessageReader<SessionConfigSelectRequest>,
     mut sessions: Query<(Entity, &SessionId, &AgentId, &mut AcpSessionConfigState), With<Session>>,
     pending: Query<(Entity, &ChildOf, &PendingAcpSessionConfig)>,
     mut counter: Single<&mut AcpSessionConfigRequestCounter>,
@@ -279,7 +279,7 @@ struct AcpSetSessionConfigRequest {
 }
 
 fn remember_model_lists(
-    sessions: Query<
+    sessions: Populated<
         (Entity, &AgentId, &AcpSessionConfigState),
         (With<Session>, Changed<AcpSessionConfigState>),
     >,
@@ -320,7 +320,7 @@ fn remember_model_lists(
 }
 
 fn remember_mode_lists(
-    sessions: Query<
+    sessions: Populated<
         (Entity, &AgentId, &AcpSessionConfigState),
         (With<Session>, Changed<AcpSessionConfigState>),
     >,
@@ -486,7 +486,7 @@ fn apply_last_used_model(
 }
 
 fn send_session_requests(
-    mut requests: MessageReader<AcpSetSessionConfigRequest>,
+    mut requests: PopulatedMessageReader<AcpSetSessionConfigRequest>,
     mut service_requests: MessageWriter<ServiceRequest>,
 ) {
     for request in requests.read() {

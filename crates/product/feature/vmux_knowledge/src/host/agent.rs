@@ -67,22 +67,12 @@ impl Plugin for KnowledgeAgentPlugin {
         .add_systems(
             Update,
             (
-                list.pipe(send_responses)
-                    .run_if(on_message::<AgentRequestMessage<AgentListKnowledge>>),
-                outline
-                    .pipe(send_responses)
-                    .run_if(on_message::<AgentRequestMessage<AgentOutlineKnowledge>>),
-                search
-                    .pipe(send_responses)
-                    .run_if(on_message::<AgentRequestMessage<AgentSearchKnowledge>>),
-                read.pipe(send_responses)
-                    .run_if(on_message::<AgentRequestMessage<AgentReadKnowledge>>),
-                write
-                    .pipe(send_responses)
-                    .run_if(on_message::<AgentRequestMessage<AgentWriteKnowledge>>),
-                patch
-                    .pipe(send_responses)
-                    .run_if(on_message::<AgentRequestMessage<AgentPatchKnowledge>>),
+                list.pipe(send_responses),
+                outline.pipe(send_responses),
+                search.pipe(send_responses),
+                read.pipe(send_responses),
+                write.pipe(send_responses),
+                patch.pipe(send_responses),
             )
                 .after(AgentRequestRouteSet),
         );
@@ -90,7 +80,7 @@ impl Plugin for KnowledgeAgentPlugin {
 }
 
 fn list(
-    mut requests: MessageReader<AgentRequestMessage<AgentListKnowledge>>,
+    mut requests: PopulatedMessageReader<AgentRequestMessage<AgentListKnowledge>>,
     graph: KnowledgeGraph,
 ) -> Vec<AgentCommandResponse> {
     let index = graph.index();
@@ -171,7 +161,7 @@ fn list(
 }
 
 fn outline(
-    mut requests: MessageReader<AgentRequestMessage<AgentOutlineKnowledge>>,
+    mut requests: PopulatedMessageReader<AgentRequestMessage<AgentOutlineKnowledge>>,
     graph: KnowledgeGraph,
 ) -> Vec<AgentCommandResponse> {
     let index = graph.index();
@@ -233,7 +223,7 @@ fn outline(
 }
 
 fn search(
-    mut requests: MessageReader<AgentRequestMessage<AgentSearchKnowledge>>,
+    mut requests: PopulatedMessageReader<AgentRequestMessage<AgentSearchKnowledge>>,
     graph: KnowledgeGraph,
 ) -> Vec<AgentCommandResponse> {
     let index = graph.index();
@@ -282,7 +272,7 @@ fn search(
 }
 
 fn read(
-    mut requests: MessageReader<AgentRequestMessage<AgentReadKnowledge>>,
+    mut requests: PopulatedMessageReader<AgentRequestMessage<AgentReadKnowledge>>,
     graph: KnowledgeGraph,
 ) -> Vec<AgentCommandResponse> {
     let index = graph.index();
@@ -369,7 +359,7 @@ fn read(
 }
 
 fn write(
-    mut requests: MessageReader<AgentRequestMessage<AgentWriteKnowledge>>,
+    mut requests: PopulatedMessageReader<AgentRequestMessage<AgentWriteKnowledge>>,
     agents: Query<(&ProcessId, &ChildOf)>,
     child_of: Query<&ChildOf>,
     active_pane: vmux_ecs::layout::stack::FocusedStack,
@@ -409,7 +399,7 @@ fn write(
 }
 
 fn patch(
-    mut requests: MessageReader<AgentRequestMessage<AgentPatchKnowledge>>,
+    mut requests: PopulatedMessageReader<AgentRequestMessage<AgentPatchKnowledge>>,
     agents: Query<(&ProcessId, &ChildOf)>,
     child_of: Query<&ChildOf>,
     active_pane: vmux_ecs::layout::stack::FocusedStack,

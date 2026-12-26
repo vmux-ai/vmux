@@ -57,7 +57,7 @@ pub(super) struct PendingUnpack {
 pub(super) struct UnpackOutcome(pub(super) Result<InstallOutput, String>);
 
 fn submit_download(
-    pending: Query<
+    pending: Populated<
         (Entity, &PendingDownload, &OperationState),
         (
             With<Operation>,
@@ -98,7 +98,7 @@ fn submit_download(
 }
 
 fn submit_unpack(
-    pending: Query<
+    pending: Populated<
         (Entity, &PendingUnpack, &OperationState),
         (With<Operation>, Without<BlockingTaskRunning<UnpackOutcome>>),
     >,

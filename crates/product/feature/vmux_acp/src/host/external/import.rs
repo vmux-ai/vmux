@@ -185,7 +185,7 @@ pub(super) struct ProviderResumeStatus {
 }
 
 fn resume_sources(
-    views: Query<
+    views: Populated<
         (
             Entity,
             &vmux_ecs::PageMetadata,
@@ -277,7 +277,7 @@ fn resume_sources(
 }
 
 fn publish_provider_status(
-    pages: Query<
+    pages: Populated<
         (
             Entity,
             &ProviderResumeStatus,

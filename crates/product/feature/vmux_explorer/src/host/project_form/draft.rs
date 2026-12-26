@@ -173,7 +173,7 @@ fn set_sessions_view(trigger: On<UiEvent<ProjectSessionsViewRequest>>, mut draft
 }
 
 fn reset_on_navigate(
-    mut pages: Query<
+    mut pages: Populated<
         (Entity, &vmux_ecs::PageMetadata, &mut ProjectFormSession),
         Changed<vmux_ecs::PageMetadata>,
     >,

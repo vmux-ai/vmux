@@ -41,7 +41,7 @@ struct PendingPresentationPlacement {
 }
 
 fn present(
-    mut requests: MessageReader<PendingProcessPresentation>,
+    mut requests: PopulatedMessageReader<PendingProcessPresentation>,
     stacks: Query<(Entity, &EntityTarget<Session>)>,
     parents: Query<&ChildOf>,
     mut commands: Commands,

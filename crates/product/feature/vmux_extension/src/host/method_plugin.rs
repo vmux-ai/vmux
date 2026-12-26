@@ -31,18 +31,16 @@ impl<T: ExtensionMethod> Plugin for ExtensionMethodPlugin<T> {
             .any(|entry| *entry == registration);
         if !already_registered {
             app.world_mut().spawn(registration);
-            app.add_systems(
-                Update,
-                decode::<T>
-                    .in_set(ExtensionApiSet::Decode)
-                    .run_if(any_with_component::<ExtensionCall>),
-            );
+            app.add_systems(Update, decode::<T>.in_set(ExtensionApiSet::Decode));
         }
     }
 }
 
 fn decode<T: ExtensionMethod>(
-    requests: Query<(Entity, &ExtensionCall), (Added<ExtensionCall>, Without<ExtensionResponse>)>,
+    requests: Populated<
+        (Entity, &ExtensionCall),
+        (Added<ExtensionCall>, Without<ExtensionResponse>),
+    >,
     mut commands: Commands,
 ) {
     for (entity, pending) in &requests {

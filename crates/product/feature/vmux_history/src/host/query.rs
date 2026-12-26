@@ -218,7 +218,7 @@ fn broadcast_changed(
 }
 
 fn populate_pages(
-    mut pages: Query<
+    mut pages: Populated<
         (
             &HistoryPageState,
             &mut InfiniteQuerySubscription<HistoryFeed, Option<String>>,
@@ -305,7 +305,7 @@ fn populate_pages(
 }
 
 fn emit_pages(
-    mut pages: Query<
+    mut pages: Populated<
         (
             Entity,
             &mut HistoryPageState,

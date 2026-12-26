@@ -19,7 +19,7 @@ impl Plugin for ResolvePlugin {
 }
 
 fn binary(
-    probes: Query<
+    probes: Populated<
         (Entity, &Checked, &Selected, &Receipt, &OperationState),
         (
             With<Probe>,
@@ -91,7 +91,7 @@ fn binary(
 }
 
 fn node(
-    probes: Query<
+    probes: Populated<
         (Entity, &Checked, &Selected, &Receipt, &OperationState),
         (
             With<Probe>,
@@ -149,7 +149,7 @@ fn node(
 }
 
 fn uv(
-    probes: Query<
+    probes: Populated<
         (Entity, &Checked, &Selected, &Receipt, &OperationState),
         (
             With<Probe>,

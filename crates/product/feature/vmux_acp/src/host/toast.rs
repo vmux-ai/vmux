@@ -36,7 +36,7 @@ pub(super) struct ErrorSurfaced;
 fn surface_errors(
     mut commands: Commands,
     mut writer: MessageWriter<AgentToast>,
-    sessions: Query<
+    sessions: Populated<
         (
             Entity,
             &RunState,

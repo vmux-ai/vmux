@@ -38,7 +38,7 @@ impl Plugin for BrowsePlugin {
 }
 
 fn submit_file(
-    media: Query<
+    media: Populated<
         (
             Entity,
             &Media,
@@ -76,7 +76,7 @@ fn submit_file(
 }
 
 fn collect_file(
-    mut tasks: Query<
+    mut tasks: Populated<
         (
             Entity,
             &mut Output<FileFacts>,
@@ -136,7 +136,7 @@ fn collect_file(
 }
 
 fn submit_directory(
-    media: Query<
+    media: Populated<
         (Entity, &Media, &EntityTarget<AcpService>, &Uuid, &Loan),
         (Without<Waiting>, Without<Response>),
     >,
@@ -173,7 +173,7 @@ fn submit_directory(
 }
 
 fn collect_directory(
-    mut tasks: Query<
+    mut tasks: Populated<
         (
             Entity,
             &mut Output<Result<Directory, String>>,
@@ -213,7 +213,7 @@ fn collect_directory(
 }
 
 fn submit_batch(
-    media: Query<
+    media: Populated<
         (
             Entity,
             &Media,
@@ -250,7 +250,7 @@ fn submit_batch(
 }
 
 fn collect_batch(
-    mut tasks: Query<
+    mut tasks: Populated<
         (
             Entity,
             &mut Output<Result<DirectoryBatch, String>>,

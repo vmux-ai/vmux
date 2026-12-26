@@ -131,7 +131,7 @@ struct PendingSaveHandoff {
 struct SaveHandoffOutcome(Result<(), String>);
 
 fn submit_load(
-    pending: Query<
+    pending: Populated<
         (Entity, &PendingLoadHandoff, &OperationState),
         (
             With<Operation>,
@@ -165,7 +165,7 @@ fn submit_load(
 }
 
 fn submit_save(
-    pending: Query<
+    pending: Populated<
         (Entity, &PendingSaveHandoff, &OperationState),
         (
             With<Operation>,
@@ -243,7 +243,7 @@ fn spawn(existing: Query<(), With<HandoffRoot>>, mut commands: Commands) {
 
 fn request_load(
     root: Single<&HandoffRoot>,
-    sessions: Query<
+    sessions: Populated<
         (Entity, &vmux_ecs::session::AgentId, &AcpSessionId),
         (Added<AcpSessionId>, Without<ImportedConversation>),
     >,
@@ -264,7 +264,7 @@ fn request_load(
 }
 
 fn apply_load(
-    completed: Query<
+    completed: Populated<
         (
             Entity,
             &LoadHandoff,
@@ -371,7 +371,7 @@ fn request_save(
 }
 
 fn apply_save(
-    completed: Query<
+    completed: Populated<
         (
             Entity,
             Option<&SaveHandoffOutcome>,

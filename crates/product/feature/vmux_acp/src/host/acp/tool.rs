@@ -197,7 +197,7 @@ fn cancel<R: Clone + Send + Sync + 'static>(
 }
 
 fn cancel_configuration(
-    configurations: Query<(Entity, &ConfigurationFor, &OperationState)>,
+    configurations: Populated<(Entity, &ConfigurationFor, &OperationState)>,
     owners: Query<(&Configuration, &OperationState, Has<ToolOperationFinished>), With<Selection>>,
     mut commands: Commands,
 ) {

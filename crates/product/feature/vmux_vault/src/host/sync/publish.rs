@@ -47,7 +47,7 @@ impl Plugin for PublishPlugin {
 }
 
 fn submit_git_add(
-    ops: Query<
+    ops: Populated<
         VaultStorageWake,
         (
             With<SyncGitAdd>,
@@ -73,7 +73,10 @@ fn submit_git_add(
 }
 
 fn drain_git_add(
-    mut ops: Query<(Entity, &VaultWake, Has<SyncCanceling>, &mut GitProcessTask), With<SyncGitAdd>>,
+    mut ops: Populated<
+        (Entity, &VaultWake, Has<SyncCanceling>, &mut GitProcessTask),
+        With<SyncGitAdd>,
+    >,
     mut commands: Commands,
     job_wake: Option<Res<JobWake>>,
 ) {
@@ -104,7 +107,7 @@ fn drain_git_add(
 }
 
 fn submit_git_status(
-    ops: Query<
+    ops: Populated<
         VaultStorageWake,
         (
             With<SyncGitStatus>,
@@ -130,7 +133,7 @@ fn submit_git_status(
 }
 
 fn drain_git_status(
-    mut ops: Query<SyncGitTask, With<SyncGitStatus>>,
+    mut ops: Populated<SyncGitTask, With<SyncGitStatus>>,
     mut commands: Commands,
     job_wake: Option<Res<JobWake>>,
 ) {
@@ -165,7 +168,7 @@ fn drain_git_status(
 }
 
 fn submit_git_commit(
-    ops: Query<
+    ops: Populated<
         VaultStorageWake,
         (
             With<SyncGitCommit>,
@@ -197,7 +200,7 @@ fn submit_git_commit(
 }
 
 fn drain_git_commit(
-    mut ops: Query<SyncGitTask, With<SyncGitCommit>>,
+    mut ops: Populated<SyncGitTask, With<SyncGitCommit>>,
     mut commands: Commands,
     job_wake: Option<Res<JobWake>>,
 ) {
@@ -229,7 +232,7 @@ fn drain_git_commit(
 }
 
 fn submit_push(
-    ops: Query<
+    ops: Populated<
         (Entity, &AcceptedStorage, &SyncBranch, &VaultWake),
         (
             With<SyncPush>,
@@ -346,7 +349,7 @@ fn drain_push(
 }
 
 fn submit_local_state(
-    ops: Query<
+    ops: Populated<
         VaultStorageWake,
         (
             With<SyncWriteLocalState>,
@@ -369,7 +372,7 @@ fn submit_local_state(
 }
 
 fn drain_local_state(
-    mut ops: Query<
+    mut ops: Populated<
         (
             Entity,
             Option<&SyncOutcome>,
@@ -420,7 +423,7 @@ fn drain_local_state(
 }
 
 fn finish_canceled(
-    ops: Query<
+    ops: Populated<
         (Entity, &VaultWake),
         (
             With<SyncCanceling>,

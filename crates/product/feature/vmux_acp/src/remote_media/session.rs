@@ -38,7 +38,7 @@ impl Plugin for SessionPlugin {
 }
 
 fn submit_simple(
-    requests: Query<
+    requests: Populated<
         (
             Entity,
             &EntityTarget<AcpService>,
@@ -130,7 +130,7 @@ fn submit_simple(
 }
 
 fn collect_sessions(
-    mut tasks: Query<
+    mut tasks: Populated<
         (
             Entity,
             &mut Output<Vec<vmux_api::session::RemoteSession>>,
@@ -161,7 +161,7 @@ fn collect_sessions(
 }
 
 fn collect_lookup(
-    mut tasks: Query<
+    mut tasks: Populated<
         (
             Entity,
             &mut Output<Option<vmux_api::session::RemoteSession>>,
@@ -203,7 +203,7 @@ fn collect_lookup(
 }
 
 fn collect_input(
-    mut tasks: Query<
+    mut tasks: Populated<
         (
             Entity,
             &mut Output<bool>,
@@ -234,7 +234,7 @@ fn collect_input(
 }
 
 fn submit_home(
-    requests: Query<
+    requests: Populated<
         (
             Entity,
             &EntityTarget<AcpService>,
@@ -272,7 +272,7 @@ fn submit_home(
 }
 
 fn collect_home(
-    mut tasks: Query<
+    mut tasks: Populated<
         (
             Entity,
             &mut Output<Result<Home, String>>,

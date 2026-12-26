@@ -74,7 +74,7 @@ struct ProcessStackSpawnRequest {
 }
 
 fn open_tab(
-    mut requests: MessageReader<AgentRequestMessage<AgentNewTerminalTab>>,
+    mut requests: PopulatedMessageReader<AgentRequestMessage<AgentNewTerminalTab>>,
     focus: FocusedStack,
     panes: Query<Entity, (With<Pane>, Without<PaneSplit>)>,
     active_space: vmux_ecs::layout::space::FocusedSpace,
@@ -129,7 +129,7 @@ fn open_tab(
 }
 
 fn run_shell(
-    mut requests: MessageReader<AgentRequestMessage<AgentRunShell>>,
+    mut requests: PopulatedMessageReader<AgentRequestMessage<AgentRunShell>>,
     mut run: MessageWriter<super::RunShellRequest>,
     mut responses: MessageWriter<AgentCommandResponse>,
 ) {
@@ -144,7 +144,7 @@ fn run_shell(
 }
 
 fn send_to(
-    mut requests: MessageReader<AgentRequestMessage<AgentTerminalSend>>,
+    mut requests: PopulatedMessageReader<AgentRequestMessage<AgentTerminalSend>>,
     focus: FocusedStack,
     targets: LayoutTargets,
     process_index: Query<&TerminalProcessIndex>,
@@ -247,7 +247,7 @@ fn send_to(
 }
 
 fn respond_process_stack_spawn(
-    mut requests: MessageReader<ProcessStackSpawnRequest>,
+    mut requests: PopulatedMessageReader<ProcessStackSpawnRequest>,
     settings: Query<&TerminalSettings>,
     mut commands: Commands,
 ) {

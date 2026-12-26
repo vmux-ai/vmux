@@ -128,10 +128,11 @@ fn spawn(existing: Query<Entity, With<Catalog>>, mut commands: Commands) {
     ));
 }
 
-fn request(mut requests: MessageReader<RefreshRequest>, mut catalogs: Query<&mut Catalog>) {
-    if requests.read().next().is_none() {
-        return;
-    }
+fn request(
+    mut requests: PopulatedMessageReader<RefreshRequest>,
+    mut catalogs: Query<&mut Catalog>,
+) {
+    requests.clear();
     for mut catalog in &mut catalogs {
         if !catalog.loading {
             catalog.requested = true;
@@ -241,7 +242,7 @@ fn start(
 }
 
 fn downloaded(
-    requests: Query<
+    requests: Populated<
         (
             Entity,
             &Source,
@@ -295,7 +296,7 @@ fn downloaded(
 }
 
 fn cached(
-    mut loaded: MessageReader<DocumentLoaded<CachedRegistryDocument>>,
+    mut loaded: PopulatedMessageReader<DocumentLoaded<CachedRegistryDocument>>,
     cache_docs: Query<&CachedRegistryDocument>,
     requests: Query<(Entity, &Source, &OperationState), With<Reading>>,
     mut commands: Commands,
@@ -319,7 +320,7 @@ fn cached(
 }
 
 fn written(
-    mut saved: MessageReader<DocumentSaved<CachedRegistryDocument>>,
+    mut saved: PopulatedMessageReader<DocumentSaved<CachedRegistryDocument>>,
     requests: Query<(Entity, &Source, &OperationState), With<Writing>>,
     mut commands: Commands,
 ) {
@@ -337,7 +338,7 @@ fn written(
 }
 
 fn publish(
-    mut catalogs: Query<
+    mut catalogs: Populated<
         (Entity, &mut Catalog, &Received, &OperationState),
         (Without<Reading>, Without<Writing>),
     >,

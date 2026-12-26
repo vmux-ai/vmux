@@ -152,7 +152,7 @@ fn spawn(
 }
 
 fn arm_bridge_wake(
-    servers: Query<(Entity, &ExtensionBridgeServer), Without<BridgeWakeArmed>>,
+    servers: Populated<(Entity, &ExtensionBridgeServer), Without<BridgeWakeArmed>>,
     wake: Res<JobWake>,
     mut commands: Commands,
 ) {

@@ -269,7 +269,7 @@ fn start_workspace_checks(
 }
 
 fn poll_workspace_checks(
-    mut tasks: Query<(Entity, &PendingWorkspaceCheck, &mut WorkspaceCheckTask)>,
+    mut tasks: Populated<(Entity, &PendingWorkspaceCheck, &mut WorkspaceCheckTask)>,
     tabs: Query<(&Tab, &TabWorkspace, Has<TabWorktree>)>,
     mut commands: Commands,
 ) {
@@ -301,7 +301,7 @@ fn poll_workspace_checks(
 }
 
 fn discard_stale_inline_transitions(
-    transitions: Query<(Entity, &StartInlineTransition)>,
+    transitions: Populated<(Entity, &StartInlineTransition)>,
     navigations: Query<&vmux_ecs::PageNavigation>,
     snapshots: Query<&InlineTransitionSnapshot>,
     mut chat_states: UiStateWriter<ChatUiState>,
@@ -351,7 +351,7 @@ fn discard_stale_inline_transitions(
 }
 
 fn swap(
-    mut reader: MessageReader<SwapStackSession>,
+    mut reader: PopulatedMessageReader<SwapStackSession>,
     settings: Query<&AgentSettings>,
     catalog: AcpCatalog,
     targets: Query<&EntityTarget<Session>>,

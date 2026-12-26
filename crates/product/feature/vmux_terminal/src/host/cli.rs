@@ -159,7 +159,7 @@ impl From<TerminalSendPayload> for Value {
 }
 
 fn route_run(
-    invocations: Query<(Entity, &CliInvocation, &AgentTerminalRun), Added<AgentTerminalRun>>,
+    invocations: Populated<(Entity, &CliInvocation, &AgentTerminalRun), Added<AgentTerminalRun>>,
     env: Res<TerminalEnvConfig>,
     mut responder: CliResponder,
 ) {
@@ -226,7 +226,7 @@ fn route_run(
 }
 
 fn route_read(
-    invocations: Query<(Entity, &CliInvocation, &AgentTerminalRead), Added<AgentTerminalRead>>,
+    invocations: Populated<(Entity, &CliInvocation, &AgentTerminalRead), Added<AgentTerminalRead>>,
     mut responder: CliResponder,
 ) {
     for (entity, invocation, command) in &invocations {
@@ -285,7 +285,7 @@ fn route_read(
 }
 
 fn route_send(
-    invocations: Query<(Entity, &CliInvocation, &CliSend), Added<CliSend>>,
+    invocations: Populated<(Entity, &CliInvocation, &CliSend), Added<CliSend>>,
     executor: ToolExecutor,
     mut responder: CliResponder,
 ) {
@@ -366,7 +366,7 @@ fn route_send(
 }
 
 fn format_run(
-    requests: Query<(Entity, &CliToolCall, &CliToolCompleted), CompletedCliTool>,
+    requests: Populated<(Entity, &CliToolCall, &CliToolCompleted), CompletedCliTool>,
     mut commands: Commands,
 ) {
     for (entity, request, completed) in &requests {

@@ -32,7 +32,7 @@ impl Plugin for PreviewPlugin {
 }
 
 fn submit_details(
-    media: Query<
+    media: Populated<
         (Entity, &Media, &EntityTarget<AcpService>, &Uuid, &Loan),
         (Without<Waiting>, Without<Response>),
     >,
@@ -67,7 +67,7 @@ fn submit_details(
 }
 
 fn collect_details(
-    mut tasks: Query<
+    mut tasks: Populated<
         (
             Entity,
             &mut Output<Vec<(usize, FileFacts)>>,
@@ -125,7 +125,7 @@ fn collect_details(
 }
 
 fn submit_thumbnails(
-    mut media: Query<
+    mut media: Populated<
         (Entity, &mut Media, &EntityTarget<AcpService>, &Uuid, &Loan),
         (Without<Waiting>, Without<Response>),
     >,
@@ -188,7 +188,7 @@ fn submit_thumbnails(
 }
 
 fn collect_thumbnails(
-    mut tasks: Query<(
+    mut tasks: Populated<(
         Entity,
         &mut Output<String>,
         &Joined,

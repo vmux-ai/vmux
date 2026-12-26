@@ -24,7 +24,7 @@ impl Plugin for CleanupPlugin {
 }
 
 fn adopt(
-    transfers: Query<(Entity, &StagingTransfer, Has<CreateStaging>)>,
+    transfers: Populated<(Entity, &StagingTransfer, Has<CreateStaging>)>,
     captured: Query<&OperationTarget, With<vmux_job::JobCapture>>,
     wake: Option<Res<vmux_ecs::JobWake>>,
     mut commands: Commands,
@@ -56,7 +56,7 @@ fn adopt(
 }
 
 fn retire_staging(
-    staging: Query<(Entity, &StagingFor), Without<RetiringStaging>>,
+    staging: Populated<(Entity, &StagingFor), Without<RetiringStaging>>,
     owners: Query<&OperationState>,
     mut commands: Commands,
 ) {
@@ -75,7 +75,7 @@ fn retire_staging(
 }
 
 fn close_staging(
-    staging: Query<
+    staging: Populated<
         (Entity, &Staging),
         (
             With<RetiringStaging>,
@@ -102,7 +102,7 @@ fn close_staging(
 }
 
 fn closed(
-    staging: Query<
+    staging: Populated<
         (
             Entity,
             &StagingFor,
@@ -190,7 +190,7 @@ fn closed(
 }
 
 fn release(
-    requests: Query<
+    requests: Populated<
         (
             Entity,
             &OperationState,

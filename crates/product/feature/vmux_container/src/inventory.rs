@@ -194,7 +194,7 @@ pub(crate) struct Output {
 }
 
 fn apply_cached(
-    mut loaded: MessageReader<DocumentLoaded<CachedInventoryDocument>>,
+    mut loaded: PopulatedMessageReader<DocumentLoaded<CachedInventoryDocument>>,
     caches: Query<&CachedInventoryDocument>,
     mut engines: Query<(Entity, &Settings, &mut Inventory, &mut NextPoll), With<EngineView>>,
     entries: Query<(Entity, &Id, &ChildOf), With<Entry>>,
@@ -271,7 +271,7 @@ fn apply_cached(
     }
 }
 
-fn observe_cache_save(mut saved: MessageReader<DocumentSaved<CachedInventoryDocument>>) {
+fn observe_cache_save(mut saved: PopulatedMessageReader<DocumentSaved<CachedInventoryDocument>>) {
     for event in saved.read() {
         if let Err(error) = &event.result {
             tracing::warn!(%error, "could not cache container inventory");
@@ -280,7 +280,7 @@ fn observe_cache_save(mut saved: MessageReader<DocumentSaved<CachedInventoryDocu
 }
 
 fn begin(
-    mut engines: Query<
+    mut engines: Populated<
         (
             Entity,
             &Settings,
@@ -341,7 +341,7 @@ fn begin(
 }
 
 fn poll(
-    mut engines: Query<
+    mut engines: Populated<
         (
             Entity,
             &mut Inventory,

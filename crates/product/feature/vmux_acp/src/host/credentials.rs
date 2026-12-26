@@ -197,7 +197,7 @@ fn replace(
 }
 
 fn finish(
-    mut saves: Query<(Entity, &AgentId, &mut Save)>,
+    mut saves: Populated<(Entity, &AgentId, &mut Save)>,
     mut keys: Query<&mut AgentCredential>,
     mut recovery: Recovery,
     managers: Query<(), With<SessionManagerView>>,

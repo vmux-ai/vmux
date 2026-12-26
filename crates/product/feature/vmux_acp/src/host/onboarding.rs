@@ -49,7 +49,7 @@ pub(super) struct ProjectionSet;
 struct PublishedKeyEntry(SessionId, AgentId);
 
 fn support(
-    views: Query<
+    views: Populated<
         (Entity, Option<&PublishedKeyEntry>),
         With<vmux_ecs::session::surface::SessionView>,
     >,
@@ -251,7 +251,7 @@ fn capture(
 }
 
 fn receive(
-    mut scans: Query<(Entity, &mut CredentialScan)>,
+    mut scans: Populated<(Entity, &mut CredentialScan)>,
     wake: Option<Res<vmux_ecs::JobWake>>,
     mut commands: Commands,
 ) {

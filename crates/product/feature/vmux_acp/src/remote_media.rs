@@ -243,7 +243,7 @@ struct PreviewIo(usize);
 struct DetailsIo;
 
 fn close_directory(
-    operations: Query<Entity, (With<Response>, Without<Waiting>)>,
+    operations: Populated<Entity, (With<Response>, Without<Waiting>)>,
     mut commands: Commands,
 ) {
     for entity in &operations {

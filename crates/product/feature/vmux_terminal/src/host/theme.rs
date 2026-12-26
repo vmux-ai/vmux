@@ -174,15 +174,12 @@ impl TerminalThemeSources<'_, '_> {
 }
 
 fn sync(
-    terminals: Query<(Entity, Option<&AppliedTerminalTheme>), With<Terminal>>,
+    terminals: Populated<(Entity, Option<&AppliedTerminalTheme>), With<Terminal>>,
     newly_ready: Query<Entity, (With<Terminal>, Changed<PageReady>)>,
-    browsers: Option<NonSend<Browsers>>,
+    If(browsers): If<NonSend<Browsers>>,
     sources: TerminalThemeSources,
     mut commands: Commands,
 ) {
-    let Some(browsers) = browsers else {
-        return;
-    };
     let follow_app_theme = true;
     let Some((theme, colors)) = sources.resolve() else {
         return;

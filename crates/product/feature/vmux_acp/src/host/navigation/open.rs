@@ -147,7 +147,7 @@ fn prepare(
     }
 }
 
-fn release(waiting: Query<Entity, With<AwaitingAgentTransitionPaint>>, mut commands: Commands) {
+fn release(waiting: Populated<Entity, With<AwaitingAgentTransitionPaint>>, mut commands: Commands) {
     for entity in &waiting {
         commands
             .entity(entity)
@@ -156,7 +156,7 @@ fn release(waiting: Query<Entity, With<AwaitingAgentTransitionPaint>>, mut comma
 }
 
 fn static_pages(
-    tasks: Query<(Entity, &PageOpenTask), ReadyPageOpen>,
+    tasks: Populated<(Entity, &PageOpenTask), ReadyPageOpen>,
     setup_targets: Query<&EntityTarget<Session>, With<SetupTarget>>,
     sessions: Query<(), With<Session>>,
     workspace: AgentPageOpenWorkspace,
@@ -243,7 +243,7 @@ fn static_pages(
 }
 
 fn active_sessions(
-    tasks: Query<(Entity, &PageOpenTask, Has<PageRestore>), ReadyPageOpen>,
+    tasks: Populated<(Entity, &PageOpenTask, Has<PageRestore>), ReadyPageOpen>,
     mut workspace: AgentPageOpenWorkspace,
     mut sessions: SessionOpener,
     mut surfaces: PageSurfaceOpener,
@@ -333,7 +333,7 @@ fn active_sessions(
 }
 
 fn cold_sessions(
-    tasks: Query<(Entity, &PageOpenTask, Has<PageRestore>), ReadyPageOpen>,
+    tasks: Populated<(Entity, &PageOpenTask, Has<PageRestore>), ReadyPageOpen>,
     workspace: AgentPageOpenWorkspace,
     sessions: SessionOpener,
     surfaces: PageSurfaceOpener,

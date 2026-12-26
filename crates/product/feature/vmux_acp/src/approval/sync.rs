@@ -47,7 +47,10 @@ impl bevy_app::Plugin for ApprovalSyncPlugin {
 struct ExpectedOwner(Option<Entity>);
 
 fn cancel_reparented(
-    mut operations: Query<(Option<&ChildOf>, &ExpectedOwner, &mut OperationState), With<Operation>>,
+    mut operations: Populated<
+        (Option<&ChildOf>, &ExpectedOwner, &mut OperationState),
+        With<Operation>,
+    >,
 ) {
     for (parent, expected, mut state) in &mut operations {
         if matches!(*state, OperationState::Pending | OperationState::Running)
@@ -58,7 +61,7 @@ fn cancel_reparented(
     }
 }
 
-fn read(mut files: Query<(Entity, &mut File)>, mut commands: Commands) {
+fn read(mut files: Populated<(Entity, &mut File)>, mut commands: Commands) {
     for (file, mut state) in &mut files {
         if state.loaded || state.read_failed || state.read.is_some() || state.write.is_some() {
             continue;
@@ -84,7 +87,7 @@ fn read(mut files: Query<(Entity, &mut File)>, mut commands: Commands) {
 struct ScopeDispatched;
 
 fn scope(
-    requests: Query<
+    requests: Populated<
         (Entity, &Cwd, &OperationState),
         (With<PendingScope>, Without<ScopeDispatched>),
     >,
@@ -152,7 +155,7 @@ fn write(
 }
 
 fn finish(
-    mut results: Query<
+    mut results: Populated<
         (
             Entity,
             &EntityTarget<File>,
@@ -239,7 +242,7 @@ fn finish(
 }
 
 fn finish_scope(
-    mut results: Query<
+    mut results: Populated<
         (
             Entity,
             Option<&mut ScopeResolveOutcome>,

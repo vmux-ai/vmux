@@ -94,7 +94,7 @@ pub(super) struct MaterializeJob {
 pub(super) struct MaterializeOutcome(pub(super) Result<ExtEntry, String>);
 
 fn submit_reads(
-    pending: Query<
+    pending: Populated<
         (Entity, &ReadJob, &OperationState),
         (
             With<Operation>,
@@ -123,7 +123,7 @@ fn submit_reads(
 }
 
 fn submit_writes(
-    pending: Query<
+    pending: Populated<
         (Entity, &WriteJob, &OperationState),
         (
             With<Operation>,
@@ -153,7 +153,7 @@ fn submit_writes(
 }
 
 fn submit_cleanups(
-    pending: Query<
+    pending: Populated<
         (Entity, &CleanupJob, &OperationState),
         (
             With<Operation>,
@@ -183,7 +183,7 @@ fn submit_cleanups(
 }
 
 fn submit_materializations(
-    pending: Query<
+    pending: Populated<
         (Entity, &MaterializeJob, &OperationState),
         (
             With<Operation>,

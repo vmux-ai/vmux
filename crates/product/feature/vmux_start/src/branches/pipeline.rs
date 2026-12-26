@@ -30,7 +30,7 @@ impl Plugin for BranchPipelinePlugin {
 }
 
 fn discover(
-    outputs: Query<
+    outputs: Populated<
         (
             Entity,
             &BranchRead,
@@ -75,7 +75,7 @@ fn discover(
 }
 
 fn materialize_refs(
-    outputs: Query<
+    outputs: Populated<
         (
             Entity,
             Option<&RefsOutput>,
@@ -112,7 +112,7 @@ fn materialize_refs(
 }
 
 fn materialize_registrations(
-    outputs: Query<
+    outputs: Populated<
         (
             Entity,
             Option<&RegistrationsOutput>,

@@ -40,7 +40,7 @@ impl Plugin for CompletionPlugin {
 }
 
 fn prepared(
-    operations: Query<(
+    operations: Populated<(
         Entity,
         &Selection,
         &Preparation,
@@ -102,7 +102,7 @@ fn prepared(
 }
 
 fn removed(
-    operations: Query<(
+    operations: Populated<(
         Entity,
         &Selection,
         &Removal,
@@ -163,7 +163,7 @@ fn removed(
 }
 
 fn configured(
-    operations: Query<(
+    operations: Populated<(
         Entity,
         &Selection,
         &Configuration,
@@ -251,7 +251,7 @@ fn release<R: Send + Sync + 'static>(
 }
 
 fn orphaned(
-    configurations: Query<(Entity, &ConfigurationFor), With<ToolOperationFinished>>,
+    configurations: Populated<(Entity, &ConfigurationFor), With<ToolOperationFinished>>,
     owners: Query<(), With<Selection>>,
     package_changes: Query<&vmux_tool::ToolPackageRequester>,
     mut commands: Commands,

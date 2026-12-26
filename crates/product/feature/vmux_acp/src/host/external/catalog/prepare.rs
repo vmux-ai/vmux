@@ -261,7 +261,7 @@ fn configured(
 }
 
 fn collect(
-    operations: Query<(
+    operations: Populated<(
         Entity,
         &CatalogPreparing,
         &CatalogRead,

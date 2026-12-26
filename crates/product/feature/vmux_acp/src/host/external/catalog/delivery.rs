@@ -29,7 +29,7 @@ impl bevy_app::prelude::Plugin for DeliveryPlugin {
     }
 }
 
-fn retire(sources: Query<Entity, With<RetiringCatalog>>, mut commands: Commands) {
+fn retire(sources: Populated<Entity, With<RetiringCatalog>>, mut commands: Commands) {
     for entity in &sources {
         commands.entity(entity).despawn();
     }
@@ -111,7 +111,7 @@ fn send(
 }
 
 fn receive(
-    mut received: MessageReader<AcpCatalogReceived>,
+    mut received: PopulatedMessageReader<AcpCatalogReceived>,
     operations: Query<
         (
             Entity,

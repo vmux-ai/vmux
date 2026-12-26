@@ -293,7 +293,7 @@ fn sync_session_counts(
 }
 
 fn saved(
-    mut events: MessageReader<ProjectSaved>,
+    mut events: PopulatedMessageReader<ProjectSaved>,
     mut pages: Query<(
         Entity,
         &mut vmux_ecs::PageMetadata,
@@ -336,7 +336,7 @@ fn saved(
 }
 
 fn refresh(
-    mut changed: MessageReader<vmux_project::ProjectChanged>,
+    mut changed: PopulatedMessageReader<vmux_project::ProjectChanged>,
     projects: vmux_ecs::profile::Projects,
     registrations: vmux_project::Registrations,
     pages: Query<(Entity, &vmux_ecs::PageMetadata, &ProjectPageRevision)>,

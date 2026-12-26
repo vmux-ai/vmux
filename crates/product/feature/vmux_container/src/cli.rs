@@ -26,7 +26,7 @@ impl Plugin for ContainerCliPlugin {
 }
 
 fn request(
-    invocations: Query<(Entity, &CliInvocation), Added<CliInvocation>>,
+    invocations: Populated<(Entity, &CliInvocation), Added<CliInvocation>>,
     mut commands: Commands,
 ) {
     for (entity, invocation) in &invocations {

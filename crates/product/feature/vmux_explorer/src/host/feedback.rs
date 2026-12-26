@@ -83,7 +83,7 @@ fn dismiss_notice(trigger: On<UiEvent<ExplorerNoticeDismissRequest>>, mut comman
 
 fn expire_notice(
     time: Res<Time>,
-    mut notices: Query<(Entity, &mut ExplorerNoticeTimer)>,
+    mut notices: Populated<(Entity, &mut ExplorerNoticeTimer)>,
     mut commands: Commands,
 ) {
     for (entity, mut timer) in &mut notices {

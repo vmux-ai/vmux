@@ -189,7 +189,7 @@ fn set_offline_mode(
 }
 
 fn handle_toggle_offline(
-    mut reader: MessageReader<ToggleOfflineRequest>,
+    mut reader: PopulatedMessageReader<ToggleOfflineRequest>,
     focused: FocusedSpace,
     mut requests: MessageWriter<SpaceOfflineModeRequest>,
 ) {
@@ -427,7 +427,7 @@ fn create(
 }
 
 fn handle_open_in_new(
-    mut reader: MessageReader<OpenRequest>,
+    mut reader: PopulatedMessageReader<OpenRequest>,
     space_window: SpaceWindow,
     startup_pages: Query<&PageManifest, With<StartupPage>>,
     mut commands: Commands,

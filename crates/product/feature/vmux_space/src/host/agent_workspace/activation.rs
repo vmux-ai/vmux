@@ -112,7 +112,7 @@ fn begin_directory(
 }
 
 fn receive_rebind(
-    mut completed: MessageReader<ServiceInbound>,
+    mut completed: PopulatedMessageReader<ServiceInbound>,
     requests: Query<(Entity, &WaitingRebind)>,
     mut commands: Commands,
 ) {
@@ -165,7 +165,7 @@ fn retry_rebind(
 struct ValidatedRebind;
 
 fn fail_observed_rebind(
-    requests: Query<
+    requests: Populated<
         (Entity, &ObservedRebind, Option<&WaitingCheckout>),
         (With<WaitingRebind>, Without<ReturningRebind>),
     >,

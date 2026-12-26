@@ -16,7 +16,7 @@ impl Plugin for PlanPlugin {
 }
 
 fn ingest(
-    mut reader: MessageReader<AcpSessionPlanUpdated>,
+    mut reader: PopulatedMessageReader<AcpSessionPlanUpdated>,
     sessions: Query<(&SessionId, Option<&AgentId>, Option<&AcpSessionId>), With<Session>>,
     mut updates: MessageWriter<PlanUpdateReceived>,
 ) {

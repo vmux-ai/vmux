@@ -130,7 +130,7 @@ fn submit_branch(
 }
 
 fn accept_prepared(
-    mut prepared: MessageReader<CheckoutPrepared>,
+    mut prepared: PopulatedMessageReader<CheckoutPrepared>,
     resolved: Query<(), With<PreparedCheckout>>,
     requests: Query<
         (Entity, &WaitingCheckout),
@@ -168,7 +168,7 @@ fn accept_prepared(
 
 fn applied(
     resolved: Query<&PreparedCheckout>,
-    requests: Query<
+    requests: Populated<
         (Entity, &WaitingCheckout),
         (
             With<ReadyActivation>,
@@ -236,7 +236,7 @@ fn applied(
 }
 
 fn retire(
-    requests: Query<(
+    requests: Populated<(
         Entity,
         &AgentRequestGate,
         &WaitingCheckout,
@@ -269,7 +269,7 @@ fn retire(
 }
 
 fn commit(
-    requests: Query<&WaitingCheckout, Added<AppliedCheckout>>,
+    requests: Populated<&WaitingCheckout, Added<AppliedCheckout>>,
     mut commits: MessageWriter<CommitCheckout>,
 ) {
     for waiting in &requests {

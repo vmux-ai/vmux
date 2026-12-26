@@ -39,7 +39,7 @@ struct PendingAgentToolCall {
 
 fn handle_tool_calls(
     mut commands: Commands,
-    mut reader: MessageReader<AgentToolCallRequest>,
+    mut reader: PopulatedMessageReader<AgentToolCallRequest>,
     mut service_requests: MessageWriter<ServiceRequest>,
 ) {
     for request in reader.read() {

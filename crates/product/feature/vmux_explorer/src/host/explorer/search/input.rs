@@ -182,7 +182,7 @@ fn clear(
 }
 
 fn clear_opened_on_document_change(
-    mut results: Query<
+    mut results: Populated<
         (Entity, &ExplorerDocument, &mut ExplorerSearchResults),
         Changed<ExplorerDocument>,
     >,

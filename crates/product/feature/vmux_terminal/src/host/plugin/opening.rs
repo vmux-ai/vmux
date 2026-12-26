@@ -41,7 +41,7 @@ impl Plugin for TerminalOpeningPlugin {
 }
 
 fn spawn_layout_requested_content(
-    mut reader: MessageReader<TerminalLayoutSpawnRequest>,
+    mut reader: PopulatedMessageReader<TerminalLayoutSpawnRequest>,
     settings: Query<&TerminalSettings>,
     spaces: SpaceWorkspaceRead,
     active_space: FocusedSpace,

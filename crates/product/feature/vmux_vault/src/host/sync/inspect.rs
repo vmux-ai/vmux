@@ -43,7 +43,7 @@ impl Plugin for InspectPlugin {
 }
 
 fn submit_fetch(
-    ops: Query<
+    ops: Populated<
         VaultStorageWake,
         (
             With<SyncFetch>,
@@ -69,7 +69,10 @@ fn submit_fetch(
 }
 
 fn drain_fetch(
-    mut ops: Query<(Entity, &VaultWake, Has<SyncCanceling>, &mut GitProcessTask), With<SyncFetch>>,
+    mut ops: Populated<
+        (Entity, &VaultWake, Has<SyncCanceling>, &mut GitProcessTask),
+        With<SyncFetch>,
+    >,
     mut commands: Commands,
     job_wake: Option<Res<JobWake>>,
 ) {
@@ -103,7 +106,7 @@ fn drain_fetch(
 }
 
 fn submit_remote_head(
-    ops: Query<
+    ops: Populated<
         VaultStorageWake,
         (
             With<SyncResolveRemoteHead>,
@@ -133,7 +136,7 @@ fn submit_remote_head(
 }
 
 fn drain_remote_head(
-    mut ops: Query<SyncGitTask, With<SyncResolveRemoteHead>>,
+    mut ops: Populated<SyncGitTask, With<SyncResolveRemoteHead>>,
     mut commands: Commands,
     job_wake: Option<Res<JobWake>>,
 ) {
@@ -169,7 +172,7 @@ fn drain_remote_head(
 }
 
 fn submit_verify_remote_ref(
-    ops: Query<
+    ops: Populated<
         (Entity, &AcceptedStorage, &SyncVerifyRemoteRef, &VaultWake),
         (Without<GitProcessTask>, Without<SyncCanceling>),
     >,
@@ -202,7 +205,7 @@ fn submit_verify_remote_ref(
 }
 
 fn drain_verify_remote_ref(
-    mut ops: Query<(
+    mut ops: Populated<(
         Entity,
         &mut SyncVerifyRemoteRef,
         &VaultWake,
@@ -243,7 +246,7 @@ fn drain_verify_remote_ref(
 }
 
 fn submit_list_remote_refs(
-    ops: Query<
+    ops: Populated<
         VaultStorageWake,
         (
             With<SyncListRemoteRefs>,
@@ -273,7 +276,7 @@ fn submit_list_remote_refs(
 }
 
 fn drain_list_remote_refs(
-    mut ops: Query<SyncGitTask, With<SyncListRemoteRefs>>,
+    mut ops: Populated<SyncGitTask, With<SyncListRemoteRefs>>,
     mut commands: Commands,
     job_wake: Option<Res<JobWake>>,
 ) {
@@ -309,7 +312,7 @@ fn drain_list_remote_refs(
 }
 
 fn submit_validate_log(
-    ops: Query<
+    ops: Populated<
         (Entity, &AcceptedStorage, &SyncRemoteBranch, &VaultWake),
         (
             With<SyncValidateLog>,
@@ -339,7 +342,7 @@ fn submit_validate_log(
 }
 
 fn drain_validate_log(
-    mut ops: Query<SyncGitTask, With<SyncValidateLog>>,
+    mut ops: Populated<SyncGitTask, With<SyncValidateLog>>,
     mut commands: Commands,
     job_wake: Option<Res<JobWake>>,
 ) {
@@ -410,7 +413,7 @@ impl VaultRepoPath<'_> {
 }
 
 fn submit_validate_manifest(
-    ops: Query<
+    ops: Populated<
         (Entity, &AcceptedStorage, &SyncRemoteBranch, &VaultWake),
         (
             With<SyncValidateManifest>,
@@ -436,7 +439,7 @@ fn submit_validate_manifest(
 }
 
 fn drain_validate_manifest(
-    mut ops: Query<SyncGitTask, With<SyncValidateManifest>>,
+    mut ops: Populated<SyncGitTask, With<SyncValidateManifest>>,
     mut commands: Commands,
     job_wake: Option<Res<JobWake>>,
 ) {

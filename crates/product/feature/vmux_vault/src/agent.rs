@@ -19,12 +19,8 @@ impl Plugin for VaultAgentPlugin {
         .add_systems(
             PostUpdate,
             (
-                collect_queries
-                    .pipe(send_status_replies)
-                    .run_if(on_message::<ToolQueryMessage<AgentVaultStatus>>),
-                answer_queries
-                    .pipe(send_status_replies)
-                    .run_if(any_with_component::<PendingVaultStatus>),
+                collect_queries.pipe(send_status_replies),
+                answer_queries.pipe(send_status_replies),
             )
                 .chain()
                 .after(GenerationSet::of::<VaultNamespace>()),
@@ -36,7 +32,7 @@ impl Plugin for VaultAgentPlugin {
 struct PendingVaultStatus(AgentRequestId);
 
 fn collect_queries(
-    mut requests: MessageReader<ToolQueryMessage<AgentVaultStatus>>,
+    mut requests: PopulatedMessageReader<ToolQueryMessage<AgentVaultStatus>>,
     registry: Query<(Entity, &Generation<VaultNamespace>), With<crate::host::VaultRegistry>>,
     mut commands: Commands,
 ) -> Vec<(AgentRequestId, Result<String, String>)> {
@@ -59,7 +55,7 @@ fn collect_queries(
 }
 
 fn answer_queries(
-    requests: Query<(
+    requests: Populated<(
         Entity,
         &PendingVaultStatus,
         &OperationTarget,

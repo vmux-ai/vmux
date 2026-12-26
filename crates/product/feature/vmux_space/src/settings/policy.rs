@@ -261,7 +261,7 @@ impl SpaceSettings<'_, '_> {
 }
 
 fn remember_project(
-    mut requests: MessageReader<RememberSpaceProject>,
+    mut requests: PopulatedMessageReader<RememberSpaceProject>,
     mut config: Query<&mut SpaceConfig>,
     mut saves: MessageWriter<SettingsSaveRequest>,
 ) {
@@ -286,7 +286,7 @@ fn remember_project(
 }
 
 fn activate_project(
-    mut requests: MessageReader<ActivateSpaceProject>,
+    mut requests: PopulatedMessageReader<ActivateSpaceProject>,
     mut config: Query<&mut SpaceConfig>,
     mut saves: MessageWriter<SettingsSaveRequest>,
 ) {
@@ -323,7 +323,7 @@ fn activate_project(
 }
 
 fn forget_project(
-    mut requests: MessageReader<ForgetSpaceProject>,
+    mut requests: PopulatedMessageReader<ForgetSpaceProject>,
     mut config: Query<&mut SpaceConfig>,
     mut saves: MessageWriter<SettingsSaveRequest>,
 ) {
@@ -349,7 +349,7 @@ fn forget_project(
 }
 
 fn apply_rename_known_project(
-    mut requests: MessageReader<RenameKnownProject>,
+    mut requests: PopulatedMessageReader<RenameKnownProject>,
     mut config: Query<&mut SpaceConfig>,
     mut saves: MessageWriter<SettingsSaveRequest>,
 ) {
@@ -382,7 +382,7 @@ fn apply_rename_known_project(
 }
 
 fn apply_associate_known_project(
-    mut requests: MessageReader<AssociateKnownProject>,
+    mut requests: PopulatedMessageReader<AssociateKnownProject>,
     mut config: Query<&mut SpaceConfig>,
     mut saves: MessageWriter<SettingsSaveRequest>,
 ) {

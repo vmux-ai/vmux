@@ -116,7 +116,7 @@ fn reply(
 }
 
 fn auto_allow(
-    mut sessions: Query<
+    mut sessions: Populated<
         (
             Entity,
             &SessionId,

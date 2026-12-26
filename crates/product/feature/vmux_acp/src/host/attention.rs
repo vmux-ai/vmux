@@ -68,7 +68,7 @@ impl LastAttentionNotified {
 struct PreviouslyFocusedStack;
 
 fn bell(
-    mut reader: MessageReader<BellReceived>,
+    mut reader: PopulatedMessageReader<BellReceived>,
     mut attention: MessageWriter<AgentAttention>,
     agents: Query<(Entity, &ProcessId), With<Agent>>,
 ) {
@@ -84,7 +84,7 @@ fn bell(
 }
 
 fn mark_done(
-    mut reader: MessageReader<AgentAttention>,
+    mut reader: PopulatedMessageReader<AgentAttention>,
     mut notify: MessageWriter<OsNotify>,
     context: AttentionContext,
     targets: Query<(
@@ -186,7 +186,7 @@ fn clear_done(
 }
 
 fn handle_turn_ended(
-    mut reader: MessageReader<AgentRequestReady>,
+    mut reader: PopulatedMessageReader<AgentRequestReady>,
     agents: Query<(Entity, &ProcessId), With<Agent>>,
     mut attention: MessageWriter<AgentAttention>,
 ) {

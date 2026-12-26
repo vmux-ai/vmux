@@ -26,11 +26,7 @@ impl Plugin for LifecyclePlugin {
             .add_systems(Startup, spawn)
             .add_systems(
                 Update,
-                (
-                    open.run_if(on_message::<OpenExtensionWindowRequest>),
-                    route_close.run_if(on_message::<CloseExtensionWindowRequest>),
-                    host_update.run_if(on_message::<UpdateHostWindowRequest>),
-                )
+                (open, route_close, host_update)
                     .chain()
                     .in_set(WindowRequestSet)
                     .after(DrainBridgeSet),
@@ -54,7 +50,7 @@ fn spawn(mut commands: Commands) {
 }
 
 fn open(
-    mut requests: MessageReader<OpenExtensionWindowRequest>,
+    mut requests: PopulatedMessageReader<OpenExtensionWindowRequest>,
     mut popup_requests: MessageWriter<popup::OpenRequest>,
     mut stack_requests: MessageWriter<vmux_ecs::OpenRequest>,
 ) {
@@ -95,7 +91,7 @@ fn open(
 }
 
 fn route_close(
-    mut requests: MessageReader<CloseExtensionWindowRequest>,
+    mut requests: PopulatedMessageReader<CloseExtensionWindowRequest>,
     tab_ids: Query<(Entity, &ExtensionTabId)>,
     stacks: Query<(Entity, &PageMetadata, Option<&LastActivatedAt>), With<Stack>>,
     mut close_requests: MessageWriter<CloseStackRequest>,
@@ -170,7 +166,7 @@ fn sync(model: Single<Ref<ExtensionModel>>, mut reader: WindowRead) {
 }
 
 fn host_update(
-    mut requests: MessageReader<UpdateHostWindowRequest>,
+    mut requests: PopulatedMessageReader<UpdateHostWindowRequest>,
     mut native_windows: Query<(&ExtensionWindowId, &mut Window)>,
 ) {
     for request in requests.read() {

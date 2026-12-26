@@ -188,7 +188,7 @@ fn request(
 }
 
 fn attention(
-    mut reader: MessageReader<AgentAttention>,
+    mut reader: PopulatedMessageReader<AgentAttention>,
     settings: Query<&AgentSettings>,
     agents: Query<&ProcessId, With<Agent>>,
     mut tidy: TidyFiles,
@@ -214,7 +214,7 @@ fn attention(
 
 fn idle(
     settings: Query<&AgentSettings>,
-    sessions: Query<(&ProcessAnchor, &RunState), Changed<RunState>>,
+    sessions: Populated<(&ProcessAnchor, &RunState), Changed<RunState>>,
     mut tidy: TidyFiles,
 ) {
     let Some(settings) = settings.iter().next() else {

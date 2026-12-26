@@ -23,7 +23,7 @@ impl Plugin for FinalizePlugin {
 }
 
 fn files(
-    files: Query<
+    files: Populated<
         (
             Entity,
             Option<&FileExistsOutcome>,
@@ -106,7 +106,7 @@ fn publish(
 }
 
 fn release(
-    probes: Query<(Entity, &OperationState), With<Probe>>,
+    probes: Populated<(Entity, &OperationState), With<Probe>>,
     files: Query<
         (
             Entity,

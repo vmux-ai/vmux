@@ -128,7 +128,7 @@ impl SessionLiveView<'_, '_> {
 }
 
 fn collect_file_touch(
-    mut reader: MessageReader<AgentRequestReady>,
+    mut reader: PopulatedMessageReader<AgentRequestReady>,
     mut resolve: AgentFileResolve,
     live_view: SessionLiveView,
     settings: Query<&AgentSettings>,
@@ -192,7 +192,7 @@ fn collect_file_touch(
 }
 
 fn file_touch(
-    mut reader: MessageReader<PendingFilePreview>,
+    mut reader: PopulatedMessageReader<PendingFilePreview>,
     mut resolve: AgentFileResolve,
     mut file_view_mode: Option<MessageWriter<FileViewModeRequest>>,
 ) {
@@ -276,7 +276,7 @@ fn file_touch(
 }
 
 fn file_search(
-    mut reader: MessageReader<AgentRequestReady>,
+    mut reader: PopulatedMessageReader<AgentRequestReady>,
     mut writer: MessageWriter<GlobalSearchRequest>,
 ) {
     for request in reader.read() {
@@ -320,7 +320,7 @@ fn file_search(
 }
 
 fn present_process(
-    mut reader: MessageReader<AcpTerminalCreated>,
+    mut reader: PopulatedMessageReader<AcpTerminalCreated>,
     sessions: Query<(Entity, &SessionId, Option<&LiveViewPolicy>), With<Session>>,
     mut commands: Commands,
 ) {

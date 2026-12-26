@@ -21,7 +21,10 @@ impl Plugin for PromptPlugin {
     }
 }
 
-fn validate(mut prompts: Query<(Entity, &mut Prompt), Without<Response>>, mut commands: Commands) {
+fn validate(
+    mut prompts: Populated<(Entity, &mut Prompt), Without<Response>>,
+    mut commands: Commands,
+) {
     for (entity, mut prompt) in &mut prompts {
         if !matches!(prompt.phase, PromptPhase::Validate) {
             continue;
@@ -40,7 +43,7 @@ fn validate(mut prompts: Query<(Entity, &mut Prompt), Without<Response>>, mut co
 }
 
 fn submit_file(
-    mut prompts: Query<
+    mut prompts: Populated<
         (
             Entity,
             &mut Prompt,
@@ -81,7 +84,7 @@ fn submit_file(
 }
 
 fn collect_file(
-    mut tasks: Query<
+    mut tasks: Populated<
         (
             Entity,
             &mut Output<FileFacts>,
@@ -131,7 +134,7 @@ fn collect_file(
 }
 
 fn submit_input(
-    prompts: Query<
+    prompts: Populated<
         (
             Entity,
             &Prompt,

@@ -32,7 +32,7 @@ impl bevy_app::prelude::Plugin for FinishPlugin {
 }
 
 fn finish(
-    mut tasks: Query<
+    mut tasks: Populated<
         (
             Entity,
             &ConversationLoadRevision,
@@ -85,7 +85,7 @@ fn finish(
 }
 
 fn commit_pages(
-    mut completed: MessageReader<HistoryCommitted>,
+    mut completed: PopulatedMessageReader<HistoryCommitted>,
     reads: Query<(
         &ChildOf,
         Option<&HistoryRead>,
@@ -149,7 +149,7 @@ fn commit_pages(
 }
 
 fn commit(
-    mut completed: MessageReader<HistoryCommitted>,
+    mut completed: PopulatedMessageReader<HistoryCommitted>,
     reads: Query<
         (
             &ChildOf,

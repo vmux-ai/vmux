@@ -140,7 +140,7 @@ fn install<R: Clone + Send + Sync + 'static>(
 }
 
 fn uninstall(
-    requests: Query<
+    requests: Populated<
         (
             Entity,
             &ToolOperationSpec<ToolUninstallRequest>,

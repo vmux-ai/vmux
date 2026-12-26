@@ -3,7 +3,7 @@ use super::interaction::PreviewInteractionPlugin;
 use super::{GalleryPlugin, Preview};
 use bevy_app::prelude::{App, Plugin, Update};
 use bevy_ecs::prelude::{
-    Add, Changed, Commands, Entity, EntityEvent, IntoScheduleConfigs, On, Or, Query,
+    Add, Changed, Commands, Entity, EntityEvent, IntoScheduleConfigs, On, Or, Populated, Query,
 };
 use vmux_api::address::{AddressCrumb, AddressIntent, AddressOption, PageAddress};
 use vmux_ecs::{PageMetadata, UiIpcSet, UiStatePlugin, UiStateWrite};
@@ -122,7 +122,7 @@ fn initialize(event: On<Add<Preview>>, mut previews: Query<(&PageMetadata, &mut 
     *preview = Preview::from((std::mem::take(&mut *preview), story));
 }
 
-fn sync(mut previews: Query<(&PageMetadata, &mut Preview), Changed<PageMetadata>>) {
+fn sync(mut previews: Populated<(&PageMetadata, &mut Preview), Changed<PageMetadata>>) {
     for (metadata, mut preview) in &mut previews {
         let story = Story::from_url(&metadata.url).unwrap_or(Story::Button);
         if preview.story != story {
@@ -132,7 +132,7 @@ fn sync(mut previews: Query<(&PageMetadata, &mut Preview), Changed<PageMetadata>
 }
 
 fn publish(
-    previews: Query<
+    previews: Populated<
         (Entity, &Preview, Option<&PageMetadata>),
         Or<(Changed<Preview>, Changed<PageMetadata>)>,
     >,

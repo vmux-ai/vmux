@@ -40,7 +40,7 @@ impl Plugin for BootstrapPlugin {
 }
 
 fn submit_init_check(
-    ops: Query<
+    ops: Populated<
         VaultStorageWake,
         (
             With<ConnectInitCheck>,
@@ -69,7 +69,7 @@ fn submit_init_check(
 }
 
 fn drain_init_check(
-    mut ops: Query<
+    mut ops: Populated<
         (
             Entity,
             &VaultWake,
@@ -122,7 +122,7 @@ fn drain_init_check(
 }
 
 fn submit_init_key(
-    ops: Query<
+    ops: Populated<
         (
             Entity,
             &KeyPort,
@@ -173,7 +173,7 @@ fn submit_init_key(
 }
 
 fn drain_init_key(
-    ops: Query<
+    ops: Populated<
         (
             Entity,
             &AcceptedStorage,
@@ -241,7 +241,7 @@ fn drain_init_key(
 }
 
 fn drain_init_recovery_check(
-    mut ops: Query<
+    mut ops: Populated<
         (
             Entity,
             &ConnectKeyError,
@@ -282,7 +282,7 @@ fn drain_init_recovery_check(
 }
 
 fn submit_init_load_previous(
-    ops: Query<
+    ops: Populated<
         (Entity, &AcceptedStorage, &ConnectKeyLoan, &VaultWake),
         (
             With<ConnectInitLoadPrevious>,
@@ -308,7 +308,7 @@ fn submit_init_load_previous(
 }
 
 fn drain_init_load_previous(
-    mut ops: Query<
+    mut ops: Populated<
         (
             Entity,
             &VaultWake,
@@ -342,7 +342,7 @@ fn drain_init_load_previous(
 }
 
 fn submit_write_snapshot(
-    ops: Query<
+    ops: Populated<
         (
             Entity,
             &AcceptedStorage,
@@ -380,7 +380,7 @@ fn submit_write_snapshot(
 }
 
 fn drain_write_snapshot(
-    mut ops: Query<
+    mut ops: Populated<
         (
             Entity,
             &VaultWake,

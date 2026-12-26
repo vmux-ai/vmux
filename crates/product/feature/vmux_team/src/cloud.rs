@@ -48,9 +48,7 @@ impl bevy_app::Plugin for AccountLinkPlugin {
             Update,
             complete
                 .pipe(apply_sync_outcomes)
-                .in_set(DomainSet::Reconcile)
-                .run_if(on_message::<MutationCompleted>)
-                .run_if(any_with_component::<PendingSync>),
+                .in_set(DomainSet::Reconcile),
         );
         #[cfg(feature = "profile-sync")]
         app.add_observer(import_profile)
@@ -440,8 +438,8 @@ fn use_remote(
 }
 
 fn complete(
-    mut results: MessageReader<MutationCompleted>,
-    pending: Query<(Entity, &PendingSync), With<Root>>,
+    mut results: PopulatedMessageReader<MutationCompleted>,
+    pending: Populated<(Entity, &PendingSync), With<Root>>,
     profiles: Query<&Id, With<Profile>>,
 ) -> Vec<(Entity, Option<Failure>)> {
     let mut outcomes = Vec::new();

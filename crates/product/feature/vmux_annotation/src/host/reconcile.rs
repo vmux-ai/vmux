@@ -2,8 +2,9 @@ use std::path::{Path, PathBuf};
 use std::time::SystemTime;
 
 use bevy_app::prelude::{App, Plugin, Update};
-use bevy_ecs::prelude::{IntoScheduleConfigs, MessageReader, On, Query, Single};
-use bevy_ecs::schedule::common_conditions::{any_with_component, on_message};
+use bevy_ecs::prelude::{
+    IntoScheduleConfigs, On, Populated, PopulatedMessageReader, Query, Single,
+};
 use serde_json::Value;
 use vmux_api::annotation::{
     AnnotationAnchor, AnnotationDiffSide, AnnotationReconcileRequest, AnnotationStatus,
@@ -24,13 +25,7 @@ impl Plugin for ReconcilePlugin {
     fn build(&self, app: &mut App) {
         app.add_observer(on_request)
             .add_observer(on_tray_open)
-            .add_systems(
-                Update,
-                browser_snapshots
-                    .in_set(AnnotationSet::Sync)
-                    .run_if(on_message::<BrowserSnapshotResponse>)
-                    .run_if(any_with_component::<AnnotationRecord>),
-            );
+            .add_systems(Update, browser_snapshots.in_set(AnnotationSet::Sync));
     }
 }
 
@@ -142,8 +137,8 @@ impl FileAnchorVerifier<'_> {
 }
 
 fn browser_snapshots(
-    mut responses: MessageReader<BrowserSnapshotResponse>,
-    mut records: Query<&mut AnnotationRecord>,
+    mut responses: PopulatedMessageReader<BrowserSnapshotResponse>,
+    mut records: Populated<&mut AnnotationRecord>,
     mut state: Single<&mut AnnotationState>,
 ) {
     let now = WallTimestamp(SystemTime::now()).secs();

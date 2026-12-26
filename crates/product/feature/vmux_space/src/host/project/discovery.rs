@@ -171,7 +171,7 @@ fn start_repository_scans(
 }
 
 fn finish_repository_scans(
-    mut scans: Query<(Entity, &mut ProjectRepositoryScan)>,
+    mut scans: Populated<(Entity, &mut ProjectRepositoryScan)>,
     mut commands: Commands,
 ) {
     for (entity, mut scan) in &mut scans {
@@ -209,7 +209,7 @@ pub(super) struct PendingSpaceRepoRoots(Vec<Entity>);
 pub(super) struct RepoRootTask(pub(super) GitTask<Option<String>>);
 
 fn remember(
-    bound: Query<(
+    bound: Populated<(
         Entity,
         Ref<TabWorkspace>,
         Option<Ref<TabWorktree>>,
@@ -224,9 +224,6 @@ fn remember(
     let Some(mut config) = config.iter_mut().next() else {
         return;
     };
-    if bound.is_empty() {
-        return;
-    }
     for (tab_entity, workspace, worktree, tab) in &bound {
         if !workspace.is_changed()
             && !worktree

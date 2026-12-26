@@ -43,7 +43,7 @@ impl Plugin for PreflightPlugin {
 }
 
 fn submit_check_repo(
-    ops: Query<
+    ops: Populated<
         VaultStorageWake,
         (
             With<SyncCheckRepo>,
@@ -68,7 +68,7 @@ fn submit_check_repo(
 }
 
 fn drain_check_repo(
-    mut ops: Query<(
+    mut ops: Populated<(
         Entity,
         &VaultWake,
         Has<SyncCanceling>,
@@ -106,7 +106,7 @@ fn drain_check_repo(
 }
 
 fn submit_check_origin(
-    ops: Query<
+    ops: Populated<
         VaultStorageWake,
         (
             With<SyncCheckOrigin>,
@@ -132,7 +132,7 @@ fn submit_check_origin(
 }
 
 fn drain_check_origin(
-    mut ops: Query<SyncGitTask, With<SyncCheckOrigin>>,
+    mut ops: Populated<SyncGitTask, With<SyncCheckOrigin>>,
     mut commands: Commands,
     job_wake: Option<Res<JobWake>>,
 ) {
@@ -167,7 +167,7 @@ fn drain_check_origin(
 }
 
 fn submit_check_branch(
-    ops: Query<
+    ops: Populated<
         VaultStorageWake,
         (
             With<SyncCheckBranch>,
@@ -193,7 +193,7 @@ fn submit_check_branch(
 }
 
 fn drain_check_branch(
-    mut ops: Query<SyncGitTask, With<SyncCheckBranch>>,
+    mut ops: Populated<SyncGitTask, With<SyncCheckBranch>>,
     mut commands: Commands,
     job_wake: Option<Res<JobWake>>,
 ) {
@@ -236,7 +236,7 @@ fn drain_check_branch(
 }
 
 fn submit_key_load(
-    ops: Query<
+    ops: Populated<
         (Entity, &KeyPort, &SyncManifest, &VaultWake),
         (
             With<SyncAcquireKey>,
@@ -266,7 +266,7 @@ fn submit_key_load(
 }
 
 fn drain_key_load(
-    ops: Query<
+    ops: Populated<
         (
             Entity,
             &AcceptedStorage,
@@ -317,7 +317,7 @@ fn drain_key_load(
 }
 
 fn drain_recovery_check(
-    mut ops: Query<
+    mut ops: Populated<
         (
             Entity,
             &SyncKeyError,
@@ -356,7 +356,7 @@ fn drain_recovery_check(
 }
 
 fn submit_baseline(
-    ops: Query<
+    ops: Populated<
         (Entity, &AcceptedStorage, &SyncKeyLoan, &VaultWake),
         (
             With<SyncLoadBaseline>,
@@ -384,7 +384,7 @@ fn submit_baseline(
 }
 
 fn drain_baseline(
-    mut ops: Query<
+    mut ops: Populated<
         (
             Entity,
             &VaultWake,

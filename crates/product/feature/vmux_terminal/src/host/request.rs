@@ -37,7 +37,7 @@ pub struct RunShellRequest {
 }
 
 fn send(
-    mut reader: MessageReader<TerminalSendRequest>,
+    mut reader: PopulatedMessageReader<TerminalSendRequest>,
     focus: vmux_ecs::layout::stack::FocusedStack,
     process_index: Single<&TerminalProcessIndex>,
     terminals: Query<(Entity, &ProcessId, &ChildOf), LiveTerminal>,
@@ -77,7 +77,7 @@ fn send(
 }
 
 fn shell(
-    mut reader: MessageReader<RunShellRequest>,
+    mut reader: PopulatedMessageReader<RunShellRequest>,
     focus: vmux_ecs::layout::stack::FocusedStack,
     panes: Query<Entity, vmux_ecs::layout::pane::LeafPane>,
     terminals: Query<(Entity, &ProcessId, &ChildOf), LiveTerminal>,

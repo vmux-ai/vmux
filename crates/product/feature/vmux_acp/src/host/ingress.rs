@@ -154,7 +154,7 @@ fn subscribe_commands(
 }
 
 fn forward_command_responses(
-    mut responses: MessageReader<AgentCommandResponse>,
+    mut responses: PopulatedMessageReader<AgentCommandResponse>,
     mut requests: MessageWriter<ServiceRequest>,
 ) {
     for response in responses.read() {
@@ -166,7 +166,7 @@ fn forward_command_responses(
 }
 
 fn route_requests(
-    mut inbound: MessageReader<InboundAgentRequest>,
+    mut inbound: PopulatedMessageReader<InboundAgentRequest>,
     mut requests: MessageWriter<AgentRequestInput>,
 ) {
     for inbound in inbound.read() {
@@ -233,7 +233,7 @@ fn project_approvals(
 }
 
 fn project_statuses(
-    mut inbound: MessageReader<AgentRunStatusChanged>,
+    mut inbound: PopulatedMessageReader<AgentRunStatusChanged>,
     mut sessions: Query<
         (Entity, &SessionId, &mut RunState, &mut PromptQueue),
         (With<Session>, Without<super::page_opener::RetryRequested>),

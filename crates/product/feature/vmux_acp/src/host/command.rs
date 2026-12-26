@@ -43,7 +43,7 @@ impl bevy_app::prelude::Plugin for CommandPlugin {
 }
 
 fn notify(
-    mut requests: MessageReader<AgentRequestReady>,
+    mut requests: PopulatedMessageReader<AgentRequestReady>,
     agents: Query<(Entity, &vmux_ecs::team::Agent, Option<&vmux_ecs::ProcessId>)>,
     user: Query<Entity, With<vmux_ecs::team::User>>,
     mut attention: MessageWriter<vmux_ecs::notify::AgentAttention>,

@@ -45,33 +45,17 @@ impl Plugin for VaultUndoPlugin {
             RecentsPlugin::<String, VaultRecentTarget>::default(),
         ))
         .add_message::<DeleteVaultFileRequest>()
+        .add_systems(Update, delete_file.before(undo_set).before(archive_set))
         .add_systems(
             Update,
-            delete_file
-                .run_if(on_message::<DeleteVaultFileRequest>)
-                .before(undo_set)
-                .before(archive_set),
+            (restore_file, reapply_delete).chain().after(undo_set),
         )
-        .add_systems(
-            Update,
-            (
-                restore_file.run_if(on_message::<UndoApplied<DeletedVaultFile>>),
-                reapply_delete.run_if(on_message::<RedoApplied<DeletedVaultFile>>),
-            )
-                .chain()
-                .after(undo_set),
-        )
-        .add_systems(
-            Update,
-            restore_archived
-                .run_if(on_message::<ArchiveRestored<DeletedVaultFile>>)
-                .after(archive_set),
-        );
+        .add_systems(Update, restore_archived.after(archive_set));
     }
 }
 
 fn delete_file(
-    mut requests: MessageReader<DeleteVaultFileRequest>,
+    mut requests: PopulatedMessageReader<DeleteVaultFileRequest>,
     mut registries: Query<&mut VaultRegistry>,
     mut undo: MessageWriter<RecordUndo<DeletedVaultFile>>,
     mut archive: MessageWriter<ArchiveItem<DeletedVaultFile>>,
@@ -112,7 +96,7 @@ fn delete_file(
 }
 
 fn restore_file(
-    mut applied: MessageReader<UndoApplied<DeletedVaultFile>>,
+    mut applied: PopulatedMessageReader<UndoApplied<DeletedVaultFile>>,
     mut registries: Query<&mut VaultRegistry>,
 ) {
     let mut changed = false;
@@ -143,7 +127,7 @@ fn restore_file(
 }
 
 fn reapply_delete(
-    mut applied: MessageReader<RedoApplied<DeletedVaultFile>>,
+    mut applied: PopulatedMessageReader<RedoApplied<DeletedVaultFile>>,
     mut registries: Query<&mut VaultRegistry>,
 ) {
     let mut changed = false;
@@ -165,7 +149,7 @@ fn reapply_delete(
 }
 
 fn restore_archived(
-    mut restored: MessageReader<ArchiveRestored<DeletedVaultFile>>,
+    mut restored: PopulatedMessageReader<ArchiveRestored<DeletedVaultFile>>,
     mut registries: Query<&mut VaultRegistry>,
 ) {
     let mut changed = false;

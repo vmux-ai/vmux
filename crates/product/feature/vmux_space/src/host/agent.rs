@@ -82,7 +82,7 @@ impl Plugin for SpaceAgentPlugin {
 }
 
 fn create(
-    mut requests: MessageReader<AgentRequestMessage<AgentSpaceCreate>>,
+    mut requests: PopulatedMessageReader<AgentRequestMessage<AgentSpaceCreate>>,
     mut create: MessageWriter<crate::SpaceCreateRequest>,
     mut responses: MessageWriter<AgentCommandResponse>,
 ) {
@@ -95,7 +95,7 @@ fn create(
 }
 
 fn rename(
-    mut requests: MessageReader<AgentRequestMessage<AgentSpaceRename>>,
+    mut requests: PopulatedMessageReader<AgentRequestMessage<AgentSpaceRename>>,
     spaces: Query<(&SpaceId, Option<&Name>), With<Space>>,
     mut rename: MessageWriter<crate::SpaceRenameRequest>,
     mut responses: MessageWriter<AgentCommandResponse>,
@@ -169,7 +169,7 @@ fn rename(
 }
 
 fn delete(
-    mut requests: MessageReader<AgentRequestMessage<AgentSpaceDelete>>,
+    mut requests: PopulatedMessageReader<AgentRequestMessage<AgentSpaceDelete>>,
     spaces: Query<(&SpaceId, Option<&Name>), With<Space>>,
     mut delete: MessageWriter<crate::SpaceDeleteRequest>,
     mut responses: MessageWriter<AgentCommandResponse>,

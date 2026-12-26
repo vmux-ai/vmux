@@ -70,15 +70,12 @@ fn apply_responses(
 }
 
 fn reply(
-    responses: Query<(Entity, &ExtensionCall, &ExtensionResponse), Added<ExtensionResponse>>,
-    bridge: Option<Single<&ExtensionBridgeServer>>,
+    responses: Populated<(Entity, &ExtensionCall, &ExtensionResponse), Added<ExtensionResponse>>,
+    If(bridge): If<Single<&ExtensionBridgeServer>>,
     mut order_sequence: Single<&mut SequenceCounter<BridgeOrder>>,
     cached: Query<(Entity, &crate::Id, &CachedBridgeResponse)>,
     mut commands: Commands,
 ) {
-    let Some(bridge) = bridge.as_deref() else {
-        return;
-    };
     for (entity, pending, outcome) in &responses {
         if !pending.send_to_bridge {
             continue;

@@ -1,7 +1,7 @@
 use std::path::PathBuf;
 
 use bevy_app::prelude::{App, Plugin, Update};
-use bevy_ecs::prelude::{IntoScheduleConfigs, MessageReader, Query, on_message};
+use bevy_ecs::prelude::{IntoScheduleConfigs, PopulatedMessageReader, Query};
 use serde::{Deserialize, Serialize};
 use vmux_ecs::{
     ArchivePlugin, ArchiveRestored, ArchiveSet, RedoApplied, UndoApplied, UndoPlugin, UndoSet,
@@ -30,26 +30,13 @@ impl Plugin for TasksUndoPlugin {
             UndoToastBridgePlugin::<DeletedTask>::default(),
             ArchivePlugin::<DeletedTask>::default(),
         ))
-        .add_systems(
-            Update,
-            (
-                restore.run_if(on_message::<UndoApplied<DeletedTask>>),
-                reapply.run_if(on_message::<RedoApplied<DeletedTask>>),
-            )
-                .chain()
-                .after(undo_set),
-        )
-        .add_systems(
-            Update,
-            restore_archived
-                .run_if(on_message::<ArchiveRestored<DeletedTask>>)
-                .after(archive_set),
-        );
+        .add_systems(Update, (restore, reapply).chain().after(undo_set))
+        .add_systems(Update, restore_archived.after(archive_set));
     }
 }
 
 fn restore(
-    mut applied: MessageReader<UndoApplied<DeletedTask>>,
+    mut applied: PopulatedMessageReader<UndoApplied<DeletedTask>>,
     mut boards: Query<&mut TasksBoard>,
 ) {
     for event in applied.read() {
@@ -77,7 +64,7 @@ fn restore(
 }
 
 fn reapply(
-    mut applied: MessageReader<RedoApplied<DeletedTask>>,
+    mut applied: PopulatedMessageReader<RedoApplied<DeletedTask>>,
     mut boards: Query<&mut TasksBoard>,
 ) {
     for event in applied.read() {
@@ -105,7 +92,7 @@ fn reapply(
 }
 
 fn restore_archived(
-    mut restored: MessageReader<ArchiveRestored<DeletedTask>>,
+    mut restored: PopulatedMessageReader<ArchiveRestored<DeletedTask>>,
     mut boards: Query<&mut TasksBoard>,
 ) {
     for event in restored.read() {

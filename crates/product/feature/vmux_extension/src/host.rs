@@ -153,12 +153,7 @@ impl Plugin for ExtensionHostPlugin {
                 windows::ExtensionWindowsPlugin,
                 manager_page::ManagerPagePlugin,
             ))
-            .add_systems(
-                Update,
-                request_install
-                    .after(AgentRequestRouteSet)
-                    .run_if(on_message::<AgentRequestMessage<AgentBrowserInstallExtension>>),
-            );
+            .add_systems(Update, request_install.after(AgentRequestRouteSet));
     }
 }
 
@@ -181,7 +176,7 @@ struct DrainBridgeSet;
 struct SyncWindowsSet;
 
 fn request_install(
-    mut requests: MessageReader<AgentRequestMessage<AgentBrowserInstallExtension>>,
+    mut requests: PopulatedMessageReader<AgentRequestMessage<AgentBrowserInstallExtension>>,
     mut install: MessageWriter<crate::ExtensionInstallRequest>,
     mut responses: MessageWriter<AgentCommandResponse>,
 ) {

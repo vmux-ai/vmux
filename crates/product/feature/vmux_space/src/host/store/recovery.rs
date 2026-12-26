@@ -179,13 +179,10 @@ fn resolve_ready(
 
 fn mark_restore_pending(
     _trigger: On<Loaded>,
-    store: Option<Single<Entity, (With<AutoSave<WorkspaceStore>>, With<WorkspaceLoading>)>>,
+    If(store): If<Single<Entity, (With<AutoSave<WorkspaceStore>>, With<WorkspaceLoading>)>>,
     mut restore_requests: MessageWriter<LayoutRestoreRequest>,
     mut commands: Commands,
 ) {
-    let Some(store) = store else {
-        return;
-    };
     commands
         .entity(*store)
         .remove::<WorkspaceLoading>()
@@ -195,15 +192,13 @@ fn mark_restore_pending(
 }
 
 fn complete_restore(
-    mut committed: MessageReader<LayoutRestoreCommitted>,
+    mut committed: PopulatedMessageReader<LayoutRestoreCommitted>,
     mut restore: Single<&mut WorkspaceRestore>,
     mut state: Single<&mut State, With<AutoSave<WorkspaceStore>>>,
     store: Single<Entity, With<RestorePending>>,
     mut commands: Commands,
 ) {
-    if committed.read().count() == 0 {
-        return;
-    }
+    committed.clear();
     restore.complete = true;
     state.phase = vmux_ecs::store::Phase::Ready;
     commands.entity(*store).remove::<RestorePending>();

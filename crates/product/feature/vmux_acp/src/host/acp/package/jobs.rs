@@ -37,7 +37,7 @@ pub(crate) struct FileExistsOutcome(pub(crate) Result<FileExists, String>);
 pub(crate) struct FileExists(pub(crate) bool);
 
 fn submit_exists(
-    pending: Query<
+    pending: Populated<
         (Entity, &Exists, &OperationState),
         (
             With<Operation>,

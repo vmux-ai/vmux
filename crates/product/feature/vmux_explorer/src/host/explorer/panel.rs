@@ -115,7 +115,7 @@ fn reset_sent(
 }
 
 fn load_defaults(
-    config: Option<Res<ExplorerPanelConfig>>,
+    If(config): If<Res<ExplorerPanelConfig>>,
     mut panel: Single<&mut ExplorerPanelDefaults>,
     views: Query<Entity, With<ExplorerDocument>>,
     mut commands: Commands,
@@ -123,9 +123,6 @@ fn load_defaults(
     if panel.loaded {
         return;
     }
-    let Some(config) = config else {
-        return;
-    };
     panel.default_visible = config.default_visible;
     panel.width = config.width.clamp(TreeWidth::MIN, TreeWidth::MAX);
     panel.loaded = true;
@@ -138,16 +135,13 @@ fn load_defaults(
 }
 
 fn emit(
-    views: Query<(Entity, Option<&ChildOf>, Option<&ExplorerPanelViewport>), PanelUnsentReady>,
+    views: Populated<(Entity, Option<&ChildOf>, Option<&ExplorerPanelViewport>), PanelUnsentReady>,
     visibility: Query<&StackExplorerVisibility>,
     panel_views: Query<&StackExplorerView>,
     panel: Single<&ExplorerPanelDefaults>,
-    browsers: Option<NonSend<Browsers>>,
+    If(browsers): If<NonSend<Browsers>>,
     mut commands: Commands,
 ) {
-    let Some(browsers) = browsers.as_deref() else {
-        return;
-    };
     for (entity, child_of, viewport) in &views {
         if !browsers.can_emit_to(&entity) {
             continue;
@@ -400,7 +394,7 @@ fn viewport_width(
         .remove::<ExplorerPanelSent>();
 }
 
-fn mark_document(views: Query<Entity, Changed<ExplorerDocument>>, mut commands: Commands) {
+fn mark_document(views: Populated<Entity, Changed<ExplorerDocument>>, mut commands: Commands) {
     for entity in &views {
         commands
             .entity(entity)
@@ -410,7 +404,7 @@ fn mark_document(views: Query<Entity, Changed<ExplorerDocument>>, mut commands: 
 }
 
 fn reflow(
-    mut views: Query<
+    mut views: Populated<
         (
             Entity,
             Option<&ChildOf>,

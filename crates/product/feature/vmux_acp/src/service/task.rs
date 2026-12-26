@@ -108,7 +108,7 @@ impl TaskWake for Notify {
 }
 
 fn collect(
-    mut tasks: Query<(Entity, &mut TokioTask, &CompletionWake), Without<Joined>>,
+    mut tasks: Populated<(Entity, &mut TokioTask, &CompletionWake), Without<Joined>>,
     mut commands: Commands,
 ) {
     for (entity, mut task, notify) in &mut tasks {

@@ -42,7 +42,7 @@ impl Plugin for InspectPlugin {
 }
 
 fn submit_list_remote_refs(
-    ops: Query<
+    ops: Populated<
         VaultStorageWake,
         (
             With<ConnectListRemoteRefs>,
@@ -72,7 +72,7 @@ fn submit_list_remote_refs(
 }
 
 fn drain_list_remote_refs(
-    mut ops: Query<ConnectGitTask, With<ConnectListRemoteRefs>>,
+    mut ops: Populated<ConnectGitTask, With<ConnectListRemoteRefs>>,
     mut commands: Commands,
     job_wake: Option<Res<JobWake>>,
 ) {
@@ -112,7 +112,7 @@ fn drain_list_remote_refs(
 }
 
 fn submit_validate_log(
-    ops: Query<
+    ops: Populated<
         (Entity, &AcceptedStorage, &ConnectRemoteBranch, &VaultWake),
         (
             With<ConnectValidateLog>,
@@ -142,7 +142,7 @@ fn submit_validate_log(
 }
 
 fn drain_validate_log(
-    mut ops: Query<(ConnectGitTask, Has<OriginMutation>), With<ConnectValidateLog>>,
+    mut ops: Populated<(ConnectGitTask, Has<OriginMutation>), With<ConnectValidateLog>>,
     mut commands: Commands,
     job_wake: Option<Res<JobWake>>,
 ) {
@@ -186,7 +186,7 @@ fn drain_validate_log(
 }
 
 fn submit_read_remote_manifest(
-    ops: Query<
+    ops: Populated<
         (Entity, &AcceptedStorage, &ConnectRemoteBranch, &VaultWake),
         (
             With<ConnectReadRemoteManifest>,
@@ -212,7 +212,7 @@ fn submit_read_remote_manifest(
 }
 
 fn drain_read_remote_manifest(
-    mut ops: Query<(ConnectGitTask, Has<OriginMutation>), With<ConnectReadRemoteManifest>>,
+    mut ops: Populated<(ConnectGitTask, Has<OriginMutation>), With<ConnectReadRemoteManifest>>,
     mut commands: Commands,
     job_wake: Option<Res<JobWake>>,
 ) {
@@ -248,7 +248,7 @@ fn drain_read_remote_manifest(
 }
 
 fn submit_remote_key_load(
-    ops: Query<
+    ops: Populated<
         (Entity, &KeyPort, &ConnectVaultId, &VaultWake),
         (
             With<ConnectLoadRemoteKey>,
@@ -277,7 +277,7 @@ fn submit_remote_key_load(
 }
 
 fn drain_remote_key_load(
-    ops: Query<
+    ops: Populated<
         (
             Entity,
             &ConnectKeyPending,
@@ -323,7 +323,7 @@ fn drain_remote_key_load(
 }
 
 fn submit_check_recipients(
-    ops: Query<
+    ops: Populated<
         (Entity, &AcceptedStorage, &ConnectRemoteBranch, &VaultWake),
         (
             With<ConnectCheckRecipients>,
@@ -354,7 +354,7 @@ fn submit_check_recipients(
 }
 
 fn drain_check_recipients(
-    mut ops: Query<
+    mut ops: Populated<
         (
             Entity,
             &ConnectKeyError,

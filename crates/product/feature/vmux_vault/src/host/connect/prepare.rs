@@ -133,7 +133,7 @@ fn claim_repo(
 }
 
 fn drain_folder_dialog(
-    ops: Query<(
+    ops: Populated<(
         Entity,
         &VaultWake,
         Has<ConnectCanceling>,
@@ -191,7 +191,7 @@ fn drain_folder_dialog(
     }
 }
 fn submit_folder_bare_check(
-    ops: Query<
+    ops: Populated<
         (Entity, &ConnectFolderTarget, &VaultWake),
         (
             With<ConnectFolderCheckBare>,
@@ -218,7 +218,7 @@ fn submit_folder_bare_check(
 }
 
 fn drain_folder_bare_check(
-    mut ops: Query<
+    mut ops: Populated<
         (
             Entity,
             &ConnectFolderTarget,
@@ -270,7 +270,7 @@ fn drain_folder_bare_check(
 }
 
 fn submit_folder_init_bare(
-    ops: Query<
+    ops: Populated<
         (Entity, &ConnectFolderMode, &ConnectFolderTarget, &VaultWake),
         (
             With<ConnectFolderInitBare>,
@@ -304,7 +304,7 @@ fn submit_folder_init_bare(
 }
 
 fn drain_folder_init_bare(
-    mut ops: Query<
+    mut ops: Populated<
         (
             Entity,
             &ConnectFolderTarget,
@@ -349,7 +349,7 @@ fn drain_folder_init_bare(
 }
 
 fn submit_ensure_repo(
-    ops: Query<
+    ops: Populated<
         VaultStorageWake,
         (
             With<ConnectEnsureRepo>,
@@ -371,7 +371,7 @@ fn submit_ensure_repo(
 }
 
 fn drain_ensure_repo(
-    mut ops: Query<
+    mut ops: Populated<
         (
             Entity,
             Has<ConnectAfterInitGhCreate>,
@@ -416,7 +416,7 @@ fn drain_ensure_repo(
 }
 
 fn submit_resolve_url(
-    ops: Query<
+    ops: Populated<
         (Entity, &ConnectRemoteMode, &VaultWake),
         (
             With<ConnectResolveUrl>,
@@ -470,7 +470,7 @@ fn submit_resolve_url(
 }
 
 fn drain_resolve_url(
-    mut ops: Query<ConnectGitTask, With<ConnectResolveUrl>>,
+    mut ops: Populated<ConnectGitTask, With<ConnectResolveUrl>>,
     mut commands: Commands,
     job_wake: Option<Res<JobWake>>,
 ) {

@@ -111,7 +111,7 @@ fn spawn_stack_root(existing: Query<(), With<PasteBufferStack>>, mut commands: C
 }
 
 fn push(
-    mut requests: MessageReader<PushPasteBuffer>,
+    mut requests: PopulatedMessageReader<PushPasteBuffer>,
     stacks: Query<Entity, With<PasteBufferStack>>,
     mut existing: Query<(Entity, &mut Order), With<PasteBuffer>>,
     mut seq: ResMut<PasteBufferSequence>,
@@ -330,13 +330,10 @@ impl PasteBufferPreview<'_> {
 }
 
 fn apply_osc52_clipboard(
-    mut writes: MessageReader<TerminalClipboardWrite>,
-    process_index: Option<Single<&TerminalProcessIndex>>,
+    mut writes: PopulatedMessageReader<TerminalClipboardWrite>,
+    If(process_index): If<Single<&TerminalProcessIndex>>,
     settings: Query<&TerminalSettings>,
 ) {
-    let Some(process_index) = process_index else {
-        return;
-    };
     let allowed = settings.iter().next().is_none_or(|t| t.osc52_clipboard);
     for write in writes.read() {
         if !allowed || write.text.is_empty() || write.text.len() > 1024 * 1024 {

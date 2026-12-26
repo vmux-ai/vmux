@@ -327,7 +327,7 @@ fn lease(
 }
 
 fn receipt(
-    probes: Query<
+    probes: Populated<
         (
             Entity,
             &Selected,

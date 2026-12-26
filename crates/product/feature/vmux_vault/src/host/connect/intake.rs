@@ -414,7 +414,7 @@ fn admit_choose_cloud_folder(
 fn cancel(
     namespaces: Query<&Generation<VaultNamespace>, With<KeyNamespace>>,
     keys: Query<&Generation<VaultKey>, With<VaultKey>>,
-    ops: Query<
+    ops: Populated<
         (
             Entity,
             &OperationTarget,
