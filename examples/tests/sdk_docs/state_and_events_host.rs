@@ -42,11 +42,9 @@ fn seed_counter(mut commands: Commands) {
     commands.spawn((Counter, Count(0)));
 }
 
-type UnlockedCounter = (With<Counter>, Without<Locked>);
-
 fn on_increment(
     trigger: On<UiEvent<IncrementCounter>>,
-    mut counters: Query<&mut Count, UnlockedCounter>,
+    mut counters: Query<&mut Count, (With<Counter>, Without<Locked>)>,
 ) {
     for mut count in &mut counters {
         count.0 += trigger.event().delta;

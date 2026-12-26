@@ -77,11 +77,9 @@ fn create_counter(mut requests: MessageReader<CreateCounter>, mut commands: Comm
     }
 }
 
-type UnlockedCounter = (With<Counter>, Without<Locked>);
-
 fn update_count(
     mut requests: MessageReader<UpdateCount>,
-    mut counters: Query<&mut Count, UnlockedCounter>,
+    mut counters: Query<&mut Count, (With<Counter>, Without<Locked>)>,
 ) {
     for req in requests.read() {
         if let Ok(mut count) = counters.get_mut(req.entity) {
