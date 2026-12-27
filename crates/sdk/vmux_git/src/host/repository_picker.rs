@@ -2,7 +2,7 @@ use std::path::PathBuf;
 
 use bevy_app::{App, Plugin, Update};
 use bevy_ecs::prelude::*;
-use vmux_dialog::{DialogId, DialogPlugin, DialogSet, FileDialogCompleted, OpenFileDialogRequest};
+use vmux_dialog::{DialogId, DialogSet, FileDialogCompleted, OpenFileDialogRequest};
 use vmux_ecs::{OperationBundle, OperationState, OperationTarget, UiEvent, UiPlugin, UiStateWrite};
 use vmux_path::UserHome;
 
@@ -13,12 +13,11 @@ pub(super) struct RepositoryPickerPlugin;
 
 impl Plugin for RepositoryPickerPlugin {
     fn build(&self, app: &mut App) {
-        app.add_plugins((
-            DialogPlugin,
-            UiPlugin::events::<GitRepositoryPickerRequest>(),
-        ))
-        .add_observer(request)
-        .add_systems(Update, poll_repository_pickers.after(DialogSet::Execute));
+        app.add_plugins(UiPlugin::events::<GitRepositoryPickerRequest>())
+            .add_message::<OpenFileDialogRequest>()
+            .add_message::<FileDialogCompleted>()
+            .add_observer(request)
+            .add_systems(Update, poll_repository_pickers.after(DialogSet::Execute));
     }
 }
 
@@ -102,7 +101,7 @@ fn poll_repository_pickers(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use vmux_dialog::{DialogBackend, DialogTestBackend, FileDialogOutcome};
+    use vmux_dialog::{DialogBackend, DialogPlugin, DialogTestBackend, FileDialogOutcome};
     use vmux_ecs::time::TimePlugin;
     use vmux_ecs::{OperationPlugin, UiIpcPlugin};
     use vmux_test::{RecordedUiState, UiStateRecorderPlugin};
@@ -119,6 +118,7 @@ mod tests {
             TimePlugin,
             UiIpcPlugin,
             OperationPlugin,
+            DialogPlugin,
             RepositoryPickerPlugin,
         ));
         let webview = app.world_mut().spawn_empty().id();
@@ -153,6 +153,7 @@ mod tests {
                 TimePlugin,
                 UiIpcPlugin,
                 OperationPlugin,
+                DialogPlugin,
                 RepositoryPickerPlugin,
                 UiStateRecorderPlugin::<GitUiState>::default(),
             ));
