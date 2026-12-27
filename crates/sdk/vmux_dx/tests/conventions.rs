@@ -67,6 +67,8 @@ mod inventory_registries;
 mod job_trait;
 #[path = "conventions/layout_boundaries.rs"]
 mod layout_boundaries;
+#[path = "conventions/long_chain.rs"]
+mod long_chain;
 #[path = "conventions/lsp_boundaries.rs"]
 mod lsp_boundaries;
 #[path = "conventions/module_layout.rs"]
@@ -129,6 +131,8 @@ mod ui_state;
 mod ui_tokens;
 #[path = "conventions/unused_deps.rs"]
 mod unused_deps;
+#[path = "conventions/vague_system_verbs.rs"]
+mod vague_system_verbs;
 #[path = "conventions/vmux_lint_allows.rs"]
 mod vmux_lint_allows;
 
