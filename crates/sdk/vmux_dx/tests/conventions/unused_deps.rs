@@ -13,6 +13,7 @@ const MACRO_IMPLIED_DEPS: &[&str] = &[
 
 const FEATURE_UNIFICATION_ALLOWLIST: &[(&str, &str)] = &[
     ("vmux_inspect", "bevy_utils"),
+    ("vmux_test", "bevy_utils"),
     ("vmux_mobile", "objc2-quartz-core"),
     ("vmux_browser", "objc2-quartz-core"),
     ("vmux_tui", "objc2-quartz-core"),

@@ -85,9 +85,6 @@ impl EditCoreItem<'_, '_> {
         self.transaction.last_group = Some(group);
         let _ = RevisionChanged::from(&mut *self.revision);
         let at = self.primary().head;
-        if self.navigation.changes.last() != Some(&at) {
-            self.navigation.changes.push(at);
-        }
-        self.navigation.change_index = self.navigation.changes.len().saturating_sub(1);
+        let _ = super::marks::ChangeRecorded::from((&mut *self.navigation, at));
     }
 }

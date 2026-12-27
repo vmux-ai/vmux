@@ -1,4 +1,4 @@
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, VecDeque};
 use std::path::{Path, PathBuf};
 
 use bevy_app::prelude::*;
@@ -24,6 +24,8 @@ use crate::host::status::FileInitialMetaSent;
 use crate::platform::{EditorPlatform, Host};
 use crate::storage::LocalFs;
 
+const MAX_PREVIEW_THUMBNAILS: usize = 256;
+
 pub(crate) struct MediaPlugin;
 
 impl Plugin for MediaPlugin {
@@ -37,6 +39,7 @@ impl Plugin for MediaPlugin {
             Update,
             (
                 sync_allowlist.after(EditorFileLoadedSet),
+                sync_preview_root.after(EditorFileLoadedSet),
                 send_initial
                     .after(EditorFileLoadedSet)
                     .after(sync_allowlist),
@@ -77,6 +80,7 @@ struct FilePreviewProjection {
     root: PathBuf,
     selected: Option<FilePreviewItem>,
     thumbnails: BTreeMap<String, String>,
+    thumbnail_order: VecDeque<String>,
 }
 
 #[derive(EntityEvent)]
@@ -334,6 +338,19 @@ fn drain_thumb_tasks(
     }
 }
 
+fn sync_preview_root(
+    mut projections: Query<(&FileView, &mut FilePreviewProjection), Changed<FileView>>,
+) {
+    for (file, mut projection) in &mut projections {
+        if projection.root != file.path {
+            projection.root.clone_from(&file.path);
+            projection.selected = None;
+            projection.thumbnails.clear();
+            projection.thumbnail_order.clear();
+        }
+    }
+}
+
 fn project_preview(
     trigger: On<FilePreviewReady>,
     files: Query<&FileView>,
@@ -350,16 +367,28 @@ fn project_preview(
     }
     let mut projection = projections.get(entity).cloned().unwrap_or_default();
     if projection.root != event.root {
-        projection = FilePreviewProjection {
-            root: event.root.clone(),
-            ..Default::default()
-        };
+        projection.root = event.root.clone();
+        projection.selected = None;
+        projection.thumbnails.clear();
+        projection.thumbnail_order.clear();
     }
     if event.thumb {
         if let PreviewKind::Image { url } = &event.kind {
+            if projection.thumbnails.contains_key(&event.path) {
+                projection
+                    .thumbnail_order
+                    .retain(|existing| existing != &event.path);
+            }
             projection
                 .thumbnails
                 .insert(event.path.clone(), url.clone());
+            projection.thumbnail_order.push_back(event.path.clone());
+            while projection.thumbnails.len() > MAX_PREVIEW_THUMBNAILS {
+                let Some(oldest) = projection.thumbnail_order.pop_front() else {
+                    break;
+                };
+                projection.thumbnails.remove(&oldest);
+            }
         }
     } else {
         projection.selected = Some(FilePreviewItem {
@@ -401,5 +430,156 @@ fn file_open_external(
             .spawn(move || {
                 let _ = child.wait();
             });
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn trigger_thumb(app: &mut App, webview: Entity, root: &Path, path: &str, url: &str) {
+        app.world_mut().trigger(FilePreviewReady {
+            webview,
+            root: root.to_path_buf(),
+            path: path.to_string(),
+            thumb: true,
+            kind: PreviewKind::Image {
+                url: url.to_string(),
+            },
+        });
+        app.world_mut().flush();
+    }
+
+    #[test]
+    fn preview_thumbnails_stay_bounded_with_oldest_first_eviction() {
+        let mut harness = vmux_test::TestApp::new(1_000).with_plugin(MediaPlugin);
+        let root = PathBuf::from("/tmp/gallery");
+        let webview = harness
+            .app
+            .world_mut()
+            .spawn(FileView { path: root.clone() })
+            .id();
+
+        let total = MAX_PREVIEW_THUMBNAILS + 32;
+        for index in 0..total {
+            trigger_thumb(
+                &mut harness.app,
+                webview,
+                &root,
+                &format!("img_{index:04}.png"),
+                &format!("data:image/png;base64,{index}"),
+            );
+        }
+
+        let projection = harness
+            .app
+            .world()
+            .get::<FilePreviewProjection>(webview)
+            .expect("projection exists");
+        assert_eq!(projection.thumbnails.len(), MAX_PREVIEW_THUMBNAILS);
+        assert_eq!(projection.thumbnail_order.len(), MAX_PREVIEW_THUMBNAILS);
+        assert!(!projection.thumbnails.contains_key("img_0000.png"));
+        assert!(!projection.thumbnails.contains_key("img_0031.png"));
+        assert!(projection.thumbnails.contains_key("img_0032.png"));
+        assert!(
+            projection
+                .thumbnails
+                .contains_key(&format!("img_{:04}.png", total - 1))
+        );
+
+        trigger_thumb(
+            &mut harness.app,
+            webview,
+            &root,
+            "img_0032.png",
+            "data:image/png;base64,refreshed",
+        );
+        trigger_thumb(
+            &mut harness.app,
+            webview,
+            &root,
+            "img_extra.png",
+            "data:image/png;base64,extra",
+        );
+
+        let projection = harness
+            .app
+            .world()
+            .get::<FilePreviewProjection>(webview)
+            .expect("projection exists");
+        assert_eq!(projection.thumbnails.len(), MAX_PREVIEW_THUMBNAILS);
+        assert_eq!(
+            projection
+                .thumbnails
+                .get("img_0032.png")
+                .map(String::as_str),
+            Some("data:image/png;base64,refreshed")
+        );
+        assert!(!projection.thumbnails.contains_key("img_0033.png"));
+        assert!(projection.thumbnails.contains_key("img_extra.png"));
+    }
+
+    #[test]
+    fn preview_thumbnails_clear_when_directory_root_changes() {
+        let mut harness = vmux_test::TestApp::new(1_000).with_plugin(MediaPlugin);
+        let dir_a = PathBuf::from("/tmp/dir_a");
+        let dir_b = PathBuf::from("/tmp/dir_b");
+        let dir_c = PathBuf::from("/tmp/dir_c");
+        let webview = harness
+            .app
+            .world_mut()
+            .spawn(FileView {
+                path: dir_a.clone(),
+            })
+            .id();
+
+        trigger_thumb(&mut harness.app, webview, &dir_a, "a1.png", "url-a1");
+        trigger_thumb(&mut harness.app, webview, &dir_a, "a2.png", "url-a2");
+        assert_eq!(
+            harness
+                .app
+                .world()
+                .get::<FilePreviewProjection>(webview)
+                .expect("projection exists")
+                .thumbnails
+                .len(),
+            2
+        );
+
+        harness
+            .app
+            .world_mut()
+            .get_mut::<FileView>(webview)
+            .expect("file view exists")
+            .path = dir_b.clone();
+        harness.update();
+
+        let projection = harness
+            .app
+            .world()
+            .get::<FilePreviewProjection>(webview)
+            .expect("projection exists");
+        assert_eq!(projection.root, dir_b);
+        assert!(projection.thumbnails.is_empty());
+        assert!(projection.thumbnail_order.is_empty());
+
+        trigger_thumb(&mut harness.app, webview, &dir_b, "b1.png", "url-b1");
+        harness
+            .app
+            .world_mut()
+            .get_mut::<FileView>(webview)
+            .expect("file view exists")
+            .path = dir_c.clone();
+        trigger_thumb(&mut harness.app, webview, &dir_c, "c1.png", "url-c1");
+
+        let projection = harness
+            .app
+            .world()
+            .get::<FilePreviewProjection>(webview)
+            .expect("projection exists");
+        assert_eq!(projection.root, dir_c);
+        assert_eq!(projection.thumbnails.len(), 1);
+        assert!(!projection.thumbnails.contains_key("b1.png"));
+        assert!(projection.thumbnails.contains_key("c1.png"));
     }
 }
