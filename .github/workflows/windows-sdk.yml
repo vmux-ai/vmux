@@ -81,7 +81,7 @@ jobs:
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           cargo test --locked -p vmux_ui --no-default-features
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          cargo test --locked -p vmux_ecs --no-default-features --features contracts,store,records,ui,cli,watch --lib
+          cargo test --locked -p vmux_ecs --no-default-features --features contracts,records,ui,cli,watch --lib
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           cargo test --locked -p vmux_project --no-default-features --features contracts --lib
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }

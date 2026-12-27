@@ -288,7 +288,7 @@ impl Scope {
         repository.package(
             "vmux_ecs",
             "sdk",
-            &[("store", &[]), ("records", &[])],
+            &[("records", &[])],
             &[("portable", "../portable", "")],
         );
         repository.write("crates/product/feature/vmux_extension/src/core.rs", "");

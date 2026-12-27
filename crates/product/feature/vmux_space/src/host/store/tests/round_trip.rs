@@ -184,6 +184,7 @@ fn bookmark_card_choices_survive_workspace_save_and_load() {
                 bevy_app::TaskPoolPlugin::default(),
                 bevy_time::TimePlugin,
                 TestCorePlugins,
+                SchemaPlugin,
                 WorkspaceStoredPlugin::<Space>::default(),
                 WorkspaceStoredPlugin::<SideSheetSectionsExpanded>::default(),
             ))
@@ -205,6 +206,7 @@ fn bookmark_card_choices_survive_workspace_save_and_load() {
                 bevy_time::TimePlugin,
                 AssetPlugin::default(),
                 TestCorePlugins,
+                SchemaPlugin,
                 WorkspaceStoredPlugin::<Space>::default(),
                 WorkspaceStoredPlugin::<SideSheetSectionsExpanded>::default(),
             ))

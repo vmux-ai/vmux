@@ -167,7 +167,7 @@ impl CoreConsumer {
             ("vmux_ecs", "", true),
             ("vmux_ecs", "contracts", true),
             ("vmux_ecs", "ui", true),
-            ("vmux_ecs", "store", true),
+            ("vmux_store", "", true),
             ("vmux_test", "", true),
             ("vmux_page", "host", true),
             ("vmux_window", "", true),
