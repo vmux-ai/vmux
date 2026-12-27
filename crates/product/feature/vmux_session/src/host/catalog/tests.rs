@@ -91,14 +91,16 @@ impl Published {
         trigger: On<UiStateWrite<SessionScopeUiState>>,
         mut published: ResMut<Published>,
     ) {
+        let state = <SessionScopeUiState as vmux_api::UiState>::from_updates(
+            None,
+            vec![trigger.event().update.clone()],
+        );
         published.scopes.push((
             trigger.event().webview,
-            trigger
-                .event()
-                .update
+            state
                 .sessions
-                .iter()
-                .map(|session| session.id.clone())
+                .into_iter()
+                .map(|session| session.id)
                 .collect(),
         ));
     }

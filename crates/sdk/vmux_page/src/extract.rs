@@ -20,7 +20,7 @@ impl<Source, State> Default for ExtractUiStatePlugin<Source, State> {
 impl<Source, State> Plugin for ExtractUiStatePlugin<Source, State>
 where
     Source: Component,
-    State: UiStateContract<Update = State> + PartialEq + for<'a> From<&'a Source>,
+    State: UiStateContract + PartialEq + Into<State::Update> + for<'a> From<&'a Source>,
 {
     fn build(&self, app: &mut App) {
         app.configure_sets(PostUpdate, ExtractUiStateSet.before(UiStateFlushSet))
@@ -38,7 +38,7 @@ fn extract<Source, State>(
     mut writer: UiStateWriter<State>,
 ) where
     Source: Component,
-    State: UiStateContract<Update = State> + PartialEq + for<'a> From<&'a Source>,
+    State: UiStateContract + PartialEq + Into<State::Update> + for<'a> From<&'a Source>,
 {
     for (entity, source) in &changed {
         writer.sync(entity, State::from(source));

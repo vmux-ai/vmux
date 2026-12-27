@@ -20,7 +20,8 @@ pub use terminal::{
 };
 pub use ui_contract::{MAX_UI_CONTRACT_PERMISSIONS, UiContractPermissions, UiPermissionTable};
 pub use ui_state::{
-    UiState, UiStateFrame, UiStatePatch, UiStateProjection, UiStateRegistrar, UiStateSet,
+    UiState, UiStateFrame, UiStatePatch, UiStatePatchField, UiStateProjection, UiStateRegistrar,
+    UiStateSet,
 };
 pub use url_presentation::UrlPresentation;
 pub use vmux_macro::{

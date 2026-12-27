@@ -26,7 +26,7 @@ impl PublishedStates {
             return;
         }
         let Ok(frame) = rkyv::from_bytes::<
-            UiStateFrame<ShortcutUiState, ShortcutUiState>,
+            UiStateFrame<ShortcutUiState, <ShortcutUiState as UiStateContract>::Update>,
             rkyv::rancor::Error,
         >(trigger.event().payload.bytes()) else {
             return;

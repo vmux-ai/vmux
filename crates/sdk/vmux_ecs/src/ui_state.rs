@@ -4,7 +4,7 @@ use bevy_app::{App, Plugin};
 use bevy_ecs::prelude::{
     Add, Commands, Entity, EntityEvent, Mut, On, Query, Remove, ResMut, World,
 };
-use bevy_ecs::system::SystemParam;
+use bevy_ecs::system::{Command, SystemParam};
 use rkyv::api::high::HighSerializer;
 use rkyv::ser::allocator::ArenaHandle;
 use rkyv::util::AlignedVec;
@@ -135,29 +135,16 @@ impl<S: UiStateContract> UiStateWriter<'_, '_, S> {
             updates.dirty = true;
             return;
         }
-        self.commands.queue(move |world: &mut World| {
-            if world.get_entity(webview).is_err() {
-                return;
-            }
-            world.resource_scope(|world, mut cache: Mut<UiStateCache<S>>| {
-                if let Some(mut updates) = world.get_mut::<UiState<S>>(webview) {
-                    UiStateStore::push(&mut updates, key, update, &mut cache.0);
-                    updates.dirty = true;
-                    return;
-                }
-                let mut updates = UiState::<S> {
-                    dirty: true,
-                    ..Default::default()
-                };
-                UiStateStore::push(&mut updates, key, update, &mut cache.0);
-                world.entity_mut(webview).insert(updates);
-            });
+        self.commands.queue(UiStatePushCommand::<S> {
+            webview,
+            key,
+            update,
         });
     }
 
     pub fn sync(&mut self, webview: Entity, state: S) -> bool
     where
-        S: UiStateContract<Update = S> + PartialEq,
+        S: UiStateContract + PartialEq + Into<S::Update>,
     {
         let key = self
             .metadata
@@ -166,12 +153,27 @@ impl<S: UiStateContract> UiStateWriter<'_, '_, S> {
             .and_then(CacheStore::<S>::key);
         if let Ok(existing) = self.updates.get(webview)
             && existing.key == key
-            && (existing.updates.last() == Some(&state)
-                || (existing.updates.is_empty()
-                    && (existing.synced || existing.delivery_attempts < 3)
-                    && existing.retained.as_ref() == Some(&state)))
         {
-            return false;
+            if existing.updates.is_empty() {
+                if S::AUTO_DIFF
+                    && existing.synced
+                    && let Some(prev) = existing.retained.as_ref()
+                {
+                    let Some(diff) = state.diff_from(prev) else {
+                        return false;
+                    };
+                    self.push(webview, diff);
+                    return true;
+                }
+                if (existing.synced || existing.delivery_attempts < 3)
+                    && existing.retained.as_ref() == Some(&state)
+                {
+                    return false;
+                }
+            } else if S::from_updates(existing.retained.clone(), existing.updates.clone()) == state
+            {
+                return false;
+            }
         }
         self.push(webview, state);
         true
@@ -179,14 +181,14 @@ impl<S: UiStateContract> UiStateWriter<'_, '_, S> {
 
     pub fn push_if_changed(&mut self, webview: Entity, state: S) -> bool
     where
-        S: UiStateContract<Update = S> + PartialEq,
+        S: UiStateContract + PartialEq + Into<S::Update>,
     {
         self.sync(webview, state)
     }
 
     pub fn sync_all(&mut self, webviews: impl IntoIterator<Item = Entity>, state: &S) -> bool
     where
-        S: UiStateContract<Update = S> + PartialEq,
+        S: UiStateContract + PartialEq + Into<S::Update>,
     {
         let mut pushed = false;
         for webview in webviews {
@@ -207,22 +209,67 @@ impl<S: UiStateContract> UiStateWriter<'_, '_, S> {
             updates.dirty = true;
             return;
         }
-        self.commands.queue(move |world: &mut World| {
-            if world.get_entity(webview).is_err() {
+        self.commands.queue(UiStateRestoreCommand::<S> {
+            webview,
+            key,
+            state,
+        });
+    }
+}
+
+struct UiStatePushCommand<S: UiStateContract> {
+    webview: Entity,
+    key: Option<String>,
+    update: S::Update,
+}
+
+impl<S: UiStateContract> Command for UiStatePushCommand<S> {
+    type Out = ();
+
+    fn apply(self, world: &mut World) {
+        if world.get_entity(self.webview).is_err() {
+            return;
+        }
+        world.resource_scope(|world, mut cache: Mut<UiStateCache<S>>| {
+            if let Some(mut updates) = world.get_mut::<UiState<S>>(self.webview) {
+                UiStateStore::push(&mut updates, self.key, self.update, &mut cache.0);
+                updates.dirty = true;
                 return;
             }
-            if let Some(mut updates) = world.get_mut::<UiState<S>>(webview) {
-                UiStateStore::replace(&mut updates, key, state);
-                updates.dirty = true;
-            } else {
-                let mut updates = UiState::<S> {
-                    dirty: true,
-                    ..Default::default()
-                };
-                UiStateStore::replace(&mut updates, key, state);
-                world.entity_mut(webview).insert(updates);
-            }
+            let mut updates = UiState::<S> {
+                dirty: true,
+                ..Default::default()
+            };
+            UiStateStore::push(&mut updates, self.key, self.update, &mut cache.0);
+            world.entity_mut(self.webview).insert(updates);
         });
+    }
+}
+
+struct UiStateRestoreCommand<S: UiStateContract> {
+    webview: Entity,
+    key: Option<String>,
+    state: Option<S>,
+}
+
+impl<S: UiStateContract> Command for UiStateRestoreCommand<S> {
+    type Out = ();
+
+    fn apply(self, world: &mut World) {
+        if world.get_entity(self.webview).is_err() {
+            return;
+        }
+        if let Some(mut updates) = world.get_mut::<UiState<S>>(self.webview) {
+            UiStateStore::replace(&mut updates, self.key, self.state);
+            updates.dirty = true;
+        } else {
+            let mut updates = UiState::<S> {
+                dirty: true,
+                ..Default::default()
+            };
+            UiStateStore::replace(&mut updates, self.key, self.state);
+            world.entity_mut(self.webview).insert(updates);
+        }
     }
 }
 

@@ -59,7 +59,11 @@ impl SearchFixture {
         trigger: On<UiStateWrite<ExplorerSearchPaginationUiState>>,
         mut states: ResMut<CapturedPagination>,
     ) {
-        states.0.push(trigger.event().update.clone());
+        let state = <ExplorerSearchPaginationUiState as vmux_api::UiState>::from_updates(
+            states.0.last().cloned(),
+            vec![trigger.event().update.clone()],
+        );
+        states.0.push(state);
     }
 
     fn wait_completed(&mut self) -> ExplorerSearchCompleted {

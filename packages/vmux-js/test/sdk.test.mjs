@@ -72,6 +72,28 @@ test("memoryTransport delivers snapshots, folds incremental updates, and sends U
   client.dispose();
 });
 
+test("defineUiState default apply merges automatic field-level delta patches", () => {
+  const transport = memoryTransport();
+  const client = createVmuxClient({ transport });
+  const unsub = client.subscribe(TodoState, () => {});
+
+  transport.pushSnapshot("todo_ui@1", {
+    items: [{ id: 1, title: "Keep me" }],
+    filter: "all",
+    remaining: 1,
+  });
+  transport.pushUpdates("todo_ui@1", [{ remaining: 0 }, { filter: null }]);
+
+  assert.deepEqual(client.getSnapshot(TodoState), {
+    items: [{ id: 1, title: "Keep me" }],
+    filter: null,
+    remaining: 0,
+  });
+
+  unsub();
+  client.dispose();
+});
+
 test("cefTransport bridges window.cef.listen and window.cef.emit", async () => {
   const emitted = [];
   const handlers = new Map();

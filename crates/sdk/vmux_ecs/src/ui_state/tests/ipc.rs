@@ -1,7 +1,8 @@
 use super::super::*;
-use crate::ui::{UiIpcEpoch, UiIpcGeneration, UiIpcNavigationRevision};
+use crate::ui::{UiEmitEvent, UiIpcEpoch, UiIpcGeneration, UiIpcNavigationRevision, UiSurface};
 use bevy_ecs::prelude::Res;
 use bevy_ecs::prelude::{Resource, With};
+use rkyv::rancor::Error as RkyvError;
 use vmux_api::{BinEvent, PageReady};
 
 #[vmux_api::ui_state(Default, Eq)]
@@ -14,7 +15,7 @@ struct Recorded {
     frames: Vec<UiStateFrame<CounterUiState, CounterUiState>>,
 }
 
-fn record_emit(trigger: On<crate::ui::UiEmitEvent>, mut recorded: ResMut<Recorded>) {
+fn record_emit(trigger: On<UiEmitEvent>, mut recorded: ResMut<Recorded>) {
     if trigger.event().id != CounterUiState::id() {
         return;
     }
@@ -164,7 +165,7 @@ fn sync_skips_unchanged_snapshots_and_pushes_on_change() {
     app.add_plugins((UiIpcPlugin, UiPlugin::<CounterUiState>::default()))
         .init_resource::<Recorded>()
         .add_observer(record_emit);
-    app.world_mut().spawn(crate::ui::UiSurface::new(
+    app.world_mut().spawn(UiSurface::new(
         "app://sync",
         "Sync",
         &[CounterUiState::PERMISSION],
@@ -198,7 +199,7 @@ struct ToggleDelivery {
     delivered: Vec<UiStateFrame<CounterUiState, CounterUiState>>,
 }
 
-fn record_toggle_emit(trigger: On<crate::ui::UiEmitEvent>, mut state: ResMut<ToggleDelivery>) {
+fn record_toggle_emit(trigger: On<UiEmitEvent>, mut state: ResMut<ToggleDelivery>) {
     if trigger.event().id != CounterUiState::id() {
         return;
     }
@@ -222,7 +223,7 @@ fn sync_rearms_delivery_after_retry_exhaustion() {
         .insert_resource(DesiredCount(5))
         .add_observer(record_toggle_emit)
         .add_systems(bevy_app::Update, sync_counter);
-    app.world_mut().spawn(crate::ui::UiSurface::new(
+    app.world_mut().spawn(UiSurface::new(
         "app://retry",
         "Retry",
         &[CounterUiState::PERMISSION],
@@ -282,7 +283,7 @@ fn ui_plugin_switches_between_binary_and_json_per_surface() {
     .add_observer(on_reset);
     let rust_page = app
         .world_mut()
-        .spawn(crate::ui::UiSurface::new(
+        .spawn(UiSurface::new(
             "app://rust",
             "Rust Page",
             &[CounterUiState::PERMISSION, BumpEvent::PERMISSION],
@@ -291,7 +292,7 @@ fn ui_plugin_switches_between_binary_and_json_per_surface() {
     let js_page = app
         .world_mut()
         .spawn(
-            crate::ui::UiSurface::new(
+            UiSurface::new(
                 "http://127.0.0.1:3030/",
                 "JS Page",
                 &[
@@ -366,4 +367,172 @@ fn ui_plugin_switches_between_binary_and_json_per_surface() {
     assert_eq!(app.world().resource::<Bumped>().0, vec![5]);
     assert_eq!(app.world().resource::<ResetCount>().0, 1);
     assert_eq!(app.world().resource::<RecordedJson>().0.len(), 2);
+}
+
+#[vmux_api::ui_state(Default, Eq)]
+struct LargePayloadUiState {
+    items: Vec<String>,
+    count: u32,
+    selected: Option<String>,
+}
+
+type LargePayloadFrame =
+    UiStateFrame<LargePayloadUiState, <LargePayloadUiState as UiStateContract>::Update>;
+
+#[derive(Resource, Default)]
+struct RecordedLargeFrames {
+    frames: Vec<(usize, LargePayloadFrame)>,
+}
+
+fn record_large_emit(trigger: On<UiEmitEvent>, mut recorded: ResMut<RecordedLargeFrames>) {
+    if trigger.event().id != LargePayloadUiState::id() {
+        return;
+    }
+    trigger.event().receipt.mark_delivered();
+    let bytes = trigger.event().payload.bytes();
+    let frame = rkyv::from_bytes::<LargePayloadFrame, RkyvError>(bytes).unwrap();
+    recorded.frames.push((bytes.len(), frame));
+}
+
+#[test]
+fn auto_diff_transmits_only_changed_fields_skips_noops_and_replays_full_snapshot() {
+    let mut app = App::new();
+    app.add_plugins((UiIpcPlugin, UiStatePlugin::<LargePayloadUiState>::default()))
+        .init_resource::<RecordedLargeFrames>()
+        .init_resource::<RecordedJson>()
+        .add_observer(record_large_emit)
+        .add_observer(record_json_emit);
+
+    let binary_page = app
+        .world_mut()
+        .spawn(UiSurface::new(
+            "app://large-binary",
+            "Large Binary",
+            &[LargePayloadUiState::PERMISSION],
+        ))
+        .id();
+    let json_page = app
+        .world_mut()
+        .spawn(
+            UiSurface::new(
+                "http://127.0.0.1:3031/",
+                "Large JSON",
+                &[LargePayloadUiState::PERMISSION],
+            )
+            .json(),
+        )
+        .id();
+
+    let items: Vec<String> = (0..128)
+        .map(|index| format!("row-{index:04}-{}", "a".repeat(80)))
+        .collect();
+    let initial = LargePayloadUiState {
+        items: items.clone(),
+        count: 1,
+        selected: Some("row-0001".to_string()),
+    };
+
+    app.world_mut()
+        .trigger(UiStateWrite::<LargePayloadUiState>::from_event(
+            binary_page,
+            &initial,
+        ));
+    app.world_mut()
+        .trigger(UiStateWrite::<LargePayloadUiState>::from_event(
+            json_page, &initial,
+        ));
+    app.update();
+
+    let recorded = &app.world().resource::<RecordedLargeFrames>().frames;
+    assert_eq!(recorded.len(), 1);
+    assert!(recorded[0].0 > 10_000);
+    assert_eq!(recorded[0].1, UiStateFrame::Snapshot(initial.clone()));
+    let json_initial = app.world().resource::<RecordedJson>().0[0].len();
+    assert!(json_initial > 10_000);
+
+    app.world_mut()
+        .trigger(UiStateWrite::<LargePayloadUiState>::from_event(
+            binary_page,
+            &initial,
+        ));
+    app.world_mut()
+        .trigger(UiStateWrite::<LargePayloadUiState>::from_event(
+            json_page, &initial,
+        ));
+    app.update();
+    assert_eq!(
+        app.world().resource::<RecordedLargeFrames>().frames.len(),
+        1
+    );
+    assert_eq!(app.world().resource::<RecordedJson>().0.len(), 1);
+
+    let incremented = LargePayloadUiState {
+        count: 2,
+        ..initial.clone()
+    };
+    app.world_mut()
+        .trigger(UiStateWrite::<LargePayloadUiState>::from_event(
+            binary_page,
+            &incremented,
+        ));
+    app.world_mut()
+        .trigger(UiStateWrite::<LargePayloadUiState>::from_event(
+            json_page,
+            &incremented,
+        ));
+    app.update();
+
+    let recorded = &app.world().resource::<RecordedLargeFrames>().frames;
+    assert_eq!(recorded.len(), 2);
+    assert!(
+        recorded[1].0 < 128,
+        "expected binary delta IPC < 128 bytes, got {} bytes",
+        recorded[1].0
+    );
+    let UiStateFrame::Updates(ref updates) = recorded[1].1 else {
+        panic!("expected updates frame on field mutation");
+    };
+    assert_eq!(updates.len(), 1);
+    assert!(updates[0].items.is_none());
+    assert_eq!(updates[0].count, Some(2));
+    assert!(updates[0].selected.is_none());
+    let reconstructed = LargePayloadUiState::from_updates(Some(initial.clone()), updates.clone());
+    assert_eq!(reconstructed, incremented);
+
+    let json_delta = &app.world().resource::<RecordedJson>().0[1];
+    assert!(
+        json_delta.len() < 128,
+        "expected json delta IPC < 128 bytes, got {} bytes: {json_delta}",
+        json_delta.len()
+    );
+    let parsed: serde_json::Value = serde_json::from_str(json_delta).unwrap();
+    assert_eq!(parsed["kind"], "updates");
+    assert_eq!(parsed["payload"], serde_json::json!([{ "count": 2 }]));
+
+    let cleared = LargePayloadUiState {
+        selected: None,
+        ..incremented.clone()
+    };
+    app.world_mut()
+        .trigger(UiStateWrite::<LargePayloadUiState>::from_event(
+            binary_page,
+            &cleared,
+        ));
+    app.update();
+    let recorded = &app.world().resource::<RecordedLargeFrames>().frames;
+    assert_eq!(recorded.len(), 3);
+    assert!(recorded[2].0 < 128);
+    let UiStateFrame::Updates(ref clear_updates) = recorded[2].1 else {
+        panic!("expected updates frame on option clear");
+    };
+    let reconstructed_cleared =
+        LargePayloadUiState::from_updates(Some(reconstructed), clear_updates.clone());
+    assert_eq!(reconstructed_cleared, cleared);
+
+    app.world_mut().trigger(UiPageReady { page: binary_page });
+    app.update();
+    let recorded = &app.world().resource::<RecordedLargeFrames>().frames;
+    assert_eq!(recorded.len(), 4);
+    assert!(recorded[3].0 > 10_000);
+    assert_eq!(recorded[3].1, UiStateFrame::Snapshot(cleared));
 }

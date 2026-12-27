@@ -29,6 +29,55 @@ impl<S> UiStateEmitPlugin<S> {
             state: PhantomData,
         }
     }
+
+    fn next_frame(updates: &mut UiState<S>) -> Option<UiStateFrame<S, S::Update>>
+    where
+        S: UiStateContract,
+    {
+        let pending = std::mem::take(&mut updates.updates);
+        let send_snapshot = updates.replay || !updates.synced;
+        if pending.is_empty() {
+            let (true, Some(retained)) = (send_snapshot, updates.retained.as_ref()) else {
+                return None;
+            };
+            if updates.navigation_pending && !retained.navigation_ready() {
+                return None;
+            }
+            (updates.navigation_pending, updates.pending_snapshot) = (false, true);
+            return Some(UiStateFrame::Snapshot(retained.clone()));
+        }
+        if send_snapshot {
+            let mut state = S::from_updates(updates.retained.take(), pending);
+            if updates.navigation_pending && !state.navigation_ready() {
+                state.retain();
+                updates.retained = Some(state);
+                return None;
+            }
+            (updates.navigation_pending, updates.pending_snapshot) = (false, true);
+            let frame = UiStateFrame::Snapshot(state.clone());
+            state.retain();
+            updates.retained = Some(state);
+            return Some(frame);
+        }
+        if S::AUTO_DIFF {
+            if let Some(retained) = updates.retained.as_mut() {
+                let diff = retained.diff_updates(pending)?;
+                retained.retain();
+                return Some(UiStateFrame::Updates(vec![diff]));
+            }
+            let mut state = S::from_updates(None, pending);
+            (updates.navigation_pending, updates.pending_snapshot) = (false, true);
+            let frame = UiStateFrame::Snapshot(state.clone());
+            state.retain();
+            updates.retained = Some(state);
+            return Some(frame);
+        }
+        let frame = UiStateFrame::Updates(pending.clone());
+        let mut state = S::from_updates(updates.retained.take(), pending);
+        state.retain();
+        updates.retained = Some(state);
+        Some(frame)
+    }
 }
 
 #[derive(Resource)]
@@ -139,35 +188,8 @@ fn prepare<S>(
             updates.pending_delivery = true;
             continue;
         }
-        let pending = std::mem::take(&mut updates.updates);
-        let send_snapshot = updates.replay || !updates.synced;
-        let frame = if pending.is_empty() {
-            let (true, Some(retained)) = (send_snapshot, updates.retained.as_ref()) else {
-                continue;
-            };
-            if updates.navigation_pending && !retained.navigation_ready() {
-                continue;
-            }
-            (updates.navigation_pending, updates.pending_snapshot) = (false, true);
-            UiStateFrame::<S, S::Update>::Snapshot(retained.clone())
-        } else if send_snapshot {
-            let mut state = S::from_updates(updates.retained.take(), pending);
-            if updates.navigation_pending && !state.navigation_ready() {
-                state.retain();
-                updates.retained = Some(state);
-                continue;
-            }
-            (updates.navigation_pending, updates.pending_snapshot) = (false, true);
-            let frame = UiStateFrame::<S, S::Update>::Snapshot(state.clone());
-            state.retain();
-            updates.retained = Some(state);
-            frame
-        } else {
-            let frame = UiStateFrame::<S, S::Update>::Updates(pending.clone());
-            let mut state = S::from_updates(updates.retained.take(), pending);
-            state.retain();
-            updates.retained = Some(state);
-            frame
+        let Some(frame) = UiStateEmitPlugin::<S>::next_frame(updates) else {
+            continue;
         };
         match wire {
             UiWireFormat::Binary => {
