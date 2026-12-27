@@ -8,7 +8,7 @@ use bevy_ecs::resource::Resource;
 use bevy_ecs::schedule::IntoScheduleConfigs;
 use bevy_ecs::system::{Commands, ResMut};
 use vmux_deeplink::{
-    ArgvDeepLinks, ChannelSender, DeepLinkError, DeepLinkOpened, DeepLinkPlugin, DeepLinkReceived,
+    ArgvReceived, ChannelSender, DeepLinkError, DeepLinkOpened, DeepLinkPlugin, DeepLinkReceived,
     DeepLinkRejected, DeepLinkSet, DeepLinkSource, DeepLinkTarget, FileAssociation,
     FileAssociationSpec, LinuxDesktopMimeTypes, MacosPlistEntry, MessageSender, SchemeRole,
     UrlScheme, WindowsRegistryEntry, WindowsRegistryManifest,
@@ -32,7 +32,7 @@ fn record_events(
 fn test_app() -> App {
     let mut app = App::new();
     app.init_resource::<RecordedDeepLinks>()
-        .add_plugins(DeepLinkPlugin)
+        .add_plugins(DeepLinkPlugin::default())
         .add_systems(Update, record_events.after(DeepLinkSet::Route));
     app
 }
@@ -327,20 +327,65 @@ fn channel_and_single_instance_message_sender_handoff_routes_into_deep_link_open
 }
 
 #[test]
-fn argv_extraction_filters_flags_and_preserves_positional_links() {
-    let argv = vec![
-        "/Applications/MyApp.app/Contents/MacOS/myapp".to_string(),
-        "--profile".to_string(),
-        "-psn_0_12345".to_string(),
-        "myapp://open/doc?id=7".to_string(),
-        "--".to_string(),
-        "-leading-dash.md".to_string(),
-    ];
-    let parsed = ArgvDeepLinks::parse(&argv);
-    assert_eq!(parsed.items.len(), 2);
-    assert_eq!(parsed.items[0].raw, "myapp://open/doc?id=7");
-    assert_eq!(parsed.items[0].source, DeepLinkSource::CliArgv);
-    assert_eq!(parsed.items[1].raw, "-leading-dash.md");
+fn argv_received_message_filters_os_flags_and_routes_through_ecs() {
+    let mut app = test_app();
+    let scheme_entity = app
+        .world_mut()
+        .spawn(UrlScheme::try_from("myapp").expect("myapp scheme"))
+        .id();
+    let assoc_entity = app
+        .world_mut()
+        .spawn(FileAssociation::try_from("md").expect("md assoc"))
+        .id();
+
+    app.world_mut()
+        .resource_mut::<Messages<ArgvReceived>>()
+        .write(ArgvReceived(vec![
+            "/Applications/MyApp.app/Contents/MacOS/myapp".to_string(),
+            "--profile".to_string(),
+            "-psn_0_12345".to_string(),
+            "myapp://open/doc?id=7".to_string(),
+            "--".to_string(),
+            "-leading-dash.md".to_string(),
+            "unknown://nope".to_string(),
+        ]));
+    app.update();
+
+    let log = app.world().resource::<RecordedDeepLinks>();
+    assert_eq!(log.opened.len(), 2);
+    assert_eq!(log.opened[0].matched_entity, scheme_entity);
+    assert_eq!(log.opened[0].source, DeepLinkSource::CliArgv);
+    assert_eq!(
+        log.opened[0].target,
+        DeepLinkTarget::Url {
+            scheme: "myapp".to_string(),
+            raw: "myapp://open/doc?id=7".to_string(),
+            host: Some("open".to_string()),
+            path: "/doc".to_string(),
+            query_pairs: vec![("id".to_string(), "7".to_string())],
+        }
+    );
+    assert_eq!(log.opened[1].matched_entity, assoc_entity);
+    assert_eq!(log.opened[1].source, DeepLinkSource::CliArgv);
+    assert_eq!(
+        log.opened[1].target,
+        DeepLinkTarget::FilePath(PathBuf::from("-leading-dash.md"))
+    );
+    assert_eq!(log.rejected.len(), 1);
+    assert_eq!(
+        log.rejected[0].error,
+        DeepLinkError::UnregisteredScheme("unknown".to_string())
+    );
+}
+
+#[test]
+fn startup_argv_plugin_option_composes_cleanly() {
+    let mut app = App::new();
+    app.add_plugins(DeepLinkPlugin {
+        read_startup_argv: true,
+    });
+    app.update();
+    assert!(app.is_plugin_added::<DeepLinkPlugin>());
 }
 
 #[test]

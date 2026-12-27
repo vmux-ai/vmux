@@ -1,18 +1,39 @@
 use std::env;
 
-use super::DeepLinkPlatform;
-use crate::model::{DeepLinkReceived, DeepLinkSource};
+use bevy_app::{App, Plugin, Startup, Update};
+use bevy_ecs::message::{MessageReader, MessageWriter};
+use bevy_ecs::schedule::IntoScheduleConfigs;
 
-pub(crate) struct Platform;
+use crate::DeepLinkSet;
+use crate::model::{ArgvReceived, DeepLinkReceived, DeepLinkSource};
 
-impl DeepLinkPlatform for Platform {
-    fn extract_argv(args: &[String]) -> Vec<DeepLinkReceived> {
-        let mut results = Vec::new();
+pub(crate) struct PlatformDeepLinkPlugin {
+    pub(crate) read_startup_argv: bool,
+}
+
+impl Plugin for PlatformDeepLinkPlugin {
+    fn build(&self, app: &mut App) {
+        app.add_systems(Update, parse_argv.in_set(DeepLinkSet::Ingest));
+        if self.read_startup_argv {
+            app.add_systems(Startup, read_process_argv);
+        }
+    }
+}
+
+fn read_process_argv(mut argv: MessageWriter<ArgvReceived>) {
+    argv.write(ArgvReceived(env::args().collect()));
+}
+
+fn parse_argv(
+    mut incoming: MessageReader<ArgvReceived>,
+    mut received: MessageWriter<DeepLinkReceived>,
+) {
+    for batch in incoming.read() {
         let mut literal = false;
-        for arg in args.iter().skip(1) {
+        for arg in batch.0.iter().skip(1) {
             if literal {
                 if !arg.trim().is_empty() {
-                    results.push(DeepLinkReceived {
+                    received.write(DeepLinkReceived {
                         raw: arg.clone(),
                         source: DeepLinkSource::CliArgv,
                     });
@@ -27,17 +48,11 @@ impl DeepLinkPlatform for Platform {
                 continue;
             }
             if !arg.trim().is_empty() {
-                results.push(DeepLinkReceived {
+                received.write(DeepLinkReceived {
                     raw: arg.clone(),
                     source: DeepLinkSource::CliArgv,
                 });
             }
         }
-        results
-    }
-
-    fn current_process_argv() -> Vec<DeepLinkReceived> {
-        let args: Vec<String> = env::args().collect();
-        Self::extract_argv(&args)
     }
 }

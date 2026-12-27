@@ -1,17 +1,17 @@
 use bevy_app::{App, Plugin, Startup, Update};
-use bevy_ecs::message::MessageReader;
+use bevy_ecs::message::{MessageReader, Messages};
 use bevy_ecs::name::Name;
 use bevy_ecs::schedule::IntoScheduleConfigs;
 use bevy_ecs::system::Commands;
 use vmux_sdk::deeplink::{
-    DeepLinkOpened, DeepLinkPlugin, DeepLinkReceived, DeepLinkRejected, DeepLinkSet,
+    ArgvReceived, DeepLinkOpened, DeepLinkPlugin, DeepLinkReceived, DeepLinkRejected, DeepLinkSet,
     DeepLinkSource, FileAssociation, FileAssociationSpec, LinuxDesktopMimeTypes, MacosPlistEntry,
     MessageSender, SchemeRole, UrlScheme, WindowsRegistryManifest,
 };
 
 fn main() {
     let mut app = App::new();
-    app.add_plugins((DeepLinkPlugin, DeepLinkExamplePlugin));
+    app.add_plugins((DeepLinkPlugin::default(), DeepLinkExamplePlugin));
     app.update();
 
     let sender = app
@@ -23,13 +23,15 @@ fn main() {
         source: DeepLinkSource::SingleInstanceIpc,
     });
     let _ = sender.send(DeepLinkReceived {
-        raw: "/workspace/README.md".to_string(),
-        source: DeepLinkSource::CliArgv,
-    });
-    let _ = sender.send(DeepLinkReceived {
         raw: "unknown://ignored".to_string(),
         source: DeepLinkSource::OsLaunch,
     });
+    app.world_mut()
+        .resource_mut::<Messages<ArgvReceived>>()
+        .write(ArgvReceived(vec![
+            "myapp".to_string(),
+            "/workspace/README.md".to_string(),
+        ]));
     app.update();
 
     let schemes = [UrlScheme::try_from(("myapp", SchemeRole::Editor)).expect("valid scheme")];

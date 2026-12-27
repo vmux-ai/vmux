@@ -4,14 +4,14 @@ use bevy_ecs::message::{MessageReader, MessageWriter};
 use bevy_ecs::observer::On;
 use bevy_ecs::schedule::IntoScheduleConfigs;
 use bevy_ecs::system::Query;
-use vmux_channel::{AsyncChannelPlugin, ChannelReceived, MessageMode};
+use vmux_channel::{AsyncChannelPlugin, ChannelReceived};
 use vmux_ecs::system_set;
 
 pub use manifest::{
     LinuxDesktopMimeTypes, MacosPlistEntry, WindowsRegistryEntry, WindowsRegistryManifest,
 };
 pub use model::{
-    ArgvDeepLinks, DeepLinkError, DeepLinkOpened, DeepLinkReceived, DeepLinkRejected,
+    ArgvReceived, DeepLinkError, DeepLinkOpened, DeepLinkReceived, DeepLinkRejected,
     DeepLinkSource, DeepLinkTarget, FileAssociation, FileAssociationSpec, SchemeRole, UrlScheme,
 };
 pub use vmux_channel::{AsyncChannel, ChannelSender, MessageSender};
@@ -20,28 +20,33 @@ mod manifest;
 mod model;
 mod platform;
 
-#[derive(Default)]
-pub struct DeepLinkPlugin;
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct DeepLinkPlugin {
+    pub read_startup_argv: bool,
+}
 
 impl Plugin for DeepLinkPlugin {
     fn build(&self, app: &mut App) {
-        if !app.is_plugin_added::<AsyncChannelPlugin<DeepLinkReceived>>() {
-            app.add_plugins(AsyncChannelPlugin::<DeepLinkReceived>::default());
-        }
-        if !app.is_plugin_added::<AsyncChannelPlugin<DeepLinkReceived, MessageMode>>() {
-            app.add_plugins(AsyncChannelPlugin::message::<DeepLinkReceived>());
-        }
-        app.add_message::<DeepLinkReceived>()
-            .add_message::<DeepLinkOpened>()
-            .add_message::<DeepLinkRejected>()
-            .configure_sets(Update, DeepLinkSet::Route)
-            .add_observer(on_channel_received)
-            .add_systems(Update, route.in_set(DeepLinkSet::Route));
+        app.add_plugins((
+            AsyncChannelPlugin::<DeepLinkReceived>::default(),
+            AsyncChannelPlugin::message::<DeepLinkReceived>(),
+            platform::PlatformDeepLinkPlugin {
+                read_startup_argv: self.read_startup_argv,
+            },
+        ))
+        .add_message::<ArgvReceived>()
+        .add_message::<DeepLinkReceived>()
+        .add_message::<DeepLinkOpened>()
+        .add_message::<DeepLinkRejected>()
+        .configure_sets(Update, (DeepLinkSet::Ingest, DeepLinkSet::Route).chain())
+        .add_observer(on_channel_received)
+        .add_systems(Update, route.in_set(DeepLinkSet::Route));
     }
 }
 
 #[system_set]
 pub enum DeepLinkSet {
+    Ingest,
     Route,
 }
 

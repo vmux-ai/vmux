@@ -5,8 +5,6 @@ use bevy_ecs::entity::Entity;
 use bevy_ecs::message::Message;
 use url::Url;
 
-use crate::platform::{DeepLinkPlatform, Host};
-
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
 pub enum SchemeRole {
     #[default]
@@ -248,6 +246,9 @@ pub enum DeepLinkError {
     ParseFailed(String),
 }
 
+#[derive(Message, Clone, Debug, Default, PartialEq, Eq)]
+pub struct ArgvReceived(pub Vec<String>);
+
 #[derive(Message, Clone, Debug, PartialEq, Eq)]
 pub struct DeepLinkReceived {
     pub raw: String,
@@ -265,37 +266,6 @@ pub struct DeepLinkOpened {
 pub struct DeepLinkRejected {
     pub raw: String,
     pub error: DeepLinkError,
-}
-
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
-pub struct ArgvDeepLinks {
-    pub items: Vec<DeepLinkReceived>,
-}
-
-impl ArgvDeepLinks {
-    pub fn parse(args: &[String]) -> Self {
-        Self {
-            items: Host::extract_argv(args),
-        }
-    }
-
-    pub fn from_current_process() -> Self {
-        Self {
-            items: Host::current_process_argv(),
-        }
-    }
-}
-
-impl From<&[String]> for ArgvDeepLinks {
-    fn from(args: &[String]) -> Self {
-        Self::parse(args)
-    }
-}
-
-impl From<Vec<String>> for ArgvDeepLinks {
-    fn from(args: Vec<String>) -> Self {
-        Self::parse(&args)
-    }
 }
 
 #[derive(Clone, Copy)]
