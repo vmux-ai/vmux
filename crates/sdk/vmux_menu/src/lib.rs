@@ -19,6 +19,8 @@ pub mod macro_support {
     pub use bevy_ecs::prelude::{ChildOf, Commands, Component, Entity};
 }
 
+#[cfg(feature = "native")]
+mod accelerator;
 mod action;
 #[cfg(feature = "native")]
 mod native;
