@@ -1,0 +1,23 @@
+[package]
+name = "vmux_deeplink"
+description = "Declarative custom URL schemes, file associations, and single-instance deep-link routing Bevy ECS plugin"
+version.workspace = true
+edition.workspace = true
+license = "MIT OR Apache-2.0"
+homepage.workspace = true
+repository.workspace = true
+readme = "README.md"
+keywords = ["bevy", "ecs", "deeplink", "url-scheme", "vmux"]
+categories = ["os", "gui"]
+
+[dependencies]
+bevy_app = { workspace = true }
+bevy_ecs = { workspace = true }
+thiserror = { workspace = true }
+tracing = "0.1"
+url = { workspace = true }
+vmux_channel = { version = "=0.0.35", path = "../vmux_channel" }
+vmux_ecs = { version = "=0.0.35", path = "../vmux_ecs" }
+
+[lints]
+workspace = true

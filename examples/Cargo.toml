@@ -58,6 +58,10 @@ db = [
     "dep:vmux_sdk",
     "vmux_sdk/db",
 ]
+deeplink = [
+    "dep:vmux_sdk",
+    "vmux_sdk/deeplink",
+]
 tui-dom = [
     "dep:dioxus",
     "dep:vmux_sdk",
@@ -426,3 +430,8 @@ required-features = ["window"]
 name = "db"
 path = "primitives/db.rs"
 required-features = ["db"]
+
+[[example]]
+name = "deeplink"
+path = "primitives/deeplink.rs"
+required-features = ["deeplink"]

@@ -29,6 +29,8 @@ pub use vmux_channel as channel;
 pub use vmux_crash as crash;
 #[cfg(feature = "db")]
 pub use vmux_db as db;
+#[cfg(feature = "deeplink")]
+pub use vmux_deeplink as deeplink;
 #[cfg(feature = "dialog")]
 pub use vmux_dialog as dialog;
 #[cfg(feature = "diff")]
