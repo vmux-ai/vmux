@@ -75,7 +75,7 @@ mod core_tests {
             vmux_lsp::LspPlugin,
             vmux_flex::FlexPlugin,
             VmuxRuntimePlugin,
-            vmux_command::CommandPlugin,
+            vmux_command::CommandPlugin::default(),
             vmux_setting::SettingPlugin,
             vmux_session::SessionPlugin,
             vmux_layout::LayoutPlugin::default(),

@@ -117,7 +117,7 @@ impl Plugin for TuiRuntimePlugin {
         ))
         .add_plugins((
             vmux_setting::SettingPlugin,
-            vmux_command::CommandPlugin,
+            vmux_command::CommandPlugin::default(),
             vmux_layout::LayoutPlugin::default(),
             vmux_space::SpacePlugin,
             vmux_shortcut::ShortcutPlugin,

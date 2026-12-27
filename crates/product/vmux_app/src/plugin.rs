@@ -33,8 +33,7 @@ impl PluginGroup for DesktopAppPlugins {
         let builder = builder.add(VmuxRuntimePlugin);
         builder
             .add(vmux_account::AccountPlugin::default())
-            .add(vmux_command::CommandPlugin)
-            .add(vmux_command::CommandBarPlugin)
+            .add(vmux_command::CommandPlugin { command_bar: true })
             .add(vmux_setting::SettingPlugin)
             .add(vmux_session::SessionPlugin)
             .add(vmux_layout::LayoutPlugin::default())
