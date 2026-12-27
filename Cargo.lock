@@ -2494,7 +2494,7 @@ dependencies = [
  "jni 0.21.1",
  "lazy-js-bundle",
  "libc",
- "muda 0.17.2",
+ "muda",
  "ndk",
  "ndk-context",
  "ndk-sys",
@@ -5024,27 +5024,6 @@ dependencies = [
  "png 0.17.16",
  "thiserror 2.0.22",
  "windows-sys 0.60.2",
-]
-
-[[package]]
-name = "muda"
-version = "0.19.2"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "47a2e3dff89cd322c66647942668faee0a2b1f88ea6cbb4d374b4a8d7e92528c"
-dependencies = [
- "crossbeam-channel",
- "dpi",
- "gtk",
- "keyboard-types",
- "libxdo",
- "objc2 0.6.4",
- "objc2-app-kit 0.3.2",
- "objc2-core-foundation",
- "objc2-foundation 0.3.2",
- "once_cell",
- "png 0.18.1",
- "thiserror 2.0.22",
- "windows-sys 0.61.2",
 ]
 
 [[package]]
@@ -8489,7 +8468,7 @@ dependencies = [
  "crossbeam-channel",
  "dirs",
  "libappindicator",
- "muda 0.17.2",
+ "muda",
  "objc2 0.6.4",
  "objc2-app-kit 0.3.2",
  "objc2-core-foundation",

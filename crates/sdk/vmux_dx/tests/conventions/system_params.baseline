@@ -398,7 +398,6 @@ crates/sdk/vmux_lsp/src/lib.rs|Lookup
 crates/sdk/vmux_lsp/src/tool_runtime.rs|Context
 crates/sdk/vmux_mcp/src/request.rs|RequestRouter
 crates/sdk/vmux_menu/src/native.rs|BarMenuTree
-crates/sdk/vmux_menu/src/native.rs|ContextMenuTree
 crates/sdk/vmux_page/src/host/components.rs|TargetWindows
 crates/sdk/vmux_page/src/host/native.rs|NativePages
 crates/sdk/vmux_process/src/plugin/poll.rs|ProcessPoll
