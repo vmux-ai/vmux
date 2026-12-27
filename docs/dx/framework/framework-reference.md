@@ -39,9 +39,9 @@ Enable capabilities on `vmux_sdk` (`MIT OR Apache-2.0`) for standalone external 
 
 | Target | Core ECS / Headless / Runner / HTTP / QUIC | Native Desktop Window (`vmux_window` + `vmux_page` + `vmux_menu`) | Product Host |
 |---|---|---|---|
-| macOS (Apple Silicon) | Verified | Verified (Wry + Dioxus + `muda`, CEF-free) | Verified (`vmux_desktop`) |
-| Linux (CI) | Verified | Verified in CI (Wry WebKitGTK + `bevy_winit` + `muda` GTK, CEF-free) | Headless / CLI / Daemon |
-| Windows (CI) | Verified (SDK native stack) | Verified in CI (Wry WebView2 + `bevy_winit` + `muda` Win32, CEF-free) | Unverified |
+| macOS (Apple Silicon) | Verified | Verified (Wry + Dioxus + native AppKit `vmux_menu`, CEF-free) | Verified (`vmux_desktop`) |
+| Linux (CI) | Verified | Verified in CI (Wry WebKitGTK + `bevy_winit` + `vmux_menu`, CEF-free) | Headless / CLI / Daemon |
+| Windows (CI) | Verified (SDK native stack) | Verified in CI (Wry WebView2 + `bevy_winit` + native Win32 `vmux_menu`, CEF-free) | Unverified |
 | iOS | Core verified | `vmux_page` Wry support | Verified (`vmux_mobile`) |
 | Android / Web | Unverified | Planned | Unverified |
 

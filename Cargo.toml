@@ -125,6 +125,7 @@ objc2-ui-kit = { version = "0.3", default-features = false }
 objc2-user-notifications = { version = "0.3", default-features = false }
 objc2-web-kit = { version = "0.3", default-features = false }
 windows = "0.62"
+windows-sys = { version = "0.61", default-features = false }
 
 alacritty_terminal = "0.26"
 portable-pty = "0.9"
