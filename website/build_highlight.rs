@@ -63,7 +63,7 @@ const UI_CATALOG_RUST_SOURCES: &[&str] = &[
     "src/ui_catalog/data.rs",
 ];
 
-pub fn generate_highlights(manifest_dir: &Path, out_dir: &Path) {
+pub fn generate_highlights(manifest_dir: &Path, out_dir: &Path, extra_rust_files: &[PathBuf]) {
     let mut snippets: Vec<(String, String)> = Vec::new();
 
     for rel_dir in ["content/sdk", "content/features", "content/use-cases"] {
@@ -78,6 +78,12 @@ pub fn generate_highlights(manifest_dir: &Path, out_dir: &Path) {
         let raw = fs::read_to_string(&path)
             .unwrap_or_else(|e| panic!("failed to read {}: {e}", path.display()));
         snippets.push((lang.to_string(), raw.trim_end().to_string()));
+    }
+
+    for path in extra_rust_files {
+        if let Ok(raw) = fs::read_to_string(path) {
+            snippets.push(("rust".to_string(), raw.trim_end().to_string()));
+        }
     }
 
     for &(rel_path, entries) in NAMED_CONST_SOURCES {

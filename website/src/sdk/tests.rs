@@ -1,8 +1,20 @@
+use std::collections::{BTreeMap, BTreeSet};
+use std::rc::Rc;
+
+use dioxus::history::{History, MemoryHistory, provide_history_context};
 use dioxus::prelude::*;
+use dioxus_primitives::toast::ToastProvider;
 
-use crate::i18n::Locale;
+use crate::Route;
+use crate::i18n::{Locale, provide_locale};
+use crate::lightbox::{LightboxModal, provide_lightbox};
+use crate::markdown::lookup_prehighlighted;
 use crate::mdx::MdxBlock;
+use crate::site::{DeepLinkPromptToast, provide_deep_link_prompt, run_prompt_deep_link};
 
+use super::catalog::{
+    SdkCapabilityFilter, SdkCategory, SdkCrateEntry, all_crates, filter_crates, find_crate,
+};
 use super::{ArchitectureGuide, SDK_DOCS, ShipWorkflowDiagram, depth, sections, tracks};
 
 const COMPILED_MDX_EXAMPLES: &[(&str, &[&str])] = &[
@@ -191,7 +203,7 @@ fn ship_workflow_diagram_renders_linear_six_stages_and_try_in_vmux_prompt_link()
             idx + 1
         );
     }
-    let expected_link = crate::site::run_prompt_deep_link(depth::SHIP_TRY_PROMPT);
+    let expected_link = run_prompt_deep_link(depth::SHIP_TRY_PROMPT);
     assert!(
         html.contains(&expected_link),
         "ShipWorkflowDiagram must render vmux-ship Try in Vmux deep link"
@@ -305,9 +317,8 @@ fn sdk_js_ts_curated_example_renders_real_tsx_with_prehighlighted_tokens() {
     assert!(js_example.code.contains("useSendUiEvent"));
     assert!(!js_example.code.contains("fn main"));
 
-    let prehighlighted =
-        crate::markdown::lookup_prehighlighted(js_example.lang, js_example.code.trim_end())
-            .expect("JS/TS App.tsx must be pre-highlighted at build time");
+    let prehighlighted = lookup_prehighlighted(js_example.lang, js_example.code.trim_end())
+        .expect("JS/TS App.tsx must be pre-highlighted at build time");
     assert!(
         prehighlighted.contains("syn-keyword")
             || prehighlighted.contains("syn-storage")
@@ -324,13 +335,12 @@ fn sdk_js_ts_curated_example_renders_real_tsx_with_prehighlighted_tokens() {
 #[test]
 fn every_sdk_static_code_block_is_prehighlighted_at_build_time() {
     assert!(
-        crate::markdown::lookup_prehighlighted("rust", sections::SHARED_EXAMPLE_CORE.trim_end())
-            .is_some(),
+        lookup_prehighlighted("rust", sections::SHARED_EXAMPLE_CORE.trim_end()).is_some(),
         "SHARED_EXAMPLE_CORE must be pre-highlighted"
     );
     for example in sections::CURATED_EXAMPLES {
         assert!(
-            crate::markdown::lookup_prehighlighted(example.lang, example.code.trim_end()).is_some(),
+            lookup_prehighlighted(example.lang, example.code.trim_end()).is_some(),
             "curated example {} ({}) must be pre-highlighted",
             example.name,
             example.lang
@@ -340,9 +350,303 @@ fn every_sdk_static_code_block_is_prehighlighted_at_build_time() {
         for block in &section.doc.blocks {
             if let MdxBlock::CodeFence { lang, code, .. } = block {
                 assert!(
-                    crate::markdown::lookup_prehighlighted(lang, code).is_some(),
+                    lookup_prehighlighted(lang, code).is_some(),
                     "sdk/{} code fence ({lang}) must be pre-highlighted",
                     section.slug
+                );
+            }
+        }
+    }
+}
+
+#[derive(Clone, PartialEq, Props)]
+struct RouterHarnessProps {
+    path: String,
+}
+
+#[component]
+fn RouterHarness(props: RouterHarnessProps) -> Element {
+    provide_history_context(
+        Rc::new(MemoryHistory::with_initial_path(props.path.clone())) as Rc<dyn History>,
+    );
+    let _ = provide_locale();
+    let _ = provide_lightbox();
+    let _ = provide_deep_link_prompt();
+    rsx! {
+        ToastProvider {
+            Router::<Route> {}
+            LightboxModal {}
+            DeepLinkPromptToast {}
+        }
+    }
+}
+
+fn render_router_path(path: &str) -> String {
+    let mut dom = VirtualDom::new_with_props(
+        RouterHarness,
+        RouterHarnessProps {
+            path: path.to_string(),
+        },
+    );
+    dom.rebuild_in_place();
+    dioxus_ssr::render(&dom)
+}
+
+fn parse_vmux_toml_sdk_crates(raw: &str) -> Vec<(String, bool)> {
+    let mut out = Vec::new();
+    let mut in_block = false;
+    let mut name = String::new();
+    let mut tier = String::new();
+    let mut closure = false;
+    for line in raw.lines() {
+        let trimmed = line.trim();
+        if trimmed == "[[publish.crates]]" {
+            if in_block && tier == "sdk" && !name.is_empty() {
+                out.push((name.clone(), closure));
+            }
+            in_block = true;
+            name.clear();
+            tier.clear();
+            closure = false;
+            continue;
+        }
+        if trimmed.starts_with('[') {
+            if in_block && tier == "sdk" && !name.is_empty() {
+                out.push((name.clone(), closure));
+            }
+            in_block = false;
+            continue;
+        }
+        if !in_block {
+            continue;
+        }
+        if let Some((k, v)) = trimmed.split_once('=') {
+            let val = v.trim().trim_matches('"');
+            match k.trim() {
+                "name" => name = val.to_string(),
+                "tier" => tier = val.to_string(),
+                "in_sdk_closure" => closure = val == "true",
+                _ => {}
+            }
+        }
+    }
+    if in_block && tier == "sdk" && !name.is_empty() {
+        out.push((name, closure));
+    }
+    out
+}
+
+#[test]
+fn sdk_catalog_covers_all_vmux_toml_sdk_crates_and_validates_dag() {
+    let vmux_toml = include_str!("../../../vmux.toml");
+    let expected = parse_vmux_toml_sdk_crates(vmux_toml);
+    let crates = all_crates();
+    assert_eq!(
+        crates.len(),
+        expected.len(),
+        "catalog must index 100% of tier = \"sdk\" crates from vmux.toml"
+    );
+
+    let actual_pairs: Vec<(String, bool)> = crates
+        .iter()
+        .map(|c| (c.name.to_string(), c.in_sdk_closure))
+        .collect();
+    assert_eq!(
+        actual_pairs, expected,
+        "catalog must preserve vmux.toml topological order and in_sdk_closure flags"
+    );
+
+    for required in ["vmux_ecs", "vmux_db", "vmux_ui", "vmux_sdk", "vmux_git"] {
+        assert!(find_crate(required).is_some(), "missing {required}");
+    }
+
+    let by_name: BTreeMap<&str, &SdkCrateEntry> = crates.iter().map(|c| (c.name, c)).collect();
+
+    for entry in crates {
+        assert!(
+            !entry.description.is_empty(),
+            "{} missing description",
+            entry.name
+        );
+        assert_eq!(entry.license, "MIT OR Apache-2.0");
+
+        let mut max_dep_depth = 0usize;
+        for &dep in entry.depends_on {
+            let dep_entry = by_name
+                .get(dep)
+                .unwrap_or_else(|| panic!("{} depends_on unknown SDK crate {dep}", entry.name));
+            assert!(
+                dep_entry.used_by.contains(&entry.name),
+                "reverse edge missing: {dep}.used_by does not include {}",
+                entry.name
+            );
+            max_dep_depth = max_dep_depth.max(dep_entry.sdk_depth);
+        }
+        let expected_depth = if entry.depends_on.is_empty() {
+            0
+        } else {
+            max_dep_depth + 1
+        };
+        assert_eq!(
+            entry.sdk_depth, expected_depth,
+            "{} sdk_depth mismatch",
+            entry.name
+        );
+
+        for &user in entry.used_by {
+            let user_entry = by_name
+                .get(user)
+                .unwrap_or_else(|| panic!("{} used_by unknown SDK crate {user}", entry.name));
+            assert!(
+                user_entry.depends_on.contains(&entry.name),
+                "forward edge missing: {user}.depends_on does not include {}",
+                entry.name
+            );
+        }
+    }
+
+    let db = find_crate("vmux_db").expect("vmux_db");
+    assert_eq!(db.sdk_feature, Some("db"));
+    assert!(db.plugins.contains(&"DbPlugin"));
+    assert!(
+        !db.messages.is_empty(),
+        "vmux_db should extract public Messages"
+    );
+    let (ex_path, ex_src) = db
+        .example
+        .expect("vmux_db should include examples/primitives/db.rs");
+    assert_eq!(ex_path, "examples/primitives/db.rs");
+    assert!(ex_src.contains("DbMigrationCompleted"));
+    assert!(
+        lookup_prehighlighted("rust", ex_src).is_some(),
+        "vmux_db runnable example must be pre-highlighted at build time"
+    );
+
+    assert!(
+        filter_crates("DbPlugin", None, SdkCapabilityFilter::All)
+            .iter()
+            .any(|c| c.name == "vmux_db"),
+        "search must match public API symbols"
+    );
+    assert!(
+        filter_crates(
+            "",
+            Some(SdkCategory::CoreEcs),
+            SdkCapabilityFilter::Headless
+        )
+        .iter()
+        .any(|c| c.name == "vmux_ecs"),
+        "category + capability filter must include vmux_ecs"
+    );
+}
+
+#[test]
+fn sdk_crates_routes_round_trip_and_render_default_and_localized() {
+    let cases = [
+        ("/sdk/crates", Route::SdkCratesPage {}),
+        (
+            "/sdk/crates/vmux_db",
+            Route::SdkCrateDetailPage {
+                slug: "vmux_db".to_string(),
+            },
+        ),
+        (
+            "/ja/sdk/crates",
+            Route::LocaleSdkCratesPage {
+                lang: "ja".to_string(),
+            },
+        ),
+        (
+            "/ja/sdk/crates/vmux_db",
+            Route::LocaleSdkCrateDetailPage {
+                lang: "ja".to_string(),
+                slug: "vmux_db".to_string(),
+            },
+        ),
+    ];
+
+    for (path, expected_route) in cases {
+        let parsed: Route = path
+            .parse()
+            .unwrap_or_else(|e| panic!("failed to parse route {path}: {e:?}"));
+        assert_eq!(parsed, expected_route);
+        assert_eq!(parsed.to_string(), path);
+        assert!(parsed.is_sdk(), "{path} must keep SDK top nav active");
+    }
+
+    let detail_en = Route::sdk_crate_detail(Locale::EnUs, "vmux_db");
+    assert_eq!(
+        detail_en.for_locale(Locale::Ja).to_string(),
+        "/ja/sdk/crates/vmux_db"
+    );
+    assert_eq!(
+        detail_en
+            .for_locale(Locale::Ja)
+            .for_locale(Locale::EnUs)
+            .to_string(),
+        "/sdk/crates/vmux_db"
+    );
+
+    let index_html = render_router_path("/sdk/crates");
+    assert!(index_html.contains("data-sdk-crates-search"));
+    assert!(index_html.contains("data-sdk-crate-card=\"vmux_db\""));
+    assert!(index_html.contains("data-sdk-crate-card=\"vmux_ecs\""));
+    assert!(index_html.contains("data-sdk-crate-card=\"vmux_ui\""));
+
+    let db_html = render_router_path("/sdk/crates/vmux_db");
+    assert!(db_html.contains("data-sdk-crate-detail=\"vmux_db\""));
+    assert!(db_html.contains("cargo add vmux_sdk --features db"));
+    assert!(db_html.contains("cargo add vmux_db"));
+    assert!(db_html.contains("DbPlugin"));
+    assert!(db_html.contains("examples/primitives/db.rs"));
+    assert!(db_html.contains("href=\"/sdk/crates/vmux_ecs\""));
+
+    let ui_crate_html = render_router_path("/sdk/crates/vmux_ui");
+    assert!(ui_crate_html.contains("data-sdk-crate-detail=\"vmux_ui\""));
+    assert!(ui_crate_html.contains("href=\"/ui\""));
+
+    let ja_detail_html = render_router_path("/ja/sdk/crates/vmux_db");
+    assert!(ja_detail_html.contains(Locale::Ja.lookup("sdk-crates-install-title")));
+    assert!(ja_detail_html.contains("href=\"/ja/sdk/crates/vmux_ecs\""));
+
+    let sdk_html = render_router_path("/sdk");
+    assert!(sdk_html.contains("href=\"/sdk/crates\""));
+    assert!(sdk_html.contains("href=\"/sdk/crates/vmux_db\""));
+}
+
+#[test]
+fn sdk_crates_i18n_keys_have_full_15_locale_parity() {
+    assert_eq!(Locale::ALL.len(), 15);
+    let en_keys: BTreeSet<&str> = Locale::EnUs
+        .source()
+        .lines()
+        .filter_map(|line| {
+            let trimmed = line.trim();
+            let (k, _) = trimmed.split_once('=')?;
+            let key = k.trim();
+            key.starts_with("sdk-crates-").then_some(key)
+        })
+        .collect();
+    assert!(en_keys.len() >= 50, "expected >= 50 sdk-crates-* keys");
+
+    for locale in Locale::ALL {
+        for &key in &en_keys {
+            let val = locale.lookup(key);
+            assert!(!val.is_empty(), "missing {key} in {}", locale.code());
+        }
+        if *locale != Locale::EnUs {
+            for translated_key in [
+                "sdk-crates-subtitle",
+                "sdk-crates-search-placeholder",
+                "sdk-crates-empty-title",
+                "sdk-crates-deps-title",
+                "sdk-crates-example-title",
+            ] {
+                assert_ne!(
+                    locale.lookup(translated_key),
+                    Locale::EnUs.lookup(translated_key),
+                    "key {translated_key} in {} was not translated",
+                    locale.code()
                 );
             }
         }

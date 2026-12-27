@@ -3,13 +3,16 @@ use std::fs;
 use std::path::{Path, PathBuf};
 
 mod build_highlight;
+mod build_sdk_catalog;
+mod build_sdk_parse;
 
 fn main() {
     let manifest_dir = PathBuf::from(env::var("CARGO_MANIFEST_DIR").expect("CARGO_MANIFEST_DIR"));
     let out_dir = PathBuf::from(env::var("OUT_DIR").expect("OUT_DIR"));
 
     generate_catalog(&manifest_dir, &out_dir);
-    build_highlight::generate_highlights(&manifest_dir, &out_dir);
+    let example_paths = build_sdk_catalog::generate_sdk_catalog(&manifest_dir, &out_dir);
+    build_highlight::generate_highlights(&manifest_dir, &out_dir, &example_paths);
 }
 
 fn generate_catalog(manifest_dir: &Path, out_dir: &Path) {

@@ -3,6 +3,7 @@ use dioxus_primitives::toast::ToastProvider;
 
 use crate::i18n::Locale;
 use crate::lightbox::{LightboxModal, provide_lightbox};
+use crate::sdk::catalog::{all_crates, find_crate};
 use crate::site::{DeepLinkPromptToast, provide_deep_link_prompt};
 use crate::{features, landing, legal, products, sdk, ui_catalog, use_cases};
 
@@ -58,7 +59,7 @@ pub fn App() -> Element {
     }
 }
 
-#[derive(Routable, Clone, PartialEq)]
+#[derive(Routable, Clone, Debug, PartialEq)]
 #[rustfmt::skip]
 pub enum Route {
     #[route("/")]
@@ -75,6 +76,10 @@ pub enum Route {
     DxPage {},
     #[route("/sdk")]
     SdkPage {},
+    #[route("/sdk/crates")]
+    SdkCratesPage {},
+    #[route("/sdk/crates/:slug")]
+    SdkCrateDetailPage { slug: String },
     #[route("/ui")]
     UiPage {},
     #[route("/ui/desktop")]
@@ -95,6 +100,10 @@ pub enum Route {
     LocaleDxPage { lang: String },
     #[route("/:lang/sdk")]
     LocaleSdkPage { lang: String },
+    #[route("/:lang/sdk/crates")]
+    LocaleSdkCratesPage { lang: String },
+    #[route("/:lang/sdk/crates/:slug")]
+    LocaleSdkCrateDetailPage { lang: String, slug: String },
     #[route("/:lang/ui")]
     LocaleUiPage { lang: String },
     #[route("/:lang/ui/desktop")]
@@ -151,6 +160,26 @@ impl Route {
         }
     }
 
+    pub fn sdk_crates(locale: Locale) -> Self {
+        match locale.url_prefix() {
+            Some(prefix) => Self::LocaleSdkCratesPage {
+                lang: prefix.to_string(),
+            },
+            None => Self::SdkCratesPage {},
+        }
+    }
+
+    pub fn sdk_crate_detail(locale: Locale, slug: impl Into<String>) -> Self {
+        let slug = slug.into();
+        match locale.url_prefix() {
+            Some(prefix) => Self::LocaleSdkCrateDetailPage {
+                lang: prefix.to_string(),
+                slug,
+            },
+            None => Self::SdkCrateDetailPage { slug },
+        }
+    }
+
     pub fn ui(locale: Locale) -> Self {
         match locale.url_prefix() {
             Some(prefix) => Self::LocaleUiPage {
@@ -187,34 +216,45 @@ impl Route {
         }
     }
 
-    pub fn base_path(&self) -> &'static str {
+    pub fn base_path(&self) -> String {
         match self {
-            Self::Home {} | Self::HomeStatic {} | Self::LocaleHome { .. } => "/",
-            Self::UseCasesPage {} | Self::LocaleUseCasesPage { .. } => "/use-cases",
-            Self::ProductsPage {} | Self::LocaleProductsPage { .. } => "/products",
-            Self::FeaturesPage {} | Self::LocaleFeaturesPage { .. } => "/features",
+            Self::Home {} | Self::HomeStatic {} | Self::LocaleHome { .. } => "/".to_string(),
+            Self::UseCasesPage {} | Self::LocaleUseCasesPage { .. } => "/use-cases".to_string(),
+            Self::ProductsPage {} | Self::LocaleProductsPage { .. } => "/products".to_string(),
+            Self::FeaturesPage {} | Self::LocaleFeaturesPage { .. } => "/features".to_string(),
             Self::DxPage {}
             | Self::SdkPage {}
             | Self::LocaleDxPage { .. }
-            | Self::LocaleSdkPage { .. } => "/sdk",
-            Self::UiPage {} | Self::LocaleUiPage { .. } => "/ui",
-            Self::UiDesktopPage {} | Self::LocaleUiDesktopPage { .. } => "/ui/desktop",
-            Self::PrivacyPage {} | Self::LocalePrivacyPage { .. } => "/privacy",
-            Self::SupportPage {} | Self::LocaleSupportPage { .. } => "/support",
+            | Self::LocaleSdkPage { .. } => "/sdk".to_string(),
+            Self::SdkCratesPage {} | Self::LocaleSdkCratesPage { .. } => "/sdk/crates".to_string(),
+            Self::SdkCrateDetailPage { slug } | Self::LocaleSdkCrateDetailPage { slug, .. } => {
+                format!("/sdk/crates/{slug}")
+            }
+            Self::UiPage {} | Self::LocaleUiPage { .. } => "/ui".to_string(),
+            Self::UiDesktopPage {} | Self::LocaleUiDesktopPage { .. } => "/ui/desktop".to_string(),
+            Self::PrivacyPage {} | Self::LocalePrivacyPage { .. } => "/privacy".to_string(),
+            Self::SupportPage {} | Self::LocaleSupportPage { .. } => "/support".to_string(),
         }
     }
 
     pub fn for_locale(&self, target: Locale) -> Self {
-        match self.base_path() {
-            "/use-cases" => Self::use_cases(target),
-            "/products" => Self::products(target),
-            "/features" => Self::features(target),
-            "/sdk" => Self::sdk(target),
-            "/ui" => Self::ui(target),
-            "/ui/desktop" => Self::ui_desktop(target),
-            "/privacy" => Self::privacy(target),
-            "/support" => Self::support(target),
-            _ => Self::home(target),
+        match self {
+            Self::UseCasesPage {} | Self::LocaleUseCasesPage { .. } => Self::use_cases(target),
+            Self::ProductsPage {} | Self::LocaleProductsPage { .. } => Self::products(target),
+            Self::FeaturesPage {} | Self::LocaleFeaturesPage { .. } => Self::features(target),
+            Self::DxPage {}
+            | Self::SdkPage {}
+            | Self::LocaleDxPage { .. }
+            | Self::LocaleSdkPage { .. } => Self::sdk(target),
+            Self::SdkCratesPage {} | Self::LocaleSdkCratesPage { .. } => Self::sdk_crates(target),
+            Self::SdkCrateDetailPage { slug } | Self::LocaleSdkCrateDetailPage { slug, .. } => {
+                Self::sdk_crate_detail(target, slug.clone())
+            }
+            Self::UiPage {} | Self::LocaleUiPage { .. } => Self::ui(target),
+            Self::UiDesktopPage {} | Self::LocaleUiDesktopPage { .. } => Self::ui_desktop(target),
+            Self::PrivacyPage {} | Self::LocalePrivacyPage { .. } => Self::privacy(target),
+            Self::SupportPage {} | Self::LocaleSupportPage { .. } => Self::support(target),
+            Self::Home {} | Self::HomeStatic {} | Self::LocaleHome { .. } => Self::home(target),
         }
     }
 
@@ -244,8 +284,12 @@ impl Route {
             self,
             Self::SdkPage {}
                 | Self::DxPage {}
+                | Self::SdkCratesPage {}
+                | Self::SdkCrateDetailPage { .. }
                 | Self::LocaleSdkPage { .. }
                 | Self::LocaleDxPage { .. }
+                | Self::LocaleSdkCratesPage { .. }
+                | Self::LocaleSdkCrateDetailPage { .. }
         )
     }
 
@@ -269,11 +313,15 @@ pub fn all_static_paths() -> Vec<String> {
         "/features".to_string(),
         "/dx".to_string(),
         "/sdk".to_string(),
+        "/sdk/crates".to_string(),
         "/ui".to_string(),
         "/ui/desktop".to_string(),
         "/privacy".to_string(),
         "/support".to_string(),
     ];
+    for entry in all_crates() {
+        routes.push(format!("/sdk/crates/{}", entry.name));
+    }
     for &locale in Locale::ALL {
         if let Some(prefix) = locale.url_prefix() {
             routes.push(format!("/{prefix}"));
@@ -281,6 +329,10 @@ pub fn all_static_paths() -> Vec<String> {
             routes.push(format!("/{prefix}/products"));
             routes.push(format!("/{prefix}/features"));
             routes.push(format!("/{prefix}/sdk"));
+            routes.push(format!("/{prefix}/sdk/crates"));
+            for entry in all_crates() {
+                routes.push(format!("/{prefix}/sdk/crates/{}", entry.name));
+            }
             routes.push(format!("/{prefix}/ui"));
             routes.push(format!("/{prefix}/ui/desktop"));
             routes.push(format!("/{prefix}/privacy"));
@@ -300,11 +352,11 @@ fn Metadata(
     title: String,
     description: String,
     keywords: String,
-    base_path: &'static str,
+    base_path: String,
     locale: Locale,
 ) -> Element {
-    let url = locale.canonical_url(base_path);
-    let default_url = Locale::EnUs.canonical_url(base_path);
+    let url = locale.canonical_url(&base_path);
+    let default_url = Locale::EnUs.canonical_url(&base_path);
     rsx! {
         document::Title { "{title}" }
         document::Link { rel: "canonical", href: "{url}" }
@@ -313,7 +365,7 @@ fn Metadata(
             document::Link {
                 rel: "alternate",
                 hreflang: "{alt_locale.code()}",
-                href: "{alt_locale.canonical_url(base_path)}",
+                href: "{alt_locale.canonical_url(&base_path)}",
             }
         }
         document::Meta { name: "description", content: "{description}" }
@@ -361,7 +413,7 @@ fn HomeView(locale: Locale) -> Element {
             title,
             description,
             keywords: "vmux, browser, agent, tools, chromium, ACP agents, editor, terminal, rust, open source".to_string(),
-            base_path: "/",
+            base_path: "/".to_string(),
             locale,
         }
         landing::Landing {}
@@ -403,7 +455,7 @@ fn UseCasesView(locale: Locale) -> Element {
             title,
             description,
             keywords: "vmux use cases, browser, ACP agents, code editor, terminal, workflows".to_string(),
-            base_path: "/use-cases",
+            base_path: "/use-cases".to_string(),
             locale,
         }
         use_cases::UseCases {}
@@ -439,7 +491,7 @@ fn ProductsView(locale: Locale) -> Element {
             title,
             description,
             keywords: "vmux desktop, vmux tui, vmux mobile, ios companion, vmux cli, rust ecs service".to_string(),
-            base_path: "/products",
+            base_path: "/products".to_string(),
             locale,
         }
         products::Products {}
@@ -475,7 +527,7 @@ fn FeaturesView(locale: Locale) -> Element {
             title,
             description,
             keywords: "vmux features, tmux layout, spaces, browser, knowledge notes, ACP agents, code editor, linux vm".to_string(),
-            base_path: "/features",
+            base_path: "/features".to_string(),
             locale,
         }
         features::Features {}
@@ -511,7 +563,7 @@ fn SdkView(locale: Locale) -> Element {
             title,
             description,
             keywords: "vmux framework, rust gui, bevy ecs, dioxus, cross-platform, MIT, Apache-2.0".to_string(),
-            base_path: "/sdk",
+            base_path: "/sdk".to_string(),
             locale,
         }
         sdk::Sdk {}
@@ -541,6 +593,69 @@ fn LocaleDxPage(lang: String) -> Element {
 }
 
 #[component]
+fn SdkCratesView(locale: Locale) -> Element {
+    let title = format!("Vmux SDK — {}", locale.lookup("sdk-crates-title"));
+    let description = locale.lookup("sdk-crates-subtitle").to_string();
+    rsx! {
+        Metadata {
+            title,
+            description,
+            keywords: "vmux sdk crates, rust bevy ecs, dioxus, MIT, Apache-2.0, cargo".to_string(),
+            base_path: "/sdk/crates".to_string(),
+            locale,
+        }
+        sdk::SdkCratesIndex {}
+    }
+}
+
+#[component]
+fn SdkCratesPage() -> Element {
+    let locale = resolve_locale(None);
+    rsx! { SdkCratesView { locale } }
+}
+
+#[component]
+fn LocaleSdkCratesPage(lang: String) -> Element {
+    let locale = resolve_locale(Some(&lang));
+    rsx! { SdkCratesView { locale } }
+}
+
+#[component]
+fn SdkCrateDetailView(locale: Locale, slug: String) -> Element {
+    let entry = find_crate(&slug);
+    let title = match entry {
+        Some(c) => format!("{} — Vmux SDK", c.name),
+        None => format!("{} — Vmux SDK", locale.lookup("sdk-crates-not-found-title")),
+    };
+    let description = entry
+        .map(|c| c.description.to_string())
+        .unwrap_or_else(|| locale.lookup("sdk-crates-not-found-desc").to_string());
+    let keywords = format!("{slug}, vmux sdk, rust, bevy ecs, MIT, Apache-2.0");
+    rsx! {
+        Metadata {
+            title,
+            description,
+            keywords,
+            base_path: format!("/sdk/crates/{slug}"),
+            locale,
+        }
+        sdk::SdkCrateDetail { slug }
+    }
+}
+
+#[component]
+fn SdkCrateDetailPage(slug: String) -> Element {
+    let locale = resolve_locale(None);
+    rsx! { SdkCrateDetailView { locale, slug } }
+}
+
+#[component]
+fn LocaleSdkCrateDetailPage(lang: String, slug: String) -> Element {
+    let locale = resolve_locale(Some(&lang));
+    rsx! { SdkCrateDetailView { locale, slug } }
+}
+
+#[component]
 fn UiView(locale: Locale) -> Element {
     let title = if locale == Locale::EnUs {
         UI_TITLE.to_string()
@@ -557,7 +672,7 @@ fn UiView(locale: Locale) -> Element {
             title,
             description,
             keywords: "vmux_ui, dioxus components, tailwind v4, design system, oklch themes, rust ui library".to_string(),
-            base_path: "/ui",
+            base_path: "/ui".to_string(),
             locale,
         }
         ui_catalog::UiCatalog {}
@@ -583,7 +698,7 @@ fn UiDesktopView(locale: Locale) -> Element {
             title: "Vmux Desktop Components — Product UI Gallery & Visual QA".to_string(),
             description: "Shared Vmux Desktop chrome and product surfaces—Side Sheet, Window Header, Start Page, and 2-pane Session + Git Review—in Light and Dark.".to_string(),
             keywords: "vmux desktop ui, side sheet, design system qa, dioxus, oklch".to_string(),
-            base_path: "/ui/desktop",
+            base_path: "/ui/desktop".to_string(),
             locale,
         }
         ui_catalog::UiDesktopGallery {}
@@ -609,7 +724,7 @@ fn PrivacyView(locale: Locale) -> Element {
             title: "Privacy Policy — Vmux".to_string(),
             description: "How Vmux Desktop, the Vmux iOS companion app, and the encrypted QUIC relay handle your data.".to_string(),
             keywords: "Vmux privacy policy, QUIC relay, end-to-end encryption, local-first".to_string(),
-            base_path: "/privacy",
+            base_path: "/privacy".to_string(),
             locale,
         }
         legal::Privacy {}
@@ -635,7 +750,7 @@ fn SupportView(locale: Locale) -> Element {
             title: "Support — Vmux".to_string(),
             description: "Help, guides, issue tracking, and security contact channels for Vmux Desktop and iOS.".to_string(),
             keywords: "Vmux support, help, iOS companion, GitHub issues".to_string(),
-            base_path: "/support",
+            base_path: "/support".to_string(),
             locale,
         }
         legal::Support {}
@@ -970,7 +1085,12 @@ mod tests {
         assert!(paths.contains(&"/ja/ui/desktop".to_string()));
         assert!(paths.contains(&"/zh-hans/features".to_string()));
         assert!(paths.contains(&"/pt-br/use-cases".to_string()));
-        assert_eq!(paths.len(), 11 + 14 * 9);
+        let crate_count = all_crates().len();
+        assert!(paths.contains(&"/sdk/crates".to_string()));
+        assert!(paths.contains(&"/sdk/crates/vmux_db".to_string()));
+        assert!(paths.contains(&"/ja/sdk/crates".to_string()));
+        assert!(paths.contains(&"/ja/sdk/crates/vmux_db".to_string()));
+        assert_eq!(paths.len(), (12 + crate_count) + 14 * (10 + crate_count));
         let desktop_ui = render_route("/ui/desktop");
         assert!(desktop_ui.contains("data-desktop-qa-specimen=\"side-sheet-light\""));
         assert!(desktop_ui.contains("data-desktop-qa-specimen=\"side-sheet-dark\""));
