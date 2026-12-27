@@ -8,7 +8,7 @@ use vmux_ecs::{JobWake, KeyboardOwner, Revision, TaskPoll};
 use vmux_vm::{EngineClient, Settings};
 
 use crate::control::{Busy, Ownership, Start, Target};
-use crate::platform::{ContainerPlatform, Host};
+use crate::platform::SUPPORTS_CONTAINER_VM;
 
 use super::{
     ContainerSet, EngineView, InspectTask, Inspected, NextInspection, Observed, Opened, PageView,
@@ -95,7 +95,7 @@ fn autostart(
     >,
     mut commands: Commands,
 ) {
-    if !Host::supports_container_vm() {
+    if !SUPPORTS_CONTAINER_VM {
         return;
     }
     let Some(page) = pages.iter().next() else {

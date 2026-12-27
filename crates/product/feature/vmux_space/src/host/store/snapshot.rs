@@ -27,7 +27,7 @@ use super::persistence::{Captured, DirectCompleted, Orphaned};
 #[cfg(test)]
 use super::persistence::{ImmediateSave, WorkspacePersistencePlugin};
 use super::schema::STORE_SCHEMA_VERSION;
-use crate::platform::{Host, SpacePlatform};
+use crate::platform::WrittenStoreFile;
 
 #[derive(SystemParam)]
 pub(super) struct SpaceSaveEntities<'w, 's> {
@@ -145,7 +145,7 @@ impl SnapshotWriter {
     }
 
     fn write_snapshot(path: &Path, data: &str) -> std::io::Result<()> {
-        Host::write_snapshot(path, data)
+        WrittenStoreFile::try_from((path, data)).map(|_| ())
     }
 
     pub(super) fn write_schema_version(path: &Path) -> std::io::Result<()> {

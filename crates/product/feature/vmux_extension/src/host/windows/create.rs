@@ -5,7 +5,7 @@ use bevy_ecs::prelude::*;
 use serde::Deserialize;
 use serde_json::{Map, Value};
 
-use crate::platform::{ExtensionPlatform, Host};
+use crate::platform::SUPPORTS_NATIVE_POPUPS;
 
 use super::super::manager_page::popup;
 use super::super::method::{
@@ -135,7 +135,7 @@ fn create(
             VirtualWindowUrls(plan.urls.clone()),
             VirtualWindowTabs(Vec::new(), preexisting),
         ));
-        if Host::supports_native_popups() && plan.window_type == "popup" {
+        if SUPPORTS_NATIVE_POPUPS && plan.window_type == "popup" {
             if let Some(host) = base {
                 window_entity.insert(VirtualWindowHost(host.id));
             }

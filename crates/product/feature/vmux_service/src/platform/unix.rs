@@ -1,8 +1,8 @@
-use std::fs::{self, File};
+use std::fs::{self, File, OpenOptions};
 use std::io;
 use std::mem;
 use std::os::fd::{AsRawFd, RawFd};
-use std::os::unix::fs::FileTypeExt;
+use std::os::unix::fs::{FileTypeExt, OpenOptionsExt};
 use std::os::unix::net::UnixStream;
 use std::os::unix::process::CommandExt;
 use std::path::Path;
@@ -12,8 +12,15 @@ use std::time::Duration;
 use socket2::{Domain, SockAddr, Socket, Type};
 use tokio::io::Interest;
 use tokio::io::unix::AsyncFd;
+use vmux_job::process::Descriptors;
 use vmux_path::FileLock;
 use vmux_profile::ServicePaths;
+
+use super::{
+    ConnectedLocalStream, DetachedServiceChild, EffectiveUid, EnteredRawStdin, LocalReadTimeout,
+    LocalWriteTimeout, LockedAuthorizationFile, NonblockingLockFlags, RawStdinRead,
+    ServiceLogsExecuted, SocketProbe, StdinIsTty,
+};
 
 pub(crate) struct AuthFileLock(File);
 
@@ -170,7 +177,7 @@ impl UnixPath<'_> {
             }
         };
         let mut command = Command::new(self.0);
-        vmux_job::process::Descriptors::isolate(&mut command)?;
+        Descriptors::isolate(&mut command)?;
         let child = unsafe {
             command
                 .stdin(Stdio::null())
@@ -194,5 +201,106 @@ impl UnixPath<'_> {
         }
         command.arg(self.0);
         Err(command.exec())
+    }
+}
+
+impl TryFrom<&Path> for SocketProbe {
+    type Error = io::Error;
+
+    fn try_from(path: &Path) -> io::Result<Self> {
+        UnixPath(path).is_socket().map(Self)
+    }
+}
+
+impl From<&mut OpenOptions> for NonblockingLockFlags {
+    fn from(options: &mut OpenOptions) -> Self {
+        options.custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK);
+        Self(())
+    }
+}
+
+impl TryFrom<&Path> for ConnectedLocalStream {
+    type Error = io::Error;
+
+    fn try_from(path: &Path) -> io::Result<Self> {
+        UnixPath(path).connect_local().map(Self)
+    }
+}
+
+impl TryFrom<(&Path, Duration)> for ConnectedLocalStream {
+    type Error = io::Error;
+
+    fn try_from((path, timeout): (&Path, Duration)) -> io::Result<Self> {
+        UnixPath(path).connect_local_timeout(timeout).map(Self)
+    }
+}
+
+impl TryFrom<(&UnixStream, Option<Duration>)> for LocalReadTimeout {
+    type Error = io::Error;
+
+    fn try_from((stream, timeout): (&UnixStream, Option<Duration>)) -> io::Result<Self> {
+        stream.set_read_timeout(timeout)?;
+        Ok(Self(()))
+    }
+}
+
+impl TryFrom<(&UnixStream, Option<Duration>)> for LocalWriteTimeout {
+    type Error = io::Error;
+
+    fn try_from((stream, timeout): (&UnixStream, Option<Duration>)) -> io::Result<Self> {
+        stream.set_write_timeout(timeout)?;
+        Ok(Self(()))
+    }
+}
+
+impl TryFrom<&Path> for LockedAuthorizationFile {
+    type Error = io::Error;
+
+    fn try_from(path: &Path) -> io::Result<Self> {
+        AuthFileLock::new(path).map(Self)
+    }
+}
+
+impl TryFrom<&Path> for DetachedServiceChild {
+    type Error = io::Error;
+
+    fn try_from(binary: &Path) -> io::Result<Self> {
+        UnixPath(binary).spawn_detached().map(Self)
+    }
+}
+
+impl From<()> for EffectiveUid {
+    fn from((): ()) -> Self {
+        Self(unsafe { libc::geteuid() })
+    }
+}
+
+impl From<()> for StdinIsTty {
+    fn from((): ()) -> Self {
+        Self(unsafe {
+            libc::isatty(libc::STDIN_FILENO) != 0 && libc::isatty(libc::STDOUT_FILENO) != 0
+        })
+    }
+}
+
+impl TryFrom<()> for EnteredRawStdin {
+    type Error = String;
+
+    fn try_from((): ()) -> Result<Self, String> {
+        RawStdinGuard::new().map(Self)
+    }
+}
+
+impl<'a> From<&'a RawStdinGuard> for RawStdinRead<'a> {
+    fn from(guard: &'a RawStdinGuard) -> Self {
+        Self(Box::pin(UnixRawStdin(guard).read()))
+    }
+}
+
+impl TryFrom<(&Path, bool)> for ServiceLogsExecuted {
+    type Error = io::Error;
+
+    fn try_from((log_path, follow): (&Path, bool)) -> io::Result<Self> {
+        UnixPath(log_path).exec_service_logs(follow).map(Self)
     }
 }

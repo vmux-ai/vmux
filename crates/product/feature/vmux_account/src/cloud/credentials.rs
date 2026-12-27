@@ -12,14 +12,16 @@ use crate::availability::SecureCredentials;
 use crate::cloud::transport::NativePeer;
 use crate::connection::{KeyMaterial, KeyPrepared, KeyRequest, Rejected};
 use crate::control::{StoredKeyPrepared, StoredKeyRequest};
-use crate::platform::{AccountPlatform, Host};
+use crate::platform::{
+    AccountCredentialMaterial, ExistingAccountCredential, SUPPORTS_SECURE_CREDENTIALS,
+};
 use crate::{Connection, Failure, Root, Set};
 
 pub(crate) struct CredentialsPlugin;
 
 impl bevy_app::Plugin for CredentialsPlugin {
     fn build(&self, app: &mut App) {
-        if Host::supports_secure_credentials() {
+        if SUPPORTS_SECURE_CREDENTIALS {
             app.add_plugins((
                 BlockingTaskPlugin::<ReadKeyOutcome>::default(),
                 BlockingTaskPlugin::<ReadStoredKeyOutcome>::default(),
@@ -93,7 +95,7 @@ fn submit_read_stored_key(
                 if cancel.is_canceled() {
                     return Err("account credential read canceled".into());
                 }
-                let Some(bytes) = Host::load_existing_account_credential(data, scope)? else {
+                let Some(bytes) = ExistingAccountCredential::try_from((data, scope))?.0 else {
                     return Ok(None);
                 };
                 let id = Uuid::from_slice(&bytes[..16])
@@ -132,7 +134,7 @@ fn read_stored(
         if !active.contains(request.entity) {
             continue;
         }
-        if !Host::supports_secure_credentials() {
+        if !SUPPORTS_SECURE_CREDENTIALS {
             commands
                 .entity(request.entity)
                 .insert(StoredKeyPrepared(Some(Err(
@@ -219,7 +221,7 @@ fn submit_read_key(
                     .fill(&mut proposed[16..])
                     .map_err(|_| "device key generation failed")?;
                 let (stored, reused) =
-                    Host::load_or_create_account_credential(data, scope, proposed.as_ref())?;
+                    AccountCredentialMaterial::try_from((data, scope, proposed.as_ref()))?.0;
                 let id = Uuid::from_slice(&stored[..16])
                     .map_err(|_| "invalid account device identity")?;
                 if id.is_nil() {
@@ -249,7 +251,7 @@ fn read(
         if !active.contains(request.entity) {
             continue;
         }
-        if !Host::supports_secure_credentials() {
+        if !SUPPORTS_SECURE_CREDENTIALS {
             commands
                 .entity(request.entity)
                 .insert(Rejected(Failure::storage(

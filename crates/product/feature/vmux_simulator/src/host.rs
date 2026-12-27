@@ -1,6 +1,6 @@
 use crate::SimulatorPlugin;
 use crate::event::{HardwareButton, SimulatorClipboardOperation, SimulatorUiState};
-use crate::platform::{Host, SimulatorPlatform};
+use crate::platform::{PlatformSimulatorUiPlugin, SUPPORTS_CORE_SIMULATOR};
 use crate::url::SimulatorRoute;
 use attachment::{AttachmentFailed, AttachmentSet, Attempt, Phase};
 use bevy_app::prelude::*;
@@ -99,79 +99,79 @@ struct AgentSimulatorUiConfig {
 
 impl Plugin for SimulatorPlugin {
     fn build(&self, app: &mut App) {
-        Host::register_ui(app);
-        app.add_plugins(
-            vmux_ecs::page::PageManifestPlugin::new(Self::manifest())
-                .hosted(HostedPage::subtree(Self::url(), Self::manifest().title)),
-        )
-        .add_plugins(PipelinePlugin)
-        .add_plugins(UiStatePlugin::<SimulatorUiState>::default())
-        .add_plugins(SimulatorToolPlugin)
-        .add_plugins(attachment::AttachmentPlugin)
-        .configure_sets(
-            PostUpdate,
-            (
-                SimulatorQueryRouteSet,
-                SimulatorToolHandleSet,
-                SimulatorResponseForwardSet,
+        app.add_plugins(PlatformSimulatorUiPlugin)
+            .add_plugins(
+                vmux_ecs::page::PageManifestPlugin::new(Self::manifest())
+                    .hosted(HostedPage::subtree(Self::url(), Self::manifest().title)),
             )
-                .chain(),
-        )
-        .configure_sets(PostUpdate, SimulatorInputSet.in_set(SimulatorToolHandleSet))
-        .add_message::<HardwareButtonRequest>()
-        .add_message::<SimulatorClipboardRequest>()
-        .add_message::<SoftwareKeyboardRequest>()
-        .add_message::<SimulatorTapRequest>()
-        .add_message::<SimulatorSwipeRequest>()
-        .add_message::<SimulatorTypeTextRequest>()
-        .add_message::<SimulatorKeyPressRequest>()
-        .add_message::<SimulatorButtonPressRequest>()
-        .add_message::<SimulatorControlResponse>()
-        .add_message::<SimulatorScreenshotRequest>()
-        .add_message::<SimulatorScreenshotResponse>()
-        .add_plugins((
-            ToolQueryPlugin::<AgentSimulatorScreenshot>::default(),
-            ToolQueryPlugin::<AgentSimulatorTap>::default(),
-            ToolQueryPlugin::<AgentSimulatorSwipe>::default(),
-            ToolQueryPlugin::<AgentSimulatorTypeText>::default(),
-            ToolQueryPlugin::<AgentSimulatorKeyPress>::default(),
-            ToolQueryPlugin::<AgentSimulatorButtonPress>::default(),
-            ToolQueryPlugin::<AgentSimulatorRecordVideo>::default(),
-            ToolQueryPlugin::<AgentSimulatorVisualDiff>::default(),
-            ToolQueryPlugin::<AgentSimulatorConsoleLogs>::default(),
-            ToolQueryPlugin::<AgentSimulatorUiConfig>::default(),
-        ))
-        .add_systems(
-            PreUpdate,
-            (sync_active_view, ApplyDeferred)
-                .chain()
-                .in_set(SimulatorFocusSet),
-        )
-        .add_message::<ServiceRequest>()
-        .add_systems(
-            Update,
-            announce
-                .after(AttachmentSet)
-                .run_if(any_with_component::<PageReady>),
-        )
-        .add_systems(
-            Update,
-            (sync_active_view, ApplyDeferred)
-                .chain()
-                .after(ComputeFocusSet),
-        )
-        .add_systems(
-            Update,
-            sync_stream_activity
-                .after(AttachmentSet)
-                .after(sync_active_view)
-                .run_if(any_with_component::<StreamServer>),
-        )
-        .add_plugins(bridge::SimulatorQueryBridgePlugin)
-        .add_plugins(media::SimulatorMediaPlugin)
-        .add_plugins(input::SimulatorInputPlugin);
+            .add_plugins(PipelinePlugin)
+            .add_plugins(UiStatePlugin::<SimulatorUiState>::default())
+            .add_plugins(SimulatorToolPlugin)
+            .add_plugins(attachment::AttachmentPlugin)
+            .configure_sets(
+                PostUpdate,
+                (
+                    SimulatorQueryRouteSet,
+                    SimulatorToolHandleSet,
+                    SimulatorResponseForwardSet,
+                )
+                    .chain(),
+            )
+            .configure_sets(PostUpdate, SimulatorInputSet.in_set(SimulatorToolHandleSet))
+            .add_message::<HardwareButtonRequest>()
+            .add_message::<SimulatorClipboardRequest>()
+            .add_message::<SoftwareKeyboardRequest>()
+            .add_message::<SimulatorTapRequest>()
+            .add_message::<SimulatorSwipeRequest>()
+            .add_message::<SimulatorTypeTextRequest>()
+            .add_message::<SimulatorKeyPressRequest>()
+            .add_message::<SimulatorButtonPressRequest>()
+            .add_message::<SimulatorControlResponse>()
+            .add_message::<SimulatorScreenshotRequest>()
+            .add_message::<SimulatorScreenshotResponse>()
+            .add_plugins((
+                ToolQueryPlugin::<AgentSimulatorScreenshot>::default(),
+                ToolQueryPlugin::<AgentSimulatorTap>::default(),
+                ToolQueryPlugin::<AgentSimulatorSwipe>::default(),
+                ToolQueryPlugin::<AgentSimulatorTypeText>::default(),
+                ToolQueryPlugin::<AgentSimulatorKeyPress>::default(),
+                ToolQueryPlugin::<AgentSimulatorButtonPress>::default(),
+                ToolQueryPlugin::<AgentSimulatorRecordVideo>::default(),
+                ToolQueryPlugin::<AgentSimulatorVisualDiff>::default(),
+                ToolQueryPlugin::<AgentSimulatorConsoleLogs>::default(),
+                ToolQueryPlugin::<AgentSimulatorUiConfig>::default(),
+            ))
+            .add_systems(
+                PreUpdate,
+                (sync_active_view, ApplyDeferred)
+                    .chain()
+                    .in_set(SimulatorFocusSet),
+            )
+            .add_message::<ServiceRequest>()
+            .add_systems(
+                Update,
+                announce
+                    .after(AttachmentSet)
+                    .run_if(any_with_component::<PageReady>),
+            )
+            .add_systems(
+                Update,
+                (sync_active_view, ApplyDeferred)
+                    .chain()
+                    .after(ComputeFocusSet),
+            )
+            .add_systems(
+                Update,
+                sync_stream_activity
+                    .after(AttachmentSet)
+                    .after(sync_active_view)
+                    .run_if(any_with_component::<StreamServer>),
+            )
+            .add_plugins(bridge::SimulatorQueryBridgePlugin)
+            .add_plugins(media::SimulatorMediaPlugin)
+            .add_plugins(input::SimulatorInputPlugin);
 
-        if Host::supports_core_simulator() {
+        if SUPPORTS_CORE_SIMULATOR {
             app.add_plugins(core_simulator::CoreSimulatorPlugin);
         }
     }

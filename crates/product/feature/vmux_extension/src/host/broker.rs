@@ -6,7 +6,7 @@ use vmux_ecs::{JobWake, SequenceCounter};
 #[cfg(test)]
 use vmux_feature::manifest::FeaturePlugin;
 
-use crate::platform::{ExtensionPlatform, Host};
+use crate::platform::PLATFORM_NAME;
 use crate::protocol::ApiEvent;
 
 use super::bridge::ExtensionBridgeServer;
@@ -166,5 +166,5 @@ fn arm_bridge_wake(
 pub(crate) struct ExtensionEnvironment;
 
 impl ExtensionEnvironment {
-    pub(crate) const PLATFORM: &'static str = Host::PLATFORM_NAME;
+    pub(crate) const PLATFORM: &'static str = PLATFORM_NAME;
 }

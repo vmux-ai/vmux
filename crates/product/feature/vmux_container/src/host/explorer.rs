@@ -3,7 +3,7 @@ use bevy_ecs::prelude::*;
 use vmux_ecs::{UiEvent, UiIpcEventPlugin, UiState, UiStatePlugin, UiStateWrite};
 
 use crate::explorer::{ContainerLogFilterRequest, ContainerLogFilterUiState};
-use crate::platform::{ContainerPlatform, Host};
+use crate::platform::PlatformContainerUiPlugin;
 pub(super) use http::{HttpExplorerState, HttpExplorerTask};
 pub(super) use job::{PendingHttpExplorer, PendingSqlExplorer};
 pub(super) use sql::{SqlExplorerState, SqlExplorerTask};
@@ -35,9 +35,12 @@ impl Plugin for ExplorerPlugin {
         ))
         .add_plugins(UiStatePlugin::<ContainerLogFilterUiState>::default())
         .add_plugins(UiIpcEventPlugin::<(ContainerLogFilterRequest,)>::default())
+        .add_plugins(PlatformContainerUiPlugin {
+            vm: false,
+            explorer: true,
+        })
         .add_observer(on_log_filter)
         .add_systems(Update, project_log_filter_ui.in_set(ExplorerSet::Project));
-        Host::register_explorer_ui(app);
     }
 }
 

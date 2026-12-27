@@ -1,3 +1,4 @@
+use std::io;
 use std::time::Duration;
 
 use bevy_app::{App, Plugin, Update};
@@ -8,7 +9,11 @@ use vmux_feature::manifest::FeaturePlugin;
 use vmux_profile::ServicePaths;
 use vmux_transport::service::ServiceCodec;
 
-use crate::platform::{Host, ServicePlatform};
+use crate::platform::{
+    CliBeforeStop, CliInstallService, CliRemoteList, CliRemotePair, CliRemoteRevoke,
+    CliStartService, CliUninstallService, ConnectedLocalStream, LocalReadTimeout,
+    LocalWriteTimeout, SUPPORTS_SERVICE_CONTROL, ServiceLogsExecuted,
+};
 
 mod attach;
 mod daemon_client;
@@ -109,9 +114,9 @@ fn route(
                 {
                     entity.insert(PendingRemoteRevoke(client_id.to_string()));
                 } else {
-                    entity.insert(CliOutcome::from(Result::<i32, std::io::Error>::Err(
-                        std::io::Error::new(
-                            std::io::ErrorKind::InvalidInput,
+                    entity.insert(CliOutcome::from(Result::<i32, io::Error>::Err(
+                        io::Error::new(
+                            io::ErrorKind::InvalidInput,
                             "client_id must be valid UTF-8",
                         ),
                     )));
@@ -134,10 +139,11 @@ fn status(requests: Populated<Entity, Added<PendingServiceStatus>>, mut commands
 
 fn start(requests: Populated<Entity, Added<PendingServiceStart>>, mut commands: Commands) {
     for entity in &requests {
-        let result = Host::cli_start_service(
-            ServiceStartWait::is_live,
-            ServiceStartWait::wait_for_default,
-        );
+        let result = CliStartService::try_from((
+            ServiceStartWait::is_live as fn() -> bool,
+            ServiceStartWait::wait_for_default as fn() -> io::Result<()>,
+        ))
+        .map(|code| code.0);
         commands.entity(entity).insert(CliOutcome::from(result));
     }
 }
@@ -157,19 +163,19 @@ impl ServiceStartWait {
         StatusInfo::live().is_some()
     }
 
-    fn wait_for_default() -> std::io::Result<()> {
+    fn wait_for_default() -> io::Result<()> {
         Self(Duration::from_secs(5)).wait()
     }
 
-    fn wait(self) -> std::io::Result<()> {
+    fn wait(self) -> io::Result<()> {
         let deadline = std::time::Instant::now() + self.0;
         loop {
             if Self::is_live() {
                 return Ok(());
             }
             if std::time::Instant::now() >= deadline {
-                return Err(std::io::Error::new(
-                    std::io::ErrorKind::TimedOut,
+                return Err(io::Error::new(
+                    io::ErrorKind::TimedOut,
                     "Vmux service did not start for the selected data root and profile",
                 ));
             }
@@ -182,25 +188,32 @@ impl ServiceStartWait {
 struct ServiceStop(Duration);
 
 impl ServiceStop {
-    fn current() -> std::io::Result<()> {
+    fn current() -> io::Result<()> {
         Self(Duration::from_secs(5)).stop()
     }
 
-    fn stop(self) -> std::io::Result<()> {
+    fn stop(self) -> io::Result<()> {
         let paths = ServicePaths::current();
         let _desktop = vmux_profile::DataLease::reserve_desktop()?;
-        Host::cli_before_stop()?;
+        let _ = CliBeforeStop::try_from(())?;
         super::RuntimeHandoff::shutdown_runtime(&paths.socket(), &paths.daemon_lock(), self.0)
     }
 }
 
 fn restart(requests: Populated<Entity, Added<PendingServiceRestart>>, mut commands: Commands) {
     for entity in &requests {
-        let result = Host::cli_restart_service(
-            ServiceStop::current,
-            ServiceStartWait::is_live,
-            ServiceStartWait::wait_for_default,
-        );
+        let stop = if SUPPORTS_SERVICE_CONTROL {
+            ServiceStop::current()
+        } else {
+            Ok(())
+        };
+        let result = stop.and_then(|()| {
+            CliStartService::try_from((
+                ServiceStartWait::is_live as fn() -> bool,
+                ServiceStartWait::wait_for_default as fn() -> io::Result<()>,
+            ))
+            .map(|code| code.0)
+        });
         commands.entity(entity).insert(CliOutcome::from(result));
     }
 }
@@ -210,21 +223,25 @@ fn logs(
     mut commands: Commands,
 ) {
     for (entity, request) in &requests {
-        let result = Host::exec_service_logs(&ServicePaths::current().current_log(), request.0);
+        let result = ServiceLogsExecuted::try_from((
+            ServicePaths::current().current_log().as_path(),
+            request.0,
+        ))
+        .map(|code| code.0);
         commands.entity(entity).insert(CliOutcome::from(result));
     }
 }
 
 fn install(requests: Populated<Entity, Added<PendingServiceInstall>>, mut commands: Commands) {
     for entity in &requests {
-        let result = Host::cli_install_service();
+        let result = CliInstallService::try_from(()).map(|code| code.0);
         commands.entity(entity).insert(CliOutcome::from(result));
     }
 }
 
 fn uninstall(requests: Populated<Entity, Added<PendingServiceUninstall>>, mut commands: Commands) {
     for entity in &requests {
-        let result = Host::cli_uninstall_service();
+        let result = CliUninstallService::try_from(()).map(|code| code.0);
         commands.entity(entity).insert(CliOutcome::from(result));
     }
 }
@@ -234,14 +251,14 @@ fn pair(
     mut commands: Commands,
 ) {
     for (entity, request) in &requests {
-        let result = Host::cli_remote_pair(request.reset);
+        let result = CliRemotePair::try_from(request.reset).map(|code| code.0);
         commands.entity(entity).insert(CliOutcome::from(result));
     }
 }
 
 fn list(requests: Populated<Entity, Added<PendingRemoteList>>, mut commands: Commands) {
     for entity in &requests {
-        let result = Host::cli_remote_list();
+        let result = CliRemoteList::try_from(()).map(|code| code.0);
         commands.entity(entity).insert(CliOutcome::from(result));
     }
 }
@@ -251,7 +268,7 @@ fn revoke(
     mut commands: Commands,
 ) {
     for (entity, request) in &requests {
-        let result = Host::cli_remote_revoke(&request.0);
+        let result = CliRemoteRevoke::try_from(request.0.as_str()).map(|code| code.0);
         commands.entity(entity).insert(CliOutcome::from(result));
     }
 }
@@ -345,11 +362,12 @@ impl StatusInfo {
 
     fn live() -> Option<(u64, u32)> {
         let result = (|| {
-            let mut stream = Host::connect_local(&ServicePaths::current().socket())?;
-            Host::set_local_read_timeout(&stream, Some(Duration::from_secs(2)))?;
-            Host::set_local_write_timeout(&stream, Some(Duration::from_secs(2)))?;
+            let mut stream =
+                ConnectedLocalStream::try_from(ServicePaths::current().socket().as_path())?.0;
+            let _ = LocalReadTimeout::try_from((&stream, Some(Duration::from_secs(2))))?;
+            let _ = LocalWriteTimeout::try_from((&stream, Some(Duration::from_secs(2))))?;
             ServiceCodec::default().write_client_blocking(&mut stream, &ClientMessage::Status)?;
-            let mut reader = std::io::BufReader::new(&mut stream);
+            let mut reader = io::BufReader::new(&mut stream);
             ServiceCodec::default().read_service_blocking(&mut reader)
         })();
         match result {

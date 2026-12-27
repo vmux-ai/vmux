@@ -1,5 +1,8 @@
 use super::*;
 
+use crate::platform::{
+    ProcessKilled, TestProcessAlive, TestProcessIdentity, TestProcessStateLabel,
+};
 use vmux_api::protocol::{ClientMessage, ProcessId, ServiceMessage};
 use vmux_process::ProcessService;
 use vmux_test::TestTempDir;
@@ -59,7 +62,7 @@ async fn native_local_peer_is_materialized_before_dispatch_without_disabling_leg
                 .query::<(&ClientPeer, Has<DesktopPeer>)>()
                 .single(world)
             {
-                assert_eq!(peer.0.uid(), Host::effective_uid());
+                assert_eq!(peer.0.uid(), EffectiveUid::from(()).0);
                 assert_eq!(peer.0.pid(), Some(std::process::id()));
                 assert_eq!(peer.0.verified_code(), trusted);
                 assert_eq!(admitted, trusted);
@@ -215,15 +218,15 @@ async fn shutdown_message_breaks_run_server() {
 }
 
 fn process_alive(pid: u32, identity: &Option<String>) -> bool {
-    Host::test_process_alive(pid, identity)
+    TestProcessAlive::from((pid, identity)).0
 }
 
 fn proc_identity(pid: u32) -> Option<String> {
-    Host::test_process_identity(pid)
+    TestProcessIdentity::from(pid).0
 }
 
 fn proc_state_label(pid: u32) -> String {
-    Host::test_process_state_label(pid)
+    TestProcessStateLabel::from(pid).0
 }
 
 async fn await_child_pid(pidfile: &std::path::Path) -> Option<u32> {
@@ -291,7 +294,7 @@ async fn client_disconnect_reaps_created_processes() {
     })
     .await;
 
-    let _ = Host::kill_process(pid as i32);
+    let _ = ProcessKilled::try_from(pid as i32);
     server.abort();
 
     if reaped.is_err() {
@@ -356,7 +359,7 @@ async fn a_client_that_dies_mid_frame_still_has_its_processes_reaped() {
     })
     .await;
 
-    let _ = Host::kill_process(pid as i32);
+    let _ = ProcessKilled::try_from(pid as i32);
     server.abort();
 
     assert!(
@@ -464,7 +467,7 @@ async fn persistent_process_survives_client_disconnect_and_dies_on_explicit_kill
     })
     .await;
 
-    let _ = Host::kill_process(pid as i32);
+    let _ = ProcessKilled::try_from(pid as i32);
     server.abort();
 
     assert!(

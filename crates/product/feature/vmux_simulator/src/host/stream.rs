@@ -1,5 +1,8 @@
 use super::device::{Axe, SimulatorDevice};
-use crate::platform::{Host, SimulatorPlatform};
+use crate::platform::{
+    AcceptedSocket, LoopbackListener, SocketBlocking, SocketNodelay, SocketReadTimeout,
+    SocketWriteTimeout,
+};
 use crate::storage::axe::AxeProcess;
 use bevy_ecs::prelude::*;
 use std::io::{self, Read, Write};
@@ -30,7 +33,7 @@ impl StreamServer {
                 "simulator pixel size is unavailable",
             )
         })?)?;
-        let (listener, port) = Host::bind_loopback()?;
+        let (listener, port) = LoopbackListener::try_from(())?.0;
         let capability = uuid::Uuid::new_v4().simple().to_string();
         let (stream, capture) = CaptureProcess::start(&axe, &device, layout)?;
         let frames = Some(stream.frames.clone());
@@ -156,7 +159,7 @@ impl StreamRequest {
                 .ok_or_else(|| {
                     io::Error::new(io::ErrorKind::TimedOut, "stream request timed out")
                 })?;
-            Host::set_socket_read_timeout(socket, Some(remaining))?;
+            let _ = SocketReadTimeout::try_from((&*socket, Some(remaining)))?;
             let count = match socket.read(&mut chunk) {
                 Ok(count) => count,
                 Err(error) if error.kind() == io::ErrorKind::Interrupted => continue,
@@ -173,7 +176,7 @@ impl StreamRequest {
                 break;
             }
         }
-        Host::set_socket_read_timeout(socket, None)?;
+        let _ = SocketReadTimeout::try_from((&*socket, None))?;
         Self::parse(&request, capability).ok_or_else(|| {
             io::Error::new(
                 io::ErrorKind::PermissionDenied,
@@ -367,9 +370,9 @@ impl SharedStream {
     ) {
         let active_pipes = Arc::new(AtomicUsize::new(0));
         while !stop.load(Ordering::Acquire) {
-            let socket = match Host::accept_socket(&listener) {
-                Ok(Some(socket)) => socket,
-                Ok(None) => {
+            let socket = match AcceptedSocket::try_from(&listener) {
+                Ok(AcceptedSocket(Some(socket))) => socket,
+                Ok(AcceptedSocket(None)) => {
                     std::thread::sleep(Duration::from_millis(25));
                     continue;
                 }
@@ -378,7 +381,7 @@ impl SharedStream {
                     return;
                 }
             };
-            if let Err(error) = Host::set_socket_blocking(&socket) {
+            if let Err(error) = SocketBlocking::try_from(&socket) {
                 tracing::warn!("simulator stream socket could not become blocking: {error}");
                 continue;
             }
@@ -409,7 +412,7 @@ impl SharedStream {
             return;
         };
         if request.preflight {
-            let _ = Host::set_socket_write_timeout(&socket, Some(Duration::from_secs(2)));
+            let _ = SocketWriteTimeout::try_from((&socket, Some(Duration::from_secs(2))));
             let _ = StreamRequest::write_preflight(&mut socket);
             return;
         }
@@ -417,8 +420,8 @@ impl SharedStream {
     }
 
     fn write_bgra(mut socket: TcpStream, stream: SharedStream, after: u64) {
-        Host::set_socket_nodelay(&socket);
-        let _ = Host::set_socket_write_timeout(&socket, Some(Duration::from_secs(2)));
+        let _ = SocketNodelay::from(&socket);
+        let _ = SocketWriteTimeout::try_from((&socket, Some(Duration::from_secs(2))));
         let Some((generation, frame)) = stream.frames.after(after) else {
             return;
         };

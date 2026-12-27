@@ -13,7 +13,7 @@ use vmux_transport::{ClientCredential, DeviceId};
 
 use super::file::{PrivateFile, RemoteFs};
 use crate::RemotePaths;
-use crate::platform::{Host, ServicePlatform};
+use crate::platform::LockedAuthorizationFile;
 
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub enum AuthorizationOutcome {
@@ -205,7 +205,7 @@ impl AuthorizationFile {
         operation: impl FnOnce() -> std::io::Result<T>,
     ) -> std::io::Result<T> {
         let target = Self(path.to_path_buf());
-        let _lock = Host::lock_authorization_file(&target.0)?;
+        let _lock = LockedAuthorizationFile::try_from(target.0.as_path())?.0;
         operation()
     }
 

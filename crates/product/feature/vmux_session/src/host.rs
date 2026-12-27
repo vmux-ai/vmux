@@ -17,7 +17,8 @@ use vmux_feature::manifest::FeaturePlugin;
 use vmux_store::StoreValidatorPlugin;
 
 #[cfg(host)]
-use crate::platform::{Host, SessionPlatform};
+#[cfg(host)]
+use crate::platform::SUPPORTS_LOCAL_HOST;
 
 #[cfg(host)]
 pub use catalog::{ScopeProjectionRequest, SessionCatalogView, SessionManagerView};
@@ -103,7 +104,7 @@ impl Plugin for SessionPlugin {
             conversation::ChatConversationPlugin,
         ));
         #[cfg(host)]
-        if Host::supports_local_host() {
+        if SUPPORTS_LOCAL_HOST {
             app.add_plugins((
                 crate::SessionHostPlugin,
                 crate::model::MetadataClientPlugin,

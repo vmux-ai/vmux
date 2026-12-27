@@ -376,7 +376,8 @@ mod tests {
     use std::os::unix::fs::PermissionsExt;
 
     use super::*;
-    use crate::platform::{Host, InspectPlatform};
+    #[cfg(unix)]
+    use crate::platform::LiveInspectSockets;
     use vmux_api::inspect::{
         ConnectionStatus, PluginGraphSnapshot, RuntimeKind, SnapshotData, TracePage,
     };
@@ -393,7 +394,7 @@ mod tests {
 
         let stale_path = dir.write_file("mcp-999999.sock", b"").unwrap();
 
-        let live = Host::discover_live_sockets(dir.path());
+        let live = LiveInspectSockets::from(dir.path()).0;
         assert_eq!(live.len(), 1);
         assert_eq!(live[0].1, live_path);
         assert!(!stale_path.exists());

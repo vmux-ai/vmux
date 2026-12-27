@@ -2,31 +2,38 @@ use std::ffi::{CStr, CString};
 use std::process::{Child, Command, ExitStatus};
 use std::sync::OnceLock;
 
-use bevy_app::App;
+use bevy_app::{App, Plugin};
 use objc2::rc::{Retained, autoreleasepool};
 use objc2::runtime::{AnyClass, AnyObject};
 use objc2::{msg_send, sel};
 use objc2_foundation::{NSArray, NSError, NSString, NSUUID};
 
-use super::SimulatorPlatform;
 use super::hid::{ProcessSimulatorEnv, SimulatorEnvConfig};
 use super::unix::{UnixChild, UnixExitStatus, UnixProcessGroup};
+use super::{
+    ChildInterrupted, HardwareKeyboardConfigured, InterruptedStatus, ProcessGroupConfigured,
+    ProcessGroupKilled,
+};
+#[cfg(feature = "ui")]
+use crate::ui::SimulatorPage;
 
-pub(crate) struct Host;
+pub(crate) const SUPPORTS_CORE_SIMULATOR: bool = true;
 
-impl SimulatorPlatform for Host {
-    fn supports_core_simulator() -> bool {
-        true
-    }
+pub(crate) struct PlatformSimulatorUiPlugin;
 
-    fn register_ui(app: &mut App) {
+impl Plugin for PlatformSimulatorUiPlugin {
+    fn build(&self, app: &mut App) {
         #[cfg(feature = "ui")]
-        app.add_plugins(crate::ui::SimulatorPage::plugin());
+        app.add_plugins(SimulatorPage::plugin());
         #[cfg(not(feature = "ui"))]
         let _ = app;
     }
+}
 
-    fn set_hardware_keyboard(udid: &str, enabled: bool) -> Result<(), String> {
+impl TryFrom<(&str, bool)> for HardwareKeyboardConfigured {
+    type Error = String;
+
+    fn try_from((udid, enabled): (&str, bool)) -> Result<Self, String> {
         autoreleasepool(|_| {
             let lookup = CoreSimulatorDevice { udid };
             lookup.load_framework()?;
@@ -43,24 +50,37 @@ impl SimulatorPlatform for Host {
                     error: _
                 ]
             };
-            result.map_err(|error| error.localizedDescription().to_string())
+            result
+                .map(Self)
+                .map_err(|error| error.localizedDescription().to_string())
         })
     }
+}
 
-    fn interrupt_child(child: &Child) {
+impl From<&Child> for ChildInterrupted {
+    fn from(child: &Child) -> Self {
         UnixChild(child).interrupt();
+        Self(())
     }
+}
 
-    fn was_interrupted(status: ExitStatus) -> bool {
-        UnixExitStatus(status).was_interrupted()
+impl From<ExitStatus> for InterruptedStatus {
+    fn from(status: ExitStatus) -> Self {
+        Self(UnixExitStatus(status).was_interrupted())
     }
+}
 
-    fn kill_process_group(child: &Child) {
+impl From<&Child> for ProcessGroupKilled {
+    fn from(child: &Child) -> Self {
         UnixChild(child).kill_process_group();
+        Self(())
     }
+}
 
-    fn configure_process_group(command: &mut Command) {
+impl From<&mut Command> for ProcessGroupConfigured {
+    fn from(command: &mut Command) -> Self {
         UnixProcessGroup::OWN.configure(command);
+        Self(())
     }
 }
 

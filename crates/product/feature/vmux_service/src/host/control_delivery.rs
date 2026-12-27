@@ -12,7 +12,7 @@ use vmux_flag::{InstallationScope, ReleaseProvider, Set};
 use vmux_job::JobSet;
 use vmux_transport::service_peer::CodeRequirement;
 
-use crate::platform::{Host, ServicePlatform};
+use crate::platform::EffectiveUid;
 use jobs::{Connection, ControlDeliveryJobsPlugin};
 use lease::LeasePlugin;
 use session::SessionPlugin;
@@ -69,7 +69,7 @@ impl ControlDeliveryTarget {
         Ok(Self {
             socket,
             requirement: CodeRequirement::for_binary(binary).map_err(|error| error.to_string())?,
-            uid: Host::effective_uid(),
+            uid: EffectiveUid::from(()).0,
         })
     }
 }

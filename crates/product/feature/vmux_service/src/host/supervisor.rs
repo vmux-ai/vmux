@@ -1,6 +1,6 @@
 use std::time::{Duration, Instant};
 
-use crate::platform::{Host, ServicePlatform};
+use crate::platform::{ProcessAlive, ProcessKilled, ProcessTerminated};
 
 #[derive(Debug, PartialEq, Eq)]
 pub enum ReplaceOutcome {
@@ -31,15 +31,15 @@ impl RunningDaemon {
     }
 
     pub(super) fn is_alive(&self) -> bool {
-        Host::process_is_alive(self.0)
+        ProcessAlive::from(self.0).0
     }
 
     fn terminate(&self) -> std::io::Result<()> {
-        Host::terminate_process(self.0)
+        ProcessTerminated::try_from(self.0).map(|_| ())
     }
 
     fn kill(&self) -> std::io::Result<()> {
-        Host::kill_process(self.0)
+        ProcessKilled::try_from(self.0).map(|_| ())
     }
 
     pub(crate) fn replace<F>(&self, send_shutdown: F) -> ReplaceOutcome
@@ -114,7 +114,7 @@ mod tests {
         let pid = RunningDaemon::spawn_test_sleep();
 
         let outcome = RunningDaemon::new(pid).replace(|| {
-            let _ = Host::terminate_process(pid);
+            let _ = ProcessTerminated::try_from(pid);
             Ok(())
         });
         assert_eq!(outcome, ReplaceOutcome::GracefulShutdown);

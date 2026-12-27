@@ -8,7 +8,7 @@ use bevy_window::{MonitorSelection, WindowMode, WindowPosition};
 use vmux_ecs::layout::stack::{CloseStackRequest, Stack};
 use vmux_ecs::{LastActivatedAt, PageMetadata, PipelinePlugin, PresentSet};
 
-use crate::platform::{ExtensionPlatform, Host};
+use crate::platform::SUPPORTS_NATIVE_POPUPS;
 
 use super::super::manager_page::popup;
 use super::super::model::{ExtensionModel, ExtensionTabId, ExtensionWindowId};
@@ -59,7 +59,7 @@ fn open(
 ) {
     for request in requests.read() {
         let mut urls = request.urls.iter().cloned();
-        if Host::supports_native_popups()
+        if SUPPORTS_NATIVE_POPUPS
             && request.window_type == "popup"
             && let Some(url) = urls.next()
         {

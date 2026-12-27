@@ -12,7 +12,7 @@ use vmux_job::{BlockingSubmit, BlockingTaskPlugin, BlockingTaskRunning, JobSet, 
 
 use super::media::TempMediaPath;
 use super::media_tools::PngVisualDiff;
-use crate::platform::{Host, SimulatorPlatform};
+use crate::platform::{ChildInterrupted, InterruptedStatus, ProcessGroupKilled};
 use crate::storage::axe::AxeScreenshot;
 use crate::storage::simctl::{BoundedProcess, RecordingOutput};
 
@@ -122,13 +122,13 @@ fn submit_stop_recording(
                         Ok(())
                     };
                 };
-                Host::interrupt_child(&child);
+                let _ = ChildInterrupted::from(&child);
                 let deadline = Clock::real().now() + Duration::from_secs(5);
                 let mut stopped = false;
                 while Clock::real().now() < deadline {
                     match child.try_wait() {
                         Ok(Some(status)) => {
-                            if status.success() || Host::was_interrupted(status) {
+                            if status.success() || InterruptedStatus::from(status).0 {
                                 stopped = true;
                                 break;
                             }
@@ -303,7 +303,7 @@ fn submit_bounded_command(
                         match child.try_wait() {
                             Ok(Some(status)) => break status,
                             Ok(None) if Clock::real().now() >= deadline => {
-                                Host::kill_process_group(&child);
+                                let _ = ProcessGroupKilled::from(&child);
                                 let _ = child.kill();
                                 let _ = child.wait();
                                 let _ = stdout_reader.join();
@@ -315,7 +315,7 @@ fn submit_bounded_command(
                             }
                             Ok(None) => std::thread::sleep(Duration::from_millis(25)),
                             Err(error) => {
-                                Host::kill_process_group(&child);
+                                let _ = ProcessGroupKilled::from(&child);
                                 let _ = child.kill();
                                 let _ = child.wait();
                                 let _ = stdout_reader.join();

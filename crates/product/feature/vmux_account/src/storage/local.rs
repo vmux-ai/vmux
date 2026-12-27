@@ -2,7 +2,7 @@ use std::path::{Path, PathBuf};
 
 use vmux_job::CancelToken;
 
-use crate::platform::{AccountPlatform, Host};
+use crate::platform::RegularReadFlags;
 use crate::{DirectoryObservation, WriteFailure};
 
 pub(crate) struct LocalAccountStorage<'a>(pub(crate) &'a Path);
@@ -59,7 +59,7 @@ impl LocalAccountStorage<'_> {
                 }
                 let mut options = std::fs::OpenOptions::new();
                 options.read(true);
-                Host::apply_regular_read_flags(&mut options);
+                let _ = RegularReadFlags::from(&mut options);
                 match options.open(path) {
                     Ok(file) => {
                         let opened = file.metadata().map_err(|error| error.to_string())?;

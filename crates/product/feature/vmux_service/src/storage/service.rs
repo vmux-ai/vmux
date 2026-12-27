@@ -1,7 +1,7 @@
 use std::path::Path;
 
 use super::file::RemoteFs;
-use crate::platform::{Host, ServicePlatform};
+use crate::platform::NonblockingLockFlags;
 
 pub(crate) struct ServiceFs<'a>(pub(crate) &'a Path);
 
@@ -29,7 +29,7 @@ impl ServiceFs<'_> {
     pub(crate) fn open_nonblocking_lock(&self) -> std::io::Result<Option<std::fs::File>> {
         let mut options = std::fs::OpenOptions::new();
         options.read(true).write(true);
-        Host::apply_nonblocking_lock_flags(&mut options);
+        let _ = NonblockingLockFlags::from(&mut options);
         match options.open(self.0) {
             Ok(file) => Ok(Some(file)),
             Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(None),

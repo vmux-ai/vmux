@@ -1,18 +1,22 @@
+#[cfg(feature = "host")]
 use std::io;
+#[cfg(feature = "host")]
+use std::os::unix::fs::symlink;
+#[cfg(feature = "host")]
 use std::path::Path;
 
-use super::KnowledgePlatform;
+#[cfg(feature = "host")]
+use super::CreatedSymlink;
 
-pub(crate) struct Platform;
+#[cfg(feature = "host")]
+pub(crate) const SUPPORTS_SYMLINKS: bool = true;
 
-impl KnowledgePlatform for Platform {
-    #[cfg(feature = "host")]
-    fn supports_symlinks() -> bool {
-        true
-    }
+#[cfg(feature = "host")]
+impl TryFrom<(&Path, &Path)> for CreatedSymlink {
+    type Error = io::Error;
 
-    #[cfg(feature = "host")]
-    fn create_symlink(original: &Path, link: &Path) -> io::Result<()> {
-        std::os::unix::fs::symlink(original, link)
+    fn try_from((original, link): (&Path, &Path)) -> io::Result<Self> {
+        symlink(original, link)?;
+        Ok(Self(()))
     }
 }

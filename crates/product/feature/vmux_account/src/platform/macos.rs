@@ -14,44 +14,44 @@ use vmux_flag::Provider;
 #[cfg(feature = "feature-flags")]
 use vmux_flag::http::{AdminEndpoint, AdminEndpointSpec, Endpoint, LoopbackAdminEndpoint};
 #[cfg(feature = "cloud")]
-use zeroize::Zeroizing;
+use vmux_profile::account_credentials::AccountCredentials;
 
-#[cfg(any(feature = "local", feature = "cloud"))]
-use super::AccountPlatform;
+#[cfg(feature = "local")]
+use super::RegularReadFlags;
+#[cfg(feature = "cloud")]
+use super::{AccountCredentialMaterial, ExistingAccountCredential};
 
-#[cfg(any(feature = "local", feature = "cloud"))]
-pub(crate) struct Platform;
+#[cfg(feature = "cloud")]
+pub(crate) const SUPPORTS_SECURE_CREDENTIALS: bool = true;
 
-#[cfg(any(feature = "local", feature = "cloud"))]
-impl AccountPlatform for Platform {
-    #[cfg(feature = "local")]
-    fn apply_regular_read_flags(options: &mut OpenOptions) {
+#[cfg(feature = "local")]
+impl From<&mut OpenOptions> for RegularReadFlags {
+    fn from(options: &mut OpenOptions) -> Self {
         options.custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK);
+        Self(())
     }
+}
 
-    #[cfg(feature = "cloud")]
-    fn supports_secure_credentials() -> bool {
-        true
-    }
+#[cfg(feature = "cloud")]
+impl TryFrom<(PathBuf, String)> for ExistingAccountCredential {
+    type Error = String;
 
-    #[cfg(feature = "cloud")]
-    fn load_existing_account_credential(
-        data: PathBuf,
-        scope: String,
-    ) -> Result<Option<Zeroizing<Vec<u8>>>, String> {
-        vmux_profile::account_credentials::AccountCredentials::at(data, scope)
+    fn try_from((data, scope): (PathBuf, String)) -> Result<Self, String> {
+        AccountCredentials::at(data, scope)
             .load_existing()
+            .map(Self)
             .map_err(|error| error.to_string())
     }
+}
 
-    #[cfg(feature = "cloud")]
-    fn load_or_create_account_credential(
-        data: PathBuf,
-        scope: String,
-        proposed: &[u8],
-    ) -> Result<(Zeroizing<Vec<u8>>, bool), String> {
-        vmux_profile::account_credentials::AccountCredentials::at(data, scope)
+#[cfg(feature = "cloud")]
+impl TryFrom<(PathBuf, String, &[u8])> for AccountCredentialMaterial {
+    type Error = String;
+
+    fn try_from((data, scope, proposed): (PathBuf, String, &[u8])) -> Result<Self, String> {
+        AccountCredentials::at(data, scope)
             .load_or_create(proposed)
+            .map(Self)
             .map_err(|error| error.to_string())
     }
 }

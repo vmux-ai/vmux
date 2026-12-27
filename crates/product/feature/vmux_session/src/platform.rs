@@ -5,14 +5,30 @@ use std::io;
 #[cfg(all(host, any(feature = "app", feature = "thumbnail")))]
 use std::path::Path;
 
-#[cfg(not(any(target_os = "macos", target_os = "linux", windows)))]
-pub(crate) use fallback::Host;
-#[cfg(target_os = "linux")]
-pub(crate) use linux::Host;
-#[cfg(target_os = "macos")]
-pub(crate) use macos::Host;
-#[cfg(windows)]
-pub(crate) use windows::Host;
+#[cfg(all(
+    not(any(target_os = "macos", target_os = "linux", windows)),
+    ui,
+    feature = "ui"
+))]
+pub(crate) use fallback::ONBOARDING_SETUP_URL;
+#[cfg(all(
+    not(any(target_os = "macos", target_os = "linux", windows)),
+    host,
+    feature = "app"
+))]
+pub(crate) use fallback::SUPPORTS_LOCAL_HOST;
+#[cfg(all(target_os = "linux", ui, feature = "ui"))]
+pub(crate) use linux::ONBOARDING_SETUP_URL;
+#[cfg(all(target_os = "linux", host, feature = "app"))]
+pub(crate) use linux::SUPPORTS_LOCAL_HOST;
+#[cfg(all(target_os = "macos", ui, feature = "ui"))]
+pub(crate) use macos::ONBOARDING_SETUP_URL;
+#[cfg(all(target_os = "macos", host, feature = "app"))]
+pub(crate) use macos::SUPPORTS_LOCAL_HOST;
+#[cfg(all(windows, ui, feature = "ui"))]
+pub(crate) use windows::ONBOARDING_SETUP_URL;
+#[cfg(all(windows, host, feature = "app"))]
+pub(crate) use windows::SUPPORTS_LOCAL_HOST;
 
 #[cfg(not(any(target_os = "macos", target_os = "linux", windows)))]
 mod fallback;
@@ -25,29 +41,28 @@ mod unix;
 #[cfg(windows)]
 mod windows;
 
-pub(crate) trait SessionPlatform {
-    #[cfg(all(host, any(feature = "app", feature = "thumbnail")))]
-    fn prepare_regular_read(path: &Path, options: &mut OpenOptions) -> io::Result<()>;
+#[cfg(all(host, any(feature = "app", feature = "thumbnail")))]
+pub(crate) struct RegularReadPrepared(pub(crate) ());
 
-    #[cfg(all(host, any(feature = "app", feature = "thumbnail")))]
-    fn open_regular_read(path: &Path) -> io::Result<(File, u64)> {
+#[cfg(all(host, any(feature = "app", feature = "thumbnail")))]
+pub(crate) struct RegularReadFile(pub(crate) (File, u64));
+
+#[cfg(all(host, any(feature = "app", feature = "thumbnail")))]
+impl TryFrom<&Path> for RegularReadFile {
+    type Error = io::Error;
+
+    fn try_from(path: &Path) -> io::Result<Self> {
         let mut options = OpenOptions::new();
         options.read(true);
-        Self::prepare_regular_read(path, &mut options)?;
+        let _ = RegularReadPrepared::try_from((path, &mut options))?;
         let file = options.open(path)?;
         let metadata = file.metadata()?;
         if !metadata.file_type().is_file() {
             return Err(io::Error::other("source is not a regular file"));
         }
-        Ok((file, metadata.len()))
+        Ok(Self((file, metadata.len())))
     }
-
-    #[cfg(all(host, feature = "app"))]
-    fn read_file_at(file: &File, buf: &mut [u8], offset: u64) -> io::Result<usize>;
-
-    #[cfg(all(host, feature = "app"))]
-    fn supports_local_host() -> bool;
-
-    #[cfg(all(ui, feature = "ui"))]
-    fn onboarding_setup_url() -> Option<&'static str>;
 }
+
+#[cfg(all(host, feature = "app"))]
+pub(crate) struct FileReadAtBytes(pub(crate) usize);

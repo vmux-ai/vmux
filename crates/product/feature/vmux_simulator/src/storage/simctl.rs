@@ -2,7 +2,7 @@ use std::fs;
 use std::path::Path;
 use std::process::{Child, Command, Output, Stdio};
 
-use crate::platform::{Host, SimulatorPlatform};
+use crate::platform::ProcessGroupConfigured;
 
 pub(crate) struct SimctlProcess<'a>(pub(crate) &'a Path);
 
@@ -107,7 +107,7 @@ impl BoundedProcess<'_> {
     pub(crate) fn spawn_piped(&self) -> Result<Child, String> {
         let mut command = Command::new(self.program);
         command.args(self.args);
-        Host::configure_process_group(&mut command);
+        let _ = ProcessGroupConfigured::from(&mut command);
         command
             .stdin(Stdio::null())
             .stdout(Stdio::piped())

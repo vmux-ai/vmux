@@ -1,21 +1,28 @@
-use std::fs::OpenOptions;
 use std::future::Future;
-use std::io::{self, Read, Write};
-use std::path::Path;
+#[cfg(not(target_os = "windows"))]
+use std::io;
+use std::pin::Pin;
 use std::process::Child;
-use std::time::Duration;
+
+#[cfg(not(target_os = "windows"))]
+use vmux_process::{ProcessSignal, ProcessSignalError, SignalDelivery};
 
 #[cfg(not(any(target_os = "macos", target_os = "linux", target_os = "windows")))]
-pub(crate) use fallback::Host;
+pub(crate) use fallback::{
+    AuthFileLock, LocalStream, ManagedAgent, RawStdinGuard, SUPPORTS_SERVICE_CONTROL,
+};
 #[cfg(target_os = "linux")]
-pub(crate) use linux::Host;
+pub(crate) use linux::{ManagedAgent, SUPPORTS_SERVICE_CONTROL};
 #[cfg(target_os = "macos")]
-pub(crate) use macos::Host;
+pub(crate) use macos::{ManagedAgent, SUPPORTS_SERVICE_CONTROL};
+#[cfg(any(target_os = "macos", target_os = "linux"))]
+pub(crate) use std::os::unix::net::UnixStream as LocalStream;
+#[cfg(any(target_os = "macos", target_os = "linux"))]
+pub(crate) use unix::{AuthFileLock, RawStdinGuard};
 #[cfg(target_os = "windows")]
-pub(crate) use windows::Host;
-
-use crate::DaemonBinary;
-use crate::registry::{Backend, RegistrationError};
+pub(crate) use windows::{
+    AuthFileLock, LocalStream, ManagedAgent, RawStdinGuard, SUPPORTS_SERVICE_CONTROL,
+};
 
 #[cfg(not(any(target_os = "macos", target_os = "linux", target_os = "windows")))]
 mod fallback;
@@ -32,52 +39,46 @@ mod unix;
 #[cfg(any(target_os = "windows", test))]
 mod windows;
 
-pub(crate) trait ServicePlatform {
-    type LocalStream: Read + Write;
-    type AuthFileLock;
-    type RawStdinGuard: Send + Sync;
-    type ManagedAgent: Send + Sync;
+pub(crate) struct SocketProbe(pub(crate) Option<bool>);
 
-    fn is_socket(path: &Path) -> io::Result<Option<bool>>;
+pub(crate) struct NonblockingLockFlags(pub(crate) ());
 
-    fn apply_nonblocking_lock_flags(options: &mut OpenOptions);
+pub(crate) struct ConnectedLocalStream(pub(crate) LocalStream);
 
-    fn connect_local(path: &Path) -> io::Result<Self::LocalStream>;
+pub(crate) struct LocalReadTimeout(pub(crate) ());
 
-    fn connect_local_timeout(path: &Path, timeout: Duration) -> io::Result<Self::LocalStream>;
+pub(crate) struct LocalWriteTimeout(pub(crate) ());
 
-    fn set_local_read_timeout(
-        stream: &Self::LocalStream,
-        timeout: Option<Duration>,
-    ) -> io::Result<()>;
+pub(crate) struct LockedAuthorizationFile(pub(crate) AuthFileLock);
 
-    fn set_local_write_timeout(
-        stream: &Self::LocalStream,
-        timeout: Option<Duration>,
-    ) -> io::Result<()>;
+pub(crate) struct DetachedServiceChild(pub(crate) Child);
 
-    fn lock_authorization_file(path: &Path) -> io::Result<Self::AuthFileLock>;
+pub(crate) struct EffectiveUid(pub(crate) u32);
 
-    fn spawn_detached(binary: &Path) -> io::Result<Child>;
+pub(crate) struct ProcessAlive(pub(crate) bool);
 
-    fn effective_uid() -> u32;
+pub(crate) struct ProcessTerminated(pub(crate) ());
 
-    fn process_is_alive(pid: i32) -> bool {
-        u32::try_from(pid).is_ok_and(vmux_process::ProcessSignal::is_alive)
+pub(crate) struct ProcessKilled(pub(crate) ());
+
+#[cfg(not(target_os = "windows"))]
+type SignalFn = fn(u32) -> Result<SignalDelivery, ProcessSignalError>;
+
+#[cfg(not(target_os = "windows"))]
+impl From<i32> for ProcessAlive {
+    fn from(pid: i32) -> Self {
+        Self(u32::try_from(pid).is_ok_and(ProcessSignal::is_alive))
     }
+}
 
-    fn terminate_process(pid: i32) -> io::Result<()> {
-        Self::send_process_signal(pid, vmux_process::ProcessSignal::terminate)
-    }
+#[cfg(not(target_os = "windows"))]
+struct ProcessSignaled(());
 
-    fn kill_process(pid: i32) -> io::Result<()> {
-        Self::send_process_signal(pid, vmux_process::ProcessSignal::kill)
-    }
+#[cfg(not(target_os = "windows"))]
+impl TryFrom<(i32, SignalFn)> for ProcessSignaled {
+    type Error = io::Error;
 
-    fn send_process_signal(
-        pid: i32,
-        send: fn(u32) -> Result<vmux_process::SignalDelivery, vmux_process::ProcessSignalError>,
-    ) -> io::Result<()> {
+    fn try_from((pid, send): (i32, SignalFn)) -> io::Result<Self> {
         let Ok(raw_pid) = u32::try_from(pid) else {
             return Err(io::Error::new(
                 io::ErrorKind::InvalidInput,
@@ -85,75 +86,85 @@ pub(crate) trait ServicePlatform {
             ));
         };
         match send(raw_pid) {
-            Ok(_) => Ok(()),
-            Err(vmux_process::ProcessSignalError::InvalidPid(_)) => Err(io::Error::new(
+            Ok(_) => Ok(Self(())),
+            Err(ProcessSignalError::InvalidPid(_)) => Err(io::Error::new(
                 io::ErrorKind::InvalidInput,
                 "refusing to signal non-process pid",
             )),
             Err(
-                vmux_process::ProcessSignalError::PermissionDenied { source, .. }
-                | vmux_process::ProcessSignalError::Failed { source, .. },
+                ProcessSignalError::PermissionDenied { source, .. }
+                | ProcessSignalError::Failed { source, .. },
             ) => Err(source),
-            Err(vmux_process::ProcessSignalError::Unsupported { .. }) => Err(io::Error::new(
+            Err(ProcessSignalError::Unsupported { .. }) => Err(io::Error::new(
                 io::ErrorKind::Unsupported,
                 "process signaling is not supported on this platform",
             )),
         }
     }
-
-    fn stdin_is_tty() -> bool;
-
-    fn enter_raw_stdin() -> Result<Self::RawStdinGuard, String>;
-
-    fn read_raw_stdin(guard: &Self::RawStdinGuard) -> impl Future<Output = Option<Vec<u8>>> + Send;
-
-    fn default_managed_agent() -> Self::ManagedAgent;
-
-    #[cfg(test)]
-    fn unmanaged_agent() -> Self::ManagedAgent;
-
-    fn bootout_managed_agent(agent: &Self::ManagedAgent) -> io::Result<bool>;
-
-    fn prepare_detached_spawn(binary: &DaemonBinary);
-
-    fn execute_registration(
-        backend: &Backend,
-        binary: &DaemonBinary,
-    ) -> Result<(), RegistrationError>;
-
-    fn bootout_legacy_agent(label: &str);
-
-    fn exec_service_logs(log_path: &Path, follow: bool) -> io::Result<i32>;
-
-    fn cli_before_stop() -> io::Result<()>;
-
-    fn cli_start_service(
-        is_live: fn() -> bool,
-        wait_live: fn() -> io::Result<()>,
-    ) -> io::Result<i32>;
-
-    fn cli_restart_service(
-        stop: fn() -> io::Result<()>,
-        is_live: fn() -> bool,
-        wait_live: fn() -> io::Result<()>,
-    ) -> io::Result<i32>;
-
-    fn cli_install_service() -> io::Result<i32>;
-
-    fn cli_uninstall_service() -> io::Result<i32>;
-
-    fn cli_remote_pair(reset: bool) -> io::Result<i32>;
-
-    fn cli_remote_list() -> io::Result<i32>;
-
-    fn cli_remote_revoke(client_id: &str) -> io::Result<i32>;
-
-    #[cfg(test)]
-    fn test_process_identity(pid: u32) -> Option<String>;
-
-    #[cfg(test)]
-    fn test_process_alive(pid: u32, identity: &Option<String>) -> bool;
-
-    #[cfg(test)]
-    fn test_process_state_label(pid: u32) -> String;
 }
+
+#[cfg(not(target_os = "windows"))]
+impl TryFrom<i32> for ProcessTerminated {
+    type Error = io::Error;
+
+    fn try_from(pid: i32) -> io::Result<Self> {
+        let _ = ProcessSignaled::try_from((pid, ProcessSignal::terminate as SignalFn))?;
+        Ok(Self(()))
+    }
+}
+
+#[cfg(not(target_os = "windows"))]
+impl TryFrom<i32> for ProcessKilled {
+    type Error = io::Error;
+
+    fn try_from(pid: i32) -> io::Result<Self> {
+        let _ = ProcessSignaled::try_from((pid, ProcessSignal::kill as SignalFn))?;
+        Ok(Self(()))
+    }
+}
+
+pub(crate) struct StdinIsTty(pub(crate) bool);
+
+pub(crate) struct EnteredRawStdin(pub(crate) RawStdinGuard);
+
+pub(crate) struct RawStdinRead<'a>(
+    pub(crate) Pin<Box<dyn Future<Output = Option<Vec<u8>>> + Send + 'a>>,
+);
+
+pub(crate) struct DefaultManagedAgent(pub(crate) ManagedAgent);
+
+#[cfg(test)]
+pub(crate) struct UnmanagedAgent(pub(crate) ManagedAgent);
+
+pub(crate) struct ManagedAgentBootedOut(pub(crate) bool);
+
+pub(crate) struct DetachedSpawnPrepared(pub(crate) ());
+
+pub(crate) struct ServiceRegistered(pub(crate) ());
+
+pub(crate) struct LegacyAgentBootedOut(pub(crate) ());
+
+pub(crate) struct ServiceLogsExecuted(pub(crate) i32);
+
+pub(crate) struct CliBeforeStop(pub(crate) ());
+
+pub(crate) struct CliStartService(pub(crate) i32);
+
+pub(crate) struct CliInstallService(pub(crate) i32);
+
+pub(crate) struct CliUninstallService(pub(crate) i32);
+
+pub(crate) struct CliRemotePair(pub(crate) i32);
+
+pub(crate) struct CliRemoteList(pub(crate) i32);
+
+pub(crate) struct CliRemoteRevoke(pub(crate) i32);
+
+#[cfg(test)]
+pub(crate) struct TestProcessIdentity(pub(crate) Option<String>);
+
+#[cfg(test)]
+pub(crate) struct TestProcessAlive(pub(crate) bool);
+
+#[cfg(test)]
+pub(crate) struct TestProcessStateLabel(pub(crate) String);

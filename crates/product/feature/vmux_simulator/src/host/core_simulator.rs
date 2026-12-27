@@ -1,6 +1,6 @@
 use super::attachment::Attempt;
 use super::{ActiveSimulatorView, SimulatorDevice, SimulatorInputSet, SoftwareKeyboardRequest};
-use crate::platform::{Host, SimulatorPlatform};
+use crate::platform::{HardwareKeyboardConfigured, SUPPORTS_CORE_SIMULATOR};
 use crate::storage::simctl::KeyboardHelperProcess;
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
@@ -29,14 +29,15 @@ pub struct CoreSimulatorKeyboardHelper {
 
 impl CoreSimulatorKeyboardHelper {
     pub fn exit_if_requested() {
-        if !Host::supports_core_simulator() {
+        if !SUPPORTS_CORE_SIMULATOR {
             return;
         }
         let Some(request) = Self::from_args() else {
             return;
         };
-        let result =
-            request.and_then(|helper| Host::set_hardware_keyboard(&helper.udid, helper.enabled));
+        let result = request.and_then(|helper| {
+            HardwareKeyboardConfigured::try_from((helper.udid.as_str(), helper.enabled)).map(|_| ())
+        });
         match result {
             Ok(()) => std::process::exit(0),
             Err(error) => {

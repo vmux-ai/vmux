@@ -14,7 +14,7 @@ use vmux_ecs::workspace::{TabWorkspace, TabWorktree};
 use vmux_ecs::{CreatedAt, PageMetadata};
 use vmux_store::{TrackDomainPlugin, With};
 
-use crate::platform::{Host, SpacePlatform};
+use crate::platform::{StoreText, WrittenStoreFile};
 
 pub(super) const STORE_SCHEMA_VERSION: u32 = 4;
 
@@ -63,13 +63,13 @@ pub(super) struct WorkspaceStoreSource<'a>(pub(super) &'a str);
 
 impl WorkspaceStoreSource<'_> {
     pub(super) fn normalize_if_needed(path: &Path) {
-        let Ok(body) = Host::read_to_string(path) else {
+        let Ok(StoreText(body)) = StoreText::try_from(path) else {
             return;
         };
         let Some(normalized) = WorkspaceStoreSource(&body).without_resources() else {
             return;
         };
-        if let Err(error) = Host::write(path, normalized) {
+        if let Err(error) = WrittenStoreFile::try_from((path, normalized.as_str())) {
             tracing::warn!(
                 "Failed to remove legacy workspace resources from {:?}: {error}",
                 path

@@ -1,3 +1,4 @@
+use std::env;
 use std::ffi::OsString;
 use std::fs::{self, DirBuilder, File, OpenOptions};
 use std::io::{self, Read, Write};
@@ -7,13 +8,20 @@ use std::os::unix::fs::{DirBuilderExt, FileTypeExt, MetadataExt, OpenOptionsExt}
 use std::os::unix::net::UnixStream;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
+use std::thread;
 use std::time::{Duration, Instant};
 
+use bevy_tasks::IoTaskPool;
 use serde::{Deserialize, Serialize};
+use tokio::runtime::Handle;
 use tokio::sync::mpsc::{UnboundedReceiver, UnboundedSender, unbounded_channel};
 use vmux_ecs::time::Clock;
 
 use crate::host::{HidPrimitive, HidRequest};
+
+const MAX_MESSAGE_BYTES: usize = 64 * 1024;
+pub(crate) const HID_BASE_READ_TIMEOUT: Duration = Duration::from_secs(2);
+const STARTUP_TIMEOUT: Duration = Duration::from_secs(30);
 
 #[derive(Serialize)]
 struct HidBrokerRequest {
@@ -40,7 +48,7 @@ pub(super) struct ProcessSimulatorEnv;
 
 impl From<ProcessSimulatorEnv> for SimulatorEnvConfig {
     fn from(_: ProcessSimulatorEnv) -> Self {
-        let developer_dir = std::env::var_os("DEVELOPER_DIR");
+        let developer_dir = env::var_os("DEVELOPER_DIR");
         #[cfg(target_os = "macos")]
         let developer_dir_utf8 = developer_dir
             .as_ref()
@@ -55,23 +63,23 @@ impl From<ProcessSimulatorEnv> for SimulatorEnvConfig {
     }
 }
 
-pub(crate) trait HidBrokerPlatform {
-    const MAX_MESSAGE_BYTES: usize = 64 * 1024;
-    const BASE_READ_TIMEOUT: Duration = Duration::from_secs(2);
-    const STARTUP_TIMEOUT: Duration = Duration::from_secs(30);
+pub(crate) struct HidBrokerStarted(pub(crate) UnboundedSender<HidRequest>);
 
-    fn start_hid_broker(
-        runtime: &tokio::runtime::Handle,
-        axe: PathBuf,
-        udid: String,
-    ) -> io::Result<UnboundedSender<HidRequest>> {
+impl TryFrom<(&Handle, PathBuf, String)> for HidBrokerStarted {
+    type Error = io::Error;
+
+    fn try_from((runtime, axe, udid): (&Handle, PathBuf, String)) -> io::Result<Self> {
         let client = HidBrokerClient::new(axe, udid)?;
         let (sender, receiver) = unbounded_channel();
         runtime.spawn_blocking(move || client.run(receiver));
-        Ok(sender)
+        Ok(Self(sender))
     }
+}
 
-    fn spawn_broker(axe: &Path, udid: &str) {
+struct SpawnedBroker(());
+
+impl From<(&Path, &str)> for SpawnedBroker {
+    fn from((axe, udid): (&Path, &str)) -> Self {
         let mut command = Command::new(axe);
         command
             .args(["hid-broker", "--udid", udid])
@@ -79,7 +87,7 @@ pub(crate) trait HidBrokerPlatform {
             .stdin(Stdio::null())
             .stdout(Stdio::null())
             .stderr(Stdio::null());
-        bevy_tasks::IoTaskPool::get()
+        IoTaskPool::get()
             .spawn(async move {
                 match command.status() {
                     Ok(s) if s.success() => {}
@@ -87,21 +95,33 @@ pub(crate) trait HidBrokerPlatform {
                 }
             })
             .detach();
+        Self(())
     }
+}
 
-    fn run_fallback(axe: &Path, udid: &str, arguments: Vec<String>) {
+struct FallbackRun(());
+
+impl From<(&Path, &str, Vec<String>)> for FallbackRun {
+    fn from((axe, udid, arguments): (&Path, &str, Vec<String>)) -> Self {
         let mut command = Command::new(axe);
         command.args(arguments).args(["--udid", udid]);
         match command.status() {
             Ok(s) if s.success() => {}
             other => tracing::warn!("simulator input fallback failed: {other:?}"),
         }
+        Self(())
     }
+}
 
-    fn read_hid_message(stream: &mut UnixStream) -> io::Result<Vec<u8>> {
+struct HidMessageBytes(Vec<u8>);
+
+impl TryFrom<&mut UnixStream> for HidMessageBytes {
+    type Error = io::Error;
+
+    fn try_from(stream: &mut UnixStream) -> io::Result<Self> {
         let mut data = Vec::new();
         let mut byte = [0u8; 1];
-        while data.len() <= Self::MAX_MESSAGE_BYTES {
+        while data.len() <= MAX_MESSAGE_BYTES {
             let count = match stream.read(&mut byte) {
                 Ok(count) => count,
                 Err(error) if error.kind() == io::ErrorKind::Interrupted => continue,
@@ -111,7 +131,7 @@ pub(crate) trait HidBrokerPlatform {
                 break;
             }
             if byte[0] == b'\n' {
-                return Ok(data);
+                return Ok(Self(data));
             }
             data.push(byte[0]);
         }
@@ -121,51 +141,24 @@ pub(crate) trait HidBrokerPlatform {
             "AXe HID broker message is missing or too large",
         ))
     }
+}
 
-    fn acquire_startup_lock(endpoint: &Path, deadline: Instant) -> io::Result<File> {
-        let lock = Self::open_private_lock(&Self::suffixed_endpoint(endpoint, ".lock"))?;
-        loop {
-            if Self::try_lock(&lock)? {
-                return Ok(lock);
-            }
-            if Clock::real().now() >= deadline {
-                return Err(io::Error::new(
-                    io::ErrorKind::TimedOut,
-                    "AXe HID broker startup lock timed out",
-                ));
-            }
-            std::thread::sleep(Duration::from_millis(50));
-        }
-    }
+struct SuffixedEndpoint(PathBuf);
 
-    fn broker_is_alive(endpoint: &Path) -> io::Result<bool> {
-        let lock = Self::open_private_lock(&Self::suffixed_endpoint(endpoint, ".lifetime.lock"))?;
-        Ok(!Self::try_lock(&lock)?)
-    }
-
-    fn remove_stale_endpoint(endpoint: &Path) -> io::Result<()> {
-        let metadata = match fs::symlink_metadata(endpoint) {
-            Ok(metadata) => metadata,
-            Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(()),
-            Err(error) => return Err(error),
-        };
-        let uid = unsafe { libc::getuid() };
-        if !metadata.file_type().is_socket() || metadata.uid() != uid {
-            return Err(io::Error::new(
-                io::ErrorKind::PermissionDenied,
-                "refusing to remove an unowned AXe HID endpoint",
-            ));
-        }
-        fs::remove_file(endpoint)
-    }
-
-    fn suffixed_endpoint(endpoint: &Path, suffix: &str) -> PathBuf {
+impl From<(&Path, &str)> for SuffixedEndpoint {
+    fn from((endpoint, suffix): (&Path, &str)) -> Self {
         let mut path = endpoint.as_os_str().to_os_string();
         path.push(suffix);
-        path.into()
+        Self(path.into())
     }
+}
 
-    fn open_private_lock(path: &Path) -> io::Result<File> {
+struct PrivateLock(File);
+
+impl TryFrom<&Path> for PrivateLock {
+    type Error = io::Error;
+
+    fn try_from(path: &Path) -> io::Result<Self> {
         let lock = OpenOptions::new()
             .create(true)
             .read(true)
@@ -182,27 +175,101 @@ pub(crate) trait HidBrokerPlatform {
                 "AXe HID lock is not a private owned file",
             ));
         }
-        Ok(lock)
+        Ok(Self(lock))
     }
+}
 
-    fn try_lock(lock: &File) -> io::Result<bool> {
+struct LockAcquired(bool);
+
+impl TryFrom<&File> for LockAcquired {
+    type Error = io::Error;
+
+    fn try_from(lock: &File) -> io::Result<Self> {
         loop {
             let result = unsafe { libc::flock(lock.as_raw_fd(), libc::LOCK_EX | libc::LOCK_NB) };
             if result == 0 {
-                return Ok(true);
+                return Ok(Self(true));
             }
             let error = io::Error::last_os_error();
             if error.kind() == io::ErrorKind::Interrupted {
                 continue;
             }
             if error.kind() == io::ErrorKind::WouldBlock {
-                return Ok(false);
+                return Ok(Self(false));
             }
             return Err(error);
         }
     }
+}
 
-    fn ensure_private_directory(path: &Path, uid: u32) -> io::Result<()> {
+struct StartupLock(File);
+
+impl TryFrom<(&Path, Instant)> for StartupLock {
+    type Error = io::Error;
+
+    fn try_from((endpoint, deadline): (&Path, Instant)) -> io::Result<Self> {
+        let lock =
+            PrivateLock::try_from(SuffixedEndpoint::from((endpoint, ".lock")).0.as_path())?.0;
+        loop {
+            if LockAcquired::try_from(&lock)?.0 {
+                return Ok(Self(lock));
+            }
+            if Clock::real().now() >= deadline {
+                return Err(io::Error::new(
+                    io::ErrorKind::TimedOut,
+                    "AXe HID broker startup lock timed out",
+                ));
+            }
+            thread::sleep(Duration::from_millis(50));
+        }
+    }
+}
+
+struct BrokerAlive(bool);
+
+impl TryFrom<&Path> for BrokerAlive {
+    type Error = io::Error;
+
+    fn try_from(endpoint: &Path) -> io::Result<Self> {
+        let lock = PrivateLock::try_from(
+            SuffixedEndpoint::from((endpoint, ".lifetime.lock"))
+                .0
+                .as_path(),
+        )?
+        .0;
+        Ok(Self(!LockAcquired::try_from(&lock)?.0))
+    }
+}
+
+struct StaleEndpointRemoved(());
+
+impl TryFrom<&Path> for StaleEndpointRemoved {
+    type Error = io::Error;
+
+    fn try_from(endpoint: &Path) -> io::Result<Self> {
+        let metadata = match fs::symlink_metadata(endpoint) {
+            Ok(metadata) => metadata,
+            Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(Self(())),
+            Err(error) => return Err(error),
+        };
+        let uid = unsafe { libc::getuid() };
+        if !metadata.file_type().is_socket() || metadata.uid() != uid {
+            return Err(io::Error::new(
+                io::ErrorKind::PermissionDenied,
+                "refusing to remove an unowned AXe HID endpoint",
+            ));
+        }
+        fs::remove_file(endpoint)?;
+        Ok(Self(()))
+    }
+}
+
+struct PrivateDirectory(());
+
+impl TryFrom<(&Path, u32)> for PrivateDirectory {
+    type Error = io::Error;
+
+    fn try_from((path, uid): (&Path, u32)) -> io::Result<Self> {
         match DirBuilder::new().mode(0o700).create(path) {
             Ok(()) => {}
             Err(error) if error.kind() == io::ErrorKind::AlreadyExists => {}
@@ -215,49 +282,69 @@ pub(crate) trait HidBrokerPlatform {
                 "AXe HID directory is not private and owned",
             ));
         }
-        Ok(())
+        Ok(Self(()))
     }
+}
 
-    fn developer_directory() -> io::Result<PathBuf> {
+struct DeveloperDirectory(PathBuf);
+
+impl TryFrom<()> for DeveloperDirectory {
+    type Error = io::Error;
+
+    fn try_from((): ()) -> io::Result<Self> {
         if let Some(path) = SimulatorEnvConfig::from(ProcessSimulatorEnv).developer_dir {
-            return fs::canonicalize(path);
+            return fs::canonicalize(path).map(Self);
         }
         let output = Command::new("xcode-select").arg("-p").output()?;
         if !output.status.success() {
             return Err(io::Error::other("xcode-select could not resolve Xcode"));
         }
         let path = String::from_utf8_lossy(&output.stdout).trim().to_string();
-        fs::canonicalize(path)
+        fs::canonicalize(path).map(Self)
     }
+}
 
-    fn hid_endpoint_path(udid: &str, developer: &Path, temporary: &Path, uid: u32) -> PathBuf {
-        let directory = temporary.join(format!("axe-hid-{uid}"));
-        let simulator = Self::fnv1a64(udid);
-        let developer = Self::fnv1a64(&developer.to_string_lossy());
-        directory.join(format!("{simulator:x}-{developer:x}-v2.sock"))
-    }
+struct Fnv1a64(u64);
 
-    fn fnv1a64(value: &str) -> u64 {
+impl From<&str> for Fnv1a64 {
+    fn from(value: &str) -> Self {
         let mut hash = 14_695_981_039_346_656_037u64;
         for byte in value.bytes() {
             hash = (hash ^ u64::from(byte)).wrapping_mul(1_099_511_628_211);
         }
-        hash
+        Self(hash)
     }
+}
 
-    fn connect_hid_stream(endpoint: &Path) -> io::Result<UnixStream> {
+struct HidEndpointPath(PathBuf);
+
+impl From<(&str, &Path, &Path, u32)> for HidEndpointPath {
+    fn from((udid, developer, temporary, uid): (&str, &Path, &Path, u32)) -> Self {
+        let directory = temporary.join(format!("axe-hid-{uid}"));
+        let simulator = Fnv1a64::from(udid).0;
+        let developer = Fnv1a64::from(developer.to_string_lossy().as_ref()).0;
+        Self(directory.join(format!("{simulator:x}-{developer:x}-v2.sock")))
+    }
+}
+
+struct ConnectedHidStream(UnixStream);
+
+impl TryFrom<&Path> for ConnectedHidStream {
+    type Error = io::Error;
+
+    fn try_from(endpoint: &Path) -> io::Result<Self> {
         let mut stream = UnixStream::connect(endpoint)?;
-        stream.set_read_timeout(Some(Self::BASE_READ_TIMEOUT))?;
-        stream.set_write_timeout(Some(Self::BASE_READ_TIMEOUT))?;
+        stream.set_read_timeout(Some(HID_BASE_READ_TIMEOUT))?;
+        stream.set_write_timeout(Some(HID_BASE_READ_TIMEOUT))?;
         let handshake: HidBrokerHandshake =
-            serde_json::from_slice(&Self::read_hid_message(&mut stream)?)?;
+            serde_json::from_slice(&HidMessageBytes::try_from(&mut stream)?.0)?;
         if !handshake.ready {
             return Err(io::Error::new(
                 io::ErrorKind::ConnectionAborted,
                 "AXe HID broker session is stale",
             ));
         }
-        Ok(stream)
+        Ok(Self(stream))
     }
 }
 
@@ -269,16 +356,17 @@ struct HidBrokerClient {
 
 impl HidBrokerClient {
     fn new(axe: PathBuf, udid: String) -> io::Result<Self> {
-        let developer = super::Host::developer_directory()?;
-        let temporary = std::env::temp_dir();
+        let developer = DeveloperDirectory::try_from(())?.0;
+        let temporary = env::temp_dir();
         let uid = unsafe { libc::getuid() };
-        let endpoint = super::Host::hid_endpoint_path(&udid, &developer, &temporary, uid);
-        super::Host::ensure_private_directory(
+        let endpoint =
+            HidEndpointPath::from((udid.as_str(), developer.as_path(), temporary.as_path(), uid)).0;
+        let _ = PrivateDirectory::try_from((
             endpoint
                 .parent()
                 .ok_or_else(|| io::Error::other("AXe HID endpoint has no directory"))?,
             uid,
-        )?;
+        ))?;
         Ok(Self {
             axe,
             udid,
@@ -287,7 +375,7 @@ impl HidBrokerClient {
     }
 
     fn run(self, mut receiver: UnboundedReceiver<HidRequest>) {
-        if let Err(error) = self.exchange(Vec::new(), super::Host::BASE_READ_TIMEOUT) {
+        if let Err(error) = self.exchange(Vec::new(), HID_BASE_READ_TIMEOUT) {
             tracing::warn!("could not warm simulator input: {error}");
         }
         let mut pending = None;
@@ -309,10 +397,11 @@ impl HidBrokerClient {
                     }
                 }
             }
-            let read_timeout = request.read_timeout(super::Host::BASE_READ_TIMEOUT);
+            let read_timeout = request.read_timeout(HID_BASE_READ_TIMEOUT);
             if let Err(error) = self.exchange(request.primitives, read_timeout) {
                 tracing::warn!("fast simulator input failed: {error}");
-                super::Host::run_fallback(&self.axe, &self.udid, request.fallback);
+                let _ =
+                    FallbackRun::from((self.axe.as_path(), self.udid.as_str(), request.fallback));
             }
         }
     }
@@ -324,7 +413,7 @@ impl HidBrokerClient {
         data.push(b'\n');
         stream.write_all(&data)?;
         let response: HidBrokerResponse =
-            serde_json::from_slice(&super::Host::read_hid_message(&mut stream)?)?;
+            serde_json::from_slice(&HidMessageBytes::try_from(&mut stream)?.0)?;
         if let Some(error) = response.error {
             return Err(io::Error::other(error));
         }
@@ -332,23 +421,29 @@ impl HidBrokerClient {
     }
 
     fn ready_stream(&self) -> io::Result<UnixStream> {
-        if let Ok(stream) = super::Host::connect_hid_stream(&self.endpoint) {
+        if let Ok(ConnectedHidStream(stream)) =
+            ConnectedHidStream::try_from(self.endpoint.as_path())
+        {
             return Ok(stream);
         }
-        let deadline = Clock::real().now() + super::Host::STARTUP_TIMEOUT;
-        let _startup_lock = super::Host::acquire_startup_lock(&self.endpoint, deadline)?;
-        if let Ok(stream) = super::Host::connect_hid_stream(&self.endpoint) {
+        let deadline = Clock::real().now() + STARTUP_TIMEOUT;
+        let _startup_lock = StartupLock::try_from((self.endpoint.as_path(), deadline))?.0;
+        if let Ok(ConnectedHidStream(stream)) =
+            ConnectedHidStream::try_from(self.endpoint.as_path())
+        {
             return Ok(stream);
         }
         let mut spawned = false;
         while Clock::real().now() < deadline {
-            if !spawned && !super::Host::broker_is_alive(&self.endpoint)? {
-                super::Host::remove_stale_endpoint(&self.endpoint)?;
-                super::Host::spawn_broker(&self.axe, &self.udid);
+            if !spawned && !BrokerAlive::try_from(self.endpoint.as_path())?.0 {
+                let _ = StaleEndpointRemoved::try_from(self.endpoint.as_path())?;
+                let _ = SpawnedBroker::from((self.axe.as_path(), self.udid.as_str()));
                 spawned = true;
             }
-            std::thread::sleep(Duration::from_millis(50));
-            if let Ok(stream) = super::Host::connect_hid_stream(&self.endpoint) {
+            thread::sleep(Duration::from_millis(50));
+            if let Ok(ConnectedHidStream(stream)) =
+                ConnectedHidStream::try_from(self.endpoint.as_path())
+            {
                 return Ok(stream);
             }
         }
@@ -361,17 +456,17 @@ impl HidBrokerClient {
 
 #[cfg(test)]
 mod tests {
-    use super::super::Host;
     use super::*;
 
     #[test]
     fn endpoint_matches_the_axe_protocol() {
-        let endpoint = Host::hid_endpoint_path(
+        let endpoint = HidEndpointPath::from((
             "174D774A-1F21-455C-AB54-AF19D513988A",
             Path::new("/Applications/Xcode.app/Contents/Developer"),
             Path::new("/private/var/folders/example/T"),
             501,
-        );
+        ))
+        .0;
 
         assert_eq!(
             endpoint.file_name().and_then(|name| name.to_str()),

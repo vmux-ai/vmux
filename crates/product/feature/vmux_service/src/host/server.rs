@@ -12,7 +12,7 @@ use vmux_transport::{Executor, Register, Wake};
 
 pub use super::peer::TrustedDesktop;
 use super::peer::{ClientPeer, DesktopPeer, PendingClient};
-use crate::platform::{Host, ServicePlatform};
+use crate::platform::EffectiveUid;
 use crate::remote::authorization::AuthorizationChannels;
 use crate::remote::client_operation::ClientOperations;
 use connection::{Connection, ConnectionRuntime};
@@ -168,7 +168,7 @@ fn start_clients(
         };
         let expected_uid = policy
             .map(|policy| policy.uid)
-            .unwrap_or_else(Host::effective_uid);
+            .unwrap_or_else(|| EffectiveUid::from(()).0);
         if peer.uid() != expected_uid {
             tracing::warn!(
                 peer_uid = peer.uid(),

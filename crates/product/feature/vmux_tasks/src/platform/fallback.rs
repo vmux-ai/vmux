@@ -1,11 +1,15 @@
 use std::fs::OpenOptions;
 
-use crate::platform::TasksPlatform;
+use super::{TaskCreateFlags, TaskReadFlags};
 
-pub(crate) struct Host;
+impl From<&mut OpenOptions> for TaskReadFlags {
+    fn from(_options: &mut OpenOptions) -> Self {
+        Self(())
+    }
+}
 
-impl TasksPlatform for Host {
-    fn apply_read_flags(_options: &mut OpenOptions) {}
-
-    fn apply_create_flags(_options: &mut OpenOptions) {}
+impl From<&mut OpenOptions> for TaskCreateFlags {
+    fn from(_options: &mut OpenOptions) -> Self {
+        Self(())
+    }
 }

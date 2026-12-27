@@ -1,6 +1,6 @@
 use std::path::{Path, PathBuf};
 
-use crate::platform::{Host, ServicePlatform};
+use crate::platform::LegacyAgentBootedOut;
 
 #[derive(Debug)]
 pub struct LegacyRegistrations(Vec<PathBuf>);
@@ -48,7 +48,7 @@ impl LegacyRegistrations {
             if let Some(name) = path.file_name().and_then(|name| name.to_str())
                 && let Some(label) = Self::label(name)
             {
-                Host::bootout_legacy_agent(label);
+                let _ = LegacyAgentBootedOut::from(label);
             }
         }
         self.remove_files()

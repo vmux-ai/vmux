@@ -11,7 +11,7 @@ use vmux_ecs::cli::{CliInvocation, CliOutcome, CliWake};
 
 use super::attach::AttachSession;
 use super::daemon_client::{DaemonProcessMatcher, DaemonSessionClient, SessionListFormatter};
-use crate::platform::{Host, ServicePlatform};
+use crate::platform::StdinIsTty;
 
 #[derive(Resource, Clone, Debug, Default, PartialEq, Eq)]
 pub struct ServiceCliEnvConfig {
@@ -272,7 +272,7 @@ fn attach(
                     .cloned()
                     .ok_or_else(|| "no active daemon sessions to attach".to_string())?,
             };
-            if !Host::stdin_is_tty() {
+            if !StdinIsTty::from(()).0 {
                 return Err("vmux session attach requires a terminal (TTY)".to_string());
             }
             AttachSession {

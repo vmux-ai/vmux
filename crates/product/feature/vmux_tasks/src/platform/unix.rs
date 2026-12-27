@@ -1,16 +1,18 @@
 use std::fs::OpenOptions;
 use std::os::unix::fs::OpenOptionsExt;
 
-use crate::platform::TasksPlatform;
+use super::{TaskCreateFlags, TaskReadFlags};
 
-pub(crate) struct Host;
-
-impl TasksPlatform for Host {
-    fn apply_read_flags(options: &mut OpenOptions) {
+impl From<&mut OpenOptions> for TaskReadFlags {
+    fn from(options: &mut OpenOptions) -> Self {
         options.custom_flags(libc::O_NONBLOCK | libc::O_NOFOLLOW);
+        Self(())
     }
+}
 
-    fn apply_create_flags(options: &mut OpenOptions) {
+impl From<&mut OpenOptions> for TaskCreateFlags {
+    fn from(options: &mut OpenOptions) -> Self {
         options.custom_flags(libc::O_NOFOLLOW);
+        Self(())
     }
 }

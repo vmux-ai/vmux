@@ -1,49 +1,59 @@
 #[cfg(feature = "conformance")]
-use std::path::{Path, PathBuf};
+use std::path::Path;
 
-#[cfg(feature = "conformance")]
-use super::ConformancePlatform;
-use super::ExtensionPlatform;
 #[cfg(feature = "conformance")]
 use super::unix;
+#[cfg(feature = "conformance")]
+use super::{
+    DebugCefFrameworkLinked, ProcessExists, ProcessKilled, ProcessTerminated, VmuxDataDir,
+};
 
-pub struct Host;
+pub const PLATFORM_NAME: &'static str = "linux";
+pub const SUPPORTS_MANAGER_PAGE: bool = false;
+pub const SUPPORTS_NATIVE_POPUPS: bool = false;
 
-impl ExtensionPlatform for Host {
-    const PLATFORM_NAME: &'static str = "linux";
+#[cfg(feature = "conformance")]
+pub const SUPPORTS_PROCESS_SIGNALS: bool = true;
 
-    fn supports_manager_page() -> bool {
-        false
-    }
-
-    fn supports_native_popups() -> bool {
-        false
+#[cfg(feature = "conformance")]
+impl From<(&Path, &Path)> for VmuxDataDir {
+    fn from((home, suffix): (&Path, &Path)) -> Self {
+        Self(home.join("tmp").join(suffix))
     }
 }
 
 #[cfg(feature = "conformance")]
-impl ConformancePlatform for Host {
-    fn vmux_data_dir(home: &Path, suffix: &Path) -> PathBuf {
-        home.join("tmp").join(suffix)
-    }
+impl TryFrom<&Path> for DebugCefFrameworkLinked {
+    type Error = String;
 
-    fn link_debug_cef_framework(_home: &Path) -> Result<(), String> {
-        Ok(())
+    fn try_from(_home: &Path) -> Result<Self, String> {
+        Ok(Self(()))
     }
+}
 
-    fn supports_process_signals() -> bool {
-        true
+#[cfg(feature = "conformance")]
+impl TryFrom<i32> for ProcessTerminated {
+    type Error = String;
+
+    fn try_from(pid: i32) -> Result<Self, String> {
+        unix::UnixProcess(pid).signal(libc::SIGTERM)?;
+        Ok(Self(()))
     }
+}
 
-    fn terminate_process(pid: i32) -> Result<(), String> {
-        unix::UnixProcess(pid).signal(libc::SIGTERM)
+#[cfg(feature = "conformance")]
+impl TryFrom<i32> for ProcessKilled {
+    type Error = String;
+
+    fn try_from(pid: i32) -> Result<Self, String> {
+        unix::UnixProcess(pid).signal(libc::SIGKILL)?;
+        Ok(Self(()))
     }
+}
 
-    fn kill_process(pid: i32) -> Result<(), String> {
-        unix::UnixProcess(pid).signal(libc::SIGKILL)
-    }
-
-    fn process_exists(pid: i32) -> bool {
-        unix::UnixProcess(pid).exists()
+#[cfg(feature = "conformance")]
+impl From<i32> for ProcessExists {
+    fn from(pid: i32) -> Self {
+        Self(unix::UnixProcess(pid).exists())
     }
 }

@@ -268,7 +268,8 @@ fn git_projects_show_top_level_repositories_once() {
         fixture.row(&non_repository, false),
     ];
 
-    let (_, projection) = SpaceProjects::project_catalog(&rows, &RepositoryScan::read(&rows));
+    let (_, projection) =
+        SpaceProjects::project_catalog(&rows, &discovery::read_repository_roots(&rows));
 
     assert_eq!(
         projection
@@ -304,7 +305,8 @@ fn repository_discovery_preserves_project_identity_and_custom_name() {
     row.identity = "project-identity".into();
     row.label = "Product workspace".into();
     let rows = [row];
-    let (projected, _) = SpaceProjects::project_catalog(&rows, &RepositoryScan::read(&rows));
+    let (projected, _) =
+        SpaceProjects::project_catalog(&rows, &discovery::read_repository_roots(&rows));
     assert_eq!(projected[0].identity, "project-identity");
     assert_eq!(projected[0].label, "Product workspace");
     assert_eq!(
@@ -332,7 +334,8 @@ fn distinct_project_ids_keep_their_names_and_working_directories_in_one_reposito
     second.label = "Product API".to_string();
 
     let rows = [first, second];
-    let (projected, _) = SpaceProjects::project_catalog(&rows, &RepositoryScan::read(&rows));
+    let (projected, _) =
+        SpaceProjects::project_catalog(&rows, &discovery::read_repository_roots(&rows));
     assert_eq!(projected.len(), 2);
     assert_eq!(projected[0].label, "Product UI");
     assert_eq!(
@@ -360,7 +363,8 @@ fn project_catalog_collapses_internal_and_linked_repository_paths() {
         fixture.row(&notes, false),
     ];
 
-    let (projected, _) = SpaceProjects::project_catalog(&rows, &RepositoryScan::read(&rows));
+    let (projected, _) =
+        SpaceProjects::project_catalog(&rows, &discovery::read_repository_roots(&rows));
 
     assert_eq!(
         projected
@@ -393,7 +397,8 @@ fn layout_rows_keep_only_catalog_roots_and_the_active_tree() {
     child.depth = 1;
     child.kind = ProjectRowKind::Directory;
     source.insert(1, child.clone());
-    let (roots, _) = SpaceProjects::project_catalog(&source, &RepositoryScan::read(&source));
+    let (roots, _) =
+        SpaceProjects::project_catalog(&source, &discovery::read_repository_roots(&source));
 
     let rows = SpaceProjects::expand_layout_rows(&roots, &source);
 

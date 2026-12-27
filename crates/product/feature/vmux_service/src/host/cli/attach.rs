@@ -9,16 +9,16 @@ use vmux_api::terminal::{
 };
 use vmux_transport::service::ServiceConnection;
 
-use crate::platform::{Host, ServicePlatform};
+use crate::platform::{EnteredRawStdin, RawStdinGuard, RawStdinRead};
 
 struct AttachStdin {
-    guard: Option<<Host as ServicePlatform>::RawStdinGuard>,
+    guard: Option<RawStdinGuard>,
 }
 
 impl AttachStdin {
     fn new() -> Result<Self, String> {
         Ok(Self {
-            guard: Some(Host::enter_raw_stdin()?),
+            guard: Some(EnteredRawStdin::try_from(())?.0),
         })
     }
 }
@@ -110,7 +110,7 @@ impl AttachSession {
 
     async fn read_stdin(stdin: &AttachStdin) -> Option<Vec<u8>> {
         let guard = stdin.guard.as_ref()?;
-        Host::read_raw_stdin(guard).await
+        RawStdinRead::from(guard).0.await
     }
 
     fn write_stdout(bytes: &[u8]) {

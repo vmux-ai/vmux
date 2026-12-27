@@ -12,7 +12,7 @@ use vmux_ecs::time::{Clock, Deadline, DeadlinePlugin};
 use vmux_ecs::{UiStateEmitSet, UiStateWrite};
 
 use super::board::TasksBoard;
-use crate::platform::{Host, TasksPlatform};
+use crate::platform::TaskWritten;
 use crate::{TaskStatus, TasksUiState};
 
 struct TaskStartTimeout;
@@ -117,7 +117,7 @@ fn sessions(
                 persist = true;
             }
             if persist {
-                let _ = Host::write(&root, task);
+                let _ = TaskWritten::try_from((root.as_path(), &*task));
             }
         }
         if let Some(started) = earliest_start {
@@ -212,7 +212,7 @@ mod tests {
             session_status: "idle".into(),
             ..Default::default()
         };
-        Host::write(dir.path(), &task).unwrap();
+        TaskWritten::try_from((dir.path(), &task)).unwrap();
         let board = app
             .world_mut()
             .spawn(TasksBoard {

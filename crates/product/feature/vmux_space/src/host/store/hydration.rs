@@ -20,7 +20,7 @@ use vmux_store::{AutoSave, RestoreValidatorOps, State};
 use super::super::restored::Snapshot;
 use super::recovery::{Warning, WorkspaceLoadRefused};
 use super::schema::STORE_SCHEMA_VERSION;
-use crate::platform::{Host, SpacePlatform};
+use crate::platform::{ResetBackupPath, StoreBytes, StoreText};
 
 pub(super) struct WorkspaceHydrationPlugin;
 
@@ -68,7 +68,9 @@ impl DecodeSnapshot {
                 return Snapshot(snapshot).recover();
             }
             Some(LoadInput::File(path)) => {
-                bytes = Host::read(&path).map_err(|error| error.to_string())?;
+                bytes = StoreBytes::try_from(path.as_path())
+                    .map(|bytes| bytes.0)
+                    .map_err(|error| error.to_string())?;
             }
             Some(LoadInput::Stream(mut stream)) => {
                 stream
@@ -314,11 +316,13 @@ impl StoreFiles<'_> {
     }
 
     fn copy_restore_backup(&self, backup: &Path) -> std::io::Result<()> {
-        let body = Host::read(self.0)?;
+        let body = StoreBytes::try_from(self.0)?.0;
         AtomicFile::write(backup, &body)?;
         let version = self.version_path();
-        match Host::read(&version) {
-            Ok(version) => AtomicFile::write(StoreFiles(backup).backup_version_path(), &version),
+        match StoreBytes::try_from(version.as_path()) {
+            Ok(StoreBytes(version)) => {
+                AtomicFile::write(StoreFiles(backup).backup_version_path(), &version)
+            }
             Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(()),
             Err(error) => Err(error),
         }
@@ -338,12 +342,13 @@ impl StoreFiles<'_> {
     }
 
     pub(super) fn schema_version(&self) -> Option<u32> {
-        Host::read_to_string(&self.version_path())
+        StoreText::try_from(self.version_path().as_path())
             .ok()
-            .and_then(|value| value.trim().parse::<u32>().ok())
+            .and_then(|value| value.0.trim().parse::<u32>().ok())
     }
 
     pub(super) fn backup_for_reset(&self) -> std::io::Result<PathBuf> {
-        Host::backup_for_reset(self.0, &self.version_path(), STORE_SCHEMA_VERSION)
+        ResetBackupPath::try_from((self.0, self.version_path().as_path(), STORE_SCHEMA_VERSION))
+            .map(|backup| backup.0)
     }
 }

@@ -489,8 +489,7 @@ mod tests {
         };
         assert_eq!(
             independent.kind(),
-            if <crate::platform::Host as crate::platform::ContainerPlatform>::supports_container_vm(
-            ) {
+            if crate::platform::SUPPORTS_CONTAINER_VM {
                 io::ErrorKind::InvalidInput
             } else {
                 io::ErrorKind::Unsupported
