@@ -2,6 +2,7 @@ use std::collections::BTreeMap;
 
 use bevy_ecs::prelude::*;
 use bevy_ecs::system::SystemParam;
+use vmux_ecs::time::{CivilDateTime, EpochSecs, Utc};
 
 use crate::cache::{Binding, RetireAssignments};
 use crate::flag::{Assignment, Configuration, Context, Decision, Declaration, Value};
@@ -108,8 +109,9 @@ impl
             row.retained_revision = decision.details.retained_revision.unwrap_or(0);
             if let Some(snapshot) = &decision.details.snapshot {
                 row.snapshot_revision = snapshot.revision;
-                row.valid_until = chrono::DateTime::from_timestamp(snapshot.valid_until as i64, 0)
-                    .map_or(String::new(), |time| time.to_rfc3339());
+                row.valid_until =
+                    CivilDateTime::try_from(Utc(EpochSecs(snapshot.valid_until as i64)))
+                        .map_or_else(|_| String::new(), |time| time.to_string());
                 row.snapshot_age = now.saturating_sub(snapshot.issued_at);
             }
         } else {

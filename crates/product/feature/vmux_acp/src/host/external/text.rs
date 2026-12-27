@@ -1,5 +1,7 @@
 use std::io::{BufRead, Read};
 
+use vmux_ecs::time::{EpochMillis, UnixEpoch};
+
 pub(crate) const PROVIDER_READ_LIMIT: usize = 256 * 1024 * 1024;
 pub(crate) const PROVIDER_LINE_LIMIT: usize = 2 * 1024 * 1024;
 
@@ -73,8 +75,9 @@ pub(crate) struct Timestamp<'a>(pub(crate) &'a str);
 
 impl Timestamp<'_> {
     pub(crate) fn parse(&self) -> i64 {
-        chrono::DateTime::parse_from_rfc3339(self.0)
-            .map(|timestamp| timestamp.timestamp_millis())
+        self.0
+            .parse::<UnixEpoch>()
+            .map(|epoch| EpochMillis::from(epoch).0)
             .unwrap_or_default()
     }
 }

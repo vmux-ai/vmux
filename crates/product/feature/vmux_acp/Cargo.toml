@@ -47,7 +47,6 @@ host = [
     "dep:bevy_tasks",
     "dep:bevy_time",
     "dep:bevy_window",
-    "dep:chrono",
     "dep:crossbeam-channel",
     "dep:image",
     "dep:moonshine-save",
@@ -95,7 +94,6 @@ bevy_reflect = { workspace = true, optional = true }
 bevy_tasks = { workspace = true, optional = true }
 bevy_time = { workspace = true, optional = true }
 bevy_window = { workspace = true, optional = true }
-chrono = { workspace = true, optional = true }
 rusqlite = { workspace = true, optional = true }
 sha2 = { version = "0.10", optional = true }
 crossbeam-channel = { workspace = true, optional = true }

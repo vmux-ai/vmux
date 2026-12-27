@@ -3,6 +3,7 @@ use vmux_api::chat::ChatItem;
 use vmux_api::command_bar::OpenRequest;
 use vmux_api::open_target::{OpenTarget, PaneDirection, PaneOpenMode, PaneTarget};
 use vmux_api::prompt_media::ChatAttachment;
+use vmux_ecs::time::{CivilDateTime, EpochMillis, HourMinute, Local};
 use vmux_markdown::{RichLinkLabel, TextUrlParts};
 use vmux_ui::components::avatar::{Avatar, ProviderThumbnail};
 use vmux_ui::components::context_menu::ContextMenuTrigger;
@@ -152,12 +153,8 @@ impl MessageTimestamp {
             return None;
         }
         let timestamp = i64::try_from(self.0).ok()?;
-        let utc = chrono::DateTime::<chrono::Utc>::from_timestamp_millis(timestamp)?;
-        Some(
-            utc.with_timezone(&chrono::Local)
-                .format("%H:%M")
-                .to_string(),
-        )
+        let local = CivilDateTime::try_from(Local(EpochMillis(timestamp))).ok()?;
+        Some(HourMinute(local).to_string())
     }
 }
 

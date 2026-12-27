@@ -6,6 +6,11 @@ use bevy_ecs::message::MessageUpdateSystems;
 use bevy_ecs::prelude::*;
 use bevy_ecs::world::DeferredWorld;
 
+pub use calendar::{
+    CivilDate, CivilDateTime, CompactMillisStamp, CompactNanosStamp, EpochDays, EpochMillis,
+    EpochSecs, FileTimestamp, HourMinute, Local, LocalMidnightMillis, UnixEpoch, Utc,
+    UtcDateTimeLabel, WallClock,
+};
 pub use clock::{Clock, ClockHandle};
 pub use deadline::{
     BackoffPolicy, Deadline, DeadlinePlugin, DeadlineReached, DeadlineScheduler,
@@ -19,8 +24,10 @@ use scheduler::DeadlineSchedulerIndex;
 pub use throttle::{Pacer, Throttle, ThrottleDecision, ThrottlePolicy};
 pub use web_time::Instant;
 
+pub mod calendar;
 mod clock;
 mod deadline;
+mod platform;
 mod rate_limit;
 mod scheduler;
 mod throttle;

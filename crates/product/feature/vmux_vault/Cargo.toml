@@ -20,7 +20,6 @@ host = [
     "dep:bevy_app",
     "dep:bevy_ecs",
     "dep:bevy_tasks",
-    "dep:chrono",
     "dep:crossbeam-channel",
     "dep:ring",
     "dep:ron",
@@ -45,7 +44,6 @@ vmux_feature = { version = "=0.0.35", path = "../../../sdk/vmux_feature", defaul
 bevy_app = { workspace = true, optional = true }
 bevy_ecs = { workspace = true, optional = true }
 bevy_tasks = { workspace = true, optional = true }
-chrono = { workspace = true, optional = true }
 crossbeam-channel = { workspace = true, optional = true }
 dioxus = { workspace = true, optional = true }
 ring = { workspace = true, optional = true }

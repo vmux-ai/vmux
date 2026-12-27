@@ -2,6 +2,7 @@ use std::fs::Metadata;
 use std::path::{Path, PathBuf};
 
 use bevy_ecs::prelude::Resource;
+use vmux_ecs::time::{CivilDateTime, FileTimestamp, Local, WallClock};
 use zeroize::Zeroizing;
 
 use crate::storage::keys::KeyWriteReceipt;
@@ -73,7 +74,7 @@ pub(crate) trait VaultPlatform {
         format!(
             "{} {}",
             label_host,
-            chrono::Local::now().format("%Y-%m-%d %H-%M-%S")
+            FileTimestamp(CivilDateTime::from(Local(WallClock)))
         )
     }
 

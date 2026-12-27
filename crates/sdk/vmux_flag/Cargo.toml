@@ -23,7 +23,6 @@ http = ["cache", "dep:vmux_http", "dep:url", "dep:async-io", "dep:getrandom", "d
 async-io = { workspace = true, optional = true }
 bevy_app = { workspace = true, optional = true }
 bevy_ecs = { workspace = true, optional = true }
-chrono = { version = "0.4", default-features = false, features = ["std"] }
 getrandom = { version = "0.4", optional = true }
 semver = { workspace = true }
 serde = { workspace = true }

@@ -26,6 +26,8 @@ use objc2_screen_capture_kit::{
     SCContentFilter, SCScreenshotManager, SCShareableContent, SCStreamConfiguration, SCWindow,
 };
 use raw_window_handle::{HasWindowHandle, RawWindowHandle};
+#[cfg(feature = "screenshots")]
+use vmux_ecs::time::{CivilDateTime, CompactMillisStamp, Local, WallClock};
 
 use crate::platform::CapturePlatform;
 #[cfg(feature = "recording")]
@@ -262,7 +264,7 @@ impl ScreenshotCapture {
             .collect();
         let path = self.base_dir.join(format!(
             "vmux-{}-{rid}.png",
-            chrono::Local::now().format("%Y%m%d-%H%M%S-%3f")
+            CompactMillisStamp(CivilDateTime::from(Local(WallClock)))
         ));
         if let Err(e) = rgba.save(&path) {
             return Host::screenshot_error(self.request_id, format!("cannot save screenshot: {e}"));

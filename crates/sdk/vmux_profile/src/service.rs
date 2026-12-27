@@ -1,5 +1,7 @@
 use std::path::PathBuf;
 
+use vmux_time::{CivilDate, CivilDateTime, Utc, WallClock};
+
 use crate::{BUILD_PROFILE, Product, Profile, ProfilePaths};
 
 #[derive(Clone, Debug)]
@@ -67,7 +69,7 @@ impl ServicePaths {
     }
 
     pub fn current_log(&self) -> PathBuf {
-        let date = chrono::Utc::now().format("%Y-%m-%d");
+        let date = CivilDate::from(CivilDateTime::from(Utc(WallClock)));
         Self::log_dir().join(format!("{}.{date}.log", self.log_prefix()))
     }
 
@@ -262,9 +264,9 @@ mod tests {
                 build: "dev",
                 profile: profile.to_string(),
             };
-            let before = chrono::Utc::now().date_naive();
+            let before = CivilDate::from(CivilDateTime::from(Utc(WallClock)));
             let path = paths.current_log();
-            let after = chrono::Utc::now().date_naive();
+            let after = CivilDate::from(CivilDateTime::from(Utc(WallClock)));
             let name = path.file_name().unwrap().to_str().unwrap();
             let prefix = format!("{}-dev{suffix}.", Product::runtime_stem());
             let date = name
@@ -272,7 +274,7 @@ mod tests {
                 .unwrap()
                 .strip_suffix(".log")
                 .unwrap();
-            let date = chrono::NaiveDate::parse_from_str(date, "%Y-%m-%d").unwrap();
+            let date: CivilDate = date.parse().unwrap();
             assert!(date == before || date == after, "got {name}");
             assert!(
                 path.parent().unwrap().ends_with("logs"),

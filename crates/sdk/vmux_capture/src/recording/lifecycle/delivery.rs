@@ -4,6 +4,7 @@ use bevy_app::{App, Plugin, Update};
 use bevy_ecs::prelude::*;
 use bevy_window::Window;
 use tracing::warn;
+use vmux_ecs::time::{CivilDateTime, CompactMillisStamp, Local, WallClock};
 
 use super::{
     Attempt, CleanupFailure, CurrentAttempt, EncodedDuration, Failure, FinishSubmitted,
@@ -48,7 +49,7 @@ fn select_output(
         if *phase != Phase::Publishing {
             continue;
         }
-        let timestamp = chrono::Local::now().format("%Y%m%d-%H%M%S-%3f").to_string();
+        let timestamp = CompactMillisStamp(CivilDateTime::from(Local(WallClock))).to_string();
         match OutputPaths::resolve(
             intent.directory.as_deref(),
             intent.name.as_deref(),

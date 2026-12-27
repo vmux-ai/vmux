@@ -19,7 +19,6 @@ logging = ["dep:tracing-appender", "dep:tracing-subscriber"]
 async-lock = { workspace = true }
 bevy_app = { workspace = true, optional = true }
 bevy_ecs = { workspace = true, optional = true }
-chrono = { workspace = true }
 ring = { workspace = true }
 serde = { workspace = true }
 serde_json = { workspace = true }
@@ -27,6 +26,7 @@ tracing-appender = { workspace = true, optional = true }
 tracing-subscriber = { workspace = true, features = ["env-filter"], optional = true }
 url = { workspace = true }
 vmux_path = { version = "=0.0.35", path = "../vmux_path" }
+vmux_time = { version = "=0.0.35", path = "../vmux_time" }
 zeroize = { workspace = true }
 
 [target.'cfg(target_os = "macos")'.dependencies]

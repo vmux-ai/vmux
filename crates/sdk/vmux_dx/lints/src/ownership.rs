@@ -1457,7 +1457,6 @@ impl<'tcx> Ownership<'tcx> {
             "base64",
             "uuid",
             "time",
-            "chrono",
             "fluent",
             "fluent_bundle",
             "unic_langid",

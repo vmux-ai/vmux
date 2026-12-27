@@ -1,6 +1,7 @@
 use dioxus::prelude::Element;
 use dioxus::prelude::*;
 use vmux_api::address::{AddressOption, PageAddress};
+use vmux_ecs::time::{CivilDateTime, EpochSecs, Utc, UtcDateTimeLabel};
 use vmux_flag::flag::{Configuration, LegacyBoolean};
 use vmux_ui::components::manager::{
     ManagerButton, ManagerButtonVariant, ManagerDetailField, ManagerDetails, ManagerEmpty,
@@ -615,8 +616,16 @@ fn FeaturesHistory(state: FeaturesUiState) -> Element {
                             let revision_text=revision.to_string();
                             let title=translate_with("features-revision",&[("revision",TranslationValue::String(&revision_text))]);
                             let count=translate_with("features-history-changes",&[("count",TranslationValue::Number(entry.changes.len() as i64))]);
-                            let timestamp=if entry.created_at==0 {None} else {i64::try_from(entry.created_at).ok().and_then(|seconds| chrono::DateTime::from_timestamp(seconds,0))};
-                            let timestamp=timestamp.map(|date| date.format("%Y-%m-%d %H:%M UTC").to_string()).unwrap_or_else(|| "—".into());
+                            let timestamp = if entry.created_at == 0 {
+                                None
+                            } else {
+                                i64::try_from(entry.created_at)
+                                    .ok()
+                                    .and_then(|secs| CivilDateTime::try_from(Utc(EpochSecs(secs))).ok())
+                            };
+                            let timestamp = timestamp
+                                .map(|date| UtcDateTimeLabel(date).to_string())
+                                .unwrap_or_else(|| "—".into());
                             let subtitle=format!("{} · {}",entry.actor,timestamp);
                             rsx! {ManagerRow {key:"{revision}",title,subtitle,show_icon:false,icon:rsx! {},
                                 meta:rsx! {span {class:"text-xs text-muted-foreground","{count}"}},
