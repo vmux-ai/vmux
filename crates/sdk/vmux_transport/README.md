@@ -7,7 +7,7 @@ For most external applications, depend on the [`vmux_sdk`](https://crates.io/cra
 
 ## Cargo features
 
-Optional features: `service`.
+Optional features: `ecs`, `quic-server`, `service`.
 
 ## Documentation
 

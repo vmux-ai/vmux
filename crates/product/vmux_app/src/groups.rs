@@ -13,6 +13,8 @@ mod tests {
     use bevy_app::PluginGroup;
     #[cfg(feature = "window")]
     use vmux_sdk::DesktopPlugin;
+    #[cfg(feature = "quic-server")]
+    use vmux_transport::quic::server::QuicServerPlugin;
     #[cfg(feature = "window")]
     use vmux_window::WindowHostConfig;
 
@@ -88,6 +90,6 @@ mod tests {
         #[cfg(feature = "http-server")]
         assert!(app.is_plugin_added::<vmux_http::HttpServerPlugin>());
         #[cfg(feature = "quic-server")]
-        assert!(app.is_plugin_added::<vmux_quic::QuicServerPlugin>());
+        assert!(app.is_plugin_added::<QuicServerPlugin>());
     }
 }

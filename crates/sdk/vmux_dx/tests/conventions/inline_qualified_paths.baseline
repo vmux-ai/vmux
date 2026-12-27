@@ -1784,9 +1784,6 @@ crates/sdk/vmux_query/src/cache/tests.rs|3
 crates/sdk/vmux_query/tests/ergonomics.rs|1
 crates/sdk/vmux_query/tests/infinite_paging.rs|1
 crates/sdk/vmux_query/tests/query_lifecycle.rs|9
-crates/sdk/vmux_quic/src/peer.rs|4
-crates/sdk/vmux_quic/src/stream.rs|1
-crates/sdk/vmux_quic/src/tests.rs|4
 crates/sdk/vmux_runner/src/lib.rs|2
 crates/sdk/vmux_runner/src/platform/fallback.rs|1
 crates/sdk/vmux_runner/src/platform/unix.rs|3

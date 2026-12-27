@@ -74,8 +74,6 @@ pub use vmux_page as page;
 pub use vmux_profile as host;
 #[cfg(feature = "project")]
 pub use vmux_project as project;
-#[cfg(feature = "quic-server")]
-pub use vmux_quic as quic;
 #[cfg(any(feature = "remote", feature = "remote-core"))]
 pub use vmux_remote as remote;
 #[cfg(feature = "runner")]
@@ -102,6 +100,8 @@ pub use vmux_team as team;
 pub use vmux_terminal as terminal;
 #[cfg(feature = "test-harness")]
 pub use vmux_test as testing;
+#[cfg(feature = "quic-server")]
+pub use vmux_transport::quic::server as quic;
 #[cfg(feature = "ui")]
 pub use vmux_ui as ui;
 #[cfg(any(feature = "vault", feature = "vault-core"))]

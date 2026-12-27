@@ -1,13 +1,24 @@
-use std::time::Instant;
+#![cfg(feature = "quic-server")]
 
-use bevy_app::AppExit;
+use std::net::SocketAddr;
+use std::time::{Duration, Instant};
+
+use bevy_app::{App, AppExit, Update};
+use bevy_ecs::prelude::*;
+use tokio::runtime::Handle;
 use tokio::sync::oneshot;
-use vmux_ecs::{ShutdownRequest, ShutdownTimeout};
-use vmux_runner::HeadlessTokioRunner;
-use vmux_time::Clock;
+use tokio::time::{sleep, timeout};
+use vmux_ecs::{ShutdownPlugin, ShutdownRequest, ShutdownTimeout};
+use vmux_runner::{HeadlessTokioRunner, RunnerHandle};
+use vmux_task::TokioTask;
+use vmux_time::{Clock, TimePlugin};
+use vmux_transport::quic::server::{
+    Bytes, Endpoint, Frame, FrameStream, LengthPrefixed, QuicFrameReceived, QuicPeer,
+    QuicPeerConnected, QuicPeerDisconnected, QuicRuntime, QuicSendFrame, QuicSendRejected,
+    QuicServer, QuicServerBound, QuicServerError, QuicServerPlugin, QuicServerSet, RateLimitPolicy,
+    SelfSignedIdentity, Trust,
+};
 use vmux_transport::quic::{ALPN, MessageType};
-
-use super::*;
 
 fn test_identity() -> SelfSignedIdentity {
     SelfSignedIdentity::generate(vec!["localhost".into(), "127.0.0.1".into()]).unwrap()
@@ -49,6 +60,7 @@ fn echo_frames(
     mut disconnected: MessageReader<QuicPeerDisconnected>,
     peers: Query<&QuicPeer>,
     mut events: ResMut<PeerEvents>,
+    mut send_frame: MessageWriter<QuicSendFrame>,
     mut shutdown: MessageWriter<ShutdownRequest>,
 ) {
     for event in connected.read() {
@@ -58,17 +70,22 @@ fn echo_frames(
         }
     }
     for frame in frames.read() {
-        let peer = peers.get(frame.peer).expect("connected peer");
+        assert!(peers.get(frame.peer).is_ok());
         if frame.payload.as_ref() == b"stop" {
-            assert!(
-                peer.io
-                    .send_frame_on(frame.stream_id, Bytes::from_static(b"bye"))
-            );
+            send_frame.write(QuicSendFrame {
+                peer: frame.peer,
+                stream_id: Some(frame.stream_id),
+                payload: Bytes::from_static(b"bye"),
+            });
             shutdown.write(ShutdownRequest::success());
         } else {
             let mut reply = b"echo:".to_vec();
             reply.extend_from_slice(&frame.payload);
-            assert!(peer.io.send_frame_on(frame.stream_id, Bytes::from(reply)));
+            send_frame.write(QuicSendFrame {
+                peer: frame.peer,
+                stream_id: Some(frame.stream_id),
+                payload: Bytes::from(reply),
+            });
         }
     }
     for event in disconnected.read() {
@@ -88,8 +105,8 @@ async fn framed_roundtrip_and_peer_lifecycle_clean_up_on_disconnect() {
         .with_housekeeping_floor(Duration::from_secs(30));
 
     let mut app = App::new();
-    app.add_plugins((vmux_time::TimePlugin, QuicServerPlugin, QuicServerPlugin))
-        .insert_resource(QuicRuntime::new(Handle::current()))
+    app.add_plugins((TimePlugin, QuicServerPlugin, QuicServerPlugin))
+        .insert_resource(QuicRuntime::from(Handle::current()))
         .insert_resource(BoundChannel(Some(addr_tx)))
         .insert_resource(PeerEvents {
             shutdown_on_disconnect: true,
@@ -102,10 +119,10 @@ async fn framed_roundtrip_and_peer_lifecycle_clean_up_on_disconnect() {
                 .after(QuicServerSet::Receive)
                 .before(QuicServerSet::Reap),
         );
-    app.world_mut().spawn(QuicServer::bind(
+    app.world_mut().spawn(QuicServer::from((
         "127.0.0.1:0".parse().unwrap(),
         server_config,
-    ));
+    )));
 
     let client_identity = identity.clone();
     let client_task = tokio::spawn(async move {
@@ -149,24 +166,22 @@ async fn framed_roundtrip_and_peer_lifecycle_clean_up_on_disconnect() {
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn max_peers_refuses_excess_and_recovers_after_disconnect() {
     let identity = test_identity();
-    let server_spec = QuicServer::bind(
-        "127.0.0.1:0".parse().unwrap(),
-        identity.server_config().unwrap(),
-    )
-    .with_max_peers(0)
-    .with_handshake_timeout(Duration::from_secs(5))
-    .with_max_frame_bytes(64 * 1024);
-    assert_eq!(server_spec.max_peers, 1);
-    assert_eq!(server_spec.handshake_timeout, Duration::from_secs(5));
-    assert_eq!(server_spec.max_frame_bytes, 64 * 1024);
+    let server_spec = QuicServer {
+        addr: Some("127.0.0.1:0".parse().unwrap()),
+        server_config: Some(identity.server_config().unwrap()),
+        max_peers: 0,
+        handshake_timeout: Duration::from_secs(5),
+        max_frame_bytes: 64 * 1024,
+        ..Default::default()
+    };
 
     let (addr_tx, addr_rx) = oneshot::channel();
     let (handle, mut runner) = HeadlessTokioRunner::handles(Handle::current());
     runner = runner.with_housekeeping_floor(Duration::from_secs(30));
 
     let mut app = App::new();
-    app.add_plugins((vmux_time::TimePlugin, QuicServerPlugin))
-        .insert_resource(QuicRuntime::new(Handle::current()))
+    app.add_plugins((TimePlugin, QuicServerPlugin))
+        .insert_resource(QuicRuntime::from(Handle::current()))
         .insert_resource(BoundChannel(Some(addr_tx)))
         .init_resource::<PeerEvents>()
         .add_systems(Update, publish_bound.in_set(QuicServerSet::Receive))
@@ -209,7 +224,7 @@ async fn max_peers_refuses_excess_and_recovers_after_disconnect() {
                 break (client_c, conn);
             }
             assert!(Instant::now() < deadline, "peer slot never recovered");
-            tokio::time::sleep(Duration::from_millis(15)).await;
+            sleep(Duration::from_millis(15)).await;
         };
         let (mut send_c, mut recv_c) = conn_c.1.open_bi().await.unwrap();
         codec.write(&mut send_c, b"recovered").await.unwrap();
@@ -231,12 +246,12 @@ async fn rate_limit_sheds_excess_connections_from_same_ip_deterministically() {
     let identity = test_identity();
     let clock = Clock::fake(1_000);
     let policy = RateLimitPolicy::per_second(2, 1);
-    let server_spec = QuicServer::bind(
-        "127.0.0.1:0".parse().unwrap(),
-        identity.server_config().unwrap(),
-    )
-    .with_rate_limit(policy);
-    assert_eq!(server_spec.rate_limit, Some(policy));
+    let server_spec = QuicServer {
+        addr: Some("127.0.0.1:0".parse().unwrap()),
+        server_config: Some(identity.server_config().unwrap()),
+        rate_limit: Some(policy),
+        ..Default::default()
+    };
 
     let (addr_tx, addr_rx) = oneshot::channel();
     let (handle, mut runner) = HeadlessTokioRunner::handles(Handle::current());
@@ -244,8 +259,8 @@ async fn rate_limit_sheds_excess_connections_from_same_ip_deterministically() {
 
     let mut app = App::new();
     app.insert_resource(clock.clone())
-        .add_plugins((vmux_time::TimePlugin, QuicServerPlugin))
-        .insert_resource(QuicRuntime::new(Handle::current()))
+        .add_plugins((TimePlugin, QuicServerPlugin))
+        .insert_resource(QuicRuntime::from(Handle::current()))
         .insert_resource(BoundChannel(Some(addr_tx)))
         .add_systems(Update, publish_bound.in_set(QuicServerSet::Receive));
     app.world_mut().spawn(server_spec);
@@ -294,8 +309,8 @@ async fn graceful_shutdown_drains_active_peer_and_honors_timeout() {
         .with_housekeeping_floor(Duration::from_secs(30));
 
     let mut app = App::new();
-    app.add_plugins((vmux_time::TimePlugin, ShutdownPlugin, QuicServerPlugin))
-        .insert_resource(QuicRuntime::new(Handle::current()))
+    app.add_plugins((TimePlugin, ShutdownPlugin, QuicServerPlugin))
+        .insert_resource(QuicRuntime::from(Handle::current()))
         .insert_resource(BoundChannel(Some(addr_tx)))
         .init_resource::<PeerEvents>()
         .add_systems(Update, publish_bound.in_set(QuicServerSet::Receive))
@@ -305,10 +320,10 @@ async fn graceful_shutdown_drains_active_peer_and_honors_timeout() {
                 .after(QuicServerSet::Receive)
                 .before(QuicServerSet::Reap),
         );
-    app.world_mut().spawn(QuicServer::bind(
+    app.world_mut().spawn(QuicServer::from((
         "127.0.0.1:0".parse().unwrap(),
         identity.server_config().unwrap(),
-    ));
+    )));
 
     let client_identity = identity.clone();
     let client_task = tokio::spawn(async move {
@@ -331,7 +346,7 @@ async fn graceful_shutdown_drains_active_peer_and_honors_timeout() {
     let addr = client_task.await.unwrap();
 
     let probe = test_client(&identity, addr);
-    let rejected = tokio::time::timeout(
+    let rejected = timeout(
         Duration::from_millis(250),
         probe.connect(addr, "localhost").unwrap(),
     )
@@ -351,14 +366,14 @@ async fn shutdown_timeout_force_closes_stalled_peer() {
 
     let mut app = App::new();
     app.insert_resource(ShutdownTimeout::new(Duration::from_millis(80)))
-        .add_plugins((vmux_time::TimePlugin, ShutdownPlugin, QuicServerPlugin))
-        .insert_resource(QuicRuntime::new(Handle::current()))
+        .add_plugins((TimePlugin, ShutdownPlugin, QuicServerPlugin))
+        .insert_resource(QuicRuntime::from(Handle::current()))
         .insert_resource(BoundChannel(Some(addr_tx)))
         .add_systems(Update, publish_bound.in_set(QuicServerSet::Receive));
-    app.world_mut().spawn(QuicServer::bind(
+    app.world_mut().spawn(QuicServer::from((
         "127.0.0.1:0".parse().unwrap(),
         identity.server_config().unwrap(),
-    ));
+    )));
 
     let client_identity = identity.clone();
     let driver_handle = handle.clone();
@@ -367,7 +382,7 @@ async fn shutdown_timeout_force_closes_stalled_peer() {
         let client = test_client(&client_identity, addr);
         let conn = client.connect(addr, "localhost").unwrap().await.unwrap();
         driver_handle.shutdown();
-        let closed = tokio::time::timeout(Duration::from_secs(2), conn.closed()).await;
+        let closed = timeout(Duration::from_secs(2), conn.closed()).await;
         assert!(
             closed.is_ok(),
             "stalled peer should be closed on shutdown timeout"
@@ -421,8 +436,8 @@ async fn raw_connection_mode_exposes_quinn_connection_for_custom_protocols() {
     runner = runner.with_housekeeping_floor(Duration::from_secs(30));
 
     let mut app = App::new();
-    app.add_plugins((vmux_time::TimePlugin, QuicServerPlugin))
-        .insert_resource(QuicRuntime::new(Handle::current()))
+    app.add_plugins((TimePlugin, QuicServerPlugin))
+        .insert_resource(QuicRuntime::from(Handle::current()))
         .insert_resource(BoundChannel(Some(addr_tx)))
         .add_systems(Update, publish_bound.in_set(QuicServerSet::Receive))
         .add_systems(
@@ -431,12 +446,12 @@ async fn raw_connection_mode_exposes_quinn_connection_for_custom_protocols() {
                 .after(QuicServerSet::Receive)
                 .before(QuicServerSet::Reap),
         );
-    let server_spec = QuicServer::bind(
-        "127.0.0.1:0".parse().unwrap(),
-        identity.server_config().unwrap(),
-    )
-    .with_framed_streams(false);
-    assert!(!server_spec.framed_streams);
+    let server_spec = QuicServer {
+        addr: Some("127.0.0.1:0".parse().unwrap()),
+        server_config: Some(identity.server_config().unwrap()),
+        framed_streams: false,
+        ..Default::default()
+    };
     app.world_mut().spawn(server_spec);
 
     let client_identity = identity.clone();
@@ -471,13 +486,13 @@ async fn raw_connection_mode_exposes_quinn_connection_for_custom_protocols() {
 fn missing_runtime_records_server_error() {
     let identity = test_identity();
     let mut app = App::new();
-    app.add_plugins((vmux_time::TimePlugin, QuicServerPlugin));
+    app.add_plugins((TimePlugin, QuicServerPlugin));
     let server = app
         .world_mut()
-        .spawn(QuicServer::bind(
+        .spawn(QuicServer::from((
             "127.0.0.1:0".parse().unwrap(),
             identity.server_config().unwrap(),
-        ))
+        )))
         .id();
     app.update();
     assert!(app.world().get::<QuicServerBound>(server).is_none());
@@ -488,61 +503,79 @@ fn missing_runtime_records_server_error() {
 #[derive(Resource, Default)]
 struct OversizedSendChecks {
     checked: bool,
-    oversized_on_stream: Option<bool>,
-    oversized_any_stream: Option<bool>,
-    within_limit: Option<bool>,
+    rejections: Vec<(Option<u64>, usize)>,
 }
 
 fn check_oversized_send(
     mut frames: MessageReader<QuicFrameReceived>,
-    peers: Query<&QuicPeer>,
     mut checks: ResMut<OversizedSendChecks>,
+    mut send_frame: MessageWriter<QuicSendFrame>,
 ) {
     for frame in frames.read() {
         if !checks.checked {
             checks.checked = true;
-            let peer = peers.get(frame.peer).expect("connected peer");
-            checks.oversized_on_stream = Some(
-                peer.io
-                    .send_frame_on(frame.stream_id, Bytes::from(vec![b'x'; 17])),
-            );
-            checks.oversized_any_stream = Some(peer.io.send_frame(Bytes::from(vec![b'x'; 17])));
-            checks.within_limit = Some(
-                peer.io
-                    .send_frame_on(frame.stream_id, Bytes::from_static(b"0123456789abcdef")),
-            );
+            send_frame.write(QuicSendFrame {
+                peer: frame.peer,
+                stream_id: Some(frame.stream_id),
+                payload: Bytes::from(vec![b'x'; 17]),
+            });
+            send_frame.write(QuicSendFrame {
+                peer: frame.peer,
+                stream_id: None,
+                payload: Bytes::from(vec![b'x'; 17]),
+            });
+            send_frame.write(QuicSendFrame {
+                peer: frame.peer,
+                stream_id: Some(frame.stream_id),
+                payload: Bytes::from_static(b"0123456789abcdef"),
+            });
         }
+    }
+}
+
+fn collect_rejections(
+    mut rejected: MessageReader<QuicSendRejected>,
+    mut checks: ResMut<OversizedSendChecks>,
+) {
+    for event in rejected.read() {
+        checks
+            .rejections
+            .push((event.stream_id, event.payload_bytes));
     }
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn peer_send_frame_enforces_max_frame_bytes() {
     let identity = test_identity();
-    let server_spec = QuicServer::bind(
-        "127.0.0.1:0".parse().unwrap(),
-        identity.server_config().unwrap(),
-    )
-    .with_max_frame_bytes(16);
+    let server_spec = QuicServer {
+        addr: Some("127.0.0.1:0".parse().unwrap()),
+        server_config: Some(identity.server_config().unwrap()),
+        max_frame_bytes: 16,
+        ..Default::default()
+    };
 
     let (addr_tx, addr_rx) = oneshot::channel();
     let (handle, mut runner) = HeadlessTokioRunner::handles(Handle::current());
     runner = runner.with_housekeeping_floor(Duration::from_secs(30));
 
     let mut app = App::new();
-    app.add_plugins((vmux_time::TimePlugin, QuicServerPlugin))
-        .insert_resource(QuicRuntime::new(Handle::current()))
+    app.add_plugins((TimePlugin, QuicServerPlugin))
+        .insert_resource(QuicRuntime::from(Handle::current()))
         .insert_resource(BoundChannel(Some(addr_tx)))
         .init_resource::<OversizedSendChecks>()
         .add_systems(Update, publish_bound.in_set(QuicServerSet::Receive))
         .add_systems(
             Update,
-            check_oversized_send
-                .after(QuicServerSet::Receive)
-                .before(QuicServerSet::Reap),
+            (
+                check_oversized_send
+                    .after(QuicServerSet::Receive)
+                    .before(QuicServerSet::Reap),
+                collect_rejections.after(QuicServerSet::Reap),
+            ),
         );
     app.world_mut().spawn(server_spec);
 
-    struct ShutdownOnDrop(vmux_runner::RunnerHandle);
+    struct ShutdownOnDrop(RunnerHandle);
 
     impl Drop for ShutdownOnDrop {
         fn drop(&mut self) {
@@ -566,14 +599,15 @@ async fn peer_send_frame_enforces_max_frame_bytes() {
         client.wait_idle().await;
     });
 
-    let exit = tokio::time::timeout(Duration::from_secs(15), runner.run_async(&mut app))
+    let exit = timeout(Duration::from_secs(15), runner.run_async(&mut app))
         .await
         .expect("runner did not finish before timeout");
     assert_eq!(exit, AppExit::Success);
     client_task.await.unwrap();
 
     let checks = app.world().resource::<OversizedSendChecks>();
-    assert_eq!(checks.oversized_on_stream, Some(false));
-    assert_eq!(checks.oversized_any_stream, Some(false));
-    assert_eq!(checks.within_limit, Some(true));
+    assert_eq!(checks.rejections.len(), 2);
+    assert!(checks.rejections[0].0.is_some());
+    assert_eq!(checks.rejections[0].1, 17);
+    assert_eq!(checks.rejections[1], (None, 17));
 }

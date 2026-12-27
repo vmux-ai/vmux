@@ -12,6 +12,14 @@ categories = ["network-programming", "asynchronous"]
 [features]
 default = ["service"]
 ecs = ["service", "dep:bevy_app", "dep:bevy_ecs", "vmux_api/bevy"]
+quic-server = [
+    "dep:bevy_app",
+    "dep:bevy_ecs",
+    "dep:tracing",
+    "dep:vmux_channel",
+    "dep:vmux_ecs",
+    "dep:vmux_time",
+]
 service = ["dep:vmux_api", "dep:vmux_profile", "dep:libc", "dep:zeroize"]
 
 [dependencies]
@@ -25,12 +33,16 @@ rkyv = { workspace = true }
 rustls = { workspace = true }
 webpki-roots = { workspace = true }
 tokio = { workspace = true }
+tracing = { workspace = true, optional = true }
 url = { workspace = true }
 serde = { workspace = true }
 serde_json = { workspace = true }
 vmux_api = { version = "=0.0.35", path = "../vmux_api", optional = true }
+vmux_channel = { version = "=0.0.35", path = "../vmux_channel", optional = true }
+vmux_ecs = { version = "=0.0.35", path = "../vmux_ecs", optional = true }
 vmux_profile = { version = "=0.0.35", path = "../vmux_profile", optional = true }
 vmux_task = { version = "=0.0.35", path = "../vmux_task", features = ["tokio"] }
+vmux_time = { version = "=0.0.35", path = "../vmux_time", optional = true }
 libc = { workspace = true, optional = true }
 zeroize = { workspace = true, optional = true }
 
@@ -39,6 +51,7 @@ quinn = { workspace = true }
 rustls = { workspace = true }
 tokio = { workspace = true, features = ["macros", "rt-multi-thread", "time"] }
 serde_json = { workspace = true }
+vmux_runner = { version = "=0.0.35", path = "../vmux_runner" }
 
 [lints]
 workspace = true

@@ -126,7 +126,7 @@ profile-account = ["account-local", "runtime", "vmux_account/profile-binding"]
 jobs = ["ecs", "dep:vmux_job"]
 http-server = ["ecs", "dep:vmux_http", "vmux_sdk/http-server"]
 web = ["http-server", "runner", "vmux_sdk/web"]
-quic-server = ["ecs", "dep:vmux_quic", "vmux_sdk/quic-server"]
+quic-server = ["ecs", "dep:vmux_transport", "vmux_transport/quic-server", "vmux_sdk/quic-server"]
 runner = ["ecs", "dep:vmux_runner", "vmux_sdk/runner"]
 store = ["ecs", "dep:vmux_store", "vmux_contract/store"]
 watch = ["ecs", "vmux_ecs/watch"]
@@ -230,7 +230,6 @@ vmux_lsp = { version = "=0.0.35", path = "../../sdk/vmux_lsp", optional = true }
 vmux_mcp = { version = "=0.0.35", path = "../../sdk/vmux_mcp", optional = true }
 vmux_macro = { version = "=0.0.35", path = "../../sdk/vmux_macro" }
 vmux_menu = { version = "=0.0.35", path = "../../sdk/vmux_menu", optional = true }
-vmux_quic = { version = "=0.0.35", path = "../../sdk/vmux_quic", optional = true }
 vmux_remote = { version = "=0.0.35", path = "../feature/vmux_remote", optional = true, default-features = false }
 vmux_runner = { version = "=0.0.35", path = "../../sdk/vmux_runner", optional = true }
 vmux_sdk = { version = "=0.0.35", path = "../../sdk/vmux_sdk", default-features = false, optional = true }
@@ -242,7 +241,7 @@ vmux_simulator = { version = "=0.0.35", path = "../feature/vmux_simulator", opti
 vmux_space = { version = "=0.0.35", path = "../feature/vmux_space", optional = true }
 vmux_start = { version = "=0.0.35", path = "../feature/vmux_start", default-features = false, optional = true }
 vmux_store = { version = "=0.0.35", path = "../../sdk/vmux_store", optional = true }
-vmux_transport = { version = "=0.0.35", path = "../../sdk/vmux_transport", optional = true }
+vmux_transport = { version = "=0.0.35", path = "../../sdk/vmux_transport", default-features = false, optional = true }
 vmux_test = { version = "=0.0.35", path = "../../sdk/vmux_test", optional = true }
 vmux_page = { version = "=0.0.35", path = "../../sdk/vmux_page", optional = true }
 vmux_path = { version = "=0.0.35", path = "../../sdk/vmux_path", optional = true }
