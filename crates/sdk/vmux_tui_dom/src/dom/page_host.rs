@@ -2,7 +2,42 @@ use std::cell::RefCell;
 use std::collections::HashMap;
 use std::rc::Rc;
 
+use vmux_ecs::clipboard::Clipboard;
 use vmux_ui::transport::{BytesListener, HostBinding, HostEffect, PageHost};
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Osc52Sequence(pub String);
+
+impl From<(&str, bool)> for Osc52Sequence {
+    fn from((text, tmux): (&str, bool)) -> Self {
+        const TABLE: &[u8; 64] =
+            b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+        let bytes = text.as_bytes();
+        let mut encoded = String::with_capacity(bytes.len().div_ceil(3) * 4);
+        for chunk in bytes.chunks(3) {
+            let b0 = chunk[0];
+            let b1 = chunk.get(1).copied().unwrap_or(0);
+            let b2 = chunk.get(2).copied().unwrap_or(0);
+            encoded.push(TABLE[usize::from(b0 >> 2)] as char);
+            encoded.push(TABLE[usize::from(((b0 & 0x03) << 4) | (b1 >> 4))] as char);
+            if chunk.len() > 1 {
+                encoded.push(TABLE[usize::from(((b1 & 0x0f) << 2) | (b2 >> 6))] as char);
+            } else {
+                encoded.push('=');
+            }
+            if chunk.len() > 2 {
+                encoded.push(TABLE[usize::from(b2 & 0x3f)] as char);
+            } else {
+                encoded.push('=');
+            }
+        }
+        if tmux {
+            Self(format!("\x1bPtmux;\x1b\x1b]52;c;{encoded}\x07\x1b\\"))
+        } else {
+            Self(format!("\x1b]52;c;{encoded}\x07"))
+        }
+    }
+}
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum TuiEffect {
@@ -162,7 +197,7 @@ impl From<TuiHostBinding> for HostBinding {
                         .push(TuiEffect::CaretToEnd(element));
                 }
                 HostEffect::WriteClipboard { text } => {
-                    vmux_ecs::clipboard::Clipboard::write(text.clone());
+                    Clipboard::write(text.clone());
                     effect_host
                         .state
                         .borrow_mut()
@@ -173,5 +208,22 @@ impl From<TuiHostBinding> for HostBinding {
             })),
             ..PageHost::default()
         })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::Osc52Sequence;
+
+    #[test]
+    fn osc52_encodes_plain_and_tmux_passthrough_sequences() {
+        let plain = Osc52Sequence::from(("hello", false));
+        assert_eq!(plain.0, "\x1b]52;c;aGVsbG8=\x07");
+
+        let tmux = Osc52Sequence::from(("hello", true));
+        assert_eq!(tmux.0, "\x1bPtmux;\x1b\x1b]52;c;aGVsbG8=\x07\x1b\\");
+
+        let utf8 = Osc52Sequence::from(("日本", false));
+        assert_eq!(utf8.0, "\x1b]52;c;5pel5pys\x07");
     }
 }

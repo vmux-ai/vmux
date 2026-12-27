@@ -11607,6 +11607,7 @@ dependencies = [
  "bevy_tasks",
  "dioxus",
  "dioxus-core",
+ "dioxus-ssr",
  "libc",
  "rkyv",
  "serde",

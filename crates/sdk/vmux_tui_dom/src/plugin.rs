@@ -6,6 +6,7 @@ use vmux_flex::FlexPlugin;
 use crate::encoder::AnsiRenderPlugin;
 use crate::focus::TuiFocusPlugin;
 use crate::render::VirtualDomGridPlugin;
+use crate::style::ColorProfile;
 use crate::terminal::TerminalOptions;
 use crate::terminal_plugin::{TerminalSurfacePlugin, TuiConfig};
 use crate::theme::{Palette, TuiPalette};
@@ -38,10 +39,18 @@ impl TuiDomPlugin {
         Self {
             config: TuiConfig {
                 headless_size: Some((cols, rows)),
-                options: TerminalOptions::default(),
+                options: TerminalOptions {
+                    color_profile: ColorProfile::TrueColor,
+                    ..TerminalOptions::default()
+                },
             },
             palette: Palette::default(),
         }
+    }
+
+    pub fn with_color_profile(mut self, color_profile: ColorProfile) -> Self {
+        self.config.options.color_profile = color_profile;
+        self
     }
 
     pub fn with_palette(mut self, palette: Palette) -> Self {

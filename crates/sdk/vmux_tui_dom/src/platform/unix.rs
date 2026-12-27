@@ -13,13 +13,81 @@ use crate::terminal::{TerminalError, TerminalOptions};
 pub(crate) struct TerminalRestore {
     termios: libc::termios,
     mouse_enabled: bool,
-    kitty_keyboard: bool,
+    kitty_pushed: bool,
     restored: AtomicBool,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+struct KittyProbeResponse(Option<bool>);
+
+impl From<&[u8]> for KittyProbeResponse {
+    fn from(bytes: &[u8]) -> Self {
+        let mut idx = 0;
+        let mut saw_da1 = false;
+        while idx + 2 < bytes.len() {
+            if bytes[idx] == 0x1b && bytes[idx + 1] == b'[' && bytes[idx + 2] == b'?' {
+                let rest = &bytes[idx + 3..];
+                if let Some(end) = rest.iter().position(|&b| (0x40..=0x7e).contains(&b)) {
+                    let final_byte = rest[end];
+                    if final_byte == b'u' {
+                        return Self(Some(true));
+                    }
+                    if final_byte == b'c' {
+                        saw_da1 = true;
+                    }
+                    idx += 3 + end + 1;
+                    continue;
+                }
+            }
+            idx += 1;
+        }
+        Self(saw_da1.then_some(false))
+    }
 }
 
 pub(crate) struct Host;
 
 impl TuiDomPlatform for Host {
+    fn probe_kitty_keyboard() -> bool {
+        let mut stdout = io::stdout();
+        if stdout
+            .write_all(b"\x1b[?u\x1b[c")
+            .and_then(|()| stdout.flush())
+            .is_err()
+        {
+            return false;
+        }
+        let mut stdin = io::stdin();
+        let mut collected = Vec::with_capacity(64);
+        let mut chunk = [0u8; 64];
+        for _ in 0..4 {
+            let mut pfd = libc::pollfd {
+                fd: libc::STDIN_FILENO,
+                events: libc::POLLIN,
+                revents: 0,
+            };
+            let ready = unsafe { libc::poll(&mut pfd, 1, 15) };
+            if ready <= 0 || (pfd.revents & libc::POLLIN) == 0 {
+                break;
+            }
+            match stdin.read(&mut chunk) {
+                Ok(0) | Err(_) => break,
+                Ok(n) => {
+                    collected.extend_from_slice(&chunk[..n]);
+                    if let KittyProbeResponse(Some(supported)) =
+                        KittyProbeResponse::from(collected.as_slice())
+                    {
+                        return supported;
+                    }
+                }
+            }
+        }
+        matches!(
+            KittyProbeResponse::from(collected.as_slice()),
+            KittyProbeResponse(Some(true))
+        )
+    }
+
     fn open_terminal(
         options: TerminalOptions,
         wake: Waker,
@@ -43,10 +111,11 @@ impl TuiDomPlatform for Host {
         if unsafe { libc::tcsetattr(libc::STDIN_FILENO, libc::TCSAFLUSH, &raw) } != 0 {
             return Err(TerminalError::Io(io::Error::last_os_error()));
         }
+        let kitty_pushed = options.kitty_keyboard && Self::probe_kitty_keyboard();
         let restore = Arc::new(TerminalRestore {
             termios: original,
             mouse_enabled: options.mouse_enabled,
-            kitty_keyboard: options.kitty_keyboard,
+            kitty_pushed,
             restored: AtomicBool::new(false),
         });
         let previous = std::panic::take_hook();
@@ -59,7 +128,7 @@ impl TuiDomPlatform for Host {
         if options.mouse_enabled {
             enter.push_str("\x1b[?1000h\x1b[?1002h\x1b[?1006h");
         }
-        if options.kitty_keyboard {
+        if kitty_pushed {
             enter.push_str("\x1b[>1u");
         }
         let mut stdout = io::stdout();
@@ -91,7 +160,7 @@ impl TuiDomPlatform for Host {
             return;
         }
         let mut seq = String::new();
-        if restore.kitty_keyboard {
+        if restore.kitty_pushed {
             seq.push_str("\x1b[<u");
         }
         if restore.mouse_enabled {
@@ -220,7 +289,23 @@ impl StdinPollOutcome {
 
 #[cfg(test)]
 mod tests {
-    use super::StdinPollOutcome;
+    use super::{KittyProbeResponse, StdinPollOutcome};
+
+    #[test]
+    fn kitty_probe_parses_supported_da1_only_and_empty_responses() {
+        assert_eq!(
+            KittyProbeResponse::from(b"\x1b[?0u\x1b[?62;c".as_slice()),
+            KittyProbeResponse(Some(true))
+        );
+        assert_eq!(
+            KittyProbeResponse::from(b"\x1b[?1;2c".as_slice()),
+            KittyProbeResponse(Some(false))
+        );
+        assert_eq!(
+            KittyProbeResponse::from(b"".as_slice()),
+            KittyProbeResponse(None)
+        );
+    }
 
     #[test]
     fn classify_poll_result_distinguishes_timeout_readable_eof_and_errors() {

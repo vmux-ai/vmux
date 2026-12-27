@@ -349,11 +349,10 @@ impl CsiKeyParams<'_> {
     fn parse_kitty_key(self) -> Option<TuiKeyEvent> {
         let mut parts = self.0.split(';');
         let codepoint = parts.next()?.split(':').next()?.parse::<u32>().ok()?;
-        let mod_field = parts
-            .next()
-            .and_then(|value| value.split(':').next())
-            .and_then(|value| value.parse::<u16>().ok())
-            .unwrap_or(1);
+        let CsiModEvent(mod_field, event_type) = CsiModEvent::from(parts.next());
+        if event_type == 3 {
+            return None;
+        }
         let modifiers = TuiKeyModifiers::from(CsiModifierParam(mod_field));
         let code = match codepoint {
             13 => TuiKeyCode::Enter,
@@ -368,17 +367,22 @@ impl CsiKeyParams<'_> {
             127 => TuiKeyCode::Backspace,
             value => TuiKeyCode::Char(char::from_u32(value)?),
         };
-        Some(TuiKeyEvent::with_modifiers(code, modifiers))
+        let mut event = TuiKeyEvent::with_modifiers(code, modifiers);
+        event.repeat = event_type == 2;
+        Some(event)
     }
 
     fn parse_legacy_csi_key(self, final_byte: u8) -> Option<TuiKeyEvent> {
-        let modifiers = self
-            .0
-            .split(';')
-            .nth(1)
-            .and_then(|value| value.parse::<u16>().ok())
-            .map(|value| TuiKeyModifiers::from(CsiModifierParam(value)))
-            .unwrap_or_default();
+        let mod_part = self.0.split(';').nth(1);
+        let CsiModEvent(mod_field, event_type) = CsiModEvent::from(mod_part);
+        if event_type == 3 {
+            return None;
+        }
+        let modifiers = if mod_part.is_some() {
+            TuiKeyModifiers::from(CsiModifierParam(mod_field))
+        } else {
+            TuiKeyModifiers::default()
+        };
         let code = match final_byte {
             b'A' => TuiKeyCode::Up,
             b'B' => TuiKeyCode::Down,
@@ -405,7 +409,29 @@ impl CsiKeyParams<'_> {
             },
             _ => return None,
         };
-        Some(TuiKeyEvent::with_modifiers(code, modifiers))
+        let mut event = TuiKeyEvent::with_modifiers(code, modifiers);
+        event.repeat = event_type == 2;
+        Some(event)
+    }
+}
+
+struct CsiModEvent(u16, u8);
+
+impl From<Option<&str>> for CsiModEvent {
+    fn from(param: Option<&str>) -> Self {
+        let Some(param) = param else {
+            return Self(1, 1);
+        };
+        let mut subparts = param.split(':');
+        let mod_field = subparts
+            .next()
+            .and_then(|value| value.parse::<u16>().ok())
+            .unwrap_or(1);
+        let event_type = subparts
+            .next()
+            .and_then(|value| value.parse::<u8>().ok())
+            .unwrap_or(1);
+        Self(mod_field, event_type)
     }
 }
 
@@ -470,6 +496,32 @@ mod tests {
                     ..TuiKeyModifiers::default()
                 }
             ))]
+        );
+    }
+
+    #[test]
+    fn kitty_key_release_events_are_ignored_and_repeats_marked() {
+        let mut parser = InputParser::default();
+        assert!(parser.feed(b"\x1b[97;1:3u").is_empty());
+        assert!(parser.feed(b"\x1b[1;1:3A").is_empty());
+
+        let repeated = parser.feed(b"\x1b[97;1:2u\x1b[1;1:2B");
+        assert_eq!(repeated.len(), 2);
+        assert_eq!(
+            repeated[0],
+            TuiTerminalInput::Key(TuiKeyEvent {
+                code: TuiKeyCode::Char('a'),
+                modifiers: TuiKeyModifiers::default(),
+                repeat: true,
+            })
+        );
+        assert_eq!(
+            repeated[1],
+            TuiTerminalInput::Key(TuiKeyEvent {
+                code: TuiKeyCode::Down,
+                modifiers: TuiKeyModifiers::default(),
+                repeat: true,
+            })
         );
     }
 }

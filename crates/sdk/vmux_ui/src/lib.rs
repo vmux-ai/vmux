@@ -159,6 +159,9 @@ pub mod script;
 pub mod scroll;
 
 #[cfg(feature = "dioxus")]
+pub mod surface;
+
+#[cfg(feature = "dioxus")]
 pub mod text_run;
 
 #[cfg(feature = "dioxus")]
