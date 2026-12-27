@@ -5,7 +5,7 @@ use vmux_ecs::{
 };
 use vmux_time::TimePlugin;
 
-use crate::TestPagePlugin;
+use crate::{ScheduleAmbiguityPlugin, TestPagePlugin};
 
 pub struct TestCorePlugins;
 
@@ -14,6 +14,7 @@ impl PluginGroup for TestCorePlugins {
         PluginGroupBuilder::start::<Self>()
             .add(ErrorHandlerPlugin::panic())
             .add(ScheduleExecutorPlugin::default())
+            .add(ScheduleAmbiguityPlugin::IGNORE)
             .add(TimePlugin)
             .add(PrimitivesPlugin)
             .add(OperationPlugin)
@@ -34,7 +35,7 @@ mod tests {
     use vmux_time::{Clock, TimePlugin};
 
     use super::TestCorePlugins;
-    use crate::{TestDriver, TestPagePlugin};
+    use crate::{ScheduleAmbiguityPlugin, TestDriver, TestPagePlugin};
 
     fn fail_update() -> EcsResult {
         Err("test harness failure".into())
@@ -53,6 +54,7 @@ mod tests {
 
         assert!(app.is_plugin_added::<ErrorHandlerPlugin>());
         assert!(app.is_plugin_added::<ScheduleExecutorPlugin>());
+        assert!(app.is_plugin_added::<ScheduleAmbiguityPlugin>());
         assert!(app.is_plugin_added::<TimePlugin>());
         assert!(app.is_plugin_added::<PrimitivesPlugin>());
         assert!(app.is_plugin_added::<OperationPlugin>());
@@ -74,6 +76,7 @@ mod tests {
             TestCorePlugins
                 .set(ErrorHandlerPlugin::warn())
                 .set(ScheduleExecutorPlugin::multi_threaded())
+                .set(ScheduleAmbiguityPlugin::ERROR)
                 .disable::<TestPagePlugin>(),
         )
         .add_systems(Update, fail_update);
@@ -84,6 +87,7 @@ mod tests {
 
         assert!(app.is_plugin_added::<ErrorHandlerPlugin>());
         assert!(app.is_plugin_added::<ScheduleExecutorPlugin>());
+        assert!(app.is_plugin_added::<ScheduleAmbiguityPlugin>());
         assert!(app.is_plugin_added::<TimePlugin>());
         assert!(app.is_plugin_added::<OperationPlugin>());
         assert!(!app.is_plugin_added::<TestPagePlugin>());

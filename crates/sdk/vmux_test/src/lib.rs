@@ -11,6 +11,7 @@ use vmux_ecs::{
 };
 use vmux_time::Clock;
 
+pub use ambiguity::{ScheduleAmbiguityPlugin, ScheduleAmbiguityReport};
 pub use core_plugins::TestCorePlugins;
 pub use harness::TestApp;
 #[cfg(feature = "http-bridge")]
@@ -21,6 +22,7 @@ pub use temp_dir::{TestDirError, TestTempDir};
 pub use ui_recorder::{RecordedUiState, UiStateRecorderPlugin};
 pub use wake::TestJobWake;
 
+mod ambiguity;
 mod core_plugins;
 mod harness;
 #[cfg(feature = "http-bridge")]

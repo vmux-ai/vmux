@@ -2,6 +2,7 @@ use std::marker::PhantomData;
 use std::time::Duration;
 
 use bevy_app::{App, First, Plugin, Update};
+use bevy_ecs::message::MessageUpdateSystems;
 use bevy_ecs::prelude::{
     Commands, Component, Entity, EntityEvent, IntoScheduleConfigs, Name, On, Query, Res, SystemSet,
 };
@@ -44,7 +45,12 @@ impl<M: Send + Sync + 'static> Plugin for SearchPlugin<M> {
         ))
         .add_observer(request::<M>)
         .add_observer(cancel::<M>)
-        .add_systems(First, sync_wake.before(DeadlineSet::Wake))
+        .add_systems(
+            First,
+            sync_wake
+                .after(MessageUpdateSystems)
+                .before(DeadlineSet::Wake),
+        )
         .add_systems(Update, publish::<M>.in_set(SearchSet));
     }
 

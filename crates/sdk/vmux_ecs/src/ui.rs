@@ -2,9 +2,13 @@ use std::collections::HashMap;
 
 use bevy_app::{App, Plugin, Update};
 use bevy_ecs::message::{MessageCursor, Messages};
-use bevy_ecs::prelude::{Component, Entity, In, IntoScheduleConfigs, Name, Resource, With, World};
+use bevy_ecs::prelude::{
+    Commands, Component, Entity, In, IntoScheduleConfigs, Name, Query, Res, Resource, Single, With,
+};
 use bevy_ecs::system::SystemId;
 use vmux_api::{BinEvent, PageReady, UiEventPermissions};
+
+use crate::FrameSet;
 
 pub use event::UiEventPlugin;
 pub use registry::UiIpcEventPlugin;
@@ -45,8 +49,18 @@ impl Plugin for UiIpcPlugin {
             .init_resource::<RegisteredUiPermissions>()
             .init_resource::<UiEventDispatchers>()
             .add_message::<UiReceiveRaw>()
-            .configure_sets(Update, (UiIpcSet::Sync, UiIpcSet::Dispatch).chain())
+            .configure_sets(
+                Update,
+                (UiIpcSet::Sync, UiIpcSet::Dispatch)
+                    .chain()
+                    .in_set(FrameSet::Input),
+            )
             .add_systems(Update, dispatch.in_set(UiIpcSet::Dispatch));
+        let page_ready = app.register_system(deliver_page_ready);
+        app.world_mut()
+            .resource_mut::<UiEventDispatchers>()
+            .0
+            .insert(PageReady::id(), page_ready);
         let world = app.world_mut();
         if world
             .query_filtered::<Entity, With<UiReceiveCursor>>()
@@ -59,65 +73,42 @@ impl Plugin for UiIpcPlugin {
     }
 }
 
-fn dispatch(world: &mut World) {
-    let cursor_entity = world
-        .query_filtered::<Entity, With<UiReceiveCursor>>()
-        .iter(world)
-        .next()
-        .unwrap_or_else(|| {
-            world
-                .spawn((Name::new("UI receive cursor"), UiReceiveCursor::default()))
-                .id()
-        });
-    let mut cursor = world
-        .entity_mut(cursor_entity)
-        .take::<UiReceiveCursor>()
-        .unwrap_or_default();
-    let batch: Vec<UiReceiveRaw> = world
-        .get_resource::<Messages<UiReceiveRaw>>()
-        .map(|messages| cursor.0.read(messages).cloned().collect())
-        .unwrap_or_default();
-    world.entity_mut(cursor_entity).insert(cursor);
+fn dispatch(
+    mut cursor: Single<&mut UiReceiveCursor>,
+    messages: Res<Messages<UiReceiveRaw>>,
+    dispatchers: Res<UiEventDispatchers>,
+    mut commands: Commands,
+) {
+    for event in cursor.0.read(&messages) {
+        if let Some(&system) = dispatchers.0.get(event.id.as_str()) {
+            commands.run_system_with(system, event.clone());
+        }
+    }
+}
 
-    for event in batch {
-        if event.id == PageReady::id() {
-            let authority = world.get_entity(event.page).ok().and_then(|entity| {
-                Some((
-                    entity.get::<UiIpcGeneration>()?.0,
-                    entity.get::<UiIpcNavigationRevision>()?.0,
-                    entity.get::<UiIpcEpoch>()?.0,
-                ))
-            });
-            let allowed = authority.is_some_and(|(generation, revision, epoch)| {
-                generation != 0
-                    && revision != 0
-                    && epoch != 0
-                    && event.generation == generation
-                    && event.navigation_revision == revision
-                    && event.ipc_epoch == epoch
-            }) && {
-                let mut query = world.query::<&UiEventPermissions>();
-                query.iter(world).any(|page| {
-                    vmux_api::RoutePattern::new(page.url, page.owns_subtree)
-                        .matches(&event.page_url)
-                })
-            };
-            let decoded = UiEvent::<PageReady>::try_from(&event).is_ok();
-            if allowed && decoded {
-                world.trigger(UiPageReady { page: event.page });
-                world.flush();
-            }
-            continue;
-        }
-        let system = world
-            .resource::<UiEventDispatchers>()
-            .0
-            .get(event.id.as_str())
-            .copied();
-        if let Some(system) = system {
-            let _ = world.run_system_with(system, event);
-            world.flush();
-        }
+fn deliver_page_ready(
+    In(event): In<UiReceiveRaw>,
+    authority: Query<(&UiIpcGeneration, &UiIpcNavigationRevision, &UiIpcEpoch)>,
+    permissions: Query<&UiEventPermissions>,
+    mut commands: Commands,
+) {
+    let Ok((generation, revision, epoch)) = authority.get(event.page) else {
+        return;
+    };
+    if generation.0 == 0
+        || revision.0 == 0
+        || epoch.0 == 0
+        || event.generation != generation.0
+        || event.navigation_revision != revision.0
+        || event.ipc_epoch != epoch.0
+    {
+        return;
+    }
+    let allowed = permissions.iter().any(|page| {
+        vmux_api::RoutePattern::new(page.url, page.owns_subtree).matches(&event.page_url)
+    });
+    if allowed && UiEvent::<PageReady>::try_from(&event).is_ok() {
+        commands.trigger(UiPageReady { page: event.page });
     }
 }
 

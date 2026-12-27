@@ -21,7 +21,7 @@ impl Plugin for JobSchedulePlugin {
                     JobSet::Apply.in_set(FrameSet::Reconcile),
                 ),
             )
-            .configure_sets(PostUpdate, JobSet::Cleanup);
+            .configure_sets(PostUpdate, JobSet::Cleanup.after(OperationSet::Finish));
     }
 }
 

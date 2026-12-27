@@ -3,7 +3,6 @@ use std::path::PathBuf;
 
 use bevy_app::{App, Plugin, PostUpdate, Update};
 use bevy_ecs::prelude::*;
-use bevy_ecs::schedule::ApplyDeferred;
 use serde::{Serialize, de::DeserializeOwned};
 use vmux_path::PathIdentity;
 
@@ -35,13 +34,13 @@ where
                 (
                     flush_prior_path::<T>,
                     apply_path::<T>,
-                    ApplyDeferred,
                     apply_policy::<T>,
                     handle_reload::<T>,
                     handle_flush::<T>,
                 )
                     .chain()
-                    .in_set(DocumentStoreSet::Sync),
+                    .in_set(DocumentStoreSet::Sync)
+                    .ambiguous_with(DocumentStoreSet::Sync),
             )
             .add_systems(
                 PostUpdate,

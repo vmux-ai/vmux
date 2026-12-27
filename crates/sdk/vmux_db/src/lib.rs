@@ -57,7 +57,9 @@ impl Plugin for DbPlugin {
         .add_systems(Update, prepare_anchors.in_set(DbSet::Prepare))
         .add_systems(
             Update,
-            (admit_migrate, admit_execute, admit_query, admit_fts_search).in_set(DbSet::Admit),
+            (admit_migrate, admit_execute, admit_query, admit_fts_search)
+                .chain()
+                .in_set(DbSet::Admit),
         )
         .add_systems(
             Update,
@@ -67,6 +69,7 @@ impl Plugin for DbPlugin {
                 dispatch_query,
                 dispatch_fts_search,
             )
+                .chain()
                 .in_set(DbSet::Dispatch),
         )
         .add_systems(Update, collect_outcomes.in_set(DbSet::Collect))

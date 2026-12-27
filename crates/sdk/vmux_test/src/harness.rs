@@ -1,6 +1,6 @@
 use std::time::Duration;
 
-use bevy_app::{App, Plugin, Plugins};
+use bevy_app::{App, Plugin, PluginGroup, Plugins};
 use bevy_ecs::message::Message;
 use bevy_ecs::prelude::{Entity, Resource, World};
 use rkyv::api::high::{HighDeserializer, HighSerializer, HighValidator};
@@ -8,8 +8,12 @@ use rkyv::bytecheck::CheckBytes;
 use rkyv::ser::allocator::ArenaHandle;
 use rkyv::util::AlignedVec;
 use vmux_api::{UiEvent as UiEventContract, UiState as UiStateContract, UiStateFrame};
+use vmux_time::Clock;
 
-use crate::{RecordedUiState, TestDriver, TestHarnessError, TestPageHandle, UiStateRecorderPlugin};
+use crate::{
+    RecordedUiState, ScheduleAmbiguityPlugin, TestCorePlugins, TestDriver, TestHarnessError,
+    TestPageHandle, UiStateRecorderPlugin,
+};
 
 pub struct TestApp {
     pub app: App,
@@ -18,7 +22,8 @@ pub struct TestApp {
 impl TestApp {
     pub fn new(start_unix_millis: i64) -> Self {
         let mut app = App::new();
-        TestDriver(&mut app).init_harness(start_unix_millis);
+        app.insert_resource(Clock::fake(start_unix_millis));
+        app.add_plugins(TestCorePlugins.set(ScheduleAmbiguityPlugin::ERROR));
         Self { app }
     }
 
