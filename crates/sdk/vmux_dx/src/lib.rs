@@ -55,6 +55,8 @@ pub mod demo;
 pub mod demo_cli;
 #[cfg(feature = "development")]
 mod demo_delegate;
+#[cfg(feature = "development")]
+pub mod doctor;
 #[cfg(feature = "ci-runtime")]
 pub mod environment;
 #[cfg(feature = "development")]
@@ -107,7 +109,7 @@ pub mod reset;
 #[cfg(feature = "development")]
 mod routing;
 #[cfg(feature = "development")]
-mod scaffold;
+pub mod scaffold;
 #[cfg(feature = "development")]
 mod scaffold_react_vite;
 #[cfg(feature = "development")]
@@ -217,6 +219,7 @@ impl bevy_app::Plugin for DxPlugin {
                 ),
                 ts_codegen::TsCodegenPlugin,
                 demo_cli::DemoCliPlugin,
+                doctor::DoctorPlugin,
                 wt::WorktreePlugin,
                 new::ScaffoldPlugin,
                 intake::IntakePlugin,

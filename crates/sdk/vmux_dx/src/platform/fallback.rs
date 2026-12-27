@@ -1,9 +1,13 @@
 #[cfg(feature = "development")]
+use std::env::consts;
+#[cfg(feature = "development")]
 use std::path::Path;
 
 use super::Host;
 #[cfg(feature = "development")]
 use super::{BinaryenHomeDir, CefHelperCacheDir, CefSdkCacheDir, QuarantineCleared, ToolCacheDir};
+#[cfg(feature = "development")]
+use crate::doctor::{BrowserRuntimeProbe, BrowserRuntimeState};
 #[cfg(feature = "development")]
 use crate::environment::Environment;
 
@@ -93,5 +97,18 @@ impl From<(&Path, Option<&Path>)> for BinaryenHomeDir {
 impl From<(&Environment, &Path, &Path)> for QuarantineCleared {
     fn from(_: (&Environment, &Path, &Path)) -> Self {
         Self(())
+    }
+}
+
+#[cfg(feature = "development")]
+impl From<(&Path, &Environment)> for BrowserRuntimeProbe {
+    fn from(_: (&Path, &Environment)) -> Self {
+        Self {
+            platform: consts::OS.to_owned(),
+            kind: "unknown".to_owned(),
+            state: BrowserRuntimeState::Unavailable,
+            detail: "Unsupported platform browser runtime".to_owned(),
+            remediation: Some("Configure a supported CEF or native webview runtime".to_owned()),
+        }
     }
 }

@@ -119,8 +119,15 @@ fn request(
             continue;
         }
         if !invocation.command.starts_with("dx.")
-            || ["dx.help", "dx.update", "dx.tui", "dx.new", "dx.init"]
-                .contains(&invocation.command.as_str())
+            || [
+                "dx.help",
+                "dx.update",
+                "dx.tui",
+                "dx.new",
+                "dx.init",
+                "dx.doctor",
+            ]
+            .contains(&invocation.command.as_str())
         {
             continue;
         }

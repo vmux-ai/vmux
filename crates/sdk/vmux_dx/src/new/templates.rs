@@ -5,9 +5,11 @@ use bevy_ecs::prelude::*;
 use vmux_ecs::cli::CliOutcome;
 
 use super::{
-    GeneratedFile, GeneratedFiles, ScaffoldError, ScaffoldFailure, ScaffoldPlanned, ScaffoldSet,
-    ScaffoldSpec, ScaffoldTarget, TargetDir, TargetKind, TargetName, WorkspaceMemberHint,
+    GeneratedFile, GeneratedFiles, PlannedAppFiles, ScaffoldError, ScaffoldFailure,
+    ScaffoldPlanned, ScaffoldSet, ScaffoldSpec, ScaffoldTarget, TargetDir, TargetKind, TargetName,
+    WorkspaceMemberHint,
 };
+use crate::fs_jobs::{ReadDir, ReadSymlinkMetadata};
 
 const RUST_KEYWORDS: &[&str] = &[
     "as", "async", "await", "break", "const", "continue", "crate", "dyn", "else", "enum", "extern",
@@ -32,56 +34,6 @@ const RESERVED_MODULE_NAMES: &[&str] = &[
     "utils",
     "view",
 ];
-
-const APP_MAIN_TEMPLATE: &str = r#"use bevy_app::{App, MinimalPlugins, Plugin, Startup, Update};
-use bevy_ecs::prelude::*;
-
-fn main() {
-    App::new()
-        .add_plugins((MinimalPlugins, __PASCAL__Plugin))
-        .run();
-}
-
-pub struct __PASCAL__Plugin;
-
-impl Plugin for __PASCAL__Plugin {
-    fn build(&self, app: &mut App) {
-        app.add_message::<__PASCAL__Started>()
-            .add_systems(Startup, seed)
-            .add_systems(Update, advance);
-    }
-}
-
-#[derive(Component, Clone, Debug, PartialEq, Eq)]
-pub struct __PASCAL__Item {
-    pub label: String,
-    pub ready: bool,
-}
-
-#[derive(Message, Clone, Debug, PartialEq, Eq)]
-pub struct __PASCAL__Started {
-    pub entity: Entity,
-}
-
-fn seed(mut commands: Commands) {
-    commands.spawn(__PASCAL__Item {
-        label: "__NAME__".to_owned(),
-        ready: false,
-    });
-}
-
-fn advance(
-    mut items: Query<(Entity, &mut __PASCAL__Item)>,
-    mut started: MessageWriter<__PASCAL__Started>,
-) {
-    for (entity, mut item) in &mut items {
-        if !item.ready {
-            item.ready = true;
-            started.write(__PASCAL__Started { entity });
-        }
-    }
-}
-"#;
 
 const APP_SMOKE_TEMPLATE: &str = r#"use bevy_app::{App, Update};
 use bevy_ecs::prelude::*;
@@ -276,7 +228,20 @@ fn plan_app(requests: Query<(Entity, &ScaffoldSpec), PlanFilter>, mut commands: 
             continue;
         }
         let target_dir = request.dir.join(input);
-        if target_dir.exists() || target_dir.symlink_metadata().is_ok() {
+        let blocked = match ReadSymlinkMetadata::try_from(target_dir.clone()) {
+            Ok(ReadSymlinkMetadata(meta)) => {
+                if !meta.is_dir() || meta.file_type().is_symlink() {
+                    true
+                } else if request.force {
+                    false
+                } else {
+                    ReadDir::try_from(target_dir.clone())
+                        .map_or(true, |entries| !entries.0.is_empty())
+                }
+            }
+            Err(_) => false,
+        };
+        if blocked {
             let error = ScaffoldError::TargetAlreadyExists(target_dir);
             let message = error.to_string();
             commands
@@ -284,39 +249,26 @@ fn plan_app(requests: Query<(Entity, &ScaffoldSpec), PlanFilter>, mut commands: 
                 .insert((ScaffoldFailure(error), CliOutcome(Err(message))));
             continue;
         }
-        let mut pascal = String::with_capacity(input.len());
-        for segment in input.split(['_', '-']).filter(|part| !part.is_empty()) {
-            let mut chars = segment.chars();
-            if let Some(first) = chars.next() {
-                pascal.push(first.to_ascii_uppercase());
-                pascal.push_str(chars.as_str());
-            }
-        }
         let version = env!("CARGO_PKG_VERSION");
-        let files = vec![
-            GeneratedFile {
-                relative: PathBuf::from("Cargo.toml"),
-                contents: format!(
-                    "[package]\nname = \"{input}\"\nversion = \"0.1.0\"\nedition = \"2024\"\nlicense = \"MIT OR Apache-2.0\"\n\n[dependencies]\nbevy_app = \"0.20\"\nbevy_ecs = \"0.20\"\nvmux_sdk = {{ version = \"{version}\", features = [\"ecs\"] }}\n"
-                ),
-            },
-            GeneratedFile {
-                relative: PathBuf::from("src/main.rs"),
-                contents: APP_MAIN_TEMPLATE
-                    .replace("__PASCAL__", &pascal)
-                    .replace("__NAME__", input),
-            },
-            GeneratedFile {
-                relative: PathBuf::from("src/vmux.ron"),
-                contents: format!(
-                    "(\n    flags: [\n        (\n            key: \"{snake}.enabled\",\n            default: true,\n            owner: \"{input}\",\n            description: \"Enable {input} application capabilities\",\n        ),\n    ],\n)\n"
-                ),
-            },
-            GeneratedFile {
-                relative: PathBuf::from("tests/smoke.rs"),
-                contents: APP_SMOKE_TEMPLATE.to_owned(),
-            },
-        ];
+        let planned = PlannedAppFiles::from((input, request.profile, version));
+        let mut files: Vec<GeneratedFile> = planned
+            .0
+            .into_iter()
+            .map(|file| GeneratedFile {
+                relative: file.relative_path,
+                contents: file.contents,
+            })
+            .collect();
+        files.push(GeneratedFile {
+            relative: PathBuf::from("src/vmux.ron"),
+            contents: format!(
+                "(\n    flags: [\n        (\n            key: \"{snake}.enabled\",\n            default: true,\n            owner: \"{input}\",\n            description: \"Enable {input} application capabilities\",\n        ),\n    ],\n)\n"
+            ),
+        });
+        files.push(GeneratedFile {
+            relative: PathBuf::from("tests/smoke.rs"),
+            contents: APP_SMOKE_TEMPLATE.to_owned(),
+        });
         commands.spawn((
             ScaffoldTarget,
             ChildOf(entity),

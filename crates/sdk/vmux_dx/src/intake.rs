@@ -78,7 +78,7 @@ fn initialize(
     for (entity, invocation, dispatch, _) in &requests {
         if matches!(
             invocation.command.as_str(),
-            "dx.help" | "dx.update" | "dx.new" | "dx.init"
+            "dx.help" | "dx.update" | "dx.new" | "dx.init" | "dx.doctor"
         ) || !invocation.command.starts_with("dx.") && dispatch.is_none()
         {
             continue;

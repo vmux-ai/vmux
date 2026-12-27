@@ -101,6 +101,12 @@
             (id: "dx.new.app", name: "app", about: "Scaffold a standalone MIT/Apache-2.0 Vmux SDK application", arguments: [
                 (id: "name", index: 1, required: true, value_name: "NAME", help: "Application name (snake_case or kebab-case)"),
                 (id: "dir", long: "dir", value_name: "PATH", help: "Parent directory for the new app (defaults to current directory)"),
+                (id: "profile", long: "profile", value_name: "PROFILE", values: ["desktop", "web", "tui", "headless"], help: "Target application profile (default: desktop)"),
+                (id: "desktop", long: "desktop", flag: true, help: "Scaffold a Desktop application profile"),
+                (id: "web", long: "web", flag: true, help: "Scaffold a Web SSR application profile"),
+                (id: "tui", long: "tui", flag: true, help: "Scaffold a Terminal TUI application profile"),
+                (id: "headless", long: "headless", flag: true, help: "Scaffold a Headless Pure-ECS application profile"),
+                (id: "force", long: "force", flag: true, help: "Allow scaffolding into an existing non-empty target directory"),
             ]),
             (id: "dx.new.crate", name: "crate", about: "Scaffold a 2-word workspace crate under crates/sdk/ or crates/product/feature/", arguments: [
                 (id: "name", index: 1, required: true, value_name: "NAME", help: "Two-word workspace crate name (vmux_<noun>)"),
@@ -170,13 +176,14 @@
                 (id: "profile", long: "profile", value_name: "NAME"),
                 (id: "forward", index: 2, trailing: true)
             ]),
-        (id: "dx.doctor", name: "doctor", about: "Inspect development tools", arguments: [
+        (id: "dx.doctor", name: "doctor", about: "Inspect development environment health and prerequisites", arguments: [
                 (id: "build-profile", long: "build-profile", short: 'p', default: "dev", values: ["dev", "local", "release"]),
                 (id: "platform", long: "platform", short: 'P', default: "desktop", values: ["desktop", "ios", "android", "web"]),
                 (id: "branch", index: 1, value_name: "BRANCH"),
                 (id: "root", long: "root", value_name: "PATH"),
                 (id: "features", long: "features", value_name: "FEATURES"),
                 (id: "profile", long: "profile", value_name: "NAME"),
+                (id: "json", long: "json", flag: true, help: "Emit machine-readable JSON diagnostics report"),
                 (id: "forward", index: 2, trailing: true)
             ]),
         (id: "dx.check", name: "check", about: "Run scoped workspace verification gates (fmt, test, clippy, ecs-lint, conventions, policy, i18n)", arguments: [
