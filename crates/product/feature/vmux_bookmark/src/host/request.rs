@@ -1,4 +1,11 @@
 use bevy::prelude::*;
+pub use vmux_api::bookmark::{
+    BookmarkFolderMoveRequest as MoveFolderRequest,
+    BookmarkFolderRemoveRequest as RemoveFolderRequest,
+    BookmarkFolderToggleRequest as ToggleFolderRequest, BookmarkMoveRequest as MoveRequest,
+    BookmarkPinRequest as PinRequest, BookmarkRenameRequest as RenameRequest,
+    BookmarkUnpinRequest as UnpinRequest,
+};
 use vmux_api::bookmark::{
     BookmarkMenuEntryRequest, BookmarkMenuFolderRequest, BookmarkMenuPinRequest,
     BookmarkMenuRootRequest,
@@ -35,18 +42,6 @@ impl CreateFolderRequest {
 }
 
 #[derive(Message, Clone, Debug, PartialEq, Eq)]
-pub struct RenameRequest {
-    pub uuid: String,
-    pub name: String,
-}
-
-#[derive(Message, Clone, Debug, PartialEq, Eq)]
-pub struct MoveRequest {
-    pub uuid: String,
-    pub folder: Option<String>,
-}
-
-#[derive(Message, Clone, Debug, PartialEq, Eq)]
 pub struct MovePinRequest {
     pub uuid: String,
     pub folder: Option<String>,
@@ -59,35 +54,9 @@ pub struct ReorderPinRequest {
 }
 
 #[derive(Message, Clone, Debug, PartialEq, Eq)]
-pub struct MoveFolderRequest {
-    pub uuid: String,
-    pub parent: Option<String>,
-}
-
-#[derive(Message, Clone, Debug, PartialEq, Eq)]
-pub struct RemoveFolderRequest {
-    pub uuid: String,
-}
-
-#[derive(Message, Clone, Debug, PartialEq, Eq)]
 pub struct RenameFolderRequest {
     pub uuid: String,
     pub name: String,
-}
-
-#[derive(Message, Clone, Debug, PartialEq, Eq)]
-pub struct ToggleFolderRequest {
-    pub uuid: String,
-}
-
-#[vmux_api::agent(Eq, Message)]
-pub struct PinRequest {
-    pub uuid: String,
-}
-
-#[vmux_api::agent(Eq, Message)]
-pub struct UnpinRequest {
-    pub uuid: String,
 }
 
 #[derive(Message, Clone, Debug)]

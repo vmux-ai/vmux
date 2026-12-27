@@ -2,7 +2,7 @@ use std::marker::PhantomData;
 
 use bevy_app::{App, Plugin};
 use bevy_ecs::prelude::{
-    Add, Commands, Entity, EntityEvent, Mut, On, Query, Remove, ResMut, World,
+    Add, Commands, Component, Entity, EntityEvent, Mut, On, Query, Remove, ResMut, World,
 };
 use bevy_ecs::system::{Command, SystemParam};
 use rkyv::api::high::HighSerializer;
@@ -24,12 +24,14 @@ use crate::ui::{
 mod bundle;
 mod emit;
 mod state;
+mod sync;
 #[cfg(test)]
 mod tests;
 
 #[crate::phantom_default]
 pub struct UiStatePlugin<S> {
     post_update: bool,
+    sync_component: Option<fn(&mut App)>,
     state: PhantomData<fn() -> S>,
 }
 
@@ -43,8 +45,27 @@ impl<S> UiStatePlugin<S> {
     pub fn with_post_update_flush() -> Self {
         Self {
             post_update: true,
+            sync_component: None,
             state: PhantomData,
         }
+    }
+
+    pub fn from_component() -> Self
+    where
+        S: Component + UiStateContract + UiStateSet + PartialEq + Into<S::Update>,
+    {
+        Self {
+            post_update: false,
+            sync_component: Some(Self::install_component_sync),
+            state: PhantomData,
+        }
+    }
+
+    fn install_component_sync(app: &mut App)
+    where
+        S: Component + UiStateContract + PartialEq + Into<S::Update>,
+    {
+        app.add_plugins(sync::UiStateComponentSyncPlugin::<S>::default());
     }
 }
 
@@ -55,6 +76,9 @@ impl<S: UiStateSet> Plugin for UiStatePlugin<S> {
             post_update: self.post_update,
         };
         S::register_all(&mut registrar);
+        if let Some(register_sync) = self.sync_component {
+            register_sync(app);
+        }
     }
 
     fn finish(&self, app: &mut App) {

@@ -267,7 +267,7 @@ impl UiReceiveRaw {
     }
 }
 
-#[derive(Debug, EntityEvent)]
+#[derive(Debug, Clone, EntityEvent, Message)]
 pub struct UiEvent<M: Send + Sync + 'static> {
     #[event_target]
     pub page: Entity,
