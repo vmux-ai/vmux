@@ -1,9 +1,36 @@
 # `vmux_path`
 
-Shared path identity and scope primitives for Vmux Framework.
+Shared path identity, symlink-safe scoped paths, atomic file writes, bounded reads, and cross-platform path primitives for Vmux Framework.
 
-Part of the [Vmux Framework](https://vmux.ai/docs/framework) pure-Rust Bevy ECS + Dioxus application SDK.
-For most external applications, depend on the [`vmux_sdk`](https://crates.io/crates/vmux_sdk) facade crate and enable the corresponding feature flag.
+Part of [`vmux_sdk`](https://crates.io/crates/vmux_sdk) (`MIT OR Apache-2.0`). Pure-Rust utility crate with zero Bevy runtime dependencies, used across host, CLI, store, and security boundaries to prevent parent traversal, symlink escapes, and partial writes.
+
+## Quickstart
+
+```rust
+use std::path::Path;
+use vmux_path::{DisplayPath, PathIdentity, ScopedPath, ScopedPathError};
+
+fn resolve_workspace_file(root: &Path, relative: &str) -> Result<String, ScopedPathError> {
+    let scoped = ScopedPath::resolve(root, relative)?;
+    let identity = PathIdentity::resolve(scoped.as_path());
+    Ok(DisplayPath::project(identity.as_path()))
+}
+```
+
+## Cargo Features
+
+| Feature | Default | Description |
+| --- | --- | --- |
+| *(none)* | — | Ships with all path resolution, atomic storage, file locking, URL, and Windows path utilities enabled by default |
+
+When consuming through [`vmux_sdk`](https://crates.io/crates/vmux_sdk), enable the `path` feature flag (`vmux_sdk::path`).
+
+## Core API Surface
+
+- **Identity & scoping**: `PathIdentity` (`resolve`, `lexical`), `ScopedPath` (`resolve` rejecting parent traversal, symlink escapes, and symlink loops), `ScopedPathError`, `UserHome`, `DisplayPath`.
+- **Atomic & bounded storage**: `AtomicFile`, `AtomicPublication`, `BoundedFile`, `FileLock`, `SecurePath`, `FileCodecError`.
+- **URLs, navigation & executables**: `FileUrl`, `NavigationText`, `Executable`, `GitCheckoutRoot`.
+- **Windows path normalization**: `WindowsPath`, `WindowsPathExt`, `WindowsPathKind`, `WindowsPathValidator`, `WindowsHomeEnv`.
 
 ## Documentation
 
