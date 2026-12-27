@@ -180,9 +180,9 @@ impl Plugin for MacosBrowserPlugin {
                 .chain()
                 .after(PageOpenSet::HandleKnownPages),
         )
-        .add_message::<vmux_layout::presentation::NativeSurfaceReused>()
+        .add_message::<vmux_contract::layout::NativeSurfaceReused>()
         .add_message::<vmux_contract::overlay::PopupDismissRequest>()
-        .add_message::<vmux_layout::presentation::NativeSelectionCommitted>()
+        .add_message::<vmux_contract::layout::NativeSelectionCommitted>()
         .add_plugins((
             WryWebViewPlugin,
             NativeFocusPlugin,

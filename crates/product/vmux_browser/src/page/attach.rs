@@ -3,15 +3,18 @@ use vmux_api::{
     VmuxRoute,
     error::{ErrorPageData, FAILED_TO_LOAD, NOT_FOUND},
 };
+use vmux_contract::layout::ERROR_PAGE_URL;
+use vmux_ecs::layout::stack::Stack;
+use vmux_ecs::layout::surface::{HostedPageBundle, SurfaceBlocked, SurfaceHandoff};
+use vmux_ecs::layout::tab::Retiring;
 use vmux_ecs::{
     CefPageAttachRequest, PageMetadata, PageNavigation, PageOpenDeferred, PageOpenError,
     PageOpenHandled, PageOpenSet, PageOpenTask,
 };
 use vmux_flex::prelude::Visibility;
-use vmux_layout::hosted_page::SurfaceBlocked;
-use vmux_layout::stack::Stack;
 use vmux_ui::i18n::translate;
 
+use crate::BrowserBundle;
 use crate::host::PageOpenFallbackDeferred;
 pub(crate) use crate::tool::NavigationUrlPolicy;
 
@@ -157,7 +160,7 @@ fn classify_unclaimed(
 
 fn spawn_cef(
     attachments: Populated<(Entity, &CefPageAttachment, Option<&PageOpenTask>)>,
-    stacks: Query<(), (With<Stack>, Without<vmux_layout::presentation::Retiring>)>,
+    stacks: Query<(), (With<Stack>, Without<Retiring>)>,
     stack_metadata: Query<&PageMetadata, With<Stack>>,
     children: Query<&Children>,
     time: Res<Time>,
@@ -208,15 +211,14 @@ fn spawn_cef(
             .try_insert(metadata.clone());
         let browser = commands
             .spawn((
-                vmux_layout::BrowserBundle::with_title(&attachment.url, &metadata.title),
+                BrowserBundle::with_title(&attachment.url, &metadata.title),
                 ChildOf(attachment.stack),
             ))
             .id();
         commands.entity(browser).insert((
             metadata,
             Visibility::Hidden,
-            vmux_layout::hosted_page::SurfaceHandoff::new(previous, navigation, 0, time.elapsed())
-                .with_fallback(committed),
+            SurfaceHandoff::new(previous, navigation, 0, time.elapsed()).with_fallback(committed),
         ));
         if task.is_some() {
             commands
@@ -231,7 +233,7 @@ fn spawn_cef(
 
 fn spawn_error(
     attachments: Populated<(Entity, &ErrorPageAttachment, Option<&PageOpenTask>)>,
-    stacks: Query<(), (With<Stack>, Without<vmux_layout::presentation::Retiring>)>,
+    stacks: Query<(), (With<Stack>, Without<Retiring>)>,
     stack_metadata: Query<&PageMetadata, With<Stack>>,
     children: Query<&Children>,
     time: Res<Time>,
@@ -282,7 +284,7 @@ fn spawn_error(
             .try_insert(metadata.clone());
         let browser = commands
             .spawn((
-                vmux_layout::HostedPageBundle::new(vmux_layout::ErrorPage::url(), &title),
+                HostedPageBundle::new(ERROR_PAGE_URL, &title),
                 ErrorPageData::from(attachment),
                 ChildOf(attachment.stack),
             ))
@@ -290,8 +292,7 @@ fn spawn_error(
         commands.entity(browser).insert((
             metadata,
             Visibility::Hidden,
-            vmux_layout::hosted_page::SurfaceHandoff::new(previous, navigation, 0, time.elapsed())
-                .with_fallback(committed),
+            SurfaceHandoff::new(previous, navigation, 0, time.elapsed()).with_fallback(committed),
         ));
         if task.is_some() {
             commands

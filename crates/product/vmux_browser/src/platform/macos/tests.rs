@@ -2,7 +2,11 @@ use bevy::ecs::schedule::Schedules;
 use bevy::prelude::{App, Commands, IntoScheduleConfigs, MinimalPlugins, Update};
 use bevy::prelude::{Entity, Query, With};
 use vmux_cef::core::prelude::{BinIpcEpoch, BinIpcNavigationRevision};
-use vmux_layout::presentation::Layer as PresentationLayer;
+use vmux_contract::layout::LayoutSettings;
+use vmux_ecs::layout::surface::{
+    SurfaceInteractionRestore, SurfacePresentationReady, SurfaceTransitionReady,
+};
+use vmux_ecs::layout::tab::Layer as PresentationLayer;
 use vmux_page::{PagePlacement, SiblingOrder};
 
 use super::MacosBrowserPlugin;
@@ -82,7 +86,7 @@ fn cached_native_frame_rejects_a_different_surface_navigation_opacity_or_bounds(
 }
 
 fn despawn_restoring_surface(
-    surfaces: Query<Entity, With<vmux_layout::hosted_page::SurfaceInteractionRestore>>,
+    surfaces: Query<Entity, With<SurfaceInteractionRestore>>,
     mut commands: Commands,
 ) {
     for surface in &surfaces {
@@ -105,10 +109,7 @@ fn interaction_restore_ignores_an_already_despawned_surface() {
         PageLifecycleReceiver(PageLifecycleMailbox::default()),
         PageMetadataReceiver(PageMetadataMailbox::default()),
     ));
-    let surface = app
-        .world_mut()
-        .spawn(vmux_layout::hosted_page::SurfaceInteractionRestore)
-        .id();
+    let surface = app.world_mut().spawn(SurfaceInteractionRestore).id();
 
     app.update();
 
@@ -196,8 +197,7 @@ fn surface_settle_deadline_is_canceled_on_surface_teardown() {
         vmux_ecs::time::TimePlugin,
         SurfacePresentationPlugin,
     ));
-    app.world_mut()
-        .spawn(vmux_layout::settings::LayoutSettings::default());
+    app.world_mut().spawn(LayoutSettings::default());
     let clock = app.world().resource::<vmux_ecs::time::Clock>().clone();
     let entity = app
         .world_mut()
@@ -242,15 +242,15 @@ impl HistoryFixture {
             vmux_ecs::time::TimePlugin,
             SurfacePresentationPlugin,
         ));
-        app.world_mut()
-            .spawn(vmux_layout::settings::LayoutSettings::default());
+        app.world_mut().spawn(LayoutSettings::default());
         let surface = app
             .world_mut()
             .spawn((
                 HostedSurface {
                     placement: PagePlacement::Pane,
                     page: &const {
-                        vmux_page::Page::pane("vmux://presentation-test", vmux_layout::ui::Page)
+                        const TEST_PAGE: vmux_page::PageComponent = || panic!("unused test page");
+                        vmux_page::Page::pane("vmux://presentation-test", TEST_PAGE)
                     },
                     window: Entity::PLACEHOLDER,
                     url: "vmux://presentation-test".to_string(),
@@ -319,14 +319,14 @@ impl HistoryFixture {
     fn ready(&self) -> bool {
         self.app
             .world()
-            .get::<vmux_layout::hosted_page::SurfacePresentationReady>(self.surface)
+            .get::<SurfacePresentationReady>(self.surface)
             .is_some()
     }
 
     fn transitioned(&self) -> bool {
         self.app
             .world()
-            .get::<vmux_layout::hosted_page::SurfaceTransitionReady>(self.surface)
+            .get::<SurfaceTransitionReady>(self.surface)
             .is_some()
     }
 }

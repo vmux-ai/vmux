@@ -1,5 +1,6 @@
 use vmux_api::PageIcon;
 use vmux_api::bookmark::{BookmarkFolderChoice, BookmarkRow};
+pub use vmux_contract::layout::LayoutOverlayKind;
 use vmux_ecs::PageMetadata;
 
 #[vmux_api::contract(Default)]
@@ -155,13 +156,6 @@ pub struct LayoutOverlayEvent {
     pub id: String,
     pub active: bool,
     pub kind: LayoutOverlayKind,
-}
-
-#[vmux_api::contract(Copy, Eq, Default)]
-pub enum LayoutOverlayKind {
-    #[default]
-    Panel,
-    Popover,
 }
 
 #[vmux_api::contract(Copy, Default, Eq)]

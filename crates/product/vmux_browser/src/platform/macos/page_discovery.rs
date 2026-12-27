@@ -4,10 +4,9 @@ use bevy::ecs::world::EntityRef;
 use bevy::prelude::*;
 use vmux_cef::prelude::HostWindow;
 use vmux_ecs::PageMetadata;
+use vmux_ecs::layout::surface::{LayoutCef, SurfaceHandoff};
+use vmux_ecs::layout::tab::Layer as PresentationLayer;
 use vmux_ecs::page::HostsPage;
-use vmux_layout::LayoutCef;
-use vmux_layout::hosted_page::SurfaceHandoff;
-use vmux_layout::presentation::Layer as PresentationLayer;
 use vmux_page::{PageClaimDirty, PagePlacement, PageRegistration, PageRegistrationOps};
 
 use super::native_focus::HostedSurface;

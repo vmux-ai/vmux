@@ -6,7 +6,7 @@ use vmux_ecs::browser::{
     BrowserInteractResponse, BrowserScrollResponse, BrowserSnapshotRequest,
     BrowserSnapshotResponse, NavigationSnapshotReply,
 };
-use vmux_layout::Browser;
+use vmux_ecs::layout::surface::Browser;
 
 use crate::page_backend::{
     PageAutomationSet, PageDocRevision, PageSnapshotCompleted, PageSnapshotDispatch,

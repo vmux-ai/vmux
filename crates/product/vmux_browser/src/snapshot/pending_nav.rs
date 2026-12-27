@@ -1,8 +1,8 @@
 use bevy::prelude::*;
 use vmux_ecs::browser::BrowserSnapshotRequest;
+use vmux_ecs::layout::surface::{Browser, Loading, SurfaceHandoff};
 use vmux_ecs::time::{Deadline, DeadlinePlugin};
 use vmux_ecs::{DomainSet, PipelinePlugin};
-use vmux_layout::{Browser, Loading};
 
 use crate::host::PendingNavigationSnapshot;
 
@@ -41,7 +41,7 @@ fn drive(
             Has<Loading>,
             Has<vmux_ecs::page::PageReady>,
             Has<vmux_ecs::PageTransition>,
-            Has<vmux_layout::hosted_page::SurfaceHandoff>,
+            Has<SurfaceHandoff>,
         ),
         With<Browser>,
     >,

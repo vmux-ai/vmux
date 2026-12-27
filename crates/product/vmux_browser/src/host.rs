@@ -6,14 +6,12 @@ pub use agent_pane::AgentBrowserResolve;
 use bevy::prelude::*;
 use vmux_contract::bookmark::BookmarkContextMenuActive;
 use vmux_contract::command_bar::CommandBarPanelActive;
-use vmux_flex::prelude::*;
-#[cfg(test)]
-pub(crate) use vmux_layout::state_source::{LayoutFixedOffsets, LayoutWindowPadding};
-use vmux_layout::{
-    Header, Open, event::HEADER_HEIGHT_PX, event::SideSheetResizeEvent,
-    overlay::LayoutOverlayActive, settings::LayoutSettings, side_sheet::SideSheet,
-    toggle::LayoutHidden, zen_peek::ZenPeek,
+use vmux_contract::layout::{
+    HEADER_HEIGHT_PX, Header, LayoutHidden, LayoutOverlayActive, LayoutSettings, Open,
+    SIDE_SHEET_WIDTH_PX, SideSheet, SideSheetResizeEvent, ZenPeek,
 };
+use vmux_ecs::layout::window::WindowHierarchy;
+use vmux_flex::prelude::*;
 
 use vmux_api::protocol::{AgentCommandResult, AgentRequestId, ClientMessage};
 use vmux_transport::ServiceRequest;
@@ -40,7 +38,7 @@ pub(crate) struct CefPointerRegions<'w, 's> {
     >,
     peeks: Query<'w, 's, (&'static Window, &'static ZenPeek), With<LayoutHidden>>,
     settings: Query<'w, 's, &'static LayoutSettings>,
-    windows: vmux_layout::window::WindowHierarchy<'w, 's>,
+    windows: WindowHierarchy<'w, 's>,
 }
 
 impl CefPointerRegions<'_, '_> {
@@ -67,7 +65,7 @@ impl CefPointerRegions<'_, '_> {
                     .iter()
                     .next()
                     .map(|s| SideSheetResizeEvent::live(s.side_sheet.width).clamped())
-                    .unwrap_or(vmux_layout::event::SIDE_SHEET_WIDTH_PX);
+                    .unwrap_or(SIDE_SHEET_WIDTH_PX);
                 if peek.side_sheet && logical.x <= sheet_w {
                     return true;
                 }

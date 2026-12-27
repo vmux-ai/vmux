@@ -4,6 +4,7 @@ use std::ptr::from_mut;
 use bevy::ecs::system::NonSendMarker;
 use bevy::input::mouse::MouseWheel;
 use bevy::prelude::*;
+use vmux_ecs::layout::window::FocusedWindow;
 
 use super::super::win32_codec::{
     WIN32_WHEEL_DELTA, Win32ClientPoint, Win32DeviceScaleFactor, Win32DipPoint,
@@ -75,7 +76,7 @@ fn initialize_metrics(
 
 fn sync_metrics(
     _non_send: NonSendMarker,
-    focused_window: vmux_layout::window::FocusedWindow,
+    focused_window: FocusedWindow,
     mut windows: Populated<(Entity, &mut Win32WindowMetrics), With<Window>>,
 ) {
     let host_hwnd = unsafe { GetActiveWindow() };

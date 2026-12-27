@@ -10,8 +10,9 @@ use vmux_ecs::browser::{
 
 use crate::page_backend::{PageDocRevision, PageScriptDispatch};
 use crate::snapshot::LastSnapshotRefs;
+use crate::targets::{BrowserTarget, BrowserTargets};
 pub use vmux_ecs::browser::SensitivePaneMask;
-use vmux_layout::active_pane::FocusedStack;
+use vmux_ecs::layout::stack::FocusedStack;
 use vmux_webview::scripts::{InteractionScript, KeyChordScript, ScrollScript};
 
 pub(crate) struct ScrollPlugin;
@@ -19,7 +20,7 @@ pub(crate) struct ScrollPlugin;
 #[derive(SystemParam)]
 pub(crate) struct PageInteractionTargets<'w, 's> {
     active: FocusedStack<'w, 's>,
-    targets: vmux_layout::target::BrowserTargets<'w, 's>,
+    targets: BrowserTargets<'w, 's>,
     metadata: Query<'w, 's, &'static PageMetadata>,
     masked: Query<'w, 's, (), With<SensitivePaneMask>>,
     refs_q: Query<'w, 's, &'static LastSnapshotRefs>,
@@ -43,7 +44,7 @@ impl PageInteractionTargets<'_, '_> {
                     .local()
                     .pane
                     .filter(|pane| self.targets.contains_pane(*pane))
-                    .map(vmux_layout::target::BrowserTarget::pane),
+                    .map(BrowserTarget::pane),
             }?;
             self.targets
                 .webview(target)

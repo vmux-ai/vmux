@@ -9,6 +9,7 @@ use vmux_api::UiEventPermissions;
 use vmux_cef::core::prelude::{BinIpcEpoch, BinIpcNavigationRevision, BinIpcSurfaceGeneration};
 use vmux_cef::prelude::{BinHostEmitEvent, RequestReload, RequestReloadIgnoreCache, ZoomLevel};
 use vmux_contract::{ResolvedColorScheme, ResolvedScheme};
+use vmux_ecs::layout::surface::{Loading, SurfaceBlocked, WarmPageSpare};
 use vmux_ecs::page::PageReady;
 use vmux_job::blocking::BlockingPool;
 use vmux_page::{
@@ -219,7 +220,7 @@ fn reload(
     {
         commands
             .entity(event.webview)
-            .try_insert(vmux_layout::Loading)
+            .try_insert(Loading)
             .try_remove::<PageReady>();
     }
 }
@@ -238,7 +239,7 @@ fn hard_reload(
     {
         commands
             .entity(event.webview)
-            .try_insert(vmux_layout::Loading)
+            .try_insert(Loading)
             .try_remove::<PageReady>();
     }
 }
@@ -275,9 +276,7 @@ fn stop_loading(
             .raw
             .evaluate_script("window.stop();")
             .inspect_err(|e| error!("vmux_page: script evaluation failed: {e}"));
-        commands
-            .entity(request.event().webview)
-            .remove::<vmux_layout::Loading>();
+        commands.entity(request.event().webview).remove::<Loading>();
     }
 }
 
@@ -296,7 +295,7 @@ fn drain_dirty_renders(
 fn render(
     mut dirty: PopulatedMessageReader<PageRenderDirty>,
     If(views): If<NonSend<WryWebViews>>,
-    ready_spares: Query<(), (With<vmux_layout::warm_page::WarmPageSpare>, With<PageReady>)>,
+    ready_spares: Query<(), (With<WarmPageSpare>, With<PageReady>)>,
 ) {
     for event in dirty.read() {
         let Some(surface) = views.active.get(&event.0) else {
@@ -340,7 +339,7 @@ fn forward_host_emit(
         &BinIpcEpoch,
     )>,
     permissions: Query<&UiEventPermissions>,
-    blocked: Query<(), With<vmux_layout::hosted_page::SurfaceBlocked>>,
+    blocked: Query<(), With<SurfaceBlocked>>,
 ) {
     let Ok(page) = hosted.get(host_emit.webview()) else {
         return;

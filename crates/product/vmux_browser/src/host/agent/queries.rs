@@ -6,7 +6,7 @@ use vmux_ecs::browser::{
     BrowserSelectRequest, BrowserSnapshotRequest, BrowserSnapshotResponse, BrowserWaitForRequest,
     BrowserWaitForResponse, ConsoleMessagesReply, NavigationSnapshotReply,
 };
-use vmux_layout::active_pane::ActivatePane;
+use vmux_ecs::layout::{stack::ActivatePane, target::LayoutTargets};
 use vmux_profile::{ProjectsRootFilter, ProjectsRootQuery};
 use vmux_tool::{AgentWorkingDirectory, ToolQueryMessage};
 use vmux_transport::ServiceRequest;
@@ -354,7 +354,7 @@ fn route_console_messages(
 fn answer_working_directory(
     mut requests: PopulatedMessageReader<ToolQueryMessage<AgentWorkingDirectory>>,
     browse: AgentBrowserResolve,
-    targets: vmux_layout::target::LayoutTargets,
+    targets: LayoutTargets,
     projects: Query<ProjectsRootQuery, ProjectsRootFilter>,
     mut service_requests: MessageWriter<ServiceRequest>,
 ) {

@@ -35,7 +35,7 @@ pub use workspace::{
 
 #[cfg(feature = "host")]
 pub use host::{
-    Browser, BrowserBundle, BrowserGoBackRequest, BrowserGoForwardRequest, BrowserNavigateRequest,
+    Browser, BrowserGoBackRequest, BrowserGoForwardRequest, BrowserNavigateRequest,
     CloseRequiresConfirmation, CloseStackReason, CloseStackRequest, ContributedCommandChosen,
     ErrorPage, Header, HostedPageBundle, LauncherDismissRequest, LayoutCef, LayoutCefBundle,
     LayoutCefPlugin, LayoutCefStateSet, LayoutContractPlugin, LayoutRestoreCommitted,

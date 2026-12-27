@@ -228,7 +228,7 @@ fn closing_last_stack_keeps_it_visible_until_startup_presents() {
     assert_ne!(replacement, original_stack);
     assert_eq!(
         app.world().get::<Transition>(replacement),
-        Some(&Transition::retiring(original_stack, original_stack, None))
+        Some(&Transition::from((original_stack, original_stack, None)))
     );
     assert!(app.world().get::<Retiring>(original_stack).is_some());
     let close_requests: Vec<_> = app
@@ -349,7 +349,7 @@ fn open_in_new_stack_with_explicit_url() {
             );
             assert_eq!(
                 app.world().get::<Transition>(*stack),
-                Some(&Transition::retain(previous)),
+                Some(&Transition::from(previous)),
             );
         }
         other => panic!("expected PageOpenRequest, got {other:?}"),
@@ -402,7 +402,7 @@ fn open_focuses_an_existing_page_in_the_active_tab() {
     );
     assert_eq!(
         app.world().get::<Transition>(existing),
-        Some(&Transition::retain(active))
+        Some(&Transition::from(active))
     );
 }
 
@@ -719,7 +719,7 @@ fn forced_new_stack_does_not_reuse_the_active_startup_stack() {
     );
     assert_eq!(
         app.world().get::<Transition>(opened),
-        Some(&Transition::retain(startup))
+        Some(&Transition::from(startup))
     );
 }
 

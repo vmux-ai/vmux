@@ -3,6 +3,7 @@ use crate::platform::{Host, LayoutPlatform};
 #[cfg(test)]
 use crate::settings::LayoutSettings;
 use bevy::prelude::*;
+pub use vmux_contract::layout::SideSheet;
 use vmux_contract::store::WorkspaceStoredPlugin;
 pub use vmux_ecs::layout::space::SideSheetSectionsExpanded;
 use vmux_flex::prelude::*;
@@ -20,9 +21,6 @@ impl Plugin for SideSheetLayoutPlugin {
 }
 
 pub(crate) struct SideSheetLayoutPlugin;
-
-#[derive(Component)]
-pub struct SideSheet;
 
 #[derive(Component, Reflect, Default, Clone, Copy, Debug, PartialEq, Eq)]
 #[component(storage = "SparseSet")]

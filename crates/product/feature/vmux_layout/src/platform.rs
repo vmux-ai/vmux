@@ -1,5 +1,5 @@
 #[cfg(feature = "host")]
-use bevy::prelude::{Color, Entity};
+use bevy::prelude::Entity;
 
 #[cfg(not(target_os = "macos"))]
 pub(crate) use fallback::Host;
@@ -13,7 +13,7 @@ mod macos;
 
 pub(crate) trait LayoutPlatform {
     #[cfg(feature = "host")]
-    fn default_window_background() -> Color;
+    fn default_window_background() -> [f32; 4];
 
     #[cfg(feature = "host")]
     fn supports_window_buttons() -> bool;

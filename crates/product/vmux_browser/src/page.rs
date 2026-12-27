@@ -5,6 +5,9 @@ use bevy::prelude::*;
 use resolve::PageResolvePlugin;
 use vmux_cef::prelude::{RequestReload, WebviewRendererTerminatedReceiver};
 use vmux_contract::store::PageRestore;
+use vmux_ecs::layout::stack::Stack;
+use vmux_ecs::layout::surface::StackSurface;
+use vmux_ecs::layout::tab::Retiring;
 use vmux_ecs::time::{Clock, Deadline, DeadlinePlugin};
 use vmux_ecs::{
     CefPageAttachRequest, DomainSet, PageMetadata, PageNavigation, PageOpenError, PageOpenHandled,
@@ -102,13 +105,7 @@ fn recover_renderers(
         Has<Deadline<RendererRecoveryDeadline>>,
     )>,
     parents: Query<&ChildOf>,
-    stacks: Query<
-        (),
-        (
-            With<vmux_layout::stack::Stack>,
-            Without<vmux_layout::presentation::Retiring>,
-        ),
-    >,
+    stacks: Query<(), (With<Stack>, Without<Retiring>)>,
     metadata: Query<&PageMetadata>,
     clock: Option<Res<Clock>>,
     mut commands: Commands,
@@ -243,7 +240,7 @@ fn respond_open_tasks(
         With<PageOpenHandled>,
     >,
     time: PageClock,
-    surfaces: vmux_layout::hosted_page::StackSurface,
+    surfaces: StackSurface,
     stacks: Query<(&PageNavigation, Option<&ChildOf>)>,
     mut pending_navigation: MessageWriter<PendingNavigationUpdate>,
     mut commands: Commands,

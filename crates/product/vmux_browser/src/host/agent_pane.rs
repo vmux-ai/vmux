@@ -2,7 +2,11 @@ use bevy::ecs::relationship::Relationship;
 use bevy::prelude::*;
 use vmux_api::protocol::NodeKind;
 use vmux_contract::agent::CommandOrigin;
-use vmux_layout::pane::Pane;
+use vmux_ecs::layout::pane::Pane;
+use vmux_ecs::layout::space::SpaceHierarchy;
+use vmux_ecs::layout::stack::{ActivatePane, ActiveStack, FocusedStack, ProfileId, Stack};
+use vmux_ecs::layout::surface::Browser;
+use vmux_ecs::layout::tab::{Retiring, TabHierarchy};
 
 #[derive(bevy::ecs::system::SystemParam)]
 pub struct AgentBrowserResolve<'w, 's> {
@@ -19,24 +23,16 @@ pub struct AgentBrowserResolve<'w, 's> {
     child_of: Query<'w, 's, &'static ChildOf>,
     panes: Query<'w, 's, (), With<Pane>>,
     pane_children: Query<'w, 's, &'static Children, With<Pane>>,
-    stack_q: Query<
-        'w,
-        's,
-        Entity,
-        (
-            With<vmux_layout::stack::Stack>,
-            Without<vmux_layout::presentation::Retiring>,
-        ),
-    >,
-    browser_stacks: Query<'w, 's, &'static ChildOf, With<vmux_layout::Browser>>,
-    active: vmux_layout::active_pane::FocusedStack<'w, 's>,
-    spaces: vmux_layout::space::SpaceHierarchy<'w, 's>,
-    tabs: vmux_layout::tab::TabHierarchy<'w, 's>,
+    stack_q: Query<'w, 's, Entity, (With<Stack>, Without<Retiring>)>,
+    browser_stacks: Query<'w, 's, &'static ChildOf, With<Browser>>,
+    active: FocusedStack<'w, 's>,
+    spaces: SpaceHierarchy<'w, 's>,
+    tabs: TabHierarchy<'w, 's>,
 }
 
 pub struct AgentBrowserPaneResolution {
     pub pane: Option<String>,
-    pub activation: Option<vmux_layout::active_pane::ActivatePane>,
+    pub activation: Option<ActivatePane>,
 }
 
 impl AgentBrowserResolve<'_, '_> {
@@ -63,14 +59,9 @@ impl AgentBrowserResolve<'_, '_> {
     pub(super) fn claim_browser_pane(
         &self,
         anchor: vmux_ecs::ProcessId,
-    ) -> Option<(
-        Entity,
-        Option<Entity>,
-        vmux_layout::active_pane::ActivatePane,
-    )> {
+    ) -> Option<(Entity, Option<Entity>, ActivatePane)> {
         let pane = self.browser_pane_for(self.agent_pane(anchor)?)?;
-        let profile =
-            vmux_layout::active_pane::ProfileId::agent(BrowserPaneLookup(self).profile_key(anchor));
+        let profile = ProfileId::agent(BrowserPaneLookup(self).profile_key(anchor));
         let stack = self
             .active
             .get(&profile)
@@ -83,9 +74,9 @@ impl AgentBrowserResolve<'_, '_> {
         Some((
             pane,
             stack,
-            vmux_layout::active_pane::ActivatePane {
+            ActivatePane {
                 profile,
-                active: vmux_layout::active_pane::ActiveStack {
+                active: ActiveStack {
                     tab: None,
                     pane: Some(pane),
                     stack,

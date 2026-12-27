@@ -8,7 +8,7 @@ use vmux_flex::prelude::*;
 use crate::event::PANE_GAP_PX;
 use crate::pane::{Pane, PaneSize, PaneSplit};
 
-use super::{CloseBatch, StackCloser};
+use super::StackCloser;
 
 #[derive(SystemParam)]
 pub(super) struct PaneSiblingCollapser<'w, 's> {
@@ -80,11 +80,12 @@ impl PaneSiblingCollapser<'_, '_> {
         &self,
         pane: Entity,
         pane_siblings: &[Entity],
-        batch: &mut CloseBatch,
+        closed: &HashSet<Entity>,
+        closed_panes: &mut HashSet<Entity>,
         closer: &StackCloser,
         commands: &mut Commands,
     ) {
-        batch.closed_panes.insert(pane);
+        closed_panes.insert(pane);
         commands.entity(pane).try_despawn();
         let newest = pane_siblings
             .iter()
@@ -94,7 +95,7 @@ impl PaneSiblingCollapser<'_, '_> {
         let leaf = closer.panes.first_leaf(newest);
         let target = closer
             .first_stack_to_activate(leaf)
-            .filter(|entity| !batch.closed.contains(entity))
+            .filter(|entity| !closed.contains(entity))
             .unwrap_or(leaf);
         commands.trigger(ActivateRequest { entity: target });
     }

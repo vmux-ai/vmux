@@ -1,7 +1,5 @@
-pub use browser::{BrowserTarget, BrowserTargetKind, BrowserTargets, SiblingDirection};
-pub use layout::{LayoutTargetError, LayoutTargets, ResolvedLayoutTarget};
+pub use vmux_ecs::layout::pane::SiblingDirection;
+pub use vmux_ecs::layout::target::{LayoutTargetError, LayoutTargets, ResolvedLayoutTarget};
 
-mod browser;
-mod layout;
 #[cfg(test)]
 mod tests;

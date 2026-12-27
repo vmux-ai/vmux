@@ -3,17 +3,16 @@ use std::collections::HashMap;
 use bevy::ecs::system::SystemParam;
 use bevy::prelude::*;
 use vmux_api::VmuxRoute;
+use vmux_contract::layout::{PresentationTransition, SplitEntrance};
 use vmux_contract::store::PageRestore;
 use vmux_ecs::LastActivatedAt;
+use vmux_ecs::layout::pane::{Pane, PaneBundle, PaneSplit, PaneSplitDirection};
+use vmux_ecs::layout::stack::{FocusedStack, LayoutFocus, Stack};
+use vmux_ecs::layout::tab::Retiring;
 use vmux_ecs::page::{HostHistory, PageManifest, PageManifestMetadata};
 use vmux_ecs::{
     PageNavigation, PageOpenHandled, PageOpenId, PageOpenRequest, PageOpenSet, PageOpenTarget,
     PageOpenTask,
-};
-use vmux_layout::{
-    pane::{Pane, PaneBundle, PaneSplit, PaneSplitDirection, SplitEntrance},
-    presentation::Retiring,
-    stack::{LayoutFocus, Stack},
 };
 
 use crate::host::{PageOpenAwaitSnapshot, PageOpenResponse};
@@ -76,7 +75,7 @@ fn handle_open_requests(
                             .0,
                     );
                     if let Some(previous) = resolved.previous {
-                        stack.insert(vmux_layout::presentation::Transition::retain(previous));
+                        stack.insert(PresentationTransition::from(previous));
                     }
                     stack.id()
                 }
@@ -175,12 +174,12 @@ impl ResolvedOpenTarget {
 
 #[derive(SystemParam)]
 pub(super) struct PageOpenTargetResolver<'w, 's> {
-    focus: vmux_layout::stack::FocusedStack<'w, 's>,
+    focus: FocusedStack<'w, 's>,
     layout: LayoutFocus<'w, 's>,
     parents: Query<'w, 's, &'static ChildOf>,
     panes: Query<'w, 's, Entity, (With<Pane>, Without<PaneSplit>)>,
     stacks: Query<'w, 's, Entity, (With<Stack>, Without<Retiring>)>,
-    transitions: Query<'w, 's, &'static vmux_layout::presentation::Transition>,
+    transitions: Query<'w, 's, &'static PresentationTransition>,
 }
 
 impl PageOpenTargetResolver<'_, '_> {

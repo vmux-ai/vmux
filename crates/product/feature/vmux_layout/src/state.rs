@@ -168,6 +168,12 @@ impl vmux_api::UiStateProjection<LayoutUiStatePatch> for LayoutUiState {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use vmux_api::BinEvent;
+
+    #[test]
+    fn layout_ui_state_id_matches_shared_contract() {
+        assert_eq!(LayoutUiState::ID, vmux_contract::layout::LAYOUT_UI_STATE_ID);
+    }
 
     #[test]
     fn patches_build_a_retained_tree() {

@@ -11,10 +11,11 @@ use vmux_api::BinEvent;
 use vmux_api::command_bar::CommandBarUiState;
 use vmux_cef::core::prelude::MessageLoopWake;
 use vmux_cef::prelude::*;
+use vmux_contract::layout::{Header, LAYOUT_UI_STATE_ID, SideSheet};
 use vmux_contract::overlay::{OverlayShownInline, OverlayState, WindowOverlay};
+use vmux_ecs::layout::surface::{Browser, LayoutCef};
+use vmux_ecs::layout::window::FocusedWindow;
 use vmux_ecs::time::{Clock, Deadline, DeadlinePlugin};
-use vmux_layout::Browser;
-use vmux_layout::{Header, LayoutCef, side_sheet::SideSheet, state::LayoutUiState};
 
 use crate::host::{CefPointerRegions, LayoutFrameRateState, LayoutPointerCapture};
 use crate::input::{CefHoverPosition, PointerDispatch, PointerEffect, WindowPointerRegions};
@@ -100,7 +101,7 @@ fn refresh_layout_hover(
 fn refresh_active_windowed_hover(
     mut effects: MessageWriter<PointerDispatch>,
     pointers: Query<(&PointerState, &PointerCapture)>,
-    focused_window: vmux_layout::window::FocusedWindow,
+    focused_window: FocusedWindow,
     overlay_surfaces: Query<
         (
             &Node,
@@ -201,7 +202,7 @@ fn request_layout_frame_burst(
     proxy: Option<Res<EventLoopProxyWrapper>>,
     wake_policy: Option<Res<MessageLoopWake>>,
 ) {
-    if trigger.id() != LayoutUiState::id() && trigger.id() != CommandBarUiState::id() {
+    if trigger.id() != LAYOUT_UI_STATE_ID && trigger.id() != CommandBarUiState::id() {
         return;
     }
     let Ok((mut cap, state)) = layouts.get_mut(trigger.webview()) else {
@@ -270,7 +271,7 @@ fn record_keyboard_activity(
         (&HostWindow, &mut LayoutFrameRateState),
         (With<LayoutCef>, With<KeyboardOwner>),
     >,
-    focused_window: vmux_layout::window::FocusedWindow,
+    focused_window: FocusedWindow,
     clock: Option<Res<Clock>>,
 ) {
     let keys = key_events
@@ -307,7 +308,7 @@ fn sync_layout_cef(
         ),
         With<LayoutCef>,
     >,
-    focused_window: vmux_layout::window::FocusedWindow,
+    focused_window: FocusedWindow,
     clock: Option<Res<Clock>>,
     mut commands: Commands,
 ) {
@@ -395,6 +396,9 @@ mod tests {
     #[vmux_api::host_event]
     struct OtherEvent;
 
+    #[vmux_api::host_event(Default, version = 11)]
+    struct LayoutUiState;
+
     #[test]
     fn layout_frame_rate_bursts_after_input() {
         let now = Instant::now();
@@ -453,10 +457,8 @@ mod tests {
                 WebviewMaxFrameRate(LayoutFrameRateState::LAYOUT_IDLE),
             ))
             .id();
-        app.world_mut().trigger(BinHostEmitEvent::from_event(
-            layout,
-            &LayoutUiState::default(),
-        ));
+        app.world_mut()
+            .trigger(BinHostEmitEvent::from_event(layout, &LayoutUiState));
         app.update();
         assert!(
             app.world()

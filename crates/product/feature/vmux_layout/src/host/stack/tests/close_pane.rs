@@ -111,7 +111,7 @@ fn closing_last_stack_keeps_tab_workspace_without_hiding_the_current_page() {
     };
     assert_eq!(
         app.world().get::<Transition>(new_stack),
-        Some(&Transition::retiring(original_stack, original_stack, None))
+        Some(&Transition::from((original_stack, original_stack, None)))
     );
     app.world_mut().spawn((
         crate::cef::Browser,

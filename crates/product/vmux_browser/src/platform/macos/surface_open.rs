@@ -11,9 +11,13 @@ use vmux_cef::core::prelude::{
 use vmux_cef::prelude::HostWindow;
 use vmux_contract::ResolvedColorScheme;
 use vmux_ecs::PageMetadata;
+use vmux_ecs::layout::surface::{
+    SurfaceBlocked, SurfaceHandoff, SurfaceHandoffFailed, SurfacePaintReady,
+    SurfacePresentationReady, SurfaceTransitionReady, WarmPageSpare,
+};
+use vmux_ecs::layout::tab::Layer as PresentationLayer;
 use vmux_ecs::page::PageReady;
 use vmux_ecs::time::Clock;
-use vmux_layout::presentation::Layer as PresentationLayer;
 use vmux_page::{
     LayoutOverlayRenderers, PageCatalog, PageInteractiveState, PageNavigationCommitted,
     PagePlacement, PageRegistration, PageRegistrationOps, PageRouteState, PageSurfaceAppearance,
@@ -37,9 +41,9 @@ type ReplacedSurfaceComponents = (
     BinIpcSurfaceGeneration,
     BinIpcNavigationRevision,
     PageReady,
-    vmux_layout::hosted_page::SurfacePaintReady,
-    vmux_layout::hosted_page::SurfacePresentationReady,
-    vmux_layout::hosted_page::SurfaceTransitionReady,
+    SurfacePaintReady,
+    SurfacePresentationReady,
+    SurfaceTransitionReady,
 );
 
 #[derive(Message, Clone)]
@@ -133,7 +137,7 @@ struct SurfaceOpenContext<'w, 's> {
                 >,
             ),
             NonSendMut<'w, Browsers>,
-            Query<'w, 's, &'static mut vmux_layout::hosted_page::SurfaceHandoff>,
+            Query<'w, 's, &'static mut SurfaceHandoff>,
         ),
     >,
     proxy: Option<Res<'w, EventLoopProxyWrapper>>,
@@ -248,7 +252,7 @@ fn resolve_wanted(
                 window_entity,
                 current: candidate.get::<HostedSurface>().cloned(),
                 reactivating: candidate
-                    .get::<vmux_layout::hosted_page::SurfaceHandoff>()
+                    .get::<SurfaceHandoff>()
                     .is_some_and(|h| !h.navigation_started),
                 baseline_navigation_revision: candidate
                     .get::<HostedPageLifecycle>()
@@ -264,14 +268,11 @@ fn resolve_wanted(
                     .get::<PageMetadata>()
                     .map(|metadata| metadata.url.clone())
                     .unwrap_or_else(|| page.url.to_string()),
-                blocked: candidate.contains::<vmux_layout::hosted_page::SurfaceBlocked>()
+                blocked: candidate.contains::<SurfaceBlocked>()
                     || candidate.contains::<vmux_ecs::PageTransition>(),
                 has_surface: false,
             };
-            (
-                surface,
-                candidate.contains::<vmux_layout::warm_page::WarmPageSpare>(),
-            )
+            (surface, candidate.contains::<WarmPageSpare>())
         };
         surface.has_surface = open.state.p1().0.active.contains_key(&entity);
         let page_active = matches!(
@@ -463,9 +464,7 @@ fn build_wanted(
                     "browser_platform: build_as_child failed for {}: {error}",
                     page.url
                 );
-                open.commands
-                    .entity(entity)
-                    .insert(vmux_layout::hosted_page::SurfaceHandoffFailed);
+                open.commands.entity(entity).insert(SurfaceHandoffFailed);
             }
         }
     }

@@ -194,7 +194,7 @@ impl StackSuccessor<'_, '_> {
         request: CloseStackRequest,
         was_active: bool,
         requested: &HashSet<Entity>,
-        batch: &CloseBatch,
+        closed: &HashSet<Entity>,
     ) -> bool {
         if request.reason == CloseStackReason::ResetPane || !was_active {
             return false;
@@ -209,7 +209,7 @@ impl StackSuccessor<'_, '_> {
         });
         if visible == request.stack
             || requested.contains(&visible)
-            || batch.closed.contains(&visible)
+            || closed.contains(&visible)
             || !cancelable
         {
             return false;
@@ -251,16 +251,9 @@ impl StackSuccessor<'_, '_> {
         self.commands.entity(stack).insert(Retiring);
         self.commands.entity(successor).insert((
             LastActivatedAt::now(),
-            Transition::retiring(visible, stack, pending),
+            Transition::from((visible, stack, pending)),
         ));
     }
-}
-
-#[derive(Default)]
-struct CloseBatch {
-    closed: HashSet<Entity>,
-    closed_panes: HashSet<Entity>,
-    collapsed_splits: HashSet<Entity>,
 }
 
 #[derive(SystemParam)]
@@ -275,10 +268,12 @@ impl StackCloseRunner<'_, '_> {
     fn close_last(
         &mut self,
         target: LastStackTarget,
-        batch: &mut CloseBatch,
+        closed: &HashSet<Entity>,
+        closed_panes: &mut HashSet<Entity>,
+        collapsed_splits: &mut HashSet<Entity>,
         closer: &mut StackCloser,
     ) {
-        if target.close_tab && closer.closes_tab(target.tab, target.stack, &batch.closed) {
+        if target.close_tab && closer.closes_tab(target.tab, target.stack, closed) {
             return;
         }
         let split_parent = closer
@@ -289,8 +284,7 @@ impl StackCloseRunner<'_, '_> {
             .filter(|parent| closer.splits.contains(*parent));
         let leaf = match split_parent {
             Some(parent)
-                if batch.collapsed_splits.contains(&parent)
-                    || batch.closed_panes.contains(&target.pane) =>
+                if collapsed_splits.contains(&parent) || closed_panes.contains(&target.pane) =>
             {
                 Some(parent)
             }
@@ -313,7 +307,7 @@ impl StackCloseRunner<'_, '_> {
             .iter()
             .filter(|&entity| {
                 entity != target.pane
-                    && !batch.closed_panes.contains(&entity)
+                    && !closed_panes.contains(&entity)
                     && (closer.panes.is_leaf(entity) || closer.splits.contains(entity))
             })
             .collect();
@@ -321,7 +315,8 @@ impl StackCloseRunner<'_, '_> {
             self.collapser.close_among_siblings(
                 target.pane,
                 &pane_siblings,
-                batch,
+                closed,
+                closed_panes,
                 closer,
                 &mut self.commands,
             );
@@ -330,15 +325,15 @@ impl StackCloseRunner<'_, '_> {
         let Some(sibling) = pane_siblings.into_iter().next() else {
             return;
         };
-        batch.closed_panes.insert(target.pane);
-        batch.closed_panes.insert(sibling);
-        batch.collapsed_splits.insert(parent);
+        closed_panes.insert(target.pane);
+        closed_panes.insert(sibling);
+        collapsed_splits.insert(parent);
         self.collapser.collapse(
             target.pane,
             parent,
             sibling,
             closer,
-            &batch.closed,
+            closed,
             &mut self.commands,
         );
     }
@@ -391,7 +386,9 @@ fn drain_pending(
             .ok()
             .is_some_and(|parent| closer.active_stack(parent.parent()) == Some(request.stack))
     });
-    let mut batch = CloseBatch::default();
+    let mut closed = HashSet::new();
+    let mut closed_panes = HashSet::new();
+    let mut collapsed_splits = HashSet::new();
     for request in requests {
         if !closer.retiring.contains(request.stack) {
             if let Some((incoming, transition)) = closer.retaining(request.stack) {
@@ -400,7 +397,7 @@ fn drain_pending(
                     runner
                         .commands
                         .entity(incoming)
-                        .insert(transition.with_retired(request.stack));
+                        .insert(Transition::from((transition, request.stack)));
                 }
             } else if let Some(tab) = closer.tab(request.stack)
                 && let Ok(pane) = closer.child_of.get(request.stack).map(Relationship::get)
@@ -409,14 +406,14 @@ fn drain_pending(
                 let was_active = closer.active_stack(pane) == Some(request.stack);
                 if !runner
                     .successor
-                    .try_cancel(request, was_active, &requested, &batch)
+                    .try_cancel(request, was_active, &requested, &closed)
                 {
                     let stacks_in_pane: Vec<Entity> = children
                         .iter()
                         .filter(|&entity| {
                             closer.stacks.contains(entity)
                                 && !closer.retiring.contains(entity)
-                                && !batch.closed.contains(&entity)
+                                && !closed.contains(&entity)
                         })
                         .collect();
                     if request.reason == CloseStackReason::ResetPane {
@@ -426,7 +423,13 @@ fn drain_pending(
                             tab,
                             close_tab: false,
                         };
-                        runner.close_last(target, &mut batch, &mut closer);
+                        runner.close_last(
+                            target,
+                            &closed,
+                            &mut closed_panes,
+                            &mut collapsed_splits,
+                            &mut closer,
+                        );
                     } else if stacks_in_pane.len() <= 1 {
                         if request.reason != CloseStackReason::Tidying {
                             let target = LastStackTarget {
@@ -435,7 +438,13 @@ fn drain_pending(
                                 tab,
                                 close_tab: true,
                             };
-                            runner.close_last(target, &mut batch, &mut closer);
+                            runner.close_last(
+                                target,
+                                &closed,
+                                &mut closed_panes,
+                                &mut collapsed_splits,
+                                &mut closer,
+                            );
                         }
                     } else if !was_active {
                         runner.commands.entity(request.stack).try_despawn();
@@ -445,6 +454,6 @@ fn drain_pending(
                 }
             }
         }
-        batch.closed.insert(request.stack);
+        closed.insert(request.stack);
     }
 }

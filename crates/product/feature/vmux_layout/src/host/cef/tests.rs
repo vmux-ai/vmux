@@ -1,5 +1,4 @@
 use super::*;
-use bevy::ecs::system::Commands;
 use vmux_api::{BinEvent, BuiltinIcon, PageIcon, UiEventPermissions};
 use vmux_cef::core::prelude::WebviewCefStateEvent;
 use vmux_cef::prelude::Browsers;
@@ -149,10 +148,6 @@ fn external_url_url_change_clears_favicon() {
 #[derive(Resource, Default)]
 struct DeliveredLayoutStates(usize);
 
-fn build_test_page(mut commands: Commands) {
-    commands.spawn(BrowserBundle::new("https://example.com"));
-}
-
 fn record(trigger: On<vmux_ecs::UiEmitEvent>, mut delivered: ResMut<DeliveredLayoutStates>) {
     if trigger.event().id != crate::state::LayoutUiState::id() {
         return;
@@ -199,47 +194,6 @@ fn layout_surface_delivers_state_through_its_authoritative_channel() {
     app.update();
 
     assert_eq!(app.world().resource::<DeliveredLayoutStates>().0, 1);
-}
-
-#[test]
-fn page_cef_uses_opaque_dark_initial_background() {
-    let mut app = App::new();
-    app.add_plugins(MinimalPlugins)
-        .add_systems(Startup, build_test_page);
-    app.update();
-
-    let page = app
-        .world_mut()
-        .query_filtered::<Entity, (With<Browser>, Without<LayoutCef>)>()
-        .single(app.world())
-        .expect("page CEF");
-
-    assert!(
-        app.world()
-            .get::<WebviewOpaqueWindowedBackground>(page)
-            .is_some()
-    );
-}
-
-#[test]
-fn page_cef_allows_native_first_responder() {
-    let mut app = App::new();
-    app.add_plugins(MinimalPlugins)
-        .add_systems(Startup, build_test_page);
-    app.update();
-
-    let page = app
-        .world_mut()
-        .query_filtered::<Entity, (With<Browser>, Without<LayoutCef>)>()
-        .single(app.world())
-        .expect("page CEF");
-
-    assert!(
-        app.world()
-            .get::<WebviewWindowedNativeFocus>(page)
-            .is_some(),
-        "windowed web pages must allow native first-responder so they are typeable without a click"
-    );
 }
 
 #[test]

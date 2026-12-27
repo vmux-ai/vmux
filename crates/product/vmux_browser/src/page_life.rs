@@ -1,14 +1,11 @@
 use bevy::{ecs::relationship::Relationship, prelude::*};
 use vmux_cef::core::prelude::WebviewLoadingStateEvent;
 use vmux_cef::prelude::*;
+use vmux_ecs::layout::pane::{Pane, PaneSplit};
+use vmux_ecs::layout::stack::Stack;
+use vmux_ecs::layout::surface::{Loading, NavigationState, SurfaceHandoff};
 use vmux_ecs::page::PageManifest;
 use vmux_ecs::{PageMetadata, PageOpenRequest, PageOpenTarget};
-use vmux_layout::Loading;
-use vmux_layout::{
-    NavigationState,
-    pane::{Pane, PaneSplit},
-    stack::Stack,
-};
 
 use crate::WebviewLoadCompleted;
 pub(crate) struct PageLifePlugin;
@@ -34,7 +31,7 @@ impl Plugin for PageLifePlugin {
 
 fn finish_windowed_handoffs(
     mut completed: PopulatedMessageReader<WebviewLoadCompleted>,
-    handoffs: Query<(), With<vmux_layout::hosted_page::SurfaceHandoff>>,
+    handoffs: Query<(), With<SurfaceHandoff>>,
     hosted: Query<(), With<vmux_ecs::page::HostsPage>>,
     mut commands: Commands,
 ) {
@@ -61,7 +58,7 @@ fn drain_loading_state(
     mut events: PopulatedMessageReader<WebviewLoadingStateEvent>,
     browsers: Option<NonSend<Browsers>>,
     time: Res<Time>,
-    mut handoffs: Query<&mut vmux_layout::hosted_page::SurfaceHandoff>,
+    mut handoffs: Query<&mut SurfaceHandoff>,
     mut commands: Commands,
     mut completed: MessageWriter<WebviewLoadCompleted>,
 ) {

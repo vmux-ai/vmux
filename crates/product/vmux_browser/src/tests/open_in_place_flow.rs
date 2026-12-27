@@ -3,13 +3,14 @@ use bevy::ecs::message::Messages;
 use bevy::prelude::*;
 use vmux_cef::prelude::RequestNavigate;
 use vmux_contract::terminal::Terminal;
+use vmux_ecs::layout::pane::Pane;
+use vmux_ecs::layout::space::{CurrentSpace, Space, SpaceId, SpaceProfile};
+use vmux_ecs::layout::stack::{ActiveStack, Stack};
+use vmux_ecs::layout::surface::{Browser, Current};
+use vmux_ecs::layout::tab::Tab;
 use vmux_ecs::page::{PaneFontZoomChange, PaneFontZoomRequest, PaneRestartRequest};
 use vmux_ecs::{LastActivatedAt, PageMetadata, PageOpenRequest, PageOpenTarget};
 use vmux_feature::command::CommandRuntimePlugin;
-use vmux_layout::Browser;
-use vmux_layout::pane::Pane;
-use vmux_layout::stack::Stack;
-use vmux_layout::tab::Tab;
 
 #[derive(Resource, Default)]
 struct CapturedNavigateUrls(Vec<String>);
@@ -73,10 +74,10 @@ fn build_focused_stack(app: &mut App) -> Entity {
     let space = app
         .world_mut()
         .spawn((
-            vmux_layout::space::Space,
-            vmux_layout::space::CurrentSpace,
-            vmux_layout::space::SpaceId("test".to_string()),
-            vmux_layout::profile::Profile::default(),
+            Space,
+            CurrentSpace,
+            SpaceId("test".to_string()),
+            SpaceProfile::default(),
             vmux_ecs::Active,
         ))
         .id();
@@ -95,7 +96,7 @@ fn build_focused_stack(app: &mut App) -> Entity {
         .id();
     app.world_mut().spawn(Browser).insert(ChildOf(stack));
     app.world_mut().spawn(
-        vmux_layout::active_pane::ActiveStack {
+        ActiveStack {
             tab: Some(tab),
             pane: Some(pane),
             stack: Some(stack),
@@ -109,10 +110,10 @@ fn build_focused_terminal_stack(app: &mut App) -> Entity {
     let space = app
         .world_mut()
         .spawn((
-            vmux_layout::space::Space,
-            vmux_layout::space::CurrentSpace,
-            vmux_layout::space::SpaceId("test".to_string()),
-            vmux_layout::profile::Profile::default(),
+            Space,
+            CurrentSpace,
+            SpaceId("test".to_string()),
+            SpaceProfile::default(),
             vmux_ecs::Active,
         ))
         .id();
@@ -136,12 +137,9 @@ fn build_focused_terminal_stack(app: &mut App) -> Entity {
         .id();
     app.world_mut()
         .entity_mut(stack)
-        .insert(vmux_layout::page_slot::Current::new(
-            Some(view),
-            PageMetadata::default(),
-        ));
+        .insert(Current::new(Some(view), PageMetadata::default()));
     app.world_mut().spawn(
-        vmux_layout::active_pane::ActiveStack {
+        ActiveStack {
             tab: Some(tab),
             pane: Some(pane),
             stack: Some(stack),
@@ -155,10 +153,10 @@ fn build_focused_native_stack(app: &mut App, native_url: &str) -> Entity {
     let space = app
         .world_mut()
         .spawn((
-            vmux_layout::space::Space,
-            vmux_layout::space::CurrentSpace,
-            vmux_layout::space::SpaceId("test".to_string()),
-            vmux_layout::profile::Profile::default(),
+            Space,
+            CurrentSpace,
+            SpaceId("test".to_string()),
+            SpaceProfile::default(),
             vmux_ecs::Active,
         ))
         .id();
@@ -188,9 +186,9 @@ fn build_focused_native_stack(app: &mut App, native_url: &str) -> Entity {
         .id();
     app.world_mut()
         .entity_mut(stack)
-        .insert(vmux_layout::page_slot::Current::new(Some(view), metadata));
+        .insert(Current::new(Some(view), metadata));
     app.world_mut().spawn(
-        vmux_layout::active_pane::ActiveStack {
+        ActiveStack {
             tab: Some(tab),
             pane: Some(pane),
             stack: Some(stack),

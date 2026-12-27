@@ -12,12 +12,14 @@ use bevy::{
 };
 use vmux_cef::core::prelude::NativeMouseButtons;
 use vmux_cef::prelude::*;
+use vmux_contract::layout::{LayoutOverlayActive, LayoutOverlayDismissRequest, LayoutOverlayKind};
 use vmux_contract::overlay::{OverlayShownInline, OverlayState, WindowOverlay};
 use vmux_ecs::input::{PointerButtons, PointerCapture, PointerState, PointerUpdated};
+use vmux_ecs::layout::stack::FocusedStack;
+use vmux_ecs::layout::surface::{Browser, LayoutCef};
+use vmux_ecs::layout::window::WindowHierarchy;
 use vmux_ecs::{KeyboardOwner, PointerSet};
 use vmux_flex::prelude::{ComputedNode, Node, Visibility};
-use vmux_layout::overlay::{LayoutOverlayActive, LayoutOverlayDismissRevision};
-use vmux_layout::{Browser, LayoutCef};
 
 pub(crate) struct InputPlugin;
 
@@ -92,20 +94,17 @@ fn initialize(
 struct ButtonDispatch {
     layout: Entity,
     effects: Vec<PointerEffect>,
-    dismiss_revision: Option<u64>,
+    dismiss: bool,
 }
 
 impl Command for ButtonDispatch {
     type Out = ();
 
     fn apply(self, world: &mut World) {
-        if let Some(revision) = self.dismiss_revision {
-            world.trigger(
-                vmux_ecs::UiStateWrite::<vmux_layout::state::LayoutUiState>::from_event(
-                    self.layout,
-                    &vmux_layout::event::LayoutOverlayDismissEffect { revision },
-                ),
-            );
+        if self.dismiss {
+            world.trigger(LayoutOverlayDismissRequest {
+                layout: self.layout,
+            });
         }
         for effect in self.effects {
             world.write_message(PointerDispatch(effect));
@@ -119,21 +118,13 @@ type ButtonDispatchInput<'a> = (
     Vec2,
     (bool, bool, bool, bool),
     &'a mut PointerCapture,
-    &'a mut LayoutOverlayDismissRevision,
 );
 
 impl From<ButtonDispatchInput<'_>> for ButtonDispatch {
     fn from(input: ButtonDispatchInput<'_>) -> Self {
-        let (
-            event,
-            layout,
-            position,
-            (in_region, inside, suppressed, dismisses),
-            capture,
-            revision,
-        ) = input;
+        let (event, layout, position, (in_region, inside, suppressed, dismisses), capture) = input;
         let mut effects = Vec::new();
-        let mut dismiss_revision = None;
+        let mut dismiss = false;
         for (button, native, before, after) in [
             (
                 MouseButton::Left,
@@ -158,8 +149,7 @@ impl From<ButtonDispatchInput<'_>> for ButtonDispatch {
                 continue;
             }
             if after && !suppressed && dismisses && !in_region {
-                revision.0 = revision.0.wrapping_add(1).max(1);
-                dismiss_revision = Some(revision.0);
+                dismiss = true;
             }
             if after && inside {
                 capture.claim.claim(layout, button);
@@ -188,7 +178,7 @@ impl From<ButtonDispatchInput<'_>> for ButtonDispatch {
         Self {
             layout,
             effects,
-            dismiss_revision,
+            dismiss,
         }
     }
 }
@@ -201,7 +191,6 @@ fn forward(
         (
             Entity,
             &HostWindow,
-            &mut LayoutOverlayDismissRevision,
             &mut CefHoverPosition,
             Option<&LayoutOverlayActive>,
         ),
@@ -229,9 +218,9 @@ fn forward(
             continue;
         }
         let position = position / scale;
-        let Some((layout, _, mut revision, mut hover, active_overlays)) = layouts
+        let Some((layout, _, mut hover, active_overlays)) = layouts
             .iter_mut()
-            .find(|(_, host, _, _, _)| host.0 == event.window)
+            .find(|(_, host, _, _)| host.0 == event.window)
         else {
             continue;
         };
@@ -257,7 +246,7 @@ fn forward(
             !active
                 .0
                 .values()
-                .any(|kind| *kind == vmux_layout::event::LayoutOverlayKind::Popover)
+                .any(|kind| *kind == LayoutOverlayKind::Popover)
         });
         commands.queue(ButtonDispatch::from((
             event,
@@ -265,7 +254,6 @@ fn forward(
             position,
             (in_region, inside, suppressed, dismisses),
             &mut *capture,
-            &mut *revision,
         )));
         if suppressed || event.cancelled {
             capture.claim.clear();
@@ -310,7 +298,7 @@ fn project(
         (Entity, &ComputedNode, Option<&Visibility>),
         (With<Browser>, With<WebviewWindowed>, Without<LayoutCef>),
     >,
-    hierarchy: vmux_layout::window::WindowHierarchy,
+    hierarchy: WindowHierarchy,
     regions: CefPointerRegions,
     suppress: Query<&CefSuppressPointerInput>,
 ) {
@@ -382,7 +370,7 @@ impl RecentBrowserInteraction {
 fn track_pointer_interaction(
     mut mouse_buttons: MessageReader<MouseButtonInput>,
     mut mouse_wheels: MessageReader<MouseWheel>,
-    focus: vmux_layout::stack::FocusedStack,
+    focus: FocusedStack,
     browsers: Query<&ChildOf, With<Browser>>,
     clock: Option<Res<vmux_ecs::time::Clock>>,
     mut commands: Commands,
@@ -407,7 +395,7 @@ fn track_pointer_interaction(
 
 fn track_keyboard_interaction(
     mut keyboard: PopulatedMessageReader<KeyboardInput>,
-    focus: vmux_layout::stack::FocusedStack,
+    focus: FocusedStack,
     browsers: Query<&ChildOf, With<Browser>>,
     clock: Option<Res<vmux_ecs::time::Clock>>,
     mut commands: Commands,
@@ -433,19 +421,12 @@ fn track_keyboard_interaction(
 mod tests {
     use super::*;
     use vmux_ecs::input::{PointerInput, PointerTransition};
-    use vmux_layout::event::LayoutOverlayKind;
-    use vmux_layout::state::LayoutUiState;
 
     #[derive(Resource, Default)]
     struct Dismissals(usize);
 
-    fn record(
-        event: On<vmux_ecs::UiStateWrite<LayoutUiState>>,
-        mut dismissals: ResMut<Dismissals>,
-    ) {
-        if event.update.overlay_dismiss.is_some() {
-            dismissals.0 += 1;
-        }
+    fn record(_event: On<LayoutOverlayDismissRequest>, mut dismissals: ResMut<Dismissals>) {
+        dismissals.0 += 1;
     }
 
     #[test]
@@ -464,8 +445,9 @@ mod tests {
             ))
             .id();
         app.world_mut().spawn((
-            vmux_layout::LayoutCefBundle::new(window),
-            LayoutOverlayActive::new("test", LayoutOverlayKind::Panel),
+            LayoutCef,
+            HostWindow(window),
+            LayoutOverlayActive::from(("test", LayoutOverlayKind::Panel)),
         ));
         app.update();
         for (suppressed, expected_clicks) in [(false, 2), (true, 0)] {
@@ -524,10 +506,7 @@ mod tests {
                 PointerCapture::default(),
             ))
             .id();
-        let layout = app
-            .world_mut()
-            .spawn(vmux_layout::LayoutCefBundle::new(window))
-            .id();
+        let layout = app.world_mut().spawn((LayoutCef, HostWindow(window))).id();
         app.update();
         app.world_mut()
             .get_mut::<PointerCapture>(window)
@@ -574,7 +553,10 @@ mod tests {
             .clear();
         app.world_mut()
             .entity_mut(layout)
-            .insert(LayoutOverlayActive::new("test", LayoutOverlayKind::Panel));
+            .insert(LayoutOverlayActive::from((
+                "test",
+                LayoutOverlayKind::Panel,
+            )));
         let transition = PointerTransition::from((
             *app.world().get::<PointerState>(window).unwrap(),
             PointerInput::sample(
@@ -633,17 +615,14 @@ mod tests {
                 vmux_ecs::Active,
             ))
             .id();
-        let layout = app
-            .world_mut()
-            .spawn(vmux_layout::LayoutCefBundle::new(window))
-            .id();
+        let layout = app.world_mut().spawn((LayoutCef, HostWindow(window))).id();
         for (kind, expected) in [
             (LayoutOverlayKind::Popover, 0),
             (LayoutOverlayKind::Panel, 1),
         ] {
             app.world_mut()
                 .entity_mut(layout)
-                .insert(LayoutOverlayActive::new("test", kind));
+                .insert(LayoutOverlayActive::from(("test", kind)));
             for buttons in [
                 PointerButtons::default(),
                 PointerButtons {

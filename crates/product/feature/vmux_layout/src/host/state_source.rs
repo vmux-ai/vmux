@@ -10,6 +10,7 @@ use vmux_ecs::{CascadeRemovePlugin, PageIdentity, PageMetadata};
 use crate::cef::LayoutCef;
 use crate::event::{LayoutGeometry, PaneTreeState, StackNavigationState, TabListState};
 use crate::presentation::PresentationFlushSet;
+use crate::projection::LayoutUiProjectionSet;
 use crate::window::{FocusedWindow, WindowHierarchy};
 
 use bookmarks::BookmarksPlugin;
@@ -45,7 +46,8 @@ impl Plugin for LayoutStateSourcePlugin {
                 PostUpdate,
                 LayoutStateSourceSet::MarkDirty
                     .after(PresentationFlushSet)
-                    .before(vmux_ecs::LayoutProjectionSet::Source),
+                    .before(vmux_ecs::LayoutProjectionSet::Source)
+                    .before(LayoutUiProjectionSet::Source),
             )
             .add_plugins((
                 CascadeRemovePlugin::<

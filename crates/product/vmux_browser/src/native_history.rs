@@ -4,6 +4,8 @@ use vmux_cef::prelude::BinIpcBlocked;
 use bevy::ecs::system::SystemParam;
 use bevy::prelude::*;
 use vmux_ecs::input::{NativeWheelInput, WheelPhase};
+use vmux_ecs::layout::surface::{Browser, StackSurface, SurfaceBlocked};
+use vmux_ecs::layout::window::WindowHierarchy;
 use vmux_ecs::time::Clock;
 use vmux_ecs::{CascadeRemovePlugin, DomainSet, PipelinePlugin};
 
@@ -148,22 +150,13 @@ impl Gesture {
 
 #[derive(SystemParam)]
 pub(crate) struct HistoryClaims<'w, 's> {
-    regions:
-        Query<'w, 's, (&'static mut HistoryRegion, &'static PaneFrame), With<vmux_layout::Browser>>,
+    regions: Query<'w, 's, (&'static mut HistoryRegion, &'static PaneFrame), With<Browser>>,
     gestures: Query<'w, 's, (&'static Window, &'static mut HistoryGesture)>,
-    hierarchy: vmux_layout::window::WindowHierarchy<'w, 's>,
+    hierarchy: WindowHierarchy<'w, 's>,
     parents: Query<'w, 's, &'static ChildOf>,
-    surfaces: vmux_layout::hosted_page::StackSurface<'w, 's>,
+    surfaces: StackSurface<'w, 's>,
     clock: Res<'w, Clock>,
-    blocked: Query<
-        'w,
-        's,
-        (),
-        Or<(
-            With<BinIpcBlocked>,
-            With<vmux_layout::hosted_page::SurfaceBlocked>,
-        )>,
-    >,
+    blocked: Query<'w, 's, (), Or<(With<BinIpcBlocked>, With<SurfaceBlocked>)>>,
 }
 
 impl HistoryClaims<'_, '_> {
@@ -234,7 +227,7 @@ fn initialize(
 }
 
 fn validate(
-    regions: Query<&HistoryRegion, With<vmux_layout::Browser>>,
+    regions: Query<&HistoryRegion, With<Browser>>,
     mut gestures: Populated<(Entity, &mut HistoryGesture)>,
 ) {
     for (window, mut state) in &mut gestures {
@@ -252,7 +245,7 @@ fn validate(
 
 fn receive(
     mut inputs: PopulatedMessageReader<NativeWheelInput>,
-    regions: Query<(Entity, &HistoryRegion), With<vmux_layout::Browser>>,
+    regions: Query<(Entity, &HistoryRegion), With<Browser>>,
     mut gestures: Query<&mut HistoryGesture, With<Window>>,
 ) {
     for input in inputs.read() {
@@ -350,14 +343,14 @@ fn publish(
     pages: Query<
         (Entity, &PaneFrame, &ChildOf),
         (
-            With<vmux_layout::Browser>,
+            With<Browser>,
             Without<BinIpcBlocked>,
-            Without<vmux_layout::hosted_page::SurfaceBlocked>,
+            Without<SurfaceBlocked>,
         ),
     >,
     windows: Query<&Window>,
-    hierarchy: vmux_layout::window::WindowHierarchy,
-    surfaces: vmux_layout::hosted_page::StackSurface,
+    hierarchy: WindowHierarchy,
+    surfaces: StackSurface,
     clock: Res<Clock>,
     mut regions: Query<(Entity, &mut HistoryRegion)>,
     mut commands: Commands,
@@ -405,7 +398,7 @@ fn publish(
 }
 
 fn retire_surface(
-    removed: On<Remove<vmux_layout::Browser>>,
+    removed: On<Remove<Browser>>,
     mut gestures: Query<&mut HistoryGesture>,
     mut commands: Commands,
 ) {

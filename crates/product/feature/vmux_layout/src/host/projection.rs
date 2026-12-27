@@ -9,6 +9,7 @@ use vmux_api::bookmark::{
 };
 use vmux_api::space::{ProjectRow, ProjectRowKind};
 use vmux_contract::bookmark::BookmarkEditProjection;
+use vmux_contract::layout::BrowserModalProjection;
 use vmux_ecs::PageMetadata;
 pub use vmux_ecs::layout::projection::{
     ExtensionLayoutProjection, ExtensionPopupProjection, ExtensionPopupSizeProjection,
@@ -116,6 +117,7 @@ impl Plugin for LayoutUiProjectionPlugin {
                 publish_remote,
                 publish_space_projections,
                 publish_extension_projections,
+                publish_browser_modal,
             )
                 .in_set(LayoutUiProjectionSet::Publish),
         );
@@ -227,6 +229,20 @@ fn publish_extension_projections(
         ));
     }
     for (entity, value) in &popup_size {
+        commands.trigger(vmux_ecs::UiStateWrite::<LayoutUiState>::from_event(
+            entity, &value.0,
+        ));
+    }
+}
+
+fn publish_browser_modal(
+    modals: Query<
+        (Entity, &BrowserModalProjection),
+        (Changed<BrowserModalProjection>, With<LayoutCef>),
+    >,
+    mut commands: Commands,
+) {
+    for (entity, value) in &modals {
         commands.trigger(vmux_ecs::UiStateWrite::<LayoutUiState>::from_event(
             entity, &value.0,
         ));

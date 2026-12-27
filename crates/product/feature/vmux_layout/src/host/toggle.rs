@@ -8,6 +8,7 @@ use bevy::ecs::system::SystemParam;
 use bevy::prelude::*;
 use bevy::prelude::{Commands, Window};
 use vmux_cef::prelude::HostWindow;
+pub use vmux_contract::layout::LayoutHidden;
 use vmux_ecs::time::{Clock, Deadline, DeadlinePlugin};
 #[cfg(test)]
 use vmux_feature::manifest::FeaturePlugin;
@@ -64,10 +65,6 @@ struct ToggleUrlBarRequest;
 #[derive(Component, Default, Debug)]
 #[component(storage = "SparseSet")]
 pub struct UrlBarHidden;
-
-#[derive(Component, Default, Debug)]
-#[component(storage = "SparseSet")]
-pub struct LayoutHidden;
 
 #[derive(Component)]
 #[component(storage = "SparseSet")]

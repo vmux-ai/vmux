@@ -1,4 +1,3 @@
-product_infra_dep|vmux_browser->vmux_layout
 sdk_depth|vmux_ci|5
 sdk_depth|vmux_git|5
 sdk_depth|vmux_lsp|5

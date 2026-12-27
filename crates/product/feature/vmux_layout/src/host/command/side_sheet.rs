@@ -1,16 +1,19 @@
 use bevy::prelude::*;
 use bevy::winit::{EventLoopProxyWrapper, WinitUserEvent};
-use vmux_ecs::LastActivatedAt;
-use vmux_ecs::{PageOpenRequest, PageOpenTarget, UiEvent};
+use vmux_ecs::{LastActivatedAt, PageOpenRequest, PageOpenTarget, UiEvent};
+use vmux_feature::settings::SettingsSaveRequest;
 use vmux_flex::prelude::{Node, Val};
-use vmux_layout::event::{
+use vmux_profile::{ProjectsRootError, ProjectsRootFilter, ProjectsRootQuery};
+
+use crate::event::{
     SideSheetProjectOpenRequest, SideSheetProjectPageOpenRequest, SideSheetResizeEvent,
     SideSheetSectionRequest, SideSheetStackActivateRequest, SideSheetStackCloseRequest,
     SideSheetStackCreateRequest,
 };
-use vmux_layout::{
+use crate::{
     pane::{Pane, PaneHoverCooldown, PaneSplit, SideSheetCardCollapsed},
     presentation::Retiring,
+    settings::LayoutSettings,
     side_sheet::{SideSheet, SideSheetPaneExpanded, SideSheetPosition, SideSheetSectionsExpanded},
     space::{Space, SpaceHierarchy},
     stack::{CloseStackRequest, Stack},
@@ -35,8 +38,8 @@ fn resize(
     trigger: On<UiEvent<SideSheetResizeEvent>>,
     mut sheets: Query<(Entity, &SideSheetPosition, &mut Node), With<SideSheet>>,
     scope: WindowScope,
-    mut settings: Query<&mut vmux_layout::settings::LayoutSettings>,
-    saves: Option<MessageWriter<vmux_feature::settings::SettingsSaveRequest>>,
+    mut settings: Query<&mut LayoutSettings>,
+    saves: Option<MessageWriter<SettingsSaveRequest>>,
 ) {
     let resize = trigger.event().payload;
     let next = resize.clamped();
@@ -57,7 +60,7 @@ fn resize(
     };
     settings.side_sheet.width = next;
     if let Some(mut saves) = saves {
-        saves.write(vmux_feature::settings::SettingsSaveRequest);
+        saves.write(SettingsSaveRequest);
     }
 }
 
@@ -184,7 +187,7 @@ fn open_project(
 fn open_project_page(
     trigger: On<UiEvent<SideSheetProjectPageOpenRequest>>,
     leaf_panes: Query<Entity, (With<Pane>, Without<PaneSplit>)>,
-    projects: Query<vmux_profile::ProjectsRootQuery, vmux_profile::ProjectsRootFilter>,
+    projects: Query<ProjectsRootQuery, ProjectsRootFilter>,
     registrations: vmux_project::Registrations,
     scope: WindowScope,
     mut requests: MessageWriter<PageOpenRequest>,
@@ -206,7 +209,7 @@ fn open_project_page(
     };
     let Ok(root) = projects
         .single()
-        .map_err(vmux_profile::ProjectsRootError::from)
+        .map_err(ProjectsRootError::from)
         .and_then(|item| item.path())
     else {
         return;

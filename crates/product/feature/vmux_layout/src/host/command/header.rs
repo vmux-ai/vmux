@@ -1,17 +1,19 @@
 use bevy::prelude::*;
 use vmux_cef::prelude::{HostWindow, RequestReload, RequestReloadIgnoreCache};
+use vmux_ecs::browser::SensitivePaneMask;
 use vmux_ecs::{UiEvent, UiStateWrite, page::PageReady};
 use vmux_feature::command::CommandInvocation;
-use vmux_layout::{
+
+use crate::{
     LayoutCef, ReloadRevision,
     event::{
         HeaderAddressFocusRequest, HeaderBackRequest, HeaderForwardRequest,
-        HeaderPrivacyMaskToggleRequest, HeaderReloadRequest, HeaderStopRequest,
+        HeaderPrivacyMaskToggleRequest, HeaderReloadRequest, HeaderStopRequest, ReloadEffect,
     },
     hosted_page::StackSurface,
     stack::FocusedStack,
     state::LayoutUiState,
-    window::WindowScope,
+    window::{FocusedWindow, WindowScope},
 };
 
 pub(super) struct HeaderCommandPlugin;
@@ -34,7 +36,7 @@ fn toggle_privacy_mask(
     focus: FocusedStack,
     surfaces: StackSurface,
     scope: WindowScope,
-    masked: Query<(), With<vmux_ecs::browser::SensitivePaneMask>>,
+    masked: Query<(), With<SensitivePaneMask>>,
     mut commands: Commands,
 ) {
     let Some(owner) = focus
@@ -47,13 +49,9 @@ fn toggle_privacy_mask(
         return;
     }
     if masked.contains(owner) {
-        commands
-            .entity(owner)
-            .remove::<vmux_ecs::browser::SensitivePaneMask>();
+        commands.entity(owner).remove::<SensitivePaneMask>();
     } else {
-        commands
-            .entity(owner)
-            .insert(vmux_ecs::browser::SensitivePaneMask);
+        commands.entity(owner).insert(SensitivePaneMask);
     }
 }
 
@@ -113,7 +111,7 @@ fn notify_reload(
         (Entity, &HostWindow, &mut ReloadRevision),
         (With<LayoutCef>, With<PageReady>),
     >,
-    focused_window: vmux_layout::window::FocusedWindow,
+    focused_window: FocusedWindow,
     mut commands: Commands,
 ) {
     let Some((cef_e, mut revision)) = focused_window.entity().and_then(|window| {
@@ -124,7 +122,7 @@ fn notify_reload(
         return;
     };
     revision.0 = revision.0.wrapping_add(1).max(1);
-    let effect = vmux_layout::event::ReloadEffect {
+    let effect = ReloadEffect {
         revision: revision.0,
     };
     commands.trigger(UiStateWrite::<LayoutUiState>::from_event(cef_e, &effect));
@@ -136,7 +134,7 @@ fn notify_hard_reload(
         (Entity, &HostWindow, &mut ReloadRevision),
         (With<LayoutCef>, With<PageReady>),
     >,
-    focused_window: vmux_layout::window::FocusedWindow,
+    focused_window: FocusedWindow,
     mut commands: Commands,
 ) {
     let Some((cef_e, mut revision)) = focused_window.entity().and_then(|window| {
@@ -147,7 +145,7 @@ fn notify_hard_reload(
         return;
     };
     revision.0 = revision.0.wrapping_add(1).max(1);
-    let effect = vmux_layout::event::ReloadEffect {
+    let effect = ReloadEffect {
         revision: revision.0,
     };
     commands.trigger(UiStateWrite::<LayoutUiState>::from_event(cef_e, &effect));

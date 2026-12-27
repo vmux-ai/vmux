@@ -2,7 +2,7 @@
 use std::mem::transmute;
 
 #[cfg(feature = "host")]
-use bevy::prelude::{Color, Entity};
+use bevy::prelude::Entity;
 #[cfg(feature = "host")]
 use bevy::winit::WINIT_WINDOWS;
 #[cfg(feature = "host")]
@@ -20,8 +20,8 @@ pub(crate) struct Host;
 
 impl LayoutPlatform for Host {
     #[cfg(feature = "host")]
-    fn default_window_background() -> Color {
-        Color::NONE
+    fn default_window_background() -> [f32; 4] {
+        [0.0, 0.0, 0.0, 0.0]
     }
 
     #[cfg(feature = "host")]

@@ -1,4 +1,5 @@
 use bevy::prelude::*;
+use vmux_ecs::layout::window::FocusedWindow;
 
 use super::super::linux_codec::{LinuxFocusDecision, LinuxFocusSnapshot, LinuxFocusTransition};
 use crate::PopupWebview;
@@ -29,7 +30,7 @@ fn initialize(
 
 fn apply_winit(
     intent: Single<&HostFocusIntent>,
-    focused_window: vmux_layout::window::FocusedWindow,
+    focused_window: FocusedWindow,
     active_popups: Query<(), (With<PopupWebview>, With<PopupPresented>)>,
     mut keys: ResMut<ButtonInput<KeyCode>>,
     mut windows: Populated<(Entity, &mut LinuxFocusHandoff), With<Window>>,

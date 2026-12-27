@@ -2,12 +2,17 @@ use bevy::ecs::system::SystemParam;
 use bevy::prelude::*;
 use bevy::winit::{EventLoopProxyWrapper, WinitUserEvent};
 use vmux_cef::prelude::HostWindow;
+use vmux_contract::layout::{
+    LayoutSettings, NativeSelectionCommitted, NativeSurfaceReused, PendingWebviewReveal,
+};
 use vmux_ecs::CascadeRemovePlugin;
+use vmux_ecs::layout::surface::{
+    LayoutCef, SurfaceBlocked, SurfaceHandoff, SurfaceHandoffFailed, SurfaceOpacity,
+    SurfacePaintReady, SurfacePresentationReady, SurfaceTransitionReady, WarmPageSpare,
+};
+use vmux_ecs::layout::tab::Layer as PresentationLayer;
 use vmux_ecs::page::{HostsPage, PageReady};
 use vmux_ecs::time::{Clock, Deadline, DeadlinePlugin};
-use vmux_layout::LayoutCef;
-use vmux_layout::presentation::Layer as PresentationLayer;
-use vmux_layout::settings::LayoutSettings;
 use vmux_page::{PagePlacement, PlatformWebView, SiblingOrder, WryWebViews};
 
 use super::native_focus::{HostedSurface, HostedSurfaceGeneration};
@@ -39,8 +44,8 @@ impl Plugin for SurfacePresentationPlugin {
                 >::default(),
             ),
         )
-        .add_message::<vmux_layout::presentation::NativeSurfaceReused>()
-        .add_message::<vmux_layout::presentation::NativeSelectionCommitted>()
+        .add_message::<NativeSurfaceReused>()
+        .add_message::<NativeSelectionCommitted>()
         .add_observer(confirm)
         .add_systems(
             PostUpdate,
@@ -61,7 +66,7 @@ impl Plugin for SurfacePresentationPlugin {
                 .chain()
                 .in_set(NativeSurfaceSet::Finalize)
                 .in_set(NativeFinalizeSet)
-                .run_if(on_message::<vmux_layout::presentation::NativeSelectionCommitted>),
+                .run_if(on_message::<NativeSelectionCommitted>),
         );
     }
 }
@@ -84,19 +89,19 @@ struct HostedPresentation {
     history: &'static mut SurfaceHistory,
     page: Ref<'static, HostedSurface>,
     generation: &'static HostedSurfaceGeneration,
-    handoff: Option<&'static vmux_layout::hosted_page::SurfaceHandoff>,
-    opacity: Option<&'static vmux_layout::page_slot::SurfaceOpacity>,
-    paint_ready: Has<vmux_layout::hosted_page::SurfacePaintReady>,
+    handoff: Option<&'static SurfaceHandoff>,
+    opacity: Option<&'static SurfaceOpacity>,
+    paint_ready: Has<SurfacePaintReady>,
     ready: Has<PageReady>,
     presented: Has<vmux_ecs::PagePresented>,
-    blocked: Has<vmux_layout::hosted_page::SurfaceBlocked>,
+    blocked: Has<SurfaceBlocked>,
     transitioning: Has<vmux_ecs::PageTransition>,
-    revealing: Has<vmux_layout::PendingWebviewReveal>,
+    revealing: Has<PendingWebviewReveal>,
 }
 
 #[derive(SystemParam)]
 pub(super) struct Placement<'w, 's> {
-    ready_spares: Query<'w, 's, (), (With<vmux_layout::warm_page::WarmPageSpare>, With<PageReady>)>,
+    ready_spares: Query<'w, 's, (), (With<WarmPageSpare>, With<PageReady>)>,
     frames: Query<'w, 's, &'static PaneFrame>,
     rings: Query<'w, 's, &'static FocusRing>,
     corners: Query<'w, 's, &'static AllCorners>,
@@ -111,8 +116,8 @@ impl Placement<'_, '_> {
         &self,
         entity: Entity,
         page: &HostedSurface,
-        handoff: Option<&vmux_layout::hosted_page::SurfaceHandoff>,
-        opacity: Option<&vmux_layout::page_slot::SurfaceOpacity>,
+        handoff: Option<&SurfaceHandoff>,
+        opacity: Option<&SurfaceOpacity>,
         paint_ready: bool,
     ) -> SurfacePresentation {
         if self.ready_spares.contains(entity) {
@@ -322,10 +327,7 @@ fn place(
             continue;
         }
         let mut target = commands.entity(entity);
-        target.try_remove::<(
-            vmux_layout::hosted_page::SurfacePresentationReady,
-            vmux_layout::hosted_page::SurfaceTransitionReady,
-        )>();
+        target.try_remove::<(SurfacePresentationReady, SurfaceTransitionReady)>();
         if SurfaceSettleAttempt::should_retry(
             &mut item.history.attempt,
             item.generation.0,
@@ -341,7 +343,7 @@ fn place(
         SurfacePresentation::Hidden.settle(surface, false, false);
         target
             .try_remove::<Deadline<SurfaceSettleDeadline>>()
-            .try_insert(vmux_layout::hosted_page::SurfaceHandoffFailed);
+            .try_insert(SurfaceHandoffFailed);
         item.history.applied = Some(AppliedSurfacePresentation {
             generation: item.generation.0,
             presentation: SurfacePresentation::Hidden,
@@ -357,10 +359,10 @@ fn confirm(
         (
             &HostedSurfaceGeneration,
             &mut SurfaceHistory,
-            Option<&vmux_layout::hosted_page::SurfaceHandoff>,
-            Has<vmux_layout::hosted_page::SurfacePaintReady>,
-            Has<vmux_layout::hosted_page::SurfacePresentationReady>,
-            Has<vmux_layout::hosted_page::SurfaceTransitionReady>,
+            Option<&SurfaceHandoff>,
+            Has<SurfacePaintReady>,
+            Has<SurfacePresentationReady>,
+            Has<SurfaceTransitionReady>,
         ),
         With<HostedSurface>,
     >,
@@ -391,23 +393,19 @@ fn confirm(
         SurfacePresentation::Visible { opacity, .. } if opacity >= 1.0
     );
     if presented && !presentation_ready {
-        commands
-            .entity(entity)
-            .try_insert(vmux_layout::hosted_page::SurfacePresentationReady);
+        commands.entity(entity).try_insert(SurfacePresentationReady);
     } else if !presented && presentation_ready {
         commands
             .entity(entity)
-            .try_remove::<vmux_layout::hosted_page::SurfacePresentationReady>();
+            .try_remove::<SurfacePresentationReady>();
     }
     let transitioned = completed.pending && presented;
     if transitioned && !transition_ready {
-        commands
-            .entity(entity)
-            .try_insert(vmux_layout::hosted_page::SurfaceTransitionReady);
+        commands.entity(entity).try_insert(SurfaceTransitionReady);
     } else if !transitioned && transition_ready {
         commands
             .entity(entity)
-            .try_remove::<vmux_layout::hosted_page::SurfaceTransitionReady>();
+            .try_remove::<SurfaceTransitionReady>();
     }
     let (Some(mut views), Some(mut renderer)) = (views, renderer) else {
         return;
@@ -417,7 +415,7 @@ fn confirm(
     };
     let native = PlatformWebView(&surface.raw);
     if completed.cached && native.presentation_settled(1.0) {
-        commands.write_message(vmux_layout::presentation::NativeSurfaceReused { surface: entity });
+        commands.write_message(NativeSurfaceReused { surface: entity });
     }
     if completed.reusable
         && !CachedNativeFrame::is_remembered(

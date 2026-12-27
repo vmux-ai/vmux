@@ -7,6 +7,7 @@ use vmux_cef::core::prelude::{
     HistorySwipeDirection, HistorySwipeRaw, WebviewCommittedNavigationEvent,
 };
 use vmux_cef::prelude::{BinIpcBlocked, Browsers, HistorySwipeEventReceiver};
+use vmux_ecs::layout::surface::{Browser, SurfaceBlocked};
 use vmux_ecs::{CascadeRemovePlugin, DomainSet, PipelinePlugin};
 use vmux_page::HistorySwipe;
 
@@ -18,7 +19,7 @@ impl Plugin for HistorySwipePlugin {
     fn build(&self, app: &mut App) {
         app.add_plugins((
             PipelinePlugin,
-            CascadeRemovePlugin::<vmux_layout::Browser, Installation>::default(),
+            CascadeRemovePlugin::<Browser, Installation>::default(),
         ))
         .add_message::<HistorySwipeRaw>()
         .add_systems(
@@ -46,7 +47,7 @@ impl Installation {
 }
 
 fn initialize(
-    owners: Populated<Entity, (With<vmux_layout::Browser>, Without<Installation>)>,
+    owners: Populated<Entity, (With<Browser>, Without<Installation>)>,
     mut commands: Commands,
 ) {
     for owner in &owners {
@@ -64,7 +65,7 @@ fn invalidate(
     mut navigated: MessageReader<WebviewCommittedNavigationEvent>,
     browsers: NonSend<Browsers>,
     #[cfg(test)] test_urls: Option<Res<tests::TestDocumentUrls>>,
-    mut installations: Query<(Entity, &mut Installation), With<vmux_layout::Browser>>,
+    mut installations: Query<(Entity, &mut Installation), With<Browser>>,
     mut history: HistoryClaims,
 ) {
     for event in navigated.read() {
@@ -93,7 +94,7 @@ fn install(
     mut loaded: PopulatedMessageReader<WebviewLoadCompleted>,
     browsers: NonSend<Browsers>,
     #[cfg(test)] test_urls: Option<Res<tests::TestDocumentUrls>>,
-    mut installations: Query<&mut Installation, With<vmux_layout::Browser>>,
+    mut installations: Query<&mut Installation, With<Browser>>,
     mut history: HistoryClaims,
 ) {
     for event in loaded.read() {
@@ -132,14 +133,8 @@ fn dispatch(
     mut events: PopulatedMessageReader<HistorySwipeRaw>,
     browsers: NonSend<Browsers>,
     #[cfg(test)] test_urls: Option<Res<tests::TestDocumentUrls>>,
-    installations: Query<&Installation, With<vmux_layout::Browser>>,
-    blocked: Query<
-        (),
-        Or<(
-            With<BinIpcBlocked>,
-            With<vmux_layout::hosted_page::SurfaceBlocked>,
-        )>,
-    >,
+    installations: Query<&Installation, With<Browser>>,
+    blocked: Query<(), Or<(With<BinIpcBlocked>, With<SurfaceBlocked>)>>,
     mut requests: MessageWriter<NavigationRequest>,
     mut history: HistoryClaims,
 ) {
@@ -188,6 +183,8 @@ mod tests {
     use vmux_cef::prelude::HostWindow;
     use vmux_ecs::PageMetadata;
     use vmux_ecs::input::{NativeWheelInput, WheelPhase};
+    use vmux_ecs::layout::surface::Current;
+    use vmux_ecs::layout::window::WindowHost;
 
     #[derive(Resource, Default)]
     pub(super) struct TestDocumentUrls(pub(super) HashMap<Entity, String>);
@@ -211,7 +208,7 @@ mod tests {
             .add_message::<WebviewCommittedNavigationEvent>()
             .add_message::<WebviewLoadCompleted>()
             .add_message::<NavigationRequest>();
-            let owner = app.world_mut().spawn(vmux_layout::Browser).id();
+            let owner = app.world_mut().spawn(Browser).id();
             app.update();
             Self { app, owner }
         }
@@ -253,12 +250,12 @@ mod tests {
             let window = app.world_mut().spawn(Window::default()).id();
             let stack = app
                 .world_mut()
-                .spawn((HostWindow(window), vmux_layout::window::WindowHost(window)))
+                .spawn((HostWindow(window), WindowHost(window)))
                 .id();
             let owner = app
                 .world_mut()
                 .spawn((
-                    vmux_layout::Browser,
+                    Browser,
                     PaneFrame {
                         left: 10.0,
                         top: 20.0,
@@ -270,10 +267,7 @@ mod tests {
                 .id();
             app.world_mut()
                 .entity_mut(stack)
-                .insert(vmux_layout::page_slot::Current::new(
-                    Some(owner),
-                    PageMetadata::default(),
-                ));
+                .insert(Current::new(Some(owner), PageMetadata::default()));
             app.world_mut()
                 .resource_mut::<TestDocumentUrls>()
                 .0
@@ -357,12 +351,12 @@ mod tests {
             .app
             .world_mut()
             .entity_mut(fixture.owner)
-            .remove::<vmux_layout::Browser>();
+            .remove::<Browser>();
         fixture
             .app
             .world_mut()
             .entity_mut(fixture.owner)
-            .insert(vmux_layout::Browser);
+            .insert(Browser);
         assert!(!fixture.accepts(&event));
         fixture.app.update();
         assert!(!fixture.accepts(&event));
