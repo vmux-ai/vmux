@@ -5,10 +5,13 @@ use bevy_app::{App, Plugin, PreUpdate, Update};
 use bevy_ecs::lifecycle::HookContext;
 use bevy_ecs::prelude::*;
 use bevy_ecs::world::DeferredWorld;
+use vmux_api::RoutePattern;
 use vmux_ecs::{
     JobWake, KeyboardOwner, PageMetadata, UiEmitEvent, UiIpcEpoch, UiIpcGeneration,
     UiIpcNavigationRevision, UiIpcPlugin, UiIpcSet, UiPageReady, UiReceiveRaw, UiWireFormat,
 };
+use vmux_ui::page::{PageComponentCatalog, PageMount, PageRegistration};
+use vmux_ui::surface::Renderer;
 
 use crate::dom::input::{DomInputPlugin, DomKeyInput, DomMouseInput, DomPasteInput, DomWheelInput};
 use crate::dom::{TuiDom, TuiDomMut, TuiPageComponent};
@@ -161,11 +164,18 @@ pub struct TuiSurfacePlugin;
 impl Plugin for TuiSurfacePlugin {
     fn build(&self, app: &mut App) {
         app.init_non_send::<TuiDomStore>()
+            .init_non_send::<PageComponentCatalog>()
             .add_plugins(DomInputPlugin)
             .add_observer(deliver_host_emit)
             .add_observer(cleanup_discarded_page)
             .add_observer(cleanup_discarded_registration)
-            .add_systems(PreUpdate, mount_pages.before(TuiInputSet::Route))
+            .add_observer(cleanup_discarded_page_mount)
+            .add_systems(
+                PreUpdate,
+                (resolve_pages, ApplyDeferred, mount_pages)
+                    .chain()
+                    .before(TuiInputSet::Route),
+            )
             .add_systems(PreUpdate, route_input.in_set(TuiInputSet::Route))
             .add_systems(Update, flush_outbound.in_set(UiIpcSet::Sync));
     }
@@ -176,6 +186,50 @@ impl Plugin for TuiSurfacePlugin {
             "TuiSurfacePlugin requires UiIpcPlugin"
         );
     }
+}
+
+fn resolve_pages(
+    mut explicit_mounts: Query<(Entity, &mut PageMount), Without<TuiPage>>,
+    surfaces: Query<(Entity, &PageMetadata), (Without<TuiPage>, Without<PageMount>)>,
+    registrations: Query<&PageRegistration>,
+    mut catalog: NonSendMut<PageComponentCatalog>,
+    mut store: NonSendMut<TuiDomStore>,
+    mut commands: Commands,
+) {
+    for (entity, mut mount) in &mut explicit_mounts {
+        if mount.mounted || mount.renderer != Renderer::Tui {
+            continue;
+        }
+        let Some(component) = catalog.mounted.remove(&entity) else {
+            continue;
+        };
+        mount.mounted = true;
+        store.pending_mounts.insert(entity, component);
+        commands.entity(entity).insert(TuiPage { mounted: false });
+    }
+    if surfaces.is_empty() {
+        return;
+    }
+    let registered: Vec<PageRegistration> = registrations.iter().copied().collect();
+    if registered.is_empty() {
+        return;
+    }
+    for (entity, metadata) in &surfaces {
+        if let Some(registration) = registered.iter().find(|registration| {
+            RoutePattern::new(registration.url, registration.owns_subtree).matches(&metadata.url)
+        }) && let Some(&component) = catalog.registered.get(registration.slot)
+        {
+            store.pending_mounts.insert(entity, component);
+            commands.entity(entity).insert(TuiPage { mounted: false });
+        }
+    }
+}
+
+fn cleanup_discarded_page_mount(
+    trigger: On<Discard<PageMount>>,
+    mut catalog: NonSendMut<PageComponentCatalog>,
+) {
+    catalog.mounted.remove(&trigger.event_target());
 }
 
 fn mount_pages(

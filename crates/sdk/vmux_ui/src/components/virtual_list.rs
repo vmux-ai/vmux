@@ -1,6 +1,10 @@
 use crate::cn::cn;
 use crate::components::skeleton::Skeleton;
+#[cfg(feature = "tui")]
+use crate::primitives::ScrollView;
 use crate::scroll::{ScrollIntoView, ScrollPreload};
+#[cfg(feature = "tui")]
+use crate::surface::{Renderer, SurfaceRole, SurfaceSize, use_renderer};
 use dioxus::prelude::*;
 
 pub use extract::{ExtractedVirtualRange, ScrollAnchor, VirtualRangePlan};
@@ -185,6 +189,34 @@ pub fn VirtualList(
             }
         }
     }));
+
+    #[cfg(feature = "tui")]
+    if use_renderer() == Renderer::Tui {
+        return rsx! {
+            ScrollView {
+                id: Some(effective_id),
+                width: SurfaceSize::Fill,
+                height: SurfaceSize::Fill,
+                flex_grow: 1.0,
+                role: SurfaceRole::Surface,
+                if let Some(header_el) = header {
+                    {header_el}
+                }
+                if item_count == 0 {
+                    if let Some(empty_el) = empty {
+                        {empty_el}
+                    }
+                } else {
+                    for row in rows {
+                        {render_row.call(row)}
+                    }
+                }
+                if let Some(footer_el) = footer {
+                    {footer_el}
+                }
+            }
+        };
+    }
 
     let preload_cfg = preload.unwrap_or(ScrollPreload::LIST);
     let container_overflow = if horizontal {

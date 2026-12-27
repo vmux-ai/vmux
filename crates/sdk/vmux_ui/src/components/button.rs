@@ -3,6 +3,12 @@ use crate::components::meter::{Spinner, SpinnerSize};
 use crate::components::tooltip::Tooltip;
 use crate::icon::{LineIcon, LineIconView};
 use crate::primitives::Attributes;
+#[cfg(feature = "tui")]
+use crate::primitives::Pressable;
+#[cfg(feature = "tui")]
+use crate::surface::{Renderer, SemanticTone, SurfaceInsets, SurfaceRole, use_renderer};
+#[cfg(feature = "tui")]
+use dioxus::core::AttributeValue;
 use dioxus::prelude::*;
 
 const BUTTON_BASE: &str = "cursor-pointer select-none inline-flex items-center justify-center rounded-md font-medium tracking-[-0.005em] transition-[background-color,border-color,color,box-shadow,transform,opacity] duration-150 ease-out active:scale-[0.97] disabled:active:scale-100 motion-reduce:transition-none motion-reduce:active:scale-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/45 focus-visible:ring-offset-2 focus-visible:ring-offset-background disabled:pointer-events-none disabled:opacity-45";
@@ -93,20 +99,68 @@ pub fn Button(
     #[props(default)] variant: ButtonVariant,
     #[props(default)] size: ButtonSize,
     #[props(default)] loading: bool,
+    #[props(default)] active: bool,
     #[props(extends=GlobalAttributes)]
     #[props(extends=button)]
     attributes: Vec<Attribute>,
+    #[props(default)] on_press: Option<EventHandler<()>>,
     onclick: Option<EventHandler<MouseEvent>>,
     onmousedown: Option<EventHandler<MouseEvent>>,
     onmouseup: Option<EventHandler<MouseEvent>>,
     children: Element,
 ) -> Element {
+    #[cfg(feature = "tui")]
+    if use_renderer() == Renderer::Tui {
+        let id = attributes.iter().find_map(|attr| {
+            if attr.name == "id"
+                && let AttributeValue::Text(value) = &attr.value
+            {
+                Some(value.clone())
+            } else {
+                None
+            }
+        });
+        let disabled = loading
+            || attributes.iter().any(|attr| {
+                attr.name == "disabled"
+                    && matches!(
+                        attr.value,
+                        AttributeValue::Bool(true) | AttributeValue::Text(_)
+                    )
+            });
+        let tone = match variant {
+            ButtonVariant::Primary => SemanticTone::Primary,
+            ButtonVariant::Destructive => SemanticTone::Destructive,
+            ButtonVariant::Outline => SemanticTone::Accent,
+            ButtonVariant::Ghost => SemanticTone::Muted,
+            ButtonVariant::Secondary => SemanticTone::Default,
+        };
+        return rsx! {
+            Pressable {
+                id,
+                padding: SurfaceInsets::from((1, 0)),
+                role: SurfaceRole::Button,
+                tone,
+                disabled,
+                active,
+                on_press,
+                {children}
+            }
+        };
+    }
     let busy_class = if loading {
         "pointer-events-none opacity-75"
     } else {
         ""
     };
-    let class = cn([BUTTON_BASE, size.classes(), variant.classes(), busy_class]);
+    let active_class = if active { "ring-2 ring-ring" } else { "" };
+    let class = cn([
+        BUTTON_BASE,
+        size.classes(),
+        variant.classes(),
+        active_class,
+        busy_class,
+    ]);
     let has_type = attributes.iter().any(|attr| attr.name == "type");
     let merged = Attributes::new().class(class).merge(attributes);
 
@@ -114,9 +168,16 @@ pub fn Button(
         button {
             r#type: (!has_type).then_some("button"),
             aria_busy: loading.then_some("true"),
+            "data-active": active.then_some("true"),
             onclick: move |event| {
-                if !loading && let Some(f) = &onclick {
-                    f.call(event);
+                if !loading {
+                    if let Some(handler) = &on_press {
+                        event.stop_propagation();
+                        handler.call(());
+                    }
+                    if let Some(f) = &onclick {
+                        f.call(event);
+                    }
                 }
             },
             onmousedown: move |event| {

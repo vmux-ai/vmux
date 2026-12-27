@@ -46,6 +46,7 @@ pub mod input;
 pub mod kanban;
 pub mod kbd;
 pub mod key_recorder;
+pub mod list_item;
 pub mod live_view_menu;
 pub mod log_viewer;
 pub mod manager;

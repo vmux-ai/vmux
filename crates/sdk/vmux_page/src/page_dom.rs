@@ -7,7 +7,7 @@ use dioxus_core::{Element, Event, VirtualDom};
 use dioxus_html::{EventData, HtmlEvent, PlatformEventData, RenderedElementBacking};
 use dioxus_interpreter_js::MutationState;
 use vmux_ui::hooks::UiStateSnapshots;
-use vmux_ui::surface::Renderer;
+use vmux_ui::surface::{PageMountConfig, Renderer};
 use vmux_ui::transport::HostBinding;
 
 use crate::Instance;
@@ -31,11 +31,14 @@ impl PageDom {
     pub fn mount(app: PageComponent, instance: Instance) -> Self {
         static ONCE: std::sync::Once = std::sync::Once::new();
         ONCE.call_once(|| dioxus_html::set_event_converter(Box::new(LiveElements::new())));
-        let dom = VirtualDom::new(app);
-        let contexts = instance.provide_to(&dom);
         let snapshots = UiStateSnapshots::default();
-        dom.provide_root_context(Renderer::Html);
-        dom.provide_root_context(snapshots.clone());
+        let dom = VirtualDom::from(PageMountConfig::from((
+            app,
+            Renderer::Html,
+            snapshots.clone(),
+            None,
+        )));
+        let contexts = instance.provide_to(&dom);
         Self {
             dom,
             component: app,
@@ -62,14 +65,9 @@ impl PageDom {
     pub fn rebuild_with_waker(&mut self, waker: &Waker) -> Vec<u8> {
         if self.rebuilt {
             self.snapshots.capture();
-            let dom = VirtualDom::new(self.component);
-            self.contexts.provide_to(&dom);
-            dom.provide_root_context(Renderer::Html);
-            dom.provide_root_context(self.snapshots.clone());
-            if let Some(host) = &self.host {
-                dom.provide_root_context(host.clone());
-            }
-            self.dom = dom;
+            let (c, s, h) = (self.component, self.snapshots.clone(), self.host.clone());
+            self.dom = VirtualDom::from(PageMountConfig::from((c, Renderer::Html, s, h)));
+            self.contexts.provide_to(&self.dom);
         }
         self.rebuilt = true;
         self.mutations = MutationState::default();

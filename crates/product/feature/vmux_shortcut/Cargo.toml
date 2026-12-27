@@ -54,6 +54,8 @@ vmux_api = { version = "=0.0.35", path = "../../../sdk/vmux_api", features = ["p
 
 [dev-dependencies]
 bevy_time = { workspace = true }
+dioxus-ssr = { workspace = true }
+vmux_tui_dom = { version = "=0.0.35", path = "../../../sdk/vmux_tui_dom" }
 
 [lints]
 workspace = true

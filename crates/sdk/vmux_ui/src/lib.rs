@@ -34,6 +34,8 @@ pub use components::form_field::{
 #[cfg(feature = "dioxus")]
 pub use components::key_recorder::{KeyRecorder, KeyRecorderConflict, RecordedChord};
 #[cfg(feature = "dioxus")]
+pub use components::list_item::ListItem;
+#[cfg(feature = "dioxus")]
 pub use components::master_detail_shell::{MasterDetailShell, MasterDetailWidth};
 #[cfg(feature = "dioxus")]
 pub use components::notice_banner::{NoticeBanner, NoticeTone};
@@ -166,6 +168,14 @@ pub mod text_run;
 
 #[cfg(feature = "dioxus")]
 pub mod primitives;
+
+#[cfg(feature = "dioxus")]
+pub mod page {
+    pub use crate::surface::{
+        PageComponent, PageComponentCatalog, PageMount, PageMountConfig, PageMountTarget,
+        PageRegistration, UiPagePlugin,
+    };
+}
 
 #[cfg(feature = "dioxus")]
 pub mod dioxus_ext {

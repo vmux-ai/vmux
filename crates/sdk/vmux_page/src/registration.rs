@@ -2,6 +2,7 @@ use bevy_app::{App, Plugin, PreStartup};
 use bevy_ecs::component::ComponentId;
 use bevy_ecs::prelude::*;
 use bevy_ecs::world::EntityRef;
+use vmux_ui::page::{PageComponentCatalog, PageRegistration as UiPageRegistration};
 
 pub use dependency::PageClaimDirty;
 use dependency::{PageDependencyPlugin, ReactivePageDependency};
@@ -37,6 +38,7 @@ impl Plugin for PagePlugin {
             dependency(app);
         }
         app.init_non_send::<PageCatalog>();
+        app.init_non_send::<PageComponentCatalog>();
         let claim = self
             .claim_component
             .map(|register| register(app.world_mut()));
@@ -49,8 +51,15 @@ impl Plugin for PagePlugin {
                 .world_mut()
                 .non_send_mut::<PageCatalog>()
                 .register(page, self.instance);
+            let slot = {
+                let mut catalog = app.world_mut().non_send_mut::<PageComponentCatalog>();
+                let slot = catalog.registered.len();
+                catalog.registered.push(page.component);
+                slot
+            };
             (
                 page,
+                slot,
                 PageRegistration {
                     id,
                     url: page.url,
@@ -73,8 +82,17 @@ impl Plugin for PagePlugin {
         let contract_permissions = self.contract_permissions.clone();
         app.add_systems(PreStartup, move |mut commands: Commands| {
             let mut document_urls = Vec::new();
-            for &(page, registration) in &entries {
-                commands.spawn((registration, page.page_permissions()));
+            for &(page, slot, registration) in &entries {
+                commands.spawn((
+                    registration,
+                    page.page_permissions(),
+                    UiPageRegistration {
+                        url: page.url,
+                        title: page.title,
+                        owns_subtree: page.owns_subtree,
+                        slot,
+                    },
+                ));
                 for &permissions in &contract_permissions {
                     commands.spawn(vmux_api::UiEventPermissions {
                         url: page.url,

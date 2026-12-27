@@ -2,6 +2,12 @@ use crate::cn::cn;
 use crate::components::button::{Button, ButtonSize, ButtonVariant};
 use crate::components::skeleton::Skeleton;
 use crate::icon::{LineIcon, LineIconView};
+#[cfg(feature = "tui")]
+use crate::primitives::{Column, Text};
+#[cfg(feature = "tui")]
+use crate::surface::{
+    Renderer, SemanticTone, SurfaceInsets, SurfaceRole, SurfaceSize, use_renderer,
+};
 use dioxus::prelude::*;
 
 const SKELETON_TITLE_WIDTHS: [&str; 4] = ["w-2/5", "w-3/5", "w-1/2", "w-2/3"];
@@ -23,6 +29,37 @@ pub fn EmptyState(
     } else {
         detail
     };
+
+    #[cfg(feature = "tui")]
+    if use_renderer() == Renderer::Tui {
+        return rsx! {
+            Column {
+                width: SurfaceSize::Fill,
+                padding: SurfaceInsets::from((1, 1)),
+                gap: 1,
+                role: SurfaceRole::Surface,
+                Text {
+                    text: title,
+                    tone: SemanticTone::Muted,
+                }
+                if !body.is_empty() {
+                    Text {
+                        text: body,
+                        tone: SemanticTone::Muted,
+                        dim: true,
+                    }
+                }
+                if let (Some(label), Some(handler)) = (action_label, on_action) {
+                    Button {
+                        variant: ButtonVariant::Primary,
+                        on_press: move |()| handler.call(()),
+                        "{label}"
+                    }
+                }
+                {action}
+            }
+        };
+    }
 
     rsx! {
         div {

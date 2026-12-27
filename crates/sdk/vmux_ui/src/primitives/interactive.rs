@@ -1,45 +1,60 @@
 use dioxus::prelude::*;
 
 use crate::cn::cn;
+use crate::surface::{
+    Axis, SemanticTone, SurfaceAlign, SurfaceBorder, SurfaceInsets, SurfaceJustify, SurfaceKeyCode,
+    SurfaceKeyEvent, SurfaceRole, SurfaceSize, SurfaceStyle, SurfaceTextChange, SurfaceWheelEvent,
+};
 #[cfg(feature = "tui")]
 use crate::surface::{
-    Axis, Renderer, SurfaceElement, SurfaceInsets, SurfaceKind, SurfaceListener, SurfaceListeners,
-    SurfaceNodeSpec, SurfaceOverflow, SurfaceStyle, use_renderer,
-};
-use crate::surface::{
-    SemanticTone, SurfaceBorder, SurfaceKeyCode, SurfaceKeyEvent, SurfaceRole, SurfaceSize,
-    SurfaceTextChange, SurfaceWheelEvent,
+    Renderer, SurfaceElement, SurfaceKind, SurfaceListener, SurfaceListeners, SurfaceNodeSpec,
+    SurfaceOverflow, use_renderer,
 };
 
-use super::html_classes::{BorderClass, ButtonToneClass, RoleSurfaceClass};
-#[cfg(feature = "tui")]
-use super::layout::SurfaceText;
+use super::html_classes::{BorderClass, RoleSurfaceClass, ViewClasses};
 
 #[component]
-pub fn ActionButton(
-    label: String,
+pub fn Pressable(
     #[props(default)] id: Option<String>,
+    #[props(default = Axis::Horizontal)] axis: Axis,
+    #[props(default)] width: SurfaceSize,
+    #[props(default)] flex_grow: f32,
+    #[props(default)] padding: SurfaceInsets,
+    #[props(default)] gap: u16,
+    #[props(default = SurfaceAlign::Center)] align: SurfaceAlign,
+    #[props(default)] justify: SurfaceJustify,
+    #[props(default)] border: SurfaceBorder,
+    #[props(default)] role: SurfaceRole,
     #[props(default)] tone: SemanticTone,
     #[props(default)] disabled: bool,
     #[props(default)] active: bool,
-    #[props(default)] border: SurfaceBorder,
+    #[props(default)] html_role: Option<String>,
+    #[props(default)] aria_label: Option<String>,
+    #[props(default)] aria_selected: Option<bool>,
     #[props(default)] class: String,
     #[props(default)] on_press: Option<EventHandler<()>>,
     #[props(default)] on_key: Option<EventHandler<SurfaceKeyEvent>>,
+    #[props(default)] on_focus: Option<EventHandler<()>>,
+    #[props(default)] children: Element,
 ) -> Element {
+    let style = SurfaceStyle {
+        axis,
+        width,
+        flex_grow,
+        flex_shrink: if flex_grow > 0.0 { 1.0 } else { 0.0 },
+        padding,
+        gap,
+        align,
+        justify,
+        border,
+        role,
+        tone,
+        bold: active,
+        dim: disabled,
+        ..SurfaceStyle::default()
+    };
     #[cfg(feature = "tui")]
     if use_renderer() == Renderer::Tui {
-        let style = SurfaceStyle {
-            axis: Axis::Horizontal,
-            flex_shrink: 0.0,
-            padding: SurfaceInsets::from((1, 0)),
-            border,
-            role: SurfaceRole::Button,
-            tone,
-            bold: active,
-            dim: disabled,
-            ..SurfaceStyle::default()
-        };
         let listeners = SurfaceListeners {
             on_press: (!disabled)
                 .then_some(on_press)
@@ -51,14 +66,6 @@ pub fn ActionButton(
                 .map(|handler| SurfaceListener::from(handler).0),
             ..SurfaceListeners::default()
         };
-        let child = rsx! {
-            SurfaceText {
-                text: label,
-                tone,
-                bold: active,
-                dim: disabled,
-            }
-        };
         return Ok(VNode::from(SurfaceElement {
             spec: SurfaceNodeSpec {
                 kind: SurfaceKind::Button { disabled, active },
@@ -67,34 +74,43 @@ pub fn ActionButton(
                 style,
             },
             listeners,
-            children: Some(child),
+            children: Some(children),
         }));
     }
-    let tone_class: &'static str = ButtonToneClass(tone).into();
-    let border_class: &'static str = BorderClass(border).into();
+    let view_classes = String::from(ViewClasses(&style));
     let classes = cn([
-        "inline-flex items-center justify-center rounded-md px-3 py-1.5 text-ui-sm font-medium transition-colors",
-        tone_class,
-        border_class,
-        if active { "ring-2 ring-ring" } else { "" },
+        view_classes.as_str(),
         if disabled {
             "opacity-50 pointer-events-none"
         } else {
             "cursor-pointer"
         },
-        &class,
+        class.as_str(),
     ]);
+    let resolved_role = html_role.unwrap_or_else(|| "button".to_string());
+    let tab_index = (!disabled).then_some("0");
     rsx! {
-        button {
-            r#type: "button",
+        div {
             id,
-            disabled,
+            role: "{resolved_role}",
+            tabindex: tab_index,
+            aria_label,
+            aria_disabled: disabled.then_some("true"),
+            aria_selected,
             "data-active": active.then_some("true"),
             class: "{classes}",
-            onclick: move |_| {
+            onfocus: move |_| {
+                if !disabled
+                    && let Some(handler) = &on_focus
+                {
+                    handler.call(());
+                }
+            },
+            onclick: move |event: MouseEvent| {
                 if !disabled
                     && let Some(handler) = &on_press
                 {
+                    event.stop_propagation();
                     handler.call(());
                 }
             },
@@ -102,17 +118,24 @@ pub fn ActionButton(
                 if disabled {
                     return;
                 }
+                let key = SurfaceKeyEvent::from(event.data().as_ref());
+                if matches!(key.code, SurfaceKeyCode::Enter | SurfaceKeyCode::Char(' '))
+                    && let Some(handler) = &on_press
+                {
+                    handler.call(());
+                    return;
+                }
                 if let Some(handler) = &on_key {
-                    handler.call(SurfaceKeyEvent::from(event.data().as_ref()));
+                    handler.call(key);
                 }
             },
-            "{label}"
+            {children}
         }
     }
 }
 
 #[component]
-pub fn TextField(
+pub fn TextInput(
     value: String,
     #[props(default)] id: Option<String>,
     #[props(default)] placeholder: String,
@@ -123,6 +146,7 @@ pub fn TextField(
     #[props(default)] border: SurfaceBorder,
     #[props(default)] width: SurfaceSize,
     #[props(default)] height: SurfaceSize,
+    #[props(default)] flex_grow: f32,
     #[props(default)] class: String,
     #[props(default)] on_change: Option<EventHandler<SurfaceTextChange>>,
     #[props(default)] on_submit: Option<EventHandler<String>>,
@@ -139,7 +163,8 @@ pub fn TextField(
         let style = SurfaceStyle {
             width,
             height: resolved_height,
-            flex_shrink: 0.0,
+            flex_grow,
+            flex_shrink: if flex_grow > 0.0 { 1.0 } else { 0.0 },
             border,
             role: SurfaceRole::Input,
             dim: disabled,
@@ -184,6 +209,8 @@ pub fn TextField(
         "rounded-md border border-input bg-background px-2.5 py-1.5 text-ui-sm text-foreground placeholder:text-muted-foreground focus:outline-none focus:ring-2 focus:ring-ring",
         if matches!(width, SurfaceSize::Fill) {
             "w-full"
+        } else if flex_grow > 0.0 {
+            "min-w-0 flex-1"
         } else {
             ""
         },
@@ -273,7 +300,7 @@ pub fn TextField(
 }
 
 #[component]
-pub fn ScrollBox(
+pub fn ScrollView(
     #[props(default)] id: Option<String>,
     #[props(default)] width: SurfaceSize,
     #[props(default)] height: SurfaceSize,

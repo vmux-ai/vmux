@@ -12,10 +12,10 @@ use crate::surface::{
     use_renderer,
 };
 
-use super::html_classes::{BadgeToneClass, StackClasses, TextToneClass, WrapClass};
+use super::html_classes::{TextToneClass, ViewClasses, WrapClass};
 
 #[component]
-pub fn Stack(
+pub fn View(
     #[props(default)] id: Option<String>,
     #[props(default)] axis: Axis,
     #[props(default)] width: SurfaceSize,
@@ -66,7 +66,7 @@ pub fn Stack(
             children: Some(children),
         }));
     }
-    let classes = cn([&String::from(StackClasses(&style)), &class]);
+    let classes = cn([&String::from(ViewClasses(&style)), &class]);
     let tab_index = focusable.then_some("0");
     rsx! {
         div {
@@ -112,7 +112,7 @@ pub fn Row(
     #[props(default)] children: Element,
 ) -> Element {
     rsx! {
-        Stack {
+        View {
             id,
             axis: Axis::Horizontal,
             width,
@@ -154,7 +154,7 @@ pub fn Column(
     #[props(default)] children: Element,
 ) -> Element {
     rsx! {
-        Stack {
+        View {
             id,
             axis: Axis::Vertical,
             width,
@@ -177,7 +177,7 @@ pub fn Column(
 }
 
 #[component]
-pub fn SurfaceText(
+pub fn Text(
     text: String,
     #[props(default)] id: Option<String>,
     #[props(default)] tone: SemanticTone,
@@ -235,51 +235,7 @@ pub fn SurfaceText(
 }
 
 #[component]
-pub fn SurfaceBadge(
-    label: String,
-    #[props(default)] id: Option<String>,
-    #[props(default)] tone: SemanticTone,
-    #[props(default = true)] bold: bool,
-    #[props(default)] class: String,
-) -> Element {
-    #[cfg(feature = "tui")]
-    if use_renderer() == Renderer::Tui {
-        let style = SurfaceStyle {
-            flex_shrink: 0.0,
-            role: SurfaceRole::Badge,
-            tone,
-            bold,
-            ..SurfaceStyle::default()
-        };
-        return Ok(VNode::from(SurfaceElement {
-            spec: SurfaceNodeSpec {
-                kind: SurfaceKind::Text(format!(" {label} ")),
-                id,
-                focusable: false,
-                style,
-            },
-            listeners: SurfaceListeners::default(),
-            children: None,
-        }));
-    }
-    let tone_class: &'static str = BadgeToneClass(tone).into();
-    let classes = cn([
-        "inline-flex items-center rounded-full px-2 py-0.5 text-ui-xs",
-        tone_class,
-        if bold { "font-semibold" } else { "" },
-        &class,
-    ]);
-    rsx! {
-        span {
-            id,
-            class: "{classes}",
-            "{label}"
-        }
-    }
-}
-
-#[component]
-pub fn SurfaceDivider(
+pub fn Divider(
     #[props(default)] id: Option<String>,
     #[props(default)] vertical: bool,
     #[props(default = SemanticTone::Muted)] tone: SemanticTone,
@@ -342,15 +298,17 @@ pub fn KeyHint(
             Row {
                 id,
                 gap: 1,
-                SurfaceText {
+                Text {
                     text: format!("[{shortcut}]"),
                     tone: SemanticTone::Primary,
                     bold: true,
                 }
-                SurfaceText {
-                    text: label,
-                    tone: SemanticTone::Muted,
-                    dim: true,
+                if !label.is_empty() {
+                    Text {
+                        text: label,
+                        tone: SemanticTone::Muted,
+                        dim: true,
+                    }
                 }
             }
         };
@@ -364,9 +322,11 @@ pub fn KeyHint(
                 class: "rounded border border-border bg-muted px-1.5 py-0.5 font-mono text-ui-xxs font-semibold text-foreground",
                 "{shortcut}"
             }
-            span {
-                class: "text-muted-foreground",
-                "{label}"
+            if !label.is_empty() {
+                span {
+                    class: "text-muted-foreground",
+                    "{label}"
+                }
             }
         }
     }
