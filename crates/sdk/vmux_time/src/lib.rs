@@ -16,6 +16,7 @@ pub use rate_limit::{
 };
 use scheduler::DeadlineSchedulerIndex;
 pub use throttle::{Pacer, Throttle, ThrottleDecision, ThrottlePolicy};
+pub use web_time::Instant;
 
 mod clock;
 mod deadline;

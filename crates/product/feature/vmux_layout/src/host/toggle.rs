@@ -103,7 +103,7 @@ impl LayoutTransition {
             ..
         } = *request;
         let side_sheet_open_width =
-            crate::event::SideSheetResizeEvent::live(settings.side_sheet.width).clamped();
+            crate::event::ClampedSideSheetWidth::from(settings.side_sheet.width).0;
         Self {
             hide: if url_only {
                 previous.is_some_and(|transition| transition.hide)
@@ -138,7 +138,7 @@ impl LayoutTransition {
                     .map(|transition| transition.pad_top_end)
                     .unwrap_or(pad_top_start)
             } else if hide {
-                settings.window.pad_top()
+                settings.window.padding
             } else {
                 0.0
             },
@@ -147,7 +147,7 @@ impl LayoutTransition {
                     .map(|transition| transition.pad_left_end)
                     .unwrap_or(pad_left_start)
             } else if hide {
-                settings.window.pad_left()
+                settings.window.padding
             } else {
                 0.0
             },
@@ -175,7 +175,7 @@ fn sync_window_padding(
             continue;
         }
         let (top, left) = if hidden_windows.contains(host.0) {
-            (settings.window.pad_top(), settings.window.pad_left())
+            (settings.window.padding, settings.window.padding)
         } else {
             (0.0, 0.0)
         };

@@ -307,16 +307,16 @@ struct NavigateContext<'w, 's> {
 impl NavigateContext<'_, '_> {
     fn resolve(&self, value: &str) -> Option<(Entity, Option<Entity>)> {
         let target = self.targets.target(value)?;
-        match target.kind() {
-            BrowserTargetKind::Pane => Some((target.entity(), None)),
+        match target.kind {
+            BrowserTargetKind::Pane => Some((target.entity, None)),
             BrowserTargetKind::Stack => {
                 let parent = self
                     .parents
-                    .get(target.entity())
+                    .get(target.entity)
                     .ok()
                     .map(ChildOf::parent)
                     .filter(|pane| self.targets.contains_pane(*pane))?;
-                Some((parent, Some(target.entity())))
+                Some((parent, Some(target.entity)))
             }
         }
     }

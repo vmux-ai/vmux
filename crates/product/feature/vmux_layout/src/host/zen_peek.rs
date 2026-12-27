@@ -4,7 +4,7 @@ use vmux_ecs::input::PointerUpdated;
 use vmux_ecs::{CascadeRemovePlugin, PointerSet};
 
 use crate::cef::LayoutCef;
-use crate::event::{HEADER_HEIGHT_PX, SideSheetResizeEvent};
+use crate::event::{ClampedSideSheetWidth, HEADER_HEIGHT_PX};
 use crate::overlay::LayoutOverlayActive;
 use crate::settings::LayoutSettings;
 use crate::toggle::{LayoutHidden, LayoutTransition};
@@ -44,7 +44,7 @@ fn track(
     let sheet_width = settings
         .iter()
         .next()
-        .map(|s| SideSheetResizeEvent::live(s.side_sheet.width).clamped())
+        .map(|s| ClampedSideSheetWidth::from(s.side_sheet.width).0)
         .unwrap_or(crate::event::SIDE_SHEET_WIDTH_PX);
     for event in events.read() {
         let Ok((window, peek)) = windows.get_mut(event.window) else {

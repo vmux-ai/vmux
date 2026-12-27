@@ -276,23 +276,19 @@ fn persist(
         (With<SideSheet>, Without<VmuxWindow>, Without<MainColumn>),
     >,
 ) {
-    let pad_top = settings.window.pad_top();
-    let pad_right = settings.window.pad_right();
-    let pad_bottom = settings.window.pad_bottom();
-    let pad_left = settings.window.pad_left();
+    let pad = settings.window.padding;
     let gap = crate::event::SIDE_SHEET_GAP_PX;
-    let configured_width =
-        crate::event::SideSheetResizeEvent::live(settings.side_sheet.width).clamped();
+    let configured_width = crate::event::ClampedSideSheetWidth::from(settings.side_sheet.width).0;
     for (host, mut node) in &mut window_q {
         if transitions.contains(host.0) {
             continue;
         }
         let full_padding = hidden_windows.contains(host.0);
         node.padding = UiRect {
-            top: Val::Px(if full_padding { pad_top } else { 0.0 }),
-            left: Val::Px(if full_padding { pad_left } else { 0.0 }),
-            right: Val::Px(pad_right),
-            bottom: Val::Px(pad_bottom),
+            top: Val::Px(if full_padding { pad } else { 0.0 }),
+            left: Val::Px(if full_padding { pad } else { 0.0 }),
+            right: Val::Px(pad),
+            bottom: Val::Px(pad),
         };
         node.column_gap = Val::Px(if full_padding { 0.0 } else { gap });
     }

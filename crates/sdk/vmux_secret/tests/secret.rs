@@ -45,7 +45,7 @@ fn memory_secret_crud_lifecycle_and_overwrite() {
     app.world_mut().write_message(SetRequest {
         store,
         key: key.clone(),
-        value: Value::new("sk-initial-token"),
+        value: Value::from("sk-initial-token"),
     });
     app.update();
     let stored = drain_messages::<Stored>(&mut app);
@@ -72,7 +72,7 @@ fn memory_secret_crud_lifecycle_and_overwrite() {
     app.world_mut().write_message(SetRequest {
         store,
         key: key.clone(),
-        value: Value::new("sk-rotated-token"),
+        value: Value::from("sk-rotated-token"),
     });
     app.update();
     let _ = drain_messages::<Stored>(&mut app);
@@ -139,7 +139,7 @@ fn invalid_keys_are_rejected_at_try_from_and_message_boundaries() {
     app.world_mut().write_message(SetRequest {
         store,
         key: raw_invalid.clone(),
-        value: Value::new("never-stored"),
+        value: Value::from("never-stored"),
     });
     app.world_mut().write_message(GetRequest {
         store,
@@ -179,12 +179,12 @@ fn multiple_isolated_store_entities_coexist() {
     app.world_mut().write_message(SetRequest {
         store: store_a,
         key: key.clone(),
-        value: Value::new("secret-alpha"),
+        value: Value::from("secret-alpha"),
     });
     app.world_mut().write_message(SetRequest {
         store: store_b,
         key: key.clone(),
-        value: Value::new("secret-beta"),
+        value: Value::from("secret-beta"),
     });
     app.update();
     let _ = drain_messages::<Stored>(&mut app);
@@ -245,7 +245,7 @@ fn missing_store_entity_emits_backend_unavailable() {
 #[test]
 fn secret_value_debug_redacts_plaintext_everywhere() {
     let plaintext = "super-sensitive-plaintext-99182736";
-    let secret = Value::new(plaintext);
+    let secret = Value::from(plaintext);
     let key = Key::try_from(("service", "account")).expect("valid key");
     let store = Entity::PLACEHOLDER;
 
@@ -293,7 +293,7 @@ fn secret_outcome_uses_sparse_set_storage_and_retires_on_next_frame() {
     app.world_mut().write_message(SetRequest {
         store,
         key: key.clone(),
-        value: Value::new("ephemeral"),
+        value: Value::from("ephemeral"),
     });
     app.update();
 

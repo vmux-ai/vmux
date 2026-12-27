@@ -10,7 +10,7 @@ use vmux_ecs::browser::{
 
 use crate::page_backend::{PageDocRevision, PageScriptDispatch};
 use crate::snapshot::LastSnapshotRefs;
-use crate::targets::{BrowserTarget, BrowserTargets};
+use crate::targets::{BrowserTarget, BrowserTargetKind, BrowserTargets};
 pub use vmux_ecs::browser::SensitivePaneMask;
 use vmux_ecs::layout::stack::FocusedStack;
 use vmux_webview::scripts::{InteractionScript, KeyChordScript, ScrollScript};
@@ -44,7 +44,10 @@ impl PageInteractionTargets<'_, '_> {
                     .local()
                     .pane
                     .filter(|pane| self.targets.contains_pane(*pane))
-                    .map(BrowserTarget::pane),
+                    .map(|entity| BrowserTarget {
+                        kind: BrowserTargetKind::Pane,
+                        entity,
+                    }),
             }?;
             self.targets
                 .webview(target)

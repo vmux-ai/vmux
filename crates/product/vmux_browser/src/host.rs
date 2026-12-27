@@ -7,8 +7,8 @@ use bevy::prelude::*;
 use vmux_contract::bookmark::BookmarkContextMenuActive;
 use vmux_contract::command_bar::CommandBarPanelActive;
 use vmux_contract::layout::{
-    HEADER_HEIGHT_PX, Header, LayoutHidden, LayoutOverlayActive, LayoutSettings, Open,
-    SIDE_SHEET_WIDTH_PX, SideSheet, SideSheetResizeEvent, ZenPeek,
+    ClampedSideSheetWidth, HEADER_HEIGHT_PX, Header, LayoutHidden, LayoutOverlayActive,
+    LayoutSettings, Open, SIDE_SHEET_WIDTH_PX, SideSheet, ZenPeek,
 };
 use vmux_ecs::layout::window::WindowHierarchy;
 use vmux_flex::prelude::*;
@@ -64,7 +64,7 @@ impl CefPointerRegions<'_, '_> {
                     .settings
                     .iter()
                     .next()
-                    .map(|s| SideSheetResizeEvent::live(s.side_sheet.width).clamped())
+                    .map(|s| ClampedSideSheetWidth::from(s.side_sheet.width).0)
                     .unwrap_or(SIDE_SHEET_WIDTH_PX);
                 if peek.side_sheet && logical.x <= sheet_w {
                     return true;

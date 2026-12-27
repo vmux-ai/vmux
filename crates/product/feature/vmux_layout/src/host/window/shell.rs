@@ -194,9 +194,8 @@ fn setup(
     let mut existing_space_ids: std::collections::HashSet<String> =
         spaces.iter().map(|id| id.0.clone()).collect();
     let mut next_space_number = existing_space_ids.len() + 1;
-    let (pad_right, pad_bottom) = (settings.window.pad_right(), settings.window.pad_bottom());
-    let side_sheet_width =
-        crate::event::SideSheetResizeEvent::live(settings.side_sheet.width).clamped();
+    let (pad_right, pad_bottom) = (settings.window.padding, settings.window.padding);
+    let side_sheet_width = crate::event::ClampedSideSheetWidth::from(settings.side_sheet.width).0;
     for (window_entity, window, new_workspace) in &windows {
         if roots.iter().any(|root| root.0 == window_entity) {
             continue;
@@ -257,9 +256,9 @@ fn setup(
             root,
             main_column,
             side_sheet_width,
-            pad_left: settings.window.pad_left(),
+            pad_left: settings.window.padding,
             pad_right,
-            pad_top: settings.window.pad_top(),
+            pad_top: settings.window.padding,
             pad_bottom,
         });
         if let Some(new_workspace) = new_workspace {

@@ -146,7 +146,10 @@ fn open(world: &mut World, state: &mut SystemState<(MessageReader<Open>, Authent
                 view: request.view,
             };
             host.commands
-                .spawn(BrowserBundle::with_title(&request.url, &request.title))
+                .spawn(BrowserBundle::from((
+                    request.url.as_str(),
+                    request.title.as_str(),
+                )))
                 .insert((
                     metadata,
                     Name::new(format!("Authentication: {}", request.title)),

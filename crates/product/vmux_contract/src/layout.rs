@@ -1,6 +1,6 @@
 #[cfg(feature = "contracts")]
 use std::collections::BTreeMap;
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 use bevy_ecs::entity::EntityHashSet;
 use bevy_ecs::prelude::{Component, Entity, EntityEvent, Message, ReflectComponent};
@@ -9,7 +9,7 @@ use serde::{Deserialize, Serialize};
 #[cfg(feature = "product")]
 use vmux_api::browser::BrowserModalState;
 use vmux_ecs::pane::{PANE_GAP_PX, PaneSplitDirection};
-use vmux_ecs::time::Clock;
+use vmux_ecs::time::{Clock, Instant};
 #[cfg(feature = "settings")]
 use vmux_feature::settings::SettingsSection;
 #[cfg(feature = "flex")]
@@ -191,36 +191,23 @@ impl From<(&str, LayoutOverlayKind)> for LayoutOverlayActive {
     }
 }
 
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct ClampedSideSheetWidth(pub f32);
+
+impl From<f32> for ClampedSideSheetWidth {
+    fn from(width: f32) -> Self {
+        if !width.is_finite() {
+            return Self(SIDE_SHEET_WIDTH_PX);
+        }
+        Self(width.clamp(SIDE_SHEET_MIN_WIDTH_PX, SIDE_SHEET_MAX_WIDTH_PX))
+    }
+}
+
 #[cfg(feature = "contracts")]
 #[vmux_api::ui_event(Copy)]
 pub struct SideSheetResizeEvent {
     pub width: f32,
     pub settled: bool,
-}
-
-#[cfg(feature = "contracts")]
-impl SideSheetResizeEvent {
-    pub fn live(width: f32) -> Self {
-        Self {
-            width,
-            settled: false,
-        }
-    }
-
-    pub fn settled(width: f32) -> Self {
-        Self {
-            width,
-            settled: true,
-        }
-    }
-
-    pub fn clamped(self) -> f32 {
-        if !self.width.is_finite() {
-            return SIDE_SHEET_WIDTH_PX;
-        }
-        self.width
-            .clamp(SIDE_SHEET_MIN_WIDTH_PX, SIDE_SHEET_MAX_WIDTH_PX)
-    }
 }
 
 #[cfg(feature = "contracts")]
@@ -235,16 +222,6 @@ pub struct WindowDragRegionEvent {
     pub top: f32,
     pub width: f32,
     pub height: f32,
-}
-
-#[cfg(feature = "contracts")]
-impl WindowDragRegionEvent {
-    pub fn is_finite(&self) -> bool {
-        self.left.is_finite()
-            && self.top.is_finite()
-            && self.width.is_finite()
-            && self.height.is_finite()
-    }
 }
 
 #[cfg(feature = "product")]
@@ -279,57 +256,29 @@ impl SettingsSection for LayoutSettings {
 }
 
 #[derive(Clone, Debug, PartialEq, Deserialize, Serialize)]
+#[serde(default)]
 pub struct SideSheetSettings {
-    #[serde(default = "SideSheetSettings::default_width")]
     pub width: f32,
-}
-
-impl SideSheetSettings {
-    fn default_width() -> f32 {
-        SIDE_SHEET_WIDTH_PX
-    }
 }
 
 impl Default for SideSheetSettings {
     fn default() -> Self {
         Self {
-            width: Self::default_width(),
+            width: SIDE_SHEET_WIDTH_PX,
         }
     }
 }
 
 #[derive(Clone, Debug, PartialEq, Deserialize, Serialize)]
+#[serde(default)]
 pub struct WindowSettings {
-    #[serde(default = "WindowSettings::default_padding")]
     pub padding: f32,
-}
-
-impl WindowSettings {
-    fn default_padding() -> f32 {
-        WINDOW_PAD_PX
-    }
-
-    pub fn pad_top(&self) -> f32 {
-        self.padding
-    }
-
-    pub fn pad_right(&self) -> f32 {
-        self.padding
-    }
-
-    pub fn pad_bottom(&self) -> f32 {
-        self.padding
-    }
-
-    pub fn pad_left(&self) -> f32 {
-        self.padding
-    }
 }
 
 impl Default for WindowSettings {
     fn default() -> Self {
         Self {
-            padding: Self::default_padding(),
+            padding: WINDOW_PAD_PX,
         }
     }
 }
@@ -352,55 +301,33 @@ impl Default for FocusRingColor {
 }
 
 #[derive(Clone, Debug, PartialEq, Deserialize, Serialize)]
+#[serde(default)]
 pub struct FocusRingSettings {
-    #[serde(default = "FocusRingSettings::default_width")]
     pub width: f32,
-    #[serde(default = "FocusRingSettings::default_color")]
     pub color: FocusRingColor,
-}
-
-impl FocusRingSettings {
-    fn default_width() -> f32 {
-        1.5
-    }
-
-    fn default_color() -> FocusRingColor {
-        FocusRingColor::default()
-    }
 }
 
 impl Default for FocusRingSettings {
     fn default() -> Self {
         Self {
-            width: Self::default_width(),
-            color: Self::default_color(),
+            width: 1.5,
+            color: FocusRingColor::default(),
         }
     }
 }
 
 #[derive(Clone, Debug, PartialEq, Deserialize, Serialize)]
+#[serde(default)]
 pub struct PaneSettings {
-    #[serde(default = "PaneSettings::default_gap")]
     pub gap: f32,
-    #[serde(default = "PaneSettings::default_focus_follows_mouse")]
     pub focus_follows_mouse: bool,
-}
-
-impl PaneSettings {
-    fn default_gap() -> f32 {
-        PANE_GAP_PX
-    }
-
-    fn default_focus_follows_mouse() -> bool {
-        true
-    }
 }
 
 impl Default for PaneSettings {
     fn default() -> Self {
         Self {
-            gap: Self::default_gap(),
-            focus_follows_mouse: Self::default_focus_follows_mouse(),
+            gap: PANE_GAP_PX,
+            focus_follows_mouse: true,
         }
     }
 }

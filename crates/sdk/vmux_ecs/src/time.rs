@@ -2,9 +2,9 @@ use std::marker::PhantomData;
 
 pub use vmux_time::{
     BackoffPolicy, Clock, ClockHandle, Deadline, DeadlineReached, DeadlineScheduler,
-    DeadlineSchedulerHandle, DeadlineSchedulerOps, DeadlineSet, DeadlineSync, Debounce, Pacer,
-    RateLimitDecision, RateLimitPlugin, RateLimitPolicy, RateLimiter, RateLimiters, RetryBackoff,
-    Throttle, ThrottleDecision, ThrottlePolicy, TimePlugin, TimeWake,
+    DeadlineSchedulerHandle, DeadlineSchedulerOps, DeadlineSet, DeadlineSync, Debounce, Instant,
+    Pacer, RateLimitDecision, RateLimitPlugin, RateLimitPolicy, RateLimiter, RateLimiters,
+    RetryBackoff, Throttle, ThrottleDecision, ThrottlePolicy, TimePlugin, TimeWake,
 };
 
 #[vmux_macro::phantom_default]

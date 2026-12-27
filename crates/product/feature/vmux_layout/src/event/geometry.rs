@@ -1,7 +1,7 @@
 pub use vmux_contract::layout::{
-    CEF_RESERVED_HEIGHT_PX, HEADER_HEIGHT_PX, SIDE_SHEET_GAP_PX, SIDE_SHEET_MAX_WIDTH_PX,
-    SIDE_SHEET_MIN_WIDTH_PX, SIDE_SHEET_WIDTH_PX, SideSheetResizeEvent, TRAFFIC_LIGHTS_PAD_PX,
-    WINDOW_PAD_PX, WindowDragRegionEvent,
+    CEF_RESERVED_HEIGHT_PX, ClampedSideSheetWidth, HEADER_HEIGHT_PX, SIDE_SHEET_GAP_PX,
+    SIDE_SHEET_MAX_WIDTH_PX, SIDE_SHEET_MIN_WIDTH_PX, SIDE_SHEET_WIDTH_PX, SideSheetResizeEvent,
+    TRAFFIC_LIGHTS_PAD_PX, WINDOW_PAD_PX, WindowDragRegionEvent,
 };
 
 #[vmux_api::contract(Default, Eq)]

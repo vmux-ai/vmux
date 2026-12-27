@@ -6,9 +6,9 @@ use vmux_flex::prelude::{Node, Val};
 use vmux_profile::{ProjectsRootError, ProjectsRootFilter, ProjectsRootQuery};
 
 use crate::event::{
-    SideSheetProjectOpenRequest, SideSheetProjectPageOpenRequest, SideSheetResizeEvent,
-    SideSheetSectionRequest, SideSheetStackActivateRequest, SideSheetStackCloseRequest,
-    SideSheetStackCreateRequest,
+    ClampedSideSheetWidth, SideSheetProjectOpenRequest, SideSheetProjectPageOpenRequest,
+    SideSheetResizeEvent, SideSheetSectionRequest, SideSheetStackActivateRequest,
+    SideSheetStackCloseRequest, SideSheetStackCreateRequest,
 };
 use crate::{
     pane::{Pane, PaneHoverCooldown, PaneSplit, SideSheetCardCollapsed},
@@ -42,7 +42,7 @@ fn resize(
     saves: Option<MessageWriter<SettingsSaveRequest>>,
 ) {
     let resize = trigger.event().payload;
-    let next = resize.clamped();
+    let next = ClampedSideSheetWidth::from(resize.width).0;
     let mut accepted = false;
     for (entity, position, mut node) in &mut sheets {
         if scope.contains(trigger.event_target(), entity) && *position == SideSheetPosition::Left {

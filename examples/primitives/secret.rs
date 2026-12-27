@@ -21,7 +21,7 @@ fn main() {
     app.world_mut().write_message(SetRequest {
         store,
         key: key.clone(),
-        value: Value::new("demo-token-42"),
+        value: Value::from("demo-token-42"),
     });
     app.update();
     for event in app.world_mut().resource_mut::<Messages<Stored>>().drain() {
