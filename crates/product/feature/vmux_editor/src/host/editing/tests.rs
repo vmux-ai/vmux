@@ -186,9 +186,14 @@ mod edit_flow_tests {
 }
 
 mod input_lifecycle_tests {
+    use std::path::PathBuf;
+
     use super::*;
+    use crate::edit::{Document, EditMode};
     use crate::host::editor::{FileDocumentRevision, FileView};
     use crate::host::file_lifecycle::{FileLifecyclePlugin, FileLoadTask};
+    use crate::host::media::MediaPlugin;
+    use vmux_test::{EntityLeakAssertion, TestApp};
 
     struct Fixture {
         app: App,
@@ -440,11 +445,11 @@ mod input_lifecycle_tests {
             .app
             .world_mut()
             .entity_mut(fixture.entity)
-            .insert(crate::edit::Document::new(
+            .insert(Document::new(
                 fixture.directory.path().join("input.rs"),
                 "Rust".into(),
                 "replacement\n",
-                crate::edit::EditMode::Insert,
+                EditMode::Insert,
             ));
         fixture.flush();
         assert_eq!(fixture.buffer(), "replacement\n");
@@ -493,5 +498,41 @@ mod input_lifecycle_tests {
                 .unwrap()
                 .dirty
         );
+    }
+
+    #[test]
+    fn editor_document_lifecycle_has_zero_entity_leaks_over_100_cycles() {
+        let mut harness =
+            TestApp::new(1_700_000_000_000).with_plugins((EditExecutionPlugin, MediaPlugin));
+        let mut iteration = 0usize;
+
+        let _ = EntityLeakAssertion::from((&mut harness.app, 100, |app: &mut App| {
+            iteration += 1;
+            let path = PathBuf::from(format!("/tmp/doc_{iteration}.rs"));
+            let entity = app
+                .world_mut()
+                .spawn((
+                    FileView { path: path.clone() },
+                    Document::new(path, "Rust".into(), "fn main() {}\n", EditMode::Insert),
+                ))
+                .id();
+            app.update();
+
+            EditRequest::new(
+                entity,
+                vec![
+                    EditCommand::InsertText("pub ".into()),
+                    EditCommand::ReplaceText(format!("pub fn main_{iteration}() {{}}\n")),
+                    EditCommand::Undo,
+                    EditCommand::Redo,
+                ],
+            )
+            .emit_world(app.world_mut());
+            app.update();
+
+            app.world_mut().entity_mut(entity).despawn();
+            app.update();
+            app.update();
+        }));
     }
 }

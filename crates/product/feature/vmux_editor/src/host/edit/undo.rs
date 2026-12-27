@@ -2,6 +2,8 @@ use ropey::Rope;
 
 use crate::edit::command::Selection;
 
+pub(crate) const MAX_UNDO_REVISIONS: usize = 2048;
+
 #[derive(bevy_ecs::prelude::Component)]
 pub struct History {
     ropes: Vec<Rope>,
@@ -54,6 +56,31 @@ impl From<(&mut History, &Rope, &[Selection], u64)> for HistoryPush {
         history.children.push(Vec::new());
         history.children[current].push(index);
         history.current = index;
+        let limit = MAX_UNDO_REVISIONS.max(1);
+        if history.ropes.len() > limit {
+            let excess = (history.ropes.len() - limit).min(history.current);
+            if excess > 0 {
+                history.ropes.drain(..excess);
+                history.selections.drain(..excess);
+                history.revs.drain(..excess);
+                history.seqs.drain(..excess);
+                history.parents.drain(..excess);
+                history.children.drain(..excess);
+                for parent in &mut history.parents {
+                    *parent = parent.and_then(|value| value.checked_sub(excess));
+                }
+                for children in &mut history.children {
+                    children.retain_mut(|child| match child.checked_sub(excess) {
+                        Some(shifted) => {
+                            *child = shifted;
+                            true
+                        }
+                        None => false,
+                    });
+                }
+                history.current -= excess;
+            }
+        }
         Self
     }
 }
@@ -257,5 +284,88 @@ mod tests {
         assert!(doc.time(false, 2));
         assert_eq!(doc.text(), "0");
         assert!(!doc.time(false, 1), "already at the oldest state");
+    }
+
+    #[test]
+    fn linear_history_is_bounded_and_preserves_undo_redo_invariants() {
+        let mut doc = Doc::new("rev-0");
+        let total_edits = super::MAX_UNDO_REVISIONS + 64;
+        for step in 1..=total_edits {
+            doc.edit(&format!("rev-{step}"));
+        }
+
+        let history = doc
+            .app
+            .world()
+            .get::<super::History>(doc.entity)
+            .expect("history exists");
+        assert_eq!(history.ropes.len(), super::MAX_UNDO_REVISIONS);
+        assert_eq!(history.selections.len(), super::MAX_UNDO_REVISIONS);
+        assert_eq!(history.revs.len(), super::MAX_UNDO_REVISIONS);
+        assert_eq!(history.seqs.len(), super::MAX_UNDO_REVISIONS);
+        assert_eq!(history.parents.len(), super::MAX_UNDO_REVISIONS);
+        assert_eq!(history.children.len(), super::MAX_UNDO_REVISIONS);
+        assert!(history.current < super::MAX_UNDO_REVISIONS);
+        for (index, parent) in history.parents.iter().enumerate() {
+            if let Some(parent_index) = *parent {
+                assert!(parent_index < index);
+                assert!(history.children[parent_index].contains(&index));
+            }
+        }
+        for (index, children) in history.children.iter().enumerate() {
+            for &child in children {
+                assert!(child > index && child < super::MAX_UNDO_REVISIONS);
+                assert_eq!(history.parents[child], Some(index));
+            }
+        }
+
+        let mut undo_steps = 0;
+        while doc.undo() {
+            undo_steps += 1;
+        }
+        assert_eq!(undo_steps, super::MAX_UNDO_REVISIONS - 1);
+        assert_eq!(
+            doc.text(),
+            format!("rev-{}", total_edits - (super::MAX_UNDO_REVISIONS - 1))
+        );
+
+        let mut redo_steps = 0;
+        while doc.redo() {
+            redo_steps += 1;
+        }
+        assert_eq!(redo_steps, super::MAX_UNDO_REVISIONS - 1);
+        assert_eq!(doc.text(), format!("rev-{total_edits}"));
+    }
+
+    #[test]
+    fn branched_history_remains_consistent_after_pruning_past_cap() {
+        let mut doc = Doc::new("base");
+        doc.edit("branch-a-1");
+        doc.edit("branch-a-2");
+        assert!(doc.undo());
+        assert!(doc.undo());
+        assert_eq!(doc.text(), "base");
+
+        let total_main = super::MAX_UNDO_REVISIONS + 20;
+        for step in 1..=total_main {
+            doc.edit(&format!("main-{step}"));
+        }
+
+        let history = doc
+            .app
+            .world()
+            .get::<super::History>(doc.entity)
+            .expect("history exists");
+        assert_eq!(history.ropes.len(), super::MAX_UNDO_REVISIONS);
+        assert_eq!(doc.text(), format!("main-{total_main}"));
+
+        assert!(doc.undo());
+        assert_eq!(doc.text(), format!("main-{}", total_main - 1));
+        assert!(doc.redo());
+        assert_eq!(doc.text(), format!("main-{total_main}"));
+        assert!(doc.time(false, 5));
+        assert_eq!(doc.text(), format!("main-{}", total_main - 5));
+        assert!(doc.time(true, 5));
+        assert_eq!(doc.text(), format!("main-{total_main}"));
     }
 }

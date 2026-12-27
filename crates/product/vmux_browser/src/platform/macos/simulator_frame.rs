@@ -4,7 +4,7 @@ use std::time::Duration;
 
 use bevy_ecs::prelude::Component;
 use bevy_log::error;
-use vmux_job::blocking::BlockingPool;
+use vmux_job::blocking::{BlockingPool, BlockingTask};
 use vmux_page::AssetReply;
 
 use super::LoopbackHttpRequest;
@@ -33,14 +33,49 @@ pub(super) struct SimulatorFrameRequest {
 
 pub(super) struct SimulatorFrameProxy {
     current_job: Arc<AtomicU64>,
+    active: ActiveSimulatorTask,
     pool: SimulatorFramePool,
 }
 
-struct SimulatorFrameJob {
+struct ActiveSimulatorTask {
+    current: Arc<AtomicU64>,
+    task: Mutex<Option<BlockingTask<()>>>,
+}
+
+impl Drop for ActiveSimulatorTask {
+    fn drop(&mut self) {
+        let _ = self
+            .current
+            .try_update(Ordering::AcqRel, Ordering::Acquire, |current| {
+                Some(current.wrapping_add(1).max(1))
+            });
+        let active = self.task.lock().unwrap_or_else(|e| e.into_inner()).take();
+        drop(active);
+    }
+}
+
+struct SimulatorReplyGuard {
     id: u64,
     current: Arc<AtomicU64>,
-    request: SimulatorFrameRequest,
     reply: Arc<Mutex<Option<AssetReply>>>,
+}
+
+impl Drop for SimulatorReplyGuard {
+    fn drop(&mut self) {
+        if let Some(reply) = self.reply.lock().unwrap_or_else(|e| e.into_inner()).take() {
+            let reason = if self.current.load(Ordering::Acquire) == self.id {
+                "simulator frame queue full"
+            } else {
+                "simulator frame request was superseded"
+            };
+            reply.fail(reason);
+        }
+    }
+}
+
+struct SimulatorFrameJob {
+    request: SimulatorFrameRequest,
+    guard: SimulatorReplyGuard,
 }
 
 pub(super) struct SimulatorFrame {
@@ -50,8 +85,13 @@ pub(super) struct SimulatorFrame {
 
 impl SimulatorFrameProxy {
     pub(super) fn new(pool: SimulatorFramePool) -> Self {
+        let current_job = Arc::new(AtomicU64::new(0));
         Self {
-            current_job: Arc::new(AtomicU64::new(0)),
+            active: ActiveSimulatorTask {
+                current: Arc::clone(&current_job),
+                task: Mutex::new(None),
+            },
+            current_job,
             pool,
         }
     }
@@ -66,15 +106,23 @@ impl SimulatorFrameProxy {
         let id = previous.wrapping_add(1).max(1);
         let slot = Arc::new(Mutex::new(Some(reply)));
         let job = SimulatorFrameJob {
-            id,
-            current: self.current_job.clone(),
             request,
-            reply: Arc::clone(&slot),
+            guard: SimulatorReplyGuard {
+                id,
+                current: self.current_job.clone(),
+                reply: Arc::clone(&slot),
+            },
         };
         if let Some(task) = self.pool.0.spawn(None, move || {
             job.run();
         }) {
-            std::mem::forget(task);
+            let previous_task = self
+                .active
+                .task
+                .lock()
+                .unwrap_or_else(|e| e.into_inner())
+                .replace(task);
+            drop(previous_task);
         } else if let Some(reply) = slot.lock().unwrap_or_else(|e| e.into_inner()).take() {
             reply.fail("simulator frame queue full");
         }
@@ -83,7 +131,13 @@ impl SimulatorFrameProxy {
 
 impl SimulatorFrameJob {
     fn run(self) {
-        let Some(reply) = self.reply.lock().unwrap_or_else(|e| e.into_inner()).take() else {
+        let Some(reply) = self
+            .guard
+            .reply
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .take()
+        else {
             return;
         };
         if !self.is_current() {
@@ -109,7 +163,7 @@ impl SimulatorFrameJob {
     }
 
     fn is_current(&self) -> bool {
-        self.current.load(Ordering::Acquire) == self.id
+        self.guard.current.load(Ordering::Acquire) == self.guard.id
     }
 }
 

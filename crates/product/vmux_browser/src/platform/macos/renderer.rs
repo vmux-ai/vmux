@@ -13,7 +13,7 @@ use vmux_cef::prelude::{BinHostEmitEvent, RequestReload, RequestReloadIgnoreCach
 use vmux_contract::{ResolvedColorScheme, ResolvedScheme};
 use vmux_ecs::layout::surface::{Loading, SurfaceBlocked, WarmPageSpare};
 use vmux_ecs::page::PageReady;
-use vmux_job::blocking::BlockingPool;
+use vmux_job::blocking::{BlockingPool, BlockingTask};
 use vmux_page::{
     Appearance, PageSurfaceAppearance, PlatformWebView, WryWebView, WryWebViewSet, WryWebViews,
 };
@@ -68,6 +68,7 @@ impl Plugin for PageRendererPlugin {
 pub(crate) struct PageRenderer {
     retired: Vec<RetiredPage>,
     retirement_wake_pending: Arc<AtomicBool>,
+    retirement_wake_task: Option<BlockingTask<()>>,
     retirement_wake_pool: BlockingPool,
 }
 
@@ -76,6 +77,7 @@ impl Default for PageRenderer {
         Self {
             retired: Vec::new(),
             retirement_wake_pending: Arc::new(AtomicBool::new(false)),
+            retirement_wake_task: None,
             retirement_wake_pool: BlockingPool::new("vmux-retired-wake", 1, 8),
         }
     }
@@ -170,11 +172,12 @@ impl PageRenderer {
         self.schedule_retirement_wake(now, proxy);
     }
 
-    fn schedule_retirement_wake(&self, now: Instant, proxy: Option<&EventLoopProxyWrapper>) {
-        let Some(proxy) = proxy else {
-            return;
-        };
-        let Some(deadline) = self.retired.iter().map(|surface| surface.expires_at).min() else {
+    fn schedule_retirement_wake(&mut self, now: Instant, proxy: Option<&EventLoopProxyWrapper>) {
+        let _ = self.retirement_wake_task.take_if(|task| task.is_finished());
+        let (Some(proxy), Some(deadline)) = (
+            proxy,
+            self.retired.iter().map(|surface| surface.expires_at).min(),
+        ) else {
             return;
         };
         if self
@@ -186,16 +189,18 @@ impl PageRenderer {
         }
         let delay = deadline.saturating_duration_since(now);
         let pending = self.retirement_wake_pending.clone();
-        let fallback_pending = self.retirement_wake_pending.clone();
         let proxy: EventLoopProxy<WinitUserEvent> = (**proxy).clone();
-        if let Some(task) = self.retirement_wake_pool.spawn(None, move || {
-            std::thread::sleep(delay);
-            pending.store(false, Ordering::Release);
-            let _ = proxy.send_event(WinitUserEvent::WakeUp);
-        }) {
-            std::mem::forget(task);
-        } else {
-            fallback_pending.store(false, Ordering::Release);
+        match self
+            .retirement_wake_pool
+            .try_spawn_with_cancel(None, move |cancel| {
+                std::thread::sleep(delay);
+                pending.store(false, Ordering::Release);
+                if !cancel.is_canceled() {
+                    let _ = proxy.send_event(WinitUserEvent::WakeUp);
+                }
+            }) {
+            Ok(task) => self.retirement_wake_task = Some(task),
+            Err(_) => self.retirement_wake_pending.store(false, Ordering::Release),
         }
     }
 }

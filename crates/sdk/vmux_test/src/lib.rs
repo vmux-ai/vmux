@@ -15,6 +15,7 @@ pub use core_plugins::TestCorePlugins;
 pub use harness::TestApp;
 #[cfg(feature = "http-bridge")]
 pub use http_bridge::{TestHttpApp, TestHttpBridge};
+pub use leak::{EntityLeakAssertion, EntityLeakCheck};
 pub use mock_http::{MockHttpRequests, MockHttpServer};
 pub use page_harness::TestPageHandle;
 pub use temp_dir::{TestDirError, TestTempDir};
@@ -25,6 +26,7 @@ mod core_plugins;
 mod harness;
 #[cfg(feature = "http-bridge")]
 mod http_bridge;
+mod leak;
 mod mock_http;
 mod page_harness;
 mod temp_dir;
