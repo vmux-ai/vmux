@@ -189,8 +189,6 @@ crates/sdk/vmux_package/src/package/notary.rs|1
 crates/sdk/vmux_package/src/updates/transitions.rs|1
 crates/sdk/vmux_package/src/updates/workers.rs|1
 crates/sdk/vmux_process/src/plugin/interact.rs|1
-crates/sdk/vmux_store/src/document/sync.rs|1
-crates/sdk/vmux_store/src/view_prefs.rs|1
 crates/sdk/vmux_tool/src/package/lifecycle.rs|2
 crates/sdk/vmux_tool/src/package/run.rs|1
 crates/sdk/vmux_tool/src/storage/read.rs|1

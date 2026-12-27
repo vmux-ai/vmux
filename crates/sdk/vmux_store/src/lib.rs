@@ -16,28 +16,19 @@ pub use document::{
     DocumentReloadRequest, DocumentSaved, DocumentStoreConfig, DocumentStoreError,
     DocumentStorePhase, DocumentStoreSet, DocumentStoreState, DocumentWriteMode,
 };
-pub use file_store::{
-    FileLoadRequest, FileLoadResult, FileSaveRequest, FileSaveResult, FileStoreCodec,
-    FileStoreError, FileStorePlugin, FileStoreSet, StoreScope, StoreTicket, StoreTicketClock,
-};
 pub use register::RegisterDomainPlugin;
 pub use schema::{Schema, SchemaPlugin, StoreDomain, Types};
 pub use state::{Phase, State};
 pub use store::StorePlugin;
+pub use ticket::{StoreScope, StoreTicket, StoreTicketClock};
 pub use track::TrackDomainPlugin;
 pub use validate::{
     ReflectStoreValidator, RestoreValidationError, RestoreValidator, RestoreValidatorKind,
     RestoreValidatorOps, StoreValidator, StoreValidatorPlugin, StoreValidators,
 };
-pub use view_prefs::{
-    PageViewPrefs, PageViewPrefsChanged, PageViewPrefsPlugin, PageViewPrefsSet, ResetViewPrefs,
-    SetSortOrder, SetSplitRatio, SetViewDensity, SetViewFilter, ToggleColumnVisibility,
-    ViewDensity, ViewPreference,
-};
 
 mod autosave;
 mod document;
-mod file_store;
 pub mod raw;
 mod register;
 mod schema;
@@ -46,6 +37,6 @@ mod storage;
 mod store;
 #[cfg(test)]
 mod tests;
+mod ticket;
 mod track;
 mod validate;
-mod view_prefs;

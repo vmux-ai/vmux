@@ -48,10 +48,6 @@ const ALLOWLISTED_TRAITS: &[(&str, &str)] = &[
     ("crates/sdk/vmux_sdk/src/prelude.rs", "EcsKey"),
     ("crates/sdk/vmux_sdk/src/prelude.rs", "EcsResource"),
     ("crates/sdk/vmux_sdk/src/prelude.rs", "EcsValue"),
-    (
-        "crates/sdk/vmux_store/src/file_store/types.rs",
-        "FileStoreCodec",
-    ),
     ("crates/sdk/vmux_store/src/schema.rs", "Schema"),
     ("crates/sdk/vmux_tool/src/registry.rs", "ToolInput"),
 ];
@@ -184,20 +180,17 @@ fn trait_policy_allows_metadata_codecs_and_rejects_other_non_platform_traits() {
             .is_empty()
     );
 
-    let allowlisted_codec = syn::parse_file(
+    let allowlisted_schema = syn::parse_file(
         r#"
-        pub trait FileStoreCodec: Send + Sync + 'static {
-            type Snapshot;
+        pub trait Schema: Send + Sync + Sized + 'static {
+            fn register();
         }
         "#,
     )
-    .expect("parse allowlisted codec");
+    .expect("parse allowlisted schema");
     assert!(
-        collect_non_allowlisted_traits(
-            "crates/sdk/vmux_store/src/file_store/types.rs",
-            &allowlisted_codec
-        )
-        .is_empty()
+        collect_non_allowlisted_traits("crates/sdk/vmux_store/src/schema.rs", &allowlisted_schema)
+            .is_empty()
     );
 
     let os_outside_platform = syn::parse_file(

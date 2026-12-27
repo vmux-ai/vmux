@@ -1802,13 +1802,9 @@ crates/sdk/vmux_shell/src/platform/linux.rs|1
 crates/sdk/vmux_shell/tests/shell.rs|1
 crates/sdk/vmux_store/src/document/tests.rs|15
 crates/sdk/vmux_store/src/document/types.rs|1
-crates/sdk/vmux_store/src/file_store/queue.rs|2
-crates/sdk/vmux_store/src/file_store/tests.rs|5
-crates/sdk/vmux_store/src/file_store/types.rs|3
 crates/sdk/vmux_store/src/storage.rs|5
 crates/sdk/vmux_store/src/tests.rs|1
 crates/sdk/vmux_store/src/validate.rs|4
-crates/sdk/vmux_store/src/view_prefs.rs|3
 crates/sdk/vmux_task/src/io.rs|5
 crates/sdk/vmux_task/src/lib.rs|14
 crates/sdk/vmux_task/src/tokio_task.rs|4

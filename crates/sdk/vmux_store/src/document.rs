@@ -7,7 +7,7 @@ use serde::{Serialize, de::DeserializeOwned};
 use vmux_task::{IoTaskPlugin, IoTaskSet};
 
 use crate::autosave::{AutoSavePlugin, AutoSaveSet};
-use crate::file_store::StoreTicketClock;
+use crate::ticket::StoreTicketClock;
 
 pub use types::{
     DocumentFlushRequest, DocumentFormat, DocumentLoaded, DocumentRecovered, DocumentReloadRequest,

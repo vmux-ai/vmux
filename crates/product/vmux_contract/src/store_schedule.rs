@@ -1,7 +1,7 @@
 use bevy_app::{App, Last, Plugin, Update};
 use bevy_ecs::prelude::IntoScheduleConfigs;
 use vmux_ecs::{FrameSet, ShutdownSet};
-use vmux_store::{AutoSaveSet, DocumentStoreSet, FileStoreSet};
+use vmux_store::{AutoSaveSet, DocumentStoreSet};
 
 pub struct StoreSchedulePlugin;
 
@@ -27,16 +27,6 @@ impl Plugin for StoreSchedulePlugin {
                 DocumentStoreSet::Sync.in_set(FrameSet::Reconcile),
                 DocumentStoreSet::Dispatch.in_set(FrameSet::Reconcile),
             ),
-        )
-        .configure_sets(
-            Update,
-            (
-                FileStoreSet::Collect,
-                FileStoreSet::Admit,
-                FileStoreSet::Dispatch,
-            )
-                .chain()
-                .in_set(FrameSet::Io),
         )
         .configure_sets(Last, ShutdownSet::Request.before(AutoSaveSet::Flush));
     }

@@ -1,5 +1,6 @@
 use std::marker::PhantomData;
 use std::path::{Path, PathBuf};
+use std::time::Duration;
 
 use bevy_app::{App, AppExit, Last, PostUpdate};
 use bevy_ecs::prelude::*;
@@ -8,7 +9,6 @@ use vmux_time::{
     BackoffPolicy, Clock, Deadline, DeadlinePlugin, DeadlineReached, DeadlineSet, Debounce,
     RetryBackoff, TimePlugin,
 };
-use web_time::Duration;
 
 use crate::state::{Phase, State};
 
