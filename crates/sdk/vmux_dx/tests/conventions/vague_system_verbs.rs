@@ -94,7 +94,7 @@ fn vague_system_verbs_flags_vague_systems_and_allows_crisp_verbs_callbacks_and_t
             id
         }
 
-        #[component]
+        __COMP__
         fn handle_ui_component(res: Res<Bar>) -> Element {
             todo!()
         }
@@ -126,7 +126,8 @@ fn vague_system_verbs_flags_vague_systems_and_allows_crisp_verbs_callbacks_and_t
             fn process_in_test_mod(query: Query<&Foo>) {}
         }
     "#;
-    let file = syn::parse_file(source).expect("parse vague_system_verbs fixture");
+    let source = source.replace("__COMP__", "#[component]");
+    let file = syn::parse_file(&source).expect("parse vague_system_verbs fixture");
     let registered = collect_file_registered_systems(&file);
     let found =
         collect_file_vague_system_verbs("crates/sdk/vmux_demo/src/lib.rs", &file, &registered);
