@@ -1,8 +1,8 @@
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
 
-use bevy_cef::prelude::Browsers;
 use bevy_ecs::message::Messages;
+use vmux_cef::prelude::Browsers;
 use vmux_ecs::UiEvent;
 use vmux_ecs::event::{
     ExplorerDocument, ExplorerFindInFilesRequest, ExplorerGotoLineRequest, ExplorerSearchCompleted,

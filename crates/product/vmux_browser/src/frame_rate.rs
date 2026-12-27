@@ -7,10 +7,10 @@ use bevy::{
     prelude::*,
     winit::{EventLoopProxyWrapper, WinitUserEvent},
 };
-use bevy_cef::core::prelude::MessageLoopWakePolicy;
-use bevy_cef::prelude::*;
 use vmux_api::BinEvent;
 use vmux_api::command_bar::CommandBarUiState;
+use vmux_cef::core::prelude::MessageLoopWake;
+use vmux_cef::prelude::*;
 use vmux_contract::overlay::{OverlayShownInline, OverlayState, WindowOverlay};
 use vmux_ecs::time::{Clock, Deadline, DeadlinePlugin};
 use vmux_layout::Browser;
@@ -60,15 +60,16 @@ fn refresh_layout_hover(
     mut layouts: Populated<(Entity, &HostWindow, &mut CefHoverPosition), With<LayoutCef>>,
     regions: CefPointerRegions,
     captures: Query<(), (With<LayoutCef>, LayoutPointerCapture)>,
-    suppress: Res<CefSuppressPointerInput>,
+    suppress: Query<&CefSuppressPointerInput>,
 ) {
+    let suppressed = suppress.iter().any(|state| state.0);
     for (layout, host, mut hover) in &mut layouts {
         let Ok((window, pointer, capture)) = pointers.get(host.0) else {
             continue;
         };
         let owner = capture.claim.owner;
         let enabled =
-            !suppress.0 && !pointer.cancelled && owner.is_none_or(|owner| owner == layout);
+            !suppressed && !pointer.cancelled && owner.is_none_or(|owner| owner == layout);
         let position = pointer
             .position_px
             .map(|position| position / window.resolution.scale_factor());
@@ -198,7 +199,7 @@ fn request_layout_frame_burst(
     clock: Option<Res<Clock>>,
     mut commands: Commands,
     proxy: Option<Res<EventLoopProxyWrapper>>,
-    wake_policy: Option<Res<MessageLoopWakePolicy>>,
+    wake_policy: Option<Res<MessageLoopWake>>,
 ) {
     if trigger.id() != LayoutUiState::id() && trigger.id() != CommandBarUiState::id() {
         return;
@@ -210,7 +211,11 @@ fn request_layout_frame_burst(
         .as_deref()
         .map_or_else(Instant::now, |clock| clock.now());
     cap.0 = LayoutFrameRateState::LAYOUT_ACTIVE;
-    browsers.set_windowless_frame_rate(&trigger.webview(), LayoutFrameRateState::LAYOUT_ACTIVE);
+    set_windowless_frame_rate(
+        &browsers,
+        &trigger.webview(),
+        LayoutFrameRateState::LAYOUT_ACTIVE,
+    );
     match state {
         Some(mut state) => state.last_emit = Some(now),
         None => {
@@ -433,7 +438,7 @@ mod tests {
         app.add_plugins(MinimalPlugins)
             .add_observer(request_layout_frame_burst);
         app.world_mut().insert_non_send(Browsers::default());
-        let wake_policy = MessageLoopWakePolicy::default();
+        let wake_policy = MessageLoopWake::default();
         wake_policy.set_min_wake_interval(std::time::Duration::from_millis(250));
         app.insert_resource(wake_policy.clone());
         let other = app.world_mut().spawn_empty().id();

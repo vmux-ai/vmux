@@ -1,6 +1,6 @@
-use bevy_cef::prelude::Browsers;
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
+use vmux_cef::prelude::Browsers;
 use vmux_ecs::{UiEvent, UiIpcEventPlugin, UiPageReady};
 
 use bevy_app::prelude::*;

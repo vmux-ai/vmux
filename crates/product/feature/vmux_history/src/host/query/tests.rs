@@ -1,5 +1,5 @@
 use super::*;
-use bevy_cef::prelude::{BinIpcEpoch, BinIpcNavigationRevision, BinIpcSurfaceGeneration};
+use vmux_cef::prelude::{BinIpcEpoch, BinIpcNavigationRevision, BinIpcSurfaceGeneration};
 
 #[derive(Resource, Default)]
 struct Published(Vec<crate::state::HistoryUiState>);

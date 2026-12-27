@@ -5,8 +5,6 @@ use bevy::ecs::system::NonSendMarker;
 use bevy::prelude::*;
 use bevy::window::PrimaryWindow;
 use bevy::winit::{EventLoopProxyWrapper, WINIT_WINDOWS, WinitUserEvent};
-use bevy_cef::core::prelude::MessageLoopWakePolicy;
-use bevy_cef::prelude::HostWindow;
 use objc2::MainThreadMarker;
 use objc2::rc::Retained;
 use objc2::runtime::{AnyObject, ProtocolObject};
@@ -17,6 +15,8 @@ use objc2_app_kit::{
 };
 use objc2_foundation::{NSNotification, NSNotificationCenter, NSObjectProtocol};
 use raw_window_handle::{HasWindowHandle, RawWindowHandle};
+use vmux_cef::core::prelude::MessageLoopWake;
+use vmux_cef::prelude::HostWindow;
 use vmux_ecs::time::{Clock, Deadline, DeadlinePlugin};
 use vmux_flex::prelude::*;
 use vmux_input::{PointerInbox, PointerUpdated, WheelInbox};
@@ -386,7 +386,7 @@ fn activate(
 fn install_input_wake_monitor(
     proxy: Option<Res<EventLoopProxyWrapper>>,
     runtime: Option<Res<vmux_ecs::TokioRuntime>>,
-    cef_wake_policy: Res<MessageLoopWakePolicy>,
+    cef_wake_policy: Res<MessageLoopWake>,
     pointer_inboxes: Query<&PointerInbox>,
     wheel_inboxes: Query<&WheelInbox>,
     window_inputs: NonSend<WindowInputInbox>,

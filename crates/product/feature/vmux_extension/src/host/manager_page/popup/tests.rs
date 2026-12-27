@@ -1,7 +1,7 @@
 use bevy::window::WindowResized;
-use bevy_cef::prelude::Receive;
-use bevy_cef::prelude::{IpcEventRawBuffer, RequestNavigate};
 use serde_json::{Value, json};
+use vmux_cef::prelude::Receive;
+use vmux_cef::prelude::{IpcEventRawChannel, RequestNavigate};
 use vmux_ecs::UiEvent;
 
 use crate::host::bridge::BridgeAuthorization;
@@ -41,7 +41,7 @@ impl Fixture {
             .add_message::<vmux_ecs::OpenRequest>()
             .add_message::<CloseStackRequest>()
             .insert_non_send(Browsers::default())
-            .init_resource::<IpcEventRawBuffer>()
+            .init_resource::<IpcEventRawChannel>()
             .init_resource::<Navigations>()
             .add_observer(navigate)
             .add_plugins((

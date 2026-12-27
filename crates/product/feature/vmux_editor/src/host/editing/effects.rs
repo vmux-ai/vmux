@@ -2,8 +2,8 @@ use super::document::Edited;
 use super::*;
 use crate::host::editor::FileView;
 use bevy_app::prelude::{App, Plugin};
-use bevy_cef::prelude::Browsers;
 use bevy_ecs::prelude::{Commands, Entity, EntityEvent, NonSend, On, Query, With};
+use vmux_cef::prelude::Browsers;
 
 pub(super) struct EffectsPlugin;
 

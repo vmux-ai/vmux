@@ -1,6 +1,6 @@
 use bevy::ecs::entity::EntityHashSet;
 use bevy::prelude::*;
-use bevy_cef::prelude::BinIpcBlocked;
+use vmux_cef::prelude::BinIpcBlocked;
 use vmux_ecs::page::{HostsPage, PageReady};
 use vmux_ecs::time::{Deadline, DeadlinePlugin, TimeWake};
 use vmux_ecs::{CascadeRemovePlugin, PageMetadata, PageNavigation, PagePresented};

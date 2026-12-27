@@ -10,8 +10,8 @@ use bevy::{
     },
     prelude::*,
 };
-use bevy_cef::core::prelude::NativeMouseButtons;
-use bevy_cef::prelude::*;
+use vmux_cef::core::prelude::NativeMouseButtons;
+use vmux_cef::prelude::*;
 use vmux_contract::overlay::{OverlayShownInline, OverlayState, WindowOverlay};
 use vmux_ecs::{KeyboardOwner, PointerSet};
 use vmux_flex::prelude::{ComputedNode, Node, Visibility};
@@ -196,7 +196,7 @@ impl From<ButtonDispatchInput<'_>> for ButtonDispatch {
 fn forward(
     mut events: PopulatedMessageReader<PointerUpdated>,
     mut windows: Query<(&Window, &mut PointerCapture)>,
-    suppress: Res<CefSuppressPointerInput>,
+    suppress: Query<&CefSuppressPointerInput>,
     mut layouts: Query<
         (
             Entity,
@@ -235,8 +235,9 @@ fn forward(
         else {
             continue;
         };
+        let suppressed = suppress.iter().any(|state| state.0);
         let in_region = regions.contains(event.window, position * scale);
-        let inside = !suppress.0
+        let inside = !suppressed
             && !event.cancelled
             && (capture.claim.owner == Some(layout) || captures.contains(layout) || in_region);
         if (event.motion || (event.cancelled && hover.inside)) && (inside || hover.inside) {
@@ -262,11 +263,11 @@ fn forward(
             event,
             layout,
             position,
-            (in_region, inside, suppress.0, dismisses),
+            (in_region, inside, suppressed, dismisses),
             &mut *capture,
             &mut *revision,
         )));
-        if suppress.0 || event.cancelled {
+        if suppressed || event.cancelled {
             capture.claim.clear();
         }
     }
@@ -280,7 +281,8 @@ fn send(mut effects: PopulatedMessageReader<PointerDispatch>, browsers: NonSend<
                 buttons,
                 position,
                 leave,
-            } => browsers.send_native_mouse_move(
+            } => send_native_mouse_move(
+                &browsers,
                 &target,
                 NativeMouseButtons {
                     left: buttons.left,
@@ -295,7 +297,7 @@ fn send(mut effects: PopulatedMessageReader<PointerDispatch>, browsers: NonSend<
                 position,
                 button,
                 released,
-            } => browsers.send_mouse_click(&target, position, button, released),
+            } => send_mouse_click(&browsers, &target, position, button, released),
         }
     }
 }
@@ -310,14 +312,15 @@ fn project(
     >,
     hierarchy: vmux_layout::window::WindowHierarchy,
     regions: CefPointerRegions,
-    suppress: Res<CefSuppressPointerInput>,
+    suppress: Query<&CefSuppressPointerInput>,
 ) {
+    let suppressed = suppress.iter().any(|state| state.0);
     for (window, pointer, mut state) in &mut windows {
         let layout = layouts
             .iter()
             .find_map(|(layout, host)| (host.0 == window).then_some(layout));
         let position = pointer.position_px;
-        state.layout = !suppress.0
+        state.layout = !suppressed
             && (layout.is_some_and(|layout| captures.contains(layout))
                 || position.is_some_and(|position| regions.contains(window, position)));
         state.windowed = false;
@@ -449,8 +452,8 @@ mod tests {
     fn consumed_pointer_sequences_do_not_click_cef_after_capture_release() {
         let mut app = App::new();
         app.add_plugins((MinimalPlugins, bevy::input::InputPlugin, InputPlugin))
-            .init_resource::<CefSuppressPointerInput>()
             .init_non_send::<Browsers>();
+        app.world_mut().spawn(CefSuppressPointerInput::default());
         let window = app
             .world_mut()
             .spawn((
@@ -511,8 +514,8 @@ mod tests {
             InputPlugin,
             crate::frame_rate::FrameRatePlugin,
         ))
-        .init_resource::<CefSuppressPointerInput>()
         .init_non_send::<Browsers>();
+        app.world_mut().spawn(CefSuppressPointerInput::default());
         let window = app
             .world_mut()
             .spawn((
@@ -623,9 +626,9 @@ mod tests {
         .add_message::<bevy::window::CursorMoved>()
         .add_message::<bevy::window::WindowFocused>()
         .init_resource::<Dismissals>()
-        .init_resource::<CefSuppressPointerInput>()
         .init_non_send::<Browsers>()
         .add_observer(record);
+        app.world_mut().spawn(CefSuppressPointerInput::default());
         let window = app
             .world_mut()
             .spawn((Window::default(), vmux_ecs::Active))

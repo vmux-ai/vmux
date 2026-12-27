@@ -1,8 +1,8 @@
 use super::*;
 use bevy::ecs::system::Commands;
-use bevy_cef::core::prelude::WebviewCefStateEvent;
-use bevy_cef::prelude::Browsers;
 use vmux_api::{BinEvent, BuiltinIcon, PageIcon, UiEventPermissions};
+use vmux_cef::core::prelude::WebviewCefStateEvent;
+use vmux_cef::prelude::Browsers;
 use vmux_ecs::{CreatedAt, LastVisitedAt, PageMetadata, PrimitivesPlugin, Url, VisitCount};
 
 fn vmux_meta() -> PageMetadata {

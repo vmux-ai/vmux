@@ -411,6 +411,7 @@ fn text_has_external_boundary(text: &str) -> bool {
         "wry",
         "cef",
         "bevy_cef",
+        "vmux_cef",
         "bevy_tasks",
         "bevy_winit",
         "EventLoopProxy",

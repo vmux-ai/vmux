@@ -2,7 +2,7 @@ use std::path::Path;
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
-use bevy_cef::prelude::Browsers;
+use vmux_cef::prelude::Browsers;
 use vmux_contract::knowledge::{
     ApplyVaultRename, CancelVaultRename, PrepareVaultRename, VaultRenameCompleted,
     VaultRenamePrepared,

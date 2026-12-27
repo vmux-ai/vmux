@@ -1,7 +1,7 @@
 use crate::host::editor::EditReadOnly;
-use bevy_cef::prelude::Browsers;
 use std::collections::HashSet;
 use std::path::PathBuf;
+use vmux_cef::prelude::Browsers;
 use vmux_ecs::UiPageReady;
 
 use bevy_app::prelude::*;

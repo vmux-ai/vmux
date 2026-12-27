@@ -4,10 +4,10 @@ use std::time::Duration;
 use bevy::ecs::schedule::ApplyDeferred;
 use bevy::ecs::system::SystemParam;
 use bevy::prelude::*;
-use bevy_cef::prelude::{
+use vmux_api::VmuxRoute;
+use vmux_cef::prelude::{
     BinIpcBlocked, WebviewOpaqueWindowedBackground, WebviewSize, WebviewWindowed,
 };
-use vmux_api::VmuxRoute;
 use vmux_ecs::page::{
     HostHistory, HostHistoryObserve, HostHistorySet, HostHistoryTraversed, HostedPage, HostsPage,
     PageManifest, PageManifestMetadata, PagePlacement, PagePlugin,

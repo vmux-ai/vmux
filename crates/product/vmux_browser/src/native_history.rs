@@ -1,5 +1,5 @@
-use bevy_cef::prelude::BinIpcBlocked;
 use std::time::{Duration, Instant};
+use vmux_cef::prelude::BinIpcBlocked;
 
 use bevy::ecs::system::SystemParam;
 use bevy::prelude::*;

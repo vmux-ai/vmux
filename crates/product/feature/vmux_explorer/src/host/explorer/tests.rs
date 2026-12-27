@@ -2,8 +2,8 @@ use std::collections::HashSet;
 use std::fs;
 use std::path::{Path, PathBuf};
 
-use bevy_cef::prelude::*;
 use vmux_api::{BinEvent, UiEventPermissions};
+use vmux_cef::prelude::*;
 use vmux_ecs::UiEvent;
 use vmux_ecs::event::{ExplorerDocument, ExplorerReveal, FileUiState};
 

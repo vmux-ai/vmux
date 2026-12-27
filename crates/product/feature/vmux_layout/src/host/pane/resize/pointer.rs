@@ -1,7 +1,7 @@
 use bevy::ecs::system::SystemParam;
 use bevy::prelude::*;
 use bevy::window::{CursorIcon, SystemCursorIcon, Window};
-use bevy_cef::prelude::HostWindow;
+use vmux_cef::prelude::HostWindow;
 use vmux_contract::{OverlayShownInline, OverlayState, WindowOverlay};
 use vmux_ecs::KeyboardOwner;
 use vmux_ecs::input::{PointerCapture, PointerState, PointerUpdated};

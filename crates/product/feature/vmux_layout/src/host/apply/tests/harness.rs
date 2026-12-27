@@ -1,8 +1,8 @@
 use super::super::*;
 use crate::protocol::{Focus, LayoutNode, SplitDirection, Stack as StackDto, Tab as TabDto};
 use bevy_app::{App, Plugin, Update};
-use bevy_cef::prelude::HostWindow;
 use bevy_ecs::prelude::{ChildOf, Children, Commands, Component, Entity, On, Query};
+use vmux_cef::prelude::HostWindow;
 
 use crate::pane::PaneBundle;
 use crate::protocol as proto;

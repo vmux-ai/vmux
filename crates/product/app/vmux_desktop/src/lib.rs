@@ -75,7 +75,7 @@ mod tests {
     use super::*;
     use bevy::ecs::schedule::{ScheduleLabel, Schedules};
     use bevy::window::{ExitCondition, MonitorSelection, WindowPosition};
-    use bevy_cef::prelude::{CefSystems, IpcPlugin, UiEventSystems};
+    use vmux_cef::prelude::{CefSystems, IpcPlugin, UiEventSystems};
 
     fn cef_create_probe() {}
 

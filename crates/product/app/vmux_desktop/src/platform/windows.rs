@@ -2,8 +2,8 @@ use std::time::Duration;
 
 use bevy::prelude::*;
 use bevy::winit::WINIT_WINDOWS;
-use bevy_cef::prelude::early_exit_if_subprocess;
 use raw_window_handle::{HasWindowHandle, RawWindowHandle};
+use vmux_cef::prelude::early_exit_if_subprocess;
 use vmux_window::dialog::{DialogButtons, DialogLevel, MessageDialogOutcome, MessageDialogSpec};
 
 use crate::launch::{AppIdentityConfig, CefLayoutQuery, DesktopRuntimeConfig};

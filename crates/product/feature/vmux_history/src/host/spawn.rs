@@ -1,9 +1,9 @@
 use bevy_app::{App, Plugin, Update};
-#[cfg(feature = "host")]
-use bevy_cef::core::prelude::{CefTransitionCore, WebviewCommittedNavigationEvent};
 use bevy_ecs::prelude::*;
 use moonshine_save::prelude::Save;
 use vmux_api::VmuxRoute;
+#[cfg(feature = "host")]
+use vmux_cef::core::prelude::{CefTransitionCore, WebviewCommittedNavigationEvent};
 #[cfg(feature = "host")]
 use vmux_ecs::page::{PageReady, PrewarmedPage};
 use vmux_ecs::{
@@ -298,7 +298,7 @@ mod system_tests {
     use super::*;
     use bevy_ecs::message::Messages;
 
-    use bevy_cef::core::prelude::{
+    use vmux_cef::core::prelude::{
         CefTransitionCore, CefTransitionQualifiers, WebviewCommittedNavigationEvent,
     };
     use vmux_ecs::PrimitivesPlugin;

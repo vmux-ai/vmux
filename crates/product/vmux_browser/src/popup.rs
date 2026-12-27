@@ -1,6 +1,9 @@
 use bevy::app::{App, Plugin};
 use bevy::{prelude::*, window::WindowResized};
-use bevy_cef::prelude::{Browsers, HostWindow, WebviewWindowed};
+use vmux_cef::prelude::{
+    Browsers, HostWindow, WebviewWindowed, hide_child_window, host_in_child_window,
+    set_windowed_corner_radius,
+};
 use vmux_flex::prelude::LayoutSystems;
 
 pub struct PopupWebviewsPlugin;
@@ -40,7 +43,7 @@ fn hide(
 ) {
     let entity = request.event_target();
     if popups.contains(entity) {
-        browsers.hide_child_window(&entity);
+        hide_child_window(&browsers, &entity);
     }
 }
 
@@ -113,8 +116,9 @@ fn present(
         }
         let scale = window.resolution.scale_factor();
         browsers.resize(&entity, Vec2::new(bounds.width, bounds.height), scale);
-        browsers.set_windowed_corner_radius(&entity, 14.0 * scale, scale, true);
-        if !browsers.host_in_child_window(
+        set_windowed_corner_radius(&browsers, &entity, 14.0 * scale, scale, true);
+        if !host_in_child_window(
+            &browsers,
             &entity,
             bounds.left as f64,
             bounds.top as f64,

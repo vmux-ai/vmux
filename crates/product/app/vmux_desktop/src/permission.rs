@@ -3,8 +3,10 @@ use std::time::Duration;
 
 use bevy::ecs::system::NonSendMarker;
 use bevy::prelude::*;
-use bevy_cef::prelude::{MediaPermissionReceiver, resolve_media_permission};
 use serde::{Deserialize, Serialize};
+use vmux_cef::prelude::{
+    MediaPermissionReceiver, PendingMediaPermissions, resolve_media_permission_in,
+};
 use vmux_command::ResolvedLocale;
 use vmux_ecs::store::{DocumentFormat, DocumentPlugin, DocumentStoreConfig};
 use vmux_i18n::{Locale, TranslationValue};
@@ -188,6 +190,7 @@ enum Resolution {
 
 fn drain_media_requests(
     receiver: Res<MediaPermissionReceiver>,
+    permissions: Option<NonSend<PendingMediaPermissions>>,
     mut stores: Query<&mut MediaPermissionStore>,
     _main_thread: NonSendMarker,
     locales: Query<&ResolvedLocale>,
@@ -197,7 +200,10 @@ fn drain_media_requests(
     };
     let fallback_locale = ResolvedLocale::default();
     let locale = locales.iter().next().unwrap_or(&fallback_locale);
-    while let Ok(request) = receiver.0.try_recv() {
+    let Some(permissions) = permissions else {
+        return;
+    };
+    while let Some(request) = receiver.0.try_recv() {
         let categories = RequestCategories {
             camera: request.wants_camera,
             microphone: request.wants_microphone,
@@ -223,7 +229,7 @@ fn drain_media_requests(
                 None => false,
             },
         };
-        resolve_media_permission(request.request_id, allow);
+        resolve_media_permission_in(&permissions, request.request_id, allow);
     }
 }
 

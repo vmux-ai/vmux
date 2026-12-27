@@ -7,7 +7,7 @@ use bevy::ecs::system::Commands;
 use bevy::prelude::*;
 #[cfg(test)]
 use bevy::window::Window;
-use bevy_cef::prelude::HostWindow;
+use vmux_cef::prelude::HostWindow;
 use vmux_contract::overlay::WindowOverlay;
 use vmux_ecs::{UiEvent, UiIpcEventPlugin};
 

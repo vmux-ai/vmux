@@ -1,9 +1,9 @@
 use std::path::{Path, PathBuf};
 
 use bevy_app::prelude::*;
-use bevy_cef::prelude::Browsers;
 use bevy_ecs::prelude::*;
 use bevy_ecs::system::SystemParam;
+use vmux_cef::prelude::Browsers;
 use vmux_ecs::event::{
     ExplorerCreateDirectoryPromptRequest, ExplorerCreateFilePromptRequest,
     ExplorerDeletePromptRequest, ExplorerDocument, ExplorerPromptDismissRequest,

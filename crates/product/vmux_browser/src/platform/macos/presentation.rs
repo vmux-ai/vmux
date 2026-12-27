@@ -1,7 +1,7 @@
 use bevy::ecs::system::SystemParam;
 use bevy::prelude::*;
 use bevy::winit::{EventLoopProxyWrapper, WinitUserEvent};
-use bevy_cef::prelude::HostWindow;
+use vmux_cef::prelude::HostWindow;
 use vmux_ecs::CascadeRemovePlugin;
 use vmux_ecs::page::{HostsPage, PageReady};
 use vmux_ecs::time::{Clock, Deadline, DeadlinePlugin};

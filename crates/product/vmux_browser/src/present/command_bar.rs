@@ -1,7 +1,9 @@
 use super::frame::{CommandBarWindowedOpen, WindowedFrameRect};
 use crate::host::CommandBarRoute;
 use bevy::prelude::*;
-use bevy_cef::prelude::{Browsers, HostWindow, WebviewWindowed};
+use vmux_cef::prelude::{
+    Browsers, HostWindow, WebviewWindowed, set_windowed_corner_radius, set_windowed_frame,
+};
 use vmux_command::{CommandBar, CommandBarNativeSize};
 use vmux_contract::overlay::{OverlayState, WindowOverlay};
 use vmux_ecs::KeyboardOwner;
@@ -177,7 +179,8 @@ impl CommandBarWindowedSync<'_, '_> {
                 Vec2::new(frame.width_px / scale, frame.height_px / scale),
                 scale,
             );
-            self.browsers.set_windowed_frame(
+            set_windowed_frame(
+                &self.browsers,
                 &entity,
                 -frame.width_px - 16.0 * scale,
                 -frame.height_px - 16.0 * scale,
@@ -190,7 +193,8 @@ impl CommandBarWindowedSync<'_, '_> {
             return;
         }
         self.publish_route(owns_input, Some(frame), scale);
-        self.browsers.set_windowed_frame(
+        set_windowed_frame(
+            &self.browsers,
             &entity,
             frame.left_px,
             frame.top_px,
@@ -203,7 +207,8 @@ impl CommandBarWindowedSync<'_, '_> {
             Vec2::new(frame.width_px / scale, frame.height_px / scale),
             scale,
         );
-        self.browsers.set_windowed_corner_radius(
+        set_windowed_corner_radius(
+            &self.browsers,
             &entity,
             CommandBarWindowedFrame::NATIVE_RADIUS_PX * scale,
             scale,

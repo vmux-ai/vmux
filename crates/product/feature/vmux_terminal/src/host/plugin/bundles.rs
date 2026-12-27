@@ -2,9 +2,9 @@ use std::path::{Path, PathBuf};
 
 use crate::settings::{TerminalSettings, TerminalTheme};
 use bevy::prelude::*;
-use bevy_cef::prelude::{WebviewSize, WebviewWindowed};
 use vmux_api::PageIcon;
 use vmux_api::protocol::{CommandLifecycleKind, ProcessId};
+use vmux_cef::prelude::{WebviewSize, WebviewWindowed};
 use vmux_ecs::PageMetadata;
 use vmux_ecs::layout::CloseRequiresConfirmation;
 use vmux_ecs::layout::surface::Browser;

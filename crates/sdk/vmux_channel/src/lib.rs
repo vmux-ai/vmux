@@ -2,10 +2,11 @@ extern crate self as vmux_channel;
 
 use std::any::TypeId;
 use std::fmt;
+use std::future::poll_fn;
 use std::marker::PhantomData;
 use std::ops::Deref;
 use std::sync::Weak;
-use std::task::Waker;
+use std::task::{Poll, Waker};
 
 use bevy_app::{App, Plugin, PreUpdate};
 use bevy_ecs::lifecycle::HookContext;
@@ -98,6 +99,14 @@ pub struct ChannelSender<T: Send + Sync + 'static> {
     pub(crate) sender: RawSender<T>,
 }
 
+impl<T: Send + Sync + 'static> fmt::Debug for ChannelSender<T> {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        formatter
+            .debug_struct("ChannelSender")
+            .finish_non_exhaustive()
+    }
+}
+
 impl<T: Send + Sync + 'static> Clone for ChannelSender<T> {
     fn clone(&self) -> Self {
         Self {
@@ -144,9 +153,37 @@ pub struct ChannelReceiver<T: Send + Sync + 'static> {
     receiver: RawReceiver<T>,
 }
 
+impl<T: Send + Sync + 'static> fmt::Debug for ChannelReceiver<T> {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        formatter
+            .debug_struct("ChannelReceiver")
+            .finish_non_exhaustive()
+    }
+}
+
 impl<T: Send + Sync + 'static> ChannelReceiver<T> {
     pub fn try_recv(&self) -> Option<T> {
         self.receiver.try_recv()
+    }
+
+    pub async fn recv(&self) -> Option<T> {
+        poll_fn(|cx| {
+            if let Some(item) = self.receiver.try_recv() {
+                return Poll::Ready(Some(item));
+            }
+            if self.receiver.is_disconnected() {
+                return Poll::Ready(None);
+            }
+            self.receiver.bind_auto_waker(cx.waker());
+            if let Some(item) = self.receiver.try_recv() {
+                return Poll::Ready(Some(item));
+            }
+            if self.receiver.is_disconnected() {
+                return Poll::Ready(None);
+            }
+            Poll::Pending
+        })
+        .await
     }
 
     pub fn drain(&self) -> Vec<T> {

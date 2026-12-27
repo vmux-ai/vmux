@@ -5,10 +5,10 @@ use vmux_ecs::UiEvent;
 
 use bevy_app::prelude::*;
 use bevy_app::prelude::{App, Plugin};
-use bevy_cef::prelude::*;
 use bevy_ecs::prelude::*;
 use bevy_ecs::prelude::{Changed, Commands};
 use bevy_reflect::prelude::*;
+use vmux_cef::prelude::*;
 use vmux_ecs::event::{ExplorerCloseEditor, OpenEditorItem, OpenEditorsEvent};
 
 use super::{ExplorerState, OpenEditorsDirty, TabsPlugin};

@@ -31,7 +31,7 @@ mod tests {
     use super::super::viewport::FileViewport;
     use super::super::workspace_edit::WorkspaceEditPlugin;
     use super::*;
-    use bevy_cef::prelude::Browsers;
+    use vmux_cef::prelude::Browsers;
     use vmux_ecs::time::Clock;
     use vmux_ecs::watch::{
         FileWatchEvent, FileWatchEventKind, FileWatchPlugin, SuppressWatchPath, WatchSuppression,

@@ -2,7 +2,7 @@ use bevy::ecs::archetype::ArchetypeId;
 use bevy::ecs::relationship::Relationship;
 use bevy::ecs::world::EntityRef;
 use bevy::prelude::*;
-use bevy_cef::prelude::HostWindow;
+use vmux_cef::prelude::HostWindow;
 use vmux_ecs::PageMetadata;
 use vmux_ecs::page::HostsPage;
 use vmux_layout::LayoutCef;

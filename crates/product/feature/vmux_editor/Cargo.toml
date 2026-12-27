@@ -35,7 +35,7 @@ host = [
     "dep:vmux_project",
     "dep:vmux_git",
     "dep:base64",
-    "dep:bevy_cef",
+    "dep:vmux_cef",
     "dep:bevy_math",
     "dep:bevy_reflect",
     "dep:bevy_tasks",
@@ -71,7 +71,7 @@ rkyv = { workspace = true }
 unicode-width = "0.2"
 base64 = { version = "0.22", optional = true }
 bevy_app = { workspace = true, optional = true }
-bevy_cef = { workspace = true, optional = true }
+vmux_cef = { workspace = true, optional = true }
 bevy_ecs = { workspace = true, optional = true }
 bevy_math = { workspace = true, optional = true }
 bevy_reflect = { workspace = true, optional = true }

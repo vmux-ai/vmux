@@ -1,6 +1,6 @@
 use bevy::prelude::*;
-use bevy_cef::prelude::{Browsers, WebviewSize};
 use vmux_api::protocol::{ClientMessage, ProcessId};
+use vmux_cef::prelude::{Browsers, WebviewSize};
 use vmux_ecs::service::{ServiceConnected, ServiceMessageSet, ServiceRequest};
 use vmux_ecs::{UiEvent, UiIpcEventPlugin, UiPageReady};
 

@@ -190,9 +190,9 @@ mod tests {
     use super::*;
     use crate::edit::highlight_cache::HighlightCache;
     use crate::keymap::EditorKeymap;
-    use bevy_cef::prelude::Browsers;
     use std::sync::{Arc, Mutex};
     use vmux_api::BinEvent;
+    use vmux_cef::prelude::Browsers;
     use vmux_ecs::event::FileUiState;
 
     struct GotoSession {

@@ -1,7 +1,7 @@
 use super::*;
-use bevy_cef::prelude::*;
 use vmux_api::PageIcon;
 use vmux_api::UiStateProjection;
+use vmux_cef::prelude::*;
 use vmux_contract::UpdateState;
 use vmux_ecs::LastActivatedAt;
 use vmux_ecs::page::PageReady;

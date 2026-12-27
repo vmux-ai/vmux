@@ -2,7 +2,7 @@ use super::frame::{HiddenWebviewSizing, WindowedFrameRect};
 use super::{KeyboardTargetSet, LayoutChildrenSet, LayoutKeyboardHost, NativeSyncSet};
 use bevy::ecs::relationship::Relationship;
 use bevy::prelude::*;
-use bevy_cef::prelude::*;
+use vmux_cef::prelude::*;
 use vmux_command::PendingCommandBarReveal;
 use vmux_contract::overlay::WindowOverlay;
 use vmux_ecs::page::PageReady;

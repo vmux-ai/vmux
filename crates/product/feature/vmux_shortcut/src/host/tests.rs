@@ -1,10 +1,10 @@
 use super::*;
 use crate::{ShortcutProbePress, ShortcutProbeStatus, ShortcutStroke};
-use bevy_cef::prelude::Browsers;
 use bevy_input::keyboard::KeyCode;
 use bevy_window::Window;
 use vmux_api::input::KeyModifiers;
 use vmux_api::{BinEvent, UiEventPermissions, UiState as UiStateContract, UiStateFrame};
+use vmux_cef::prelude::Browsers;
 use vmux_ecs::UnixMillis;
 use vmux_ecs::input::NativeKeyCapture;
 use vmux_ecs::layout::stack::ActiveStack;

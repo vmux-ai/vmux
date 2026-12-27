@@ -556,7 +556,8 @@ impl Inventory {
     pub(super) fn automatic_cef_ffi(&self, entry: &Declaration) -> bool {
         if !entry.production
             || (!entry.path.starts_with("patches/bevy_cef_core-0.5.2/")
-                && !entry.path.starts_with("patches/bevy_cef-0.5.2/"))
+                && !entry.path.starts_with("patches/bevy_cef-0.5.2/")
+                && !entry.path.starts_with("crates/sdk/vmux_cef/"))
         {
             return false;
         }
@@ -628,11 +629,13 @@ impl Inventory {
         let mut queue = Vec::new();
         for entry in self.entries.values() {
             let is_cef_patch = entry.path.starts_with("patches/bevy_cef_core-0.5.2/")
-                || entry.path.starts_with("patches/bevy_cef-0.5.2/");
+                || entry.path.starts_with("patches/bevy_cef-0.5.2/")
+                || entry.path.starts_with("crates/sdk/vmux_cef/");
             if !is_cef_patch || !entry.production {
                 continue;
             }
-            let is_cef_plugin = entry.path.starts_with("patches/bevy_cef-0.5.2/")
+            let is_cef_plugin = (entry.path.starts_with("patches/bevy_cef-0.5.2/")
+                || entry.path.starts_with("crates/sdk/vmux_cef/"))
                 && matches!(entry.kind, Kind::Struct)
                 && self
                     .implementations(entry)
@@ -644,8 +647,7 @@ impl Inventory {
                     tail.starts_with("Impl") && tail.ends_with("Handler")
                 });
             let is_cef_ecs = entry.ecs && matches!(entry.kind, Kind::Struct | Kind::Enum);
-            let is_cef_core_config_fn = (entry.path.starts_with("patches/bevy_cef_core-0.5.2/")
-                || entry.path.starts_with("patches/bevy_cef-0.5.2/"))
+            let is_cef_core_config_fn = is_cef_patch
                 && matches!(entry.kind, Kind::Function)
                 && !entry.local
                 && !entry.opaque
@@ -655,6 +657,7 @@ impl Inventory {
                     matches!(
                         tail,
                         "CefEmbeddedPageConfig"
+                            | "CefEmbeddedPageEnvConfig"
                             | "resolved_cef_embedded_page_config"
                             | "CEF_EMBEDDED_PAGE_CONFIG"
                     )
@@ -704,7 +707,8 @@ impl Inventory {
                 }
                 for target in targets {
                     let is_cef_core = target.path.starts_with("patches/bevy_cef_core-0.5.2/");
-                    let is_cef_bevy = target.path.starts_with("patches/bevy_cef-0.5.2/");
+                    let is_cef_bevy = target.path.starts_with("patches/bevy_cef-0.5.2/")
+                        || target.path.starts_with("crates/sdk/vmux_cef/");
                     if !target.production
                         || (!is_cef_core && !is_cef_bevy)
                         || target.opaque

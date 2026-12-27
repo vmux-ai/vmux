@@ -1,7 +1,7 @@
 use bevy::prelude::*;
-use bevy_cef::core::prelude::{BinIpcEpoch, BinIpcNavigationRevision};
-use bevy_cef::prelude::HostWindow;
 use vmux_api::PageIcon;
+use vmux_cef::core::prelude::{BinIpcEpoch, BinIpcNavigationRevision};
+use vmux_cef::prelude::HostWindow;
 use vmux_ecs::PageMetadata;
 use vmux_layout::LayoutCef;
 use vmux_layout::overlay::{LayoutOverlayDismissRevision, LayoutOverlayOpened};

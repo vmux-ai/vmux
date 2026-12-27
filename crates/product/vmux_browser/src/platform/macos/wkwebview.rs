@@ -1,6 +1,6 @@
 use bevy::prelude::*;
 use bevy::winit::{EventLoopProxyWrapper, WinitUserEvent};
-use bevy_cef::core::prelude::BinIpcNavigationRevision;
+use vmux_cef::core::prelude::BinIpcNavigationRevision;
 use vmux_page::{PageNavigationCommitted, WryWebViews};
 
 use super::native_focus::HostedSurfaceGeneration;

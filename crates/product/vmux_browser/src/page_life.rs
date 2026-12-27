@@ -1,6 +1,6 @@
 use bevy::{ecs::relationship::Relationship, prelude::*};
-use bevy_cef::core::prelude::WebviewLoadingStateEvent;
-use bevy_cef::prelude::*;
+use vmux_cef::core::prelude::WebviewLoadingStateEvent;
+use vmux_cef::prelude::*;
 use vmux_ecs::page::PageManifest;
 use vmux_ecs::{PageMetadata, PageOpenRequest, PageOpenTarget};
 use vmux_layout::Loading;
@@ -52,7 +52,7 @@ fn receive(
     receiver: Res<WebviewLoadingStateReceiver>,
     mut events: MessageWriter<WebviewLoadingStateEvent>,
 ) {
-    while let Ok(event) = receiver.0.try_recv() {
+    while let Some(event) = receiver.0.try_recv() {
         events.write(event);
     }
 }
@@ -68,7 +68,7 @@ fn drain_loading_state(
     for ev in events.read() {
         if browsers
             .as_deref()
-            .and_then(|browsers| browsers.loading_identity(&ev.webview))
+            .and_then(|browsers| loading_identity(browsers, &ev.webview))
             != Some((ev.surface_generation, ev.navigation_epoch))
         {
             continue;
@@ -109,7 +109,7 @@ fn spawn_popup_stacks(
     mut page_open_requests: MessageWriter<PageOpenRequest>,
     mut commands: Commands,
 ) {
-    while let Ok(ev) = popup_rx.0.try_recv() {
+    while let Some(ev) = popup_rx.0.try_recv() {
         if ev.target_url.is_empty() {
             continue;
         }

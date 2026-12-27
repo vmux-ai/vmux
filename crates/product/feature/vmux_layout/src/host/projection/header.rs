@@ -1,8 +1,8 @@
 use bevy::ecs::system::{Commands, SystemParam};
 use bevy::prelude::Changed;
 use bevy::prelude::*;
-use bevy_cef::prelude::HostWindow;
 use vmux_api::bookmark::{BookmarkNode, BookmarkStateEvent};
+use vmux_cef::prelude::HostWindow;
 use vmux_ecs::PageMetadata;
 use vmux_ecs::event::team::TeamUiState;
 use vmux_ecs::page::{AddressContribution, PageManifest};

@@ -1,7 +1,7 @@
 use std::process::Command;
 
 use bevy::prelude::*;
-use bevy_cef::prelude::{Browsers, CefPlugin};
+use vmux_cef::prelude::{Browsers, CefPlugin};
 
 use crate::platform::BrowserPlatform;
 

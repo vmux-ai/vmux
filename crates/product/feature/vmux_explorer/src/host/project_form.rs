@@ -247,7 +247,7 @@ impl Command for FinishFormFeedback {
 
 #[cfg(test)]
 mod tests {
-    use bevy_cef::prelude::Browsers;
+    use vmux_cef::prelude::Browsers;
     use vmux_project::contract::{ProjectUiState, ProjectView};
 
     use super::*;

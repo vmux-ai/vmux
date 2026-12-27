@@ -1,7 +1,7 @@
 use super::*;
 use crate::NavigationRequest;
 use bevy::prelude::{App, MessageReader, MessageWriter, Plugin};
-use bevy_cef::prelude::HostWindow;
+use vmux_cef::prelude::HostWindow;
 use vmux_ecs::PageMetadata;
 
 struct HistoryFixturePlugin;

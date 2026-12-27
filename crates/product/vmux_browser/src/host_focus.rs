@@ -1,7 +1,7 @@
 use bevy::ecs::relationship::Relationship;
 use bevy::ecs::system::Commands;
 use bevy::prelude::*;
-use bevy_cef::prelude::{Browsers, HostWindow, WebviewWindowed};
+use vmux_cef::prelude::{Browsers, HostWindow, WebviewWindowed, windowed_has_native_focus};
 use vmux_contract::overlay::{OverlayShownInline, OverlayState, WindowOverlay};
 use vmux_contract::terminal::Terminal;
 use vmux_ecs::{IngressSet, KeyboardOwner, PipelinePlugin};
@@ -262,7 +262,7 @@ fn apply_windowed(mut plan: WindowedFocusPlan, browsers: NonSend<Browsers>) {
     let (has_browser, has_native_focus) = match windowed {
         Some(webview) => (
             browsers.has_browser(webview),
-            browsers.windowed_has_native_focus(&webview),
+            windowed_has_native_focus(&browsers, &webview),
         ),
         None => (false, None),
     };

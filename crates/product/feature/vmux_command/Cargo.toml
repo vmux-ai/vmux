@@ -18,7 +18,7 @@ host = [
     "vmux_ecs/product",
     "vmux_contract/product",
     "dep:async-io",
-    "dep:bevy_cef",
+    "dep:vmux_cef",
     "dep:bevy_tasks",
     "dep:bevy_transform",
     "dep:bevy_window",
@@ -35,7 +35,7 @@ path = "src/lib.rs"
 [dependencies]
 async-io = { version = "2", optional = true }
 bevy_app = { workspace = true }
-bevy_cef = { workspace = true, optional = true }
+vmux_cef = { workspace = true, optional = true }
 bevy_ecs = { workspace = true }
 bevy_tasks = { workspace = true, optional = true }
 bevy_transform = { workspace = true, optional = true }

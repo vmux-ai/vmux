@@ -16,7 +16,7 @@ host = [
     "vmux_feature/page-binding",
     "vmux_ecs/host",
     "vmux_contract/host",
-    "dep:bevy_cef",
+    "dep:vmux_cef",
     "dep:ron",
     "dep:vmux_page",
     "dep:vmux_query",
@@ -29,7 +29,7 @@ path = "src/lib.rs"
 [dependencies]
 vmux_feature = { version = "=0.0.35", path = "../../../sdk/vmux_feature", default-features = false, features = ["ecs"] }
 bevy_app = { workspace = true }
-bevy_cef = { workspace = true, optional = true }
+vmux_cef = { workspace = true, optional = true }
 bevy_ecs = { workspace = true }
 bevy_reflect = { workspace = true }
 dioxus = { workspace = true, optional = true }

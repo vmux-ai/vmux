@@ -6,8 +6,8 @@ use crate::host::editor::FileView;
 use crate::host::fold::{FoldIndent, FoldRegionsUpdated, FoldRevealed, FoldView};
 use crate::host::viewport::{AutoscrollTarget, ViewportScrollDelta};
 use bevy_app::prelude::{App, Plugin};
-use bevy_cef::prelude::Browsers;
 use bevy_ecs::prelude::{Commands, NonSend, On, Query, With};
+use vmux_cef::prelude::Browsers;
 use vmux_ecs::FileUiStateWrite;
 use vmux_ecs::scroll::{EDITOR_OVERSCAN_K, OVERSCAN_CAP, OVERSCAN_FLOOR, Overscan};
 

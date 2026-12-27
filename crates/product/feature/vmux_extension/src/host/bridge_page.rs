@@ -6,11 +6,11 @@ use bevy::prelude::{
     Plugin, Query, Ref, RemovedComponents, Res, Single, Update, Vec2, With,
 };
 use bevy::window::PrimaryWindow;
-use bevy_cef::prelude::CefSystems;
-use bevy_cef::prelude::{
-    CefShutdownState, PrivatePreloadScripts, WebviewMaxFrameRate, WebviewSize, WebviewSource,
-};
 use std::collections::HashSet;
+use vmux_cef::prelude::{
+    CefSystems, PrivatePreloadScripts, ShutdownCefState, WebviewMaxFrameRate, WebviewSize,
+    WebviewSource,
+};
 use vmux_flex::prelude::*;
 
 use super::bridge::ExtensionBridgeServer;
@@ -81,7 +81,7 @@ fn spawn_bridge_pages(
     If(bridge): If<Single<&ExtensionBridgeServer>>,
     env_config: Option<Res<super::ExtensionEnvConfig>>,
     mut world: BridgePages,
-    shutdown: Option<Res<CefShutdownState>>,
+    shutdown: Option<Res<ShutdownCefState>>,
 ) {
     let endpoint = bridge.endpoint.as_str();
     let page_removed = world.removed_pages.read().count() > 0;
@@ -98,7 +98,7 @@ fn spawn_bridge_pages(
         return;
     }
     if !world.stopping.is_empty()
-        || shutdown.is_some_and(|state| state.started())
+        || shutdown.is_some_and(|state| state.started)
         || world.primary_window.is_empty()
     {
         return;
@@ -152,7 +152,7 @@ fn spawn_bridge_pages(
             match role {
                 ExtensionBridgeRole::Transport => {
                     entity.insert((
-                        WebviewSource::new(format!(
+                        WebviewSource::from(format!(
                             "chrome-extension://{}/vmux_bridge.html",
                             runtime.extension_id
                         )),
@@ -168,7 +168,7 @@ fn spawn_bridge_pages(
                     ));
                 }
                 ExtensionBridgeRole::ConformanceEcho => {
-                    entity.insert(WebviewSource::new(format!(
+                    entity.insert(WebviewSource::from(format!(
                         "chrome-extension://{}/echo.html",
                         runtime.extension_id
                     )));
@@ -188,7 +188,7 @@ mod tests {
     use crate::host::runtime::PreparedRuntime;
     use bevy::ecs::message::Messages;
     use bevy::window::PrimaryWindow;
-    use bevy_cef::prelude::{
+    use vmux_cef::prelude::{
         PrivatePreloadScripts, WebviewMaxFrameRate, WebviewSize, WebviewSource,
     };
 

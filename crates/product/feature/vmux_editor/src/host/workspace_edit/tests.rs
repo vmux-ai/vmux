@@ -1,6 +1,6 @@
 use crate::edit::EditCommand;
-use bevy_cef::prelude::Browsers;
 use std::path::Path;
+use vmux_cef::prelude::Browsers;
 
 use super::*;
 use crate::edit::EditMode;

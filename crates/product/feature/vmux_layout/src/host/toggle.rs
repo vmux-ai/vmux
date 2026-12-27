@@ -7,7 +7,7 @@ use crate::window::VmuxWindow;
 use bevy::ecs::system::SystemParam;
 use bevy::prelude::*;
 use bevy::prelude::{Commands, Window};
-use bevy_cef::prelude::HostWindow;
+use vmux_cef::prelude::HostWindow;
 use vmux_ecs::time::{Clock, Deadline, DeadlinePlugin};
 #[cfg(test)]
 use vmux_feature::manifest::FeaturePlugin;

@@ -10,10 +10,10 @@ use bevy::ecs::system::Commands;
 use bevy::prelude::*;
 use bevy::window::{PrimaryWindow, Window};
 use bevy::winit::WINIT_WINDOWS;
-use bevy_cef::prelude::*;
 pub use shell::NewWindowWorkspace;
 use shell::WindowShellPlugin;
 pub(crate) use spawn::{LayoutSpawnPlugin, TabLayoutSpawnSet};
+use vmux_cef::prelude::*;
 use vmux_contract::store::WorkspaceStoredPlugin;
 use vmux_ecs::Active;
 pub use vmux_ecs::layout::window::{

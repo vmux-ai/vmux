@@ -5,7 +5,7 @@ use std::path::Path;
 use std::process::Command;
 
 use bevy::prelude::*;
-use bevy_cef::prelude::{Browsers, CefPlugin};
+use vmux_cef::prelude::{Browsers, CefPlugin};
 
 use super::BrowserPlatform;
 use super::linux_codec::{

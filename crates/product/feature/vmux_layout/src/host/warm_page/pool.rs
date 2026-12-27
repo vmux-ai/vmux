@@ -4,7 +4,7 @@ use std::time::Duration;
 use bevy::ecs::system::SystemParam;
 use bevy::prelude::*;
 use bevy::time::Real;
-use bevy_cef::prelude::{CefSystems, HostWindow};
+use vmux_cef::prelude::{CefSystems, HostWindow};
 pub use vmux_ecs::layout::surface::{RendererPool, WarmPageSpare};
 use vmux_ecs::page::{PageManifest, PageManifestMetadata, PageReady, PrewarmPage};
 use vmux_ecs::time::{Clock, Deadline, DeadlinePlugin};

@@ -5,8 +5,8 @@ use bevy::prelude::{
     App, Commands, IntoScheduleConfigs, Local, MinimalPlugins, On, Res, ResMut, Resource, Update,
 };
 use bevy::prelude::{ChildOf, Entity, Messages, Vec2};
-use bevy_cef::core::prelude::{BinIpcEpoch, BinIpcNavigationRevision};
-use bevy_cef::prelude::HostWindow;
+use vmux_cef::core::prelude::{BinIpcEpoch, BinIpcNavigationRevision};
+use vmux_cef::prelude::HostWindow;
 use vmux_page::LifecycleUpdate;
 use vmux_webview::mailbox::{
     PageLifecycleEnvelope, PageLifecycleMailbox, PageLifecycleReceiver, PageMetadataMailbox,

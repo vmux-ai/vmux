@@ -2,7 +2,7 @@ use super::frame::HiddenWebviewSizing;
 use super::layout::LayoutPresentationPlugin;
 use super::*;
 use crate::host::CommandBarRoute;
-use bevy_cef::prelude::*;
+use vmux_cef::prelude::*;
 use vmux_contract::overlay::{OverlayState, WindowOverlay};
 use vmux_ecs::{KeyboardOwner, PagePresented};
 use vmux_flex::prelude::*;

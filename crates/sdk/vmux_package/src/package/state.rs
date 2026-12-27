@@ -141,7 +141,14 @@ impl From<(Phase, &vmux_dx::project_config::DxProjectConfig)> for CompileArgumen
                 .as_ref()
                 .and_then(|pkg| pkg.cef.as_ref())
                 .map(|cef| {
-                    let mut args = vec!["build".into(), "-p".into(), cef.helper_package.clone()];
+                    let mut args = vec![
+                        "build".into(),
+                        "-p".into(),
+                        cef.helper_package.clone(),
+                        "--bin".into(),
+                        cef.helper_bin.clone(),
+                        "--no-default-features".into(),
+                    ];
                     if let Some(profile) = &cef.helper_release_profile {
                         args.extend(["--profile".into(), profile.clone()]);
                     }

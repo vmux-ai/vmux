@@ -1,7 +1,6 @@
 use super::*;
 use crate::CommandInvocation;
 use crate::host::command_bar::CommandBarDismiss;
-use bevy_cef::prelude::{BinIpcEventRawBuffer, Browsers};
 use vmux_api::command_bar::PromptRequest;
 use vmux_api::command_bar::{
     CommandBarCommandEntry, CommandBarPage, CommandBarPick, CommandBarPickRow, CommandBarPicker,
@@ -10,6 +9,7 @@ use vmux_api::command_bar::{
     ExRequest, InvokeRequest, OpenRequest, PathEntry, PickRequest, SwitchTabRequest,
 };
 use vmux_api::prompt_media::ChatAttachPaths;
+use vmux_cef::prelude::{BinIpcEventRawChannel, Browsers};
 use vmux_ecs::UiStateWrite;
 use vmux_ecs::time::Deadline;
 
@@ -95,7 +95,7 @@ impl CapturedPaletteOutputs {
             vmux_ecs::time::TimePlugin,
             crate::CommandRuntimePlugin,
         ))
-        .init_resource::<BinIpcEventRawBuffer>()
+        .init_resource::<BinIpcEventRawChannel>()
         .add_plugins(PalettePlugin)
         .add_observer(Self::capture_invoke)
         .add_observer(Self::capture_open)

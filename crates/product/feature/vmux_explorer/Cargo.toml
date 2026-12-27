@@ -15,7 +15,7 @@ ui = ["dep:dioxus", "dep:url", "dep:vmux_ui"]
 host = [
     "vmux_feature/page-binding",
     "dep:bevy_app",
-    "dep:bevy_cef",
+    "dep:vmux_cef",
     "dep:bevy_ecs",
     "dep:bevy_reflect",
     "dep:bevy_tasks",
@@ -35,7 +35,7 @@ path = "src/lib.rs"
 
 [dependencies]
 bevy_app = { workspace = true, optional = true }
-bevy_cef = { workspace = true, optional = true }
+vmux_cef = { workspace = true, optional = true }
 bevy_ecs = { workspace = true, optional = true }
 bevy_reflect = { workspace = true, optional = true }
 bevy_tasks = { workspace = true, optional = true }

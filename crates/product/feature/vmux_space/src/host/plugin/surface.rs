@@ -1,9 +1,9 @@
 use std::path::Path;
 
 use bevy_app::prelude::*;
-use bevy_cef::prelude::Browsers;
 use bevy_ecs::prelude::*;
 use bevy_ecs::system::SystemParam;
+use vmux_cef::prelude::Browsers;
 use vmux_ecs::layout::projection::{SpaceFormProjection, SpacesProjection};
 use vmux_ecs::layout::space::{FocusedSpace, Space, SpaceId, SpaceOfPane};
 use vmux_ecs::layout::surface::LayoutCef;

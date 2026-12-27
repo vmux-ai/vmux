@@ -1,6 +1,6 @@
 use bevy::ecs::system::{Commands, SystemParam};
 use bevy::prelude::*;
-use bevy_cef::prelude::Browsers;
+use vmux_cef::prelude::Browsers;
 use vmux_ecs::PageMetadata;
 use vmux_ecs::browser::{
     BrowserClickRequest, BrowserFillRequest, BrowserHoverRequest, BrowserInteractResponse,

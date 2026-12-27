@@ -1,15 +1,16 @@
 use bevy::prelude::*;
-use bevy_cef::prelude::Receive;
 use vmux_api::extension::{
     ExtensionPopupBoundsRequest, ExtensionPopupCloseRequest, ExtensionPopupOpenRequest,
     ExtensionPopupSizeEvent,
 };
+use vmux_cef::prelude::Receive;
 use vmux_ecs::layout::projection::ExtensionPopupSizeProjection;
 use vmux_ecs::{KeyboardOwner, UiEvent};
 use vmux_flex::prelude::Visibility;
 
 use super::super::super::model::ExtensionPopup;
-use super::{DismissRequest, ExtensionPopupBounds, ExtensionPopupSizeRequest, PopupHost};
+use super::lifecycle::{PopupCloser, PopupLifecycle};
+use super::{DismissRequest, ExtensionPopupBounds, ExtensionPopupSizeRequest, PopupLookup};
 
 pub(super) struct InputPlugin;
 
@@ -23,30 +24,34 @@ impl Plugin for InputPlugin {
     }
 }
 
-fn dismiss(trigger: On<Receive<DismissRequest>>, mut host: PopupHost) {
+fn dismiss(trigger: On<Receive<DismissRequest>>, mut closer: PopupCloser) {
     if trigger.payload.channel != "vmux-extension-popup-close" {
         return;
     }
-    let Ok((_, popup, _, id)) = host.popups.get(trigger.webview) else {
+    let Ok((_, popup, _, id)) = closer.popups.get(trigger.webview) else {
         return;
     };
     if id.is_none_or(|id| id.0 != trigger.payload.window_id) {
         return;
     }
     let owner = popup.owner;
-    host.close(owner);
+    closer.close(owner);
 }
 
-fn open_request(trigger: On<UiEvent<ExtensionPopupOpenRequest>>, mut host: PopupHost) {
-    let Some(entry) = host.entry(&trigger.event().payload.id) else {
+fn open_request(
+    trigger: On<UiEvent<ExtensionPopupOpenRequest>>,
+    lookup: PopupLookup,
+    mut lifecycle: PopupLifecycle,
+) {
+    let Some(entry) = lookup.entry(&trigger.event().payload.id) else {
         return;
     };
-    let Some(owner) = host.owner_for_surface(trigger.event_target()) else {
+    let Some(owner) = lookup.owner_for_surface(trigger.event_target()) else {
         return;
     };
     let Some(popup) = &entry.popup else { return };
     let url = format!("chrome-extension://{}/{popup}", entry.id);
-    host.show(owner, entry, url, trigger.event().payload.anchor, None);
+    lifecycle.show(owner, entry, url, trigger.event().payload.anchor, None);
 }
 
 fn bounds_request(
@@ -69,8 +74,8 @@ fn bounds_request(
     }
 }
 
-fn close_request(trigger: On<UiEvent<ExtensionPopupCloseRequest>>, mut host: PopupHost) {
-    host.close(trigger.event_target());
+fn close_request(trigger: On<UiEvent<ExtensionPopupCloseRequest>>, mut closer: PopupCloser) {
+    closer.close(trigger.event_target());
 }
 
 fn size(

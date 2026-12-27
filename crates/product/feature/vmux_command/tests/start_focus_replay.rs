@@ -3,13 +3,13 @@
 use std::{cell::RefCell, rc::Rc};
 
 use bevy_app::prelude::*;
-use bevy_cef::prelude::Browsers;
 use bevy_ecs::prelude::*;
 use dioxus::prelude::*;
 use vmux_api::command_bar::{
     CommandBarFocusEffect, CommandBarOpenEvent, CommandBarUiState, CommandPaletteUiState,
 };
 use vmux_api::{BinEvent, UiStateFrame};
+use vmux_cef::prelude::Browsers;
 use vmux_command::{CommandBarUi, CommandPalette, CommandPaletteSurface};
 use vmux_ecs::{UiStatePlugin, UiStateWrite};
 use vmux_ui::components::composer::PROMPT_INPUT_ID;

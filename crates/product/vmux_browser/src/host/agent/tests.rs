@@ -1,9 +1,9 @@
 use super::*;
-use bevy_cef::prelude::Browsers;
-#[cfg(target_os = "macos")]
-use bevy_cef::prelude::HostWindow;
 use vmux_api::browser::AgentOpenBrowser;
 use vmux_api::open_target::PaneDirection;
+use vmux_cef::prelude::Browsers;
+#[cfg(target_os = "macos")]
+use vmux_cef::prelude::HostWindow;
 use vmux_ecs::LastActivatedAt;
 #[cfg(target_os = "macos")]
 use vmux_ecs::UiEvent;
@@ -289,7 +289,7 @@ fn setup_sign_in_opens_a_source_window_modal_without_replacing_the_conversation(
         fixture
             .app
             .world()
-            .get::<bevy_cef::prelude::HostWindow>(popup)
+            .get::<vmux_cef::prelude::HostWindow>(popup)
             .unwrap()
             .0,
         fixture.window

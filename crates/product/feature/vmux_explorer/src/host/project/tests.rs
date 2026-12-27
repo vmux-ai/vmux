@@ -1,5 +1,5 @@
-use bevy_cef::prelude::Browsers;
 use std::collections::BTreeSet;
+use vmux_cef::prelude::Browsers;
 
 use vmux_ecs::{OperationState, UiEvent};
 use vmux_git::{RepositoryProvisionCompleted, RepositoryProvisionRequest};

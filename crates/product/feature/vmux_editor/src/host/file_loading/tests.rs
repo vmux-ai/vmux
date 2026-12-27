@@ -1,6 +1,6 @@
-use bevy_cef::prelude::Browsers;
 use std::sync::mpsc;
 use std::time::Duration;
+use vmux_cef::prelude::Browsers;
 
 use vmux_ecs::Operation;
 use vmux_ecs::profile::ActiveProfile;

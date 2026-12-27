@@ -7,8 +7,6 @@ use crate::host::editor::Editor;
 use crate::host::editor::{Edit, EditReadOnly};
 use bevy_app::prelude::*;
 use bevy_app::prelude::{App, Plugin};
-#[cfg(test)]
-use bevy_cef::prelude::Browsers;
 use bevy_ecs::prelude::*;
 use bevy_ecs::prelude::{
     Commands, Component, Entity, EntityEvent, Message, MessageWriter, On, Populated,
@@ -17,6 +15,8 @@ use bevy_ecs::prelude::{
 use vmux_api::command_bar::ExRequest;
 use vmux_api::editor::KeymapKind;
 use vmux_api::input::KeyStroke;
+#[cfg(test)]
+use vmux_cef::prelude::Browsers;
 use vmux_ecs::event::*;
 use vmux_ecs::{DomainSet, PipelinePlugin, UiEvent, UiIpcEventPlugin};
 use vmux_feature::command::{CommandBarDismiss, CommandBarOpenRequest};

@@ -6,7 +6,7 @@ use bevy::prelude::*;
 #[cfg(not(any(target_os = "macos", target_os = "windows", target_os = "linux")))]
 use bevy::winit::WINIT_WINDOWS;
 #[cfg(not(any(target_os = "macos", target_os = "windows", target_os = "linux")))]
-use bevy_cef::prelude::early_exit_if_subprocess;
+use vmux_cef::prelude::early_exit_if_subprocess;
 #[cfg(not(any(target_os = "macos", target_os = "windows", target_os = "linux")))]
 use vmux_window::dialog::{DialogButtons, DialogLevel, MessageDialogOutcome, MessageDialogSpec};
 

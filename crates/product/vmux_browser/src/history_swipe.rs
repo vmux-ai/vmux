@@ -3,10 +3,10 @@ use bevy::prelude::{
     App, Commands, Component, Entity, IntoScheduleConfigs, MessageReader, MessageWriter, NonSend,
     Or, Plugin, Populated, PopulatedMessageReader, Query, Res, Update, With, Without,
 };
-use bevy_cef::core::prelude::{
+use vmux_cef::core::prelude::{
     HistorySwipeDirection, HistorySwipeRaw, WebviewCommittedNavigationEvent,
 };
-use bevy_cef::prelude::{BinIpcBlocked, Browsers, HistorySwipeEventReceiver};
+use vmux_cef::prelude::{BinIpcBlocked, Browsers, HistorySwipeEventReceiver};
 use vmux_ecs::{CascadeRemovePlugin, DomainSet, PipelinePlugin};
 use vmux_page::HistorySwipe;
 
@@ -55,7 +55,7 @@ fn initialize(
 }
 
 fn receive(receiver: Res<HistorySwipeEventReceiver>, mut events: MessageWriter<HistorySwipeRaw>) {
-    while let Ok(event) = receiver.0.try_recv() {
+    while let Some(event) = receiver.0.try_recv() {
         events.write(event);
     }
 }
@@ -183,9 +183,9 @@ mod tests {
     use crate::present::PaneFrame;
     use bevy::ecs::message::{MessageCursor, Messages};
     use bevy::prelude::{ChildOf, MinimalPlugins, Resource, Vec2, Window};
-    use bevy_cef::prelude::HostWindow;
     use std::collections::HashMap;
     use std::time::{Duration, Instant};
+    use vmux_cef::prelude::HostWindow;
     use vmux_ecs::PageMetadata;
     use vmux_input::{NativeWheelInput, WheelPhase};
 
@@ -200,14 +200,14 @@ mod tests {
     impl InstallationFixture {
         fn new() -> Self {
             let mut app = App::new();
-            let (_, receiver) = async_channel::bounded(32);
+            let (_, receiver) = vmux_channel::ChannelSender::bounded(32);
             app.add_plugins((
                 MinimalPlugins,
                 crate::native_history::NativeHistoryPlugin,
                 HistorySwipePlugin,
             ))
             .insert_non_send(Browsers::default())
-            .insert_resource(HistorySwipeEventReceiver(receiver))
+            .insert_resource(HistorySwipeEventReceiver(receiver.0))
             .add_message::<WebviewCommittedNavigationEvent>()
             .add_message::<WebviewLoadCompleted>()
             .add_message::<NavigationRequest>();
@@ -237,7 +237,7 @@ mod tests {
     impl DispatchFixture {
         fn new(initial_url: &str) -> Self {
             let mut app = App::new();
-            let (_, receiver) = async_channel::bounded(32);
+            let (_, receiver) = vmux_channel::ChannelSender::bounded(32);
             app.add_plugins((
                 MinimalPlugins,
                 vmux_input::WheelPlugin,
@@ -245,7 +245,7 @@ mod tests {
                 HistorySwipePlugin,
             ))
             .insert_non_send(Browsers::default())
-            .insert_resource(HistorySwipeEventReceiver(receiver))
+            .insert_resource(HistorySwipeEventReceiver(receiver.0))
             .init_resource::<TestDocumentUrls>()
             .add_message::<WebviewCommittedNavigationEvent>()
             .add_message::<WebviewLoadCompleted>()

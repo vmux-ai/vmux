@@ -2,8 +2,8 @@ use std::time::Duration;
 
 use bevy::prelude::*;
 use bevy::winit::{EventLoopProxyWrapper, WinitUserEvent};
-use bevy_cef::core::prelude::MessageLoopWakePolicy;
-use bevy_cef::prelude::CefResponseHandle;
+use vmux_cef::core::prelude::MessageLoopWake;
+use vmux_cef::prelude::CefResponseHandle;
 
 use super::super::linux_codec::{
     LinuxCefEnvironment, LinuxPresentationPolicy, LinuxWakeInput, LinuxWakeInterval,
@@ -48,7 +48,7 @@ fn sync_policy(
     pending_replies: Query<(), With<CefResponseHandle>>,
     clock: Option<Res<vmux_ecs::time::Clock>>,
     interactions: Query<&RecentBrowserInteraction>,
-    wake_policy: Option<Res<MessageLoopWakePolicy>>,
+    wake_policy: Option<Res<MessageLoopWake>>,
     proxy: Option<Res<EventLoopProxyWrapper>>,
 ) {
     let (presentation, mut wake_state) = presentation.into_inner();

@@ -6,7 +6,7 @@ use crate::{
 use bevy::ecs::system::Commands;
 use bevy::prelude::*;
 use bevy::window::Window;
-use bevy_cef::prelude::*;
+use vmux_cef::prelude::*;
 use vmux_ecs::LastActivatedAt;
 use vmux_ecs::page::PageEmbedSet;
 use vmux_ecs::{Active, EffectiveStartupUrl, Order};

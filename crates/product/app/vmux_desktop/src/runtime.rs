@@ -1,13 +1,14 @@
 use bevy::prelude::*;
 use bevy::window::{Monitor, Window};
 use bevy::winit::{EventLoopProxyWrapper, WinitSettings, WinitUserEvent};
-use bevy_cef::core::prelude::{
-    Browsers, MessageLoopWakePolicy, windowless_frame_interval_from_refresh_millihertz,
-};
-use bevy_cef::prelude::CefSystems;
 use std::time::{Duration, Instant};
 #[cfg(feature = "tray")]
 use vmux_api::protocol::ProcessId;
+use vmux_cef::core::prelude::{
+    Browsers, MessageLoopWake, set_all_osr_hidden,
+    windowless_frame_interval_from_refresh_millihertz,
+};
+use vmux_cef::prelude::CefSystems;
 #[cfg(feature = "tray")]
 use vmux_contract::terminal::{PtyExited, Terminal};
 use vmux_ecs::time::{Clock, Deadline, DeadlinePlugin};
@@ -231,7 +232,7 @@ impl WakeEvaluation {
 fn sync_winit_power_mode(
     policies: Query<&WakePolicy>,
     mut settings: ResMut<WinitSettings>,
-    wake_policy: Option<Res<MessageLoopWakePolicy>>,
+    wake_policy: Option<Res<MessageLoopWake>>,
     windows: Query<&Window>,
     monitors: Query<&Monitor>,
     pointers: Query<(
@@ -291,7 +292,7 @@ fn keep_awake_while_revealing(
     )>,
     clock: Option<Res<Clock>>,
     proxy: Option<Res<EventLoopProxyWrapper>>,
-    wake_policy: Option<Res<MessageLoopWakePolicy>>,
+    wake_policy: Option<Res<MessageLoopWake>>,
     pending: Query<(), With<vmux_layout::PendingWebviewReveal>>,
     mut commands: Commands,
 ) {
@@ -347,7 +348,7 @@ fn hide_all_windows(
         window.visible = false;
     }
     if let Some(browsers) = browsers {
-        browsers.set_all_osr_hidden();
+        set_all_osr_hidden(&browsers);
     }
 }
 

@@ -1,7 +1,7 @@
 use super::*;
 use crate::pane::PaneBundle;
 use bevy::window::Window;
-use bevy_cef::prelude::HostWindow;
+use vmux_cef::prelude::HostWindow;
 use vmux_ecs::LastActivatedAt;
 use vmux_ecs::PageMetadata;
 use vmux_flex::ComputedNode;

@@ -1,9 +1,9 @@
 use bevy::prelude::*;
 use bevy::window::PrimaryWindow;
 use bevy::winit::{EventLoopProxyWrapper, WinitUserEvent};
-use bevy_cef::prelude::{JsEmitEventPlugin, Receive};
 use vmux_api::deep_link::DeepLinkIntent;
 use vmux_browser::BridgeOrigin;
+use vmux_cef::prelude::{JsEmitEventPlugin, Receive};
 use vmux_command::ReadCommandRequests;
 use vmux_ecs::event::DeepLinkReceived;
 use vmux_ecs::{JobWake, PageMetadata};

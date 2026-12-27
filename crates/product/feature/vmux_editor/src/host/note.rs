@@ -6,9 +6,9 @@ use vmux_ecs::{UiEvent, UiIpcEventPlugin};
 
 use bevy_app::prelude::*;
 use bevy_app::prelude::{App, Plugin};
-use bevy_cef::prelude::Browsers;
 use bevy_ecs::prelude::Commands;
 use bevy_ecs::prelude::*;
+use vmux_cef::prelude::Browsers;
 use vmux_ecs::event::{
     FileNoteEditDismissRequest, FileNoteEditRequest, FileNoteEvent,
     FileNotePropertiesToggleRequest, FilePropertyDraftRequest, FilePropertyDraftState,

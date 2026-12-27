@@ -3,7 +3,7 @@ use std::time::Duration;
 
 use bevy::ecs::system::SystemParam;
 use bevy::prelude::*;
-use bevy_cef::prelude::BinIpcBlocked;
+use vmux_cef::prelude::BinIpcBlocked;
 use vmux_ecs::page::{
     HostHistory, HostsPage, PageManifest, PageManifestMetadata, PrewarmPage, PrewarmedPage,
 };
