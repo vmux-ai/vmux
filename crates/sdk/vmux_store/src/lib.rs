@@ -17,6 +17,10 @@ pub use document::{
     DocumentStorePhase, DocumentStoreSet, DocumentStoreState, DocumentWriteMode,
 };
 pub use register::RegisterDomainPlugin;
+pub use ron_document::{
+    RonDocument, RonDocumentDirty, RonDocumentError, RonDocumentPath, RonDocumentPlugin,
+    RonDocumentSet, RonDocumentStatus,
+};
 pub use schema::{Schema, SchemaPlugin, StoreDomain, Types};
 pub use state::{Phase, State};
 pub use store::StorePlugin;
@@ -31,6 +35,7 @@ mod autosave;
 mod document;
 pub mod raw;
 mod register;
+mod ron_document;
 mod schema;
 mod state;
 mod storage;

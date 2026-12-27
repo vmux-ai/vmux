@@ -588,10 +588,11 @@ mod tests {
         let prefs = app
             .world()
             .iter_entities()
-            .find_map(|entity| entity.get::<PageViewPrefs>())
+            .find_map(|entity| entity.get::<vmux_store::RonDocument<PageViewPrefs>>())
             .unwrap();
         assert_eq!(
             prefs
+                .0
                 .views
                 .get("tasks")
                 .and_then(|view| view.active_filter.as_deref()),

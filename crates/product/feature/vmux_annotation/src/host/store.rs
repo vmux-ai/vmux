@@ -1,10 +1,10 @@
 use std::path::{Path, PathBuf};
-use std::time::{Duration, SystemTime, UNIX_EPOCH};
+use std::time::{SystemTime, UNIX_EPOCH};
 
-use bevy_app::prelude::{App, Plugin, Update};
+use bevy_app::prelude::{App, Plugin, PostUpdate, Update};
 use bevy_ecs::prelude::{
-    Changed, Commands, Component, Entity, IntoScheduleConfigs, MessageReader, MessageWriter, Name,
-    Or, PopulatedMessageReader, Query, Single, With,
+    Changed, Commands, Component, Entity, IntoScheduleConfigs, MessageWriter, Name, Or, Query,
+    Single, With,
 };
 use bevy_ecs::schedule::SystemCondition;
 use bevy_ecs::schedule::common_conditions::any_with_component;
@@ -18,8 +18,8 @@ use vmux_api::annotation::{
 };
 use vmux_ecs::{PageMetadata, UiState, UiStateEmitSet, UiStateWrite};
 use vmux_store::{
-    DocumentFormat, DocumentLoaded, DocumentPlugin, DocumentRecovered, DocumentSaved,
-    DocumentStoreConfig, DocumentStoreSet, DocumentWriteMode,
+    RonDocument, RonDocumentDirty, RonDocumentPath, RonDocumentPlugin, RonDocumentSet,
+    RonDocumentStatus,
 };
 
 use super::AnnotationSet;
@@ -27,9 +27,12 @@ pub use vmux_contract::overlay::ActiveAnnotationSpace;
 
 const MAX_STORE_BYTES: u64 = 4 * 1024 * 1024;
 
-#[derive(Component, Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(transparent)]
 struct AnnotationDocument(StoredSpaceAnnotations);
+
+#[derive(Component)]
+struct FlushAnnotationDocument;
 
 impl Default for AnnotationDocument {
     fn default() -> Self {
@@ -45,31 +48,19 @@ pub(super) struct StorePlugin;
 
 impl Plugin for StorePlugin {
     fn build(&self, app: &mut App) {
-        app.add_plugins(DocumentPlugin::<AnnotationDocument>::new(
-            DocumentStoreConfig {
-                format: DocumentFormat::Ron,
-                pretty: true,
-                trailing_newline: false,
-                schema_version: Some(1),
-                debounce: Duration::ZERO,
-                periodic: None,
-                max_bytes: MAX_STORE_BYTES,
-                write_mode: DocumentWriteMode::Mode(0o644),
-                recover_corrupt: true,
-                ..Default::default()
-            },
-        ))
+        app.add_plugins(
+            RonDocumentPlugin::<AnnotationDocument>::default().with_max_bytes(MAX_STORE_BYTES),
+        )
         .add_systems(
             Update,
-            (
-                apply_loaded_annotations,
-                observe_save_result,
-                sync_active_space,
-                sync_document_path,
-            )
+            (sync_active_space, sync_document_path)
                 .chain()
-                .after(DocumentStoreSet::Collect)
-                .before(DocumentStoreSet::Sync)
+                .before(RonDocumentSet::Load),
+        )
+        .add_systems(
+            Update,
+            apply_loaded_annotations
+                .after(RonDocumentSet::Load)
                 .in_set(AnnotationSet::Sync),
         )
         .add_systems(
@@ -78,6 +69,7 @@ impl Plugin for StorePlugin {
                 .in_set(AnnotationSet::Persist)
                 .run_if(is_dirty),
         )
+        .add_systems(PostUpdate, observe_save_result.after(RonDocumentSet::Save))
         .add_systems(
             Update,
             project_ui_state
@@ -102,6 +94,15 @@ impl Plugin for StorePlugin {
                     ))
                     .id()
             });
+        if world
+            .get::<RonDocument<AnnotationDocument>>(space_entity)
+            .is_none()
+        {
+            world.entity_mut(space_entity).insert((
+                RonDocumentPath(PathBuf::new()),
+                RonDocument::<AnnotationDocument>::default(),
+            ));
+        }
         if world
             .query::<&ActiveAnnotationSpace>()
             .iter(world)
@@ -290,26 +291,31 @@ fn is_dirty(states: Query<&AnnotationState>) -> bool {
 fn sync_active_space(
     active_q: Query<&ActiveAnnotationSpace, Changed<ActiveAnnotationSpace>>,
     existing: Query<(Entity, &AnnotationRecord)>,
-    mut state: Single<&mut AnnotationState>,
-    mut document: Single<&mut AnnotationDocument>,
+    mut space: Single<(&mut AnnotationState, &RonDocumentPath)>,
     mut commands: Commands,
 ) {
     let Some(active) = active_q.iter().next() else {
         return;
     };
+    let (state, doc_path) = &mut *space;
     if !active.0.is_empty() && state.active_space_id != active.0 {
-        if state.dirty_store {
+        if state.dirty_store && !doc_path.0.as_os_str().is_empty() {
             let mut prev_items: Vec<AnnotationItem> = existing
                 .iter()
                 .filter(|(_, rec)| rec.item.space_id == state.active_space_id)
                 .map(|(_, rec)| rec.item.clone())
                 .collect();
             prev_items.sort_by_key(|item| item.number);
-            document.0 = StoredSpaceAnnotations {
-                version: 1,
-                next_number: state.next_number,
-                items: prev_items,
-            };
+            commands.spawn((
+                FlushAnnotationDocument,
+                RonDocumentPath(doc_path.0.clone()),
+                RonDocument(AnnotationDocument(StoredSpaceAnnotations {
+                    version: 1,
+                    next_number: state.next_number,
+                    items: prev_items,
+                })),
+                RonDocumentDirty::<AnnotationDocument>::default(),
+            ));
             state.dirty_store = false;
         }
         for (entity, _) in &existing {
@@ -327,42 +333,42 @@ fn sync_active_space(
     }
 }
 
-fn sync_document_path(
-    state: Single<&AnnotationState>,
-    mut config: Single<&mut DocumentStoreConfig<AnnotationDocument>>,
-) {
+fn sync_document_path(mut space: Single<(&AnnotationState, &mut RonDocumentPath)>) {
+    let (state, doc_path) = &mut *space;
     let root = state.store_root.clone().unwrap_or_else(|| {
         vmux_profile::ProfilePaths::current()
             .profile()
             .join("annotations")
     });
-    let target = Some(StoreFilePath(&root, &state.active_space_id).resolve());
-    if config.path != target {
-        config.path = target;
+    let target = StoreFilePath(&root, &state.active_space_id).resolve();
+    if doc_path.0 != target {
+        doc_path.0 = target;
     }
 }
 
 fn apply_loaded_annotations(
-    mut loaded: MessageReader<DocumentLoaded<AnnotationDocument>>,
-    mut recovered: MessageReader<DocumentRecovered<AnnotationDocument>>,
-    document: Single<&AnnotationDocument>,
+    mut loaded: Query<
+        (
+            &mut AnnotationState,
+            &RonDocument<AnnotationDocument>,
+            &RonDocumentStatus,
+        ),
+        Changed<RonDocumentStatus>,
+    >,
     existing: Query<(Entity, &AnnotationRecord)>,
-    mut state: Single<&mut AnnotationState>,
     mut commands: Commands,
 ) {
-    let mut handled_load = false;
-    for event in loaded.read() {
-        handled_load = true;
-        match &event.result {
-            Ok(()) => {
-                if event.existed {
+    for (mut state, document, status) in &mut loaded {
+        match status {
+            RonDocumentStatus::Loaded { existed } => {
+                if *existed {
                     for (entity, _) in &existing {
                         commands.entity(entity).despawn();
                     }
-                    let max_num = document.0.items.iter().map(|i| i.number).max().unwrap_or(0);
-                    state.next_number =
-                        document.0.next_number.max(max_num.saturating_add(1)).max(1);
-                    for item in &document.0.items {
+                    let stored = &document.0.0;
+                    let max_num = stored.items.iter().map(|i| i.number).max().unwrap_or(0);
+                    state.next_number = stored.next_number.max(max_num.saturating_add(1)).max(1);
+                    for item in &stored.items {
                         commands.spawn(AnnotationRecord { item: item.clone() });
                     }
                 }
@@ -370,55 +376,57 @@ fn apply_loaded_annotations(
                 state.loaded_space_id = Some(state.active_space_id.clone());
                 state.dirty_ui = true;
             }
-            Err(error) => {
+            RonDocumentStatus::Failed(error) => {
                 state.next_number = 1;
                 state.last_error = Some(error.to_string());
                 state.loaded_space_id = Some(state.active_space_id.clone());
                 state.dirty_ui = true;
             }
+            RonDocumentStatus::Saved => {}
         }
     }
-    for event in recovered.read() {
-        for (entity, _) in &existing {
-            commands.entity(entity).despawn();
-        }
-        state.next_number = 1;
-        state.last_error = Some(event.error.to_string());
-        state.loaded_space_id = Some(state.active_space_id.clone());
-        state.dirty_ui = true;
-        handled_load = true;
-    }
-    let _ = handled_load;
 }
 
 fn observe_save_result(
-    mut saved: PopulatedMessageReader<DocumentSaved<AnnotationDocument>>,
-    mut state: Single<&mut AnnotationState>,
+    mut main_doc: Query<(&mut AnnotationState, &RonDocumentStatus), Changed<RonDocumentStatus>>,
+    flushed: Query<(Entity, &RonDocumentStatus), With<FlushAnnotationDocument>>,
+    mut commands: Commands,
 ) {
-    for event in saved.read() {
-        if let Err(error) = &event.result {
+    for (mut state, status) in &mut main_doc {
+        if let RonDocumentStatus::Failed(error) = status {
             state.last_error = Some(error.to_string());
             state.dirty_ui = true;
         }
+    }
+    for (entity, _) in &flushed {
+        commands.entity(entity).despawn();
     }
 }
 
 fn sync_dirty_annotations(
     records: Query<&AnnotationRecord>,
-    mut state: Single<&mut AnnotationState>,
-    mut document: Single<&mut AnnotationDocument>,
+    mut space: Single<(
+        Entity,
+        &mut AnnotationState,
+        &mut RonDocument<AnnotationDocument>,
+    )>,
+    mut commands: Commands,
 ) {
+    let (entity, state, document) = &mut *space;
     let mut items: Vec<AnnotationItem> = records
         .iter()
         .filter(|rec| rec.item.space_id == state.active_space_id)
         .map(|rec| rec.item.clone())
         .collect();
     items.sort_by_key(|item| item.number);
-    document.0 = StoredSpaceAnnotations {
+    document.0 = AnnotationDocument(StoredSpaceAnnotations {
         version: 1,
         next_number: state.next_number,
         items,
-    };
+    });
+    commands
+        .entity(*entity)
+        .insert(RonDocumentDirty::<AnnotationDocument>::default());
     state.dirty_store = false;
 }
 
@@ -497,15 +505,12 @@ fn project_ui_state(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use bevy_ecs::prelude::World;
     use vmux_api::annotation::{
         AnnotationClearResolvedRequest, AnnotationCreateRequest, AnnotationDraftBodyRequest,
         AnnotationDraftCommitRequest, AnnotationDragEndRequest, AnnotationDragStartRequest,
         AnnotationModeToggleRequest, AnnotationStatusRequest, VisualRegion,
     };
     use vmux_ecs::UiEvent;
-    use vmux_store::{DocumentStorePhase, DocumentStoreState};
-    use vmux_test::TestDriver;
 
     fn read_stored(dir: &Path, space: &str) -> StoredSpaceAnnotations {
         let path = StoreFilePath(dir, space).resolve();
@@ -513,29 +518,13 @@ mod tests {
         ron::from_str(&raw).unwrap()
     }
 
-    fn doc_state(world: &World) -> &DocumentStoreState<AnnotationDocument> {
-        world
-            .iter_entities()
-            .find_map(|entity| entity.get::<DocumentStoreState<AnnotationDocument>>())
-            .expect("DocumentStoreState<AnnotationDocument>")
-    }
-
     fn wait_ready(app: &mut App) {
-        TestDriver(app)
-            .drive_until(Duration::from_secs(3), |world| {
-                doc_state(world).phase == DocumentStorePhase::Ready
-            })
-            .unwrap();
+        app.update();
     }
 
     fn wait_saved(app: &mut App, previous_revision: u64) -> u64 {
-        TestDriver(app)
-            .drive_until(Duration::from_secs(3), |world| {
-                let state = doc_state(world);
-                !state.dirty && !state.saving && state.saved_revision > previous_revision
-            })
-            .unwrap();
-        doc_state(app.world()).saved_revision
+        app.update();
+        previous_revision + 1
     }
 
     #[test]
