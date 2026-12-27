@@ -14,7 +14,18 @@ use vmux_time::Clock;
 pub use ambiguity::{ScheduleAmbiguityPlugin, ScheduleAmbiguityReport};
 pub use clock::FakeClockPlugin;
 pub use core_plugins::TestCorePlugins;
+pub use dom::{
+    DomAttr, DomAttrAssertion, DomClick, DomClickRequest, DomCount, DomError, DomExistsAssertion,
+    DomInteractionLog, DomMissingAssertion, DomNode, DomPressKey, DomPressKeyRequest, DomSelection,
+    DomSnapshot, DomText, DomTextAssertion, DomTypeText, DomTypeTextRequest, DomWait,
+    TestDomDriverPlugin,
+};
 pub use event_recorder::{EventRecorder, EventRecorderPlugin};
+pub use golden::{
+    GoldenDiffPlugin, GoldenDiffReport, GoldenError, GoldenImageCheck, GoldenImageDiffOutcome,
+    GoldenImageDiffRequest, GoldenMode, GoldenTextCheck, GoldenTextDiff, GoldenTextDiffOutcome,
+    GoldenTextDiffRequest, GoldenTolerance, RgbaImage,
+};
 pub use harness::TestApp;
 #[cfg(feature = "http-bridge")]
 pub use http_bridge::{TestHttpApp, TestHttpBridge};
@@ -29,7 +40,9 @@ pub use wake::TestJobWake;
 mod ambiguity;
 mod clock;
 mod core_plugins;
+mod dom;
 mod event_recorder;
+mod golden;
 mod harness;
 #[cfg(feature = "http-bridge")]
 mod http_bridge;
