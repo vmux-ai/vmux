@@ -1,9 +1,12 @@
 use std::collections::{BTreeMap, BTreeSet};
+use std::path::PathBuf;
 
 use bevy_app::{App, Plugin, Update};
 use bevy_ecs::prelude::*;
 use serde::{Deserialize, Serialize};
-use vmux_store::{DocumentPlugin, DocumentStoreSet};
+use vmux_store::{
+    RonDocument, RonDocumentDirty, RonDocumentPath, RonDocumentPlugin, RonDocumentSet,
+};
 
 #[derive(SystemSet, Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub(super) struct PageViewPrefsSet;
@@ -19,15 +22,28 @@ impl Plugin for PageViewPrefsPlugin {
         if app.world().contains_resource::<PageViewPrefsInstalled>() {
             return;
         }
+        let world = app.world_mut();
+        if world
+            .query_filtered::<Entity, With<RonDocument<PageViewPrefs>>>()
+            .iter(world)
+            .next()
+            .is_none()
+        {
+            world.spawn((
+                Name::new("Page view prefs"),
+                RonDocumentPath(PathBuf::new()),
+                RonDocument::<PageViewPrefs>::default(),
+            ));
+        }
         app.insert_resource(PageViewPrefsInstalled)
-            .add_plugins(DocumentPlugin::<PageViewPrefs>::default())
+            .add_plugins(RonDocumentPlugin::<PageViewPrefs>::default())
             .add_message::<SetViewFilter>()
             .add_systems(
                 Update,
                 set_filter
                     .run_if(on_message::<SetViewFilter>)
                     .in_set(PageViewPrefsSet)
-                    .after(DocumentStoreSet::Sync),
+                    .after(RonDocumentSet::Load),
             );
     }
 }
@@ -53,7 +69,7 @@ pub(super) struct ViewPreference {
     pub(super) active_filter: Option<String>,
 }
 
-#[derive(Component, Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 pub(super) struct PageViewPrefs {
     pub(super) views: BTreeMap<String, ViewPreference>,
 }
@@ -66,11 +82,13 @@ pub(super) struct SetViewFilter {
 
 fn set_filter(
     mut requests: MessageReader<SetViewFilter>,
-    mut prefs_query: Query<&mut PageViewPrefs>,
+    mut prefs_query: Query<(Entity, &mut RonDocument<PageViewPrefs>)>,
+    mut commands: Commands,
 ) {
-    let Ok(mut prefs) = prefs_query.single_mut() else {
+    let Ok((entity, mut prefs)) = prefs_query.single_mut() else {
         return;
     };
+    let mut changed = false;
     for request in requests.read() {
         let normalized = request
             .filter
@@ -79,27 +97,29 @@ fn set_filter(
             .filter(|filter| !filter.is_empty())
             .map(str::to_string);
         let unchanged = prefs
+            .0
             .views
             .get(&request.view_id)
             .is_some_and(|existing| existing.active_filter == normalized);
         if unchanged {
             continue;
         }
-        let entry = prefs.views.entry(request.view_id.clone()).or_default();
+        let entry = prefs.0.views.entry(request.view_id.clone()).or_default();
         entry.active_filter = normalized;
+        changed = true;
+    }
+    if changed {
+        commands
+            .entity(entity)
+            .insert(RonDocumentDirty::<PageViewPrefs>::default());
     }
 }
 
 #[cfg(test)]
 mod tests {
     use std::path::PathBuf;
-    use std::thread;
-    use std::time::Duration;
 
-    use vmux_store::{
-        DocumentFlushRequest, DocumentFormat, DocumentStoreConfig, DocumentStorePhase,
-        DocumentStoreState,
-    };
+    use vmux_store::RonDocumentStatus;
     use vmux_test::TestTempDir;
 
     use super::*;
@@ -133,59 +153,47 @@ mod tests {
 
     fn prefs_app(path: PathBuf) -> App {
         let mut app = App::new();
-        app.add_plugins((
-            bevy_app::TaskPoolPlugin::default(),
-            PageViewPrefsPlugin,
-            PageViewPrefsPlugin,
-        ));
+        app.add_plugins((PageViewPrefsPlugin, PageViewPrefsPlugin));
         let world = app.world_mut();
-        *world
-            .query::<&mut DocumentStoreConfig<PageViewPrefs>>()
+        world
+            .query_filtered::<&mut RonDocumentPath, With<RonDocument<PageViewPrefs>>>()
             .single_mut(world)
-            .unwrap() = DocumentStoreConfig::<PageViewPrefs> {
-            path: Some(path),
-            format: DocumentFormat::Ron,
-            debounce: Duration::ZERO,
-            periodic: None,
-            ..Default::default()
-        };
+            .unwrap()
+            .0 = path;
         app
     }
 
-    fn doc_state(world: &World) -> &DocumentStoreState<PageViewPrefs> {
+    fn doc_status(world: &World) -> &RonDocumentStatus {
         world
             .iter_entities()
-            .find_map(|entity| entity.get::<DocumentStoreState<PageViewPrefs>>())
-            .expect("DocumentStoreState<PageViewPrefs>")
+            .find_map(|entity| {
+                entity
+                    .contains::<RonDocument<PageViewPrefs>>()
+                    .then(|| entity.get::<RonDocumentStatus>())
+                    .flatten()
+            })
+            .expect("RonDocumentStatus")
     }
 
     fn prefs(world: &World) -> &PageViewPrefs {
         world
             .iter_entities()
-            .find_map(|entity| entity.get::<PageViewPrefs>())
-            .expect("PageViewPrefs")
-    }
-
-    fn pump_until(app: &mut App, predicate: impl Fn(&World) -> bool) {
-        for _ in 0..200 {
-            app.update();
-            if predicate(app.world()) {
-                return;
-            }
-            thread::sleep(Duration::from_millis(5));
-        }
-        panic!("timed out waiting for document store condition");
+            .find_map(|entity| entity.get::<RonDocument<PageViewPrefs>>())
+            .map(|doc| &doc.0)
+            .expect("RonDocument<PageViewPrefs>")
     }
 
     #[test]
-    fn filter_mutation_and_v1_ron_round_trip_through_document_store() {
+    fn filter_mutation_and_v1_ron_round_trip_through_ron_document() {
         let dir = TestTempDir::new("vmux-tasks-view-prefs").unwrap();
         let path = dir.write_file("view-prefs.ron", VIEW_PREFS_V1_RON).unwrap();
 
         let mut app = prefs_app(path.clone());
-        pump_until(&mut app, |world| {
-            doc_state(world).phase == DocumentStorePhase::Ready
-        });
+        app.update();
+        assert_eq!(
+            *doc_status(app.world()),
+            RonDocumentStatus::Loaded { existed: true }
+        );
 
         let expected = PageViewPrefs {
             views: BTreeMap::from([
@@ -224,18 +232,14 @@ mod tests {
             prefs(app.world()).views["tasks"].active_filter.as_deref(),
             Some("Sprint 5")
         );
-
-        app.world_mut()
-            .write_message(DocumentFlushRequest::<PageViewPrefs>::default());
-        pump_until(&mut app, |world| {
-            let state = doc_state(world);
-            !state.saving && !state.dirty && state.saved_revision > 0
-        });
+        assert_eq!(*doc_status(app.world()), RonDocumentStatus::Saved);
 
         let mut reloaded = prefs_app(path);
-        pump_until(&mut reloaded, |world| {
-            doc_state(world).phase == DocumentStorePhase::Ready
-        });
+        reloaded.update();
+        assert_eq!(
+            *doc_status(reloaded.world()),
+            RonDocumentStatus::Loaded { existed: true }
+        );
         assert_eq!(
             prefs(reloaded.world()).views["tasks"]
                 .active_filter

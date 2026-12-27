@@ -8,7 +8,8 @@ use vmux_contract::service::{
     RemoteHostBootstrap, RemotePairingPrepared, RemotePairingQueried, RevokeRemoteDevice,
     SetRemoteExposure, SyncAccountRelayCredential,
 };
-use vmux_ecs::{IoTask, IoTaskPlugin, JobWake, TaskError};
+use vmux_ecs::JobWake;
+use vmux_job::{AsyncTaskCompleted, AsyncTaskFailed, AsyncTaskPlugin, Lane, PendingAsyncTask};
 
 use crate::pairing::{PreparedPairing, Relay};
 use crate::storage::pairing::RelayStorage;
@@ -21,32 +22,43 @@ pub(super) struct RemoteStoragePlugin;
 
 impl Plugin for RemoteStoragePlugin {
     fn build(&self, app: &mut App) {
-        app.add_plugins(IoTaskPlugin::<PreparedPairingOutput>::default())
-            .add_message::<SyncAccountRelayCredential>()
-            .add_message::<RelayCredentialSynced>()
-            .add_message::<SetRemoteExposure>()
-            .add_message::<RemoteExposureSaved>()
-            .add_message::<PrepareRemotePairing>()
-            .add_message::<RemotePairingPrepared>()
-            .add_message::<QueryRemotePairing>()
-            .add_message::<RemotePairingQueried>()
-            .add_message::<RevokeRemoteDevice>()
-            .add_message::<RemoteDeviceRevoked>()
-            .add_message::<PollRemoteAuthorizations>()
-            .add_message::<RemoteAuthorizationsPolled>()
-            .add_systems(PreStartup, bootstrap)
-            .add_systems(
-                Update,
-                (
-                    sync_account_credential,
-                    set_exposure,
-                    begin_prepare_pairing,
-                    finish_prepare_pairing,
-                    query_pairing,
-                    revoke_device,
-                    poll_authorizations,
-                ),
-            );
+        app.add_plugins(AsyncTaskPlugin::<
+            PreparePairingInput,
+            PreparedRemotePairing,
+            String,
+        >::new(|input, _cancel| {
+            PreparedPairing::prepare(&input.authorizations, input.timeout)
+                .map_err(|error| error.to_string())
+                .map(|prepared| PreparedRemotePairing {
+                    relay_url: prepared.relay.url().to_string(),
+                    pairing_token: prepared.pairing_token,
+                })
+        }))
+        .add_message::<SyncAccountRelayCredential>()
+        .add_message::<RelayCredentialSynced>()
+        .add_message::<SetRemoteExposure>()
+        .add_message::<RemoteExposureSaved>()
+        .add_message::<PrepareRemotePairing>()
+        .add_message::<RemotePairingPrepared>()
+        .add_message::<QueryRemotePairing>()
+        .add_message::<RemotePairingQueried>()
+        .add_message::<RevokeRemoteDevice>()
+        .add_message::<RemoteDeviceRevoked>()
+        .add_message::<PollRemoteAuthorizations>()
+        .add_message::<RemoteAuthorizationsPolled>()
+        .add_systems(PreStartup, bootstrap)
+        .add_systems(
+            Update,
+            (
+                sync_account_credential,
+                set_exposure,
+                begin_prepare_pairing,
+                finish_prepare_pairing,
+                query_pairing,
+                revoke_device,
+                poll_authorizations,
+            ),
+        );
     }
 }
 
@@ -56,8 +68,11 @@ struct PreparePairingTarget {
     generation: u64,
 }
 
-#[derive(Component)]
-struct PreparedPairingOutput(PreparedRemotePairing);
+#[derive(Clone)]
+struct PreparePairingInput {
+    authorizations: RemoteAuthorizationStore,
+    timeout: Duration,
+}
 
 fn bootstrap(mut commands: Commands) {
     let authorizations = RemoteAuthorizationStore::current();
@@ -135,33 +150,22 @@ fn set_exposure(
 
 fn begin_prepare_pairing(
     mut requests: PopulatedMessageReader<PrepareRemotePairing>,
-    wake: Option<Res<JobWake>>,
     mut commands: Commands,
 ) {
     for request in requests.read() {
-        let authorizations = RemoteAuthorizationStore::current();
-        let waker = wake.as_deref().map(|wake| wake.0.clone());
-        let task = IoTask::<PreparedPairingOutput>::spawn(async move {
-            let result = PreparedPairing::prepare(&authorizations, Duration::from_secs(5))
-                .map_err(|error| error.to_string())
-                .map(|prepared| {
-                    PreparedPairingOutput(PreparedRemotePairing {
-                        relay_url: prepared.relay.url().to_string(),
-                        pairing_token: prepared.pairing_token,
-                    })
-                });
-            if let Some(waker) = waker {
-                waker.wake();
-            }
-            result
-        });
         commands.spawn((
             Name::new("Prepare remote pairing"),
             PreparePairingTarget {
                 target: request.target,
                 generation: request.generation,
             },
-            task,
+            PendingAsyncTask {
+                request: PreparePairingInput {
+                    authorizations: RemoteAuthorizationStore::current(),
+                    timeout: Duration::from_secs(5),
+                },
+                lane: Lane::Long,
+            },
         ));
     }
 }
@@ -171,12 +175,12 @@ fn finish_prepare_pairing(
         (
             Entity,
             &PreparePairingTarget,
-            Option<&PreparedPairingOutput>,
-            Option<&TaskError<PreparedPairingOutput>>,
+            Option<&AsyncTaskCompleted<PreparedRemotePairing>>,
+            Option<&AsyncTaskFailed<String>>,
         ),
         Or<(
-            Added<PreparedPairingOutput>,
-            Added<TaskError<PreparedPairingOutput>>,
+            Added<AsyncTaskCompleted<PreparedRemotePairing>>,
+            Added<AsyncTaskFailed<String>>,
         )>,
     >,
     mut results: MessageWriter<RemotePairingPrepared>,
@@ -189,7 +193,7 @@ fn finish_prepare_pairing(
             Ok(output.0.clone())
         } else {
             Err(error
-                .map(ToString::to_string)
+                .map(|failed| failed.error.to_string())
                 .unwrap_or_else(|| "remote pairing task failed".into()))
         };
         commands.entity(entity).despawn();
