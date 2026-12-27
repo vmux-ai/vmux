@@ -236,13 +236,16 @@ fn record_frame(event: On<vmux_ecs::UiEmitEvent>, mut delivery: ResMut<Delivery>
     }
     event.event().receipt.mark_delivered();
     let frame = rkyv::from_bytes::<
-        vmux_api::UiStateFrame<ContainerUiState, ContainerUiState>,
+        vmux_api::UiStateFrame<ContainerUiState, <ContainerUiState as vmux_api::UiState>::Update>,
         rkyv::rancor::Error,
     >(event.event().payload.bytes())
     .unwrap();
+    let previous = delivery.frames.last().cloned();
     let state = match frame {
         vmux_api::UiStateFrame::Snapshot(state) => state,
-        vmux_api::UiStateFrame::Updates(mut states) => states.pop().unwrap(),
+        vmux_api::UiStateFrame::Updates(updates) => {
+            <ContainerUiState as vmux_api::UiState>::from_updates(previous, updates)
+        }
     };
     delivery.frames.push(state);
 }

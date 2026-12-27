@@ -114,17 +114,22 @@ impl ManagerFixture {
     }
 
     pub fn state(&self) -> ManagerUiState {
-        self.app
+        let updates: Vec<_> = self
+            .app
             .world()
             .iter_entities()
             .find_map(|entity| entity.get::<RecordedUiState<ManagerUiState>>())
             .expect("recorded manager state")
             .writes
             .iter()
-            .rev()
-            .find(|(target, _)| *target == self.view)
+            .filter(|(target, _)| *target == self.view)
             .map(|(_, update)| update.clone())
-            .unwrap_or_default()
+            .collect();
+        if updates.is_empty() {
+            ManagerUiState::default()
+        } else {
+            <ManagerUiState as vmux_api::UiState>::from_updates(None, updates)
+        }
     }
 
     pub fn update(&mut self) -> ManagerUiState {

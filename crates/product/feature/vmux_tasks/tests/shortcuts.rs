@@ -64,16 +64,18 @@ fn build_keymap(app: &mut App) -> Keymap {
 }
 
 fn latest_tasks_state(app: &App, page: Entity) -> TasksUiState {
-    app.world()
+    let updates: Vec<_> = app
+        .world()
         .iter_entities()
         .find_map(|entity| entity.get::<RecordedUiState<TasksUiState>>())
         .expect("recorded tasks state")
         .writes
         .iter()
-        .rev()
-        .find(|(target, _)| *target == page)
+        .filter(|(target, _)| *target == page)
         .map(|(_, update)| update.clone())
-        .expect("recorded tasks state")
+        .collect();
+    assert!(!updates.is_empty(), "recorded tasks state");
+    <TasksUiState as vmux_api::UiState>::from_updates(None, updates)
 }
 
 #[test]

@@ -200,9 +200,13 @@ mod tests {
     struct Published(Vec<String>);
 
     fn record(trigger: On<UiStateWrite<McpServersUiState>>, mut commands: Commands) {
+        let state = <McpServersUiState as vmux_api::UiState>::from_updates(
+            None,
+            vec![trigger.event().update.clone()],
+        );
         commands
             .entity(trigger.event().webview)
-            .insert(Published(trigger.event().update.selected.clone()));
+            .insert(Published(state.selected));
     }
 
     struct Conversation {

@@ -34,8 +34,10 @@ impl From<&HostCounter> for CounterUiState {
     }
 }
 
+type CounterFrame = UiStateFrame<CounterUiState, <CounterUiState as vmux_api::UiState>::Update>;
+
 #[derive(Resource, Default)]
-struct DeliveredEmits(Vec<(Entity, UiStateFrame<CounterUiState, CounterUiState>)>);
+struct DeliveredEmits(Vec<(Entity, CounterFrame)>);
 
 #[derive(Resource, Default)]
 struct ObservedWrites(usize);
@@ -53,10 +55,8 @@ fn capture_and_deliver(trigger: On<UiEmitEvent>, mut delivered: ResMut<Delivered
         return;
     }
     let frame =
-        rkyv::from_bytes::<UiStateFrame<CounterUiState, CounterUiState>, rkyv::rancor::Error>(
-            trigger.event().payload.bytes(),
-        )
-        .expect("decode extracted UiStateFrame");
+        rkyv::from_bytes::<CounterFrame, rkyv::rancor::Error>(trigger.event().payload.bytes())
+            .expect("decode extracted UiStateFrame");
     delivered.0.push((trigger.event().target, frame));
     trigger.event().receipt.mark_delivered();
 }
@@ -143,12 +143,21 @@ fn mutating_source_component_re_extracts_and_publishes_update() {
     let delivered = &app.world().resource::<DeliveredEmits>().0;
     assert_eq!(delivered.len(), 1);
     assert_eq!(delivered[0].0, page);
+    let UiStateFrame::Updates(updates) = &delivered[0].1 else {
+        panic!("expected delta updates frame");
+    };
     assert_eq!(
-        delivered[0].1,
-        UiStateFrame::Updates(vec![CounterUiState {
+        <CounterUiState as vmux_api::UiState>::from_updates(
+            Some(CounterUiState {
+                count: 1,
+                label: "start".into(),
+            }),
+            updates.clone(),
+        ),
+        CounterUiState {
             count: 42,
             label: "updated".into(),
-        }])
+        }
     );
 }
 
@@ -212,12 +221,24 @@ fn multiple_entities_extract_independently_from_host_ecs_source_of_truth() {
     let second_tick = &app.world().resource::<DeliveredEmits>().0;
     assert_eq!(second_tick.len(), 1);
     assert_eq!(second_tick[0].0, first);
+    let UiStateFrame::Updates(updates) = &second_tick[0].1 else {
+        panic!("expected delta updates frame");
+    };
+    assert_eq!(updates.len(), 1);
+    assert_eq!(updates[0].count, Some(11));
+    assert_eq!(updates[0].label, None);
     assert_eq!(
-        second_tick[0].1,
-        UiStateFrame::Updates(vec![CounterUiState {
+        <CounterUiState as vmux_api::UiState>::from_updates(
+            Some(CounterUiState {
+                count: 10,
+                label: "alpha".into(),
+            }),
+            updates.clone(),
+        ),
+        CounterUiState {
             count: 11,
             label: "alpha".into(),
-        }])
+        }
     );
     assert_eq!(
         app.world().get::<HostCounter>(second),

@@ -80,16 +80,21 @@ fn build_keymap(app: &mut App) -> Keymap {
 }
 
 fn latest_manager_state(app: &App, view: Entity) -> ManagerUiState {
-    app.world()
+    let updates: Vec<_> = app
+        .world()
         .iter_entities()
         .find_map(|entity| entity.get::<RecordedUiState<ManagerUiState>>())
         .expect("recorded manager state")
         .writes
         .iter()
-        .rev()
-        .find(|(target, _)| *target == view)
+        .filter(|(target, _)| *target == view)
         .map(|(_, update)| update.clone())
-        .unwrap_or_default()
+        .collect();
+    if updates.is_empty() {
+        ManagerUiState::default()
+    } else {
+        <ManagerUiState as vmux_api::UiState>::from_updates(None, updates)
+    }
 }
 
 #[test]

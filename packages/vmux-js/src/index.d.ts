@@ -1,6 +1,6 @@
 export const PAGE_READY_EVENT_ID: "page_ready@1";
 
-export type UiStateEnvelope<TState = unknown, TUpdate = TState> =
+export type UiStateEnvelope<TState = unknown, TUpdate = Partial<TState>> =
   | {
       id: string;
       version: number;
@@ -14,7 +14,7 @@ export type UiStateEnvelope<TState = unknown, TUpdate = TState> =
       payload: TUpdate[];
     };
 
-export interface UiStateDef<TState, TUpdate = TState> {
+export interface UiStateDef<TState, TUpdate = Partial<TState>> {
   readonly id: string;
   readonly initial: TState;
   readonly apply: (previous: TState, updates: TUpdate[]) => TState;
@@ -55,8 +55,8 @@ export interface VmuxClient {
   readonly transportName: string;
   ready(): Promise<void>;
   send<TPayload>(eventDef: UiEventDef<TPayload> | string, payload?: TPayload): Promise<void>;
-  getSnapshot<TState, TUpdate = TState>(stateDef: UiStateDef<TState, TUpdate>): TState;
-  subscribe<TState, TUpdate = TState>(
+  getSnapshot<TState, TUpdate = Partial<TState>>(stateDef: UiStateDef<TState, TUpdate>): TState;
+  subscribe<TState, TUpdate = Partial<TState>>(
     stateDef: UiStateDef<TState, TUpdate>,
     listener: (state: TState) => void,
   ): () => void;
@@ -79,7 +79,7 @@ export interface VirtualRange {
   offsetTop: number;
 }
 
-export function defineUiState<TState, TUpdate = TState>(spec: {
+export function defineUiState<TState, TUpdate = Partial<TState>>(spec: {
   id: string;
   initial: TState;
   apply?: (previous: TState, updates: TUpdate[]) => TState;

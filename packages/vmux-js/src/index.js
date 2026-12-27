@@ -1,13 +1,32 @@
 export const PAGE_READY_EVENT_ID = "page_ready@1";
 
+function applyDefaultUpdates(previous, updates) {
+  if (!Array.isArray(updates) || updates.length === 0) {
+    return previous;
+  }
+  let next = previous;
+  for (const update of updates) {
+    if (
+      update !== null &&
+      typeof update === "object" &&
+      !Array.isArray(update) &&
+      next !== null &&
+      typeof next === "object" &&
+      !Array.isArray(next)
+    ) {
+      next = { ...next, ...update };
+    } else {
+      next = update;
+    }
+  }
+  return next;
+}
+
 export function defineUiState(spec) {
   if (!spec || typeof spec.id !== "string" || spec.id.length === 0) {
     throw new Error("defineUiState requires a non-empty id matching the Rust BinEvent::ID");
   }
-  const apply =
-    typeof spec.apply === "function"
-      ? spec.apply
-      : (previous, updates) => (updates.length > 0 ? updates[updates.length - 1] : previous);
+  const apply = typeof spec.apply === "function" ? spec.apply : applyDefaultUpdates;
   return Object.freeze({
     id: spec.id,
     initial: spec.initial,

@@ -4,6 +4,10 @@ use super::prompt::{AttachmentPreviews, Attachments, Browsed, Media};
 use crate::state::{ChatUiState, ChatUiStatePatch};
 use bevy_app::{App, Last, Plugin, Startup, Update};
 use bevy_ecs::prelude::*;
+#[cfg(host)]
+use vmux_api::UiState;
+#[cfg(host)]
+use vmux_api::mcp::McpServersUiState;
 #[cfg(not(host))]
 use vmux_api::page::UiStateEmit;
 pub use vmux_contract::session::remote::{
@@ -67,7 +71,7 @@ fn publish_composer_effects(
 
 #[cfg(host)]
 fn project_mcp(
-    trigger: On<UiStateWrite<vmux_api::mcp::McpServersUiState>>,
+    trigger: On<UiStateWrite<McpServersUiState>>,
     views: super::session::SessionViews,
     targets: Query<(), With<super::session::SessionView>>,
     selections: Query<&super::connectors::Connectors>,
@@ -82,7 +86,8 @@ fn project_mcp(
         .and_then(|session| selections.get(session).ok())
         .map(|selection| selection.0.clone())
         .unwrap_or_default();
-    let mut normalized = trigger.event().update.clone();
+    let mut normalized =
+        McpServersUiState::from_updates(None, vec![trigger.event().update.clone()]);
     normalized.selected = selected;
     commands.trigger(UiStateWrite::<ChatUiState>::from_event(
         webview,
