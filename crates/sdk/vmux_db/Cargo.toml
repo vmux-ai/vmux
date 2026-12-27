@@ -1,0 +1,26 @@
+[package]
+name = "vmux_db"
+description = "Async WAL SQLite, versioned transactional migrations, and FTS5 full-text search for Bevy ECS"
+version.workspace = true
+edition.workspace = true
+license = "MIT OR Apache-2.0"
+homepage.workspace = true
+repository.workspace = true
+readme = "README.md"
+keywords = ["bevy", "ecs", "sqlite", "fts5", "migrations"]
+categories = ["database", "asynchronous", "game-engines"]
+
+[dependencies]
+bevy_app = { workspace = true }
+bevy_ecs = { workspace = true }
+rusqlite = { workspace = true }
+serde = { workspace = true }
+thiserror = { workspace = true }
+tracing = "0.1"
+vmux_ecs = { version = "=0.0.35", path = "../vmux_ecs" }
+
+[dev-dependencies]
+tempfile = "3"
+
+[lints]
+workspace = true

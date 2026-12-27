@@ -27,6 +27,8 @@ pub use vmux_capture as capture;
 pub use vmux_channel as channel;
 #[cfg(feature = "crash")]
 pub use vmux_crash as crash;
+#[cfg(feature = "db")]
+pub use vmux_db as db;
 #[cfg(feature = "dialog")]
 pub use vmux_dialog as dialog;
 #[cfg(feature = "diff")]
