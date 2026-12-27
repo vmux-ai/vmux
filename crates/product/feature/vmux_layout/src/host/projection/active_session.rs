@@ -2,8 +2,8 @@ use bevy_app::prelude::*;
 use bevy_ecs::prelude::Changed;
 use bevy_ecs::prelude::*;
 use bevy_ecs::system::{Commands, SystemParam};
+use vmux_contract::event::team::{TeamMemberRow, TeamUiState};
 use vmux_ecs::CascadeRemovePlugin;
-use vmux_ecs::event::team::{TeamMemberRow, TeamUiState};
 use vmux_ecs::page::ActiveTaskProjection;
 
 use crate::cef::{Browser, LayoutCef};
@@ -92,13 +92,13 @@ impl ActiveSession {
         let pending_matches = pending.is_some_and(|pending| {
             self.project.as_ref().is_some_and(|project| {
                 pending.project_dir
-                    == crate::page_context::ProjectDirPath(&project.project_dir).normalize()
+                    == String::from(crate::page_context::ProjectDirPath(&project.project_dir))
             }) || self.boundary.as_ref().is_some_and(|boundary| {
                 pending.project_dir
-                    == crate::page_context::ProjectDirPath(&boundary.project_dir).normalize()
+                    == String::from(crate::page_context::ProjectDirPath(&boundary.project_dir))
             }) || selection.is_some_and(|selection| {
                 pending.project_dir
-                    == crate::page_context::ProjectDirPath(&selection.path).normalize()
+                    == String::from(crate::page_context::ProjectDirPath(&selection.path))
             })
         });
         if let Some(selection) = selection {

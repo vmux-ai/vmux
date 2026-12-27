@@ -2,16 +2,16 @@ use bevy_ecs::prelude::*;
 use bevy_ecs::relationship::Relationship;
 use vmux_api::protocol::NodeKind;
 use vmux_contract::agent::CommandOrigin;
-use vmux_ecs::layout::pane::Pane;
-use vmux_ecs::layout::space::SpaceHierarchy;
-use vmux_ecs::layout::stack::{ActivatePane, ActiveStack, FocusedStack, ProfileId, Stack};
-use vmux_ecs::layout::surface::Browser;
-use vmux_ecs::layout::tab::{Retiring, TabHierarchy};
+use vmux_contract::layout::pane::Pane;
+use vmux_contract::layout::space::SpaceHierarchy;
+use vmux_contract::layout::stack::{ActivatePane, ActiveStack, FocusedStack, ProfileId, Stack};
+use vmux_contract::layout::surface::Browser;
+use vmux_contract::layout::tab::{Retiring, TabHierarchy};
 
 #[derive(bevy_ecs::system::SystemParam)]
 pub struct AgentBrowserResolve<'w, 's> {
     agent_terms: Query<'w, 's, (Entity, &'static vmux_ecs::ProcessId, &'static ChildOf)>,
-    browser_sources: Query<'w, 's, &'static vmux_ecs::browser::BrowserSource>,
+    browser_sources: Query<'w, 's, &'static vmux_contract::browser::BrowserSource>,
     session_anchors: Query<
         'w,
         's,
@@ -61,7 +61,7 @@ impl AgentBrowserResolve<'_, '_> {
         anchor: vmux_ecs::ProcessId,
     ) -> Option<(Entity, Option<Entity>, ActivatePane)> {
         let pane = self.browser_pane_for(self.agent_pane(anchor)?)?;
-        let profile = ProfileId::agent(BrowserPaneLookup(self).profile_key(anchor));
+        let profile = ProfileId::from(BrowserPaneLookup(self).profile_key(anchor));
         let stack = self
             .active
             .get(&profile)

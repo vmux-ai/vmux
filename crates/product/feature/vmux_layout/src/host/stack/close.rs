@@ -361,11 +361,17 @@ fn close(
                 let request = CloseItemRequest::new(page);
                 world.trigger(request.clone());
                 if !request.handled.load(std::sync::atomic::Ordering::Acquire) && !startup {
-                    world.write_message(CloseStackRequest::by_user(active_stack));
+                    world.write_message(CloseStackRequest {
+                        stack: active_stack,
+                        reason: CloseStackReason::ByUser,
+                    });
                 }
             });
         } else if !startup {
-            requests.write(CloseStackRequest::by_user(active_stack));
+            requests.write(CloseStackRequest {
+                stack: active_stack,
+                reason: CloseStackReason::ByUser,
+            });
         }
     }
 }

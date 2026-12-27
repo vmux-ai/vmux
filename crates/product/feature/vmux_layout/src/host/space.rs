@@ -4,12 +4,12 @@ use bevy_ecs::system::Commands;
 use bevy_transform::prelude::*;
 #[cfg(test)]
 use bevy_window::Window;
+pub use vmux_contract::layout::space::{
+    CurrentSpace, EffectiveStartupDir, FocusedSpace, Space, SpaceBundle, SpaceHierarchy, SpaceId,
+    SpaceOfflineMode,
+};
 use vmux_contract::store::WorkspaceStoredPlugin;
 use vmux_ecs::Active;
-pub use vmux_ecs::layout::space::{
-    CurrentSpace, EffectiveStartupDir, FocusedSpace, Space, SpaceBundle, SpaceHierarchy, SpaceId,
-    SpaceOfPane, SpaceOfflineMode,
-};
 use vmux_flex::prelude::*;
 
 impl Plugin for SpaceLayoutPlugin {

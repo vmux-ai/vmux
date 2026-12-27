@@ -1,8 +1,8 @@
 #![allow(non_snake_case)]
 
 use dioxus::prelude::*;
+use vmux_contract::event::{ProjectPickerRequest, ProjectRow, ProjectRowKind};
 use vmux_contract::git_url::ParsedGitUrl;
-use vmux_ecs::event::{ProjectPickerRequest, ProjectRow, ProjectRowKind};
 use vmux_ui::components::avatar::IdentityOrb;
 use vmux_ui::components::dropdown::{DropdownPlacement, DropdownPopup};
 use vmux_ui::components::project_picker::ProjectSelectPopup;
@@ -312,7 +312,7 @@ fn ActiveWorkspaceProjectTree(project: ActiveWorkspaceProject, pane_id: u64) -> 
                                     root.clone(),
                                     project.clone(),
                                 );
-                                if send(&vmux_ecs::event::space::ProjectActivateRequest {
+                                if send(&vmux_contract::event::space::ProjectActivateRequest {
                                     path: project.path,
                                     branch: String::new(),
                                     checkout: String::new(),
@@ -406,7 +406,7 @@ fn ActiveWorkspaceProjectTree(project: ActiveWorkspaceProject, pane_id: u64) -> 
                                                             observed_branch.clone(),
                                                             branch_name.clone(),
                                                         );
-                                                        if send(&vmux_ecs::event::space::ProjectActivateRequest {
+                                                        if send(&vmux_contract::event::space::ProjectActivateRequest {
                                                             path: project_path.clone(),
                                                             branch: branch_name.clone(),
                                                             checkout: checkout.clone(),

@@ -3,7 +3,7 @@ use bevy_ecs::prelude::*;
 use bevy_ecs::system::SystemParam;
 use vmux_api::bookmark::BookmarkStateEvent;
 use vmux_cef::prelude::Browsers;
-pub use vmux_ecs::layout::{LayoutGeometryRevision, ProjectionReceipt, StateRevision};
+pub use vmux_contract::layout::{LayoutGeometryRevision, ProjectionReceipt, StateRevision};
 use vmux_ecs::page::PageReady;
 use vmux_ecs::ui::UiIpcReady;
 use vmux_ecs::{CascadeRemovePlugin, PageIdentity, PageMetadata};
@@ -210,7 +210,7 @@ impl<T: Send + Sync + 'static> LayoutProjection<'_, '_, T> {
             target.page_ready_changed || previous.is_none_or(|previous| previous.body != body);
         self.commands
             .entity(target.entity)
-            .insert(ProjectionReceipt::<T>::new(target.revision, body));
+            .insert(ProjectionReceipt::<T>::from((target.revision, body)));
         changed
     }
 }
@@ -223,6 +223,7 @@ mod tests {
     use vmux_ecs::LastActivatedAt;
     use vmux_ecs::{Active, UiStateWrite};
 
+    use crate::active_pane::LocalActiveStackBundle;
     use crate::pane::Pane;
     use crate::stack::Stack;
     use crate::state::LayoutUiState;
@@ -285,7 +286,7 @@ mod tests {
             pane: Some(pane),
             stack: Some(stack),
         };
-        app.world_mut().spawn(active.local_bundle());
+        app.world_mut().spawn(LocalActiveStackBundle::from(active));
 
         app.update();
 

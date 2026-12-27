@@ -3,8 +3,8 @@ use bevy_ecs::prelude::*;
 use bevy_ecs::relationship::Relationship;
 use bevy_ecs::system::Commands;
 use vmux_api::command_bar::SwitchTabRequest;
+use vmux_contract::launcher::{HostsLauncher, StackInPaneChosen};
 use vmux_ecs::CommandSet;
-use vmux_ecs::launcher::{HostsLauncher, StackInPaneChosen};
 use vmux_feature::command::CommandBarDismiss;
 
 use header::HeaderCommandPlugin;
@@ -12,7 +12,7 @@ use side_sheet::SideSheetCommandPlugin;
 
 use crate::{
     pane::LeafPane,
-    stack::{CloseStackRequest, Stack},
+    stack::{CloseStackReason, CloseStackRequest, Stack},
 };
 
 mod header;
@@ -83,7 +83,10 @@ fn switch_tab(
         if let Some(source) = source
             && source != target
         {
-            close.write(CloseStackRequest::tidying(source));
+            close.write(CloseStackRequest {
+                stack: source,
+                reason: CloseStackReason::Tidying,
+            });
         }
     }
     commands.trigger(CommandBarDismiss::new(webview, true));

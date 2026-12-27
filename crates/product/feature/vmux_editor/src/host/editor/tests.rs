@@ -1,11 +1,11 @@
 use super::*;
 use bevy_app::App;
 use vmux_cef::prelude::Browsers;
-use vmux_ecs::PageMetadata;
-use vmux_ecs::UiEvent;
-use vmux_ecs::event::{
+use vmux_contract::event::{
     FileEncoding, FileEncodingReopenRequest, FileEncodingSaveRequest, FileOpenEvent,
 };
+use vmux_ecs::PageMetadata;
+use vmux_ecs::UiEvent;
 
 use crate::host::edit::EditCommand;
 use crate::host::editing::{ClipboardHandle, EditExecutionPlugin};
@@ -45,11 +45,11 @@ fn document_kind_is_owned_by_the_file_view() {
 
     assert_eq!(
         crate::host::editor::FileViewPath(&markdown.path).document_kind(),
-        vmux_ecs::event::FileDocumentKind::Markdown
+        vmux_contract::event::FileDocumentKind::Markdown
     );
     assert_eq!(
         crate::host::editor::FileViewPath(&source.path).document_kind(),
-        vmux_ecs::event::FileDocumentKind::Text
+        vmux_contract::event::FileDocumentKind::Text
     );
 }
 
@@ -57,7 +57,7 @@ struct Session {
     app: App,
     entity: Entity,
     dir: vmux_test::TestTempDir,
-    rendered: std::sync::Arc<std::sync::Mutex<Vec<vmux_ecs::event::FileUiState>>>,
+    rendered: std::sync::Arc<std::sync::Mutex<Vec<vmux_contract::event::FileUiState>>>,
 }
 
 impl Session {
@@ -165,8 +165,8 @@ impl Session {
         let rendered = self.rendered.clone();
         self.app
             .add_plugins(crate::host::status::StatusPlugin)
-            .add_observer(move |request: On<vmux_ecs::FileUiStateWrite>| {
-                let state = <vmux_ecs::event::FileUiState as vmux_api::UiState>::from_updates(
+            .add_observer(move |request: On<vmux_contract::FileUiStateWrite>| {
+                let state = <vmux_contract::event::FileUiState as vmux_api::UiState>::from_updates(
                     None,
                     vec![request.update.clone()],
                 );
@@ -294,11 +294,11 @@ fn preview_mode_rejects_save_with_encoding_without_mutating_encoding() {
         .app
         .world_mut()
         .spawn((
-            vmux_ecs::layout::tab::Tab {
+            vmux_contract::layout::tab::Tab {
                 name: "Task".to_string(),
                 startup_dir: Some(checkout.to_string_lossy().into_owned()),
             },
-            vmux_ecs::layout::tab::TabWorkspace {
+            vmux_contract::layout::tab::TabWorkspace {
                 project_dir: session.dir.path().to_string_lossy().into_owned(),
             },
         ))
@@ -420,11 +420,11 @@ fn another_checkout_refuses_typing_and_save_until_it_is_the_spaces_checkout() {
         .app
         .world_mut()
         .spawn((
-            vmux_ecs::layout::tab::Tab {
+            vmux_contract::layout::tab::Tab {
                 name: "Task".to_string(),
                 startup_dir: Some(checkout.to_string_lossy().into_owned()),
             },
-            vmux_ecs::layout::tab::TabWorkspace {
+            vmux_contract::layout::tab::TabWorkspace {
                 project_dir: session.dir.path().to_string_lossy().into_owned(),
             },
         ))
@@ -444,7 +444,7 @@ fn another_checkout_refuses_typing_and_save_until_it_is_the_spaces_checkout() {
     session
         .app
         .world_mut()
-        .get_mut::<vmux_ecs::layout::tab::Tab>(tab)
+        .get_mut::<vmux_contract::layout::tab::Tab>(tab)
         .unwrap()
         .startup_dir = Some(session.dir.path().to_string_lossy().into_owned());
     session.app.update();

@@ -1,6 +1,6 @@
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
-use vmux_ecs::launcher::{RestoreKeyboardToStack, StackInPaneChosen};
+use vmux_contract::launcher::{RestoreKeyboardToStack, StackInPaneChosen};
 use vmux_ecs::{ActivateRequest, KeyboardOwner};
 
 use crate::Header;
@@ -21,7 +21,7 @@ pub use commit::{
     PresentationSettleSet,
 };
 pub use motion::{StackMotionSet, StackRect};
-pub use transition::{Layer, LayerOps, Retiring, Transition};
+pub use transition::{Layer, Retiring, Transition};
 
 mod commit;
 mod motion;

@@ -321,7 +321,7 @@ fn dispatch(
         Entity,
         &Window,
         Has<vmux_ecs::Active>,
-        Has<vmux_ecs::TuiWindow>,
+        Has<vmux_contract::TuiWindow>,
     )>,
     contexts: Query<&vmux_ecs::input::KeyboardContext>,
     clock: Option<Res<Clock>>,

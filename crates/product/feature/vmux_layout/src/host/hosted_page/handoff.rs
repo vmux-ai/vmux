@@ -8,8 +8,9 @@ use bevy_ecs::system::{SystemParam, command};
 use bevy_time::prelude::*;
 use vmux_api::error::{ErrorPageData, FAILED_TO_LOAD};
 use vmux_cef::prelude::BinIpcBlocked;
+use vmux_contract::PageNavigation;
 use vmux_ecs::page::{HostHistory, HostHistoryObserve, PageActivated};
-use vmux_ecs::{PageIdentity, PageMetadata, PageNavigation, PageOpenId, PageTransition};
+use vmux_ecs::{PageIdentity, PageMetadata, PageOpenId, PageTransition};
 use vmux_flex::prelude::Visibility;
 use vmux_ui::i18n;
 
@@ -157,7 +158,13 @@ impl Command for ClearFailedHandoff {
         if let Ok(mut stack) = world.get_entity_mut(stack) {
             if let Some(fallback) = fallback {
                 if update_current {
-                    stack.insert((fallback.clone(), Current::new(current_surface, fallback)));
+                    stack.insert((
+                        fallback.clone(),
+                        Current {
+                            surface: current_surface,
+                            metadata: fallback,
+                        },
+                    ));
                 } else {
                     stack.insert(fallback);
                 }
@@ -206,9 +213,13 @@ impl HandoffCommit<'_, '_> {
             .cloned()
             .or_else(|| self.metadata.get(entity).ok().cloned())
             .unwrap_or_default();
-        commands
-            .entity(stack)
-            .try_insert((pending.clone(), Current::new(Some(entity), pending.clone())));
+        commands.entity(stack).try_insert((
+            pending.clone(),
+            Current {
+                surface: Some(entity),
+                metadata: pending.clone(),
+            },
+        ));
         commands.entity(stack).try_remove::<Transition>();
         match self.identities.get(entity) {
             Ok(identity) => {
@@ -270,8 +281,11 @@ impl Command for HandoffRollback {
         if let Ok(mut stack) = world.get_entity_mut(self.stack) {
             stack.insert((
                 self.fallback.clone(),
-                PageNavigation::new(rollback),
-                Current::new(Some(self.rollback_surface), self.fallback.clone()),
+                PageNavigation(rollback),
+                Current {
+                    surface: Some(self.rollback_surface),
+                    metadata: self.fallback.clone(),
+                },
             ));
             stack.remove::<Transition>();
         }
@@ -280,7 +294,11 @@ impl Command for HandoffRollback {
                 .insert((
                     self.fallback,
                     Visibility::Visible,
-                    SurfaceHandoff::rollback(self.rollback_previous, rollback, self.now),
+                    SurfaceHandoff {
+                        retain_visible: true,
+                        rollback: true,
+                        ..SurfaceHandoff::from((self.rollback_previous, rollback, 0, self.now))
+                    },
                 ))
                 .remove::<(
                     SurfacePaintReady,
@@ -349,17 +367,20 @@ impl Command for HandoffErrorSpawn {
             }
         }
         if let Ok(mut stack) = world.get_entity_mut(self.stack) {
-            stack.insert(PageNavigation::new(navigation));
+            stack.insert(PageNavigation(navigation));
         }
         world
             .spawn((
-                HostedPageBundle::new(ErrorPage::url(), &title),
+                HostedPageBundle::from((ErrorPage::url(), &title)),
                 ErrorPageData {
                     title_message_id: FAILED_TO_LOAD.to_string(),
                     message: String::new(),
                     url: self.failed_url.clone(),
                 },
-                SurfaceHandoff::new(self.previous, navigation, 0, self.now).with_error_fallback(),
+                SurfaceHandoff {
+                    error_fallback: true,
+                    ..SurfaceHandoff::from((self.previous, navigation, 0, self.now))
+                },
                 ChildOf(self.stack),
             ))
             .insert((
@@ -385,9 +406,9 @@ fn finish(
 ) {
     let mut retained_by_current = HashSet::new();
     for (stack, transition) in &page_transitions {
-        let current = navigations.get(stack).is_ok_and(|navigation| {
-            vmux_ecs::PageNavigationOps(*navigation).matches(transition.request)
-        });
+        let current = navigations
+            .get(stack)
+            .is_ok_and(|navigation| navigation.0 == transition.request);
         if !current {
             continue;
         }
@@ -404,7 +425,7 @@ fn finish(
             transition.is_some_and(|t| t.incoming == entity && t.request == handoff.navigation);
         let navigation_matches = navigations
             .get(stack)
-            .is_ok_and(|n| vmux_ecs::PageNavigationOps(*n).matches(handoff.navigation));
+            .is_ok_and(|n| n.0 == handoff.navigation);
         if slot_matches && !navigation_matches {
             continue;
         }

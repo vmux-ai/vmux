@@ -2,7 +2,7 @@ use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
 use std::collections::HashSet;
 use std::time::Duration;
-use vmux_ecs::event::{
+use vmux_contract::event::{
     InstallPhase, LspInstallNotice, LspInstallProgress, LspPackageStatus, LspPkgStatus,
 };
 
@@ -124,7 +124,7 @@ impl PackageDelivery<'_, '_> {
             }
         }
         self.commands
-            .trigger(vmux_ecs::FileUiStateWrite::from_event(
+            .trigger(vmux_contract::FileUiStateWrite::from_event(
                 target,
                 &LspInstallNotice {
                     progress: Some(progress),
@@ -366,7 +366,7 @@ fn clear_notices(
         return;
     };
     if views.contains(notice.target) {
-        commands.trigger(vmux_ecs::FileUiStateWrite::from_event(
+        commands.trigger(vmux_contract::FileUiStateWrite::from_event(
             notice.target,
             &LspInstallNotice::default(),
         ));

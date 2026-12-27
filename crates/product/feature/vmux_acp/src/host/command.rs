@@ -50,7 +50,7 @@ fn notify(
         Option<&vmux_ecs::ProcessId>,
     )>,
     user: Query<Entity, With<vmux_contract::team::User>>,
-    mut attention: MessageWriter<vmux_ecs::notify::AgentAttention>,
+    mut attention: MessageWriter<vmux_contract::notify::AgentAttention>,
     mut responses: MessageWriter<AgentCommandResponse>,
 ) {
     for request in requests.read() {
@@ -75,7 +75,7 @@ fn notify(
         };
         let result = match caller {
             Some(caller) => {
-                attention.write(vmux_ecs::notify::AgentAttention {
+                attention.write(vmux_contract::notify::AgentAttention {
                     entity: caller,
                     title: payload.title.clone(),
                     body: payload.body.clone(),

@@ -1,5 +1,5 @@
 use dioxus::prelude::*;
-use vmux_ecs::event::space::ProjectActivateRequest;
+use vmux_api::space::ProjectActivateRequest;
 use vmux_ui::components::dropdown::Dropdown;
 use vmux_ui::components::empty_state::{EmptyState, SkeletonRows};
 use vmux_ui::components::manager::{ManagerSearchRow, WorkspaceLayout};

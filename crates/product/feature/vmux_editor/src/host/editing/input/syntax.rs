@@ -1,6 +1,6 @@
 use crate::host::markdown::ParsedNote;
 use bevy_ecs::prelude::*;
-use vmux_ecs::event::NoteBlock;
+use vmux_contract::event::NoteBlock;
 
 use crate::edit::{EditCommand, Motion};
 use crate::keymap::KeyInput;

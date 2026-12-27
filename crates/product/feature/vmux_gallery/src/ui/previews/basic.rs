@@ -86,13 +86,13 @@ pub(crate) fn AuxiliaryPreview(state: GalleryUiState) -> Element {
                             selected: state.cursor,
                             thumbs: HashMap::new(),
                             preview: rsx! { {translate("gallery-sample")} },
-                            on_select: move |(cursor, entry): (usize, vmux_ecs::event::FileDirEntry)| {
+                            on_select: move |(cursor, entry): (usize, vmux_contract::event::FileDirEntry)| {
                                 let _ = send(&GalleryCursorRequest { revision, cursor });
                                 let _ = send(&GalleryClickRequest { revision, label: format!("DirectoryNavigator.select:{}", entry.name) });
                             },
                             on_ascend: move |text| { let _ = send(&GalleryTextRequest { revision, text }); },
                             on_descend: move |text| { let _ = send(&GalleryTextRequest { revision, text }); },
-                            on_open: move |entry: vmux_ecs::event::FileDirEntry| { let _ = send(&GalleryClickRequest { revision, label: format!("DirectoryNavigator.open:{}", entry.name) }); },
+                            on_open: move |entry: vmux_contract::event::FileDirEntry| { let _ = send(&GalleryClickRequest { revision, label: format!("DirectoryNavigator.open:{}", entry.name) }); },
                             on_next: move |_| { let _ = send(&GalleryCursorRequest { revision, cursor: (state.cursor + 1) % count }); },
                             on_previous: move |_| { let _ = send(&GalleryCursorRequest { revision, cursor: (state.cursor + count - 1) % count }); },
                             on_activate: move |_| { let _ = send(&GalleryClickRequest { revision, label: "DirectoryNavigator.activate".into() }); },

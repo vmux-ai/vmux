@@ -4,7 +4,7 @@ use bevy_ecs::prelude::*;
 use crate::{
     Active, Busy, Collapsed, CollectionView, ContentDigest, ContextMenuAnchor, Cwd, Description,
     Disabled, Failure, FilePath, FilterQuery, FrameSchedulePlugin, Icon, Loading, Order, Pin,
-    PipelinePlugin, Progress, Ready, Retired, TextDraft, TimestampPlugin, Uuid, WorkspaceKind,
+    PipelinePlugin, Progress, Ready, Retired, TextDraft, TimestampPlugin, Uuid,
 };
 
 #[derive(Resource)]
@@ -44,7 +44,6 @@ impl Plugin for PrimitivesPlugin {
             .register_type::<FilterQuery>()
             .register_type::<ContextMenuAnchor>()
             .register_type::<Uuid>()
-            .register_type::<WorkspaceKind>()
             .register_type::<Children>()
             .register_type::<ChildOf>();
         #[cfg(feature = "contracts")]

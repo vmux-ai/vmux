@@ -5,17 +5,15 @@ use bevy_ecs::prelude::*;
 use bevy_log::prelude::*;
 use bevy_time::prelude::*;
 use vmux_api::protocol::ProcessId;
+use vmux_contract::StackCommandSet;
+use vmux_contract::layout::TerminalLayoutSpawnRequest;
+use vmux_contract::layout::space::{FocusedSpace, SpaceHierarchy};
+use vmux_contract::layout::stack::Stack;
+use vmux_contract::layout::tab::TabHierarchy;
 use vmux_contract::space::{BOOTSTRAP_SPACE_ID, SpaceWorkspaces, WorkspaceCwd};
 use vmux_contract::store::PageRestore;
-use vmux_ecs::StackCommandSet;
-use vmux_ecs::layout::TerminalLayoutSpawnRequest;
-use vmux_ecs::layout::space::{FocusedSpace, SpaceHierarchy};
-use vmux_ecs::layout::stack::Stack;
-use vmux_ecs::layout::tab::TabHierarchy;
-use vmux_ecs::{
-    GlobalStartupDir, KeyboardOwner, PageMetadata, PageOpenError, PageOpenHandled, PageOpenSet,
-    PageOpenTask,
-};
+use vmux_contract::{GlobalStartupDir, PageOpenError, PageOpenHandled, PageOpenTask};
+use vmux_ecs::{KeyboardOwner, PageMetadata, PageOpenSet};
 use vmux_flex::Visibility;
 use vmux_transport::ServicePersistent;
 
@@ -187,18 +185,18 @@ impl PageOpenDirectory<'_, '_> {
 
 fn handle_page_open(
     tasks: Query<(Entity, &PageOpenTask, Has<PageRestore>), PendingPageOpen>,
-    navigations: Query<&vmux_ecs::PageNavigation>,
+    navigations: Query<&vmux_contract::PageNavigation>,
     restored_stacks: Query<(), (With<Stack>, With<PageRestore>)>,
     children: Query<&Children>,
     directories: PageOpenDirectory,
     time: Res<Time>,
     mut commands: Commands,
-    mut renderers: vmux_ecs::layout::surface::RendererPool,
+    mut renderers: vmux_contract::layout::surface::RendererPool,
 ) {
     for (entity, task, restoring_task) in &tasks {
         if !navigations
             .get(task.stack)
-            .is_ok_and(|navigation| vmux_ecs::PageNavigationOps(*navigation).matches(task.id))
+            .is_ok_and(|navigation| navigation.0 == task.id)
         {
             continue;
         }
@@ -246,14 +244,17 @@ fn handle_page_open(
         for surface in &previous {
             commands
                 .entity(*surface)
-                .try_insert(vmux_ecs::layout::surface::SurfaceBlocked);
+                .try_insert(vmux_contract::layout::surface::SurfaceBlocked);
         }
-        let handoff =
-            vmux_ecs::layout::surface::SurfaceHandoff::new(previous, task.id, 0, time.elapsed());
-        let terminal = match renderers.take(TerminalPlugin::url(), entity) {
-            Some(terminal) => terminal,
-            None => commands.spawn_empty().id(),
-        };
+        let handoff = vmux_contract::layout::surface::SurfaceHandoff::from((
+            previous,
+            task.id,
+            0,
+            time.elapsed(),
+        ));
+        let terminal = renderers
+            .take(TerminalPlugin::url(), entity)
+            .unwrap_or_else(|| commands.spawn_empty().id());
         if let Some(saved_pid) = directories.saved_process(task.stack, restoring) {
             let launch = directories.reattach_launch(saved_launch, cwd.as_deref());
             commands.entity(terminal).insert((

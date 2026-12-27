@@ -2,7 +2,8 @@ use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
 use serde::Deserialize;
 use vmux_api::protocol::{AgentPayload, AgentRequest};
-use vmux_ecs::{AgentOpenBeside, ProcessAnchor, ToolCallSet};
+use vmux_contract::AgentOpenBeside;
+use vmux_ecs::{ProcessAnchor, ToolCallSet};
 use vmux_feature::manifest::FeaturePlugin;
 use vmux_tool::{
     AddedTool, ToolCommand, ToolInputPlugin, ToolQuery, ToolQueryHandled, ToolQueryRequest,

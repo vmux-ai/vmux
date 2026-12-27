@@ -1,5 +1,5 @@
 use dioxus::prelude::*;
-use vmux_ecs::event::{
+use vmux_contract::event::{
     ConfigEditOp, ConfigFieldEntry, ConfigFieldValue, ConfigFormat, ConfigObjectCard,
     ConfigSection, FileConfigEdit, FileViewMode, FileViewModeSet,
 };
@@ -219,7 +219,7 @@ fn ConfigSectionView(section: ConfigSection, revision: u64) -> Element {
 #[component]
 fn ConfigObjectRow(
     card: ConfigObjectCard,
-    list_path: Vec<vmux_ecs::event::ConfigPathSegment>,
+    list_path: Vec<vmux_contract::event::ConfigPathSegment>,
     revision: u64,
 ) -> Element {
     let remove_index = card.index;

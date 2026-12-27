@@ -7,8 +7,8 @@ use bevy_ecs::prelude::*;
 use bevy_ecs::relationship::Relationship;
 use tokio::sync::mpsc::{UnboundedSender, unbounded_channel};
 use vmux_api::protocol::ProcessId;
-use vmux_ecs::layout::stack::FocusedStack;
-use vmux_ecs::notify::OsNotify;
+use vmux_contract::layout::stack::FocusedStack;
+use vmux_contract::notify::OsNotify;
 use vmux_ecs::{DomainSet, IoTask, IoTaskPlugin, PipelinePlugin, TaskError};
 use vmux_transport::ServiceMessageSet;
 
@@ -245,7 +245,7 @@ mod tests {
 
     use super::*;
     use crate::host::input_queue::InputQueuePlugin;
-    use vmux_ecs::layout::stack::ActiveStack;
+    use vmux_contract::layout::stack::{ActiveStack, LocalActiveStackBundle};
     use vmux_test::{TestDriver, TestTempDir};
 
     fn pipe_pane_app() -> (App, Entity, ProcessId) {
@@ -261,14 +261,12 @@ mod tests {
         let stack = app.world_mut().spawn_empty().id();
         let pid = ProcessId::new();
         let terminal = app.world_mut().spawn((Terminal, pid, ChildOf(stack))).id();
-        app.world_mut().spawn(
-            ActiveStack {
+        app.world_mut()
+            .spawn(LocalActiveStackBundle::from(ActiveStack {
                 tab: None,
                 pane: None,
                 stack: Some(stack),
-            }
-            .local_bundle(),
-        );
+            }));
         app.update();
         (app, terminal, pid)
     }

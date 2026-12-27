@@ -12,14 +12,12 @@ use vmux_api::VmuxRoute;
 use vmux_cef::prelude::{
     BinIpcBlocked, WebviewOpaqueWindowedBackground, WebviewSize, WebviewWindowed,
 };
+use vmux_contract::{PageNavigation, PageOpenError, PageOpenHandled, PageOpenTask};
 use vmux_ecs::page::{
     HostHistory, HostHistoryObserve, HostHistorySet, HostHistoryTraversed, HostedPage, HostsPage,
     PageManifest, PageManifestMetadata, PagePlacement, PagePlugin,
 };
-use vmux_ecs::{
-    PageIdentity, PageMetadata, PageNavigation, PageOpenError, PageOpenHandled, PageOpenRequest,
-    PageOpenSet, PageOpenTarget, PageOpenTask,
-};
+use vmux_ecs::{PageIdentity, PageMetadata, PageOpenRequest, PageOpenSet, PageOpenTarget};
 use vmux_flex::prelude::Visibility;
 
 use crate::PendingWebviewReveal;
@@ -183,9 +181,11 @@ impl HostedPageWriter<'_, '_> {
                 handoff.started_at = now;
             }
         } else {
-            self.commands
-                .entity(browser)
-                .insert(SurfaceHandoff::retaining(previous, task.id, now).with_fallback(fallback));
+            self.commands.entity(browser).insert(SurfaceHandoff {
+                retain_visible: true,
+                fallback,
+                ..SurfaceHandoff::from((previous, task.id, 0, now))
+            });
         }
         self.commands.entity(browser).remove::<(
             SurfacePaintReady,
@@ -214,7 +214,7 @@ fn open(
     for (task_entity, task) in &tasks {
         if !navigations
             .get(task.stack)
-            .is_ok_and(|navigation| vmux_ecs::PageNavigationOps(*navigation).matches(task.id))
+            .is_ok_and(|navigation| navigation.0 == task.id)
         {
             continue;
         }
@@ -263,8 +263,8 @@ fn open(
             writer
                 .commands
                 .spawn((
-                    HostedPageBundle::with_icon(&task.url, &next.title, next.icon.clone()),
-                    SurfaceHandoff::new(previous, task.id, 0, time.elapsed()),
+                    HostedPageBundle::from((&task.url, &next.title, next.icon.clone())),
+                    SurfaceHandoff::from((previous, task.id, 0, time.elapsed())),
                     ChildOf(task.stack),
                 ))
                 .insert(Visibility::Hidden);

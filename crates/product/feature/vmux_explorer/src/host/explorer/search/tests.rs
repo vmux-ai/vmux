@@ -3,11 +3,11 @@ use std::sync::{Arc, Mutex};
 
 use bevy_ecs::message::Messages;
 use vmux_cef::prelude::Browsers;
-use vmux_ecs::UiEvent;
-use vmux_ecs::event::{
+use vmux_contract::event::{
     ExplorerDocument, ExplorerFindInFilesRequest, ExplorerGotoLineRequest, ExplorerSearchCompleted,
     ExplorerSearchMatch, ExplorerSearchRequest,
 };
+use vmux_ecs::UiEvent;
 
 use super::*;
 use crate::host::explorer::ExplorerPanelDefaults;

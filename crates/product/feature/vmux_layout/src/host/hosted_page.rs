@@ -1,5 +1,5 @@
 pub use routing::HostedPagePlugin;
-pub use vmux_ecs::layout::surface::{
+pub use vmux_contract::layout::surface::{
     HandoffCommitSet, HostedSurface as Surface, RetiredSurface, StackSurface, SurfaceBlocked,
     SurfaceCancelRequest, SurfaceHandoff, SurfaceHandoffFailed, SurfaceInteractionRestore,
     SurfacePaintReady, SurfacePresentationReady, SurfaceTransitionReady,

@@ -6,7 +6,7 @@ use vmux_api::deep_link::DeepLinkIntent;
 use vmux_browser::BridgeOrigin;
 use vmux_cef::prelude::{JsEmitEventPlugin, Receive};
 use vmux_command::ReadCommandRequests;
-use vmux_ecs::event::DeepLinkReceived;
+use vmux_contract::event::DeepLinkReceived;
 use vmux_ecs::{JobWake, PageMetadata};
 
 use crate::ShowAllWindowsRequest;
@@ -179,14 +179,14 @@ mod tests {
 
     fn spawn_focused_stack(app: &mut App) {
         let stack = app.world_mut().spawn_empty().id();
-        app.world_mut().spawn(
-            vmux_layout::active_pane::ActiveStack {
-                tab: None,
-                pane: None,
-                stack: Some(stack),
-            }
-            .local_bundle(),
-        );
+        app.world_mut()
+            .spawn(vmux_layout::active_pane::LocalActiveStackBundle::from(
+                vmux_layout::active_pane::ActiveStack {
+                    tab: None,
+                    pane: None,
+                    stack: Some(stack),
+                },
+            ));
     }
 
     fn probe_consumer() {}

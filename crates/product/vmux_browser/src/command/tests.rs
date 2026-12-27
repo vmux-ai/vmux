@@ -1,13 +1,13 @@
 use super::dispatch::{CommandDispatchPlugin, HistoryGestureCooldown};
 use super::*;
 use vmux_cef::prelude::*;
+use vmux_contract::layout::pane::Pane;
+use vmux_contract::layout::space::{CurrentSpace, Space};
+use vmux_contract::layout::stack::{ActiveStack, LocalActiveStackBundle, StackBundle};
+use vmux_contract::layout::surface::{Browser, Current};
+use vmux_contract::layout::tab::Tab;
+use vmux_contract::layout::window::WindowHost;
 use vmux_ecs::LastActivatedAt;
-use vmux_ecs::layout::pane::Pane;
-use vmux_ecs::layout::space::{CurrentSpace, Space};
-use vmux_ecs::layout::stack::{ActiveStack, Stack};
-use vmux_ecs::layout::surface::{Browser, Current};
-use vmux_ecs::layout::tab::Tab;
-use vmux_ecs::layout::window::WindowHost;
 use vmux_ecs::page::{HostHistory, HostHistoryObserve};
 use vmux_ecs::{Active, PageMetadata, PageOpenRequest, PageOpenTarget};
 use vmux_feature::command::{
@@ -180,20 +180,23 @@ impl NavArrow {
             .id();
         let stack = app
             .world_mut()
-            .spawn((Stack::bundle(), LastActivatedAt::now(), ChildOf(pane)))
+            .spawn((
+                StackBundle::default(),
+                LastActivatedAt::now(),
+                ChildOf(pane),
+            ))
             .id();
         let view = app.world_mut().spawn((Browser, ChildOf(stack), page)).id();
+        app.world_mut().entity_mut(stack).insert(Current {
+            surface: Some(view),
+            metadata: PageMetadata::default(),
+        });
         app.world_mut()
-            .entity_mut(stack)
-            .insert(Current::new(Some(view), PageMetadata::default()));
-        app.world_mut().spawn(
-            ActiveStack {
+            .spawn(LocalActiveStackBundle::from(ActiveStack {
                 tab: Some(tab),
                 pane: Some(pane),
                 stack: Some(stack),
-            }
-            .local_bundle(),
-        );
+            }));
 
         Self { app, view }
     }
@@ -243,7 +246,11 @@ impl NavArrow {
         let other_stack = self
             .app
             .world_mut()
-            .spawn((Stack::bundle(), LastActivatedAt::now(), ChildOf(other_pane)))
+            .spawn((
+                StackBundle::default(),
+                LastActivatedAt::now(),
+                ChildOf(other_pane),
+            ))
             .id();
         let view = self
             .app
@@ -253,7 +260,10 @@ impl NavArrow {
         self.app
             .world_mut()
             .entity_mut(other_stack)
-            .insert(Current::new(Some(view), PageMetadata::default()));
+            .insert(Current {
+                surface: Some(view),
+                metadata: PageMetadata::default(),
+            });
         for url in ["file:///other-a.rs", "file:///other-b.rs"] {
             self.app.world_mut().write_message(HostHistoryObserve {
                 webview: view,
@@ -419,11 +429,10 @@ fn a_swipe_from_a_replaced_or_blocked_surface_is_ignored() {
         .unwrap()
         .parent();
     let current = arrow.app.world_mut().spawn((Browser, ChildOf(stack))).id();
-    arrow
-        .app
-        .world_mut()
-        .entity_mut(stack)
-        .insert(Current::new(Some(current), PageMetadata::default()));
+    arrow.app.world_mut().entity_mut(stack).insert(Current {
+        surface: Some(current),
+        metadata: PageMetadata::default(),
+    });
     arrow.swiped_back(arrow.view);
     assert!(!arrow.walked_back());
     assert!(arrow.cef_navigations().is_empty());
@@ -440,11 +449,10 @@ fn momentum_from_a_new_document_cannot_navigate_the_same_stack_twice() {
         .parent();
     arrow.swiped_back(arrow.view);
     let replacement = arrow.app.world_mut().spawn((Browser, ChildOf(stack))).id();
-    arrow
-        .app
-        .world_mut()
-        .entity_mut(stack)
-        .insert(Current::new(Some(replacement), PageMetadata::default()));
+    arrow.app.world_mut().entity_mut(stack).insert(Current {
+        surface: Some(replacement),
+        metadata: PageMetadata::default(),
+    });
     arrow.swiped_back(replacement);
     assert_eq!(arrow.cef_navigations(), [arrow.view]);
 }
@@ -526,7 +534,7 @@ fn header_origin_targets_its_own_window_stack() {
             Space,
             CurrentSpace,
             Active,
-            vmux_ecs::EffectiveStartupUrl::default(),
+            vmux_contract::EffectiveStartupUrl::default(),
             ChildOf(first_root),
         ))
         .id();
@@ -536,7 +544,7 @@ fn header_origin_targets_its_own_window_stack() {
             Space,
             CurrentSpace,
             Active,
-            vmux_ecs::EffectiveStartupUrl::default(),
+            vmux_contract::EffectiveStartupUrl::default(),
             ChildOf(second_root),
         ))
         .id();
@@ -569,7 +577,7 @@ fn header_origin_targets_its_own_window_stack() {
     let first_stack = app
         .world_mut()
         .spawn((
-            Stack::bundle(),
+            StackBundle::default(),
             Active,
             LastActivatedAt(1),
             ChildOf(first_pane),
@@ -578,21 +586,19 @@ fn header_origin_targets_its_own_window_stack() {
     let second_stack = app
         .world_mut()
         .spawn((
-            Stack::bundle(),
+            StackBundle::default(),
             Active,
             LastActivatedAt(1),
             ChildOf(second_pane),
         ))
         .id();
     let second_header = app.world_mut().spawn(ChildOf(second_root)).id();
-    app.world_mut().spawn(
-        ActiveStack {
+    app.world_mut()
+        .spawn(LocalActiveStackBundle::from(ActiveStack {
             tab: Some(first_tab),
             pane: Some(first_pane),
             stack: Some(first_stack),
-        }
-        .local_bundle(),
-    );
+        }));
     app.world_mut().write_message(OpenRequest {
         origin: second_header,
         url: Some("vmux://projects/".to_string()),

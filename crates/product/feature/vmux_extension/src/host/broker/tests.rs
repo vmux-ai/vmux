@@ -6,7 +6,7 @@ use tungstenite::{
     Message, WebSocket, client::IntoClientRequest, connect, http::HeaderValue,
     stream::MaybeTlsStream,
 };
-use vmux_ecs::layout::stack::CloseStackRequest;
+use vmux_contract::layout::stack::CloseStackRequest;
 
 use crate::host::access::BridgeAuthorizationRevoked;
 use crate::host::bridge::{BridgeAuthorization, BridgeRegistration, ExtensionBridgeServer};
@@ -42,7 +42,7 @@ impl Fixture {
             ExtensionBrokerPlugin,
         ))
         .add_message::<BridgeAuthorizationRevoked>()
-        .add_message::<vmux_ecs::OpenRequest>()
+        .add_message::<vmux_contract::OpenRequest>()
         .add_message::<CloseStackRequest>()
         .add_message::<popup::OpenRequest>()
         .add_message::<popup::CloseRequest>()
@@ -243,7 +243,7 @@ fn window_create_rejects_other_extension_origin() {
         fixture
             .app
             .world()
-            .resource::<Messages<vmux_ecs::OpenRequest>>()
+            .resource::<Messages<vmux_contract::OpenRequest>>()
             .is_empty()
     );
     assert_eq!(
@@ -278,7 +278,7 @@ fn tabs_create_resolves_relative_extension_url_without_spawning_virtual_window()
     let open = fixture
         .app
         .world_mut()
-        .resource_mut::<Messages<vmux_ecs::OpenRequest>>()
+        .resource_mut::<Messages<vmux_contract::OpenRequest>>()
         .drain()
         .next()
         .unwrap();
@@ -328,7 +328,7 @@ fn tabs_create_rejects_protocol_relative_and_foreign_extension_urls() {
         fixture
             .app
             .world()
-            .resource::<Messages<vmux_ecs::OpenRequest>>()
+            .resource::<Messages<vmux_contract::OpenRequest>>()
             .is_empty()
     );
 }

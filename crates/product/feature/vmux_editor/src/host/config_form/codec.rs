@@ -1,6 +1,6 @@
 use std::path::Path;
 
-use vmux_ecs::event::{ConfigFormat, FileConfigEvent};
+use vmux_contract::event::{ConfigFormat, FileConfigEvent};
 use yaml_rust2::{Yaml, YamlEmitter, YamlLoader};
 
 use super::project::SectionProjector;

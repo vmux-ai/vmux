@@ -198,7 +198,7 @@ impl InputFixture {
             &ChildOf,
             &crate::QueuedPromptId,
             &vmux_ecs::Order,
-            &vmux_ecs::PendingPrompt,
+            &vmux_contract::PendingPrompt,
         ), With<crate::QueuedPrompt>>();
         let mut ordered = Vec::new();
         for (parent, id, order, body) in items.iter(world) {

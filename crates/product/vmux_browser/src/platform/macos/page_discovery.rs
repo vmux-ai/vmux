@@ -6,9 +6,9 @@ use bevy_ecs::world::EntityRef;
 use bevy_time::prelude::*;
 use vmux_api::RoutePattern;
 use vmux_cef::prelude::HostWindow;
+use vmux_contract::layout::surface::{LayoutCef, SurfaceHandoff};
+use vmux_contract::layout::tab::Layer as PresentationLayer;
 use vmux_ecs::PageMetadata;
-use vmux_ecs::layout::surface::{LayoutCef, SurfaceHandoff};
-use vmux_ecs::layout::tab::Layer as PresentationLayer;
 use vmux_ecs::page::HostsPage;
 use vmux_page::{PageClaimDirty, PagePlacement, PageRegistration};
 

@@ -8,6 +8,8 @@ use super::{AgentChooseWorkspace, AgentChooseWorkspaceAtPath, AgentCreateWorktre
 use vmux_api::protocol::{AgentPayload, AgentRequest, AgentRequestId};
 use vmux_api::service::ServiceMessageSet;
 use vmux_contract::agent::{AgentRequestInput, CommandOrigin};
+use vmux_contract::event::ProjectRow;
+use vmux_contract::layout::tab::{Tab, TabWorkspace, TabWorktree};
 use vmux_contract::session::event::{
     ChatBranch, ChatBranchesRequest, ChatGoToBranch, ChatSelectWorkspace, ComposerContext,
 };
@@ -15,8 +17,6 @@ use vmux_contract::session::surface::{ChatBranchesProjection, ChatComposerContex
 use vmux_contract::session::{ApprovalCount, Route, Session, SessionId};
 #[cfg(test)]
 use vmux_ecs::IdentityIndexPlugin;
-use vmux_ecs::event::ProjectRow;
-use vmux_ecs::layout::tab::{Tab, TabWorkspace, TabWorktree};
 use vmux_ecs::page::PageReady;
 use vmux_ecs::{Cwd, EntityTarget, IdentityIndex, IdentityIndexSet, KeyboardOwner, ProcessAnchor};
 use vmux_git::worktree::RepoInfo;

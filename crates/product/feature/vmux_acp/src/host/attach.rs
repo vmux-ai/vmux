@@ -2,14 +2,12 @@ use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
 use bevy_ecs::system::SystemParam;
 use vmux_api::protocol::ProcessId;
+use vmux_contract::layout::tab::{Tab, TabWorkspace};
 use vmux_contract::session::{
     AgentConversationTitle, PromptQueue, QueuedPrompts, SessionId, TitlePending,
 };
-use vmux_ecs::layout::tab::{Tab, TabWorkspace};
-use vmux_ecs::{
-    EntityTarget, PageMetadata, PageNavigation, PendingPrompt, PendingPromptAttachments,
-    ProcessAnchor,
-};
+use vmux_contract::{PageNavigation, PendingPrompt, PendingPromptAttachments};
+use vmux_ecs::{EntityTarget, PageMetadata, ProcessAnchor};
 #[cfg(test)]
 use vmux_flex::Visibility;
 use vmux_i18n::{TranslationValue, translate_with};
@@ -43,7 +41,7 @@ struct AttachWorld<'w, 's> {
     titles: Query<'w, 's, (), With<AgentConversationTitle>>,
     transcripts: vmux_contract::session::Transcripts<'w, 's>,
     navigations: Query<'w, 's, &'static PageNavigation>,
-    open_tasks: Query<'w, 's, &'static vmux_ecs::PageOpenTask>,
+    open_tasks: Query<'w, 's, &'static vmux_contract::PageOpenTask>,
     child_of: Query<'w, 's, &'static ChildOf>,
     tabs: Query<'w, 's, &'static mut Tab>,
     workspaces: Query<'w, 's, &'static mut TabWorkspace>,
@@ -168,7 +166,7 @@ fn attach(
             &WorkingDirectory,
             &AcpAttachmentIcon,
             &AcpResume,
-            Option<&EntityTarget<vmux_ecs::PageOpenTask>>,
+            Option<&EntityTarget<vmux_contract::PageOpenTask>>,
             Option<&EntityTarget<vmux_contract::session::surface::SessionView>>,
             Option<&PageNavigation>,
             Option<&DeferredAttachmentPrompt>,
@@ -263,12 +261,12 @@ fn attach(
         );
         view.commands
             .entity(stack)
-            .remove::<vmux_ecs::launcher::StartInlineTransition>();
+            .remove::<vmux_contract::launcher::StartInlineTransition>();
         if let Some(id) = open_id
             && let Ok(mut task) = view.commands.get_entity(id)
         {
-            task.remove::<vmux_ecs::PageOpenDeferred>()
-                .insert(vmux_ecs::PageOpenHandled);
+            task.remove::<vmux_contract::PageOpenDeferred>()
+                .insert(vmux_contract::PageOpenHandled);
         }
         view.commands.entity(operation).despawn();
     }
@@ -416,13 +414,13 @@ mod tests {
         let task = app
             .world_mut()
             .spawn((
-                vmux_ecs::PageOpenTask {
+                vmux_contract::PageOpenTask {
                     id: vmux_ecs::PageOpenId::new(),
                     stack,
                     url: vmux_contract::session::Route::Session(SessionId("sid-1".into())).url(),
                     request_id: None,
                 },
-                vmux_ecs::PageOpenDeferred,
+                vmux_contract::PageOpenDeferred,
             ))
             .id();
         app.world_mut().spawn((
@@ -436,17 +434,21 @@ mod tests {
                 None,
                 None,
             ),
-            EntityTarget::<vmux_ecs::PageOpenTask>::new(task),
+            EntityTarget::<vmux_contract::PageOpenTask>::new(task),
         ));
 
         app.update();
 
         assert!(
             app.world()
-                .get::<vmux_ecs::PageOpenDeferred>(task)
+                .get::<vmux_contract::PageOpenDeferred>(task)
                 .is_none()
         );
-        assert!(app.world().get::<vmux_ecs::PageOpenHandled>(task).is_some());
+        assert!(
+            app.world()
+                .get::<vmux_contract::PageOpenHandled>(task)
+                .is_some()
+        );
     }
 
     #[test]
@@ -459,10 +461,10 @@ mod tests {
         app.add_plugins(super::AttachPlugin);
         let session = app.world_mut().spawn(vmux_contract::session::Session).id();
         let navigation = vmux_ecs::PageOpenId::new();
-        let stack = app.world_mut().spawn(PageNavigation::new(navigation)).id();
+        let stack = app.world_mut().spawn(PageNavigation(navigation)).id();
         let previous = app
             .world_mut()
-            .spawn((vmux_ecs::layout::surface::Browser, ChildOf(stack)))
+            .spawn((vmux_contract::layout::surface::Browser, ChildOf(stack)))
             .id();
         app.world_mut().spawn((
             AcpAgentAttachment::new(
@@ -475,7 +477,7 @@ mod tests {
                 None,
                 None,
             ),
-            PageNavigation::new(navigation),
+            PageNavigation(navigation),
         ));
 
         app.update();
@@ -483,7 +485,7 @@ mod tests {
         assert!(app.world().get_entity(previous).is_ok());
         assert!(
             app.world()
-                .get::<vmux_ecs::layout::surface::SurfaceBlocked>(previous)
+                .get::<vmux_contract::layout::surface::SurfaceBlocked>(previous)
                 .is_some()
         );
         let incoming = app
@@ -495,18 +497,18 @@ mod tests {
             .unwrap();
         assert!(
             app.world()
-                .get::<vmux_ecs::layout::surface::SurfaceHandoff>(incoming)
+                .get::<vmux_contract::layout::surface::SurfaceHandoff>(incoming)
                 .is_some()
         );
         let now = app.world().resource::<Time>().elapsed();
         assert!(
             app.world()
-                .get::<vmux_ecs::layout::surface::SurfaceHandoff>(incoming)
+                .get::<vmux_contract::layout::surface::SurfaceHandoff>(incoming)
                 .is_some_and(|handoff| {
                     now + std::time::Duration::from_secs(10)
                         >= handoff
                             .started_at
-                            .saturating_add(vmux_ecs::layout::surface::SurfaceHandoff::TIMEOUT)
+                            .saturating_add(vmux_contract::layout::surface::SurfaceHandoff::TIMEOUT)
                 })
         );
         assert_eq!(
@@ -526,7 +528,7 @@ mod tests {
         let session = app.world_mut().spawn(vmux_contract::session::Session).id();
         let current = vmux_ecs::PageOpenId::new();
         let stale = vmux_ecs::PageOpenId::new();
-        let stack = app.world_mut().spawn(PageNavigation::new(current)).id();
+        let stack = app.world_mut().spawn(PageNavigation(current)).id();
         let operation = app
             .world_mut()
             .spawn((
@@ -540,7 +542,7 @@ mod tests {
                     None,
                     None,
                 ),
-                PageNavigation::new(stale),
+                PageNavigation(stale),
             ))
             .id();
 

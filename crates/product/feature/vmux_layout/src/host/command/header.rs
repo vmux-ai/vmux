@@ -1,7 +1,7 @@
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
 use vmux_cef::prelude::{HostWindow, RequestReload, RequestReloadIgnoreCache};
-use vmux_ecs::browser::SensitivePaneMask;
+use vmux_contract::browser::SensitivePaneMask;
 use vmux_ecs::{UiEvent, UiStateWrite, page::PageReady};
 use vmux_feature::command::CommandInvocation;
 

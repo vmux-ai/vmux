@@ -89,7 +89,7 @@ fn build_hierarchy(app: &mut App, startup_url: &str) -> (Entity, Entity, Entity)
             crate::space::Space,
             crate::space::CurrentSpace,
             Active,
-            vmux_ecs::EffectiveStartupUrl(startup_url.to_string()),
+            vmux_contract::EffectiveStartupUrl(startup_url.to_string()),
         ))
         .id();
     let tab = app

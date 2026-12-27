@@ -3,7 +3,7 @@ use vmux_ecs::UiEvent;
 
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
-use vmux_ecs::event::{FilePanelContent, FilePanelFocus, FilePanelFocusTarget, FilePanelPick};
+use vmux_contract::event::{FilePanelContent, FilePanelFocus, FilePanelFocusTarget, FilePanelPick};
 
 use super::{
     FilePanel, FilePanelChooseRequest, FilePanelDismissRequest, FilePanelNextRequest,
@@ -53,7 +53,10 @@ fn select_next_item(
         return;
     }
     panel.state.selected = selected;
-    commands.trigger(vmux_ecs::FileUiStateWrite::from_event(entity, &panel.state));
+    commands.trigger(vmux_contract::FileUiStateWrite::from_event(
+        entity,
+        &panel.state,
+    ));
 }
 
 fn select_previous_item(
@@ -78,7 +81,10 @@ fn select_previous_item(
         return;
     }
     panel.state.selected = selected;
-    commands.trigger(vmux_ecs::FileUiStateWrite::from_event(entity, &panel.state));
+    commands.trigger(vmux_contract::FileUiStateWrite::from_event(
+        entity,
+        &panel.state,
+    ));
 }
 
 fn choose_item(
@@ -118,7 +124,10 @@ fn choose_item(
         panel.completion = None;
         panel.state.content = None;
         panel.state.selected = 0;
-        commands.trigger(vmux_ecs::FileUiStateWrite::from_event(entity, &panel.state));
+        commands.trigger(vmux_contract::FileUiStateWrite::from_event(
+            entity,
+            &panel.state,
+        ));
         return;
     }
     let selected = trigger.event().index.unwrap_or(panel.state.selected) as usize;
@@ -171,7 +180,10 @@ fn choose_item(
             });
         }
     }
-    commands.trigger(vmux_ecs::FileUiStateWrite::from_event(entity, &panel.state));
+    commands.trigger(vmux_contract::FileUiStateWrite::from_event(
+        entity,
+        &panel.state,
+    ));
 }
 
 fn dismiss(
@@ -198,5 +210,8 @@ fn dismiss(
             target: FilePanelFocusTarget::Editor,
         };
     }
-    commands.trigger(vmux_ecs::FileUiStateWrite::from_event(entity, &panel.state));
+    commands.trigger(vmux_contract::FileUiStateWrite::from_event(
+        entity,
+        &panel.state,
+    ));
 }

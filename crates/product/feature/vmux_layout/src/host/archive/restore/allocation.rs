@@ -74,7 +74,7 @@ impl Command for GroupAllocation {
             .unwrap_or_default();
         let tab = world
             .spawn((
-                crate::tab::Tab::bundle(),
+                crate::tab::TabBundle::default(),
                 vmux_ecs::LastActivatedAt::now(),
                 ChildOf(intent.space),
                 ScaffoldOwner(operation),
@@ -106,7 +106,7 @@ impl Command for GroupAllocation {
                 {
                     world
                         .spawn((
-                            crate::pane::PaneSplit::bundle(direction),
+                            crate::pane::PaneSplitBundle::from(direction),
                             ChildOf(live_parent),
                             ScaffoldOwner(operation),
                         ))
@@ -196,7 +196,7 @@ impl Command for SingleAllocation {
                     None => {
                         let tab = world
                             .spawn((
-                                crate::tab::Tab::bundle(),
+                                crate::tab::TabBundle::default(),
                                 ChildOf(intent.space),
                                 vmux_ecs::LastActivatedAt::now(),
                                 ScaffoldOwner(operation),
@@ -315,7 +315,7 @@ impl Command for ReattachAllocation {
                 let weight = world.get::<Weight>(archive).map_or(1.0, |weight| weight.0);
                 let child = match world.get::<Split>(archive).map(|split| split.0) {
                     Some(direction) => world.spawn((
-                        crate::pane::PaneSplit::bundle(direction),
+                        crate::pane::PaneSplitBundle::from(direction),
                         crate::pane::PaneId(id),
                         ChildOf(live),
                         ScaffoldOwner(operation),

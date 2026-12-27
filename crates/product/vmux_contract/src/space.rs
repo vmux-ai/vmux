@@ -6,11 +6,11 @@ use std::mem;
 use std::path::Path;
 use std::path::PathBuf;
 
+use crate::GlobalStartupDir;
+#[cfg(feature = "contracts")]
+use crate::event::{ProjectRow, ProjectRowKind};
 use bevy_ecs::prelude::*;
 use serde::{Deserialize, Serialize};
-use vmux_ecs::GlobalStartupDir;
-#[cfg(feature = "contracts")]
-use vmux_ecs::event::{ProjectRow, ProjectRowKind};
 
 pub const BOOTSTRAP_SPACE_ID: &str = "space-1";
 

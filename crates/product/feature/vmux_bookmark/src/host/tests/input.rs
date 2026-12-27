@@ -7,7 +7,8 @@ use vmux_api::bookmark::{
 };
 use vmux_api::open_target::OpenTarget;
 use vmux_api::protocol::{AgentPayload, AgentRequest};
-use vmux_ecs::{Bookmark, NewTabRequest, OpenPolicy, OpenRequest, PageMetadata, UiEvent, Uuid};
+use vmux_contract::{Bookmark, NewTabRequest, OpenPolicy, OpenRequest};
+use vmux_ecs::{PageMetadata, UiEvent, Uuid};
 use vmux_feature::RegistryPlugin;
 use vmux_feature::command::{CommandInvocation, CommandMessagePlugin, CommandRuntimePlugin};
 use vmux_feature::manifest::FeaturePlugin;

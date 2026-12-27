@@ -2,8 +2,8 @@ use super::*;
 use bevy_input::prelude::*;
 use vmux_contract::bookmark::{BookmarkContextMenuActive, BookmarkTextInputActive};
 use vmux_contract::command_bar::CommandBarPanelActive;
-use vmux_ecs::layout::stack::ActiveStack;
-use vmux_ecs::layout::surface::{LayoutCef, SurfaceBlocked, SurfaceHandoff};
+use vmux_contract::layout::stack::{ActiveStack, LocalActiveStackBundle};
+use vmux_contract::layout::surface::{LayoutCef, SurfaceBlocked, SurfaceHandoff};
 
 struct FocusFixture;
 
@@ -16,7 +16,8 @@ impl FocusFixture {
         ))
         .insert_non_send(Browsers::default())
         .init_resource::<ButtonInput<KeyCode>>();
-        app.world_mut().spawn(ActiveStack::default().local_bundle());
+        app.world_mut()
+            .spawn(LocalActiveStackBundle::from(ActiveStack::default()));
         app
     }
 
@@ -110,7 +111,8 @@ fn existing_windows_keep_independent_native_focus_handoffs() {
     ))
     .insert_non_send(Browsers::default())
     .init_resource::<ButtonInput<KeyCode>>();
-    app.world_mut().spawn(ActiveStack::default().local_bundle());
+    app.world_mut()
+        .spawn(LocalActiveStackBundle::from(ActiveStack::default()));
     app.update();
     apply_step(
         &mut app.world_mut().get_mut::<WindowedFocus>(first).unwrap(),
@@ -183,12 +185,12 @@ fn incoming_surface_cannot_own_native_focus_before_handoff() {
     let stack = app.world_mut().spawn_empty().id();
     app.world_mut().spawn((
         Browser,
-        SurfaceHandoff::new(
+        SurfaceHandoff::from((
             Vec::new(),
             vmux_ecs::PageOpenId::new(),
             0,
             std::time::Duration::ZERO,
-        ),
+        )),
         ChildOf(stack),
     ));
     FocusFixture::set_focus(&mut app, stack);

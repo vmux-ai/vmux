@@ -13,8 +13,8 @@ pub struct RemoteClientDomainPlugin;
 
 impl Plugin for RemoteClientDomainPlugin {
     fn build(&self, app: &mut BevyApp) {
-        app.add_message::<vmux_ecs::launcher::Roster>()
-            .add_message::<vmux_ecs::launcher::RepublishLauncher>()
+        app.add_message::<vmux_contract::launcher::Roster>()
+            .add_message::<vmux_contract::launcher::RepublishLauncher>()
             .add_message::<vmux_contract::team::Members>()
             .add_message::<vmux_contract::team::RepublishTeam>()
             .add_plugins((

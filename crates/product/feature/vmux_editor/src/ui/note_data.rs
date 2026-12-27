@@ -1,5 +1,5 @@
 use dioxus::prelude::*;
-use vmux_ecs::event::FileLine;
+use vmux_contract::event::FileLine;
 use vmux_ui::i18n::{TranslationValue, translate, translate_with};
 
 use super::note_embeds::{NoteCalendarBlock, NoteMapBlock};

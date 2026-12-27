@@ -6,8 +6,8 @@ use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
 use bevy_reflect::prelude::*;
 pub use vmux_contract::layout::SideSheet;
+pub use vmux_contract::layout::space::SideSheetSectionsExpanded;
 use vmux_contract::store::WorkspaceStoredPlugin;
-pub use vmux_ecs::layout::space::SideSheetSectionsExpanded;
 use vmux_flex::prelude::*;
 
 impl Plugin for SideSheetLayoutPlugin {

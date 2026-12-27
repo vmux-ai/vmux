@@ -3,8 +3,8 @@ use std::path::{Path, PathBuf};
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
 use bevy_tasks::Task;
+use vmux_contract::event::*;
 use vmux_ecs::Dirty;
-use vmux_ecs::event::*;
 
 use super::{
     ExplorerDirectoryEntries, ExplorerDirectoryLoading, ExplorerFocusState, ExplorerTree,

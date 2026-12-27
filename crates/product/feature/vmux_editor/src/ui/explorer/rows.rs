@@ -1,11 +1,11 @@
 use std::collections::{HashMap, HashSet};
-use vmux_ecs::event::{ExplorerGoto, ExplorerReveal};
+use vmux_contract::event::{ExplorerGoto, ExplorerReveal};
 use vmux_ui::focus::FocusClaim;
 use vmux_ui::hooks::send;
 use vmux_ui::platform::Platform;
 
 use dioxus::prelude::*;
-use vmux_ecs::event::{OutlineRow, TreeRow};
+use vmux_contract::event::{OutlineRow, TreeRow};
 use vmux_ui::scroll::ScrollIntoView;
 
 use super::MotionRow;
@@ -169,7 +169,7 @@ impl TreeFocus {
     pub(super) fn caret_symbol(rows: &[OutlineRow], line: u32) -> String {
         let mut innermost = String::new();
         for row in rows {
-            if row.contains(line) {
+            if row.line <= line && line <= row.end_line {
                 innermost = Self::outline_key(row);
             }
         }

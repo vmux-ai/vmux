@@ -3,11 +3,11 @@ use bevy_ecs::prelude::*;
 use bevy_ecs::system::{Commands, SystemParam};
 use bevy_transform::prelude::*;
 use bevy_window::{ClosingWindow, PrimaryWindow};
+pub use vmux_contract::layout::stack::{LiveStack, Stack, StackBundle};
 use vmux_contract::store::WorkspaceStoredPlugin;
+pub use vmux_contract::workspace::{ComputeFocusSet, StackCommandSet};
 use vmux_ecs::LastActivatedAt;
-pub use vmux_ecs::layout::stack::{LiveStack, Stack};
 use vmux_ecs::page::{PageManifest, PageManifestMetadata, PagePlacement};
-pub use vmux_ecs::workspace::{ComputeFocusSet, StackCommandSet};
 use vmux_ecs::{PageMetadata, PageOpenRequest, PageOpenTarget};
 #[cfg(test)]
 use vmux_feature::manifest::FeaturePlugin;
@@ -183,7 +183,11 @@ fn open(
         });
         let stack = stack.unwrap_or_else(|| {
             let stack = commands
-                .spawn((Stack::bundle(), LastActivatedAt::now(), ChildOf(pane)))
+                .spawn((
+                    StackBundle::default(),
+                    LastActivatedAt::now(),
+                    ChildOf(pane),
+                ))
                 .id();
             if let Some(mut previous) = active_stack {
                 let mut visited = Vec::new();
@@ -351,7 +355,11 @@ fn open_startup_url_if_no_stacks(
         return;
     };
     let stack = commands
-        .spawn((Stack::bundle(), LastActivatedAt::now(), ChildOf(pane)))
+        .spawn((
+            StackBundle::default(),
+            LastActivatedAt::now(),
+            ChildOf(pane),
+        ))
         .id();
     page_open_requests.write(PageOpenRequest {
         target: PageOpenTarget::Stack(stack),

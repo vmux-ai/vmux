@@ -199,7 +199,7 @@ mod tests {
     use dioxus_html::SerializedHtmlEventConverter;
     use std::{cell::RefCell, rc::Rc};
     use vmux_api::{BinEvent, UiStateFrame};
-    use vmux_ecs::event::ProjectRow;
+    use vmux_contract::event::ProjectRow;
     use vmux_ui::transport::{BytesListener, HostBinding, PageHost};
 
     #[component]

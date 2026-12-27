@@ -188,11 +188,11 @@ mod tests {
     use bevy_ecs::message::Messages;
     use bevy_math::prelude::IVec2;
     use bevy_window::{PrimaryWindow, Window, WindowPosition};
+    use vmux_contract::layout::pane::Pane;
+    use vmux_contract::layout::space::Space;
+    use vmux_contract::layout::stack::{ActiveStack, LocalActiveStackBundle, Stack};
+    use vmux_contract::layout::tab::Tab;
     use vmux_ecs::LastActivatedAt;
-    use vmux_ecs::layout::pane::Pane;
-    use vmux_ecs::layout::space::Space;
-    use vmux_ecs::layout::stack::{ActiveStack, Stack};
-    use vmux_ecs::layout::tab::Tab;
     use vmux_ecs::{Order, PageMetadata};
 
     fn spawn_page(
@@ -222,13 +222,10 @@ mod tests {
         if let Ok(mut focus) = query.single_mut(world) {
             focus.stack = Some(stack);
         } else {
-            world.spawn(
-                ActiveStack {
-                    stack: Some(stack),
-                    ..Default::default()
-                }
-                .local_bundle(),
-            );
+            world.spawn(LocalActiveStackBundle::from(ActiveStack {
+                stack: Some(stack),
+                ..Default::default()
+            }));
         }
     }
 

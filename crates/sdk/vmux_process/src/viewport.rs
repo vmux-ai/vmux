@@ -3,7 +3,7 @@ use std::time::{Duration, Instant};
 
 use bevy_ecs::prelude::*;
 use tokio::sync::broadcast;
-use vmux_ecs::event::{
+use vmux_api::{
     CursorShape, MOD_ALT, MOD_CTRL, MOD_SHIFT, TermCursor, TermLine, TermSelectionRange,
     TermViewportPatch,
 };

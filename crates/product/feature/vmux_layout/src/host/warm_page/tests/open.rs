@@ -5,10 +5,9 @@ use bevy_ecs::prelude::*;
 use bevy_ecs::system::RunSystemOnce;
 use bevy_time::prelude::*;
 use vmux_cef::prelude::HostWindow;
+use vmux_contract::{PageNavigation, PageOpenHandled, PageOpenTask};
 use vmux_ecs::page::{HostHistory, HostedPage, HostsPage, PagePlugin, PageReady, PrewarmPage};
-use vmux_ecs::{
-    PageIdentity, PageMetadata, PageNavigation, PageOpenHandled, PageOpenId, PageOpenTask,
-};
+use vmux_ecs::{PageIdentity, PageMetadata, PageOpenId};
 use vmux_flex::prelude::Visibility;
 
 use crate::PendingWebviewReveal;
@@ -17,7 +16,7 @@ use crate::hosted_page::{
     HostedPagePlugin, Surface, SurfaceHandoff, SurfacePaintReady, SurfacePresentationReady,
     SurfaceTransitionReady,
 };
-use crate::stack::Stack;
+use crate::stack::StackBundle;
 
 use super::super::{PrewarmPagesPlugin, RendererPool, WarmPageSpare};
 
@@ -67,9 +66,7 @@ fn renderer_pool_claims_ready_pages_once_inside_the_target_window() {
     let mut requests = Vec::new();
     for stack in [stack_a, stack_b] {
         let id = PageOpenId::new();
-        app.world_mut()
-            .entity_mut(stack)
-            .insert(PageNavigation::new(id));
+        app.world_mut().entity_mut(stack).insert(PageNavigation(id));
         requests.push(
             app.world_mut()
                 .spawn(PageOpenTask {
@@ -105,7 +102,7 @@ fn renderer_only_pools_leave_page_open_work_to_the_feature() {
     app.world_mut()
         .spawn(PrewarmPage::renderer("file://", "Code", 2));
     let request = PageOpenId::new();
-    let stack = app.world_mut().spawn(PageNavigation::new(request)).id();
+    let stack = app.world_mut().spawn(PageNavigation(request)).id();
     let task = app
         .world_mut()
         .spawn(PageOpenTask {
@@ -133,7 +130,7 @@ fn registered_page_claims_ready_spare() {
         1,
     ));
     let navigation = PageOpenId::new();
-    let stack = app.world_mut().spawn(PageNavigation::new(navigation)).id();
+    let stack = app.world_mut().spawn(PageNavigation(navigation)).id();
     let spare = app
         .world_mut()
         .spawn((
@@ -208,14 +205,14 @@ fn claimed_spare_is_not_opened_again_by_the_hosted_page_handler() {
     let navigation = PageOpenId::new();
     let stack = app
         .world_mut()
-        .spawn((Stack::bundle(), PageNavigation::new(navigation)))
+        .spawn((StackBundle::default(), PageNavigation(navigation)))
         .id();
     let spare = app
         .world_mut()
         .spawn((
             Browser,
             HostsPage,
-            Surface::new("git://"),
+            Surface::from("git://"),
             WarmPageSpare { url: "git://" },
             PageReady {},
             PageMetadata {
@@ -255,13 +252,13 @@ fn registered_page_reuses_an_existing_family_surface_before_a_spare() {
         1,
     ));
     let navigation = PageOpenId::new();
-    let stack = app.world_mut().spawn(PageNavigation::new(navigation)).id();
+    let stack = app.world_mut().spawn(PageNavigation(navigation)).id();
     let existing = app
         .world_mut()
         .spawn((
             Browser,
             HostsPage,
-            Surface::new("vmux://projects/"),
+            Surface::from("vmux://projects/"),
             PageReady {},
             PageIdentity::from("stale project"),
             PageMetadata {
@@ -276,7 +273,7 @@ fn registered_page_reuses_an_existing_family_surface_before_a_spare() {
         .spawn((
             Browser,
             HostsPage,
-            Surface::new("vmux://projects/"),
+            Surface::from("vmux://projects/"),
             WarmPageSpare {
                 url: "vmux://projects/",
             },
@@ -322,15 +319,15 @@ fn registered_page_retargets_a_pending_family_surface() {
     let previous_navigation = PageOpenId::new();
     let stack = app
         .world_mut()
-        .spawn(PageNavigation::new(previous_navigation))
+        .spawn(PageNavigation(previous_navigation))
         .id();
     let existing = app
         .world_mut()
         .spawn((
             Browser,
             HostsPage,
-            Surface::new("git://"),
-            SurfaceHandoff::new(Vec::new(), previous_navigation, 0, Duration::ZERO),
+            Surface::from("git://"),
+            SurfaceHandoff::from((Vec::new(), previous_navigation, 0, Duration::ZERO)),
             SurfacePaintReady,
             SurfacePresentationReady,
             SurfaceTransitionReady,
@@ -344,7 +341,7 @@ fn registered_page_retargets_a_pending_family_surface() {
     let navigation = PageOpenId::new();
     app.world_mut()
         .entity_mut(stack)
-        .insert(PageNavigation::new(navigation));
+        .insert(PageNavigation(navigation));
     app.world_mut().spawn(PageOpenTask {
         id: navigation,
         stack,
@@ -370,9 +367,7 @@ fn registered_page_retargets_a_pending_family_surface() {
     assert!(
         app.world()
             .get::<SurfaceHandoff>(existing)
-            .is_some_and(
-                |handoff| vmux_ecs::PageNavigationOps(*navigation).matches(handoff.navigation)
-            )
+            .is_some_and(|handoff| navigation.0 == handoff.navigation)
     );
     assert!(app.world().get::<SurfacePaintReady>(existing).is_none());
     assert!(
@@ -396,7 +391,7 @@ fn latest_same_frame_registered_open_is_the_only_task_claimed() {
         .spawn(PrewarmPage::host("git", "git://", "Git", 0));
     let stale = PageOpenId::new();
     let latest = PageOpenId::new();
-    let stack = app.world_mut().spawn(PageNavigation::new(latest)).id();
+    let stack = app.world_mut().spawn(PageNavigation(latest)).id();
     let stale_task = app
         .world_mut()
         .spawn(PageOpenTask {
@@ -439,7 +434,7 @@ fn registered_page_without_pool_opens_cold() {
         0,
     ));
     let navigation = PageOpenId::new();
-    let stack = app.world_mut().spawn(PageNavigation::new(navigation)).id();
+    let stack = app.world_mut().spawn(PageNavigation(navigation)).id();
     let task = app
         .world_mut()
         .spawn(PageOpenTask {
@@ -505,7 +500,7 @@ fn exact_prewarm_keeps_a_descendant_surface_while_activating_its_spare() {
         .spawn((
             Browser,
             HostsPage,
-            Surface::new("vmux://sessions/"),
+            Surface::from("vmux://sessions/"),
             PageMetadata {
                 url: "vmux://sessions/session-1".to_string(),
                 ..Default::default()
@@ -529,7 +524,7 @@ fn exact_prewarm_keeps_a_descendant_surface_while_activating_its_spare() {
     let navigation = PageOpenId::new();
     app.world_mut()
         .entity_mut(stack)
-        .insert(PageNavigation::new(navigation));
+        .insert(PageNavigation(navigation));
     app.world_mut().spawn(PageOpenTask {
         id: navigation,
         stack,

@@ -3,11 +3,11 @@ use std::path::{Path, PathBuf};
 use bevy_ecs::prelude::*;
 use bevy_ecs::relationship::Relationship;
 use vmux_api::protocol::ProcessId;
+use vmux_contract::layout::pane::{Pane, PaneSplit, SpawnCounter, SpawnSeq};
+use vmux_contract::layout::stack::Stack;
+use vmux_contract::layout::tab::Tab;
 use vmux_contract::space::WorkspaceCwd;
 use vmux_ecs::PageMetadata;
-use vmux_ecs::layout::pane::{Pane, PaneSplit, SpawnCounter, SpawnSeq};
-use vmux_ecs::layout::stack::Stack;
-use vmux_ecs::layout::tab::Tab;
 
 use crate::launch::TerminalLaunch;
 use crate::{AgentRunTerminal, LiveTerminal, Terminal};

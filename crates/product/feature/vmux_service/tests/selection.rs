@@ -6,7 +6,7 @@ use bevy_app::App;
 use bevy_ecs::prelude::Name;
 use tokio::sync::{broadcast, mpsc};
 use vmux_api::protocol::{CopyModeKey, ProcessId};
-use vmux_ecs::event::{TermCursor, TermSelectionRange};
+use vmux_contract::event::{TermCursor, TermSelectionRange};
 use vmux_process::{ProcessLaunch, ProcessPlugin, ProcessRuntime, ProcessUpdate};
 
 struct ProcessHarness {

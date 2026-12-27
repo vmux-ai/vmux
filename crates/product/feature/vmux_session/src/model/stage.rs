@@ -109,7 +109,13 @@ struct StageSeed {
 fn ensure(
     If(configuration): If<Single<&Configuration>>,
     definitions: Query<
-        (Entity, &StageId, &Name, &Order, Has<vmux_ecs::Terminal>),
+        (
+            Entity,
+            &StageId,
+            &Name,
+            &Order,
+            Has<vmux_contract::Terminal>,
+        ),
         With<StageDefinition>,
     >,
     mut commands: Commands,
@@ -125,7 +131,7 @@ fn ensure(
             Order(stage.order),
         ));
         if stage.terminal {
-            entity.insert(vmux_ecs::Terminal);
+            entity.insert(vmux_contract::Terminal);
         }
     }
 }

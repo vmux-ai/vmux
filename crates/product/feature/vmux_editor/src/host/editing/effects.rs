@@ -27,7 +27,7 @@ pub(crate) struct SaveRequest {
     #[event_target]
     pub(crate) entity: Entity,
     pub(crate) document: Option<uuid::Uuid>,
-    pub(crate) encoding: Option<vmux_ecs::event::FileEncoding>,
+    pub(crate) encoding: Option<vmux_contract::event::FileEncoding>,
 }
 
 #[derive(EntityEvent)]
@@ -125,7 +125,7 @@ fn save(
                 .as_deref()
                 .is_some_and(|browsers| browsers.can_emit_to(&entity))
             {
-                commands.trigger(vmux_ecs::FileUiStateWrite::from_event(
+                commands.trigger(vmux_contract::FileUiStateWrite::from_event(
                     entity,
                     &FileErrorEvent {
                         message: format!("save failed: {unmappable}"),
@@ -159,9 +159,9 @@ fn save(
                     .as_deref()
                     .is_some_and(|browsers| browsers.can_emit_to(&entity))
             {
-                commands.trigger(vmux_ecs::FileUiStateWrite::from_event(
+                commands.trigger(vmux_contract::FileUiStateWrite::from_event(
                     entity,
-                    &vmux_ecs::event::FileEncodingEvent { encoding },
+                    &vmux_contract::event::FileEncodingEvent { encoding },
                 ));
             }
             commands
@@ -175,7 +175,7 @@ fn save(
                 .as_deref()
                 .is_some_and(|browsers| browsers.can_emit_to(&entity))
             {
-                commands.trigger(vmux_ecs::FileUiStateWrite::from_event(
+                commands.trigger(vmux_contract::FileUiStateWrite::from_event(
                     entity,
                     &FileErrorEvent {
                         message: format!("save failed: {e}"),
@@ -238,7 +238,7 @@ fn scroll(
             .as_deref()
             .is_some_and(|browsers| browsers.can_emit_to(&entity))
     {
-        commands.trigger(vmux_ecs::FileUiStateWrite::from_event(entity, &scroll));
+        commands.trigger(vmux_contract::FileUiStateWrite::from_event(entity, &scroll));
     }
     edit.core.viewport.top_row = vp.top_row;
     if crate::host::viewport::ScrolledCursorMoved::from((&*vp, &mut edit)).0 {
@@ -277,7 +277,7 @@ fn scroll_cursor(
             .as_deref()
             .is_some_and(|browsers| browsers.can_emit_to(&entity))
     {
-        commands.trigger(vmux_ecs::FileUiStateWrite::from_event(entity, &scroll));
+        commands.trigger(vmux_contract::FileUiStateWrite::from_event(entity, &scroll));
     }
     edit.core.viewport.top_row = vp.top_row;
     commands.trigger(ViewportRenderRequest::new(entity));

@@ -4,13 +4,15 @@ pub use core::HistoryCorePlugin;
 pub use prune::HistoryPrunePlugin;
 pub use spawn::HistorySpawnPlugin;
 #[cfg(feature = "host")]
+pub use vmux_contract::event::HistoryOpenIntent;
+#[cfg(feature = "host")]
 use vmux_contract::store::WorkspaceStoredPlugin;
 #[cfg(feature = "host")]
-pub use vmux_ecs::event::HistoryOpenIntent;
+use vmux_contract::{TransitionType, Url, Visit, VisitCount, VisitedUrl};
+#[cfg(feature = "host")]
+use vmux_ecs::LastVisitedAt;
 #[cfg(feature = "host")]
 use vmux_ecs::page::HostedPage;
-#[cfg(feature = "host")]
-use vmux_ecs::{LastVisitedAt, TransitionType, Url, Visit, VisitCount, VisitedUrl};
 #[cfg(feature = "host")]
 use vmux_feature::manifest::FeaturePlugin;
 

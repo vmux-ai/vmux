@@ -6,17 +6,16 @@ use crate::{
     presentation::Transition,
     settings::LayoutSettings,
     space::Space,
-    stack::Stack,
-    tab::Tab,
+    stack::StackBundle,
+    tab::{Tab, TabBundle},
 };
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
 use bevy_ecs::system::Commands;
 use bevy_transform::prelude::*;
 use vmux_cef::prelude::HostWindow;
-use vmux_ecs::{
-    Active, EffectiveStartupUrl, PageOpenRequest, PageOpenSet, PageOpenTarget, PendingPrompt,
-};
+use vmux_contract::{EffectiveStartupUrl, PendingPrompt};
+use vmux_ecs::{Active, PageOpenRequest, PageOpenSet, PageOpenTarget};
 use vmux_ecs::{CreatedAt, LastActivatedAt};
 use vmux_flex::prelude::*;
 
@@ -54,7 +53,7 @@ fn spawn(
     mut commands: Commands,
 ) {
     let gap_px = settings.iter().next().map_or(PANE_GAP_PX, |s| s.pane.gap);
-    let gap = PaneSplitDirection::Row.gaps(gap_px);
+    let gap = crate::pane::PaneSplitGaps::from((PaneSplitDirection::Row, gap_px));
     let split_node = Node {
         flex_grow: 1.0,
         flex_basis: Val::Px(0.0),
@@ -83,7 +82,7 @@ fn spawn(
             startup_dir,
         };
         let tab_e = commands
-            .spawn((Tab::bundle(), activated, now, ChildOf(request.space)))
+            .spawn((TabBundle::default(), activated, now, ChildOf(request.space)))
             .insert(tab)
             .id();
         let split_root = commands
@@ -103,7 +102,7 @@ fn spawn(
             .spawn((PaneBundle::default(), activated, ChildOf(split_root)))
             .id();
         let stack = commands
-            .spawn((Stack::bundle(), activated, now, ChildOf(leaf)))
+            .spawn((StackBundle::default(), activated, now, ChildOf(leaf)))
             .id();
         if let Some(retired) = request.retire_tab {
             let (mut visible, mut visited) = (retired, Vec::new());

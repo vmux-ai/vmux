@@ -1,11 +1,11 @@
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
-use vmux_ecs::UiIpcEventPlugin;
-pub use vmux_ecs::event::GlobalSearchRequest;
-use vmux_ecs::event::{
+pub use vmux_contract::event::GlobalSearchRequest;
+use vmux_contract::event::{
     ExplorerGoto, ExplorerSearchClear, ExplorerSearchCollapseAll, ExplorerSearchDraftRequest,
     ExplorerSearchFile, ExplorerSearchGroupToggle, ExplorerSearchOpen, ExplorerSearchRequest,
 };
+use vmux_ecs::UiIpcEventPlugin;
 
 mod execution;
 mod input;

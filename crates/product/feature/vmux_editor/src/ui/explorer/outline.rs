@@ -2,7 +2,7 @@ use super::files::Chevron;
 use crate::ui::state::FileUi;
 
 use dioxus::prelude::*;
-use vmux_ecs::event::*;
+use vmux_contract::event::*;
 use vmux_ui::components::context_menu::FloatingContextMenu;
 use vmux_ui::components::dialog::{ConfirmDialog, PromptDialog};
 use vmux_ui::components::tree_row::{

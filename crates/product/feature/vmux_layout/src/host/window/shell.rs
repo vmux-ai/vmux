@@ -10,9 +10,10 @@ use bevy_math::prelude::*;
 use bevy_transform::prelude::*;
 use bevy_window::Window;
 use vmux_cef::prelude::*;
+use vmux_contract::EffectiveStartupUrl;
 use vmux_ecs::LastActivatedAt;
 use vmux_ecs::page::PageEmbedSet;
-use vmux_ecs::{Active, EffectiveStartupUrl, Order};
+use vmux_ecs::{Active, Order};
 use vmux_flex::prelude::*;
 
 use super::{Main, MainColumn, VmuxWindow, WindowFocusSet, WindowShellSet};
@@ -164,8 +165,8 @@ impl Command for SpawnWindowWorkspace {
             content: self
                 .startup_url
                 .filter(|url| !url.is_empty())
-                .map(|url| TabLayoutSpawnContent::url(url, None))
-                .unwrap_or_else(TabLayoutSpawnContent::startup_url_or_prompt),
+                .map(|url| TabLayoutSpawnContent::from((url, None)))
+                .unwrap_or_default(),
             clear_pending_stack: false,
             focus: true,
             retire_tab: None,
@@ -179,7 +180,7 @@ impl Command for SpawnWindowWorkspace {
 fn setup(
     windows: Populated<
         (Entity, &Window, Option<&NewWindowWorkspace>),
-        Without<vmux_ecs::TuiWindow>,
+        Without<vmux_contract::TuiWindow>,
     >,
     roots: Query<&HostWindow, With<VmuxWindow>>,
     spaces: Query<&crate::space::SpaceId, With<crate::space::Space>>,

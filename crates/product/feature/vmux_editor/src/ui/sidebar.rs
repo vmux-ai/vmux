@@ -1,6 +1,8 @@
 use crate::{EXPLORER_MAX_WIDTH, EXPLORER_MIN_WIDTH};
 use dioxus::prelude::*;
-use vmux_ecs::event::{ExplorerPanelSetVisible, ExplorerPanelViewportWidth, ExplorerPanelWidth};
+use vmux_contract::event::{
+    ExplorerPanelSetVisible, ExplorerPanelViewportWidth, ExplorerPanelWidth,
+};
 use vmux_ui::components::page::PageSidebarToggle;
 use vmux_ui::components::resize::{ColumnResizeHandle, ResizeDragOverlay};
 use vmux_ui::hooks::send;

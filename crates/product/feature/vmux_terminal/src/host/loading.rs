@@ -136,16 +136,16 @@ fn announce_slow_shell_boot(
                 .entity(entity)
                 .insert(Deadline::<ShellLoadingDeadline>::after(clock, remaining));
         }
-        commands.trigger(
-            vmux_ecs::UiStateWrite::<vmux_ecs::event::TerminalUiState>::from_event(
-                entity,
-                &TermLoadingEvent {
-                    loading: true,
-                    label: "Terminal".to_string(),
-                    segment: "terminal".to_string(),
-                },
-            ),
-        );
+        commands.trigger(vmux_ecs::UiStateWrite::<
+            vmux_contract::event::TerminalUiState,
+        >::from_event(
+            entity,
+            &TermLoadingEvent {
+                loading: true,
+                label: "Terminal".to_string(),
+                segment: "terminal".to_string(),
+            },
+        ));
     }
 }
 
@@ -219,16 +219,16 @@ fn clear_shell(
         if !state.announced {
             continue;
         }
-        commands.trigger(
-            vmux_ecs::UiStateWrite::<vmux_ecs::event::TerminalUiState>::from_event(
-                entity,
-                &TermLoadingEvent {
-                    loading: false,
-                    label: "Terminal".to_string(),
-                    segment: "terminal".to_string(),
-                },
-            ),
-        );
+        commands.trigger(vmux_ecs::UiStateWrite::<
+            vmux_contract::event::TerminalUiState,
+        >::from_event(
+            entity,
+            &TermLoadingEvent {
+                loading: false,
+                label: "Terminal".to_string(),
+                segment: "terminal".to_string(),
+            },
+        ));
     }
 }
 
@@ -270,7 +270,7 @@ mod tests {
     fn clear_shell_runs_before_announce_on_timeout_jump_and_clears_on_process_exit() {
         let mut app = TestApp::new(1_000)
             .with_plugin(LoadingPlugin)
-            .record_ui_state::<vmux_ecs::event::TerminalUiState>();
+            .record_ui_state::<vmux_contract::event::TerminalUiState>();
 
         let jumped = app.app.world_mut().spawn((Terminal, PageReady)).id();
         app.update();
@@ -280,7 +280,9 @@ mod tests {
             app.app
                 .world()
                 .iter_entities()
-                .find_map(|entity| entity.get::<RecordedUiState<vmux_ecs::event::TerminalUiState>>())
+                .find_map(
+                    |entity| entity.get::<RecordedUiState<vmux_contract::event::TerminalUiState>>()
+                )
                 .expect("recorded terminal state")
                 .writes
                 .iter()
@@ -303,7 +305,9 @@ mod tests {
             .app
             .world()
             .iter_entities()
-            .find_map(|entity| entity.get::<RecordedUiState<vmux_ecs::event::TerminalUiState>>())
+            .find_map(|entity| {
+                entity.get::<RecordedUiState<vmux_contract::event::TerminalUiState>>()
+            })
             .expect("recorded terminal state")
             .writes
             .iter()

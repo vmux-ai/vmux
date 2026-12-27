@@ -1,13 +1,13 @@
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
 use vmux_api::protocol::{AgentCommandResult, AgentQueryResult, AgentRequestId, ClientMessage};
-use vmux_ecs::browser::{
+use vmux_contract::browser::{
     BrowserClickRequest, BrowserConsoleMessagesRequest, BrowserFillRequest, BrowserHoverRequest,
     BrowserInteractResponse, BrowserPressKeyRequest, BrowserScrollRequest, BrowserScrollResponse,
     BrowserSelectRequest, BrowserSnapshotRequest, BrowserSnapshotResponse, BrowserWaitForRequest,
     BrowserWaitForResponse, ConsoleMessagesReply, NavigationSnapshotReply,
 };
-use vmux_ecs::layout::{stack::ActivatePane, target::LayoutTargets};
+use vmux_contract::layout::{stack::ActivatePane, target::LayoutTargets};
 use vmux_profile::{ProjectsRootFilter, ProjectsRootQuery};
 use vmux_tool::{AgentWorkingDirectory, ToolQueryMessage};
 use vmux_transport::ServiceRequest;

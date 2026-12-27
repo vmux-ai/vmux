@@ -4,8 +4,10 @@ use std::path::{Path, PathBuf};
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
 use bevy_ecs::system::SystemParam;
-use vmux_ecs::FileUiStateWrite;
-use vmux_ecs::event::{FileDiagnostic, FileHover, FileHoverState, LspServerState, OutlineEvent};
+use vmux_contract::FileUiStateWrite;
+use vmux_contract::event::{
+    FileDiagnostic, FileHover, FileHoverState, LspServerState, OutlineEvent,
+};
 use vmux_ecs::{Operation, OperationState};
 use vmux_job::{
     BlockingSubmit, BlockingTaskFailed, BlockingTaskPlugin, BlockingTaskRunning, JobSet, Lane,

@@ -321,10 +321,7 @@ fn writes_to_closed_pages_are_ignored() {
 #[test]
 fn delivery_only_targets_pages_with_the_requested_ui_state() {
     let mut app = App::new();
-    let file = app
-        .world_mut()
-        .spawn(UiState::<FileUiState>::default())
-        .id();
+    let file = app.world_mut().spawn(UiState::<DocUiState>::default()).id();
     let direct = app.world_mut().spawn_empty().id();
     app.insert_resource(Targets { file, direct })
         .init_resource::<Delivered>()

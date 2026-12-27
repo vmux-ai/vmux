@@ -1,4 +1,4 @@
-use vmux_ecs::event::StyledSpan;
+use vmux_contract::event::StyledSpan;
 use vmux_git::event::GitLineStatus;
 use vmux_ui::diff::DiffTone;
 

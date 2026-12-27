@@ -4,9 +4,10 @@ use bevy_ecs::prelude::*;
 use bevy_ecs::system::{Commands, SystemParam};
 use vmux_api::bookmark::{BookmarkNode, BookmarkStateEvent};
 use vmux_cef::prelude::HostWindow;
+use vmux_contract::event::team::TeamUiState;
+use vmux_contract::page::AddressContribution;
 use vmux_ecs::PageMetadata;
-use vmux_ecs::event::team::TeamUiState;
-use vmux_ecs::page::{AddressContribution, PageManifest};
+use vmux_ecs::page::PageManifest;
 use vmux_feature::manifest::{AddressOptions, FeatureManifest};
 
 use crate::cef::LayoutCef;
@@ -118,7 +119,7 @@ struct HeaderChanges<'w, 's> {
             Changed<PageManifest>,
             Changed<FeatureManifest>,
             Changed<vmux_contract::ActiveWorkflowRun>,
-            Changed<vmux_ecs::browser::SensitivePaneMask>,
+            Changed<vmux_contract::browser::SensitivePaneMask>,
             Changed<ChildOf>,
             Changed<HostWindow>,
         )>,
@@ -127,7 +128,7 @@ struct HeaderChanges<'w, 's> {
     metadata: RemovedComponents<'w, 's, PageMetadata>,
     routes: RemovedComponents<'w, 's, PageManifest>,
     manifests: RemovedComponents<'w, 's, FeatureManifest>,
-    sensitive_masks: RemovedComponents<'w, 's, vmux_ecs::browser::SensitivePaneMask>,
+    sensitive_masks: RemovedComponents<'w, 's, vmux_contract::browser::SensitivePaneMask>,
     parents: RemovedComponents<'w, 's, ChildOf>,
     windows: RemovedComponents<'w, 's, HostWindow>,
     stacks: RemovedComponents<'w, 's, StackProjection>,
@@ -167,7 +168,7 @@ struct HeaderAddresses<'w, 's> {
     routes: Query<'w, 's, &'static PageManifest>,
     manifests: Query<'w, 's, &'static FeatureManifest>,
     active_runs: Query<'w, 's, &'static vmux_contract::ActiveWorkflowRun>,
-    sensitive_masks: Query<'w, 's, (), With<vmux_ecs::browser::SensitivePaneMask>>,
+    sensitive_masks: Query<'w, 's, (), With<vmux_contract::browser::SensitivePaneMask>>,
 }
 
 impl HeaderAddresses<'_, '_> {
@@ -347,7 +348,7 @@ fn project(
         next.0.privacy_masked = active
             .filter(|owner| scope.contains(entity, *owner))
             .is_some_and(|owner| addresses.sensitive_masks.contains(owner))
-            || vmux_ecs::browser::SensitiveUrl(active_url).is_sensitive();
+            || bool::from(vmux_contract::browser::SensitiveUrl(active_url));
         if let Some(owner) = active
             && scope.contains(entity, owner)
             && let Some(contribution) = addresses.current(owner)
@@ -394,7 +395,7 @@ fn address_request(
     if !current.0.accepts(request) || metadata.url != request.url {
         return;
     }
-    commands.trigger(vmux_ecs::page::AddressIntentRequest {
+    commands.trigger(vmux_contract::page::AddressIntentRequest {
         entity: owner,
         revision: request.revision,
         url: request.url.clone(),

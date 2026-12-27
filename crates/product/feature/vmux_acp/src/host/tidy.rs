@@ -5,15 +5,14 @@ use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
 use bevy_ecs::relationship::Relationship;
 use bevy_ecs::system::SystemParam;
+use vmux_contract::ComputeFocusSet;
+use vmux_contract::FileUiStateWrite;
+use vmux_contract::event::{FileTidyRequest, FileTidyState, TidyChoice};
+use vmux_contract::layout::stack::{CloseStackReason, CloseStackRequest};
+use vmux_contract::notify::AgentAttention;
 use vmux_contract::session::RunState;
 use vmux_contract::team::Agent;
-use vmux_ecs::ComputeFocusSet;
-use vmux_ecs::event::{FileTidyRequest, FileTidyState, TidyChoice};
-use vmux_ecs::layout::stack::CloseStackRequest;
-use vmux_ecs::notify::AgentAttention;
-use vmux_ecs::{
-    FileUiStateWrite, LastActivatedAt, ProcessAnchor, ProcessId, UiEvent, UiIpcEventPlugin,
-};
+use vmux_ecs::{LastActivatedAt, ProcessAnchor, ProcessId, UiEvent, UiIpcEventPlugin};
 use vmux_feature::settings::SettingsSaveRequest;
 #[cfg(test)]
 use vmux_path::FileUrl;
@@ -116,7 +115,10 @@ impl TidyFiles<'_, '_> {
         }
         if settings.tidy_files_auto {
             for stack in closable {
-                self.close.write(CloseStackRequest::tidying(stack));
+                self.close.write(CloseStackRequest {
+                    stack,
+                    reason: CloseStackReason::Tidying,
+                });
             }
             return;
         }
@@ -176,12 +178,18 @@ fn request(
             settings.tidy_files_auto = true;
             save.write(SettingsSaveRequest);
             for stack in closable {
-                close.write(CloseStackRequest::tidying(stack));
+                close.write(CloseStackRequest {
+                    stack,
+                    reason: CloseStackReason::Tidying,
+                });
             }
         }
         TidyChoice::Tidy => {
             for stack in closable {
-                close.write(CloseStackRequest::tidying(stack));
+                close.write(CloseStackRequest {
+                    stack,
+                    reason: CloseStackReason::Tidying,
+                });
             }
         }
     }

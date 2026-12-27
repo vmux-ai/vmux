@@ -1,5 +1,5 @@
 use dioxus::prelude::*;
-use vmux_ecs::event::FileUiState;
+use vmux_contract::event::FileUiState;
 use vmux_ui::hooks::{UiStateBinding, use_ui_state};
 
 #[derive(Clone, Copy)]

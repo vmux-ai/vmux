@@ -14,7 +14,9 @@ use vmux_api::command_bar::{
 use vmux_api::open_target::OpenTarget;
 use vmux_cef::prelude::*;
 pub use vmux_contract::command_bar::{CommandBarNativeSize, PendingCommandBarReveal};
-use vmux_ecs::launcher::{LauncherDismissRequest, RendersLauncherPanel, RestoreKeyboardToStack};
+use vmux_contract::launcher::{
+    LauncherDismissRequest, RendersLauncherPanel, RestoreKeyboardToStack,
+};
 use vmux_ecs::time::{Clock, Deadline, DeadlinePlugin};
 use vmux_ecs::{CommandSet, DomainSet, KeyboardOwner, PipelinePlugin};
 use vmux_flex::prelude::*;
@@ -75,7 +77,7 @@ impl bevy_app::Plugin for ControllerPlugin {
                 ),
             )
             .add_message::<LauncherDismissRequest>()
-            .add_message::<vmux_ecs::ContributedCommandChosen>()
+            .add_message::<vmux_contract::ContributedCommandChosen>()
             .add_message::<RestoreKeyboardToStack>()
             .add_plugins(vmux_ecs::UiIpcEventPlugin::<(
                 DismissRequest,
@@ -98,14 +100,14 @@ impl bevy_app::Plugin for ControllerPlugin {
                 open.in_set(ApplyCommandBarRequests)
                     .in_set(ControllerSet::Open)
                     .after(ControllerSet::Prewarm)
-                    .after(vmux_ecs::workspace::TabCommandSet)
-                    .after(vmux_ecs::workspace::StackCommandSet),
+                    .after(vmux_contract::workspace::TabCommandSet)
+                    .after(vmux_contract::workspace::StackCommandSet),
             )
             .add_systems(
                 Update,
                 dismiss_requested
                     .after(CommandSet::ReadRequests)
-                    .before(vmux_ecs::workspace::ComputeFocusSet)
+                    .before(vmux_contract::workspace::ComputeFocusSet)
                     .run_if(on_message::<LauncherDismissRequest>),
             )
             .add_systems(PostUpdate, reveal.chain().after(LayoutSystems::Layout))

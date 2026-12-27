@@ -2,14 +2,15 @@ use crate::host::editor::{Edit, EditItem};
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
 use vmux_cef::prelude::Browsers;
-use vmux_ecs::event::{
+use vmux_contract::FileUiStateWrite;
+use vmux_contract::event::{
     FileCursorEvent, FileFoldToggle, FileResizeEvent, FileScrollByEvent, FileScrollEvent,
     FileViewportPatch,
 };
 use vmux_ecs::scroll::{
     EDITOR_OVERSCAN_K, OVERSCAN_CAP, OVERSCAN_FLOOR, Overscan, ScrollWindow, ViewportRows,
 };
-use vmux_ecs::{FileUiStateWrite, UiEvent, UiIpcEventPlugin};
+use vmux_ecs::{UiEvent, UiIpcEventPlugin};
 use vmux_path::PathIdentity;
 
 use crate::host::edit::Selection;

@@ -6,7 +6,7 @@ use vmux_cef::prelude::HostWindow;
 
 use crate::pane::PaneBundle;
 use crate::protocol as proto;
-use crate::stack::Stack;
+use crate::stack::StackBundle;
 use crate::tab::Tab as LayoutTab;
 
 use bevy_ecs::message::Messages;
@@ -42,7 +42,10 @@ impl ApplyHarness {
             .world_mut()
             .spawn((PaneBundle::default(), ChildOf(tab)))
             .id();
-        let stack = app.world_mut().spawn((Stack::bundle(), ChildOf(pane))).id();
+        let stack = app
+            .world_mut()
+            .spawn((StackBundle::default(), ChildOf(pane)))
+            .id();
         Self {
             app,
             space,
@@ -133,7 +136,9 @@ impl ApplyHarness {
             .add_plugins(vmux_ecs::PrimitivesPlugin)
             .add_plugins((LayoutApplyPlugin, crate::archive::ArchivePlugin));
         app.world_mut()
-            .spawn(crate::active_pane::ActiveStack::default().local_bundle());
+            .spawn(crate::active_pane::LocalActiveStackBundle::from(
+                crate::active_pane::ActiveStack::default(),
+            ));
     }
 
     pub(super) fn apply(app: &mut App, snapshot: LayoutSnapshot) -> Result<LayoutSnapshot, String> {

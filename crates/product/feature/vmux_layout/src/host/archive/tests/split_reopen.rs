@@ -4,9 +4,9 @@ use vmux_ecs::LastActivatedAt;
 use vmux_ecs::{PageMetadata, UnixMillis};
 
 use super::fixture::Fixture;
-use crate::pane::{Pane, PaneBundle, PaneId, PaneSplit, PaneSplitDirection};
+use crate::pane::{Pane, PaneBundle, PaneId, PaneSplit, PaneSplitBundle, PaneSplitDirection};
 use crate::space::{Space, SpaceId};
-use crate::stack::{CloseStackRequest, Stack};
+use crate::stack::{CloseStackReason, CloseStackRequest, Stack};
 use crate::tab::Tab;
 
 #[test]
@@ -408,7 +408,7 @@ fn reopen_reconstructs_collapsed_outer_split_around_surviving_split() {
     let outer = app
         .world_mut()
         .spawn((
-            PaneSplit::bundle(PaneSplitDirection::Row),
+            PaneSplitBundle::from(PaneSplitDirection::Row),
             PaneId("outer".to_string()),
             ChildOf(tab),
         ))
@@ -435,7 +435,7 @@ fn reopen_reconstructs_collapsed_outer_split_around_surviving_split() {
     let inner = app
         .world_mut()
         .spawn((
-            PaneSplit::bundle(PaneSplitDirection::Column),
+            PaneSplitBundle::from(PaneSplitDirection::Column),
             PaneId("inner".to_string()),
             ChildOf(outer),
         ))
@@ -473,8 +473,10 @@ fn reopen_reconstructs_collapsed_outer_split_around_surviving_split() {
         ChildOf(pane_c),
     ));
 
-    app.world_mut()
-        .write_message(CloseStackRequest::by_user(stack_a));
+    app.world_mut().write_message(CloseStackRequest {
+        stack: stack_a,
+        reason: CloseStackReason::ByUser,
+    });
     app.update();
     app.update();
 
@@ -537,7 +539,7 @@ fn reopen_inserts_directly_into_uncollapsed_three_pane_split() {
     let outer = app
         .world_mut()
         .spawn((
-            PaneSplit::bundle(PaneSplitDirection::Row),
+            PaneSplitBundle::from(PaneSplitDirection::Row),
             PaneId("outer".to_string()),
             ChildOf(tab),
         ))
@@ -594,8 +596,10 @@ fn reopen_inserts_directly_into_uncollapsed_three_pane_split() {
         ChildOf(pane_c),
     ));
 
-    app.world_mut()
-        .write_message(CloseStackRequest::by_user(stack_a));
+    app.world_mut().write_message(CloseStackRequest {
+        stack: stack_a,
+        reason: CloseStackReason::ByUser,
+    });
     app.update();
     app.update();
 

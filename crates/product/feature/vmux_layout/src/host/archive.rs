@@ -1,13 +1,14 @@
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
 use bevy_ecs::system::SystemParam;
+use vmux_contract::WorkspaceKind;
 use vmux_contract::store::WorkspaceStoredPlugin;
 use vmux_contract::terminal::TerminalLaunch;
 use vmux_contract::{
     ArchivedPage, ArchivedPagePosition, ArchivedTabPage, PageArchiveRequest, PaneStep, SplitAxis,
 };
 use vmux_ecs::LastActivatedAt;
-use vmux_ecs::{CreatedAt, PageMetadata, PageOpenRequest, UnixMillis, WorkspaceKind};
+use vmux_ecs::{CreatedAt, PageMetadata, PageOpenRequest, UnixMillis};
 #[cfg(test)]
 use vmux_feature::manifest::FeaturePlugin;
 

@@ -8,11 +8,11 @@ use bevy_ecs::schedule::common_conditions::any_with_component;
 use bevy_ecs::system::Command;
 use moonshine_save::prelude::*;
 use vmux_api::PageIcon;
+use vmux_contract::layout::{LayoutRestoreCommitted, LayoutRestoreRequest};
 use vmux_contract::session::Session;
 use vmux_contract::store::{
     StoreDirty, WorkspaceRestore, WorkspaceStore, WorkspaceStoreValidators,
 };
-use vmux_ecs::layout::{LayoutRestoreCommitted, LayoutRestoreRequest};
 use vmux_ecs::{CreatedAt, EntityTarget, Loading, OperationBundle, PipelinePlugin, PresentSet};
 use vmux_profile::SessionEnvironment;
 use vmux_store::{AutoSave, State, StorePath};

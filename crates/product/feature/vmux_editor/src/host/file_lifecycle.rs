@@ -8,7 +8,8 @@ use bevy_app::prelude::*;
 use bevy_app::prelude::{App, Plugin};
 use bevy_ecs::prelude::*;
 use bevy_ecs::prelude::{Changed, Commands};
-use vmux_ecs::event::*;
+use bevy_ecs::schedule::ApplyDeferred;
+use vmux_contract::event::*;
 use vmux_ecs::watch::{FileWatchBatch, FileWatchReconciled, WatchSuppressions};
 
 use super::editor::FileView;
@@ -30,6 +31,13 @@ pub(crate) struct EditorFileLoadedSet;
 #[derive(SystemSet, Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub(super) struct FileChangesSet;
 
+#[derive(SystemSet, Debug, Clone, Copy, PartialEq, Eq, Hash)]
+enum FileChangesPhase {
+    SyncGit,
+    ApplyGit,
+    Reload,
+}
+
 impl Plugin for FileLifecyclePlugin {
     fn build(&self, app: &mut App) {
         app.add_plugins((
@@ -39,11 +47,27 @@ impl Plugin for FileLifecyclePlugin {
         ))
         .init_resource::<GitDocumentSequence>()
         .add_message::<ExplorerDirsChanged>()
-        .add_systems(
+        .configure_sets(
             Update,
-            (sync_file_git, drain_file_changes, reload_changed_files)
+            (
+                FileChangesPhase::SyncGit,
+                FileChangesPhase::ApplyGit,
+                FileChangesPhase::Reload,
+            )
                 .chain()
                 .in_set(FileChangesSet),
+        )
+        .add_systems(Update, sync_file_git.in_set(FileChangesPhase::SyncGit))
+        .add_systems(Update, ApplyDeferred.in_set(FileChangesPhase::ApplyGit))
+        .add_systems(
+            Update,
+            (
+                publish_file_git_state,
+                drain_file_changes,
+                reload_changed_files,
+            )
+                .chain()
+                .in_set(FileChangesPhase::Reload),
         )
         .add_observer(reset_sent);
     }
@@ -64,6 +88,21 @@ fn sync_file_git(
             .entity(entity)
             .remove::<vmux_git::FileGit>()
             .insert(vmux_git::FileGit::from((&view.path, document)));
+    }
+}
+
+fn publish_file_git_state(
+    files: Query<(Entity, &vmux_git::FileGit), Changed<vmux_git::FileGit>>,
+    pages: Query<(), With<vmux_contract::FileUiStateUpdates>>,
+    mut commands: Commands,
+) {
+    for (entity, file) in &files {
+        if pages.contains(entity) {
+            commands.trigger(vmux_contract::FileUiStateWrite::from_event(
+                entity,
+                &file.state,
+            ));
+        }
     }
 }
 
@@ -227,7 +266,7 @@ fn reload_changed_files(
                     "{}&v={nonce}",
                     crate::host::editor::FileViewPath(&file.path).raw_media_url()
                 );
-                commands.trigger(vmux_ecs::FileUiStateWrite::from_event(
+                commands.trigger(vmux_contract::FileUiStateWrite::from_event(
                     entity,
                     &FileMediaEvent {
                         kind,

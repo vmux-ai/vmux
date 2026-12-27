@@ -106,7 +106,7 @@ fn cancel_pages(
         (
             With<SessionView>,
             With<PageReady>,
-            Without<vmux_ecs::layout::surface::SurfaceBlocked>,
+            Without<vmux_contract::layout::surface::SurfaceBlocked>,
         ),
     >,
     bindings: SessionViews,
@@ -150,7 +150,7 @@ fn start_reads(
         (
             With<SessionView>,
             With<PageReady>,
-            Without<vmux_ecs::layout::surface::SurfaceBlocked>,
+            Without<vmux_contract::layout::surface::SurfaceBlocked>,
         ),
     >,
     bindings: SessionViews,

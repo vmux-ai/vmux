@@ -1,6 +1,6 @@
 use bevy_ecs::prelude::*;
 use vmux_api::protocol::CopyModeKey;
-use vmux_ecs::event::{TermLine, TermSelectionRange};
+use vmux_api::{TermLine, TermSelectionRange};
 
 use find::CopyModeFind;
 use motion::{ParagraphMotion, WordEndMotion, WordMotion};

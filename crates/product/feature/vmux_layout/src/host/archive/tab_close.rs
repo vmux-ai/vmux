@@ -5,8 +5,9 @@ use bevy_ecs::prelude::*;
 use bevy_ecs::system::{SystemParam, SystemState};
 use bevy_window::PrimaryWindow;
 use vmux_contract::SplitAxis;
+use vmux_contract::TabCommandSet;
 use vmux_ecs::LastActivatedAt;
-use vmux_ecs::{Active, CreatedAt, Order, TabCommandSet, UnixMillis};
+use vmux_ecs::{Active, CreatedAt, Order, UnixMillis};
 
 use super::TabArchiveLayout;
 use super::page_capture::PageCaptureIntent;
@@ -202,7 +203,7 @@ fn handle_requests(
                     primary_window: window,
                     name: Some("Tab 1".to_string()),
                     startup_dir: None,
-                    content: TabLayoutSpawnContent::startup_url_or_prompt(),
+                    content: TabLayoutSpawnContent::default(),
                     clear_pending_stack: true,
                     focus: true,
                     retire_tab: deferred.then_some(request.tab),

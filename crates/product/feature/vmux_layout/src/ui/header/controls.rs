@@ -1,7 +1,7 @@
 #![allow(non_snake_case)]
 
 use dioxus::prelude::*;
-use vmux_ecs::event::team::{
+use vmux_contract::event::team::{
     ProfileRow, TeamMemberRow, TeamOpenRequest, TeamProfileCreateRequest, TeamProfileSwitchRequest,
 };
 use vmux_ui::components::avatar::Avatar;

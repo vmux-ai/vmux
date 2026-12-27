@@ -3,7 +3,7 @@ use std::collections::{BTreeMap, HashMap};
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
 use bevy_ecs::system::SystemParam;
-use vmux_ecs::event::{ProjectRow, ProjectRowKind};
+use vmux_contract::event::{ProjectRow, ProjectRowKind};
 use vmux_feature::settings::SettingsSaveRequest;
 
 use super::{SpaceConfig, SpaceKey, SpaceProject, SpaceProjectRecord};

@@ -3,7 +3,7 @@ use vmux_ecs::UiEvent;
 
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
-use vmux_ecs::event::{
+use vmux_contract::event::{
     FileDirectoryActivateRequest, FileDirectoryAscendRequest, FileDirectoryBackRequest,
     FileDirectoryDescendRequest, FileDirectoryNextRequest, FileDirectoryOpenRequest,
     FileDirectoryParentRequest, FileDirectoryPreviousRequest, FileDirectorySelectRequest,

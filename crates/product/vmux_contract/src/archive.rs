@@ -2,7 +2,7 @@ use bevy_ecs::prelude::{Component, Entity, Message, ReflectComponent};
 use bevy_reflect::{Reflect, std_traits::ReflectDefault};
 use vmux_store::Save;
 
-use vmux_ecs::WorkspaceKind;
+use crate::WorkspaceKind;
 
 use crate::terminal::TerminalLaunch;
 

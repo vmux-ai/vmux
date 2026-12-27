@@ -275,7 +275,7 @@ fn close_focused_windows(
 
 fn close_windows(
     mut requests: MessageReader<CloseVmuxWindow>,
-    windows: Query<(Entity, Has<PrimaryWindow>), (With<Window>, Without<vmux_ecs::TuiWindow>)>,
+    windows: Query<(Entity, Has<PrimaryWindow>), (With<Window>, Without<vmux_contract::TuiWindow>)>,
     roots: Query<(Entity, &HostWindow), With<VmuxWindow>>,
     mut hide_windows: MessageWriter<crate::runtime::HideAllWindowsRequest>,
     mut commands: Commands,

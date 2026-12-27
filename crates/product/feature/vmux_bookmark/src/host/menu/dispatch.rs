@@ -5,7 +5,7 @@ use super::super::{
 use super::prompt::{NewFolderInputRequest, RenameInputRequest};
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
-use vmux_ecs::OpenRequest;
+use vmux_contract::OpenRequest;
 use vmux_window::menu::{MenuSet, Selection};
 
 pub(super) struct BookmarkMenuDispatchPlugin;

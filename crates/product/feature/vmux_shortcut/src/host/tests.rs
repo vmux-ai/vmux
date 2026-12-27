@@ -5,12 +5,13 @@ use bevy_window::Window;
 use vmux_api::input::KeyModifiers;
 use vmux_api::{BinEvent, UiEventPermissions, UiState as UiStateContract, UiStateFrame};
 use vmux_cef::prelude::Browsers;
+use vmux_contract::PageNavigation;
+use vmux_contract::layout::stack::{ActiveStack, LocalActiveStackBundle};
+use vmux_contract::layout::window::WindowHost;
 use vmux_ecs::UnixMillis;
 use vmux_ecs::input::NativeKeyCapture;
-use vmux_ecs::layout::stack::ActiveStack;
-use vmux_ecs::layout::window::WindowHost;
 use vmux_ecs::page::HostedPage;
-use vmux_ecs::{PageMetadata, PageNavigation, PageOpenId};
+use vmux_ecs::{PageMetadata, PageOpenId};
 use vmux_feature::command::{
     Binding, CommandDefinition, KeyCombo, Keymap, Modifiers, ResolvedLocale, Shortcut, Source, When,
 };
@@ -578,7 +579,7 @@ fn old_cheatsheet_urls_open_the_shortcuts_page() {
     ))
     .add_plugins(ShortcutPlugin);
     let navigation = PageOpenId::new();
-    let stack = app.world_mut().spawn(PageNavigation::new(navigation)).id();
+    let stack = app.world_mut().spawn(PageNavigation(navigation)).id();
     let mut spawned = false;
     app.add_systems(
         Update,
@@ -628,13 +629,11 @@ fn focused_live_shortcuts_view_automatically_owns_capture() {
     let root = app.world_mut().spawn(WindowHost(window)).id();
     let stack = app.world_mut().spawn(ChildOf(root)).id();
     let page = app.world_mut().spawn((Shortcuts, ChildOf(stack))).id();
-    app.world_mut().spawn(
-        ActiveStack {
+    app.world_mut()
+        .spawn(LocalActiveStackBundle::from(ActiveStack {
             stack: Some(stack),
             ..Default::default()
-        }
-        .local_bundle(),
-    );
+        }));
 
     app.update();
     assert!(app.world().entity(page).contains::<NativeKeyCapture>());
@@ -723,13 +722,11 @@ fn tab_capture_release_persists_until_focus_leaves_and_returns() {
     let root = app.world_mut().spawn(WindowHost(window)).id();
     let stack = app.world_mut().spawn(ChildOf(root)).id();
     let page = app.world_mut().spawn((Shortcuts, ChildOf(stack))).id();
-    app.world_mut().spawn(
-        ActiveStack {
+    app.world_mut()
+        .spawn(LocalActiveStackBundle::from(ActiveStack {
             stack: Some(stack),
             ..Default::default()
-        }
-        .local_bundle(),
-    );
+        }));
 
     app.update();
     assert!(app.world().entity(page).contains::<NativeKeyCapture>());

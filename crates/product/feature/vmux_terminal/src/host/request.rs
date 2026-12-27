@@ -39,7 +39,7 @@ pub struct RunShellRequest {
 
 fn send(
     mut reader: PopulatedMessageReader<TerminalSendRequest>,
-    focus: vmux_ecs::layout::stack::FocusedStack,
+    focus: vmux_contract::layout::stack::FocusedStack,
     process_index: Single<&TerminalProcessIndex>,
     terminals: Query<(Entity, &ProcessId, &ChildOf), LiveTerminal>,
     mut terminal_inputs: MessageWriter<QueueTerminalInput>,
@@ -79,8 +79,8 @@ fn send(
 
 fn shell(
     mut reader: PopulatedMessageReader<RunShellRequest>,
-    focus: vmux_ecs::layout::stack::FocusedStack,
-    panes: Query<Entity, vmux_ecs::layout::pane::LeafPane>,
+    focus: vmux_contract::layout::stack::FocusedStack,
+    panes: Query<Entity, vmux_contract::layout::pane::LeafPane>,
     terminals: Query<(Entity, &ProcessId, &ChildOf), LiveTerminal>,
     mut terminal_inputs: MessageWriter<QueueTerminalInput>,
     mut terminal_stack_spawns: Option<MessageWriter<TerminalStackSpawnRequest>>,
@@ -133,6 +133,7 @@ fn shell(
 mod tests {
     use super::*;
     use crate::Terminal;
+    use vmux_contract::layout::stack::{ActiveStack, LocalActiveStackBundle};
 
     #[test]
     fn shell_command_input_appends_carriage_return() {
@@ -149,14 +150,12 @@ mod tests {
             .world_mut()
             .spawn((Terminal, ProcessId::new(), ChildOf(stack)))
             .id();
-        app.world_mut().spawn(
-            vmux_ecs::layout::stack::ActiveStack {
+        app.world_mut()
+            .spawn(LocalActiveStackBundle::from(ActiveStack {
                 tab: None,
                 pane: None,
                 stack: Some(stack),
-            }
-            .local_bundle(),
-        );
+            }));
         app.update();
         app.world_mut().write_message(RunShellRequest {
             command: "echo hi".into(),

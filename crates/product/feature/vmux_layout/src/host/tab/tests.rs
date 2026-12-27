@@ -246,7 +246,7 @@ fn build_app() -> App {
     .add_message::<FocusRequest>()
     .add_message::<MoveRequest>()
     .add_message::<crate::TerminalLayoutSpawnRequest>()
-    .add_message::<vmux_ecs::NewTabRequest>()
+    .add_message::<vmux_contract::NewTabRequest>()
     .add_message::<CloseTabRequest>()
     .add_message::<PageOpenRequest>()
     .add_message::<LauncherDismissRequest>()
@@ -275,7 +275,7 @@ fn build_main_and_tab(app: &mut App, startup_url: &str) -> Entity {
         .id();
     app.world_mut().entity_mut(space).insert((
         crate::space::EffectiveStartupDir(Some(std::env::current_dir().unwrap())),
-        vmux_ecs::EffectiveStartupUrl(startup_url.to_string()),
+        vmux_contract::EffectiveStartupUrl(startup_url.to_string()),
     ));
     app.world_mut().spawn((
         Tab {
@@ -315,8 +315,8 @@ fn a_new_tab_carries_its_pending_prompt_onto_the_stack() {
     build_main_and_tab(&mut app, "");
 
     app.world_mut()
-        .resource_mut::<Messages<vmux_ecs::NewTabRequest>>()
-        .write(vmux_ecs::NewTabRequest {
+        .resource_mut::<Messages<vmux_contract::NewTabRequest>>()
+        .write(vmux_contract::NewTabRequest {
             url: "vmux://sessions/codex/cli".to_string(),
             pending_prompt: Some("continue from my phone".to_string()),
         });
@@ -328,7 +328,7 @@ fn a_new_tab_carries_its_pending_prompt_onto_the_stack() {
     assert_eq!(collected.0[0].url, "vmux://sessions/codex/cli");
     let prompts = app
         .world_mut()
-        .query::<&vmux_ecs::PendingPrompt>()
+        .query::<&vmux_contract::PendingPrompt>()
         .iter(app.world())
         .map(|prompt| prompt.0.clone())
         .collect::<Vec<_>>();
@@ -476,7 +476,7 @@ fn new_tab_becomes_active_in_single_update() {
     let old_stack = app
         .world_mut()
         .spawn((
-            crate::stack::Stack::bundle(),
+            crate::stack::StackBundle::default(),
             LastActivatedAt(1),
             ChildOf(old_pane),
         ))
@@ -524,7 +524,7 @@ fn new_tab_parents_under_active_space_container() {
             primary_window: window,
             name: None,
             startup_dir: Some(std::env::current_dir().unwrap()),
-            content: TabLayoutSpawnContent::startup_url_or_prompt(),
+            content: TabLayoutSpawnContent::default(),
             clear_pending_stack: false,
             focus: true,
             retire_tab: None,
@@ -635,7 +635,7 @@ fn stale_explicit_tab_close_does_not_close_the_active_tab() {
     let active = app
         .world_mut()
         .spawn((
-            Tab::bundle(),
+            TabBundle::default(),
             LastActivatedAt(2),
             vmux_ecs::Active,
             ChildOf(main),
@@ -643,7 +643,7 @@ fn stale_explicit_tab_close_does_not_close_the_active_tab() {
         .id();
     let other = app
         .world_mut()
-        .spawn((Tab::bundle(), LastActivatedAt(1), ChildOf(main)))
+        .spawn((TabBundle::default(), LastActivatedAt(1), ChildOf(main)))
         .id();
     app.world_mut().spawn(PrimaryWindow);
 
@@ -680,7 +680,7 @@ fn tab_create_event_targets_its_origin_window_space() {
             crate::space::Space,
             crate::space::CurrentSpace,
             crate::space::EffectiveStartupDir(None),
-            vmux_ecs::EffectiveStartupUrl("vmux://start/".to_string()),
+            vmux_contract::EffectiveStartupUrl("vmux://start/".to_string()),
             ChildOf(first_root),
         ))
         .id();
@@ -690,14 +690,17 @@ fn tab_create_event_targets_its_origin_window_space() {
             crate::space::Space,
             crate::space::CurrentSpace,
             crate::space::EffectiveStartupDir(None),
-            vmux_ecs::EffectiveStartupUrl("vmux://projects/".to_string()),
+            vmux_contract::EffectiveStartupUrl("vmux://projects/".to_string()),
             ChildOf(second_root),
         ))
         .id();
     app.world_mut()
-        .spawn((Tab::bundle(), vmux_ecs::Active, ChildOf(first_space)));
-    app.world_mut()
-        .spawn((Tab::bundle(), vmux_ecs::Active, ChildOf(second_space)));
+        .spawn((TabBundle::default(), vmux_ecs::Active, ChildOf(first_space)));
+    app.world_mut().spawn((
+        TabBundle::default(),
+        vmux_ecs::Active,
+        ChildOf(second_space),
+    ));
     let origin = app.world_mut().spawn(ChildOf(second_root)).id();
 
     app.world_mut().trigger(UiEvent::<TabCreateRequest> {
@@ -725,15 +728,15 @@ fn tabs_reorder_event_moves_the_source_to_the_requested_index() {
     let space = app.world_mut().spawn(crate::space::Space).id();
     let first = app
         .world_mut()
-        .spawn((Tab::bundle(), LastActivatedAt(1), ChildOf(space)))
+        .spawn((TabBundle::default(), LastActivatedAt(1), ChildOf(space)))
         .id();
     let second = app
         .world_mut()
-        .spawn((Tab::bundle(), LastActivatedAt(2), ChildOf(space)))
+        .spawn((TabBundle::default(), LastActivatedAt(2), ChildOf(space)))
         .id();
     let third = app
         .world_mut()
-        .spawn((Tab::bundle(), LastActivatedAt(3), ChildOf(space)))
+        .spawn((TabBundle::default(), LastActivatedAt(3), ChildOf(space)))
         .id();
 
     app.world_mut().trigger(UiEvent::<TabReorderRequest> {
@@ -766,7 +769,7 @@ fn closing_active_rightmost_tab_activates_left_neighbor_not_first() {
     ))
     .add_message::<CloseRequest>()
     .add_message::<TabLayoutSpawnRequest>()
-    .add_message::<vmux_ecs::NewTabRequest>()
+    .add_message::<vmux_contract::NewTabRequest>()
     .add_systems(Update, close.in_set(TabCommandSet));
 
     app.world_mut()
@@ -778,16 +781,16 @@ fn closing_active_rightmost_tab_activates_left_neighbor_not_first() {
         .id();
     let a = app
         .world_mut()
-        .spawn((Tab::bundle(), LastActivatedAt(1), ChildOf(space)))
+        .spawn((TabBundle::default(), LastActivatedAt(1), ChildOf(space)))
         .id();
     let c = app
         .world_mut()
-        .spawn((Tab::bundle(), LastActivatedAt(3), ChildOf(space)))
+        .spawn((TabBundle::default(), LastActivatedAt(3), ChildOf(space)))
         .id();
     let d = app
         .world_mut()
         .spawn((
-            Tab::bundle(),
+            TabBundle::default(),
             LastActivatedAt(4),
             vmux_ecs::Active,
             ChildOf(space),
@@ -835,16 +838,16 @@ fn page_close_command_on_active_rightmost_activates_left_neighbor() {
         .id();
     let a = app
         .world_mut()
-        .spawn((Tab::bundle(), LastActivatedAt(1), ChildOf(space)))
+        .spawn((TabBundle::default(), LastActivatedAt(1), ChildOf(space)))
         .id();
     let c = app
         .world_mut()
-        .spawn((Tab::bundle(), LastActivatedAt(3), ChildOf(space)))
+        .spawn((TabBundle::default(), LastActivatedAt(3), ChildOf(space)))
         .id();
     let d = app
         .world_mut()
         .spawn((
-            Tab::bundle(),
+            TabBundle::default(),
             LastActivatedAt(4),
             vmux_ecs::Active,
             ChildOf(space),
@@ -891,7 +894,7 @@ fn tab_next_activates_and_reveals_target_in_a_single_update() {
     let tab_a = app
         .world_mut()
         .spawn((
-            Tab::bundle(),
+            TabBundle::default(),
             LastActivatedAt(2),
             vmux_ecs::Active,
             ChildOf(space),
@@ -899,7 +902,7 @@ fn tab_next_activates_and_reveals_target_in_a_single_update() {
         .id();
     let tab_b = app
         .world_mut()
-        .spawn((Tab::bundle(), LastActivatedAt(1), ChildOf(space)))
+        .spawn((TabBundle::default(), LastActivatedAt(1), ChildOf(space)))
         .id();
 
     app.world_mut()
@@ -944,7 +947,7 @@ fn tab_select_mru_toggles_previous_active_tab_and_index_nine_ten_select_tabs() {
         .map(|idx| {
             app.world_mut()
                 .spawn((
-                    Tab::bundle(),
+                    TabBundle::default(),
                     LastActivatedAt(if idx == 0 { 10 } else { 1 }),
                     ChildOf(space),
                 ))

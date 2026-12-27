@@ -1,6 +1,7 @@
 use super::*;
+use crate::active_pane::LocalActiveStackBundle;
 use crate::pane::{Pane, PaneBundle};
-use crate::stack::Stack;
+use crate::stack::StackBundle;
 use bevy_app::prelude::*;
 use bevy_ecs::system::RunSystemOnce;
 use vmux_ecs::LastActivatedAt;
@@ -45,7 +46,8 @@ fn make_app() -> App {
             ..PagePlacement::DEFAULT
         },
     });
-    app.world_mut().spawn(ActiveStack::default().local_bundle());
+    app.world_mut()
+        .spawn(LocalActiveStackBundle::from(ActiveStack::default()));
     app
 }
 
@@ -65,7 +67,11 @@ fn self_stack_is_marked_is_self() {
         .id();
     let stack = app
         .world_mut()
-        .spawn((Stack::bundle(), LastActivatedAt::now(), ChildOf(leaf)))
+        .spawn((
+            StackBundle::default(),
+            LastActivatedAt::now(),
+            ChildOf(leaf),
+        ))
         .id();
     app.world_mut().entity_mut(stack).insert(PageMetadata {
         url: "vmux://terminal/x".into(),
@@ -106,7 +112,11 @@ fn terminal_url_classifies_tab_as_terminal() {
         .id();
     let stack = app
         .world_mut()
-        .spawn((Stack::bundle(), LastActivatedAt::now(), ChildOf(leaf)))
+        .spawn((
+            StackBundle::default(),
+            LastActivatedAt::now(),
+            ChildOf(leaf),
+        ))
         .id();
     app.world_mut().entity_mut(stack).insert(PageMetadata {
         url: "vmux://terminal/123".into(),
@@ -148,7 +158,11 @@ fn browser_url_classifies_tab_as_browser() {
         .id();
     let stack = app
         .world_mut()
-        .spawn((Stack::bundle(), LastActivatedAt::now(), ChildOf(leaf)))
+        .spawn((
+            StackBundle::default(),
+            LastActivatedAt::now(),
+            ChildOf(leaf),
+        ))
         .id();
     app.world_mut().entity_mut(stack).insert(PageMetadata {
         url: "https://example.com".into(),
@@ -344,7 +358,11 @@ fn favicon_url_propagated_from_page_metadata() {
         .id();
     let stack = app
         .world_mut()
-        .spawn((Stack::bundle(), LastActivatedAt::now(), ChildOf(leaf)))
+        .spawn((
+            StackBundle::default(),
+            LastActivatedAt::now(),
+            ChildOf(leaf),
+        ))
         .id();
     app.world_mut().entity_mut(stack).insert(PageMetadata {
         url: "https://example.com".into(),

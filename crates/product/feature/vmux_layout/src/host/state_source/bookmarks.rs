@@ -8,7 +8,8 @@ use vmux_api::bookmark::{
     BookmarkFolderChoice, BookmarkFolderRow, BookmarkNode, BookmarkRow, BookmarkStateEvent,
     SmartBookmarkFolder,
 };
-use vmux_ecs::{Bookmark, BookmarkOrder, Collapsed, Folder, PageMetadata, Pin, UiStateWrite, Uuid};
+use vmux_contract::{Bookmark, BookmarkOrder, Folder, Pin};
+use vmux_ecs::{Collapsed, PageMetadata, UiStateWrite, Uuid};
 
 use crate::projection::{BookmarkProjection, LayoutUiProjectionSet};
 use crate::state::LayoutUiState;

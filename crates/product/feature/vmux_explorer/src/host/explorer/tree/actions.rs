@@ -3,7 +3,7 @@ use std::path::PathBuf;
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
 use vmux_cef::prelude::Browsers;
-use vmux_ecs::event::*;
+use vmux_contract::event::*;
 use vmux_ecs::{Dirty, UiEvent};
 
 use super::{ExplorerTreeActions, ExplorerTreeDirRefresh, ExplorerTreeSubtreeEvict};
@@ -184,14 +184,14 @@ fn reveal_current(
         .is_some_and(|browsers| browsers.can_emit_to(&entity))
     {
         state.focus_revision = state.focus_revision.wrapping_add(1).max(1);
-        let effect = vmux_ecs::event::ExplorerFocusEvent {
+        let effect = vmux_contract::event::ExplorerFocusEvent {
             revision: state.focus_revision,
             path: view.path.to_string_lossy().into_owned(),
             reveal: trigger.event().reveal,
         };
         actions
             .commands
-            .trigger(vmux_ecs::FileUiStateWrite::from_event(entity, &effect));
+            .trigger(vmux_contract::FileUiStateWrite::from_event(entity, &effect));
     }
 }
 

@@ -3,7 +3,7 @@ use syntect::highlighting::{
     HighlightIterator, HighlightState, Highlighter as SyntectHighlighter, Theme,
 };
 use syntect::parsing::{ParseState, ScopeStack, SyntaxReference};
-use vmux_ecs::event::{FileLine, StyledSpan};
+use vmux_contract::event::{FileLine, StyledSpan};
 
 use crate::host::highlight::Highlighter;
 
@@ -113,7 +113,7 @@ impl From<(&mut HighlightCache, &Rope, usize, usize)> for HighlightedLines {
                 };
                 out.push(FileLine {
                     line_no: i as u32,
-                    fold: vmux_ecs::event::FoldGutter::None,
+                    fold: vmux_contract::event::FoldGutter::None,
                     indent_levels: 0,
                     spans: cache.semantic.apply(i as u32, spans, cache.dark),
                 });
@@ -152,7 +152,7 @@ impl From<(&mut HighlightCache, &Rope, usize, usize)> for HighlightedLines {
             let spans = cache.semantic.apply(i as u32, spans, cache.dark);
             out.push(FileLine {
                 line_no: i as u32,
-                fold: vmux_ecs::event::FoldGutter::None,
+                fold: vmux_contract::event::FoldGutter::None,
                 indent_levels: 0,
                 spans,
             });

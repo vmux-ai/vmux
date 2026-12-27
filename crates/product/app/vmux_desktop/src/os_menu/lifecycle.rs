@@ -33,7 +33,7 @@ impl Plugin for OsMenuLifecyclePlugin {
 }
 
 fn sync_close_item(
-    windows: Query<&Window, Without<vmux_ecs::TuiWindow>>,
+    windows: Query<&Window, Without<vmux_contract::TuiWindow>>,
     mut state: Single<&mut OsMenuState>,
     mut close_entries: Query<&mut Entry, With<HideWindowsMenuEntry>>,
 ) {
@@ -89,7 +89,7 @@ fn remember_page_open(
 
 fn hide_window_on_close_request(
     mut closed: MessageReader<WindowCloseRequested>,
-    mut windows: Query<&mut Window, Without<vmux_ecs::TuiWindow>>,
+    mut windows: Query<&mut Window, Without<vmux_contract::TuiWindow>>,
     mut close_windows: MessageWriter<crate::window::CloseVmuxWindow>,
     mut hide_windows: MessageWriter<crate::runtime::HideAllWindowsRequest>,
     clock: Option<Res<Clock>>,

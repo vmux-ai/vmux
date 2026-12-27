@@ -3,7 +3,9 @@ use bevy_ecs::system::SystemParam;
 use vmux_api::protocol::AgentAttachment;
 
 use super::model::Session;
-use vmux_ecs::{Order, PendingPrompt, PendingPromptAttachments};
+use vmux_ecs::Order;
+
+use crate::{PendingPrompt, PendingPromptAttachments};
 
 #[derive(Component, Debug, Default)]
 pub struct PromptQueue {

@@ -6,7 +6,10 @@ pub use external_surface::{
     UpdateExternalSurfaceAppId, UpdateExternalSurfaceTitle,
 };
 #[cfg(feature = "geometry")]
-pub use geometry::{PaneBundle, PaneSplitGaps};
+pub use geometry::{
+    PaneBundle, PaneSplitApplied, PaneSplitBundle, PaneSplitGaps, PaneSplitGapsApplied,
+    PaneSplitNode,
+};
 pub use hierarchy::Hierarchy;
 pub use modal::{
     CloseOverlay, DismissOutsideOverlay, DismissTopOverlay, MoveOverlay, OpenOverlay, Overlay,
@@ -26,7 +29,7 @@ pub use topology::{
     SelectRequest, SelectionChanged, SpawnSeq,
 };
 #[cfg(feature = "host")]
-pub use vmux_ecs::LayoutStartupSet;
+pub use vmux_contract::LayoutStartupSet;
 pub use workspace::{
     SelectWorkspaceStack, SelectWorkspaceTab, TogglePaneZoom, WorkspacePlugin, WorkspaceSet,
     WorkspaceStack, WorkspaceStackId, WorkspaceStackSelected, WorkspaceTab, WorkspaceTabId,
@@ -48,7 +51,7 @@ pub use host::{
     workspace_snapshot_publish, worktree, zen_peek,
 };
 
-pub use vmux_ecs::pane::PANE_GAP_PX;
+pub use vmux_contract::pane::PANE_GAP_PX;
 
 pub mod external_surface;
 #[cfg(feature = "geometry")]

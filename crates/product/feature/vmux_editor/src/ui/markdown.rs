@@ -1,7 +1,9 @@
 use dioxus::html::geometry::ClientPoint;
 use dioxus::prelude::*;
 use vmux_api::editor::{KeymapKind, SelSpan};
-use vmux_ecs::event::{KnowledgeLinkOpen, NoteBlockKind, NoteInline, NoteListItem, NoteTableAlign};
+use vmux_contract::event::{
+    KnowledgeLinkOpen, NoteBlockKind, NoteInline, NoteListItem, NoteTableAlign,
+};
 use vmux_ui::cn::cn;
 use vmux_ui::components::checkbox::Checkbox;
 use vmux_ui::hooks::send;

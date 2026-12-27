@@ -1,7 +1,7 @@
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
-use vmux_ecs::browser::BrowserSnapshotRequest;
-use vmux_ecs::layout::surface::{Browser, Loading, SurfaceHandoff};
+use vmux_contract::browser::BrowserSnapshotRequest;
+use vmux_contract::layout::surface::{Browser, Loading, SurfaceHandoff};
 use vmux_ecs::time::{Deadline, DeadlinePlugin};
 use vmux_ecs::{DomainSet, PipelinePlugin};
 
@@ -36,7 +36,7 @@ fn drive(
         &mut PendingNavigationSnapshot,
         Option<&Deadline<NavSnapshotDeadline>>,
     )>,
-    navigations: Query<&vmux_ecs::PageNavigation>,
+    navigations: Query<&vmux_contract::PageNavigation>,
     webviews: Query<
         (
             Has<Loading>,
@@ -57,7 +57,7 @@ fn drive(
         if let (Some(stack), Some(navigation)) = (nav.stack, nav.navigation)
             && !navigations
                 .get(stack)
-                .is_ok_and(|current| vmux_ecs::PageNavigationOps(*current).matches(navigation))
+                .is_ok_and(|current| current.0 == navigation)
         {
             if let Some(response) = crate::host::PageOpenResponse(Some(nav.request_id))
                 .service_request(Err(

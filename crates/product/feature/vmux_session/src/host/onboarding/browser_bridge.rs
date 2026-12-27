@@ -1,6 +1,6 @@
 use bevy_app::{App, Plugin, Update};
 use bevy_ecs::prelude::*;
-use vmux_ecs::browser::{BrowserAuthDismissed, BrowserAuthTarget, BrowserSource};
+use vmux_contract::browser::{BrowserAuthDismissed, BrowserAuthTarget, BrowserSource};
 use vmux_ecs::{EntityTarget, EntityTargetOps, UiEvent};
 
 use super::super::{SessionView, SessionViews};

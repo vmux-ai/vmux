@@ -9,12 +9,12 @@ use vmux_api::protocol::{
     AgentCommandResult, AgentPayload, AgentRequest, AgentRequestId, ProcessId,
 };
 use vmux_api::terminal::CursorStyle;
+use vmux_contract::AgentPaneDirection;
 use vmux_contract::agent::{
     AgentCommandResponse, AgentReply, AgentRequestBlocked, AgentRequestInput, CommandOrigin,
 };
+use vmux_contract::layout::pane::{Pane, PaneSplit, PlaceStackRequest, SpawnCounter};
 use vmux_contract::space::WorkspaceCwd;
-use vmux_ecs::AgentPaneDirection;
-use vmux_ecs::layout::pane::{Pane, PaneSplit, PlaceStackRequest, SpawnCounter};
 use vmux_profile::ProjectsDirectory;
 
 use super::super::dispatch::{AllocateRun, PreparedRun};
@@ -207,8 +207,8 @@ fn agent_run_resolves_layout_target_without_anchor() {
     let space = app
         .world_mut()
         .spawn((
-            vmux_ecs::layout::space::Space,
-            vmux_ecs::layout::space::SpaceId("work".into()),
+            vmux_contract::layout::space::Space,
+            vmux_contract::layout::space::SpaceId("work".into()),
             Name::new("Work"),
             vmux_ecs::Active,
         ))
@@ -216,7 +216,7 @@ fn agent_run_resolves_layout_target_without_anchor() {
     let tab = app
         .world_mut()
         .spawn((
-            vmux_ecs::layout::tab::Tab {
+            vmux_contract::layout::tab::Tab {
                 name: "dev".into(),
                 startup_dir: None,
             },
@@ -227,7 +227,10 @@ fn agent_run_resolves_layout_target_without_anchor() {
     let pane = app.world_mut().spawn((Pane, ChildOf(tab))).id();
     let stack = app
         .world_mut()
-        .spawn((vmux_ecs::layout::stack::Stack::default(), ChildOf(pane)))
+        .spawn((
+            vmux_contract::layout::stack::Stack::default(),
+            ChildOf(pane),
+        ))
         .id();
     let process_id = ProcessId::new();
     app.world_mut().spawn((
@@ -576,7 +579,7 @@ fn pending_run_terminal_spawn_rejects_changed_cwd() {
     fixture.app.add_observer(
         move |_: On<PlaceStackRequest>,
               mut launches: Query<&mut TerminalLaunch>,
-              mut tabs: Query<&mut vmux_ecs::layout::tab::Tab>| {
+              mut tabs: Query<&mut vmux_contract::layout::tab::Tab>| {
             if let Ok(mut launch) = launches.get_mut(owner) {
                 launch.cwd = new_cwd.clone();
             }

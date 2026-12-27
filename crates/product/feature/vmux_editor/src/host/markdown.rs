@@ -1,7 +1,7 @@
 use std::path::Path;
 
 use vmux_api::knowledge::{KnowledgeProperty, KnowledgePropertyKind};
-use vmux_ecs::event::{
+use vmux_contract::event::{
     NoteBlock, NoteBlockKind, NoteInline, NoteLinkTarget, NoteListItem, NoteTableAlign,
 };
 use vmux_markdown::{
@@ -62,7 +62,9 @@ impl From<FrontmatterProperty> for MappedProperty {
     }
 }
 
-pub(crate) struct FrontmatterPropertyPatch<'a>(pub(crate) &'a vmux_ecs::event::FilePropertyEdit);
+pub(crate) struct FrontmatterPropertyPatch<'a>(
+    pub(crate) &'a vmux_contract::event::FilePropertyEdit,
+);
 
 impl FrontmatterPropertyPatch<'_> {
     pub(crate) fn apply(&self, text: &str) -> Result<String, String> {

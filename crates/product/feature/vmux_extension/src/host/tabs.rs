@@ -124,7 +124,7 @@ fn get(
 
 fn create(
     requests: Query<(Entity, &ExtensionCall, &CreateMethod), Added<CreateMethod>>,
-    mut stack: MessageWriter<vmux_ecs::OpenRequest>,
+    mut stack: MessageWriter<vmux_contract::OpenRequest>,
 ) -> Vec<(Entity, Result<Value, ExtensionApiError>)> {
     let mut outcomes = Vec::new();
     for (entity, pending, method) in &requests {
@@ -138,9 +138,9 @@ fn create(
             })
             .filter(|url| !url.is_empty());
         let open = match raw_url {
-            None => Ok(vmux_ecs::OpenRequest {
+            None => Ok(vmux_contract::OpenRequest {
                 url: None,
-                policy: vmux_ecs::OpenPolicy::ReplaceStartup,
+                policy: vmux_contract::OpenPolicy::ReplaceStartup,
             }),
             Some(url) => {
                 let extension_id = pending.request.caller_context.extension_id();
@@ -152,14 +152,14 @@ fn create(
                         ExtensionApiError::new("invalid_url", "extension page URL is invalid")
                     });
                 parsed.and_then(|parsed| match parsed.scheme() {
-                    "http" | "https" => Ok(vmux_ecs::OpenRequest {
+                    "http" | "https" => Ok(vmux_contract::OpenRequest {
                         url: Some(parsed.to_string()),
-                        policy: vmux_ecs::OpenPolicy::ReplaceStartup,
+                        policy: vmux_contract::OpenPolicy::ReplaceStartup,
                     }),
                     "chrome-extension" if parsed.host_str() == Some(extension_id) => {
-                        Ok(vmux_ecs::OpenRequest {
+                        Ok(vmux_contract::OpenRequest {
                             url: Some(parsed.to_string()),
-                            policy: vmux_ecs::OpenPolicy::ReplaceStartup,
+                            policy: vmux_contract::OpenPolicy::ReplaceStartup,
                         })
                     }
                     _ => Err(ExtensionApiError::new(
@@ -378,7 +378,7 @@ mod tests {
                 super::super::method::ExtensionMethodRuntimePlugin,
                 ExtensionTabsPlugin,
             ))
-            .add_message::<vmux_ecs::OpenRequest>();
+            .add_message::<vmux_contract::OpenRequest>();
             app.world_mut().spawn(model);
             Self { app }
         }

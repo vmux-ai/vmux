@@ -3,14 +3,14 @@ use std::collections::{HashMap, HashSet};
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
 use bevy_ecs::system::SystemParam;
-use vmux_contract::store::WorkspaceRestore;
-use vmux_ecs::LastActivatedAt;
-use vmux_ecs::layout::space::{
+use vmux_contract::layout::space::{
     EffectiveStartupDir, Space, SpaceBundle, SpaceId, SpaceProfile as Profile,
 };
-use vmux_ecs::layout::tab::Tab;
-use vmux_ecs::layout::window::Main;
-use vmux_ecs::layout::{TabLayoutSpawnContent, TabLayoutSpawnRequest};
+use vmux_contract::layout::tab::Tab;
+use vmux_contract::layout::window::Main;
+use vmux_contract::layout::{TabLayoutSpawnContent, TabLayoutSpawnRequest};
+use vmux_contract::store::WorkspaceRestore;
+use vmux_ecs::LastActivatedAt;
 use vmux_ecs::page::{PageManifest, StartupPage};
 use vmux_ecs::{Active, Order};
 use vmux_feature::settings::{SettingsReloaded, SettingsSaveRequest};
@@ -174,9 +174,9 @@ impl SpaceActivator<'_, '_> {
             let fallback = self.startup_pages.single().ok().map_or("", |page| page.url);
             let url = settings.startup_url(active_id, fallback);
             let content = if url.is_empty() {
-                TabLayoutSpawnContent::startup_url_or_prompt()
+                TabLayoutSpawnContent::default()
             } else {
-                TabLayoutSpawnContent::url(url, None)
+                TabLayoutSpawnContent::from((url, None))
             };
             self.layout_requests.write(TabLayoutSpawnRequest {
                 space: target,
@@ -426,7 +426,7 @@ fn publish(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use vmux_ecs::layout::space::SpaceId;
+    use vmux_contract::layout::space::SpaceId;
 
     #[test]
     fn external_reload_removing_active_space_activates_surviving_space() {

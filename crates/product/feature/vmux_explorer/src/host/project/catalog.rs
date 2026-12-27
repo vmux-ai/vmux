@@ -1,7 +1,7 @@
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
 use vmux_api::avatar::IdenticonSpec;
-use vmux_ecs::workspace::{ProjectSessionActivity, ScopeProjectionRequest};
+use vmux_contract::workspace::{ProjectSessionActivity, ScopeProjectionRequest};
 use vmux_ecs::{JobWake, TaskPoll};
 use vmux_project::contract::{ProjectUiState, ProjectView};
 use vmux_project::{ProjectId, ProjectRoute};

@@ -2,7 +2,7 @@ use std::collections::HashMap;
 
 use crate::EXPLORER_DEFAULT_WIDTH;
 use dioxus::prelude::*;
-use vmux_ecs::event::*;
+use vmux_contract::event::*;
 use vmux_ui::ime::{ImeGuard, use_ime_guard};
 
 use super::Mode;

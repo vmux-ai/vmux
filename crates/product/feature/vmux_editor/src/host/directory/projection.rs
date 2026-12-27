@@ -4,7 +4,7 @@ use vmux_cef::prelude::Browsers;
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
 use bevy_tasks::IoTaskPool;
-use vmux_ecs::event::{FileBreadcrumbRequest, FileBreadcrumbState, FilePreviewRequest};
+use vmux_contract::event::{FileBreadcrumbRequest, FileBreadcrumbState, FilePreviewRequest};
 use vmux_ecs::{
     AsyncTask, TaskApply, TaskOutcome, TaskPlugin, TaskSet, TaskToken, TaskWaker, UiEvent,
 };
@@ -97,7 +97,7 @@ fn publish(
             continue;
         }
         let state = DirectoryStateSnapshot::from((&*navigation, file, &*directory)).0;
-        commands.trigger(vmux_ecs::FileUiStateWrite::from_event(entity, &state));
+        commands.trigger(vmux_contract::FileUiStateWrite::from_event(entity, &state));
         commands.entity(entity).insert(FileInitialMetaSent);
         if let Some(entry) = state.entries.get(state.selected as usize) {
             commands.trigger(FilePreviewLoad {
@@ -140,7 +140,7 @@ fn breadcrumb(
         return;
     }
     let path_text = path.to_string_lossy().into_owned();
-    commands.trigger(vmux_ecs::FileUiStateWrite::from_event(
+    commands.trigger(vmux_contract::FileUiStateWrite::from_event(
         entity,
         &FileBreadcrumbState {
             path: path_text.clone(),
@@ -218,7 +218,7 @@ fn emit(
     {
         return;
     }
-    commands.trigger(vmux_ecs::FileUiStateWrite::from_event(
+    commands.trigger(vmux_contract::FileUiStateWrite::from_event(
         request.entity,
         &request.state,
     ));

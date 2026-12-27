@@ -222,7 +222,7 @@ mod tests {
         );
         assert!(
             ValidatedRestore::try_from((
-                WorkspaceRestoreValidator::ownership::<vmux_ecs::layout::space::Space>(),
+                WorkspaceRestoreValidator::ownership::<vmux_contract::layout::space::Space>(),
                 &recovered,
                 &vmux_store::TypeRegistry::default(),
             ))
@@ -271,7 +271,7 @@ mod tests {
         assert_eq!(recovered.entities.len(), 2);
         assert!(
             ValidatedRestore::try_from((
-                WorkspaceRestoreValidator::ownership::<vmux_ecs::layout::space::Space>(),
+                WorkspaceRestoreValidator::ownership::<vmux_contract::layout::space::Space>(),
                 &recovered,
                 &vmux_store::TypeRegistry::default(),
             ))
@@ -328,7 +328,7 @@ mod tests {
         assert_eq!(recovered.entities.len(), 3);
         assert!(
             ValidatedRestore::try_from((
-                WorkspaceRestoreValidator::ownership::<vmux_ecs::layout::space::Space>(),
+                WorkspaceRestoreValidator::ownership::<vmux_contract::layout::space::Space>(),
                 &recovered,
                 &vmux_store::TypeRegistry::default(),
             ))

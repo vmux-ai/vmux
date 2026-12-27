@@ -18,16 +18,16 @@ use vmux_cef::prelude::{
 };
 use vmux_contract::bookmark::{BookmarkContextMenuActive, BookmarkTextInputActive};
 use vmux_contract::command_bar::CommandBarPanelActive;
+use vmux_contract::layout::stack::FocusedStack;
+use vmux_contract::layout::surface::{
+    Browser, LayoutCef, SurfaceBlocked, SurfacePaintReady, SurfacePresentationReady,
+};
+use vmux_contract::layout::tab::Layer as PresentationLayer;
+use vmux_contract::layout::window::FocusedWindow;
 use vmux_contract::layout::{
     LayoutHidden, LayoutSettings, NativeSelectionCommitted, PendingWebviewReveal, WindowBackground,
 };
 use vmux_contract::overlay::WindowOverlay;
-use vmux_ecs::layout::stack::FocusedStack;
-use vmux_ecs::layout::surface::{
-    Browser, LayoutCef, SurfaceBlocked, SurfacePaintReady, SurfacePresentationReady,
-};
-use vmux_ecs::layout::tab::{Layer as PresentationLayer, LayerOps};
-use vmux_ecs::layout::window::FocusedWindow;
 use vmux_ecs::page::PageReady;
 use vmux_flex::prelude::{ComputedNode, LayoutSystems, Visibility};
 use vmux_page::webview::{WindowedPageFrames, WindowedPageRectInput};
@@ -327,20 +327,12 @@ fn sync_windowed_frames(
         let parent = item.child_of.get();
         let (pane_entity, computed) = queries.pane_and_computed(parent, item.computed);
         let (tab, presentation) = (queries.tab_ancestor(parent), queries.presentation(parent));
-        let stack_active = matches!(
-            presentation,
-            PresentationLayer::Current | PresentationLayer::Incoming
-        );
         let renderable = HiddenWebviewSizing::is_renderable(
             computed.size,
             item.visibility,
             item.pending_reveal || item.transitioning,
         );
-        let layer = LayerOps(presentation);
-        if !(renderable
-            && layer.visible()
-            && (stack_active || presentation == PresentationLayer::Retained))
-        {
+        if !renderable || presentation == PresentationLayer::Hidden {
             applier
                 .commands
                 .queue(SyncWindowedInteractivity::from((&item, false)));
@@ -353,7 +345,10 @@ fn sync_windowed_frames(
             continue;
         }
         let shown = !item.pending_reveal;
-        let blocked = item.surface_blocked || item.transitioning || !shown || !layer.interactive();
+        let blocked = item.surface_blocked
+            || item.transitioning
+            || !shown
+            || presentation != PresentationLayer::Current;
         let host_window = queries.hierarchy.get(entity);
         let header_frame = queries.header_frame(host_window);
         let visible_pane_count = queries.visible_pane_count(tab);

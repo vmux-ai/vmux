@@ -1,4 +1,4 @@
-pub use vmux_ecs::event::*;
+pub use vmux_contract::event::*;
 
 #[vmux_api::ui_state(Default, Eq)]
 pub struct TerminalHighlightUiState {

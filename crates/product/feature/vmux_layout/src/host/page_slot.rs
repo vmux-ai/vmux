@@ -2,9 +2,10 @@ use bevy_app::prelude::*;
 use bevy_ecs::entity::EntityHashSet;
 use bevy_ecs::prelude::*;
 use vmux_cef::prelude::BinIpcBlocked;
+use vmux_contract::PageNavigation;
 use vmux_ecs::page::{HostsPage, PageReady};
 use vmux_ecs::time::{Deadline, DeadlinePlugin, TimeWake};
-use vmux_ecs::{CascadeRemovePlugin, PageMetadata, PageNavigation, PagePresented};
+use vmux_ecs::{CascadeRemovePlugin, PageMetadata, PagePresented};
 use vmux_flex::prelude::Visibility;
 
 use crate::cef::Browser;
@@ -17,7 +18,7 @@ use crate::stack::Stack;
 
 use prepare::PreparePlugin;
 use state::AckKind;
-pub use state::{Ack, Current, Phase, SurfaceOpacity, Transition};
+pub use state::{Ack, Current, Phase, ReadinessAdvance, SurfaceOpacity, Transition};
 
 mod prepare;
 mod state;
@@ -119,9 +120,10 @@ fn reconcile(
             continue;
         };
         if removed.contains(&transition.incoming) {
-            if !navigations.get(stack).is_ok_and(|navigation| {
-                vmux_ecs::PageNavigationOps(*navigation).matches(transition.request)
-            }) {
+            if !navigations
+                .get(stack)
+                .is_ok_and(|navigation| navigation.0 == transition.request)
+            {
                 continue;
             }
             let mut restore = transition.previous.clone();
@@ -159,9 +161,7 @@ fn discard_superseded(
     mut commands: Commands,
 ) {
     for (stack, transition, navigation) in &changed {
-        if navigation.is_some_and(|navigation| {
-            vmux_ecs::PageNavigationOps(*navigation).matches(transition.request)
-        }) {
+        if navigation.is_some_and(|navigation| navigation.0 == transition.request) {
             continue;
         }
         commands.entity(stack).remove::<Transition>();
@@ -199,17 +199,33 @@ fn collect(
         let presented = presented.is_some_and(|presented| presented.is_added());
         let navigation = handoff.navigation;
         if failed {
-            acknowledgements.write(Ack::new(surface, navigation, AckKind::Failed));
+            acknowledgements.write(Ack {
+                surface,
+                request: navigation,
+                kind: AckKind::Failed,
+            });
             continue;
         }
         if ready {
-            acknowledgements.write(Ack::new(surface, navigation, AckKind::Loaded));
+            acknowledgements.write(Ack {
+                surface,
+                request: navigation,
+                kind: AckKind::Loaded,
+            });
         }
         if painted {
-            acknowledgements.write(Ack::new(surface, navigation, AckKind::Painted));
+            acknowledgements.write(Ack {
+                surface,
+                request: navigation,
+                kind: AckKind::Painted,
+            });
         }
         if native_presented || (!hosted && presented) {
-            acknowledgements.write(Ack::new(surface, navigation, AckKind::Presented));
+            acknowledgements.write(Ack {
+                surface,
+                request: navigation,
+                kind: AckKind::Presented,
+            });
         }
     }
 }
@@ -258,8 +274,8 @@ fn expire(
         .as_deref()
         .map_or_else(std::time::Instant::now, |clock| clock.now());
     for (current, mut transition, layer) in &mut transitions {
-        let timed_out = !transition.phase.is_terminal()
-            && transition.deadline.is_some_and(|deadline| now >= deadline);
+        let terminal = matches!(transition.phase, Phase::Committed | Phase::Failed);
+        let timed_out = !terminal && transition.deadline.is_some_and(|deadline| now >= deadline);
         if !timed_out {
             continue;
         }
@@ -271,7 +287,7 @@ fn expire(
             transition.deadline = None;
             continue;
         }
-        if !transition.phase.is_terminal() {
+        if !matches!(transition.phase, Phase::Committed | Phase::Failed) {
             transition.phase = Phase::Failed;
             transition.deadline = None;
         }
@@ -289,9 +305,10 @@ fn apply(
             continue;
         };
         let stack = parent.parent();
-        if !navigations.get(stack).is_ok_and(|navigation| {
-            vmux_ecs::PageNavigationOps(*navigation).matches(acknowledgement.request)
-        }) {
+        if !navigations
+            .get(stack)
+            .is_ok_and(|navigation| navigation.0 == acknowledgement.request)
+        {
             continue;
         }
         let Ok(mut transition) = transitions.get_mut(stack) else {
@@ -303,11 +320,12 @@ fn apply(
             continue;
         }
         let transition = &mut *transition;
-        transition.readiness.advance(
+        let _ = ReadinessAdvance::from((
+            &mut transition.readiness,
             &mut transition.phase,
             &mut transition.deadline,
             acknowledgement.kind,
-        );
+        ));
     }
 }
 
@@ -323,9 +341,9 @@ fn schedule_deadline_wake(
         .as_deref()
         .map_or_else(std::time::Instant::now, |clock| clock.now());
     for (entity, transition) in &changed {
-        let timed_out = !transition.phase.is_terminal()
-            && transition.deadline.is_some_and(|deadline| now >= deadline);
-        if transition.phase.is_terminal() || timed_out {
+        let terminal = matches!(transition.phase, Phase::Committed | Phase::Failed);
+        let timed_out = !terminal && transition.deadline.is_some_and(|deadline| now >= deadline);
+        if terminal || timed_out {
             commands
                 .entity(entity)
                 .try_remove::<Deadline<PageSlotTimeout>>();

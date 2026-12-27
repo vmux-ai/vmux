@@ -7,19 +7,20 @@ use bevy_transform::prelude::*;
 use bevy_window::PrimaryWindow;
 use moonshine_save::prelude::Save;
 use vmux_cef::prelude::HostWindow;
-use vmux_contract::store::{PageRestore, WorkspaceRestoreValidator};
-pub use vmux_ecs::layout::{LayoutRestoreCommitted, LayoutRestoreRequest};
-use vmux_ecs::layout::{
+pub use vmux_contract::layout::{LayoutRestoreCommitted, LayoutRestoreRequest};
+use vmux_contract::layout::{
     SideSheetSectionsExpanded, SpaceId, SpaceProfile, SynchronizePanes, TabCustomName,
     TabDirDecided, WindowGeometry,
 };
-use vmux_ecs::workspace::{TabWorkspace, TabWorktree};
-use vmux_ecs::{CreatedAt, Order, PageMetadata, PageNavigation, PageOpenId, PageOpenTask};
+use vmux_contract::store::{PageRestore, WorkspaceRestoreValidator};
+use vmux_contract::workspace::{TabWorkspace, TabWorktree};
+use vmux_contract::{PageNavigation, PageOpenTask};
+use vmux_ecs::{CreatedAt, Order, PageMetadata, PageOpenId};
 use vmux_flex::prelude::*;
 use vmux_store::StoreValidatorPlugin;
 
 use crate::event::PANE_GAP_PX;
-use crate::pane::{LeafPane, PaneSize, PaneSplit};
+use crate::pane::{LeafPane, PaneSize, PaneSplit, PaneSplitNode};
 use crate::space::{Space, SpaceBundle};
 use crate::stack::Stack;
 use crate::tab::Tab;
@@ -169,7 +170,7 @@ impl PersistedLayout<'_, '_> {
     fn restore_splits_and_panes(&self, primary_window: Entity, commands: &mut Commands) {
         for (entity, split) in &self.splits {
             let flex_grow = self.pane_sizes.get(entity).map_or(1.0, |s| s.flex_grow);
-            let mut node = split.direction.split_node(flex_grow, PANE_GAP_PX);
+            let mut node = PaneSplitNode::from((split.direction, flex_grow, PANE_GAP_PX)).0;
             node.min_height = Val::Px(0.0);
             commands.entity(entity).insert((
                 HostWindow(primary_window),
@@ -239,7 +240,7 @@ impl PersistedStacks<'_, '_> {
                     bg_color: None,
                 });
             }
-            commands.entity(stack).insert(PageNavigation::new(id));
+            commands.entity(stack).insert(PageNavigation(id));
             commands.spawn((
                 PageOpenTask {
                     id,

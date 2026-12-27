@@ -4,7 +4,7 @@ use bevy_app::prelude::{App, Plugin};
 use bevy_ecs::prelude::*;
 use bevy_ecs::prelude::{Changed, Commands};
 use vmux_cef::prelude::Browsers;
-use vmux_ecs::event::{OutlineEvent, OutlineRow};
+use vmux_contract::event::{OutlineEvent, OutlineRow};
 
 use super::OutlineDirty;
 use crate::host::editor::FileView;
@@ -138,7 +138,7 @@ fn emit_markdown(
         let items = Vec::from(OutlineRows::from_markdown(
             &edit.core.buffer.rope.to_string(),
         ));
-        commands.trigger(vmux_ecs::FileUiStateWrite::from_event(
+        commands.trigger(vmux_contract::FileUiStateWrite::from_event(
             entity,
             &OutlineEvent { items },
         ));
@@ -153,7 +153,7 @@ fn clear_on_file_change(
 ) {
     for entity in &query {
         if browsers.can_emit_to(&entity) {
-            commands.trigger(vmux_ecs::FileUiStateWrite::from_event(
+            commands.trigger(vmux_contract::FileUiStateWrite::from_event(
                 entity,
                 &OutlineEvent { items: Vec::new() },
             ));
@@ -167,13 +167,13 @@ mod tests {
     use crate::edit::highlight_cache::HighlightCache;
     use vmux_api::UiState;
     use vmux_cef::prelude::Browsers;
-    use vmux_ecs::event::{FileDocumentKind, FileMetaEvent, FileUiState};
+    use vmux_contract::event::{FileDocumentKind, FileMetaEvent, FileUiState};
 
     #[derive(Resource, Default)]
     struct Published(FileUiState);
 
     impl Published {
-        fn capture(event: On<vmux_ecs::FileUiStateWrite>, mut state: ResMut<Self>) {
+        fn capture(event: On<vmux_contract::FileUiStateWrite>, mut state: ResMut<Self>) {
             let previous = std::mem::take(&mut state.0);
             state.0 = FileUiState::from_updates(Some(previous), vec![event.event().update.clone()]);
         }
@@ -236,7 +236,7 @@ mod tests {
                 .into_owned();
             self.app
                 .world_mut()
-                .trigger(vmux_ecs::FileUiStateWrite::from_event(
+                .trigger(vmux_contract::FileUiStateWrite::from_event(
                     self.page,
                     &FileMetaEvent {
                         revision,

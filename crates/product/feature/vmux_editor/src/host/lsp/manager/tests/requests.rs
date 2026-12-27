@@ -1,7 +1,7 @@
 use super::*;
+use vmux_contract::event::FileCodeActionPick;
 use vmux_ecs::OperationState;
 use vmux_ecs::UiEvent;
-use vmux_ecs::event::FileCodeActionPick;
 
 #[test]
 fn deferred_folds_refuse_edits_reopen_and_server_replacement_after_response_delivery() {

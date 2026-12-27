@@ -45,11 +45,11 @@ pub use vmux_contract::browser::{
     RetiredInfrastructureWebview, WebviewLoadCompleted,
 };
 #[cfg(feature = "host")]
+use vmux_contract::layout::LayoutContractPlugin;
+#[cfg(feature = "host")]
 use vmux_contract::layout::WindowDragRegionEvent;
 #[cfg(feature = "host")]
-use vmux_ecs::layout::LayoutContractPlugin;
-#[cfg(feature = "host")]
-pub use vmux_ecs::layout::surface::{Browser, Loading};
+pub use vmux_contract::layout::surface::{Browser, Loading};
 #[cfg(feature = "host")]
 use vmux_ecs::{PageMetadata, UiIpcEventPlugin, page::PageManifest};
 #[cfg(feature = "host")]

@@ -3,10 +3,10 @@ use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
 use bevy_input::keyboard::KeyCode;
 use bevy_window::Window;
+use vmux_contract::layout::stack::{CloseStackReason, CloseStackRequest, FocusedStack};
+use vmux_contract::layout::window::WindowHierarchy;
+use vmux_contract::workspace::ComputeFocusSet;
 use vmux_ecs::input::{NativeKeyCapture, NativeKeyInput};
-use vmux_ecs::layout::stack::{CloseStackRequest, FocusedStack};
-use vmux_ecs::layout::window::WindowHierarchy;
-use vmux_ecs::workspace::ComputeFocusSet;
 use vmux_ecs::{DomainSet, JobWake, PipelinePlugin, UiEvent};
 
 use super::inspector::{ProbeMatch, ProbePendingAt, ProbeSequence};
@@ -167,7 +167,10 @@ fn capture_native_keys(
             sequence.0.clear();
             *phase = ProbeMatch::Idle;
             pending_at.0 = None;
-            close_requests.write(CloseStackRequest::by_user(parent.parent()));
+            close_requests.write(CloseStackRequest {
+                stack: parent.parent(),
+                reason: CloseStackReason::ByUser,
+            });
             if let Some(wake) = wake.as_deref() {
                 wake.0.wake_by_ref();
             }

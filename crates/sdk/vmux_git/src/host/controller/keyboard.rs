@@ -2,8 +2,8 @@ use std::path::Path;
 
 use bevy_app::{App, Plugin};
 use bevy_ecs::prelude::*;
+use vmux_api::space::ProjectActivateRequest;
 use vmux_ecs::UiStateWrite;
-use vmux_ecs::event::space::ProjectActivateRequest;
 use vmux_ecs::{UiEvent, UiPlugin};
 
 use crate::event::{

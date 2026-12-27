@@ -5,9 +5,9 @@ use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
 use bevy_ecs::system::SystemParam;
 use vmux_contract::agent::{AgentContinuationRequest, AgentSessionRoot};
+use vmux_contract::layout::tab::Tab;
 use vmux_contract::session::event::ChatChoiceSelected;
 use vmux_contract::session::surface::{ChatSynced, PendingAgentChoice, SessionView};
-use vmux_ecs::layout::tab::Tab;
 use vmux_ecs::{
     DomainSet, JobWake, OperationBundle, OperationState, OperationTarget, PipelinePlugin,
 };

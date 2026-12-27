@@ -10,8 +10,8 @@ use vmux_api::annotation::{
     AnnotationAnchor, AnnotationDiffSide, AnnotationReconcileRequest, AnnotationStatus,
     AnnotationTrayToggleRequest,
 };
+use vmux_contract::browser::BrowserSnapshotResponse;
 use vmux_ecs::UiEvent;
-use vmux_ecs::browser::BrowserSnapshotResponse;
 
 use super::AnnotationSet;
 use super::store::{AnnotationRecord, AnnotationState, WallTimestamp};

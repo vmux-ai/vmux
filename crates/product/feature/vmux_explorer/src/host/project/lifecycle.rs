@@ -47,8 +47,8 @@ fn finish_archives(
     mut completed: PopulatedMessageReader<WriteCompleted>,
     pending: Query<&PendingArchive>,
     mut states: Query<(Entity, &vmux_ecs::PageMetadata, &mut ProjectPageCatalog)>,
-    hierarchy: vmux_ecs::layout::space::SpaceHierarchy,
-    collection_views: Query<&vmux_ecs::CollectionView, With<vmux_ecs::layout::space::Space>>,
+    hierarchy: vmux_contract::layout::space::SpaceHierarchy,
+    collection_views: Query<&vmux_ecs::CollectionView, With<vmux_contract::layout::space::Space>>,
     mut commands: Commands,
 ) {
     for completed in completed.read() {

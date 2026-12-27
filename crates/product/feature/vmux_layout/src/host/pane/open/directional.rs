@@ -6,11 +6,11 @@ use vmux_ecs::{ActivateRequest, LastActivatedAt, PageOpenRequest, PageOpenTarget
 
 use crate::host::command::LayoutRequestSet;
 use crate::space::FocusedSpace;
-use crate::stack::{ActiveTabParam, LayoutFocus, Stack};
+use crate::stack::{ActiveTabParam, LayoutFocus, Stack, StackBundle};
 
 use super::super::{
-    OpenRequest, Pane, PaneBundle, PaneHierarchy, PaneSplit, PaneSplitDirection, PendingCursorWarp,
-    SplitEntrance,
+    OpenRequest, Pane, PaneBundle, PaneHierarchy, PaneSplitBundle, PaneSplitDirection,
+    PendingCursorWarp, SplitEntrance,
 };
 
 pub(in crate::host::pane) struct DirectionalOpenPlugin;
@@ -97,7 +97,7 @@ impl DirectionalSplit<'_, '_> {
         }
         self.commands
             .entity(active)
-            .insert(PaneSplit::bundle(split_dir));
+            .insert(PaneSplitBundle::from(split_dir));
         (pane, true)
     }
 }
@@ -141,7 +141,11 @@ fn launch_stack(
     for open in reader.read() {
         let target_stack = if open.was_split {
             commands
-                .spawn((Stack::bundle(), LastActivatedAt::now(), ChildOf(open.pane)))
+                .spawn((
+                    StackBundle::default(),
+                    LastActivatedAt::now(),
+                    ChildOf(open.pane),
+                ))
                 .id()
         } else {
             let stack = match open.mode {
@@ -155,7 +159,11 @@ fn launch_stack(
             };
             let target = stack.unwrap_or_else(|| {
                 commands
-                    .spawn((Stack::bundle(), LastActivatedAt::now(), ChildOf(open.pane)))
+                    .spawn((
+                        StackBundle::default(),
+                        LastActivatedAt::now(),
+                        ChildOf(open.pane),
+                    ))
                     .id()
             });
             commands.trigger(ActivateRequest { entity: target });

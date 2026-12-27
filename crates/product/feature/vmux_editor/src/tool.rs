@@ -9,7 +9,8 @@ use std::time::Duration;
 use url::Url;
 use vmux_api::protocol::{AgentPayload, AgentRequest, ProcessId};
 use vmux_api::target::TargetSpec;
-use vmux_ecs::{AgentOpenBeside, AgentPaneDirection, ProcessAnchor, ToolCallSet};
+use vmux_contract::{AgentOpenBeside, AgentPaneDirection};
+use vmux_ecs::{ProcessAnchor, ToolCallSet};
 use vmux_feature::manifest::FeaturePlugin;
 use vmux_tool::{
     AgentWorkingDirectory, ToolCommand, ToolCommandOutput, ToolExecutionContext, ToolExecutor,

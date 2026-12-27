@@ -39,7 +39,7 @@ pub use automation::{
 #[cfg(native_webview)]
 pub use builder::WryWebViewBuilder;
 #[cfg(feature = "webview")]
-pub use cookie_consent::{AUTO_REJECT_COOKIE_BANNERS_JS, CookieConsentUrl};
+pub use cookie_consent::{AUTO_REJECT_COOKIE_BANNERS_JS, CookieConsentUrl, SensitiveUrl};
 #[cfg(feature = "webview")]
 pub use dom_snapshot::{
     Digest, Heading, NATIVE_DOM_SNAPSHOT_JS, PageDigest, PageHeading, PageReference, RawDomNode,

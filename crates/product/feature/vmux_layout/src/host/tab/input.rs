@@ -51,7 +51,7 @@ fn create_from_page(
     spaces: Query<
         (
             &crate::space::EffectiveStartupDir,
-            &vmux_ecs::EffectiveStartupUrl,
+            &vmux_contract::EffectiveStartupUrl,
         ),
         With<crate::space::Space>,
     >,
@@ -69,9 +69,9 @@ fn create_from_page(
             continue;
         };
         let content = if startup_url.0.is_empty() {
-            TabLayoutSpawnContent::startup_url_or_prompt()
+            TabLayoutSpawnContent::default()
         } else {
-            TabLayoutSpawnContent::url(startup_url.0.clone(), None)
+            TabLayoutSpawnContent::from((startup_url.0.clone(), None))
         };
         layout_requests.write(TabLayoutSpawnRequest {
             space,

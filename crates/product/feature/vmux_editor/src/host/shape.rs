@@ -4,7 +4,7 @@ use bevy_app::prelude::{App, Plugin};
 use bevy_ecs::prelude::Commands;
 use bevy_ecs::prelude::*;
 use vmux_cef::prelude::Browsers;
-use vmux_ecs::event::{FileIndent, FileLineEnding, FileShapeEvent, FileShapeSet};
+use vmux_contract::event::{FileIndent, FileLineEnding, FileShapeEvent, FileShapeSet};
 use vmux_ecs::{UiEvent, UiIpcEventPlugin};
 
 pub(super) struct ShapePlugin;
@@ -156,7 +156,7 @@ fn file_set(
     {
         return;
     }
-    commands.trigger(vmux_ecs::FileUiStateWrite::from_event(
+    commands.trigger(vmux_contract::FileUiStateWrite::from_event(
         entity,
         &FileShapeEvent {
             indent: shape.indent,

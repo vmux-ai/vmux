@@ -371,7 +371,7 @@ fn close_requiring_confirmation_starts_dialog_in_same_frame() {
         .id();
     let stack = app
         .world_mut()
-        .spawn((Stack::bundle(), LastActivatedAt(10), ChildOf(pane)))
+        .spawn((StackBundle::default(), LastActivatedAt(10), ChildOf(pane)))
         .id();
     app.world_mut()
         .spawn((CloseRequiresConfirmation, ChildOf(stack)));

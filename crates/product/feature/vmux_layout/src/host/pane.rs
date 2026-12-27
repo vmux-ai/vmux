@@ -39,7 +39,10 @@ use sync::SynchronizePanesPlugin;
 pub use sync::{SynchronizePanes, ToggleSynchronizePanesRequest};
 pub(crate) use tree::PaneHierarchy;
 use tree::TreePlugin;
-pub use tree::{Pane, PaneBundle, PaneSplit, PaneSplitDirection, SplitEntrance};
+pub use tree::{
+    Pane, PaneBundle, PaneSplit, PaneSplitApplied, PaneSplitBundle, PaneSplitDirection,
+    PaneSplitGapsApplied, PaneSplitNode, SplitEntrance,
+};
 
 mod arrangement;
 mod break_pane;

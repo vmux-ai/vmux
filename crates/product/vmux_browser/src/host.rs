@@ -8,11 +8,11 @@ use bevy_math::prelude::*;
 use bevy_window::prelude::*;
 use vmux_contract::bookmark::BookmarkContextMenuActive;
 use vmux_contract::command_bar::CommandBarPanelActive;
+use vmux_contract::layout::window::WindowHierarchy;
 use vmux_contract::layout::{
     ClampedSideSheetWidth, HEADER_HEIGHT_PX, Header, LayoutHidden, LayoutOverlayActive,
     LayoutSettings, Open, SIDE_SHEET_WIDTH_PX, SideSheet, ZenPeek,
 };
-use vmux_ecs::layout::window::WindowHierarchy;
 use vmux_flex::prelude::*;
 
 use vmux_api::protocol::{AgentCommandResult, AgentRequestId, ClientMessage};

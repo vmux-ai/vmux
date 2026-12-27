@@ -5,9 +5,9 @@ use bevy_ecs::prelude::*;
 use bevy_ecs::system::Commands;
 use bevy_log::prelude::*;
 use moonshine_save::prelude::*;
+pub use vmux_contract::layout::pane::SpawnCounter;
 use vmux_contract::store::WorkspaceStoredPlugin;
 use vmux_ecs::LastActivatedAt;
-pub use vmux_ecs::layout::pane::SpawnCounter;
 
 use super::{Pane, PaneBundle, PaneSplit};
 use crate::stack::Stack;

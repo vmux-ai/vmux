@@ -47,7 +47,7 @@ impl Plugin for McpConnectionPlugin {
                 UiStatePlugin::<McpServersUiState>::default(),
             ))
             .add_message::<PageOpenRequest>()
-            .add_message::<vmux_ecs::browser::BrowserOpenRequest>()
+            .add_message::<vmux_feature::BrowserOpenRequest>()
             .add_observer(request_connections)
             .add_observer(begin_snapshot)
             .add_observer(request_server)

@@ -1,3 +1,5 @@
+use std::path::Path;
+
 use bevy_ecs::prelude::MessageWriter;
 use vmux_api::space::{
     SpaceAttachRequest, SpaceCreateRequest, SpaceDeleteRequest, SpaceRenameRequest,
@@ -26,19 +28,13 @@ impl TuiModals<'_, '_> {
             TuiPromptCommand::NewSpace { name, dir } => {
                 if let Some(raw_dir) = dir {
                     let active_dir = projection.active_project_dir(&boot.cwd);
-                    let resolved = PromptPathResolver(&active_dir).expand(&raw_dir);
-                    if !resolved.is_dir() {
-                        return Err(format!("Directory not found: {}", resolved.display()));
-                    }
-                    let id = SpaceId::normalized(&name).0;
-                    if !id.is_empty() {
-                        SpaceProjectRecord {
-                            space_id: id,
-                            project: SpaceProject::at(resolved.to_string_lossy().into_owned()),
-                        }
-                        .remember_into(space_config);
-                        settings_saves.write(SettingsSaveRequest);
-                    }
+                    remember_space_project(
+                        &active_dir,
+                        &raw_dir,
+                        &name,
+                        space_config,
+                        settings_saves,
+                    )?;
                 }
                 if let Some(webview) = webview {
                     self.commands.trigger(vmux_ecs::UiEvent {
@@ -74,11 +70,12 @@ impl TuiModals<'_, '_> {
                 if ui.spaces.spaces.len() <= 1 {
                     return Err("Cannot delete the last space".into());
                 }
-                let space_id = space.id.clone();
                 if let Some(webview) = webview {
                     self.commands.trigger(vmux_ecs::UiEvent {
                         page: webview,
-                        payload: SpaceDeleteRequest { space_id },
+                        payload: SpaceDeleteRequest {
+                            space_id: space.id.clone(),
+                        },
                     });
                 }
             }
@@ -103,4 +100,27 @@ impl TuiModals<'_, '_> {
         }
         Ok(())
     }
+}
+
+fn remember_space_project(
+    active_dir: &Path,
+    raw_dir: &str,
+    name: &str,
+    space_config: &mut SpaceConfig,
+    settings_saves: &mut MessageWriter<SettingsSaveRequest>,
+) -> Result<(), String> {
+    let resolved = PromptPathResolver(active_dir).expand(raw_dir);
+    if !resolved.is_dir() {
+        return Err(format!("Directory not found: {}", resolved.display()));
+    }
+    let id = SpaceId::from(name).0;
+    if !id.is_empty() {
+        SpaceProjectRecord {
+            space_id: id,
+            project: SpaceProject::at(resolved.to_string_lossy().into_owned()),
+        }
+        .remember_into(space_config);
+        settings_saves.write(SettingsSaveRequest);
+    }
+    Ok(())
 }

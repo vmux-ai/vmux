@@ -7,7 +7,7 @@ use crate::event::{
 };
 use dioxus::prelude::*;
 use vmux_api::input::KeyContextRequest;
-use vmux_ecs::event::team::TeamProfileSwitchRequest;
+use vmux_contract::event::team::TeamProfileSwitchRequest;
 use vmux_ui::components::avatar::IdentityOrb;
 use vmux_ui::components::dropdown::{ActionMenu, DropdownAlign, MenuItem};
 use vmux_ui::components::input::ActionInput;

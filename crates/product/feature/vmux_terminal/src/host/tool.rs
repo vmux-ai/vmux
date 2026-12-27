@@ -14,7 +14,7 @@ use super::blocking_run::BlockingRun;
 use super::cli::TerminalCliPlugin;
 use super::host_quote::HostQuote;
 use super::{AgentRun, AgentRunWithPlacementOverride, AgentTerminalSend, PlacementMode};
-use vmux_ecs::AgentPaneDirection;
+use vmux_contract::AgentPaneDirection;
 
 pub struct TerminalToolPlugin;
 

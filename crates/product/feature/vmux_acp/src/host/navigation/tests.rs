@@ -105,7 +105,7 @@ fn agent_swap_retains_the_previous_surface_until_attachment_handoff() {
         .id();
     let previous = app
         .world_mut()
-        .spawn((vmux_ecs::layout::surface::Browser, ChildOf(stack)))
+        .spawn((vmux_contract::layout::surface::Browser, ChildOf(stack)))
         .id();
     app.world_mut().write_message(SwapStackSession {
         stack,
@@ -117,7 +117,11 @@ fn agent_swap_retains_the_previous_surface_until_attachment_handoff() {
     app.update();
 
     assert!(app.world().get_entity(previous).is_ok());
-    assert!(app.world().get::<vmux_ecs::PageNavigation>(stack).is_some());
+    assert!(
+        app.world()
+            .get::<vmux_contract::PageNavigation>(stack)
+            .is_some()
+    );
     assert_eq!(
         app.world_mut()
             .query_filtered::<(), With<super::super::attachment::PendingAcpAgentAttachment>>()
@@ -179,7 +183,7 @@ fn stale_inline_transition_restores_the_previous_view() {
     let stack = app
         .world_mut()
         .spawn((
-            vmux_ecs::PageNavigation::new(current),
+            vmux_contract::PageNavigation(current),
             StartInlineTransition {
                 webview: view,
                 navigation: Some(stale),
@@ -543,12 +547,12 @@ impl SetupRouting {
         let shell = app
             .world_mut()
             .spawn((
-                vmux_ecs::layout::window::VmuxWindow,
-                vmux_ecs::layout::window::WindowHost(host),
+                vmux_contract::layout::window::VmuxWindow,
+                vmux_contract::layout::window::WindowHost(host),
             ))
             .id();
         app.world_mut().spawn((
-            vmux_ecs::layout::surface::LayoutCef,
+            vmux_contract::layout::surface::LayoutCef,
             vmux_ecs::page::PageReady {},
             ChildOf(shell),
         ));
@@ -556,8 +560,8 @@ impl SetupRouting {
         let spare = app
             .world_mut()
             .spawn((
-                vmux_ecs::layout::surface::HostedPageBundle::new(setup_url, "Sessions"),
-                vmux_ecs::layout::surface::WarmPageSpare { url: setup_url },
+                vmux_contract::layout::surface::HostedPageBundle::from((setup_url, "Sessions")),
+                vmux_contract::layout::surface::WarmPageSpare { url: setup_url },
                 ChildOf(shell),
             ))
             .id();
@@ -574,7 +578,7 @@ impl SetupRouting {
         self.app
             .world_mut()
             .entity_mut(self.stack)
-            .insert(vmux_ecs::PageNavigation::new(id));
+            .insert(vmux_contract::PageNavigation(id));
         let task = self
             .app
             .world_mut()

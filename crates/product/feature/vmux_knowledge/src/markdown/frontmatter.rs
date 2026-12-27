@@ -11,7 +11,7 @@ impl<'a> From<&'a str> for Frontmatter<'a> {
 }
 
 impl Frontmatter<'_> {
-    pub fn apply(&self, edit: &vmux_ecs::event::FilePropertyEdit) -> Result<String, String> {
+    pub fn apply(&self, edit: &vmux_contract::event::FilePropertyEdit) -> Result<String, String> {
         let kind = match edit.kind {
             KnowledgePropertyKind::Text => PropertyKind::Text,
             KnowledgePropertyKind::Number => PropertyKind::Number,
@@ -42,7 +42,7 @@ mod tests {
     fn edits_frontmatter_properties_without_touching_body() {
         let text = "---\ntitle: Old\ntags:\n  - alpha\nstatus: draft\n---\n\nBody\n";
         let edited = Frontmatter::from(text)
-            .apply(&vmux_ecs::event::FilePropertyEdit {
+            .apply(&vmux_contract::event::FilePropertyEdit {
                 original_key: "tags".into(),
                 key: "tags".into(),
                 kind: KnowledgePropertyKind::Tags,
@@ -51,7 +51,7 @@ mod tests {
             })
             .unwrap();
         let renamed = Frontmatter::from(edited.as_str())
-            .apply(&vmux_ecs::event::FilePropertyEdit {
+            .apply(&vmux_contract::event::FilePropertyEdit {
                 original_key: "status".into(),
                 key: "stage".into(),
                 kind: KnowledgePropertyKind::Text,
@@ -65,7 +65,7 @@ mod tests {
         assert!(renamed.ends_with("\nBody\n"));
         assert!(
             Frontmatter::from(renamed.as_str())
-                .apply(&vmux_ecs::event::FilePropertyEdit {
+                .apply(&vmux_contract::event::FilePropertyEdit {
                     original_key: "stage".into(),
                     key: "title".into(),
                     kind: KnowledgePropertyKind::Text,
@@ -76,7 +76,7 @@ mod tests {
         );
 
         let with_link = Frontmatter::from(renamed.as_str())
-            .apply(&vmux_ecs::event::FilePropertyEdit {
+            .apply(&vmux_contract::event::FilePropertyEdit {
                 original_key: String::new(),
                 key: "related".into(),
                 kind: KnowledgePropertyKind::Link,
@@ -85,7 +85,7 @@ mod tests {
             })
             .unwrap();
         let with_date = Frontmatter::from(with_link.as_str())
-            .apply(&vmux_ecs::event::FilePropertyEdit {
+            .apply(&vmux_contract::event::FilePropertyEdit {
                 original_key: String::new(),
                 key: "due".into(),
                 kind: KnowledgePropertyKind::Date,

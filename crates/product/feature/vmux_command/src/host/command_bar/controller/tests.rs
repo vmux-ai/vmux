@@ -12,8 +12,8 @@ use bevy_ecs::system::RunSystemOnce;
 use vmux_api::command_bar::{CommandBarOpenEvent, CommandBarUiState, CommandBarUiStatePatch};
 use vmux_api::open_target::OpenTarget;
 use vmux_cef::prelude::BinIpcEventRawChannel;
+use vmux_contract::launcher::HostsLauncher;
 use vmux_contract::overlay::OverlayState;
-use vmux_ecs::launcher::HostsLauncher;
 use vmux_ecs::page::HostsPage;
 use vmux_ecs::{PageMetadata, UiStateWrite};
 use vmux_ui::i18n::Locale;
@@ -947,11 +947,11 @@ fn command_bar_open_runs_after_tab_commands() {
     let graph = update.graph();
     let tab_command_set = graph
         .system_sets
-        .get_key(vmux_ecs::workspace::StackCommandSet.intern())
+        .get_key(vmux_contract::workspace::StackCommandSet.intern())
         .unwrap();
     let read_command_systems = graph.systems_in_set(ReadCommandRequests.intern()).unwrap();
     let tab_command_systems = graph
-        .systems_in_set(vmux_ecs::workspace::StackCommandSet.intern())
+        .systems_in_set(vmux_contract::workspace::StackCommandSet.intern())
         .unwrap();
     let command_bar_open_system = read_command_systems
         .iter()

@@ -5,8 +5,8 @@ use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
 use vmux_api::protocol::AgentCommandResult;
 use vmux_contract::agent::AgentRequestGate;
+use vmux_contract::layout::space::FocusedSpace;
 use vmux_contract::session::surface::USER_CHOICE_REQUESTED;
-use vmux_ecs::layout::space::FocusedSpace;
 use vmux_git::worktree::CheckoutInfo;
 use vmux_git::worktree::WorktreeName;
 
@@ -238,7 +238,7 @@ fn create(
     actors: Actors,
     workspace: AgentWorkspaceState,
     active: FocusedSpace,
-    hierarchy: vmux_ecs::layout::space::SpaceHierarchy,
+    hierarchy: vmux_contract::layout::space::SpaceHierarchy,
     settings: SpaceConfigRead,
     mut commands: Commands,
 ) {

@@ -1,7 +1,7 @@
 use bevy_window::Window;
 use vmux_cef::prelude::Browsers;
-use vmux_ecs::layout::TabLayoutSpawnRequest;
-use vmux_ecs::layout::space::CurrentSpace;
+use vmux_contract::layout::TabLayoutSpawnRequest;
+use vmux_contract::layout::space::CurrentSpace;
 use vmux_feature::settings::SettingsSaveRequest;
 use vmux_git::worktree;
 use vmux_profile::{ActiveProfile, Profile as EcsProfile, ProfileDirectories, ProfilePaths};

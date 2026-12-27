@@ -3,10 +3,10 @@ use bevy_ecs::prelude::{Commands, Entity, IntoScheduleConfigs, Query, With};
 use bevy_ecs::schedule::Schedules;
 use vmux_cef::core::prelude::{BinIpcEpoch, BinIpcNavigationRevision};
 use vmux_contract::layout::LayoutSettings;
-use vmux_ecs::layout::surface::{
+use vmux_contract::layout::surface::{
     SurfaceInteractionRestore, SurfacePresentationReady, SurfaceTransitionReady,
 };
-use vmux_ecs::layout::tab::Layer as PresentationLayer;
+use vmux_contract::layout::tab::Layer as PresentationLayer;
 use vmux_page::{PagePlacement, SiblingOrder};
 
 use super::MacosBrowserPlugin;

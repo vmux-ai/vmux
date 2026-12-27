@@ -5,7 +5,7 @@ use vmux_ecs::LastActivatedAt;
 use vmux_ecs::{Active, PageOpenRequest, PageOpenTarget};
 use vmux_feature::command::CommandInvocation;
 
-use crate::active_pane::{ActiveStack, FocusedStack, ProfileId};
+use crate::active_pane::{ActiveStack, FocusedStack, LocalActiveStackBundle, ProfileId};
 use crate::host::target::SiblingDirection;
 use crate::pane::{Pane, PaneBundle, PaneSplit};
 use crate::presentation::Retiring;
@@ -13,7 +13,8 @@ use crate::tab::{CloseTabRequest, Tab};
 
 use super::super::focus::FocusPlugin;
 use super::super::{
-    ActiveTabParam, ComputeFocusSet, LayoutFocus, OpenCommandRequest, Stack, StackPlugin,
+    ActiveTabParam, ComputeFocusSet, LayoutFocus, OpenCommandRequest, Stack, StackBundle,
+    StackPlugin,
 };
 use super::{focused, test_settings};
 
@@ -81,7 +82,7 @@ impl StackNavigationFixture {
         self.app
             .world_mut()
             .spawn((
-                Stack::bundle(),
+                StackBundle::default(),
                 LastActivatedAt(activated_at),
                 ChildOf(pane),
             ))
@@ -273,7 +274,8 @@ fn focused_stack_not_rewritten_when_focus_is_stable() {
     ))
     .init_resource::<ChangeLog>()
     .add_systems(Update, probe.after(ComputeFocusSet));
-    app.world_mut().spawn(ActiveStack::default().local_bundle());
+    app.world_mut()
+        .spawn(LocalActiveStackBundle::from(ActiveStack::default()));
 
     let tab = app
         .world_mut()

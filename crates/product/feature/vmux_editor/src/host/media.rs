@@ -9,7 +9,7 @@ use vmux_api::media::MediaKind;
 use vmux_cef::prelude::{
     Browsers, MediaAllowlistPermissions, attach_media_overlay, set_media_overlay,
 };
-use vmux_ecs::event::{
+use vmux_contract::event::{
     FileMediaEvent, FileOpenExternalRequest, FilePreviewItem, FilePreviewRequest, FilePreviewState,
     FileThumbnail, FileVideoRect, PreviewKind,
 };
@@ -133,7 +133,7 @@ fn send_initial(
         if !browsers.can_emit_to(&entity) {
             continue;
         }
-        commands.trigger(vmux_ecs::FileUiStateWrite::from_event(
+        commands.trigger(vmux_contract::FileUiStateWrite::from_event(
             entity,
             &FileMediaEvent {
                 kind: media.kind,
@@ -409,7 +409,7 @@ fn project_preview(
             .collect(),
     };
     commands.entity(entity).insert(projection);
-    commands.trigger(vmux_ecs::FileUiStateWrite::from_event(entity, &state));
+    commands.trigger(vmux_contract::FileUiStateWrite::from_event(entity, &state));
 }
 
 fn file_open_external(

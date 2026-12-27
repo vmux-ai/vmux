@@ -1,7 +1,7 @@
 use serde_json::{Value, json};
 use std::fs::OpenOptions;
 use std::io::{self, BufReader, Write};
-use vmux_ecs::event::DiagSeverity;
+use vmux_contract::event::DiagSeverity;
 use vmux_lsp::framing::LspFrame;
 
 struct MockLsp {

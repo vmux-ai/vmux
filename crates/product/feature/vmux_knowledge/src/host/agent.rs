@@ -362,8 +362,8 @@ fn write(
     mut requests: PopulatedMessageReader<AgentRequestMessage<AgentWriteKnowledge>>,
     agents: Query<(&ProcessId, &ChildOf)>,
     child_of: Query<&ChildOf>,
-    active_pane: vmux_ecs::layout::stack::FocusedStack,
-    mut open: MessageWriter<vmux_ecs::layout::pane::OpenBesideRequest>,
+    active_pane: vmux_contract::layout::stack::FocusedStack,
+    mut open: MessageWriter<vmux_contract::layout::pane::OpenBesideRequest>,
 ) -> Vec<AgentCommandResponse> {
     let mut responses = Vec::new();
     for request in requests.read() {
@@ -381,7 +381,7 @@ fn write(
                 &command.content,
             ) {
                 Ok(path) => {
-                    open.write(vmux_ecs::layout::pane::OpenBesideRequest {
+                    open.write(vmux_contract::layout::pane::OpenBesideRequest {
                         pane,
                         direction: None,
                         url: vmux_path::FileUrl::from_path(&path, None, None, None),
@@ -402,8 +402,8 @@ fn patch(
     mut requests: PopulatedMessageReader<AgentRequestMessage<AgentPatchKnowledge>>,
     agents: Query<(&ProcessId, &ChildOf)>,
     child_of: Query<&ChildOf>,
-    active_pane: vmux_ecs::layout::stack::FocusedStack,
-    mut open: MessageWriter<vmux_ecs::layout::pane::OpenBesideRequest>,
+    active_pane: vmux_contract::layout::stack::FocusedStack,
+    mut open: MessageWriter<vmux_contract::layout::pane::OpenBesideRequest>,
 ) -> Vec<AgentCommandResponse> {
     let mut responses = Vec::new();
     for request in requests.read() {
@@ -425,7 +425,7 @@ fn patch(
         ) {
             Ok(path) => {
                 if let Some(pane) = target_pane {
-                    open.write(vmux_ecs::layout::pane::OpenBesideRequest {
+                    open.write(vmux_contract::layout::pane::OpenBesideRequest {
                         pane,
                         direction: None,
                         url: vmux_path::FileUrl::from_path(&path, None, None, None),
@@ -472,7 +472,7 @@ mod tests {
             KnowledgeGraphPlugin,
             KnowledgeAgentPlugin,
         ))
-        .add_message::<vmux_ecs::layout::pane::OpenBesideRequest>();
+        .add_message::<vmux_contract::layout::pane::OpenBesideRequest>();
         let owner = app
             .world_mut()
             .spawn((KnowledgeIndex::default(), LiveKnowledge))

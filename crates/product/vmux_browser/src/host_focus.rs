@@ -4,13 +4,13 @@ use bevy_ecs::relationship::Relationship;
 use bevy_ecs::system::Commands;
 use bevy_window::prelude::*;
 use vmux_cef::prelude::{Browsers, HostWindow, WebviewWindowed, windowed_has_native_focus};
+use vmux_contract::layout::stack::FocusedStack;
+use vmux_contract::layout::surface::{SurfaceBlocked, SurfaceHandoff};
+use vmux_contract::layout::window::FocusedWindow;
 use vmux_contract::layout::{Header, SideSheet};
 use vmux_contract::overlay::{OverlayShownInline, OverlayState, WindowOverlay};
 use vmux_contract::terminal::Terminal;
 use vmux_ecs::input::KeyboardContext;
-use vmux_ecs::layout::stack::FocusedStack;
-use vmux_ecs::layout::surface::{SurfaceBlocked, SurfaceHandoff};
-use vmux_ecs::layout::window::FocusedWindow;
 use vmux_ecs::{IngressSet, KeyboardOwner, PipelinePlugin};
 
 use crate::Browser;

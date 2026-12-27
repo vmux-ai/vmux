@@ -8,8 +8,9 @@ use vmux_api::protocol::{
     AgentResolveTarget, ClientMessage, ResolvedTarget, layout,
 };
 use vmux_api::target::TargetSpec;
+use vmux_contract::{AgentOpenBeside, AgentPaneDirection};
 use vmux_ecs::cli::{CliInvocation, CliToolSet};
-use vmux_ecs::{AgentOpenBeside, AgentPaneDirection, ProcessAnchor, ToolCallSet, ToolQuerySet};
+use vmux_ecs::{ProcessAnchor, ToolCallSet, ToolQuerySet};
 use vmux_feature::manifest::FeaturePlugin;
 use vmux_tool::{
     AddedTool, CliResponder, ToolCommand, ToolCommandFallback, ToolInputPlugin, ToolQuery,

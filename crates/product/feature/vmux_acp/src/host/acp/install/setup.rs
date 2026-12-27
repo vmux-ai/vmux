@@ -37,7 +37,7 @@ struct OfflineBlocked;
 
 #[derive(SystemParam)]
 struct LaunchEligibility<'w, 's> {
-    focused: vmux_ecs::layout::stack::FocusedStack<'w, 's>,
+    focused: vmux_contract::layout::stack::FocusedStack<'w, 's>,
     targets: Query<'w, 's, &'static EntityTarget<Session>>,
     queues: vmux_contract::session::QueuedPrompts<'w, 's>,
 }

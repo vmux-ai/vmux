@@ -1,7 +1,7 @@
 use std::path::Path;
 
 use base64::Engine;
-use vmux_ecs::event::PreviewKind;
+use vmux_contract::event::PreviewKind;
 
 use crate::host::highlight::{HighlightedFile, LoadError};
 use crate::platform::{BoundedRegularFile, FileMetadata, NativeVideoSupport};

@@ -16,8 +16,8 @@ fn prewarm(mut commands: Commands) {
 }
 
 fn seed_renderer(
-    added: On<Add<vmux_ecs::layout::surface::WarmPageSpare>>,
-    pages: Query<&PageMetadata, Without<vmux_ecs::WorkspaceKind>>,
+    added: On<Add<vmux_contract::layout::surface::WarmPageSpare>>,
+    pages: Query<&PageMetadata, Without<vmux_contract::WorkspaceKind>>,
     mut commands: Commands,
 ) {
     if pages
@@ -25,8 +25,8 @@ fn seed_renderer(
         .is_ok_and(|page| page.url == "file://")
     {
         commands.entity(added.entity).insert((
-            vmux_ecs::WorkspaceKind::Editor,
-            vmux_ecs::FileUiStateUpdates::default(),
+            vmux_contract::WorkspaceKind::Editor,
+            vmux_contract::FileUiStateUpdates::default(),
         ));
     }
 }

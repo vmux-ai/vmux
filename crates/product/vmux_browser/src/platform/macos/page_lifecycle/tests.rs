@@ -9,11 +9,11 @@ use bevy_math::prelude::Vec2;
 use vmux_cef::core::prelude::{BinIpcEpoch, BinIpcNavigationRevision};
 use vmux_cef::prelude::HostWindow;
 use vmux_channel::ChannelSender;
-use vmux_ecs::input::{NativeWheelInput, WheelPhase};
-use vmux_ecs::layout::surface::{
+use vmux_contract::layout::surface::{
     Browser, Current, Loading, SurfaceHandoff, SurfaceHandoffFailed, SurfacePaintReady,
 };
-use vmux_ecs::layout::window::WindowHost;
+use vmux_contract::layout::window::WindowHost;
+use vmux_ecs::input::{NativeWheelInput, WheelPhase};
 use vmux_page::LifecycleUpdate;
 use vmux_page::webview::mailbox::{
     DrainedLifecycle, PageLifecycleEnvelope, PageLifecycleReceiver, PageMetadataReceiver,
@@ -36,9 +36,9 @@ fn a_handoff_waits_for_the_frame_from_its_new_navigation() {
     let navigation = vmux_ecs::PageOpenId::new();
     let stack = app
         .world_mut()
-        .spawn(vmux_ecs::PageNavigation::new(navigation))
+        .spawn(vmux_contract::PageNavigation(navigation))
         .id();
-    let mut handoff = SurfaceHandoff::new(Vec::new(), navigation, 1, std::time::Duration::ZERO);
+    let mut handoff = SurfaceHandoff::from((Vec::new(), navigation, 1, std::time::Duration::ZERO));
     handoff.navigation_started = true;
     let page = app
         .world_mut()
@@ -358,12 +358,12 @@ fn exhausted_frame_recovery_fails_the_surface_handoff() {
             BinIpcEpoch(1),
             BinIpcNavigationRevision(1),
             crate::HostedPageLifecycle::default(),
-            SurfaceHandoff::new(
+            SurfaceHandoff::from((
                 Vec::new(),
                 vmux_ecs::PageOpenId::default(),
                 0,
                 std::time::Duration::ZERO,
-            ),
+            )),
         ))
         .id();
     let _ = lifecycle.send(PageLifecycleEnvelope {
@@ -694,10 +694,10 @@ impl HistoryLifecycleFixture {
                 crate::HostedPageLifecycle::default(),
             ))
             .id();
-        app.world_mut().entity_mut(stack).insert(Current::new(
-            Some(surface),
-            vmux_ecs::PageMetadata::default(),
-        ));
+        app.world_mut().entity_mut(stack).insert(Current {
+            surface: Some(surface),
+            metadata: vmux_ecs::PageMetadata::default(),
+        });
         app.update();
         Self {
             app,

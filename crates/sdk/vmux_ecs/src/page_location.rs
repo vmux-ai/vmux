@@ -115,7 +115,7 @@ mod tests {
             "git://repository"
         );
         #[cfg(all(host, feature = "headless-host"))]
-        assert!(app.world().get::<crate::PageNavigation>(first).is_none());
+        assert!(app.world().get::<crate::PageTransition>(first).is_none());
     }
 
     #[test]

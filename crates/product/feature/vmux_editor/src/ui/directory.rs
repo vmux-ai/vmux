@@ -1,5 +1,5 @@
 use dioxus::prelude::*;
-use vmux_ecs::event::{FilePreviewItem, PreviewKind};
+use vmux_contract::event::{FilePreviewItem, PreviewKind};
 use vmux_ui::format::ByteSizeFormat;
 use vmux_ui::i18n::translate;
 

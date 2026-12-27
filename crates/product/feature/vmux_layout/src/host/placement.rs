@@ -2,7 +2,7 @@ use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
 use bevy_ecs::system::Commands;
 use vmux_api::open_target::PaneDirection;
-pub use vmux_ecs::layout::pane::{
+pub use vmux_contract::layout::pane::{
     PlaceStackRequest, PlacementAdmissionSet, PlacementCommitSet, PlacementStarting, StackPlaced,
 };
 use vmux_ecs::{EntityTarget, OperationBundle, OperationRetained, OperationState, Order};

@@ -17,11 +17,13 @@ use vmux_session::{RunState, Stage, StageDefinition, StageId};
 #[cfg(test)]
 use vmux_api::ProcessId;
 #[cfg(test)]
+use vmux_contract::PendingPrompt;
+#[cfg(test)]
 use vmux_contract::agent::{AgentContinuationRequest, AgentSessionRoot};
 #[cfg(test)]
-use vmux_ecs::launcher::HostsLauncher;
+use vmux_contract::launcher::HostsLauncher;
 #[cfg(test)]
-use vmux_ecs::{PageMetadata, PageOpenRequest, PageOpenTarget, PendingPrompt};
+use vmux_ecs::{PageMetadata, PageOpenRequest, PageOpenTarget};
 #[cfg(test)]
 use vmux_feature::command::CommandBarWorkspaceSnapshot;
 #[cfg(test)]
@@ -73,7 +75,7 @@ impl Plugin for ChatHostPlugin {
         .add_systems(Update, report_tab_identity)
         .add_systems(
             PostUpdate,
-            project_active_task.in_set(vmux_ecs::address::AddressProjectionSet),
+            project_active_task.in_set(vmux_contract::address::AddressProjectionSet),
         );
     }
 }

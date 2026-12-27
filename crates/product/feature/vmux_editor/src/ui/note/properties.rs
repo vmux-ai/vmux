@@ -1,6 +1,6 @@
 use dioxus::prelude::*;
 use vmux_api::knowledge::{KnowledgeProperty, KnowledgePropertyKind};
-use vmux_ecs::event::{
+use vmux_contract::event::{
     FileNotePropertiesToggleRequest, FilePropertyDraftRequest, FilePropertyDraftState,
     FilePropertyEdit,
 };

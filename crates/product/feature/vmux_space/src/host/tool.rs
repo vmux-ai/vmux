@@ -6,10 +6,10 @@ use serde::Deserialize;
 use vmux_api::BinEvent;
 use vmux_api::protocol::{AgentPayload, AgentQueryResult, AgentRequest, AgentSpace, ClientMessage};
 use vmux_api::target::TargetSpec;
-use vmux_ecs::layout::space::{Space, SpaceId};
+use vmux_contract::layout::space::{Space, SpaceId};
 #[cfg(test)]
-use vmux_ecs::layout::window::WindowHost;
-use vmux_ecs::layout::window::{FocusedWindow, WindowHierarchy};
+use vmux_contract::layout::window::WindowHost;
+use vmux_contract::layout::window::{FocusedWindow, WindowHierarchy};
 use vmux_ecs::{Active, Order, ProcessAnchor, ToolCallSet, ToolQuerySet};
 use vmux_feature::manifest::FeaturePlugin;
 use vmux_tool::{

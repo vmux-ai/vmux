@@ -228,7 +228,7 @@ fn project_detail_resolves_identity_without_opening_an_editor() {
     assert!(
         page.app
             .world()
-            .get::<vmux_ecs::event::ExplorerDocument>(page.view)
+            .get::<vmux_contract::event::ExplorerDocument>(page.view)
             .is_none()
     );
 }

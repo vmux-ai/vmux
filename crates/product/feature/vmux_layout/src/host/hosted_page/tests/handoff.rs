@@ -6,16 +6,15 @@ use bevy_ecs::prelude::*;
 use bevy_ecs::system::RunSystemOnce;
 use vmux_api::error::{ErrorPageData, FAILED_TO_LOAD};
 use vmux_cef::prelude::BinIpcBlocked;
+use vmux_contract::{PageNavigation, PageOpenTask};
 use vmux_ecs::page::{HostedPage, HostsPage, PageReady};
-use vmux_ecs::{
-    PageMetadata, PageNavigation, PageOpenId, PageOpenTask, PagePresented, PageTransition,
-};
+use vmux_ecs::{PageMetadata, PageOpenId, PagePresented, PageTransition};
 use vmux_flex::prelude::Visibility;
 
 use crate::cef::Browser;
 use crate::page_slot::{Current, PageSlotPlugin, Transition as SlotTransition};
 use crate::presentation::Transition as PresentationTransition;
-use crate::stack::Stack;
+use crate::stack::{Stack, StackBundle};
 
 use super::super::{
     StackSurface, Surface, SurfaceBlocked, SurfaceCancelRequest, SurfaceHandoff,
@@ -29,13 +28,13 @@ fn a_stale_handoff_cannot_replace_the_latest_navigation() {
     let latest = PageOpenId::new();
     let stack = app
         .world_mut()
-        .spawn((Stack::default(), PageNavigation::new(latest)))
+        .spawn((Stack::default(), PageNavigation(latest)))
         .id();
     let previous = app.world_mut().spawn(ChildOf(stack)).id();
     let incoming = app
         .world_mut()
         .spawn((
-            SurfaceHandoff::new(vec![previous], stale, 0, Duration::ZERO),
+            SurfaceHandoff::from((vec![previous], stale, 0, Duration::ZERO)),
             SurfaceHandoffFailed,
             ChildOf(stack),
         ))
@@ -54,7 +53,7 @@ fn a_superseded_ready_handoff_cannot_commit_over_the_latest_navigation() {
     let latest = PageOpenId::new();
     let stack = app
         .world_mut()
-        .spawn((Stack::bundle(), PageNavigation::new(stale)))
+        .spawn((StackBundle::default(), PageNavigation(stale)))
         .id();
     app.world_mut().entity_mut(stack).insert(PageMetadata {
         url: "vmux://projects/old".into(),
@@ -74,13 +73,13 @@ fn a_superseded_ready_handoff_cannot_commit_over_the_latest_navigation() {
             ChildOf(stack),
         ))
         .id();
-    app.world_mut().entity_mut(stack).insert(Current::new(
-        Some(previous),
-        PageMetadata {
+    app.world_mut().entity_mut(stack).insert(Current {
+        surface: Some(previous),
+        metadata: PageMetadata {
             url: "vmux://projects/old".into(),
             ..Default::default()
         },
-    ));
+    });
     let incoming = app
         .world_mut()
         .spawn((
@@ -92,7 +91,7 @@ fn a_superseded_ready_handoff_cannot_commit_over_the_latest_navigation() {
                 url: "vmux://projects/stale".into(),
                 ..Default::default()
             },
-            SurfaceHandoff::new(vec![previous], stale, 0, Duration::ZERO),
+            SurfaceHandoff::from((vec![previous], stale, 0, Duration::ZERO)),
             ChildOf(stack),
         ))
         .id();
@@ -100,7 +99,7 @@ fn a_superseded_ready_handoff_cannot_commit_over_the_latest_navigation() {
     app.update();
     app.world_mut()
         .entity_mut(stack)
-        .insert(PageNavigation::new(latest));
+        .insert(PageNavigation(latest));
     app.world_mut()
         .entity_mut(incoming)
         .insert(SurfacePresentationReady);
@@ -122,7 +121,7 @@ fn a_failed_first_surface_falls_back_to_the_error_page() {
         .world_mut()
         .spawn((
             Stack::default(),
-            PageNavigation::new(navigation),
+            PageNavigation(navigation),
             PageMetadata {
                 url: "vmux://projects/missing".into(),
                 title: "Missing".into(),
@@ -134,7 +133,7 @@ fn a_failed_first_surface_falls_back_to_the_error_page() {
         .world_mut()
         .spawn((
             Browser,
-            SurfaceHandoff::new(Vec::new(), navigation, 0, Duration::ZERO),
+            SurfaceHandoff::from((Vec::new(), navigation, 0, Duration::ZERO)),
             SurfaceHandoffFailed,
             ChildOf(stack),
         ))
@@ -169,12 +168,13 @@ fn stack_surface_keeps_current_and_incoming_distinct() {
     let latest = PageOpenId::new();
     let stack = app
         .world_mut()
-        .spawn((PageNavigation::new(latest), PageMetadata::default()))
+        .spawn((PageNavigation(latest), PageMetadata::default()))
         .id();
     let previous = app.world_mut().spawn((Browser, ChildOf(stack))).id();
-    app.world_mut()
-        .entity_mut(stack)
-        .insert(Current::new(Some(previous), PageMetadata::default()));
+    app.world_mut().entity_mut(stack).insert(Current {
+        surface: Some(previous),
+        metadata: PageMetadata::default(),
+    });
     let incoming = app
         .world_mut()
         .spawn((
@@ -183,7 +183,7 @@ fn stack_surface_keeps_current_and_incoming_distinct() {
                 url: "vmux://projects/".into(),
                 ..Default::default()
             },
-            SurfaceHandoff::new(Vec::new(), latest, 0, Duration::ZERO),
+            SurfaceHandoff::from((Vec::new(), latest, 0, Duration::ZERO)),
             ChildOf(stack),
         ))
         .id();
@@ -213,7 +213,7 @@ fn first_surface_does_not_wait_for_a_replacement_handoff() {
     let navigation = PageOpenId::new();
     let stack = app
         .world_mut()
-        .spawn((Stack::default(), PageNavigation::new(navigation)))
+        .spawn((Stack::default(), PageNavigation(navigation)))
         .id();
     let surface = app
         .world_mut()
@@ -222,7 +222,7 @@ fn first_surface_does_not_wait_for_a_replacement_handoff() {
             PageReady {},
             SurfacePaintReady,
             SurfacePresentationReady,
-            SurfaceHandoff::new(Vec::new(), navigation, 0, Duration::ZERO),
+            SurfaceHandoff::from((Vec::new(), navigation, 0, Duration::ZERO)),
             ChildOf(stack),
         ))
         .id();
@@ -250,13 +250,13 @@ fn stack_metadata_updates_before_surface_presentation() {
             Stack::default(),
             PresentationTransition::from(visible_stack),
             previous.clone(),
-            PageNavigation::new(navigation),
+            PageNavigation(navigation),
         ))
         .id();
     app.world_mut().spawn((
         Browser,
         HostsPage,
-        Surface::new("vmux://sessions/"),
+        Surface::from("vmux://sessions/"),
         previous.clone(),
         ChildOf(stack),
     ));
@@ -324,7 +324,7 @@ fn cancelling_an_incoming_surface_restores_the_committed_page_without_an_error_p
         .spawn((
             Stack::default(),
             previous.clone(),
-            PageNavigation::new(navigation),
+            PageNavigation(navigation),
         ))
         .id();
     let committed = app
@@ -337,9 +337,10 @@ fn cancelling_an_incoming_surface_restores_the_committed_page_without_an_error_p
             ChildOf(stack),
         ))
         .id();
-    app.world_mut()
-        .entity_mut(stack)
-        .insert(Current::new(Some(committed), previous.clone()));
+    app.world_mut().entity_mut(stack).insert(Current {
+        surface: Some(committed),
+        metadata: previous.clone(),
+    });
     let incoming = app
         .world_mut()
         .spawn((
@@ -348,7 +349,7 @@ fn cancelling_an_incoming_surface_restores_the_committed_page_without_an_error_p
                 url: "vmux://projects/new".into(),
                 ..Default::default()
             },
-            SurfaceHandoff::new(vec![committed], navigation, 0, Duration::ZERO),
+            SurfaceHandoff::from((vec![committed], navigation, 0, Duration::ZERO)),
             ChildOf(stack),
         ))
         .id();
@@ -385,7 +386,7 @@ fn a_failed_retained_handoff_repaints_the_previous_page_before_release() {
                 title: "New".into(),
                 ..Default::default()
             },
-            PageNavigation::new(navigation),
+            PageNavigation(navigation),
         ))
         .id();
     let surface = app
@@ -397,8 +398,11 @@ fn a_failed_retained_handoff_repaints_the_previous_page_before_release() {
                 title: "New".into(),
                 ..Default::default()
             },
-            SurfaceHandoff::retaining(Vec::new(), navigation, Duration::ZERO)
-                .with_fallback(Some(previous.clone())),
+            SurfaceHandoff {
+                retain_visible: true,
+                fallback: Some(previous.clone()),
+                ..SurfaceHandoff::from((Vec::new(), navigation, 0, Duration::ZERO))
+            },
             SurfaceHandoffFailed,
             ChildOf(stack),
         ))
@@ -427,9 +431,12 @@ fn a_failed_retained_handoff_repaints_the_previous_page_before_release() {
 fn an_incoming_surface_waits_for_paint_even_when_an_outgoing_surface_exists() {
     let previous = World::new().spawn_empty().id();
     let navigation = PageOpenId::new();
-    let incoming = SurfaceHandoff::new(vec![previous], navigation, 0, Duration::ZERO);
+    let incoming = SurfaceHandoff::from((vec![previous], navigation, 0, Duration::ZERO));
     assert!(!incoming.retain_visible);
-    let retained = SurfaceHandoff::retaining(vec![previous], navigation, Duration::ZERO);
+    let retained = SurfaceHandoff {
+        retain_visible: true,
+        ..SurfaceHandoff::from((vec![previous], navigation, 0, Duration::ZERO))
+    };
     assert!(retained.retain_visible);
 }
 
@@ -437,27 +444,27 @@ fn an_incoming_surface_waits_for_paint_even_when_an_outgoing_surface_exists() {
 fn a_handoff_finishes_only_after_its_current_navigation_paints() {
     let current = PageOpenId::new();
     let stale = PageOpenId::new();
-    let navigation = PageNavigation::new(current);
-    let mut handoff = SurfaceHandoff::new(Vec::new(), current, 1, Duration::ZERO);
+    let navigation = PageNavigation(current);
+    let mut handoff = SurfaceHandoff::from((Vec::new(), current, 1, Duration::ZERO));
 
     assert!(!handoff.navigation_started);
     handoff.baseline_navigation_revision = 1;
     handoff.navigation_started = true;
     handoff.started_at = Duration::ZERO;
     assert!(handoff.navigation_started);
-    assert!(vmux_ecs::PageNavigationOps(navigation).matches(handoff.navigation));
+    assert!(navigation.0 == handoff.navigation);
 
-    let mut stale_handoff = SurfaceHandoff::new(Vec::new(), stale, 1, Duration::ZERO);
+    let mut stale_handoff = SurfaceHandoff::from((Vec::new(), stale, 1, Duration::ZERO));
     stale_handoff.baseline_navigation_revision = 1;
     stale_handoff.navigation_started = true;
     stale_handoff.started_at = Duration::ZERO;
-    assert!(!vmux_ecs::PageNavigationOps(navigation).matches(stale_handoff.navigation));
+    assert_ne!(navigation.0, stale_handoff.navigation);
 }
 
 #[test]
 fn a_handoff_deadline_starts_immediately_and_resets_with_navigation() {
     let navigation = PageOpenId::new();
-    let mut handoff = SurfaceHandoff::new(Vec::new(), navigation, 0, Duration::from_secs(30));
+    let mut handoff = SurfaceHandoff::from((Vec::new(), navigation, 0, Duration::from_secs(30)));
 
     assert!(Duration::from_secs(39) < handoff.started_at.saturating_add(SurfaceHandoff::TIMEOUT));
     assert!(Duration::from_secs(40) >= handoff.started_at.saturating_add(SurfaceHandoff::TIMEOUT));
@@ -473,7 +480,7 @@ fn a_handoff_deadline_starts_immediately_and_resets_with_navigation() {
 #[test]
 fn a_deferred_handoff_gets_a_fresh_startup_deadline() {
     let navigation = PageOpenId::new();
-    let mut handoff = SurfaceHandoff::new(Vec::new(), navigation, 0, Duration::ZERO);
+    let mut handoff = SurfaceHandoff::from((Vec::new(), navigation, 0, Duration::ZERO));
 
     if !handoff.navigation_started {
         handoff.started_at = Duration::from_secs(30);
@@ -487,7 +494,7 @@ fn a_deferred_handoff_gets_a_fresh_startup_deadline() {
 fn a_retargeted_handoff_waits_for_the_latest_navigation() {
     let stale = PageOpenId::new();
     let latest = PageOpenId::new();
-    let mut handoff = SurfaceHandoff::new(Vec::new(), stale, 0, Duration::ZERO);
+    let mut handoff = SurfaceHandoff::from((Vec::new(), stale, 0, Duration::ZERO));
     handoff.baseline_navigation_revision = 2;
     handoff.navigation_started = true;
     handoff.started_at = Duration::from_secs(1);
@@ -497,8 +504,8 @@ fn a_retargeted_handoff_waits_for_the_latest_navigation() {
     handoff.started_at = Duration::from_secs(2);
 
     assert!(!handoff.navigation_started);
-    assert!(!vmux_ecs::PageNavigationOps(PageNavigation::new(stale)).matches(handoff.navigation));
-    assert!(vmux_ecs::PageNavigationOps(PageNavigation::new(latest)).matches(handoff.navigation));
+    assert_ne!(PageNavigation(stale).0, handoff.navigation);
+    assert_eq!(PageNavigation(latest).0, handoff.navigation);
     assert!(Duration::from_secs(11) < handoff.started_at.saturating_add(SurfaceHandoff::TIMEOUT));
 }
 
@@ -509,13 +516,16 @@ fn a_stale_retained_surface_stays_owned_until_the_latest_navigation_paints() {
     let latest = PageOpenId::new();
     let stack = app
         .world_mut()
-        .spawn((Stack::default(), PageNavigation::new(latest)))
+        .spawn((Stack::default(), PageNavigation(latest)))
         .id();
     let retained = app
         .world_mut()
         .spawn((
             Browser,
-            SurfaceHandoff::retaining(Vec::new(), stale, Duration::ZERO),
+            SurfaceHandoff {
+                retain_visible: true,
+                ..SurfaceHandoff::from((Vec::new(), stale, 0, Duration::ZERO))
+            },
             ChildOf(stack),
         ))
         .id();
@@ -523,7 +533,7 @@ fn a_stale_retained_surface_stays_owned_until_the_latest_navigation_paints() {
         .world_mut()
         .spawn((
             Browser,
-            SurfaceHandoff::new(vec![retained], latest, 0, Duration::ZERO),
+            SurfaceHandoff::from((vec![retained], latest, 0, Duration::ZERO)),
             ChildOf(stack),
         ))
         .id();
@@ -554,12 +564,15 @@ fn stale_handoff_cleanup_does_not_unblock_the_current_retained_surface() {
     let latest = PageOpenId::new();
     let stack = app
         .world_mut()
-        .spawn((Stack::default(), PageNavigation::new(latest)))
+        .spawn((Stack::default(), PageNavigation(latest)))
         .id();
     let retained = app
         .world_mut()
         .spawn((
-            SurfaceHandoff::retaining(Vec::new(), latest, Duration::ZERO),
+            SurfaceHandoff {
+                retain_visible: true,
+                ..SurfaceHandoff::from((Vec::new(), latest, 0, Duration::ZERO))
+            },
             SurfaceBlocked,
             BinIpcBlocked,
             ChildOf(stack),
@@ -568,7 +581,7 @@ fn stale_handoff_cleanup_does_not_unblock_the_current_retained_surface() {
     let stale_surface = app
         .world_mut()
         .spawn((
-            SurfaceHandoff::new(vec![retained], stale, 0, Duration::ZERO),
+            SurfaceHandoff::from((vec![retained], stale, 0, Duration::ZERO)),
             ChildOf(stack),
         ))
         .id();
@@ -599,7 +612,7 @@ fn a_failed_latest_navigation_rolls_the_original_retained_surface_back() {
                 title: "New".into(),
                 ..Default::default()
             },
-            PageNavigation::new(latest),
+            PageNavigation(latest),
         ))
         .id();
     let retained = app
@@ -611,8 +624,11 @@ fn a_failed_latest_navigation_rolls_the_original_retained_surface_back() {
                 title: "Pending".into(),
                 ..Default::default()
             },
-            SurfaceHandoff::retaining(Vec::new(), stale, Duration::ZERO)
-                .with_fallback(Some(original.clone())),
+            SurfaceHandoff {
+                retain_visible: true,
+                fallback: Some(original.clone()),
+                ..SurfaceHandoff::from((Vec::new(), stale, 0, Duration::ZERO))
+            },
             ChildOf(stack),
         ))
         .id();
@@ -620,7 +636,7 @@ fn a_failed_latest_navigation_rolls_the_original_retained_surface_back() {
         .world_mut()
         .spawn((
             Browser,
-            SurfaceHandoff::new(vec![retained], latest, 0, Duration::ZERO),
+            SurfaceHandoff::from((vec![retained], latest, 0, Duration::ZERO)),
             SurfaceHandoffFailed,
             ChildOf(stack),
         ))
@@ -635,9 +651,7 @@ fn a_failed_latest_navigation_rolls_the_original_retained_surface_back() {
     assert!(
         app.world()
             .get::<SurfaceHandoff>(retained)
-            .is_some_and(
-                |handoff| vmux_ecs::PageNavigationOps(*rollback).matches(handoff.navigation)
-            )
+            .is_some_and(|handoff| rollback.0 == handoff.navigation)
     );
 
     app.world_mut().entity_mut(retained).insert((
@@ -657,13 +671,17 @@ fn a_failed_rollback_falls_back_to_the_error_page() {
     let navigation = PageOpenId::new();
     let stack = app
         .world_mut()
-        .spawn((Stack::default(), PageNavigation::new(navigation)))
+        .spawn((Stack::default(), PageNavigation(navigation)))
         .id();
     let surface = app
         .world_mut()
         .spawn((
             Browser,
-            SurfaceHandoff::rollback(Vec::new(), navigation, Duration::ZERO),
+            SurfaceHandoff {
+                retain_visible: true,
+                rollback: true,
+                ..SurfaceHandoff::from((Vec::new(), navigation, 0, Duration::ZERO))
+            },
             SurfaceHandoffFailed,
             ChildOf(stack),
         ))
@@ -689,7 +707,7 @@ fn a_failed_error_page_does_not_spawn_another_error_page() {
     let navigation = PageOpenId::new();
     let stack = app
         .world_mut()
-        .spawn((Stack::default(), PageNavigation::new(navigation)))
+        .spawn((Stack::default(), PageNavigation(navigation)))
         .id();
     let error = app
         .world_mut()
@@ -700,7 +718,10 @@ fn a_failed_error_page_does_not_spawn_another_error_page() {
                 message: String::new(),
                 url: "vmux://projects/missing".into(),
             },
-            SurfaceHandoff::new(Vec::new(), navigation, 0, Duration::ZERO).with_error_fallback(),
+            SurfaceHandoff {
+                error_fallback: true,
+                ..SurfaceHandoff::from((Vec::new(), navigation, 0, Duration::ZERO))
+            },
             SurfaceHandoffFailed,
             ChildOf(stack),
         ))
@@ -731,13 +752,13 @@ fn removing_slot_state_releases_a_stale_handoff() {
     let navigation = PageOpenId::new();
     let stack = app
         .world_mut()
-        .spawn((Stack::default(), PageNavigation::new(navigation)))
+        .spawn((Stack::default(), PageNavigation(navigation)))
         .id();
     let surface = app
         .world_mut()
         .spawn((
             Browser,
-            SurfaceHandoff::new(Vec::new(), navigation, 0, Duration::ZERO),
+            SurfaceHandoff::from((Vec::new(), navigation, 0, Duration::ZERO)),
             ChildOf(stack),
         ))
         .id();
@@ -772,7 +793,7 @@ fn failed_third_navigation_discards_the_superseded_second_surface() {
                 title: "Third".into(),
                 ..Default::default()
             },
-            PageNavigation::new(third_navigation),
+            PageNavigation(third_navigation),
         ))
         .id();
     let first = app
@@ -784,9 +805,10 @@ fn failed_third_navigation_discards_the_superseded_second_surface() {
             ChildOf(stack),
         ))
         .id();
-    app.world_mut()
-        .entity_mut(stack)
-        .insert(Current::new(Some(first), first_metadata));
+    app.world_mut().entity_mut(stack).insert(Current {
+        surface: Some(first),
+        metadata: first_metadata,
+    });
     let second = app
         .world_mut()
         .spawn((
@@ -796,7 +818,7 @@ fn failed_third_navigation_discards_the_superseded_second_surface() {
                 title: "Second".into(),
                 ..Default::default()
             },
-            SurfaceHandoff::new(vec![first], second_navigation, 0, Duration::ZERO),
+            SurfaceHandoff::from((vec![first], second_navigation, 0, Duration::ZERO)),
             ChildOf(stack),
         ))
         .id();
@@ -804,7 +826,7 @@ fn failed_third_navigation_discards_the_superseded_second_surface() {
         .world_mut()
         .spawn((
             Browser,
-            SurfaceHandoff::new(vec![first, second], third_navigation, 0, Duration::ZERO),
+            SurfaceHandoff::from((vec![first, second], third_navigation, 0, Duration::ZERO)),
             SurfaceHandoffFailed,
             ChildOf(stack),
         ))
@@ -828,7 +850,7 @@ fn consecutive_failed_navigation_keeps_a_surface_until_error_paints() {
         .world_mut()
         .spawn((
             Stack::default(),
-            PageNavigation::new(second_navigation),
+            PageNavigation(second_navigation),
             PageMetadata {
                 url: "vmux://projects/second".into(),
                 title: "Second".into(),
@@ -845,7 +867,7 @@ fn consecutive_failed_navigation_keeps_a_surface_until_error_paints() {
                 title: "First".into(),
                 ..Default::default()
             },
-            SurfaceHandoff::new(Vec::new(), first_navigation, 0, Duration::ZERO),
+            SurfaceHandoff::from((Vec::new(), first_navigation, 0, Duration::ZERO)),
             ChildOf(stack),
         ))
         .id();
@@ -853,7 +875,7 @@ fn consecutive_failed_navigation_keeps_a_surface_until_error_paints() {
         .world_mut()
         .spawn((
             Browser,
-            SurfaceHandoff::new(vec![first], second_navigation, 0, Duration::ZERO),
+            SurfaceHandoff::from((vec![first], second_navigation, 0, Duration::ZERO)),
             SurfaceHandoffFailed,
             ChildOf(stack),
         ))

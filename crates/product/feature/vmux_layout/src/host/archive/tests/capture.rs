@@ -6,11 +6,12 @@ use bevy_ecs::prelude::*;
 use bevy_ecs::system::Command;
 use bevy_window::PrimaryWindow;
 use bevy_window::prelude::*;
+use vmux_contract::WorkspaceKind;
 use vmux_contract::{
     ArchivedPage, ArchivedPagePosition, ArchivedTabPage, PageArchiveRequest, PaneStep, SplitAxis,
 };
 use vmux_ecs::LastActivatedAt;
-use vmux_ecs::{Active, PageMetadata, UnixMillis, WorkspaceKind};
+use vmux_ecs::{Active, PageMetadata, UnixMillis};
 
 use super::super::ArchivePlugin;
 use super::super::topology;
@@ -19,7 +20,7 @@ use crate::TabLayoutSpawnRequest;
 use crate::pane::{Pane, PaneId, PaneSize, PaneSplit, PaneSplitDirection};
 use crate::presentation::Retiring;
 use crate::space::{EffectiveStartupDir, Space, SpaceId};
-use crate::stack::{CloseRequest, CloseStackRequest, Stack};
+use crate::stack::{CloseRequest, CloseStackReason, CloseStackRequest, Stack};
 use crate::tab::{CloseTabRequest, Tab};
 
 #[test]
@@ -383,7 +384,10 @@ fn duplicate_close_requests_archive_the_stack_once() {
     for _ in 0..3 {
         app.world_mut()
             .resource_mut::<Messages<CloseStackRequest>>()
-            .write(CloseStackRequest::by_user(stack));
+            .write(CloseStackRequest {
+                stack,
+                reason: CloseStackReason::ByUser,
+            });
     }
 
     app.update();
@@ -411,7 +415,10 @@ fn tidying_a_stack_never_reaches_the_reopen_list() {
         .id();
     app.world_mut()
         .resource_mut::<Messages<CloseStackRequest>>()
-        .write(CloseStackRequest::tidying(stack));
+        .write(CloseStackRequest {
+            stack,
+            reason: CloseStackReason::Tidying,
+        });
     app.update();
     assert!(app.drain_archive_reqs().is_empty());
 }
@@ -524,7 +531,10 @@ fn closing_an_inactive_stack_archives_it_and_not_the_active_one() {
 
     app.world_mut()
         .resource_mut::<Messages<CloseStackRequest>>()
-        .write(CloseStackRequest::by_user(inactive));
+        .write(CloseStackRequest {
+            stack: inactive,
+            reason: CloseStackReason::ByUser,
+        });
     app.update();
     app.update();
 

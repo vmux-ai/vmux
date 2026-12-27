@@ -9,12 +9,12 @@ use vmux_contract::agent::{
     AgentCommandResponse, AgentRequestMessage, AgentRequestRoutePlugin, AgentRequestRouteSet,
     CommandOrigin,
 };
+use vmux_contract::browser::{BrowserAuthTarget, BrowserOpenRequest, BrowserSource};
+use vmux_contract::layout::pane::OpenBesideRequest;
+use vmux_contract::layout::stack::{FocusedStack, Stack, StackBundle};
+use vmux_contract::layout::surface::{LayoutCef, SurfaceBlocked};
+use vmux_contract::layout::window::WindowHierarchy;
 use vmux_ecs::LastActivatedAt;
-use vmux_ecs::browser::{BrowserAuthTarget, BrowserOpenRequest, BrowserSource};
-use vmux_ecs::layout::pane::OpenBesideRequest;
-use vmux_ecs::layout::stack::{FocusedStack, Stack};
-use vmux_ecs::layout::surface::{LayoutCef, SurfaceBlocked};
-use vmux_ecs::layout::window::WindowHierarchy;
 use vmux_ecs::{PageOpenRequest, PageOpenTarget, UiEvent, UiIpcEventPlugin};
 use vmux_flex::prelude::ComputedNode;
 
@@ -247,7 +247,11 @@ fn open(
                     });
                 } else {
                     let stack = commands
-                        .spawn((Stack::bundle(), LastActivatedAt::now(), ChildOf(pane)))
+                        .spawn((
+                            StackBundle::default(),
+                            LastActivatedAt::now(),
+                            ChildOf(pane),
+                        ))
                         .id();
                     pages.write(PageOpenRequest {
                         target: PageOpenTarget::Stack(stack),
@@ -289,7 +293,11 @@ fn from_page(
                     });
                 } else {
                     let stack = commands
-                        .spawn((Stack::bundle(), LastActivatedAt::now(), ChildOf(pane)))
+                        .spawn((
+                            StackBundle::default(),
+                            LastActivatedAt::now(),
+                            ChildOf(pane),
+                        ))
                         .id();
                     pages.write(PageOpenRequest {
                         target: PageOpenTarget::Stack(stack),

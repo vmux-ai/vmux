@@ -3,12 +3,12 @@ use std::path::PathBuf;
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
 use bevy_tasks::Task;
-use vmux_ecs::UiIpcEventPlugin;
-use vmux_ecs::event::{
+use vmux_contract::event::{
     ExplorerCreateDirectoryPromptRequest, ExplorerCreateFilePromptRequest,
     ExplorerDeletePromptRequest, ExplorerPromptDismissRequest, ExplorerPromptDraftRequest,
     ExplorerPromptSubmitRequest, ExplorerRenamePromptRequest,
 };
+use vmux_ecs::UiIpcEventPlugin;
 
 mod dialog;
 mod operations;

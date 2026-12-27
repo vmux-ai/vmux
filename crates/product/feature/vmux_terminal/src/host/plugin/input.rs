@@ -8,8 +8,8 @@ use bevy_input::prelude::*;
 use bevy_window::prelude::*;
 use vmux_api::input::KeyStroke;
 use vmux_api::protocol::{ClientMessage, CopyModeKey, ProcessId};
-use vmux_ecs::layout::pane::SynchronizePanes;
-use vmux_ecs::layout::tab::TabHierarchy;
+use vmux_contract::layout::pane::SynchronizePanes;
+use vmux_contract::layout::tab::TabHierarchy;
 use vmux_ecs::time::Clock;
 use vmux_ecs::{JobWake, PageMetadata};
 use vmux_feature::command::{ChordLookup, CommandInvocation, Keymap};
@@ -74,7 +74,11 @@ fn initialize_state(terminals: Query<Entity, Added<Terminal>>, mut commands: Com
 }
 
 fn clear_shortcuts_on_blur(
-    windows: Query<(&Window, Has<vmux_ecs::Active>, Has<vmux_ecs::TuiWindow>)>,
+    windows: Query<(
+        &Window,
+        Has<vmux_ecs::Active>,
+        Has<vmux_contract::TuiWindow>,
+    )>,
     mut terminals: Query<&mut TerminalShortcutState, With<Terminal>>,
 ) {
     let mut active_blurred = false;
@@ -572,32 +576,38 @@ mod tests {
         app.world_mut().spawn(Keymap::default());
         let tab = app
             .world_mut()
-            .spawn((vmux_ecs::layout::tab::Tab::default(), SynchronizePanes))
+            .spawn((vmux_contract::layout::tab::Tab::default(), SynchronizePanes))
             .id();
         let pane_a = app
             .world_mut()
-            .spawn((vmux_ecs::layout::pane::Pane, ChildOf(tab)))
+            .spawn((vmux_contract::layout::pane::Pane, ChildOf(tab)))
             .id();
         let pane_b = app
             .world_mut()
-            .spawn((vmux_ecs::layout::pane::Pane, ChildOf(tab)))
+            .spawn((vmux_contract::layout::pane::Pane, ChildOf(tab)))
             .id();
         let pane_exited = app
             .world_mut()
-            .spawn((vmux_ecs::layout::pane::Pane, ChildOf(tab)))
+            .spawn((vmux_contract::layout::pane::Pane, ChildOf(tab)))
             .id();
         let stack_a = app
             .world_mut()
-            .spawn((vmux_ecs::layout::stack::Stack::default(), ChildOf(pane_a)))
+            .spawn((
+                vmux_contract::layout::stack::Stack::default(),
+                ChildOf(pane_a),
+            ))
             .id();
         let stack_b = app
             .world_mut()
-            .spawn((vmux_ecs::layout::stack::Stack::default(), ChildOf(pane_b)))
+            .spawn((
+                vmux_contract::layout::stack::Stack::default(),
+                ChildOf(pane_b),
+            ))
             .id();
         let stack_exited = app
             .world_mut()
             .spawn((
-                vmux_ecs::layout::stack::Stack::default(),
+                vmux_contract::layout::stack::Stack::default(),
                 ChildOf(pane_exited),
             ))
             .id();

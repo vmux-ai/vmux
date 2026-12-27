@@ -4,8 +4,8 @@ use bevy_ecs::relationship::Relationship;
 use bevy_window::PrimaryWindow;
 use bevy_window::prelude::*;
 use vmux_api::protocol::{ClientMessage, ProcessId};
-use vmux_ecs::ComputeFocusSet;
-use vmux_ecs::layout::stack::FocusedStack;
+use vmux_contract::ComputeFocusSet;
+use vmux_contract::layout::stack::FocusedStack;
 use vmux_transport::ServiceRequest;
 
 use super::state::TerminalMode;
@@ -66,7 +66,7 @@ mod tests {
     use super::*;
     use crate::Terminal;
     use bevy_ecs::message::Messages;
-    use vmux_ecs::layout::stack::{ActiveStack, Stack};
+    use vmux_contract::layout::stack::{ActiveStack, LocalActiveStackBundle, Stack};
 
     #[test]
     fn focus_reporting_sends_csi_i_and_csi_o_on_focus_transitions() {
@@ -80,13 +80,11 @@ mod tests {
         let stack_b = app.world_mut().spawn(Stack::default()).id();
         let pid_a = ProcessId::new();
         let pid_b = ProcessId::new();
-        app.world_mut().spawn(
-            ActiveStack {
+        app.world_mut()
+            .spawn(LocalActiveStackBundle::from(ActiveStack {
                 stack: Some(stack_a),
                 ..Default::default()
-            }
-            .local_bundle(),
-        );
+            }));
         app.world_mut().spawn((
             Terminal,
             pid_a,

@@ -3,9 +3,9 @@ use crate::NavigationRequest;
 use bevy_app::prelude::{App, Plugin};
 use bevy_ecs::prelude::{MessageReader, MessageWriter};
 use vmux_cef::prelude::HostWindow;
+use vmux_contract::layout::surface::{Browser, Current, SurfaceBlocked};
+use vmux_contract::layout::window::WindowHost;
 use vmux_ecs::PageMetadata;
-use vmux_ecs::layout::surface::{Browser, Current, SurfaceBlocked};
-use vmux_ecs::layout::window::WindowHost;
 
 struct HistoryFixturePlugin;
 
@@ -89,9 +89,10 @@ impl HistoryFixture {
                 ChildOf(stack),
             ))
             .id();
-        app.world_mut()
-            .entity_mut(stack)
-            .insert(Current::new(Some(surface), PageMetadata::default()));
+        app.world_mut().entity_mut(stack).insert(Current {
+            surface: Some(surface),
+            metadata: PageMetadata::default(),
+        });
         app.update();
         Self {
             app,
@@ -280,7 +281,10 @@ fn interleaved_windows_have_independent_gestures_and_cancellation() {
         .app
         .world_mut()
         .entity_mut(second_stack)
-        .insert(Current::new(Some(second_surface), PageMetadata::default()));
+        .insert(Current {
+            surface: Some(second_surface),
+            metadata: PageMetadata::default(),
+        });
     fixture.app.update();
     let at = Instant::now();
     fixture.wheel(WheelPhase::Begin, Vec2::new(-240.0, 0.0), at);
@@ -514,11 +518,10 @@ fn current_surface_window_and_blocking_changes_refuse_claims_before_publication(
             .parent();
         match change {
             0 => {
-                fixture
-                    .app
-                    .world_mut()
-                    .entity_mut(stack)
-                    .insert(Current::new(None, PageMetadata::default()));
+                fixture.app.world_mut().entity_mut(stack).insert(Current {
+                    surface: None,
+                    metadata: PageMetadata::default(),
+                });
             }
             1 => {
                 let other = fixture.app.world_mut().spawn(Window::default()).id();
@@ -567,11 +570,10 @@ fn overlapping_current_surfaces_cannot_choose_a_history_owner() {
             ChildOf(stack),
         ))
         .id();
-    fixture
-        .app
-        .world_mut()
-        .entity_mut(stack)
-        .insert(Current::new(Some(other), PageMetadata::default()));
+    fixture.app.world_mut().entity_mut(stack).insert(Current {
+        surface: Some(other),
+        metadata: PageMetadata::default(),
+    });
     fixture.app.update();
     let at = Instant::now();
     fixture.wheel(WheelPhase::Begin, Vec2::new(-240.0, 0.0), at);

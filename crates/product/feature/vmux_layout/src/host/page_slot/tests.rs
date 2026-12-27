@@ -6,6 +6,7 @@ use vmux_ecs::PageOpenId;
 
 use super::state::AckKind;
 use super::*;
+use crate::stack::StackBundle;
 
 #[test]
 fn settled_surface_metadata_updates_the_visible_stack_without_navigation() {
@@ -19,15 +20,16 @@ fn settled_surface_metadata_updates_the_visible_stack_without_navigation() {
         url: "git://repository".to_string(),
         ..Default::default()
     };
-    let stack = app.world_mut().spawn(Stack::bundle()).id();
+    let stack = app.world_mut().spawn(StackBundle::default()).id();
     app.world_mut().entity_mut(stack).insert(metadata.clone());
     let surface = app
         .world_mut()
         .spawn((Browser, metadata.clone(), ChildOf(stack)))
         .id();
-    app.world_mut()
-        .entity_mut(stack)
-        .insert(Current::new(Some(surface), metadata));
+    app.world_mut().entity_mut(stack).insert(Current {
+        surface: Some(surface),
+        metadata,
+    });
     app.update();
     app.world_mut()
         .get_mut::<PageMetadata>(surface)
@@ -55,7 +57,7 @@ fn prepare_captures_the_live_surface_metadata() {
     let request = PageOpenId::new();
     let stack = app
         .world_mut()
-        .spawn((Stack::bundle(), PageNavigation::new(request)))
+        .spawn((StackBundle::default(), PageNavigation(request)))
         .id();
     let current = app
         .world_mut()
@@ -69,13 +71,13 @@ fn prepare_captures_the_live_surface_metadata() {
         ))
         .id();
     app.world_mut().entity_mut(stack).insert((
-        Current::new(
-            Some(current),
-            PageMetadata {
+        Current {
+            surface: Some(current),
+            metadata: PageMetadata {
                 url: "https://stale.example/".into(),
                 ..Default::default()
             },
-        ),
+        },
         PageMetadata {
             url: "vmux://incoming/".into(),
             ..Default::default()
@@ -87,7 +89,7 @@ fn prepare_captures_the_live_surface_metadata() {
             url: "vmux://incoming/".into(),
             ..Default::default()
         },
-        SurfaceHandoff::new(vec![current], request, 0, Duration::ZERO),
+        SurfaceHandoff::from((vec![current], request, 0, Duration::ZERO)),
         ChildOf(stack),
     ));
 
@@ -110,7 +112,7 @@ fn prepare_seeds_readiness_already_held_by_a_reused_surface() {
     let request = PageOpenId::new();
     let stack = app
         .world_mut()
-        .spawn((Stack::bundle(), PageNavigation::new(request)))
+        .spawn((StackBundle::default(), PageNavigation(request)))
         .id();
     let incoming = app
         .world_mut()
@@ -123,7 +125,7 @@ fn prepare_seeds_readiness_already_held_by_a_reused_surface() {
             PageReady {},
             SurfacePaintReady,
             SurfacePresentationReady,
-            SurfaceHandoff::new(Vec::new(), request, 0, Duration::ZERO),
+            SurfaceHandoff::from((Vec::new(), request, 0, Duration::ZERO)),
             ChildOf(stack),
         ))
         .id();
@@ -146,7 +148,7 @@ fn prepare_prefers_failure_over_success_markers() {
     let request = PageOpenId::new();
     let stack = app
         .world_mut()
-        .spawn((Stack::bundle(), PageNavigation::new(request)))
+        .spawn((StackBundle::default(), PageNavigation(request)))
         .id();
     app.world_mut().spawn((
         Browser,
@@ -158,7 +160,7 @@ fn prepare_prefers_failure_over_success_markers() {
         SurfacePaintReady,
         SurfacePresentationReady,
         SurfaceHandoffFailed,
-        SurfaceHandoff::new(Vec::new(), request, 0, Duration::ZERO),
+        SurfaceHandoff::from((Vec::new(), request, 0, Duration::ZERO)),
         ChildOf(stack),
     ));
 
@@ -181,7 +183,7 @@ fn prepare_keeps_a_deadline_before_navigation_starts() {
     let request = PageOpenId::new();
     let stack = app
         .world_mut()
-        .spawn((Stack::bundle(), PageNavigation::new(request)))
+        .spawn((StackBundle::default(), PageNavigation(request)))
         .id();
     let incoming = app
         .world_mut()
@@ -191,7 +193,7 @@ fn prepare_keeps_a_deadline_before_navigation_starts() {
                 url: "vmux://sessions/".into(),
                 ..Default::default()
             },
-            SurfaceHandoff::new(Vec::new(), request, 0, Duration::ZERO),
+            SurfaceHandoff::from((Vec::new(), request, 0, Duration::ZERO)),
             ChildOf(stack),
         ))
         .id();
@@ -230,7 +232,7 @@ fn hosted_surface_waits_for_native_presentation_settle() {
     let request = PageOpenId::new();
     let stack = app
         .world_mut()
-        .spawn((Stack::bundle(), PageNavigation::new(request)))
+        .spawn((StackBundle::default(), PageNavigation(request)))
         .id();
     app.world_mut().spawn((
         Browser,
@@ -242,7 +244,7 @@ fn hosted_surface_waits_for_native_presentation_settle() {
         PageReady {},
         SurfacePaintReady,
         PagePresented,
-        SurfaceHandoff::new(Vec::new(), request, 0, Duration::ZERO),
+        SurfaceHandoff::from((Vec::new(), request, 0, Duration::ZERO)),
         ChildOf(stack),
     ));
 
@@ -257,12 +259,15 @@ fn hosted_surface_waits_for_native_presentation_settle() {
 #[test]
 fn a_ready_page_commits_in_the_same_frame() {
     let incoming = Entity::from_bits(2);
-    let mut transition = Transition::new(PageOpenId::new(), incoming, Duration::MAX);
+    let mut transition = Transition::from((PageOpenId::new(), incoming, Duration::MAX));
 
     for kind in [AckKind::Loaded, AckKind::Painted, AckKind::Presented] {
-        transition
-            .readiness
-            .advance(&mut transition.phase, &mut transition.deadline, kind);
+        let _ = ReadinessAdvance::from((
+            &mut transition.readiness,
+            &mut transition.phase,
+            &mut transition.deadline,
+            kind,
+        ));
     }
 
     assert_eq!(transition.phase, Phase::Committed);
@@ -271,7 +276,7 @@ fn a_ready_page_commits_in_the_same_frame() {
 #[test]
 fn committed_transition_ignores_a_late_failure() {
     let incoming = Entity::from_bits(2);
-    let mut transition = Transition::new(PageOpenId::new(), incoming, Duration::MAX);
+    let mut transition = Transition::from((PageOpenId::new(), incoming, Duration::MAX));
 
     for kind in [
         AckKind::Loaded,
@@ -279,9 +284,12 @@ fn committed_transition_ignores_a_late_failure() {
         AckKind::Presented,
         AckKind::Failed,
     ] {
-        transition
-            .readiness
-            .advance(&mut transition.phase, &mut transition.deadline, kind);
+        let _ = ReadinessAdvance::from((
+            &mut transition.readiness,
+            &mut transition.phase,
+            &mut transition.deadline,
+            kind,
+        ));
     }
 
     assert_eq!(transition.phase, Phase::Committed);
@@ -290,12 +298,15 @@ fn committed_transition_ignores_a_late_failure() {
 #[test]
 fn failed_transition_never_commits() {
     let incoming = Entity::from_bits(2);
-    let mut transition = Transition::new(PageOpenId::new(), incoming, Duration::MAX);
+    let mut transition = Transition::from((PageOpenId::new(), incoming, Duration::MAX));
 
     for kind in [AckKind::Loaded, AckKind::Failed] {
-        transition
-            .readiness
-            .advance(&mut transition.phase, &mut transition.deadline, kind);
+        let _ = ReadinessAdvance::from((
+            &mut transition.readiness,
+            &mut transition.phase,
+            &mut transition.deadline,
+            kind,
+        ));
     }
 
     assert_eq!(transition.phase, Phase::Failed);
@@ -310,7 +321,7 @@ fn first_surface_survives_a_slow_renderer_start() {
         .world_mut()
         .spawn((
             Current::default(),
-            Transition::new(PageOpenId::new(), incoming, Duration::ZERO),
+            Transition::from((PageOpenId::new(), incoming, Duration::ZERO)),
         ))
         .id();
 
@@ -330,7 +341,7 @@ fn first_surface_commits_when_the_renderer_becomes_ready_after_timeout() {
         .world_mut()
         .spawn((
             Current::default(),
-            Transition::new(PageOpenId::new(), incoming, Duration::ZERO),
+            Transition::from((PageOpenId::new(), incoming, Duration::ZERO)),
         ))
         .id();
 
@@ -338,9 +349,12 @@ fn first_surface_commits_when_the_renderer_becomes_ready_after_timeout() {
     let mut transition = app.world_mut().get_mut::<Transition>(stack).unwrap();
     let transition = &mut *transition;
     for kind in [AckKind::Loaded, AckKind::Painted, AckKind::Presented] {
-        transition
-            .readiness
-            .advance(&mut transition.phase, &mut transition.deadline, kind);
+        let _ = ReadinessAdvance::from((
+            &mut transition.readiness,
+            &mut transition.phase,
+            &mut transition.deadline,
+            kind,
+        ));
     }
 
     assert_eq!(transition.phase, Phase::Committed);
@@ -355,8 +369,11 @@ fn replacement_surface_still_fails_after_its_deadline() {
     let stack = app
         .world_mut()
         .spawn((
-            Current::new(Some(current), PageMetadata::default()),
-            Transition::new(PageOpenId::new(), incoming, Duration::ZERO),
+            Current {
+                surface: Some(current),
+                metadata: PageMetadata::default(),
+            },
+            Transition::from((PageOpenId::new(), incoming, Duration::ZERO)),
         ))
         .id();
 
@@ -375,7 +392,10 @@ fn stable_slot_forgets_a_surface_removed_by_legacy_code() {
     let removed = app.world_mut().spawn(Browser).id();
     let stack = app
         .world_mut()
-        .spawn(Current::new(Some(removed), PageMetadata::default()))
+        .spawn(Current {
+            surface: Some(removed),
+            metadata: PageMetadata::default(),
+        })
         .id();
     app.world_mut().entity_mut(removed).despawn();
 
@@ -394,13 +414,16 @@ fn removed_incoming_surface_rolls_the_stack_back() {
         .id();
     let incoming = app.world_mut().spawn(Browser).id();
     let request = PageOpenId::new();
-    let mut transition = Transition::new(request, incoming, Duration::MAX);
+    let mut transition = Transition::from((request, incoming, Duration::MAX));
     transition.previous.push(previous);
     let stack = app
         .world_mut()
         .spawn((
-            Current::new(Some(previous), PageMetadata::default()),
-            PageNavigation::new(request),
+            Current {
+                surface: Some(previous),
+                metadata: PageMetadata::default(),
+            },
+            PageNavigation(request),
             transition,
         ))
         .id();
@@ -432,13 +455,16 @@ fn removed_superseded_surface_cannot_rollback_the_latest_navigation() {
     let incoming = app.world_mut().spawn(Browser).id();
     let stale = PageOpenId::new();
     let latest = PageOpenId::new();
-    let mut transition = Transition::new(stale, incoming, Duration::MAX);
+    let mut transition = Transition::from((stale, incoming, Duration::MAX));
     transition.previous.push(previous);
     let stack = app
         .world_mut()
         .spawn((
-            Current::new(Some(previous), PageMetadata::default()),
-            PageNavigation::new(latest),
+            Current {
+                surface: Some(previous),
+                metadata: PageMetadata::default(),
+            },
+            PageNavigation(latest),
             transition,
         ))
         .id();
@@ -450,7 +476,7 @@ fn removed_superseded_surface_cannot_rollback_the_latest_navigation() {
     assert!(
         app.world()
             .get::<PageNavigation>(stack)
-            .is_some_and(|navigation| vmux_ecs::PageNavigationOps(*navigation).matches(latest))
+            .is_some_and(|navigation| navigation.0 == latest)
     );
     assert!(app.world().get::<SurfaceBlocked>(previous).is_some());
     assert!(
@@ -468,14 +494,16 @@ fn stale_ack_cannot_advance_a_superseded_navigation() {
         .add_systems(Update, apply);
     let stale = PageOpenId::new();
     let latest = PageOpenId::new();
-    let stack = app.world_mut().spawn(PageNavigation::new(latest)).id();
+    let stack = app.world_mut().spawn(PageNavigation(latest)).id();
     let surface = app.world_mut().spawn(ChildOf(stack)).id();
     app.world_mut()
         .entity_mut(stack)
-        .insert(Transition::new(stale, surface, Duration::MAX));
-    app.world_mut()
-        .resource_mut::<Messages<Ack>>()
-        .write(Ack::new(surface, stale, AckKind::Loaded));
+        .insert(Transition::from((stale, surface, Duration::MAX)));
+    app.world_mut().resource_mut::<Messages<Ack>>().write(Ack {
+        surface,
+        request: stale,
+        kind: AckKind::Loaded,
+    });
 
     app.update();
 
@@ -496,10 +524,12 @@ fn ack_without_navigation_cannot_advance_a_transition() {
     let surface = app.world_mut().spawn(ChildOf(stack)).id();
     app.world_mut()
         .entity_mut(stack)
-        .insert(Transition::new(request, surface, Duration::MAX));
-    app.world_mut()
-        .resource_mut::<Messages<Ack>>()
-        .write(Ack::new(surface, request, AckKind::Loaded));
+        .insert(Transition::from((request, surface, Duration::MAX)));
+    app.world_mut().resource_mut::<Messages<Ack>>().write(Ack {
+        surface,
+        request,
+        kind: AckKind::Loaded,
+    });
 
     app.update();
 
@@ -519,8 +549,8 @@ fn navigation_change_discards_a_superseded_transition() {
     let stack = app
         .world_mut()
         .spawn((
-            PageNavigation::new(latest),
-            Transition::new(stale, surface, Duration::MAX),
+            PageNavigation(latest),
+            Transition::from((stale, surface, Duration::MAX)),
         ))
         .id();
 

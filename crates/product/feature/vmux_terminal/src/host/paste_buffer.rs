@@ -2,12 +2,10 @@ use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
 use bevy_ecs::relationship::Relationship;
 use vmux_api::protocol::{ClientMessage, ProcessId};
+use vmux_contract::layout::stack::FocusedStack;
+use vmux_contract::{CommandBarContribution, CommandBarQueryChanged, ContributionActivated};
 use vmux_ecs::clipboard::Clipboard;
-use vmux_ecs::layout::stack::FocusedStack;
-use vmux_ecs::{
-    CommandBarContribution, CommandBarQueryChanged, ContributionActivated, CreatedAt, DomainSet,
-    KeyboardOwner, Order,
-};
+use vmux_ecs::{CreatedAt, DomainSet, KeyboardOwner, Order};
 use vmux_feature::command::CommandBarOpenRequest;
 use vmux_transport::{ServiceMessageSet, ServiceRequest};
 
@@ -351,7 +349,7 @@ mod tests {
     use super::*;
     use crate::Terminal;
     use bevy_ecs::message::Messages;
-    use vmux_ecs::layout::stack::Stack;
+    use vmux_contract::layout::stack::Stack;
 
     #[test]
     fn paste_buffer_stack_bounds_capacity_and_pastes_or_deletes_newest() {

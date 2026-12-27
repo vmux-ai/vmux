@@ -1,9 +1,9 @@
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
 use vmux_api::bookmark::BookmarkStateEvent;
+use vmux_contract::event::team::{TeamMemberRow, TeamUiState};
+use vmux_contract::page::AddressContribution;
 use vmux_ecs::PageMetadata;
-use vmux_ecs::event::team::{TeamMemberRow, TeamUiState};
-use vmux_ecs::page::AddressContribution;
 use vmux_feature::manifest::FeatureManifest;
 
 use crate::cef::{Browser, LayoutCef};
@@ -44,13 +44,15 @@ impl HeaderPages {
         };
         pages.first = pages.add("First");
         pages.second = pages.add("Second");
-        pages.app.world_mut().spawn(
-            crate::active_pane::ActiveStack {
-                stack: Some(stack),
-                ..Default::default()
-            }
-            .local_bundle(),
-        );
+        pages
+            .app
+            .world_mut()
+            .spawn(crate::active_pane::LocalActiveStackBundle::from(
+                crate::active_pane::ActiveStack {
+                    stack: Some(stack),
+                    ..Default::default()
+                },
+            ));
         pages.show(pages.first);
         pages.app.update();
         pages
@@ -86,7 +88,10 @@ impl HeaderPages {
         self.app
             .world_mut()
             .entity_mut(self.stack)
-            .insert(crate::page_slot::Current::new(Some(page), metadata));
+            .insert(crate::page_slot::Current {
+                surface: Some(page),
+                metadata,
+            });
     }
 
     fn address(&self) -> Option<&vmux_api::address::PageAddress> {
@@ -226,7 +231,7 @@ fn stable_sources_project_when_layout_cef_attaches() {
         .spawn((
             TabListProjection(TabListState::default()),
             PaneTreeProjection(PaneTreeState::default()),
-            SpacesProjection(vmux_ecs::event::space::SpacesListEvent::default()),
+            SpacesProjection(vmux_contract::event::space::SpacesListEvent::default()),
             BookmarkProjection(BookmarkStateEvent::default()),
         ))
         .id();
@@ -365,13 +370,13 @@ fn side_sheet_projection_resolves_active_rows_before_ui_delivery() {
             },
         ],
     };
-    let spaces = vmux_ecs::event::space::SpacesListEvent {
+    let spaces = vmux_contract::event::space::SpacesListEvent {
         spaces: vec![
-            vmux_ecs::event::space::SpaceRow {
+            vmux_contract::event::space::SpaceRow {
                 id: "inactive".into(),
                 ..Default::default()
             },
-            vmux_ecs::event::space::SpaceRow {
+            vmux_contract::event::space::SpaceRow {
                 id: "active".into(),
                 is_active: true,
                 ..Default::default()
@@ -420,7 +425,7 @@ fn side_sheet_projection_resolves_active_rows_before_ui_delivery() {
 
 #[test]
 fn side_sheet_keeps_the_visible_page_while_a_new_stack_is_pending() {
-    let spaces = vmux_ecs::event::space::SpacesListEvent::default();
+    let spaces = vmux_contract::event::space::SpacesListEvent::default();
     let visible = StackNode {
         id: 11,
         agent_id: None,
@@ -475,7 +480,7 @@ fn side_sheet_keeps_the_visible_page_while_a_new_stack_is_pending() {
 
 #[test]
 fn side_sheet_loading_follows_the_selected_page() {
-    let spaces = vmux_ecs::event::space::SpacesListEvent::default();
+    let spaces = vmux_contract::event::space::SpacesListEvent::default();
     let inactive = StackNode {
         id: 11,
         agent_id: None,

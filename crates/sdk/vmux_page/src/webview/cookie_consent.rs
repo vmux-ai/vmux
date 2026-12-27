@@ -1,4 +1,32 @@
-use vmux_ecs::browser::SensitiveUrl;
+pub struct SensitiveUrl<'a>(pub &'a str);
+
+impl From<SensitiveUrl<'_>> for bool {
+    fn from(url: SensitiveUrl<'_>) -> Self {
+        let lower = url.0.trim().to_ascii_lowercase();
+        if !(lower.starts_with("http://") || lower.starts_with("https://")) {
+            return false;
+        }
+        const PATTERNS: [&str; 16] = [
+            "bank",
+            "billing",
+            "checkout",
+            "stripe.com",
+            "paypal.com",
+            "wise.com",
+            "revolut.com",
+            "chase.com",
+            "americanexpress.com",
+            "coinbase.com",
+            "fidelity.com",
+            "vanguard.com",
+            "schwab.com",
+            "/invoices",
+            "/payment",
+            "/transfer",
+        ];
+        PATTERNS.iter().any(|pattern| lower.contains(pattern))
+    }
+}
 
 pub struct CookieConsentUrl<'a>(pub &'a str);
 
@@ -6,7 +34,7 @@ impl From<CookieConsentUrl<'_>> for bool {
     fn from(value: CookieConsentUrl<'_>) -> Self {
         let url = value.0.trim();
         (url.starts_with("http://") || url.starts_with("https://"))
-            && !SensitiveUrl(url).is_sensitive()
+            && !bool::from(SensitiveUrl(url))
     }
 }
 

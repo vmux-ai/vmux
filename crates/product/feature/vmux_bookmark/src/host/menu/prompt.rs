@@ -1,7 +1,8 @@
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
 use vmux_api::bookmark::{BookmarkFolderEditOpenRequest, BookmarkRenameEditOpenRequest};
-use vmux_ecs::{Folder, PageMetadata, UiEvent, Uuid};
+use vmux_contract::Folder;
+use vmux_ecs::{PageMetadata, UiEvent, Uuid};
 
 pub(super) struct BookmarkMenuInputPlugin;
 

@@ -16,15 +16,17 @@ contracts = ["dep:percent-encoding", "dep:rkyv", "dep:serde_json", "dep:url", "d
 product = ["contracts", "vmux_api/product", "vmux_ecs/product"]
 ui = ["contracts", "vmux_ecs/ui"]
 store = ["dep:vmux_store"]
-flex = ["dep:vmux_flex", "vmux_ecs/flex"]
+flex = ["dep:vmux_flex"]
 settings = ["dep:vmux_feature"]
 workflow = ["ui", "settings", "dep:vmux_workflow", "vmux_workflow/host"]
 headless-host = [
     "contracts",
     "store",
+    "dep:vmux_feature",
     "dep:vmux_profile",
     "dep:vmux_transport",
     "vmux_transport/service",
+    "dep:vmux_git",
     "vmux_ecs/headless-host",
 ]
 host = [
@@ -32,13 +34,19 @@ host = [
     "ui",
     "flex",
     "settings",
+    "dep:bevy_math",
+    "dep:bevy_window",
+    "dep:vmux_path",
+    "dep:vmux_page",
     "vmux_ecs/host",
 ]
 
 [dependencies]
 bevy_app = { workspace = true }
 bevy_ecs = { workspace = true }
+bevy_math = { workspace = true, optional = true }
 bevy_reflect = { workspace = true }
+bevy_window = { workspace = true, optional = true }
 percent-encoding = { workspace = true, optional = true }
 rkyv = { workspace = true, optional = true }
 serde = { workspace = true }
@@ -49,6 +57,9 @@ vmux_api = { version = "=0.0.35", path = "../../sdk/vmux_api", features = ["bevy
 vmux_ecs = { version = "=0.0.35", path = "../../sdk/vmux_ecs" }
 vmux_feature = { version = "=0.0.35", path = "../../sdk/vmux_feature", default-features = false, features = ["ecs"], optional = true }
 vmux_flex = { version = "=0.0.35", path = "../../sdk/vmux_flex", optional = true }
+vmux_git = { version = "=0.0.35", path = "../../sdk/vmux_git", default-features = false, optional = true }
+vmux_page = { version = "=0.0.35", path = "../../sdk/vmux_page", default-features = false, features = ["webview"], optional = true }
+vmux_path = { version = "=0.0.35", path = "../../sdk/vmux_path", optional = true }
 vmux_profile = { version = "=0.0.35", path = "../../sdk/vmux_profile", optional = true }
 vmux_store = { version = "=0.0.35", path = "../../sdk/vmux_store", optional = true }
 vmux_transport = { version = "=0.0.35", path = "../../sdk/vmux_transport", default-features = false, optional = true }

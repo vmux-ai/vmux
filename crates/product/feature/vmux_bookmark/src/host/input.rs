@@ -9,10 +9,9 @@ use vmux_api::bookmark::{
     BookmarkOpenRequest, BookmarkTextInputRequest,
 };
 use vmux_api::open_target::OpenTarget;
-use vmux_ecs::workspace::ProjectContextOpenRequest;
-use vmux_ecs::{
-    NewTabRequest, OpenPolicy, OpenRequest, UiEvent, UiEventPlugin, UiIpcEventPlugin, UiIpcSet,
-};
+use vmux_contract::workspace::ProjectContextOpenRequest;
+use vmux_contract::{NewTabRequest, OpenPolicy, OpenRequest};
+use vmux_ecs::{UiEvent, UiEventPlugin, UiIpcEventPlugin, UiIpcSet};
 use vmux_path::NavigationText;
 
 use super::entry::BookmarkUrlCheck;

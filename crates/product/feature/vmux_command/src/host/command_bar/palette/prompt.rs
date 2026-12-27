@@ -4,8 +4,8 @@ use bevy_ecs::prelude::*;
 use bevy_ecs::prelude::{Changed, Commands};
 use vmux_api::chat::{PromptHistory, PromptHistoryRequest};
 use vmux_api::command_bar::{CommandBarUiState, CommandBarUiStatePatch};
+use vmux_contract::launcher::{HostsLauncher, RendersLauncherPanel};
 use vmux_ecs::UiStateWrite;
-use vmux_ecs::launcher::{HostsLauncher, RendersLauncherPanel};
 
 pub(super) struct PalettePromptPlugin;
 

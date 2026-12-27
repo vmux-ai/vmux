@@ -15,13 +15,13 @@ use vmux_api::session::{
     RemoteStatus, SessionId,
 };
 use vmux_api::{BinEvent, UiState, UiStateFrame};
+use vmux_contract::launcher::Roster;
 use vmux_contract::session::event::{ChatDraftChanged, ChatSubmit};
 use vmux_contract::session::remote::{
     Agents, Attach, Attachments, Browsed, ChatRuntime, Conversation, LiveTurn, Log, Models,
     PublishComposerEffect, RemoveAttachment, Reported, RepublishChatUiState, Submitted,
 };
 use vmux_contract::session::state::ChatUiState;
-use vmux_ecs::launcher::Roster;
 use vmux_ecs::time::Clock;
 use vmux_ecs::{OperationRetained, OperationState};
 use vmux_transport::{ClientCredential, DeviceId};

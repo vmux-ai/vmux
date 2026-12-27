@@ -4,8 +4,8 @@ use vmux_ecs::UiEvent;
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
 use vmux_cef::prelude::Browsers;
+use vmux_contract::event::{FileErrorEvent, FileOpenEvent, KnowledgeLinkOpen, RecordVisitRequest};
 use vmux_ecs::PageMetadata;
-use vmux_ecs::event::{FileErrorEvent, FileOpenEvent, KnowledgeLinkOpen, RecordVisitRequest};
 
 use super::{FileVisit, Navigated, PendingGoto, Resume};
 use crate::edit::Selection;
@@ -235,7 +235,7 @@ fn knowledge_note_created(
                     .as_deref()
                     .is_some_and(|browsers| browsers.can_emit_to(&entity))
             {
-                commands.trigger(vmux_ecs::FileUiStateWrite::from_event(
+                commands.trigger(vmux_contract::FileUiStateWrite::from_event(
                     entity,
                     &FileErrorEvent {
                         message: error.clone(),
@@ -304,7 +304,10 @@ fn apply(
                     super::super::viewport::ViewportScrollDelta::from((&mut *viewport, top)).0
                 && browsers.can_emit_to(&goto.entity)
             {
-                commands.trigger(vmux_ecs::FileUiStateWrite::from_event(goto.entity, &scroll));
+                commands.trigger(vmux_contract::FileUiStateWrite::from_event(
+                    goto.entity,
+                    &scroll,
+                ));
             }
             edit.core.viewport.top_row = viewport.top_row;
             commands.trigger(ViewportRenderRequest::new(goto.entity));
@@ -346,7 +349,7 @@ fn apply_pending(
                 super::super::viewport::ViewportScrollDelta::from((&mut *viewport, top)).0
             && browsers.can_emit_to(&entity)
         {
-            commands.trigger(vmux_ecs::FileUiStateWrite::from_event(entity, &scroll));
+            commands.trigger(vmux_contract::FileUiStateWrite::from_event(entity, &scroll));
         }
         edit.core.viewport.top_row = viewport.top_row;
         if let Some(end) = pending.select_end_col {

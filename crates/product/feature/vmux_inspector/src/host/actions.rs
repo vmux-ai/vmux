@@ -4,7 +4,8 @@ use std::path::PathBuf;
 use bevy_app::prelude::{App, Plugin};
 use bevy_ecs::prelude::{EntityEvent, MessageWriter, On, Query};
 use vmux_api::inspect::{AgentPromptKind, InspectorEffectKind};
-use vmux_ecs::{NewTabRequest, PageOpenRequest, PageOpenTarget, UiEvent};
+use vmux_contract::NewTabRequest;
+use vmux_ecs::{PageOpenRequest, PageOpenTarget, UiEvent};
 
 use super::InspectorSession;
 use super::session::InspectorSessions;

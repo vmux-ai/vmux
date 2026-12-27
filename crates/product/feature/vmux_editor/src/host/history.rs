@@ -64,9 +64,9 @@ fn record_file_view_visit(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use vmux_ecs::event::FileOpenEvent;
+    use vmux_contract::event::FileOpenEvent;
+    use vmux_contract::page_open::PageOpenTask;
     use vmux_ecs::page::{HostHistoryDelta, HostHistoryStep};
-    use vmux_ecs::page_open::PageOpenTask;
     use vmux_ecs::{PageOpenId, PrimitivesPlugin};
 
     use crate::host::navigation::NavigationPlugin;
@@ -92,7 +92,7 @@ mod tests {
             let navigation = PageOpenId::new();
             let stack = app
                 .world_mut()
-                .spawn(vmux_ecs::PageNavigation::new(navigation))
+                .spawn(vmux_contract::PageNavigation(navigation))
                 .id();
             app.world_mut().spawn(PageOpenTask {
                 id: navigation,

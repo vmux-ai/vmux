@@ -5,7 +5,7 @@ pub use contract::ContractPlugin;
 pub use editor::FileView;
 pub use lsp::LspPlugin;
 pub use status::FileViewModeRequest;
-pub use vmux_ecs::event::GlobalSearchRequest;
+pub use vmux_contract::event::GlobalSearchRequest;
 
 #[vmux_page::page]
 pub struct EditorPlugin;
@@ -49,7 +49,7 @@ impl Plugin for EditorPlugin {
             explorer::ExplorerPlugin,
             knowledge_board::KnowledgeBoardPlugin,
             markdown_diff::MarkdownDiffPlugin,
-            vmux_ecs::UiStatePlugin::<vmux_ecs::event::FileUiState>::default(),
+            vmux_ecs::UiStatePlugin::<vmux_contract::event::FileUiState>::default(),
             vmux_ecs::UiStatePlugin::<crate::event::ExplorerSearchPaginationUiState>::default(),
         ))
         .add_plugins((

@@ -40,12 +40,12 @@ fn page_ready(
     {
         commands
             .entity(entity)
-            .remove::<(PageView, vmux_ecs::address::AddressScope)>();
+            .remove::<(PageView, vmux_contract::address::AddressScope)>();
         return;
     }
     commands.entity(entity).insert((
         PageView,
-        vmux_ecs::address::AddressScope::subtree(ContainerPlugin::url()),
+        vmux_contract::address::AddressScope::from(ContainerPlugin::url()),
     ));
     if revision.is_none() {
         commands

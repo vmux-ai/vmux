@@ -272,7 +272,7 @@ mod tests {
         assert_eq!(*visibility, Visibility::Hidden);
         assert!(
             app.world()
-                .get::<vmux_ecs::layout::surface::Browser>(entity)
+                .get::<vmux_contract::layout::surface::Browser>(entity)
                 .is_none()
         );
         assert!(app.world().get::<InfrastructureWebview>(entity).is_some());

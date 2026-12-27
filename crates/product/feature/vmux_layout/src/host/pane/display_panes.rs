@@ -212,10 +212,10 @@ fn dismiss_or_expire(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::pane::{PaneBundle, PaneSplit, PaneSplitDirection};
+    use crate::pane::{PaneBundle, PaneSplitBundle, PaneSplitDirection};
     use crate::space::Space;
-    use crate::stack::Stack;
-    use crate::tab::Tab;
+    use crate::stack::StackBundle;
+    use crate::tab::TabBundle;
     use vmux_ecs::Active;
     use vmux_ecs::LastActivatedAt;
     use vmux_ecs::time::TimePlugin;
@@ -231,12 +231,17 @@ mod tests {
         let space = app.world_mut().spawn((Space, Active)).id();
         let tab = app
             .world_mut()
-            .spawn((Tab::bundle(), Active, LastActivatedAt(1), ChildOf(space)))
+            .spawn((
+                TabBundle::default(),
+                Active,
+                LastActivatedAt(1),
+                ChildOf(space),
+            ))
             .id();
         let split = app
             .world_mut()
             .spawn((
-                PaneSplit::bundle(PaneSplitDirection::Row),
+                PaneSplitBundle::from(PaneSplitDirection::Row),
                 LastActivatedAt(1),
                 ChildOf(tab),
             ))
@@ -250,9 +255,9 @@ mod tests {
             .spawn((PaneBundle::default(), LastActivatedAt(1), ChildOf(split)))
             .id();
         app.world_mut()
-            .spawn((Stack::bundle(), LastActivatedAt(1), ChildOf(p0)));
+            .spawn((StackBundle::default(), LastActivatedAt(1), ChildOf(p0)));
         app.world_mut()
-            .spawn((Stack::bundle(), LastActivatedAt(1), ChildOf(p1)));
+            .spawn((StackBundle::default(), LastActivatedAt(1), ChildOf(p1)));
         (app, tab, p0, p1)
     }
 

@@ -1,8 +1,8 @@
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
+use vmux_contract::layout::pane::{Pane, PlaceStackRequest, PlacementStarting, StackPlaced};
+use vmux_contract::layout::stack::{Stack, StackBundle};
 use vmux_contract::session::Session;
-use vmux_ecs::layout::pane::{Pane, PlaceStackRequest, PlacementStarting, StackPlaced};
-use vmux_ecs::layout::stack::Stack;
 use vmux_ecs::{
     EntityTarget, LastActivatedAt, LayoutSet, PageMetadata, ProcessPresentationRequest,
 };
@@ -61,7 +61,7 @@ fn present(
         };
         let source_pane = parent.parent();
         let stack = commands
-            .spawn((Stack::bundle(), LastActivatedAt(0)))
+            .spawn((StackBundle::default(), LastActivatedAt(0)))
             .insert(PageMetadata {
                 url: TerminalPlugin::url().into(),
                 ..Default::default()
@@ -157,12 +157,12 @@ pub(crate) mod test_placement {
     use bevy_app::prelude::*;
     use bevy_ecs::prelude::*;
     use vmux_api::open_target::PaneDirection;
-    use vmux_ecs::OperationState;
-    use vmux_ecs::layout::pane::{
+    use vmux_contract::layout::pane::{
         PaneBundle, PaneSplit, PaneSplitDirection, PlaceStackRequest, PlacementCommitSet,
         PlacementStarting, SpawnCounter, SpawnSeq, StackPlaced,
     };
-    use vmux_ecs::layout::stack::Stack;
+    use vmux_contract::layout::stack::Stack;
+    use vmux_ecs::OperationState;
 
     pub(crate) struct TestPlacementPlugin;
 
@@ -296,8 +296,8 @@ mod tests {
     use super::test_placement::TestPlacementPlugin;
     use super::*;
     use vmux_api::protocol::ProcessId;
-    use vmux_ecs::layout::pane::{PaneBundle, PaneSplit};
-    use vmux_ecs::layout::tab::Tab;
+    use vmux_contract::layout::pane::{PaneBundle, PaneSplit};
+    use vmux_contract::layout::tab::TabBundle;
 
     use super::super::tests::process_id;
     use crate::Terminal;
@@ -323,7 +323,7 @@ mod tests {
     #[test]
     fn process_presentation_does_not_take_focus_from_owner() {
         let mut app = test_app();
-        let tab = app.world_mut().spawn(Tab::bundle()).id();
+        let tab = app.world_mut().spawn(TabBundle::default()).id();
         let pane = app
             .world_mut()
             .spawn((PaneBundle::default(), ChildOf(tab)))
@@ -332,7 +332,7 @@ mod tests {
         let owner = app
             .world_mut()
             .spawn((
-                Stack::bundle(),
+                StackBundle::default(),
                 LastActivatedAt(10),
                 ChildOf(pane),
                 EntityTarget::<Session>::new(session),
@@ -373,7 +373,7 @@ mod tests {
     fn process_presentation_batches_splits_for_one_session() {
         let mut app = test_app();
         app.world_mut().spawn(TerminalPlugin::manifest());
-        let tab = app.world_mut().spawn(Tab::bundle()).id();
+        let tab = app.world_mut().spawn(TabBundle::default()).id();
         let pane = app
             .world_mut()
             .spawn((PaneBundle::default(), ChildOf(tab)))
@@ -382,7 +382,7 @@ mod tests {
         let owner = app
             .world_mut()
             .spawn((
-                Stack::bundle(),
+                StackBundle::default(),
                 LastActivatedAt(10),
                 ChildOf(pane),
                 EntityTarget::<Session>::new(session),
@@ -438,14 +438,14 @@ mod tests {
     fn process_presentation_refuses_a_retired_session_without_splitting() {
         let mut app = test_app();
         app.world_mut().spawn(TerminalPlugin::manifest());
-        let tab = app.world_mut().spawn(Tab::bundle()).id();
+        let tab = app.world_mut().spawn(TabBundle::default()).id();
         let pane = app
             .world_mut()
             .spawn((PaneBundle::default(), ChildOf(tab)))
             .id();
         let session = app.world_mut().spawn(Session).id();
         app.world_mut().spawn((
-            Stack::bundle(),
+            StackBundle::default(),
             ChildOf(pane),
             EntityTarget::<Session>::new(session),
         ));

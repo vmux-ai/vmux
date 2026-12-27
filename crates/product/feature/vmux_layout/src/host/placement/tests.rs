@@ -1,5 +1,6 @@
 use super::*;
 use crate::pane::PaneBundle;
+use crate::stack::StackBundle;
 use bevy_math::prelude::*;
 use bevy_window::Window;
 use vmux_cef::prelude::HostWindow;
@@ -71,7 +72,7 @@ impl Fixture {
         let stack = self
             .app
             .world_mut()
-            .spawn((Stack::bundle(),))
+            .spawn((StackBundle::default(),))
             .insert(PageMetadata {
                 url: "https://example.com".into(),
                 ..Default::default()
@@ -125,7 +126,7 @@ fn same_frame_splits_read_the_preceding_canonical_children() {
     let original = fixture
         .app
         .world_mut()
-        .spawn((Stack::bundle(), ChildOf(fixture.pane)))
+        .spawn((StackBundle::default(), ChildOf(fixture.pane)))
         .insert(PageMetadata {
             url: "https://original.example".into(),
             ..Default::default()
@@ -336,7 +337,7 @@ fn open_beside_stacks_in_active_pane_when_container_is_narrow() {
         fixture
             .app
             .world_mut()
-            .spawn((Stack::bundle(), ChildOf(fixture.pane)))
+            .spawn((StackBundle::default(), ChildOf(fixture.pane)))
             .insert(PageMetadata {
                 url: "https://original.example".into(),
                 ..Default::default()
@@ -386,7 +387,7 @@ fn open_beside_splits_when_container_fits_two_panes() {
     fixture
         .app
         .world_mut()
-        .spawn((Stack::bundle(), ChildOf(fixture.pane)))
+        .spawn((StackBundle::default(), ChildOf(fixture.pane)))
         .insert(PageMetadata {
             url: "https://original.example".into(),
             ..Default::default()
@@ -430,7 +431,7 @@ fn automatic_stack_placement_avoids_splitting_narrow_tab() {
     fixture
         .app
         .world_mut()
-        .spawn((Stack::bundle(), ChildOf(fixture.pane)))
+        .spawn((StackBundle::default(), ChildOf(fixture.pane)))
         .insert(PageMetadata {
             url: "https://original.example".into(),
             ..Default::default()
@@ -438,7 +439,7 @@ fn automatic_stack_placement_avoids_splitting_narrow_tab() {
     let stack = fixture
         .app
         .world_mut()
-        .spawn((Stack::bundle(),))
+        .spawn((StackBundle::default(),))
         .insert(PageMetadata {
             url: "vmux://terminal/".into(),
             ..Default::default()

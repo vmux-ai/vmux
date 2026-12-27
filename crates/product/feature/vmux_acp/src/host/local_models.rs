@@ -7,8 +7,8 @@ use bevy_ecs::prelude::*;
 use bevy_ecs::system::SystemParam;
 use vmux_api::command_bar::{AgentModels, CommandBarPage, ProviderHealth};
 use vmux_api::session::ModelOptionEntry;
+use vmux_contract::layout::space::{FocusedSpace, SpaceHierarchy};
 use vmux_contract::session::{Route as SessionRoute, Session};
-use vmux_ecs::layout::space::{FocusedSpace, SpaceHierarchy};
 use vmux_ecs::time::{DeadlinePlugin, Pacer, ThrottlePolicy};
 use vmux_ecs::{
     DomainSet, EntityTarget, OperationBundle, OperationRetained, OperationState, OperationTarget,

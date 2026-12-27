@@ -358,7 +358,7 @@ fn operation_outputs(
             if let Some(branch) = branch {
                 commands.trigger(vmux_ecs::UiEvent {
                     page: webview,
-                    payload: vmux_ecs::event::space::ProjectActivateRequest {
+                    payload: vmux_api::space::ProjectActivateRequest {
                         path: workspace.clone(),
                         branch,
                         checkout: String::new(),

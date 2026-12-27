@@ -6,8 +6,8 @@ use vmux_ecs::{OperationBundle, OperationRetained, OperationTarget};
 
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
+use vmux_api::lsp::InstallPhase;
 use vmux_ecs::OperationState;
-use vmux_ecs::event::InstallPhase;
 use vmux_job::BlockingTaskFailed;
 use vmux_os::installer::temporary::TemporaryDirectory;
 use vmux_tool::io::{Execute, ExecuteOutcome};

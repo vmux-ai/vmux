@@ -1,7 +1,7 @@
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
-use vmux_ecs::layout::space::{Space, SpaceId};
-use vmux_ecs::layout::window::Main;
+use vmux_contract::layout::space::{Space, SpaceId};
+use vmux_contract::layout::window::Main;
 use vmux_ecs::{Active, DomainSet, Order, PipelinePlugin, UiEvent};
 
 use super::SpaceWindow;
@@ -171,8 +171,8 @@ fn cycle(
 mod tests {
     use super::*;
     use bevy_window::Window;
-    use vmux_ecs::layout::TabLayoutSpawnRequest;
-    use vmux_ecs::layout::window::Main;
+    use vmux_contract::layout::TabLayoutSpawnRequest;
+    use vmux_contract::layout::window::Main;
 
     use crate::host::plugin::lifecycle::SpaceLifecyclePlugin;
     use crate::settings::{GlobalStartupUrl, SpaceConfig};
@@ -191,7 +191,7 @@ mod tests {
         let window = app.world_mut().spawn((Window::default(), Active)).id();
         let root = app
             .world_mut()
-            .spawn(vmux_ecs::layout::window::WindowHost(window))
+            .spawn(vmux_contract::layout::window::WindowHost(window))
             .id();
         let main = app.world_mut().spawn((Main, ChildOf(root))).id();
         for (idx, (id, active)) in [("s1", true), ("s2", false), ("s3", false)]
@@ -199,7 +199,7 @@ mod tests {
             .enumerate()
         {
             let mut entity = app.world_mut().spawn((
-                vmux_ecs::layout::space::SpaceBundle::default(),
+                vmux_contract::layout::space::SpaceBundle::default(),
                 SpaceId(id.into()),
                 Name::new(id),
                 Order(idx as u32),

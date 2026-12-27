@@ -247,7 +247,10 @@ fn deleting_an_omitted_page_flushes_archive_transfer_before_despawn() {
             url: "file:///stale-stack.txt".into(),
             ..Default::default()
         },
-        crate::page_slot::Current::new(Some(surface), metadata),
+        crate::page_slot::Current {
+            surface: Some(surface),
+            metadata,
+        },
     ));
     let mut snapshot = fixture.intent();
     snapshot.tabs[0].root =

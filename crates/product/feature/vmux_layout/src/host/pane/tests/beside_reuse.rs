@@ -2,7 +2,8 @@ use super::*;
 use crate::tab::Tab;
 use bevy_ecs::relationship::Relationship;
 use vmux_api::open_target::PaneDirection;
-use vmux_ecs::{Active, PageOpenId, PageOpenTask};
+use vmux_contract::PageOpenTask;
+use vmux_ecs::{Active, PageOpenId};
 
 #[test]
 fn auto_first_file_splits_terminal_when_terminal_is_newer() {

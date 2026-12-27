@@ -6,8 +6,8 @@ use bevy_ecs::prelude::*;
 use bevy_ecs::system::SystemParam;
 use bevy_tasks::Task;
 use vmux_api::avatar::IdenticonSpec;
+use vmux_contract::workspace::{ProjectSessionActivity, ScopeProjectionRequest};
 use vmux_ecs::UiIpcEventPlugin;
-use vmux_ecs::workspace::{ProjectSessionActivity, ScopeProjectionRequest};
 use vmux_project::contract::{
     ProjectArchiveRequest, ProjectCatalogView, ProjectCloneRequest, ProjectCollectionViewRequest,
     ProjectCreateRequest, ProjectDeleteRequest, ProjectDetailView, ProjectEntry,
@@ -54,8 +54,8 @@ impl Plugin for ProjectPagePlugin {
             ProjectStorePlugin,
             ProjectFormPlugin,
         ))
-        .add_message::<vmux_ecs::NewTabRequest>()
-        .add_message::<vmux_ecs::OpenRequest>()
+        .add_message::<vmux_contract::NewTabRequest>()
+        .add_message::<vmux_contract::OpenRequest>()
         .add_plugins(UiIpcEventPlugin::<(
             ProjectCreateRequest,
             ProjectImportRequest,
@@ -93,9 +93,9 @@ struct Details<'w, 's> {
     registrations: vmux_project::Registrations<'w, 's>,
     choices: Query<'w, 's, &'static Choices>,
     pending: Query<'w, 's, (), With<ProjectCatalogTask>>,
-    hierarchy: vmux_ecs::layout::space::SpaceHierarchy<'w, 's>,
+    hierarchy: vmux_contract::layout::space::SpaceHierarchy<'w, 's>,
     collection_views:
-        Query<'w, 's, &'static vmux_ecs::CollectionView, With<vmux_ecs::layout::space::Space>>,
+        Query<'w, 's, &'static vmux_ecs::CollectionView, With<vmux_contract::layout::space::Space>>,
 }
 
 impl Details<'_, '_> {
@@ -233,9 +233,9 @@ struct ProjectPageQueries<'w, 's> {
     choices: Query<'w, 's, &'static Choices>,
     catalogs: Query<'w, 's, &'static ProjectPageCatalog>,
     revisions: Query<'w, 's, &'static mut ProjectPageRevision>,
-    hierarchy: vmux_ecs::layout::space::SpaceHierarchy<'w, 's>,
+    hierarchy: vmux_contract::layout::space::SpaceHierarchy<'w, 's>,
     collection_views:
-        Query<'w, 's, &'static vmux_ecs::CollectionView, With<vmux_ecs::layout::space::Space>>,
+        Query<'w, 's, &'static vmux_ecs::CollectionView, With<vmux_contract::layout::space::Space>>,
 }
 
 #[derive(Component)]

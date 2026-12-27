@@ -2,8 +2,8 @@ use std::path::{Path, PathBuf};
 
 use bevy_ecs::prelude::*;
 use bevy_ecs::system::SystemParam;
+pub use vmux_contract::workspace::ScopeProjectionRequest;
 use vmux_ecs::page::HostsPage;
-pub use vmux_ecs::workspace::ScopeProjectionRequest;
 use vmux_ecs::{EntityTarget, PageMetadata, PageTransition, UiState};
 use vmux_git::RepoInfoCache;
 use vmux_session::{

@@ -5,7 +5,7 @@ use std::path::Path;
 use dioxus::prelude::*;
 use vmux_api::BuiltinIcon;
 use vmux_api::address::{AddressCrumb, AddressIntent, AddressOption, PageAddress};
-use vmux_ecs::event::space::ProjectActivateRequest;
+use vmux_api::space::ProjectActivateRequest;
 use vmux_ui::components::page_address::{PageBreadcrumbs, PageToolbar, ToolbarControl};
 use vmux_ui::components::status_bar::{StatusBar, StatusBarItem, StatusDotTone};
 use vmux_ui::hooks::send;

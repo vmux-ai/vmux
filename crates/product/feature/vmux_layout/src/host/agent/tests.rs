@@ -1,6 +1,6 @@
 use super::*;
+use vmux_contract::AgentPaneDirection;
 use vmux_contract::agent::{AgentReply, CommandOrigin};
-use vmux_ecs::AgentPaneDirection;
 
 struct OpenBesideFixture {
     app: App,
@@ -235,14 +235,14 @@ fn select_tab_and_open_beside_resolve_targets_in_host_ecs() {
         .id();
     app.world_mut()
         .spawn((crate::pane::Pane, ChildOf(play_tab)));
-    app.world_mut().spawn(
-        crate::active_pane::ActiveStack {
-            tab: Some(tab1),
-            pane: Some(pane1),
-            stack: None,
-        }
-        .local_bundle(),
-    );
+    app.world_mut()
+        .spawn(crate::active_pane::LocalActiveStackBundle::from(
+            crate::active_pane::ActiveStack {
+                tab: Some(tab1),
+                pane: Some(pane1),
+                stack: None,
+            },
+        ));
 
     let ok_select_id = vmux_api::protocol::AgentRequestId::new();
     let inactive_select_id = vmux_api::protocol::AgentRequestId::new();

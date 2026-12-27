@@ -137,7 +137,7 @@ impl OverridesFixture {
             .non_send_mut::<Browsers>()
             .set_externally_hosted(page);
 
-        app.world_mut().spawn(vmux_ecs::PageOpenTask {
+        app.world_mut().spawn(vmux_contract::PageOpenTask {
             id: vmux_ecs::PageOpenId::new(),
             stack: page,
             url: ShortcutPlugin::url().to_string(),

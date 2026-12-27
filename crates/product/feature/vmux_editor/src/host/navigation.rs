@@ -2,7 +2,7 @@ use std::path::{Path, PathBuf};
 
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
-use vmux_ecs::event::RecordVisitRequest;
+use vmux_contract::event::RecordVisitRequest;
 
 mod checkout;
 mod goto;
@@ -18,19 +18,19 @@ impl Plugin for NavigationPlugin {
 }
 
 #[derive(Component, Clone, PartialEq)]
-pub(crate) struct CheckoutPreview(pub(crate) vmux_ecs::event::FileCheckoutState);
+pub(crate) struct CheckoutPreview(pub(crate) vmux_contract::event::FileCheckoutState);
 
 #[derive(bevy_ecs::system::SystemParam)]
 pub(crate) struct CheckoutContext<'w, 's> {
     info: Query<'w, 's, &'static vmux_git::RepoInfoCache>,
-    hierarchy: vmux_ecs::layout::tab::TabHierarchy<'w, 's>,
+    hierarchy: vmux_contract::layout::tab::TabHierarchy<'w, 's>,
     tabs: Query<
         'w,
         's,
         (
-            Ref<'static, vmux_ecs::layout::tab::Tab>,
-            Option<&'static vmux_ecs::layout::tab::TabWorktree>,
-            Option<&'static vmux_ecs::layout::tab::TabWorkspace>,
+            Ref<'static, vmux_contract::layout::tab::Tab>,
+            Option<&'static vmux_contract::layout::tab::TabWorktree>,
+            Option<&'static vmux_contract::layout::tab::TabWorkspace>,
         ),
     >,
     previews: Query<'w, 's, (), With<CheckoutPreview>>,
@@ -44,7 +44,7 @@ impl CheckoutContext<'_, '_> {
         &self,
         entity: Entity,
         path: &Path,
-    ) -> Option<vmux_ecs::event::FileCheckoutState> {
+    ) -> Option<vmux_contract::event::FileCheckoutState> {
         let tab = self.hierarchy.entity(entity)?;
         let (tab, worktree, workspace) = self.tabs.get(tab).ok()?;
         let cwd = PathBuf::from(tab.startup_dir.as_ref()?);
@@ -75,7 +75,7 @@ impl CheckoutContext<'_, '_> {
         if checkout == current {
             return None;
         }
-        Some(vmux_ecs::event::FileCheckoutState {
+        Some(vmux_contract::event::FileCheckoutState {
             path: path.to_string_lossy().into_owned(),
             repository: repository.as_path().to_string_lossy().into_owned(),
             checkout: checkout.to_string_lossy().into_owned(),
@@ -193,7 +193,7 @@ mod tests {
     use std::sync::{Arc, Mutex};
     use vmux_api::BinEvent;
     use vmux_cef::prelude::Browsers;
-    use vmux_ecs::event::FileUiState;
+    use vmux_contract::event::FileUiState;
 
     struct GotoSession {
         app: App,

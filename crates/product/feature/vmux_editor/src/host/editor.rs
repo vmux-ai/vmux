@@ -11,8 +11,8 @@ use crate::rope::LineCount;
 
 #[derive(Component, Clone, Debug)]
 #[require(
-    vmux_ecs::FileUiStateUpdates,
-    vmux_ecs::page::HandlesPaneFontZoom,
+    vmux_contract::FileUiStateUpdates,
+    vmux_contract::page::HandlesPaneFontZoom,
     super::address::AddressSource,
     FileDocumentRevision,
     crate::host::panel::FilePanel,
@@ -126,16 +126,16 @@ impl FileViewPath<'_> {
         url
     }
 
-    pub(crate) fn document_kind(self) -> vmux_ecs::event::FileDocumentKind {
+    pub(crate) fn document_kind(self) -> vmux_contract::event::FileDocumentKind {
         if ParsedNote::supports(self.0) {
-            vmux_ecs::event::FileDocumentKind::Markdown
+            vmux_contract::event::FileDocumentKind::Markdown
         } else if crate::host::config_form::ConfigPath(self.0)
             .format()
             .is_some()
         {
-            vmux_ecs::event::FileDocumentKind::Config
+            vmux_contract::event::FileDocumentKind::Config
         } else {
-            vmux_ecs::event::FileDocumentKind::Text
+            vmux_contract::event::FileDocumentKind::Text
         }
     }
 }

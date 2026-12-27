@@ -6,13 +6,14 @@ use vmux_api::PageIcon;
 use vmux_api::VmuxRoute;
 use vmux_cef::core::prelude::WebviewCefStateEvent;
 use vmux_cef::prelude::*;
-use vmux_ecs::launcher::RendersLauncherPanel;
-pub use vmux_ecs::layout::surface::{
+use vmux_contract::Url;
+use vmux_contract::launcher::RendersLauncherPanel;
+pub use vmux_contract::layout::surface::{
     Browser, HostedPageBundle, HostedSurface, LayoutCef, Loading, NavigationState, ReloadRevision,
 };
-use vmux_ecs::layout::window::WindowHost;
+use vmux_contract::layout::window::WindowHost;
+use vmux_ecs::PageMetadata;
 use vmux_ecs::page::{HostsPage, PageManifest, PagePlacement};
-use vmux_ecs::{PageMetadata, Url};
 use vmux_flex::prelude::*;
 
 #[derive(Bundle)]

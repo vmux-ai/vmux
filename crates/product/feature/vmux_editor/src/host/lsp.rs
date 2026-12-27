@@ -50,12 +50,12 @@ fn spawn_tool_provider(mut commands: Commands) {
 
 #[derive(Component, Clone)]
 pub struct LintDiagnosticsSender(
-    pub(crate) crossbeam_channel::Sender<(PathBuf, Vec<vmux_ecs::event::FileDiagnostic>)>,
+    pub(crate) crossbeam_channel::Sender<(PathBuf, Vec<vmux_contract::event::FileDiagnostic>)>,
 );
 
 #[derive(Component, Clone)]
 pub(crate) struct LintDiagnosticsInbox(
-    pub(crate) crossbeam_channel::Receiver<(PathBuf, Vec<vmux_ecs::event::FileDiagnostic>)>,
+    pub(crate) crossbeam_channel::Receiver<(PathBuf, Vec<vmux_contract::event::FileDiagnostic>)>,
 );
 
 #[cfg(test)]

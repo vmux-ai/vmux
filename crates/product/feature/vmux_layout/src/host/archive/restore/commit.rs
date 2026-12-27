@@ -78,7 +78,7 @@ impl Command for BindingValidation {
                 || world
                     .get::<Children>(live)
                     .is_some_and(|children| !children.is_empty())
-                || world.get::<vmux_ecs::PageNavigation>(live).is_some()
+                || world.get::<vmux_contract::PageNavigation>(live).is_some()
             {
                 return Err("archive page mapping changed owner or scope".into());
             }
@@ -142,7 +142,7 @@ impl Command for PromotionCommit {
                 .map_or(1.0, |size| size.flex_grow);
             world
                 .entity_mut(live)
-                .insert(crate::pane::PaneSplit::bundle(direction));
+                .insert(crate::pane::PaneSplitBundle::from(direction));
             ApplyWeight(live, live_weight).apply(world);
             world.entity_mut(archive).remove::<Promotion>();
         }
@@ -179,7 +179,7 @@ impl Command for SurvivorPromotion {
                 .unwrap_or_default();
             let survivor = world
                 .spawn((
-                    crate::pane::PaneSplit::bundle(direction),
+                    crate::pane::PaneSplitBundle::from(direction),
                     ChildOf(live),
                     vmux_ecs::LastActivatedAt(0),
                 ))
@@ -240,7 +240,7 @@ fn consume(
         if let Some(launch) = page.launch {
             world.entity_mut(stack).insert(launch);
         }
-        if let Some(workspace) = world.get::<vmux_ecs::WorkspaceKind>(archive).copied() {
+        if let Some(workspace) = world.get::<vmux_contract::WorkspaceKind>(archive).copied() {
             world.entity_mut(stack).insert(workspace);
         }
         if !page.url.is_empty() {
@@ -347,7 +347,7 @@ impl Command for EmptyScaffoldCheck {
     fn apply(self, world: &mut World) -> Self::Out {
         let mut nodes = vec![self.node];
         while let Some(node) = nodes.pop() {
-            if world.get::<vmux_ecs::PageNavigation>(node).is_some() {
+            if world.get::<vmux_contract::PageNavigation>(node).is_some() {
                 return Ok(false);
             }
             if world

@@ -3,11 +3,12 @@ use bevy_ecs::relationship::Relationship;
 use bevy_window::PrimaryWindow;
 use bevy_window::prelude::*;
 use vmux_cef::prelude::HostWindow;
+use vmux_contract::WorkspaceKind;
 use vmux_contract::store::PageRestore;
 use vmux_contract::terminal::TerminalLaunch;
 use vmux_contract::{ArchivedPage, ArchivedPagePosition, ArchivedTabPage, PaneStep, SplitAxis};
 use vmux_ecs::LastActivatedAt;
-use vmux_ecs::{Active, PageMetadata, PageOpenTarget, UnixMillis, WorkspaceKind};
+use vmux_ecs::{Active, PageMetadata, PageOpenTarget, UnixMillis};
 
 use super::super::reopen::ReopenClosedPage;
 use super::fixture::Fixture;

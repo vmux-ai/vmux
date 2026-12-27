@@ -13,10 +13,10 @@ use bevy_window::PrimaryWindow;
 use bevy_world_serialization::{DynamicWorldBuilder, WorldFilter};
 use moonshine_save::prelude::*;
 use moonshine_save::save::{EntityFilter, SaveEvent};
+use vmux_contract::layout::window::WindowHierarchy;
 #[cfg(test)]
 use vmux_contract::store::WorkspaceStored;
 use vmux_contract::store::{WorkspaceSaveRequest, WorkspaceStore};
-use vmux_ecs::layout::window::WindowHierarchy;
 use vmux_ecs::{EntityTarget, JobWake, Uuid};
 use vmux_path::AtomicFile;
 use vmux_store::AutoSave;

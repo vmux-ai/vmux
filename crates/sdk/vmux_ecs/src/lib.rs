@@ -25,15 +25,12 @@ pub use bevy_ecs::error::{
 };
 pub use cascade_remove::CascadeRemovePlugin;
 pub use component::{
-    Active, Bookmark, BookmarkOrder, CheckUpdatesRequest, Collapsed, CollectionView, Cwd,
-    Description, EffectiveStartupUrl, EntityTarget, EntityTargetOps, Folder, GlobalStartupDir,
-    GlobalStartupUrl, HandlesPaneFontZoom, HandlesPaneRestart, HostShell, JsonArguments,
-    KeyboardOwner, PagePresented, PaneFontZoomChange, PaneFontZoomRequest, PaneRestartRequest,
-    PendingPrompt, Pin, RegistrationOrder, Terminal, TransitionType, TuiWindow, Url, Uuid, Visit,
-    VisitCount, VisitedUrl, WindowFullscreen, WindowFullscreenSet,
+    Active, CheckUpdatesRequest, Collapsed, CollectionView, Cwd, Description, EntityTarget,
+    EntityTargetOps, HostShell, JsonArguments, KeyboardOwner, PagePresented, Pin,
+    RegistrationOrder, Uuid, WindowFullscreen, WindowFullscreenSet,
 };
 #[cfg(feature = "contracts")]
-pub use component::{PendingPromptAttachments, ProcessAnchor, ProcessAnchorError};
+pub use component::{ProcessAnchor, ProcessAnchorError};
 pub use despawn_children::DespawnChildrenOnRemovePlugin;
 pub use dirty::{Dirty, DirtyPlugin, DirtySet};
 pub use drag_drop::{
@@ -52,8 +49,6 @@ pub use feedback::{
     ToastEntry, ToastPlugin, ToastQueue, ToastSet, ToastSeverity, TriggerToastAction,
     UndoToastBridgePlugin, UndoToastBridgeSet,
 };
-#[cfg(all(feature = "ui", feature = "headless-host"))]
-pub use file_ui_state::{FileUiStateUpdates, FileUiStateWrite};
 pub use frame::{FrameSchedulePlugin, FrameSet};
 pub use generation::{
     AtGeneration, AtGenerationOps, Generation, GenerationOps, GenerationPlugin, GenerationSet,
@@ -68,16 +63,9 @@ pub use interaction::{
     TextDraft,
 };
 pub use job_wake::{JobWake, TaskPoll, WakeOnAddPlugin};
-#[cfg(all(host, feature = "headless-host"))]
-pub use launcher::{
-    CommandBarContribution, CommandBarQueryChanged, ContributedCommandChosen,
-    ContributionActivated, HostsLauncher, InlineTransitionRequested, LauncherDismissRequest,
-    RendersLauncherPanel, RestoreKeyboardToStack, StackInPaneChosen, StartInlineTransition,
-    StartInlineTransitionView, WorkspaceSelectionStateOps,
-};
 pub use lease::{LeaseGranted, LeaseMode, LeasePlugin, LeaseSet, PendingLease};
 #[cfg(feature = "contracts")]
-pub use notify::{AgentAttention, AgentDoneUnseen, BellReceived, OsNotify, TerminalAlertUnseen};
+pub use notify::OsNotify;
 pub use operation::{
     Operation, OperationAdmitted, OperationBundle, OperationCompleted, OperationError,
     OperationKind, OperationPlugin, OperationPolicy, OperationRetained, OperationRetry,
@@ -89,12 +77,7 @@ pub use order::{Order, OrderPlugin, OrderPosition, OrderSet, ReorderRequest, Reo
 #[cfg(feature = "contracts")]
 pub use page_metadata::{PageIdentity, PageMetadata};
 #[cfg(all(host, feature = "headless-host"))]
-pub use page_open::{
-    AgentOpenBeside, AgentPaneDirection, CefPageAttachRequest, NewTabRequest, OpenPolicy,
-    OpenRequest, PageNavigation, PageNavigationOps, PageOpenDeferred, PageOpenError,
-    PageOpenHandled, PageOpenId, PageOpenRequest, PageOpenSet, PageOpenTarget, PageOpenTask,
-    PageTransition,
-};
+pub use page_open::{PageOpenId, PageOpenRequest, PageOpenSet, PageOpenTarget, PageTransition};
 pub use pipeline::{
     CommandSet, DomainSet, FinalizeSet, IngressSet, LayoutProjectionSet, LayoutSet,
     NativePresentationSet, PipelinePlugin, PointerSet, PresentSet, SessionSet, ToolCallSet,
@@ -145,14 +128,7 @@ pub use undo::{
     ClearUndo, DismissUndoToast, RecordUndo, RedoApplied, RedoRequest, UndoApplied, UndoConfig,
     UndoEntry, UndoPlugin, UndoRequest, UndoSet, UndoStack, UndoToast,
 };
-pub use workspace::WorkspaceKind;
-#[cfg(all(host, feature = "headless-host"))]
-pub use workspace::{ComputeFocusSet, LayoutStartupSet, StackCommandSet, TabCommandSet};
 
-#[cfg(all(host, feature = "host"))]
-pub mod address;
-#[cfg(all(host, feature = "headless-host"))]
-pub mod browser;
 mod cascade_remove;
 #[cfg(feature = "cli")]
 pub mod cli;
@@ -161,12 +137,8 @@ mod despawn_children;
 mod dirty;
 pub mod drag_drop;
 mod error_handler;
-#[cfg(feature = "contracts")]
-pub mod event;
 mod external_identity;
 pub mod feedback;
-#[cfg(all(feature = "ui", feature = "headless-host"))]
-mod file_ui_state;
 mod frame;
 mod generation;
 #[cfg(all(host, feature = "headless-host"))]
@@ -176,10 +148,6 @@ mod identity;
 pub mod input;
 pub mod interaction;
 mod job_wake;
-#[cfg(feature = "contracts")]
-pub mod launcher;
-#[cfg(all(host, feature = "host"))]
-pub mod layout;
 mod lease;
 #[cfg(feature = "contracts")]
 pub mod notify;
@@ -193,7 +161,6 @@ pub mod page_location;
 pub mod page_metadata;
 #[cfg(all(host, feature = "headless-host"))]
 pub mod page_open;
-pub mod pane;
 pub mod pipeline;
 mod platform;
 mod primitives;
@@ -231,7 +198,6 @@ pub mod clipboard {
 pub mod watch;
 #[cfg(all(host, feature = "watch"))]
 mod watch_runtime;
-pub mod workspace;
 
 #[cfg(test)]
 mod tests {
@@ -272,29 +238,10 @@ mod tests {
         assert_sparse_set::<crate::ShutdownPending>(&mut world);
 
         #[cfg(all(host, feature = "headless-host"))]
-        {
-            assert_sparse_set::<crate::PageTransition>(&mut world);
-            assert_sparse_set::<crate::PageOpenHandled>(&mut world);
-            assert_sparse_set::<crate::PageOpenDeferred>(&mut world);
-            assert_sparse_set::<crate::browser::SensitivePaneMask>(&mut world);
-        }
+        assert_sparse_set::<crate::PageTransition>(&mut world);
 
         #[cfg(all(host, feature = "host"))]
-        {
-            assert_sparse_set::<crate::page::PrewarmedPage>(&mut world);
-            assert_sparse_set::<crate::layout::CloseRequiresConfirmation>(&mut world);
-            assert_sparse_set::<crate::layout::Loading>(&mut world);
-            assert_sparse_set::<crate::layout::CurrentSpace>(&mut world);
-            assert_sparse_set::<crate::layout::SynchronizePanes>(&mut world);
-            assert_sparse_set::<crate::layout::Retiring>(&mut world);
-            assert_sparse_set::<crate::layout::SurfacePaintReady>(&mut world);
-            assert_sparse_set::<crate::layout::SurfacePresentationReady>(&mut world);
-            assert_sparse_set::<crate::layout::SurfaceTransitionReady>(&mut world);
-            assert_sparse_set::<crate::layout::SurfaceHandoffFailed>(&mut world);
-            assert_sparse_set::<crate::layout::SurfaceBlocked>(&mut world);
-            assert_sparse_set::<crate::layout::SurfaceInteractionRestore>(&mut world);
-            assert_sparse_set::<crate::layout::RetiredSurface>(&mut world);
-        }
+        assert_sparse_set::<crate::page::PrewarmedPage>(&mut world);
 
         #[cfg(feature = "ui")]
         {
@@ -307,9 +254,6 @@ mod tests {
             assert_sparse_set::<crate::record::Deleted>(&mut world);
             assert_sparse_set::<crate::record::Dirty>(&mut world);
         }
-
-        #[cfg(feature = "contracts")]
-        assert_sparse_set::<crate::AgentDoneUnseen>(&mut world);
 
         #[cfg(all(host, feature = "watch"))]
         {

@@ -2,7 +2,9 @@ use bevy_ecs::prelude::*;
 use bevy_transform::components::Transform;
 use vmux_flex::{AlignItems, JustifyContent, Node, Val};
 
-pub use vmux_ecs::pane::PaneSplitGaps;
+pub use vmux_contract::pane::{
+    PaneSplitApplied, PaneSplitBundle, PaneSplitGaps, PaneSplitGapsApplied, PaneSplitNode,
+};
 
 use crate::{Pane, PaneSize};
 

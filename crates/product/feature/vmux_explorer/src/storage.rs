@@ -2,7 +2,7 @@ use std::fs::{self, DirEntry, Metadata, OpenOptions};
 use std::io;
 use std::path::{Path, PathBuf};
 
-use vmux_ecs::event::FileDirEntry;
+use vmux_contract::event::FileDirEntry;
 
 pub(crate) struct ExplorerStorage<'a>(pub(crate) &'a Path);
 

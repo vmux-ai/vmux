@@ -356,7 +356,7 @@ fn closing_last_desktop_window_emits_hide_all_windows_and_ignores_tui_windows() 
 
     let desktop = app.world_mut().spawn(Window::default()).id();
     app.world_mut()
-        .spawn((Window::default(), vmux_ecs::TuiWindow));
+        .spawn((Window::default(), vmux_contract::TuiWindow));
     app.world_mut()
         .resource_mut::<Messages<WindowCloseRequested>>()
         .write(WindowCloseRequested { window: desktop });

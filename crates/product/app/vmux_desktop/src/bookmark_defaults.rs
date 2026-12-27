@@ -2,7 +2,7 @@ use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
 use vmux_app::bookmark::BookmarkDefaults;
 use vmux_browser::BrowserSettings;
-use vmux_ecs::LayoutStartupSet;
+use vmux_contract::LayoutStartupSet;
 
 pub struct BookmarkDefaultsSyncPlugin;
 

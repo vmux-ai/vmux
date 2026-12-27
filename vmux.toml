@@ -427,24 +427,6 @@ tier = "sdk"
 in_sdk_closure = true
 
 [[publish.crates]]
-name = "vmux_contract"
-dir = "crates/product/vmux_contract"
-tier = "product"
-in_sdk_closure = false
-
-[[publish.crates]]
-name = "vmux_account"
-dir = "crates/product/feature/vmux_account"
-tier = "product"
-in_sdk_closure = false
-
-[[publish.crates]]
-name = "vmux_container"
-dir = "crates/product/feature/vmux_container"
-tier = "product"
-in_sdk_closure = false
-
-[[publish.crates]]
 name = "vmux_dx"
 dir = "crates/sdk/vmux_dx"
 tier = "sdk"
@@ -461,6 +443,24 @@ name = "vmux_sdk"
 dir = "crates/sdk/vmux_sdk"
 tier = "sdk"
 in_sdk_closure = true
+
+[[publish.crates]]
+name = "vmux_contract"
+dir = "crates/product/vmux_contract"
+tier = "product"
+in_sdk_closure = false
+
+[[publish.crates]]
+name = "vmux_account"
+dir = "crates/product/feature/vmux_account"
+tier = "product"
+in_sdk_closure = false
+
+[[publish.crates]]
+name = "vmux_container"
+dir = "crates/product/feature/vmux_container"
+tier = "product"
+in_sdk_closure = false
 
 [[publish.crates]]
 name = "vmux_history"

@@ -27,7 +27,7 @@ pub(super) struct SideSheetProjection {
 impl SideSheetProjection {
     pub(super) fn from_sources(
         panes: &PaneTreeState,
-        spaces: &vmux_ecs::event::space::SpacesListEvent,
+        spaces: &vmux_contract::event::space::SpacesListEvent,
         current: Option<&Self>,
     ) -> Self {
         let active_space = spaces.spaces.iter().find(|space| space.is_active).cloned();

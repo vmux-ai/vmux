@@ -1,1 +1,1 @@
-pub use vmux_ecs::layout::space::SpaceProfile as Profile;
+pub use vmux_contract::layout::space::SpaceProfile as Profile;

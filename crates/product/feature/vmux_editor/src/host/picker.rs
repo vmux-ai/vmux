@@ -66,13 +66,13 @@ impl From<EditorPicks<'_>> for CommandBarOpenRequest {
             ]
         } else if picker.is(EditorPicker::ENCODING_REOPEN) || picker.is(EditorPicker::ENCODING_SAVE)
         {
-            vmux_ecs::event::FileEncoding::ALL
+            vmux_contract::event::FileEncoding::ALL
                 .iter()
                 .map(|encoding| CommandBarPickRow {
-                    label: encoding.label().into(),
+                    label: encoding.to_string(),
                     pick: CommandBarPick::Typed {
                         picker: picker.clone(),
-                        value: encoding.label().into(),
+                        value: encoding.to_string(),
                     },
                 })
                 .collect()

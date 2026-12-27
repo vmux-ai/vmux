@@ -2,10 +2,10 @@ use bevy_ecs::prelude::*;
 use bevy_ecs::relationship::Relationship;
 use bevy_ecs::system::SystemParam;
 use vmux_api::command_bar::CommandBarTab;
+use vmux_contract::layout::pane::Pane;
+use vmux_contract::layout::stack::{LayoutFocus, Stack};
+use vmux_contract::layout::surface::{Browser, StackSurface};
 use vmux_ecs::PageMetadata;
-use vmux_ecs::layout::pane::Pane;
-use vmux_ecs::layout::stack::{LayoutFocus, Stack};
-use vmux_ecs::layout::surface::{Browser, StackSurface};
 use vmux_i18n::{Locale, TranslationValue};
 
 #[derive(SystemParam)]

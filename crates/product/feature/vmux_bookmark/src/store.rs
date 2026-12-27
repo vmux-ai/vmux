@@ -6,11 +6,10 @@ use std::path::Path;
 use std::time::Duration;
 use tracing::{error, warn};
 use vmux_api::bookmark::{BookmarkFolderSettings, SmartBookmarkFolder};
-use vmux_ecs::LayoutStartupSet;
+use vmux_contract::LayoutStartupSet;
+use vmux_contract::{Bookmark, BookmarkOrder, Folder, Pin};
 use vmux_ecs::time::BackoffPolicy;
-use vmux_ecs::{
-    Bookmark, BookmarkOrder, Collapsed, Failure, Folder, Loading, PageMetadata, Pin, Ready, Uuid,
-};
+use vmux_ecs::{Collapsed, Failure, Loading, PageMetadata, Ready, Uuid};
 use vmux_profile::SessionEnvironment;
 use vmux_store::snapshot::{LoadWorldSnapshot, SaveWorldSnapshot};
 use vmux_store::{

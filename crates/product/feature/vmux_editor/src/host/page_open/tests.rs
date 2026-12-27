@@ -1,8 +1,8 @@
 use super::*;
 use bevy_ecs::message::Messages;
+use vmux_contract::event::FileOpenEvent;
 use vmux_ecs::PageOpenId;
 use vmux_ecs::UiEvent;
-use vmux_ecs::event::FileOpenEvent;
 
 use super::super::explorer::{ExplorerState, TabsPlugin};
 use super::super::file_lifecycle::FileDir;
@@ -15,13 +15,13 @@ fn commit_ready_handoffs(
         (
             Entity,
             &ChildOf,
-            &vmux_ecs::layout::surface::SurfaceHandoff,
+            &vmux_contract::layout::surface::SurfaceHandoff,
             Option<&vmux_ecs::PageMetadata>,
         ),
         (
             With<vmux_ecs::page::PageReady>,
-            With<vmux_ecs::layout::surface::SurfacePaintReady>,
-            With<vmux_ecs::layout::surface::SurfacePresentationReady>,
+            With<vmux_contract::layout::surface::SurfacePaintReady>,
+            With<vmux_contract::layout::surface::SurfacePresentationReady>,
         ),
     >,
     mut commands: Commands,
@@ -31,16 +31,16 @@ fn commit_ready_handoffs(
             commands.entity(*previous).try_despawn();
         }
         commands.entity(surface).remove::<(
-            vmux_ecs::layout::surface::SurfaceHandoff,
+            vmux_contract::layout::surface::SurfaceHandoff,
             vmux_ecs::PageTransition,
         )>();
         commands
             .entity(parent.parent())
-            .remove::<vmux_ecs::layout::surface::Transition>()
-            .insert(vmux_ecs::layout::surface::Current::new(
-                Some(surface),
-                metadata.cloned().unwrap_or_default(),
-            ));
+            .remove::<vmux_contract::layout::surface::Transition>()
+            .insert(vmux_contract::layout::surface::Current {
+                surface: Some(surface),
+                metadata: metadata.cloned().unwrap_or_default(),
+            });
     }
 }
 
@@ -65,9 +65,7 @@ impl PageOpenFixture {
 
     fn task(app: &mut App, stack: Entity, url: &str) -> PageOpenTask {
         let id = PageOpenId::new();
-        app.world_mut()
-            .entity_mut(stack)
-            .insert(PageNavigation::new(id));
+        app.world_mut().entity_mut(stack).insert(PageNavigation(id));
         PageOpenTask {
             id,
             stack,
@@ -112,14 +110,14 @@ impl EditorStack {
             .find(|child| {
                 self.app
                     .world()
-                    .get::<vmux_ecs::layout::surface::SurfaceHandoff>(*child)
+                    .get::<vmux_contract::layout::surface::SurfaceHandoff>(*child)
                     .is_some()
             });
         if let Some(incoming) = incoming {
             self.app.world_mut().entity_mut(incoming).insert((
                 vmux_ecs::page::PageReady {},
-                vmux_ecs::layout::surface::SurfacePaintReady,
-                vmux_ecs::layout::surface::SurfacePresentationReady,
+                vmux_contract::layout::surface::SurfacePaintReady,
+                vmux_contract::layout::surface::SurfacePresentationReady,
             ));
             self.app.update();
         }
@@ -192,7 +190,7 @@ fn file_open_records_history_visit() {
     app.update();
     let messages = app
         .world()
-        .resource::<Messages<vmux_ecs::event::RecordVisitRequest>>();
+        .resource::<Messages<vmux_contract::event::RecordVisitRequest>>();
     let mut cursor = messages.get_cursor();
     let recorded: Vec<_> = cursor.read(messages).collect();
     assert_eq!(recorded.len(), 1);
@@ -281,7 +279,7 @@ fn code_page_opens_the_readme_in_the_owning_spaces_working_directory() {
     let tab = stack
         .app
         .world_mut()
-        .spawn(vmux_ecs::layout::tab::Tab {
+        .spawn(vmux_contract::layout::tab::Tab {
             name: "Workspace".to_string(),
             startup_dir: Some(working.path().to_string_lossy().into_owned()),
         })
@@ -315,15 +313,15 @@ fn code_bookmark_uses_the_spaces_project_instead_of_the_legacy_root_directory() 
         .app
         .world_mut()
         .spawn((
-            vmux_ecs::layout::space::Space,
-            vmux_ecs::layout::space::EffectiveStartupDir(Some(project.path().to_path_buf())),
+            vmux_contract::layout::space::Space,
+            vmux_contract::layout::space::EffectiveStartupDir(Some(project.path().to_path_buf())),
         ))
         .id();
     let tab = stack
         .app
         .world_mut()
         .spawn((
-            vmux_ecs::layout::tab::Tab {
+            vmux_contract::layout::tab::Tab {
                 name: "Project".into(),
                 startup_dir: Some("/".into()),
             },
@@ -352,14 +350,14 @@ fn code_bookmark_opens_the_selected_worktrees_readme() {
         .app
         .world_mut()
         .spawn((
-            vmux_ecs::layout::tab::Tab {
+            vmux_contract::layout::tab::Tab {
                 name: "Project".into(),
                 startup_dir: Some("/".into()),
             },
-            vmux_ecs::layout::tab::TabWorkspace {
+            vmux_contract::layout::tab::TabWorkspace {
                 project_dir: repository.path().to_string_lossy().into_owned(),
             },
-            vmux_ecs::layout::tab::TabWorktree {
+            vmux_contract::layout::tab::TabWorktree {
                 repo_root: repository.path().to_string_lossy().into_owned(),
                 checkout_dir: checkout.path().to_string_lossy().into_owned(),
                 branch: "feature".into(),
@@ -429,7 +427,7 @@ fn opening_editor_retains_the_previous_surface_until_paint() {
     let navigation = PageOpenId::new();
     let stack = app
         .world_mut()
-        .spawn(vmux_ecs::PageNavigation::new(navigation))
+        .spawn(vmux_contract::PageNavigation(navigation))
         .id();
     let previous = app.world_mut().spawn((Browser, ChildOf(stack))).id();
     app.world_mut().spawn(PageOpenTask {
@@ -444,7 +442,7 @@ fn opening_editor_retains_the_previous_surface_until_paint() {
     assert!(app.world().get_entity(previous).is_ok());
     assert!(
         app.world()
-            .get::<vmux_ecs::layout::surface::SurfaceBlocked>(previous)
+            .get::<vmux_contract::layout::surface::SurfaceBlocked>(previous)
             .is_some()
     );
     let incoming = app
@@ -457,7 +455,7 @@ fn opening_editor_retains_the_previous_surface_until_paint() {
     assert!(app.world().get::<FileView>(incoming).is_some());
     assert!(
         app.world()
-            .get::<vmux_ecs::layout::surface::SurfaceHandoff>(incoming)
+            .get::<vmux_contract::layout::surface::SurfaceHandoff>(incoming)
             .is_some()
     );
     assert_eq!(
@@ -505,8 +503,8 @@ fn knowledge_page_opens_its_landing_note() {
         Some(expected)
     );
     assert_eq!(
-        stack.app.world().get::<vmux_ecs::WorkspaceKind>(page),
-        Some(&vmux_ecs::WorkspaceKind::Knowledge)
+        stack.app.world().get::<vmux_contract::WorkspaceKind>(page),
+        Some(&vmux_contract::WorkspaceKind::Knowledge)
     );
 }
 
@@ -520,15 +518,15 @@ fn opening_the_same_knowledge_file_as_code_updates_its_workspace_context() {
 
     assert_eq!(stack.pages(), vec![page]);
     assert_eq!(
-        stack.app.world().get::<vmux_ecs::WorkspaceKind>(page),
-        Some(&vmux_ecs::WorkspaceKind::Editor)
+        stack.app.world().get::<vmux_contract::WorkspaceKind>(page),
+        Some(&vmux_contract::WorkspaceKind::Editor)
     );
     assert_eq!(
         stack
             .app
             .world()
-            .get::<vmux_ecs::WorkspaceKind>(stack.stack),
-        Some(&vmux_ecs::WorkspaceKind::Editor)
+            .get::<vmux_contract::WorkspaceKind>(stack.stack),
+        Some(&vmux_contract::WorkspaceKind::Editor)
     );
 }
 
@@ -543,7 +541,7 @@ fn restoring_a_knowledge_file_accepts_task_or_stack_restore_ownership() {
             .app
             .world_mut()
             .entity_mut(stack.stack)
-            .insert(vmux_ecs::WorkspaceKind::Knowledge);
+            .insert(vmux_contract::WorkspaceKind::Knowledge);
         let url = vmux_path::FileUrl::from_path(&path, None, None, None);
         let task = PageOpenFixture::task(&mut stack.app, stack.stack, &url);
         if restore_on_stack {
@@ -562,8 +560,8 @@ fn restoring_a_knowledge_file_accepts_task_or_stack_restore_ownership() {
 
         let page = stack.page();
         assert_eq!(
-            stack.app.world().get::<vmux_ecs::WorkspaceKind>(page),
-            Some(&vmux_ecs::WorkspaceKind::Knowledge)
+            stack.app.world().get::<vmux_contract::WorkspaceKind>(page),
+            Some(&vmux_contract::WorkspaceKind::Knowledge)
         );
     }
 }

@@ -4,10 +4,8 @@ use bevy_app::prelude::*;
 use bevy_ecs::entity::EntityHashSet;
 use bevy_ecs::prelude::*;
 use bevy_ecs::system::Commands;
-use vmux_ecs::{
-    Bookmark, BookmarkOrder, Folder, PageMetadata, Pin, RecordRecent, RecordUndo, RemoveRecent,
-    Uuid,
-};
+use vmux_contract::{Bookmark, BookmarkOrder, Folder};
+use vmux_ecs::{PageMetadata, Pin, RecordRecent, RecordUndo, RemoveRecent, Uuid};
 
 use super::request::{
     MovePinRequest, MoveRequest, PinRequest, PinUrlRequest, RenameRequest, ReorderPinRequest,

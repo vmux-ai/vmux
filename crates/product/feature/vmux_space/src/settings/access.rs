@@ -3,7 +3,7 @@ use std::path::PathBuf;
 
 use bevy_ecs::prelude::*;
 use bevy_ecs::system::SystemParam;
-use vmux_ecs::event::{ProjectRow, ProjectRowKind};
+use vmux_contract::event::{ProjectRow, ProjectRowKind};
 
 use super::{
     DirSource, GlobalStartupUrl, SpaceConfig, SpaceKey, SpaceOverrides, SpaceProject, StartupDir,

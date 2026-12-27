@@ -4,11 +4,11 @@ use std::path::{Path, PathBuf};
 
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
-use vmux_ecs::Cwd;
 #[cfg(test)]
-use vmux_ecs::event::ProjectRow;
-use vmux_ecs::layout::space::{Space, SpaceHierarchy, SpaceId};
-use vmux_ecs::layout::tab::{Tab, TabWorkspace, TabWorktree};
+use vmux_contract::event::ProjectRow;
+use vmux_contract::layout::space::{Space, SpaceHierarchy, SpaceId};
+use vmux_contract::layout::tab::{Tab, TabWorkspace, TabWorktree};
+use vmux_ecs::Cwd;
 use vmux_feature::command::CommandBarProjectRoots;
 use vmux_feature::settings::SettingsSaveRequest;
 use vmux_git::worktree::{CheckoutInfo, LinkedRepoRoot};

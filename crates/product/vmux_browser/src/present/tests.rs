@@ -5,14 +5,14 @@ use crate::host::CommandBarRoute;
 use bevy_math::prelude::*;
 use bevy_transform::prelude::*;
 use vmux_cef::prelude::*;
+use vmux_contract::layout::LayoutContractPlugin;
 use vmux_contract::layout::PresentationTransition;
+use vmux_contract::layout::pane::Pane;
+use vmux_contract::layout::stack::{ActiveStack, LocalActiveStackBundle, Stack};
+use vmux_contract::layout::surface::{Browser, LayoutCef};
+use vmux_contract::layout::tab::{Layer as PresentationLayer, Tab};
+use vmux_contract::layout::window::{VmuxWindow, WindowHost};
 use vmux_contract::overlay::{OverlayState, WindowOverlay};
-use vmux_ecs::layout::LayoutContractPlugin;
-use vmux_ecs::layout::pane::Pane;
-use vmux_ecs::layout::stack::{ActiveStack, Stack};
-use vmux_ecs::layout::surface::{Browser, LayoutCef};
-use vmux_ecs::layout::tab::{Layer as PresentationLayer, Tab};
-use vmux_ecs::layout::window::{VmuxWindow, WindowHost};
 use vmux_ecs::{KeyboardOwner, LastActivatedAt, PagePresented};
 use vmux_flex::prelude::*;
 use vmux_page::webview::{WindowedFrameHit, WindowedPageRectInput};
@@ -447,13 +447,11 @@ fn only_the_focused_stack_owns_page_keyboard_input() {
         .world_mut()
         .spawn((Stack::default(), PresentationLayer::Current))
         .id();
-    app.world_mut().spawn(
-        ActiveStack {
+    app.world_mut()
+        .spawn(LocalActiveStackBundle::from(ActiveStack {
             stack: Some(focused_stack),
             ..Default::default()
-        }
-        .local_bundle(),
-    );
+        }));
     let focused_page = app
         .world_mut()
         .spawn((Browser, ChildOf(focused_stack)))
@@ -481,13 +479,11 @@ fn retained_page_releases_keyboard_while_the_incoming_stack_loads() {
         .world_mut()
         .spawn((Stack::default(), PresentationLayer::Incoming))
         .id();
-    app.world_mut().spawn(
-        ActiveStack {
+    app.world_mut()
+        .spawn(LocalActiveStackBundle::from(ActiveStack {
             stack: Some(incoming_stack),
             ..Default::default()
-        }
-        .local_bundle(),
-    );
+        }));
     let retained_page = app
         .world_mut()
         .spawn((Browser, KeyboardOwner, ChildOf(retained_stack)))

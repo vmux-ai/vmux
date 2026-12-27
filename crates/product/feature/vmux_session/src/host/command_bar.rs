@@ -3,8 +3,8 @@ use bevy_ecs::prelude::*;
 use bevy_ecs::system::SystemParam;
 use vmux_api::chat::{ResumableSessionEntry, ResumableSessions, ResumeListRequest, ResumeSession};
 use vmux_api::command_bar::{CommandBarResultItem, CommandBarSection, CommandBarUiStatePatch};
+use vmux_contract::{CommandBarContribution, CommandBarQueryChanged, ContributionActivated};
 use vmux_ecs::UiStateWrite;
-use vmux_ecs::{CommandBarContribution, CommandBarQueryChanged, ContributionActivated};
 use vmux_ui::i18n::{TranslationValue, translate, translate_with};
 
 pub(super) struct CommandBarPlugin;

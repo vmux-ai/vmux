@@ -25,51 +25,34 @@ fn fragment_changes_keep_the_retained_page_snapshot() {
 #[test]
 fn cold_file_navigation_keeps_the_old_document_until_content_and_preserves_the_editor_theme() {
     let mut app = App::new();
-    app.add_plugins((UiIpcPlugin, UiStatePlugin::<FileUiState>::default()))
+    app.add_plugins((UiIpcPlugin, UiStatePlugin::<DocUiState>::default()))
         .init_resource::<Emitted>()
         .add_observer(record_file);
     let entity = app
         .world_mut()
         .spawn((
-            UiState::<FileUiState>::default(),
+            UiState::<DocUiState>::default(),
             crate::PageMetadata {
                 url: "file:///first.rs".to_string(),
                 ..Default::default()
             },
         ))
         .id();
-    ReadyPage::authorize::<FileUiState>(&mut app, entity, "file:///first.rs");
-    ReadyPage::allow::<FileUiState>(&mut app, "file:///second.rs");
-    let meta = |path: &str, revision| FileMetaEvent {
+    ReadyPage::authorize::<DocUiState>(&mut app, entity, "file:///first.rs");
+    ReadyPage::allow::<DocUiState>(&mut app, "file:///second.rs");
+    let meta = |path: &str, revision| DocMeta {
         revision,
         path: path.to_string(),
-        abs_path: path.to_string(),
-        kind: FileDocumentKind::Text,
-        language: "Rust".to_string(),
-        total_lines: 1,
-        indent: Default::default(),
-        line_ending: Default::default(),
-        encoding: Default::default(),
     };
-    let viewport = || FileViewportPatch {
-        first_row: 0,
-        total_rows: 1,
-        total_lines: 1,
-        wrap_columns: 0,
-        layouts: Vec::new(),
-        lines: Vec::new(),
-        sticky: Vec::new(),
-    };
+    let viewport = || DocViewport { rows: 1 };
     app.world_mut()
-        .trigger(UiStateWrite::<FileUiState>::from_event(
+        .trigger(UiStateWrite::<DocUiState>::from_event(
             entity,
-            &FileUiStatePatch {
+            &DocUiStatePatch {
                 meta: Some(meta("/first.rs", 1)),
                 viewport: Some(viewport()),
-                theme: Some(FileThemeEvent {
+                theme: Some(DocTheme {
                     font_family: "Mono".to_string(),
-                    font_size: 12.0,
-                    line_height: 1.0,
                 }),
                 ..Default::default()
             },
@@ -81,21 +64,18 @@ fn cold_file_navigation_keeps_the_old_document_until_content_and_preserves_the_e
         .unwrap()
         .url = "file:///second.rs".to_string();
     app.world_mut()
-        .trigger(UiStateWrite::<FileUiState>::from_event(
+        .trigger(UiStateWrite::<DocUiState>::from_event(
             entity,
-            &FileDirtyEvent { dirty: false },
+            &DocDirty { dirty: false },
         ));
     app.update();
     let emitted = app.world().resource::<Emitted>();
     assert_eq!(emitted.frames.len(), 1);
-    assert_eq!(
-        emitted.state.document.meta.as_ref().unwrap().abs_path,
-        "/first.rs"
-    );
+    assert_eq!(emitted.state.meta.as_ref().unwrap().path, "/first.rs");
     app.world_mut()
-        .trigger(UiStateWrite::<FileUiState>::from_event(
+        .trigger(UiStateWrite::<DocUiState>::from_event(
             entity,
-            &FileUiStatePatch {
+            &DocUiStatePatch {
                 meta: Some(meta("/second.rs", 2)),
                 viewport: Some(viewport()),
                 ..Default::default()
@@ -104,14 +84,8 @@ fn cold_file_navigation_keeps_the_old_document_until_content_and_preserves_the_e
     app.update();
     let emitted = app.world().resource::<Emitted>();
     assert_eq!(emitted.frames.len(), 2);
-    assert_eq!(
-        emitted.state.document.meta.as_ref().unwrap().abs_path,
-        "/second.rs"
-    );
-    assert_eq!(
-        emitted.state.document.theme.as_ref().unwrap().font_family,
-        "Mono"
-    );
+    assert_eq!(emitted.state.meta.as_ref().unwrap().path, "/second.rs");
+    assert_eq!(emitted.state.theme.as_ref().unwrap().font_family, "Mono");
 }
 
 #[derive(Resource, Default)]
@@ -150,31 +124,28 @@ fn early_state_flush_delivers_before_presentation_in_the_same_frame() {
 #[test]
 fn same_frame_updates_emit_one_snapshot() {
     let mut app = App::new();
-    app.add_plugins((UiIpcPlugin, UiStatePlugin::<FileUiState>::default()))
+    app.add_plugins((UiIpcPlugin, UiStatePlugin::<DocUiState>::default()))
         .init_resource::<Emitted>()
         .add_observer(record_file);
-    let entity = app
-        .world_mut()
-        .spawn(UiState::<FileUiState>::default())
-        .id();
-    ReadyPage::authorize::<FileUiState>(&mut app, entity, "vmux://file/");
+    let entity = app.world_mut().spawn(UiState::<DocUiState>::default()).id();
+    ReadyPage::authorize::<DocUiState>(&mut app, entity, "vmux://file/");
 
     app.world_mut()
-        .trigger(UiStateWrite::<FileUiState>::from_event(
+        .trigger(UiStateWrite::<DocUiState>::from_event(
             entity,
-            &FileDirtyEvent { dirty: true },
+            &DocDirty { dirty: true },
         ));
     app.world_mut()
-        .trigger(UiStateWrite::<FileUiState>::from_event(
+        .trigger(UiStateWrite::<DocUiState>::from_event(
             entity,
-            &FileDirtyEvent { dirty: false },
+            &DocDirty { dirty: false },
         ));
     app.update();
 
     let emitted = app.world().resource::<Emitted>();
     assert_eq!(emitted.frames.len(), 1);
     assert!(matches!(emitted.frames[0], UiStateFrame::Snapshot(_)));
-    assert!(!emitted.state.document.dirty.as_ref().unwrap().dirty);
+    assert!(!emitted.state.dirty.as_ref().unwrap().dirty);
 }
 
 #[test]

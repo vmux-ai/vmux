@@ -2,7 +2,7 @@ use dioxus::prelude::*;
 use vmux_api::knowledge::{
     KnowledgeKanbanCard, KnowledgeKanbanColumn, KnowledgeKanbanMoveRequest, KnowledgeKanbanState,
 };
-use vmux_ecs::event::FileDirectoryOpenRequest;
+use vmux_contract::event::FileDirectoryOpenRequest;
 use vmux_ui::hooks::send;
 use vmux_ui::i18n::translate;
 use vmux_ui::icon::{LineIcon, LineIconView};

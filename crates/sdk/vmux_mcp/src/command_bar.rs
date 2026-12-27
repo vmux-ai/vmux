@@ -9,11 +9,12 @@ use vmux_api::command_bar::OpenRequest;
 use vmux_api::mcp::{McpServerRequest, McpServerStatus};
 #[cfg(feature = "ui")]
 use vmux_api::{BuiltinIcon, PageIcon, VmuxRoute};
+use vmux_ecs::UiEvent;
 #[cfg(feature = "ui")]
 use vmux_ecs::page::PageManifest;
-use vmux_ecs::{CommandBarContribution, CommandBarQueryChanged, ContributionActivated, UiEvent};
 #[cfg(feature = "ui")]
 use vmux_feature::manifest::FeatureManifest;
+use vmux_feature::{CommandBarContribution, CommandBarQueryChanged, ContributionActivated};
 #[cfg(feature = "ui")]
 use vmux_ui::i18n::translate;
 

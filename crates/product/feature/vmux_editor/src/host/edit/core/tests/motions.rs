@@ -459,11 +459,11 @@ fn reshape_rewrites_the_indentation_as_one_undoable_edit() {
     c.mode.value = EditMode::Normal;
 
     c.apply(EditCommand::Reshape(crate::shape::BufferShape {
-        indent: vmux_ecs::event::FileIndent {
+        indent: vmux_contract::event::FileIndent {
             spaces: true,
             width: 2,
         },
-        line_ending: vmux_ecs::event::FileLineEnding::Lf,
+        line_ending: vmux_contract::event::FileLineEnding::Lf,
     }));
 
     assert_eq!(Fixture::text_of(&c), "fn a() {\n  b();\n    c();\n}\n");
@@ -479,11 +479,11 @@ fn reshaping_to_the_current_shape_leaves_the_buffer_unchanged() {
     c.mode.value = EditMode::Normal;
 
     c.apply(EditCommand::Reshape(crate::shape::BufferShape {
-        indent: vmux_ecs::event::FileIndent {
+        indent: vmux_contract::event::FileIndent {
             spaces: true,
             width: 2,
         },
-        line_ending: vmux_ecs::event::FileLineEnding::Lf,
+        line_ending: vmux_contract::event::FileLineEnding::Lf,
     }));
 
     assert_eq!(Fixture::text_of(&c), "a\n  b\n");

@@ -3,7 +3,7 @@ use std::time::Duration;
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
 use bevy_time::prelude::*;
-use vmux_ecs::event::FileEditNotice;
+use vmux_contract::event::FileEditNotice;
 use vmux_ecs::time::{Clock, Deadline, DeadlinePlugin, DeadlineReached};
 
 struct EditFailureExpiry;
@@ -43,7 +43,7 @@ struct EditFailureTimer(Timer);
 
 fn show_edit_failure(trigger: On<EditFailure>, clock: Option<Res<Clock>>, mut commands: Commands) {
     let event = trigger.event();
-    commands.trigger(vmux_ecs::FileUiStateWrite::from_event(
+    commands.trigger(vmux_contract::FileUiStateWrite::from_event(
         trigger.event_target(),
         &FileEditNotice {
             reason: Some(event.reason.clone()),
@@ -60,7 +60,7 @@ fn show_edit_failure(trigger: On<EditFailure>, clock: Option<Res<Clock>>, mut co
 }
 
 fn clear_edit_failure(trigger: On<ClearEditFailure>, mut commands: Commands) {
-    commands.trigger(vmux_ecs::FileUiStateWrite::from_event(
+    commands.trigger(vmux_contract::FileUiStateWrite::from_event(
         trigger.event_target(),
         &FileEditNotice::default(),
     ));

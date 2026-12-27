@@ -8,12 +8,84 @@ use bevy_reflect::Reflect;
 use serde::{Deserialize, Serialize};
 #[cfg(feature = "product")]
 use vmux_api::browser::BrowserModalState;
-use vmux_ecs::pane::{PANE_GAP_PX, PaneSplitDirection};
 use vmux_ecs::time::{Clock, Instant};
 #[cfg(feature = "settings")]
 use vmux_feature::settings::SettingsSection;
 #[cfg(feature = "flex")]
 use vmux_flex::prelude::ComputedNode;
+
+pub use crate::pane::{PANE_GAP_PX, PaneSplitDirection};
+
+#[cfg(feature = "host")]
+pub use contract::{
+    BrowserGoBackRequest, BrowserGoForwardRequest, BrowserNavigateRequest,
+    CloseRequiresConfirmation, LayoutContractPlugin, LayoutGeometryRevision,
+    LayoutRestoreCommitted, LayoutRestoreRequest, OpenInNewStackRequest, ProjectionReceipt,
+    StateRevision, TabLayoutSpawnContent, TabLayoutSpawnRequest, TerminalLayoutSpawnRequest,
+};
+#[cfg(feature = "host")]
+pub use pane::{
+    LeafPane, OpenBesideRequest, Pane, PaneBundle, PaneId, PaneSize, PaneSplit, PaneSplitApplied,
+    PaneSplitBundle, PaneSplitGaps, PaneSplitGapsApplied, PaneSplitNode, PlaceStackRequest,
+    PlacementAdmissionSet, PlacementCommitSet, PlacementStarting, SiblingDirection, SpawnCounter,
+    SpawnSeq, StackPlaced, SynchronizePanes,
+};
+#[cfg(feature = "host")]
+pub use projection::{
+    ExtensionLayoutProjection, ExtensionPopupProjection, ExtensionPopupSizeProjection,
+    ProjectProjection, SpaceFormProjection, SpacesProjection,
+};
+#[cfg(feature = "host")]
+pub use space::{
+    CurrentSpace, EffectiveStartupDir, FocusedSpace, SideSheetSectionsExpanded, Space, SpaceBundle,
+    SpaceHierarchy, SpaceId, SpaceOfflineMode, SpaceProfile,
+};
+#[cfg(feature = "host")]
+pub use stack::{
+    ActivatePane, ActiveStack, ActiveTabParam, CloseRequest, CloseStackReason, CloseStackRequest,
+    FocusRequest, FocusedStack, LayoutFocus, LiveStack, LocalActiveStackBundle, MoveRequest,
+    ProfileId, Stack, StackBundle,
+};
+#[cfg(feature = "host")]
+pub use surface::{
+    Ack, AckKind, Browser, Current, HandoffCommitSet, HostedPageBundle, HostedSurface, LayoutCef,
+    Loading, NavigationState, Phase, Readiness, ReadinessAdvance, ReloadRevision, RendererPool,
+    RetiredSurface, StackSurface, SurfaceBlocked, SurfaceCancelRequest, SurfaceHandoff,
+    SurfaceHandoffFailed, SurfaceInteractionRestore, SurfaceOpacity, SurfacePaintReady,
+    SurfacePresentationReady, SurfaceTransitionReady, Transition, WarmPageReservation,
+    WarmPageSpare,
+};
+#[cfg(feature = "host")]
+pub use tab::{
+    Context, Layer, LiveTab, PendingWorkspaceSelection, ProjectDirPath, Retiring, Tab, TabBundle,
+    TabCustomName, TabDirDecided, TabHierarchy, TabWorkspace, TabWorktree, TabWorktreeUnavailable,
+};
+#[cfg(feature = "host")]
+pub use target::{LayoutTargetError, LayoutTargets, ResolvedLayoutTarget};
+#[cfg(feature = "host")]
+pub use window::{
+    FocusedWindow, Main, MainColumn, VmuxWindow, WindowGeometry, WindowHierarchy, WindowHost,
+    WindowScope,
+};
+
+#[cfg(feature = "host")]
+mod contract;
+#[cfg(feature = "host")]
+pub mod pane;
+#[cfg(feature = "host")]
+pub mod projection;
+#[cfg(feature = "host")]
+pub mod space;
+#[cfg(feature = "host")]
+pub mod stack;
+#[cfg(feature = "host")]
+pub mod surface;
+#[cfg(feature = "host")]
+pub mod tab;
+#[cfg(feature = "host")]
+pub mod target;
+#[cfg(feature = "host")]
+pub mod window;
 
 pub const HEADER_HEIGHT_PX: f32 = 76.0;
 pub const TRAFFIC_LIGHTS_PAD_PX: f32 = 80.0;
@@ -332,7 +404,7 @@ impl Default for PaneSettings {
     }
 }
 
-#[cfg(test)]
+#[cfg(all(test, feature = "contracts"))]
 mod tests {
     use super::LayoutSettings;
 

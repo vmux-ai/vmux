@@ -5,7 +5,7 @@ use bevy_ecs::system::Commands;
 use vmux_cef::prelude::*;
 use vmux_contract::command_bar::PendingCommandBarReveal;
 use vmux_contract::layout::PendingWebviewReveal;
-use vmux_ecs::layout::surface::Browser;
+use vmux_contract::layout::surface::Browser;
 use vmux_ecs::page::PageReady;
 use vmux_ecs::{DomainSet, PageOpenSet, PipelinePlugin, UiIpcSet};
 

@@ -1,8 +1,9 @@
 use bevy_ecs::prelude::*;
 use bevy_ecs::relationship::Relationship;
 use vmux_api::{BuiltinIcon, PageIcon};
+use vmux_contract::{Bookmark, BookmarkOrder, Folder, Pin};
 use vmux_ecs::page::{PageManifest, PagePlacement};
-use vmux_ecs::{Bookmark, BookmarkOrder, Collapsed, Folder, PageMetadata, Pin, Uuid};
+use vmux_ecs::{Collapsed, PageMetadata, Uuid};
 use vmux_store::Save;
 use vmux_store::snapshot::SaveEntity;
 

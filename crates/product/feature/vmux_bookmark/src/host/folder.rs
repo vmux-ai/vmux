@@ -2,7 +2,8 @@ use bevy_app::prelude::*;
 use bevy_ecs::entity::EntityHashSet;
 use bevy_ecs::prelude::*;
 use bevy_ecs::system::Commands;
-use vmux_ecs::{BookmarkOrder, Collapsed, Folder, RecordUndo, Uuid};
+use vmux_contract::{BookmarkOrder, Folder};
+use vmux_ecs::{Collapsed, RecordUndo, Uuid};
 
 use super::request::{
     CreateFolderRequest, MoveFolderRequest, RemoveFolderRequest, RenameFolderRequest,

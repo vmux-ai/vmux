@@ -19,8 +19,8 @@ use vmux_feature::command::{CommandBarOpenProjection, CommandBarProjector};
 use vmux_feature::manifest::FeaturePlugin;
 use vmux_i18n::Locale;
 
-use vmux_ecs::launcher::{HostsLauncher, InlineTransitionRequested};
-use vmux_ecs::layout::tab::{Tab, TabWorkspace, TabWorktree};
+use vmux_contract::launcher::{HostsLauncher, InlineTransitionRequested};
+use vmux_contract::layout::tab::{Tab, TabWorkspace, TabWorktree};
 use vmux_feature::command::ResolvedLocale;
 
 use crate::tab_gather::TabGather;
@@ -145,7 +145,7 @@ impl LauncherTabContext<'_, '_> {
 
 #[derive(SystemParam)]
 struct StartPromptProjector<'w, 's> {
-    spaces: vmux_ecs::layout::space::SpaceHierarchy<'w, 's>,
+    spaces: vmux_contract::layout::space::SpaceHierarchy<'w, 's>,
     context: Single<'w, 's, Ref<'static, CommandBarContextSnapshot>>,
     pages: Single<'w, 's, Ref<'static, CommandBarPagesSnapshot>>,
     projects: Single<'w, 's, Ref<'static, CommandBarProjectRoots>>,
@@ -251,7 +251,7 @@ struct ContributionChanges<'w, 's> {
             Changed<ClaimedUrl>,
             Changed<ContributedAgentModels>,
             Changed<ContributedAgentModes>,
-            Changed<vmux_ecs::layout::space::SpaceOfflineMode>,
+            Changed<vmux_contract::layout::space::SpaceOfflineMode>,
         )>,
     >,
     removed_pages: RemovedComponents<'w, 's, ContributedPage>,
@@ -274,8 +274,8 @@ impl ContributionChanges<'_, '_> {
 
 #[derive(SystemParam)]
 struct SpaceSelectorProjectRows<'w, 's> {
-    active_space: vmux_ecs::layout::space::FocusedSpace<'w, 's>,
-    hierarchy: vmux_ecs::layout::space::SpaceHierarchy<'w, 's>,
+    active_space: vmux_contract::layout::space::FocusedSpace<'w, 's>,
+    hierarchy: vmux_contract::layout::space::SpaceHierarchy<'w, 's>,
     rows: Query<'w, 's, &'static vmux_contract::space::SpaceSelectorProjects>,
 }
 
@@ -296,7 +296,7 @@ fn sync_pages(
     tab_context: LauncherTabContext,
     prompt_projector: StartPromptProjector,
     mut contributions: ContributionChanges,
-    focused: vmux_ecs::layout::stack::FocusedStack,
+    focused: vmux_contract::layout::stack::FocusedStack,
     starts: Populated<
         (
             Entity,
@@ -405,7 +405,7 @@ type PresentedLauncher = (
     With<KeyboardOwner>,
     With<PagePresented>,
     Without<crate::StartInlineTransitionView>,
-    Without<vmux_ecs::layout::surface::SurfaceBlocked>,
+    Without<vmux_contract::layout::surface::SurfaceBlocked>,
 );
 
 fn focus_presented(
@@ -416,12 +416,12 @@ fn focus_presented(
             Or<(
                 Added<KeyboardOwner>,
                 Added<PagePresented>,
-                Added<vmux_ecs::layout::surface::SurfacePresentationReady>,
+                Added<vmux_contract::layout::surface::SurfacePresentationReady>,
             )>,
         ),
     >,
     ready_starts: Query<&PageMetadata, PresentedLauncher>,
-    mut unblocked: RemovedComponents<vmux_ecs::layout::surface::SurfaceBlocked>,
+    mut unblocked: RemovedComponents<vmux_contract::layout::surface::SurfaceBlocked>,
     mut commands: Commands,
 ) {
     let mut seen = Vec::new();
@@ -805,7 +805,7 @@ mod tests {
                 StartWorkSynced,
                 KeyboardOwner,
                 PagePresented,
-                vmux_ecs::layout::surface::SurfaceBlocked,
+                vmux_contract::layout::surface::SurfaceBlocked,
                 metadata,
             ))
             .id();
@@ -816,7 +816,7 @@ mod tests {
             .0
             .world_mut()
             .entity_mut(warm)
-            .remove::<vmux_ecs::layout::surface::SurfaceBlocked>();
+            .remove::<vmux_contract::layout::surface::SurfaceBlocked>();
         fixture.0.update();
         assert_eq!(fixture.0.world().resource::<EmittedIds>().0, [("focus", 1)]);
     }

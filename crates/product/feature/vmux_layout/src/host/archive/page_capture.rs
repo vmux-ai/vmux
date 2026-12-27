@@ -2,8 +2,9 @@ use std::collections::HashSet;
 
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
+use vmux_contract::WorkspaceKind;
 use vmux_contract::{ArchivedPage, ArchivedPagePosition, PageArchiveRequest};
-use vmux_ecs::{Active, CreatedAt, Order, UnixMillis, WorkspaceKind};
+use vmux_ecs::{Active, CreatedAt, Order, UnixMillis};
 
 use super::TabArchiveLayout;
 use super::topology;

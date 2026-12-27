@@ -9,9 +9,9 @@ use vmux_api::extension::{
 use vmux_cef::prelude::Browsers;
 use vmux_cef::prelude::{HostWindow, JsEmitEventPlugin};
 use vmux_contract::browser::PopupBounds as ExtensionPopupBounds;
+use vmux_contract::layout::projection::ExtensionPopupProjection;
+use vmux_contract::layout::surface::LayoutCef;
 use vmux_ecs::UiIpcEventPlugin;
-use vmux_ecs::layout::projection::ExtensionPopupProjection;
-use vmux_ecs::layout::surface::LayoutCef;
 
 use super::super::model::{ExtensionModel, ExtensionPopup, ExtensionWindowId};
 use super::super::windows::WindowRequestSet;

@@ -4,7 +4,7 @@ use std::collections::HashMap;
 use dioxus::html::input_data::MouseButton;
 use dioxus::prelude::component;
 use dioxus::prelude::*;
-use vmux_ecs::event::{
+use vmux_contract::event::{
     DiagSeverity, FileDefinitionRequest, FileDiagnostic, FileFoldToggle, FileHoverDismissRequest,
     FileHoverRequest, FileLine, FileLineLayout, FoldGutter,
 };

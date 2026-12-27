@@ -8,7 +8,7 @@ use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
 use bevy_ecs::system::SystemParam;
 use bevy_tasks::{IoTaskPool, Task};
-use vmux_ecs::event::{
+use vmux_contract::event::{
     ExplorerSearchCancelRequest, ExplorerSearchCompleted, ExplorerSearchFile, ExplorerSearchMatch,
     ExplorerSearchRunRequest,
 };

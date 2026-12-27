@@ -150,14 +150,12 @@ fn failed_workspace_selection_blocks_only_its_page_until_a_valid_choice() {
     composers.choose(composers.first, &missing);
     assert_eq!(composers.cwd(composers.first), original);
     assert!(
-        vmux_ecs::WorkspaceSelectionStateOps(
-            *composers
-                .app
-                .world()
-                .get::<WorkspaceSelectionState>(composers.first)
-                .unwrap()
-        )
-        .blocks()
+        *composers
+            .app
+            .world()
+            .get::<WorkspaceSelectionState>(composers.first)
+            .unwrap()
+            != WorkspaceSelectionState::Ready
     );
     assert!(
         composers
@@ -177,15 +175,13 @@ fn failed_workspace_selection_blocks_only_its_page_until_a_valid_choice() {
     );
     let other = composers.other.path().to_path_buf();
     composers.choose(composers.first, &other);
-    assert!(
-        !vmux_ecs::WorkspaceSelectionStateOps(
-            *composers
-                .app
-                .world()
-                .get::<WorkspaceSelectionState>(composers.first)
-                .unwrap()
-        )
-        .blocks()
+    assert_eq!(
+        *composers
+            .app
+            .world()
+            .get::<WorkspaceSelectionState>(composers.first)
+            .unwrap(),
+        WorkspaceSelectionState::Ready
     );
     assert_eq!(
         composers.cwd(composers.first),
@@ -349,9 +345,7 @@ fn a_pending_worktree_lease_suspends_the_launcher_io_task_until_ready() {
                 .app
                 .world()
                 .get::<WorkspaceSelectionState>(composers.first)
-                .is_some_and(
-                    |state| vmux_ecs::launcher::WorkspaceSelectionStateOps(*state).blocks()
-                )
+                .is_some_and(|state| *state != WorkspaceSelectionState::Ready)
         );
         assert_eq!(composers.cwd(composers.first), composers.original.path());
         std::thread::sleep(Duration::from_millis(10));

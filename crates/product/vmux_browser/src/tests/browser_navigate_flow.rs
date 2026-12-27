@@ -11,18 +11,16 @@ use vmux_api::protocol::{AgentPayload, AgentRequest, AgentRequestId};
 use vmux_cef::core::prelude::WebviewCommittedNavigationEvent;
 use vmux_cef::prelude::{RequestNavigate, WebviewCommittedNavigationReceiver};
 use vmux_contract::agent::{AgentRequestInput, CommandOrigin};
+use vmux_contract::layout::pane::Pane;
+use vmux_contract::layout::stack::{ActiveStack, LocalActiveStackBundle, Stack, StackBundle};
+use vmux_contract::layout::surface::{Current, SurfaceHandoff};
+use vmux_contract::layout::{BrowserNavigateRequest, LayoutContractPlugin};
 use vmux_contract::layout::{
     FocusRingSettings, LayoutSettings, PaneSettings, SideSheetSettings, WindowSettings,
 };
 use vmux_contract::terminal::Terminal;
-use vmux_ecs::layout::pane::Pane;
-use vmux_ecs::layout::stack::{ActiveStack, Stack};
-use vmux_ecs::layout::surface::{Current, SurfaceHandoff};
-use vmux_ecs::layout::{BrowserNavigateRequest, LayoutContractPlugin};
-use vmux_ecs::{
-    LastActivatedAt, PageMetadata, PageOpenDeferred, PageOpenError, PageOpenHandled, PageOpenId,
-    PageOpenSet, PageOpenTask,
-};
+use vmux_contract::{PageOpenDeferred, PageOpenError, PageOpenHandled, PageOpenTask};
+use vmux_ecs::{LastActivatedAt, PageMetadata, PageOpenId, PageOpenSet};
 use vmux_feature::command::CommandRuntimePlugin;
 use vmux_flex::prelude::Visibility;
 
@@ -49,7 +47,7 @@ fn set_focus(app: &mut App, pane: Option<Entity>, stack: Option<Entity>) {
     if let Ok(mut current) = query.single_mut(world) {
         *current = focus;
     } else {
-        world.spawn(focus.local_bundle());
+        world.spawn(LocalActiveStackBundle::from(focus));
     }
 }
 
@@ -69,7 +67,7 @@ impl Plugin for ConsumerPlugin {
         .insert_resource(WebviewCommittedNavigationReceiver(
             vmux_channel::ChannelSender::unbounded().1.0,
         ))
-        .add_message::<vmux_ecs::event::HistoryOpenIntent>()
+        .add_message::<vmux_contract::event::HistoryOpenIntent>()
         .add_message::<vmux_ecs::page::HostHistoryStep>()
         .add_message::<WebviewCommittedNavigationEvent>()
         .add_systems(
@@ -83,14 +81,14 @@ type PendingPageOpen = (Without<PageOpenHandled>, Without<PageOpenError>);
 
 fn handle_test_known_page_open(
     tasks: Query<(Entity, &PageOpenTask), PendingPageOpen>,
-    navigations: Query<&vmux_ecs::PageNavigation>,
+    navigations: Query<&vmux_contract::PageNavigation>,
     time: Res<Time>,
     mut commands: Commands,
 ) {
     for (entity, task) in &tasks {
         if !navigations
             .get(task.stack)
-            .is_ok_and(|navigation| vmux_ecs::PageNavigationOps(*navigation).matches(task.id))
+            .is_ok_and(|navigation| navigation.0 == task.id)
         {
             continue;
         }
@@ -99,7 +97,7 @@ fn handle_test_known_page_open(
             commands.spawn((
                 Browser,
                 Terminal,
-                SurfaceHandoff::new(Vec::new(), task.id, 0, time.elapsed()),
+                SurfaceHandoff::from((Vec::new(), task.id, 0, time.elapsed())),
                 Visibility::Hidden,
                 ChildOf(task.stack),
             ));
@@ -133,13 +131,14 @@ fn browser_navigate_routes_the_url_through_page_open() {
     let pane = app.world_mut().spawn(Pane).id();
     let stack = app
         .world_mut()
-        .spawn(Stack::bundle())
+        .spawn(StackBundle::default())
         .insert(ChildOf(pane))
         .id();
     let view = app.world_mut().spawn(Browser).insert(ChildOf(stack)).id();
-    app.world_mut()
-        .entity_mut(stack)
-        .insert(Current::new(Some(view), PageMetadata::default()));
+    app.world_mut().entity_mut(stack).insert(Current {
+        surface: Some(view),
+        metadata: PageMetadata::default(),
+    });
 
     set_focus(&mut app, Some(pane), Some(stack));
 
@@ -234,7 +233,7 @@ fn agent_browser_navigate_stacks_new_page_and_waits_for_snapshot() {
     let pane = app.world_mut().spawn(Pane).id();
     let first_stack = app
         .world_mut()
-        .spawn((Stack::bundle(), LastActivatedAt(1), ChildOf(pane)))
+        .spawn((StackBundle::default(), LastActivatedAt(1), ChildOf(pane)))
         .id();
     app.world_mut().spawn((Browser, ChildOf(first_stack)));
     let request_id = [7; 16];
@@ -280,7 +279,7 @@ fn agent_browser_navigate_does_not_raise_new_stack_during_user_interaction() {
     let pane = app.world_mut().spawn(Pane).id();
     let first_stack = app
         .world_mut()
-        .spawn((Stack::bundle(), LastActivatedAt(10), ChildOf(pane)))
+        .spawn((StackBundle::default(), LastActivatedAt(10), ChildOf(pane)))
         .id();
     app.world_mut().spawn((Browser, ChildOf(first_stack)));
     app.world_mut()
@@ -398,7 +397,7 @@ fn browser_navigate_replaces_the_start_page_stack() {
     let pane = app.world_mut().spawn(Pane).id();
     let stack = app
         .world_mut()
-        .spawn((Stack::bundle(), LastActivatedAt(1), ChildOf(pane)))
+        .spawn((StackBundle::default(), LastActivatedAt(1), ChildOf(pane)))
         .insert(PageMetadata {
             title: "Start".into(),
             url: "vmux://start/".into(),
@@ -454,7 +453,7 @@ fn browser_navigate_replaces_the_start_page_stack_with_a_web_page() {
     let pane = app.world_mut().spawn(Pane).id();
     let stack = app
         .world_mut()
-        .spawn((Stack::bundle(), LastActivatedAt(1), ChildOf(pane)))
+        .spawn((StackBundle::default(), LastActivatedAt(1), ChildOf(pane)))
         .insert(PageMetadata {
             title: "Start".into(),
             url: "vmux://start/".into(),
@@ -500,7 +499,7 @@ fn browser_navigate_keeps_the_start_page_for_an_explicit_new_stack() {
     let pane = app.world_mut().spawn(Pane).id();
     let stack = app
         .world_mut()
-        .spawn((Stack::bundle(), LastActivatedAt(1), ChildOf(pane)))
+        .spawn((StackBundle::default(), LastActivatedAt(1), ChildOf(pane)))
         .insert(PageMetadata {
             title: "Start".into(),
             url: "vmux://start/".into(),
@@ -650,13 +649,17 @@ fn page_open_error_renders_error_page() {
     let pane = app.world_mut().spawn(Pane).id();
     let stack = app
         .world_mut()
-        .spawn((Stack::bundle(), LastActivatedAt::now(), ChildOf(pane)))
+        .spawn((
+            StackBundle::default(),
+            LastActivatedAt::now(),
+            ChildOf(pane),
+        ))
         .id();
 
     let navigation = PageOpenId::new();
     app.world_mut()
         .entity_mut(stack)
-        .insert(vmux_ecs::PageNavigation::new(navigation));
+        .insert(vmux_contract::PageNavigation(navigation));
     app.world_mut().spawn((
         PageOpenTask {
             id: navigation,

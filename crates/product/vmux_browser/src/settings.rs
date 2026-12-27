@@ -112,14 +112,14 @@ impl Plugin for BrowserSettingsPlugin {
     fn build(&self, app: &mut App) {
         let world = app.world_mut();
         if world
-            .query::<&vmux_ecs::GlobalStartupUrl>()
+            .query::<&vmux_contract::GlobalStartupUrl>()
             .iter(world)
             .next()
             .is_none()
         {
             world.spawn((
                 Name::new("Global startup URL"),
-                vmux_ecs::GlobalStartupUrl::default(),
+                vmux_contract::GlobalStartupUrl::default(),
             ));
         }
         app.add_plugins(SettingsSectionPlugin::<BrowserSettings>::default())
@@ -130,7 +130,7 @@ impl Plugin for BrowserSettingsPlugin {
 
 fn init_entities(
     If(settings): If<Single<&BrowserSettings>>,
-    mut startup_urls: Query<&mut vmux_ecs::GlobalStartupUrl>,
+    mut startup_urls: Query<&mut vmux_contract::GlobalStartupUrl>,
     mut commands: Commands,
 ) {
     commands.spawn((
@@ -148,7 +148,7 @@ fn sync_entities(
     If(settings): If<Single<&BrowserSettings, Changed<BrowserSettings>>>,
     mut search_engines: Query<&mut SearchEngineSetting>,
     mut auto_reject: Query<&mut AutoRejectCookiesSetting>,
-    mut startup_urls: Query<&mut vmux_ecs::GlobalStartupUrl>,
+    mut startup_urls: Query<&mut vmux_contract::GlobalStartupUrl>,
 ) {
     for mut engine in &mut search_engines {
         if engine.0 != settings.search_engine {

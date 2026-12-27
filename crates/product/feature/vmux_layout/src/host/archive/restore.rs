@@ -263,7 +263,7 @@ impl Command for AllocatePages {
             let active = world.get::<vmux_ecs::Active>(archive).is_some();
             let stack = world
                 .spawn((
-                    crate::stack::Stack::bundle(),
+                    crate::stack::StackBundle::default(),
                     ChildOf(self.live),
                     ScaffoldOwner(self.operation),
                 ))

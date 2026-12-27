@@ -1,6 +1,6 @@
 use std::fmt::Write as _;
 
-use vmux_ecs::event::{
+use vmux_api::{
     FLAG_BOLD, FLAG_DIM, FLAG_INVERSE, FLAG_ITALIC, FLAG_STRIKETHROUGH, FLAG_UNDERLINE, TermColor,
     TermLine,
 };

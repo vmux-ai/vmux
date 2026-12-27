@@ -6,7 +6,7 @@ use bevy_input::mouse::{MouseButtonInput, MouseScrollUnit, MouseWheel};
 use bevy_input::prelude::*;
 use bevy_window::CursorMoved;
 use bevy_window::prelude::*;
-use vmux_ecs::TuiWindow;
+use vmux_contract::TuiWindow;
 
 use super::TuiWindowSessions;
 use super::raster::TuiCellMetrics;

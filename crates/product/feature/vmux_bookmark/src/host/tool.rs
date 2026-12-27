@@ -10,7 +10,8 @@ use vmux_api::protocol::{
     AgentBookmark, AgentBookmarkNode, AgentBookmarks, AgentPayload, AgentQueryResult, AgentRequest,
     ClientMessage,
 };
-use vmux_ecs::{Bookmark, BookmarkOrder, Collapsed, Folder, PageMetadata, Pin, ToolCallSet, Uuid};
+use vmux_contract::{Bookmark, BookmarkOrder, Folder, Pin};
+use vmux_ecs::{Collapsed, PageMetadata, ToolCallSet, Uuid};
 use vmux_feature::manifest::FeaturePlugin;
 use vmux_tool::{
     AddedTool, ToolCommand, ToolInputPlugin, ToolQuery, ToolQueryMessage, ToolQueryPlugin,

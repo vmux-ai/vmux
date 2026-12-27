@@ -7,9 +7,9 @@ use projection::ProjectionPlugin;
 use uuid::Uuid;
 use vmux_contract::ProfileId;
 use vmux_contract::agent::AgentRequestRoutePlugin;
+use vmux_contract::event::team::TeamProfileForm;
 use vmux_contract::team::{Profile, Tester, User};
 use vmux_ecs::Active;
-use vmux_ecs::event::team::TeamProfileForm;
 use vmux_ecs::page::HostedUiPlugin;
 pub use vmux_profile::ProfileSwitchRequested;
 use vmux_profile::SessionEnvironment;
@@ -125,8 +125,8 @@ impl AccountBinding<'_, '_> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use vmux_contract::layout::stack::Stack;
     use vmux_ecs::PageMetadata;
-    use vmux_ecs::layout::stack::Stack;
     use vmux_ecs::page::HostedPage;
 
     #[test]

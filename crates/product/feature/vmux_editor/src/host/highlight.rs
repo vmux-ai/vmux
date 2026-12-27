@@ -5,7 +5,7 @@ use bevy_ecs::prelude::{Component, Name};
 use syntect::highlighting::Style;
 use syntect::parsing::{SyntaxReference, SyntaxSet};
 use syntect::util::LinesWithEndings;
-use vmux_ecs::event::{FileEncoding, FileLine, FoldGutter, StyledSpan};
+use vmux_contract::event::{FileEncoding, FileLine, FoldGutter, StyledSpan};
 use vmux_syntax::{HighlightSpan, Palette};
 
 use crate::platform::BoundedRegularFile;

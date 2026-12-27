@@ -5,7 +5,7 @@ use bevy_ecs::prelude::*;
 use bevy_math::prelude::*;
 use bevy_window::prelude::*;
 use bevy_window::{MonitorSelection, WindowMode, WindowPosition};
-use vmux_ecs::layout::stack::{CloseStackRequest, Stack};
+use vmux_contract::layout::stack::{CloseStackReason, CloseStackRequest, Stack};
 use vmux_ecs::{LastActivatedAt, PageMetadata, PipelinePlugin, PresentSet};
 
 use crate::platform::SUPPORTS_NATIVE_POPUPS;
@@ -55,7 +55,7 @@ fn spawn(mut commands: Commands) {
 fn open(
     mut requests: PopulatedMessageReader<OpenExtensionWindowRequest>,
     mut popup_requests: MessageWriter<popup::OpenRequest>,
-    mut stack_requests: MessageWriter<vmux_ecs::OpenRequest>,
+    mut stack_requests: MessageWriter<vmux_contract::OpenRequest>,
 ) {
     for request in requests.read() {
         let mut urls = request.urls.iter().cloned();
@@ -72,22 +72,22 @@ fn open(
                         host_window_id: request.host_window_id,
                     });
                 } else {
-                    stack_requests.write(vmux_ecs::OpenRequest {
+                    stack_requests.write(vmux_contract::OpenRequest {
                         url: Some(url),
-                        policy: vmux_ecs::OpenPolicy::ReplaceStartup,
+                        policy: vmux_contract::OpenPolicy::ReplaceStartup,
                     });
                 }
             } else {
-                stack_requests.write(vmux_ecs::OpenRequest {
+                stack_requests.write(vmux_contract::OpenRequest {
                     url: None,
-                    policy: vmux_ecs::OpenPolicy::ReplaceStartup,
+                    policy: vmux_contract::OpenPolicy::ReplaceStartup,
                 });
             }
         }
         for url in urls {
-            stack_requests.write(vmux_ecs::OpenRequest {
+            stack_requests.write(vmux_contract::OpenRequest {
                 url,
-                policy: vmux_ecs::OpenPolicy::ReplaceStartup,
+                policy: vmux_contract::OpenPolicy::ReplaceStartup,
             });
         }
     }
@@ -142,7 +142,10 @@ fn route_close(
             targets.insert(entity);
         }
         for stack in targets {
-            close_requests.write(CloseStackRequest::tidying(stack));
+            close_requests.write(CloseStackRequest {
+                stack,
+                reason: CloseStackReason::Tidying,
+            });
         }
     }
 }

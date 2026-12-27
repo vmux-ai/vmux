@@ -1,8 +1,8 @@
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
 use std::path::Path;
+use vmux_contract::event::FileCheckoutPreviewRequest;
 use vmux_ecs::UiEvent;
-use vmux_ecs::event::FileCheckoutPreviewRequest;
 
 use super::{CheckoutContext, CheckoutPreview};
 use crate::host::editor::{FileNavigateRequest, FileView};
@@ -43,13 +43,13 @@ fn refresh(
                 commands
                     .entity(entity)
                     .insert(CheckoutPreview(state.clone()));
-                commands.trigger(vmux_ecs::FileUiStateWrite::from_event(entity, &state));
+                commands.trigger(vmux_contract::FileUiStateWrite::from_event(entity, &state));
             }
             None => {
                 commands.entity(entity).remove::<CheckoutPreview>();
-                commands.trigger(vmux_ecs::FileUiStateWrite::from_event(
+                commands.trigger(vmux_contract::FileUiStateWrite::from_event(
                     entity,
-                    &vmux_ecs::event::FileCheckoutState {
+                    &vmux_contract::event::FileCheckoutState {
                         path: view.path.to_string_lossy().into_owned(),
                         ..Default::default()
                     },
@@ -72,7 +72,7 @@ fn preview(
         return;
     }
     if !context.is_current(entity, checkout.as_path()) {
-        let state = vmux_ecs::event::FileCheckoutState {
+        let state = vmux_contract::event::FileCheckoutState {
             path: path.as_path().to_string_lossy().into_owned(),
             repository: request.repository.clone(),
             checkout: checkout.as_path().to_string_lossy().into_owned(),
@@ -81,7 +81,7 @@ fn preview(
         commands
             .entity(entity)
             .insert(CheckoutPreview(state.clone()));
-        commands.trigger(vmux_ecs::FileUiStateWrite::from_event(entity, &state));
+        commands.trigger(vmux_contract::FileUiStateWrite::from_event(entity, &state));
     }
     commands.trigger(FileNavigateRequest::new(
         entity,

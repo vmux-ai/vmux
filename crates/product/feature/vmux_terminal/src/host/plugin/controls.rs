@@ -5,9 +5,11 @@ use bevy_ecs::system::SystemParam;
 use bevy_input::prelude::*;
 use vmux_api::protocol::{ClientMessage, ProcessId};
 use vmux_cef::prelude::Browsers;
-use vmux_ecs::event::TerminalUiState;
-use vmux_ecs::layout::stack::{CloseRequest as StackCloseRequest, FocusRequest, FocusedStack};
-use vmux_ecs::{DomainSet, KeyboardOwner, PageIdentity, PipelinePlugin, UiStateWrite};
+use vmux_contract::event::TerminalUiState;
+use vmux_contract::layout::stack::{CloseRequest as StackCloseRequest, FocusRequest, FocusedStack};
+use vmux_ecs::{
+    DomainSet, KeyboardOwner, PageIdentity, PipelinePlugin, UiStateWrite, clipboard::Clipboard,
+};
 use vmux_feature::command::{KeyCombo, Keymap, Modifiers};
 use vmux_transport::{ServiceMessageSet, ServiceRequest};
 
@@ -19,6 +21,8 @@ use crate::host::command::{
     TerminalCloseRequest, TerminalNextRequest, TerminalPrevRequest,
 };
 use crate::host::input_queue::{QueueTerminalInput, TerminalProcessIndex};
+use crate::host::paste_buffer::PushPasteBuffer;
+use crate::host::service::TerminalSelectionText;
 use crate::host::state::TerminalCopyMode;
 use crate::{LiveTerminal, Terminal};
 
@@ -29,6 +33,13 @@ impl Plugin for TerminalControlsPlugin {
         app.add_plugins(PipelinePlugin)
             .add_systems(Update, apply_osc_title.after(ServiceMessageSet))
             .add_systems(Update, clear_osc_title_on_exit.after(ServiceMessageSet))
+            .add_systems(
+                Update,
+                copy_service_selection
+                    .after(ServiceMessageSet)
+                    .in_set(DomainSet::Command)
+                    .in_set(ServiceSyncSet),
+            )
             .add_systems(
                 Update,
                 (
@@ -169,11 +180,13 @@ fn focus_sibling(
         return;
     }
     for _ in next_requests.read() {
-        stack_focus_requests.write(FocusRequest(vmux_ecs::layout::pane::SiblingDirection::Next));
+        stack_focus_requests.write(FocusRequest(
+            vmux_contract::layout::pane::SiblingDirection::Next,
+        ));
     }
     for _ in previous_requests.read() {
         stack_focus_requests.write(FocusRequest(
-            vmux_ecs::layout::pane::SiblingDirection::Previous,
+            vmux_contract::layout::pane::SiblingDirection::Previous,
         ));
     }
 }
@@ -370,11 +383,31 @@ fn clear_osc_title_on_exit(
     }
 }
 
+fn copy_service_selection(
+    mut selections: PopulatedMessageReader<TerminalSelectionText>,
+    process_index: Single<&TerminalProcessIndex>,
+    mut paste_buffers: Option<MessageWriter<PushPasteBuffer>>,
+) {
+    for selection in selections.read() {
+        if process_index.by_process.contains_key(&selection.process_id)
+            && !selection.text.is_empty()
+        {
+            Clipboard::write(selection.text.clone());
+            if let Some(ref mut writer) = paste_buffers {
+                writer.write(PushPasteBuffer {
+                    text: selection.text.clone(),
+                });
+            }
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::ProcessExited;
     use bevy_ecs::message::Messages;
+    use vmux_contract::layout::stack::{ActiveStack, LocalActiveStackBundle};
 
     use super::super::tests::process_id;
     use crate::host::input_queue::InputQueuePlugin;
@@ -535,14 +568,12 @@ mod tests {
             let stack = app.world_mut().spawn_empty().id();
             let pid = ProcessId::new();
             let terminal = app.world_mut().spawn((Terminal, pid, ChildOf(stack))).id();
-            app.world_mut().spawn(
-                vmux_ecs::layout::stack::ActiveStack {
+            app.world_mut()
+                .spawn(LocalActiveStackBundle::from(ActiveStack {
                     tab: None,
                     pane: None,
                     stack: Some(stack),
-                }
-                .local_bundle(),
-            );
+                }));
             app.update();
 
             app.world_mut().write_message(SendPrefixRequest);
@@ -576,14 +607,12 @@ mod tests {
             .world_mut()
             .spawn((Terminal, ProcessExited, ChildOf(stack)))
             .id();
-        app.world_mut().spawn(
-            vmux_ecs::layout::stack::ActiveStack {
+        app.world_mut()
+            .spawn(LocalActiveStackBundle::from(ActiveStack {
                 tab: None,
                 pane: None,
                 stack: Some(stack),
-            }
-            .local_bundle(),
-        );
+            }));
 
         app.world_mut().write_message(RespawnPaneRequest);
         app.update();

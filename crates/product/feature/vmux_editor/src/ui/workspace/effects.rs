@@ -1,6 +1,6 @@
 use dioxus::prelude::*;
 use vmux_api::editor::KeymapKind;
-use vmux_ecs::event::*;
+use vmux_contract::event::*;
 use vmux_ui::directory::DirectoryKeys;
 use vmux_ui::focus::FocusClaim;
 use vmux_ui::hooks::send;

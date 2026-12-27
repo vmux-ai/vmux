@@ -2,8 +2,8 @@ use bevy_ecs::prelude::*;
 use bevy_math::prelude::*;
 use vmux_cef::prelude::{Browsers, set_windowed_interactive};
 use vmux_contract::layout::LayoutSettings;
-use vmux_ecs::layout::stack::ActiveStack;
-use vmux_ecs::layout::tab::Layer;
+use vmux_contract::layout::stack::ActiveStack;
+use vmux_contract::layout::tab::Layer;
 use vmux_flex::prelude::{ComputedNode, Visibility};
 pub(crate) use vmux_page::webview::WindowedFrameRect;
 

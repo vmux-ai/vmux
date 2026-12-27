@@ -3,7 +3,7 @@ use crate::protocol::{LayoutNode, SplitDirection, Stack as StackDto};
 use bevy_ecs::prelude::{ChildOf, Children, Entity};
 use vmux_cef::prelude::HostWindow;
 
-use crate::pane::{PaneBundle, PaneSplit, PaneSplitDirection};
+use crate::pane::{PaneBundle, PaneSplitBundle, PaneSplitDirection};
 use crate::protocol as proto;
 use crate::tab::Tab as LayoutTab;
 use vmux_flex::prelude::{FlexDirection, Node};
@@ -65,14 +65,17 @@ fn reversing_existing_ancestor_order_detaches_retained_nodes_before_reparenting(
         .app
         .world_mut()
         .spawn((
-            PaneSplit::bundle(PaneSplitDirection::Row),
+            PaneSplitBundle::from(PaneSplitDirection::Row),
             ChildOf(fixture.tab),
         ))
         .id();
     let inner = fixture
         .app
         .world_mut()
-        .spawn((PaneSplit::bundle(PaneSplitDirection::Row), ChildOf(outer)))
+        .spawn((
+            PaneSplitBundle::from(PaneSplitDirection::Row),
+            ChildOf(outer),
+        ))
         .id();
     fixture
         .app
@@ -457,7 +460,7 @@ fn coupled_split_direction_and_weight_commit_to_the_same_render_node() {
         .app
         .world_mut()
         .spawn((
-            PaneSplit::bundle(PaneSplitDirection::Row),
+            PaneSplitBundle::from(PaneSplitDirection::Row),
             ChildOf(fixture.tab),
         ))
         .id();

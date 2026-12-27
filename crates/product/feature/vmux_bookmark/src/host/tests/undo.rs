@@ -1,8 +1,7 @@
 use bevy_ecs::prelude::*;
 use bevy_ecs::relationship::Relationship;
-use vmux_ecs::{
-    Bookmark, Folder, PageMetadata, Pin, RecentsList, RedoRequest, UndoRequest, UndoToast, Uuid,
-};
+use vmux_contract::{Bookmark, Folder};
+use vmux_ecs::{PageMetadata, Pin, RecentsList, RedoRequest, UndoRequest, UndoToast, Uuid};
 
 use super::super::{
     AddRequest, CreateFolderRequest, DeletedBookmark, DeletedFolder, PinUrlRequest,

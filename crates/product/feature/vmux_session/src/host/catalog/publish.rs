@@ -290,7 +290,10 @@ fn detail(
 
 fn sync_project_activity(
     mut catalog: crate::SessionCatalog,
-    mut entities: Query<(Entity, &mut vmux_ecs::workspace::ProjectSessionActivity)>,
+    mut entities: Query<(
+        Entity,
+        &mut vmux_contract::workspace::ProjectSessionActivity,
+    )>,
     mut commands: Commands,
 ) {
     if !catalog.is_changed() {
@@ -306,7 +309,7 @@ fn sync_project_activity(
         }
         active.insert(
             session.id.clone(),
-            vmux_ecs::workspace::ProjectSessionActivity {
+            vmux_contract::workspace::ProjectSessionActivity {
                 session_id: session.id.clone(),
                 cwd: PathBuf::from(&session.cwd),
                 ongoing: !projection.stale && !projection.terminal,

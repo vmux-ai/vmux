@@ -7,7 +7,7 @@ use bevy_ecs::system::SystemParam;
 use bevy_time::Real;
 use bevy_time::prelude::*;
 use vmux_cef::prelude::{CefSystems, HostWindow};
-pub use vmux_ecs::layout::surface::{RendererPool, WarmPageSpare};
+pub use vmux_contract::layout::surface::{RendererPool, WarmPageSpare};
 use vmux_ecs::page::{PageManifest, PageManifestMetadata, PageReady, PrewarmPage};
 use vmux_ecs::time::{Clock, Deadline, DeadlinePlugin};
 use vmux_ecs::{CascadeRemovePlugin, PageOpenSet};
@@ -192,11 +192,11 @@ impl PagePoolReconciler<'_, '_> {
                     .0;
             let webview = self
                 .commands
-                .spawn(HostedPageBundle::with_icon(
+                .spawn(HostedPageBundle::from((
                     page.url,
                     &page_metadata.title,
                     page_metadata.icon,
-                ))
+                )))
                 .id();
             self.commands
                 .entity(webview)

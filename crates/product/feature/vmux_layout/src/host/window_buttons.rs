@@ -45,7 +45,7 @@ fn project_visibility(
             Option<&crate::zen_peek::ZenPeek>,
             Option<&WindowButtonsApplied>,
         ),
-        Without<vmux_ecs::TuiWindow>,
+        Without<vmux_contract::TuiWindow>,
     >,
     mut effects: MessageWriter<WindowButtonsEffect>,
 ) {

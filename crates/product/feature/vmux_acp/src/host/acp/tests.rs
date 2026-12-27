@@ -1,9 +1,9 @@
 use super::*;
 use bevy_app::prelude::App;
 use bevy_ecs::prelude::Name;
+use vmux_contract::event::InstallPhase;
 use vmux_contract::session::{AgentId, RunState, Session, SessionId};
 use vmux_ecs::Cwd;
-use vmux_ecs::event::InstallPhase;
 use vmux_profile::{ActiveProfile, Profile, ProfileDirectories, ProfilePaths};
 use vmux_test::{TestDriver, TestTempDir};
 use vmux_transport::ServiceConnected;

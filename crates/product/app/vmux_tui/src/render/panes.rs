@@ -1,7 +1,7 @@
 use std::fmt::Write as _;
 
 use vmux_api::terminal::TermLine;
-use vmux_ecs::event::TerminalViewportState;
+use vmux_contract::event::TerminalViewportState;
 
 use crate::theme::Theme;
 use crate::world::PaneView;

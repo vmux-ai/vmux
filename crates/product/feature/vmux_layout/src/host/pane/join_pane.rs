@@ -7,6 +7,8 @@ use vmux_flex::prelude::*;
 
 use crate::host::command::LayoutRequestSet;
 use crate::stack::{ActiveTabParam, LayoutFocus};
+#[cfg(test)]
+use crate::tab::TabBundle;
 use crate::tab::{Tab, TabHierarchy};
 
 use super::break_pane::PaneDetacher;
@@ -103,7 +105,8 @@ impl Command for InsertJoinedPane {
         let preserved_grow = world
             .get::<PaneSize>(self.target_leaf)
             .map_or(1.0, |s| s.flex_grow);
-        let mut split_node = self.direction.split_node(preserved_grow, self.gap);
+        let mut split_node =
+            super::PaneSplitNode::from((self.direction, preserved_grow, self.gap)).0;
         split_node.min_height = Val::Px(0.0);
         let new_split = world
             .spawn((
@@ -245,7 +248,7 @@ mod tests {
     use super::*;
     use crate::pane::PaneBundle;
     use crate::space::Space;
-    use crate::stack::Stack;
+    use crate::stack::StackBundle;
     use vmux_ecs::Active;
 
     fn test_app() -> App {
@@ -263,18 +266,23 @@ mod tests {
         let space = app.world_mut().spawn((Space, Active)).id();
         let tab_a = app
             .world_mut()
-            .spawn((Tab::bundle(), LastActivatedAt(1), ChildOf(space)))
+            .spawn((TabBundle::default(), LastActivatedAt(1), ChildOf(space)))
             .id();
         let pane_a = app
             .world_mut()
             .spawn((PaneBundle::default(), LastActivatedAt(1), ChildOf(tab_a)))
             .id();
         app.world_mut()
-            .spawn((Stack::bundle(), LastActivatedAt(1), ChildOf(pane_a)));
+            .spawn((StackBundle::default(), LastActivatedAt(1), ChildOf(pane_a)));
 
         let tab_b = app
             .world_mut()
-            .spawn((Tab::bundle(), Active, LastActivatedAt(10), ChildOf(space)))
+            .spawn((
+                TabBundle::default(),
+                Active,
+                LastActivatedAt(10),
+                ChildOf(space),
+            ))
             .id();
         let pane_b = app
             .world_mut()
@@ -282,7 +290,7 @@ mod tests {
             .id();
         let stack_b = app
             .world_mut()
-            .spawn((Stack::bundle(), LastActivatedAt(10), ChildOf(pane_b)))
+            .spawn((StackBundle::default(), LastActivatedAt(10), ChildOf(pane_b)))
             .id();
 
         app.world_mut().write_message(JoinPaneRequest {
@@ -315,14 +323,19 @@ mod tests {
         let space = app.world_mut().spawn((Space, Active)).id();
         let tab_a = app
             .world_mut()
-            .spawn((Tab::bundle(), Active, LastActivatedAt(10), ChildOf(space)))
+            .spawn((
+                TabBundle::default(),
+                Active,
+                LastActivatedAt(10),
+                ChildOf(space),
+            ))
             .id();
         let pane_a = app
             .world_mut()
             .spawn((PaneBundle::default(), LastActivatedAt(10), ChildOf(tab_a)))
             .id();
         app.world_mut()
-            .spawn((Stack::bundle(), LastActivatedAt(10), ChildOf(pane_a)));
+            .spawn((StackBundle::default(), LastActivatedAt(10), ChildOf(pane_a)));
 
         app.world_mut().write_message(JoinPaneRequest {
             target_tab: Some(tab_a.to_bits().to_string()),

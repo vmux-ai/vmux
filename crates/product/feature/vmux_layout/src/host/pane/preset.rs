@@ -11,6 +11,8 @@ use vmux_flex::prelude::*;
 use crate::host::command::LayoutRequestSet;
 use crate::stack::{ActiveTabParam, LayoutFocus};
 
+#[cfg(test)]
+use super::PaneSplitBundle;
 use super::{ArrangementSet, Pane, PaneSize, PaneSplit, PaneSplitDirection, Zoomed};
 
 pub(super) struct PresetPlugin;
@@ -96,7 +98,7 @@ struct PresetBuilder<'w, 's> {
 
 impl PresetBuilder<'_, '_> {
     fn spawn_split(&mut self, parent: Entity, direction: PaneSplitDirection, gap: f32) -> Entity {
-        let mut node = direction.split_node(1.0, gap);
+        let mut node = super::PaneSplitNode::from((direction, 1.0, gap)).0;
         node.min_height = Val::Px(0.0);
         self.commands
             .spawn((
@@ -248,8 +250,8 @@ mod tests {
     use super::*;
     use crate::pane::PaneBundle;
     use crate::space::Space;
-    use crate::stack::Stack;
-    use crate::tab::Tab;
+    use crate::stack::StackBundle;
+    use crate::tab::TabBundle;
     use vmux_ecs::Active;
 
     fn setup_four_panes() -> (App, Entity, [Entity; 4]) {
@@ -261,12 +263,17 @@ mod tests {
         let space = app.world_mut().spawn((Space, Active)).id();
         let tab = app
             .world_mut()
-            .spawn((Tab::bundle(), Active, LastActivatedAt(1), ChildOf(space)))
+            .spawn((
+                TabBundle::default(),
+                Active,
+                LastActivatedAt(1),
+                ChildOf(space),
+            ))
             .id();
         let root = app
             .world_mut()
             .spawn((
-                PaneSplit::bundle(PaneSplitDirection::Row),
+                PaneSplitBundle::from(PaneSplitDirection::Row),
                 LastActivatedAt(1),
                 ChildOf(tab),
             ))
@@ -282,7 +289,7 @@ mod tests {
                 ))
                 .id();
             app.world_mut()
-                .spawn((Stack::bundle(), LastActivatedAt(1), ChildOf(pane)));
+                .spawn((StackBundle::default(), LastActivatedAt(1), ChildOf(pane)));
             *slot = pane;
         }
         (app, tab, leaves)

@@ -8,8 +8,8 @@ use vmux_api::service::{
     ProcessKillAllEvent, ProcessKillEvent, ProcessNavigateEvent, ProcessSearchRequest,
     ProcessesUiState,
 };
+use vmux_contract::{OpenPolicy, OpenRequest};
 use vmux_ecs::page::HostedUiPlugin;
-use vmux_ecs::{OpenPolicy, OpenRequest};
 use vmux_ecs::{Order, UiIpcEventPlugin, UiState, UiStatePlugin};
 #[cfg(test)]
 use vmux_feature::manifest::FeaturePlugin;
@@ -72,7 +72,7 @@ impl Plugin for ProcessMonitorPlugin {
         )
         .add_systems(
             Update,
-            open_services.before(vmux_ecs::workspace::StackCommandSet),
+            open_services.before(vmux_contract::workspace::StackCommandSet),
         )
         .add_plugins((MonitorPollingPlugin, MonitorInteractionPlugin))
         .add_plugins(HostedUiPlugin::<ProcessMonitorView>::new(

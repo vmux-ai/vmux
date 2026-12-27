@@ -1,6 +1,6 @@
 use std::path::{Component as PathComponent, Path, PathBuf};
 
-use vmux_ecs::event::{NoteBlock, NoteBlockKind, NoteInline, NoteLinkTarget};
+use vmux_contract::event::{NoteBlock, NoteBlockKind, NoteInline, NoteLinkTarget};
 use vmux_markdown::{DocumentLink, LinkSyntax};
 use vmux_path::{PathIdentity, ScopedPath};
 

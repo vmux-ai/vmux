@@ -1,10 +1,7 @@
 crates/sdk/vmux_ecs/src/component.rs|EntityTargetOps
 crates/sdk/vmux_ecs/src/generation.rs|AtGenerationOps
 crates/sdk/vmux_ecs/src/generation.rs|GenerationOps
-crates/sdk/vmux_ecs/src/launcher.rs|WorkspaceSelectionStateOps
-crates/sdk/vmux_ecs/src/layout/tab.rs|LayerOps
 crates/sdk/vmux_ecs/src/operation/components.rs|OperationTargetRevisionOps
-crates/sdk/vmux_ecs/src/page_open.rs|PageNavigationOps
 crates/sdk/vmux_ecs/src/timestamp.rs|ExpiresAtOps
 crates/sdk/vmux_ecs/src/timestamp.rs|LastActivatedAtOps
 crates/sdk/vmux_tool/src/io/links.rs|PathReceiptOps

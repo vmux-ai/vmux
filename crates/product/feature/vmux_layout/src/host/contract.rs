@@ -1,5 +1,5 @@
 use bevy_app::prelude::*;
-use vmux_ecs::NewTabRequest;
+use vmux_contract::NewTabRequest;
 
 use crate::active_pane::ActivatePane;
 use crate::apply::{

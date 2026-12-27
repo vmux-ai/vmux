@@ -7,12 +7,12 @@ use bevy_ecs::prelude::*;
 use vmux_api::protocol::{
     AgentFileSearch, AgentFileTouched, AgentPayload, FileTouchKind, ProcessId,
 };
-use vmux_contract::session::{LiveViewPolicy, Session, SessionId};
-use vmux_ecs::event::{
+use vmux_contract::event::{
     ExplorerSearchFile, ExplorerSearchMatch, FileViewMode, FileViewModeRequest, GlobalSearchRequest,
 };
-use vmux_ecs::layout::pane::OpenBesideRequest;
-use vmux_ecs::layout::stack::ActivatePane;
+use vmux_contract::layout::pane::OpenBesideRequest;
+use vmux_contract::layout::stack::ActivatePane;
+use vmux_contract::session::{LiveViewPolicy, Session, SessionId};
 use vmux_ecs::{
     DomainSet, EntityTarget, LayoutSet, PageOpenRequest, PageOpenTarget, PipelinePlugin,
     ProcessAnchor, ProcessPresentationRequest,
@@ -263,8 +263,8 @@ fn file_touch(
                 .or(existing.map(|(_, pane)| pane))
             {
                 resolve.activate.write(ActivatePane {
-                    profile: vmux_ecs::layout::stack::ProfileId::agent(profile_key),
-                    active: vmux_ecs::layout::stack::ActiveStack {
+                    profile: vmux_contract::layout::stack::ProfileId::from(profile_key),
+                    active: vmux_contract::layout::stack::ActiveStack {
                         tab: None,
                         pane: Some(pane),
                         stack: None,

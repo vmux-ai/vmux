@@ -5,8 +5,9 @@ use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
 use vmux_api::protocol::ProcessId;
 use vmux_api::service::RUN_OSC;
+use vmux_contract::AgentPaneDirection;
 use vmux_contract::agent::{AgentRequestBlocked, AgentRequestInput};
-use vmux_ecs::{AgentPaneDirection, LayoutSet};
+use vmux_ecs::LayoutSet;
 
 use crate::TerminalReinputRequest;
 use crate::launch::TerminalLaunch;

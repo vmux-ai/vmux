@@ -4,7 +4,7 @@ use bevy_ecs::prelude::{
     Name, On, Populated, PopulatedMessageReader, Query, Remove, SystemSet, With, Without,
 };
 use bevy_window::prelude::Window;
-use vmux_ecs::layout::window::FocusedWindow;
+use vmux_contract::layout::window::FocusedWindow;
 use vmux_page::{Page, PagePlacement};
 
 use crate::host_focus::{HostFocusIntent, HostFocusTarget};

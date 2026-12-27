@@ -5,7 +5,9 @@ use bevy_ecs::system::SystemParam;
 #[cfg(all(host, feature = "app"))]
 use std::collections::{HashMap, HashSet};
 #[cfg(all(host, feature = "app"))]
-use vmux_ecs::{ArchivedAt, CreatedAt, Cwd, Description, LastActivatedAt, Order, Terminal};
+use vmux_contract::Terminal;
+#[cfg(all(host, feature = "app"))]
+use vmux_ecs::{ArchivedAt, CreatedAt, Cwd, Description, LastActivatedAt, Order};
 
 #[cfg(all(host, feature = "app"))]
 use changes::{DetailRemovals, QueryUpdates, SessionRemovals, StageProviderRemovals};

@@ -5,7 +5,7 @@ use vmux_ui::hooks::{send, use_versioned_effect};
 use vmux_ui::i18n::{TranslationValue, translate_with};
 
 use dioxus::prelude::*;
-use vmux_ecs::event::*;
+use vmux_contract::event::*;
 use vmux_ui::components::skeleton::Skeleton;
 use vmux_ui::i18n::translate;
 

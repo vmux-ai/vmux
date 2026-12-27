@@ -8,7 +8,7 @@ use vmux_cef::core::prelude::{
     HistorySwipeDirection, HistorySwipeRaw, WebviewCommittedNavigationEvent,
 };
 use vmux_cef::prelude::{BinIpcBlocked, Browsers, HistorySwipeEventReceiver};
-use vmux_ecs::layout::surface::{Browser, SurfaceBlocked};
+use vmux_contract::layout::surface::{Browser, SurfaceBlocked};
 use vmux_ecs::{CascadeRemovePlugin, DomainSet, PipelinePlugin};
 use vmux_page::HistorySwipe;
 
@@ -184,10 +184,10 @@ mod tests {
     use std::collections::HashMap;
     use std::time::{Duration, Instant};
     use vmux_cef::prelude::HostWindow;
+    use vmux_contract::layout::surface::Current;
+    use vmux_contract::layout::window::WindowHost;
     use vmux_ecs::PageMetadata;
     use vmux_ecs::input::{NativeWheelInput, WheelPhase};
-    use vmux_ecs::layout::surface::Current;
-    use vmux_ecs::layout::window::WindowHost;
 
     #[derive(Resource, Default)]
     pub(super) struct TestDocumentUrls(pub(super) HashMap<Entity, String>);
@@ -268,9 +268,10 @@ mod tests {
                     ChildOf(stack),
                 ))
                 .id();
-            app.world_mut()
-                .entity_mut(stack)
-                .insert(Current::new(Some(owner), PageMetadata::default()));
+            app.world_mut().entity_mut(stack).insert(Current {
+                surface: Some(owner),
+                metadata: PageMetadata::default(),
+            });
             app.world_mut()
                 .resource_mut::<TestDocumentUrls>()
                 .0

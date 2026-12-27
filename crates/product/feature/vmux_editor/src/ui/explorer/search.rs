@@ -6,7 +6,7 @@ use vmux_ui::components::button::{Button, ButtonSize, ButtonVariant};
 use vmux_ui::components::dropdown::{Dropdown, DropdownAlign, DropdownOption, DropdownPopup};
 
 use dioxus::prelude::*;
-use vmux_ecs::event::*;
+use vmux_contract::event::*;
 use vmux_ui::components::manager::ManagerSearch;
 use vmux_ui::components::tree_row::FILE_TREE_LIST_GROUP;
 use vmux_ui::hooks::{UiStateBinding, send};

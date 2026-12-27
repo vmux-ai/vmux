@@ -18,15 +18,15 @@ pub use shell::NewWindowWorkspace;
 use shell::WindowShellPlugin;
 pub(crate) use spawn::{LayoutSpawnPlugin, TabLayoutSpawnSet};
 use vmux_cef::prelude::*;
+pub use vmux_contract::layout::window::{
+    FocusedWindow, Main, MainColumn, VmuxWindow, WindowGeometry, WindowHierarchy, WindowHost,
+    WindowScope,
+};
 pub use vmux_contract::layout::{
     WINDOW_BACKGROUND_DARK_SRGB, WINDOW_BACKGROUND_LIGHT_SRGB, WindowBackground,
 };
 use vmux_contract::store::WorkspaceStoredPlugin;
 use vmux_ecs::Active;
-pub use vmux_ecs::layout::window::{
-    FocusedWindow, Main, MainColumn, VmuxWindow, WindowGeometry, WindowHierarchy, WindowHost,
-    WindowScope,
-};
 #[cfg(test)]
 use vmux_feature::manifest::FeaturePlugin;
 use vmux_flex::prelude::*;
@@ -202,7 +202,7 @@ impl From<&Window> for WindowMeters {
 fn focused(
     windows: Populated<
         (Entity, &Window, Has<PrimaryWindow>, Has<Active>),
-        Without<vmux_ecs::TuiWindow>,
+        Without<vmux_contract::TuiWindow>,
     >,
     mut commands: Commands,
 ) {
@@ -256,7 +256,7 @@ fn request_default(
             .unwrap_or(Entity::PLACEHOLDER),
         name: None,
         startup_dir: startup_dir.clone(),
-        content: TabLayoutSpawnContent::startup_url_or_prompt(),
+        content: TabLayoutSpawnContent::default(),
         clear_pending_stack: false,
         focus: true,
         retire_tab: None,

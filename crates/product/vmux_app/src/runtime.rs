@@ -10,6 +10,7 @@ impl Plugin for VmuxRuntimePlugin {
             vmux_ecs::UiIpcPlugin,
             vmux_contract::agent::AgentRequestDispatchPlugin,
             vmux_ecs::page::PagePlugin,
+            vmux_contract::address::AddressPlugin,
             vmux_runner::WinitWakePlugin,
         ));
         #[cfg(feature = "menu")]

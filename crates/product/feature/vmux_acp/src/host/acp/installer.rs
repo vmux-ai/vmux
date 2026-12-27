@@ -2,8 +2,8 @@ use std::path::{Path, PathBuf};
 
 use serde::Deserialize;
 use vmux_api::protocol::{AcpSpawnWithMcp, ClientMessage};
+use vmux_contract::event::InstallPhase;
 use vmux_contract::session::{AgentId, SessionId};
-use vmux_ecs::event::InstallPhase;
 use vmux_ecs::{Cwd, ProcessAnchor};
 use vmux_os::installer::archive::ArchiveKind;
 use vmux_os::installer::package_path::{PackagePath, Sha256Digest};

@@ -2,16 +2,16 @@ use std::path::PathBuf;
 
 use bevy_app::prelude::{App, Plugin};
 use bevy_ecs::prelude::*;
-use vmux_ecs::UiIpcEventPlugin;
-use vmux_ecs::event::{
+use vmux_contract::event::{
     ExplorerCollapseAll, ExplorerFilesToggle, ExplorerOpenEditorsToggle, ExplorerOutlineToggle,
     ExplorerPanelSetVisible, ExplorerPanelViewSet, ExplorerPanelViewportWidth, ExplorerPanelWidth,
     ExplorerRevealCurrent, ExplorerTreePrefetch, ExplorerTreeRefresh, ExplorerTreeToggle,
     FileDirEntry,
 };
-pub(super) use vmux_ecs::event::{
+pub(super) use vmux_contract::event::{
     ExplorerDirectory as TreeDirectory, ExplorerDirectoryExpanded as TreeDirectoryExpanded,
 };
+use vmux_ecs::UiIpcEventPlugin;
 
 use entry::ExplorerEntryPlugin;
 use panel::PanelPlugin;
@@ -57,7 +57,7 @@ impl Plugin for ExplorerHostPlugin {
 struct RevealCurrent {
     #[event_target]
     entity: Entity,
-    reveal: vmux_ecs::event::ExplorerReveal,
+    reveal: vmux_contract::event::ExplorerReveal,
 }
 
 #[derive(Component)]

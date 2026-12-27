@@ -2,18 +2,16 @@ use bevy_app::prelude::*;
 use bevy_ecs::message::Messages;
 use bevy_ecs::prelude::*;
 use vmux_api::{BuiltinIcon, PageIcon};
+use vmux_contract::{PageNavigation, PageOpenHandled, PageOpenTask};
 use vmux_ecs::page::{
     HostHistory, HostHistoryDelta, HostHistoryStep, HostedPage, PageManifest, PagePlacement,
     PageReady, PageReuse,
 };
-use vmux_ecs::{
-    PageIdentity, PageMetadata, PageNavigation, PageOpenHandled, PageOpenId, PageOpenRequest,
-    PageOpenTarget, PageOpenTask,
-};
+use vmux_ecs::{PageIdentity, PageMetadata, PageOpenId, PageOpenRequest, PageOpenTarget};
 
 use crate::PendingWebviewReveal;
 use crate::cef::Browser;
-use crate::stack::Stack;
+use crate::stack::{Stack, StackBundle};
 
 use super::super::{SurfaceHandoff, SurfacePaintReady, SurfacePresentationReady};
 
@@ -69,7 +67,7 @@ fn an_exact_page_wins_over_a_parent_subtree() {
     app.world_mut()
         .spawn(HostedPage::page("vmux://tools/extensions", "Extensions"));
     let navigation = PageOpenId::new();
-    let stack = app.world_mut().spawn(PageNavigation::new(navigation)).id();
+    let stack = app.world_mut().spawn(PageNavigation(navigation)).id();
     app.world_mut().spawn(PageOpenTask {
         id: navigation,
         stack,
@@ -108,7 +106,7 @@ fn page_manifest_icon_reaches_opened_stack() {
         },
     ));
     let navigation = PageOpenId::new();
-    let stack = app.world_mut().spawn(PageNavigation::new(navigation)).id();
+    let stack = app.world_mut().spawn(PageNavigation(navigation)).id();
     app.world_mut().spawn(PageOpenTask {
         id: navigation,
         stack,
@@ -135,7 +133,7 @@ fn hosted_pages_keep_back_forward_history_on_the_stack() {
         let navigation = PageOpenId::new();
         app.world_mut()
             .entity_mut(stack)
-            .insert(PageNavigation::new(navigation));
+            .insert(PageNavigation(navigation));
         app.world_mut().spawn(PageOpenTask {
             id: navigation,
             stack,
@@ -188,7 +186,7 @@ fn hosted_navigation_reuses_the_rendering_surface() {
         let navigation = PageOpenId::new();
         app.world_mut()
             .entity_mut(stack)
-            .insert(PageNavigation::new(navigation));
+            .insert(PageNavigation(navigation));
         app.world_mut().spawn(PageOpenTask {
             id: navigation,
             stack,
@@ -291,7 +289,7 @@ fn hosted_page_group_reuses_one_surface_across_parent_and_child_routes() {
         let navigation = PageOpenId::new();
         app.world_mut()
             .entity_mut(stack)
-            .insert(PageNavigation::new(navigation));
+            .insert(PageNavigation(navigation));
         app.world_mut().spawn(PageOpenTask {
             id: navigation,
             stack,
@@ -328,12 +326,12 @@ fn hosted_page_group_reuses_one_surface_across_parent_and_child_routes() {
 fn hosted_navigation_retargets_a_pending_rendering_surface() {
     let mut app = super::hosted_page_app();
     app.world_mut().spawn(HostedPage::subtree("git://", "Git"));
-    let stack = app.world_mut().spawn(Stack::bundle()).id();
+    let stack = app.world_mut().spawn(StackBundle::default()).id();
     for url in ["git://repository/main", "git://repository/vmx-226"] {
         let navigation = PageOpenId::new();
         app.world_mut()
             .entity_mut(stack)
-            .insert(PageNavigation::new(navigation));
+            .insert(PageNavigation(navigation));
         app.world_mut().spawn(PageOpenTask {
             id: navigation,
             stack,
@@ -360,9 +358,7 @@ fn hosted_navigation_retargets_a_pending_rendering_surface() {
     assert!(
         app.world()
             .get::<SurfaceHandoff>(browser)
-            .is_some_and(
-                |handoff| vmux_ecs::PageNavigationOps(*navigation).matches(handoff.navigation)
-            )
+            .is_some_and(|handoff| navigation.0 == handoff.navigation)
     );
 }
 
@@ -372,7 +368,7 @@ fn latest_same_frame_hosted_open_is_the_only_task_claimed() {
     app.world_mut().spawn(HostedPage::subtree("git://", "Git"));
     let stale = PageOpenId::new();
     let latest = PageOpenId::new();
-    let stack = app.world_mut().spawn(PageNavigation::new(latest)).id();
+    let stack = app.world_mut().spawn(PageNavigation(latest)).id();
     let stale_task = app
         .world_mut()
         .spawn(PageOpenTask {
@@ -416,7 +412,7 @@ fn navigation_between_page_families_replaces_the_rendering_surface() {
         let navigation = PageOpenId::new();
         app.world_mut()
             .entity_mut(stack)
-            .insert(PageNavigation::new(navigation));
+            .insert(PageNavigation(navigation));
         app.world_mut().spawn(PageOpenTask {
             id: navigation,
             stack,

@@ -1,9 +1,5 @@
 crates/product/app/vmux_tui/src/frame.rs::TuiFrameMut
 crates/sdk/vmux_dx/src/debug.rs::IoWriter
-crates/sdk/vmux_ecs/src/layout/space.rs::SpaceOfPane
-crates/sdk/vmux_ecs/src/layout/stack.rs::FocusedStack
-crates/sdk/vmux_ecs/src/layout/window.rs::FocusedWindow
-crates/sdk/vmux_ecs/src/layout/window.rs::WindowHierarchy
 crates/sdk/vmux_ecs/src/page.rs::Activity
 crates/sdk/vmux_ecs/src/watch.rs::WatchSuppressions
 crates/sdk/vmux_feature/src/composition.rs::Features

@@ -7,10 +7,10 @@ use bevy_window::{PrimaryWindow, WindowPosition};
 use std::collections::HashMap;
 use vmux_cef::prelude::HostWindow;
 use vmux_contract::browser::PopupWebview;
-use vmux_ecs::layout::space::Space;
-use vmux_ecs::layout::stack::{FocusedStack, Stack};
-use vmux_ecs::layout::surface::Loading;
-use vmux_ecs::layout::tab::Tab;
+use vmux_contract::layout::space::Space;
+use vmux_contract::layout::stack::{FocusedStack, Stack};
+use vmux_contract::layout::surface::Loading;
+use vmux_contract::layout::tab::Tab;
 use vmux_ecs::{LastActivatedAt, Order, PageMetadata, PipelinePlugin, PresentSet};
 use vmux_flex::prelude::Visibility;
 
@@ -55,7 +55,7 @@ impl Plugin for ExtensionProjectPlugin {
 
 #[derive(SystemParam)]
 pub(super) struct ProjectionData<'w, 's> {
-    pub(super) focused_window: vmux_ecs::layout::window::FocusedWindow<'w, 's>,
+    pub(super) focused_window: vmux_contract::layout::window::FocusedWindow<'w, 's>,
     pub(super) windows: Query<
         'w,
         's,
@@ -446,7 +446,7 @@ mod tests {
     use crate::host::windows::{CloseExtensionWindowRequest, ExtensionWindowsPlugin};
     use crate::protocol::{ApiRequest, ExtensionCallerContext};
     use serde_json::json;
-    use vmux_ecs::layout::stack::{ActiveStack, CloseStackRequest};
+    use vmux_contract::layout::stack::{ActiveStack, CloseStackRequest, LocalActiveStackBundle};
 
     #[test]
     fn a_visible_browser_popup_is_the_autofill_target_and_hiding_it_restores_the_content_tab() {
@@ -477,13 +477,11 @@ mod tests {
                 },
             ))
             .id();
-        app.world_mut().spawn(
-            ActiveStack {
+        app.world_mut()
+            .spawn(LocalActiveStackBundle::from(ActiveStack {
                 stack: Some(stack),
                 ..Default::default()
-            }
-            .local_bundle(),
-        );
+            }));
         let popup = app
             .world_mut()
             .spawn((
@@ -528,7 +526,7 @@ mod tests {
         ))
         .add_message::<popup::OpenRequest>()
         .add_message::<popup::CloseRequest>()
-        .add_message::<vmux_ecs::OpenRequest>()
+        .add_message::<vmux_contract::OpenRequest>()
         .add_message::<CloseStackRequest>();
         let window = app
             .world_mut()
@@ -554,13 +552,11 @@ mod tests {
                 ChildOf(tab),
             ))
             .id();
-        app.world_mut().spawn(
-            ActiveStack {
+        app.world_mut()
+            .spawn(LocalActiveStackBundle::from(ActiveStack {
                 stack: Some(stack),
                 ..Default::default()
-            }
-            .local_bundle(),
-        );
+            }));
         app.update();
         let caller = ExtensionCallerContext::ServiceWorker {
             extension_id: id.into(),

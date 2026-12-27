@@ -1,1 +1,3 @@
-pub use vmux_ecs::layout::surface::{Ack, AckKind, Current, Phase, SurfaceOpacity, Transition};
+pub use vmux_contract::layout::surface::{
+    Ack, AckKind, Current, Phase, ReadinessAdvance, SurfaceOpacity, Transition,
+};

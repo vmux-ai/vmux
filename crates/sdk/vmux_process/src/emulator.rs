@@ -1,7 +1,7 @@
 use bevy_ecs::prelude::*;
 use bevy_platform::cell::SyncCell;
 use tokio::sync::broadcast;
-use vmux_ecs::event::TermLine;
+use vmux_api::TermLine;
 use vmux_ecs::time::Clock;
 
 pub(crate) use render::TermRowRef;

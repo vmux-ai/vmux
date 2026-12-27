@@ -1,10 +1,10 @@
 use bevy_ecs::prelude::*;
 use bevy_ecs::system::SystemParam;
 use vmux_api::protocol::NodeKind;
+use vmux_contract::layout::pane::LeafPane;
+use vmux_contract::layout::stack::{LayoutFocus, LiveStack};
+use vmux_contract::layout::surface::{Browser, StackSurface, SurfaceBlocked};
 use vmux_contract::terminal::{ProcessExited, Terminal};
-use vmux_ecs::layout::pane::LeafPane;
-use vmux_ecs::layout::stack::{LayoutFocus, LiveStack};
-use vmux_ecs::layout::surface::{Browser, StackSurface, SurfaceBlocked};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum BrowserTargetKind {

@@ -6,10 +6,10 @@ use vmux_api::PageIcon;
 use vmux_api::browser::{BrowserModalBoundsRequest, BrowserModalCloseRequest, BrowserModalState};
 use vmux_cef::prelude::IpcEventRawChannel;
 use vmux_cef::prelude::{Browsers, HostWindow, JsEmitEventPlugin, Receive};
+use vmux_contract::browser::{BrowserAuthDismissed, BrowserAuthTarget};
 use vmux_contract::layout::BrowserModalProjection;
-use vmux_ecs::browser::{BrowserAuthDismissed, BrowserAuthTarget};
-use vmux_ecs::layout::surface::LayoutCef;
-use vmux_ecs::layout::window::{FocusedWindow, WindowHost};
+use vmux_contract::layout::surface::LayoutCef;
+use vmux_contract::layout::window::{FocusedWindow, WindowHost};
 use vmux_ecs::{IngressSet, PageMetadata, PipelinePlugin, UiEvent, UiIpcEventPlugin};
 use vmux_flex::prelude::Visibility;
 
