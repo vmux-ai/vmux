@@ -1,4 +1,6 @@
 #[cfg(feature = "runtime")]
+use std::env;
+#[cfg(feature = "runtime")]
 use std::fs::OpenOptions;
 #[cfg(feature = "runtime")]
 use std::io;
@@ -12,11 +14,19 @@ use std::path::Path;
 use std::process::{Command, Stdio};
 
 #[cfg(feature = "runtime")]
-use crate::desktop_launch::WindowsDesktopSearch;
-
+use bevy_app::{App, Plugin, Update};
 #[cfg(feature = "runtime")]
-use super::CliEnvConfig;
-use super::CliPlatform;
+use bevy_ecs::prelude::*;
+#[cfg(feature = "runtime")]
+use vmux_ecs::cli::{CliInvocation, CliOutcome};
+#[cfg(feature = "runtime")]
+use vmux_path::Executable;
+
+use super::InteractiveSelection;
+#[cfg(feature = "runtime")]
+use super::{CliEnvConfig, NonblockingReadFlags};
+#[cfg(feature = "runtime")]
+use crate::desktop_launch::WindowsDesktopSearch;
 
 #[cfg(feature = "runtime")]
 const CREATE_NEW_PROCESS_GROUP: u32 = 0x0000_0200;
@@ -25,15 +35,13 @@ const DETACHED_PROCESS: u32 = 0x0000_0008;
 #[cfg(feature = "runtime")]
 const FILE_FLAG_OPEN_REPARSE_POINT: u32 = 0x0020_0000;
 
-pub(crate) struct Platform;
-
-impl CliPlatform for Platform {
-    fn select_interactive(label: &str, values: &[String]) -> Option<Result<String, String>> {
+impl From<(&str, &[String])> for InteractiveSelection {
+    fn from((label, values): (&str, &[String])) -> Self {
         if values.is_empty() {
-            return None;
+            return Self(None);
         }
         let prompt = format!("{label}> ");
-        let mut child = Command::new("fzf")
+        let Ok(mut child) = Command::new("fzf")
             .args([
                 "--prompt",
                 &prompt,
@@ -45,72 +53,103 @@ impl CliPlatform for Platform {
             .stdout(Stdio::piped())
             .stderr(Stdio::inherit())
             .spawn()
-            .ok()?;
+        else {
+            return Self(None);
+        };
         if let Some(mut stdin) = child.stdin.take() {
             let input = format!("{}\n", values.join("\n"));
             let _ = stdin.write_all(input.as_bytes());
         }
-        let output = child.wait_with_output().ok()?;
+        let Ok(output) = child.wait_with_output() else {
+            return Self(None);
+        };
         if output.status.success() {
             let stdout = String::from_utf8_lossy(&output.stdout);
             let picked = stdout.trim();
-            return match values
-                .iter()
-                .find(|value| value.as_str() == picked)
-                .cloned()
-            {
-                Some(found) => Some(Ok(found)),
-                None => Some(Err("prompt canceled".into())),
-            };
+            return Self(
+                match values
+                    .iter()
+                    .find(|value| value.as_str() == picked)
+                    .cloned()
+                {
+                    Some(found) => Some(Ok(found)),
+                    None => Some(Err("prompt canceled".into())),
+                },
+            );
         }
         if matches!(output.status.code(), Some(1 | 130)) {
-            return Some(Err("prompt canceled".into()));
+            return Self(Some(Err("prompt canceled".into())));
         }
-        None
+        Self(None)
     }
+}
 
-    #[cfg(feature = "runtime")]
-    fn apply_nonblocking_read_flags(options: &mut OpenOptions) {
+#[cfg(feature = "runtime")]
+impl From<&mut OpenOptions> for NonblockingReadFlags {
+    fn from(options: &mut OpenOptions) -> Self {
         options.custom_flags(FILE_FLAG_OPEN_REPARSE_POINT);
+        Self(())
     }
+}
 
-    #[cfg(feature = "runtime")]
-    fn open_app(env: &CliEnvConfig) -> io::Result<()> {
-        let search = WindowsDesktopSearch {
-            env_override: env.desktop_app.clone(),
-            current_exe_dir: std::env::current_exe()
-                .ok()
-                .and_then(|path| path.parent().map(Path::to_path_buf)),
-            local_app_data: env.local_app_data.clone(),
-            path_entries: vmux_path::Executable::system_path_env()
-                .map(|raw| std::env::split_paths(&raw).collect())
-                .unwrap_or_default(),
-        };
-        let executable = if let Some(override_path) = search.explicit_override() {
-            if !override_path.is_file() {
+#[cfg(feature = "runtime")]
+pub(crate) struct PlatformCliPlugin;
+
+#[cfg(feature = "runtime")]
+impl Plugin for PlatformCliPlugin {
+    fn build(&self, app: &mut App) {
+        app.add_systems(Update, open_app);
+    }
+}
+
+#[cfg(feature = "runtime")]
+fn open_app(
+    invocations: Query<(Entity, &CliInvocation), Added<CliInvocation>>,
+    env_config: Res<CliEnvConfig>,
+    mut commands: Commands,
+) {
+    for (entity, invocation) in &invocations {
+        if invocation.command != "app.open" {
+            continue;
+        }
+        let result = (|| -> io::Result<()> {
+            let search = WindowsDesktopSearch {
+                env_override: env_config.desktop_app.clone(),
+                current_exe_dir: env::current_exe()
+                    .ok()
+                    .and_then(|path| path.parent().map(Path::to_path_buf)),
+                local_app_data: env_config.local_app_data.clone(),
+                path_entries: Executable::system_path_env()
+                    .map(|raw| env::split_paths(&raw).collect())
+                    .unwrap_or_default(),
+            };
+            let executable = if let Some(override_path) = search.explicit_override() {
+                if !override_path.is_file() {
+                    return Err(io::Error::new(
+                        io::ErrorKind::NotFound,
+                        format!(
+                            "VMUX_DESKTOP_APP does not point to an existing file: {}",
+                            override_path.display()
+                        ),
+                    ));
+                }
+                override_path
+            } else if let Some(found) = search.resolve(|path| path.is_file()) {
+                found
+            } else {
                 return Err(io::Error::new(
                     io::ErrorKind::NotFound,
-                    format!(
-                        "VMUX_DESKTOP_APP does not point to an existing file: {}",
-                        override_path.display()
-                    ),
+                    r"could not locate vmux_desktop.exe or Vmux.exe (checked VMUX_DESKTOP_APP, sibling directory, %LOCALAPPDATA%\Programs\Vmux\Vmux.exe, and PATH)",
                 ));
-            }
-            override_path
-        } else if let Some(found) = search.resolve(|path| path.is_file()) {
-            found
-        } else {
-            return Err(io::Error::new(
-                io::ErrorKind::NotFound,
-                r"could not locate vmux_desktop.exe or Vmux.exe (checked VMUX_DESKTOP_APP, sibling directory, %LOCALAPPDATA%\Programs\Vmux\Vmux.exe, and PATH)",
-            ));
-        };
-        Command::new(&executable)
-            .stdin(Stdio::null())
-            .stdout(Stdio::null())
-            .stderr(Stdio::null())
-            .creation_flags(CREATE_NEW_PROCESS_GROUP | DETACHED_PROCESS)
-            .spawn()?;
-        Ok(())
+            };
+            Command::new(&executable)
+                .stdin(Stdio::null())
+                .stdout(Stdio::null())
+                .stderr(Stdio::null())
+                .creation_flags(CREATE_NEW_PROCESS_GROUP | DETACHED_PROCESS)
+                .spawn()?;
+            Ok(())
+        })();
+        commands.entity(entity).insert(CliOutcome::from(result));
     }
 }

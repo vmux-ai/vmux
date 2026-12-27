@@ -1,7 +1,9 @@
 use bevy_app::{App, AppExit, Plugin, PreStartup, PreUpdate, Update};
 use bevy_ecs::prelude::*;
 
-use crate::platform::{Host, ProcessTuiEnv, TuiEnvConfig, TuiPlatform};
+use crate::platform::{
+    InteractiveTty, PendingTerminationSignal, ProcessTuiEnv, TtyDevicePath, TuiEnvConfig,
+};
 
 pub use degrade::{Ansi16Color, Ansi256Color, DegradedFrame};
 pub use login_spec::{
@@ -109,8 +111,8 @@ fn detect(
             xdg_vtnr: process_env.xdg_vtnr,
             no_color: process_env.no_color,
             vmux_login_session: process_env.login_session,
-            tty_device: Host::tty_device_path(),
-            is_tty: Host::is_tty(),
+            tty_device: TtyDevicePath::from(()).0,
+            is_tty: InteractiveTty::from(()).0,
             login_session_flag: launch.login_session_flag,
             no_mouse_flag: launch.no_mouse_flag,
             ascii_box_flag: launch.ascii_box_flag || process_env.ascii_box,
@@ -127,7 +129,7 @@ fn poll_signals(
     mut signals: MessageWriter<TtyTerminationSignal>,
     mut exits: MessageWriter<AppExit>,
 ) {
-    if let Some(code) = Host::take_termination_signal() {
+    if let Some(code) = PendingTerminationSignal::from(()).0 {
         if let Ok(mut signal_state) = signal_states.single_mut() {
             signal_state.terminated = true;
             signal_state.signal_code = Some(code);

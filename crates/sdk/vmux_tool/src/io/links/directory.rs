@@ -6,7 +6,10 @@ use std::sync::{Arc, Mutex, PoisonError, Weak};
 
 use super::paths::{LinkMatch, LinkPaths};
 use super::{PathChanged, PathReceipt, PathReceiptOps};
-use crate::platform::{Host, ToolPlatform};
+use crate::platform::{
+    DirectoryLocation, ExclusiveRenameAt, LinkTargetAt, OpenedChildDirectory, OpenedDirectory,
+    OpenedEntry, PrivateSubdirCreated, SameFile, SymlinkedAt, UnlinkedAt,
+};
 
 pub(super) struct NativeDirectory {
     pub(super) file: File,
@@ -168,18 +171,18 @@ impl DisplacedEntry {
 impl NativeDirectory {
     pub(super) fn open(path: &Path) -> io::Result<Arc<Self>> {
         Ok(Arc::new(Self {
-            file: Host::open_directory(path)?,
+            file: OpenedDirectory::try_from(path)?.0,
         }))
     }
 
     pub(super) fn child(&self, name: &OsStr, scoped: bool) -> io::Result<Arc<Self>> {
         Ok(Arc::new(Self {
-            file: Host::open_child_directory(&self.file, name, scoped)?,
+            file: OpenedChildDirectory::try_from((&self.file, name, scoped))?.0,
         }))
     }
 
     pub(super) fn entry(&self, name: &OsStr) -> io::Result<File> {
-        Host::open_entry(&self.file, name)
+        OpenedEntry::try_from((&self.file, name)).map(|entry| entry.0)
     }
 
     pub(super) fn private(
@@ -189,8 +192,8 @@ impl NativeDirectory {
     ) -> io::Result<OwnedDirectory> {
         for _ in 0..8 {
             let name = OsString::from(format!(".vmux-link-{}", uuid::Uuid::new_v4().simple()));
-            match Host::create_private_subdir(&parent.file, &name) {
-                Ok(()) => {}
+            match PrivateSubdirCreated::try_from((&parent.file, name.as_os_str())) {
+                Ok(_) => {}
                 Err(error) if error.kind() == ErrorKind::AlreadyExists => continue,
                 Err(error) => return Err(error),
             }
@@ -219,26 +222,26 @@ impl NativeDirectory {
         target: &Self,
         destination: &OsStr,
     ) -> io::Result<()> {
-        Host::rename_exclusive_at(&self.file, name, &target.file, destination)
+        ExclusiveRenameAt::try_from((&self.file, name, &target.file, destination)).map(|_| ())
     }
 
     pub(super) fn remove(&self, name: &OsStr, directory: bool) -> io::Result<()> {
-        Host::unlink_at(&self.file, name, directory)
+        UnlinkedAt::try_from((&self.file, name, directory)).map(|_| ())
     }
 
     pub(super) fn read_link(&self, name: &OsStr) -> io::Result<PathBuf> {
-        Host::read_link_at(&self.file, name)
+        LinkTargetAt::try_from((&self.file, name)).map(|target| target.0)
     }
 
     pub(super) fn location(&self) -> io::Result<PathBuf> {
-        Host::directory_location(&self.file)
+        DirectoryLocation::try_from(&self.file).map(|location| location.0)
     }
 
     pub(super) fn same(left: &File, right: &File) -> io::Result<bool> {
-        Host::same_file(left, right)
+        SameFile::try_from((left, right)).map(|same| same.0)
     }
 
     pub(super) fn link(&self, source: &Path, name: &OsStr) -> io::Result<()> {
-        Host::symlink_at(&self.file, source, name)
+        SymlinkedAt::try_from((&self.file, source, name)).map(|_| ())
     }
 }

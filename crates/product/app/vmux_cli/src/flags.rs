@@ -14,7 +14,7 @@ use vmux_flag::{
 use vmux_path::{AtomicFile, BoundedFile};
 use vmux_profile::{Profile, ProfilePaths};
 
-use crate::platform::{CliEnvConfig, CliPlatform, Platform};
+use crate::platform::{CliEnvConfig, ProcessCliEnv};
 
 const MAX_FLAG_FILE_BYTES: u64 = 1024 * 1024;
 
@@ -23,7 +23,7 @@ pub(crate) struct FlagsCliPlugin;
 impl Plugin for FlagsCliPlugin {
     fn build(&self, app: &mut App) {
         if !app.world().contains_resource::<CliEnvConfig>() {
-            app.insert_resource(Platform::read_env_config());
+            app.insert_resource(CliEnvConfig::from(ProcessCliEnv));
         }
         app.add_systems(Update, (list, set, unset, reset));
     }

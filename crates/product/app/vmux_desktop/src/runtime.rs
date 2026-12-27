@@ -24,7 +24,7 @@ use vmux_window::dialog::{
 pub use vmux_window::{HideAllWindowsRequest, ShowAllWindowsRequest};
 use vmux_window::{ReactiveWakeMode, ReactiveWakePolicy, ReactiveWakeRequest};
 
-use crate::platform::{DesktopPlatform, Host, RuntimePlatformPlugin};
+use crate::platform::{MIN_FOREGROUND_CEF_WAKE_INTERVAL, RuntimePlatformPlugin, WindowFocused};
 
 #[derive(SystemSet, Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub(crate) struct ShowAllWindowsSet;
@@ -150,8 +150,6 @@ fn start_quit_confirmation(
         ));
     }
 }
-
-const MIN_FOREGROUND_CEF_WAKE_INTERVAL: Duration = Host::MIN_FOREGROUND_CEF_WAKE_INTERVAL;
 
 #[derive(Component, Clone, Copy, Debug)]
 pub struct WakePolicy {
@@ -363,7 +361,7 @@ fn show_all_windows(
     }
     for (entity, mut window) in &mut windows {
         window.visible = true;
-        let _ = Host::focus_window(entity);
+        let _ = WindowFocused::from(entity).0;
     }
 }
 

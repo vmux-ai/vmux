@@ -1,5 +1,5 @@
 use crate::input::CsiInput;
-use crate::platform::{Host, TuiPlatform};
+use crate::platform::HomeDir;
 
 use super::actions::NavigatorNavigation;
 use super::browse::NavigatorListing;
@@ -78,7 +78,7 @@ impl NavigatorKeyInput<'_> {
                 None
             }
             b'~' => {
-                nav.current_dir = Host::home_dir();
+                nav.current_dir = HomeDir::from(()).0;
                 nav.filter.clear();
                 NavigatorNavigation::reload(nav, None);
                 None

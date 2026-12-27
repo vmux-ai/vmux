@@ -1,6 +1,6 @@
 use crate::{
     LayoutStartupSet, TabLayoutSpawnContent, TabLayoutSpawnRequest,
-    platform::{Host as PlatformHost, LayoutPlatform},
+    platform::DEFAULT_WINDOW_BACKGROUND,
     settings::LayoutSettings,
     side_sheet::{SideSheet, SideSheetPosition},
     tab::Tab,
@@ -106,7 +106,7 @@ impl Plugin for WindowLayoutPlugin {
         {
             world.spawn((
                 Name::new("Window background"),
-                WindowBackground(PlatformHost::default_window_background()),
+                WindowBackground(DEFAULT_WINDOW_BACKGROUND),
             ));
         }
     }

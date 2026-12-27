@@ -11,7 +11,7 @@ use vmux_window::update::{
     CheckUpdatesRequest, UpdateConfig, UpdatePhase, UpdatePolicy, UpdateSet, UpdateStatus,
 };
 
-use crate::platform::{DesktopEnvConfig, DesktopPlatform, Host};
+use crate::platform::DesktopEnvConfig;
 
 const STABLE_CHANNEL: &str = "stable";
 const PREVIEW_CHANNEL: &str = "preview";
@@ -26,7 +26,7 @@ impl UpdatePlugin {
         let runtime = if cfg!(any(test, debug_assertions))
             || !matches!(vmux_profile::BUILD_PROFILE, "release")
         {
-            Host::read_env_config().update_public_key
+            DesktopEnvConfig::from(()).update_public_key
         } else {
             None
         };
@@ -63,7 +63,7 @@ impl Default for UpdatePlugin {
 impl Plugin for UpdatePlugin {
     fn build(&self, app: &mut App) {
         if !app.world().contains_resource::<DesktopEnvConfig>() {
-            app.insert_resource(Host::read_env_config());
+            app.insert_resource(DesktopEnvConfig::from(()));
         }
         app.add_plugins(vmux_window::update::UpdatePlugin::new(self.config.clone()))
             .add_systems(Startup, spawn_update_state)

@@ -1,94 +1,147 @@
 use std::ffi::OsStr;
 use std::fs::{File, Metadata, OpenOptions};
 use std::io::{self, ErrorKind};
-use std::path::{Path, PathBuf};
+use std::path::Path;
 
-use super::ToolPlatform;
+use super::{
+    DeviceInode, DirectoryLocation, ExclusiveMove, ExclusiveRenameAt, LinkTargetAt,
+    NofollowNonblockApplied, NonblockApplied, OpenedChildDirectory, OpenedDirectory, OpenedEntry,
+    PrivateSubdirCreated, SameFile, SymlinkedAt, UnlinkedAt,
+};
 
-pub(crate) struct Host;
+impl From<&mut OpenOptions> for NonblockApplied {
+    fn from(_options: &mut OpenOptions) -> Self {
+        Self(())
+    }
+}
 
-impl ToolPlatform for Host {
-    fn apply_nonblock(_options: &mut OpenOptions) {}
+impl From<&mut OpenOptions> for NofollowNonblockApplied {
+    fn from(_options: &mut OpenOptions) -> Self {
+        Self(())
+    }
+}
 
-    fn apply_nofollow_nonblock(_options: &mut OpenOptions) {}
+impl TryFrom<&Metadata> for DeviceInode {
+    type Error = String;
 
-    fn file_device_and_inode(_metadata: &Metadata) -> Result<(u64, u64), String> {
+    fn try_from(_metadata: &Metadata) -> Result<Self, Self::Error> {
         Err("native file identity is unsupported on this platform".into())
     }
+}
 
-    fn move_exclusive(_source: &Path, _target: &Path) -> Result<(), String> {
+impl TryFrom<(&Path, &Path)> for ExclusiveMove {
+    type Error = String;
+
+    fn try_from((_source, _target): (&Path, &Path)) -> Result<Self, Self::Error> {
         Err("exclusive native moves are unsupported on this platform".into())
     }
+}
 
-    fn open_directory(_path: &Path) -> io::Result<File> {
+impl TryFrom<&Path> for OpenedDirectory {
+    type Error = io::Error;
+
+    fn try_from(_path: &Path) -> io::Result<Self> {
         Err(io::Error::new(
             ErrorKind::Unsupported,
             "descriptor-scoped link operations are unsupported",
         ))
     }
+}
 
-    fn open_child_directory(_dir: &File, _name: &OsStr, _scoped: bool) -> io::Result<File> {
+impl TryFrom<(&File, &OsStr, bool)> for OpenedChildDirectory {
+    type Error = io::Error;
+
+    fn try_from((_dir, _name, _scoped): (&File, &OsStr, bool)) -> io::Result<Self> {
         Err(io::Error::new(
             ErrorKind::Unsupported,
             "descriptor-scoped link operations are unsupported",
         ))
     }
+}
 
-    fn open_entry(_dir: &File, _name: &OsStr) -> io::Result<File> {
+impl TryFrom<(&File, &OsStr)> for OpenedEntry {
+    type Error = io::Error;
+
+    fn try_from((_dir, _name): (&File, &OsStr)) -> io::Result<Self> {
         Err(io::Error::new(
             ErrorKind::Unsupported,
             "descriptor-scoped link operations are unsupported",
         ))
     }
+}
 
-    fn create_private_subdir(_dir: &File, _name: &OsStr) -> io::Result<()> {
+impl TryFrom<(&File, &OsStr)> for PrivateSubdirCreated {
+    type Error = io::Error;
+
+    fn try_from((_dir, _name): (&File, &OsStr)) -> io::Result<Self> {
         Err(io::Error::new(
             ErrorKind::Unsupported,
             "descriptor-scoped link operations are unsupported",
         ))
     }
+}
 
-    fn rename_exclusive_at(
-        _dir: &File,
-        _name: &OsStr,
-        _target: &File,
-        _destination: &OsStr,
-    ) -> io::Result<()> {
+impl TryFrom<(&File, &OsStr, &File, &OsStr)> for ExclusiveRenameAt {
+    type Error = io::Error;
+
+    fn try_from(
+        (_dir, _name, _target, _destination): (&File, &OsStr, &File, &OsStr),
+    ) -> io::Result<Self> {
         Err(io::Error::new(
             ErrorKind::Unsupported,
             "descriptor-scoped link operations are unsupported",
         ))
     }
+}
 
-    fn unlink_at(_dir: &File, _name: &OsStr, _directory: bool) -> io::Result<()> {
+impl TryFrom<(&File, &OsStr, bool)> for UnlinkedAt {
+    type Error = io::Error;
+
+    fn try_from((_dir, _name, _directory): (&File, &OsStr, bool)) -> io::Result<Self> {
         Err(io::Error::new(
             ErrorKind::Unsupported,
             "descriptor-scoped link operations are unsupported",
         ))
     }
+}
 
-    fn read_link_at(_dir: &File, _name: &OsStr) -> io::Result<PathBuf> {
+impl TryFrom<(&File, &OsStr)> for LinkTargetAt {
+    type Error = io::Error;
+
+    fn try_from((_dir, _name): (&File, &OsStr)) -> io::Result<Self> {
         Err(io::Error::new(
             ErrorKind::Unsupported,
             "descriptor-scoped link operations are unsupported",
         ))
     }
+}
 
-    fn directory_location(_dir: &File) -> io::Result<PathBuf> {
+impl TryFrom<&File> for DirectoryLocation {
+    type Error = io::Error;
+
+    fn try_from(_dir: &File) -> io::Result<Self> {
         Err(io::Error::new(
             ErrorKind::Unsupported,
             "descriptor-scoped link operations are unsupported",
         ))
     }
+}
 
-    fn same_file(_left: &File, _right: &File) -> io::Result<bool> {
+impl TryFrom<(&File, &File)> for SameFile {
+    type Error = io::Error;
+
+    fn try_from((_left, _right): (&File, &File)) -> io::Result<Self> {
         Err(io::Error::new(
             ErrorKind::Unsupported,
             "descriptor-scoped link operations are unsupported",
         ))
     }
+}
 
-    fn symlink_at(_dir: &File, _source: &Path, _name: &OsStr) -> io::Result<()> {
+impl TryFrom<(&File, &Path, &OsStr)> for SymlinkedAt {
+    type Error = io::Error;
+
+    fn try_from((_dir, _source, _name): (&File, &Path, &OsStr)) -> io::Result<Self> {
         Err(io::Error::new(
             ErrorKind::Unsupported,
             "descriptor-scoped link operations are unsupported",

@@ -14,7 +14,7 @@ use vmux_feature::manifest::{FeatureManifest, FeaturePlugin};
 use vmux_mcp::protocol::McpRequest;
 use vmux_tool::{CliResponder, CliToolCall, CliToolSet, ToolCommandFallback};
 
-use crate::platform::{CliEnvConfig, CliPlatform, Platform};
+use crate::platform::{AbsoluteCliPath, CliEnvConfig, ProcessCliEnv, ReadStdinText, ReadTextFile};
 
 #[cfg(test)]
 mod tests;
@@ -24,7 +24,7 @@ pub(super) struct RoutePlugin;
 impl Plugin for RoutePlugin {
     fn build(&self, app: &mut App) {
         if !app.world().contains_resource::<CliEnvConfig>() {
-            app.insert_resource(Platform::read_env_config());
+            app.insert_resource(CliEnvConfig::from(ProcessCliEnv));
         }
         app.configure_sets(
             Update,
@@ -81,13 +81,13 @@ impl TryFrom<(&DeclarativeToolRoute, &CliInvocation, &str)> for FileOrStdinConte
             .find(|item| item.transform == CliArgTransform::InputFile)
             .and_then(|item| vmux_ecs::cli::CliArgValue::from((invocation, item.id.as_str())).0);
         let content = if let Some(file) = input_file {
-            Platform::read_file(file)?
+            ReadTextFile::try_from(file)?.0
         } else if let Some(value) = vmux_ecs::cli::CliArgValue::from((invocation, arg_id)).0
             && value != "-"
         {
             value.to_string()
         } else {
-            Platform::read_stdin()?
+            ReadStdinText::try_from(())?.0
         };
         Ok(Self(content))
     }
@@ -290,8 +290,8 @@ fn forward(
                     match vmux_ecs::cli::CliArgValue::from((invocation, argument.id.as_str())).0 {
                         Some(raw) if argument.required || !raw.trim().is_empty() => {
                             let target = if argument.required { raw } else { raw.trim() };
-                            Platform::absolute_path(target).map(|resolved| {
-                                args.insert(key.to_string(), resolved.into());
+                            AbsoluteCliPath::try_from(target).map(|resolved| {
+                                args.insert(key.to_string(), resolved.0.into());
                             })
                         }
                         None if argument.required => {

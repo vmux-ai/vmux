@@ -9,7 +9,7 @@ use vmux_space::SpaceConfig;
 use vmux_space::model::BOOTSTRAP_SPACE_ID;
 use vmux_terminal::{TerminalSettings, TerminalTheme};
 
-use crate::platform::{Host, ProcessTuiEnv, TuiEnvConfig, TuiPlatform};
+use crate::platform::{LoginShell, ProcessTuiEnv, TuiEnvConfig};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum SplitAxis {
@@ -189,7 +189,7 @@ impl DesktopConfig {
         if has_explicit_shell {
             None
         } else {
-            Host::login_shell()
+            LoginShell::from(()).0
         }
     }
 }

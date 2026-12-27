@@ -13,7 +13,7 @@ use vmux_job::{BlockingSubmit, BlockingTaskPlugin, JobSet, Lane};
 
 use super::links::{PathChanged, PathReceipt, PathReceiptOps};
 use super::{CleanupIoData, CleanupIoFilter, PendingIoData, PendingIoFilter};
-use crate::platform::{Host, ToolPlatform};
+use crate::platform::{DeviceInode, ExclusiveMove};
 
 pub(super) struct FilesIoPlugin;
 
@@ -153,8 +153,9 @@ pub struct FileIdentity {
 
 impl FileIdentity {
     pub fn from_metadata(metadata: &Metadata) -> Result<Self, FileIdentityError> {
-        let (device, inode) =
-            Host::file_device_and_inode(metadata).map_err(FileIdentityError::Platform)?;
+        let (device, inode) = DeviceInode::try_from(metadata)
+            .map_err(FileIdentityError::Platform)?
+            .0;
         let revision = if metadata.is_file() {
             Some((
                 metadata.len(),
@@ -221,7 +222,7 @@ fn submit_move_path(
                 if cancel.is_canceled() {
                     return Err("path move canceled".into());
                 }
-                Host::move_exclusive(&job.source, &job.target)?;
+                let _ = ExclusiveMove::try_from((job.source.as_path(), job.target.as_path()))?;
                 PathReceiptOps(&job.receipt).record();
                 Ok(PathChanged(true))
             })();

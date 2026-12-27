@@ -1,19 +1,20 @@
 use std::task::Waker;
 
-use super::{OpenedTerminal, TuiDomPlatform};
+use super::{OpenedTerminal, TerminalRestored};
 use crate::terminal::{TerminalError, TerminalOptions};
 
 pub(crate) struct TerminalRestore;
 
-pub(crate) struct Host;
+impl TryFrom<(TerminalOptions, Waker)> for OpenedTerminal {
+    type Error = TerminalError;
 
-impl TuiDomPlatform for Host {
-    fn open_terminal(
-        _options: TerminalOptions,
-        _wake: Waker,
-    ) -> Result<OpenedTerminal, TerminalError> {
+    fn try_from((_options, _wake): (TerminalOptions, Waker)) -> Result<Self, Self::Error> {
         Err(TerminalError::NotATty)
     }
+}
 
-    fn restore_terminal(_restore: &TerminalRestore) {}
+impl From<&TerminalRestore> for TerminalRestored {
+    fn from(_restore: &TerminalRestore) -> Self {
+        Self
+    }
 }

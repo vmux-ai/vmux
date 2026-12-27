@@ -1,11 +1,14 @@
 use std::io::{self, Read, Write};
+use std::mem::MaybeUninit;
+use std::panic;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::task::Waker;
 
+use bevy_tasks::{IoTaskPool, TaskPool};
 use vmux_ecs::channel::ChannelSender;
 
-use super::{OpenedTerminal, TuiDomPlatform};
+use super::{OpenedTerminal, TerminalRestored};
 use crate::input::TuiTerminalInput;
 use crate::parser::InputParser;
 use crate::terminal::{TerminalError, TerminalOptions};
@@ -45,17 +48,17 @@ impl From<&[u8]> for KittyProbeResponse {
     }
 }
 
-pub(crate) struct Host;
+struct KittyKeyboardProbed(bool);
 
-impl TuiDomPlatform for Host {
-    fn probe_kitty_keyboard() -> bool {
+impl From<()> for KittyKeyboardProbed {
+    fn from((): ()) -> Self {
         let mut stdout = io::stdout();
         if stdout
             .write_all(b"\x1b[?u\x1b[c")
             .and_then(|()| stdout.flush())
             .is_err()
         {
-            return false;
+            return Self(false);
         }
         let mut stdin = io::stdin();
         let mut collected = Vec::with_capacity(64);
@@ -77,27 +80,28 @@ impl TuiDomPlatform for Host {
                     if let KittyProbeResponse(Some(supported)) =
                         KittyProbeResponse::from(collected.as_slice())
                     {
-                        return supported;
+                        return Self(supported);
                     }
                 }
             }
         }
-        matches!(
+        Self(matches!(
             KittyProbeResponse::from(collected.as_slice()),
             KittyProbeResponse(Some(true))
-        )
+        ))
     }
+}
 
-    fn open_terminal(
-        options: TerminalOptions,
-        wake: Waker,
-    ) -> Result<OpenedTerminal, TerminalError> {
+impl TryFrom<(TerminalOptions, Waker)> for OpenedTerminal {
+    type Error = TerminalError;
+
+    fn try_from((options, wake): (TerminalOptions, Waker)) -> Result<Self, Self::Error> {
         let stdin_tty = unsafe { libc::isatty(libc::STDIN_FILENO) } == 1;
         let stdout_tty = unsafe { libc::isatty(libc::STDOUT_FILENO) } == 1;
         if !stdin_tty || !stdout_tty {
             return Err(TerminalError::NotATty);
         }
-        let mut original = std::mem::MaybeUninit::<libc::termios>::uninit();
+        let mut original = MaybeUninit::<libc::termios>::uninit();
         if unsafe { libc::tcgetattr(libc::STDIN_FILENO, original.as_mut_ptr()) } != 0 {
             return Err(TerminalError::Io(io::Error::last_os_error()));
         }
@@ -111,17 +115,17 @@ impl TuiDomPlatform for Host {
         if unsafe { libc::tcsetattr(libc::STDIN_FILENO, libc::TCSAFLUSH, &raw) } != 0 {
             return Err(TerminalError::Io(io::Error::last_os_error()));
         }
-        let kitty_pushed = options.kitty_keyboard && Self::probe_kitty_keyboard();
+        let kitty_pushed = options.kitty_keyboard && KittyKeyboardProbed::from(()).0;
         let restore = Arc::new(TerminalRestore {
             termios: original,
             mouse_enabled: options.mouse_enabled,
             kitty_pushed,
             restored: AtomicBool::new(false),
         });
-        let previous = std::panic::take_hook();
+        let previous = panic::take_hook();
         let panic_restore = Arc::clone(&restore);
-        std::panic::set_hook(Box::new(move |info| {
-            Self::restore_terminal(&panic_restore);
+        panic::set_hook(Box::new(move |info| {
+            let _ = TerminalRestored::from(panic_restore.as_ref());
             previous(info);
         }));
         let mut enter = String::from("\x1b[?1049h\x1b[?25l\x1b[?2004h\x1b[?1004h");
@@ -136,7 +140,7 @@ impl TuiDomPlatform for Host {
             .write_all(enter.as_bytes())
             .and_then(|()| stdout.flush())
         {
-            Self::restore_terminal(&restore);
+            let _ = TerminalRestored::from(restore.as_ref());
             return Err(TerminalError::Io(error));
         }
 
@@ -148,16 +152,18 @@ impl TuiDomPlatform for Host {
             stop: Arc::clone(&stop),
             last_size: size,
         };
-        bevy_tasks::IoTaskPool::get_or_init(bevy_tasks::TaskPool::new)
+        IoTaskPool::get_or_init(TaskPool::new)
             .spawn(async move { reader.run() })
             .detach();
 
-        Ok((rx, stop, size, restore))
+        Ok(Self(rx, stop, size, restore))
     }
+}
 
-    fn restore_terminal(restore: &TerminalRestore) {
+impl From<&TerminalRestore> for TerminalRestored {
+    fn from(restore: &TerminalRestore) -> Self {
         if restore.restored.swap(true, Ordering::AcqRel) {
-            return;
+            return Self;
         }
         let mut seq = String::new();
         if restore.kitty_pushed {
@@ -173,6 +179,7 @@ impl TuiDomPlatform for Host {
         unsafe {
             libc::tcsetattr(libc::STDIN_FILENO, libc::TCSAFLUSH, &restore.termios);
         }
+        Self
     }
 }
 
@@ -184,7 +191,7 @@ struct StdinReader {
 
 impl StdinReader {
     fn query_size() -> Option<(u16, u16)> {
-        let mut winsize = std::mem::MaybeUninit::<libc::winsize>::zeroed();
+        let mut winsize = MaybeUninit::<libc::winsize>::zeroed();
         let ok =
             unsafe { libc::ioctl(libc::STDOUT_FILENO, libc::TIOCGWINSZ, winsize.as_mut_ptr()) };
         if ok != 0 {

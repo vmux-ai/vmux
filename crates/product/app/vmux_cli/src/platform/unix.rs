@@ -1,30 +1,23 @@
 use std::fs::OpenOptions;
 use std::io::{self, Write};
+use std::mem::MaybeUninit;
 use std::os::unix::fs::OpenOptionsExt;
 use std::os::unix::io::AsRawFd;
 
-#[cfg(not(feature = "runtime"))]
-use vmux_tui_dom::theme::ThemePreset;
 use vmux_tui_dom::theme::{Rgb, Theme};
 
-use super::{CliEnvConfig, CliPlatform};
+use super::{InteractiveSelection, NonblockingReadFlags};
 
-pub(super) struct UnixPlatform;
-
-impl CliPlatform for UnixPlatform {
-    fn select_interactive(label: &str, values: &[String]) -> Option<Result<String, String>> {
-        RawSelector::new(label, values).run().ok()
+impl From<(&str, &[String])> for InteractiveSelection {
+    fn from((label, values): (&str, &[String])) -> Self {
+        Self(RawSelector::new(label, values).run().ok())
     }
+}
 
-    fn apply_nonblocking_read_flags(options: &mut OpenOptions) {
+impl From<&mut OpenOptions> for NonblockingReadFlags {
+    fn from(options: &mut OpenOptions) -> Self {
         options.custom_flags(libc::O_NONBLOCK);
-    }
-
-    fn open_app(_env: &CliEnvConfig) -> io::Result<()> {
-        Err(io::Error::new(
-            io::ErrorKind::Unsupported,
-            "launching the Vmux app is not supported on this platform yet",
-        ))
+        Self(())
     }
 }
 
@@ -35,7 +28,7 @@ struct RawModeGuard {
 
 impl RawModeGuard {
     fn new(fd: libc::c_int) -> io::Result<Self> {
-        let mut original = std::mem::MaybeUninit::<libc::termios>::uninit();
+        let mut original = MaybeUninit::<libc::termios>::uninit();
         let rc = unsafe { libc::tcgetattr(fd, original.as_mut_ptr()) };
         if rc != 0 {
             return Err(io::Error::last_os_error());
@@ -71,10 +64,7 @@ struct SelectorView<'a> {
 
 impl<'a> SelectorView<'a> {
     fn new(label: &'a str, values: &'a [String]) -> Self {
-        #[cfg(feature = "runtime")]
         let preset = vmux_tui::ThemeStore::load();
-        #[cfg(not(feature = "runtime"))]
-        let preset = ThemePreset::default();
         let palette = Theme::new(preset, false).palette();
         let ansi = |c: Rgb| format!("\x1b[38;2;{};{};{}m", c.0, c.1, c.2);
         Self {

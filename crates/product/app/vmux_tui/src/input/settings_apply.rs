@@ -1,14 +1,26 @@
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 use vmux_ecs::UiEvent;
 use vmux_setting::event::{SettingsEditRequest, SettingsFilterRequest, SettingsRequest};
 
 use crate::navigator::{FileNavigator, NavigatorMode};
-use crate::platform::{Host, WorkspacePlatform};
+use crate::platform::HomeDir;
 use crate::session::{TuiDisplay, TuiModals};
 use crate::settings::SettingsMutation;
 use crate::theme::{ThemePreset, ThemeStore};
 use crate::world::{BootConfig, LayoutProjection};
+
+struct SettingPickerStart(PathBuf);
+
+impl From<(&str, &Path, &LayoutProjection<'_, '_>)> for SettingPickerStart {
+    fn from((current, cwd, projection): (&str, &Path, &LayoutProjection<'_, '_>)) -> Self {
+        Self(match current.strip_prefix("~/") {
+            _ if current.is_empty() => projection.active_project_dir(cwd),
+            Some(rest) => HomeDir::from(()).0.join(rest),
+            None => PathBuf::from(current),
+        })
+    }
+}
 
 impl TuiModals<'_, '_> {
     pub(super) fn apply_settings_mutation(
@@ -47,11 +59,8 @@ impl TuiModals<'_, '_> {
                 payload: SettingsFilterRequest { query },
             }),
             SettingsMutation::OpenPathPicker { path, current } => {
-                let start = match current.strip_prefix("~/") {
-                    _ if current.is_empty() => projection.active_project_dir(&boot.cwd),
-                    Some(rest) => Host::home_dir().join(rest),
-                    None => PathBuf::from(current),
-                };
+                let start =
+                    SettingPickerStart::from((current.as_str(), boot.cwd.as_path(), projection)).0;
                 self.commands.spawn(FileNavigator::open(
                     start,
                     NavigatorMode::PickSettingPath { setting_path: path },

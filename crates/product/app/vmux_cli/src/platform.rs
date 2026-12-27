@@ -1,22 +1,32 @@
 #[cfg(feature = "runtime")]
+use std::env;
+#[cfg(feature = "runtime")]
 use std::fs::OpenOptions;
 #[cfg(feature = "runtime")]
 use std::io::{self, Read};
 #[cfg(feature = "runtime")]
 use std::path::Path;
 
-#[cfg(target_os = "linux")]
-pub(crate) use linux::Platform;
-#[cfg(target_os = "macos")]
-pub(crate) use macos::Platform;
-#[cfg(not(any(target_os = "macos", target_os = "linux", target_os = "windows")))]
-pub(crate) use other::Platform;
-#[cfg(target_os = "windows")]
-pub(crate) use windows::Platform;
+#[cfg(feature = "runtime")]
+use bevy_ecs::prelude::Resource;
+#[cfg(feature = "runtime")]
+use vmux_path::{AtomicFile, FileUrl};
 
-#[cfg(target_os = "linux")]
+#[cfg(all(feature = "runtime", target_os = "linux"))]
+pub(crate) use linux::PlatformCliPlugin;
+#[cfg(all(feature = "runtime", target_os = "macos"))]
+pub(crate) use macos::PlatformCliPlugin;
+#[cfg(all(
+    feature = "runtime",
+    not(any(target_os = "macos", target_os = "linux", target_os = "windows"))
+))]
+pub(crate) use other::PlatformCliPlugin;
+#[cfg(all(feature = "runtime", target_os = "windows"))]
+pub(crate) use windows::PlatformCliPlugin;
+
+#[cfg(all(feature = "runtime", target_os = "linux"))]
 mod linux;
-#[cfg(target_os = "macos")]
+#[cfg(all(feature = "runtime", target_os = "macos"))]
 mod macos;
 #[cfg(not(any(target_os = "macos", target_os = "linux", target_os = "windows")))]
 mod other;
@@ -26,7 +36,10 @@ mod unix;
 mod windows;
 
 #[cfg(feature = "runtime")]
-#[derive(bevy_ecs::prelude::Resource, Clone, Debug, Default, PartialEq, Eq)]
+pub(crate) const MAX_INPUT_BYTES: u64 = 16 * 1024 * 1024;
+
+#[cfg(feature = "runtime")]
+#[derive(Resource, Clone, Debug, Default, PartialEq, Eq)]
 pub struct CliEnvConfig {
     pub anchor: Option<String>,
     pub shell: Option<String>,
@@ -35,22 +48,14 @@ pub struct CliEnvConfig {
     pub flag_overrides_raw: Option<String>,
 }
 
-pub(crate) trait CliPlatform {
-    #[cfg(feature = "runtime")]
-    const MAX_INPUT_BYTES: u64 = 16 * 1024 * 1024;
+#[cfg(feature = "runtime")]
+pub(crate) struct ProcessCliEnv;
 
-    fn select_interactive(label: &str, values: &[String]) -> Option<Result<String, String>>;
-
-    #[cfg(feature = "runtime")]
-    fn apply_nonblocking_read_flags(options: &mut OpenOptions);
-
-    #[cfg(feature = "runtime")]
-    fn open_app(env: &CliEnvConfig) -> io::Result<()>;
-
-    #[cfg(feature = "runtime")]
-    fn read_env_config() -> CliEnvConfig {
-        let mut config = CliEnvConfig::default();
-        for (key, value) in std::env::vars() {
+#[cfg(feature = "runtime")]
+impl From<ProcessCliEnv> for CliEnvConfig {
+    fn from(_: ProcessCliEnv) -> Self {
+        let mut config = Self::default();
+        for (key, value) in env::vars() {
             let trimmed = value.trim();
             if trimmed.is_empty() {
                 continue;
@@ -69,28 +74,55 @@ pub(crate) trait CliPlatform {
         }
         config
     }
+}
 
-    #[cfg(feature = "runtime")]
-    fn read_bounded<R: Read>(reader: R, label: &str) -> Result<String, String> {
+pub(crate) struct InteractiveSelection(pub(crate) Option<Result<String, String>>);
+
+#[cfg(all(unix, not(feature = "runtime")))]
+impl From<(&str, &[String])> for InteractiveSelection {
+    fn from(_: (&str, &[String])) -> Self {
+        Self(None)
+    }
+}
+
+#[cfg(feature = "runtime")]
+pub(crate) struct NonblockingReadFlags(pub(crate) ());
+
+#[cfg(feature = "runtime")]
+pub(crate) struct BoundedText(pub(crate) String);
+
+#[cfg(feature = "runtime")]
+impl<R: Read> TryFrom<(R, &str)> for BoundedText {
+    type Error = String;
+
+    fn try_from((reader, label): (R, &str)) -> Result<Self, Self::Error> {
         let mut bytes = Vec::new();
         reader
-            .take(Self::MAX_INPUT_BYTES.saturating_add(1))
+            .take(MAX_INPUT_BYTES.saturating_add(1))
             .read_to_end(&mut bytes)
             .map_err(|error| format!("cannot read {label}: {error}"))?;
-        if bytes.len() as u64 > Self::MAX_INPUT_BYTES {
+        if bytes.len() as u64 > MAX_INPUT_BYTES {
             return Err(format!(
-                "cannot read {label}: exceeds maximum size of {} bytes",
-                Self::MAX_INPUT_BYTES
+                "cannot read {label}: exceeds maximum size of {MAX_INPUT_BYTES} bytes"
             ));
         }
-        String::from_utf8(bytes).map_err(|error| format!("cannot read {label}: {error}"))
+        String::from_utf8(bytes)
+            .map(Self)
+            .map_err(|error| format!("cannot read {label}: {error}"))
     }
+}
 
-    #[cfg(feature = "runtime")]
-    fn read_file(path: &str) -> Result<String, String> {
+#[cfg(feature = "runtime")]
+pub(crate) struct ReadTextFile(pub(crate) String);
+
+#[cfg(feature = "runtime")]
+impl TryFrom<&str> for ReadTextFile {
+    type Error = String;
+
+    fn try_from(path: &str) -> Result<Self, Self::Error> {
         let mut options = OpenOptions::new();
         options.read(true);
-        Self::apply_nonblocking_read_flags(&mut options);
+        let _ = NonblockingReadFlags::from(&mut options);
         let file = options
             .open(path)
             .map_err(|error| format!("cannot read {path}: {error}"))?;
@@ -100,45 +132,65 @@ pub(crate) trait CliPlatform {
         if !metadata.file_type().is_file() {
             return Err(format!("cannot read {path}: not a regular file"));
         }
-        if metadata.len() > Self::MAX_INPUT_BYTES {
+        if metadata.len() > MAX_INPUT_BYTES {
             return Err(format!(
-                "cannot read {path}: exceeds maximum size of {} bytes",
-                Self::MAX_INPUT_BYTES
+                "cannot read {path}: exceeds maximum size of {MAX_INPUT_BYTES} bytes"
             ));
         }
-        Self::read_bounded(file, path)
+        BoundedText::try_from((file, path)).map(|text| Self(text.0))
     }
+}
 
-    #[cfg(feature = "runtime")]
-    fn read_stdin() -> Result<String, String> {
-        Self::read_bounded(io::stdin(), "stdin")
+#[cfg(feature = "runtime")]
+pub(crate) struct ReadStdinText(pub(crate) String);
+
+#[cfg(feature = "runtime")]
+impl TryFrom<()> for ReadStdinText {
+    type Error = String;
+
+    fn try_from((): ()) -> Result<Self, Self::Error> {
+        BoundedText::try_from((io::stdin(), "stdin")).map(|text| Self(text.0))
     }
+}
 
-    #[cfg(feature = "runtime")]
-    fn absolute_path(raw: &str) -> Result<String, String> {
+#[cfg(feature = "runtime")]
+pub(crate) struct AbsoluteCliPath(pub(crate) String);
+
+#[cfg(feature = "runtime")]
+impl TryFrom<&str> for AbsoluteCliPath {
+    type Error = String;
+
+    fn try_from(raw: &str) -> Result<Self, Self::Error> {
         let trimmed = raw.trim();
         if trimmed.is_empty() {
-            return Ok(String::new());
+            return Ok(Self(String::new()));
         }
-        if let Some(url) = vmux_path::FileUrl::parse(trimmed) {
+        if let Some(url) = FileUrl::parse(trimmed) {
             let path = url
                 .path()
                 .ok_or_else(|| format!("invalid file URL: {trimmed}"))?;
-            return Ok(path.to_string_lossy().into_owned());
+            return Ok(Self(path.to_string_lossy().into_owned()));
         }
         if Path::new(trimmed).is_absolute() {
-            return Ok(trimmed.to_string());
+            return Ok(Self(trimmed.to_string()));
         }
-        let cwd = std::env::current_dir()
+        let cwd = env::current_dir()
             .map_err(|error| format!("cannot resolve current directory: {error}"))?;
-        Ok(cwd.join(trimmed).to_string_lossy().into_owned())
+        Ok(Self(cwd.join(trimmed).to_string_lossy().into_owned()))
     }
+}
 
-    #[cfg(feature = "runtime")]
-    fn save_image(path: &Path, bytes: &[u8]) -> Result<String, String> {
-        vmux_path::AtomicFile::write(path, bytes)
+#[cfg(feature = "runtime")]
+pub(crate) struct SavedImagePath(pub(crate) String);
+
+#[cfg(feature = "runtime")]
+impl TryFrom<(&Path, &[u8])> for SavedImagePath {
+    type Error = String;
+
+    fn try_from((path, bytes): (&Path, &[u8])) -> Result<Self, Self::Error> {
+        AtomicFile::write(path, bytes)
             .map_err(|error| format!("cannot write {}: {error}", path.display()))?;
-        Ok(path.to_string_lossy().into_owned())
+        Ok(Self(path.to_string_lossy().into_owned()))
     }
 }
 
@@ -149,18 +201,22 @@ mod tests {
     #[test]
     fn absolute_path_decodes_file_urls_and_resolves_relative_paths() {
         assert_eq!(
-            Platform::absolute_path("file:///work/repo/main.rs").unwrap(),
+            AbsoluteCliPath::try_from("file:///work/repo/main.rs")
+                .unwrap()
+                .0,
             "/work/repo/main.rs"
         );
         assert_eq!(
-            Platform::absolute_path("file:///work/my%20file.rs#L10").unwrap(),
+            AbsoluteCliPath::try_from("file:///work/my%20file.rs#L10")
+                .unwrap()
+                .0,
             "/work/my file.rs"
         );
         assert_eq!(
-            Platform::absolute_path("/already/absolute.rs").unwrap(),
+            AbsoluteCliPath::try_from("/already/absolute.rs").unwrap().0,
             "/already/absolute.rs"
         );
-        let relative = Platform::absolute_path("Cargo.toml").unwrap();
+        let relative = AbsoluteCliPath::try_from("Cargo.toml").unwrap().0;
         assert!(Path::new(&relative).is_absolute());
         assert!(relative.ends_with("Cargo.toml"));
     }
@@ -171,23 +227,23 @@ mod tests {
         let file = dir.path().join("note.md");
         std::fs::write(&file, "hello").unwrap();
         assert_eq!(
-            Platform::read_file(file.to_str().unwrap()).unwrap(),
+            ReadTextFile::try_from(file.to_str().unwrap()).unwrap().0,
             "hello"
         );
 
-        let oversized = vec![b'x'; Platform::MAX_INPUT_BYTES as usize + 1];
-        assert!(Platform::read_bounded(oversized.as_slice(), "stdin").is_err());
+        let oversized = vec![b'x'; MAX_INPUT_BYTES as usize + 1];
+        assert!(BoundedText::try_from((oversized.as_slice(), "stdin")).is_err());
 
         let big_file = dir.path().join("big.md");
         std::fs::write(&big_file, &oversized).unwrap();
-        assert!(Platform::read_file(big_file.to_str().unwrap()).is_err());
+        assert!(ReadTextFile::try_from(big_file.to_str().unwrap()).is_err());
 
         #[cfg(unix)]
         {
             let fifo = dir.path().join("pipe.md");
             let name = std::ffi::CString::new(fifo.as_os_str().as_encoded_bytes()).unwrap();
             assert_eq!(unsafe { libc::mkfifo(name.as_ptr(), 0o600) }, 0);
-            assert!(Platform::read_file(fifo.to_str().unwrap()).is_err());
+            assert!(ReadTextFile::try_from(fifo.to_str().unwrap()).is_err());
         }
     }
 
@@ -201,7 +257,9 @@ mod tests {
         std::fs::create_dir_all(out.parent().unwrap()).unwrap();
         std::os::unix::fs::symlink(&sentinel, &out).unwrap();
 
-        let saved = Platform::save_image(&out, b"new-image").unwrap();
+        let saved = SavedImagePath::try_from((out.as_path(), b"new-image".as_slice()))
+            .unwrap()
+            .0;
         assert_eq!(saved, out.to_string_lossy());
         assert_eq!(std::fs::read(&out).unwrap(), b"new-image");
         assert_eq!(std::fs::read(&sentinel).unwrap(), b"original");

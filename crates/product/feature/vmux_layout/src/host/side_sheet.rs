@@ -1,5 +1,5 @@
 use super::Open;
-use crate::platform::{Host, LayoutPlatform};
+use crate::platform::SUPPORTS_WINDOW_BUTTONS;
 #[cfg(test)]
 use crate::settings::LayoutSettings;
 use bevy_app::prelude::*;
@@ -16,7 +16,7 @@ impl Plugin for SideSheetLayoutPlugin {
             .register_type::<SideSheetPaneExpanded>()
             .add_observer(on_open_added)
             .add_observer(on_open_removed);
-        if Host::supports_window_buttons() {
+        if SUPPORTS_WINDOW_BUTTONS {
             app.add_plugins(super::window_buttons::WindowButtonsPlugin);
         }
     }

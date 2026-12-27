@@ -3,7 +3,7 @@ use std::io;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
-use crate::platform::{Host, TuiPlatform};
+use crate::platform::PreviewOpenPrepared;
 
 pub(crate) struct LocalFs(PathBuf);
 
@@ -37,7 +37,7 @@ impl LocalFs {
         let target = Self(path.as_ref().to_path_buf());
         let mut options = OpenOptions::new();
         options.read(true);
-        if !Host::prepare_preview_open(&target.0, &mut options) {
+        if !PreviewOpenPrepared::from((target.0.as_path(), &mut options)).0 {
             return Ok(None);
         }
         options.open(&target.0).map(Some)

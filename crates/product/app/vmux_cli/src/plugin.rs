@@ -1,14 +1,12 @@
-use bevy_app::{App, Plugin, Update};
-use bevy_ecs::prelude::*;
+use bevy_app::{App, Plugin};
 #[cfg(feature = "dx")]
 use vmux_dx::ci::CiWorkflowPlugin;
 #[cfg(feature = "dx")]
 use vmux_dx::package::PackageWorkflowPlugin;
-use vmux_ecs::cli::{CliInvocation, CliOutcome};
 use vmux_feature::manifest::FeaturePlugin;
 
 use crate::command::CliRuntimePlugin;
-use crate::platform::{CliEnvConfig, CliPlatform, Platform};
+use crate::platform::{CliEnvConfig, PlatformCliPlugin, ProcessCliEnv};
 
 #[vmux_feature::manifest]
 pub(crate) struct Feature;
@@ -18,7 +16,7 @@ pub struct CliPlugin;
 impl Plugin for CliPlugin {
     fn build(&self, app: &mut App) {
         if !app.world().contains_resource::<CliEnvConfig>() {
-            app.insert_resource(Platform::read_env_config());
+            app.insert_resource(CliEnvConfig::from(ProcessCliEnv));
         }
         app.add_plugins((
             FeaturePlugin::new(Feature::MANIFEST),
@@ -38,26 +36,15 @@ impl Plugin for CliPlugin {
             crate::flags::FlagsCliPlugin,
             vmux_tui::TuiPlugin,
             CliRuntimePlugin,
-        ))
-        .add_systems(Update, open);
-    }
-}
-
-fn open(
-    invocations: Query<(Entity, &CliInvocation), Added<CliInvocation>>,
-    env_config: Res<CliEnvConfig>,
-    mut commands: Commands,
-) {
-    for (entity, invocation) in &invocations {
-        if invocation.command == "app.open" {
-            let result = Platform::open_app(&env_config);
-            commands.entity(entity).insert(CliOutcome::from(result));
-        }
+            PlatformCliPlugin,
+        ));
     }
 }
 
 #[cfg(test)]
 mod tests {
+    use bevy_app::Update;
+
     use super::*;
 
     fn fail_update() -> vmux_ecs::EcsResult {

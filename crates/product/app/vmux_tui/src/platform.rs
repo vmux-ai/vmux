@@ -2,27 +2,27 @@ use std::env;
 use std::ffi::OsString;
 #[cfg(feature = "runtime")]
 use std::fs;
+#[cfg(feature = "runtime")]
 use std::fs::OpenOptions;
 #[cfg(feature = "framework")]
 use std::io::{self, IsTerminal, Write};
+#[cfg(feature = "framework")]
+use std::mem;
 #[cfg(feature = "runtime")]
 use std::path::Path;
 use std::path::PathBuf;
 
 #[cfg(feature = "window")]
 use bevy_ecs::prelude::Entity;
+#[cfg(feature = "framework")]
+use bevy_ecs::prelude::Resource;
+#[cfg(feature = "runtime")]
+use vmux_path::UserHome;
+#[cfg(feature = "runtime")]
+use vmux_setting::ResolvedScheme;
 
 #[cfg(feature = "window")]
 use crate::Rgb;
-
-#[cfg(feature = "runtime")]
-pub(crate) use TuiPlatform as WorkspacePlatform;
-#[cfg(not(unix))]
-pub(crate) use fallback::Host;
-#[cfg(target_os = "macos")]
-pub(crate) use macos::Host;
-#[cfg(all(unix, not(target_os = "macos")))]
-pub(crate) use posix::Host;
 
 #[cfg(not(unix))]
 mod fallback;
@@ -33,7 +33,7 @@ mod posix;
 #[cfg(unix)]
 mod unix;
 
-#[cfg_attr(feature = "framework", derive(bevy_ecs::prelude::Resource))]
+#[cfg_attr(feature = "framework", derive(Resource))]
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub(crate) struct TuiEnvConfig {
     pub(crate) home: Option<OsString>,
@@ -128,84 +128,72 @@ impl From<ProcessTuiEnv> for TuiEnvConfig {
     }
 }
 
-pub(super) trait TuiHostOs {
-    fn apply_regular_read_flags(options: &mut OpenOptions);
+#[derive(Clone, Copy)]
+pub(crate) struct RegularReadFlags(pub(crate) ());
 
-    #[cfg(feature = "runtime")]
-    fn prepare_preview_open(path: &Path, options: &mut OpenOptions) -> bool;
+#[cfg(feature = "runtime")]
+#[derive(Clone, Copy)]
+pub(crate) struct PreviewOpenPrepared(pub(crate) bool);
 
-    #[cfg(feature = "runtime")]
-    fn apply_pipe_open_flags(options: &mut OpenOptions);
+#[cfg(feature = "runtime")]
+#[derive(Clone, Copy)]
+pub(crate) struct PipeOpenFlags(pub(crate) ());
 
-    #[cfg(feature = "runtime")]
-    fn login_shell() -> Option<String>;
+#[cfg(feature = "runtime")]
+pub(crate) struct LoginShell(pub(crate) Option<String>);
 
-    #[cfg(feature = "framework")]
-    fn tty_device_path() -> Option<String>;
+#[cfg(feature = "framework")]
+pub(crate) struct TtyDevicePath(pub(crate) Option<String>);
 
-    #[cfg(feature = "framework")]
-    fn install_termination_signals();
+#[cfg(feature = "framework")]
+#[derive(Clone, Copy)]
+pub(crate) struct TerminationSignalsInstalled(pub(crate) ());
 
-    #[cfg(feature = "framework")]
-    fn take_termination_signal() -> Option<i32>;
+#[cfg(feature = "framework")]
+#[derive(Clone, Copy)]
+pub(crate) struct PendingTerminationSignal(pub(crate) Option<i32>);
+
+#[cfg(feature = "window")]
+pub(crate) struct WindowPresentRequest<'a> {
+    pub(crate) entity: Entity,
+    pub(crate) width: usize,
+    pub(crate) height: usize,
+    pub(crate) scale: f64,
+    pub(crate) bg: Rgb,
+    pub(crate) pixels: &'a mut [u8],
 }
 
-pub(crate) trait TuiPlatform: TuiHostOs {
-    fn apply_regular_read_flags(options: &mut OpenOptions) {
-        <Self as TuiHostOs>::apply_regular_read_flags(options)
+#[cfg(feature = "window")]
+#[derive(Clone, Copy)]
+pub(crate) struct WindowPresented(pub(crate) bool);
+
+#[cfg(feature = "runtime")]
+#[derive(Clone, Copy)]
+pub(crate) struct SystemAppearanceScheme(pub(crate) ResolvedScheme);
+
+#[cfg(feature = "runtime")]
+pub(crate) struct HomeDir(pub(crate) PathBuf);
+
+#[cfg(feature = "runtime")]
+impl From<()> for HomeDir {
+    fn from((): ()) -> Self {
+        Self(
+            UserHome::current()
+                .map(PathBuf::from)
+                .unwrap_or_else(|| PathBuf::from("/")),
+        )
     }
+}
 
-    #[cfg(feature = "runtime")]
-    fn prepare_preview_open(path: &Path, options: &mut OpenOptions) -> bool {
-        <Self as TuiHostOs>::prepare_preview_open(path, options)
-    }
+#[cfg(all(feature = "runtime", any(target_os = "macos", test)))]
+#[derive(Clone, Copy)]
+pub(crate) struct PlistDarkStyle(pub(crate) bool);
 
-    #[cfg(feature = "runtime")]
-    fn login_shell() -> Option<String> {
-        <Self as TuiHostOs>::login_shell()
-    }
-
-    #[cfg(feature = "framework")]
-    fn tty_device_path() -> Option<String> {
-        <Self as TuiHostOs>::tty_device_path()
-    }
-
-    #[cfg(feature = "framework")]
-    fn install_termination_signals() {
-        <Self as TuiHostOs>::install_termination_signals()
-    }
-
-    #[cfg(feature = "framework")]
-    fn take_termination_signal() -> Option<i32> {
-        <Self as TuiHostOs>::take_termination_signal()
-    }
-
-    #[cfg(feature = "window")]
-    fn present_window(
-        entity: Entity,
-        width: usize,
-        height: usize,
-        scale: f64,
-        bg: Rgb,
-        pixels: &mut [u8],
-    ) -> bool;
-
-    #[cfg(feature = "runtime")]
-    fn detect_system_appearance() -> vmux_setting::ResolvedScheme {
-        vmux_setting::ResolvedScheme::Dark
-    }
-
-    #[cfg(feature = "runtime")]
-    fn home_dir() -> PathBuf {
-        vmux_path::UserHome::current()
-            .map(PathBuf::from)
-            .unwrap_or_else(|| PathBuf::from("/"))
-    }
-
-    #[cfg(all(feature = "runtime", any(target_os = "macos", test)))]
-    fn plist_has_dark_style(bytes: &[u8]) -> bool {
+#[cfg(all(feature = "runtime", any(target_os = "macos", test)))]
+impl From<&[u8]> for PlistDarkStyle {
+    fn from(bytes: &[u8]) -> Self {
         const KEY: &[u8] = b"AppleInterfaceStyle";
-        bytes.windows(KEY.len()).enumerate().any(|(idx, window)| {
+        Self(bytes.windows(KEY.len()).enumerate().any(|(idx, window)| {
             if window != KEY {
                 return false;
             }
@@ -214,11 +202,18 @@ pub(crate) trait TuiPlatform: TuiHostOs {
                 || tail
                     .first()
                     .is_none_or(|next| !next.is_ascii_alphanumeric())
-        })
+        }))
     }
+}
 
-    #[cfg(feature = "runtime")]
-    fn validate_pipe_target(path: &Path) -> Result<(), String> {
+#[cfg(feature = "runtime")]
+pub(crate) struct PipeTargetValidated(pub(crate) ());
+
+#[cfg(feature = "runtime")]
+impl TryFrom<&Path> for PipeTargetValidated {
+    type Error = String;
+
+    fn try_from(path: &Path) -> Result<Self, Self::Error> {
         if let Ok(meta) = fs::symlink_metadata(path)
             && !meta.file_type().is_file()
             && !meta.file_type().is_symlink()
@@ -230,7 +225,7 @@ pub(crate) trait TuiPlatform: TuiHostOs {
         }
         let mut options = OpenOptions::new();
         options.create(true).append(true);
-        <Self as TuiHostOs>::apply_pipe_open_flags(&mut options);
+        let _ = PipeOpenFlags::from(&mut options);
         let file = options
             .open(path)
             .map_err(|error| format!("cannot open pipe-pane target {}: {error}", path.display()))?;
@@ -246,123 +241,156 @@ pub(crate) trait TuiPlatform: TuiHostOs {
                 path.display()
             ));
         }
-        Ok(())
+        Ok(Self(()))
     }
+}
 
-    #[cfg(feature = "framework")]
-    fn is_tty() -> bool {
+#[cfg(feature = "framework")]
+pub(crate) struct InteractiveTty(pub(crate) bool);
+
+#[cfg(feature = "framework")]
+impl From<()> for InteractiveTty {
+    fn from((): ()) -> Self {
         let env = TuiEnvConfig::from(ProcessTuiEnv);
         let dumb = env.term.as_deref() == Some("dumb");
-        io::stdin().is_terminal()
-            && io::stdout().is_terminal()
-            && io::stderr().is_terminal()
-            && !env.ci
-            && !dumb
-            && !env.no_tui
+        Self(
+            io::stdin().is_terminal()
+                && io::stdout().is_terminal()
+                && io::stderr().is_terminal()
+                && !env.ci
+                && !dumb
+                && !env.no_tui,
+        )
     }
+}
 
-    #[cfg(feature = "framework")]
-    fn supports_color() -> bool {
-        io::stdout().is_terminal() && !TuiEnvConfig::from(ProcessTuiEnv).no_color
+#[cfg(feature = "framework")]
+pub(crate) struct ColorSupported(pub(crate) bool);
+
+#[cfg(feature = "framework")]
+impl From<()> for ColorSupported {
+    fn from((): ()) -> Self {
+        Self(io::stdout().is_terminal() && !TuiEnvConfig::from(ProcessTuiEnv).no_color)
     }
+}
 
-    #[cfg(feature = "runtime")]
-    fn write_stdout(text: &str) {
+#[cfg(feature = "runtime")]
+pub(crate) struct StdoutWritten(pub(crate) ());
+
+#[cfg(feature = "runtime")]
+impl From<&str> for StdoutWritten {
+    fn from(text: &str) -> Self {
         let mut stdout = io::stdout().lock();
         let _ = stdout.write_all(text.as_bytes());
         let _ = stdout.flush();
+        Self(())
     }
+}
 
-    #[cfg(feature = "framework")]
-    fn terminal_size() -> (u16, u16) {
-        let mut ws = unsafe { std::mem::zeroed::<libc::winsize>() };
+#[cfg(feature = "framework")]
+pub(crate) struct TerminalDimensions(pub(crate) (u16, u16));
+
+#[cfg(feature = "framework")]
+impl From<()> for TerminalDimensions {
+    fn from((): ()) -> Self {
+        let mut ws = unsafe { mem::zeroed::<libc::winsize>() };
         if unsafe { libc::ioctl(libc::STDOUT_FILENO, libc::TIOCGWINSZ, &mut ws) } == 0
             && ws.ws_col > 0
             && ws.ws_row > 0
         {
-            (ws.ws_col, ws.ws_row)
+            Self((ws.ws_col, ws.ws_row))
         } else {
-            (120, 36)
+            Self((120, 36))
         }
     }
+}
 
-    #[cfg(feature = "framework")]
-    fn write_frame(full_clear: bool, frame: &str) {
+#[cfg(feature = "framework")]
+pub(crate) struct TerminalFrameWritten(pub(crate) ());
+
+#[cfg(feature = "framework")]
+impl From<(bool, &str)> for TerminalFrameWritten {
+    fn from((full_clear, frame): (bool, &str)) -> Self {
         let mut stdout = io::stdout().lock();
         if full_clear {
             let _ = stdout.write_all(b"\x1b[2J");
         }
         let _ = stdout.write_all(frame.as_bytes());
         let _ = stdout.flush();
+        Self(())
     }
+}
 
-    #[cfg(feature = "framework")]
-    fn poll_stdin(buffer: &mut [u8], timeout_ms: i32) -> Option<usize> {
+#[cfg(feature = "framework")]
+pub(crate) struct TerminalChunkPolled(pub(crate) Option<(Vec<u8>, bool)>);
+
+#[cfg(feature = "framework")]
+impl From<(&mut Vec<u8>, i32)> for TerminalChunkPolled {
+    fn from((pending, timeout_ms): (&mut Vec<u8>, i32)) -> Self {
+        let mut buffer = [0u8; 256];
         let mut pfd = libc::pollfd {
             fd: libc::STDIN_FILENO,
             events: libc::POLLIN,
             revents: 0,
         };
         let ready = unsafe { libc::poll(&mut pfd, 1, timeout_ms) };
-        if ready <= 0 {
-            return Some(0);
-        }
-        if (pfd.revents & libc::POLLIN) == 0 {
+        let count = if ready <= 0 {
+            0
+        } else if (pfd.revents & libc::POLLIN) == 0 {
             if (pfd.revents & (libc::POLLHUP | libc::POLLERR | libc::POLLNVAL)) != 0 {
-                return None;
+                return Self(None);
             }
-            return Some(0);
-        }
-        let n = unsafe {
-            libc::read(
-                libc::STDIN_FILENO,
-                buffer.as_mut_ptr().cast::<libc::c_void>(),
-                buffer.len(),
-            )
-        };
-        if n > 0 {
-            Some(n as usize)
-        } else if n == 0 {
-            None
+            0
         } else {
-            match io::Error::last_os_error().kind() {
-                io::ErrorKind::Interrupted | io::ErrorKind::WouldBlock => Some(0),
-                _ => None,
+            let n = unsafe {
+                libc::read(
+                    libc::STDIN_FILENO,
+                    buffer.as_mut_ptr().cast::<libc::c_void>(),
+                    buffer.len(),
+                )
+            };
+            if n > 0 {
+                n as usize
+            } else if n == 0 {
+                return Self(None);
+            } else {
+                match io::Error::last_os_error().kind() {
+                    io::ErrorKind::Interrupted | io::ErrorKind::WouldBlock => 0,
+                    _ => return Self(None),
+                }
             }
-        }
-    }
-
-    #[cfg(feature = "framework")]
-    fn poll_terminal_chunk(pending: &mut Vec<u8>, timeout_ms: i32) -> Option<(Vec<u8>, bool)> {
-        let mut buffer = [0u8; 256];
-        let count = Self::poll_stdin(&mut buffer, timeout_ms)?;
+        };
         if count == 0 {
             if pending.is_empty() {
-                return Some((Vec::new(), false));
+                return Self(Some((Vec::new(), false)));
             }
-            return Some((std::mem::take(pending), true));
+            return Self(Some((mem::take(pending), true)));
         }
-        let mut combined = std::mem::take(pending);
+        let mut combined = mem::take(pending);
         let remaining = 4096usize.saturating_sub(combined.len());
         combined.extend_from_slice(&buffer[..count.min(remaining)]);
-        Some((combined, false))
+        Self(Some((combined, false)))
     }
 }
 
 #[cfg(all(test, feature = "runtime"))]
 mod tests {
-    use super::{Host, TuiPlatform};
+    use super::PlistDarkStyle;
 
     #[test]
     fn auto_light_mode_plist_key_does_not_falsely_report_dark() {
-        assert!(!Host::plist_has_dark_style(
-            b"bplist00\x5f\x10\x28AppleInterfaceStyleSwitchesAutomatically\x09"
-        ));
-        assert!(Host::plist_has_dark_style(
-            b"<key>AppleInterfaceStyle</key><string>Dark</string>"
-        ));
-        assert!(Host::plist_has_dark_style(
-            b"bplist00\x5f\x10\x13AppleInterfaceStyle\x54Dark"
-        ));
+        assert!(
+            !PlistDarkStyle::from(
+                b"bplist00\x5f\x10\x28AppleInterfaceStyleSwitchesAutomatically\x09".as_slice()
+            )
+            .0
+        );
+        assert!(
+            PlistDarkStyle::from(b"<key>AppleInterfaceStyle</key><string>Dark</string>".as_slice())
+                .0
+        );
+        assert!(
+            PlistDarkStyle::from(b"bplist00\x5f\x10\x13AppleInterfaceStyle\x54Dark".as_slice()).0
+        );
     }
 }

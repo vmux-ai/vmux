@@ -2,7 +2,7 @@ use std::fs::{self, File, Metadata, OpenOptions, ReadDir};
 use std::io;
 use std::path::{Path, PathBuf};
 
-use crate::platform::{Host, ToolPlatform};
+use crate::platform::{NofollowNonblockApplied, NonblockApplied};
 
 pub struct LocalFs<'a>(pub &'a Path);
 
@@ -68,7 +68,7 @@ impl IoFs {
         let target = Self(path.as_ref().to_path_buf());
         let mut options = OpenOptions::new();
         options.read(true);
-        Host::apply_nonblock(&mut options);
+        let _ = NonblockApplied::from(&mut options);
         options.open(&target.0)
     }
 
@@ -76,7 +76,7 @@ impl IoFs {
         let target = Self(path.as_ref().to_path_buf());
         let mut options = OpenOptions::new();
         options.read(true);
-        Host::apply_nofollow_nonblock(&mut options);
+        let _ = NofollowNonblockApplied::from(&mut options);
         options.open(&target.0)
     }
 

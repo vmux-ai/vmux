@@ -32,7 +32,7 @@ use vmux_space::{
 };
 use vmux_terminal::{Terminal, TerminalPlugin, TerminalSettings};
 
-use crate::platform::{Host, WorkspacePlatform};
+use crate::platform::SystemAppearanceScheme;
 use crate::service::ServiceBridgePlugin;
 
 pub(crate) use projection::{LayoutProjection, TerminalProcessLookup};
@@ -398,7 +398,7 @@ fn seed_bootstrap_workspace(
 }
 
 fn detect_appearance(mut appearance: Query<&mut SystemAppearance>) {
-    let detected = Host::detect_system_appearance();
+    let detected = SystemAppearanceScheme::from(()).0;
     for mut system in &mut appearance {
         system.0 = Some(detected);
     }

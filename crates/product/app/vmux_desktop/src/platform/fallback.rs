@@ -13,7 +13,10 @@ use vmux_cef::prelude::early_exit_if_subprocess;
 use vmux_window::dialog::{DialogButtons, DialogLevel, MessageDialogOutcome, MessageDialogSpec};
 
 #[cfg(not(any(target_os = "macos", target_os = "windows", target_os = "linux")))]
-use crate::platform::{DesktopEntry, DesktopEnvConfig, DesktopPlatform, ProcessDesktopEnv};
+use crate::platform::{
+    AfterPanicHook, BeforePanicHook, DesktopEnvConfig, MediaPermissionPromptOutcome,
+    MediaPermissionPromptRequest, ProcessDesktopEnv, WindowAppId, WindowFocused,
+};
 
 pub(crate) use deep_link::FallbackDeepLinkPlugin;
 #[cfg(not(any(target_os = "macos", target_os = "windows", target_os = "linux")))]
@@ -30,52 +33,62 @@ mod menu;
 mod surface;
 
 #[cfg(not(any(target_os = "macos", target_os = "windows", target_os = "linux")))]
-pub struct Host;
+pub(crate) const MIN_FOREGROUND_CEF_WAKE_INTERVAL: Duration = Duration::from_nanos(33_333_333);
 
 #[cfg(not(any(target_os = "macos", target_os = "windows", target_os = "linux")))]
-impl DesktopEntry for Host {
-    fn before_panic_hook() {}
+pub(crate) const STARTS_HIDDEN_FOR_NATIVE_GLASS: bool = false;
 
-    fn after_panic_hook() {
-        early_exit_if_subprocess();
+#[cfg(not(any(target_os = "macos", target_os = "windows", target_os = "linux")))]
+impl From<()> for BeforePanicHook {
+    fn from((): ()) -> Self {
+        Self
     }
 }
 
 #[cfg(not(any(target_os = "macos", target_os = "windows", target_os = "linux")))]
-impl DesktopPlatform for Host {
-    const MIN_FOREGROUND_CEF_WAKE_INTERVAL: Duration = Duration::from_nanos(33_333_333);
-    const STARTS_HIDDEN_FOR_NATIVE_GLASS: bool = false;
-
-    fn read_env_config() -> DesktopEnvConfig {
-        DesktopEnvConfig::from(ProcessDesktopEnv(std::env::vars().collect()))
+impl From<()> for AfterPanicHook {
+    fn from((): ()) -> Self {
+        early_exit_if_subprocess();
+        Self
     }
+}
 
-    fn window_app_id() -> Option<String> {
+#[cfg(not(any(target_os = "macos", target_os = "windows", target_os = "linux")))]
+impl From<()> for DesktopEnvConfig {
+    fn from((): ()) -> Self {
+        Self::from(ProcessDesktopEnv(std::env::vars().collect()))
+    }
+}
+
+#[cfg(not(any(target_os = "macos", target_os = "windows", target_os = "linux")))]
+impl From<WindowAppId> for Option<String> {
+    fn from(_: WindowAppId) -> Self {
         None
     }
+}
 
-    fn focus_window(window_entity: Entity) -> bool {
-        WINIT_WINDOWS.with_borrow(|native| {
+#[cfg(not(any(target_os = "macos", target_os = "windows", target_os = "linux")))]
+impl From<Entity> for WindowFocused {
+    fn from(window_entity: Entity) -> Self {
+        Self(WINIT_WINDOWS.with_borrow(|native| {
             let Some(winit_window) = native.get_window(window_entity) else {
                 return false;
             };
             winit_window.set_minimized(false);
             winit_window.focus_window();
             true
-        })
+        }))
     }
+}
 
-    fn prompt_media_permission(
-        title: &str,
-        description: &str,
-        _allow_label: &str,
-        _block_label: &str,
-        _symbol: &str,
-    ) -> Option<bool> {
-        let request = MessageDialogSpec::new(title, description)
+#[cfg(not(any(target_os = "macos", target_os = "windows", target_os = "linux")))]
+impl From<MediaPermissionPromptRequest<'_>> for MediaPermissionPromptOutcome {
+    fn from(request: MediaPermissionPromptRequest<'_>) -> Self {
+        let _ = (request.allow_label, request.block_label, request.symbol);
+        let dialog = MessageDialogSpec::new(request.title, request.description)
             .level(DialogLevel::Info)
             .buttons(DialogButtons::YesNo);
-        Some(MessageDialogOutcome::from(request).0)
+        Self(Some(MessageDialogOutcome::from(dialog).0))
     }
 }
 

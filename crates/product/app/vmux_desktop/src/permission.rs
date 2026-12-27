@@ -12,7 +12,7 @@ use vmux_command::ResolvedLocale;
 use vmux_i18n::{Locale, TranslationValue};
 use vmux_store::{DocumentFormat, DocumentPlugin, DocumentStoreConfig};
 
-use crate::platform::{DesktopPlatform, Host};
+use crate::platform::{MediaPermissionPromptOutcome, MediaPermissionPromptRequest};
 
 const MAX_MEDIA_PERMISSION_BYTES: u64 = 1024 * 1024;
 
@@ -173,13 +173,14 @@ impl RequestCategories {
         let (title, description) = self.prompt_copy(origin, locale);
         let allow_label = locale.translate("media-permission-allow");
         let block_label = locale.translate("media-permission-block");
-        Host::prompt_media_permission(
-            &title,
-            &description,
-            &allow_label,
-            &block_label,
-            self.symbol(),
-        )
+        MediaPermissionPromptOutcome::from(MediaPermissionPromptRequest {
+            title: &title,
+            description: &description,
+            allow_label: &allow_label,
+            block_label: &block_label,
+            symbol: self.symbol(),
+        })
+        .0
     }
 }
 

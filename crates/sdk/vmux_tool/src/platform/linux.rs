@@ -1,29 +1,16 @@
 use std::ffi::{CString, OsStr};
-use std::fs::{self, File, Metadata, OpenOptions};
+use std::fs::{self, File};
 use std::io::{self, ErrorKind};
 use std::os::fd::{AsRawFd, FromRawFd};
 use std::os::unix::ffi::OsStrExt;
-use std::path::{Path, PathBuf};
+use std::path::Path;
 
-use super::ToolPlatform;
-use super::unix::Host as UnixHost;
+use super::{DirectoryLocation, ExclusiveMove, ExclusiveRenameAt, OpenedEntry};
 
-pub(crate) struct Host;
+impl TryFrom<(&Path, &Path)> for ExclusiveMove {
+    type Error = String;
 
-impl ToolPlatform for Host {
-    fn apply_nonblock(options: &mut OpenOptions) {
-        UnixHost::apply_nonblock(options);
-    }
-
-    fn apply_nofollow_nonblock(options: &mut OpenOptions) {
-        UnixHost::apply_nofollow_nonblock(options);
-    }
-
-    fn file_device_and_inode(metadata: &Metadata) -> Result<(u64, u64), String> {
-        UnixHost::file_device_and_inode(metadata)
-    }
-
-    fn move_exclusive(source: &Path, target: &Path) -> Result<(), String> {
+    fn try_from((source, target): (&Path, &Path)) -> Result<Self, Self::Error> {
         let source =
             CString::new(source.as_os_str().as_bytes()).map_err(|error| error.to_string())?;
         let target =
@@ -40,18 +27,14 @@ impl ToolPlatform for Host {
         if result != 0 {
             return Err(io::Error::last_os_error().to_string());
         }
-        Ok(())
+        Ok(Self(()))
     }
+}
 
-    fn open_directory(path: &Path) -> io::Result<File> {
-        UnixHost::open_directory(path)
-    }
+impl TryFrom<(&File, &OsStr)> for OpenedEntry {
+    type Error = io::Error;
 
-    fn open_child_directory(dir: &File, name: &OsStr, scoped: bool) -> io::Result<File> {
-        UnixHost::open_child_directory(dir, name, scoped)
-    }
-
-    fn open_entry(dir: &File, name: &OsStr) -> io::Result<File> {
+    fn try_from((dir, name): (&File, &OsStr)) -> io::Result<Self> {
         let name = CString::new(name.as_bytes()).map_err(io::Error::other)?;
         let flags = libc::O_PATH | libc::O_NOFOLLOW | libc::O_CLOEXEC;
         let fd = loop {
@@ -64,19 +47,16 @@ impl ToolPlatform for Host {
                 return Err(error);
             }
         };
-        Ok(unsafe { File::from_raw_fd(fd) })
+        Ok(Self(unsafe { File::from_raw_fd(fd) }))
     }
+}
 
-    fn create_private_subdir(dir: &File, name: &OsStr) -> io::Result<()> {
-        UnixHost::create_private_subdir(dir, name)
-    }
+impl TryFrom<(&File, &OsStr, &File, &OsStr)> for ExclusiveRenameAt {
+    type Error = io::Error;
 
-    fn rename_exclusive_at(
-        dir: &File,
-        name: &OsStr,
-        target: &File,
-        destination: &OsStr,
-    ) -> io::Result<()> {
+    fn try_from(
+        (dir, name, target, destination): (&File, &OsStr, &File, &OsStr),
+    ) -> io::Result<Self> {
         let name = CString::new(name.as_bytes()).map_err(io::Error::other)?;
         let destination = CString::new(destination.as_bytes()).map_err(io::Error::other)?;
         let result = unsafe {
@@ -91,26 +71,14 @@ impl ToolPlatform for Host {
         if result != 0 {
             return Err(io::Error::last_os_error());
         }
-        Ok(())
+        Ok(Self(()))
     }
+}
 
-    fn unlink_at(dir: &File, name: &OsStr, directory: bool) -> io::Result<()> {
-        UnixHost::unlink_at(dir, name, directory)
-    }
+impl TryFrom<&File> for DirectoryLocation {
+    type Error = io::Error;
 
-    fn read_link_at(dir: &File, name: &OsStr) -> io::Result<PathBuf> {
-        UnixHost::read_link_at(dir, name)
-    }
-
-    fn directory_location(dir: &File) -> io::Result<PathBuf> {
-        fs::read_link(format!("/proc/self/fd/{}", dir.as_raw_fd()))
-    }
-
-    fn same_file(left: &File, right: &File) -> io::Result<bool> {
-        UnixHost::same_file(left, right)
-    }
-
-    fn symlink_at(dir: &File, source: &Path, name: &OsStr) -> io::Result<()> {
-        UnixHost::symlink_at(dir, source, name)
+    fn try_from(dir: &File) -> io::Result<Self> {
+        fs::read_link(format!("/proc/self/fd/{}", dir.as_raw_fd())).map(Self)
     }
 }

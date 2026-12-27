@@ -3,7 +3,7 @@ use std::path::{Path, PathBuf};
 use bevy_ecs::prelude::Entity;
 use vmux_command::CommandInvocation;
 
-use crate::platform::{Host, WorkspacePlatform};
+use crate::platform::HomeDir;
 use crate::theme::ThemePreset;
 
 use super::command_parse_tmux::TmuxPromptArgs;
@@ -367,7 +367,7 @@ pub(crate) struct PromptPathResolver<'a>(pub(crate) &'a Path);
 impl PromptPathResolver<'_> {
     pub(crate) fn expand(&self, raw: &str) -> PathBuf {
         let trimmed = raw.trim();
-        let home = Host::home_dir();
+        let home = HomeDir::from(()).0;
         if trimmed == "~" {
             return home;
         }

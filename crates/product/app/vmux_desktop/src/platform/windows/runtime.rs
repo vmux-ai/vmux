@@ -4,8 +4,7 @@ use bevy_window::PrimaryWindow;
 use bevy_window::prelude::*;
 use bevy_winit::{EventLoopProxyWrapper, WinitUserEvent};
 
-use super::Host;
-use crate::platform::{DesktopEnvConfig, DesktopPlatform};
+use crate::platform::{DesktopEnvConfig, WindowFocused};
 
 pub(crate) struct WindowsRuntimePlugin;
 
@@ -21,17 +20,17 @@ fn activate_primary_window(
     env: Option<Res<DesktopEnvConfig>>,
     primary: Query<(Entity, &Window), With<PrimaryWindow>>,
 ) {
-    if env
-        .as_deref()
-        .map_or_else(Host::background_enabled, |env| env.background)
-    {
+    if env.as_deref().map_or_else(
+        || DesktopEnvConfig::from(()).background,
+        |env| env.background,
+    ) {
         return;
     }
     let Ok((window_entity, window)) = primary.single() else {
         return;
     };
     if window.visible {
-        let _ = Host::focus_window(window_entity);
+        let _ = WindowFocused::from(window_entity).0;
     }
 }
 

@@ -11,7 +11,9 @@ use vmux_profile::{Profile, ProfilePaths};
 use vmux_store::{AutoSave, StorePath};
 
 use crate::page_host::PageLaunch;
-use crate::platform::{Host, ProcessTuiEnv, TuiEnvConfig, TuiPlatform};
+use crate::platform::{
+    ColorSupported, InteractiveTty, ProcessTuiEnv, StdoutWritten, TerminalDimensions, TuiEnvConfig,
+};
 use crate::service::bridge::TuiWindowRequest;
 use crate::session::{TuiDisplay, TuiSessionPlugin};
 use crate::start_tui::StartInitRequest;
@@ -62,10 +64,10 @@ fn handle_interactive(
         let saved_theme = ThemeStore::load_explicit();
         let mut explicit_theme = saved_theme.is_some();
         let mut theme = saved_theme.unwrap_or_default();
-        let color = Host::supports_color();
+        let color = ColorSupported::from(()).0;
         if vmux_ecs::cli::CliFlag::from((invocation, "list-themes")).0 {
             let output = Theme::new(theme, color).theme_list(theme);
-            Host::write_stdout(&output);
+            let _ = StdoutWritten::from(output.as_str());
             commands.entity(entity).insert(CliOutcome::default());
             continue;
         }
@@ -84,13 +86,14 @@ fn handle_interactive(
             }
             theme = preset;
             explicit_theme = true;
-            if !Host::is_tty() {
-                Host::write_stdout(&format!("CLI TUI theme set to {}\n", preset.id()));
+            if !InteractiveTty::from(()).0 {
+                let message = format!("CLI TUI theme set to {}\n", preset.id());
+                let _ = StdoutWritten::from(message.as_str());
                 commands.entity(entity).insert(CliOutcome::default());
                 continue;
             }
         }
-        if !Host::is_tty() {
+        if !InteractiveTty::from(()).0 {
             commands.entity(entity).insert(CliOutcome(Err(
                 "Interactive TUI requires a terminal (TTY); run explicit subcommands like vmux desktop, vmux build, or vmux cache status".into(),
             )));
@@ -148,14 +151,14 @@ fn handle_start(
             Err(error) => CliOutcome(Err(error)),
             Ok(init) => {
                 let flag = |id: &str| vmux_ecs::cli::CliFlag::from((invocation, id)).0;
-                if is_tui && !Host::is_tty() {
+                if is_tui && !InteractiveTty::from(()).0 {
                     CliOutcome(Err(
                         "vmux tui start requires a terminal (TTY); use vmux start for non-interactive CLI mode"
                             .into(),
                     ))
-                } else if !is_tui && !Host::is_tty() && !flag("interactive") {
+                } else if !is_tui && !InteractiveTty::from(()).0 && !flag("interactive") {
                     let summary = StartCliSummary(&init).format();
-                    Host::write_stdout(&summary);
+                    let _ = StdoutWritten::from(summary.as_str());
                     CliOutcome::default()
                 } else {
                     PageLaunch::start(init, !flag("no-mouse")).run()
@@ -272,7 +275,7 @@ impl TuiSessionLaunch {
             color,
             launch_options,
         } = self;
-        let (cols, rows) = Host::terminal_size();
+        let (cols, rows) = TerminalDimensions::from(()).0;
         let bar_position = ThemeStore::load_bar_position();
         let sidebar_width = ThemeStore::load_sidebar_width();
         let mut app = App::new();

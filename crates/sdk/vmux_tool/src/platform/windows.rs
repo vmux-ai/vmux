@@ -1,15 +1,20 @@
 use core::ffi::c_void;
+use std::env;
 use std::ffi::{OsStr, OsString};
-use std::fs::{File, Metadata, OpenOptions};
+use std::fs::{self, File, Metadata, OpenOptions};
 use std::io::{self, ErrorKind};
 use std::os::windows::ffi::{OsStrExt, OsStringExt};
-use std::os::windows::fs::{MetadataExt, OpenOptionsExt};
+use std::os::windows::fs::{MetadataExt, OpenOptionsExt, symlink_dir, symlink_file};
 use std::os::windows::io::AsRawHandle;
 use std::os::windows::process::CommandExt;
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::process::Command;
 
-use super::ToolPlatform;
+use super::{
+    DeviceInode, DirectoryLocation, ExclusiveMove, ExclusiveRenameAt, LinkTargetAt,
+    NofollowNonblockApplied, NonblockApplied, OpenedChildDirectory, OpenedDirectory, OpenedEntry,
+    PreparedCommand, PrivateSubdirCreated, ResolvedExecutable, SameFile, SymlinkedAt, UnlinkedAt,
+};
 use crate::platform::win32_spec::{
     ByHandleFileInformation, FILE_ATTRIBUTE_REPARSE_POINT, FILE_FLAG_BACKUP_SEMANTICS,
     FILE_FLAG_OPEN_REPARSE_POINT, FILE_NAME_NORMALIZED, FILE_SHARE_ALL, Win32DirectoryFlags,
@@ -70,27 +75,37 @@ impl TryFrom<FileHandleIdentity<'_>> for Win32HandleIdentity {
     }
 }
 
-pub(crate) struct Host;
-
-impl ToolPlatform for Host {
-    fn apply_nonblock(options: &mut OpenOptions) {
+impl From<&mut OpenOptions> for NonblockApplied {
+    fn from(options: &mut OpenOptions) -> Self {
         options.share_mode(FILE_SHARE_ALL);
+        Self(())
     }
+}
 
-    fn apply_nofollow_nonblock(options: &mut OpenOptions) {
+impl From<&mut OpenOptions> for NofollowNonblockApplied {
+    fn from(options: &mut OpenOptions) -> Self {
         options
             .custom_flags(FILE_FLAG_OPEN_REPARSE_POINT)
             .share_mode(FILE_SHARE_ALL);
+        Self(())
     }
+}
 
-    fn file_device_and_inode(metadata: &Metadata) -> Result<(u64, u64), String> {
-        Ok((
+impl TryFrom<&Metadata> for DeviceInode {
+    type Error = String;
+
+    fn try_from(metadata: &Metadata) -> Result<Self, Self::Error> {
+        Ok(Self((
             u64::from(metadata.file_attributes()),
             metadata.creation_time(),
-        ))
+        )))
     }
+}
 
-    fn move_exclusive(source: &Path, target: &Path) -> Result<(), String> {
+impl TryFrom<(&Path, &Path)> for ExclusiveMove {
+    type Error = String;
+
+    fn try_from((source, target): (&Path, &Path)) -> Result<Self, Self::Error> {
         let source =
             WideNullString::try_from(source.as_os_str()).map_err(|error| error.to_string())?;
         let target =
@@ -99,10 +114,14 @@ impl ToolPlatform for Host {
         if ok == 0 {
             return Err(io::Error::last_os_error().to_string());
         }
-        Ok(())
+        Ok(Self(()))
     }
+}
 
-    fn open_directory(path: &Path) -> io::Result<File> {
+impl TryFrom<&Path> for OpenedDirectory {
+    type Error = io::Error;
+
+    fn try_from(path: &Path) -> io::Result<Self> {
         let file = OpenOptions::new()
             .read(true)
             .custom_flags(FILE_FLAG_BACKUP_SEMANTICS)
@@ -114,13 +133,17 @@ impl ToolPlatform for Host {
                 "path is not a directory",
             ));
         }
-        Ok(file)
+        Ok(Self(file))
     }
+}
 
-    fn open_child_directory(dir: &File, name: &OsStr, scoped: bool) -> io::Result<File> {
+impl TryFrom<(&File, &OsStr, bool)> for OpenedChildDirectory {
+    type Error = io::Error;
+
+    fn try_from((dir, name, scoped): (&File, &OsStr, bool)) -> io::Result<Self> {
         Win32PathHelper::validate_entry_name(name)?;
         let flags = Win32DirectoryFlags { scoped };
-        let child_path = Self::directory_location(dir)?.join(name);
+        let child_path = DirectoryLocation::try_from(dir)?.0.join(name);
         let file = OpenOptions::new()
             .read(true)
             .custom_flags(flags.open_flags())
@@ -133,73 +156,97 @@ impl ToolPlatform for Host {
                 "child entry is not an accepted directory",
             ));
         }
-        Ok(file)
+        Ok(Self(file))
     }
+}
 
-    fn open_entry(dir: &File, name: &OsStr) -> io::Result<File> {
+impl TryFrom<(&File, &OsStr)> for OpenedEntry {
+    type Error = io::Error;
+
+    fn try_from((dir, name): (&File, &OsStr)) -> io::Result<Self> {
         Win32PathHelper::validate_entry_name(name)?;
-        let entry_path = Self::directory_location(dir)?.join(name);
+        let entry_path = DirectoryLocation::try_from(dir)?.0.join(name);
         OpenOptions::new()
             .read(true)
             .custom_flags(FILE_FLAG_BACKUP_SEMANTICS | FILE_FLAG_OPEN_REPARSE_POINT)
             .share_mode(FILE_SHARE_ALL)
             .open(entry_path)
+            .map(Self)
     }
+}
 
-    fn create_private_subdir(dir: &File, name: &OsStr) -> io::Result<()> {
+impl TryFrom<(&File, &OsStr)> for PrivateSubdirCreated {
+    type Error = io::Error;
+
+    fn try_from((dir, name): (&File, &OsStr)) -> io::Result<Self> {
         Win32PathHelper::validate_entry_name(name)?;
-        let path = Self::directory_location(dir)?.join(name);
-        std::fs::create_dir(path)
+        let path = DirectoryLocation::try_from(dir)?.0.join(name);
+        fs::create_dir(path)?;
+        Ok(Self(()))
     }
+}
 
-    fn rename_exclusive_at(
-        dir: &File,
-        name: &OsStr,
-        target: &File,
-        destination: &OsStr,
-    ) -> io::Result<()> {
+impl TryFrom<(&File, &OsStr, &File, &OsStr)> for ExclusiveRenameAt {
+    type Error = io::Error;
+
+    fn try_from(
+        (dir, name, target, destination): (&File, &OsStr, &File, &OsStr),
+    ) -> io::Result<Self> {
         Win32PathHelper::validate_entry_name(name)?;
         Win32PathHelper::validate_entry_name(destination)?;
-        let source_path = Self::directory_location(dir)?.join(name);
-        let target_path = Self::directory_location(target)?.join(destination);
+        let source_path = DirectoryLocation::try_from(dir)?.0.join(name);
+        let target_path = DirectoryLocation::try_from(target)?.0.join(destination);
         let source = WideNullString::try_from(source_path.as_os_str())?;
         let target = WideNullString::try_from(target_path.as_os_str())?;
         let ok = unsafe { MoveFileExW(source.0.as_ptr(), target.0.as_ptr(), 0) };
         if ok == 0 {
             return Err(io::Error::last_os_error());
         }
-        Ok(())
+        Ok(Self(()))
     }
+}
 
-    fn unlink_at(dir: &File, name: &OsStr, directory: bool) -> io::Result<()> {
+impl TryFrom<(&File, &OsStr, bool)> for UnlinkedAt {
+    type Error = io::Error;
+
+    fn try_from((dir, name, directory): (&File, &OsStr, bool)) -> io::Result<Self> {
         Win32PathHelper::validate_entry_name(name)?;
-        let path = Self::directory_location(dir)?.join(name);
+        let path = DirectoryLocation::try_from(dir)?.0.join(name);
         if directory {
-            std::fs::remove_dir(path)
+            fs::remove_dir(path)?;
         } else {
-            let meta = std::fs::symlink_metadata(&path)?;
+            let meta = fs::symlink_metadata(&path)?;
             if meta.is_dir() {
-                std::fs::remove_dir(path)
+                fs::remove_dir(path)?;
             } else {
-                std::fs::remove_file(path)
+                fs::remove_file(path)?;
             }
         }
+        Ok(Self(()))
     }
+}
 
-    fn read_link_at(dir: &File, name: &OsStr) -> io::Result<PathBuf> {
+impl TryFrom<(&File, &OsStr)> for LinkTargetAt {
+    type Error = io::Error;
+
+    fn try_from((dir, name): (&File, &OsStr)) -> io::Result<Self> {
         Win32PathHelper::validate_entry_name(name)?;
-        let path = Self::directory_location(dir)?.join(name);
-        let metadata = std::fs::symlink_metadata(&path)?;
+        let path = DirectoryLocation::try_from(dir)?.0.join(name);
+        let metadata = fs::symlink_metadata(&path)?;
         if metadata.file_attributes() & FILE_ATTRIBUTE_REPARSE_POINT == 0 {
             return Err(io::Error::new(
                 ErrorKind::InvalidInput,
                 "entry is not a symbolic link",
             ));
         }
-        std::fs::read_link(path)
+        fs::read_link(path).map(Self)
     }
+}
 
-    fn directory_location(dir: &File) -> io::Result<PathBuf> {
+impl TryFrom<&File> for DirectoryLocation {
+    type Error = io::Error;
+
+    fn try_from(dir: &File) -> io::Result<Self> {
         let mut buffer = vec![0u16; 260];
         loop {
             let written = unsafe {
@@ -217,7 +264,7 @@ impl ToolPlatform for Host {
             if needed < buffer.len() {
                 buffer.truncate(needed);
                 let text = OsString::from_wide(&buffer).to_string_lossy().into_owned();
-                return Ok(Win32PathHelper::new(&text).strip_extended_prefix());
+                return Ok(Self(Win32PathHelper::new(&text).strip_extended_prefix()));
             }
             if needed > 32_768 {
                 return Err(io::Error::other("native directory path exceeds limit"));
@@ -225,48 +272,63 @@ impl ToolPlatform for Host {
             buffer.resize(needed + 1, 0);
         }
     }
+}
 
-    fn same_file(left: &File, right: &File) -> io::Result<bool> {
+impl TryFrom<(&File, &File)> for SameFile {
+    type Error = io::Error;
+
+    fn try_from((left, right): (&File, &File)) -> io::Result<Self> {
         let left_id = Win32HandleIdentity::try_from(FileHandleIdentity(left))?;
         let right_id = Win32HandleIdentity::try_from(FileHandleIdentity(right))?;
-        Ok(left_id == right_id)
+        Ok(Self(left_id == right_id))
     }
+}
 
-    fn symlink_at(dir: &File, source: &Path, name: &OsStr) -> io::Result<()> {
+impl TryFrom<(&File, &Path, &OsStr)> for SymlinkedAt {
+    type Error = io::Error;
+
+    fn try_from((dir, source, name): (&File, &Path, &OsStr)) -> io::Result<Self> {
         Win32PathHelper::validate_entry_name(name)?;
-        let parent = Self::directory_location(dir)?;
+        let parent = DirectoryLocation::try_from(dir)?.0;
         let link_path = parent.join(name);
         let resolved = if source.is_absolute() {
             source.to_path_buf()
         } else {
             parent.join(source)
         };
-        if std::fs::metadata(&resolved).is_ok_and(|meta| meta.is_dir()) {
-            std::os::windows::fs::symlink_dir(source, link_path)
+        if fs::metadata(&resolved).is_ok_and(|meta| meta.is_dir()) {
+            symlink_dir(source, link_path)?;
         } else {
-            std::os::windows::fs::symlink_file(source, link_path)
+            symlink_file(source, link_path)?;
         }
+        Ok(Self(()))
     }
+}
 
-    fn resolve_executable(program: &str) -> Option<PathBuf> {
-        let pathext = Win32PathExtList::from_env_value(std::env::var("PATHEXT").ok().as_deref());
+impl From<&str> for ResolvedExecutable {
+    fn from(program: &str) -> Self {
+        let pathext = Win32PathExtList::from_env_value(env::var("PATHEXT").ok().as_deref());
         if program.contains(['/', '\\']) {
-            return pathext
-                .explicit_candidates(program)
-                .into_iter()
-                .find(|candidate| candidate.is_file());
+            return Self(
+                pathext
+                    .explicit_candidates(program)
+                    .into_iter()
+                    .find(|candidate| candidate.is_file()),
+            );
         }
         for directory in vmux_path::Executable::search_paths() {
             for candidate in pathext.candidates(&directory, program) {
                 if candidate.is_file() {
-                    return Some(candidate);
+                    return Self(Some(candidate));
                 }
             }
         }
-        None
+        Self(None)
     }
+}
 
-    fn prepare_command(program: &Path, arguments: &[String]) -> Command {
+impl From<(&Path, &[String])> for PreparedCommand {
+    fn from((program, arguments): (&Path, &[String])) -> Self {
         let plan = Win32ToolInvocation::plan(program, arguments);
         let mut command = Command::new(&plan.program);
         command.args(&plan.args);
@@ -274,6 +336,6 @@ impl ToolPlatform for Host {
             command.raw_arg(raw_cmd_line);
         }
         command.creation_flags(plan.creation_flags);
-        command
+        Self(command)
     }
 }
