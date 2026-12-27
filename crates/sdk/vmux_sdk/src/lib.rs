@@ -85,8 +85,6 @@ pub use vmux_profile as profile;
 pub use vmux_project as project;
 #[cfg(feature = "query")]
 pub use vmux_query as query;
-#[cfg(feature = "quic-server")]
-pub use vmux_quic as quic;
 #[cfg(feature = "runner")]
 pub use vmux_runner as runner;
 #[cfg(feature = "secret")]
@@ -105,6 +103,8 @@ pub use vmux_test as testing;
 pub use vmux_time as time;
 #[cfg(feature = "transport")]
 pub use vmux_transport as transport;
+#[cfg(feature = "quic-server")]
+pub use vmux_transport::quic::server as quic;
 #[cfg(feature = "tray")]
 pub use vmux_tray as tray;
 #[cfg(feature = "tui")]

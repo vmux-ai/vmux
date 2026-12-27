@@ -41,7 +41,7 @@ store = ["ecs", "dep:vmux_store"]
 runner = ["ecs", "dep:vmux_runner"]
 http-server = ["ecs", "dep:vmux_http"]
 ui-bridge = ["http-server", "contracts", "runner", "dep:bevy_ecs", "vmux_ecs/ui", "vmux_http/ui-bridge"]
-quic-server = ["ecs", "dep:vmux_quic"]
+quic-server = ["ecs", "dep:vmux_transport", "vmux_transport/quic-server"]
 menu = ["ecs", "dep:vmux_menu"]
 menu-native = ["menu", "vmux_menu/native"]
 nav = ["ecs", "dep:vmux_ui"]
@@ -124,7 +124,6 @@ vmux_power = { version = "=0.0.35", path = "../vmux_power", optional = true }
 vmux_profile = { version = "=0.0.35", path = "../vmux_profile", optional = true }
 vmux_project = { version = "=0.0.35", path = "../vmux_project", default-features = false, optional = true }
 vmux_query = { version = "=0.0.35", path = "../vmux_query", optional = true }
-vmux_quic = { version = "=0.0.35", path = "../vmux_quic", optional = true }
 vmux_runner = { version = "=0.0.35", path = "../vmux_runner", optional = true }
 vmux_secret = { version = "=0.0.35", path = "../vmux_secret", optional = true }
 vmux_shell = { version = "=0.0.35", path = "../vmux_shell", optional = true }

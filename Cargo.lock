@@ -8992,7 +8992,6 @@ dependencies = [
  "vmux_path",
  "vmux_profile",
  "vmux_project",
- "vmux_quic",
  "vmux_remote",
  "vmux_runner",
  "vmux_sdk",
@@ -10392,25 +10391,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "vmux_quic"
-version = "0.0.35"
-dependencies = [
- "bevy_app",
- "bevy_ecs",
- "bytes",
- "quinn",
- "rustls",
- "tokio",
- "tracing",
- "vmux_channel",
- "vmux_ecs",
- "vmux_runner",
- "vmux_task",
- "vmux_time",
- "vmux_transport",
-]
-
-[[package]]
 name = "vmux_remote"
 version = "0.0.35"
 dependencies = [
@@ -10499,7 +10479,6 @@ dependencies = [
  "vmux_profile",
  "vmux_project",
  "vmux_query",
- "vmux_quic",
  "vmux_runner",
  "vmux_secret",
  "vmux_shell",
@@ -10989,10 +10968,15 @@ dependencies = [
  "serde",
  "serde_json",
  "tokio",
+ "tracing",
  "url",
  "vmux_api",
+ "vmux_channel",
+ "vmux_ecs",
  "vmux_profile",
+ "vmux_runner",
  "vmux_task",
+ "vmux_time",
  "webpki-roots",
  "zeroize",
 ]

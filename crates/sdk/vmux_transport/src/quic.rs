@@ -5,6 +5,8 @@ pub use error::QuicEndpointError;
 
 pub mod endpoint;
 mod error;
+#[cfg(feature = "quic-server")]
+pub mod server;
 
 pub mod tunnel;
 

@@ -307,12 +307,6 @@ tier = "sdk"
 in_sdk_closure = false
 
 [[publish.crates]]
-name = "vmux_transport"
-dir = "crates/sdk/vmux_transport"
-tier = "sdk"
-in_sdk_closure = true
-
-[[publish.crates]]
 name = "vmux_ecs"
 dir = "crates/sdk/vmux_ecs"
 tier = "sdk"
@@ -409,8 +403,8 @@ tier = "sdk"
 in_sdk_closure = true
 
 [[publish.crates]]
-name = "vmux_quic"
-dir = "crates/sdk/vmux_quic"
+name = "vmux_transport"
+dir = "crates/sdk/vmux_transport"
 tier = "sdk"
 in_sdk_closure = true
 

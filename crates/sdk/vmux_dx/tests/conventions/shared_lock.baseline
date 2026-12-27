@@ -28,9 +28,6 @@ crates/sdk/vmux_page/src/host/native.rs|2
 crates/sdk/vmux_power/src/lib.rs|2
 crates/sdk/vmux_process/src/pty.rs|3
 crates/sdk/vmux_profile/src/mcp_credentials/access.rs|4
-crates/sdk/vmux_quic/src/lib.rs|2
-crates/sdk/vmux_quic/src/peer.rs|2
-crates/sdk/vmux_quic/src/stream.rs|5
 crates/sdk/vmux_time/src/clock.rs|2
 crates/sdk/vmux_tool/src/io/links.rs|2
 crates/sdk/vmux_tool/src/io/links/directory.rs|1

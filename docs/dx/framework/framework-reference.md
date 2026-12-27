@@ -57,9 +57,8 @@ Exact topological SDK crates.io publish order (Layer 0–9):
 
 1. **Layer 0**: `vmux_macro`, `vmux_time`, `vmux_task`, `vmux_flex`, `vmux_path`, `vmux_markdown`
 2. **Layer 1**: `vmux_api`, `vmux_channel`, `vmux_menu`, `vmux_store`, `vmux_profile`
-3. **Layer 2**: `vmux_transport`
-4. **Layer 3**: `vmux_ecs`
-5. **Layer 4**: `vmux_job`, `vmux_artifact`, `vmux_runner`, `vmux_http`, `vmux_quic`, `vmux_lsp`, `vmux_test`, `vmux_ui`
+3. **Layer 2**: `vmux_ecs`
+4. **Layer 3**: `vmux_job`, `vmux_artifact`, `vmux_runner`, `vmux_http`, `vmux_transport`, `vmux_lsp`, `vmux_test`, `vmux_ui`
 6. **Layer 5**: `vmux_query`, `vmux_page`
 7. **Layer 6**: `vmux_window`, `vmux_capture`
 8. **Layer 7**: `vmux_feature`, `vmux_inspect`, `vmux_project`, `vmux_tui_dom`, `vmux_dx`

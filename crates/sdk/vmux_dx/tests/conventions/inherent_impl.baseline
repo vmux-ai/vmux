@@ -2988,17 +2988,6 @@ crates/sdk/vmux_project/src/search/fuzzy.rs|FuzzyMatcher|8
 crates/sdk/vmux_project/src/search/fuzzy.rs|TermMatcher|3
 crates/sdk/vmux_project/src/snapshot.rs|Record|1
 crates/sdk/vmux_project/src/snapshot.rs|Snapshot|1
-crates/sdk/vmux_quic/src/lib.rs|QuicRuntime|1
-crates/sdk/vmux_quic/src/lib.rs|QuicServer|8
-crates/sdk/vmux_quic/src/lib.rs|QuicServerError|1
-crates/sdk/vmux_quic/src/peer.rs|PeerStreams|5
-crates/sdk/vmux_quic/src/peer.rs|QuicPeerIo|5
-crates/sdk/vmux_quic/src/stream.rs|AcceptTask|1
-crates/sdk/vmux_quic/src/stream.rs|HandshakeTask|1
-crates/sdk/vmux_quic/src/stream.rs|PeerTask|1
-crates/sdk/vmux_quic/src/stream.rs|StreamReader|1
-crates/sdk/vmux_quic/src/stream.rs|StreamWriter|2
-crates/sdk/vmux_quic/src/stream.rs|TaskGuard|1
 crates/sdk/vmux_runner/src/lib.rs|DrainDeadline|5
 crates/sdk/vmux_runner/src/lib.rs|HeadlessTokioRunner|26
 crates/sdk/vmux_runner/src/lib.rs|RunnerHandle|6

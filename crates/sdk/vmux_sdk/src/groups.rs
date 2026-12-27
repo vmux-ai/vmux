@@ -12,6 +12,10 @@ use bevy_app::{PluginGroup, PluginGroupBuilder};
 use vmux_ecs::FilePath;
 #[cfg(feature = "window")]
 use vmux_page::{Page, PageAppearance};
+#[cfg(feature = "quic-server")]
+use vmux_transport::quic::server::QuicServerPlugin;
+#[cfg(all(feature = "quic-server", not(feature = "http-server")))]
+use vmux_transport::quic::server::TokioRuntimePlugin;
 
 #[cfg(feature = "ecs")]
 pub struct MinimalPlugins;
@@ -141,9 +145,9 @@ impl PluginGroup for ServerPlugins {
             .add(vmux_http::TokioRuntimePlugin::default())
             .add(vmux_http::HttpServerPlugin);
         #[cfg(all(feature = "quic-server", not(feature = "http-server")))]
-        let builder = builder.add(vmux_quic::TokioRuntimePlugin::default());
+        let builder = builder.add(TokioRuntimePlugin::default());
         #[cfg(feature = "quic-server")]
-        let builder = builder.add(vmux_quic::QuicServerPlugin);
+        let builder = builder.add(QuicServerPlugin);
         #[cfg(feature = "runner")]
         let builder = builder.add(vmux_runner::HeadlessRunnerPlugin::default());
         builder
@@ -325,6 +329,6 @@ mod tests {
         #[cfg(feature = "http-server")]
         assert!(app.is_plugin_added::<vmux_http::HttpServerPlugin>());
         #[cfg(feature = "quic-server")]
-        assert!(app.is_plugin_added::<vmux_quic::QuicServerPlugin>());
+        assert!(app.is_plugin_added::<super::QuicServerPlugin>());
     }
 }

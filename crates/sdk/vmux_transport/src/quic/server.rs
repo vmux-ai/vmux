@@ -1,8 +1,9 @@
 use std::collections::HashMap;
 use std::fmt;
+use std::future::IntoFuture;
 use std::net::{IpAddr, SocketAddr};
+use std::sync::Arc;
 use std::sync::atomic::AtomicUsize;
-use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use bevy_app::{App, Plugin, Update};
@@ -12,9 +13,12 @@ use bevy_ecs::world::DeferredWorld;
 pub use bytes::Bytes;
 use peer::{
     HandshakeOutcome, IncomingAttempt, PeerClosed, PeerLifecyclePlugin, PeerSlotFilter,
-    PeerStreams, PendingHandshake, ServerRuntime,
+    PendingHandshake, ServerRuntime,
 };
-pub use peer::{QuicFrameReceived, QuicPeer, QuicPeerConnected, QuicPeerDisconnected, QuicPeerIo};
+pub use peer::{
+    QuicClosePeer, QuicFinishStream, QuicFrameReceived, QuicPeer, QuicPeerConnected,
+    QuicPeerDisconnected, QuicSendFrame, QuicSendRejected,
+};
 use quinn::crypto::rustls::HandshakeData;
 pub use quinn::{Connection, Endpoint, ServerConfig};
 use stream::{AcceptTask, HandshakeTask, PeerTask, TaskGuard};
@@ -26,13 +30,12 @@ use vmux_task::TokioTask;
 pub use vmux_task::{TokioRuntime, TokioRuntimePlugin};
 pub use vmux_time::{RateLimitDecision, RateLimitPolicy, RateLimiter};
 use vmux_time::{RateLimitPlugin, RateLimiters};
-pub use vmux_transport::framing::{Frame, FrameError, FrameStream, LengthPrefixed};
-pub use vmux_transport::quic::endpoint::{SelfSignedIdentity, Trust};
+
+pub use crate::framing::{Frame, FrameError, FrameStream, LengthPrefixed};
+pub use crate::quic::endpoint::{SelfSignedIdentity, Trust};
 
 mod peer;
 mod stream;
-#[cfg(test)]
-mod tests;
 
 pub struct QuicServerPlugin;
 
@@ -56,6 +59,10 @@ impl Plugin for QuicServerPlugin {
             ))
             .add_message::<QuicPeerConnected>()
             .add_message::<QuicPeerDisconnected>()
+            .add_message::<QuicSendFrame>()
+            .add_message::<QuicSendRejected>()
+            .add_message::<QuicFinishStream>()
+            .add_message::<QuicClosePeer>()
             .configure_sets(
                 Update,
                 (
@@ -81,7 +88,7 @@ impl Plugin for QuicServerPlugin {
 }
 
 #[vmux_ecs::system_set]
-pub(crate) struct HandshakeSet;
+pub(super) struct HandshakeSet;
 
 #[derive(Resource, Clone, Copy, Debug, Default, PartialEq, Eq)]
 struct ServerInstalled;
@@ -96,19 +103,19 @@ pub enum QuicServerSet {
 #[derive(Resource, Clone, Debug)]
 pub struct QuicRuntime(pub Handle);
 
-impl QuicRuntime {
-    pub fn new(handle: Handle) -> Self {
+impl From<Handle> for QuicRuntime {
+    fn from(handle: Handle) -> Self {
         Self(handle)
     }
 }
 
 #[derive(Component)]
-#[component(on_remove = clear_server_state)]
+#[component(on_remove = clear_state)]
 pub struct QuicServer {
     pub addr: Option<SocketAddr>,
-    server_config: Option<ServerConfig>,
-    endpoint: Option<Endpoint>,
-    runtime: Option<Handle>,
+    pub server_config: Option<ServerConfig>,
+    pub endpoint: Option<Endpoint>,
+    pub runtime: Option<Handle>,
     pub max_peers: usize,
     pub max_frame_bytes: usize,
     pub handshake_timeout: Duration,
@@ -120,11 +127,13 @@ impl QuicServer {
     pub const DEFAULT_MAX_PEERS: usize = 256;
     pub const DEFAULT_MAX_FRAME_BYTES: usize = 1024 * 1024;
     pub const DEFAULT_HANDSHAKE_TIMEOUT: Duration = Duration::from_secs(10);
+}
 
-    pub fn bind(addr: SocketAddr, server_config: ServerConfig) -> Self {
+impl Default for QuicServer {
+    fn default() -> Self {
         Self {
-            addr: Some(addr),
-            server_config: Some(server_config),
+            addr: None,
+            server_config: None,
             endpoint: None,
             runtime: None,
             max_peers: Self::DEFAULT_MAX_PEERS,
@@ -134,50 +143,26 @@ impl QuicServer {
             framed_streams: true,
         }
     }
+}
 
-    pub fn from_endpoint(endpoint: Endpoint) -> Self {
+impl From<(SocketAddr, ServerConfig)> for QuicServer {
+    fn from((addr, server_config): (SocketAddr, ServerConfig)) -> Self {
+        Self {
+            addr: Some(addr),
+            server_config: Some(server_config),
+            ..Self::default()
+        }
+    }
+}
+
+impl From<Endpoint> for QuicServer {
+    fn from(endpoint: Endpoint) -> Self {
         let addr = endpoint.local_addr().ok();
         Self {
             addr,
-            server_config: None,
             endpoint: Some(endpoint),
-            runtime: None,
-            max_peers: Self::DEFAULT_MAX_PEERS,
-            max_frame_bytes: Self::DEFAULT_MAX_FRAME_BYTES,
-            handshake_timeout: Self::DEFAULT_HANDSHAKE_TIMEOUT,
-            rate_limit: None,
-            framed_streams: true,
+            ..Self::default()
         }
-    }
-
-    pub fn with_runtime(mut self, runtime: Handle) -> Self {
-        self.runtime = Some(runtime);
-        self
-    }
-
-    pub fn with_max_peers(mut self, max_peers: usize) -> Self {
-        self.max_peers = max_peers.max(1);
-        self
-    }
-
-    pub fn with_max_frame_bytes(mut self, max_frame_bytes: usize) -> Self {
-        self.max_frame_bytes = max_frame_bytes;
-        self
-    }
-
-    pub fn with_handshake_timeout(mut self, timeout: Duration) -> Self {
-        self.handshake_timeout = timeout;
-        self
-    }
-
-    pub fn with_rate_limit(mut self, policy: RateLimitPolicy) -> Self {
-        self.rate_limit = Some(policy);
-        self
-    }
-
-    pub fn with_framed_streams(mut self, enabled: bool) -> Self {
-        self.framed_streams = enabled;
-        self
     }
 }
 
@@ -187,9 +172,15 @@ pub struct QuicServerBound(pub SocketAddr);
 #[derive(Component, Clone, Debug, PartialEq, Eq)]
 pub struct QuicServerError(pub String);
 
-impl QuicServerError {
-    pub fn new(message: impl Into<String>) -> Self {
-        Self(message.into())
+impl From<String> for QuicServerError {
+    fn from(message: String) -> Self {
+        Self(message)
+    }
+}
+
+impl From<&str> for QuicServerError {
+    fn from(message: &str) -> Self {
+        Self(message.to_owned())
     }
 }
 
@@ -199,7 +190,7 @@ impl fmt::Display for QuicServerError {
     }
 }
 
-fn clear_server_state(mut world: DeferredWorld, context: HookContext) {
+fn clear_state(mut world: DeferredWorld, context: HookContext) {
     world.commands().entity(context.entity).try_remove::<(
         ServerRuntime,
         QuicServerBound,
@@ -240,7 +231,7 @@ fn start_servers(
             Err(message) => {
                 commands
                     .entity(entity)
-                    .insert(QuicServerError::new(message));
+                    .insert(QuicServerError::from(message));
                 continue;
             }
         };
@@ -264,12 +255,12 @@ fn start_servers(
             Err(message) => {
                 commands
                     .entity(entity)
-                    .insert(QuicServerError::new(message));
+                    .insert(QuicServerError::from(message));
                 continue;
             }
         };
         let (shutdown_tx, shutdown_rx) = watch::channel(false);
-        let drain_waker = Arc::new(Mutex::new(wake.as_ref().map(|wake| wake.0.clone())));
+        let (drain_waker, _) = watch::channel(wake.as_ref().map(|wake| wake.0.clone()));
         let accept_task = TokioTask::spawn(
             &handle,
             AcceptTask {
@@ -278,7 +269,7 @@ fn start_servers(
                 sender: incoming_tx.clone(),
                 shutdown: shutdown_rx,
             }
-            .run(),
+            .into_future(),
         );
         let mut target = commands.entity(entity);
         target.insert((
@@ -290,7 +281,7 @@ fn start_servers(
                 shutdown: shutdown_tx,
                 active_tasks: Arc::new(AtomicUsize::new(0)),
                 drain_waker,
-                max_peers: server.max_peers,
+                max_peers: server.max_peers.max(1),
                 max_frame_bytes: server.max_frame_bytes,
                 handshake_timeout: server.handshake_timeout,
                 framed_streams: server.framed_streams,
@@ -345,7 +336,7 @@ fn accept_incoming(
         let peer = commands
             .spawn((ChildOf(attempt.server), PendingHandshake))
             .id();
-        let guard = TaskGuard::new(&runtime.active_tasks, &runtime.drain_waker);
+        let guard = TaskGuard::from((&runtime.active_tasks, &runtime.drain_waker));
         let task = TokioTask::spawn(
             &runtime.runtime,
             HandshakeTask {
@@ -356,7 +347,7 @@ fn accept_incoming(
                 sender: handshake_tx.clone(),
                 guard,
             }
-            .run(),
+            .into_future(),
         );
         commands.entity(peer).insert(task);
         *count += 1;
@@ -405,24 +396,26 @@ fn complete_handshakes(
                     .handshake_data()
                     .and_then(|data| data.downcast::<HandshakeData>().ok())
                     .and_then(|data| data.protocol);
-                let streams = Arc::new(Mutex::new(PeerStreams::default()));
-                let (open_bi_tx, open_bi_rx) = mpsc::channel(64);
-                let guard = TaskGuard::new(&runtime.active_tasks, &runtime.drain_waker);
+                let (send_tx, send_rx) = mpsc::channel(256);
+                let (finish_tx, finish_rx) = mpsc::channel(64);
+                let (clear_tx, clear_rx) = watch::channel(false);
+                let guard = TaskGuard::from((&runtime.active_tasks, &runtime.drain_waker));
                 let peer_task = TokioTask::spawn(
                     &runtime.runtime,
                     PeerTask {
                         server: outcome.server,
                         peer: outcome.peer,
                         connection: connection.clone(),
-                        streams: Arc::clone(&streams),
-                        open_bi_rx,
+                        send_rx,
+                        finish_rx,
+                        clear_rx,
                         framed_streams: runtime.framed_streams,
                         max_frame_bytes: runtime.max_frame_bytes,
                         frames: frames_tx.clone(),
                         closed: closed_tx.clone(),
                         guard,
                     }
-                    .run(),
+                    .into_future(),
                 );
                 commands
                     .entity(outcome.peer)
@@ -431,13 +424,11 @@ fn complete_handshakes(
                         QuicPeer {
                             remote_addr,
                             alpn,
-                            io: QuicPeerIo {
-                                connection: connection.clone(),
-                                streams,
-                                open_bi_tx,
-                                max_frame_bytes: runtime.max_frame_bytes,
-                            },
                             connection,
+                            max_frame_bytes: runtime.max_frame_bytes,
+                            send_tx,
+                            finish_tx,
+                            clear_tx,
                         },
                         peer_task,
                     ));

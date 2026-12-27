@@ -68,9 +68,9 @@ impl SourcePath<'_> {
             | "vmux_feature" | "vmux_flex" | "vmux_git" | "vmux_http" | "vmux_inspect"
             | "vmux_job" | "vmux_lsp" | "vmux_macro" | "vmux_markdown" | "vmux_mcp"
             | "vmux_menu" | "vmux_page" | "vmux_path" | "vmux_process" | "vmux_profile"
-            | "vmux_project" | "vmux_quic" | "vmux_runner" | "vmux_sdk" | "vmux_store"
-            | "vmux_task" | "vmux_test" | "vmux_time" | "vmux_transport" | "vmux_tui_dom"
-            | "vmux_ui" | "vmux_window" => "crates/sdk",
+            | "vmux_project" | "vmux_runner" | "vmux_sdk" | "vmux_store" | "vmux_task"
+            | "vmux_test" | "vmux_time" | "vmux_transport" | "vmux_tui_dom" | "vmux_ui"
+            | "vmux_window" => "crates/sdk",
             _ => "crates/product/feature",
         };
         Some(format!("{bucket}/{crate_name}/src/lib.rs"))

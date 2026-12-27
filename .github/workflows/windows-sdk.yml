@@ -91,7 +91,6 @@ jobs:
         run: |
           cargo test --locked --no-fail-fast `
             -p vmux_http `
-            -p vmux_quic `
             -p vmux_test `
             -p vmux_runner `
             -p vmux_capture
@@ -99,6 +98,8 @@ jobs:
           cargo test --locked -p vmux_capture --features screenshots,recording --lib
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           cargo test --locked -p vmux_transport --no-default-features --lib
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          cargo test --locked -p vmux_transport --no-default-features --features quic-server --test quic_server
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           cargo test --locked -p vmux_page --features native --lib
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }

@@ -9,8 +9,8 @@ use vmux_app::ecs::{ShutdownPlugin, ShutdownRequest};
 use vmux_app::job::JobsPlugin;
 use vmux_app::quic::{
     Bytes, LengthPrefixed, QuicFrameReceived, QuicPeer, QuicPeerConnected, QuicPeerDisconnected,
-    QuicRuntime, QuicServer, QuicServerBound, QuicServerPlugin, QuicServerSet, RateLimitPolicy,
-    SelfSignedIdentity, Trust,
+    QuicRuntime, QuicSendFrame, QuicServer, QuicServerBound, QuicServerPlugin, QuicServerSet,
+    RateLimitPolicy, SelfSignedIdentity, Trust,
 };
 use vmux_app::runner::{AppRunner, HeadlessTokioRunner};
 
@@ -40,23 +40,29 @@ fn serve_frames(
     mut disconnected: MessageReader<QuicPeerDisconnected>,
     peers: Query<&QuicPeer>,
     mut log: ResMut<PeerLog>,
+    mut send_frame: MessageWriter<QuicSendFrame>,
     mut shutdown: MessageWriter<ShutdownRequest>,
 ) {
     for _ in connected.read() {
         log.connected += 1;
     }
     for frame in frames.read() {
-        let peer = peers.get(frame.peer).expect("connected peer");
+        assert!(peers.get(frame.peer).is_ok());
         if frame.payload.as_ref() == b"stop" {
-            assert!(
-                peer.io
-                    .send_frame_on(frame.stream_id, Bytes::from_static(b"bye"))
-            );
+            send_frame.write(QuicSendFrame {
+                peer: frame.peer,
+                stream_id: Some(frame.stream_id),
+                payload: Bytes::from_static(b"bye"),
+            });
             shutdown.write(ShutdownRequest::success());
         } else {
             let mut body = b"ok:".to_vec();
             body.extend_from_slice(&frame.payload);
-            assert!(peer.io.send_frame(Bytes::from(body)));
+            send_frame.write(QuicSendFrame {
+                peer: frame.peer,
+                stream_id: None,
+                payload: Bytes::from(body),
+            });
         }
     }
     for _ in disconnected.read() {
@@ -78,7 +84,7 @@ fn quic_server_plugin_composes_with_headless_runner_and_shutdown() {
 
     let mut app = App::new();
     app.add_plugins((VmuxEcsPlugin, JobsPlugin, ShutdownPlugin, QuicServerPlugin))
-        .insert_resource(QuicRuntime::new(runtime.handle().clone()))
+        .insert_resource(QuicRuntime::from(runtime.handle().clone()))
         .insert_resource(BoundChannel(Some(addr_tx)))
         .init_resource::<PeerLog>()
         .add_systems(Update, notify_bound.in_set(QuicServerSet::Receive))
@@ -92,11 +98,13 @@ fn quic_server_plugin_composes_with_headless_runner_and_shutdown() {
             HeadlessTokioRunner::new(runtime.handle().clone())
                 .with_housekeeping_floor(Duration::from_secs(30)),
         ));
-    app.world_mut().spawn(
-        QuicServer::bind("127.0.0.1:0".parse().unwrap(), server_config)
-            .with_max_peers(8)
-            .with_rate_limit(RateLimitPolicy::per_second(16, 16)),
-    );
+    app.world_mut().spawn(QuicServer {
+        addr: Some("127.0.0.1:0".parse().unwrap()),
+        server_config: Some(server_config),
+        max_peers: 8,
+        rate_limit: Some(RateLimitPolicy::per_second(16, 16)),
+        ..Default::default()
+    });
 
     let client_identity = identity.clone();
     let client = runtime.spawn(async move {
