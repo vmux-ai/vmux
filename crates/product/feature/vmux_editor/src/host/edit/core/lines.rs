@@ -9,7 +9,7 @@ impl EditCoreItem<'_, '_> {
         let mut text_changed = false;
         for _ in 0..count.max(2) - 1 {
             let BufferCoords(line, _) = (&self.buffer, self.primary().head).into();
-            if line + 1 >= self.buffer.rope.len_lines().max(1) {
+            if line + 1 >= LineCount::from(&self.buffer.rope).0 {
                 break;
             }
             let start = LineStart::from((&self.buffer, line)).0;
@@ -18,8 +18,8 @@ impl EditCoreItem<'_, '_> {
             let next_len = LineLength::from((&self.buffer, line + 1)).0;
             let mut skip = 0;
             while skip < next_len {
-                let c = self.buffer.rope.char(next + skip);
-                if c == ' ' || c == '\t' {
+                let c = CharAt::from((&self.buffer.rope, next + skip)).0;
+                if matches!(c, Some(' ' | '\t')) {
                     skip += 1;
                 } else {
                     break;
@@ -31,10 +31,9 @@ impl EditCoreItem<'_, '_> {
             self.buf_remove(end..next + skip);
             if spaces
                 && end > start
-                && end < self.buffer.rope.len_chars()
-                && self.buffer.rope.char(end) != '\n'
-                && self.buffer.rope.char(end) != ')'
-                && self.buffer.rope.char(end - 1) != ' '
+                && end < CharLen::from(&self.buffer.rope).0
+                && !matches!(CharAt::from((&self.buffer.rope, end)).0, Some('\n' | ')'))
+                && CharAt::from((&self.buffer.rope, end - 1)).0 != Some(' ')
             {
                 self.buf_insert(end, " ");
             }

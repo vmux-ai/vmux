@@ -10,13 +10,7 @@ impl EditCoreItem<'_, '_> {
     ) -> (bool, Option<RegisterValue>) {
         let text = rows
             .iter()
-            .map(|r| {
-                self.buffer
-                    .rope
-                    .slice(r.clone())
-                    .chars()
-                    .collect::<String>()
-            })
+            .map(|r| RopeSlice::from((&self.buffer.rope, r.clone())).to_string())
             .collect::<Vec<_>>()
             .join("\n");
         let value = RegisterValue {
@@ -39,7 +33,7 @@ impl EditCoreItem<'_, '_> {
                         self.buf_remove(row.clone());
                     }
                 }
-                let caret_pos = caret.min(self.buffer.rope.len_chars());
+                let caret_pos = caret.min(CharLen::from(&self.buffer.rope).0);
                 if operator == Operator::Change && !rows.is_empty() {
                     let BufferCoords(first_line, col) = (&self.buffer, caret_pos).into();
                     self.carets.block_insert =
@@ -59,7 +53,7 @@ impl EditCoreItem<'_, '_> {
                     if row.is_empty() {
                         continue;
                     }
-                    let src: String = self.buffer.rope.slice(row.clone()).chars().collect();
+                    let src: String = RopeSlice::from((&self.buffer.rope, row.clone())).to_string();
                     let out = Self::transform_case(&src, operator);
                     self.buf_remove(row.clone());
                     self.buf_insert(row.start, &out);

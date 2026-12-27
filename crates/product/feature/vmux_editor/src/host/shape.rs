@@ -1,8 +1,8 @@
 use crate::host::editor::Edit;
+use crate::rope::{LineCount, LineSlice, Rope};
 use bevy_app::prelude::{App, Plugin};
 use bevy_ecs::prelude::Commands;
 use bevy_ecs::prelude::*;
-use ropey::Rope;
 use vmux_cef::prelude::Browsers;
 use vmux_ecs::event::{FileIndent, FileLineEnding, FileShapeEvent, FileShapeSet};
 use vmux_ecs::{UiEvent, UiIpcEventPlugin};
@@ -27,12 +27,12 @@ impl BufferShape {
     const WIDTHS: &'static [u16] = &[2, 4, 8];
 
     pub fn detect(rope: &Rope) -> Self {
-        let total = rope.len_lines().min(Self::SAMPLE_LINES);
+        let total = LineCount::from(rope).0.min(Self::SAMPLE_LINES);
         let mut crlf = 0usize;
         let mut tabs = 0usize;
         let mut widths = Vec::new();
         for i in 0..total {
-            let line: String = rope.line(i).chars().collect();
+            let line: String = LineSlice::from((rope, i)).0.into_iter().collect();
             if line.ends_with("\r\n") {
                 crlf += 1;
             }
@@ -171,7 +171,7 @@ mod tests {
 
     #[test]
     fn two_space_source_is_not_read_as_four() {
-        let rope = Rope::from_str("fn a() {\n  let x = 1;\n  if x {\n    y();\n  }\n}\n");
+        let rope = Rope::from("fn a() {\n  let x = 1;\n  if x {\n    y();\n  }\n}\n");
 
         let shape = BufferShape::detect(&rope);
 
@@ -182,7 +182,7 @@ mod tests {
 
     #[test]
     fn four_space_source_is_not_read_as_two() {
-        let rope = Rope::from_str(
+        let rope = Rope::from(
             "fn a() {\n    let x = 1;\n    if x {\n        y();\n    }\n}\n\nfn b() {\n    z();\n}\n",
         );
 
@@ -194,14 +194,14 @@ mod tests {
 
     #[test]
     fn eight_space_source_is_not_read_as_four() {
-        let rope = Rope::from_str("fn a() {\n        x();\n}\n");
+        let rope = Rope::from("fn a() {\n        x();\n}\n");
 
         assert_eq!(BufferShape::detect(&rope).indent.width, 8);
     }
 
     #[test]
     fn a_tab_indented_file_reports_tabs() {
-        let rope = Rope::from_str("fn a() {\n\tlet x = 1;\n\tlet y = 2;\n}\n");
+        let rope = Rope::from("fn a() {\n\tlet x = 1;\n\tlet y = 2;\n}\n");
 
         let shape = BufferShape::detect(&rope);
 
@@ -210,7 +210,7 @@ mod tests {
 
     #[test]
     fn windows_line_endings_are_reported_as_crlf() {
-        let rope = Rope::from_str("a\r\nb\r\nc\r\n");
+        let rope = Rope::from("a\r\nb\r\nc\r\n");
 
         assert_eq!(BufferShape::detect(&rope).line_ending, FileLineEnding::Crlf);
     }
@@ -237,7 +237,7 @@ mod tests {
         }
 
         fn reindent_detected(self, text: &str) -> String {
-            let from = Self::detect(&Rope::from_str(text)).indent;
+            let from = Self::detect(&Rope::from(text)).indent;
             self.reindent(from, text)
         }
     }
@@ -302,7 +302,7 @@ mod tests {
     #[test]
     fn reshaping_to_the_shape_a_buffer_already_has_is_a_no_op() {
         let text = "fn a() {\n    b();\n        c();\n}\n";
-        let shape = BufferShape::detect(&Rope::from_str(text));
+        let shape = BufferShape::detect(&Rope::from(text));
 
         assert_eq!(shape.reindent_detected(text), text);
     }

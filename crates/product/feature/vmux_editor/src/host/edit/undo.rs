@@ -1,4 +1,4 @@
-use ropey::Rope;
+use crate::rope::Rope;
 
 use crate::edit::command::Selection;
 

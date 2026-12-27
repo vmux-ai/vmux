@@ -79,13 +79,18 @@ impl<'w, 's> EditCoreReadOnlyItem<'w, 's> {
     }
 
     pub(super) fn word_under_cursor(&self) -> Option<String> {
-        let len = self.buffer.rope.len_chars();
+        let len = CharLen::from(&self.buffer.rope).0;
         if len == 0 {
             return None;
         }
+        let is_word = |i| {
+            CharAt::from((&self.buffer.rope, i))
+                .0
+                .is_some_and(|c| TextObjectKind::char_class(c) == 1)
+        };
         let head = self.primary().head.min(len - 1);
         let mut start = head;
-        while start < len && TextObjectKind::char_class(self.buffer.rope.char(start)) != 1 {
+        while start < len && !is_word(start) {
             start += 1;
         }
         if start >= len
@@ -94,13 +99,13 @@ impl<'w, 's> EditCoreReadOnlyItem<'w, 's> {
             return None;
         }
         let mut end = start;
-        while start > 0 && TextObjectKind::char_class(self.buffer.rope.char(start - 1)) == 1 {
+        while start > 0 && is_word(start - 1) {
             start -= 1;
         }
-        while end < len && TextObjectKind::char_class(self.buffer.rope.char(end)) == 1 {
+        while end < len && is_word(end) {
             end += 1;
         }
-        Some(self.buffer.rope.slice(start..end).chars().collect())
+        Some(RopeSlice::from((&self.buffer.rope, start..end)).to_string())
     }
 }
 
@@ -181,7 +186,7 @@ impl EditCoreItem<'_, '_> {
         let Ok(re) = regex::Regex::new(&crate::edit::search::Search::translate(pattern)) else {
             return false;
         };
-        let source: String = self.buffer.rope.slice(span.clone()).chars().collect();
+        let source = RopeSlice::from((&self.buffer.rope, span.clone())).to_string();
         let replacement = SubstituteReplacement(replacement).translate();
         let mut out = String::with_capacity(source.len());
         for raw_line in source.split_inclusive('\n') {
@@ -205,7 +210,7 @@ impl EditCoreItem<'_, '_> {
         self.checkpoint(Group::Other);
         self.buf_remove(span.clone());
         self.buf_insert(span.start, &out);
-        let at = (span.start + out.chars().count()).min(self.buffer.rope.len_chars());
+        let at = (span.start + out.chars().count()).min(CharLen::from(&self.buffer.rope).0);
         self.set_caret(self.first_non_blank(at.saturating_sub(1)));
         true
     }

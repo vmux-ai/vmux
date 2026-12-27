@@ -18,6 +18,7 @@ pub(crate) struct Feature;
 pub(crate) mod event;
 #[cfg(feature = "host")]
 mod picker;
+pub mod rope;
 pub mod settings;
 #[cfg(feature = "host")]
 mod text;

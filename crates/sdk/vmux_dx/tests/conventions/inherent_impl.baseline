@@ -493,7 +493,6 @@ crates/product/feature/vmux_editor/src/host/edit/text_object.rs|TextObject|8
 crates/product/feature/vmux_editor/src/host/edit/text_object.rs|TextObjectKind|4
 crates/product/feature/vmux_editor/src/host/edit/undo.rs|History|1
 crates/product/feature/vmux_editor/src/host/editing.rs|FileFindOpenRequest|1
-crates/product/feature/vmux_editor/src/host/editing/input/syntax.rs|CommandBatch|2
 crates/product/feature/vmux_editor/src/host/editor.rs|EditItem|7
 crates/product/feature/vmux_editor/src/host/editor.rs|EditReadOnlyItem|2
 crates/product/feature/vmux_editor/src/host/editor.rs|EditorBundle|1

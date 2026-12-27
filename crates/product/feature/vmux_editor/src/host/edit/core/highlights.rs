@@ -11,25 +11,24 @@ impl<'w, 's> EditCoreReadOnlyItem<'w, 's> {
             return Vec::new();
         }
         let first_line = first as usize;
-        let last_line = (first_line + rows as usize).min(self.buffer.rope.len_lines().max(1));
+        let last_line = (first_line + rows as usize).min(LineCount::from(&self.buffer.rope).0);
         if first_line >= last_line {
             return Vec::new();
         }
         let band_start = LineStart::from((self.buffer, first_line)).0;
-        let band_end = if last_line >= self.buffer.rope.len_lines().max(1) {
-            self.buffer.rope.len_chars()
+        let band_end = if last_line >= LineCount::from(&self.buffer.rope).0 {
+            CharLen::from(&self.buffer.rope).0
         } else {
             LineStart::from((self.buffer, last_line)).0
         };
-        let needle: Vec<char> = self.buffer.rope.slice(word).chars().collect();
+        let needle: Vec<char> = RopeSlice::from((&self.buffer.rope, word))
+            .into_iter()
+            .collect();
         if needle.iter().any(|&ch| ch == '\n' || ch == '\r') {
             return Vec::new();
         }
-        let band: Vec<char> = self
-            .buffer
-            .rope
-            .slice(band_start..band_end)
-            .chars()
+        let band: Vec<char> = RopeSlice::from((&self.buffer.rope, band_start..band_end))
+            .into_iter()
             .collect();
 
         let mut out = Vec::new();
@@ -64,13 +63,8 @@ impl<'w, 's> EditCoreReadOnlyItem<'w, 's> {
             return Vec::new();
         }
         let last_line = first as usize + rows as usize;
-        let above = matches.partition_point(|m| {
-            {
-                let BufferCoords(line, col) = (self.buffer, m.end).into();
-                (line, col)
-            }
-            .0 < first as usize
-        });
+        let above = matches
+            .partition_point(|m| BufferCoords::from((self.buffer, m.end)).0 < first as usize);
         let mut out = Vec::new();
         for m in matches[above..].iter().cloned() {
             let BufferCoords(l0, _) = (self.buffer, m.start).into();
@@ -137,7 +131,7 @@ impl EditCoreItem<'_, '_> {
     }
 
     pub fn toggle_caret(&mut self, at: usize) {
-        let at = at.min(self.buffer.rope.len_chars());
+        let at = at.min(CharLen::from(&self.buffer.rope).0);
         if let Some(index) = self.carets.selections.iter().position(|s| s.head == at) {
             if self.carets.selections.len() > 1 {
                 self.carets.selections.remove(index);

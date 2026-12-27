@@ -39,7 +39,7 @@ impl EditCoreItem<'_, '_> {
             text_changed = self.delete_selection();
         } else {
             let head = self.primary().head;
-            if head < self.buffer.rope.len_chars() {
+            if head < CharLen::from(&self.buffer.rope).0 {
                 self.checkpoint(Group::Delete);
                 let next = NextGrapheme::from((&*self.buffer, head)).0;
                 self.buf_remove(head..next);

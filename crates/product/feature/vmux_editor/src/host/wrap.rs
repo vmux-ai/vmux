@@ -1,4 +1,4 @@
-use ropey::Rope;
+use crate::rope::{LineCount, LineSlice, Rope};
 use vmux_api::editor::{SelSpan, WordWrap};
 use vmux_ecs::event::FileLineLayout;
 
@@ -22,20 +22,22 @@ impl WrapView {
         let columns = Self::resolve_columns(mode, viewport_columns, word_wrap_column);
         let mut lines = Vec::new();
         let mut row = 0u32;
-        for line_no in 0..rope.len_lines() as u32 {
+        for line_no in 0..LineCount::from(rope).0 as u32 {
             if folds.is_hidden(line_no) {
                 continue;
             }
             let rows = if columns == 0 {
                 1
             } else {
-                let text = rope
-                    .line(line_no as usize)
-                    .chars()
-                    .filter(|character| *character != '\n' && *character != '\r')
-                    .collect::<String>();
-                let width = DisplayCells::from(text.as_str()).width();
-                width.max(1).div_ceil(columns as u32)
+                let text: String = LineSlice::from((rope, line_no as usize))
+                    .0
+                    .into_iter()
+                    .filter(|c| !matches!(c, '\n' | '\r'))
+                    .collect();
+                DisplayCells::from(text.as_str())
+                    .width()
+                    .max(1)
+                    .div_ceil(columns as u32)
             }
             .min(u16::MAX as u32) as u16;
             lines.push(FileLineLayout { line_no, row, rows });
@@ -59,16 +61,14 @@ impl WrapView {
     pub fn window(&self, first: u32, end: u32) -> Vec<FileLineLayout> {
         let start = self
             .lines
-            .partition_point(|line| line.row + line.rows as u32 <= first);
-        let end = self.lines.partition_point(|line| line.row < end);
+            .partition_point(|l| l.row + l.rows as u32 <= first);
+        let end = self.lines.partition_point(|l| l.row < end);
         self.lines[start..end].to_vec()
     }
 
     pub fn line_at(&self, row: u32) -> Option<u32> {
-        let index = self
-            .lines
-            .partition_point(|line| line.row + line.rows as u32 <= row);
-        self.lines.get(index).map(|line| line.line_no)
+        let i = self.lines.partition_point(|l| l.row + l.rows as u32 <= row);
+        self.lines.get(i).map(|l| l.line_no)
     }
 
     pub fn position(&self, line_no: u32, column: u32) -> (u32, u32) {
@@ -93,48 +93,38 @@ impl WrapView {
             .collect()
     }
 
-    fn wrap_selection(&self, selection: SelSpan) -> Vec<SelSpan> {
-        let Ok(index) = self
-            .lines
-            .binary_search_by_key(&selection.line, |line| line.line_no)
-        else {
+    fn wrap_selection(&self, sel: SelSpan) -> Vec<SelSpan> {
+        let Ok(index) = self.lines.binary_search_by_key(&sel.line, |l| l.line_no) else {
             return Vec::new();
         };
         let line = &self.lines[index];
         if self.columns == 0 {
             return vec![SelSpan {
                 row: line.row,
-                ..selection
+                ..sel
             }];
         }
-        let columns = self.columns as u32;
-        let first_segment = selection.start / columns;
-        let last_segment = if selection.end == u32::MAX {
-            line.rows.saturating_sub(1) as u32
-        } else if selection.end > selection.start {
-            selection.end.saturating_sub(1) / columns
-        } else {
-            first_segment
+        let cols = self.columns as u32;
+        let first = sel.start / cols;
+        let last = match sel.end {
+            u32::MAX => line.rows.saturating_sub(1) as u32,
+            end if end > sel.start => end.saturating_sub(1) / cols,
+            _ => first,
         };
-        (first_segment..=last_segment)
-            .map(|segment| SelSpan {
-                line: selection.line,
-                row: line.row + segment,
-                start: if segment == first_segment {
-                    selection.start % columns
-                } else {
-                    0
-                },
-                end: if selection.end == u32::MAX || segment < last_segment {
-                    u32::MAX
-                } else {
-                    let end = selection.end % columns;
-                    if end == 0 && selection.end > selection.start {
-                        columns
-                    } else {
-                        end
-                    }
-                },
+        (first..=last)
+            .map(|seg| {
+                let start = if seg == first { sel.start % cols } else { 0 };
+                let end = match (sel.end == u32::MAX || seg < last, sel.end % cols) {
+                    (true, _) => u32::MAX,
+                    (false, 0) if sel.end > sel.start => cols,
+                    (false, rem) => rem,
+                };
+                SelSpan {
+                    line: sel.line,
+                    row: line.row + seg,
+                    start,
+                    end,
+                }
             })
             .collect()
     }
@@ -168,10 +158,10 @@ mod tests {
 
     #[test]
     fn wrapped_rows_drive_cursor_and_selection_geometry() {
-        let rope = Rope::from_str("abcdefghijkl\nshort\n");
+        let rope = Rope::from("abcdefghijkl\nshort\n");
         let folds = crate::host::fold::FoldView::from((
             &crate::fold::FoldState::default(),
-            rope.len_lines() as u32,
+            LineCount::from(&rope).0 as u32,
         ));
         let view = WrapView::new(&rope, &folds, WordWrap::On, 5, 80);
 

@@ -88,7 +88,7 @@ impl<'w, 's> EditCoreReadOnlyItem<'w, 's> {
         if rows == 0 {
             return None;
         }
-        let total = self.buffer.rope.len_lines().max(1) as u32;
+        let total = LineCount::from(&self.buffer.rope).0 as u32;
         let BufferCoords(line, _) = (self.buffer, self.primary().head).into();
         let row = crate::host::fold::FoldView::from((folds, total)).buffer_to_row(line as u32);
         if row < top {

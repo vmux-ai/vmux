@@ -5,6 +5,7 @@ use crate::host::edit::highlight_cache::HighlightInvalidated;
 use crate::host::editor::FileView;
 use crate::host::fold::{FoldIndent, FoldRegionsUpdated, FoldRevealed, FoldView};
 use crate::host::viewport::{AutoscrollTarget, ViewportScrollDelta};
+use crate::rope::LineCount;
 use bevy_app::prelude::{App, Plugin};
 use bevy_ecs::prelude::{Commands, NonSend, On, Query, With};
 use vmux_cef::prelude::Browsers;
@@ -59,7 +60,7 @@ fn project(
         edit.sync_fold_view();
     }
     {
-        let total = edit.core.buffer.rope.len_lines().max(1) as u32;
+        let total = LineCount::from(&edit.core.buffer.rope).0 as u32;
         let caret_line = edit.core.cursor_pos().line;
         if FoldView::from((&*edit.folds, total)).is_hidden(caret_line) {
             let _ = FoldRevealed::from((&mut *edit.folds, caret_line));

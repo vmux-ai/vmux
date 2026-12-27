@@ -7,6 +7,7 @@ use crate::host::edit::EditCore;
 use crate::host::edit::highlight_cache::HighlightCache;
 use crate::host::markdown::ParsedNote;
 use crate::host::viewport::FileViewport;
+use crate::rope::LineCount;
 
 #[derive(Component, Clone, Debug)]
 #[require(
@@ -243,7 +244,7 @@ impl EditItem<'_, '_> {
                 || cache.word_wrap_column != viewport.word_wrap_column
         });
         if stale {
-            let total = self.core.buffer.rope.len_lines().max(1) as u32;
+            let total = LineCount::from(&self.core.buffer.rope).0 as u32;
             let folds = crate::host::fold::FoldView::from((&*self.folds, total));
             self.cache.wrap_cache = Some(CachedWrapView {
                 generation: self.cache.wrap_generation,
@@ -263,7 +264,7 @@ impl EditItem<'_, '_> {
     }
 
     pub(crate) fn sync_fold_view(&mut self) {
-        let total = self.core.buffer.rope.len_lines().max(1) as u32;
+        let total = LineCount::from(&self.core.buffer.rope).0 as u32;
         self.core.viewport.fold_view = crate::host::fold::FoldView::from((&*self.folds, total));
         self.cache.wrap_generation = self.cache.wrap_generation.wrapping_add(1);
     }

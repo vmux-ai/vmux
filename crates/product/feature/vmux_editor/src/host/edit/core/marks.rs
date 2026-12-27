@@ -85,7 +85,7 @@ impl EditCoreItem<'_, '_> {
         linewise: bool,
     ) -> (bool, Option<RegisterValue>) {
         if let Some(&at) = self.navigation.marks.get(&name) {
-            let at = at.min(self.buffer.rope.len_chars());
+            let at = at.min(CharLen::from(&self.buffer.rope).0);
             self.push_jump();
             let target = if linewise {
                 self.first_non_blank(at)
@@ -119,7 +119,7 @@ impl EditCoreItem<'_, '_> {
                 (self.navigation.change_index + count.max(1)).min(last)
             };
             let at = self.navigation.changes[self.navigation.change_index.min(last)];
-            self.set_caret(at.min(self.buffer.rope.len_chars()));
+            self.set_caret(at.min(CharLen::from(&self.buffer.rope).0));
         }
         (false, None)
     }
@@ -132,7 +132,7 @@ impl EditCoreItem<'_, '_> {
     pub(super) fn jump(&mut self, back: bool, count: usize) {
         let here = self.primary().head;
         if let Some(at) = JumpStepped::from((&mut *self.navigation, here, back, count)).0 {
-            self.set_caret(at.min(self.buffer.rope.len_chars()));
+            self.set_caret(at.min(CharLen::from(&self.buffer.rope).0));
         }
     }
 }

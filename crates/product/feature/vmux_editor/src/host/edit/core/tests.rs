@@ -201,8 +201,8 @@ impl EditCoreItem<'_, '_> {
                     let at = self.primary().head;
                     let line_end = self.resolve_motion(at, Motion::LineEnd);
                     if at < line_end {
-                        let covered = self.buffer.rope.char(at);
-                        self.memory().replaced.push(Some(covered));
+                        let covered = CharAt::from((&self.buffer.rope, at)).0;
+                        self.memory().replaced.push(covered);
                         self.buf_remove(at..at + 1);
                     } else {
                         self.memory().replaced.push(None);
@@ -217,7 +217,7 @@ impl EditCoreItem<'_, '_> {
                 let next_caret =
                     Self::translated_caret_after_replace(&self.buffer.rope.to_string(), &t, caret);
                 self.checkpoint(Group::Other);
-                self.buffer.rope = ropey::Rope::from_str(&t);
+                self.buffer.rope = Rope::from(t.as_str());
                 self.navigation.marks.clear();
                 self.set_caret(next_caret);
                 text_changed = true;
@@ -258,7 +258,7 @@ impl EditCoreItem<'_, '_> {
                     text_changed = self.delete_selection();
                 } else {
                     let head = self.primary().head;
-                    if head < self.buffer.rope.len_chars() {
+                    if head < CharLen::from(&self.buffer.rope).0 {
                         self.checkpoint(Group::Delete);
                         let next =
                             crate::host::edit::buffer::NextGrapheme::from((&*self.buffer, head)).0;
@@ -304,7 +304,7 @@ impl EditCoreItem<'_, '_> {
                             ));
                         (line, col)
                     };
-                    if line + 1 >= self.buffer.rope.len_lines().max(1) {
+                    if line + 1 >= LineCount::from(&self.buffer.rope).0 {
                         break;
                     }
                     let start = crate::host::edit::buffer::LineStart::from((&self.buffer, line)).0;
@@ -316,8 +316,8 @@ impl EditCoreItem<'_, '_> {
                         crate::host::edit::buffer::LineLength::from((&self.buffer, line + 1)).0;
                     let mut skip = 0;
                     while skip < next_len {
-                        let c = self.buffer.rope.char(next + skip);
-                        if c == ' ' || c == '\t' {
+                        let c = CharAt::from((&self.buffer.rope, next + skip)).0;
+                        if matches!(c, Some(' ' | '\t')) {
                             skip += 1;
                         } else {
                             break;
@@ -329,10 +329,9 @@ impl EditCoreItem<'_, '_> {
                     self.buf_remove(end..next + skip);
                     if spaces
                         && end > start
-                        && end < self.buffer.rope.len_chars()
-                        && self.buffer.rope.char(end) != '\n'
-                        && self.buffer.rope.char(end) != ')'
-                        && self.buffer.rope.char(end - 1) != ' '
+                        && end < CharLen::from(&self.buffer.rope).0
+                        && !matches!(CharAt::from((&self.buffer.rope, end)).0, Some('\n' | ')'))
+                        && CharAt::from((&self.buffer.rope, end - 1)).0 != Some(' ')
                     {
                         self.buf_insert(end, " ");
                     }
@@ -446,7 +445,7 @@ impl EditCoreItem<'_, '_> {
             EditCommand::ExDelete(range) => {
                 let span = self.ex_range(range);
                 if span.start < span.end {
-                    let text: String = self.buffer.rope.slice(span.clone()).chars().collect();
+                    let text = RopeSlice::from((&self.buffer.rope, span.clone())).to_string();
                     let _ = crate::edit::register::RegisterDelete::from((
                         &mut *self.registers,
                         None,
@@ -454,7 +453,7 @@ impl EditCoreItem<'_, '_> {
                     ));
                     self.checkpoint(Group::Other);
                     self.buf_remove(span.clone());
-                    let at = span.start.min(self.buffer.rope.len_chars());
+                    let at = span.start.min(CharLen::from(&self.buffer.rope).0);
                     self.set_caret(self.first_non_blank(at));
                     text_changed = true;
                 }
@@ -462,7 +461,7 @@ impl EditCoreItem<'_, '_> {
             EditCommand::ExYank(range) => {
                 let span = self.ex_range(range);
                 if span.start < span.end {
-                    let text: String = self.buffer.rope.slice(span).chars().collect();
+                    let text = RopeSlice::from((&self.buffer.rope, span)).to_string();
                     let value = RegisterValue::linewise(text);
                     let _ = crate::edit::register::RegisterYank::from((
                         &mut *self.registers,
@@ -481,7 +480,7 @@ impl EditCoreItem<'_, '_> {
             }
             EditCommand::GotoMark { name, linewise } => {
                 if let Some(&at) = self.navigation.marks.get(&name) {
-                    let at = at.min(self.buffer.rope.len_chars());
+                    let at = at.min(CharLen::from(&self.buffer.rope).0);
                     self.push_jump();
                     let target = if linewise {
                         self.first_non_blank(at)
@@ -505,7 +504,7 @@ impl EditCoreItem<'_, '_> {
                         (self.navigation.change_index + count.max(1)).min(last)
                     };
                     let at = self.navigation.changes[self.navigation.change_index.min(last)];
-                    self.set_caret(at.min(self.buffer.rope.len_chars()));
+                    self.set_caret(at.min(CharLen::from(&self.buffer.rope).0));
                 }
             }
             EditCommand::BeginBlockInsert { after } => {
@@ -556,7 +555,7 @@ impl EditCoreItem<'_, '_> {
                 {
                     self.checkpoint(Group::Other);
                     for line in lines.into_iter().skip(1).rev() {
-                        if line >= self.buffer.rope.len_lines().max(1) {
+                        if line >= LineCount::from(&self.buffer.rope).0 {
                             continue;
                         }
                         let base =
@@ -574,7 +573,7 @@ impl EditCoreItem<'_, '_> {
             EditCommand::Increment(delta) => {
                 if let Some((span, value)) = self.number_at_caret() {
                     let width = span.end - span.start;
-                    let digits: String = self.buffer.rope.slice(span.clone()).chars().collect();
+                    let digits = RopeSlice::from((&self.buffer.rope, span.clone())).to_string();
                     let padded = digits.starts_with('0') && digits.len() > 1;
                     let next = value.saturating_add(delta);
                     let text = if padded {

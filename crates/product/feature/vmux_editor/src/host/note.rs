@@ -217,6 +217,7 @@ fn emit_resolved(
         .remove::<NoteRevealLine>();
 }
 
+#[derive(serde::Serialize)]
 struct BuiltNoteEvent(FileNoteEvent);
 
 impl

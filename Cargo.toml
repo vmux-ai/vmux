@@ -186,9 +186,6 @@ opt-level = 3
 [profile.release.package.ring]
 opt-level = 3
 
-[profile.release.package.ropey]
-opt-level = 3
-
 [profile.release.package.syntect]
 opt-level = 3
 

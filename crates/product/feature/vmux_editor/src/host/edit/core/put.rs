@@ -14,23 +14,24 @@ impl EditCoreItem<'_, '_> {
             let rows = self.block_rows();
             let start = rows.first().map(|r| r.start);
             self.apply_block_operator(Operator::Delete, &rows, None);
-            visual_insert_at = start.map(|pos| pos.min(self.buffer.rope.len_chars()));
+            visual_insert_at = start.map(|pos| pos.min(CharLen::from(&self.buffer.rope).0));
             checkpointed = true;
         } else if was_visual {
             let range = self.visual_range();
-            let kind = match was_visual_line {
-                true => RegisterKind::Linewise,
-                false => RegisterKind::Charwise,
+            let kind = if was_visual_line {
+                RegisterKind::Linewise
+            } else {
+                RegisterKind::Charwise
             };
             if range.start < range.end {
-                let text: String = self.buffer.rope.slice(range.clone()).chars().collect();
+                let text = RopeSlice::from((&self.buffer.rope, range.clone())).to_string();
                 let deleted = RegisterValue { text, kind };
                 let _ = RegisterDelete::from((&mut *self.registers, None, deleted));
                 self.checkpoint(Group::Other);
                 checkpointed = true;
                 self.buf_remove(range.clone());
             }
-            let pos = range.start.min(self.buffer.rope.len_chars());
+            let pos = range.start.min(CharLen::from(&self.buffer.rope).0);
             visual_insert_at = Some(pos);
             self.mode.value = EditMode::Normal;
             self.set_caret(pos);
@@ -63,8 +64,8 @@ impl EditCoreItem<'_, '_> {
                 let col = if before || was_visual { col } else { col + 1 };
                 for (offset, row) in value.text.split('\n').enumerate() {
                     let target = line + offset;
-                    if target >= self.buffer.rope.len_lines().max(1) {
-                        self.buf_insert(self.buffer.rope.len_chars(), "\n");
+                    if target >= LineCount::from(&self.buffer.rope).0 {
+                        self.buf_insert(CharLen::from(&self.buffer.rope).0, "\n");
                     }
                     let base = LineStart::from((&*self.buffer, target)).0;
                     let len = LineLength::from((&*self.buffer, target)).0;
@@ -83,16 +84,15 @@ impl EditCoreItem<'_, '_> {
                 } else {
                     format!("{text}\n")
                 };
-                let (nlines, len) = (
-                    self.buffer.rope.len_lines().max(1),
-                    self.buffer.rope.len_chars(),
-                );
+                let nlines = LineCount::from(&self.buffer.rope).0;
+                let len = CharLen::from(&self.buffer.rope).0;
                 let mut at = match (before || was_visual_line, line + 1 < nlines) {
                     (true, _) => LineStart::from((&*self.buffer, line)).0,
                     (false, true) => LineStart::from((&*self.buffer, line + 1)).0,
                     (false, false) => len,
                 };
-                if at == len && at > 0 && self.buffer.rope.char(at - 1) != '\n' {
+                if at == len && at > 0 && CharAt::from((&self.buffer.rope, at - 1)).0 != Some('\n')
+                {
                     self.buf_insert(at, "\n");
                     at += 1;
                 }

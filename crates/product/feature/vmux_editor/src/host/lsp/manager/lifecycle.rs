@@ -3,6 +3,7 @@ use crate::host::highlight::Highlighter;
 use crate::host::markdown::ParsedNote;
 use crate::lsp::OpenDoc;
 use crate::lsp::registry::ServerSpec;
+use crate::rope::ByteLen;
 use std::path::{Path, PathBuf};
 
 use crate::EditorSettings;
@@ -350,7 +351,7 @@ fn open_documents(
         if manager.client(key).is_none() || editor.core.buffer.path != view.path {
             continue;
         }
-        if editor.core.buffer.rope.len_bytes() as u64 > Highlighter::MAX_HIGHLIGHT_BYTES {
+        if ByteLen::from(&editor.core.buffer.rope).0 as u64 > Highlighter::MAX_HIGHLIGHT_BYTES {
             commands.entity(entity).insert(LspOpened);
             continue;
         }

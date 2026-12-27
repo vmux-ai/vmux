@@ -30,15 +30,15 @@ pub(in crate::host::editing) struct ParsedFixtureRequest {
     pub(in crate::host::editing) commands: Vec<EditCommand>,
 }
 
-pub(in crate::host::editing) struct CommandBatch(pub(in crate::host::editing) Vec<EditCommand>);
+pub(in crate::host::editing) struct CommandBatch;
 
-impl CommandBatch {
-    pub(in crate::host::editing) fn accelerate(self, repeat: bool) -> Self {
+impl From<(&mut Vec<EditCommand>, bool)> for CommandBatch {
+    fn from((batch, repeat): (&mut Vec<EditCommand>, bool)) -> Self {
         if !repeat {
-            return self;
+            return Self;
         }
-        let mut commands = Vec::with_capacity(self.0.len() * 2);
-        for command in self.0 {
+        let mut commands = Vec::with_capacity(batch.len() * 2);
+        for command in batch.drain(..) {
             if let EditCommand::ScrollViewport(lines) = command {
                 commands.push(EditCommand::ScrollViewport(lines.saturating_mul(2)));
                 continue;
@@ -66,17 +66,16 @@ impl CommandBatch {
             }
             commands.push(command);
         }
-        Self(commands)
+        *batch = commands;
+        Self
     }
+}
 
-    pub(in crate::host::editing) fn remap_for_note(
-        self,
-        blocks: &[NoteBlock],
-        start_line: u32,
-    ) -> Self {
+impl From<(&mut Vec<EditCommand>, &[NoteBlock], u32)> for CommandBatch {
+    fn from((batch, blocks, start_line): (&mut Vec<EditCommand>, &[NoteBlock], u32)) -> Self {
         let mut line = start_line;
         let mut commands = Vec::new();
-        for command in self.0 {
+        for command in batch.drain(..) {
             let (direction, select) = match &command {
                 EditCommand::Move(Motion::Down) => (1, false),
                 EditCommand::Move(Motion::Up) => (-1, false),
@@ -113,6 +112,7 @@ impl CommandBatch {
             };
             commands.extend(std::iter::repeat_n(command, steps));
         }
-        Self(commands)
+        *batch = commands;
+        Self
     }
 }
