@@ -962,7 +962,6 @@ crates/product/feature/vmux_terminal/src/host/service.rs|3
 crates/product/feature/vmux_terminal/src/host/snapshot.rs|1
 crates/product/feature/vmux_terminal/src/host/theme.rs|4
 crates/product/feature/vmux_terminal/src/host/tool.rs|2
-crates/product/feature/vmux_terminal/src/platform/fallback.rs|2
 crates/product/feature/vmux_terminal/src/platform/linux.rs|2
 crates/product/feature/vmux_terminal/src/platform/linux/proc_codec.rs|1
 crates/product/feature/vmux_terminal/src/platform/linux/proc_fs.rs|2

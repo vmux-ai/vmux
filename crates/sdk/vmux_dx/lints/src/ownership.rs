@@ -1414,7 +1414,6 @@ impl<'tcx> Ownership<'tcx> {
             "muda",
             "winit",
             "wry",
-            "sysinfo",
             "polling",
             "web_sys",
             "js_sys",

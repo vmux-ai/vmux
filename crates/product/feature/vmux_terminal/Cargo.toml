@@ -21,7 +21,6 @@ host = [
     "dep:vmux_cef",
     "dep:bevy_ecs",
     "dep:ron",
-    "dep:sysinfo",
     "dep:tokio",
     "dep:url",
     "vmux_feature/command",
@@ -49,7 +48,6 @@ rkyv = { workspace = true }
 ron = { workspace = true, optional = true }
 serde = { workspace = true }
 serde_json = { workspace = true }
-sysinfo = { version = "0.38", optional = true }
 tokio = { workspace = true, optional = true }
 tracing = "0.1"
 unicode-width = "0.2"

@@ -5,6 +5,7 @@ use vmux_ecs::time::ThrottlePolicy;
 
 use crate::platform::{Host, ProcessSamplerBackend, TerminalPlatform};
 
+#[derive(Default)]
 pub(crate) struct ProcessSnapshot {
     pub(crate) samples: HashMap<u32, ProcSample>,
     pub(crate) local: Vec<(u32, LocalProcess)>,
