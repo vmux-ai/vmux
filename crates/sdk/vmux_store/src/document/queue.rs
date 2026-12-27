@@ -43,7 +43,10 @@ where
         let migrate = self.migrate;
         app.add_systems(
             Update,
-            (collect_loads::<T>, collect_saves::<T>).in_set(DocumentStoreSet::Collect),
+            (collect_loads::<T>, collect_saves::<T>)
+                .chain()
+                .in_set(DocumentStoreSet::Collect)
+                .ambiguous_with(DocumentStoreSet::Collect),
         )
         .add_systems(
             Update,

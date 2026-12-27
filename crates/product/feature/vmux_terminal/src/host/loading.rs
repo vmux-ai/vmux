@@ -23,11 +23,11 @@ impl Plugin for LoadingPlugin {
                 Update,
                 (
                     arm_shell,
-                    ApplyDeferred,
+                    ApplyDeferred.ambiguous_with_all(),
                     arm_shell_on_restart,
-                    ApplyDeferred,
+                    ApplyDeferred.ambiguous_with_all(),
                     clear_shell,
-                    ApplyDeferred,
+                    ApplyDeferred.ambiguous_with_all(),
                     announce_slow_shell_boot,
                     set_shell_icon,
                 )

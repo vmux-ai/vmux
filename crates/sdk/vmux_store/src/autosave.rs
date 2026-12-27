@@ -43,8 +43,18 @@ impl<S: Send + Sync + 'static> AutoSavePlugin<S> {
         .add_observer(on_retry::<S>)
         .add_observer(on_result::<S>)
         .add_systems(PostUpdate, arm_dirty::<S>.in_set(AutoSaveSet::Apply))
-        .add_systems(PostUpdate, dispatch::<S>.in_set(AutoSaveSet::Dispatch))
-        .add_systems(Last, flush_on_exit::<S>.in_set(AutoSaveSet::Flush));
+        .add_systems(
+            PostUpdate,
+            dispatch::<S>
+                .in_set(AutoSaveSet::Dispatch)
+                .ambiguous_with(AutoSaveSet::Dispatch),
+        )
+        .add_systems(
+            Last,
+            flush_on_exit::<S>
+                .in_set(AutoSaveSet::Flush)
+                .ambiguous_with(AutoSaveSet::Flush),
+        );
     }
 }
 

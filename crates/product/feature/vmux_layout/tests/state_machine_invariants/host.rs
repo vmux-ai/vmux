@@ -27,7 +27,7 @@ use vmux_layout::tab::Tab;
 use vmux_layout::{
     Feature, LauncherDismissRequest, LayoutPlugin, OpenBesideRequest, Pane, PaneBundle, PaneSplit,
 };
-use vmux_test::TestApp;
+use vmux_test::{ScheduleAmbiguityPlugin, TestApp};
 
 use super::invariants::{
     assert_pane_topology_invariants, assert_tree_symmetry_and_acyclicity, collect_subtree,
@@ -35,17 +35,19 @@ use super::invariants::{
 use super::{SplitMix64, TraceCtx};
 
 fn build_host_app() -> (TestApp, Entity) {
-    let mut harness = TestApp::new(1_700_000_000_000).with_plugins((
-        TaskPoolPlugin::default(),
-        TimePlugin,
-        FlexPlugin,
-        AgentRequestDispatchPlugin,
-        RegistryPlugin,
-        FeaturePlugin::new(Feature::MANIFEST),
-        CommandRuntimePlugin,
-        LayoutPlugin { runtime: false },
-        PanePlugin,
-    ));
+    let mut harness = TestApp::new(1_700_000_000_000)
+        .with_plugin(ScheduleAmbiguityPlugin::IGNORE)
+        .with_plugins((
+            TaskPoolPlugin::default(),
+            TimePlugin,
+            FlexPlugin,
+            AgentRequestDispatchPlugin,
+            RegistryPlugin,
+            FeaturePlugin::new(Feature::MANIFEST),
+            CommandRuntimePlugin,
+            LayoutPlugin { runtime: false },
+            PanePlugin,
+        ));
     harness
         .app
         .init_resource::<ButtonInput<KeyCode>>()

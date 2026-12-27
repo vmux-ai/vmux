@@ -2,6 +2,7 @@ use std::task::Waker;
 
 use bevy_app::{App, First, Last, Plugin};
 use bevy_ecs::lifecycle::HookContext;
+use bevy_ecs::message::MessageUpdateSystems;
 use bevy_ecs::prelude::*;
 use bevy_ecs::world::DeferredWorld;
 
@@ -45,7 +46,12 @@ impl Plugin for TimePlugin {
         };
         app.init_resource::<Clock>()
             .insert_resource(DeadlineSchedulerIndex(scheduler_entity))
-            .configure_sets(First, (DeadlineSet::Wake, DeadlineSet::Fire).chain())
+            .configure_sets(
+                First,
+                (DeadlineSet::Wake, DeadlineSet::Fire)
+                    .chain()
+                    .after(MessageUpdateSystems),
+            )
             .configure_sets(Last, DeadlineSet::Sync)
             .add_systems(First, sync_wake.in_set(DeadlineSet::Wake));
     }

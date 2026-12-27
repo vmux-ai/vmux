@@ -878,6 +878,7 @@ dependencies = [
  "indexmap 2.14.0",
  "log",
  "nonmax",
+ "rand 0.10.1",
  "serde",
  "slotmap",
  "smallvec",
@@ -10944,8 +10945,13 @@ dependencies = [
  "serde",
  "serde_json",
  "vmux_api",
+ "vmux_channel",
+ "vmux_db",
  "vmux_ecs",
  "vmux_http",
+ "vmux_job",
+ "vmux_store",
+ "vmux_task",
  "vmux_time",
 ]
 
