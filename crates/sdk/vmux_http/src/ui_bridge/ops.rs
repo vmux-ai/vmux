@@ -6,13 +6,38 @@ use vmux_ecs::{
     UiIpcReady, UiWireFormat,
 };
 
-use crate::web::WebConfig;
 use crate::{HttpRequest, HttpResponse, StatusCode};
 
 use super::WebSessionOutbox;
 
 pub(super) const DEFAULT_MAX_EVENT_BYTES: usize = 256 * 1024;
+const DEFAULT_PAGE_URL: &str = "http://127.0.0.1/";
 pub(super) const TOKEN_HEADER: &str = "x-vmux-token";
+
+#[derive(Component, Clone, Debug, PartialEq, Eq)]
+pub struct WebSessionConfig {
+    pub title: String,
+    pub page_url: &'static str,
+    pub permissions: &'static [&'static str],
+    pub token: Option<String>,
+    pub allowed_origins: Vec<String>,
+    pub allow_remote: bool,
+    pub max_event_bytes: usize,
+}
+
+impl Default for WebSessionConfig {
+    fn default() -> Self {
+        Self {
+            title: String::from("Vmux Web App"),
+            page_url: DEFAULT_PAGE_URL,
+            permissions: &[],
+            token: None,
+            allowed_origins: Vec::new(),
+            allow_remote: false,
+            max_event_bytes: DEFAULT_MAX_EVENT_BYTES,
+        }
+    }
+}
 
 #[derive(Deserialize)]
 struct IncomingUiEventBody {
@@ -188,9 +213,9 @@ impl WebSessionOps<'_> {
     }
 }
 
-pub(crate) fn attach_session(
+pub(super) fn attach_session(
     server: Entity,
-    config: &WebConfig,
+    config: &WebSessionConfig,
     registered: Option<&RegisteredUiPermissions>,
     commands: &mut Commands,
 ) {

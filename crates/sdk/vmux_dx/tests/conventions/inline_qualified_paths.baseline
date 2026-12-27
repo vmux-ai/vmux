@@ -1552,7 +1552,6 @@ crates/sdk/vmux_http/src/tests.rs|11
 crates/sdk/vmux_http/src/ui_bridge.rs|5
 crates/sdk/vmux_http/src/ui_bridge/ops.rs|5
 crates/sdk/vmux_http/src/ui_bridge/tests.rs|10
-crates/sdk/vmux_http/src/web/tests.rs|2
 crates/sdk/vmux_i18n/src/lib.rs|1
 crates/sdk/vmux_i18n/src/tests.rs|9
 crates/sdk/vmux_inspect/src/detail.rs|9

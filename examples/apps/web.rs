@@ -3,7 +3,7 @@ use std::net::SocketAddr;
 use bevy_ecs::prelude::*;
 use dioxus::prelude::{component, *};
 use serde::Serialize;
-use vmux_sdk::http::HttpServerBound;
+use vmux_sdk::http::{HttpServerBound, Method};
 use vmux_sdk::prelude::*;
 
 fn main() {
@@ -42,29 +42,35 @@ fn handle_request(
     mut responder: WebResponder,
 ) {
     let request = trigger.event();
-    if request.is_get("/") {
-        counter.requests += 1;
-        responder.page(
-            request.entity,
-            rsx! { WebAppPage { count: counter.count, requests: counter.requests } },
-        );
-    } else if request.is_post("/inc") {
-        counter.count += 1;
-        counter.requests += 1;
-        responder.page(
-            request.entity,
-            rsx! { WebAppPage { count: counter.count, requests: counter.requests } },
-        );
-    } else if request.is_post("/dec") {
-        counter.count -= 1;
-        counter.requests += 1;
-        responder.page(
-            request.entity,
-            rsx! { WebAppPage { count: counter.count, requests: counter.requests } },
-        );
-    } else if request.is_get("/api/state") {
-        counter.requests += 1;
-        responder.json(request.entity, &*counter);
+    match (&request.method, request.path.as_str()) {
+        (&Method::GET, "/") => {
+            counter.requests += 1;
+            responder.page(
+                request.entity,
+                rsx! { WebAppPage { count: counter.count, requests: counter.requests } },
+            );
+        }
+        (&Method::POST, "/inc") => {
+            counter.count += 1;
+            counter.requests += 1;
+            responder.page(
+                request.entity,
+                rsx! { WebAppPage { count: counter.count, requests: counter.requests } },
+            );
+        }
+        (&Method::POST, "/dec") => {
+            counter.count -= 1;
+            counter.requests += 1;
+            responder.page(
+                request.entity,
+                rsx! { WebAppPage { count: counter.count, requests: counter.requests } },
+            );
+        }
+        (&Method::GET, "/api/state") => {
+            counter.requests += 1;
+            responder.json(request.entity, &*counter);
+        }
+        _ => {}
     }
 }
 

@@ -55,12 +55,10 @@ pub use vmux_git as git;
 pub use vmux_hotkey as hotkey;
 #[cfg(feature = "http-server")]
 pub use vmux_http as http;
-#[cfg(any(feature = "web", feature = "ui-bridge"))]
-pub use vmux_http::{
-    WebConfig, WebDocument, WebPlugin, WebRequest, WebResponder, WebServer, WebSet,
-};
 #[cfg(feature = "ui-bridge")]
-pub use vmux_http::{WebSession, WebSessionOps, WebSessionOutbox};
+pub use vmux_http::{
+    WebSession, WebSessionConfig, WebSessionOps, WebSessionOutbox, WebSessionPlugin, WebSessionSet,
+};
 #[cfg(feature = "inspect")]
 pub use vmux_inspect as inspect;
 #[cfg(feature = "jobs")]
@@ -121,6 +119,8 @@ pub use vmux_update as update;
 pub use vmux_webview as webview;
 #[cfg(feature = "window")]
 pub use vmux_window as window;
+#[cfg(any(feature = "web", feature = "ui-bridge"))]
+pub use web::{WebConfig, WebDocument, WebPlugin, WebRequest, WebResponder, WebServer, WebSet};
 
 #[cfg(feature = "ecs")]
 pub mod task {
@@ -169,6 +169,8 @@ mod platform;
 pub mod prelude;
 #[cfg(all(feature = "ecs", feature = "store"))]
 mod store_schedule;
+#[cfg(any(feature = "web", feature = "ui-bridge"))]
+mod web;
 #[cfg(any(feature = "ui", feature = "widgets"))]
 pub mod widgets;
 

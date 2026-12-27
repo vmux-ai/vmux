@@ -2465,9 +2465,6 @@ crates/sdk/vmux_http/src/ui_bridge/ops.rs|EventBodyDecoder|1
 crates/sdk/vmux_http/src/ui_bridge/ops.rs|LoopbackHost|1
 crates/sdk/vmux_http/src/ui_bridge/ops.rs|WebSessionOps|5
 crates/sdk/vmux_http/src/ui_bridge/poll.rs|PollPayload|4
-crates/sdk/vmux_http/src/web.rs|WebConfig|5
-crates/sdk/vmux_http/src/web.rs|WebDocument|9
-crates/sdk/vmux_http/src/web.rs|WebRequest|6
 crates/sdk/vmux_i18n/src/cache.rs|BundleCache|4
 crates/sdk/vmux_i18n/src/cache.rs|BundleTable|4
 crates/sdk/vmux_i18n/src/candidates.rs|FluentCatalog|3

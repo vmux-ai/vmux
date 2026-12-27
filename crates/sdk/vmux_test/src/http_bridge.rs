@@ -2,7 +2,8 @@ use bevy_ecs::prelude::{ChildOf, Entity};
 use vmux_ecs::UiSurface;
 use vmux_http::{
     HeaderMap, HeaderName, HeaderValue, HttpCall, HttpReplyChannel, HttpRequest, HttpResponse,
-    HttpServerPlugin, Method, TokioRuntimePlugin, WebPlugin, WebSessionOps, WebSessionOutbox,
+    HttpServerPlugin, Method, TokioRuntimePlugin, WebSessionOps, WebSessionOutbox,
+    WebSessionPlugin,
 };
 
 use crate::TestApp;
@@ -48,8 +49,8 @@ impl TestHttpApp<'_> {
         if !self.0.app.is_plugin_added::<HttpServerPlugin>() {
             self.0.app.add_plugins(HttpServerPlugin);
         }
-        if !self.0.app.is_plugin_added::<WebPlugin>() {
-            self.0.app.add_plugins(WebPlugin::default());
+        if !self.0.app.is_plugin_added::<WebSessionPlugin>() {
+            self.0.app.add_plugins(WebSessionPlugin);
         }
         let world = self.0.app.world_mut();
         let surface = UiSurface::new(url, "Test HTTP Bridge", permissions).json();
