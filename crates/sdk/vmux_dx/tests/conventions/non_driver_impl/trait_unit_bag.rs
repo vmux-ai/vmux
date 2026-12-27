@@ -1,17 +1,19 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
 
-use syn::parse::Parser;
-use syn::punctuated::Punctuated;
-use syn::{
-    Attribute, Expr, ExprLit, Fields, File, ImplItem, Item, ItemImpl, ItemTrait, Lit, Meta, Token,
-    TraitItem, Type, Visibility,
-};
+use syn::{Fields, File, ImplItem, Item, ItemImpl, ItemTrait, TraitItem, Type, Visibility};
 
 use super::cross_file::resolve_owner_file;
 use super::is_driver_source;
-use crate::support::ast::{cfg_requires_test, is_platform_path, is_test_only_cfg_or_test};
+use crate::support::ast::{is_platform_path, is_test_only_cfg_or_test};
+use crate::support::ratchet::{
+    assert_set_baseline_not_grown_vs_merge_base, evaluate_set_baseline_growth,
+    parse_sorted_entries, read_baseline_file,
+};
 use crate::support::workspace_index;
+
+const PLATFORM_UNIT_BAGS_BASELINE_REL_PATH: &str =
+    "crates/sdk/vmux_dx/tests/conventions/platform_unit_bags.baseline";
 
 #[derive(Default)]
 struct ParsedTraitFile {
@@ -20,7 +22,6 @@ struct ParsedTraitFile {
     unit_structs: BTreeSet<String>,
     traits: BTreeMap<String, TraitDefInfo>,
     trait_impls: Vec<TraitImplInfo>,
-    os_gated_child_mods: BTreeSet<String>,
 }
 
 #[derive(Clone, Debug)]
@@ -35,12 +36,18 @@ struct TraitImplInfo {
     self_type: String,
     explicit_remote: bool,
     methods: usize,
-    has_os_cfg: bool,
+}
+
+#[derive(Default, Debug, PartialEq, Eq)]
+struct TraitUnitBagAudit {
+    non_platform: BTreeMap<(String, String), usize>,
+    platform: BTreeSet<String>,
 }
 
 #[test]
 fn non_driver_unit_structs_do_not_add_private_or_non_divergent_trait_bags() {
     let violations: Vec<String> = collect_workspace_trait_unit_bags()
+        .non_platform
         .into_iter()
         .map(|((rel, target), count)| {
             format!("{rel} (`{target}`): trait-on-unit-struct method bag has {count} method(s)")
@@ -49,15 +56,47 @@ fn non_driver_unit_structs_do_not_add_private_or_non_divergent_trait_bags() {
 
     assert!(
         violations.is_empty(),
-        "private, single-impl, or non-OS-divergent trait-on-unit-struct method bags are forbidden (VMX-987); keep domain logic in private Bevy systems and reserve platform traits for genuine OS-divergent shims:\n{}",
+        "private or single-impl trait-on-unit-struct method bags are forbidden (VMX-987); keep domain logic in private Bevy systems:\n{}",
         violations.join("\n")
     );
 }
 
 #[test]
-fn trait_unit_bag_flags_private_and_non_divergent_bags_and_allows_os_divergent_and_framework_traits()
- {
-    let flagged = parse_fixture_crate(&[
+fn platform_unit_bags_do_not_exceed_baseline() {
+    let baseline = parse_sorted_entries(
+        &read_baseline_file(PLATFORM_UNIT_BAGS_BASELINE_REL_PATH),
+        false,
+        validate_platform_unit_bag_entry,
+    )
+    .expect("valid platform_unit_bags.baseline");
+    let current = collect_workspace_trait_unit_bags().platform;
+    let (added, stale) = evaluate_platform_unit_bag_ratchet(&current, &baseline);
+
+    assert!(
+        added.is_empty(),
+        "new unit-struct trait-impl bags (`struct Platform;` / `struct Host;`) inside src/platform.rs or src/platform/** are banned; replace with OS-gated `Platform*Plugin` + private Bevy systems (shrink-only baseline in {PLATFORM_UNIT_BAGS_BASELINE_REL_PATH}):\n{}",
+        added.join("\n")
+    );
+    assert!(
+        stale.is_empty(),
+        "stale entries in {PLATFORM_UNIT_BAGS_BASELINE_REL_PATH}; remove deleted/migrated platform unit-struct bags so the shrink-only baseline strictly shrinks:\n{}",
+        stale.join("\n")
+    );
+}
+
+#[test]
+fn platform_unit_bags_baseline_is_sorted_valid_and_does_not_grow() {
+    assert_set_baseline_not_grown_vs_merge_base(
+        PLATFORM_UNIT_BAGS_BASELINE_REL_PATH,
+        false,
+        true,
+        validate_platform_unit_bag_entry,
+    );
+}
+
+#[test]
+fn trait_unit_bag_flags_private_and_platform_bags_and_allows_plugins_and_framework_traits() {
+    let fixture = parse_fixture_crate(&[
         (
             "crates/demo/src/glass.rs",
             r#"
@@ -73,6 +112,11 @@ fn trait_unit_bag_flags_private_and_non_divergent_bags_and_allows_os_divergent_a
         (
             "crates/demo/src/platform.rs",
             r#"
+            #[cfg(target_os = "macos")]
+            mod macos;
+            #[cfg(not(target_os = "macos"))]
+            mod fallback;
+
             pub(crate) struct HttpHost;
             pub(crate) trait HttpPlatform {
                 fn bind();
@@ -82,41 +126,9 @@ fn trait_unit_bag_flags_private_and_non_divergent_bags_and_allows_os_divergent_a
                 fn bind() {}
                 fn serve() {}
             }
-            "#,
-        ),
-    ]);
-    let flagged_counts = collect_crate_trait_unit_bags("crates/demo", &flagged);
-    assert_eq!(
-        flagged_counts,
-        BTreeMap::from([
-            (
-                (
-                    "crates/demo/src/glass.rs".to_string(),
-                    "GlassSupport::Platform".to_string(),
-                ),
-                1,
-            ),
-            (
-                (
-                    "crates/demo/src/platform.rs".to_string(),
-                    "HttpPlatform::HttpHost".to_string(),
-                ),
-                2,
-            ),
-        ])
-    );
-
-    let allowed = parse_fixture_crate(&[
-        (
-            "crates/demo/src/platform.rs",
-            r#"
-            #[cfg(target_os = "macos")]
-            mod macos;
-            #[cfg(not(target_os = "macos"))]
-            mod fallback;
 
             pub(crate) trait AccountPlatform {
-                fn supported() -> bool;
+                fn supported() -> bool { false }
             }
             "#,
         ),
@@ -128,6 +140,11 @@ fn trait_unit_bag_flags_private_and_non_divergent_bags_and_allows_os_divergent_a
             impl AccountPlatform for Platform {
                 fn supported() -> bool { true }
             }
+
+            pub(crate) struct PlatformFooPlugin;
+            impl Plugin for PlatformFooPlugin {
+                fn build(&self, _app: &mut App) {}
+            }
             "#,
         ),
         (
@@ -135,9 +152,7 @@ fn trait_unit_bag_flags_private_and_non_divergent_bags_and_allows_os_divergent_a
             r#"
             use super::AccountPlatform;
             pub(crate) struct Platform;
-            impl AccountPlatform for Platform {
-                fn supported() -> bool { false }
-            }
+            impl AccountPlatform for Platform {}
             "#,
         ),
         (
@@ -169,7 +184,52 @@ fn trait_unit_bag_flags_private_and_non_divergent_bags_and_allows_os_divergent_a
             "#,
         ),
     ]);
-    assert!(collect_crate_trait_unit_bags("crates/demo", &allowed).is_empty());
+    let audit = collect_crate_trait_unit_bags("crates/demo", &fixture);
+    assert_eq!(
+        audit.non_platform,
+        BTreeMap::from([(
+            (
+                "crates/demo/src/glass.rs".to_string(),
+                "GlassSupport::Platform".to_string(),
+            ),
+            1,
+        )])
+    );
+    assert_eq!(
+        audit.platform,
+        BTreeSet::from([
+            "crates/demo/src/platform.rs|HttpPlatform::HttpHost".to_string(),
+            "crates/demo/src/platform/fallback.rs|AccountPlatform::Platform".to_string(),
+            "crates/demo/src/platform/macos.rs|AccountPlatform::Platform".to_string(),
+        ])
+    );
+
+    let baseline = parse_sorted_entries(
+        "crates/demo/src/platform/fallback.rs|AccountPlatform::Platform\ncrates/demo/src/platform/macos.rs|AccountPlatform::Platform\n",
+        false,
+        validate_platform_unit_bag_entry,
+    )
+    .expect("valid baseline");
+    let (added, stale) = evaluate_platform_unit_bag_ratchet(&audit.platform, &baseline);
+    assert_eq!(
+        added,
+        vec!["crates/demo/src/platform.rs|HttpPlatform::HttpHost".to_string()]
+    );
+    assert!(stale.is_empty());
+
+    let shrunk =
+        BTreeSet::from(["crates/demo/src/platform/macos.rs|AccountPlatform::Platform".to_string()]);
+    let (shrunk_added, shrunk_stale) = evaluate_platform_unit_bag_ratchet(&shrunk, &baseline);
+    assert!(shrunk_added.is_empty());
+    assert_eq!(
+        shrunk_stale,
+        vec!["crates/demo/src/platform/fallback.rs|AccountPlatform::Platform".to_string()]
+    );
+    assert!(evaluate_set_baseline_growth(&shrunk, &baseline, true).is_empty());
+    assert_eq!(
+        evaluate_set_baseline_growth(&audit.platform, &baseline, true),
+        vec!["crates/demo/src/platform.rs|HttpPlatform::HttpHost: new baseline entry".to_string()]
+    );
 }
 
 fn parse_fixture_crate(sources: &[(&str, &str)]) -> BTreeMap<String, ParsedTraitFile> {
@@ -184,7 +244,7 @@ fn parse_fixture_crate(sources: &[(&str, &str)]) -> BTreeMap<String, ParsedTrait
     files
 }
 
-fn collect_workspace_trait_unit_bags() -> BTreeMap<(String, String), usize> {
+fn collect_workspace_trait_unit_bags() -> TraitUnitBagAudit {
     workspace_index().with_parsed_files(|workspace| {
         let mut crates: BTreeMap<String, BTreeMap<String, ParsedTraitFile>> = BTreeMap::new();
         for (meta, file) in workspace.production_files() {
@@ -194,23 +254,24 @@ fn collect_workspace_trait_unit_bags() -> BTreeMap<(String, String), usize> {
                 .or_default()
                 .insert(meta.rel_path.clone(), parsed);
         }
-        let mut counts = BTreeMap::new();
+        let mut audit = TraitUnitBagAudit::default();
         for (crate_dir, files) in &crates {
-            counts.extend(collect_crate_trait_unit_bags(crate_dir, files));
+            let crate_audit = collect_crate_trait_unit_bags(crate_dir, files);
+            audit.non_platform.extend(crate_audit.non_platform);
+            audit.platform.extend(crate_audit.platform);
         }
-        counts
+        audit
     })
 }
 
 fn collect_crate_trait_unit_bags(
     crate_dir: &str,
     files: &BTreeMap<String, ParsedTraitFile>,
-) -> BTreeMap<(String, String), usize> {
+) -> TraitUnitBagAudit {
     let mut defs_by_type: BTreeMap<String, BTreeSet<String>> = BTreeMap::new();
     let mut unit_owners: BTreeSet<(String, String)> = BTreeSet::new();
-    let mut os_gated_files: BTreeSet<String> = BTreeSet::new();
     let mut impl_count_by_trait: BTreeMap<String, usize> = BTreeMap::new();
-    let mut os_divergent_impls_by_trait: BTreeMap<String, usize> = BTreeMap::new();
+    let mut default_methods_by_trait: BTreeMap<String, usize> = BTreeMap::new();
 
     for (rel, parsed) in files {
         for ty in &parsed.defined_types {
@@ -222,35 +283,20 @@ fn collect_crate_trait_unit_bags(
         for unit in &parsed.unit_structs {
             unit_owners.insert((rel.clone(), unit.clone()));
         }
-        if let Some(parent_dir) = rel.strip_suffix(".rs") {
-            for child in &parsed.os_gated_child_mods {
-                let prefix = format!("{parent_dir}/{child}");
-                for candidate in files.keys() {
-                    if candidate == &format!("{prefix}.rs")
-                        || candidate.starts_with(&format!("{prefix}/"))
-                    {
-                        os_gated_files.insert(candidate.clone());
-                    }
-                }
-            }
+        for (trait_name, info) in &parsed.traits {
+            let entry = default_methods_by_trait
+                .entry(trait_name.clone())
+                .or_insert(0);
+            *entry = (*entry).max(info.default_methods);
         }
-    }
-
-    for (rel, parsed) in files {
-        let file_is_os_gated = os_gated_files.contains(rel);
         for imp in &parsed.trait_impls {
             *impl_count_by_trait
                 .entry(imp.trait_name.clone())
                 .or_insert(0) += 1;
-            if file_is_os_gated || imp.has_os_cfg {
-                *os_divergent_impls_by_trait
-                    .entry(imp.trait_name.clone())
-                    .or_insert(0) += 1;
-            }
         }
     }
 
-    let mut counts = BTreeMap::new();
+    let mut audit = TraitUnitBagAudit::default();
     for (rel, parsed) in files {
         if parsed.is_driver {
             continue;
@@ -274,9 +320,19 @@ fn collect_crate_trait_unit_bags(
             let effective_methods = if imp.methods > 0 {
                 imp.methods
             } else {
-                same_file_trait.map_or(0, |info| info.default_methods)
+                same_file_trait
+                    .map(|info| info.default_methods)
+                    .or_else(|| default_methods_by_trait.get(&imp.trait_name).copied())
+                    .unwrap_or(0)
             };
             if effective_methods == 0 {
+                continue;
+            }
+
+            if in_platform {
+                audit
+                    .platform
+                    .insert(format!("{rel}|{}::{}", imp.trait_name, imp.self_type));
                 continue;
             }
 
@@ -285,25 +341,56 @@ fn collect_crate_trait_unit_bags(
                 .get(&imp.trait_name)
                 .copied()
                 .unwrap_or(0);
-            let os_divergent_count = os_divergent_impls_by_trait
-                .get(&imp.trait_name)
-                .copied()
-                .unwrap_or(0);
-            let has_os_divergence = os_divergent_count >= 2;
-            let is_single_impl_same_file =
-                same_file_trait.is_some() && impl_count <= 1 && !has_os_divergence;
-            let is_non_divergent_platform = in_platform && !has_os_divergence;
+            let is_single_impl_same_file = same_file_trait.is_some() && impl_count <= 1;
 
-            if is_private_same_file || is_single_impl_same_file || is_non_divergent_platform {
+            if is_private_same_file || is_single_impl_same_file {
                 let key = (
                     rel.clone(),
                     format!("{}::{}", imp.trait_name, imp.self_type),
                 );
-                *counts.entry(key).or_insert(0) += effective_methods;
+                *audit.non_platform.entry(key).or_insert(0) += effective_methods;
             }
         }
     }
-    counts
+    audit
+}
+
+fn evaluate_platform_unit_bag_ratchet(
+    current: &BTreeSet<String>,
+    baseline: &BTreeSet<String>,
+) -> (Vec<String>, Vec<String>) {
+    let added = current.difference(baseline).cloned().collect();
+    let stale = baseline.difference(current).cloned().collect();
+    (added, stale)
+}
+
+fn validate_platform_unit_bag_entry(entry: &str) -> Result<(), String> {
+    let Some((rel, target)) = entry.split_once('|') else {
+        return Err(format!(
+            "invalid platform unit-bag entry `{entry}` (expected `<rel_path>|<TraitName>::<TypeName>`)"
+        ));
+    };
+    if !rel.starts_with("crates/") || !rel.ends_with(".rs") || !is_platform_path(Path::new(rel)) {
+        return Err(format!(
+            "invalid platform unit-bag path `{rel}` (expected `crates/**/src/platform*.rs`)"
+        ));
+    }
+    let Some((trait_name, type_name)) = target.split_once("::") else {
+        return Err(format!(
+            "invalid platform unit-bag target `{target}` in `{entry}` (expected `<TraitName>::<TypeName>`)"
+        ));
+    };
+    if trait_name.is_empty()
+        || type_name.is_empty()
+        || target.contains('|')
+        || type_name.contains("::")
+        || target.chars().any(char::is_whitespace)
+    {
+        return Err(format!(
+            "invalid platform unit-bag target `{target}` in `{entry}`"
+        ));
+    }
+    Ok(())
 }
 
 fn parse_trait_file(file: &File, is_driver: bool) -> ParsedTraitFile {
@@ -322,9 +409,7 @@ fn collect_items(items: &[Item], parsed: &mut ParsedTraitFile) {
     for item in items {
         match item {
             Item::Mod(module) if !is_test_only_cfg_or_test(&module.attrs) => {
-                if module.content.is_none() && attrs_reference_os_cfg(&module.attrs) {
-                    parsed.os_gated_child_mods.insert(module.ident.to_string());
-                } else if let Some((_, nested)) = &module.content {
+                if let Some((_, nested)) = &module.content {
                     collect_items(nested, parsed);
                 }
             }
@@ -407,7 +492,6 @@ fn record_trait_impl(item_impl: &ItemImpl, parsed: &mut ParsedTraitFile) {
         self_type,
         explicit_remote,
         methods,
-        has_os_cfg: attrs_reference_os_cfg(&item_impl.attrs),
     });
 }
 
@@ -505,64 +589,4 @@ fn is_exempt_framework_trait(name: &str) -> bool {
             | "Subcommand"
             | "ValueEnum"
     )
-}
-
-fn attrs_reference_os_cfg(attrs: &[Attribute]) -> bool {
-    attrs.iter().any(|attr| attr_meta_references_os(&attr.meta))
-}
-
-fn attr_meta_references_os(meta: &Meta) -> bool {
-    let Meta::List(list) = meta else {
-        return false;
-    };
-    let parser = Punctuated::<Meta, Token![,]>::parse_terminated;
-    let Ok(items) = parser.parse2(list.tokens.clone()) else {
-        return false;
-    };
-    if list.path.is_ident("cfg") {
-        if items.len() == 1 && cfg_requires_test(&items[0]) {
-            return false;
-        }
-        return items.iter().any(meta_references_os);
-    }
-    if list.path.is_ident("cfg_attr") {
-        let Some(condition) = items.first() else {
-            return false;
-        };
-        if cfg_requires_test(condition) {
-            return false;
-        }
-        return meta_references_os(condition) || items.iter().skip(1).any(attr_meta_references_os);
-    }
-    false
-}
-
-fn meta_references_os(meta: &Meta) -> bool {
-    match meta {
-        Meta::Path(path) => path.is_ident("unix") || path.is_ident("windows"),
-        Meta::NameValue(nv) => {
-            let Expr::Lit(ExprLit {
-                lit: Lit::Str(_), ..
-            }) = &nv.value
-            else {
-                return false;
-            };
-            nv.path.is_ident("target_os")
-                || nv.path.is_ident("target_family")
-                || nv.path.is_ident("target_arch")
-        }
-        Meta::List(list) => {
-            if !list.path.is_ident("all")
-                && !list.path.is_ident("any")
-                && !list.path.is_ident("not")
-            {
-                return false;
-            }
-            let parser = Punctuated::<Meta, Token![,]>::parse_terminated;
-            let Ok(items) = parser.parse2(list.tokens.clone()) else {
-                return false;
-            };
-            items.iter().any(meta_references_os)
-        }
-    }
 }

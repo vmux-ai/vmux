@@ -1,21 +1,22 @@
 use std::collections::BTreeSet;
 use std::path::Path;
 
-use syn::parse::Parser;
-use syn::punctuated::Punctuated;
 use syn::visit::{self, Visit};
-use syn::{
-    Arm, Attribute, Expr, ExprLit, Field, FieldValue, File, ImplItem, Item, ItemTrait, Lit, Meta,
-    Stmt, Token, TraitItem, Variant,
-};
+use syn::{Expr, File, ImplItem, Item, ItemTrait, Stmt, TraitItem};
 
 use crate::support::ast::{
-    cfg_requires_test, expr_attrs, has_test_attr, impl_item_attrs, is_platform_path,
-    is_test_only_cfg, item_attrs, stmt_attrs, trait_item_attrs,
+    expr_attrs, has_test_attr, impl_item_attrs, is_platform_path, is_test_only_cfg, item_attrs,
+    stmt_attrs, trait_item_attrs,
+};
+use crate::support::ratchet::{
+    assert_set_baseline_not_grown_vs_merge_base, evaluate_set_baseline_growth,
+    parse_sorted_entries, read_baseline_file,
 };
 use crate::support::workspace_index;
 
 const BASELINE_REL_PATH: &str = "crates/sdk/vmux_dx/tests/conventions/trait_policy.baseline";
+const PLATFORM_TRAIT_BAGS_BASELINE_REL_PATH: &str =
+    "crates/sdk/vmux_dx/tests/conventions/platform_trait_bags.baseline";
 
 const ALLOWLISTED_TRAITS: &[(&str, &str)] = &[
     (
@@ -63,7 +64,7 @@ fn production_sources_have_zero_non_allowlisted_traits() {
         "{} must remain deleted; non-allowlisted production traits are permanently locked at 0 (VMX-999)",
         baseline_path.display()
     );
-    let current = collect_workspace_non_allowlisted_traits();
+    let current = collect_workspace_non_platform_non_allowlisted_traits();
     let violations: Vec<String> = current
         .iter()
         .map(|(rel, trait_name)| format!("{rel}::{trait_name}: non-allowlisted production trait"))
@@ -71,8 +72,41 @@ fn production_sources_have_zero_non_allowlisted_traits() {
 
     assert!(
         violations.is_empty(),
-        "production sources in crates/**/src/ are permanently locked at 0 non-allowlisted `trait` declarations (VMX-999); only allowlisted open-world metadata/codec/tuple-arity traits and OS-gated `src/platform` boundary contracts are permitted — use canonical ECS components, messages, and OS-gated plugins instead:\n{}",
+        "production sources in crates/**/src/ are permanently locked at 0 non-allowlisted `trait` declarations (VMX-999); only allowlisted open-world metadata/codec/tuple-arity traits are permitted — use canonical ECS components, messages, and OS-gated plugins instead:\n{}",
         violations.join("\n")
+    );
+}
+
+#[test]
+fn platform_trait_bags_do_not_exceed_baseline() {
+    let baseline = parse_sorted_entries(
+        &read_baseline_file(PLATFORM_TRAIT_BAGS_BASELINE_REL_PATH),
+        false,
+        validate_platform_trait_entry,
+    )
+    .expect("valid platform_trait_bags.baseline");
+    let current = collect_workspace_platform_traits();
+    let (added, stale) = evaluate_platform_trait_ratchet(&current, &baseline);
+
+    assert!(
+        added.is_empty(),
+        "new production `trait` declarations inside src/platform.rs or src/platform/** are banned; replace `trait *Platform` + `struct Platform;` bags with OS-gated `Platform*Plugin` + private Bevy systems (shrink-only baseline in {PLATFORM_TRAIT_BAGS_BASELINE_REL_PATH}):\n{}",
+        added.join("\n")
+    );
+    assert!(
+        stale.is_empty(),
+        "stale entries in {PLATFORM_TRAIT_BAGS_BASELINE_REL_PATH}; remove deleted/migrated platform traits so the shrink-only baseline strictly shrinks:\n{}",
+        stale.join("\n")
+    );
+}
+
+#[test]
+fn platform_trait_bags_baseline_is_sorted_valid_and_does_not_grow() {
+    assert_set_baseline_not_grown_vs_merge_base(
+        PLATFORM_TRAIT_BAGS_BASELINE_REL_PATH,
+        false,
+        true,
+        validate_platform_trait_entry,
     );
 }
 
@@ -101,7 +135,7 @@ fn trait_policy_allowlist_is_sorted_disjoint_and_non_stale() {
 }
 
 #[test]
-fn trait_policy_allows_metadata_codecs_and_os_platform_boundaries_and_rejects_others() {
+fn trait_policy_allows_metadata_codecs_and_rejects_other_non_platform_traits() {
     let allowlisted_bin = syn::parse_file(
         r#"
         pub trait BinEvent: 'static {
@@ -164,61 +198,6 @@ fn trait_policy_allows_metadata_codecs_and_os_platform_boundaries_and_rejects_ot
             &allowlisted_codec
         )
         .is_empty()
-    );
-
-    let os_platform_root = syn::parse_file(
-        r#"
-        #[cfg(target_os = "macos")]
-        mod macos;
-        #[cfg(not(target_os = "macos"))]
-        mod fallback;
-
-        pub(crate) trait DemoPlatform {
-            fn supported() -> bool;
-        }
-        "#,
-    )
-    .expect("parse os platform root");
-    assert!(
-        collect_non_allowlisted_traits("crates/sdk/vmux_demo/src/platform.rs", &os_platform_root)
-            .is_empty()
-    );
-
-    let os_platform_child = syn::parse_file(
-        r#"
-        #[cfg(unix)]
-        mod unix;
-        #[cfg(windows)]
-        mod windows;
-
-        pub(crate) trait ClipboardPlatform {
-            fn read_text() -> Option<String>;
-        }
-        "#,
-    )
-    .expect("parse os platform child");
-    assert!(
-        collect_non_allowlisted_traits(
-            "crates/sdk/vmux_demo/src/platform/clipboard.rs",
-            &os_platform_child
-        )
-        .is_empty()
-    );
-
-    let non_os_platform = syn::parse_file(
-        r#"
-        pub(crate) trait FakePlatform {
-            fn run();
-        }
-
-        #[cfg(all(test, target_os = "macos"))]
-        mod tests {}
-        "#,
-    )
-    .expect("parse non-os platform");
-    assert_eq!(
-        collect_non_allowlisted_traits("crates/sdk/vmux_demo/src/platform.rs", &non_os_platform),
-        BTreeSet::from(["FakePlatform".to_string()])
     );
 
     let os_outside_platform = syn::parse_file(
@@ -299,6 +278,82 @@ fn trait_policy_allows_metadata_codecs_and_os_platform_boundaries_and_rejects_ot
     );
 }
 
+#[test]
+fn platform_trait_bags_reject_new_platform_traits_flag_stale_entries_and_allow_plugins() {
+    let new_platform_trait = syn::parse_file(
+        r#"
+        #[cfg(target_os = "macos")]
+        mod macos;
+        #[cfg(not(target_os = "macos"))]
+        mod fallback;
+
+        pub(crate) trait FooPlatform {
+            fn supported() -> bool;
+        }
+        "#,
+    )
+    .expect("parse platform trait");
+    let found_new =
+        collect_platform_file_traits("crates/sdk/vmux_demo/src/platform.rs", &new_platform_trait);
+    assert_eq!(
+        found_new,
+        BTreeSet::from(["crates/sdk/vmux_demo/src/platform.rs|FooPlatform".to_string()])
+    );
+
+    let baseline = parse_sorted_entries(
+        "crates/sdk/vmux_demo/src/platform.rs|LegacyPlatform\n",
+        false,
+        validate_platform_trait_entry,
+    )
+    .expect("valid baseline");
+    let (added, stale) = evaluate_platform_trait_ratchet(&found_new, &baseline);
+    assert_eq!(
+        added,
+        vec!["crates/sdk/vmux_demo/src/platform.rs|FooPlatform".to_string()]
+    );
+    assert_eq!(
+        stale,
+        vec!["crates/sdk/vmux_demo/src/platform.rs|LegacyPlatform".to_string()]
+    );
+
+    let shrunk_current = BTreeSet::new();
+    let shrunk_baseline = BTreeSet::new();
+    let (shrunk_added, shrunk_stale) =
+        evaluate_platform_trait_ratchet(&shrunk_current, &shrunk_baseline);
+    assert!(shrunk_added.is_empty());
+    assert!(shrunk_stale.is_empty());
+    assert!(evaluate_set_baseline_growth(&shrunk_baseline, &baseline, true).is_empty());
+
+    let grown_baseline = parse_sorted_entries(
+        "crates/sdk/vmux_demo/src/platform.rs|FooPlatform\ncrates/sdk/vmux_demo/src/platform.rs|LegacyPlatform\n",
+        false,
+        validate_platform_trait_entry,
+    )
+    .expect("valid grown baseline");
+    assert_eq!(
+        evaluate_set_baseline_growth(&grown_baseline, &baseline, true),
+        vec!["crates/sdk/vmux_demo/src/platform.rs|FooPlatform: new baseline entry".to_string()]
+    );
+
+    let platform_plugin = syn::parse_file(
+        r#"
+        pub(crate) struct PlatformFooPlugin;
+
+        impl Plugin for PlatformFooPlugin {
+            fn build(&self, _app: &mut App) {}
+        }
+        "#,
+    )
+    .expect("parse platform plugin");
+    assert!(
+        collect_platform_file_traits(
+            "crates/sdk/vmux_demo/src/platform/macos.rs",
+            &platform_plugin
+        )
+        .is_empty()
+    );
+}
+
 fn collect_workspace_all_traits() -> BTreeSet<(String, String)> {
     workspace_index().with_parsed_files(|workspace| {
         let mut traits = BTreeSet::new();
@@ -314,11 +369,11 @@ fn collect_workspace_all_traits() -> BTreeSet<(String, String)> {
     })
 }
 
-fn collect_workspace_non_allowlisted_traits() -> BTreeSet<(String, String)> {
+fn collect_workspace_non_platform_non_allowlisted_traits() -> BTreeSet<(String, String)> {
     workspace_index().with_parsed_files(|workspace| {
         let mut traits = BTreeSet::new();
         for (meta, file) in workspace.production_files() {
-            if !meta.rel_path.contains("/src/") {
+            if !meta.rel_path.contains("/src/") || is_platform_path(Path::new(&meta.rel_path)) {
                 continue;
             }
             for trait_name in collect_non_allowlisted_traits(&meta.rel_path, file) {
@@ -329,10 +384,27 @@ fn collect_workspace_non_allowlisted_traits() -> BTreeSet<(String, String)> {
     })
 }
 
+fn collect_workspace_platform_traits() -> BTreeSet<String> {
+    workspace_index().with_parsed_files(|workspace| {
+        let mut entries = BTreeSet::new();
+        for (meta, file) in workspace.production_files() {
+            if !meta.rel_path.contains("/src/") || !is_platform_path(Path::new(&meta.rel_path)) {
+                continue;
+            }
+            entries.extend(collect_platform_file_traits(&meta.rel_path, file));
+        }
+        entries
+    })
+}
+
+fn collect_platform_file_traits(rel: &str, file: &File) -> BTreeSet<String> {
+    collect_non_allowlisted_traits(rel, file)
+        .into_iter()
+        .map(|trait_name| format!("{rel}|{trait_name}"))
+        .collect()
+}
+
 fn collect_non_allowlisted_traits(rel: &str, file: &File) -> BTreeSet<String> {
-    if is_os_platform_boundary_file(rel, file) {
-        return BTreeSet::new();
-    }
     collect_file_traits(file)
         .into_iter()
         .filter(|trait_name| !is_allowlisted_trait(rel, trait_name))
@@ -345,14 +417,33 @@ fn collect_file_traits(file: &File) -> BTreeSet<String> {
     visitor.traits
 }
 
-fn is_os_platform_boundary_file(rel: &str, file: &File) -> bool {
-    is_platform_path(Path::new(rel)) && file_has_os_cfg(file)
+fn evaluate_platform_trait_ratchet(
+    current: &BTreeSet<String>,
+    baseline: &BTreeSet<String>,
+) -> (Vec<String>, Vec<String>) {
+    let added = current.difference(baseline).cloned().collect();
+    let stale = baseline.difference(current).cloned().collect();
+    (added, stale)
 }
 
-fn file_has_os_cfg(file: &File) -> bool {
-    let mut visitor = OsCfgVisitor::default();
-    visitor.visit_file(file);
-    visitor.has_os_cfg
+fn validate_platform_trait_entry(entry: &str) -> Result<(), String> {
+    let Some((rel, trait_name)) = entry.split_once('|') else {
+        return Err(format!(
+            "invalid platform trait entry `{entry}` (expected `<rel_path>|<TraitName>`)"
+        ));
+    };
+    if !rel.starts_with("crates/") || !rel.ends_with(".rs") || !is_platform_path(Path::new(rel)) {
+        return Err(format!(
+            "invalid platform trait path `{rel}` (expected `crates/**/src/platform*.rs`)"
+        ));
+    }
+    if trait_name.is_empty()
+        || trait_name.contains('|')
+        || trait_name.chars().any(char::is_whitespace)
+    {
+        return Err(format!("invalid trait name `{trait_name}` in `{entry}`"));
+    }
+    Ok(())
 }
 
 fn is_allowlisted_trait(rel: &str, trait_name: &str) -> bool {
@@ -415,144 +506,5 @@ impl<'ast> Visit<'ast> for TraitDeclVisitor {
             return;
         }
         visit::visit_expr(self, expr);
-    }
-}
-
-#[derive(Default)]
-struct OsCfgVisitor {
-    has_os_cfg: bool,
-}
-
-impl<'ast> Visit<'ast> for OsCfgVisitor {
-    fn visit_file(&mut self, file: &'ast File) {
-        if is_test_only_cfg(&file.attrs) {
-            return;
-        }
-        visit::visit_file(self, file);
-    }
-
-    fn visit_item(&mut self, item: &'ast Item) {
-        let attrs = item_attrs(item);
-        if is_test_only_cfg(attrs) || has_test_attr(attrs) {
-            return;
-        }
-        visit::visit_item(self, item);
-    }
-
-    fn visit_impl_item(&mut self, item: &'ast ImplItem) {
-        let attrs = impl_item_attrs(item);
-        if is_test_only_cfg(attrs) || has_test_attr(attrs) {
-            return;
-        }
-        visit::visit_impl_item(self, item);
-    }
-
-    fn visit_trait_item(&mut self, item: &'ast TraitItem) {
-        let attrs = trait_item_attrs(item);
-        if is_test_only_cfg(attrs) || has_test_attr(attrs) {
-            return;
-        }
-        visit::visit_trait_item(self, item);
-    }
-
-    fn visit_field(&mut self, field: &'ast Field) {
-        if is_test_only_cfg(&field.attrs) {
-            return;
-        }
-        visit::visit_field(self, field);
-    }
-
-    fn visit_variant(&mut self, variant: &'ast Variant) {
-        if is_test_only_cfg(&variant.attrs) {
-            return;
-        }
-        visit::visit_variant(self, variant);
-    }
-
-    fn visit_arm(&mut self, arm: &'ast Arm) {
-        if is_test_only_cfg(&arm.attrs) {
-            return;
-        }
-        visit::visit_arm(self, arm);
-    }
-
-    fn visit_field_value(&mut self, field_value: &'ast FieldValue) {
-        if is_test_only_cfg(&field_value.attrs) {
-            return;
-        }
-        visit::visit_field_value(self, field_value);
-    }
-
-    fn visit_stmt(&mut self, stmt: &'ast Stmt) {
-        if !is_test_only_cfg(stmt_attrs(stmt)) {
-            visit::visit_stmt(self, stmt);
-        }
-    }
-
-    fn visit_expr(&mut self, expr: &'ast Expr) {
-        if is_test_only_cfg(expr_attrs(expr)) {
-            return;
-        }
-        visit::visit_expr(self, expr);
-    }
-
-    fn visit_attribute(&mut self, attr: &'ast Attribute) {
-        if attr_meta_references_os(&attr.meta) {
-            self.has_os_cfg = true;
-        }
-    }
-}
-
-fn attr_meta_references_os(meta: &Meta) -> bool {
-    let Meta::List(list) = meta else {
-        return false;
-    };
-    let parser = Punctuated::<Meta, Token![,]>::parse_terminated;
-    let Ok(items) = parser.parse2(list.tokens.clone()) else {
-        return false;
-    };
-    if list.path.is_ident("cfg") {
-        if items.len() == 1 && cfg_requires_test(&items[0]) {
-            return false;
-        }
-        return items.iter().any(meta_references_os);
-    }
-    if list.path.is_ident("cfg_attr") {
-        let Some(condition) = items.first() else {
-            return false;
-        };
-        if cfg_requires_test(condition) {
-            return false;
-        }
-        return meta_references_os(condition) || items.iter().skip(1).any(attr_meta_references_os);
-    }
-    false
-}
-
-fn meta_references_os(meta: &Meta) -> bool {
-    match meta {
-        Meta::Path(path) => path.is_ident("unix") || path.is_ident("windows"),
-        Meta::NameValue(nv) => {
-            let Expr::Lit(ExprLit {
-                lit: Lit::Str(_), ..
-            }) = &nv.value
-            else {
-                return false;
-            };
-            nv.path.is_ident("target_os") || nv.path.is_ident("target_family")
-        }
-        Meta::List(list) => {
-            if !list.path.is_ident("all")
-                && !list.path.is_ident("any")
-                && !list.path.is_ident("not")
-            {
-                return false;
-            }
-            let parser = Punctuated::<Meta, Token![,]>::parse_terminated;
-            let Ok(items) = parser.parse2(list.tokens.clone()) else {
-                return false;
-            };
-            items.iter().any(meta_references_os)
-        }
     }
 }
