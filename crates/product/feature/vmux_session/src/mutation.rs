@@ -2,9 +2,10 @@ use bevy_app::{App, Plugin, Update};
 use bevy_ecs::prelude::*;
 use bevy_ecs::system::SystemParam;
 use std::result::Result;
-pub use vmux_ecs::revision::{BaseRevision, Record, Revision};
-use vmux_ecs::store::SchemaPlugin;
+pub use vmux_contract::session::Record;
+pub use vmux_ecs::revision::{BaseRevision, Revision};
 use vmux_ecs::{ArchivedAt, CreatedAt, Cwd, Description, LastActivatedAt, UnixMillis, Uuid};
+use vmux_store::SchemaPlugin;
 
 use record::CreationBundle;
 pub use record::{Creation, Mutation, MutationKind};
@@ -45,7 +46,7 @@ impl Plugin for MutationPlugin {
     }
 }
 
-#[vmux_ecs::store(domain = vmux_contract::store::WorkspaceStore, track;
+#[vmux_store::store(domain = vmux_contract::store::WorkspaceStore, track;
     Cwd,
     Description,
     CreatedAt,
@@ -337,7 +338,7 @@ fn commit(event: On<Request>, journal: Journal, mut output: CommitOutput) {
     };
     output.change(request, entity);
     output.commands.entity(entity).insert(next);
-    let record = vmux_ecs::revision::RecordBundle::try_new(
+    let record = vmux_contract::session::RecordBundle::try_new(
         entity,
         Uuid(request.operation.clone()),
         current,

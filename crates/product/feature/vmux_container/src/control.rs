@@ -7,10 +7,10 @@ use bevy_ecs::name::Name;
 use bevy_ecs::prelude::*;
 use bevy_ecs::system::SystemParam;
 use bevy_tasks::{IoTaskPool, Task, TaskPoolBuilder};
-use vmux_ecs::service::{Restarting, ShutdownSet};
 use vmux_ecs::{
     JobWake, OperationBundle, OperationCompleted, OperationState, OperationTarget, TaskPoll,
 };
+use vmux_transport::{Restarting, ShutdownSet};
 use vmux_vm::{EngineClient, Owner, Settings, Status};
 
 use self::containers::ContainerOperationsPlugin;

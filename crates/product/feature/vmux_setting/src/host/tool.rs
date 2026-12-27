@@ -7,12 +7,12 @@ use vmux_api::protocol::{
 };
 use vmux_ecs::ToolCallSet;
 use vmux_ecs::cli::{CliInvocation, CliToolSet};
-use vmux_ecs::service::ServiceRequest;
 use vmux_feature::manifest::FeaturePlugin;
 use vmux_tool::{
     AddedTool, CliRenderedOutput, CliToolCall, CliToolCompleted, CompletedCliTool, ToolCommand,
     ToolInputPlugin, ToolQuery, ToolQueryMessage, ToolQueryPlugin,
 };
+use vmux_transport::ServiceRequest;
 
 use super::agent::{AgentGetSettings, AgentUpdateSettings};
 

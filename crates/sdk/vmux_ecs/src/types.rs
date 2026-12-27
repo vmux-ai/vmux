@@ -26,15 +26,11 @@ impl<S: Schema> Plugin for TypesPlugin<S> {
 
 #[cfg(test)]
 mod tests {
-    #[cfg(feature = "store")]
-    use crate::store::{SchemaPlugin, StoreDomain};
     use bevy_ecs::prelude::*;
     use bevy_ecs::reflect::ReflectComponent;
     use bevy_reflect::Reflect;
     use bevy_reflect::tuple_struct::DynamicTupleStruct;
     use std::any::TypeId;
-    #[cfg(feature = "store")]
-    use vmux_store::Save;
 
     use super::*;
 
@@ -48,13 +44,6 @@ mod tests {
 
     #[crate::types(Amount, Label)]
     struct Declaration;
-
-    #[cfg(feature = "store")]
-    enum TestStore {}
-
-    #[cfg(feature = "store")]
-    #[crate::store(domain = TestStore; Amount)]
-    struct Durable;
 
     #[test]
     fn declared_component_types_support_dynamic_insertion_after_repeated_registration() {
@@ -86,44 +75,5 @@ mod tests {
         );
         assert_eq!(app.world().get::<Amount>(entity).unwrap().0, 23);
         assert_eq!(app.world().get::<Label>(entity).unwrap().0, "independent");
-    }
-
-    #[cfg(feature = "store")]
-    #[test]
-    fn reflection_only_registration_is_transient_and_keeps_explicit_store_metadata() {
-        let mut app = App::new();
-        app.add_plugins(TypesPlugin::<Declaration>::default());
-        let entity = app.world_mut().spawn(Amount(7)).id();
-        assert!(app.world().get::<Save>(entity).is_none());
-        {
-            let registry = app.world().resource::<AppTypeRegistry>().read();
-            assert!(
-                registry
-                    .get(TypeId::of::<Amount>())
-                    .unwrap()
-                    .data::<StoreDomain<TestStore>>()
-                    .is_none()
-            );
-        }
-        app.add_plugins((
-            SchemaPlugin::<Durable>::default(),
-            TypesPlugin::<Declaration>::default(),
-        ));
-        let registry = app.world().resource::<AppTypeRegistry>().read();
-        assert!(
-            registry
-                .get(TypeId::of::<Amount>())
-                .unwrap()
-                .data::<StoreDomain<TestStore>>()
-                .is_some()
-        );
-        assert!(
-            registry
-                .get(TypeId::of::<Label>())
-                .unwrap()
-                .data::<StoreDomain<TestStore>>()
-                .is_none()
-        );
-        assert!(app.world().get::<Save>(entity).is_none());
     }
 }

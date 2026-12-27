@@ -30,7 +30,7 @@ struct StorageReads<'w, 's> {
     paths: Option<Single<'w, 's, &'static SourcePaths>>,
     env: Option<Res<'w, AcpEnvConfig>>,
     sources: Query<'w, 's, (Entity, &'static SourceKind), With<Source>>,
-    profiles: Query<'w, 's, vmux_ecs::profile::ActiveProfileQuery>,
+    profiles: Query<'w, 's, vmux_profile::ActiveProfileQuery>,
 }
 
 impl StorageReads<'_, '_> {
@@ -68,7 +68,7 @@ impl StorageReads<'_, '_> {
 struct ContextReads<'w, 's> {
     sources: Query<'w, 's, (), With<Source>>,
     contexts: Query<'w, 's, Option<&'static vmux_contract::session::provider::NativeContext>>,
-    profiles: Query<'w, 's, vmux_ecs::profile::ActiveProfileQuery>,
+    profiles: Query<'w, 's, vmux_profile::ActiveProfileQuery>,
 }
 
 impl ContextReads<'_, '_> {

@@ -121,7 +121,7 @@ fn start(
     mut requests: PopulatedMessageReader<ExtensionInstallRequest>,
     root: Single<Entity, With<Binding>>,
     source: Catalog,
-    profiles: Query<vmux_ecs::profile::ActiveProfileQuery>,
+    profiles: Query<vmux_profile::ActiveProfileQuery>,
     wake: Option<Res<JobWake>>,
     mut commands: Commands,
 ) {

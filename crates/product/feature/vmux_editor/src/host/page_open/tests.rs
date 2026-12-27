@@ -493,7 +493,7 @@ fn opening_another_file_navigates_the_editor_already_in_the_stack() {
 fn knowledge_page_opens_its_landing_note() {
     let mut stack = EditorStack::showing(vmux_contract::knowledge::KNOWLEDGE_PAGE_URL);
     let page = stack.page();
-    let root = vmux_ecs::profile::ProfilePaths::current()
+    let root = vmux_profile::ProfilePaths::current()
         .config()
         .join("knowledge");
     let expected = KnowledgeLanding(&root)

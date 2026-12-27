@@ -1,8 +1,8 @@
 use bevy_app::{App, PostUpdate};
 use bevy_ecs::prelude::*;
-use vmux_ecs::profile::Projects;
 use vmux_ecs::{PageOpenTarget, UiStatePlugin};
 use vmux_ecs::{UiEvent, UiIpcEventPlugin};
+use vmux_profile::{ProjectsRootFilter, ProjectsRootQuery};
 
 use super::StartRequest;
 use crate::onboarding::{
@@ -200,7 +200,7 @@ fn connect(
     >,
     targets: Query<(), With<SetupTarget>>,
     If(state): If<Single<(&mut Draft, &Catalog)>>,
-    projects: Projects,
+    projects: Query<ProjectsRootQuery, ProjectsRootFilter>,
     mut requests: ConversationRequests,
     sessions: Query<(Entity, &crate::SessionId, Option<&crate::AgentId>), With<crate::Session>>,
 ) {
@@ -254,7 +254,11 @@ fn connect(
         });
         draft.dirty = true;
     }
-    let cwd = match projects.path() {
+    let cwd = match projects
+        .single()
+        .map_err(vmux_profile::ProjectsRootError::from)
+        .and_then(|item| item.path())
+    {
         Ok(path) => path.to_path_buf(),
         Err(error) => {
             tracing::warn!("agent setup cannot start: {error}");

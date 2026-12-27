@@ -7,7 +7,7 @@ use bevy_ecs::prelude::{
     Query, ResMut, Resource,
 };
 use vmux_api::protocol::{AgentCommandResult, AgentRequest, AgentRequestId};
-use vmux_ecs::service::ServiceMessageSet;
+use vmux_api::service::ServiceMessageSet;
 
 pub use message::AgentRequestMessagePlugin;
 pub use routing::{

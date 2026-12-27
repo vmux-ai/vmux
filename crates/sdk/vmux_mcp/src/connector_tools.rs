@@ -6,10 +6,10 @@ use serde_json::{Value, json};
 use vmux_api::protocol::{
     AgentPayload, AgentQueryResult, AgentRequest, AgentRequestId, ClientMessage, JsonValue,
 };
-use vmux_ecs::profile::McpCredentials;
-use vmux_ecs::service::ServiceRequest;
 use vmux_ecs::{JobWake, ProcessAnchor, ProcessId, TaskPoll};
 use vmux_feature::manifest::FeaturePlugin;
+use vmux_profile::McpCredentials;
+use vmux_transport::ServiceRequest;
 
 use vmux_tool::{
     AddedTool, ConnectorAccess, ToolDispatchSet, ToolInputPlugin, ToolQuery, ToolQueryMessage,

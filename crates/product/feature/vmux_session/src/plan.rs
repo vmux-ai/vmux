@@ -8,9 +8,9 @@ pub use vmux_contract::session::plan::{
     PlanSource, PlanSourceItemId, PlanUpdateReceived,
 };
 use vmux_contract::store::WorkspaceStoredPlugin;
-#[cfg(feature = "app")]
-use vmux_ecs::service::ServiceConnected;
 use vmux_ecs::{CreatedAt, Order, UnixMillis, UpdatedAt};
+#[cfg(feature = "app")]
+use vmux_transport::ServiceConnected;
 
 use crate::{Document, DocumentKind, Session};
 

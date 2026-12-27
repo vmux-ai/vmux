@@ -95,7 +95,7 @@ mod tests {
         }
     }
 
-    #[vmux_ecs::store(domain = WorkspaceStore, track; Saved)]
+    #[vmux_store::store(domain = WorkspaceStore, track; Saved)]
     struct WorkspaceSchema;
 
     #[test]

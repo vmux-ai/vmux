@@ -2,7 +2,7 @@ use bevy::prelude::*;
 use vmux_api::protocol::{CommandLifecycleKind, ProcessId, ProcessInfo};
 use vmux_api::{TermCursor, TermLine, TermSelectionRange};
 use vmux_ecs::event::TermViewportPatch;
-use vmux_ecs::service::{ServiceMessagePlugin, ServiceMessageSet};
+use vmux_transport::{ServiceMessagePlugin, ServiceMessageSet};
 
 use super::input_queue::TerminalProcessIndex;
 use super::plugin::{CommandLifecycleEvent, OscTitleChanged, ProcessExitedEvent};
@@ -296,7 +296,7 @@ mod tests {
     use super::*;
     use bevy::ecs::message::Messages;
     use vmux_api::protocol::ServiceMessage;
-    use vmux_ecs::service::ServiceInbound;
+    use vmux_transport::ServiceInbound;
 
     #[test]
     fn transport_envelopes_become_terminal_messages() {

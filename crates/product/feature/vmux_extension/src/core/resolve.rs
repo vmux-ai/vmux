@@ -1,8 +1,8 @@
 use bevy_app::{App, Plugin};
 use bevy_ecs::prelude::*;
 use bevy_ecs::system::SystemParam;
-use vmux_ecs::store::{State, StoreWriteResult};
 use vmux_ecs::{Operation, OperationCompleted, OperationState, Revision};
+use vmux_store::{State, StoreWriteResult};
 
 use crate::snapshot::ExtensionGrants;
 
@@ -79,7 +79,7 @@ fn reset(
             generation: clock.generation,
         };
         let mut state = State {
-            phase: vmux_ecs::store::Phase::Materialize,
+            phase: vmux_store::Phase::Materialize,
             ..Default::default()
         };
         let repair = writing.is_some() || repair_required || repair_suspended;
@@ -261,17 +261,17 @@ fn restore(
         let snapshot = match &completion.result {
             Ok(snapshot) => snapshot,
             Err(error) => {
-                state.phase = vmux_ecs::store::Phase::Failed;
+                state.phase = vmux_store::Phase::Failed;
                 state.error = Some(error.clone());
                 continue;
             }
         };
         if let Err(error) = snapshot.validate() {
-            state.phase = vmux_ecs::store::Phase::Failed;
+            state.phase = vmux_store::Phase::Failed;
             state.error = Some(error);
             continue;
         }
-        state.phase = vmux_ecs::store::Phase::Ready;
+        state.phase = vmux_store::Phase::Ready;
         if snapshot.requires_save() {
             let max = state.loaded.max(state.dirty).max(state.saving).unwrap_or(0);
             state.dirty = Some(max.saturating_add(1));

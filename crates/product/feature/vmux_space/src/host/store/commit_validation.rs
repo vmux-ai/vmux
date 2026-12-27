@@ -10,9 +10,9 @@ use moonshine_save::prelude::Save;
 use vmux_contract::store::{
     WorkspaceCommitRequest, WorkspaceRestore, WorkspaceStore, WorkspaceStored,
 };
-use vmux_ecs::profile::{ActiveProfile, ActiveProfileQuery};
-use vmux_ecs::store::{AutoSave, Phase, State, StorePath};
 use vmux_ecs::{EntityTarget, OperationState};
+use vmux_profile::{ActiveProfile, ActiveProfileQuery};
+use vmux_store::{AutoSave, Phase, State, StorePath};
 
 use super::commit::Commit;
 use super::persistence::SaveAdmission;

@@ -12,10 +12,10 @@ use vmux_contract::store::{
     WorkspaceCommitCompleted, WorkspaceCommitRequest, WorkspaceStoredPlugin,
 };
 use vmux_ecs::layout::window::WindowHost;
-use vmux_ecs::profile::{Profile, ProfileDirectories};
-use vmux_ecs::store::State;
 use vmux_ecs::time::Clock;
 use vmux_ecs::{OperationBundle, OperationState};
+use vmux_profile::{Profile, ProfileDirectories};
+use vmux_store::State;
 use vmux_test::{TestDriver, TestTempDir};
 
 use super::super::persistence::{OrphanWrite, WriteCompleted};
@@ -352,7 +352,7 @@ fn workspace_commit_rejects_wrong_source_and_cancellation_before_submit() {
                     .world_mut()
                     .get_mut::<State>(fixture.store)
                     .unwrap()
-                    .phase = vmux_ecs::store::Phase::Resolve;
+                    .phase = vmux_store::Phase::Resolve;
             }
             "incomplete" => {
                 fixture

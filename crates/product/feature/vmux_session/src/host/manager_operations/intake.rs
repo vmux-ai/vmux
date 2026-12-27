@@ -83,7 +83,7 @@ fn stage_local(
         order,
         OperationTarget::new(local.entity),
         local.id.clone(),
-        EntityTarget::<vmux_ecs::profile::ActiveProfile>::new(profile_entity),
+        EntityTarget::<vmux_profile::ActiveProfile>::new(profile_entity),
         profile_id.clone(),
         context.clone(),
     ));
@@ -155,7 +155,7 @@ fn stage_provider(
         provider.kind.clone(),
         provider.id.clone(),
         EntityTarget::<crate::provider::Source>::new(provider.source),
-        EntityTarget::<vmux_ecs::profile::ActiveProfile>::new(profile_entity),
+        EntityTarget::<vmux_profile::ActiveProfile>::new(profile_entity),
         profile_id.clone(),
         context.clone(),
     ));
@@ -242,7 +242,7 @@ fn archive_local(
             order,
             OperationTarget::new(local.entity),
             local.id.clone(),
-            EntityTarget::<vmux_ecs::profile::ActiveProfile>::new(profile_entity),
+            EntityTarget::<vmux_profile::ActiveProfile>::new(profile_entity),
             profile_id.clone(),
             context.clone(),
             PresentationUntil(deadline),
@@ -339,7 +339,7 @@ fn archive_provider(
             provider.kind.clone(),
             provider.id.clone(),
             EntityTarget::<crate::provider::Source>::new(provider.source),
-            EntityTarget::<vmux_ecs::profile::ActiveProfile>::new(profile_entity),
+            EntityTarget::<vmux_profile::ActiveProfile>::new(profile_entity),
             profile_id.clone(),
             context.clone(),
             PresentationUntil(deadline),
@@ -395,7 +395,7 @@ fn cleanup_local(
             order,
             OperationTarget::new(local.entity),
             local.id.clone(),
-            EntityTarget::<vmux_ecs::profile::ActiveProfile>::new(profile_entity),
+            EntityTarget::<vmux_profile::ActiveProfile>::new(profile_entity),
             profile_id.clone(),
             context.clone(),
         ));
@@ -451,7 +451,7 @@ fn cleanup_provider(
             provider.kind.clone(),
             provider.id.clone(),
             EntityTarget::<crate::provider::Source>::new(provider.source),
-            EntityTarget::<vmux_ecs::profile::ActiveProfile>::new(profile_entity),
+            EntityTarget::<vmux_profile::ActiveProfile>::new(profile_entity),
             profile_id.clone(),
             context.clone(),
         ));
@@ -495,7 +495,7 @@ fn restore(
             EntityTarget::<crate::ProviderSessionTombstone>::new(entity),
             kind.clone(),
             id.clone(),
-            EntityTarget::<vmux_ecs::profile::ActiveProfile>::new(profile_entity),
+            EntityTarget::<vmux_profile::ActiveProfile>::new(profile_entity),
             profile_id.clone(),
             context.clone(),
         ));

@@ -6,9 +6,9 @@ use vmux_api::protocol::{
     AgentImage, AgentPayload, AgentQueryResult, AgentRequest, AgentRequestId, ClientMessage,
 };
 use vmux_ecs::ToolCallSet;
-use vmux_ecs::service::ServiceRequest;
 use vmux_feature::manifest::FeaturePlugin;
 use vmux_tool::{AddedTool, ToolInputPlugin, ToolQuery, ToolQueryMessage, ToolQueryPlugin};
+use vmux_transport::ServiceRequest;
 
 #[vmux_api::agent(Eq)]
 struct AgentScreenshot {

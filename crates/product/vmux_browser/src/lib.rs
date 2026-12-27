@@ -41,11 +41,7 @@ use vmux_cef::core::prelude::{
 #[cfg(feature = "host")]
 use vmux_cef::prelude::*;
 #[cfg(feature = "host")]
-use vmux_ecs::{
-    UiIpcEventPlugin,
-    page::PageManifest,
-    profile::{Profile, ProfileEnvironment, ProfilePaths},
-};
+use vmux_ecs::{UiIpcEventPlugin, page::PageManifest};
 #[cfg(feature = "host")]
 use vmux_layout::event::{
     HeaderAddressFocusRequest, HeaderBackRequest, HeaderForwardRequest,
@@ -57,6 +53,8 @@ use vmux_layout::event::{
 };
 #[cfg(feature = "host")]
 pub use vmux_layout::{Browser, Loading};
+#[cfg(feature = "host")]
+use vmux_profile::{Profile, ProfileEnvironment, ProfilePaths};
 #[cfg(feature = "host")]
 pub use vmux_webview::{
     HostedPageLifecycle, PublishedWindowDragRegions, WindowDragRegion, WindowedPageFrames,

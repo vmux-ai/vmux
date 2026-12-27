@@ -2,8 +2,8 @@ use bevy_window::Window;
 use vmux_cef::prelude::Browsers;
 use vmux_ecs::layout::TabLayoutSpawnRequest;
 use vmux_ecs::layout::space::CurrentSpace;
-use vmux_ecs::profile::{ActiveProfile, Profile as EcsProfile, ProfileDirectories, ProfilePaths};
 use vmux_feature::settings::SettingsSaveRequest;
+use vmux_profile::{ActiveProfile, Profile as EcsProfile, ProfileDirectories, ProfilePaths};
 use vmux_test::{TestCorePlugins, TestTempDir};
 
 use crate::settings::{GlobalStartupUrl, SpaceConfig, SpaceKey, SpaceOverrides, SpaceProject};

@@ -7,7 +7,6 @@ use bevy_ecs::prelude::*;
 use bevy_input::keyboard::KeyCode;
 use vmux_api::{BinEvent, UiEventPermissions, UiState as UiStateContract, UiStateFrame};
 use vmux_cef::prelude::Browsers;
-use vmux_ecs::store::{DocumentStoreConfig, DocumentStorePhase, DocumentStoreState};
 use vmux_ecs::{PageMetadata, UiEvent};
 use vmux_feature::command::{CommandDefinition, KeyCombo, Keymap, Modifiers, ResolvedLocale};
 use vmux_i18n::Locale;
@@ -17,6 +16,7 @@ use vmux_shortcut::{
     ShortcutOverridesDocument, ShortcutPlugin, ShortcutRebindTarget, ShortcutRebindTargetRequest,
     ShortcutStroke, ShortcutUiState,
 };
+use vmux_store::{DocumentStoreConfig, DocumentStorePhase, DocumentStoreState};
 
 static NEXT_DIR_ID: AtomicU64 = AtomicU64::new(0);
 

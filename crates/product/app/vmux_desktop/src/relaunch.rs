@@ -1,7 +1,7 @@
 use bevy::prelude::*;
 use vmux_api::service::RelaunchRequest;
-use vmux_ecs::profile::ProfileSwitchRequested;
 use vmux_ecs::{UiEvent, UiIpcEventPlugin};
+use vmux_profile::ProfileSwitchRequested;
 use vmux_window::relaunch::{
     RelaunchExeRequest, RelaunchExeSpawned, RelaunchPlugin as WindowRelaunchPlugin, RelaunchSet,
 };
@@ -71,7 +71,7 @@ fn complete(
     };
     if event.restarting {
         bevy::log::info!("relaunching");
-        commands.insert_resource(vmux_ecs::service::Restarting);
+        commands.insert_resource(vmux_transport::Restarting);
     } else {
         bevy::log::info!(profile = %event.profile, "switching profile");
     }

@@ -34,7 +34,7 @@ impl Plugin for CatalogPlugin {
 fn queue(
     mut queries: ProjectPageQueries,
     settings_q: Query<&vmux_contract::AppearanceState>,
-    projects: vmux_ecs::profile::Projects,
+    projects: Query<vmux_profile::ProjectsRootQuery, vmux_profile::ProjectsRootFilter>,
     registrations: vmux_project::Registrations,
     wake: Option<Res<JobWake>>,
     mut commands: Commands,
@@ -66,7 +66,7 @@ fn queue(
             });
             continue;
         }
-        if let Ok(root) = projects.path() {
+        if let Some(root) = projects.single().ok().and_then(|item| item.path().ok()) {
             match ProjectRegistrations(&registrations).ready(root) {
                 Ok(false) => continue,
                 Ok(true) => {}
@@ -98,7 +98,11 @@ fn queue(
                 1
             }
         };
-        let root = match projects.path() {
+        let root = match projects
+            .single()
+            .map_err(vmux_profile::ProjectsRootError::from)
+            .and_then(|item| item.path())
+        {
             Ok(root) => root.to_path_buf(),
             Err(error) => {
                 commands.trigger(vmux_ecs::UiStateWrite::<ProjectUiState>::from_event(
@@ -186,13 +190,17 @@ fn finish_catalogs(
         Option<&vmux_ecs::UiIpcEpoch>,
     )>,
     sessions: Query<&ProjectSessionActivity>,
-    projects: vmux_ecs::profile::Projects,
+    projects: Query<vmux_profile::ProjectsRootQuery, vmux_profile::ProjectsRootFilter>,
     registrations: vmux_project::Registrations,
     details: Details,
     wake: Option<Res<JobWake>>,
     mut commands: Commands,
 ) {
-    let Ok(root) = projects.path() else {
+    let Ok(root) = projects
+        .single()
+        .map_err(vmux_profile::ProjectsRootError::from)
+        .and_then(|item| item.path())
+    else {
         return;
     };
     let registrations = ProjectRegistrations(&registrations);
@@ -308,7 +316,12 @@ fn saved(
     details: Details,
     mut commands: Commands,
 ) {
-    let Ok(root) = details.projects.path() else {
+    let Ok(root) = details
+        .projects
+        .single()
+        .map_err(vmux_profile::ProjectsRootError::from)
+        .and_then(|item| item.path())
+    else {
         return;
     };
     for event in events.read() {
@@ -342,13 +355,17 @@ fn saved(
 
 fn refresh(
     mut changed: PopulatedMessageReader<vmux_project::ProjectChanged>,
-    projects: vmux_ecs::profile::Projects,
+    projects: Query<vmux_profile::ProjectsRootQuery, vmux_profile::ProjectsRootFilter>,
     registrations: vmux_project::Registrations,
     pages: Query<(Entity, &vmux_ecs::PageMetadata, &ProjectPageRevision)>,
     wake: Option<Res<JobWake>>,
     mut commands: Commands,
 ) {
-    let Ok(root) = projects.path() else {
+    let Ok(root) = projects
+        .single()
+        .map_err(vmux_profile::ProjectsRootError::from)
+        .and_then(|item| item.path())
+    else {
         return;
     };
     if !changed.read().any(|change| change.root == root) {

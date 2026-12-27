@@ -1,6 +1,6 @@
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
-use vmux_ecs::profile::ActiveProfileQuery;
+use vmux_profile::ActiveProfileQuery;
 
 pub(super) use vmux_contract::session::preferences::{
     AgentPreferences, Kind, ProfileRequested, RememberMode, RememberModel, RememberModels,

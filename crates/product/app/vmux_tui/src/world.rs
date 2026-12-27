@@ -6,12 +6,11 @@ use bevy::prelude::*;
 use bevy::window::{ExitCondition, PrimaryWindow, WindowPlugin, WindowResolution};
 use vmux_api::{BinEvent, UiEventPermissions};
 use vmux_command::ReadCommandRequests;
-use vmux_contract::store::WorkspaceRestore;
+use vmux_contract::store::{StoreSchedulePlugin, WorkspaceRestore};
 use vmux_contract::terminal::TerminalLaunch;
 use vmux_ecs::LastActivatedAt;
 use vmux_ecs::event::TerminalUiState;
 use vmux_ecs::page::PageReady;
-use vmux_ecs::profile::{ProfileBootstrapSpec, ProfilePaths, ProjectsRoot};
 use vmux_ecs::ui::{UiEmitEvent, UiIpcEpoch, UiIpcGeneration, UiIpcNavigationRevision, UiIpcReady};
 use vmux_ecs::{
     Active, PageNavigation, PageOpenError, PageOpenHandled, PageOpenId, PageOpenRequest,
@@ -22,6 +21,7 @@ use vmux_layout::space::{EffectiveStartupDir, Space, SpaceId};
 use vmux_layout::stack::{ActiveTabParam, CloseStackSet, LayoutFocus, Stack};
 use vmux_layout::state::LayoutUiState;
 use vmux_layout::{LayoutRestoreRequest, LayoutStartupSet};
+use vmux_profile::{ProfileBootstrapSpec, ProfilePaths, ProjectsRoot};
 use vmux_setting::state::SettingsUiState;
 use vmux_setting::{Settings, SettingsLoadSet, SystemAppearance};
 use vmux_space::model::BOOTSTRAP_SPACE_ID;
@@ -103,13 +103,14 @@ impl Plugin for TuiRuntimePlugin {
             vmux_ecs::PrimitivesPlugin,
             vmux_ecs::OperationPlugin,
             vmux_ecs::ShutdownPlugin,
+            StoreSchedulePlugin,
             vmux_feature::RegistryPlugin,
         ))
         .add_plugins((
             vmux_job::JobsPlugin,
             vmux_flex::FlexPlugin,
             vmux_flex::WindowViewportPlugin,
-            vmux_ecs::profile::ProfilePlugin,
+            vmux_profile::ProfilePlugin,
             vmux_ecs::UiIpcPlugin,
             vmux_contract::agent::AgentRequestDispatchPlugin,
             vmux_ecs::page::PagePlugin,
@@ -441,17 +442,17 @@ pub(crate) struct TuiDetachRequest;
 
 fn detach_terminals(
     mut requests: MessageReader<TuiDetachRequest>,
-    persistent: Query<(), With<vmux_ecs::service::ServicePersistent>>,
+    persistent: Query<(), With<vmux_transport::ServicePersistent>>,
     terminals: Query<&vmux_api::ProcessId, (With<Terminal>, Without<vmux_terminal::ProcessExited>)>,
-    mut service_requests: MessageWriter<vmux_ecs::service::ServiceRequest>,
+    mut service_requests: MessageWriter<vmux_transport::ServiceRequest>,
     mut commands: Commands,
 ) {
     if requests.read().count() == 0 || persistent.is_empty() {
         return;
     }
-    commands.insert_resource(vmux_ecs::service::ServiceDetaching);
+    commands.insert_resource(vmux_transport::ServiceDetaching);
     for process_id in &terminals {
-        service_requests.write(vmux_ecs::service::ServiceRequest(
+        service_requests.write(vmux_transport::ServiceRequest(
             vmux_api::protocol::ClientMessage::DetachProcess {
                 process_id: *process_id,
             },

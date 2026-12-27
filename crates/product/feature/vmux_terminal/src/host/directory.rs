@@ -5,10 +5,8 @@ use vmux_api::address::{
 };
 use vmux_api::protocol::{ClientMessage, ProcessId};
 use vmux_ecs::page::{AddressContribution, AddressIntentRequest};
-use vmux_ecs::service::{
-    ServiceConnected, ServiceMessagePlugin, ServiceMessageSet, ServiceRequest,
-};
 use vmux_ecs::{Cwd, PageMetadata, UiStateWrite};
+use vmux_transport::{ServiceConnected, ServiceMessagePlugin, ServiceMessageSet, ServiceRequest};
 
 use super::input_queue::TerminalProcessIndex;
 use super::launch::TerminalLaunch;
@@ -270,8 +268,8 @@ fn publish(
 mod tests {
     use super::*;
     use vmux_api::protocol::ServiceMessage;
-    use vmux_ecs::service::ServiceInbound;
     use vmux_test::TestDriver;
+    use vmux_transport::ServiceInbound;
 
     struct TerminalFixture {
         app: App,

@@ -7,9 +7,9 @@ use bevy_ecs::prelude::*;
 use vmux_api::space::{ProjectRemoveRequest, ProjectRenameRequest};
 use vmux_ecs::event::space::{ProjectActivateRequest, ProjectPickerRequest};
 use vmux_ecs::layout::window::WindowScope;
-use vmux_ecs::profile::Projects;
 use vmux_ecs::{OperationBundle, OperationState, OperationTarget};
 use vmux_feature::settings::SettingsSaveRequest;
+use vmux_profile::{ProjectsRootFilter, ProjectsRootQuery};
 use vmux_project::{
     PendingProjectRemoval, PendingProjectSave, ProjectChanged, ProjectId, ProjectRoute,
     ProjectSaved, Registrations, StoreSet,
@@ -44,7 +44,7 @@ impl Plugin for ProjectCatalogPlugin {
 fn rename(
     trigger: On<vmux_ecs::UiEvent<ProjectRenameRequest>>,
     scope: WindowScope,
-    projects: Projects,
+    projects: Query<ProjectsRootQuery, ProjectsRootFilter>,
     registrations: Registrations,
     mut commands: Commands,
 ) {
@@ -52,7 +52,11 @@ fn rename(
         return;
     }
     let request = &trigger.event().payload;
-    let Ok(root) = projects.path() else {
+    let Ok(root) = projects
+        .single()
+        .map_err(vmux_profile::ProjectsRootError::from)
+        .and_then(|item| item.path())
+    else {
         return;
     };
     let Some((_, cwd, repository, revision)) = registrations.get(root, &request.id) else {
@@ -78,14 +82,18 @@ fn rename(
 fn remove(
     trigger: On<vmux_ecs::UiEvent<ProjectRemoveRequest>>,
     scope: WindowScope,
-    projects: Projects,
+    projects: Query<ProjectsRootQuery, ProjectsRootFilter>,
     registrations: Registrations,
     mut commands: Commands,
 ) {
     if scope.current_space(trigger.event().page).is_none() {
         return;
     }
-    let Ok(root) = projects.path() else {
+    let Ok(root) = projects
+        .single()
+        .map_err(vmux_profile::ProjectsRootError::from)
+        .and_then(|item| item.path())
+    else {
         return;
     };
     let id = &trigger.event().payload.id;
@@ -102,7 +110,7 @@ fn remove(
 }
 
 fn associate(
-    projects: Projects,
+    projects: Query<ProjectsRootQuery, ProjectsRootFilter>,
     registrations: Registrations,
     mut changed: MessageReader<ProjectChanged>,
     mut config: Query<&mut SpaceConfig>,
@@ -116,7 +124,11 @@ fn associate(
     if !updated && !is_changed {
         return;
     }
-    let Ok(root) = projects.path() else {
+    let Ok(root) = projects
+        .single()
+        .map_err(vmux_profile::ProjectsRootError::from)
+        .and_then(|item| item.path())
+    else {
         return;
     };
     if registrations.ready(root) != Ok(true) {
@@ -186,14 +198,19 @@ impl PickerDirectory<'_> {
 fn pick(
     trigger: On<vmux_ecs::UiEvent<ProjectPickerRequest>>,
     pending: Query<&PendingProjectPicker>,
-    catalog: Projects,
+    catalog: Query<ProjectsRootQuery, ProjectsRootFilter>,
     mut commands: Commands,
 ) {
     let event = trigger.event();
     if pending.iter().any(|picker| picker.webview == event.page) {
         return;
     }
-    let projects = catalog.path().map(PathBuf::from).unwrap_or_default();
+    let projects = catalog
+        .single()
+        .map_err(vmux_profile::ProjectsRootError::from)
+        .and_then(|item| item.path())
+        .map(PathBuf::from)
+        .unwrap_or_default();
     let initial = PickerDirectory(&projects).initial(&event.payload.current_dir);
     commands.spawn((
         OperationBundle::named("space.project_picker"),
@@ -215,7 +232,7 @@ fn finish_picks(
         Option<&FolderPickOutcome>,
         &OperationState,
     )>,
-    projects: Projects,
+    projects: Query<ProjectsRootQuery, ProjectsRootFilter>,
     registrations: Registrations,
     mut config: Query<&mut SpaceConfig>,
     mut saves: MessageWriter<SettingsSaveRequest>,
@@ -235,7 +252,10 @@ fn finish_picks(
             .and_then(|path| path.canonicalize().ok())
             .filter(|path| path.is_dir());
         if let Some(path) = selected {
-            if let Ok(root) = projects.path()
+            if let Ok(root) = projects
+                .single()
+                .map_err(vmux_profile::ProjectsRootError::from)
+                .and_then(|item| item.path())
                 && registrations.ready(root) == Ok(true)
             {
                 let id = registrations.url_for_directory(root, &path);

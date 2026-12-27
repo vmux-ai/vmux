@@ -47,34 +47,6 @@ impl Plugin for FrameSchedulePlugin {
         #[cfg(feature = "ui")]
         app.configure_sets(PostUpdate, crate::UiStateFlushSet.in_set(FrameSet::Project))
             .configure_sets(Last, crate::UiStateEmitSet.in_set(FrameSet::Project));
-        #[cfg(feature = "store")]
-        app.configure_sets(
-            Update,
-            (
-                vmux_store::DocumentStoreSet::Collect,
-                vmux_store::DocumentStoreSet::Sync,
-                vmux_store::DocumentStoreSet::Dispatch,
-            )
-                .chain(),
-        )
-        .configure_sets(
-            Update,
-            (
-                vmux_store::DocumentStoreSet::Collect.in_set(FrameSet::Io),
-                vmux_store::DocumentStoreSet::Sync.in_set(FrameSet::Reconcile),
-                vmux_store::DocumentStoreSet::Dispatch.in_set(FrameSet::Reconcile),
-            ),
-        )
-        .configure_sets(
-            Update,
-            (
-                vmux_store::FileStoreSet::Collect,
-                vmux_store::FileStoreSet::Admit,
-                vmux_store::FileStoreSet::Dispatch,
-            )
-                .chain()
-                .in_set(FrameSet::Io),
-        );
     }
 }
 
@@ -83,8 +55,6 @@ mod tests {
     use super::*;
     use crate::{OperationPlugin, OperationSet, PipelinePlugin, PrimitivesPlugin};
     use bevy_ecs::prelude::ResMut;
-    #[cfg(feature = "store")]
-    use vmux_store::{DocumentStoreSet, FileStoreSet};
 
     #[derive(Resource, Default)]
     struct StageTrace(Vec<&'static str>);
@@ -158,56 +128,6 @@ mod tests {
         assert!(pos("task") < pos("reconcile"));
         assert!(pos("io_task") < pos("reconcile"));
         assert!(pos("reconcile") < pos("project"));
-    }
-
-    #[cfg(feature = "store")]
-    #[test]
-    fn document_and_file_store_sets_anchor_into_io_and_reconcile_phases() {
-        let mut app = App::new();
-        app.add_plugins((vmux_time::TimePlugin, PrimitivesPlugin))
-            .init_resource::<StageTrace>()
-            .add_systems(PostUpdate, record("project").in_set(FrameSet::Project))
-            .add_systems(
-                Update,
-                record("doc_dispatch").in_set(DocumentStoreSet::Dispatch),
-            )
-            .add_systems(Update, record("doc_sync").in_set(DocumentStoreSet::Sync))
-            .add_systems(
-                Update,
-                record("reconcile_persist")
-                    .in_set(FrameSet::Reconcile)
-                    .before(DocumentStoreSet::Sync),
-            )
-            .add_systems(
-                Update,
-                record("doc_collect").in_set(DocumentStoreSet::Collect),
-            )
-            .add_systems(
-                Update,
-                record("file_dispatch").in_set(FileStoreSet::Dispatch),
-            )
-            .add_systems(Update, record("file_admit").in_set(FileStoreSet::Admit))
-            .add_systems(Update, record("file_collect").in_set(FileStoreSet::Collect))
-            .add_systems(Update, record("sync").in_set(FrameSet::Sync));
-
-        app.update();
-
-        let trace = &app.world().resource::<StageTrace>().0;
-        let pos = |label: &str| {
-            trace
-                .iter()
-                .position(|item| *item == label)
-                .unwrap_or_else(|| panic!("missing stage {label}"))
-        };
-        assert!(pos("sync") < pos("doc_collect"));
-        assert!(pos("doc_collect") < pos("reconcile_persist"));
-        assert!(pos("reconcile_persist") < pos("doc_sync"));
-        assert!(pos("doc_sync") < pos("doc_dispatch"));
-        assert!(pos("doc_dispatch") < pos("project"));
-        assert!(pos("sync") < pos("file_collect"));
-        assert!(pos("file_collect") < pos("file_admit"));
-        assert!(pos("file_admit") < pos("file_dispatch"));
-        assert!(pos("file_dispatch") < pos("reconcile_persist"));
     }
 
     #[cfg(feature = "ui")]

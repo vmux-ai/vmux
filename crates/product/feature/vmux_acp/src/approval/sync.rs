@@ -23,7 +23,7 @@ impl bevy_app::Plugin for ApprovalSyncPlugin {
         app.add_plugins(ApprovalJobsPlugin)
             .configure_sets(
                 Update,
-                crate::approval::Prepare.after(vmux_ecs::service::ServiceMessageSet),
+                crate::approval::Prepare.after(vmux_transport::ServiceMessageSet),
             )
             .add_systems(
                 Update,

@@ -11,8 +11,8 @@ use bevy_app::prelude::*;
 use bevy_app::prelude::{App, Plugin};
 use bevy_ecs::prelude::Commands;
 use bevy_ecs::prelude::*;
-use vmux_ecs::profile::{ActiveProfile, ProfileDirectories};
 use vmux_ecs::{JobWake, Revision};
+use vmux_profile::{ActiveProfile, ProfileDirectories};
 
 use super::editor::FileView;
 use super::file_lifecycle::EditorFileLoadedSet;

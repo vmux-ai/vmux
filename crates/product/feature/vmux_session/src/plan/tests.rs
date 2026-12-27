@@ -302,7 +302,7 @@ fn service_reconnect_resets_runtime_binding_for_generation_one() {
     fixture
         .app
         .world_mut()
-        .spawn(vmux_ecs::service::ServiceConnected);
+        .spawn(vmux_transport::ServiceConnected);
     fixture.send(1, vec![entry("After restart", PlanItemStatus::Completed)]);
     let summary = fixture.summary().unwrap();
     assert_eq!(summary.revision, 2);

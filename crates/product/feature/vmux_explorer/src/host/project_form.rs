@@ -271,8 +271,8 @@ mod tests {
             .add_observer(Self::deliver);
             app.world_mut()
                 .spawn(vmux_contract::AppearanceState::default());
-            app.world_mut().spawn(vmux_ecs::profile::ProjectsRoot(
-                vmux_ecs::profile::ProjectsDirectory::ensure_at(root.to_path_buf()).unwrap(),
+            app.world_mut().spawn(vmux_profile::ProjectsRoot(
+                vmux_profile::ProjectsDirectory::ensure_at(root.to_path_buf()).unwrap(),
             ));
             let view = app
                 .world_mut()

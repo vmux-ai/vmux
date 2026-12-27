@@ -5,10 +5,10 @@ use vmux_contract::team::Profile;
 use vmux_ecs::layout::tab::{
     Tab, TabDirDecided, TabWorkspace, TabWorktree, TabWorktreeUnavailable,
 };
-use vmux_ecs::service::{ServiceMessageSet, ServiceRequest};
 use vmux_ecs::{EntityTarget, PageMetadata, ProcessAnchor};
 use vmux_feature::manifest::FeaturePlugin;
 use vmux_git::worktree::ValidatedLinkedWorkspace;
+use vmux_transport::{ServiceMessageSet, ServiceRequest};
 use vmux_worktree::TabWorktreeReady;
 
 use super::handoff::PendingHandoff;

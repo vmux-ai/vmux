@@ -5,7 +5,7 @@ use bevy_ecs::prelude::*;
 use tokio::sync::{mpsc, oneshot};
 use vmux_api::inspect::{InspectRemoteRequest, InspectRemoteResponse};
 use vmux_api::protocol::{ClientMessage, ServiceMessage};
-use vmux_ecs::service::{Protocols, Register, Wake};
+use vmux_contract::service::Protocols;
 use vmux_inspect::{
     InspectEntityRequest, InspectEntityResponse, InspectGraphRequest, InspectGraphResponse,
     InspectProbePlugin, InspectProbeUpdateSet, InspectResourceRequest, InspectResourceResponse,
@@ -15,6 +15,7 @@ use vmux_inspect::{
     InspectTraceQueryResponse, InspectWorldRequest, InspectWorldResponse, RuntimeIdentity,
 };
 use vmux_transport::service::{ServiceProtocolConnection, ServiceProtocolHandle};
+use vmux_transport::{Register, Wake};
 
 use super::server::Daemon;
 

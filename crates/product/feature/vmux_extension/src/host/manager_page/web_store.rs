@@ -67,7 +67,7 @@ struct WebStoreInjection<'w, 's> {
     browsers: NonSend<'w, Browsers>,
     entities: Query<'w, 's, ()>,
     injectors: Query<'w, 's, &'static WebStoreInjector>,
-    profiles: Query<'w, 's, vmux_ecs::profile::ActiveProfileQuery>,
+    profiles: Query<'w, 's, vmux_profile::ActiveProfileQuery>,
     roots: Query<'w, 's, Entity, With<crate::host::Binding>>,
     catalog: crate::Catalog<'w, 's>,
     commands: Commands<'w, 's>,

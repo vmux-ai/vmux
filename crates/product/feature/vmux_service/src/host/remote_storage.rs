@@ -2,7 +2,7 @@ use std::time::Duration;
 
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
-use vmux_ecs::service::{
+use vmux_contract::service::{
     PollRemoteAuthorizations, PrepareRemotePairing, PreparedRemotePairing, QueryRemotePairing,
     RelayCredentialSynced, RemoteAuthorizationsPolled, RemoteDeviceRevoked, RemoteExposureSaved,
     RemoteHostBootstrap, RemotePairingPrepared, RemotePairingQueried, RevokeRemoteDevice,

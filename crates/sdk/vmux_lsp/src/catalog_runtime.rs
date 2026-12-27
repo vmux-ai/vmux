@@ -5,11 +5,11 @@ use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
 use serde_json::Value;
 use vmux_artifact::http::{Authorization, Get, GetOutcome};
-use vmux_ecs::profile::{ActiveProfile, ProfileDirectories, ProfilePaths};
 use vmux_ecs::{
     OperationBundle, OperationRetained, OperationState, OperationTarget, ToolOperationSet,
 };
 use vmux_job::{BlockingTaskFailed, BlockingTaskRunning};
+use vmux_profile::{ActiveProfile, ProfileDirectories, ProfilePaths};
 use vmux_tool::io::{ReadFile, ReadFileOutcome, WriteFile, WriteFileOutcome};
 
 use super::catalog::{CatalogReady, Package};
@@ -522,7 +522,7 @@ mod tests {
     use bevy_app::prelude::{App, Plugin};
     use bevy_ecs::prelude::{Add, Commands, Entity, Name, On, With};
     use std::time::{Duration, Instant};
-    use vmux_ecs::profile::Profile;
+    use vmux_profile::Profile;
 
     struct OfflineFixturePlugin;
 

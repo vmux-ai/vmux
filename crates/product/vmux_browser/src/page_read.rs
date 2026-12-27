@@ -4,9 +4,9 @@ use std::time::Duration;
 use bevy::ecs::system::SystemParam;
 use bevy::prelude::*;
 use vmux_api::protocol::{AgentQueryResult, AgentRequestId, ClientMessage};
-use vmux_ecs::service::ServiceRequest;
 use vmux_ecs::time::{Clock, Deadline, DeadlinePlugin, DeadlineReached};
 use vmux_layout::Browser;
+use vmux_transport::ServiceRequest;
 
 use crate::page_backend::{
     PageAutomationSet, PageDocRevision, PageScriptDispatch, PageSnapshotCompleted,

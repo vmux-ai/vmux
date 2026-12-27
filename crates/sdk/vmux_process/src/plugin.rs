@@ -64,7 +64,7 @@ impl Plugin for ProcessPlugin {
                     .chain()
                     .in_set(ProcessStepSet::Finish),
             )
-            .add_systems(vmux_ecs::service::ShutdownComplete, finish_shutdown);
+            .add_systems(vmux_ecs::ShutdownComplete, finish_shutdown);
     }
 }
 

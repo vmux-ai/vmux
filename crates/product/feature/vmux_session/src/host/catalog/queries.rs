@@ -121,13 +121,13 @@ impl ManagerLocations<'_, '_> {
 
 #[derive(SystemParam)]
 pub(crate) struct CatalogViews<'w, 's> {
-    profiles: Query<'w, 's, vmux_ecs::profile::ActiveProfileQuery>,
+    profiles: Query<'w, 's, vmux_profile::ActiveProfileQuery>,
     contexts: Query<'w, 's, &'static crate::provider::NativeContext>,
     bindings: Query<
         'w,
         's,
         (
-            &'static EntityTarget<vmux_ecs::profile::ActiveProfile>,
+            &'static EntityTarget<vmux_profile::ActiveProfile>,
             &'static vmux_contract::ProfileId,
         ),
     >,
@@ -265,7 +265,8 @@ impl CatalogEntities<'_, '_> {
 #[derive(bevy_ecs::system::SystemParam)]
 pub(super) struct CatalogContent<'w, 's> {
     pub(super) sources: crate::catalog::CatalogSources<'w, 's>,
-    pub(super) projects: vmux_ecs::profile::Projects<'w, 's>,
+    pub(super) projects:
+        Query<'w, 's, vmux_profile::ProjectsRootQuery, vmux_profile::ProjectsRootFilter>,
     pub(super) cache: Option<Single<'w, 's, &'static mut RepoInfoCache>>,
     pub(super) providers: crate::provider::Entries<'w, 's>,
     pub(super) plans: crate::PlanProjection<'w, 's>,
@@ -278,7 +279,12 @@ impl CatalogContent<'_, '_> {
     ) -> SessionRepositories {
         SessionRepositories::from(super::RepositorySnapshot {
             catalog,
-            projects_root: self.projects.path().ok(),
+            projects_root: self
+                .projects
+                .single()
+                .map_err(vmux_profile::ProjectsRootError::from)
+                .and_then(|item| item.path())
+                .ok(),
             cache: self
                 .cache
                 .as_mut()

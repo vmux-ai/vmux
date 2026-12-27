@@ -5,9 +5,10 @@ use std::sync::Arc;
 use std::time::Instant;
 use tokio::net::UnixListener;
 use tokio::sync::mpsc;
+use vmux_contract::service::{Operations, Protocols, Remote};
 use vmux_ecs::TokioTask;
-use vmux_ecs::service::{Executor, Operations, Protocols, Register, Remote, Wake};
-use vmux_process::{ProcessRuntime, ProcessRuntimeHandle};
+use vmux_process::{ProcessRuntime, ProcessRuntimeHandle, ProcessService};
+use vmux_transport::{Executor, Register, Wake};
 
 pub use super::peer::TrustedDesktop;
 use super::peer::{ClientPeer, DesktopPeer, PendingClient};
@@ -16,7 +17,7 @@ use crate::remote::authorization::AuthorizationChannels;
 use crate::remote::client_operation::ClientOperations;
 use connection::{Connection, ConnectionRuntime};
 use listener::Listener as ListenerDriver;
-use vmux_transport::service::RemoteOperationHandle;
+use vmux_transport::service::{RemoteOperationHandle, ServiceProtocolHandle};
 use vmux_transport::service_peer::LocalPeer;
 
 mod connection;
@@ -64,7 +65,6 @@ impl Plugin for ServiceDaemonPlugin {
     fn build(&self, app: &mut App) {
         app.add_plugins((
             vmux_process::ProcessPlugin,
-            vmux_process::ProcessServicePlugin,
             crate::remote::RemotePlugin,
             super::control::ControlPlugin,
             super::inspect::DaemonInspectPlugin,
@@ -103,9 +103,11 @@ fn prepare(
         let (authorizations, authorization_runtime) = AuthorizationChannels::open(wake.0.clone());
         commands.entity(entity).insert((
             Name::new("vmux service"),
-            ProcessRuntimeHandle(processes),
+            ProcessRuntimeHandle(processes.clone()),
             Operations(RemoteOperationHandle::from(client_operations)),
-            Protocols::default(),
+            Protocols(vec![ServiceProtocolHandle::from(ProcessService::new(
+                processes,
+            ))]),
             Remote::default(),
             authorizations,
             process_runtime,

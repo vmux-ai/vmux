@@ -1,13 +1,5 @@
-#[cfg(feature = "store")]
-use std::fmt;
-
 use bevy_ecs::prelude::*;
 use bevy_reflect::Reflect;
-#[cfg(feature = "store")]
-use vmux_store::Save;
-
-#[cfg(feature = "store")]
-use crate::{CreatedAt, Uuid};
 
 #[derive(Component, Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord, Reflect)]
 #[reflect(Component)]
@@ -32,72 +24,11 @@ impl Revision {
 #[type_path = "vmux_session"]
 pub struct BaseRevision(pub u64);
 
-#[cfg(feature = "store")]
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum RevisionRecordError {
-    NonAdvancingRevision,
-}
-
-#[cfg(feature = "store")]
-impl fmt::Display for RevisionRecordError {
-    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
-        match self {
-            Self::NonAdvancingRevision => {
-                formatter.write_str("committed revision must advance its base")
-            }
-        }
-    }
-}
-
-#[cfg(feature = "store")]
-impl std::error::Error for RevisionRecordError {}
-
-#[cfg(feature = "store")]
-#[derive(Component, Reflect)]
-#[reflect(Component)]
-#[type_path = "vmux_session"]
-pub struct Record;
-
-#[cfg(feature = "store")]
-#[derive(Bundle)]
-pub struct RecordBundle {
-    record: Record,
-    save: Save,
-    owner: ChildOf,
-    id: Uuid,
-    at: CreatedAt,
-    base: BaseRevision,
-    committed: Revision,
-}
-
-#[cfg(feature = "store")]
-impl RecordBundle {
-    pub fn try_new(
-        owner: Entity,
-        id: Uuid,
-        base: Revision,
-        committed: Revision,
-        at: CreatedAt,
-    ) -> Result<Self, RevisionRecordError> {
-        if committed <= base {
-            return Err(RevisionRecordError::NonAdvancingRevision);
-        }
-        Ok(Self {
-            record: Record,
-            save: Save,
-            owner: ChildOf(owner),
-            id,
-            at,
-            base: BaseRevision(base.0),
-            committed,
-        })
-    }
-}
-
-#[cfg(all(test, feature = "store"))]
+#[cfg(test)]
 mod tests {
     use bevy_reflect::serde::ReflectDeserializer;
     use bevy_reflect::{FromReflect, TypeRegistry};
+    use ron::de::Deserializer;
     use serde::de::DeserializeSeed;
 
     use super::*;
@@ -107,8 +38,7 @@ mod tests {
         let mut registry = TypeRegistry::default();
         registry.register::<Revision>();
         registry.register::<BaseRevision>();
-        let mut revision =
-            ron::de::Deserializer::from_str(r#"{"vmux_session::Revision": (17)}"#).unwrap();
+        let mut revision = Deserializer::from_str(r#"{"vmux_session::Revision": (17)}"#).unwrap();
         let restored = ReflectDeserializer::new(&registry)
             .deserialize(&mut revision)
             .unwrap();
@@ -116,8 +46,7 @@ mod tests {
             Revision::from_reflect(restored.as_ref()),
             Some(Revision(17))
         );
-        let mut base =
-            ron::de::Deserializer::from_str(r#"{"vmux_session::BaseRevision": (16)}"#).unwrap();
+        let mut base = Deserializer::from_str(r#"{"vmux_session::BaseRevision": (16)}"#).unwrap();
         let restored = ReflectDeserializer::new(&registry)
             .deserialize(&mut base)
             .unwrap();

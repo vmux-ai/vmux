@@ -26,7 +26,7 @@ impl Plugin for DispatchPlugin {
 
 #[derive(bevy_ecs::system::SystemParam)]
 struct Accepted<'w, 's> {
-    profiles: Query<'w, 's, vmux_ecs::profile::ActiveProfileQuery>,
+    profiles: Query<'w, 's, vmux_profile::ActiveProfileQuery>,
     contexts: Query<'w, 's, &'static crate::provider::NativeContext>,
     sessions: Query<'w, 's, &'static SessionId, With<Session>>,
     providers: crate::provider::Entries<'w, 's>,
@@ -36,7 +36,7 @@ impl Accepted<'_, '_> {
     fn profile(
         &self,
         entity: Entity,
-        target: &EntityTarget<vmux_ecs::profile::ActiveProfile>,
+        target: &EntityTarget<vmux_profile::ActiveProfile>,
         id: &ProfileId,
     ) -> bool {
         let current = self.profiles.single().ok();
@@ -79,7 +79,7 @@ fn stage(
             &StageOperation,
             &OperationState,
             &Uuid,
-            &EntityTarget<vmux_ecs::profile::ActiveProfile>,
+            &EntityTarget<vmux_profile::ActiveProfile>,
             &ProfileId,
             &vmux_ecs::Order,
             Option<&OperationTarget>,
@@ -176,7 +176,7 @@ fn archive(
             Entity,
             &ArchiveOperation,
             &Uuid,
-            &EntityTarget<vmux_ecs::profile::ActiveProfile>,
+            &EntityTarget<vmux_profile::ActiveProfile>,
             &ProfileId,
             &vmux_ecs::Order,
             Option<&OperationTarget>,
@@ -269,7 +269,7 @@ fn cleanup(
             Option<&SessionId>,
             Option<&ProviderKind>,
             Option<&ProviderSessionId>,
-            &EntityTarget<vmux_ecs::profile::ActiveProfile>,
+            &EntityTarget<vmux_profile::ActiveProfile>,
             &ProfileId,
         ),
         (With<CleanupOperation>, Without<Dispatched>),
@@ -324,7 +324,7 @@ fn restore(
             &EntityTarget<crate::ProviderSessionTombstone>,
             &ProviderKind,
             &ProviderSessionId,
-            &EntityTarget<vmux_ecs::profile::ActiveProfile>,
+            &EntityTarget<vmux_profile::ActiveProfile>,
             &ProfileId,
         ),
         (With<RestoreOperation>, Without<Dispatched>),

@@ -61,14 +61,14 @@ impl AcpPlatform for Host {
 
     #[cfg(feature = "host")]
     fn has_credential(variable: &str) -> bool {
-        let store = vmux_ecs::profile::CredentialStore::current("acp");
+        let store = vmux_profile::CredentialStore::current("acp");
         matches!(store.read(variable), Ok(Some(key)) if !key.is_empty())
     }
 
     #[cfg(feature = "host")]
     fn read_credential(application_data: &Path, variable: &str) -> Result<Option<String>, String> {
-        let store = vmux_ecs::profile::CredentialStore::at(
-            vmux_ecs::profile::Profile::current(),
+        let store = vmux_profile::CredentialStore::at(
+            vmux_profile::Profile::current(),
             application_data.to_path_buf(),
             "acp",
         );
@@ -80,7 +80,7 @@ impl AcpPlatform for Host {
 
     #[cfg(feature = "host")]
     fn write_credential(variable: &str, value: &[u8]) -> Result<(), String> {
-        vmux_ecs::profile::CredentialStore::current("acp")
+        vmux_profile::CredentialStore::current("acp")
             .write(variable, value)
             .map_err(|error| error.to_string())
     }

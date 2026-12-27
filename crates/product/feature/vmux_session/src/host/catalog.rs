@@ -242,14 +242,19 @@ fn choose_directory(
     trigger: On<vmux_ecs::UiEvent<SessionsChooseDirectory>>,
     views: CatalogViews,
     pending: Query<&PendingDirectoryPicker>,
-    projects: vmux_ecs::profile::Projects,
+    projects: Query<vmux_profile::ProjectsRootQuery, vmux_profile::ProjectsRootFilter>,
     mut commands: Commands,
 ) {
     let webview = trigger.event().page;
     if !views.manager_contains(webview) || pending.iter().any(|picker| picker.webview == webview) {
         return;
     }
-    let project_root = projects.path().ok().map(Path::to_path_buf);
+    let project_root = projects
+        .single()
+        .map_err(vmux_profile::ProjectsRootError::from)
+        .and_then(|item| item.path())
+        .ok()
+        .map(Path::to_path_buf);
     let initial = PathBuf::from(DirectoryPicker {
         requested: &trigger.event().payload.current_dir,
         projects: project_root.as_deref(),

@@ -11,7 +11,7 @@ use super::{
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
 use vmux_api::remote::{RemotePhase, RemoteRequest};
-use vmux_ecs::service::{
+use vmux_contract::service::{
     PrepareRemotePairing, QueryRemotePairing, RemoteExposureSaved, RemotePairingPrepared,
     RemotePairingQueried, SetRemoteExposure,
 };

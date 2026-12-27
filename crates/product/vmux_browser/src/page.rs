@@ -31,7 +31,7 @@ impl Plugin for PagePlugin {
             DeadlinePlugin::<PageOpenDeadline>::default(),
             DeadlinePlugin::<RendererRecoveryDeadline>::default(),
         ))
-        .add_message::<vmux_ecs::service::ServiceRequest>()
+        .add_message::<vmux_transport::ServiceRequest>()
         .add_message::<PageOpenRequest>()
         .add_message::<CefPageAttachRequest>()
         .add_message::<PendingNavigationUpdate>()
@@ -188,7 +188,7 @@ fn apply_pending_navigation(
     mut updates: PopulatedMessageReader<PendingNavigationUpdate>,
     existing: Query<(Entity, &PendingNavigationSnapshot)>,
     mut commands: Commands,
-    mut service_requests: MessageWriter<vmux_ecs::service::ServiceRequest>,
+    mut service_requests: MessageWriter<vmux_transport::ServiceRequest>,
 ) {
     let mut pending = existing
         .iter()
@@ -247,7 +247,7 @@ fn respond_open_tasks(
     stacks: Query<(&PageNavigation, Option<&ChildOf>)>,
     mut pending_navigation: MessageWriter<PendingNavigationUpdate>,
     mut commands: Commands,
-    mut service_requests: MessageWriter<vmux_ecs::service::ServiceRequest>,
+    mut service_requests: MessageWriter<vmux_transport::ServiceRequest>,
 ) {
     let now = time.uptime();
     for (entity, task, error, await_snapshot, has_deadline) in &tasks {

@@ -2,7 +2,7 @@ use bevy::prelude::*;
 use vmux_api::protocol::{
     AgentRunStatus, ClientMessage, ServiceMessage, SharedEvent, SharedMessage,
 };
-use vmux_ecs::service::{ServiceInbound, ServiceMessageIngressSet, ServiceRequest};
+use vmux_transport::{ServiceInbound, ServiceMessageIngressSet, ServiceRequest};
 
 use super::contract::{
     ConfigOption, PendingApproval, RecentSessionEntry, RunStatusKind, StartPhase, TranscriptEntry,

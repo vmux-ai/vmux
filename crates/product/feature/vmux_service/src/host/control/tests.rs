@@ -7,8 +7,8 @@ use vmux_api::control::{
     ControlHello, ControlLease, ControlToken, CredentialOffer, CredentialWithdraw,
 };
 use vmux_api::protocol::{ClientMessage, ServiceMessage};
-use vmux_ecs::service::Executor;
 use vmux_test::TestTempDir;
+use vmux_transport::Executor;
 use vmux_transport::service::ServiceConnection;
 use vmux_transport::service_peer::CodeRequirement;
 

@@ -2,12 +2,12 @@ use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
 use serde::Deserialize;
 use vmux_api::protocol::{AgentPayload, AgentRequest};
-use vmux_ecs::service::ServiceRequest;
 use vmux_ecs::{AgentOpenBeside, ProcessAnchor, ToolCallSet};
 use vmux_feature::manifest::FeaturePlugin;
 use vmux_tool::{
     AddedTool, ToolCommand, ToolInputPlugin, ToolQuery, ToolQueryHandled, ToolQueryRequest,
 };
+use vmux_transport::ServiceRequest;
 
 #[vmux_api::agent(Copy, Eq)]
 pub(crate) struct AgentVaultStatus;

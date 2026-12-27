@@ -6,8 +6,8 @@ use vmux_contract::session::onboarding::{
 };
 use vmux_contract::session::surface::{SessionManagerView, SessionViews};
 use vmux_contract::session::{AgentId, Session, SessionId};
-use vmux_ecs::service::ServiceRequest;
 use vmux_ecs::{TaskPoll, UiEvent, UiIpcEventPlugin, UiStateWriter};
+use vmux_transport::ServiceRequest;
 
 use super::onboarding::{AgentCredential, AgentKey};
 use crate::platform::{AcpPlatform, Host};

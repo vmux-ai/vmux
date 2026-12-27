@@ -5,11 +5,11 @@ use bevy::prelude::*;
 use bevy::window::PrimaryWindow;
 use vmux_api::protocol::ClientMessage;
 use vmux_command::CommandInvocation;
-use vmux_ecs::service::ServiceRequest;
 use vmux_setting::SettingsSaveRequest;
 use vmux_shortcut::PendingPrefix;
 use vmux_space::SpaceConfig;
 use vmux_terminal::{DeletePasteBufferRequest, PasteBufferEntityRequest};
+use vmux_transport::ServiceRequest;
 
 use crate::input::{
     CsiInput, DecodedKey, MouseEvent, PowerModalInput, PromptExecContext, RawKeyInput,

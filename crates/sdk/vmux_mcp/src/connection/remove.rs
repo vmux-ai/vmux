@@ -4,8 +4,8 @@ use crate::mcp_config::McpConfigFile;
 use crate::mcp_config::{McpConfigLoaded, McpConfigWritten};
 use bevy::ecs::query::QueryFilter;
 use bevy::prelude::*;
-use vmux_ecs::profile::McpCredentials;
 use vmux_ecs::{EntityTarget, IoTask, IoTaskPlugin, IoTaskSet, OperationCompleted};
+use vmux_profile::McpCredentials;
 use vmux_profile::mcp_credentials::{McpCredentialTransaction, McpOauthCredentials};
 use vmux_tool::ToolStore;
 use vmux_tool::storage::StoreLease;
@@ -100,7 +100,7 @@ fn begin(
     credentials: Query<(
         Entity,
         &McpCredentials,
-        Option<&vmux_ecs::profile::ProfileDirectories>,
+        Option<&vmux_profile::ProfileDirectories>,
     )>,
     mut commands: Commands,
 ) {
@@ -168,8 +168,8 @@ mod tests {
     use super::*;
     use bevy::tasks::{IoTaskPool, TaskPoolBuilder, futures_lite::future};
     use std::time::{Duration, Instant};
-    use vmux_ecs::profile::mcp_credentials::McpCredentialAccess;
     use vmux_ecs::{OperationBundle, OperationError, OperationRetained, OperationState, TaskError};
+    use vmux_profile::mcp_credentials::McpCredentialAccess;
 
     #[test]
     fn credential_removal_failure_restores_configuration_and_reports_rollback_failure() {
@@ -306,7 +306,7 @@ mod tests {
         ));
         let owner = app
             .world_mut()
-            .spawn((credentials, vmux_ecs::profile::ProfileDirectories(paths)))
+            .spawn((credentials, vmux_profile::ProfileDirectories(paths)))
             .id();
         let catalog = app
             .world_mut()

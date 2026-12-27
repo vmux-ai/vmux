@@ -5,10 +5,11 @@ use vmux_api::control::{
     ControlCredentialSet, ControlHello, ControlReady, CredentialOffer, CredentialOutcome,
     CredentialReply, CredentialWithdraw,
 };
-use vmux_ecs::service::{Protocols, Register, Wake};
+use vmux_contract::service::Protocols;
 use vmux_ecs::{OperationBundle, Revision, TokioTask};
 use vmux_flag::http::{Credential, CredentialSource, Endpoint};
 use vmux_flag::{InstallationScope, ReleaseProvider, Set};
+use vmux_transport::{Register, Wake};
 
 use super::peer::{ClientPeer, DesktopPeer, TrustedDesktop};
 use super::server::{Client, Daemon};

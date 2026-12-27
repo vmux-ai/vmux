@@ -5,7 +5,7 @@ use vmux_api::protocol::{
     SharedResponse,
 };
 use vmux_api::session::ClientOpId;
-use vmux_ecs::service::Operations;
+use vmux_contract::service::Operations;
 use vmux_ecs::{EntityTarget, OperationTarget, Uuid};
 
 use super::remote::{Live, RemoteSet, Response, Waiting};

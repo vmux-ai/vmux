@@ -10,10 +10,10 @@ use vmux_ecs::layout::surface::LayoutCef;
 use vmux_ecs::layout::tab::Tab;
 use vmux_ecs::layout::window::WindowScope;
 use vmux_ecs::page::PageReady;
-use vmux_ecs::profile::ActiveProfileQuery;
 use vmux_ecs::ui::UiIpcReady;
 use vmux_ecs::{UiState, UiStateWrite};
 use vmux_feature::settings::SettingsSaveRequest;
+use vmux_profile::ActiveProfileQuery;
 
 use crate::settings::{SpaceConfig, SpaceConfigRead, SpaceKey};
 

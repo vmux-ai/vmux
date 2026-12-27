@@ -1,5 +1,5 @@
 use bevy::prelude::MessageWriter;
-use vmux_ecs::service::ServiceRequest;
+use vmux_transport::ServiceRequest;
 
 use crate::render::HitMap;
 use crate::session::{PaneResizeDrag, SidebarResizeDrag, TuiDisplay, TuiModals};

@@ -109,7 +109,7 @@ fn page_open_is_canceled_when_its_stack_is_gone() {
     assert!(app.world().get_entity(task).is_err());
     assert_eq!(
         app.world_mut()
-            .resource_mut::<Messages<vmux_ecs::service::ServiceRequest>>()
+            .resource_mut::<Messages<vmux_transport::ServiceRequest>>()
             .drain()
             .count(),
         1
@@ -136,7 +136,7 @@ fn page_open_is_canceled_when_its_navigation_is_missing() {
     assert!(app.world().get_entity(task).is_err());
     assert_eq!(
         app.world_mut()
-            .resource_mut::<Messages<vmux_ecs::service::ServiceRequest>>()
+            .resource_mut::<Messages<vmux_transport::ServiceRequest>>()
             .drain()
             .count(),
         1
@@ -148,7 +148,7 @@ fn page_open_snapshot_waits_for_its_requested_surface() {
     let mut app = App::new();
     app.add_plugins(MinimalPlugins)
         .add_message::<PendingNavigationUpdate>()
-        .add_message::<vmux_ecs::service::ServiceRequest>()
+        .add_message::<vmux_transport::ServiceRequest>()
         .add_systems(Update, respond_open_tasks);
     let request = PageOpenId::new();
     let stack = app

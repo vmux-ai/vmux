@@ -6,7 +6,7 @@ use vmux_ecs::ComputeFocusSet;
 use vmux_ecs::layout::stack::ActiveTabParam;
 use vmux_ecs::layout::tab::TabHierarchy;
 use vmux_ecs::notify::{BellReceived, TerminalAlertUnseen};
-use vmux_ecs::service::ServiceMessageSet;
+use vmux_transport::ServiceMessageSet;
 
 use super::input_queue::TerminalProcessIndex;
 use super::service::TerminalViewportUpdate;

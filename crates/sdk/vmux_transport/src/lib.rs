@@ -1,4 +1,10 @@
 pub use device::DeviceId;
+#[cfg(all(not(target_os = "ios"), feature = "ecs"))]
+pub use ecs::{
+    Executor, Register, Restarting, ServiceConnected, ServiceDetaching, ServiceInbound,
+    ServiceMessageIngressSet, ServiceMessagePlugin, ServiceMessageSet, ServicePersistent,
+    ServiceRequest, ServiceUnavailable, ShutdownSet, Wake,
+};
 pub use local_endpoint::{
     HostName, LinuxExeRequirement, NamedPipeAddress, PeerCredentials, WindowsImageRequirement,
 };
@@ -10,6 +16,8 @@ pub use quic::{
 pub use runtime::SingleWorkerRuntime;
 
 pub mod device;
+#[cfg(all(not(target_os = "ios"), feature = "ecs"))]
+pub mod ecs;
 pub mod framing;
 pub mod local_endpoint;
 pub mod pairing;

@@ -8,8 +8,8 @@ use crate::oauth::{
 use bevy::ecs::query::QueryFilter;
 use bevy::prelude::*;
 use std::time::Instant;
-use vmux_ecs::profile::McpCredentials;
 use vmux_ecs::{EntityTarget, IoTask, IoTaskPlugin, IoTaskSet, OperationCompleted};
+use vmux_profile::McpCredentials;
 use vmux_profile::mcp_credentials::{McpCredentialTransaction, McpOauthCredentials};
 use vmux_tool::ToolStore;
 use vmux_tool::storage::StoreLease;
@@ -159,7 +159,7 @@ fn begin(
     credentials: Query<(
         Entity,
         &McpCredentials,
-        Option<&vmux_ecs::profile::ProfileDirectories>,
+        Option<&vmux_profile::ProfileDirectories>,
     )>,
     mut commands: Commands,
 ) {

@@ -14,7 +14,7 @@ use vmux_contract::agent::{
 use vmux_contract::space::WorkspaceCwd;
 use vmux_ecs::AgentPaneDirection;
 use vmux_ecs::layout::pane::{Pane, PaneSplit, PlaceStackRequest, SpawnCounter};
-use vmux_ecs::profile::ProjectsDirectory;
+use vmux_profile::ProjectsDirectory;
 
 use super::super::dispatch::{AllocateRun, PreparedRun};
 use super::super::targeting::{RunTerminalCandidate, RunTerminals};

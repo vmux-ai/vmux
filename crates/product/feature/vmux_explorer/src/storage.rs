@@ -80,7 +80,7 @@ impl ExplorerStorage<'_> {
     }
 
     pub(crate) fn project_root(self) -> PathBuf {
-        let knowledge = vmux_ecs::profile::ProfilePaths::current()
+        let knowledge = vmux_profile::ProfilePaths::current()
             .config()
             .join("knowledge");
         let base = if self.0.is_dir() {

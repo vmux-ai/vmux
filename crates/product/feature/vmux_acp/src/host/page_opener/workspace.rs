@@ -8,8 +8,8 @@ use vmux_contract::terminal::TerminalLaunch;
 use vmux_ecs::launcher::StartInlineTransition;
 use vmux_ecs::layout::space::FocusedSpace;
 use vmux_ecs::layout::tab::{Tab, TabWorkspace};
-use vmux_ecs::profile::Projects;
 use vmux_ecs::{GlobalStartupDir, PageNavigation, PageOpenTask};
+use vmux_profile::{ProjectsRootFilter, ProjectsRootQuery};
 
 #[derive(SystemParam)]
 pub(in crate::host) struct AgentPageOpenWorkspace<'w, 's> {
@@ -21,7 +21,7 @@ pub(in crate::host) struct AgentPageOpenWorkspace<'w, 's> {
     workspaces: Query<'w, 's, &'static mut TabWorkspace>,
     child_of: Query<'w, 's, &'static ChildOf>,
     launches: Query<'w, 's, &'static TerminalLaunch>,
-    projects: Projects<'w, 's>,
+    projects: Query<'w, 's, ProjectsRootQuery, ProjectsRootFilter>,
     transitions: Query<'w, 's, &'static StartInlineTransition>,
     navigations: Query<'w, 's, &'static PageNavigation>,
 }
@@ -90,7 +90,9 @@ impl AgentPageOpenWorkspace<'_, '_> {
             return Ok(startup);
         }
         self.projects
-            .path()
+            .single()
+            .map_err(vmux_profile::ProjectsRootError::from)
+            .and_then(|item| item.path())
             .map(Path::to_path_buf)
             .map_err(|e| e.to_string())
     }

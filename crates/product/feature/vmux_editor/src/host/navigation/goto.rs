@@ -175,7 +175,7 @@ fn knowledge_link_open(
 ) {
     let entity = trigger.event().page;
     let request = &trigger.event().payload;
-    let root = vmux_ecs::profile::ProfilePaths::current()
+    let root = vmux_profile::ProfilePaths::current()
         .config()
         .join("knowledge");
     let requested = PathBuf::from(&request.path);

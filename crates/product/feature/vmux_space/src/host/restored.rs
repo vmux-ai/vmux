@@ -135,7 +135,7 @@ mod tests {
     use bevy_ecs::relationship::RelationshipTarget;
     use vmux_contract::session::{Session, SessionId};
     use vmux_contract::store::WorkspaceRestoreValidator;
-    use vmux_ecs::store::RestoreValidatorOps;
+    use vmux_store::RestoreValidatorOps;
 
     #[test]
     fn recovery_refuses_duplicate_identities_before_discarding_orphaned_scaffolds() {
@@ -224,7 +224,7 @@ mod tests {
             RestoreValidatorOps(WorkspaceRestoreValidator::ownership::<
                 vmux_ecs::layout::space::Space,
             >())
-            .validate(&recovered, &vmux_ecs::store::TypeRegistry::default())
+            .validate(&recovered, &vmux_store::TypeRegistry::default())
             .is_err()
         );
     }
@@ -272,7 +272,7 @@ mod tests {
             RestoreValidatorOps(WorkspaceRestoreValidator::ownership::<
                 vmux_ecs::layout::space::Space,
             >())
-            .validate(&recovered, &vmux_ecs::store::TypeRegistry::default())
+            .validate(&recovered, &vmux_store::TypeRegistry::default())
             .is_ok()
         );
         let saved = recovered
@@ -328,7 +328,7 @@ mod tests {
             RestoreValidatorOps(WorkspaceRestoreValidator::ownership::<
                 vmux_ecs::layout::space::Space,
             >())
-            .validate(&recovered, &vmux_ecs::store::TypeRegistry::default())
+            .validate(&recovered, &vmux_store::TypeRegistry::default())
             .is_err()
         );
     }

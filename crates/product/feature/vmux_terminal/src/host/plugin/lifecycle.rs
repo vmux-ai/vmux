@@ -7,10 +7,10 @@ use vmux_ecs::LastActivatedAt;
 use vmux_ecs::layout::pane::Pane;
 use vmux_ecs::layout::stack::Stack;
 use vmux_ecs::page::PaneRestartRequest;
-use vmux_ecs::service::{
+use vmux_ecs::{DomainSet, KeyboardOwner, PageMetadata, PipelinePlugin, PresentSet};
+use vmux_transport::{
     ServiceConnected, ServiceDetaching, ServiceMessageSet, ServicePersistent, ServiceRequest,
 };
-use vmux_ecs::{DomainSet, KeyboardOwner, PageMetadata, PipelinePlugin, PresentSet};
 
 use super::TerminalPlugin;
 use super::bundles::{

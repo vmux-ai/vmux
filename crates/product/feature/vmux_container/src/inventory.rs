@@ -7,12 +7,12 @@ use bevy_ecs::prelude::*;
 use bevy_ecs::query::QueryData;
 use bevy_tasks::{IoTaskPool, Task};
 use serde::{Deserialize, Serialize};
-use vmux_ecs::store::{
+use vmux_ecs::time::{Clock, Deadline, DeadlinePlugin};
+use vmux_ecs::{JobWake, Revision, TaskPoll, UiIpcEventPlugin};
+use vmux_store::{
     DocumentFormat, DocumentLoaded, DocumentPlugin, DocumentSaved, DocumentStoreConfig,
     DocumentStoreSet,
 };
-use vmux_ecs::time::{Clock, Deadline, DeadlinePlugin};
-use vmux_ecs::{JobWake, Revision, TaskPoll, UiIpcEventPlugin};
 use vmux_vm::{Container as DockerContainer, DockerClient, DockerPort, Settings};
 
 use crate::event::{

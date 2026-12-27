@@ -47,25 +47,9 @@ pub(crate) struct AgentConfigPaths {
     vibe_config: PathBuf,
 }
 
-impl AgentConfigPaths {
-    const KNOWLEDGE_START: &'static str = "<!-- vmux-knowledge:start -->";
-    const KNOWLEDGE_END: &'static str = "<!-- vmux-knowledge:end -->";
-    const CODEX_SKILLS_START: &'static str = "# vmux-knowledge-skills:start";
-    const CODEX_SKILLS_END: &'static str = "# vmux-knowledge-skills:end";
-    const MIN_CODEX_PROJECT_DOC_BYTES: usize = 1024 * 1024;
-    const CODEX_PROJECT_DOC_HEADROOM: usize = 256 * 1024;
-
-    pub(crate) fn sync_vault(vault: &KnowledgeVault, env: &KnowledgeEnvConfig) -> io::Result<()> {
-        let io = VaultIo(&vault.root);
-        io.memories().import_external_with(env)?;
-        let (skills, memories) = (io.skills().into_path(), io.memories().into_path());
-        std::fs::create_dir_all(&skills)?;
-        std::fs::create_dir_all(&memories)?;
-        Self::from_env(env).sync(&skills, &memories, &vault.root.join("AGENTS.md"))
-    }
-
-    fn from_env(env: &KnowledgeEnvConfig) -> Self {
-        let paths = vmux_ecs::profile::ProfilePaths::current();
+impl From<&KnowledgeEnvConfig> for AgentConfigPaths {
+    fn from(env: &KnowledgeEnvConfig) -> Self {
+        let paths = vmux_profile::ProfilePaths::current();
         let claude = paths.agent_config_directory(env.claude_config_dir.clone(), ".claude");
         let codex = paths.agent_config_directory(env.codex_home.clone(), ".codex");
         let vibe = paths.agent_config_directory(env.vibe_home.clone(), ".vibe");
@@ -80,6 +64,24 @@ impl AgentConfigPaths {
             vibe_instructions: vibe.join("AGENTS.md"),
             vibe_config: vibe.join("config.toml"),
         }
+    }
+}
+
+impl AgentConfigPaths {
+    const KNOWLEDGE_START: &'static str = "<!-- vmux-knowledge:start -->";
+    const KNOWLEDGE_END: &'static str = "<!-- vmux-knowledge:end -->";
+    const CODEX_SKILLS_START: &'static str = "# vmux-knowledge-skills:start";
+    const CODEX_SKILLS_END: &'static str = "# vmux-knowledge-skills:end";
+    const MIN_CODEX_PROJECT_DOC_BYTES: usize = 1024 * 1024;
+    const CODEX_PROJECT_DOC_HEADROOM: usize = 256 * 1024;
+
+    pub(crate) fn sync_vault(vault: &KnowledgeVault, env: &KnowledgeEnvConfig) -> io::Result<()> {
+        let io = VaultIo(&vault.root);
+        io.memories().import_external_with(env)?;
+        let (skills, memories) = (io.skills().into_path(), io.memories().into_path());
+        std::fs::create_dir_all(&skills)?;
+        std::fs::create_dir_all(&memories)?;
+        Self::from(env).sync(&skills, &memories, &vault.root.join("AGENTS.md"))
     }
 
     fn sync(&self, skills_root: &Path, memories_root: &Path, canonical: &Path) -> io::Result<()> {

@@ -33,7 +33,7 @@ impl Plugin for HandoffPlugin {
             (
                 request_load.before(JobSet::Submit),
                 request_save
-                    .after(vmux_ecs::service::ServiceMessageSet)
+                    .after(vmux_transport::ServiceMessageSet)
                     .before(JobSet::Submit),
                 (submit_load, submit_save).in_set(JobSet::Submit),
                 apply_load.after(JobSet::Apply),
@@ -234,7 +234,7 @@ fn spawn(existing: Query<(), With<HandoffRoot>>, mut commands: Commands) {
     commands.spawn((
         Name::new("Agent handoff directory"),
         HandoffRoot(
-            vmux_ecs::profile::ProfilePaths::current()
+            vmux_profile::ProfilePaths::current()
                 .profile()
                 .join("handoffs"),
         ),

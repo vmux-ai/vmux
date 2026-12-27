@@ -11,12 +11,12 @@ use bevy_ecs::schedule::IntoScheduleConfigs;
 use bevy_ecs::system::{Commands, If, Populated, Query, Res, Single};
 use serde::{Deserialize, Serialize};
 use tokio::task::JoinHandle;
-use vmux_ecs::store::{
+use vmux_ecs::{JobWake, OperationRetained, OperationState, TokioRuntime};
+use vmux_path::{BoundedFile, FileCodecError};
+use vmux_store::{
     DocumentFlushRequest, DocumentFormat, DocumentLoaded, DocumentPlugin, DocumentReloadRequest,
     DocumentSaved, DocumentStoreConfig, DocumentStoreSet, DocumentWriteMode,
 };
-use vmux_ecs::{JobWake, OperationRetained, OperationState, TokioRuntime};
-use vmux_path::{BoundedFile, FileCodecError};
 
 use super::StreamHandle;
 use crate::client::credentials::Credentials;

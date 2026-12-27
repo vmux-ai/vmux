@@ -38,7 +38,6 @@ pub struct SpawnCounter(pub u64);
 #[component(storage = "SparseSet")]
 #[reflect(Component)]
 #[type_path = "vmux_desktop::layout::pane"]
-#[cfg_attr(feature = "store", require(crate::store::Save))]
 pub struct SynchronizePanes;
 
 #[derive(Message, Clone)]

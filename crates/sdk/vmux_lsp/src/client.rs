@@ -6,7 +6,7 @@ use std::sync::atomic::{AtomicBool, AtomicI64, Ordering};
 use std::thread::JoinHandle;
 use std::time::Duration;
 
-use vmux_ecs::profile::ProfilePaths;
+use vmux_profile::ProfilePaths;
 
 use crate::framing::LspFrame;
 use crate::platform::{Host, LspEnvConfig, LspPlatform};

@@ -152,8 +152,9 @@ tempfile = "3"
 tokio = { workspace = true, optional = true }
 uuid = { workspace = true, optional = true }
 vmux_api = { path = "../crates/sdk/vmux_api", optional = true, features = ["product"] }
-vmux_app = { path = "../crates/product/vmux_app", features = ["contracts", "manifest", "hosting", "project", "jobs", "watch", "store", "flex", "layout", "menu"] }
-vmux_ecs = { path = "../crates/sdk/vmux_ecs", features = ["store", "watch"] }
+vmux_app = { path = "../crates/product/vmux_app", features = ["contracts", "host", "manifest", "hosting", "project", "jobs", "watch", "store", "flex", "layout", "menu"] }
+vmux_ecs = { path = "../crates/sdk/vmux_ecs", features = ["watch"] }
+vmux_store = { path = "../crates/sdk/vmux_store" }
 vmux_sdk = { path = "../crates/sdk/vmux_sdk", optional = true }
 vmux_tui = { path = "../crates/product/app/vmux_tui", features = ["framework"] }
 vmux_tui_dom = { path = "../crates/sdk/vmux_tui_dom", default-features = false, features = ["theme"], optional = true }

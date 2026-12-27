@@ -33,7 +33,6 @@ pub struct MainColumn;
 #[derive(Component, Reflect, Clone, Copy, Debug, Default, PartialEq)]
 #[reflect(Component)]
 #[type_path = "vmux_desktop::layout::window"]
-#[cfg_attr(feature = "store", require(crate::store::Save))]
 pub struct WindowGeometry {
     pub fullscreen: bool,
     pub position: Option<IVec2>,

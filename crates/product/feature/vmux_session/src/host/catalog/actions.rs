@@ -262,7 +262,7 @@ fn scope_projection(
     trigger: On<ScopeProjectionRequest>,
     owners: Query<(Has<SessionManagerView>, Has<SessionView>)>,
     sources: crate::catalog::CatalogSources,
-    profiles: Query<vmux_ecs::profile::ActiveProfileQuery>,
+    profiles: Query<vmux_profile::ActiveProfileQuery>,
     mut commands: Commands,
 ) {
     let target = trigger.event().webview;

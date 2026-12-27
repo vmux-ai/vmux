@@ -13,9 +13,9 @@ use vmux_contract::agent::{
     AgentRequestRouteSet, AgentSessionRoot, CommandOrigin,
 };
 pub use vmux_contract::session::surface::{PendingAgentChoice, USER_CHOICE_REQUESTED};
-use vmux_ecs::service::ServiceRequest;
 use vmux_ecs::{Description, EntityTarget, PageOpenTarget};
 use vmux_session::{AgentId, Route, RunApproval, RunState, Session, SessionId};
+use vmux_transport::ServiceRequest;
 
 use super::projections::{ChatSynced, SessionView};
 use super::start::StartRequest;

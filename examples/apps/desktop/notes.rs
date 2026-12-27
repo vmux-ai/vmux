@@ -203,5 +203,5 @@ struct Note;
 #[reflect(Component)]
 struct NoteId(String);
 
-#[vmux_ecs::store(track; Note, NoteId, Name, Revision)]
+#[vmux_store::store(track; Note, NoteId, Name, Revision)]
 struct NotesStore;

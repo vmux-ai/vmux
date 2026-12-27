@@ -6,15 +6,15 @@ use bevy_ecs::prelude::*;
 use serde::{Deserialize, Serialize};
 use vmux_artifact::http::{Get, GetOutcome};
 use vmux_contract::space::{SpaceKey, SpaceWorkspaces};
-use vmux_ecs::profile::{ActiveProfile, ProfileDirectories, ProfilePaths};
-use vmux_ecs::store::{
-    DocumentFlushRequest, DocumentFormat, DocumentLoaded, DocumentPlugin, DocumentReloadRequest,
-    DocumentSaved, DocumentStoreConfig, DocumentStoreSet,
-};
 use vmux_ecs::{
     DomainSet, OperationBundle, OperationRetained, OperationState, OperationTarget, PipelinePlugin,
 };
 use vmux_job::BlockingTaskFailed;
+use vmux_profile::{ActiveProfile, ProfileDirectories, ProfilePaths};
+use vmux_store::{
+    DocumentFlushRequest, DocumentFormat, DocumentLoaded, DocumentPlugin, DocumentReloadRequest,
+    DocumentSaved, DocumentStoreConfig, DocumentStoreSet,
+};
 
 use super::registry::{Registry, RegistryAgent};
 use crate::policy::{AcpRegistryPolicy, PolicyLoaded};

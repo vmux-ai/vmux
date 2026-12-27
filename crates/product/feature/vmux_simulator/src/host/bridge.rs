@@ -14,8 +14,8 @@ use super::{
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
 use vmux_api::protocol::{AgentImage, AgentQueryResult, AgentRequestId, ClientMessage};
-use vmux_ecs::service::ServiceRequest;
 use vmux_tool::ToolQueryMessage;
+use vmux_transport::ServiceRequest;
 
 pub(super) struct SimulatorQueryBridgePlugin;
 

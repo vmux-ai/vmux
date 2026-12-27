@@ -2,8 +2,8 @@ use std::path::{Path, PathBuf};
 
 use bevy_app::prelude::{App, Plugin, Update};
 use bevy_ecs::prelude::{Commands, Entity, IntoScheduleConfigs, Name, Query, Res};
-use vmux_ecs::profile::ProjectsRoot;
 use vmux_ecs::{Cwd, JobWake};
+use vmux_profile::ProjectsRoot;
 use vmux_project::contract::{ProjectDetailView, ProjectEntry};
 use vmux_project::filesystem::{FileWake, FilesystemPlugin};
 use vmux_project::{ProjectId, ProjectPlugin, ProjectRoute, Root};

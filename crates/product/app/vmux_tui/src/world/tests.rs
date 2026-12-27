@@ -6,12 +6,12 @@ use bevy::input::ButtonState;
 use bevy::input::keyboard::KeyboardInput;
 use vmux_api::protocol::ClientMessage;
 use vmux_api::protocol::ProcessId;
-use vmux_ecs::service::ServiceRequest;
 use vmux_ecs::{PageMetadata, UiEvent, UiState};
 use vmux_layout::event::TabCreateRequest;
 use vmux_setting::SettingPlugin;
 use vmux_setting::event::SettingsRequest;
 use vmux_shortcut::PendingPrefix;
+use vmux_transport::ServiceRequest;
 
 use super::*;
 use crate::input::DecodedKey;
@@ -101,7 +101,7 @@ fn workspace_store_persists_and_restores_active_space_across_tui_sessions() {
     }
     let save_path = first
         .world_mut()
-        .query_filtered::<&vmux_ecs::store::StorePath, With<vmux_ecs::store::AutoSave<vmux_contract::store::WorkspaceStore>>>()
+        .query_filtered::<&vmux_store::StorePath, With<vmux_store::AutoSave<vmux_contract::store::WorkspaceStore>>>()
         .iter(first.world())
         .next()
         .expect("WorkspaceStore must be registered")
@@ -678,7 +678,7 @@ fn settings_spaces_seed_without_duplicating_bootstrap_space_and_survive_restore(
     }
     let save_path = first
         .world_mut()
-        .query_filtered::<&vmux_ecs::store::StorePath, With<vmux_ecs::store::AutoSave<vmux_contract::store::WorkspaceStore>>>()
+        .query_filtered::<&vmux_store::StorePath, With<vmux_store::AutoSave<vmux_contract::store::WorkspaceStore>>>()
         .iter(first.world())
         .next()
         .expect("WorkspaceStore must be registered")
@@ -755,7 +755,7 @@ fn tui_and_desktop_share_spaces_active_space_and_projects_via_settings() {
     let mut tui = boot_test_app(120, 36, tui_store.clone(), desktop_cfg);
     let paths = tui
         .world_mut()
-        .query::<&vmux_ecs::profile::ProfileDirectories>()
+        .query::<&vmux_profile::ProfileDirectories>()
         .single(tui.world())
         .expect("profile directories must exist")
         .0
@@ -872,17 +872,17 @@ fn detach_live_terminals_emits_detach_only_for_persistent_service_and_persists_p
     app.update();
     assert!(
         app.world()
-            .get_resource::<vmux_ecs::service::ServiceDetaching>()
+            .get_resource::<vmux_transport::ServiceDetaching>()
             .is_none(),
         "embedded mode must not enter ServiceDetaching"
     );
 
-    app.world_mut().spawn(vmux_ecs::service::ServicePersistent);
+    app.world_mut().spawn(vmux_transport::ServicePersistent);
     app.world_mut().write_message(TuiDetachRequest);
     app.update();
     assert!(
         app.world()
-            .get_resource::<vmux_ecs::service::ServiceDetaching>()
+            .get_resource::<vmux_transport::ServiceDetaching>()
             .is_some(),
         "persistent daemon mode must mark ServiceDetaching on detach"
     );

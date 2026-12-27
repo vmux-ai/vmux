@@ -5,11 +5,11 @@ use bevy_ecs::prelude::*;
 use vmux_api::command_bar::OpenRequest;
 use vmux_api::open_target::OpenTarget;
 use vmux_ecs::UiEvent;
-use vmux_ecs::profile::{ActiveProfile, Profile, ProfileDirectories, ProfilePaths};
 use vmux_feature::command::{
     Binding, CommandDefinition, CommandInvocation, CommandRuntimePlugin, KeyCombo, KeyContext,
     Keymap, Shortcut, Source, When,
 };
+use vmux_profile::{ActiveProfile, Profile, ProfileDirectories, ProfilePaths};
 use vmux_session::event::{ManagerSelectionChanged, SessionsArchive};
 use vmux_session::host::SessionManagerView;
 use vmux_session::state::ManagerUiState;

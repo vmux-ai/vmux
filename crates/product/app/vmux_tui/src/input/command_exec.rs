@@ -7,12 +7,12 @@ use vmux_api::protocol::{ClientMessage, ProcessId};
 use vmux_api::space::{ProjectActivateRequest, ProjectForgetRequest};
 use vmux_api::terminal_keys::SendKeysInput;
 use vmux_command::CommandInvocation;
-use vmux_ecs::service::ServiceRequest;
 use vmux_layout::pane::SynchronizePanes;
 use vmux_layout::settings::LayoutSettings;
 use vmux_setting::{SettingsDocument, SettingsPatch, SettingsRegistry, SettingsSaveRequest};
 use vmux_space::SpaceConfig;
 use vmux_terminal::ProcessExited;
+use vmux_transport::ServiceRequest;
 
 use crate::session::{CommandPromptHistory, TuiDisplay, TuiModals};
 use crate::theme::ThemeStore;

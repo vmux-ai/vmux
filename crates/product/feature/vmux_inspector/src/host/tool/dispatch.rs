@@ -4,13 +4,13 @@ use serde::Deserialize;
 use vmux_api::inspect::{TraceBoundary, TraceQuery, WorldInspectQuery};
 use vmux_api::protocol::{AgentPayload, AgentQueryResult, AgentRequest, ClientMessage};
 use vmux_ecs::ToolCallSet;
-use vmux_ecs::service::ServiceRequest;
 use vmux_inspect::{
     InspectDiffPrepareRequest, InspectEntityRequest, InspectGraphRequest, InspectResourceRequest,
     InspectRuntimesRequest, InspectSnapshotCaptureRequest, InspectSnapshotsListRequest,
     InspectTraceControlRequest, InspectTraceQueryRequest, InspectWorldRequest,
 };
 use vmux_tool::{AddedTool, ToolInputPlugin, ToolQuery, ToolQueryMessage, ToolQueryPlugin};
+use vmux_transport::ServiceRequest;
 
 use super::super::InspectCorrelationSeq;
 use super::PendingToolReply;

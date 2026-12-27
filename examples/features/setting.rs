@@ -1,6 +1,6 @@
 use bevy_ecs::prelude::*;
 use dioxus::prelude::*;
-use vmux_app::ecs::profile::{ActiveProfile, Profile, ProfileDirectories, ProfilePaths};
+use vmux_app::host::{ActiveProfile, Profile, ProfileDirectories, ProfilePaths};
 use vmux_app::prelude::*;
 use vmux_app::setting::{
     AppSettings, ColorScheme, SearchEngineSetting, SettingsRuntimePlugin, SettingsSaveRequest,

@@ -58,7 +58,7 @@ impl Plugin for RuntimePlugin {
         )
         .configure_sets(
             Last,
-            vmux_ecs::store::AutoSaveSet::Flush.before(CefSystems::Shutdown),
+            vmux_store::AutoSaveSet::Flush.before(CefSystems::Shutdown),
         );
         #[cfg(feature = "tray")]
         app.init_state::<QuitConfirmationPhase>()

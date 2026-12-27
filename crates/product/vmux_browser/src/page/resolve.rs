@@ -29,7 +29,7 @@ pub(super) struct PageResolvePlugin;
 impl Plugin for PageResolvePlugin {
     fn build(&self, app: &mut App) {
         app.add_message::<PageOpenRequest>()
-            .add_message::<vmux_ecs::service::ServiceRequest>()
+            .add_message::<vmux_transport::ServiceRequest>()
             .add_systems(
                 Update,
                 (handle_open_requests, discard_superseded_opens)
@@ -46,7 +46,7 @@ fn handle_open_requests(
     manifests: Query<&PageManifest>,
     stack_flags: Query<(Has<Stack>, Has<PageRestore>, Has<HostHistory>)>,
     time: super::PageClock,
-    mut service_requests: MessageWriter<vmux_ecs::service::ServiceRequest>,
+    mut service_requests: MessageWriter<vmux_transport::ServiceRequest>,
     mut commands: Commands,
 ) {
     let now = time.uptime();
@@ -130,7 +130,7 @@ fn discard_superseded_opens(
     stacks: Query<(), (With<Stack>, Without<Retiring>)>,
     navigations: Query<&PageNavigation>,
     mut commands: Commands,
-    mut service_requests: MessageWriter<vmux_ecs::service::ServiceRequest>,
+    mut service_requests: MessageWriter<vmux_transport::ServiceRequest>,
 ) {
     for (entity, task) in &tasks {
         let superseded = !stacks.contains(task.stack)

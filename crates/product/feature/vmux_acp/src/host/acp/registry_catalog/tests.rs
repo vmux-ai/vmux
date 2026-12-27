@@ -8,9 +8,9 @@ use crate::host::acp::{
 use bevy_app::prelude::App;
 use bevy_ecs::prelude::{Entity, Name};
 use vmux_contract::session::{AgentId, RunState, Session, SessionId};
-use vmux_ecs::profile::{ActiveProfile, Profile};
-use vmux_ecs::service::ServiceRequest;
 use vmux_ecs::{Cwd, ProcessAnchor, ProcessId};
+use vmux_profile::{ActiveProfile, Profile};
+use vmux_transport::ServiceRequest;
 
 struct InstallFixture {
     app: App,

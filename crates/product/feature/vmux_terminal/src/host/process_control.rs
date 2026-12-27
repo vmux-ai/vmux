@@ -1,8 +1,8 @@
 use bevy::prelude::*;
 use vmux_api::protocol::{ClientMessage, ProcessId};
 use vmux_cef::prelude::{Browsers, WebviewSize};
-use vmux_ecs::service::{ServiceConnected, ServiceMessageSet, ServiceRequest};
 use vmux_ecs::{UiEvent, UiIpcEventPlugin, UiPageReady};
+use vmux_transport::{ServiceConnected, ServiceMessageSet, ServiceRequest};
 
 use crate::Terminal;
 use crate::event::{TermResizeEvent, TermScrollEvent};

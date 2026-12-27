@@ -67,7 +67,7 @@ fn project_schema(
     If(appearance): If<Single<Ref<AppearanceSettings>>>,
     manifests: Query<&SettingsManifest, Without<Settings>>,
     changed_manifests: Query<(), Changed<SettingsManifest>>,
-    profiles: Query<vmux_ecs::profile::ActiveProfileQuery>,
+    profiles: Query<vmux_profile::ActiveProfileQuery>,
     mut views: Populated<&mut SettingsSchema, With<Settings>>,
 ) {
     let added = views.iter_mut().any(|schema| schema.is_added());

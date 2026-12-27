@@ -170,7 +170,7 @@ impl ProcessFixture {
     fn shutdown(&mut self) {
         self.app
             .world_mut()
-            .run_schedule(vmux_ecs::service::ShutdownComplete);
+            .run_schedule(vmux_ecs::ShutdownComplete);
         self.app.update();
     }
 }

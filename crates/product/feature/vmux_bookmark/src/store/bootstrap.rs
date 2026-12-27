@@ -8,8 +8,8 @@ use bevy_ecs::system::SystemParam;
 use std::collections::{HashMap, HashSet};
 use vmux_api::PageIcon;
 use vmux_api::bookmark::{BookmarkFolderSettings, SmartBookmarkFolder};
-use vmux_ecs::store::{AutoSave, State};
 use vmux_ecs::{BookmarkOrder, Folder, PageMetadata, Pin, Uuid};
+use vmux_store::{AutoSave, State};
 
 pub(super) struct BookmarkBootstrapPlugin;
 

@@ -15,11 +15,14 @@ records = ["bevy_ecs/serialize", "bevy_ecs/reflect_auto_register", "vmux_ecs/rec
 contracts = ["dep:rkyv", "dep:serde_json", "dep:vmux_api", "vmux_ecs/contracts"]
 product = ["contracts", "vmux_api/product", "vmux_ecs/product"]
 ui = ["contracts", "vmux_ecs/ui"]
-store = ["dep:vmux_store", "vmux_ecs/store"]
+store = ["dep:vmux_store"]
 flex = ["dep:vmux_flex", "vmux_ecs/flex"]
 headless-host = [
     "contracts",
     "store",
+    "dep:vmux_profile",
+    "dep:vmux_transport",
+    "vmux_transport/service",
     "vmux_ecs/headless-host",
 ]
 host = [
@@ -40,7 +43,9 @@ uuid = { workspace = true }
 vmux_api = { version = "=0.0.35", path = "../../sdk/vmux_api", features = ["bevy"], optional = true }
 vmux_ecs = { version = "=0.0.35", path = "../../sdk/vmux_ecs" }
 vmux_flex = { version = "=0.0.35", path = "../../sdk/vmux_flex", optional = true }
+vmux_profile = { version = "=0.0.35", path = "../../sdk/vmux_profile", optional = true }
 vmux_store = { version = "=0.0.35", path = "../../sdk/vmux_store", optional = true }
+vmux_transport = { version = "=0.0.35", path = "../../sdk/vmux_transport", default-features = false, optional = true }
 
 [lints]
 workspace = true

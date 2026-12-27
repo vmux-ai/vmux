@@ -3,7 +3,7 @@ use vmux_api::ProcessId;
 use vmux_api::json::JsonValue;
 use vmux_api::protocol::ClientMessage;
 use vmux_api::session::{AssistantBlock, Message};
-use vmux_ecs::service::ServiceRequest;
+use vmux_transport::ServiceRequest;
 
 use super::contract::{
     AgentOption, PendingApproval, StartPhase, StartTuiUiState, TranscriptEntry, TranscriptKind,

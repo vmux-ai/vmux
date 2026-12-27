@@ -3,12 +3,12 @@ use bevy::prelude::*;
 use vmux_api::protocol::{ClientMessage, ProcessId};
 use vmux_ecs::clipboard::Clipboard;
 use vmux_ecs::layout::stack::FocusedStack;
-use vmux_ecs::service::{ServiceMessageSet, ServiceRequest};
 use vmux_ecs::{
     CommandBarContribution, CommandBarQueryChanged, ContributionActivated, CreatedAt, DomainSet,
     KeyboardOwner, Order,
 };
 use vmux_feature::command::CommandBarOpenRequest;
+use vmux_transport::{ServiceMessageSet, ServiceRequest};
 
 use super::input_queue::TerminalProcessIndex;
 use super::plugin::BracketedPaste;

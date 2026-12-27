@@ -9,12 +9,12 @@ use vmux_ecs::layout::TerminalLayoutSpawnRequest;
 use vmux_ecs::layout::space::{FocusedSpace, SpaceHierarchy};
 use vmux_ecs::layout::stack::Stack;
 use vmux_ecs::layout::tab::TabHierarchy;
-use vmux_ecs::service::ServicePersistent;
 use vmux_ecs::{
     GlobalStartupDir, KeyboardOwner, PageMetadata, PageOpenError, PageOpenHandled, PageOpenSet,
     PageOpenTask,
 };
 use vmux_flex::Visibility;
+use vmux_transport::ServicePersistent;
 
 use crate::settings::TerminalSettings;
 

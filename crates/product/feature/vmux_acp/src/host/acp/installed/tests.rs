@@ -1,6 +1,6 @@
 use std::time::Duration;
 
-use vmux_ecs::profile::{ActiveProfile, Profile, ProfileDirectories, ProfilePaths};
+use vmux_profile::{ActiveProfile, Profile, ProfileDirectories, ProfilePaths};
 use vmux_test::{TestJobWake, TestTempDir};
 
 use super::super::registry::{BinaryTarget, Distribution, PackageDist};
@@ -112,7 +112,7 @@ impl Fixture {
         let mut app = App::new();
         app.insert_resource(runtime)
             .add_message::<vmux_contract::agent::SwapStackSession>()
-            .add_message::<vmux_ecs::service::ServiceRequest>();
+            .add_message::<vmux_transport::ServiceRequest>();
         let (wake, wakes) = TestJobWake::channel(64);
         app.insert_resource(wake).add_plugins((
             vmux_tool::io::ObservationIoPlugin,

@@ -10,8 +10,8 @@ use vmux_contract::session::provider::{
 };
 use vmux_contract::session::{AgentFamily, AgentId};
 use vmux_ecs::EntityTarget;
-use vmux_ecs::service::ServiceConnected;
 use vmux_feature::settings::DefaultShell;
+use vmux_transport::ServiceConnected;
 
 use crate::AgentSettings;
 

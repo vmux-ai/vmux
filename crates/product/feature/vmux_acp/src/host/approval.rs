@@ -3,8 +3,8 @@ use bevy_ecs::prelude::*;
 use vmux_api::protocol::{ClientMessage, SharedMessage};
 use vmux_contract::session::event::ChatApproval;
 use vmux_contract::session::{AgentId, RunState, Session, SessionId};
-use vmux_ecs::service::ServiceRequest;
 use vmux_ecs::{Cwd, EntityTarget};
+use vmux_transport::ServiceRequest;
 
 use crate::approval::{Grants, Remember, StoreRequested};
 use crate::host::event::{AgentApprovalReply, ApprovalDecision};
@@ -35,7 +35,7 @@ fn spawn(mut stores: ResMut<Messages<StoreRequested>>) {
         return;
     }
     stores.write(StoreRequested(
-        vmux_ecs::profile::ProfilePaths::current()
+        vmux_profile::ProfilePaths::current()
             .storage()
             .agent_approvals(),
     ));

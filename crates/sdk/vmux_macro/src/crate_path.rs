@@ -63,11 +63,7 @@ impl CallerDeps {
     pub(crate) fn store_crate(&self) -> String {
         resolve_first(
             self,
-            &[
-                ("vmux_store", ""),
-                ("vmux_ecs", "::store"),
-                ("vmux_sdk", "::store"),
-            ],
+            &[("vmux_store", ""), ("vmux_sdk", "::store")],
             "::vmux_store",
         )
     }
@@ -548,7 +544,7 @@ vmux_sdk = { path = "../vmux_sdk" }
     fn resolves_vmux_ecs_and_vmux_app_facades_when_direct_crates_absent() {
         let manifest = r#"
 [dependencies]
-vmux_ecs = { path = "../vmux_ecs", features = ["store"] }
+vmux_ecs = { path = "../vmux_ecs" }
 vmux_app = { path = "../vmux_app", features = ["menu"] }
 "#;
         let deps = from_manifest(
@@ -558,7 +554,7 @@ vmux_app = { path = "../vmux_app", features = ["menu"] }
         );
         assert_eq!(deps.menu_crate(), "::vmux_app::menu");
         assert_eq!(deps.channel_crate(), "::vmux_ecs::channel");
-        assert_eq!(deps.store_crate(), "::vmux_ecs::store");
+        assert_eq!(deps.store_crate(), "::vmux_store");
     }
 
     #[test]
@@ -573,7 +569,7 @@ vmux_ecs = { path = "../../../sdk/vmux_ecs", optional = true }
 "#;
         let deps = from_manifest(Some("vmux_acp".into()), Some("vmux_acp".into()), manifest);
         assert_eq!(deps.channel_crate(), "::vmux_ecs::channel");
-        assert_eq!(deps.store_crate(), "::vmux_ecs::store");
+        assert_eq!(deps.store_crate(), "::vmux_store");
         assert_eq!(
             render_plugin(&deps),
             ("::bevy_app".to_string(), "::vmux_ecs".to_string())
@@ -671,7 +667,7 @@ vmux_sdk = { path = "../vmux_sdk", features = ["window", "ui"] }
         assert_eq!(integration_test.api_crate(), "::vmux_sdk::api");
         assert_eq!(integration_test.page_crate(), "::vmux_sdk::page");
         assert_eq!(integration_test.menu_crate(), "::vmux_app::menu");
-        assert_eq!(integration_test.store_crate(), "::vmux_ecs::store");
+        assert_eq!(integration_test.store_crate(), "::vmux_sdk::store");
         assert_eq!(
             render_wire(&integration_test),
             (

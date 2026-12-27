@@ -12,15 +12,15 @@ use vmux_ecs::LayoutStartupSet;
 use vmux_ecs::layout::space::Space;
 use vmux_ecs::layout::stack::Stack;
 use vmux_ecs::layout::{LayoutRestoreCommitted, LayoutRestoreRequest};
+use vmux_ecs::time::BackoffPolicy;
+use vmux_ecs::{EntityTarget, PageMetadata, Uuid};
 #[cfg(test)]
-use vmux_ecs::profile::ProfilePaths;
-use vmux_ecs::profile::{ActiveProfile, ActiveProfileQuery, SessionEnvironment};
-use vmux_ecs::store::{
+use vmux_profile::ProfilePaths;
+use vmux_profile::{ActiveProfile, ActiveProfileQuery, SessionEnvironment};
+use vmux_store::{
     AutoSave, AutoSavePaused, AutoSavePlugin, AutoSavePolicy, AutoSaveSet, Dirty, StorePath,
     StoreWriteRequest, StoreWriteResult,
 };
-use vmux_ecs::time::BackoffPolicy;
-use vmux_ecs::{EntityTarget, PageMetadata, Uuid};
 
 use hydration::{RestoreFailure, WorkspaceHydrationPlugin};
 use persistence::{ImmediateSave, SaveAdmission, WorkspacePersistencePlugin};

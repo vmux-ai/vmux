@@ -1,9 +1,10 @@
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
 use vmux_api::protocol::{AgentCommandResult, ServiceMessage};
-use vmux_ecs::service::{Executor, Operations, Protocols, Register, Remote, Wake};
+use vmux_contract::service::{Operations, Protocols, Remote};
 use vmux_process::ProcessRuntimeHandle;
 use vmux_transport::service::{RemoteDriverHandle, ServiceProtocolHandle};
+use vmux_transport::{Executor, Register, Wake};
 
 use self::remote::AgentRemoteBridge;
 use self::runtime::AcpService;

@@ -65,17 +65,15 @@ mod tests {
         let mut app = App::new();
         app.add_plugins(vmux_process::ProcessPlugin)
             .insert_resource(BeginDrain(Some(begin)))
-            .add_systems(vmux_ecs::service::Shutdown, BeginDrain::begin)
+            .add_systems(vmux_ecs::Shutdown, BeginDrain::begin)
             .set_runner(AppRunner::from(WakeDrivenRunner::new(
                 rt.handle().clone(),
                 wake_rx,
                 signal_rx,
             )));
         app.world_mut().spawn(inboxes);
-        app.world_mut().spawn((
-            vmux_ecs::TokioTask::new(task),
-            vmux_ecs::service::ShutdownPending,
-        ));
+        app.world_mut()
+            .spawn((vmux_ecs::TokioTask::new(task), vmux_ecs::ShutdownPending));
         assert_eq!(app.run(), AppExit::Success);
         assert!(finalized.load(Ordering::SeqCst));
     }
@@ -98,7 +96,7 @@ mod tests {
         let finalized = Arc::new(AtomicBool::new(false));
         let mut app = App::new();
         app.insert_resource(Finalized(finalized.clone()))
-            .add_systems(vmux_ecs::service::Shutdown, Finalized::finish)
+            .add_systems(vmux_ecs::Shutdown, Finalized::finish)
             .set_runner(AppRunner::from(WakeDrivenRunner::new(
                 rt.handle().clone(),
                 wake_rx,

@@ -3968,7 +3968,6 @@ dependencies = [
  "vmux_api",
  "vmux_channel",
  "vmux_macro",
- "vmux_store",
  "vmux_task",
  "vmux_time",
  "web-time",
@@ -4264,6 +4263,7 @@ dependencies = [
  "vmux_ecs",
  "vmux_path",
  "vmux_runner",
+ "vmux_store",
 ]
 
 [[package]]

@@ -238,7 +238,7 @@ fn retire_contexts(
         Has<NativeDrained>,
     )>,
     sources: Query<(), With<Source>>,
-    profiles: Query<vmux_ecs::profile::ActiveProfileQuery>,
+    profiles: Query<vmux_profile::ActiveProfileQuery>,
     mut completed: MessageWriter<ProviderArchiveCompleted>,
     mut commands: Commands,
 ) {

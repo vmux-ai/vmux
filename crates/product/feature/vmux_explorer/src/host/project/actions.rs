@@ -64,9 +64,15 @@ fn open_context(
         .or(directory.as_ref())
         .map(|directory| PathBuf::from(vmux_path::PathIdentity::resolve(directory)));
     let mut url = ProjectRoute::ROOT.to_string();
-    if let (Ok(root), Some(directory)) = (source.projects.path(), selected.as_deref())
-        && let Some(current) =
-            ProjectRegistrations(&source.registrations).url_for_directory(root, directory)
+    if let (Ok(root), Some(directory)) = (
+        source
+            .projects
+            .single()
+            .map_err(vmux_profile::ProjectsRootError::from)
+            .and_then(|item| item.path()),
+        selected.as_deref(),
+    ) && let Some(current) =
+        ProjectRegistrations(&source.registrations).url_for_directory(root, directory)
     {
         url = current;
     }
@@ -97,13 +103,17 @@ fn prewarm(mut commands: Commands) {
 
 fn create(
     trigger: On<UiEvent<ProjectCreateRequest>>,
-    projects: vmux_ecs::profile::Projects,
+    projects: Query<vmux_profile::ProjectsRootQuery, vmux_profile::ProjectsRootFilter>,
     pages: ProjectOperationPages,
     mut requests: MessageWriter<RepositoryProvisionRequest>,
     mut commands: Commands,
 ) {
     let webview = trigger.event().page;
-    let Ok(root) = projects.path() else {
+    let Ok(root) = projects
+        .single()
+        .map_err(vmux_profile::ProjectsRootError::from)
+        .and_then(|item| item.path())
+    else {
         return;
     };
     let Some(pending) = pages.for_page(webview, root) else {
@@ -146,12 +156,16 @@ fn create(
 
 fn import(
     trigger: On<UiEvent<ProjectImportRequest>>,
-    projects: vmux_ecs::profile::Projects,
+    projects: Query<vmux_profile::ProjectsRootQuery, vmux_profile::ProjectsRootFilter>,
     pages: ProjectOperationPages,
     mut commands: Commands,
 ) {
     let webview = trigger.event().page;
-    let Ok(root) = projects.path() else {
+    let Ok(root) = projects
+        .single()
+        .map_err(vmux_profile::ProjectsRootError::from)
+        .and_then(|item| item.path())
+    else {
         return;
     };
     let Some(pending) = pages.for_page(webview, root) else {
@@ -183,13 +197,17 @@ fn import(
 
 fn clone(
     trigger: On<UiEvent<ProjectCloneRequest>>,
-    projects: vmux_ecs::profile::Projects,
+    projects: Query<vmux_profile::ProjectsRootQuery, vmux_profile::ProjectsRootFilter>,
     pages: ProjectOperationPages,
     mut requests: MessageWriter<RepositoryProvisionRequest>,
     mut commands: Commands,
 ) {
     let webview = trigger.event().page;
-    let Ok(root) = projects.path() else {
+    let Ok(root) = projects
+        .single()
+        .map_err(vmux_profile::ProjectsRootError::from)
+        .and_then(|item| item.path())
+    else {
         return;
     };
     let Some(pending) = pages.for_page(webview, root) else {
@@ -230,12 +248,16 @@ fn clone(
 
 fn archive(
     trigger: On<UiEvent<ProjectArchiveRequest>>,
-    projects: vmux_ecs::profile::Projects,
+    projects: Query<vmux_profile::ProjectsRootQuery, vmux_profile::ProjectsRootFilter>,
     registrations: vmux_project::Registrations,
     mut commands: Commands,
 ) {
     let request = &trigger.event().payload;
-    let Ok(root) = projects.path() else {
+    let Ok(root) = projects
+        .single()
+        .map_err(vmux_profile::ProjectsRootError::from)
+        .and_then(|item| item.path())
+    else {
         return;
     };
     let Some(Ok(_)) = ProjectRegistrations(&registrations).resolve(&request.url, root) else {
@@ -261,14 +283,18 @@ fn archive(
 
 fn delete(
     trigger: On<UiEvent<ProjectDeleteRequest>>,
-    projects: vmux_ecs::profile::Projects,
+    projects: Query<vmux_profile::ProjectsRootQuery, vmux_profile::ProjectsRootFilter>,
     pages: ProjectOperationPages,
     registrations: vmux_project::Registrations,
     wake: Option<Res<JobWake>>,
     mut commands: Commands,
 ) {
     let webview = trigger.event().page;
-    let Ok(root) = projects.path() else {
+    let Ok(root) = projects
+        .single()
+        .map_err(vmux_profile::ProjectsRootError::from)
+        .and_then(|item| item.path())
+    else {
         return;
     };
     let Some(pending) = pages.for_page(webview, root) else {

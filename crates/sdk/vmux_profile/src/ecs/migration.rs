@@ -3,7 +3,8 @@ use std::path::PathBuf;
 use bevy_app::{App, Plugin, PreStartup};
 use bevy_ecs::prelude::{Commands, Query, *};
 use bevy_ecs::schedule::ScheduleLabel;
-use vmux_profile::{NativeRelocation, Product, ProfileEnvironment, ProfilePaths};
+
+use crate::{NativeRelocation, Product, ProfileEnvironment, ProfilePaths};
 
 use prune::{PruneNode, PrunePlugin, PruneSettled, PruneWaitingChildren};
 use relocation::{
@@ -46,13 +47,13 @@ impl Plugin for MigrationPlugin {
     }
 }
 
-#[crate::system_set]
+#[derive(SystemSet, Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub(super) struct MigrationBarrierSet;
 
 #[derive(ScheduleLabel, Clone, Debug, PartialEq, Eq, Hash)]
 struct ProfileMigrationStep;
 
-#[crate::system_set]
+#[derive(SystemSet, Clone, Copy, Debug, PartialEq, Eq, Hash)]
 enum MigrationStepSet {
     Admit,
     Relocate,
@@ -66,22 +67,6 @@ pub struct ProfileMigrationSpec {
     pub data: PathBuf,
     pub managed_data: PathBuf,
     pub disabled: bool,
-}
-
-impl ProfileMigrationSpec {
-    pub fn current() -> Self {
-        let paths = ProfilePaths::current();
-        let home = vmux_path::UserHome::current()
-            .map(PathBuf::from)
-            .unwrap_or_else(|| PathBuf::from("/"));
-        let env = ProfileEnvironment::current();
-        Self {
-            home,
-            data: paths.shared_data(),
-            managed_data: paths.application_data(),
-            disabled: env.test || env.data_dir.is_some(),
-        }
-    }
 }
 
 #[derive(Component, Clone, Copy, Debug, Default)]
@@ -116,9 +101,19 @@ fn seed_default(existing: Query<Entity, With<ProfileMigrationSpec>>, mut command
     if !existing.is_empty() {
         return;
     }
+    let paths = ProfilePaths::current();
+    let home = vmux_path::UserHome::current()
+        .map(PathBuf::from)
+        .unwrap_or_else(|| PathBuf::from("/"));
+    let env = ProfileEnvironment::current();
     commands.spawn((
         Name::new("Profile migration"),
-        ProfileMigrationSpec::current(),
+        ProfileMigrationSpec {
+            home,
+            data: paths.shared_data(),
+            managed_data: paths.application_data(),
+            disabled: env.test || env.data_dir.is_some(),
+        },
         MigrationPending,
     ));
 }

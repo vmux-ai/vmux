@@ -5,10 +5,10 @@ use bevy_ecs::prelude::*;
 use bevy_ecs::system::SystemParam;
 use moonshine_save::prelude::SaveWorld;
 use vmux_contract::store::{WorkspaceSaveRequest, WorkspaceStore};
-use vmux_ecs::profile::SessionEnvironment;
-use vmux_ecs::service::ShutdownSet;
-use vmux_ecs::store::{AutoSave, AutoSaveSet, Phase, State, StorePath, StoreWriteResult};
 use vmux_ecs::{EntityTarget, OperationBundle, Uuid};
+use vmux_profile::SessionEnvironment;
+use vmux_store::{AutoSave, AutoSaveSet, Phase, State, StorePath, StoreWriteResult};
+use vmux_transport::ShutdownSet;
 
 use super::commit::WorkspaceCommitPlugin;
 use super::hydration::RestoreFailure;

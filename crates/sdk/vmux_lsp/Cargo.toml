@@ -20,6 +20,7 @@ runtime = [
     "dep:vmux_feature",
     "dep:vmux_job",
     "dep:vmux_process",
+    "dep:vmux_profile",
     "dep:vmux_tool",
     "dep:zip",
 ]
@@ -41,6 +42,7 @@ vmux_feature = { version = "=0.0.35", path = "../vmux_feature", default-features
 vmux_job = { version = "=0.0.35", path = "../vmux_job", optional = true }
 vmux_path = { version = "=0.0.35", path = "../vmux_path" }
 vmux_process = { version = "=0.0.35", path = "../vmux_process", optional = true }
+vmux_profile = { version = "=0.0.35", path = "../vmux_profile", features = ["ecs"], optional = true }
 vmux_tool = { version = "=0.0.35", path = "../vmux_tool", optional = true }
 zip = { version = "2", default-features = false, features = ["deflate"], optional = true }
 

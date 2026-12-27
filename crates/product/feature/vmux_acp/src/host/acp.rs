@@ -4,8 +4,8 @@ use crate::AcpAgentConfig;
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
 use vmux_ecs::ProcessAnchor;
-use vmux_ecs::service::ServiceRequest;
 use vmux_tool::ToolProviderBinding;
+use vmux_transport::ServiceRequest;
 
 use self::environment::AcpEnvironment;
 pub(super) use config::ConfigPlugin;

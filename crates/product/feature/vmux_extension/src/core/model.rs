@@ -4,7 +4,7 @@ use bevy_ecs::prelude::*;
 use bevy_ecs::query::QueryData;
 use bevy_ecs::schedule::ScheduleLabel;
 use vmux_ecs::Revision;
-pub use vmux_ecs::store::State;
+pub use vmux_store::State;
 
 use crate::snapshot::{ExtensionGrants, Index};
 

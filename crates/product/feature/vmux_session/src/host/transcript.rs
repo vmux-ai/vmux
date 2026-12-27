@@ -21,7 +21,6 @@ use vmux_contract::team::Profile;
 #[cfg(test)]
 use vmux_ecs::EntityTarget;
 use vmux_ecs::PageMetadata;
-use vmux_ecs::service::ServiceMessageSet;
 #[cfg(test)]
 use vmux_ecs::time::Clock;
 use vmux_ecs::time::{Deadline, DeadlinePlugin};
@@ -30,6 +29,7 @@ use vmux_session::SessionId;
 use vmux_session::{
     AgentConversationTitle, AgentId, AgentTurnMeta, PromptQueue, Route, RunState, Session,
 };
+use vmux_transport::ServiceMessageSet;
 
 use context::{ConversationSources, SessionRunDetails};
 use history::HistoryPlugin;

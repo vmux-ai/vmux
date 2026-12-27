@@ -7,7 +7,6 @@ use vmux_api::protocol::{
     ClientMessage, JsonValue,
 };
 use vmux_ecs::cli::{CliInvocation, CliToolSet};
-use vmux_ecs::service::ServiceRequest;
 use vmux_ecs::{JsonArguments, ProcessAnchor, ToolCallSet};
 use vmux_feature::manifest::FeaturePlugin;
 use vmux_tool::{
@@ -15,6 +14,7 @@ use vmux_tool::{
     ToolCommand, ToolCommandFallback, ToolInputPlugin, ToolQuery, ToolQueryMessage,
     ToolQueryPlugin, UnclaimedToolInvocation,
 };
+use vmux_transport::ServiceRequest;
 
 use crate::cli_commands::{AgentUi, AgentUiList};
 

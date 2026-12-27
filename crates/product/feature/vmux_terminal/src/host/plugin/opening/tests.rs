@@ -261,7 +261,7 @@ fn layout_terminal_rejects_invalid_ancestor_tab_startup_dir() {
 #[test]
 fn restore_reattaches_saved_process_id_when_persistent_service_is_active() {
     let mut app = PageOpenFixture::app(None);
-    app.world_mut().spawn(vmux_ecs::service::ServicePersistent);
+    app.world_mut().spawn(vmux_transport::ServicePersistent);
 
     let saved_pid = vmux_api::protocol::ProcessId::new();
     let stack = app

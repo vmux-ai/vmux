@@ -256,7 +256,7 @@ fn request_server(
     )>,
     credentials: Query<(
         Entity,
-        Ref<vmux_ecs::profile::McpCredentials>,
+        Ref<vmux_profile::McpCredentials>,
         Option<&McpObservationVersion>,
     )>,
     mut commands: Commands,

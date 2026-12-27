@@ -6,7 +6,6 @@ use vmux_api::protocol::{
     AgentPayload, AgentQueryResult, AgentRequest, AgentRequestId, ClientMessage, JsonValue,
 };
 use vmux_ecs::ToolCallSet;
-use vmux_ecs::service::ServiceRequest;
 use vmux_flag::{
     ClearLocalFlagOverrideRequest, FlagDefinition, FlagEnvOverrides, FlagIndex, FlagKey, FlagSet,
     FlagState, FlagType, FlagValue, SetLocalFlagOverrideRequest,
@@ -14,6 +13,7 @@ use vmux_flag::{
 use vmux_tool::{
     AddedTool, ToolInputPlugin, ToolQuery, ToolQueryMessage, ToolQueryPlugin, ToolQueryRouteSet,
 };
+use vmux_transport::ServiceRequest;
 
 use crate::state::FlagRowSnapshot;
 

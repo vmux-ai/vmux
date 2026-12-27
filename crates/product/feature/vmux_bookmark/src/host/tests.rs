@@ -1,9 +1,9 @@
 use std::path::PathBuf;
 
 use bevy::prelude::*;
-use vmux_ecs::profile::{Product, ProfilePaths};
-use vmux_ecs::store::{AutoSave, StorePath};
 use vmux_ecs::{Bookmark, Folder, PageMetadata, Uuid};
+use vmux_profile::{Product, ProfilePaths};
+use vmux_store::{AutoSave, StorePath};
 
 use crate::store::BookmarkStore;
 

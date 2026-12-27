@@ -1,8 +1,8 @@
 use super::*;
 use vmux_api::remote::{Live, RemoteRequest, UiRemote};
-use vmux_ecs::service::ServiceInbound;
 use vmux_ecs::{Active, Ready, UiEvent};
 use vmux_flag::flag::Decision;
+use vmux_transport::ServiceInbound;
 
 struct Fixture {
     app: App,

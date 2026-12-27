@@ -3,13 +3,13 @@ use std::path::Path;
 use bevy_app::prelude::*;
 use tokio::sync::mpsc;
 use vmux_app::runner::{AppRunner, HeadlessTokioRunner};
-use vmux_ecs::service::{Executor, Wake};
 use vmux_path::{AtomicFile, SecurePath};
 use vmux_profile::driver::logging::{PanicHook, RollingLog};
 use vmux_profile::driver::service::ServiceRuntimeFiles;
 use vmux_profile::{DataLease, ServicePaths};
 use vmux_service::server::{Daemon, ExitSignal, SocketListener};
 use vmux_service::{DaemonBinary, DaemonIdentity};
+use vmux_transport::{Executor, Wake};
 
 fn main() {
     PanicHook::install_for_service();

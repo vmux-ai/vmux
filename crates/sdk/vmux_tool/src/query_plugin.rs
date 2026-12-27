@@ -4,7 +4,7 @@ use bevy_app::{App, Plugin, Update};
 use bevy_ecs::message::Messages;
 use bevy_ecs::prelude::*;
 use vmux_api::protocol::{AgentPayload, AgentQueryResult, ClientMessage};
-use vmux_ecs::service::ServiceRequest;
+use vmux_transport::ServiceRequest;
 
 use crate::query::{
     ToolQueryHandled, ToolQueryMessage, ToolQueryRequest, ToolQueryRouteSet, ToolQueryRuntimePlugin,

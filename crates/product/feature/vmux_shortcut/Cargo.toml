@@ -25,6 +25,8 @@ host = [
     "vmux_feature/command",
     "dep:vmux_i18n",
     "dep:vmux_page",
+    "dep:vmux_profile",
+    "dep:vmux_store",
 ]
 
 [lib]
@@ -45,6 +47,8 @@ vmux_contract = { version = "=0.0.35", path = "../../vmux_contract", default-fea
 vmux_ecs = { version = "=0.0.35", path = "../../../sdk/vmux_ecs", default-features = false, features = ["contracts", "product"] }
 vmux_i18n = { version = "=0.0.35", path = "../../../sdk/vmux_i18n", features = ["product"], optional = true }
 vmux_page = { version = "=0.0.35", path = "../../../sdk/vmux_page", optional = true }
+vmux_profile = { version = "=0.0.35", path = "../../../sdk/vmux_profile", features = ["ecs"], optional = true }
+vmux_store = { version = "=0.0.35", path = "../../../sdk/vmux_store", optional = true }
 vmux_ui = { version = "=0.0.35", path = "../../../sdk/vmux_ui", default-features = false, optional = true, features = ["product"] }
 vmux_api = { version = "=0.0.35", path = "../../../sdk/vmux_api", features = ["product"] }
 

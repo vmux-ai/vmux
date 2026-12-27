@@ -6,8 +6,8 @@ use vmux_api::inspect::{
 };
 use vmux_api::protocol::{ClientMessage, ServiceMessage};
 use vmux_ecs::UiIpcSet;
-use vmux_ecs::service::{ServiceInbound, ServiceMessageIngressSet, ServiceRequest};
 use vmux_inspect::{InspectWatchers, TraceRecordRequest, TraceSession};
+use vmux_transport::{ServiceInbound, ServiceMessageIngressSet, ServiceRequest};
 
 use super::session::InspectorSession;
 use super::socket_bridge::RuntimeTarget;

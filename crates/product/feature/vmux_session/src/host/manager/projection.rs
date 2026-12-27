@@ -217,7 +217,7 @@ fn reconcile(
 
 #[derive(bevy_ecs::system::SystemParam)]
 struct ProjectionReads<'w, 's> {
-    projects: vmux_ecs::profile::Projects<'w, 's>,
+    projects: Query<'w, 's, vmux_profile::ProjectsRootQuery, vmux_profile::ProjectsRootFilter>,
     cache: Option<Single<'w, 's, &'static mut RepoInfoCache>>,
     filters: Query<'w, 's, FilterRecord, With<Filter>>,
     members: Query<
@@ -329,7 +329,7 @@ fn project(
         ),
         With<SessionManagerView>,
     >,
-    profiles: Query<vmux_ecs::profile::ActiveProfileQuery>,
+    profiles: Query<vmux_profile::ActiveProfileQuery>,
     sources: crate::catalog::CatalogSources,
     effects: super::super::manager_operations::MutationViews,
     mut projection: ProjectionReads,
@@ -392,7 +392,11 @@ fn project(
         .collect::<Vec<_>>();
     let repositories = SessionRepositories::from(super::super::catalog::RepositorySnapshot {
         catalog: &snapshot,
-        projects_root: projection.projects.path().ok(),
+        projects_root: projection
+            .projects
+            .single()
+            .ok()
+            .and_then(|p| p.path().ok()),
         cache: projection
             .cache
             .as_mut()

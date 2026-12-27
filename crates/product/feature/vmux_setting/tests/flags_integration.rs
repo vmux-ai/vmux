@@ -12,7 +12,6 @@ use serde_json::{Value, json};
 use vmux_api::protocol::{AgentRequestId, ClientMessage};
 use vmux_api::{BinEvent, UiStateFrame};
 use vmux_ecs::page::PageReady;
-use vmux_ecs::service::ServiceRequest;
 use vmux_ecs::{JsonArguments, UiEvent};
 use vmux_flag::{
     FlagChanged, FlagDefinition, FlagEnvOverrides, FlagKey, FlagKind, FlagLocalOverrides,
@@ -25,6 +24,7 @@ use vmux_setting::state::{FlagRowSnapshot, FlagRowSource, FlagRowValue, Settings
 use vmux_setting::{SettingPlugin, SettingToolPlugin, Settings, SettingsFlagsPlugin};
 use vmux_test::{TestCorePlugins, TestDriver, TestPageHandle};
 use vmux_tool::{ToolInvocation, ToolQuery, ToolQueryRequest, ToolRegistryPlugin};
+use vmux_transport::ServiceRequest;
 use vmux_ui::transport::{BytesListener, HostBinding, PageHost};
 
 #[derive(Default)]

@@ -4,8 +4,8 @@ use vmux_api::protocol::ClientMessage;
 use vmux_api::space::ProjectActivateRequest;
 use vmux_ecs::UiEvent;
 use vmux_ecs::event::TermScrollEvent;
-use vmux_ecs::service::ServiceRequest;
 use vmux_setting::event::SettingsEditRequest;
+use vmux_transport::ServiceRequest;
 
 use crate::navigator::NavigatorAction;
 use crate::session::{TuiDisplay, TuiModals};

@@ -14,9 +14,9 @@ pub use vmux_ecs::layout::tab::{
     LiveTab, Tab, TabCustomName, TabDirDecided, TabHierarchy, TabWorkspace, TabWorktree,
     TabWorktreeUnavailable,
 };
-use vmux_ecs::store::SchemaPlugin;
 pub use vmux_ecs::workspace::TabCommandSet;
 use vmux_ecs::{LastActivatedAt, Order};
+use vmux_store::SchemaPlugin;
 
 use super::{command::LayoutRequestSet, target::SiblingDirection};
 
@@ -33,7 +33,7 @@ pub(super) enum TabHandleSet {
     Manage,
 }
 
-#[vmux_ecs::store(domain = WorkspaceStore, track; Tab, TabCustomName, TabWorkspace, TabWorktree, TabDirDecided)]
+#[vmux_store::store(domain = WorkspaceStore, track; Tab, TabCustomName, TabWorkspace, TabWorktree, TabDirDecided)]
 struct TabStore;
 
 pub struct TabPlugin;

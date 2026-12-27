@@ -19,13 +19,16 @@ pub struct MinimalPlugins;
 #[cfg(feature = "ecs")]
 impl PluginGroup for MinimalPlugins {
     fn build(self) -> PluginGroupBuilder {
-        PluginGroupBuilder::start::<Self>()
+        let builder = PluginGroupBuilder::start::<Self>()
             .add(vmux_ecs::ErrorHandlerPlugin::default())
             .add(vmux_ecs::ScheduleExecutorPlugin::default())
             .add(vmux_ecs::time::TimePlugin)
             .add(vmux_ecs::PrimitivesPlugin)
             .add(vmux_ecs::OperationPlugin)
-            .add(vmux_ecs::ShutdownPlugin)
+            .add(vmux_ecs::ShutdownPlugin);
+        #[cfg(feature = "store")]
+        let builder = builder.add(crate::store_schedule::StoreSchedulePlugin);
+        builder
     }
 }
 

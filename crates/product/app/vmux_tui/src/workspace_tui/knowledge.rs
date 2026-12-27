@@ -59,7 +59,7 @@ fn on_init(
         .as_deref()
         .map(PathBuf::from)
         .unwrap_or_else(|| {
-            vmux_ecs::profile::ProfilePaths::current()
+            vmux_profile::ProfilePaths::current()
                 .config()
                 .join("knowledge")
         });

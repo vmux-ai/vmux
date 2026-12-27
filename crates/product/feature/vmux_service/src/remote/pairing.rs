@@ -1,4 +1,4 @@
-pub use vmux_ecs::service::PairingInfo;
+pub use vmux_contract::service::PairingInfo;
 
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct Relay {

@@ -166,7 +166,7 @@ fn automation_app() -> (App, Entity) {
         PageEvalPlugin,
     ))
     .add_message::<crate::WebviewLoadCompleted>()
-    .add_message::<vmux_ecs::service::ServiceRequest>()
+    .add_message::<vmux_transport::ServiceRequest>()
     .insert_resource(vmux_ecs::time::Clock::fake(0));
 
     let pane = app.world_mut().spawn(Pane).id();

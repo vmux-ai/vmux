@@ -343,7 +343,7 @@ fn archive(
     mut entries: EntryWrites,
     mut commands: Commands,
     #[cfg(feature = "app")] contexts: Query<Option<&NativeContext>>,
-    #[cfg(feature = "app")] profiles: Query<vmux_ecs::profile::ActiveProfileQuery>,
+    #[cfg(feature = "app")] profiles: Query<vmux_profile::ActiveProfileQuery>,
 ) {
     let receipt = receipt.event_mut();
     let Ok((read, parent, mut state, started)) = operations.get_mut(receipt.operation) else {
@@ -453,7 +453,7 @@ fn written(
     mut entries: EntryWrites,
     mut commands: Commands,
     #[cfg(feature = "app")] contexts: Query<Option<&NativeContext>>,
-    #[cfg(feature = "app")] profiles: Query<vmux_ecs::profile::ActiveProfileQuery>,
+    #[cfg(feature = "app")] profiles: Query<vmux_profile::ActiveProfileQuery>,
 ) {
     let Ok((_, parent, mut state, Some(kind), Some(id))) = operations.get_mut(receipt.operation)
     else {

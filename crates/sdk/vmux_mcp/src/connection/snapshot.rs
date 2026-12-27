@@ -8,8 +8,8 @@ use crate::mcp_config::McpResolvedServer;
 use bevy::ecs::change_detection::Tick;
 use bevy::prelude::*;
 use bevy::tasks::Task;
-use vmux_ecs::profile::McpCredentials;
 use vmux_ecs::{OperationBundle, OperationRetained, OperationState, OperationTarget};
+use vmux_profile::McpCredentials;
 use vmux_profile::mcp_credentials::{
     McpCredentialStorage, McpCredentialTransaction, McpOauthCredentials,
 };
@@ -171,7 +171,7 @@ fn start(
     mut credentials: Query<(
         Entity,
         Ref<McpCredentials>,
-        Option<&vmux_ecs::profile::ProfileDirectories>,
+        Option<&vmux_profile::ProfileDirectories>,
         Option<&mut McpObservationVersion>,
     )>,
     mut states: Query<&mut McpPageState>,

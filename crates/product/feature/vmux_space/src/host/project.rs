@@ -57,7 +57,7 @@ pub struct SpaceProjects<'w, 's> {
     space_ids: Query<'w, 's, &'static SpaceId>,
     expanded: Query<'w, 's, &'static ExpandedProjectDirs, With<Space>>,
     repository_facts: Query<'w, 's, &'static ProjectRepositoryFact>,
-    project_roots: vmux_ecs::profile::Projects<'w, 's>,
+    project_roots: Query<'w, 's, vmux_profile::ProjectsRootQuery, vmux_profile::ProjectsRootFilter>,
     registrations: vmux_project::Registrations<'w, 's>,
 }
 
@@ -84,10 +84,9 @@ impl SpaceProjects<'_, '_> {
     }
 
     pub fn active_projects(&self) -> Vec<ProjectRow> {
-        let Some(space_id) = self.active_space.id() else {
-            return Vec::new();
-        };
-        self.projects_of(space_id)
+        self.active_space
+            .id()
+            .map_or_else(Vec::new, |space_id| self.projects_of(space_id))
     }
 
     fn observed_repositories(&self) -> RepositoryScan {
@@ -253,8 +252,7 @@ impl SpaceProjects<'_, '_> {
             Some(space_id) => self.projects_of(&space_id.0),
             None => self.active_projects(),
         };
-        let observed = self.observed_repositories();
-        Self::project_catalog(&source, &observed).0
+        Self::project_catalog(&source, &self.observed_repositories()).0
     }
 
     pub fn layout_rows(&self) -> Vec<ProjectRow> {
@@ -262,7 +260,7 @@ impl SpaceProjects<'_, '_> {
     }
 
     fn projects_of(&self, space_id: &str) -> Vec<ProjectRow> {
-        let Ok(root) = self.project_roots.path() else {
+        let Some(root) = self.project_roots.single().ok().and_then(|p| p.path().ok()) else {
             return Vec::new();
         };
         if self.registrations.ready(root) != Ok(true) {
@@ -279,8 +277,8 @@ impl SpaceProjects<'_, '_> {
     }
 
     fn rows_of(&self, space_id: &str, space: Option<Entity>) -> Vec<ProjectRow> {
-        let expanded = space.and_then(|space| self.expanded.get(space).ok());
-        outline::ProjectOutline(expanded).expand_rows(self.projects_of(space_id))
+        outline::ProjectOutline(space.and_then(|s| self.expanded.get(s).ok()))
+            .expand_rows(self.projects_of(space_id))
     }
 }
 

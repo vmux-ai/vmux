@@ -8,13 +8,13 @@ use vmux_api::workflow::{
     ActiveWorkflowRunRow, CancelWorkflowRunRequest, OpenWorkflowSessionRequest, RunWorkflowRequest,
 };
 use vmux_contract::ActiveWorkflowRun;
-use vmux_ecs::service::ServiceRequest;
 use vmux_ecs::{ContributedCommandChosen, OperationState, PageOpenRequest, PageOpenTarget};
 use vmux_feature::command::{
     CommandBarWorkspaceSnapshot, ContributedCommand, ContributedPage, ContributedPromptUrl,
 };
 use vmux_feature::manifest::{AgentWorkflow, FeatureManifest, WorkflowExecution, WorkflowSurface};
 use vmux_session::{AgentId, QueuedPrompts, Route, RunState, Session, SessionId};
+use vmux_transport::ServiceRequest;
 
 use super::session::{PendingStart, StartRequest};
 

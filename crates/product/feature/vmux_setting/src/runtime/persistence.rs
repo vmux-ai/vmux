@@ -169,10 +169,9 @@ fn load_settings(world: &mut World) {
         entries: entries.clone(),
     };
     let profile_paths = {
-        let mut q = world.query_filtered::<
-            &vmux_ecs::profile::ProfileDirectories,
-            With<vmux_ecs::profile::ActiveProfile>,
-        >();
+        let mut q = world
+            .query_filtered::<&vmux_profile::ProfileDirectories, With<vmux_profile::ActiveProfile>>(
+            );
         q.iter(world).next().map(|dirs| dirs.0.clone())
     };
     let config_path = profile_paths.as_ref().map(|paths| paths.settings());
@@ -369,7 +368,7 @@ fn reload_settings_on_change(world: &mut World) -> EcsResult {
 
 fn sync_resolved_locale(
     If(appearance): If<Single<&AppearanceSettings, Changed<AppearanceSettings>>>,
-    profiles: Query<vmux_ecs::profile::ActiveProfileQuery>,
+    profiles: Query<vmux_profile::ActiveProfileQuery>,
     mut resolved_locales: Populated<&mut ResolvedLocale>,
 ) {
     let Some(mut resolved_locale) = resolved_locales.iter_mut().next() else {

@@ -12,8 +12,8 @@ pub(crate) use load::{
 use vmux_contract::agent::{
     AgentCommandResponse, AgentRequestMessage, AgentRequestRoutePlugin, AgentRequestRouteSet,
 };
-use vmux_ecs::store::{AutoSave, AutoSavePolicy, StorePath};
 use vmux_ecs::time::BackoffPolicy;
+use vmux_store::{AutoSave, AutoSavePolicy, StorePath};
 
 mod access;
 mod bridge;
@@ -73,8 +73,8 @@ impl Plugin for ExtensionHostPlugin {
             app.is_plugin_added::<CorePlugin>(),
             "Native Extension requires CorePlugin in application composition"
         );
-        let profile = String::from(vmux_ecs::profile::Profile::current());
-        let root_path = vmux_ecs::profile::ProfilePaths::current().extensions();
+        let profile = String::from(vmux_profile::Profile::current());
+        let root_path = vmux_profile::ProfilePaths::current().extensions();
         let seed = crate::filesystem::FileStore(&root_path).read();
         let needs_migration = seed
             .as_ref()

@@ -5,11 +5,11 @@ use vmux_cef::prelude::*;
 use vmux_contract::overlay::WindowOverlay;
 use vmux_contract::{AppearanceState, ColorScheme, ResolvedColorScheme, ResolvedScheme};
 use vmux_ecs::page::PageReady;
-use vmux_ecs::profile::ProfilePaths;
 use vmux_ecs::{UiPageReady, UiStatePlugin, UiStateWrite};
 use vmux_layout::LayoutCef;
 use vmux_layout::settings::LayoutSettings;
 use vmux_path::BoundedFile;
+use vmux_profile::ProfilePaths;
 use vmux_ui::i18n::Locale;
 use vmux_ui::theme::{ThemePreset, ThemeScheme, ThemeUiState};
 

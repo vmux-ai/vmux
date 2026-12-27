@@ -5,10 +5,10 @@ use async_channel::{Receiver, Sender};
 use bevy::prelude::*;
 use vmux_cef::core::prelude::{CefResponse, Responser};
 use vmux_ecs::JobWake;
-use vmux_ecs::profile::{ProfilePaths, SessionEnvironment};
 use vmux_http::client::{HttpClient, HttpClientConfig, HttpClientRequest};
 use vmux_job::blocking::{BlockingPool, BlockingTask};
 use vmux_path::{AtomicFile, BoundedFile};
+use vmux_profile::{ProfilePaths, SessionEnvironment};
 
 const MAX_TILE_BYTES: usize = 512 * 1024;
 const TILE_WORKER_COUNT: usize = 4;

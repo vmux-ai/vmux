@@ -7,14 +7,14 @@ use std::time::Duration;
 use tracing::{error, warn};
 use vmux_api::bookmark::{BookmarkFolderSettings, SmartBookmarkFolder};
 use vmux_ecs::LayoutStartupSet;
-use vmux_ecs::profile::SessionEnvironment;
-use vmux_ecs::store::{
-    AutoSave, AutoSavePaused, AutoSavePlugin, AutoSavePolicy, SchemaPlugin, State, StorePath,
-    StoreWriteRequest, StoreWriteResult, Types,
-};
 use vmux_ecs::time::BackoffPolicy;
 use vmux_ecs::{
     Bookmark, BookmarkOrder, Collapsed, Failure, Folder, Loading, PageMetadata, Pin, Ready, Uuid,
+};
+use vmux_profile::SessionEnvironment;
+use vmux_store::{
+    AutoSave, AutoSavePaused, AutoSavePlugin, AutoSavePolicy, SchemaPlugin, State, StorePath,
+    StoreWriteRequest, StoreWriteResult, Types,
 };
 
 mod bootstrap;
@@ -78,7 +78,7 @@ pub(super) type BookmarkFilter = Or<(
     With<OfferedBookmarkDefaults>,
 )>;
 
-#[vmux_ecs::store(
+#[vmux_store::store(
     filter = BookmarkFilter,
     track;
     ChildOf,
@@ -281,7 +281,7 @@ impl From<LegacyBookmarkScene> for String {
     }
 }
 
-fn spawn(profiles: Query<vmux_ecs::profile::ActiveProfileQuery>, mut commands: Commands) {
+fn spawn(profiles: Query<vmux_profile::ActiveProfileQuery>, mut commands: Commands) {
     let Ok(profile) = profiles.single() else {
         return;
     };
@@ -324,14 +324,14 @@ fn load_bookmarks_on_startup(
             error!(path = %path.0.display(), %error, "bookmark load failed");
             let message = error.to_string();
             {
-                state.phase = vmux_ecs::store::Phase::Failed;
+                state.phase = vmux_store::Phase::Failed;
                 state.error = Some(message.clone());
             }
             commands.entity(*store).insert(Failure::new(message));
             return;
         }
     };
-    state.phase = vmux_ecs::store::Phase::Materialize;
+    state.phase = vmux_store::Phase::Materialize;
     commands.entity(*store).insert(Loading);
     commands.trigger_load(load);
 }
@@ -346,7 +346,7 @@ fn seed_defaults(
     let Some(pending) = pending else {
         return;
     };
-    state.phase = vmux_ecs::store::Phase::Ready;
+    state.phase = vmux_store::Phase::Ready;
     commands.entity(*pending).remove::<Loading>().insert(Ready);
     if offered.is_empty() {
         commands.spawn((
@@ -374,7 +374,7 @@ fn recover_failed_load(
                 backup = %backup.display(),
                 "bookmark store load did not complete; preserved original file and recovering with defaults"
             );
-            state.phase = vmux_ecs::store::Phase::Ready;
+            state.phase = vmux_store::Phase::Ready;
             commands.entity(entity).remove::<Loading>().insert(Ready);
             if offered.is_empty() {
                 commands.spawn((
@@ -392,7 +392,7 @@ fn recover_failed_load(
             );
             let message = error.to_string();
             {
-                state.phase = vmux_ecs::store::Phase::Failed;
+                state.phase = vmux_store::Phase::Failed;
                 state.error = Some(message.clone());
             }
             commands

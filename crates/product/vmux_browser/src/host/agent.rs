@@ -13,13 +13,13 @@ use vmux_ecs::browser::{
     NetworkRequestsReply,
 };
 use vmux_ecs::event::HistoryOpenIntent;
-use vmux_ecs::service::ServiceRequest;
 use vmux_layout::active_pane::ActivatePane;
 use vmux_layout::{
     BrowserGoBackRequest, BrowserGoForwardRequest, BrowserNavigateRequest, OpenBesideRequest,
     OpenInNewStackRequest,
 };
 use vmux_tool::{AgentWorkingDirectory, ToolQueryPlugin};
+use vmux_transport::ServiceRequest;
 
 pub(crate) use crate::tool::{
     AgentBrowserClick, AgentBrowserConsoleMessages, AgentBrowserEvaluate, AgentBrowserFill,

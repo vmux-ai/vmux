@@ -4,8 +4,8 @@ use vmux_api::protocol::{ServiceMessage, SharedEvent};
 use vmux_api::session::{RemoteSession, RemoteStatus};
 use vmux_contract::session::SessionId;
 use vmux_ecs::channel::SpawnReceiver;
-use vmux_ecs::service::{Shutdown, ShutdownComplete, ShutdownPending};
 use vmux_ecs::{CreatedAt, Order, TokioTask};
+use vmux_ecs::{Shutdown, ShutdownComplete, ShutdownPending};
 
 use super::projection::{AcpMessage, AcpTranscriptEntry, AcpTranscripts};
 use super::{

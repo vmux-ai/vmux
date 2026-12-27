@@ -2,9 +2,9 @@ use std::time::{Duration, Instant};
 
 use bevy::prelude::*;
 use vmux_api::protocol::{ClientMessage, ProcessId};
-use vmux_ecs::service::ServiceRequest;
 use vmux_ecs::time::Clock;
 use vmux_ecs::{UiEvent, UiIpcEventPlugin};
+use vmux_transport::ServiceRequest;
 
 use crate::Terminal;
 use crate::event::{MOD_ALT, MOD_CTRL, MOD_SHIFT, TermMouseEvent, TermSelectionRange};

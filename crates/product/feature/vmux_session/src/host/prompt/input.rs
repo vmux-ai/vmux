@@ -3,8 +3,8 @@ use bevy_ecs::prelude::*;
 use vmux_api::protocol::{AgentAttachment, ClientMessage, SharedMessage};
 pub use vmux_contract::session::surface::RecoverPrompt;
 use vmux_ecs::TextDraft;
-use vmux_ecs::service::ServiceRequest;
 use vmux_session::{AgentConversationTitle, QueuedPrompts, RunState, SessionId};
+use vmux_transport::ServiceRequest;
 
 use super::super::composer::ComposerEditor;
 use super::super::session::{ChatAttachmentProjection, SessionView, SessionViews};

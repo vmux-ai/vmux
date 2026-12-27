@@ -7,15 +7,15 @@ use bevy_ecs::prelude::*;
 use bevy_ecs::system::SystemParam;
 use serde::{Deserialize, Serialize};
 use tracing::warn;
-use vmux_ecs::store::{
-    DocumentFlushRequest, DocumentFormat, DocumentLoaded, DocumentPlugin, DocumentReloadRequest,
-    DocumentSaved, DocumentStoreConfig, DocumentStoreError, DocumentStoreSet, DocumentWriteMode,
-};
 use vmux_ecs::watch::{
     FileWatch, FileWatchBatch, FileWatchPlugin, FileWatchSet, SuppressWatchPath, WatchContentHash,
     WatchTargetFile,
 };
 use vmux_path::AtomicFile;
+use vmux_store::{
+    DocumentFlushRequest, DocumentFormat, DocumentLoaded, DocumentPlugin, DocumentReloadRequest,
+    DocumentSaved, DocumentStoreConfig, DocumentStoreError, DocumentStoreSet, DocumentWriteMode,
+};
 
 use crate::FlagSet;
 use crate::model::{
@@ -171,7 +171,7 @@ impl Plugin for FlagOverrideSyncPlugin {
 
 #[cfg(feature = "profile")]
 fn bind_profile_override_store(
-    profiles: Query<vmux_ecs::profile::ActiveProfileQuery>,
+    profiles: Query<vmux_profile::ActiveProfileQuery>,
     mut stores: Query<&mut FlagOverrideStore>,
     mut states: Query<&mut FlagOverrideSyncState>,
 ) {

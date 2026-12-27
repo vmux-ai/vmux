@@ -1,7 +1,16 @@
+#[cfg(feature = "store")]
+use std::error::Error;
+#[cfg(feature = "store")]
+use std::fmt;
+
 use bevy_ecs::prelude::*;
 use bevy_reflect::Reflect;
 use serde::{Deserialize, Serialize};
 pub use vmux_api::session::{SessionId, SessionManagerRoute, SessionRoute as Route};
+#[cfg(feature = "store")]
+use vmux_ecs::{BaseRevision, CreatedAt, Revision, Uuid};
+#[cfg(feature = "store")]
+use vmux_store::Save;
 
 pub use conversation::{
     ConversationAppendReceived, ConversationEvent, Document, DocumentKind, EventIdentity,
@@ -101,3 +110,65 @@ pub struct ApprovalCount(pub u32);
 
 #[derive(SystemSet, Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub struct ApprovalProjectionSet;
+
+#[cfg(feature = "store")]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum RevisionRecordError {
+    NonAdvancingRevision,
+}
+
+#[cfg(feature = "store")]
+impl fmt::Display for RevisionRecordError {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::NonAdvancingRevision => {
+                formatter.write_str("committed revision must advance its base")
+            }
+        }
+    }
+}
+
+#[cfg(feature = "store")]
+impl Error for RevisionRecordError {}
+
+#[cfg(feature = "store")]
+#[derive(Component, Reflect)]
+#[reflect(Component)]
+#[type_path = "vmux_session"]
+pub struct Record;
+
+#[cfg(feature = "store")]
+#[derive(Bundle)]
+pub struct RecordBundle {
+    record: Record,
+    save: Save,
+    owner: ChildOf,
+    id: Uuid,
+    at: CreatedAt,
+    base: BaseRevision,
+    committed: Revision,
+}
+
+#[cfg(feature = "store")]
+impl RecordBundle {
+    pub fn try_new(
+        owner: Entity,
+        id: Uuid,
+        base: Revision,
+        committed: Revision,
+        at: CreatedAt,
+    ) -> Result<Self, RevisionRecordError> {
+        if committed <= base {
+            return Err(RevisionRecordError::NonAdvancingRevision);
+        }
+        Ok(Self {
+            record: Record,
+            save: Save,
+            owner: ChildOf(owner),
+            id,
+            at,
+            base: BaseRevision(base.0),
+            committed,
+        })
+    }
+}
