@@ -72,24 +72,44 @@ impl ZoomVisibility<'_, '_> {
 
 fn clear_on_pane_removal(
     mut removed: RemovedComponents<Pane>,
+    panes: Query<(), With<Pane>>,
+    leaves: Query<(), LeafPane>,
     splits: Query<(), With<PaneSplit>>,
     active_stack: FocusedStack,
     zoomed: Query<(Entity, &Zoomed)>,
+    transitions: Query<(Entity, &PaneZoomTransition)>,
     mut commands: Commands,
 ) {
     let removed: Vec<Entity> = removed.read().collect();
     let active_stack = active_stack.as_ref();
     for (tab, zoomed) in &zoomed {
-        let removed_leaf = removed.contains(&zoomed.leaf);
+        let removed_leaf = removed.contains(&zoomed.leaf) || !leaves.contains(zoomed.leaf);
+        let removed_hidden = zoomed
+            .hidden
+            .iter()
+            .any(|entity| removed.contains(entity) || !panes.contains(*entity));
         let split_leaf = splits.contains(zoomed.leaf);
         let focused_elsewhere = active_stack.is_some_and(|active| {
             active.tab == Some(tab) && active.pane.is_some_and(|pane| pane != zoomed.leaf)
         });
-        if removed_leaf || split_leaf || focused_elsewhere {
+        if removed_leaf || removed_hidden || split_leaf || focused_elsewhere {
             commands
                 .entity(tab)
                 .remove::<(PaneZoomTransition, Deadline<PaneZoomAnimation>)>();
             commands.entity(tab).remove::<Zoomed>();
+        }
+    }
+    for (tab, transition) in &transitions {
+        let zoom_cleared = transition.target_zoomed && !zoomed.contains(tab);
+        let invalid_leaf = !leaves.contains(transition.leaf);
+        let invalid_hidden = transition
+            .hidden
+            .iter()
+            .any(|entity| !panes.contains(*entity));
+        if zoom_cleared || invalid_leaf || invalid_hidden {
+            commands
+                .entity(tab)
+                .remove::<(PaneZoomTransition, Deadline<PaneZoomAnimation>)>();
         }
     }
 }
